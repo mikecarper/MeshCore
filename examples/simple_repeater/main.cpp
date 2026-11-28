@@ -827,6 +827,10 @@ static constexpr uint32_t V4MaxHousekeepingIntervalMs = 512;
 #endif
 
 void loop() {
+#if defined(MC_V4_RF24_HARD_OFF)
+  using v4rf24::CacheStage;
+  v4rf24::profileCache(CacheStage::Loop);
+#endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.
   if (radio_driver.serviceAGCMaintenanceFastLane()) return;
@@ -840,10 +844,41 @@ void loop() {
 #if defined(NRF52_PLATFORM)
   board.prepareSleepCycle();
 #endif
+#if defined(MC_V4_RF24_HARD_OFF)
+  static uint32_t lastServicePass = 0;
+  const uint32_t serviceNow = millis();
+  if (serviceNow - lastServicePass < v4rf24::cachePacingIntervalMs()
+      && radio_driver.isInRecvMode() && !radio_driver.hasPendingRadioInterrupt()
+      && !the_mesh.isDualRadioActive() && !radio_driver.isRxPowerSavingEnabled()
+      && (!the_mesh.getNodePrefs()->powersaving_enabled || board.isUsbDataConnected())
+      && !the_mesh.hasV4RepeaterWorkDue() && !board.isOTAUpdateRunning()
+      && !board.isRadioTestActive() && !mesh::morseTimingActive(&radio_driver)
+      && !radio_driver.hasAGCMaintenanceWork() && !radio_driver.isWatchdogObserving()
+      && !command[0] && digitalRead(PIN_USER_BTN) != LOW
+#if defined(DISPLAY_CLASS)
+      && !user_btn.needsPolling()
+#endif
+#if MESH_ENABLE_HOST_KISS
+      && !mesh::hostkiss::usbActive()
+#endif
+  ) {
+    v4rf24::profileCache(CacheStage::Wait);
+    delay(V4IdleYieldMs);
+    return;
+  }
+  lastServicePass = serviceNow;
+  v4rf24::profileCache(CacheStage::Usb);
+#endif
   mesh::serviceUsbLoggingPort();
+#if defined(MC_V4_RF24_HARD_OFF)
+  v4rf24::profileCache(CacheStage::Wireless);
+#endif
   mesh::wireless::control().service(millis());
 #if defined(NRF52_PLATFORM)
   board.feedWatchdog(the_mesh.getNodePrefs()->system_watchdog_enabled != 0);
+#endif
+#if defined(MC_V4_RF24_HARD_OFF)
+  v4rf24::profileCache(CacheStage::Commands);
 #endif
   serviceCommandInterfaces();
 
@@ -854,6 +889,9 @@ void loop() {
   // to reduce activity during demodulation. Bound the delay even on a
   // busy channel so periodic services keep running.
   // Battery sleep, Radio2, and RX duty cycling keep their current paths.
+#if defined(MC_V4_RF24_HARD_OFF)
+  v4rf24::profileCache(CacheStage::Radio);
+#endif
   static uint32_t last_housekeeping_at = 0;
   const uint32_t now = millis();
   const uint32_t since_housekeeping = now - last_housekeeping_at;
@@ -878,7 +916,19 @@ void loop() {
         && since_housekeeping < V4MaxHousekeepingIntervalMs
         && !radio_driver.isChipBusy() && radio_driver.isReceivingPacket();
     if (!housekeeping_due || defer_for_packet) {
-      if (!defer_for_packet) radio_driver.loop();
+      if (!defer_for_packet) {
+#if defined(MC_V4_RF24_HARD_OFF)
+        // The full dispatch still services RX recovery and radio deadlines.
+        const bool deferred_poll = !radio_driver.isCalibratingNoiseFloor()
+            && !radio_driver.isWatchdogObserving() && !radio_driver.hasAGCMaintenanceWork()
+            && v4rf24::deferIdlePoll();
+        if (!deferred_poll)
+#endif
+          radio_driver.loop();
+      }
+#if defined(MC_V4_RF24_HARD_OFF)
+      v4rf24::profileCache(CacheStage::Wait);
+#endif
       delay(V4IdleYieldMs);
       return;
     }
@@ -922,11 +972,17 @@ void loop() {
   }
 #endif
 
+#if defined(MC_V4_RF24_HARD_OFF)
+  v4rf24::profileCache(CacheStage::Mesh);
+#endif
   the_mesh.loop();
   mesh::ota::ota_nrf52_confirm_trial();
 #if MESH_WARM_RX_REFRESH
   // The Dispatcher may have admitted a new lease in this pass.
   if (radio_driver.serviceAGCMaintenanceFastLane()) return;
+#endif
+#if defined(MC_V4_RF24_HARD_OFF)
+  v4rf24::profileCache(CacheStage::Housekeeping);
 #endif
   const bool morse_timing = mesh::morseTimingActive(&radio_driver);
 #if defined(USE_LR2021)

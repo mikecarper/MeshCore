@@ -3,6 +3,7 @@
 #include "MyMesh.h"
 #ifdef MC_V4_RF24_HARD_OFF
 #include "V4RfOffLab.h"
+#include "V4FlashClockLab.h"
 extern CustomSX1262 radio;
 #endif
 #include <helpers/HardwareCommand.h>
@@ -12731,6 +12732,12 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   _wireless_usb_command = usb_origin;
 #ifdef MC_V4_RF24_HARD_OFF
   if (usb_origin && !sender_timestamp && sender == nullptr) {
+    if (handleV4MemoryDiagnostics(command, reply, 160)) return;
+    if (v4rf24::handleCachePacing(command, reply, 160)) return;
+    if (strcmp(command, "get rxlab.fei") == 0) {
+      snprintf(reply, 160, "> hz=%.1f", static_cast<double>(radio.getFrequencyError()));
+      return;
+    }
     if (strcmp(command, "get rxlab.rf24") == 0) {
       v4rf24::printStatus(reply, 160);
       return;
