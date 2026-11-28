@@ -99,7 +99,7 @@ namespace {
 
 constexpr uint32_t normalPacingMs = 96;
 uint32_t cachePacingMs = normalPacingMs;
-bool pacedIdlePoll = true;
+bool pacedIdlePoll = false;
 uint32_t skippedIdlePolls;
 bool collectCache;
 v4rf24::CacheStage cacheStage = v4rf24::CacheStage::Loop;
