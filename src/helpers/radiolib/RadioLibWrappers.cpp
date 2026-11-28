@@ -1,5 +1,8 @@
 
 #define RADIOLIB_STATIC_ONLY 1
+#if defined(MC_V4_RF24_IRAM_IDLE)
+#include <esp_attr.h>
+#endif
 #include "RadioLibWrappers.h"
 #include "RadioInterruptEvents.h"
 #include "RadioProfileChip.h"
@@ -2867,6 +2870,9 @@ void RadioLibWrapper::serviceDirectionPolicy() {
 #endif
 }
 
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 void RadioLibWrapper::loop() {
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.pending) { serviceAGCPulse();if(_rxps_pulse.owns()) return; }

@@ -1,3 +1,6 @@
+#if defined(MC_V4_RF24_IRAM_IDLE)
+#include <esp_attr.h>
+#endif
 #include <helpers/UsbDataLock.h>
 #include <helpers/RegulatorSettings.h>
 #if defined(USE_LR2021)
@@ -570,6 +573,9 @@ void setup() {
   mesh::hilStartupTrace("boot_complete_ready");
 }
 
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 static void __attribute__((noinline)) serviceCommandInterfaces() {
 #if defined(MESH_HIL_STARTUP_TRACE) && MESH_HIL_STARTUP_TRACE
   static bool first_cli_entry = true;
@@ -826,6 +832,9 @@ static constexpr uint32_t V4HousekeepingIntervalMs = 128;
 static constexpr uint32_t V4MaxHousekeepingIntervalMs = 512;
 #endif
 
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 void loop() {
 #if defined(MC_V4_RF24_HARD_OFF)
   using v4rf24::CacheStage;

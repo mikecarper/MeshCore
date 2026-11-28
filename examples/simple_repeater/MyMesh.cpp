@@ -1,3 +1,6 @@
+#if defined(MC_V4_RF24_IRAM_IDLE)
+#include <esp_attr.h>
+#endif
 #include <helpers/FloodProfilePolicy.h>
 #include <helpers/CLIReplyText.h>
 #include "MyMesh.h"
@@ -13754,6 +13757,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   }
 }
 
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 void MyMesh::loop() {
 #if MESH_WARM_RX_REFRESH
   if (_radio && _radio->serviceAGCMaintenanceFastLane()) return;
@@ -15328,6 +15334,9 @@ bool MyMesh::hasPendingWork() const {
 }
 
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 bool MyMesh::hasV4RepeaterWorkDue() const {
   if (hasOutbound() || hasQueuedWorkDue() || hasRetryWorkDue()
       || pending_self_advert || deferred_cli_command.pending

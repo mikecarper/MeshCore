@@ -1,3 +1,6 @@
+#if defined(MC_V4_RF24_IRAM_IDLE)
+#include <esp_attr.h>
+#endif
 #include "Dispatcher.h"
 #include "helpers/HostKissHooks.h"
 #include "helpers/ota/OtaTiming.h"
@@ -739,6 +742,9 @@ bool Dispatcher::getNextNoiseFloorWakeDelay(uint32_t& delay_millis) const {
       && _radio->getNoiseFloorWakeDelay(_ms->getMillis(), delay_millis);
 }
 
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 bool Dispatcher::getNextQueueWakeDelay(uint32_t& delay_millis) const {
 #if (!defined(WIO_E5_MINI_COMPACT_UNSUPPORTED_AGC) || !WIO_E5_MINI_COMPACT_UNSUPPORTED_AGC) && \
     (!defined(STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC) || !STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC)
@@ -931,6 +937,9 @@ void Dispatcher::expireLabBlockedSends() {
 }
 #endif
 
+#if defined(MC_V4_RF24_IRAM_IDLE)
+IRAM_ATTR
+#endif
 void Dispatcher::loop() {
 #if defined(MESH_WARM_RX_REFRESH) && MESH_WARM_RX_REFRESH
   uint32_t primary_cadence_ms=radioDirection::radioReceiveAllowed()
