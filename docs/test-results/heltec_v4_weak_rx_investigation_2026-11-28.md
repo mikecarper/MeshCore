@@ -550,7 +550,26 @@ The lab prototype armed each probe, sampled SX1262 receive activity at most once
 | Acquisition polling with normal execution | 27/40 | 10 | — |
 | Acquisition-triggered hold | 32/40 | 4 | 449 ms |
 
-The hold detected all 40 preambles. Four windows reached the time limit with a preamble and no valid header flag. Normal execution and the hold each reached 36 valid headers. The 449 ms hold beat normal execution in five interleaved blocks, tied three, and lost two. This is a partial mitigation on one receiver with repeating disabled and one packet per test window. Busy-channel behavior, forwarding latency, and the four-board qualification remain open. The prototype stayed on the bench.
+The hold detected all 40 preambles. Four windows reached the time limit with a preamble and no valid header flag. Normal execution and the hold each reached 36 valid headers. The 449 ms hold beat normal execution in five interleaved blocks, tied three, and lost two. This was a partial mitigation on one receiver with repeating disabled and one packet per test window. Busy-channel behavior and forwarding latency remain open.
+
+### Four-board qualification of the packet-triggered hold
+
+The same diagnostic binary was armed on all four Heltec V4.3 OLED boards for each of 200 verified transmissions at −9 dBm. The profile was 906.525 MHz, 62.5 kHz, SF7, CR 4/5, and a 32-symbol preamble. Both gains, Radio2, repeating, and local 2.4 GHz were off. The candidate used isolated packets. The saved stock run used the same profile and board placements, with SX1262 boost on and packets sent in bursts.
+
+| Receiver | Saved stock | Packet-triggered hold | Chip payload CRC errors | Holds at the 700 ms limit |
+| --- | ---: | ---: | ---: | ---: |
+| D2 | 155/200 | 168/200 | 26 | 7 |
+| C9 | 17/200 | 79/200 | 88 | 32 |
+| CF | 198/200 | 198/200 | 1 | 2 |
+| E8 | 195/200 | 194/200 | 5 | 2 |
+
+C9 decoded 45/80 in the first four groups of 20 and 34/120 over the rest with the same settings. Its middle two groups decoded 1/20 and 2/20, and reception then partially recovered. All boards' chip and application valid counts agreed for every accepted transmission. Six windows were excluded when the source count did not confirm transmission by the deadline. The opening setup attempt stopped before TX when D2's USB connection dropped. A second attempt selected the four boot slots in sequence and ran to completion. The results improve D2 and C9 against the saved stock reference, with continuing loss on C9 and busy-channel qualification still open.
+
+### Search coverage for four-bit corrections
+
+The three saved Keymind FIFO traces contained 52 CRC-failed advertisements that could be paired with a clean copy. Eight had exactly one incorrect bit. Nineteen had all incorrect bits in one four-bit group. Six contained XOR `0x06` at byte 102, but applying that mask to byte 102 alone would restore only one complete payload. These are counts of captured error patterns that a search could cover with an exact verifier.
+
+A 124-byte payload has 248 four-bit groups. Trying all 15 nonzero masks at each location gives 3,720 candidates. The standard SX1262 payload read exposes the payload and the chip reports CRC status separately. A signed advert offers an independent signature check for a correction, while a forwarder needs a way to validate other candidate frames before using them. [Semtech SX1262 documentation](https://www.semtech.com/products/wireless-rf/lora-connect/sx1262).
 
 ## Raw evidence
 
@@ -607,6 +626,8 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-iram-hold-early-1152/hold.json` at the archive root holds the 80 accepted timed probes, per-core hold lengths, cache counts, and the two rejected windows. `summary.json` holds the grouped analysis and `keymind-v4-stage-lab-iram-hold-source.patch` holds the source changes.
 - `rx-iram-flash-crossover-1203/hold.json` at the archive root holds the 180-probe flash instruction crossover. `summary.json` holds the grouped cache and receive counts and `keymind-v4-stage-lab-iram-flash-source.patch` holds the diagnostic changes.
 - `rx-iram-trigger-crossover-1212/hold.json` at the archive root holds the 120-probe acquisition-triggered comparison. `summary.json` holds the grouped receive counts and hold lengths and `keymind-v4-stage-lab-iram-trigger-source.patch` holds the prototype.
+- `rx-trigger-all-four-200-retry-1255/qualification.json` at the archive root holds the 200 accepted transmissions, six timing exclusions, stock reference digest, and per-board acquisition, CRC, and hold measurements.
+- `rx-nibble-search-coverage-1314.json` at the archive root records the coverage calculation for the three FIFO traces with exact bit masks.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
