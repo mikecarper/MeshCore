@@ -2,7 +2,7 @@
 
 [Heltec V4 RX test workbook](Heltec_V4_RX_Test_Log.xlsx) records the saved stock baseline, experiment comparisons, and timed-window packet counts.
 
-The V4.3 OLED tests reproduced weak-packet loss under several conditions. Sustained local Wi-Fi TX, local ESP-NOW TX, and heavy flash-mapped data reads each reduced reception on stock-derived firmware. Keymind still lost weak packets with all local 2.4 GHz drivers blocked and zero calls to the instrumented storage-read APIs. The SX1262's receive and CRC counters place those losses in radio decoding. The remaining coupling path and the earliest regression commit are unresolved.
+The V4.3 OLED tests reproduced weak-packet loss under several conditions. Sustained local Wi-Fi TX, local ESP-NOW TX, and heavy flash-mapped data reads each reduced reception on stock-derived firmware. Keymind still lost weak packets with all local 2.4 GHz drivers blocked and zero calls to the instrumented storage-read APIs. The SX1262 counted the extra payload CRC failures, and its receive buffer contained short groups of wrong bits. Holding both ESP32 cores in internal RAM improved reception on D2. Restoring mapped flash instruction fetches within the same hold brought back part of the loss. The electrical coupling path and earliest regression commit are unresolved.
 
 ## Bench reference
 
@@ -528,6 +528,18 @@ E8 decoded all 80 accepted probes. D2's application and SX1262 valid counts agre
 
 Core 1 accounted for most instruction-cache misses in this test. Holding Core 1 reduced that count by more than 99.9%, with two more decodes than normal execution in a sample of 20. Holding both cores had the largest receive improvement, with five more decodes and five fewer CRC failures. The shorter run leaves open an effect from normal task scheduling, bus activity, or both.
 
+### Restore mapped flash instruction fetches during the hold
+
+A single Keymind image interleaved 60 probes per mode on D2 at 905.525 MHz and −9 dBm. The two held modes used the same task priorities, 2.3-second windows, and simple increment at 110-microsecond intervals. In the flash mode, Core 1 called the increment from pseudorandomly selected lines across 128 KiB of memory-mapped instruction flash. Core 0 continued its internal-RAM loop. The firmware link map verified both operation locations. The SX1262 stayed in continuous receive with both gains and local 2.4 GHz off.
+
+| D2 host state | SX1262 valid packets | Chip payload CRC failures | E8 stock witness | Median instruction-cache misses per window |
+| --- | ---: | ---: | ---: | ---: |
+| Normal | 30/60 | 27 | 60/60 | 14,251 |
+| Both cores held with internal-RAM instructions | 52/60 | 6 | 59/60 | 13 |
+| Same hold with Core 1 flash instruction fetches | 41/60 | 12 | 59/60 | 18,360 |
+
+The RAM hold improved reception by 22 packets over the normal loop. Reintroducing instruction fetches during the same hold returned 11 of those losses and doubled the payload CRC count from six to twelve. The RAM hold beat the flash hold in ten of the 15 interleaved blocks, tied four, and lost one. E8's median received RSSI and SNR were −111 dBm and −1.75 dB in each mode. This establishes that the tested flash instruction traffic can degrade LoRa reception on D2 even with local 2.4 GHz disabled. The synthetic workload generated about 29% more instruction-cache misses than normal execution. Its timing and addresses differ from normal Keymind activity, so this experiment leaves the electrical coupling path and the contributions of other host activity open.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -581,6 +593,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-advert-payload-pattern-111343/combined.json` at the archive root joins the first three name crossover arms and the separately booted closing arm from `rx-advert-payload-closing-112415/frames.json`. Both original evidence files retain their run and restoration status.
 - `rx-advert-preamble-crossover-112911/frames.json` at the archive root holds the 64-probe preamble comparison, transmitted and received settings readback, and exact CRC masks. `pattern-summary.json` holds the grouped analysis.
 - `rx-iram-hold-early-1152/hold.json` at the archive root holds the 80 accepted timed probes, per-core hold lengths, cache counts, and the two rejected windows. `summary.json` holds the grouped analysis and `keymind-v4-stage-lab-iram-hold-source.patch` holds the source changes.
+- `rx-iram-flash-crossover-1203/hold.json` at the archive root holds the 180-probe flash instruction crossover. `summary.json` holds the grouped cache and receive counts and `keymind-v4-stage-lab-iram-flash-source.patch` holds the diagnostic changes.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
