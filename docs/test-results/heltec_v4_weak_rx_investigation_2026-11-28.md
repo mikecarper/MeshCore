@@ -489,7 +489,18 @@ A second FIFO comparison saved the XOR mask and flip direction for each changed 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Keymind wrong bits | 7 | 13 | 7 | 4 | 6 | 6 | 2 | 8 |
 
-Four of the seven matched failures in the first Keymind arm repeated XOR `0x06` at zero-based byte offset 102, flipping bits 1 and 2 together. That exact pair did not recur in the second arm. Fourteen of the 16 paired Keymind failures fit within one predicted seven-nibble payload block. Five of those fit within one data column under the reference LoRa interleaver mapping. These are inferences from decoded payloads with the SF7 CR 4/5 profile. The receive buffer does not expose raw demodulator decisions or the identity of an interfering signal. [LoRa PHY design and implementation](https://events.gnuradio.org/event/24/contributions/641/attachments/192/478/paper_tapparel.pdf).
+Four of the seven matched failures in the first Keymind arm repeated XOR `0x06` at zero-based byte offset 102, flipping bits 1 and 2 together. That exact pair did not recur in the second arm. Fourteen of the 16 paired Keymind failures fit within one predicted seven-nibble payload block. That includes eight of the ten failures with changes in multiple nibbles. With the same per-packet counts and independently uniform nibble positions, the expected count for those ten failures is 0.12. Five of the 16 failures fit within one data column under the reference LoRa interleaver mapping. The uniform calculation measures clustering against independent positions. The receive buffer exposes the decoded payload for this SF7 CR 4/5 profile, with no raw demodulator decisions. [LoRa PHY design and implementation](https://events.gnuradio.org/event/24/contributions/641/attachments/192/478/paper_tapparel.pdf).
+
+### Advertisement name crossover
+
+The transmitter sent four arms of 16 zero-hop advertisements with the original name, an alternate name of the same 13-byte length, the alternate name again, then the original name. The change kept the 124-byte length and the location field. It changed the name and the signature derived from it. CF verified the name in the clean receive buffer, and E8 decoded all 64 probes.
+
+| Transmitter name | D2 valid packets | Chip payload CRC failures | Failures with XOR `0x06` at byte 102 |
+| --- | ---: | ---: | ---: |
+| Original | 24/32 (11, 13) | 6 (4, 2) | 1 |
+| Same-length alternate | 18/32 (8, 10) | 13 (7, 6) | 1 |
+
+The first attempt missed the serial acknowledgment when it sent the original name back. The restore check read the original name successfully. The final original-name arm resumed after a fresh boot of the same image, which limits what the delivery-rate comparison can attribute to the changed name. Each name produced the recorded two-bit error. Byte 102 is the advertisement flags byte and remained constant across the name change.
 
 ## Raw evidence
 
@@ -541,6 +552,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-sx1262-fifo-errors-102542/frames.json` at the archive root holds the 100 counted FIFO probes, the controlled instruction workload, capture-window cache counters, and bit disagreement by byte block. The archive also holds the diagnostic source patches and binary digests.
 - `rx-jtag-alt-minus9-104247/crossover.json` at the archive root holds the 80-probe debugger comparison on 905.525 MHz, with separate debugger logs for the CPU and GPIO state in each window.
 - `rx-sx1262-bit-pattern-105207/frames.json` at the archive root holds the exact XOR masks and flip directions for the 128-probe bit-level comparison. `pattern-summary.json` holds the derived lane and interleaver counts.
+- `rx-advert-payload-pattern-111343/combined.json` at the archive root joins the first three name crossover arms and the separately booted closing arm from `rx-advert-payload-closing-112415/frames.json`. Both original evidence files retain their run and restoration status.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
