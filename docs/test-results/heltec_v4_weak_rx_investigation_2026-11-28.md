@@ -378,6 +378,43 @@ A diagnostic switch in the same Preview 3 code kept the SX1262 in continuous RX 
 
 Normal mode delivered 3, 2, 2, and 1 valid packets in order. Continuous mode delivered 1, 4, 2, and 3. The two additional valid packets and lower CRC-error count did not reproduce the larger debugger-halt benefit. D2's remaining loss persisted with the restart suppressed. The bench has reproduced a firmware-dependent demodulation margin loss across flash slots, with a partial recovery when the host is stopped. The exact host activity or electrical coupling path remains unresolved.
 
+### Timed IRQ-only receive on the newer Keymind build
+
+D2 booted `1b37cf7a` with the receive-window diagnostic after Batocera and the foil transmitter came back online. The same image alternated the normal application loop and a 16-second window that serviced receive IRQs and skipped foreground housekeeping and idle LoRa polling. Both gain controls and all local 2.4 GHz drivers stayed off. The SX1262 remained in continuous RX on the original 906.525 MHz profile. The source stayed at −7 dBm for eight ten-packet bursts. Stock E8 remained the passive witness.
+
+| D2 receive mode | Chip-valid packets | Chip payload CRC failures | E8 stock witness |
+| --- | ---: | ---: | ---: |
+| Normal application loop | 36/40 (10, 9, 8, 9) | 2 | 38/40 |
+| IRQ-only receive | 37/40 (9, 8, 10, 10) | 2 | 39/40 |
+
+D2's chip and firmware valid counts agreed throughout. The normal mode already received nine in ten, leaving little room to measure a gain. IRQ-only receive gave one additional valid packet with the same payload CRC count. This comparison at −7 dBm did not reproduce the earlier debugger-halt improvement on the Preview 3 stage build.
+
+### Split foreground activity at −9 dBm
+
+A second diagnostic from Preview 3 `61f3b79c` kept normal post-packet rearm in every mode. D2 stayed in one app slot and used the same receive settings for the whole comparison. The −9 dBm margin check gave 8/10 on D2 and 9/10 on E8. The five modes then ran ten probes each in forward and reverse order. The four reduced-work modes used the same 8 ms delay. Each added service ran separately from the other foreground services. The dispatcher includes the radio driver and packet dispatch. Normal mode retained the ordinary repeater loop.
+
+| D2 receive mode | Chip-valid packets | Chip payload CRC failures | E8 stock witness |
+| --- | ---: | ---: | ---: |
+| Normal application loop | 15/20 (7, 8) | 4 | 20/20 |
+| IRQ-only receive | 17/20 (8, 9) | 1 | 20/20 |
+| Add radio driver loop | 17/20 (7, 10) | 2 | 17/20 |
+| Run packet dispatcher | 16/20 (7, 9) | 2 | 20/20 |
+| Add USB command service | 19/20 (9, 10) | 1 | 20/20 |
+
+The USB command service arm had the highest count. Its two bursts were adjacent in the middle of the mirrored sequence and each group's total covers only 20 probes. The fixed-placement link supported substantial reception even in the normal mode. The data are insufficient to attribute the earlier weak-RX gap to any of these services or qualify a change for release.
+
+### Same-board raw idle RSSI
+
+D2 booted the stock-derived `81dbae5` diagnostic in app0, the Preview 3 `61f3b79c` stage diagnostic in app1, and then stock-derived again in app0. The test sent no probes. Each boot produced 32 raw SX1262 instantaneous RSSI readings on 906.525 MHz. Both gain controls stayed off, LoRa stayed in continuous receive, and local 2.4 GHz drivers stayed inactive. The stock workload worker was off. The chip counted zero frames, CRC failures, and header failures during sampling.
+
+| D2 firmware | Median idle RSSI | Sample range |
+| --- | ---: | ---: |
+| Stock-derived opening | −107 dBm | −111 to −100 dBm |
+| Keymind Preview 3 stage | −106 dBm | −108 to −101 dBm |
+| Stock-derived return | −106 dBm | −109 to −101 dBm |
+
+Keymind's median matched the stock return. The raw data do not support a sustained 12 dB increase in idle receiver noise on this board under these conditions. The measurement does not capture transient interference during packet reception or the noise in the affected field installation.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -419,6 +456,9 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `current-minus7-bracket-reversed/bracket.json` holds the slot-reversed bracket and the verified Keymind app0 readback.
 - `current-minus7-jtag-stage/crossover.json` holds the receive-margin debugger crossover at −7 dBm.
 - `current-minus7-rearm-crossover/crossover.json` holds the runtime post-packet rearm comparison and its skip counter.
+- `rx-window-current-minus7-abba-091759/crossover.json` at the archive root holds the eight normal and IRQ-only windows using the `1b37cf7a` diagnostic. It records chip counters, applied configuration, transmitter verification, and stock witness counts.
+- `rx-stage-activity-minus7-092055/crossover.json` at the archive root holds the 100 counted −9 dBm probes and the separate margin check. `keymind-stage-activity-build/source.patch` holds the diagnostic source changes.
+- `rx-passive-rssi-bracket-093205/passive-rssi.json` at the archive root holds all 96 raw SX1262 readings, slot and gain readbacks, and the passive stock witness observations.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
