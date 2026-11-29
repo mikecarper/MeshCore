@@ -427,6 +427,18 @@ The foil transmitter, D2, and E8 were retuned together to 905.525 MHz and kept i
 
 The chip and firmware valid counts matched. Keymind lost five more packets than the combined stock arms despite comparable wanted-signal RSSI and a perfect E8 witness. This run reproduced a smaller gap than the earlier reciprocal crossover on 906.525 MHz. Its single slot assignment and near-ceiling stock result limit what it can establish about the trigger.
 
+### Reversed slots at −9 dBm on 905.525 MHz
+
+The same 905.525 MHz path was tested at −9 dBm with stock-derived in app1 and Keymind in app0. D2 kept both gains off and local 2.4 GHz inactive. The source, receiver, and antennas stayed in place.
+
+| D2 firmware | Chip-valid packets | Chip payload CRC failures | E8 stock witness |
+| --- | ---: | ---: | ---: |
+| Stock-derived opening | 17/20 (7, 10) | 2 | 20/20 |
+| Keymind Preview 3 stage | 24/40 (5, 4, 8, 7) | 9 | 40/40 |
+| Stock-derived return | 15/20 (7, 8) | 4 | 20/20 |
+
+The two stock arms totaled 32/40. The Keymind gap persisted at weaker signal with the app slots reversed. This follow-up changed both source power and slot assignment relative to the −7 dBm run. It establishes the direction of the difference at both settings and leaves their individual effects open.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -472,6 +484,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-stage-activity-minus7-092055/crossover.json` at the archive root holds the 100 counted −9 dBm probes and the separate margin check. `keymind-stage-activity-build/source.patch` holds the diagnostic source changes.
 - `rx-passive-rssi-bracket-093205/passive-rssi.json` at the archive root holds all 96 raw SX1262 readings, slot and gain readbacks, and the passive stock witness observations.
 - `rx-alternate-905525-093911/bracket.json` at the archive root holds the 80-probe stock and Keymind crossover on 905.525 MHz, with chip counts and packet status on both receivers.
+- `rx-alternate-905525-minus9-101712/bracket.json` at the archive root holds the 80-probe reversed-slot repeat on 905.525 MHz at −9 dBm.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
