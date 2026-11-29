@@ -540,6 +540,18 @@ A single Keymind image interleaved 60 probes per mode on D2 at 905.525 MHz and �
 
 The RAM hold improved reception by 22 packets over the normal loop. Reintroducing instruction fetches during the same hold returned 11 of those losses and doubled the payload CRC count from six to twelve. The RAM hold beat the flash hold in ten of the 15 interleaved blocks, tied four, and lost one. E8's median received RSSI and SNR were −111 dBm and −1.75 dB in each mode. This establishes that the tested flash instruction traffic can degrade LoRa reception on D2 even with local 2.4 GHz disabled. The synthetic workload generated about 29% more instruction-cache misses than normal execution. Its timing and addresses differ from normal Keymind activity, so this experiment leaves the electrical coupling path and the contributions of other host activity open.
 
+### Hold both cores only after LoRa acquisition
+
+The lab prototype armed each probe, sampled SX1262 receive activity at most once every 8 ms, and started its two-core internal-RAM hold only after observing LoRa acquisition. It ended the hold at the radio's receive-completion GPIO or a 700 ms limit. The polling control ran the same acquisition check while normal tasks continued. The RF settings and board matched the flash instruction crossover. E8 received all 120 accepted probes.
+
+| D2 host state | SX1262 valid packets | Chip payload CRC failures | Median hold |
+| --- | ---: | ---: | ---: |
+| Normal | 28/40 | 8 | — |
+| Acquisition polling with normal execution | 27/40 | 10 | — |
+| Acquisition-triggered hold | 32/40 | 4 | 449 ms |
+
+The hold detected all 40 preambles. Four windows reached the time limit with a preamble and no valid header flag. Normal execution and the hold each reached 36 valid headers. The 449 ms hold beat normal execution in five interleaved blocks, tied three, and lost two. This is a partial mitigation on one receiver with repeating disabled and one packet per test window. Busy-channel behavior, forwarding latency, and the four-board qualification remain open. The prototype stayed on the bench.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -594,6 +606,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-advert-preamble-crossover-112911/frames.json` at the archive root holds the 64-probe preamble comparison, transmitted and received settings readback, and exact CRC masks. `pattern-summary.json` holds the grouped analysis.
 - `rx-iram-hold-early-1152/hold.json` at the archive root holds the 80 accepted timed probes, per-core hold lengths, cache counts, and the two rejected windows. `summary.json` holds the grouped analysis and `keymind-v4-stage-lab-iram-hold-source.patch` holds the source changes.
 - `rx-iram-flash-crossover-1203/hold.json` at the archive root holds the 180-probe flash instruction crossover. `summary.json` holds the grouped cache and receive counts and `keymind-v4-stage-lab-iram-flash-source.patch` holds the diagnostic changes.
+- `rx-iram-trigger-crossover-1212/hold.json` at the archive root holds the 120-probe acquisition-triggered comparison. `summary.json` holds the grouped receive counts and hold lengths and `keymind-v4-stage-lab-iram-trigger-source.patch` holds the prototype.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
