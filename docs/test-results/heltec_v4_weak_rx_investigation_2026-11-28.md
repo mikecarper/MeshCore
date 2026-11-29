@@ -454,6 +454,22 @@ All 12 additional losses in the main Keymind comparison were chip payload CRC fa
 
 The moderate mapped-data worker generated about 7,150 to 7,170 external data-cache misses per second. It did not reproduce the payload failure rate in this run. Its paired RAM worker and the idle condition ran with few external data-cache misses. Keymind recorded roughly 9,170 instruction-cache misses per second across the probe blocks, versus 830 to 860 in the stock idle blocks. These rates include the diagnostic commands between probes. They motivated a separate comparison of instruction fetch during individual receive windows.
 
+### Direct comparison of corrupted payloads
+
+The next diagnostic retained a copy of each SX1262 FIFO read before the wrapper discarded a CRC failure. D2 again alternated stock-derived and Keymind at 905.525 MHz and −9 dBm. CF ran as a separate stock-derived payload witness. The harness matched each clean witness payload to the test transmitter's public key and compared it with the corresponding D2 packet. It recorded the differing bit counts and byte positions. E8 remained a passive stock counter witness and received 99/100 probes. The stock firmware's instruction worker and its idle condition were interleaved within the stock arms.
+
+| D2 condition | Valid packets | Chip payload CRC failures | Median instruction-cache misses/s in valid receive windows |
+| --- | ---: | ---: | ---: |
+| Stock-derived, idle worker | 33/40 | 5 | 315 |
+| Stock-derived, mapped instruction worker | 17/20 | 3 | 10,075 |
+| Keymind, normal operation | 22/40 | 15 | 6,014 |
+
+All 72 valid D2 payloads matched CF byte for byte. All 15 Keymind CRC-failed payloads had actual data corruption, ranging from one to 15 wrong bits in the 124-byte payloads. The affected byte positions varied across the packet. One stock CRC-failed payload matched the witness data throughout. The received checksum bits are outside the copied payload.
+
+Eleven of the 15 failed Keymind payloads confined all wrong bits to a span of one to four bytes. The other four spanned 39 to 121 bytes, sometimes in more than one cluster. The 80 wrong bits affected 37 different byte offsets across the run. No offset was affected in more than two frames. The short clusters also appeared on stock. LoRa diagonally interleaves seven four-bit codewords per ordinary SF7 payload block when low data rate optimization is disabled. The short spans are consistent with errors within a demodulation block. The byte offsets alone cannot reconstruct the SX1262's original symbol decisions. [LoRa PHY design and implementation](https://events.gnuradio.org/event/24/contributions/641/attachments/192/478/paper_tapparel.pdf).
+
+Median instruction-cache miss rates in Keymind's CRC-failed receive windows were 6,294 per second. The controlled stock instruction worker exceeded 10,000 per second in both valid and failed windows and did not reproduce the same receive loss. These results establish real payload corruption and show that total cache-miss rate alone does not predict it. They do not determine whether access timing, another host activity, or electrical coupling into the RF chain is the trigger.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -501,6 +517,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-alternate-905525-093911/bracket.json` at the archive root holds the 80-probe stock and Keymind crossover on 905.525 MHz, with chip counts and packet status on both receivers.
 - `rx-alternate-905525-minus9-101712/bracket.json` at the archive root holds the 80-probe reversed-slot repeat on 905.525 MHz at −9 dBm.
 - `rx-matched-sx1262-stages-102108/stages.json` at the archive root holds all 148 counted transmissions, eight no-transmit controls, the receiver and witness packet status, cache measurements, and the initial power screen.
+- `rx-sx1262-fifo-errors-102542/frames.json` at the archive root holds the 100 counted FIFO probes, the controlled instruction workload, capture-window cache counters, and bit disagreement by byte block. The archive also holds the diagnostic source patches and binary digests.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
