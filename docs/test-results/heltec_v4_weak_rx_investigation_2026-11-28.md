@@ -513,6 +513,21 @@ Two 32-symbol arms bracketed two 64-symbol arms on D2 with the FIFO diagnostic a
 
 The exact `0x06` mask at byte 102 was absent from both settings. A disturbance at a fixed time after TX starts would move the block-29 cluster about six blocks earlier with the longer preamble. The scattered errors with 32 symbols and the distribution with 64 leave the timing unresolved. A disturbance timed relative to the LoRa header would keep its payload position when the preamble changes.
 
+### Timed ESP32 core activity during continuous receive
+
+One Keymind diagnostic binary compared normal execution with 2.3-second arithmetic loops in internal instruction RAM on Core 0, Core 1, and both cores. The SX1262 stayed in single-channel continuous receive with both gains and all local 2.4 GHz activity off. D2 stayed at 80 MHz. The source sent one verified frame during each timed window at 905.525 MHz and −9 dBm. The hold delayed normal work on the selected cores while interrupts stayed enabled.
+
+| D2 host state | SX1262 valid packets | Chip payload CRC failures | Median instruction-cache misses per window |
+| --- | ---: | ---: | ---: |
+| Normal | 8/20 | 10 | 14,403 |
+| Core 0 in internal RAM | 8/20 | 10 | 14,243 |
+| Core 1 in internal RAM | 10/20 | 9 | 11 |
+| Both cores in internal RAM | 13/20 | 5 | 13 |
+
+E8 decoded all 80 accepted probes. D2's application and SX1262 valid counts agreed. The completed run excluded one retry for extra traffic and one that passed the TX verification deadline. Two earlier attempts were excluded because the transmitter acknowledged its command about 1.5 seconds before starting the packet. The completed harness advanced the queue command and verified that TX finished inside the hold window.
+
+Core 1 accounted for most instruction-cache misses in this test. Holding Core 1 reduced that count by more than 99.9%, with two more decodes than normal execution in a sample of 20. Holding both cores had the largest receive improvement, with five more decodes and five fewer CRC failures. The shorter run leaves open an effect from normal task scheduling, bus activity, or both.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -565,6 +580,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-sx1262-bit-pattern-105207/frames.json` at the archive root holds the exact XOR masks and flip directions for the 128-probe bit-level comparison. `pattern-summary.json` holds the derived lane and interleaver counts.
 - `rx-advert-payload-pattern-111343/combined.json` at the archive root joins the first three name crossover arms and the separately booted closing arm from `rx-advert-payload-closing-112415/frames.json`. Both original evidence files retain their run and restoration status.
 - `rx-advert-preamble-crossover-112911/frames.json` at the archive root holds the 64-probe preamble comparison, transmitted and received settings readback, and exact CRC masks. `pattern-summary.json` holds the grouped analysis.
+- `rx-iram-hold-early-1152/hold.json` at the archive root holds the 80 accepted timed probes, per-core hold lengths, cache counts, and the two rejected windows. `summary.json` holds the grouped analysis and `keymind-v4-stage-lab-iram-hold-source.patch` holds the source changes.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
