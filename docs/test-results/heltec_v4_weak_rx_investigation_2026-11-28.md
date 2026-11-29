@@ -607,6 +607,17 @@ On a real captured signed advert, intentional four-bit changes in one aligned fo
 
 The embedded-key search recovered 19 of those 52 recorded error masks when the masks were reapplied to a clean signed advert. It accepted no wrong copies in that replay. In a fresh −9 dBm run on 906.525 MHz, D2 collected 17 paired CRC failures in 50 centered probes and 13 in 50 probes with its receive frequency offset by +8 kHz. D2 had zero hardware-valid packets. CF supplied 99 clean witnesses, including all 30 failures. None of the new failures stayed within a single four-bit group. The offline search recovered zero using the embedded key, a configured key, or the configured key substituted before searching. These observations describe one heavily degraded link and do not measure live firmware recovery or timing.
 
+### ESP32-S3 cost of verifying nibble candidates
+
+On E8, a Heltec V4.3, a diagnostic build used the unchanged MeshCore `Identity::verify()` implementation on a 124-byte signed test advert. Each of three runs per CPU clock timed eight ordinary signature verifications and a 30-candidate search over the last payload byte. All 30 candidates reached Ed25519. The correct candidate appeared last, verified, and matched the original bytes exactly. The timer excluded the scheduler delay between attempts. These are single-core verification times with the local 2.4 GHz radio off.
+
+| ESP32-S3 clock | One ordinary signature verification | One nibble candidate with Ed25519 | 30-candidate search | Estimated exhaustive search for a valid zero-hop header |
+| --- | ---: | ---: | ---: | ---: |
+| 80 MHz | 262 ms | 264 ms | 7.93 s | 16.1 min |
+| 240 MHz | 86 ms | 87 ms | 2.60 s | 5.3 min |
+
+The exhaustive estimates multiply the measured per-candidate rate by 3,661, covering the original check and all replacements outside the two framing bytes. An early exact match or a cheap rejection of a malformed candidate reduces that cost. For comparison, recomputing the CRC across all 3,720 replacements took 391 ms at 80 MHz and 129 ms at 240 MHz. That comparison used the known test checksum. The SX1262 probes above found no readback path for the transmitted CRC.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -670,6 +681,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-sx1262-full-ram-1353` and `rx-sx1262-damaged-1404` hold the expanded SPI snapshots, detuned-packet follow-up and verified restoration logs. `keymind-stage-crcram-build/source.patch` holds the diagnostic source changes.
 - `w12-crc-fifo-passive-1346/fifo.json` holds the 50 W12 measurements at four receiver offsets and the verified restoration status.
 - `rx-sx1262-advert-recovery-1416` holds the 100-probe follow-up, validated clean copies, restoration logs and offline signature recovery counts. `rx-sx1262-advert-mask-replay-1423.json` holds the replay result for the 52 prior error masks.
+- `rx-sx1262-advert-cpu-1433/benchmark.json` holds the three timing runs at each verified CPU clock and the original-image restore and readback results.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
