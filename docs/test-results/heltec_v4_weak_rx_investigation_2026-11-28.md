@@ -481,6 +481,16 @@ Eight ten-packet bursts used the Preview 3 stage image, 905.525 MHz, and −9 dB
 
 The radio's chip counters record valid reception while the CPU is halted. Its packet buffer cannot preserve every packet for the application during an 18-second pause. The recovery under JTAG was partial and varied by burst. The result supports investigating live host activity. Halting both cores also stops their access to SPI and leaves hardware clocks and power domains active, so this test cannot isolate which host-side change affects RX.
 
+### Exact bit flips in the failed payloads
+
+A second FIFO comparison saved the XOR mask and flip direction for each changed byte. At 905.525 MHz and −9 dBm, D2 decoded 62/64 on stock and 43/64 on Keymind. Stock recorded two payload CRC failures and Keymind recorded 17. CF decoded the matching advertisement for both stock failures and 16 Keymind failures. The paired Keymind failures contained 53 wrong bits across their 124-byte payloads, with one to six per packet. This set had 27 flips from 0 to 1 and 26 flips from 1 to 0.
+
+| Bit position within a byte | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Keymind wrong bits | 7 | 13 | 7 | 4 | 6 | 6 | 2 | 8 |
+
+Four of the seven matched failures in the first Keymind arm repeated XOR `0x06` at zero-based byte offset 102, flipping bits 1 and 2 together. That exact pair did not recur in the second arm. Fourteen of the 16 paired Keymind failures fit within one predicted seven-nibble payload block. Five of those fit within one data column under the reference LoRa interleaver mapping. These are inferences from decoded payloads with the SF7 CR 4/5 profile. The receive buffer does not expose raw demodulator decisions or the identity of an interfering signal. [LoRa PHY design and implementation](https://events.gnuradio.org/event/24/contributions/641/attachments/192/478/paper_tapparel.pdf).
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -530,6 +540,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-matched-sx1262-stages-102108/stages.json` at the archive root holds all 148 counted transmissions, eight no-transmit controls, the receiver and witness packet status, cache measurements, and the initial power screen.
 - `rx-sx1262-fifo-errors-102542/frames.json` at the archive root holds the 100 counted FIFO probes, the controlled instruction workload, capture-window cache counters, and bit disagreement by byte block. The archive also holds the diagnostic source patches and binary digests.
 - `rx-jtag-alt-minus9-104247/crossover.json` at the archive root holds the 80-probe debugger comparison on 905.525 MHz, with separate debugger logs for the CPU and GPIO state in each window.
+- `rx-sx1262-bit-pattern-105207/frames.json` at the archive root holds the exact XOR masks and flip directions for the 128-probe bit-level comparison. `pattern-summary.json` holds the derived lane and interleaver counts.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
