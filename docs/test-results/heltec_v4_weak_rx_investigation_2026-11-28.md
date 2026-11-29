@@ -415,6 +415,18 @@ D2 booted the stock-derived `81dbae5` diagnostic in app0, the Preview 3 `61f3b79
 
 Keymind's median matched the stock return. The raw data do not support a sustained 12 dB increase in idle receiver noise on this board under these conditions. The measurement does not capture transient interference during packet reception or the noise in the affected field installation.
 
+### Preview 3 crossover on 905.525 MHz
+
+The foil transmitter, D2, and E8 were retuned together to 905.525 MHz and kept in the same physical positions. The source sent at −7 dBm with the same bandwidth, spreading factor, coding rate, and preamble as on the main test channel. D2 had both RX gains and local 2.4 GHz off. D2 booted the stock-derived `81dbae5` diagnostic in app0 before and after the Preview 3 `61f3b79c` stage diagnostic in app1. E8 ran stock throughout.
+
+| D2 firmware | Chip-valid packets | Chip payload CRC failures | E8 stock witness |
+| --- | ---: | ---: | ---: |
+| Stock-derived opening | 20/20 (10, 10) | 0 | 20/20 |
+| Keymind Preview 3 stage | 34/40 (7, 9, 9, 9) | 3 | 40/40 |
+| Stock-derived return | 19/20 (10, 9) | 0 | 20/20 |
+
+The chip and firmware valid counts matched. Keymind lost five more packets than the combined stock arms despite comparable wanted-signal RSSI and a perfect E8 witness. This run reproduced a smaller gap than the earlier reciprocal crossover on 906.525 MHz. Its single slot assignment and near-ceiling stock result limit what it can establish about the trigger.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -459,6 +471,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-window-current-minus7-abba-091759/crossover.json` at the archive root holds the eight normal and IRQ-only windows using the `1b37cf7a` diagnostic. It records chip counters, applied configuration, transmitter verification, and stock witness counts.
 - `rx-stage-activity-minus7-092055/crossover.json` at the archive root holds the 100 counted −9 dBm probes and the separate margin check. `keymind-stage-activity-build/source.patch` holds the diagnostic source changes.
 - `rx-passive-rssi-bracket-093205/passive-rssi.json` at the archive root holds all 96 raw SX1262 readings, slot and gain readbacks, and the passive stock witness observations.
+- `rx-alternate-905525-093911/bracket.json` at the archive root holds the 80-probe stock and Keymind crossover on 905.525 MHz, with chip counts and packet status on both receivers.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
