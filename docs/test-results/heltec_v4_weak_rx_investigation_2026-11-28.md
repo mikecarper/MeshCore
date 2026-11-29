@@ -571,6 +571,20 @@ The three saved Keymind FIFO traces contained 52 CRC-failed advertisements that 
 
 A 124-byte payload has 248 four-bit groups. Trying all 15 nonzero masks at each location gives 3,720 candidates. The standard SX1262 payload read exposes the payload and the chip reports CRC status separately. A signed advert offers an independent signature check for a correction, while a forwarder needs a way to validate other candidate frames before using them. [Semtech SX1262 documentation](https://www.semtech.com/products/wireless-rf/lora-connect/sx1262).
 
+The LoRa CRC syndrome simulation supplied the correct checksum difference for every captured error pattern and looked it up in the 3,720-entry table. It produced 19 exact corrections and 31 cases with no candidate. Two errors across several groups produced a unique CRC match to a different payload. The 3,720 supported masks each have a distinct syndrome at this payload length. The wrong matches come from errors outside the assumed one-group model. [EPFL LoRa CRC implementation](https://github.com/tapparelj/gr-lora_sdr/blob/master/lib/add_crc_impl.cc).
+
+### Received CRC access by radio family
+
+The documented receive interfaces for MeshCore's ESP32 targets depend on the radio chip. RadioLib's SX126x header helper reads the CRC-enabled bit at `0x076B`. Its normal FIFO read returns the declared payload length and reports an IRQ error. The SX12XX-LoRa `getRXPayloadCRC` example retrieves a second checksum that its transmitter puts inside the application payload. [RadioLib SX126x receive code](https://github.com/jgromes/RadioLib/blob/master/src/modules/SX126x/SX126x.cpp) · [SX12XX-LoRa reliable packet format](https://github.com/StuartsProjects/SX12XX-LoRa/blob/master/examples/SX126x_examples/Reliable/ReadMe.md).
+
+| Radio | What the documented interface returns |
+| --- | --- |
+| SX1261, SX1262, SX1268 | Payload length and FIFO pointer, CRC-enabled header bit and CRC error IRQ. [Semtech SX1262 documentation](https://www.semtech.com/products/wireless-rf/lora-connect/sx1262) |
+| SX1276 family | FIFO payload and length, CRC-enabled header bit and payload CRC error IRQ. [Semtech SX1276 datasheet](https://datacapturecontrol.com/docs/datasheets/sx1276-sx1277-sx1278-sx1279-datasheet.pdf) |
+| LR1110 and LR1121 | FIFO payload length and pointer, CRC error IRQ and counters. The LoRa packet status carries signal measurements. [Semtech LR11xx driver](https://github.com/Lora-net/SWDR001/blob/master/src/lr11xx_radio.c) |
+| LR2021 | RX FIFO fill level, packet length, CRC type and CRC error IRQ. [Semtech LR2021 datasheet](https://www.mouser.com/pdfDocs/61979758LR2021_V1_1_datasheet.pdf) |
+| SX1302 and SX1303 gateway concentrators | A 16-bit received CRC field alongside the payload and its check status in Semtech's HAL. [Semtech gateway HAL](https://github.com/Lora-net/sx1302_hal/blob/master/libloragw/inc/loragw_hal.h) |
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -628,6 +642,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-iram-trigger-crossover-1212/hold.json` at the archive root holds the 120-probe acquisition-triggered comparison. `summary.json` holds the grouped receive counts and hold lengths and `keymind-v4-stage-lab-iram-trigger-source.patch` holds the prototype.
 - `rx-trigger-all-four-200-retry-1255/qualification.json` at the archive root holds the 200 accepted transmissions, six timing exclusions, stock reference digest, and per-board acquisition, CRC, and hold measurements.
 - `rx-nibble-search-coverage-1314.json` at the archive root records the coverage calculation for the three FIFO traces with exact bit masks.
+- `rx-crc-syndrome-simulation-1332.json` records the exact and incorrect matches when supplying the correct LoRa CRC syndrome for the 52 captured failures.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
