@@ -292,6 +292,26 @@ D2 ran a diagnostic based on July Keymind `0ede4e206` after the current Full tar
 
 The −9 dBm block completed before the runner stopped. It resumed on the same diagnostic and placement after the first −8 dBm burst. Each mode had two ten-packet bursts at each TX setting. D2's application and SX1262 valid counts agreed in all bursts. At −7 dBm the flash-only mode decoded 5 and 3 packets against 8 and 7 in the quiet brackets, and increased the hardware payload CRC count from 5 to 11. Idle RSSI polling alone gave 17/20 on the same link. The quiet mode did not improve on the normal loop at −9 dBm. The results show a flash workload that harms this older binary without identifying the actual activity responsible for Keymind's remaining weak-link gap.
 
+### Centered channel crossover with both receive gains off
+
+D2 and CF swapped between the stock-derived `81dbae5` diagnostic with its workload worker off and the July Keymind `0ede4e206` diagnostic. Debug Preview 3 failed to answer on USB during setup and contributed zero probes. Both crossover builds had local 2.4 GHz blocked and ran continuous single-channel LoRa receive with both gain controls off. The source and all three receivers moved together between 905.525, 906.525, and 907.525 MHz. Bandwidth, spreading factor, coding rate, and TX preamble stayed fixed. E8 kept its stock image and C9 stayed in reserve.
+
+The 240 counted probes used opposite channel order after the role swap and opening and closing brackets at 906.525 MHz. The harness resumed after the first 90 probes when a retune disconnected USB. It rejected eight bursts with background traffic or a receiver transmission. D2 and CF hardware valid-packet counts matched their application counts in every accepted burst.
+
+| Frequency | LoRa TX | D2 stock-derived | D2 July Keymind | CF stock-derived | CF July Keymind |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 906.525 MHz | −9 dBm | 16/20 | 13/20 | 20/20 | 20/20 |
+| 906.525 MHz | −8 dBm | 15/20 | 15/20 | 20/20 | 20/20 |
+| 906.525 MHz | −7 dBm | 19/20 | 20/20 | 20/20 | 19/20 |
+| 905.525 MHz | −9 dBm | 0/10 | 0/10 | 10/10 | 10/10 |
+| 905.525 MHz | −8 dBm | 0/10 | 0/10 | 10/10 | 10/10 |
+| 905.525 MHz | −7 dBm | 9/10 | 3/10 | 10/10 | 10/10 |
+| 907.525 MHz | −9 dBm | 4/10 | 1/10 | 10/10 | 9/10 |
+| 907.525 MHz | −8 dBm | 6/10 | 3/10 | 10/10 | 9/10 |
+| 907.525 MHz | −7 dBm | 10/10 | 9/10 | 10/10 | 10/10 |
+
+Both D2 images lost weak packets at 905.525 MHz while E8 and CF decoded every probe there. Stock E8 decoded 116/120 at 906.525 MHz, 60/60 at 905.525 MHz, and 18/60 at 907.525 MHz, including 0/20 at −9 dBm and 1/20 at −8 dBm on the upper channel. The relative link margin depended on the receiver and channel even with stock firmware. July Keymind had lower D2 counts than the stock-derived comparison on some weaker alternate-channel arms. This screen does not identify an RF coupling path or qualify a firmware change.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -323,6 +343,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `observer-idle-loop-controls` holds the Observer normal, yielded, and mesh-only loop comparisons.
 - `observer-yield-endurance-minus9/endurance-minus9.json` holds the 400-probe Observer crossover with 200 probes per mode and board.
 - `keymind-window-july-r1/crossover.json` holds the 300-probe timed-window crossover with D2 hardware receive counters, E8 witness counts, and verified operation counts.
+- `gains-off-centered-channel-crossover-r4/centered.json` holds 240 accepted probes for the reciprocal D2 and CF channel crossover. It includes the nine saved bursts from `gains-off-centered-channel-crossover-r3`, chip and application counts, and E8 witness signal readings.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
