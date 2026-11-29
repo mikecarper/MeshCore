@@ -439,6 +439,21 @@ The same 905.525 MHz path was tested at −9 dBm with stock-derived in app1 and 
 
 The two stock arms totaled 32/40. The Keymind gap persisted at weaker signal with the app slots reversed. This follow-up changed both source power and slot assignment relative to the −7 dBm run. It establishes the direction of the difference at both settings and leaves their individual effects open.
 
+### The extra loss occurs during payload decoding
+
+Both D2 binaries latched flags from existing SX1262 IRQ reads and sampled any flags still set at the end of each probe. They preserved the existing DIO1 routing. The stock-derived and Preview 3 stage binaries alternated stock, Keymind, Keymind, and stock. The active profile was 905.525 MHz at −9 dBm with continuous RX, both gains off, and local 2.4 GHz inactive. E8 decoded every counted probe and all eight no-transmit controls showed no D2 IRQ flags. The harness excluded one probe where D2 transmitted.
+
+| D2 firmware and workload | Probes | Detected preamble | Valid header | Valid packet | Payload CRC failure |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock-derived, idle worker | 50 | 50 | 48 | 43 | 5 |
+| Keymind, normal operation | 50 | 50 | 48 | 31 | 17 |
+| Stock-derived, RAM worker | 24 | 24 | 22 | 16 | 6 |
+| Stock-derived, mapped flash data worker | 24 | 24 | 22 | 19 | 3 |
+
+All 12 additional losses in the main Keymind comparison were chip payload CRC failures. Each build had two probes that stopped at the preamble. On valid packets, D2's median packet SNR was −6.75 dB on stock and −7.5 dB on Keymind, while E8 reported −2 dB in both arms. Median D2 packet RSSI was −111 dBm on both. These statistics describe decoded packets and the wanted-signal comparison is conditional on reception.
+
+The moderate mapped-data worker generated about 7,150 to 7,170 external data-cache misses per second. It did not reproduce the payload failure rate in this run. Its paired RAM worker and the idle condition ran with few external data-cache misses. Keymind recorded roughly 9,170 instruction-cache misses per second across the probe blocks, versus 830 to 860 in the stock idle blocks. These rates include the diagnostic commands between probes. They motivated a separate comparison of instruction fetch during individual receive windows.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -485,6 +500,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-passive-rssi-bracket-093205/passive-rssi.json` at the archive root holds all 96 raw SX1262 readings, slot and gain readbacks, and the passive stock witness observations.
 - `rx-alternate-905525-093911/bracket.json` at the archive root holds the 80-probe stock and Keymind crossover on 905.525 MHz, with chip counts and packet status on both receivers.
 - `rx-alternate-905525-minus9-101712/bracket.json` at the archive root holds the 80-probe reversed-slot repeat on 905.525 MHz at −9 dBm.
+- `rx-matched-sx1262-stages-102108/stages.json` at the archive root holds all 148 counted transmissions, eight no-transmit controls, the receiver and witness packet status, cache measurements, and the initial power screen.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
