@@ -8849,6 +8849,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
   } else if (cmd_frame[0] == CMD_FACTORY_RESET && len >= 6 && memcmp(&cmd_frame[1], "reset", 5) == 0) {
     BaseSerialInterface* const reply_route = _serial->captureReplyRoute();
+    const uint32_t reply_generation = reply_route ? reply_route->sessionGeneration() : 0;
     // Formatting is synchronous in the command-dispatch loop. Keep the
     // requesting transport available if storage rejects/fails the erase.
     bool success = _store->formatFileSystem();
@@ -8856,10 +8857,23 @@ void MyMesh::handleCmdFrame(size_t len) {
 #if MESH_ENABLE_TX_BEACONS
       suspendBeacons();
 #endif
+      // BLE queues replies until checkRecvFrame services TX. Keep the link
+      // alive through the reboot grace period, without dispatching new
+      // commands against the in-memory copy of the erased settings.
+      const uint8_t reply[] = {RESP_CODE_OK};
+      const uint32_t started = millis();
+      bool queued = false;
+      while (static_cast<uint32_t>(millis() - started) < 1000
+             && _serial->isReplyRouteAvailable(reply_route)
+             && reply_route->sessionGeneration() == reply_generation) {
+        if (!queued) {
+          queued = _serial->writeFrameToRoute(reply_route, reply, sizeof(reply)) == sizeof(reply);
+        }
+        reply_route->checkRecvFrame(cmd_frame, sizeof(cmd_frame));
+        delay(1);
+      }
       MESH_DEBUG_PRINTLN("Factory reset: disabling interfaces before reboot");
       _serial->disable();
-      writeOKFrame();
-      delay(1000);
       board.reboot();  // doesn't return
     } else {
       writeErrFrame(ERR_CODE_FILE_IO_ERROR, reply_route);
