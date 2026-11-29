@@ -312,6 +312,72 @@ The 240 counted probes used opposite channel order after the role swap and openi
 
 Both D2 images lost weak packets at 905.525 MHz while E8 and CF decoded every probe there. Stock E8 decoded 116/120 at 906.525 MHz, 60/60 at 905.525 MHz, and 18/60 at 907.525 MHz, including 0/20 at −9 dBm and 1/20 at −8 dBm on the upper channel. The relative link margin depended on the receiver and channel even with stock firmware. July Keymind had lower D2 counts than the stock-derived comparison on some weaker alternate-channel arms. This screen does not identify an RF coupling path or qualify a firmware change.
 
+### Exact Preview 3 cold receive and ESP32 debugger halt
+
+The released merged image for Preview 3 `61f3b79c` was erased, written, and digest-verified on D2. The initial 52-second console check did not get a reply. A subsequent check reached the exact firmware version in app0. D2 used the same 906.525 MHz single-channel profile with RXPS and both receive gains off. The driver counters confirmed that Wi-Fi, ESP-NOW, and Bluetooth remained inactive.
+
+D2 decoded 0/20 at −9 dBm in two cold bursts beginning 15.5 and 34.4 seconds after reboot was requested. The SX1262 logged 15 payload CRC errors. D2's transmit counter was zero before the first burst, and there were no D2 transmissions within either accepted burst. At five minutes it decoded 0/20 with 14 payload CRC errors. The firmware contains a separately scheduled boot advert and the D2 transmit counter had advanced once by the five-minute snapshot, so the later arm includes one local transmission. Stock E8 decoded 39/40.
+
+The same exact firmware then ran a running, halted, halted, running crossover through the onboard USB debugger. Both ESP32 cores were held for each 18-second treatment window. The source sent ten verified probes within about nine seconds. The harness checked that SX1262 chip select was deasserted and BUSY was low when the window opened, and verified both cores resumed after each treatment. The running controls attached the same debugger and resumed immediately before the probe burst.
+
+| D2 host during the probes at −9 dBm | SX1262 valid RX | SX1262 payload CRC errors | E8 stock witness |
+| --- | ---: | ---: | ---: |
+| Both cores running | 2/20 | 9 | 20/20 |
+| Both cores halted | 2/20 | 11 | 19/20 |
+
+The 11 CRC errors during debugger halt demonstrate that the SX1262 was receiving over the air while the CPU cores were stopped. Hardware valid counts are the relevant measure while the CPU cannot drain the FIFO. Weak RX persisted through both halted windows, so ESP32 instruction execution or application packet handling during the receive window was not required for this reproduction. The debugger kept the board powered and did not remove all clock or power domains. This differs from the earlier October light-sleep test.
+
+A same-board control used the stock-derived `81dbae5` diagnostic with both gain controls off, local 2.4 GHz blocked, and its workload worker idle. D2 decoded 1/20 while running and 0/20 while halted, with 9 and 15 chip payload CRC errors respectively. Stock E8 heard all 40. The later stock result shows that the current D2 link at −9 dBm was also below a useful threshold for a firmware comparison. Earlier same-placement stock runs had substantially higher delivery. The existing four-board baseline remains the qualification reference.
+
+### Individual receive stages before and after D2 transmits
+
+The Preview 3 diagnostic latches flags from existing SX1262 IRQ reads and reads any remaining flags after each probe. It leaves the DIO1 routing unchanged and suppresses the scheduled boot advert for the test. Four idle windows without source transmissions recorded no receive flags. With the source at −9 dBm on 906.525 MHz, D2 detected the preamble on all 36 individual probes but decoded none.
+
+| D2 condition | Preamble | Header valid | Chip payload CRC failures | E8 stock witness |
+| --- | ---: | ---: | ---: | ---: |
+| Before any D2 TX | 12/12 | 8 | 8 | 11/12 |
+| After verified D2 TX at −9 dBm | 12/12 | 6 | 6 | 10/12 |
+| After verified D2 TX at +10 dBm | 12/12 | 5 | 5 | 11/12 |
+
+Of the 17 windows without a valid header, one recorded a header error and 16 recorded preamble alone. No SPI read errors were logged. The SX1262 gain register, FEM GPIO readbacks, and device-error word were unchanged at the sampled points before and after each TX. On the 16 probes where D2 reached a payload CRC failure and E8 decoded the same source packet, D2's median packet-status SNR was −9.5 dB, versus −2.25 dB on E8. Median packet RSSI was −114 dBm on D2 and −112 dBm on E8. Packet status in this comparison is conditional on D2 reaching payload decode. The diagnostic places the failure in the SX1262's reception of the weak signal, and the measurements leave the source of the SNR difference open.
+
+### Stock link margin and nearby Pi Wi-Fi
+
+After restoring the original stock image on D2, the bench sent 28 individual probes with both D2 gain controls temporarily off. D2 delivered 1/12 at −9 dBm, 1/8 at −8 dBm, and 6/8 at −7 dBm. E8 delivered 11/12, 8/8, and 8/8. On the six jointly decoded −7 dBm packets, D2 reported median RSSI of −113 dBm and SNR of −7.25 dB. E8 reported −111 dBm and −0.5 dB on those same packets. The low-SNR D2 path also occurs on the original stock image in the present fixture.
+
+With the source at −7 dBm and serial control over Ethernet, D2 delivered 6/10 with the nearby Pi's Wi-Fi connected, then 6/10 in each of two bursts with the Pi's Wi-Fi disabled. E8 delivered all 30. The wired SSH sessions stopped responding during the planned return arm. A fresh connection through the original route verified the Pi was re-associated over Wi-Fi and confirmed the saved D2 and source settings had been restored. The three accepted bursts show no change in delivery with the Pi radio disabled under ordinary traffic. The final enabled bracket is missing.
+
+### Same-board firmware bracket at −7 dBm
+
+At −7 dBm, D2 ran the stock-derived `81dbae5` diagnostic in app0, the Preview 3 stage diagnostic in app1, then stock-derived again in app0. The 906.525 MHz source and all antennas stayed fixed. Both receive gains and local 2.4 GHz were off. The stock workload worker was idle and the stage trace was unarmed during the bursts.
+
+| D2 firmware and slot | Chip-valid packets | E8 witness |
+| --- | ---: | ---: |
+| Stock-derived app0 opening | 9/20 | 20/20 |
+| Keymind app1 | 7/40 | 40/40 |
+| Stock-derived app0 return | 13/20 | 19/20 |
+
+D2's hardware counts matched its application counts throughout. The gain-off stock total was 22/40. This stronger source setting reproduced a firmware-associated gap in a fixed placement even though the −9 dBm stock control was near the floor. The physical app slot covaried with the firmware in this bracket.
+
+The repeated bracket swapped the physical slots. Stock-derived app1 decoded 9/20 opening and 10/20 on the return. The Keymind diagnostic verified `running=app0` and again decoded 7/40. E8 decoded 79/80 in each bracket. Across both runs D2 decoded 41/80 with the stock-derived image and 14/80 with Keymind. The hardware logged 31 stock payload CRC failures and 42 Keymind payload CRC failures. Both slot assignments reproduced the Keymind gap with local 2.4 GHz blocked and the same front-end settings.
+
+### ESP32 debugger halt at the useful −7 dBm link margin
+
+The same Keymind diagnostic ran a running, halted, halted, running crossover at −7 dBm. Both cores were held for the full treatment probe trains, with the SX1262 still powered in continuous RX. The radio's hardware decodes were 3/10, 7/10, 3/10, and 1/10 in order. In total, running yielded 4/20 valid and 14 payload CRC errors, while halted yielded 10/20 valid and five payload CRC errors. E8 received all 40. GPIO sampling confirmed the same FEM and power-control output values at the start of every window.
+
+Stopping the host improved receive margin at this power. The halt suspends application activity and the ordinary SX1262 packet-handling and rearm commands together. The test therefore measures their combined effect. It cannot distinguish the contribution of the host's radio commands from electrical effects of active ESP32 work.
+
+### Isolate the post-packet receive restart
+
+A diagnostic switch in the same Preview 3 code kept the SX1262 in continuous RX after successful reads or CRC-error reads that cleared the receive IRQ. The normal mode called the existing receive restart. The keep mode preserved the normal fallback for an unverified IRQ or SPI error. Only the post-packet restart decision changed between modes. D2 received eight time-balanced ten-packet bursts at −7 dBm with local 2.4 GHz and both gain controls off. The skip counter verified 28 avoided restarts during the keep arms and zero during the normal arms.
+
+| D2 post-packet behavior | Chip valid | Payload CRC errors | E8 witness |
+| --- | ---: | ---: | ---: |
+| Normal restart | 8/40 | 28 | 40/40 |
+| Stay in continuous RX | 10/40 | 18 | 40/40 |
+
+Normal mode delivered 3, 2, 2, and 1 valid packets in order. Continuous mode delivered 1, 4, 2, and 3. The two additional valid packets and lower CRC-error count did not reproduce the larger debugger-halt benefit. D2's remaining loss persisted with the restart suppressed. The bench has reproduced a firmware-dependent demodulation margin loss across flash slots, with a partial recovery when the host is stopped. The exact host activity or electrical coupling path remains unresolved.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -344,6 +410,15 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `observer-yield-endurance-minus9/endurance-minus9.json` holds the 400-probe Observer crossover with 200 probes per mode and board.
 - `keymind-window-july-r1/crossover.json` holds the 300-probe timed-window crossover with D2 hardware receive counters, E8 witness counts, and verified operation counts.
 - `gains-off-centered-channel-crossover-r4/centered.json` holds 240 accepted probes for the reciprocal D2 and CF channel crossover. It includes the nine saved bursts from `gains-off-centered-channel-crossover-r3`, chip and application counts, and E8 witness signal readings.
+- `current-merged-boot-d2-r2` holds the erase, flash, and exact merged-image verification logs. `current-exact-tx-recovery-r1/recovery.json` holds the cold and five-minute receive bursts and the boot-advert counter that ended that run.
+- `current-jtag-host-halt-r2/crossover.json` holds the exact Preview 3 debugger crossover, with one OpenOCD log per burst recording CPU states and GPIO readback.
+- `current-stage-stock-followup-r1/stages/recovery.json` holds the single-probe IRQ flags, TX confirmation, packet status, and RF path readbacks.
+- `current-stage-stock-followup-r1/stock-jtag/crossover.json` holds the same-board stock-derived debugger control.
+- `current-stock-weak-snr.json` holds per-packet stock status for the three source levels. `current-pi-wifi-crossover.json` holds the accepted nearby-Pi Wi-Fi bursts and restoration verification.
+- `current-minus7-bracket-r1/bracket.json` holds the same-board stock → Keymind → stock bracket at −7 dBm, with hardware counts and packet status for D2 and E8.
+- `current-minus7-bracket-reversed/bracket.json` holds the slot-reversed bracket and the verified Keymind app0 readback.
+- `current-minus7-jtag-stage/crossover.json` holds the receive-margin debugger crossover at −7 dBm.
+- `current-minus7-rearm-crossover/crossover.json` holds the runtime post-packet rearm comparison and its skip counter.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
