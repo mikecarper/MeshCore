@@ -470,6 +470,17 @@ Eleven of the 15 failed Keymind payloads confined all wrong bits to a span of on
 
 Median instruction-cache miss rates in Keymind's CRC-failed receive windows were 6,294 per second. The controlled stock instruction worker exceeded 10,000 per second in both valid and failed windows and did not reproduce the same receive loss. These results establish real payload corruption and show that total cache-miss rate alone does not predict it. They do not determine whether access timing, another host activity, or electrical coupling into the RF chain is the trigger.
 
+### Holding both ESP32 cores on the same weak path
+
+Eight ten-packet bursts used the Preview 3 stage image, 905.525 MHz, and −9 dBm. Both ESP32 cores were held via JTAG for 18 seconds in four of the windows. The same debugger attached and resumed both cores before the other windows. Both gain controls and 2.4 GHz stayed off. The harness verified the CPU states, that the LoRa SPI bus was available before each window, and that both cores resumed after it.
+
+| D2 host state | SX1262 valid packets | Chip payload CRC failures | E8 stock witness |
+| --- | ---: | ---: | ---: |
+| Both cores running | 25/40 (5, 7, 5, 8) | 11 | 40/40 |
+| Both cores halted | 31/40 (10, 6, 8, 7) | 7 | 39/40 |
+
+The radio's chip counters record valid reception while the CPU is halted. Its packet buffer cannot preserve every packet for the application during an 18-second pause. The recovery under JTAG was partial and varied by burst. The result supports investigating live host activity. Halting both cores also stops their access to SPI and leaves hardware clocks and power domains active, so this test cannot isolate which host-side change affects RX.
+
 ## Raw evidence
 
 The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full experiment sequence, and its `rx-bisect-builds/stock-additive-20261127` directory contains these principal records.
@@ -518,6 +529,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-alternate-905525-minus9-101712/bracket.json` at the archive root holds the 80-probe reversed-slot repeat on 905.525 MHz at −9 dBm.
 - `rx-matched-sx1262-stages-102108/stages.json` at the archive root holds all 148 counted transmissions, eight no-transmit controls, the receiver and witness packet status, cache measurements, and the initial power screen.
 - `rx-sx1262-fifo-errors-102542/frames.json` at the archive root holds the 100 counted FIFO probes, the controlled instruction workload, capture-window cache counters, and bit disagreement by byte block. The archive also holds the diagnostic source patches and binary digests.
+- `rx-jtag-alt-minus9-104247/crossover.json` at the archive root holds the 80-probe debugger comparison on 905.525 MHz, with separate debugger logs for the CPU and GPIO state in each window.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
