@@ -493,14 +493,25 @@ Four of the seven matched failures in the first Keymind arm repeated XOR `0x06` 
 
 ### Advertisement name crossover
 
-The transmitter sent four arms of 16 zero-hop advertisements with the original name, an alternate name of the same 13-byte length, the alternate name again, then the original name. The change kept the 124-byte length and the location field. It changed the name and the signature derived from it. CF verified the name in the clean receive buffer, and E8 decoded all 64 probes.
+The transmitter sent four arms of 16 zero-hop advertisements with the original name, an alternate name of the same 13-byte length, the alternate name again, then the original name. The change kept the 124-byte length, and the signed data changed with the name. CF verified the name in the clean receive buffer, and E8 decoded all 64 probes.
 
 | Transmitter name | D2 valid packets | Chip payload CRC failures | Failures with XOR `0x06` at byte 102 |
 | --- | ---: | ---: | ---: |
 | Original | 24/32 (11, 13) | 6 (4, 2) | 1 |
 | Same-length alternate | 18/32 (8, 10) | 13 (7, 6) | 1 |
 
-The first attempt missed the serial acknowledgment when it sent the original name back. The restore check read the original name successfully. The final original-name arm resumed after a fresh boot of the same image, which limits what the delivery-rate comparison can attribute to the changed name. Each name produced the recorded two-bit error. Byte 102 is the advertisement flags byte and remained constant across the name change.
+The first attempt missed the serial acknowledgment when it sent the original name back. The restore check read the original name successfully. The final original-name arm resumed after a fresh boot of the same image, which limits what the delivery-rate comparison can attribute to the changed name. Each name produced the recorded two-bit error, and nine of the 19 matched CRC failures included an error in the predicted block containing those two bits. Byte 102 is the advertisement flags byte and remained constant across the name change.
+
+### Transmitter preamble crossover
+
+Two 32-symbol arms bracketed two 64-symbol arms on D2 with the FIFO diagnostic at 905.525 MHz and −9 dBm. The longer preamble moved the payload 65.536 ms later in the transmission. The receivers kept their 32-symbol setting. E8 decoded all 64 probes, and CF provided a clean matching frame for all 17 payload CRC failures.
+
+| Transmitter preamble | D2 valid packets | Chip payload CRC failures | Most frequent predicted payload block in the CRC failures |
+| --- | ---: | ---: | --- |
+| 32 symbols | 22/32 (10, 12) | 7 (4, 3) | Seven affected blocks appeared once each, including block 29 |
+| 64 symbols | 21/32 (12, 9) | 10 (3, 7) | Block 32 appeared four times, and block 23 appeared twice |
+
+The exact `0x06` mask at byte 102 was absent from both settings. A disturbance at a fixed time after TX starts would move the block-29 cluster about six blocks earlier with the longer preamble. The scattered errors with 32 symbols and the distribution with 64 leave the timing unresolved. A disturbance timed relative to the LoRa header would keep its payload position when the preamble changes.
 
 ## Raw evidence
 
@@ -553,6 +564,7 @@ The bench archive is `v4-rx-issue29-20261126`. Its `result.md` records the full 
 - `rx-jtag-alt-minus9-104247/crossover.json` at the archive root holds the 80-probe debugger comparison on 905.525 MHz, with separate debugger logs for the CPU and GPIO state in each window.
 - `rx-sx1262-bit-pattern-105207/frames.json` at the archive root holds the exact XOR masks and flip directions for the 128-probe bit-level comparison. `pattern-summary.json` holds the derived lane and interleaver counts.
 - `rx-advert-payload-pattern-111343/combined.json` at the archive root joins the first three name crossover arms and the separately booted closing arm from `rx-advert-payload-closing-112415/frames.json`. Both original evidence files retain their run and restoration status.
+- `rx-advert-preamble-crossover-112911/frames.json` at the archive root holds the 64-probe preamble comparison, transmitted and received settings readback, and exact CRC masks. `pattern-summary.json` holds the grouped analysis.
 - `stock-traffic-power/stock-traffic-power.json`, `stock-active-espnow/stock-espnow.json`, and `stock-traffic-ble-refine/stock-traffic-ble.json` hold the wireless crossovers.
 - `rf24-off-cachepace`, `rf24-off-spidrive`, `rf24-off-regulator`, `minus9-rearm-gains-off`, and `minus9-irq-wait-gains-off` hold the clock, radio, and scheduling follow-ups.
 
