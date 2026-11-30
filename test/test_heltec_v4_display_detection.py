@@ -572,11 +572,15 @@ struct Display {
   bool setRotationDegrees(unsigned value) { ++rotations;angle=value;return true; }
 ''')
         prefix = prefix.replace('const char* node_name = "test";',
-                                'const char* node_name = "test"; unsigned display_rotation_degrees=90;')
+                                'const char* node_name = "test"; unsigned display_rotation_degrees=90; '
+                                'unsigned buzzer_quiet=0;')
         dependencies = r'''
 void UITask::setCurrScreen(UIScreen* screen) { curr=screen; }
 struct Buzzer {
   unsigned serviced=0;
+  bool muted=false;
+  bool isQuiet() const { return muted; }
+  void quiet(bool value) { muted=value; }
   bool isPlaying() const { return true; }
   void loop() { ++serviced; }
 } buzzer;
