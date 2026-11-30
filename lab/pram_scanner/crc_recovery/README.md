@@ -24,4 +24,6 @@ The CRC input must be the checksum transmitted with that same packet. Native LR2
 
 The W12 native-RX receive-event hook was left out after it stalled the radio. A 20-packet unarmed control completed without SPI errors, but hooked callbacks timed out even with a direct jump to the ROM RX handler. Ordinary RX also overwrote the tested `0x807800` and `0x807D00` scratch words. Do not install a receive hook or accept CRC-matching candidates without advert signature verification based on this experiment.
 
+A follow-up one-shot hook installed by an on-chip PRAM command used `0x807E00` for state, avoiding the scratch words that RX overwrote. The command returned SPI failure `-707` before a packet test could run, while ordinary register reads still worked. This did not establish a usable receive hook or reveal the transmitted CRC.
+
 [LR2021 Patch RAM interface and memory map](https://github.com/beala/lr2021-re/blob/main/docs/pram-patch.md)
