@@ -1,0 +1,356 @@
+{
+  "complete": true,
+  "source": "28:84:85:B4:09:80",
+  "receivers": [
+    "44:1B:F6:69:C9:C0",
+    "44:1B:F6:69:CF:98",
+    "44:1B:F6:6A:E8:44",
+    "44:1B:F6:6B:D2:94",
+    "90:70:69:84:A6:50"
+  ],
+  "channel": "906.525,62.5,7,5,32",
+  "tx_dbm": -9,
+  "count": 100,
+  "blocks": [
+    {
+      "index": 1,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 8,
+          "errors": 2
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 4
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 9,
+          "errors": 1
+        }
+      }
+    },
+    {
+      "index": 2,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 9,
+          "errors": 1
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 4
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 10,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 3,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 7,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 0,
+          "errors": 4
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 1
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 9,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 4,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 10,
+          "errors": 1
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 0,
+          "errors": 6
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 1
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 11,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 5,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 9,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 0,
+          "errors": 5
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 1
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 9,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 6,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 10,
+          "errors": 1
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 2,
+          "errors": 5
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 3
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 9,
+          "errors": 2
+        }
+      }
+    },
+    {
+      "index": 7,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 10,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 1,
+          "errors": 3
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 6
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 10,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 8,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 10,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 4,
+          "errors": 4
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 3
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 10,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 9,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 10,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 2,
+          "errors": 4
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 2
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 10,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "index": 10,
+      "sent": 10,
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 10,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 1,
+          "errors": 1
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 0,
+          "errors": 1
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 10,
+          "errors": 0
+        }
+      }
+    }
+  ],
+  "original_source": {
+    "radio": "906.5250244,250,5,5,32",
+    "tx": "22",
+    "flood.advert.interval": "0"
+  },
+  "inventory": {
+    "44:1B:F6:69:C9:C0": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "v1.18.0-81dbae5 (Build: 15-Oct-2026)",
+      "get radio": "906.5250244,62.5,7,5",
+      "get repeat": "off",
+      "get powersaving": "??: powersaving",
+      "get 2.4ghz": "??: 2.4ghz",
+      "get radio.fem.rxgain": "off",
+      "get radio.rxgain": "on"
+    },
+    "44:1B:F6:69:CF:98": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "v1.18.0.3-v4-edge-debug-82fb2940 (Build: 27-Nov-2026)",
+      "get radio": "906.5250244,62.5,7,5",
+      "get repeat": "off",
+      "get powersaving": "off",
+      "get 2.4ghz": "wifi=off, bluetooth=unavailable, espnow=off",
+      "get radio.fem.rxgain": "off",
+      "get radio.rxgain": "on"
+    },
+    "44:1B:F6:6A:E8:44": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "v1.18.0-81dbae5 (Build: 15-Oct-2026)",
+      "get radio": "906.5250244,62.5,7,5",
+      "get repeat": "off",
+      "get powersaving": "??: powersaving",
+      "get 2.4ghz": "??: 2.4ghz",
+      "get radio.fem.rxgain": "off",
+      "get radio.rxgain": "on"
+    },
+    "44:1B:F6:6B:D2:94": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "v1.18.0-81dbae5 (Build: 15-Oct-2026)",
+      "get radio": "906.5250244,62.5,7,5",
+      "get repeat": "off",
+      "get powersaving": "??: powersaving",
+      "get 2.4ghz": "??: 2.4ghz",
+      "get radio.fem.rxgain": "off",
+      "get radio.rxgain": "on"
+    },
+    "90:70:69:84:A6:50": {
+      "board": "Heltec V4 OLED",
+      "ver": "v1.18.0-81dbae5 (Build: 15-Oct-2026)",
+      "get radio": "906.5250244,62.5,7,5",
+      "get repeat": "off",
+      "get powersaving": "??: powersaving",
+      "get 2.4ghz": "??: 2.4ghz",
+      "get radio.fem.rxgain": "Error: unsupported",
+      "get radio.rxgain": "on"
+    }
+  },
+  "idle_12s": {
+    "44:1B:F6:69:C9:C0": {
+      "recv": 0,
+      "errors": 0
+    },
+    "44:1B:F6:69:CF:98": {
+      "recv": 0,
+      "errors": 0
+    },
+    "44:1B:F6:6A:E8:44": {
+      "recv": 0,
+      "errors": 0
+    },
+    "44:1B:F6:6B:D2:94": {
+      "recv": 0,
+      "errors": 0
+    },
+    "90:70:69:84:A6:50": {
+      "recv": 0,
+      "errors": 0
+    }
+  },
+  "restore_errors": []
+}

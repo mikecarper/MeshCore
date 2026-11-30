@@ -1,0 +1,437 @@
+{
+  "complete": true,
+  "source": "28:84:85:B4:09:80",
+  "receivers": [
+    "44:1B:F6:69:C9:C0",
+    "44:1B:F6:69:CF:98",
+    "44:1B:F6:6A:E8:44",
+    "44:1B:F6:6B:D2:94",
+    "90:70:69:84:A6:50"
+  ],
+  "phy": "906.525,62.5,7,5,32",
+  "tx_dbm": -7,
+  "block_size": 50,
+  "modes": [
+    "off",
+    "on",
+    "on",
+    "off",
+    "on",
+    "off",
+    "off",
+    "on"
+  ],
+  "blocks": [
+    {
+      "block": 1,
+      "mode": "off",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=198 timeouts=196 last_us=700003 core0=198",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=962 timeouts=386 last_us=448326 core0=962",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=841 timeouts=638 last_us=444737 core0=841",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=799 timeouts=603 last_us=451141 core0=799",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1008 timeouts=521 last_us=449458 core0=1008"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=198 timeouts=196 last_us=700003 core0=198",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=962 timeouts=386 last_us=448326 core0=962",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=841 timeouts=638 last_us=444737 core0=841",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=799 timeouts=603 last_us=451141 core0=799",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1008 timeouts=521 last_us=449458 core0=1008"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 47,
+          "errors": 3
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 15,
+          "errors": 24
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 17,
+          "errors": 19
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 49,
+          "errors": 1
+        }
+      }
+    },
+    {
+      "block": 2,
+      "mode": "on",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=198 timeouts=196 last_us=700003 core0=198",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=962 timeouts=386 last_us=448326 core0=962",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=841 timeouts=638 last_us=444737 core0=841",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=799 timeouts=603 last_us=451141 core0=799",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1008 timeouts=521 last_us=449458 core0=1008"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=208 timeouts=206 last_us=700003 core0=208",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1021 timeouts=395 last_us=451934 core0=1021",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=900 timeouts=656 last_us=700004 core0=900",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=858 timeouts=618 last_us=439906 core0=858",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1067 timeouts=530 last_us=700003 core0=1067"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 48,
+          "errors": 2
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 20,
+          "errors": 21
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 28,
+          "errors": 17
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 50,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "block": 3,
+      "mode": "on",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=208 timeouts=206 last_us=700003 core0=208",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1021 timeouts=395 last_us=451934 core0=1021",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=900 timeouts=656 last_us=700004 core0=900",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=858 timeouts=618 last_us=439906 core0=858",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1067 timeouts=530 last_us=700003 core0=1067"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=217 timeouts=215 last_us=700003 core0=217",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1082 timeouts=406 last_us=453042 core0=1082",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=959 timeouts=675 last_us=700003 core0=959",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=918 timeouts=634 last_us=445257 core0=918",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1125 timeouts=538 last_us=445130 core0=1125"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 50,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 22,
+          "errors": 19
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 27,
+          "errors": 18
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 50,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "block": 4,
+      "mode": "off",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=217 timeouts=215 last_us=700003 core0=217",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=1082 timeouts=406 last_us=453042 core0=1082",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=959 timeouts=675 last_us=700003 core0=959",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=918 timeouts=634 last_us=445257 core0=918",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1125 timeouts=538 last_us=445130 core0=1125"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=217 timeouts=215 last_us=700003 core0=217",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=1082 timeouts=406 last_us=453042 core0=1082",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=959 timeouts=675 last_us=700003 core0=959",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=918 timeouts=634 last_us=445257 core0=918",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1125 timeouts=538 last_us=445130 core0=1125"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 47,
+          "errors": 3
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 30,
+          "errors": 14
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 32,
+          "errors": 12
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 48,
+          "errors": 2
+        }
+      }
+    },
+    {
+      "block": 5,
+      "mode": "on",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=217 timeouts=215 last_us=700003 core0=217",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1082 timeouts=406 last_us=453042 core0=1082",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=959 timeouts=675 last_us=700003 core0=959",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=918 timeouts=634 last_us=445257 core0=918",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1125 timeouts=538 last_us=445130 core0=1125"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=226 timeouts=224 last_us=700003 core0=226",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1140 timeouts=414 last_us=448131 core0=1140",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=1019 timeouts=687 last_us=439025 core0=1019",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=977 timeouts=643 last_us=700003 core0=977",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1184 timeouts=547 last_us=700003 core0=1184"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 49,
+          "errors": 1
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 45,
+          "errors": 3
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 42,
+          "errors": 8
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 50,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "block": 6,
+      "mode": "off",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=226 timeouts=224 last_us=700003 core0=226",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=1140 timeouts=414 last_us=448131 core0=1140",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=1019 timeouts=687 last_us=439025 core0=1019",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=977 timeouts=643 last_us=700003 core0=977",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1184 timeouts=547 last_us=700003 core0=1184"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=226 timeouts=224 last_us=700003 core0=226",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=1140 timeouts=414 last_us=448131 core0=1140",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=1019 timeouts=687 last_us=439025 core0=1019",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=977 timeouts=643 last_us=700003 core0=977",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1184 timeouts=547 last_us=700003 core0=1184"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 47,
+          "errors": 2
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 37,
+          "errors": 9
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 35,
+          "errors": 11
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 49,
+          "errors": 1
+        }
+      }
+    },
+    {
+      "block": 7,
+      "mode": "off",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=226 timeouts=224 last_us=700003 core0=226",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=1140 timeouts=414 last_us=448131 core0=1140",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=1019 timeouts=687 last_us=439025 core0=1019",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=977 timeouts=643 last_us=700003 core0=977",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1184 timeouts=547 last_us=700003 core0=1184"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=0 ready=1 holds=226 timeouts=224 last_us=700003 core0=226",
+        "44:1B:F6:69:CF:98": "enabled=0 ready=1 holds=1140 timeouts=414 last_us=448131 core0=1140",
+        "44:1B:F6:6A:E8:44": "enabled=0 ready=1 holds=1019 timeouts=687 last_us=439025 core0=1019",
+        "44:1B:F6:6B:D2:94": "enabled=0 ready=1 holds=977 timeouts=643 last_us=700003 core0=977",
+        "90:70:69:84:A6:50": "enabled=0 ready=1 holds=1184 timeouts=547 last_us=700003 core0=1184"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 47,
+          "errors": 2
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 38,
+          "errors": 6
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 25,
+          "errors": 17
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 50,
+          "errors": 0
+        }
+      }
+    },
+    {
+      "block": 8,
+      "mode": "on",
+      "sent": 50,
+      "attempts": 50,
+      "rxquiet_before": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=226 timeouts=224 last_us=700003 core0=226",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1140 timeouts=414 last_us=448131 core0=1140",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=1019 timeouts=687 last_us=439025 core0=1019",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=977 timeouts=643 last_us=700003 core0=977",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1184 timeouts=547 last_us=700003 core0=1184"
+      },
+      "rxquiet_after": {
+        "44:1B:F6:69:C9:C0": "enabled=1 ready=1 holds=234 timeouts=232 last_us=700003 core0=234",
+        "44:1B:F6:69:CF:98": "enabled=1 ready=1 holds=1200 timeouts=424 last_us=448311 core0=1200",
+        "44:1B:F6:6A:E8:44": "enabled=1 ready=1 holds=1077 timeouts=695 last_us=449493 core0=1077",
+        "44:1B:F6:6B:D2:94": "enabled=1 ready=1 holds=1036 timeouts=656 last_us=450109 core0=1036",
+        "90:70:69:84:A6:50": "enabled=1 ready=1 holds=1243 timeouts=556 last_us=448596 core0=1243"
+      },
+      "receivers": {
+        "44:1B:F6:69:C9:C0": {
+          "recv": 0,
+          "errors": 0
+        },
+        "44:1B:F6:69:CF:98": {
+          "recv": 50,
+          "errors": 0
+        },
+        "44:1B:F6:6A:E8:44": {
+          "recv": 47,
+          "errors": 3
+        },
+        "44:1B:F6:6B:D2:94": {
+          "recv": 30,
+          "errors": 16
+        },
+        "90:70:69:84:A6:50": {
+          "recv": 50,
+          "errors": 0
+        }
+      }
+    }
+  ],
+  "original_tx": {
+    "radio": "906.5250244,250,5,5,32",
+    "tx": "22",
+    "flood.advert.interval": "0"
+  },
+  "original_rx": {
+    "44:1B:F6:69:C9:C0": {
+      "radio": "906.5250244,62.5,7,5",
+      "quiet": "enabled=0 ready=1 holds=198 timeouts=196 last_us=700003 core0=198"
+    },
+    "44:1B:F6:69:CF:98": {
+      "radio": "906.5250244,62.5,7,5",
+      "quiet": "enabled=0 ready=1 holds=962 timeouts=386 last_us=448326 core0=962"
+    },
+    "44:1B:F6:6A:E8:44": {
+      "radio": "906.5250244,62.5,7,5",
+      "quiet": "enabled=0 ready=1 holds=841 timeouts=638 last_us=444737 core0=841"
+    },
+    "44:1B:F6:6B:D2:94": {
+      "radio": "906.5250244,62.5,7,5",
+      "quiet": "enabled=0 ready=1 holds=799 timeouts=603 last_us=451141 core0=799"
+    },
+    "90:70:69:84:A6:50": {
+      "radio": "906.5250244,62.5,7,5",
+      "quiet": "enabled=0 ready=1 holds=1008 timeouts=521 last_us=449458 core0=1008"
+    }
+  },
+  "inventory": {
+    "44:1B:F6:69:C9:C0": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "1.18.0.3-v4-rxquiet-shared-test-b595d906 (Build: 30-Nov-2026)",
+      "get repeat": "off",
+      "get powersaving": "off",
+      "get 2.4ghz": "wifi=off, bluetooth=unavailable, espnow=off",
+      "get radio.rxgain": "off",
+      "get radio.rxps.status": "desired=off,effective=continuous,supported=yes,err=0,fail=0,level=8,preamble=16,rx=39266,sleep=15972"
+    },
+    "44:1B:F6:69:CF:98": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "1.18.0.3-v4-rxquiet-shared-test-b595d906 (Build: 30-Nov-2026)",
+      "get repeat": "off",
+      "get powersaving": "off",
+      "get 2.4ghz": "wifi=off, bluetooth=unavailable, espnow=off",
+      "get radio.rxgain": "off",
+      "get radio.rxps.status": "desired=off,effective=continuous,supported=yes,err=0,fail=0,level=8,preamble=16,rx=39266,sleep=15972"
+    },
+    "44:1B:F6:6A:E8:44": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "1.18.0.3-v4-rxquiet-shared-test-b595d906 (Build: 30-Nov-2026)",
+      "get repeat": "off",
+      "get powersaving": "off",
+      "get 2.4ghz": "wifi=off, bluetooth=unavailable, espnow=off",
+      "get radio.rxgain": "off",
+      "get radio.rxps.status": "desired=off,effective=continuous,supported=yes,err=0,fail=0,level=8,preamble=16,rx=39266,sleep=15972"
+    },
+    "44:1B:F6:6B:D2:94": {
+      "board": "Heltec V4.3 OLED",
+      "ver": "1.18.0.3-v4-rxquiet-shared-test-b595d906 (Build: 30-Nov-2026)",
+      "get repeat": "off",
+      "get powersaving": "off",
+      "get 2.4ghz": "wifi=off, bluetooth=unavailable, espnow=off",
+      "get radio.rxgain": "off",
+      "get radio.rxps.status": "desired=off,effective=continuous,supported=yes,err=0,fail=0,level=8,preamble=16,rx=39266,sleep=15972"
+    },
+    "90:70:69:84:A6:50": {
+      "board": "Heltec V4.2 none detected",
+      "ver": "1.18.0.3-v4-rxquiet-shared-test-b595d906 (Build: 30-Nov-2026)",
+      "get repeat": "off",
+      "get powersaving": "off",
+      "get 2.4ghz": "wifi=off, bluetooth=unavailable, espnow=off",
+      "get radio.rxgain": "off",
+      "get radio.rxps.status": "desired=off,effective=continuous,supported=yes,err=0,fail=0,level=8,preamble=16,rx=39266,sleep=15972"
+    }
+  },
+  "restore_errors": []
+}
