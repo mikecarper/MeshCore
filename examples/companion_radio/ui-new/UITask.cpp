@@ -2410,6 +2410,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNode
   analog_btn.begin();
   analog_btn.enableQuadrupleClick();
 #endif
+#if defined(BACKLIGHT_BTN)
+  backlight_btn.begin();
+#endif
 
 #if MESH_EINK_BACKLIGHT_CONTROLS
   backlight_button.begin();
@@ -3126,6 +3129,7 @@ void UITask::loop() {
   userLedHandler();
 
 #ifdef PIN_BUZZER
+  if (buzzer.isQuiet() != (bool)_node_prefs->buzzer_quiet) buzzer.quiet(_node_prefs->buzzer_quiet);
   if (buzzer.isPlaying())  buzzer.loop();
 #endif
 

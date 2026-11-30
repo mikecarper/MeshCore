@@ -153,6 +153,25 @@ class SerialBLEInterface : public BaseSerialInterface,
   bool _otaTxPinned = false;
   std::unique_ptr<mesh::ble_ota::Receiver> _otaReceiver;
 
+  // PowerSaving variant
+  // BLE power tuning
+  uint16_t _adv_ms = 200;   // Advertising interval. 0 = stack default
+  int8_t _tx_dbm = 3;        // TX Power. ESP32 default is +3 dBm
+  uint16_t _conn_ms = 60;   // Idle connection interval. 0 = leave the interval to the phone
+  uint8_t _conn_latency = 1; // Idle slave latency (also the iOS-safe cap)
+  uint16_t _sync_ms = 15;    // Fast interval while the app is talking. 0 = never switch
+  uint16_t _quiet_s = 2;     // Seconds of BLE silence before dropping to conn/lat
+
+  bool _fast;             // currently on the sync profile
+  uint8_t _burst;         // frames counted towards the next fast switch
+  unsigned long _last_activity;
+  esp_bd_addr_t _peer_bda;
+
+  void applyConnParams();
+  void setFastProfile(bool fast);
+  void noteActivity();
+  void pollConnParams();
+
   struct Frame {
     uint8_t len;
     uint8_t buf[MAX_FRAME_SIZE];
@@ -263,6 +282,11 @@ public:
     );
     send_queue_len = 0;
   }
+
+  // PowerSaving variant
+  // True while the app is talking (the fast profile is up), which the main loop
+  // uses to stay on the responsive cadence instead of the long idle tick.
+  bool isLinkActive() const { return deviceConnected && _fast; }
 
   /**
    * init the BLE interface.

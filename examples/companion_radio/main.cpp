@@ -4946,6 +4946,9 @@ void loop() {
     // Keep the idle yield for USB/logging/button holds, not live radio2.
     delay(1); // CPU idle remains available while USB/logging/button holds are active.
   }
+
+  // no auto light sleep while connected to USB host
+  PowerSaving::updateUsbPowerLocks();
 #endif
 
 #if defined(ESP32) && defined(WIFI_SSID)

@@ -392,6 +392,9 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
 #endif
   uint32_t pending_self_advert_delay;
   unsigned long next_battery_alert_check;
+  bool batt_fwd_suspended = false;
+  uint8_t batt_fwd_count = 0;
+  unsigned long next_batt_check = 0;
   unsigned long next_recent_repeater_sweep;
   mesh::DeferredCliCommand deferred_cli_command;
   mesh::RemoteCliReplyCache remote_cli_reply_cache;
@@ -1044,6 +1047,13 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
 
   File openAppend(const char* fname);
   bool isLooped(const mesh::Packet* packet, const uint8_t max_counters[]);
+  bool isBattFwdEnabled() const {
+    return _prefs.batt_fwd_suspend_mv > 0
+        && _prefs.batt_fwd_resume_mv > _prefs.batt_fwd_suspend_mv;
+  }
+  bool isForwardDisabled() const { return _prefs.disable_fwd || batt_fwd_suspended; }
+  void checkBattForwarding();
+  void handleBatteryCmd(const char* args, char* reply);
   bool applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint16_t preamble = 0, bool temporary = false);
   bool applySavedRadioParams();
   void queueSavedRadioApply();

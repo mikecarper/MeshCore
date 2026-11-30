@@ -8,6 +8,7 @@
 #include <math.h>
 #include "MeshCore.h"
 #include "RXPowerSaving.h"
+#include "SX1262RxPowerSaving.h"
 #include "SX1262ProfileSwitchState.h"
 #include <helpers/RadioSwitchTuning.h>
 #include "SX126xMorseRssi.h"
@@ -1186,6 +1187,18 @@ class CustomSX1262 : public SX1262 {
       return !rxPowerSavingUsesContinuousFallback(rx_us, sleep_us)
           && canStartRxPowerSavingDutyCycle(
               rx_us, sleep_us, _rxDutyCycleTransitionUs);
+    }
+
+    // PowerSaving variant
+    // SetLoRaSymbNumTimeout; 0 turns it off. Like LoRaMac-node, a nonzero count
+    // is also written straight to the sync timeout register.
+    int16_t setRxSymbolTimeout(uint8_t symbols) {
+      const SX1262SymbolTimeout timeout = sx1262SymbolTimeout(symbols);
+      int16_t state = this->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_SET_LORA_SYMB_NUM_TIMEOUT,
+                                                &timeout.count, 1);
+      RADIOLIB_ASSERT(state);
+      if (symbols == 0) return RADIOLIB_ERR_NONE;
+      return writeRegister(RADIOLIB_SX126X_REG_LORA_SYNC_TIMEOUT, &timeout.reg, 1);
     }
 
     void setPreambleMillis(uint32_t preambleMillis) {

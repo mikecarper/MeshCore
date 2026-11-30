@@ -155,6 +155,8 @@ public:
   float freq = 0;
   int8_t tx_power_dbm = 0;
   uint8_t disable_fwd = 0;
+  uint16_t batt_fwd_suspend_mv = 0;
+  uint16_t batt_fwd_resume_mv = 0;
   uint8_t advert_interval = 0;       // minutes / 2
   uint8_t flood_advert_interval = 0; // hours
   float rx_delay_base = 0;
@@ -462,6 +464,8 @@ private:
       def("f_max_adv", _parent->flood_max_advert);
       def("f_max_types", _parent->unscoped_limits, sizeof(_parent->unscoped_limits));
       def("loop", _parent->loop_detect);
+      def("batt_susp", _parent->batt_fwd_suspend_mv);
+      def("batt_res", _parent->batt_fwd_resume_mv);
     }
 
   public:

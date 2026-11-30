@@ -743,6 +743,9 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
         dirty_contacts_expiry, contacts_save_failures,
         futureMillis(LAZY_CONTACTS_WRITE_DELAY));
   }
+  // A flood login arms observation only after its PATH reply is successfully
+  // queued below. Clear any result from an earlier login in either case.
+  mesh::clearObservedClientPath(*client, OUT_PATH_UNKNOWN);
 
   uint32_t now = getRTCClock()->getCurrentTimeUnique();
   memcpy(reply_data, &now, 4);   // response packets always prefixed with timestamp
@@ -882,7 +885,7 @@ uint8_t MyMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender
 #elif WITH_ESPNOW_BRIDGE
     if (isEspNowBridgeRunning()) reply_data[8] |= 0x03;  // is bridge, type ESP-NOW
 #endif
-    if (_prefs.disable_fwd) {   // is this repeater currently disabled
+    if (isForwardDisabled()) {   // is this repeater currently disabled (manually or by low battery)
       reply_data[8] |= 0x80;  // is disabled
     }
     // TODO:  add some kind of moving-window utilisation metric, so can query 'how busy' is this repeater
@@ -1114,6 +1117,7 @@ bool MyMesh::sendFloodReply(mesh::Packet* packet, unsigned long delay_millis, ui
   bool is_wildcard = recv_pkt_region != NULL && recv_pkt_region->isWildcard();
   bool req_scope_known = recv_pkt_region != NULL && !is_wildcard
                       && region_map.getTransportKeysFor(*recv_pkt_region, &req_scope, 1) > 0;
+  const int queued_before = _mgr->getOutboundTotal();
 
   switch (mesh::chooseReplyScope(req_scope_known, is_wildcard, !default_scope.isNull())) {
     case mesh::REPLY_SCOPE_REQUEST:
@@ -4182,6 +4186,11 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 #endif
 #endif
   mesh::hilStartupTrace("mesh_filters_ready");
+
+  // PowerSaving variant
+#if PACKET_FILTER
+  _filter.load(*_fs);   // packet filter rules
+#endif
 
   // establish default-scope
   {
@@ -13716,6 +13725,107 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   }
 }
 
+#ifndef BATT_FWD_CHECK_INTERVAL_MS
+  #define BATT_FWD_CHECK_INTERVAL_MS  30000   // how often battery is sampled
+#endif
+#ifndef BATT_FWD_CONFIRM_COUNT
+  #define BATT_FWD_CONFIRM_COUNT      3       // consecutive readings needed before switching state
+#endif
+#define BATT_FWD_MIN_MV   1000
+#define BATT_FWD_MAX_MV   30000
+
+void MyMesh::checkBattForwarding() {
+  if (!isBattFwdEnabled()) {
+    batt_fwd_suspended = false;
+    batt_fwd_count = 0;
+    return;
+  }
+
+  uint16_t mv = board.getBattMilliVolts();
+  if (mv == 0) {   // no valid reading (board can't measure) - never suspend on that
+    batt_fwd_count = 0;
+    return;
+  }
+
+  // Hysteresis: suspend below suspend_mv, resume at/above resume_mv.
+  // Require several consecutive readings so TX voltage sag / ADC noise doesn't toggle the state.
+  bool want_change = batt_fwd_suspended ? (mv >= _prefs.batt_fwd_resume_mv)
+                                        : (mv <  _prefs.batt_fwd_suspend_mv);
+  if (!want_change) {
+    batt_fwd_count = 0;
+    return;
+  }
+  if (++batt_fwd_count < BATT_FWD_CONFIRM_COUNT) return;
+
+  batt_fwd_count = 0;
+  batt_fwd_suspended = !batt_fwd_suspended;
+  MESH_DEBUG_PRINTLN("Battery %u mV: forwarding %s", (unsigned)mv, batt_fwd_suspended ? "SUSPENDED" : "RESUMED");
+}
+
+void MyMesh::handleBatteryCmd(const char* args, char* reply) {
+  while (*args == ' ') args++;
+
+  if (*args == 0) {   // 'battery' -> status
+    uint16_t mv = board.getBattMilliVolts();
+    if (!isBattFwdEnabled()) {
+      sprintf(reply, "batt:%u mV, fwd control: off", (unsigned)mv);
+    } else {
+      sprintf(reply, "batt:%u mV, fwd:%s (suspend <%u, resume >=%u mV)%s",
+              (unsigned)mv,
+              batt_fwd_suspended ? "SUSPENDED" : "on",
+              (unsigned)_prefs.batt_fwd_suspend_mv,
+              (unsigned)_prefs.batt_fwd_resume_mv,
+              _prefs.disable_fwd ? ", repeat off" : "");
+    }
+    return;
+  }
+
+  if (strcmp(args, "off") == 0) {
+    _prefs.batt_fwd_suspend_mv = 0;
+    _prefs.batt_fwd_resume_mv = 0;
+    batt_fwd_suspended = false;
+    batt_fwd_count = 0;
+    savePrefs();
+    strcpy(reply, "OK - battery fwd control off");
+    return;
+  }
+
+  // 'battery <suspend-mV> <resume-mV>'
+  char* ep;
+  long susp = strtol(args, &ep, 10);
+  bool ok = ep != args && *ep == ' ';
+  const char* sp = ep;
+  long res = ok ? strtol(sp, &ep, 10) : 0;
+  ok = ok && ep != sp;
+  while (ok && *ep == ' ') ep++;
+  if (!ok || *ep != 0) {
+    strcpy(reply, "Err - usage: battery [off | <suspend-mV> <resume-mV>]");
+    return;
+  }
+  if (susp < BATT_FWD_MIN_MV || res > BATT_FWD_MAX_MV) {
+    sprintf(reply, "Err - range %d-%d mV", BATT_FWD_MIN_MV, BATT_FWD_MAX_MV);
+    return;
+  }
+  if (res <= susp) {
+    strcpy(reply, "Err - resume-mV must be > suspend-mV");
+    return;
+  }
+
+  _prefs.batt_fwd_suspend_mv = (uint16_t)susp;
+  _prefs.batt_fwd_resume_mv  = (uint16_t)res;
+  savePrefs();
+
+  // Apply immediately based on current reading (user-initiated, no debounce)
+  uint16_t mv = board.getBattMilliVolts();
+  batt_fwd_count = 0;
+  batt_fwd_suspended = (mv > 0 && mv < _prefs.batt_fwd_suspend_mv);
+  next_batt_check = futureMillis(BATT_FWD_CHECK_INTERVAL_MS);
+
+  sprintf(reply, "OK - suspend <%u, resume >=%u mV (now %u mV, fwd:%s)",
+          (unsigned)_prefs.batt_fwd_suspend_mv, (unsigned)_prefs.batt_fwd_resume_mv,
+          (unsigned)mv, batt_fwd_suspended ? "SUSPENDED" : "on");
+}
+
 void MyMesh::loop() {
 #if MESH_WARM_RX_REFRESH
   if (_radio && _radio->serviceAGCMaintenanceFastLane()) return;
@@ -14404,6 +14514,11 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
     }
   }
 #endif
+
+  if (millisHasNowPassed(next_batt_check)) {
+    next_batt_check = futureMillis(BATT_FWD_CHECK_INTERVAL_MS);
+    checkBattForwarding();
+  }
 
   // is pending dirty contacts write needed?
 #if defined(ESP32_PLATFORM)

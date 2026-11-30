@@ -1,3 +1,35 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Jarosław Domański
+//
+// RX Power Saving (RXPS)
+// ======================
+// Lets the LoRa radio sleep between short receive windows instead of
+// listening all the time. The windows are sized so that a packet with a
+// long enough preamble is still caught.
+//
+// Written for Kevin Le's (IoTThinks) MeshCore PowerSaving firmware:
+// https://github.com/IoTThinks/MeshCore
+//
+// Author:  Jarosław Domański, https://github.com/Dom4n
+// Credits: Kevin Le (IoTThinks), https://github.com/IoTThinks:
+//          integration into PowerSaving v17 and v18, fixes listed below
+// Radios:  SX1262, LR1110
+//
+// Usage:   docs/cli_commands.md, section "RX power saving (RXPS)"
+//
+// Versions (major: large or power-relevant change, minor: fix)
+//   v1    2026-07  RX duty cycle with levels, noise floor calibration, CLI
+//   v1.1  2026-08  LR1110 fix (Kevin Le)
+//   v2    2026-08  timings from bench measurements, datasheet timer guard,
+//                  sleep floor, TCXO delay 1600 us; ported to v1.18 in 2026-10
+//   v2.1  2026-09  RXPS in sensor firmware (Kevin Le)
+//   v2.2  2026-10  balanced profile by default on fresh installs (Kevin Le)
+//   v2.3  2026-10  LR1110 keeps the LF RC clock (Kevin Le)
+//   v3    2026-10  SX1262: stay on timer values that keep the post-preamble
+//                  wait short (IoTThinks PR #27)
+//   v4    2026-11  SX1262: stop listening right after a false preamble,
+//                  shorter windows on levels 1-9 (IoTThinks PR #37)
+
 #pragma once
 #include <stdint.h>
 #include "LR2021RxpsCapability.h"
@@ -66,11 +98,8 @@ static constexpr float RX_POWERSAVING_MIN_CATCH_SYMBOLS = 8.0f;
 
 // On top of the ladder, every guarded level sleeps this much less than the
 // arithmetic demands - so it catches 0.2 symbols more than its level promises.
-// The reason is not capture safety: it is that specific register pairs the
-// calculation lands on are defective (preamble latched, header never
-// validated) in the same way isolated rxPeriod ticks 320 and 640 are. Nudging
-// every generated geometry off those points cost 0.05 mA and took the worst
-// measured cell from 3.33% packet loss to 0.11% across the whole ladder.
+// This preserves the measured capture margin; the SX1262 post-preamble timer
+// workaround is separate and cannot recover preambles missed during sleep.
 // Levels 9 and 10 are exempt - their geometries are pinned to bench
 // measurements and shifting them would invalidate that data.
 static constexpr float RX_POWERSAVING_MARGIN_PAD_SYMBOLS = 0.2f;
@@ -139,13 +168,8 @@ static constexpr uint32_t RX_POWERSAVING_TRANSITION_US = RX_POWERSAVING_DEFAULT_
 
 // Slack the timer guard leaves on top of the datasheet condition, in symbols.
 //
-// Closing the condition exactly is not enough. The calculator lands on register
-// pairs that satisfy it by a hair and still lose packets: rx=2476/sleep=2455
-// ticks clears it by 22 us at 0.12 symbol and drops 2-6% on every SX1262 tried,
-// while moving any one component clears the fault. It is the same family as the
-// isolated bad ticks 320 and 640 - the condition does not predict which pairs
-// misbehave, so the answer is to stop generating geometries that sit on its
-// edge. One whole symbol of slack is what the bench evidence supports.
+// Keep one symbol beyond the nominal preamble/header duration. SX1262 also
+// includes this slack when choosing its effective timer period.
 #ifndef MC_RXPS_TIMER_SLACK_SYMBOLS
   #define MC_RXPS_TIMER_SLACK_SYMBOLS 1.0f
 #endif
@@ -746,6 +770,7 @@ class RxPowerSavingControl {
 protected:
   ~RxPowerSavingControl() = default;
 public:
+  virtual void setRxPowerSavingLevel(uint8_t level) { (void)level; }
   virtual bool setRxPowerSaving(bool enabled, uint32_t rx_us, uint32_t sleep_us) {
     (void)rx_us; (void)sleep_us;
     return !enabled;

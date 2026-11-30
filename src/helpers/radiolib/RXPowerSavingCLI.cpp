@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Jarosław Domański, https://github.com/Dom4n
+//
+// RXPS: parser for the radio.rxps CLI command.
+// Written for Kevin Le's (IoTThinks) MeshCore PowerSaving firmware.
+// Overview, usage and version history: src/helpers/radiolib/RXPowerSaving.h
+
 #include "RXPowerSavingCLI.h"
 #include "../CLICommandUtils.h"
 #include <math.h>
@@ -151,8 +158,8 @@ void RXPowerSavingCLI::get(const RxPowerSavingConfig& config,
     }
   }
 
-  // Only report the periods the hardware really runs with when a driver had to
-  // clamp them - printing them always would not fit the 160 byte reply buffer.
+  // Only report the periods the hardware really runs with when a driver changed
+  // them - printing them always would not fit the 160 byte reply buffer.
   if (len > 0 && (size_t)len < reply_size && status.armed &&
       (status.effective_rx_us != config.rx_us ||
        status.effective_sleep_us != config.sleep_us)) {

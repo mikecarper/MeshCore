@@ -3153,7 +3153,8 @@ MC_RADIO_FAST_CODE_ATTR int RadioLibWrapper::startReceivePowerSaving() {
     // account for the primary SF. Keep intent unchanged and suppress retries.
     _rx_ps_continuous_fallback = true;
     const int16_t err = startContinuousReceive();
-    if (err != RADIOLIB_ERR_NONE) _rx_ps_last_error = err;
+    if (err == RADIOLIB_ERR_NONE) _nf_sample_from = millis() + NF_CALIB_SETTLE_MS;
+    else _rx_ps_last_error = err;
     return err;
   }
 #endif
