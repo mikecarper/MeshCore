@@ -28,7 +28,7 @@ def production(ui):
     prefix = ROOT / 'examples/companion_radio' / ui
     source = (prefix / 'UITask.cpp').read_text(encoding='ascii')
     header = (prefix / 'UITask.h').read_text(encoding='ascii')
-    first = source.index('#if defined(BACKLIGHT_BTN)')
+    first = source.index('#if defined(BACKLIGHT_BTN)', source.index('void UITask::loop()'))
     block = source[first:source.index('#endif', first) + len('#endif')]
     field = re.search(r'^  (?:int|uint32_t) (?:next|last)_backlight_btn_check = 0;',
                       header, re.MULTILINE).group()
