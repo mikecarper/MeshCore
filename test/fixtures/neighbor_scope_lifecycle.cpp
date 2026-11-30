@@ -6,6 +6,7 @@
 #define MAX_CLIENTS 32
 #define PATH_HASH_SIZE 1
 #define WITH_MQTT_NEIGHBORS 1
+#define RUNTIME_MQTT_SLOTS 1
 #define MESH_DEBUG_PRINTLN(...) ((void)0)
 #define PERM_ACL_ROLE_MASK 3
 #define PERM_ACL_GUEST 0
@@ -55,7 +56,8 @@ struct MQTTBridge {
 @BRIDGE_CONSTANTS@
   std::string last_json;
   int publishes=0;
-  void requestPublishNeighbors(const char* value,size_t size) {
+  void requestPublishNeighbors(const char* value,size_t size,uint8_t slots) {
+    assert(slots==1);
     last_json.assign(value,size); ++publishes;
   }
 };
@@ -66,6 +68,12 @@ struct MQTTMessageBuilder : MQTTPayloadBuilder {
 };
 struct MQTTConnectionPolicy { static const uint32_t kSyncedClockEpoch=1700000000; };
 struct ObserverPrefs { bool mqtt_neighbors_enabled=true; uint32_t mqtt_neighbors_interval=60000; };
+static bool mqttNeighborsCollectionEnabled(const ObserverPrefs* prefs,int slots) {
+  return prefs && prefs->mqtt_neighbors_enabled && slots==RUNTIME_MQTT_SLOTS;
+}
+static uint8_t mqttNeighborsSlotMask(const ObserverPrefs* prefs,int slots,bool) {
+  return mqttNeighborsCollectionEnabled(prefs,slots) ? 1 : 0;
+}
 struct Cli { ObserverPrefs prefs; ObserverPrefs* getObserverPrefs() { return &prefs; } };
 struct Clock { uint32_t getCurrentTime() { return 1800000000; } };
 struct ClientInfo { mesh::Identity id; uint8_t permissions; uint8_t shared_secret[32]; };

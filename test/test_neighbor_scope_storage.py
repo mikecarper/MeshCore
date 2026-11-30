@@ -228,15 +228,18 @@ int main() {
   }
   int searchPeersByHash(const uint8_t*);
   void getPeerSharedSecret(uint8_t*,int);
-  bool startNeighborDiscover(char*);
+  bool startNeighborDiscover(char*, bool);
+  bool startNeighborDiscover(char* reply) { return startNeighborDiscover(reply, false); }
   void loopNeighborDiscover();
   void finishNeighborDiscover();
+  void clearNeighborDiscoverState();
   bool completeNeighborDiscoverEntry();
   bool handleNeighborDiscoverResponse(int,const uint8_t*,size_t,float,int16_t);
 '''
         methods = "\n".join(extract_braced(source, signature) for signature in (
             "bool MyMesh::startNeighborDiscover(", "void MyMesh::loopNeighborDiscover()",
-            "void MyMesh::finishNeighborDiscover()", "bool MyMesh::completeNeighborDiscoverEntry()",
+            "void MyMesh::finishNeighborDiscover()", "void MyMesh::clearNeighborDiscoverState()",
+            "bool MyMesh::completeNeighborDiscoverEntry()",
             "bool MyMesh::handleNeighborDiscoverResponse(", "int MyMesh::searchPeersByHash(",
             "void MyMesh::getPeerSharedSecret(", "uint32_t MyMesh::neighborDiscoverQueryTimeoutMs("))
         methods = methods.replace("mqtt_bridge", "bridge")
