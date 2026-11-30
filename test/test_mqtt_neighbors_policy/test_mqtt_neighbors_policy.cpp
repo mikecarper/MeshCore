@@ -1,6 +1,7 @@
 // mqtt.neighbors auto/on/off and the per-preset opt-in that drives auto.
 
 #define WITH_MQTT_BRIDGE 1  // preset table and prefs layout are behind this flag
+#define MQTT_PRESETS_IMPLEMENTATION
 #define PROGMEM             // host build: CA strings are PROGMEM-qualified
 #include <gtest/gtest.h>
 #include <cstring>

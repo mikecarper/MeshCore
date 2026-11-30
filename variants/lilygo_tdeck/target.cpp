@@ -2,6 +2,7 @@
 #include "target.h"
 #include <helpers/radiolib/TunableRadioHal.h>
 #include <helpers/radiolib/ESP32BufferedRadioHal.h>
+#include <helpers/sensors/NmeaGpsDriver.h>
 
 TDeckBoard board;
 

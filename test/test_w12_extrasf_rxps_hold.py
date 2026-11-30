@@ -71,6 +71,7 @@ int main() {
         source = source.replace('#include <cassert>',
             '#define MESHNOLOGY_W12 1\n#define MESH_W12_RXPS_EXPERIMENT 1\n'
             '#define MESH_W12_MULTISF_EXPERIMENT 1\n'
+            '#define NF_CALIB_SETTLE_MS 7UL\n'
             '#include <helpers/radiolib/LR2021SideDetectorConfig.h>\n'
             '#include <helpers/radiolib/LR2021ApplyStatus.h>\n'
             'struct LR2021LoRaSideDetector_t { uint8_t sf = 0; };\n'

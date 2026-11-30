@@ -2751,7 +2751,12 @@ apply_observer_ota_channel_flags() {
   local native_url="${OTA_MANIFEST_BASE_URL:-https://observer.gessaman.com/v}"
   local stable_url="${OTA_MANIFEST_BASE_STABLE_URL:-https://observer.gessaman.com/v}"
   local dev_url="${OTA_MANIFEST_BASE_DEV_URL:-https://observer.gessaman.com/beta/v}"
-  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DOTA_MANIFEST_BASE='\"${native_url}\"' -DOTA_MANIFEST_BASE_STABLE='\"${stable_url}\"' -DOTA_MANIFEST_BASE_DEV='\"${dev_url}\"'"
+  local poll_url="${OTA_MANIFEST_BASE_POLL_URL:-https://observer.gessaman.com/poll/v}"
+  local poll_unavailable=""
+  if ! grep -Fxq -- "$1" scripts/poll-ota-variants.txt; then
+    poll_unavailable=" -DOTA_POLL_UNAVAILABLE"
+  fi
+  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS:-} -DOTA_MANIFEST_BASE='\"${native_url}\"' -DOTA_MANIFEST_BASE_STABLE='\"${stable_url}\"' -DOTA_MANIFEST_BASE_DEV='\"${dev_url}\"' -DOTA_MANIFEST_BASE_POLL='\"${poll_url}\"'${poll_unavailable}"
 }
 
 disable_debug_flags() {
@@ -6014,6 +6019,14 @@ build_firmware_one_profile() {
       && ! pio_env_option_contains "$pio_env_name" extra_scripts \
           "scripts/nrf52_embedded_bootloader_pio.py"; then
     append_platformio_extra_script "pre:scripts/nrf52_embedded_bootloader_pio.py"
+  fi
+
+  # Observer's reduced TLS archive is an input to its release recipe. Scope
+  # the default to this target so a later non-observer build is unaffected.
+  if [[ "$env_name" == *observer* ]]; then
+    scripts/fetch_mbedtls_4k.sh --all || return $?
+    local MESHCORE_REDUCED_TLS="${MESHCORE_REDUCED_TLS-auto}"
+    export MESHCORE_REDUCED_TLS
   fi
 
   recipe_build_flags=$PLATFORMIO_BUILD_FLAGS

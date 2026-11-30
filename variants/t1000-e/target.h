@@ -18,6 +18,7 @@ class AirohaGpsDriver;
 class T1000SensorManager: public SensorManager {
   LocationProvider * _nmea;
   AirohaGpsDriver* _gps_driver;
+  bool gps_active = false;
 
   void armGpsPowerSavingCycle();
   void start_gps();

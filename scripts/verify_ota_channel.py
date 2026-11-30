@@ -24,7 +24,7 @@ import os
 import re
 import sys
 
-TAG_RE = re.compile(rb"ota-base-(native|stable|dev):([\x21-\x7e]*)\x00")
+TAG_RE = re.compile(rb"ota-base-(native|stable|dev|poll):([\x21-\x7e]*)\x00")
 COMPAT_RE = re.compile(rb"ota-compat:([0-9]+(?:\+[a-z][a-z0-9]*)*)\x00")
 
 
@@ -35,10 +35,12 @@ def read_tags(data):
     return tags
 
 
-def check(data, expect, native_url, stable_url, dev_url, required_caps=()):
+def check(data, expect, native_url, stable_url, dev_url, required_caps=(), poll_url=None):
     """Return a list of problems with one binary's tags (empty when it passes)."""
     problems = []
-    named = {"prod": stable_url, "beta": dev_url, "poll": poll_url}
+    named = {"prod": stable_url, "beta": dev_url}
+    if poll_url is not None:
+        named["poll"] = poll_url
     if len(set(named.values())) != len(named):
         problems.append("prod, beta and poll URLs must be distinct")
     expected_native = named.get(expect, native_url)
@@ -48,7 +50,10 @@ def check(data, expect, native_url, stable_url, dev_url, required_caps=()):
         problems.append("OTA_MANIFEST_BASE_URL %s is not the %s URL %s"
                         % (native_url, expect, expected_native))
     tags = read_tags(data)
-    for name, want in (("native", expected_native), ("stable", stable_url), ("dev", dev_url), ("poll", poll_url)):
+    expected_tags = [("native", expected_native), ("stable", stable_url), ("dev", dev_url)]
+    if poll_url is not None:
+        expected_tags.append(("poll", poll_url))
+    for name, want in expected_tags:
         found = sorted(tags[name])
         if found != [want]:
             problems.append("ota-base-%s: expected [%s], found %s" % (name, want, found or "nothing"))
@@ -102,7 +107,7 @@ def self_test():
     ]
     failed = 0
     for name, data, expect, native, ok in cases:
-        got = not check(data, expect, native, P, B, T)
+        got = not check(data, expect, native, P, B, (), T)
         if got != ok:
             failed += 1
             print("FAIL: %s" % name)
@@ -117,6 +122,7 @@ def main():
     ap.add_argument("--native-url", default=os.environ.get("OTA_MANIFEST_BASE_URL"))
     ap.add_argument("--stable-url", default=os.environ.get("OTA_MANIFEST_BASE_STABLE_URL"))
     ap.add_argument("--dev-url", default=os.environ.get("OTA_MANIFEST_BASE_DEV_URL"))
+    ap.add_argument("--poll-url", default=os.environ.get("OTA_MANIFEST_BASE_POLL_URL"))
     ap.add_argument("--required-cap", action="append", default=[],
                     help="Require this compatibility capability in every published image")
     ap.add_argument("--self-test", action="store_true")
@@ -126,9 +132,11 @@ def main():
         return self_test()
     if not args.expect:
         ap.error("--expect is required")
-    for opt in ("native_url", "stable_url", "dev_url", "poll_url"):
+    for opt in ("native_url", "stable_url", "dev_url"):
         if not getattr(args, opt):
             ap.error("--%s (or its environment variable) is required" % opt.replace("_", "-"))
+    if args.expect == "poll" and not args.poll_url:
+        ap.error("--poll-url (or OTA_MANIFEST_BASE_POLL_URL) is required for poll builds")
 
     bins = sorted(find_bins(args.bin_dir)) if os.path.isdir(args.bin_dir) else []
     if not bins:
@@ -137,7 +145,8 @@ def main():
     bad = 0
     for path in bins:
         with open(path, "rb") as f:
-            problems = check(f.read(), args.expect, args.native_url, args.stable_url, args.dev_url, args.required_cap)
+            problems = check(f.read(), args.expect, args.native_url, args.stable_url,
+                             args.dev_url, args.required_cap, args.poll_url)
         for p in problems:
             print("ERROR: %s: %s" % (path, p), file=sys.stderr)
         bad += bool(problems)

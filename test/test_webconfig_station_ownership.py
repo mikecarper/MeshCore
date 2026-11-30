@@ -114,7 +114,7 @@ int main() {
     portal._wifi_power_save = preference;
     assert(portal.beginSavedStation(clock_ms));
     assert(applied_ps == expected[preference]);
-    assert(applied_tx == (preference == 1 ? 78 : 44));
+    assert(applied_tx == 84); // Screenless fixture: maximum TX, independent of modem sleep.
     // The SDK setting was correct, but Arduino can deliver STA_START later
     // and reapply its cached MIN_MODEM default over the saved NONE/MAX policy.
     WiFi.deliverStaStart();

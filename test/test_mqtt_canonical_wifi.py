@@ -126,7 +126,7 @@ int main() {
     applied_ps = expected[(preference + 1) % 3];
     assert(WebConfigServer::setStandaloneWiFiPowerSave(values[preference], reply, sizeof(reply)));
     assert(applied_ps == expected[preference]);
-    assert(applied_tx == (preference == 1 ? 78 : 44));
+    assert(applied_tx == 84); // Screenless fixture: maximum TX, independent of modem sleep.
     WiFi.deliverStaStart();
     assert(applied_ps == expected[preference]);
   }

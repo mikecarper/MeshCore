@@ -489,6 +489,7 @@ class alignas(64) RadioLibWrapper : public mesh::Radio {
   bool lr1121PolicyForTest() const { return usesLR1121Policy(); }
   virtual float rxPowerSavingCaptureCostSymbols() const { return rxPowerSavingDefaultCaptureCost(); }
   float profileInitialForTest(float preferred) const { return initialProfileFrequency(preferred); }
+  bool isReceivingPacketForQuiet() const { return false; }
   RadioLibWrapper(PhysicalLayer& radio, mesh::MainBoard&):_radio(&radio), family_(radio.module->id) {
     selected=this;
     ++live_backends; assert(reinterpret_cast<uintptr_t>(this) % 64 == 0);

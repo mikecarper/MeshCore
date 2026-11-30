@@ -156,11 +156,6 @@ public:
     return ((CustomLR1110 *)_radio)->setCodingRate(cr) == RADIOLIB_ERR_NONE;
   }
 
-  bool lastRxHadCRC() override {
-    bool crc = true;
-    ((CustomLR1110 *)_radio)->getLoRaRxHeaderInfo(NULL, &crc);
-    return crc;
-  }
   bool isReceivingPacket() override {
     if (_rx_ps_armed && isChipBusy()) return false;
     return ((CustomLR1110 *)_radio)->isReceiving();

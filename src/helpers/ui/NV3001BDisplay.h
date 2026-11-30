@@ -20,10 +20,10 @@
   #define NV3001B_PANEL_HEIGHT 220
 #endif
 
-class NV3001BDisplay : public DisplayDriver {
 #if defined(ESP_PLATFORM) || defined(ESP32_PLATFORM)
 #ifndef NV3001B_SPI_HOST
   #define NV3001B_SPI_HOST HSPI
+#endif
 #endif
 
 class NV3001BDisplay : public DisplayDriver {

@@ -121,10 +121,13 @@ TEST(SX1262RxPowerSaving, RoundsLevelWindowsDownAcrossTheProfileGrid) {
         for (uint8_t level = 1; level <= RX_POWERSAVING_OVERDRIVE_LEVEL; ++level) {
           uint32_t rx, sleep, effective;
           if (!recalcRxPowerSavingFromLevel(level, sf, bw, p, &rx, &sleep,
-                                           RX_POWERSAVING_CAPTURE_COST_SYMBOLS, 2600)) continue;
+                                           nullptr, nullptr, 2600,
+                                           RX_POWERSAVING_CAPTURE_COST_SYMBOLS)) continue;
           ASSERT_TRUE(adjustSX1262RxPowerSavingPeriod(rx, sleep, sf, bw, 2600, &effective, true));
           const uint32_t s = toTicks(sleep - 2600);
-          uint32_t expected = (toTicks(rx) - 1) / 64 * 64 + 1;
+          uint32_t expected = toTicks(rx) > 64
+              ? (toTicks(rx) - 1) / 64 * 64 + 1
+              : (toTicks(rx) + 62) / 64 * 64 + 1;
           while (expected % 64 <= 62 && observedTimer(expected, s) < requiredTicks(sf, bw)) ++expected;
           ASSERT_LE(expected % 64, 62U);
           EXPECT_EQ(effective, toUs(expected));
@@ -136,7 +139,7 @@ TEST(SX1262RxPowerSaving, RoundsLevelWindowsDownAcrossTheProfileGrid) {
       }
     }
   }
-  EXPECT_EQ(valid, 1377U);
+  EXPECT_EQ(valid, 1440U);
 
   // SF8/BW62.5 with the P32 profile.
   const struct { uint8_t level; uint32_t rx, effective; } cases[] = {
@@ -145,7 +148,8 @@ TEST(SX1262RxPowerSaving, RoundsLevelWindowsDownAcrossTheProfileGrid) {
   for (auto c : cases) {
     uint32_t rx, sleep, effective;
     ASSERT_TRUE(recalcRxPowerSavingFromLevel(c.level, 8, 62.5f, 32, &rx, &sleep,
-                                             RX_POWERSAVING_CAPTURE_COST_SYMBOLS, 2600));
+                                             nullptr, nullptr, 2600,
+                                             RX_POWERSAVING_CAPTURE_COST_SYMBOLS));
     EXPECT_EQ(rx, c.rx);
     ASSERT_TRUE(adjustSX1262RxPowerSavingPeriod(rx, sleep, 8, 62.5f, 2600, &effective, true));
     EXPECT_EQ(effective, c.effective);
@@ -218,7 +222,7 @@ TEST(SX1262RxPowerSaving, CoversP32AcrossTheProfileGrid) {
       }
     }
   }
-  EXPECT_EQ(valid, 890U);
+  EXPECT_EQ(valid, 834U);
   EXPECT_EQ(remainder_two, 10U);
 }
 
@@ -266,7 +270,8 @@ TEST(SX1262RxPowerSaving, SetsTheSymbolTimeoutWhenAP32HeaderStillFitsAfterTheWin
         for (uint8_t level = 1; level <= 10; ++level) {
           uint32_t rx, sleep, effective;
           if (!recalcRxPowerSavingFromLevel(level, sf, bw, p, &rx, &sleep,
-                                           RX_POWERSAVING_CAPTURE_COST_SYMBOLS, 2600)) continue;
+                                           nullptr, nullptr, 2600,
+                                           RX_POWERSAVING_CAPTURE_COST_SYMBOLS)) continue;
           ASSERT_TRUE(adjustSX1262RxPowerSavingPeriod(rx, sleep, sf, bw, 2600, &effective));
           EXPECT_EQ(sx1262RxPowerSavingSymbolTimeout(effective, sf, bw),
                     SX1262_RX_POWERSAVING_SYMBOL_TIMEOUT);

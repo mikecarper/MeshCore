@@ -658,7 +658,7 @@ TEST(MQTTPrefsCodec, LongerSameVersionPayloadLoadsTheBaselineAndIgnoresTheTail) 
   const size_t payload_len = Codec::kV1BaselinePayloadSize + kTail;
   std::vector<uint8_t> bytes(sizeof(MQTTPrefsHeader) + payload_len, 0xA5);
   writeHeader(&bytes, MQTT_PREFS_VERSION, static_cast<uint16_t>(payload_len));
-  memcpy(bytes.data() + sizeof(MQTTPrefsHeader), &source, sizeof(source));
+  memcpy(bytes.data() + sizeof(MQTTPrefsHeader), &source, Codec::kV1BaselinePayloadSize);
 
   const Codec::DecodePlan plan = classify(bytes);
   ASSERT_EQ(Codec::Source::Current, plan.source);
@@ -667,11 +667,11 @@ TEST(MQTTPrefsCodec, LongerSameVersionPayloadLoadsTheBaselineAndIgnoresTheTail) 
   EXPECT_FALSE(plan.rewrite_legacy);
   ASSERT_EQ(Codec::kV1BaselinePayloadSize, plan.payload_len);
 
-  // Reading plan.payload_len bytes recovers this build's whole struct exactly,
-  // and cannot run past it into the unknown tail.
+  // Reading plan.payload_len bytes recovers the frozen on-flash prefix exactly,
+  // while runtime-only observer settings retain their current defaults.
   MQTTPrefs loaded = defaults();
   memcpy(&loaded, bytes.data() + sizeof(MQTTPrefsHeader), plan.payload_len);
-  EXPECT_EQ(0, memcmp(&source, &loaded, sizeof(source)));
+  EXPECT_EQ(0, memcmp(&source, &loaded, Codec::kV1BaselinePayloadSize));
   EXPECT_STREQ("future-node", loaded.mqtt_origin);
   EXPECT_STREQ("field-ssid", loaded.wifi_ssid);
   EXPECT_STREQ("field-secret", loaded.wifi_password);

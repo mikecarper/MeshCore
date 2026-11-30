@@ -205,6 +205,7 @@ public:
     bool isActive() override {
         return _useI2c ? _driver.isActive() : _nmea.isActive();
     }
+    bool isEnabled() override { return isActive(); }
 
     void setGpsPeriod(uint32_t seconds) override {
         _gpsPeriodSeconds = seconds;

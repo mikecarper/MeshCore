@@ -26,7 +26,7 @@
 #include <Mesh.h>
 #include <helpers/BluetoothMac.h>
 #include <helpers/BluetoothTxPower.h>
-#if defined(ESP32_PLATFORM) && defined(WIFI_SSID)
+#if defined(ESP32_PLATFORM)
 #include <helpers/esp32/ManualWiFiSetupPolicy.h>
 #endif
 #include "MyMesh.h"

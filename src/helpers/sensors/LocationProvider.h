@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <stdint.h>
 
+class GpsGuard;
+
 #ifndef GPS_POWERSAVING_ON_DURATION_SECS
 #define GPS_POWERSAVING_ON_DURATION_SECS (10UL * 60UL)
 #endif
@@ -15,8 +17,38 @@
 #endif
 
 class LocationProvider {
+public:
+    struct LastFix {
+        bool valid = false;
+        long latitude = 0;
+        long longitude = 0;
+        long altitude = 0;
+        long satellites = 0;
+        long timestamp = 0;
+        unsigned long acquiredAt = 0;
+        uint8_t fixMode = 0;
+    };
+    struct FixStats {
+        uint32_t lastTtffMs = 0;
+        uint32_t maxTtffMs = 0;
+        uint32_t consecutiveFixes = 0;
+        uint32_t consecutiveMisses = 0;
+    };
 protected:
     bool _time_sync_needed = true;
+    bool _gpsOn = false;
+    LastFix _lastFix;
+    FixStats _fixStats;
+    void fixStatsFix(uint32_t ttff_ms) {
+        _fixStats.lastTtffMs = ttff_ms;
+        if (ttff_ms > _fixStats.maxTtffMs) _fixStats.maxTtffMs = ttff_ms;
+        ++_fixStats.consecutiveFixes;
+        _fixStats.consecutiveMisses = 0;
+    }
+    void fixStatsMiss() {
+        ++_fixStats.consecutiveMisses;
+        _fixStats.consecutiveFixes = 0;
+    }
     bool _time_sync_applied = false;
     bool _gps_powersaving_enabled = false;
     unsigned long _next_gps_off = 0;
@@ -47,6 +79,7 @@ protected:
     }
 
 public:
+    virtual ~LocationProvider() = default;
     void setTimeSyncIntervalHours(uint16_t hours) {
         _gps_sync_interval_hours = hours > mesh::gps::MAX_SYNC_INTERVAL_HOURS
             ? mesh::gps::MAX_SYNC_INTERVAL_HOURS : hours;
@@ -159,12 +192,44 @@ public:
     virtual long getAltitude() = 0;
     virtual long satellitesCount() = 0;
     virtual bool isValid() = 0;
+    virtual bool hasValidFix() { return getLastFix().valid || isValid(); }
+    virtual LastFix getLastFix() const { return _lastFix; }
+    virtual FixStats getFixStats() const { return _fixStats; }
     // Invalidate a previous position without resetting receiver ephemeris or
     // clock policy. Call before starting a bounded fresh acquisition. Unknown
     // providers fail closed rather than presenting retained data as new.
     virtual bool clearPositionFix() { return false; }
     virtual long getTimestamp() = 0;
     virtual void sendSentence(const char * sentence);
+    virtual bool detect(uint32_t timeout_ms) { (void)timeout_ms; return false; }
+    virtual bool keepEnabledAfterDetection() const { return false; }
+    virtual void setGpsPeriod(uint32_t seconds) { (void)seconds; }
+    virtual uint32_t getGpsPeriod() const { return 0; }
+    virtual void setFirstFixTimeout(uint32_t seconds) { (void)seconds; }
+    virtual uint32_t getFirstFixTimeout() const { return 0; }
+    virtual uint32_t getLastFixAge() const {
+        const LastFix fix = getLastFix();
+        return fix.valid ? static_cast<uint32_t>(millis() - fix.acquiredAt) / 1000UL : UINT32_MAX;
+    }
+    virtual bool hasHardwareEnableState() const { return false; }
+    virtual bool isHardwareEnabled() const { return true; }
+    virtual bool isGpsOn() const { return _gpsOn; }
+    virtual uint32_t getAcquisitionAge() const { return 0; }
+    virtual bool startOnce() { return false; }
+    virtual void setGpsOn(bool on) {
+        _gpsOn = on;
+        if (on) { begin(); reset(); }
+        else stop();
+    }
+    virtual bool autoDetect() {
+        setGpsOn(true);
+        const bool found = detect(5000);
+        if (!found || !keepEnabledAfterDetection()) setGpsOn(false);
+        return found;
+    }
+    virtual GpsGuard* getGuard() { return nullptr; }
+    virtual bool getClockOffset(long& offset) { (void)offset; return false; }
+    virtual bool applyTimeNow() { return false; }
     virtual bool waitFor(const char* prefix, uint32_t timeout_ms) { return false; }
     virtual void drain() { }
     virtual void reset() = 0;
@@ -172,6 +237,7 @@ public:
     virtual void stop() = 0;
     virtual void loop() = 0;
     virtual bool isEnabled() = 0;
+    virtual bool isActive() { return isEnabled(); }
     virtual void setPinEn(int pin_en) { (void)pin_en; }
     virtual int getPinEn() { return -1; }
 

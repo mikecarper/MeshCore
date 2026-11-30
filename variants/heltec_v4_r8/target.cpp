@@ -19,6 +19,7 @@ ESP32RTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
 #if ENV_INCLUDE_GPS
+  #include <helpers/sensors/NmeaGpsDriver.h>
   #include <helpers/sensors/MicroNMEALocationProvider.h>
   NmeaGpsDriver gps_driver(Serial1, PIN_GPS_TX, PIN_GPS_RX, GPS_RESET, GPS_EN,
                             &board.periph_power);

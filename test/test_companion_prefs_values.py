@@ -246,7 +246,8 @@ class CompanionPrefsValuesTests(unittest.TestCase):
             r'^\s*(?:float|char|u?int(?:8|16|32)_t)\s+([A-Za-z_][A-Za-z_0-9]*)',
             prefix, re.M)
         self.assertEqual(declarations[0], 'airtime_factor')
-        self.assertEqual(declarations[-3:], ['tx_media', 'tx_ssh', 'usb_logging_always'])
+        self.assertEqual(declarations[-4:],
+                         ['tx_media', 'tx_ssh', 'usb_logging_always', 'bluetooth_tx'])
         optional = {
             'fan_mode': 'TBEAM_1W', 'fan_lo': 'TBEAM_1W', 'fan_hi': 'TBEAM_1W',
             'wifi_ssid': 'defined(RP2040_PLATFORM) && defined(ENABLE_WIFI_INTERFACE)',
@@ -254,6 +255,7 @@ class CompanionPrefsValuesTests(unittest.TestCase):
             'peripherals_shared': 'RAK_4631',
             'leds_quiet': 'WIO_E5_MINI_HEADLESS_COMPANION_UI',
             'cpu_freq_mhz': 'ESP32_PLATFORM',
+            'bluetooth_tx': 'defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))',
         }
 
         def fields(template):

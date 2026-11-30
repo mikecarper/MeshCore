@@ -19,6 +19,7 @@
 #include <helpers/sensors/LPPDataHelpers.h>
 #include <helpers/MorseLoopPolicy.h>
 #include <helpers/UsbLogging.h>
+#include <helpers/UTF8Helpers.h>
 #if defined(ENABLE_OTA)
 #include <helpers/ota/OtaContext.h>
 #endif
@@ -771,7 +772,7 @@ void SensorMesh::handleCommand(uint32_t sender_timestamp, char* command, char* r
   const char* hardware_command = command;
   if (mesh::hardwareCommand::apply(hardware_command,
           mesh::hardwareCommand::hardware(_cli.getBoard()->getManufacturerName()),
-          FIRMWARE_ROLE, reply, 157)) return;
+          "sensor", reply, 157)) return;
   command += hardware_command - command;
 #endif
   mesh::cli::normalizeCommandVerb(command);

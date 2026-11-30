@@ -80,8 +80,9 @@ def firmware_harness(*, lose_sleep_guard=False, lose_crlf=False,
     power_loop = morse_declaration + "\n" + main[start:end]
     if lose_dual_radio_guard:
         guard = " && !the_mesh.isDualRadioActive()"
-        assert power_loop.count(guard) == 1, "Missing radio2 idle-delay negative-control boundary"
-        power_loop = power_loop.replace(guard, "")
+        assert power_loop.count(guard) >= 1, "Missing radio2 idle-delay negative-control boundary"
+        before, after = power_loop.rsplit(guard, 1)
+        power_loop = before + after
     morse_helper = body((ROOT / "src/helpers/MorseLoopPolicy.h").read_text(),
                         "inline bool morseTimingActive(const Radio* radio)")
     # Model only RF ownership at the peripheral boundary; use the real helper

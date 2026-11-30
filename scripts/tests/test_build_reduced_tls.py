@@ -1,5 +1,6 @@
 """Check observer defaults, caller overrides, and fetch failures in build.sh."""
 import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,23 +11,60 @@ BUILD = Path(__file__).resolve().parents[2] / "build.sh"
 
 
 class ReleaseBuildTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        config = subprocess.run(["pio", "project", "config", "--json-output"],
+                                cwd=BUILD.parent, text=True, capture_output=True, check=True)
+        cls.project_config = json.loads(config.stdout)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        (self.root / "scripts").mkdir()
+        shutil.copytree(BUILD.parent / "scripts", self.root / "scripts")
         (self.root / "bin").mkdir()
         shutil.copy(BUILD, self.root / "build.sh")
-        shutil.copy(BUILD.parent / "scripts/poll-ota-variants.txt", self.root / "scripts")
+        shutil.copy(BUILD.parent / "build_legacy.sh", self.root / "build_legacy.sh")
+        fixture_config = self.project_config + [
+            ["env:" + name, [["build_flags", ["-D ESP32_PLATFORM"]]]]
+            for name in ("observer_fixture", "repeater_fixture", "unsupported_observer_fixture")
+        ]
+        (self.root / "project-config.json").write_text(json.dumps(fixture_config))
         for path, source in {
             "bin/git": '#!/usr/bin/env bash\necho abcdef0\n',
+            "bin/python3": '''#!/usr/bin/env bash
+# The fixture checks only the environment passed to pio. Skip independent
+# packaging checks, whose files and firmware artifacts are absent here.
+if [[ "$1" == scripts/*.py || "$1" == */scripts/*.py ]]; then
+  if [[ "$1" == */firmware_build_recipe.py && "$2" == digest ]]; then
+    printf '%064d\\n' 0
+  fi
+  exit 0
+fi
+exec /usr/bin/python3 "$@"
+''',
             "bin/pio": '''#!/usr/bin/env bash
 if [ -n "$BUILD_TEST_FLAGS_LOG" ] && [ "$1" = run ] && [ "$2" = -e ]; then
   printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" >> "$BUILD_TEST_FLAGS_LOG"
 fi
 if [ "$1" = project ]; then
-  echo '[]'
+  if [ "$3" = --json-output ]; then
+    cat "$BUILD_TEST_CONFIG"
+  else
+    python3 -c 'import json,sys; print("\\n".join(section for section,_ in json.load(open(sys.argv[1])) if section.startswith("env:")))' "$BUILD_TEST_CONFIG"
+  fi
   exit 0
+fi
+if [ "$1" = run ]; then
+  target=""
+  previous=""
+  for argument in "$@"; do
+    if [ "$previous" = -e ]; then target="$argument"; break; fi
+    previous="$argument"
+  done
+  mkdir -p ".pio/build/$target"
+  touch ".pio/build/$target/firmware.bin" ".pio/build/$target/firmware.elf" \
+    ".pio/build/$target/partitions.bin" ".pio/build/$target/firmware-merged.bin"
 fi
 printf '%s TLS=%s\\n' "$*" "${MESHCORE_REDUCED_TLS-unset}" >> "$BUILD_TEST_LOG"
 ''',
@@ -41,7 +79,9 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
         self.variables = {key: value for key, value in os.environ.items()
                           if key not in ("MESHCORE_REDUCED_TLS", "PLATFORMIO_BUILD_FLAGS")}
         self.variables.update(PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],
-                              BUILD_TEST_LOG=str(self.root / "build.log"), FIRMWARE_VERSION="v0.0.0-test")
+                              BUILD_TEST_LOG=str(self.root / "build.log"),
+                              BUILD_TEST_CONFIG=str(self.root / "project-config.json"),
+                              FIRMWARE_VERSION="v0.0.0-test")
 
     def build(self, *envs, **variables):
         return subprocess.run(["bash", "build.sh", "build-firmware", *envs], cwd=self.root,
@@ -51,9 +91,8 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
         result = self.build("observer_fixture", "repeater_fixture")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "build.log").read_text().splitlines(), [
-            "fetch --all", "run -e observer_fixture TLS=auto",
-            "run -t mergebin -e observer_fixture TLS=auto", "run -e repeater_fixture TLS=unset",
-            "run -t mergebin -e repeater_fixture TLS=unset"])
+            "fetch --all", "run -e observer_fixture -t mergebin TLS=auto",
+            "run -e repeater_fixture -t mergebin TLS=unset"])
 
     def test_poll_availability_and_variant_flags_are_scoped_to_each_target(self):
         flags_log = self.root / "flags.log"
@@ -63,8 +102,9 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
                             BUILD_TEST_FLAGS_LOG=str(flags_log),
                             PLATFORMIO_BUILD_FLAGS="-DRELEASE_FIXTURE")
         self.assertEqual(result.returncode, 0, result.stderr)
+        # The release builder de-duplicates a target repeated on the CLI.
         for line, variant in zip(flags_log.read_text().splitlines(),
-                                 (unsupported, supported, unsupported), strict=True):
+                                 (unsupported, supported), strict=True):
             self.assertEqual(line.count("-DOTA_VARIANT="), 1)
             self.assertEqual(line.count("-DOTA_MANIFEST_BASE_POLL="), 1)
             self.assertIn("https://observer.gessaman.com/poll/v", line)
@@ -77,9 +117,9 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
             with self.subTest(mode=mode):
                 result = self.build("observer_fixture", MESHCORE_REDUCED_TLS=mode)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                lines = (self.root / "build.log").read_text().splitlines()[-3:]
-                self.assertEqual(lines, ["fetch --all", f"run -e observer_fixture TLS={mode}",
-                                        f"run -t mergebin -e observer_fixture TLS={mode}"])
+                lines = (self.root / "build.log").read_text().splitlines()[-2:]
+                self.assertEqual(lines, ["fetch --all",
+                                         f"run -e observer_fixture -t mergebin TLS={mode}"])
 
     def test_fetch_failure_prevents_build(self):
         result = self.build("observer_fixture", BUILD_TEST_FETCH_EXIT="23")
@@ -90,7 +130,7 @@ exit "${BUILD_TEST_FETCH_EXIT:-0}"
         result = self.build("repeater_fixture", BUILD_TEST_FETCH_EXIT="23")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "build.log").read_text().splitlines(), [
-            "run -e repeater_fixture TLS=unset", "run -t mergebin -e repeater_fixture TLS=unset"])
+            "run -e repeater_fixture -t mergebin TLS=unset"])
 
 
 if __name__ == "__main__":

@@ -12215,6 +12215,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp,
     }
     return true;
   }
+  if (mesh::handleUsbModeCommand(command, reply, reply_capacity, Serial)) return true;
 
 #if MESH_ENABLE_FLEET_CONTROL
   if (mesh::hardwareCommand::apply(command,

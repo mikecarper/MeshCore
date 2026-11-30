@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>   // needed for PlatformIO
+#define FIRMWARE_ROLE "room-server"
 #include <Mesh.h>
 #include <helpers/Radio2DiscoverTrailer.h>
 #include <helpers/StaggeredFloodAdvert.h>

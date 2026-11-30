@@ -64,6 +64,12 @@ class GxEPDDisplay : public DisplayDriver {
   uint16_t _curr_color;
   CRC32 display_crc;
   int last_display_crc_value = 0;
+  void (*_busy_hook)() = nullptr;
+  static void busyCallback(const void* self) {
+    auto* panel = static_cast<const GxEPDDisplay*>(self);
+    if (panel->_busy_hook) panel->_busy_hook();
+    delay(1);
+  }
 #if UI_POCKET_GUI
   int _cycles_before_full_refresh = partialRefreshLimit(EINK_MAX_PARTIAL_REFRESH);
   int max_partial_refresh = partialRefreshLimit(EINK_MAX_PARTIAL_REFRESH);
@@ -125,8 +131,7 @@ public:
   void resetPartialRefreshCounter() { _cycles_before_full_refresh = max_partial_refresh; };
   void turnOn() override;
   void turnOff() override;
-  void blankScreen() override;
-  void powerOff() override;
+  void setBusyHook(void (*hook)()) override { _busy_hook = hook; }
   void clear() override;
   void startFrame(ColorVal bkg = UIColor::window_bkg) override;
   void setTextSize(int sz) override;

@@ -450,7 +450,8 @@ class CompanionHardwareSerialGpsTest(unittest.TestCase):
         for flag in ("ENV_INCLUDE_GPS=1", "PERSISTANT_GPS=1", "ENV_SKIP_GPS_DETECT=1"):
             self.assertRegex(base_flags, r"-D\s+" + re.escape(flag) + r"\b")
         target = (ROOT / "variants/thinknode_m5/target.cpp").read_text()
-        self.assertRegex(target, r"MicroNMEALocationProvider\(Serial1,\s*&rtc_clock\)")
+        self.assertRegex(target, r"NmeaGpsDriver\s+gps_driver\(Serial1\)")
+        self.assertRegex(target, r"MicroNMEALocationProvider\s+\w+\s*(?:=\s*MicroNMEALocationProvider)?\(gps_driver,\s*&rtc_clock\)")
         definitions = []
         for name in ("PIN_GPS_RX", "PIN_GPS_TX", "PIN_GPS_EN"):
             value = re.search(r"^#define\s+" + name + r"\s+\((\d+)\)", variant, re.MULTILINE)

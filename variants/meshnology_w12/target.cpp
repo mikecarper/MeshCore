@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "target.h"
 #include <helpers/radiolib/TunableRadioHal.h>
+#include <helpers/sensors/NmeaGpsDriver.h>
 
 MeshnologyW12Board board;
 

@@ -129,6 +129,7 @@ struct GxEPD2_122_T61 {
  static constexpr int WIDTH=176,HEIGHT=192;
  template<class... T> GxEPD2_122_T61(T...) {}
  void selectSPI(SPIClass&,SPISettings) {}
+ void setBusyCallback(void (*)(const void*), const void* = nullptr) {}
 };
 using GxEPD2_150_BN=GxEPD2_122_T61;
 template<class T,int Height> class GxEPD2_BW {

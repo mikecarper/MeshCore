@@ -23,6 +23,7 @@
 #include <helpers/UsbLoggingWatchdog.h>
 #include <helpers/UsbLoggingClientActivity.h>
 #include <helpers/HostKiss.h>
+#include <helpers/CrashReport.h>
 #include <helpers/MorseLoopPolicy.h>
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW

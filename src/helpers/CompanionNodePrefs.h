@@ -17,7 +17,7 @@
 #include <helpers/esp32/CpuClockPolicy.h>
 #endif
 
-#include "BluetoothName.h"
+#include "../../examples/companion_radio/BluetoothName.h"
 
 #define TELEM_MODE_DENY            0
 #define TELEM_MODE_ALLOW_FLAGS     1     // use contact.flags

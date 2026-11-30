@@ -24,7 +24,7 @@ class RS232MQTTRuntimeTests(unittest.TestCase):
         compiler = shutil.which("g++") or shutil.which("clang++")
         self.assertIsNotNone(compiler, "a host C++ compiler is required")
         cli = (ROOT / "src/helpers/CommonCLI.cpp").read_text(encoding="ascii")
-        observer = (ROOT / "src/helpers/CommonCLI_Observer.cpp").read_text(encoding="ascii")
+        observer = (ROOT / "src/helpers/CommonCLI_Observer.cpp").read_text(encoding="utf-8")
         header = (ROOT / "examples/simple_repeater/MyMesh.h").read_text(encoding="ascii")
         implementation = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text(encoding="ascii")
         flags = ["-DWITH_RS232_BRIDGE=Serial2", "-DWITH_RS232_BRIDGE_UART=2",
