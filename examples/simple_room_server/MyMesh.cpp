@@ -1972,7 +1972,8 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
         return;
       }
     }
-    client->last_activity = getRTCClock()->getCurrentTime();
+    const uint32_t activity_time = getRTCClock()->getCurrentTime();
+    client->last_activity = activity_time;
 
     MESH_DEBUG_PRINTLN("Login success!");
     const uint8_t previous_permissions = client->permissions;
@@ -1981,7 +1982,7 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
         && client->out_path_len != OUT_PATH_FORCE_FLOOD;
     bool persisted_changed = mesh::applySuccessfulClientLogin(
         *client, client_existed, perm, PERM_ACL_ROLE_MASK,
-        secret, sender_timestamp, getRTCClock()->getCurrentTime(),
+        secret, sender_timestamp, activity_time,
         reset_out_path, OUT_PATH_UNKNOWN);
     mesh::clearObservedClientPath(*client, OUT_PATH_UNKNOWN);
     // A normal reconnect still advertises the companion's last received post.

@@ -2,6 +2,11 @@
 #include <NimBLEDevice.h>
 using esp_err_t = int;
 constexpr esp_err_t ESP_OK = 0;
+using esp_power_level_t = int;
+constexpr int ESP_BLE_PWR_TYPE_DEFAULT = 0;
+constexpr int ESP_BLE_PWR_TYPE_ADV = 1;
+constexpr int ESP_BLE_PWR_TYPE_SCAN = 2;
+inline esp_err_t esp_ble_tx_power_set(int, esp_power_level_t) { return ESP_OK; }
 enum esp_bt_controller_status_t {
   ESP_BT_CONTROLLER_STATUS_IDLE,
   ESP_BT_CONTROLLER_STATUS_INITED,

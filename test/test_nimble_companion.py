@@ -79,6 +79,7 @@ class NimbleCompanionTests(unittest.TestCase):
             result = subprocess.run([
                 "c++", "-std=c++17", "-g", "-fsanitize=address,undefined",
                 "-DMESH_USE_NIMBLE_ARDUINO=1",
+                "-DESP32_PLATFORM=1",
                 *flags,
                 "-I", str(ROOT / "test/fixtures/nimble_companion/mocks"),
                 "-I", str(ROOT / "src"),

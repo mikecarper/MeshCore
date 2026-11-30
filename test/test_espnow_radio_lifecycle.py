@@ -10,6 +10,7 @@ from test_radio_receive_contract import method
 ROOT = Path(__file__).resolve().parents[1]
 STUBS = r'''
 #include <cassert>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <helpers/WirelessControl.h>
@@ -66,9 +67,10 @@ int esp_wifi_force_wakeup_acquire(){if(failure==5)return -1;++wake_refs;return 0
 int esp_wifi_force_wakeup_release(){assert(wake_refs==1);--wake_refs;return 0;}
 int esp_wifi_set_max_tx_power(int value){if(failure==6)return -1;power=value;return 0;}
 namespace mesh { namespace wifi {
- int saved_primary_power = -1;
- int applyRequestedStationTxPower(int8_t value){return esp_wifi_set_max_tx_power(value);}
- void setPrimaryEspNowAutomaticTxPower(int8_t value){saved_primary_power=value;}
+ std::atomic<int8_t> saved_primary_power{-1};
+ std::atomic<int8_t>& primaryEspNowAutomaticTxPower(){return saved_primary_power;}
+ int applyStationTxPower(){return esp_wifi_set_max_tx_power(saved_primary_power.load());}
+ void setPrimaryEspNowAutomaticTxPower(int8_t value){saved_primary_power.store(value);}
 }}
 template<typename T> int esp_now_register_send_cb(T){return failure==7?-1:0;}
 template<typename T> int esp_now_register_recv_cb(T){return failure==8?-1:0;}
@@ -300,7 +302,14 @@ inline void beginStationDiagnostics(const char*) {}
 inline void noteStationDiagnosticPhase(ConnectionPhase) {}
 }}
 ''')
-            (folder/'esp_err.h').write_text('#pragma once\nusing esp_err_t=int;\nconstexpr int ESP_OK=0,ESP_ERR_INVALID_STATE=-2,ESP_ERR_WIFI_NOT_INIT=-3;\n')
+            (folder/'esp_err.h').write_text('#pragma once\nusing esp_err_t=int;\nconstexpr int ESP_OK=0,ESP_ERR_INVALID_STATE=-2,ESP_ERR_WIFI_NOT_INIT=-3,ESP_ERR_WIFI_NOT_STARTED=-4;\n')
+            # Keep the production channel/join policy while substituting the
+            # separately tested NVS-backed TX-power boundary.
+            station_policy = (ROOT/'src/helpers/esp32/WiFiStationPolicy.h').read_text()
+            station_policy = station_policy.replace(
+                '#include <helpers/esp32/WiFiStationPower.h>',
+                'namespace mesh { namespace wifi { inline esp_err_t applyStationTxPower() { return ESP_OK; } }}')
+            (folder/'helpers/esp32/WiFiStationPolicy.h').write_text(station_policy)
             (folder/'esp_arduino_version.h').write_text('#pragma once\n')
             (folder/'esp_wifi.h').write_text(r'''
 #pragma once

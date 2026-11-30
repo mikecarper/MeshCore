@@ -38,7 +38,10 @@ PREAMBLE = r'''
 #define MAX_LORA_TX_POWER 22
 #define TXT_TYPE_CLI_COMMAND 1
 uint32_t millis() { return 0; }
+struct FakeSerial {} Serial;
 namespace mesh {
+template <typename Port>
+bool handleUsbModeCommand(const char*, char*, size_t, Port&) { return false; }
 enum class RadioParamApplyResult { APPLIED, BUSY, FAILED };
 // The real Morse parser, capture paging and ownership are executed by their
 // dedicated tests. This fixture isolates unrelated local/remote CLI access.

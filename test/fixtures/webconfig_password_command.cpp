@@ -32,6 +32,7 @@ bool save(const char*) { return durableSave(); }
 }} namespace wifi {
 constexpr bool kPrimaryEspNowRadio = false;
 bool parseEspNowChannel(const char*, uint8_t&) { return false; }
+bool handleTxPowerCommand(const char*, char*, size_t) { return false; }
 } struct Debug { template<typename... T> void printf(const char*, T...) {} };
 Debug& usbDebugPort() { static Debug value; return value; }
 }
