@@ -37,23 +37,23 @@ PROFILES = {
 }
 # Complete text and print/println order, including the dynamic TERM-STOP suffix.
 GOLDEN = {
-    'rak_full': {'text': '4eb0693c4456d5b6410b4f4927af972ce33b1ea951fda51987a88409829653fb'},
-    'nrf_full': {'text': '4eb65302552f9e565fe0356015fd8a5998adb0981fffb00de4aab62783c58b83',
-                 'calls': '47e08a9903c8f9585f0724de5b76828ad93ebc056e02d74c89ba6ead0890f41a'},
+    'rak_full': {'text': '08fc7abbe4a34266feff51995d51f864d7478046bc369cf6a9bb28a445a8008c'},
+    'nrf_full': {'text': 'f5bc5898d9e7277ae25a194a9a851c663f4cd22f713e6fdbd848fce97c2bd4e4',
+                 'calls': '04ff15499366614c981eeada5874e9b232cb7d80c2b13c5bdd1cba3f6125ca6a'},
     'nrf_minimal': {'text': '4534a82069785cdccc306edc5d9819d8741a760faa6ea84adaee2071611d41a5',
                     'calls': '2a89015f21bb638e0a52db8a84dd3b40da6fa427920d3f3f7f9a4531beccebf3'},
-    'esp_full': {'text': 'e1e7b8dadfaf28254c0011200d7a7a53f580429b5e90243f763ee83ca0faab8d',
-                 'calls': '4f2e7664bb5f6c4a9bc349a8446623bb67c441239689de4c20b16eac0088875d'},
+    'esp_full': {'text': 'd3d02b8e5203b9635a4d664ab27da3c85e06449b5c336e85ae3bc656d6181545',
+                 'calls': 'eb32529655427f64de25383368e14acf99b1bd9b53fbe41ffb39233acfef9449'},
     'stm32_wl_usb': {'text': 'ea38ed43ce9be8784395d12330024dd6a98dc45f16540d9e632cc443aebd0dbd'},
 }
 # Snapshots taken before shortening the English descriptions. These bind every
 # command, alias, argument and option independently of the wording around them.
 COMMAND_INVENTORY = {
-    'rak_full': '9dc3c4c0bb5e5f8eddb9c78197c0918a0aa330c90e8b2c8671b22f3f5e74ce8a',
-    'nrf_full': '68f97f403bb2ba2335d4700292edae41a43336f41a8ece79f5522927dafc9fd4',
+    'rak_full': '63219588b2033684e69b979b3f8f224d6ed445758741023bfd2ed4519b1fdf18',
+    'nrf_full': 'f13af72e05d4623dc44c4483d18d82711cf73059b619981f40be9d0afdfec92a',
     'nrf_minimal': '39e5101b65a527d69b28598123e199de3ef9b3b1489a140408a22d9a29a28bec',
     'stm32_wl_usb': 'a4d30d5969c7311b3539d68625ae0d4bd843cdb0ec976a11abeda7fb48398d24',
-    'esp_full': '7608b7c326f52e819de781410cf2fc9f8f2980aca5de48f6cc036e399d0e61ff',
+    'esp_full': '6f4c40d993e9088a99bbab7e4067199d62d1af56db8b4d7ef24a41e08d846995',
 }
 
 FAST_HELP = (b'  get radio.fast / get radio.fast.caps\r\n'
@@ -250,7 +250,7 @@ class CompanionHelpWriterTests(unittest.TestCase):
                 self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
                 self.assertEqual(result.stdout.count(b'  get wifi.diag (attempts, last disconnect)\r\n'),
                                  1 if name == 'esp_full' else 0)
-                for wifi_tx_command in (b'  get wifi.tx\r\n', b'  set wifi.tx <auto|2..21>\r\n'):
+                for wifi_tx_command in (b'  get wifi.tx\r\n', b'  set wifi.tx <auto|max|2..21>\r\n'):
                     self.assertEqual(result.stdout.count(wifi_tx_command), 1 if name == 'esp_full' else 0)
                 self.assertEqual(hashlib.sha256(command_inventory(result.stdout)).hexdigest(),
                                  COMMAND_INVENTORY[name])
