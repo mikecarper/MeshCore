@@ -101,11 +101,7 @@ void AsyncElegantOtaClass::begin(AsyncWebServer *server, const char* username, c
         AsyncWebServerResponse *response = request->beginResponse(complete?200:500, "text/plain", complete?"OK":"FAIL");
         response->addHeader("Connection", "close");
         response->addHeader("Access-Control-Allow-Origin", "*");
-        armDeferredRestart();
-        // Finished request records delivery and leaves the update alone.
-        request->onDisconnect([this]() {
-            _restartClientClosed.store(true, std::memory_order_release);
-        });
+        if (complete) armDeferredRestart();
         request->send(response);
     }, [&](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
         //Upload handler chunks in data
@@ -191,6 +187,7 @@ void AsyncElegantOtaClass::begin(AsyncWebServer *server, const char* username, c
                 if (ota_upload_owner != request) return;
                 ota_upload_owner = nullptr;
                 if (static_cast<OtaUploadState*>(request->_tempObject)->committed) {
+                    _restartClientClosed.store(true, std::memory_order_release);
                     // Let the response drain and the network callback return
                     // before rebooting from the separate restart task.
                     restart();

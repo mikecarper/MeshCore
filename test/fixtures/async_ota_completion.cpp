@@ -166,13 +166,17 @@ struct UpdateFake {
 struct AsyncElegantOtaClass {
   AsyncWebServer* _server=nullptr;
   bool _authRequired=false, _managementPassword=false;
+  std::atomic<bool> _restartPending{false}, _restartClientClosed{false};
+  std::atomic<uint32_t> _restartArmedMs{0};
   bool authenticateRequest(AsyncWebServerRequest*, uint32_t* generation=nullptr);
   String _username, _password, _id="fixture";
   void begin(AsyncWebServer*, const char*, const char*);
+  void armDeferredRestart();
   void restart();
   bool setEnabled(bool);
 };
 @AUTH@
+@ARM@
 @BEGIN@
 @RESTART@
 
@@ -370,7 +374,8 @@ int main() {
   // A POST without an actual completed upload cannot report OK or reboot.
   Request empty;
   complete(empty);
-  assert(empty.code>=400 && !pending_task && ESP.restarts==0);
+  assert(empty.code>=400 && !ota._restartPending.load()
+      && !pending_task && ESP.restarts==0);
   Request invalid;
   invalid.md5_present=false;
   upload(invalid); complete(invalid);
@@ -467,11 +472,12 @@ int main() {
       && Update.running && !static_cast<OtaUploadState*>(valid._tempObject)->committed);
   complete(valid);
   assert(valid.code==200 && valid.disconnected && !pending_task && ESP.restarts==0
+      && ota._restartPending.load() && !ota._restartClientClosed.load()
       && Update.md5_checks==3 && !Update.running
       && Update.ends==ends_before_valid+1 && Update.boot_commits==commits_before_valid+1);
   // The response drains before disconnect; its callback only schedules work.
   in_network_callback=true; valid.disconnected(); in_network_callback=false;
-  assert(pending_task && ESP.restarts==0);
+  assert(pending_task && ota._restartClientClosed.load() && ESP.restarts==0);
   auto task=pending_task; pending_task=nullptr; task(nullptr);
   assert(ESP.restarts==1);
 }

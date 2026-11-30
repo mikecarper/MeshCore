@@ -42,6 +42,7 @@ static std::atomic<bool> ota_upload_busy{false};"""
         return (fixture.replace("@REBOOT_STATE@",state)
             .replace("@UPLOAD_STATE@",extract_braced(source,"struct OtaUploadState")+";")
             .replace("@AUTH@",extract_braced(source,"bool AsyncElegantOtaClass::authenticateRequest("))
+            .replace("@ARM@",extract_braced(source,"void AsyncElegantOtaClass::armDeferredRestart()"))
             .replace("@BEGIN@",begin)
             .replace("@RESTART@",extract_braced(source,"void AsyncElegantOtaClass::restart()"))
             .replace("@ACCEPT_TIMEOUT@",accept).replace("@RX_TIMEOUT@",rx))
