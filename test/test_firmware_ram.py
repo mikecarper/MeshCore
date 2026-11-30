@@ -1983,7 +1983,10 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                 if target == "Heltec_v3_companion_radio_full":
                     self.assertNotIn("-DOFFLINE_QUEUE_SIZE=", result.stdout)
                 else:
-                    self.assertIn("-DOFFLINE_QUEUE_SIZE=224", result.stdout)
+                    queue_size = (216 if target == "Xiao_C3_companion_radio_full"
+                                  else 220 if target.startswith("heltec_tracker_v2_")
+                                  else 224)
+                    self.assertIn(f"-DOFFLINE_QUEUE_SIZE={queue_size}", result.stdout)
                 if target in ("Xiao_C3_companion_radio_full", "Heltec_ct62_companion_radio_full",
                               "heltec_tracker_v2_companion_radio_full_femon",
                               "heltec_tracker_v2_companion_radio_full_femoff"):
@@ -2143,7 +2146,7 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                         capacities.add(capacity)
         self.assertGreater(checked, 700)
         self.assertGreater(repeaters, 25)
-        self.assertEqual(capacities, {32, 47, 63})
+        self.assertEqual(capacities, {32, 47, 59, 63})
         print(f"Resolved RAM policies: {checked} environments; nRF52 repeater minimum 32: "
               f"{repeaters} environments, both sensor profiles ({repeaters * 2} checks).")
 
