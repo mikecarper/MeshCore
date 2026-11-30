@@ -155,6 +155,8 @@ constexpr int U_FLASH = 0;
 struct { void softAPdisconnect(bool) {} } WiFi;
 namespace mesh { namespace wifi {
 void stopTemporaryAccessPointRadio(bool) {}
+enum WiFiOtaPowerOwner { OtaServerPower };
+void setWiFiOtaPower(WiFiOtaPowerOwner, bool) {}
 } }
 static const uint8_t MESH_HTML_LIGHTWEIGHT_OTA[] = {'o', 'k'};
 static constexpr size_t MESH_HTML_LIGHTWEIGHT_OTA_LEN = 2;

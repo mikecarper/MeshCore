@@ -376,6 +376,8 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
   bool startNeighborDiscover(char* reply, bool periodic);
   void loopNeighborDiscover();
   void finishNeighborDiscover();
+  void clearNeighborDiscoverState();
+  void abortNeighborDiscover();
   bool handleNeighborDiscoverResponse(int overlay_idx, const uint8_t* data,
                                       size_t len, float snr, int16_t rssi);
   void touchNeighbourHeard(const mesh::Identity& id, uint32_t heard_timestamp,
@@ -391,6 +393,8 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
 #endif
 #ifdef WITH_MQTT_BRIDGE
   MQTTBridge* bridge;
+  void prepareBridgeStart(MQTTBridge* bridge, bool restart);
+  bool flashFromManifest(char* reply);
   #if defined(WITH_ESPNOW_BRIDGE)
   ESPNowBridge espnow_bridge;
   uint32_t shared_espnow_retry_at = 0;

@@ -261,8 +261,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def test_classic_meshadventurer_full_retains_all_16_frames_and_clears_rtc(self):
         self.check_fifo(16, 4, 'ESP32', fast=0, classic_meshadventurer=True)
 
-    def test_cardputer_s3_36_slow_slots_without_reducing_queue_capacity(self):
-        self.check_fifo(256, 36, 'ESP32S3', cardputer=True)
+    def test_cardputer_s3_36_slow_slots_with_measured_queue_capacity(self):
+        self.check_fifo(254, 36, 'ESP32S3', cardputer=True)
 
     def test_concrete_banks_use_rtc_sections_and_reset_has_no_large_stack_temporary(self):
         objdump = shutil.which('objdump')
@@ -386,7 +386,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('MKE_s3_companion_radio_full', 32, 32, 350, 256),
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
-                ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 36, 350, 256),
+                ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 36, 350, 254),
                 ('Meshadventurer_companion_radio_full', 0, 4, 96, 16),
                 ('Meshadventurer_m33s_companion_radio_full', 0, 4, 96, 16),
                 ('Meshadventurer_sx1262_companion_radio_full', 0, 0, 100, 16),

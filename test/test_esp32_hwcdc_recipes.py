@@ -88,7 +88,7 @@ UNCHANGED_COUNTS = {
     ("heltec_v4_migrator", "hwcdc"): 1,
     ("heltec_v4_migrator", "uart"): 4,
     ("heltec_v4_r8", "hwcdc"): 25,
-    ("heltec_wifi_lora_32_V2", "classic_uart"): 9,
+    ("heltec_wifi_lora_32_V2", "classic_uart"): 11,
     ("meshnology_w12", "hwcdc"): 12,
     ("m5stack-stamps3", "hwcdc"): 5,
     ("seeed_xiao_esp32c3", "hwcdc"): 7,
@@ -297,7 +297,7 @@ class Esp32HwcdcRecipeTests(unittest.TestCase):
                 self.assertEqual(self.sdk["hwcdc_primary_enabled"](row["env"]),
                                  row["kind"] == "hwcdc")
                 self.assertEqual(self.sdk["native_primary_enabled"](row["env"]), uses_tinyusb)
-        expected = Counter({"hwcdc": 357, "tinyusb": 2, "uart": 128, "classic_uart": 88})
+        expected = Counter({"hwcdc": 357, "tinyusb": 2, "uart": 128, "classic_uart": 90})
         expected.update(kind for _, _, kind in USB_PARTITION_BRIDGES.values())
         self.assertEqual(counts, expected)
 

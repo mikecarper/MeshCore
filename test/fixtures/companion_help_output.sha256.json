@@ -30,12 +30,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4618,
-        4610
+        4735,
+        4727
       ],
       "output_sha256": [
-        "175ee65e39d56373c6ae4c788a36d8d42e9e921fa60b8194fd1a7680840e4fcf",
-        "3aeaf2ab32d21e227b9126e001075ea134c7b3449afbf4588184b6048b3c569f"
+        "d5cc0ae39705671f74b18ee6799735b2294799a864d331dfa4d429187a18ac4d",
+        "b5c44a72ab57dfb1769e16a8c792a8c3a521ae5f4e8dcab6f0253c4f6827410d"
       ]
     },
     "all-options-native0-lost1": {
@@ -68,12 +68,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4653,
-        4645
+        4770,
+        4762
       ],
       "output_sha256": [
-        "56c7729b00f7f72637c96bb872e3d6c96b01b32ef75844a3c58b1c5becb0acb6",
-        "73d2e2952912e64501ba9422628bd8ccfc7197830eccc92d033a50e432eb9dd6"
+        "2cbaac572f049ebed63419e4428d950858bca3c43f460adfd5f8f8ac45e0349a",
+        "1086d08a6c375c2e200ecbdea38c3bdb70614921a098990447b9e75520e86b64"
       ]
     },
     "all-options-native1-lost0": {
@@ -106,12 +106,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4696,
-        4688
+        4813,
+        4805
       ],
       "output_sha256": [
-        "43864728a62350908aad626a92f3cc1310d59960e529081ed612c8d980ab8cf6",
-        "c474dc6406154b7b59e0f09f3b53fb380cc8ad08083336f33b15be3497122316"
+        "3f9d191caf860df8e62e5213fcaf42c43344cef3181c38db89235de7fe25b65d",
+        "c749875fe8de761b05664ab3fb7a5312a1c98fe46b190487f8947f2125cc0bd5"
       ]
     },
     "all-options-native1-lost1": {
@@ -144,12 +144,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4731,
-        4723
+        4848,
+        4840
       ],
       "output_sha256": [
-        "ca9a825cb5db4d7901cecf7298140588e9fd630ac83edb7d1048077d7dd0233e",
-        "186b2e894b436c52bb94035889cf4a82a338dab6f13d6cbcbfa70efcdce81b5f"
+        "9967908d826840addd202e5dd564f1008bcd77c90d33a4befedbd0b28d962cb8",
+        "0625527dba11bedb30638f10d1dbdfeacb11c41955604c837587f3b677168e97"
       ]
     },
     "full-native0-lost0": {
@@ -173,12 +173,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        3490,
-        3482
+        3607,
+        3599
       ],
       "output_sha256": [
-        "7d713d9569c5ef234d2bbc08ea74bfb0f0b922c29945b958acd4bd8247831912",
-        "b8a89bc7c15bf5c6424309f6fce9c340b9f6fc92289eca5791edee8bc8d2374e"
+        "c8b2701608214421034e54807d246d2ff6e9c48d5739b08b73553d8a0e50b7eb",
+        "6e2ffb44d709ccfa4ee3f83cbab81c8a6fe7a1b8432f110fc69f45a8d4ab7304"
       ]
     },
     "full-native0-lost1": {
@@ -202,12 +202,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        3525,
-        3517
+        3642,
+        3634
       ],
       "output_sha256": [
-        "89d65316c0ed3c1ba9430ccfff2177fe85d4f37ede3e263274643ea6323ffeae",
-        "3ae4421379ac0557f45d9fcf649872341b2d376b9be38e9a8429e3284c5e7cce"
+        "d199dfbacc033be150af4662f05d328bce5cf18bf4cbf740a9176b57b1488e01",
+        "7e544af53cffb3350dc879535ef9bac7fa75b4f5aedf03cac44873ab0295557d"
       ]
     },
     "full-native1-lost0": {
@@ -231,12 +231,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        3568,
-        3560
+        3685,
+        3677
       ],
       "output_sha256": [
-        "db0cd03fe288ca8f991bec0c5234cb6ac7e110674a6f9ad40c4902fe3e7cb2be",
-        "63d709e363062fee64f18cc1771e82672ac7060749485fab1dbe3da7ced194f0"
+        "b0580eedd85590f8fe22a6d2fa174314ace9ff028276000030149d69417106df",
+        "859989067fe97d3a8ccbd80c5ae5c90a6924c4b07247ace3946fd4e9213c5b46"
       ]
     },
     "full-native1-lost1": {
@@ -260,12 +260,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        3603,
-        3595
+        3720,
+        3712
       ],
       "output_sha256": [
-        "069d3aea84b179948dcacb156d96b5d48b148851c771cb1086421abfa67a7b8b",
-        "b9249bfb60a4af04e97e21de59d1ea91de5abfc55f84d40e98bd2bb3d695a8c7"
+        "ed95d23ffe1ec62c34d8d6b3b7b57316f0eb99fa9c8bc86a16fdfa98adb84d20",
+        "4074cbdb11b2bf462dfc95197ffddf356bb9c86d201ce3ef4cbdd563cb6375f9"
       ]
     },
     "minimal-native0-lost0": {
@@ -359,12 +359,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4513,
-        4505
+        4630,
+        4622
       ],
       "output_sha256": [
-        "9f3f0b8209e437ee1d3f1787a23616b3fd3cb473ec6fda2322a39ba202f78bba",
-        "65eb196da5e2dd71088f6ff45aadf58caaea5d9e2766e0bdf3cb4c94793cca96"
+        "52365b88df8b46d4dbdffa7a0e7568a9c0662af71580f628c5955dcead3ca5f2",
+        "00311f92ca3377f01e5b1a2eab9dbe03e8860cd9cf8ab7fc0a7bc050c310494b"
       ]
     },
     "qspi-native0-lost1": {
@@ -398,12 +398,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4548,
-        4540
+        4665,
+        4657
       ],
       "output_sha256": [
-        "2dfa5b655c0cb461d62a38066a5b04ea24ec304ccf8047f485c2191d14a10279",
-        "ee6fddbdc40bf792b43af2a619aa07a0aa7cb768a07d3e09976eca22fad342bf"
+        "e072986d1a72328e3afaa554db6323e136d2da44988a716de1f03eaee8198f00",
+        "e58d2d1d88e0824a646f645caa69ba2b9cf098941dea56468b03928a16ce3fae"
       ]
     },
     "qspi-native1-lost0": {
@@ -437,12 +437,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4591,
-        4583
+        4708,
+        4700
       ],
       "output_sha256": [
-        "e0debdc7bd9cc31131a3ca2e1506ebd2eb88970fa28358ffa412c445569b3b44",
-        "af36d7ed2541081480cf5251e93cf89234aa530b4ad4ba34a3afd33aec28a1c1"
+        "6a2db88818174fa0407c2546087ca6316384075452a3e0f9e81e39ece0758dee",
+        "ecfa3e6c6472e227adf9f96fa594d091b7d26723ab39477d9d932bb06339dd9e"
       ]
     },
     "qspi-native1-lost1": {
@@ -476,12 +476,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4626,
-        4618
+        4743,
+        4735
       ],
       "output_sha256": [
-        "af1faa9ad58756ceb5d9a9992980337ff768a754472f4660c48117fb05ef2eb6",
-        "d37e6403c0596ab8a06d6362aea4748ecd5cd1160bf97ea88f9f4b5f3224a739"
+        "06ea81d3e00fb9c7d6e58c348e643a3e2cf819eb0a57b76426a70b244da5b1f1",
+        "e82693d93e2f7e5231d4b76432afd6e04e17775fe9dd8d1ade8edec79df9af52"
       ]
     }
   },

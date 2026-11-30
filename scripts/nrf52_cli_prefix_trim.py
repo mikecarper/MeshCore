@@ -112,6 +112,20 @@ def patched_source(relative, source):
     return source
 
 
+def mini_compact_dispatch(source):
+    """Keep the Mini's three CLI dispatchers as single out-of-line copies."""
+    for signature in (
+            'void CommonCLI::handleCommand(',
+            'void CommonCLI::handleSetCmd(',
+            'void CommonCLI::handleGetCmd(',
+            'void CommonCLI::loadPrefsInt(',
+            'void CommonCLI::loadPrefs('):
+        if source.count(signature) != 1:
+            raise ValueError('unreviewed Mini CLI dispatcher: ' + signature)
+        source = source.replace(signature, '__attribute__((noipa))\n' + signature, 1)
+    return source
+
+
 def install(build_env):
     root = Path(build_env.subst('$PROJECT_DIR')).resolve()
     trim = root / 'scripts/nrf52_flash_trim.py'
@@ -124,14 +138,20 @@ def install(build_env):
     mcu = str(build_env.BoardConfig().get('build.mcu', '')).lower()
     sources = build_env.get('SRC_FILTER', ())
     rak = module.is_rak_repeater(mcu, sources, flags)
+    rak_companion = (build_env.get('PIOENV') == 'RAK_4631_companion_radio_full'
+                     and mcu == 'nrf52840'
+                     and module._enabled(flags.get('RAK_4631'))
+                     and module.source_selected(sources, module.COMPANION_SOURCES[0])
+                     and not any(module.source_selected(sources, source)
+                                 for source in module.ROLE_SOURCES + module.COMPANION_SOURCES[1:]))
     mini = (build_env.get('PIOENV') == 'wio-e5-mini_repeater'
             and mcu == 'stm32wle5jc'
             and module._enabled(flags.get('STM32_PLATFORM'))
             and module.source_selected(sources, module.ROLE_SOURCES[0])
             and not any(module.source_selected(sources, source)
                         for source in module.ROLE_SOURCES[1:] + module.COMPANION_SOURCES))
-    if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini):
-        raise ValueError('CLI prefix trim requires a qualified RAK or exact Mini repeater and shared reply copies')
+    if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini or rak_companion):
+        raise ValueError('CLI prefix trim requires a qualified RAK or exact Mini role and shared reply copies')
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
@@ -142,6 +162,8 @@ def install(build_env):
         if relative not in SOURCES:
             return node
         content = patched_source(relative, original.read_text(encoding='utf-8'))
+        if mini and relative == 'src/helpers/CommonCLI.cpp':
+            content = mini_compact_dispatch(content)
         destination = Path(env.subst('$BUILD_DIR')) / 'nrf52-cli-prefix' / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         if not destination.exists() or destination.read_text(encoding='utf-8') != content:

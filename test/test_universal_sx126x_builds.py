@@ -69,7 +69,15 @@ class UniversalSX126xBuildTests(unittest.TestCase):
                 current, old = self.defines(target), self.defines(legacy)
                 for key, value in old.items():
                     if key not in replaced:
-                        self.assertEqual(current.get(key), value, key)
+                        # The auto-radio BLE image uses the same measured
+                        # internal-DRAM budget as its Full promotion.
+                        if target == "Meshadventurer_companion_radio_ble" and key in (
+                                "MAX_CONTACTS", "MAX_GROUP_CHANNELS", "OFFLINE_QUEUE_SIZE"):
+                            self.assertEqual(current.get(key), {
+                                "MAX_CONTACTS": "100", "MAX_GROUP_CHANNELS": "30",
+                                "OFFLINE_QUEUE_SIZE": "16"}[key], key)
+                        else:
+                            self.assertEqual(current.get(key), value, key)
                 self.assertEqual(self.option("env:" + target, "board"),
                                  self.option("env:" + legacy, "board"))
                 self.assertEqual(self.option("env:" + target, "lib_deps"),

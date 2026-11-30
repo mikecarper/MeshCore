@@ -539,7 +539,7 @@ int main(){
    const auto diagnostic_at=text.find(diagnostic);
    assert(diagnostic_at!=std::string::npos);
    assert(text.find(diagnostic,diagnostic_at+diagnostic.size())==std::string::npos);
-   for(const auto command : {"  get wifi.tx\r\n", "  set wifi.tx <auto|2..21>\r\n"}) {
+   for(const auto command : {"  get wifi.tx\r\n", "  set wifi.tx <auto|max|2..21>\r\n"}) {
      const auto at=text.find(command);
      assert(at!=std::string::npos && text.find(command,at+strlen(command))==std::string::npos);
    }

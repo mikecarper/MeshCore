@@ -197,7 +197,7 @@ int main() {
         case = source[start:source.index('\n  esac', start)+len('\n  esac')]
         for target, selected, contacts, queue in (
                 ('Heltec_wireless_paper_companion_radio_full', True, 350, 256),
-                ('Xiao_C3_companion_radio_full', False, 100, 224),
+                ('Xiao_C3_companion_radio_full', False, 100, 216),
                 ('Heltec_v3_companion_radio_full', False, 100, 256)):
             with self.subTest(target=target):
                 program = ('env_name='+target+'\nPLATFORMIO_BUILD_FLAGS=""\n'

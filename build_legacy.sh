@@ -4292,6 +4292,16 @@ apply_nrf52_size_profile() {
       record_build_reduction \
         "mesh.flood_rules limited to 47 by measured internal RAM; complete rule engine, 8 KiB loop stack, 50 neighbors, GPS, sensors, and unified internal/QSPI OTA retained"
       ;;
+    rak_4631_repeater_lora_ota_no_external_sensors)
+      # The full sensor profile is 568 bytes short after the merged rule
+      # extensions. Four fewer rules preserve every sensor and OTA feature.
+      if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
+        append_platformio_build_unflags "-DFLOOD_PACKET_FILTER_SLOTS=63"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_PACKET_FILTER_SLOTS=59"
+        record_build_reduction \
+          "mesh.flood_rules limited to 59 by measured internal RAM; full sensors and LoRa OTA retained"
+      fi
+      ;;
   esac
 }
 
@@ -4686,6 +4696,11 @@ apply_companion_radio_full_profile() {
     # Lossless name compression retains every seeder target and its wire ID
     # while recovering flash headroom; reuse the existing bounded OTA decoder.
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FRONT_CODED=1"
+    if [[ "${env_name,,}" == rak_4631_companion_radio_full ]]; then
+      # Keep the complete Full transport set within the RAK4631 app slot
+      # after the merged CLI additions by sharing identical reply fragments.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1"
+    fi
     if ! has_nrf52_dedicated_usb_logging "$env_name"; then
       # The T1000-E's primary CDC transport is the only USB interface. Its
       # `usb.logging on` selects an input-capable ASCII logging terminal on
@@ -4821,13 +4836,14 @@ apply_companion_radio_full_profile() {
         "DFRobot Full: USB plus selected WiFi or Bluetooth; 350 contacts, 256 offline frames normally, 128 while mOTA borrows queue storage; preserve unread on admission"
       ;;
     m5stack_cardputer_adv_companion_radio_full)
-      # Keep the complete keyboard UI and 350/40/256 capacities. USB is
+      # Keep the complete keyboard UI and 350/40 tables. USB is
       # independent; the saved WiFi/BLE selection applies on the next boot.
       # Only CPU-owned retained frames use RTC; the borrowed OTA context
       # stays in ordinary DRAM and keeps 128 receive frames while active.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      append_platformio_build_unflags "-DOFFLINE_QUEUE_SIZE=256"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
-        "Cardputer Full: USB plus selected WiFi or Bluetooth; 256 offline frames normally, 128 during mOTA"
+        "Cardputer Full: USB plus selected WiFi or Bluetooth; 254 offline frames normally, 128 during mOTA"
       ;;
     heltec_wireless_paper_companion_radio_full)
       # The cold mOTA workspace fits in half the offline queue. Keep the
@@ -4847,6 +4863,8 @@ apply_companion_radio_full_profile() {
       local offline_frame_count=224
       if [[ "${env_name,,}" == xiao_c3_companion_radio_full ]]; then
         offline_frame_count=216
+      elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then
+        offline_frame_count=220
       fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DOFFLINE_QUEUE_SIZE=${offline_frame_count}"
       # Reuse idle queue storage during explicit OTA.

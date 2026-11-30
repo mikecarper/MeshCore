@@ -760,21 +760,6 @@ static bool query_ina226_voltage(uint8_t, float& voltage) {
 }
 #endif
 
-#if ENV_INCLUDE_INA228
-static uint8_t init_ina228(TwoWire* wire, uint8_t addr) {
-  // INA228 static instance was constructed with the address; begin() uses it.
-  if(!INA228.begin()) return 0;
-  INA228.setMaxCurrentShunt(TELEM_INA228_MAX_AMP, TELEM_INA228_SHUNT_VALUE);
-  return 1;
-}
-static void query_ina228(uint8_t ch, uint8_t, CayenneLPP& lpp) {
-  lpp.addVoltage(ch, INA228.getBusVoltage());
-  lpp.addCurrent(ch, INA228.getAmpere());
-  lpp.addPower(ch, INA228.getWatt());
-  lpp.addEnergy(ch, INA228.getWattHour());  // unit sent as Wh, telemetry shown in kWh
-}
-#endif
-
 #if ENV_INCLUDE_MLX90614
 static uint8_t init_mlx90614(TwoWire* wire, uint8_t addr) {
   return MLX90614.begin(addr, wire) ? 2 : 0;  // 2 channels: object temp, ambient temp
@@ -990,9 +975,6 @@ static const SensorDef SENSOR_TABLE[] = {
 #endif
 #if ENV_INCLUDE_INA228
   { TELEM_INA228_ADDRESS, "INA228", init_ina228, query_ina228, query_ina228_voltage },
-#endif
-#if ENV_INCLUDE_INA228
-  { TELEM_INA228_ADDRESS,  "INA228",       init_ina228,   query_ina228   },
 #endif
 #if ENV_INCLUDE_MLX90614
   { TELEM_MLX90614_ADDRESS,"MLX90614",     init_mlx90614, query_mlx90614, NULL },

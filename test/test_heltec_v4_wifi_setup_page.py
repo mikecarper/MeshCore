@@ -204,7 +204,9 @@ int main() {
   mesh::wireless::control().handle("set wifi off force", reply, sizeof(reply), 0, mesh::wireless::Independent);
   mesh::wireless::control().service(250);
   requestCompanionWiFiSetup(SetupWiFiAccess::Open);
-  assert(companion_wifi_setup_requested == SetupWiFiAccess::Configured && companion_wifi_setup_stop_requested);
+  // An explicit button request may open the temporary setup AP after the
+  // ordinary WiFi service was turned off.
+  assert(companion_wifi_setup_requested == SetupWiFiAccess::Open && !companion_wifi_setup_stop_requested);
 }
 '''
         source = (source.replace("@REQUESTS@", requests).replace("@PAGES@", page_enum)

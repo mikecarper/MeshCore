@@ -15,6 +15,15 @@ SPEC.loader.exec_module(TRIM)
 
 
 class Nrf52CliPrefixTrimTest(unittest.TestCase):
+    def test_mini_dispatch_uses_single_byte_identical_functions(self):
+        original = (ROOT / 'src/helpers/CommonCLI.cpp').read_text(encoding='utf-8')
+        patched = TRIM.patched_source('src/helpers/CommonCLI.cpp', original)
+        compact = TRIM.mini_compact_dispatch(patched)
+        self.assertEqual(compact.count('__attribute__((noipa))') - patched.count('__attribute__((noipa))'), 5)
+        for signature in ('handleCommand(', 'handleSetCmd(', 'handleGetCmd(',
+                          'loadPrefsInt(', 'loadPrefs('):
+            self.assertIn('__attribute__((noipa))\nvoid CommonCLI::' + signature, compact)
+
     def test_hook_is_opt_in_and_rejects_unqualified_roles(self):
         class Environment(dict):
             def subst(self, value):
@@ -50,6 +59,15 @@ class Nrf52CliPrefixTrimTest(unittest.TestCase):
         TRIM.install(exact_mini)
         self.assertEqual([pattern for _, pattern in exact_mini['hooks']],
                          ['*MyMesh.cpp', '*CommonCLI.cpp', '*OtaCli.cpp', '*CLIReplyCopy.cpp'])
+        companion = Environment(BUILD_FLAGS=[
+            '-DRAK_4631=1', '-DMESH_CLI_SHARE_ERROR_PREFIXES=1',
+            '-DMESH_CLI_SHARE_REPLY_COPIES=1'], CPPDEFINES=[],
+            SRC_FILTER=['+<../examples/companion_radio/*.cpp>'],
+            PIOENV='RAK_4631_companion_radio_full')
+        TRIM.install(companion)
+        self.assertEqual(len(companion['hooks']), 4)
+        with self.assertRaises(ValueError):
+            TRIM.install(Environment(**(companion | {'PIOENV': 'RAK_4631_companion_radio_usb'})))
         for changed in ({'PIOENV': 'wio-e5-mini_sensor'}, {'PIOENV': 'wio-e5_repeater'},
                         {'test_mcu': 'stm32wl55jc'},
                         {'BUILD_FLAGS': mini_flags[1:]},
@@ -187,7 +205,7 @@ int main() {
                             '-I', str(ROOT / 'src'), str(unit), '-o', str(binary)]
                         subprocess.run(command, check=True, timeout=60)
                         subprocess.run([str(binary)], check=True, timeout=30)
-        self.assertEqual(checked, 421)
+        self.assertEqual(checked, 427)
 
 
 if __name__ == '__main__':
