@@ -1,0 +1,853 @@
+{
+  "complete": true,
+  "channel": "906.525,62.5,7,5,32",
+  "tx_dbm": -9,
+  "source": "Batocera foil 28:84:85:B4:09:80",
+  "receiver": "Heltec V3 on Mercerwood",
+  "blocks": [
+    {
+      "mode": "off",
+      "start_status": "enabled=0 ready=0 holds=0 timeouts=0 last_us=0 peer=0",
+      "rows": [
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 2
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 2,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        }
+      ],
+      "sent": 50,
+      "end_status": "enabled=0 ready=0 holds=0 timeouts=0 last_us=0 peer=0"
+    },
+    {
+      "mode": "on",
+      "start_status": "enabled=1 ready=1 holds=1 timeouts=1 last_us=700005 peer=1",
+      "rows": [
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 2,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        }
+      ],
+      "sent": 50,
+      "end_status": "enabled=1 ready=1 holds=58 timeouts=17 last_us=448484 peer=58"
+    },
+    {
+      "mode": "on",
+      "start_status": "enabled=1 ready=1 holds=58 timeouts=17 last_us=448484 peer=58",
+      "rows": [
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        }
+      ],
+      "sent": 50,
+      "end_status": "enabled=1 ready=1 holds=115 timeouts=40 last_us=700004 peer=115"
+    },
+    {
+      "mode": "off",
+      "start_status": "enabled=0 ready=1 holds=115 timeouts=40 last_us=700004 peer=115",
+      "rows": [
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 2,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 1,
+          "errors": 0
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        },
+        {
+          "recv": 0,
+          "errors": 1
+        }
+      ],
+      "sent": 50,
+      "end_status": "enabled=0 ready=1 holds=115 timeouts=40 last_us=700004 peer=115"
+    }
+  ],
+  "original_tx": {
+    "radio": "906.5250244,250,5,5,32",
+    "tx": "22",
+    "flood.advert.interval": "0"
+  },
+  "original_rx": "909.9500122,250,5,5,32",
+  "version": "1.18.0.3-rxquiet-v3-lab-observer-bdcb2822 (Build: 30-Nov-2026)",
+  "idle_12s": {
+    "recv": 0,
+    "recv_errors": 0
+  },
+  "restore_errors": []
+}
