@@ -1971,6 +1971,7 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
         return;
       }
     }
+    client->last_activity = getRTCClock()->getCurrentTime();
 
     MESH_DEBUG_PRINTLN("Login success!");
     const uint8_t previous_permissions = client->permissions;

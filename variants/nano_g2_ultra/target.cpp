@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <helpers/ArduinoHelpers.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
+#include "NanoG2UltraGpsDriver.h"
 
 NanoG2Ultra board;
 
@@ -14,12 +15,15 @@ WRAPPER_CLASS radio_driver(radio, board);
 
 VolatileRTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
-MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, &rtc_clock);
-NanoG2UltraSensorManager sensors = NanoG2UltraSensorManager(nmea);
+// NanoG2UltraGpsDriver now handles the special init needed for NanoG2
+NanoG2UltraGpsDriver gps_driver(Serial1);
+MicroNMEALocationProvider nmea(gps_driver, &rtc_clock);
+NanoG2UltraSensorManager sensors = NanoG2UltraSensorManager(nmea, gps_driver);
 
 #ifdef DISPLAY_CLASS
 DISPLAY_CLASS display;
 MomentaryButton user_btn(PIN_USER_BTN, 1000, true);
+
 #endif
 
 bool radio_init() {
@@ -88,7 +92,7 @@ void NanoG2UltraSensorManager::loop() {
     }
   }
 
-  if (!gps_active) {
+  if (!_location->isGpsOn()) {
     return; // GPS is not active, skip further processing
   }
 

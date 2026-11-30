@@ -267,7 +267,7 @@ reset. These controls are runtime settings.
 
 ### Response Sub-commands (TNC to Host)
 
-Response codes use the high-bit convention: `response = command | 0x80`. Generic and unsolicited responses use the `0xF0`+ range.
+Response codes use the high-bit convention: `response = command | 0x80`. Generic and unsolicited responses use the `0xF0`+ range. Set commands that report state (SetSignalReport, SetAgcResetInterval, SetFemState, SetRxBoostedGain) reply with the matching Get response, so `0x9C`, `0x9E` and `0xA0` are never sent.
 
 | Sub-command  | Value  | Data                                    |
 |--------------|--------|-----------------------------------------|

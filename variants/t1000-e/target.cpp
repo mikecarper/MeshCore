@@ -5,7 +5,6 @@
 #include <helpers/UsbLogging.h>
 #include <helpers/radiolib/Nrf52BufferedRadioHal.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
-#include <helpers/sensors/AirohaSleep.h>
 
 T1000eBoard board;
 
@@ -15,11 +14,13 @@ RADIO_CLASS radio = new Module(&radioHal, P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET
 WRAPPER_CLASS radio_driver(radio, board);
 
 VolatileRTCClock rtc_clock;
-MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, &rtc_clock);
-T1000SensorManager sensors = T1000SensorManager(nmea);
+AirohaGpsDriver gps_driver(Serial1);
+MicroNMEALocationProvider nmea(gps_driver, &rtc_clock);
+T1000SensorManager sensors(nmea, gps_driver);
 
 #ifdef DISPLAY_CLASS
   NullDisplayDriver display;
+
 #endif
 
 #ifndef LORA_CR

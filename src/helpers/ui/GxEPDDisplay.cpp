@@ -189,8 +189,10 @@ void GxEPDDisplay::startFrame(ColorVal bkg) {
     _full_frame = true;
 #else
     // forces a full wipe of the screen ...
+    if (_busy_hook) display.epd2.setBusyCallback(busyCallback, this);
     display.clearScreen(0xFF); // Clears microcontroller side RAM
     display.writeScreenBuffer(0xFF); // Forces 0xFF (White) into the display controller's history registers
+    display.epd2.setBusyCallback(NULL);
     // we'll need a partial refresh after that (whatever crc value is)
     last_display_crc_value = 0;
     resetPartialRefreshCounter();
@@ -314,6 +316,8 @@ void GxEPDDisplay::endFrame() {
   }
 #else
   if (crc != last_display_crc_value) {
+    // keep the rest of the firmware running while the panel refreshes (~0.5s partial)
+    if (_busy_hook) display.epd2.setBusyCallback(busyCallback, this);
     display.display(true);
     if (_cycles_before_full_refresh > 0) {
       _cycles_before_full_refresh--;

@@ -852,6 +852,18 @@ The `errors` field is a bitmask shown as Debug flags in the repeater status.
 
 Flags stay set until the node reboots or you run `clear stats`.
 
+**Note:** Output format: `{"battery_mv":<mV>,"uptime_secs":<secs>,"errors":<flags>,"queue_len":<count>}`
+
+**Note:** `errors` is a bitmask shown as "Debug flags" in the app's repeater status.
+
+| Value | Flag | Meaning |
+|-------|------|---------|
+| 1 | `ERR_EVENT_FULL` | A packet failed to send because the memory pool was full. |
+| 2 | `ERR_EVENT_CAD_TIMEOUT` | After waiting 4 seconds for a gap, a packet was transmitted into a busy network. |
+| 4 | `ERR_EVENT_STARTRX_TIMEOUT` | The radio was out of receive mode for more than 8 seconds. |
+
+Flags stay set until the node reboots or `clear stats` is run.
+
 ---
 
 <a id="stats-radio"></a>
@@ -2370,6 +2382,10 @@ pending remote load still reverts or commits from RAM. The RAK4631 Repeater buil
 `RAK_4631_repeater` or `RAK_4631_repeater_unified_lora_ota` (both sensor + LoRa OTA images) uses `0` because its
 runtime-RAM headroom is too small for the resident table.
 
+**Notes:** These settings control the setup of the radio parameters.
+Refer to the node's manual for the correct settings to use.
+**Setting a value too high or too low may violate the laws in your country.**
+
 ---
 
 #### View or change this node's transmit power
@@ -2392,7 +2408,9 @@ set tx <dbm>
 
 **Default:** Varies by board
 
-**Notes:** This setting only controls the power level of the LoRa chip. Some nodes have an additional power amplifier stage which increases the total output. Refer to the node's manual for the correct setting to use. **Setting a value too high may violate the laws in your country.**
+**Notes:** This setting only controls the power level of the LoRa chip. Some nodes have an additional power amplifier stage which increases the total output.
+Refer to the node's manual for the correct setting to use.
+**Setting a value too high may violate the laws in your country.**
 
 The command strictly rejects malformed values. It applies power immediately
 when the radio is free. A busy radio returns `OK - saved; pending`; firmware
@@ -4716,6 +4734,9 @@ set dutycycle <value>
 - `set dutycycle 1` - 1% duty cycle (strictest EU requirement)
 
 > **Note:** Added in firmware v1.15.0
+
+**Notes:** Refer to the node's manual for the correct settings to use.
+**Setting a value too high may violate the laws in your country.**
 
 ---
 
@@ -7549,6 +7570,50 @@ for a fix, but do not bypass the configured clock-sync interval. Explicit
 
 ---
 
+#### On demand GPS fix
+**Usage:**
+- `gps once`
+- `gps once -s`
+
+**Parameters:**
+- `-s`: also sync this node's clock with GPS time (as `gps sync`)
+
+**Note:** Starts an acquisition now. If the GPS is off, it is switched and kept on until a valid fix and then turned off.
+
+**Reply:** `OK - turning on and acquiring` (GPS was off), `OK - waking gps` (periodic mode, receiver off between acquisitions) or `OK - gps already on`. `Error, gps hw switch off` if a hardware GPS switch is off, `Error, gps once not supported`.
+
+---
+
+#### View GPS time to first fix statistics
+**Usage:**
+- `gps fix_stats`
+
+**Output:** `> ttf:<last>/<max> ok:<n> miss:<n>`: last and maximum time between a start of the GPS and its first valid fix, then the last count of consecutive starts with a fix (`ok`) or without one (`miss`).
+
+---
+
+#### View GPS diagnostics
+**Usage:**
+- `gps diag`
+
+---
+
+#### GPS anti-spoofing guard (When built with `GPS_GUARD`)
+With `GPS_GUARD`, a fix becomes the node's last fix (position, telemetry, adverts) only after it passes plausibility checks: at least `GPS_GUARD_MIN_SATS` satellites, HDOP ≤ `GPS_GUARD_MAX_HDOP10`/10, inside the optional build-time region (`GPS_GUARD_LAT_MIN/MAX`, `GPS_GUARD_LON_MIN/MAX`), within the fence around the node's configured `lat`/`lon` (if set), no jump faster than `GPS_GUARD_MAX_SPEED_KMH`, and `GPS_GUARD_STABLE_FIXES` consistent fixes in a row. An unverified position is never reported.
+
+GPS time is written to the clock only while such a fix is current, never earlier than the firmware build date, and, once the clock holds a plausible time (from the build date to 10 years after it), only within `GPS_GUARD_TIME_MAX_STEP` seconds for the first sync and within clock drift (`GPS_GUARD_TIME_DRIFT_BASE` s + `GPS_GUARD_TIME_DRIFT_PPM`) afterwards. Setting the clock manually (`time`, `clock sync`) resets that anchor. A clock outside that window (e.g. a bogus date in 2080) is corrected by the first trusted fix.
+
+Covers serial NMEA receivers (`MicroNMEALocationProvider`).
+
+**Usage:**
+- `gps guard`: status, e.g. `> ok 7sat time ok +1s`, `> rej region time rej nofix`, `> ok 7sat time wait` (last check passed, no current trusted fix to check again, e.g. GPS asleep between periodic fixes), or `... ALERT gps-clk +3600s 75m` when a trusted fix has disagreed with the clock by the same offset for `GPS_GUARD_ALERT_MIN` minutes.
+- `gps guard on`, `gps guard off`: turn the guard on or off (saved, default on). While off, every fix and GPS time is accepted and `gps guard` shows `off`.
+- `gps guard accept`: while an alert is active, confirm that the GPS time is right and apply it to the clock.
+- `gps fence`, `gps fence <metres>`: fence radius around the configured `lat`/`lon` (`0` = off). Default `GPS_GUARD_FENCE_M` (1000); a value set here is saved.
+- `gps ref`: the reference position; follows `set lat`, `set lon` and `gps setloc`.
+
+---
+
 #### Set this node's location based on the GPS coordinates
 **Usage:**
 
@@ -7576,6 +7641,8 @@ gps advert <policy>
 **Default:** `prefs` on every repeater, room-server, and sensor build that uses
 the common advert policy. A previously saved `none`, `share`, or `prefs` choice
 still overrides the first-boot default after an update.
+
+**Note:** `gps advert` command is the old format but is only accessible when a gps is attached to the unit. It has been kept for compatibility but one should prefer using `get/set` commands instead.
 
 ---
 

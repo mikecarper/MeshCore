@@ -3785,6 +3785,10 @@ static void resetCompanionRtcTerminalInput() {
 }
 #endif
 
+#if defined(DISPLAY_CLASS) && defined(EINK_REFRESH_LOOP)
+static void loopDuringDisplayRefresh();
+#endif
+
 void setup() {
   mesh::applyUsbDataLockAtBoot();
 #if COMPANION_RTC_TERMINAL_INPUT
@@ -4425,6 +4429,36 @@ void setup() {
   if (ethernet_mode_settings.enabled()) (void)ethernet_interface.tryEnable();
 #endif
   interface_manager.addInterface(InterfaceType::Ethernet, &ethernet_interface);
+#endif
+
+#ifdef HAS_ESP_MDNS
+  const char* nodeName = the_mesh.getNodeName();
+
+  // "meshcore_" prefix + sanitized node name, capped at 63 chars (max DNS label length)
+  char mdnsName[64];
+  const size_t prefixLen = snprintf(mdnsName, sizeof(mdnsName), "meshcore_");
+  size_t pos = prefixLen;
+  for (size_t i = 0; nodeName[i] != '\0' && pos < sizeof(mdnsName) - 1; ++i) {
+    const char c = nodeName[i];
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_') {
+      mdnsName[pos++] = c;
+    }
+  }
+  mdnsName[pos] = '\0';
+
+  if (!MDNS.begin(mdnsName)) {
+    WIFI_DEBUG_PRINTLN("mDNS failed to start!");
+  } else {
+    MDNS.addService("meshcore", "tcp", TCP_PORT);
+    MDNS.addServiceTxt("meshcore", "tcp", "node-name", nodeName);
+    MDNS.addServiceTxt("meshcore", "tcp", "firmware-version", FIRMWARE_VERSION);
+    char protocol[12];
+    snprintf(protocol, sizeof(protocol), "%d", (int)FIRMWARE_VER_CODE);
+    MDNS.addServiceTxt("meshcore", "tcp", "protocol-version", (const char*)protocol);
+    MDNS.addServiceTxt("meshcore", "tcp", "build-date", __DATE__);
+    MDNS.addServiceTxt("meshcore", "tcp", "build-time", __TIME__);
+  }
 #endif
 
 // add hardware serial interface

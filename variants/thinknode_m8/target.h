@@ -13,6 +13,7 @@
   #include <helpers/ui/GxEPDDisplay.h>
   #include <helpers/ui/RotaryInputGPIO.h>
   #include <helpers/ui/MomentaryButton.h>
+
 #endif
 
 extern ThinkNodeM8Board board;
@@ -24,6 +25,7 @@ extern EnvironmentSensorManager sensors;
   extern DISPLAY_CLASS display;
   extern MomentaryButton user_btn;
   extern RotaryInputGPIO rotary_input;
+
 #endif
 
 bool radio_init();

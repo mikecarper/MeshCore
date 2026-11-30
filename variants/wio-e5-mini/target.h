@@ -14,6 +14,7 @@
 #include <helpers/SensorManager.h>
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/NullDisplayDriver.h>
+
 #endif
 
 #ifndef WIO_E5_MINI_NO_EXTERNAL_SENSORS
@@ -23,6 +24,7 @@
 
 #ifdef DISPLAY_CLASS
   extern NullDisplayDriver display;
+
 #endif
 
 class WIOE5Board : public STM32Board {

@@ -16,6 +16,7 @@
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/GxEPDDisplay.h>
   #include <helpers/ui/MomentaryButton.h>
+
 #endif
 
 extern ThinknodeM5Board board;

@@ -193,6 +193,7 @@ static_assert(OFFLINE_QUEUE_SIZE >= 15, "Shared DM queue needs 15 frame slots");
 
 #include <helpers/BaseChatMesh.h>
 #include <helpers/TransportKeyStore.h>
+#include <helpers/MeshEventListener.h>
 
 #if ONE_KEY_DM_SHARED_OFFLINE_QUEUE
 static_assert(MAX_TEXT_LEN + 12 <= MAX_FRAME_SIZE,
@@ -454,7 +455,13 @@ public:
                            uint16_t data_type, const uint8_t* data, int data_len);
   bool sendClientRawData(const uint8_t* data, size_t data_len, uint8_t* path, uint8_t path_len);
 
-  int  getRecentlyHeard(AdvertPath dest[], int max_num);
+  void enterCLIRescue() override;
+  void savePrefs() override {
+    _prefs.node_lat = sensors.node_lat;
+    _prefs.node_lon = sensors.node_lon;
+    _store->savePrefs(_prefs);
+    _prefs.clearDirty();
+  }
 
 #if defined(DISPLAY_CLASS) && !(defined(UI_NO_DISCOVER_SCREEN) && (UI_NO_DISCOVER_SCREEN + 0 != 0))
   bool requestRepeatersDiscovery();

@@ -26,6 +26,7 @@ VolatileRTCClock rtc_clock;
 
 #ifdef DISPLAY_CLASS
   NullDisplayDriver display;
+
 #endif
 
 #ifndef LORA_CR

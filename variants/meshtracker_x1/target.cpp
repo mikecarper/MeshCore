@@ -1,7 +1,7 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/AirohaGpsDriver.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
-#include <helpers/sensors/AirohaSleep.h>
 
 MeshTrackerX1Board board;
 
@@ -10,11 +10,13 @@ RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BU
 WRAPPER_CLASS radio_driver(radio, board);
 
 VolatileRTCClock rtc_clock;
-MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, &rtc_clock);
+AirohaGpsDriver gps_driver(Serial1);
+MicroNMEALocationProvider nmea(gps_driver, &rtc_clock);
 MeshTrackerX1SensorManager sensors = MeshTrackerX1SensorManager(nmea);
 
 #ifdef DISPLAY_CLASS
   NullDisplayDriver display;
+
 #endif
 
 bool radio_init() {

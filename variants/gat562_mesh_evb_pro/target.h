@@ -10,11 +10,13 @@
 
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/SSD1306Display.h>
+
   extern DISPLAY_CLASS display;
   #include <helpers/ui/MomentaryButton.h>
   extern MomentaryButton user_btn;
 
   extern MomentaryButton back_btn;
+
 #endif
 
 extern GAT562EVBProBoard board;

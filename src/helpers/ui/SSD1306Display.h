@@ -18,6 +18,10 @@
   #define DISPLAY_ADDRESS   0x3C
 #endif
 
+#if defined(PIN_OLED_CS) != defined(PIN_OLED_DC)
+  #error "SPI OLED requires both PIN_OLED_CS and PIN_OLED_DC"
+#endif
+
 class SSD1306Display : public DisplayDriver {
 public:
   static constexpr int16_t PANEL_WIDTH = 128;

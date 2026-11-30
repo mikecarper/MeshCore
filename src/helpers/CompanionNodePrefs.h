@@ -9,6 +9,7 @@
 
 #include <helpers/BluetoothMac.h>
 #include <helpers/CommonRadioPrefs.h>
+#include <helpers/CommonGpsPrefs.h>
 #include <helpers/DynamicConfigSerializer.h>
 #include <helpers/CompanionTrafficPrefs.h>
 #include <helpers/CompanionTimezonePrefs.h>

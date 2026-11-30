@@ -140,6 +140,7 @@ RAK3401Board board;
   #if defined(PIN_USER_BTN_ANA)
   MomentaryButton analog_btn(PIN_USER_BTN_ANA, 1000, 20);
   #endif
+
 #endif
 
 // The RAK13302 is wired to the second WisBlock SPI controller. Keep the same
@@ -173,9 +174,10 @@ VolatileRTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
 #if ENV_INCLUDE_GPS
-  #include <helpers/sensors/MicroNMEALocationProvider.h>
-  MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, &rtc_clock);
-  EnvironmentSensorManager sensors = EnvironmentSensorManager(nmea);
+  #include <helpers/sensors/RakLocationProvider.h>
+  RakI2cGpsDriver gps_driver;
+  RakLocationProvider location(gps_driver, &rtc_clock);
+  EnvironmentSensorManager sensors(location);
 #else
   EnvironmentSensorManager sensors;
 #endif

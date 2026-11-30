@@ -63,6 +63,7 @@ public:
   virtual void setFlipped(bool flipped) { (void)flipped; }
   virtual bool isEink() { return false; } // default to non-eink, override in eink drivers
   virtual void forceFullRefresh() {} // next refresh will be full for eink
+  virtual void setBusyHook(void (*hook)()) {} // eink: hook is called repeatedly while waiting for panel refresh
   virtual void turnOn() = 0;
   virtual void turnOff() = 0;
   // Returns whether power or palette changed, allowing cached UIs to redraw.

@@ -10,6 +10,7 @@
 #ifdef DISPLAY_CLASS
 #include <helpers/ui/ST7789Display.h>
 #include <helpers/ui/MomentaryButton.h>
+
 #endif
 
 extern HeltecT190Board board;
@@ -20,6 +21,7 @@ extern SensorManager sensors;
 #ifdef DISPLAY_CLASS
 extern DISPLAY_CLASS display;
 extern MomentaryButton user_btn;
+
 #endif
 
 bool radio_init();

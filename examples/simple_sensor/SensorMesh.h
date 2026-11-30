@@ -32,6 +32,7 @@
 #endif
 #include <helpers/StatsFormatHelper.h>
 #include <helpers/ClientACL.h>
+#include <helpers/ReplyEchoGuard.h>
 #include <helpers/RegionMap.h>
 #include <RTClib.h>
 #include <target.h>
@@ -63,8 +64,6 @@
   #define FIRMWARE_VERSION   "v1.18.0"
 #endif
 
-#define FIRMWARE_ROLE "sensor"
-
 #define MAX_SEARCH_RESULTS     24
 #define MAX_CONCURRENT_ALERTS   4
 
@@ -88,7 +87,7 @@ public:
   // CommonCLI callbacks
   const char* getFirmwareVer() override { return FIRMWARE_VERSION; }
   const char* getBuildDate() override { return FIRMWARE_BUILD_DATE; }
-  const char* getRole() override { return FIRMWARE_ROLE; }
+  const char* getRole() override { return "sensor"; }
   const char* getNodeName() { return _prefs.node_name; }
   NodePrefs* getNodePrefs() { return &_prefs; }
 #if MESH_ENABLE_EMERGENCY_POWER
@@ -308,6 +307,7 @@ private:
   bool canSendSecondaryFloodAdvert() const;
   NodePrefs _prefs;
   ClientACL  acl;
+  ReplyEchoGuard _reply_echo;
   CommonCLI _cli;
   mesh::MeshClockSync _clock_sync;
 #if defined(ESP32_PLATFORM) || defined(USER_GPIO_CONTROL)

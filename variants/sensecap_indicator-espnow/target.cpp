@@ -18,7 +18,8 @@ ESPNOWRadio radio_driver;
 
 ESP32RTCClock rtc_clock;
 #if defined(ENV_INCLUDE_GPS)
-MicroNMEALocationProvider nmea = MicroNMEALocationProvider(Serial1, (mesh::RTCClock*)&rtc_clock);
+NmeaGpsDriver gps_driver(Serial1);
+MicroNMEALocationProvider nmea(gps_driver, (mesh::RTCClock*)&rtc_clock);
 EnvironmentSensorManager sensors = EnvironmentSensorManager(nmea);
 #else
 EnvironmentSensorManager sensors = EnvironmentSensorManager();
@@ -31,6 +32,7 @@ EnvironmentSensorManager sensors = EnvironmentSensorManager();
   // single-button companions, independently of the touchscreen controls.
   MomentaryButton user_btn(PIN_USER_BTN, 1000, true, true, true);
   #endif
+
 #endif
 
 bool radio_init() {

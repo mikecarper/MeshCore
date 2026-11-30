@@ -13,6 +13,7 @@
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/SSD1306Display.h>
   #include <helpers/ui/MomentaryButton.h>
+
 #endif
 #include "XiaoS3Board.h"
 
@@ -24,6 +25,7 @@ extern EnvironmentSensorManager sensors;
 #ifdef DISPLAY_CLASS
   extern DISPLAY_CLASS display;
   extern MomentaryButton user_btn;
+
 #endif
 
 bool radio_init();

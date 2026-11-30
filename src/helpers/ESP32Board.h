@@ -416,6 +416,7 @@ public:
   bool emergencySleepMilliseconds(uint32_t millisecs) override;
 #endif
 
+#ifdef P_LORA_DIO_1
   uint32_t getIRQGpio() override {
   #ifdef P_LORA_DIO_1
     return P_LORA_DIO_1; // default for SX1262
@@ -423,6 +424,7 @@ public:
     return -1;
   #endif
   }
+#endif
 
   void sleep(uint32_t secs) override {
     sleepMicroseconds(static_cast<uint64_t>(secs) * 1000000ULL);

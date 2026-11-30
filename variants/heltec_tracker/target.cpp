@@ -26,6 +26,7 @@ HWTSensorManager sensors = HWTSensorManager(nmea);
 #ifdef DISPLAY_CLASS
   DISPLAY_CLASS display(&board.periph_power);   // peripheral power pin is shared
   MomentaryButton user_btn(PIN_USER_BTN, 1000, true);
+
 #endif
 
 bool radio_init() {
@@ -72,8 +73,7 @@ void HWTSensorManager::stop_gps() {
 }
 
 bool HWTSensorManager::begin() {
-  // init GPS port
-  Serial1.begin(115200, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
+  // the GPS UART (pins, baud rate) is now configured by gps_driver when the GPS is started
   return true;
 }
 

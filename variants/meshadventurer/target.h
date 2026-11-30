@@ -12,11 +12,11 @@
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/SSD1306Display.h>
   #include <helpers/ui/MomentaryButton.h>
+
 #endif
 
 class MASensorManager : public SensorManager {
-  bool gps_active = false;
-  LocationProvider * _location;
+  LocationProvider* _location;
 
   void armGpsPowerSavingCycle();
   void start_gps();
@@ -46,6 +46,7 @@ extern MASensorManager sensors;
 #ifdef DISPLAY_CLASS
   extern DISPLAY_CLASS display;
   extern MomentaryButton user_btn;
+
 #endif
 
 

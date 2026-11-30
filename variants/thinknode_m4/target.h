@@ -11,10 +11,12 @@
 #include <helpers/AutoDiscoverRTCClock.h>
 #ifdef DISPLAY_CLASS
   #include "NullDisplayDriver.h"
+
 #endif
 
 #ifdef DISPLAY_CLASS
   extern NullDisplayDriver display;
+
 #endif
 
 extern ThinkNodeM4Board board;

@@ -119,10 +119,8 @@ static const uint8_t* findTelemData(const uint8_t* buf, uint8_t size, uint8_t ch
   uint8_t i = 0;
 
   while (i + 2 < size) {
-    // Get channel #
-    uint8_t ch = buf[i++];
-    // Get data type
-    uint8_t t = buf[i++];
+    uint8_t ch = buf[i++];  // Get channel #
+    uint8_t t = buf[i++];  // Get data type
     uint8_t sz = LPPData::getDataSize(t);
     if (sz > size - i) break;
 
@@ -151,6 +149,8 @@ static int64_t readTelemRawValue(const uint8_t* data, uint8_t size, bool is_sign
 }
 
 /* ------------------ end Cayenne LPP helpers ----------------------*/
+
+#include <helpers/GPSLocHelper.h>
 
 bool SensorMesh::telemHasChanged(ClientInfo* c) {
   auto buf = telemetry.getBuffer();
@@ -628,6 +628,7 @@ uint8_t SensorMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* 
       return 0;
     }
   }
+  client->last_activity = getRTCClock()->getCurrentTime();
 
   MESH_DEBUG_PRINTLN("Login success!");
   const uint8_t previous_permissions = client->permissions;
@@ -1050,7 +1051,12 @@ void SensorMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender_i
     memcpy(&sender_timestamp, data, 4);  // timestamp (by sender's RTC clock - which could be wrong)
     uint8_t flags = (data[4] >> 2);   // message attempt number, and other flags
 
-    if (sender_timestamp > from->last_timestamp) {  // prevent replay attacks
+    if (!mesh::isValidUtf8TextAndPadding(&data[5], len - 5)) {
+      MESH_DEBUG_PRINTLN("onPeerDataRecv: invalid text payload! (id prefix: %02X:%02X)", from->id.pub_key[0], from->id.pub_key[1]);
+      _err_flags |= ERR_EVENT_DIAG1;   // report in next Get Stats
+    } else if (_reply_echo.matches(data, 5 + strnlen((const char *)&data[5], len - 5))) {
+      MESH_DEBUG_PRINTLN("onPeerDataRecv: text is our own CLI reply");
+    } else if (sender_timestamp > from->last_timestamp) {  // prevent replay attacks
       if (flags == TXT_TYPE_PLAIN) {
         bool handled = handleIncomingMsg(*from, sender_timestamp, &data[5], flags, len - 5);
         if (handled) { // if msg was handled then send an ack
@@ -1093,6 +1099,7 @@ void SensorMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender_i
           }
           memcpy(temp, &timestamp, 4);   // mostly an extra blob to help make packet_hash unique
           temp[4] = (TXT_TYPE_CLI_DATA << 2);
+          _reply_echo.note(temp, 5 + text_len);
 
           auto reply = createDatagram(PAYLOAD_TYPE_TXT_MSG, from->id, secret, temp, 5 + text_len);
           if (reply) reply->radio_reply = true;  // authenticated admin CLI result

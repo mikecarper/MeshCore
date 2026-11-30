@@ -16,6 +16,7 @@
   #if defined(PIN_USER_BTN_ANA)
   extern MomentaryButton analog_btn;
   #endif
+
 #endif
 
 extern RAK3401Board board;

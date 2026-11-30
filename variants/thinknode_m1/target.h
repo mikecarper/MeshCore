@@ -11,11 +11,10 @@
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/GxEPDDisplay.h>
   #include <helpers/ui/MomentaryButton.h>
+
 #endif
 
 class ThinkNodeM1SensorManager : public SensorManager {
-  bool gps_active = false;
-  bool last_gps_switch_state = false;
   LocationProvider* _location;
 
   void armGpsPowerSavingCycle();
