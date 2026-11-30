@@ -1,4 +1,4 @@
-# MQTT Bridge Implementation for MeshCore
+# MQTT Observer Firmware
 
 This document describes the on-device ESP32 MQTT bridge for observer
 infrastructure and MQTT-capable Companions. Shared controls use the same
@@ -95,23 +95,19 @@ After flashing, connect to the device console via serial (115200 baud) or repeat
 If this is a fresh flash or full erase, configure your radio parameters first. These must match other nodes in your mesh:
 
 ```bash
-set radio 910.525,62.5,7,5
+set radio 910.525,62.5,7,5    # <freq_MHz>,<bw_kHz>,<sf>,<cr>
 set tx 22
 ```
 
-Format: `set radio <freq_MHz>,<bw_kHz>,<sf>,<cr>`
-
-**3. Configure device identity**
+**3. Set the identity:**
 
 ```bash
 set name MyObserver
 set mqtt.iata SEA
+set prv.key <64_hex_chars>    # optional: keep the identity of a node you are replacing
 ```
 
-If migrating from an existing node (e.g., a Raspberry Pi gateway), restore the private key to keep the same identity:
-```bash
-set prv.key <your_64_hex_char_private_key>
-```
+**4. Set WiFi.** The value is the rest of the line; do not add quotes.
 
 **4. Configure WiFi credentials** (value is the rest of the line; do not use quotes - see [WiFi Commands](#wifi-commands))
 ```bash
@@ -119,18 +115,12 @@ set wifi.ssid YourWiFiNetwork
 set wifi.pwd YourWiFiPassword
 ```
 
-**5. (Optional) Choose which brokers to publish to**
-
-Slots 1 and 2 default to Let's Mesh Analyzer US and EU. To add or change a broker, pick a
-name from [Broker Presets](#broker-presets):
-```bash
-set mqtt3.preset meshmapper
-```
-
-**6. (Optional) Configure timezone**
+**5. Optional settings:**
 
 ```bash
-set timezone America/New_York
+set mqtt3.preset meshmapper   # add a broker (slots 1 and 2 default to Let's Mesh US and EU)
+set timezone America/New_York # published timestamps stay UTC either way
+set repeat off                # receive-only observer
 ```
 
 Or use a plain offset as a fallback: `set timezone.offset -5`. Published timestamps are
@@ -184,7 +174,7 @@ The MQTT bridge implementation provides:
 
 ## Broker Presets
 
-Each of the 6 slots holds one preset. Point a slot at a community broker with:
+Each of the six slots holds one preset:
 
 ```bash
 set mqtt3.preset meshmapper    # slot 3 -> MeshMapper
@@ -194,8 +184,7 @@ Most presets need nothing else -- the broker address, transport, and credentials
 in the firmware. The **Extra setup** column below lists the exceptions. Presets using the
 `meshcore/{iata}/...` topic layout (every built-in except `meshrank`) also need `set mqtt.iata`.
 
-Run `get mqtt.presets` on the device for the list this firmware actually ships; the table
-below documents the current build.
+`get mqtt.presets` lists what the running firmware ships. The table matches the current build.
 
 | Preset | Broker | Auth | Extra setup |
 |--------|--------|------|-------------|
@@ -240,9 +229,7 @@ below documents the current build.
 | `custom` | your own broker | User/pass, or JWT when `mqttN.audience` is set | `set mqttN.server` (see [custom broker setup](#custom-brokers)) |
 | `none` | (slot disabled) | -- | -- |
 
-Transport is the URL scheme: `wss://` is WebSocket Secure, `mqtts://` is MQTT over TLS,
-and `mqtt://` is plain unencrypted MQTT. The two TLS schemes are what count against the
-non-PSRAM slot limit below.
+`wss://` is WebSocket over TLS, `mqtts://` is MQTT over TLS, and `mqtt://` is unencrypted.
 
 ### Slots and Memory Limits
 
@@ -425,22 +412,11 @@ The MQTT bridge comes with the following defaults for fresh installs (unless ove
 
 ## CLI Commands
 
-### MQTT Slot Commands
+Commands work over serial and over a remote admin login unless marked *serial only*.
 
-Each slot (1-6) supports the following commands:
+### MQTT Slots
 
-#### Get Commands
-- `get mqtt1.preset` - Get slot 1 preset name
-- `get mqtt2.preset` - Get slot 2 preset name
-- `get mqttN.preset` - Get slot N preset name (N = 1-6)
-- `get mqttN.server` - Get custom server hostname for slot N
-- `get mqttN.port` - Get custom server port for slot N
-- `get mqttN.username` - Get custom username for slot N
-- `get mqttN.password` - Get custom password for slot N
-- `get mqttN.token` - Get per-slot token (e.g., MeshRank account token)
-- `get mqttN.topic` - Get custom topic template for slot N
-- `get mqttN.audience` - Get JWT audience for slot N (custom slots only)
-- `get mqttN.filter` - Get the slot's packet-type allowlist (`all`, `none`, or numeric CSV)
+`N` is the slot number, 1-6.
 
 - `get mqttN.password` / `get mqttN.token` - Read stored slot credentials from a local USB, TCP/Ethernet, or LAN browser CLI; Companion also accepts binary command `0x42`. LoRa callers cannot read their values.
 
@@ -458,24 +434,18 @@ Each slot (1-6) supports the following commands:
 - `set mqttN.audience` - Clear JWT audience (reverts to username/password auth)
 - `set mqttN.filter <all|none|list>` - Select payload types uploaded to this slot
 
-**Note:** Custom server/port settings only apply when the slot's preset is `custom`. Username/password also apply to built-in presets that use per-slot credentials (e.g. `inwmesh`); other userpass presets (`tennmesh`, `nashmesh`, `ctmesh`, `marwoj`) ship fixed credentials in firmware.
+Server and port apply only to `custom` slots. The username and password apply to
+`custom` and to presets that take per-device credentials (`inwmesh`, `mesh-chaun14`).
 
-#### Per-broker packet filters
+#### Packet filters
 
-Each slot has an independent allowlist. List entries may be payload-type names
-or numbers, and the two can be mixed. These are all equivalent, sending only
-text messages and adverts to slot 1:
+Each slot has its own allowlist of payload types, by name or number:
 
 ```bash
-set mqtt1.filter txt_msg,advert
-set mqtt1.filter 2,4
-set mqtt1.filter advert, 2
+set mqtt1.filter txt_msg,advert   # same as: set mqtt1.filter 2,4
+set mqtt1.filter none             # stay connected for status/neighbors, send no packets
+set mqtt1.filter                  # back to all
 ```
-
-Use `none` when a broker should remain connected for status/neighbors but
-receive no packet traffic. A bare `set mqttN.filter` resets the slot to `all`.
-`get mqttN.filter` always answers in the canonical numeric form (`all`, `none`,
-or an ascending CSV), whichever spelling was used to set it.
 
 | Type | Name | Type | Name |
 |------|------|------|------|
@@ -488,13 +458,17 @@ or an ascending CSV), whichever spelling was used to set it.
 | 6 | `grp_data` | | |
 | 7 | `anon_req` | | |
 
-Names are lowercase and exact; types 12-14 are reserved upstream and have no
-name, so they are selectable by number only.
+- The filter covers `packets` and `raw` publishes for RX and TX. It does not affect
+  forwarding, status, or neighbors. Changes apply live.
+- `get mqttN.filter` answers in numeric form (`all`, `none`, or an ascending list).
+- Filtered packets are dropped before they reach the publish queue. `get mqtt.stats`
+  counts them as `filt=<n>`, and `get mqttN.diag` shows a slot's filter when it is not
+  `all`. A long diag reply shortens it to `filter:<n>/16`.
+- WebConfig shows the filter as a checkbox per type.
 
-The filter applies to both structured `packets` and `raw` publications for RX
-packets and for TX packets permitted by `mqtt.tx`. It does not affect local
-packet processing, forwarding, capture logs, status, or neighbors. Changes
-apply live without reconnecting the broker.
+**Rolling back:** builds from the release that added filters onward ignore filters they
+don't know about. Older builds reject the longer settings file and fall back to defaults,
+losing WiFi and broker settings. Set every slot back to `all` before rolling back that far.
 
 A rejected packet is dropped before it is copied into the publish queue, so a
 narrow filter saves the queue slot and the per-packet work, not just the
@@ -527,7 +501,7 @@ if you may need to roll a node back that far, reset every slot to `all` first.
 MeshRank needs an account token, generated on the MeshRank website and tied to your account:
 ```bash
 set mqtt3.preset meshrank
-set mqtt3.token FE1B34242C5938C39225310081FD6718
+set mqtt3.token <token from the MeshRank website>
 ```
 
 It receives status, packets, and neighbors under `meshrank/uplink/{token}/{device}/`, using
@@ -538,10 +512,6 @@ unretained.
 
 ### Custom Brokers
 
-Set the preset to `custom` and supply the broker address, plus credentials in whichever style
-the broker expects.
-
-**Username/password:**
 ```bash
 set mqtt3.preset custom
 set mqtt3.server your-broker.example.com
@@ -553,7 +523,6 @@ set mqtt3.password your-password
 **Ed25519 JWT** -- for community brokers implementing the same JWT auth protocol as the
 built-in presets. Setting `audience` is what switches the slot to JWT:
 ```bash
-set mqtt3.preset custom
 set mqtt3.server wss://my-broker.example.com:443/mqtt
 set mqtt3.audience my-broker.example.com
 ```
@@ -568,24 +537,32 @@ configured. Clear it with a bare `set mqtt3.audience` to revert to username/pass
 **Local development broker** -- a LAN broker with no SSL termination. Non-TLS transports
 (`ws://`, `mqtt://`) skip certificate verification entirely:
 ```bash
-set mqtt3.preset custom
-set mqtt3.server ws://192.168.1.50:9001/mqtt
+set mqtt.iata SAT          # node-wide default, used by every slot without an override
+set mqtt2.iata CRP         # slot 2 publishes meshcore/CRP/... instead
+get mqtt2.iata             # > CRP
+set mqtt2.iata             # clear: slot 2 follows mqtt.iata again
 ```
 
 The `audience` line is optional - set it if your local broker uses the same JWT auth as the production presets, or use `set mqtt3.username` / `set mqtt3.password` instead.
 
 #### Example: Custom Broker with Custom Topic Template
 ```bash
-set mqtt3.topic mynetwork/{device}/{type}
+ota branch beta
+ota check     # check started; read again in a few seconds
+ota check     # [2s ago] update available: v1.18.0.3 (...) -> v1.18.0.7 (...) (channel switch)
+ota update
 ```
 
 When the server is given as a full URL with a scheme (`mqtt://`, `mqtts://`, `ws://`,
 `wss://`), `set mqttN.port` is optional -- an explicit port in the URL is used as-is, and
 without one the scheme's default port applies.
 
-### Custom Topic Templates
+Cached `ota check` replies include:
 
-When a slot's preset is `custom`, you can define a custom topic template using placeholders:
+- `up to date: <version>`
+- `update available: <current> -> <new> (<n> behind | new base | channel switch)`
+- `... [partition change: cable flash]`: the new build changes the partition table,
+  which OTA can't write. Flash it by cable (see [Partition Table Changes](#partition-table-changes))
 
 | Placeholder | Value | Example |
 |-------------|-------|---------|
@@ -731,9 +708,8 @@ See [MQTT_SNMP.md](MQTT_SNMP.md) for setup and the full OID reference.
 
 ### Web Configuration Portal
 
-The observer builds include a browser-based configuration portal so a node can
-be provisioned and managed without the serial CLI. It is started from the CLI
-(serial or remote admin) and is never on by default on a configured node.
+The portal configures WiFi, radio, MQTT slots, and filters from a browser. It is off by
+default on a configured node.
 
 #### CLI commands
 - `start webconfig` -- start the portal. If WiFi is already configured and
@@ -779,11 +755,9 @@ budget. The [room browser](docs/room_services.md#local-wi-fi-chat-on-esp32) has 
 separate password budget; signing in through one endpoint does not clear the
 other's failures.
 
-> **Security note:** the open setup AP transports WiFi/MQTT credentials over
-> plain HTTP. Provision on a trusted, non-public frequency/location, set
-> `WEBCONFIG_AP_PASSWORD` where feasible, and prefer LAN mode for ongoing
-> management. The setup AP is intended for initial provisioning, not
-> long-running operation.
+**Applying changes.** MQTT settings apply live. Radio settings apply at reboot. Changing
+WiFi saves and reboots; find the node's new IP on your router. If the portal is
+unreachable, the serial CLI always works.
 
 #### Applying changes
 - **Radio** (freq/BW/SF/CR): persisted but applied only on reboot; the UI shows
@@ -796,15 +770,14 @@ other's failures.
 - **NTP server**: saved immediately; the time sync runs in the background --
   verify with `get mqtt.ntp.diag`.
 
-#### Recovery
-If provisioning fails or you're locked out of the portal, connect over USB
-serial and use the CLI directly (e.g. `set wifi.ssid ...`, `set wifi.pwd ...`,
-`get wifi.status`, `stop webconfig`). Serial access always works regardless of
-the portal state.
+Observer builds with a screen:
 
-### Local testing without hardware
+| Command | Purpose | Default |
+|---------|---------|---------|
+| `get/set display.timeout <0-3600>` | Seconds before the screen blanks; `0` keeps it on | 60 |
+| `get/set display.flip on\|off` | Rotate 180 degrees. Survives updates, so check it if a screen looks upside down | off |
 
-Two ways to iterate on observer/WiFi functionality without flashing a device:
+Tap the panel or press USER to wake or blank the screen.
 
 - **Portal UI** -- run the mock backend and open the real portal in a browser:
   `python3 scripts/webconfig_mock_server.py` (add `--setup` for the first-boot
@@ -819,22 +792,57 @@ Two ways to iterate on observer/WiFi functionality without flashing a device:
   Outbound MQTT works on the free gateway; incoming (browser -> on-device portal)
   needs Wokwi's paid Private Gateway -- use the mock backend above for portal UI.
 
-Backend handler logic is covered by host unit tests under `test/` (`pio test -e
-native`); see [test/README.md](test/README.md) for the suites and how to run them.
+`get/set radio.watchdog <0-120>` (minutes, default 5, `0` disables). If the radio sees no
+packet, interrupt, or successful TX for that long, the firmware restarts receive mode.
+This recovers radios that stop reporting interrupts without a reboot. On meshes that are
+silent for long stretches, raise the interval or set `0`.
 
+### Bridge
+
+| Command | Purpose |
+|---------|---------|
+| `get/set bridge.enabled on\|off` | Master switch for the bridge |
+| `get/set bridge.source rx\|tx` | For RS232 and ESP-NOW bridges. For MQTT, use `mqtt.rx` / `mqtt.tx` |
+
+### SNMP
+
+`set snmp on|off` and `set snmp.community <string>` (default `public`) take effect after a
+restart. See [MQTT_SNMP.md](MQTT_SNMP.md).
+
+### Diagnostics
+
+| Command | Shows |
+|---------|-------|
+| `get mqtt.status` | Each slot's state; while periodic neighbors run, `nbr: <next>/<last>` |
+| `get mqttN.diag` | Last error for slot N (TLS, socket, clock) and its filter |
+| `get mqtt.stats` | Heap, queue depth, outbox, drops, `filt=`, `badsig=` |
+| `get mqtt.stacks` | Free stack bytes per task: `b=` bridge, `l=` loop, `a=` async_tcp, `mN=` slot N client task |
+| `get crash` | Last panic read from the flash core dump at boot: task, `pc`, `exc` (EXCCAUSE), `va` (EXCVADDR), ELF `sha` prefix, up to 8 backtrace PCs (`!` = corrupt backtrace); `none` if there was none |
+| `clear crash` | Erase the flash core dump and forget the record |
+| `get mqtt.config.valid` | `valid` when the saved MQTT settings pass validation |
+| `memory` | Heap, internal RAM, largest free block, PSRAM |
+| `tls.bundletest <host[:port]>` | Test a TLS handshake against the built-in certificate bundle |
 
 ## MQTT Topics
 
-The bridge publishes to four main topics with the following structure:
+| Topic | Contents |
+|-------|----------|
+| `meshcore/{IATA}/{PUBLIC_KEY}/status` | Node status and stats. QoS 1, retained except on `meshrank` and `waev` |
+| `meshcore/{IATA}/{PUBLIC_KEY}/packets` | Decoded packet with RF data |
+| `meshcore/{IATA}/{PUBLIC_KEY}/raw` | Raw packet hex |
+| `meshcore/{IATA}/{PUBLIC_KEY}/neighbors` | Zero-hop repeater neighbors with SNR, age, and scopes. QoS 0 |
 
-### Status Topic: `meshcore/{IATA}/{DEVICE_PUBLIC_KEY}/status`
-Device connection status and metadata, QoS 1. Retained, except on presets whose broker rejects the retain flag (`meshrank`, `waev`).
+`{PUBLIC_KEY}` is 64 hex characters. MeshRank uses `meshrank/uplink/{token}/{PUBLIC_KEY}/<type>`.
 
-### Packets Topic: `meshcore/{IATA}/{DEVICE_PUBLIC_KEY}/packets`
-Full packet data with RF characteristics and metadata.
+**Neighbors** publish after `discover.scopes`, or every `mqtt.neighbors.interval` hours
+when periodic neighbors run. Which slots get the periodic snapshot:
 
-### Raw Topic: `meshcore/{IATA}/{DEVICE_PUBLIC_KEY}/raw`
-Minimal raw packet data for map integration.
+- `mqttN.neighbors on` or `off` decides for that slot.
+- `mqttN.neighbors auto` (the default) follows the node: `mqtt.neighbors on` sends to
+  the slot; `mqtt.neighbors auto` (the default) sends only if the slot's preset asks
+  for neighbor data (`cascadiamesh`, `chimesh`, `comchan`, `meshat.se`, `meshmapper`,
+  `rflab`, `virginiamesh`).
+- `mqtt.neighbors off` stops periodic snapshots on every slot.
 
 ### Neighbors Topic: `meshcore/{IATA}/{DEVICE_PUBLIC_KEY}/neighbors`
 Cached zero-hop repeater neighbors with SNR, last-heard age, and flood-allowed scopes. Published on `discover.scopes` or periodically when `mqtt.neighbors` is enabled (observer builds with neighbors compiled in; non-PSRAM builds cap the table at 20 entries and set `truncated`). Goes to every configured slot's `neighbors` topic at QoS 0, retained only where the preset allows it.
@@ -849,7 +857,10 @@ While `mqtt.neighbors` is on, `get mqtt.status` appends `nbr: <next>/<last>` -- 
 
 ## JSON Message Formats
 
-### Status Message
+All timestamps are UTC with an explicit `+00:00` offset.
+
+### Status
+
 ```json
 {
   "status": "online|offline",
@@ -883,7 +894,6 @@ While `mqtt.neighbors` is on, `get mqtt.status` appends `nbr: <next>/<last>` -- 
 - `packets_sent` / `packets_received` are cumulative totals since boot (flood + direct), sourced from the dispatcher counters.
 - `radios` appears only while radio2 is on (`rx` or `rxtx`) with the MeshCore protocol; see [radio2 (MediaMesh)](#radio2-mediamesh) below.
 
-### Packet Message
 ```json
 {
   "origin": "MeshCore-HOWL",
@@ -914,7 +924,6 @@ While `mqtt.neighbors` is on, `get mqtt.status` appends `nbr: <next>/<last>` -- 
 - `rx_radio_id` / `tx_radio_id` and `mediamesh` are only present for packets received or sent on radio2; see [radio2 (MediaMesh)](#radio2-mediamesh) below.
 - `path` is only present for direct-route packets that carry path data. It is a JSON array of lowercase hex hop tokens, one element per hop - e.g. `["aa","bb","cc"]` for single-byte hashes, or `["aaaa","bbbb"]` for multi-byte hashes. This matches the `path` representation emitted by [meshcore-packet-capture](https://github.com/agessaman/meshcore-packet-capture).
 
-### Raw Message
 ```json
 {
   "origin": "MeshCore-HOWL",
@@ -925,7 +934,8 @@ While `mqtt.neighbors` is on, `get mqtt.status` appends `nbr: <next>/<last>` -- 
 }
 ```
 
-### Neighbors Message (neighbors-enabled observer builds)
+### Neighbors
+
 ```json
 {
   "timestamp": "2024-01-01T12:00:00.000000+00:00",
@@ -936,27 +946,13 @@ While `mqtt.neighbors` is on, `get mqtt.status` appends `nbr: <next>/<last>` -- 
   "truncated": false,
   "self": { "scopes": "DEN,APRS", "default_scope": "*" },
   "neighbors": [
-    {
-      "pubkey": "0011223344556677...",
-      "snr": 9.75,
-      "heard_secs_ago": 42,
-      "scopes": "DEN,APRS",
-      "status": "responded"
-    },
-    {
-      "pubkey": "8899AABBCCDDEEFF...",
-      "snr": 12.5,
-      "heard_secs_ago": null,
-      "scopes": "DEN",
-      "status": "responded"
-    }
+    { "pubkey": "0011223344556677...", "snr": 9.75, "heard_secs_ago": 42,
+      "scopes": "DEN,APRS", "status": "responded" },
+    { "pubkey": "8899AABBCCDDEEFF...", "snr": 12.5, "heard_secs_ago": null,
+      "scopes": "DEN", "status": "responded" }
   ]
 }
 ```
-Entries are ordered most- to least-useful (usable age first, then most recently
-heard, then stronger SNR); the tail is dropped if the payload would exceed the
-10 KB publish buffer. `status` is `responded`, `timeout`, or `send_failed` per
-neighbor.
 
 `total_neighbors` is the size of the neighbor-table snapshot the cycle started
 from, `queried_neighbors` how many scope requests were confirmed transmitted, and
@@ -974,9 +970,13 @@ older firmware, and a `null` never means "heard just now". A neighbor that
 answers the scope query has its stamp refreshed, so a `null` age normally clears
 itself on the next publish cycle.
 
-`self.default_scope` is the region name this node floods to by default (`region
-default`); it is `*` when no default region is set, matching the unscoped flood
-the radio actually performs in that case.
+**Connections.** Each slot reconnects with exponential backoff, then drops to a slow
+periodic retry (`mqtt.breaker.interval`, default 30 min). Packets queue while a slot is down. When the network route changes
+(Ethernet to WiFi or back), every slot disconnects cleanly and retries at once on the new
+route. Each medium keeps its own DHCP DNS servers. When Wi-Fi or Ethernet drops and
+comes back, every slot retries at once; a session the outage cut does not count against
+the broker, unless the link keeps dropping within 30 s of coming up (40 s when the slot is
+still marked connected at the polled edge).
 
 `self.radio2` and each neighbor's `radio2` are described under
 [radio2 (MediaMesh)](#radio2-mediamesh) below.
@@ -1078,14 +1078,10 @@ writes. See `docs/companion_protocol.md` for parsing and older-firmware behavior
 - Independent RX and TX packet uplinking - both can be active simultaneously
 - TX advert mode: selectively uplink only this node's own advert packets
 
-### Timezone Support
-- Accepts IANA timezone strings, common abbreviations, and UTC offsets, with automatic DST handling
-- Note: all published MQTT timestamps are UTC regardless of the configured timezone
+**Authentication** is fixed per preset: Ed25519 JWT (username `v1_{PUBLIC_KEY}`, renewed
+before expiry), username/password (built in, or per slot), or none.
 
-### WiFi Configuration
-- Runtime WiFi credential management via CLI
-- Persistent storage across reboots
-- Automatic reconnection with exponential backoff
+## Build Configuration
 
 ### NTP Time Synchronization
 - Automatic time synchronization with NTP servers (required for JWT authentication)
@@ -1105,7 +1101,8 @@ The auth mode is fixed per preset (see [Broker Presets](#broker-presets)). Three
 - **Username Format** (JWT): `v1_{UPPERCASE_PUBLIC_KEY}`
 - **Automatic Token Renewal**: Tokens are renewed before expiration
 
-## Migration from Old Configuration
+The LilyGo T-LoRa V2.1-1.6 observer envs are parked (trailing `_` in the env name)
+because the image no longer fits its 4 MB flash.
 
 Upgrading from firmware that used an older settings layout -- including the pre-slot format
 (`mqtt.analyzer.us`, `mqtt.server`, ...) -- needs no manual intervention: the device converts
@@ -1124,12 +1121,12 @@ re-entered. For the per-format details, see
 
 ## Troubleshooting
 
-#### Device Won't Connect to WiFi
-```
+**No WiFi:**
+
+```bash
 get wifi.ssid
-get wifi.pwd
-set wifi.powersave none    # Try disabling power saving
-reboot
+get link.status            # shows the disconnect reason
+set wifi.powersave none
 ```
 
 #### No MQTT Messages Appearing
@@ -1146,42 +1143,24 @@ get mqtt1.preset           # Verify slots are configured
 get mqtt.iata              # IATA must be set for MeshCore-topic presets (e.g. Analyzer, ColoradoMesh, TennMesh)
 ```
 
-#### Timezone Issues
+**JWT brokers reject the login:** check the clock with `get mqtt.ntp.diag`.
+
+**Slots connect, then drop a few seconds later and the queue stays full:** usually a weak WiFi
+uplink. The small handshake frames get through, but full-size publishes do not.
+
+```bash
+get link.status            # signal below about -70 dBm is marginal
+set wifi.txpower 20        # raise the TX power cap; `default` reverts
 ```
-get timezone
-get timezone.offset
-```
-See [Supported Timezone Formats](#supported-timezone-formats) for the accepted values.
-Note that published timestamps are UTC regardless of this setting.
+
+Most builds, the Station G3 included, start at the 11 dBm build default (`MQTT_WIFI_TX_POWER`).
 
 ## Fault Alerts
 
-Fault alerts broadcast LoRa group-channel notifications when WiFi or configured MQTT links stay down past configured thresholds, with optional recovery notices and rate limiting to avoid spam.
-For configuration, CLI commands, examples, and operational notes, see [ALERTS.md](ALERTS.md).
-
-## Radio Watchdog
-
-The radio watchdog detects a LoRa radio that appears stuck in RX mode but has stopped seeing any activity (valid packets, radio interrupts, or successful TX). When the configured silence interval is exceeded, the firmware idles the radio and restarts receive mode. This helps long-running MQTT observers recover from conditions such as PSRAM starvation that can cause missed radio interrupts without a full reboot.
-
-Activity is tracked from the most recent of: a valid RX, any radio ISR (including CRC errors), or a successful TX. That composite timestamp reduces false recoveries on quiet meshes where legitimate packet gaps can exceed the watchdog interval.
-
-#### Get Commands
-- `get radio.watchdog` - Get watchdog interval in minutes (`0` = disabled)
-
-#### Set Commands
-- `set radio.watchdog <minutes>` - Set watchdog interval (`0` to disable, or `1-120`)
-
-**Default:** `5` minutes
-
-**Examples:**
-```bash
-get radio.watchdog
-set radio.watchdog 10    # 10-minute silence before recovery
-set radio.watchdog 0     # disable watchdog
-```
-
-On very quiet meshes where no traffic is expected for long periods, increase the interval or set `0` to disable the watchdog and avoid unnecessary radio recoveries.
+The node can post a message on a LoRa group channel when WiFi or a broker stays down. See
+[ALERTS.md](ALERTS.md).
 
 ## Developer Documentation
 
-For source layout, the seams that isolate the observer feature from upstream MeshCore code, and on-device settings migration across firmware versions, see [MQTT_INTERNALS.md](MQTT_INTERNALS.md).
+Source layout, upstream integration points, settings file format, and local testing:
+[MQTT_INTERNALS.md](MQTT_INTERNALS.md).

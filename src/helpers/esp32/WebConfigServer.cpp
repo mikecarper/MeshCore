@@ -1,4 +1,5 @@
 #include "WebConfigServer.h"
+#include "../NetworkLink.h"
 #include <helpers/WirelessControl.h>
 
 #ifdef WITH_WEBCONFIG
@@ -1039,6 +1040,7 @@ bool WebConfigServer::startSetupMode(char reply[], SetupWiFiAccess access) {
     _start_retryable = true;
     return false;
   }
+  activeNetworkLink().reapplyWifiTxPower();
   delay(100);  // let the AP netif settle before reading its IP
   IPAddress ip = WiFi.softAPIP();
 

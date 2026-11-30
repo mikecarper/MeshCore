@@ -24,9 +24,12 @@ static_assert(sizeof(MQTTPrefs) >= kRecoverySize,
               "MQTTPrefs no longer contains the recoverable NVS prefix");
 static constexpr size_t kVerifiedSize = 2881;
 static constexpr uint8_t kVerifiedMarker = 0xa7;
-struct Record {
+union Record {
   MQTTPrefs prefs;
-  uint8_t marker;
+  struct {
+    uint8_t persisted_prefix[kRecoverySize];
+    uint8_t marker;
+  };
 };
 static_assert(offsetof(Record, marker) == kRecoverySize,
               "the marked NVS blob must append exactly one format byte");

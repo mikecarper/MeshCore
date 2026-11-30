@@ -73,6 +73,7 @@ namespace mesh { class RoomJsonWriter; }
 
 #ifdef WITH_MQTT_BRIDGE
 #include "helpers/bridges/MQTTBridge.h"
+#include "helpers/bridges/ObserverBridgeControl.h"
 #define WITH_BRIDGE
 #include "helpers/esp32/WebConfigServer.h"   // defines WITH_WEBCONFIG on ESP32
 #endif
@@ -354,6 +355,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
   bool neighbor_discover_active;
   bool neighbor_table_refresh_active;
   bool neighbor_table_refresh_periodic;
+  bool neighbor_discover_periodic;       // scope pass came from the periodic cycle
   unsigned long neighbor_discover_until;
   mesh::Packet* neighbor_discover_request;
   unsigned long next_neighbors_publish;
@@ -370,7 +372,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
   bool completeNeighborDiscoverEntry();
   void resetNeighborDiscoverJsonBudget();
   bool neighborDiscoverReady(char* reply);
-  bool startNeighborDiscover(char* reply);
+  bool startNeighborDiscover(char* reply, bool periodic);
   void loopNeighborDiscover();
   void finishNeighborDiscover();
   bool handleNeighborDiscoverResponse(int overlay_idx, const uint8_t* data,
@@ -1107,6 +1109,7 @@ public:
     (void)slot;
 #endif
   }
+  void otaAlert(const char*) {}   // this role sends no OTA milestone alerts
 
 #if defined(WITH_MQTT_BRIDGE)
   // Pump already-queued mesh traffic before OTA blocks the loop and reboots.

@@ -78,7 +78,13 @@ public:
     const MQTTConnHealth& conn_health = MQTTConnHealth(),
     // radio2 on (rx or rxtx, MeshCore): adds `radios: [{id: "radio2", radio,
     // mode, mediamesh: true, temporary}]`. nullptr (radio2 off) adds nothing.
-    const MQTTRadio2Info* radio2 = nullptr
+    const MQTTRadio2Info* radio2 = nullptr,
+    int heap_min = -1,
+    const char* reset_reason = nullptr,
+    const char* crash_json = nullptr,
+    bool* crash_included = nullptr,
+    const char* selfheal = nullptr,
+    int selfheal_n = 0
   );
 
   static int buildPacketMessage(

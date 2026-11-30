@@ -6,6 +6,8 @@
 #include <MeshCore.h>
 #include "MQTTPrefs.h"
 #include "MQTTPacketFilter.h"
+#include "MQTTConnectionPolicy.h"
+#include "MQTTNeighborsPolicy.h"
 #include "MQTTPresets.h"
 #include "WiFiPowerSave.h"
 
@@ -108,15 +110,20 @@ static inline void applyMQTTDefaults(MQTTPrefs* prefs) {
   prefs->alert_mqtt_minutes = 240;
   prefs->alert_min_interval_min = 60;
 
-  // Neighbors publishing defaults off; a defaulted tail is a valid 24h interval
-  // (not 0) so an in-lineage upgrade from a pre-neighbors payload is sane.
-  prefs->mqtt_neighbors_enabled = 0;
+  // Neighbors default to auto (per-preset opt-in); a defaulted tail is a valid 24h
+  // interval (not 0) so an in-lineage upgrade from a pre-neighbors payload is sane.
+  prefs->mqtt_neighbors_enabled = MQTT_NEIGHBORS_AUTO;
   prefs->mqtt_neighbors_interval = MQTT_NEIGHBORS_DEFAULT_INTERVAL_MS;
 
   // Runtime observer display defaults. These remain implicit in compact
   // pre-display payloads and are serialized only after either value changes.
   prefs->display_timeout_secs = DISPLAY_TIMEOUT_DEFAULT_SECS;
   prefs->display_flip = 0;
+  prefs->mqtt_breaker_probe_min = MQTTConnectionPolicy::kBreakerProbeDefaultMinutes;
+  prefs->poll_interval_min = MQTT_POLL_INTERVAL_DEFAULT;
+  prefs->poll_status_hours = MQTT_POLL_STATUS_HOURS_DEFAULT;
+  prefs->poll_community = MQTT_POLL_COMMUNITY_DEFAULT;
+  prefs->poll_limit = MQTT_POLL_LIMIT_DEFAULT;
 }
 
 #endif // WITH_MQTT_BRIDGE

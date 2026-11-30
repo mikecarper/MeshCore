@@ -369,6 +369,7 @@ private:
   // the other PSRAM buffers (nullptr if the allocation failed).
   char* _neighbors_json_buffer;
   size_t _neighbors_publish_len;
+  uint8_t _neighbors_publish_slots = 0xff;
   // Release/acquire handoff from the mesh loop (Core 1) to the MQTT task (Core 0).
   // A second snapshot is dropped while the current one is still publishing.
   std::atomic<bool> _neighbors_publish_pending;
@@ -715,7 +716,7 @@ public:
   // table JSON. Copies it into the persistent PSRAM buffer and raises the
   // publish-pending flag for the MQTT task; a request is dropped if one is
   // already in flight or the buffer is unavailable.
-  void requestPublishNeighbors(const char* json, size_t len);
+  void requestPublishNeighbors(const char* json, size_t len, uint8_t slot_mask = 0xff);
 
   // Periodic-neighbors schedule, reported by the mesh loop for `get mqtt.status`.
   // The mesh owns the timer; the bridge only caches the summary so the wrap-safe
@@ -736,6 +737,16 @@ public:
    *  OTA flashing is withheld until a clean start/stop cycle. Mirrors
    *  MQTTLifecycle::mayBeginFlash(); read on the loop task (Core 1). */
   bool canFlashAfterStop() const { return _lifecycle.mayBeginFlash(); }
+  bool isStopUnproven() const { return _lifecycle.stopTimedOut(); }
+  static const uint32_t kNoNtpEvidence = UINT32_MAX;
+  uint32_t ntpEvidenceAgeMs() const;
+  bool anyClientQuarantined() const { return false; }
+  bool isNetworkUp() const;
+  uint8_t candidateSlotCount() const;
+  uint8_t connectedSlotCount() const;
+  static void formatMqttStacksReply(char* buf, size_t bufsize);
+  static void setBreakerProbeMinutes(uint8_t minutes);
+  std::atomic<uint8_t> _breaker_probe_min{MQTTConnectionPolicy::kBreakerProbeDefaultMinutes};
 
   static unsigned long getWifiConnectedAtMillis();
 

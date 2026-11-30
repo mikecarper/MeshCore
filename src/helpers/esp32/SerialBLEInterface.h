@@ -162,15 +162,6 @@ class SerialBLEInterface : public BaseSerialInterface,
   uint16_t _sync_ms = 15;    // Fast interval while the app is talking. 0 = never switch
   uint16_t _quiet_s = 2;     // Seconds of BLE silence before dropping to conn/lat
 
-  bool _fast;             // currently on the sync profile
-  uint8_t _burst;         // frames counted towards the next fast switch
-  unsigned long _last_activity;
-  esp_bd_addr_t _peer_bda;
-
-  void applyConnParams();
-  void setFastProfile(bool fast);
-  void noteActivity();
-  void pollConnParams();
 
   struct Frame {
     uint8_t len;
@@ -286,7 +277,7 @@ public:
   // PowerSaving variant
   // True while the app is talking (the fast profile is up), which the main loop
   // uses to stay on the responsive cadence instead of the long idle tick.
-  bool isLinkActive() const { return deviceConnected && _fast; }
+  bool isLinkActive() const { return deviceConnected && fast_timing; }
 
   /**
    * init the BLE interface.

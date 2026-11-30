@@ -7,7 +7,7 @@ import test_wifi_ota_start as wifi_start
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def power_policy():
+def power_policy(include_profile=True):
     source = (ROOT / "src/helpers/esp32/WiFiStationPower.h").read_text()
     # These integration fixtures model the separate TX preference's NVS and
     # current driver state, while executing the production policy unchanged.
@@ -35,7 +35,7 @@ int esp_wifi_get_ps(wifi_ps_type_t* mode) {
   return ESP_OK;
 }
 '''
-    profile = (ROOT / "src/helpers/Radio24GHzProfile.h").read_text()
+    profile = (ROOT / "src/helpers/Radio24GHzProfile.h").read_text() if include_profile else ""
     return tx_power_policy() + profile + sdk + source[source.index("namespace mesh {"):]
 
 

@@ -677,7 +677,9 @@ bool CompanionMqttSetupPortal::saveStoredConfig(const MQTTPrefs& prefs) {
   const size_t payload_size = CompanionMqttPrefsNvs::writeSizeFor(prefs);
   size_t written;
   if (prefs.mqtt_advert_verify != 0) {
-    const CompanionMqttPrefsNvs::Record record = {prefs, CompanionMqttPrefsNvs::kVerifiedMarker};
+    CompanionMqttPrefsNvs::Record record = {};
+    record.prefs = prefs;
+    record.marker = CompanionMqttPrefsNvs::kVerifiedMarker;
     written = nvs.putBytes(NVS_PREFS_KEY, &record, payload_size);
   } else {
     written = nvs.putBytes(NVS_PREFS_KEY, &prefs, payload_size);

@@ -1091,6 +1091,7 @@ class CommonCLI {
                         uint8_t previous_pending, uint32_t previous_retry_at);
   bool applyAndSaveAdcMultiplier(float multiplier, char* reply, size_t capacity);
   bool saveObserverPrefs();
+  bool persistObserverPrefs(char* reply);
   void loadPrefsInt(FILESYSTEM* _fs, const char* filename);
 #ifdef WITH_MQTT_BRIDGE
   bool recoverCommonPrefsFiles(FILESYSTEM* fs);

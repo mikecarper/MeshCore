@@ -13176,6 +13176,15 @@ void MyMesh::servicePersistence() {
 }
 #endif
 
+bool MyMesh::advert() {
+  mesh::Packet* packet = _prefs.advert_loc_policy == ADVERT_LOC_NONE
+      ? createSelfAdvert(_prefs.node_name)
+      : createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
+  if (!packet) return false;
+  sendZeroHop(packet);
+  return true;
+}
+
 // To check if there is pending work
 bool MyMesh::canRecoverUsbLogging() const {
   // Do not discard dirty pages or interrupt a protocol/flash/radio operation.

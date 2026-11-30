@@ -136,6 +136,7 @@ void setup() {
   mesh::serialLogBegin();
 #endif
   board.begin();
+  CrashReport::captureAtBoot();
 
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.begin();

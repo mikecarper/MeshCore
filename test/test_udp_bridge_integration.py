@@ -124,7 +124,7 @@ int main(){
  for(unsigned i=0;i<8;++i){prefs.peers[i].ip[0]=10;prefs.peers[i].ip[3]=i+2;prefs.peers[i].port=4404;}
  assert(node.setUDPBridgePrefs(prefs));
  assert(node.udp_bridge&&UDPBridge::allocations==1&&WiFi.begins==1&&WiFi.current==WIFI_STA);
- assert(applied_ps==WIFI_PS_NONE&&applied_tx==78);
+ assert(applied_ps==WIFI_PS_NONE&&applied_tx==mesh::wifi::boardStationTxPower());
  assert(!node.udp_bridge->running&&mesh::wifi::coordinator().hasStationLease(mesh::wifi::StationOwner::UdpBridge));
  WiFi.state=WL_CONNECTED;WiFi.ip=0x0100000a;
  node.serviceUDPBridge();
@@ -372,7 +372,7 @@ int main(){
         for flags in ((),('WITH_MQTT_BRIDGE',),('WITH_WEBCONFIG',),('WITH_MQTT_BRIDGE','WITH_WEBCONFIG')):
             with self.subTest(flags=flags),tempfile.TemporaryDirectory() as tmp:
                 path=Path(tmp);(path/'test.cpp').write_text(HARNESS.replace('@METHODS@',methods)
-                    .replace('@POWER_POLICY@',power_policy()))
+                    .replace('@POWER_POLICY@',power_policy(include_profile=False)))
                 binary=path/'test'
                 subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-fsanitize=address,undefined',
                     '-fno-omit-frame-pointer','-fno-pie','-no-pie','-I',str(ROOT/'src'),

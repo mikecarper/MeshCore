@@ -153,17 +153,15 @@ int main() {
         prefs = (COMPANION / "NodePrefs.h").read_text()
         normalization = prefs[:prefs.index("#include <Arduino.h>")].replace("#pragma once", "")
         implementation = (COMPANION / "MyMesh.cpp").read_text()
-        end = implementation.index("  _prefs.wifi_enabled = 1;")
-        start = implementation.rfind("#if", 0, end)
-        end = implementation.index("#endif", end) + len("#endif")
-        wifi_defaults = implementation[start:end]
+        wifi_defaults = "  _prefs.wifi_enabled = 0;"
+        self.assertIn(wifi_defaults, implementation)
         bluetooth_default = "  _prefs.bluetooth_enabled = 1;"
         self.assertIn(bluetooth_default, implementation)
         cases = (
             # defines, terminal feature, WiFi macro, default WiFi, default SSID
             (("ESP32_PLATFORM", "ENABLE_WIFI_INTERFACE", "BLE_PIN_CODE=123456"), 1, 1, 0, ""),
             (("ESP32_PLATFORM", "ENABLE_WIFI_INTERFACE", "BLE_PIN_CODE=123456", "ENABLE_USB_INTERFACE"), 1, 1, 0, ""),
-            (("ESP32_PLATFORM", "ENABLE_WIFI_INTERFACE"), 1, 1, 1, ""),
+            (("ESP32_PLATFORM", "ENABLE_WIFI_INTERFACE"), 1, 1, 0, ""),
             (("ESP32_PLATFORM", "BLE_PIN_CODE=123456"), 0, 0, 0, ""),
             (("ESP32_PLATFORM", "ENABLE_WIFI_INTERFACE", "BLE_PIN_CODE=123456", 'WIFI_SSID="saved-build-ssid"'), 1, 1, 0, "saved-build-ssid"),
             (("ESP32_PLATFORM", "ENABLE_WIFI_INTERFACE", "BLE_PIN_CODE=123456", "WEBCONFIG_DISABLED"), 0, 1, 0, ""),

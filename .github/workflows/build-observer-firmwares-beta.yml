@@ -38,9 +38,13 @@ on:
       - 'LICENSE'
       - '.vscode/**'
       - '.claude/**'
+      # Host unit tests and their mocks are never compiled into firmware.
+      - 'test/**'
       # Throwaway build worktrees never affect the binaries.
       - '.build-wt-*'
       - '.build-wt-*/**'
+      # The crash collector runs on a host and is never compiled into firmware.
+      - 'tools/observer_crash_collector/**'
 
 # Own group: serialize beta builds against each other only. Concurrency groups are
 # repo-wide, not per-branch, so sharing one with the production workflows let an
@@ -67,10 +71,10 @@ env:
   # The channel itself. Firmware fetches <OTA_MANIFEST_BASE>/<OTA_VARIANT>.json,
   # so this URL is what keeps beta nodes on beta.
   OTA_MANIFEST_BASE_URL: https://observer.gessaman.com/beta/v
-  # Both channel bases are baked into every build so `ota branch prod|beta` can
-  # move a node between channels. Identical in both observer workflows.
+  # Named OTA bases are shared by all observer release channels.
   OTA_MANIFEST_BASE_STABLE_URL: https://observer.gessaman.com/v
   OTA_MANIFEST_BASE_DEV_URL: https://observer.gessaman.com/beta/v
+  OTA_MANIFEST_BASE_POLL_URL: https://observer.gessaman.com/poll/v
   # Marks the embedded version, e.g. v1.16.0.3-observer-beta-dev-abc1234, so `ver`
   # (and the MQTT firmware_version / SNMP) identify BOTH the channel and its
   # provenance: this channel is built from the upstream-dev-merged line, so "dev"

@@ -55,6 +55,7 @@ struct PacketMillis {
 
 class RadioLibWrapper : public mesh::Radio {
 public:
+  bool isReceivingPacketForQuiet() { return isReceivingPacket(); }
   static constexpr bool SupportsRxPowerSaving = false;
 protected:
 #if MESH_WARM_RX_REFRESH

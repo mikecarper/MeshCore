@@ -1351,6 +1351,7 @@ void MQTTBridge::begin() {
   _lifecycle.requestStart();    // Stopped -> Starting (startTask() is a no-op here)
   _lifecycle.onTaskStarted();   // Starting -> Running
 
+  _breaker_probe_min.store(_obs->mqtt_breaker_probe_min, std::memory_order_relaxed);
   _initialized = true;
   s_mqtt_bridge_instance = this;
   MQTT_DEBUG_PRINTLN("MQTT Bridge initialized");
@@ -2908,7 +2909,8 @@ void MQTTBridge::maintainSlotConnection(int index, unsigned long now_millis, uns
     unsigned long probe_elapsed = MQTTConnectionPolicy::elapsedMs(
         static_cast<uint32_t>(now_millis), static_cast<uint32_t>(slot.last_reconnect_attempt));
     if (MQTTConnectionPolicy::circuitBreakerProbeDue(
-            static_cast<uint32_t>(now_millis), static_cast<uint32_t>(slot.last_reconnect_attempt))) {
+            static_cast<uint32_t>(now_millis), static_cast<uint32_t>(slot.last_reconnect_attempt),
+            MQTTConnectionPolicy::breakerProbeMs(_breaker_probe_min.load(std::memory_order_relaxed)))) {
       slot.last_reconnect_attempt = now_millis;
       reconnect_attempted = true;
       _last_slot_reconnect_ms = now_millis;
@@ -4322,7 +4324,7 @@ void MQTTBridge::setNeighborsSchedule(NeighborsPhase phase, uint32_t secs_until_
   _neighbors_secs_until_next.store(secs_until_next, std::memory_order_relaxed);
 }
 
-void MQTTBridge::requestPublishNeighbors(const char* json, size_t len) {
+void MQTTBridge::requestPublishNeighbors(const char* json, size_t len, uint8_t slot_mask) {
   if (!json || len == 0) return;
   // Drop a new snapshot while one is still being published (Core 0 clears the
   // flag when done). Acquire pairs with the task loop's release store.
@@ -4343,6 +4345,7 @@ void MQTTBridge::requestPublishNeighbors(const char* json, size_t len) {
   memcpy(_neighbors_json_buffer, json, len);
   _neighbors_json_buffer[len] = '\0';
   _neighbors_publish_len = len;
+  _neighbors_publish_slots = slot_mask;
   _neighbors_publish_pending.store(true, std::memory_order_release);
 }
 
@@ -4355,6 +4358,7 @@ bool MQTTBridge::publishNeighbors() {
   bool published = false;
   char topic[128];
   for (int i = 0; i < RUNTIME_MQTT_SLOTS; i++) {
+    if (!(_neighbors_publish_slots & (1u << i))) continue;
     if (_slots[i].enabled && _slots[i].client && _slots[i].connected) {
       // Slots that cannot form a neighbors topic are skipped here.
       if (buildTopicForSlot(i, MSG_NEIGHBORS, topic, sizeof(topic))) {
@@ -5337,6 +5341,39 @@ int MQTTBridge::getConnectedBrokers() const {
     }
   }
   return count;
+}
+
+uint32_t MQTTBridge::ntpEvidenceAgeMs() const {
+  if (!_fresh_ntp_this_boot.load(std::memory_order_acquire) || _last_ntp_sync == 0)
+    return kNoNtpEvidence;
+  return static_cast<uint32_t>(millis()) - static_cast<uint32_t>(_last_ntp_sync);
+}
+
+bool MQTTBridge::isNetworkUp() const { return WiFi.isConnected(); }
+
+uint8_t MQTTBridge::candidateSlotCount() const {
+  uint8_t count = 0;
+  for (int i = 0; i < RUNTIME_MQTT_SLOTS; ++i)
+    if (_slots[i].enabled && isSlotReady(i)) ++count;
+  return count;
+}
+
+uint8_t MQTTBridge::connectedSlotCount() const {
+  return static_cast<uint8_t>(getConnectedBrokers());
+}
+
+void MQTTBridge::setBreakerProbeMinutes(uint8_t minutes) {
+  if (s_mqtt_bridge_instance)
+    s_mqtt_bridge_instance->_breaker_probe_min.store(minutes, std::memory_order_relaxed);
+}
+
+void MQTTBridge::formatMqttStacksReply(char* buf, size_t bufsize) {
+  if (!buf || bufsize == 0) return;
+#ifdef ESP_PLATFORM
+  snprintf(buf, bufsize, "> stk l=%u", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
+#else
+  snprintf(buf, bufsize, "> stk n/a");
+#endif
 }
 
 int MQTTBridge::getQueueSize() const {

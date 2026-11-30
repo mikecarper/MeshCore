@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "helpers/CrashReportFormat.h"
 #include "helpers/MQTTPayloadBuilder.h"
 #include "helpers/TxtDataHelpers.h"
 
@@ -145,6 +146,10 @@ TEST(MQTTPayloadBuilder, StatusIncludesRepeatAndEveryRequestedStatistic) {
   EXPECT_EQ(180864, stats["internal_heap"].as<int>());
   EXPECT_EQ(31, stats["packets_sent"].as<int>());
   EXPECT_EQ(47, stats["packets_received"].as<int>());
+  EXPECT_FALSE(stats["heap_min"].is<JsonVariant>());
+  EXPECT_FALSE(stats["reset_reason"].is<JsonVariant>());
+  EXPECT_FALSE(stats["selfheal"].is<JsonVariant>());
+  EXPECT_FALSE(stats["selfheal_n"].is<JsonVariant>());
 }
 
 TEST(MQTTPayloadBuilder, StatusOmissionSentinelsRemainOmitted) {

@@ -13,7 +13,7 @@ The SNMP agent exposes radio statistics, MQTT connectivity status, memory usage,
 - **Protocol**: SNMPv2c (read-only, no SET support)
 - **Port**: UDP 161 (standard SNMP)
 - **Library**: [0neblock/SNMP_Agent](https://github.com/0neblock/Arduino_SNMP)
-- **Disabled by default** -- must be explicitly enabled via CLI
+- **Off by default**
 
 ## Quick Start
 
@@ -111,7 +111,7 @@ The SNMP agent runs inside the existing MQTT FreeRTOS task on Core 0 (the WiFi/n
 - **MQTT stats** are updated from Core 0 each MQTT task loop iteration
 - **Memory and WiFi stats** are read directly in the SNMP loop on Core 0
 
-The agent starts automatically once WiFi connects and `snmp_enabled = 1` in prefs. It adds approximately 2-3 KB RAM overhead plus per-OID handler storage.
+The agent starts once the network connects with SNMP enabled, and uses about 2-3 KB of RAM.
 
 ## Build Configuration
 
@@ -167,8 +167,8 @@ lib_deps =
 |---|---|
 | `src/helpers/SNMPAgent.h` | SNMP agent wrapper class declaration |
 | `src/helpers/SNMPAgent.cpp` | OID registration and stats update implementation |
-| `src/helpers/CommonCLI.h` | `NodePrefs` struct (`snmp_enabled`, `snmp_community` fields) |
-| `src/helpers/CommonCLI.cpp` | CLI command parsing and prefs persistence |
+| `src/helpers/CommonCLI.h` | `MQTTPrefs` (`snmp_enabled`, `snmp_community`) |
+| `src/helpers/CommonCLI_Observer.cpp` | CLI commands |
 | `src/helpers/bridges/MQTTBridge.cpp` | SNMP loop integration in `mqttTaskLoop()` |
 | `examples/simple_repeater/MyMesh.cpp` | Radio stats push and agent initialization |
 

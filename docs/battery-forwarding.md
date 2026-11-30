@@ -1,3 +1,7 @@
+<!-- meshcore-hosted-doc-link:start -->
+<p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/battery-forwarding/">View this page on MeshCore Docs</a>.</p>
+<!-- meshcore-hosted-doc-link:end -->
+
 # Battery-controlled forwarding
 
 The repeater can stop forwarding packets automatically when the battery voltage gets low, and start again once the battery has recovered. This saves power on solar or battery-powered nodes, so the node stays alive and reachable instead of draining completely.

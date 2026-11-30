@@ -1334,9 +1334,6 @@ void SerialBLEInterface::onWrite(BLECharacteristic* pCharacteristic,
     frame.len = len;
     memcpy(frame.buf, rxValue, len);
 
-    // PowerSaving variant
-    noteActivity();
-
     if (xQueueSend(recv_queue, &frame, 0) != pdTRUE) {
       BLE_DEBUG_PRINTLN("ERROR: onWrite(), recv_queue is full!");
     }

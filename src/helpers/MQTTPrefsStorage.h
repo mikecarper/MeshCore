@@ -132,7 +132,64 @@ struct MQTTPrefs {
   // Append-only v1 tail at byte 2879 (formerly final struct padding). Defaults
   // off; only enabling verification requires the 2880-byte serialized payload.
   uint8_t mqtt_advert_verify;
+
+  // Per-slot IATA override for MeshCore-style topics. Empty uses mqtt_iata, so
+  // one observer can publish under different region codes to brokers whose
+  // region maps differ. Runtime only, like display_timeout_secs.
+  char mqtt_slot_iata[MQTT_PREFS_SLOT_COUNT][8];
+
+  // WiFi TX power cap in whole dBm; 0 follows the build's MQTT_WIFI_TX_POWER
+  // (see WifiTxPowerPolicy). Runtime only, like display_timeout_secs.
+  uint8_t wifi_tx_power;
+
+  // Per-slot neighbors override (MQTTNeighborsMode): 0 auto follows
+  // mqtt.neighbors and the preset opt-in, 1 on, 2 off. Runtime only, like
+  // display_timeout_secs.
+  uint8_t mqtt_slot_neighbors[MQTT_PREFS_SLOT_COUNT];
+
+  // Minutes between MQTT circuit-breaker probes (mqtt.breaker.interval). Runtime
+  // only, like display_timeout_secs.
+  uint8_t mqtt_breaker_probe_min;
+
+  // Bounded self-heal reboot when MQTT is stuck (mqtt.selfheal): 1 on, 0 off (default).
+  // Runtime only, like display_timeout_secs.
+  uint8_t mqtt_selfheal_enabled;
+  uint8_t network_setup_complete;
+  // Repeater polling. Runtime only, like display_timeout_secs: absent from
+  // LegacyV1MQTTPrefs so the frozen binary layouts stay unchanged.
+  uint8_t  poll_enabled;          // master switch, default 0
+  uint8_t  poll_consent;          // operator agreed to register the polling key with CoreScope, default 0
+  char     poll_url[96];          // CoreScope base URL, default ""
+  uint8_t  poll_slot;             // 1-based MQTT slot that feeds that CoreScope, 0 = unset
+  uint16_t poll_interval_min;     // default 60, valid 30..1440
+  uint8_t  poll_status_hours;     // default 6, valid values 1, 3, 6, 12, 24
+  uint8_t  poll_community;        // share polling with other observers, default 1
+  uint8_t  poll_targets[8][32];   // target public keys; an all-zero entry is empty
+  uint8_t  poll_pw_mode[8];       // per target: 0 auto, 1 blank, 2 hello, 3 custom
+  uint8_t  poll_requests;         // also poll targets the analyzer asks for, default 0
+  char     poll_pw[8][16];        // per target custom password; all zero unless pw mode is custom
+  uint8_t  poll_limit;            // most targets polled, local first, then requested; default 8, valid 1..8
 };
+
+static inline bool mqttNetworkSetupComplete(const MQTTPrefs* prefs) {
+  return prefs != nullptr && (prefs->network_setup_complete != 0 || prefs->wifi_ssid[0] != '\0');
+}
+
+static const uint8_t MQTT_POLL_MAX_TARGETS = 8;
+static const uint8_t MQTT_POLL_PUBKEY_SIZE = 32;
+static const size_t MQTT_POLL_URL_LEN = 96;
+static const uint16_t MQTT_POLL_INTERVAL_MIN = 30;
+static const uint16_t MQTT_POLL_INTERVAL_MAX = 1440;
+static const uint16_t MQTT_POLL_INTERVAL_DEFAULT = 60;
+static const uint8_t MQTT_POLL_STATUS_HOURS_DEFAULT = 6;
+static const uint8_t MQTT_POLL_COMMUNITY_DEFAULT = 1;
+static const uint8_t MQTT_POLL_PW_AUTO = 0;
+static const uint8_t MQTT_POLL_PW_BLANK = 1;
+static const uint8_t MQTT_POLL_PW_HELLO = 2;
+static const uint8_t MQTT_POLL_PW_CUSTOM = 3;
+static const size_t MQTT_POLL_PW_MAX_LEN = 15;
+static const uint8_t MQTT_POLL_REQUESTS_DEFAULT = 0;
+static const uint8_t MQTT_POLL_LIMIT_DEFAULT = MQTT_POLL_MAX_TARGETS;
 
 // Neighbor discovery is scheduled with the wrap-safe millis() helpers, whose
 // signed-delta comparison requires intervals below INT32_MAX ms. The 336h
@@ -292,8 +349,8 @@ static const size_t LEGACY6_AUDIENCE_RX_SIZE = 2840;
 static_assert(sizeof(MQTTPrefsHeader) == 8, "versioned /mqtt_prefs header must stay 8 bytes");
 static_assert(offsetof(MQTTPrefs, snmp_enabled) == MQTT_PREFS_V1_PRE_OBSERVER_PAYLOAD_SIZE,
               "v1 pre-observer /mqtt_prefs boundary changed");
-static_assert(sizeof(MQTTPrefs) == 2880,
-              "runtime MQTTPrefs layout or final alignment changed");
+static_assert(offsetof(MQTTPrefs, mqtt_slot_iata) == MQTT_PREFS_V1_FULL_PAYLOAD_SIZE,
+              "runtime MQTT preferences must follow the frozen v1 payload");
 // Lock the neighbors tail to the flex neighbors build's layout so a /mqtt_prefs
 // written by either firmware is byte-for-byte interchangeable. The enable flag
 // lands in the old struct's zeroed trailing padding (offset 2857), and the

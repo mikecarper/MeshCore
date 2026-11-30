@@ -263,7 +263,7 @@ int main() {
     MQTTBridge worker(obs); worker.begin();
     assert(worker.isReady() && worker._wifi_power_save == saved);
     worker.applyConnectedPowerSave(); assert(applied_ps == expected[saved]);
-    assert(applied_tx == (expected[saved]==WIFI_PS_NONE ? WIFI_POWER_19_5dBm : WIFI_POWER_11dBm));
+    assert(applied_tx == mesh::wifi::boardStationTxPower());
     // Exercise the real WebConfig resolver and reload, not a policy mock:
     // WiFiOnly preserves NONE while Normal+BLE clamps it to MIN everywhere.
     char ssid[32]={}, password[65]={}; uint8_t web_ps=255;

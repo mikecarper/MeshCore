@@ -111,6 +111,28 @@ TEST(AlertFaultPolicy, NewerOutageSnapshotDoesNotFireEarly) {
   EXPECT_EQ(5U, Alert::downDurationMs(3U, down(UINT32_MAX - 1U)));
 }
 
+TEST(AlertFaultPolicy, OutageStartStampedAfterNowIsZeroElapsed) {
+  Alert::Fault f = okFault();
+  const uint32_t now = 500000U;
+  EXPECT_EQ(0U, Alert::downDurationMs(now, down(now + 1U)));
+  EXPECT_EQ(0U, Alert::downDurationMs(now, down(now + 60000U)));
+  Alert::TickResult r =
+      Alert::tick(f, now, down(now + 1U), Alert::thresholdMs(1), Alert::minIntervalMs(60));
+  EXPECT_EQ(Alert::Action::None, r.action);
+
+  // The same outage still fires once it is really past the threshold.
+  const uint32_t threshold = Alert::thresholdMs(1);
+  r = Alert::tick(f, now + 1U + threshold, down(now + 1U), threshold,
+                  Alert::minIntervalMs(60));
+  EXPECT_EQ(Alert::Action::FireDown, r.action);
+  EXPECT_EQ(threshold, r.duration_ms);
+}
+
+TEST(AlertFaultPolicy, OutageStartStampedAfterNowAcrossRollover) {
+  const uint32_t now = std::numeric_limits<uint32_t>::max() - 1U;
+  EXPECT_EQ(0U, Alert::downDurationMs(now, down(now + 5U)));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

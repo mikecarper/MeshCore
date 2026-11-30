@@ -79,6 +79,7 @@ static uint32_t nextRadioApplyRetryDelay(uint8_t& failure_count) {
 }
 #if defined(WITH_MQTT_NEIGHBORS)
 #include <helpers/MQTTConnectionPolicy.h>  // kSyncedClockEpoch
+#include <helpers/MQTTNeighborsPolicy.h>
 #endif
 
 #define ANON_REQ_TYPE_REGIONS       0x01   // client side of the anon-regions scope query (neighbors feature)
@@ -2897,6 +2898,7 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   neighbor_discover_active = false;
   neighbor_table_refresh_active = false;
   neighbor_table_refresh_periodic = false;
+  neighbor_discover_periodic = false;
   neighbor_discover_until = 0;
   neighbor_discover_request = NULL;
   next_neighbors_publish = 0;
@@ -2915,6 +2917,33 @@ MyMesh::~MyMesh() {
   delete deferred_floods;
 #endif
   releaseRoomRtcPosts(this);
+}
+#endif
+
+#ifdef WITH_MQTT_BRIDGE
+// Bridge metadata applied before every begin(); SNMP is attached on a start, not a restart.
+void MyMesh::prepareBridgeStart(MQTTBridge* b, bool restart) {
+  char device_id[65];
+  mesh::Utils::toHex(device_id, self_id.pub_key, PUB_KEY_SIZE);
+  MESH_DEBUG_PRINTLN("Setting device ID: %s", device_id);
+  b->setDeviceID(device_id);
+  b->setFirmwareVersion(getFirmwareVer());
+  b->setBoardModel(_cli.getBoard()->getManufacturerName());
+  b->setBuildDate(getBuildDate());
+  b->setStatsSources(this, _radio, _cli.getBoard(), _ms);
+#ifdef WITH_SNMP
+  if (!restart && _cli.getObserverPrefs()->snmp_enabled) {
+    _snmp_agent.setNodeName(_prefs.node_name);
+    _snmp_agent.setFirmwareVersion(getFirmwareVer());
+    b->setSNMPAgent(&_snmp_agent);
+  }
+#else
+  (void)restart;
+#endif
+}
+
+bool MyMesh::flashFromManifest(char* reply) {
+  return _cli.getBoard()->otaFromManifest(ota_resolve_base(_ota_update_channel), getFirmwareVer(), false, reply);
 }
 #endif
 
@@ -4344,7 +4373,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
         sprintf(reply, "OK - scopes queued (%us discovery remaining)", remaining_secs);
         MESH_DEBUG_PRINTLN("Neighbor scopes queued behind active discovery (%us remaining)", remaining_secs);
       }
-    } else if (!startNeighborDiscover(reply)) {
+    } else if (!startNeighborDiscover(reply, false)) {
       // reply already set by startNeighborDiscover
     }
 #elif defined(WITH_MQTT_BRIDGE)
@@ -4588,9 +4617,15 @@ void MyMesh::loop() {
   //   stage 1 - zero-hop node-discover refreshes the neighbour table (60s window)
   //   stage 2 - anon-regions scope query per neighbour (startNeighborDiscover)
   // then the table JSON is published and the next cycle is rescheduled.
-  bool periodic_neighbors_enabled = _cli.getObserverPrefs()->mqtt_neighbors_enabled;
+  bool periodic_neighbors_enabled =
+      mqttNeighborsCollectionEnabled(_cli.getObserverPrefs(), RUNTIME_MQTT_SLOTS);
   if (neighbor_discover_active) {
-    loopNeighborDiscover();
+    if (neighbor_discover_periodic && !periodic_neighbors_enabled) {
+      abortNeighborDiscover();
+      MESH_DEBUG_PRINTLN("MQTT periodic neighbor scope pass cancelled");
+    } else {
+      loopNeighborDiscover();
+    }
   } else if (neighbor_table_refresh_active) {
     if (neighbor_table_refresh_periodic && !periodic_neighbors_enabled) {
       // periodic switched off mid-refresh -> cancel (leave pending_discover_tag alone)
@@ -4605,7 +4640,7 @@ void MyMesh::loop() {
       neighbor_table_refresh_periodic = false;
       char tmp_reply[80];
       const char* origin_str = was_periodic ? "periodic" : "manual";
-      if (startNeighborDiscover(tmp_reply)) {
+      if (startNeighborDiscover(tmp_reply, was_periodic)) {
         MESH_DEBUG_PRINTLN("MQTT %s %s", origin_str, tmp_reply);
       } else {
         if (periodic_neighbors_enabled) {
@@ -5186,13 +5221,22 @@ void MyMesh::finishNeighborDiscover() {
       selfRadio2(self_radio2, self_radio2_text, sizeof(self_radio2_text)));
 
     if (json_len > 0 && bridge) {
-      bridge->requestPublishNeighbors(json_buf, (size_t)json_len);
+      uint8_t slots = mqttNeighborsSlotMask(_cli.getObserverPrefs(), RUNTIME_MQTT_SLOTS,
+                                            neighbor_discover_periodic);
+      bridge->requestPublishNeighbors(json_buf, (size_t)json_len, slots);
     }
   }
 
   neighborsFree(scratch);
   neighborsFree(json_buf);
 
+  clearNeighborDiscoverState();
+  if (mqttNeighborsCollectionEnabled(_cli.getObserverPrefs(), RUNTIME_MQTT_SLOTS)) {
+    next_neighbors_publish = futureMillis(_cli.getObserverPrefs()->mqtt_neighbors_interval);
+  }
+}
+
+void MyMesh::clearNeighborDiscoverState() {
   neighbor_discover_active = false;
   neighbor_discover_count = 0;
   neighbor_discover_next = 0;
@@ -5202,9 +5246,15 @@ void MyMesh::finishNeighborDiscover() {
   neighbor_discover_truncated = false;
   neighbor_discover_until = 0;
   neighbor_discover_request = NULL;
-  if (_cli.getObserverPrefs()->mqtt_neighbors_enabled) {
-    next_neighbors_publish = futureMillis(_cli.getObserverPrefs()->mqtt_neighbors_interval);
-  }
+}
+
+// Drop a periodic scope pass whose collection was switched off mid-run, so it
+// stops spending airtime on a snapshot no slot would receive. A request already
+// on air is left to finish; with the pass inactive its callbacks ignore it.
+void MyMesh::abortNeighborDiscover() {
+  cancelNeighborDiscoverRequest();
+  clearNeighborDiscoverState();
+  next_neighbors_publish = 0;
 }
 
 // Advance the newest-first scope-query phase. Keep only one request in flight so
@@ -5283,7 +5333,7 @@ bool MyMesh::neighborDiscoverReady(char* reply) {
 
 // Snapshot the neighbor table newest-first. loopNeighborDiscover() emits one
 // anon-regions query at a time so hidden responders do not reply as a burst.
-bool MyMesh::startNeighborDiscover(char* reply) {
+bool MyMesh::startNeighborDiscover(char* reply, bool periodic) {
   if (neighbor_discover_active) {
     strcpy(reply, "Err - neighbor discover already active");
     return false;
@@ -5339,6 +5389,7 @@ bool MyMesh::startNeighborDiscover(char* reply) {
   memset(neighbor_discover_scopes, 0, sizeof(neighbor_discover_scopes));
   neighbor_discover_next = 0;
   resetNeighborDiscoverJsonBudget();
+  neighbor_discover_periodic = periodic;
   neighbor_discover_active = true;
   neighbor_discover_until = 0;
   neighbor_discover_request = NULL;
