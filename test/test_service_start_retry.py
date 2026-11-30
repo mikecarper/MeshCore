@@ -241,6 +241,9 @@ int main() {
         begin = admission + '  ++starts; allocateRuntimeBuffers();\n' + resources
         preamble = mqtt.ASYNC_STOP_PREAMBLE.replace('  void begin() { assert(false); }', r'''
   unsigned starts = 0;
+  struct ObserverPrefs { uint8_t mqtt_breaker_probe_min = 5; } observer_prefs;
+  ObserverPrefs* _obs = &observer_prefs;
+  std::atomic<uint8_t> _breaker_probe_min{0};
   void* _packet_queue_handle = nullptr; uint8_t* _packet_queue_storage = nullptr;
   int _packet_queue_struct = 0; void* _mqtt_task_handle = nullptr;
   struct QueuedPacket { uint8_t data[8]; };
