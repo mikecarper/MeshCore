@@ -29,6 +29,11 @@ class MaintenanceGuard(unittest.TestCase):
 #include <initializer_list>
 #include <helpers/BaseSerialInterface.h>
 #include <helpers/RadioMaintenanceCLI.h>
+int Serial = 0;
+namespace mesh {
+template <typename Port>
+bool handleUsbModeCommand(const char*, char*, size_t, Port&) { return false; }
+}
 #define MESH_ENABLE_FLEET_CONTROL 1
 #define COMPANION_FEATURE_DIRECT_OTA_ADMIN 0
 namespace StrHelper { static void ftoaFixed(char* b, size_t n, float v, int p) { snprintf(b,n,"%.*f",p,v); } }

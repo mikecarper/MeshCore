@@ -93,6 +93,7 @@ struct MyMesh {
   bool isRs232BridgeRunning() const { return true; }
   bool isEspNowBridgeRunning() const { return true; }
   bool isBridgeRunning() const { return true; }
+  bool isForwardDisabled() const { return _prefs.disable_fwd; }
   unsigned long futureMillis(unsigned long delay) const { return 100 + delay; }
   mesh::Packet* createDatagram(uint8_t, const mesh::Identity&, const uint8_t*,
                               const uint8_t* data, size_t length) {

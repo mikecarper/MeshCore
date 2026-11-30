@@ -216,11 +216,18 @@ class AutoRadioConsolidationTests(unittest.TestCase):
                 continue
             with self.subTest(target=target):
                 successor = consolidated.configuration_replacement(target, envs)
+                if target.startswith(("Meshadventurer_sx1262_", "Meshadventurer_sx1268_")) \
+                        and ("_companion_radio_" in target or target.endswith("_terminal_chat")):
+                    # The classic ESP32 universal build has a measured smaller
+                    # RAM table. Keep the chip-specific recipe when its larger
+                    # capacity cannot be preserved by a successor.
+                    self.assertIsNone(successor)
+                    continue
                 self.assertTrue(any(name == successor and key in ("autoLoRaRadio", "muziRadioAccessories")
                                     for name, key in choices), choices)
                 covered.append(target)
         # Keep all currently deployed chip-specific names as exact build inputs.
-        self.assertGreaterEqual(len(covered), 69)
+        self.assertGreaterEqual(len(covered), 63)
 
     def test_generated_full_resolution_preserves_retained_contacts_channels_and_queue(self):
         for base in (RADIO_CASES[0], RADIO_CASES[1], RADIO_CASES[3], RADIO_CASES[5]):

@@ -293,6 +293,11 @@ esp_err_t applyProtocolMask(int interface) { return esp_wifi_set_protocol(interf
 }
 }
 
+struct NetworkLinkFake {
+  void reapplyWifiTxPower() { assert(mesh::wifi::applyStationTxPower() == ESP_OK); }
+};
+NetworkLinkFake& activeNetworkLink() { static NetworkLinkFake link; return link; }
+
 void stopOwnedWiFiRadio() {
   if (WiFi.shared_espnow) WiFi.mode(WIFI_STA);
   else WiFi.live_mode = WIFI_OFF;

@@ -100,6 +100,7 @@ STARTUP_HARNESS = r'''
 #include <initializer_list>
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/BluetoothMac.h>
+#include <helpers/BluetoothTxPower.h>
 #include "examples/companion_radio/BluetoothName.h"
 #define BLE_NAME_PREFIX "MC-"
 uint32_t now_ms=100;
@@ -112,6 +113,7 @@ uint8_t companion_bluetooth_session_stealth_mode=mesh::companion::BLUETOOTH_STEA
 struct CompanionNodePrefs {
  char bluetooth_name[64]={},node_name[32]="durable node";
  uint8_t bluetooth_stealth_peer_type=0,bluetooth_stealth_peer[6]={};
+ uint8_t bluetooth_tx=0;
 };
 struct {
  CompanionNodePrefs prefs;

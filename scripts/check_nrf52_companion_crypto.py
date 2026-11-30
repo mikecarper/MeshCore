@@ -72,7 +72,10 @@ def check(path):
         for index, value in enumerate(args[4:]):
             uc.mem_write(stack_top + index * 4, struct.pack("<I", value))
         state["min_sp"] = stack_top
-        uc.emu_start(elf.address(name) | 1, stop, timeout=10000000, count=20000000)
+        # Compact field arithmetic executes more slowly under Unicorn on CI
+        # runners. Keep the 20M instruction bound, with enough host time to
+        # finish the same linked code on a loaded runner.
+        uc.emu_start(elf.address(name) | 1, stop, timeout=60000000, count=20000000)
         if uc.reg_read(arm.UC_ARM_REG_PC) != stop:
             raise ValueError(name + " did not return within the instruction/time limit")
         if uc.reg_read(arm.UC_ARM_REG_SP) != stack_top:

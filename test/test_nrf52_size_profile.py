@@ -260,7 +260,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     capacity = overrides[-1] if overrides else inherited
                     self.assertGreaterEqual(capacity, 32)
                     capacities.add(capacity)
-        self.assertEqual(capacities, {32, 47, 63})
+        self.assertEqual(capacities, {32, 47, 59, 63})
 
 
 if __name__ == "__main__":

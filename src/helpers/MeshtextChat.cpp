@@ -329,7 +329,7 @@ size_t encodeNodeInfo(uint32_t from, uint32_t id, uint8_t hop_limit, const char*
 
 #if defined(MESH_UNIVERSAL_LTO) && MESH_UNIVERSAL_LTO && defined(__GNUC__)
 // Preserve the actual receive codec as executable image evidence under LTO.
-__attribute__((noinline, used))
+__attribute__((noipa, used))
 #elif defined(NRF52_PLATFORM) && defined(__GNUC__)
 __attribute__((noinline))
 #endif

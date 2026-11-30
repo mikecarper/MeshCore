@@ -21,6 +21,7 @@ HARNESS = r'''
 #include <initializer_list>
 #include <string>
 #include <helpers/BluetoothMac.h>
+#include <helpers/BluetoothTxPower.h>
 #include "examples/companion_radio/BluetoothName.h"
 #include <helpers/WiFiPowerSave.h>
 #include <helpers/esp32/WiFiCompatibility.h>
@@ -42,6 +43,7 @@ struct CompanionNodePrefs {
   uint8_t bluetooth_stealth_mode=0, bluetooth_stealth_peer_type=0;
   uint8_t bluetooth_stealth_peer[6]={};
   uint8_t powersaving_enabled=0, wifi_enabled=0;
+  uint8_t bluetooth_tx=0;
 };
 struct Mesh {
   CompanionNodePrefs prefs;
@@ -279,13 +281,13 @@ int main() {
   nvs_values["powersave"]={PT_U8, {}, kPowerSaveNone};
   reloadCompanionWiFiPowerSave();
   assert(getCompanionWiFiPowerSave()==kPowerSaveNone && last_ps==WIFI_PS_NONE);
-  assert(last_tx==WIFI_POWER_19_5dBm);
+  assert(last_tx==84);
   assert(setCompanionWiFiPowerSave(kPowerSaveMin)==CompanionWiFiPowerSaveResult::Applied);
-  assert(last_ps==WIFI_PS_MIN_MODEM&&last_tx==WIFI_POWER_11dBm);
+  assert(last_ps==WIFI_PS_MIN_MODEM&&last_tx==84);
   assert(setCompanionWiFiPowerSave(kPowerSaveMax)==CompanionWiFiPowerSaveResult::Applied);
-  assert(last_ps==WIFI_PS_MAX_MODEM&&last_tx==WIFI_POWER_11dBm);
+  assert(last_ps==WIFI_PS_MAX_MODEM&&last_tx==84);
   assert(setCompanionWiFiPowerSave(kPowerSaveNone)==CompanionWiFiPowerSaveResult::Applied);
-  assert(last_ps==WIFI_PS_NONE&&last_tx==WIFI_POWER_19_5dBm);
+  assert(last_ps==WIFI_PS_NONE&&last_tx==84);
   rebootCompatibility();
   assert(activeCompanionMode()==CompanionMode::Normal);
 #endif
@@ -304,7 +306,7 @@ int main() {
   assert(companionWiFiBluetoothActive());
   reloadCompanionWiFiPowerSave();
   assert(getCompanionWiFiPowerSave()==kPowerSaveMin && last_ps==WIFI_PS_MIN_MODEM);
-  assert(last_tx==WIFI_POWER_11dBm);
+  assert(last_tx==84);
   unsigned before=sdk_ps_calls;
   assert(setCompanionWiFiPowerSave(kPowerSaveNone)==CompanionWiFiPowerSaveResult::BluetoothConflict);
   assert(sdk_ps_calls==before && last_ps==WIFI_PS_MIN_MODEM);
@@ -371,11 +373,11 @@ class CompanionWiFiCompatibilityTest(unittest.TestCase):
                 "bool handleCompanionWiFiCompatibilityCommand(",
             ]
         power = (ROOT / "src/helpers/esp32/WiFiStationPower.h").read_text()
-        power_methods = "inline esp_err_t applyRequestedStationTxPower(int8_t p) { return esp_wifi_set_max_tx_power(p); }\n" + "\n".join(method(power, signature) for signature in (
-            "inline wifi_power_t stationTransmitPower(",
-            "inline int8_t stationPowerSaveTxPower(",
-            "inline esp_err_t applyStationPowerSave(",
-        ))
+        # The current Wi-Fi TX policy is qualified by test_wifi_station_tx_power;
+        # this fixture exercises the production power-save handoff with the
+        # screenless board's automatic maximum-power boundary.
+        power_methods = ("inline esp_err_t applyStationTxPower() { return esp_wifi_set_max_tx_power(84); }\n"
+                         + method(power, "inline esp_err_t applyStationPowerSave("))
         source = HARNESS.replace("@METHODS@", "\n".join(method(main, item) for item in signatures)).replace(
             "@STATION_POWER@", power_methods)
         compiler = os.environ.get("CXX") or shutil.which("g++")
