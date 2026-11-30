@@ -4,6 +4,10 @@
 #include "NmeaGpsDriver.h"
 #include "RakI2cGpsDriver.h"
 
+#ifndef GPS_PERIODIC_ACQUISITION_TIMEOUT_MS
+#define GPS_PERIODIC_ACQUISITION_TIMEOUT_MS 300000UL
+#endif
+
 class RakLocationProvider : public LocationProvider {
     RakI2cGpsDriver& _driver;       // RAK12500 (I2C)
     NmeaGpsDriver _nmeaDriver;      // serial NMEA module

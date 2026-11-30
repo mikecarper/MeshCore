@@ -23,7 +23,9 @@ Bytes image(const Policy& policy) {
   return bytes;
 }
 int main() {
-#if defined(MESH_24GHZ_OFF_DEFAULT) && MESH_24GHZ_OFF_DEFAULT
+#if defined(BLE_PIN_CODE) && (defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8))
+  const Policy canonical{}, off{1,5,2}, primary_off{1,5,1};
+#elif defined(MESH_24GHZ_OFF_DEFAULT) && MESH_24GHZ_OFF_DEFAULT
   const Policy canonical{1,7,0}, off{1,5,2}, primary_off{1,5,1};
 #else
   const Policy canonical{}, off{1,5,2}, primary_off{1,5,1};
@@ -116,16 +118,21 @@ class WirelessPolicyStoreTests(unittest.TestCase):
                     file.write_text(file.read_text().replace("/guest_login", "/wireless_policy"))
             harness = work / "test.cpp"
             harness.write_text(HARNESS)
-            for backend in ("NRF52", "STM32", "ESP32", "ESP32_OFF_DEFAULT", "RP2040"):
+            for backend in ("NRF52", "STM32", "ESP32", "ESP32_OFF_DEFAULT",
+                            "ESP32_V4_BLE", "ESP32_R8_BLE", "RP2040"):
                 with self.subTest(backend=backend):
                     binary = work / backend
                     flags = ["-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                              "-Wno-misleading-indentation", "-Wno-sign-compare",
-                             "-D" + ("ESP32" if backend == "ESP32_OFF_DEFAULT" else backend) + "_PLATFORM"]
+                             "-D" + ("ESP32" if backend.startswith("ESP32") else backend) + "_PLATFORM"]
                     if backend.startswith("ESP32"):
                         flags += ["-DESP32"]
-                    if backend == "ESP32_OFF_DEFAULT":
+                    if backend.startswith("ESP32_"):
                         flags += ["-DMESH_24GHZ_OFF_DEFAULT=1"]
+                    if backend == "ESP32_V4_BLE":
+                        flags += ["-DHELTEC_LORA_V4", "-DBLE_PIN_CODE=123456"]
+                    if backend == "ESP32_R8_BLE":
+                        flags += ["-DHELTEC_V4_R8", "-DBLE_PIN_CODE=123456"]
                     if os.name != "nt":
                         flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie"]
                     sources = [str(harness), str(ROOT / "src/helpers/WirelessPolicyStore.cpp")]

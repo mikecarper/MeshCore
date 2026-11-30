@@ -204,6 +204,7 @@ struct MQTTBridge {
   std::atomic<uint32_t> _slot_health_recoveries[RUNTIME_MQTT_SLOTS] = {};
   std::atomic<uint8_t> _slot_health_reason[RUNTIME_MQTT_SLOTS] = {};
   std::atomic<bool> _slot_health_recovering[RUNTIME_MQTT_SLOTS] = {};
+  std::atomic<uint8_t> _breaker_probe_min{MQTTConnectionPolicy::kBreakerProbeDefaultMinutes};
   std::atomic<uint32_t> _slot_health_ack_wait_secs[RUNTIME_MQTT_SLOTS] = {};
   std::atomic<bool> _status_publish_pending[RUNTIME_MQTT_SLOTS] = {};
   std::atomic<bool> _stop_requested{false}, _ntp_synced{true};
@@ -319,9 +320,7 @@ struct MQTTBridge {
 class MqttHandshakeSchedulerTest(unittest.TestCase):
     def fixture(self):
         bridge = "src/helpers/bridges/MQTTBridge.cpp"
-        power_methods = "inline esp_err_t applyRequestedStationTxPower(int8_t p) { return esp_wifi_set_max_tx_power(p); }\n" + "\n".join(method("src/helpers/esp32/WiFiStationPower.h", signature) for signature in (
-            "inline wifi_power_t stationTransmitPower(",
-            "inline int8_t stationPowerSaveTxPower(",
+        power_methods = "inline esp_err_t applyStationTxPower() { return ESP_OK; }\n" + "\n".join(method("src/helpers/esp32/WiFiStationPower.h", signature) for signature in (
             "inline esp_err_t applyStationPowerSave(",
         ))
         return PREAMBLE.replace("@STATION_POWER@", power_methods) + "\n".join(method(bridge, signature) for signature in (

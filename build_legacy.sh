@@ -3989,12 +3989,16 @@ apply_esp32_full_size_profile() {
 
   case "${env_name,,}" in
     lilygo_t3s3_sx1262_repeater|lilygo_t3s3_sx1262_room_server|\
-    lilygo_t3s3_sx1276_repeater|lilygo_t3s3_sx1276_room_server)
+    lilygo_t3s3_sx1276_repeater|lilygo_t3s3_sx1276_room_server|\
+    lilygo_t3s3_repeater_observer_mqtt|lilygo_t3s3_room_server_observer_mqtt)
       # Exact legacy identities share the T3S3's 4 MiB flash with two OTA
       # slots. Match the universal image's LTO policy while preserving all
       # services, target names, sensors, and the existing partition layout.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
+      if [[ "${env_name,,}" == *observer_mqtt ]]; then
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
+      fi
       ;;
     ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
     ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt)
@@ -4117,6 +4121,7 @@ apply_esp32_full_size_profile() {
       # 63 rules. Retain the complete rule engine with a 31-entry table.
       append_platformio_build_unflags "-DFLOOD_PACKET_FILTER_SLOTS=63"
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_PACKET_FILTER_SLOTS=31"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
       record_build_reduction \
         "mesh.flood_rules limited to 31 by measured internal DRAM; complete rule engine retained"
       ;;
@@ -4839,13 +4844,17 @@ apply_companion_radio_full_profile() {
     xiao_c3_companion_radio_full|\
     heltec_tracker_v2_companion_radio_full_*)
       append_platformio_build_unflags "-DMAX_CONTACTS=350 -DOFFLINE_QUEUE_SIZE=256"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DOFFLINE_QUEUE_SIZE=224"
-      # Reuse idle queue storage during explicit OTA; retain all 224 normal slots.
+      local offline_frame_count=224
+      if [[ "${env_name,,}" == xiao_c3_companion_radio_full ]]; then
+        offline_frame_count=216
+      fi
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DOFFLINE_QUEUE_SIZE=${offline_frame_count}"
+      # Reuse idle queue storage during explicit OTA.
       if [[ "${env_name,,}" != generic_espnow_companion_radio_full ]]; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DONE_KEY_DM_COMPACT_HELD=1"
         if [[ "${env_name,,}" == xiao_c3_companion_radio_full ]]; then
-          # Use 34 CPU-only RTC slots and let terminal scrollback grow on demand.
-          # All 224 normal frames and 128 active-OTA frames remain available.
+          # RTC FAST is already at its reserved 6 KiB limit. Leave 216 normal
+          # frames and 128 active-OTA frames after the merged control changes.
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
         elif [[ "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32"
@@ -4863,7 +4872,7 @@ apply_companion_radio_full_profile() {
           "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
       fi
       record_build_reduction \
-        "companion.capacity limited to 100 contacts for runtime RAM; 224 queued frames and all Full transports retained"
+        "companion.capacity limited to 100 contacts for runtime RAM; ${offline_frame_count} queued frames and all Full transports retained"
       ;;
     heltec_v3_companion_radio_full)
       # Preserve 100 contacts, all 256 queue frames, Full transports and the
@@ -4916,7 +4925,12 @@ apply_companion_radio_full_profile() {
     meshadventurer_sx1262_companion_radio_full|\
     meshadventurer_sx1268_companion_radio_full)
       append_platformio_build_unflags "-DMAX_CONTACTS=160 -DMAX_GROUP_CHANNELS=40 -DOFFLINE_QUEUE_SIZE=128"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DMAX_GROUP_CHANNELS=30 -DOFFLINE_QUEUE_SIZE=16"
+      local mesh_contacts=100
+      if [[ "${env_name,,}" == meshadventurer_companion_radio_full ||
+            "${env_name,,}" == meshadventurer_m33s_companion_radio_full ]]; then
+        mesh_contacts=96
+      fi
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=${mesh_contacts} -DMAX_GROUP_CHANNELS=30 -DOFFLINE_QUEUE_SIZE=16"
       # The universal Full BLE base already retains its notification settings
       # in RTC slow RAM. Keep four existing queue frames and the duplicate
       # history for 29 of the 30 channels in that bank as well.
@@ -4926,7 +4940,7 @@ apply_companion_radio_full_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=4 -DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=29 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
       fi
       record_build_reduction \
-        "companion.capacity limited to 100 contacts, 30 channels, and 16 queued frames by measured internal DRAM"
+        "companion.capacity limited to ${mesh_contacts} contacts, 30 channels, and 16 queued frames by measured internal DRAM"
       ;;
     *)
       if requires_esp32_companion_full_ota_fallback "$pio_env_name"; then

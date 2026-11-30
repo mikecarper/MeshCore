@@ -2,6 +2,7 @@
 #include <esp_random.h>
 #include <helpers/ESP32TrueRandom.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/radiolib/SX126xBufferedRadioHal.h>
 
 TBeam1WBoard board;

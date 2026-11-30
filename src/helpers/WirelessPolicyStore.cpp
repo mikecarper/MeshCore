@@ -44,7 +44,11 @@ bool PolicyStore::begin(FILESYSTEM* fs) {
   if (!filePresence(fs_, Path, present)) return false;
   if (!present) {
     healthy_ = true;
-#if defined(MESH_24GHZ_OFF_DEFAULT) && MESH_24GHZ_OFF_DEFAULT
+#if defined(BLE_PIN_CODE) && (defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8))
+    // V4 Companion is the board's phone interface. Its fresh boot advertises
+    // Bluetooth while the separate WiFi preference remains off by default.
+    value_ = {};
+#elif defined(MESH_24GHZ_OFF_DEFAULT) && MESH_24GHZ_OFF_DEFAULT
     // A fresh ESP32 starts with the master radio gate off, but remembers the
     // available services so `set 2.4ghz on` can restore their own preferences.
     value_ = {1, 7, 0};

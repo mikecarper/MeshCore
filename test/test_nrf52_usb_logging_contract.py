@@ -15,6 +15,13 @@ from test_replay_reset_integration import extract_braced
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def companion_main_without_wifi_only_console():
+    source = (ROOT / "examples/companion_radio/main.cpp").read_text()
+    start = source.index("// WiFi-only Companion images need a local path")
+    end = source.index("\n#endif", start) + len("\n#endif")
+    return source[:start] + source[end:]
+
+
 class Nrf52UsbLoggingContractTest(unittest.TestCase):
     def test_dedicated_cdc_name_is_installed_while_descriptor_is_built(self):
         source = (ROOT / "src/helpers/UsbLogging.cpp").read_text()
@@ -538,7 +545,7 @@ int main() {
         )
 
     def test_nrf52_ascii_terminal_uses_the_buffered_nonblocking_primary_port(self):
-        main = (ROOT / "examples/companion_radio/main.cpp").read_text()
+        main = companion_main_without_wifi_only_console()
         mesh = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
         usb = (ROOT / "src/helpers/UsbLogging.cpp").read_text()
         stream = (ROOT / "src/helpers/NonBlockingWriteStream.h").read_text()
@@ -615,7 +622,7 @@ int main() {
     def test_cdc0_close_resets_the_complete_application_session_before_dispatch(self):
         source = (ROOT / "src/helpers/UsbLogging.cpp").read_text()
         header = (ROOT / "src/helpers/UsbLogging.h").read_text()
-        main = (ROOT / "examples/companion_radio/main.cpp").read_text()
+        main = companion_main_without_wifi_only_console()
 
         self.assertIn("bool takeUsbTerminalSessionReset();", header)
         self.assertIn("bool tryCompleteUsbTerminalSessionReset();", header)

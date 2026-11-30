@@ -16,6 +16,7 @@
 
 class HWTSensorManager : public SensorManager {
   LocationProvider * _location;
+  bool gps_active = false;
 
   void armGpsPowerSavingCycle();
   void start_gps();

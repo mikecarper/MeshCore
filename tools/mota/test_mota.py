@@ -282,7 +282,7 @@ def test_espnow_tx_power_matches_cli_callback_contract():
     )[1].split("\n}", 1)[0]
     # ESP-NOW must use the shared radio-wide policy: it honors a saved manual
     # limit and board caps rather than resetting the SDK power directly.
-    assert "mesh::wifi::applyRequestedStationTxPower(dbm * 4) != ESP_OK" in setter
+    assert "mesh::wifi::applyStationTxPower() != ESP_OK" in setter
     assert setter.index("return false;") < setter.index("tx_power_dbm_ = dbm;")
     assert "return true;" in setter
 
@@ -676,9 +676,10 @@ def test_measured_full_companion_promotions_are_exact_and_bounded():
     assert "meshadventurer_m33s_companion_radio_full" in profile
     assert "meshadventurer_sx1262_companion_radio_full" in profile
     assert "meshadventurer_sx1268_companion_radio_full" in profile
-    assert ("-DMAX_CONTACTS=100 -DMAX_GROUP_CHANNELS=30 "
+    assert "mesh_contacts=96" in profile
+    assert ("-DMAX_CONTACTS=${mesh_contacts} -DMAX_GROUP_CHANNELS=30 "
             "-DOFFLINE_QUEUE_SIZE=16") in profile
-    assert "100 contacts, 30 channels, and 16 queued frames" in profile
+    assert "${mesh_contacts} contacts, 30 channels, and 16 queued frames" in profile
 
 
 def test_full_companion_wireless_startup_and_psram_contacts_are_resilient():

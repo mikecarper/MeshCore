@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/radiolib/SX126xBufferedRadioHal.h>
 
 StationG2Board board;

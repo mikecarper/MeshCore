@@ -17,6 +17,7 @@ PROD = "https://observer.gessaman.com/v"
 BETA = "https://observer.gessaman.com/beta/v"
 CHANNEL_ENV = (
     "OTA_MANIFEST_BASE_URL", "OTA_MANIFEST_BASE_STABLE_URL", "OTA_MANIFEST_BASE_DEV_URL",
+    "OTA_MANIFEST_BASE_POLL_URL",
     "FIRMWARE_BUILD_NUMBER", "OTA_CHANNEL_TAG", "FILENAME_CHANNEL_TAG",
 )
 
@@ -45,7 +46,9 @@ class ObserverBuildChannelTests(unittest.TestCase):
             f"apply_observer_ota_channel_flags {shlex.quote(target)}; "
             'printf "%s" "$PLATFORMIO_BUILD_FLAGS"', settings,
         )
-        return dict(flag[2:].split("=", 1) for flag in shlex.split(output))
+        return dict((name, value if separator else "1")
+                    for flag in shlex.split(output)
+                    for name, separator, value in (flag[2:].partition("="),))
 
     def test_production_beta_and_custom_native_bases(self):
         for native in (PROD, BETA, "https://observer.gessaman.com/v-plus"):

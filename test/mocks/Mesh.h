@@ -41,7 +41,6 @@ public:
   virtual void resetAGC() {}
   virtual bool tryResetAGC() { resetAGC(); return true; }
   virtual int16_t getNoiseFloor() { return -120; }
-  virtual void resetAGC() {}
 };
 
 class RTCClock {

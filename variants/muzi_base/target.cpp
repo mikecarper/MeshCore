@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <nrf_gpio.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/radiolib/TunableRadioHal.h>
 #if defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY && MESH_RADIO_AUTO_LR1121
 #include <helpers/radiolib/PortableLoRaChipProbe.h>

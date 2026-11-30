@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #ifndef SIM_BUILD
 #include <helpers/radiolib/SX126xBufferedRadioHal.h>
 #endif

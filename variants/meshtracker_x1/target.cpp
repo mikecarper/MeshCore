@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include "target.h"
 #include <helpers/sensors/AirohaGpsDriver.h>
+#include <helpers/sensors/AirohaSleep.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 
 MeshTrackerX1Board board;

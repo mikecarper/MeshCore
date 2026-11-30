@@ -102,7 +102,11 @@ class UpstreamObserverRecipeTests(unittest.TestCase):
                 hooks = self.recipes.value(section, "extra_scripts")
                 for hook in expected_hooks:
                     self.assertIn(hook, hooks)
-                self.assertEqual(self.recipes.value(section, "board_ssl_cert_source"), "adafruit-full")
+                # The 4 MiB T3S3 and T-Beam recipes retain TLS while using
+                # Adafruit's filtered roots to fit both OTA app slots.
+                compact_tls = name.startswith(("LilyGo_T3S3", "Tbeam_SX1262", "Tbeam_SX1276"))
+                self.assertEqual(self.recipes.value(section, "board_ssl_cert_source"),
+                                 "adafruit" if compact_tls else "adafruit-full")
                 self.assertEqual(self.recipes.value(section, "board_build.embed_files"),
                                  "src/certs/x509_crt_bundle.bin")
                 self.assertTrue((ROOT / "scripts/generate_cert_bundle.py").is_file())

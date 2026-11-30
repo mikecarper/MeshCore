@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #include <helpers/radiolib/ESP32BufferedRadioHal.h>
 

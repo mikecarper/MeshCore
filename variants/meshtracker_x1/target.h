@@ -18,10 +18,12 @@ class MeshTrackerX1SensorManager: public SensorManager {
   bool baro_ok = false;
   Adafruit_SPA06_003 spa06;
   LocationProvider * _nmea;
+  bool gps_active = false;
 
   void armGpsPowerSavingCycle();
   void start_gps();
   void stop_gps();
+  void sleep_gps();
   bool telemetryGpsDetected() const override { return true; }
   bool telemetryGpsActive() const override { return gps_active; }
   void telemetryGpsStart() override { start_gps(); }

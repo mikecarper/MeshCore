@@ -12,7 +12,7 @@
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/U8g2Display.h>
   #include <helpers/ui/MomentaryButton.h>
-  #include <UITask.h>   // needs -I(nclude) path setting
+  #include "../../examples/simple_sensor/UITask.h"
 #endif
 
 extern TechoCardBoard board;

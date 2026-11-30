@@ -1,4 +1,5 @@
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/radiolib/TunableRadioHal.h>
 
 #include <Arduino.h>

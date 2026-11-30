@@ -78,7 +78,7 @@ inline IRAM_ATTR bool rxDone() {
   else return gpio_get_level(static_cast<gpio_num_t>(RxDonePin)) != 0;
 }
 
-inline IRAM_ATTR void waitForRxDone(uint32_t maxCycles) {
+inline void waitForRxDone(uint32_t maxCycles) {
   const uint32_t start = cpuCycles();
   do {
     if (rxDone()) return;

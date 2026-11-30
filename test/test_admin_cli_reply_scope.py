@@ -27,6 +27,8 @@ HARNESS = r'''
 #include <helpers/TempRadioReplyBarrier.h>
 #include <helpers/RoomClientPathCommand.h>
 #include <helpers/TxtDataHelpers.h>
+#include <helpers/UTF8Helpers.h>
+#include <helpers/ReplyEchoGuard.h>
 #include <helpers/ClientACLResponse.h>
 @CONSTANTS@
 namespace mesh {
@@ -57,6 +59,9 @@ struct ACL {
   ClientInfo* getClientByIdx(int i) { assert(i>=0 && i<count); return &clients[i]; }
 };
 struct MyMesh {
+  static constexpr uint8_t ERR_EVENT_DIAG1 = 1 << 4;
+  uint8_t _err_flags = 0;
+  ReplyEchoGuard _reply_echo;
   ACL acl;
   mesh::Identity self_id;
   Radio radio; Radio* _radio=&radio;

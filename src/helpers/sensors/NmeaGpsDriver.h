@@ -4,7 +4,6 @@
 
 #include <Arduino.h>
 #include <helpers/RefCountedDigitalPin.h>
-#include <MeshCore.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -319,19 +318,19 @@ public:
         return found;
     }
 
-    int available() {
+    int available() override {
         return _hardwareSerial == nullptr ? 0 : _hardwareSerial->available();
     }
 
-    int read() {
+    int read() override {
         return _hardwareSerial == nullptr ? -1 : _hardwareSerial->read();
     }
 
-    void drain() {
+    void drain() override {
         while (available() > 0) read();
     }
 
-    void sendNmeaSentence(const char* sentence) {
+    void sendNmeaSentence(const char* sentence) override {
         if (_hardwareSerial == nullptr || sentence == nullptr || sentence[0] != '$') return;
 
         uint8_t checksum = 0;

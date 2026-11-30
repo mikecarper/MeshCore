@@ -374,7 +374,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         for target, fast, slow, contacts, queue in (
                 ('Generic_ESPNOW_companion_radio_full', 32, 0, 100, 224),
                 ('Heltec_WSL3_companion_radio_full', 32, 32, 350, 256),
-                ('Xiao_C3_companion_radio_full', 34, 0, 100, 224),
+                ('Xiao_C3_companion_radio_full', 34, 0, 100, 216),
                 ('Heltec_CT62_companion_radio_full', 32, 0, 100, 224),
                 ('Heltec_v3_companion_radio_full', 32, 32, 100, 256),
                 ('Heltec_v3_companion_radio_usb', 0, 0, 350, 256),
@@ -387,8 +387,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
                 ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 36, 350, 256),
-                ('Meshadventurer_companion_radio_full', 0, 4, 100, 16),
-                ('Meshadventurer_m33s_companion_radio_full', 0, 4, 100, 16),
+                ('Meshadventurer_companion_radio_full', 0, 4, 96, 16),
+                ('Meshadventurer_m33s_companion_radio_full', 0, 4, 96, 16),
                 ('Meshadventurer_sx1262_companion_radio_full', 0, 0, 100, 16),
                 ('Meshadventurer_sx1268_companion_radio_full', 0, 0, 100, 16),
                 ('Meshadventurer_companion_radio_usb', 0, 0, 350, 256),
@@ -398,8 +398,9 @@ class CompanionRtcQueueTests(unittest.TestCase):
             with self.subTest(target=target):
                 program = ('env_name=' + shlex.quote(target) + '\nPLATFORMIO_BUILD_FLAGS=""\n'
                     'append_platformio_build_unflags() { :; }\nrecord_build_reduction() { :; }\n'
-                    'requires_esp32_companion_full_ota_fallback() { return 1; }\n' + case
-                    + '\nprintf "%s" "$PLATFORMIO_BUILD_FLAGS"\n')
+                    'requires_esp32_companion_full_ota_fallback() { return 1; }\n'
+                    'run_case() {\n' + case + '\n}\nrun_case\n'
+                    'printf "%s" "$PLATFORMIO_BUILD_FLAGS"\n')
                 result = subprocess.run(['bash', '-c', program], capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 flags = dict(re.findall(r'-D([A-Z0-9_]+)=(\d+)', result.stdout))

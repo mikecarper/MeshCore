@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/UsbLogging.h>
 #include <helpers/radiolib/Nrf52BufferedRadioHal.h>
 

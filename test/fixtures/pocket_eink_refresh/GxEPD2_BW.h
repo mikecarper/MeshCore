@@ -26,6 +26,7 @@ struct GxEPD2_213_B74 {
   static constexpr int WIDTH = 128, WIDTH_VISIBLE = 122, HEIGHT = 250;
   GxEPD2_213_B74(int, int, int, int) {}
   void selectSPI(SPIClass&, SPISettings) {}
+  void setBusyCallback(void (*)(const void*) = nullptr, const void* = nullptr) {}
 };
 
 template<class T, int PageHeight> class GxEPD2_BW : public Adafruit_GFX {

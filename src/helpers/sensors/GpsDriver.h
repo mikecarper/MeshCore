@@ -15,4 +15,8 @@ public:
     // Returns true when the switch explicitly enables GPS in software.
     virtual bool pollGpsSwitch() { return false; }
     virtual bool detect(uint32_t timeout_ms) = 0;
+    virtual int available() { return 0; }
+    virtual int read() { return -1; }
+    virtual void drain() { while (available() > 0) read(); }
+    virtual void sendNmeaSentence(const char*) {}
 };

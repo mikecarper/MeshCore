@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include "StationG3BootRecovery.h"
 #include <helpers/UsbLogging.h>
 

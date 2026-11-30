@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LocationProvider.h"
+#include "GpsDriver.h"
 #include <MicroNMEA.h>
 #include <RTClib.h>
 #include <helpers/RefCountedDigitalPin.h>
@@ -55,12 +56,19 @@ private:
     MicroNMEA nmea;
     mesh::RTCClock* _clock;
     Stream* _gps_serial;
+    GpsDriver* _driver = nullptr;
     RefCountedDigitalPin* _peripher_power;
     int8_t _claims = 0;
     bool _started = false;
     uint8_t time_valid = 0;
     int _pin_reset;
     int _pin_en;
+    int gpsAvailable() { return _driver ? _driver->available() : _gps_serial->available(); }
+    int gpsRead() { return _driver ? _driver->read() : _gps_serial->read(); }
+    void gpsSendSentence(const char* sentence) {
+        if (_driver) _driver->sendNmeaSentence(sentence);
+        else MicroNMEA::sendSentence(*_gps_serial, sentence);
+    }
     unsigned long next_check = 0;
     unsigned long _last_time_sync = 0;
 
@@ -70,7 +78,7 @@ private:
         // assuming it survives a receiver power cycle.
         // Mode 7 enables GPS + BeiDou + GLONASS.
         delay(250);
-        MicroNMEA::sendSentence(*_gps_serial, "$PCAS04,7");
+        gpsSendSentence("$PCAS04,7");
         delay(250);
     }
 #endif
@@ -173,6 +181,10 @@ private:
     }
 
 public :
+    MicroNMEALocationProvider(GpsDriver& driver, mesh::RTCClock* clock = NULL) :
+    nmea(_nmeaBuffer, NMEA_BUFFER_LEN), _clock(clock), _gps_serial(nullptr), _driver(&driver),
+    _peripher_power(nullptr), _pin_reset(-1), _pin_en(-1) {}
+
     MicroNMEALocationProvider(Stream& ser, mesh::RTCClock* clock = NULL, int pin_reset = GPS_RESET, int pin_en = GPS_EN,RefCountedDigitalPin* peripher_power=NULL) :
     nmea(_nmeaBuffer, NMEA_BUFFER_LEN), _clock(clock), _gps_serial(&ser), _peripher_power(peripher_power), _pin_reset(pin_reset), _pin_en(pin_en) {
         if (_pin_reset != -1) {
@@ -200,6 +212,7 @@ public :
         _begin_calls++;
         if (_started) return;
         _started = true;
+        if (_driver) { _driver->begin(); return; }
         claim();
         if (_pin_en != -1) {
             digitalWrite(_pin_en, GPS_EN_ACTIVE);
@@ -210,10 +223,13 @@ public :
     }
 
     void reset() override {
+        if (_driver) _driver->reset();
+        else {
         if (_pin_reset != -1) {
             digitalWrite(_pin_reset, GPS_RESET_ACTIVE);
             delay(10);
             digitalWrite(_pin_reset, !GPS_RESET_ACTIVE);
+        }
         }
 #ifdef GPS_L76K
         // EnvironmentSensorManager calls reset() immediately after begin().
@@ -224,6 +240,11 @@ public :
 
     void stop() override {
         _stop_calls++;
+        if (_driver) {
+            _driver->stop();
+            _started = false;
+            return;
+        }
         // RAK discovery and board code can power GPS without begin(). Always
         // force the control pins off; only release a claim acquired here.
         if (_pin_en != -1) {
@@ -238,6 +259,7 @@ public :
     }
 
     bool isEnabled() override {
+        if (_driver) return _driver->isActive();
         // directly read the enable pin if present as gps can be
         // activated/deactivated outside of here ...
         if (_pin_en != -1) {
@@ -248,11 +270,22 @@ public :
     }
 
     void setPinEn(int pin_en) override {
+        if (_driver) return;
         _pin_en = pin_en;
     }
 
     int getPinEn() override {
         return _pin_en;
+    }
+
+    bool detect(uint32_t timeout_ms) override {
+        return _driver ? _driver->detect(timeout_ms) : LocationProvider::detect(timeout_ms);
+    }
+    bool hasHardwareEnableState() const override {
+        return _driver && _driver->hasHardwareEnableState();
+    }
+    bool isHardwareEnabled() const override {
+        return !_driver || _driver->isHardwareEnabled();
     }
 
     void syncTime() override {
@@ -288,10 +321,10 @@ public :
         _fresh_clock_sample = false;
         // Discard only bytes already queued before the acquisition begins.
         // Snapshot the count so a noisy live UART cannot make this unbounded.
-        int buffered = _gps_serial->available();
+        int buffered = gpsAvailable();
         if (buffered < 0 || buffered > 1024) return false;
         while (buffered-- > 0) {
-            if (_gps_serial->read() < 0) return false;
+            if (gpsRead() < 0) return false;
         }
         return true;
     }
@@ -312,20 +345,20 @@ public :
         return timestamp <= 0x7FFFFFFFUL ? static_cast<long>(timestamp) : 0;
     } 
 
-    void drain() override { while (_gps_serial->available()) _gps_serial->read(); }
+    void drain() override { while (gpsAvailable()) gpsRead(); }
 
     const char* getSentence() const { return nmea.getSentence(); }
 
     void sendSentence(const char *sentence) override {
-        nmea.sendSentence(*_gps_serial, sentence);
+        gpsSendSentence(sentence);
     }
 
     bool waitFor(const char* prefix, uint32_t timeout_ms) override {
         size_t plen = strlen(prefix);
         uint32_t timeout = millis() + timeout_ms;
         while ((int32_t)(millis() - timeout) < 0) {
-            if (_gps_serial->available()) {
-                char c = _gps_serial->read();
+            if (gpsAvailable()) {
+                char c = gpsRead();
                 #ifdef GPS_NMEA_DEBUG
                 if (mesh::isUsbDebugLoggingEnabled()) mesh::usbLoggingPort().print(c);
                 #endif
@@ -343,8 +376,8 @@ public :
     void loop() override {
 
         size_t processed = 0;
-        while (_gps_serial->available() && processed < GPS_LOOP_MAX_BYTES) {
-            char c = _gps_serial->read();
+        while (gpsAvailable() && processed < GPS_LOOP_MAX_BYTES) {
+            char c = gpsRead();
             _uart_bytes++;
             _last_uart_ms = millis();
             _uart_seen = true;
@@ -394,7 +427,7 @@ public :
         // Keep each loop's byte budget, but validate only after its queued
         // batch is drained so a partial later sentence cannot hide a newer
         // clock sample behind an earlier one in the same UART backlog.
-        if (_gps_serial->available()) return;
+        if (gpsAvailable()) return;
 
         const uint32_t now = millis();
         if (static_cast<int32_t>(now - static_cast<uint32_t>(next_check)) > 0) {

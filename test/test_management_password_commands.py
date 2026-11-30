@@ -32,6 +32,9 @@ struct HardwareSerial {};
 static HardwareSerial Serial;
 #include <helpers/UsbMode.h>
 #include <helpers/UsbDataLock.h>
+namespace mesh { namespace wifi {
+inline bool handleTxPowerCommand(const char*, char*, size_t) { return false; }
+} }
 using namespace mesh::esp32::managementPassword;
 bool save_ok = true; int saves = 0;
 bool durableSave() {

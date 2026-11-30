@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "target.h"
+#include <helpers/sensors/NmeaGpsDriver.h>
 #include <helpers/radiolib/SX126xBufferedRadioHal.h>
 #if defined(UI_HAS_ROTARY_INPUT)
 #include "HeltecRC32RotaryInput.h"

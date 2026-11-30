@@ -54,6 +54,8 @@ class MuziBaseSensorManager : public EnvironmentSensorManager {
 #if ENV_INCLUDE_GPS
   unsigned long _gps_cfg_at = 0;
   bool _gps_was_active = false;
+  unsigned long _next_sw_check = 0;
+  int _last_gps_sw = LOW;
 #endif
 public:
 #if ENV_INCLUDE_GPS
