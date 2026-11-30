@@ -156,9 +156,14 @@ public:
   void setAccessPermissions(int) {}
 };
 class BLEAdvertisementData { public: void setFlags(int) {} };
-constexpr int ESP_BLE_PWR_TYPE_DEFAULT = 0, ESP_PWR_LVL_P3 = 5;
-inline int esp_ble_tx_power_set(int type, int level) {
-  assert(type == ESP_BLE_PWR_TYPE_DEFAULT && level == ESP_PWR_LVL_P3); return ESP_OK;
+using esp_power_level_t = int;
+constexpr int ESP_BLE_PWR_TYPE_DEFAULT = 0;
+constexpr int ESP_BLE_PWR_TYPE_ADV = 1;
+constexpr int ESP_BLE_PWR_TYPE_SCAN = 2;
+inline int esp_ble_tx_power_set(int type, esp_power_level_t level) {
+  assert(type >= ESP_BLE_PWR_TYPE_DEFAULT && type <= ESP_BLE_PWR_TYPE_SCAN);
+  assert(level == 15); // The mock has no screen, so the ESP32-S3 uses 20 dBm.
+  return ESP_OK;
 }
 class BLEAdvertising {
 public:

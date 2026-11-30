@@ -43,7 +43,8 @@ class Esp32BlePowerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="meshcore-ble-power-") as temp:
             binary = Path(temp) / "ble-power"
             result = subprocess.run([
-                "c++", "-std=c++17", "-g", "-fsanitize=address,undefined", *flags,
+                "c++", "-std=c++17", "-g", "-fsanitize=address,undefined",
+                "-DESP32_PLATFORM=1", *flags,
                 "-I", str(mocks),
                 "-I", str(ROOT / "test/fixtures/nimble_companion/mocks"),
                 "-I", str(ROOT / "src"),

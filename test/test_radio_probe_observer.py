@@ -174,6 +174,10 @@ struct Serial : BaseSerialInterface {
 };
 class MyMesh {public:mesh::RadioProbeObserver _radio_probe;Radio radio;Radio* _radio=&radio;Serial serial;Serial* _serial=&serial;uint8_t out_frame[176];
  void logRxRaw(float,float,const uint8_t*,int);bool handleCommand(const char*,uint32_t,char*);};
+struct HardwareSerialFixture {} Serial;
+namespace mesh {
+template<typename Port> bool handleUsbModeCommand(const char*, char*, size_t, Port&) { return false; }
+}
 #define MAX_FRAME_SIZE 176
 #define PUSH_CODE_LOG_RX_DATA 0x88
 #define PUSH_CODE_LOG_RX_RADIO 0x92
