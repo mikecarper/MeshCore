@@ -150,8 +150,9 @@ do not report a completed download as aborted.
 The bootstrap uses ES5 syntax and Promise-based loading, including on Android
 5.1.1 with Chrome 43; newer JavaScript syntax must not prevent the page loading.
 
-Most full-size ESP32 MQTT observer builds have the shared WebConfig portal. On a
-fresh device with no saved SSID:
+Most full-size ESP32 MQTT observer builds have the shared WebConfig portal.
+On a fresh ESP32, the 2.4 GHz radio and setup hotspot start off. Run
+`set 2.4ghz on`, `set wifi on`, and `start webconfig ap` over USB. Then:
 
 1. Scan the WiFi QR or join the hotspot shown on the display, such as `MC-36`.
    Headless builds normally use `MeshCore-Setup-XXXX`. If prompted for a WiFi
@@ -342,7 +343,9 @@ control.
 ESP-NOW choice on bridge and primary ESP-NOW builds. `set 2.4ghz off` saves a
 combined pause across reboot without changing individual service preferences.
 Use `set 2.4ghz on` to resume, or `set 2.4ghz on all` to enable and save every
-service usable in the current boot.
+service usable in the current boot. A fresh ESP32 starts with the group off;
+enable the group before enabling an individual service. Existing saved
+choices take precedence when upgrading.
 
 `get wifi.enabled` reports the saved setting; `get wifi` reports live WiFi
 activity. `set webui off` remains separate: it saves the web interface's startup
@@ -355,10 +358,11 @@ when turning WiFi off.
 Full and Bluetooth/wired-capable Companions default to infrastructure WiFi off.
 Bluetooth starts where the build supports it, and saved WiFi enablement is
 preserved across upgrades. Before using the setup AP or station, enable WiFi
-through the USB or Bluetooth CLI:
+through the USB or Bluetooth CLI. On a fresh ESP32, enable the group first:
 
 ```text
 get wifi.enabled
+set 2.4ghz on
 set wifi.enabled 1
 ```
 

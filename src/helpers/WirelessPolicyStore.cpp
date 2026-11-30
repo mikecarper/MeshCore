@@ -44,7 +44,13 @@ bool PolicyStore::begin(FILESYSTEM* fs) {
   if (!filePresence(fs_, Path, present)) return false;
   if (!present) {
     healthy_ = true;
+#if defined(MESH_24GHZ_OFF_DEFAULT) && MESH_24GHZ_OFF_DEFAULT
+    // A fresh ESP32 starts with the master radio gate off, but remembers the
+    // available services so `set 2.4ghz on` can restore their own preferences.
+    value_ = {1, 7, 0};
+#else
     value_ = {};
+#endif
     return true;
   }
   uint8_t image[ImageSize];

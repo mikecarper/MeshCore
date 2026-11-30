@@ -23,7 +23,11 @@ Bytes image(const Policy& policy) {
   return bytes;
 }
 int main() {
+#if defined(MESH_24GHZ_OFF_DEFAULT) && MESH_24GHZ_OFF_DEFAULT
+  const Policy canonical{1,7,0}, off{1,5,2}, primary_off{1,5,1};
+#else
   const Policy canonical{}, off{1,5,2}, primary_off{1,5,1};
+#endif
   GuestMemoryFS fs;PolicyStore store;
   assert(store.begin(&fs)&&store.healthy()&&!store.present()&&store.value()==canonical);
   assert(fs.writes==0);
@@ -112,14 +116,16 @@ class WirelessPolicyStoreTests(unittest.TestCase):
                     file.write_text(file.read_text().replace("/guest_login", "/wireless_policy"))
             harness = work / "test.cpp"
             harness.write_text(HARNESS)
-            for backend in ("NRF52", "STM32", "ESP32", "RP2040"):
+            for backend in ("NRF52", "STM32", "ESP32", "ESP32_OFF_DEFAULT", "RP2040"):
                 with self.subTest(backend=backend):
                     binary = work / backend
                     flags = ["-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                              "-Wno-misleading-indentation", "-Wno-sign-compare",
-                             "-D" + backend + "_PLATFORM"]
-                    if backend == "ESP32":
+                             "-D" + ("ESP32" if backend == "ESP32_OFF_DEFAULT" else backend) + "_PLATFORM"]
+                    if backend.startswith("ESP32"):
                         flags += ["-DESP32"]
+                    if backend == "ESP32_OFF_DEFAULT":
+                        flags += ["-DMESH_24GHZ_OFF_DEFAULT=1"]
                     if os.name != "nt":
                         flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie"]
                     sources = [str(harness), str(ROOT / "src/helpers/WirelessPolicyStore.cpp")]
