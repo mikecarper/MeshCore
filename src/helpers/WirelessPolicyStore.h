@@ -25,8 +25,8 @@ class PolicyStore {
   bool present_ = false;
   Policy value_;
  public:
-  // An absent file preserves old defaults. Unreadable/corrupt storage leaves
-  // a conservative group-Off choice; explicit saves may repair malformed data.
+  // An absent file takes the build's wireless default. Unreadable/corrupt
+  // storage leaves a conservative group-Off choice; explicit saves may repair it.
   bool begin(FILESYSTEM* fs);
   bool save(const Policy& value);
   const Policy& value() const { return value_; }

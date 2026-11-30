@@ -26,6 +26,13 @@
 #include <helpers/UsbLoggingClientActivity.h>
 #include <helpers/HostKiss.h>
 #include <helpers/MorseLoopPolicy.h>
+#if defined(ESP32_PLATFORM)
+#include <helpers/WirelessControl.h>
+#endif
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+#include <helpers/esp32/Esp32RxQuietWindow.h>
+#endif
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/EmergencyPowerRuntime.h>
 #if defined(NRF52_PLATFORM) && MESH_ENABLE_SENSOR_TRACKER
@@ -113,6 +120,14 @@ protected:
   }
 
   bool handleCustomCommand(uint32_t sender_timestamp, char* command, char* reply) override {
+#if defined(ESP32_PLATFORM)
+    // Sensor images do not start WiFi/Bluetooth/ESP-NOW services, but retain
+    // the same query/set command family with an explicit unavailable reply.
+    if (mesh::wireless::handleNoServices(command, reply, 160)) return true;
+#if defined(MESH_ESP32_RX_QUIET_WINDOW) && MESH_ESP32_RX_QUIET_WINDOW
+    if (mesh::rxquiet::handleCommand(command, reply, 160)) return true;
+#endif
+#endif
     if (strcmp(command, "magic") == 0) {    // example 'custom' command handling
       strcpy(reply, "**Magic now done**");
       return true;   // handled
@@ -348,6 +363,10 @@ void setup() {
 #endif
 
   board.onBootComplete();
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  mesh::rxquiet::begin();
+#endif
 }
 
 static bool usbLoggingRecoverySafe(void*) {
@@ -362,6 +381,12 @@ static bool usbLoggingRecoverySafe(void*) {
 }
 
 void loop() {
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  if (mesh::rxquiet::service(radio_driver,
+          !mesh::morseTimingActive(&radio_driver)
+          && !board.isOTAUpdateRunning() && !board.isRadioTestActive())) return;
+#endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.
   if (radio_driver.serviceAGCMaintenanceFastLane()) return;

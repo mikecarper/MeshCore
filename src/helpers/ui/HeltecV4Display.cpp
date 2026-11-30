@@ -3,6 +3,7 @@
 #include "HeltecV4Display.h"
 #include "HeltecV4DisplayProbe.h"
 #include <helpers/ui/HeltecV4GpioPolicy.h>
+#include <helpers/Radio24GHzProfile.h>
 #include "ColorTheme.h"
 
 // Runtime budget guard: both concrete drivers/private Wire are linked globals,
@@ -261,6 +262,9 @@ bool HeltecV4Display::begin() {
     if (!oled && !mesh::ui::heltecV4OledExpansionActive()) tft = probeTouchAssembly();
   }
   const Type selected = mesh::ui::selectHeltecV4Display(_mode, oled, tft);
+  using mesh::radio24::Screen;
+  mesh::radio24::screen().store(selected == Type::Oled ? Screen::HeltecV4Oled
+      : selected == Type::Tft ? Screen::Present : Screen::None);
   if (selected == Type::None) {
     _known_tft = false;  // A rescan found no assembly; leave header pins free.
     releasePins();

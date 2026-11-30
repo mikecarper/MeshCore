@@ -364,6 +364,7 @@ WRAPPER_TEST = r'''
 #include <cassert>
 #include <initializer_list>
 #include "HeltecV4Display.h"
+#include <helpers/Radio24GHzProfile.h>
 using namespace mesh::ui;
 void frame(HeltecV4Display& display) {
   static const uint8_t bits[]={128};
@@ -400,6 +401,7 @@ int main() {
     const bool ready=scenario=="oled" || scenario=="both" || scenario=="tft";
     const auto touch_before=TwoWire::touch_reads,oled_before=oled_begins,tft_before=tft_begins;
     assert(display.begin()==ready && display.isOn()==ready);
+    assert(mesh::radio24::wifiReducesLoRaSensitivity() == oled_present);
     if(!ready) {
       assert(display.selectedType()==HeltecV4DisplayType::None);
       assert(strstr(display.status(),"none") || strstr(display.status(),"failed"));
@@ -542,7 +544,7 @@ int main() {
                          "DisplayBuildFlags.h", "ColorTheme.h", "DisplayNightMode.h"):
                 files[name] = (UI / name).read_text()
             self.compile_run(work, WRAPPER_TEST, [work / "HeltecV4Display.cpp"], files,
-                             ["-DHELTEC_V4_DISPLAY_UNIFIED=1", "-Wno-unused-parameter"])
+                             ["-DHELTEC_V4_DISPLAY_UNIFIED=1", "-DHELTEC_LORA_V4=1", "-Wno-unused-parameter"])
 
     def test_every_role_loads_before_probe_and_base_v4_retains_external_rail_ownership(self):
         for role in ("companion_radio", "simple_repeater", "simple_room_server", "simple_sensor"):

@@ -151,16 +151,17 @@ The bootstrap uses ES5 syntax and Promise-based loading, including on Android
 5.1.1 with Chrome 43; newer JavaScript syntax must not prevent the page loading.
 
 Most full-size ESP32 MQTT observer builds have the shared WebConfig portal.
-On a fresh ESP32, the 2.4 GHz radio and setup hotspot start off. Run
-`set 2.4ghz on`, `set wifi on`, and `start webconfig ap` over USB. Then:
+The setup hotspot starts off by default on a fresh ESP32:
 
-1. Scan the WiFi QR or join the hotspot shown on the display, such as `MC-36`.
+1. Open **Wi-Fi Setup** from the device menu or run `set 2.4ghz on`,
+   `set wifi on`, and `start webconfig ap` over USB.
+2. Scan the WiFi QR or join the hotspot shown on the display, such as `MC-36`.
    Headless builds normally use `MeshCore-Setup-XXXX`. If prompted for a WiFi
    password, enter the node's admin password (factory default `password`).
-2. If the captive page does not open, browse to `http://192.168.4.1/`.
-3. Enter WiFi, radio, identity, and MQTT settings.
-4. Select **Save & Reboot**.
-5. After reboot, check `get wifi.status` and `get mqtt.status`.
+3. If the captive page does not open, browse to `http://192.168.4.1/`.
+4. Enter WiFi, radio, identity, and MQTT settings.
+5. Select **Save & Reboot**.
+6. After reboot, check `get wifi.status` and `get mqtt.status`.
 
 **Choose open or WPA2 setup**
 
@@ -172,6 +173,8 @@ On ESP32 Repeater, Room Server, and Wi-Fi Companion builds with WebConfig, run o
 | `start webconfig ap open` | Join the network ending in `-Open` without a Wi-Fi password. Enter the node’s admin password in the browser. |
 
 The generic Heltec HT-CT62 profile has no user button assigned. Use the commands above on that build.
+An unconfigured legacy Wi-Fi Companion with the smaller setup portal opens
+setup when you explicitly turn Wi-Fi on.
 
 To choose on the radio:
 
@@ -218,15 +221,12 @@ even correct credentials receive HTTP 429. A success clears only its own
 address's count. The [room browser](room_services.md#local-wi-fi-chat-on-esp32)
 uses a separate password budget; a WebConfig session does not bypass it.
 
-On an expanded FULL profile with no saved SSID, this automatic setup AP has an
-absolute 30-minute window. Browser activity or a phone left associated with the
-AP does not extend it. If no SSID has been saved when the window expires,
-WebConfig closes and the ESP32 WiFi radio remains off automatically for the
-remainder of that boot. A reboot or power cycle starts a new 30-minute setup
-window unless `set webui off` has been saved. That choice prevents automatic
-setup even without WiFi credentials. The timeout itself is not saved.
-The **Wi-Fi Setup** button page or `start webconfig ap` opens a fresh setup
-window during the same boot.
+On an expanded FULL profile with no saved SSID, each setup session has a
+30-minute window regardless of browser activity or connected clients. When the
+window expires, WebConfig closes the hotspot. Open **Wi-Fi Setup** or run
+`start webconfig ap` again for another session. To start WebConfig automatically
+on future boots, save `set webui on`. The menu starts a session for the current
+boot.
 
 Once an SSID is saved, the provisioning cutoff no longer applies. When WiFi is
 selected by `logging.output wifi|both` and a broker is configured, the station
@@ -355,10 +355,10 @@ when turning WiFi off.
 
 ## WiFi companion setup
 
-Full and Bluetooth/wired-capable Companions default to infrastructure WiFi off.
-Bluetooth starts where the build supports it, and saved WiFi enablement is
-preserved across upgrades. Before using the setup AP or station, enable WiFi
-through the USB or Bluetooth CLI. On a fresh ESP32, enable the group first:
+Companions default to infrastructure WiFi off. Bluetooth starts where the
+build supports it, and saved WiFi enablement is preserved across upgrades.
+Before using the setup AP or station on a fresh ESP32, enable the 2.4 GHz
+group and WiFi through the USB or Bluetooth CLI:
 
 ```text
 get wifi.enabled
@@ -368,10 +368,10 @@ set wifi.enabled 1
 
 ESP32 simultaneous-transport builds apply the change without a reboot. SenseCAP
 Indicator exclusive-transport builds and Pico W require a reboot. WiFi-only
-compatibility builds without any other CLI transport retain WiFi on so they are
-not left unreachable. Saving an SSID/password alone does not enable WiFi on an
-opt-in build. Use `set wifi.enabled 0` to save it off again. This controls
-infrastructure WiFi, not a primary ESP-NOW mesh radio.
+builds accept the command on their local serial recovery console at 115200 baud.
+Saving an SSID and password keeps the current enablement. Use
+`set wifi.enabled 0` to save WiFi off again. Primary ESP-NOW mesh service has
+its own enablement.
 
 A `*_companion_radio_wifi` build replaces the BLE or USB companion link with
 the MeshCore companion protocol over TCP port 5000. The phone or computer must
@@ -396,9 +396,9 @@ can reserve the setup server's internal heap before both radios run together.
 
 The companion loads runtime credentials saved in NVS. A non-placeholder
 compile-time `WIFI_SSID`/`WIFI_PWD` can be used as a first-boot fallback, but
-saved credentials take priority. With no credentials, its WebConfig portal
-starts in setup-AP mode. With credentials, the WebUI is enabled by default on
-the station IP.
+saved credentials take priority. An explicit WiFi start opens the setup AP
+when no credentials are available. With credentials and WiFi enabled, the
+WebUI is enabled by default on the station IP.
 
 Full Companion can also be provisioned from its USB terminal or TCP port 5002:
 
@@ -501,9 +501,9 @@ isolation, not cryptographic security. Multiple LoRa/ESP-NOW gateways covering
 the same nodes can temporarily amplify duplicates, even though seen-packet
 tracking prevents an individual bridge from immediately echoing a packet back.
 
-If the configured network remains unavailable for two minutes, the companion
-opens its setup AP so the credentials can be repaired. It continues retrying
-the saved network. WiFi modem sleep has its own persisted `wifi.powersave`
+Companions keep retrying an unavailable saved network. With WebConfig, a saved
+`set webui on` enables automatic recovery setup after two minutes. You can
+also start setup from the menu or USB. WiFi modem sleep has its own persisted `wifi.powersave`
 setting and is independent of the Companion device power-saving setting. The
 WiFi card in Companion WebConfig exposes `none`, `min`, and `max`. Fresh
 Cascade-profile builds select `min`; target-default builds select `none`.
@@ -794,30 +794,44 @@ above rather than assuming BLE and infrastructure WiFi are active together.
 ESP-NOW and
 infrastructure WiFi still must use the same fixed channel.
 
-ESP32 WiFi stations request 19.5 dBm transmit power with effective power saving
-set to `none`, or 11 dBm with `min` or `max`. This applies to Companions,
-standalone WebConfig and MQTT observers on every board. The driver enforces its
-radio limits. Builds can override these requests with `MQTT_WIFI_TX_POWER` and
-`MQTT_WIFI_POWER_SAVE_TX_POWER`, respectively. These settings affect WiFi only,
-not LoRa transmit power.
+WiFi starts off on a fresh installation. Use `set 2.4ghz on` and then `set wifi on` to enable it
+and `set wifi off` to keep it off across reboots. Repeater and Room Server
+also use `set webui on` to start the portal at boot. The Repeater's WebUI
+button enables WiFi when needed. On WiFi-only Companion builds, use the
+local serial recovery console at 115200 baud to run `set wifi on`.
 
-To choose a different WiFi transmit-power limit, use:
+On ESP32, the automatic TX limit is the SDK maximum on headless boards and
++2 dBm on screen-equipped boards. This limit covers station WiFi, setup APs,
+and ESP-NOW because they use the same radio. LoRa transmit power uses `set tx`.
+Primary ESP-NOW images can also use their existing `set tx` to request a
+lower ceiling in automatic mode. A saved `wifi.tx` overrides that ceiling.
 
 ```text
-set wifi.tx 15
 get wifi.tx
+set wifi.tx 15
+set wifi.tx max
 set wifi.tx auto
+get wifi.ota.tx
+set wifi.ota.tx normal
+set wifi.ota.tx auto
 ```
 
-Values from 2 to 21 dBm in 0.25 dBm steps are accepted. The setting is saved
-and remains in effect across reconnects, reboots and changes to `wifi.powersave`.
-`auto` restores the existing power-saving-based policy. The driver selects a
-supported level and applies device and regulatory limits; the reported driver
-limit is not a measurement of RF output. WiFi station, setup AP and ESP-NOW
-share the same radio and power limit. This does not change LoRa `set tx`.
-On builds using ESP-NOW as the primary mesh radio, a manual `wifi.tx` setting
-also overrides that radio's WiFi power; `auto` restores its normal `set tx`
-behavior.
+The settings accept 2 to 21 dBm in 0.25 dBm steps. The driver caps requests
+to its supported levels and reports its limit in `get wifi.tx`. For OTA,
+`auto` uses the maximum. Use `normal` to inherit `wifi.tx`, or set a
+specific limit for OTA. The normal limit resumes after `stop ota` or when a
+manifest download ends. The saved settings apply across reconnects, reboots,
+and changes to `wifi.powersave`.
+
+**Heltec V4 OLED:** Enabling WiFi reduces LoRa receive sensitivity. Weak LoRa
+packets can still be lost during sustained WiFi traffic at low TX settings. The shipping profile uses the supported SDK
+floor when you enable WiFi on screen-equipped ESP32 boards.
+
+On ESP32 and nRF52 Companions that support Bluetooth, `get bluetooth.tx`
+shows the configured power. `set bluetooth.tx auto` chooses the controller
+minimum on screen-equipped boards and the maximum on headless boards.
+`set bluetooth.tx <dBm>` saves a supported hardware step. Reboot to apply
+the new setting.
 
 ## Companion WiFi compatibility settings
 
@@ -1014,35 +1028,10 @@ describes broker/transport failures; use `get wifi.diag` for the station link.
 
 ### Per-board automatic WiFi transmit power
 
-ESP-IDF expresses the station's maximum transmit power in 0.25 dBm steps over
-2–20 dBm, and the driver floors a request to its own power table. Some ESP32-S3
-boards reach a practical WiFi ceiling well below the SDK maximum: a hotter PA
-lengthens association and produces 802.11 missing-ack (34) and timeout (39)
-disconnects.
-
-A build profile can cap the automatic setting with `WIFI_TX_POWER_DBM`. Boards
-that do not define it keep their existing automatic behavior. The Meshnology W12
-profile sets an automatic maximum of 13 dBm for every W12 target:
-
-```ini
-[meshnology_w12]
-build_flags =
-  ...
-  -D WIFI_TX_POWER_DBM=13
-```
-
-The default is applied on station joins and power-save changes. An explicit
-`set wifi.tx` setting takes precedence, including a value above 13 dBm;
-`set wifi.tx auto` restores the board default. The SDK may quantize the
-requested value; use `get wifi.tx` to see the saved preference and driver limit.
-With USB debugging enabled, WebConfig also reports the driver limit:
-
-```text
-WiFi TX limit: 13.00 dBm (automatic profile cap 13 dBm)
-```
-
-A lower reported value can mean the driver floored the request or that WiFi
-power saving selected a lower value.
+The W12 uses the screen-equipped ESP32 WiFi default. Set a different
+limit with `set wifi.tx <dBm>` if your installation needs it. On this board,
+higher power has previously lengthened association and produced missing-ACK
+and timeout disconnects.
 
 The W12 allows 60 seconds for a saved WiFi connection before falling back to
 setup mode. Its MQTT observer also preserves at least 60 seconds from each

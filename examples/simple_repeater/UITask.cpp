@@ -276,6 +276,7 @@ void drawT096Radio2Details(DisplayDriver& display, int mode_y, int cross_y) {
 #endif
 #if defined(WITH_WEBCONFIG) && defined(PIN_USER_BTN) && defined(MESHCORE_HAS_REAL_DISPLAY)
 #define REPEATER_WIFI_SETUP_BUTTON
+#include <helpers/esp32/ManualWiFiSetupPolicy.h>
 #endif
 
 
@@ -1077,13 +1078,23 @@ void UITask::loop() {
   // above before starting Wi-Fi, then repaint with the QR or the error.
   if (_wifi_setup_start != WiFiPage::Hidden && !morse_timing) {
     if (!_powering_off_at && !WebConfigServer::isRebootPending()) {
-      mesh::usbConsolePort().println("Wi-Fi Setup: starting");
-      the_mesh.startWebConfig(true, _wifi_setup_reply,
-          _wifi_setup_start == WiFiPage::Open ? SetupWiFiAccess::Open : SetupWiFiAccess::Protected);
-      mesh::usbConsolePort().printf("Wi-Fi Setup: %s\r\n", _wifi_setup_reply);
+      const auto permission = mesh::wifi::prepareManualSetup(
+          _wifi_setup_reply, sizeof(_wifi_setup_reply), millis());
+      if (permission == mesh::wifi::ManualSetupPermission::Ready) {
+        mesh::usbConsolePort().println("Wi-Fi Setup: starting");
+        the_mesh.startWebConfig(true, _wifi_setup_reply,
+            _wifi_setup_start == WiFiPage::Open ? SetupWiFiAccess::Open : SetupWiFiAccess::Protected);
+        mesh::usbConsolePort().printf("Wi-Fi Setup: %s\r\n", _wifi_setup_reply);
+      }
+      if (permission == mesh::wifi::ManualSetupPermission::Pending) {
+        _next_refresh = millis() + 1000;
+      } else {
+        _wifi_setup_start = WiFiPage::Hidden;
+      }
+    } else {
+      _wifi_setup_start = WiFiPage::Hidden;
     }
-    _wifi_setup_start = WiFiPage::Hidden;
-    _next_refresh = millis();
+    if (_wifi_setup_start == WiFiPage::Hidden) _next_refresh = millis();
   }
 #endif
 

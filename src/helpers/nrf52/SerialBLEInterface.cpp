@@ -1,3 +1,4 @@
+#include "../BluetoothTxPower.h"
 #include "SerialBLEInterface.h"
 #include "../BluetoothMac.h"
 #include "../CompanionFrameQueue.h"
@@ -815,7 +816,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   _begin_attempted = true;
   _begin_failure[0] = 0;
   instance = this;
-  meshBleTrace(0xf000, 0xffff, NRF_POWER->RESETREAS, BLE_TX_POWER);
+  meshBleTrace(0xf000, 0xffff, NRF_POWER->RESETREAS, mesh::bletx::configured(mesh::bletx::preference()));
   _successfulConnectionPending.store(false, std::memory_order_release);
   _successfulConnectionStarted.store(0, std::memory_order_relaxed);
   _companionDataSeen.store(false, std::memory_order_release);
@@ -924,7 +925,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
     BLE_DEBUG_PRINTLN("Failed to set PPCP: %lu", err_code);
   }
   
-  Bluefruit.setTxPower(BLE_TX_POWER);
+  Bluefruit.setTxPower(mesh::bletx::configured(mesh::bletx::preference()));
   Bluefruit.setName(dev_name);
   memcpy(_active_name, dev_name, strlen(dev_name) + 1);
 

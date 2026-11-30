@@ -35,6 +35,8 @@ HARNESS = r'''
 #include <cstdio>
 #include <cstring>
 #include <helpers/BluetoothMac.h>
+#define NRF52_PLATFORM 1
+#include <helpers/BluetoothTxPower.h>
 #include <helpers/BleMotaProtocol.h>
 #include <helpers/nrf52/SecuritySessionTimer.h>
 #include <helpers/nrf52/BleDebugTrace.h>
@@ -60,7 +62,7 @@ HARNESS = r'''
 #define BLE_DEBUG_PRINTLN(...) do {} while (0)
 constexpr int BANDWIDTH_MAX = 3, NRF_SUCCESS = 0, ERROR_NONE = 0;
 constexpr int NRF_ERROR_INVALID_STATE = 8;
-constexpr int BLE_GAP_ADDR_TYPE_RANDOM_STATIC = 1, BLE_TX_POWER = 4;
+constexpr int BLE_GAP_ADDR_TYPE_RANDOM_STATIC = 1;
 constexpr int BLE_MIN_CONN_INTERVAL = 12, BLE_MAX_CONN_INTERVAL = 24;
 constexpr int BLE_SLAVE_LATENCY = 4, BLE_CONN_SUP_TIMEOUT = 200;
 constexpr int SECMODE_ENC_WITH_MITM = 1, SECMODE_NO_ACCESS = 0;

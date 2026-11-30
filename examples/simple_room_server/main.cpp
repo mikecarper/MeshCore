@@ -24,6 +24,10 @@
 #include <helpers/UsbLoggingClientActivity.h>
 #include <helpers/HostKiss.h>
 #include <helpers/MorseLoopPolicy.h>
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+#include <helpers/esp32/Esp32RxQuietWindow.h>
+#endif
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/EmergencyPowerRuntime.h>
 #if MESH_PACKET_LOGGING
@@ -374,6 +378,10 @@ void setup() {
   mesh::endEsp32BootFileInventory();
 #endif
   board.onBootComplete();
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  mesh::rxquiet::begin();
+#endif
 }
 
 static bool usbLoggingRecoverySafe(void*) {
@@ -393,6 +401,13 @@ static bool usbLoggingRecoverySafe(void*) {
 }
 
 void loop() {
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  if (mesh::rxquiet::service(radio_driver,
+          !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
+          && !mesh::morseTimingActive(&radio_driver)
+          && !board.isOTAUpdateRunning() && !board.isRadioTestActive())) return;
+#endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.
   if (radio_driver.serviceAGCMaintenanceFastLane()) return;

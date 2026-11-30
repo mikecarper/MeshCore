@@ -36,13 +36,12 @@ class MQTTAccessPointOwnershipTest(unittest.TestCase):
         policy = (ROOT / "src/helpers/esp32/WiFiRadioPolicy.h").read_text(encoding="ascii")
         guard = method(policy, "inline bool stationMutationAllowed(")
         power = (ROOT / "src/helpers/esp32/WiFiStationPower.h").read_text(encoding="ascii")
-        # The separate TX-preference store is exercised by its own suite;
-        # this ownership fixture models its default automatic policy.
-        power_methods = "inline esp_err_t applyRequestedStationTxPower(int8_t p) { return esp_wifi_set_max_tx_power(p); }\n" + "\n".join(method(power, signature) for signature in (
-            "inline wifi_power_t stationTransmitPower(",
-            "inline int8_t stationPowerSaveTxPower(",
-            "inline esp_err_t applyStationPowerSave(",
-        ))
+        # The TX-policy suite owns preferences and driver readback. This
+        # fixture observes whether the MQTT owner applies the policy at all.
+        power_methods = (
+            "inline esp_err_t applyStationTxPower() { return esp_wifi_set_max_tx_power(84); }\n"
+            + method(power, "inline esp_err_t applyStationPowerSave(")
+        )
         return (fixture.replace("@STATION_GUARD@", guard)
                 .replace("@STATION_POWER@", power_methods)
                 .replace("@INITIALIZE@", initialize).replace("@WAIT@", wait)

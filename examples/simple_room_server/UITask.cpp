@@ -7,6 +7,9 @@
 #include <helpers/ui/WiFiSetupQrDisplay.h>
 #include <helpers/ui/RadioProfileDisplayPage.h>
 #include <helpers/ui/RadioProfileSystemStatus.h>
+#ifdef ROOM_WIFI_SETUP_BUTTON
+#include <helpers/esp32/ManualWiFiSetupPolicy.h>
+#endif
 #include <RadioProfiles.h>
 #include "MyMesh.h"
 
@@ -711,8 +714,11 @@ void UITask::loop() {
 
 #ifdef ROOM_WIFI_SETUP_BUTTON
   if (_wifi_start_requested && !morse_timing) {
-    _wifi_start_requested = false;
-    the_mesh.startWebConfig(true, _wifi_reply, _wifi_choice);
+    const auto permission = mesh::wifi::prepareManualSetup(
+        _wifi_reply, sizeof(_wifi_reply), millis());
+    if (permission == mesh::wifi::ManualSetupPermission::Ready)
+      the_mesh.startWebConfig(true, _wifi_reply, _wifi_choice);
+    _wifi_start_requested = permission == mesh::wifi::ManualSetupPermission::Pending;
     _next_refresh = 0;
   }
 #endif

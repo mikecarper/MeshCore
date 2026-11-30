@@ -327,6 +327,32 @@ window.addEventListener("load",function(){
                                  ("dirty", "90")):
             self.assertIn('data-test-rotation-%s="%s"' % (attribute, value), dom)
 
+    def test_v4_oled_wifi_warning_is_gated_in_setup_and_wifi_tab(self):
+        status, config = self.setup_values()
+        for capability, expected in ((524288, "true"), (0, "false")):
+            with self.subTest(capability=capability):
+                status["capabilities"] = capability
+                prelude = r'''<script>
+window.fetch=function(path){
+  var data=path==="/api/status"?%s:%s;
+  return Promise.resolve({ok:true,json:function(){return Promise.resolve(data)}});
+};
+window.addEventListener("load",function(){
+  setTimeout(function(){
+    var body=document.body;
+    ["wz1","t-wifi"].forEach(function(id){
+      var warning=document.querySelector("#"+id+" .note.warning");
+      body.setAttribute("data-test-warning-"+id,
+        warning.textContent.indexOf("Reduced LoRa sensitivity.")>=0
+        && !warning.classList.contains("hide"));
+    });
+  },400);
+});
+</script>''' % (json.dumps(status), json.dumps(config))
+                dom = self.run_page(prelude)
+                for panel in ("wz1", "t-wifi"):
+                    self.assertIn(f'data-test-warning-{panel}="{expected}"', dom)
+
     def setup_values(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         try:

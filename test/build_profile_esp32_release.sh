@@ -516,7 +516,7 @@ for env_name in (
     "MeshTracker_X1_companion_radio_usb",
     "ThinkNode_M3_companion_radio_usb",
 ):
-    require(env_name, "build_flags", "BLE_TX_POWER=0")
+    reject(env_name, "build_flags", "BLE_TX_POWER=")
 
 require("WioTrackerL1_companion_radio_usb", "build_flags", "UI_NO_HIBERNATE")
 require("WioTrackerL1_companion_radio_ble", "build_flags", "WIO_L1_DISPLAY_UNIFIED=1")

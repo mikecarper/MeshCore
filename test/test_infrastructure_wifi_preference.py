@@ -43,8 +43,8 @@ HARNESS = r'''
 using namespace mesh::wifi;
 void reboot(){infrastructureWiFiPreferenceState()=InfrastructureWiFiPreference{};}
 int main(){
-  // Only an absent setting has the compatibility default On.
-  assert(loadInfrastructureWiFiPreference()&&infrastructureWiFiEnabled());
+  // A fresh installation waits for an explicit WiFi enable.
+  assert(loadInfrastructureWiFiPreference()&&!infrastructureWiFiEnabled());
   Preferences::values["ssid"]={PT_STR,42};
   assert(saveInfrastructureWiFiEnabled(false));
   assert(!infrastructureWiFiEnabled());

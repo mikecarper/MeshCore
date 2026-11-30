@@ -1369,6 +1369,10 @@ bool DataStore::loadPrefsInt(const char *filename,
     }
     loaded_prefs.usb_logging_always = success
         && pad[0] == CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON;
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+    loaded_prefs.bluetooth_tx = success
+        && pad[2] == CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER ? pad[1] : 0;
+#endif
 #else
     auto readField = [&file, &success](void* dest, size_t size) -> bool {
       if (!success
@@ -1389,6 +1393,10 @@ bool DataStore::loadPrefsInt(const char *filename,
     readField(pad, 4);                                                                      // 36
     loaded_prefs.usb_logging_always = success
         && pad[0] == CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON;
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+    loaded_prefs.bluetooth_tx = success
+        && pad[2] == CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER ? pad[1] : 0;
+#endif
     readField(&loaded_lat, sizeof(loaded_lat));                                             // 40
     readField(&loaded_lon, sizeof(loaded_lon));                                             // 48
     readField(&loaded_prefs.freq, sizeof(loaded_prefs.freq));                               // 56
@@ -1620,8 +1628,12 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
     // nRF52 retains streaming writes and its existing small stack footprint.
     // The table is the same validated wire order used by the scalar emitter.
     using namespace mesh::companion_prefs;
-    const uint8_t pad[4] = {uint8_t(_prefs.usb_logging_always == 1
+    uint8_t pad[4] = {uint8_t(_prefs.usb_logging_always == 1
         ? CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON : 0), 0, 0, 0};
+#if defined(BLE_PIN_CODE)
+    pad[1] = _prefs.bluetooth_tx;
+    if (pad[1]) pad[2] = CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER;
+#endif
     bool success = true;
     for (const PrefField& field : PREF_FIELDS) {
       if (!success) break;
@@ -1656,6 +1668,10 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
     memset(pad, 0, sizeof(pad));
     pad[0] = _prefs.usb_logging_always == 1
         ? CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON : 0;
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+    pad[1] = _prefs.bluetooth_tx;
+    if (pad[1]) pad[2] = CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER;
+#endif
 
     bool success = writeField((uint8_t *)&_prefs.airtime_factor, sizeof(float)); // 0
     success = success && writeField((uint8_t *)_prefs.node_name, sizeof(_prefs.node_name)); // 4

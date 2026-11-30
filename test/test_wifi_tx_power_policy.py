@@ -86,15 +86,15 @@ class WiFiTxPowerPolicyTest(unittest.TestCase):
 
     def test_w12_join_uses_saved_manual_or_automatic_preference(self):
         policy = (ROOT / "src/helpers/esp32/WiFiStationPolicy.h").read_text()
-        self.assertIn("#if defined(WIFI_TX_POWER_DBM)", policy)
         self.assertIn("const esp_err_t tx_result = applyStationTxPower();", policy)
         self.assertIn("tx_result != ESP_ERR_WIFI_NOT_STARTED", policy)
         self.assertIn("tx_result != ESP_ERR_WIFI_NOT_INIT", policy)
 
-    def test_board_defaults_are_scoped_to_w12(self):
+    def test_w12_uses_the_screen_default(self):
         w12 = (ROOT / "variants/meshnology_w12/platformio.ini").read_text()
         base = w12.split("[meshnology_w12]", 1)[1].split("\n[", 1)[0]
-        self.assertIn("-D WIFI_TX_POWER_DBM=13", base)
+        self.assertNotIn("WIFI_TX_POWER_DBM", base)
+        self.assertIn("-D DISPLAY_CLASS=SSD1306Display", w12)
         self.assertIn("-D WEBCONFIG_WIFI_DEFAULT_CONNECT_TIMEOUT_MS=60000", base)
         for path in (ROOT / "variants").glob("*/platformio.ini"):
             if path.parent.name != "meshnology_w12":

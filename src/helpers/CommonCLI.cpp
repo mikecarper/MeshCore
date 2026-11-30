@@ -42,6 +42,10 @@
 #include "BootSlot.h"
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/esp32/PowerTestControls.h>
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+#include <helpers/esp32/Esp32RxQuietWindow.h>
+#endif
 #endif
 #include <helpers/ui/DisplayPowerSettings.h>
 #if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED && defined(DISPLAY_CLASS)
@@ -3804,6 +3808,10 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     if (mesh::cli::deferForRadioMaintenance(maintenance_radio
             && maintenance_radio->isAGCMaintenancePending(), command, reply, 160)) return;
 #endif
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+    if (mesh::rxquiet::handleCommand(command, reply, 160)) return;
+#endif
 #if MESH_RXPS_PULSE_LAB
     if(sender_timestamp==0 && mesh::handleRxpsPulseLabCommand(_callbacks->getProfileRadio(),command,reply,157)) return;
 #endif
@@ -4769,11 +4777,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
   if (mesh::handleUsbDataLockCommand(command, reply, 160)) return;
   const char* config = &command[4];
 #if defined(ESP_PLATFORM)
-  if (strncmp(config, "wifi.tx", 7) == 0 &&
-      (config[7] == '\0' || config[7] == ' ' || config[7] == '\t')) {
-    mesh::wifi::handleTxPowerSet(config + 7, reply, 160);
-    return;
-  }
+  if (mesh::wifi::handleTxPowerCommand(command, reply, 160)) return;
 #endif
 #if defined(RAK_4631)
   if (mesh::peripherals::handleCommand(_prefs->peripherals_shared, command,
@@ -6444,10 +6448,7 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   if (mesh::handleUsbModeCommand(command, reply, 160, Serial)) return;
   const char* config = &command[4];
 #if defined(ESP_PLATFORM)
-  if (strcmp(config, "wifi.tx") == 0) {
-    mesh::wifi::formatTxPowerStatus(reply, 160);
-    return;
-  }
+  if (mesh::wifi::handleTxPowerCommand(command, reply, 160)) return;
   if (strcmp(config, "wifi.diag") == 0) {
     mesh::wifi::formatStationDiagnostics(reply, 160);
     return;

@@ -1,0 +1,43 @@
+#pragma once
+
+#include "Radio24GHzProfile.h"
+#include <stddef.h>
+#include <stdint.h>
+
+namespace mesh { namespace bletx {
+
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if defined(NRF52832_XXAA)
+static constexpr int8_t levels[] = {-40, -20, -16, -12, -8, -4, 0, 3, 4};
+#elif defined(NRF52_PLATFORM)
+static constexpr int8_t levels[] = {-40, -20, -16, -12, -8, -4, 0, 2, 3, 4, 5, 6, 7, 8};
+#elif defined(CONFIG_IDF_TARGET_ESP32)
+static constexpr int8_t levels[] = {-12, -9, -6, -3, 0, 3, 6, 9};
+#else
+static constexpr int8_t levels[] = {-24, -21, -18, -15, -12, -9, -6, -3,
+                                    0, 3, 6, 9, 12, 15, 18, 20};
+#endif
+static constexpr size_t levelCount = sizeof(levels) / sizeof(levels[0]);
+
+inline bool valid(int dbm) {
+  for (int8_t level : levels) if (level == dbm) return true;
+  return false;
+}
+
+inline int8_t configured(uint8_t encoded) {
+  const int saved = int(encoded) - 64;
+  if (encoded && valid(saved)) return static_cast<int8_t>(saved);
+#if defined(BLE_TX_POWER)
+  return BLE_TX_POWER;
+#else
+  return radio24::screenPresent() ? levels[0] : levels[levelCount - 1];
+#endif
+}
+
+inline uint8_t& preference() {
+  static uint8_t encoded = 0;
+  return encoded;
+}
+#endif
+
+}} // namespace mesh::bletx

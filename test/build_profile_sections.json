@@ -2,7 +2,7 @@
   "schema": 1,
   "baseline_commit": "8803974f4a86905cc11d50f20435a8f698011b91",
   "original_lines": 2366,
-  "original_sha256": "5cdaf8077f156dde75ab8b54ce72a4087646eea40b2b32e7057f5e98aa94997c",
+  "original_sha256": "b388791c0bca5888b453b347126676eeaa16d4636d97c2a9a6817f92ac21d752",
   "suites": [
     "esp32-release",
     "companion-transport",
@@ -61,7 +61,7 @@
       "kind": "function",
       "start_line": 135,
       "end_line": 557,
-      "sha256": "3f1d8073eeb2d203101d7ec38d58c410599d2ecc25e9a68431c26048ef99d49b"
+      "sha256": "072b9e886cbe68ef593f569d3a3cb0da97d263d1128d833e95e6c8d076ef20a5"
     },
     {
       "id": "metadata",

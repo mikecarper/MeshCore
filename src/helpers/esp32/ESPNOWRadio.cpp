@@ -251,11 +251,17 @@ uint32_t ESPNOWRadio::getRngSeed() {
 }
 
 bool ESPNOWRadio::setTxPower(int8_t dbm) {
-  if (mesh::wifi::applyRequestedStationTxPower(dbm * 4) != ESP_OK) return false;
-  tx_power_dbm_ = dbm;
 #if defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW
+  const int8_t previous = mesh::wifi::primaryEspNowAutomaticTxPower().load();
   mesh::wifi::setPrimaryEspNowAutomaticTxPower(dbm * 4);
 #endif
+  if (mesh::wifi::applyStationTxPower() != ESP_OK) {
+#if defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW
+    mesh::wifi::setPrimaryEspNowAutomaticTxPower(previous);
+#endif
+    return false;
+  }
+  tx_power_dbm_ = dbm;
   return true;
 }
 

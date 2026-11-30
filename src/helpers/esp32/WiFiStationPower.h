@@ -5,6 +5,7 @@
 #include <esp_wifi.h>
 #include <nvs.h>
 #include "WiFiTxPowerPolicy.h"
+#include "../Radio24GHzProfile.h"
 
 namespace mesh {
 namespace wifi {
@@ -15,6 +16,14 @@ namespace wifi {
 static constexpr uint8_t kWifiTxPowerAuto = 0;
 static constexpr uint8_t kWifiTxPowerMin = 8;
 static constexpr uint8_t kWifiTxPowerMax = 84;
+static constexpr uint8_t kOtaUseNormalPower = 1;
+
+enum WiFiOtaPowerOwner : uint8_t { OtaServerPower = 1, OtaDownloadPower = 2 };
+
+inline std::atomic<uint8_t>& wifiOtaPowerOwners() {
+  static std::atomic<uint8_t> owners{0};
+  return owners;
+}
 
 inline bool validStationTxPower(uint8_t value) {
   return value == kWifiTxPowerAuto || (value >= kWifiTxPowerMin && value <= kWifiTxPowerMax);
@@ -22,27 +31,28 @@ inline bool validStationTxPower(uint8_t value) {
 
 // This separate namespace works for canonical Wi-Fi, older MQTT credentials,
 // setup APs and ESP-NOW without altering their existing serialized formats.
-inline bool readStationTxPower(uint8_t& value) {
+inline bool readStationTxPower(uint8_t& value, bool ota = false) {
   nvs_handle_t handle;
   const esp_err_t open = nvs_open("mesh-wifi-tx", NVS_READONLY, &handle);
   if (open == ESP_ERR_NVS_NOT_FOUND) { value = kWifiTxPowerAuto; return true; }
   if (open != ESP_OK) return false;
   uint8_t saved = kWifiTxPowerAuto;
-  const esp_err_t read = nvs_get_u8(handle, "power", &saved);
+  const esp_err_t read = nvs_get_u8(handle, ota ? "ota-power" : "power", &saved);
   nvs_close(handle);
   if (read != ESP_OK && read != ESP_ERR_NVS_NOT_FOUND) return false;
-  if (!validStationTxPower(saved)) return false;
+  if (!validStationTxPower(saved) && !(ota && saved == kOtaUseNormalPower)) return false;
   value = saved;
   return true;
 }
 
-inline bool saveStationTxPower(uint8_t value) {
-  if (!validStationTxPower(value)) return false;
+inline bool saveStationTxPower(uint8_t value, bool ota = false) {
+  if (!validStationTxPower(value) && !(ota && value == kOtaUseNormalPower)) return false;
+  const char* key = ota ? "ota-power" : "power";
   nvs_handle_t handle;
   if (nvs_open("mesh-wifi-tx", NVS_READWRITE, &handle) != ESP_OK) return false;
   uint8_t verify = 255;
-  const bool ok = nvs_set_u8(handle, "power", value) == ESP_OK
-      && nvs_commit(handle) == ESP_OK && nvs_get_u8(handle, "power", &verify) == ESP_OK && verify == value;
+  const bool ok = nvs_set_u8(handle, key, value) == ESP_OK
+      && nvs_commit(handle) == ESP_OK && nvs_get_u8(handle, key, &verify) == ESP_OK && verify == value;
   nvs_close(handle);
   return ok;
 }
@@ -58,87 +68,57 @@ inline void setPrimaryEspNowAutomaticTxPower(int8_t value) {
   primaryEspNowAutomaticTxPower().store(value);
 }
 
-// A saved manual setting is a radio-wide ceiling, including ESP-NOW. In auto
-// mode retain the requesting subsystem's existing power-selection policy.
-inline esp_err_t setStationTxPower(int8_t requested, bool verify) {
+inline esp_err_t setStationTxPower(int8_t requested) {
   const esp_err_t result = esp_wifi_set_max_tx_power(requested);
-  if (result != ESP_OK || !verify) return result;
+  if (result != ESP_OK) return result;
   int8_t applied = 0;
   if (esp_wifi_get_max_tx_power(&applied) != ESP_OK
       || !txCeilingSatisfied(applied, requested)) return ESP_ERR_INVALID_STATE;
   return ESP_OK;
 }
 
-inline esp_err_t applyRequestedStationTxPower(int8_t automatic_power) {
-  uint8_t saved = kWifiTxPowerAuto;
-  if (!readStationTxPower(saved)) return ESP_FAIL;
-  const int8_t requested = saved == kWifiTxPowerAuto ? automatic_power : static_cast<int8_t>(saved);
-  bool verify = saved != kWifiTxPowerAuto;
+inline int8_t boardStationTxPower() {
 #if defined(WIFI_TX_POWER_DBM)
-  verify = true;
-#endif
-  // The SDK can round down to a supported PHY power level. A readback above
-  // the request means neither a manual setting nor the board cap took effect.
-  return setStationTxPower(requested, verify);
-}
-
-// AP startup did not previously select station power in automatic mode. Only
-// apply a user override here so a fresh setup AP keeps its former defaults.
-inline esp_err_t applyManualStationTxPower() {
-  uint8_t saved = kWifiTxPowerAuto;
-  if (!readStationTxPower(saved)) return ESP_FAIL;
-  return saved == kWifiTxPowerAuto ? ESP_OK : setStationTxPower(static_cast<int8_t>(saved), true);
-}
-
-inline wifi_power_t stationTransmitPower(wifi_ps_type_t mode) {
-  if (mode != WIFI_PS_NONE) {
-#ifdef MQTT_WIFI_POWER_SAVE_TX_POWER
-    return MQTT_WIFI_POWER_SAVE_TX_POWER;
+  return configuredTxPowerUnits();
 #else
-    return WIFI_POWER_11dBm;
+  return radio24::screenPresent() ? kWifiTxPowerMin : kWifiTxPowerMax;
 #endif
+}
+
+inline int8_t automaticStationTxPower() {
+  // A primary ESP-NOW build still honors its saved radio-specific set tx.
+  const int8_t espnow = primaryEspNowAutomaticTxPower().load();
+  const int8_t board_power = boardStationTxPower();
+  return espnow >= kWifiTxPowerMin && espnow < board_power ? espnow : board_power;
+}
+
+inline esp_err_t applyStationTxPower() {
+  uint8_t saved = kWifiTxPowerAuto;
+  if (wifiOtaPowerOwners().load()) {
+    if (!readStationTxPower(saved, true)) return ESP_FAIL;
+    if (saved != kOtaUseNormalPower) {
+      return setStationTxPower(saved == kWifiTxPowerAuto ? kWifiTxPowerMax : saved);
+    }
   }
-#ifdef MQTT_WIFI_TX_POWER
-  return MQTT_WIFI_TX_POWER;
-#else
-  return WIFI_POWER_19_5dBm;
-#endif
+  if (!readStationTxPower(saved)) return ESP_FAIL;
+  if (saved != kWifiTxPowerAuto) return setStationTxPower(saved);
+
+  return setStationTxPower(automaticStationTxPower());
 }
 
-// The board profile is an automatic default. An explicit `wifi.tx` setting
-// remains authoritative, including when it is higher than the default.
-inline int8_t stationPowerSaveTxPower(wifi_ps_type_t mode) {
-  int8_t value = static_cast<int8_t>(stationTransmitPower(mode));
-#if defined(WIFI_TX_POWER_DBM)
-  const int8_t cap = configuredTxPowerUnits();
-  if (value > cap) value = cap;
-#endif
-  return value;
-}
-
-// Restore normal transmit power when modem sleep is disabled, including after
-// a live settings change or reconnect. The SDK enforces its radio limits.
 inline esp_err_t applyStationPowerSave(wifi_ps_type_t mode) {
   const esp_err_t result = esp_wifi_set_ps(mode);
-  if (result != ESP_OK) return result;
-#if defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW
-  const int8_t espnow = primaryEspNowAutomaticTxPower().load();
-  return applyRequestedStationTxPower(espnow >= 0 ? espnow : stationPowerSaveTxPower(mode));
-#else
-  return applyRequestedStationTxPower(stationPowerSaveTxPower(mode));
-#endif
+  return result == ESP_OK ? applyStationTxPower() : result;
 }
 
-// Apply a new preference without changing the current power-saving mode.
-// The caller can save it for later if the Wi-Fi driver has not started yet.
-inline esp_err_t applyStationTxPower() {
-  wifi_ps_type_t mode;
-  const esp_err_t result = esp_wifi_get_ps(&mode);
-  if (result != ESP_OK) return result;
-  const int8_t espnow = primaryEspNowAutomaticTxPower().load();
-  const int8_t fallback = espnow >= 0 ? espnow : stationPowerSaveTxPower(mode);
-  return applyRequestedStationTxPower(fallback);
+inline void setWiFiOtaPower(WiFiOtaPowerOwner owner, bool enabled) {
+  if (enabled) {
+    wifiOtaPowerOwners().fetch_or(owner);
+  } else if (wifiOtaPowerOwners().fetch_and(static_cast<uint8_t>(~owner)) & owner) {
+    // Restore the current preference if OTA borrowed an already running radio.
+    // Nothing needs writing when OTA shut down the radio it started.
+    (void)applyStationTxPower();
+  }
 }
 
-}  // namespace wifi
-}  // namespace mesh
+}} // namespace mesh::wifi

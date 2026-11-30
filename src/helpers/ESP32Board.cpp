@@ -403,10 +403,13 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
   struct WiFiOTAAttempt {
     ESP32Board* owner;
     ~WiFiOTAAttempt() {
-      if (!owner->ota_server || !lightweight_ota_server.isRunning())
+      if (!owner->ota_server || !lightweight_ota_server.isRunning()) {
+        mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, false);
         mesh::wireless::control().finishWiFiForOTA();
+      }
     }
   } attempt{this};
+  mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, true);
   inhibit_sleep = true;
 
   IPAddress ip;
@@ -432,6 +435,9 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
       return false;
     }
     ip = WiFi.softAPIP();
+  }
+  if (mesh::wifi::applyStationTxPower() != ESP_OK) {
+    MESH_DEBUG_PRINTLN("WiFi OTA: could not set the configured TX limit");
   }
 
   if (ota_server == nullptr) {
@@ -475,6 +481,7 @@ bool ESP32Board::stopOTAUpdate(char reply[]) {
     mesh::wifi::stopTemporaryAccessPointRadio(ota_started_radio);
     ota_started_radio = false;
     inhibit_sleep = false;
+    mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, false);
     mesh::wireless::control().finishWiFiForOTA();
     strcpy(reply, "OK - OTA not running");
     return true;
@@ -492,6 +499,7 @@ bool ESP32Board::stopOTAUpdate(char reply[]) {
   mesh::wifi::stopTemporaryAccessPointRadio(ota_started_radio);
   ota_started_radio = false;
   inhibit_sleep = false;
+  mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, false);
   mesh::wireless::control().finishWiFiForOTA();
   strcpy(reply, "OK - OTA stopped");
   MESH_DEBUG_PRINTLN("stopOTAUpdate: %s", reply);
@@ -526,10 +534,13 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
   struct WiFiOTAAttempt {
     ESP32Board* owner;
     ~WiFiOTAAttempt() {
-      if (!owner->ota_server || owner->ota_server->state() != LISTEN)
+      if (!owner->ota_server || owner->ota_server->state() != LISTEN) {
+        mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, false);
         mesh::wireless::control().finishWiFiForOTA();
+      }
     }
   } attempt{this};
+  mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, true);
   inhibit_sleep = true;   // prevent sleep during OTA
 
   // If the device is already on a WiFi network (e.g. an observer joined in STA
@@ -561,6 +572,9 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
       return false;
     }
     ip = WiFi.softAPIP();
+  }
+  if (mesh::wifi::applyStationTxPower() != ESP_OK) {
+    MESH_DEBUG_PRINTLN("WiFi OTA: could not set the configured TX limit");
   }
 
   const char* network = !use_ap ? "Use same WiFi/LAN"
@@ -644,6 +658,7 @@ bool ESP32Board::stopOTAUpdate(char reply[]) {
     mesh::wifi::stopTemporaryAccessPointRadio(ota_started_radio);
     ota_started_radio = false;
     inhibit_sleep = false;
+    mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, false);
     mesh::wireless::control().finishWiFiForOTA();
     strcpy(reply, "OK - OTA not running");
     return true;
@@ -661,6 +676,7 @@ bool ESP32Board::stopOTAUpdate(char reply[]) {
   mesh::wifi::stopTemporaryAccessPointRadio(ota_started_radio);
   ota_started_radio = false;
   inhibit_sleep = false;
+  mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, false);
   mesh::wireless::control().finishWiFiForOTA();
 
   strcpy(reply, "OK - OTA stopped");
@@ -717,6 +733,7 @@ bool ESP32Board::rotateOTAAccessPoint(void* context) {
 #include <ArduinoJson.h>
 #include <atomic>
 #include <helpers/esp32/SntpOperationCoordinator.h>
+#include <helpers/esp32/WiFiStationPower.h>
 #include <helpers/esp32/TlsClockValidity.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -1225,6 +1242,20 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
   if (WiFi.status() != WL_CONNECTED) {
     strcpy(reply, "ERR: WiFi not connected");
     return false;
+  }
+
+  struct DownloadPower {
+    bool active;
+    ~DownloadPower() {
+      if (active) mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaDownloadPower, false);
+    }
+  } download_power{!dry_run};
+  if (download_power.active) {
+    mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaDownloadPower, true);
+    if (mesh::wifi::applyStationTxPower() != ESP_OK) {
+      strcpy(reply, "ERR: WiFi OTA TX power could not be applied");
+      return false;
+    }
   }
 
   size_t bundle_len = 0;

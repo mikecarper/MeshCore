@@ -20,6 +20,10 @@
 #include <helpers/BootSlot.h>
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/esp32/PowerTestControls.h>
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+#include <helpers/esp32/Esp32RxQuietWindow.h>
+#endif
 #endif
 #include <helpers/LedSettings.h>
 #include <helpers/PeripheralOutputs.h>
@@ -73,6 +77,7 @@
 #include <helpers/CompanionChannelAlias.h>
 #include <helpers/FleetCommand.h>
 #include "CompanionBluetooth.h"
+#include <helpers/BluetoothTxPower.h>
 #include "CompanionWireless.h"
 #include "CompanionRetry.h"
 #if defined(MESH_SOAK_DIAGNOSTICS)
@@ -106,7 +111,7 @@
 #include <helpers/esp32/CompanionAdminPassword.h>
 #include <helpers/esp32/ManagementPassword.h>
 #endif
-#if defined(ESP32) && defined(WIFI_SSID)
+#if defined(ESP32_PLATFORM) && (defined(WIFI_SSID) || (defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW))
 #include <helpers/esp32/WiFiTxPowerCLI.h>
 #endif
 #include <helpers/UsbLoggingWatchdog.h>
@@ -3312,14 +3317,7 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.rx_ps_sleep_us = RX_POWERSAVING_DEFAULT_SLEEP_US;
   _prefs.powersaving_enabled = 1;
   _prefs.powersaving_policy_version = 0;
-  // Keep WiFi-only compatibility builds reachable when they have no other
-  // CLI transport. Full and Bluetooth/wired-capable Companions are opt-in.
-#if defined(WIFI_SSID) && !defined(BLE_PIN_CODE) && !defined(ENABLE_USB_INTERFACE) \
-    && !defined(SERIAL_RX) && !defined(ETHERNET_ENABLED)
-  _prefs.wifi_enabled = 1;
-#else
   _prefs.wifi_enabled = 0;
-#endif
   memset(_prefs.bluetooth_name, 0, sizeof(_prefs.bluetooth_name));
   _prefs.bluetooth_enabled = 1;
   _prefs.usb_debug_enabled = 0;
@@ -4562,6 +4560,40 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   while (*command == ' ') command++;
   if (mesh::cli::deferForRadioMaintenance(_radio && _radio->isAGCMaintenancePending(),
           command, reply, reply_size)) return true;
+#if defined(ESP32_PLATFORM) && (defined(WIFI_SSID) || (defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW))
+  if (mesh::wifi::handleTxPowerCommand(command, reply, reply_size)) return true;
+#endif
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+  if (strcmp(command, "get bluetooth.tx") == 0 || strcmp(command, "get ble.tx") == 0) {
+    snprintf(reply, reply_size, "> %s%d dBm",
+             _prefs.bluetooth_tx ? "" : "auto, ", mesh::bletx::configured(_prefs.bluetooth_tx));
+    return true;
+  }
+  const char* ble_power = nullptr;
+  if (strncmp(command, "set bluetooth.tx ", 17) == 0) ble_power = command + 17;
+  if (strncmp(command, "set ble.tx ", 11) == 0) ble_power = command + 11;
+  if (ble_power) {
+    while (*ble_power == ' ' || *ble_power == '\t') ++ble_power;
+    uint8_t encoded = 0;
+    if (strcmp(ble_power, "auto") != 0) {
+      char* end = nullptr;
+      const long dbm = strtol(ble_power, &end, 10);
+      if (end == ble_power || *end || dbm < -40 || dbm > 20 || !mesh::bletx::valid(dbm)) {
+        snprintf(reply, reply_size, "Error: use auto or a supported Bluetooth TX step (%d..%d dBm)",
+                 mesh::bletx::levels[0], mesh::bletx::levels[mesh::bletx::levelCount - 1]);
+        return true;
+      }
+      encoded = static_cast<uint8_t>(dbm + 64);
+    }
+    if (!savePreference(_prefs.bluetooth_tx, encoded)) {
+      snprintf(reply, reply_size, "Error: Bluetooth TX power could not be saved");
+      return true;
+    }
+    mesh::bletx::preference() = encoded;
+    snprintf(reply, reply_size, "OK - saved; restart Bluetooth or reboot to apply");
+    return true;
+  }
+#endif
 #if MESH_CUSTOM_PERIPHERALS
   if (mesh::expander::handleCommand(command, reply, reply_size)) return true;
   if (mesh::peripherals::handleCommand(command, reply, reply_size)) return true;
@@ -5616,7 +5648,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 
   if (strcmp(command, "get webui") == 0) {
     return WebConfigServer::formatWebUIStatus(reply, reply_size,
-        WebConfigServer::loadEnabled(true), _webconfig);
+        WebConfigServer::loadEnabled(hasCompanionWiFiCredentials()), _webconfig);
   }
 
   if (strcmp(command, "set webui on") == 0
@@ -5670,19 +5702,6 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     return true;
   }
 #endif
-
-  if (strcmp(command, "get wifi.tx") == 0) {
-    mesh::wifi::formatTxPowerStatus(reply, reply_size);
-    return true;
-  }
-
-  if (strcmp(command, "set wifi.tx") == 0
-      || strncmp(command, "set wifi.tx ", 12) == 0) {
-    const char* value = command + 11;
-    while (*value == ' ') value++;
-    mesh::wifi::handleTxPowerSet(value, reply, reply_size);
-    return true;
-  }
 
   if (strcmp(command, "get wifi.powersave") == 0) {
     formatWiFiPowerSaving(reply, reply_size);
@@ -6179,7 +6198,7 @@ bool MyMesh::startWebConfig(bool force_ap, char* reply, SetupWiFiAccess access) 
       return _webconfig->requestStart(true, reply, access);
     }
     return WebConfigServer::formatWebUIStatus(reply, 160,
-        WebConfigServer::loadEnabled(true), _webconfig);
+        WebConfigServer::loadEnabled(hasCompanionWiFiCredentials()), _webconfig);
   }
   if (force_ap) {
 #ifdef WITH_MQTT_BRIDGE
@@ -6371,11 +6390,10 @@ void MyMesh::execCommand(char* cmd, char* reply) {
     return;
   }
 #endif
+#if defined(ESP32_PLATFORM) && (defined(WIFI_SSID) || (defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW))
+  if (mesh::wifi::handleTxPowerCommand(cmd, reply, 160)) return;
+#endif
 #if defined(ESP32) && defined(WIFI_SSID)
-  if (cmd && strcmp(cmd, "get wifi.tx") == 0) {
-    mesh::wifi::formatTxPowerStatus(reply, 160);
-    return;
-  }
   if (cmd && strcmp(cmd, "get wifi.powersave") == 0) {
     formatWiFiPowerSaving(reply, 160);
     return;
@@ -6516,10 +6534,6 @@ void MyMesh::execCommand(char* cmd, char* reply) {
     return;
   }
 #if defined(ESP32) && defined(WIFI_SSID)
-  if (strcmp(key, "wifi.tx") == 0) {
-    mesh::wifi::handleTxPowerSet(value, reply, 160);
-    return;
-  }
   if (strcmp(key, "wifi.powersave") == 0) {
     applyAndSaveWiFiPowerSaving(value, reply, 160);
     return;
@@ -11683,10 +11697,6 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
     applyAndSavePowerSaving(command + 12, reply);
     terminalOutput().printf("  -> %s\r\n", reply);
 #if defined(ESP32) && defined(WIFI_SSID)
-  } else if (strcmp(command, "get wifi.tx") == 0) {
-    char reply[160];
-    mesh::wifi::formatTxPowerStatus(reply, sizeof(reply));
-    terminalOutput().printf("  -> %s\r\n", reply);
   } else if (strcmp(command, "get wifi.powersave") == 0) {
     char reply[160];
     formatWiFiPowerSaving(reply, sizeof(reply));
@@ -11724,14 +11734,6 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
       applyAndSavePowerSaving(config + 12, reply);
       terminalOutput().printf("  -> %s\r\n", reply);
 #if defined(ESP32) && defined(WIFI_SSID)
-    } else if (strncmp(config, "wifi.tx", 7) == 0
-               && (config[7] == 0 || config[7] == ' '
-                   || config[7] == '\t')) {
-      const char* value = config + 7;
-      while (*value == ' ' || *value == '\t') value++;
-      char reply[160];
-      mesh::wifi::handleTxPowerSet(value, reply, sizeof(reply));
-      terminalOutput().printf("  -> %s\r\n", reply);
     } else if (strncmp(config, "wifi.powersave", 14) == 0
                && (config[14] == 0 || config[14] == ' '
                    || config[14] == '\t')) {
@@ -12232,6 +12234,10 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp,
 
   if (mesh::cli::deferForRadioMaintenance(_radio && _radio->isAGCMaintenancePending(),
           command, reply, reply_capacity)) return true;
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  if (mesh::rxquiet::handleCommand(command, reply, reply_capacity)) return true;
+#endif
 #if COMPANION_FEATURE_DIRECT_OTA_ADMIN
   if (handleDirectOtaCommand(command, sender_timestamp, reply, reply_capacity)) return true;
 #endif

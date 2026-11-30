@@ -35,7 +35,8 @@ int esp_wifi_get_ps(wifi_ps_type_t* mode) {
   return ESP_OK;
 }
 '''
-    return tx_power_policy() + sdk + source[source.index("namespace mesh {"):]
+    profile = (ROOT / "src/helpers/Radio24GHzProfile.h").read_text()
+    return tx_power_policy() + profile + sdk + source[source.index("namespace mesh {"):]
 
 
 def tx_power_policy():
@@ -76,48 +77,21 @@ int esp_wifi_get_max_tx_power(int8_t* out) { *out = applied_tx; return ESP_OK; }
 ''' + power_policy() + r'''
 int main() {
   using mesh::wifi::applyStationPowerSave;
-  using mesh::wifi::stationPowerSaveTxPower;
-#ifdef TEST_TX_CEILING
-  // esp_wifi_set_max_tx_power() replaces the ceiling, so a profile cap of
-  // WIFI_TX_POWER_DBM must survive every modem-sleep write.
-  {
-    const int normal=78, saving=44;
-    const int expected_normal=normal < TX_CEILING_UNITS ? normal : TX_CEILING_UNITS;
-    const int expected_saving=saving < TX_CEILING_UNITS ? saving : TX_CEILING_UNITS;
-    assert(applyStationPowerSave(WIFI_PS_NONE)==ESP_OK);
-    assert(applied_tx==expected_normal);
-    assert(applyStationPowerSave(WIFI_PS_MIN_MODEM)==ESP_OK);
-    assert(applied_tx==expected_saving);
-    assert(stationPowerSaveTxPower(WIFI_PS_NONE)==expected_normal);
-
-    // A driver that floors the request to its own table still satisfies the cap.
-    mapped_readback=true;
-    assert(applyStationPowerSave(WIFI_PS_NONE)==ESP_OK);
-    assert(applied_tx==(expected_normal==52 ? 52 : 72));
-    mapped_readback=false;
-
-    // If the driver silently ignores the write, the read-back reports it.
-    const int writes_before=tx_writes;
-    applied_tx=84;
-    driver_ignores_write=true;
-    assert(applyStationPowerSave(WIFI_PS_NONE)==ESP_ERR_INVALID_STATE);
-    assert(tx_writes==writes_before+1);  // the write was attempted, not skipped
-    driver_ignores_write=false;
-    return 0;
-  }
-#endif
-#ifdef TEST_OVERRIDES
-  const int normal=68, saving=34;
-#else
-  const int normal=78, saving=44;
-#endif
-  // Restoring NONE must undo a prior low-power cap, including repeated joins.
+  const int normal = mesh::wifi::boardStationTxPower();
   for (auto mode : {WIFI_PS_NONE, WIFI_PS_MIN_MODEM, WIFI_PS_MAX_MODEM,
                     WIFI_PS_NONE, WIFI_PS_NONE}) {
     assert(applyStationPowerSave(mode)==ESP_OK);
     assert(applied_ps==mode);
-    assert(applied_tx==(mode==WIFI_PS_NONE ? normal : saving));
+    assert(applied_tx==normal);
   }
+  mapped_readback=true;
+  assert(applyStationPowerSave(WIFI_PS_NONE)==ESP_OK);
+  assert(mesh::wifi::txCeilingSatisfied(applied_tx, normal));
+  mapped_readback=false;
+  applied_tx=16;
+  driver_ignores_write=true;
+  assert(applyStationPowerSave(WIFI_PS_NONE)==ESP_ERR_INVALID_STATE);
+  driver_ignores_write=false;
   ps_result=-7;
   const int previous_writes=tx_writes;
   assert(applyStationPowerSave(WIFI_PS_MIN_MODEM)==-7);
@@ -132,22 +106,13 @@ int main() {
     def test_normal_power_restored_and_sdk_failures_propagated(self):
         self.compile_and_run("#include <initializer_list>\n" + self.fixture())
 
-    def test_explicit_normal_and_power_save_overrides(self):
+    def test_screen_limit_is_independent_of_modem_sleep(self):
         self.compile_and_run("#include <initializer_list>\n" + self.fixture(),
-                             "-DTEST_OVERRIDES=1",
-                             "-DMQTT_WIFI_TX_POWER=WIFI_POWER_17dBm",
-                             "-DMQTT_WIFI_POWER_SAVE_TX_POWER=WIFI_POWER_8_5dBm")
+                             "-DDISPLAY_CLASS=HeltecV4Display")
 
-    def test_profile_tx_ceiling_is_not_reopened_by_power_save(self):
-        # 13 dBm = 52 SDK units: below the 19.5 dBm modem-sleep write, so the
-        # clamp must hold it. 20 dBm = 80 units: above it, so normal power is
-        # left alone.
+    def test_profile_tx_override_survives_modem_sleep(self):
         self.compile_and_run("#include <initializer_list>\n" + self.fixture(),
-                             "-DTEST_TX_CEILING=1", "-DWIFI_TX_POWER_DBM=13",
-                             "-DTX_CEILING_UNITS=52")
-        self.compile_and_run("#include <initializer_list>\n" + self.fixture(),
-                             "-DTEST_TX_CEILING=1", "-DWIFI_TX_POWER_DBM=20",
-                             "-DTX_CEILING_UNITS=80")
+                             "-DWIFI_TX_POWER_DBM=13")
 
 
 if __name__ == "__main__":

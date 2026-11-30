@@ -127,6 +127,7 @@ canvas{width:100%;height:56px;display:block}
 .kv b{font-weight:600;text-align:right;overflow:hidden;text-overflow:ellipsis}
 .hide{display:none!important}
 .note{font-size:12.5px;color:var(--mut);background:var(--chip);border-radius:8px;padding:9px 11px;margin-bottom:13px}
+.note.warning{border-left:3px solid var(--warn);color:var(--ink)}
 
 /* ---------------- CLI terminal ----------------
    Deliberately not themed: a console reads as a console in either colour
@@ -254,6 +255,7 @@ body.tab-cli{padding-bottom:0}
   <div id="wz1">
     <div class="card">
       <h2>Step 1 &middot; WiFi</h2>
+      <div class="note warning hide" data-cap="524288"><b>Reduced LoRa sensitivity.</b> Enabling WiFi on the Heltec V4 OLED makes weak LoRa packets harder to receive, especially during data transfers.</div>
       <p style="font-size:13.5px;color:var(--mut);margin-bottom:12px" id="wz-wifi-copy">Connect this node to your WiFi network so it can reach the MQTT servers.</p>
       <div class="note"><b>Preparing for remote deployment?</b> This wizard tests the WiFi before reboot<span data-cap="32768"> unless you also change the shared ESP-NOW channel</span>. If the deployment network is not available here, use USB serial at <b>config.meshcore.io</b> and run <b>set wifi.ssid ...</b> and <b>set wifi.pwd ...</b>. The node saves them without connecting and retries after deployment.</div>
       <div class="f"><label>Network name (SSID)</label>
@@ -563,6 +565,7 @@ body.tab-cli{padding-bottom:0}
   <div id="t-wifi" class="hide">
     <div class="card">
       <h2>WiFi connection</h2>
+      <div class="note warning hide" data-cap="524288"><b>Reduced LoRa sensitivity.</b> Enabling WiFi on the Heltec V4 OLED makes weak LoRa packets harder to receive, especially during data transfers.</div>
       <div class="note">Changing WiFi restarts the connection &mdash; this page will drop and the node reappears on the new network. Find its new IP from your router or the serial console.</div>
       <div class="f"><label>Network name (SSID)</label>
         <div class="row" style="gap:8px">

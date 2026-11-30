@@ -25,7 +25,15 @@
 #include <helpers/MorseLoopPolicy.h>
 #include <Mesh.h>
 #include <helpers/BluetoothMac.h>
+#include <helpers/BluetoothTxPower.h>
+#if defined(ESP32_PLATFORM) && defined(WIFI_SSID)
+#include <helpers/esp32/ManualWiFiSetupPolicy.h>
+#endif
 #include "MyMesh.h"
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+#include <helpers/esp32/Esp32RxQuietWindow.h>
+#endif
 #if defined(ESP32_PLATFORM) && defined(ENABLE_WIFI_INTERFACE) && defined(ENABLE_ESP_MDNS)
 #include <helpers/esp32/CompanionMdns.h>
 static CompanionMdns companion_mdns;
@@ -1758,11 +1766,6 @@ void halt() {
 // The existing Companion prefs byte is the only persistent WiFi policy.
 // Runtime transitions are owned by WirelessControl after its reply drains.
 static bool saveCompanionWiFiPreference(bool enabled) {
-#if !defined(BLE_PIN_CODE) && !defined(ENABLE_USB_INTERFACE) \
-    && !defined(SERIAL_RX) && !defined(ETHERNET_ENABLED)
-  // A WiFi-only image has no independent management transport to restore it.
-  if (!enabled) return false;
-#endif
   CompanionNodePrefs* prefs = the_mesh.getNodePrefs();
   const uint8_t previous = prefs->wifi_enabled;
   const uint8_t selected = enabled ? 1 : 0;
@@ -2353,7 +2356,6 @@ static bool saveCompanionWiFiPreference(bool enabled) {
   }
 
   void requestCompanionWiFiSetup(SetupWiFiAccess access) {
-    if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return;
     companion_wifi_setup_stop_requested = false;
     companion_wifi_setup_requested = access;
   }
@@ -2376,6 +2378,8 @@ static bool saveCompanionWiFiPreference(bool enabled) {
   bool toggleCompanionWiFi() {
 #if defined(COMPANION_EXCLUSIVE_WIFI_BLE)
     const bool current = getCompanionTransportMode() == CompanionTransportMode::WiFi;
+#elif !defined(WITH_WEBCONFIG)
+    const bool current = companion_wifi_has_credentials ? companion_wifi_requested : companion_wifi_active;
 #else
     const bool current = companion_wifi_requested;
 #endif
@@ -2705,7 +2709,7 @@ static bool saveCompanionWiFiPreference(bool enabled) {
 #ifdef WITH_WEBCONFIG
   static void startCompanionWiFiAutoWebConfig() {
     companion_wifi_webconfig_start_pending = false;
-    if (!WebConfigServer::loadEnabled(true)) return;
+    if (!WebConfigServer::loadEnabled(companion_wifi_has_credentials)) return;
     if (companion_wifi_has_credentials && WiFi.status() != WL_CONNECTED) {
       // The Companion owns the initial saved-SSID attempt. Do not ask the
       // portal to start its separate fifteen-second AP fallback at boot.
@@ -2720,7 +2724,7 @@ static bool saveCompanionWiFiPreference(bool enabled) {
   static void serviceCompanionWiFiAutoWebConfig() {
     if (!companion_wifi_webconfig_start_pending || !companion_wifi_requested
         || !companion_wifi_active) return;
-    if (!WebConfigServer::loadEnabled(true)) {
+    if (!WebConfigServer::loadEnabled(companion_wifi_has_credentials)) {
       companion_wifi_webconfig_start_pending = false;
       return;
     }
@@ -2769,10 +2773,17 @@ static bool saveCompanionWiFiPreference(bool enabled) {
     WIFI_DEBUG_PRINTLN("WiFi credentials reloaded; reconnecting to saved SSID");
   }
 
-  static void startCompanionWiFi() {
+  static void startCompanionWiFi(bool explicit_enable = false) {
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return;
-    if (companion_wifi_active) return;
-    if (!mesh::wifi::stationMutationAllowed()) return;
+    if (companion_wifi_active || !mesh::wifi::stationMutationAllowed()) return;
+    if (!companion_wifi_has_credentials && !explicit_enable) return;
+#ifndef WITH_WEBCONFIG
+    if (!companion_wifi_has_credentials
+        && !wifiSetupPortal().begin(COMPANION_WIFI_SETUP_AP, saveCompanionWiFi, nullptr)) {
+      WIFI_DEBUG_PRINTLN("WiFi setup: could not start setup portal");
+      return;
+    }
+#endif
 
     board.setInhibitSleep(true);
     companion_wifi_espnow_restore_pending = false;
@@ -2789,14 +2800,18 @@ static bool saveCompanionWiFiPreference(bool enabled) {
       mesh::wifi::beginStation(
           configured_wifi_ssid, configured_wifi_password);
     }
-#ifndef WITH_WEBCONFIG
-    else if (!wifiSetupPortal().begin(COMPANION_WIFI_SETUP_AP,
-                                      saveCompanionWiFi, nullptr)) {
-      WIFI_DEBUG_PRINTLN("WiFi setup: could not start setup portal");
-    }
-#endif
 #ifdef WITH_WEBCONFIG
-    startCompanionWiFiAutoWebConfig();
+    if (!companion_wifi_has_credentials) {
+      char reply[160];
+      if (!the_mesh.startWebConfig(true, reply)) {
+        mesh::wifi::coordinator().setStationLease(mesh::wifi::StationOwner::Companion, false);
+        board.setInhibitSleep(false);
+        WIFI_DEBUG_PRINTLN("WiFi setup: %s", reply);
+        return;
+      }
+    } else {
+      startCompanionWiFiAutoWebConfig();
+    }
 #endif
 
     applyCompanionWiFiPowerSave();
@@ -3110,6 +3125,9 @@ static bool saveCompanionWiFiPreference(bool enabled) {
         bonded_only_peer_ptr = &bonded_only_peer;
       }
     }
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+    mesh::bletx::preference() = prefs->bluetooth_tx;
+#endif
     if (!bluetooth_interface.begin(custom_bluetooth_name ? "" : BLE_NAME_PREFIX,
                                    custom_bluetooth_name
                                        ? prefs->bluetooth_name
@@ -3621,7 +3639,7 @@ public:
           if (!finishStoppingCompanionWiFi()) return Result::Pending;
           companion_wifi_disable_in_progress = false;
         }
-        startCompanionWiFi();
+        startCompanionWiFi(true);
       }
       return companion_wifi_active == on ? Result::Done : Result::Failed;
     }
@@ -4491,6 +4509,10 @@ void setup() {
 #endif
 
   board.onBootComplete();
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  mesh::rxquiet::begin();
+#endif
 
 #ifdef ESP32_PLATFORM
   serviceCompanionPowerSaving(true);
@@ -4528,7 +4550,41 @@ static bool usbLoggingRecoverySafe(void*) {
   return true;
 }
 
+// WiFi-only Companion images need a local path to turn on the radio
+// after a factory boot. The recovery console uses the existing Serial port.
+#if (defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)) \
+    && defined(WIFI_SSID) && !defined(BLE_PIN_CODE) && !defined(ENABLE_USB_INTERFACE) \
+    && !defined(SERIAL_RX) && !defined(ETHERNET_ENABLED)
+static void serviceWiFiRecoveryConsole() {
+  if (mesh::usbDataLocked()) return;
+  static char line[64];
+  static size_t used;
+  for (unsigned budget = sizeof(line); budget && Serial.available(); --budget) {
+    const int ch = Serial.read();
+    if (ch == '\r' || ch == '\n') {
+      if (used && used < sizeof(line)) {
+        line[used] = 0;
+        char reply[160] = {};
+        if (handleCompanionWirelessCommand(line, reply, sizeof(reply), CompanionWirelessSource::Usb)
+            || the_mesh.handleLocalCommand(line, reply)) Serial.println(reply);
+      }
+      used = 0;
+    } else if (ch >= 32 && ch <= 126 && used < sizeof(line)) {
+      line[used++] = static_cast<char>(ch);
+    }
+  }
+}
+#endif
+
 void loop() {
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW \
+    && (!defined(MESH_PRIMARY_ESPNOW) || !MESH_PRIMARY_ESPNOW)
+  if (mesh::rxquiet::service(radio_driver,
+          !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
+          && !mesh::morseTimingActive(&radio_driver)
+          && !board.isOTAUpdateRunning() && !board.isRadioTestActive())) return;
+#endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.
   if (radio_driver.serviceAGCMaintenanceFastLane()) return;
@@ -4548,6 +4604,11 @@ void loop() {
     WiFi.beginNoBlock(pico_wifi_ssid, pico_wifi_pwd);
     last_wifi_reconnect_attempt = millis();
   }
+#endif
+#if (defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)) \
+    && defined(WIFI_SSID) && !defined(BLE_PIN_CODE) && !defined(ENABLE_USB_INTERFACE) \
+    && !defined(SERIAL_RX) && !defined(ETHERNET_ENABLED)
+  serviceWiFiRecoveryConsole();
 #endif
   mesh::wireless::control().service(millis());
 #if defined(NRF52_PLATFORM)
@@ -4862,10 +4923,16 @@ void loop() {
     }
     if (companion_wifi_setup_requested != SetupWiFiAccess::Configured) {
       const SetupWiFiAccess access = companion_wifi_setup_requested;
-      companion_wifi_setup_requested = SetupWiFiAccess::Configured;
       char web_reply[160];
-      if (!the_mesh.startWebConfig(true, web_reply, access)) {
-        WIFI_DEBUG_PRINTLN("Display WiFi setup request: %s", web_reply);
+      const auto permission = mesh::wifi::prepareManualSetup(
+          web_reply, sizeof(web_reply), millis());
+      if (permission != mesh::wifi::ManualSetupPermission::Pending) {
+        companion_wifi_setup_requested = SetupWiFiAccess::Configured;
+        if (permission == mesh::wifi::ManualSetupPermission::Failed
+            || (permission == mesh::wifi::ManualSetupPermission::Ready
+                && !the_mesh.startWebConfig(true, web_reply, access))) {
+          WIFI_DEBUG_PRINTLN("Display WiFi setup request: %s", web_reply);
+        }
       }
     }
   #endif
@@ -4935,7 +5002,7 @@ void loop() {
       wifi_setup_attempted = true;
       last_wifi_setup_attempt = wifi_now;
 #ifdef WITH_WEBCONFIG
-      if (WebConfigServer::loadEnabled(true)) {
+      if (WebConfigServer::loadEnabled(false)) {
         char web_reply[160];
         if (the_mesh.startWebConfig(true, web_reply)) {
           wifi_setup_recovery_mode = true;

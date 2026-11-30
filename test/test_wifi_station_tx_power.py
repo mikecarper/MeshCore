@@ -29,23 +29,29 @@ inline int esp_wifi_get_max_tx_power(int8_t* value) { if (readback_fails) return
 NVS = r'''
 #pragma once
 #include <stdint.h>
+#include <string.h>
 using nvs_handle_t = int;
 constexpr int NVS_READONLY = 0, NVS_READWRITE = 1, ESP_ERR_NVS_NOT_FOUND = -10;
 extern bool nvs_available, nvs_present, nvs_write, nvs_bad_type, namespace_present, nvs_commit_ok;
 extern uint8_t stored;
+extern uint8_t stored_ota;
+extern bool nvs_ota_present;
 inline int nvs_open(const char*, int mode, nvs_handle_t* out) {
   if (!nvs_available) return -1;
   if (!namespace_present && mode == NVS_READONLY) return ESP_ERR_NVS_NOT_FOUND;
   namespace_present = true; *out = 1; return 0;
 }
-inline int nvs_get_u8(nvs_handle_t, const char*, uint8_t* out) {
-  if (!nvs_present) return ESP_ERR_NVS_NOT_FOUND;
+inline int nvs_get_u8(nvs_handle_t, const char* key, uint8_t* out) {
+  const bool ota = strcmp(key, "ota-power") == 0;
+  if (!(ota ? nvs_ota_present : nvs_present)) return ESP_ERR_NVS_NOT_FOUND;
   if (nvs_bad_type) return -1;
-  *out = stored; return 0;
+  *out = ota ? stored_ota : stored; return 0;
 }
-inline int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
+inline int nvs_set_u8(nvs_handle_t, const char* key, uint8_t value) {
   if (!nvs_write) return -1;
-  nvs_present = true; stored = value; return 0;
+  if (strcmp(key, "ota-power") == 0) { nvs_ota_present = true; stored_ota = value; }
+  else { nvs_present = true; stored = value; }
+  return 0;
 }
 inline int nvs_commit(nvs_handle_t) { return nvs_commit_ok ? 0 : -1; }
 inline void nvs_close(nvs_handle_t) {}
@@ -57,53 +63,59 @@ bool nvs_available = true, nvs_present = false, nvs_write = true, nvs_bad_type =
 bool namespace_present = false, nvs_commit_ok = true;
 bool driver_ignores_write = false, readback_fails = false;
 #include <stdint.h>
-uint8_t stored = 0;
+uint8_t stored = 0, stored_ota = 0;
+bool nvs_ota_present = false;
 #include "helpers/esp32/WiFiStationPower.h"
 using namespace mesh::wifi;
 int main() {
   uint8_t value = 99;
   assert(readStationTxPower(value) && value == kWifiTxPowerAuto);
   assert(!namespace_present); // a read on factory firmware does not create NVS
-  assert(applyManualStationTxPower() == ESP_OK && power == -1); // AP auto is unchanged
   const int normal =
-#ifdef WIFI_TX_POWER_DBM
-      52;
+#if defined(WIFI_TX_POWER_DBM)
+      WIFI_TX_POWER_DBM * 4;
+#elif defined(DISPLAY_CLASS) && MESH_24GHZ_HAS_SCREEN
+      8;
 #else
-      78;
+      84;
 #endif
+  assert(applyStationTxPower() == ESP_OK && power == normal);
   assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == normal);
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == 44);
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == normal);
+
   assert(saveStationTxPower(60));
-  assert(applyManualStationTxPower() == ESP_OK && power == 60); // setup AP applies override
   assert(readStationTxPower(value) && value == 60);
   assert(applyStationTxPower() == ESP_OK && power == 60);
-  assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == 60);
-  assert(saveStationTxPower(84)); // Manual power above the W12 default is honored.
-  assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == 84);
-  assert(applyStationTxPower() == ESP_OK && power == 84); // join/reconnect
+  setWiFiOtaPower(OtaServerPower, true);
+  assert(applyStationTxPower() == ESP_OK && power == 84);
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == 84);
+  assert(saveStationTxPower(44, true));
+  assert(applyStationTxPower() == ESP_OK && power == 44);
+  setWiFiOtaPower(OtaDownloadPower, true);
+  setWiFiOtaPower(OtaServerPower, false);
+  assert(power == 44);
+  assert(saveStationTxPower(kOtaUseNormalPower, true));
+  assert(applyStationTxPower() == ESP_OK && power == 60);
+  assert(saveStationTxPower(52, true));
+  assert(applyStationTxPower() == ESP_OK && power == 52);
+  setWiFiOtaPower(OtaDownloadPower, false);
+  assert(power == 60);
+
   assert(saveStationTxPower(44)); power = 84; driver_ignores_write = true;
   assert(applyStationTxPower() == ESP_ERR_INVALID_STATE);
-  assert(applyManualStationTxPower() == ESP_ERR_INVALID_STATE); // setup AP
   assert(saveStationTxPower(80)); power = 52;
-  assert(applyStationTxPower() == ESP_ERR_INVALID_STATE); // ignored increase
-  assert(applyManualStationTxPower() == ESP_ERR_INVALID_STATE); // setup AP
+  assert(applyStationTxPower() == ESP_ERR_INVALID_STATE);
   driver_ignores_write = false; readback_fails = true;
   assert(applyStationTxPower() == ESP_ERR_INVALID_STATE); readback_fails = false;
-  assert(saveStationTxPower(60));
-  assert(applyRequestedStationTxPower(40) == ESP_OK && power == 60); // ESP-NOW cannot overwrite override
   assert(saveStationTxPower(kWifiTxPowerAuto));
-  assert(applyRequestedStationTxPower(40) == ESP_OK && power == 40); // legacy ESP-NOW auto behavior
   setPrimaryEspNowAutomaticTxPower(40);
-  assert(applyStationTxPower() == ESP_OK && power == 40); // auto restores primary ESP-NOW preference
-#if MESH_PRIMARY_ESPNOW
-  assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == 40);
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == 40);
-#endif
+  assert(applyStationTxPower() == ESP_OK && power == (normal < 40 ? normal : 40));
+  assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == (normal < 40 ? normal : 40));
   assert(saveStationTxPower(60));
-  assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == 60); // explicit wifi.tx wins
+  assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == 60);
   assert(saveStationTxPower(kWifiTxPowerAuto));
   setPrimaryEspNowAutomaticTxPower(-1);
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == 44);
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == normal);
   assert(!saveStationTxPower(7) && !saveStationTxPower(85));
   assert(saveStationTxPower(8) && saveStationTxPower(84));
   nvs_write = false; assert(!saveStationTxPower(44)); nvs_write = true;
@@ -112,7 +124,6 @@ int main() {
   assert(applyStationTxPower() == ESP_FAIL); nvs_available = true;
   nvs_bad_type = true; assert(!readStationTxPower(value)); nvs_bad_type = false;
   stored = 5; assert(!readStationTxPower(value)); stored = 44;
-  get_ps_result = -4; assert(applyStationTxPower() == -4); get_ps_result = 0;
   set_power_result = -5; assert(applyStationTxPower() == -5); set_power_result = 0;
   set_ps_result = -6; assert(applyStationPowerSave(WIFI_PS_NONE) == -6);
 }
@@ -130,7 +141,9 @@ class WiFiStationTxPowerTest(unittest.TestCase):
                                ('nvs.h', NVS), ('test.cpp', HARNESS)]:
                 (path / name).write_text(text)
             executable = path / 'test'
-            for flags in ([], ['-DWIFI_TX_POWER_DBM=13'], ['-DMESH_PRIMARY_ESPNOW=1']):
+            for flags in ([], ['-DWIFI_TX_POWER_DBM=13'], ['-DMESH_PRIMARY_ESPNOW=1'],
+                          ['-DDISPLAY_CLASS=HeltecV4Display'],
+                          ['-DDISPLAY_CLASS=NullDisplayDriver']):
                 subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',
                                 *flags, '-I', str(path), '-I', str(ROOT / 'src'),
                                 str(path / 'test.cpp'), '-o', str(executable)], check=True)

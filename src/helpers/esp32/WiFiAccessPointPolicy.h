@@ -95,13 +95,17 @@ inline bool startAccessPoint(const char* ssid, bool reuse_existing, const char* 
   const int channel = accessPointChannel();
   // Repeated OTA commands retain joined clients when the AP is already live.
   if (reuse_existing && applyAccessPointProtocolMask() == ESP_OK
-      && accessPointReady(ssid, channel, password)) return true;
+      && accessPointReady(ssid, channel, password)) {
+    (void)applyStationTxPower();
+    return true;
+  }
 
   const bool connected = WiFi.status() == WL_CONNECTED
       && static_cast<uint32_t>(WiFi.localIP()) != 0;
   // Removing only AP keeps a station association and any ESP-NOW owner. It
   // also initializes a cold, previously disabled radio through Arduino.
   if (!WiFi.mode(WIFI_STA)) return false;
+  (void)applyStationTxPower();
   const uint32_t stopped = millis();
   while (accessPointStarted() && millis() - stopped < 300) delay(20);
   if (accessPointStarted() || applyProtocolMask(WIFI_IF_STA) != ESP_OK)
@@ -117,9 +121,7 @@ inline bool startAccessPoint(const char* ssid, bool reuse_existing, const char* 
       && WiFi.softAP(ssid, password, channel)
       && applyAccessPointProtocolMask() == ESP_OK;
   if (ready) {
-    // Leave automatic AP defaults intact; an explicit WiFi TX preference is
-    // shared across station and AP modes on the same physical radio.
-    (void)applyManualStationTxPower();
+    (void)applyStationTxPower();
     ready = false;
     const uint32_t started = millis();
     do {

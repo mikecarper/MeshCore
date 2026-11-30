@@ -224,6 +224,18 @@ inline void beginStationDiagnostics(const char*) {}
 inline void noteStationDiagnosticPhase(ConnectionPhase) {}
 }}
 ''')
+        (folder / 'helpers/esp32/WiFiStationPower.h').write_text('''#pragma once
+constexpr int ESP_ERR_WIFI_NOT_STARTED=-30;
+namespace mesh { namespace wifi {
+inline auto& primaryEspNowAutomaticTxPower() { static std::atomic<int8_t> value{80}; return value; }
+inline void setPrimaryEspNowAutomaticTxPower(int8_t power) {
+    primaryEspNowAutomaticTxPower().store(power);
+}
+inline int applyStationTxPower() {
+    return esp_wifi_set_max_tx_power(primaryEspNowAutomaticTxPower().load());
+}
+}}
+''')
         for name in ('esp_err.h', 'esp_wifi.h', 'esp_arduino_version.h', 'WiFi.h', 'Preferences.h'):
             (folder / name).write_text('#pragma once\n')
         fixture = (ROOT / 'test/fixtures/wifi_ap_shared_lr_sdk.h').read_text()
@@ -233,9 +245,6 @@ inline void noteStationDiagnosticPhase(ConnectionPhase) {}
         source = fixture + '\n#include <atomic>\n#include <helpers/bridges/ESPNowBridgeDiagnostics.h>\n'
         source += 'constexpr int ESP_ERR_INVALID_ARG=-4;\n#include <helpers/esp32/WiFiRadioPolicy.h>\n'
         source += '#include <helpers/esp32/WiFiStationPolicy.h>\n'
-        source += 'namespace mesh {namespace wifi {\n'
-        source += 'inline int applyRequestedStationTxPower(int8_t power) { return esp_wifi_set_max_tx_power(power); }\n'
-        source += 'inline void setPrimaryEspNowAutomaticTxPower(int8_t) {}\n}}\n'
         source += 'namespace mesh {namespace wifi {\n' + stop + '\n}}\n'
         web = WEB_CLASS.replace('@PROMOTE@', promotion).replace('@IDLE@', idle)
         source += radio_header + radio + BRIDGE_CLASS + bridge + web + CHECKS

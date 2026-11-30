@@ -262,12 +262,21 @@ static bool drawCompactCompanionWiFiSetupPage(
       char ip_line[19]; // "IP " plus the longest IPv4 address and terminator
       snprintf(ip_line, sizeof(ip_line), "IP %s", wifi_ip);
       display.drawTextCentered(display.width() / 2, 31, ip_line);
+    } else if (mesh::radio24::wifiReducesLoRaSensitivity()) {
+      display.setColor(UIColor::warning_txt);
+      display.drawTextCentered(display.width() / 2, 31, "WiFi reduces LoRa RX");
+      display.setColor(UIColor::secondary_txt);
     }
   }
 
-  display.drawTextCentered(
-      display.width() / 2, 42,
-      setup_active ? "SETUP AP ACTIVE" : (open_choice ? "OPEN SETUP" : "WPA2 SETUP"));
+  if ((setup_active || wifi_connected) && mesh::radio24::wifiReducesLoRaSensitivity()) {
+    display.setColor(UIColor::warning_txt);
+    display.drawTextCentered(display.width() / 2, 42, "LoRa RX reduced");
+  } else {
+    display.drawTextCentered(
+        display.width() / 2, 42,
+        setup_active ? "SETUP AP ACTIVE" : (open_choice ? "OPEN SETUP" : "WPA2 SETUP"));
+  }
 
   display.setColor(UIColor::warning_txt);
   display.drawTextCentered(

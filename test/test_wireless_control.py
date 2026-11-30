@@ -431,6 +431,32 @@ class WirelessControlTests(unittest.TestCase):
                 with self.subTest(scenario=scenario):
                     subprocess.run([str(binary), str(scenario)], check=True)
 
+    def test_v4_oled_warns_when_enabling_wifi_and_in_live_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "oled.cpp"
+            source.write_text('#include <cstdlib>\n' + HARNESS.replace(
+                " if(test==0){", r''' if(test==0){
+   using mesh::radio24::Screen;
+   Fixture f; f.b.active=0;
+   mesh::radio24::screen().store(Screen::HeltecV4Oled);
+   f.run("get wifi"); assert(!strstr(f.reply,"sensitivity"));
+   f.run("set wifi on"); assert(strstr(f.reply,"WiFi reduces LoRa receive sensitivity"));
+   f.tick();
+   f.run("get wifi"); assert(strstr(f.reply,"WiFi reduces LoRa receive sensitivity"));
+   f.run("set wifi off"); assert(!strstr(f.reply,"sensitivity"));
+   f.tick();
+   mesh::radio24::screen().store(Screen::Present);
+   f.run("set wifi on"); assert(!strstr(f.reply,"sensitivity"));
+   f.tick();
+   f.run("get wifi"); assert(!strstr(f.reply,"sensitivity"));
+   return 0;
+ } if(test==0){''', 1))
+            binary = Path(tmp) / "oled"
+            subprocess.run([os.environ.get("CXX", "g++"), "-std=c++11", "-Wall", "-Wextra",
+                            "-Werror", "-DESP_PLATFORM=1", "-DHELTEC_LORA_V4=1",
+                            "-I", str(ROOT / "src"), str(source), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_compiled_controller(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp)/'wireless.cpp'
@@ -487,7 +513,7 @@ bool finishStoppingCompanionWiFi(){
  if(stop_pending)return false;
  companion_wifi_active=false;return true;
 }
-void startCompanionWiFi(){
+void startCompanionWiFi(bool){
  if(companion_wifi_active)return;
  companion_wifi_active=true;wifi_interface.enable();
 }

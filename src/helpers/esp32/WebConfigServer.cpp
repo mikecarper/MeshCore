@@ -963,6 +963,7 @@ bool WebConfigServer::startSetupMode(char reply[], SetupWiFiAccess access) {
   // Keep STA and the driver alive so an ESP-NOW owner is not torn down.
   // softAPConfig() adds AP to this STA interface for the SSID picker below.
   bool mode_ok = WiFi.mode(WIFI_STA);
+  if (mode_ok) (void)mesh::wifi::applyStationTxPower();
   // Drop any STA association so setup/recovery stays on the physical AP.
   // A saved-network recovery AP still requires the existing admin login.
   WiFi.setAutoReconnect(false);
@@ -992,10 +993,11 @@ bool WebConfigServer::startSetupMode(char reply[], SetupWiFiAccess access) {
     const bool configured = scan_prepared && station_ok
         && WiFi.softAPConfig(ap_ip, ap_ip, ap_mask);
     ap_ok = configured && WiFi.softAP(_ap_ssid, ap_password, ap_channel);
-    if (ap_ok && mesh::wifi::applyManualStationTxPower() != ESP_OK) {
-      mesh::usbDebugPort().printf("WebConfig: WiFi TX power override could not be applied\n");
-    }
     if (ap_ok) {
+      const esp_err_t power_result = mesh::wifi::applyStationTxPower();
+      if (power_result != ESP_OK) {
+        mesh::usbDebugPort().printf("WebConfig: WiFi TX power limit could not be applied\n");
+      }
       // ESP-NOW can leave the persistent AP protocol mask with the proprietary
       // LR bit set. The driver then reports a healthy SoftAP, but ordinary
       // phones and laptops cannot discover its beacon. A WiFi companion must
@@ -2496,7 +2498,8 @@ void WebConfigServer::handleStatus(AsyncWebServerRequest* req) {
       && WiFi.status() == WL_CONNECTED && _cb->supportsCliTerminal();
   doc["terminal_stream"] = _cb->supportsStreamTerminal();
   doc["terminal_max_command"] = mesh::kTerminalCommandCapacity - 1;
-  doc["capabilities"] = node.capabilities;
+  doc["capabilities"] = node.capabilities
+      | (mesh::radio24::wifiReducesLoRaSensitivity() ? uint32_t(CAP_WIFI_LORA_RX_WARNING) : 0u);
   // Commands the terminal may submit at once. The CLI shares the config
   // batch's fixed slot, so the cap is MAX_BATCH -- reported rather than
   // duplicated in the page, which cannot know how this build was sized.

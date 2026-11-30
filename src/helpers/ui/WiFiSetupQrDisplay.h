@@ -4,6 +4,7 @@
 #include "DisplayTextLayout.h"
 #include "QrCodeVersion.h"
 #include "WiFiSetupQrPayload.h"
+#include "../Radio24GHzProfile.h"
 #if defined(ESP_PLATFORM) || defined(ESP32_PLATFORM)
 #include "../esp32/WiFiAccessPointPolicy.h"
 #endif
@@ -23,8 +24,15 @@ inline void drawWiFiSetupChoice(DisplayDriver& display, const char* ssid, bool o
   }
   display.drawTextEllipsized(0, row, display.width(), ssid);
   display.drawTextLeftAlign(0, 2 * row, "Hold to start");
+  int hint_row = 3;
+  if (radio24::wifiReducesLoRaSensitivity()) {
+    display.setColor(UIColor::warning_txt);
+    display.drawTextLeftAlign(0, hint_row++ * row, "WiFi reduces LoRa RX");
+    display.setColor(UIColor::primary_txt);
+  }
   if (!reply[0]) reply = open ? "Admin login in browser" : "Tap for open Wi-Fi";
-  drawTextWrapped(display, 0, 3 * row, display.width(), row, display.height() / row - 3, reply);
+  drawTextWrapped(display, 0, hint_row * row, display.width(), row,
+                  display.height() / row - hint_row, reply);
 }
 
 inline bool buildCurrentWiFiSetupQrPayload(char* payload, size_t payload_size,
@@ -81,10 +89,19 @@ inline bool drawWiFiSetupQr(DisplayDriver& display, const char* ssid,
   display.print(action ? action : "JOIN:");
   display.drawTextEllipsized(
       text_x, 22, display.width() - text_x, ssid);
-  display.setCursor(text_x, 37);
-  display.print("THEN OPEN");
-  display.drawTextEllipsized(
-      text_x, 48, display.width() - text_x, address);
+  if (radio24::wifiReducesLoRaSensitivity()) {
+    display.setColor(UIColor::warning_txt);
+    display.setCursor(text_x, 33);
+    display.print("LoRa RX");
+    display.setCursor(text_x, 43);
+    display.print("reduced");
+    display.setColor(UIColor::primary_txt);
+    display.drawTextEllipsized(text_x, 54, display.width() - text_x, address);
+  } else {
+    display.setCursor(text_x, 37);
+    display.print("THEN OPEN");
+    display.drawTextEllipsized(text_x, 48, display.width() - text_x, address);
+  }
   return true;
 }
 

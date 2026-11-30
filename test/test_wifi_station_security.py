@@ -226,6 +226,12 @@ class WiFiStationSecurityTests(unittest.TestCase):
         (cls.folder / "helpers/esp32").mkdir(parents=True)
         for name, content in {
             "WiFi.h": WIFI,
+            "helpers/esp32/WiFiStationPower.h": (
+                "#pragma once\nnamespace mesh { namespace wifi {\n"
+                "inline int applyStationTxPower() { return 0; }\n}}\n"
+                + "constexpr int ESP_ERR_WIFI_NOT_STARTED=-30, ESP_ERR_WIFI_NOT_INIT=-31;\n"
+            ),
+
             "esp_wifi.h": "#pragma once\n#include <WiFi.h>\n",
             "Arduino.h": "#pragma once\n#include <WiFi.h>\n",
             "esp_idf_version.h": "#pragma once\n#define ESP_IDF_VERSION_VAL(major,minor,patch) (((major)<<16)|((minor)<<8)|(patch))\n#define ESP_IDF_VERSION ESP_IDF_VERSION_VAL(4,4,8)\n",

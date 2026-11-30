@@ -6,7 +6,7 @@
 namespace mesh { namespace wifi {
 
 // Values are represented in quarter-dBm units; zero means use the default
-// power for the current modem sleep mode.
+// power for the current board and Wi-Fi use.
 inline bool parseTxPowerValue(const char* input, uint8_t& result) {
   if (!input) return false;
   while (*input == ' ' || *input == '\t') ++input;
@@ -15,6 +15,13 @@ inline bool parseTxPowerValue(const char* input, uint8_t& result) {
     while (*input == ' ' || *input == '\t') ++input;
     if (*input) return false;
     result = 0;
+    return true;
+  }
+  if (strncmp(input, "max", 3) == 0) {
+    input += 3;
+    while (*input == ' ' || *input == '\t') ++input;
+    if (*input) return false;
+    result = 84;
     return true;
   }
   if (*input < '0' || *input > '9') return false;

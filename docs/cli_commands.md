@@ -344,29 +344,33 @@ get wifi.status
 get wifi.diag
 get wifi.powersave
 get wifi.tx
+get wifi.ota.tx
 get wifi.cli
 set wifi.ssid <network name>
 set wifi.pwd [password]
 set wifi.powersave <none|min|max>
-set wifi.tx <auto|2..21>
+set wifi.tx <auto|max|2..21>
+set wifi.ota.tx <auto|normal|max|2..21>
 set wifi.cli <on|off>
 ```
 
-`wifi.tx` accepts dBm in 0.25 steps and is saved separately from LoRa power.
-`auto` restores the normal WiFi power policy. The driver may select a different
-supported limit; `get wifi.tx` shows the saved request and the driver limit
-when WiFi is running. See [WiFi power behavior](WiFi.md#wifi-power-behavior).
+`wifi.tx` sets a shared WiFi and ESP-NOW limit. `auto` uses the maximum on
+headless ESP32 boards and +2 dBm on ESP32 boards with a screen. The driver
+may round the request to a supported level. `wifi.ota.tx auto` uses maximum
+power during WiFi OTA and restores normal power afterward. `normal` inherits
+`wifi.tx`. See [WiFi power behavior](WiFi.md#wifi-power-behavior).
 
-`set webui on` is the persistent master switch. It starts the portal now and
-again after future reboots; `set webui off` closes it and disables that boot
-start. `get webui` reports the current session first, followed by an explicit
+On ESP32 and nRF52 Companions, use `get bluetooth.tx` and
+`set bluetooth.tx <auto|dBm>`. Reboot after changing the saved setting.
+
+Use `set wifi on` to enable WiFi on a fresh install. `set webui on` saves
+the portal's startup preference and starts it when WiFi is enabled.
+`set webui off` closes the portal and disables its boot start.
+`get webui` reports the current session first, followed by an explicit
 `auto-start: on|off` setting. It distinguishes stopped, starting, stopping,
-connecting, waiting for WiFi, a setup hotspot and a working LAN URL. The default is
-`off` on repeater and room-server builds. An unconfigured MQTT node can open
-first-time setup while no WebUI choice has been saved. An explicit
-`set webui off` prevents that AP from returning after reboot and pausing
-ESP-NOW. On display-equipped repeaters, an
-otherwise-unused triple click toggles the same saved setting.
+connecting, waiting for WiFi, a setup hotspot and a working LAN URL. The setup
+hotspot defaults to off on ESP32. On display-equipped repeaters, an otherwise
+unused triple click toggles the saved WebUI setting and enables WiFi if needed.
 For example, `> Web UI: running at http://192.168.1.130/; auto-start: off`
 means a temporary session is working at that address and automatic startup
 after reboot is disabled. Repeating `start webconfig` reports the current
@@ -396,11 +400,10 @@ policy; use them only on a trusted network.
 MQTT bridge, so run `set mqtt.enabled off` first. Use `stop webconfig` to
 close either mode for the current boot. (`stop webconfig` does not change a
 saved `webui on`.)
-LAN mode otherwise remains active until reboot. On expanded FULL builds, an
-unconfigured automatic setup AP receives one absolute 30-minute window per
-boot, then powers WiFi off even if a client remains attached; rebooting starts
-a new automatic window unless `webui off` is saved. An administrator can
-explicitly run `start webconfig ap` again. On ESP32 builds with WebConfig,
+LAN mode otherwise remains active until reboot. On expanded FULL builds with
+no saved SSID, a setup session closes after 30 minutes even if a client remains
+attached. Run `start webconfig ap` again to open another session. A saved
+`set webui on` starts WebConfig on the next boot. On ESP32 builds with WebConfig,
 `start webconfig ap wpa2` uses the admin password as the Wi-Fi password.
 `start webconfig ap open` adds `-Open` to the network name and requires the
 admin password in the browser. The choice lasts for the session. On a Repeater
@@ -411,8 +414,8 @@ the cutoff no longer applies and the selected WiFi/MQTT mode keeps reconnecting.
 Other setup sessions retain
 their profile's idle timeout.
 
-Full Repeater and Room Server suspend unconfigured network bridges during
-automatic first-boot setup. Automatic ESP-NOW retries remain suspended after the AP
+When automatic WebConfig startup is enabled, Full Repeater and Room Server
+suspend unconfigured network bridges during boot setup. Automatic ESP-NOW retries remain suspended after the AP
 closes, so they cannot keep an unused WiFi driver running. Saved bridge choices
 remain intact; explicitly enabling the bridge resumes it for this boot.
 Manual WebConfig/WiFi starts preserve an explicitly enabled ESP-NOW bridge,
@@ -2947,6 +2950,34 @@ set radio.rxps <rx_us> <sleep_us>
 - The selected mode is persisted and applied when the radio is free. Busy
   requests apply automatically without another command and survive reboot.
   The runtime-only RXEN diagnostic also waits for a safe gap but is not saved.
+
+---
+
+#### ESP32 receive quiet window (experimental)
+
+```text
+get radio.rxquiet
+set radio.rxquiet on
+set radio.rxquiet off
+```
+
+Available on ESP32 Repeater, Room Server, Sensor, and Companion builds that
+include `MESH_ESP32_RX_QUIET_WINDOW`. The setting is saved across reboots.
+It defaults to `on` on Heltec V4 and `off` on other ESP32 boards until their
+receive behavior has been tested. Boards without a usable radio interrupt
+report `ready=0` and reject `on`. While continuous receive is active, the firmware watches for a
+LoRa preamble and briefly holds other work on both CPU cores until the packet
+finishes, or for at most 700 ms. It does not run during LoRa receive power
+saving, OTA, radio tests, or active 2.4 GHz service. `get radio.rxquiet` reports
+the saved state and hold/timeout counters. An ESP32 with no saved wireless policy
+starts with the 2.4 GHz services off; existing saved choices remain in effect.
+Use `set 2.4ghz on` to restore the services previously selected, or
+`set 2.4ghz on all` to enable every available service. `set 2.4ghz off` turns
+them off again. Both settings survive a reboot.
+On builds with a WiFi Setup screen, the manual action enables the saved 2.4 GHz group first,
+then starts the setup AP after the radio transition completes. If WiFi was
+individually disabled, that action saves WiFi on as well. Use `set 2.4ghz off`
+again when setup is finished to return to quiet LoRa receive.
 
 ---
 

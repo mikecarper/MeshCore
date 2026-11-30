@@ -1,5 +1,6 @@
 #include "SerialBLEInterface.h"
 #include "../BluetoothMac.h"
+#include "../BluetoothTxPower.h"
 #include "../CompanionFrameQueue.h"
 #include "esp_mac.h"
 #include "esp_bt.h"
@@ -816,11 +817,14 @@ bool SerialBLEInterface::startBluetoothStack(bool clear_bonds) {
 #endif
 #endif
 
-#if defined(MESH_USE_NIMBLE_ARDUINO)
-  BLEDevice::setPower(3);  // NimBLE-Arduino takes dBm.
-#else
-  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, ESP_PWR_LVL_P3);
-#endif
+  const int8_t dbm = mesh::bletx::configured(mesh::bletx::preference());
+  const auto level = static_cast<esp_power_level_t>(
+      dbm == 20 ? mesh::bletx::levelCount - 1 : (dbm - mesh::bletx::levels[0]) / 3);
+  if (esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, level) != ESP_OK) {
+    BLE_DEBUG_PRINTLN("Could not apply BLE TX power");
+  }
+  (void)esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, level);
+  (void)esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_SCAN, level);
 
   // Create the BLE Server
 #if !defined(MESH_USE_NIMBLE_ARDUINO)

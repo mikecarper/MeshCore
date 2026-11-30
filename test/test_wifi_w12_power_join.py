@@ -21,7 +21,8 @@ int mode=0, power=-1, set_ps_result=0, set_power_result=0, get_ps_result=0;
 bool nvs_available=true, nvs_present=false, nvs_write=true, nvs_bad_type=false;
 bool namespace_present=false, nvs_commit_ok=true;
 bool driver_ignores_write=false, readback_fails=false;
-uint8_t stored=0;
+uint8_t stored=0, stored_ota=0;
+bool nvs_ota_present=false;
 #include "helpers/esp32/WiFiStationPower.h"
 constexpr int ESP_ERR_WIFI_NOT_STARTED=-30, ESP_ERR_WIFI_NOT_INIT=-31;
 enum wl_status_t { WL_IDLE_STATUS=0, WL_CONNECT_FAILED=1 };
@@ -40,18 +41,18 @@ wl_status_t beginStationWithSecurity(const char*, const char*) { ++joins; return
 }}
 int main() {
   using namespace mesh::wifi;
-  assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && joins == 1 && power == 52);
+  assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && joins == 1 && power == 8);
   mode = WIFI_PS_MIN_MODEM;
-  assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && power == 44);
+  assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && power == 8);
   assert(saveStationTxPower(84));
   assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && power == 84);
   mode = WIFI_PS_NONE;
   assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && power == 84);
   assert(saveStationTxPower(kWifiTxPowerAuto));
-  assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && power == 52);
-  get_ps_result = ESP_ERR_WIFI_NOT_STARTED;
+  assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && power == 8);
+  set_power_result = ESP_ERR_WIFI_NOT_STARTED;
   assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && phase_failures == 0);
-  get_ps_result = 0; nvs_available = false;
+  set_power_result = 0; nvs_available = false;
   assert(beginStation("ssid", "pass") == WL_IDLE_STATUS && phase_failures == 1);
 }
 '''.replace('@JOIN@', join)
@@ -97,7 +98,7 @@ class W12PowerJoinTest(unittest.TestCase):
                 (path / name).write_text(content)
             binary = path / 'test'
             subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                            '-DWIFI_TX_POWER_DBM=13', '-I', str(path), '-I', str(ROOT / 'src'),
+                            '-DDISPLAY_CLASS=SSD1306Display', '-I', str(path), '-I', str(ROOT / 'src'),
                             str(path / 'test.cpp'), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 

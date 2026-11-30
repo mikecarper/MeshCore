@@ -74,12 +74,6 @@ int main(){
   assert(setCompanionWiFiEnabled(true));
   assert(the_mesh.writes==0 && the_mesh.prefs.wifi_enabled==1);
   now+=250;control().service(now);
-#if !defined(BLE_PIN_CODE) && !defined(ENABLE_USB_INTERFACE) \
-    && !defined(SERIAL_RX) && !defined(ETHERNET_ENABLED)
-  // Even an explicit physical control must not strand a WiFi-only image.
-  assert(!setCompanionWiFiEnabled(false));
-  assert(the_mesh.writes==0 && the_mesh.disk==1 && backend.active);
-#else
   // An NVS/file failure must not leave RAM changed or queue radio teardown.
   the_mesh.save_ok=false;
   assert(!setCompanionWiFiEnabled(false));
@@ -118,7 +112,6 @@ int main(){
   reboot(backend);assert(!backend.active);
   assert(control().handle("set wifi 1",reply,sizeof(reply),now,Independent));
   assert(!strncmp(reply,"OK",2) && the_mesh.disk==1);
-#endif
 }
 '''
         with tempfile.TemporaryDirectory(prefix='companion-wifi-prefs-') as tmp:

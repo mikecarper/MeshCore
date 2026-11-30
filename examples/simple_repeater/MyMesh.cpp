@@ -4313,14 +4313,7 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 
   mesh::hilStartupTrace("mesh_webconfig_begin");
 #if defined(WITH_WEBCONFIG) && !defined(WEBCONFIG_NO_AUTO_AP)
-  bool start_webui = false;
-#ifdef WITH_MQTT_BRIDGE
-  // Offer first-boot MQTT setup only as the default. A saved WebUI choice,
-  // including off on an unconfigured ESP-NOW node, must take precedence.
-  start_webui = _prefs.bridge_enabled
-      && !WebConfigServer::hasConfiguredWiFi(_cli.getObserverPrefs());
-#endif
-  start_webui = WebConfigServer::loadEnabled(start_webui)
+  const bool start_webui = WebConfigServer::loadEnabled(false)
       && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi);
 #ifdef WITH_MQTT_BRIDGE
   if (start_webui && !WebConfigServer::hasConfiguredWiFi(_cli.getObserverPrefs())) {
@@ -14391,7 +14384,14 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
 #ifdef WITH_WEBCONFIG
   if (WebConfigServer::takeButtonToggleRequest()) {
     char wc_reply[160];
-    setWebUIEnabled(!WebConfigServer::loadEnabled(false), wc_reply);
+    const bool enable = !WebConfigServer::loadEnabled(false)
+        || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi);
+    setWebUIEnabled(enable, wc_reply);
+    if (enable && strncmp(wc_reply, "OK", 2) == 0
+        && mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+      mesh::wireless::control().handle("set wifi on", wc_reply, sizeof(wc_reply),
+                                      millis(), mesh::wireless::Independent);
+    }
     mesh::usbConsolePort().printf("%s\r\n", wc_reply);
   }
   if (_webconfig) {
@@ -15295,6 +15295,21 @@ void MyMesh::serviceIdleWiFi() {
 bool MyMesh::hasPendingWork() const {
   return pendingWorkReason() != 0;
 }
+
+#if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
+bool MyMesh::hasV4RepeaterWorkDue() const {
+  if (hasOutbound() || hasQueuedWorkDue() || hasRetryWorkDue()
+      || pending_self_advert || deferred_cli_command.pending
+      || _cli.hasPendingRadioSettings() || hasPendingOtaApply()) return true;
+#if defined(WITH_BRIDGE) || defined(WITH_UDP_BRIDGE)
+  if (isBridgeRunning()) return true;
+#endif
+#if MESH_USB_CONSOLE_COOPERATIVE
+  if (hasPendingSerialOutput()) return true;
+#endif
+  return false;
+}
+#endif
 
 mesh::powerdiag::Mask MyMesh::pendingWorkReason() const {
   using mesh::powerdiag::mask;

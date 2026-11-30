@@ -140,6 +140,10 @@ public:
   uint8_t tx_ssh = mesh::RADIO_TX_AUTO;
   // Reserved wire byte 36; older writers stored zero here.
   uint8_t usb_logging_always = 0;
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+  uint8_t bluetooth_tx = 0; // 0 = auto, otherwise dBm + 64
+  static constexpr uint8_t BLUETOOTH_TX_WIRE_MARKER = 0xB7;
+#endif
   static constexpr uint8_t USB_LOGGING_ALWAYS_WIRE_ON = 0xA1;
 
 private:

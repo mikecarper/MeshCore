@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CLIReplyText.h"
+#include "Radio24GHzProfile.h"
 
 #include <atomic>
 #include <stdint.h>
@@ -460,6 +461,13 @@ public:
   }
 #endif
 
+  static void appendLoRaSensitivityWarning(char* reply, size_t size) {
+    if (!radio24::wifiReducesLoRaSensitivity()) return;
+    constexpr char warning[] = " | WiFi reduces LoRa receive sensitivity";
+    const size_t used = strlen(reply);
+    if (sizeof(warning) <= size - used) memcpy(reply + used, warning, sizeof(warning));
+  }
+
   bool handle(const char* text, char* reply, size_t size, uint32_t now, uint8_t requester) {
     const auto command = parse(text);
     if (command.action == Action::None || !reply || !size) return false;
@@ -482,6 +490,7 @@ public:
       const auto state = [=](uint8_t bit) { return !(available & bit) ? "unavailable" : current & bit ? "on" : "off"; };
       if (command.scope != All) snprintf(reply, size, "%s %s%s%s", name, state(command.scope), pending_ ? " (pending)" : "", error_ ? error_ : "");
       else snprintf(reply, size, "wifi=%s, bluetooth=%s, espnow=%s%s%s", state(WiFi), state(Bluetooth), state(EspNow), pending_ ? " (pending)" : "", error_ ? error_ : "");
+      if (command.scope == WiFi && (current & WiFi)) appendLoRaSensitivityWarning(reply, size);
       return true;
     }
 #if MESH_ENABLE_EMERGENCY_POWER
@@ -710,6 +719,7 @@ public:
       else snprintf(reply, size, MESH_CLI_REPLY_TEXT("OK - %s %s requested (this boot); get %s for status", "OK - %s %s (boot); get %s"),
                     name, on ? "on" : "off", name);
     }
+    if (target & WiFi) appendLoRaSensitivityWarning(reply, size);
     return true;
   }
 

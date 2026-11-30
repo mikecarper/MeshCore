@@ -24,9 +24,10 @@ const wifi_power_t WIFI_POWER_11dBm=44, WIFI_POWER_19_5dBm=78;
             (temp / "nvs.h").write_text(r'''
 #pragma once
 #include <stdint.h>
+#include <string.h>
 #include "esp_wifi.h"
 extern bool nvs_ok, exists, fail_write;
-extern uint8_t saved;
+extern uint8_t saved, ota_saved;
 using nvs_handle_t = int;
 constexpr int NVS_READONLY=0, NVS_READWRITE=1, ESP_ERR_NVS_NOT_FOUND=3;
 inline int nvs_open(const char*, int mode, nvs_handle_t* handle) {
@@ -34,13 +35,13 @@ inline int nvs_open(const char*, int mode, nvs_handle_t* handle) {
   if (!exists && mode == NVS_READONLY) return ESP_ERR_NVS_NOT_FOUND;
   *handle=1; return ESP_OK;
 }
-inline int nvs_get_u8(nvs_handle_t, const char*, uint8_t* value) {
+inline int nvs_get_u8(nvs_handle_t, const char* key, uint8_t* value) {
   if (!exists) return ESP_ERR_NVS_NOT_FOUND;
-  *value=saved; return ESP_OK;
+  *value=strcmp(key,"ota-power")==0?ota_saved:saved; return ESP_OK;
 }
-inline int nvs_set_u8(nvs_handle_t, const char*, uint8_t value) {
+inline int nvs_set_u8(nvs_handle_t, const char* key, uint8_t value) {
   if (fail_write) return ESP_FAIL;
-  exists=true; saved=value; return ESP_OK;
+  exists=true; (strcmp(key,"ota-power")==0?ota_saved:saved)=value; return ESP_OK;
 }
 inline int nvs_commit(nvs_handle_t) { return ESP_OK; }
 inline void nvs_close(nvs_handle_t) {}
@@ -67,7 +68,7 @@ inline int esp_wifi_set_max_tx_power(int8_t value) { if (!started) return ESP_ER
 #include <initializer_list>
 bool nvs_ok=true, exists=false, fail_write=false, started=false, fail_apply=false;
 #include <stdint.h>
-uint8_t saved=0;
+uint8_t saved=0, ota_saved=0;
 #include "esp_wifi.h"
 wifi_ps_type_t ps=WIFI_PS_NONE;
 int8_t driver_power=78;
@@ -92,21 +93,26 @@ int main() {
   assert(saved==74 && driver_power==74 && strstr(reply,"driver limit 18.50"));
   assert(applyStationPowerSave(WIFI_PS_NONE)==ESP_OK && driver_power==74);
   handleTxPowerSet("auto",reply,sizeof(reply));
-  assert(saved==0 && driver_power==78 && strstr(reply,"auto"));
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM)==ESP_OK && driver_power==44);
+  assert(saved==0 && driver_power==84 && strstr(reply,"auto"));
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM)==ESP_OK && driver_power==84);
   setPrimaryEspNowAutomaticTxPower(60);
   handleTxPowerSet("16",reply,sizeof(reply));
   assert(saved==64 && driver_power==64);
   handleTxPowerSet("auto",reply,sizeof(reply));
   assert(saved==0 && driver_power==60);
   setPrimaryEspNowAutomaticTxPower(-1);
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM)==ESP_OK && driver_power==44);
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM)==ESP_OK && driver_power==84);
   fail_write=true;
   handleTxPowerSet("14",reply,sizeof(reply));
-  assert(strstr(reply,"save failed") && saved==0 && driver_power==44);
+  assert(strstr(reply,"save failed") && saved==0 && driver_power==84);
   fail_write=false; fail_apply=true;
   handleTxPowerSet("14",reply,sizeof(reply));
   assert(saved==56 && strstr(reply,"apply failed"));
+  fail_apply=false;
+  assert(handleTxPowerCommand("get wifi.ota.tx", reply, sizeof(reply)) && strstr(reply,"auto"));
+  assert(handleTxPowerCommand("set wifi.ota.tx normal", reply, sizeof(reply)) && ota_saved==1);
+  assert(handleTxPowerCommand("set wifi.ota.tx max", reply, sizeof(reply)) && ota_saved==84);
+  assert(!handleTxPowerCommand("set wifi.ota.txs 15", reply, sizeof(reply)));
   nvs_ok=false;
   formatTxPowerStatus(reply,sizeof(reply)); assert(strstr(reply,"cannot read"));
 }

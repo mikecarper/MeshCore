@@ -131,7 +131,19 @@ MESH_COMPANION_HELP_BEGIN
     "  set 2.4ghz on [all|force]|off [force] (boot)\r\n"
     "  get/set bluetooth.name <name|default>\r\n"
 MESH_COMPANION_HELP_END
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+MESH_COMPANION_HELP_BEGIN
+    "  get radio.rxquiet / set radio.rxquiet on|off\r\n"
+MESH_COMPANION_HELP_END
+#endif
 #if defined(BLE_PIN_CODE)
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+MESH_COMPANION_HELP_BEGIN
+    "  get bluetooth.tx\r\n"
+    "  set bluetooth.tx <auto|dBm>\r\n"
+MESH_COMPANION_HELP_END
+#endif
 MESH_COMPANION_HELP_BEGIN
     "  get bluetooth / get ble\r\n"
     "  set bluetooth <on|off> [force] (force: off)\r\n"
@@ -183,7 +195,9 @@ MESH_COMPANION_HELP_BEGIN
 MESH_COMPANION_HELP_END
 MESH_COMPANION_HELP_BEGIN
     "  set wifi.powersave <none|min|max>\r\n"
-    "  set wifi.tx <auto|2..21>\r\n"
+    "  set wifi.tx <auto|max|2..21>\r\n"
+    "  get wifi.ota.tx\r\n"
+    "  set wifi.ota.tx <auto|normal|max|2..21>\r\n"
 MESH_COMPANION_HELP_END
 MESH_COMPANION_HELP_BEGIN
     "  get wifi.protocol\r\n"

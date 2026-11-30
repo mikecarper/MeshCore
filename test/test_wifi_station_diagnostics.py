@@ -114,6 +114,13 @@ class WiFiStationDiagnosticsIntegrationTests(unittest.TestCase):
             "Arduino.h": ARDUINO,
             "esp_arduino_version.h": "#pragma once\n",
             "WiFi.h": WIFI,
+            "helpers/esp32/WiFiStationPower.h": (
+                "#pragma once\nnamespace mesh { namespace wifi {\n"
+                "inline int applyStationTxPower() { return 0; }\n}}\n"
+                + "using esp_err_t=int;\n"
+                + "constexpr int ESP_ERR_WIFI_NOT_STARTED=-30, ESP_ERR_WIFI_NOT_INIT=-31;\n"
+            ),
+
             "helpers/esp32/WiFiRadioPolicy.h": RADIO_POLICY,
             "helpers/WirelessControl.h": WIRELESS_CONTROL,
         }.items():

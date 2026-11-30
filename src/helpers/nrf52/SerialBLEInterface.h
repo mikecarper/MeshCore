@@ -14,9 +14,6 @@
 #include "../BleMotaStream.h"
 #endif
 
-#ifndef BLE_TX_POWER
-#define BLE_TX_POWER 4
-#endif
 
 // Bluefruit's BANDWIDTH_MAX preset reserves a 100-unit connection event and
 // three notification buffers. That is useful on boards with roomy RAM, but

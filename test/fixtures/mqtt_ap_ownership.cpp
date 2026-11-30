@@ -72,7 +72,7 @@ namespace mesh{namespace wifi{
  void setStationAutoReconnect(bool){++reconnect_writes;}
  void beginStation(const char*,const char*){
   assert(applied_ps==cached_ps);
-  assert(applied_tx==stationTransmitPower(applied_ps));
+  assert(applied_tx==84);
   ++station_begins;
  }
  bool enforceStationChannel(){++channel_checks;return true;}
@@ -215,7 +215,7 @@ int main(int argc,char** argv){
   WiFi.state=WL_CONNECTED;assert(bridge.handleWiFiConnection(40000));
   const int expected_writes=bridge._manage_wifi?2:1;
   assert(power_writes==expected_writes&&tx_power_writes==expected_writes&&channel_checks==1);
-  assert(applied_ps==WIFI_PS_NONE&&applied_tx==WIFI_POWER_19_5dBm);
+  assert(applied_ps==WIFI_PS_NONE&&applied_tx==84);
  }else if(scenario=="late_start"){
   for(uint32_t start:{1000000U,UINT32_MAX-1000U}){
    MQTTBridge worker;
@@ -289,23 +289,22 @@ int main(int argc,char** argv){
 #endif
  }else if(scenario=="startup_power"){
   const int modes[]={WIFI_PS_MIN_MODEM,WIFI_PS_NONE,WIFI_PS_MAX_MODEM};
-  const int powers[]={WIFI_POWER_11dBm,WIFI_POWER_19_5dBm,WIFI_POWER_11dBm};
   WiFi.state=WL_DISCONNECTED;
   for(int saved:{0,1,2,1}){
    bridge._wifi_power_save=saved;
    bridge._obs->wifi_power_save=(saved+1)%3; // Canonical snapshot owns policy.
    bridge.beginWiFiStation();
    assert(cached_ps==modes[saved]&&applied_ps==modes[saved]);
-   assert(applied_tx==powers[saved]);
+   assert(applied_tx==84);
   }
   // A noncanonical observer retains its legacy preference authority.
   bridge._node_info.canonical_wifi=false;
   bridge._obs->wifi_power_save=2;
   bridge.beginWiFiStation();
-  assert(applied_ps==WIFI_PS_MAX_MODEM&&applied_tx==WIFI_POWER_11dBm);
+  assert(applied_ps==WIFI_PS_MAX_MODEM&&applied_tx==84);
   bridge._obs->wifi_power_save=1;
   bridge.beginWiFiStation();
-  assert(applied_ps==WIFI_PS_NONE&&applied_tx==WIFI_POWER_19_5dBm);
+  assert(applied_ps==WIFI_PS_NONE&&applied_tx==84);
   assert(station_begins==6&&power_writes==6&&tx_power_writes==6);
  }else assert(false);
 }

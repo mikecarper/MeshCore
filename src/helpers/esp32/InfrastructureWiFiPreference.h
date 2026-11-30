@@ -28,8 +28,14 @@ inline bool loadInfrastructureWiFiPreference() {
   // Unavailable/corrupt storage must not revive a previously disabled radio.
   if (!nvs.begin("mesh-wifi", false)) return false;
   const bool present = nvs.isKey("infra_enabled");
+  // The simulator explicitly provisions a network on every boot.
+#if defined(SIM_WIFI_SSID)
+  const uint8_t default_value = 1;
+#else
+  const uint8_t default_value = 0;
+#endif
   const uint8_t value = present && nvs.getType("infra_enabled") == PT_U8
-      ? nvs.getUChar("infra_enabled", 255) : present ? 255 : 1;
+      ? nvs.getUChar("infra_enabled", 255) : present ? 255 : default_value;
   nvs.end();
   state.healthy = value <= 1;
   state.enabled = state.healthy && value != 0;
