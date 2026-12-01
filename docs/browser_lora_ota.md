@@ -141,7 +141,7 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
   </section>
   <section class="lora-ota-step">
     <h2>3. Update the remote device</h2>
-    <p data-role="update-summary">The selected firmware will be sent over LoRa, installed and verified automatically.</p>
+    <p data-role="update-summary">The selected firmware will be transferred, installed and verified automatically.</p>
     <p data-role="update-progress" role="status" aria-live="polite" hidden></p>
     <p class="lora-ota-actions"><button type="button" data-role="update" disabled>Update remote firmware</button> <button type="button" data-role="transfer-stop" class="lora-ota-secondary" hidden disabled>Stop transfer</button></p>
     <details class="lora-ota-advanced"><summary>Separate transfer, resume and install controls</summary>
@@ -155,7 +155,7 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
     <p>When both devices support it and their temporary radio settings are free, the default uses a 120-minute radio2 window 200 kHz above the current primary channel. Existing temporary settings can be reused when compatible; mismatched settings may require manual attention. Choose a region or edit the settings to override the automatic choice. <a href="#regional-update-defaults">Regional defaults and limits</a>.</p>
     <details class="lora-ota-advanced">
       <summary>Update channel options</summary>
-      <label>Region<select data-role="radio-region"><option value="auto">Auto (recognized radio settings)</option></select></label>
+      <label>Region<select data-role="radio-region"><option value="auto">Auto (recognized radio settings)</option><option value="eu-gfsk">EU / UK GFSK (direct)</option></select></label>
       <p data-role="radio-region-status">Detected from recognized radio settings. Choose a region to override.</p>
       <button type="button" data-role="radio-reset" class="lora-ota-secondary" hidden>Reset manual overrides</button>
       <label>Update frequency (MHz)<input data-role="radio-frequency" type="number" min="150" max="2500" step="0.001" placeholder="Choose a frequency"></label>
@@ -229,6 +229,30 @@ The browser remembers your connection, target and update choices. When you start
 For a manually assembled multi-version path, **Resume saved update** restores the saved plan and offers **Resume saved path**. If the browser could not save the plan, reselect the original firmware files and planning settings, then use **Compare paths** and **Resume saved path**.
 
 Browser storage can be unavailable, cleared, or full. If the firmware cannot be saved, the updater warns you to keep the original files so you can select them again. Saved choices and firmware stay on this device and are not synced to another browser or phone. Forgetting saved firmware does not cancel the target's update. A shared automatic-path cache may remain in this browser.
+
+## EU / UK GFSK direct updates
+
+Select **EU / UK GFSK (direct)** under **Update channel options**. The source
+and repeater must both report `get ota.gfsk` ready at the same rate. The page
+checks this before programming a short primary-radio trial over the normal
+channel. Both radios return to their normal settings when the window expires.
+The running repeater receives and verifies the normal OTA package. A compatible
+OTAFIX bootloader applies it from the board's existing staging storage.
+
+The profile uses 869.525 MHz, Gaussian BT 0.5, a 234.3 kHz receive filter and
+the radio's configured transmit power. Set transmit power for your antenna and
+local radiated-power limit. Packet transmissions in the 869.400-869.650 MHz
+band share a conservative rolling 360-second budget. The radios persist
+airtime reservations before transmitting. If no valid history is available,
+the radio waits one hour before transmitting in that band.
+
+Only builds with a qualified SX1262 board/radio combination report this profile.
+Test the occupied transmit bandwidth and band edges over operating conditions
+before setting `MESH_OTA_GFSK_EU_QUALIFIED` to the highest passing rate for the
+hardware. The candidates are `150000` (37.5 kHz deviation), `125000` (31.25 kHz),
+and `80000` (28 kHz). [EU band 54](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ%3AL_202500105#page=16)
+and [ETSI EN 300 220-2](https://www.etsi.org/deliver/etsi_en/300200_300299/30022002/03.03.01_60/en_30022002v030301p.pdf#page=20)
+describe the 10% duty cycle and 250 kHz occupied-bandwidth conditions.
 
 ## Bluetooth Companion connection
 

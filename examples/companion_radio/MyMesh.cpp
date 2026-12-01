@@ -3372,6 +3372,13 @@ void MyMesh::begin(bool has_display, bool radio_available,
   }
 #endif
   BaseChatMesh::begin();
+#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if defined(NRF52_PLATFORM)
+  _radio->beginOtaGfskStorage(_store->isVolatilePrimaryFS() ? nullptr : _store->getPrimaryFS());
+#else
+  _radio->beginOtaGfskStorage(_store->getPrimaryFS());
+#endif
+#endif
   _radio_profiles.begin(_store->getPrimaryFS(), _radio, getRTCClock());
   mesh::loadMorseSettings(_store->getPrimaryFS());
 #if defined(ENABLE_OTA)
@@ -3967,6 +3974,9 @@ void MyMesh::activateRadio() {
 
 mesh::RadioParamApplyResult MyMesh::tryApplyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, bool temporary, uint16_t preamble) {
   if (!_radio_available) return mesh::RadioParamApplyResult::FAILED;
+  if (temporary && mesh::ota::gfsk::isProfile(freq, bw, sf, cr)) {
+    return _radio_profiles.applyPrimary(freq, bw, sf, cr, true, preamble);
+  }
 
   uint32_t rx_us = _prefs.rx_ps_rx_us;
   uint32_t sleep_us = _prefs.rx_ps_sleep_us;
@@ -5719,11 +5729,20 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 
 #if COMPANION_FEATURE_TEMP_RADIO || COMPANION_FEATURE_OTA_CLI
 #if COMPANION_FEATURE_TEMP_RADIO
+#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+  if (strcmp(command, "get ota.gfsk") == 0) {
+    if (!_radio->supportsOtaGfsk()) snprintf(reply, reply_size, "GFSK unsupported");
+    else snprintf(reply, reply_size, "GFSK EU %lu %s", (unsigned long)mesh::ota::gfsk::BitRate,
+        _radio->isOtaGfskActive() ? "active" : (_radio->otaGfskReady() ? "ready" : "unavailable"));
+    return true;
+  }
+#endif
   if (strcmp(command, "tempradio") == 0) {
     if (_temp_radio_set_at) {
       snprintf(reply, reply_size, "TempRadio pending: %.3f,%.2f,%u,%u",
                _temp_radio_freq, _temp_radio_bw,
                (unsigned)_temp_radio_sf, (unsigned)_temp_radio_cr);
+      if (_temp_radio_sf == 0) return true;
       mesh::RadioProfiles preview;
       if (_radio->profiles()) preview = *_radio->profiles();
       preview.primary.freq = _temp_radio_freq; preview.primary.bw = _temp_radio_bw;
@@ -5738,7 +5757,12 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
                _temp_radio_freq, _temp_radio_bw,
                (unsigned)_temp_radio_sf, (unsigned)_temp_radio_cr,
                (unsigned long)seconds);
-      _radio_profiles.appendPreamble(reply, reply_size);
+      if (_radio->isOtaGfskActive()) {
+        const size_t used = strlen(reply);
+        if (used < reply_size) snprintf(reply + used, reply_size - used, ",preamble=32");
+      } else {
+        _radio_profiles.appendPreamble(reply, reply_size);
+      }
     } else {
       snprintf(reply, reply_size, "TempRadio inactive");
     }
@@ -5754,21 +5778,20 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     float freq = 0.0f, bw = 0.0f;
     uint8_t sf = 0, cr = 0;
     uint32_t timeout_mins = 0;
-    if (!mesh::cli::parseTemporaryRadioTupleStrict(
-            legacy, freq, bw, sf, cr, timeout_mins)
-        || !isfinite(freq) || !isfinite(bw)
-        || freq < 150.0f || freq > 2500.0f
-        || !isFullCompanionBandwidth(bw)
-        || sf < 5 || sf > 12 || cr < 4 || cr > 8
-        || timeout_mins == 0 || timeout_mins > 10080UL
-        || !_radio_profiles.acceptsPrimary(freq, bw, sf, cr, preamble)) {
+    const bool parsed = mesh::cli::parseTemporaryRadioTupleStrict(legacy, freq, bw, sf, cr, timeout_mins);
+    const bool gfsk = mesh::ota::gfsk::isProfile(freq, bw, sf, cr);
+    if (!parsed || timeout_mins == 0 || timeout_mins > 10080UL
+        || (gfsk ? (!_radio->otaGfskReady() || timeout_mins > 120 || preamble != mesh::ota::gfsk::PreambleBits)
+                 : (!(freq >= 150.0f && freq <= 2500.0f) || !isFullCompanionBandwidth(bw)
+                    || sf < 5 || sf > 12 || cr < 4 || cr > 8
+                    || !_radio_profiles.acceptsPrimary(freq, bw, sf, cr, preamble)))) {
       snprintf(reply, reply_size,
                "ERR usage: tempradio freq,bw,sf,cr,minutes (minutes 1-10080)");
       return true;
     }
     if (scheduleTempRadio(freq, bw, sf, cr, timeout_mins, reply, reply_size)) {
       _temp_radio_preamble = preamble;
-      _radio_profiles.appendPrimaryChirpWarning(reply, reply_size, sf, bw, preamble);
+      if (!gfsk) _radio_profiles.appendPrimaryChirpWarning(reply, reply_size, sf, bw, preamble);
     }
     return true;
   }

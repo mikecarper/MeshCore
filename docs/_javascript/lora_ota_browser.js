@@ -532,6 +532,8 @@
   }
   if(preferences?.restoreRadio?.()){radioOverride=true;$('radio-reset').hidden=false;$('radio-region-status').textContent='Your manually selected radio settings take precedence.';}
   function radioOptions() {
+    if($('radio-region').value==='eu-gfsk')return {frequency:869.525,bandwidth:234.3,sf:0,cr:0,
+      preamble:32,minutes:Number($('radio-minutes').value)};
     return {frequency:Number($('radio-frequency').value),bandwidth:Number($('radio-bandwidth').value),
       sf:Number($('radio-sf').value),cr:Number($('radio-cr').value),
       preamble:Number($('radio-preamble').value),minutes:Number($('radio-minutes').value)};
@@ -548,7 +550,7 @@
   function showRadioCommands() {
     try {
       const options=radioOptions();
-      if(link?.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback && Array.isArray(link.radio)) {
+      if($('radio-region').value!=='eu-gfsk'&&link?.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback && Array.isArray(link.radio)) {
         // Older source firmware cannot bind a different temporary channel.
         // Suggest the usable saved tuple, not the separate-channel default.
         [options.frequency,options.bandwidth,options.sf,options.cr]=link.radio;
@@ -641,6 +643,8 @@
         $('radio-region-status').textContent=profile.label+': '+profile.frequency.toFixed(3)+' MHz, BW'+profile.bandwidth+', SF'+profile.sf+', CR'+profile.cr+'.'+
           (profile.ambiguous?' Country cannot be determined from these radio settings.':'')+
           (profile.hardwareAdjusted?' '+profile.hardwareReason+'.':'');
+      }else if(region==='eu-gfsk'){
+        $('radio-region-status').textContent='869.525 MHz GFSK. Both radios must report the same qualified EU rate.';
       }else if(!radioOverride){
         $('radio-region-status').textContent='Connect a radio to detect its settings, or choose a region.';
       }
@@ -660,7 +664,8 @@
   }
   async function prepareRadioChannel(target,password,options={}) {
     await prepareQuietForwarding(target,password);
-    if(!$('radio-frequency').value || link.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback) {
+    const gfsk=$('radio-region').value==='eu-gfsk';
+    if(!gfsk&&(!$('radio-frequency').value || link.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback)) {
       const reply=String(await link.localCommand('get radio')).trim().replace(/^>\s*/,'');
       const match=/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+),(\d+)$/.exec(reply);
       if(!match)throw Error('Cannot read the Companion saved radio settings for automatic setup.');
@@ -693,11 +698,14 @@
         canContinue:quietContinuation(),progress:message=>{
         $('radio-setup-status').textContent=displayTransport(message);status(message);log(message);
       }});
-      $('radio-frequency').value=result.source[0].toFixed(3);
-      $('radio-bandwidth').value=String(result.source[1]);$('radio-sf').value=String(result.source[2]);$('radio-cr').value=String(result.source[3]);
-      if(result.sourceProfile!==1&&result.targetProfile!==1)$('radio-preamble').value=String(result.preamble);
+      if(!gfsk){
+        $('radio-frequency').value=result.source[0].toFixed(3);
+        $('radio-bandwidth').value=String(result.source[1]);$('radio-sf').value=String(result.source[2]);$('radio-cr').value=String(result.source[3]);
+        if(result.sourceProfile!==1&&result.targetProfile!==1)$('radio-preamble').value=String(result.preamble);
+      }
       showRadioCommands();
-      $('radio-region-status').textContent='Verified update channel: '+result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR'+result.source[3]+'.';
+      $('radio-region-status').textContent=gfsk?'Verified update channel: 869.525 MHz GFSK.'
+        :'Verified update channel: '+result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR'+result.source[3]+'.';
       showChanges(result.changedSettings);link.otaRecoveryProfilePending=false;
       await pauseQuietForwarding(target,password,result);
       return result;

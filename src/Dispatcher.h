@@ -15,6 +15,7 @@
 #include <helpers/RegulatorMode.h>
 #include <helpers/TelemetryHistoryConfig.h>
 #include <helpers/RadioDirectionPolicy.h>
+#include <helpers/ota/OtaGfsk.h>
 #ifndef RADIO_LIVENESS_SOFT_ONLY
   #include <helpers/RadioLivenessTracker.h>
 #endif
@@ -214,6 +215,19 @@ public:
     return prepareTransmitProfile(profile);
   }
   virtual uint16_t profilePreamble(uint8_t) const { return 0; }
+#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+  virtual bool supportsOtaGfsk() const { return false; }
+  virtual bool otaGfskReady() const { return false; }
+  virtual bool isOtaGfskActive() const { return false; }
+  virtual void beginOtaGfskStorage(void*) { }
+  virtual bool hasTransmitAirtime(uint8_t, int, uint8_t = 0) { return true; }
+#else
+  bool supportsOtaGfsk() const { return false; }
+  bool otaGfskReady() const { return false; }
+  bool isOtaGfskActive() const { return false; }
+  void beginOtaGfskStorage(void*) { }
+  bool hasTransmitAirtime(uint8_t, int, uint8_t = 0) { return true; }
+#endif
   virtual uint32_t getProfileAirtime(uint8_t, int len_bytes, uint8_t = 0) {
     return getEstAirtimeFor(len_bytes);
   }

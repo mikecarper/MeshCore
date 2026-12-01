@@ -7,6 +7,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (profiles) {
   'use strict';
   const bandwidths = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
+  const euGfsk = [869.525, 234.3, 0, 0];
+  const isGfsk = tuple => euGfsk.every((value, i) => value === tuple[i]);
   const fullKey = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
   const bare = value => String(value).trim().replace(/^>\s*/, '').trim();
   const same = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= (i === 0 ? 0.001 : 0.00001));
@@ -18,6 +20,11 @@
     const {frequency, bandwidth, sf, cr, minutes, preamble} = value;
     need([frequency, bandwidth, sf, cr, minutes, preamble].every(n => typeof n === 'number' && Number.isFinite(n)),
       'Temporary radio settings must be finite numbers.');
+    if (isGfsk([frequency, bandwidth, sf, cr])) {
+      need(Number.isInteger(minutes) && minutes >= 1 && minutes <= 120 && preamble === 32,
+        'EU GFSK needs a window of 1 to 120 minutes and a 32-bit preamble.');
+      return {frequency, bandwidth, sf, cr, minutes, preamble};
+    }
     need(frequency >= 150 && frequency <= 2500 && bandwidths.includes(bandwidth) &&
       Number.isInteger(sf) && sf >= 5 && sf <= 12 && Number.isInteger(cr) && cr >= 4 && cr <= 8 &&
       Number.isInteger(minutes) && minutes >= 1 && minutes <= 10080 &&
@@ -28,6 +35,8 @@
     const v = settings(value);
     need([sourceProfile, targetProfile].every(n => n === 0 || n === 1), 'Invalid OTA radio profile.');
     const tuple = [v.frequency.toFixed(3), v.bandwidth, v.sf, v.cr];
+    need(!isGfsk([v.frequency, v.bandwidth, v.sf, v.cr]) || !(sourceProfile || targetProfile),
+      'EU GFSK uses the primary radio.');
     const primaryCommand = 'tempradio ' + [...tuple, v.minutes, v.preamble].join(',');
     const secondaryCommand = 'set tempradio2 ' + [...tuple, 'rxtx', v.minutes, v.preamble].join(',');
     return {target: targetProfile ? secondaryCommand : primaryCommand,
@@ -65,6 +74,7 @@
     const m = bare(reply).match(/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+),(\d+)$/);
     need(m, 'Cannot verify saved primary radio settings.');
     const tuple = m.slice(1).map(Number);
+    need(!isGfsk(tuple), 'Cannot verify saved primary radio settings.');
     settings({frequency: tuple[0], bandwidth: tuple[1], sf: tuple[2], cr: tuple[3], minutes: 1, preamble: 1});
     return tuple;
   }
@@ -168,7 +178,8 @@
       secondaryPreamble, resumeDownload, stagedOffset = false, canContinue,
       wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now()} = {}) {
     let v = settings(value), expected = [v.frequency, v.bandwidth, v.sf, v.cr];
-    if(secondaryPreamble!==undefined)settings({...v,preamble:secondaryPreamble});
+    const gfsk = isGfsk(expected);
+    if(!gfsk&&secondaryPreamble!==undefined)settings({...v,preamble:secondaryPreamble});
     const companion = link?.browserRawSource === true, legacy = companion && link.otaSupported === false && link.usesUsbFolderFallback !== true;
     const unprobedLegacy = legacy && link.usesUsbFolderFallback !== true;
     need(link && !link.serving && !link.failure && (!link.relays || (Array.isArray(link.relays) && link.relays.length === 0)) &&
@@ -180,6 +191,9 @@
       ...(companion ? ['applyTemporaryRadio'] : [])]) need(typeof link[method] === 'function', 'This connection cannot safely prepare a temporary channel.');
     key = key.toLowerCase();
     const remote = (command, options) => link.remoteCommand(key, password, command, options), local = command => link.localCommand(command);
+    const checkGfskContinuation = () => {
+      if (gfsk && canContinue) need(canContinue() === true, 'The GFSK setup was stopped before the next radio change.');
+    };
     const stagedId=status=>{
       const section=/\bdownload:\s*([^|\r\n]+)/i.exec(status)?.[1]||'',ids=[...section.matchAll(/\bid=([a-f0-9]{8})\b/gi)];
       return ids.length===1?ids[0][1].toLowerCase():null;
@@ -347,6 +361,17 @@
       progress('Checking both radios before changing the temporary channel.');
       if (typeof link.probeOtaRadio === 'function') await link.probeOtaRadio();
       await link.verifyPeer(key, password); keyProof(await remote('get public.key'), key);
+      if (gfsk) {
+        need(!legacy, 'EU GFSK needs a current Companion with guarded OTA support.');
+        const capability = reply => /^GFSK EU (80000|125000|150000) (?:ready|active)$/.exec(bare(reply))?.[1];
+        const sourceRate = capability(await local('get ota.gfsk'));
+        const targetRate = capability(await remote('get ota.gfsk'));
+        need(sourceRate && sourceRate === targetRate,
+          'Both radios need a ready EU GFSK profile at the same rate. Check firmware, radio2 and the airtime startup guard.');
+        progress('EU GFSK available at ' + Number(sourceRate) / 1000 + ' kb/s.');
+        useActivePrimary = false;
+        stagedOffset = false;
+      }
       // Legacy raw-packet transmission is tied to the saved primary tuple.
       // Align both temporary windows automatically; never rewrite that tuple.
       // Modern sources can keep a user's already-active temporary channel.
@@ -472,9 +497,9 @@
       if(stagedOffset&&!legacy&&(source.temporaryPrimary.state==='active'||target.temporaryPrimary.state==='active'))
         throw Error('An existing primary temporary window cannot be replaced for the automatic radio2 handoff. Keep the current channel or wait for that window to expire.');
       if(stagedOffset)progress('The staged radio2 handoff is unavailable for this source or existing radio state; using the compatible channel setup.');
-      const sourceProfile = !legacy && source.temporaryPrimary.state === 'off' && link.supportsOtaRadio2 === true &&
+      const sourceProfile = !gfsk && !legacy && source.temporaryPrimary.state === 'off' && link.supportsOtaRadio2 === true &&
         (source.adoptSecondary || source.secondaryFree && !source.overlapsPrimary) ? 1 : 0;
-      const targetProfile = target.temporaryPrimary.state === 'off' &&
+      const targetProfile = !gfsk && target.temporaryPrimary.state === 'off' &&
         (target.adoptSecondary || (target.secondaryFree || target.secondaryBorrowable) && !target.overlapsPrimary) ? 1 : 0;
       const adoptSource = sourceProfile ? source.adoptSecondary : source.adoptPrimary;
       const adoptTarget = targetProfile ? target.adoptSecondary : target.adoptPrimary;
@@ -667,6 +692,7 @@
         // The ordinary commands are deliberately sent once. A lost reply never
         // authorizes a second command, another profile or guessed restoration.
         if (!adoptTarget) {
+          checkGfskContinuation();
           targetAttempted = true;
           progress(targetProfile ? 'Opening the target temporary radio2 update window.' : 'Testing the target primary channel with a ' + trialMinutes + '-minute temporary window.');
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(await remote(trial.target)).trim()), 'Target temporary setup was not confirmed.');
@@ -679,6 +705,7 @@
           (!sourceProfile || sourceFresh.secondaryFree || sourceFresh.adoptSecondary) && required(sourceFresh), 'Source radio or prerequisite settings changed before setup; no source write was sent.');
         progress('Preparing the source on the selected temporary profile.');
         if (!adoptSource) {
+          checkGfskContinuation();
           sourceAttempted = true;
           const reply = await (companion ? link.applyTemporaryRadio(trial.source) : local(trial.source));
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(reply).trim()), 'Source temporary setup was not confirmed.');
@@ -722,11 +749,13 @@
       // Only a fresh authenticated round trip on the new channel permits a
       // longer primary lease. These are deliberate extensions, not retries.
       if (v.minutes > trialMinutes && ((!targetProfile && !adoptTarget) || (!sourceProfile && !adoptSource))) {
+        checkGfskContinuation();
         progress('Link test passed. Extending the primary update window to ' + v.minutes + ' minutes.');
         if (!targetProfile && !adoptTarget)
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(await remote(write.target)).trim()), 'Target update-window extension was not confirmed.');
         await link.closeRadioSession();
         if (!sourceProfile && !adoptSource) {
+          checkGfskContinuation();
           const reply = await (companion ? link.applyTemporaryRadio(write.source) : local(write.source));
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(reply).trim()), 'Source update-window extension was not confirmed.');
         }
@@ -746,6 +775,7 @@
           secondarySignature(fresh.temporarySecondary) === secondarySignature(source.temporarySecondary),
           'Source changed or became busy before its matching update window could be refreshed.');
         await link.closeRadioSession();
+        checkGfskContinuation();
         sourceAttempted = true;
         progress('Refreshing the idle USB source update window to ' + v.minutes + ' minutes.');
         const reply = await (companion ? link.applyTemporaryRadio(write.source) : local(write.source));
