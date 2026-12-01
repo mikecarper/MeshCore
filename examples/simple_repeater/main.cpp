@@ -871,19 +871,17 @@ void loop() {
   serviceCommandInterfaces();
 
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
-  // Reduce application activity while the SX1262 listens on one channel.
-  // Keep the existing radio yield and run normal dispatch on every IRQ.
-  // When the radio is acquiring a packet, postpone housekeeping briefly
-  // to reduce activity during demodulation. Bound the delay even on a
-  // busy channel so periodic services keep running.
-  // Battery sleep, Radio2, and RX duty cycling keep their current paths.
+  // Reduce application activity while the SX1262 listens. Service all IRQs
+  // through normal dispatch and bound the deferral of periodic housekeeping.
   static uint32_t last_housekeeping_at = 0;
   const uint32_t now = millis();
   const uint32_t since_housekeeping = now - last_housekeeping_at;
   const bool housekeeping_due = since_housekeeping >= V4HousekeepingIntervalMs;
+  const bool dual_radio = the_mesh.isDualRadioActive();
+  const bool pace_radio2 = radio_driver.canPaceNarrowRadioProfiles();
   if (radio_driver.isInRecvMode() && !radio_driver.hasPendingRadioInterrupt()
-      && !the_mesh.isDualRadioActive() && !radio_driver.isRxPowerSavingEnabled()
-      && (!the_mesh.getNodePrefs()->powersaving_enabled || board.isUsbDataConnected()
+      && (!dual_radio || pace_radio2) && !radio_driver.isRxPowerSavingEnabled()
+      && (pace_radio2 || !the_mesh.getNodePrefs()->powersaving_enabled || board.isUsbDataConnected()
           || board.isUsbSleepHeld()
 #if MESH_USB_LOGGING_AVAILABLE
           || mesh::isUsbLoggingEnabled()
@@ -902,13 +900,22 @@ void loop() {
       && !mesh::hostkiss::usbActive()
 #endif
   ) {
-    const bool defer_for_packet = housekeeping_due
+    const bool defer_for_packet = !dual_radio && housekeeping_due
         && since_housekeeping < V4MaxHousekeepingIntervalMs
         && !radio_driver.isChipBusy() && radio_driver.isReceivingPacket();
     if (!housekeeping_due || defer_for_packet) {
-      if (!defer_for_packet) radio_driver.loop();
-      delay(V4IdleYieldMs);
-      return;
+      if (pace_radio2) {
+        radio_driver.loop();
+        uint32_t delay_ms;
+        if (radio_driver.getCooperativeProfileDelay(V4IdleYieldMs, delay_ms)) {
+          if (delay_ms != 0 && !radio_driver.hasPendingRadioInterrupt()) delay(delay_ms);
+          return;
+        }
+      } else {
+        if (!defer_for_packet) radio_driver.loop();
+        delay(V4IdleYieldMs);
+        return;
+      }
     }
   }
   if (housekeeping_due) last_housekeeping_at = now;
@@ -1071,15 +1078,23 @@ void loop() {
   }
 
 #if defined(ESP32_PLATFORM)
-  // Live radio2 and Morse need the zero-delay polling cadence.
 #if defined(HELTEC_LORA_V4)
   // A sleep veto can return after only 1 ms. Give a listening V4 its
   // usual idle interval even then, unless a packet already needs service.
   if (!morse_timing && single_radio_wait_ms < V4IdleYieldMs
-      && !the_mesh.isDualRadioActive() && !radio_driver.hasPendingRadioInterrupt()) {
-    delay(V4IdleYieldMs - single_radio_wait_ms);
+      && !radio_driver.hasPendingRadioInterrupt()) {
+    if (the_mesh.isDualRadioActive()) {
+      if (!board.isOTAUpdateRunning() && !board.isRadioTestActive()) {
+        uint32_t delay_ms;
+        if (radio_driver.getCooperativeProfileDelay(V4IdleYieldMs, delay_ms)
+            && delay_ms != 0 && !radio_driver.hasPendingRadioInterrupt()) delay(delay_ms);
+      }
+    } else {
+      delay(V4IdleYieldMs - single_radio_wait_ms);
+    }
   }
 #else
+  // Live radio2 and Morse need the zero-delay polling cadence.
   if (!morse_timing && !can_power_save && !the_mesh.isDualRadioActive()
       && the_mesh.getNodePrefs()->powersaving_enabled) {
     delay(1); // Idle without suspending USB or the button wake interval.

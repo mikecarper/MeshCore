@@ -55,7 +55,12 @@
 #endif
 
 #ifndef MC_SX1262_PRAM_RETUNE
+#if defined(HELTEC_LORA_V4)
+// The patched SetRfFrequency command can leave the V4 radio BUSY for seconds.
+#define MC_SX1262_PRAM_RETUNE 0
+#else
 #define MC_SX1262_PRAM_RETUNE 1
+#endif
 #endif
 #if MC_SX1262_PRAM_RETUNE
 #include "SX1262ProfileFrequency.h"

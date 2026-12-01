@@ -923,6 +923,10 @@ public:
   bool getRxPowerSavingRetryDelay(uint32_t now, uint32_t& delay_ms) const override;
   bool getNoiseFloorWakeDelay(uint32_t now, uint32_t& delay_ms) const override;
   bool getProfileIdleDelay(uint32_t& delay_ms) const override;
+#if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
+  bool canPaceNarrowRadioProfiles() const;
+  bool getCooperativeProfileDelay(uint32_t max_delay_ms, uint32_t& delay_ms);
+#endif
   void resetStats() {
     n_recv = n_sent = n_recv_errors = _rx_ps_arm_failures = 0;
     _rx_ps_arm_retry.reset();
