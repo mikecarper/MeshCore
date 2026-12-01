@@ -171,6 +171,21 @@ protected:
   }
 
 public:
+#if defined(HELTEC_LORA_V4) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW
+  bool radio2PreambleDetected() {
+    if (!_profiles.enabled() || _profiles.secondaryOnly() || _active_profile > 1
+        || _profile_refresh_required || _profile_repair_required || !isInRecvMode()) return false;
+#if MESH_WARM_RX_REFRESH
+    if (_rxps_pulse.pending) return false;
+#endif
+    const auto& profile = _profiles.params(_active_profile);
+    if (profile.bw != 250.0f || profile.sf != 7 || profile.cr != 5 || isChipBusy()) return false;
+    const uint32_t irq = static_cast<CustomSX1262*>(_radio)->getIrqFlags();
+    return (irq & RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED)
+        && !(irq & (RADIOLIB_SX126X_IRQ_RX_DONE | RADIOLIB_SX126X_IRQ_HEADER_ERR));
+  }
+#endif
   bool lastRxHadCRC() override {
     bool crc = false;
     return static_cast<CustomSX1262*>(_radio)->getLoRaRxHeaderInfo(nullptr, &crc) == RADIOLIB_ERR_NONE

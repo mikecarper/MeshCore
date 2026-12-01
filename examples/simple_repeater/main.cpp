@@ -845,10 +845,13 @@ static constexpr uint32_t V4MaxHousekeepingIntervalMs = 512;
 void loop() {
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
-  if (mesh::rxquiet::service(radio_driver,
-          !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
-          && !the_mesh.isDualRadioActive() && !mesh::morseTimingActive(&radio_driver)
-          && !board.isOTAUpdateRunning() && !board.isRadioTestActive())) return;
+  const bool can_quiet_rx = !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
+      && !mesh::morseTimingActive(&radio_driver) && !board.isOTAUpdateRunning() && !board.isRadioTestActive();
+  if (the_mesh.isDualRadioActive()) {
+#if defined(HELTEC_LORA_V4)
+    if (can_quiet_rx && mesh::rxquiet::serviceRadio2(radio_driver)) return;
+#endif
+  } else if (mesh::rxquiet::service(radio_driver, can_quiet_rx)) return;
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.

@@ -131,19 +131,19 @@ inline bool saveEnabled(bool value) {
   return saved;
 }
 
-inline bool shouldProbe() {
+inline bool shouldProbe(uint32_t intervalMs = PollIntervalMs) {
   if (!enabled || !Supported || (!SingleCore && !core0Worker)) return false;
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - nextPollAt) < 0) return false;
-  nextPollAt = now + PollIntervalMs;
+  nextPollAt = now + intervalMs;
   return true;
 }
 
 inline void noPacket() { timedOutPacket = false; }
 
-inline bool holdUntilRxDone() {
+inline bool holdUntilRxDone(uint32_t maxHoldUs = MaximumHoldUs) {
   if (timedOutPacket || (!SingleCore && !core0Worker)) return false;
-  const uint32_t holdCycles = cpuMHz * MaximumHoldUs;
+  const uint32_t holdCycles = cpuMHz * maxHoldUs;
   maximumCycles.store(holdCycles, std::memory_order_release);
   releaseCore0.store(false, std::memory_order_relaxed);
   if constexpr (!SingleCore) {
@@ -180,6 +180,29 @@ inline bool service(Radio& radio, bool allowed) {
   }
   return holdUntilRxDone();
 }
+
+#if defined(HELTEC_LORA_V4)
+template <typename Radio>
+inline bool serviceRadio2(Radio& radio) {
+  constexpr uint32_t pollIntervalMs = 1;
+  constexpr uint32_t maxHoldUs = 260000;
+  constexpr uint32_t timeoutBackoffMs = 50;
+  if (!shouldProbe(pollIntervalMs) || radio.hasPendingRadioInterrupt()
+      || radio.isRxPowerSavingEnabled()) return false;
+  // At SF7/250 kHz the weak-signal loss can start before the header is valid.
+  if (!radio.radio2PreambleDetected()) {
+    noPacket();
+    return false;
+  }
+  if (timedOutPacket || radio.hasPendingRadioInterrupt()) return false;
+  cpuMHz = getCpuFrequencyMhz();
+  if (!holdUntilRxDone(maxHoldUs)) return false;
+  // A false preamble can keep the pin low. Let the scanner and foreground
+  // run before accepting another quiet window after a timeout.
+  if (timedOutPacket) nextPollAt = millis() + timeoutBackoffMs;
+  return true;
+}
+#endif
 
 inline bool handleCommand(const char* command, char* reply, size_t size) {
   if (strcmp(command, "get radio.rxquiet") == 0) {
