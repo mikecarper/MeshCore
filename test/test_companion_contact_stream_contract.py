@@ -56,6 +56,7 @@ class ContactStreamContractTests(unittest.TestCase):
             body,
             r"if\s*\(_serial->writeFrameToRoute\(_iter_reply_route,\s*"
             r"out_frame,\s*5\)\s*==\s*5\)\s*\{\s*"
+            r"(?:#if MESH_ENABLE_ONE_KEY_DM\s*finishOneKeyContactStream\(true\);\s*#endif\s*)?"
             r"stopContactsIterator\(\)\s*;",
         )
 

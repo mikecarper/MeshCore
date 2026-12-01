@@ -48,6 +48,15 @@ struct MyMesh {
   BaseSerialInterface* _serial=nullptr;
   uint8_t out_frame[MAX_FRAME_SIZE]{};
   int offline_queue_len=0, offline_queue_head=0;
+#if MESH_ENABLE_ONE_KEY_DM
+  bool _iter_started=false;
+  BaseSerialInterface* _iter_reply_route=nullptr;
+  unsigned long futureMillis(int delay) const {return g_mock_millis+delay;}
+  bool millisHasNowPassed(unsigned long deadline) const {
+    return int32_t(uint32_t(g_mock_millis)-uint32_t(deadline))>0;
+  }
+@ONE_KEY_SYNC@
+#endif
 #if defined(OTA_SHARED_COMPANION_QUEUE)
 @OTA_RETAINED@
   mesh::BorrowableFrameBuffer<Frame,OFFLINE_QUEUE_SIZE,OTA_RETAINED_OFFLINE_FRAMES,mesh::ota::OtaContext> offline_queue;
@@ -137,6 +146,7 @@ struct Fixture {
 };
 struct ShortReply : BaseSerialInterface {
   bool enabled=true, connected=true;
+  uint32_t session=1;
   size_t accepted=1; unsigned writes=0;
   mutable unsigned availability_checks=0;
   Bytes last_reply;
@@ -144,6 +154,7 @@ struct ShortReply : BaseSerialInterface {
   void disable() override {enabled=false;}
   bool isEnabled() const override {return enabled;}
   bool isConnected() const override {return connected;}
+  uint32_t sessionGeneration() const override {return session;}
   bool isReadBusy() const override {return false;}
   bool isWriteBusy() const override {return false;}
   bool isReplyRouteAvailable(BaseSerialInterface* route) const override {
@@ -155,6 +166,94 @@ struct ShortReply : BaseSerialInterface {
   size_t checkRecvFrame(uint8_t*) override {return 0;}
 };
 int main() {
+#if MESH_ENABLE_ONE_KEY_DM
+  // An early app poll leaves the first DM queued and still serves unrelated
+  // inbox traffic. A complete contact stream releases only the matching peer
+  // and only for the session that got the record and end of contacts.
+  for (const uint8_t code : {RESP_CODE_CONTACT_MSG_RECV, RESP_CODE_CONTACT_MSG_RECV_V3}) {
+    Fixture f;
+    const uint8_t key[PUB_KEY_SIZE]={0x82,0x3a,1,2,3,4,5};
+    const uint8_t unrelated[PUB_KEY_SIZE]={0xa2,0x3a,1,2,3,4,5};
+    const int offset=code==RESP_CODE_CONTACT_MSG_RECV ? 1 : 4;
+    Bytes dm(offset+13,0);
+    dm[0]=code;
+    memcpy(&dm[offset],key,6);
+    dm[offset+7]=TXT_TYPE_PLAIN;
+    dm.back()='x';
+    f.mesh.startOneKeyContactSync(key);
+    assert(f.mesh.addToOfflineQueue(dm.data(),dm.size()));
+    f.mesh.add(RESP_CODE_CHANNEL_MSG_RECV,44);
+    f.mesh.serviceOneKeyContactSync();
+    const auto push=frames(f.stream.output);
+    assert(push.size()==1&&push[0].size()==1+PUB_KEY_SIZE&&push[0][0]==PUSH_CODE_ADVERT);
+    assert(memcmp(push[0].data()+1,key,PUB_KEY_SIZE)==0);
+    f.stream.output.clear();
+    f.mesh.sync();f.mesh.sync();
+    assert(frames(f.stream.output)==std::vector<Bytes>({{RESP_CODE_CHANNEL_MSG_RECV,44},
+                                                       {RESP_CODE_NO_MORE_MESSAGES}}));
+    assert(f.mesh.offline_queue_len==1&&f.mesh.ui.last_removed==1);
+
+    f.mesh._iter_reply_route=&f.usb;
+    f.mesh.one_key_contact_stream_session=f.usb.sessionGeneration();
+    f.mesh.noteOneKeyContactSent(unrelated,nullptr,0);
+    f.mesh.finishOneKeyContactStream(true);
+    f.mesh.sync();
+    f.mesh.noteOneKeyContactSent(key,nullptr,0);
+    f.mesh.sync();
+    f.mesh.finishOneKeyContactStream(false);
+    f.mesh.finishOneKeyContactStream(true);
+    f.mesh.sync();
+    assert(f.mesh.offline_queue_len==1);
+
+    f.mesh.noteOneKeyContactSent(key,nullptr,0);
+    f.mesh.finishOneKeyContactStream(true);
+    f.drain();
+    f.mesh.serviceOneKeyContactSync();
+    assert(frames(f.stream.output).back()==Bytes({PUSH_CODE_MSG_WAITING}));
+    f.select(f.other_stream,&f.other);
+    f.mesh.sync();
+    assert(frames(f.other_stream.output).back()==Bytes({RESP_CODE_NO_MORE_MESSAGES}));
+    f.select(f.stream,&f.usb);
+    f.mesh.sync();
+    assert(frames(f.stream.output).back()==dm&&f.mesh.offline_queue_len==0);
+  }
+
+  // A targeted lookup allows immediate delivery. Replacing the session
+  // invalidates that result. Uncooperative apps still get the DM after a
+  // bounded fallback and transport backpressure leaves it queued.
+  {
+    MyMesh node;ShortReply reply;node._serial=&reply;
+    const uint8_t key[PUB_KEY_SIZE]={0x82};
+    const uint8_t dm[]={RESP_CODE_CONTACT_MSG_RECV,0x82,0,0,0,0,0,0,TXT_TYPE_PLAIN,0,0,0,0,'x'};
+    node.startOneKeyContactSync(key);
+    assert(node.addToOfflineQueue(dm,sizeof(dm)));
+    reply.connected=false;
+    node.serviceOneKeyContactSync();
+    g_mock_millis+=40000;
+    reply.connected=true;
+    node.serviceOneKeyContactSync();
+    node.sync();
+    assert(node.offline_queue_len==1);
+    node.noteOneKeyContactSent(key,&reply,reply.session);
+    assert(!node.isOneKeyInboxFrameHeld(node.offlineQueueFrameAt(0),&reply));
+    ++reply.session;
+    node.sync();
+    assert(node.offline_queue_len==1&&reply.last_reply==Bytes({RESP_CODE_NO_MORE_MESSAGES}));
+    node._iter_started=true;
+    g_mock_millis+=15001;
+    node.serviceOneKeyContactSync();
+    node.sync();
+    assert(node.offline_queue_len==1);
+    g_mock_millis+=15001;
+    node.serviceOneKeyContactSync();
+    assert(reply.last_reply==Bytes({PUSH_CODE_MSG_WAITING}));
+    node.sync();
+    assert(node.offline_queue_len==1);
+    reply.accepted=MAX_FRAME_SIZE;
+    node.sync();
+    assert(node.offline_queue_len==0&&reply.last_reply==Bytes(dm,dm+sizeof(dm)));
+  }
+#endif
   // Every downloaded frame type must survive a full requester's real UART
   // queue, even though another live transport has room to accept it.
   for(uint8_t type:{7,8,16,17,27}) {
@@ -333,9 +432,19 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 "uint16_t MyMesh::drainOfflineQueueForOta(",
                 "void MyMesh::releaseOfflineQueueFromOta(",
             )) + "\n#endif\n"
+        methods += "\n#if MESH_ENABLE_ONE_KEY_DM\n" + "\n".join(
+            extract_braced(source, signature) for signature in (
+                "MyMesh::OneKeyContactSync* MyMesh::findOneKeyContactSync(",
+                "void MyMesh::startOneKeyContactSync(",
+                "void MyMesh::noteOneKeyContactSent(",
+                "void MyMesh::finishOneKeyContactStream(",
+                "bool MyMesh::isOneKeyInboxFrameHeld(",
+                "void MyMesh::serviceOneKeyContactSync(",
+            )) + "\n#endif\n"
         constants = "\n".join(re.findall(
-            r"^#define (?:RESP_CODE_(?:CONTACT_MSG_RECV|CHANNEL_MSG_RECV|CHANNEL_DATA_RECV|NO_MORE_MESSAGES)(?:_V3)?|CMD_SYNC_NEXT_MESSAGE)\s+.+$",
+            r"^#define (?:RESP_CODE_(?:CONTACT_MSG_RECV|CHANNEL_MSG_RECV|CHANNEL_DATA_RECV|NO_MORE_MESSAGES)(?:_V3)?|CMD_SYNC_NEXT_MESSAGE|PUSH_CODE_ADVERT|PUSH_CODE_MSG_WAITING)\s+.+$",
             source, re.MULTILINE))
+        constants += "\n#define PUB_KEY_SIZE 32\n#define TXT_TYPE_PLAIN 0\n"
         native = (ROOT / "test/test_serial_mode_switch/test_serial_mode_switch.cpp").read_text()
         harness = HARNESS.replace("@METHODS@", methods).replace("@CONSTANTS@", constants)
         retained = re.search(
@@ -344,6 +453,9 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
         harness = harness.replace("@OTA_RETAINED@", retained[0])
         harness = harness.replace("@STREAM@", extract_braced(native, "class BufferStream") + ";")
         harness = harness.replace("@FRAME@", extract_braced(header, "struct Frame {") + ";")
+        sync_fields = header[header.index("static constexpr unsigned ONE_KEY_CONTACT_SYNC_SLOTS"):
+                             header.index("  void serviceOneKeyContactSync();")]
+        harness = harness.replace("@ONE_KEY_SYNC@", sync_fields + "void serviceOneKeyContactSync();")
         harness = harness.replace("@SYNC@", extract_braced(source, "if (cmd_frame[0] == CMD_SYNC_NEXT_MESSAGE)"))
         configurations = {
             "circular": [],
@@ -351,6 +463,8 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
             "tag-ble": ["-DONE_KEY_DM_SHARED_OFFLINE_QUEUE=1", "-DOFFLINE_QUEUE_SIZE=240"],
             "mota": ["-DOTA_SHARED_COMPANION_QUEUE=1"],
             "psram": ["-DESP32_PLATFORM=1", "-DBOARD_HAS_PSRAM=1"],
+            "one-key-circular": ["-DMESH_ENABLE_ONE_KEY_DM=1"],
+            "one-key-shared": ["-DMESH_ENABLE_ONE_KEY_DM=1", "-DONE_KEY_DM_SHARED_OFFLINE_QUEUE=1"],
         }
         with tempfile.TemporaryDirectory(prefix="mesh-offline-delivery-") as temp:
             work = Path(temp)

@@ -201,6 +201,7 @@ public:
   void disable() override;
   bool isEnabled() const override { return _isEnabled; }
   bool isConnected() const override;
+  uint32_t sessionGeneration() const override { return recv_queue.generation(); }
   bool isReadBusy() const override;
   bool isWriteBusy() const override;
   bool hasPendingIO() const override;

@@ -334,6 +334,13 @@ refusal, and the sender pushes `0x91` plus the full rejecting key to a
 connected app, then stops further introductions for that peer until reboot.
 Directly attached clients may use `get dm.one_key` or `set dm.one_key on|off`;
 `get dm.held` reports the number of held DMs. `on` auto-accepts verified senders.
+For an auto-added sender, the receiving firmware sends the normal radio ACK
+when it receives the text and asks the app to refresh contacts with `0x80`.
+The text waits in the inbox until that app session is sent the sender's
+contact by a lookup or completed contact sync. If the app does neither, the
+text becomes available 15 seconds after an app connection is available. An
+active contact stream can extend the wait by another 15 seconds. The firmware
+tracks up to eight pending contact syncs in RAM.
 The flash-constrained STM32WL Companion builds omit one-key DM support to
 preserve their existing filesystem boundary; these commands report
 `Error: one-key DMs unsupported on this build` there. Ordinary contact-based

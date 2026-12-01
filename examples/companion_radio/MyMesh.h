@@ -1345,6 +1345,32 @@ private:
   void rememberDeliveredOneKeyDM(const uint8_t* pub_key,
                                  const uint8_t id[ONE_KEY_DM_ID_SIZE]);
   void releaseHeldOneKeyDMs();
+
+  // Auto-added senders use the ordinary inbox and RF ACK. Only app download
+  // waits for the new contact to be sent to the requesting session.
+  static constexpr unsigned ONE_KEY_CONTACT_SYNC_SLOTS = 8;
+  struct OneKeyContactSync {
+    uint8_t pub_key[PUB_KEY_SIZE];
+    BaseSerialInterface* synced_route;
+    uint32_t synced_session;
+    unsigned long expires_at;
+    bool active;
+    uint8_t refresh_attempts_left;
+    bool sent_in_stream;
+    bool extended_for_stream;
+  };
+  OneKeyContactSync one_key_contact_syncs[ONE_KEY_CONTACT_SYNC_SLOTS] = {};
+  unsigned one_key_contact_sync_next = 0;
+  uint32_t one_key_contact_stream_session = 0;
+  unsigned long one_key_sync_next_push = 0;
+  uint8_t one_key_sync_inbox_attempts_left = 0;
+  OneKeyContactSync* findOneKeyContactSync(const uint8_t* pub_key);
+  void startOneKeyContactSync(const uint8_t* pub_key);
+  void noteOneKeyContactSent(const uint8_t* pub_key, BaseSerialInterface* route,
+                            uint32_t session);
+  void finishOneKeyContactStream(bool complete);
+  bool isOneKeyInboxFrameHeld(const Frame& frame, BaseSerialInterface* route) const;
+  void serviceOneKeyContactSync();
 #endif
   mesh::LogicalMessageCache<ROOM_MESSAGE_TIMESTAMP_CACHE_SIZE> room_message_timestamps;
   int next_ack_idx;

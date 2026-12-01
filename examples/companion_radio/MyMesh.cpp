@@ -520,6 +520,9 @@ bool MyMesh::writeContactRespFrame(uint8_t code, const ContactInfo &contact,
 void MyMesh::stopContactsIterator() {
   _iter_pending_contact = ContactInfo();
   if (!_iter_started) return;
+#if MESH_ENABLE_ONE_KEY_DM
+  finishOneKeyContactStream(false);
+#endif
   _iter_started = false;
   _iter_start_pending = false;
   _iter_contact_pending = false;
@@ -804,7 +807,14 @@ void MyMesh::syncNextOfflineMessage() {
   // Existing messages always retain priority.
   if (offline_queue_len == 0 && sendCommonBlePinWarning(reply_route)) return;
 #endif
-  const Frame* head = offline_queue_len > 0 ? &offlineQueueFrameAt(0) : nullptr;
+  int index = 0;
+#if MESH_ENABLE_ONE_KEY_DM
+  while (index < offline_queue_len &&
+         isOneKeyInboxFrameHeld(offlineQueueFrameAt(index), reply_route)) {
+    ++index;
+  }
+#endif
+  const Frame* head = index < offline_queue_len ? &offlineQueueFrameAt(index) : nullptr;
   size_t out_len = head ? head->len : 0;
   const bool have_message = out_len > 0;
   const uint8_t* reply_frame = out_frame;
@@ -821,6 +831,18 @@ void MyMesh::syncNextOfflineMessage() {
   }
   const size_t accepted = _serial->writeFrameToRoute(reply_route, reply_frame, out_len);
   if (have_message && accepted == out_len) {
+#if MESH_ENABLE_ONE_KEY_DM
+    if (index > 0) {
+      for (int next = index + 1; next < offline_queue_len; ++next) {
+        offlineQueueFrameAt(next - 1) = offlineQueueFrameAt(next);
+      }
+      --offline_queue_len;
+#ifdef DISPLAY_CLASS
+      if (_ui) _ui->syncMessageQueue(offline_queue_len, index);
+#endif
+      return;
+    }
+#endif
     popOfflineQueue();
   }
 }
@@ -1491,7 +1513,126 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret,
   // key. Remove it so regular text lookup finds the durable contact first.
   ContactInfo* transient = lookupTransientContactByPubKey(sender.pub_key, PUB_KEY_SIZE);
   if (transient != NULL) clearTransientContact(*transient, added);
+  startOneKeyContactSync(added->id.pub_key);
   onDiscoveredContact(*added, true, OUT_PATH_UNKNOWN, NULL);
+}
+
+MyMesh::OneKeyContactSync* MyMesh::findOneKeyContactSync(const uint8_t* pub_key) {
+  for (auto& sync : one_key_contact_syncs) {
+    if (sync.active && memcmp(sync.pub_key, pub_key, PUB_KEY_SIZE) == 0) return &sync;
+  }
+  return nullptr;
+}
+
+void MyMesh::startOneKeyContactSync(const uint8_t* pub_key) {
+  OneKeyContactSync* sync = findOneKeyContactSync(pub_key);
+  if (sync == nullptr) {
+    for (auto& candidate : one_key_contact_syncs) {
+      if (!candidate.active) {
+        sync = &candidate;
+        break;
+      }
+    }
+  }
+  if (sync == nullptr) {
+    sync = &one_key_contact_syncs[one_key_contact_sync_next];
+    one_key_contact_sync_next = (one_key_contact_sync_next + 1) % ONE_KEY_CONTACT_SYNC_SLOTS;
+    one_key_sync_inbox_attempts_left = 3;
+  }
+  *sync = {};
+  memcpy(sync->pub_key, pub_key, PUB_KEY_SIZE);
+  sync->active = true;
+  sync->refresh_attempts_left = 3;
+}
+
+void MyMesh::noteOneKeyContactSent(const uint8_t* pub_key, BaseSerialInterface* route,
+                                  uint32_t session) {
+  OneKeyContactSync* sync = findOneKeyContactSync(pub_key);
+  if (sync == nullptr) return;
+  if (route == nullptr) {
+    sync->sent_in_stream = true;
+    return;
+  }
+  sync->synced_route = route;
+  sync->synced_session = session;
+  sync->refresh_attempts_left = 0;
+  one_key_sync_inbox_attempts_left = 3;
+}
+
+void MyMesh::finishOneKeyContactStream(bool complete) {
+  const bool same_session = _iter_reply_route != nullptr &&
+      _iter_reply_route->sessionGeneration() == one_key_contact_stream_session;
+  for (auto& sync : one_key_contact_syncs) {
+    if (sync.active && sync.sent_in_stream && complete && same_session) {
+      sync.synced_route = _iter_reply_route;
+      sync.synced_session = one_key_contact_stream_session;
+      sync.refresh_attempts_left = 0;
+      one_key_sync_inbox_attempts_left = 3;
+    }
+    sync.sent_in_stream = false;
+  }
+}
+
+bool MyMesh::isOneKeyInboxFrameHeld(const Frame& frame, BaseSerialInterface* route) const {
+  if (frame.len == 0) return false;
+  const int sender_offset = frame.buf[0] == RESP_CODE_CONTACT_MSG_RECV ? 1 : 4;
+  if ((frame.buf[0] != RESP_CODE_CONTACT_MSG_RECV &&
+       frame.buf[0] != RESP_CODE_CONTACT_MSG_RECV_V3) ||
+      frame.len <= sender_offset + 7 || frame.buf[sender_offset + 7] != TXT_TYPE_PLAIN) {
+    return false;
+  }
+  // Both versions of the app inbox identify a DM sender by six key bytes.
+  for (const auto& sync : one_key_contact_syncs) {
+    if (sync.active && memcmp(sync.pub_key, &frame.buf[sender_offset], 6) == 0 &&
+        (route == nullptr || route != sync.synced_route ||
+         route->sessionGeneration() != sync.synced_session)) return true;
+  }
+  return false;
+}
+
+void MyMesh::serviceOneKeyContactSync() {
+  // Clients may consume NEW_ADVERT directly instead of requesting contacts.
+  // Give them a bounded wait, with extra time for a paced contact stream.
+  if (!_serial->isConnected()) return;
+  for (auto& sync : one_key_contact_syncs) {
+    if (!sync.active) continue;
+    if (sync.expires_at == 0) sync.expires_at = futureMillis(15000);
+    if (millisHasNowPassed(sync.expires_at)) {
+      if (_iter_started && !sync.extended_for_stream) {
+        sync.expires_at = futureMillis(15000);
+        sync.extended_for_stream = true;
+        continue;
+      }
+      sync.active = false;
+      one_key_sync_inbox_attempts_left = 3;
+    }
+  }
+
+  if (one_key_sync_next_push != 0 && !millisHasNowPassed(one_key_sync_next_push)) return;
+  if (offline_queue_len == 0) one_key_sync_inbox_attempts_left = 0;
+  if (one_key_sync_inbox_attempts_left != 0) {
+    const uint8_t notice = PUSH_CODE_MSG_WAITING;
+    if (_serial->writeFrame(&notice, 1) == 1) {
+      one_key_sync_inbox_attempts_left = 0;
+    } else {
+      --one_key_sync_inbox_attempts_left;
+    }
+    one_key_sync_next_push = futureMillis(250);
+    return;
+  }
+  for (auto& sync : one_key_contact_syncs) {
+    if (!sync.active || sync.refresh_attempts_left == 0) continue;
+    // The normal advert update asks the app to refresh its contacts.
+    uint8_t advert[1 + PUB_KEY_SIZE] = {PUSH_CODE_ADVERT};
+    memcpy(&advert[1], sync.pub_key, PUB_KEY_SIZE);
+    if (_serial->writeFrame(advert, sizeof(advert)) == sizeof(advert)) {
+      sync.refresh_attempts_left = 0;
+    } else {
+      --sync.refresh_attempts_left;
+    }
+    one_key_sync_next_push = futureMillis(250);
+    break;
+  }
 }
 
 void MyMesh::rememberVerifiedPendingSender(const uint8_t* pub_key) {
@@ -7011,6 +7152,15 @@ void MyMesh::serviceSigningSession() {
 
 void MyMesh::cancelSerialResponseStream(BaseSerialInterface* route) {
   if (route == NULL || _iter_reply_route == route) stopContactsIterator();
+#if MESH_ENABLE_ONE_KEY_DM
+  // Some transports have no generation counter and report session resets
+  // here instead. Do not inherit contact delivery from the previous app.
+  if (route == nullptr || route->sessionGeneration() == 0) {
+    for (auto& sync : one_key_contact_syncs) {
+      if (route == nullptr || sync.synced_route == route) sync.synced_route = nullptr;
+    }
+  }
+#endif
 }
 
 void MyMesh::cancelSerialOperationsForRoute(BaseSerialInterface* route) {
@@ -7799,6 +7949,10 @@ void MyMesh::handleCmdFrame(size_t len) {
       // BLE's paced contact sync must not hold USB/WiFi command polling until
       // the entire list finishes, or redirect their replies to the BLE app.
       _iter_reply_route = _serial->captureReplyRoute();
+#if MESH_ENABLE_ONE_KEY_DM
+      one_key_contact_stream_session = _iter_reply_route == nullptr
+          ? 0 : _iter_reply_route->sessionGeneration();
+#endif
       _iter = startContactsIterator();
       _iter_started = true;
       _iter_start_pending = true;
@@ -8008,7 +8162,15 @@ void MyMesh::handleCmdFrame(size_t len) {
     uint8_t *pub_key = &cmd_frame[1];
     ContactInfo *contact = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     if (contact) {
+#if MESH_ENABLE_ONE_KEY_DM
+      BaseSerialInterface* route = _serial->captureReplyRoute();
+      const uint32_t session = route == nullptr ? 0 : route->sessionGeneration();
+      if (writeContactRespFrame(RESP_CODE_CONTACT, *contact, route) && route != nullptr) {
+        noteOneKeyContactSent(contact->id.pub_key, route, session);
+      }
+#else
       writeContactRespFrame(RESP_CODE_CONTACT, *contact);
+#endif
     } else {
       writeErrFrame(ERR_CODE_NOT_FOUND); // not found
     }
@@ -12935,6 +13097,9 @@ void MyMesh::checkSerialInterface() {
       // snapshot marker before reading another entry. Clients already reset
       // their accumulation on CONTACTS_START, so they can never accept a
       // skipped, duplicated, or wrong-count list.
+#if MESH_ENABLE_ONE_KEY_DM
+      finishOneKeyContactStream(false);
+#endif
       _iter = startContactsIterator();
       _iter_start_pending = true;
       _iter_contact_pending = false;
@@ -12958,7 +13123,15 @@ void MyMesh::checkSerialInterface() {
     if (!_iter_contact_pending) {
       ContactInfo contact;
       if (_iter.hasNext(this, contact)) {
-        if (contact.lastmod <= _iter_filter_since) return;
+        if (contact.lastmod <= _iter_filter_since) {
+#if MESH_ENABLE_ONE_KEY_DM
+          // Contact timestamps have one-second resolution. Include the new
+          // sender even if it shares the app's last sync timestamp.
+          if (findOneKeyContactSync(contact.id.pub_key) == nullptr) return;
+#else
+          return;
+#endif
+        }
         _iter_pending_contact = contact;
         _iter_contact_pending = true;
       } else { // EOF
@@ -12966,6 +13139,9 @@ void MyMesh::checkSerialInterface() {
         memcpy(&out_frame[1], &_most_recent_lastmod,
                4); // include the most recent lastmod, so app can update their 'since'
         if (_serial->writeFrameToRoute(_iter_reply_route, out_frame, 5) == 5) {
+#if MESH_ENABLE_ONE_KEY_DM
+          finishOneKeyContactStream(true);
+#endif
           stopContactsIterator();
         }
         return;
@@ -12977,8 +13153,13 @@ void MyMesh::checkSerialInterface() {
     // successful CONTACTS_START/END transaction into a silently short list.
     if (writeContactRespFrame(RESP_CODE_CONTACT, _iter_pending_contact,
                               _iter_reply_route)) {
-      if (_iter_pending_contact.lastmod > _most_recent_lastmod) {
-        _most_recent_lastmod = _iter_pending_contact.lastmod;
+#if MESH_ENABLE_ONE_KEY_DM
+      noteOneKeyContactSent(_iter_pending_contact.id.pub_key, nullptr, 0);
+#endif
+      uint32_t lastmod = _iter_pending_contact.lastmod;
+      if (lastmod < _iter_filter_since) lastmod = _iter_filter_since;
+      if (lastmod > _most_recent_lastmod) {
+        _most_recent_lastmod = lastmod;
       }
       _iter_contact_pending = false;
       _iter_next_frame_at = futureMillis(CONTACT_STREAM_FRAME_INTERVAL_MS);
@@ -13133,6 +13314,7 @@ void MyMesh::loop() {
   servicePendingLocalRadioSettings();
 #if MESH_ENABLE_ONE_KEY_DM
   if (held_dm_count != 0 || verified_pending_count != 0) releaseHeldOneKeyDMs();
+  serviceOneKeyContactSync();
 #endif
   if (!mesh::morseTimingActive(_radio)) {
     servicePendingChannelNotices();
