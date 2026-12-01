@@ -924,7 +924,7 @@ public:
   bool getNoiseFloorWakeDelay(uint32_t now, uint32_t& delay_ms) const override;
   bool getProfileIdleDelay(uint32_t& delay_ms) const override;
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
-  bool canPaceNarrowRadioProfiles() const;
+  bool canPaceRadioProfiles() const;
   bool getCooperativeProfileDelay(uint32_t max_delay_ms, uint32_t& delay_ms);
 #endif
   void resetStats() {

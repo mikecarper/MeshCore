@@ -1531,16 +1531,23 @@ void RadioLibWrapper::serviceProfileScan() {
 }
 
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
-bool RadioLibWrapper::canPaceNarrowRadioProfiles() const {
-  // On V4, the benefit has been verified with narrow profiles. Wider
-  // profiles keep the normal polling path to protect short acquisition windows.
-  return _profiles.enabled() && !_profiles.secondaryOnly() && _profiles.switchTestReady()
-      && _profiles.params(0).bw <= 62.5f && _profiles.params(1).bw <= 62.5f;
+bool RadioLibWrapper::canPaceRadioProfiles() const {
+  if (!_profiles.enabled() || _profiles.secondaryOnly() || !_profiles.switchTestReady()) return false;
+  const auto& primary = _profiles.params(0);
+  const auto& secondary = _profiles.params(1);
+  const auto is_wide_rx_quiet_profile = [](const mesh::RadioProfileParams& params) {
+    return params.bw == 250.0f && params.sf == 7 && params.cr == 5;
+  };
+  // Keep the existing narrow scheduler and test pacing on mixed pairs that
+  // already support preamble-triggered RX quiet. Short visits still poll.
+  return (primary.bw <= 62.5f && secondary.bw <= 62.5f)
+      || (primary.bw <= 62.5f && is_wide_rx_quiet_profile(secondary))
+      || (secondary.bw <= 62.5f && is_wide_rx_quiet_profile(primary));
 }
 
 bool RadioLibWrapper::getCooperativeProfileDelay(uint32_t max_delay_ms, uint32_t& delay_ms) {
   delay_ms = 0;
-  if (state != STATE_RX || !canPaceNarrowRadioProfiles()
+  if (state != STATE_RX || !canPaceRadioProfiles()
       || !_profile_rxps_suspended || _active_profile > 1
       || _profile_refresh_required || _profile_repair_required || _profile_retry_at
       || _profile_scan_generation[0] != _profiles.generation[0]
@@ -1556,6 +1563,10 @@ bool RadioLibWrapper::getCooperativeProfileDelay(uint32_t max_delay_ms, uint32_t
   // Short visits need polling because the RTOS delay is only millisecond-granular.
   constexpr uint32_t minimum_visit_us = 4000;
   if (visit_us < minimum_visit_us || _profiles.listenUs(_active_profile ^ 1, preamble) < minimum_visit_us) return false;
+  if ((_profiles.params(0).bw > 62.5f || _profiles.params(1).bw > 62.5f)
+      && max_delay_ms > 2) {
+    max_delay_ms = 2; // Recheck wide preamble activity between short yields.
+  }
   const uint64_t elapsed_us = now_us - _esp32_profile_visit_started_us;
   constexpr uint32_t hop_guard_us = 800;
   if (elapsed_us + hop_guard_us + 1000 < visit_us) {

@@ -881,7 +881,7 @@ void loop() {
   const uint32_t since_housekeeping = now - last_housekeeping_at;
   const bool housekeeping_due = since_housekeeping >= V4HousekeepingIntervalMs;
   const bool dual_radio = the_mesh.isDualRadioActive();
-  const bool pace_radio2 = radio_driver.canPaceNarrowRadioProfiles();
+  const bool pace_radio2 = radio_driver.canPaceRadioProfiles();
   if (radio_driver.isInRecvMode() && !radio_driver.hasPendingRadioInterrupt()
       && (!dual_radio || pace_radio2) && !radio_driver.isRxPowerSavingEnabled()
       && (pace_radio2 || !the_mesh.getNodePrefs()->powersaving_enabled || board.isUsbDataConnected()

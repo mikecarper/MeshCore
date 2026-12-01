@@ -35,7 +35,7 @@ struct Radio {
   bool isRxPowerSavingEnabled() const { return rxps; }
   bool isChipBusy() const { return busy; }
   bool isReceivingPacket() const { assert(!busy && !irq && rx); return receiving; }
-  bool canPaceNarrowRadioProfiles() const { return pace; }
+  bool canPaceRadioProfiles() const { return pace; }
   bool getCooperativeProfileDelay(uint32_t limit, uint32_t& ms) const {
     assert(limit == V4IdleYieldMs && pace);
     ms = remaining_ms;
