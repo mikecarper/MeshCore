@@ -3372,7 +3372,7 @@ void MyMesh::begin(bool has_display, bool radio_available,
   }
 #endif
   BaseChatMesh::begin();
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
 #if defined(NRF52_PLATFORM)
   _radio->beginOtaGfskStorage(_store->isVolatilePrimaryFS() ? nullptr : _store->getPrimaryFS());
 #else
@@ -5729,11 +5729,12 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 
 #if COMPANION_FEATURE_TEMP_RADIO || COMPANION_FEATURE_OTA_CLI
 #if COMPANION_FEATURE_TEMP_RADIO
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (strcmp(command, "get ota.gfsk") == 0) {
-    if (!_radio->supportsOtaGfsk()) snprintf(reply, reply_size, "GFSK unsupported");
-    else snprintf(reply, reply_size, "GFSK EU %lu %s", (unsigned long)mesh::ota::gfsk::BitRate,
-        _radio->isOtaGfskActive() ? "active" : (_radio->otaGfskReady() ? "ready" : "unavailable"));
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (const auto* profile = mesh::ota::gfsk::statusProfile(command)) {
+    const auto* active = _radio->activeOtaGfskProfile();
+    if (!profile->qualified || !_radio->supportsOtaGfsk()) snprintf(reply, reply_size, "GFSK unsupported");
+    else snprintf(reply, reply_size, "GFSK %s %lu %s", profile->name, (unsigned long)profile->bitRate,
+        active && active->id == profile->id ? "active" : (_radio->otaGfskReady(*profile) ? "ready" : "unavailable"));
     return true;
   }
 #endif
@@ -5779,9 +5780,9 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     uint8_t sf = 0, cr = 0;
     uint32_t timeout_mins = 0;
     const bool parsed = mesh::cli::parseTemporaryRadioTupleStrict(legacy, freq, bw, sf, cr, timeout_mins);
-    const bool gfsk = mesh::ota::gfsk::isProfile(freq, bw, sf, cr);
+    const auto* gfsk = mesh::ota::gfsk::findProfile(freq, bw, sf, cr);
     if (!parsed || timeout_mins == 0 || timeout_mins > 10080UL
-        || (gfsk ? (!_radio->otaGfskReady() || timeout_mins > 120 || preamble != mesh::ota::gfsk::PreambleBits)
+        || (gfsk ? (!_radio->otaGfskReady(*gfsk) || timeout_mins > 120 || preamble != mesh::ota::gfsk::PreambleBits)
                  : (!(freq >= 150.0f && freq <= 2500.0f) || !isFullCompanionBandwidth(bw)
                     || sf < 5 || sf > 12 || cr < 4 || cr > 8
                     || !_radio_profiles.acceptsPrimary(freq, bw, sf, cr, preamble)))) {

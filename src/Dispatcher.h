@@ -215,19 +215,20 @@ public:
     return prepareTransmitProfile(profile);
   }
   virtual uint16_t profilePreamble(uint8_t) const { return 0; }
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   virtual bool supportsOtaGfsk() const { return false; }
-  virtual bool otaGfskReady() const { return false; }
-  virtual bool isOtaGfskActive() const { return false; }
+  virtual bool otaGfskReady(const ota::gfsk::Profile&) const { return false; }
+  virtual const ota::gfsk::Profile* activeOtaGfskProfile() const { return nullptr; }
   virtual void beginOtaGfskStorage(void*) { }
   virtual bool hasTransmitAirtime(uint8_t, int, uint8_t = 0) { return true; }
 #else
   bool supportsOtaGfsk() const { return false; }
-  bool otaGfskReady() const { return false; }
-  bool isOtaGfskActive() const { return false; }
+  bool otaGfskReady(const ota::gfsk::Profile&) const { return false; }
+  const ota::gfsk::Profile* activeOtaGfskProfile() const { return nullptr; }
   void beginOtaGfskStorage(void*) { }
   bool hasTransmitAirtime(uint8_t, int, uint8_t = 0) { return true; }
 #endif
+  bool isOtaGfskActive() const { return activeOtaGfskProfile() != nullptr; }
   virtual uint32_t getProfileAirtime(uint8_t, int len_bytes, uint8_t = 0) {
     return getEstAirtimeFor(len_bytes);
   }

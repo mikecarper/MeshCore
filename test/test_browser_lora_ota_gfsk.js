@@ -32,6 +32,26 @@ test('EU GFSK rejects mismatched rates before sending a setting command', async 
   assert.deepEqual(reads, ['get public.key', 'get ota.gfsk', 'get ota.gfsk']);
 });
 
+test('PR presets use the original channels and require each selected capability', async () => {
+  const sourceKey = 'a'.repeat(64), targetKey = 'b'.repeat(64);
+  for (const [name, frequency] of [['433', 433.175], ['864', 864.100], ['915', 915.000]]) {
+    const region = {...settings, frequency, bandwidth: 187.2};
+    assert.equal(radio.commands(region).target, `tempradio ${frequency.toFixed(3)},187.2,0,0,20,32`);
+    const reads = [];
+    const link = {
+      sourceKey, knownRepeater: targetKey,
+      localCommand: async command => { reads.push(command); return `GFSK ${name} 80000 ready`; },
+      remoteCommand: async (key, password, command) => {
+        reads.push(command);
+        return command === 'get public.key' ? targetKey : 'GFSK EU 80000 ready';
+      },
+      verifyPeer() {}, closeRadioSession() {}, resetRemoteSession() {}, selectOtaRadio() {}
+    };
+    await assert.rejects(radio.prepare(link, targetKey, '', region), /selected GFSK profile/);
+    assert.deepEqual(reads, ['get public.key', `get ota.gfsk ${name}`, `get ota.gfsk ${name}`]);
+  }
+});
+
 test('EU GFSK schedules a primary trial, confirms both radios and extends the lease', async () => {
   const sourceKey = 'a'.repeat(64), targetKey = 'b'.repeat(64), writes = [];
   const active = {source: false, target: false};

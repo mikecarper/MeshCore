@@ -199,7 +199,7 @@ public:
   bool supportsHostKiss() const override { return true; }
 #endif
   bool supportsCarrierWave() const override { return true; }
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   bool supportsOtaGfsk() const override { return supportsRadioDeepInit(); }
 #endif
   bool supportsMorseRx() const override { return MESH_ENABLE_MORSE_RX && supportsRadioDeepInit(); }
@@ -211,17 +211,17 @@ public:
 #endif
 
 protected:
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  bool configureOtaGfsk(int8_t power) override {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile, int8_t power) override {
     using namespace mesh::ota::gfsk;
-    if (!_board->prepareRadioFrequency(FrequencyMHz) || !prepareRadioHardReset()) return false;
+    if (!_board->prepareRadioFrequency(profile.frequency) || !prepareRadioHardReset()) return false;
     auto* radio = static_cast<CustomSX1262*>(_radio);
     const bool warm = radio->standbyXOSC;
     const bool boosted = radio->rxBoostedGainMode;
     radio->invalidateMorseModemCache();
     radio->standbyXOSC = false;
-    const auto status = radio->beginFSK(FrequencyMHz, BitRate / 1000.0f, DeviationKHz,
-        ReceiveBandwidthKHz, power, PreambleBits, radio->tcxoVoltage, radio->useRegulatorLDO);
+    const auto status = radio->beginFSK(profile.frequency, profile.bitRate / 1000.0f, profile.deviation,
+        profile.bandwidth, power, PreambleBits, radio->tcxoVoltage, radio->useRegulatorLDO);
     radio->standbyXOSC = warm;
     if (status != RADIOLIB_ERR_NONE) return false;
 #ifdef SX126X_CURRENT_LIMIT
@@ -363,7 +363,7 @@ public:
 #endif
 
   bool isReceivingPacket() override {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
     if (isOtaGfskActive()) return false;
 #endif
 #if MESH_WARM_RX_REFRESH

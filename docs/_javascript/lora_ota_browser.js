@@ -531,8 +531,10 @@
     const option=document.createElement('option');option.value=profile.id;option.textContent=profile.label;$('radio-region').appendChild(option);
   }
   if(preferences?.restoreRadio?.()){radioOverride=true;$('radio-reset').hidden=false;$('radio-region-status').textContent='Your manually selected radio settings take precedence.';}
+  const selectedGfsk = () => LoraOtaRadioSetup.gfskProfiles?.find(profile => profile.id === $('radio-region').value);
   function radioOptions() {
-    if($('radio-region').value==='eu-gfsk')return {frequency:869.525,bandwidth:234.3,sf:0,cr:0,
+    const gfsk=selectedGfsk();
+    if(gfsk)return {frequency:gfsk.frequency,bandwidth:gfsk.bandwidth,sf:0,cr:0,
       preamble:32,minutes:Number($('radio-minutes').value)};
     return {frequency:Number($('radio-frequency').value),bandwidth:Number($('radio-bandwidth').value),
       sf:Number($('radio-sf').value),cr:Number($('radio-cr').value),
@@ -550,7 +552,7 @@
   function showRadioCommands() {
     try {
       const options=radioOptions();
-      if($('radio-region').value!=='eu-gfsk'&&link?.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback && Array.isArray(link.radio)) {
+      if(!selectedGfsk()&&link?.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback && Array.isArray(link.radio)) {
         // Older source firmware cannot bind a different temporary channel.
         // Suggest the usable saved tuple, not the separate-channel default.
         [options.frequency,options.bandwidth,options.sf,options.cr]=link.radio;
@@ -643,8 +645,8 @@
         $('radio-region-status').textContent=profile.label+': '+profile.frequency.toFixed(3)+' MHz, BW'+profile.bandwidth+', SF'+profile.sf+', CR'+profile.cr+'.'+
           (profile.ambiguous?' Country cannot be determined from these radio settings.':'')+
           (profile.hardwareAdjusted?' '+profile.hardwareReason+'.':'');
-      }else if(region==='eu-gfsk'){
-        $('radio-region-status').textContent='869.525 MHz GFSK. Both radios must report the same qualified EU rate.';
+      }else if(selectedGfsk()){
+        $('radio-region-status').textContent=selectedGfsk().frequency.toFixed(3)+' MHz GFSK. Both radios must support this profile at the same rate.';
       }else if(!radioOverride){
         $('radio-region-status').textContent='Connect a radio to detect its settings, or choose a region.';
       }
@@ -664,7 +666,7 @@
   }
   async function prepareRadioChannel(target,password,options={}) {
     await prepareQuietForwarding(target,password);
-    const gfsk=$('radio-region').value==='eu-gfsk';
+    const gfsk=selectedGfsk();
     if(!gfsk&&(!$('radio-frequency').value || link.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback)) {
       const reply=String(await link.localCommand('get radio')).trim().replace(/^>\s*/,'');
       const match=/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+),(\d+)$/.exec(reply);
@@ -704,7 +706,7 @@
         if(result.sourceProfile!==1&&result.targetProfile!==1)$('radio-preamble').value=String(result.preamble);
       }
       showRadioCommands();
-      $('radio-region-status').textContent=gfsk?'Verified update channel: 869.525 MHz GFSK.'
+      $('radio-region-status').textContent=gfsk?'Verified update channel: '+gfsk.frequency.toFixed(3)+' MHz GFSK.'
         :'Verified update channel: '+result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR'+result.source[3]+'.';
       showChanges(result.changedSettings);link.otaRecoveryProfilePending=false;
       await pauseQuietForwarding(target,password,result);

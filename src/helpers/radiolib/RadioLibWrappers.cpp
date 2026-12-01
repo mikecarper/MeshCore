@@ -7,7 +7,7 @@
 #include "ProfileSwitchTiming.h"
 #include "NrfRadioPriorityLease.h"
 #include "NrfRadioUsbIrqGuard.h"
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
 #include <helpers/IdentityStore.h>
 #include <helpers/PersistentStoreFormat.h>
 #endif
@@ -468,7 +468,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetTxPower(int8_t dbm) {
 }
 
 MC_RADIO_SWITCH_CONTROL(begin_reconfigure) uint8_t RadioLibWrapper::beginReconfigure() {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk || _ota_gfsk_restore_pending) return 2;
 #endif
 #if MESH_WARM_RX_REFRESH
@@ -1178,8 +1178,8 @@ void RadioLibWrapper::cacheBeaconRestoreParams() {
 mesh::RadioParamApplyResult RadioLibWrapper::prepareBeaconTransmit(
     const mesh::RadioProfileParams& p, int8_t power) {
   using Result = mesh::RadioParamApplyResult;
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (supportsOtaGfsk() && mesh::ota::gfsk::overlapsBand(p.freq, p.bw)) return Result::FAILED;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (supportsOtaGfsk() && mesh::ota::gfsk::trackedBand(p.freq, p.bw)) return Result::FAILED;
 #endif
   if (_profiles.secondaryOnly()) return Result::BUSY;
 #if MESH_ENABLE_RADIO_DIRECTION
@@ -1310,7 +1310,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::prepareTransmitProfile(uint8_t prof
 #if MESH_ENABLE_RADIO_DIRECTION
   if (!mesh::radioDirection::radioTransmitAllowed()) return mesh::RadioParamApplyResult::FAILED;
 #endif
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk_restore_pending) return mesh::RadioParamApplyResult::BUSY;
   if (_ota_gfsk) return profile == 0 ? mesh::RadioParamApplyResult::APPLIED : mesh::RadioParamApplyResult::FAILED;
 #endif
@@ -1616,8 +1616,8 @@ bool RadioLibWrapper::getProfileIdleDelay(uint32_t& delay_ms) const {
 
 uint32_t RadioLibWrapper::getProfileAirtime(uint8_t profile, int len, uint8_t cr) {
   if (profile > 1 || len < 0 || len > MAX_TRANS_UNIT) return 0;
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (_ota_gfsk) return profile == 0 ? mesh::ota::gfsk::airtimeMs(len) : 0;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk) return profile == 0 ? mesh::ota::gfsk::airtimeMs(len, *_ota_gfsk) : 0;
 #endif
   if (!_profiles.enabled() && profile == 0 && cr == 0) return getEstAirtimeFor(len);
   const auto& p = _profiles.params(profile);
@@ -1655,7 +1655,7 @@ bool RadioLibWrapper::setParams(float freq, float bw, uint8_t sf, uint8_t cr,
   return trySetParams(freq, bw, sf, cr, rx_ps_timings) == mesh::RadioParamApplyResult::APPLIED;
 }
 
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
 namespace {
 using GfskBudget = mesh::ota::gfsk::Airtime;
 constexpr uint32_t GfskBudgetVersion = 1;
@@ -1665,8 +1665,13 @@ struct GfskBudgetRecord {
   uint32_t crc;
 };
 
-const char* gfskBudgetPath(uint32_t sequence) {
-  return sequence & 1 ? "/ota_gfsk_a" : "/ota_gfsk_b";
+const char* gfskBudgetPath(uint8_t profile, uint32_t sequence) {
+  static const char* const paths[][2] = {
+    {"/ota_gfsk_b", "/ota_gfsk_a"},
+    {"/ota_gfsk_433_b", "/ota_gfsk_433_a"},
+    {"/ota_gfsk_864_b", "/ota_gfsk_864_a"},
+  };
+  return paths[profile][sequence & 1];
 }
 
 uint32_t gfskBudgetCrc(const GfskBudgetRecord& record) {
@@ -1693,27 +1698,33 @@ GfskBudgetRead readGfskBudget(FILESYSTEM* fs, const char* path, GfskBudgetRecord
 
 void RadioLibWrapper::beginOtaGfskStorage(void* storage) {
   if (!supportsOtaGfsk() || !storage) return;
-  _eu_airtime_fs = storage;
+  _gfsk_airtime_fs = storage;
   auto* fs = static_cast<FILESYSTEM*>(storage);
-  GfskBudgetRecord a{}, b{};
-  const auto read_a = readGfskBudget(fs, gfskBudgetPath(1), a);
-  const auto read_b = readGfskBudget(fs, gfskBudgetPath(0), b);
-  const GfskBudgetRecord* newest = nullptr;
-  if (read_a == GfskBudgetRead::Valid && (a.sequence & 1)) newest = &a;
-  if (read_b == GfskBudgetRead::Valid && !(b.sequence & 1)
-      && (!newest || int32_t(b.sequence - newest->sequence) > 0)) newest = &b;
-  if (newest) _eu_airtime_sequence = newest->sequence;
-  // A torn or corrupt record makes history uncertain. Age out that hour
-  // before transmitting again. A valid checkpoint never credits off-time.
-  _eu_airtime_ready = newest && read_a != GfskBudgetRead::Invalid && read_b != GfskBudgetRead::Invalid
-      && _eu_airtime.restore(newest->snapshot, millis());
+  for (unsigned i = 0; i < mesh::ota::gfsk::DutyProfileCount; ++i) {
+    const auto& profile = mesh::ota::gfsk::Profiles[i];
+    if (!profile.qualified) continue;
+    auto& ledger = _gfsk_ledgers[i];
+    GfskBudgetRecord a{}, b{};
+    const auto read_a = readGfskBudget(fs, gfskBudgetPath(i, 1), a);
+    const auto read_b = readGfskBudget(fs, gfskBudgetPath(i, 0), b);
+    const GfskBudgetRecord* newest = nullptr;
+    if (read_a == GfskBudgetRead::Valid && (a.sequence & 1)) newest = &a;
+    if (read_b == GfskBudgetRead::Valid && !(b.sequence & 1)
+        && (!newest || int32_t(b.sequence - newest->sequence) > 0)) newest = &b;
+    if (newest) ledger.sequence = newest->sequence;
+    // Unknown history ages out after one hour. A valid checkpoint never
+    // credits time while the equipment is switched off.
+    ledger.ready = newest && read_a != GfskBudgetRead::Invalid && read_b != GfskBudgetRead::Invalid
+        && ledger.airtime.restore(newest->snapshot, millis(), profile.airtimeLimit);
+  }
 }
 
-bool RadioLibWrapper::saveEuAirtime() {
-  auto* fs = static_cast<FILESYSTEM*>(_eu_airtime_fs);
-  GfskBudgetRecord record{GfskBudgetVersion, _eu_airtime_sequence + 1, _eu_airtime.snapshot(), 0};
+bool RadioLibWrapper::saveGfskAirtime(const mesh::ota::gfsk::Profile& profile) {
+  auto* fs = static_cast<FILESYSTEM*>(_gfsk_airtime_fs);
+  auto& ledger = _gfsk_ledgers[profile.id];
+  GfskBudgetRecord record{GfskBudgetVersion, ledger.sequence + 1, ledger.airtime.snapshot(), 0};
   record.crc = gfskBudgetCrc(record);
-  const char* path = gfskBudgetPath(record.sequence);
+  const char* path = gfskBudgetPath(profile.id, record.sequence);
   // Replace only the older slot. A failed write cannot authorize new airtime.
   if (fs->exists(path) && !fs->remove(path)) return false;
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -1728,21 +1739,24 @@ bool RadioLibWrapper::saveEuAirtime() {
   GfskBudgetRecord check{};
   if (!ok || readGfskBudget(fs, path, check) != GfskBudgetRead::Valid
       || check.sequence != record.sequence || check.crc != record.crc) return false;
-  _eu_airtime_sequence = record.sequence;
+  ledger.sequence = record.sequence;
   return true;
 }
 
-mesh::RadioParamApplyResult RadioLibWrapper::enterOtaGfsk() {
+mesh::RadioParamApplyResult RadioLibWrapper::enterOtaGfsk(const mesh::ota::gfsk::Profile& profile) {
   using Result = mesh::RadioParamApplyResult;
   if (!supportsOtaGfsk() || !_params_valid || !_dbm_valid || _profiles.enabled()) return Result::FAILED;
-  if (isOtaGfskActive()) return Result::APPLIED;
-  if (_ota_gfsk_restore_pending) return Result::BUSY;
-  if (!_eu_airtime_ready || !_eu_airtime_fs) return Result::BUSY;
+  if (!otaGfskReady(profile)) return Result::BUSY;
+  if (isOtaGfskActive()) {
+    if (_ota_gfsk->id == profile.id) return Result::APPLIED;
+    const auto result = leaveOtaGfsk();
+    if (result != Result::APPLIED) return result;
+  }
   const uint8_t resume = beginReconfigure();
   if (resume > 1) return resume == 2 ? Result::BUSY : Result::FAILED;
   _ota_gfsk_previous_temporary = _profiles.primary_temporary;
-  _ota_gfsk = true;
-  if (configureOtaGfsk(_cur_dbm) && registerInterruptAction()) {
+  _ota_gfsk = &profile;
+  if (configureOtaGfsk(profile, _cur_dbm) && registerInterruptAction()) {
     _profiles.primary_temporary = true;
     _profile_generation = ++_profiles.generation[0];
     state = STATE_IDLE;
@@ -1761,7 +1775,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::leaveOtaGfsk() {
   if (state == STATE_TX_WAIT) return Result::BUSY;
   _ota_gfsk_restore_pending = true;
   _ota_gfsk_restore_at = millis() + 250;
-  _ota_gfsk = false;
+  _ota_gfsk = nullptr;
   _profiles.primary_temporary = _ota_gfsk_previous_temporary;
   if (!restoreAfterDeepInit()) {
     _profile_repair_required = true;
@@ -1777,37 +1791,44 @@ mesh::RadioParamApplyResult RadioLibWrapper::leaveOtaGfsk() {
   return Result::APPLIED;
 }
 
-bool RadioLibWrapper::reserveEuAirtime(uint8_t profile, int len, uint8_t cr, bool charge) {
+bool RadioLibWrapper::reserveGfskAirtime(uint8_t profile, int len, uint8_t cr, bool charge) {
+  using namespace mesh::ota::gfsk;
   if (!supportsOtaGfsk()) return true;
   if (profile > 1 || len <= 0 || len > MAX_TRANS_UNIT || _ota_gfsk_restore_pending) return false;
   const auto& p = _profiles.params(profile);
 #if MESH_ENABLE_TX_BEACONS
-  if (_beacon_owned) return !mesh::ota::gfsk::overlapsBand(_cur_freq, _cur_bw);
+  if (_beacon_owned) return !trackedBand(_cur_freq, _cur_bw);
 #endif
-  if (!_ota_gfsk && !mesh::ota::gfsk::overlapsBand(p.freq, p.bw)) return true;
-  if (!_eu_airtime_ready || !_eu_airtime_fs) return false;
+  const auto* band = _ota_gfsk ? _ota_gfsk : trackedBand(p.freq, p.bw);
+  if (!band || !band->airtimeLimit) return true;
+  auto& ledger = _gfsk_ledgers[band->id];
+  if (!ledger.ready || !_gfsk_airtime_fs) return false;
   const uint32_t duration = charge && !_ota_gfsk ? getEstAirtimeFor(len) : getProfileAirtime(profile, len, cr);
   if (!duration) return false;
   const uint32_t cost = duration + 1, now = millis();
-  if (int32_t(now - _eu_airtime_expires) >= 0) _eu_airtime_credit = 0;
-  if (_eu_airtime_credit >= cost) {
-    if (charge) _eu_airtime_credit -= cost;
+  if (int32_t(now - ledger.expires) >= 0) ledger.credit = 0;
+  if (ledger.credit >= cost) {
+    if (charge) ledger.credit -= cost;
     return true;
   }
-  if (!charge) return _eu_airtime.reserve(now, cost, false);
-  const uint32_t batch = cost < mesh::ota::gfsk::CreditMs ? mesh::ota::gfsk::CreditMs : cost;
-  const uint32_t credit = _eu_airtime.reserve(now, batch, false) ? batch : cost;
-  if (!_eu_airtime.reserve(now, credit, true, mesh::ota::gfsk::CreditLifetimeMs) || !saveEuAirtime()) return false;
-  _eu_airtime_expires = now + mesh::ota::gfsk::CreditLifetimeMs;
-  _eu_airtime_credit = credit - cost;
+  if (!charge) return ledger.airtime.reserve(now, cost, false, 0, band->airtimeLimit);
+  const uint32_t planned = band->airtimeLimit < CreditMs ? band->airtimeLimit / 4 : CreditMs;
+  const uint32_t batch = cost < planned ? planned : cost;
+  const uint32_t credit = ledger.airtime.reserve(now, batch, false, 0, band->airtimeLimit) ? batch : cost;
+  if (!ledger.airtime.reserve(now, credit, true, CreditLifetimeMs, band->airtimeLimit) || !saveGfskAirtime(*band)) return false;
+  ledger.expires = now + CreditLifetimeMs;
+  ledger.credit = credit - cost;
   return true;
 }
 #endif
 
 mesh::RadioParamApplyResult RadioLibWrapper::trySetPrimaryParams(const mesh::RadioProfileParams& p,
     bool temporary, const uint32_t* timings) {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (temporary && mesh::ota::gfsk::isProfile(p.freq, p.bw, p.sf, p.cr)) return enterOtaGfsk();
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (temporary) {
+    const auto* profile = mesh::ota::gfsk::findProfile(p.freq, p.bw, p.sf, p.cr);
+    if (profile) return enterOtaGfsk(*profile);
+  }
   if (_ota_gfsk || _ota_gfsk_restore_pending) {
     const auto result = leaveOtaGfsk();
     if (result != mesh::RadioParamApplyResult::APPLIED) return result;
@@ -2275,7 +2296,7 @@ bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor) {
 }
 
 bool RadioLibWrapper::recoverRadio(bool hard) {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk || _ota_gfsk_restore_pending) return false; // lease owns restoration
 #endif
 #if MESH_WARM_RX_REFRESH
@@ -2510,9 +2531,9 @@ uint32_t RadioLibWrapper::carrierWaveRemainingMillis() const {
 
 mesh::RadioParamApplyResult RadioLibWrapper::setCarrierWave(uint8_t profile, uint32_t duration_ms) {
   using Result = mesh::RadioParamApplyResult;
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (duration_ms && profile < 2 && supportsOtaGfsk()
-      && mesh::ota::gfsk::overlapsBand(_profiles.params(profile).freq, 0)) return Result::FAILED;
+      && mesh::ota::gfsk::trackedBand(_profiles.params(profile).freq, 0)) return Result::FAILED;
 #endif
 #if MESH_ENABLE_RADIO_DIRECTION
   if (duration_ms && !mesh::radioDirection::radioTransmitAllowed()) return Result::FAILED;
@@ -2598,8 +2619,8 @@ bool RadioLibWrapper::supportsMorseTx() const {
 mesh::MorseTxResult RadioLibWrapper::startMorseTx(float frequency_mhz,
                                                 uint8_t wpm, const char* text) {
   using Result = mesh::MorseTxResult;
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (supportsOtaGfsk() && mesh::ota::gfsk::overlapsBand(frequency_mhz, 0)) return Result::InvalidFrequency;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (supportsOtaGfsk() && mesh::ota::gfsk::trackedBand(frequency_mhz, 0)) return Result::InvalidFrequency;
 #endif
   if (_profiles.secondaryOnly()) return Result::Busy;
 #if MESH_ENABLE_RADIO_DIRECTION
@@ -3051,8 +3072,11 @@ void RadioLibWrapper::serviceDirectionPolicy() {
 }
 
 void RadioLibWrapper::loop() {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (!_eu_airtime_ready && millis() >= mesh::ota::gfsk::HourMs) _eu_airtime_ready = true;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (!_gfsk_airtime_aged_out && millis() >= mesh::ota::gfsk::HourMs) {
+    _gfsk_airtime_aged_out = true;
+    for (auto& ledger : _gfsk_ledgers) ledger.ready = true;
+  }
   if (_ota_gfsk_restore_pending && int32_t(millis() - _ota_gfsk_restore_at) >= 0) leaveOtaGfsk();
   if (_ota_gfsk || _ota_gfsk_restore_pending) return;
 #endif
@@ -3327,7 +3351,7 @@ MC_RADIO_SWITCH_CONTROL(start_recv) void RadioLibWrapper::startRecv() {
 }
 
 int RadioLibWrapper::startReceiveMode() {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return _radio->startReceive();
 #endif
   return startContinuousReceive();
@@ -3791,9 +3815,9 @@ void RadioLibWrapper::finishReceiveProcessing() {
 }
 
 uint32_t RadioLibWrapper::getEstAirtimeFor(int len_bytes) {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return len_bytes >= 0 && len_bytes <= MAX_TRANS_UNIT
-      ? mesh::ota::gfsk::airtimeMs(len_bytes) : 0;
+      ? mesh::ota::gfsk::airtimeMs(len_bytes, *_ota_gfsk) : 0;
 #endif
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.owns()) return 0;
@@ -3849,8 +3873,8 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   }
 #endif
   if (_cw_active || hasPendingRadioInterrupt()) return false;
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  if (!reserveEuAirtime(_active_profile, len, 0, true)) return false;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (!reserveGfskAirtime(_active_profile, len, 0, true)) return false;
 #endif
   _rx_hold_continuous = false;
   if (_rx_ps_armed) {
@@ -3971,7 +3995,7 @@ int16_t RadioLibWrapper::runChannelScan(unsigned long timeout_ms, const ChannelS
 }
 
 bool RadioLibWrapper::isChannelActive(bool leave_standby_for_tx) {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return state == STATE_TX_WAIT || isPacketPendingOrReceiving();
 #endif
 #if MESH_WARM_RX_REFRESH
@@ -4033,7 +4057,7 @@ bool RadioLibWrapper::isChannelActive(bool leave_standby_for_tx) {
 }
 
 bool RadioLibWrapper::isReceivingPassive(int interference_margin_db) {
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return isChannelActive();
 #endif
 #if MESH_WARM_RX_REFRESH

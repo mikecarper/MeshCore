@@ -7,8 +7,14 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (profiles) {
   'use strict';
   const bandwidths = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
-  const euGfsk = [869.525, 234.3, 0, 0];
-  const isGfsk = tuple => euGfsk.every((value, i) => value === tuple[i]);
+  const gfskProfiles = [
+    {id: 'eu-gfsk', name: 'EU', frequency: 869.525, bandwidth: 234.3},
+    {id: 'gfsk-433', name: '433', frequency: 433.175, bandwidth: 187.2},
+    {id: 'gfsk-864', name: '864', frequency: 864.100, bandwidth: 187.2},
+    {id: 'gfsk-915', name: '915', frequency: 915.000, bandwidth: 187.2}
+  ];
+  const gfskProfile = ([frequency, bandwidth, sf, cr]) => sf === 0 && cr === 0 &&
+    gfskProfiles.find(profile => profile.frequency === frequency && profile.bandwidth === bandwidth);
   const fullKey = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
   const bare = value => String(value).trim().replace(/^>\s*/, '').trim();
   const same = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= (i === 0 ? 0.001 : 0.00001));
@@ -20,9 +26,9 @@
     const {frequency, bandwidth, sf, cr, minutes, preamble} = value;
     need([frequency, bandwidth, sf, cr, minutes, preamble].every(n => typeof n === 'number' && Number.isFinite(n)),
       'Temporary radio settings must be finite numbers.');
-    if (isGfsk([frequency, bandwidth, sf, cr])) {
+    if (gfskProfile([frequency, bandwidth, sf, cr])) {
       need(Number.isInteger(minutes) && minutes >= 1 && minutes <= 120 && preamble === 32,
-        'EU GFSK needs a window of 1 to 120 minutes and a 32-bit preamble.');
+        'GFSK needs a window of 1 to 120 minutes and a 32-bit preamble.');
       return {frequency, bandwidth, sf, cr, minutes, preamble};
     }
     need(frequency >= 150 && frequency <= 2500 && bandwidths.includes(bandwidth) &&
@@ -35,8 +41,8 @@
     const v = settings(value);
     need([sourceProfile, targetProfile].every(n => n === 0 || n === 1), 'Invalid OTA radio profile.');
     const tuple = [v.frequency.toFixed(3), v.bandwidth, v.sf, v.cr];
-    need(!isGfsk([v.frequency, v.bandwidth, v.sf, v.cr]) || !(sourceProfile || targetProfile),
-      'EU GFSK uses the primary radio.');
+    need(!gfskProfile([v.frequency, v.bandwidth, v.sf, v.cr]) || !(sourceProfile || targetProfile),
+      'GFSK uses the primary radio.');
     const primaryCommand = 'tempradio ' + [...tuple, v.minutes, v.preamble].join(',');
     const secondaryCommand = 'set tempradio2 ' + [...tuple, 'rxtx', v.minutes, v.preamble].join(',');
     return {target: targetProfile ? secondaryCommand : primaryCommand,
@@ -74,7 +80,7 @@
     const m = bare(reply).match(/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+),(\d+)$/);
     need(m, 'Cannot verify saved primary radio settings.');
     const tuple = m.slice(1).map(Number);
-    need(!isGfsk(tuple), 'Cannot verify saved primary radio settings.');
+    need(!gfskProfile(tuple), 'Cannot verify saved primary radio settings.');
     settings({frequency: tuple[0], bandwidth: tuple[1], sf: tuple[2], cr: tuple[3], minutes: 1, preamble: 1});
     return tuple;
   }
@@ -178,7 +184,7 @@
       secondaryPreamble, resumeDownload, stagedOffset = false, canContinue,
       wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now()} = {}) {
     let v = settings(value), expected = [v.frequency, v.bandwidth, v.sf, v.cr];
-    const gfsk = isGfsk(expected);
+    const gfsk = gfskProfile(expected);
     if(!gfsk&&secondaryPreamble!==undefined)settings({...v,preamble:secondaryPreamble});
     const companion = link?.browserRawSource === true, legacy = companion && link.otaSupported === false && link.usesUsbFolderFallback !== true;
     const unprobedLegacy = legacy && link.usesUsbFolderFallback !== true;
@@ -362,13 +368,15 @@
       if (typeof link.probeOtaRadio === 'function') await link.probeOtaRadio();
       await link.verifyPeer(key, password); keyProof(await remote('get public.key'), key);
       if (gfsk) {
-        need(!legacy, 'EU GFSK needs a current Companion with guarded OTA support.');
-        const capability = reply => /^GFSK EU (80000|125000|150000) (?:ready|active)$/.exec(bare(reply))?.[1];
-        const sourceRate = capability(await local('get ota.gfsk'));
-        const targetRate = capability(await remote('get ota.gfsk'));
+        need(!legacy, 'GFSK needs a current Companion with guarded OTA support.');
+        const command = gfsk.name === 'EU' ? 'get ota.gfsk' : 'get ota.gfsk ' + gfsk.name;
+        const rates = gfsk.name === 'EU' ? '80000|125000|150000' : '80000';
+        const pattern = new RegExp('^GFSK ' + gfsk.name + ' (' + rates + ') (?:ready|active)$');
+        const sourceRate = pattern.exec(bare(await local(command)))?.[1];
+        const targetRate = pattern.exec(bare(await remote(command)))?.[1];
         need(sourceRate && sourceRate === targetRate,
-          'Both radios need a ready EU GFSK profile at the same rate. Check firmware, radio2 and the airtime startup guard.');
-        progress('EU GFSK available at ' + Number(sourceRate) / 1000 + ' kb/s.');
+          'Both radios need the selected GFSK profile ready at the same rate. Check firmware, radio2 and the airtime startup guard.');
+        progress(gfsk.frequency.toFixed(3) + ' MHz GFSK available at ' + Number(sourceRate) / 1000 + ' kb/s.');
         useActivePrimary = false;
         stagedOffset = false;
       }
@@ -814,6 +822,6 @@
       result.targetSetupAttempted = targetAttempted; result.sourceSetupAttempted = sourceAttempted; throw result;
     }
   }
-  return {recommend, recommendProfile, regions:profiles?.profiles || [], commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
+  return {recommend, recommendProfile, regions:profiles?.profiles || [], gfskProfiles, commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
     settings, temporary, secondary, secondarySignature, crossing, schedule};
 });

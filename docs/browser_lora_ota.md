@@ -155,7 +155,7 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
     <p>When both devices support it and their temporary radio settings are free, the default uses a 120-minute radio2 window 200 kHz above the current primary channel. Existing temporary settings can be reused when compatible; mismatched settings may require manual attention. Choose a region or edit the settings to override the automatic choice. <a href="#regional-update-defaults">Regional defaults and limits</a>.</p>
     <details class="lora-ota-advanced">
       <summary>Update channel options</summary>
-      <label>Region<select data-role="radio-region"><option value="auto">Auto (recognized radio settings)</option><option value="eu-gfsk">EU / UK GFSK (direct)</option></select></label>
+      <label>Region<select data-role="radio-region"><option value="auto">Auto (recognized radio settings)</option><option value="eu-gfsk">EU / UK GFSK fast (869.525 MHz)</option><option value="gfsk-433">EU / UK GFSK (433.175 MHz)</option><option value="gfsk-864">EU / UK GFSK (864.100 MHz)</option><option value="gfsk-915">US GFSK (915.000 MHz, Part 15.249)</option></select></label>
       <p data-role="radio-region-status">Detected from recognized radio settings. Choose a region to override.</p>
       <button type="button" data-role="radio-reset" class="lora-ota-secondary" hidden>Reset manual overrides</button>
       <label>Update frequency (MHz)<input data-role="radio-frequency" type="number" min="150" max="2500" step="0.001" placeholder="Choose a frequency"></label>
@@ -230,29 +230,45 @@ For a manually assembled multi-version path, **Resume saved update** restores th
 
 Browser storage can be unavailable, cleared, or full. If the firmware cannot be saved, the updater warns you to keep the original files so you can select them again. Saved choices and firmware stay on this device and are not synced to another browser or phone. Forgetting saved firmware does not cancel the target's update. A shared automatic-path cache may remain in this browser.
 
-## EU / UK GFSK direct updates
+## GFSK direct updates
 
-Select **EU / UK GFSK (direct)** under **Update channel options**. The source
-and repeater must both report `get ota.gfsk` ready at the same rate. The page
+Select a GFSK profile under **Update channel options**. The source and repeater
+must both report the chosen profile ready at the same rate. The page
 checks this before programming a short primary-radio trial over the normal
 channel. Both radios return to their normal settings when the window expires.
 The running repeater receives and verifies the normal OTA package. A compatible
 OTAFIX bootloader applies it from the board's existing staging storage.
 
-The profile uses 869.525 MHz, Gaussian BT 0.5, a 234.3 kHz receive filter and
-the radio's configured transmit power. Set transmit power for your antenna and
-local radiated-power limit. Packet transmissions in the 869.400-869.650 MHz
-band share a conservative rolling 360-second budget. The radios persist
-airtime reservations before transmitting. If no valid history is available,
-the radio waits one hour before transmitting in that band.
+All profiles use Gaussian BT 0.5 and the radio's configured transmit power.
+Set power for your antenna and the applicable radiated-emission limit.
+
+| Profile | Frequency | Raw rate | RX filter | Access policy |
+| --- | --- | --- | --- | --- |
+| EU / UK fast | 869.525 MHz | Up to 150 kb/s | 234.3 kHz | 360 seconds/hour per radio in 869.400-869.650 MHz |
+| EU / UK 433 | 433.175 MHz | 80 kb/s | 187.2 kHz | 360 seconds/hour per radio in 433.050-434.790 MHz |
+| EU / UK 864 | 864.100 MHz | 80 kb/s | 187.2 kHz | 3.6 seconds/hour per radio in 863-865 MHz, using the 0.1% option |
+| US 915 | 915.000 MHz | 80 kb/s | 187.2 kHz | Fixed-channel profile for equipment qualified to FCC Part 15.249 radiated limits |
+
+The three 80 kb/s profiles use the RF settings from GDFU. They carry MeshCore
+OTA packets and use the normal running firmware. Separate rolling ledgers
+persist airtime before transmitting in each enabled duty-cycle band. When a
+band has no valid history, the radio waits one hour before transmitting there.
+The 864 profile's 3.6-second budget makes it suitable for small transfers.
 
 Only builds with a qualified SX1262 board/radio combination report this profile.
 Test the occupied transmit bandwidth and band edges over operating conditions
-before setting `MESH_OTA_GFSK_EU_QUALIFIED` to the highest passing rate for the
+before setting `MESH_OTA_GFSK_EU_QUALIFIED` to the highest passing EU fast rate for the
 hardware. The candidates are `150000` (37.5 kHz deviation), `125000` (31.25 kHz),
 and `80000` (28 kHz). [EU band 54](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ%3AL_202500105#page=16)
 and [ETSI EN 300 220-2](https://www.etsi.org/deliver/etsi_en/300200_300299/30022002/03.03.01_60/en_30022002v030301p.pdf#page=20)
 describe the 10% duty cycle and 250 kHz occupied-bandwidth conditions.
+For the PR profiles, set the qualified bits in `MESH_OTA_GFSK_QUALIFIED_PR_PROFILES`
+(`1` for 433, `2` for 864, `4` for 915) for the exact hardware and antenna.
+Use `get ota.gfsk` for EU fast or add `433`, `864`, or `915` to check another profile.
+The 915 profile requires the low field strength in [47 CFR 15.249](https://www.ecfr.gov/current/title-47/section-15.249).
+The 80 kb/s fixed channel does not implement [15.247](https://www.ecfr.gov/current/title-47/section-15.247) hopping or its 500 kHz digital-modulation bandwidth.
+[GDFU RF settings](https://github.com/jbrazio/gdfu-bootloader/blob/dev/docs/PROTOCOL_DFU_GFSK.md#profiles)
+and [UK IR 2030](https://www.ofcom.org.uk/siteassets/resources/documents/spectrum/interface-requirements/ir-2030.pdf) provide the original profiles and UK conditions.
 
 ## Bluetooth Companion connection
 

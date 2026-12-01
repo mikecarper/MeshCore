@@ -58,22 +58,24 @@ public:
   bool isReceivingPacketForQuiet() { return isReceivingPacket(); }
   static constexpr bool SupportsRxPowerSaving = false;
 protected:
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
-  bool _ota_gfsk = false;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  const mesh::ota::gfsk::Profile* _ota_gfsk = nullptr;
   bool _ota_gfsk_restore_pending = false;
   bool _ota_gfsk_previous_temporary = false;
   uint32_t _ota_gfsk_restore_at = 0;
-  bool _eu_airtime_ready = false;
-  void* _eu_airtime_fs = nullptr;
-  uint32_t _eu_airtime_sequence = 0;
-  uint32_t _eu_airtime_credit = 0;
-  uint32_t _eu_airtime_expires = 0;
-  mesh::ota::gfsk::Airtime _eu_airtime;
-  virtual bool configureOtaGfsk(int8_t) { return false; }
-  mesh::RadioParamApplyResult enterOtaGfsk();
+  struct GfskLedger {
+    mesh::ota::gfsk::Airtime airtime;
+    uint32_t sequence = 0, credit = 0, expires = 0;
+    bool ready = false;
+  };
+  GfskLedger _gfsk_ledgers[mesh::ota::gfsk::DutyProfileCount];
+  void* _gfsk_airtime_fs = nullptr;
+  bool _gfsk_airtime_aged_out = false;
+  virtual bool configureOtaGfsk(const mesh::ota::gfsk::Profile&, int8_t) { return false; }
+  mesh::RadioParamApplyResult enterOtaGfsk(const mesh::ota::gfsk::Profile&);
   mesh::RadioParamApplyResult leaveOtaGfsk();
-  bool reserveEuAirtime(uint8_t, int, uint8_t, bool);
-  bool saveEuAirtime();
+  bool reserveGfskAirtime(uint8_t, int, uint8_t, bool);
+  bool saveGfskAirtime(const mesh::ota::gfsk::Profile&);
 #endif
 #if MESH_WARM_RX_REFRESH
   virtual bool warmRxRefreshUsesFs() const { return false; }
@@ -636,15 +638,18 @@ public:
 #endif
   mesh::RadioProfiles* profiles() override { return &_profiles; }
   const mesh::RadioProfiles* profiles() const override { return &_profiles; }
-#if MESH_OTA_GFSK_EU_QUALIFIED && defined(ENABLE_OTA)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   void beginOtaGfskStorage(void* fs) override;
-  bool otaGfskReady() const override {
-    return supportsOtaGfsk() && _eu_airtime_fs && _eu_airtime_ready && !_ota_gfsk_restore_pending
+  bool otaGfskReady(const mesh::ota::gfsk::Profile& profile) const override {
+    return profile.qualified && supportsOtaGfsk() && !_ota_gfsk_restore_pending
+        && (!profile.airtimeLimit || (_gfsk_airtime_fs && _gfsk_ledgers[profile.id].ready))
         && _params_valid && _dbm_valid && !_profiles.enabled();
   }
-  bool isOtaGfskActive() const override { return _ota_gfsk && !_ota_gfsk_restore_pending; }
+  const mesh::ota::gfsk::Profile* activeOtaGfskProfile() const override {
+    return _ota_gfsk_restore_pending ? nullptr : _ota_gfsk;
+  }
   bool hasTransmitAirtime(uint8_t profile, int len, uint8_t cr = 0) override {
-    return reserveEuAirtime(profile, len, cr, false);
+    return reserveGfskAirtime(profile, len, cr, false);
   }
 #endif
   bool supportsSecondaryOnly() const override { return true; }

@@ -19,9 +19,26 @@ int main() {
   assert(isProfile(869.525f, 234.3f, 0, 0));
   assert(!isProfile(869.525f, 250.0f, 0, 0));
   assert(!isProfile(864.100f, 234.3f, 0, 0));
+  assert(findProfile(433.175f, 187.2f, 0, 0)->id == 1);
+  assert(findProfile(864.100f, 187.2f, 0, 0)->id == 2);
+  assert(findProfile(915.000f, 187.2f, 0, 0)->id == 3);
+  assert(statusProfile("get ota.gfsk 433")->bitRate == 80000);
+  assert(statusProfile("get ota.gfsk 864")->airtimeLimit == 3600);
+  assert(statusProfile("get ota.gfsk 915")->airtimeLimit == 0);
+  assert(statusProfile("get ota.gfsk")->bitRate == 150000);
+  assert(!statusProfile("get ota.gfsk 916"));
+  assert(trackedBand(433.600f, 125.0f)->id == 1);
+  assert(trackedBand(864.900f, 250.0f)->id == 2);
+  assert(!trackedBand(915.000f, 187.2f));
   assert(overlapsBand(869.618f, 62.5f));
   assert(!overlapsBand(868.000f, 500.0f));
   assert(airtimeMs(192) == 11);
+  assert(airtimeMs(192, Profiles[1]) == 21);
+
+  Airtime eu864, eu433;
+  assert(eu864.reserve(5000, 3600, true, 0, Profiles[2].airtimeLimit));
+  assert(!eu864.reserve(9000, 1, true, 0, Profiles[2].airtimeLimit));
+  assert(eu433.reserve(9000, 3600, true, 0, Profiles[1].airtimeLimit));
 
   Airtime budget;
   assert(budget.reserve(59999, 60, true));
@@ -47,7 +64,8 @@ int main() {
         with tempfile.TemporaryDirectory() as directory:
             binary = pathlib.Path(directory) / 'test'
             subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror',
-                            '-DMESH_OTA_GFSK_EU_QUALIFIED=150000', '-I', str(ROOT / 'src'),
+                            '-DMESH_OTA_GFSK_EU_QUALIFIED=150000', '-DMESH_OTA_GFSK_QUALIFIED_PR_PROFILES=7',
+                            '-I', str(ROOT / 'src'),
                             '-x', 'c++', '-', '-o', str(binary)], input=source,
                            text=True, check=True)
             subprocess.run([str(binary)], check=True)

@@ -77,6 +77,7 @@ inline bool isBleOtaControlCommandAllowed(const uint8_t* command,
 
   if (exact("normalradio", 11)) return true;
   if (exact("get ota.gfsk", 12)) return true;
+  if (exact("get ota.gfsk 433", 16) || exact("get ota.gfsk 864", 16) || exact("get ota.gfsk 915", 16)) return true;
   // Bare `tempradio` is a read-only status query.  Keep the parameterized
   // form strict, but let a BLE controller prove that cleanup completed.
   if (exact("tempradio", 9)) return true;
