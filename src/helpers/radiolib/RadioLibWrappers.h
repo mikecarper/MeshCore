@@ -670,6 +670,9 @@ public:
   mesh::RadioParamApplyResult trySetSwitchTuning(const mesh::RadioSwitchTuning& tuning,
       bool (*persist)(void*, const mesh::RadioSwitchTuning&) = nullptr,
       void* context = nullptr) override;
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+  void setRxQuietSpiClock(bool enabled);
+#endif
 #endif
   bool validateProfile(const mesh::RadioProfileParams& params) const override;
   uint8_t receiveProfile() const override { return _active_profile; }

@@ -675,6 +675,16 @@ uint32_t RadioLibWrapper::switchSpiHz() const {
   return 0;
 }
 
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+void RadioLibWrapper::setRxQuietSpiClock(bool enabled) {
+  // Only change the next SPI transaction's clock. Leave the current SX1262
+  // receive session and its pending interrupts alone.
+  if (auto* hal = TunableRadioHal::find(_radio->getMod()->hal)) {
+    hal->setRxQuietSpiClock(enabled);
+  }
+}
+#endif
+
 mesh::RadioParamApplyResult RadioLibWrapper::trySetSwitchTuning(
     const mesh::RadioSwitchTuning& value,
     bool (*persist)(void*, const mesh::RadioSwitchTuning&), void* context) {

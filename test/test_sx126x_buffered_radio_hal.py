@@ -155,6 +155,20 @@ int main() {
   assert(explicitBus.bursts==before+1 && explicitBus.bytes==bytes+7);
   assert(explicitBus.begins==1 && explicitBus.ends==1);
 
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+  const Tuning normal = external.getTuning();
+  external.setRxQuietSpiClock(true);
+  assert(external.getTuning()==normal && external.effectiveHz()==2000000);
+  assert(external.spiSettings.hz==2000000);
+  tuning.spi_mhz=8;
+  assert(external.setTuning(tuning));
+  assert(external.getTuning()==tuning && external.spiSettings.hz==2000000);
+  external.setRxQuietSpiClock(false);
+  assert(external.getTuning()==tuning && external.effectiveHz()==8000000);
+  assert(external.spiSettings.hz==8000000);
+  assert(hal.spi==&explicitBus && explicitBus.begins==1 && explicitBus.ends==1);
+#endif
+
   // The plain nRF SPIM3 byte route exposes clock selection but never admits
   // the buffered path that needs a separately qualified controller mapping.
   {
@@ -239,7 +253,7 @@ class SX126xBufferedRadioHalTests(unittest.TestCase):
             cpp.write_text(FIXTURE,encoding="ascii")
             for arch,defines,header in (
                     ("nrf52",("NRF52_PLATFORM",),"Nrf52BufferedRadioHal.h"),
-                    ("esp32",("ESP32_PLATFORM",),"ESP32BufferedRadioHal.h"),
+                    ("esp32",("ESP32_PLATFORM","HELTEC_LORA_V4"),"ESP32BufferedRadioHal.h"),
                     ("esp32c6",("ESP32_PLATFORM","CONFIG_IDF_TARGET_ESP32C6"),
                      "ESP32BufferedRadioHal.h"),
                     ("rp2040",("RP2040_PLATFORM",),"SX126xBufferedRadioHal.h")):

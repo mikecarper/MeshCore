@@ -3,6 +3,7 @@
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
 
+#include "../RadioSwitchTuning.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <atomic>
@@ -131,8 +132,9 @@ inline bool saveEnabled(bool value) {
   return saved;
 }
 
+inline bool ready() { return Supported && (SingleCore || core0Worker != nullptr); }
+
 inline bool shouldProbe() {
-  if (!enabled || !Supported || (!SingleCore && !core0Worker)) return false;
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - nextPollAt) < 0) return false;
   nextPollAt = now + PollIntervalMs;
@@ -167,7 +169,18 @@ inline bool holdUntilRxDone() {
 
 template <typename Radio>
 inline bool service(Radio& radio, bool allowed) {
-  if (!allowed || !shouldProbe()) return false;
+  const bool armed = allowed && enabled && ready();
+#if MESH_RADIO_SWITCH_TUNING && (defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8))
+  // Use the lower clock for the preamble probe and subsequent RX handling.
+  // The hold itself waits on GPIO and does not issue SPI transactions.
+  static bool quietSpi = false;
+  const bool useQuietSpi = armed && !radio.isRxPowerSavingEnabled();
+  if (quietSpi != useQuietSpi) {
+    radio.setRxQuietSpiClock(useQuietSpi);
+    quietSpi = useQuietSpi;
+  }
+#endif
+  if (!armed || !shouldProbe()) return false;
   if (!radio.isInRecvMode()) {
     noPacket();
     return false;
@@ -184,7 +197,7 @@ inline bool service(Radio& radio, bool allowed) {
 inline bool handleCommand(const char* command, char* reply, size_t size) {
   if (strcmp(command, "get radio.rxquiet") == 0) {
     snprintf(reply, size, "enabled=%u ready=%u holds=%lu timeouts=%lu last_us=%lu peer=%lu",
-        unsigned(enabled), unsigned(Supported && (SingleCore || core0Worker != nullptr)),
+        unsigned(enabled), unsigned(ready()),
         static_cast<unsigned long>(holds), static_cast<unsigned long>(timeouts),
         static_cast<unsigned long>(lastHoldUs),
         static_cast<unsigned long>(finished.load(std::memory_order_acquire)));
@@ -206,7 +219,7 @@ inline bool handleCommand(const char* command, char* reply, size_t size) {
     return false;
   }
   snprintf(reply, size, "enabled=%u ready=%u saved=1", unsigned(enabled),
-      unsigned(Supported && (SingleCore || core0Worker != nullptr)));
+      unsigned(ready()));
   return true;
 }
 

@@ -17,6 +17,9 @@ class TunableRadioHal : public ArduinoHal {
   const bool _canBuffer;
   uint8_t _spiMHz = 0;
   bool _bufferEnabled;
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+  bool _rxQuietSpi = false;
+#endif
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT && \
     defined(MESH_W12_RXPS_EXPERIMENT) && MESH_W12_RXPS_EXPERIMENT
   // The Module owns these buffers through spiEndTransaction(), after it has
@@ -112,8 +115,18 @@ class TunableRadioHal : public ArduinoHal {
     return true;
   }
 
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+  void setRxQuietSpiClock(bool enabled) {
+    _rxQuietSpi = enabled;
+    spiSettings = SPISettings(effectiveHz(), MSBFIRST, SPI_MODE0);
+  }
+#endif
+
   uint32_t defaultHz() const { return _defaultHz; }
   uint32_t effectiveHz() const {
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+    if (_rxQuietSpi) return 2000000;
+#endif
     if (_spiMHz == 9) return 8888888;
     return _spiMHz ? static_cast<uint32_t>(_spiMHz) * 1000000UL : _defaultHz;
   }
