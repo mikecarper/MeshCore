@@ -3,6 +3,7 @@
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
 
+#include "../RadioSwitchTuning.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <atomic>
@@ -131,8 +132,21 @@ inline bool saveEnabled(bool value) {
   return saved;
 }
 
+inline bool ready() {
+  return Supported && (SingleCore || core0Worker != nullptr);
+}
+
+template <typename Radio>
+inline bool updateArmedState(Radio& radio, bool allowed) {
+  const bool armed = allowed && enabled && ready() && !radio.isRxPowerSavingEnabled();
+#if MESH_RADIO_SWITCH_TUNING && (defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8))
+  // Apply the clock before the preamble probe and keep it through packet reads.
+  radio.setRxQuietSpiClock(armed);
+#endif
+  return armed;
+}
+
 inline bool shouldProbe(uint32_t intervalMs = PollIntervalMs) {
-  if (!enabled || !Supported || (!SingleCore && !core0Worker)) return false;
   const uint32_t now = millis();
   if (static_cast<int32_t>(now - nextPollAt) < 0) return false;
   nextPollAt = now + intervalMs;
@@ -167,12 +181,12 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs = MaximumHoldUs) {
 
 template <typename Radio>
 inline bool service(Radio& radio, bool allowed) {
-  if (!allowed || !shouldProbe()) return false;
+  if (!updateArmedState(radio, allowed) || !shouldProbe()) return false;
   if (!radio.isInRecvMode()) {
     noPacket();
     return false;
   }
-  if (radio.hasPendingRadioInterrupt() || radio.isRxPowerSavingEnabled()) return false;
+  if (radio.hasPendingRadioInterrupt()) return false;
   if (!radio.isReceivingPacket()) {
     noPacket();
     cpuMHz = getCpuFrequencyMhz();
@@ -183,12 +197,13 @@ inline bool service(Radio& radio, bool allowed) {
 
 #if defined(HELTEC_LORA_V4)
 template <typename Radio>
-inline bool serviceRadio2(Radio& radio) {
+inline bool serviceRadio2(Radio& radio, bool allowed) {
   constexpr uint32_t pollIntervalMs = 1;
   constexpr uint32_t maxHoldUs = 260000;
   constexpr uint32_t timeoutBackoffMs = 50;
-  if (!shouldProbe(pollIntervalMs) || radio.hasPendingRadioInterrupt()
-      || radio.isRxPowerSavingEnabled()) return false;
+  // Keep one SPI clock for the scan pair, including visits to the other profile.
+  if (!updateArmedState(radio, allowed && radio.radio2SupportsRxQuiet())
+      || !shouldProbe(pollIntervalMs) || radio.hasPendingRadioInterrupt()) return false;
   // At SF7/250 kHz the weak-signal loss can start before the header is valid.
   if (!radio.radio2PreambleDetected()) {
     noPacket();
@@ -207,7 +222,7 @@ inline bool serviceRadio2(Radio& radio) {
 inline bool handleCommand(const char* command, char* reply, size_t size) {
   if (strcmp(command, "get radio.rxquiet") == 0) {
     snprintf(reply, size, "enabled=%u ready=%u holds=%lu timeouts=%lu last_us=%lu peer=%lu",
-        unsigned(enabled), unsigned(Supported && (SingleCore || core0Worker != nullptr)),
+        unsigned(enabled), unsigned(ready()),
         static_cast<unsigned long>(holds), static_cast<unsigned long>(timeouts),
         static_cast<unsigned long>(lastHoldUs),
         static_cast<unsigned long>(finished.load(std::memory_order_acquire)));
@@ -229,7 +244,7 @@ inline bool handleCommand(const char* command, char* reply, size_t size) {
     return false;
   }
   snprintf(reply, size, "enabled=%u ready=%u saved=1", unsigned(enabled),
-      unsigned(Supported && (SingleCore || core0Worker != nullptr)));
+      unsigned(ready()));
   return true;
 }
 

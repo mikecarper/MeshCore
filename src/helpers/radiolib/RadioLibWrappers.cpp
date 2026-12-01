@@ -675,6 +675,21 @@ uint32_t RadioLibWrapper::switchSpiHz() const {
   return 0;
 }
 
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+void RadioLibWrapper::setRxQuietSpiClock(bool enabled) {
+  if (_rx_quiet_spi == enabled) return;
+  _rx_quiet_spi = enabled;
+#if MESH_TUNABLE_RADIO_HAL
+  // Update the next transaction without interrupting RX or clearing IRQs.
+  if (auto* hal = TunableRadioHal::find(_radio->getMod()->hal)) {
+    const uint32_t previous_hz = hal->effectiveHz();
+    hal->setRxQuietSpiClock(enabled);
+    if (_profiles.enabled() && hal->effectiveHz() != previous_hz) _profiles.resetSwitchTest();
+  }
+#endif
+}
+#endif
+
 mesh::RadioParamApplyResult RadioLibWrapper::trySetSwitchTuning(
     const mesh::RadioSwitchTuning& value,
     bool (*persist)(void*, const mesh::RadioSwitchTuning&), void* context) {

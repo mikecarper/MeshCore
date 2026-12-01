@@ -173,6 +173,15 @@ protected:
 public:
 #if defined(HELTEC_LORA_V4) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
+  static bool radio2QuietProfile(const mesh::RadioProfileParams& profile) {
+    return profile.bw == 250.0f && profile.sf == 7 && profile.cr == 5;
+  }
+
+  bool radio2SupportsRxQuiet() const {
+    return _profiles.enabled() && !_profiles.secondaryOnly()
+        && (radio2QuietProfile(_profiles.params(0)) || radio2QuietProfile(_profiles.params(1)));
+  }
+
   bool radio2PreambleDetected() {
     if (!_profiles.enabled() || _profiles.secondaryOnly() || _active_profile > 1
         || _profile_refresh_required || _profile_repair_required || !isInRecvMode()) return false;
@@ -180,7 +189,7 @@ public:
     if (_rxps_pulse.pending) return false;
 #endif
     const auto& profile = _profiles.params(_active_profile);
-    if (profile.bw != 250.0f || profile.sf != 7 || profile.cr != 5 || isChipBusy()) return false;
+    if (!radio2QuietProfile(profile) || isChipBusy()) return false;
     const uint32_t irq = static_cast<CustomSX1262*>(_radio)->getIrqFlags();
     return (irq & RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED)
         && !(irq & (RADIOLIB_SX126X_IRQ_RX_DONE | RADIOLIB_SX126X_IRQ_HEADER_ERR));

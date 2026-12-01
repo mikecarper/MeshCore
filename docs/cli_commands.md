@@ -2981,13 +2981,20 @@ set radio.rxquiet off
 
 Available on ESP32 Repeater, Room Server, Sensor, and Companion builds that
 include `MESH_ESP32_RX_QUIET_WINDOW`. The setting is saved across reboots.
-It defaults to `on` on Heltec V4 and `off` on other ESP32 boards until their
-receive behavior has been tested. Boards without a usable radio interrupt
-report `ready=0` and reject `on`. While continuous receive is active, the firmware watches for a
+It defaults to `on` on the original Heltec V4 and `off` on V4 R8 and other ESP32
+boards. Boards without a usable radio interrupt report `ready=0` and reject
+`on`. While continuous receive is active, the firmware watches for a
 LoRa preamble and briefly holds other work on both CPU cores until the packet
 finishes, or for at most 700 ms. It does not run during LoRa receive power
 saving, OTA, radio tests, or active 2.4 GHz service. `get radio.rxquiet` reports
-the saved state and hold/timeout counters. An ESP32 with no saved wireless policy
+the saved state and hold/timeout counters. On Heltec V4 and V4 R8, the radio SPI
+clock runs at 2 MHz while RX Quiet is armed. Disabling or suspending RX Quiet
+restores the selected `radio.fast.spi` speed. `get radio.fast.spi` reports the
+selected value and the effective clock in Hz. On Heltec V4 repeaters scanning
+both Radio2 profiles, a 250 kHz SF7 CR 4/5 profile enables RX Quiet for that
+profile and the 2 MHz clock applies across both scan visits.
+
+An ESP32 with no saved wireless policy
 starts with the 2.4 GHz services off; existing saved choices remain in effect.
 Use `set 2.4ghz on` to restore the services previously selected, or
 `set 2.4ghz on all` to enable every available service. `set 2.4ghz off` turns

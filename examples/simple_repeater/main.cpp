@@ -849,7 +849,9 @@ void loop() {
       && !mesh::morseTimingActive(&radio_driver) && !board.isOTAUpdateRunning() && !board.isRadioTestActive();
   if (the_mesh.isDualRadioActive()) {
 #if defined(HELTEC_LORA_V4)
-    if (can_quiet_rx && mesh::rxquiet::serviceRadio2(radio_driver)) return;
+    if (mesh::rxquiet::serviceRadio2(radio_driver, can_quiet_rx)) return;
+#elif defined(HELTEC_V4_R8)
+    mesh::rxquiet::updateArmedState(radio_driver, false);
 #endif
   } else if (mesh::rxquiet::service(radio_driver, can_quiet_rx)) return;
 #endif

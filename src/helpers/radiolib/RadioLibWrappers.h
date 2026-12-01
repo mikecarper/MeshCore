@@ -175,6 +175,9 @@ protected:
   bool _dbm_applied = false;
   bool _rx_boosted_gain_applied = false;
   mesh::RadioProfiles _profiles;
+#if MESH_RADIO_SWITCH_TUNING && (defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8))
+  bool _rx_quiet_spi = false;
+#endif
   uint8_t _active_profile = 0;
   uint16_t _physical_preamble = 0;
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
@@ -670,6 +673,9 @@ public:
   mesh::RadioParamApplyResult trySetSwitchTuning(const mesh::RadioSwitchTuning& tuning,
       bool (*persist)(void*, const mesh::RadioSwitchTuning&) = nullptr,
       void* context = nullptr) override;
+#if defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
+  void setRxQuietSpiClock(bool enabled);
+#endif
 #endif
   bool validateProfile(const mesh::RadioProfileParams& params) const override;
   uint8_t receiveProfile() const override { return _active_profile; }
