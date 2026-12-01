@@ -3947,9 +3947,11 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     if (const auto* profile = mesh::ota::gfsk::statusProfile(command)) {
       const auto* radio = _callbacks->getProfileRadio();
       const auto* active = radio ? radio->activeOtaGfskProfile() : nullptr;
-      if (!profile->qualified || !radio || !radio->supportsOtaGfsk()) strcpy(reply, "GFSK unsupported");
-      else snprintf(reply, 160, "GFSK %s %lu %s", profile->name, (unsigned long)profile->bitRate,
-          active && active->id == profile->id ? "active" : (radio->otaGfskReady(*profile) ? "ready" : "unavailable"));
+      const bool selected = active && active->id == profile->id;
+      const auto* speed = selected ? radio->activeOtaGfskSpeed() : mesh::ota::gfsk::fastestSpeed(*profile);
+      if (!speed || !radio || !radio->supportsOtaGfsk()) strcpy(reply, "GFSK unsupported");
+      else snprintf(reply, 160, "GFSK %s %lu %s levels=%u", profile->name, (unsigned long)speed->bitRate,
+          selected ? "active" : (radio->otaGfskReady(*profile) ? "ready" : "unavailable"), (unsigned)profile->levels);
       return;
     }
 #endif
@@ -3969,8 +3971,9 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       }
       const auto* radio = _callbacks->getProfileRadio();
       const auto* gfsk = radio ? radio->activeOtaGfskProfile() : nullptr;
-      if (gfsk) {
-        snprintf(reply, 160, "> %.3f,%.3f,0,0,32", gfsk->frequency, gfsk->bandwidth);
+      const auto* speed = gfsk ? radio->activeOtaGfskSpeed() : nullptr;
+      if (speed) {
+        snprintf(reply, 160, "> %.3f,%.3f,0,0,32", gfsk->frequency, speed->bandwidth);
       } else if (!radio || !radio->profiles() || !radio->profiles()->primary_temporary) strcpy(reply, "> off");
       else {
         const auto& p = radio->profiles()->primary;
@@ -4337,7 +4340,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
           && sf <= 12 && cr <= 8;
       const auto* profile = parsed ? mesh::ota::gfsk::findProfile(freq, bw, sf, cr) : nullptr;
       if (parsed && (acceptsPrimaryRadioParams(freq, bw, sf, cr, preamble)
-              || (profile && radio && radio->otaGfskReady(*profile) && temp_timeout_mins <= 120
+              || (profile && mesh::ota::gfsk::qualifiedSpeed(*profile, bw)
+                  && radio && radio->otaGfskReady(*profile) && temp_timeout_mins <= 120
                   && preamble == mesh::ota::gfsk::PreambleBits))) {
 #if defined(NRF52_PLATFORM)
         if (idle_only) {

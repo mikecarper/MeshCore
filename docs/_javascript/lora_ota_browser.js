@@ -532,10 +532,18 @@
   }
   if(preferences?.restoreRadio?.()){radioOverride=true;$('radio-reset').hidden=false;$('radio-region-status').textContent='Your manually selected radio settings take precedence.';}
   const selectedGfsk = () => LoraOtaRadioSetup.gfskProfiles?.find(profile => profile.id === $('radio-region').value);
+  const selectedGfskLevel = gfsk => {
+    const level = Number($('radio-gfsk-speed')?.value);
+    return level >= 1 && level <= gfsk.maxLevel ? level : 0;
+  };
   function radioOptions() {
     const gfsk=selectedGfsk();
-    if(gfsk)return {frequency:gfsk.frequency,bandwidth:gfsk.bandwidth,sf:0,cr:0,
-      preamble:32,minutes:Number($('radio-minutes').value)};
+    if(gfsk){
+      const gfskLevel=selectedGfskLevel(gfsk);
+      const speed=LoraOtaRadioSetup.gfskSpeeds[(gfskLevel||gfsk.maxLevel)-1];
+      return {frequency:gfsk.frequency,bandwidth:speed.bandwidth,sf:0,cr:0,gfskLevel,
+        preamble:32,minutes:Number($('radio-minutes').value)};
+    }
     return {frequency:Number($('radio-frequency').value),bandwidth:Number($('radio-bandwidth').value),
       sf:Number($('radio-sf').value),cr:Number($('radio-cr').value),
       preamble:Number($('radio-preamble').value),minutes:Number($('radio-minutes').value)};
@@ -546,11 +554,19 @@
     const options=radioOptions();
     if(probe.verifiedRadio?.sourceProfile===1||probe.verifiedRadio?.targetProfile===1)
       options.preamble=Number($('radio2-preamble').value);
-    return Array.isArray(probe.tempRadio)&&LoraOtaRadioSetup.same(probe.tempRadio,[options.frequency,options.bandwidth,options.sf,options.cr])&&
-      probe.verifiedRadio?.preamble===options.preamble;
+    if(!Array.isArray(probe.tempRadio)||probe.verifiedRadio?.preamble!==options.preamble)return false;
+    if(options.gfskLevel===0)return LoraOtaRadioSetup.gfskProfile(probe.tempRadio)?.id===selectedGfsk()?.id;
+    return LoraOtaRadioSetup.same(probe.tempRadio,[options.frequency,options.bandwidth,options.sf,options.cr]);
   }
   function showRadioCommands() {
     try {
+      const gfsk=selectedGfsk(), speeds=$('radio-gfsk-speed');
+      if(speeds){
+        const control=$('radio-gfsk-controls');
+        if(control)control.hidden=!gfsk;
+        for(const option of Array.from(speeds.options||[])) option.disabled=!!gfsk&&Number(option.value)>gfsk.maxLevel;
+        if(gfsk&&Number(speeds.value)>gfsk.maxLevel)speeds.value='0';
+      }
       const options=radioOptions();
       if(!selectedGfsk()&&link?.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback && Array.isArray(link.radio)) {
         // Older source firmware cannot bind a different temporary channel.
@@ -706,7 +722,9 @@
         if(result.sourceProfile!==1&&result.targetProfile!==1)$('radio-preamble').value=String(result.preamble);
       }
       showRadioCommands();
-      $('radio-region-status').textContent=gfsk?'Verified update channel: '+gfsk.frequency.toFixed(3)+' MHz GFSK.'
+      const speed=gfsk&&LoraOtaRadioSetup.gfskSpeeds.find(entry=>entry.bandwidth===result.source[1]);
+      $('radio-region-status').textContent=speed?'Verified update channel: '+gfsk.frequency.toFixed(3)+
+        ' MHz GFSK, level '+speed.level+' ('+speed.bitRate/1000+' kb/s).'
         :'Verified update channel: '+result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR'+result.source[3]+'.';
       showChanges(result.changedSettings);link.otaRecoveryProfilePending=false;
       await pauseQuietForwarding(target,password,result);
@@ -789,6 +807,7 @@
     for (const name of ['repeat-read', 'repeat-off', 'repeat-on']) $(name).disabled = active || !link || !!link.failure;
     $('repeat-node').disabled = $('repeat-key').disabled = $('repeat-kind').disabled = active;
     for(const name of radioFields)$(name).disabled=active;
+    if($('radio-gfsk-speed'))$('radio-gfsk-speed').disabled=active||!selectedGfsk();
     $('radio-region').disabled=active;
     $('radio-reset').disabled=active;
     $('radio-check').disabled=active || !link || updatesBlocked();
@@ -2215,6 +2234,7 @@
     invalidate();busy(true);
     try{await suggestRadioChannel();}catch(error){await fail(error);}finally{busy(false);}
   },'Select regional update-channel defaults'));
+  $('radio-gfsk-speed')?.addEventListener('change',()=>{invalidate();showRadioCommands();});
   $('radio-reset').addEventListener('click',()=>run(async()=>{
     radioOverride=false;$('radio-reset').hidden=true;invalidate();busy(true);
     try{await suggestRadioChannel();}catch(error){await fail(error);}finally{busy(false);}

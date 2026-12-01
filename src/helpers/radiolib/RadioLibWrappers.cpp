@@ -1617,7 +1617,7 @@ bool RadioLibWrapper::getProfileIdleDelay(uint32_t& delay_ms) const {
 uint32_t RadioLibWrapper::getProfileAirtime(uint8_t profile, int len, uint8_t cr) {
   if (profile > 1 || len < 0 || len > MAX_TRANS_UNIT) return 0;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-  if (_ota_gfsk) return profile == 0 ? mesh::ota::gfsk::airtimeMs(len, *_ota_gfsk) : 0;
+  if (_ota_gfsk) return profile == 0 ? mesh::ota::gfsk::airtimeMs(len, *_ota_gfsk_speed) : 0;
 #endif
   if (!_profiles.enabled() && profile == 0 && cr == 0) return getEstAirtimeFor(len);
   const auto& p = _profiles.params(profile);
@@ -1702,7 +1702,7 @@ void RadioLibWrapper::beginOtaGfskStorage(void* storage) {
   auto* fs = static_cast<FILESYSTEM*>(storage);
   for (unsigned i = 0; i < mesh::ota::gfsk::DutyProfileCount; ++i) {
     const auto& profile = mesh::ota::gfsk::Profiles[i];
-    if (!profile.qualified) continue;
+    if (!profile.levels) continue;
     auto& ledger = _gfsk_ledgers[i];
     GfskBudgetRecord a{}, b{};
     const auto read_a = readGfskBudget(fs, gfskBudgetPath(i, 1), a);
@@ -1743,12 +1743,14 @@ bool RadioLibWrapper::saveGfskAirtime(const mesh::ota::gfsk::Profile& profile) {
   return true;
 }
 
-mesh::RadioParamApplyResult RadioLibWrapper::enterOtaGfsk(const mesh::ota::gfsk::Profile& profile) {
+mesh::RadioParamApplyResult RadioLibWrapper::enterOtaGfsk(const mesh::ota::gfsk::Profile& profile,
+    const mesh::ota::gfsk::Speed& speed) {
   using Result = mesh::RadioParamApplyResult;
+  if (!(profile.levels & mesh::ota::gfsk::levelBit(speed.level))) return Result::FAILED;
   if (!supportsOtaGfsk() || !_params_valid || !_dbm_valid || _profiles.enabled()) return Result::FAILED;
   if (!otaGfskReady(profile)) return Result::BUSY;
   if (isOtaGfskActive()) {
-    if (_ota_gfsk->id == profile.id) return Result::APPLIED;
+    if (_ota_gfsk->id == profile.id && _ota_gfsk_speed->level == speed.level) return Result::APPLIED;
     const auto result = leaveOtaGfsk();
     if (result != Result::APPLIED) return result;
   }
@@ -1756,7 +1758,8 @@ mesh::RadioParamApplyResult RadioLibWrapper::enterOtaGfsk(const mesh::ota::gfsk:
   if (resume > 1) return resume == 2 ? Result::BUSY : Result::FAILED;
   _ota_gfsk_previous_temporary = _profiles.primary_temporary;
   _ota_gfsk = &profile;
-  if (configureOtaGfsk(profile, _cur_dbm) && registerInterruptAction()) {
+  _ota_gfsk_speed = &speed;
+  if (configureOtaGfsk(profile, speed, _cur_dbm) && registerInterruptAction()) {
     _profiles.primary_temporary = true;
     _profile_generation = ++_profiles.generation[0];
     state = STATE_IDLE;
@@ -1776,6 +1779,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::leaveOtaGfsk() {
   _ota_gfsk_restore_pending = true;
   _ota_gfsk_restore_at = millis() + 250;
   _ota_gfsk = nullptr;
+  _ota_gfsk_speed = nullptr;
   _profiles.primary_temporary = _ota_gfsk_previous_temporary;
   if (!restoreAfterDeepInit()) {
     _profile_repair_required = true;
@@ -1827,7 +1831,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetPrimaryParams(const mesh::Rad
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (temporary) {
     const auto* profile = mesh::ota::gfsk::findProfile(p.freq, p.bw, p.sf, p.cr);
-    if (profile) return enterOtaGfsk(*profile);
+    if (profile) return enterOtaGfsk(*profile, *mesh::ota::gfsk::findSpeed(p.bw));
   }
   if (_ota_gfsk || _ota_gfsk_restore_pending) {
     const auto result = leaveOtaGfsk();
@@ -3817,7 +3821,7 @@ void RadioLibWrapper::finishReceiveProcessing() {
 uint32_t RadioLibWrapper::getEstAirtimeFor(int len_bytes) {
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return len_bytes >= 0 && len_bytes <= MAX_TRANS_UNIT
-      ? mesh::ota::gfsk::airtimeMs(len_bytes, *_ota_gfsk) : 0;
+      ? mesh::ota::gfsk::airtimeMs(len_bytes, *_ota_gfsk_speed) : 0;
 #endif
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.owns()) return 0;

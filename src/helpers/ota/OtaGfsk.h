@@ -9,53 +9,97 @@
 #ifndef MESH_OTA_GFSK_QUALIFIED_PR_PROFILES
 #define MESH_OTA_GFSK_QUALIFIED_PR_PROFILES 0
 #endif
-#define MESH_OTA_GFSK_ENABLED (MESH_OTA_GFSK_EU_QUALIFIED || MESH_OTA_GFSK_QUALIFIED_PR_PROFILES)
+#ifndef MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES
+#define MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES 0
+#endif
+#ifndef MESH_OTA_GFSK_QUALIFIED_915_300
+#define MESH_OTA_GFSK_QUALIFIED_915_300 0
+#endif
+#define MESH_OTA_GFSK_ENABLED (MESH_OTA_GFSK_EU_QUALIFIED || MESH_OTA_GFSK_QUALIFIED_PR_PROFILES \
+    || MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES || MESH_OTA_GFSK_QUALIFIED_915_300)
 
 namespace mesh { namespace ota { namespace gfsk {
 
 // EU band O (869.400-869.650 MHz). The receive filter does not determine
 // occupied transmit bandwidth. Qualify the complete radio and antenna path.
-constexpr float FrequencyMHz = 869.525f;
-constexpr float ReceiveBandwidthKHz = 234.3f;
-constexpr uint32_t BitRate = MESH_OTA_GFSK_EU_QUALIFIED ? MESH_OTA_GFSK_EU_QUALIFIED : 150000;
-static_assert(BitRate == 80000 || BitRate == 125000 || BitRate == 150000,
-              "qualify an EU GFSK profile at 80000, 125000 or 150000 bit/s");
-constexpr float DeviationKHz = BitRate == 80000 ? 28.0f : BitRate / 4000.0f;
+static_assert(MESH_OTA_GFSK_EU_QUALIFIED == 0 || MESH_OTA_GFSK_EU_QUALIFIED == 80000
+              || MESH_OTA_GFSK_EU_QUALIFIED == 150000, "qualify EU GFSK at 80000 or 150000 bit/s");
 constexpr uint16_t PreambleBits = 32;
 constexpr uint32_t HourMs = 3600000;
 constexpr uint32_t AirtimeLimitMs = 360000;
 constexpr uint32_t CreditLifetimeMs = 300000;
 constexpr uint32_t CreditMs = 5000;
 static_assert((MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & ~7) == 0, "GFSK PR profile mask is 0-7");
+static_assert((MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES & ~15) == 0, "GFSK level 2 profile mask is 0-15");
+static_assert(MESH_OTA_GFSK_QUALIFIED_915_300 == 0 || MESH_OTA_GFSK_QUALIFIED_915_300 == 1,
+              "GFSK 915 MHz level 3 qualification is 0 or 1");
+
+struct Speed {
+  uint8_t level;
+  uint32_t bitRate;
+  float bandwidth, deviation;
+};
+
+constexpr Speed Speeds[] = {
+  {1, 80000, 187.2f, 28.0f},
+  {2, 150000, 234.3f, 37.5f},
+  {3, 300000, 467.0f, 75.0f},
+};
+
+constexpr uint8_t levelBit(uint8_t level) {
+  return level >= 1 && level <= 3 ? (1u << (level - 1)) : 0;
+}
 
 struct Profile {
   uint8_t id;
   const char* name;
-  float frequency, bandwidth, deviation;
-  uint32_t bitRate;
+  float frequency;
   float low, high;
   uint32_t airtimeLimit;
-  bool qualified;
+  uint8_t levels;
 };
 
 // Preserve profile 0 and its saved accounting records. The other IDs match
 // GDFU's regional RF presets. A zero limit denotes the FCC 15.249 profile.
 constexpr Profile Profiles[] = {
-  {0, "EU", FrequencyMHz, ReceiveBandwidthKHz, DeviationKHz, BitRate,
-    869.400f, 869.650f, AirtimeLimitMs, MESH_OTA_GFSK_EU_QUALIFIED != 0},
-  {1, "433", 433.175f, 187.2f, 28.0f, 80000, 433.050f, 434.790f, 360000,
-    (MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & 1) != 0},
-  {2, "864", 864.100f, 187.2f, 28.0f, 80000, 863.000f, 865.000f, 3600,
-    (MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & 2) != 0},
-  {3, "915", 915.000f, 187.2f, 28.0f, 80000, 902.000f, 928.000f, 0,
-    (MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & 4) != 0},
+  {0, "EU", 869.525f, 869.400f, 869.650f, AirtimeLimitMs,
+    (MESH_OTA_GFSK_EU_QUALIFIED == 80000 ? 1 : 0)
+      | (MESH_OTA_GFSK_EU_QUALIFIED == 150000 || (MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES & 8) ? 2 : 0)},
+  {1, "433", 433.175f, 433.050f, 434.790f, 360000,
+    ((MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & 1) ? 1 : 0) | ((MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES & 1) ? 2 : 0)},
+  {2, "864", 864.100f, 863.000f, 865.000f, 3600,
+    ((MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & 2) ? 1 : 0) | ((MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES & 2) ? 2 : 0)},
+  {3, "915", 915.000f, 902.000f, 928.000f, 0,
+    ((MESH_OTA_GFSK_QUALIFIED_PR_PROFILES & 4) ? 1 : 0) | ((MESH_OTA_GFSK_QUALIFIED_LEVEL2_PROFILES & 4) ? 2 : 0)
+      | (MESH_OTA_GFSK_QUALIFIED_915_300 ? 4 : 0)},
 };
 constexpr unsigned DutyProfileCount = 3;
 
+static inline const Speed* findSpeed(float bandwidth) {
+  for (const auto& speed : Speeds) {
+    if (bandwidth == speed.bandwidth) return &speed;
+  }
+  return nullptr;
+}
+
+static inline const Speed* fastestSpeed(const Profile& profile) {
+  for (unsigned i = 3; i; --i) {
+    if (profile.levels & levelBit(i)) return &Speeds[i - 1];
+  }
+  return nullptr;
+}
+
+static inline bool qualifiedSpeed(const Profile& profile, float bandwidth) {
+  const auto* speed = findSpeed(bandwidth);
+  return speed && (profile.levels & levelBit(speed->level));
+}
+
 static inline const Profile* findProfile(float freq, float bw, uint8_t sf, uint8_t cr) {
   if (sf || cr) return nullptr;
+  const auto* speed = findSpeed(bw);
+  if (!speed) return nullptr;
   for (const auto& profile : Profiles) {
-    if (freq == profile.frequency && bw == profile.bandwidth) return &profile;
+    if (freq == profile.frequency && (speed->level <= 2 || profile.id == 3)) return &profile;
   }
   return nullptr;
 }
@@ -80,14 +124,14 @@ static inline bool overlapsBand(float freq, float bandwidth, const Profile& prof
 
 static inline const Profile* trackedBand(float freq, float bandwidth) {
   for (unsigned i = 0; i < DutyProfileCount; ++i) {
-    if (Profiles[i].qualified && overlapsBand(freq, bandwidth, Profiles[i])) return &Profiles[i];
+    if (Profiles[i].levels && overlapsBand(freq, bandwidth, Profiles[i])) return &Profiles[i];
   }
   return nullptr;
 }
 
-static inline uint32_t airtimeMs(unsigned bytes, const Profile& profile = Profiles[0]) {
+static inline uint32_t airtimeMs(unsigned bytes, const Speed& speed) {
   // 4 preamble bytes, 2 sync bytes, length byte and 2 PHY CRC bytes.
-  return ((bytes + 9) * 8000 + profile.bitRate - 1) / profile.bitRate;
+  return ((bytes + 9) * 8000 + speed.bitRate - 1) / speed.bitRate;
 }
 
 // Charge the bin containing the end of each packet. Keep the partial oldest

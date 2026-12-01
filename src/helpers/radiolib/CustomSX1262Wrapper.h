@@ -212,7 +212,7 @@ public:
 
 protected:
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile, int8_t power) override {
+  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile, const mesh::ota::gfsk::Speed& speed, int8_t power) override {
     using namespace mesh::ota::gfsk;
     if (!_board->prepareRadioFrequency(profile.frequency) || !prepareRadioHardReset()) return false;
     auto* radio = static_cast<CustomSX1262*>(_radio);
@@ -220,8 +220,8 @@ protected:
     const bool boosted = radio->rxBoostedGainMode;
     radio->invalidateMorseModemCache();
     radio->standbyXOSC = false;
-    const auto status = radio->beginFSK(profile.frequency, profile.bitRate / 1000.0f, profile.deviation,
-        profile.bandwidth, power, PreambleBits, radio->tcxoVoltage, radio->useRegulatorLDO);
+    const auto status = radio->beginFSK(profile.frequency, speed.bitRate / 1000.0f, speed.deviation,
+        speed.bandwidth, power, PreambleBits, radio->tcxoVoltage, radio->useRegulatorLDO);
     radio->standbyXOSC = warm;
     if (status != RADIOLIB_ERR_NONE) return false;
 #ifdef SX126X_CURRENT_LIMIT

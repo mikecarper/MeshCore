@@ -7,14 +7,20 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (profiles) {
   'use strict';
   const bandwidths = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500];
-  const gfskProfiles = [
-    {id: 'eu-gfsk', name: 'EU', frequency: 869.525, bandwidth: 234.3},
-    {id: 'gfsk-433', name: '433', frequency: 433.175, bandwidth: 187.2},
-    {id: 'gfsk-864', name: '864', frequency: 864.100, bandwidth: 187.2},
-    {id: 'gfsk-915', name: '915', frequency: 915.000, bandwidth: 187.2}
+  const gfskSpeeds = [
+    {level: 1, bitRate: 80000, bandwidth: 187.2},
+    {level: 2, bitRate: 150000, bandwidth: 234.3},
+    {level: 3, bitRate: 300000, bandwidth: 467}
   ];
+  const gfskProfiles = [
+    {id: 'eu-gfsk', name: 'EU', frequency: 869.525, maxLevel: 2},
+    {id: 'gfsk-433', name: '433', frequency: 433.175, maxLevel: 2},
+    {id: 'gfsk-864', name: '864', frequency: 864.100, maxLevel: 2},
+    {id: 'gfsk-915', name: '915', frequency: 915.000, maxLevel: 3}
+  ];
+  const gfskSpeed = bandwidth => gfskSpeeds.find(speed => speed.bandwidth === bandwidth);
   const gfskProfile = ([frequency, bandwidth, sf, cr]) => sf === 0 && cr === 0 &&
-    gfskProfiles.find(profile => profile.frequency === frequency && profile.bandwidth === bandwidth);
+    gfskProfiles.find(profile => profile.frequency === frequency && gfskSpeed(bandwidth)?.level <= profile.maxLevel);
   const fullKey = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
   const bare = value => String(value).trim().replace(/^>\s*/, '').trim();
   const same = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= (i === 0 ? 0.001 : 0.00001));
@@ -26,10 +32,13 @@
     const {frequency, bandwidth, sf, cr, minutes, preamble} = value;
     need([frequency, bandwidth, sf, cr, minutes, preamble].every(n => typeof n === 'number' && Number.isFinite(n)),
       'Temporary radio settings must be finite numbers.');
-    if (gfskProfile([frequency, bandwidth, sf, cr])) {
+    const gfsk = gfskProfile([frequency, bandwidth, sf, cr]);
+    if (gfsk) {
       need(Number.isInteger(minutes) && minutes >= 1 && minutes <= 120 && preamble === 32,
         'GFSK needs a window of 1 to 120 minutes and a 32-bit preamble.');
-      return {frequency, bandwidth, sf, cr, minutes, preamble};
+      const gfskLevel = value.gfskLevel ?? gfskSpeed(bandwidth).level;
+      need(gfskLevel === 0 || gfskLevel === gfskSpeed(bandwidth).level, 'GFSK speed does not match the radio settings.');
+      return {frequency, bandwidth, sf, cr, minutes, preamble, gfskLevel};
     }
     need(frequency >= 150 && frequency <= 2500 && bandwidths.includes(bandwidth) &&
       Number.isInteger(sf) && sf >= 5 && sf <= 12 && Number.isInteger(cr) && cr >= 4 && cr <= 8 &&
@@ -370,13 +379,25 @@
       if (gfsk) {
         need(!legacy, 'GFSK needs a current Companion with guarded OTA support.');
         const command = gfsk.name === 'EU' ? 'get ota.gfsk' : 'get ota.gfsk ' + gfsk.name;
-        const rates = gfsk.name === 'EU' ? '80000|125000|150000' : '80000';
-        const pattern = new RegExp('^GFSK ' + gfsk.name + ' (' + rates + ') (?:ready|active)$');
-        const sourceRate = pattern.exec(bare(await local(command)))?.[1];
-        const targetRate = pattern.exec(bare(await remote(command)))?.[1];
-        need(sourceRate && sourceRate === targetRate,
-          'Both radios need the selected GFSK profile ready at the same rate. Check firmware, radio2 and the airtime startup guard.');
-        progress(gfsk.frequency.toFixed(3) + ' MHz GFSK available at ' + Number(sourceRate) / 1000 + ' kb/s.');
+        const pattern = new RegExp('^GFSK ' + gfsk.name + ' (80000|150000|300000) (?:ready|active)(?: levels=([1-7]))?$');
+        const validMask = (1 << gfsk.maxLevel) - 1;
+        const levelBit = speed => 1 << (speed.level - 1);
+        const mask = reply => {
+          const match = pattern.exec(bare(reply));
+          if (!match) return 0;
+          const advertised = gfskSpeeds.find(speed => speed.bitRate === Number(match[1]));
+          // Older EU level 1 used a different filter in command readback.
+          if (!match[2] && gfsk.name === 'EU' && advertised.level === 1) return 0;
+          const levels = match[2] ? Number(match[2]) : levelBit(advertised);
+          return (levels & levelBit(advertised)) && !(levels & ~validMask) ? levels : 0;
+        };
+        const common = mask(await local(command)) & mask(await remote(command));
+        const speed = gfskSpeeds.slice().reverse().find(speed => (common & levelBit(speed)) &&
+          (!v.gfskLevel || speed.level === v.gfskLevel));
+        need(speed, 'Both radios need the selected GFSK profile ready at the same rate. Check firmware, radio2 and the airtime startup guard, or choose a LoRa profile.');
+        v.bandwidth = speed.bandwidth;
+        expected = [v.frequency, v.bandwidth, v.sf, v.cr];
+        progress(gfsk.frequency.toFixed(3) + ' MHz GFSK level ' + speed.level + ' at ' + speed.bitRate / 1000 + ' kb/s.');
         useActivePrimary = false;
         stagedOffset = false;
       }
@@ -822,6 +843,7 @@
       result.targetSetupAttempted = targetAttempted; result.sourceSetupAttempted = sourceAttempted; throw result;
     }
   }
-  return {recommend, recommendProfile, regions:profiles?.profiles || [], gfskProfiles, commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
+  return {recommend, recommendProfile, regions:profiles?.profiles || [], gfskProfiles, gfskSpeeds, gfskProfile,
+    commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
     settings, temporary, secondary, secondarySignature, crossing, schedule};
 });

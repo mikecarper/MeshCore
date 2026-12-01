@@ -8,7 +8,7 @@
   const KEY='meshcore-browser-lora-ota-preferences-v1';
   const selections={connection:['usb','wifi','bluetooth'],source:['auto','companion','repeater'],
     'auto-objective':['steps','data'],'auto-depth':['standard','deep'],
-    'compression':['native','zopfli']};
+    'compression':['native','zopfli'],'radio-gfsk-speed':['0','1','2','3']};
   const toggles=['acl','quiet-forwarding','auto-search'];
   const roles=[...Object.keys(selections),'wifi-url','key','relays','candidates','snr','age',...toggles];
   const radioFields=['radio-frequency','radio-bandwidth','radio-sf','radio-cr',

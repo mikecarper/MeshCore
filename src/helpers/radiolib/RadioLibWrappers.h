@@ -60,6 +60,7 @@ public:
 protected:
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   const mesh::ota::gfsk::Profile* _ota_gfsk = nullptr;
+  const mesh::ota::gfsk::Speed* _ota_gfsk_speed = nullptr;
   bool _ota_gfsk_restore_pending = false;
   bool _ota_gfsk_previous_temporary = false;
   uint32_t _ota_gfsk_restore_at = 0;
@@ -71,8 +72,8 @@ protected:
   GfskLedger _gfsk_ledgers[mesh::ota::gfsk::DutyProfileCount];
   void* _gfsk_airtime_fs = nullptr;
   bool _gfsk_airtime_aged_out = false;
-  virtual bool configureOtaGfsk(const mesh::ota::gfsk::Profile&, int8_t) { return false; }
-  mesh::RadioParamApplyResult enterOtaGfsk(const mesh::ota::gfsk::Profile&);
+  virtual bool configureOtaGfsk(const mesh::ota::gfsk::Profile&, const mesh::ota::gfsk::Speed&, int8_t) { return false; }
+  mesh::RadioParamApplyResult enterOtaGfsk(const mesh::ota::gfsk::Profile&, const mesh::ota::gfsk::Speed&);
   mesh::RadioParamApplyResult leaveOtaGfsk();
   bool reserveGfskAirtime(uint8_t, int, uint8_t, bool);
   bool saveGfskAirtime(const mesh::ota::gfsk::Profile&);
@@ -641,12 +642,15 @@ public:
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   void beginOtaGfskStorage(void* fs) override;
   bool otaGfskReady(const mesh::ota::gfsk::Profile& profile) const override {
-    return profile.qualified && supportsOtaGfsk() && !_ota_gfsk_restore_pending
+    return profile.levels && supportsOtaGfsk() && !_ota_gfsk_restore_pending
         && (!profile.airtimeLimit || (_gfsk_airtime_fs && _gfsk_ledgers[profile.id].ready))
         && _params_valid && _dbm_valid && !_profiles.enabled();
   }
   const mesh::ota::gfsk::Profile* activeOtaGfskProfile() const override {
     return _ota_gfsk_restore_pending ? nullptr : _ota_gfsk;
+  }
+  const mesh::ota::gfsk::Speed* activeOtaGfskSpeed() const override {
+    return _ota_gfsk_restore_pending ? nullptr : _ota_gfsk_speed;
   }
   bool hasTransmitAirtime(uint8_t profile, int len, uint8_t cr = 0) override {
     return reserveGfskAirtime(profile, len, cr, false);
