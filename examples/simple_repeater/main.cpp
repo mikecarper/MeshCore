@@ -51,6 +51,9 @@
 #if defined(NRF52_PLATFORM)
   #include <helpers/nrf52/InternalPrimaryFsBoot.h>
   #include <helpers/nrf52/RamFallbackFileSystem.h>
+  #if MESH_NRF52_DEFER_USB_STARTUP
+    #include <Adafruit_TinyUSB.h>
+  #endif
 #endif
 #if defined(ESP32) && MAX_RECENT_REPEATERS > 0
   #include <new>
@@ -221,13 +224,13 @@ static void serviceRequiredPsramFailure() {
 }
 #endif
 
-void setup() {
-  mesh::applyUsbDataLockAtBoot();
-#ifdef MESH_INFRASTRUCTURE_WIRELESS_POLICY
-  mesh::wireless::control().begin(infrastructure_wireless);
-#endif
+static void beginSerialConsole() {
   mesh::prepareUsbLoggingPort();
+#if MESH_NRF52_DEFER_USB_STARTUP
+  if (!mesh::usbDataLocked()) TinyUSB_Device_Init(0);
+#else
   if (!mesh::usbDataLocked()) Serial.begin(115200);
+#endif
 #if MESH_USB_CONSOLE_COOPERATIVE
   mesh::beginUsbLoggingPort();
 #endif
@@ -235,6 +238,16 @@ void setup() {
   mesh::serialLogBegin();
 #endif
   mesh::hilStartupTrace("serial_ready");
+}
+
+void setup() {
+  mesh::applyUsbDataLockAtBoot();
+#ifdef MESH_INFRASTRUCTURE_WIRELESS_POLICY
+  mesh::wireless::control().begin(infrastructure_wireless);
+#endif
+#if !MESH_NRF52_DEFER_USB_STARTUP
+  beginSerialConsole();
+#endif
   mesh::hilStartupTrace("board_begin");
   board.begin();
   mesh::hilStartupTrace("board_ready");
@@ -343,13 +356,9 @@ void setup() {
   mesh::hilStartupTrace("display_ready");
 #endif
 
+#if !MESH_NRF52_DEFER_USB_STARTUP
   // Let serial settle after the display is already showing startup.
   delay(1000);
-
-#if defined(MESH_DEBUG) && defined(NRF52_PLATFORM)
-  // give some extra time for serial to settle so
-  // boot debug messages can be seen on terminal
-  delay(5000);
 #endif
 
   mesh::hilStartupTrace("radio_begin");
@@ -450,6 +459,7 @@ void setup() {
   boot_fs.beginInventory();
 #endif
 
+#if !MESH_NRF52_DEFER_USB_STARTUP
   // Print the running firmware version at boot so it's visible after an OTA
   // reboot without having to issue `ver` manually.
   Stream& console = mesh::usbConsolePort();
@@ -458,6 +468,7 @@ void setup() {
 
   console.print("Repeater ID: ");
   mesh::Utils::printHex(console, the_mesh.self_id.pub_key, PUB_KEY_SIZE); console.println();
+#endif
 
   command[0] = 0;
 #ifdef ETHERNET_ENABLED
@@ -567,6 +578,12 @@ void setup() {
   mesh::rxquiet::begin();
 #endif
   mesh::hilStartupTrace("boot_complete_ready");
+#if MESH_NRF52_DEFER_USB_STARTUP
+  // The configurator sends its clock command as soon as USB enumerates.
+  // Finish filesystem, radio and mesh startup before exposing the port.
+  // Keep the new port silent so host TTY echo cannot feed a banner into the CLI.
+  beginSerialConsole();
+#endif
 }
 
 static void __attribute__((noinline)) serviceCommandInterfaces() {

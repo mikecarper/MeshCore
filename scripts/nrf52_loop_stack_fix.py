@@ -93,8 +93,13 @@ def replace_core(build_env, node):
     if patched.count(entry) != 1 or patched.count(debug) != 1:
         raise RuntimeError("Unrecognized nRF52 core USB startup")
     patched = ('namespace mesh { bool usbDataLocked(); void applyUsbDataLockAtBoot(); }\n' + patched
-               .replace(entry, "  mesh::applyUsbDataLockAtBoot();\n  if (!mesh::usbDataLocked()) TinyUSB_Device_Init(0);")
-               .replace(debug, "  if (!mesh::usbDataLocked() && !Serial) Serial.begin(115200);"))
+               .replace(entry, "  mesh::applyUsbDataLockAtBoot();\n"
+                        "#if !MESH_NRF52_DEFER_USB_STARTUP\n"
+                        "  if (!mesh::usbDataLocked()) TinyUSB_Device_Init(0);\n"
+                        "#endif")
+               .replace(debug, "#if !MESH_NRF52_DEFER_USB_STARTUP\n"
+                        "  if (!mesh::usbDataLocked() && !Serial) Serial.begin(115200);\n"
+                        "#endif"))
     destination = Path(build_env.subst("$BUILD_DIR")) / "patched-nrf52-core" / "main.cpp"
     destination.parent.mkdir(parents=True, exist_ok=True)
     if not destination.exists() or destination.read_text(encoding="utf-8") != patched:
