@@ -171,10 +171,11 @@ int main() {
 #include <math.h>
 struct RTC { uint32_t value; uint32_t getCurrentTime() const { return value; } };
 struct Prefs { float tz_offset; };
-uint32_t localTime(float hours) {
-  RTC rtc{1700000000}; Prefs prefs{hours};
+uint32_t localTime(float hours, uint32_t epoch = 1700000000U, bool valid = false) {
+  RTC rtc{epoch}; Prefs prefs{hours};
   auto* _rtc=&rtc; auto* _node_prefs=&prefs;
 @CLOCK@
+  assert(clock_valid == valid);
   return now;
 }
 int main() {
@@ -185,6 +186,8 @@ int main() {
   assert(localTime(-9.25f)==1699966700u);
   assert(localTime(-12)==1699956800u);
   assert(localTime(14)==1700050400u);
+  assert(localTime(-12, 1735689600U, true)==1735646400U);
+  assert(localTime(14, 1735689599U, false)==1735739999U);
   for (float bad : {std::numeric_limits<float>::quiet_NaN(),
        std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity(),
        FLT_MAX, -FLT_MAX, 14.01f, -12.01f}) assert(localTime(bad)==1700000000u);
