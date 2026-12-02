@@ -8,6 +8,7 @@
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/ui/ColorTheme.h>
 #define pgm_read_byte(p) (*(const uint8_t*)(p))
+inline void delay(unsigned long) {}
 #define PROGMEM
 #define HSPI 1
 #define GEOMETRY_RAWMODE 0

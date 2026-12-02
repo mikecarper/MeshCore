@@ -656,9 +656,11 @@ public:
     return can_enter_sleep && sleep_error == ESP_OK;
   }
 
+#ifdef ENABLE_FEM_RXPS_GATE
   // Sleep hooks run with interrupts disabled.
   virtual void onBeforeLightSleep() { }
   virtual void onAfterLightSleep(bool slept) { }
+#endif
 
   uint8_t getStartupReason() const override { return startup_reason; }
   bool isUserGpioAvailable(uint8_t pin) const override;

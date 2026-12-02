@@ -2419,7 +2419,7 @@ public:
   void handlePageAction() { power.handlePageAction(); }
 
   int render(DisplayDriver& display) override {
-    const int interval = power.render(static_cast<NV3001BDisplay&>(display), full_refresh);
+    const int interval = power.render(display, full_refresh);
     full_refresh = false;
     return interval;
   }

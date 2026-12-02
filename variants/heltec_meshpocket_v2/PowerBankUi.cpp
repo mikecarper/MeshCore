@@ -1,6 +1,5 @@
 #include "PowerBankUi.h"
 #include "HeltecMeshPocketV2Board.h"
-#include <helpers/ui/NV3001BDisplay.h>
 
 PowerBankUi::PowerBankUi(HeltecMeshPocketV2Board& board)
     : board(board), secondaryButton(PIN_BUTTON2, 1000, true, true, false) {}
@@ -26,10 +25,8 @@ void PowerBankUi::handlePageAction() {
 #endif
 }
 
-uint32_t PowerBankUi::render(NV3001BDisplay& display, bool fullRefresh) {
+uint32_t PowerBankUi::render(DisplayDriver& display, bool fullRefresh) {
   if (fullRefresh) page.invalidate();
-  display.setNativePixels(true);
   page.draw(display, board.powerBank.snapshot(), board.isUsbDataEnabled());
-  display.setNativePixels(false);
   return 500;
 }

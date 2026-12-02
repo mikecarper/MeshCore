@@ -4,7 +4,6 @@
 #include "PowerBankPage.h"
 
 class HeltecMeshPocketV2Board;
-class NV3001BDisplay;
 
 class PowerBankUi {
   HeltecMeshPocketV2Board& board;
@@ -22,5 +21,5 @@ public:
   void begin();
   uint8_t pollEvents();
   void handlePageAction();
-  uint32_t render(NV3001BDisplay& display, bool fullRefresh);
+  uint32_t render(DisplayDriver& display, bool fullRefresh);
 };

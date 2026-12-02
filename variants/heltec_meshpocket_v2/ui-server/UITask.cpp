@@ -67,7 +67,7 @@ void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* fi
 
 long UITask::renderCurrScreen() {
   if (!_powering_off_at && _power_page_selected) {
-    const long interval = powerUi.render(::display, _power_page_full_refresh);
+    const long interval = powerUi.render(*_display, _power_page_full_refresh);
     _power_page_full_refresh = false;
     return interval;
   }
@@ -77,50 +77,49 @@ long UITask::renderCurrScreen() {
     // meshcore logo
     _display->setColor(UIColor::corp_blue);
     int logoWidth = 128;
-    _display->drawXbm((_display->width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
+    _display->drawXbm((_display->width() - logoWidth) / 2, 10, meshcore_logo, logoWidth, 13);
 
     // meshcore website
     const char* website = "https://meshcore.io";
     _display->setColor(UIColor::primary_txt);
     _display->setTextSize(1);
-    _display->drawTextCentered(_display->width() / 2, 22, website);
+    _display->drawTextCentered(_display->width() / 2, 38, website);
 
     // version info
     _display->setTextSize(1);
-    _display->drawTextCentered(_display->width() / 2, 35, _version_info);
+    _display->drawTextCentered(_display->width() / 2, 66, _version_info);
 
     // node type
-    _display->drawTextCentered(_display->width() / 2, 48, _role_label);
+    _display->drawTextCentered(_display->width() / 2, 94, _role_label);
   } else if (_powering_off_at > 0) {
     // meshcore logo
     _display->setColor(UIColor::corp_blue);
     int logoWidth = 128;
-    _display->drawXbm((_display->width() - logoWidth) / 2, 3, meshcore_logo, logoWidth, 13);
+    _display->drawXbm((_display->width() - logoWidth) / 2, 10, meshcore_logo, logoWidth, 13);
 
     // meshcore website
     const char* website = "https://meshcore.io";
     _display->setColor(UIColor::primary_txt);
     _display->setTextSize(1);
-    _display->drawTextCentered(_display->width()/ 2, 22, website);
+    _display->drawTextCentered(_display->width() / 2, 38, website);
 
     // Powering off
     const char* poweroff_string = "Turning OFF";
-    uint16_t poffWidth = _display->getTextWidth(poweroff_string);
-    _display->setCursor((_display->width() - poffWidth) / 2, 48);
-    _display->drawTextCentered(_display->width()/2, 48, poweroff_string);
+    _display->drawTextCentered(_display->width() / 2, 94, poweroff_string);
   } else {
-    _display->setCursor(0, 0);
+    _display->setCursor(12, 14);
     _display->setTextSize(1);
     _display->setColor(UIColor::primary_txt);
     _display->print(_node_prefs->node_name);
 
     // freq / sf
-    _display->setCursor(0, 20);
-    sprintf(tmp, "FREQ: %06.3f SF%d", _node_prefs->freq, _node_prefs->sf);
+    _display->setTextSize(2);
+    _display->setCursor(12, 45);
+    snprintf(tmp, sizeof(tmp), "%06.3f MHz SF%d", _node_prefs->freq, _node_prefs->sf);
     _display->print(tmp);
 
     // bw / cr
-    _display->setCursor(0, 30);
+    _display->setCursor(12, 70);
     sprintf(tmp, "BW: %03.2f CR: %d", _node_prefs->bw, _node_prefs->cr);
     _display->print(tmp);
   }

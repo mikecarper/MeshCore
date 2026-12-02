@@ -56,6 +56,7 @@ void HeltecV4R8Board::onBeforeTransmit(void) {
   loRaFEMControl.setTxModeEnable();
 }
 
+#ifdef ENABLE_FEM_RXPS_GATE
 void HeltecV4R8Board::onBeforeLightSleep() {
   fem_rxps_gate.beforeSleep(loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled());
 }
@@ -63,6 +64,7 @@ void HeltecV4R8Board::onBeforeLightSleep() {
 void HeltecV4R8Board::onAfterLightSleep(bool slept) {
   fem_rxps_gate.afterSleep(slept);
 }
+#endif
 
 void HeltecV4R8Board::onAfterTransmit(void) {
   digitalWrite(P_LORA_TX_LED, LOW);
@@ -136,6 +138,7 @@ bool HeltecV4R8Board::isLoRaFemLnaEnabled() const {
   return loRaFEMControl.isLNAEnabled();
 }
 
+#ifdef ENABLE_FEM_RXPS_GATE
 void HeltecV4R8Board::attachDynamicPrefs(KeyValueStore* prefs) {
   fem_rxps_gate.attachPrefs(prefs);
 }
@@ -144,3 +147,4 @@ bool HeltecV4R8Board::handleCommand(const char* command, uint32_t sender_timesta
   return command && reply && fem_rxps_gate.handleCommand(
       command, reply, canControlLoRaFemLna(), isLoRaFemLnaEnabled());
 }
+#endif
