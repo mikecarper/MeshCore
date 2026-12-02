@@ -26,6 +26,9 @@ static_assert(ota::OTA_SPEED_DEFAULT == 1.0f, "Fixed packet pacing requires the 
 #define MIN_TX_BUDGET_RESERVE_MS   100    // min budget (ms) required before allowing next TX
 #define MIN_TX_BUDGET_AIRTIME_DIV  2      // require at least 1/N of estimated airtime as budget before TX
 
+// Keep space for a primary request and its reply while the request is owned by RX.
+static constexpr int PRIMARY_RADIO_PACKET_RESERVE = 2;
+
 #ifndef NOISE_FLOOR_CALIB_INTERVAL
   #define NOISE_FLOOR_CALIB_INTERVAL   2000     // refresh every 2 seconds
 #endif
@@ -1576,9 +1579,12 @@ void Dispatcher::checkRecv() {
       } else {
         logRxRaw(snr, rssi, raw, len);
 
-        pkt = _mgr->allocNew();
+        const bool keep_primary_reserve = profile == 1 && profiles && !profiles->secondaryOnly()
+            && _mgr->getFreeCount() <= PRIMARY_RADIO_PACKET_RESERVE;
+        pkt = keep_primary_reserve ? nullptr : _mgr->allocNew();
         if (pkt == NULL) {
-          MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): WARNING: received data, no unused packets available!", getLogDateTime());
+          MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): no packet buffer available for profile %u",
+                             getLogDateTime(), (unsigned)profile);
         } else {
           if (tryParsePacket(pkt, raw, len)
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
@@ -2016,6 +2022,11 @@ void Dispatcher::retireUnusedCADWait(uint8_t profile) {
 }
 
 bool Dispatcher::queueTransmitCandidate(Packet* packet, uint8_t priority, uint32_t scheduled_for) {
+  if ((packet->radio_profile == 1 || packet->radio_origin == 1)
+      && _mgr->getFreeCount() < PRIMARY_RADIO_PACKET_RESERVE) {
+    const auto* profiles = _radio->profiles();
+    if (profiles && !profiles->secondaryOnly()) return false;
+  }
   packet->yielded_tx_budget = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   packet->w12_pre_tx_deadline=0; packet->w12_post_tx_retry_used=false;

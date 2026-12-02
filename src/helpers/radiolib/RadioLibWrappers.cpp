@@ -1043,6 +1043,7 @@ MC_RADIO_SWITCH_CONTROL(tune_profile) mesh::RadioParamApplyResult RadioLibWrappe
   endProfileRetune(applied);
   if (applied) {
     ++_profiles.switches;
+    if (profile == 0 && !_profiles.primaryRecoveryPending()) _profiles.primary_return_failures = 0;
   } else {
 #if MESH_HIL_PROFILE_TIMING
     // Finish before rollback: restoration is a different operation and must
@@ -1364,6 +1365,54 @@ mesh::RadioParamApplyResult RadioLibWrapper::tryRestoreCodingRate(uint8_t cr) {
   return applied ? mesh::RadioParamApplyResult::APPLIED : mesh::RadioParamApplyResult::FAILED;
 }
 
+bool RadioLibWrapper::servicePrimaryProfileRecovery() {
+  if (!_profiles.primaryRecoveryPending()) return false;
+  if (_profiles.secondaryOnly()) {
+    _profiles.primary_return_failures = 0;
+    _profile_retry_at = 0;
+    return false;
+  }
+
+  const uint32_t now = millis();
+  if (_profile_retry_at && int32_t(now - _profile_retry_at) < 0) {
+    if (_active_profile == 0 && !_profile_repair_required) checkReceiveMode(now);
+    return true;
+  }
+  if (_active_profile == 0 && _profile_generation == _profiles.generation[0]
+      && !_profile_repair_required && !_profile_refresh_required && isInRecvMode()) {
+    _profiles.primary_return_failures = 0;
+    _profile_retry_at = 0;
+    return false;
+  }
+
+  // A valid incoming packet or a transmission still owns the radio. Once
+  // idle, recover onto the primary tuple instead of restoring the last tuple.
+  if (beginReconfigure() == 2) return true;
+  bool restored;
+  if (supportsRadioDeepInit()) {
+    const auto& primary = _profiles.primary;
+    cacheParams(primary.freq, primary.bw, primary.sf, primary.cr);
+    _active_profile = 0;
+    _profile_generation = _profiles.generation[0];
+    _physical_preamble = profilePreamble(0);
+#if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
+    _physical_protocol = primary.protocol;
+#endif
+    ++n_wd_hard;
+    restored = restoreAfterDeepInit();
+    _profile_refresh_required = _profile_repair_required = !restored;
+  } else {
+    // The idle radio takes the normal, non-fast reconfiguration path.
+    restored = tuneProfile(0) == mesh::RadioParamApplyResult::APPLIED;
+  }
+  if (restored && !isInRecvMode()) startRecv();
+  // Require a stable primary RX interval before the secondary can use the
+  // transceiver again. A failed recovery is retried without a tight reset loop.
+  _profile_retry_at = millis() + (restored && isInRecvMode() ? 30000 : 1000);
+  if (!_profile_retry_at) _profile_retry_at = 1;
+  return true;
+}
+
 void RadioLibWrapper::serviceProfileScan() {
 #if MESH_ENABLE_RADIO_DIRECTION
   if (!mesh::radioDirection::radioReceiveAllowed()) return;
@@ -1399,6 +1448,10 @@ void RadioLibWrapper::serviceProfileScan() {
   if (_cw_active) return;
   if (!_params_valid || (_profile_retry_at && (int32_t)(millis() - _profile_retry_at) < 0)) return;
   _profile_retry_at = 0;
+  const auto returnToPrimary = [&]() {
+    if (tuneProfile(0) == mesh::RadioParamApplyResult::FAILED && _active_profile == 1
+        && !_profiles.primaryRecoveryPending()) ++_profiles.primary_return_failures;
+  };
   if (_profiles.enabled() && !_profile_rxps_suspended) {
     const uint8_t resume = beginReconfigure();
     if (resume > 1) return;
@@ -1436,7 +1489,7 @@ void RadioLibWrapper::serviceProfileScan() {
       const auto test_result = tuneProfile(from ^ 1);
       if (test_result == mesh::RadioParamApplyResult::FAILED) {
         _profile_retry_at = millis() + 1000;
-        tuneProfile(0);
+        returnToPrimary();
         return;
       }
       if (test_result != mesh::RadioParamApplyResult::APPLIED
@@ -1516,7 +1569,7 @@ void RadioLibWrapper::serviceProfileScan() {
   if (result == mesh::RadioParamApplyResult::FAILED) {
     // Retry a rejected or failing profile at a bounded rate; retain primary RX.
     _profile_retry_at = millis() + 1000;
-    if (!_profiles.secondaryOnly()) tuneProfile(0);
+    if (!_profiles.secondaryOnly()) returnToPrimary();
   }
   if (!_profiles.enabled() && _profile_rxps_suspended && _active_profile == 0
       && result == mesh::RadioParamApplyResult::APPLIED) {
@@ -3186,6 +3239,7 @@ void RadioLibWrapper::loop() {
 #if MESH_ENABLE_CARRIER_TOOLS || MESH_ENABLE_MORSE_RX
   if (serviceCarrierWave()) return;
 #endif
+  if (servicePrimaryProfileRecovery()) return;
   if (_profiles.enabled()) {
     const unsigned long now = millis();
     checkReceiveMode(static_cast<uint32_t>(now));

@@ -118,6 +118,7 @@ struct RadioLibWrapper {
   uint8_t _active_profile = 0;
   bool _profile_rxps_suspended = false, _profile_saved_rxps = false;
   void serviceProfileScan() {} // separate profile-scan harness exercises tuning
+  bool servicePrimaryProfileRecovery() { return false; }
   Board board; Board* _board = &board;
   Radio radio{&events}; Radio* _radio = &radio;
   bool _rx_ps_enabled = false, _rx_ps_armed = false, _rx_ps_continuous_fallback = false;

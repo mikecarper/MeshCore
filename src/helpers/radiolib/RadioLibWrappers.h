@@ -295,6 +295,7 @@ protected:
 #endif
   bool programProfile(const mesh::RadioProfileParams& p, uint16_t preamble);
   mesh::RadioParamApplyResult tuneProfile(uint8_t profile);
+  bool servicePrimaryProfileRecovery();
   void serviceProfileScan();
 
   // On-demand noise-floor calibration while RX duty-cycle powersaving is

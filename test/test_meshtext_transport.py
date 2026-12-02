@@ -63,6 +63,7 @@ public:
 class TestDispatcher : public Dispatcher {
 public:
   unsigned foreign_rx=0, mc_rx=0, raw_logs=0, mc_sent=0;
+  int free_at_receive=0;
   bool allow_foreign=true;
   unsigned long duty_window=3600000;
   std::vector<bool> done;
@@ -72,7 +73,9 @@ public:
   using Dispatcher::setRadioAvailable;
   using Dispatcher::getTransmitProfileMask;
   using Dispatcher::getNextQueueWakeDelay;
-  DispatcherAction onRecvPacket(Packet*) override { ++mc_rx;return ACTION_RELEASE; }
+  DispatcherAction onRecvPacket(Packet*) override {
+    ++mc_rx; free_at_receive=_mgr->getFreeCount(); return ACTION_RELEASE;
+  }
   void logRxRaw(float,float,const uint8_t*,int) override { ++raw_logs; }
   bool onForeignRadioFrame(const uint8_t* bytes,size_t length,uint8_t profile,uint32_t generation,float,float) override {
     assert(length==3 && bytes[0]==0x11 && profile==1 && generation);++foreign_rx;return false;
@@ -94,6 +97,37 @@ static Packet* newPacket(TestDispatcher& d,uint8_t policy=RADIO_TX_BOTH) {
   p->tx_radio=policy;p->payload[0]=0x12;p->payload_len=1;return p;
 }
 int main() {
+  {
+    // Secondary floods may fill the queue only up to the primary RX/reply reserve.
+    Fixture f;
+    f.radio.p.secondary.params.protocol = RadioProfileProtocol::MeshCore;
+    for (unsigned n = 0; n < 8; ++n) {
+      assert(f.d.sendPacket(newPacket(f.d, RADIO_TX_SECONDARY), 2, 15000) == (n < 6));
+    }
+    assert(f.manager.getFreeCount() == 2);
+    f.radio.active = 1;
+    f.radio.incoming = true;
+    f.tick();
+    assert(f.d.mc_rx == 0 && f.radio.processed == 1 && f.manager.getFreeCount() == 2);
+    f.radio.active = 0;
+    f.radio.incoming = true;
+    f.tick();
+    assert(f.d.mc_rx == 1 && f.radio.processed == 2 && f.d.free_at_receive == 1);
+    assert(f.d.sendPacket(newPacket(f.d, RADIO_TX_PRIMARY), 0));
+    f.tick();
+    assert(f.radio.sends == 1 && f.radio.active == 0);
+  }
+  {
+    // An explicit secondary-only session can use its full packet pool.
+    Fixture f;
+    f.radio.p.secondary.params.protocol = RadioProfileProtocol::MeshCore;
+    f.radio.p.secondary_temporary = true;
+    f.radio.p.setSecondaryOnly("1234567890abcdef");
+    for (unsigned n = 0; n < 8; ++n) {
+      assert(f.d.sendPacket(newPacket(f.d, RADIO_TX_SECONDARY), 2, 15000));
+    }
+    assert(f.manager.getFreeCount() == 0);
+  }
   // A slow frame on either MeshCore profile can wait while an affordable
   // frame uses the other profile, then send once credit has recovered.
   for (uint8_t slow : {0, 1}) {

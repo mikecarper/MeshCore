@@ -71,6 +71,10 @@ struct RadioLibWrapper {
   uint16_t _physical_preamble=32;
   float _cur_freq=909.5, _cur_bw=62.5;
   unsigned applies=0, failRxStarts=0, switch_apply_us=1200;
+#ifdef TEST_PRIMARY_PROFILE_RECOVERY
+  unsigned n_wd_hard=0;
+  bool failPrimary=false, failDeepInit=false, deepInitSupported=true;
+#endif
   unsigned coding_writes=0;
   bool coding_success=true;
   bool setCodingRate(uint8_t) { ++coding_writes; return coding_success; }
@@ -93,9 +97,28 @@ struct RadioLibWrapper {
     state=STATE_RX; _profile_visit_stamp=profileTimestamp(_profiles.enabled()); _rx_ps_armed=_rx_ps_enabled;
   }
   void stopReceiveDutyCycle() { _rx_ps_armed=false; }
-  bool applyParams(float f,float,uint8_t,uint8_t) { ++applies; elapsed_us+=switch_apply_us; return !fail || f==909.5f; }
-  void cacheParams(float f,float b,uint8_t s,uint8_t c) { _cur_freq=f;_cur_bw=b;_cur_sf=s;_cur_cr=c; }
+  bool applyParams(float f,float,uint8_t,uint8_t) {
+    ++applies; elapsed_us+=switch_apply_us;
+#ifdef TEST_PRIMARY_PROFILE_RECOVERY
+    if (f==909.5f && failPrimary) return false;
+#endif
+    return !fail || f==909.5f;
+  }
+#ifdef TEST_PRIMARY_PROFILE_RECOVERY
+  void checkReceiveMode(uint32_t) {}
+  bool supportsRadioDeepInit() const { return deepInitSupported; }
+  bool restoreAfterDeepInit() {
+    if (n_wd_hard) {
+      assert(_active_profile==0 && _cur_freq==_profiles.primary.freq);
+      if (failDeepInit) return false;
+      failPrimary=false;
+    }
+    return true;
+  }
+#else
   bool restoreAfterDeepInit() { return true; }
+#endif
+  void cacheParams(float f,float b,uint8_t s,uint8_t c) { _cur_freq=f;_cur_bw=b;_cur_sf=s;_cur_cr=c; }
   void recalibrateNoiseFloor() { _noise_floor_valid=false; }
   bool validateProfile(const mesh::RadioProfileParams& p) const { return mesh::RadioProfiles::valid(p); }
   uint16_t profilePreamble(uint8_t n) const { return _profiles.preamble(n,32); }
@@ -103,6 +126,7 @@ struct RadioLibWrapper {
   void endReconfigure(bool);
   void setProfileStandbyWarm(bool);
   void serviceProfileScan();
+  bool servicePrimaryProfileRecovery();
   bool programProfile(const mesh::RadioProfileParams&, uint16_t);
   mesh::RadioParamApplyResult tuneProfile(uint8_t);
   mesh::RadioParamApplyResult prepareTransmitProfile(uint8_t);
@@ -120,6 +144,52 @@ struct RadioLibWrapper {
 @METHODS@
 int main() {
   using Result=mesh::RadioParamApplyResult;
+#ifdef TEST_PRIMARY_PROFILE_RECOVERY
+  for (bool hard_reset : {false, true}) {
+    RadioLibWrapper w;
+    w.deepInitSupported=hard_reset;
+    w.enable();
+    assert(w.tuneProfile(1)==Result::APPLIED);
+    // Legitimate RX can defer switching, but cannot count as a modem fault.
+    w.packet=true;
+    for (unsigned i=0; i<4; ++i) { elapsed_us+=1001000; w.serviceProfileScan(); }
+    assert(!w._profiles.primary_return_failures);
+    w.packet=false;
+    w.failPrimary=true;
+    for (unsigned failures=1; failures<=mesh::RadioProfiles::PrimaryReturnFailureLimit; ++failures) {
+      elapsed_us+=1001000;
+      w.serviceProfileScan();
+      assert(w._active_profile==1 && w._profiles.primary_return_failures==failures);
+    }
+    assert(w._profiles.primaryRecoveryPending());
+    assert(w.prepareTransmitProfile(1)==Result::FAILED);
+    elapsed_us+=1001000;
+    w.events.record();
+    w.servicePrimaryProfileRecovery();
+    assert(w._active_profile==1 && w.hasPendingRadioInterrupt() && !w.n_wd_hard);
+    w.events.claim();
+    if (!hard_reset) w.failPrimary=false;
+    else {
+      // An unsuccessful reset must only retry the primary, at a bounded rate.
+      w.failDeepInit=true;
+      w.servicePrimaryProfileRecovery();
+      assert(w._active_profile==0 && w._profile_repair_required && !w.isInRecvMode());
+      w.servicePrimaryProfileRecovery();
+      assert(w.n_wd_hard==1);
+      w.failDeepInit=false;
+      elapsed_us+=1001000;
+    }
+    w.servicePrimaryProfileRecovery();
+    assert(w._active_profile==0 && w.isInRecvMode());
+    assert(w.n_wd_hard==(hard_reset ? 2u : 0u));
+    elapsed_us+=29999000;
+    w.servicePrimaryProfileRecovery();
+    assert(w._profiles.primaryRecoveryPending() && !w._profiles.canTransmit(1));
+    elapsed_us+=1000;
+    w.servicePrimaryProfileRecovery();
+    assert(!w._profiles.primaryRecoveryPending() && w._profiles.canTransmit(1));
+  }
+#endif
   {
     RadioLibWrapper w;
     w._nf_window_armed=w._nf_lazy_refresh=w._nf_refresh_attempted=true;
@@ -452,7 +522,7 @@ class ProfileScanTest(unittest.TestCase):
     def test_production_scan_and_transitions(self):
         source=(ROOT/'src/helpers/radiolib/RadioLibWrappers.cpp').read_text()
         names=[('uint8_t','beginReconfigure'),('void','endReconfigure'),
-            ('void','serviceProfileScan')]+[('mesh::RadioParamApplyResult',name) for name in
+            ('void','serviceProfileScan'),('bool','servicePrimaryProfileRecovery')]+[('mesh::RadioParamApplyResult',name) for name in
             ['tuneProfile','prepareTransmitProfile','tryRestoreCodingRate','trySetParams','trySetPrimaryParams']]
         methods='\n'.join(method(source,f'{kind} RadioLibWrapper::{name}(') for kind,name in names)
         methods+='\n'+method(source,
@@ -466,6 +536,7 @@ class ProfileScanTest(unittest.TestCase):
             (Path(folder)/'Arduino.h').write_text('#pragma once\n#include <cstdint>\n#include <cmath>\n')
             cpp.write_text(HARNESS.replace('@METHODS@',methods))
             result=subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-Wall','-Wextra',
+                '-DTEST_PRIMARY_PROFILE_RECOVERY=1',
                 '-I',folder,'-I',str(ROOT/'src'),'-I',str(ROOT/'src'),str(cpp),'-o',str(exe)],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             result=subprocess.run([str(exe)],capture_output=True,text=True)

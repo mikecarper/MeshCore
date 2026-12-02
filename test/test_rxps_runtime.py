@@ -121,6 +121,7 @@ struct RadioLibWrapper {
   }
   void serviceDirectionPolicy() {}
   void serviceProfileScan() {}
+  bool servicePrimaryProfileRecovery() { return false; }
   void rxPsWatchdogCheck() {}
   void checkReceiveMode(uint32_t) {}
   void noiseFloorCalibCheck(unsigned long) {}

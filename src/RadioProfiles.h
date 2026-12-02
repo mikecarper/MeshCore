@@ -57,6 +57,7 @@ class RadioProfiles {
   // the self-tested, guarded switch time in the idle-scan timing model.
   static constexpr uint32_t LoopBudgetUs = 0;
   static constexpr uint8_t SwitchTestSamplesPerDirection = 4;
+  static constexpr uint8_t PrimaryReturnFailureLimit = 3;
   static constexpr uint32_t SwitchRecommendationWindowMs = 120000;
 
   struct ChirpTiming {
@@ -97,6 +98,8 @@ class RadioProfiles {
   uint32_t tx_packets[2] = {};
   uint32_t switch_failures = 0;
   uint32_t longest_switch_us = 0;
+  uint8_t primary_return_failures = 0;
+  bool primaryRecoveryPending() const { return primary_return_failures >= PrimaryReturnFailureLimit; }
   RadioProfileScanHealth scan_health;
   uint32_t switch_test_max_us[2] = {};
   uint8_t switch_test_samples[2] = {};
@@ -146,7 +149,8 @@ class RadioProfiles {
 
   bool enabled() const { return secondary.mode != RadioProfileMode::Off; }
   bool canTransmit(uint8_t profile, bool reply_rx_override = false) const {
-    return (profile == 0 && !secondaryOnly()) || (profile == 1 && (secondary.mode == RadioProfileMode::RxTx
+    return (profile == 0 && !secondaryOnly()) || (profile == 1
+        && (!primaryRecoveryPending() || secondaryOnly()) && (secondary.mode == RadioProfileMode::RxTx
         || (reply_rx_override && secondary.mode == RadioProfileMode::Rx)));
   }
   bool canCross() const {

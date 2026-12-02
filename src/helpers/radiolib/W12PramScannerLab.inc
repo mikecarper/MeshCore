@@ -1276,6 +1276,7 @@ public:
       }
 #endif
       RadioLibWrapper::loop();
+      if (_profiles.primaryRecoveryPending()) return;
       bool rx_allowed=true;
       bool radio_owned=_cw_active || labExclusivePending();
 #if MESH_ENABLE_TX_BEACONS
