@@ -1,0 +1,165 @@
+"""Exercise the V4 receive hold with simulated sleep and DIO wake."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class RxQuietSleepTests(unittest.TestCase):
+    def test_sleep_defaults_on_and_preserves_receive_dispatch(self):
+        compiler = shutil.which("g++") or shutil.which("clang++")
+        self.assertIsNotNone(compiler)
+        source = (ROOT / "src/helpers/esp32/Esp32RxQuietWindow.h").read_text()
+        quiet = source[source.index("namespace mesh::rxquiet {"):source.rindex("#endif")]
+        harness = r'''
+#include <atomic>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <optional>
+#include <string_view>
+#define HELTEC_LORA_V4 1
+#define MESH_RADIO_SWITCH_TUNING 1
+#define MESH_WARM_RX_REFRESH 1
+#define P_LORA_DIO_1 14
+#define GPIO_NUM_MAX 49
+#define GPIO_IN_REG 0
+#define REG_READ(reg) (dio ? (1U << P_LORA_DIO_1) : 0U)
+#define IRAM_ATTR
+using UBaseType_t = unsigned;
+using BaseType_t = int;
+using TaskHandle_t = void*;
+using gpio_num_t = int;
+constexpr unsigned configMAX_PRIORITIES = 25, pdTRUE = 1, pdPASS = 1, portMAX_DELAY = UINT32_MAX;
+static bool dio = false, save_ok = true;
+static std::optional<bool> saved_sleep;
+static uint32_t now = 0, deadline = 0;
+static unsigned sleep_calls = 0, peer_notifies = 0;
+static uint32_t micros() { return now; }
+static uint32_t millis() { return now / 1000; }
+static uint32_t getCpuFrequencyMhz() { return 80; }
+static int gpio_get_level(gpio_num_t) { return dio; }
+static void ulTaskNotifyTake(unsigned, unsigned) {}
+static int xPortGetCoreID() { return 1; }
+static int xTaskCreatePinnedToCore(void (*)(void*), const char*, unsigned, void*, unsigned,
+                                  TaskHandle_t* handle, int) {
+  *handle = handle;
+  return pdPASS;
+}
+static void xTaskNotifyGive(TaskHandle_t) { ++peer_notifies; }
+static unsigned uxTaskPriorityGet(TaskHandle_t) { return 1; }
+static void vTaskPrioritySet(TaskHandle_t, unsigned) {}
+static struct {
+  uint32_t getCycleCount() { now += 50; dio = true; return now * 80; }
+} ESP;
+struct Preferences {
+  bool begin(const char* name, bool) { return std::string_view(name) == "v4rxquiet"; }
+  void end() {}
+  bool getBool(const char* key, bool fallback) {
+    return std::string_view(key) == "sleep" ? saved_sleep.value_or(fallback) : fallback;
+  }
+  size_t putBool(const char* key, bool value) {
+    if (!save_ok) return 0;
+    assert(std::string_view(key) == "sleep");
+    saved_sleep = value;
+    return 1;
+  }
+};
+@QUIET@
+struct Radio {
+  bool rxps = false, spi_quiet = false, preamble = true, maintenance = false;
+  bool isRxPowerSavingEnabled() const { return rxps; }
+  void setRxQuietSpiClock(bool armed) { spi_quiet = armed; }
+  bool isInRecvMode() const { return true; }
+  bool hasPendingRadioInterrupt() const { return dio; }
+  bool isAGCMaintenanceActive() const { return maintenance; }
+  bool isReceivingPacket() const { return preamble; }
+  bool radio2SupportsRxQuiet() const { return true; }
+  bool radio2PreambleDetected() const { return preamble; }
+} radio;
+enum class Wake { Packet, Timer, Button, Veto, Pending };
+static Wake wake = Wake::Packet;
+static bool sleepUntil(uint32_t until) {
+  ++sleep_calls;
+  deadline = until;
+  switch (wake) {
+    case Wake::Packet: now += 41000; dio = true; return true;
+    case Wake::Timer: now = until; return true;
+    case Wake::Button: now += 35000; return true;
+    case Wake::Veto: return false;
+    case Wake::Pending: dio = true; return false;
+  }
+  return false;
+}
+static bool servicePacket(Wake cause, bool dual = false) {
+  dio = false;
+  now += 60000;
+  wake = cause;
+  return dual ? mesh::rxquiet::serviceRadio2(radio, true, sleepUntil)
+              : mesh::rxquiet::service(radio, true, sleepUntil);
+}
+int main() {
+  using namespace mesh::rxquiet;
+  char reply[160];
+  assert(!saved_sleep.has_value());
+  assert(begin());
+  assert(handleCommand("get radio.rxquiet.sleep", reply, sizeof(reply)) && !strcmp(reply, "on"));
+  assert(servicePacket(Wake::Packet) && dio);
+  assert(sleepHolds == 1 && holds == 1 && timeouts == 0 && lastHoldUs == 41000);
+  assert(deadline - now == MaximumHoldUs - lastHoldUs && peer_notifies == 0 && radio.spi_quiet);
+  save_ok = false;
+  assert(handleCommand("set radio.rxquiet.sleep off", reply, sizeof(reply)) && sleepEnabled);
+  assert(!saved_sleep.has_value());
+  save_ok = true;
+  assert(handleCommand("set radio.rxquiet.sleep off", reply, sizeof(reply)) && saved_sleep == false);
+  loaded = false; sleepEnabled = true;
+  assert(begin() && !sleepEnabled);
+  assert(servicePacket(Wake::Packet) && dio);
+  assert(sleep_calls == 1 && peer_notifies == 1);
+  assert(handleCommand("set radio.rxquiet.sleep on", reply, sizeof(reply)) && saved_sleep == true);
+  loaded = false; sleepEnabled = false;
+  assert(begin() && sleepEnabled);
+  radio.maintenance = true;
+  assert(!servicePacket(Wake::Packet) && sleep_calls == 1);
+  radio.maintenance = false;
+  assert(servicePacket(Wake::Timer, true) && !dio);
+  assert(sleepHolds == 2 && timeouts == 1 && lastHoldUs == 260000);
+  assert(!servicePacket(Wake::Packet, true) && sleep_calls == 2);
+  radio.preamble = false;
+  assert(!servicePacket(Wake::Packet));
+  radio.preamble = true;
+  assert(!servicePacket(Wake::Button) && sleepHolds == 3 && timeouts == 1);
+  assert(!servicePacket(Wake::Packet) && sleep_calls == 3);
+  radio.preamble = false;
+  assert(!servicePacket(Wake::Packet));
+  radio.preamble = true;
+  assert(!servicePacket(Wake::Pending) && dio && peer_notifies == 1);
+  assert(servicePacket(Wake::Veto) && dio && peer_notifies == 2 && sleepHolds == 3);
+  radio.rxps = true;
+  assert(!servicePacket(Wake::Packet) && !radio.spi_quiet && sleep_calls == 5);
+  assert(handleCommand("set radio.rxquiet.sleep off", reply, sizeof(reply)) && saved_sleep == false);
+  radio.rxps = false;
+  assert(servicePacket(Wake::Packet, true) && sleep_calls == 5 && peer_notifies == 3);
+  assert(handleCommand("get radio.rxquiet", reply, sizeof(reply)));
+  assert(strstr(reply, "sleep_holds=3"));
+}
+'''.replace("@QUIET@", quiet)
+        with tempfile.TemporaryDirectory(prefix="v4-rxquiet-sleep-") as directory:
+            cpp = Path(directory) / "test.cpp"
+            exe = cpp.with_suffix("")
+            cpp.write_text(harness)
+            compiled = subprocess.run(
+                [compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(cpp), "-o", str(exe)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=5)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

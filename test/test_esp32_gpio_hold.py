@@ -304,8 +304,8 @@ int main(){FEMBoard board; board.enterDeepSleep(5); assert(slept);}
             'void sleep(uint32_t secs) override',
             'void sleepMilliseconds(uint32_t millisecs) override',
             'void sleepMicroseconds(uint64_t wake_us, bool require_timer = false)',
-            'void sleepUntilMicroseconds(uint32_t deadline_us)',
-            'void sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,'))
+            'bool sleepUntilMicroseconds(uint32_t deadline_us)',
+            'bool sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,'))
         self.assertNotIn('commitTerminalDeepSleepHolds',light)
         for folder in (ROOT/'src',ROOT/'variants'):
             for path in folder.rglob('*'):

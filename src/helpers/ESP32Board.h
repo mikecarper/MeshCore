@@ -442,11 +442,11 @@ public:
   // Radio-profile visits use the low 32 bits of esp_timer_get_time()/micros().
   // An absolute deadline prevents setup work or a task preemption from making
   // the sleep slice outlast the visit which the scanner proved safe.
-  void sleepUntilMicroseconds(uint32_t deadline_us) {
-    sleepMicrosecondsImpl(0, true, true, deadline_us);
+  bool sleepUntilMicroseconds(uint32_t deadline_us) {
+    return sleepMicrosecondsImpl(0, true, true, deadline_us);
   }
 
-  void sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,
+  bool sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,
                             bool has_deadline, uint32_t deadline_us) {
     using mesh::powerdiag::Reason;
     const bool diagnostics = mesh::powerdiag::enabled();
@@ -454,13 +454,13 @@ public:
     const bool usb_sleep_held = isUsbSleepHeld();
     if (!mesh::esp32::manualCpuSleepEnabled()) {
       if (diagnostics) mesh::powerdiag::boardVeto(Reason::PolicyOff, millis());
-      return;
+      return false;
     }
     // A temporary UART quiet interval must not sleep past console recovery.
     // This only shortens the request and leaves every normal wake guard live.
     if (uart_quiet_restore_at) {
       const int32_t remaining_ms = static_cast<int32_t>(uart_quiet_restore_at - millis());
-      if (remaining_ms <= 0) return;
+      if (remaining_ms <= 0) return false;
       const uint32_t quiet_us = uint32_t(remaining_ms) * 1000UL;
       if (has_deadline) {
         const uint32_t now_us = micros();
@@ -510,7 +510,7 @@ public:
     if (keep_awake) {
       if (diagnostics) mesh::powerdiag::boardVeto(veto_reason, millis(), veto_detail);
       if (!has_deadline) delay(1); // A bounded profile visit must retain polling.
-      return;
+      return false;
     }
 
     // Capture setup failures, but report them only after the wait (or veto).
@@ -523,7 +523,7 @@ public:
       // setup failure. Keep the legacy seconds API's policy unchanged.
       if (require_timer && error != ESP_OK) {
         if (diagnostics) mesh::powerdiag::boardError(error, millis());
-        return;
+        return false;
       }
       if (diagnostics && error != ESP_OK) setup_error = error;
     }
@@ -533,7 +533,7 @@ public:
     if (has_deadline && !radio_wakeup) {
       // A timer-only wake cannot service a newly arrived profile packet.
       if (diagnostics) mesh::powerdiag::boardVeto(Reason::NoWake, millis());
-      return;
+      return false;
     }
 #if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) \
     && MOMENTARY_BUTTON_WAKE_FROM_SLEEP && defined(PIN_USER_BTN)
@@ -553,10 +553,11 @@ public:
           if (setup_error != ESP_OK) mesh::powerdiag::boardError(setup_error, millis());
           if (error != ESP_OK) mesh::powerdiag::boardError(error, millis());
         }
+        return error == ESP_OK;
       } else if (diagnostics) {
         mesh::powerdiag::boardVeto(Reason::NoWake, millis());
       }
-      return;
+      return false;
     }
 
     // Set GPIO wakeup
@@ -575,7 +576,7 @@ public:
           radio_pending ? Reason::Mesh : Reason::Button, millis(),
           radio_pending ? static_cast<int32_t>(irqGpio) : button_gpio);
       if (!has_deadline) delay(1);
-      return;
+      return false;
     }
 
     // Configure each level source before enabling global GPIO wake. Setup
@@ -607,7 +608,8 @@ public:
       else gpio_error = esp_sleep_enable_timer_wakeup(static_cast<uint32_t>(remaining_us));
     }
     esp_err_t sleep_error = ESP_OK;
-    if (gpio_error == ESP_OK && !pending_after_setup && !deadline_expired) {
+    const bool can_enter_sleep = gpio_error == ESP_OK && !pending_after_setup && !deadline_expired;
+    if (can_enter_sleep) {
       if (diagnostics) mesh::powerdiag::sleepBegin(micros(), millis());
       sleep_error = esp_light_sleep_start();
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
@@ -645,6 +647,7 @@ public:
           millis());
       if (deadline_expired) mesh::powerdiag::boardVeto(Reason::Scheduled, millis());
     }
+    return can_enter_sleep && sleep_error == ESP_OK;
   }
 
   uint8_t getStartupReason() const override { return startup_reason; }

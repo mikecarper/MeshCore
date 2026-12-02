@@ -26,6 +26,7 @@ constexpr char PreferencesNamespace[] = "rxquiet";
 constexpr uint32_t PollIntervalMs = 8;
 constexpr uint32_t MaximumHoldUs = 700000;
 constexpr UBaseType_t HoldPriority = configMAX_PRIORITIES - 2;
+using SleepUntil = bool (*)(uint32_t deadline_us);
 #if defined(USE_SX1276) && defined(P_LORA_DIO_0)
 constexpr int RxDonePin = P_LORA_DIO_0;
 #elif defined(P_LORA_DIO_1)
@@ -51,12 +52,19 @@ inline bool enabled = true;
 inline bool enabled = false;
 #endif
 inline bool loaded = false;
-inline bool timedOutPacket = false;
+inline bool deferredPacket = false;
 inline uint32_t nextPollAt = 0;
 inline uint32_t holds = 0;
 inline uint32_t timeouts = 0;
 inline uint32_t lastHoldUs = 0;
-inline uint32_t cpuMHz = 80;
+#if defined(HELTEC_LORA_V4)
+constexpr bool DefaultSleepEnabled = true;
+inline bool sleepEnabled = DefaultSleepEnabled;
+inline uint32_t sleepHolds = 0;
+#else
+constexpr bool sleepEnabled = false;
+constexpr uint32_t sleepHolds = 0;
+#endif
 
 inline IRAM_ATTR uint32_t cpuCycles() {
   uint32_t value;
@@ -109,11 +117,13 @@ inline bool ensureWorker() {
 }
 
 inline bool begin() {
-  cpuMHz = getCpuFrequencyMhz();
   if (!loaded) {
     Preferences preferences;
     if (preferences.begin(PreferencesNamespace, true)) {
       enabled = preferences.getBool("enabled", enabled);
+#if defined(HELTEC_LORA_V4)
+      sleepEnabled = preferences.getBool("sleep", DefaultSleepEnabled);
+#endif
       preferences.end();
     }
     loaded = true;
@@ -124,10 +134,10 @@ inline bool begin() {
   return false;
 }
 
-inline bool saveEnabled(bool value) {
+inline bool saveSetting(const char* key, bool value) {
   Preferences preferences;
   if (!preferences.begin(PreferencesNamespace, false)) return false;
-  const bool saved = preferences.putBool("enabled", value) == 1;
+  const bool saved = preferences.putBool(key, value) == 1;
   preferences.end();
   return saved;
 }
@@ -153,11 +163,39 @@ inline bool shouldProbe(uint32_t intervalMs = PollIntervalMs) {
   return true;
 }
 
-inline void noPacket() { timedOutPacket = false; }
+inline void noPacket() { deferredPacket = false; }
 
-inline bool holdUntilRxDone(uint32_t maxHoldUs = MaximumHoldUs) {
-  if (timedOutPacket || (!SingleCore && !core0Worker)) return false;
-  const uint32_t holdCycles = cpuMHz * maxHoldUs;
+inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
+  if (deferredPacket || (!SingleCore && !core0Worker) || rxDone()) return false;
+  const uint32_t start = micros();
+#if defined(HELTEC_LORA_V4)
+  if (sleepEnabled && sleepUntil && sleepUntil(start + maxHoldUs)) {
+    ++sleepHolds;
+    ++holds;
+    lastHoldUs = micros() - start;
+    if (rxDone()) return true;
+    if (lastHoldUs >= maxHoldUs) {
+      ++timeouts;
+      deferredPacket = true;
+      return true;
+    }
+    // A button or an earlier board deadline woke us. Let the foreground
+    // service it without attempting another quiet hold on this preamble.
+    deferredPacket = true;
+    return false;
+  }
+#else
+  (void)sleepUntil;
+#endif
+  // A board veto leaves the original quiet hold available. Charge any
+  // attempted sleep setup against the same deadline.
+  if (rxDone()) return false;
+  const uint32_t elapsedUs = micros() - start;
+  if (elapsedUs >= maxHoldUs) {
+    deferredPacket = true;
+    return false;
+  }
+  const uint32_t holdCycles = getCpuFrequencyMhz() * (maxHoldUs - elapsedUs);
   maximumCycles.store(holdCycles, std::memory_order_release);
   releaseCore0.store(false, std::memory_order_relaxed);
   if constexpr (!SingleCore) {
@@ -166,7 +204,6 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs = MaximumHoldUs) {
   }
   const UBaseType_t previousPriority = uxTaskPriorityGet(nullptr);
   vTaskPrioritySet(nullptr, HoldPriority);
-  const uint32_t start = micros();
   waitForRxDone(holdCycles);
   lastHoldUs = micros() - start;
   releaseCore0.store(true, std::memory_order_release);
@@ -174,30 +211,32 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs = MaximumHoldUs) {
   ++holds;
   if (!rxDone()) {
     ++timeouts;
-    timedOutPacket = true;
+    deferredPacket = true;
   }
   return true;
 }
 
 template <typename Radio>
-inline bool service(Radio& radio, bool allowed) {
+inline bool service(Radio& radio, bool allowed, SleepUntil sleepUntil = nullptr) {
   if (!updateArmedState(radio, allowed) || !shouldProbe()) return false;
   if (!radio.isInRecvMode()) {
     noPacket();
     return false;
   }
   if (radio.hasPendingRadioInterrupt()) return false;
+#if MESH_WARM_RX_REFRESH
+  if (radio.isAGCMaintenanceActive()) return false;
+#endif
   if (!radio.isReceivingPacket()) {
     noPacket();
-    cpuMHz = getCpuFrequencyMhz();
     return false;
   }
-  return holdUntilRxDone();
+  return holdUntilRxDone(MaximumHoldUs, sleepUntil);
 }
 
 #if defined(HELTEC_LORA_V4)
 template <typename Radio>
-inline bool serviceRadio2(Radio& radio, bool allowed) {
+inline bool serviceRadio2(Radio& radio, bool allowed, SleepUntil sleepUntil = nullptr) {
   constexpr uint32_t pollIntervalMs = 1;
   constexpr uint32_t maxHoldUs = 260000;
   constexpr uint32_t timeoutBackoffMs = 50;
@@ -209,33 +248,49 @@ inline bool serviceRadio2(Radio& radio, bool allowed) {
     noPacket();
     return false;
   }
-  if (timedOutPacket || radio.hasPendingRadioInterrupt()) return false;
-  cpuMHz = getCpuFrequencyMhz();
-  if (!holdUntilRxDone(maxHoldUs)) return false;
+  if (deferredPacket || radio.hasPendingRadioInterrupt()) return false;
+  if (!holdUntilRxDone(maxHoldUs, sleepUntil)) return false;
   // A false preamble can keep the pin low. Let the scanner and foreground
   // run before accepting another quiet window after a timeout.
-  if (timedOutPacket) nextPollAt = millis() + timeoutBackoffMs;
+  if (deferredPacket) nextPollAt = millis() + timeoutBackoffMs;
   return true;
 }
 #endif
 
 inline bool handleCommand(const char* command, char* reply, size_t size) {
   if (strcmp(command, "get radio.rxquiet") == 0) {
-    snprintf(reply, size, "enabled=%u ready=%u holds=%lu timeouts=%lu last_us=%lu peer=%lu",
+    snprintf(reply, size, "enabled=%u ready=%u holds=%lu timeouts=%lu last_us=%lu peer=%lu sleep_holds=%lu",
         unsigned(enabled), unsigned(ready()),
         static_cast<unsigned long>(holds), static_cast<unsigned long>(timeouts),
         static_cast<unsigned long>(lastHoldUs),
-        static_cast<unsigned long>(finished.load(std::memory_order_acquire)));
+        static_cast<unsigned long>(finished.load(std::memory_order_acquire)),
+        static_cast<unsigned long>(sleepHolds));
     return true;
   }
+#if defined(HELTEC_LORA_V4)
+  if (strcmp(command, "get radio.rxquiet.sleep") == 0) {
+    snprintf(reply, size, "%s", sleepEnabled ? "on" : "off");
+    return true;
+  }
+  const bool enable_sleep = strcmp(command, "set radio.rxquiet.sleep on") == 0;
+  if (enable_sleep || strcmp(command, "set radio.rxquiet.sleep off") == 0) {
+    if (!saveSetting("sleep", enable_sleep)) {
+      snprintf(reply, size, "Error: RX quiet sleep setting could not be saved");
+      return true;
+    }
+    sleepEnabled = enable_sleep;
+    snprintf(reply, size, "sleep=%s saved=1", sleepEnabled ? "on" : "off");
+    return true;
+  }
+#endif
   if (strcmp(command, "set radio.rxquiet on") == 0) {
-    if (!ensureWorker() || !saveEnabled(true)) {
+    if (!ensureWorker() || !saveSetting("enabled", true)) {
       snprintf(reply, size, "Error: RX quiet setting could not be enabled and saved");
       return true;
     }
     enabled = true;
   } else if (strcmp(command, "set radio.rxquiet off") == 0) {
-    if (!saveEnabled(false)) {
+    if (!saveSetting("enabled", false)) {
       snprintf(reply, size, "Error: RX quiet setting could not be saved");
       return true;
     }

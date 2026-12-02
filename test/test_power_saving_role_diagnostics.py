@@ -394,8 +394,8 @@ int main() {
             "void sleep(uint32_t secs) override",
             "void sleepMilliseconds(uint32_t millisecs) override",
             "void sleepMicroseconds(uint64_t wake_us, bool require_timer = false)",
-            "void sleepUntilMicroseconds(uint32_t deadline_us)",
-            "void sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,",
+            "bool sleepUntilMicroseconds(uint32_t deadline_us)",
+            "bool sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,",
         ))
         code = r'''
 #include <cassert>

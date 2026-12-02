@@ -135,6 +135,9 @@ MESH_COMPANION_HELP_END
     && MESH_ESP32_RX_QUIET_WINDOW
 MESH_COMPANION_HELP_BEGIN
     "  get radio.rxquiet / set radio.rxquiet on|off\r\n"
+#if defined(HELTEC_LORA_V4)
+    "  get/set radio.rxquiet.sleep [on|off]\r\n"
+#endif
 MESH_COMPANION_HELP_END
 #endif
 #if defined(BLE_PIN_CODE)

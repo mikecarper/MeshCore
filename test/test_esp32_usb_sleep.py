@@ -291,8 +291,8 @@ def board_sleep_methods() -> str:
         "void sleep(uint32_t secs) override",
         "void sleepMilliseconds(uint32_t millisecs) override",
         "void sleepMicroseconds(uint64_t wake_us, bool require_timer = false)",
-        "void sleepUntilMicroseconds(uint32_t deadline_us)",
-        "void sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,"))
+        "bool sleepUntilMicroseconds(uint32_t deadline_us)",
+        "bool sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,"))
 
 
 def v4_profile_config():
@@ -557,8 +557,8 @@ int main() {
       require(mesh::powerdiag::snapshot(millis()).current & mesh::powerdiag::mask(reason),
               "physical wireless veto lost its actual diagnostic reason");
       const unsigned before_yield = yield_ms;
-      board.sleepUntilMicroseconds(micros() + 10000U);
-      require(yield_ms == before_yield && sleep_calls == 0,
+      const bool slept = board.sleepUntilMicroseconds(micros() + 10000U);
+      require(!slept && yield_ms == before_yield && sleep_calls == 0,
               "blocked profile sleep yielded beyond the scanner's safe visit");
       mesh::powerdiag::setEnabled(false, millis());
     }
@@ -572,8 +572,8 @@ int main() {
         timer_error = source == 3 ? 34 : ESP_OK;
         const unsigned before = sleep_calls;
         const uint64_t before_timer = timer_us;
-        board.sleepUntilMicroseconds(micros() + 10000U);
-        require(sleep_calls == before && timer_us == before_timer && critical_depth == 0,
+        const bool slept = board.sleepUntilMicroseconds(micros() + 10000U);
+        require(!slept && sleep_calls == before && timer_us == before_timer && critical_depth == 0,
                 "failed timed wake setup slept or reused an old timer");
         require(wake_levels[48] == 0 && wake_levels[38] == 0
                 && restored_interrupts[48] == GPIO_INTR_POSEDGE
@@ -583,8 +583,8 @@ int main() {
       radio_wake_error = button_wake_error = gpio_wake_error = timer_error = ESP_OK;
       gpio_setup_us = 3000;
       const unsigned before = sleep_calls;
-      board.sleepUntilMicroseconds(micros() + 10000U);
-      require(sleep_calls == before + 1 && timer_us == 7000U,
+      const bool slept = board.sleepUntilMicroseconds(micros() + 10000U);
+      require(slept && sleep_calls == before + 1 && timer_us == 7000U,
               "absolute timer restarted the full visit after wake setup work");
       gpio_setup_us = 0;
       const uint64_t last_timer = timer_us;
@@ -606,8 +606,8 @@ int main() {
               "profile deadline accepted a timer without a radio IRQ wake");
       board.irq = 48;
       irq_during_setup = true;
-      board.sleepUntilMicroseconds(micros() + 10000U);
-      require(sleep_calls == before + 3 && timer_us == 5000U && critical_depth == 0,
+      const bool slept_over_irq = board.sleepUntilMicroseconds(micros() + 10000U);
+      require(!slept_over_irq && sleep_calls == before + 3 && timer_us == 5000U && critical_depth == 0,
               "profile wait slept over an IRQ arriving during wake setup");
       irq_during_setup = radio_irq_high = false;
       mesh::powerdiag::setEnabled(false, millis());

@@ -4614,10 +4614,21 @@ void loop() {
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW \
     && (!defined(MESH_PRIMARY_ESPNOW) || !MESH_PRIMARY_ESPNOW)
+  mesh::rxquiet::SleepUntil sleep_rx = nullptr;
+#if defined(HELTEC_LORA_V4)
+  sleep_rx = [](uint32_t deadline_us) {
+    return the_mesh.getNodePrefs()->powersaving_enabled && !mesh::isUsbLoggingWatchdogArmed()
+        && !interface_manager.hasPendingIO() && !sensors.gpsUsesSerialUart(1)
+#if defined(BLE_PIN_CODE)
+        && !bluetooth_interface.isPowerTransitionPending()
+#endif
+        && board.sleepUntilMicroseconds(deadline_us);
+  };
+#endif
   if (mesh::rxquiet::service(radio_driver,
           !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
           && !mesh::morseTimingActive(&radio_driver)
-          && !board.isOTAUpdateRunning() && !board.isRadioTestActive())) return;
+          && !board.isOTAUpdateRunning() && !board.isRadioTestActive(), sleep_rx)) return;
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.

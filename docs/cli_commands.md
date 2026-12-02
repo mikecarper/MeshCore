@@ -2994,6 +2994,27 @@ selected value and the effective clock in Hz. On Heltec V4 repeaters scanning
 both Radio2 profiles, a 250 kHz SF7 CR 4/5 profile enables RX Quiet for that
 profile and the 2 MHz clock applies across both scan visits.
 
+On the original Heltec V4, quiet receive windows use ESP32 light sleep by
+default when device power saving is enabled. These commands configure device
+power saving, LoRa RXPS, and RX Quiet.
+
+```text
+set powersaving on
+set radio.rxps off
+set radio.rxquiet on
+set radio.rxquiet.sleep on
+get radio.rxquiet.sleep
+```
+
+The SX1262 stays in continuous receive while the ESP32 sleeps. Packet
+completion wakes the ESP32 for normal processing. USB, logging, and other
+board sleep guards still apply. The `sleep_holds` counter in
+`get radio.rxquiet` shows how often a quiet window actually used light
+sleep. A saved choice takes precedence over the default. Use
+`set radio.rxquiet.sleep off` to keep the usual receive hold while retaining
+device power saving between packets. LoRa RX duty cycling is controlled
+separately by `radio.rxps`.
+
 An ESP32 with no saved wireless policy
 starts with the 2.4 GHz services off; existing saved choices remain in effect.
 Use `set 2.4ghz on` to restore the services previously selected, or

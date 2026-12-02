@@ -841,13 +841,21 @@ void loop() {
     && MESH_ESP32_RX_QUIET_WINDOW
   const bool can_quiet_rx = !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
       && !mesh::morseTimingActive(&radio_driver) && !board.isOTAUpdateRunning() && !board.isRadioTestActive();
+  mesh::rxquiet::SleepUntil sleep_rx = nullptr;
+#if defined(HELTEC_LORA_V4)
+  sleep_rx = [](uint32_t deadline_us) {
+    return the_mesh.getNodePrefs()->powersaving_enabled
+        && the_mesh.millisHasNowPassed(POWERSAVING_FIRSTSLEEP_SECS * 1000)
+        && !mesh::isUsbLoggingWatchdogArmed() && board.sleepUntilMicroseconds(deadline_us);
+  };
+#endif
   if (the_mesh.isDualRadioActive()) {
 #if defined(HELTEC_LORA_V4)
-    if (mesh::rxquiet::serviceRadio2(radio_driver, can_quiet_rx)) return;
+    if (mesh::rxquiet::serviceRadio2(radio_driver, can_quiet_rx, sleep_rx)) return;
 #elif defined(HELTEC_V4_R8)
     mesh::rxquiet::updateArmedState(radio_driver, false);
 #endif
-  } else if (mesh::rxquiet::service(radio_driver, can_quiet_rx)) return;
+  } else if (mesh::rxquiet::service(radio_driver, can_quiet_rx, sleep_rx)) return;
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.

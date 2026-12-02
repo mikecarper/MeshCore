@@ -383,9 +383,17 @@ static bool usbLoggingRecoverySafe(void*) {
 void loop() {
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
+  mesh::rxquiet::SleepUntil sleep_rx = nullptr;
+#if defined(HELTEC_LORA_V4)
+  sleep_rx = [](uint32_t deadline_us) {
+    return the_mesh.getNodePrefs()->powersaving_enabled
+        && the_mesh.millisHasNowPassed(POWERSAVING_FIRST_SLEEP_SECS * 1000UL)
+        && !mesh::isUsbLoggingWatchdogArmed() && board.sleepUntilMicroseconds(deadline_us);
+  };
+#endif
   if (mesh::rxquiet::service(radio_driver,
           !mesh::morseTimingActive(&radio_driver)
-          && !board.isOTAUpdateRunning() && !board.isRadioTestActive())) return;
+          && !board.isOTAUpdateRunning() && !board.isRadioTestActive(), sleep_rx)) return;
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.
