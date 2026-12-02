@@ -76,6 +76,9 @@ bool radio_init() {
     (void)*capability;
   }
 #endif
+#ifdef ENABLE_FEM_RXPS_GATE
+  board.femRxpsGate().setArmedProbe([] { return radio_driver.getRxPowerSavingStatus().armed; });
+#endif
   fallback_clock.begin();
   rtc_clock.begin(Wire);
   

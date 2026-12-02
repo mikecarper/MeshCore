@@ -348,6 +348,16 @@ private:
 
   public:
     explicit RadioPrefs(NodePrefs* parent) : _parent(parent) { }
+#if defined(ENABLE_FEM_RXPS_GATE)
+    bool getByKey(const char* key, char* value, size_t max_len) override {
+      if (key && value && max_len >= 2 && strcmp(key, "pwr_sav_en") == 0) {
+        value[0] = _parent->powersaving_enabled ? '1' : '0';
+        value[1] = 0;
+        return true;
+      }
+      return CommonRadioPrefs::getByKey(key, value, max_len);
+    }
+#endif
     RxPowerSavingConfig readRxPowerSavingConfig() const override {
       return {_parent->rx_powersaving_enabled, _parent->rx_ps_rx_us,
               _parent->rx_ps_sleep_us, _parent->rx_ps_level, _parent->rx_ps_preamble};

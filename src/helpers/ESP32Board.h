@@ -611,7 +611,9 @@ public:
     const bool can_enter_sleep = gpio_error == ESP_OK && !pending_after_setup && !deadline_expired;
     if (can_enter_sleep) {
       if (diagnostics) mesh::powerdiag::sleepBegin(micros(), millis());
+      onBeforeLightSleep();
       sleep_error = esp_light_sleep_start();
+      onAfterLightSleep(sleep_error == ESP_OK);
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
       w12RecordSleepWake(sleep_error, radio_wakeup, wakeupPin);
 #endif
@@ -649,6 +651,10 @@ public:
     }
     return can_enter_sleep && sleep_error == ESP_OK;
   }
+
+  // Sleep hooks run with interrupts disabled.
+  virtual void onBeforeLightSleep() { }
+  virtual void onAfterLightSleep(bool slept) { }
 
   uint8_t getStartupReason() const override { return startup_reason; }
   bool isUserGpioAvailable(uint8_t pin) const override;
