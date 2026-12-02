@@ -26,6 +26,8 @@ class Nrf52ProfileIdleTests(unittest.TestCase):
             "void NRF52Board::sleep(uint32_t secs)",
             "void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms)",
         ))
+        wrapper = (ROOT / "src/helpers/radiolib/RadioLibWrappers.h").read_text()
+        eligibility = body(wrapper, "bool canIdleBetweenReceivePolls() const")
         fixture = r'''
 #include <cassert>
 #include <cstdint>
@@ -33,6 +35,9 @@ class Nrf52ProfileIdleTests(unittest.TestCase):
 #include <initializer_list>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/nrf52/SleepCycleState.h>
+#define MESH_RAK3401_CAD_RXPS 1
+#include <helpers/radiolib/RXPowerSaving.h>
+#define MESH_WARM_RX_REFRESH 1
 #ifndef TEST_TICK_RATE
 #define TEST_TICK_RATE 1024
 #endif
@@ -117,6 +122,36 @@ struct NRF52Board {
   void sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms);
 };
 @METHODS@
+struct IdleRadio {
+  bool receiving = true;
+  bool _rx_ps_enabled = false, _rx_ps_armed = false;
+  uint32_t _rx_ps_rx_us = 0, _rx_ps_sleep_us = 0;
+  struct { bool pending = false; } _rxps_pulse;
+  bool isInRecvMode() const { return receiving; }
+  @ELIGIBILITY@
+};
+static void receiverIdleEligibility() {
+  IdleRadio radio;
+  assert(radio.canIdleBetweenReceivePolls());
+  radio.receiving = false;
+  assert(!radio.canIdleBetweenReceivePolls());
+  radio.receiving = true;
+  radio._rx_ps_enabled = true;
+  assert(!radio.canIdleBetweenReceivePolls());
+  radio._rx_ps_armed = true;
+  radio._rx_ps_rx_us = 1719;
+  radio._rx_ps_sleep_us = 7535;
+  assert(radio.canIdleBetweenReceivePolls());
+  radio._rxps_pulse.pending = true;
+  assert(!radio.canIdleBetweenReceivePolls());
+  radio._rx_ps_enabled = false;
+  assert(!radio.canIdleBetweenReceivePolls());
+  radio._rxps_pulse.pending = false;
+  radio._rx_ps_enabled = true;
+  radio._rx_ps_rx_us = RX_POWERSAVING_CAD_SELECTOR_US;
+  radio._rx_ps_sleep_us = RX_POWERSAVING_CAD_PERIOD_US;
+  assert(!radio.canIdleBetweenReceivePolls());
+}
 static void floatingWork() {
   fpscr = 0x60000010UL; irq_pending[FPU_IRQn] = true;
   event = true; // SEVONPEND retains the event even after NVIC pending clears.
@@ -246,9 +281,10 @@ int main(int argc, char** argv) {
   else if (!std::strcmp(argv[1], "repeater-usb")) repeaterWake(false);
   else if (!std::strcmp(argv[1], "repeater-pending")) repeaterDue(true);
   else if (!std::strcmp(argv[1], "repeater-deadline")) repeaterDue(false);
+  else if (!std::strcmp(argv[1], "receive-mode")) receiverIdleEligibility();
   else assert(false);
 }
-'''.replace("@METHODS@", methods)
+'''.replace("@METHODS@", methods).replace("@ELIGIBILITY@", eligibility)
         cls.binaries = {}
         for tick_rate in (1024, 1000):
             cpp = Path(cls.temp.name) / ("idle-%d.cpp" % tick_rate)
@@ -304,6 +340,9 @@ int main(int argc, char** argv) {
         for case in ("repeater-radio", "repeater-usb", "repeater-pending", "repeater-deadline"):
             with self.subTest(case=case):
                 self.run_case(case)
+
+    def test_repeater_idle_allows_continuous_and_native_rxps_but_not_cad_or_pulse(self):
+        self.run_case("receive-mode")
 
 
 if __name__ == "__main__":

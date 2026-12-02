@@ -143,13 +143,24 @@ static
 #if defined(ESP8266) || defined(ESP32)
   ICACHE_RAM_ATTR
 #endif
-void setFlag0() { radio_interrupt_events[0].record(); }
+void setFlag0() {
+  radio_interrupt_events[0].record();
+#if defined(RP2040_PLATFORM)
+  // Keep a radio arrival visible between the repeater's check and WFE.
+  __asm volatile("sev" ::: "memory");
+#endif
+}
 #if RADIO_INTERRUPT_SLOT_COUNT > 1
 static
 #if defined(ESP8266) || defined(ESP32)
   ICACHE_RAM_ATTR
 #endif
-void setFlag1() { radio_interrupt_events[1].record(); }
+void setFlag1() {
+  radio_interrupt_events[1].record();
+#if defined(RP2040_PLATFORM)
+  __asm volatile("sev" ::: "memory");
+#endif
+}
 #endif
 
 bool RadioLibWrapper::registerInterruptAction() {

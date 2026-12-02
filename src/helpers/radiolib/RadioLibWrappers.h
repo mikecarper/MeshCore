@@ -902,6 +902,17 @@ public:
   uint32_t getRecoveryCount() const override { return n_wd_soft + n_wd_hard; }
 
   bool hasPendingRadioInterrupt() const;
+  bool canIdleBetweenReceivePolls() const {
+#if MESH_WARM_RX_REFRESH
+    if (_rxps_pulse.pending) return false;
+#endif
+#if MESH_RXPS_CAD_AVAILABLE
+    if (_rx_ps_armed && rxPowerSavingUsesCad(_rx_ps_rx_us, _rx_ps_sleep_us)) return false;
+#endif
+    // Native RX duty cycling runs on the radio's timer. CAD and pending RXPS
+    // transitions can require polling on their original cadence.
+    return isInRecvMode() && (!_rx_ps_enabled || _rx_ps_armed);
+  }
   void loop() override;
   bool setTrackerSleep(bool sleeping) override;
   bool recoverRadio(bool hard) override;

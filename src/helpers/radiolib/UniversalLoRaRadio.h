@@ -296,6 +296,7 @@ class UniversalLoRaRadio : public mesh::Radio {
   MESH_AUTO_LORA_CONST(unsigned long, getLastRadioInterruptMillis, (), (), 0)
   MESH_AUTO_LORA_CONST(bool, isInRecvMode, (), (), false)
   MESH_AUTO_LORA_EXTRA_CONST(bool, hasPendingRadioInterrupt, (), (), false)
+  MESH_AUTO_LORA_EXTRA_CONST(bool, canIdleBetweenReceivePolls, (), (), false)
   bool isReceivingPacket() { return backend_ && backend_->isReceivingPacketForQuiet(); }
   MESH_AUTO_LORA_CONST(bool, isRxPowerSavingEnabled, (), (), false)
   MESH_AUTO_LORA_CONST(bool, supportsRxPowerSaving, (), (), false)
