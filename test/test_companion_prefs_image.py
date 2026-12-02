@@ -156,6 +156,10 @@ int main() {
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
     assert(historical[79] == prefs.leds_quiet);
     historical[79] = 0;
+    assert(historical[37] == uint8_t(prefs.idle_poll_ms));
+    assert(historical[38] == uint8_t(prefs.idle_poll_ms >> 8));
+    assert(historical[39] == 0xa5);
+    historical[37] = historical[38] = historical[39] = 0;
 #endif
     assert(reference.fs.files.at("/new_prefs") == historical);
     ++comparisons;
@@ -173,6 +177,7 @@ int main() {
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   assert(original.leds_quiet == 0);
   original.leds_quiet = 1;
+  original.idle_poll_ms = 275;
 #endif
   original.lost_reply = 2;
   original.tx_media = mesh::RADIO_TX_SECONDARY;
@@ -536,9 +541,15 @@ def field_code(rows, seed=False):
         elif name == 'usb_logging_always':
             if seed:
                 result.append('fill(&prefs.usb_logging_always, sizeof(prefs.usb_logging_always));')
+                result.append('#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)\n'
+                              'prefs.idle_poll_ms = 1 + (random % 4096);\n#endif')
             else:
                 result.append('bytes.push_back(prefs.usb_logging_always == 1 ? 0xa1 : 0);')
-                result.append('bytes.insert(bytes.end(), 3, uint8_t(0));')
+                result.append('#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)\n'
+                              'bytes.push_back(uint8_t(prefs.idle_poll_ms));\n'
+                              'bytes.push_back(uint8_t(prefs.idle_poll_ms >> 8));\n'
+                              'bytes.push_back(0xa5);\n'
+                              '#else\nbytes.insert(bytes.end(), 3, uint8_t(0));\n#endif')
         elif name == 'tz_offset':
             if seed:
                 result.append('prefs.tz_offset = float(int(random % 27) - 12);')
@@ -589,7 +600,8 @@ class CompanionPrefsImageTests(unittest.TestCase):
             self.assertIn(prefix, variant)
             variant = variant.replace(prefix, f'static constexpr size_t PREFS_PREFIX_SIZE = {capacity};', 1)
             methods += '\n#if defined(STM32_PLATFORM)\n' + variant + '\n#endif\n'
-        code = HARNESS.split('int main(')[0].replace('@METHODS@', methods)
+        code = ('#include <helpers/IdlePollSettings.h>\n' +
+                HARNESS.split('int main(')[0].replace('@METHODS@', methods))
         code = code.replace(' bool savePrefs(const CompanionNodePrefs&, double, double);',
                             ' bool savePrefs(const CompanionNodePrefs&, double, double);\n'
                             ' bool savePrefsLegacy(const CompanionNodePrefs&, double, double);\n'

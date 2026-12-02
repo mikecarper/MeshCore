@@ -17,7 +17,7 @@ HARNESS = r'''
 #include <helpers/TempRadioLeaseDeadline.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/StaggeredFloodAdvert.h>
-#define SENSOR_READ_INTERVAL_SECS 60
+constexpr uint32_t SENSOR_READ_INTERVAL_MS = 60000;
 static uint32_t now_ms = 1000;
 uint32_t millis() { return now_ms; }
 struct Node {
@@ -33,7 +33,7 @@ struct Node {
   unsigned long dirty_contacts_expiry = 0, next_recent_repeater_sweep = 0;
   unsigned long next_battery_alert_check = 0, next_push = 0;
   unsigned long radio_apply_retry_at = 0, set_radio_at = 0, revert_radio_at = 0;
-  uint32_t last_read_time = 100;
+  uint32_t last_read_time = now_ms;
   struct Alert { unsigned long send_expiry = 0; } alert;
   Alert* alert_tasks[1] = {&alert};
   int num_alert_tasks = 0;
@@ -93,6 +93,7 @@ int main() {
   node.pending = false;
   for (uint32_t now : {1000U, UINT32_MAX - 15U}) {
     now_ms = now;
+    node.last_read_time = now;
     // Timed sleep ends before the deadline. Event-driven boards instead permit
     // interrupt idle for every positive remainder, including across rollover.
     for (uint32_t ms : {0U, 1U, 999U, 1000U, 1001U, 1999U, 2000U,
@@ -166,11 +167,14 @@ class PowerSavingDeadlineTests(unittest.TestCase):
 #define POWERSAVING_FIRSTSLEEP_SECS 1
 #define POWERSAVING_FIRST_SLEEP_SECS 1
 static uint32_t millis() { return 100000; }
+namespace mesh { namespace power { uint16_t idlePollMillis() { return 64; } } }
 struct Mesh {
   uint32_t budget = 30000, noise_delay = 50;
-  bool noise = false;
+  bool noise = false, tracker = false;
+  bool isTrackerModeEnabled() const { return tracker; }
   uint32_t getPowerSaveSleepMilliseconds(uint32_t limit) const {
-    assert(limit == 30000); return budget;
+    assert(limit == (tracker ? 30000 : 64));
+    return budget < limit ? budget : limit;
   }
   bool getNextNoiseFloorWakeDelay(uint32_t& out) const {
     out = noise_delay; return noise;
@@ -185,16 +189,21 @@ struct Board {
 } board;
 void idle(bool can_power_save) { @GATE@ }
 int main() {
-  for (uint32_t budget : {0U, 1U, 50U, 999U, 1001U, 29999U, 30000U}) {
-    the_mesh.budget = budget;
-    for (bool noise : {false, true}) {
-      the_mesh.noise = noise;
-      const auto before = board.calls;
-      idle(true);
-      assert(board.calls == before + (budget != 0));
-      if (budget) assert(board.last_ms == (noise && budget > 50 ? 50 : budget));
-      const auto after = board.calls;
-      idle(false); assert(board.calls == after);
+  for (bool tracker : {false, @SENSOR_ROLE@}) {
+    the_mesh.tracker = tracker;
+    const uint32_t limit = tracker ? 30000 : 64;
+    for (uint32_t budget : {0U, 1U, 50U, 63U, 64U, 65U, 999U, 1001U, 29999U, 30000U}) {
+      the_mesh.budget = budget;
+      for (bool noise : {false, true}) {
+        the_mesh.noise = noise;
+        const uint32_t capped = budget < limit ? budget : limit;
+        const auto before = board.calls;
+        idle(true);
+        assert(board.calls == before + (budget != 0));
+        if (budget) assert(board.last_ms == (noise && capped > 50 ? 50 : capped));
+        const auto after = board.calls;
+        idle(false); assert(board.calls == after);
+      }
     }
   }
   the_mesh.noise_delay = 0;
@@ -208,7 +217,9 @@ int main() {
                 with self.subTest(role=role):
                     source = (ROOT / 'examples' / role / 'main.cpp').read_text()
                     gate = body(source, '  if (can_power_save) {')
-                    cpp.write_text(harness.replace('@GATE@', gate), encoding='ascii')
+                    program = harness.replace('@GATE@', gate).replace(
+                        '@SENSOR_ROLE@', 'true' if role == 'simple_sensor' else 'false')
+                    cpp.write_text(program, encoding='ascii')
                     built = subprocess.run([
                         os.environ.get('CXX', 'g++'), '-std=c++17', '-Wall', '-Wextra', '-Werror',
                         '-I', str(ROOT / 'src'), str(cpp), '-o', str(exe),

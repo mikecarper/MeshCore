@@ -330,18 +330,21 @@ def generate_mini_header(build_env, preprocess):
     if len(arrays) != MINI_PROFILE['array_count']:
         raise ValueError('unreviewed Mini CLI array count')
     build_env.Append(CPPDEFINES=['MESH_STM32_MINI_CLI_PACKING'])
-    _install_header(build_env, 'stm32-mini-packed-cli', _render_header(arrays))
+    # Train on the literals linked by the exact Mini release profile. It
+    # shares few of the long Companion radio and Bluetooth replies.
+    codec = CODEC_MODULE.train([arrays[name] for name in MINI_PROFILE['training_literals']])
+    _install_header(build_env, 'stm32-mini-packed-cli', _render_header(arrays, codec))
 
 
-def _render_header(arrays):
+def _render_header(arrays, codec=CODEC):
     declarations = '\n'.join('extern const uint8_t ' + name + '[];' for name in sorted(arrays))
-    definitions = '\n'.join('const uint8_t ' + name + '[] = {' + ','.join(str(byte) for byte in CODEC.encode(text)) + '};'
+    definitions = '\n'.join('const uint8_t ' + name + '[] = {' + ','.join(str(byte) for byte in codec.encode(text)) + '};'
                             for name, text in sorted(arrays.items()))
     return ('#pragma once\n#include <stddef.h>\n#include <stdint.h>\n'
             'namespace mesh { namespace cli { namespace outputpack {\n'
             'constexpr size_t FormatCapacity = ' + str(MANIFEST['format_capacity']) + ';\n' + declarations
             + '\n#if defined(MESH_STM32_PACKED_CLI_IMPLEMENTATION) && MESH_STM32_PACKED_CLI_IMPLEMENTATION\n'
-            + definitions + '\n' + CODEC.cpp_decoder() + '\n#endif\n}}}\n')
+            + definitions + '\n' + codec.cpp_decoder() + '\n#endif\n}}}\n')
 
 
 def generated_implementation():
