@@ -362,7 +362,10 @@ power during WiFi OTA and restores normal power afterward. `normal` inherits
 `wifi.tx`. See [WiFi power behavior](WiFi.md#wifi-power-behavior).
 
 On ESP32 and nRF52 Companions, use `get bluetooth.tx` and
-`set bluetooth.tx <auto|dBm>`. Reboot after changing the saved setting.
+`set bluetooth.tx <auto|dBm>`. Automatic power is +3 dBm on ESP32 and +4 dBm on
+nRF52 unless a build specifies a power level. Heltec V4 and V4 R8 display
+profiles use -24 dBm in `auto` and use maximum power in headless mode.
+Reboot after changing the saved setting.
 
 Use `set wifi on` to enable WiFi on a fresh install. `set webui on` saves
 the portal's startup preference and starts it when WiFi is enabled.

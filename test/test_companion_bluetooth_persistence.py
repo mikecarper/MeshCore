@@ -209,6 +209,38 @@ int main(){
 
 
 class BluetoothPersistenceTests(unittest.TestCase):
+    def test_automatic_tx_power_is_lowered_only_for_v4_display_profiles(self):
+        cases = (
+            ("Muzi", ["NRF52_PLATFORM"], 4, 4),
+            ("ESP32", ["ESP32_PLATFORM", "CONFIG_IDF_TARGET_ESP32"], 3, 3),
+            ("ESP32-S3", ["ESP32_PLATFORM"], 3, 3),
+            ("V4", ["ESP32_PLATFORM", "HELTEC_LORA_V4"], -24, 20),
+            ("V4 R8", ["ESP32_PLATFORM", "HELTEC_V4_R8"], -24, 20),
+            ("Board override", ["NRF52_PLATFORM", "BLE_TX_POWER=8"], 8, 8),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "bluetooth_power.cpp"
+            executable = Path(directory) / "bluetooth_power"
+            source.write_text(r'''
+#include <cassert>
+#include <helpers/BluetoothTxPower.h>
+int main() {
+    assert(mesh::bletx::configured(0) == SCREEN_POWER);
+    assert(mesh::bletx::configured(64) == 0);
+    mesh::radio24::screen().store(mesh::radio24::Screen::None);
+    assert(mesh::bletx::configured(0) == HEADLESS_POWER);
+    assert(mesh::bletx::configured(64) == 0);
+}
+''')
+            for name, defines, screen, headless in cases:
+                with self.subTest(board=name):
+                    subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17",
+                                    "-I", str(ROOT / "src"), "-DDISPLAY_CLASS=SH1107Display",
+                                    *[f"-D{define}" for define in defines],
+                                    f"-DSCREEN_POWER={screen}", f"-DHEADLESS_POWER={headless}",
+                                    str(source), "-o", str(executable)], check=True)
+                    subprocess.run([str(executable)], check=True)
+
     def test_actual_startup_and_deferred_retry_do_not_advertise_saved_off(self):
         main = (ROOT/'examples/companion_radio/main.cpp').read_text()
         diagnostic_start = main.index('  static const char* companion_bluetooth_start_failure')

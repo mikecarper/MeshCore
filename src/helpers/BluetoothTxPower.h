@@ -29,8 +29,12 @@ inline int8_t configured(uint8_t encoded) {
   if (encoded && valid(saved)) return static_cast<int8_t>(saved);
 #if defined(BLE_TX_POWER)
   return BLE_TX_POWER;
-#else
+#elif defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
   return radio24::screenPresent() ? levels[0] : levels[levelCount - 1];
+#elif defined(NRF52_PLATFORM)
+  return 4;
+#else
+  return 3;
 #endif
 }
 
