@@ -65,6 +65,12 @@ class CompanionContactLifetimeTests(unittest.TestCase):
         ))
         functions += "\n" + extract_braced(companion, "void MyMesh::onContactReferenceChanged(").replace(
             "MyMesh::onContactReferenceChanged(", "MyMesh::applyContactReferenceChanged(", 1)
+        functions += "\n#if MESH_ENABLE_ONE_KEY_DM\n" + "\n".join(
+            extract_braced(companion, signature) for signature in (
+                "int MyMesh::findOneKeyPeer(", "MyMesh::OneKeyPeerState& MyMesh::trackOneKeyPeer(",
+                "MyMesh::OneKeyContactSync* MyMesh::findOneKeyContactSync(",
+                "void MyMesh::startOneKeyContactSync(",
+            )) + "\n#endif\n"
         functions += "\n" + "\n".join(extract_braced(dispatcher, signature).replace(
             "Dispatcher::", "BaseChatMesh::") for signature in (
                 "bool Dispatcher::millisHasNowPassed(", "unsigned long Dispatcher::futureMillis("))
@@ -79,7 +85,9 @@ class CompanionContactLifetimeTests(unittest.TestCase):
         tail_end = verified.rindex("\n}")
         functions += "\nvoid MyMesh::acceptVerifiedOneKey(const mesh::Identity& sender) {\n"
         functions += "  ContactInfo contact = makeContact(sender.pub_key[0]);\n"
-        functions += verified[tail_start:tail_end] + "\n}\n"
+        functions += verified[tail_start:tail_end].replace(
+            "  startOneKeyContactSync(*added);",
+            "#if MESH_ENABLE_ONE_KEY_DM\n  startOneKeyContactSync(*added);\n#endif") + "\n}\n"
         constants = "\n".join(re.findall(
             r"^#define (?:EXPECTED_ACK_[A-Z_]+|PUSH_CODE_SEND_CONFIRMED|PUSH_CODE_CONTACT_DELETED|"
             r"CMD_ADD_UPDATE_CONTACT|CMD_REMOVE_CONTACT|ERR_CODE_[A-Z_]+)\s+.+$", companion, re.MULTILINE))
@@ -109,6 +117,11 @@ class CompanionContactLifetimeTests(unittest.TestCase):
                 + ";\n" + extract_braced(base_header, "struct ConnectionInfo") + ";\n", encoding="ascii")
             (work / "production_entry.inc").write_text(
                 extract_braced(header, "struct AckTableEntry") + ";\n", encoding="ascii")
+            (work / "production_one_key.inc").write_text(
+                header[header.index("  static constexpr uint8_t ONE_KEY_PEERS"):
+                       header.index("  void rememberOneKeyIntro(")]
+                + header[header.index("  static constexpr unsigned ONE_KEY_CONTACT_SYNC_SLOTS"):
+                         header.index("  void noteOneKeyContactSent(")], encoding="ascii")
             (work / "production_stream.inc").write_text(
                 extract_braced(native, "class BufferStream") + ";\n", encoding="ascii")
             (work / "production_functions.inc").write_text(functions, encoding="ascii")

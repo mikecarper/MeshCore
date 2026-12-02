@@ -251,7 +251,11 @@ bool Dispatcher::startOutboundTransmit() {
   outbound_restore_cr = 0;
   uint8_t default_cr = getDefaultTxCodingRate();
   if (_radio->profiles()) default_cr = _radio->profiles()->params(outbound->radio_profile).cr;
-  if (!_radio->isOtaGfskActive() && outbound->tx_cr >= 4 && outbound->tx_cr <= 8
+  if (
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      !_radio->isOtaGfskActive() &&
+#endif
+      outbound->tx_cr >= 4 && outbound->tx_cr <= 8
       && default_cr >= 4 && default_cr <= 8
       && outbound->tx_cr != default_cr) {
     if (_radio->setCodingRate(outbound->tx_cr)) {
@@ -603,7 +607,9 @@ bool Dispatcher::checkForeignRadioSend() {
   }
   if (foreign_radio_retry_at && (int32_t)(now - foreign_radio_retry_at) < 0) return false;
   if (!millisHasNowPassed(next_tx_time)) return false;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (!_radio->hasTransmitAirtime(foreign_radio_profile, foreign_radio_length)) return false;
+#endif
   updateTxBudget();
   const uint32_t airtime = validRadioAirtime(
       _radio->getProfileAirtime(foreign_radio_profile, foreign_radio_length));
@@ -1690,10 +1696,12 @@ void Dispatcher::processRecvPacket(Packet* pkt) {
 }
 
 bool Dispatcher::isTransmitChannelReady(const Packet* packet, uint32_t& retry_delay) {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (packet && !_radio->hasTransmitAirtime(packet->radio_profile, packet->getRawLength(), packet->tx_cr)) {
     retry_delay = 1000;
     return false;
   }
+#endif
   const bool busy = packet != NULL && usePassiveChannelCheck(packet)
     ? _radio->isReceivingPassive(getRetryInterferenceMargin())
     : _radio->isTransmitChannelBusy();

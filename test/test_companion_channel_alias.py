@@ -538,7 +538,6 @@ NOTICE_MEMBERS = r'''
   int self_id=0;
   unsigned held_deliveries=0,held_acks=0;
   ContactInfo* lookupPersistentContactByPubKey(const uint8_t*,size_t){return &held_contact;}
-  void forgetVerifiedPendingSender(const uint8_t*){verified_pending_count=0;}
   bool wasDeliveredOneKeyDM(const uint8_t*,const uint8_t*)const{return false;}
   void rememberDeliveredOneKeyDM(const uint8_t*,const uint8_t*){}
   void onMessageRecv(const ContactInfo&,mesh::Packet*,uint32_t,const char*){

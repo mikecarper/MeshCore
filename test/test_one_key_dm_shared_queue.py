@@ -271,7 +271,6 @@ public:
     return accepted && memcmp(contact.id.pub_key, key, PUB_KEY_SIZE) == 0
         ? &contact : nullptr;
   }
-  void forgetVerifiedPendingSender(const uint8_t*) { verified_pending_count = 0; }
   static void makeOneKeyDMId(uint8_t id[ONE_KEY_DM_ID_SIZE], uint32_t timestamp,
                              const char*) {
     memset(id, 0, ONE_KEY_DM_ID_SIZE);

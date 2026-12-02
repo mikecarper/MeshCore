@@ -32,7 +32,6 @@ class CompactHeldDmTest(unittest.TestCase):
             "int MyMesh::peekOfflineQueue(uint8_t frame[])",
             "void MyMesh::popOfflineQueue()",
             "int MyMesh::getFromOfflineQueue(uint8_t frame[])",
-            "void MyMesh::forgetVerifiedPendingSender(const uint8_t* pub_key)",
             "void MyMesh::makeOneKeyDMId(uint8_t id[ONE_KEY_DM_ID_SIZE], uint32_t timestamp,",
             "bool MyMesh::wasDeliveredOneKeyDM(const uint8_t* pub_key,",
             "void MyMesh::rememberDeliveredOneKeyDM(const uint8_t* pub_key,",
@@ -140,7 +139,6 @@ public:
   int getFromOfflineQueue(uint8_t frame[]);
   bool onAddressedTextPacket(mesh::Packet*, uint8_t, const uint8_t*, size_t);
   void releaseHeldOneKeyDMs();
-  void forgetVerifiedPendingSender(const uint8_t*);
   static void makeOneKeyDMId(uint8_t[ONE_KEY_DM_ID_SIZE], uint32_t, const char*);
   bool wasDeliveredOneKeyDM(const uint8_t*, const uint8_t[ONE_KEY_DM_ID_SIZE]) const;
   void rememberDeliveredOneKeyDM(const uint8_t*, const uint8_t[ONE_KEY_DM_ID_SIZE]);

@@ -35,6 +35,9 @@ std::deque<WiFiClient> WiFiServer::incoming;
 static bool usb_connected = true;
 static bool usbConnected() { return usb_connected; }
 namespace mesh { namespace ota { struct OtaContext { unsigned marker=0x11223344; }; } }
+struct ContactInfo {
+  struct { uint8_t pub_key[PUB_KEY_SIZE]; } id;
+};
 struct UI {
   int pending=0, last_removed=-1;
   unsigned changes=0;
@@ -172,7 +175,8 @@ int main() {
   // and only for the session that got the record and end of contacts.
   for (const uint8_t code : {RESP_CODE_CONTACT_MSG_RECV, RESP_CODE_CONTACT_MSG_RECV_V3}) {
     Fixture f;
-    const uint8_t key[PUB_KEY_SIZE]={0x82,0x3a,1,2,3,4,5};
+    const ContactInfo sender={{{0x82,0x3a,1,2,3,4,5}}};
+    const uint8_t* key=sender.id.pub_key;
     const uint8_t unrelated[PUB_KEY_SIZE]={0xa2,0x3a,1,2,3,4,5};
     const int offset=code==RESP_CODE_CONTACT_MSG_RECV ? 1 : 4;
     Bytes dm(offset+13,0);
@@ -180,7 +184,7 @@ int main() {
     memcpy(&dm[offset],key,6);
     dm[offset+7]=TXT_TYPE_PLAIN;
     dm.back()='x';
-    f.mesh.startOneKeyContactSync(key);
+    f.mesh.startOneKeyContactSync(sender);
     assert(f.mesh.addToOfflineQueue(dm.data(),dm.size()));
     f.mesh.add(RESP_CODE_CHANNEL_MSG_RECV,44);
     f.mesh.serviceOneKeyContactSync();
@@ -223,9 +227,10 @@ int main() {
   // bounded fallback and transport backpressure leaves it queued.
   {
     MyMesh node;ShortReply reply;node._serial=&reply;
-    const uint8_t key[PUB_KEY_SIZE]={0x82};
+    const ContactInfo sender={{{0x82}}};
+    const uint8_t* key=sender.id.pub_key;
     const uint8_t dm[]={RESP_CODE_CONTACT_MSG_RECV,0x82,0,0,0,0,0,0,TXT_TYPE_PLAIN,0,0,0,0,'x'};
-    node.startOneKeyContactSync(key);
+    node.startOneKeyContactSync(sender);
     assert(node.addToOfflineQueue(dm,sizeof(dm)));
     reply.connected=false;
     node.serviceOneKeyContactSync();
@@ -436,6 +441,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
             extract_braced(source, signature) for signature in (
                 "MyMesh::OneKeyContactSync* MyMesh::findOneKeyContactSync(",
                 "void MyMesh::startOneKeyContactSync(",
+                "void MyMesh::markOneKeyContactSynced(",
                 "void MyMesh::noteOneKeyContactSent(",
                 "void MyMesh::finishOneKeyContactStream(",
                 "bool MyMesh::isOneKeyInboxFrameHeld(",

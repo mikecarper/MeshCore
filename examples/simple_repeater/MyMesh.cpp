@@ -4122,7 +4122,9 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
   mesh::Mesh::begin();   // also starts OTA (ota_ctx().begin) for all roles
   mesh::hilStartupTrace("mesh_dispatcher_ready");
   _fs = fs;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   _radio->beginOtaGfskStorage(durable ? _fs : nullptr);
+#endif
   // load persisted prefs
   mesh::hilStartupTrace("mesh_prefs_begin");
   _cli.loadPrefs(_fs);
@@ -4708,10 +4710,12 @@ void MyMesh::setTempRadioTiming(uint32_t duration_seconds) {
 }
 
 bool MyMesh::applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint16_t preamble, bool temporary) {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (temporary && mesh::ota::gfsk::isProfile(freq, bw, sf, cr)) {
     return _cli.radioProfiles().applyPrimary(freq, bw, sf, cr, true, preamble)
         == mesh::RadioParamApplyResult::APPLIED;
   }
+#endif
   const bool apply_rxps = _prefs.rx_powersaving_enabled && radio_driver.supportsRxPowerSaving();
   uint32_t rx_us = _prefs.rx_ps_rx_us;
   uint32_t sleep_us = _prefs.rx_ps_sleep_us;

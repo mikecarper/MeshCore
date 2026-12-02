@@ -1308,6 +1308,17 @@ void MyMesh::onContactReferenceChanged(const ContactInfo* previous, ContactInfo*
        entry != expected_ack_table + EXPECTED_ACK_TABLE_SIZE; ++entry) {
     if (entry->ack != 0 && entry->contact == previous) entry->contact = replacement;
   }
+#if MESH_ENABLE_ONE_KEY_DM
+  for (auto& peer : one_key_peers) {
+    if (peer.contact == previous) peer.contact = replacement;
+  }
+  for (auto& sync : one_key_contact_syncs) {
+    if (sync.contact == previous) {
+      sync.contact = replacement;
+      if (!replacement) one_key_sync_inbox_attempts_left = 3;
+    }
+  }
+#endif
 }
 
 bool MyMesh::processAck(const uint8_t *data, ContactInfo*& peer) {
@@ -1349,64 +1360,40 @@ bool MyMesh::processAck(const uint8_t *data, ContactInfo*& peer) {
 }
 
 #if MESH_ENABLE_ONE_KEY_DM
-bool MyMesh::hasOneKeyAck(const ContactInfo& contact) const {
-  for (uint8_t i = 0; i < one_key_peer_count; ++i) {
-    if (one_key_peers[i].status == 1 &&
-        memcmp(one_key_peers[i].pub_key, contact.id.pub_key, PUB_KEY_SIZE) == 0) return true;
+int MyMesh::findOneKeyPeer(const ContactInfo& contact) const {
+  for (uint8_t i = 0; i < ONE_KEY_PEERS; ++i) {
+    const ContactInfo* peer = one_key_peers[i].contact;
+    if (peer && memcmp(peer->id.pub_key, contact.id.pub_key, PUB_KEY_SIZE) == 0) return i;
   }
-  return false;
+  return -1;
 }
 
-bool MyMesh::hasOneKeyReject(const ContactInfo& contact) const {
-  for (uint8_t i = 0; i < one_key_peer_count; ++i) {
-    if (one_key_peers[i].status == 2 &&
-        memcmp(one_key_peers[i].pub_key, contact.id.pub_key, PUB_KEY_SIZE) == 0) return true;
-  }
-  return false;
+MyMesh::OneKeyPeerState& MyMesh::trackOneKeyPeer(const ContactInfo& contact) {
+  const int index = findOneKeyPeer(contact);
+  if (index >= 0) return one_key_peers[index];
+  OneKeyPeerState& peer = one_key_peers[one_key_peer_next];
+  one_key_peer_next = (one_key_peer_next + 1) % ONE_KEY_PEERS;
+  peer = {&contact, 0, 0};
+  return peer;
 }
 
 void MyMesh::rememberOneKeyIntro(const ContactInfo& contact, uint32_t tag) {
-  for (uint8_t i = 0; i < one_key_peer_count; ++i) {
-    if (memcmp(one_key_peers[i].pub_key, contact.id.pub_key, PUB_KEY_SIZE) == 0) {
-      one_key_peers[i].intro_tag = tag;
-      one_key_peers[i].status = 0;
-      return;
-    }
-  }
-  OneKeyPeerState& peer = one_key_peers[one_key_peer_next];
-  memcpy(peer.pub_key, contact.id.pub_key, PUB_KEY_SIZE);
+  auto& peer = trackOneKeyPeer(contact);
   peer.intro_tag = tag;
   peer.status = 0;
-  if (one_key_peer_count < ONE_KEY_PEERS) ++one_key_peer_count;
-  one_key_peer_next = (one_key_peer_next + 1) % ONE_KEY_PEERS;
 }
 
 void MyMesh::rememberOneKeyAck(const ContactInfo& contact) {
-  if (hasOneKeyAck(contact)) return;
-  for (uint8_t i = 0; i < one_key_peer_count; ++i) {
-    if (memcmp(one_key_peers[i].pub_key, contact.id.pub_key, PUB_KEY_SIZE) == 0) {
-      one_key_peers[i].status = 1;
-      return;
-    }
-  }
-  OneKeyPeerState& peer = one_key_peers[one_key_peer_next];
-  memcpy(peer.pub_key, contact.id.pub_key, PUB_KEY_SIZE);
-  peer.intro_tag = 0;
-  peer.status = 1;
-  if (one_key_peer_count < ONE_KEY_PEERS) ++one_key_peer_count;
-  one_key_peer_next = (one_key_peer_next + 1) % ONE_KEY_PEERS;
+  trackOneKeyPeer(contact).status = 1;
 }
 
 bool MyMesh::rememberOneKeyReject(const ContactInfo& contact, uint32_t tag) {
-  for (uint8_t i = 0; i < one_key_peer_count; ++i) {
-    OneKeyPeerState& peer = one_key_peers[i];
-    if (peer.status == 0 && peer.intro_tag == tag &&
-        memcmp(peer.pub_key, contact.id.pub_key, PUB_KEY_SIZE) == 0) {
-      peer.status = 2;
-      return true;
-    }
-  }
-  return false;
+  const int index = findOneKeyPeer(contact);
+  if (index < 0) return false;
+  auto& peer = one_key_peers[index];
+  if (peer.status != 0 || peer.intro_tag != tag) return false;
+  peer.status = 2;
+  return true;
 }
 
 uint32_t MyMesh::sendOneKeyIntroduction(const ContactInfo& contact) {
@@ -1513,25 +1500,24 @@ void MyMesh::onAnonDataRecv(mesh::Packet* packet, const uint8_t* secret,
   // key. Remove it so regular text lookup finds the durable contact first.
   ContactInfo* transient = lookupTransientContactByPubKey(sender.pub_key, PUB_KEY_SIZE);
   if (transient != NULL) clearTransientContact(*transient, added);
-  startOneKeyContactSync(added->id.pub_key);
+  startOneKeyContactSync(*added);
   onDiscoveredContact(*added, true, OUT_PATH_UNKNOWN, NULL);
 }
 
 MyMesh::OneKeyContactSync* MyMesh::findOneKeyContactSync(const uint8_t* pub_key) {
   for (auto& sync : one_key_contact_syncs) {
-    if (sync.active && memcmp(sync.pub_key, pub_key, PUB_KEY_SIZE) == 0) return &sync;
+    if (sync.contact && memcmp(sync.contact->id.pub_key, pub_key, PUB_KEY_SIZE) == 0) return &sync;
   }
   return nullptr;
 }
 
-void MyMesh::startOneKeyContactSync(const uint8_t* pub_key) {
-  OneKeyContactSync* sync = findOneKeyContactSync(pub_key);
-  if (sync == nullptr) {
-    for (auto& candidate : one_key_contact_syncs) {
-      if (!candidate.active) {
-        sync = &candidate;
-        break;
-      }
+void MyMesh::startOneKeyContactSync(const ContactInfo& contact) {
+  // This contact has just been added. Contact removal clears any old slot.
+  OneKeyContactSync* sync = nullptr;
+  for (auto& candidate : one_key_contact_syncs) {
+    if (!candidate.contact) {
+      sync = &candidate;
+      break;
     }
   }
   if (sync == nullptr) {
@@ -1540,39 +1526,40 @@ void MyMesh::startOneKeyContactSync(const uint8_t* pub_key) {
     one_key_sync_inbox_attempts_left = 3;
   }
   *sync = {};
-  memcpy(sync->pub_key, pub_key, PUB_KEY_SIZE);
-  sync->active = true;
+  sync->contact = &contact;
   sync->refresh_attempts_left = 3;
 }
 
+__attribute__((noinline))
+void MyMesh::markOneKeyContactSynced(OneKeyContactSync& sync, BaseSerialInterface* route,
+                                     uint32_t session) {
+  sync.synced_route = route;
+  sync.synced_session = session;
+  sync.refresh_attempts_left = 0;
+  one_key_sync_inbox_attempts_left = 3;
+}
+
+__attribute__((noinline))
 void MyMesh::noteOneKeyContactSent(const uint8_t* pub_key, BaseSerialInterface* route,
                                   uint32_t session) {
   OneKeyContactSync* sync = findOneKeyContactSync(pub_key);
   if (sync == nullptr) return;
-  if (route == nullptr) {
-    sync->sent_in_stream = true;
-    return;
-  }
-  sync->synced_route = route;
-  sync->synced_session = session;
-  sync->refresh_attempts_left = 0;
-  one_key_sync_inbox_attempts_left = 3;
+  if (route) markOneKeyContactSynced(*sync, route, session);
+  else sync->sent_in_stream = true;
 }
 
 void MyMesh::finishOneKeyContactStream(bool complete) {
-  const bool same_session = _iter_reply_route != nullptr &&
+  const bool delivered = complete && _iter_reply_route != nullptr &&
       _iter_reply_route->sessionGeneration() == one_key_contact_stream_session;
   for (auto& sync : one_key_contact_syncs) {
-    if (sync.active && sync.sent_in_stream && complete && same_session) {
-      sync.synced_route = _iter_reply_route;
-      sync.synced_session = one_key_contact_stream_session;
-      sync.refresh_attempts_left = 0;
-      one_key_sync_inbox_attempts_left = 3;
+    if (delivered && sync.contact && sync.sent_in_stream) {
+      markOneKeyContactSynced(sync, _iter_reply_route, one_key_contact_stream_session);
     }
     sync.sent_in_stream = false;
   }
 }
 
+__attribute__((noinline))
 bool MyMesh::isOneKeyInboxFrameHeld(const Frame& frame, BaseSerialInterface* route) const {
   if (frame.len == 0) return false;
   const int sender_offset = frame.buf[0] == RESP_CODE_CONTACT_MSG_RECV ? 1 : 4;
@@ -1583,19 +1570,20 @@ bool MyMesh::isOneKeyInboxFrameHeld(const Frame& frame, BaseSerialInterface* rou
   }
   // Both versions of the app inbox identify a DM sender by six key bytes.
   for (const auto& sync : one_key_contact_syncs) {
-    if (sync.active && memcmp(sync.pub_key, &frame.buf[sender_offset], 6) == 0 &&
+    if (sync.contact && memcmp(sync.contact->id.pub_key, &frame.buf[sender_offset], 6) == 0 &&
         (route == nullptr || route != sync.synced_route ||
          route->sessionGeneration() != sync.synced_session)) return true;
   }
   return false;
 }
 
+__attribute__((noinline))
 void MyMesh::serviceOneKeyContactSync() {
   // Clients may consume NEW_ADVERT directly instead of requesting contacts.
   // Give them a bounded wait, with extra time for a paced contact stream.
   if (!_serial->isConnected()) return;
   for (auto& sync : one_key_contact_syncs) {
-    if (!sync.active) continue;
+    if (!sync.contact) continue;
     if (sync.expires_at == 0) sync.expires_at = futureMillis(15000);
     if (millisHasNowPassed(sync.expires_at)) {
       if (_iter_started && !sync.extended_for_stream) {
@@ -1603,7 +1591,7 @@ void MyMesh::serviceOneKeyContactSync() {
         sync.extended_for_stream = true;
         continue;
       }
-      sync.active = false;
+      sync.contact = nullptr;
       one_key_sync_inbox_attempts_left = 3;
     }
   }
@@ -1621,10 +1609,10 @@ void MyMesh::serviceOneKeyContactSync() {
     return;
   }
   for (auto& sync : one_key_contact_syncs) {
-    if (!sync.active || sync.refresh_attempts_left == 0) continue;
+    if (!sync.contact || sync.refresh_attempts_left == 0) continue;
     // The normal advert update asks the app to refresh its contacts.
     uint8_t advert[1 + PUB_KEY_SIZE] = {PUSH_CODE_ADVERT};
-    memcpy(&advert[1], sync.pub_key, PUB_KEY_SIZE);
+    memcpy(&advert[1], sync.contact->id.pub_key, PUB_KEY_SIZE);
     if (_serial->writeFrame(advert, sizeof(advert)) == sizeof(advert)) {
       sync.refresh_attempts_left = 0;
     } else {
@@ -1640,24 +1628,11 @@ void MyMesh::rememberVerifiedPendingSender(const uint8_t* pub_key) {
     if (memcmp(verified_pending_keys[i], pub_key, PUB_KEY_SIZE) == 0) return;
   }
   if (verified_pending_count == MAX_HELD_ONE_KEY_DMS) {
-    for (uint8_t i = 1; i < verified_pending_count; ++i) {
-      memcpy(verified_pending_keys[i - 1], verified_pending_keys[i], PUB_KEY_SIZE);
-    }
+    memmove(verified_pending_keys, verified_pending_keys + 1,
+            sizeof(verified_pending_keys) - PUB_KEY_SIZE);
     --verified_pending_count;
   }
   memcpy(verified_pending_keys[verified_pending_count++], pub_key, PUB_KEY_SIZE);
-}
-
-void MyMesh::forgetVerifiedPendingSender(const uint8_t* pub_key) {
-  for (uint8_t i = 0; i < verified_pending_count; ++i) {
-    if (memcmp(verified_pending_keys[i], pub_key, PUB_KEY_SIZE) == 0) {
-      for (uint8_t j = i + 1; j < verified_pending_count; ++j) {
-        memcpy(verified_pending_keys[j - 1], verified_pending_keys[j], PUB_KEY_SIZE);
-      }
-      --verified_pending_count;
-      return;
-    }
-  }
 }
 
 void MyMesh::makeOneKeyDMId(uint8_t id[ONE_KEY_DM_ID_SIZE], uint32_t timestamp,
@@ -1777,9 +1752,9 @@ bool MyMesh::onAddressedTextPacket(mesh::Packet* packet, uint8_t src_hash,
 void MyMesh::releaseHeldOneKeyDMs() {
   for (uint8_t i = 0; i < verified_pending_count; ) {
     if (lookupPersistentContactByPubKey(verified_pending_keys[i], PUB_KEY_SIZE) != NULL) {
-      uint8_t key[PUB_KEY_SIZE];
-      memcpy(key, verified_pending_keys[i], PUB_KEY_SIZE);
-      forgetVerifiedPendingSender(key);
+      --verified_pending_count;
+      memmove(verified_pending_keys + i, verified_pending_keys + i + 1,
+              (verified_pending_count - i) * PUB_KEY_SIZE);
     } else {
       ++i;
     }
@@ -4115,9 +4090,11 @@ void MyMesh::activateRadio() {
 
 mesh::RadioParamApplyResult MyMesh::tryApplyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, bool temporary, uint16_t preamble) {
   if (!_radio_available) return mesh::RadioParamApplyResult::FAILED;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (temporary && mesh::ota::gfsk::isProfile(freq, bw, sf, cr)) {
     return _radio_profiles.applyPrimary(freq, bw, sf, cr, true, preamble);
   }
+#endif
 
   uint32_t rx_us = _prefs.rx_ps_rx_us;
   uint32_t sleep_us = _prefs.rx_ps_sleep_us;
@@ -5901,12 +5878,14 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
                _temp_radio_freq, _temp_radio_bw,
                (unsigned)_temp_radio_sf, (unsigned)_temp_radio_cr,
                (unsigned long)seconds);
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
       if (_radio->isOtaGfskActive()) {
         const size_t used = strlen(reply);
         if (used < reply_size) snprintf(reply + used, reply_size - used, ",preamble=32");
-      } else {
-        _radio_profiles.appendPreamble(reply, reply_size);
+        return true;
       }
+#endif
+      _radio_profiles.appendPreamble(reply, reply_size);
     } else {
       snprintf(reply, reply_size, "TempRadio inactive");
     }
@@ -5923,20 +5902,28 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     uint8_t sf = 0, cr = 0;
     uint32_t timeout_mins = 0;
     const bool parsed = mesh::cli::parseTemporaryRadioTupleStrict(legacy, freq, bw, sf, cr, timeout_mins);
-    const auto* gfsk = mesh::ota::gfsk::findProfile(freq, bw, sf, cr);
-    if (!parsed || timeout_mins == 0 || timeout_mins > 10080UL
-        || (gfsk ? (!mesh::ota::gfsk::qualifiedSpeed(*gfsk, bw) || !_radio->otaGfskReady(*gfsk)
-                    || timeout_mins > 120 || preamble != mesh::ota::gfsk::PreambleBits)
-                 : (!(freq >= 150.0f && freq <= 2500.0f) || !isFullCompanionBandwidth(bw)
-                    || sf < 5 || sf > 12 || cr < 4 || cr > 8
-                    || !_radio_profiles.acceptsPrimary(freq, bw, sf, cr, preamble)))) {
+    const bool parsed_timeout = parsed && timeout_mins > 0 && timeout_mins <= 10080UL;
+    bool valid = parsed_timeout && freq >= 150.0f && freq <= 2500.0f
+        && isFullCompanionBandwidth(bw) && sf >= 5 && sf <= 12 && cr >= 4 && cr <= 8
+        && _radio_profiles.acceptsPrimary(freq, bw, sf, cr, preamble);
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    const auto* gfsk = parsed_timeout ? mesh::ota::gfsk::findProfile(freq, bw, sf, cr) : nullptr;
+    if (gfsk) {
+      valid = mesh::ota::gfsk::qualifiedSpeed(*gfsk, bw) && _radio->otaGfskReady(*gfsk)
+          && timeout_mins <= 120 && preamble == mesh::ota::gfsk::PreambleBits;
+    }
+#endif
+    if (!valid) {
       snprintf(reply, reply_size,
                "ERR usage: tempradio freq,bw,sf,cr,minutes (minutes 1-10080)");
       return true;
     }
     if (scheduleTempRadio(freq, bw, sf, cr, timeout_mins, reply, reply_size)) {
       _temp_radio_preamble = preamble;
-      if (!gfsk) _radio_profiles.appendPrimaryChirpWarning(reply, reply_size, sf, bw, preamble);
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      if (gfsk) return true;
+#endif
+      _radio_profiles.appendPrimaryChirpWarning(reply, reply_size, sf, bw, preamble);
     }
     return true;
   }
@@ -7759,11 +7746,13 @@ void MyMesh::handleCmdFrame(size_t len) {
         replacement_entry = findPendingTextMessage(text_fingerprint, msg_timestamp);
 #if MESH_ENABLE_ONE_KEY_DM
         if (recipient->type == ADV_TYPE_CHAT
-            && !hasOneKeyReject(*recipient)
-            && (attempt != 0 || !hasOneKeyAck(*recipient))
             && tlen <= MAX_TEXT_LEN
             && (attempt <= 3 || tlen <= MAX_TEXT_LEN - 2)) {
-          one_key_delay = sendOneKeyIntroduction(*recipient);
+          const int peer = findOneKeyPeer(*recipient);
+          const uint8_t status = peer < 0 ? 0 : one_key_peers[peer].status;
+          if (status != 2 && (attempt != 0 || status != 1)) {
+            one_key_delay = sendOneKeyIntroduction(*recipient);
+          }
         }
 #endif
         result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout,

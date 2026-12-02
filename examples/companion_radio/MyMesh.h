@@ -1290,15 +1290,14 @@ private:
   // attempts still send the introduction in case its contact was later erased.
   static constexpr uint8_t ONE_KEY_PEERS = 8;
   struct OneKeyPeerState {
-    uint8_t pub_key[PUB_KEY_SIZE];
+    const ContactInfo* contact;
     uint32_t intro_tag;
     uint8_t status;  // 0: pending, 1: acknowledged, 2: rejected
   };
   OneKeyPeerState one_key_peers[ONE_KEY_PEERS] = {};
-  uint8_t one_key_peer_count = 0;
   uint8_t one_key_peer_next = 0;
-  bool hasOneKeyAck(const ContactInfo& contact) const;
-  bool hasOneKeyReject(const ContactInfo& contact) const;
+  int findOneKeyPeer(const ContactInfo& contact) const;
+  OneKeyPeerState& trackOneKeyPeer(const ContactInfo& contact);
   void rememberOneKeyIntro(const ContactInfo& contact, uint32_t tag);
   void rememberOneKeyAck(const ContactInfo& contact);
   bool rememberOneKeyReject(const ContactInfo& contact, uint32_t tag);
@@ -1337,7 +1336,6 @@ private:
   uint8_t delivered_dm_count = 0;
   uint8_t delivered_dm_next = 0;
   void rememberVerifiedPendingSender(const uint8_t* pub_key);
-  void forgetVerifiedPendingSender(const uint8_t* pub_key);
   static void makeOneKeyDMId(uint8_t id[ONE_KEY_DM_ID_SIZE], uint32_t timestamp,
                              const char* text);
   bool wasDeliveredOneKeyDM(const uint8_t* pub_key,
@@ -1350,11 +1348,10 @@ private:
   // waits for the new contact to be sent to the requesting session.
   static constexpr unsigned ONE_KEY_CONTACT_SYNC_SLOTS = 8;
   struct OneKeyContactSync {
-    uint8_t pub_key[PUB_KEY_SIZE];
+    const ContactInfo* contact;
     BaseSerialInterface* synced_route;
     uint32_t synced_session;
     unsigned long expires_at;
-    bool active;
     uint8_t refresh_attempts_left;
     bool sent_in_stream;
     bool extended_for_stream;
@@ -1365,7 +1362,9 @@ private:
   unsigned long one_key_sync_next_push = 0;
   uint8_t one_key_sync_inbox_attempts_left = 0;
   OneKeyContactSync* findOneKeyContactSync(const uint8_t* pub_key);
-  void startOneKeyContactSync(const uint8_t* pub_key);
+  void startOneKeyContactSync(const ContactInfo& contact);
+  void markOneKeyContactSynced(OneKeyContactSync& sync, BaseSerialInterface* route,
+                               uint32_t session);
   void noteOneKeyContactSent(const uint8_t* pub_key, BaseSerialInterface* route,
                             uint32_t session);
   void finishOneKeyContactStream(bool complete);

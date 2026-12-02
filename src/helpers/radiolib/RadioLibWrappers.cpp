@@ -3758,9 +3758,18 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
         if (len > sz) { len = sz; }
         // Cache packet status before readData() and before any new receive is
         // started. Both operations may replace the radio's packet metadata.
-        _last_snr = isOtaGfskActive() ? 0 : _radio->getSNR();
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+        const bool gfsk = isOtaGfskActive();
+        _last_snr = gfsk ? 0 : _radio->getSNR();
+#else
+        _last_snr = _radio->getSNR();
+#endif
         _last_rssi = _radio->getRSSI();
-        const bool had_crc = isOtaGfskActive() || lastRxHadCRC();
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+        const bool had_crc = gfsk || lastRxHadCRC();
+#else
+        const bool had_crc = lastRxHadCRC();
+#endif
         int err = _radio->readData(bytes, len);
         if (err == RADIOLIB_ERR_NONE && !had_crc) {
           err = RADIOLIB_ERR_LORA_HEADER_DAMAGED;

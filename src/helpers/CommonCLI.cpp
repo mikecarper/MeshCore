@@ -3970,11 +3970,15 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
         return;
       }
       const auto* radio = _callbacks->getProfileRadio();
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
       const auto* gfsk = radio ? radio->activeOtaGfskProfile() : nullptr;
       const auto* speed = gfsk ? radio->activeOtaGfskSpeed() : nullptr;
       if (speed) {
         snprintf(reply, 160, "> %.3f,%.3f,0,0,32", gfsk->frequency, speed->bandwidth);
-      } else if (!radio || !radio->profiles() || !radio->profiles()->primary_temporary) strcpy(reply, "> off");
+        return;
+      }
+#endif
+      if (!radio || !radio->profiles() || !radio->profiles()->primary_temporary) strcpy(reply, "> off");
       else {
         const auto& p = radio->profiles()->primary;
         snprintf(reply, 160, "> %.3f,%.3f,%u,%u,%u", p.freq, p.bw, p.sf, p.cr, radio->profilePreamble(0));
@@ -4328,8 +4332,16 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       float bw = 0.0f;
       uint32_t sf = 0, cr = 0;
       uint32_t temp_timeout_mins = 0;
-      const auto* radio = _callbacks->getProfileRadio();
-      const bool parsed = num == 5
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      const auto accepts_gfsk = [&]() {
+        const auto* radio = _callbacks->getProfileRadio();
+        const auto* profile = mesh::ota::gfsk::findProfile(freq, bw, sf, cr);
+        return profile && mesh::ota::gfsk::qualifiedSpeed(*profile, bw)
+            && radio && radio->otaGfskReady(*profile) && temp_timeout_mins <= 120
+            && preamble == mesh::ota::gfsk::PreambleBits;
+      };
+#endif
+      if (num == 5
           && parseUint32Strict(parts[2], sf) && parseUint32Strict(parts[3], cr)
           && parseUint32Strict(parts[4], temp_timeout_mins)
           && temp_timeout_mins > 0
@@ -4337,12 +4349,12 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
               + (uint64_t)temp_timeout_mins * 60 <= UINT32_MAX
           && mesh::cli::parseDecimalStrict(parts[0], freq)
           && mesh::cli::parseDecimalStrict(parts[1], bw)
-          && sf <= 12 && cr <= 8;
-      const auto* profile = parsed ? mesh::ota::gfsk::findProfile(freq, bw, sf, cr) : nullptr;
-      if (parsed && (acceptsPrimaryRadioParams(freq, bw, sf, cr, preamble)
-              || (profile && mesh::ota::gfsk::qualifiedSpeed(*profile, bw)
-                  && radio && radio->otaGfskReady(*profile) && temp_timeout_mins <= 120
-                  && preamble == mesh::ota::gfsk::PreambleBits))) {
+          && sf <= 12 && cr <= 8
+          && (acceptsPrimaryRadioParams(freq, bw, sf, cr, preamble)
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+              || accepts_gfsk()
+#endif
+          )) {
 #if defined(NRF52_PLATFORM)
         if (idle_only) {
           if (!_callbacks->tryApplyIdleTempRadioParams(freq, bw, sf, cr, temp_timeout_mins, preamble)) {
@@ -4359,7 +4371,9 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
         const uint32_t seconds = (uint32_t)temp_timeout_mins * 60UL;
         mesh::RepeaterRadioTiming::formatDuration(duration, sizeof(duration), seconds);
         snprintf(reply, 160, "OK - temp params for %s; applying in 2s", duration);
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
         if (sf == 0) return;
+#endif
         _radio_profiles.appendPrimaryChirpWarning(reply, 160, sf, bw, preamble);
         _callbacks->appendTempRadioTimingNote(reply, 160, seconds);
         appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw);

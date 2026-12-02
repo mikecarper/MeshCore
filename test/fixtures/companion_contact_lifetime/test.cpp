@@ -179,6 +179,9 @@ public:
   Terminal terminal;
   uint8_t out_frame[MAX_FRAME_SIZE] = {}, cmd_frame[MAX_FRAME_SIZE] = {};
 #include "production_entry.inc"
+#if MESH_ENABLE_ONE_KEY_DM
+#include "production_one_key.inc"
+#endif
   AckTableEntry expected_ack_table[EXPECTED_ACK_TABLE_SIZE] = {};
   bool has_next_ack_expiry = false;
   unsigned long next_ack_expiry = 0;
@@ -583,14 +586,28 @@ int main() {
     ++checks;
   }
   for (unsigned failure = 0; failure < 2; ++failure) {
-    Fixture f; auto* anon = f.transient(9); auto& entry = f.pending(anon);
+    Fixture f; auto* first = f.add(1); auto* anon = f.transient(9); auto& entry = f.pending(anon);
     const auto prior = entry;
     f.node.schedule_ok = failure == 0;
     const auto identity = makeContact(9).id;
     f.node.acceptVerifiedOneKey(identity);
     if (failure == 0) {
-      assert(entry.contact == f.node.lookupPersistentContactByPubKey(identity.pub_key, PUB_KEY_SIZE));
+      auto* accepted = f.node.lookupPersistentContactByPubKey(identity.pub_key, PUB_KEY_SIZE);
+      assert(entry.contact == accepted);
       assert(anon->id.pub_key[0] == 0);
+#if MESH_ENABLE_ONE_KEY_DM
+      f.node.trackOneKeyPeer(*accepted).status = 1;
+      assert(f.node.findOneKeyContactSync(identity.pub_key)->contact == accepted);
+#endif
+      assert(f.node.removeContact(*first));
+      assert(entry.contact == first && first->id.matches(identity));
+#if MESH_ENABLE_ONE_KEY_DM
+      assert(f.node.findOneKeyContactSync(identity.pub_key)->contact == first);
+      assert(f.node.trackOneKeyPeer(*first).status == 1);
+      assert(f.node.removeContact(*first));
+      assert(f.node.findOneKeyContactSync(identity.pub_key) == nullptr);
+      assert(f.node.findOneKeyPeer(makeContact(9)) == -1);
+#endif
     } else assert(entry.contact == anon && anon->id.pub_key[0] == 9);
     unchanged(entry, prior);
     ++checks;

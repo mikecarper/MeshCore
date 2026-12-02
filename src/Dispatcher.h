@@ -222,15 +222,8 @@ public:
   virtual const ota::gfsk::Speed* activeOtaGfskSpeed() const { return nullptr; }
   virtual void beginOtaGfskStorage(void*) { }
   virtual bool hasTransmitAirtime(uint8_t, int, uint8_t = 0) { return true; }
-#else
-  bool supportsOtaGfsk() const { return false; }
-  bool otaGfskReady(const ota::gfsk::Profile&) const { return false; }
-  const ota::gfsk::Profile* activeOtaGfskProfile() const { return nullptr; }
-  const ota::gfsk::Speed* activeOtaGfskSpeed() const { return nullptr; }
-  void beginOtaGfskStorage(void*) { }
-  bool hasTransmitAirtime(uint8_t, int, uint8_t = 0) { return true; }
-#endif
   bool isOtaGfskActive() const { return activeOtaGfskProfile() != nullptr; }
+#endif
   virtual uint32_t getProfileAirtime(uint8_t, int len_bytes, uint8_t = 0) {
     return getEstAirtimeFor(len_bytes);
   }
