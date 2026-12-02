@@ -796,6 +796,24 @@ void NRF52Board::sleep(uint32_t secs) {
   }
 }
 
+void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms) {
+  auto& state = mesh_nrf52::sleepCycleState();
+  mesh_nrf52::SleepCycleSnapshot cycle;
+  const bool can_wait_again = canIdleRadioProfile() && !isRadioTestActive()
+      && state.snapshot(cycle) && !cycle.softdevice_enabled;
+  if (millis() - started_at >= budget_ms || radio_driver.hasPendingRadioInterrupt()) return;
+  sleep(0);
+  if (!can_wait_again) return;
+
+  // The periodic RTC tick can wake the core without giving the repeater any
+  // work. Keep its radio IRQ latched and recheck it before each extra wait.
+  // Do not clear the event register between the work check and WFE.
+  while (millis() - started_at < budget_ms && state.current(cycle.generation)
+      && !radio_driver.hasPendingRadioInterrupt() && !isUsbHostConnected()) {
+    __WFE();
+  }
+}
+
 // Temperature from NRF52 MCU
 float NRF52Board::getMCUTemperature() {
   uint8_t sd_enabled = 0;

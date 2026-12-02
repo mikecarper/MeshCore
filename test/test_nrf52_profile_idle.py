@@ -24,6 +24,7 @@ class Nrf52ProfileIdleTests(unittest.TestCase):
             "bool NRF52Board::canIdleRadioProfile()",
             "void NRF52Board::prepareProfileIdleCycle()",
             "void NRF52Board::sleep(uint32_t secs)",
+            "void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms)",
         ))
         fixture = r'''
 #include <cassert>
@@ -57,6 +58,7 @@ static uint32_t fpscr = 0, clock_us = 10000;
 static int scheduler_state = taskSCHEDULER_RUNNING;
 static bool event = false, softdevice = false, work_pending = false;
 static bool inject_during_prepare = false;
+static uint32_t radio_arrival_us = 0, usb_arrival_us = 0;
 static unsigned app_irq = 1, acknowledged_irq = 0;
 static unsigned state_queries = 0, sdk_calls = 0, sleeps = 0, delays = 0;
 static uint32_t __get_IPSR() { return ipsr; }
@@ -96,15 +98,23 @@ static void __SEV() { event = true; }
 static void __WFE() {
   if (inject_during_prepare) { inject_during_prepare = false; applicationIrq(); }
   if (event) event = false;
-  else { assert(!work_pending); ++sleeps; clock_us += 500; }
+  else {
+    assert(!work_pending); ++sleeps; clock_us += 500;
+    if (radio_arrival_us != 0 && clock_us >= radio_arrival_us) applicationIrq();
+  }
 }
+static struct RadioDriver {
+  bool hasPendingRadioInterrupt() const { return work_pending; }
+} radio_driver;
 struct NRF52Board {
   bool radio_test = false;
   bool isRadioTestActive() const { return radio_test; }
+  bool isUsbHostConnected() const { return usb_arrival_us != 0 && clock_us >= usb_arrival_us; }
   void prepareSleepCycle();
   static bool canIdleRadioProfile();
   void prepareProfileIdleCycle();
   void sleep(uint32_t secs);
+  void sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms);
 };
 @METHODS@
 static void floatingWork() {
@@ -195,6 +205,29 @@ static void lateFloatingWork() {
   board.sleep(0);
   assert(sleeps == 0 && delays == 0);
 }
+static void repeaterIdle(bool sdk) {
+  ready(); softdevice = sdk;
+  NRF52Board board;
+  board.prepareSleepCycle();
+  board.sleepThroughIdleTicks(millis(), 4);
+  assert(sleeps == (sdk || TEST_TICK_RATE != 1024 ? 1U : 8U));
+}
+static void repeaterWake(bool radio) {
+  ready(); NRF52Board board;
+  board.prepareSleepCycle();
+  if (radio) radio_arrival_us = clock_us + 1500;
+  else usb_arrival_us = clock_us + 1500;
+  board.sleepThroughIdleTicks(millis(), 4);
+  assert(sleeps == 3 && work_pending == radio);
+  assert(board.isUsbHostConnected() != radio);
+}
+static void repeaterDue(bool radio) {
+  ready(); NRF52Board board;
+  board.prepareSleepCycle();
+  if (radio) applicationIrq();
+  board.sleepThroughIdleTicks(millis() - (radio ? 0 : 2), 2);
+  assert(sleeps == 0 && work_pending == radio);
+}
 int main(int argc, char** argv) {
   assert(argc == 2);
   if (!std::strcmp(argv[1], "raw")) normal(false);
@@ -207,6 +240,12 @@ int main(int argc, char** argv) {
   else if (!std::strcmp(argv[1], "prepare-raw")) arrivals(false, true);
   else if (!std::strcmp(argv[1], "prepare-sdk")) arrivals(true, true);
   else if (!std::strcmp(argv[1], "late-fpu")) lateFloatingWork();
+  else if (!std::strcmp(argv[1], "repeater-idle")) repeaterIdle(false);
+  else if (!std::strcmp(argv[1], "repeater-sdk")) repeaterIdle(true);
+  else if (!std::strcmp(argv[1], "repeater-radio")) repeaterWake(true);
+  else if (!std::strcmp(argv[1], "repeater-usb")) repeaterWake(false);
+  else if (!std::strcmp(argv[1], "repeater-pending")) repeaterDue(true);
+  else if (!std::strcmp(argv[1], "repeater-deadline")) repeaterDue(false);
   else assert(false);
 }
 '''.replace("@METHODS@", methods)
@@ -255,6 +294,16 @@ int main(int argc, char** argv) {
 
     def test_unexpected_float_after_preparation_remains_immediate_not_double_wait(self):
         self.run_case("late-fpu")
+
+    def test_repeater_idle_skips_only_quiet_ticks_with_the_pinned_rtc(self):
+        self.run_case("repeater-idle")
+        self.run_case("repeater-idle", tick_rate=1000)
+        self.run_case("repeater-sdk")
+
+    def test_repeater_idle_returns_for_radio_usb_and_an_expired_deadline(self):
+        for case in ("repeater-radio", "repeater-usb", "repeater-pending", "repeater-deadline"):
+            with self.subTest(case=case):
+                self.run_case(case)
 
 
 if __name__ == "__main__":

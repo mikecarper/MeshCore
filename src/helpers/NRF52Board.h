@@ -103,6 +103,7 @@ public:
   static constexpr uint32_t ProfileIdleRtcTicks = 32;
   static bool canIdleRadioProfile();
   virtual void sleep(uint32_t secs) override;
+  void sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms);
   bool isUserGpioAvailable(uint8_t pin) const override;
   bool isPeripheralOutputAvailable(uint8_t pin) const override;
   bool isPeripheralPinAvailable(uint8_t pin, bool pullup = false) const override;

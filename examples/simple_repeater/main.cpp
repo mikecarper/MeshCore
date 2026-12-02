@@ -1040,6 +1040,8 @@ void loop() {
   if (can_power_save) {
 #if defined(ESP32_PLATFORM)
     const uint32_t sleep_budget_started_us = static_cast<uint32_t>(esp_timer_get_time());
+#elif defined(RAK_3401)
+    const uint32_t sleep_budget_started_ms = millis();
 #endif
     uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(30000);
     uint32_t noise_floor_delay_ms = 0;
@@ -1057,6 +1059,15 @@ void loop() {
     if (sleep_ms > 0 && the_mesh.canIdleDualRadio()) {
       if (mesh::powerdiag::enabled()) mesh::powerdiag::decision(0, millis());
       if (noise_floor_wait) board.sleepMilliseconds(sleep_ms);
+#if defined(RAK_3401)
+      else if (!the_mesh.isDualRadioActive() && radio_driver.isInRecvMode()
+          && !radio_driver.isRxPowerSavingEnabled() && !board.isUsbHostConnected()) {
+        // Give the idle receiver several RTC ticks before polling all services.
+        // The mesh deadline and radio IRQ can end the wait sooner.
+        constexpr uint32_t max_idle_ms = 4;
+        board.sleepThroughIdleTicks(sleep_budget_started_ms, min(sleep_ms, max_idle_ms));
+      }
+#endif
       else board.sleep(0); // nrf ignores seconds param, sleeps whenever possible
     }
 #else
