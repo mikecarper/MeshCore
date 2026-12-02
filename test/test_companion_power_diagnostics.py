@@ -13,44 +13,67 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CompanionPowerDiagnosticsTests(unittest.TestCase):
-    def test_native_usb_wait_counts_only_the_sdk_call_and_preserves_fallback(self):
+    def test_native_usb_wait_delegates_diagnostics_and_preserves_fallback(self):
         source = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="ascii")
         block = body(source, "if (can_sleep && the_mesh.canIdleDualRadio())")
         code = r'''
 #define ESP32_PLATFORM 1
 #define ENABLE_USB_INTERFACE 1
 #define ARDUINO_USB_CDC_ON_BOOT 1
+#include <algorithm>
 #include <cassert>
 #include <initializer_list>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/esp32/ProfileIdleSleep.h>
 using mesh::powerdiag::Reason;
+using std::min;
 using esp_err_t = int;
 constexpr int ESP_OK = 0;
 static uint32_t clock_us = 100000;
 static uint32_t millis() { return clock_us / 1000; }
 static uint32_t micros() { return clock_us; }
 int64_t esp_timer_get_time() { return clock_us; }
+namespace mesh { namespace power {
+constexpr uint16_t companionIdlePollMs = 8;
+uint16_t idlePollMillis() { return companionIdlePollMs; }
+} }
 static bool ready = true;
 static int timer_error = 0, sleep_error = 0;
 static unsigned ready_calls = 0, timer_calls = 0, wait_calls = 0, delay_calls = 0;
 static bool companionNativeUsbLightSleepReady() { ++ready_calls; return ready; }
-static int esp_sleep_enable_timer_wakeup(uint64_t us) {
-  assert(us == 10000); ++timer_calls; return timer_error;
-}
-static int esp_light_sleep_start() { ++wait_calls; clock_us += 500; return sleep_error; }
 static unsigned pdMS_TO_TICKS(unsigned ms) { return ms; }
-static void vTaskDelay(unsigned ms) { assert(ms == 10); ++delay_calls; clock_us += 10000; }
+static void vTaskDelay(unsigned ms) { assert(ms == 8); ++delay_calls; clock_us += 8000; }
 struct Mesh {
   bool dual=false,profile_ready=false;
   unsigned profile_queries=0;
   bool canIdleDualRadio()const{return true;}
   bool isDualRadioActive()const{return dual;}
+  uint32_t limitIdlePollMillis(uint32_t ms) const { return ms; }
   bool getDualRadioIdleDelay(uint32_t& ms){++profile_queries;ms=3;return profile_ready;}
 } the_mesh;
 struct Board {
   unsigned profile_calls=0;uint32_t deadline=0;
-  void sleepUntilMicroseconds(uint32_t value){++profile_calls;deadline=value;}
+  bool sleepUntilMicroseconds(uint32_t value) {
+    deadline = value;
+    if (the_mesh.dual) {
+      ++profile_calls;
+      return true;
+    }
+    // The SDK wait and its metrics now belong to the board. Its exact
+    // implementation is also exercised by the ESP32 board sleep tests.
+    assert(deadline == micros() + 8000);
+    ++timer_calls;
+    if (timer_error != ESP_OK) {
+      mesh::powerdiag::boardError(timer_error, millis());
+      return false;
+    }
+    mesh::powerdiag::sleepBegin(micros(), millis());
+    ++wait_calls;
+    clock_us += 500;
+    mesh::powerdiag::sleepEnd(micros());
+    if (sleep_error != ESP_OK) mesh::powerdiag::boardError(sleep_error, millis());
+    return sleep_error == ESP_OK;
+  }
 } board;
 static void attempt() {
   const bool can_sleep=true,noise_floor_wait=false;

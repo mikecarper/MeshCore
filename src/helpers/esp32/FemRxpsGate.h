@@ -17,6 +17,7 @@
 #include <esp_sleep.h>
 #include <ulp_common.h>
 #include <esp32s3/ulp.h>
+#include <helpers/ESP32GpioHold.h>
 #include <helpers/KeyValueStore.h>
 
 extern int _rtc_force_slow_end;
@@ -68,6 +69,8 @@ class FemRxpsGate {
   const char* femRxpsInactive(bool can_control, bool lna_enabled) const {
     if (!rtcMemoryAvailable()) return "RTC memory in use";
     if (!can_control) return "no switchable LNA";
+    if (!mesh::esp32::supportsRtcGpio(busy_pin) || !mesh::esp32::supportsRtcGpio(ctx_pin))
+      return "FEM pins lack RTC GPIO support";
     if (!lna_enabled) return "LNA off";
     if (!rxps_armed || !rxps_armed()) return "RXPS not armed";
     return nullptr;
@@ -79,9 +82,9 @@ class FemRxpsGate {
     while ((*femWord(FEM_ULP_FLAG_W + 1) & 0xFFFF) != 0 && micros() - t0 < 2000) { }
     ulp_timer_stop();
     if (slept && (*femWord(FEM_ULP_FLAG_W + 2) & 0xFFFF)) fem_rxps_sleeps++;
-    rtc_gpio_deinit(ctx_pin);
+    mesh::esp32::deinitRtcGpioIfSupported(ctx_pin);
     digitalWrite(ctx_pin, LOW);
-    rtc_gpio_deinit(busy_pin);
+    mesh::esp32::deinitRtcGpioIfSupported(busy_pin);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_AUTO);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_SLOW_MEM, ESP_PD_OPTION_AUTO);
     fem_rxps_active = false;
@@ -104,8 +107,8 @@ public:
     }
     ulp_timer_stop();  // The ULP survives soft reset.
     *femWord(FEM_ULP_FLAG_W) = 0;
-    rtc_gpio_deinit(ctx_pin);
-    rtc_gpio_deinit(busy_pin);
+    mesh::esp32::deinitRtcGpioIfSupported(ctx_pin);
+    mesh::esp32::deinitRtcGpioIfSupported(busy_pin);
   }
 
   void beforeSleep(bool can_control, bool lna_enabled) {

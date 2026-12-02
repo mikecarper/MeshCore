@@ -1,9 +1,11 @@
 #include "target.h"
+#include <helpers/radiolib/TunableRadioHal.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #include <helpers/sensors/NmeaGpsDriver.h>
 
 HeltecMeshPocketV2Board board;
-RADIO_CLASS radio = new Module(P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY, SPI);
+static TunableRadioHal radio_hal(SPI);
+RADIO_CLASS radio = new Module(&radio_hal, P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY);
 WRAPPER_CLASS radio_driver(radio, board);
 VolatileRTCClock rtc_clock;
 NmeaGpsDriver gps_driver(Serial1);

@@ -1,6 +1,7 @@
 #include <helpers/MorseLoopPolicy.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/PowerManagementUtils.h>
+#include <helpers/ReceiveIdle.h>
 #include <helpers/ota/OtaRollback.h>
 #include <cstdarg>
 static unsigned usb_services=0,command_services=0,transport_services=0,delays=0;
@@ -27,6 +28,13 @@ namespace power {
 // lifecycle boundary visible while this fixture exercises actual role loops.
 static unsigned regulator_services=0;
 void serviceRegulatorSettings() { ++regulator_services; }
+uint16_t idlePollMillis() {
+#if ROLE_COMPANION
+  return 8;
+#else
+  return 64;
+#endif
+}
 }
 void serviceUsbLoggingPort() { ++usb_services; }
 void serviceUsbTerminalPort() { ++usb_services; }
@@ -56,6 +64,7 @@ struct Board {
   void sleepMilliseconds(uint32_t ms) {
     assert(profileIdleSleepAllowed()); ++sleeps; ++millisecond_sleeps; last_sleep_ms=ms;
   }
+  void sleepThroughIdleTicks(uint32_t, uint32_t ms) { sleepMilliseconds(ms); }
   bool isUsbDataConnected() { return false; }
   bool isUsbHostConnected() { return false; }
   void reboot() { ++reboots; }
@@ -77,7 +86,11 @@ struct Mesh {
   uint32_t noise_floor_delay_ms=50,sleep_budget_ms=1000;
   void loop() { ++calls; }
   Prefs* getNodePrefs() { return &prefs; }
-  uint32_t getPowerSaveSleepMilliseconds(unsigned) { return work_pending ? 0 : sleep_budget_ms; }
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t limit) const {
+    if (work_pending) return 0;
+    return sleep_budget_ms < limit ? sleep_budget_ms : limit;
+  }
+  uint32_t limitIdlePollMillis(uint32_t limit) const { return getPowerSaveSleepMilliseconds(limit); }
   bool getNextNoiseFloorWakeDelay(uint32_t& ms) const {
     ms=noise_floor_delay_ms; return noise_floor_wait;
   }
@@ -98,7 +111,9 @@ struct Mesh {
   void handleCommand(uint32_t,char*,char* reply) { reply[0]=0; ++command_services; }
   void handleUsbCommand(char*,char* reply) { reply[0]=0; ++command_services; }
 } the_mesh;
-TestRadio radio_driver;
+struct RoleRadio : TestRadio {
+  bool canIdleBetweenReceivePolls() const { return true; }
+} radio_driver;
 bool profileIdlePreparationAllowed() {
   return (the_mesh.prefs.powersaving_enabled || the_mesh.isTrackerModeEnabled())
       && the_mesh.isDualRadioActive() && !mesh::morseTimingActive(&radio_driver);
@@ -193,7 +208,7 @@ int main() {
   loop();
   assert(board.sleeps==before_noise_sleep+1 && board.millisecond_sleeps==before_noise_ms_sleep+1);
 #if ROLE_COMPANION
-  assert(board.last_sleep_ms==10); // Preserve the shorter Companion cadence.
+  assert(board.last_sleep_ms==8); // Preserve the shorter Companion cadence.
 #else
   assert(board.last_sleep_ms==50);
 #endif
@@ -221,9 +236,7 @@ int main() {
     the_mesh.sleep_budget_ms=remaining;
     loop();
     assert(board.sleeps==before+1);
-#if !defined(NRF52_PLATFORM)
-    assert(board.last_sleep_ms==remaining); // No whole-second busy tail.
-#endif
+    assert(board.last_sleep_ms==(remaining < 64 ? remaining : 64));
   }
 #endif
   assert(board.profile_preparations==0); // Ordinary single-radio loops do not prepare a scan idle.
