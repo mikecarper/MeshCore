@@ -62,7 +62,11 @@
 #endif
 
 #ifdef DISPLAY_CLASS
-  #include "UITask.h"
+  #if defined(HELTEC_MESH_POCKET_V2)
+    #include <MeshPocketServerUi.h>
+  #else
+    #include "UITask.h"
+  #endif
   static UITask ui_task(board, display);
   static bool display_ready = false;
 #endif

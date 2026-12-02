@@ -611,9 +611,13 @@ public:
     const bool can_enter_sleep = gpio_error == ESP_OK && !pending_after_setup && !deadline_expired;
     if (can_enter_sleep) {
       if (diagnostics) mesh::powerdiag::sleepBegin(micros(), millis());
+#if defined(ENABLE_FEM_RXPS_GATE)
       onBeforeLightSleep();
+#endif
       sleep_error = esp_light_sleep_start();
+#if defined(ENABLE_FEM_RXPS_GATE)
       onAfterLightSleep(sleep_error == ESP_OK);
+#endif
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
       w12RecordSleepWake(sleep_error, radio_wakeup, wakeupPin);
 #endif

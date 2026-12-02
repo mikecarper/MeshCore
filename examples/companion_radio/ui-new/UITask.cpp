@@ -1,4 +1,7 @@
 #include "UITask.h"
+#if defined(HELTEC_MESH_POCKET_V2)
+#include "PowerBankUi.h"
+#endif
 #include <helpers/RotarySettings.h>
 #if MESH_CUSTOM_PERIPHERALS
 #include <helpers/ui/RotaryInput.h>
@@ -1292,18 +1295,30 @@ public:
         rows.draw(PRESS_LABEL ": messages");
 
         #ifdef UI_SHOW_CLOCK
-        display.setTextSize(3);
+        const bool compact = display.height() < 120;
+        display.setTextSize(compact ? 2 : 3);
         uint32_t now = _rtc->getCurrentTime();
+        const bool clock_valid = now >= 1735689600UL;  // 2025-01-01 UTC
         const float tz = _node_prefs->tz_offset;
         // Keep fractional hours and reject corrupt values before conversion.
         if (isfinite(tz) && tz >= -12.0f && tz <= 14.0f) {
           now += static_cast<int32_t>(tz * 3600.0f);
         }
         DateTime dt (now);
-        sprintf(tmp, "%02d:%02d", dt.hour(), dt.minute());
+        if (clock_valid) {
+          snprintf(tmp, sizeof(tmp), "%02d:%02d", dt.hour(), dt.minute());
+        } else {
+          strcpy(tmp, "--:--");
+        }
         rows.draw(tmp);
         display.setTextSize(1);
-        sprintf(tmp, "%02d/%02d/%d", dt.day(), dt.month(), dt.year());
+        if (clock_valid && compact) {
+          snprintf(tmp, sizeof(tmp), "%02d/%02d/%02d", dt.day(), dt.month(), dt.year() % 100);
+        } else if (clock_valid) {
+          snprintf(tmp, sizeof(tmp), "%02d/%02d/%d", dt.day(), dt.month(), dt.year());
+        } else {
+          strcpy(tmp, compact ? "--/--/--" : "--/--/----");
+        }
         rows.draw(tmp);
         #endif
 
@@ -2389,6 +2404,33 @@ static_assert(sizeof(SplashScreen) + sizeof(HomeScreen)
               "Increase MESH_COMPANION_SCREEN_STARTUP_BYTES and its RAM budget");
 #endif
 
+#if defined(HELTEC_MESH_POCKET_V2)
+class MeshPocketPowerScreen : public UIScreen {
+  UITask& ui;
+  PowerBankUi power;
+  bool full_refresh = true;
+
+public:
+  MeshPocketPowerScreen(UITask& task, HeltecMeshPocketV2Board& hardware)
+      : ui(task), power(hardware) { power.begin(); }
+
+  uint8_t pollEvents() { return power.pollEvents(); }
+  void requestFullRefresh() { full_refresh = true; }
+  void handlePageAction() { power.handlePageAction(); }
+
+  int render(DisplayDriver& display) override {
+    const int interval = power.render(static_cast<NV3001BDisplay&>(display), full_refresh);
+    full_refresh = false;
+    return interval;
+  }
+
+  bool handleInput(char) override {
+    ui.gotoHomeScreen();
+    return true;
+  }
+};
+#endif
+
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNodePrefs* node_prefs) {
   _display = display;
   _sensors = sensors;
@@ -2447,6 +2489,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNode
   splash = new SplashScreen(this);
   home = new HomeScreen(this, &rtc_clock, sensors, node_prefs);
   msg_preview = new MsgPreviewScreen(this);
+#if defined(HELTEC_MESH_POCKET_V2)
+  power_screen = new MeshPocketPowerScreen(*this, board);
+#endif
   setCurrScreen(splash);
 }
 
@@ -3107,6 +3152,22 @@ void UITask::loop() {
 
 #endif
 
+#if defined(HELTEC_MESH_POCKET_V2)
+  const uint8_t power_events = power_screen->pollEvents();
+  if (_display && _startup_complete && !morse_timing && !isPairingScreenActive() && c == 0) {
+    if ((power_events & PowerBankUi::EVENT_SHOW_PAGE) && curr == power_screen) {
+      gotoHomeScreen();
+    } else if (power_events & (PowerBankUi::EVENT_SHOW_PAGE | PowerBankUi::EVENT_REQUEST_FOCUS)) {
+      _display->wake(mesh::ui::DisplayWake::Button);
+      power_screen->requestFullRefresh();
+      setCurrScreen(power_screen);
+    } else if (curr == power_screen && (power_events & PowerBankUi::EVENT_PAGE_ACTION)) {
+      power_screen->handlePageAction();
+      _next_refresh = millis();
+    }
+  }
+#endif
+
   // A button-wake PIN is a preview, not a modal pairing request. The next
   // navigation gesture must still work; real phone requests retain priority.
   if (_pairing_from_button && c != 0) {
@@ -3140,6 +3201,9 @@ void UITask::loop() {
 
   if (_display != NULL && _display->isOn()) {
     if (!morse_timing && static_cast<int32_t>(millis() - _next_refresh) >= 0 && curr && !isButtonGesturePending()) {
+#if defined(HELTEC_MESH_POCKET_V2)
+      if (curr != power_screen)
+#endif
       _display->startFrame();
       int delay_millis = curr->render(*_display);
       renderPairingBanner();

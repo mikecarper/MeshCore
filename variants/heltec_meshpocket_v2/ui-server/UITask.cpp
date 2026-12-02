@@ -1,5 +1,5 @@
 // Based on src/helpers/ui/server/UITask.cpp at upstream 88bbae29.
-#include "UITask.h"
+#include "MeshPocketServerUi.h"
 #include "target.h"
 #include <Arduino.h>
 #include <helpers/CommonCLI.h>
@@ -30,7 +30,7 @@ static const uint8_t meshcore_logo [] PROGMEM = {
     0xe3, 0xe3, 0x8f, 0xff, 0x1f, 0xfc, 0x3c, 0x0e, 0x1f, 0xf8, 0xff, 0xf8, 0x70, 0x3c, 0x7f, 0xf8,
 };
 
-void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version, const char* role_lbl) {
+void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
   powerUi.begin();
 #ifdef MESHPOCKET_V2_ROOM_SERVER
   _prevBtnState = HIGH;
@@ -58,7 +58,11 @@ void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* fi
   snprintf(_version_info, sizeof(_version_info), "%s (%s)", version, build_date);
   free(version);
 
-  _role_label = role_lbl;
+#ifdef MESHPOCKET_V2_ROOM_SERVER
+  _role_label = "< Room Server >";
+#else
+  _role_label = "< Repeater >";
+#endif
 }
 
 long UITask::renderCurrScreen() {
@@ -69,7 +73,7 @@ long UITask::renderCurrScreen() {
   }
   _display->startFrame();
   char tmp[80];
-  if (millis() < _started_at + BOOT_SCREEN_MILLIS) { // boot screen
+  if (!_startup_complete) { // boot screen
     // meshcore logo
     _display->setColor(UIColor::corp_blue);
     int logoWidth = 128;
@@ -147,7 +151,9 @@ void UITask::showPowerPage() {
 void UITask::loop() {
   if (!_display->isOn()) _power_page_full_refresh = true;
   const uint8_t events = powerUi.pollEvents();
-  const bool canChangePage = !_powering_off_at && millis() - _started_at >= BOOT_SCREEN_MILLIS;
+  if (!_startup_complete && millis() - _started_at >= BOOT_SCREEN_MILLIS)
+    _startup_complete = true;
+  const bool canChangePage = !_powering_off_at && _startup_complete;
   bool handlingInput = false;
   if (canChangePage && (events & PowerBankUi::EVENT_SHOW_PAGE)) {
     showPowerPage();
@@ -179,7 +185,7 @@ void UITask::loop() {
     _auto_off = millis() + AUTO_OFF_MILLIS;
   }
 
-  const bool canTakePowerEvent = !_powering_off_at && millis() - _started_at >= BOOT_SCREEN_MILLIS;
+  const bool canTakePowerEvent = !_powering_off_at && _startup_complete;
   if (!handlingInput && canTakePowerEvent && (events & PowerBankUi::EVENT_REQUEST_FOCUS)) {
     showPowerPage();
   }

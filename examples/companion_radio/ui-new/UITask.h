@@ -36,6 +36,10 @@
 namespace mesh { namespace ui { namespace pocket { class PocketGui; } } }
 #endif
 
+#if defined(HELTEC_MESH_POCKET_V2)
+class MeshPocketPowerScreen;
+#endif
+
 class UITask : public AbstractUITask {
   DisplayDriver* _display;
   SensorManager* _sensors;
@@ -111,6 +115,9 @@ class UITask : public AbstractUITask {
   unsigned long _analogue_pin_read_millis = millis();
 #endif
 
+#if defined(HELTEC_MESH_POCKET_V2)
+  MeshPocketPowerScreen* power_screen = nullptr;
+#endif
   UIScreen* splash;
   UIScreen* home;
   UIScreen* msg_preview = nullptr;

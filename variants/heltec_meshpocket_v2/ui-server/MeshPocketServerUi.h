@@ -19,6 +19,7 @@ class UITask : public BaseUITask {
   const char* _role_label;
   unsigned long _powering_off_at = 0;
   unsigned long _started_at = 0;
+  bool _startup_complete = false;
 
   int readPrimaryButton();
   void showPowerPage();
@@ -27,8 +28,8 @@ protected:
   long renderCurrScreen() override;
 
 public:
-  UITask(HeltecMeshPocketV2Board& board, DisplayDriver* display) : BaseUITask(&board, display), powerUi(board) {}
-  void begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version, const char* role_lbl);
+  UITask(HeltecMeshPocketV2Board& board, DisplayDriver& display) : BaseUITask(&board, &display), powerUi(board) {}
+  void begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version);
 
   void loop() override;
 };
