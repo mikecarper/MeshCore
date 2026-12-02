@@ -4313,6 +4313,13 @@ Companion firmware defaults this setting to `on`. Full Companion accepts the com
 
 #### Diagnose what prevents power saving
 
+Use `get powersaving.poll.ms` to read the saved idle polling cap and
+`set powersaving.poll.ms <1-4096>` to change it. Repeaters, Room Servers, and
+Sensors default to 64 ms. Companions default to 8 ms. Pending radio interrupts,
+earlier scheduled work, and transport timing can shorten an idle wait. Long
+values increase latency for work that relies on polling. Radio RXPS keeps its
+own receive schedule.
+
 Companion, Repeater, Room Server and Sensor provide on-demand diagnostics:
 
 ```text

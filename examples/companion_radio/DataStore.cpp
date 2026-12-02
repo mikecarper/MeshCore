@@ -5,6 +5,9 @@
 #include "DataStore.h"
 #include "BookLibrary.h"
 #include "PrefsStorageLayout.h"
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+#include <helpers/IdlePollSettings.h>
+#endif
 #if defined(ESP32_PLATFORM)
 #include <helpers/esp32/CpuClockPolicy.h>
 #endif
@@ -1369,6 +1372,13 @@ bool DataStore::loadPrefsInt(const char *filename,
     }
     loaded_prefs.usb_logging_always = success
         && pad[0] == CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON;
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+    const uint16_t idle_ms = uint16_t(pad[1]) | (uint16_t(pad[2]) << 8);
+    if (success && pad[3] == CompanionNodePrefs::IDLE_POLL_WIRE_MARKER
+        && idle_ms > 0 && idle_ms <= mesh::power::maximumIdlePollMs) {
+      loaded_prefs.idle_poll_ms = idle_ms;
+    }
+#endif
 #if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
     loaded_prefs.bluetooth_tx = success
         && pad[2] == CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER ? pad[1] : 0;
@@ -1607,8 +1617,14 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
 #endif
 #if defined(STM32_PLATFORM) && defined(__GNUC__)
     using namespace mesh::companion_prefs;
-    const uint8_t pad[4] = {uint8_t(_prefs.usb_logging_always == 1
-        ? CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON : 0), 0, 0, 0};
+    const uint8_t pad[4] = {
+        uint8_t(_prefs.usb_logging_always == 1 ? CompanionNodePrefs::USB_LOGGING_ALWAYS_WIRE_ON : 0),
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+        uint8_t(_prefs.idle_poll_ms), uint8_t(_prefs.idle_poll_ms >> 8), CompanionNodePrefs::IDLE_POLL_WIRE_MARKER
+#else
+        0, 0, 0
+#endif
+    };
     size_t used = 0;
     for (const PrefField& field : PREF_FIELDS) {
       if (field.length > PREFS_PREFIX_SIZE - used) {

@@ -30,6 +30,8 @@
 #include <helpers/esp32/Esp32RxQuietWindow.h>
 #endif
 #include <helpers/PowerManagementUtils.h>
+#include <helpers/IdlePollSettings.h>
+#include <helpers/ReceiveIdle.h>
 #include <helpers/EmergencyPowerRuntime.h>
 #if MESH_PACKET_LOGGING
   #include <helpers/SerialPacketLog.h>
@@ -201,6 +203,7 @@ void setup() {
 #endif
 
   mesh::leds::beginSettings(board, regulator_prefs_fs);
+  mesh::power::beginIdlePollSettings(regulator_prefs_fs, mesh::power::infrastructureIdlePollMs);
   if (!mesh::power::beginRegulatorSettings(board, radio_driver, regulator_prefs_fs)) {
     MESH_DEBUG_PRINTLN("Regulator selection could not be applied");
   }
@@ -618,8 +621,10 @@ void loop() {
   if (can_power_save) {
 #if defined(ESP32_PLATFORM)
     const uint32_t sleep_budget_started_us = static_cast<uint32_t>(esp_timer_get_time());
+#elif defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    const uint32_t sleep_budget_started_ms = millis();
 #endif
-    uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(30000);
+    uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(mesh::power::idlePollMillis());
     uint32_t noise_floor_delay_ms = 0;
     const bool noise_floor_wait = the_mesh.getNextNoiseFloorWakeDelay(noise_floor_delay_ms);
     if (noise_floor_wait && noise_floor_delay_ms < sleep_ms) sleep_ms = noise_floor_delay_ms;
@@ -634,8 +639,8 @@ void loop() {
 #if defined(NRF52_PLATFORM)
     if (sleep_ms > 0 && the_mesh.canIdleDualRadio()) {
       if (mesh::powerdiag::enabled()) mesh::powerdiag::decision(0, millis());
-      if (noise_floor_wait) board.sleepMilliseconds(sleep_ms);
-      else board.sleep(0); // nrf ignores seconds param, sleeps whenever possible
+      mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
+          sleep_ms, noise_floor_wait, !the_mesh.isDualRadioActive());
     }
 #else
     if (sleep_ms > 0 && the_mesh.millisHasNowPassed(POWERSAVING_FIRSTSLEEP_SECS * 1000)) { // To check if it is time to sleep
@@ -647,7 +652,12 @@ void loop() {
           mesh::powerdiag::decision(mesh::powerdiag::mask(mesh::powerdiag::Reason::DualRadio), millis());
       } else
 #endif
+#if defined(RP2040_PLATFORM)
+      mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
+          sleep_ms, noise_floor_wait, !the_mesh.isDualRadioActive());
+#else
       board.sleepMilliseconds(sleep_ms); // Wake for scheduled jobs or a LoRa packet.
+#endif
     } else if (sleep_ms > 0 && mesh::powerdiag::enabled()) {
       mesh::powerdiag::decision(mesh::powerdiag::mask(mesh::powerdiag::Reason::Startup), millis());
     }

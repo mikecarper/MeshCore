@@ -1,5 +1,7 @@
 #include <helpers/UsbDataLock.h>
 #include <helpers/RegulatorSettings.h>
+#include <helpers/IdlePollSettings.h>
+#include <helpers/ReceiveIdle.h>
 #if defined(USE_LR2021)
 #include <helpers/radiolib/LR2021CalibrationSettings.h>
 #include <helpers/radiolib/LR2021SafeMode.h>
@@ -3907,6 +3909,7 @@ void setup() {
 
 #if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   mesh::leds::beginSettings(board, regulator_prefs_fs);
+  mesh::power::beginIdlePollSettings(regulator_prefs_fs, mesh::power::companionIdlePollMs);
 #endif
   if (!mesh::power::beginRegulatorSettings(board, radio_driver, regulator_prefs_fs)) {
     MESH_DEBUG_PRINTLN("Regulator selection could not be applied");
@@ -4875,80 +4878,85 @@ void loop() {
   const bool can_sleep = sleep_reason == 0;
   if (can_sleep && the_mesh.canIdleDualRadio()) {
 #if defined(ESP32_PLATFORM)
-    const uint32_t maximum_slice_ms = mesh::esp32::profileSleepSliceMillis();
-#else
-    const uint32_t maximum_slice_ms = 10;
+    const uint32_t sleep_budget_started_us = static_cast<uint32_t>(esp_timer_get_time());
+#elif defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    const uint32_t sleep_budget_started_ms = millis();
 #endif
-    const uint32_t idle_slice_ms = noise_floor_wait && noise_floor_delay_ms < maximum_slice_ms
-        ? noise_floor_delay_ms : maximum_slice_ms;
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+    uint32_t mesh_slice_ms = the_mesh.getNodePrefs()->idle_poll_ms;
+#else
+    uint32_t mesh_slice_ms = mesh::power::idlePollMillis();
+#endif
+#if !defined(STM32_PLATFORM)
+    mesh_slice_ms = the_mesh.limitIdlePollMillis(mesh_slice_ms);
+#endif
+    const uint32_t idle_slice_ms = noise_floor_wait && noise_floor_delay_ms < mesh_slice_ms
+        ? noise_floor_delay_ms : mesh_slice_ms;
+    if (idle_slice_ms != 0) {
 #if defined(NRF52_PLATFORM)
 #if UI_HAS_EINK_BACKLIGHT_BUTTON
-    // An edge wakes the poller, but debounce, multi-click and lamp expiry
-    // also need a timer when neither the radio nor the button generates IRQs.
-    if (ui_task.needsBacklightPoll() && !the_mesh.isDualRadioActive()) delay(1);
-    else
+      // An edge wakes the poller, but debounce, multi-click and lamp expiry
+      // also need a timer when neither the radio nor the button generates IRQs.
+      if (ui_task.needsBacklightPoll() && !the_mesh.isDualRadioActive()) delay(1);
+      else
 #endif
-    if (noise_floor_wait) board.sleepMilliseconds(idle_slice_ms);
-    else board.sleep(0); // nrf ignores seconds param, sleeps whenever possible
+      mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
+          idle_slice_ms, noise_floor_wait, !the_mesh.isDualRadioActive());
 #elif defined(ESP32_PLATFORM)
-    const uint32_t sleep_budget_started_us = static_cast<uint32_t>(esp_timer_get_time());
+      // A transport whose wait can only end on the RTOS timer must poll often.
+      const uint32_t transport_slice_ms = min(idle_slice_ms, uint32_t(mesh::power::companionIdlePollMs));
 #if defined(ENABLE_USB_INTERFACE) \
-    && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
-    && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX)
-    // A short timer slice gives idle battery builds explicit light sleep without
-    // delaying radio, GPS, button, or newly attached USB work by more than the
-    // normal 10 ms loop cadence. can_sleep already proved no USB host is up.
-    bool sleep_failed = false;
-    if (!companionNativeUsbLightSleepReady()) {
-      if (mesh::powerdiag::enabled()) mesh::powerdiag::boardVeto(Reason::Board, millis());
-      sleep_failed = true;
-    } else if (the_mesh.isDualRadioActive()) {
-      // The scanner owns a shorter absolute deadline than the normal loop
-      // cadence. The board also arms a radio GPIO wake and rechecks elapsed
-      // time after its setup; short/expired visits keep polling.
-      if (!mesh::esp32::tryProfileIdleSleep(the_mesh, board, sleep_budget_started_us, idle_slice_ms)
-          && mesh::powerdiag::enabled())
-        mesh::powerdiag::decision(mask(Reason::DualRadio), millis());
-    } else {
-      esp_err_t error = esp_sleep_enable_timer_wakeup(static_cast<uint64_t>(idle_slice_ms) * 1000ULL);
-      if (error == ESP_OK) {
-        if (mesh::powerdiag::enabled()) mesh::powerdiag::sleepBegin(micros(), millis());
-        error = esp_light_sleep_start();
-        if (mesh::powerdiag::enabled()) mesh::powerdiag::sleepEnd(micros());
-      }
-      if (error != ESP_OK) {
-        if (mesh::powerdiag::enabled()) mesh::powerdiag::boardError(error, millis());
+      && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
+      && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX)
+      // A short timer slice gives idle battery builds explicit light sleep without
+      // delaying radio work. The existing USB readiness check and the board's
+      // radio wake source both have to pass before an extended wait.
+      bool sleep_failed = false;
+      if (!companionNativeUsbLightSleepReady()) {
+        if (mesh::powerdiag::enabled()) mesh::powerdiag::boardVeto(Reason::Board, millis());
         sleep_failed = true;
+      } else if (the_mesh.isDualRadioActive()) {
+        // The scanner owns a shorter absolute deadline than the normal loop
+        // cadence. The board also arms a radio GPIO wake and rechecks elapsed
+        // time after its setup; short/expired visits keep polling.
+        if (!mesh::esp32::tryProfileIdleSleep(the_mesh, board, sleep_budget_started_us, idle_slice_ms)
+            && mesh::powerdiag::enabled())
+          mesh::powerdiag::decision(mask(Reason::DualRadio), millis());
+      } else {
+        sleep_failed = !board.sleepUntilMicroseconds(sleep_budget_started_us + idle_slice_ms * 1000UL);
       }
-    }
-    if (sleep_failed && !the_mesh.isDualRadioActive()) {
+      if (sleep_failed && !the_mesh.isDualRadioActive()) {
 #if MESH_HWCDC_AUTO_SLEEP
-      idleCompanionWithUsbGuard(idle_slice_ms);
+        idleCompanionWithUsbGuard(transport_slice_ms);
 #else
-      vTaskDelay(pdMS_TO_TICKS(idle_slice_ms));
+        vTaskDelay(pdMS_TO_TICKS(transport_slice_ms));
 #endif
-    }
+      }
 #else
-    if (the_mesh.isDualRadioActive()) {
-      // A rounded RTOS delay can outlast a scanner visit. Use the same
-      // absolute, GPIO-wake deadline as infrastructure, with board USB,
-      // logging and physical wireless guards. A veto keeps polling.
-      if (!mesh::esp32::tryProfileIdleSleep(the_mesh, board, sleep_budget_started_us, idle_slice_ms)
-          && mesh::powerdiag::enabled())
-        mesh::powerdiag::decision(mask(Reason::DualRadio), millis());
-    } else {
-      // The SDK coordinates modem sleep while a wireless driver is active.
+      if (the_mesh.isDualRadioActive()) {
+        // A rounded RTOS delay can outlast a scanner visit. Use the same
+        // absolute, GPIO-wake deadline as infrastructure, with board USB,
+        // logging and physical wireless guards. A veto keeps polling.
+        if (!mesh::esp32::tryProfileIdleSleep(the_mesh, board, sleep_budget_started_us, idle_slice_ms)
+            && mesh::powerdiag::enabled())
+          mesh::powerdiag::decision(mask(Reason::DualRadio), millis());
+      } else {
+        // The SDK coordinates modem sleep while a wireless driver is active.
 #if MESH_HWCDC_AUTO_SLEEP
-      idleCompanionWithUsbGuard(idle_slice_ms);
+        idleCompanionWithUsbGuard(transport_slice_ms);
 #else
-      vTaskDelay(pdMS_TO_TICKS(idle_slice_ms));
+        vTaskDelay(pdMS_TO_TICKS(transport_slice_ms));
+#endif
+      }
+#endif
+#elif defined(RP2040_PLATFORM)
+      mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
+          idle_slice_ms, noise_floor_wait, !the_mesh.isDualRadioActive());
+#elif defined(STM32_PLATFORM)
+      if (noise_floor_wait) board.sleepMilliseconds(idle_slice_ms);
+      else board.sleep(0); // event-driven idle; interrupts wake the main loop
 #endif
     }
-#endif
-#elif defined(RP2040_PLATFORM) || defined(STM32_PLATFORM)
-    if (noise_floor_wait) board.sleepMilliseconds(idle_slice_ms);
-    else board.sleep(0); // event-driven idle; interrupts wake the main loop
-#endif
   }
 #if defined(ESP32_PLATFORM)
   else if (!morse_timing && !the_mesh.isDualRadioActive()

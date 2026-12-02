@@ -752,6 +752,7 @@ public:
 
   // To check if there is pending work
   mesh::powerdiag::Mask pendingWorkReason() const;
+  uint32_t limitIdlePollMillis(uint32_t max_ms) const;
   bool hasPendingWork() const;
   bool canRecoverUsbLogging() const;
 

@@ -74,6 +74,11 @@ public:
   uint8_t vibe_quiet = 0;
   uint8_t radio_fem_txgain = 0;
   uint8_t rx_powersaving_enabled = 0;
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+  // Use existing alignment space and reserved wire bytes 37-39.
+  uint16_t idle_poll_ms = 8;
+  static constexpr uint8_t IDLE_POLL_WIRE_MARKER = 0xA5;
+#endif
   uint32_t rx_ps_rx_us = 0;
   uint32_t rx_ps_sleep_us = 0;
   uint8_t rx_ps_level = 0;

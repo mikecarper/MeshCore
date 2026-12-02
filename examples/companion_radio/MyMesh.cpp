@@ -12,6 +12,7 @@
 #include <helpers/BrowserRadioDefaults.h>
 #include <helpers/radiolib/RadioPowerLimits.h>
 #include <helpers/RegulatorSettings.h>
+#include <helpers/IdlePollSettings.h>
 #if defined(USE_LR2021)
 #include <helpers/radiolib/LR2021CalibrationSettings.h>
 #include <helpers/radiolib/LR2021ScannerCLI.h>
@@ -4791,6 +4792,12 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     return true;
   }
   if (mesh::powerdiag::handleCommand(command, reply, reply_size, millis())) return true;
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+  if (mesh::power::handleIdlePollCommand(command, reply, reply_size, _prefs.idle_poll_ms,
+      [](void* self) { return static_cast<MyMesh*>(self)->savePrefs(); }, this)) return true;
+#else
+  if (mesh::power::handleIdlePollCommand(command, reply, reply_size)) return true;
+#endif
   if (mesh::companion::handlePowerDiagnosticsCommand(board, command, reply, reply_size)) return true;
 #if defined(ESP32_PLATFORM)
   if (mesh::esp32::handleBootSlotCommand(command, board, reply, reply_size)) return true;
@@ -13407,6 +13414,27 @@ bool MyMesh::canRecoverUsbLogging() const {
 
 bool MyMesh::hasPendingWork() const {
   return pendingWorkReason() != 0;
+}
+
+uint32_t MyMesh::limitIdlePollMillis(uint32_t max_ms) const {
+  uint32_t delay_ms;
+  if (getNextQueueWakeDelay(delay_ms) && delay_ms < max_ms) max_ms = delay_ms;
+  if (getNextRetryWakeDelay(delay_ms) && delay_ms < max_ms) max_ms = delay_ms;
+  const uint32_t now = millis();
+  const auto limit = [&max_ms, now](uint32_t deadline) {
+    if (deadline == 0) return;
+    const int32_t remaining = static_cast<int32_t>(deadline - now);
+    const uint32_t wait_ms = remaining > 0 ? static_cast<uint32_t>(remaining) : 0;
+    if (wait_ms < max_ms) max_ms = wait_ms;
+  };
+  limit(dirty_contacts_expiry);
+  if (emergency_client_repeat_packet != nullptr) limit(emergency_client_repeat_send_at);
+#if COMPANION_FEATURE_TEMP_RADIO
+  limit(_temp_radio_set_at);
+  limit(_temp_radio_revert_at);
+  limit(_temp_radio_retry_at);
+#endif
+  return max_ms;
 }
 
 mesh::powerdiag::Mask MyMesh::pendingWorkReason() const {

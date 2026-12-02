@@ -27,6 +27,7 @@
 #include "UsbLoggingWatchdog.h"
 #include "HostKiss.h"
 #include "PowerSavingDiagnostics.h"
+#include "IdlePollSettings.h"
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
 #include "radiolib/W12PramSleepDiag.h"
 #include "radiolib/LR2021SafeMode.h"
@@ -3890,6 +3891,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     if (mesh::leds::handleCommand(command, reply, 157)) return;
     if (mesh::handleUsbLoggingWatchdogCommand(command, reply, 160)) return;
     if (mesh::powerdiag::handleCommand(command, reply, 157, millis())) return;
+    if (mesh::power::handleIdlePollCommand(command, reply, 157)) return;
 #if defined(ESP32_PLATFORM)
     if (mesh::esp32::handleBootSlotCommand(command, *_board, reply, 157,
             _callbacks->isDeferredOtaUpdatePending())) return;
@@ -4429,6 +4431,9 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       suspendBeacons();
 #endif
       bool s = _callbacks->formatFileSystem();
+#if defined(ESP32_PLATFORM)
+      s = s && mesh::power::eraseIdlePollSetting();
+#endif
       sprintf(reply, "File system erase: %s", s ? "OK" : "Err");
     } else if (memcmp(command, "ver", 3) == 0) {
       sprintf(reply, "%s (Build: %s)", _callbacks->getFirmwareVer(), _callbacks->getBuildDate());
