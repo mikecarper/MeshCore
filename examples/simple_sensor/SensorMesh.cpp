@@ -93,6 +93,8 @@ static uint32_t nextRadioApplyRetryDelay(uint8_t& failure_count) {
 #define REQ_TYPE_GET_ACCESS_LIST     0x05
 #define REQ_TYPE_GET_NEIGHBOURS      0x06  // repeater only (at present)
 
+static constexpr uint32_t SENSOR_READ_INTERVAL_MS = SENSOR_READ_INTERVAL_SECS * 1000UL;
+
 #define REQ_TYPE_SUBSCRIBE           0x08
 #define REQ_TYPE_UNSUBSCRIBE         0x09
 
@@ -1324,7 +1326,7 @@ SensorMesh::SensorMesh(mesh::MainBoard& board, mesh::Radio& radio, mesh::Millise
   next_local_advert = next_flood_advert = 0;
   dirty_contacts_expiry = 0;
   contacts_save_failures = 0;
-  last_read_time = 0;
+  last_read_time = 0U - SENSOR_READ_INTERVAL_MS;  // The first sensor read is due at boot.
   num_alert_tasks = 0;
   set_radio_at = revert_radio_at = 0;
   active_cr = LORA_CR;
@@ -1750,7 +1752,7 @@ void SensorMesh::loop() {
   servicePendingPrimaryRadioSettings();
 
   uint32_t curr = getRTCClock()->getCurrentTime();
-  if (curr >= last_read_time + SENSOR_READ_INTERVAL_SECS) {
+  if (static_cast<uint32_t>(millis() - last_read_time) >= SENSOR_READ_INTERVAL_MS) {
     telemetry.reset();
     telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
     // query other sensors -- target specific
@@ -1793,7 +1795,7 @@ void SensorMesh::loop() {
 
     onSensorDataRead();
 
-    last_read_time = curr;
+    last_read_time = millis();
   }
 
   // check the alert send queue
@@ -1905,8 +1907,7 @@ mesh::powerdiag::Mask SensorMesh::pendingWorkReason() const {
       && (isMillisTimerDue(set_radio_at) || isMillisTimerDue(revert_radio_at)
           || (saved_radio_apply_pending && !temp_radio_applied))) return mask(Reason::Scheduled);
 
-  uint32_t now_secs = getRTCClock()->getCurrentTime();
-  return now_secs >= last_read_time + SENSOR_READ_INTERVAL_SECS
+  return static_cast<uint32_t>(millis() - last_read_time) >= SENSOR_READ_INTERVAL_MS
       ? mask(Reason::Scheduled) : 0;
 }
 
@@ -1974,12 +1975,10 @@ uint32_t SensorMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms) const {
     sleep_ms = limitSleepToMillisTimer(revert_radio_at, sleep_ms);
   }
 
-  uint32_t now_secs = getRTCClock()->getCurrentTime();
-  uint32_t sensor_due = last_read_time + SENSOR_READ_INTERVAL_SECS;
-  if (now_secs < sensor_due) {
-    uint32_t sensor_delay = mesh::power::secondsToSleepMilliseconds(sensor_due - now_secs);
-    if (sensor_delay < sleep_ms) sleep_ms = sensor_delay;
-  }
+  const uint32_t sensor_elapsed = millis() - last_read_time;
+  const uint32_t sensor_delay = sensor_elapsed < SENSOR_READ_INTERVAL_MS
+      ? SENSOR_READ_INTERVAL_MS - sensor_elapsed : 0;
+  if (sensor_delay < sleep_ms) sleep_ms = sensor_delay;
   if (before_scheduled > 0 && sleep_ms == 0) blocked |= mask(Reason::Scheduled);
   if (blocked && mesh::powerdiag::enabled()) mesh::powerdiag::decision(blocked, millis());
   return sleep_ms;
