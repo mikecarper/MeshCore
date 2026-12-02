@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Normal nRF52 sensor/OTA pairs retain their runtime USB packet logger."""
+"""nRF52 node release recipes retain their runtime USB packet logger."""
 
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ NORMAL_TARGETS = (
     "RAK_3401_repeater", "RAK_3401_room_server", "RAK_3401_sensor",
     "RAK_4631_repeater", "RAK_4631_room_server", "RAK_4631_sensor",
     "Heltec_tower_v2_repeater", "Heltec_tower_v2_room_server",
+    "Heltec_t096_repeater", "Heltec_t114_repeater",
 )
 CANONICAL_TARGETS = tuple(
     target + "_lora_ota_no_external_sensors" for target in NORMAL_TARGETS
@@ -36,7 +37,7 @@ set -euo pipefail
 source build.sh
 for base in RAK_3401_repeater RAK_3401_room_server RAK_3401_sensor \
     RAK_4631_repeater RAK_4631_room_server RAK_4631_sensor \
-    Heltec_tower_v2_room_server; do
+    Heltec_tower_v2_room_server Heltec_t096_repeater Heltec_t114_repeater; do
   PIO_ENV_PLATFORM_BY_NAME["$base"]=NRF52_PLATFORM
   PIO_ENV_PLATFORM_BY_NAME["${base}_lora_ota_no_external_sensors"]=NRF52_PLATFORM
 done
@@ -117,13 +118,14 @@ class Nrf52PairedLoggingTest(unittest.TestCase):
         self.macros_cache[key] = macros
         return macros
 
-    def assert_contract(self, flags, expectations):
+    def assert_contract(self, flags, expectations, *, companion=False):
         macros = self.macros(flags)
         self.assertEqual(macros.get("MESH_PACKET_LOGGING"), "1")
         self.assertEqual(macros.get("MESH_USB_LOGGING_MERGED"), "1")
         self.assertEqual(macros.get("MESH_USB_LOGGING_AVAILABLE"), "1")
         self.assertIn(PACKET_MARKER, expectations)
-        self.assertIn(CONTROL_MARKER, expectations)
+        control = "logging.usb.control=get usb.logging" if companion else CONTROL_MARKER
+        self.assertIn(control, expectations)
         return macros
 
     def test_normal_targets_keep_logger_after_actual_alias_normalization(self):
@@ -160,19 +162,15 @@ class Nrf52PairedLoggingTest(unittest.TestCase):
                 else:
                     self.assertEqual(macros.get("MESH_DEBUG"), "1")
 
-    def test_old_ota_aliases_outside_the_required_pair_keep_their_policy(self):
+    def test_ota_aliases_include_logging_even_outside_the_required_pair(self):
         for profile in ("", "custom"):
             for target in CANONICAL_TARGETS:
                 with self.subTest(target=target, profile=profile):
                     _, flags, expectations = build_policy(
                         target, profile=profile, debug="off", packet="off")
-                    macros = self.macros(flags)
-                    self.assertNotIn("MESH_PACKET_LOGGING", macros)
-                    self.assertEqual(macros.get("MESH_USB_LOGGING_AVAILABLE"), "0")
-                    self.assertNotIn(PACKET_MARKER, expectations)
-                    self.assertNotIn(CONTROL_MARKER, expectations)
+                    self.assert_contract(flags, expectations)
 
-    def test_specialized_unqualified_and_stm32_targets_are_not_broadened(self):
+    def test_other_nrf52_node_roles_include_runtime_logging(self):
         targets = (
             "RAK_3401_repeater_rak13302_w25q16_lora_ota",
             "RAK_4631_repeater_rak15001_slot_c_lora_ota",
@@ -181,15 +179,30 @@ class Nrf52PairedLoggingTest(unittest.TestCase):
             "RAK_4631_repeater_bridge_rs232_serial2_lora_ota_no_external_sensors",
             "RAK_4631_repeater_ethernet", "RAK_4631_room_server_ethernet",
             "RAK_4631_repeater_rak15002_sd_seeder_only",
-            "RAK_4631_companion_radio_ble", "RAK_4631_kiss_modem",
-            "nrf_repeater_lora_ota_no_external_sensors", "Heltec_t096_repeater_lora_ota_no_external_sensors",
+            "Heltec_t096_companion_radio_ble_femon", "RAK_4631_companion_radio_usb",
+            "nrf_repeater_lora_ota_no_external_sensors", "RAK_4631_terminal_chat",
+            "Heltec_t114_sensor", "Heltec_t096_room_server",
+        )
+        for target in targets:
+            with self.subTest(target=target):
+                _, flags, expectations = build_policy(
+                    target, debug="off", packet="off", disable_debug=1)
+                macros = self.assert_contract(
+                    flags, expectations, companion="_companion_" in target)
+                self.assertNotIn("MESH_DEBUG", macros)
+
+    def test_kiss_and_stm32_keep_their_serial_contracts(self):
+        targets = (
+            "RAK_4631_kiss_modem",
             "RAK_3x72_companion_radio_usb", "Tiny_Relay_companion_radio_usb",
             "wio-e5_companion_radio_usb", "wio-e5-mini_companion_radio_usb",
         )
         for target in targets:
             with self.subTest(target=target):
                 _, flags, expectations = build_policy(
-                    target, debug="off", packet="off", disable_debug=1)
+                    target, debug="off", packet="off", disable_debug=1,
+                    platform="NRF52_PLATFORM" if target.endswith("_kiss_modem")
+                    else "STM32_PLATFORM")
                 macros = self.macros(flags)
                 self.assertNotIn("MESH_PACKET_LOGGING", macros)
                 self.assertEqual(macros.get("MESH_USB_LOGGING_AVAILABLE"), "0")

@@ -506,6 +506,31 @@ class Stm32PackedReplyPolicyTest(unittest.TestCase):
                 with self.subTest(changes=changes):
                     self.assertTrue(self.pack.install(self.environment(folder, **changes)))
 
+    def test_nrf52_packing_is_qualified_only_for_rak4631_full_companion(self):
+        with tempfile.TemporaryDirectory(prefix='nrf52-packed-policy-') as folder:
+            flags = ['-DNRF52_PLATFORM=1', '-DRAK_4631=1',
+                     '-DMESHCORE_REQUIRES_COMPANION_RADIO_FULL=1',
+                     '-D' + self.pack.NRF52_FLAG + '=1']
+            options = dict(PIOENV='RAK_4631_companion_radio_full', test_mcu='nrf52840',
+                           test_platform='nordicnrf52', BUILD_FLAGS=flags)
+            env = self.environment(folder, **options)
+            self.assertTrue(self.pack.install(env))
+            header = (Path(folder) / 'nrf52-packed-cli' / 'Stm32PackedCliRepliesGenerated.h').read_text()
+            for text in self.pack.NRF52_PROFILE['extra_literals']:
+                name = self.pack.literal_name(text)
+                definition = re.search(r'const uint8_t ' + name + r'\[\] = \{([^}]+)\};', header)
+                self.assertIsNotNone(definition, text)
+                packed = bytes(int(value) for value in definition.group(1).split(','))
+                self.assertEqual(self.pack.CODEC.decode(packed), text.encode('ascii'))
+            for override in (dict(PIOENV='RAK_4631_companion_radio_usb'),
+                             dict(test_mcu='nrf52832'), dict(test_platform='ststm32'),
+                             dict(BUILD_FLAGS=flags[1:]),
+                             dict(BUILD_FLAGS=flags + ['-D' + self.pack.FLAG + '=1']),
+                             dict(SRC_FILTER=['+<../examples/companion_radio>',
+                                              '+<../examples/simple_repeater>'])):
+                with self.subTest(override=override), self.assertRaises(ValueError):
+                    self.pack.install(self.environment(folder, **(options | override)))
+
     def test_middleware_uses_private_copies_and_preserves_existing_compile_options(self):
         relative = 'examples/companion_radio/MyMesh.cpp'
         original = ROOT / relative

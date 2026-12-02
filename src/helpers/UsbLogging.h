@@ -89,8 +89,8 @@ inline size_t nextUsbLoggingIdentityOffset(size_t current_offset,
 
 }  // namespace detail
 
-// Ordinary merged images start enabled. USB/Full Companion starts disabled to
-// protect framed traffic and restores its saved choice after preferences load.
+// nRF52 and Full ESP32 infrastructure start disabled. USB Companion also
+// protects framed traffic until preferences load.
 bool isUsbLoggingEnabled();
 void setUsbLoggingEnabled(bool enabled);
 #if MESH_USB_LOGGING_AVAILABLE && defined(MESH_DUAL_CDC_LOGGING)

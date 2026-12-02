@@ -18,6 +18,9 @@ HARNESS = r'''
 #include <cassert>
 #include <cstring>
 #include <initializer_list>
+struct HardwareSerial {};
+static HardwareSerial Serial;
+#include <helpers/UsbMode.h>
 using namespace mesh::configcap;
 static uint32_t bit(Key key) { return uint32_t(1) << key; }
 static void valid(const Manifest& cap) {

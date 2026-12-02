@@ -404,10 +404,9 @@ configure_effective_build_profile build-firmware >/dev/null
 is_nrf52_sensor_ota_pair_target nrf_sensor \
   || fail "nRF52 sensor was excluded from the required pair policy"
 
-# Ordinary USB-loggable roles compile their historical logging profile into
-# the canonical artifact. LoRa OTA repeaters, KISS, and BLE keep their distinct
-# stream/partition contracts. A standard ESP32 artifact still embeds logging
-# when the same target also has an expanded FULL profile.
+# The ordinary artifact includes the runtime logger for nRF52 node roles.
+# KISS keeps its binary stream. Standard ESP32 also embeds logging when the
+# same target has an expanded FULL profile.
 PIO_ENV_PLATFORM_BY_NAME[wio-e5-mini_repeater]=STM32_PLATFORM
 PIO_ENV_PLATFORM_BY_NAME[RAK_3x72_companion_radio_usb]=STM32_PLATFORM
 PIO_ENV_PLATFORM_BY_NAME[Tiny_Relay_companion_radio_usb]=STM32_PLATFORM
@@ -430,15 +429,13 @@ for constrained_companion in \
   is_logging_size_constrained_target "$constrained_companion" \
     || fail "$constrained_companion enabled oversized verbose mesh diagnostics"
 done
-if uses_merged_standard_usb_logging nrf_repeater_lora_ota_no_external_sensors; then
-  fail "LoRa OTA repeater incorrectly merged USB logging"
-fi
+uses_merged_standard_usb_logging nrf_repeater_lora_ota_no_external_sensors \
+  || fail "nRF52 LoRa OTA repeater omitted merged USB logging"
 if uses_merged_standard_usb_logging nrf_kiss_modem; then
   fail "KISS target incorrectly merged plaintext USB logging"
 fi
-if uses_merged_standard_usb_logging nrf_companion_radio_ble; then
-  fail "BLE Companion incorrectly merged USB logging"
-fi
+uses_merged_standard_usb_logging nrf_companion_radio_ble \
+  || fail "nRF52 BLE Companion omitted merged USB logging"
 uses_merged_standard_usb_logging esp_repeater \
   || fail "standard ESP32 target omitted logging because FULL also exists"
 
@@ -542,11 +539,12 @@ PLATFORMIO_BUILD_FLAGS=""
 MESHDEBUG_OVERRIDE=""
 PACKET_LOGGING_OVERRIDE=""
 DISABLE_DEBUG=0
+NRF52_OTA_SENSOR_PROFILE=""
 apply_merged_standard_usb_logging_profile nrf_sensor
 [[ "$PLATFORMIO_BUILD_FLAGS" == *-DMESH_PACKET_LOGGING=1* ]] \
   || fail "merged profile omitted packet logging"
 [[ "$PLATFORMIO_BUILD_FLAGS" == *-DMESH_DEBUG=1* ]] \
-  || fail "merged profile omitted mesh diagnostics"
+  || fail "merged profile omitted existing mesh diagnostics"
 PLATFORMIO_BUILD_FLAGS=""
 apply_merged_standard_usb_logging_profile wio-e5-mini_repeater
 [[ "$PLATFORMIO_BUILD_FLAGS" == *-DMESH_PACKET_LOGGING=1* ]] \

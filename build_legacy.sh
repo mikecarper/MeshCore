@@ -219,9 +219,8 @@ Environment Variables:
                            A single custom version suffix found in existing OUTPUT_DIR
                            artifacts is carried forward after the new numeric version.
   DISABLE_DEBUG=1: Disables build-time debug logging. Full Companion retains its
-                   runtime-gated diagnostics; canonical XIAO QSPI repeaters and
-                   qualified RAK/Tower sensor-OTA pairs retain runtime-gated USB
-                   packet logging while MESH_DEBUG stays disabled.
+                   runtime-gated diagnostics. Other nRF52 node firmware retains
+                   runtime-gated USB packet logging while MESH_DEBUG stays disabled.
                    If not set, debug flags from variant platformio.ini files are used.
   RESUME_BUILD_OUTPUT=1: Preserves out/ and skips targets whose expected output
                          artifacts already exist. Option 3 resumes by default.
@@ -2769,11 +2768,8 @@ disable_debug_flags() {
   # apparent order in PLATFORMIO_BUILD_FLAGS.
   if [ -n "$env_name" ] && is_companion_radio_full_target "$env_name"; then
     usb_logging_undefs=""
-  elif [ -n "$env_name" ] \
-      && { is_xiao_qspi_canonical_repeater_build "$env_name" \
-           || is_nrf52_paired_runtime_logging_build "$env_name"; }; then
-    # Its combined artifact promises runtime USB packet logging. Keep the
-    # logger linked without retaining optional MESH_DEBUG output.
+  elif [ -n "$env_name" ] && is_nrf52_runtime_logging_build "$env_name"; then
+    # Keep the required packet logger linked without optional MESH_DEBUG output.
     usb_logging_undefs="-UMESH_DEBUG"
   fi
 
@@ -2811,9 +2807,7 @@ apply_debug_overrides() {
   if [ -n "$env_name" ] && is_companion_radio_full_target "$env_name"; then
     preserve_full_companion_logging=1
     preserve_runtime_packet_logging=1
-  elif [ -n "$env_name" ] \
-      && { is_xiao_qspi_canonical_repeater_build "$env_name" \
-           || is_nrf52_paired_runtime_logging_build "$env_name"; }; then
+  elif [ -n "$env_name" ] && is_nrf52_runtime_logging_build "$env_name"; then
     preserve_runtime_packet_logging=1
   fi
 
@@ -2846,35 +2840,18 @@ apply_debug_overrides() {
   esac
 }
 
-is_nrf52_paired_runtime_logging_build() {
-  local env_name=$1
+is_usb_logging_node_role() {
+  case "${1,,}" in
+    *companion*|*comp_radio*|*repeater*|*repeatr*|*room_server*|*room_svr*|\
+    *sensor*|*terminal_chat*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
-  # Required sensor pairs normalize normal nodes onto historical OTA aliases.
-  # Those aliases must not silently discard the ordinary USB logger. Qualify
-  # these exact canonical board/role recipes first; do not broaden the old
-  # size-limited OTA or specialized transport policy for unrelated targets.
-  [ "${PIO_ENV_PLATFORM_BY_NAME[$env_name]:-}" = "NRF52_PLATFORM" ] || return 1
-  case "${NRF52_OTA_SENSOR_PROFILE:-}" in
-    full|reduced) ;;
-    *) return 1 ;;
-  esac
-  case "${env_name,,}" in
-    rak_3401_repeater|rak_3401_room_server|rak_3401_sensor|\
-    rak_3401_repeater_lora_ota_no_external_sensors|\
-    rak_3401_room_server_lora_ota_no_external_sensors|\
-    rak_3401_sensor_lora_ota_no_external_sensors|\
-    rak_3401_repeater_unified_lora_ota|\
-    rak_4631_repeater|rak_4631_room_server|rak_4631_sensor|\
-    rak_4631_repeater_lora_ota_no_external_sensors|\
-    rak_4631_room_server_lora_ota_no_external_sensors|\
-    rak_4631_sensor_lora_ota_no_external_sensors|\
-    rak_4631_repeater_unified_lora_ota|\
-    heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors|\
-    heltec_tower_v2_room_server|\
-    heltec_tower_v2_room_server_lora_ota_no_external_sensors)
-      return 0 ;;
-    *) return 1 ;;
-  esac
+is_nrf52_runtime_logging_build() {
+  [ "${PIO_ENV_PLATFORM_BY_NAME[$1]:-}" = "NRF52_PLATFORM" ] \
+    && is_usb_logging_node_role "$1" \
+    && ! is_kiss_modem_target "$1"
 }
 
 uses_merged_standard_usb_logging() {
@@ -2890,7 +2867,9 @@ uses_merged_standard_usb_logging() {
       ;;
   esac
 
-  is_nrf52_paired_runtime_logging_build "$env_name" && return 0
+  # Full Companion sets up its own packet and debug logger.
+  is_companion_radio_full_target "$env_name" && return 1
+  is_nrf52_runtime_logging_build "$env_name" && return 0
 
   # These profiles either own Serial for framed traffic, deliberately trade
   # logging for OTA space, or provide their own logging contract. Keep those
@@ -2898,20 +2877,11 @@ uses_merged_standard_usb_logging() {
   if is_kiss_modem_target "$env_name" \
       || is_bluetooth_target "$env_name" \
       || is_lora_ota_only_target "$env_name" \
-      || is_mqtt_bridge_target "$env_name" \
-      || is_companion_radio_full_target "$env_name"; then
+      || is_mqtt_bridge_target "$env_name"; then
     return 1
   fi
 
-  case "${env_name,,}" in
-    *companion*|*comp_radio*|*repeater*|*repeatr*|*room_server*|*room_svr*|\
-    *sensor*|*terminal_chat*)
-      return 0
-      ;;
-    *)
-      return 1
-      ;;
-  esac
+  is_usb_logging_node_role "$env_name"
 }
 
 apply_merged_standard_usb_logging_profile() {
@@ -2922,19 +2892,22 @@ apply_merged_standard_usb_logging_profile() {
   # Canonical combined recipes include packet logging in the immutable
   # artifact. The saved usb.logging switch controls its live stream.
   local preserve_runtime_packet_logging=0
-  if is_xiao_qspi_canonical_repeater_build "$env_name" \
-      || is_nrf52_paired_runtime_logging_build "$env_name"; then
+  if is_nrf52_runtime_logging_build "$env_name"; then
     preserve_runtime_packet_logging=1
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_PACKET_LOGGING=1 -DMESH_USB_LOGGING_MERGED=1"
   fi
-  if is_nrf52_paired_runtime_logging_build "$env_name" \
-      && [ "${MESHDEBUG_OVERRIDE,,}" != "on" ]; then
-    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG"
+  local packet_only=0
+  if is_nrf52_runtime_logging_build "$env_name" \
+      && { is_lora_ota_only_target "$env_name" || is_bluetooth_target "$env_name" \
+           || [ "${NRF52_OTA_SENSOR_PROFILE:-}" = "full" ] \
+           || [ "${NRF52_OTA_SENSOR_PROFILE:-}" = "reduced" ]; }; then
+    packet_only=1
+    if [ "${MESHDEBUG_OVERRIDE,,}" != "on" ]; then
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG"
+    fi
   fi
 
-  # Explicit diagnostic overrides retain their documented meaning. Canonical
-  # builds otherwise compile packet/debug output into the ordinary artifact;
-  # get/set usb.logging controls the live Serial stream at runtime.
+  # Debug stays separately configurable in the build and at runtime.
   if [ "${DISABLE_DEBUG:-0}" = "1" ]; then
     return 0
   fi
@@ -2944,8 +2917,7 @@ apply_merged_standard_usb_logging_profile() {
   fi
   if [ "${MESHDEBUG_OVERRIDE,,}" != "off" ] \
       && ! is_logging_size_constrained_target "$env_name" \
-      && { ! is_nrf52_paired_runtime_logging_build "$env_name" \
-           || [ "${MESHDEBUG_OVERRIDE,,}" = "on" ]; }; then
+      && { [ "$packet_only" -eq 0 ] || [ "${MESHDEBUG_OVERRIDE,,}" = "on" ]; }; then
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_DEBUG=1"
   fi
 }
@@ -2956,7 +2928,8 @@ disable_usb_logging_for_mqtt() {
   # Full Companion always compiles diagnostics behind a saved runtime gate.
   # ESP32 uses one TTY and switches it into an input-capable logging terminal,
   # so plaintext cannot mix with framed traffic. nRF52 retains dedicated CDC 1.
-  if is_companion_radio_full_target "$env_name"; then
+  if is_companion_radio_full_target "$env_name" \
+      || is_nrf52_runtime_logging_build "$env_name"; then
     return 0
   fi
 
@@ -3588,13 +3561,12 @@ declare_full_logging_application_contract() {
     record_application_expectation "bootloader.embedded" "BL embedded ${MESHCORE_NRF52_EMBED_BOOTLOADER}"
   fi
   if requires_full_usb_packet_logging "$env_name" \
-      || is_xiao_qspi_canonical_repeater_build "$env_name" \
-      || is_nrf52_paired_runtime_logging_build "$env_name"; then
+      || is_nrf52_runtime_logging_build "$env_name"; then
     # Inspect the packaged application, not an ELF debug/symbol string. The
     # settings alone can exist in debug-only builds with packet logging absent.
     record_application_expectation "logging.usb.packets" \
       "%s: %s, len=%d (type=%d, route=%s, payload_len=%d)"
-    if is_companion_radio_full_target "$env_name"; then
+    if is_companion_build "$env_name"; then
       record_application_expectation "logging.usb.control" "get usb.logging"
     else
       record_application_expectation "logging.usb.control" \

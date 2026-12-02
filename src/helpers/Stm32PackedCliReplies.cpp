@@ -1,9 +1,9 @@
-// This implementation is selected only by the reviewed STM32 Companion hook.
+// This implementation is selected only by reviewed Companion recipes.
 // Generated literals remain separate arrays so unused replies can be collected.
 #define MESH_STM32_PACKED_CLI_IMPLEMENTATION 1
 #include "Stm32PackedCliReplies.h"
 
-#if defined(STM32_PLATFORM) && defined(MESH_STM32_COMPANION_CLI_PACKING) && MESH_STM32_COMPANION_CLI_PACKING
+#if defined(MESH_PACKED_CLI_REPLIES_ENABLED)
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>

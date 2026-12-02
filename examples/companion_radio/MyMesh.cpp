@@ -3443,10 +3443,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.cad_scan_timeout_ms = 0;
   _prefs.cad_retry_delay_ms = 0;
   _prefs.cad_max_duration_ms = 0;
-#if defined(ENABLE_USB_INTERFACE)
-  // Keep a USB Companion's primary stream exclusively framed on a fresh
-  // install. nRF52 Full can add a diagnostics port; ESP32 and other single-TTY
-  // builds switch the primary stream into the text terminal before logs.
+#if defined(ENABLE_USB_INTERFACE) || defined(NRF52_PLATFORM)
+  // USB Companion protects its primary framed stream. nRF52 also keeps
+  // logging off initially on BLE-only builds to allow device sleep.
   _prefs.usb_logging_enabled = 0;
 #else
   _prefs.usb_logging_enabled = 1;

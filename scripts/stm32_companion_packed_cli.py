@@ -1,4 +1,4 @@
-"""Pack immutable CLI literals in four reviewed small STM32 Companions.
+"""Pack immutable CLI literals in reviewed space-constrained Companions.
 
 Only private build copies change. Commands, text selection, format arguments,
 reply bytes and capacities remain intact. Reviewed source/output hashes and
@@ -14,6 +14,7 @@ SCRIPT_DIR = (Path(__file__).resolve().parent if '__file__' in globals()
               else Path('scripts').resolve())
 ROOT = SCRIPT_DIR.parent
 FLAG = 'MESH_STM32_COMPANION_CLI_PACKING'
+NRF52_FLAG = 'MESH_NRF52_COMPANION_CLI_PACKING'
 TARGETS = {
     'RAK_3x72_companion_radio_usb': 'stm32wle5ccu',
     'wio-e5-mini_companion_radio_usb': 'stm32wle5jc',
@@ -33,6 +34,8 @@ CODEC_MODULE = _load('mesh_stm32_output_bpe', SCRIPT_DIR / 'cli_output_bpe.py')
 MANIFEST = json.loads((SCRIPT_DIR / 'stm32_companion_packed_cli.json').read_text(encoding='utf-8'))
 SOURCES = MANIFEST['sources']
 TRAINING_TEXTS = tuple(MANIFEST['training'])
+NRF52_PROFILE = MANIFEST['nrf52']
+NRF52_TEXTS = TRAINING_TEXTS + tuple(NRF52_PROFILE['extra_literals'])
 CODEC = CODEC_MODULE.BytePairCodec(MANIFEST['pairs'])
 if CODEC.max_depth != MANIFEST['max_depth'] or CODEC.max_depth > 6:
     raise ValueError('unreviewed CLI dictionary depth')
@@ -235,8 +238,9 @@ def literal_name(text):
     return 'literal_' + hashlib.sha256(text.encode('ascii')).hexdigest()[:16]
 
 
-def _raw_patched_source(source):
-    records = source_records(source)
+def _raw_patched_source(source, records=None):
+    if records is None:
+        records = source_records(source)
     occupied = len(source) + 1
     for record in reversed(records):
         if record['end'] > occupied:
@@ -250,33 +254,36 @@ def _raw_patched_source(source):
     return '#include <helpers/Stm32PackedCliReplies.h>\n' + source
 
 
-def patched_source(relative, source):
+def patched_source(relative, source, *, nrf52=False):
     source = source.replace('\r\n', '\n')
     expected = SOURCES.get(relative)
     if not expected or digest(source) != expected['input_sha']:
         raise ValueError('unreviewed packed CLI source: ' + relative)
-    records = source_records(source)
+    if nrf52:
+        expected = {**expected, **NRF52_PROFILE['sources'].get(relative, {})}
+    records = source_records(source, NRF52_TEXTS if nrf52 else TRAINING_TEXTS)
     counts = {name: sum(record['function'] == name for record in records) for name in FUNCTIONS}
     if len(records) != expected['call_count'] or counts != expected['function_counts']:
         raise ValueError('unreviewed packed CLI call counts: ' + relative)
-    result = _raw_patched_source(source)
+    result = _raw_patched_source(source, records)
     if digest(result) != expected['output_sha']:
         raise ValueError('unreviewed packed CLI output: ' + relative)
     return result
 
 
-def generated_header():
+def generated_header(*, nrf52=False):
     arrays = {}
     formats = []
     for relative in SOURCES:
         source = (ROOT / relative).read_text(encoding='utf-8')
-        patched_source(relative, source)
-        for record in source_records(source):
+        patched_source(relative, source, nrf52=nrf52)
+        for record in source_records(source, NRF52_TEXTS if nrf52 else TRAINING_TEXTS):
             for text in record['texts']:
                 arrays[literal_name(text)] = text
                 if record['function'] in ('sprintf', 'snprintf', 'appendReply'):
                     formats.append(len(text))
-    if len(arrays) != MANIFEST['array_count'] or max(formats) + 1 != MANIFEST['format_capacity']:
+    profile = NRF52_PROFILE if nrf52 else MANIFEST
+    if len(arrays) != profile['array_count'] or max(formats) + 1 != MANIFEST['format_capacity']:
         raise ValueError('unreviewed CLI array/format limits')
     declarations = '\n'.join('extern const uint8_t ' + name + '[];' for name in sorted(arrays))
     definitions = '\n'.join('const uint8_t ' + name + '[] = {' + ','.join(str(byte) for byte in CODEC.encode(text)) + '};'
@@ -295,28 +302,38 @@ def generated_implementation():
 def install(build_env):
     role = _load('mesh_stm32_packed_role', SCRIPT_DIR / 'nrf52_flash_trim.py')
     flags = role.flag_defines(build_env.get('BUILD_FLAGS', ()), build_env.get('CPPDEFINES', ()))
-    if not role._enabled(flags.get(FLAG)):
+    stm32 = role._enabled(flags.get(FLAG))
+    nrf52 = role._enabled(flags.get(NRF52_FLAG))
+    if not stm32 and not nrf52:
         return False
-    expected_mcu = TARGETS.get(build_env.get('PIOENV'))
+    target = build_env.get('PIOENV')
+    platform = build_env.PioPlatform().name
+    mcu = str(build_env.BoardConfig().get('build.mcu', '')).lower()
+    if nrf52:
+        qualified = (not stm32 and platform == 'nordicnrf52' and mcu == 'nrf52840'
+                     and target == 'RAK_4631_companion_radio_full'
+                     and all(role._enabled(flags.get(name)) for name in
+                             ('NRF52_PLATFORM', 'RAK_4631', 'MESHCORE_REQUIRES_COMPANION_RADIO_FULL')))
+    else:
+        qualified = (platform == 'ststm32' and mcu == TARGETS.get(target)
+                     and all(role._enabled(flags.get(name)) for name in
+                             ('STM32_PLATFORM', 'STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC',
+                              'MESH_CLI_SHARE_REPLY_COPIES')))
     sources = build_env.get('SRC_FILTER')
     if sources is None:
         sources = build_env.GetProjectOption('build_src_filter', '')
     companion = ('../examples/companion_radio/main.cpp', role.COMPANION_SOURCES[0])
-    if (not expected_mcu or build_env.PioPlatform().name != 'ststm32'
-            or str(build_env.BoardConfig().get('build.mcu', '')).lower() != expected_mcu
-            or not role._enabled(flags.get('STM32_PLATFORM'))
-            or not role._enabled(flags.get('STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC'))
-            or not role._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES'))
+    if (not qualified
             or not all(role.source_selected(sources, source) for source in companion)
             or any(role.source_selected(sources, source) for source in role.ROLE_SOURCES + role.COMPANION_SOURCES[1:])):
-        raise ValueError('packed CLI replies require an exact reviewed STM32 Companion')
+        raise ValueError('packed CLI replies require an exact reviewed Companion recipe')
     root = Path(build_env.subst('$PROJECT_DIR')).resolve()
     if root != ROOT.resolve():
         raise ValueError('packed CLI sources must come from the qualified project')
-    directory = Path(build_env.subst('$BUILD_DIR')) / 'stm32-packed-cli'
+    directory = Path(build_env.subst('$BUILD_DIR')) / ('nrf52-packed-cli' if nrf52 else 'stm32-packed-cli')
     directory.mkdir(parents=True, exist_ok=True)
     header = directory / 'Stm32PackedCliRepliesGenerated.h'
-    content = generated_header()
+    content = generated_header(nrf52=nrf52)
     if not header.exists() or header.read_text(encoding='utf-8') != content:
         header.write_text(content, encoding='utf-8')
     build_env.Append(CPPPATH=[str(directory)])
@@ -329,7 +346,7 @@ def install(build_env):
             return node
         if relative not in SOURCES:
             return node
-        content = patched_source(relative, original.read_text(encoding='utf-8'))
+        content = patched_source(relative, original.read_text(encoding='utf-8'), nrf52=nrf52)
         destination = directory / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         if not destination.exists() or destination.read_text(encoding='utf-8') != content:
@@ -340,7 +357,7 @@ def install(build_env):
 
     for name in ('MyMesh.cpp', 'RadioProfileCLI.cpp', 'CommonRadioPrefs.cpp'):
         build_env.AddBuildMiddleware(replace, '*' + name)
-    print('STM32 Companion CLI: reviewed byte-identical packed literals')
+    print(('nRF52' if nrf52 else 'STM32') + ' Companion CLI: reviewed byte-identical packed literals')
     return True
 
 

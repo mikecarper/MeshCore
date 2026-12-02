@@ -1175,9 +1175,8 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   // contain its appended byte, so they safely inherit the enabled default.
   _prefs->system_watchdog_enabled = 1;
   memset(_prefs->extra_sf, 0, sizeof(_prefs->extra_sf));
-#if defined(ESP32_PLATFORM) && defined(MESHCORE_EXPANDED_PARTITION_PROFILE)
-  // Full carries diagnostics as an optional runtime service. Merely adding
-  // that capability must not hold an otherwise idle battery node awake.
+#if defined(NRF52_PLATFORM) || (defined(ESP32_PLATFORM) && defined(MESHCORE_EXPANDED_PARTITION_PROFILE))
+  // Keep the optional logger from holding an idle battery node awake.
   // A saved logging preference below still takes precedence.
   _prefs->usb_logging_enabled = 0;
 #else

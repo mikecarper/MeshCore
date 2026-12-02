@@ -153,7 +153,7 @@ class XiaoCanonicalLoggingTest(unittest.TestCase):
                     self.assertEqual(macros.get("MESH_DEBUG"), "1")
                 self.assert_logger_contract(expectations)
 
-    def test_noncanonical_images_still_honor_explicit_logging_off(self):
+    def test_other_nrf52_node_images_keep_the_runtime_logger(self):
         cases = (
             (TARGETS[0], {"infix": "custom"}),
             (TARGETS[0], {"qspi": False}),
@@ -169,10 +169,9 @@ class XiaoCanonicalLoggingTest(unittest.TestCase):
                         **options,
                     )
                     macros = self.macros(flags)
-                    self.assertNotIn("MESH_PACKET_LOGGING", macros)
-                    self.assertEqual(macros.get("MESH_USB_LOGGING_AVAILABLE"), "0")
-                    self.assertFalse(any(item.startswith("logging.usb.")
-                                         for item in expectations))
+                    self.assertEqual(macros.get("MESH_PACKET_LOGGING"), "1")
+                    self.assertEqual(macros.get("MESH_USB_LOGGING_AVAILABLE"), "1")
+                    self.assert_logger_contract(expectations)
 
 
 if __name__ == "__main__":

@@ -44,8 +44,9 @@ def run_cpp(source, defines=()):
 class FullSleepTest(unittest.TestCase):
     def test_full_optional_logging_starts_off_and_saved_intent_wins(self):
         cli = (ROOT / "src/helpers/CommonCLI.cpp").read_text()
-        start = cli.index("#if defined(ESP32_PLATFORM) && defined(MESHCORE_EXPANDED_PARTITION_PROFILE)",
-                          cli.index("void CommonCLI::loadPrefs("))
+        load_prefs = cli.index("void CommonCLI::loadPrefs(")
+        logging_default = cli.index("  _prefs->usb_logging_enabled = 0;", load_prefs)
+        start = cli.rindex("#if", load_prefs, logging_default)
         default = cli[start:cli.index("  _prefs->usb_debug_enabled", start)]
         logger = (ROOT / "src/helpers/UsbLogging.cpp").read_text()
         start = logger.index("#if defined(ENABLE_USB_INTERFACE)", logger.index("namespace mesh {"))
@@ -81,6 +82,7 @@ int main() {
 '''.replace("@EARLY@", early).replace("@DEFAULT@", default).replace("@PERSISTED@", persisted)
         for flags in (("ESP32_PLATFORM", "MESHCORE_EXPANDED_PARTITION_PROFILE", "EXPECTED_DEFAULT=0"),
                       ("ESP32_PLATFORM", "EXPECTED_DEFAULT=1"),
+                      ("NRF52_PLATFORM", "EXPECTED_DEFAULT=0"),
                       ("MESHCORE_EXPANDED_PARTITION_PROFILE", "EXPECTED_DEFAULT=1")):
             with self.subTest(flags=flags):
                 result = run_cpp(source, flags)
@@ -99,6 +101,7 @@ int main() {
         end = main.index("#if defined(ESP32) && defined(WIFI_SSID)", start)
         branch = main[start:end]
         source = r'''
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <helpers/UsbHostSleepPolicy.h>
@@ -127,8 +130,11 @@ int esp_bluedroid_get_status() { return bt_host_active ? 2 : 0; }
 int esp_wifi_get_mode(wifi_mode_t* mode) { *mode = sdk_mode; return sdk_result; }
 #include <helpers/esp32/LightSleepPolicy.h>
 #include <helpers/esp32/ProfileIdleSleep.h>
-int esp_sleep_enable_timer_wakeup(uint64_t us) { assert(us == 10000); return ESP_OK; }
-int esp_light_sleep_start() { ++sleeps; return ESP_OK; }
+namespace mesh { namespace power {
+constexpr uint16_t companionIdlePollMs = 8;
+uint16_t idlePollMillis() { return companionIdlePollMs; }
+} }
+using std::min;
 int pdMS_TO_TICKS(int ms) { return ms; }
 void vTaskDelay(int) { ++yields; }
 void delay(int) { ++yields; }
@@ -139,7 +145,11 @@ struct Board {
   @USB_HELD@
   bool isOTAUpdateRunning() const { return ota; }
   bool isRadioTestActive() const { return test; }
-  void sleepUntilMicroseconds(uint32_t) { ++sleeps; }
+  bool sleepUntilMicroseconds(uint32_t deadline) {
+    assert(deadline == micros() + 8000U);
+    ++sleeps;
+    return true;
+  }
 } board;
 struct Prefs { bool powersaving_enabled = true; } prefs;
 struct TestRadio : mesh::Radio {
@@ -159,6 +169,7 @@ struct Mesh {
   bool canIdleDualRadio() const { return !dual; }
   bool getDualRadioIdleDelay(uint32_t& out) const { out = 0; return false; }
   bool getNextNoiseFloorWakeDelay(uint32_t&) const { return false; }
+  uint32_t limitIdlePollMillis(uint32_t max_ms) const { return max_ms; }
   mesh::Radio* getProfileRadio() { return &timing_radio; }
 } the_mesh;
 struct Interfaces { bool pending = false; bool hasPendingIO() const { return pending; } } interface_manager;

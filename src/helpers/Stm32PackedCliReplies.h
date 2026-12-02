@@ -1,6 +1,8 @@
 #pragma once
 
-#if defined(STM32_PLATFORM) && defined(MESH_STM32_COMPANION_CLI_PACKING) && MESH_STM32_COMPANION_CLI_PACKING
+#if (defined(STM32_PLATFORM) && defined(MESH_STM32_COMPANION_CLI_PACKING) && MESH_STM32_COMPANION_CLI_PACKING) \
+    || (defined(NRF52_PLATFORM) && defined(MESH_NRF52_COMPANION_CLI_PACKING) && MESH_NRF52_COMPANION_CLI_PACKING)
+#define MESH_PACKED_CLI_REPLIES_ENABLED 1
 #include <stddef.h>
 #include <stdint.h>
 #include <Stm32PackedCliRepliesGenerated.h>

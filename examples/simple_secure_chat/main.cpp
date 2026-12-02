@@ -320,7 +320,9 @@ public:
     strcpy(_prefs.node_name, "NONAME");
     _prefs.freq = LORA_FREQ;
     _prefs.tx_power_dbm = LORA_TX_POWER;
+#if !defined(NRF52_PLATFORM)
     _prefs.usb_logging_enabled = 1;
+#endif
 
     command[0] = 0;
     curr_recipient = NULL;

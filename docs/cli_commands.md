@@ -1767,15 +1767,13 @@ Size-constrained `MESH_PACKET_LOGGING_COMPACT` images instead use `R<hex>` and
 `T<hex>` records; that compact stream is not the full ASCII RAW/summary format
 expected by ordinary USB-to-MQTT parsers.
 
-Ordinary non-OTA artifacts compile packet logging into the canonical image and
-control its live USB output at runtime; no separate `-logging-` artifact is
-emitted. Canonical RAK3401/RAK4631 repeater, room and sensor OTA pairs, plus
-Tower SD repeater and Tower room pairs, also retain packet logging in both
-Full-sensor and Reduced-sensor artifacts. Verbose debug stays off by default;
-`get/set usb.logging` controls packet output. Their capability manifests must
-verify both `logging.usb.packets` and `logging.usb.control` in the packaged
-application. Specialized storage/transport aliases and other space-constrained
-OTA-only targets retain their target-specific logging policy.
+Ordinary non-OTA artifacts include runtime USB packet logging in the
+canonical image. All nRF52 node release images also include it, including BLE
+Companions and both Full-sensor and Reduced-sensor OTA images. On nRF52, it
+starts off on a fresh install, and upgrades reuse the saved setting.
+`get/set usb.logging` controls packet output. The nRF52 release build verifies
+both `logging.usb.packets` and `logging.usb.control` in the packaged
+application. Verbose USB debug defaults off.
 
 For other roles, use the separately named `-ota-` artifact when required. A
 `-full-usb-wifi-ota-` artifact combines USB packet logging, direct WiFi MQTT,
@@ -1959,10 +1957,10 @@ RX/TX summaries require only the master switch. `get usb.debug` reports saved
 intent even when the master is off. Turning `usb.logging` off does not erase
 that intent; turning it back on restores debug output if `usb.debug` is on.
 
-CommonCLI roles save these settings in `/com_prefs`; their fresh USB logging
-default is on. Full Companion and ordinary USB Companion start with the
-master off on a fresh installation so diagnostics cannot corrupt framed
-traffic. Verbose USB debug defaults to off for every role, including when
+CommonCLI roles save these settings in `/com_prefs`. The master starts off on
+fresh nRF52 installations, ESP32 Full infrastructure, Full Companion, and
+ordinary USB Companion. Other CommonCLI images default to on.
+Verbose USB debug defaults to off for every role, including when
 loading older preferences without a debug field. Updates retain an existing
 saved `usb.logging` choice. Older binaries without the new `usb.debug`
 command retain their previous behavior until upgraded.

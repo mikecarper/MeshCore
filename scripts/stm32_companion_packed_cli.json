@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "b700a7c2af282bd917e760db9d7a2d7ed7df9d69194788aca84f12624fb40e2f",
-      "output_sha": "1d8075ecbbc385d3b7d056f8c4328d863b334e210e8919ae1ba4725dc6f617fb",
+      "input_sha": "7b6d88304229ffef47eb7a2c0617735dc371e28590d15d4e3f650149685510ec",
+      "output_sha": "e6eceaaca6db35d32c2d95aa8f7fbb6d7210971b0a26dfd2604f1f47e38e9499",
       "call_count": 112,
       "function_counts": {
         "strcpy": 8,
@@ -705,5 +705,78 @@
         "appendReply": 0
       }
     }
+  },
+  "nrf52": {
+    "extra_literals": [
+      "; RXPS effective level %u, preamble %u (saved minimum %u)",
+      "; radio2.cross %s -> off if retuned",
+      "> %s late=%lu idle=%luus busy=%luus over=%luus rx_hold=%lu tx_hold=%lu",
+      "> %s,level=%u,preamble=%u,rx=%lu,sleep=%lu%s",
+      "> %s; RX=%lu,%lu TX=%lu,%lu late=%lu,%lu switches=%lu errors=%lu max=%luus preamble=%u,%u",
+      "> factory address (invalid saved address ignored)",
+      "> host late=%lu,%lu idle=%lu,%lu busy=%lu,%lu over=%lu,%lu svc=%luus",
+      "> ota.direct.cap guarded_cli=1 guarded_radio=1 guarded_wifi=0 guarded_ble=1",
+      "ERR OTA settings save failed; settings unchanged",
+      "ERR ota.direct requires an available local OTA transport",
+      "ERR ota.direct.radio requires a temporary MeshCore RXTX profile",
+      "ERR ota.direct.radio requires an idle session",
+      "ERR use set ota.direct.radio radio|radio2",
+      "Error: Bluetooth TX power could not be saved",
+      "Error: use auto or a supported Bluetooth TX step (%d..%d dBm)",
+      "File system erased; Error: MT settings erase failed",
+      "OK - Bluetooth address saved as %s; it will rotate on the first boot after a connection",
+      "OK - Bluetooth address saved as %s; reboot and re-pair",
+      "OK - Bluetooth address will randomize every boot; reboot and pair each time",
+      "OK - Bluetooth stealth %s saved; MAC policy unchanged; reboot to apply",
+      "OK - USB logging %s (saved); reboot required to change USB interfaces",
+      "OK - USB logging %s (saved); rebooting to change USB interfaces",
+      "OK - automatic radio2 permitted in 2s",
+      "OK - factory Bluetooth address restored; reboot and re-pair",
+      "OK - normal radio restore scheduled",
+      "OK - saved; restart Bluetooth or reboot to apply",
+      "TempRadio active: %.3f,%.2f,%u,%u %lus left",
+      "TempRadio pending: %.3f,%.2f,%u,%u",
+      "USB logging changed for this boot; save failed",
+      "display.touch %s (off after reboot)",
+      "fleet send <channel> [all|key|region:name|home:name|gps:lat,lon:km[;target...]] <command>",
+      "fleet targets+command exceed two packets; use fewer targets",
+      "last_flash_us=%lu last_calculation_us=%lu",
+      "paths=16 secrets=16 miss=%s ram_hits=%lu flash_hits=%lu calculations=%lu save_skips=%lu",
+      "radio acknowledgement pending",
+      "radio2 change/lease/schedule pending",
+      "radio2.cross [auto|on|off]",
+      "set bluetooth.mac <address|random|random-every-boot|random-after-connect|default>",
+      "set usb.logging <on|off|stream> [reboot]",
+      "targets: all|8/12/64-hex keys|region names|home:name|gps:lat,lon:km; semicolon-separated",
+      "tx.reply auto|radio|radio2|both|off [force for radio2/both]",
+      "use get radio2.health [radio|radio2]",
+      "use get/set radio.fast[.control] value",
+      "use set radio2.trace on|off"
+    ],
+    "sources": {
+      "examples/companion_radio/MyMesh.cpp": {
+        "output_sha": "9a2d207778b64b573e506d8029c94083aa2167238d20860699ce7a2f268f2678",
+        "call_count": 148,
+        "function_counts": {
+          "strcpy": 8,
+          "sprintf": 1,
+          "snprintf": 90,
+          "formatError": 49,
+          "appendReply": 0
+        }
+      },
+      "src/helpers/RadioProfileCLI.cpp": {
+        "output_sha": "2fb26616a27be22c8afc83ef9c52b37537e6fa4bc51ca5914b7afff81742a410",
+        "call_count": 78,
+        "function_counts": {
+          "strcpy": 0,
+          "sprintf": 0,
+          "snprintf": 37,
+          "formatError": 27,
+          "appendReply": 14
+        }
+      }
+    },
+    "array_count": 251
   }
 }
