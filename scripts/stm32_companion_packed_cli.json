@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "969efacf66c6c09fad859e79031fcb4e8c74dc0e233d9cf33ed2302f3e234b7a",
-      "output_sha": "174543d2b7fb6fc6bbeeb676b812a68089987cbb9af2157ff7792bf9d3ac7329",
+      "input_sha": "038cc71ac8387747a892de402b9764ce48c9adea919ec2b330a1a461a472f413",
+      "output_sha": "817c57a4daae6072d2db1bea72a74052fbdafbd88fc38deb9f1fd4ad9918bfb0",
       "call_count": 112,
       "function_counts": {
         "strcpy": 8,
