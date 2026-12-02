@@ -443,4 +443,17 @@ apply_firmware_profile_overrides
 [[ "$PLATFORMIO_BUILD_FLAGS" == *-DDEFAULT_POWERSAVING_ENABLED=1* ]] || fail "device power saving disabled"
 [[ "$PLATFORMIO_BUILD_FLAGS" == *-DDEFAULT_RXPS_ENABLED=1* ]] || fail "RX power saving disabled"
 
+# Continuous LoRa RX lets RX Quiet arm on an original V4 fresh install.
+for env in heltec_v4_repeater_observer_mqtt heltec_v4_tft_room_server heltec_v4_2_v4_3_companion_radio_full_femon; do
+  PLATFORMIO_BUILD_FLAGS=""
+  apply_firmware_profile_overrides "$env"
+  [[ "$PLATFORMIO_BUILD_FLAGS" == *-DDEFAULT_RXPS_ENABLED=0* ]] || fail "$env defaults to RX duty cycling"
+  [[ "$PLATFORMIO_BUILD_FLAGS" == *-DRXPS_FIXED_ENABLED=0* ]] || fail "$env Companion defaults to RX duty cycling"
+done
+
+PLATFORMIO_BUILD_FLAGS=""
+apply_firmware_profile_overrides heltec_v4_r8_repeater_observer_mqtt
+[[ "$PLATFORMIO_BUILD_FLAGS" == *-DDEFAULT_RXPS_ENABLED=1* ]] || fail "V4 R8 infrastructure RXPS default changed"
+[[ "$PLATFORMIO_BUILD_FLAGS" == *-DRXPS_FIXED_ENABLED=1* ]] || fail "V4 R8 Companion RXPS default changed"
+
 echo "test_full_infrastructure_selection: OK"

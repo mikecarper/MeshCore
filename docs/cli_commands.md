@@ -2994,7 +2994,9 @@ set radio.rxquiet off
 Available on ESP32 Repeater, Room Server, Sensor, and Companion builds that
 include `MESH_ESP32_RX_QUIET_WINDOW`. The setting is saved across reboots.
 It defaults to `on` on the original Heltec V4 and `off` on V4 R8 and other ESP32
-boards. Boards without a usable radio interrupt report `ready=0` and reject
+boards. Fresh Cascade installs on the original V4 start with LoRa RXPS off so
+RX Quiet can arm. An upgrade keeps the saved `radio.rxps` setting.
+Boards without a usable radio interrupt report `ready=0` and reject
 `on`. While continuous receive is active, the firmware watches for a
 LoRa preamble and briefly holds other work on both CPU cores until the packet
 finishes, or for at most 700 ms. It does not run during LoRa receive power
