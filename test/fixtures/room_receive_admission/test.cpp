@@ -100,6 +100,7 @@ struct BaseChatMesh {
   void sendAckTo(const ContactInfo&, const uint8_t* bytes, size_t length = 4) {
     ++direct_acks; ack.assign(bytes, bytes + length);
   }
+  void rememberDirectTextAck(const mesh::Packet&, const ContactInfo&, const uint8_t*) {}
   bool sendFloodScoped(const ContactInfo&, mesh::Packet*, unsigned long = 0) { return true; }
   bool sendDirect(mesh::Packet*, const uint8_t*, uint8_t, unsigned long = 0) { return true; }
   void onPeerDataRecv(mesh::Packet*, uint8_t, int, const uint8_t*, uint8_t*, size_t);

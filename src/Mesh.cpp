@@ -1247,6 +1247,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
         uint32_t ack_crc;
         memcpy(&ack_crc, pkt->payload, sizeof(ack_crc));
         onAckRecv(pkt, ack_crc);
+        if (pkt->isMarkedDoNotRetransmit()) return ACTION_RELEASE;
       } else {
         MESH_DEBUG_PRINTLN("%s Mesh::onRecvPacket(): incomplete early ACK packet", getLogDateTime());
         return ACTION_RELEASE;
@@ -1276,10 +1277,9 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
         if (pkt->getPayloadType() == PAYLOAD_TYPE_MULTIPART) {
           return forwardMultipartDirect(pkt, d);
         } else if (pkt->getPayloadType() == PAYLOAD_TYPE_ACK) {
-          if (!_tables->wasSeen(pkt)) {  // don't retransmit!
-            _tables->markSeen(pkt);
+          if (!_tables->wasSeen(pkt)) {
             removePathPrefix(pkt, 1);
-            routeDirectRecvAcks(pkt, d);
+            if (routeDirectRecvAcks(pkt, d)) _tables->markSeen(pkt);
           }
           return ACTION_RELEASE;
         }
@@ -1401,6 +1401,9 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           }
         }
         action = routeRecvPacket(pkt);
+      } else if (pkt->isRouteDirect() && pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG
+                 && self_id.isHashMatch(&dest_hash)) {
+        onDuplicateDirectText(*pkt);
       }
       break;
     }
@@ -1687,7 +1690,6 @@ DispatcherAction Mesh::forwardMultipartDirect(Packet* pkt, uint32_t delay_millis
 
   if (type == PAYLOAD_TYPE_ACK && pkt->payload_len >= 5) {    // a multipart ACK
     if (!_tables->wasSeen(pkt)) {   // don't retransmit this multipart transmission!
-      _tables->markSeen(pkt);
       Packet tmp;
       tmp.header = pkt->header;
       tmp.tx_radio = pkt->tx_radio;
@@ -1695,14 +1697,20 @@ DispatcherAction Mesh::forwardMultipartDirect(Packet* pkt, uint32_t delay_millis
       tmp.payload_len = pkt->payload_len - 1;
       memcpy(tmp.payload, &pkt->payload[1], tmp.payload_len);
       removePathPrefix(&tmp, 1);
-      routeDirectRecvAcks(&tmp, delay_millis + ((uint32_t)remaining + 1) * 300);  // expect multipart ACKs 300ms apart (x2)
+      if (routeDirectRecvAcks(&tmp, delay_millis + ((uint32_t)remaining + 1) * 300)) {
+        _tables->markSeen(pkt);
+      }
     }
   }
   return ACTION_RELEASE;
 }
 
-void Mesh::routeDirectRecvAcks(Packet* packet, uint32_t delay_millis) {
+bool Mesh::routeDirectRecvAcks(Packet* packet, uint32_t delay_millis) {
+  bool queued = false;
   if (!packet->isMarkedDoNotRetransmit()) {
+    // Reserve the standalone ACK before allocating optional multipart copies.
+    auto a2 = createAck(packet->payload, packet->payload_len);
+    if (!a2) return false;
     uint8_t extra = getExtraAckTransmitCount();
     while (extra > 0) {
       auto a1 = createMultiAck(packet->payload, packet->payload_len, extra);
@@ -1714,24 +1722,24 @@ void Mesh::routeDirectRecvAcks(Packet* packet, uint32_t delay_millis) {
         a1->header &= ~PH_ROUTE_MASK;
         a1->header |= ROUTE_TYPE_DIRECT;
         maybeScheduleDirectRetry(a1, 0);
-        sendPacket(a1, 0, delay_millis);
-        delay_millis += 300;
+        if (sendPacket(a1, 0, delay_millis)) {
+          queued = true;
+          delay_millis += 300;
+        }
       }
       extra--;
     }
 
-    auto a2 = createAck(packet->payload, packet->payload_len);
-    if (a2) {
-      a2->radio_reply = false;  // relayed ACK, not a local response
-      a2->forwarded = true;
-      a2->tx_radio = packet->tx_radio;
-      a2->path_len = Packet::copyPath(a2->path, packet->path, packet->path_len);
-      a2->header &= ~PH_ROUTE_MASK;
-      a2->header |= ROUTE_TYPE_DIRECT;
-      maybeScheduleDirectRetry(a2, 0);
-      sendPacket(a2, 0, delay_millis);
-    }
+    a2->radio_reply = false;  // relayed ACK, not a local response
+    a2->forwarded = true;
+    a2->tx_radio = packet->tx_radio;
+    a2->path_len = Packet::copyPath(a2->path, packet->path, packet->path_len);
+    a2->header &= ~PH_ROUTE_MASK;
+    a2->header |= ROUTE_TYPE_DIRECT;
+    maybeScheduleDirectRetry(a2, 0);
+    if (sendPacket(a2, 0, delay_millis)) queued = true;
   }
+  return queued;
 }
 
 void Mesh::clearDirectRetrySlot(int idx) {
@@ -1924,6 +1932,17 @@ bool Mesh::cancelDirectRetryOnEcho(const Packet* packet) {
       uint8_t prefix_key[MAX_HASH_SIZE];
       calculateTracePrefixKey(packet, _direct_retries[i].progress_marker, prefix_key);
       if (memcmp(prefix_key, _direct_retries[i].trace_prefix_key, sizeof(prefix_key)) != 0) continue;
+    } else if (_direct_retries[i].payload_type == PAYLOAD_TYPE_ACK
+               || _direct_retries[i].payload_type == PAYLOAD_TYPE_MULTIPART) {
+      const DirectRetryEntry& entry = _direct_retries[i];
+      // ACKs can use different return routes. Only the next hop's exact
+      // suffix confirms this send, and only after its first TX completed.
+      if ((!entry.queued && !entry.waiting_final_echo)
+          || packet->getPathHashSize() != entry.next_hop_hash_len
+          || packet->getPathHashCount() + 1 != entry.progress_marker) continue;
+      uint8_t suffix_key[MAX_HASH_SIZE];
+      Utils::sha256(suffix_key, sizeof(suffix_key), packet->path, packet->getPathByteLen());
+      if (memcmp(suffix_key, entry.ack_echo_path_key, sizeof(suffix_key)) != 0) continue;
     }
 
     int8_t echo_snr_x4 = packet->_snr;
@@ -2297,7 +2316,12 @@ void Mesh::maybeScheduleDirectRetry(const Packet* packet, uint8_t priority, bool
   entry.priority = priority;
   entry.progress_marker = progress_marker;
   entry.expect_path_growth = expect_path_growth;
-  if (expect_path_growth) calculateTracePrefixKey(packet, progress_marker, entry.trace_prefix_key);
+  if (expect_path_growth) {
+    calculateTracePrefixKey(packet, progress_marker, entry.trace_prefix_key);
+  } else if (entry.payload_type == PAYLOAD_TYPE_ACK || entry.payload_type == PAYLOAD_TYPE_MULTIPART) {
+    Utils::sha256(entry.ack_echo_path_key, MAX_HASH_SIZE, packet->path + next_hop_hash_len,
+                  packet->getPathByteLen() - next_hop_hash_len);
+  }
   entry.final_hop_retry = final_hop_retry;
   entry.active = true;
   _active_direct_retry_count++;

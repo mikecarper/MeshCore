@@ -243,12 +243,14 @@ struct Seen {
  void markSeen(Packet*) {seen=true;++marked;}
 };
 struct Mesh {
- Packet pool[12];unsigned used=0,retries=0;
+ Packet pool[12];unsigned used=0,retries=0,allocation_limit=12;
+ bool accept=true;
  Seen tables;Seen* _tables=&tables;
  uint8_t expected_policy=mesh::RADIO_TX_AUTO;
  std::vector<Packet> sent;
  std::vector<unsigned> delays;
  Packet* obtainNewPacket() {
+  if (used==allocation_limit) return nullptr;
   assert(used<12);auto* p=&pool[used++];
   // The dispatcher allocator inherits the radio receive context. The
   // regenerated ACK must independently retain the explicit TX selection.
@@ -261,11 +263,14 @@ struct Mesh {
  void maybeScheduleDirectRetry(Packet* p,uint8_t) {
   assert(p->tx_radio==expected_policy);++retries;
  }
- void sendPacket(Packet* p,uint8_t,uint32_t delay) {sent.push_back(*p);delays.push_back(delay);}
+ bool sendPacket(Packet* p,uint8_t,uint32_t delay) {
+  if (!accept) return false;
+  sent.push_back(*p);delays.push_back(delay); return true;
+ }
  Packet* createAck(const uint8_t*,uint8_t);
  Packet* createMultiAck(const uint8_t*,uint8_t,uint8_t);
  void removePathPrefix(Packet*,uint8_t);
- void routeDirectRecvAcks(Packet*,uint32_t);
+ bool routeDirectRecvAcks(Packet*,uint32_t);
  DispatcherAction forwardMultipartDirect(Packet*,uint32_t);
 };
 @METHODS@
@@ -280,7 +285,7 @@ int main() {
   memcpy(source.payload,"ACK!",4);
   source.tx_radio=policy;
   Mesh direct;direct.expected_policy=policy;
-  direct.routeDirectRecvAcks(&source,100);
+  assert(direct.routeDirectRecvAcks(&source,100));
   assert(direct.sent.size()==3&&direct.retries==3);
   for(unsigned n=0;n<3;++n) {
    const auto& p=direct.sent[n];
@@ -296,6 +301,14 @@ int main() {
   source.header=(PAYLOAD_TYPE_MULTIPART<<PH_TYPE_SHIFT)|ROUTE_TYPE_DIRECT;
   source.payload[0]=(2<<4)|PAYLOAD_TYPE_ACK;
   memcpy(source.payload+1,"ACK!",4);source.payload_len=5;
+  Mesh pressure;pressure.expected_policy=policy;pressure.allocation_limit=1;
+  pressure.accept=false;
+  assert(pressure.forwardMultipartDirect(&source,100)==ACTION_RELEASE);
+  assert(pressure.sent.empty()&&pressure.tables.marked==0);
+  pressure.used=0;pressure.accept=true;
+  assert(pressure.forwardMultipartDirect(&source,100)==ACTION_RELEASE);
+  assert(pressure.sent.size()==1&&pressure.tables.marked==1);
+  assert(pressure.sent.front().getPayloadType()==PAYLOAD_TYPE_ACK);
   Mesh multipart;multipart.expected_policy=policy;
   assert(multipart.forwardMultipartDirect(&source,100)==ACTION_RELEASE);
   assert(multipart.sent.size()==3&&multipart.retries==3&&multipart.tables.marked==1);
@@ -323,7 +336,7 @@ int main() {
         signatures = ("Packet* Mesh::createAck(const uint8_t*",
                       "Packet* Mesh::createMultiAck(const uint8_t*",
                       "void Mesh::removePathPrefix(",
-                      "void Mesh::routeDirectRecvAcks(",
+                      "bool Mesh::routeDirectRecvAcks(",
                       "DispatcherAction Mesh::forwardMultipartDirect(")
         code = code.replace("@METHODS@", "\n".join(method(production, signature) for signature in signatures))
         with tempfile.TemporaryDirectory(prefix="meshcore-bridge-acks-") as directory:

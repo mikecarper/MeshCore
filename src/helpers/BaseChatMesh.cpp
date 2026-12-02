@@ -118,29 +118,49 @@ uint8_t BaseChatMesh::getContactTxRadio(const mesh::Identity& peer) const {
   return mesh::RADIO_TX_AUTO;
 }
 
-void BaseChatMesh::sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len) {
+bool BaseChatMesh::sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len) {
+  mesh::Packet* ack = createAck(ack_hash, ack_len);
+  if (!ack) return false;
+  ack->tx_radio = getContactTxRadio(dest.id);
   if (dest.out_path_len == OUT_PATH_UNKNOWN) {
-    mesh::Packet* ack = createAck(ack_hash, ack_len);
-    if (ack) {
-      ack->tx_radio = getContactTxRadio(dest.id);
-      sendFloodScoped(dest, ack, TXT_ACK_DELAY);
+    return sendFloodScoped(dest, ack, TXT_ACK_DELAY);
+  }
+  uint32_t delay = TXT_ACK_DELAY;
+  if (getExtraAckTransmitCount() > 0) {
+    mesh::Packet* extra = createMultiAck(ack_hash, ack_len, 1);
+    if (extra) {
+      extra->tx_radio = ack->tx_radio;
+      if (sendDirect(extra, dest.getPath(), dest.out_path_len, delay)) delay += 300;
     }
-  } else {
-    uint32_t d = TXT_ACK_DELAY;
-    if (getExtraAckTransmitCount() > 0) {
-      mesh::Packet* a1 = createMultiAck(ack_hash, ack_len, 1);
-      if (a1) {
-        a1->tx_radio = getContactTxRadio(dest.id);
-        sendDirect(a1, dest.getPath(), dest.out_path_len, d);
-      }
-      d += 300;
-    }
+  }
+  return sendDirect(ack, dest.getPath(), dest.out_path_len, delay);
+}
 
-    mesh::Packet* a2 = createAck(ack_hash, ack_len);
-    if (a2) {
-      a2->tx_radio = getContactTxRadio(dest.id);
-      sendDirect(a2, dest.getPath(), dest.out_path_len, d);
+void BaseChatMesh::rememberDirectTextAck(const mesh::Packet& packet, const ContactInfo& sender,
+                                         const uint8_t ack[6]) {
+  auto& entry = recent_direct_acks[next_direct_ack];
+  next_direct_ack = (next_direct_ack + 1) % (sizeof(recent_direct_acks) / sizeof(entry));
+  packet.calculatePacketHash(entry.packet_hash);
+  memcpy(entry.sender, sender.id.pub_key, sizeof(entry.sender));
+  memcpy(entry.payload, ack, sizeof(entry.payload));
+  // A relay that heard the original ACK must see the repeat as a fresh ACK.
+  entry.payload[5] ^= 1;
+  entry.expires_at = static_cast<uint32_t>(futureMillis(30000)) | 1U;
+}
+
+void BaseChatMesh::onDuplicateDirectText(const mesh::Packet& packet) {
+  uint8_t hash[MAX_HASH_SIZE];
+  packet.calculatePacketHash(hash);
+  const uint32_t now = _ms->getMillis();
+  for (auto& entry : recent_direct_acks) {
+    if (!entry.expires_at || static_cast<int32_t>(entry.expires_at - now) <= 0
+        || memcmp(entry.packet_hash, hash, sizeof(hash)) != 0) continue;
+    auto* sender = lookupPersistentContactByPubKey(entry.sender, sizeof(entry.sender));
+    if (sender && sender->type != ADV_TYPE_NONE
+        && sendAckTo(*sender, entry.payload, sizeof(entry.payload))) {
+      entry.expires_at = 0;  // At most one extra ACK per authenticated text.
     }
+    return;
   }
 }
 
@@ -398,6 +418,7 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
                                                 PAYLOAD_TYPE_ACK, (uint8_t *) &ack_hash, 6);
         if (path) sendFloodScoped(from, path, TXT_ACK_DELAY);
       } else {
+        rememberDirectTextAck(*packet, from, ack_hash);
         sendAckTo(from, ack_hash, 6);
       }
     } else if (flags == TXT_TYPE_CLI_DATA) {

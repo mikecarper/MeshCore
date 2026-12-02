@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <cstring>
 #include <ed_25519.h>
+#include <helpers/SimpleMeshTables.h>
+#include <helpers/StaticPoolPacketManager.h>
 
 #include "helpers/AdvertDataHelpers.cpp"
 #include "helpers/BaseChatMesh.cpp"
@@ -9,10 +11,15 @@ namespace {
 
 class DummyRadio : public mesh::Radio {
 public:
+  unsigned transmissions = 0;
+  mesh::Packet sent;
   int recvRaw(uint8_t*, int) override { return 0; }
   uint32_t getEstAirtimeFor(int) override { return 10; }
   float packetScore(float, int) override { return 1.0f; }
-  bool startSendRaw(const uint8_t*, int) override { return true; }
+  bool startSendRaw(const uint8_t* bytes, int len) override {
+    ++transmissions;
+    return sent.readFrom(bytes, len);
+  }
   bool isSendComplete() override { return true; }
   void onSendFinished() override {}
   bool isInRecvMode() const override { return true; }
@@ -20,7 +27,8 @@ public:
 
 class DummyMillisecondClock : public mesh::MillisecondClock {
 public:
-  unsigned long getMillis() override { return 1000; }
+  unsigned long now = 1000;
+  unsigned long getMillis() override { return now; }
 };
 
 class DummyRNG : public mesh::RNG {
@@ -226,6 +234,67 @@ TEST(EmptyContactSlots, NegativeGroupTextLengthFailsBeforeReadingInputOrAllocati
   mesh::GroupChannel channel;
   EXPECT_FALSE(fx.chat.sendGroupMessage(1, channel, nullptr, nullptr, -1));
   EXPECT_EQ(0u, fx.mgr.allocations);
+}
+
+TEST(DirectTextAck, LostAckIsSentAgainOnceWithoutRedeliveringTheMessage) {
+  DummyRadio radio;
+  DummyMillisecondClock clock;
+  DummyRNG rng;
+  DummyRTCClock rtc;
+  StaticPoolPacketManager manager(8);
+  SimpleMeshTables tables;
+  TestChatMesh chat(radio, clock, rng, rtc, manager, tables);
+  chat.begin(false);
+  mesh::LocalIdentity sender(&rng);
+  chat.self_id = mesh::LocalIdentity(&rng);
+  ContactInfo peer;
+  peer.id = sender;
+  peer.type = ADV_TYPE_CHAT;
+  peer.out_path_len = 0;
+  ASSERT_TRUE(chat.addContact(peer));
+
+  const uint8_t secret[PUB_KEY_SIZE] = {};
+  uint8_t text[CIPHER_BLOCK_SIZE + 1] = {1, 2, 3, 4, TXT_TYPE_PLAIN << 2, 'h', 'i'};
+  mesh::Packet message;
+  message.header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT);
+  message.payload_len = 2 + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE;
+  memset(message.payload, 0, message.payload_len);
+  message.payload[0] = chat.self_id.pub_key[0];
+  message.payload[1] = sender.pub_key[0];
+  auto receive = [&] {
+    mesh::Packet incoming = message;
+    chat.onRecvPacket(&incoming);
+  };
+  auto transmit = [&] {
+    clock.now += 400;
+    chat.loop();
+    ++clock.now;
+    chat.loop();
+  };
+  // The native AES mock does not decrypt. Supply authenticated plaintext at
+  // the same handoff as Mesh and feed the duplicate through its normal entry.
+  ASSERT_EQ(1, chat.searchPeersByHash(&message.payload[1]));
+  tables.markSeen(&message);
+  chat.onPeerDataRecv(&message, PAYLOAD_TYPE_TXT_MSG, 0, secret, text, CIPHER_BLOCK_SIZE);
+  ASSERT_EQ(1, chat.messages_received);
+  transmit();
+  ASSERT_EQ(1u, radio.transmissions);
+  ASSERT_EQ(PAYLOAD_TYPE_ACK, radio.sent.getPayloadType());
+  ASSERT_EQ(6, radio.sent.payload_len);
+  const auto first = radio.sent;
+  EXPECT_EQ(0, first.getPathHashCount());
+
+  receive();
+  EXPECT_EQ(1, chat.messages_received);
+  transmit();
+  ASSERT_EQ(2u, radio.transmissions);
+  EXPECT_EQ(PAYLOAD_TYPE_ACK, radio.sent.getPayloadType());
+  EXPECT_EQ(0, memcmp(first.payload, radio.sent.payload, 5));
+  EXPECT_NE(first.payload[5], radio.sent.payload[5]);
+  receive();
+  transmit();
+  EXPECT_EQ(2u, radio.transmissions);
+  EXPECT_EQ(1, chat.messages_received);
 }
 
 int main(int argc, char** argv) {

@@ -326,6 +326,72 @@ protected:
   }
 };
 
+TEST_F(RetryCodingRateTest, AckRetryNeedsTheActualDownstreamSuffixAfterFirstTransmit) {
+  const uint8_t path[] = {0x12, 0x34};
+  for (bool multipart : {false, true}) {
+    mesh::Packet* ack = multipart ? node.createMultiAck(0x12345678, 1)
+                                  : node.createAck(0x12345678);
+    ASSERT_NE(nullptr, ack);
+    ASSERT_TRUE(node.sendDirect(ack, path, 2));
+    mesh::Packet downstream = *ack;
+    downstream.setPathHashCount(1);
+    downstream.path[0] = path[1];
+    node.receivePacket(&downstream);
+    ASSERT_EQ(1, manager.getOutboundTotal());  // The first ACK still has to transmit.
+
+    transmitNext();
+    ASSERT_EQ(1, manager.getOutboundTotal());
+    mesh::Packet wrong_branch = downstream;
+    wrong_branch.path[0] = 0x56;
+    node.receivePacket(&wrong_branch);
+    EXPECT_EQ(1, manager.getOutboundTotal());
+    mesh::Packet upstream = downstream;
+    upstream.setPathHashCount(3);
+    memcpy(upstream.path, "\x78\x12\x34", 3);
+    node.receivePacket(&upstream);
+    EXPECT_EQ(1, manager.getOutboundTotal());
+
+    node.receivePacket(&downstream);
+    EXPECT_EQ(0, manager.getOutboundTotal());
+  }
+  EXPECT_EQ(2u, radio.transmitted_crs.size());
+}
+
+TEST(DirectAckForwarding, AFailedAdmissionLeavesTheAckEligibleForForwarding) {
+  TraceTestClock clock;
+  TraceTestRTC rtc;
+  TraceTestRNG rng;
+  TraceTestRadio radio;
+  ForwardingTestTables tables;
+  StaticPoolPacketManager manager(1);
+  TraceTestMesh relay(radio, clock, rng, rtc, manager, tables);
+  relay.forwardFloods = true;
+  relay.self_id.pub_key[0] = 0x12;
+  auto* held = manager.allocNew();
+  ASSERT_NE(nullptr, held);
+
+  mesh::Packet ack;
+  ack.header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_ACK << PH_TYPE_SHIFT);
+  ack.setPathHashSizeAndCount(1, 1);
+  ack.path[0] = 0x12;
+  const uint8_t payload[] = {1, 2, 3, 4, 5, 6};
+  ack.payload_len = sizeof(payload);
+  memcpy(ack.payload, payload, sizeof(payload));
+  auto first = ack;
+  EXPECT_EQ(ACTION_RELEASE, relay.receivePacket(&first));
+  EXPECT_EQ(0, tables.mark_seen_calls);
+  EXPECT_EQ(0, manager.getOutboundTotal());
+
+  manager.free(held);
+  EXPECT_EQ(ACTION_RELEASE, relay.receivePacket(&ack));
+  EXPECT_EQ(1, tables.mark_seen_calls);
+  ASSERT_EQ(1, manager.getOutboundTotal());
+  const auto* forwarded = manager.getOutboundByIdx(0);
+  EXPECT_EQ(PAYLOAD_TYPE_ACK, forwarded->getPayloadType());
+  EXPECT_EQ(0, forwarded->getPathHashCount());
+  EXPECT_EQ(0, memcmp(forwarded->payload, payload, sizeof(payload)));
+}
+
 TEST_F(RetryCodingRateTest, HopZeroMatchesDirectLadderFromEveryRadioCR) {
   for (uint8_t cr : {4, 5, 6, 7, 8}) {
     node.base_cr = cr;

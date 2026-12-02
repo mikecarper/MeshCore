@@ -98,11 +98,12 @@ class Mesh : public Dispatcher {
     uint8_t retry_attempts_sent;
     uint8_t retry_key[MAX_HASH_SIZE];
     uint8_t trace_replacement_key[MAX_HASH_SIZE];
-    // TXT_MSG replacement and TRACE prefix validation are mutually exclusive.
-    // Keep the prefix after the final packet is freed without growing a slot.
+    // Text replacement, TRACE prefix, and ACK path checks use disjoint types.
+    // Keep the echo keys after the last packet is freed without growing a slot.
     union {
       uint8_t message_replacement_key[MAX_HASH_SIZE];
       uint8_t trace_prefix_key[MAX_HASH_SIZE];
+      uint8_t ack_echo_path_key[MAX_HASH_SIZE];
     };
     uint8_t next_hop_hash[MAX_HASH_SIZE];
     uint8_t next_hop_hash_len;
@@ -219,7 +220,7 @@ class Mesh : public Dispatcher {
   RadioCrossMode _retry_cross_mode = RadioCrossMode::Auto;
 
   void removePathPrefix(Packet* packet, uint8_t prefix_count);
-  void routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
+  bool routeDirectRecvAcks(Packet* packet, uint32_t delay_millis);
   void rebuildNextDirectRetryTimeout();
   void rebuildNextFloodRetryTimeout();
   void clearDirectRetrySlot(int idx);
@@ -574,6 +575,10 @@ protected:
   // sender that is not yet in the persistent peer table.
   virtual bool onAddressedTextPacket(Packet* packet, uint8_t src_hash,
                                      const uint8_t* mac_and_data, size_t len) { return false; }
+
+  // Called for addressed direct text already seen. A role may repeat a
+  // previously authorized ACK without running the message handler again.
+  virtual void onDuplicateDirectText(const Packet& packet) { }
 
   /**
    * \brief  A path TO 'sender' has been received. (also with optional 'extra' data encoded)

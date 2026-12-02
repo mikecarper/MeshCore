@@ -109,6 +109,17 @@ class BaseChatMesh : public mesh::Mesh {
   uint8_t temp_buf[MAX_TRANS_UNIT];
   ConnectionInfo connections[MAX_CONNECTIONS];
 
+  struct RecentDirectAck {
+    uint8_t packet_hash[MAX_HASH_SIZE];
+    uint8_t sender[PUB_KEY_SIZE];
+    uint8_t payload[6];
+    uint32_t expires_at;
+  };
+  RecentDirectAck recent_direct_acks[4] = {};
+  uint8_t next_direct_ack = 0;
+
+  void rememberDirectTextAck(const mesh::Packet& packet, const ContactInfo& sender,
+                             const uint8_t ack[6]);
   mesh::Packet* composeMsgPacket(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char *text, uint32_t& expected_ack);
   int sendContactPacket(const ContactInfo& recipient, mesh::Packet* packet, uint32_t& est_timeout);
 
@@ -116,7 +127,7 @@ protected:
   bool isLocalContactImport(const mesh::Packet* packet) const {
     return packet == _pendingLoopback;
   }
-  void sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len=4);
+  bool sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len=4);
   // Autonomous replies have independent ACK tracking and must preserve the
   // application/terminal send's shared timeout.
   int sendMessageDetached(const ContactInfo& recipient, uint32_t timestamp,
@@ -233,6 +244,7 @@ protected:
   int searchPeersByHash(const uint8_t* hash) override;
   void getPeerSharedSecret(uint8_t* dest_secret, int peer_idx) override;
   void onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender_idx, const uint8_t* secret, uint8_t* data, size_t len) override;
+  void onDuplicateDirectText(const mesh::Packet& packet) override;
   bool onPeerPathRecv(mesh::Packet* packet, int sender_idx, const uint8_t* secret, uint8_t* path, uint8_t path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
   void onAckRecv(mesh::Packet* packet, uint32_t ack_crc) override;
 #ifdef MAX_GROUP_CHANNELS
