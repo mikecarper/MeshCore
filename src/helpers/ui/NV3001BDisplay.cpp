@@ -72,6 +72,13 @@ const char meshcore_capability_display_autodetect_rc32[] =
 #define NV3001B_MADCTL_MV  0x20
 #define NV3001B_MADCTL_RGB 0x00
 
+#ifndef DISPLAY_SCALE_X
+  #define DISPLAY_SCALE_X ((float)NV3001B_SCREEN_WIDTH / NV3001B_LOGICAL_WIDTH)
+#endif
+#ifndef DISPLAY_SCALE_Y
+  #define DISPLAY_SCALE_Y ((float)NV3001B_SCREEN_HEIGHT / NV3001B_LOGICAL_HEIGHT)
+#endif
+
 // Color scheme
 ColorVal UIColor::window_bkg = mesh::ui::color_theme::WINDOW_BACKGROUND;
 ColorVal UIColor::title_bkg = mesh::ui::color_theme::TITLE_BACKGROUND;
@@ -82,6 +89,32 @@ ColorVal UIColor::warning_txt = mesh::ui::color_theme::WARNING_TEXT;
 ColorVal UIColor::popup_bkg = mesh::ui::color_theme::POPUP_BACKGROUND;
 ColorVal UIColor::popup_txt = mesh::ui::color_theme::TEXT;
 ColorVal UIColor::corp_blue = mesh::ui::color_theme::ACCENT;
+
+void NV3001BDisplay::setNativePixels(bool enabled) {
+  nativePixels = enabled;
+  setDimensions(enabled ? NV3001B_SCREEN_WIDTH : NV3001B_LOGICAL_WIDTH,
+                 enabled ? NV3001B_SCREEN_HEIGHT : NV3001B_LOGICAL_HEIGHT);
+}
+
+int NV3001BDisplay::scaleX(int x) const {
+  return nativePixels ? x : (int)(x * DISPLAY_SCALE_X);
+}
+
+int NV3001BDisplay::scaleY(int y) const {
+  return nativePixels ? y : (int)(y * DISPLAY_SCALE_Y);
+}
+
+int NV3001BDisplay::scaleWidth(int x, int w) const {
+  if (w <= 0) return 0;
+  int scaled = scaleX(x + w) - scaleX(x);
+  return scaled > 0 ? scaled : 1;
+}
+
+int NV3001BDisplay::scaleHeight(int y, int h) const {
+  if (h <= 0) return 0;
+  int scaled = scaleY(y + h) - scaleY(y);
+  return scaled > 0 ? scaled : 1;
+}
 
 static uint8_t nv3001bMADCTL(uint8_t rotation) {
   uint8_t madctl;
@@ -139,8 +172,8 @@ static int textPixelScaleX(uint8_t size) {
   return size;
 }
 
-static int textPixelScaleY(uint8_t size) {
-  return size;
+int NV3001BDisplay::textPixelScaleY(uint8_t size) const {
+  return nativePixels ? size : size + 1;
 }
 
 static void setupOptionalOutput(int pin, int level) {
@@ -210,10 +243,26 @@ void NV3001BDisplay::writeColor(uint16_t rgb, uint32_t count) {
   spi.beginTransaction(SPISettings(SPI_FREQUENCY, MSBFIRST, SPI_MODE0));
   digitalWrite(PIN_TFT_DC, HIGH);
   digitalWrite(PIN_TFT_CS, LOW);
+#ifdef NRF52_PLATFORM
+  // EasyDMA needs a RAM buffer. Send repeated pixels in bursts.
+  uint8_t pixels[64];
+  size_t bytes = sizeof(pixels);
+  if (count < bytes / 2) bytes = count * 2;
+  for (size_t i = 0; i < bytes; i += 2) {
+    pixels[i] = hi;
+    pixels[i + 1] = lo;
+  }
+  while (count) {
+    if (count < bytes / 2) bytes = count * 2;
+    spi.transfer(pixels, nullptr, bytes);
+    count -= bytes / 2;
+  }
+#else
   while (count--) {
     spi.transfer(hi);
     spi.transfer(lo);
   }
+#endif
   digitalWrite(PIN_TFT_CS, HIGH);
   spi.endTransaction();
 }
@@ -446,6 +495,9 @@ void NV3001BDisplay::turnOff() {
   spi.end();
   mesh::ui::rc32::powerOff();
 #else
+#ifdef NRF52_PLATFORM
+  spi.end();
+#endif
   writeOptionalPin(PIN_TFT_EN, !PIN_TFT_EN_ACTIVE);
 #endif
   is_on = false;
@@ -536,7 +588,8 @@ uint16_t NV3001BDisplay::getTextWidth(const char* str) {
 
   uint16_t len = 0;
   while (str[len] && str[len] != '\n' && str[len] != '\r') len++;
-  return (uint16_t)((len * 6 * textPixelScaleX(text_size)));
+  const int pixels = len * 6 * textPixelScaleX(text_size);
+  return nativePixels ? pixels : (uint16_t)(pixels / DISPLAY_SCALE_X);
 }
 
 void NV3001BDisplay::endFrame() {

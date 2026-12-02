@@ -24,6 +24,7 @@ for radio profiles, feature switches, and other specialized commands.
 
 - [Operational](#operational)
 - [Neighbors](#neighbors-repeater-only)
+- [Posts](#posts-room-server-only)
 - [Statistics](#statistics)
 - [Logging](#logging)
 - [Information](#info)
@@ -774,6 +775,19 @@ Elsewhere it replies `Err - neighbors not enabled in this build`. If a
 This is an outgoing query. A repeater's separate
 [discovery response switches](#enable-or-disable-discovery-responses) control
 whether that repeater answers other nodes' requests.
+
+---
+
+## Posts (Room Server Only)
+
+### Post a message as the room server
+**Usage:**
+- `room.post <message>`
+
+**Parameters:**
+- `message`: The text of the post
+
+**Note:** The post is stored and pushed to logged-in clients like a client's post, with the room server as its author.
 
 ---
 

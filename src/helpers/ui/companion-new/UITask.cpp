@@ -1327,18 +1327,30 @@ public:
         rows.draw(PRESS_LABEL ": messages");
 
         #ifdef UI_SHOW_CLOCK
-        display.setTextSize(3);
+        const bool compact = display.height() < 120;
+        display.setTextSize(compact ? 2 : 3);
         uint32_t now = _rtc->getCurrentTime();
+        const bool clock_valid = now >= 1735689600UL;  // 2025-01-01 UTC
         const float tz = _node_prefs->tz_offset;
         // Keep fractional hours and reject corrupt values before conversion.
         if (isfinite(tz) && tz >= -12.0f && tz <= 14.0f) {
           now += static_cast<int32_t>(tz * 3600.0f);
         }
         DateTime dt (now);
-        sprintf(tmp, "%02d:%02d", dt.hour(), dt.minute());
+        if (clock_valid) {
+          snprintf(tmp, sizeof(tmp), "%02d:%02d", dt.hour(), dt.minute());
+        } else {
+          strcpy(tmp, "--:--");
+        }
         rows.draw(tmp);
         display.setTextSize(1);
-        sprintf(tmp, "%02d/%02d/%d", dt.day(), dt.month(), dt.year());
+        if (clock_valid && compact) {
+          snprintf(tmp, sizeof(tmp), "%02d/%02d/%02d", dt.day(), dt.month(), dt.year() % 100);
+        } else if (clock_valid) {
+          snprintf(tmp, sizeof(tmp), "%02d/%02d/%d", dt.day(), dt.month(), dt.year());
+        } else {
+          strcpy(tmp, compact ? "--/--/--" : "--/--/----");
+        }
         rows.draw(tmp);
         #endif
 

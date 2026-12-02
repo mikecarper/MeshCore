@@ -26,6 +26,14 @@
 #endif
 #endif
 
+#ifdef HELTEC_MESH_POCKET_V2
+  #define NV3001B_LOGICAL_WIDTH 128
+  #define NV3001B_LOGICAL_HEIGHT 64
+#else
+  #define NV3001B_LOGICAL_WIDTH NV3001B_SCREEN_WIDTH
+  #define NV3001B_LOGICAL_HEIGHT NV3001B_SCREEN_HEIGHT
+#endif
+
 class NV3001BDisplay : public DisplayDriver {
 #if defined(ESP_PLATFORM) || defined(ESP32_PLATFORM)
   SPIClass owned_spi;
@@ -41,6 +49,17 @@ class NV3001BDisplay : public DisplayDriver {
   uint8_t text_size = 1;
   int cursor_x = 0;
   int cursor_y = 0;
+#ifdef HELTEC_MESH_POCKET_V2
+  bool nativePixels = false;
+#else
+  bool nativePixels = true;
+#endif
+
+  int scaleX(int x) const;
+  int scaleY(int y) const;
+  int scaleWidth(int x, int w) const;
+  int scaleHeight(int y, int h) const;
+  int textPixelScaleY(uint8_t size) const;
 
   void writeCommand(uint8_t cmd);
   void writeBytes(const uint8_t* data, size_t len);
@@ -54,15 +73,16 @@ class NV3001BDisplay : public DisplayDriver {
 public:
 #if defined(ESP_PLATFORM) || defined(ESP32_PLATFORM)
   NV3001BDisplay(RefCountedDigitalPin* power = nullptr) :
-      DisplayDriver(NV3001B_SCREEN_WIDTH, NV3001B_SCREEN_HEIGHT),
+      DisplayDriver(NV3001B_LOGICAL_WIDTH, NV3001B_LOGICAL_HEIGHT),
       owned_spi(NV3001B_SPI_HOST), spi(owned_spi), periph_power(power) { }
 #else
   NV3001BDisplay(SPIClass* display_spi = &SPI, RefCountedDigitalPin* power = nullptr) :
-      DisplayDriver(NV3001B_SCREEN_WIDTH, NV3001B_SCREEN_HEIGHT),
+      DisplayDriver(NV3001B_LOGICAL_WIDTH, NV3001B_LOGICAL_HEIGHT),
       spi(display_spi ? *display_spi : SPI), periph_power(power) { }
 #endif
 
   bool begin();
+  void setNativePixels(bool enabled);
   static const char* driverName() { return "NV3001B"; }
   static uint16_t physicalWidth() { return NV3001B_PANEL_WIDTH; }
   static uint16_t physicalHeight() { return NV3001B_PANEL_HEIGHT; }
