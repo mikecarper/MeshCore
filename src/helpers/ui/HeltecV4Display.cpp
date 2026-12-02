@@ -248,6 +248,7 @@ bool HeltecV4Display::begin() {
   _started = true;
   ++_generation;
   if (_mode == Mode::Off) {
+    mesh::radio24::screen().store(mesh::radio24::Screen::None);
     _status = "off";
     setPalette();
     updateDimensions();

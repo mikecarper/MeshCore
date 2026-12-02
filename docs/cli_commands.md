@@ -1514,6 +1514,9 @@ the TFT driver and reports `TFT (forced)` rather than claiming detection.
 `off` disables display initialization and reports `off`, distinct from
 `none detected`. Selections survive reboot in the checked `/display_type` file.
 A failed save leaves the live selection unchanged.
+Both `off` and `none detected` select headless power for automatic Bluetooth,
+Wi-Fi, and ESP-NOW settings. Reboot after changing display modes to apply the
+new power limits to active services.
 
 In the [Heltec V4.3 R2 1.18.0.3 preview](https://github.com/mikecarper/MeshCore/releases/tag/heltec-v4-v1.18.0.3-preview1),
 `set display.type oled` followed by

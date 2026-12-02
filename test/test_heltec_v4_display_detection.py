@@ -382,9 +382,11 @@ void parked(bool known_tft=false) {
 int main() {
   {
     // A saved Off choice must never probe or enable any display GPIO at boot.
+    mesh::radio24::screen().store(mesh::radio24::Screen::Present);
     HeltecV4Display display;
     assert(display.setMode(HeltecV4DisplayMode::Off));
     assert(!display.begin() && strcmp(display.status(),"off")==0);
+    assert(!mesh::radio24::screenPresent());
     assert(gpio_events==0 && TwoWire::begins==0);
     frame(display);display.turnOn();display.turnOff();
     assert(display.setMode(HeltecV4DisplayMode::Off));
@@ -433,6 +435,7 @@ int main() {
       frame(display);
       assert(display.setMode(HeltecV4DisplayMode::Off));
       assert(strcmp(display.status(),"off")==0 && !display.isOn());parked(!oled_present);
+      assert(!mesh::radio24::screenPresent() && !mesh::radio24::wifiReducesLoRaSensitivity());
       assert(display.setMode(HeltecV4DisplayMode::Off));parked(!oled_present);
     }
     rail.release();assert(levels[36]==LOW && "wrapper must balance every temporary power claim");
