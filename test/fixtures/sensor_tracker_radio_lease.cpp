@@ -12,7 +12,7 @@
 #include <cstring>
 #include <initializer_list>
 
-constexpr uint32_t SENSOR_READ_INTERVAL_SECS = 60;
+constexpr uint32_t SENSOR_READ_INTERVAL_MS = 60000;
 namespace mesh {
 bool isUsbLoggingWatchdogArmed() { return false; }
 class Mesh : public Dispatcher {
@@ -176,7 +176,10 @@ struct Fixture {
   Radio radio;
   StaticPoolPacketManager manager{8};
   SensorMesh sensor{radio, clock, manager};
-  explicit Fixture(uint32_t initial = 1000) : clock(initial) { g_mock_millis = clock.now; }
+  explicit Fixture(uint32_t initial = 1000) : clock(initial) {
+    g_mock_millis = clock.now;
+    sensor.last_read_time = clock.now;
+  }
   void advance(uint32_t elapsed) { clock.now += elapsed; g_mock_millis = clock.now; }
 };
 static mesh::Packet* packet(Fixture& f) {
@@ -203,6 +206,9 @@ static void agc_deadlines() {
       f.advance(60000);
       assert(!f.sensor.trackerNeedsRadio());
       assert(!f.sensor.getNextQueueWakeDelay(delay));
+      assert(f.sensor.getPowerSaveSleepSeconds(30) == 0);
+      // Account for the local sensor read that happens after loopBeforeService.
+      f.sensor.last_read_time = f.clock.now;
       assert(f.sensor.getPowerSaveSleepSeconds(30) == 30);
       f.sensor.loopBeforeService();
       assert(f.sensor.tracker_radio_asleep && f.radio.starts == starts);

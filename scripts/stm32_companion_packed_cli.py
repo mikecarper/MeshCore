@@ -34,13 +34,24 @@ CODEC_MODULE = _load('mesh_stm32_output_bpe', SCRIPT_DIR / 'cli_output_bpe.py')
 MANIFEST = json.loads((SCRIPT_DIR / 'stm32_companion_packed_cli.json').read_text(encoding='utf-8'))
 SOURCES = MANIFEST['sources']
 TRAINING_TEXTS = tuple(MANIFEST['training'])
+STM32_TEXTS = TRAINING_TEXTS + tuple(MANIFEST['extra_literals'])
+MINI_PROFILE = MANIFEST['mini_repeater']
 NRF52_PROFILE = MANIFEST['nrf52']
 NRF52_TEXTS = TRAINING_TEXTS + tuple(NRF52_PROFILE['extra_literals'])
 CODEC = CODEC_MODULE.BytePairCodec(MANIFEST['pairs'])
 if CODEC.max_depth != MANIFEST['max_depth'] or CODEC.max_depth > 6:
     raise ValueError('unreviewed CLI dictionary depth')
 
-CALLS = re.compile(r'(?<![A-Za-z0-9_:])(?P<name>(?:(?:mesh::)?cli::)?formatError|snprintf|sprintf|strcpy|appendReply)\s*\(')
+SHARED_PREFIXES = {
+    'MESH_SHARED_ERR': 'Err - ',
+    'MESH_SHARED_OK': 'OK - ',
+    'MESH_SHARED_ERROR_COLON': 'Error: ',
+    'MESH_SHARED_ERROR_COMMA': 'Error, ',
+    'MESH_SHARED_UPPER_ERROR_COLON': 'ERR: ',
+}
+CALLS = re.compile(
+    r'(?<![A-Za-z0-9_:])(?P<name>(?:(?:mesh::)?cli::)?formatError|'
+    r'snprintf|sprintf|strcpy|appendReply|' + '|'.join(SHARED_PREFIXES) + r')\s*\(')
 ORDINAL = {'strcpy': 1, 'sprintf': 1, 'snprintf': 2, 'formatError': 2, 'appendReply': 2}
 FUNCTIONS = {'strcpy': 'copyPacked', 'sprintf': 'printfPacked',
              'snprintf': 'snprintfPacked', 'formatError': 'errorPacked',
@@ -210,7 +221,7 @@ def parse_literal_expression(expression):
 
 
 def source_records(source, eligible=None):
-    eligible = set(TRAINING_TEXTS) if eligible is None else set(eligible)
+    eligible = set(STM32_TEXTS) if eligible is None else set(eligible)
     masked = _mask(source)
     records = []
     for match in CALLS.finditer(masked):
@@ -218,7 +229,14 @@ def source_records(source, eligible=None):
         if previous and previous[-1] in '.>:':
             continue
         end, args = _arguments(source, match.end() - 1, masked)
+        # A conditional can span argument commas or even the closing paren.
+        # Preserve those calls verbatim rather than folding directive lines.
+        if re.search(r'(?m)^[ 	]*#', masked[match.start():end]):
+            continue
         function = match['name'].split('::')[-1]
+        prefix = SHARED_PREFIXES.get(function)
+        if prefix is not None:
+            function = 'strcpy'
         ordinal = ORDINAL[function]
         if len(args) <= ordinal:
             continue
@@ -227,6 +245,8 @@ def source_records(source, eligible=None):
             texts = parse_literal_expression(expression)
         except UnsupportedLiteral:
             continue
+        if texts and prefix is not None:
+            texts = tuple(prefix + text for text in texts)
         if not texts or texts[-1] not in eligible:
             continue
         records.append({'function': function, 'expression': expression,
@@ -261,14 +281,25 @@ def patched_source(relative, source, *, nrf52=False):
         raise ValueError('unreviewed packed CLI source: ' + relative)
     if nrf52:
         expected = {**expected, **NRF52_PROFILE['sources'].get(relative, {})}
-    records = source_records(source, NRF52_TEXTS if nrf52 else TRAINING_TEXTS)
+    return _checked_transform(relative, source, expected, NRF52_TEXTS if nrf52 else STM32_TEXTS)[0]
+
+
+def _checked_transform(relative, source, expected, texts):
+    records = source_records(source, texts)
     counts = {name: sum(record['function'] == name for record in records) for name in FUNCTIONS}
     if len(records) != expected['call_count'] or counts != expected['function_counts']:
         raise ValueError('unreviewed packed CLI call counts: ' + relative)
     result = _raw_patched_source(source, records)
     if digest(result) != expected['output_sha']:
         raise ValueError('unreviewed packed CLI output: ' + relative)
-    return result
+    return result, records
+
+
+def mini_patched_source(relative, source):
+    expected = MINI_PROFILE['sources'][relative]
+    if digest(source) != expected['input_sha']:
+        raise ValueError('unreviewed Mini packed CLI source: ' + relative)
+    return _checked_transform(relative, source, expected, MINI_PROFILE['extra_literals'])
 
 
 def generated_header(*, nrf52=False):
@@ -277,7 +308,7 @@ def generated_header(*, nrf52=False):
     for relative in SOURCES:
         source = (ROOT / relative).read_text(encoding='utf-8')
         patched_source(relative, source, nrf52=nrf52)
-        for record in source_records(source, NRF52_TEXTS if nrf52 else TRAINING_TEXTS):
+        for record in source_records(source, NRF52_TEXTS if nrf52 else STM32_TEXTS):
             for text in record['texts']:
                 arrays[literal_name(text)] = text
                 if record['function'] in ('sprintf', 'snprintf', 'appendReply'):
@@ -285,6 +316,24 @@ def generated_header(*, nrf52=False):
     profile = NRF52_PROFILE if nrf52 else MANIFEST
     if len(arrays) != profile['array_count'] or max(formats) + 1 != MANIFEST['format_capacity']:
         raise ValueError('unreviewed CLI array/format limits')
+    return _render_header(arrays)
+
+
+def generate_mini_header(build_env, preprocess):
+    arrays = {}
+    for relative in MINI_PROFILE['sources']:
+        source = preprocess(relative, (ROOT / relative).read_text(encoding='utf-8'))
+        _, records = mini_patched_source(relative, source)
+        for record in records:
+            for text in record['texts']:
+                arrays[literal_name(text)] = text
+    if len(arrays) != MINI_PROFILE['array_count']:
+        raise ValueError('unreviewed Mini CLI array count')
+    build_env.Append(CPPDEFINES=['MESH_STM32_MINI_CLI_PACKING'])
+    _install_header(build_env, 'stm32-mini-packed-cli', _render_header(arrays))
+
+
+def _render_header(arrays):
     declarations = '\n'.join('extern const uint8_t ' + name + '[];' for name in sorted(arrays))
     definitions = '\n'.join('const uint8_t ' + name + '[] = {' + ','.join(str(byte) for byte in CODEC.encode(text)) + '};'
                             for name, text in sorted(arrays.items()))
@@ -330,13 +379,8 @@ def install(build_env):
     root = Path(build_env.subst('$PROJECT_DIR')).resolve()
     if root != ROOT.resolve():
         raise ValueError('packed CLI sources must come from the qualified project')
-    directory = Path(build_env.subst('$BUILD_DIR')) / ('nrf52-packed-cli' if nrf52 else 'stm32-packed-cli')
-    directory.mkdir(parents=True, exist_ok=True)
-    header = directory / 'Stm32PackedCliRepliesGenerated.h'
-    content = generated_header(nrf52=nrf52)
-    if not header.exists() or header.read_text(encoding='utf-8') != content:
-        header.write_text(content, encoding='utf-8')
-    build_env.Append(CPPPATH=[str(directory)])
+    directory = _install_header(build_env,
+        'nrf52-packed-cli' if nrf52 else 'stm32-packed-cli', generated_header(nrf52=nrf52))
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
@@ -359,6 +403,16 @@ def install(build_env):
         build_env.AddBuildMiddleware(replace, '*' + name)
     print(('nRF52' if nrf52 else 'STM32') + ' Companion CLI: reviewed byte-identical packed literals')
     return True
+
+
+def _install_header(build_env, name, content):
+    directory = Path(build_env.subst('$BUILD_DIR')) / name
+    directory.mkdir(parents=True, exist_ok=True)
+    header = directory / 'Stm32PackedCliRepliesGenerated.h'
+    if not header.exists() or header.read_text(encoding='utf-8') != content:
+        header.write_text(content, encoding='utf-8')
+    build_env.Append(CPPPATH=[str(directory)])
+    return directory
 
 
 if 'Import' in globals():

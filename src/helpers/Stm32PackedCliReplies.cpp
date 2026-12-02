@@ -1,4 +1,4 @@
-// This implementation is selected only by reviewed Companion recipes.
+// This implementation is selected only by reviewed build recipes.
 // Generated literals remain separate arrays so unused replies can be collected.
 #define MESH_STM32_PACKED_CLI_IMPLEMENTATION 1
 #include "Stm32PackedCliReplies.h"

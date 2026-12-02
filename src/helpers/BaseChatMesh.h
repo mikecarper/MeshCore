@@ -111,7 +111,8 @@ class BaseChatMesh : public mesh::Mesh {
 
   struct RecentDirectAck {
     uint8_t packet_hash[MAX_HASH_SIZE];
-    uint8_t sender[PUB_KEY_SIZE];
+    // A 128-bit prefix identifies the authenticated contact across slot moves.
+    uint8_t sender_prefix[16];
     uint8_t payload[6];
     uint32_t expires_at;
   };

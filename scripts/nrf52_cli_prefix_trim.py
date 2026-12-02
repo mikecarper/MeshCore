@@ -153,6 +153,13 @@ def install(build_env):
     if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini or rak_companion):
         raise ValueError('CLI prefix trim requires a qualified RAK or exact Mini role and shared reply copies')
 
+    if mini:
+        spec = importlib.util.spec_from_file_location(
+            'mesh_mini_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
+        pack = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(pack)
+        pack.generate_mini_header(build_env, patched_source)
+
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
         try:
@@ -162,6 +169,8 @@ def install(build_env):
         if relative not in SOURCES:
             return node
         content = patched_source(relative, original.read_text(encoding='utf-8'))
+        if mini and relative in pack.MINI_PROFILE['sources']:
+            content, _ = pack.mini_patched_source(relative, content)
         if mini and relative == 'src/helpers/CommonCLI.cpp':
             content = mini_compact_dispatch(content)
         destination = Path(env.subst('$BUILD_DIR')) / 'nrf52-cli-prefix' / relative

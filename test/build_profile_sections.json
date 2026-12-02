@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "baseline_commit": "8803974f4a86905cc11d50f20435a8f698011b91",
-  "original_lines": 2366,
-  "original_sha256": "b388791c0bca5888b453b347126676eeaa16d4636d97c2a9a6817f92ac21d752",
+  "baseline_commit": "ccd67a0fa0e018f2f4299446d6db9059ea906ca2",
+  "original_lines": 2364,
+  "original_sha256": "28c309654484ba658baba70c339a075a77d862beb65a977b4e56863cceea11bf",
   "suites": [
     "esp32-release",
     "companion-transport",
@@ -240,16 +240,16 @@
       "file": "test/build_profile_nrf52_storage.sh",
       "kind": "function",
       "start_line": 1653,
-      "end_line": 2052,
-      "sha256": "38f18545540709c879b456fe05888cff4c3b666951054f3f085f7dd0e0ab105b"
+      "end_line": 2050,
+      "sha256": "483beffd4717d2b96150d2b567855087204cb021b985fff7f014db0014a47105"
     },
     {
       "id": "companion_transport_contracts",
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 2053,
-      "end_line": 2365,
+      "start_line": 2051,
+      "end_line": 2363,
       "sha256": "d070e5e4356e5beb955a8c07749779d185edc064a4447b79b872425ead1ca573"
     },
     {
@@ -257,8 +257,8 @@
       "suite": "shared",
       "file": "test/build_profile_common.sh",
       "kind": "function",
-      "start_line": 2366,
-      "end_line": 2366,
+      "start_line": 2364,
+      "end_line": 2364,
       "sha256": "ed7951a535ff6fb64415a7d9b00ba41ac92e289d1e44b53127ec6b9677b320a2"
     }
   ]

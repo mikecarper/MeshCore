@@ -106,7 +106,10 @@ static mesh::Radio radio_driver;
         # This RF boundary has no settled scanner proof, so a live radio2
         # must keep polling. Execute the production deadline helper below.
         "  bool getDualRadioIdleDelay(uint32_t& ms) const { ms = 0; return false; }")
-    source += "\n#include <helpers/PowerManagementUtils.h>\n"
+    source += """
+#include <helpers/PowerManagementUtils.h>
+namespace mesh { namespace power { uint16_t idlePollMillis() { return 64; } } }
+"""
     profile_helper = body((ROOT / "src/helpers/esp32/ProfileIdleSleep.h").read_text(),
                           "template <typename Mesh, typename Board>")
     source += ("\nstatic int64_t esp_timer_get_time() { return micros(); }\n"

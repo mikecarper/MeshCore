@@ -54,6 +54,9 @@ struct IdentityProfiles {
 };
 
 namespace mesh {
+namespace power {
+bool handleIdlePollCommand(const char*, char*, size_t) { return false; }
+}
 @HEX_CHARS@
 @TO_HEX@
 @IDENTITY_METHODS@

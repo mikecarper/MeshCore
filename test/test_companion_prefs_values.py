@@ -96,13 +96,18 @@ int main() {
     seedValues(saved, random);
     saved.bluetooth_enabled = static_cast<uint8_t>(trial);
     saved.usb_logging_always = trial & 1;
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+    saved.idle_poll_ms = 8 + trial * 4;
+#endif
     DataStore image_store;
     assert(image_store.savePrefs(saved, 47.125, -122.25));
     auto image = image_store.fs.files["/new_prefs"];
     assert(image[36] == (saved.usb_logging_always ? 0xa1 : 0));
-    assert(image[37] == 0 && image[38] == 0 && image[39] == 0);
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+    assert(image[37] == saved.idle_poll_ms && image[38] == 0 && image[39] == 0xa5);
     assert(image[79] == saved.leds_quiet);
+#else
+    assert(image[37] == 0 && image[38] == 0 && image[39] == 0);
 #endif
     // The frozen reference remains authoritative only for the historical
     // prefix. Checked new-footer behavior has dedicated persistence tests.
@@ -211,7 +216,12 @@ class CompanionPrefsValuesTests(unittest.TestCase):
         logging_word = '    readField(pad, 4);'
         self.assertEqual(legacy.count(logging_word), 1)
         legacy = legacy.replace(logging_word, logging_word + '\n'
-            '    loaded_prefs.usb_logging_always = success && pad[0] == 0xa1;')
+            '    loaded_prefs.usb_logging_always = success && pad[0] == 0xa1;\n'
+            '#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)\n'
+            '    const uint16_t idle_ms = pad[1] + 256u * pad[2];\n'
+            '    if (success && pad[3] == 0xa5 && idle_ms >= 1 && idle_ms <= 4096)\n'
+            '      loaded_prefs.idle_poll_ms = idle_ms;\n'
+            '#endif')
         # Keep the frozen scalar prefix independent of the new GNU table.
         # The RAK-only checked tail was published later; add it explicitly
         # to this test-local reference without rewriting the frozen fixture.
@@ -236,7 +246,8 @@ class CompanionPrefsValuesTests(unittest.TestCase):
             '    }\n#endif\n\n' + trailing_check)
         methods = esp_recovery_helpers(source) + '\n'.join((loader, legacy,
             method(source, 'bool DataStore::savePrefs(')))
-        code = HARNESS.split('int main(')[0].replace('@METHODS@', methods)
+        code = ('#include <helpers/IdlePollSettings.h>\n' +
+                HARNESS.split('int main(')[0].replace('@METHODS@', methods))
         code = code.replace(' bool loadPrefsInt(const char*, CompanionNodePrefs&, double&, double&);',
                             ' bool loadPrefsInt(const char*, CompanionNodePrefs&, double&, double&);\n'
                             ' bool loadPrefsLegacy(const char*, CompanionNodePrefs&, double&, double&);')
@@ -254,6 +265,7 @@ class CompanionPrefsValuesTests(unittest.TestCase):
             'wifi_pwd': 'defined(RP2040_PLATFORM) && defined(ENABLE_WIFI_INTERFACE)',
             'peripherals_shared': 'RAK_4631',
             'leds_quiet': 'WIO_E5_MINI_HEADLESS_COMPANION_UI',
+            'idle_poll_ms': 'WIO_E5_MINI_HEADLESS_COMPANION_UI',
             'cpu_freq_mhz': 'ESP32_PLATFORM',
             'bluetooth_tx': 'defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))',
         }

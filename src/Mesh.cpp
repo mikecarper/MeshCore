@@ -1706,38 +1706,26 @@ DispatcherAction Mesh::forwardMultipartDirect(Packet* pkt, uint32_t delay_millis
 }
 
 bool Mesh::routeDirectRecvAcks(Packet* packet, uint32_t delay_millis) {
+  if (packet->isMarkedDoNotRetransmit()) return false;
+  // Reserve the standalone ACK before allocating optional multipart copies.
+  auto* standalone = createAck(packet->payload, packet->payload_len);
+  if (!standalone) return false;
   bool queued = false;
-  if (!packet->isMarkedDoNotRetransmit()) {
-    // Reserve the standalone ACK before allocating optional multipart copies.
-    auto a2 = createAck(packet->payload, packet->payload_len);
-    if (!a2) return false;
-    uint8_t extra = getExtraAckTransmitCount();
-    while (extra > 0) {
-      auto a1 = createMultiAck(packet->payload, packet->payload_len, extra);
-      if (a1) {
-        a1->radio_reply = false;  // relayed ACK, not a local response
-        a1->forwarded = true;
-        a1->tx_radio = packet->tx_radio;
-        a1->path_len = Packet::copyPath(a1->path, packet->path, packet->path_len);
-        a1->header &= ~PH_ROUTE_MASK;
-        a1->header |= ROUTE_TYPE_DIRECT;
-        maybeScheduleDirectRetry(a1, 0);
-        if (sendPacket(a1, 0, delay_millis)) {
-          queued = true;
-          delay_millis += 300;
-        }
+  for (uint8_t extra = getExtraAckTransmitCount(); ; --extra) {
+    auto* ack = extra ? createMultiAck(packet->payload, packet->payload_len, extra) : standalone;
+    if (ack) {
+      ack->radio_reply = false;
+      ack->forwarded = true;
+      ack->tx_radio = packet->tx_radio;
+      ack->path_len = Packet::copyPath(ack->path, packet->path, packet->path_len);
+      ack->header = (ack->header & ~PH_ROUTE_MASK) | ROUTE_TYPE_DIRECT;
+      maybeScheduleDirectRetry(ack, 0);
+      if (sendPacket(ack, 0, delay_millis)) {
+        queued = true;
+        delay_millis += 300;
       }
-      extra--;
     }
-
-    a2->radio_reply = false;  // relayed ACK, not a local response
-    a2->forwarded = true;
-    a2->tx_radio = packet->tx_radio;
-    a2->path_len = Packet::copyPath(a2->path, packet->path, packet->path_len);
-    a2->header &= ~PH_ROUTE_MASK;
-    a2->header |= ROUTE_TYPE_DIRECT;
-    maybeScheduleDirectRetry(a2, 0);
-    if (sendPacket(a2, 0, delay_millis)) queued = true;
+    if (extra == 0) break;
   }
   return queued;
 }

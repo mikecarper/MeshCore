@@ -141,7 +141,7 @@ void BaseChatMesh::rememberDirectTextAck(const mesh::Packet& packet, const Conta
   auto& entry = recent_direct_acks[next_direct_ack];
   next_direct_ack = (next_direct_ack + 1) % (sizeof(recent_direct_acks) / sizeof(entry));
   packet.calculatePacketHash(entry.packet_hash);
-  memcpy(entry.sender, sender.id.pub_key, sizeof(entry.sender));
+  memcpy(entry.sender_prefix, sender.id.pub_key, sizeof(entry.sender_prefix));
   memcpy(entry.payload, ack, sizeof(entry.payload));
   // A relay that heard the original ACK must see the repeat as a fresh ACK.
   entry.payload[5] ^= 1;
@@ -155,7 +155,7 @@ void BaseChatMesh::onDuplicateDirectText(const mesh::Packet& packet) {
   for (auto& entry : recent_direct_acks) {
     if (!entry.expires_at || static_cast<int32_t>(entry.expires_at - now) <= 0
         || memcmp(entry.packet_hash, hash, sizeof(hash)) != 0) continue;
-    auto* sender = lookupPersistentContactByPubKey(entry.sender, sizeof(entry.sender));
+    auto* sender = lookupPersistentContactByPubKey(entry.sender_prefix, sizeof(entry.sender_prefix));
     if (sender && sender->type != ADV_TYPE_NONE
         && sendAckTo(*sender, entry.payload, sizeof(entry.payload))) {
       entry.expires_at = 0;  // At most one extra ACK per authenticated text.

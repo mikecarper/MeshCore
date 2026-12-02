@@ -20,7 +20,7 @@ DEADLINES = r'''
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/StaggeredFloodAdvert.h>
-#define SENSOR_READ_INTERVAL_SECS 60
+@SENSOR_INTERVAL@
 bool logging=false;
 namespace mesh {bool isUsbLoggingWatchdogArmed(){return logging;}}
 struct Board {bool usb=false,ota=false,test=false;
@@ -133,11 +133,13 @@ int main(){
  s.queue_delay_set=false;s.retry_delay_set=true;s.retry_delay=1500;
  assert(s.getPowerSaveSleepSeconds(30)==retry_idle);s.retry_delay_set=false;
  s.dirty_contacts_expiry=now_ms+1001;assert(s.getPowerSaveSleepSeconds(30)==retry_idle);
- s.dirty_contacts_expiry=0;s.last_read_time=45;
- assert(s.getPowerSaveSleepSeconds(30)==5);s.last_read_time=40;
+ s.dirty_contacts_expiry=0;s.last_read_time=now_ms-55000U;
+ const uint32_t rtc_before=s.rtc.now;
+ s.rtc.now-=30;assert(s.getPowerSaveSleepSeconds(30)==5);s.rtc.now=rtc_before;
+ s.last_read_time=now_ms-60000U;
  assert(s.hasPendingWork()&&s.getPowerSaveSleepSeconds(30)==0);
  // A radio2 midpoint wakes the CPU in sensor mode, but never in tracker mode.
- s.last_read_time=100;s.secondary_available=true;
+ s.last_read_time=now_ms;s.secondary_available=true;
 #if MESH_ENABLE_SENSOR_TRACKER
  s.tracker.enabled=false;
 #endif
@@ -155,6 +157,11 @@ TIMER = r'''
 #include <cassert>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/PowerManagementUtils.h>
+#if defined(RP2040_PLATFORM)
+uint32_t micros() { return millis() * 1000U; }
+#endif
+#include <helpers/ReceiveIdle.h>
+namespace mesh { namespace power { uint16_t idlePollMillis() { return 64; } } }
 #if defined(ESP32_PLATFORM)
 int64_t esp_timer_get_time(){return static_cast<int64_t>(millis())*1000;}
 #include <helpers/esp32/ProfileIdleSleep.h>
@@ -194,7 +201,10 @@ struct Mesh {bool tracker=true,dual=false,profile_ready=false;uint32_t sleep_sec
  bool isDualRadioActive()const{return dual;}
  bool getDualRadioIdleDelay(uint32_t& out){++profile_queries;out=profile_ms;return profile_ready;}
  bool canIdleDualRadio()const{return true;}
- uint32_t getPowerSaveSleepMilliseconds(uint32_t max)const{assert(max==30000);return sleep_secs*1000;}
+ uint32_t getPowerSaveSleepMilliseconds(uint32_t max)const{
+  assert(max==(tracker ? 30000 : 64));
+  return std::min(sleep_secs*1000,max);
+ }
  bool getNextNoiseFloorWakeDelay(uint32_t&)const{return false;}
  bool millisHasNowPassed(uint32_t deadline)const{return (int32_t)(millis()-deadline)>=0;}
 } the_mesh;
@@ -202,8 +212,20 @@ struct Board {unsigned sleeps=0,last=0;
  unsigned absolute_calls=0;uint32_t deadline=0;
  void sleep(unsigned value){++sleeps;last=value;}
  void sleepMilliseconds(unsigned value){++sleeps;last=value;}
+ void sleepThroughIdleTicks(uint32_t, uint32_t duration){++sleeps;last=duration;}
+ bool isUsbHostConnected() const {return false;}
+ bool isRadioTestActive() const {return false;}
  void sleepUntilMicroseconds(uint32_t value){++sleeps;++absolute_calls;deadline=value;}
 } board;
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+struct Radio {
+ bool canIdleBetweenReceivePolls() const {return true;}
+ bool hasPendingRadioInterrupt() const {return false;}
+} radio_driver;
+#endif
+#if defined(RP2040_PLATFORM)
+void best_effort_wfe_or_timeout(uint32_t timeout) { board.sleepMilliseconds(timeout); }
+#endif
 static const unsigned long POWERSAVING_FIRST_SLEEP_SECS=120;
 void sleepGate(bool can_power_save){
 @GATE@
@@ -218,13 +240,19 @@ int main(){
  unsigned calls=queue_calls;sleepGate(false);assert(queue_calls==calls);
  the_mesh.sleep_secs=0;sleepGate(true);assert(queue_calls==calls&&board.sleeps==1);
  the_mesh.sleep_secs=7;sleepGate(true);assert(period_ms==7000&&board.sleeps==2);
- the_mesh.tracker=false;queue_ok=false;sleepGate(true);assert(board.sleeps==3);
+ the_mesh.tracker=false;queue_ok=false;sleepGate(true);assert(board.sleeps==3&&board.last==64);
 #elif defined(NRF52_PLATFORM)
- sleepGate(true);assert(board.sleeps==1&&board.last==0);
+ the_mesh.tracker=false;
+ sleepGate(true);assert(board.sleeps==1&&board.last==64);
  the_mesh.sleep_secs=0;sleepGate(true);assert(board.sleeps==1);
 #else
  now_ms=119999;sleepGate(true);assert(board.sleeps==0);
- now_ms=120000;sleepGate(true);assert(board.sleeps==1&&board.last==30000);
+ now_ms=120000;sleepGate(true);
+#if defined(RP2040_PLATFORM)
+ assert(board.sleeps==1&&board.last==1);
+#else
+ assert(board.sleeps==1&&board.last==30000);
+#endif
  the_mesh.sleep_secs=0;sleepGate(true);assert(board.sleeps==1);
 #if defined(ESP32_PLATFORM)
  // Execute the real ESP32 profile helper through the extracted Sensor gate.
@@ -318,6 +346,13 @@ class SensorTrackerSleepTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="meshcore-tracker-sleep-") as directory:
             path = Path(directory)
             (path / "Arduino.h").write_text(ARDUINO, encoding="ascii")
+            if "RP2040_PLATFORM=1" in defines:
+                (path / "pico").mkdir()
+                (path / "pico/time.h").write_text(
+                    "#pragma once\n#include <stdint.h>\n"
+                    "inline uint32_t make_timeout_time_ms(uint32_t ms) { return ms; }\n"
+                    "void best_effort_wfe_or_timeout(uint32_t timeout);\n",
+                    encoding="ascii")
             (path / "esp_timer.h").write_text(
                 "#pragma once\n#include <stdint.h>\nint64_t esp_timer_get_time();\n",
                 encoding="ascii")
@@ -345,10 +380,14 @@ class SensorTrackerSleepTest(unittest.TestCase):
             "uint32_t SensorMesh::getPowerSaveSleepSeconds("))
         methods += "\n#if MESH_ENABLE_SENSOR_TRACKER\n" + extract_braced(
             tracker, "bool SensorMesh::trackerNeedsRadio(") + "\n#endif\n"
+        interval = re.search(
+            r"#ifndef SENSOR_READ_INTERVAL_SECS[\s\S]+?SENSOR_READ_INTERVAL_MS = [^;]+;",
+            sensor).group()
+        source = DEADLINES.replace("@METHODS@", methods).replace("@SENSOR_INTERVAL@", interval)
         for enabled in (0, 1):
             for platform in ((), ("NRF52_PLATFORM=1",)):
                 with self.subTest(enabled=enabled, platform=platform):
-                    self.compile_run(DEADLINES.replace("@METHODS@", methods),
+                    self.compile_run(source,
                                      (f"MESH_ENABLE_SENSOR_TRACKER={enabled}", *platform))
 
     def test_actual_main_timer_allocation_queue_failure_and_platform_paths(self):

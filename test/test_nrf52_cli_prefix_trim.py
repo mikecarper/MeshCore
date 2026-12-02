@@ -27,13 +27,18 @@ class Nrf52CliPrefixTrimTest(unittest.TestCase):
     def test_hook_is_opt_in_and_rejects_unqualified_roles(self):
         class Environment(dict):
             def subst(self, value):
-                return value.replace('$PROJECT_DIR', str(ROOT))
+                return value.replace('$PROJECT_DIR', str(ROOT)).replace(
+                    '$BUILD_DIR', self.get('test_build', '$BUILD_DIR'))
 
             def BoardConfig(self):
                 return {'build.mcu': self.get('test_mcu', 'nrf52840')}
 
             def AddBuildMiddleware(self, callback, pattern):
                 self.setdefault('hooks', []).append((callback, pattern))
+
+            def Append(self, **values):
+                for key, items in values.items():
+                    self[key] = [*self.get(key, []), *items]
 
         common = {'SRC_FILTER': ['+<../examples/simple_repeater>'], 'CPPDEFINES': []}
         off = Environment(**common, BUILD_FLAGS=['-DRAK_4631=1'])
@@ -55,8 +60,12 @@ class Nrf52CliPrefixTrimTest(unittest.TestCase):
                       '-DMESH_CLI_SHARE_REPLY_COPIES=1']
         mini = dict(**common, BUILD_FLAGS=mini_flags, PIOENV='wio-e5-mini_repeater',
                     test_mcu='stm32wle5jc')
-        exact_mini = Environment(**mini)
-        TRIM.install(exact_mini)
+        with tempfile.TemporaryDirectory() as directory:
+            exact_mini = Environment(**mini, test_build=directory)
+            TRIM.install(exact_mini)
+            self.assertIn('MESH_STM32_MINI_CLI_PACKING', exact_mini['CPPDEFINES'])
+            header = Path(exact_mini['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h'
+            self.assertTrue(header.is_file())
         self.assertEqual([pattern for _, pattern in exact_mini['hooks']],
                          ['*MyMesh.cpp', '*CommonCLI.cpp', '*OtaCli.cpp', '*CLIReplyCopy.cpp'])
         companion = Environment(BUILD_FLAGS=[

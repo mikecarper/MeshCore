@@ -9,7 +9,6 @@
 #include "ContactFileTransaction.h"
 #endif
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 namespace mesh { namespace power {
@@ -73,11 +72,14 @@ bool writeSetting(uint16_t ms) {
 
 uint16_t parseInterval(const char* text) {
   while (*text == ' ' || *text == '\t') ++text;
-  if (*text != '+' && (*text < '0' || *text > '9')) return 0;
-  char* end;
-  const unsigned long value = strtoul(text, &end, 10);
-  while (*end == ' ' || *end == '\t') ++end;
-  return *end == 0 && value <= maximumIdlePollMs ? value : 0;
+  if (*text == '+') ++text;
+  unsigned value = 0;
+  while (*text >= '0' && *text <= '9') {
+    value = value * 10 + (*text++ - '0');
+    if (value > maximumIdlePollMs) return 0;
+  }
+  while (*text == ' ' || *text == '\t') ++text;
+  return *text == 0 ? value : 0;
 }
 } // namespace
 
