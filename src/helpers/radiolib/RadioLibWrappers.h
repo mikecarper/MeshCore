@@ -73,6 +73,17 @@ protected:
   void* _gfsk_airtime_fs = nullptr;
   bool _gfsk_airtime_aged_out = false;
   virtual bool configureOtaGfsk(const mesh::ota::gfsk::Profile&, const mesh::ota::gfsk::Speed&, int8_t) { return false; }
+  virtual int16_t pollOtaGfskReceive() { return 0; }
+  template <typename Driver>
+  bool configureOtaGfskPacket(Driver& radio, int8_t power) {
+    uint8_t sync[] = {0x4d, 0xa7};
+    return radio.setDataShaping(RADIOLIB_SHAPING_0_5) == RADIOLIB_ERR_NONE
+        && radio.setSyncWord(sync, sizeof(sync)) == RADIOLIB_ERR_NONE
+        && radio.setEncoding(RADIOLIB_ENCODING_WHITENING) == RADIOLIB_ERR_NONE
+        && radio.setCRC(2) == RADIOLIB_ERR_NONE
+        && radio.variablePacketLengthMode() == RADIOLIB_ERR_NONE
+        && applyCachedTxPower(power) == RADIOLIB_ERR_NONE;
+  }
   mesh::RadioParamApplyResult enterOtaGfsk(const mesh::ota::gfsk::Profile&, const mesh::ota::gfsk::Speed&);
   mesh::RadioParamApplyResult leaveOtaGfsk();
   bool reserveGfskAirtime(uint8_t, int, uint8_t, bool);
@@ -645,8 +656,11 @@ public:
   const mesh::RadioProfiles* profiles() const override { return &_profiles; }
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   void beginOtaGfskStorage(void* fs) override;
+  uint8_t otaGfskLevels(const mesh::ota::gfsk::Profile& profile) const override {
+    return supportsOtaGfsk() ? profile.levels : 0;
+  }
   bool otaGfskReady(const mesh::ota::gfsk::Profile& profile) const override {
-    return profile.levels && supportsOtaGfsk() && !_ota_gfsk_restore_pending
+    return otaGfskLevels(profile) && !_ota_gfsk_restore_pending
         && (!profile.airtimeLimit || (_gfsk_airtime_fs && _gfsk_ledgers[profile.id].ready))
         && _params_valid && _dbm_valid && !_profiles.enabled();
   }

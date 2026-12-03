@@ -1,6 +1,7 @@
 #pragma once
 
 #include <RadioLib.h>
+#include "MeshCore.h"
 #include "SX126xStatus.h"
 #include <helpers/RadioAGCConfig.h>
 #include <math.h>

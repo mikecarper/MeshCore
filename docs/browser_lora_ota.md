@@ -261,7 +261,14 @@ persist airtime before transmitting in each enabled duty-cycle band. When a
 band has no valid history, the radio waits one hour before transmitting there.
 The 864 profile's 3.6-second budget makes it suitable for small transfers.
 
-Firmware advertises only levels qualified for the exact SX1262 board and antenna.
+The GFSK transport runs on SX1262, SX1268, LLCC68, STM32WL, SX1276, LR1110,
+LR1121 and LR2021 when the board and firmware role support OTA. SX1268 uses
+the 433 MHz profile. SX1276 supports levels 1 and 2 and services its FIFO
+during a frame to carry the same packets. LR2021 uses its own receive filter
+settings for the same on-air rates.
+
+GFSK is opt-in. Firmware advertises the intersection of the radio's supported
+levels and the levels qualified for the exact board and antenna.
 Measure occupied transmit bandwidth and band edges over operating conditions.
 [EU band 54](https://eur-lex.europa.eu/legal-content/EN/TXT/PDF/?uri=OJ%3AL_202500105#page=16)
 and [ETSI EN 300 220-2](https://www.etsi.org/deliver/etsi_en/300200_300299/30022002/03.03.01_60/en_30022002v030301p.pdf#page=20)

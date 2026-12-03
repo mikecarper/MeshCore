@@ -25,6 +25,13 @@ public:
 #endif
   bool supportsCarrierWave() const override { return supportsRadioDeepInit(); }
   bool supportsMorseRx() const override { return MESH_ENABLE_MORSE_RX && supportsRadioDeepInit(); }
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool supportsOtaGfsk() const override { return supportsRadioDeepInit(); }
+  uint8_t otaGfskLevels(const mesh::ota::gfsk::Profile& profile) const override {
+    // The FSK receive filter tops out at 250 kHz.
+    return RadioLibWrapper::otaGfskLevels(profile) & 3;
+  }
+#endif
 #if MESH_ENABLE_MESHTEXT_WIRE
   bool supportsMeshtext() const override { return true; }
 #endif
@@ -38,6 +45,31 @@ public:
   }
 
 protected:
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile,
+      const mesh::ota::gfsk::Speed& speed, int8_t power) override {
+    if (!_board->prepareRadioFrequency(profile.frequency) || !prepareRadioHardReset()) return false;
+    auto& radio = *static_cast<CustomSX1276*>(_radio);
+    const float rx_bandwidth = speed.level == 1 ? 200.0f : 250.0f;
+    uint8_t sync[] = {0x4d, 0xa7};
+    bool configured = radio.beginFSK(profile.frequency, speed.bitRate / 1000.0f, speed.deviation,
+        rx_bandwidth, 2, mesh::ota::gfsk::PreambleBits, false) == RADIOLIB_ERR_NONE;
+#ifdef SX127X_CURRENT_LIMIT
+    configured = configured && radio.setCurrentLimit(SX127X_CURRENT_LIMIT) == RADIOLIB_ERR_NONE;
+#endif
+    configured = configured
+        && radio.setDataShaping(RADIOLIB_SHAPING_0_5) == RADIOLIB_ERR_NONE
+        && radio.setSyncWord(sync, sizeof(sync)) == RADIOLIB_ERR_NONE
+        && radio.setEncoding(RADIOLIB_ENCODING_WHITENING) == RADIOLIB_ERR_NONE
+        && radio.setCRC(true) == RADIOLIB_ERR_NONE
+        && radio.enableGfskFifo(speed.bitRate) == RADIOLIB_ERR_NONE
+        && applyCachedTxPower(power) == RADIOLIB_ERR_NONE;
+    return _board->finishRadioHardReset() && configured;
+  }
+  int16_t pollOtaGfskReceive() override {
+    return static_cast<CustomSX1276*>(_radio)->serviceGfskFifo();
+  }
+#endif
 #if MESH_WARM_RX_REFRESH
   // SX127x has no LoRa autonomous duty-cycle/BUSY witness. Its checked idle
   // sleep is host timed; the 1 ms oscillator allowance exceeds the datasheet's
@@ -305,6 +337,9 @@ protected:
 #endif
 
   bool radioDeepInit() override {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    static_cast<CustomSX1276*>(_radio)->disableGfskFifo();
+#endif
     if (!prepareRadioHardReset()) return false;
     return ((CustomSX1276 *)_radio)->std_init() && _board->finishRadioHardReset();
   }

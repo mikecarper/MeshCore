@@ -263,7 +263,8 @@ class LR2021PowerTest(unittest.TestCase):
             "@ROUTING@": method(driver, "int16_t restoreRfSwitchTable("),
             "@TABLE@": method(driver, "void setRfSwitchTable("),
             "@INIT@": method(driver, "bool std_init("),
-            "@MORSE@": method(driver, "int16_t beginMorseReceive("),
+            "@MORSE@": method(driver, "int16_t beginMeshGfsk(") + "\n"
+                + method(driver, "int16_t beginMorseReceive("),
             "@DEEP@": method(wrapper, "bool radioDeepInit(").replace(" override", ""),
             "@INVALIDATE@": method(wrapper, "void invalidateScanTuple("),
             "@RESTORE@": restore,

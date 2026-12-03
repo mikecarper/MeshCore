@@ -93,11 +93,6 @@ public:
     return ((CustomLLCC68 *)_radio)->setCodingRate(cr) == RADIOLIB_ERR_NONE;
   }
 
-  bool lastRxHadCRC() override {
-    bool crc = true;
-    ((CustomLLCC68 *)_radio)->getLoRaRxHeaderInfo(NULL, &crc);
-    return crc;
-  }
   bool isReceivingPacket() override { 
     return ((CustomLLCC68 *)_radio)->isReceiving();
   }

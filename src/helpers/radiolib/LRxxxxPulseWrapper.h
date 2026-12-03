@@ -7,6 +7,38 @@
 // but their concrete chip helper encodes different duty-cycle commands.
 template<class Driver>
 class LRxxxxPulseWrapper : public RadioLibWrapper {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+public:
+  bool supportsOtaGfsk() const override { return supportsRadioDeepInit(); }
+#endif
+protected:
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  virtual bool prepareLrOtaGfsk(float frequency) {
+    return _board->prepareRadioFrequency(frequency) && prepareRadioHardReset();
+  }
+  virtual float otaGfskReceiveBandwidth(const mesh::ota::gfsk::Speed& speed) const {
+    return speed.bandwidth;
+  }
+  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile,
+      const mesh::ota::gfsk::Speed& speed, int8_t power) override {
+    if (!prepareLrOtaGfsk(profile.frequency)) return false;
+    auto& radio = *static_cast<Driver*>(_radio);
+    const bool configured = radio.beginMeshGfsk(profile.frequency, speed.bitRate / 1000.0f,
+        speed.deviation, otaGfskReceiveBandwidth(speed), mesh::ota::gfsk::PreambleBits) == RADIOLIB_ERR_NONE
+        && configureOtaGfskPacket(radio, power);
+    return _board->finishRadioHardReset() && configured;
+  }
+#endif
+public:
+  void onSendFinished() override {
+    RadioLibWrapper::onSendFinished();
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (isOtaGfskActive()) return;
+#endif
+    // Restore the LoRa preamble after sending packets of different sizes.
+    _radio->setPreambleLength(currentPreambleLength());
+  }
+
 protected:
 #if MESH_WARM_RX_REFRESH
   Driver* pulseRadio() const { return static_cast<Driver*>(_radio); }

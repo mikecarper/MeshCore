@@ -3133,6 +3133,9 @@ void MyMesh::begin(FILESYSTEM *fs) {
 }
 
 bool MyMesh::applySavedRadioParams() {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  const bool restoring_gfsk = radio_driver.isOtaGfskActive();
+#endif
 #if defined(USE_LR2021)
   uint8_t extra_sf_count = 0;
   const auto* profiles = radio_driver.profiles();
@@ -3152,6 +3155,9 @@ bool MyMesh::applySavedRadioParams() {
   // until the complete saved configuration has been accepted.
 #if !defined(USE_LR2021)
   if (radio_driver.supportsRxBoostedGainMode()
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      && !restoring_gfsk
+#endif
       && !radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain)) return false;
 #endif
   uint32_t timings[2] = {_prefs.rx_ps_rx_us, _prefs.rx_ps_sleep_us};
@@ -3163,6 +3169,10 @@ bool MyMesh::applySavedRadioParams() {
     return false;
   }
   active_cr = _prefs.cr;
+#if !defined(USE_LR2021) && MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (restoring_gfsk && radio_driver.supportsRxBoostedGainMode()
+      && !radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain)) return false;
+#endif
 #if defined(USE_LR2021)
   // Primary admission owns the bounded unfinished-RX handoff. Applying gain
   // first could keep that accepted command from ever reaching admission.

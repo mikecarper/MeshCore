@@ -650,6 +650,21 @@ protected:
     return static_cast<LR2021*>(_radio)->getRssiInst(&rssi) == RADIOLIB_ERR_NONE ? rssi : NAN;
   }
   float morseReceiverBandwidthKHz() const override { return 4.8f; }
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool prepareLrOtaGfsk(float frequency) override {
+    // The W12 band switch checks DIO routing over SPI after reset.
+    if (!prepareRadioHardReset()) return false;
+    if (_board->prepareRadioFrequency(hardwareFrequencyMHz(frequency))) return true;
+    _board->finishRadioHardReset();
+    return false;
+  }
+  float otaGfskReceiveBandwidth(const mesh::ota::gfsk::Speed& speed) const override {
+    // LR2021 has a separate filter table. These pass the same on-air tuple.
+    if (speed.level == 1) return 185.2f;
+    if (speed.level == 2) return 238.1f;
+    return 476.2f;
+  }
+#endif
   int16_t prepareMorseReceiver(float frequency_mhz) override {
     if (!supportsRadioDeepInit()) return RADIOLIB_ERR_UNSUPPORTED;
     _morse_rx_fsk_mode = true;
@@ -737,6 +752,9 @@ protected:
 
 public:
   bool startSendRaw(const uint8_t* bytes, int len) override {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (isOtaGfskActive()) return RadioLibWrapper::startSendRaw(bytes, len);
+#endif
 #if defined(MESH_W12_PRAM_SEQUENTIAL_LAB) && MESH_W12_PRAM_SEQUENTIAL_LAB
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
     _lab_seq_tx_block=mesh::PreTransmitBlock::None;
@@ -1104,11 +1122,6 @@ public:
     return ((CustomLR2021 *)_radio)->getRssiInst(&rssi) == RADIOLIB_ERR_NONE ? rssi : NAN;
   }
 
-  void onSendFinished() override {
-    RadioLibWrapper::onSendFinished();
-    _radio->setPreambleLength(currentPreambleLength()); // overcomes weird issues with small and big pkts
-  }
-
   uint8_t getSpreadingFactor() const override { return ((CustomLR2021 *)_radio)->getSpreadingFactor(); }
 
 #include "LR2021LegacyMaintenance.inc"
@@ -1173,6 +1186,9 @@ protected:
     return result;
   }
   int startReceiveMode() override {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (isOtaGfskActive()) return RadioLibWrapper::startReceiveMode();
+#endif
     if (!_scan_retune) invalidateScanTuple();
     // LR2021 must leave CAD/RX before restarting with side detectors, or it
     // can reject startReceive() with RADIOLIB_ERR_SPI_CMD_INVALID (-706).

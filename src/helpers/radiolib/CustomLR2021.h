@@ -305,7 +305,8 @@ class CustomLR2021 : public LR2021 {
       return status;
     }
 
-    int16_t beginMorseReceive(float frequency_mhz) {
+    int16_t beginMeshGfsk(float frequency_mhz, float bitrate, float deviation, float bandwidth,
+                         uint16_t preamble, bool envelopeOnly = false) {
       const auto regulator = _regulator.beginInitialization();
 #if defined(MESH_ENABLE_LR2021_AUTO_XTRIM) && MESH_ENABLE_LR2021_AUTO_XTRIM
       const float hardware_frequency_mhz = mesh::lr2021::correctedFrequencyMHz(frequency_mhz, _frequency_correction_ppb);
@@ -313,8 +314,7 @@ class CustomLR2021 : public LR2021 {
       const float hardware_frequency_mhz = frequency_mhz;
 #endif
       const uint8_t gain = mesh::lr2021::isHighBand(hardware_frequency_mhz) ? gainModeHf : gainModeLf;
-      int16_t status = LR2021::beginGFSK(frequency_mhz,
-          mesh::MorseRx::ReceiverBitRateKbps, 0.6f, 4.8f, 2, 16, tcxoVoltage);
+      int16_t status = LR2021::beginGFSK(frequency_mhz, bitrate, deviation, bandwidth, 2, preamble, tcxoVoltage);
       if (status == RADIOLIB_ERR_NONE) status = restoreXoscTrim();
       // Native initialization resets to LDO. SIMO is allowed only on verified
       // layouts; an explicit LDO choice on those boards is checked as well.
@@ -325,16 +325,20 @@ class CustomLR2021 : public LR2021 {
     #endif
       if (status == RADIOLIB_ERR_NONE) status = restoreRfSwitchTable();
       if (status == RADIOLIB_ERR_NONE) status = LR2021::setRxBoostedGainMode(gain);
-      if (status == RADIOLIB_ERR_NONE) {
+      if (envelopeOnly && status == RADIOLIB_ERR_NONE) {
         uint8_t unused_sync = 0;
         status = LR2021::setSyncWord(&unused_sync, 0);
       }
-      if (status == RADIOLIB_ERR_NONE) {
+      if (envelopeOnly && status == RADIOLIB_ERR_NONE) {
         preambleDetLength = 0;
         status = LR2021::setCRC(0);
       }
       // launchMode() retains this chip's band-aware RX RF switch selection.
       return _regulator.finishInitialization(status);
+    }
+
+    int16_t beginMorseReceive(float frequency_mhz) {
+      return beginMeshGfsk(frequency_mhz, mesh::MorseRx::ReceiverBitRateKbps, 0.6f, 4.8f, 16, true);
     }
 
     bool std_init(SPIClass* spi = NULL) {

@@ -143,13 +143,11 @@ public:
     return ((CustomLR1121 *)_radio)->getRssiInst(&rssi) == RADIOLIB_ERR_NONE ? rssi : NAN;
   }
 
-  void onSendFinished() override {
-    RadioLibWrapper::onSendFinished();
-    _radio->setPreambleLength(currentPreambleLength()); // overcomes weird issues with small and big pkts
-  }
-
   uint32_t getEstAirtimeFor(int len_bytes) override {
     auto airtime = RadioLibWrapper::getEstAirtimeFor(len_bytes);
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (isOtaGfskActive()) return airtime;
+#endif
     if (airtime == 0) return 0;
     return airtime < 200 ? 200 : airtime;   // at least 200 millis
   }

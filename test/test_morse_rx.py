@@ -302,9 +302,11 @@ int main() {
         code = (ROOT / "test/fixtures/morse_rx_native.cpp").read_text(encoding="ascii")
         for chip in ("LR1110", "LR1121", "LR2021", "SX1276"):
             source = (ROOT / f"src/helpers/radiolib/Custom{chip}.h").read_text(encoding="utf-8")
-            code = code.replace(f"@{chip}@", method(source, "int16_t beginMorseReceive("))
+            receiver = method(source, "int16_t beginMorseReceive(")
             if chip != "SX1276":
+                receiver = method(source, "int16_t beginMeshGfsk(") + "\n" + receiver
                 code = code.replace(f"@{chip}_REGULATOR@", regulator_members(source))
+            code = code.replace(f"@{chip}@", receiver)
             if chip == "LR2021":
                 code = code.replace("@LR2021_RESTORE@", method(source, "int16_t restoreRfSwitchTable("))
         sx1262 = (ROOT / "src/helpers/radiolib/CustomSX1262.h").read_text(encoding="utf-8")

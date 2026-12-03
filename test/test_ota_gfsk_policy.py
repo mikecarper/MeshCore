@@ -31,7 +31,10 @@ int main() {
   assert(fastestSpeed(*statusProfile("get ota.gfsk"))->bitRate == 150000);
   assert(fastestSpeed(*statusProfile("get ota.gfsk 864"))->level == 2);
   assert(fastestSpeed(*statusProfile("get ota.gfsk 915"))->level == 3);
-  assert(!qualifiedSpeed(Profiles[2], 467.0f));
+  assert(fastestSpeed(Profiles[3].levels & (levelBit(1) | levelBit(2)))->level == 2);
+  assert(!fastestSpeed(0));
+  assert(!qualifiedSpeed(Profiles[2].levels, 467.0f));
+  assert(!qualifiedSpeed(Profiles[3].levels & (levelBit(1) | levelBit(2)), 467.0f));
   assert(!statusProfile("get ota.gfsk 916"));
   assert(trackedBand(433.600f, 125.0f)->id == 1);
   assert(trackedBand(864.900f, 250.0f)->id == 2);

@@ -217,6 +217,7 @@ public:
   virtual uint16_t profilePreamble(uint8_t) const { return 0; }
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   virtual bool supportsOtaGfsk() const { return false; }
+  virtual uint8_t otaGfskLevels(const ota::gfsk::Profile&) const { return 0; }
   virtual bool otaGfskReady(const ota::gfsk::Profile&) const { return false; }
   virtual const ota::gfsk::Profile* activeOtaGfskProfile() const { return nullptr; }
   virtual const ota::gfsk::Speed* activeOtaGfskSpeed() const { return nullptr; }

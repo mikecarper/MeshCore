@@ -12,6 +12,41 @@ class SX126xPulseWrapper : public RadioLibWrapper {
 public:
   SX126xPulseWrapper(Driver& radio, mesh::MainBoard& board)
       : RadioLibWrapper(radio, board) {}
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool supportsOtaGfsk() const override { return supportsRadioDeepInit(); }
+
+protected:
+  virtual bool prepareOtaGfskReset() { return prepareRadioHardReset(); }
+  virtual int16_t restoreOtaGfskTcxo(Driver& radio, float voltage, uint32_t delay) {
+    return voltage > 0 ? radio.setTCXO(voltage, delay) : RADIOLIB_ERR_NONE;
+  }
+  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile,
+      const mesh::ota::gfsk::Speed& speed, int8_t power) override {
+    if (!_board->prepareRadioFrequency(profile.frequency) || !prepareOtaGfskReset()) return false;
+    auto& radio = *static_cast<Driver*>(_radio);
+    const bool warm = radio.standbyXOSC;
+    const bool boosted = radio.rxBoostedGainMode;
+    const float tcxo = radio.tcxoVoltage;
+    const uint32_t delay = radio.getTcxoDelay();
+    radio.standbyXOSC = false;
+    const int16_t status = radio.beginFSK(profile.frequency, speed.bitRate / 1000.0f, speed.deviation,
+        speed.bandwidth, power, mesh::ota::gfsk::PreambleBits, tcxo, radio.useRegulatorLDO);
+    radio.standbyXOSC = warm;
+    bool configured = status == RADIOLIB_ERR_NONE;
+#ifdef SX126X_CURRENT_LIMIT
+    configured = configured && radio.setCurrentLimit(SX126X_CURRENT_LIMIT) == RADIOLIB_ERR_NONE;
+#endif
+#if defined(SX126X_DIO2_AS_RF_SWITCH) && !defined(STM32_PLATFORM)
+    configured = configured && radio.setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH) == RADIOLIB_ERR_NONE;
+#endif
+    configured = configured && restoreOtaGfskTcxo(radio, tcxo, delay) == RADIOLIB_ERR_NONE
+        && radio.setRxBoostedGainMode(boosted) == RADIOLIB_ERR_NONE
+        && configureOtaGfskPacket(radio, power);
+    return _board->finishRadioHardReset() && configured;
+  }
+
+public:
+#endif
 #if MESH_WARM_RX_REFRESH
   bool supportsWarmRxRefresh() const override { return true; }
   uint32_t rxPowerSavingTransitionUs() const override {

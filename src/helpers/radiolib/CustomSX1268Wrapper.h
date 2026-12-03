@@ -30,6 +30,11 @@ public:
   CustomSX1268Wrapper(CustomSX1268& radio, mesh::MainBoard& board) : SX126xPulseWrapper<CustomSX1268>(radio, board) { }
   bool supportsMorseTx() const override { return true; }
   bool supportsMorseRx() const override { return MESH_ENABLE_MORSE_RX && supportsRadioDeepInit(); }
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  uint8_t otaGfskLevels(const mesh::ota::gfsk::Profile& profile) const override {
+    return validateMorseFrequency(profile.frequency) ? RadioLibWrapper::otaGfskLevels(profile) : 0;
+  }
+#endif
 #if MESH_ENABLE_MESHTEXT_WIRE
   bool supportsMeshtext() const override { return true; }
 #endif

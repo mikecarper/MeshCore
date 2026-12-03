@@ -1876,7 +1876,7 @@ bool RadioLibWrapper::saveGfskAirtime(const mesh::ota::gfsk::Profile& profile) {
 mesh::RadioParamApplyResult RadioLibWrapper::enterOtaGfsk(const mesh::ota::gfsk::Profile& profile,
     const mesh::ota::gfsk::Speed& speed) {
   using Result = mesh::RadioParamApplyResult;
-  if (!(profile.levels & mesh::ota::gfsk::levelBit(speed.level))) return Result::FAILED;
+  if (!(otaGfskLevels(profile) & mesh::ota::gfsk::levelBit(speed.level))) return Result::FAILED;
   if (!supportsOtaGfsk() || !_params_valid || !_dbm_valid || _profiles.enabled()) return Result::FAILED;
   if (!otaGfskReady(profile)) return Result::BUSY;
   if (isOtaGfskActive()) {
@@ -2565,6 +2565,11 @@ void RadioLibWrapper::requestRestartRecv() {
 }
 
 bool RadioLibWrapper::isPacketPendingOrReceiving() {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk) {
+    return hasPendingRadioInterrupt() || _radio->checkIrq(RADIOLIB_IRQ_SYNC_WORD_VALID) == 1;
+  }
+#endif
   return hasPendingRadioInterrupt() || isReceivingPacket();
 }
 
@@ -3493,6 +3498,9 @@ int RadioLibWrapper::startReceiveMode() {
 }
 
 MC_RADIO_FAST_CODE_ATTR int RadioLibWrapper::startReceivePowerSaving() {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk) return RadioLibWrapper::startReceiveMode();
+#endif
   if (_nf_calib_active && _rx_ps_armed && isPacketPendingOrReceiving()) {
     return RADIOLIB_ERR_NONE;
   }
@@ -3790,6 +3798,18 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
   if (_beacon_owned) return 0;
 #endif
   if (_cw_active || state == STATE_TX_WAIT || _profile_repair_required) return 0;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk && state == STATE_RX) {
+    const int16_t result = pollOtaGfskReceive();
+    if (result > 0) _loop_event_pending = true;
+    if (result < 0) {
+      ++n_recv_errors;
+      _radio->standby();
+      claimRadioInterrupt();
+      state = STATE_IDLE;
+    }
+  }
+#endif
   int len = 0;
   #if defined(USE_LR2021)
   bool receiver_stopped = false;
@@ -3887,7 +3907,11 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
     state = STATE_IDLE;   // need another startReceive()
   }
 
-  if (len > 0 && _rx_ps_enabled && !_rx_ps_continuous_fallback) {
+  if (len > 0 && _rx_ps_enabled && !_rx_ps_continuous_fallback
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      && !_ota_gfsk
+#endif
+      ) {
     // Dispatcher still needs the just-cached RSSI/SNR. Keep the receiver in
     // ordinary continuous mode until it has parsed and scored this packet,
     // then onReceiveProcessed() restores the duty cycle.

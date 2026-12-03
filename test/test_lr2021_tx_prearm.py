@@ -239,6 +239,7 @@ public:
   @TABLE@
   @REPLACE_TABLE@
   @INIT@
+  @MORSE_GFSK@
   @MORSE_RECEIVE@
   @RX_MODE@
   @TX_MODE@
@@ -467,6 +468,7 @@ class LR2021TxPrearmTest(unittest.TestCase):
             "@TABLE@": "void setRfSwitchTable(",
             "@REPLACE_TABLE@": "int16_t replaceRfSwitchTable(",
             "@INIT@": "bool std_init(",
+            "@MORSE_GFSK@": "int16_t beginMeshGfsk(",
             "@MORSE_RECEIVE@": "int16_t beginMorseReceive(",
             "@RX_MODE@": "uint8_t rfSwitchRxMode(",
             "@TX_MODE@": "uint8_t rfSwitchTxMode(",

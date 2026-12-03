@@ -223,9 +223,6 @@ public:
   bool supportsHostKiss() const override { return true; }
 #endif
   bool supportsCarrierWave() const override { return true; }
-#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-  bool supportsOtaGfsk() const override { return supportsRadioDeepInit(); }
-#endif
   bool supportsMorseRx() const override { return MESH_ENABLE_MORSE_RX && supportsRadioDeepInit(); }
 #if MESH_ENABLE_MESHTEXT_WIRE
   bool supportsMeshtext() const override { return true; }
@@ -236,34 +233,13 @@ public:
 
 protected:
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-  bool configureOtaGfsk(const mesh::ota::gfsk::Profile& profile, const mesh::ota::gfsk::Speed& speed, int8_t power) override {
-    using namespace mesh::ota::gfsk;
-    if (!_board->prepareRadioFrequency(profile.frequency) || !prepareRadioHardReset()) return false;
-    auto* radio = static_cast<CustomSX1262*>(_radio);
-    const bool warm = radio->standbyXOSC;
-    const bool boosted = radio->rxBoostedGainMode;
-    radio->invalidateMorseModemCache();
-    radio->standbyXOSC = false;
-    const auto status = radio->beginFSK(profile.frequency, speed.bitRate / 1000.0f, speed.deviation,
-        speed.bandwidth, power, PreambleBits, radio->tcxoVoltage, radio->useRegulatorLDO);
-    radio->standbyXOSC = warm;
-    if (status != RADIOLIB_ERR_NONE) return false;
-#ifdef SX126X_CURRENT_LIMIT
-    if (radio->setCurrentLimit(SX126X_CURRENT_LIMIT) != RADIOLIB_ERR_NONE) return false;
-#endif
-#ifdef SX126X_DIO2_AS_RF_SWITCH
-    if (radio->setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH) != RADIOLIB_ERR_NONE) return false;
-#endif
-    uint8_t sync[] = {0x4d, 0xa7};
-    return radio->applyMeshCoreTcxoDelay() == RADIOLIB_ERR_NONE
-        && radio->setRxBoostedGainMode(boosted) == RADIOLIB_ERR_NONE
-        && radio->setDataShaping(RADIOLIB_SHAPING_0_5) == RADIOLIB_ERR_NONE
-        && radio->setSyncWord(sync, sizeof(sync)) == RADIOLIB_ERR_NONE
-        && radio->setEncoding(RADIOLIB_ENCODING_WHITENING) == RADIOLIB_ERR_NONE
-        && radio->setCRC(2) == RADIOLIB_ERR_NONE
-        && radio->variablePacketLengthMode() == RADIOLIB_ERR_NONE
-        && applyCachedTxPower(power) == RADIOLIB_ERR_NONE
-        && _board->finishRadioHardReset();
+  bool prepareOtaGfskReset() override {
+    if (!prepareRadioHardReset()) return false;
+    static_cast<CustomSX1262*>(_radio)->invalidateMorseModemCache();
+    return true;
+  }
+  int16_t restoreOtaGfskTcxo(CustomSX1262& radio, float, uint32_t) override {
+    return radio.applyMeshCoreTcxoDelay();
   }
 #endif
   float morseReceiverBandwidthKHz() const override { return 4.8f; }

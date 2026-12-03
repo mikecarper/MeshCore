@@ -55,12 +55,12 @@ class CustomLR1110 : public LR1110 {
       LR1110::setRfSwitchTable(pins, table);
     }
 
-    int16_t beginMorseReceive(float frequency_mhz) {
+    int16_t beginMeshGfsk(float frequency_mhz, float bitrate, float deviation, float bandwidth,
+                         uint16_t preamble, bool envelopeOnly = false) {
       const auto regulator = _regulator.beginInitialization();
       _profileSwitch.invalidate();
       _profilePacketDirty = false;
-      int16_t status = LR1110::beginGFSK(frequency_mhz,
-          mesh::MorseRx::ReceiverBitRateKbps, 0.6f, 4.8f, 2, 16, tcxoVoltage);
+      int16_t status = LR1110::beginGFSK(frequency_mhz, bitrate, deviation, bandwidth, 2, preamble, tcxoVoltage);
       if (status == RADIOLIB_ERR_NONE) status = applyMeshCoreTcxoDelay();
       if (status == RADIOLIB_ERR_NONE) status = regulator == mesh::power::RegulatorMode::Ldo
           ? setRegulatorLDO() : setRegulatorDCDC();
@@ -70,15 +70,17 @@ class CustomLR1110 : public LR1110 {
                 modes[3], modes[4], modes[5], modes[6]);
           });
       if (status == RADIOLIB_ERR_NONE) status = LR1110::setRxBoostedGainMode(_rx_boosted);
-      if (status == RADIOLIB_ERR_NONE) {
+      if (envelopeOnly && status == RADIOLIB_ERR_NONE) {
         // The LR11xx public sync-word setter rejects length zero. Stage the
         // native no-lock packet tuple and commit it through checked setCRC.
         syncWordLength = preambleDetLength = 0;
         status = LR1110::setCRC(0);
       }
-      // Infinite continuous RX samples envelope power independently of the
-      // FSK packet detector; no direct-data pin or TX/PA activation is used.
       return _regulator.finishInitialization(status);
+    }
+
+    int16_t beginMorseReceive(float frequency_mhz) {
+      return beginMeshGfsk(frequency_mhz, mesh::MorseRx::ReceiverBitRateKbps, 0.6f, 4.8f, 16, true);
     }
 
     uint8_t profileSwitchCapabilities() const {

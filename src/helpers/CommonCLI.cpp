@@ -3961,10 +3961,11 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       const auto* radio = _callbacks->getProfileRadio();
       const auto* active = radio ? radio->activeOtaGfskProfile() : nullptr;
       const bool selected = active && active->id == profile->id;
-      const auto* speed = selected ? radio->activeOtaGfskSpeed() : mesh::ota::gfsk::fastestSpeed(*profile);
-      if (!speed || !radio || !radio->supportsOtaGfsk()) strcpy(reply, "GFSK unsupported");
+      const uint8_t levels = radio ? radio->otaGfskLevels(*profile) : 0;
+      const auto* speed = selected ? radio->activeOtaGfskSpeed() : mesh::ota::gfsk::fastestSpeed(levels);
+      if (!speed || !levels) strcpy(reply, "GFSK unsupported");
       else snprintf(reply, 160, "GFSK %s %lu %s levels=%u", profile->name, (unsigned long)speed->bitRate,
-          selected ? "active" : (radio->otaGfskReady(*profile) ? "ready" : "unavailable"), (unsigned)profile->levels);
+          selected ? "active" : (radio->otaGfskReady(*profile) ? "ready" : "unavailable"), (unsigned)levels);
       return;
     }
 #endif
@@ -4349,8 +4350,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       const auto accepts_gfsk = [&]() {
         const auto* radio = _callbacks->getProfileRadio();
         const auto* profile = mesh::ota::gfsk::findProfile(freq, bw, sf, cr);
-        return profile && mesh::ota::gfsk::qualifiedSpeed(*profile, bw)
-            && radio && radio->otaGfskReady(*profile) && temp_timeout_mins <= 120
+        return profile && radio && mesh::ota::gfsk::qualifiedSpeed(radio->otaGfskLevels(*profile), bw)
+            && radio->otaGfskReady(*profile) && temp_timeout_mins <= 120
             && preamble == mesh::ota::gfsk::PreambleBits;
       };
 #endif

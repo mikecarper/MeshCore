@@ -370,7 +370,8 @@ class LR2021CalibrationTests(unittest.TestCase):
     def test_reset_and_morse_reapply_only_selected_trim(self):
         source = (RADIO / "CustomLR2021.h").read_text()
         self.assertIn("restoreXoscTrim()", body(source, "bool std_init("))
-        self.assertIn("restoreXoscTrim()", body(source, "int16_t beginMorseReceive("))
+        self.assertIn("beginMeshGfsk(", body(source, "int16_t beginMorseReceive("))
+        self.assertIn("restoreXoscTrim()", body(source, "int16_t beginMeshGfsk("))
 
     def test_all_cli_roles_load_before_init_and_service_pending(self):
         for role in ("simple_repeater", "simple_room_server", "simple_sensor", "companion_radio"):

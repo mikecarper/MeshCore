@@ -47,10 +47,10 @@ class CustomLR1121 : public LR1121 {
       LR1121::setRfSwitchTable(pins, table);
     }
 
-    int16_t beginMorseReceive(float frequency_mhz) {
+    int16_t beginMeshGfsk(float frequency_mhz, float bitrate, float deviation, float bandwidth,
+                         uint16_t preamble, bool envelopeOnly = false) {
       const auto regulator = _regulator.beginInitialization();
-      int16_t status = LR1121::beginGFSK(frequency_mhz,
-          mesh::MorseRx::ReceiverBitRateKbps, 0.6f, 4.8f, 2, 16, tcxoVoltage);
+      int16_t status = LR1121::beginGFSK(frequency_mhz, bitrate, deviation, bandwidth, 2, preamble, tcxoVoltage);
       if (status == RADIOLIB_ERR_NONE) status = regulator == mesh::power::RegulatorMode::Ldo
           ? setRegulatorLDO() : setRegulatorDCDC();
       if (status == RADIOLIB_ERR_NONE) status = _morse_rf_switch.restore(
@@ -59,11 +59,15 @@ class CustomLR1121 : public LR1121 {
                 modes[3], modes[4], modes[5], modes[6]);
           });
       if (status == RADIOLIB_ERR_NONE) status = LR1121::setRxBoostedGainMode(_rx_boosted);
-      if (status == RADIOLIB_ERR_NONE) {
+      if (envelopeOnly && status == RADIOLIB_ERR_NONE) {
         syncWordLength = preambleDetLength = 0;
         status = LR1121::setCRC(0);
       }
       return _regulator.finishInitialization(status);
+    }
+
+    int16_t beginMorseReceive(float frequency_mhz) {
+      return beginMeshGfsk(frequency_mhz, mesh::MorseRx::ReceiverBitRateKbps, 0.6f, 4.8f, 16, true);
     }
 
     int16_t begin(float freq = 434.0, float bw = 125.0, uint8_t sf = 9, uint8_t cr = 7,

@@ -4761,6 +4761,9 @@ bool MyMesh::applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint
 }
 
 bool MyMesh::applySavedRadioParams() {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  const bool restoring_gfsk = radio_driver.isOtaGfskActive();
+#endif
 #if defined(USE_LR2021)
   uint8_t extra_sf_count = 0;
   const bool extra_sf_valid = mesh::lr2021::storedSideDetectorCount(
@@ -4782,10 +4785,19 @@ bool MyMesh::applySavedRadioParams() {
   // Only complete recovery when the whole saved configuration was accepted.
 #if !defined(USE_LR2021)
   if (radio_driver.supportsRxBoostedGainMode()
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      && !restoring_gfsk
+#endif
       && !radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain)) return false;
 #endif
   if (!applyRadioParams(_prefs.freq, _prefs.bw, _prefs.sf, _prefs.cr, _cli.radioProfiles().primaryPreamble())) return false;
 
+#if !defined(USE_LR2021) && MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  // GFSK owns the modem until the primary apply restores LoRa. A gain
+  // change before that apply can keep the temporary session active.
+  if (restoring_gfsk && radio_driver.supportsRxBoostedGainMode()
+      && !radio_driver.setRxBoostedGainMode(_prefs.rx_boosted_gain)) return false;
+#endif
 #if defined(USE_LR2021)
   // Primary admission owns the bounded unfinished-RX handoff. Applying gain
   // first could keep that accepted command from ever reaching admission.

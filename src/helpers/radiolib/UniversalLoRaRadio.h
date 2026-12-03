@@ -230,6 +230,15 @@ class UniversalLoRaRadio : public mesh::Radio {
   MESH_AUTO_LORA_RET(uint32_t, getProfileAirtime, (uint8_t profile, int len_bytes, uint8_t cr = 0), (profile, len_bytes, cr), 0)
   MESH_AUTO_LORA_RET(mesh::RadioParamApplyResult, trySetPrimaryParams, (const mesh::RadioProfileParams& params, bool temporary, const uint32_t* timings = nullptr), (params, temporary, timings), mesh::RadioParamApplyResult::FAILED)
 
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  MESH_AUTO_LORA_CONST(bool, supportsOtaGfsk, (), (), false)
+  MESH_AUTO_LORA_CONST(uint8_t, otaGfskLevels, (const mesh::ota::gfsk::Profile& profile), (profile), 0)
+  MESH_AUTO_LORA_CONST(bool, otaGfskReady, (const mesh::ota::gfsk::Profile& profile), (profile), false)
+  MESH_AUTO_LORA_CONST(const mesh::ota::gfsk::Profile*, activeOtaGfskProfile, (), (), nullptr)
+  MESH_AUTO_LORA_CONST(const mesh::ota::gfsk::Speed*, activeOtaGfskSpeed, (), (), nullptr)
+  MESH_AUTO_LORA_VOID(beginOtaGfskStorage, (void* fs), (fs))
+  MESH_AUTO_LORA_RET(bool, hasTransmitAirtime, (uint8_t profile, int len, uint8_t cr = 0), (profile, len, cr), false)
+#endif
   MESH_AUTO_LORA_RET(int, recvRaw, (uint8_t* bytes, int size), (bytes, size), 0)
   MESH_AUTO_LORA_VOID(onReceiveProcessed, (), ())
   MESH_AUTO_LORA_RET(uint32_t, getEstAirtimeFor, (int len_bytes), (len_bytes), 0)

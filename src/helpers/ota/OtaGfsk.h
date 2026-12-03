@@ -82,16 +82,20 @@ static inline const Speed* findSpeed(float bandwidth) {
   return nullptr;
 }
 
-static inline const Speed* fastestSpeed(const Profile& profile) {
+static inline const Speed* fastestSpeed(uint8_t levels) {
   for (unsigned i = 3; i; --i) {
-    if (profile.levels & levelBit(i)) return &Speeds[i - 1];
+    if (levels & levelBit(i)) return &Speeds[i - 1];
   }
   return nullptr;
 }
 
-static inline bool qualifiedSpeed(const Profile& profile, float bandwidth) {
+static inline const Speed* fastestSpeed(const Profile& profile) {
+  return fastestSpeed(profile.levels);
+}
+
+static inline bool qualifiedSpeed(uint8_t levels, float bandwidth) {
   const auto* speed = findSpeed(bandwidth);
-  return speed && (profile.levels & levelBit(speed->level));
+  return speed && (levels & levelBit(speed->level));
 }
 
 static inline const Profile* findProfile(float freq, float bw, uint8_t sf, uint8_t cr) {

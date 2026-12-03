@@ -5898,10 +5898,11 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   if (const auto* profile = mesh::ota::gfsk::statusProfile(command)) {
     const auto* active = _radio->activeOtaGfskProfile();
     const bool selected = active && active->id == profile->id;
-    const auto* speed = selected ? _radio->activeOtaGfskSpeed() : mesh::ota::gfsk::fastestSpeed(*profile);
-    if (!speed || !_radio->supportsOtaGfsk()) snprintf(reply, reply_size, "GFSK unsupported");
+    const uint8_t levels = _radio->otaGfskLevels(*profile);
+    const auto* speed = selected ? _radio->activeOtaGfskSpeed() : mesh::ota::gfsk::fastestSpeed(levels);
+    if (!speed || !levels) snprintf(reply, reply_size, "GFSK unsupported");
     else snprintf(reply, reply_size, "GFSK %s %lu %s levels=%u", profile->name, (unsigned long)speed->bitRate,
-        selected ? "active" : (_radio->otaGfskReady(*profile) ? "ready" : "unavailable"), (unsigned)profile->levels);
+        selected ? "active" : (_radio->otaGfskReady(*profile) ? "ready" : "unavailable"), (unsigned)levels);
     return true;
   }
 #endif
@@ -5956,7 +5957,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
     const auto* gfsk = parsed_timeout ? mesh::ota::gfsk::findProfile(freq, bw, sf, cr) : nullptr;
     if (gfsk) {
-      valid = mesh::ota::gfsk::qualifiedSpeed(*gfsk, bw) && _radio->otaGfskReady(*gfsk)
+      valid = mesh::ota::gfsk::qualifiedSpeed(_radio->otaGfskLevels(*gfsk), bw) && _radio->otaGfskReady(*gfsk)
           && timeout_mins <= 120 && preamble == mesh::ota::gfsk::PreambleBits;
     }
 #endif

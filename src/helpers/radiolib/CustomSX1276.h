@@ -4,6 +4,7 @@
 #include <math.h>
 #include "MeshCore.h"
 #include "../MorseRx.h"
+#include "../ota/OtaGfsk.h"
 
 #define RH_RF95_MODEM_STATUS_CLEAR               0x10
 #define RH_RF95_MODEM_STATUS_HEADER_INFO_VALID   0x08
@@ -12,8 +13,122 @@
 #define RH_RF95_MODEM_STATUS_SIGNAL_DETECTED     0x01
 
 class CustomSX1276 : public SX1276 {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    // Service the 64-byte FIFO in 32-byte bursts. The length and CRC are
+    // handled by the packet engine, so the over-the-air format is unchanged.
+    static constexpr size_t GfskFifoBlock = 32;
+    uint8_t _gfsk_rx[255];
+    uint8_t _gfsk_rx_len = 0;
+    uint8_t _gfsk_rx_read = 0;
+    bool _gfsk_rx_ready = false;
+    bool _gfsk_fifo = false;
+    uint32_t _gfsk_frame_us = 0;
+    uint32_t _gfsk_rx_started = 0;
+#endif
   public:
     CustomSX1276(Module *mod) : SX1276(mod) { }
+
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    int16_t enableGfskFifo(uint32_t bitrate) {
+      // RadioLib's packet-length setter caps variable FSK at the FIFO size.
+      // Keep variable mode in its cache and raise the hardware receive limit.
+      int16_t status = variablePacketLengthMode();
+      if (status == RADIOLIB_ERR_NONE)
+        status = mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PAYLOAD_LENGTH_FSK, sizeof(_gfsk_rx));
+      if (status == RADIOLIB_ERR_NONE)
+        status = mod->SPIsetRegValue(RADIOLIB_SX127X_REG_FIFO_THRESH, GfskFifoBlock - 1, 5, 0);
+      if (status == RADIOLIB_ERR_NONE)
+        status = mod->SPIsetRegValue(RADIOLIB_SX127X_REG_PACKET_CONFIG_1, RADIOLIB_SX127X_CRC_AUTOCLEAR_OFF, 3, 3);
+      _gfsk_fifo = status == RADIOLIB_ERR_NONE;
+      _gfsk_frame_us = (sizeof(_gfsk_rx) + 9) * 8000000UL / bitrate + 2000;
+      return status;
+    }
+
+    void disableGfskFifo() { _gfsk_fifo = false; }
+
+    int16_t startReceive() override {
+      if (_gfsk_fifo) {
+        _gfsk_rx_len = _gfsk_rx_read = 0;
+        _gfsk_rx_ready = false;
+      }
+      return SX1276::startReceive();
+    }
+
+    int16_t startTransmit(const uint8_t* data, size_t len, uint8_t addr = 0) override {
+      if (!_gfsk_fifo) return SX1276::startTransmit(data, len, addr);
+      if (!len || len > sizeof(_gfsk_rx)) return RADIOLIB_ERR_PACKET_TOO_LONG;
+      int16_t status = standby();
+      if (status == RADIOLIB_ERR_NONE) status = clearIrqFlags(RADIOLIB_SX127X_FLAGS_ALL);
+      if (status == RADIOLIB_ERR_NONE)
+        status = mod->SPIsetRegValue(RADIOLIB_SX127X_REG_DIO_MAPPING_1, RADIOLIB_SX127X_DIO0_PACK_PACKET_SENT, 7, 6);
+      if (status != RADIOLIB_ERR_NONE) return status;
+      mod->SPIwriteRegister(RADIOLIB_SX127X_REG_FIFO, len);
+      size_t written = len < GfskFifoBlock ? len : GfskFifoBlock;
+      mod->SPIwriteRegisterBurst(RADIOLIB_SX127X_REG_FIFO, data, written);
+      mod->setRfSwitchState(Module::MODE_TX);
+      status = setMode(RADIOLIB_SX127X_TX);
+      if (status != RADIOLIB_ERR_NONE) return status;
+      const uint32_t started = mod->hal->micros();
+      while (written < len) {
+        const uint8_t flags = mod->SPIreadRegister(RADIOLIB_SX127X_REG_IRQ_FLAGS_2);
+        if ((flags & (RADIOLIB_SX127X_FLAG_FIFO_EMPTY | RADIOLIB_SX127X_FLAG_PACKET_SENT))
+            || uint32_t(mod->hal->micros() - started) >= _gfsk_frame_us) {
+          finishTransmit();
+          return RADIOLIB_ERR_TX_TIMEOUT;
+        }
+        if (!(flags & RADIOLIB_SX127X_FLAG_FIFO_LEVEL)) {
+          const size_t remaining = len - written;
+          const size_t count = remaining < GfskFifoBlock ? remaining : GfskFifoBlock;
+          mod->SPIwriteRegisterBurst(RADIOLIB_SX127X_REG_FIFO, data + written, count);
+          written += count;
+        }
+      }
+      return RADIOLIB_ERR_NONE;
+    }
+
+    int16_t serviceGfskFifo() {
+      if (_gfsk_rx_ready) return 1;
+      uint8_t flags = mod->SPIreadRegister(RADIOLIB_SX127X_REG_IRQ_FLAGS_2);
+      if (!_gfsk_rx_len && !(flags & (RADIOLIB_SX127X_FLAG_FIFO_LEVEL
+            | RADIOLIB_SX127X_FLAG_PAYLOAD_READY | RADIOLIB_SX127X_FLAG_FIFO_OVERRUN))) return 0;
+      if (!_gfsk_rx_len) _gfsk_rx_started = mod->hal->micros();
+      for (;;) {
+        if (flags & RADIOLIB_SX127X_FLAG_FIFO_OVERRUN) return RADIOLIB_ERR_RX_TIMEOUT;
+        const bool complete = flags & RADIOLIB_SX127X_FLAG_PAYLOAD_READY;
+        if (complete || (flags & RADIOLIB_SX127X_FLAG_FIFO_LEVEL)) {
+          size_t available = GfskFifoBlock;
+          if (!_gfsk_rx_len) {
+            _gfsk_rx_len = mod->SPIreadRegister(RADIOLIB_SX127X_REG_FIFO);
+            if (!_gfsk_rx_len) return RADIOLIB_ERR_RX_TIMEOUT;
+            --available;
+          }
+          if (complete && !(flags & RADIOLIB_SX127X_FLAG_CRC_OK)) return RADIOLIB_ERR_CRC_MISMATCH;
+          const size_t remaining = _gfsk_rx_len - _gfsk_rx_read;
+          const size_t count = complete || remaining < available ? remaining : available;
+          if (count) mod->SPIreadRegisterBurst(RADIOLIB_SX127X_REG_FIFO, count, _gfsk_rx + _gfsk_rx_read);
+          _gfsk_rx_read += count;
+          if (complete) {
+            _gfsk_rx_ready = true;
+            return 1;
+          }
+        }
+        if (uint32_t(mod->hal->micros() - _gfsk_rx_started) >= _gfsk_frame_us) return RADIOLIB_ERR_RX_TIMEOUT;
+        flags = mod->SPIreadRegister(RADIOLIB_SX127X_REG_IRQ_FLAGS_2);
+      }
+    }
+
+    size_t getPacketLength(bool update = true) override {
+      if (_gfsk_fifo) return _gfsk_rx_ready ? _gfsk_rx_len : 0;
+      return SX1276::getPacketLength(update);
+    }
+
+    int16_t readData(uint8_t* data, size_t len) override {
+      if (!_gfsk_fifo) return SX1276::readData(data, len);
+      if (!_gfsk_rx_ready || len > _gfsk_rx_len) return RADIOLIB_ERR_RX_TIMEOUT;
+      memcpy(data, _gfsk_rx, len);
+      return clearIrqFlags(RADIOLIB_SX127X_FLAGS_ALL);
+    }
+#endif
 
     int16_t setProfileProtocol(uint8_t syncWord) {
       // Both wire protocols use CRC-on, explicit-header, normal-IQ LoRa.

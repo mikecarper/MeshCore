@@ -20,6 +20,9 @@ class CustomSTM32WLxWrapper : public SX126xPulseWrapper<CustomSTM32WLx> {
   using DeepInitCallback = bool (*)();
   DeepInitCallback _deep_init = nullptr;
 protected:
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool prepareOtaGfskReset() override { return supportsRadioDeepInit(); }
+#endif
   int8_t readReceiveMode() override {
 #if MESH_WARM_RX_REFRESH
     if(_rxps_pulse.owns()) return -1;

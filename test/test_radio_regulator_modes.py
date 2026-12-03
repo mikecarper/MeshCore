@@ -162,7 +162,7 @@ int main() {
             morse = method(source, 'int16_t beginFSK(float')
             morse_call = 'beginFSK()'
         else:
-            morse = method(source, 'int16_t beginMorseReceive(')
+            morse = method(source, 'int16_t beginMeshGfsk(') + '\n' + method(source, 'int16_t beginMorseReceive(')
             morse_call = 'beginMorseReceive(902.1f)'
         wrapper_source = (ROOT / f'src/helpers/radiolib/Custom{chip}Wrapper.h').read_text()
         delegates = '\n'.join(method(wrapper_source, signature).replace(' override', '')
