@@ -25,7 +25,6 @@ class HeltecV4Display : public DisplayDriver {
   bool _wire_started = false;
   bool _power_claimed = false;
   bool _known_tft = false;
-  bool _screen_may_be_fitted = true;
   bool _flipped = false;
   bool _configuration_fault = false;
   uint16_t _rotation = 0;

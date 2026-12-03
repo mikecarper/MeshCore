@@ -209,14 +209,14 @@ int main(){
 
 
 class BluetoothPersistenceTests(unittest.TestCase):
-    def test_automatic_tx_power_is_lowered_only_for_v4_display_profiles(self):
+    def test_automatic_tx_power_uses_the_platform_default_or_board_override(self):
         cases = (
-            ("Muzi", ["NRF52_PLATFORM"], 4, 4),
-            ("ESP32", ["ESP32_PLATFORM", "CONFIG_IDF_TARGET_ESP32"], 3, 3),
-            ("ESP32-S3", ["ESP32_PLATFORM"], 3, 3),
-            ("V4", ["ESP32_PLATFORM", "HELTEC_LORA_V4"], -24, 20),
-            ("V4 R8", ["ESP32_PLATFORM", "HELTEC_V4_R8"], -24, 20),
-            ("Board override", ["NRF52_PLATFORM", "BLE_TX_POWER=8"], 8, 8),
+            ("Muzi", ["NRF52_PLATFORM"], 4),
+            ("ESP32", ["ESP32_PLATFORM", "CONFIG_IDF_TARGET_ESP32"], 3),
+            ("ESP32-S3", ["ESP32_PLATFORM"], 3),
+            ("V4", ["ESP32_PLATFORM", "HELTEC_LORA_V4"], 3),
+            ("V4 R8", ["ESP32_PLATFORM", "HELTEC_V4_R8"], 3),
+            ("Board override", ["NRF52_PLATFORM", "BLE_TX_POWER=8"], 8),
         )
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "bluetooth_power.cpp"
@@ -224,20 +224,21 @@ class BluetoothPersistenceTests(unittest.TestCase):
             source.write_text(r'''
 #include <cassert>
 #include <helpers/BluetoothTxPower.h>
+#include <helpers/Radio24GHzProfile.h>
 int main() {
-    assert(mesh::bletx::configured(0) == SCREEN_POWER);
+    assert(mesh::bletx::configured(0) == DEFAULT_POWER);
     assert(mesh::bletx::configured(64) == 0);
     mesh::radio24::screen().store(mesh::radio24::Screen::None);
-    assert(mesh::bletx::configured(0) == HEADLESS_POWER);
+    assert(mesh::bletx::configured(0) == DEFAULT_POWER);
     assert(mesh::bletx::configured(64) == 0);
 }
 ''')
-            for name, defines, screen, headless in cases:
+            for name, defines, default_power in cases:
                 with self.subTest(board=name):
                     subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17",
                                     "-I", str(ROOT / "src"), "-DDISPLAY_CLASS=SH1107Display",
                                     *[f"-D{define}" for define in defines],
-                                    f"-DSCREEN_POWER={screen}", f"-DHEADLESS_POWER={headless}",
+                                    f"-DDEFAULT_POWER={default_power}",
                                     str(source), "-o", str(executable)], check=True)
                     subprocess.run([str(executable)], check=True)
 

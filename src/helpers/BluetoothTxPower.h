@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Radio24GHzProfile.h"
+#include <atomic>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,8 +30,6 @@ inline int8_t configured(uint8_t encoded) {
   if (encoded && valid(saved)) return static_cast<int8_t>(saved);
 #if defined(BLE_TX_POWER)
   return BLE_TX_POWER;
-#elif defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8)
-  return radio24::screenMayBeFitted() ? levels[0] : levels[levelCount - 1];
 #elif defined(NRF52_PLATFORM)
   return 4;
 #else

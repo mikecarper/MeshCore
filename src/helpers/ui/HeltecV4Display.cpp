@@ -249,7 +249,7 @@ bool HeltecV4Display::begin() {
   ++_generation;
   using mesh::radio24::Screen;
   if (_mode == Mode::Off) {
-    mesh::radio24::screen().store(_screen_may_be_fitted ? Screen::Off : Screen::None);
+    mesh::radio24::screen().store(Screen::None);
     _status = "off";
     setPalette();
     updateDimensions();
@@ -264,7 +264,6 @@ bool HeltecV4Display::begin() {
     if (!oled && !mesh::ui::heltecV4OledExpansionActive()) tft = probeTouchAssembly();
   }
   const Type selected = mesh::ui::selectHeltecV4Display(_mode, oled, tft);
-  _screen_may_be_fitted = selected != Type::None;
   mesh::radio24::screen().store(selected == Type::Oled ? Screen::HeltecV4Oled
       : selected == Type::Tft ? Screen::Present : Screen::None);
   if (selected == Type::None) {

@@ -362,10 +362,8 @@ power during WiFi OTA and restores normal power afterward. `normal` inherits
 `wifi.tx`. See [WiFi power behavior](WiFi.md#wifi-power-behavior).
 
 On ESP32 and nRF52 Companions, use `get bluetooth.tx` and
-`set bluetooth.tx <auto|dBm>`. Automatic power is +3 dBm on ESP32 and +4 dBm on
-nRF52 unless a build specifies a power level. Heltec V4 and V4 R8 use
--24 dBm in `auto` with a screen and +20 dBm when headless. An original V4
-that boots with `display.type off` uses -24 dBm.
+`set bluetooth.tx <auto|dBm>`. Automatic power is +3 dBm on ESP32, including
+Heltec V4 and V4 R8, and +4 dBm on nRF52 unless a build specifies a power level.
 `get bluetooth.tx` shows the configured value and the last applied
 advertising power when available. The firmware automatically restarts active
 Bluetooth after replying if the power changed. A connected client may briefly
@@ -1519,9 +1517,7 @@ the TFT driver and reports `TFT (forced)` rather than claiming detection.
 `none detected`. Selections survive reboot in the checked `/display_type` file.
 A failed save leaves the live selection unchanged.
 Both `off` and `none detected` select headless power for automatic Wi-Fi and
-ESP-NOW settings. BLE uses -24 dBm with `off` unless the current boot already
-detected no panel. A boot with `off` skips detection. Leave `display.type` on
-`auto` for automatic headless BLE power, or set `bluetooth.tx` explicitly.
+ESP-NOW settings.
 Reboot after changing settings to apply the power limits to active services.
 
 In the [Heltec V4.3 R2 1.18.0.3 preview](https://github.com/mikecarper/MeshCore/releases/tag/heltec-v4-v1.18.0.3-preview1),

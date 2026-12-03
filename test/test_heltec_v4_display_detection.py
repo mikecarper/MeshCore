@@ -388,7 +388,7 @@ int main() {
     assert(display.setMode(HeltecV4DisplayMode::Off));
     assert(!display.begin() && strcmp(display.status(),"off")==0);
     assert(!mesh::radio24::screenPresent());
-    assert(mesh::bletx::configured(0)==-24 && mesh::bletx::configured(64+20)==20);
+    assert(mesh::bletx::configured(0)==3 && mesh::bletx::configured(64-24)==-24);
     assert(gpio_events==0 && TwoWire::begins==0);
     frame(display);display.turnOn();display.turnOff();
     assert(display.setMode(HeltecV4DisplayMode::Off));
@@ -407,7 +407,7 @@ int main() {
     assert(display.begin()==ready && display.isOn()==ready);
     assert(mesh::radio24::wifiReducesLoRaSensitivity() == oled_present);
     const bool panel_recognized=ready || fail_oled || fail_tft;
-    assert(mesh::bletx::configured(0)==(panel_recognized ? -24 : 20));
+    assert(mesh::bletx::configured(0)==3);
     if(!ready) {
       assert(display.selectedType()==HeltecV4DisplayType::None);
       assert(strstr(display.status(),"none") || strstr(display.status(),"failed"));
@@ -443,7 +443,7 @@ int main() {
       assert(display.setMode(HeltecV4DisplayMode::Off));
       assert(strcmp(display.status(),"off")==0 && !display.isOn());
       assert(!mesh::radio24::screenPresent() && !mesh::radio24::wifiReducesLoRaSensitivity());
-      assert(mesh::bletx::configured(0)==(panel_recognized ? -24 : 20));
+      assert(mesh::bletx::configured(0)==3);
       assert(mesh::bletx::configured(64+20)==20 && TwoWire::begins==probes_before_off);
       parked(panel_recognized && !oled_present);
     }
