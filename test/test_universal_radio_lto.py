@@ -79,6 +79,17 @@ class UniversalRadioLtoTests(unittest.TestCase):
         with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
             self.assertFalse(POLICY.install(Environment(**options)))
 
+    def test_waveshare_lr1121_uses_lto_for_full_infrastructure(self):
+        for role in ("repeater", "room_server"):
+            for suffix in ("", "_observer_mqtt"):
+                target = "Waveshare_S3_LR1121_" + role + suffix
+                with self.subTest(target=target):
+                    options = dict(target=target, board="esp32-s3-zero")
+                    with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
+                        self.assertTrue(POLICY.install(Environment(**options)))
+                    with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
+                        self.assertFalse(POLICY.install(Environment(**options)))
+
     def test_ebyte_observer_compile_bases_have_lto_link_support(self):
         for target in ("Ebyte_EoRa-S3_repeater_observer_mqtt", "Ebyte_EoRa-S3_room_server_observer_mqtt"):
             env = Environment(board="ebyte_eora-s3", target=target)

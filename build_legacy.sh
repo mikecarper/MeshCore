@@ -3981,7 +3981,9 @@ apply_esp32_full_size_profile() {
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
       ;;
     ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
-    ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt)
+    ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\
+    waveshare_s3_lr1121_repeater|waveshare_s3_lr1121_repeater_observer_mqtt|\
+    waveshare_s3_lr1121_room_server|waveshare_s3_lr1121_room_server_observer_mqtt)
       # Keep Full observer images inside the existing dual-OTA slots. The
       # Plain Repeater and Room use their observer compile bases while keeping
       # their own OTA identities. Keep space for staged LoRa update metadata.
