@@ -90,6 +90,7 @@ struct MyMesh {
   struct Sent { bool reply; uint8_t mask; std::vector<uint8_t> data; };
   std::vector<Sent> sent;
   MyMesh() {
+    radio.config.infrastructure_replies = true;
     radio.config.secondary.mode=mesh::RadioProfileMode::RxTx;
     radio.config.cross=mesh::RadioCrossMode::Off;
     radio.config.reply_tx=mesh::RADIO_TX_BOTH;
@@ -204,6 +205,19 @@ int main() {
     node.receive_profile = 1;
     assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
     assert(node.sent.back().mask == 0);
+    if (secondary == mesh::RadioProfileMode::Rx) {
+      node.radio.config.reply_tx = RADIO_TX_AUTO;
+      assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
+      assert(node.sent.back().mask == 1);
+      node.radio.config.reply_tx = RADIO_TX_SECONDARY;
+      assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "cached OK", nullptr));
+      assert(node.sent.back().mask == 1);
+      node.radio.config.reply_force = true;
+      assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
+      assert(node.sent.back().mask == 2);
+    }
+    node.radio.config.reply_tx = RADIO_TX_OFF;
+    node.radio.config.reply_force = false;
     node.receiving = false;
     assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
     assert(node.sent.back().mask == 0);

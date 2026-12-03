@@ -77,15 +77,23 @@ class RadioProfiles {
   RadioCrossMode cross = RadioCrossMode::Off;
   // Infrastructure opts into BOTH at startup; Companions keep their own
   // contact/channel policy. Force applies only to authenticated admin CLI replies.
+  bool infrastructure_replies = false;
   uint8_t reply_tx = RADIO_TX_AUTO;  // authenticated admin CLI replies only
   bool reply_force = false;
   uint8_t adminReplyTxPolicy(uint8_t origin, bool local) const {
+    if (local) return reply_tx;
     // Keep a reply on the primary channel that received the command.
     // The configured policy still governs any copy on the second profile.
-    if (origin == 0 && !local) {
+    if (origin == 0) {
       if (reply_tx == RADIO_TX_OFF) return RADIO_TX_PRIMARY;
       if (reply_tx == RADIO_TX_SECONDARY) return RADIO_TX_BOTH;
     }
+    // An RX-only MeshCore profile can receive an admin command. Route its
+    // reply through the primary unless the operator requested forced TX.
+    if (infrastructure_replies && origin == 1 && secondary.mode == RadioProfileMode::Rx
+        && secondary.params.protocol == RadioProfileProtocol::MeshCore
+        && !reply_force && (reply_tx == RADIO_TX_AUTO || reply_tx == RADIO_TX_SECONDARY))
+      return RADIO_TX_PRIMARY;
     return reply_tx;
   }
   uint32_t generation[2] = {1, 1};

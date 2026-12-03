@@ -1412,7 +1412,9 @@ crossing rules. Region/filter-manager roles do not get the admin override.
 Append `force` to `both` or `radio2` to permit admin CLI reply TX on an active RX-only
 second profile. It never enables a disabled profile or ordinary forwarding.
 Omitting `force` removes that override. Authenticated admin commands received on
-the primary profile retain a primary reply with `off` or `radio2`.
+the primary profile retain a primary reply with `off` or `radio2`. Commands
+received on an RX-only MeshCore second profile fall back to the primary with
+`auto` or `radio2` without `force`. Existing crossover packet filters still apply.
 
 See [admin CLI reply routing](radio_profiles.md#repeater-room-server-and-sensor-replies)
 for temporary profiles, receive-only exceptions, and queued reply handling.

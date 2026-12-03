@@ -864,6 +864,7 @@ TEST_F(DualProfileTest, OrdinaryRepliesFollowCrossingRegardlessOfAdminCliPolicy)
 }
 
 TEST_F(DualProfileTest, AdminCliReplyChoiceMatrix) {
+  radio.config.infrastructure_replies = true;
   for (auto cross : {mesh::RadioCrossMode::Auto, mesh::RadioCrossMode::On, mesh::RadioCrossMode::Off}) {
     radio.config.cross = cross;
     for (auto secondary : {mesh::RadioProfileMode::Off, mesh::RadioProfileMode::Rx, mesh::RadioProfileMode::RxTx}) {
@@ -879,14 +880,21 @@ TEST_F(DualProfileTest, AdminCliReplyChoiceMatrix) {
               ASSERT_NE(nullptr,packet); ASSERT_TRUE(packet->radio_reply);
               const bool can_second=secondary==mesh::RadioProfileMode::RxTx
                   || (force && secondary==mesh::RadioProfileMode::Rx);
-              const uint8_t expected=policy==mesh::RADIO_TX_AUTO ? radio.config.transmitMask(origin)
-                  : (policy==mesh::RADIO_TX_OFF ? 0 : policy & (can_second ? 3 : 1));
+              uint8_t expected_policy=policy;
+              if (origin==0 && policy==mesh::RADIO_TX_OFF) expected_policy=mesh::RADIO_TX_PRIMARY;
+              if (origin==0 && policy==mesh::RADIO_TX_SECONDARY) expected_policy=mesh::RADIO_TX_BOTH;
+              if (origin==1 && secondary==mesh::RadioProfileMode::Rx && !force
+                  && (policy==mesh::RADIO_TX_AUTO || policy==mesh::RADIO_TX_SECONDARY))
+                expected_policy=mesh::RADIO_TX_PRIMARY;
+              const uint8_t expected=expected_policy==mesh::RADIO_TX_AUTO
+                  ? radio.config.transmitMask(origin) : mesh::explicitRadioTxMask(expected_policy,can_second);
+              EXPECT_EQ(expected,node.getTransmitProfileMask(packet));
               ASSERT_EQ(expected!=0,node.sendPacket(packet,0));
               uint8_t actual=0;
               while (manager.getOutboundTotal()) {
                 auto* queued=manager.removeOutboundByIdx(0);
                 actual |= 1U << queued->radio_profile;
-                EXPECT_EQ(policy,queued->tx_radio);
+                EXPECT_EQ(expected_policy,queued->tx_radio);
                 EXPECT_EQ(force,queued->radio_reply_force);
                 EXPECT_EQ(origin,queued->radio_origin);
                 EXPECT_TRUE(node.isPacketRadioCurrent(queued));
@@ -930,7 +938,7 @@ TEST_F(DualProfileTest, ForcedReplySurvivesDriverRetryOnRxOnlySecondary) {
   radio.config.cross=mesh::RadioCrossMode::Off;
   radio.config.secondary.mode=mesh::RadioProfileMode::Rx;
   radio.config.reply_tx=mesh::RADIO_TX_SECONDARY; radio.config.reply_force=true;
-  auto* packet=node.replyOn(0,radio.config.generation[0],true); ASSERT_NE(nullptr,packet);
+  auto* packet=node.replyOn(1,radio.config.generation[1],true); ASSERT_NE(nullptr,packet);
   ASSERT_TRUE(node.sendPacket(packet,0));
   radio.fail_next_send=true;
   for (int i=0;i<12;++i) { radio.complete=true; tick(1000); }
@@ -962,6 +970,11 @@ TEST_F(DualProfileTest, ForcedReplyRespectsCrossFiltersAndProfileExpiry) {
   ASSERT_TRUE(node.sendPacket(reply,0)); ASSERT_EQ(1,manager.getOutboundTotal());
   EXPECT_EQ(0,manager.getOutboundByIdx(0)->radio_profile);
   node.releasePacket(manager.removeOutboundByIdx(0));
+  radio.config.infrastructure_replies=true;
+  radio.config.reply_tx=mesh::RADIO_TX_AUTO; radio.config.reply_force=false;
+  reply=node.replyOn(1,radio.config.generation[1],true); ASSERT_NE(nullptr,reply);
+  EXPECT_FALSE(node.sendPacket(reply,0)); // The Radio1 fallback honors crossover filters.
+  radio.config.reply_tx=mesh::RADIO_TX_BOTH; radio.config.reply_force=true;
   node.cross_filter_allows=true;
   reply=node.replyOn(1,radio.config.generation[1],true); ASSERT_NE(nullptr,reply);
   ASSERT_TRUE(node.sendPacket(reply,0)); ASSERT_EQ(2,manager.getOutboundTotal());
@@ -1000,9 +1013,9 @@ TEST_F(DualProfileTest, ReplyAirtimeIncludesForcedRxProfileBeforeAdmission) {
   radio.config.reply_force=true;
   EXPECT_EQ(970U,node.getTransmitAirtime(reply));
   radio.config.reply_tx=mesh::RADIO_TX_SECONDARY;
-  EXPECT_EQ(70U,node.getTransmitAirtime(reply));
+  EXPECT_EQ(970U,node.getTransmitAirtime(reply));
   radio.config.reply_tx=mesh::RADIO_TX_OFF;
-  EXPECT_EQ(0U,node.getTransmitAirtime(reply));
+  EXPECT_EQ(900U,node.getTransmitAirtime(reply));
   node.releasePacket(reply);
 }
 

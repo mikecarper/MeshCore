@@ -113,6 +113,27 @@ int main() {
     f.tick();
     assert(f.d.mc_sent == 1);
   }
+  for (uint8_t policy : {RADIO_TX_AUTO, RADIO_TX_SECONDARY}) {
+    Fixture f;
+    f.radio.p.secondary.params.protocol = RadioProfileProtocol::MeshCore;
+    f.radio.p.secondary.mode = RadioProfileMode::Rx;
+    f.radio.p.reply_tx = policy;
+    f.radio.active = 1;
+    auto* reply = newPacket(f.d, RADIO_TX_AUTO);
+    reply->header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT);
+    reply->radio_reply = true;
+    reply->radio_local = false;
+    reply->radio_profile = 1;
+    reply->radio_generation = f.radio.p.generation[1];
+    assert(f.d.getTransmitProfileMask(reply) == 0); // Companion routing.
+    f.radio.p.infrastructure_replies = true;
+    assert(f.d.sendPacket(reply, 0) && f.manager.getOutboundTotal() == 1);
+    f.tick();
+    assert(f.radio.sends == 1 && f.radio.active == 0);
+    f.radio.complete = true;
+    f.tick();
+    assert(f.d.mc_sent == 1);
+  }
   {
     // Secondary floods may fill the queue only up to the primary RX/reply reserve.
     Fixture f;

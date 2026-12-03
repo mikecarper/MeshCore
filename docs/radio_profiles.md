@@ -407,18 +407,19 @@ set tx.reply auto
 | --- | --- |
 | `both` | Primary plus an active `rxtx` second profile. Default. |
 | `radio` | Primary only. |
-| `radio2` | Second profile, plus a primary reply to commands received on the primary profile. |
-| `auto` | Normal `radio2.cross` behavior, including permanent/temporary isolation. |
+| `radio2` | Second profile, plus a primary reply to commands received on the primary profile. Commands received on an RX-only MeshCore second profile fall back to primary unless `force` is set. |
+| `auto` | Normal `radio2.cross` behavior, with a primary reply to commands received on an RX-only MeshCore second profile. |
 | `off` | Only the primary reply to commands received on the primary profile. |
 
 Append **`force`** to `both` or `radio2` to allow these replies on an active
 second profile configured as `rx`. Without `force`, `rx` remains receive-only.
 Sending the command again without `force` removes the override. It never turns
 on `radio2 off`, changes the saved `rx` mode, or enables ordinary forwarding/TX
-there. Existing crossover packet filters still apply to the extra copy.
+there.
 
-The explicit choices override `radio2.cross`, including `off` and mixed
-permanent/temporary profiles. `radio` means the active primary profile,
+Explicit choices and the RX-only reply fallback override `radio2.cross`,
+including `off` and mixed permanent/temporary profiles. They still honor
+crossover packet filters. `radio` means the active primary profile,
 including `tempradio`; `radio2` also includes an active `tempradio2`.
 The primary reply requires an available MeshCore transmit profile.
 For example, a repeater can retain its normal channel while allowing admin CLI

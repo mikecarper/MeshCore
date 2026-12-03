@@ -1471,9 +1471,10 @@ int main(int argc, char** argv) {
   }
   {
     Fixture companion;
-    assert(companion.radio.p.reply_tx==mesh::RADIO_TX_AUTO);
+    assert(!companion.radio.p.infrastructure_replies && companion.radio.p.reply_tx==mesh::RADIO_TX_AUTO);
     assert(!companion.cli.handle("set tx.reply both force",companion.reply));
     Fixture f(true);
+    assert(f.radio.p.infrastructure_replies);
     assert(strstr(f.cmd("get tx.reply"),"> both; radio2 TX unavailable"));
     f.cmd("set radio2 910.5,500,7,5,rx"); f.advance(2000);
     f.cmd("set tx.reply both force");

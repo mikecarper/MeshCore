@@ -564,6 +564,7 @@ void RadioProfileCLI::begin(FILESYSTEM* fs, Radio* radio, RTCClock* rtc, bool in
   auto* profiles = radio_ ? radio_->profiles() : nullptr;
   if (profiles) {
     profiles->cross = cross_;
+    profiles->infrastructure_replies = infrastructure_replies;
     profiles->reply_tx = infrastructure_replies ? RADIO_TX_BOTH : RADIO_TX_AUTO;
     profiles->reply_force = false;
   }
