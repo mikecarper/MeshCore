@@ -314,7 +314,7 @@ public:
 
   CompanionNodePrefs() : radio(this), custom(&radio) { }
 
-  // Snapshot the scalar/array prefix and the separate runtime timezone.
+  // Snapshot persisted settings without copying either runtime adapter.
   // Copying the complete object also copies adapter owner/fallback pointers
   // and costs two large memberwise copies in the transactional loader. Keep
   // both live adapters untouched and a scratch snapshot's adapters local.
@@ -351,6 +351,9 @@ public:
     };
     if (!bounded(*this) || !bounded(source)) return false;
     memcpy(&airtime_factor, &source.airtime_factor, size);
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+    bluetooth_tx = source.bluetooth_tx;
+#endif
     tz_offset = source.tz_offset;
     return true;
   }

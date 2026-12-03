@@ -31,10 +31,12 @@ struct Prefs {
 struct Sensors {
   unsigned calls = 0;
   std::string key, value;
+  uint8_t gps_mode = mesh::gps::Off;
   bool setSettingValue(const char* k, const char* v) {
     ++calls; key = k; value = v; return true;
   }
   bool gpsUsesSerialUart(uint8_t) { return true; }
+  bool setGpsMode(uint8_t mode) { gps_mode = mode; return true; }
 };
 struct Callbacks {
   bool advanced = true, bridge = false;
@@ -61,6 +63,8 @@ struct CommonCLI {
   unsigned saves = 0;
   explicit CommonCLI(char (&scratch)[COMMON_CLI_TMP_LEN]) : tmp(scratch) {}
   void savePrefs() { ++saves; }
+  bool trySavePrefs() { savePrefs(); return true; }
+  bool saveGpsMode(uint8_t mode);
   void run(const char* command, char* reply) {
     const char* config = command;
     @SENSOR_BRANCH@
@@ -69,6 +73,8 @@ struct CommonCLI {
     else assert(false);
   }
 };
+
+@SAVE_GPS_MODE@
 
 static std::string argument(const std::string& kind, size_t size) {
   const std::string base = kind == "sensor" ? "custom " :
@@ -147,8 +153,15 @@ static void unchangedModes() {
       assert(strcmp(reply, "OK") == 0 && cli.prefs.direct_retry_cr_enabled == 1);
     }
   }
+  const unsigned saves_before_gps = cli.saves;
   cli.run("sensor set gps 1", reply);
-  assert(strcmp(reply, "ok") == 0 && cli.prefs.gps_enabled == 1);
+  assert(strcmp(reply, "ok") == 0);
+  assert(cli.prefs.gps_enabled == mesh::gps::FollowDevicePowerSaving);
+  assert(cli.sensors.gps_mode == mesh::gps::FollowDevicePowerSaving && cli.saves == saves_before_gps + 1);
+  cli.run("sensor set gps 0", reply);
+  assert(strcmp(reply, "ok") == 0);
+  assert(cli.prefs.gps_enabled == mesh::gps::Off);
+  assert(cli.sensors.gps_mode == mesh::gps::Off && cli.saves == saves_before_gps + 2);
   cli.run("recent.repeater AA", reply);
   assert(cli.callbacks.prefix_len == 1 && cli.callbacks.snr == 12);
 }

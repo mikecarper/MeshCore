@@ -474,6 +474,20 @@ int main() {
   assert(loaded.usb_logging_always == 1);
   assert(lat == 42.25 && lon == -121.125);
 
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
+  for (uint8_t power : {64, 0}) {  // 0 dBm and Auto.
+    changed.bluetooth_tx = power;
+    assert(initial.savePrefs(changed, lat, lon));
+    const auto disk = initial.fs.files.at("/new_prefs");
+    assert(disk[37] == power && disk[38] == (power ? 0xb7 : 0));
+
+    CompanionNodePrefs reboot;
+    reboot.bluetooth_tx = 68;
+    assert(initial.loadPrefs(reboot, lat, lon));
+    assert(reboot.bluetooth_tx == power);
+  }
+#endif
+
 #if defined(STM32_PLATFORM)
   // The extended STM32 image is still one atomic write. Its old prefix and
   // TXR bytes come from the independent wire definition; TZF is a literal
@@ -658,7 +672,8 @@ inline char* utoa(unsigned int value,char* output,int base){
             cpp = work / 'test.cpp'
             cpp.write_text(code + tests)
             for platform in ('STM32_PLATFORM', 'STM32_PLATFORM,WIO_E5_MINI_HEADLESS_COMPANION_UI',
-                             'NRF52_PLATFORM', 'NRF52_PLATFORM,RAK_4631', 'ESP32_PLATFORM',
+                             'NRF52_PLATFORM,BLE_PIN_CODE', 'NRF52_PLATFORM,RAK_4631',
+                             'ESP32_PLATFORM,BLE_PIN_CODE',
                              'RP2040_PLATFORM', 'ESP32_PLATFORM,TBEAM_1W',
                              'RP2040_PLATFORM,ENABLE_WIFI_INTERFACE'):
                 with self.subTest(platform=platform):

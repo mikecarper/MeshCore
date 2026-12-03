@@ -45,6 +45,7 @@ class CommonCLIArgumentBoundsTests(unittest.TestCase):
         source = FIXTURE.read_text(encoding="ascii")
         replacements = {
             "CONSTANTS": constants, "PARSERS": parsers, "UTILS": utils_code,
+            "SAVE_GPS_MODE": body(common, 'bool CommonCLI::saveGpsMode('),
             "SENSOR_BRANCH": body(common, 'if (memcmp(command, "sensor set ", 11) == 0)'),
             "RETRY_BRANCH": body(common, 'if (memcmp(config, "direct.retry.cr ", 16) == 0)'),
             "RECENT_BRANCH": body(common, 'if (memcmp(config, "recent.repeater ", 16) == 0)'),
@@ -72,6 +73,7 @@ class CommonCLIArgumentBoundsTests(unittest.TestCase):
                 compiler, "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-fno-omit-frame-pointer", "-fno-pie", "-no-pie", *defines,
+                "-DENV_INCLUDE_GPS=1",
                 "-I" + str(ROOT / "src"), str(path), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)
             if result.returncode:
