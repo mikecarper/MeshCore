@@ -232,8 +232,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
             '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-sign-compare',
             '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie',
             '-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1', '-DENABLE_OTA=1',
-            *(['-DMESHADVENTURER=1', '-DMESH_NOTIFY_RTC_SETTINGS=1']
-              if classic_meshadventurer else []),
+            *(['-DMESHADVENTURER=1'] if classic_meshadventurer else []),
+            *(['-DMESH_NOTIFY_RTC_SETTINGS=1'] if classic_meshadventurer and slow == 4 else []),
             *(['-DM5STACK_CARDPUTER_ADV=1'] if cardputer else []),
             '-DCONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=1', '-DCONFIG_IDF_TARGET_' + chip + '=1',
             '-DOFFLINE_QUEUE_SIZE=' + str(count), '-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=' + str(fast),
@@ -259,7 +259,9 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.check_fifo(256, 0, 'ESP32S3')
 
     def test_classic_meshadventurer_full_retains_all_16_frames_and_clears_rtc(self):
-        self.check_fifo(16, 4, 'ESP32', fast=0, classic_meshadventurer=True)
+        for slow in (4, 12):
+            with self.subTest(slow=slow):
+                self.check_fifo(16, slow, 'ESP32', fast=0, classic_meshadventurer=True)
 
     def test_cardputer_s3_36_slow_slots_with_measured_queue_capacity(self):
         self.check_fifo(254, 36, 'ESP32S3', cardputer=True)
@@ -302,7 +304,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), 'int main() {}')
 
-    def test_classic_slow_bank_is_scoped_to_universal_full_aliases(self):
+    def test_classic_slow_bank_is_scoped_to_meshadventurer_full_aliases(self):
         config = (ROOT / 'variants/meshadventurer_universal/platformio.ini').read_text()
         ble = config.split('[env:Meshadventurer_companion_radio_ble]', 1)[1].split('\n[', 1)[0]
         usb = config.split('[env:Meshadventurer_companion_radio_usb]', 1)[1].split('\n[', 1)[0]
@@ -312,10 +314,14 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.assertNotIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES', usb)
         self.assertIn('extends = env:Meshadventurer_companion_radio_ble', boosted)
         script = (ROOT / 'build_legacy.sh').read_text()
-        full = script.split('    meshadventurer_m33s_companion_radio_full|\\\n', 1)[1].split('      ;;', 1)[0]
+        start = script.index('    meshadventurer_m33s_companion_radio_full|\\\n')
+        full = script[start:script.index('      ;;', start)]
         self.assertIn('meshadventurer_companion_radio_full', full)
-        self.assertIn('meshadventurer_m33s_companion_radio_full', full)
-        self.assertIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES=4', full)
+        self.assertIn('meshadventurer_sx1262_companion_radio_full', full)
+        self.assertIn('meshadventurer_sx1268_companion_radio_full', full)
+        self.assertIn('local rtc_frames=4', full)
+        self.assertIn('rtc_frames=12', full)
+        self.assertIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES=${rtc_frames}', full)
 
     def test_incompatible_chip_storage_and_retention_settings_fail_closed(self):
         source = self.work / 'policy.cpp'
@@ -353,11 +359,15 @@ class CompanionRtcQueueTests(unittest.TestCase):
                           encoding='ascii')
         base = ['-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1',
                 '-DCONFIG_IDF_TARGET_ESP32S3=1']
-        for slow, cardputer, succeeds in ((37, True, True), (38, True, False), (37, False, False)):
-            with self.subTest(slow=slow, cardputer=cardputer):
+        for slow, board, succeeds in ((37, 'M5STACK_CARDPUTER_ADV', True),
+                                      (38, 'M5STACK_CARDPUTER_ADV', False),
+                                      (39, 'NIBBLE_ZERO_CONNECT', True),
+                                      (40, 'NIBBLE_ZERO_CONNECT', False),
+                                      (37, None, False)):
+            with self.subTest(slow=slow, board=board):
                 result = subprocess.run(self.compiler + ['-std=c++11', '-fsyntax-only', *base,
                     '-DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=' + str(slow),
-                    *(['-DM5STACK_CARDPUTER_ADV=1'] if cardputer else []),
+                    *(['-D' + board + '=1'] if board else []),
                     '-I', str(self.work), '-I', str(ROOT / 'src'), str(source)],
                     capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode == 0, succeeds, result.stderr)
@@ -372,25 +382,26 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.assertNotIn('COMPANION_RTC_FAST_OFFLINE_FRAMES', prefix)
         self.assertNotIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES', prefix)
         for target, fast, slow, contacts, queue in (
-                ('Generic_ESPNOW_companion_radio_full', 32, 0, 100, 224),
+                ('Generic_ESPNOW_companion_radio_full', 34, 0, 100, 224),
                 ('Heltec_WSL3_companion_radio_full', 32, 32, 350, 256),
                 ('Xiao_C3_companion_radio_full', 34, 0, 100, 216),
-                ('Heltec_CT62_companion_radio_full', 32, 0, 100, 224),
-                ('Heltec_v3_companion_radio_full', 32, 32, 100, 256),
+                ('Heltec_CT62_companion_radio_full', 34, 0, 100, 216),
+                ('Heltec_v3_companion_radio_full', 34, 34, 100, 256),
                 ('Heltec_v3_companion_radio_usb', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_ble', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_wifi', 0, 0, 350, 256),
-                ('Heltec_Wireless_Tracker_companion_radio_full', 32, 32, 150, 256),
+                ('Heltec_Wireless_Tracker_companion_radio_full', 34, 34, 150, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_full', 32, 32, 350, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_ble', 0, 0, 350, 256),
                 ('MKE_s3_companion_radio_full', 32, 32, 350, 256),
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
                 ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 37, 350, 254),
+                ('nibble_zero_connect_companion_radio_full_', 34, 39, None, 256),
                 ('Meshadventurer_companion_radio_full', 0, 4, 96, 16),
                 ('Meshadventurer_m33s_companion_radio_full', 0, 4, 96, 16),
-                ('Meshadventurer_sx1262_companion_radio_full', 0, 0, 100, 16),
-                ('Meshadventurer_sx1268_companion_radio_full', 0, 0, 100, 16),
+                ('Meshadventurer_sx1262_companion_radio_full', 0, 12, 100, 16),
+                ('Meshadventurer_sx1268_companion_radio_full', 0, 12, 100, 16),
                 ('Meshadventurer_companion_radio_usb', 0, 0, 350, 256),
                 ('Meshadventurer_companion_radio_ble', 0, 0, 350, 256),
                 ('SenseCapIndicator-ESPNow_companion_radio_full', 0, 0, 350, 256),
@@ -406,7 +417,10 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 flags = dict(re.findall(r'-D([A-Z0-9_]+)=(\d+)', result.stdout))
                 self.assertEqual(int(flags.get('COMPANION_RTC_FAST_OFFLINE_FRAMES', 0)), fast)
                 self.assertEqual(int(flags.get('COMPANION_RTC_SLOW_OFFLINE_FRAMES', 0)), slow)
-                self.assertEqual(int(flags.get('MAX_CONTACTS', 350)), contacts)
+                if contacts is None:
+                    self.assertNotIn('MAX_CONTACTS', flags)
+                else:
+                    self.assertEqual(int(flags.get('MAX_CONTACTS', 350)), contacts)
                 self.assertEqual(int(flags.get('OFFLINE_QUEUE_SIZE', 256)), queue)
                 if target in ('Xiao_C3_companion_radio_full', 'Heltec_CT62_companion_radio_full'):
                     self.assertEqual(flags.get('OTA_SHARED_COMPANION_QUEUE'), '1')

@@ -15,7 +15,7 @@
     || !defined(WIFI_SSID) || !defined(ENABLE_OTA)
 #error "RTC terminal input requires the qualified Wireless Paper Full recipe"
 #endif
-#if COMPANION_RTC_FAST_OFFLINE_FRAMES || COMPANION_RTC_SLOW_OFFLINE_FRAMES
+#if COMPANION_RTC_FAST_OFFLINE_FRAMES
 #error "RTC terminal input cannot share its bank with RTC offline frames"
 #endif
 #include <sdkconfig.h>

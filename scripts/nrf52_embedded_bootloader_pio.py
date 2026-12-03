@@ -1,4 +1,4 @@
-"""Explicit, build-local OTAFIX 2.4.12 bootloader resource hook."""
+"""Explicit, build-local OTAFIX bootloader resource hook."""
 Import("env")
 
 import os
@@ -10,11 +10,13 @@ legacy = os.environ.get("MESHCORE_NRF52_LEGACY_BOOTLOADER")
 if legacy and not requested:
     raise RuntimeError("legacy bootloader pin requires MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.12")
 if requested:
-    if requested not in ("2.4.12", "2.4.13-preview.1"):
-        raise RuntimeError("only pinned OTAFIX embedded bootloader releases are supported")
     project = Path(env["PROJECT_DIR"])
     sys.path.insert(0, str(project / "scripts"))
-    from nrf52_embedded_bootloader import emit_resource
+    from nrf52_embedded_bootloader import catalog_settings, emit_resource
+    try:
+        catalog_settings(requested)
+    except ValueError as error:
+        raise RuntimeError("only pinned OTAFIX embedded bootloader releases are supported") from error
     board = env.BoardConfig()
     if str(board.get("build.mcu", "")).lower() != "nrf52840":
         raise RuntimeError("embedded OTAFIX bootloader requires an nRF52840")

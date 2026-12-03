@@ -12,6 +12,7 @@ DISPLAY_NAMES = {
     "LilyGo_T_Impulse_Plus": "LilyGo T-Impulse Plus",
     "MeshTracker_X1": "MeshTracker X1",
     "Nano_G2_Ultra": "Nano G2 Ultra",
+    "RAK_4631": "RAK4631",
     "ThinkNode_M4": "ThinkNode M4",
     "ThinkNode_M8": "ThinkNode M8",
     "muzi_base_uno": "Muzi Base Uno",
@@ -39,7 +40,9 @@ def render_bootloader_exceptions(variants: dict | None) -> str:
         status, reason = item.get("status"), item.get("reason")
         if (not isinstance(hardware, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", hardware)
                 or not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", target)
-                or not isinstance(status, str) or status not in ("source-pending", "source-blocked", "retired")
+                or not isinstance(status, str)
+                or status not in ("source-pending", "source-blocked", "retired", "standalone-only")
+                or (status == "standalone-only" and item.get("sensor_profile") != "full")
                 or not isinstance(reason, str) or not reason.strip() or not reason.isascii()
                 or any(char in reason for char in "\r\n") or target in targets):
             raise ValueError("invalid nRF52 bootloader exception")
@@ -61,6 +64,7 @@ def render_bootloader_exceptions(variants: dict | None) -> str:
         "board are unavailable.", "",
     ]
     for title, statuses in (
+        ("Standalone bootloader", {"standalone-only"}),
         ("Pending qualification", {"source-pending", "source-blocked"}),
         ("Retired profile", {"retired"}),
     ):
@@ -72,7 +76,8 @@ def render_bootloader_exceptions(variants: dict | None) -> str:
         for hardware, entry in matches:
             name = DISPLAY_NAMES.get(hardware, hardware.replace("_", " "))
             targets_text = ", ".join(f"`{target}`" for target in sorted(entry["targets"]))
-            lines.extend([f"- **{name}:** {entry['reason']}", f"  Affected targets: {targets_text}."])
+            affected = "Affected Full sensor targets" if entry["status"] == "standalone-only" else "Affected targets"
+            lines.extend([f"- **{name}:** {entry['reason']}", f"  {affected}: {targets_text}."])
         lines.append("")
     lines.extend([
         "[OTAFIX board coverage and qualification details]"

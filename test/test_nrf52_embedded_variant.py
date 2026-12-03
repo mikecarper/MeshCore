@@ -58,10 +58,13 @@ printf '%s\n' "$MESHCORE_NRF52_EMBED_BOOTLOADER" "${PARSED_COMMAND_ARGS[@]}"
                 result = self.bash('shift\nparse_cli_options "$@"\n', *arguments)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("pinned OTAFIX release", result.stdout + result.stderr)
-        preview = self.bash('shift\nparse_cli_options "$@" || exit $?\nprintf "%s\\n" "$MESHCORE_NRF52_EMBED_BOOTLOADER"\n',
-                            "--with-bootloader", "2.4.13-preview.1")
-        self.assertEqual(preview.returncode, 0, preview.stdout + preview.stderr)
-        self.assertEqual(preview.stdout.strip(), "2.4.13-preview.1")
+        for version in ("2.4.13", "2.4.13-preview.1"):
+            with self.subTest(version=version):
+                result = self.bash(
+                    'shift\nparse_cli_options "$@" || exit $?\nprintf "%s\\n" "$MESHCORE_NRF52_EMBED_BOOTLOADER"\n',
+                    "--with-bootloader", version)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.strip(), version)
 
     def filename(self, *, embedded=False, ota=True, infix="", full=False):
         return self.bash('''

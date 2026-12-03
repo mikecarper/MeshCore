@@ -172,6 +172,11 @@ int main() {
                                  capture_output=True, text=True, timeout=15)
         self.assertEqual(default.returncode, 0, default.stderr)
         self.assertEqual(default.stdout.strip(), '')
+        slow_queue = subprocess.run(['g++', '-fsyntax-only', '-I', str(self.work),
+            '-I', str(ROOT / 'src'), *['-D'+item for item in DEFINES],
+            '-DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=32', str(source)],
+            capture_output=True, text=True, timeout=15)
+        self.assertEqual(slow_queue.returncode, 0, slow_queue.stderr)
         cases = ([item for item in DEFINES if not item.startswith('HELTEC_WIRELESS_PAPER')],
                  [item for item in DEFINES if not item.startswith('COMPANION_RADIO_FULL')],
                  [item for item in DEFINES if not item.startswith('CONFIG_IDF_TARGET_')],
@@ -179,7 +184,6 @@ int main() {
                  [item for item in DEFINES if not item.startswith('ENABLE_USB_INTERFACE')],
                  [item for item in DEFINES if not item.startswith('WIFI_SSID')],
                  DEFINES + ('COMPANION_RTC_FAST_OFFLINE_FRAMES=32',),
-                 DEFINES + ('COMPANION_RTC_SLOW_OFFLINE_FRAMES=32',),
                  [item if not item.startswith('COMPANION_RTC_TERMINAL_INPUT')
                   else 'COMPANION_RTC_TERMINAL_INPUT=2' for item in DEFINES])
         for defines in cases:
@@ -209,14 +213,14 @@ int main() {
                 self.assertEqual(flags.get('COMPANION_RTC_TERMINAL_INPUT')=='1', selected)
                 self.assertEqual(int(flags['MAX_CONTACTS']), contacts)
                 self.assertEqual(int(flags.get('OFFLINE_QUEUE_SIZE', 256)), queue)
-                if target == 'Xiao_C3_companion_radio_full':
+                if target in ('Xiao_C3_companion_radio_full', 'Heltec_v3_companion_radio_full'):
                     self.assertEqual(flags.get('COMPANION_RTC_FAST_OFFLINE_FRAMES'), '34')
-                elif target == 'Heltec_v3_companion_radio_full':
-                    self.assertEqual(flags.get('COMPANION_RTC_FAST_OFFLINE_FRAMES'), '32')
                 else:
                     self.assertNotIn('COMPANION_RTC_FAST_OFFLINE_FRAMES', flags)
-                if target == 'Heltec_v3_companion_radio_full':
+                if target == 'Heltec_wireless_paper_companion_radio_full':
                     self.assertEqual(flags.get('COMPANION_RTC_SLOW_OFFLINE_FRAMES'), '32')
+                elif target == 'Heltec_v3_companion_radio_full':
+                    self.assertEqual(flags.get('COMPANION_RTC_SLOW_OFFLINE_FRAMES'), '34')
                 else:
                     self.assertNotIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES', flags)
 

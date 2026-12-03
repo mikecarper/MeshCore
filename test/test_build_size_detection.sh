@@ -139,7 +139,24 @@ done
     [[ "$PLATFORMIO_BUILD_UNFLAGS" != *'ENV_INCLUDE_'* && "$PLATFORMIO_BUILD_UNFLAGS" != *'OTA_FLASH_STORE'* && "$PLATFORMIO_BUILD_UNFLAGS" != *'OTA_QSPI_STORE'* ]] || fail "$target removed sensors or storage"
   done
 )
-for target in Heltec_t096_companion_radio_full_femon Heltec_t1_repeater Heltec_t1_room_server Heltec_t1_sensor Heltec_t1_companion_radio_ble Heltec_t1_companion_radio_usb Heltec_t1_companion_radio_full RAK_4631_repeater RAK_4631_repeater_unified_lora_ota RAK_3401_repeater_rak13302_w25q16_lora_ota; do
+for target in RAK_4631_repeater_lora_ota_no_external_sensors RAK_4631_repeater_unified_lora_ota; do
+  PIO_ENV_PLATFORM_BY_NAME[$target]=NRF52_PLATFORM
+  for sensor_profile in full reduced; do
+    NRF52_OTA_SENSOR_PROFILE=$sensor_profile
+    PLATFORMIO_BUILD_FLAGS='-DENABLE_OTA=1 -DENV_INCLUDE_GPS=1 -DMAX_NEIGHBOURS=50'
+    PLATFORMIO_BUILD_UNFLAGS=''
+    apply_nrf52_size_profile "$target"
+    if [[ "$sensor_profile" == full ]]; then
+      [[ "$PLATFORMIO_BUILD_FLAGS" == *'-DFLOOD_PACKET_FILTER_SLOTS=59'* ]] || fail "$target omitted its Full-sensor rule table capacity"
+    else
+      [[ "$PLATFORMIO_BUILD_FLAGS" != *'FLOOD_PACKET_FILTER_SLOTS'* ]] || fail "$target changed its Reduced-sensor rule table"
+    fi
+    [[ "$PLATFORMIO_BUILD_FLAGS" == *'-DMAX_NEIGHBOURS=50'* ]] || fail "$target changed neighbors"
+    [[ "$PLATFORMIO_BUILD_FLAGS" != *'MESH_NRF52_LOOP_STACK_WORDS'* && "$PLATFORMIO_BUILD_FLAGS" != *'MESH_MIN_RUNTIME_HEAP'* ]] || fail "$target weakened the stack or runtime RAM guard"
+    [[ "$PLATFORMIO_BUILD_UNFLAGS" != *'ENV_INCLUDE_'* && "$PLATFORMIO_BUILD_UNFLAGS" != *'ENABLE_OTA'* ]] || fail "$target removed sensors or OTA"
+  done
+done
+for target in Heltec_t096_companion_radio_full_femon Heltec_t1_repeater Heltec_t1_room_server Heltec_t1_sensor Heltec_t1_companion_radio_ble Heltec_t1_companion_radio_usb Heltec_t1_companion_radio_full RAK_4631_repeater RAK_3401_repeater_rak13302_w25q16_lora_ota; do
   PIO_ENV_PLATFORM_BY_NAME[$target]=NRF52_PLATFORM
   PLATFORMIO_BUILD_FLAGS=''
   PLATFORMIO_BUILD_UNFLAGS=''

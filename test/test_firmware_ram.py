@@ -1983,7 +1983,7 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                 if target == "Heltec_v3_companion_radio_full":
                     self.assertNotIn("-DOFFLINE_QUEUE_SIZE=", result.stdout)
                 else:
-                    queue_size = (216 if target == "Xiao_C3_companion_radio_full"
+                    queue_size = (216 if target in ("Xiao_C3_companion_radio_full", "Heltec_ct62_companion_radio_full")
                                   else 220 if target.startswith("heltec_tracker_v2_")
                                   else 224)
                     self.assertIn(f"-DOFFLINE_QUEUE_SIZE={queue_size}", result.stdout)
@@ -1997,12 +1997,13 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
             if target in ("Heltec_v3_companion_radio_full", "generic_espnow_companion_radio_full"):
                 self.assertNotIn("-DONE_KEY_DM_COMPACT_HELD", result.stdout)
             if target == "generic_espnow_companion_radio_full":
-                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048", result.stdout)
+                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
             if target == "Heltec_Wireless_Paper_companion_radio_full":
                 self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", result.stdout)
             self.assertNotIn("-DOTA_PRESERVE_UNREAD_ON_BORROW=1", result.stdout)
-            if target == "Heltec_ct62_companion_radio_full":
-                self.assertIn("-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32", result.stdout)
+            if target in ("Xiao_C3_companion_radio_full", "Heltec_ct62_companion_radio_full"):
+                self.assertIn("-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34", result.stdout)
+                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
             self.assertIn("-DWIFI_OTA_SEEDER=1", result.stdout)
             self.assertIn("-DBLE_PIN_CODE=123456", result.stdout)
 
@@ -2031,6 +2032,8 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
             "Heltec_Wireless_Tracker_companion_radio_full": "ESP32_PLATFORM",
             "LilyGo_TLora_V2_1_1_6_companion_radio_full": "ESP32_PLATFORM",
             "MKE_s3_companion_radio_full": "ESP32_PLATFORM",
+            "Meshadventurer_sx1262_companion_radio_full": "ESP32_PLATFORM",
+            "Meshadventurer_sx1268_companion_radio_full": "ESP32_PLATFORM",
             "nibble_screen_connect_companion_radio_full_": "ESP32_PLATFORM",
             "nibble_zero_connect_companion_radio_full_": "ESP32_PLATFORM",
             "ThinkNode_M5_companion_radio_full": "ESP32_PLATFORM",

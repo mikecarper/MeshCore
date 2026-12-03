@@ -27,9 +27,9 @@
 #include <string.h>
 #include <type_traits>
 #if defined(MESHADVENTURER) && defined(CONFIG_IDF_TARGET_ESP32) && \
-    defined(COMPANION_RADIO_FULL) && defined(MESH_NOTIFY_RTC_SETTINGS) && \
-    MESH_NOTIFY_RTC_SETTINGS && COMPANION_RTC_FAST_OFFLINE_FRAMES == 0 && \
-    COMPANION_RTC_SLOW_OFFLINE_FRAMES == 4
+    defined(COMPANION_RADIO_FULL) && COMPANION_RTC_FAST_OFFLINE_FRAMES == 0 && \
+    ((MESH_NOTIFY_RTC_SETTINGS && COMPANION_RTC_SLOW_OFFLINE_FRAMES == 4) || \
+     (!MESH_NOTIFY_RTC_SETTINGS && COMPANION_RTC_SLOW_OFFLINE_FRAMES == 12))
 #define COMPANION_RTC_CLASSIC_MESHADVENTURER 1
 #else
 #define COMPANION_RTC_CLASSIC_MESHADVENTURER 0
@@ -79,6 +79,8 @@ template<typename Frame, size_t Count> class CompanionRtcQueue {
   // linked board state. The linker's bank limit also accounts for SDK state.
 #if defined(M5STACK_CARDPUTER_ADV) && defined(CONFIG_IDF_TARGET_ESP32S3)
   static constexpr size_t SlowBankLimit = 6560;
+#elif defined(NIBBLE_ZERO_CONNECT) && defined(CONFIG_IDF_TARGET_ESP32S3)
+  static constexpr size_t SlowBankLimit = 6930;
 #else
   static constexpr size_t SlowBankLimit = 6144;
 #endif

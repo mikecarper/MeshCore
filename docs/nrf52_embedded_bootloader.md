@@ -40,8 +40,14 @@ Full and Reduced sensor profiles, and separate bootloader-carrying Repeater
 and Room Server variants for hardware in the pinned normal OTAFIX catalog:
 
 ```sh
-bash build.sh release-build --firmware-version v1.18.0.1-halo-keymind-cascade-dev
+bash build.sh release-build --firmware-version v1.18.0.3-halo-keymind-cascade-dev
 ```
+
+The 1.18.0.3 build uses the published
+[OTAFIX 2.4.13 catalog](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13)
+for its embedded variants and standalone downloads. Choose the standalone
+`wiscore_rak4631_auto` bootloader for the RAK4631 Unified Repeater Full sensor
+application. The Reduced sensor application has an embedded 2.4.13 variant.
 
 The 1.18.0.1 [update utilities](https://github.com/mikecarper/MeshCore/releases/tag/utility-v1.18.0.1-halo-keymind-cascade-dev-03214a16)
 also include the exact-board standalone OTAFIX 2.4.12 UF2,
@@ -54,19 +60,19 @@ From the repository root, replace `TARGET` with the exact OTA-enabled nRF52840
 Repeater or Room Server target:
 
 ```sh
-bash build.sh build-firmware TARGET --with-bootloader 2.4.12 \
-  --firmware-version v1.18.0.1-halo-keymind-cascade-dev
+bash build.sh build-firmware TARGET --with-bootloader 2.4.13 \
+  --firmware-version v1.18.0.3-halo-keymind-cascade-dev
 ```
 
 For direct PlatformIO builds, the equivalent opt-in is:
 
 ```sh
-MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.12 pio run -e TARGET
+MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.13 pio run -e TARGET
 ```
 
-The generator matches the board and storage to the 2.4.12 catalog and verifies
-the release asset before embedding only its 40 KiB bootloader region. Host
-validation covers all 23 published profiles, including SenseCAP Solar P1.
+The generator matches the board and storage to the selected catalog and verifies
+the release asset before embedding its 40 KiB bootloader region. Host
+validation covers all 24 published 2.4.13 profiles, including SenseCAP Solar P1.
 P1 uses its exact `SCAP_DFU` identity and S140 v7 layout; XIAO's `XIAO_DFU`
 identity remains separate despite the shared USB board ID.
 Unsupported profiles are refused. The usual application,
@@ -74,7 +80,7 @@ capacity and memory checks still apply: the resource adds 40 KiB plus update
 code, so some profiles will not fit. The build does not remove features or
 shrink the filesystem to make room.
 
-Opt-in outputs include `-with-bootloader-2.4.12` in their names. Ordinary builds
+Opt-in 2.4.13 outputs include `-with-bootloader-2.4.13` in their names. Ordinary builds
 and their output names stay unchanged. The embedded image remains an
 application UF2/DFU package, not a combined SoftDevice/bootloader DFU package.
 

@@ -16,6 +16,7 @@
 #endif
 
 class MASensorManager : public SensorManager {
+  bool gps_active = false;
   LocationProvider* _location;
 
   void armGpsPowerSavingCycle();

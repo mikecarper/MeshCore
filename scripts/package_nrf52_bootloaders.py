@@ -20,9 +20,6 @@ import nrf52_embedded_bootloader as embedded
 
 ROOT = embedded.ROOT
 MANIFEST_NAME = "bootloader-manifest.json"
-INVENTORY_NAME = "OTAFIX-BOOTLOADERS-" + embedded.VERSION + ".json"
-CHECKSUMS_NAME = "OTAFIX-BOOTLOADERS-" + embedded.VERSION + ".SHA256SUMS.txt"
-README_NAME = "OTAFIX-BOOTLOADERS-" + embedded.VERSION + ".md"
 ASSET_KINDS = ("hex", "uf2", "zip")
 MAX_ASSET_SIZE = 2 * 1024 * 1024
 BOOTLOADER_UF2_FAMILY = 0xD663823C
@@ -32,12 +29,17 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _asset(profile: dict, kind: str) -> dict:
+def catalog_filenames(version: str) -> tuple[str, str, str]:
+    stem = "OTAFIX-BOOTLOADERS-" + version
+    return stem + ".json", stem + ".SHA256SUMS.txt", stem + ".md"
+
+
+def _asset(profile: dict, kind: str, tag: str) -> dict:
     asset = profile["files"][kind]
     if not isinstance(asset, dict):
         raise ValueError("invalid bootloader asset metadata")
     name, size, digest = asset.get("name"), asset.get("size"), asset.get("sha256")
-    prefix = profile["id"] + "_bootloader-" + embedded.TAG
+    prefix = profile["id"] + "_bootloader-" + tag
     expected = (re.escape("update-" + prefix + "_mbr.uf2") if kind == "uf2" else
                 re.escape(prefix) + r"_s140_(?:6\.1\.1|7\.3\.0)\." + kind)
     if (not isinstance(name, str) or not re.fullmatch(
@@ -45,7 +47,7 @@ def _asset(profile: dict, kind: str) -> dict:
             or type(size) is not int or not 0 < size <= MAX_ASSET_SIZE
             or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
             or asset.get("url") !=
-            f"https://github.com/{embedded.REPOSITORY}/releases/download/{embedded.TAG}/{name}"):
+            f"https://github.com/{embedded.REPOSITORY}/releases/download/{tag}/{name}"):
         raise ValueError("invalid exact-profile bootloader asset metadata")
     return asset
 
@@ -87,7 +89,7 @@ def _validate_catalog(manifest: dict) -> list[dict]:
         ids.add(profile["id"])
         hardware.update(aliases)
         for kind in ASSET_KINDS:
-            asset = _asset(profile, kind)
+            asset = _asset(profile, kind, manifest["tag"])
             if asset["name"] in names:
                 raise ValueError("duplicate bootloader asset name")
             names.add(asset["name"])
@@ -173,10 +175,13 @@ def _validate_uf2(data: bytes, candidate: bytes) -> None:
         raise ValueError("standalone UF2 does not contain the exact complete profile bootloader")
 
 
-def _catalog(project_root: Path) -> tuple[dict, bytes, list[dict]]:
-    manifest = embedded.load_manifest(project_root)
-    raw = (project_root / "docs/_data/bootloader_manifest.json").read_bytes()
-    if _digest(raw) != embedded.MANIFEST_SHA256:
+def _catalog(project_root: Path, version: str) -> tuple[dict, bytes, list[dict]]:
+    _, _, manifest_digest, filename, prerelease = embedded.catalog_settings(version)
+    if prerelease:
+        raise ValueError("standalone bootloader catalog requires a stable release")
+    manifest = embedded.load_manifest(project_root, version)
+    raw = (project_root / "docs/_data" / filename).read_bytes()
+    if _digest(raw) != manifest_digest:
         raise ValueError("pinned bootloader manifest changed during staging")
     return manifest, raw, _validate_catalog(manifest)
 
@@ -185,9 +190,9 @@ def _json_bytes(document: dict) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("ascii")
 
 
-def _readme() -> bytes:
-    return (f"# OTAFIX {embedded.VERSION} standalone bootloaders\n\n"
-            f"Source: https://github.com/{embedded.REPOSITORY}/releases/tag/{embedded.TAG}\n\n"
+def _readme(manifest: dict) -> bytes:
+    return (f"# OTAFIX {manifest['version']} standalone bootloaders\n\n"
+            f"Source: https://github.com/{embedded.REPOSITORY}/releases/tag/{manifest['tag']}\n\n"
             "These normal, exact-board bootloaders apply to every application role.\n"
             "Select the physical board and storage profile from bootloader-manifest.json.\n"
             "No recovery, retired, blocked or hardware-pending image is included.\n\n"
@@ -205,27 +210,30 @@ def _readme() -> bytes:
 
 def _collect(manifest: dict, profiles: list[dict], project_root: Path,
              read_asset, write_asset=None) -> dict:
+    version, tag = manifest["version"], manifest["tag"]
+    _, _, manifest_digest, _, _ = embedded.catalog_settings(version)
+    inventory_name, checksums_name, readme_name = catalog_filenames(version)
     inventory = {
         "schema_version": 1,
         "kind": "nrf52-standalone-bootloader-catalog",
-        "version": embedded.VERSION,
-        "tag": embedded.TAG,
+        "version": version,
+        "tag": tag,
         "source": {"repository": embedded.REPOSITORY,
                    "release_url": manifest["releaseUrl"],
                    "manifest_path": MANIFEST_NAME,
-                   "manifest_sha256": embedded.MANIFEST_SHA256},
+                   "manifest_sha256": manifest_digest},
         "profile_count": len(profiles),
         "hardware_count": manifest["coverage"]["releasedHardware"],
         "profiles": [],
         "assets": [],
         "excluded_profiles": sorted(item["id"] for item in manifest.get("unavailableProfiles", [])),
-        "inventory_path": INVENTORY_NAME,
-        "checksums_path": CHECKSUMS_NAME,
-        "readme_path": README_NAME,
+        "inventory_path": inventory_name,
+        "checksums_path": checksums_name,
+        "readme_path": readme_name,
     }
     for profile in profiles:
         archive = read_asset(profile, "zip")
-        candidate, identity = embedded.validate_candidate_zip(archive, profile, project_root)
+        candidate, identity = embedded.validate_candidate_zip(archive, profile, project_root, version)
         if len(candidate) != embedded.BOOT_SIZE or identity.device_name != profile["deviceName"]:
             raise ValueError("standalone bootloader profile proof is incomplete")
         record = {"id": profile["id"], "label": profile["label"],
@@ -235,7 +243,7 @@ def _collect(manifest: dict, profiles: list[dict], project_root: Path,
                   "board_id": identity.board_id, "app_base": identity.app_base,
                   "softdevice_fwid": identity.softdevice_fwid, "files": {}}
         for kind in ASSET_KINDS:
-            asset = _asset(profile, kind)
+            asset = _asset(profile, kind, tag)
             data = archive if kind == "zip" else read_asset(profile, kind)
             if not _verified(data, asset):
                 raise ValueError("standalone bootloader asset failed final verification")
@@ -254,18 +262,20 @@ def _collect(manifest: dict, profiles: list[dict], project_root: Path,
     return inventory
 
 
-def _checksums(directory: Path) -> bytes:
+def _checksums(directory: Path, checksums_name: str) -> bytes:
     return "".join(_digest(path.read_bytes()) + "  " + path.name + "\n"
                    for path in sorted(directory.iterdir(), key=lambda path: path.name)
-                   if path.name != CHECKSUMS_NAME).encode("ascii")
+                   if path.name != checksums_name).encode("ascii")
 
 
-def validate_bootloader_catalog(directory: Path, *, project_root: Path = ROOT) -> dict:
+def validate_bootloader_catalog(directory: Path, *, project_root: Path = ROOT,
+                                version: str = embedded.VERSION) -> dict:
     """Recheck an existing catalog against pinned assets without network access."""
     directory, project_root = Path(directory), Path(project_root)
-    manifest, raw, profiles = _catalog(project_root)
-    expected_names = {MANIFEST_NAME, INVENTORY_NAME, CHECKSUMS_NAME, README_NAME}
-    expected_names.update(_asset(profile, kind)["name"]
+    manifest, raw, profiles = _catalog(project_root, version)
+    inventory_name, checksums_name, readme_name = catalog_filenames(version)
+    expected_names = {MANIFEST_NAME, inventory_name, checksums_name, readme_name}
+    expected_names.update(_asset(profile, kind, manifest["tag"])["name"]
                           for profile in profiles for kind in ASSET_KINDS)
     if (directory.is_symlink() or not directory.is_dir()
             or {path.name for path in directory.iterdir()} != expected_names
@@ -275,7 +285,7 @@ def validate_bootloader_catalog(directory: Path, *, project_root: Path = ROOT) -
         raise ValueError("standalone bootloader manifest differs from its pin")
 
     def read_asset(profile, kind):
-        asset = _asset(profile, kind)
+        asset = _asset(profile, kind, manifest["tag"])
         path = directory / asset["name"]
         if path.stat().st_size != asset["size"]:
             raise ValueError("standalone bootloader asset size mismatch")
@@ -285,23 +295,24 @@ def validate_bootloader_catalog(directory: Path, *, project_root: Path = ROOT) -
         return data
 
     inventory = _collect(manifest, profiles, project_root, read_asset)
-    if (directory / INVENTORY_NAME).read_bytes() != _json_bytes(inventory):
+    if (directory / inventory_name).read_bytes() != _json_bytes(inventory):
         raise ValueError("standalone bootloader metadata differs from verified assets")
-    if (directory / README_NAME).read_bytes() != _readme():
+    if (directory / readme_name).read_bytes() != _readme(manifest):
         raise ValueError("standalone bootloader installation notes differ")
-    if (directory / CHECKSUMS_NAME).read_bytes() != _checksums(directory):
+    if (directory / checksums_name).read_bytes() != _checksums(directory, checksums_name):
         raise ValueError("standalone bootloader checksum inventory differs")
     return inventory
 
 
 def stage_bootloader_catalog(destination: Path, *, project_root: Path = ROOT,
-                             cache_dir: Path | None = None) -> dict:
+                             cache_dir: Path | None = None,
+                             version: str = embedded.VERSION) -> dict:
     """Publish a complete normal catalog into an empty destination, or no files."""
     project_root, destination = Path(project_root), Path(destination)
     if destination.is_symlink() or (destination.exists() and (
             not destination.is_dir() or any(destination.iterdir()))):
         raise ValueError("bootloader destination must be absent or an empty directory")
-    manifest, raw, profiles = _catalog(project_root)
+    manifest, raw, profiles = _catalog(project_root, version)
     cache = Path(cache_dir) if cache_dir is not None else project_root / ".pio/otafix-cache"
     if cache.is_symlink():
         raise ValueError("bootloader cache must not be a symlink")
@@ -309,11 +320,11 @@ def stage_bootloader_catalog(destination: Path, *, project_root: Path = ROOT,
     destination.parent.mkdir(parents=True, exist_ok=True)
 
     def read_asset(profile, kind):
-        asset = _asset(profile, kind)
+        asset = _asset(profile, kind, manifest["tag"])
         path = cache / (asset["sha256"] + "-" + asset["name"])
         if path.is_symlink():
             raise ValueError("bootloader cache entry must not be a symlink")
-        return (embedded.download_zip(profile, cache) if kind == "zip"
+        return (embedded.download_zip(profile, cache, version) if kind == "zip"
                 else _download_asset(asset, cache))
 
     with tempfile.TemporaryDirectory(prefix="." + destination.name + "-", dir=destination.parent) as work:
@@ -322,10 +333,11 @@ def stage_bootloader_catalog(destination: Path, *, project_root: Path = ROOT,
         (staging / MANIFEST_NAME).write_bytes(raw)
         inventory = _collect(manifest, profiles, project_root, read_asset,
                              lambda name, data: (staging / name).write_bytes(data))
-        (staging / INVENTORY_NAME).write_bytes(_json_bytes(inventory))
-        (staging / README_NAME).write_bytes(_readme())
-        (staging / CHECKSUMS_NAME).write_bytes(_checksums(staging))
-        validate_bootloader_catalog(staging, project_root=project_root)
+        (staging / inventory["inventory_path"]).write_bytes(_json_bytes(inventory))
+        (staging / inventory["readme_path"]).write_bytes(_readme(manifest))
+        checksums_name = inventory["checksums_path"]
+        (staging / checksums_name).write_bytes(_checksums(staging, checksums_name))
+        validate_bootloader_catalog(staging, project_root=project_root, version=version)
         # Rename the complete directory on the same filesystem. If an existing
         # empty destination changed while downloading, refuse to remove it.
         if destination.exists():
@@ -339,9 +351,11 @@ def main() -> None:
     parser.add_argument("destination", type=Path)
     parser.add_argument("--project-root", type=Path, default=ROOT)
     parser.add_argument("--cache-dir", type=Path)
+    parser.add_argument("--version", choices=(embedded.VERSION, embedded.STABLE_2_4_13),
+                        default=embedded.VERSION)
     args = parser.parse_args()
     receipt = stage_bootloader_catalog(args.destination, project_root=args.project_root,
-                                       cache_dir=args.cache_dir)
+                                       cache_dir=args.cache_dir, version=args.version)
     print(json.dumps(receipt, indent=2, sort_keys=True))
 
 

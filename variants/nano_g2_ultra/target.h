@@ -18,6 +18,7 @@
 class NanoG2UltraGpsDriver;
 
 class NanoG2UltraSensorManager : public SensorManager {
+  bool gps_active = false;
   LocationProvider *_location;
   NanoG2UltraGpsDriver *_gps_driver;
 

@@ -18,7 +18,6 @@
 #ifdef DISPLAY_CLASS
   #include <helpers/ui/SSD1306Display.h>
   #include <helpers/ui/MomentaryButton.h>
-  #include <UITask.h>   // needs -I(nclude) path setting
 #endif
 
 extern HeltecV3Board board;

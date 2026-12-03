@@ -150,7 +150,7 @@ Options:
                  Default for Option 3; Companion USB updates remain supported.
                  Cable-only infrastructure platforms are reported and omitted.
   --allow-no-ota: Include cable-only development targets instead.
-  --with-bootloader <2.4.12|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
+  --with-bootloader <2.4.12|2.4.13|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
   --background: Run the selected build as a persistent detached job. Its log
                 and status live outside OUTPUT_DIR so --clean cannot erase them.
@@ -1071,7 +1071,7 @@ parse_cli_options() {
         shift
         ;;
       --with-bootloader)
-        if [ "$#" -lt 2 ] || { [ "$2" != "2.4.12" ] && [ "$2" != "2.4.13-preview.1" ]; }; then
+        if ! is_pinned_embedded_bootloader_release "${2:-}"; then
           echo "--with-bootloader requires a pinned OTAFIX release"; return 1
         fi
         export MESHCORE_NRF52_EMBED_BOOTLOADER="$2"
@@ -3628,8 +3628,9 @@ declare_build_capability_contract() {
     # cannot silently remove RS-232 while its legacy image is retired.
     record_build_expectation "bridge.rs232" "_ZN11RS232Bridge5beginEv"
     if pio_env_option_contains "$pio_env_name" build_flags "RS232_BRIDGE_MERGED=1"; then
+      # Compact builds store the error prefix separately from this command hint.
       record_application_expectation "bridge.rs232.merged" \
-        "Error: use set rs232.enabled on|off"
+        "use set rs232.enabled on|off"
     fi
   fi
   if [ "$BUILD_PROFILE_FOR_TARGET" = "full" ] \
@@ -3987,10 +3988,10 @@ apply_esp32_full_size_profile() {
       record_build_reduction "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
       ;;
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_)
-      # Keep the full recent-repeater history in byte-accessible RTC SLOW;
-      # the browser terminal grows its smaller initial buffer on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_RECENT_REPEATERS_RTC_SLOW=1 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
-      record_build_reduction "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
+      # Keep recent-repeater history in RTC SLOW and preserve the OTA block
+      # size with a smaller DEFLATE hash table.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_RECENT_REPEATERS_RTC_SLOW=1 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024 -DMESHCORE_OTA_DEFLATE_HASH_BITS=8"
+      record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
@@ -4264,9 +4265,9 @@ apply_nrf52_size_profile() {
       record_build_reduction \
         "mesh.flood_rules limited to 47 by measured internal RAM; complete rule engine, 8 KiB loop stack, 50 neighbors, GPS, sensors, and unified internal/QSPI OTA retained"
       ;;
-    rak_4631_repeater_lora_ota_no_external_sensors)
-      # The full sensor profile is 568 bytes short after the merged rule
-      # extensions. Four fewer rules preserve every sensor and OTA feature.
+    rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
+      # Full sensors and the internal staging arena leave little room for
+      # the expanded rule table in either RAK4631 storage recipe.
       if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
         append_platformio_build_unflags "-DFLOOD_PACKET_FILTER_SLOTS=63"
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_PACKET_FILTER_SLOTS=59"
@@ -4802,6 +4803,11 @@ apply_companion_radio_full_profile() {
   # measured-safe tables for FULL OTA without changing ordinary USB/BLE/WiFi
   # companion builds.
   case "${env_name,,}" in
+    tbeam_companion_radio_full|tbeam_sx1262_companion_radio_full|tbeam_sx1276_companion_radio_full)
+      # Keep the full queue and transports within internal RAM even with PSRAM
+      # present. Generate the same Merkle proofs using a bounded workspace.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_BOUNDED_SOURCE_PROOFS=1"
+      ;;
     dfrobot_lorawan_esp32s3_companion_radio_full)
       # No PSRAM: retain 350 contacts with USB plus the saved WiFi/BLE choice,
       # as on Cardputer Full. Existing CPU-only frames use RTC RAM; explicit
@@ -4822,9 +4828,10 @@ apply_companion_radio_full_profile() {
       ;;
     heltec_wireless_paper_companion_radio_full)
       # The cold mOTA workspace fits in half the offline queue. Keep the
-      # board's 350 contacts and all simultaneous Full transports.
+      # board's 350 contacts and all simultaneous Full transports. Offline
+      # frames use RTC SLOW while the terminal input buffers use RTC FAST.
       append_platformio_build_unflags "-DMAX_CONTACTS=150 -DOFFLINE_QUEUE_SIZE=512 -DOFFLINE_QUEUE_SIZE=128 -DOFFLINE_QUEUE_SIZE=16"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=350 -DOFFLINE_QUEUE_SIZE=256 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_TERMINAL_INPUT=1"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=350 -DOFFLINE_QUEUE_SIZE=256 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_TERMINAL_INPUT=1 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=32"
       record_build_reduction \
         "Wireless Paper Full: 350 contacts; 256 offline frames normally, 128 while mOTA borrows queue storage"
       ;;
@@ -4836,7 +4843,7 @@ apply_companion_radio_full_profile() {
     heltec_tracker_v2_companion_radio_full_*)
       append_platformio_build_unflags "-DMAX_CONTACTS=350 -DOFFLINE_QUEUE_SIZE=256"
       local offline_frame_count=224
-      if [[ "${env_name,,}" == xiao_c3_companion_radio_full ]]; then
+      if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
         offline_frame_count=216
       elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then
         offline_frame_count=220
@@ -4845,37 +4852,38 @@ apply_companion_radio_full_profile() {
       # Reuse idle queue storage during explicit OTA.
       if [[ "${env_name,,}" != generic_espnow_companion_radio_full ]]; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DONE_KEY_DM_COMPACT_HELD=1"
-        if [[ "${env_name,,}" == xiao_c3_companion_radio_full ]]; then
-          # RTC FAST is already at its reserved 6 KiB limit. Leave 216 normal
-          # frames and 128 active-OTA frames after the merged control changes.
+        if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
+          # These C3 targets retain 216 normal and 128 active-OTA frames.
+          # The terminal grows its initial scrollback when heap permits.
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
-        elif [[ "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32"
+          record_build_reduction \
+            "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
         elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
           record_build_reduction \
             "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
         fi
       else
-        # Keep all 224 frames during OTA too; RTC FAST holds 32 existing
+        # Keep all 224 frames during OTA too; RTC FAST holds 34 existing
         # slots without borrowing the queue or shrinking held-DM storage.
         # The terminal can grow its initial scrollback when heap permits.
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
         record_build_reduction \
-          "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
+          "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       fi
       record_build_reduction \
         "companion.capacity limited to 100 contacts for runtime RAM; ${offline_frame_count} queued frames and all Full transports retained"
       ;;
     heltec_v3_companion_radio_full)
       # Preserve 100 contacts, all 256 queue frames, Full transports and the
-      # runtime heap safety margin with resident retune code. Each RTC bank
-      # holds 32 existing CPU-only slots; the independent OTA context and
-      # workspace remain in ordinary DRAM. No frames are borrowed during OTA.
+      # runtime heap margin. Each RTC bank holds 34 existing CPU-only slots,
+      # and terminal scrollback grows on demand. OTA keeps its own workspace.
       append_platformio_build_unflags "-DMAX_CONTACTS=350"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=32"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
         "companion.capacity limited to 100 contacts for runtime RAM; 256 queued frames and all Full transports retained"
+      record_build_reduction \
+        "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     heltec_wsl3_companion_radio_full)
       # Keep all 350 contacts and 256 queue frames. Move existing CPU-only
@@ -4886,17 +4894,22 @@ apply_companion_radio_full_profile() {
       append_platformio_build_unflags "-DMAX_CONTACTS=350"
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=150"
       # Retain 256 frames normally and 128 while mOTA borrows the workspace.
-      # Each RTC bank holds 32 retained frames; the RGB565 display is intact.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DOTA_PRESERVE_UNREAD_ON_BORROW=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=32"
+      # Keep the RGB565 canvas and grow terminal scrollback on demand.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DOTA_PRESERVE_UNREAD_ON_BORROW=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
         "companion.capacity limited to 150 contacts for runtime RAM; 256 queued frames and all Full transports retained"
       record_build_reduction \
         "Companion Full: 256 offline frames normally; 128 while mOTA borrows queue storage; preserve unread on admission"
+      record_build_reduction \
+        "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     nibble_zero_connect_companion_radio_full_)
       # Keep room for TinyUSB alongside WiFi and BLE by putting existing
       # queue slots in RTC RAM and growing terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      ;;
+    nibble_screen_connect_companion_radio_full_)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       ;;
     mke_s3_companion_radio_full)
       # This non-PSRAM S3 retains the complete 256-frame queue during OTA, with
@@ -4918,20 +4931,17 @@ apply_companion_radio_full_profile() {
     meshadventurer_sx1262_companion_radio_full|\
     meshadventurer_sx1268_companion_radio_full)
       append_platformio_build_unflags "-DMAX_CONTACTS=160 -DMAX_GROUP_CHANNELS=40 -DOFFLINE_QUEUE_SIZE=128"
-      local mesh_contacts=100
-      if [[ "${env_name,,}" == meshadventurer_companion_radio_full ||
-            "${env_name,,}" == meshadventurer_m33s_companion_radio_full ]]; then
-        mesh_contacts=96
+      local mesh_contacts=96
+      local rtc_frames=4
+      if [[ "${env_name,,}" == meshadventurer_sx126[28]_companion_radio_full ]]; then
+        mesh_contacts=100
+        rtc_frames=12
       fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=${mesh_contacts} -DMAX_GROUP_CHANNELS=30 -DOFFLINE_QUEUE_SIZE=16"
-      # The universal Full BLE base already retains its notification settings
-      # in RTC slow RAM. Keep four existing queue frames and the duplicate
-      # history for 29 of the 30 channels in that bank as well.
-      if [[ "${env_name,,}" == meshadventurer_companion_radio_full ||
-            "${env_name,,}" == meshadventurer_m33s_companion_radio_full ]]; then
-        append_platformio_build_unflags "-DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=39"
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=4 -DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=29 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
-      fi
+      # The legacy targets use more of RTC SLOW for queue frames. Both
+      # layouts also retain duplicate history for 29 channels there.
+      append_platformio_build_unflags "-DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=39"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=${rtc_frames} -DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=29 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
       record_build_reduction \
         "companion.capacity limited to ${mesh_contacts} contacts, 30 channels, and 16 queued frames by measured internal DRAM"
       ;;
@@ -4965,6 +4975,8 @@ apply_companion_radio_full_profile() {
     heltec_wireless_tracker_companion_radio_full|\
     lilygo_tlora_v2_1_1_6_companion_radio_full|\
     mke_s3_companion_radio_full|\
+    meshadventurer_sx1262_companion_radio_full|\
+    meshadventurer_sx1268_companion_radio_full|\
     nibble_screen_connect_companion_radio_full_|\
     nibble_zero_connect_companion_radio_full_|\
     thinknode_m5_companion_radio_full)
@@ -5514,9 +5526,16 @@ collect_build_artifacts() {
     --stem "${OUTPUT_DIR}/${firmware_filename}" || return $?
 }
 
+is_pinned_embedded_bootloader_release() {
+  case "$1" in
+    2.4.12|2.4.13|2.4.13-preview.1) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 embedded_bootloader_artifact_target() {
   if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
-    { [ "$MESHCORE_NRF52_EMBED_BOOTLOADER" = "2.4.12" ] || [ "$MESHCORE_NRF52_EMBED_BOOTLOADER" = "2.4.13-preview.1" ]; } || return 1
+    is_pinned_embedded_bootloader_release "$MESHCORE_NRF52_EMBED_BOOTLOADER" || return 1
     echo "${1}-with-bootloader-${MESHCORE_NRF52_EMBED_BOOTLOADER}"
   else
     echo "$1"
@@ -5673,16 +5692,21 @@ run_nrf52_sensor_ota_pair() {
   local NRF52_OTA_SENSOR_PROFILE=""
   local full_status=0 reduced_status=0
 
-  echo "Required nRF52 OTA pair: ${target}; exact target identity and storage/layout retained."
-  NRF52_OTA_SENSOR_PROFILE="full"
-  FIRMWARE_FILENAME_INFIX="full-ota"
-  SKIP_DECLARED_REDUCTIONS=1
-  COMPLETE_OTA_FIRST_PASS=1
-  if build_firmware_one_profile "$target"; then
-    echo "Qualified Full sensors + LoRa OTA: ${target}."
+  if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] \
+      && [ "${MESHCORE_NRF52_EMBEDDED_REDUCED_ONLY:-}" = "$target" ]; then
+    echo "Embedded OTAFIX release profile: ${target} with Reduced sensors."
   else
-    full_status=$?
-    echo "QUALIFICATION FAILED: ${target}, Full sensors + LoRa OTA (status ${full_status})." >&2
+    echo "Required nRF52 OTA pair: ${target}; exact target identity and storage/layout retained."
+    NRF52_OTA_SENSOR_PROFILE="full"
+    FIRMWARE_FILENAME_INFIX="full-ota"
+    SKIP_DECLARED_REDUCTIONS=1
+    COMPLETE_OTA_FIRST_PASS=1
+    if build_firmware_one_profile "$target"; then
+      echo "Qualified Full sensors + LoRa OTA: ${target}."
+    else
+      full_status=$?
+      echo "QUALIFICATION FAILED: ${target}, Full sensors + LoRa OTA (status ${full_status})." >&2
+    fi
   fi
 
   NRF52_OTA_SENSOR_PROFILE="reduced"
@@ -5696,7 +5720,7 @@ run_nrf52_sensor_ota_pair() {
     echo "QUALIFICATION FAILED: ${target}, Reduced sensors + LoRa OTA (status ${reduced_status})." >&2
   fi
   if [ "$full_status" -ne 0 ] || [ "$reduced_status" -ne 0 ]; then
-    echo "INCOMPLETE nRF52 OTA PAIR: ${target}; both sensor options must qualify. A reduced-only result is not a successful release." >&2
+    echo "INCOMPLETE nRF52 OTA qualification: ${target}; all requested sensor profiles must qualify." >&2
     return 1
   fi
 }
@@ -5764,7 +5788,7 @@ build_firmware_one_profile() {
     return 1
   fi
   if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
-    if { [ "$MESHCORE_NRF52_EMBED_BOOTLOADER" != "2.4.12" ] && [ "$MESHCORE_NRF52_EMBED_BOOTLOADER" != "2.4.13-preview.1" ]; } \
+    if ! is_pinned_embedded_bootloader_release "$MESHCORE_NRF52_EMBED_BOOTLOADER" \
         || [ "$env_platform" != "NRF52_PLATFORM" ] \
         || ! { is_repeater_role_target "$env_name" || is_room_server_role_target "$env_name"; }; then
       echo "Embedded bootloader variants require an nRF52 Repeater or Room and a pinned OTAFIX release." >&2

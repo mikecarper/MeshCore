@@ -24,6 +24,8 @@ LEGACY_SHA256 = "64bfe69d56eefc2d0fe51770902aff70ea0cc06cad261d3d219e4a3c0efac8d
 BOOT_BASE, BOOT_SIZE = 0xF4000, 0xA000
 REPOSITORY = "mikecarper/Adafruit_nRF52_Bootloader_OTAFIX"
 TAG = "v0.11.0-OTAFIX" + VERSION
+STABLE_2_4_13 = "2.4.13"
+STABLE_2_4_13_MANIFEST_SHA256 = "7c4ef90598701cec20bf7c368f62582b48f21437ea1171fd4c999b46293a9029"
 PREVIEW_VERSION = "2.4.13-preview.1"
 PREVIEW_TAG = "v0.11.0-OTAFIX" + PREVIEW_VERSION
 PREVIEW_BOOT_VERSION = 0x02040D01
@@ -47,6 +49,9 @@ def _json(data):
 def catalog_settings(version):
     if version == VERSION:
         return TAG, BOOT_VERSION, MANIFEST_SHA256, "bootloader_manifest.json", False
+    if version == STABLE_2_4_13:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_13, 0x02040DFF,
+                STABLE_2_4_13_MANIFEST_SHA256, "bootloader_2_4_13_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -117,6 +122,11 @@ PREVIEW_PROFILE_IDENTITIES = {
     "meshtracker_x1": (0x28860057, "X1INT_DFU"),
     "muzi_base": (0x239A0081, "MUZIB_DFU"),
     "nano_g2_ultra": (0x42518695, "NANOG2_DFU"),
+}
+
+STABLE_2_4_13_PROFILE_IDENTITIES = {
+    **PROFILE_IDENTITIES,
+    "meshtracker_x1": (0x28860057, "X1INT_DFU"),
 }
 
 
@@ -243,7 +253,9 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
             or identity.layout_abi != 1 or identity.compat_flags != 0
             or identity.device_name != profile["deviceName"]):
         raise ValueError("candidate bootloader identity/version/vector/CRC mismatch")
-    identities = PROFILE_IDENTITIES if version == VERSION else PREVIEW_PROFILE_IDENTITIES
+    identities = {VERSION: PROFILE_IDENTITIES,
+                  STABLE_2_4_13: STABLE_2_4_13_PROFILE_IDENTITIES,
+                  PREVIEW_VERSION: PREVIEW_PROFILE_IDENTITIES}[version]
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:
         raise ValueError("candidate bootloader board/name does not match the reviewed profile")
@@ -256,11 +268,13 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
     expected_storage = {"internal": 0x0A, "qspi": 0x0E, "sd": 0x09, "adaptive": 0x0A}
     if actual_storage != expected_storage.get(profile["storage"]):
         raise ValueError("candidate OTA capability marker differs from its exact profile")
-    if version == PREVIEW_VERSION and profile["storage"] == "internal":
+    if (profile["storage"] == "internal"
+            and (version == PREVIEW_VERSION
+                 or (version == STABLE_2_4_13 and profile["id"] == "meshtracker_x1"))):
         ram = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536)
         if (sum(image[off:off + 16] == ram for off in range(0, len(image) - 15, 4)) != 1
                 or sp > 0x20030000):
-            raise ValueError("internal preview bootloader lacks its 64 KiB hybrid RAM arena")
+            raise ValueError("internal bootloader lacks its 64 KiB hybrid RAM arena")
     if profile["storage"] == "adaptive" and ml.bootloader_optional_app_storage(image) != 0x14:
         raise ValueError("adaptive candidate lacks its exact optional storage contract")
     # The pinned asset is authoritative for newly published hardware. Keep the

@@ -97,10 +97,11 @@ class StandaloneBootloaderCatalogTest(unittest.TestCase):
         self.requests.append(url)
         return io.BytesIO(self.payloads[url])
 
-    def validate_zip(self, data, profile, project_root):
+    def validate_zip(self, data, profile, project_root, version):
         # The production ZIP identity/layout parser has its own real-format suite.
         # Stub only that boundary while running the real download and HEX/UF2 checks.
         self.assertEqual(project_root, self.project)
+        self.assertEqual(version, self.manifest["version"])
         self.assertEqual(data, self.payloads[profile["files"]["zip"]["url"]])
         return self.candidates[profile["id"]], SimpleNamespace(device_name=profile["deviceName"],
             board_id=123, app_base=0x27000, softdevice_fwid=0x100)
@@ -275,8 +276,9 @@ class StandaloneBootloaderCatalogTest(unittest.TestCase):
                 (directory / asset_name).unlink()
                 (directory / asset_name).symlink_to(self.destination / asset_name)
             else:
-                path = directory / {"hash": asset_name, "inventory": package.INVENTORY_NAME,
-                    "checksums": package.CHECKSUMS_NAME, "readme": package.README_NAME,
+                inventory, checksums, readme = package.catalog_filenames(package.embedded.VERSION)
+                path = directory / {"hash": asset_name, "inventory": inventory,
+                    "checksums": checksums, "readme": readme,
                     "manifest": package.MANIFEST_NAME}[fault]
                 data = path.read_bytes()
                 path.write_bytes(bytes([data[0] ^ 1]) + data[1:])

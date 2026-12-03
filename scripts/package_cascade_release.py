@@ -779,17 +779,19 @@ def collect_local_release(directory, version, source, *, historical_bootloader_i
         if (manifest.get("nrf52_bootloader_variants") is None
                 or manifest.get("nrf52_bootloaders") is None):
             raise ValueError("local release bootloader inventories are incomplete")
-        from build_local_release import validate_embedded_bootloader_records
+        from build_local_release import release_bootloader_version, validate_embedded_bootloader_records
         from package_nrf52_bootloaders import validate_bootloader_catalog
         ordinary = [record for record in records
                     if not embedded_bootloader_variant(record["manifest"])]
         embedded = [record for record in records
                     if embedded_bootloader_variant(record["manifest"])]
         if manifest["nrf52_bootloader_variants"] != validate_embedded_bootloader_records(
-                ordinary, embedded, include_previews=not historical_bootloader_inventory):
+                ordinary, embedded, include_previews=not historical_bootloader_inventory,
+                firmware_version=version):
             raise ValueError("local release embedded bootloader inventory disagrees with qualified files")
         bootloaders = bootloader_directory
-        if manifest.get("nrf52_bootloaders") != validate_bootloader_catalog(bootloaders):
+        if manifest.get("nrf52_bootloaders") != validate_bootloader_catalog(
+                bootloaders, version=release_bootloader_version(version)):
             raise ValueError("local release standalone bootloader inventory disagrees with pinned files")
         extras.extend(sorted(path for path in bootloaders.iterdir() if path.is_file()))
     validate_local_bootloader_report(directory, manifest)

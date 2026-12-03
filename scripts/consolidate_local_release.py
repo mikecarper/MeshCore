@@ -80,7 +80,7 @@ def consolidate(base: Path, additional: Path, output: Path) -> None:
     validate_supplemental_matches(existing + preview, source)
     ordinary = [item for item in existing if not embedded_bootloader_variant(item['manifest'])]
     embedded = [item for item in existing if embedded_bootloader_variant(item['manifest'])] + preview
-    variants = validate_embedded_bootloader_records(ordinary, embedded)
+    variants = validate_embedded_bootloader_records(ordinary, embedded, firmware_version=version)
     targets = sorted(item['manifest']['artifact_target'] for item in preview)
     receipt = {'source_commit': extra, 'directory': 'source-' + extra[:8],
                'kind': 'nrf52_bootloader_preview', 'bootloader_release': PREVIEW_VERSION,

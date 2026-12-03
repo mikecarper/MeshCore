@@ -747,6 +747,74 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsupported exact board"):
                 release.embedded_bootloader_targets(sensor_pair("missing_repeater"))
 
+    def test_rak4631_unified_11803_embeds_only_the_reduced_sensor_profile(self):
+        target = "RAK_4631_repeater_unified_lora_ota"
+        ordinary = sensor_pair(target)
+        version = release.CASCADE_11803
+        self.assertEqual(release.embedded_bootloader_targets(ordinary), [target])
+        embedded = self.embedded(ordinary)
+        boot_version = release.release_bootloader_version(version)
+        catalog = release.load_bootloader_manifest(version=boot_version)
+        profile, _ = release.select_bootloader_profile(catalog, target)
+        for entry in embedded:
+            manifest = entry["manifest"]
+            sensor = release.nrf52_sensor_profile(manifest)
+            manifest["artifact_target"] = f"{target}-with-bootloader-2.4.13-{sensor}-ota"
+            manifest["embedded_bootloader"].update(
+                release="2.4.13", profile=profile["id"],
+                manifest_sha256=release.catalog_settings(boot_version)[2],
+                asset_sha256=profile["files"]["zip"]["sha256"])
+        receipt = release.validate_embedded_bootloader_records(
+            ordinary, embedded[1:], firmware_version=version)
+        self.assertEqual(receipt["release"], "2.4.13")
+        self.assertNotIn("preview_release", receipt)
+        self.assertEqual(receipt["targets"], [target])
+        self.assertEqual(receipt["firmware_count"], 1)
+        self.assertEqual(len(receipt["exclusions"]), 1)
+        exclusion = receipt["exclusions"][0]
+        self.assertEqual(exclusion["target"], target)
+        self.assertEqual(exclusion["profile"], "wiscore_rak4631_auto")
+        self.assertEqual(exclusion["status"], "standalone-only")
+        self.assertEqual(exclusion["sensor_profile"], "full")
+        self.assertIn("## Standalone bootloader", release.render_bootloader_exceptions(receipt))
+        with self.assertRaisesRegex(ValueError, "unexpected or duplicate"):
+            release.validate_embedded_bootloader_records(ordinary, embedded, firmware_version=version)
+        with self.assertRaisesRegex(ValueError, "missing embedded bootloader variants: .*reduced-ota"):
+            release.validate_embedded_bootloader_records(ordinary, [], firmware_version=version)
+        embedded[1]["manifest"]["embedded_bootloader"]["release"] = "2.4.13-preview.1"
+        with self.assertRaisesRegex(ValueError, "qualification differs"):
+            release.validate_embedded_bootloader_records(ordinary, embedded[1:], firmware_version=version)
+
+    def test_11803_selects_stable_meshtracker_and_excludes_pending_preview_boards(self):
+        target = "MeshTracker_X1_repeater_lora_ota_no_external_sensors"
+        pending = "Nano_G2_Ultra_repeater_lora_ota_no_external_sensors"
+        with mock.patch.object(release, "preview_bootloader_catalog") as preview:
+            targets, exclusions = release.embedded_bootloader_selection(
+                sensor_pair(target) + sensor_pair(pending), firmware_version=release.CASCADE_11803)
+            self.assertEqual(targets, [target])
+            self.assertEqual([(item["target"], item["status"]) for item in exclusions],
+                             [(pending, "source-pending")])
+            self.assertEqual(release.bootloader_version_for_target(target, release.CASCADE_11803), "2.4.13")
+            preview.assert_not_called()
+
+    def test_rak4631_unified_11803_passes_reduced_only_to_its_embedded_build(self):
+        target = "RAK_4631_repeater_unified_lora_ota"
+        other = "a_room_server"
+        ordinary = sensor_pair(target) + sensor_pair(other)
+        version = release.CASCADE_11803
+        key = "MESHCORE_NRF52_EMBEDDED_REDUCED_ONLY"
+        with tempfile.TemporaryDirectory() as temp, self.catalog(), \
+                mock.patch.object(release, "collect_artifacts", return_value=ordinary), \
+                mock.patch.object(release, "run_logged") as run:
+            root = Path(temp)
+            release.build_embedded_bootloader_artifacts(
+                root / "ordinary", root / "embedded", version, "deadbeef", {key: "stale"})
+        environment_by_target = {call.args[0][3]: call.args[2] for call in run.call_args_list}
+        self.assertEqual(set(environment_by_target), {target, other})
+        self.assertEqual(environment_by_target[target][key], target)
+        self.assertNotIn(key, environment_by_target[other])
+        self.assertTrue(all(call.args[0][5] == "2.4.13" for call in run.call_args_list))
+
     def test_only_unique_exact_source_hardware_catalog_exclusions_are_allowed(self):
         target = "pending_repeater"
         records = sensor_pair(target)
@@ -969,7 +1037,8 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                 path.write_bytes(stem.encode("ascii"))
                 item["files"] = [path]
             catalog = {"version": "2.4.12", "inventory_path": "inventory.json", "profile_count": 23}
-            def stage_catalog(destination, *, project_root):
+            def stage_catalog(destination, *, project_root, version):
+                self.assertEqual(version, catalog["version"])
                 destination.mkdir()
                 (destination / "inventory.json").write_text(json.dumps(catalog))
                 return catalog

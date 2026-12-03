@@ -30,9 +30,11 @@ from consolidated_profiles import omit_redundant_records
 from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       MANIFEST_SHA256 as BOOTLOADER_MANIFEST_SHA256,
+                                      STABLE_2_4_13,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
                                       PREVIEW_PROFILE_IDENTITIES,
+                                      catalog_settings,
                                       load_manifest as load_bootloader_manifest,
                                       select_profile as select_bootloader_profile)
 from nrf52_bootloader_exceptions import render_bootloader_exceptions
@@ -40,10 +42,12 @@ from nrf52_bootloader_exceptions import render_bootloader_exceptions
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VERSION = "v1.18.0.1-halo-keymind-cascade-dev"
+CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
 RADIO = {"frequency_mhz": 910.525, "bandwidth_khz": 62.5,
          "spreading_factor": 7, "coding_rate": 5}
 BOOTLOADER_ENVIRONMENT = ("MESHCORE_NRF52_EMBED_BOOTLOADER",
-                          "MESHCORE_NRF52_LEGACY_BOOTLOADER")
+                          "MESHCORE_NRF52_LEGACY_BOOTLOADER",
+                          "MESHCORE_NRF52_EMBEDDED_REDUCED_ONLY")
 
 
 def git(*args: str) -> str:
@@ -250,7 +254,14 @@ def preview_bootloader_catalog() -> dict:
     return nrf52_embedded_bootloader.load_manifest(version=BOOTLOADER_PREVIEW_VERSION)
 
 
-def bootloader_version_for_target(target: str) -> str:
+def release_bootloader_version(firmware_version: str | None) -> str:
+    return STABLE_2_4_13 if firmware_version == CASCADE_11803 else BOOTLOADER_VERSION
+
+
+def bootloader_version_for_target(target: str, firmware_version: str | None = None) -> str:
+    stable_version = release_bootloader_version(firmware_version)
+    if firmware_version == CASCADE_11803:
+        return stable_version
     parsed = target_profiles([target])[target]
     hardware = parsed.get("sourceHardware")
     catalog = preview_bootloader_catalog()
@@ -258,18 +269,20 @@ def bootloader_version_for_target(target: str) -> str:
                if hardware in profile.get("meshcoreHardware", [])]
     if len(matches) > 1:
         raise ValueError(f"{target}: ambiguous preview bootloader mapping")
-    return BOOTLOADER_PREVIEW_VERSION if matches else BOOTLOADER_VERSION
+    return BOOTLOADER_PREVIEW_VERSION if matches else stable_version
 
 
-def embedded_bootloader_selection(records: list[dict], *, include_previews: bool = True) -> tuple[list[str], list[dict]]:
-    """Exclude only exact hardware explicitly unavailable in the pinned catalog."""
+def embedded_bootloader_selection(records: list[dict], *, include_previews: bool = True,
+                                  firmware_version: str | None = None) -> tuple[list[str], list[dict]]:
+    """Select supported embedded profiles and record exact release exceptions."""
     targets = sorted({record["manifest"]["target"] for record in records
                       if record["manifest"]["platform"] == "NRF52_PLATFORM"
                       and re.search(r"_(?:repeater|room_server|room_svr)(?:_|$)",
                                     record["manifest"]["target"], re.I)})
     if not targets:
         return [], []
-    catalog = load_bootloader_manifest()
+    catalog = load_bootloader_manifest(version=release_bootloader_version(firmware_version))
+    include_previews = include_previews and firmware_version != CASCADE_11803
     parsed = target_profiles(targets)
     supported, exclusions = [], []
     for target in targets:
@@ -306,7 +319,16 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
             continue
         # The shared selector checks role and one exact normal board/storage
         # profile. An unmapped/ambiguous board is not a declared exclusion.
-        select_bootloader_profile(catalog, target)
+        profile, _ = select_bootloader_profile(catalog, target)
+        if (firmware_version == CASCADE_11803
+                and target == "RAK_4631_repeater_unified_lora_ota"):
+            exclusions.append({"target": target, "profile": profile["id"],
+                               "source_hardware": identity["sourceHardware"],
+                               "status": "standalone-only",
+                               "sensor_profile": "full",
+                               "reason": "The Full embedded image exceeds the safe flash limit. "
+                                         "Use the standalone RAK4631 Unified OTAFIX bootloader "
+                                         "with the Full application."})
         supported.append(target)
     return supported, exclusions
 
@@ -324,43 +346,55 @@ def build_embedded_bootloader_artifacts(ordinary_work: Path, work: Path,
     if any(has_embedded_bootloader_variant(record["manifest"]) for record in records):
         raise ValueError("ordinary firmware directory contains embedded bootloader variants")
     records = select_ordinary_full_records(records)
-    targets, exclusions = embedded_bootloader_selection(records)
+    targets, exclusions = embedded_bootloader_selection(records, firmware_version=version)
+    reduced_only = {item["target"] for item in exclusions if item["status"] == "standalone-only"}
     for exclusion in exclusions:
-        print(f"No embedded bootloader variant for {exclusion['target']}: "
+        sensor = " Full sensors" if exclusion.get("sensor_profile") == "full" else ""
+        print(f"No embedded bootloader variant for {exclusion['target']}{sensor}: "
               f"{exclusion['profile']} ({exclusion['status']}); {exclusion['reason']}", flush=True)
     environment = ordinary_build_environment(environment)
     environment["OUTPUT_DIR"] = str(work)
     work.mkdir(parents=True, exist_ok=True)
     for target in targets:
-        # Each invocation and its Full/Reduced pair finish before the next
+        # Each invocation and its required profiles finish before the next
         # starts. The existing wrapper owns the shared PlatformIO lock and
         # checks the exact source/recipe/package before reusing --resume data.
+        target_environment = environment.copy()
+        if target in reduced_only:
+            target_environment["MESHCORE_NRF52_EMBEDDED_REDUCED_ONLY"] = target
         run_logged([
             "bash", "build_legacy.sh", "build-firmware", target,
-            "--with-bootloader", bootloader_version_for_target(target),
+            "--with-bootloader", bootloader_version_for_target(target, version),
             "--firmware-version", version,
             "--radio-preset", "usa-cascade-fixed", "--profile", "cascade",
             "--require-ota", "--resume",
-        ], work / "build-logs" / f"embedded-{target}.log", environment)
+        ], work / "build-logs" / f"embedded-{target}.log", target_environment)
 
 
 def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[dict], *,
-                                         include_previews: bool = True) -> dict:
+                                         include_previews: bool = True,
+                                         firmware_version: str | None = None) -> dict:
     """Require every requested variant beside its unchanged ordinary package."""
-    targets, exclusions = embedded_bootloader_selection(ordinary, include_previews=include_previews)
-    catalog = load_bootloader_manifest()
+    targets, exclusions = embedded_bootloader_selection(
+        ordinary, include_previews=include_previews, firmware_version=firmware_version)
+    stable_version = release_bootloader_version(firmware_version)
+    catalog = load_bootloader_manifest(version=stable_version)
+    standalone = {(item["target"], item["sensor_profile"]) for item in exclusions
+                  if item["status"] == "standalone-only"}
     expected = {}
     for record in ordinary:
         manifest = record["manifest"]
         if manifest["target"] not in targets:
             continue
         sensor = nrf52_sensor_profile(manifest)
+        if (manifest["target"], sensor) in standalone:
+            continue
         artifact_target = manifest["artifact_target"]
         suffix = "-" + sensor + "-ota" if sensor else ""
         if suffix and not artifact_target.endswith(suffix):
             raise ValueError(f"{artifact_target}: ordinary sensor publication suffix is invalid")
         base = artifact_target[:-len(suffix)] if suffix else artifact_target
-        boot_version = bootloader_version_for_target(manifest["target"])
+        boot_version = bootloader_version_for_target(manifest["target"], firmware_version)
         variant = base + "-with-bootloader-" + boot_version + suffix
         if variant in expected:
             raise ValueError(f"{variant}: duplicate ordinary bootloader variant identity")
@@ -373,10 +407,9 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
         metadata = manifest.get("embedded_bootloader")
         if ordinary_manifest is None or artifact_target in observed:
             raise ValueError(f"{artifact_target}: unexpected or duplicate embedded bootloader variant")
-        boot_version = bootloader_version_for_target(ordinary_manifest["target"])
+        boot_version = bootloader_version_for_target(ordinary_manifest["target"], firmware_version)
         selected_catalog = preview_bootloader_catalog() if boot_version == BOOTLOADER_PREVIEW_VERSION else catalog
-        expected_sha = (BOOTLOADER_PREVIEW_MANIFEST_SHA256 if boot_version == BOOTLOADER_PREVIEW_VERSION
-                        else BOOTLOADER_MANIFEST_SHA256)
+        _, _, expected_sha, _, _ = catalog_settings(boot_version)
         profile, _ = select_bootloader_profile(selected_catalog, ordinary_manifest["target"])
         if (manifest["platform"] != "NRF52_PLATFORM"
                 or manifest["target"] != ordinary_manifest["target"]
@@ -393,10 +426,12 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
         observed.add(artifact_target)
     if observed != set(expected):
         raise ValueError("missing embedded bootloader variants: " + ", ".join(sorted(set(expected) - observed)))
-    result = {"release": BOOTLOADER_VERSION,
-              "manifest_sha256": BOOTLOADER_MANIFEST_SHA256,
+    _, _, stable_sha, _, _ = catalog_settings(stable_version)
+    result = {"release": stable_version,
+              "manifest_sha256": stable_sha,
               "targets": targets, "firmware_count": len(embedded), "exclusions": exclusions}
-    previews = [target for target in targets if bootloader_version_for_target(target) == BOOTLOADER_PREVIEW_VERSION]
+    previews = [target for target in targets
+                if bootloader_version_for_target(target, firmware_version) == BOOTLOADER_PREVIEW_VERSION]
     if previews:
         result["preview_release"] = BOOTLOADER_PREVIEW_VERSION
         result["preview_manifest_sha256"] = BOOTLOADER_PREVIEW_MANIFEST_SHA256
@@ -742,7 +777,7 @@ def stage_release(work: Path, migration_work: Path, destination: Path, version: 
                        for path in embedded_work.glob("*"))):
             embedded_records = select_ordinary_full_records(
                 collect_artifacts(embedded_work, artifact_version))
-        variants = validate_embedded_bootloader_records(records, embedded_records)
+        variants = validate_embedded_bootloader_records(records, embedded_records, firmware_version=version)
         records.extend(embedded_records)
 
     records.extend(migration_only_full_records(records, migration_work, version, source))
@@ -774,7 +809,8 @@ def stage_release(work: Path, migration_work: Path, destination: Path, version: 
         bootloaders = None
         if embedded_work is not None:
             from package_nrf52_bootloaders import stage_bootloader_catalog
-            bootloaders = stage_bootloader_catalog(staging / "nrf52-bootloaders", project_root=ROOT)
+            bootloaders = stage_bootloader_catalog(staging / "nrf52-bootloaders", project_root=ROOT,
+                                                  version=release_bootloader_version(version))
 
         migrations = staging / "esp32-partition-migration"
         migrations.mkdir()
@@ -834,13 +870,13 @@ def stage_release(work: Path, migration_work: Path, destination: Path, version: 
         bootloader_note = (
             "Normal nRF52 application images preserve the installed bootloader. Separate\n"
             "with-bootloader variants for supported Repeater/Room targets embed exact-board\n"
-            "OTAFIX and check it for installation 70 seconds after startup. Stable standalone\n"
-            "exact-board bootloaders are under nrf52-bootloaders; preview files are on GitHub.\n"
-            "do not substitute another board/storage image.\n" if bootloaders is not None else
+            f"OTAFIX {bootloaders['version']} and check it for installation 70 seconds after startup.\n"
+            "The nrf52-bootloaders directory contains the standalone assets for each exact board\n"
+            "and storage profile.\n" if bootloaders is not None else
             "nRF52 bootloader updates require the matching OTAFIX board/storage image\n"
             "before application firmware.\n")
         if exceptions_report:
-            bootloader_note += "See NRF52-BOOTLOADER-EXCEPTIONS.md for boards without a verified bootloader.\n"
+            bootloader_note += "See NRF52-BOOTLOADER-EXCEPTIONS.md for board and sensor-profile exceptions.\n"
         if variants and variants.get("preview_targets"):
             bootloader_note += (
                 f"Selected exact-board variants include OTAFIX {BOOTLOADER_PREVIEW_VERSION}.\n"
@@ -895,7 +931,7 @@ def main() -> None:
                      "pass --resume to reuse them")
     print(f"Source: {source}")
     print(f"Firmware targets: canonical matrix plus supported nRF52 Repeater/Room "
-          f"OTAFIX {BOOTLOADER_VERSION} variants; migration roles: {len(BOARDS)}; "
+          f"OTAFIX {release_bootloader_version(args.firmware_version)} variants; migration roles: {len(BOARDS)}; "
           f"migration utilities: {len(migration_bridges())}")
     print(f"Output: {destination}", flush=True)
     print(f"Build workers: {args.workers}; compiler jobs per worker: {args.pio_jobs}", flush=True)
