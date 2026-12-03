@@ -353,7 +353,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                           encoding='ascii')
         base = ['-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1',
                 '-DCONFIG_IDF_TARGET_ESP32S3=1']
-        for slow, cardputer, succeeds in ((36, True, True), (37, True, False), (36, False, False)):
+        for slow, cardputer, succeeds in ((37, True, True), (38, True, False), (37, False, False)):
             with self.subTest(slow=slow, cardputer=cardputer):
                 result = subprocess.run(self.compiler + ['-std=c++11', '-fsyntax-only', *base,
                     '-DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=' + str(slow),
