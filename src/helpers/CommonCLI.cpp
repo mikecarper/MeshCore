@@ -13,6 +13,7 @@
 #include "CarrierTools.h"
 #include "PacketFileLoggingConfig.h"
 #include "CommonCLI.h"
+#include "ReadOnlyPasswordPrefs.h"
 #include "UsbDataLock.h"
 #include "AGCMaintenanceCLI.h"
 #include "AGCSettings.h"
@@ -1185,6 +1186,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   _prefs->usb_debug_enabled = 0;
   _prefs->usb_logging_always = 0;
   _prefs->trace_when_repeat_off = 0;
+  memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
   _prefs->discovery_responses = mesh::discovery::DEFAULT_RESPONSES;
   _prefs->radio2_flood_advert_disabled = 0;
@@ -1526,6 +1528,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
   _prefs->usb_debug_enabled = 0;
   _prefs->usb_logging_always = 0;
   _prefs->trace_when_repeat_off = 0;
+  memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
   _prefs->discovery_responses = mesh::discovery::DEFAULT_RESPONSES;
   _prefs->radio2_flood_advert_disabled = 0;
@@ -2243,7 +2246,8 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     // images have no record and retain both replies enabled.
     size_t next_record;
     _prefs->discovery_responses = mesh::discovery::readPrefs(file, &next_record);
-    mesh::UnscopedFloodLimits::read(file, next_record, _prefs->unscoped_limits);
+    next_record = mesh::UnscopedFloodLimits::read(file, next_record, _prefs->unscoped_limits);
+    mesh::ReadOnlyPasswordPrefs::read(file, next_record, _prefs->ro_password);
     // Read the footer independently of optional legacy UART tails/profile.
 #if defined(RAK_4631)
     _prefs->peripherals_shared = mesh::peripherals::readCommonMode(file);
@@ -2427,6 +2431,10 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
   uint8_t flood_limits[mesh::UnscopedFloodLimits::RecordSize];
   if (mesh::UnscopedFloodLimits::encode(prefs->unscoped_limits, flood_limits)) {
     WRITE_COMMON_PREFS_BYTES(flood_limits, sizeof(flood_limits));
+  }
+  uint8_t read_only_password[mesh::ReadOnlyPasswordPrefs::RecordSize];
+  if (mesh::ReadOnlyPasswordPrefs::encode(prefs->ro_password, read_only_password)) {
+    WRITE_COMMON_PREFS_BYTES(read_only_password, sizeof(read_only_password));
   }
 #if defined(RAK_4631)
   uint8_t peripheral_footer[mesh::peripherals::FooterSize];
@@ -2691,6 +2699,10 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     uint8_t flood_limits[mesh::UnscopedFloodLimits::RecordSize];
     if (mesh::UnscopedFloodLimits::encode(_prefs->unscoped_limits, flood_limits)) {
       file.write(flood_limits, sizeof(flood_limits));
+    }
+    uint8_t read_only_password[mesh::ReadOnlyPasswordPrefs::RecordSize];
+    if (mesh::ReadOnlyPasswordPrefs::encode(_prefs->ro_password, read_only_password)) {
+      file.write(read_only_password, sizeof(read_only_password));
     }
 #if defined(RAK_4631)
     uint8_t peripheral_footer[mesh::peripherals::FooterSize];
@@ -4383,6 +4395,13 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       }
     } else if (memcmp(command, "password ", 9) == 0) {
       // change admin password
+      char candidate[sizeof(_prefs->password)];
+      StrHelper::strncpy(candidate, &command[9], sizeof(candidate));
+      if (candidate[0] && (strcmp(candidate, _prefs->guest_password) == 0
+          || strcmp(candidate, _prefs->ro_password) == 0)) {
+        strcpy(reply, "Err - use distinct admin, guest and read-only passwords");
+        return;
+      }
 #ifdef ESP_PLATFORM
       if (!mesh::esp32::managementPassword::validPassword(&command[9])) {
         mesh::cli::formatError(reply, 160, "password must be 1-15 bytes, no line breaks; use 8-15 ASCII for setup WiFi");
@@ -5401,11 +5420,38 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       strcpy(reply, "OK");
     }
   } else if (memcmp(config, "guest.password ", 15) == 0) {
+    char candidate[sizeof(_prefs->guest_password)];
+    StrHelper::strncpy(candidate, &config[15], sizeof(candidate));
+    if (candidate[0] && (strcmp(candidate, _prefs->password) == 0
+        || strcmp(candidate, _prefs->ro_password) == 0)) {
+      strcpy(reply, "Err - use distinct admin, guest and read-only passwords");
+      return;
+    }
     char previous[sizeof(_prefs->guest_password)];
     memcpy(previous, _prefs->guest_password, sizeof(previous));
-    StrHelper::strncpy(_prefs->guest_password, &config[15], sizeof(_prefs->guest_password));
+    strcpy(_prefs->guest_password, candidate);
     if (!trySavePrefs()) {
       memcpy(_prefs->guest_password, previous, sizeof(previous));
+      mesh::cli::formatError(reply, 160, "save unconfirmed; reboot may differ");
+      return;
+    }
+    strcpy(reply, "OK");
+  } else if (strncmp(config, "ro.password", 11) == 0 && (config[11] == 0 || config[11] == ' ')) {
+    const char* candidate = config[11] ? config + 12 : "";
+    if (!mesh::ReadOnlyPasswordPrefs::valid(candidate)) {
+      strcpy(reply, "Err - read-only password must be at most 15 bytes, no line breaks");
+      return;
+    }
+    if (*candidate && (strcmp(candidate, _prefs->password) == 0
+        || strcmp(candidate, _prefs->guest_password) == 0)) {
+      strcpy(reply, "Err - use distinct admin, guest and read-only passwords");
+      return;
+    }
+    char previous[sizeof(_prefs->ro_password)];
+    memcpy(previous, _prefs->ro_password, sizeof(previous));
+    strcpy(_prefs->ro_password, candidate);
+    if (!trySavePrefs()) {
+      memcpy(_prefs->ro_password, previous, sizeof(previous));
       mesh::cli::formatError(reply, 160, "save unconfirmed; reboot may differ");
       return;
     }
@@ -6779,6 +6825,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     sprintf(reply, "> %lu", (unsigned long)timing.localAdvertMinutes((uint32_t)_prefs->advert_interval * 2));
   } else if (configKeyEquals(config, "guest.password")) {
     sprintf(reply, "> %s", _prefs->guest_password);
+  } else if (configKeyEquals(config, "ro.password")) {
+    sprintf(reply, "> %s", _prefs->ro_password);
   } else if (sender_timestamp == 0 && configKeyEquals(config, "prv.key")) {  // local connections only
     uint8_t prv_key[PRV_KEY_SIZE];
     int len = _callbacks->getSelfId().writeTo(prv_key, PRV_KEY_SIZE);

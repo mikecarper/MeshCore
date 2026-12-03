@@ -53,15 +53,16 @@ struct UnscopedFloodLimits {
   }
 
   template <class File>
-  static void read(File& file, size_t offset, Slots& slots) {
+  static size_t read(File& file, size_t offset, Slots& slots) {
     memset(slots, 0, sizeof(slots));
     uint8_t record[RecordSize];
     if (file.size() < offset + RecordSize || !file.seek(offset)
         || file.read(record, RecordSize) != RecordSize || memcmp(record, "UFL\1", 4)
         || discovery::checksum(record, RecordSize - 2) !=
-            uint16_t(record[RecordSize - 2] << 8 | record[RecordSize - 1])) return;
-    for (unsigned i = 0; i < Count; ++i) if (record[4 + i] > 65) return;
+            uint16_t(record[RecordSize - 2] << 8 | record[RecordSize - 1])) return offset;
+    for (unsigned i = 0; i < Count; ++i) if (record[4 + i] > 65) return offset;
     memcpy(slots, record + 4, Count);
+    return offset + RecordSize;
   }
 };
 

@@ -38,6 +38,7 @@ struct ClientInfo {
   uint8_t observed_path_len;       // reciprocal login PATH (transient)
   uint8_t observed_path[MAX_PATH_SIZE];
   bool observed_path_pending;
+  bool shared_login;               // password-granted guest/read-only session, RAM only
   uint32_t observed_path_expiry;
   uint8_t shared_secret[PUB_KEY_SIZE];
   uint32_t last_timestamp;   // by THEIR clock (exact live floor; reserved ceiling after load)
@@ -152,7 +153,7 @@ public:
                                   ClientLoginReplayClampResult& result);
 
   ClientInfo* getClient(const uint8_t* pubkey, int key_len);
-  ClientInfo* putClient(const mesh::Identity& id, uint8_t init_perms);  // returns NULL if table is full and all entries are admins
+  ClientInfo* putClient(const mesh::Identity& id, uint8_t init_perms, bool shared_login=false);  // returns NULL if table is full and all entries are admins (or saved, if shared_login)
   bool applyPermissions(const mesh::LocalIdentity& self_id, const uint8_t* pubkey, int key_len, uint8_t perms);
 
   int getNumClients() const { return num_clients; }

@@ -77,6 +77,7 @@ mesh::FloodAdvertLimiter::Entry* repeaterRtcAdvertSlowBank() {
 #endif
 #include <helpers/ClientACLCLI.h>
 #include <helpers/GuestCLI.h>
+#include <helpers/ReadOnlyTelemetryQuery.h>
 #include <helpers/ClientACLResponse.h>
 #include <helpers/ClockSyncUtils.h>
 #include <helpers/ClientLoginPersistence.h>
@@ -671,8 +672,10 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
   // Only explicitly authorized roles may reconnect without a password.
   // A cached guest identity must still pass the current guest-login policy.
   ClientInfo* client = !admin_password && existing_client != NULL
+          && !existing_client->shared_login
           && (existing_client->permissions & PERM_ACL_ROLE_MASK) != PERM_ACL_GUEST
       ? existing_client : NULL;
+  const bool shared_login = !admin_password && client == NULL;
   uint8_t perms;
   if (client != NULL) {
     // A preauthorized ACL identity is authenticated by the anonymous packet's
@@ -686,6 +689,8 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
     }
     if (admin_password) { // valid admin password bypasses ACL (allows upgrade)
       perms = PERM_ACL_ADMIN;
+    } else if (_prefs.ro_password[0] && strcmp((const char*)data, _prefs.ro_password) == 0) {
+      perms = PERM_ACL_READ_ONLY;
     } else if (guest_login.enabled()
         && strcmp((char *)data, _prefs.guest_password) == 0) {
       perms = PERM_ACL_GUEST;
@@ -711,7 +716,7 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
   }
 
   if (client == NULL) {
-    client = acl.putClient(sender, 0);  // add to contacts (if not already known)
+    client = acl.putClient(sender, 0, shared_login);
     if (client == NULL) {
       MESH_DEBUG_PRINTLN("Login rejected: ACL is full of protected contacts");
       login_history.record(sender.pub_key, attempt_time, LoginResult::ACLUnavailable);
@@ -722,6 +727,8 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
   MESH_DEBUG_PRINTLN("Login success!");
   login_history.record(sender.pub_key, attempt_time, LoginResult::Accepted);
   const uint8_t previous_permissions = client->permissions;
+  const bool previously_shared = client->shared_login;
+  client->shared_login = shared_login;
   const bool reset_out_path = is_flood
       && client->out_path_len != OUT_PATH_FORCE_FLOOD;
   const bool persisted_changed = mesh::applySuccessfulClientLogin(
@@ -737,7 +744,7 @@ uint8_t MyMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secr
           client_existed, previous_permissions, client->permissions,
           PERM_ACL_ROLE_MASK, PERM_ACL_GUEST,
           persisted_changed);
-  if (persistence_needed) {
+  if (!shared_login && (previously_shared || persistence_needed)) {
     // Keep writes bounded: replay/activity timestamps are transient, so an
     // unchanged preauthorized/admin login does not rewrite the complete ACL.
     mesh::scheduleLazyPersistenceMutation(
@@ -3177,7 +3184,8 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
       MESH_DEBUG_PRINTLN("onPeerDataRecv: possible replay attack detected");
     }
   } else if (type == PAYLOAD_TYPE_TXT_MSG && len > 5
-      && (client->isAdmin() || client->isRegionMgr() || client->isFilterMgr())) { // a CLI command
+      && (client->isAdmin() || client->isRegionMgr() || client->isFilterMgr()
+          || (client->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY)) { // a CLI command
     uint32_t sender_timestamp;
     memcpy(&sender_timestamp, data, 4); // timestamp (by sender's RTC clock - which could be wrong)
     uint8_t flags = (data[4] >> 2);        // message attempt number, and other flags
@@ -3189,6 +3197,9 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
       data[len] = 0; // need to make a C string again, with null terminator
 
       char *command = (char *)&data[5];
+      // Check the current role before acknowledging or replaying a cached CLI reply.
+      if ((client->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY
+          && !mesh::cli::isReadOnlyTelemetryQuery(command)) return;
       size_t command_len = strlen(command);
       mesh::ReplayResetRequest replay_request;
       const bool replay_command = mesh::parseReplayResetCommand(command, replay_request)
@@ -3472,7 +3483,9 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
     return;
   }
   ClientInfo* client = acl.getClientByIdx(client_index);
-  if (!(client->isAdmin() || client->isRegionMgr() || client->isFilterMgr())) {
+  const bool telemetry_query = (client->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY
+      && mesh::cli::isReadOnlyTelemetryQuery(deferred_cli_command.command);
+  if (!(client->isAdmin() || client->isRegionMgr() || client->isFilterMgr() || telemetry_query)) {
     clearDeferredCliCommand();
     return;
   }
@@ -12746,6 +12759,12 @@ bool MyMesh::handleReplayResetCommand(ClientInfo* sender, const char* command,
 void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *command,
                            char *reply, int gpio_client_index,
                            uint8_t gpio_path_hash_size, bool usb_origin) {
+  const bool read_only = sender != NULL
+      && (sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY;
+  if (read_only && !mesh::cli::isReadOnlyTelemetryQuery(command)) {
+    strcpy(reply, "Err - not permitted");
+    return;
+  }
   _wireless_usb_command = usb_origin;
 #if MESH_ENABLE_DIRECT_OTA_ADMIN
   if (mesh::DirectOtaAdminClient::isCommand(command)) {
@@ -12890,15 +12909,15 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
 #endif
 
 #if MESH_ENABLE_TELEMETRY_HISTORY
+  const bool can_query_telemetry = read_only || sender == NULL || sender->isAdmin();
   if (mesh::telemetry_daily_cli::handle(command, telemetry_history, reply,
-          prefixed_reply ? 157 : 160, !prefixed_reply,
-          sender == NULL || sender->isAdmin())) return;
+          prefixed_reply ? 157 : 160, !prefixed_reply, can_query_telemetry)) return;
   const char* noise_commands[] = {"get telemetry.noise", "get telemetry.noise2"};
   for (uint8_t profile = 0; profile < 2; ++profile) {
     const size_t length = strlen(noise_commands[profile]);
     if (strncmp(command, noise_commands[profile], length) == 0
         && (command[length] == 0 || command[length] == ' ')) {
-      if (sender != NULL && !sender->isAdmin()) strcpy(reply, "Err - not permitted");
+      if (!can_query_telemetry) strcpy(reply, "Err - not permitted");
       else noise_floor_history.formatPageReply(profile, command + length, reply,
                                                 prefixed_reply ? 157 : 160, !prefixed_reply);
       return;
@@ -12922,7 +12941,8 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   static const char telemetry_tx_send_now_command[] = "send telemetry.tx now";
 
   if (handleTelemetryHistoryTxTypesCommand(command, reply,
-          sender == NULL || sender->isAdmin())) return;
+          sender == NULL || sender->isAdmin()
+          || (read_only && strncmp(command, "get ", 4) == 0))) return;
 
   if (strcmp(command, telemetry_tx_send_now_command) == 0) {
     if (sender != NULL && !sender->isAdmin()) {
@@ -12981,7 +13001,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   }
 
   if (strcmp(command, telemetry_tx_get_command) == 0) {
-    if (sender != NULL && !sender->isAdmin()) {
+    if (!can_query_telemetry) {
       strcpy(reply, "Err - not permitted");
     } else {
       formatTelemetryHistoryTxStatus(reply, prefixed_reply ? 157 : 160);
@@ -13167,7 +13187,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
               sizeof(telemetry_i2c_volt_command) - 1U) == 0
       && (command[sizeof(telemetry_i2c_volt_command) - 1U] == 0
           || command[sizeof(telemetry_i2c_volt_command) - 1U] == ' ')) {
-    if (sender != NULL && !sender->isAdmin()) {
+    if (!can_query_telemetry) {
       strcpy(reply, "Err - not permitted");
     } else {
       external_voltage_history.formatPageReply(
@@ -13199,7 +13219,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   }
 
   if (telemetry_args != NULL) {
-    if (sender != NULL && !sender->isAdmin()) {
+    if (!can_query_telemetry) {
       strcpy(reply, "Err - not permitted");
     } else {
       telemetry_history.formatPageReply(telemetry_series, telemetry_args,
@@ -13208,6 +13228,15 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     return;
   }
 #endif
+
+  if (read_only) {
+    if (strcmp(command, "get telemetry.access") == 0) {
+      _cli.handleCommand(sender_timestamp, command, reply);
+    } else {
+      strcpy(reply, "Err - telemetry query unavailable");
+    }
+    return;
+  }
 
 #if defined(PORTABLE_MQTT_OBSERVER)
   // Legacy PORTABLE_MQTT_OBSERVER builds kept neighbor refresh ahead of their

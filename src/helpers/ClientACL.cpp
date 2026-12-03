@@ -250,7 +250,7 @@ static bool verifyContactsFile(
   bool matches = true;
   for (int i = 0; matches && i < num_clients; i++) {
     ClientInfo* c = &clients[i];
-    if (!mesh::clientRoleIsPersisted(
+    if (c->shared_login || !mesh::clientRoleIsPersisted(
             c->permissions, PERM_ACL_ROLE_MASK, PERM_ACL_GUEST)
         || (filter && !filter(c))) continue;
     uint8_t prior_path_len = OUT_PATH_UNKNOWN;
@@ -878,7 +878,7 @@ bool ClientACL::save(FILESYSTEM* fs, bool (*filter)(ClientInfo*)) {
 #endif
   for (int i = 0; success && i < num_clients; i++) {
     auto c = &clients[i];
-    if (!mesh::clientRoleIsPersisted(
+    if (c->shared_login || !mesh::clientRoleIsPersisted(
             c->permissions, PERM_ACL_ROLE_MASK, PERM_ACL_GUEST)
         || (filter && !filter(c))) continue; // skip guests/deleted entries or filtered clients
 
@@ -994,12 +994,15 @@ ClientInfo* ClientACL::getClient(const uint8_t* pubkey, int key_len) {
   return NULL;  // not found
 }
 
-ClientInfo* ClientACL::putClient(const mesh::Identity& id, uint8_t init_perms) {
+ClientInfo* ClientACL::putClient(const mesh::Identity& id, uint8_t init_perms,
+                                 bool shared_login) {
   if (!acl_load_complete) return NULL;
   uint32_t min_time = 0xFFFFFFFF;
   ClientInfo* oldest = NULL;
   for (int i = 0; i < num_clients; i++) {
     if (id.matches(clients[i].id)) return &clients[i];  // already known
+    if (shared_login && (clients[i].permissions_are_explicit
+        || (!clients[i].shared_login && clients[i].permissions != 0))) continue;
     if (!clients[i].isProtectedManager()
         && !(protect_explicit_permissions && clients[i].permissions_are_explicit)
         && clients[i].last_activity < min_time) {
@@ -1017,6 +1020,7 @@ ClientInfo* ClientACL::putClient(const mesh::Identity& id, uint8_t init_perms) {
   }
   memset(c, 0, sizeof(*c));
   c->permissions = init_perms;
+  c->shared_login = shared_login;
   c->id = id;
   c->out_path_len = OUT_PATH_UNKNOWN;
   c->out_path_is_persistable = true;
@@ -1048,6 +1052,7 @@ bool ClientACL::applyPermissions(const mesh::LocalIdentity& self_id, const uint8
 
     c->permissions = perms;  // update their permissions
     c->permissions_are_explicit = true;
+    c->shared_login = false;
     self_id.calcSharedSecret(c->shared_secret, pubkey);
   }
   return true;

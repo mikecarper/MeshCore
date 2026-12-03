@@ -218,13 +218,10 @@ static uint8_t getTelemetryPermissions(uint8_t acl_perms, uint8_t telemetry_acce
 }
 
 bool SensorMesh::hasLocationTelemetryClient() {
-  if (_prefs.telemetry_access == TELEMETRY_ACCESS_ALL) {
-    return acl.getNumClients() > 0;
-  }
-
   for (int i = 0; i < acl.getNumClients(); i++) {
     ClientInfo* c = acl.getClientByIdx(i);
-    if ((c->permissions & PERM_ACL_ROLE_MASK) >= PERM_ACL_READ_ONLY) {
+    if (!c->shared_login && (_prefs.telemetry_access == TELEMETRY_ACCESS_ALL
+        || (c->permissions & PERM_ACL_ROLE_MASK) >= PERM_ACL_READ_ONLY)) {
       return true;
     }
   }
@@ -248,7 +245,12 @@ uint8_t SensorMesh::handleRequest(ClientInfo* from, uint32_t sender_timestamp,
 
   if (req_type == REQ_TYPE_GET_TELEMETRY_DATA && payload_len >= 1) {
     uint8_t perm_mask = ~(payload[0]);    // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
-    uint8_t telemetry_permissions = getTelemetryPermissions(perms, _prefs.telemetry_access) & perm_mask;
+    uint8_t telemetry_permissions = getTelemetryPermissions(perms, _prefs.telemetry_access);
+    if (from->shared_login) {
+      telemetry_permissions = (perms & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST
+          ? TELEM_PERM_BASE : telemetry_permissions & ~TELEM_PERM_LOCATION;
+    }
+    telemetry_permissions &= perm_mask;
 
     telemetry.reset();
     if (telemetry_permissions & TELEM_PERM_BASE) {
@@ -593,23 +595,27 @@ void SensorMesh::onDefaultRegionChanged(const RegionEntry* r) {
 uint8_t SensorMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* secret, uint32_t sender_timestamp, const uint8_t* data, bool is_flood) {
   ClientInfo* existing_client = acl.getClient(sender.pub_key, PUB_KEY_SIZE);
   ClientInfo* client = existing_client;
+  const char* password = (const char*)data;
+  const bool admin_password = *password && strcmp(password, _prefs.password) == 0;
+  const bool stored_role = client && !client->shared_login
+      && (client->permissions != 0 || client->permissions_are_explicit);
+  bool shared_login = false;
   uint8_t role_permissions;
-  if (data[0] == 0) {   // blank password, just check if sender is in ACL
-    if (client == NULL) {
-    #if MESH_DEBUG
-      MESH_DEBUG_PRINTLN("Login, sender not in ACL");
-    #endif
-      return 0;
-    }
+  if (admin_password) {
+    role_permissions = PERM_ACL_ADMIN;
+  } else if (*password == 0) {
+    if (!stored_role) return 0;
     role_permissions = client->permissions & PERM_ACL_ROLE_MASK;
   } else {
-    if (strcmp((char *) data, _prefs.password) != 0) {  // check for valid admin password
-    #if MESH_DEBUG
-      MESH_DEBUG_PRINTLN("Invalid password: %s", &data[0]);
-    #endif
+    if (_prefs.ro_password[0] && strcmp(password, _prefs.ro_password) == 0) {
+      role_permissions = PERM_ACL_READ_ONLY;
+    } else if (_prefs.guest_password[0] && strcmp(password, _prefs.guest_password) == 0) {
+      role_permissions = PERM_ACL_GUEST;
+    } else {
       return 0;
     }
-    role_permissions = PERM_ACL_ADMIN;
+    shared_login = !stored_role;
+    if (stored_role) role_permissions = client->permissions & PERM_ACL_ROLE_MASK;
   }
 
   const bool client_existed = existing_client != NULL;
@@ -624,8 +630,7 @@ uint8_t SensorMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* 
   }
 
   if (client == NULL) {
-    client = acl.putClient(
-        sender, PERM_RECV_ALERTS_HI | PERM_RECV_ALERTS_LO);
+    client = acl.putClient(sender, 0, shared_login);
     if (client == NULL) {
       MESH_DEBUG_PRINTLN("Login rejected: ACL is full of protected contacts");
       return 0;
@@ -635,15 +640,21 @@ uint8_t SensorMesh::handleLoginReq(const mesh::Identity& sender, const uint8_t* 
 
   MESH_DEBUG_PRINTLN("Login success!");
   const uint8_t previous_permissions = client->permissions;
+  const bool previously_shared = client->shared_login;
+  client->shared_login = shared_login;
+  if (admin_password && !stored_role) {
+    client->permissions |= PERM_RECV_ALERTS_HI | PERM_RECV_ALERTS_LO;
+  }
   const bool reset_out_path = is_flood
       && client->out_path_len != OUT_PATH_FORCE_FLOOD;
   const bool persisted_changed = mesh::applySuccessfulClientLogin(
       *client, client_existed, role_permissions, PERM_ACL_ROLE_MASK,
       secret, sender_timestamp, getRTCClock()->getCurrentTime(),
       reset_out_path, OUT_PATH_UNKNOWN);
-  if (mesh::successfulClientLoginNeedsPersistence(
-          client_existed, previous_permissions, client->permissions,
-          PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, persisted_changed)) {
+  const bool persistence_needed = mesh::successfulClientLoginNeedsPersistence(
+      client_existed, previous_permissions, client->permissions,
+      PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, persisted_changed);
+  if (!shared_login && (previously_shared || persistence_needed)) {
     mesh::scheduleLazyPersistenceMutation(
         dirty_contacts_expiry, contacts_save_failures,
         futureMillis(LAZY_CONTACTS_WRITE_DELAY));

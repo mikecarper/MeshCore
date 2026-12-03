@@ -84,7 +84,7 @@ struct ClientACL {
   int getNumClients() const { return num_clients; }
   ClientInfo* getClientByIdx(int i) { return &clients[i]; }
   const ClientInfo* getClientByIdx(int i) const { return &clients[i]; }
-  ClientInfo* putClient(const mesh::Identity& id, uint8_t permissions) {
+  ClientInfo* putClient(const mesh::Identity& id, uint8_t permissions, bool shared_login = false) {
     ++allocations;
     if (auto* old = getClient(id.pub_key, PUB_KEY_SIZE)) return old;
     if (!allocate_ok || num_clients == MAX_CLIENTS) return nullptr;
@@ -92,6 +92,7 @@ struct ClientACL {
     *client = ClientInfo{};
     client->id = id;
     client->permissions = permissions;
+    client->shared_login = shared_login;
     client->out_path_len = OUT_PATH_UNKNOWN;
     client->alt_path_len = OUT_PATH_UNKNOWN;
     client->observed_path_len = OUT_PATH_UNKNOWN;
@@ -125,6 +126,7 @@ struct MyMesh {
   struct Prefs {
     char password[16] = "admin";
     char guest_password[16] = "";
+    char ro_password[16] = "";
     uint8_t discovery_responses = 3;
   } _prefs;
   unsigned long dirty_contacts_expiry = 0;
@@ -278,6 +280,24 @@ static void defaultsAndPasswords() {
   assert(login(blank_admin, 1, "") == 0);
   command(blank_admin, "set guest on", "OK - guest on");
   assert(login(blank_admin, 1, "") == 13 && blank_admin.reply_data[7] == PERM_ACL_GUEST);
+}
+static void readOnlyPassword() {
+  MyMesh mesh;
+  assert(login(mesh, 1, "reader", 100) == 0);
+  strcpy(mesh._prefs.ro_password, "reader");
+  assert(login(mesh, 1, "reader", 101) == 13);
+  ClientInfo* reader = mesh.acl.getClientByIdx(0);
+  assert(reader->shared_login && reader->permissions == PERM_ACL_READ_ONLY);
+  assert(mesh.reply_data[6] == 0 && mesh.reply_data[7] == PERM_ACL_READ_ONLY);
+  assert(mesh.dirty_contacts_expiry == 0);
+  assert(login(mesh, 1, "", 102) == 0);
+  assert(login(mesh, 1, "reader", 101) == 0);
+  strcpy(mesh._prefs.ro_password, "replacement");
+  assert(login(mesh, 1, "reader", 103) == 0);
+  assert(login(mesh, 1, "replacement", 103) == 13);
+  assert(mesh.dirty_contacts_expiry == 0);
+  assert(login(mesh, 1, "admin", 104) == 13);
+  assert(reader->isAdmin() && !reader->shared_login && mesh.dirty_contacts_expiry != 0);
 }
 static void assignedRoles() {
   for (unsigned permissions = 0; permissions < 256; ++permissions) {
@@ -581,6 +601,7 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   if (!strcmp(argv[1], "passwords")) defaultsAndPasswords();
   else if (!strcmp(argv[1], "roles")) assignedRoles();
+  else if (!strcmp(argv[1], "read-only")) readOnlyPassword();
   else if (!strcmp(argv[1], "revoke")) revocationAndFailures();
   else if (!strcmp(argv[1], "commands")) commandPermissions();
   else if (!strcmp(argv[1], "receive")) receiveAdmission();
@@ -687,6 +708,9 @@ class RepeaterGuestAccessTests(unittest.TestCase):
 
     def test_default_password_change_and_reboot(self):
         self.scenario("passwords")
+
+    def test_shared_read_only_password_does_not_create_a_saved_role(self):
+        self.scenario("read-only")
 
     def test_assigned_roles_and_admin_upgrade(self):
         self.scenario("roles")

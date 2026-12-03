@@ -128,7 +128,7 @@ struct ACL {
     }
     return true;
   }
-  ClientInfo* putClient(const mesh::Identity& id, uint8_t permissions);
+  ClientInfo* putClient(const mesh::Identity& id, uint8_t permissions, bool shared_login = false);
   bool applyPermissions(const mesh::LocalIdentity& self, const uint8_t* key, int length, uint8_t permissions);
 };
 struct Clock {

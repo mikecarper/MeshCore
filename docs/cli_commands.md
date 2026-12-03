@@ -1007,8 +1007,10 @@ set data.tx region <auto|default|none|name>
   shared route for manual test sends.
 - `type`: `temp`, `volt`, `volt.i2c`, `noise`, or `noise2`, as listed below.
 
-Local serial and remote administrator CLI sessions can read the history on
-both roles. Collection uses the MCU temperature, battery voltage, external I2C
+Local serial and remote administrators can read history on both roles.
+On repeaters, remote read-only users can also run the `get telemetry.*`
+queries listed above. Changes to retention or transmission settings and manual
+sends require an administrator. Collection uses the MCU temperature, battery voltage, external I2C
 voltage monitors, and an already-valid onboard GPS fix. It does not wake GPS,
 so an off, sleeping, or unfixed GPS produces a missing location sample without
 changing its power-saving schedule.
@@ -3638,6 +3640,27 @@ set guest.password <password>
 Repeater guest logins must also be enabled with `set guest on`. Changing this
 password takes effect immediately; use `set guest off` to remove existing guest
 sessions. Setting the password to `off` makes it the literal password `off`.
+
+---
+
+#### View or change this node's read-only password
+**Usage:**
+- `get ro.password`
+- `set ro.password <password>`
+- `set ro.password` (clears it)
+
+**Parameters:**
+- `password`: Read-only password, must differ from the admin and guest passwords
+
+**Default:** `<blank>` (read-only logins disabled)
+
+Repeaters and sensors accept this password. Password-granted sessions expire
+at reboot and do not evict saved ACL entries. On a repeater, a read-only
+session can use the existing `get telemetry.*` commands. On a sensor, this
+login can query non-location readings and subscribe to changes in supported
+readings. Sensor location remains restricted.
+
+**Note:** On a sensor, a blank guest password disables guest logins.
 
 ---
 
