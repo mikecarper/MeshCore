@@ -62,7 +62,11 @@ class RakCombinedBuildConfigTest(unittest.TestCase):
                 flags = overlay["build_flags"]
                 self.assertIn("-DMOTA_TARGET_ID=0x05f5ffae", flags)
                 self.assertIn("-D MAX_NEIGHBOURS=50", flags)
-                self.assertNotIn("FLOOD_PACKET_FILTER_SLOTS", flags)
+                reduced = name.endswith("reduced")
+                if reduced:
+                    self.assertNotIn("FLOOD_PACKET_FILTER_SLOTS", flags)
+                else:
+                    self.assertIn("-DFLOOD_PACKET_FILTER_SLOTS=59", flags)
                 self.assertIn("-Ofast", overlay["build_unflags"])
                 self.assertEqual([flag for flag in shlex.split(flags)
                                   if re.fullmatch(r"-O(?:[0-3sgz]|fast)", flag)], [],
@@ -76,7 +80,6 @@ class RakCombinedBuildConfigTest(unittest.TestCase):
                 self.assertEqual("lib_deps" in overlay, combined)
                 if combined:
                     self.assertIn(generator.ETHERNET_LIBRARY, overlay["lib_deps"])
-                reduced = name.endswith("reduced")
                 self.assertEqual("-UENV_INCLUDE_BME680_BSEC" in flags, reduced)
                 if reduced:
                     self.assertIn("-DENV_INCLUDE_INA219=1", flags)

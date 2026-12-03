@@ -6,6 +6,7 @@ import re
 
 
 DISPLAY_NAMES = {
+    "heltec_meshpocket_v2": "Heltec MeshPocket V2",
     "Heltec_mesh_solar": "Heltec Mesh Solar",
     "Heltec_tower_v2": "Heltec MeshTower V2",
     "LilyGo_T-Echo_Card": "LilyGo T-Echo Card",

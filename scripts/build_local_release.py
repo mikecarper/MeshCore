@@ -283,6 +283,15 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
         return [], []
     catalog = load_bootloader_manifest(version=release_bootloader_version(firmware_version))
     include_previews = include_previews and firmware_version != CASCADE_11803
+    unavailable_profiles = catalog.get("unavailableProfiles", [])
+    if firmware_version == CASCADE_11803:
+        # This firmware target is newer than the pinned bootloader catalog.
+        unavailable_profiles = [*unavailable_profiles, {
+            "id": "heltec_mesh_pocket_v2",
+            "meshcoreHardware": ["heltec_meshpocket_v2"],
+            "qualification": {"status": "source-pending"},
+            "reason": "OTAFIX 2.4.13 has no exact published bootloader for Heltec MeshPocket V2.",
+        }]
     parsed = target_profiles(targets)
     supported, exclusions = [], []
     for target in targets:
@@ -291,7 +300,7 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
                 or not isinstance(identity.get("sourceHardware"), str)
                 or not identity["sourceHardware"] or not isinstance(identity.get("hardware"), str)):
             raise ValueError(f"{target}: invalid embedded bootloader hardware/role metadata")
-        unavailable = [profile for profile in catalog.get("unavailableProfiles", [])
+        unavailable = [profile for profile in unavailable_profiles
                        if identity["sourceHardware"] in profile.get("meshcoreHardware", [])]
         if unavailable:
             names = {identity["sourceHardware"], identity["hardware"]}

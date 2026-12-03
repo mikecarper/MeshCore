@@ -797,6 +797,21 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             self.assertEqual(release.bootloader_version_for_target(target, release.CASCADE_11803), "2.4.13")
             preview.assert_not_called()
 
+    def test_11803_keeps_meshpocket_v2_firmware_without_an_exact_bootloader(self):
+        ordinary = [
+            entry for role in ("repeater", "room_server")
+            for entry in sensor_pair(f"heltec_meshpocket_v2_{role}_lora_ota_no_external_sensors")
+        ]
+        receipt = release.validate_embedded_bootloader_records(
+            ordinary, [], firmware_version=release.CASCADE_11803)
+        self.assertEqual(receipt["targets"], [])
+        self.assertEqual(
+            {(item["target"], item["profile"], item["status"]) for item in receipt["exclusions"]},
+            {(entry["manifest"]["target"], "heltec_mesh_pocket_v2", "source-pending")
+             for entry in ordinary},
+        )
+        self.assertIn("Heltec MeshPocket V2", release.render_bootloader_exceptions(receipt))
+
     def test_rak4631_unified_11803_passes_reduced_only_to_its_embedded_build(self):
         target = "RAK_4631_repeater_unified_lora_ota"
         other = "a_room_server"
