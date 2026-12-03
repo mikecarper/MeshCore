@@ -3990,7 +3990,7 @@ apply_esp32_full_size_profile() {
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
-    heltec_v3_repeater|heltec_v3_repeater_observer_mqtt)
+    heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v3_repeater|heltec_v3_repeater_observer_mqtt)
       # Retain all flood rules and neighbor records. Browser scrollback grows
       # dynamically beyond this initial size when sufficient heap is free.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
