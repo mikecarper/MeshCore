@@ -4265,9 +4265,10 @@ apply_nrf52_size_profile() {
       record_build_reduction \
         "mesh.flood_rules limited to 47 by measured internal RAM; complete rule engine, 8 KiB loop stack, 50 neighbors, GPS, sensors, and unified internal/QSPI OTA retained"
       ;;
+    rak_3401_repeater_lora_ota_no_external_sensors|\
     rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
       # Full sensors and the internal staging arena leave little room for
-      # the expanded rule table in either RAK4631 storage recipe.
+      # the expanded rule table in these RAK storage recipes.
       if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
         append_platformio_build_unflags "-DFLOOD_PACKET_FILTER_SLOTS=63"
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_PACKET_FILTER_SLOTS=59"
@@ -4673,6 +4674,10 @@ apply_companion_radio_full_profile() {
       # Keep the complete Full transport set within the RAK4631 app slot
       # after the merged CLI additions by sharing identical reply fragments.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1"
+    elif [[ "${env_name,,}" == rak_3401_companion_radio_full ]]; then
+      # Keep every OTA target name and the exact CLI replies in the existing
+      # RAK3401 application slot using shared code and the fingerprint index.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 -fno-inline-functions"
     fi
     if ! has_nrf52_dedicated_usb_logging "$env_name"; then
       # The T1000-E's primary CDC transport is the only USB interface. Its

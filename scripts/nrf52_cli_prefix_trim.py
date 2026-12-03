@@ -138,9 +138,11 @@ def install(build_env):
     mcu = str(build_env.BoardConfig().get('build.mcu', '')).lower()
     sources = build_env.get('SRC_FILTER', ())
     rak = module.is_rak_repeater(mcu, sources, flags)
-    rak_companion = (build_env.get('PIOENV') == 'RAK_4631_companion_radio_full'
-                     and mcu == 'nrf52840'
-                     and module._enabled(flags.get('RAK_4631'))
+    env_name = build_env.get('PIOENV')
+    companion_board = ((env_name == 'RAK_4631_companion_radio_full'
+                        and module._enabled(flags.get('RAK_4631')))
+                       or module.rak3401_full_size_variant(env_name, flags))
+    rak_companion = (companion_board and mcu == 'nrf52840'
                      and module.source_selected(sources, module.COMPANION_SOURCES[0])
                      and not any(module.source_selected(sources, source)
                                  for source in module.ROLE_SOURCES + module.COMPANION_SOURCES[1:]))

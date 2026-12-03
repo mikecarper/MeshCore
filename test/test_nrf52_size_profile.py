@@ -221,6 +221,14 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                                   if re.fullmatch(r"-O(?:[0-3sgz]|fast)", flag)]
                     self.assertEqual(optimizers[-1], "-Oz")
 
+    def test_rak3401_internal_full_sensors_fit_with_59_flood_rules(self):
+        target = "RAK_3401_repeater_lora_ota_no_external_sensors"
+        full = recipe(target, sensor_profile="full")
+        self.assertIn("-DFLOOD_PACKET_FILTER_SLOTS=59", shlex.split(full["flags"]))
+        self.assertIn("FLOOD_PACKET_FILTER_SLOTS=63", full["unflags"])
+        reduced = recipe(target, sensor_profile="reduced")
+        self.assertEqual(reduced["flags"], SEED_FLAGS)
+
     def test_t1_rgb332_override_does_not_change_other_roles_or_ordinary_repeater(self):
         for role in ("repeater", "room_server", "sensor", "companion_radio_usb",
                      "companion_radio_ble", "companion_radio_full"):

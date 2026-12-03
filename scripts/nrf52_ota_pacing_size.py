@@ -48,8 +48,7 @@ def without_lto(flags):
 def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
                 ccflags=(), linkflags=()):
     """Fail closed outside the reviewed board, role, options and non-HIL build."""
-    if (platform != "nordicnrf52" or str(mcu).lower() != "nrf52840"
-            or env_name != PROFILE):
+    if platform != "nordicnrf52" or str(mcu).lower() != "nrf52840":
         return False
     helpers = _trim_helpers()
     if (not helpers.source_selected(src_filter, helpers.COMPANION_SOURCES[0])
@@ -58,6 +57,8 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
         return False
     options = flag_tokens(flags) + flag_tokens(ccflags) + flag_tokens(linkflags)
     values = helpers.flag_defines(options, cppdefines)
+    if env_name != PROFILE and not helpers.rak3401_full_size_variant(env_name, values):
+        return False
     for name in ("MESH_NRF52_OTA_PACING_SIZE", "MESH_NRF52_FLASH_TRIM",
                  "MESH_NRF52_COMPANION_TRIM", "COMPANION_RADIO_FULL"):
         if name in values and not helpers._enabled(values[name]):
@@ -67,7 +68,7 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
     if any("HIL" in name and value is not None for name, value in values.items()):
         return False
     alias = values.get("OTA_VARIANT")
-    if alias is not None and str(alias).strip("\"'") != PROFILE:
+    if env_name == PROFILE and alias is not None and str(alias).strip("\"'") != PROFILE:
         return False
     # Do not override explicit alternate code-generation choices. The base
     # recipe has no positive counterparts to these qualified negative flags.

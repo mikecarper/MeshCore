@@ -95,6 +95,16 @@ class Nrf52OtaPacingSizeTest(unittest.TestCase):
             self.assertFalse(self.policy(src_filter=FILTER + " +<../examples/" + role + ">"))
         self.assertTrue(self.policy(src_filter=FILTER + " +<../examples/simple_repeater> -<../examples/simple_repeater>"))
 
+    def test_rak3401_requires_the_full_alias_and_exact_usb_base(self):
+        flags = ["-DRAK_3401=1", "-DCOMPANION_RADIO_FULL=1",
+                 "-DOTA_VARIANT=RAK_3401_companion_radio_full"]
+        self.assertTrue(self.policy(env_name="RAK_3401_companion_radio_usb", flags=flags))
+        self.assertFalse(self.policy(env_name="RAK_3401_companion_radio_ble", flags=flags))
+        for index in range(len(flags)):
+            with self.subTest(missing=flags[index]):
+                self.assertFalse(self.policy(env_name="RAK_3401_companion_radio_usb",
+                                             flags=flags[:index] + flags[index + 1:]))
+
     def test_explicit_optouts_conflicts_and_hil_preserve_existing_policy(self):
         for flag in (
             "-DMESH_NRF52_OTA_PACING_SIZE=0", "-UMESH_NRF52_OTA_PACING_SIZE",
