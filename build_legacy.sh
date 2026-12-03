@@ -3166,8 +3166,9 @@ requires_dram_limited_neighbors() {
       return 0 ;;
     generic_e22_m33s_repeater|meshadventurer_m33s_repeater|\
     generic_e22_repeater|generic_e22_sx1262_repeater|generic_e22_sx1268_repeater|\
-    heltec_v2_repeater|meshadventurer_repeater|meshadventurer_sx1262_repeater|\
-    meshadventurer_sx1268_repeater|tbeam_repeater|tbeam_sx1262_repeater|\
+    heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|\
+    meshadventurer_repeater|meshadventurer_sx1262_repeater|meshadventurer_sx1268_repeater|\
+    tbeam_repeater|tbeam_sx1262_repeater|\
     tbeam_sx1276_repeater)
       if [ "$ESP32_FULL_BUILD" = "1" ]; then return 0; fi ;;
   esac
@@ -3945,6 +3946,7 @@ apply_esp32_iram_advert_storage_profile() {
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt|lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|\
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_|\
+    heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt|\
     tbeam_repeater_observer_mqtt|tbeam_sx1262_repeater_observer_mqtt|tbeam_sx1276_repeater_observer_mqtt|\
     tbeam_room_server_observer_mqtt|tbeam_sx1262_room_server_observer_mqtt|tbeam_sx1276_room_server_observer_mqtt)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_IRAM_WORD_STORAGE=1"
@@ -3980,6 +3982,12 @@ apply_esp32_full_size_profile() {
       # their own OTA identities. Keep space for staged LoRa update metadata.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
+      ;;
+    heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt)
+      # Keep the browser terminal and grow scrollback on demand, using less
+      # internal memory when the Full image's transports start together.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt)
       # Retain all flood rules and neighbor records. Browser scrollback grows
@@ -4074,7 +4082,8 @@ apply_esp32_full_size_profile() {
     heltec_wireless_tracker_room_server|heltec_wireless_tracker_room_server_observer_mqtt|\
     heltec_tracker_v1_1_room_server_observer_mqtt|heltec_tracker_v2_room_server|\
     heltec_tracker_v2_room_server_observer_mqtt|\
-    heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt)
+    heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt|\
+    heltec_v2_room_server|heltec_v2_room_server_observer_mqtt)
       # Preserve the complete Room post table and source geometry; compute
       # Merkle proofs from bounded groups instead of caching every leaf.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_BOUNDED_SOURCE_PROOFS=1"
