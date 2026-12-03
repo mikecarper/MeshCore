@@ -4522,14 +4522,12 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
         strcpy(reply, MESH_CLI_REPLY_TEXT("gps_interval must be 0..86400 seconds", "gps_interval 0..86400 seconds"));
       } else if (!valid_gps_toggle) {
         strcpy(reply, "gps must be 0 or 1");
-      }
+      } else if (
 #if ENV_INCLUDE_GPS == 1
-      else if (is_gps_toggle ? saveGpsMode(value[0] == '1' ? mesh::gps::FollowDevicePowerSaving
-                                                           : mesh::gps::Off)
-                             : _sensors->setSettingValue(key, value)) {
-#else
-      else if (_sensors->setSettingValue(key, value)) {
+          is_gps_toggle ? saveGpsMode(value[0] == '1' ? mesh::gps::FollowDevicePowerSaving
+                                                      : mesh::gps::Off) :
 #endif
+          _sensors->setSettingValue(key, value)) {
         if (is_gps_interval) {
           _prefs->gps_interval = gps_interval;
           savePrefs();
