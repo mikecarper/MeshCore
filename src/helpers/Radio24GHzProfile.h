@@ -22,7 +22,8 @@ namespace mesh { namespace radio24 {
 #endif
 #endif
 
-enum class Screen { None, Present, HeltecV4Oled };
+// Off retains the BLE power limit for a fitted or unprobed panel.
+enum class Screen { None, Present, HeltecV4Oled, Off };
 
 inline std::atomic<Screen>& screen() {
   static std::atomic<Screen> selected{
@@ -31,6 +32,11 @@ inline std::atomic<Screen>& screen() {
 }
 
 inline bool screenPresent() {
+  const auto selected = screen().load();
+  return selected == Screen::Present || selected == Screen::HeltecV4Oled;
+}
+
+inline bool screenMayBeFitted() {
   return screen().load() != Screen::None;
 }
 

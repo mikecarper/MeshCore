@@ -828,11 +828,12 @@ packets can still be lost during sustained WiFi traffic at low TX settings. The 
 floor when you enable WiFi on screen-equipped ESP32 boards.
 
 On ESP32 and nRF52 Companions that support Bluetooth, `get bluetooth.tx`
-shows the configured power. In `auto`, V4 and V4 R8 display profiles use
--24 dBm and their headless profiles use the controller maximum. Other ESP32
-and nRF52 builds default to +3 and +4 dBm respectively, subject to board
-overrides. `set bluetooth.tx <dBm>` saves a supported hardware step. Reboot
-to apply the new setting.
+shows the configured power. In `auto`, V4 and V4 R8 use -24 dBm with a screen
+and +20 dBm when headless. An original V4 that boots with `display.type off`
+uses -24 dBm because it skips panel detection. Other ESP32 and nRF52 builds
+default to +3 and +4 dBm respectively, subject to board overrides.
+`set bluetooth.tx <dBm>` saves a supported hardware step. Reboot to apply
+the new setting.
 
 ## Companion WiFi compatibility settings
 

@@ -364,6 +364,7 @@ WRAPPER_TEST = r'''
 #include <cassert>
 #include <initializer_list>
 #include "HeltecV4Display.h"
+#include <helpers/BluetoothTxPower.h>
 #include <helpers/Radio24GHzProfile.h>
 using namespace mesh::ui;
 void frame(HeltecV4Display& display) {
@@ -387,6 +388,7 @@ int main() {
     assert(display.setMode(HeltecV4DisplayMode::Off));
     assert(!display.begin() && strcmp(display.status(),"off")==0);
     assert(!mesh::radio24::screenPresent());
+    assert(mesh::bletx::configured(0)==-24 && mesh::bletx::configured(64+20)==20);
     assert(gpio_events==0 && TwoWire::begins==0);
     frame(display);display.turnOn();display.turnOff();
     assert(display.setMode(HeltecV4DisplayMode::Off));
@@ -404,6 +406,8 @@ int main() {
     const auto touch_before=TwoWire::touch_reads,oled_before=oled_begins,tft_before=tft_begins;
     assert(display.begin()==ready && display.isOn()==ready);
     assert(mesh::radio24::wifiReducesLoRaSensitivity() == oled_present);
+    const bool panel_recognized=ready || fail_oled || fail_tft;
+    assert(mesh::bletx::configured(0)==(panel_recognized ? -24 : 20));
     if(!ready) {
       assert(display.selectedType()==HeltecV4DisplayType::None);
       assert(strstr(display.status(),"none") || strstr(display.status(),"failed"));
@@ -433,10 +437,15 @@ int main() {
       assert(display.isOn() && oled_begins+tft_begins==begins_before_wake+1);
       assert(display.width()==(oled_present ? 64 : 240) && display.height()==(oled_present ? 128 : 320));
       frame(display);
+    }
+    const auto probes_before_off=TwoWire::begins;
+    for(int attempt=0; attempt<2; ++attempt) {
       assert(display.setMode(HeltecV4DisplayMode::Off));
-      assert(strcmp(display.status(),"off")==0 && !display.isOn());parked(!oled_present);
+      assert(strcmp(display.status(),"off")==0 && !display.isOn());
       assert(!mesh::radio24::screenPresent() && !mesh::radio24::wifiReducesLoRaSensitivity());
-      assert(display.setMode(HeltecV4DisplayMode::Off));parked(!oled_present);
+      assert(mesh::bletx::configured(0)==(panel_recognized ? -24 : 20));
+      assert(mesh::bletx::configured(64+20)==20 && TwoWire::begins==probes_before_off);
+      parked(panel_recognized && !oled_present);
     }
     rail.release();assert(levels[36]==LOW && "wrapper must balance every temporary power claim");
   }
@@ -547,7 +556,8 @@ int main() {
                          "DisplayBuildFlags.h", "ColorTheme.h", "DisplayNightMode.h"):
                 files[name] = (UI / name).read_text()
             self.compile_run(work, WRAPPER_TEST, [work / "HeltecV4Display.cpp"], files,
-                             ["-DHELTEC_V4_DISPLAY_UNIFIED=1", "-DHELTEC_LORA_V4=1", "-Wno-unused-parameter"])
+                             ["-DHELTEC_V4_DISPLAY_UNIFIED=1", "-DHELTEC_LORA_V4=1",
+                              "-DESP32_PLATFORM", "-Wno-unused-parameter"])
 
     def test_every_role_loads_before_probe_and_base_v4_retains_external_rail_ownership(self):
         for role in ("companion_radio", "simple_repeater", "simple_room_server", "simple_sensor"):
