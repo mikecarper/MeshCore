@@ -250,20 +250,24 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
 
 template <typename Radio>
 inline bool service(Radio& radio, Block block, SleepUntil sleepUntil = nullptr) {
-  if (!updateArmedState(radio, block) || !shouldProbe()) return false;
-  if (!radio.isInRecvMode()) {
-    noPacket();
-    return false;
-  }
-  if (radio.hasPendingRadioInterrupt()) return false;
+  if constexpr (Supported) {
+    if (!updateArmedState(radio, block) || !shouldProbe()) return false;
+    if (!radio.isInRecvMode()) {
+      noPacket();
+      return false;
+    }
+    if (radio.hasPendingRadioInterrupt()) return false;
 #if MESH_WARM_RX_REFRESH
-  if (radio.isAGCMaintenanceActive()) return false;
+    if (radio.isAGCMaintenanceActive()) return false;
 #endif
-  if (!radio.isReceivingPacket()) {
-    noPacket();
-    return false;
+    if (!radio.isReceivingPacket()) {
+      noPacket();
+      return false;
+    }
+    return holdUntilRxDone(MaximumHoldUs, sleepUntil);
   }
-  return holdUntilRxDone(MaximumHoldUs, sleepUntil);
+  currentBlock = enabled ? Block::Unavailable : Block::Off;
+  return false;
 }
 
 #if defined(HELTEC_LORA_V4)
