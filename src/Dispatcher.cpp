@@ -2064,7 +2064,7 @@ bool Dispatcher::queueOutboundPacket(Packet* packet, uint8_t priority, uint32_t 
   if (!packet->radio_local && packet->radio_generation
       && packet->radio_generation != profiles->generation[packet->radio_profile]) return false;
   if (packet->radio_reply && packet->tx_radio == RADIO_TX_AUTO) {
-    packet->tx_radio = profiles->reply_tx;
+    packet->tx_radio = profiles->adminReplyTxPolicy(packet->radio_profile, packet->radio_local);
     packet->radio_reply_force = profiles->reply_force;
   }
   // Locally generated OTA traffic uses the temporary update profile. Replies
@@ -2117,7 +2117,8 @@ uint8_t Dispatcher::getTransmitProfileMask(const Packet* packet) const {
   if (!profiles) return packet->tx_radio == RADIO_TX_AUTO ? 1 : explicitRadioTxMask(packet->tx_radio, false);
   if (packet->radio_profile > 1) return 0;
   const bool reply = packet->radio_reply && !packet->radio_bound && packet->tx_radio == RADIO_TX_AUTO;
-  const uint8_t policy = reply ? profiles->reply_tx : packet->tx_radio;
+  const uint8_t policy = reply
+      ? profiles->adminReplyTxPolicy(packet->radio_profile, packet->radio_local) : packet->tx_radio;
   const bool force = packet->radio_reply && (reply ? profiles->reply_force : packet->radio_reply_force);
   uint8_t origin = packet->radio_profile;
   if (policy == RADIO_TX_AUTO && packet->radio_local && packet->getPayloadType() == PAYLOAD_TYPE_OTA

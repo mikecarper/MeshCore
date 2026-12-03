@@ -183,6 +183,31 @@ int main() {
   }
 #endif
 #if REPEATER_ROLE
+  for (const auto secondary : {mesh::RadioProfileMode::Off, mesh::RadioProfileMode::Rx,
+                               mesh::RadioProfileMode::RxTx}) {
+    MyMesh node;
+    auto* client = &node.acl.clients[0];
+    node.receive_profile = 0;
+    node.radio.config.secondary.mode = secondary;
+    node.radio.config.reply_tx = RADIO_TX_OFF;
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
+    assert(node.sent.back().mask == 1);
+    node.radio.config.reply_tx = RADIO_TX_SECONDARY;
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "cached OK", nullptr));
+    assert(node.sent.back().mask == (secondary == mesh::RadioProfileMode::RxTx ? 3 : 1));
+    node.radio.config.reply_force = true;
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
+    assert(node.sent.back().mask == (secondary == mesh::RadioProfileMode::Off ? 1 : 3));
+
+    node.radio.config.reply_tx = RADIO_TX_OFF;
+    node.radio.config.reply_force = false;
+    node.receive_profile = 1;
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
+    assert(node.sent.back().mask == 0);
+    node.receiving = false;
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000, "OK", nullptr));
+    assert(node.sent.back().mask == 0);
+  }
   for (unsigned permissions=0;permissions<256;++permissions) {
     MyMesh node;
     auto* client=&node.acl.clients[0]; client->permissions=permissions;

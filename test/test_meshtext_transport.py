@@ -97,6 +97,22 @@ static Packet* newPacket(TestDispatcher& d,uint8_t policy=RADIO_TX_BOTH) {
   p->tx_radio=policy;p->payload[0]=0x12;p->payload_len=1;return p;
 }
 int main() {
+  for (uint8_t policy : {RADIO_TX_OFF, RADIO_TX_SECONDARY}) {
+    Fixture f;
+    f.radio.p.reply_tx = policy;
+    auto* reply = newPacket(f.d, RADIO_TX_AUTO);
+    reply->header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT);
+    reply->radio_reply = true;
+    reply->radio_local = false;
+    reply->radio_generation = f.radio.p.generation[0];
+    assert(f.d.getTransmitProfileMask(reply) == 1); // Radio2 belongs to MeshText.
+    assert(f.d.sendPacket(reply, 0) && f.manager.getOutboundTotal() == 1);
+    f.tick();
+    assert(f.radio.sends == 1 && f.radio.active == 0);
+    f.radio.complete = true;
+    f.tick();
+    assert(f.d.mc_sent == 1);
+  }
   {
     // Secondary floods may fill the queue only up to the primary RX/reply reserve.
     Fixture f;

@@ -79,6 +79,15 @@ class RadioProfiles {
   // contact/channel policy. Force applies only to authenticated admin CLI replies.
   uint8_t reply_tx = RADIO_TX_AUTO;  // authenticated admin CLI replies only
   bool reply_force = false;
+  uint8_t adminReplyTxPolicy(uint8_t origin, bool local) const {
+    // Keep a reply on the primary channel that received the command.
+    // The configured policy still governs any copy on the second profile.
+    if (origin == 0 && !local) {
+      if (reply_tx == RADIO_TX_OFF) return RADIO_TX_PRIMARY;
+      if (reply_tx == RADIO_TX_SECONDARY) return RADIO_TX_BOTH;
+    }
+    return reply_tx;
+  }
   uint32_t generation[2] = {1, 1};
   // Volatile ownership, tied to the exact temporary secondary profile.
   char secondary_only_owner[17] = {};

@@ -407,9 +407,9 @@ set tx.reply auto
 | --- | --- |
 | `both` | Primary plus an active `rxtx` second profile. Default. |
 | `radio` | Primary only. |
-| `radio2` | Second only; no primary fallback. |
+| `radio2` | Second profile, plus a primary reply to commands received on the primary profile. |
 | `auto` | Normal `radio2.cross` behavior, including permanent/temporary isolation. |
-| `off` | Neither profile. Suppresses admin CLI replies only. |
+| `off` | Only the primary reply to commands received on the primary profile. |
 
 Append **`force`** to `both` or `radio2` to allow these replies on an active
 second profile configured as `rx`. Without `force`, `rx` remains receive-only.
@@ -420,6 +420,7 @@ there. Existing crossover packet filters still apply to the extra copy.
 The explicit choices override `radio2.cross`, including `off` and mixed
 permanent/temporary profiles. `radio` means the active primary profile,
 including `tempradio`; `radio2` also includes an active `tempradio2`.
+The primary reply requires an available MeshCore transmit profile.
 For example, a repeater can retain its normal channel while allowing admin CLI
 responses on a temporary receive profile:
 

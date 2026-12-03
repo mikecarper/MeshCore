@@ -1411,7 +1411,8 @@ LoRa OTA, signed fleet acknowledgements, and non-admin CLI replies follow normal
 crossing rules. Region/filter-manager roles do not get the admin override.
 Append `force` to `both` or `radio2` to permit admin CLI reply TX on an active RX-only
 second profile. It never enables a disabled profile or ordinary forwarding.
-Omitting `force` removes that override. `off` suppresses admin CLI replies only.
+Omitting `force` removes that override. Authenticated admin commands received on
+the primary profile retain a primary reply with `off` or `radio2`.
 
 See [admin CLI reply routing](radio_profiles.md#repeater-room-server-and-sensor-replies)
 for temporary profiles, receive-only exceptions, and queued reply handling.
