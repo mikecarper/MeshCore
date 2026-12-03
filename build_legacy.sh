@@ -3975,8 +3975,8 @@ apply_esp32_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
       fi
       ;;
-    lilygo_tlora_c6_repeater_)
-      # Keep the complete Full C6 image inside its existing 4 MiB OTA layout.
+    lilygo_tlora_c6_repeater_|xiao_c6_repeater_)
+      # Keep the complete Full C6 images inside its existing 4 MiB OTA layout.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
       ;;

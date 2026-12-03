@@ -70,14 +70,16 @@ class UniversalRadioLtoTests(unittest.TestCase):
                 self.assertFalse(POLICY.install(Environment(mcu="esp32", board="esp32doit-devkit-v1",
                                                             target=target.replace("_ble", "_usb"))))
 
-    def test_tlora_c6_full_repeater_uses_riscv_lto_link_flags(self):
-        options = dict(mcu="esp32c6", board="esp32-c6-devkitm-1", target="LilyGo_Tlora_C6_repeater_")
-        with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
-            env = Environment(**options)
-            self.assertTrue(POLICY.install(env))
-            self.assertEqual(env["LINKFLAGS"], ["-Wl,--gc-sections", *POLICY.COMMON_LINK_FLAGS])
-        with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
-            self.assertFalse(POLICY.install(Environment(**options)))
+    def test_c6_full_repeaters_use_riscv_lto_link_flags(self):
+        for target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_"):
+            with self.subTest(target=target):
+                options = dict(mcu="esp32c6", board="esp32-c6-devkitm-1", target=target)
+                with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
+                    env = Environment(**options)
+                    self.assertTrue(POLICY.install(env))
+                    self.assertEqual(env["LINKFLAGS"], ["-Wl,--gc-sections", *POLICY.COMMON_LINK_FLAGS])
+                with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
+                    self.assertFalse(POLICY.install(Environment(**options)))
 
     def test_waveshare_lr1121_uses_lto_for_full_infrastructure(self):
         for role in ("repeater", "room_server"):
