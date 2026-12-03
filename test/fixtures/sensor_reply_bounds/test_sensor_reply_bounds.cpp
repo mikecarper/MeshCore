@@ -64,6 +64,7 @@ public:
 struct ClientInfo {
   mesh::Identity id;
   uint8_t permissions = 3;
+  bool shared_login = false;
   uint32_t last_activity = 0;
   bool isAdmin() const { return (permissions & PERM_ACL_ROLE_MASK) == 3; }
 };
@@ -435,6 +436,13 @@ int main(int argc, char** argv) {
         uint8_t query[10] = {};
         const unsigned history_length = target.handleRequest(&client, 51, REQ_TYPE_GET_AVG_MIN_MAX, query, sizeof(query));
         assert((history_length != 0) == (role >= PERM_ACL_READ_ONLY));
+        if (role == PERM_ACL_GUEST || role == PERM_ACL_READ_ONLY) {
+          client.shared_login = true;
+          assert(target.handleRequest(&client, 52, REQ_TYPE_GET_TELEMETRY_DATA, &mask, 1) == 8);
+          const uint8_t expected = role == PERM_ACL_GUEST ? TELEM_PERM_BASE
+              : TELEM_PERM_BASE | TELEM_PERM_ENVIRONMENT;
+          assert(target.sensors.last_permissions == expected);
+        }
       }
     }
   }
