@@ -27,17 +27,17 @@ digest before reading it. The checked-in generated header makes normal
 firmware builds independent of network access and GIS tools.
 
 The deterministic generator uses kilometre-scaled Ramer–Douglas–Peucker
-simplification with a 4 km tolerance, then rounds coordinates to 0.001 degrees.
+simplification with a 4 km tolerance, then rounds coordinates to 0.008 degrees.
 Its local metric is an approximation, especially on large polar polygons;
 the 4 km setting is not a guaranteed geodesic error bound. Islands that would
-collapse are kept as at least three distinct vertices. Adjacent fragments
-share an endpoint, so splitting never removes a connecting edge. Spatially
+collapse retain 0.001 degree coordinates and at least three distinct vertices.
+Adjacent fragments share an endpoint. Spatially
 sorted fragments use signed delta varints and independent raw DEFLATE chunks,
 compressed on the host with Google Zopfli **0.4.3, 1,000 iterations**. There is
 no compression work on the device. Each indexed chunk has geographic bounds,
 so local views skip unrelated data.
 
-The pack uses **79,890 compressed bytes + 768 bytes of index**. Rendering uses
+The pack uses **54,640 compressed bytes + 528 bytes of index**. Rendering uses
 one temporary **3,072-byte** decode buffer and the existing bounded `tinf`
 decoder. No map heap allocation, persistent geometry cache, land fill edge
 table, or framebuffer is allocated. Lines are clipped to the caller's

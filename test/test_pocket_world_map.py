@@ -29,8 +29,8 @@ class PocketWorldMapTests(unittest.TestCase):
             r"\{(\d+), (\d+), (\d+), (-?\d+), (-?\d+), (-?\d+), (-?\d+)\}", header)]
         data_section = header.split("static const uint8_t kDeflate[] = {", 1)[1].split("};", 1)[0]
         packed = bytes(int(byte, 16) for byte in re.findall(r"0x([0-9a-f]{2})", data_section))
-        self.assertEqual(len(chunks), 32)
-        self.assertEqual(len(packed) + 24 * len(chunks), 80658)
+        self.assertEqual(len(chunks), 22)
+        self.assertEqual(len(packed) + 24 * len(chunks), 55168)
         self.assertIn("kRingCount = 1422;", header)
         offset = 0
         for start, size, raw_size, west, south, east, north in chunks:
@@ -52,11 +52,13 @@ class PocketWorldMapTests(unittest.TestCase):
         simplified = packer.simplify(island)
         self.assertGreaterEqual(len(set(simplified)), 3)
         self.assertEqual(simplified[0], simplified[-1])
+        self.assertFalse(packer.fragment_bytes(simplified)[1] & 0x80)
         crossing = [(179.8, -20.0), (-179.8, -20.0), (-179.8, -20.4),
                     (179.8, -20.4), (179.8, -20.0)]
         simplified = packer.simplify(crossing)
         self.assertLess(max(p[0] for p in simplified) - min(p[0] for p in simplified), 1000)
         self.assertEqual(simplified[0], simplified[-1])
+        self.assertTrue(packer.fragment_bytes(simplified)[1] & 0x80)
         with self.assertRaisesRegex(ValueError, "SHA-256"):
             list(packer.source_rings(b"incorrect source archive"))
 

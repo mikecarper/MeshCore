@@ -161,24 +161,29 @@ bool drawChunk(const Projection& p, const uint8_t* bytes, size_t size, MapLine l
   const uint8_t* end = bytes + size;
   while (cursor != end) {
     if (size_t(end - cursor) < 10) return false;
-    const unsigned count = read16(cursor);
+    const uint16_t header = read16(cursor);
+    const unsigned count = header & ~data::kCoarseFlag;
+    const int32_t step = header & data::kCoarseFlag ? data::kCoarseStep : 1;
+    const float degrees = step * 0.001f;
+    const int32_t max_lon = 540000 / step;
+    const int32_t max_lat = 90000 / step;
     int32_t longitude = read32(cursor + 2), latitude = read32(cursor + 6);
     cursor += 10;
-    if (count < 2 || count > 96 || longitude < -540000 || longitude > 540000
-        || latitude < -90000 || latitude > 90000) return false;
+    if (count < 2 || count > 96 || longitude < -max_lon || longitude > max_lon
+        || latitude < -max_lat || latitude > max_lat) return false;
     float ax = 0.0f, ay = 0.0f;
-    bool previous = project(p, latitude * 0.001f, longitude * 0.001f, ax, ay);
+    bool previous = project(p, latitude * degrees, longitude * degrees, ax, ay);
     for (unsigned point = 1; point < count; ++point) {
       int32_t dx, dy;
       if (!readDelta(cursor, end, dx) || !readDelta(cursor, end, dy)
-          || dx < -360000 || dx > 360000 || dy < -180000 || dy > 180000) return false;
+          || dx < -360000 / step || dx > 360000 / step || dy < -180000 / step || dy > 180000 / step) return false;
       // Bounds checked in 64 bits before updating decoded coordinates.
       const int64_t next_lon = int64_t(longitude) + dx, next_lat = int64_t(latitude) + dy;
-      if (next_lon < -540000 || next_lon > 540000 || next_lat < -90000 || next_lat > 90000) return false;
+      if (next_lon < -max_lon || next_lon > max_lon || next_lat < -max_lat || next_lat > max_lat) return false;
       longitude = int32_t(next_lon);
       latitude = int32_t(next_lat);
       float bx = 0.0f, by = 0.0f;
-      const bool current = project(p, latitude * 0.001f, longitude * 0.001f, bx, by);
+      const bool current = project(p, latitude * degrees, longitude * degrees, bx, by);
       if (previous && current) drawSegment(p, ax, ay, bx, by, line, context);
       previous = current;
       ax = bx;

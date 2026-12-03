@@ -156,7 +156,7 @@ static void testChunksAndMalformedData() {
     }
     ++decoded;
   }
-  assert(decoded == 32);
+  assert(decoded == 22);
   assert(data::kRingCount == 1422);
   // Two points at 0,0 and 0.001,0.001 (zigzag delta 2,2).
   uint8_t valid[] = {2,0, 0,0,0,0, 0,0,0,0, 2,2};
