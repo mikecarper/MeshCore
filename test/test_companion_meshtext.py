@@ -102,6 +102,10 @@ class CompanionMeshtextTest(unittest.TestCase):
             "@RX_DM@": reference_frame(data_text(b"dm"), to=0x99887766, packet_id=103),
             "@RX_ACK@": reference_frame(data_text(b"want ack") + b"\x18\x01", flags=0x6B, packet_id=104),
             "@RX_OTHER@": reference_frame(b"\x08\x02\x12\x01x", packet_id=105),
+            "@RX_HOUSTON@": reference_frame(data_text(b"houston"), "houston", bytes(range(1, 17)), packet_id=106),
+            "@RX_TEXAS@": reference_frame(data_text(b"texas"), "texas", bytes(range(1, 17)), packet_id=107),
+            "@RX_HOUSTON_UPPER@": reference_frame(data_text(b"Houston"), "Houston", bytes(range(1, 17)), packet_id=108),
+            "@RX_TEXAS_UPPER@": reference_frame(data_text(b"Texas"), "Texas", bytes(range(1, 17)), packet_id=109),
             "@RELAY_SHORT@": reference_frame(data_text(b"relay short"), packet_id=201),
             "@RELAY_LONG@": reference_frame(data_text(b"L" * 180), packet_id=202),
             "@RELAY_NODEINFO@": reference_frame(b"\x08\x04\x12\x00", packet_id=203),
@@ -210,6 +214,9 @@ class CompanionMeshtextTest(unittest.TestCase):
 
     def test_actual_offline_queue_v1_v3_utf8_dedup_and_no_reply_relay(self):
         self.run_case("receive")
+
+    def test_receive_same_key_private_channels_uses_channel_name_hash(self):
+        self.run_case("same-key-channels")
 
     def test_explicit_app_text_transmit_only_and_bounds(self):
         self.run_case("transmit")
