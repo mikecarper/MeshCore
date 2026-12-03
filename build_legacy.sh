@@ -4697,8 +4697,11 @@ apply_companion_radio_full_profile() {
         ;;
       Heltec_t1_companion_radio_full)
         # Retain all contacts and held messages while storing only their
-        # authenticated data, leaving room for the full runtime heap budget.
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DONE_KEY_DM_COMPACT_HELD=1"
+        # authenticated data. Use the same compact canvas as the T1 repeater
+        # and T096 to keep the 160x80 panel within the runtime heap budget.
+        append_platformio_build_unflags "-DST7735_BUFFER_COLOR_DEPTH=16"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DONE_KEY_DM_COMPACT_HELD=1 -DST7735_BUFFER_COLOR_DEPTH=8"
+        record_build_reduction "display.framebuffer uses 256-color RGB332 storage; 160x80 geometry and all screen controls retained"
         ;;
     esac
     record_build_reduction \

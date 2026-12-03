@@ -87,6 +87,14 @@ class T096FullMemoryTest(unittest.TestCase):
         self.assertNotIn("-DOTA_SHARED_COMPANION_QUEUE", flags)
         self.assertNotIn("__mesh_nrf52_min_heap_size", flags)
 
+    def test_t1_full_uses_the_compact_canvas_and_keeps_the_full_queue(self):
+        flags = full_flags("Heltec_t1_companion_radio_full")
+        self.assertIn("-DST7735_BUFFER_COLOR_DEPTH=8", flags.splitlines()[0])
+        self.assertIn("-DOFFLINE_QUEUE_SIZE=256", flags.splitlines()[0])
+        self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", flags.splitlines()[0])
+        self.assertNotIn("-DMAX_CONTACTS", flags)
+        self.assertNotIn("-DMAX_GROUP_CHANNELS", flags)
+
     def test_real_linker_rejects_release_heap_and_enforces_boundary(self):
         flags = full_flags("Heltec_t096_companion_radio_full_femon")
         reserve = int(re.search(r"__mesh_nrf52_min_heap_size=(\d+)", flags)[1])
