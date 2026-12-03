@@ -160,6 +160,9 @@ int main() {
     assert(historical[38] == uint8_t(prefs.idle_poll_ms >> 8));
     assert(historical[39] == 0xa5);
     historical[37] = historical[38] = historical[39] = 0;
+#elif defined(MUZI_BASE_SUPERIO)
+    assert(historical[79] == prefs.gps_switch_modes);
+    historical[79] = 0;
 #endif
     assert(reference.fs.files.at("/new_prefs") == historical);
     ++comparisons;
@@ -178,6 +181,9 @@ int main() {
   assert(original.leds_quiet == 0);
   original.leds_quiet = 1;
   original.idle_poll_ms = 275;
+#elif defined(MUZI_BASE_SUPERIO)
+  assert(original.gps_switch_modes == 0);
+  original.gps_switch_modes = 0xaa; // Preview encoding: on=auto and off=clock.
 #endif
   original.lost_reply = 2;
   original.tx_media = mesh::RADIO_TX_SECONDARY;
@@ -224,6 +230,8 @@ int main() {
     assert(live.vibe_quiet == (length >= 143 ? 1 : 0));
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
     assert(live.leds_quiet == 1);
+#elif defined(MUZI_BASE_SUPERIO)
+    assert(live.gps_switch_modes == original.gps_switch_modes);
 #endif
     assert(live.tx_media==mesh::RADIO_TX_AUTO&&live.tx_ssh==mesh::RADIO_TX_AUTO);
     assert(live.freq == original.freq && !strcmp(live.node_name, original.node_name));
@@ -549,6 +557,9 @@ def field_code(rows, seed=False):
             result.append('#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)')
             result.append('fill(&prefs.leds_quiet, sizeof(prefs.leds_quiet));' if seed
                           else 'append(&prefs.leds_quiet, 1);')
+            result.append('#elif defined(MUZI_BASE_SUPERIO)')
+            result.append('fill(&prefs.gps_switch_modes, sizeof(prefs.gps_switch_modes));' if seed
+                          else 'append(&prefs.gps_switch_modes, 1);')
             if not seed:
                 result.append('#else\nbytes.push_back(0);')
             result.append('#endif')
@@ -673,6 +684,7 @@ inline char* utoa(unsigned int value,char* output,int base){
             cpp.write_text(code + tests)
             for platform in ('STM32_PLATFORM', 'STM32_PLATFORM,WIO_E5_MINI_HEADLESS_COMPANION_UI',
                              'NRF52_PLATFORM,BLE_PIN_CODE', 'NRF52_PLATFORM,RAK_4631',
+                             'NRF52_PLATFORM,MUZI_BASE_SUPERIO,ENV_INCLUDE_GPS',
                              'ESP32_PLATFORM,BLE_PIN_CODE',
                              'RP2040_PLATFORM', 'ESP32_PLATFORM,TBEAM_1W',
                              'RP2040_PLATFORM,ENABLE_WIFI_INTERFACE'):

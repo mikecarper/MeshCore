@@ -7606,6 +7606,25 @@ authorized location-telemetry request may wake the receiver, but only until its
 first valid fix is cached; GPS processing then stops again. Whether its supply
 can also turn off depends on the board's power policy below.
 
+#### Muzi SuperBase GPS switch
+
+```text
+get gps.switch
+set gps.switch.on auto
+set gps.switch.off off
+```
+
+Each powered switch position accepts `off`, `clock`, `ps`, `on`, or `auto`.
+The defaults are `off` in the lower powered position and `auto` in the upper
+position. `auto` uses `ps` when device power saving is on and continuous GPS
+when it is off.
+
+`set gps <mode>` saves the mode for the current switch position. Use
+`get gps` to see the effective mode and `get gps.switch` to see both saved
+positions. In `clock` mode, the display shows **on (clock sync)** while the
+receiver is awake and **gps off** between acquisitions. In `off` mode, location
+telemetry does not wake GPS.
+
 ---
 
 #### RAK4631 shared peripheral power

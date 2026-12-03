@@ -55,6 +55,7 @@ protected:
   virtual bool telemetryGpsActive() const { return false; }
   virtual void telemetryGpsStart() { }
   virtual void telemetryGpsStop() { }
+  virtual bool allowGpsPositionTelemetry() const { return true; }
   bool queryGpsTelemetry(uint8_t requester_permissions, CayenneLPP& telemetry);
   void processGpsTelemetryFix(float lat, float lon, float altitude, unsigned long now);
   void loopGpsTelemetry(unsigned long now);
@@ -85,6 +86,7 @@ public:
     return gps_transport_available;
   }
   bool setGpsMode(uint8_t mode);
+  uint8_t getGpsMode() const { return gps_mode; }
 #endif
   void applyGpsTimeSyncInterval(uint16_t hours) {
 #if ENV_INCLUDE_GPS

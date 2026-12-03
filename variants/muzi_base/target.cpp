@@ -57,18 +57,34 @@ bool MuziBaseSensorManager::begin() {
   // The accessory's mode-switch connector is open on a bare Base. A fixed
   // pulldown prevents that open input from requesting GPS or claiming it is
   // present; the shared manager still requires real UART discovery.
-  pinMode(PIN_GPS_SWITCH, INPUT_PULLDOWN);
-  _last_gps_sw = digitalRead(PIN_GPS_SWITCH);   // initial gps state from the switch
+  pinMode(PIN_MUZI_GPS_SWITCH, INPUT_PULLDOWN);
+  _last_gps_sw = digitalRead(PIN_MUZI_GPS_SWITCH);
 #endif
   bool ok = EnvironmentSensorManager::begin();
 #if ENV_INCLUDE_GPS
-  setSettingValue("gps", _last_gps_sw == HIGH ? "1" : "0");
-  if (gps_detected) {
-    if (_last_gps_sw == HIGH) start_gps(); else stop_gps();
-  }
+  applyGpsSwitchMode();
 #endif
   return ok;
 }
+
+#if ENV_INCLUDE_GPS
+void MuziBaseSensorManager::configureGpsSwitch(uint8_t config) {
+  if (_gps_switch_config == config) return;
+  _gps_switch_config = config;
+  if (_last_gps_sw >= 0 && getGpsMode() != mesh::muzi::gpsSwitchMode(config, gpsSwitchOn()))
+    applyGpsSwitchMode();
+}
+
+void MuziBaseSensorManager::applyGpsSwitchMode() {
+  const uint8_t mode = mesh::muzi::gpsSwitchMode(_gps_switch_config, gpsSwitchOn());
+  if (!setGpsMode(mode)) return;
+  if (mode == mesh::gps::Off) {
+    if (gps_discovery_pending) finishBasicGpsDiscovery(false);
+  } else if (!gps_detected && !gps_discovery_pending) {
+    initBasicGPS();
+  }
+}
+#endif
 
 void MuziBaseSensorManager::loop() {
   // user button: USER_BTN_POWER_OFF_CLICKS quick clicks -> power off
@@ -80,17 +96,13 @@ void MuziBaseSensorManager::loop() {
   }
 #if ENV_INCLUDE_GPS
   unsigned long now = millis();
-  if (now > _next_sw_check) {   // check the mode switch ~once a sec
+  if (static_cast<int32_t>(now - _next_sw_check) >= 0) {
     _next_sw_check = now + 1000;
-    int sw = digitalRead(PIN_GPS_SWITCH);
+    int sw = digitalRead(PIN_MUZI_GPS_SWITCH);
     if (sw != _last_gps_sw) {
       _last_gps_sw = sw;
-      setSettingValue("gps", sw == HIGH ? "1" : "0");
-      // An absent optional receiver must never become active merely because
-      // a switch moved. Discovery owns the pending UART/power transition.
-      if (gps_detected) {
-        if (sw == HIGH) start_gps(); else stop_gps();
-      }
+      if (getGpsMode() != mesh::muzi::gpsSwitchMode(_gps_switch_config, gpsSwitchOn()))
+        applyGpsSwitchMode();
     }
   }
 #endif

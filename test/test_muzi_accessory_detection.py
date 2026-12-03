@@ -146,44 +146,85 @@ class MuziAccessoryDetectionTest(unittest.TestCase):
 
     def test_real_switch_paths_do_not_enable_an_absent_gps_and_keep_power_button(self):
         source = (ROOT/"variants/muzi_base/target.cpp").read_text()
+        policy = extract_braced((ROOT/"variants/muzi_base/target.h").read_text(),
+                                "namespace mesh::muzi")
         methods = "\n".join(extract_braced(source, signature) for signature in
-                             ("bool MuziBaseSensorManager::begin()", "void MuziBaseSensorManager::loop()"))
+                            ("bool MuziBaseSensorManager::begin()", "void MuziBaseSensorManager::loop()",
+                             "void MuziBaseSensorManager::configureGpsSwitch(",
+                             "void MuziBaseSensorManager::applyGpsSwitchMode()"))
         harness = r'''
 #include <cassert>
 #include <cstdint>
 #include <cstring>
+#include <helpers/GpsPowerPolicy.h>
 #define ENV_INCLUDE_GPS 1
-#define PIN_GPS_SWITCH 12
+#define PIN_MUZI_GPS_SWITCH 12
 #define INPUT_PULLDOWN 3
 #define HIGH 1
 #define LOW 0
 #define BUTTON_EVENT_CLICK 1
 #define USER_BTN_POWER_OFF_CLICKS 5
-unsigned now=0, starts=0, stops=0, shutdowns=0; int switch_mode=-1, switch_level=0, click=0;
+unsigned now=0, probes=0, stops=0, shutdowns=0; int switch_mode=-1, switch_level=0, click=0;
 unsigned long millis() { return now; }
 void pinMode(int pin,int mode) { assert(pin==12); switch_mode=mode; }
 int digitalRead(int pin) { assert(pin==12 && switch_mode==INPUT_PULLDOWN); return switch_level; }
 struct Button { void begin() {} int check() { int value=click; click=0; return value; } } pwr_btn;
 void muziPowerOff() { ++shutdowns; }
 struct EnvironmentSensorManager {
- bool gps_detected=false, requested=false;
+ bool gps_detected=false, gps_discovery_pending=false, running=false;
+ uint8_t mode=mesh::gps::FollowDevicePowerSaving;
  bool begin() { return true; } void loop() {}
- bool setSettingValue(const char* name,const char* value) { assert(strcmp(name,"gps")==0); requested=*value=='1'; return true; }
- void start_gps() { ++starts; } void stop_gps() { ++stops; }
+ uint8_t getGpsMode() const { return mode; }
+ bool setGpsMode(uint8_t value) { mode=value; running=gps_detected && mode!=mesh::gps::Off; return true; }
+ void initBasicGPS() { ++probes; gps_discovery_pending=true; }
+ void finishBasicGpsDiscovery(bool found) {
+   ++stops; gps_discovery_pending=false; gps_detected=found;
+   running=found && mode!=mesh::gps::Off;
+ }
 };
 struct MuziBaseSensorManager : EnvironmentSensorManager {
  unsigned long _pwr_last_click=0, _next_sw_check=0; unsigned _pwr_clicks=0; int _last_gps_sw=-1;
+ uint8_t _gps_switch_config=0;
+ bool gpsSwitchOn() const { return _last_gps_sw==HIGH; }
+ void configureGpsSwitch(uint8_t config); void applyGpsSwitchMode();
  bool begin(); void loop();
 };
 '''
-        harness += methods + r'''
+        harness += policy + "\n" + methods + r'''
 int main() {
- MuziBaseSensorManager m; switch_level=HIGH;
- assert(m.begin() && m.requested && starts==0 && "a switch cannot prove GPS presence");
- switch_level=LOW; now=1001; m.loop(); assert(!m.requested && starts==0 && stops==0);
- switch_level=HIGH; now=2002; m.loop(); assert(m.requested && starts==0 && !m.gps_detected);
- m.gps_detected=true; switch_level=LOW; now=3003; m.loop(); assert(stops==1);
- switch_level=HIGH; now=4004; m.loop(); assert(starts==1);
+ using namespace mesh::gps;
+ using namespace mesh::muzi;
+ assert(gpsSwitchMode(0, false)==Off && gpsSwitchMode(0, true)==FollowDevicePowerSaving);
+ assert(gpsSwitchMode(0xff, false)==Off && gpsSwitchMode(0xff, true)==FollowDevicePowerSaving);
+ assert(strcmp(gpsSwitchModeName(FollowDevicePowerSaving), "auto")==0);
+ for (uint8_t on=Off; on<=On; ++on) {
+   for (uint8_t off=Off; off<=On; ++off) {
+     const uint8_t config=withGpsSwitchMode(withGpsSwitchMode(0, true, on), false, off);
+     assert(gpsSwitchMode(config, true)==on && gpsSwitchMode(config, false)==off);
+   }
+ }
+ const uint8_t preview=0x80 | (5 << 3) | 2;
+ assert(gpsSwitchMode(preview, true)==FollowDevicePowerSaving);
+ assert(gpsSwitchMode(preview, false)==Clock);
+
+ MuziBaseSensorManager m;
+ assert(m.begin() && m.mode==Off && probes==0 && !m.running);
+ switch_level=HIGH; now=1001; m.loop();
+ assert(m.mode==FollowDevicePowerSaving && probes==1 && m.gps_discovery_pending && !m.running);
+ switch_level=LOW; now=2002; m.loop();
+ assert(m.mode==Off && !m.gps_discovery_pending && stops==1 && !m.running);
+ m.configureGpsSwitch(preview);
+ assert(m.mode==Clock && probes==2 && !m.running);
+ m.finishBasicGpsDiscovery(true);
+ assert(m.running);
+ m.configureGpsSwitch(withGpsSwitchMode(preview, true, On));
+ assert(m.mode==Clock && probes==2); // Editing the other position leaves the clock cycle alone.
+ switch_level=HIGH; now=3003; m.loop();
+ assert(m.mode==On && m.running && probes==2);
+ m.configureGpsSwitch(withGpsSwitchMode(preview, true, PowerSave));
+ assert(m.mode==PowerSave && m.running);
+ m.configureGpsSwitch(withGpsSwitchMode(preview, true, Off));
+ assert(m.mode==Off && !m.running);
  for(unsigned i=0;i<5;++i) { click=BUTTON_EVENT_CLICK; now+=100; m.loop(); }
  assert(shutdowns==1 && "five-click power-off survives accessory consolidation");
 }

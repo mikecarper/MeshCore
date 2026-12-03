@@ -167,13 +167,10 @@ static const uint8_t AREF = (PIN_AREF); // not used
 #define PIN_GPS_RX              PIN_SERIAL1_TX    // gps module's RX pin
 #define PIN_GPS_EN                   (32+1)            // P1.01 PWR_IO2 on schematic. gps power, driven by the sensor manager.
 
-// superIO 3-position mode switch (board support pin map).
-// "Mode 2" reads HIGH on PIN_GPS_SWITCH and turns the gps on.
+// SuperIO mode 2 reads HIGH. Firmware selects the GPS policy for each position.
 #define SWITCH_MODE1            (32+9)            // P1.09
 #define SWITCH_MODE2            (12)              // P0.12
-#define PIN_GPS_SWITCH          SWITCH_MODE2
-#define GPS_SWITCH_IS_HARDWARE  (0)
-#define GPS_SWITCH_TURNS_GPS_ON (1)
+#define PIN_MUZI_GPS_SWITCH     SWITCH_MODE2
 
 ////////////////////////////////////////////////////////////////////////////////
 // Buzzer

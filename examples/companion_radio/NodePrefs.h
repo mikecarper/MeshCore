@@ -54,6 +54,9 @@ public:
   uint8_t advert_loc_policy = 0;
   uint8_t buzzer_quiet = 1;
   uint8_t gps_enabled = 0;       // GPS enabled flag (0=disabled, 1=enabled)
+#if defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1
+  uint8_t gps_switch_modes = 0;  // SuperIO preview compatibility, wire byte 79.
+#endif
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   // Uses existing alignment space; stored in the reserved wire byte at 79.
   uint8_t leds_quiet = 0;

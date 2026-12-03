@@ -1035,7 +1035,7 @@ bool EnvironmentSensorManager::begin() {
   (void)*capability_marker;
   rakGPSInit();
   #else
-  initBasicGPS();
+  if (probeGpsOnStartup()) initBasicGPS();
   #endif
   #endif
 
@@ -1365,7 +1365,7 @@ void EnvironmentSensorManager::finishBasicGpsDiscovery(bool found) {
     if (!gps_discovery_preference_known || isGpsTelemetryUserEnabled()) {
       gps_active = true;
       if (!gps_discovery_preference_known) setGpsTelemetryUserEnabled(true);
-      _location->setGPSPowerSaving(powersaving_enabled);
+      _location->setGPSPowerSaving(gpsUsesPowerSaving());
       armGpsPowerSavingCycle();
       return;
     }
@@ -1377,7 +1377,7 @@ void EnvironmentSensorManager::finishBasicGpsDiscovery(bool found) {
   _location->stop();
   gps_active = false;
   if (found && isGpsTelemetryUserEnabled()) {
-    _location->setGPSPowerSaving(powersaving_enabled);
+    _location->setGPSPowerSaving(gpsUsesPowerSaving());
     start_gps();
   }
 }

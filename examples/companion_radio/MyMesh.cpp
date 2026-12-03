@@ -3405,6 +3405,9 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.buzzer_quiet = DEFAULT_BUZZER_QUIET ? 1 : 0;
   _prefs.vibe_quiet = 0;
   _prefs.gps_enabled = 0;       // GPS disabled by default
+#if defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1
+  _prefs.gps_switch_modes = 0;
+#endif
   _prefs.gps_interval = 0;      // Use the default 1-second fix-processing interval
   _prefs.gps_sync_interval_hours = 0; // Retain the board's default time-sync cadence
 #if defined(RAK_4631)
@@ -4896,6 +4899,33 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   }
 
 #if ENV_INCLUDE_GPS == 1
+#if defined(MUZI_BASE_SUPERIO)
+  if (strcmp(command, "get gps.switch") == 0) {
+    snprintf(reply, reply_size, "> on=%s off=%s",
+        mesh::muzi::gpsSwitchModeName(mesh::muzi::gpsSwitchMode(_prefs.gps_switch_modes, true)),
+        mesh::muzi::gpsSwitchModeName(mesh::muzi::gpsSwitchMode(_prefs.gps_switch_modes, false)));
+    return true;
+  }
+  const bool switch_on = strncmp(command, "set gps.switch.on ", 18) == 0;
+  const bool switch_off = strncmp(command, "set gps.switch.off ", 19) == 0;
+  if (switch_on || switch_off) {
+    const char* value = command + (switch_on ? 18 : 19);
+    while (*value == ' ' || *value == '\t') ++value;
+    uint8_t mode = mesh::gps::FollowDevicePowerSaving;
+    if (strcmp(value, "auto") != 0 && !mesh::gps::parseMode(value, mode)) {
+      mesh::cli::formatError(reply, reply_size, "use off|clock|ps|on|auto");
+    } else if (!setGpsSwitchMode(switch_on, mode)) {
+      mesh::cli::formatError(reply, reply_size, "GPS switch setting not saved");
+    } else {
+      snprintf(reply, reply_size, "OK - GPS switch %s %s (saved)",
+               switch_on ? "on" : "off", mesh::muzi::gpsSwitchModeName(mode));
+    }
+    return true;
+  }
+  const uint8_t gps_mode = sensors.getGpsMode();
+#else
+  const uint8_t gps_mode = _prefs.gps_enabled;
+#endif
   if (strcmp(command, "get gps.sync.interval") == 0) {
     auto* provider = sensors.getLocationProvider();
     if (provider == nullptr) {
@@ -4928,19 +4958,23 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     return true;
   }
   if (strcmp(command, "get gps") == 0) {
+#if defined(MUZI_BASE_SUPERIO)
+    const bool gps = sensors.getLocationProvider() != nullptr;
+#else
     const char* gps = sensors.getSettingByKey("gps");
+#endif
     snprintf(reply, reply_size, gps ? "> %s" : "Error: GPS unavailable",
-             mesh::gps::modeName(_prefs.gps_enabled, _prefs.powersaving_enabled));
+             mesh::gps::modeName(gps_mode, _prefs.powersaving_enabled));
     return true;
   }
   if (strcmp(command, "gps") == 0) {
-    mesh::gps::formatCliStatus(sensors, _prefs.gps_enabled, _prefs.powersaving_enabled, reply, reply_size);
+    mesh::gps::formatCliStatus(sensors, gps_mode, _prefs.powersaving_enabled, reply, reply_size);
     return true;
   }
   if (strcmp(command, "gps sync") == 0) {
     auto* provider = sensors.getLocationProvider();
     if (!provider) mesh::cli::formatError(reply, reply_size, "GPS unavailable");
-    else if (!_prefs.gps_enabled) snprintf(reply, reply_size, "gps is off");
+    else if (gps_mode == mesh::gps::Off) snprintf(reply, reply_size, "gps is off");
     else if (!sensors.isGpsTelemetryTransportAvailable()) snprintf(reply, reply_size, "GPS transport unavailable");
     else {
       provider->syncTime();
@@ -4958,7 +4992,12 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
                             MESH_CLI_REPLY_TEXT("use set gps off|clock|ps|on", "set gps off|clock|ps|on"));
       return true;
     }
-    if (sensors.getSettingByKey("gps") == nullptr) {
+#if defined(MUZI_BASE_SUPERIO)
+    const bool gps_available = sensors.getLocationProvider() != nullptr;
+#else
+    const bool gps_available = sensors.getSettingByKey("gps") != nullptr;
+#endif
+    if (!gps_available) {
       mesh::cli::formatError(reply, reply_size, "GPS unavailable");
     } else {
       if (setGpsMode(mode)) {
@@ -9905,11 +9944,25 @@ bool MyMesh::setGpsEnabled(bool enabled) {
 }
 
 bool MyMesh::setGpsMode(uint8_t mode) {
+#if defined(MUZI_BASE_SUPERIO)
+  return setGpsSwitchMode(sensors.gpsSwitchOn(), mode);
+#else
   if (!sensors.setGpsMode(mode)) return false;
   if (savePreference(_prefs.gps_enabled, mode)) return true;
   sensors.setGpsMode(_prefs.gps_enabled);
   return false;
+#endif
 }
+
+#if defined(MUZI_BASE_SUPERIO)
+bool MyMesh::setGpsSwitchMode(bool upper, uint8_t mode) {
+  if (mode > mesh::gps::On) return false;
+  const uint8_t config = mesh::muzi::withGpsSwitchMode(_prefs.gps_switch_modes, upper, mode);
+  if (!savePreference(_prefs.gps_switch_modes, config)) return false;
+  sensors.configureGpsSwitch(config);
+  return true;
+}
+#endif
 #endif
 
 bool MyMesh::saveAdvertLocation(double latitude, double longitude) {

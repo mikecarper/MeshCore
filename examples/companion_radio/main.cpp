@@ -4514,6 +4514,9 @@ void setup() {
 #if defined(ESP32) && defined(WIFI_SSID)
   if (!companion_wifi_requested) wifi_interface.disable();
 #endif
+#if defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1
+  sensors.configureGpsSwitch(the_mesh.getNodePrefs()->gps_switch_modes);
+#endif
   sensors.begin();
 
 #if ENV_INCLUDE_GPS == 1

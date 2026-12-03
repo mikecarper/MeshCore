@@ -193,10 +193,12 @@ struct Board {
 };
 uint8_t getTelemetryPermissions(uint8_t perms,int){return perms;}
 @CONFIG@
+@ACL_ROLES@
 struct SensorRequestHarness {
  TestSensors& sensors;
  CayenneLPP telemetry{64};
  Board board;
+ struct {bool shared_login=false;} sender;
  struct {int telemetry_access=0;} _prefs;
  uint8_t reply_data[128]={};
  explicit SensorRequestHarness(TestSensors& s):sensors(s){}
@@ -205,6 +207,7 @@ struct SensorRequestHarness {
   uint8_t payload[1]={mask};
   size_t payload_len=length;
   const unsigned req_type=3;
+  auto* from=&sender;
 @REQUEST@
   return 0;
  }
@@ -461,9 +464,11 @@ class GpsUpstreamAdaptationsTest(unittest.TestCase):
 
     def query_harness(self):
         source = (ROOT / "examples/simple_sensor/SensorMesh.cpp").read_text()
+        acl = (ROOT / "src/helpers/ClientACL.h").read_text()
+        roles = "\n".join(re.findall(r"^#define PERM_ACL_(?:ROLE_MASK|GUEST)\s+\d+", acl, re.M))
         config = re.search(r"#ifndef GPS_READ_INTERVAL_SECS\s*[\s\S]*?#endif", source).group()
         request = extract_braced(source, "if (req_type == REQ_TYPE_GET_TELEMETRY_DATA && payload_len >= 1)")
-        return QUERY.replace("@CONFIG@", config).replace("@REQUEST@", request).replace(
+        return QUERY.replace("@CONFIG@", config).replace("@ACL_ROLES@", roles).replace("@REQUEST@", request).replace(
             "const unsigned req_type=3;", "const unsigned req_type=3;\n#define REQ_TYPE_GET_TELEMETRY_DATA 3")
 
     def test_monotonic_query_throttle_permissions_and_ownership(self):

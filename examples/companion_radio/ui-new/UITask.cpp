@@ -102,7 +102,11 @@ static mesh::ui::RadioProfileSystemStatus radioProfileSystemStatus(
   status.public_key = the_mesh.self_id.pub_key;
   status.powersaving_enabled = prefs.powersaving_enabled != 0;
 #if ENV_INCLUDE_GPS == 1
+#if defined(MUZI_BASE_SUPERIO)
+  status.gps_enabled = sensors.getGpsMode() != mesh::gps::Off;
+#else
   status.gps_enabled = prefs.gps_enabled != 0;
+#endif
 #endif
   status.fem_enabled = board.canControlLoRaFemLna()
       && board.isLoRaFemLnaEnabled();
@@ -1514,6 +1518,16 @@ public:
       char buf[50];
       int y = body_top - 2;
       bool gps_state = _task->getGPSState();
+#if defined(MUZI_BASE_SUPERIO)
+      const uint8_t mode = sensors.getGpsMode();
+      const bool show_position = mode != mesh::gps::Off && mode != mesh::gps::Clock;
+      if (mode == mesh::gps::Clock) {
+        strcpy(buf, sensors.isGpsPowered() ? "on (clock sync)" : "gps off");
+      } else {
+        strcpy(buf, gps_state ? "gps on" : "gps off");
+      }
+#else
+      const bool show_position = true;
 #ifdef PIN_GPS_SWITCH
       bool hw_gps_state = digitalRead(PIN_GPS_SWITCH);
       if (gps_state != hw_gps_state) {
@@ -1524,13 +1538,14 @@ public:
 #else
       strcpy(buf, gps_state ? "gps on" : "gps off");
 #endif
+#endif
       display.setColor(UIColor::primary_txt);
       display.drawTextLeftAlign(0, y, buf);
       if (nmea == NULL) {
         y += row_height > 12 ? row_height : 12;
         display.setColor(UIColor::secondary_txt);
         display.drawTextLeftAlign(0, y, "Can't access GPS");
-      } else {
+      } else if (show_position) {
         display.setColor(UIColor::primary_txt);
         const bool has_fix = nmea->isValid();
         strcpy(buf, has_fix ? "fix" : "no fix");
@@ -3410,6 +3425,15 @@ bool UITask::getGPSState() {
 }
 
 void UITask::toggleGPS() {
+#if defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1
+  if (_sensors == nullptr || !_sensors->isGPSDetected()) return;
+  const bool enabled = !getGPSState();
+  if (the_mesh.setGpsEnabled(enabled)) {
+    notify(UIEventType::ack);
+    showAlert(enabled ? "GPS: Enabled" : "GPS: Disabled", 800);
+    _next_refresh = millis();
+  }
+#else
     if (_sensors != NULL) {
     // toggle GPS on/off
     int num = _sensors->getNumSettings();
@@ -3431,6 +3455,7 @@ void UITask::toggleGPS() {
       }
     }
   }
+#endif
 }
 
 void UITask::toggleBuzzer() {

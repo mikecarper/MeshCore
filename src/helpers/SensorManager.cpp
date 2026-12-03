@@ -8,7 +8,7 @@ static const uint32_t GPS_TRACKER_MAX_ACQUIRE_MS = 120000UL;
 bool SensorManager::getCachedGpsPosition(double& latitude, double& longitude) const {
   latitude = longitude = 0;
 #if ENV_INCLUDE_GPS
-  if (gps_mode == mesh::gps::Clock || !gpsTelemetryCacheFresh(millis())
+  if (gps_mode == mesh::gps::Clock || !allowGpsPositionTelemetry() || !gpsTelemetryCacheFresh(millis())
       || !isfinite(gps_cache_lat) || !isfinite(gps_cache_lon)
       || gps_cache_lat < -90.0f || gps_cache_lat > 90.0f
       || gps_cache_lon < -180.0f || gps_cache_lon > 180.0f
@@ -208,7 +208,8 @@ void SensorManager::finishGpsTelemetryAcquisition(unsigned long now, bool use_we
 
 bool SensorManager::queryGpsTelemetry(uint8_t requester_permissions, CayenneLPP& telemetry) {
   if (!(requester_permissions & TELEM_PERM_LOCATION)
-      || gps_mode == mesh::gps::Clock || !telemetryGpsDetected()) return false;
+      || gps_mode == mesh::gps::Clock || !allowGpsPositionTelemetry()
+      || !telemetryGpsDetected()) return false;
 
   unsigned long now = millis();
   if (gps_tracker_enabled) {

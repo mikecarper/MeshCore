@@ -88,6 +88,7 @@ protected:
   void telemetryGpsStart() override { start_gps(); }
   void telemetryGpsStop() override { stop_gps(); }
   void initBasicGPS();
+  virtual bool probeGpsOnStartup() const { return true; }
   #ifdef RAK_BOARD
   void rakGPSInit();
   bool gpsIsAwake(uint8_t ioPin, bool shared_power_rail);

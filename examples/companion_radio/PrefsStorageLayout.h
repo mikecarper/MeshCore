@@ -69,6 +69,8 @@ static constexpr PrefField PREF_FIELDS[] = {
   PREF_FIELD(path_hash_mode, 1),
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   PREF_FIELD(leds_quiet, 1),
+#elif defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1
+  PREF_FIELD(gps_switch_modes, 1),
 #else
   prefSpecial<PrefsPad, 1>(),
 #endif
@@ -136,7 +138,7 @@ static const void* prefValue(const PrefField& field,
                             const int8_t* timezone = nullptr) {
   if (field.offset == PrefsLat) return &lat;
   if (field.offset == PrefsLon) return &lon;
-  // Byte 36 carries the always-log marker; the separate byte 79 stays zero.
+  // Byte 36 carries the always-log marker. The unused byte 79 stays zero.
   if (field.offset == PrefsPad) return pad + (field.length == 1);
   const void* value = reinterpret_cast<const uint8_t*>(&values) + field.offset;
   return timezone && value == &values.tz_offset_legacy ? timezone : value;

@@ -45,21 +45,51 @@ bool prepareUniversalLoRaRadio();
 mesh::LoRaRadioFamily universalLoRaRadioFamily();
 #endif
 
-// muzi sensor manager, polled from main loop via sensors.loop():
-//  - user button: USER_BTN_POWER_OFF_CLICKS quick presses -> power off (all builds)
-// gps mode is now handled by GpsDriver on superIO
+#if ENV_INCLUDE_GPS
+namespace mesh::muzi {
+
+// Preserve the packed values used by the SuperBase preview. Zero means
+// unset in each position, so older configurations retain off/auto defaults.
+inline uint8_t gpsSwitchMode(uint8_t config, bool upper) {
+  const uint8_t stored = (config & 0xc0) == 0x80
+      ? (config >> (upper ? 3 : 0)) & 7 : 0;
+  if (stored == 1) return gps::Off;
+  if (stored >= gps::Clock && stored <= gps::On) return stored;
+  if (stored == 5) return gps::FollowDevicePowerSaving;
+  return upper ? gps::FollowDevicePowerSaving : gps::Off;
+}
+
+inline uint8_t withGpsSwitchMode(uint8_t config, bool upper, uint8_t mode) {
+  const unsigned shift = upper ? 3 : 0;
+  const uint8_t bits = (config & 0xc0) == 0x80 ? config & 0x3f : 0;
+  const uint8_t stored = mode == gps::Off ? 1
+      : mode == gps::FollowDevicePowerSaving ? 5 : mode;
+  return 0x80 | (bits & ~(7u << shift)) | (stored << shift);
+}
+
+inline const char* gpsSwitchModeName(uint8_t mode) {
+  return mode == gps::FollowDevicePowerSaving ? "auto" : gps::modeName(mode);
+}
+
+}  // namespace mesh::muzi
+#endif
+
 class MuziBaseSensorManager : public EnvironmentSensorManager {
   unsigned long _pwr_last_click = 0;
   uint8_t _pwr_clicks = 0;
 #if ENV_INCLUDE_GPS
-  unsigned long _gps_cfg_at = 0;
-  bool _gps_was_active = false;
   unsigned long _next_sw_check = 0;
-  int _last_gps_sw = LOW;
+  int _last_gps_sw = -1;
+  uint8_t _gps_switch_config = 0;
+  void applyGpsSwitchMode();
+  bool probeGpsOnStartup() const override { return false; }
+  bool allowGpsPositionTelemetry() const override { return getGpsMode() != mesh::gps::Off; }
 #endif
 public:
 #if ENV_INCLUDE_GPS
   MuziBaseSensorManager(LocationProvider& location) : EnvironmentSensorManager(location) {}
+  void configureGpsSwitch(uint8_t config);
+  bool gpsSwitchOn() const { return _last_gps_sw == HIGH; }
 #else
   MuziBaseSensorManager() {}
 #endif
