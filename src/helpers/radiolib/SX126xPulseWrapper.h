@@ -42,6 +42,10 @@ protected:
     configured = configured && restoreOtaGfskTcxo(radio, tcxo, delay) == RADIOLIB_ERR_NONE
         && radio.setRxBoostedGainMode(boosted) == RADIOLIB_ERR_NONE
         && configureOtaGfskPacket(radio, power);
+    // RadioLib chooses a 16-bit detector for our 16-bit sync word. SX126x
+    // requires the detector to be shorter than the sync word (datasheet
+    // section 6.2.2.1). RX and TX staging use this cached detector value.
+    if (configured) radio.preambleDetLength = RADIOLIB_SX126X_GFSK_PREAMBLE_DETECT_8;
     return _board->finishRadioHardReset() && configured;
   }
 

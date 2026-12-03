@@ -59,9 +59,14 @@ class CustomLR1121 : public LR1121 {
                 modes[3], modes[4], modes[5], modes[6]);
           });
       if (status == RADIOLIB_ERR_NONE) status = LR1121::setRxBoostedGainMode(_rx_boosted);
-      if (envelopeOnly && status == RADIOLIB_ERR_NONE) {
-        syncWordLength = preambleDetLength = 0;
-        status = LR1121::setCRC(0);
+      if (status == RADIOLIB_ERR_NONE) {
+        if (envelopeOnly) {
+          syncWordLength = preambleDetLength = 0;
+          status = LR1121::setCRC(0);
+        } else {
+          // The detector must be shorter than OTA's 16-bit sync word.
+          preambleDetLength = RADIOLIB_LR11X0_GFSK_PREAMBLE_DETECT_8_BITS;
+        }
       }
       return _regulator.finishInitialization(status);
     }
