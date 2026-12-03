@@ -4717,7 +4717,9 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
       return true;
     }
     mesh::bletx::preference() = encoded;
-    snprintf(reply, reply_size, "OK - saved; restart Bluetooth or reboot to apply");
+    const uint32_t deadline = millis() + 250;
+    mesh::bletx::restartAt() = deadline ? deadline : 1;
+    snprintf(reply, reply_size, "OK - saved");
     return true;
   }
 #endif

@@ -367,8 +367,9 @@ nRF52 unless a build specifies a power level. Heltec V4 and V4 R8 use
 -24 dBm in `auto` with a screen and +20 dBm when headless. An original V4
 that boots with `display.type off` uses -24 dBm.
 `get bluetooth.tx` shows the configured value and the last applied
-advertising power when available. Turn Bluetooth off and back on, or reboot,
-to apply a saved change.
+advertising power when available. The firmware automatically restarts active
+Bluetooth after replying if the power changed. A connected client may briefly
+disconnect. If Bluetooth is off, its next start uses the saved setting.
 
 Use `set wifi on` to enable WiFi on a fresh install. `set webui on` saves
 the portal's startup preference and starts it when WiFi is enabled.

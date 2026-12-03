@@ -666,17 +666,17 @@
     ]
   ],
   "max_depth": 5,
-  "array_count": 446,
+  "array_count": 445,
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "3add407a0b54b19e3214a4edc360859bffc78b2d75ff8840e4e4062875d815d1",
-      "output_sha": "6e66a5cc723b68898cf51dc7581e7e79694b9d12d6d30cfc5d41845972382a63",
-      "call_count": 303,
+      "input_sha": "9b347f62d99b693025dcbdbdc12e2281fda3e11b3e7c03f182110f32ed56ad9a",
+      "output_sha": "2b8afb300f65818b4aa685d0e6be3a610b79f214ea80331bd578c3015c92b5bd",
+      "call_count": 302,
       "function_counts": {
         "strcpy": 14,
         "sprintf": 1,
-        "snprintf": 160,
+        "snprintf": 159,
         "formatError": 128,
         "appendReply": 0
       }
@@ -763,7 +763,6 @@
       "OK - ota.direct.radio %s",
       "OK - radio.rxgain %s",
       "OK - radio2.trace %s",
-      "OK - saved; restart Bluetooth or reboot to apply",
       "OK - temp params for %lu mins",
       "SPI MHz: 0,2,4,8,9,16",
       "TempRadio active: %.3f,%.2f,%u,%u %lus left",
@@ -819,12 +818,12 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "0327728236a6dda10361ed9ea13ed1e8bdee05567555acfc74583583a065bf1f",
-        "call_count": 210,
+        "output_sha": "90a8cb48dd666b0977d38c0cff6086b782a5c4ae4dfeba8c12169e781f04b6d3",
+        "call_count": 209,
         "function_counts": {
           "strcpy": 8,
           "sprintf": 1,
-          "snprintf": 115,
+          "snprintf": 114,
           "formatError": 86,
           "appendReply": 0
         }
@@ -852,7 +851,7 @@
         }
       }
     },
-    "array_count": 345
+    "array_count": 344
   },
   "extra_literals": [
     " pending saved policy",
@@ -963,7 +962,6 @@
     "OK - radio2.trace %s",
     "OK - reboot to apply WiFi settings",
     "OK - saved; WiFi power save applies on next connection",
-    "OK - saved; restart Bluetooth or reboot to apply",
     "OK - temp params for %lu mins",
     "OK - usb.logging.always %s (saved)",
     "OK - webui on (already active)",

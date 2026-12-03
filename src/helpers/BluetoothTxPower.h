@@ -44,6 +44,11 @@ inline uint8_t& preference() {
   return encoded;
 }
 
+inline uint32_t& restartAt() {
+  static uint32_t deadline = 0;
+  return deadline;
+}
+
 constexpr int8_t AdvertisingPowerUnknown = INT8_MIN;
 
 inline std::atomic<int8_t>& advertisingPower() {
@@ -56,7 +61,7 @@ inline void formatStatus(char* reply, size_t size, uint8_t encoded) {
   const int8_t advertising = advertisingPower().load();
   const char* mode = encoded ? "" : "auto, ";
   if (advertising == AdvertisingPowerUnknown) {
-    snprintf(reply, size, "> %s%d dBm | advertising power unavailable", mode, desired);
+    snprintf(reply, size, "> %s%d dBm | adv unknown", mode, desired);
   } else {
     snprintf(reply, size, "> %s%d dBm | advertising %d dBm%s", mode, desired, advertising,
              advertising == desired ? "" : " (change pending)");

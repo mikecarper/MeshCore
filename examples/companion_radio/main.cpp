@@ -3360,11 +3360,16 @@ static void disableCompanionBluetoothForCli() {
 }
 
 static void serviceCompanionBluetoothControl() {
-  if (companion_bluetooth_off_at == 0) return;
-  const int32_t elapsed = (int32_t)(millis() - companion_bluetooth_off_at);
+  const uint32_t off_at = companion_bluetooth_off_at;
+  uint32_t deadline = off_at;
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+  if (deadline == 0) deadline = mesh::bletx::restartAt();
+#endif
+  if (deadline == 0) return;
+  const int32_t elapsed = (int32_t)(millis() - deadline);
   if (elapsed < 0) return;
   // The other host may have disconnected while the BLE reply was draining.
-  if (!companion_bluetooth_force_off && !hasCompanionNonBluetoothClient()) {
+  if (off_at && !companion_bluetooth_force_off && !hasCompanionNonBluetoothClient()) {
     companion_bluetooth_off_at = 0;
     mesh::usbLoggingPort().println(
         "Bluetooth off cancelled: no other active management connection");
@@ -3373,6 +3378,18 @@ static void serviceCompanionBluetoothControl() {
   // Give the requesting BLE client its reply, with a bounded wait even when
   // its notification queue is stuck. The command itself reports a request.
   if (bluetooth_interface.hasPendingIO() && elapsed < 1750) return;
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+  if (off_at == 0) {
+    mesh::bletx::restartAt() = 0;
+    if (interface_manager.isBluetoothEnabled()
+        && !mesh::wireless::control().blocked(mesh::wireless::Bluetooth)
+        && mesh::bletx::advertisingPower().load() != mesh::bletx::configured(mesh::bletx::preference())) {
+      disableCompanionBluetoothForCli();
+      interface_manager.enableBluetooth();
+    }
+    return;
+  }
+#endif
   if (!the_mesh.setBluetoothEnabledPreference(false)) {
     companion_bluetooth_off_at = 0;
     mesh::usbLoggingPort().println(

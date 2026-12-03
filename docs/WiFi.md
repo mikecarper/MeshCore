@@ -833,8 +833,9 @@ available. In `auto`, V4 and V4 R8 use -24 dBm with a screen
 and +20 dBm when headless. An original V4 that boots with `display.type off`
 uses -24 dBm because it skips panel detection. Other ESP32 and nRF52 builds
 default to +3 and +4 dBm respectively, subject to board overrides.
-`set bluetooth.tx <dBm>` saves a supported hardware step. Turn Bluetooth off
-and back on, or reboot, to apply the new setting.
+`set bluetooth.tx <dBm>` saves a supported hardware step. Active Bluetooth
+restarts automatically after replying to apply the change. Bluetooth that is
+off uses the new setting the next time it starts.
 
 ## Companion WiFi compatibility settings
 

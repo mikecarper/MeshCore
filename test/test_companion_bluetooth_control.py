@@ -13,8 +13,10 @@ MAIN = (ROOT / 'examples/companion_radio/main.cpp').read_text()
 HARNESS = r'''
 #include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <helpers/BluetoothTxPower.h>
 #include <helpers/MultiSerialInterface.h>
 #include "examples/companion_radio/CompanionBluetooth.h"
 uint32_t now_ms=100;
@@ -229,6 +231,85 @@ int main(){
 
 
 class BluetoothControlTests(unittest.TestCase):
+    def test_saved_tx_power_restarts_active_bluetooth_after_reply(self):
+        mesh_source = (ROOT / 'examples/companion_radio/MyMesh.cpp').read_text()
+        start = mesh_source.index('#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM)',
+                                  mesh_source.index('bool MyMesh::handleLocalControlCommand('))
+        end = mesh_source.index('\n#endif', start)
+        setter = mesh_source[start:end] + '\n#endif'
+        service = '\n'.join(method(MAIN, signature) for signature in (
+            'static bool hasCompanionNonBluetoothClient(',
+            'static void disableCompanionBluetoothForCli(',
+            'static void serviceCompanionBluetoothControl('))
+        scenario = r'''
+static struct { uint8_t bluetooth_tx=0; } _prefs;
+static bool savePreference(uint8_t& preference, uint8_t value) {
+ if (!the_mesh.storage_accepts) return false;
+ preference=value;
+ return true;
+}
+static bool txCommand(const char* command, char* reply, size_t reply_size) {
+@SETTER@
+ return false;
+}
+int main() {
+ using namespace mesh::bletx;
+ interface_manager.addInterface(InterfaceType::Bluetooth,&bluetooth_interface);
+ interface_manager.enable();
+ bluetooth_interface.connected=true;
+ advertisingPower().store(configured(0));
+ const unsigned initialEnables=bluetooth_interface.enables;
+ char reply[160];
+ the_mesh.storage_accepts=false;
+ assert(txCommand("set bluetooth.tx 6",reply,sizeof(reply)));
+ assert(!restartAt() && preference()==0 && strstr(reply,"could not be saved"));
+ the_mesh.storage_accepts=true;
+ assert(txCommand("set bluetooth.tx 6",reply,sizeof(reply)));
+ assert(preference()==70 && strstr(reply,"OK") && restartAt());
+ now_ms+=249;
+ serviceCompanionBluetoothControl();
+ assert(bluetooth_interface.disabled==0);
+ bluetooth_interface.busy=true;
+ ++now_ms;
+ serviceCompanionBluetoothControl();
+ assert(bluetooth_interface.disabled==0);
+ bluetooth_interface.busy=false;
+ serviceCompanionBluetoothControl();
+ assert(bluetooth_interface.disabled==1 && bluetooth_interface.enabled);
+ assert(bluetooth_interface.enables==initialEnables+1);
+ assert(!restartAt() && the_mesh.saves==0 && the_mesh.durable_bluetooth_preference);
+ advertisingPower().store(6);
+ assert(txCommand("set ble.tx 6",reply,sizeof(reply)));
+ now_ms+=251;
+ serviceCompanionBluetoothControl();
+ assert(bluetooth_interface.disabled==1 && !restartAt());
+ interface_manager.disableBluetooth();
+ const unsigned stopped=bluetooth_interface.disabled;
+ assert(txCommand("set bluetooth.tx auto",reply,sizeof(reply)));
+ now_ms+=251;
+ serviceCompanionBluetoothControl();
+ assert(!bluetooth_interface.enabled && bluetooth_interface.disabled==stopped);
+ assert(preference()==0 && !restartAt());
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder/'Arduino.h').write_text('#pragma once\n#include <cstdint>\n#include <cstddef>\n')
+            source = folder/'bluetooth.cpp'
+            source.write_text(HARNESS.split('@METHODS@')[0] + service + '\n'
+                              + scenario.replace('@SETTER@', setter))
+            for platform in ('NRF52_PLATFORM', 'ESP32_PLATFORM'):
+                with self.subTest(platform=platform):
+                    binary = folder/platform
+                    built = subprocess.run([
+                        os.environ.get('CXX', 'g++'), '-std=c++17', '-Wall', '-Wextra',
+                        '-I'+str(folder), '-I'+str(ROOT), '-I'+str(ROOT/'src'),
+                        '-DBLE_PIN_CODE=123456', '-D'+platform, str(source), '-o', str(binary),
+                    ], capture_output=True, text=True)
+                    self.assertEqual(built.returncode, 0, built.stderr)
+                    ran = subprocess.run([str(binary)], capture_output=True, text=True)
+                    self.assertEqual(ran.returncode, 0, ran.stderr)
+
     def test_actual_commands_and_connection_guards(self):
         guards = '\n'.join(method(MAIN, signature) for signature in (
             'static bool hasCompanionNonBluetoothClient(',
