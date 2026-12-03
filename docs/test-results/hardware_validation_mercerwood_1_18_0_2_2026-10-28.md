@@ -228,6 +228,10 @@ The remaining release gates are the Tower's missing discovery responses,
 T096's extra BLE connection, T1000-E's failed BLE phase and the unqualified
 S3. Successful checks on other interfaces do not clear those results.
 
+The [29 October hardware follow-up](hardware_followup_1_18_0_2_2026-10-29.md)
+records current-candidate retests and the USB/charging power findings. The
+measurements above retain their original sources and results.
+
 Read-only OTA readiness is distinct from an actual LoRa firmware transfer and
 installation. These checks do not establish range, calibrated transmit power,
 display pixel quality, cold-power recovery, phone interoperability, current

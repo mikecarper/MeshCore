@@ -1,0 +1,310 @@
+{
+  "schema": 1,
+  "date": "2026-10-29",
+  "status": "finite_retests_complete_tower_charging_followup_pending",
+  "release_approval": false,
+  "firmware_source": "cfc9d44bc94ff039007b78ac3df51f4a455e735b",
+  "later_fixture_only_head": "de2401c5464341f2127c3f6ca976c3fcd795c353",
+  "t096": {
+    "normal_firmware_runs": [
+      {
+        "passed": true,
+        "sessions_completed": 3,
+        "payload_sessions_passed": true,
+        "hci_lifecycle": {
+          "target_successful_connection_events": 3,
+          "target_failed_establishments": 0,
+          "target_command_failures": 0,
+          "target_disconnect_reasons": [
+            "0x16",
+            "0x16",
+            "0x16"
+          ],
+          "target_disconnect_statuses": [
+            "0x00",
+            "0x00",
+            "0x00"
+          ],
+          "ignored_foreign_connection_events": 0,
+          "unattributed_controller_events": 0,
+          "lifecycle_parse_errors": 0,
+          "minimum_required_sessions": 3,
+          "target_open_handles_at_end": 0,
+          "target_pending_attempts_at_end": 0,
+          "target_establishment_0x3e_disconnects": 0,
+          "target_timeout_0x08_disconnects": 0,
+          "target_ll_response_timeout_0x22_disconnects": 0,
+          "classification_complete": true,
+          "clean": true,
+          "capture_ended_before_timeout": true
+        },
+        "trace_sha256": "2c4c6cc9391dcc3a383d0d129d1b74a851720c9a614b15e9d7cb8334c1f62845",
+        "started_at": "2026-10-29T15:07:43.607416+00:00",
+        "finished_at": "2026-10-29T15:10:00.798540+00:00"
+      },
+      {
+        "passed": true,
+        "sessions_completed": 3,
+        "payload_sessions_passed": true,
+        "hci_lifecycle": {
+          "target_successful_connection_events": 3,
+          "target_failed_establishments": 0,
+          "target_command_failures": 0,
+          "target_disconnect_reasons": [
+            "0x16",
+            "0x16",
+            "0x16"
+          ],
+          "target_disconnect_statuses": [
+            "0x00",
+            "0x00",
+            "0x00"
+          ],
+          "ignored_foreign_connection_events": 0,
+          "unattributed_controller_events": 0,
+          "lifecycle_parse_errors": 0,
+          "minimum_required_sessions": 3,
+          "target_open_handles_at_end": 0,
+          "target_pending_attempts_at_end": 0,
+          "target_establishment_0x3e_disconnects": 0,
+          "target_timeout_0x08_disconnects": 0,
+          "target_ll_response_timeout_0x22_disconnects": 0,
+          "classification_complete": true,
+          "clean": true,
+          "capture_ended_before_timeout": true
+        },
+        "trace_sha256": "06506cfe86863aecc43428ce65bc3b22d08d50ea271bb0ccba2430e2df80f9ea",
+        "started_at": "2026-10-29T16:52:15.763466+00:00",
+        "finished_at": "2026-10-29T16:54:33.747584+00:00"
+      }
+    ],
+    "current_clean_sessions": 6,
+    "historical_failure_stage": "pre-authentication remote-feature exchange, 0x3e after177.879ms",
+    "historical_underlying_cause": "unassigned; no firmware remedy demonstrated",
+    "warm_preparation": "second run followed one warm reboot clearing idle watchdog flag8 at6483s; no long-idle pass claimed"
+  },
+  "t1000": {
+    "normal_suspended_usb": {
+      "passed": true,
+      "sessions_completed": 3,
+      "payload_sessions_passed": true,
+      "hci_lifecycle": {
+        "target_successful_connection_events": 3,
+        "target_failed_establishments": 0,
+        "target_command_failures": 0,
+        "target_disconnect_reasons": [
+          "0x16",
+          "0x16",
+          "0x16"
+        ],
+        "target_disconnect_statuses": [
+          "0x00",
+          "0x00",
+          "0x00"
+        ],
+        "ignored_foreign_connection_events": 0,
+        "unattributed_controller_events": 0,
+        "lifecycle_parse_errors": 0,
+        "minimum_required_sessions": 3,
+        "target_open_handles_at_end": 0,
+        "target_pending_attempts_at_end": 0,
+        "target_establishment_0x3e_disconnects": 0,
+        "target_timeout_0x08_disconnects": 0,
+        "target_ll_response_timeout_0x22_disconnects": 0,
+        "classification_complete": true,
+        "clean": true,
+        "capture_ended_before_timeout": true
+      },
+      "trace_sha256": "747973d4239bea086aff67296b94b27c20987c0ccff0074ea3469f8773593121",
+      "started_at": "2026-10-29T16:56:32.964076+00:00",
+      "finished_at": "2026-10-29T16:58:51.684832+00:00"
+    },
+    "normal_resumed_active_usb": {
+      "passed": false,
+      "sessions_completed": 3,
+      "payload_sessions_passed": true,
+      "hci_lifecycle": {
+        "target_successful_connection_events": 6,
+        "target_failed_establishments": 0,
+        "target_command_failures": 0,
+        "target_disconnect_reasons": [
+          "0x22",
+          "0x3e",
+          "0x3e",
+          "0x3e",
+          "0x16",
+          "0x22"
+        ],
+        "target_disconnect_statuses": [
+          "0x00",
+          "0x00",
+          "0x00",
+          "0x00",
+          "0x00",
+          "0x00"
+        ],
+        "ignored_foreign_connection_events": 0,
+        "unattributed_controller_events": 0,
+        "lifecycle_parse_errors": 0,
+        "minimum_required_sessions": 3,
+        "target_open_handles_at_end": 0,
+        "target_pending_attempts_at_end": 0,
+        "target_establishment_0x3e_disconnects": 3,
+        "target_timeout_0x08_disconnects": 0,
+        "target_ll_response_timeout_0x22_disconnects": 2,
+        "classification_complete": true,
+        "clean": false,
+        "capture_ended_before_timeout": true
+      },
+      "trace_sha256": "40b33b40ae583d0790ac63cbca84b6a784276f627026874da9d0d058576f19e7",
+      "started_at": "2026-10-29T17:04:14.752557+00:00",
+      "finished_at": "2026-10-29T17:07:26.564700+00:00"
+    },
+    "same_image_same_boot": true,
+    "suspended_samples": 727,
+    "suspended_runtime_active_time_ms": 422426,
+    "active_samples": 984,
+    "active_time_elapsed_ms": 205743,
+    "usb_restored_after_each": true,
+    "simultaneous_active_usb_ble_qualified": false,
+    "finding": "active Pi USB reproduces strict BLE failure; actual USB suspend passes",
+    "component_or_driver_cause": "not established; existing USB priority policy retained"
+  },
+  "tower": {
+    "normal_firmware_trials": [
+      {
+        "status": "all_requests_passed",
+        "requests": 3,
+        "tag_replies": 3,
+        "witness_complete_samples": 0,
+        "request_retries": 0,
+        "restoration": {
+          "awake_hold": "revoked",
+          "tag": "restored",
+          "tower": "restored"
+        },
+        "preamble_symbols": 512,
+        "tag_rxps": false,
+        "passive_v43_witness": false
+      },
+      {
+        "status": "diagnostic_failures_recorded",
+        "requests": 3,
+        "tag_replies": 2,
+        "witness_complete_samples": 0,
+        "request_retries": 0,
+        "restoration": {
+          "awake_hold": "revoked",
+          "tag": "restored",
+          "tower": "restored"
+        },
+        "preamble_symbols": 32,
+        "tag_rxps": false,
+        "passive_v43_witness": false
+      },
+      {
+        "status": "all_requests_passed",
+        "requests": 3,
+        "tag_replies": 3,
+        "witness_complete_samples": 3,
+        "request_retries": 0,
+        "restoration": {
+          "awake_hold": "revoked",
+          "tag": "restored",
+          "tower": "restored",
+          "witness": "restored"
+        },
+        "preamble_symbols": 32,
+        "tag_rxps": false,
+        "passive_v43_witness": true
+      },
+      {
+        "status": "all_requests_passed",
+        "requests": 3,
+        "tag_replies": 3,
+        "witness_complete_samples": 3,
+        "request_retries": 0,
+        "restoration": {
+          "awake_hold": "revoked",
+          "tag": "restored",
+          "tower": "restored",
+          "witness": "restored"
+        },
+        "preamble_symbols": 32,
+        "tag_rxps": true,
+        "passive_v43_witness": true
+      },
+      {
+        "status": "all_requests_passed",
+        "requests": 9,
+        "tag_replies": 9,
+        "witness_complete_samples": 9,
+        "request_retries": 0,
+        "restoration": {
+          "awake_hold": "revoked",
+          "tag": "restored",
+          "tower": "restored",
+          "witness": "restored"
+        },
+        "preamble_symbols": 32,
+        "tag_rxps": true,
+        "passive_v43_witness": true
+      }
+    ],
+    "last_reported_mv": 2894,
+    "reported_percent": 0,
+    "adc_multiplier": 1.0,
+    "battery_profile": "liion",
+    "battery_range_mv": [
+      3000,
+      4200
+    ],
+    "meter_voltage_verified": false,
+    "user_reported_battery_switch_turned_on": true,
+    "required_charging_supply": "USB-C PD20V or DC/solar18-24V; ordinary5V USB MCU supply is not specified charging power",
+    "charging_and_rf_retest_pending": true,
+    "first_current_short_preamble_miss_unresolved": true,
+    "final_nine_request_controls": {
+      "groups": 3,
+      "quiet_before_every_group_s": 122,
+      "reply_deadline_s": 60,
+      "fresh_nonce_each": true,
+      "automatic_retries": 0
+    },
+    "awake_holds_revoked_and_settings_restored": true,
+    "user_reported_pd_charger_connected": true,
+    "current_voltage_after_pd_unverified": true,
+    "usb_data_endpoint_absent_after_pd": true,
+    "remote_power_query": {
+      "transport": "Full Companion Tag direct admin",
+      "login_attempts": 1,
+      "remote_commands": 0,
+      "result": "login timeout; sleep/credentials/RF reachability unassigned",
+      "source_settings_restored": true
+    },
+    "final_retest_waits_for_usb_data_reconnection": true
+  },
+  "restoration": {
+    "t1000_normal_zip_sha256": "21d6a7575d006543b52ccaf554da71455e525cc738834cfa2d76cef17939ee28",
+    "spare_rak4631_normal_zip_sha256": "44dee2b440eb10be1eaadfb28a353f1cdc9ad2cea5377781f9d2f85e1bd3d010",
+    "both_normal_versions_and_identities_verified": true,
+    "mqtt_collector_active": true
+  },
+  "primary_power_sources": [
+    "https://heltec.org/project/meshtower/",
+    "https://resource.heltec.cn/download/MeshTower-V2/datasheet/MeshTower-V2.pdf"
+  ],
+  "input_evidence_sha256": {
+    "t096-cfc-r2.safe.json": "5a772655cad0edf424eb6fd9da623e64355ad136cae27348f818a617dba31f29",
+    "t096-cfc-r3.safe.json": "33a8009549f9dd031ac6e8f28f970a10d8aad2a4369470d77096f5125d125c6c",
+    "t1000-cfc-suspended-r1/summary.safe.json": "af92cb2a9fb5b60e11fea782b7c243657b3a9a568b95fe30b5899709d67b91b5",
+    "t1000-cfc-active-r1.safe.json": "d7a2f58987251faf5b10fabd4c40fc13fc8ce357a3cd5bb6a9ccba1e86fe4e49",
+    "t1000-suspended-parent.safe.json": "c2e7e5243b13374746da4ed17638b50f2c0e57f0390dbf2e334127163c4ad97e",
+    "t1000-active-parent.safe.json": "2e16e63d072190f02513883ceb105d361c0b89d34ad2268040e64bbced00a1ee",
+    "tower-cfc-r3.safe.json": "f7dd5253b3c00537a24219b69517762ace12240d542a8f2ae0edede87446a228",
+    "tower-preamble32-tag-off-cfc-r1.safe.json": "a0748a982915d57c85b3e95839deb31aa7fea64fdbb3e5e5ce8e759e9f0fde94",
+    "tower-preamble32-passive-v43-cfc-r1.safe.json": "6b08cc1efadc1435b83f253f292359eeb79efd6f3bd90023a9e1910fe01b7ba2",
+    "tower-preamble32-passive-v43-tag-on-cfc-r1.safe.json": "cbed5f8443541aca9494cf50ca01d2896aaf5ef204698922ca4ca82a775090c3",
+    "tower-preamble32-passive-v43-tag-on-nine-cfc-r1.safe.json": "2700df6b5a24e4ddc1488bb863a042dd26ce64a894283db729354eb8b7e2645d"
+  }
+}
