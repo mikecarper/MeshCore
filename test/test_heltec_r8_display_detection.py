@@ -173,6 +173,7 @@ public:
 
 MAIN = r'''
 #include "ST7789LCDDisplay.h"
+#include <helpers/Radio24GHzProfile.h>
 void frame(ST7789LCDDisplay& d) {
   const uint8_t bits[]={0x80};
   d.clear(); d.startFrame(); d.setTextSize(2); d.setColor(1); d.setCursor(0,0);
@@ -181,6 +182,8 @@ void frame(ST7789LCDDisplay& d) {
 }
 int main(int argc,char** argv) {
   assert(argc==2); scenario=argv[1];
+  using mesh::radio24::Screen;
+  mesh::radio24::screen().store(Screen::Present);
   RefCountedDigitalPin rail(40); rail.begin();
   const bool other_owner=scenario!="unshared";
   if (other_owner) rail.claim();
@@ -200,6 +203,7 @@ int main(int argc,char** argv) {
   const bool begun=d.begin();
   if (absent || scenario=="spi-fail") {
     assert(!begun && !d.isOn() && "invalid LCD must remain headless");
+    assert(mesh::radio24::screenPresent()==!absent);
     assert(init_calls==0 && spi_begins==(scenario=="spi-fail" ? 1u : 0u) && draws==0);
     assert(spi_ends==(scenario=="spi-fail" ? 1u : 0u));
     assert(levels[PIN_TFT_RST]==HIGH && "shared touch reset must not remain LOW");
@@ -213,6 +217,7 @@ int main(int argc,char** argv) {
     return 0;
   }
   assert(begun && d.isOn() && init_calls==1 && spi_begins==1 && initialized);
+  assert(mesh::radio24::screenPresent());
   assert(last_rotation==((DISPLAY_ROTATION+2)&3));
   assert(transactions==(scenario=="recover" ? 12u : 6u));
   assert(reads==24*transactions && levels[PIN_TFT_LEDA_CTL]==HIGH);
@@ -220,6 +225,7 @@ int main(int argc,char** argv) {
   frame(d); const auto painted=draws, reset_count=resets, probes=transactions;
   assert(d.begin() && init_calls==1 && transactions==probes);
   d.turnOff(); assert(!d.isOn() && levels[PIN_TFT_RST]==HIGH && levels[PIN_TFT_LEDA_CTL]==LOW);
+  assert(mesh::radio24::screenPresent());
   assert(levels[40]==HIGH && "display off must retain the other peripheral claim");
   frame(d); d.setFlipped(false); assert(draws==painted);
   for (unsigned i=0;i<100;++i) { d.turnOn(); assert(d.isOn()); d.turnOff(); }

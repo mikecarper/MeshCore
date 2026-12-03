@@ -394,9 +394,9 @@ void loop() {
         && !mesh::isUsbLoggingWatchdogArmed() && board.sleepUntilMicroseconds(deadline_us);
   };
 #endif
-  if (mesh::rxquiet::service(radio_driver,
-          !mesh::morseTimingActive(&radio_driver)
-          && !board.isOTAUpdateRunning() && !board.isRadioTestActive(), sleep_rx)) return;
+  const auto quiet_block = mesh::rxquiet::runtimeBlock(false,
+      mesh::morseTimingActive(&radio_driver), board.isOTAUpdateRunning(), board.isRadioTestActive());
+  if (mesh::rxquiet::service(radio_driver, quiet_block, sleep_rx)) return;
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.

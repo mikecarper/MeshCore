@@ -366,7 +366,9 @@ On ESP32 and nRF52 Companions, use `get bluetooth.tx` and
 nRF52 unless a build specifies a power level. Heltec V4 and V4 R8 use
 -24 dBm in `auto` with a screen and +20 dBm when headless. An original V4
 that boots with `display.type off` uses -24 dBm.
-Reboot after changing the saved setting.
+`get bluetooth.tx` shows the configured value and the last applied
+advertising power when available. Turn Bluetooth off and back on, or reboot,
+to apply a saved change.
 
 Use `set wifi on` to enable WiFi on a fresh install. `set webui on` saves
 the portal's startup preference and starts it when WiFi is enabled.
@@ -3010,7 +3012,8 @@ Boards without a usable radio interrupt report `ready=0` and reject
 LoRa preamble and briefly holds other work on both CPU cores until the packet
 finishes, or for at most 700 ms. It does not run during LoRa receive power
 saving, OTA, radio tests, or active 2.4 GHz service. `get radio.rxquiet` reports
-the saved state and hold/timeout counters. On Heltec V4 and V4 R8, the radio SPI
+the saved state, worker readiness, whether RX Quiet is armed, any reason
+it is blocked, and hold/timeout counters. On Heltec V4 and V4 R8, the radio SPI
 clock runs at 2 MHz while RX Quiet is armed. Disabling or suspending RX Quiet
 restores the selected `radio.fast.spi` speed. `get radio.fast.spi` reports the
 selected value and the effective clock in Hz. On Heltec V4 repeaters scanning

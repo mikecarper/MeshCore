@@ -109,6 +109,7 @@ struct Settings {
   template<class... T> void setDisconnectCallback(T...) {}
   template<class... T> void setSecuredCallback(T...) {}
   template<class... T> void setType(T...) {}
+  void clearData() {}
   template<class... T> void addFlags(T...) {}
   template<class... T> void addTxPower(T...) {}
   template<class... T> void addService(T...) {}
@@ -186,6 +187,7 @@ struct SerialBLEInterface {
   static void sendMotaRequest() {}
   static void onMotaResponse() {}
   void configureBondedOnlyAdvertising(const mesh::companion::BluetoothPeerIdentity&, bool) {}
+  void configureAdvertisingData();
   bool begin(const char*, const char*, uint32_t, const uint8_t* = nullptr,
              bool = false, bool = false,
              const mesh::companion::BluetoothPeerIdentity* = nullptr);
@@ -251,7 +253,8 @@ class Nrf52BleStartupTest(unittest.TestCase):
     def test_reported_startup_failures_are_not_reinitialized(self):
         serial_source = (ROOT / "src/helpers/nrf52/SerialBLEInterface.cpp").read_text()
         formatter = method(serial_source, "static bool formatDeviceName(")
-        begin = method(serial_source, "bool SerialBLEInterface::begin(")
+        begin = (method(serial_source, "void SerialBLEInterface::configureAdvertisingData(")
+                 + "\n" + method(serial_source, "bool SerialBLEInterface::begin("))
         header = (ROOT / "src/helpers/nrf52/SerialBLEInterface.h").read_text()
         # Use the real in-class startup initializers, too.
         fields = "\n".join(line for line in header.splitlines()

@@ -70,6 +70,40 @@ int main() {
 }
 """
 
+ESP32_STORAGE_HARNESS = r"""
+#include <cassert>
+#define ESP32 1
+using esp_err_t = int;
+constexpr esp_err_t ESP_OK = 0;
+static bool filesystem_ok;
+static esp_err_t nvs_result;
+static unsigned nvs_erases;
+static esp_err_t nvs_flash_erase() { ++nvs_erases; return nvs_result; }
+namespace fs {
+struct SPIFFSFS { bool format() { return filesystem_ok; } };
+}
+struct DataStore {
+    fs::SPIFFSFS filesystem, *_fs = &filesystem;
+    struct { void clear() {} } _advert_write;
+    int _contact_recovery = 0;
+    bool _identity_creation_blocked = false, _prefs_load_incomplete = false,
+        _channel_load_incomplete = false, _contact_write_requested = false,
+        _uncached_contact_load_incomplete = false;
+    void *_prefs_recovery_source = nullptr, *_channel_recovery_source = nullptr;
+    bool formatFileSystem();
+};
+@FORMAT@
+int main() {
+    DataStore store;
+    assert(!store.formatFileSystem() && nvs_erases == 0);
+    filesystem_ok = true;
+    nvs_result = 1;
+    assert(!store.formatFileSystem() && nvs_erases == 1);
+    nvs_result = ESP_OK;
+    assert(store.formatFileSystem() && nvs_erases == 2);
+}
+"""
+
 
 class CompanionFactoryResetTest(unittest.TestCase):
     def test_reply_drains_before_reboot(self):
@@ -81,6 +115,19 @@ class CompanionFactoryResetTest(unittest.TestCase):
             code = Path(folder) / "reset.cpp"
             binary = Path(folder) / "reset"
             code.write_text(HARNESS.replace("@RESET@", branch.replace("} else if", "if", 1)))
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(code), "-o", str(binary)],
+                           check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_esp32_keeps_nvs_when_filesystem_format_fails(self):
+        source = Path(__file__).resolve().parents[1] / "examples/companion_radio/DataStore.cpp"
+        body = extract_braced(source.read_text(encoding="ascii"), "bool DataStore::formatFileSystem()")
+        compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
+        self.assertIsNotNone(compiler, "host C++ compiler required")
+        with tempfile.TemporaryDirectory() as folder:
+            code = Path(folder) / "storage.cpp"
+            binary = Path(folder) / "storage"
+            code.write_text(ESP32_STORAGE_HARNESS.replace("@FORMAT@", body))
             subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(code), "-o", str(binary)],
                            check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)

@@ -789,10 +789,18 @@ bool SerialBLEInterface::advertisingAllowed() const {
 bool SerialBLEInterface::startAdvertising(const char* failure_cause) {
   if (!advertisingAllowed()) return false;
   const bool started = Bluefruit.Advertising.start(0);
+  mesh::bletx::advertisingPower().store(started ? Bluefruit.getTxPower() : mesh::bletx::AdvertisingPowerUnknown);
   meshBleTrace(0xf012, 0xffff, started, _bonded_only);
   if (started) return true;
   if (_bonded_only) requestBondedOnlyRecovery(failure_cause);
   return false;
+}
+
+void SerialBLEInterface::configureAdvertisingData() {
+  Bluefruit.Advertising.clearData();
+  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
+  Bluefruit.Advertising.addTxPower();
+  Bluefruit.Advertising.addService(bleuart);
 }
 
 bool SerialBLEInterface::setPin(uint32_t pin_code) {
@@ -1005,9 +1013,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
 
   Bluefruit.Advertising.setType(
       BLE_GAP_ADV_TYPE_CONNECTABLE_SCANNABLE_UNDIRECTED);
-  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addTxPower();
-  Bluefruit.Advertising.addService(bleuart);
+  configureAdvertisingData();
 
   Bluefruit.ScanResponse.addName();
 
@@ -1302,6 +1308,10 @@ bool SerialBLEInterface::isAdvertising() const {
 void SerialBLEInterface::enable() {
   if (_isEnabled) return;
 
+  const int8_t dbm = mesh::bletx::configured(mesh::bletx::preference());
+  if (dbm != Bluefruit.getTxPower() && Bluefruit.setTxPower(dbm) && !_bonded_only) {
+    configureAdvertisingData();
+  }
   recv_queue.setEnabled(true);
   _pairingRequestPending.store(false, std::memory_order_release);
   _isEnabled = true;
@@ -1333,6 +1343,7 @@ void SerialBLEInterface::disable() {
 
   Bluefruit.Advertising.restartOnDisconnect(false);
   Bluefruit.Advertising.stop();
+  mesh::bletx::advertisingPower().store(mesh::bletx::AdvertisingPowerUnknown);
   disconnect();
   _security_timer.cancel();
   _companion_start_timer.cancel();

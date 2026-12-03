@@ -823,7 +823,8 @@ bool SerialBLEInterface::startBluetoothStack(bool clear_bonds) {
   if (esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_DEFAULT, level) != ESP_OK) {
     BLE_DEBUG_PRINTLN("Could not apply BLE TX power");
   }
-  (void)esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, level);
+  const bool advertising_power_set = esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, level) == ESP_OK;
+  mesh::bletx::advertisingPower().store(advertising_power_set ? dbm : mesh::bletx::AdvertisingPowerUnknown);
   (void)esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_SCAN, level);
 
   // Create the BLE Server
@@ -1589,6 +1590,7 @@ void SerialBLEInterface::servicePowerState() {
     return;
   }
   if (!stopBluetoothStack()) return;
+  mesh::bletx::advertisingPower().store(mesh::bletx::AdvertisingPowerUnknown);
 #if defined(MESH_BLUEDROID_BOND_PROTECTION) && MESH_BLUEDROID_BOND_PROTECTION
   // No Bluetooth task can access the staging state after host shutdown.
   mesh_bl_narrow_reset_staging();

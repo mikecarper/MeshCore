@@ -3,6 +3,7 @@
 #include "Radio24GHzProfile.h"
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 namespace mesh { namespace bletx {
 
@@ -41,6 +42,25 @@ inline int8_t configured(uint8_t encoded) {
 inline uint8_t& preference() {
   static uint8_t encoded = 0;
   return encoded;
+}
+
+constexpr int8_t AdvertisingPowerUnknown = INT8_MIN;
+
+inline std::atomic<int8_t>& advertisingPower() {
+  static std::atomic<int8_t> power{AdvertisingPowerUnknown};
+  return power;
+}
+
+inline void formatStatus(char* reply, size_t size, uint8_t encoded) {
+  const int8_t desired = configured(encoded);
+  const int8_t advertising = advertisingPower().load();
+  const char* mode = encoded ? "" : "auto, ";
+  if (advertising == AdvertisingPowerUnknown) {
+    snprintf(reply, size, "> %s%d dBm | advertising power unavailable", mode, desired);
+  } else {
+    snprintf(reply, size, "> %s%d dBm | advertising %d dBm%s", mode, desired, advertising,
+             advertising == desired ? "" : " (change pending)");
+  }
 }
 #endif
 

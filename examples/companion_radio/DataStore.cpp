@@ -941,9 +941,11 @@ bool DataStore::formatFileSystem() {
   }
   return success;
 #elif defined(ESP32)
-  bool fs_success = ((fs::SPIFFSFS *)_fs)->format();
-  esp_err_t nvs_err = nvs_flash_erase(); // no need to reinit, will be done by reboot
-  if (fs_success && nvs_err == ESP_OK) {
+  // Leave NVS preferences and credentials available when filesystem erase
+  // fails. Successful reset reinitializes NVS on the next boot.
+  if (!((fs::SPIFFSFS *)_fs)->format()) return false;
+  const esp_err_t nvs_err = nvs_flash_erase();
+  if (nvs_err == ESP_OK) {
     _contact_recovery = 0;
     _advert_write.clear();
     _identity_creation_blocked = false;
@@ -958,7 +960,7 @@ bool DataStore::formatFileSystem() {
     _uncached_contact_load_incomplete = false;
 #endif
   }
-  return fs_success && (nvs_err == ESP_OK);
+  return nvs_err == ESP_OK;
 #else
   #error "need to implement format()"
 #endif

@@ -135,6 +135,7 @@ class SerialBLEInterface : public BaseSerialInterface {
   void requestBondedOnlyRecovery(const char* cause);
   bool advertisingAllowed() const;
   bool startAdvertising(const char* failure_cause);
+  void configureAdvertisingData();
   bool isValidConnection(uint16_t handle, bool requireWaitingForSecurity = false) const;
   bool isAdvertising() const;
   static void onConnect(uint16_t connection_handle);

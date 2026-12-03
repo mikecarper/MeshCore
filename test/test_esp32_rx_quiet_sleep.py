@@ -99,8 +99,9 @@ static bool servicePacket(Wake cause, bool dual = false) {
   dio = false;
   now += 60000;
   wake = cause;
-  return dual ? mesh::rxquiet::serviceRadio2(radio, true, sleepUntil)
-              : mesh::rxquiet::service(radio, true, sleepUntil);
+  using namespace mesh::rxquiet;
+  return dual ? serviceRadio2(radio, Block::None, sleepUntil)
+              : service(radio, Block::None, sleepUntil);
 }
 int main() {
   using namespace mesh::rxquiet;
@@ -141,10 +142,16 @@ int main() {
   assert(servicePacket(Wake::Veto) && dio && peer_notifies == 2 && sleepHolds == 3);
   radio.rxps = true;
   assert(!servicePacket(Wake::Packet) && !radio.spi_quiet && sleep_calls == 5);
+  assert(handleCommand("get radio.rxquiet", reply, sizeof(reply)));
+  assert(strstr(reply, "enabled=1 ready=1 armed=0 block=rxps"));
+  assert(!service(radio, runtimeBlock(true, false, false, false), sleepUntil));
+  assert(handleCommand("get radio.rxquiet", reply, sizeof(reply)));
+  assert(strstr(reply, "armed=0 block=2.4ghz"));
   assert(handleCommand("set radio.rxquiet.sleep off", reply, sizeof(reply)) && saved_sleep == false);
   radio.rxps = false;
   assert(servicePacket(Wake::Packet, true) && sleep_calls == 5 && peer_notifies == 3);
   assert(handleCommand("get radio.rxquiet", reply, sizeof(reply)));
+  assert(strstr(reply, "armed=1 block=none"));
   assert(strstr(reply, "sleep_holds=3"));
 }
 '''.replace("@QUIET@", quiet)

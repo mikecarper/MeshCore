@@ -1,4 +1,5 @@
 #include <helpers/esp32/SerialBLEInterface.h>
+#include <helpers/BluetoothTxPower.h>
 #include <algorithm>
 #include <cassert>
 #include <cstring>
@@ -56,6 +57,29 @@ static void initial_saved_off() {
   memset(prefix, 'x', sizeof(prefix)-1); memset(name, 'z', sizeof(name)-1);
   memset(address_copy, 0, sizeof(address_copy));
   a.enable(); verify(a); stop(a); ++suites;
+}
+static void advertising_power_reports_actual_apply() {
+  reset();
+  SerialBLEInterface adapter;
+  mesh::bletx::preference() = 64 + 3;
+  assert(adapter.begin("MeshCore-", "fixed", 246810, custom));
+  adapter.enable();
+  assert(mesh::bletx::advertisingPower().load() == 3);
+  mesh::bletx::preference() = 64 + 9;
+  assert(mesh::bletx::advertisingPower().load() == 3);
+  stop(adapter);
+  assert(mesh::bletx::advertisingPower().load() == mesh::bletx::AdvertisingPowerUnknown);
+  failure = "advertising-power";
+  adapter.enable();
+  assert(adapter.isEnabled());
+  assert(mesh::bletx::advertisingPower().load() == mesh::bletx::AdvertisingPowerUnknown);
+  stop(adapter);
+  failure.clear();
+  adapter.enable();
+  assert(mesh::bletx::advertisingPower().load() == 9);
+  stop(adapter);
+  mesh::bletx::preference() = 0;
+  ++suites;
 }
 static void repeated_cycles_preserve_identity_bonds_and_gatt() {
   reset(); SerialBLEInterface a;
@@ -168,6 +192,7 @@ static void stealth_and_recovery_never_reopen_general_advertising() {
 }
 int main() {
   initial_saved_off(); repeated_cycles_preserve_identity_bonds_and_gatt();
+  advertising_power_reports_actual_apply();
   deferred_disconnect_and_quick_on(); failed_stop_keeps_callback_objects_alive();
   ignored_controller_teardown_failure_is_retried();
   startup_failures_remain_off_and_recover();

@@ -6,9 +6,13 @@
 #include <helpers/BleTxStallWatchdog.h>
 #include <helpers/nrf52/SecuritySessionTimer.h>
 #include <helpers/nrf52/BleRxFrameQueue.h>
+#define NRF52_PLATFORM 1
+#include <helpers/BluetoothTxPower.h>
+#include <cstring>
 #define BLE_CONN_HANDLE_INVALID 0xffff
 #define BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION 0x13
 #define BLE_GAP_SEC_STATUS_SUCCESS 0
+#define BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE 2
 #define BLE_HEALTH_CHECK_INTERVAL 10000
 #define BLE_COMPANION_START_TIMEOUT_MS 15000
 #define BLE_MIN_CONN_INTERVAL 12
@@ -36,13 +40,21 @@ struct BLEConnection {
 };
 struct {
  BLEConnection connection;
+ int8_t tx_power=4;
  struct {
   bool running=false,auto_restart=false;
+  unsigned payload_rebuilds=0;
+  void clearData(){++payload_rebuilds;}
+  void addFlags(unsigned){}
+  void addTxPower(){}
+  template<class Service> void addService(Service&){}
   void restartOnDisconnect(bool enabled){auto_restart=enabled;}
   bool stop(){running=false;return true;}
   bool start(unsigned){running=!physical_link;return running;}
   bool isRunning()const{return running;}
  } Advertising;
+ bool setTxPower(int8_t power){tx_power=power;return true;}
+ int8_t getTxPower()const{return tx_power;}
  BLEConnection* Connection(uint16_t handle){return physical_link&&handle==7?&connection:nullptr;}
  unsigned connected()const{return physical_link?1:0;}
 } Bluefruit;
@@ -70,6 +82,7 @@ struct SerialBLEInterface {
  void enable();void disable();void disconnect();void loop();
  bool advertisingAllowed()const;bool isAdvertising()const;
  bool startAdvertising(const char*);bool isConnected()const;
+ void configureAdvertisingData();
  bool isValidConnection(uint16_t,bool waiting=false)const;
  void recoverStalledTx(const char*,uint16_t handle=BLE_CONN_HANDLE_INVALID,uint32_t generation=0);
  void serviceTxRecovery(uint32_t);
@@ -142,6 +155,30 @@ static void repeated_idle_usb_cycles_restore_advertising() {
  for(unsigned n=0;n<5;++n){link.enable();assert(Bluefruit.Advertising.running);link.disable();assert(!Bluefruit.Advertising.running);clock_ms+=501;}
  link.enable();assert(Bluefruit.Advertising.running);
 }
+static void restart_applies_saved_advertising_power() {
+ physical_link=false;
+ SerialBLEInterface link;instance=&link;
+ link.enable();
+ assert(mesh::bletx::advertisingPower().load()==4);
+ constexpr uint8_t encoded=64+8;
+ mesh::bletx::preference()=encoded;
+ char reply[100];
+ mesh::bletx::formatStatus(reply,sizeof(reply),encoded);
+ assert(strstr(reply,"8 dBm | advertising 4 dBm (change pending)"));
+ const unsigned rebuilds=Bluefruit.Advertising.payload_rebuilds;
+ link.disable();
+ assert(mesh::bletx::advertisingPower().load()==mesh::bletx::AdvertisingPowerUnknown);
+ link.enable();
+ assert(mesh::bletx::advertisingPower().load()==8);
+ assert(Bluefruit.Advertising.payload_rebuilds==rebuilds+1);
+ mesh::bletx::formatStatus(reply,sizeof(reply),encoded);
+ assert(strstr(reply,"8 dBm | advertising 8 dBm")&&!strstr(reply,"pending"));
+ link.disable();link._bonded_only=true;
+ mesh::bletx::preference()=0;
+ link.enable();
+ assert(mesh::bletx::advertisingPower().load()==4);
+ assert(Bluefruit.Advertising.payload_rebuilds==rebuilds+1);
+}
 static void authentication_failure_retains_bond_and_stealth() {
  physical_link=false;link_secured=true;disconnect_requests=0;clock_ms=100;
  SerialBLEInterface link;instance=&link;link.enable();link._bonded_only=true;
@@ -167,4 +204,4 @@ static void authentication_failure_retains_bond_and_stealth() {
 }
 int main(){normal_session();callback_crosses_disable_enable(false);callback_crosses_disable_enable(true);
  reused_handle_and_late_disconnect();closed_physical_link_cannot_block_advertising();repeated_idle_usb_cycles_restore_advertising();
- authentication_failure_retains_bond_and_stealth();}
+ authentication_failure_retains_bond_and_stealth();restart_applies_saved_advertising_power();}

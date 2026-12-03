@@ -1,6 +1,10 @@
 #include "ST7789LCDDisplay.h"
 #include "ColorTheme.h"
 
+#ifdef MESHCORE_HELTEC_R8_TFT_DETECTION
+#include <helpers/Radio24GHzProfile.h>
+#endif
+
 #ifdef MESHCORE_BUFFERED_SPI_DISPLAY
 #include <esp_heap_caps.h>
 #include <new>
@@ -290,6 +294,8 @@ bool ST7789LCDDisplay::begin() {
       (void)*capability;  // Keep the marker bound to the executed probe path.
       _probe_complete = true;
       _present = mesh::ui::heltec_r8::probe();
+      using mesh::radio24::Screen;
+      mesh::radio24::screen().store(_present ? Screen::Present : Screen::None);
       if (!_present) {
         // Release exactly this display's claim. VEXT also powers the radio
         // and other peripherals; never turn the shared rail off directly.

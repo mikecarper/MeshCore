@@ -3,6 +3,10 @@
 #include <Arduino.h>
 #include <string.h>
 
+#if defined(HELTEC_RC32) && defined(RC32_DISPLAY_AUTODETECT) && RC32_DISPLAY_AUTODETECT
+#include <helpers/Radio24GHzProfile.h>
+#endif
+
 #ifndef SPI_FREQUENCY
   #define SPI_FREQUENCY 8000000
 #endif
@@ -382,6 +386,8 @@ bool NV3001BDisplay::begin() {
     (void)*capability;  // Retain proof in the executed optional-screen path.
     probe_complete = true;
     panel_present = mesh::ui::rc32::probe();
+    using mesh::radio24::Screen;
+    mesh::radio24::screen().store(panel_present ? Screen::Present : Screen::None);
     if (!panel_present) {
       if (periph_power) periph_power->release();
       return false;

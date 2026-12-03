@@ -4693,8 +4693,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #endif
 #if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
   if (strcmp(command, "get bluetooth.tx") == 0 || strcmp(command, "get ble.tx") == 0) {
-    snprintf(reply, reply_size, "> %s%d dBm",
-             _prefs.bluetooth_tx ? "" : "auto, ", mesh::bletx::configured(_prefs.bluetooth_tx));
+    mesh::bletx::formatStatus(reply, reply_size, _prefs.bluetooth_tx);
     return true;
   }
   const char* ble_power = nullptr;

@@ -6,7 +6,9 @@ using esp_power_level_t = int;
 constexpr int ESP_BLE_PWR_TYPE_DEFAULT = 0;
 constexpr int ESP_BLE_PWR_TYPE_ADV = 1;
 constexpr int ESP_BLE_PWR_TYPE_SCAN = 2;
-inline esp_err_t esp_ble_tx_power_set(int, esp_power_level_t) { return ESP_OK; }
+inline esp_err_t esp_ble_tx_power_set(int type, esp_power_level_t) {
+  return type == ESP_BLE_PWR_TYPE_ADV && fake_nimble::failure == "advertising-power" ? 1 : ESP_OK;
+}
 enum esp_bt_controller_status_t {
   ESP_BT_CONTROLLER_STATUS_IDLE,
   ESP_BT_CONTROLLER_STATUS_INITED,

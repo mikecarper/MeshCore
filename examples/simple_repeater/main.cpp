@@ -846,8 +846,9 @@ static constexpr uint32_t V4MaxHousekeepingIntervalMs = 512;
 void loop() {
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
-  const bool can_quiet_rx = !mesh::wireless::control().enabled() && !mesh::wireless::control().pending()
-      && !mesh::morseTimingActive(&radio_driver) && !board.isOTAUpdateRunning() && !board.isRadioTestActive();
+  const auto quiet_block = mesh::rxquiet::runtimeBlock(
+      mesh::wireless::control().enabled() || mesh::wireless::control().pending(),
+      mesh::morseTimingActive(&radio_driver), board.isOTAUpdateRunning(), board.isRadioTestActive());
   mesh::rxquiet::SleepUntil sleep_rx = nullptr;
 #if defined(HELTEC_LORA_V4)
   sleep_rx = [](uint32_t deadline_us) {
@@ -858,11 +859,11 @@ void loop() {
 #endif
   if (the_mesh.isDualRadioActive()) {
 #if defined(HELTEC_LORA_V4)
-    if (mesh::rxquiet::serviceRadio2(radio_driver, can_quiet_rx, sleep_rx)) return;
-#elif defined(HELTEC_V4_R8)
-    mesh::rxquiet::updateArmedState(radio_driver, false);
+    if (mesh::rxquiet::serviceRadio2(radio_driver, quiet_block, sleep_rx)) return;
+#else
+    mesh::rxquiet::updateArmedState(radio_driver, mesh::rxquiet::Block::Radio2);
 #endif
-  } else if (mesh::rxquiet::service(radio_driver, can_quiet_rx, sleep_rx)) return;
+  } else if (mesh::rxquiet::service(radio_driver, quiet_block, sleep_rx)) return;
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.

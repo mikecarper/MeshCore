@@ -34,7 +34,11 @@ constexpr int RxDonePin = P_LORA_DIO_1;
 #else
 constexpr int RxDonePin = -1;
 #endif
+#if defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW
+constexpr bool Supported = false;
+#else
 constexpr bool Supported = RxDonePin >= 0 && RxDonePin < GPIO_NUM_MAX;
+#endif
 #if defined(CONFIG_FREERTOS_UNICORE) && CONFIG_FREERTOS_UNICORE
 constexpr bool SingleCore = true;
 #else
@@ -52,6 +56,8 @@ inline bool enabled = true;
 inline bool enabled = false;
 #endif
 inline bool loaded = false;
+enum class Block { None, Starting, Off, Unavailable, Rxps, Wireless, Morse, Ota, RadioTest, Radio2 };
+inline Block currentBlock = Block::Starting;
 inline bool deferredPacket = false;
 inline uint32_t nextPollAt = 0;
 inline uint32_t holds = 0;
@@ -129,9 +135,7 @@ inline bool begin() {
     loaded = true;
   }
   if (!enabled) return true;
-  if (ensureWorker()) return true;
-  enabled = false;
-  return false;
+  return ensureWorker();
 }
 
 inline bool saveSetting(const char* key, bool value) {
@@ -147,13 +151,41 @@ inline bool ready() {
 }
 
 template <typename Radio>
-inline bool updateArmedState(Radio& radio, bool allowed) {
-  const bool armed = allowed && enabled && ready() && !radio.isRxPowerSavingEnabled();
+inline bool updateArmedState(Radio& radio, Block block) {
+  if (!enabled) block = Block::Off;
+  else if (!ready()) block = Block::Unavailable;
+  else if (block == Block::None && radio.isRxPowerSavingEnabled()) block = Block::Rxps;
+  currentBlock = block;
+  const bool armed = block == Block::None;
 #if MESH_RADIO_SWITCH_TUNING && (defined(HELTEC_LORA_V4) || defined(HELTEC_V4_R8))
   // Apply the clock before the preamble probe and keep it through packet reads.
   radio.setRxQuietSpiClock(armed);
 #endif
   return armed;
+}
+
+inline Block runtimeBlock(bool wireless, bool morse, bool ota, bool radioTest) {
+  if (wireless) return Block::Wireless;
+  if (morse) return Block::Morse;
+  if (ota) return Block::Ota;
+  if (radioTest) return Block::RadioTest;
+  return Block::None;
+}
+
+inline const char* blockName(Block block) {
+  switch (block) {
+    case Block::None: return "none";
+    case Block::Starting: return "starting";
+    case Block::Off: return "off";
+    case Block::Unavailable: return "unavailable";
+    case Block::Rxps: return "rxps";
+    case Block::Wireless: return "2.4ghz";
+    case Block::Morse: return "morse";
+    case Block::Ota: return "ota";
+    case Block::RadioTest: return "radio-test";
+    case Block::Radio2: return "radio2";
+  }
+  return "unknown";
 }
 
 inline bool shouldProbe(uint32_t intervalMs = PollIntervalMs) {
@@ -217,8 +249,8 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
 }
 
 template <typename Radio>
-inline bool service(Radio& radio, bool allowed, SleepUntil sleepUntil = nullptr) {
-  if (!updateArmedState(radio, allowed) || !shouldProbe()) return false;
+inline bool service(Radio& radio, Block block, SleepUntil sleepUntil = nullptr) {
+  if (!updateArmedState(radio, block) || !shouldProbe()) return false;
   if (!radio.isInRecvMode()) {
     noPacket();
     return false;
@@ -236,12 +268,13 @@ inline bool service(Radio& radio, bool allowed, SleepUntil sleepUntil = nullptr)
 
 #if defined(HELTEC_LORA_V4)
 template <typename Radio>
-inline bool serviceRadio2(Radio& radio, bool allowed, SleepUntil sleepUntil = nullptr) {
+inline bool serviceRadio2(Radio& radio, Block block, SleepUntil sleepUntil = nullptr) {
   constexpr uint32_t pollIntervalMs = 1;
   constexpr uint32_t maxHoldUs = 260000;
   constexpr uint32_t timeoutBackoffMs = 50;
   // Keep one SPI clock for the scan pair, including visits to the other profile.
-  if (!updateArmedState(radio, allowed && radio.radio2SupportsRxQuiet())
+  if (block == Block::None && !radio.radio2SupportsRxQuiet()) block = Block::Radio2;
+  if (!updateArmedState(radio, block)
       || !shouldProbe(pollIntervalMs) || radio.hasPendingRadioInterrupt()) return false;
   // At SF7/250 kHz the weak-signal loss can start before the header is valid.
   if (!radio.radio2PreambleDetected()) {
@@ -259,8 +292,10 @@ inline bool serviceRadio2(Radio& radio, bool allowed, SleepUntil sleepUntil = nu
 
 inline bool handleCommand(const char* command, char* reply, size_t size) {
   if (strcmp(command, "get radio.rxquiet") == 0) {
-    snprintf(reply, size, "enabled=%u ready=%u holds=%lu timeouts=%lu last_us=%lu peer=%lu sleep_holds=%lu",
-        unsigned(enabled), unsigned(ready()),
+    const bool workerReady = ready();
+    const Block block = !enabled ? Block::Off : !workerReady ? Block::Unavailable : currentBlock;
+    snprintf(reply, size, "enabled=%u ready=%u armed=%u block=%s holds=%lu timeouts=%lu last_us=%lu peer=%lu sleep_holds=%lu",
+        unsigned(enabled), unsigned(workerReady), unsigned(block == Block::None), blockName(block),
         static_cast<unsigned long>(holds), static_cast<unsigned long>(timeouts),
         static_cast<unsigned long>(lastHoldUs),
         static_cast<unsigned long>(finished.load(std::memory_order_acquire)),
@@ -288,6 +323,7 @@ inline bool handleCommand(const char* command, char* reply, size_t size) {
       snprintf(reply, size, "Error: RX quiet setting could not be enabled and saved");
       return true;
     }
+    if (!enabled || currentBlock == Block::Unavailable) currentBlock = Block::Starting;
     enabled = true;
   } else if (strcmp(command, "set radio.rxquiet off") == 0) {
     if (!saveSetting("enabled", false)) {

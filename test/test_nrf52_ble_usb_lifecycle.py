@@ -22,6 +22,7 @@ class NrfBleUsbLifecycleTests(unittest.TestCase):
             'bool SerialBLEInterface::isConnected()', 'void SerialBLEInterface::recoverStalledTx(',
             'void SerialBLEInterface::serviceTxRecovery(', 'void SerialBLEInterface::loop()',
             'bool SerialBLEInterface::advertisingAllowed()', 'bool SerialBLEInterface::startAdvertising(',
+            'void SerialBLEInterface::configureAdvertisingData(',
             'bool SerialBLEInterface::isAdvertising()')
         actual='\n'.join(method(source,signature) for signature in signatures)
         harness=(ROOT/'test/fixtures/nrf52_ble_usb_lifecycle.cpp').read_text().replace('@METHODS@',actual)

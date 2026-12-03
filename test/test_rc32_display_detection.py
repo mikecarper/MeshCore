@@ -174,6 +174,7 @@ struct SPIClass {
 
 MAIN = r'''
 #include "NV3001BDisplay.h"
+#include <helpers/Radio24GHzProfile.h>
 void frame(NV3001BDisplay& d) {
   const uint8_t bits[] = {0x80};
   d.clear(); d.startFrame(); d.setTextSize(1); d.setColor(1); d.setCursor(0,0);
@@ -182,6 +183,8 @@ void frame(NV3001BDisplay& d) {
 }
 int main(int argc, char** argv) {
   assert(argc == 2); scenario = argv[1];
+  using mesh::radio24::Screen;
+  mesh::radio24::screen().store(Screen::Present);
   RefCountedDigitalPin power(30, HIGH); power.begin();
   NV3001BDisplay d(&power);
   if (automatic()) {
@@ -201,6 +204,7 @@ int main(int argc, char** argv) {
   }
   if (automatic() && absent) {
     assert(!begun && !d.isOn() && "invalid panel must remain headless");
+    assert(!mesh::radio24::screenPresent());
     assert(spi_begins == 0 && spi_transfers == 0 && spi_ends == 0);
     assert(transactions == 48 && reads == 576 && now_us < 800000);
     assert(levels[PIN_TFT_EN] != PIN_TFT_EN_ACTIVE && levels[PIN_TFT_RST] == LOW);
@@ -217,6 +221,7 @@ int main(int argc, char** argv) {
   frame(d); const auto count=transactions, tx=spi_transfers;
   assert(d.begin() && spi_begins == 1 && spi_transfers == tx);
   d.turnOff(); assert(!d.isOn() && levels[PIN_TFT_EN] != PIN_TFT_EN_ACTIVE && levels[30] == LOW);
+  assert(mesh::radio24::screenPresent());
   frame(d); assert(spi_transfers == tx);
   if (automatic()) {
     assert(spi_ends == 1 && !spi_active);
