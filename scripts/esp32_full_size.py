@@ -99,6 +99,13 @@ def prepare_source(build_env, node):
     return node
 
 
+def keep_aes_sdk_boundary(build_env, node):
+    # Crypto declares opaque AES context pointers differently from ESP-IDF.
+    # Retain a native call boundary so LTO cannot analyze conflicting types.
+    build_env.AppendUnique(CCFLAGS=["-fno-lto"])
+    return node
+
+
 def flash_size_bytes(value):
     text = str(value).strip().upper()
     for suffix, multiplier in (("MB", 1024 * 1024), ("KB", 1024)):
@@ -128,6 +135,10 @@ def install(build_env, process_environment=None):
     # Pre-script flags may be followed by SDK -fexceptions. Middleware sees
     # the populated environment for each framework/library/application object.
     build_env.AddBuildMiddleware(prepare_source)
+    if str(board.get("build.mcu", "")).lower() == "esp32c6":
+        flags = SOURCE_POLICY.flag_defines(build_env.get("BUILD_FLAGS", ()), build_env.get("CPPDEFINES", ()))
+        if SOURCE_POLICY._enabled(flags.get("MESH_UNIVERSAL_LTO", "0")):
+            build_env.AddBuildMiddleware(keep_aes_sdk_boundary, "*Crypto*AESEsp32.cpp")
     # LINKFLAGS belong to this final application environment, not lib clones.
     # This also covers objects emitted by a custom builder with no source hook.
     apply_final_flags(build_env)

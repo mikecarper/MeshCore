@@ -3975,6 +3975,11 @@ apply_esp32_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
       fi
       ;;
+    lilygo_tlora_c6_repeater_)
+      # Keep the complete Full C6 image inside its existing 4 MiB OTA layout.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections"
+      append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
+      ;;
     ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
     ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt)
       # Keep Full observer images inside the existing dual-OTA slots. The
@@ -4004,11 +4009,13 @@ apply_esp32_full_size_profile() {
       ;;
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
-      # The canonical room identity uses this same observer feature base.
-      # Keep the dynamically growing browser terminal at its qualified
-      # observer startup allocation so the Full build retains runtime heap.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
-      record_build_reduction "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
+      # Both room identities share the observer feature base. Keep their
+      # complete firmware in the slot and grow browser scrollback on demand.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      # Reconstruct every OTA target name and verify its full ID on lookup.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
+      append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
+      record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     lilygo_tbeam_1w_repeater|lilygo_tbeam_1w_repeater_bridge_espnow|lilygo_tbeam_1w_repeater_observer_mqtt|\
     t_beam_s3_supreme_sx1262_repeater|t_beam_s3_supreme_sx1262_repeater_bridge_espnow|\

@@ -2,8 +2,8 @@
 import os
 import re
 
-LINK_FLAGS = ("-flto", "-flto-partition=one", "-ffunction-sections", "-fdata-sections",
-              "-mtext-section-literals", "-mlongcalls")
+COMMON_LINK_FLAGS = ("-flto", "-flto-partition=one", "-ffunction-sections", "-fdata-sections")
+LINK_FLAGS = COMMON_LINK_FLAGS + ("-mtext-section-literals", "-mlongcalls")
 
 
 def enabled(platform, mcu, board, target, *, full=False):
@@ -22,6 +22,11 @@ def enabled(platform, mcu, board, target, *, full=False):
             (board == "esp32-s3-devkitc-1" and target in (
                 "Heltec_Wireless_Tracker_repeater_observer_mqtt", "Heltec_WSL3_repeater_observer_mqtt"))
             or (board == "heltec_tracker_v2" and target == "heltec_tracker_v2_repeater_observer_mqtt")))
+        or (mcu == "esp32c6" and board == "esp32-c6-devkitm-1" and full
+            and target == "LilyGo_Tlora_C6_repeater_")
+        or (mcu == "esp32" and board == "ttgo-lora32-v1" and full
+            and target in ("LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt",
+                           "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_"))
         or (mcu == "esp32" and board == "ttgo-t-beam"
             and target in ("Tbeam_repeater_observer_mqtt", "Tbeam_room_server_observer_mqtt"))
         or (mcu == "esp32" and target in ("Meshadventurer_companion_radio_ble",
@@ -29,17 +34,18 @@ def enabled(platform, mcu, board, target, *, full=False):
 
 
 def install(build_env):
+    mcu = str(build_env.BoardConfig().get("build.mcu", "")).lower()
     if not enabled(build_env.PioPlatform().name,
-                   str(build_env.BoardConfig().get("build.mcu", "")).lower(),
+                   mcu,
                    str(build_env.get("BOARD", "")), str(build_env.get("PIOENV", "")),
                    full=os.environ.get("MESHCORE_ESP32_FULL_BUILD") == "1"):
         return False
     # PlatformIO already supplies plugin-aware gcc-ar/gcc-ranlib. BUILD_FLAGS
     # reaches compilation, but LTO's final code generation needs these too.
-    # Keep each function's literals nearby so a large LTO partition cannot
-    # exceed L32R's range; longcalls retains the SDK's cross-file call policy.
-    flags = list(LINK_FLAGS)
-    if str(build_env.BoardConfig().get("build.mcu", "")).lower() == "esp32":
+    # Xtensa keeps each function's literals nearby for L32R and retains the
+    # SDK's cross-file call policy. RISC-V needs neither Xtensa flag.
+    flags = list(COMMON_LINK_FLAGS if mcu == "esp32c6" else LINK_FLAGS)
+    if mcu == "esp32":
         # The T-Beam's PSRAM cache workaround must also affect LTO codegen.
         flags.extend(("-mfix-esp32-psram-cache-issue", "-fno-tree-loop-im", "-fno-partial-inlining",
                       "-mno-target-align"))

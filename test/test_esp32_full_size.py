@@ -40,8 +40,8 @@ class FakeEnvironment(dict):
         for key, items in values.items():
             self.setdefault(key, []).extend(item for item in items if item not in self.get(key, []))
 
-    def AddBuildMiddleware(self, callback):
-        self.middleware.append(callback)
+    def AddBuildMiddleware(self, callback, pattern=None):
+        self.middleware.append((callback, pattern))
 
 
 class FullEsp32SizeTests(unittest.TestCase):
@@ -77,6 +77,16 @@ class FullEsp32SizeTests(unittest.TestCase):
             self.assertIs(POLICY.prepare_source(clone, node), node)
             self.assertEqual('-fno-inline-functions-called-once' in clone['CCFLAGS'],
                              path == 'src/helpers/CommonCLI.cpp')
+
+    def test_c6_lto_keeps_the_crypto_aes_sdk_call_boundary(self):
+        env = FakeEnvironment(mcu="esp32c6")
+        env["BUILD_FLAGS"] = ["-DMESH_UNIVERSAL_LTO=1", "-flto"]
+        self.assertTrue(POLICY.install(env, {"MESHCORE_ESP32_FULL_BUILD": "1"}))
+        _, (callback, pattern) = env.middleware
+        self.assertEqual(pattern, "*Crypto*AESEsp32.cpp")
+        node = object()
+        self.assertIs(callback(env, node), node)
+        self.assertIn("-fno-lto", env["CCFLAGS"])
 
     def test_only_one_full_esp32_infrastructure_role_is_selected(self):
         for role in POLICY.ROLES:
@@ -114,7 +124,8 @@ class FullEsp32SizeTests(unittest.TestCase):
             clone["CXXFLAGS"] += ["-fexceptions", "-funwind-tables"]
             clone["LINKFLAGS"] += ["-fexceptions", "-fasynchronous-unwind-tables"]
             node = object()
-            self.assertIs(env.middleware[0](clone, node), node, label)
+            prepare, _ = env.middleware[0]
+            self.assertIs(prepare(clone, node), node, label)
             for key in ("CCFLAGS", "CFLAGS", "CXXFLAGS", "LINKFLAGS"):
                 self.assertFalse(POLICY.POSITIVE_FLAGS.intersection(clone[key]))
                 self.assertTrue(set(POLICY.UNWIND_FLAGS).issubset(clone[key]))
