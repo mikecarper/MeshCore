@@ -21,7 +21,7 @@ from package_nrf52_font_license import validate_artifact_notice
 from package_meshtext_license import validate_artifact_notice as validate_meshtext_notice
 from package_pocket_gui_license import validate_artifact_notice as validate_pocket_gui_notice
 from package_cardputer_license import validate_artifact_notice as validate_cardputer_notice
-from nrf52_bootloader_exceptions import render_bootloader_exceptions
+from nrf52_bootloader_exceptions import embedded_sensor_profiles, render_bootloader_exceptions
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -275,12 +275,12 @@ def release_profile_label(manifest):
     return label
 
 
-def validate_nrf52_sensor_pairs(records):
-    """Publish the new sensor policies only as an identity/layout-matched pair.
+def validate_nrf52_sensor_pairs(records, *, firmware_version=None):
+    """Require each release's exact sensor profiles and matching package identities.
 
     The DFU application is the authority for identity and flash geometry. Old
     releases without the new capability or publication suffix are unchanged.
-    Partial/resumed matrices must not publish just one half of a new pair.
+    A reduced-only embedded release profile still needs a qualified DFU package.
     """
     groups = {}
     for record in records:
@@ -332,11 +332,14 @@ def validate_nrf52_sensor_pairs(records):
                  if embedded else ())
         groups.setdefault((manifest["target"], bootloader), []).append((sensor, proof))
     for (target, bootloader), pair in groups.items():
-        target += "-with-bootloader-" + bootloader if bootloader else ""
-        if sorted(item[0] for item in pair) != ["full", "reduced"]:
-            raise ValueError(f"{target}: sensor pair requires exactly one full and one reduced profile")
-        if pair[0][1] != pair[1][1]:
-            raise ValueError(f"{target}: sensor pair disagrees on packaged target, firmware or storage layout")
+        expected = embedded_sensor_profiles(firmware_version, target, bootloader)
+        variant = target + "-with-bootloader-" + bootloader if bootloader else target
+        if tuple(sorted(item[0] for item in pair)) != expected:
+            if expected == ("reduced",):
+                raise ValueError(f"{variant}: requires exactly one reduced profile")
+            raise ValueError(f"{variant}: sensor pair requires exactly one full and one reduced profile")
+        if len(pair) == 2 and pair[0][1] != pair[1][1]:
+            raise ValueError(f"{variant}: sensor pair disagrees on packaged target, firmware or storage layout")
 
 
 def validate_manifest(manifest):
@@ -411,7 +414,8 @@ def collect_artifacts(directory, version):
         raise ValueError("firmware without qualification: " + ", ".join(sorted(p.name for p in unaccounted)))
     if not records:
         raise ValueError("no qualified firmware artifacts")
-    validate_nrf52_sensor_pairs(records)
+    firmware_version = re.sub(r"-[0-9a-f]{8}$", "", version)
+    validate_nrf52_sensor_pairs(records, firmware_version=firmware_version)
     return records
 
 

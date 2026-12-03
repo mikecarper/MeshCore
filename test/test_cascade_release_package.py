@@ -232,21 +232,22 @@ class ReleaseQualificationTest(unittest.TestCase):
         return record['manifest']
 
     def embedded_sensor_record(self, directory, sensor, *, target='RAK_4631_repeater',
-                               candidate=None, **options):
+                               candidate=None, bootloader_version='2.4.12', **options):
         import nrf52_embedded_bootloader as bootloader
-        profile, _ = bootloader.select_profile(bootloader.load_manifest(), target)
+        profile, _ = bootloader.select_profile(bootloader.load_manifest(version=bootloader_version), target)
+        _, _, manifest_sha, _, _ = bootloader.catalog_settings(bootloader_version)
         candidate = b'\xa5' * bootloader.BOOT_SIZE if candidate is None else candidate
         prefix = b'OTA: status\0invalid in-place patch geometry\0'
         padding = b'\0' * (-len(prefix) % 4)
         item = self.sensor_record(directory, sensor, target=target,
-            extra_application=padding + candidate + b'BL embedded 2.4.12\0',
-            artifact_variant='-with-bootloader-2.4.12', **options)
+            extra_application=padding + candidate + f'BL embedded {bootloader_version}\0'.encode('ascii'),
+            artifact_variant='-with-bootloader-' + bootloader_version, **options)
         manifest = item['manifest']
         manifest['capabilities'].append('bootloader.embedded')
         manifest['verification'].append(dict(capability='bootloader.embedded', present=True,
             source='packaged application', evidence='exact pinned candidate in packaged application'))
-        manifest['embedded_bootloader'] = dict(release=bootloader.VERSION, profile=profile['id'],
-            manifest_sha256=bootloader.MANIFEST_SHA256, asset_sha256=profile['files']['zip']['sha256'],
+        manifest['embedded_bootloader'] = dict(release=bootloader_version, profile=profile['id'],
+            manifest_sha256=manifest_sha, asset_sha256=profile['files']['zip']['sha256'],
             candidate_sha256=hashlib.sha256(candidate).hexdigest(), legacy_sha256=None,
             image_bytes=bootloader.BOOT_SIZE, app_offset=len(prefix) + len(padding),
             activation='ota bootloader update', automatic_delay_seconds=70)
@@ -269,6 +270,28 @@ class ReleaseQualificationTest(unittest.TestCase):
                 with self.subTest(count=len(wrong)), self.assertRaisesRegex(ValueError, 'exactly one full'):
                     package.validate_nrf52_sensor_pairs(wrong)
             self.assertEqual({p.name: p.read_bytes() for p in directory.iterdir()}, before)
+
+    def test_11803_reduced_only_exception_requires_exact_rak_target_and_stable_bootloader(self):
+        from nrf52_bootloader_exceptions import CASCADE_11803
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            target = 'RAK_4631_repeater_unified_lora_ota'
+            ordinary = [self.sensor_record(directory, sensor, target=target)
+                        for sensor in ('full', 'reduced')]
+            embedded = [self.embedded_sensor_record(directory, sensor, target=target,
+                                                   bootloader_version='2.4.13')
+                        for sensor in ('full', 'reduced')]
+            package.validate_nrf52_sensor_pairs(ordinary + embedded[1:], firmware_version=CASCADE_11803)
+            for inputs in (ordinary + embedded, ordinary + embedded[:1], embedded[1:] * 2):
+                with self.subTest(inputs=len(inputs)), self.assertRaisesRegex(ValueError, 'exactly one reduced'):
+                    package.validate_nrf52_sensor_pairs(inputs, firmware_version=CASCADE_11803)
+            other = self.embedded_sensor_record(directory, 'reduced', bootloader_version='2.4.13')
+            old = self.embedded_sensor_record(directory, 'reduced', target=target)
+            for item, version in ((embedded[1], None), (other, CASCADE_11803), (old, CASCADE_11803),
+                                  (ordinary[1], CASCADE_11803)):
+                with self.subTest(item=item['manifest']['artifact_target'], version=version), \
+                        self.assertRaisesRegex(ValueError, 'exactly one full'):
+                    package.validate_nrf52_sensor_pairs([item], firmware_version=version)
 
     def test_preview_metadata_requires_an_explicit_untested_label(self):
         import nrf52_embedded_bootloader as bootloader

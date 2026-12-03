@@ -1,8 +1,21 @@
-"""Render the qualified local release's exact nRF52 bootloader exceptions."""
+"""Define and render exact nRF52 bootloader release exceptions."""
 
 from __future__ import annotations
 
 import re
+
+from nrf52_embedded_bootloader import STABLE_2_4_13
+
+
+CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
+
+
+def embedded_sensor_profiles(firmware_version: str | None, target: str,
+                             bootloader_version: str) -> tuple[str, ...]:
+    if (firmware_version == CASCADE_11803 and bootloader_version == STABLE_2_4_13
+            and target == "RAK_4631_repeater_unified_lora_ota"):
+        return ("reduced",)
+    return ("full", "reduced")
 
 
 DISPLAY_NAMES = {

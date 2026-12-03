@@ -37,12 +37,11 @@ from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       catalog_settings,
                                       load_manifest as load_bootloader_manifest,
                                       select_profile as select_bootloader_profile)
-from nrf52_bootloader_exceptions import render_bootloader_exceptions
+from nrf52_bootloader_exceptions import CASCADE_11803, embedded_sensor_profiles, render_bootloader_exceptions
 
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_VERSION = "v1.18.0.1-halo-keymind-cascade-dev"
-CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
 RADIO = {"frequency_mhz": 910.525, "bandwidth_khz": 62.5,
          "spreading_factor": 7, "coding_rate": 5}
 BOOTLOADER_ENVIRONMENT = ("MESHCORE_NRF52_EMBED_BOOTLOADER",
@@ -281,7 +280,8 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
                                     record["manifest"]["target"], re.I)})
     if not targets:
         return [], []
-    catalog = load_bootloader_manifest(version=release_bootloader_version(firmware_version))
+    stable_version = release_bootloader_version(firmware_version)
+    catalog = load_bootloader_manifest(version=stable_version)
     include_previews = include_previews and firmware_version != CASCADE_11803
     unavailable_profiles = catalog.get("unavailableProfiles", [])
     if firmware_version == CASCADE_11803:
@@ -329,8 +329,7 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
         # The shared selector checks role and one exact normal board/storage
         # profile. An unmapped/ambiguous board is not a declared exclusion.
         profile, _ = select_bootloader_profile(catalog, target)
-        if (firmware_version == CASCADE_11803
-                and target == "RAK_4631_repeater_unified_lora_ota"):
+        if "full" not in embedded_sensor_profiles(firmware_version, target, stable_version):
             exclusions.append({"target": target, "profile": profile["id"],
                                "source_hardware": identity["sourceHardware"],
                                "status": "standalone-only",
