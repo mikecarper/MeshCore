@@ -1117,6 +1117,10 @@ class CommonCLI {
   void handleUnscopedFloodLimit(const char* config, bool set, char* reply);
   void handleGetCmd(uint32_t sender_timestamp, char* command, char* reply);
   void handleSetCmd(uint32_t sender_timestamp, char* command, char* reply);
+#if ENV_INCLUDE_GPS == 1
+  bool saveGpsMode(uint8_t mode);
+  void setGpsModeCommand(const char* value, char* reply);
+#endif
 #if defined(WITH_RS232_BRIDGE)
   bool handleRs232DiagnosticCommand(uint32_t sender_timestamp, const char* command, char* reply);
 #endif

@@ -18,6 +18,7 @@ class SensorManager {
   bool gps_location_access_available = false;
   bool gps_transport_available = true;
   bool gps_user_enabled = false;
+  uint8_t gps_mode = mesh::gps::FollowDevicePowerSaving;
   bool gps_stop_after_fix = false;
   bool gps_acquiring = false;
   bool gps_acquire_has_fix = false;
@@ -61,6 +62,10 @@ protected:
   void setGpsTelemetryTransportAvailable(bool available);
   void resetGpsTelemetryTransportState();
   bool isGpsTelemetryUserEnabled() const { return gps_user_enabled; }
+  bool gpsFollowsDevicePowerSaving() const { return gps_mode <= mesh::gps::FollowDevicePowerSaving; }
+  bool gpsUsesPowerSaving() const {
+    return !gps_tracker_enabled && mesh::gps::modeUsesPowerSaving(gps_mode, powersaving_enabled);
+  }
   bool isTrackerGpsModeEnabled() const { return gps_tracker_enabled; }
   bool gpsTelemetryReceiverRequired(unsigned long now) const {
     if (gps_tracker_enabled) return gps_acquiring;
@@ -79,6 +84,7 @@ public:
   bool isGpsTelemetryTransportAvailable() const {
     return gps_transport_available;
   }
+  bool setGpsMode(uint8_t mode);
 #endif
   void applyGpsTimeSyncInterval(uint16_t hours) {
 #if ENV_INCLUDE_GPS

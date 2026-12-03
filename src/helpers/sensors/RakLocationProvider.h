@@ -44,6 +44,11 @@ public:
         if (!_useI2c) _nmea.syncTime();
     }
 
+    void setClockOnly(bool enabled) override {
+        LocationProvider::setClockOnly(enabled);
+        _nmea.setClockOnly(enabled);
+    }
+
     long getLatitude() override {
         return _useI2c ? _lastFix.latitude : _nmea.getLatitude();
     }
@@ -61,7 +66,7 @@ public:
     }
 
     bool isValid() override {
-        return _useI2c ? _driver.hasFix() : _nmea.isValid();
+        return !_gps_clock_only && (_useI2c ? _driver.hasFix() : _nmea.isValid());
     }
 
     FixStats getFixStats() const override {
@@ -69,6 +74,7 @@ public:
     }
 
     LastFix getLastFix() const override {
+        if (_gps_clock_only) return {};
         return _useI2c ? _lastFix : _nmea.getLastFix();
     }
 
@@ -82,7 +88,8 @@ public:
     }
 
     bool hasValidFix() override {
-        return _useI2c ? LocationProvider::hasValidFix() : _nmea.hasValidFix();
+        return !_gps_clock_only
+            && (_useI2c ? LocationProvider::hasValidFix() : _nmea.hasValidFix());
     }
 
     bool getClockOffset(long& offset) override {
@@ -185,6 +192,10 @@ public:
                     if (_time_sync_needed && _clock != nullptr && _lastFix.timestamp > 0) {
                         _clock->setCurrentTime(_lastFix.timestamp);
                         _time_sync_needed = false;
+                        if (_gps_clock_only) {
+                            _last_valid_time_sync = _clock->getCurrentTime();
+                            markTimeSyncApplied();
+                        }
                     }
                 }
 
@@ -203,6 +214,11 @@ public:
             }
         } else {
             _nmea.loop();
+            if (_gps_clock_only && _nmea.consumeTimeSyncApplied()) {
+                _time_sync_needed = false;
+                _last_valid_time_sync = _nmea.getLastValidTimeSync();
+                markTimeSyncApplied();
+            }
         }
     }
 

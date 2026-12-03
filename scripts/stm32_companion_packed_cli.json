@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "9b347f62d99b693025dcbdbdc12e2281fda3e11b3e7c03f182110f32ed56ad9a",
-      "output_sha": "2b8afb300f65818b4aa685d0e6be3a610b79f214ea80331bd578c3015c92b5bd",
+      "input_sha": "cc147f352be165b0371fda9a725bf9efb26655d01b58b5c435f2705066bf5fe6",
+      "output_sha": "6e600ded89a55a5602a2b88ed8923e4d4ccb5bbd74bdae2297e80e857f276233",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -801,7 +801,7 @@
       "set Companion clock before fleet send",
       "set bluetooth.mac <address|random|random-every-boot|random-after-connect|default>",
       "set bluetooth.stealth on|off",
-      "set gps on|off",
+      "set gps off|clock|ps|on",
       "set radio.rxgain on|off",
       "set usb.debug <on|off>",
       "set usb.logging <on|off|stream> [reboot]",
@@ -818,7 +818,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "90a8cb48dd666b0977d38c0cff6086b782a5c4ae4dfeba8c12169e781f04b6d3",
+        "output_sha": "227d7a94889b87c6185601d31f1962e9879ccdf2b22178facbb6faaf1ad5fc84",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -1030,7 +1030,7 @@
     "set Companion clock before fleet send",
     "set bluetooth.mac <address|random|random-every-boot|random-after-connect|default>",
     "set bluetooth.stealth on|off",
-    "set gps on|off",
+    "set gps off|clock|ps|on",
     "set radio.rxgain on|off",
     "set usb.debug <on|off>",
     "set usb.logging <on|off|stream> [reboot]",
@@ -1354,8 +1354,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "78bffbfedcbdf2de479ba5f58e709bc1b2d5567ebfeae98018738570f5b4e72f",
-        "output_sha": "d3c25554b53301bc48c4eabef4255431d555893c6171f78f3e9f0105db2783e5",
+        "input_sha": "dcf7c8cca0cdf019250029700779f2670cb3b3aa2c888756f58d0ef3fb66901e",
+        "output_sha": "98c923f5b5248dfe8e71bfe26b77b747c211d0b37ade39b9552a99aae7dd5098",
         "call_count": 155,
         "function_counts": {
           "strcpy": 72,

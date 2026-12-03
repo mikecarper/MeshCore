@@ -9,7 +9,7 @@ bool due(uint32_t now, uint32_t deadline) {
 
 #if ENV_INCLUDE_GPS
 void CardputerSensorManager::armGpsPowerSavingCycle() {
-  if (!powersaving_enabled || !_location->getGPSPowerSaving()) return;
+  if (!_location->getGPSPowerSaving()) return;
   _location->syncTimeForPowerSavingCycle();
   _location->setNextGPSOn(0);
   _location->setNextSleep();
@@ -36,7 +36,7 @@ void CardputerSensorManager::stop_gps() {
   gps_active = false;
   _location->stopTimeSync();
   _location->setNextGPSOff(0);
-  if (powersaving_enabled && _location->getGPSPowerSaving()
+  if (_location->getGPSPowerSaving()
       && isGpsTelemetryUserEnabled()) _location->setNextWake();
   else _location->setNextGPSOn(0);
   _location->stop();
@@ -106,8 +106,8 @@ void CardputerSensorManager::loop() {
 #if CARDPUTER_ADV_UI
   loopGpsTelemetry(now);
 #endif
-  if (powersaving_enabled && isGpsTelemetryUserEnabled()
-      && !isTrackerGpsModeEnabled() && _location->getGPSPowerSaving()) {
+  if (isGpsTelemetryUserEnabled() && !isTrackerGpsModeEnabled()
+      && _location->getGPSPowerSaving()) {
     const uint32_t next_off = _location->getNextGPSOff();
     const uint32_t next_on = _location->getNextGPSOn();
     if (gps_active && !gpsTelemetryReceiverRequired(now)
@@ -169,9 +169,9 @@ bool CardputerSensorManager::setSettingValue(const char *name, const char *value
   if (strcmp(name, "gps") == 0) {
     const bool enabled = strcmp(value, "0") != 0;
     const bool was_active = gps_active;
-    _location->setGPSPowerSaving(enabled && powersaving_enabled);
+    _location->setGPSPowerSaving(enabled && gpsUsesPowerSaving());
     setGpsTelemetryUserEnabled(enabled);
-    if (enabled && powersaving_enabled && was_active) armGpsPowerSavingCycle();
+    if (enabled && gpsUsesPowerSaving() && was_active) armGpsPowerSavingCycle();
     if (!enabled) {
       _location->stopTimeSync();
       _location->setNextGPSOn(0);
@@ -191,6 +191,7 @@ void CardputerSensorManager::setPowerSavingEnabled(bool enabled) {
 #if ENV_INCLUDE_GPS
   if (powersaving_enabled == enabled) return;
   powersaving_enabled = enabled;
+  if (!gpsFollowsDevicePowerSaving()) return;
   if (isTrackerGpsModeEnabled()) {
     _location->setGPSPowerSaving(false);
     return;

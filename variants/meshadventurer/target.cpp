@@ -42,7 +42,7 @@ mesh::LocalIdentity radio_new_identity() {
 
 
 void MASensorManager::armGpsPowerSavingCycle() {
-  if (!powersaving_enabled || !_location->getGPSPowerSaving()) return;
+  if (!_location->getGPSPowerSaving()) return;
   _location->syncTimeForPowerSavingCycle();
   _location->setNextGPSOn(0);
   _location->setNextSleep();
@@ -61,7 +61,7 @@ void MASensorManager::stop_gps() {
   if (!gps_active) return;
   MESH_DEBUG_PRINTLN("stopping GPS");
   gps_active = false;
-  if (powersaving_enabled && _location->getGPSPowerSaving()) {
+  if (_location->getGPSPowerSaving()) {
     _location->stopTimeSync();
     _location->setNextGPSOff(0);
     _location->setNextWake();
@@ -85,7 +85,7 @@ void MASensorManager::loop() {
   unsigned long now = millis();
   loopGpsTelemetry(now);
 
-  if (powersaving_enabled && _location->getGPSPowerSaving()) {
+  if (_location->getGPSPowerSaving()) {
     unsigned long next_off = _location->getNextGPSOff();
     unsigned long next_on = _location->getNextGPSOn();
     if (gps_active && !gpsTelemetryReceiverRequired(now)
@@ -126,9 +126,9 @@ bool MASensorManager::setSettingValue(const char* name, const char* value) {
   if(strcmp(name, "gps") == 0) {
     bool enabled = strcmp(value, "0") != 0;
     bool was_active = gps_active;
-    _location->setGPSPowerSaving(enabled && powersaving_enabled);
+    _location->setGPSPowerSaving(enabled && gpsUsesPowerSaving());
     setGpsTelemetryUserEnabled(enabled);
-    if (enabled && powersaving_enabled && was_active) {
+    if (enabled && gpsUsesPowerSaving() && was_active) {
       armGpsPowerSavingCycle();
     }
     return true;
@@ -139,6 +139,7 @@ bool MASensorManager::setSettingValue(const char* name, const char* value) {
 void MASensorManager::setPowerSavingEnabled(bool enabled) {
   if (powersaving_enabled == enabled) return;
   powersaving_enabled = enabled;
+  if (!gpsFollowsDevicePowerSaving()) return;
 
   if (isTrackerGpsModeEnabled()) {
     _location->setGPSPowerSaving(false);

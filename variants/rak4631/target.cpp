@@ -28,18 +28,21 @@ VolatileRTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
 #if ENV_INCLUDE_GPS
-  #include <helpers/sensors/RakLocationProvider.h>
-  RakI2cGpsDriver gps_driver;
+  #include <helpers/sensors/MicroNMEALocationProvider.h>
+  #include <helpers/sensors/NmeaGpsDriver.h>
+  // EnvironmentSensorManager probes the UART and selects its own RAK12500
+  // provider when it detects I2C GPS. Keep only a UART provider here.
   #ifdef GPS_RAIL_POWER_CONTROL
   #ifdef ETHERNET_ENABLED
     #error "GPS_RAIL_POWER_CONTROL would cut the RAK13800's power, which also comes from WB_IO2"
   #endif
   // WB_IO2 switches 3V3_S, which powers the serial GPS and every other slot module.
   RefCountedDigitalPin gps_rail(WB_IO2);
-  RakLocationProvider location(gps_driver, &rtc_clock, Serial1, &gps_rail);
+  NmeaGpsDriver gps_driver(Serial1, PIN_GPS_TX, PIN_GPS_RX, GPS_RESET, GPS_EN, &gps_rail);
   #else
-  RakLocationProvider location(gps_driver, &rtc_clock);
+  NmeaGpsDriver gps_driver(Serial1, PIN_GPS_TX, PIN_GPS_RX, GPS_RESET, GPS_EN);
   #endif
+  MicroNMEALocationProvider location(gps_driver, &rtc_clock);
   EnvironmentSensorManager sensors(location);
 #else
   EnvironmentSensorManager sensors;

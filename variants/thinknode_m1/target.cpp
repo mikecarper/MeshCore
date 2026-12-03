@@ -35,7 +35,7 @@ mesh::LocalIdentity radio_new_identity() {
 }
 
 void ThinkNodeM1SensorManager::armGpsPowerSavingCycle() {
-  if (!powersaving_enabled || !_location->getGPSPowerSaving()) return;
+  if (!_location->getGPSPowerSaving()) return;
   _location->syncTimeForPowerSavingCycle();
   _location->setNextGPSOn(0);
   _location->setNextSleep();
@@ -51,7 +51,7 @@ void ThinkNodeM1SensorManager::start_gps() {
 void ThinkNodeM1SensorManager::stop_gps() {
   if (!gps_active) return;
   gps_active = false;
-  if (powersaving_enabled && _location->getGPSPowerSaving()) {
+  if (_location->getGPSPowerSaving()) {
     _location->stopTimeSync();
     _location->setNextGPSOff(0);
     _location->setNextWake();
@@ -108,7 +108,7 @@ void ThinkNodeM1SensorManager::loop() {
     last_switch_check = now;
   }
 
-  if (powersaving_enabled && _location->getGPSPowerSaving()) {
+  if (_location->getGPSPowerSaving()) {
     unsigned long next_off = _location->getNextGPSOff();
     unsigned long next_on = _location->getNextGPSOn();
     if (gps_active && !gpsTelemetryReceiverRequired(now)
@@ -158,9 +158,9 @@ bool ThinkNodeM1SensorManager::setSettingValue(const char* name, const char* val
   if (strcmp(name, "gps") == 0) {
     bool enabled = strcmp(value, "0") != 0;
     bool was_active = gps_active;
-    _location->setGPSPowerSaving(enabled && powersaving_enabled);
+    _location->setGPSPowerSaving(enabled && gpsUsesPowerSaving());
     setGpsTelemetryUserEnabled(enabled);
-    if (enabled && powersaving_enabled && was_active) {
+    if (enabled && gpsUsesPowerSaving() && was_active) {
       armGpsPowerSavingCycle();
     }
     return true;
@@ -171,6 +171,7 @@ bool ThinkNodeM1SensorManager::setSettingValue(const char* name, const char* val
 void ThinkNodeM1SensorManager::setPowerSavingEnabled(bool enabled) {
   if (powersaving_enabled == enabled) return;
   powersaving_enabled = enabled;
+  if (!gpsFollowsDevicePowerSaving()) return;
 
   if (isTrackerGpsModeEnabled()) {
     _location->setGPSPowerSaving(false);

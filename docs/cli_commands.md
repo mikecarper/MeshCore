@@ -4345,7 +4345,7 @@ ESP32 builds with button wake stay awake for at least 30 seconds after a press;
 the G3 retains its longer two-minute hold. Repeaters wait five minutes after
 startup before allowing sleep.
 
-Companion firmware defaults this setting to `on`. Full Companion accepts the command from its local USB terminal and exposes the same setting in WebConfig. On ESP32 with processor speed set to Auto, it normally selects 80 MHz, enables idle yielding, and enables the configured GPS duty cycle. While a second radio profile is active, Auto holds 80 MHz with power saving on, for every role; with power saving off, it holds the highest supported CPU speed for faster switching. SenseCAP Indicator LoRa holds 240 MHz in Auto, including the dynamic-scaling minimum, while retaining the other power-saving behavior. Explicit processor speeds remain selected when the SDK accepts them; a rejected change restores the previous setting. USB and each active wireless transport remain available; SenseCAP Indicator Full keeps only its selected BLE or infrastructure-WiFi secondary transport active. `set powersaving off` restores the board's normal CPU clock and disables the GPS duty cycle. This device setting is separate from LoRa RXPS (`radio.rxps`) and WiFi modem power save (`wifi.powersave`). Infrastructure uses the same commands; its hardware and active-service sleep guards determine when the node can sleep.
+Companion firmware defaults this setting to `on`. Full Companion accepts the command from its local USB terminal and exposes the same setting in WebConfig. On ESP32 with processor speed set to Auto, it normally selects 80 MHz, enables idle yielding, and enables the GPS duty cycle for older GPS preferences that follow device power saving. While a second radio profile is active, Auto holds 80 MHz with power saving on, for every role; with power saving off, it holds the highest supported CPU speed for faster switching. SenseCAP Indicator LoRa holds 240 MHz in Auto, including the dynamic-scaling minimum, while retaining the other power-saving behavior. Explicit processor speeds remain selected when the SDK accepts them; a rejected change restores the previous setting. USB and each active wireless transport remain available; SenseCAP Indicator Full keeps only its selected BLE or infrastructure-WiFi secondary transport active. `set powersaving off` restores the board's normal CPU clock and disables that legacy GPS duty cycle. Explicit GPS modes keep their own policy. This device setting is separate from LoRa RXPS (`radio.rxps`) and WiFi modem power save (`wifi.powersave`). Infrastructure uses the same commands; its hardware and active-service sleep guards determine when the node can sleep.
 
 #### Diagnose what prevents power saving
 
@@ -7562,18 +7562,19 @@ set gps <state>
 
 **Parameters:**
 
-- `state`: `on`|`off`
+- `off` disables routine GPS use.
+- `clock` wakes GPS to sync the clock on a 12-hour interval, then lets it
+  sleep. Position telemetry does not wake the receiver in this mode.
+- `ps` uses the board's GPS sleep and wake schedule independently of device
+  power saving.
+- `on` keeps GPS active independently of device power saving.
 
 **Default:** `off`
 
-**Note:** These command names are shared with GPS-capable Companion builds.
-Companion reports `on` or `off`; infrastructure includes receiver details:
-
-- `off, {powered|unpowered}` when GPS is manually disabled
-- `on, {powered|unpowered}, {fix|no fix}, {sat count} sats` when GPS is enabled
-
-`powered` describes the supply, not proof that the receiver is tracking or
-asleep. Shared-power hardware can remain powered while GPS processing is off.
+Older saved GPS-on settings continue to follow device power saving until you
+select a mode. Companion reports the mode. Infrastructure also reports the
+receiver's power, fix or wake status when available. Shared-power hardware can
+remain powered while GPS processing is off.
 
 On repeaters, `gps off` cancels any acquisition already in progress. A later
 authorized location-telemetry request may wake the receiver, but only until its
@@ -7628,11 +7629,11 @@ The GPS must be enabled. When GPS power saving has put an enabled receiver to
 sleep, this command schedules a sync and wakes it; after `set gps off`, it reports
 `gps is off` without scheduling work.
 
-On repeaters with device power saving enabled, the automatic GPS cycle wakes
-for up to 10 minutes and repeats seven days after GPS sleeps. A valid GPS time
-can correct the RTC either forward or backward. With device power saving off,
-an enabled GPS refreshes the RTC every 30 minutes.
-These are the legacy defaults; `gps.sync.interval` below overrides them.
+With `gps ps`, the receiver wakes for up to the board's configured
+acquisition window and uses its existing interval. With `gps on`, GPS
+refreshes the RTC every 30 minutes by default. A valid GPS time can correct the
+RTC in either direction. `gps.sync.interval` overrides these defaults. The
+`clock` mode uses 12 hours.
 
 ---
 
@@ -7661,9 +7662,10 @@ are retained.
 
 The selected interval controls periodic clock acquisitions both with GPS power
 saving and with a continuously powered receiver. Changing it reschedules a
-sleeping receiver without immediately powering it on. A GPS fix can take time;
-an unsuccessful acquisition retains the existing bounded awake window, then
-backs off before trying again. Device GPS/power switches still apply.
+sleeping receiver without immediately powering it on. Clock mode reports its
+effective 12-hour interval and preserves the configured interval for other modes.
+An unsuccessful acquisition retains the existing bounded awake window before
+trying again. Hardware GPS switches still apply.
 
 This does not change position-update `gps_interval`, location telemetry/cache
 timings, or mesh/NTP time synchronization. Location requests can still power GPS

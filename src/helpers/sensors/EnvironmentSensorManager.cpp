@@ -461,7 +461,7 @@ public:
   long getLongitude() override { return _lng; }
   long getAltitude() override { return _alt; }
   long satellitesCount() override { return _sats; }
-  bool isValid() override { return _fix; }
+  bool isValid() override { return !_gps_clock_only && _fix; }
   bool clearPositionFix() override {
     _fix = false;
     _next_time_check = 0;
@@ -1280,9 +1280,9 @@ bool EnvironmentSensorManager::setSettingValue(const char* name, const char* val
 #endif
     bool enabled = strcmp(value, "0") != 0;
     bool was_active = gps_active;
-    _location->setGPSPowerSaving(enabled && powersaving_enabled);
+    _location->setGPSPowerSaving(enabled && gpsUsesPowerSaving());
     setGpsTelemetryUserEnabled(enabled);
-    if (enabled && powersaving_enabled && was_active) {
+    if (enabled && gpsUsesPowerSaving() && was_active) {
       armGpsPowerSavingCycle();
     }
     return true;
@@ -1296,6 +1296,7 @@ void EnvironmentSensorManager::setPowerSavingEnabled(bool enabled) {
   powersaving_enabled = enabled;
 
   #if ENV_INCLUDE_GPS
+  if (!gpsFollowsDevicePowerSaving()) return;
   if (!gps_detected) return;
   if (isTrackerGpsModeEnabled()) {
     _location->setGPSPowerSaving(false);
@@ -1694,7 +1695,7 @@ bool EnvironmentSensorManager::gpsIsAwake(uint8_t ioPin,
 #endif
 
 void EnvironmentSensorManager::armGpsPowerSavingCycle() {
-  if (!powersaving_enabled || !_location->getGPSPowerSaving()) return;
+  if (!_location->getGPSPowerSaving()) return;
   _location->syncTimeForPowerSavingCycle();
   _location->setNextGPSOn(0);
   _location->setNextSleep();
@@ -1758,7 +1759,7 @@ void EnvironmentSensorManager::stop_gps() {
   if (!gps_active) return;
   gps_active = false;
 
-  if (powersaving_enabled && _location->getGPSPowerSaving()) {
+  if (_location->getGPSPowerSaving()) {
     _location->stopTimeSync();
     _location->setNextGPSOff(0);
     _location->setNextWake();
@@ -1900,7 +1901,7 @@ void EnvironmentSensorManager::loop() {
 #endif
   loopGpsTelemetry(now);
 
-  if (powersaving_enabled && gps_detected && _location->getGPSPowerSaving()) {
+  if (gps_detected && _location->getGPSPowerSaving()) {
     unsigned long next_off = _location->getNextGPSOff();
     unsigned long next_on = _location->getNextGPSOn();
     if (gps_active && !gpsTelemetryReceiverRequired(now)

@@ -56,6 +56,7 @@ protected:
     unsigned long _gps_on_duration_secs = GPS_POWERSAVING_ON_DURATION_SECS;
     unsigned long _gps_off_duration_secs = GPS_POWERSAVING_OFF_DURATION_SECS;
     uint16_t _gps_sync_interval_hours = 0; // 0 retains the board's legacy policy
+    bool _gps_clock_only = false;
     unsigned long _last_valid_time_sync = 0;
     uint32_t _last_time_sync_request_ms = 0;
     uint32_t _last_time_sync_applied_ms = 0;
@@ -87,17 +88,22 @@ public:
         // wait for its old (possibly week-long) deadline. No forced GPS wake.
         if (_next_gps_on != 0) setNextWake();
     }
-    uint16_t getTimeSyncIntervalHours() const { return _gps_sync_interval_hours; }
+    virtual void setClockOnly(bool enabled) { _gps_clock_only = enabled; }
+    uint16_t getTimeSyncIntervalHours() const {
+        return _gps_clock_only ? mesh::gps::CLOCK_SYNC_INTERVAL_HOURS : _gps_sync_interval_hours;
+    }
     uint32_t periodicTimeSyncIntervalMillis() const {
-        return _gps_sync_interval_hours != 0
-            ? static_cast<uint32_t>(_gps_sync_interval_hours) * 3600000UL
+        const uint16_t hours = getTimeSyncIntervalHours();
+        return hours != 0
+            ? static_cast<uint32_t>(hours) * 3600000UL
             : 1800000UL; // existing always-on receiver policy: 30 minutes
     }
     // Position telemetry may power the receiver between scheduled clock
     // acquisitions. Do not turn that into an early clock-sync request.
     void syncTimeForPowerSavingCycle() {
-        if (_gps_sync_interval_hours == 0) syncTime();
-        else (void)requestTimeSync(static_cast<uint64_t>(_gps_sync_interval_hours) * 3600UL);
+        const uint16_t hours = getTimeSyncIntervalHours();
+        if (hours == 0) syncTime();
+        else (void)requestTimeSync(static_cast<uint64_t>(hours) * 3600UL);
     }
     virtual void syncTime() { _time_sync_needed = true; }
     // A bounded tracker window needs new validated samples even when an older
@@ -163,7 +169,7 @@ public:
     virtual void setNextWake() {
         const uint32_t now = static_cast<uint32_t>(millis());
         uint32_t wait_ms = _gps_off_duration_secs * 1000UL;
-        if (_gps_sync_interval_hours != 0) {
+        if (getTimeSyncIntervalHours() != 0) {
             wait_ms = periodicTimeSyncIntervalMillis();
             // Anchor to clock acquisition, not an unrelated location query's
             // power-off. Repeated position queries must not postpone sync.

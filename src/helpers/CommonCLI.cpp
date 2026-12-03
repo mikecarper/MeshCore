@@ -2155,7 +2155,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     _prefs->powersaving_enabled = constrain(_prefs->powersaving_enabled, 0, 1);
     _prefs->reboot_interval = constrain(_prefs->reboot_interval, 0, 255);
 
-    _prefs->gps_enabled = constrain(_prefs->gps_enabled, 0, 1);
+    if (_prefs->gps_enabled > mesh::gps::On) _prefs->gps_enabled = mesh::gps::Off;
     _prefs->gps_sync_interval_hours = constrain(_prefs->gps_sync_interval_hours,
                                                0, mesh::gps::MAX_SYNC_INTERVAL_HOURS);
     _prefs->advert_loc_policy = constrain(_prefs->advert_loc_policy, 0, 2);
@@ -4523,12 +4523,15 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       } else if (!valid_gps_toggle) {
         strcpy(reply, "gps must be 0 or 1");
       }
+#if ENV_INCLUDE_GPS == 1
+      else if (is_gps_toggle ? saveGpsMode(value[0] == '1' ? mesh::gps::FollowDevicePowerSaving
+                                                           : mesh::gps::Off)
+                             : _sensors->setSettingValue(key, value)) {
+#else
       else if (_sensors->setSettingValue(key, value)) {
+#endif
         if (is_gps_interval) {
           _prefs->gps_interval = gps_interval;
-          savePrefs();
-        } else if (is_gps_toggle) {
-          _prefs->gps_enabled = strcmp(value, "1") == 0 ? 1 : 0;
           savePrefs();
         }
 #ifdef WITH_RS232_BRIDGE
@@ -4580,36 +4583,9 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     } else if (memcmp(command, "region", 6) == 0) {
       handleRegionCmd(command, reply);
 #if ENV_INCLUDE_GPS == 1
-    } else if (memcmp(command, "gps on", 6) == 0) {
-      if (_sensors->setSettingValue("gps", "1")) {
-        _prefs->gps_enabled = 1;
-        savePrefs();
-
-        if (
-#ifdef WITH_RS232_BRIDGE
-            _callbacks->isRs232BridgeRunning()
-            && _sensors->gpsUsesSerialUart(_prefs->bridge_uart)
-#else
-            false
-#endif
-        ) {
-          strcpy(reply, "saved; UART GPS paused while bridge is enabled");
-        } else if (_prefs->powersaving_enabled) { // Power Saving
-          strcpy(reply, "on (powersaving)");
-        } else { // Normal mode
-          strcpy(reply, "ok");
-        }
-      } else {
-        strcpy(reply, "gps toggle not found");
-      }
-    } else if (memcmp(command, "gps off", 7) == 0) {
-      if (_sensors->setSettingValue("gps", "0")) {
-        _prefs->gps_enabled = 0;
-        savePrefs();
-        strcpy(reply, "ok");
-      } else {
-        strcpy(reply, "gps toggle not found");
-      }
+    } else if (strcmp(command, "gps on") == 0 || strcmp(command, "gps off") == 0
+            || strcmp(command, "gps clock") == 0 || strcmp(command, "gps ps") == 0) {
+      setGpsModeCommand(command + 4, reply);
     } else if (memcmp(command, "gps sync", 8) == 0) {
       LocationProvider * l = _sensors->getLocationProvider();
       if (!_prefs->gps_enabled) {
@@ -4675,7 +4651,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
         strcpy(reply, "error");
       }
     } else if (memcmp(command, "gps", 3) == 0) {
-      mesh::gps::formatCliStatus(*_sensors, _prefs->powersaving_enabled, reply, 160);
+      mesh::gps::formatCliStatus(*_sensors, _prefs->gps_enabled, _prefs->powersaving_enabled, reply, 160);
 #endif
     } else if (strcmp(command, "powersaving on") == 0 || strcmp(command, "powersaving off") == 0) {
       char canonical[24];
@@ -4813,6 +4789,38 @@ void CommonCLI::handleUnscopedFloodLimit(const char* config, bool set, char* rep
   strcpy(reply, "OK");
 }
 
+#if ENV_INCLUDE_GPS == 1
+bool CommonCLI::saveGpsMode(uint8_t mode) {
+  if (!_sensors->setGpsMode(mode)) return false;
+  const uint8_t previous = _prefs->gps_enabled;
+  _prefs->gps_enabled = mode;
+  if (trySavePrefs()) return true;
+  _prefs->gps_enabled = previous;
+  _sensors->setGpsMode(previous);
+  return false;
+}
+
+void CommonCLI::setGpsModeCommand(const char* value, char* reply) {
+  uint8_t mode;
+  if (!mesh::gps::parseMode(value, mode)) {
+    mesh::cli::formatError(reply, 160, "use set gps off|clock|ps|on");
+  } else if (!_sensors->getSettingByKey("gps")) {
+    mesh::cli::formatError(reply, 160, "GPS unavailable");
+  } else if (!saveGpsMode(mode)) {
+    mesh::cli::formatError(reply, 160, "GPS could not be saved");
+  } else {
+#ifdef WITH_RS232_BRIDGE
+    if (mode != mesh::gps::Off && _callbacks->isRs232BridgeRunning()
+        && _sensors->gpsUsesSerialUart(_prefs->bridge_uart)) {
+      strcpy(reply, "saved; UART GPS paused while bridge is enabled");
+      return;
+    }
+#endif
+    snprintf(reply, 160, "OK - GPS %s (saved)", mesh::gps::modeName(mode));
+  }
+}
+#endif
+
 void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* reply) {
   if (mesh::handleUsbDataLockCommand(command, reply, 160)) return;
   const char* config = &command[4];
@@ -4909,13 +4917,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     return;
   }
   if (strncmp(config, "gps ", 4) == 0) {
-    if (strcmp(config + 4, "on") != 0 && strcmp(config + 4, "off") != 0) {
-      mesh::cli::formatError(reply, 160, "use set gps on|off");
-    } else {
-      char gps_command[8];
-      snprintf(gps_command, sizeof(gps_command), "%s", config);
-      handleCommand(sender_timestamp, gps_command, reply);
-    }
+    setGpsModeCommand(config + 4, reply);
     return;
   }
 #endif

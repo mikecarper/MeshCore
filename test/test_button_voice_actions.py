@@ -234,6 +234,7 @@ struct Display {
  void wake(mesh::ui::DisplayWake){++wakes;on=true;}
 };
 static uint8_t radioProfileStatusPageCount(Display&,bool){return 2;}
+namespace mesh { namespace gps { enum Mode : uint8_t { Off, FollowDevicePowerSaving }; } }
 struct CompanionNodePrefs {uint8_t gps_enabled=0,buzzer_quiet=0;};
 struct SensorManager {
  bool enabled=false,available=true,reject=false;
@@ -242,6 +243,7 @@ struct SensorManager {
    if(!available||reject)return false;
    enabled=value[0]=='1';return true;
  }
+ bool setGpsMode(uint8_t value){return setSettingValue("gps",value?"1":"0");}
  const char* getSettingByKey(const char*){return available?(enabled?"1":"0"):nullptr;}
 };
 static SensorManager sensors;
@@ -252,8 +254,8 @@ struct MyMesh {
  std::vector<bool> saved_quiet;
  bool savePrefs(){++saves;events.push_back("save");saved_quiet.push_back(_prefs.buzzer_quiet);return save_ok;}
  template<class T> bool savePreference(T& p,T v){T old=p;p=v;if(savePrefs())return true;p=old;return false;}
- void applyGpsPrefs(){sensors.setSettingValue("gps",_prefs.gps_enabled?"1":"0");}
  bool setGpsEnabled(bool);
+ bool setGpsMode(uint8_t);
  bool advert(){++adverts;events.push_back("advert");return advert_ok;}
  bool notificationButton(){++notification_buttons;bool cleared=notification_active;notification_active=false;return cleared;}
  void setNotificationOutputMute(int,bool muted){++mute_calls;output_muted=muted;events.push_back("mute");}
@@ -833,7 +835,7 @@ class Tests(unittest.TestCase):
     def test_button_actions_report_committed_results_and_shutdown_without_blocking(self):
         mesh = (ROOT / 'examples/companion_radio/MyMesh.cpp').read_text()
         ui = (ROOT / 'examples/companion_radio/ui-orig/UITask.cpp').read_text()
-        methods = method(mesh, 'bool MyMesh::setGpsEnabled(bool enabled)')
+        methods = method(mesh, 'bool MyMesh::setGpsEnabled(bool enabled)') + "\n" + method(mesh, "bool MyMesh::setGpsMode(uint8_t mode)")
         for signature in (
             'void UITask::notify(UIEventType t)',
             'void UITask::notificationMelody(const char* text)',

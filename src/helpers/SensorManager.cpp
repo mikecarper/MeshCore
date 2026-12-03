@@ -8,7 +8,7 @@ static const uint32_t GPS_TRACKER_MAX_ACQUIRE_MS = 120000UL;
 bool SensorManager::getCachedGpsPosition(double& latitude, double& longitude) const {
   latitude = longitude = 0;
 #if ENV_INCLUDE_GPS
-  if (!gpsTelemetryCacheFresh(millis())
+  if (gps_mode == mesh::gps::Clock || !gpsTelemetryCacheFresh(millis())
       || !isfinite(gps_cache_lat) || !isfinite(gps_cache_lon)
       || gps_cache_lat < -90.0f || gps_cache_lat > 90.0f
       || gps_cache_lon < -180.0f || gps_cache_lon > 180.0f
@@ -39,7 +39,8 @@ void SensorManager::setTrackerGpsModeEnabled(bool enabled) {
     location->endFreshTimeSync();
     // The provider's normal clock/power cycle must not wake GPS while the
     // tracker is idle. The normal preference is restored when mode ends.
-    location->setGPSPowerSaving(!enabled && powersaving_enabled && gps_user_enabled);
+    location->setClockOnly(!enabled && gps_mode == mesh::gps::Clock);
+    location->setGPSPowerSaving(gpsUsesPowerSaving() && gps_user_enabled);
   }
   if (enabled) {
     maybeStopGpsForTelemetry(now);
@@ -207,7 +208,7 @@ void SensorManager::finishGpsTelemetryAcquisition(unsigned long now, bool use_we
 
 bool SensorManager::queryGpsTelemetry(uint8_t requester_permissions, CayenneLPP& telemetry) {
   if (!(requester_permissions & TELEM_PERM_LOCATION)
-      || !telemetryGpsDetected()) return false;
+      || gps_mode == mesh::gps::Clock || !telemetryGpsDetected()) return false;
 
   unsigned long now = millis();
   if (gps_tracker_enabled) {
@@ -357,6 +358,22 @@ void SensorManager::setGpsTelemetryUserEnabled(bool enabled) {
     cancelGpsTelemetryDemand(now);
     maybeStopGpsForTelemetry(now);
   }
+}
+
+bool SensorManager::setGpsMode(uint8_t mode) {
+  LocationProvider* location = getLocationProvider();
+  if (location == nullptr || mode > mesh::gps::On) return false;
+  const uint8_t previous = gps_mode;
+  const bool clock_only = mode == mesh::gps::Clock;
+  gps_mode = mode;
+  location->setClockOnly(clock_only && !gps_tracker_enabled);
+  if (!setSettingValue("gps", mode != mesh::gps::Off ? "1" : "0")) {
+    gps_mode = previous;
+    location->setClockOnly(previous == mesh::gps::Clock && !gps_tracker_enabled);
+    return false;
+  }
+  if (clock_only && !gps_tracker_enabled) cancelGpsTelemetryDemand(millis());
+  return true;
 }
 
 void SensorManager::setGpsTelemetryTransportAvailable(bool available) {

@@ -25,6 +25,8 @@ class GpsStatusTest(unittest.TestCase):
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include "src/helpers/GpsPowerPolicy.h"
+using namespace mesh::gps;
 unsigned long now = 1000;
 unsigned long millis() { return now; }
 struct DateTime {
@@ -52,11 +54,11 @@ struct Sensors {
   }
   const char* getSettingByKey(const char*) { return user; }
 };
-struct Prefs { bool powersaving_enabled = true; };
+struct Prefs { uint8_t gps_enabled = Off; bool powersaving_enabled = true; };
 using SensorManager = Sensors;
 @HELPER@
 void status(Sensors* sensors, Prefs* prefs, char* reply) {
-  formatCliStatus(*sensors, prefs->powersaving_enabled, reply, 160);
+  formatCliStatus(*sensors, prefs->gps_enabled, prefs->powersaving_enabled, reply, 160);
 }
 int main() {
   LocationProvider gps;
@@ -76,16 +78,16 @@ int main() {
   status(&sensors, &prefs, reply);
   assert(!strcmp(reply, "off, unpowered"));
   sensors.physical_override = false;
-  sensors.user = "1"; gps.powered = false;
+  sensors.user = "1"; gps.powered = false; prefs.gps_enabled = FollowDevicePowerSaving;
   status(&sensors, &prefs, reply);
-  assert(!strcmp(reply, "on, unpowered (powersaving, wake in 0h 30m), last sync: none"));
+  assert(!strcmp(reply, "ps, unpowered (wake in 0h 30m), last sync: none"));
   // Sleep can leave a shared rail powered; the wake timer is still meaningful.
   gps.powered = true;
   status(&sensors, &prefs, reply);
-  assert(!strcmp(reply, "on, powered (powersaving, wake in 0h 30m), last sync: none"));
+  assert(!strcmp(reply, "ps, powered (wake in 0h 30m), last sync: none"));
   gps.off = now + 600000; gps.powered = true; gps.fix = true; gps.sync = 1;
   status(&sensors, &prefs, reply);
-  assert(!strcmp(reply, "on, powered (powersaving, sleep in 0h 10m), fix, 5 sats, last sync: 12:34 - 30/9/2026 UTC"));
+  assert(!strcmp(reply, "ps, powered (sleep in 0h 10m), fix, 5 sats, last sync: 12:34 - 30/9/2026 UTC"));
   // An overdue timer must not underflow into a huge remaining duration.
   gps.off = now - 1;
   status(&sensors, &prefs, reply);
@@ -95,9 +97,16 @@ int main() {
   status(&sensors, &prefs, reply);
   assert(strstr(reply, "sleep in 0h 1m"));
   char tiny[3] = {'X', 'X', 'Y'};
-  formatCliStatus(sensors, true, tiny, 2);
+  formatCliStatus(sensors, prefs.gps_enabled, true, tiny, 2);
   assert(tiny[1] == 0 && tiny[2] == 'Y');
   prefs.powersaving_enabled = false; gps.powered = false;
+  prefs.gps_enabled = Clock; gps.off = 0; gps.on = now + 43200000;
+  status(&sensors, &prefs, reply);
+  assert(strstr(reply, "clock, unpowered (wake in 12h 0m)"));
+  prefs.gps_enabled = PowerSave;
+  status(&sensors, &prefs, reply);
+  assert(strstr(reply, "ps, unpowered (wake in 12h 0m)"));
+  prefs.gps_enabled = On; gps.saving = false;
   status(&sensors, &prefs, reply);
   assert(!strcmp(reply, "on, unpowered, fix, 5 sats"));
   // No GPS setting is a valid disabled state; avoid a null strcmp.
@@ -112,7 +121,7 @@ int main() {
         with tempfile.TemporaryDirectory(prefix="meshcore-gps-status-") as directory:
             path = Path(directory)
             (path / "status.cpp").write_text(harness)
-            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT),
                             str(path / "status.cpp"), "-o", str(path / "status")], check=True)
             subprocess.run([str(path / "status")], check=True)
 

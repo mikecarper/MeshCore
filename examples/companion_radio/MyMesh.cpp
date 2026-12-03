@@ -3790,7 +3790,7 @@ void MyMesh::begin(bool has_display, bool radio_available,
   _prefs.multi_acks = constrain(_prefs.multi_acks, 0, 1);
   _prefs.manual_add_contacts = constrain(_prefs.manual_add_contacts, 0, 1);
   _prefs.vibe_quiet = constrain(_prefs.vibe_quiet, 0, 1);
-  _prefs.gps_enabled = constrain(_prefs.gps_enabled, 0, 1);  // Ensure boolean 0 or 1
+  if (_prefs.gps_enabled > mesh::gps::On) _prefs.gps_enabled = mesh::gps::Off;
   _prefs.gps_interval = constrain(_prefs.gps_interval, 0, 86400);  // Max 24 hours
   _prefs.gps_sync_interval_hours = constrain(_prefs.gps_sync_interval_hours,
                                             0, mesh::gps::MAX_SYNC_INTERVAL_HOURS);
@@ -4930,11 +4930,11 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   if (strcmp(command, "get gps") == 0) {
     const char* gps = sensors.getSettingByKey("gps");
     snprintf(reply, reply_size, gps ? "> %s" : "Error: GPS unavailable",
-             gps && gps[0] == '1' ? "on" : "off");
+             mesh::gps::modeName(_prefs.gps_enabled, _prefs.powersaving_enabled));
     return true;
   }
   if (strcmp(command, "gps") == 0) {
-    mesh::gps::formatCliStatus(sensors, _prefs.powersaving_enabled, reply, reply_size);
+    mesh::gps::formatCliStatus(sensors, _prefs.gps_enabled, _prefs.powersaving_enabled, reply, reply_size);
     return true;
   }
   if (strcmp(command, "gps sync") == 0) {
@@ -4952,16 +4952,17 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   if (strncmp(command, "set gps ", 8) == 0) gps_value = command + 8;
   else if (strncmp(command, "gps ", 4) == 0) gps_value = command + 4;
   if (gps_value) {
-    if (strcmp(gps_value, "on") != 0 && strcmp(gps_value, "off") != 0) {
-      mesh::cli::formatError(reply, reply_size, MESH_CLI_REPLY_TEXT("use set gps on|off", "set gps on|off"));
+    uint8_t mode;
+    if (!mesh::gps::parseMode(gps_value, mode)) {
+      mesh::cli::formatError(reply, reply_size,
+                            MESH_CLI_REPLY_TEXT("use set gps off|clock|ps|on", "set gps off|clock|ps|on"));
       return true;
     }
-    const bool enabled = strcmp(gps_value, "on") == 0;
     if (sensors.getSettingByKey("gps") == nullptr) {
       mesh::cli::formatError(reply, reply_size, "GPS unavailable");
     } else {
-      if (setGpsEnabled(enabled)) {
-        snprintf(reply, reply_size, "OK - GPS %s (saved)", enabled ? "on" : "off");
+      if (setGpsMode(mode)) {
+        snprintf(reply, reply_size, "OK - GPS %s (saved)", mesh::gps::modeName(mode));
       } else {
         mesh::cli::formatError(reply, reply_size, MESH_CLI_REPLY_TEXT("GPS could not be saved", "GPS not saved"));
       }
@@ -8750,17 +8751,22 @@ void MyMesh::handleCmdFrame(size_t len) {
     char *np = strchr(sp, ':'); // look for separator char
     if (np) {
       *np++ = 0; // modify 'cmd_frame', replace ':' with null
+#if ENV_INCLUDE_GPS == 1
+      if (strcmp(sp, "gps") == 0) {
+        if ((strcmp(np, "0") != 0 && strcmp(np, "1") != 0) || !sensors.getSettingByKey("gps")) {
+          writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+        } else if (!setGpsEnabled(np[0] == '1')) {
+          writeErrFrame(ERR_CODE_FILE_IO_ERROR);
+        } else {
+          writeOKFrame();
+        }
+        return;
+      }
+#endif
       bool success = sensors.setSettingValue(sp, np);
       if (success) {
         #if ENV_INCLUDE_GPS == 1
-        // Update node preferences for GPS settings
-        if (strcmp(sp, "gps") == 0) {
-          if (!savePreference(_prefs.gps_enabled, static_cast<uint8_t>(np[0] == '1'))) {
-            applyGpsPrefs();
-            writeErrFrame(ERR_CODE_FILE_IO_ERROR);
-            return;
-          }
-        } else if (strcmp(sp, "gps_interval") == 0) {
+        if (strcmp(sp, "gps_interval") == 0) {
           uint32_t interval_seconds = atoi(np);
           if (!savePreference(_prefs.gps_interval,
                   static_cast<uint32_t>(constrain(interval_seconds, 0, 86400)))) {
@@ -9895,9 +9901,13 @@ bool MyMesh::saveAdvertName(const char* name) {
 
 #if ENV_INCLUDE_GPS == 1
 bool MyMesh::setGpsEnabled(bool enabled) {
-  if (!sensors.setSettingValue("gps", enabled ? "1" : "0")) return false;
-  if (savePreference(_prefs.gps_enabled, static_cast<uint8_t>(enabled))) return true;
-  applyGpsPrefs();
+  return setGpsMode(enabled ? mesh::gps::FollowDevicePowerSaving : mesh::gps::Off);
+}
+
+bool MyMesh::setGpsMode(uint8_t mode) {
+  if (!sensors.setGpsMode(mode)) return false;
+  if (savePreference(_prefs.gps_enabled, mode)) return true;
+  sensors.setGpsMode(_prefs.gps_enabled);
   return false;
 }
 #endif

@@ -247,6 +247,24 @@ int main(){
  gps.applied();gps.setTimeSyncIntervalHours(0);
  now_ms+=59999;assert(!sensors.requestGpsTelemetryTimeSync(60));
  ++now_ms;assert(sensors.requestGpsTelemetryTimeSync(60));
+
+ // Clock-only duty cycling uses twelve hours even with another saved interval.
+ gps.setTimeSyncIntervalHours(24);
+ gps.setClockOnly(true);
+ assert(gps.getTimeSyncIntervalHours() == 12);
+ gps.applied();
+ gps.setNextWake();
+ assert(gps.getNextGPSOn() - now_ms == 12UL * 3600000UL);
+ now_ms += 12UL * 3600000UL - 1;
+ gps.syncTimeForPowerSavingCycle();
+ assert(!gps.waitingTimeSync());
+ ++now_ms;
+ gps.syncTimeForPowerSavingCycle();
+ assert(gps.waitingTimeSync());
+ gps.setTimeSyncIntervalHours(4);
+ assert(gps.getTimeSyncIntervalHours() == 12);
+ gps.setClockOnly(false);
+ assert(gps.getTimeSyncIntervalHours() == 4);
 }
 '''
 

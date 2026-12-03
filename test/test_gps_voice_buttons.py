@@ -238,11 +238,13 @@ BUTTON = r'''
 uint32_t now_ms=0;
 enum class UIEventType{ack};
 namespace mesh{namespace notify{enum{Sound=1};}}
+namespace mesh { namespace gps { enum Mode : uint8_t { Off, FollowDevicePowerSaving }; } }
 struct CompanionNodePrefs{uint8_t gps_enabled=0,buzzer_quiet=1;};
 struct SensorManager{
  bool enabled=false;
  bool available=true;
  bool setSettingValue(const char*,const char* value){if(!available)return false;enabled=value[0]=='1';return true;}
+ bool setGpsMode(uint8_t value){return setSettingValue("gps",value?"1":"0");}
  const char* getSettingByKey(const char*){return available?(enabled?"1":"0"):nullptr;}
 };
 static SensorManager sensors;
@@ -250,8 +252,8 @@ struct MyMesh{
  CompanionNodePrefs _prefs; bool save_ok=true;unsigned saves=0,adverts=0;
  bool savePrefs(){++saves;return save_ok;}
  template<class T> bool savePreference(T& p,T v){T old=p;p=v;if(savePrefs())return true;p=old;return false;}
- void applyGpsPrefs(){sensors.setSettingValue("gps",_prefs.gps_enabled?"1":"0");}
  bool setGpsEnabled(bool);
+ bool setGpsMode(uint8_t);
  bool advert(){++adverts;return true;}
  void setNotificationOutputMute(int,int){}
 };
@@ -561,7 +563,7 @@ class Tests(unittest.TestCase):
     def test_buttons_gps_persistence_and_failed_save(self):
         mesh=(ROOT/'examples/companion_radio/MyMesh.cpp').read_text()
         ui=(ROOT/'examples/companion_radio/ui-orig/UITask.cpp').read_text()
-        methods=method(mesh,'bool MyMesh::setGpsEnabled(bool enabled)')
+        methods=method(mesh,'bool MyMesh::setGpsEnabled(bool enabled)') + "\n" + method(mesh, "bool MyMesh::setGpsMode(uint8_t mode)")
         for signature in ('void UITask::handleButtonDoublePress()',
                           'void UITask::handleButtonTriplePress()',
                           'void UITask::handleButtonQuadruplePress()'):

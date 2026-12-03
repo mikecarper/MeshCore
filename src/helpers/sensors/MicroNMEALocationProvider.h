@@ -310,7 +310,7 @@ public :
     }
     long satellitesCount() override { return nmea.getNumSatellites(); }
     bool isValid() override {
-        if (!nmea.isValid()) return false;
+        if (_gps_clock_only || !nmea.isValid()) return false;
         const long latitude = nmea.getLatitude(), longitude = nmea.getLongitude();
         return latitude >= -90000000L && latitude <= 90000000L
             && longitude >= -180000000L && longitude <= 180000000L;

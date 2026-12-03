@@ -46,6 +46,64 @@ protected:
   }
 };
 
+void LocationProvider::sendSentence(const char*) {}
+
+class TestGpsProvider : public LocationProvider {
+public:
+  long getLatitude() override { return 0; }
+  long getLongitude() override { return 0; }
+  long getAltitude() override { return 0; }
+  long satellitesCount() override { return 0; }
+  bool isValid() override { return false; }
+  long getTimestamp() override { return 0; }
+  void reset() override {}
+  void begin() override {}
+  void stop() override {}
+  void loop() override {}
+  bool isEnabled() override { return true; }
+};
+
+class TestGpsModeManager : public TestGpsSensorManager {
+public:
+  TestGpsProvider provider;
+  LocationProvider* getLocationProvider() override { return &provider; }
+  bool setSettingValue(const char* name, const char* value) override {
+    if (strcmp(name, "gps") != 0) return false;
+    const bool enabled = value[0] == '1';
+    provider.setGPSPowerSaving(enabled && gpsUsesPowerSaving());
+    setUserEnabled(enabled);
+    return true;
+  }
+};
+
+TEST(GpsTransportOwnership, ClockModeClearsPositionDemandAndKeepsItsOwnInterval) {
+  resetArduinoMock();
+  TestGpsModeManager sensors;
+  CayenneLPP telemetry(64);
+  sensors.applyGpsTimeSyncInterval(24);
+  EXPECT_FALSE(sensors.queryLocation(telemetry));
+  ASSERT_TRUE(sensors.receiverRequired(millis()));
+
+  ASSERT_TRUE(sensors.setGpsMode(mesh::gps::Clock));
+  EXPECT_TRUE(sensors.provider.getGPSPowerSaving());
+  EXPECT_EQ(12, sensors.provider.getTimeSyncIntervalHours());
+  EXPECT_FALSE(sensors.receiverRequired(millis()));
+  EXPECT_FALSE(sensors.queryLocation(telemetry));
+  EXPECT_FALSE(sensors.receiverRequired(millis()));
+
+  ASSERT_TRUE(sensors.setGpsMode(mesh::gps::PowerSave));
+  EXPECT_TRUE(sensors.provider.getGPSPowerSaving());
+  EXPECT_EQ(24, sensors.provider.getTimeSyncIntervalHours());
+
+  sensors.setPowerSavingEnabled(true);
+  ASSERT_TRUE(sensors.setGpsMode(mesh::gps::On));
+  EXPECT_FALSE(sensors.provider.getGPSPowerSaving());
+  ASSERT_TRUE(sensors.setGpsMode(mesh::gps::FollowDevicePowerSaving));
+  EXPECT_TRUE(sensors.provider.getGPSPowerSaving());
+  ASSERT_TRUE(sensors.setGpsMode(mesh::gps::Off));
+  EXPECT_FALSE(sensors.active);
+}
+
 TEST(GpsTransportOwnership, BlockingCancelsAcquisitionAndRemoteHold) {
   resetArduinoMock();
   TestGpsSensorManager sensors;

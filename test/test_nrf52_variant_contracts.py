@@ -38,14 +38,20 @@ class Nrf52VariantContractsTest(unittest.TestCase):
         recipe = (ROOT / "variants/ikoka_handheld_nrf/platformio.ini").read_text()
         sections = re.findall(r"^\[(env:ikoka_handheld[^\]]*companion_radio_(?:usb|ble))\]$",
                               recipe, re.MULTILINE)
-        self.assertEqual(len(sections), 4)
+        self.assertEqual(len(sections), 8)
         for name in sections:
             with self.subTest(target=name):
                 section = ini_section(recipe, name)
-                linker = re.search(r"^board_build\.ldscript\s*=\s*(\S+)$",
-                                   section, re.MULTILINE)
-                size = re.search(r"^board_upload\.maximum_size\s*=\s*(\d+)$",
-                                 section, re.MULTILINE)
+                linker_pattern = r"^board_build\.ldscript\s*=\s*(\S+)$"
+                size_pattern = r"^board_upload\.maximum_size\s*=\s*(\d+)$"
+                linker = re.search(linker_pattern, section, re.MULTILINE)
+                size = re.search(size_pattern, section, re.MULTILINE)
+                if linker is None or size is None:
+                    parent = re.search(r"^extends\s*=\s*(env:\S+)$", section, re.MULTILINE)
+                    self.assertIsNotNone(parent)
+                    parent_section = ini_section(recipe, parent.group(1))
+                    linker = linker or re.search(linker_pattern, parent_section, re.MULTILINE)
+                    size = size or re.search(size_pattern, parent_section, re.MULTILINE)
                 self.assertIsNotNone(linker)
                 self.assertIsNotNone(size)
                 flash = re.search(
@@ -213,7 +219,10 @@ class Nrf52VariantContractsTest(unittest.TestCase):
         self.assertIn("SparkFun u-blox GNSS Arduino Library", reduced_target)
         self.assertIn("AutoDiscoverRTCClock rtc_clock", target)
         self.assertIn("rtc_clock.begin(Wire)", target)
-        self.assertIn("MicroNMEALocationProvider(Serial1, &rtc_clock)", target)
+        self.assertIn("RakLocationProvider location(gps_driver, &rtc_clock)", target)
+        provider = (ROOT / "src/helpers/sensors/RakLocationProvider.h").read_text()
+        self.assertIn("UART_TYPE& serial = Serial1", provider)
+        self.assertIn("_nmeaDriver(serial, PIN_GPS_TX, PIN_GPS_RX", provider)
         self.assertIn(
             "ublox_GNSS.begin(Wire, gps_i2c_address)", sensors
         )

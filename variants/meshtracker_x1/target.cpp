@@ -30,7 +30,7 @@ mesh::LocalIdentity radio_new_identity() {
 }
 
 void MeshTrackerX1SensorManager::armGpsPowerSavingCycle() {
-  if (!powersaving_enabled || !_nmea->getGPSPowerSaving()) return;
+  if (!_nmea->getGPSPowerSaving()) return;
   _nmea->syncTimeForPowerSavingCycle();
   _nmea->setNextGPSOn(0);
   _nmea->setNextSleep();
@@ -55,7 +55,7 @@ void MeshTrackerX1SensorManager::sleep_gps() {
 void MeshTrackerX1SensorManager::stop_gps() {
   if (!gps_active) return;
   gps_active = false;
-  if (powersaving_enabled && _nmea->getGPSPowerSaving()) {
+  if (_nmea->getGPSPowerSaving()) {
     _nmea->stopTimeSync();
     _nmea->setNextGPSOff(0);
     _nmea->setNextWake();
@@ -111,7 +111,7 @@ void MeshTrackerX1SensorManager::loop() {
   unsigned long now = millis();
   loopGpsTelemetry(now);
 
-  if (powersaving_enabled && _nmea->getGPSPowerSaving()) {
+  if (_nmea->getGPSPowerSaving()) {
     unsigned long next_off = _nmea->getNextGPSOff();
     unsigned long next_on = _nmea->getNextGPSOn();
     if (gps_active && !gpsTelemetryReceiverRequired(now)
@@ -152,9 +152,9 @@ bool MeshTrackerX1SensorManager::setSettingValue(const char* name, const char* v
   if (strcmp(name, "gps") == 0) {
     bool enabled = strcmp(value, "0") != 0;
     bool was_active = gps_active;
-    _nmea->setGPSPowerSaving(enabled && powersaving_enabled);
+    _nmea->setGPSPowerSaving(enabled && gpsUsesPowerSaving());
     setGpsTelemetryUserEnabled(enabled);
-    if (enabled && powersaving_enabled && was_active) {
+    if (enabled && gpsUsesPowerSaving() && was_active) {
       armGpsPowerSavingCycle();
     }
     return true;
@@ -165,6 +165,7 @@ bool MeshTrackerX1SensorManager::setSettingValue(const char* name, const char* v
 void MeshTrackerX1SensorManager::setPowerSavingEnabled(bool enabled) {
   if (powersaving_enabled == enabled) return;
   powersaving_enabled = enabled;
+  if (!gpsFollowsDevicePowerSaving()) return;
 
   if (isTrackerGpsModeEnabled()) {
     _nmea->setGPSPowerSaving(false);

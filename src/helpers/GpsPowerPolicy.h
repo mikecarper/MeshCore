@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <string.h>
 
 namespace mesh {
 namespace gps {
@@ -8,6 +9,35 @@ namespace gps {
 static const uint32_t DEFAULT_UPDATE_INTERVAL_SEC = 1;
 static const uint32_t MAX_UPDATE_INTERVAL_SEC = 24UL * 60UL * 60UL;
 static const uint16_t MAX_SYNC_INTERVAL_HOURS = 14U * 24U;
+static constexpr uint16_t CLOCK_SYNC_INTERVAL_HOURS = 12;
+
+enum Mode : uint8_t {
+  Off = 0,
+  FollowDevicePowerSaving = 1,  // The historical GPS-enabled preference.
+  Clock = 2,
+  PowerSave = 3,
+  On = 4,
+};
+
+inline bool modeUsesPowerSaving(uint8_t mode, bool device_power_saving) {
+  return mode == Clock || mode == PowerSave
+      || (mode <= FollowDevicePowerSaving && device_power_saving);
+}
+
+inline const char* modeName(uint8_t mode, bool device_power_saving = false) {
+  if (mode == Clock) return "clock";
+  if (mode == Off) return "off";
+  return modeUsesPowerSaving(mode, device_power_saving) ? "ps" : "on";
+}
+
+inline bool parseMode(const char* value, uint8_t& mode) {
+  if (strcmp(value, "off") == 0) mode = Off;
+  else if (strcmp(value, "clock") == 0) mode = Clock;
+  else if (strcmp(value, "ps") == 0) mode = PowerSave;
+  else if (strcmp(value, "on") == 0) mode = On;
+  else return false;
+  return true;
+}
 
 // Saturate while parsing, not after an overflowing atoi/strtoul. Still inspect
 // every character so an oversized value with trailing junk is never accepted.

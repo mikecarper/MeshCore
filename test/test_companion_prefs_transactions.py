@@ -13,6 +13,7 @@ SOURCE = ROOT / 'examples/companion_radio/MyMesh.cpp'
 
 HARNESS = r'''
 #include <cassert>
+#include <helpers/GpsPowerPolicy.h>
 #include <helpers/TempRadioReplyBarrier.h>
 #include <cmath>
 #include <cstdint>
@@ -60,6 +61,9 @@ struct Sensors {
   uint16_t gps_sync_hours=0;
   void setPowerSavingEnabled(bool enabled) { powersaving_enabled=enabled; }
   void applyGpsTimeSyncInterval(uint16_t hours) { gps_sync_hours=hours; }
+  bool setGpsMode(uint8_t mode) {
+    return setSettingValue("gps", mode == mesh::gps::Off ? "0" : "1");
+  }
   const char* getSettingByKey(const char* key) {
     if(!strcmp(key,"gps") && !gps_available)return nullptr;
     return !strcmp(key,"gps") ? gps.c_str() : interval.c_str();
@@ -164,6 +168,7 @@ struct MyMesh {
   void updateGpsTelemetryPolicy() { ++gps_policy_updates; }
 #if ENV_INCLUDE_GPS == 1
   bool setGpsEnabled(bool);
+  bool setGpsMode(uint8_t);
   @APPLY_GPS_PREFS@
 #endif
   void printTerminalError(const char* message);
@@ -317,13 +322,20 @@ int main() {
     m._prefs.gps_enabled=m.durable.gps_enabled=initial;
     sensors.gps=initial?"1":"0";
     assert(m.gps(initial?"off":"on",reply));++checks;
-    const bool expected=save_ok?!initial:initial;
+    const uint8_t requested = initial ? mesh::gps::Off : mesh::gps::On;
+    const uint8_t expected = save_ok ? requested : static_cast<uint8_t>(initial);
     assert(error(reply)!=save_ok && m.saves==1);
     assert(sensors.gps==(expected?"1":"0") && sensors.interval=="60");
     assert(m._prefs.gps_enabled==expected && m.durable.gps_enabled==expected);
     m.storage_accepts=true;assert(m.saveAdvertName("later"));
     assert(m.durable.gps_enabled==expected);
   }
+  for(const auto& mode : {mesh::gps::Clock, mesh::gps::PowerSave, mesh::gps::On}) {
+    MyMesh m; char reply[160] = {};
+    assert(m.gps(mesh::gps::modeName(mode), reply)); ++checks;
+    assert(!error(reply) && sensors.gps == "1" && m.durable.gps_enabled == mode);
+  }
+  sensors.gps = "0";
   for(bool initial:{false,true})for(bool available:{false,true}) {
     MyMesh m;char reply[160]={};
     m._prefs.gps_enabled=m.durable.gps_enabled=initial;
@@ -488,7 +500,8 @@ class CompanionPrefsTransactionTests(unittest.TestCase):
             )),
             '@SAVE_PREFERENCE@': extract_braced(header, 'template <typename T> bool savePreference('),
             '@APPLY_GPS_PREFS@': extract_braced(header, 'void applyGpsPrefs('),
-            '@GPS_METHOD@': extract_braced(text, 'bool MyMesh::setGpsEnabled('),
+            '@GPS_METHOD@': '\n'.join(extract_braced(text, sig) for sig in (
+                'bool MyMesh::setGpsEnabled(', 'bool MyMesh::setGpsMode(')),
             '@METHODS@': '\n'.join(extract_braced(text,sig) for sig in (
                 'const char* MyMesh::radioSettingReply(',
                 'void MyMesh::printTerminalError(',

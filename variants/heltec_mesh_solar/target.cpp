@@ -35,7 +35,7 @@ mesh::LocalIdentity radio_new_identity() {
 }
 
 void SolarSensorManager::armGpsPowerSavingCycle() {
-  if (!powersaving_enabled || !_location->getGPSPowerSaving()) return;
+  if (!_location->getGPSPowerSaving()) return;
   _location->syncTimeForPowerSavingCycle();
   _location->setNextGPSOn(0);
   _location->setNextSleep();
@@ -51,7 +51,7 @@ void SolarSensorManager::start_gps() {
 void SolarSensorManager::stop_gps() {
   if (!gps_active) return;
   gps_active = false;
-  if (powersaving_enabled && _location->getGPSPowerSaving()) {
+  if (_location->getGPSPowerSaving()) {
     _location->stopTimeSync();
     _location->setNextGPSOff(0);
     _location->setNextWake();
@@ -80,7 +80,7 @@ void SolarSensorManager::loop() {
   unsigned long now = millis();
   loopGpsTelemetry(now);
 
-  if (powersaving_enabled && gps_detected && _location->getGPSPowerSaving()) {
+  if (gps_detected && _location->getGPSPowerSaving()) {
     unsigned long next_off = _location->getNextGPSOff();
     unsigned long next_on = _location->getNextGPSOn();
     if (gps_active && !gpsTelemetryReceiverRequired(now)
@@ -128,9 +128,9 @@ bool SolarSensorManager::setSettingValue(const char* name, const char* value) {
   if (gps_detected && strcmp(name, "gps") == 0) {
     bool enabled = strcmp(value, "0") != 0;
     bool was_active = gps_active;
-    _location->setGPSPowerSaving(enabled && powersaving_enabled);
+    _location->setGPSPowerSaving(enabled && gpsUsesPowerSaving());
     setGpsTelemetryUserEnabled(enabled);
-    if (enabled && powersaving_enabled && was_active) {
+    if (enabled && gpsUsesPowerSaving() && was_active) {
       armGpsPowerSavingCycle();
     }
     return true;
@@ -141,6 +141,7 @@ bool SolarSensorManager::setSettingValue(const char* name, const char* value) {
 void SolarSensorManager::setPowerSavingEnabled(bool enabled) {
   if (powersaving_enabled == enabled) return;
   powersaving_enabled = enabled;
+  if (!gpsFollowsDevicePowerSaving()) return;
 
   if (isTrackerGpsModeEnabled()) {
     _location->setGPSPowerSaving(false);
