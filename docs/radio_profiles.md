@@ -822,6 +822,12 @@ the supplied key; custom wire names are limited to 11 bytes and need a manual
 radio2 profile or another MT channel with a recognized preset. Preset names
 are ASCII case-insensitive; the `mt-` marker is still case-sensitive.
 
+On receive, the channel identifier is derived from both the wire name and
+the key. The Meshtext packet carries only a one-byte identifier, however, not
+the full name, so different name/key combinations can collide. Channels with
+the same key and identifier cannot be distinguished reliably on receive; use
+different keys if that happens.
+
 Recognized aliases and modulation are:
 
 | Alias tail | Stock wire name | BW (kHz) | SF | CR |

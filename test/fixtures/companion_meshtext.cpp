@@ -394,7 +394,9 @@ static void settings() {
   assertUntouched(node); assertUntouched(reboot); assertUntouched(corrupt); puts("PASS settings");
 }
 static const uint8_t rx_frame[]=@RX_FRAME@,rx_retry[]=@RX_RETRY@,rx_dm[]=@RX_DM@,
-                     rx_ack[]=@RX_ACK@,rx_other[]=@RX_OTHER@;
+                     rx_ack[]=@RX_ACK@,rx_other[]=@RX_OTHER@,
+                     rx_houston[]=@RX_HOUSTON@,rx_texas[]=@RX_TEXAS@,
+                     rx_houston_upper[]=@RX_HOUSTON_UPPER@,rx_texas_upper[]=@RX_TEXAS_UPPER@;
 static bool receiveFrame(MyMesh& node,const uint8_t* bytes,size_t size,float snr=3) {
   return node.onForeignRadioFrame(bytes,size,1,node.radio.p.generation[1],snr,-90);
 }
@@ -451,6 +453,39 @@ static void receive() {
   uint8_t empty_secret[32]={}; assert(!node.queueChannelText(MAX_GROUP_CHANNELS,empty_secret,0,0,0,"x",false));
   assert(!node.queueChannelText(0,empty_secret,0,0,0,nullptr,false));
   puts("PASS receive");
+}
+static void sameKeyChannels() {
+  for (bool reverse : {false, true}) {
+    Preferences::reset(); MyMesh node; active(node);
+    const int houston_index = reverse ? 3 : 2;
+    const int texas_index = reverse ? 2 : 3;
+    node.commit(houston_index, channel("mt-houston",16));
+    node.commit(texas_index, channel("mt-texas",16));
+    assert(receiveFrame(node,rx_houston,sizeof(rx_houston)));
+    assert(node.offline.size()==1 && node.offline.back()[0]==RESP_CODE_CHANNEL_MSG_RECV_V3);
+    assert(node.offline.back()[4]==houston_index);
+    assert(receiveFrame(node,rx_texas,sizeof(rx_texas)));
+    assert(node.offline.size()==2 && node.offline.back()[4]==texas_index);
+    assert(node._mt_received==2);
+    assert(receiveFrame(node,rx_houston,sizeof(rx_houston)));
+    assert(receiveFrame(node,rx_texas,sizeof(rx_texas)));
+    assert(node.offline.size()==2); // Packet duplicates do not produce extra app messages.
+  }
+  Preferences::reset(); MyMesh node; active(node); char reply[256];
+  const char* bare_texas="set mt.channel 3 Texas 0102030405060708090a0b0c0d0e0f10";
+  const char* bare_houston="set mt.channel 2 Houston 0102030405060708090a0b0c0d0e0f10";
+  assert(node.handleMeshtextCommand(bare_texas,reply,sizeof(reply)) && !strncmp(reply,"Error",5));
+  assert(node.handleMeshtextCommand(bare_houston,reply,sizeof(reply)) && !strncmp(reply,"Error",5));
+  assert(!node.stored[2].name[0] && !node.stored[3].name[0]);
+  assert(node.handleMeshtextCommand("set mt.channel 2 mt-Houston 0102030405060708090a0b0c0d0e0f10",reply,sizeof(reply)) && !strncmp(reply,"OK",2));
+  assert(node.handleMeshtextCommand("set mt.channel 3 mt-Texas 0102030405060708090a0b0c0d0e0f10",reply,sizeof(reply)) && !strncmp(reply,"OK",2));
+  assert(node.handleMeshtextCommand("get mt.channel 2",reply,sizeof(reply)) && strstr(reply,"wire=Houston"));
+  assert(node.handleMeshtextCommand("get mt.channel 3",reply,sizeof(reply)) && strstr(reply,"wire=Texas"));
+  assert(receiveFrame(node,rx_texas_upper,sizeof(rx_texas_upper)));
+  assert(node.offline.size()==1 && node.offline.back()[4]==3);
+  assert(receiveFrame(node,rx_houston_upper,sizeof(rx_houston_upper)));
+  assert(node.offline.size()==2 && node.offline.back()[4]==2);
+  puts("PASS same-key-channels");
 }
 static void transmit() {
   Preferences::reset(); MyMesh node; active(node); assertUntouched(node);
@@ -1991,6 +2026,7 @@ int main(int argc,char** argv) {
   else if(!strcmp(argv[1],"manual"))manual();
   else if(!strcmp(argv[1],"settings"))settings();
   else if(!strcmp(argv[1],"receive"))receive();
+  else if(!strcmp(argv[1],"same-key-channels"))sameKeyChannels();
   else if(!strcmp(argv[1],"transmit"))transmit();
   else if(!strcmp(argv[1],"commands"))commands();
   else if(!strcmp(argv[1],"channel-presets"))channelPresets();
