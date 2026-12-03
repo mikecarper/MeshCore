@@ -16,6 +16,7 @@
 
 class SolarSensorManager : public SensorManager {
   bool gps_detected = false;
+  bool gps_active = false;
   LocationProvider* _location;
 
   void armGpsPowerSavingCycle();
