@@ -162,7 +162,7 @@ constexpr int ESP_BLE_PWR_TYPE_ADV = 1;
 constexpr int ESP_BLE_PWR_TYPE_SCAN = 2;
 inline int esp_ble_tx_power_set(int type, esp_power_level_t level) {
   assert(type >= ESP_BLE_PWR_TYPE_DEFAULT && type <= ESP_BLE_PWR_TYPE_SCAN);
-  assert(level == 15); // The mock has no screen, so the ESP32-S3 uses 20 dBm.
+  assert(level == 9); // The generic ESP32-S3 default is +3 dBm.
   return ESP_OK;
 }
 class BLEAdvertising {

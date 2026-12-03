@@ -261,6 +261,8 @@ int main() {
 #define MESH_DEBUG_PRINTLN(...) do {} while(0)
 static std::vector<unsigned> events;
 static bool beacons_on;
+static uint32_t now;
+static unsigned drain_polls;
 enum { RESP_CODE_OK = 0, RESP_CODE_ERR = 1, ERR_CODE_FILE_IO_ERROR = 5 };
 struct BaseSerialInterface {
   std::array<bool, 4> enabled = {true, true, false, false};
@@ -268,14 +270,22 @@ struct BaseSerialInterface {
   BaseSerialInterface* received_route = nullptr;
   std::vector<uint8_t> reply;
   BaseSerialInterface* captureReplyRoute() { events.push_back(1); return route; }
+  uint32_t sessionGeneration() const { return 1; }
+  bool isReplyRouteAvailable(const BaseSerialInterface* target) const { return target != nullptr; }
+  size_t checkRecvFrame(uint8_t*, size_t) {
+    if (drain_polls++ == 0) events.push_back(5);
+    return 0;
+  }
   void disable() { events.push_back(3); enabled.fill(false); route = nullptr; }
-  void writeFrameToRoute(BaseSerialInterface* target, const uint8_t* p, size_t n) {
+  size_t writeFrameToRoute(BaseSerialInterface* target, const uint8_t* p, size_t n) {
     received_route = target; reply.assign(p, p+n); events.push_back(4);
+    return n;
   }
   void writeFrame(const uint8_t* p, size_t n) { writeFrameToRoute(route, p, n); }
 };
 struct Board { bool rebooted = false; void reboot() { events.push_back(6); rebooted = true; } } board;
-static void delay(unsigned ms) { assert(ms == 1000); events.push_back(5); }
+static uint32_t millis() { return now; }
+static void delay(unsigned ms) { assert(ms == 1); now += ms; }
 struct Store {
   BaseSerialInterface* serial;
   BaseSerialInterface* other;
@@ -293,7 +303,7 @@ struct Store {
 struct MyMesh {
   BaseSerialInterface* _serial;
   Store* _store;
-  void reset() { @BRANCH@ }
+  void reset() { uint8_t cmd_frame[16] = {}; @BRANCH@ }
   void suspendBeacons() { events.push_back(7); beacons_on = false; }
   void writeOKFrame(BaseSerialInterface* route = nullptr);
   void writeErrFrame(uint8_t, BaseSerialInterface* route = nullptr);
@@ -308,9 +318,10 @@ int main() {
     beacons_on = beacon != 0;
     Store store{&serial, &other, serial.enabled, false, beacons_on};
     MyMesh mesh{&serial, &store};
-    events.clear(); board.rebooted = false;
+    events.clear(); board.rebooted = false; drain_polls = 0;
     mesh.reset();
     assert((events == std::vector<unsigned>{1, 2, 4}));
+    assert(drain_polls == 0);
     assert(serial.enabled == store.before && !board.rebooted);
     assert(beacons_on == store.beacons_before);
     assert(serial.received_route == &requester);
@@ -318,7 +329,8 @@ int main() {
 
     store.ok = true; serial.route = &requester; events.clear();
     mesh.reset();
-    assert((events == std::vector<unsigned>{1, 2, 7, 3, 4, 5, 6}));
+    assert((events == std::vector<unsigned>{1, 2, 7, 4, 5, 3, 6}));
+    assert(serial.received_route == &requester && drain_polls == 1000);
     assert(board.rebooted);
     assert(!beacons_on);
     for (bool on : serial.enabled) assert(!on);
