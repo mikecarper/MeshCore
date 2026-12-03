@@ -251,8 +251,10 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def test_generic_c3_retains_all_224_frames_during_real_ota(self):
         self.check_fifo(224, 0, 'ESP32C3')
 
-    def test_v3_tracker_and_mke_s3_retain_all_256_frames_during_real_ota(self):
-        self.check_fifo(256, 32, 'ESP32S3')
+    def test_s3_boards_retain_all_256_frames_during_real_ota(self):
+        for frames in (32, 34):
+            with self.subTest(frames=frames):
+                self.check_fifo(256, frames, 'ESP32S3', fast=frames)
 
     def test_s3_fast_bank_only_retains_all_256_frames_during_real_ota(self):
         self.check_fifo(256, 0, 'ESP32S3')
@@ -392,7 +394,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('Heltec_Wireless_Tracker_companion_radio_full', 34, 34, 150, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_full', 32, 32, 350, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_ble', 0, 0, 350, 256),
-                ('MKE_s3_companion_radio_full', 32, 32, 350, 256),
+                ('MKE_s3_companion_radio_full', 34, 34, 350, 256),
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
                 ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 37, 350, 254),
