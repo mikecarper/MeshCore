@@ -24,7 +24,8 @@ def enabled(platform, mcu, board, target, *, full=False):
             or (board == "heltec_tracker_v2" and target == "heltec_tracker_v2_repeater_observer_mqtt")))
         or (mcu == "esp32" and board == "ttgo-t-beam"
             and target in ("Tbeam_repeater_observer_mqtt", "Tbeam_room_server_observer_mqtt"))
-        or (mcu == "esp32" and target == "Meshadventurer_companion_radio_ble")))
+        or (mcu == "esp32" and target in ("Meshadventurer_companion_radio_ble",
+                                           "Meshadventurer_m33s_companion_radio_ble"))))
 
 
 def install(build_env):

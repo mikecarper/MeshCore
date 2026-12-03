@@ -4960,6 +4960,12 @@ apply_companion_radio_full_profile() {
       ;;
   esac
 
+  if [ "${env_name,,}" = lilygo_tlora_v2_1_1_6_companion_radio_full ]; then
+    # Keep all 16 offline slots and the static DRAM reserve by moving twelve
+    # CPU-owned frames to RTC SLOW, separate from OTA and transport buffers.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=12"
+  fi
+
   case "${env_name,,}" in
     nibble_screen_connect_companion_radio_full_|nibble_zero_connect_companion_radio_full_)
       # The source workspace borrows idle queue slots under the same guarded

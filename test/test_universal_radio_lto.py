@@ -61,6 +61,15 @@ class UniversalRadioLtoTests(unittest.TestCase):
                 self.assertFalse(POLICY.install(Environment(board=board, target=target.replace("repeater", "room_server"))))
                 self.assertFalse(POLICY.install(Environment(board=board, target=target.replace("repeater_observer_mqtt", "companion_radio_full"))))
 
+    def test_meshadventurer_ble_and_m33s_compile_bases_share_lto_link_flags(self):
+        for target in ("Meshadventurer_companion_radio_ble", "Meshadventurer_m33s_companion_radio_ble"):
+            with self.subTest(target=target):
+                env = Environment(mcu="esp32", board="esp32doit-devkit-v1", target=target)
+                self.assertTrue(POLICY.install(env))
+                self.assertTrue(set(POLICY.LINK_FLAGS) <= set(env["LINKFLAGS"]))
+                self.assertFalse(POLICY.install(Environment(mcu="esp32", board="esp32doit-devkit-v1",
+                                                            target=target.replace("_ble", "_usb"))))
+
     def test_ebyte_observer_compile_bases_have_lto_link_support(self):
         for target in ("Ebyte_EoRa-S3_repeater_observer_mqtt", "Ebyte_EoRa-S3_room_server_observer_mqtt"):
             env = Environment(board="ebyte_eora-s3", target=target)

@@ -222,7 +222,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def no_core_dump():
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
-    def check_fifo(self, count, slow, chip, fast=32, classic_meshadventurer=False, cardputer=False):
+    def check_fifo(self, count, slow, chip, fast=32, board=None):
         source = self.work / 'test.cpp'; source.write_text(self.fixture(), encoding='ascii')
         binary = self.work / 'test'
         sources = [ROOT / 'src/helpers/ota' / name for name in (
@@ -232,9 +232,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
             '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-sign-compare',
             '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie',
             '-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1', '-DENABLE_OTA=1',
-            *(['-DMESHADVENTURER=1'] if classic_meshadventurer else []),
-            *(['-DMESH_NOTIFY_RTC_SETTINGS=1'] if classic_meshadventurer and slow == 4 else []),
-            *(['-DM5STACK_CARDPUTER_ADV=1'] if cardputer else []),
+            *(['-D' + board + '=1'] if board else []),
+            *(['-DMESH_NOTIFY_RTC_SETTINGS=1'] if board == 'MESHADVENTURER' and slow == 4 else []),
             '-DCONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=1', '-DCONFIG_IDF_TARGET_' + chip + '=1',
             '-DOFFLINE_QUEUE_SIZE=' + str(count), '-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=' + str(fast),
             '-DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=' + str(slow),
@@ -258,13 +257,13 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def test_s3_fast_bank_only_retains_all_256_frames_during_real_ota(self):
         self.check_fifo(256, 0, 'ESP32S3')
 
-    def test_classic_meshadventurer_full_retains_all_16_frames_and_clears_rtc(self):
-        for slow in (4, 12):
-            with self.subTest(slow=slow):
-                self.check_fifo(16, slow, 'ESP32', fast=0, classic_meshadventurer=True)
+    def test_classic_full_retains_all_16_frames_and_clears_rtc(self):
+        for board, slow in (('MESHADVENTURER', 4), ('MESHADVENTURER', 12), ('LILYGO_TLORA', 12)):
+            with self.subTest(board=board, slow=slow):
+                self.check_fifo(16, slow, 'ESP32', fast=0, board=board)
 
     def test_cardputer_s3_36_slow_slots_with_measured_queue_capacity(self):
-        self.check_fifo(254, 36, 'ESP32S3', cardputer=True)
+        self.check_fifo(254, 36, 'ESP32S3', board='M5STACK_CARDPUTER_ADV')
 
     def test_concrete_banks_use_rtc_sections_and_reset_has_no_large_stack_temporary(self):
         objdump = shutil.which('objdump')
