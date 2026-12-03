@@ -1407,13 +1407,20 @@ void SerialBLEInterface::loop() {
     return;
   }
 
-  if (advertisingAllowed()
-      && now - _last_health_check >= BLE_HEALTH_CHECK_INTERVAL) {
-    _last_health_check = now;
-    if (!isAdvertising()) {
-      BLE_DEBUG_PRINTLN("SerialBLEInterface: advertising watchdog restarting");
-      meshBleTrace(0xf023);
-      startAdvertising("advertising watchdog restart failed");
+  if (advertisingAllowed()) {
+    // Bluefruit can restart advertising itself when an asynchronous
+    // disconnect finishes, after enable() was too early to start it.
+    if (mesh::bletx::advertisingPower().load() == mesh::bletx::AdvertisingPowerUnknown
+        && isAdvertising()) {
+      mesh::bletx::advertisingPower().store(Bluefruit.getTxPower());
+    }
+    if (now - _last_health_check >= BLE_HEALTH_CHECK_INTERVAL) {
+      _last_health_check = now;
+      if (!isAdvertising()) {
+        BLE_DEBUG_PRINTLN("SerialBLEInterface: advertising watchdog restarting");
+        meshBleTrace(0xf023);
+        startAdvertising("advertising watchdog restart failed");
+      }
     }
   }
 }
