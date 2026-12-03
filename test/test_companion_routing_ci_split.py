@@ -94,10 +94,11 @@ test/test_one_key_dm_compact_held.py
 test/test_companion_shared_ota_capacity.py
 test/test_espnow_raw_initialization.py
 """.split()
+FACTORY_RESET = 'test/test_companion_factory_reset.py'
 SHARDS = {
     'transport': BASELINE[:20] + BASELINE[28:37] + BASELINE[74:75],
     'preferences': BASELINE[20:28] + BASELINE[51:69],
-    'storage': BASELINE[37:51] + BASELINE[69:74],
+    'storage': BASELINE[37:51] + BASELINE[69:74] + [FACTORY_RESET],
 }
 
 
@@ -150,7 +151,7 @@ raise SystemExit(43 if len(rows) + 1 == int(os.environ['COMPANION_CI_FAIL_ON']) 
         self.assertEqual(len(BASELINE), 75)
         self.assertEqual(len(set(BASELINE)), 75)
         self.assertEqual({name: len(paths) for name, paths in SHARDS.items()},
-                         {'transport': 30, 'preferences': 26, 'storage': 19})
+                         {'transport': 30, 'preferences': 26, 'storage': 20})
         actual = []
         for shard in SHARDS:
             with self.subTest(shard=shard):
@@ -160,13 +161,14 @@ raise SystemExit(43 if len(rows) + 1 == int(os.environ['COMPANION_CI_FAIL_ON']) 
                 actual.extend(command[1] for command in commands)
                 for path in SHARDS[shard]:
                     self.assertIn('Companion routing [' + shard + ']: ' + path, result.stdout)
-        self.assertEqual(Counter(actual), Counter(BASELINE))
+        self.assertEqual(Counter(actual), Counter(BASELINE + [FACTORY_RESET]))
         self.assertTrue(all(count == 1 for count in Counter(actual).values()))
 
     def test_each_shard_preserves_relative_source_order(self):
+        expected = BASELINE + [FACTORY_RESET]
         for shard, paths in SHARDS.items():
             with self.subTest(shard=shard):
-                positions = [BASELINE.index(path) for path in paths]
+                positions = [expected.index(path) for path in paths]
                 self.assertEqual(positions, sorted(positions))
 
     def test_first_middle_and_last_failure_stop_the_shard_and_propagate_status(self):

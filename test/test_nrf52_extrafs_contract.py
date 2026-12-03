@@ -38,15 +38,13 @@ def function_body(source: str, signature: str) -> str:
 
 
 class Nrf52ExtraFsContractTest(unittest.TestCase):
-    def test_verified_factory_erase_clears_contact_recovery_state(self):
+    def test_verified_nrf52_and_rp2040_erase_clears_contact_recovery_state(self):
         store = STORE.read_text(encoding="utf-8")
         body = function_body(store, "bool DataStore::formatFileSystem()")
-        self.assertEqual(body.count("_contact_recovery = 0;"), 3)
-        self.assertIn("if (success) _contact_recovery = 0;", body)
-        rp = body[body.index("const bool success = LittleFS.format();"):]
+        nrf, rp = body.split("#elif defined(RP2040_PLATFORM)", 1)
+        rp = rp.split("#elif defined(ESP32)", 1)[0]
+        self.assertIn("if (success) _contact_recovery = 0;", nrf)
         self.assertIn("if (success) {\n    _contact_recovery = 0;", rp)
-        esp = body[body.index("if (fs_success && nvs_err == ESP_OK)"):]
-        self.assertTrue(esp.startswith("if (fs_success && nvs_err == ESP_OK) {\n    _contact_recovery = 0;"))
 
     def test_uncertain_journal_publication_preserves_storage_authority(self):
         store = STORE.read_text(encoding="utf-8")

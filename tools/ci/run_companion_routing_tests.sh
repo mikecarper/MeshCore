@@ -98,6 +98,7 @@ case "$shard" in
       test/test_one_key_dm_shared_queue.py
       test/test_one_key_dm_compact_held.py
       test/test_companion_shared_ota_capacity.py
+      test/test_companion_factory_reset.py
     )
     ;;
   *)

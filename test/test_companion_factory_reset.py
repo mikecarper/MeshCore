@@ -95,12 +95,16 @@ struct DataStore {
 @FORMAT@
 int main() {
     DataStore store;
+    store._contact_recovery = 1;
     assert(!store.formatFileSystem() && nvs_erases == 0);
+    assert(store._contact_recovery == 1);
     filesystem_ok = true;
     nvs_result = 1;
     assert(!store.formatFileSystem() && nvs_erases == 1);
+    assert(store._contact_recovery == 1);
     nvs_result = ESP_OK;
     assert(store.formatFileSystem() && nvs_erases == 2);
+    assert(store._contact_recovery == 0);
 }
 """
 
@@ -119,7 +123,7 @@ class CompanionFactoryResetTest(unittest.TestCase):
                            check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)
 
-    def test_esp32_keeps_nvs_when_filesystem_format_fails(self):
+    def test_esp32_preserves_nvs_after_format_failure_and_clears_state_after_success(self):
         source = Path(__file__).resolve().parents[1] / "examples/companion_radio/DataStore.cpp"
         body = extract_braced(source.read_text(encoding="ascii"), "bool DataStore::formatFileSystem()")
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
@@ -131,3 +135,7 @@ class CompanionFactoryResetTest(unittest.TestCase):
             subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", str(code), "-o", str(binary)],
                            check=True, timeout=30)
             subprocess.run([str(binary)], check=True, timeout=10)
+
+
+if __name__ == "__main__":
+    unittest.main()
