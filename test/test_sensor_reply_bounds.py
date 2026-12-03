@@ -36,6 +36,12 @@ def production_methods(transform=None, room_transform=None):
     generated += "#undef REQ_TYPE_GET_TELEMETRY_DATA\n#define REQ_TYPE_GET_TELEMETRY_DATA ROOM_REQ_TYPE_GET_TELEMETRY_DATA\n"
     generated += room_handler[:room_begin]
     generated += extract_braced(room_handler, "if (payload[0] == REQ_TYPE_GET_TELEMETRY_DATA)") + "\nreturn 0;\n}\n"
+    repeater = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text()
+    repeater_handler = extract_braced(repeater, "int MyMesh::handleRequest(")
+    repeater_begin = repeater_handler.index("  if (payload[0] == REQ_TYPE_GET_STATUS)")
+    generated += "#undef REQ_TYPE_GET_TELEMETRY_DATA\n#define REQ_TYPE_GET_TELEMETRY_DATA REPEATER_REQ_TYPE_GET_TELEMETRY_DATA\n"
+    generated += repeater_handler[:repeater_begin].replace("MyMesh::", "RepeaterMesh::", 1)
+    generated += extract_braced(repeater_handler, "if (payload[0] == REQ_TYPE_GET_TELEMETRY_DATA)") + "\nreturn 0;\n}\n"
     generated += "#undef REQ_TYPE_GET_TELEMETRY_DATA\n#define REQ_TYPE_GET_TELEMETRY_DATA SENSOR_REQ_TYPE_GET_TELEMETRY_DATA\n"
     history = (ROOT / "examples/simple_sensor/TimeSeriesData.cpp").read_text()
     generated += extract_braced(history, "void TimeSeriesData::calcMinMaxAvg(") + "\n"
@@ -55,6 +61,7 @@ def production_capacities(sensor_transform=None, room_transform=None):
     for role, path, transform in (
         ("SENSOR", "examples/simple_sensor/SensorMesh.cpp", sensor_transform),
         ("ROOM", "examples/simple_room_server/MyMesh.cpp", room_transform),
+        ("REPEATER", "examples/simple_repeater/MyMesh.cpp", None),
     ):
         source = (ROOT / path).read_text()
         if transform:
@@ -109,6 +116,9 @@ class SensorReplyBoundsTest(unittest.TestCase):
 
     def test_room_telemetry_entries_fit_all_routes_and_preserve_composites(self):
         self.check_case("room")
+
+    def test_repeater_telemetry_entries_fit_all_routes_and_preserve_composites(self):
+        self.check_case("repeater")
 
     def test_room_board_short_response_never_returns_a_tag_only_reply(self):
         self.check_case("room.board")

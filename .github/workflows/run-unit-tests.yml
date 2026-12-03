@@ -1862,6 +1862,7 @@ jobs:
           python3 -B test/test_login_history.py -v
           python3 -B test/test_guest_login_settings.py -v
           python3 -B test/test_repeater_guest_access.py -v
+          python3 -B test/test_read_only_telemetry.py -v
           python3 -B test/test_client_acl_response.py -v
 
       - name: Verify Full logging compiler flags and packaged capabilities

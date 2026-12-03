@@ -1331,6 +1331,7 @@ public:
   const char* getFirmwareVer() override { return FIRMWARE_VERSION; }
   const char* getBuildDate() override { return FIRMWARE_BUILD_DATE; }
   const char* getRole() override { return FIRMWARE_ROLE; }
+  bool supportsReadOnlyPassword() const override { return true; }
   bool managementNtpSynced() const override {
 #ifdef WITH_MQTT_BRIDGE
     return mqtt_bridge && mqtt_bridge->hasFreshNtpThisBoot();

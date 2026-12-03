@@ -3654,11 +3654,12 @@ sessions. Setting the password to `off` makes it the literal password `off`.
 
 **Default:** `<blank>` (read-only logins disabled)
 
-Repeaters and sensors accept this password. Password-granted sessions expire
-at reboot and do not evict saved ACL entries. On a repeater, a read-only
-session can use the existing `get telemetry.*` commands. On a sensor, this
-login can query non-location readings and subscribe to changes in supported
-readings. Sensor location remains restricted.
+Repeaters, Sensors, and Room Servers accept this password. Password-granted
+radio sessions expire at reboot and do not evict saved ACL entries. On a
+Repeater, both read-only and read-write sessions can use `get telemetry.*`.
+On a Sensor, this login can query and subscribe to supported non-location
+readings. On a Room Server, it grants read-only access over mesh and through
+the room browser, including when public reading is off.
 
 **Note:** On a sensor, a blank guest password disables guest logins.
 
@@ -6497,6 +6498,11 @@ Read-Write access. Permission `2` gives the specified public key read-write
 access. Replace `<PUBKEY_USER_1>` with the user's full public key and repeat
 `setperm` for every approved writer.
 
+For password-protected readers, use `set allow.read.only off` and configure a
+separate `set ro.password <password>`. That credential grants permission `1`.
+New radio logins must supply the current password. Browser requests check it
+each time.
+
 An existing ACL identity keeps its assigned role when logging in with a blank,
 stale, or room password. A valid nonempty admin password can explicitly upgrade
 it to Admin. This prevents a guest-password login from demoting an admin, and
@@ -7791,12 +7797,12 @@ set telemetry.access <mode>
 **Parameters:**
 
 - `mode`: `all`|`acl`
-    - `all`: allow telemetry requests using the requester-provided telemetry mask
-    - `acl`: require ACL read-only or higher for telemetry, including GPS
+    - `all`: allow telemetry requests using the requester-provided telemetry mask and the firmware role's guest limits
+    - `acl`: require a read-only or higher role for live telemetry requests on Sensors, Repeaters, and Room Servers
 
 **Default:** `all`
 
-**Note:** `all` matches the previous sensor telemetry behavior.
+**Note:** The Sensor's shared-password logins remain subject to their location restrictions.
 
 ---
 

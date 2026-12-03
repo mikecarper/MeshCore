@@ -153,7 +153,8 @@ public:
   TARGET_CLASS() { metadata_filesystem = &fs; assert(room_access.load(&fs)); }
   static bool saveFilter(ClientInfo*);
   void serviceRoomQuotas() { room_access.serviceQuotaWindow(0, [] {}); }
-  struct { uint8_t direct_retry_enabled = 1; } _prefs;
+  enum { TELEMETRY_ACCESS_ACL = 1 };
+  struct { uint8_t direct_retry_enabled = 1, telemetry_access = 0; } _prefs;
   std::vector<uint8_t> reply_retry_flags;
   bool sendClientReply(ClientInfo*, mesh::Packet*, unsigned long, uint8_t);
 #endif

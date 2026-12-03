@@ -36,6 +36,7 @@ class TestFS : public MemoryFS {
 #include <helpers/MQTTPrefsAtomicStore.h>
 #include <helpers/CLICommandUtils.h>
 #include <helpers/UnscopedFloodLimits.h>
+#include <helpers/ReadOnlyPasswordPrefs.h>
 #include <helpers/RepeaterRadioTiming.h>
 #include <helpers/radiolib/RXPowerSaving.h>
 #include <helpers/GpsPowerPolicy.h>

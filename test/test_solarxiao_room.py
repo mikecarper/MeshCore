@@ -88,6 +88,7 @@ HISTORY_HARNESS = r'''
 #define PERM_ACL_READ_ONLY 1
 #define PERM_ACL_READ_WRITE 2
 #define PERM_ACL_ADMIN 3
+#define TELEMETRY_ACCESS_ACL 1
 #define REQ_TYPE_GET_TELEMETRY_DATA 3
 #define MESH_DEBUG_PRINTLN(...) do {} while(0)
 using std::isfinite;
@@ -133,6 +134,7 @@ struct CommonCLI {
 class MyMesh {
 public:
   MainBoard board;
+  struct { uint8_t telemetry_access = 0; } _prefs;
   CommonCLI _cli{board};
   Clock clock;
   EnvironmentSensorManager sensors;
@@ -395,6 +397,8 @@ namespace mesh {
 struct RadioProfileCLI {static void configureBootTuning(Store*,Radio&) {}};
 namespace leds {void beginSettings(Board&,Store*) {}}
 namespace power {
+constexpr unsigned infrastructureIdlePollMs = 64;
+void beginIdlePollSettings(Store*, unsigned) {}
 bool beginRegulatorSettings(Board&,Radio&,Store*) {++reg_begin;return true;}
 void serviceRegulatorSettings() {++reg_service;order.push_back(1);}
 }

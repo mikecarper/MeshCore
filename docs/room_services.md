@@ -220,18 +220,17 @@ receipt persistence, or emit a new-message notification.
 
 An operator's nonzero `setperm` assignment survives reboot and is protected
 from automatic room-client eviction. Assigned read-only and read/write users
-appear in Access Control alongside administrators. Automatic guest-password
-read/write sessions remain transient; password-created administrators remain
-retained. The existing permission byte is unchanged.
+appear in Access Control alongside administrators. Password-created
+administrators are retained. Guest-password writers and `ro.password` readers
+use sessions held in memory. A separate `ro.password` admits readers over mesh
+or through the room browser even with `allow.read.only off`.
 
-Guest-password logins do not allocate new durable login replay records, so
-guest churn cannot fill the bounded replay store. Existing records remain
-authoritative and are advanced, including guest-password records created by
-older firmware. This change does not reclaim space in an already full
-128-identity replay store. After reboot or transient client eviction, an
-identity without such a record can have captured guest login and message
-traffic accepted again. Assign an explicit read/write role with `setperm <key> 2`
-when durable login replay protection is required.
+Shared reader and writer logins reuse existing replay records. A new shared
+session does not claim a slot in the bounded 128-identity replay store. After
+reboot or transient client eviction, an identity without a record can have
+captured login and message traffic accepted again. Assign an explicit role with
+`setperm <key> 1` for a reader or `setperm <key> 2` for a writer when durable
+login replay protection is required.
 Room-post deduplication and per-sender post replay timestamps remain in RAM:
 captured old posts can also be accepted after a legitimate newer login restores
 a lost session.

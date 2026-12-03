@@ -41,6 +41,7 @@ struct MyMesh {
   struct Prefs {
     char password[16] = "admin-secret";
     char guest_password[16] = "published";
+    char ro_password[16] = "reader";
     bool allow_read_only = false;
   } _prefs;
   struct Clock {
@@ -146,10 +147,17 @@ static void guestChurnCannotLockOutNewIdentities() {
   for (unsigned i = STORE_LIMIT; i < STORE_LIMIT + 8; ++i) {
     CHECK(login(room, member(i, 0x6E), "published", 1000 + i));
   }
+  const auto reader = member(1, 0xA2);
+  CHECK(login(room, reader, "reader", 3000));
+  const auto* reader_session = room.acl.getClient(reader.pub_key, PUB_KEY_SIZE);
+  CHECK(reader_session && reader_session->shared_login && reader_session->permissions == PERM_ACL_READ_ONLY);
+  CHECK(room.acl.getClient(writer.pub_key, PUB_KEY_SIZE));
   CHECK(storedIdentities(fs) == 2);
   // Their durable boundaries survive reboot, including the reserved tail.
   CHECK(room.acl.save(&fs, MyMesh::saveFilter));
   MyMesh rebooted(&fs);
+  CHECK(!rebooted.acl.getClient(reader.pub_key, PUB_KEY_SIZE));
+  CHECK(!login(rebooted, reader, "", 3061));
   CHECK(!login(rebooted, admin, "admin-secret", 3000));
   CHECK(!login(rebooted, writer, "", 3000));
   CHECK(!login(rebooted, admin, "admin-secret", 3060));

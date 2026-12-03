@@ -247,8 +247,8 @@ uint8_t SensorMesh::handleRequest(ClientInfo* from, uint32_t sender_timestamp,
     uint8_t perm_mask = ~(payload[0]);    // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
     uint8_t telemetry_permissions = getTelemetryPermissions(perms, _prefs.telemetry_access);
     if (from->shared_login) {
-      telemetry_permissions = (perms & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST
-          ? TELEM_PERM_BASE : telemetry_permissions & ~TELEM_PERM_LOCATION;
+      telemetry_permissions &= (perms & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST
+          ? TELEM_PERM_BASE : (TELEM_PERM_BASE | TELEM_PERM_ENVIRONMENT);
     }
     telemetry_permissions &= perm_mask;
 

@@ -567,6 +567,7 @@ class CommonCLICallbacks
 {
 public:
   virtual bool supportsFleetControl() const { return false; }
+  virtual bool supportsReadOnlyPassword() const { return false; }
   // True only after an actual NTP response this boot, not a plausible RTC.
   virtual bool managementNtpSynced() const { return false; }
   virtual mesh::Radio* getProfileRadio() { return nullptr; }

@@ -21,7 +21,12 @@ HARNESS = r'''
 #include <helpers/TelemetryHistory.h>
 #include <helpers/ExternalVoltageHistory.h>
 #include <helpers/TelemetryDailyExtremaCLI.h>
-struct ClientInfo { bool admin=true; bool isAdmin() const { return admin; } };
+@ACL_ROLES@
+struct ClientInfo {
+  uint8_t permissions = PERM_ACL_ADMIN;
+  bool isAdmin() const { return (permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_ADMIN; }
+};
+@REPEATER_ROLE@
 class Repeater {
 public:
   mesh::NoiseFloorHistory noise_floor_history;
@@ -147,7 +152,7 @@ int main() {
   seed(repeater.noise_floor_history);seed(room.noise_floor_history);
   seedValues(repeater.telemetry_history);
   seedValues(room.telemetry_history);
-  ClientInfo admin,denied;denied.admin=false;
+  ClientInfo admin,denied{PERM_ACL_GUEST};
   for (unsigned profile:{0U,1U}) for (bool prefix:{false,true}) {
     const std::string text=std::string(prefix ? "xy|" : "")
         +(profile ? "get telemetry.noise2" : "get telemetry.noise");
@@ -158,6 +163,12 @@ int main() {
       bounded(text+suffix,[&](char* command,char* reply) {
         repeater.handleCommand(command,reply,&admin);
       },true,profile,prefix);
+      for (uint8_t permissions : {PERM_ACL_READ_ONLY, PERM_ACL_READ_WRITE}) {
+        ClientInfo reader{permissions};
+        bounded(text+suffix,[&](char* command,char* reply) {
+          repeater.handleCommand(command,reply,&reader);
+        },true,profile,prefix);
+      }
       bounded(text+suffix,[&](char* command,char* reply) {
         room.handleCommand(0,command,reply);
       },true,profile,prefix);
@@ -221,7 +232,7 @@ class NoiseFloorCLITests(unittest.TestCase):
             declaration = re.search(r"const bool prefixed_reply[^;]+;", handler).group()
             return declaration + "\n" + extract_braced(handler, "if (strlen(command) > 4 && command[2] == '|')")
 
-        start = repeater_handler.index('  if (mesh::telemetry_daily_cli::handle(')
+        start = repeater_handler.index('  const bool can_query_telemetry')
         end = repeater_handler.index('  const char* telemetry_args', start)
         receiver = extract_braced(room, "void MyMesh::onPeerDataRecv(")
         gate = extract_braced(receiver[receiver.index("if (!handleClientPathCommand"):], "if (client->isAdmin())")
@@ -230,7 +241,11 @@ class NoiseFloorCLITests(unittest.TestCase):
         gate = gate.replace("_cli.morseReply().beginCommand(client->id.pub_key);", "")
         gate = gate.replace("_cli.morseReply().endCommand();", "")
         replacements = {
-            "@REPEATER_PREFIX@": prefix(repeater_handler),
+            "@ACL_ROLES@": "\n".join(line for line in (ROOT / "src/helpers/ClientACL.h").read_text().splitlines()
+                                     if line.startswith("#define PERM_ACL_")),
+            "@REPEATER_ROLE@": extract_braced(repeater, "static bool isTelemetryCliReader("),
+            "@REPEATER_PREFIX@": prefix(repeater_handler) + "\n" + re.search(
+                r"const bool telemetry_reader[^;]+;", repeater_handler).group(),
             "@REPEATER_NOISE@": repeater_handler[start:end],
             "@ROOM_PREFIX@": prefix(room_handler),
             "@ROOM_DISPATCH@": re.search(

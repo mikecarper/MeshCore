@@ -20,6 +20,7 @@ HARNESS = r'''
 #include <helpers/AtomicFileWriter.h>
 #include <helpers/PrefsSaveRouting.h>
 #include <helpers/UnscopedFloodLimits.h>
+#include <helpers/ReadOnlyPasswordPrefs.h>
 #include <helpers/GpsPowerPolicy.h>
 #include <helpers/radiolib/RXPowerSaving.h>
 #if defined(ESP32_PLATFORM)

@@ -146,6 +146,13 @@ public:
   int handleRequest(ClientInfo*, uint32_t, uint8_t*, size_t,
                     size_t = mesh::CLIENT_ACL_DIRECT_REPLY_CAPACITY);
 };
+class RepeaterMesh : public SensorMesh {
+public:
+  struct GuestLogin { bool enabled() const { return true; } } guest_login;
+  RepeaterMesh() { telemetry.max_len = REPEATER_TELEMETRY_CAPACITY; }
+  int handleRequest(ClientInfo*, uint32_t, uint8_t*, size_t,
+                    size_t = mesh::CLIENT_ACL_DIRECT_REPLY_CAPACITY);
+};
 #include "production.inc"
 
 static std::vector<uint8_t> entry(uint8_t type, unsigned size, uint8_t channel = 2) {
@@ -215,28 +222,29 @@ static void telemetry_checks() {
     assert(target.handleRequest(&client, 51, REQ_TYPE_GET_TELEMETRY_DATA, &mask, 1) == 4);
   }
 }
-static void room_telemetry_checks() {
+template <class Role>
+static void infrastructure_telemetry_checks(size_t telemetry_capacity, uint8_t opcode) {
   ClientInfo client;
-  uint8_t query[] = {ROOM_REQ_TYPE_GET_TELEMETRY_DATA, 0};
+  uint8_t query[] = {opcode, 0};
   for (bool flood : {false, true}) {
     for (unsigned path = 0; path < 256; ++path) {
       if (!mesh::Packet::isValidPathLen(path)) continue;
       const size_t capacity = std::min(mesh::clientACLReplyCapacity(flood, path),
                                        mesh::CLIENT_ACL_DIRECT_REPLY_CAPACITY);
-      MyMesh target;
-      for (unsigned i = 0; i < ROOM_TELEMETRY_CAPACITY / 4 - 1; ++i) {
+      Role target;
+      for (unsigned i = 0; i < telemetry_capacity / 4 - 1; ++i) {
         auto item = entry(LPP_VOLTAGE, 2, i + 2);
         target.sensors.body.insert(target.sensors.body.end(), item.begin(), item.end());
       }
       const unsigned length = target.handleRequest(&client, 51, query, sizeof(query), capacity);
-      assert(length == 4 + std::min(size_t(ROOM_TELEMETRY_CAPACITY / 4), (capacity - 4) / 4) * 4);
+      assert(length == 4 + std::min(telemetry_capacity / 4, (capacity - 4) / 4) * 4);
       assert(length <= capacity && (length - 4) % 4 == 0);
       assert(!memcmp(target.reply_data + 4, target.telemetry.getBuffer(), length - 4));
       verify_packet(target, client, length, flood, path);
     }
   }
   for (uint8_t type : {uint8_t(LPP_GPS), uint8_t(LPP_ACCELEROMETER), uint8_t(LPP_GYROMETER), uint8_t(LPP_COLOUR)}) {
-    MyMesh target;
+    Role target;
     target.sensors.body = entry(type, LPPData::getDataSize(type));
     const unsigned full = 8 + target.sensors.body.size();
     assert(target.handleRequest(&client, 51, query, sizeof(query), full) == int(full));
@@ -244,20 +252,30 @@ static void room_telemetry_checks() {
     assert(target.handleRequest(&client, 51, query, sizeof(query), full - 1) == 8);
   }
   for (unsigned capacity = 0; capacity < 4; ++capacity) {
-    MyMesh target;
+    Role target;
     assert(target.handleRequest(&client, 51, query, sizeof(query), capacity) == 0);
   }
   for (auto invalid : {std::vector<uint8_t>{2}, std::vector<uint8_t>{2, LPP_GPS, 3},
                       entry(0xFF, 1), entry(LPP_POLYLINE, 8), entry(LPP_VOLTAGE, 2, 0)}) {
-    MyMesh target;
+    Role target;
     target.sensors.body = invalid;
     assert(target.handleRequest(&client, 51, query, sizeof(query)) == 8);
   }
-  MyMesh target;
+  Role target;
   assert(target.handleRequest(&client, 51, query, 1) == 0);
   assert(target.handleRequest(&client, 51, query, 0) == 0);
   assert(target.handleRequest(&client, 51, nullptr, 2) == 0);
   assert(target.handleRequest(nullptr, 51, query, sizeof(query)) == 0);
+  client.permissions = PERM_ACL_GUEST;
+  assert(target.handleRequest(&client, 51, query, sizeof(query)) == 8);
+  assert(target.sensors.last_permissions == 0);
+  target._prefs.telemetry_access = TELEMETRY_ACCESS_ACL;
+  assert(target.handleRequest(&client, 51, query, sizeof(query)) == 4);
+  for (uint8_t role : {PERM_ACL_READ_ONLY, PERM_ACL_READ_WRITE, PERM_ACL_ADMIN}) {
+    client.permissions = role;
+    assert(target.handleRequest(&client, 51, query, sizeof(query)) == 8);
+    assert(target.sensors.last_permissions == 0xff);
+  }
 }
 
 static void room_board_dispatch_checks() {
@@ -409,7 +427,12 @@ static void history_checks() {
 }
 int main(int argc, char** argv) {
   assert(argc == 2);
-  if (!strcmp(argv[1], "room")) room_telemetry_checks();
+  if (!strcmp(argv[1], "room")) {
+    infrastructure_telemetry_checks<MyMesh>(ROOM_TELEMETRY_CAPACITY, ROOM_REQ_TYPE_GET_TELEMETRY_DATA);
+  }
+  else if (!strcmp(argv[1], "repeater")) {
+    infrastructure_telemetry_checks<RepeaterMesh>(REPEATER_TELEMETRY_CAPACITY, REPEATER_REQ_TYPE_GET_TELEMETRY_DATA);
+  }
   else if (!strcmp(argv[1], "room.board")) room_board_dispatch_checks();
   else if (!strcmp(argv[1], "room.mail")) room_mail_dispatch_checks();
   else if (!strcmp(argv[1], "telemetry")) telemetry_checks();
@@ -438,8 +461,10 @@ int main(int argc, char** argv) {
         assert((history_length != 0) == (role >= PERM_ACL_READ_ONLY));
         if (role == PERM_ACL_GUEST || role == PERM_ACL_READ_ONLY) {
           client.shared_login = true;
-          assert(target.handleRequest(&client, 52, REQ_TYPE_GET_TELEMETRY_DATA, &mask, 1) == 8);
-          const uint8_t expected = role == PERM_ACL_GUEST ? TELEM_PERM_BASE
+          const bool shared_guest_denied = role == PERM_ACL_GUEST && mode == TELEMETRY_ACCESS_ACL;
+          assert(target.handleRequest(&client, 52, REQ_TYPE_GET_TELEMETRY_DATA, &mask, 1)
+                 == (shared_guest_denied ? 4 : 8));
+          const uint8_t expected = role == PERM_ACL_GUEST ? (shared_guest_denied ? 0 : TELEM_PERM_BASE)
               : TELEM_PERM_BASE | TELEM_PERM_ENVIRONMENT;
           assert(target.sensors.last_permissions == expected);
         }

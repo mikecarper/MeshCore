@@ -141,7 +141,7 @@ struct MyMesh {
   MemoryFS storage; MemoryFS* _fs = &storage;
   mesh::RoomAccessPolicy room_access;
   mesh::LocalIdentity self_id{};
-  struct { char password[65] = "admin-secret", guest_password[65] = "write-secret", node_name[64] = "Test room"; bool allow_read_only = true; } _prefs;
+  struct { char password[65] = "admin-secret", guest_password[65] = "write-secret", ro_password[16] = {}, node_name[64] = "Test room"; bool allow_read_only = true; } _prefs;
   bool room_web_enabled = false;
   bool room_web_request_authenticated = false;
   uint32_t room_web_boot_id = 71;
@@ -973,7 +973,17 @@ int main() {
   }
   {
     MyMesh m; enable(m); m._prefs.allow_read_only = false;
+    strcpy(m._prefs.ro_password, "reader-secret");
     error(m, request("status", "wrong"), 100, "incorrect"); assert(floors(m) == 0 && !m.room_web_request_authenticated);
+    assert(result(m, request("status", "reader-secret"), 1)["role"] == PERM_ACL_READ_ONLY);
+    error(m, request("post", "reader-secret", ",\"boot\":71,\"name\":\"A\",\"text\":\"no\""), 2, "read-only");
+    error(m, request("admin.users", "reader-secret", ",\"cursor\":0"), 2, "admin");
+    m._prefs.ro_password[0] = 0;
+    error(m, request("status", "reader-secret"), 2, "incorrect");
+    assert(m.acl.lookups == 0 && m._num_posted == 0);
+  }
+  {
+    MyMesh m; enable(m); m._prefs.allow_read_only = false;
     error(m, request("status"), 100, "invalid browser", 0); assert(floors(m) == 0 && !m.room_web_request_authenticated);
     assert(result(m, request("status"), 1)["role"] == PERM_ACL_READ_WRITE);
     error(m, request("post", "write-secret", ",\"boot\":70,\"name\":\"A\",\"text\":\"no\""), 200, "restarted");

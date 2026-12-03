@@ -79,6 +79,7 @@ mesh::FloodAdvertLimiter::Entry* repeaterRtcAdvertSlowBank() {
 #include <helpers/GuestCLI.h>
 #include <helpers/ReadOnlyTelemetryQuery.h>
 #include <helpers/ClientACLResponse.h>
+#include <helpers/sensors/LPPDataHelpers.h>
 #include <helpers/ClockSyncUtils.h>
 #include <helpers/ClientLoginPersistence.h>
 #include <helpers/ClientPathObservation.h>
@@ -902,9 +903,14 @@ uint8_t MyMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender
   return 0;
 }
 
+static bool isTelemetryCliReader(const ClientInfo& client) {
+  const uint8_t role = client.permissions & PERM_ACL_ROLE_MASK;
+  return role == PERM_ACL_READ_ONLY || role == PERM_ACL_READ_WRITE;
+}
+
 int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t *payload, size_t payload_len,
                           size_t reply_capacity) {
-  if (sender == NULL || payload_len == 0 || reply_capacity < 4) return 0;
+  if (sender == NULL || payload == NULL || payload_len == 0 || reply_capacity < 4) return 0;
   if (!guest_login.enabled()
       && (sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST) return 0;
   if (reply_capacity > mesh::CLIENT_ACL_DIRECT_REPLY_CAPACITY) {
@@ -939,13 +945,16 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
     return 4 + sizeof(stats); //  reply_len
   }
   if (payload[0] == REQ_TYPE_GET_TELEMETRY_DATA) {
+    if (payload_len < 2) return 0;
+    const bool guest = (sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST;
+    if (guest && _prefs.telemetry_access == TELEMETRY_ACCESS_ACL) return 4;
     uint8_t perm_mask = ~(payload[1]); // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
 
     telemetry.reset();
     telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
 
     // query other sensors -- target specific
-    if ((sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST) {
+    if (guest) {
       perm_mask = 0x00;  // just base telemetry allowed
     }
     sensors.querySensors(perm_mask, telemetry);
@@ -956,8 +965,9 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
       telemetry.addTemperature(TELEM_CHANNEL_SELF, temperature); // Built-in MCU Temperature
     }
 
-    uint8_t tlen = telemetry.getSize();
-    memcpy(&reply_data[4], telemetry.getBuffer(), tlen);
+    const uint8_t* tbuf = telemetry.getBuffer();
+    const size_t tlen = LPPData::boundedPrefix(tbuf, telemetry.getSize(), reply_capacity - 4);
+    memcpy(&reply_data[4], tbuf, tlen);
     return 4 + tlen; // reply_len
   }
   if (payload[0] == REQ_TYPE_GET_ACCESS_LIST) {
@@ -3185,7 +3195,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
     }
   } else if (type == PAYLOAD_TYPE_TXT_MSG && len > 5
       && (client->isAdmin() || client->isRegionMgr() || client->isFilterMgr()
-          || (client->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY)) { // a CLI command
+          || isTelemetryCliReader(*client))) { // a CLI command
     uint32_t sender_timestamp;
     memcpy(&sender_timestamp, data, 4); // timestamp (by sender's RTC clock - which could be wrong)
     uint8_t flags = (data[4] >> 2);        // message attempt number, and other flags
@@ -3198,8 +3208,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
 
       char *command = (char *)&data[5];
       // Check the current role before acknowledging or replaying a cached CLI reply.
-      if ((client->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY
-          && !mesh::cli::isReadOnlyTelemetryQuery(command)) return;
+      if (isTelemetryCliReader(*client) && !mesh::cli::isReadOnlyTelemetryQuery(command)) return;
       size_t command_len = strlen(command);
       mesh::ReplayResetRequest replay_request;
       const bool replay_command = mesh::parseReplayResetCommand(command, replay_request)
@@ -3483,7 +3492,7 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
     return;
   }
   ClientInfo* client = acl.getClientByIdx(client_index);
-  const bool telemetry_query = (client->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY
+  const bool telemetry_query = isTelemetryCliReader(*client)
       && mesh::cli::isReadOnlyTelemetryQuery(deferred_cli_command.command);
   if (!(client->isAdmin() || client->isRegionMgr() || client->isFilterMgr() || telemetry_query)) {
     clearDeferredCliCommand();
@@ -12759,9 +12768,8 @@ bool MyMesh::handleReplayResetCommand(ClientInfo* sender, const char* command,
 void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *command,
                            char *reply, int gpio_client_index,
                            uint8_t gpio_path_hash_size, bool usb_origin) {
-  const bool read_only = sender != NULL
-      && (sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_READ_ONLY;
-  if (read_only && !mesh::cli::isReadOnlyTelemetryQuery(command)) {
+  const bool telemetry_reader = sender != NULL && isTelemetryCliReader(*sender);
+  if (telemetry_reader && !mesh::cli::isReadOnlyTelemetryQuery(command)) {
     strcpy(reply, "Err - not permitted");
     return;
   }
@@ -12909,7 +12917,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
 #endif
 
 #if MESH_ENABLE_TELEMETRY_HISTORY
-  const bool can_query_telemetry = read_only || sender == NULL || sender->isAdmin();
+  const bool can_query_telemetry = telemetry_reader || sender == NULL || sender->isAdmin();
   if (mesh::telemetry_daily_cli::handle(command, telemetry_history, reply,
           prefixed_reply ? 157 : 160, !prefixed_reply, can_query_telemetry)) return;
   const char* noise_commands[] = {"get telemetry.noise", "get telemetry.noise2"};
@@ -12942,7 +12950,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
 
   if (handleTelemetryHistoryTxTypesCommand(command, reply,
           sender == NULL || sender->isAdmin()
-          || (read_only && strncmp(command, "get ", 4) == 0))) return;
+          || (telemetry_reader && strncmp(command, "get ", 4) == 0))) return;
 
   if (strcmp(command, telemetry_tx_send_now_command) == 0) {
     if (sender != NULL && !sender->isAdmin()) {
@@ -13229,7 +13237,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   }
 #endif
 
-  if (read_only) {
+  if (telemetry_reader) {
     if (strcmp(command, "get telemetry.access") == 0) {
       _cli.handleCommand(sender_timestamp, command, reply);
     } else {

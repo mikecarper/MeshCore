@@ -20,9 +20,9 @@ PRELUDE = r'''
 
 static mesh::RoomLoginAuthorization authorize(
     const char* password, const char* admin, const char* guest,
-    bool known, uint8_t permissions, bool read_only) {
-  return mesh::authorizeRoomLogin(password, admin, guest, known, permissions,
-      read_only, PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, PERM_ACL_READ_WRITE,
+    bool known, uint8_t permissions, bool read_only, const char* reader = "reader") {
+  return mesh::authorizeRoomLogin(password, admin, guest, reader, known, permissions,
+      read_only, PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, PERM_ACL_READ_ONLY, PERM_ACL_READ_WRITE,
       PERM_ACL_ADMIN);
 }
 '''
@@ -116,6 +116,17 @@ int main() {
     assert(admin.accepted && admin.role == PERM_ACL_ADMIN);
   }
   assert(preserved == 2560);
+  for (bool public_reader : {false, true}) {
+    for (bool known_guest : {false, true}) {
+      const auto reader = authorize("reader", "admin", "guest", known_guest,
+                                    PERM_ACL_GUEST, public_reader);
+      assert(reader.accepted && reader.role == PERM_ACL_READ_ONLY && reader.shared_reader);
+    }
+    for (uint8_t role = PERM_ACL_READ_ONLY; role <= PERM_ACL_ROLE_MASK; ++role) {
+      const auto known = authorize("reader", "admin", "guest", true, role, public_reader);
+      assert(known.accepted && known.role == role && !known.shared_reader);
+    }
+  }
   puts("2560 exact ACL-role preservation and 256 admin-upgrade scenarios passed");
 }
 '''
@@ -130,7 +141,7 @@ int main() {
       for (const char* password : requests) {
         assert(!mesh::roomLoginPasswordMatches(password, admin));
         assert(!mesh::roomLoginPasswordMatches(password, guest));
-        const auto rejected = authorize(password, admin, guest, false, 255, false);
+        const auto rejected = authorize(password, admin, guest, false, 255, false, "");
         assert(!rejected.accepted && rejected.role == PERM_ACL_GUEST);
         const auto public_reader = authorize(password, admin, guest, false, 255, true);
         assert(public_reader.accepted && public_reader.role == PERM_ACL_GUEST);

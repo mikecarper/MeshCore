@@ -199,6 +199,7 @@ struct MyMesh {
   struct Prefs {
     char password[16] = "admin";
     char guest_password[16] = "guest";
+    char ro_password[16] = {};
     bool allow_read_only = false;
     uint8_t direct_retry_enabled = 1;
   } _prefs;
@@ -698,6 +699,35 @@ static void reconnectCursor() {
 }
 
 static void readOnlyPosting() {
+  for (bool public_room : {false, true}) {
+    MyMesh mesh;
+    mesh._prefs.allow_read_only = public_room;
+    strcpy(mesh._prefs.ro_password, "reader");
+    if (public_room) {
+      login(mesh, "", 99);
+      assert(mesh.acl.client.permissions == PERM_ACL_GUEST);
+      mesh.creations = 0;
+      mesh.clock.unique_reads = 0;
+    }
+    login(mesh, "reader");
+    checkReply(mesh, PERM_ACL_READ_ONLY);
+    assert(mesh.acl.client.shared_login && mesh.acl.authorized_role == PERM_ACL_GUEST);
+    assert(mesh.acl.storage.writes == 0 && mesh.dirty_contacts_expiry == 0);
+    mesh.post(&mesh.acl.client, "password reader must not write", 1000);
+    assert(mesh.posts == 0 && mesh.post_acks == 0);
+
+    strcpy(mesh._prefs.ro_password, "changed-reader");
+    login(mesh, "reader", 101);
+    assert(mesh.acl.client.last_timestamp == (public_room ? 101 : 100));
+    assert(mesh.acl.client.permissions == (public_room ? PERM_ACL_GUEST : PERM_ACL_READ_ONLY));
+    assert(mesh.acl.client.shared_login == !public_room);
+    login(mesh, "changed-reader", 102);
+    assert(mesh.acl.client.last_timestamp == 102 && mesh.acl.client.shared_login);
+
+    login(mesh, "admin", 103);
+    assert(!mesh.acl.client.shared_login && mesh.acl.client.isAdmin());
+    assert(mesh.acl.storage.writes == 1 && mesh.dirty_contacts_expiry != 0);
+  }
   for (const char* password : {"", "wrong"}) {
     MyMesh mesh;
     mesh._prefs.allow_read_only = true;

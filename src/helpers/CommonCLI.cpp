@@ -5361,17 +5361,23 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     savePrefs();
     strcpy(reply, "OK");
   } else if (memcmp(config, "telemetry.access ", 17) == 0) {
+    uint8_t mode;
     if (strcmp(&config[17], "all") == 0) {
-      _prefs->telemetry_access = TELEMETRY_ACCESS_ALL;
-      savePrefs();
-      strcpy(reply, "OK");
+      mode = TELEMETRY_ACCESS_ALL;
     } else if (strcmp(&config[17], "acl") == 0) {
-      _prefs->telemetry_access = TELEMETRY_ACCESS_ACL;
-      savePrefs();
-      strcpy(reply, "OK");
+      mode = TELEMETRY_ACCESS_ACL;
     } else {
       strcpy(reply, MESH_CLI_REPLY_TEXT("ERROR: telemetry.access must be all or acl", "ERROR: telemetry.access all|acl"));
+      return;
     }
+    const uint8_t previous = _prefs->telemetry_access;
+    _prefs->telemetry_access = mode;
+    if (!trySavePrefs()) {
+      _prefs->telemetry_access = previous;
+      mesh::cli::formatError(reply, 160, "save unconfirmed; reboot may differ");
+      return;
+    }
+    strcpy(reply, "OK");
   } else if (memcmp(config, "radio2.advert ", 14) == 0) {
     bool enabled = false;
     if (!parseOnOffStrict(&config[14], enabled)) {
@@ -5437,6 +5443,10 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     }
     strcpy(reply, "OK");
   } else if (strncmp(config, "ro.password", 11) == 0 && (config[11] == 0 || config[11] == ' ')) {
+    if (!_callbacks->supportsReadOnlyPassword()) {
+      strcpy(reply, "Err - ro.password unsupported on this role");
+      return;
+    }
     const char* candidate = config[11] ? config + 12 : "";
     if (!mesh::ReadOnlyPasswordPrefs::valid(candidate)) {
       strcpy(reply, "Err - read-only password must be at most 15 bytes, no line breaks");
@@ -6826,7 +6836,11 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if (configKeyEquals(config, "guest.password")) {
     sprintf(reply, "> %s", _prefs->guest_password);
   } else if (configKeyEquals(config, "ro.password")) {
-    sprintf(reply, "> %s", _prefs->ro_password);
+    if (_callbacks->supportsReadOnlyPassword()) {
+      sprintf(reply, "> %s", _prefs->ro_password);
+    } else {
+      strcpy(reply, "Err - ro.password unsupported on this role");
+    }
   } else if (sender_timestamp == 0 && configKeyEquals(config, "prv.key")) {  // local connections only
     uint8_t prv_key[PRV_KEY_SIZE];
     int len = _callbacks->getSelfId().writeTo(prv_key, PRV_KEY_SIZE);

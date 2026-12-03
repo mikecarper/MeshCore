@@ -249,6 +249,7 @@ inline char* utoa(unsigned value,char* out,int base){
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/bridges/RS232PowerSettings.h>
 #include <helpers/UnscopedFloodLimits.h>
+#include <helpers/ReadOnlyPasswordPrefs.h>
 @CONSTANTS@
 struct NodePrefs { @FIELDS@ };
 @MARKER@

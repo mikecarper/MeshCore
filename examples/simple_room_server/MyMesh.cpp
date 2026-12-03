@@ -738,8 +738,9 @@ void MyMesh::processRoomRequest(const uint8_t* token, uint32_t sequence, char* r
     error("too many wrong room passwords; wait 30 seconds"); return;
   }
   const auto authorization = mesh::authorizeRoomLogin(password, _prefs.password,
-      _prefs.guest_password, false, 0, _prefs.allow_read_only, PERM_ACL_ROLE_MASK,
-      PERM_ACL_GUEST, PERM_ACL_READ_WRITE, PERM_ACL_ADMIN);
+      _prefs.guest_password, _prefs.ro_password, false, 0, _prefs.allow_read_only,
+      PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, PERM_ACL_READ_ONLY, PERM_ACL_READ_WRITE,
+      PERM_ACL_ADMIN);
   // Read-only rooms admit a wrong password as a guest; it still failed. A
   // password that already failed reveals nothing new, so a tab still polling
   // with an old or mistyped one is counted once, not on every request.
@@ -1403,12 +1404,14 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
   }
   if (payload[0] == REQ_TYPE_GET_TELEMETRY_DATA) {
     if (payload_len < 2) return 0;
+    const bool guest = (sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST;
+    if (guest && _prefs.telemetry_access == TELEMETRY_ACCESS_ACL) return 4;
     uint8_t perm_mask = ~(payload[1]); // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
 
     telemetry.reset();
     telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
     // query other sensors -- target specific
-    if ((sender->permissions & PERM_ACL_ROLE_MASK) == PERM_ACL_GUEST) {
+    if (guest) {
       perm_mask = 0x00;  // just base telemetry allowed
     }
     sensors.querySensors(perm_mask, telemetry);
@@ -1936,10 +1939,12 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
     ClientInfo* existing_client =
         acl.getClient(sender.pub_key, PUB_KEY_SIZE);
     ClientInfo* client = existing_client;
+    const bool previously_shared = client != NULL && client->shared_login;
     const auto authorization = mesh::authorizeRoomLogin(
-        (const char*)&data[8], _prefs.password, _prefs.guest_password,
-        existing_client != NULL, existing_client ? existing_client->permissions : 0,
-        _prefs.allow_read_only, PERM_ACL_ROLE_MASK, PERM_ACL_GUEST,
+        (const char*)&data[8], _prefs.password, _prefs.guest_password, _prefs.ro_password,
+        existing_client != NULL && !previously_shared,
+        existing_client ? existing_client->permissions : 0,
+        _prefs.allow_read_only, PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, PERM_ACL_READ_ONLY,
         PERM_ACL_READ_WRITE, PERM_ACL_ADMIN);
     if (!authorization.accepted) {
       MESH_DEBUG_PRINTLN("Incorrect room password");
@@ -1950,23 +1955,23 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
     const bool client_existed = existing_client != NULL;
     const uint32_t previous_timestamp =
         client_existed ? existing_client->last_timestamp : 0;
-    // The guest password is shared and often published, so its Read/Write
-    // session (and the transient ACL cache of one) is replayed like a public
-    // reader: an existing tombstone still applies, but no new durable record
-    // is allocated. Otherwise guest churn fills the bounded store, which fails
-    // closed for every new administrator and assigned identity.
+    // Shared credentials use the public reader's replay policy. Existing
+    // replay records still apply without allocating a durable slot for every
+    // password-granted session.
     const bool guest_password_session = perm == PERM_ACL_READ_WRITE
         && (existing_client == NULL || !existing_client->permissions_are_explicit);
     if (!acl.authorizeLoginTimestamp(
             sender.pub_key, sender_timestamp, previous_timestamp,
-            guest_password_session ? PERM_ACL_GUEST : perm)) {
+            (guest_password_session || authorization.shared_reader) ? PERM_ACL_GUEST : perm)) {
       MESH_DEBUG_PRINTLN(
           "Login rejected: replayed timestamp or replay state unavailable");
       return;
     }
 
     if (client == NULL) {
-      client = acl.putClient(sender, 0);  // add to known clients (if not already known)
+      // Room ACL allocation already protects saved roles and can evict other
+      // transient sessions when the table is full.
+      client = acl.putClient(sender, 0);
       if (client == NULL) {
         MESH_DEBUG_PRINTLN("Login rejected: ACL is full of protected contacts");
         return;
@@ -1978,6 +1983,7 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
     MESH_DEBUG_PRINTLN("Login success!");
     const uint8_t previous_permissions = client->permissions;
     const uint32_t previous_sync_since = client->extra.room.sync_since;
+    client->shared_login = authorization.shared_reader;
     const bool reset_out_path = packet->isRouteFlood()
         && client->out_path_len != OUT_PATH_FORCE_FLOOD;
     bool persisted_changed = mesh::applySuccessfulClientLogin(
@@ -1995,8 +2001,8 @@ void MyMesh::onAnonDataRecv(mesh::Packet *packet, const uint8_t *secret, const m
     client->extra.room.topic_failures = 0;
     persisted_changed = persisted_changed
         || previous_sync_since != client->extra.room.sync_since;
-    if (mesh::successfulClientLoginNeedsPersistence(
-            client_existed, previous_permissions, client->permissions,
+    if (!authorization.shared_reader && mesh::successfulClientLoginNeedsPersistence(
+            client_existed && !previously_shared, previous_permissions, client->permissions,
             PERM_ACL_ROLE_MASK, PERM_ACL_GUEST, persisted_changed)) {
       mesh::scheduleLazyPersistenceMutation(
           dirty_contacts_expiry, contacts_save_failures,
