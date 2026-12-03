@@ -37,7 +37,8 @@ from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       catalog_settings,
                                       load_manifest as load_bootloader_manifest,
                                       select_profile as select_bootloader_profile)
-from nrf52_bootloader_exceptions import CASCADE_11803, embedded_sensor_profiles, render_bootloader_exceptions
+from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, embedded_sensor_profiles,
+                                         render_bootloader_exceptions)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -254,12 +255,14 @@ def preview_bootloader_catalog() -> dict:
 
 
 def release_bootloader_version(firmware_version: str | None) -> str:
-    return STABLE_2_4_13 if firmware_version == CASCADE_11803 else BOOTLOADER_VERSION
+    if firmware_version in (CASCADE_11803, CASCADE_11901):
+        return STABLE_2_4_13
+    return BOOTLOADER_VERSION
 
 
 def bootloader_version_for_target(target: str, firmware_version: str | None = None) -> str:
     stable_version = release_bootloader_version(firmware_version)
-    if firmware_version == CASCADE_11803:
+    if stable_version == STABLE_2_4_13:
         return stable_version
     parsed = target_profiles([target])[target]
     hardware = parsed.get("sourceHardware")
@@ -282,9 +285,9 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
         return [], []
     stable_version = release_bootloader_version(firmware_version)
     catalog = load_bootloader_manifest(version=stable_version)
-    include_previews = include_previews and firmware_version != CASCADE_11803
+    include_previews = include_previews and stable_version != STABLE_2_4_13
     unavailable_profiles = catalog.get("unavailableProfiles", [])
-    if firmware_version == CASCADE_11803:
+    if stable_version == STABLE_2_4_13:
         # This firmware target is newer than the pinned bootloader catalog.
         unavailable_profiles = [*unavailable_profiles, {
             "id": "heltec_mesh_pocket_v2",
@@ -330,13 +333,15 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
         # profile. An unmapped/ambiguous board is not a declared exclusion.
         profile, _ = select_bootloader_profile(catalog, target)
         if "full" not in embedded_sensor_profiles(firmware_version, target, stable_version):
+            standalone = ("standalone RAK4631 Unified OTAFIX bootloader"
+                          if firmware_version == CASCADE_11803
+                          else "exact-board standalone OTAFIX bootloader")
             exclusions.append({"target": target, "profile": profile["id"],
                                "source_hardware": identity["sourceHardware"],
                                "status": "standalone-only",
                                "sensor_profile": "full",
                                "reason": "The Full embedded image exceeds the safe flash limit. "
-                                         "Use the standalone RAK4631 Unified OTAFIX bootloader "
-                                         "with the Full application."})
+                                         f"Use the {standalone} with the Full application."})
         supported.append(target)
     return supported, exclusions
 

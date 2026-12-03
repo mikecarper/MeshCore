@@ -40,14 +40,15 @@ Full and Reduced sensor profiles, and separate bootloader-carrying Repeater
 and Room Server variants for hardware in the pinned normal OTAFIX catalog:
 
 ```sh
-bash build.sh release-build --firmware-version v1.18.0.3-halo-keymind-cascade-dev
+bash build.sh release-build --firmware-version v1.19.0.1-halo-keymind-cascade-dev
 ```
 
-The 1.18.0.3 build uses the published
+The 1.19.0.1 build uses the stable
 [OTAFIX 2.4.13 catalog](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13)
-for its embedded variants and standalone downloads. Choose the standalone
-`wiscore_rak4631_auto` bootloader for the RAK4631 Unified Repeater Full sensor
-application. The Reduced sensor application has an embedded 2.4.13 variant.
+for its embedded variants and standalone downloads. For the standard and
+Unified RAK4631 Repeater, choose the standalone `wiscore_rak4631_auto`
+bootloader with the Full sensor application. The Reduced sensor application
+for each target has an embedded 2.4.13 variant.
 
 The 1.18.0.1 [update utilities](https://github.com/mikecarper/MeshCore/releases/tag/utility-v1.18.0.1-halo-keymind-cascade-dev-03214a16)
 also include the exact-board standalone OTAFIX 2.4.12 UF2,
@@ -61,7 +62,7 @@ Repeater or Room Server target:
 
 ```sh
 bash build.sh build-firmware TARGET --with-bootloader 2.4.13 \
-  --firmware-version v1.18.0.3-halo-keymind-cascade-dev
+  --firmware-version v1.19.0.1-halo-keymind-cascade-dev
 ```
 
 For direct PlatformIO builds, the equivalent opt-in is:

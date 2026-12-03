@@ -8,12 +8,21 @@ from nrf52_embedded_bootloader import STABLE_2_4_13
 
 
 CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
+CASCADE_11901 = "v1.19.0.1-halo-keymind-cascade-dev"
+
+_STANDALONE_FULL_TARGETS = {
+    CASCADE_11803: {"RAK_4631_repeater_unified_lora_ota"},
+    CASCADE_11901: {
+        "RAK_4631_repeater_unified_lora_ota",
+        "RAK_4631_repeater_lora_ota_no_external_sensors",
+    },
+}
 
 
 def embedded_sensor_profiles(firmware_version: str | None, target: str,
                              bootloader_version: str) -> tuple[str, ...]:
-    if (firmware_version == CASCADE_11803 and bootloader_version == STABLE_2_4_13
-            and target == "RAK_4631_repeater_unified_lora_ota"):
+    if (bootloader_version == STABLE_2_4_13
+            and target in _STANDALONE_FULL_TARGETS.get(firmware_version, ())):
         return ("reduced",)
     return ("full", "reduced")
 
