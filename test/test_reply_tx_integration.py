@@ -220,8 +220,8 @@ int main() {
         harness = harness.replace('@ADAPTER@', method(mesh_source, 'bool Mesh::otaSendAdapter('))
         harness = harness.replace('@MASK@', method(dispatcher, 'uint8_t Dispatcher::getTransmitProfileMask(')
                                   .replace('Dispatcher::', 'Mesh::'))
-        start = mesh_source.index('ota::ota_ctx().manager.serviceEgress(')
-        service = mesh_source[start:mesh_source.index('}, this);', start) + len('}, this);')]
+        start = mesh_source.index('bool allow_ota_source_reads = true;')
+        service = mesh_source[start:mesh_source.index('const uint32_t ota_loop_interval =', start)]
         harness = harness.replace('@SERVICE@', service)
         self.assertIn('context->manager.on_message(pkt->payload, pkt->payload_len, route)', mesh_source)
         with tempfile.TemporaryDirectory() as directory:

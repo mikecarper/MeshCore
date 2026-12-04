@@ -43,7 +43,7 @@ struct OtaManager {
   enum FetchError { FETCH_ERROR_MANIFEST, FETCH_ERROR_HASH_ALGO, FETCH_ERROR_VERSION,
     FETCH_ERROR_CODEC, FETCH_ERROR_GEOMETRY, FETCH_ERROR_TOO_LARGE, FETCH_ERROR_STORAGE,
     FETCH_ERROR_INTEGRITY, FETCH_ERROR_MANIFEST_TIMEOUT, FETCH_ERROR_LEAVES_TIMEOUT,
-    FETCH_ERROR_RADIO_SESSION };
+    FETCH_ERROR_RADIO_SESSION, FETCH_ERROR_DATA_TIMEOUT };
   struct CatRow {
     uint8_t mid[4] = {1, 2, 3, 4};
     uint32_t target_id = 0, fw_version = 0x01020300, last_ms = 9000;
@@ -231,6 +231,9 @@ static void direct_status_tests() {
   context.manager.error = OtaManager::FETCH_ERROR_RADIO_SESSION;
   invoke("ota status", reply);
   assert(strstr(reply.text, "radio session changed"));
+  context.manager.error = OtaManager::FETCH_ERROR_DATA_TIMEOUT;
+  invoke("ota status", reply);
+  assert(strstr(reply.text, "data timeout; retry same MID"));
 #else
   assert(strstr(reply.text, "OTA seeder | install:disabled"));
   assert(!strstr(reply.text, "direct240"));

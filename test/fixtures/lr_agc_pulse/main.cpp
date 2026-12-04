@@ -58,6 +58,7 @@ struct Chip {
  int16_t restoreLfClock(){int rc=configLfClock(0);if(!rc)_lfClockRestoreNeeded=false;return rc;}
  int16_t stageMode(int,RadioModeConfig_t*){assert(!busy);++spi;++stages;irq=0;return 0;}
  int16_t startReceive(){assert(!busy);++spi;++resumes;mode=reentry_mode;irq=0;return rx_error;}
+ int16_t setPreambleLength(size_t){return 0;}
 #include "LRxxxxAGCChip.inc"
 };
 using CustomLR2021=Chip;
@@ -79,6 +80,7 @@ struct RadioLibWrapper {
  virtual bool supportsWarmRxRefresh()const{return false;}
  virtual bool startAGCPulse(){return false;}
  virtual int startReceiveMode(){return 0;}
+ virtual void onSendFinished(){}
  virtual void serviceAGCPulse(){}
  virtual mesh::AGCMaintenanceResult periodicAGCMaintenance(bool){
   auto c=_rxps_pulse.takeCompletion();

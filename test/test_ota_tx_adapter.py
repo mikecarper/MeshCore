@@ -25,14 +25,20 @@ class OtaTxAdapterTest(unittest.TestCase):
         code = direct_tests.dispatcher_harness().replace(
             "unsigned direct_calls=0, direct_rx=0;",
             "unsigned direct_calls=0, direct_rx=0, tx_ok=0, tx_failed=0; uint8_t tx_profile=255; uint32_t tx_generation=0;",
-        ).replace(
-            "uint32_t directOtaEpoch() const override",
-            "void onDirectOtaRadioSendComplete(const uint8_t* b,size_t n,uint8_t p,uint32_t g,bool ok) override {\n"
-            "    const uint8_t* msg=nullptr;uint16_t size=0;assert(ota::ota_direct_wire_decode(b,n,msg,size));\n"
-            "    assert(hasForeignRadioFrame());assert(size==3 && msg[0]==ota::OTA_REQ && msg[1]==0xc0 && msg[2]==0xdb);\n"
-            "    tx_profile=p;tx_generation=g;if(ok)++tx_ok;else ++tx_failed;\n"
-            "  }\n  uint32_t directOtaEpoch() const override",
-        ) + r'''
+        )
+        completion = method(code, 'void onDirectOtaRadioSendComplete(')
+        code = code.replace(completion, r'''void onDirectOtaRadioSendComplete(
+      const uint8_t* bytes, size_t length, uint8_t profile, uint32_t generation, bool ok) override {
+    const uint8_t* message = nullptr;
+    uint16_t size = 0;
+    assert(ota::ota_direct_wire_decode(bytes, length, message, size));
+    assert(hasForeignRadioFrame());
+    assert(size == 3 && message[0] == ota::OTA_REQ && message[1] == 0xc0 && message[2] == 0xdb);
+    tx_profile = profile;
+    tx_generation = generation;
+    if (ok) ++tx_ok;
+    else ++tx_failed;
+  }''') + r'''
 int main() {
   { Fixture f;directProfile(f);const auto gen=f.radio.p.generation[1];
     assert(enqueue(f));f.tick();assert(!f.d.tx_ok && !f.d.tx_failed);

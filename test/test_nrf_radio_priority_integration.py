@@ -38,8 +38,9 @@ static uint32_t sequence_at_start=0;
   bool ownsWarmProfileRetune() const { return retune_owned; }
 ''').replace("  void endProfileRetune(bool) {}",
              "  void endProfileRetune(bool) { retune_owned=false; }")
-        fixture=fixture.replace("{ ++applies; elapsed_us+=switch_apply_us;",
-            "{ applied_priority[applies]=priority_active; ++applies; elapsed_us+=switch_apply_us;")
+        apply_count = "    ++applies; elapsed_us+=switch_apply_us;"
+        self.assertEqual(fixture.count(apply_count), 1)
+        fixture = fixture.replace(apply_count, "    applied_priority[applies]=priority_active;\n" + apply_count)
         globals_source=timing.ProfileSwitchTimingTest.production_globals()
         lease=r'''
 #include <helpers/radiolib/ProfileSwitchTiming.h>
