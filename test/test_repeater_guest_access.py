@@ -531,6 +531,17 @@ static void defaultPasswordWarnings() {
     assert(mesh.client_replies == 0); // Unknown routes use the scoped flood reply boundary.
   }
   // An assigned administrator may reconnect without resending the password.
+  for (bool flood : {false, true}) {
+    MyMesh forced;
+    auto* admin = add(forced, 1, PERM_ACL_ADMIN);
+    admin->out_path_len = OUT_PATH_FORCE_FLOOD;
+    assert(!mesh::Packet::isValidPathLen(admin->out_path_len));
+    dispatch(forced, "", flood);
+    assert(forced.sent.size() == 1 && !forced.sent[0].packet.direct);
+    assert(forced.sent[0].packet.path_return == flood);
+    assert(forced.sent[0].packet.payload[4] == RESP_SERVER_LOGIN_OK);
+    assert(admin->out_path_len == OUT_PATH_FORCE_FLOOD);
+  }
   MyMesh assigned; useFactoryPassword(assigned);
   add(assigned, 1, PERM_ACL_ADMIN); dispatch(assigned, "", false);
   assert(assigned.sent.size() == 2 && assigned.sent[1].packet.direct);
