@@ -22,11 +22,11 @@ PATCHED_BUFFERS = '''  // QSPI EasyDMA and the LittleFS word bitmap require word
   alignas(uint32_t) static uint8_t prog_buffer[256];
   alignas(uint32_t) static uint8_t lookahead_buffer[32];'''
 
-# Muzi's current Uno/Duo ship with 2/8 MB, while the published Rev01 schematic
-# specifies W25Q128JV (16 MB). Match JEDEC, never the selected radio or a guessed
-# capacity. These Winbond JV parts share W25Q16JV's documented status/QE and
-# 24-bit address commands. Keep the reviewed descriptor's conservative timings.
-MUZI_PATCHED_SHA256 = 'f695801147883452fddfa633afb84ab688548641cce361fb6f6c0a7106a5facf'
+# Muzi's Uno/Duo can use 2/8 MB, the Meshtastic Muzi board definition names
+# W25Q32JVSS (4 MB), and the Rev01 schematic specifies W25Q128JV (16 MB).
+# Match JEDEC. These Winbond parts share the W25Q16JV status/QE and 24-bit
+# address commands. Keep the reviewed descriptor's conservative timings.
+MUZI_PATCHED_SHA256 = 'bc8fdba840a591df3d546f280eed40d200d4d257c2e3fd10170c2361067e00f3'
 MUZI_TABLE_ANCHOR = '  // PUYA P25Q16H - Nordic boards\n'
 MUZI_LOOKUP_ANCHOR = '  // Look for known chip\n'
 MUZI_MOUNT_BLOCK = '''    Serial.println("Mount failed, formatting...");
@@ -89,7 +89,8 @@ def patched_muzi_source(source):
     end = source.index(MUZI_TABLE_ANCHOR)
     descriptor = source[start:end]
     additions = []
-    for capacity, size, name in (('0x17', '8388608', 'W25Q64JV'),
+    for capacity, size, name in (('0x16', '4194304', 'W25Q32JV'),
+                                 ('0x17', '8388608', 'W25Q64JV'),
                                  ('0x18', '16777216', 'W25Q128JV')):
         additions.append(descriptor.replace('W25Q16JV', name)
                          .replace('0xEF, 0x40, 0x15', '0xEF, 0x40, ' + capacity)
@@ -99,7 +100,7 @@ def patched_muzi_source(source):
   // not mount a smaller fallback filesystem or trigger automatic formatting.
   const bool supported =
       (jedec_id[0] == 0xEF && jedec_id[1] == 0x40 &&
-       (jedec_id[2] == 0x15 || jedec_id[2] == 0x17 || jedec_id[2] == 0x18)) ||
+       jedec_id[2] >= 0x15 && jedec_id[2] <= 0x18) ||
       (jedec_id[0] == 0xC8 && jedec_id[1] == 0x40 && jedec_id[2] == 0x17);
   if (!supported) {
     Serial.println("Unsupported Muzi QSPI flash; preserving stored data");

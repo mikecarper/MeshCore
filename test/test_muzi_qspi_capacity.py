@@ -121,9 +121,9 @@ static void reset(uint8_t m,uint8_t t,uint8_t c){
 }
 int main(){
  for(unsigned i=0;i<48;++i)g_ADigitalPinMap[i]=i;
- const uint8_t ids[][3]={{0xef,0x40,0x15},{0xef,0x40,0x17},{0xef,0x40,0x18},{0xc8,0x40,0x17}};
- const uint32_t sizes[]={2097152,8388608,16777216,8388608};
- for(unsigned i=0;i<4;++i){
+ const uint8_t ids[][3]={{0xef,0x40,0x15},{0xef,0x40,0x16},{0xef,0x40,0x17},{0xef,0x40,0x18},{0xc8,0x40,0x17}};
+ const uint32_t sizes[]={2097152,4194304,8388608,16777216,8388608};
+ for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);++i){
   reset(ids[i][0],ids[i][1],ids[i][2]);media.assign(sizes[i],0xff);
   stored_blocks=sizes[i]/4096;CustomLFS_QSPIFlash fs;
   assert(fs.begin(3,26,30,29,28,2)&&reads==1&&mounts==1&&formats==0);
@@ -158,7 +158,7 @@ int main(){
  }
  // Same capacity byte with a different vendor/type is not a recognized part.
  const uint8_t rejected[][3]={{0,0,0},{255,255,255},{0x11,0x40,0x17},
-  {0xef,0x60,0x17},{0xef,0x40,0x16},{0xef,0x40,0x19},{0xc8,0x40,0x15},{0xc2,0x28,0x15}};
+  {0xef,0x60,0x16},{0xef,0x40,0x14},{0xef,0x40,0x19},{0xc8,0x40,0x15},{0xc2,0x28,0x15}};
  for(auto& id:rejected){
   reset(id[0],id[1],id[2]);CustomLFS_QSPIFlash fs;
   assert(!fs.begin(3,26,30,29,28,2)&&reads==1&&mounts==0&&formats==0);

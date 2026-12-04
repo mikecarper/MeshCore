@@ -305,6 +305,18 @@ void DataStore::begin() {
     MESH_DEBUG_PRINTLN("DataStore: one or more secondary filesystem migrations remain pending");
   }
   #endif
+#if defined(NRF52_PLATFORM) && defined(QSPIFLASH)
+  // A wiped primary can coexist with unreadable external flash that still
+  // holds a legacy identity. Keep both stores intact and use the existing
+  // volatile recovery mode so USB remains available instead of rebooting.
+  if (_identity_creation_blocked &&
+      identity_store.loadResult("_main", identity_probe) == IdentityLoadResult::Missing) {
+    if (auto* recovery = mesh::storage::createRamFallbackFileSystem()) {
+      useVolatilePrimaryFS(recovery->filesystem());
+      MESH_DEBUG_PRINTLN("DataStore: external identity unavailable; using volatile RAM filesystem");
+    }
+  }
+#endif
 #if defined(NRF52_PLATFORM)
   // A journal-stat failure leaves the contact/channel authority unknowable.
   // Do not mutate the reconstructable advert cache on either candidate store

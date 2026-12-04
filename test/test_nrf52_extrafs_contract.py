@@ -38,6 +38,49 @@ def function_body(source: str, signature: str) -> str:
 
 
 class Nrf52ExtraFsContractTest(unittest.TestCase):
+    def test_missing_primary_identity_and_failed_qspi_use_volatile_storage(self):
+        store = function_body(STORE.read_text(encoding="utf-8"), "void DataStore::begin()")
+        start = store.index("#if defined(NRF52_PLATFORM) && defined(QSPIFLASH)")
+        recovery = store[start:store.index("#endif", start) + len("#endif")]
+        harness = r'''
+#include <cassert>
+#define NRF52_PLATFORM 1
+#define QSPIFLASH 1
+#define MESH_DEBUG_PRINTLN(...) ((void)0)
+enum class IdentityLoadResult { Missing, Loaded, Unreadable };
+namespace mesh::storage {
+struct RamStore { int filesystem() { return 7; } } ram;
+bool available = true;
+RamStore* createRamFallbackFileSystem() { return available ? &ram : nullptr; }
+}
+bool recover(bool _identity_creation_blocked, IdentityLoadResult state) {
+    bool using_ram = false;
+    int identity_probe = 0;
+    struct IdentityStore {
+        IdentityLoadResult state;
+        IdentityLoadResult loadResult(const char*, int&) { return state; }
+    } identity_store{state};
+    const auto useVolatilePrimaryFS = [&](int fs) { assert(fs == 7); using_ram = true; };
+    @RECOVERY@
+    return using_ram;
+}
+int main() {
+    using State = IdentityLoadResult;
+    assert(recover(true, State::Missing));
+    assert(!recover(true, State::Loaded));
+    assert(!recover(true, State::Unreadable));
+    assert(!recover(false, State::Missing));
+    mesh::storage::available = false;
+    assert(!recover(true, State::Missing));
+}
+'''.replace("@RECOVERY@", recovery)
+        with tempfile.TemporaryDirectory(prefix="mesh-qspi-startup-") as directory:
+            source, binary = Path(directory) / "test.cpp", Path(directory) / "test"
+            source.write_text(harness, encoding="ascii")
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            str(source), "-o", str(binary)], check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_verified_nrf52_and_rp2040_erase_clears_contact_recovery_state(self):
         store = STORE.read_text(encoding="utf-8")
         body = function_body(store, "bool DataStore::formatFileSystem()")
