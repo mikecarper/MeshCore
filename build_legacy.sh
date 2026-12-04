@@ -4957,16 +4957,13 @@ apply_companion_radio_full_profile() {
     meshadventurer_sx1268_companion_radio_full)
       append_platformio_build_unflags "-DMAX_CONTACTS=160 -DMAX_GROUP_CHANNELS=40 -DOFFLINE_QUEUE_SIZE=128"
       local mesh_contacts=96
-      local rtc_frames=4
       if [[ "${env_name,,}" == meshadventurer_sx126[28]_companion_radio_full ]]; then
         mesh_contacts=100
-        rtc_frames=12
       fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=${mesh_contacts} -DMAX_GROUP_CHANNELS=30 -DOFFLINE_QUEUE_SIZE=16"
-      # The legacy targets use more of RTC SLOW for queue frames. Both
-      # layouts also retain duplicate history for 29 channels there.
+      # Keep all 16 queue slots and the duplicate history for 29 channels.
       append_platformio_build_unflags "-DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=39"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=${rtc_frames} -DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=29 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=12 -DCOMPANION_CHANNEL_TEXT_HISTORY_RTC=29 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
       record_build_reduction \
         "companion.capacity limited to ${mesh_contacts} contacts, 30 channels, and 16 queued frames by measured internal DRAM"
       ;;
@@ -4976,6 +4973,10 @@ apply_companion_radio_full_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DMAX_GROUP_CHANNELS=8 -DOFFLINE_QUEUE_SIZE=16"
         record_build_reduction \
           "companion.capacity limited to 100 contacts, 8 channels, and 16 queued frames by measured internal DRAM"
+        if [ "${env_name,,}" = heltec_v2_companion_radio_full ]; then
+          # Retain all 16 frames while freeing static DRAM for classic Wi-Fi/BLE.
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=8"
+        fi
       fi
       ;;
   esac
@@ -4984,6 +4985,10 @@ apply_companion_radio_full_profile() {
     # Keep all 16 offline slots and the static DRAM reserve by moving twelve
     # CPU-owned frames to RTC SLOW, separate from OTA and transport buffers.
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=12"
+  fi
+  if [ "${env_name,,}" = tbeam_companion_radio_full ]; then
+    # Pack the task-context code when both wireless stacks share IRAM.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -mno-target-align"
   fi
 
   case "${env_name,,}" in

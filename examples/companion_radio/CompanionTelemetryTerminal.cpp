@@ -53,8 +53,11 @@ int signedGpsDelta(unsigned code) {
 void formatUtc(char (&text)[22], uint32_t epoch) {
   const time_t unix_time = epoch;
   struct tm utc;
+  // The fields are numeric and UTC. Avoid linking the locale formatter.
   if (unix_time >= 0 && gmtime_r(&unix_time, &utc) &&
-      strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &utc)) return;
+      snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d",
+               utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+               utc.tm_hour, utc.tm_min) == 16) return;
   snprintf(text, sizeof(text), "%lu", (unsigned long)epoch);
 }
 

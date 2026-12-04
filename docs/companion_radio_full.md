@@ -93,6 +93,9 @@ in the existing application slot. Reader starts empty and stores books added
 over USB in the secondary user filesystem, separate from the RAK15002 archive.
 RAK4631 Repeater and Room Server Ethernet profiles remain available.
 
+Full Companion uses the standard BME680 readings. Bosch BSEC air-quality
+processing is available on RAK4631 infrastructure profiles.
+
 ### Screenless nRF52 spoken button confirmations
 
 Full Companion builds for T1000-E, RAK WisMesh Tag, MeshTracker X1,

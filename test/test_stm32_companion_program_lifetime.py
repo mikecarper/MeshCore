@@ -224,6 +224,46 @@ class Stm32CompanionProgramLifetimeTest(unittest.TestCase):
                 self.assertTrue(POLICY.install(env, ROLES))
                 self.assertEqual(dict(env), before, "Repeated installation must be idempotent")
 
+    def test_companion_random_preserves_the_linked_newlib_sequence(self):
+        compiler = shutil.which("gcc")
+        if not compiler or os.name == "nt":
+            self.skipTest("native GCC with 31-bit RAND_MAX required")
+        source = ROOT / "src/helpers/stm32/CompanionRandom.c"
+        # These vectors come from the pinned ARM newlib-nano ELF, including
+        # its initial state and the behavior after reseeding.
+        program = r'''
+#include <assert.h>
+#include <limits.h>
+#include <stdlib.h>
+
+static void check_default_sequence(void) {
+    assert(rand() == 0x5851f42d);
+    assert(rand() == 0x40b18ccf);
+    assert(rand() == 0x4bb5f646);
+}
+
+int main(void) {
+    check_default_sequence();
+    srand(0);
+    assert(rand() == 0);
+    check_default_sequence();
+    srand(UINT_MAX);
+    assert(rand() == 0x74438aff);
+    assert(rand() == 0x71820974);
+    assert(rand() == 0x27d24c4d);
+    srand(1);
+    check_default_sequence();
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="stm32-companion-random-") as folder:
+            test = Path(folder) / "random_test.c"
+            executable = Path(folder) / "random_test"
+            test.write_text(program, encoding="ascii")
+            subprocess.run([compiler, "-std=c11", "-Os", "-flto", "-Wall", "-Wextra", "-Werror",
+                            "-DSTM32_PLATFORM=1", "-D" + REQUEST + "=1", "-D" + POLICY.FLAG + "=1",
+                            str(source), str(test), "-o", str(executable)], check=True)
+            subprocess.run([str(executable)], check=True)
+
     def test_companion_hook_keeps_automatic_delete_and_explicit_cleanup(self):
         compiler = shutil.which("g++")
         if not compiler or os.name == "nt":

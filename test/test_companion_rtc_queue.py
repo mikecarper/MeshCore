@@ -233,7 +233,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
             '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie',
             '-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1', '-DENABLE_OTA=1',
             *(['-D' + board + '=1'] if board else []),
-            *(['-DMESH_NOTIFY_RTC_SETTINGS=1'] if board == 'MESHADVENTURER' and slow == 4 else []),
+            *(['-DMESH_NOTIFY_RTC_SETTINGS=1'] if board == 'MESHADVENTURER' else []),
             '-DCONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=1', '-DCONFIG_IDF_TARGET_' + chip + '=1',
             '-DOFFLINE_QUEUE_SIZE=' + str(count), '-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=' + str(fast),
             '-DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=' + str(slow),
@@ -260,7 +260,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.check_fifo(256, 0, 'ESP32S3')
 
     def test_classic_full_retains_all_16_frames_and_clears_rtc(self):
-        for board, slow in (('MESHADVENTURER', 4), ('MESHADVENTURER', 12), ('LILYGO_TLORA', 12)):
+        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 8), ('LILYGO_TLORA', 12)):
             with self.subTest(board=board, slow=slow):
                 self.check_fifo(16, slow, 'ESP32', fast=0, board=board)
 
@@ -320,9 +320,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.assertIn('meshadventurer_companion_radio_full', full)
         self.assertIn('meshadventurer_sx1262_companion_radio_full', full)
         self.assertIn('meshadventurer_sx1268_companion_radio_full', full)
-        self.assertIn('local rtc_frames=4', full)
-        self.assertIn('rtc_frames=12', full)
-        self.assertIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES=${rtc_frames}', full)
+        self.assertIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES=12', full)
 
     def test_incompatible_chip_storage_and_retention_settings_fail_closed(self):
         source = self.work / 'policy.cpp'
@@ -343,7 +341,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                  ['ESP32_PLATFORM=1', 'CONFIG_IDF_TARGET_ESP32=1', 'MESHADVENTURER=1', 'COMPANION_RADIO_FULL=1',
                   'MESH_NOTIFY_RTC_SETTINGS=1', 'COMPANION_RTC_SLOW_OFFLINE_FRAMES=5'],
                  ['ESP32_PLATFORM=1', 'CONFIG_IDF_TARGET_ESP32=1', 'MESHADVENTURER=1', 'COMPANION_RADIO_FULL=1',
-                  'MESH_NOTIFY_RTC_SETTINGS=1', 'COMPANION_RTC_SLOW_OFFLINE_FRAMES=4',
+                  'MESH_NOTIFY_RTC_SETTINGS=1', 'COMPANION_RTC_SLOW_OFFLINE_FRAMES=12',
                   'COMPANION_RTC_FAST_OFFLINE_FRAMES=1'])
         for defines in cases:
             with self.subTest(defines=defines):
@@ -391,6 +389,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('Heltec_v3_companion_radio_usb', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_ble', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_wifi', 0, 0, 350, 256),
+                ('Heltec_v2_companion_radio_full', 0, 8, 100, 16),
                 ('Heltec_Wireless_Tracker_companion_radio_full', 34, 34, 150, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_full', 32, 32, 350, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_ble', 0, 0, 350, 256),
@@ -399,8 +398,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
                 ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 37, 350, 254),
                 ('nibble_zero_connect_companion_radio_full_', 34, 39, None, 256),
-                ('Meshadventurer_companion_radio_full', 0, 4, 96, 16),
-                ('Meshadventurer_m33s_companion_radio_full', 0, 4, 96, 16),
+                ('Meshadventurer_companion_radio_full', 0, 12, 96, 16),
+                ('Meshadventurer_m33s_companion_radio_full', 0, 12, 96, 16),
                 ('Meshadventurer_sx1262_companion_radio_full', 0, 12, 100, 16),
                 ('Meshadventurer_sx1268_companion_radio_full', 0, 12, 100, 16),
                 ('Meshadventurer_companion_radio_usb', 0, 0, 350, 256),
@@ -410,7 +409,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
             with self.subTest(target=target):
                 program = ('env_name=' + shlex.quote(target) + '\nPLATFORMIO_BUILD_FLAGS=""\n'
                     'append_platformio_build_unflags() { :; }\nrecord_build_reduction() { :; }\n'
-                    'requires_esp32_companion_full_ota_fallback() { return 1; }\n'
+                    'requires_esp32_companion_full_ota_fallback() { [[ "${env_name,,}" == heltec_v2_companion_radio_full ]]; }\n'
                     'run_case() {\n' + case + '\n}\nrun_case\n'
                     'printf "%s" "$PLATFORMIO_BUILD_FLAGS"\n')
                 result = subprocess.run(['bash', '-c', program], capture_output=True, text=True, timeout=15)
