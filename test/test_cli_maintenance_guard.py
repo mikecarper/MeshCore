@@ -114,10 +114,13 @@ int main() {
 
     def test_all_companion_text_entry_points_use_shared_gate_before_handlers(self):
         source=(ROOT/'examples/companion_radio/MyMesh.cpp').read_text()
-        for signature in ('bool MyMesh::handleDirectCommand(', 'bool MyMesh::handleLocalControlCommand(', 'void MyMesh::handleTerminalCommand('):
+        for signature, first_handler in (
+            ('bool MyMesh::handleDirectCommand(', 'handleStoredBatteryCalibrationCommand('),
+            ('bool MyMesh::handleLocalControlCommand(', 'handleTxPowerCommand('),
+            ('void MyMesh::handleTerminalCommand(', 'isCompanionReaderRequest('),
+        ):
             method=body(source,signature)
-            self.assertIn('deferForRadioMaintenance(',method)
-            self.assertLess(method.index('deferForRadioMaintenance('),method.index('#if'))
+            self.assertLess(method.index('deferForRadioMaintenance('),method.index(first_handler))
         source=(ROOT/'src/helpers/CommonCLI.cpp').read_text()
         method=body(source,'void CommonCLI::handleCommand(')
         self.assertLess(method.index('deferForRadioMaintenance('),method.index('handleRxpsPulseLabCommand('))

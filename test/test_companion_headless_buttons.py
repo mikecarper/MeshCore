@@ -63,7 +63,7 @@ struct UIScreen {
 };
 struct HomeScreen : UIScreen {
   bool radio_page=false;
-  bool isRadioPage() const { visual(); return radio_page; }
+  bool isReaderEntryPage() const { visual(); return radio_page; }
   void showFirstPage() { visual(); }
 };
 struct UITask {

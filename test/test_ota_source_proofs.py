@@ -152,8 +152,8 @@ int main() {
                 target = "Tbeam_" + radio + "_room_server_observer_mqtt"
                 before = requirements("ESP32_PLATFORM", flags, target)
                 after = requirements("ESP32_PLATFORM", dict(flags, OTA_BOUNDED_SOURCE_PROOFS=1), target)
-                self.assertEqual(before["required_heap_bytes"], 212784)
-                self.assertEqual(after["required_heap_bytes"], 197936)
+                self.assertEqual(before["required_heap_bytes"], 212816)
+                self.assertEqual(after["required_heap_bytes"], 197968)
                 self.assertEqual(before["required_contiguous_bytes"], 18464)
                 self.assertEqual(after["required_contiguous_bytes"], 16400)
                 self.assertEqual(before["components"]["ota_generic_source_buffers"], 18464)
@@ -216,8 +216,8 @@ done
         target = "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_"
         before = requirements("ESP32_PLATFORM", flags, target)
         after = requirements("ESP32_PLATFORM", dict(flags, OTA_BOUNDED_SOURCE_PROOFS=1), target)
-        self.assertEqual(before["required_heap_bytes"], 225072)
-        self.assertEqual(after["required_heap_bytes"], 210224)
+        self.assertEqual(before["required_heap_bytes"], 225104)
+        self.assertEqual(after["required_heap_bytes"], 210256)
         self.assertEqual(before["required_contiguous_bytes"], 18464)
         self.assertEqual(after["required_contiguous_bytes"], 16400)
         self.assertEqual(before["components"]["ota_generic_source_buffers"], 18464)

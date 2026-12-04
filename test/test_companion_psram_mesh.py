@@ -317,7 +317,7 @@ class CompanionPsramMeshTests(unittest.TestCase):
         candidate = module.requirements('ESP32_PLATFORM', {**defines, 'COMPANION_MESH_PSRAM_STORAGE': 1},
                                         'SenseCapIndicator-ESPNow_comp_radio_usb')
         self.assertEqual(candidate, baseline)
-        self.assertEqual(candidate['required_heap_bytes'], 251168)
+        self.assertEqual(candidate['required_heap_bytes'], 251200)
         self.assertEqual(candidate['required_contiguous_bytes'], 116224)
         script = (ROOT / 'build_legacy.sh').read_text()
         marker = script.index(' -DCOMPANION_MESH_PSRAM_STORAGE=1')

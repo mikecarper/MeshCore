@@ -1945,7 +1945,7 @@ bool MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
     }
 #if COMPANION_FEATURE_TELEMETRY_DECODER
     if (terminal_command_reply && _terminal_telemetry_requested &&
-        !isTerminalWaitingForInput() && _terminal_telemetry.start(text)) {
+        !isTerminalWaitingForInput() && startTerminalTelemetry(text)) {
       output.printf("\r\n  %s\r\n", text);
     } else
 #endif
@@ -10913,7 +10913,7 @@ Stream& MyMesh::terminalOutput() {
 
 void MyMesh::resetTerminalSession() {
 #if COMPANION_FEATURE_TELEMETRY_DECODER
-  _terminal_telemetry.clear();
+  _terminal_telemetry.reset();
 #endif
 #if COMPANION_FEATURE_READER
   mesh::cancelReaderCommand();
@@ -10936,9 +10936,22 @@ void MyMesh::resetTerminalSession() {
   }
 }
 
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+bool MyMesh::startTerminalTelemetry(const char* text) {
+  // A history reply is optional. Keep its work buffer off the idle node and
+  // fall back to the original reply and prompt if memory is tight.
+  if (!_terminal_telemetry) {
+    _terminal_telemetry.reset(new (std::nothrow) mesh::CompanionTelemetryTerminal);
+  }
+  if (_terminal_telemetry && _terminal_telemetry->start(text)) return true;
+  _terminal_telemetry.reset();
+  return false;
+}
+#endif
+
 void MyMesh::serviceMorseTerminal() {
 #if COMPANION_FEATURE_TELEMETRY_DECODER
-  if (_terminal_telemetry.active()) return;
+  if (_terminal_telemetry) return;
 #endif
   // Only an explicitly owned ASCII terminal receives spontaneous text.
   // Never use terminalOutput()'s Serial fallback or append to BLE/USB frames.
@@ -11711,7 +11724,7 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
   while (*command == ' ' || *command == '\t') command++;
   if (*command == 0) return;
 #if COMPANION_FEATURE_TELEMETRY_DECODER
-  _terminal_telemetry.clear();
+  _terminal_telemetry.reset();
 #endif
   mesh::cli::normalizeCommandVerb(command);
   char maintenance_reply[160];
@@ -13410,8 +13423,10 @@ void MyMesh::loop() {
   serviceTerminalCommand();
   serviceTerminalTrace();
 #if COMPANION_FEATURE_TELEMETRY_DECODER
-  if (_terminal_telemetry.active() && !_terminal_input_editing &&
-      !mesh::morseTimingActive(_radio)) _terminal_telemetry.service(terminalOutput());
+  if (_terminal_telemetry && !_terminal_input_editing && !mesh::morseTimingActive(_radio)) {
+    _terminal_telemetry->service(terminalOutput());
+    if (!_terminal_telemetry->active()) _terminal_telemetry.reset();
+  }
 #endif
   serviceMorseTerminal();
 #endif

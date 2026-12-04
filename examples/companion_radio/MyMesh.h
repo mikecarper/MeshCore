@@ -6,6 +6,7 @@
 #include "CompanionFeatures.h"
 #if COMPANION_FEATURE_TELEMETRY_DECODER
 #include "CompanionTelemetryTerminal.h"
+#include <memory>
 #endif
 #include <helpers/CompanionReader.h>
 #include <helpers/PowerSavingDiagnostics.h>
@@ -1120,7 +1121,8 @@ private:
   mesh::TerminalCommandTracker<PUB_KEY_SIZE> _terminal_command;
   char _terminal_command_target[32];
 #if COMPANION_FEATURE_TELEMETRY_DECODER
-  mesh::CompanionTelemetryTerminal _terminal_telemetry;
+  std::unique_ptr<mesh::CompanionTelemetryTerminal> _terminal_telemetry;
+  bool startTerminalTelemetry(const char* text);
   bool _terminal_telemetry_requested = false;
 #endif
   bool _terminal_trace_pending;
