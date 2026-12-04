@@ -4,10 +4,23 @@
 
 # Heltec V4 weak LoRa reception
 
+## Later 200-packet results on four V4.3 boards
+
+In the 2026-11-29 run, the packet-triggered receive hold raised D2 to **168/200** and C9 to **79/200**. Both exceeded their saved stock counts. CF and E8 finished within one packet of stock.
+
+| V4.3 OLED receiver | Saved stock 1.18.0 | Earlier Keymind build | Later packet-triggered hold |
+| --- | ---: | ---: | ---: |
+| D2 | 155/200 | 126/200 | **168/200** |
+| C9 | 17/200 | 0/200 | **79/200** |
+| CF | 198/200 | 199/200 | 198/200 |
+| E8 | 195/200 | 188/200 | 194/200 |
+
+Stock used commit `81dbae592` (2026-10-15). Both Keymind builds were based on `61f3b79c` (2026-11-28). The later build added the diagnostic hold. The runs used the same board placements and LoRa profile at −9 dBm transmitter power. Stock used SX1262 boost and burst traffic. The hold run used isolated packets with both gains off. [Four-board test details](#four-board-qualification-of-the-packet-triggered-hold)
+
 ## What hurts and what helps weak RX
 
 - **Sustained Wi-Fi or ESP-NOW transmission** from the V4 reduced weak-packet reception. Heavy reads from memory-mapped flash also reduced reception with 2.4 GHz off. Restoring flash instruction fetches during the same two-core hold took D2 from 52/60 to 41/60. Idle Wi-Fi and BLE advertising showed little or no repeatable loss in the tested conditions. [2.4 GHz tests](#local-24-ghz-activity) · [Flash crossover](#restore-mapped-flash-instruction-fetches-during-the-hold)
-- **RX Quiet helped some receivers.** It defers ESP32 work after the LoRa preamble while the SX1262 keeps receiving. In two five-board SF7/62.5 kHz runs, enabling RX Quiet took D2 from 78/200 to 136/200 and from 109/200 to 127/200. E8 also improved in both runs, while C9 stayed at 0/200 in both modes. In the SF8 run, E8 went from 151/200 to 129/200. FEM bypass helped in one V4.3 test. [SF7 first run](v4-five-rxquiet-sf7normal-minus7-400-20261129.json) · [SF7 repeat](v4-five-rxquiet-sf7normal-repeat-minus7-400-20261129.json) · [SF8 run](v4-five-rxquiet-sf8-minus9-400-20261129.json) · [Gain tests](#lora-settings-and-board-differences)
+- **RX Quiet helped some receivers.** It defers ESP32 work after the LoRa preamble while the SX1262 keeps receiving. The five-board test image was based on `b595d906` (2026-11-29). In two SF7/62.5 kHz runs, enabling RX Quiet took D2 from 78/200 to 136/200 and from 109/200 to 127/200. E8 also improved in both runs, while C9 stayed at 0/200 in both modes. In the SF8 run, E8 went from 151/200 to 129/200. FEM bypass helped in one V4.3 test. [SF7 first run](v4-five-rxquiet-sf7normal-minus7-400-20261129.json) · [SF7 repeat](v4-five-rxquiet-sf7normal-repeat-minus7-400-20261129.json) · [SF8 run](v4-five-rxquiet-sf8-minus9-400-20261129.json) · [Gain tests](#lora-settings-and-board-differences)
 - **The residual loss included SX1262 payload CRC failures** and short groups of corrupted bits with all local 2.4 GHz drivers blocked and zero calls to the instrumented storage-read APIs. Lower SPI speed by itself, OLED state, and gain changes showed no consistent recovery across boards. The electrical coupling path and earliest regression commit remain open. [Payload errors](#the-extra-loss-occurs-during-payload-decoding) · [Board and setting comparisons](#lora-settings-and-board-differences)
 
 ## Heltec V4 defaults for Keymind Cascade 1.19.0.1
@@ -24,7 +37,7 @@ These are fresh-install defaults for the original Heltec V4 LoRa builds in the 1
 
 V4 R8 uses its own firmware. Its Cascade defaults are RX Quiet off and LoRa RX duty cycling on at level 8. On a supported single-channel R8 setup, enabling RX Quiet and turning off RX duty cycling also engages 2 MHz SPI. The light-sleep option applies to the original V4. [RX Quiet controls](../cli_commands.md#esp32-receive-quiet-window-experimental) · [Wi-Fi power behavior](../WiFi.md#wifi-power-behavior)
 
-Use `get radio.rxquiet` to check whether RX Quiet is armed and whether `sleep_holds` is increasing. Use `get radio.fast.spi` to see the effective LoRa SPI clock. The packet counts above characterize the diagnostic receive hold. Busy-channel performance and the receive contribution of light sleep remain open.
+Use `get radio.rxquiet` to check whether RX Quiet is armed and whether `sleep_holds` is increasing. Use `get radio.fast.spi` to see the effective LoRa SPI clock. Busy-channel performance and the receive contribution of light sleep remain open.
 
 [Heltec V4 RX test workbook](Heltec_V4_RX_Test_Log.xlsx) records the saved stock baseline, experiment comparisons, and timed-window packet counts.
 
@@ -32,14 +45,7 @@ Use `get radio.rxquiet` to check whether RX Quiet is armed and whether `sleep_ho
 
 Most single-channel tests used 906.525 MHz, 62.5 kHz bandwidth, SF7, CR5, and a 32-symbol transmit preamble. The stated LoRa dBm values are transmitter settings. The fixture gives relative packet delivery at a fixed placement. It has no calibrated receiver input level. A separate early series used 904.525 MHz. Counts are valid LoRa packets unless a row specifies another metric.
 
-| V4.3 OLED receiver | Saved stock 1.18.0 at −9 dBm | Keymind `61f3b79c` at −9 dBm |
-| --- | ---: | ---: |
-| D2 | 155/200 | 126/200 |
-| C9 | 17/200 | 0/200 |
-| CF | 198/200 | 199/200 |
-| E8 | 195/200 | 188/200 |
-
-The saved stock build is `81dbae592`. Its SX1262 boost was on and FEM gain was bypassed. Keymind ran with both gains off, 2.4 GHz blocked, OLED active, normal radio polling, and 96 ms application pacing. The published 2.4 GHz-off debug image had previously received 0/200 on D2. The candidate improved D2 to 126/200 and still fell below the saved reference on D2 and C9.
+In the [opening comparison](#later-200-packet-results-on-four-v43-boards), stock ran with SX1262 boost on and FEM gain bypassed. The earlier Keymind build ran with both gains off, 2.4 GHz blocked, OLED active, normal radio polling, and 96 ms application pacing. A preceding 2.4 GHz-off debug image received 0/200 on D2.
 
 ## Local 2.4 GHz activity
 
@@ -63,7 +69,7 @@ The saved stock build is `81dbae592`. Its SX1262 boost was on and FEM gain was b
 | Long pacing and interrupt wake | At 96, 192, and 384 ms D2 received 35/60, 39/60, and 35/60 weak probes. At −9 dBm an IRQ-wake crossover yielded 10/20 versus 11/20 for the regular wait. IRQ wake plus D2's slower flash clock yielded 13/20. | Longer delays and the IRQ wake reduced some host polling without a repeatable stock-level recovery. |
 | USB data session | One early build delivered 3/10 with the console open and polled, 2/10 open and idle, 10/10 closed, and 4/10 after reopening. | A repeatable session effect in that build. The open-idle arm also lost packets. An all-power-source fix remains necessary for the wider regression. |
 | Actual ESP32 CPU clock | An early 1.18.0.2 crossover with both gains on delivered 18/20 at 80 MHz and 5/20 at 160 MHz. A later 40/80 MHz crossover gave overlapping results. | The early clock result depended on the build and conditions. Larger arithmetic-only loads on either core of stock retained 15–16/16 weak packets, and pinning the radio worker to either core did not recover weak Radio2 reception. |
-| ESP32 light sleep with SX1262 kept in continuous RX | On an October build, D2 received 0/10 awake and 9/10 during verified timed sleep. On a later build it received 4/12 awake and 2/12 asleep. | Sleep changes several host clock and power domains. The October effect repeated within that run. It did not carry over to the modern comparison. |
+| ESP32 light sleep with SX1262 kept in continuous RX | On `5b570828` (2026-10-26), D2 received 0/10 awake and 9/10 during verified timed sleep. On `50146c9a` (2026-11-27), it received 4/12 awake and 2/12 asleep. | Sleep changes several host clock and power domains. The October effect repeated within that run. It did not carry over to the later comparison. |
 | Flash clock and pad drive | At −9 dBm D2 received 2/20 with its flash clock at 20 MHz and clock-pad drive reduced in the first screen. Earlier stock data-read stress still yielded zero at both 80 and 20 MHz. | Live SPI0 register readback distinguished a genuine memory-clock change from a bootloader header change that left the clock untouched. |
 | SX1262 regulator | D2 received 35/60 on DC-DC and 24/60 on LDO in two mirrored arms with 2.4 GHz blocked. | This result favors DC-DC for the tested weak link. It does not identify a supply coupling path. |
 
@@ -87,15 +93,15 @@ The August checkpoints used the standard OLED repeater target with wireless star
 
 | Keymind source | D2 | C9 |
 | --- | ---: | ---: |
-| `c2e64da69`, before the PowerSaving-v16 update and observer merge | 14/20 | 2/20 |
-| `f0fe67df3`, after the PowerSaving-v16 update and before the observer merge | 7/20 | 0/20 |
-| `7605b12cc`, after the observer merge | 11/20 | 1/40 |
+| `c2e64da69` (2026-08-14), before the PowerSaving-v16 update and observer merge | 14/20 | 2/20 |
+| `f0fe67df3` (2026-08-14), after the PowerSaving-v16 update and before the observer merge | 7/20 | 0/20 |
+| `7605b12cc` (2026-08-14), after the observer merge | 11/20 | 1/40 |
 
 D2's opening sample was excluded because the legacy CLI saved the change from 869.618 to 906.525 MHz for the next boot. The later slot switches rebooted onto the saved channel. C9 was already on 906.525 MHz before its opening sample. The C9 loss was already present at `c2e64da69` on August 14. The D2 counts from the earlier PowerSaving comparison justify a closer look, with one pass at the earliest checkpoint and substantial variation on the same link. Neither of those August merges establishes the origin of the full regression.
 
 ### July receive power-saving merge
 
-The standard OLED repeater from `527aa16db` and its following RX duty-cycle merge `0ede4e206` used the same RadioLib `6d8934836` pin and diagnostic reads. D2 and CF crossed through both revisions in matched opening and return blocks. Hardware readback confirmed continuous RX, normal SX1262 gain, FEM bypass, and zero device errors. All three local 2.4 GHz drivers stayed off. E8 passively checked transmission and link continuity on stock.
+The standard OLED repeater from `527aa16db` (2026-07-11) and its following RX duty-cycle merge `0ede4e206` (2026-07-11) used the same RadioLib `6d8934836` pin (2026-07-11) and diagnostic reads. D2 and CF crossed through both revisions in matched opening and return blocks. Hardware readback confirmed continuous RX, normal SX1262 gain, FEM bypass, and zero device errors. All three local 2.4 GHz drivers stayed off. E8 passively checked transmission and link continuity on stock.
 
 | July pair | D2 at −9 dBm | D2 payload CRC failures at −9 dBm | D2 at −7 dBm | CF at −9 dBm |
 | --- | ---: | ---: | ---: | ---: |
@@ -147,7 +153,7 @@ Evaluate a combined change with Wi-Fi and ESP-NOW TX isolated and exercised sepa
 
 ### Lower LoRa SPI drive and receive-aware host scheduling
 
-The `d23d96cd` Full OLED candidate retained both gains off, blocked local 2.4 GHz driver starts, and kept LoRa in continuous RX. The test added lower SCK, MOSI, and NSS drive and deferred host work during packet reception. RX completion and critical work bypassed that deferral. At −7 dBm, D2 received 1/20 in reference mode and 3/20 with both changes. C9 received 0/20 in both. The follow-up used −5 dBm and E8 as an unmodified stock witness.
+The Full OLED candidate `d23d96cd` (2026-11-28) retained both gains off, blocked local 2.4 GHz driver starts, and kept LoRa in continuous RX. The test added lower SCK, MOSI, and NSS drive and deferred host work during packet reception. RX completion and critical work bypassed that deferral. At −7 dBm, D2 received 1/20 in reference mode and 3/20 with both changes. C9 received 0/20 in both. The follow-up used −5 dBm and E8 as an unmodified stock witness.
 
 | Setting at −5 dBm | D2 | C9 | E8 stock witness |
 | --- | ---: | ---: | ---: |
@@ -160,7 +166,7 @@ Both passes improved on D2 with the first two changes combined. The slower memor
 
 ### Valid LoRa header deferral and slower memory flash
 
-The `35cbd4dd` build leaves LoRa SPI pad drive at its original level during boot. After startup it applies the lower drive and defers noncritical host work after a valid header and before RX completion. The −5 dBm crossover tested this with and without slowing the memory bus and with the OLED active or deinitialized.
+The `35cbd4dd` build (2026-11-28) leaves LoRa SPI pad drive at its original level during boot. After startup it applies the lower drive and defers noncritical host work after a valid header and before RX completion. The −5 dBm crossover tested this with and without slowing the memory bus and with the OLED active or deinitialized.
 
 | Setting at −5 dBm | D2 | C9 | E8 stock witness |
 | --- | ---: | ---: | ---: |
@@ -196,7 +202,7 @@ A fresh −7 dBm diagnostic used the instrumented stock `81dbae5` image with the
 
 ### Application work at fixed radio settings
 
-The `58338d10` diagnostic image kept both receive gains and local 2.4 GHz drivers off, held LoRa SPI pad drive at its original setting, and used the normal flash clock. It compared the full application with three reduced workloads at −7 dBm. USB commands remained available in all modes. The reduced modes used the same 8 ms yield.
+The `58338d10` diagnostic image (2026-11-28) kept both receive gains and local 2.4 GHz drivers off, held LoRa SPI pad drive at its original setting, and used the normal flash clock. It compared the full application with three reduced workloads at −7 dBm. USB commands remained available in all modes. The reduced modes used the same 8 ms yield.
 
 | Workload | D2 | C9 | E8 stock witness | D2 instruction misses/s |
 | --- | ---: | ---: | ---: | ---: |
@@ -207,7 +213,7 @@ The `58338d10` diagnostic image kept both receive gains and local 2.4 GHz driver
 
 Running the mesh layer at the same cadence as the dispatcher correlated with nine fewer D2 decodes and ten payload CRC errors versus one. The paced full loop performed near the dispatcher on D2 in this crossover. C9 received zero in all modes despite the radio-only mode bringing instruction misses near the stock idle range. Reducing host work alone did not recover C9.
 
-The follow-up `1b37cf7a` moved `Mesh::loop` and `Mesh::serviceLoopMaintenance` into internal instruction RAM with identical workload modes. The linked ELF confirmed both functions in IRAM. The Full OLED build passed its memory checks with 223,896 internal bytes available against a 201,652-byte startup requirement.
+The follow-up `1b37cf7a` (2026-11-28) moved `Mesh::loop` and `Mesh::serviceLoopMaintenance` into internal instruction RAM with identical workload modes. The linked ELF confirmed both functions in IRAM. The Full OLED build passed its memory checks with 223,896 internal bytes available against a 201,652-byte startup requirement.
 
 | Workload with mesh code in IRAM | D2 | C9 | E8 stock witness | D2 instruction misses/s |
 | --- | ---: | ---: | ---: | ---: |
@@ -220,7 +226,7 @@ The mesh-only mode cut its measured D2 instruction misses by about 21% across th
 
 ### Matched Observer and PowerSaving18 crossover
 
-Observer `5635910` and the published standard `PowerSaving18.1120` OLED repeater each ran on D2 and C9. Both receive gain settings read off, device power saving was off, and LoRa ran in single-channel continuous receive. Observer's setup hotspot and bridge were stopped. Its Wi-Fi driver reported uninitialized before and after every arm. The standard PowerSaving18 repeater target omits the wireless bridge, and the release provides no equivalent driver readback.
+Observer `5635910` (2026-11-21) and the standard `PowerSaving18.1120` OLED repeater artifact from the 2026-11-26 build each ran on D2 and C9. Both receive gain settings read off, device power saving was off, and LoRa ran in single-channel continuous receive. Observer's setup hotspot and bridge were stopped. Its Wi-Fi driver reported uninitialized before and after every arm. The standard PowerSaving18 repeater target omits the wireless bridge, and the release provides no equivalent driver readback. [PowerSaving18 artifact build](https://github.com/IoTThinks/MeshCore/actions/runs/45859357276)
 
 | Repeater | D2 at −7 dBm | C9 at −7 dBm | D2 at −9 dBm | C9 at −9 dBm |
 | --- | ---: | ---: | ---: | ---: |
@@ -231,7 +237,7 @@ The stock E8 witness decoded 58/60 over the three monitored arms. Both firmwares
 
 ### RadioLib dependency crossover on stock
 
-Observer and PowerSaving18 both use RadioLib 7.8.1. MeshCore 1.18.0 `81dbae592` pins `6d89348` from the 7.7.1 series. Two stock-derived images used the same stock application, native ESP32 Arduino core, hard-off 2.4 GHz diagnostics, and idle workload worker. The only functional build change was the RadioLib dependency. D2 and C9 exchanged the two app slots. Hardware confirmed both receive gains off and uninitialized local 2.4 GHz drivers.
+Observer and PowerSaving18 both use RadioLib 7.8.1. MeshCore 1.18.0 `81dbae592` (2026-10-15) pins `6d89348` (2026-07-11) from the 7.7.1 series. Two stock-derived images used the same stock application, native ESP32 Arduino core, hard-off 2.4 GHz diagnostics, and idle workload worker. The only functional build change was the RadioLib dependency. D2 and C9 exchanged the two app slots. Hardware confirmed both receive gains off and uninitialized local 2.4 GHz drivers.
 
 | RadioLib on stock | D2 at −7 dBm | C9 at −7 dBm | D2 at −9 dBm | C9 at −9 dBm |
 | --- | ---: | ---: | ---: | ---: |
@@ -242,7 +248,7 @@ The new library retained reception on both receivers. The SX1262 packet counters
 
 ### Fork-specific hardware and packet-processing counters
 
-The Observer `56359108` and PowerSaving18 `3957b6f45` diagnostic builds provide direct SX1262 valid-packet, payload CRC and header counts, along with software FIFO failures and Observer's header-CRC-flag rejection counter. Both builds were tested with the Wi-Fi driver uninitialized, SX1262 register `0x94`, FEM bypass, and continuous receive. Observer's radio watchdog was also disabled. The test changed settings at runtime within a single build of each fork.
+The Observer `56359108` (2026-11-21) and PowerSaving18 `3957b6f45` (2026-11-20) diagnostic builds provide direct SX1262 valid-packet, payload CRC and header counts, along with software FIFO failures and Observer's header-CRC-flag rejection counter. Both builds were tested with the Wi-Fi driver uninitialized, SX1262 register `0x94`, FEM bypass, and continuous receive. Observer's radio watchdog was also disabled. The test changed settings at runtime within a single build of each fork.
 
 On Observer, the application counted every packet the SX1262 decoded. The two boards each logged 25 hardware payload CRC failures over 80 probes at −7 dBm. There were no header-CRC-flag rejections with the check before or after the FIFO read. This isolates the observed loss upstream of that check on these runs.
 
@@ -265,7 +271,7 @@ The app0 repeat reproduced the zero-packet state on C9 during the first live-con
 
 ### PowerSaving18 startup-sequence crossover
 
-Three builds from `3957b6f45` differed in `CustomSX1262::applyMeshCoreTcxoDelay()`, added by `2195d20b3`. Both treatment boards held the same gains, RF profile, continuous RX, and uninitialized Wi-Fi. Stage snapshots read the device errors after RadioLib's `begin()`, after the extra TCXO command, and after the extra calibration. The native variant returned immediately after RadioLib's initialization and retained its 5 ms default.
+Three builds from `3957b6f45` (2026-11-20) differed in `CustomSX1262::applyMeshCoreTcxoDelay()`, added by `2195d20b3` (2026-10-18). Both treatment boards held the same gains, RF profile, continuous RX, and uninitialized Wi-Fi. Stage snapshots read the device errors after RadioLib's `begin()`, after the extra TCXO command, and after the extra calibration. The native variant returned immediately after RadioLib's initialization and retained its 5 ms default.
 
 | PS18 boot path at −7 dBm | D2 | C9 |
 | --- | ---: | ---: |
@@ -578,7 +584,7 @@ The hold detected all 40 preambles. Four windows reached the time limit with a p
 
 ### Four-board qualification of the packet-triggered hold
 
-The same diagnostic binary was armed on all four Heltec V4.3 OLED boards for each of 200 verified transmissions at −9 dBm. The profile was 906.525 MHz, 62.5 kHz, SF7, CR 4/5, and a 32-symbol preamble. Both gains, Radio2, repeating, and local 2.4 GHz were off. The candidate used isolated packets. The saved stock run used the same profile and board placements, with SX1262 boost on and packets sent in bursts.
+On 2026-11-29 the same diagnostic binary based on `61f3b79c` (2026-11-28) was armed on all four Heltec V4.3 OLED boards for each of 200 verified transmissions at −9 dBm. The profile was 906.525 MHz, 62.5 kHz, SF7, CR 4/5, and a 32-symbol preamble. Both gains, Radio2, repeating, and local 2.4 GHz were off. The candidate used isolated packets. The saved stock run used the same profile and board placements, with SX1262 boost on and packets sent in bursts.
 
 | Receiver | Saved stock | Packet-triggered hold | Chip payload CRC errors | Holds at the 700 ms limit |
 | --- | ---: | ---: | ---: | ---: |
