@@ -1,3 +1,7 @@
+<!-- meshcore-hosted-doc-link:start -->
+<p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/test-results/rak3401_cpu_usage_usb_disabled_2026-12-04/">View this page on MeshCore Docs</a>.</p>
+<!-- meshcore-hosted-doc-link:end -->
+
 # RAK3401 repeater CPU usage with USB data disabled
 
 On December 4, 2026, the Mercerwood Mesh Pi RAK3401 used about **5% CPU**
