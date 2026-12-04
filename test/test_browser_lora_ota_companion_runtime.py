@@ -63,6 +63,7 @@ HARNESS = r'''<script>
         else if(text==='ota config')value='ota config: speed=1x packet=1x mode=seeder-only autofetch=off autoinstall=off checkpoint=4 advert=0min hops=0';
         else if(text==='ota stats')value='OTA | fetch idle';
         else if(text==='ota folder')value='folder=off serving=0:';
+        else if(/^get ota\.gfsk(?: (?:433|864|915))?$/.test(text))value='Unknown command';
         else throw Error('unexpected local '+text);out=Uint8Array.of(29,...enc.encode(value));
       }else if(f[0]===65){const rf=f.slice(2);if(rf[0]!==0x32||rf[1]!==0)throw Error('OTA was not direct');
         if(rf[2]===1)advertSeen=true;

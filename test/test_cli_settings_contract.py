@@ -310,6 +310,7 @@ namespace mesh { struct Utils {
             'wifi.tcp',                              # Read-only app listener/traffic diagnostic
               'dm.held',                               # Read-only pending-DM count
             'flash.health',                          # Read-only flash health diagnostics
+            'gps.switch',                            # Set each switch position separately
             'hardware',                              # Build-selected hardware identity and role
             'key.backup.transport',                  # Identity-backup transport capability
             'mqtt', 'mqtt.running',                  # MQTT connection status

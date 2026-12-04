@@ -39,7 +39,11 @@ struct StrHelper {
     ::strncpy(out, in, capacity); out[capacity - 1] = 0;
   }
 };
-struct Prefs { char password[16] = "password"; };
+struct Prefs {
+  char password[16] = "password";
+  char guest_password[16] = {};
+  char ro_password[16] = {};
+};
 struct CommonCLI {
   Prefs prefs; Prefs* _prefs = &prefs; unsigned saves = 0;
   bool trySavePrefs() { ++saves; return true; }

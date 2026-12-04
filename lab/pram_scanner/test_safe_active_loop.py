@@ -31,8 +31,10 @@ struct Fake : RadioLibWrapper {
   struct {
     uint32_t generation[2]={1,2};
     bool secondary_only=false;
+    bool primary_recovery_pending=false;
     bool enabled() const { return true; }
     bool secondaryOnly() const { return secondary_only; }
+    bool primaryRecoveryPending() const { return primary_recovery_pending; }
   } _profiles;
   struct { uint32_t generation; } _lab_snap[2]={{1},{2}};
   struct { bool active=true; bool enabled() const { return active; } } _lab_auto;
@@ -72,6 +74,10 @@ struct Fake : RadioLibWrapper {
 int main() {
   Fake f;
   f.loop(); assert(f.stops==0 && f._lab_scan_active);
+  f._profiles.primary_recovery_pending=true;
+  const int polls=f.polls;
+  f.loop(); assert(f.polls==polls);
+  f._profiles.primary_recovery_pending=false;
   mesh::lr2021::safe=true;
   f.loop(); assert(f.stops==1 && f._lab_scan_active && f._lab_transition_waiting);
   ++now; f.stop_ok=true; f.loop();

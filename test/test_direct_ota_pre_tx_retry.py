@@ -15,9 +15,6 @@ s=s.replace('''    ++sends;sent.assign(bytes,bytes+len);sending=start_ok;complet
     ++sends;sent.assign(bytes,bytes+len);
     if (next_block!=PreTransmitBlock::None) {block=next_block;return false;}
     sending=start_ok;complete=false;return start_ok;''')
-s=s.replace('''  unsigned direct_calls=0, direct_rx=0;''','''  std::vector<bool> direct_done;
-  void onDirectOtaRadioSendComplete(const uint8_t*,size_t,uint8_t,uint32_t,bool ok) override {direct_done.push_back(ok);}
-  unsigned direct_calls=0, direct_rx=0;''')
 s+=r'''
 int main(){
  {Fixture f;directProfile(f);f.radio.next_block=PreTransmitBlock::Busy;

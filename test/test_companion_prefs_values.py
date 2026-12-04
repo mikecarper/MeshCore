@@ -108,6 +108,9 @@ int main() {
     assert(image[79] == saved.leds_quiet);
 #else
     assert(image[37] == 0 && image[38] == 0 && image[39] == 0);
+#if defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1
+    assert(image[79] == saved.gps_switch_modes);
+#endif
 #endif
     // The frozen reference remains authoritative only for the historical
     // prefix. Checked new-footer behavior has dedicated persistence tests.
@@ -209,6 +212,8 @@ class CompanionPrefsValuesTests(unittest.TestCase):
         legacy = legacy.replace(reserved_byte,
             '#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)\n'
             '    readField(&loaded_prefs.leds_quiet, 1);\n'
+            '#elif defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1\n'
+            '    readField(&loaded_prefs.gps_switch_modes, 1);\n'
             '#else\n' + reserved_byte + '\n#endif')
         # The always-log opt-in uses the first byte of the existing reserved
         # word at 36. Keep its one historical four-byte read and independent
@@ -266,6 +271,7 @@ class CompanionPrefsValuesTests(unittest.TestCase):
             'peripherals_shared': 'RAK_4631',
             'leds_quiet': 'WIO_E5_MINI_HEADLESS_COMPANION_UI',
             'idle_poll_ms': 'WIO_E5_MINI_HEADLESS_COMPANION_UI',
+            'gps_switch_modes': 'defined(MUZI_BASE_SUPERIO) && ENV_INCLUDE_GPS == 1',
             'cpu_freq_mhz': 'ESP32_PLATFORM',
             'bluetooth_tx': 'defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))',
         }
@@ -328,7 +334,8 @@ inline char* utoa(unsigned int value,char* output,int base){
             cpp.write_text(code + tests)
             for platform in ('STM32_PLATFORM', 'STM32_PLATFORM,WIO_E5_MINI_HEADLESS_COMPANION_UI',
                              'NRF52_PLATFORM', 'NRF52_PLATFORM,RAK_4631', 'ESP32_PLATFORM', 'RP2040_PLATFORM',
-                             'ESP32_PLATFORM,TBEAM_1W', 'RP2040_PLATFORM,ENABLE_WIFI_INTERFACE'):
+                             'ESP32_PLATFORM,TBEAM_1W', 'ESP32_PLATFORM,MUZI_BASE_SUPERIO,ENV_INCLUDE_GPS',
+                             'RP2040_PLATFORM,ENABLE_WIFI_INTERFACE'):
                 with self.subTest(platform=platform):
                     binary = work / 'test'
                     sanitizers = [] if os.name == 'nt' else [

@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "0d4a436cd1f0c843dd35f285607d5650c8d6a1e40a8cbf2ae8f86a4fa659e6fb",
-      "output_sha": "8048d864213227db2fd7c6f6145f6157d9b6387512ab4cc78a27276bf44c1817",
+      "input_sha": "4b0122418e1cbea1c236331f2be0def6a0598d59bb3cc85dc287cca3a5b282fa",
+      "output_sha": "f8b32a4ad86983670c1e21939356cea0aa35326e9e2526bb3d60d6c886a3f966",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -682,8 +682,8 @@
       }
     },
     "src/helpers/RadioProfileCLI.cpp": {
-      "input_sha": "34cfabf393ee90a0236f36d19e38640cdc856760a9e8138d3561f3f8d7f2af27",
-      "output_sha": "2b678c75b29412994dc42fe49c04022339d809ab539c8c788ce1a89f3a8d2e1a",
+      "input_sha": "f4099ca17b65ea005db2ec4f154a0dd944342c543090caa0c267f32983b958fa",
+      "output_sha": "259b1686d781940eea90a6b469b8da05428004e9bc916a7d83b3bf15f330004a",
       "call_count": 108,
       "function_counts": {
         "strcpy": 0,
@@ -818,7 +818,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "993d533d3642f823ef1582aa86a2605479b100a10612d9524993bb70b7e9c9bd",
+        "output_sha": "8c5fa802d5906e28ecbf56d7977699a5b29637404095b16d06a3a30eb23fa73d",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -829,7 +829,7 @@
         }
       },
       "src/helpers/RadioProfileCLI.cpp": {
-        "output_sha": "f8b796ce734ed3830ac30406e851a3471e6d943d891d8f65a97658ae70933e96",
+        "output_sha": "772eef41b0445abf5e9dc95eece568698101b3d7ee37a2ecd437c623437e0b66",
         "call_count": 99,
         "function_counts": {
           "strcpy": 0,
@@ -1342,8 +1342,8 @@
     "array_count": 413,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "4592f370f57f36b2e5c55d52df75a8d1df1f4933e786485b40643808250b5a93",
-        "output_sha": "a01e057c4408464ed45a7d1eeee001bc8680726bb32138612b26120f592d48d7",
+        "input_sha": "e559a302479b5ccb19f529e1413705e7b84dc7b25524cf0710e4f78f4cf651c3",
+        "output_sha": "89e0c53582f4d48ce6220d5d8278859bb08cab95f83d4f646c1f0ce8df8acba7",
         "call_count": 189,
         "function_counts": {
           "strcpy": 127,

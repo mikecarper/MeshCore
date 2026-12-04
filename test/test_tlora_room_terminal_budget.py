@@ -32,14 +32,15 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
         for target in ("LilyGo_TLora_V2_1_1_6_room_server",
                        "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_"):
             with self.subTest(target=target):
-                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048", self.profile_flags(target))
+                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", self.profile_flags(target))
                 flags = {"ESP32_PLATFORM": 1, "CONFIG_IDF_TARGET_ESP32": 1,
                          "ADMIN_PASSWORD": "test", "WITH_MQTT_BRIDGE": 1,
                          "ENABLE_OTA": 1}
                 default = ram.requirements("ESP32_PLATFORM", flags, target)
                 qualified = ram.requirements("ESP32_PLATFORM", {**flags,
-                    "MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY": 2048}, target)
-                self.assertEqual(default["required_heap_bytes"] - qualified["required_heap_bytes"], 2048)
+                    "MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY": 1024}, target)
+                self.assertEqual(qualified["components"]["browser_terminal_scrollback"], 1024)
+                self.assertEqual(default["required_heap_bytes"] - qualified["required_heap_bytes"], 3072)
                 for key in default["components"]:
                     if key != "browser_terminal_scrollback":
                         self.assertEqual(default["components"][key], qualified["components"][key])

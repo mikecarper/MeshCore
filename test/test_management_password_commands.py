@@ -48,7 +48,11 @@ bool save(const char*) { return durableSave(); }
 struct StrHelper {
   static void strncpy(char* out, const char* in, size_t size) { ::strncpy(out, in, size); out[size - 1] = 0; }
 };
-struct NodePrefs { char password[16] = "password"; };
+struct NodePrefs {
+  char password[16] = "password";
+  char guest_password[16] = {};
+  char ro_password[16] = {};
+};
 // Password commands return before unrelated capability or profile queries.
 struct Board {
   bool getSystemWatchdogRunning(bool&) { assert(false); return false; }
