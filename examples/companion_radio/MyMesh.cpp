@@ -1943,7 +1943,13 @@ bool MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
       output.printf(" (round trip %lu ms)",
                     (unsigned long)terminal_command_elapsed_millis);
     }
-    output.printf("\r\n  %s\r\n> ", text);
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+    if (terminal_command_reply && _terminal_telemetry_requested &&
+        !isTerminalWaitingForInput() && _terminal_telemetry.start(text)) {
+      output.printf("\r\n  %s\r\n", text);
+    } else
+#endif
+      output.printf("\r\n  %s\r\n> ", text);
   }
 #endif
 
@@ -2475,6 +2481,9 @@ void MyMesh::onCommandDataRecv(const ContactInfo &from, mesh::Packet *pkt, uint3
 #endif
   queueMessage(from, TXT_TYPE_CLI_DATA, pkt, sender_timestamp, NULL, 0, text,
                terminal_command_reply, terminal_command_elapsed_millis);
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  if (terminal_command_reply) _terminal_telemetry_requested = false;
+#endif
 }
 
 void MyMesh::onCLICommandRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
@@ -10903,6 +10912,9 @@ Stream& MyMesh::terminalOutput() {
 }
 
 void MyMesh::resetTerminalSession() {
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  _terminal_telemetry.clear();
+#endif
 #if COMPANION_FEATURE_READER
   mesh::cancelReaderCommand();
 #endif
@@ -10925,6 +10937,9 @@ void MyMesh::resetTerminalSession() {
 }
 
 void MyMesh::serviceMorseTerminal() {
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  if (_terminal_telemetry.active()) return;
+#endif
   // Only an explicitly owned ASCII terminal receives spontaneous text.
   // Never use terminalOutput()'s Serial fallback or append to BLE/USB frames.
   if (!_radio || !hasTerminalOutput()) {
@@ -11421,6 +11436,9 @@ void MyMesh::sendTerminalLogin(ContactInfo& recipient,
 void MyMesh::clearTerminalCommand() {
   _terminal_command.clear();
   _terminal_command_target[0] = 0;
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  _terminal_telemetry_requested = false;
+#endif
 }
 
 void MyMesh::serviceTerminalCommand() {
@@ -11431,7 +11449,7 @@ void MyMesh::serviceTerminalCommand() {
     terminalOutput().printf(MESH_CLI_REPLY_TEXT("\r\n  ERROR: command to %s timed out after %lu ms.\r\n> ", "\r\n  ERROR: %s timed out (%lu ms).\r\n> "),
                   _terminal_command_target, (unsigned long)elapsed_millis);
   }
-  _terminal_command_target[0] = 0;
+  clearTerminalCommand();
 }
 
 void MyMesh::sendTerminalCommand(ContactInfo& recipient,
@@ -11491,6 +11509,9 @@ void MyMesh::sendTerminalCommand(ContactInfo& recipient,
 
   _terminal_command.begin(recipient.id.pub_key, command_started_at,
                           est_timeout);
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  _terminal_telemetry_requested = strncmp(on_air_command, "get telemetry.", 14) == 0;
+#endif
   StrHelper::strzcpy(_terminal_command_target, recipient.name,
                      sizeof(_terminal_command_target));
 
@@ -11689,6 +11710,9 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
                                    mesh::ReaderTryWrite reader_try_write) {
   while (*command == ' ' || *command == '\t') command++;
   if (*command == 0) return;
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  _terminal_telemetry.clear();
+#endif
   mesh::cli::normalizeCommandVerb(command);
   char maintenance_reply[160];
   if (mesh::cli::deferForRadioMaintenance(_radio && _radio->isAGCMaintenancePending(),
@@ -13385,6 +13409,10 @@ void MyMesh::loop() {
   serviceTerminalLogin();
   serviceTerminalCommand();
   serviceTerminalTrace();
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  if (_terminal_telemetry.active() && !_terminal_input_editing &&
+      !mesh::morseTimingActive(_radio)) _terminal_telemetry.service(terminalOutput());
+#endif
   serviceMorseTerminal();
 #endif
   servicePendingSerialReply();

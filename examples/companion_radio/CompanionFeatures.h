@@ -36,6 +36,12 @@
   #define COMPANION_FEATURE_TEXT_TERMINAL 0
 #endif
 
+#if COMPANION_FEATURE_TEXT_TERMINAL && !defined(STM32_PLATFORM)
+  #define COMPANION_FEATURE_TELEMETRY_DECODER 1
+#else
+  #define COMPANION_FEATURE_TELEMETRY_DECODER 0
+#endif
+
 // Features are selected independently so adding a transport or changing an
 // image-size profile cannot accidentally remove unrelated Companion behavior.
 // Keep the legacy umbrella as a compatibility input for existing target files;

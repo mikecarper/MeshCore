@@ -4,6 +4,9 @@
 #include <Mesh.h>
 #include "AbstractUITask.h"
 #include "CompanionFeatures.h"
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+#include "CompanionTelemetryTerminal.h"
+#endif
 #include <helpers/CompanionReader.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/ui/DisplayBuildFlags.h>
@@ -1116,6 +1119,10 @@ private:
   char _terminal_login_target[32];
   mesh::TerminalCommandTracker<PUB_KEY_SIZE> _terminal_command;
   char _terminal_command_target[32];
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  mesh::CompanionTelemetryTerminal _terminal_telemetry;
+  bool _terminal_telemetry_requested = false;
+#endif
   bool _terminal_trace_pending;
   uint8_t _terminal_trace_history = mesh::CompanionDelayedReplies::NO_HISTORY;
   uint8_t _terminal_trace_hash_size;

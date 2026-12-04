@@ -853,6 +853,16 @@ also provide local WiFi credential, status, WebConfig, and power-save controls.
 Every Full Companion provides persistent `get/set usb.logging` and starts with
 logging off on a fresh installation.
 
+### View remote telemetry history
+
+After selecting a node with `to` and signing in with `login`, run a history
+query such as `cmd get telemetry.temp` or `cmd get telemetry.minmax`. The
+Companion text terminal prints the Base64 reply first and follows it with
+comma-separated columns. Timestamps use UTC. The table supports temperature,
+battery voltage, I2C voltage, GPS, both radio noise floors, and daily min/max.
+The decoder is included in text-terminal builds with room for it. Compact STM32
+builds display the Base64 reply for use with the [browser decoder](telemetry_decoder.md).
+
 ### ESP32 single USB serial port
 
 Every ESP32 Full Companion exposes one USB TTY with two exclusive modes. It

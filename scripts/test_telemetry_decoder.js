@@ -2,6 +2,7 @@
 
 const assert = require("assert");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const vm = require("vm");
 const { spawnSync } = require("child_process");
@@ -784,6 +785,78 @@ with tempfile.TemporaryDirectory() as tmp:
   assert.deepStrictEqual(combined.rows[0].temperature.minimum.codes, [40, 1, 20]);
   assert.strictEqual(combined.rows[0].temperature.maximum.value, "> 77 °C");
   assert.strictEqual(combined.rows[0].voltage.minimum.value, "< 1.88 V");
+});
+
+test("Companion terminal renders CLI telemetry across short writes", () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "meshcore-terminal-telemetry-"));
+  const root = path.join(__dirname, "..");
+  try {
+    const source = path.join(directory, "fixture.cpp");
+    const executable = path.join(directory, "fixture");
+    fs.writeFileSync(source, String.raw`
+#include <iostream>
+#include "CompanionTelemetryTerminal.h"
+
+struct Terminal {
+  unsigned calls = 0;
+  size_t write(const uint8_t* bytes, size_t len) {
+    if (++calls % 3 == 0) return 0;
+    len = len > 5 ? 5 : len;
+    std::cout.write(reinterpret_cast<const char*>(bytes), len);
+    return len;
+  }
+};
+
+int main(int argc, char** argv) {
+  if (argc != 2) return 1;
+  mesh::CompanionTelemetryTerminal page;
+  if (!page.start(argv[1])) return 2;
+  Terminal terminal;
+  for (unsigned i = 0; page.active() && i < 10000; ++i) page.service(terminal);
+  return page.active() ? 3 : 0;
+}
+`);
+    const compiled = spawnSync(process.env.CXX || "g++", ["-std=c++11", "-Wall", "-Wextra", "-Werror",
+      "-DENABLE_USB_INTERFACE", "-I", "src", "-I", "examples/companion_radio", source,
+      "examples/companion_radio/CompanionTelemetryTerminal.cpp", "-o", executable],
+    { cwd: root, encoding: "utf8", timeout: 60000 });
+    assert.strictEqual(compiled.status, 0, compiled.stderr);
+    const render = (reply) => spawnSync(executable, [reply], { encoding: "utf8", timeout: 5000 });
+    for (const [kind, columns, rowsPerSample] of [
+      ["temperature", "Temperature (C)", 1], ["voltage", "Battery voltage (V)", 1],
+      ["externalVoltage", "I2C channel 2 (V)", 1], ["gps", "Latitude,Longitude,Status", 1],
+      ["noiseSecondary", "Radio2 noise (dBm)", 1],
+      ["dailyExtrema", "Extreme,Time (UTC),Previous,Value,Next", 2],
+      ["combinedExtrema", "Extreme,Time (UTC),Previous,Value,Next", 4],
+    ]) {
+      const { reply } = decoder.EXAMPLES[kind];
+      const decoded = decoder.decodeTelemetry(reply);
+      const plain = render(reply);
+      assert.strictEqual(plain.status, 0, kind);
+      assert.strictEqual(render(`ab|${reply.slice(2)}`).stdout, plain.stdout, kind);
+      const lines = plain.stdout.split("\r\n");
+      assert(lines[0].includes(columns), kind);
+      assert.strictEqual(lines.length, decoded.count * rowsPerSample + 2, kind);
+      assert.strictEqual(lines.at(-1), "> ", kind);
+    }
+    const fullNoise = noisePage(1704067200, 1, Array.from({ length: 176 }, (_, i) => i % 32));
+    const noise = render(fullNoise);
+    assert.strictEqual(noise.status, 0);
+    assert(noise.stdout.startsWith("Time (UTC),Radio1 noise (dBm)\r\n2024-01-01 00:00,-120\r\n"));
+    assert(noise.stdout.includes("2024-01-01 07:30,MAX\r\n2024-01-01 07:45,Missing\r\n"));
+    assert.strictEqual(noise.stdout.split("\r\n").length, 178);
+    const extrema = render(decoder.EXAMPLES.dailyExtrema.reply);
+    assert(extrema.stdout.includes("1,Temperature (C),Min,2023-11-14 21:00,19,20,21\r\n"));
+    assert(extrema.stdout.includes("2,Temperature (C),Min,-,Missing,Missing,Missing\r\n"));
+    for (const invalid of ["OK", "ab|Err - no history", fullNoise.slice(0, -4),
+      noisePage(1704067200, 1, [1, 2], 30)]) {
+      const result = render(invalid);
+      assert.strictEqual(result.status, 2, invalid);
+      assert.strictEqual(result.stdout, "", invalid);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 process.stdout.write(`1..${passed}\n`);
