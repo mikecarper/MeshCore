@@ -59,7 +59,9 @@ class RemoteCliCommandIdentityTest(unittest.TestCase):
             (work / "normalization.inc").write_text(generated, encoding="utf-8")
             (work / "acl_delete.inc").write_text(acl[delete_start:delete_end], encoding="utf-8")
             (work / "production.inc").write_text("\n".join(
-                (packet_methods, receive, dispatch, completion, serial_reply, clear)), encoding="utf-8")
+                (packet_methods, extract_braced(source, "static bool isTelemetryCliReader("),
+                 extract_braced(source, "bool MyMesh::deferAdminQuery("),
+                 receive, dispatch, completion, serial_reply, clear)), encoding="utf-8")
             binary = work / "cli-identity.exe"
             sanitizer = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                          "-fno-pie", "-no-pie"] if sys.platform.startswith("linux") else []

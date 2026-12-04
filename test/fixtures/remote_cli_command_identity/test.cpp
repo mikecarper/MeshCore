@@ -8,6 +8,7 @@
 #include <helpers/DeferredCliCommand.h>
 #include <helpers/RemoteCliReplyCache.h>
 #include <helpers/RemoteCliRequest.h>
+#include <helpers/ReadOnlyTelemetryQuery.h>
 #include <helpers/ReplayResetCommand.h>
 #include <helpers/TempRadioReplyBarrier.h>
 #include <helpers/HostCliBridge.h>
@@ -27,9 +28,12 @@
 #define TXT_ACK_DELAY 1
 #define PERM_ACL_ROLE_MASK 7
 #define PERM_ACL_GUEST 0
+#define PERM_ACL_READ_ONLY 1
+#define PERM_ACL_READ_WRITE 2
 #define PERM_ACL_ADMIN 3
 
 namespace mesh {
+void Packet::calculatePacketHash(uint8_t* out) const { memset(out, 0x42, MAX_HASH_SIZE); }
 struct Utils {
   template <typename... Args>
   static void sha256(uint8_t* dest, size_t size, Args...) { memset(dest, 0, size); }
@@ -106,6 +110,12 @@ public:
   int matching_peer_indexes[3] = {0, 1, 2};
   uint8_t reply_data[MAX_PACKET_PAYLOAD + 1] = {};
   Clock clock;
+  struct Tables { unsigned clears = 0; void clear(const mesh::Packet*) { ++clears; } } tables;
+  Tables* getTables() { return &tables; }
+  bool have_deferred_admin_request = false;
+  uint8_t deferred_admin_hash[MAX_HASH_SIZE]{};
+  bool silentAdminTextIngress(const mesh::Packet& p) const { return p.radio_profile == 1; }
+  bool deferAdminQuery(const mesh::Packet&, const char*);
   int executions = 0, acknowledgements = 0;
   bool fail_command = false;
   bool host_cli_waiting = false;
@@ -205,7 +215,7 @@ public:
   void processDeferredCliCommand();
 
   void receive(const char* text, uint32_t timestamp, uint32_t logical_id = 99,
-               int sender = 0, bool process = true) {
+               int sender = 0, bool process = true, uint8_t profile = 0) {
     uint8_t wire[MAX_PACKET_PAYLOAD + 1] = {};
     uint8_t secret[PUB_KEY_SIZE] = {};
     memcpy(secret, acl.clients[sender].id.pub_key, sizeof(secret));
@@ -217,6 +227,7 @@ public:
     assert(size != 0);
     mesh::Packet packet;
     packet.header = ROUTE_TYPE_DIRECT;
+    packet.radio_profile = profile;
     packet.radio_generation = 1;
     onPeerDataRecv(&packet, PAYLOAD_TYPE_TXT_MSG, sender, secret, wire, size);
     if (process) processDeferredCliCommand();
@@ -346,6 +357,16 @@ static void morseRemoteDispatchCases() {
 }
 
 int main() {
+  for (bool drain_first : {false, true}) {
+    MyMesh value;
+    value.receive("qQ|get radio", 101, 99, 0, drain_first, 1);
+    assert(value.tables.clears == 1 && value.acl.clients[0].last_timestamp == 0);
+    assert(!value.deferred_cli_command.pending && value.replies.empty() && value.executions == 0);
+    value.receive("qQ|get radio", 101, 99);
+    assert(value.executions == 1 && value.replies.size() == 1);
+    value.receive("start ota", 102, 100, 0, true, 1);
+    assert(value.executions == 2 && value.tables.clears == 1);
+  }
   morseRemoteDispatchCases();
 #if MESH_ENABLE_HOST_CLI
   hostIdentityLifecycle();
