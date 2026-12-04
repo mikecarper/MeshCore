@@ -22,6 +22,8 @@ class TraceProfileTimingTests(unittest.TestCase):
         mesh = (ROOT / "src/Mesh.cpp").read_text()
         driver = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
         methods = "namespace mesh {\n"
+        methods += re.search(r"^static constexpr int PRIMARY_RADIO_PACKET_RESERVE = \d+;",
+                             dispatcher, re.MULTILINE).group() + "\n"
         for signature in (
             "Packet* Dispatcher::obtainNewPacket(",
             "void Dispatcher::retireUnusedCADWait(",

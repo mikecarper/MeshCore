@@ -1419,7 +1419,6 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
 
       uint8_t* macAndData = &pkt->payload[i];   // MAC + encrypted data 
       if (!_tables->wasSeen(pkt)) {
-        _tables->markSeen(pkt);
         if (self_id.isHashMatch(&dest_hash)) {
           Identity sender(sender_pub_key);
 
@@ -1430,10 +1429,14 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           uint8_t data[MAX_PACKET_PAYLOAD];
           int len = Utils::MACThenDecrypt(secret, data, macAndData, pkt->payload_len - i);
           if (len > 0) {  // success!
+            if (deferLocalAnonRequest(*pkt, data, len)) return ACTION_RELEASE;
+            _tables->markSeen(pkt);
             onAnonDataRecv(pkt, secret, sender, data, len);
             pkt->markDoNotRetransmit();
+            return routeRecvPacket(pkt);
           }
         }
+        _tables->markSeen(pkt);
         action = routeRecvPacket(pkt);
       }
       break;

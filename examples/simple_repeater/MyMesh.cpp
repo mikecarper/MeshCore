@@ -2841,7 +2841,59 @@ void MyMesh::expireRecentRepeatersIfDue() {
   next_recent_repeater_sweep = futureMillis(RECENT_REPEATER_SWEEP_INTERVAL_MILLIS);
 }
 
+bool MyMesh::isolatedRxOnlyIngress(const mesh::Packet& packet) const {
+  if (packet.radio_profile != 1 || packet.radio_local) return false;
+  const auto* profiles = _radio->profiles();
+  return profiles && profiles->secondary.mode == mesh::RadioProfileMode::Rx
+      && profiles->transmitMask(1) == 0;
+}
+
+bool MyMesh::silentAdminTextIngress(const mesh::Packet& packet) const {
+  if (region_load_active || packet.radio_local || packet.radio_profile != 1 || !packet.isRouteDirect()) return false;
+  const auto* profiles = _radio->profiles();
+  return profiles && profiles->adminReplyTxPolicy(1, false) == mesh::RADIO_TX_OFF;
+}
+
+bool MyMesh::deferAdminQuery(const mesh::Packet& packet, const char* command) {
+  if (!silentAdminTextIngress(packet)) return false;
+  while (*command == ' ') ++command;
+  if (strlen(command) > 4 && command[2] == '|') command += 3;
+  size_t length = strlen(command);
+  while (length && strchr(" \t\r\n", command[length - 1])) --length;
+  // Only defer known read-only queries. Other commands (including start ota)
+  // can have useful effects even when their acknowledgement is disabled.
+  if (!((length == 3 && memcmp(command, "ver", 3) == 0)
+      || (length == 8 && memcmp(command, "get name", 8) == 0)
+      || (length == 9 && memcmp(command, "get radio", 9) == 0))) return false;
+  // Mesh marked the authenticated packet seen before calling onPeerDataRecv.
+  // Leave an identical copy heard on Radio1 eligible for its normal processing.
+  getTables()->clear(&packet);
+  packet.calculatePacketHash(deferred_admin_hash);
+  have_deferred_admin_request = true;
+  return true;
+}
+
+bool MyMesh::deferLocalAnonRequest(const mesh::Packet& packet, const uint8_t* data, size_t len) {
+  // Repeater logins contain a timestamp followed by an optional password.
+  // Leave the replay floor and global seen table untouched when this copy
+  // cannot be answered. The normal login handler owns the first usable copy.
+  if (len < 4 || len >= MAX_PACKET_PAYLOAD || (len > 4 && data[4] != 0 && data[4] < ' ')
+      || !isolatedRxOnlyIngress(packet)) return false;
+  packet.calculatePacketHash(deferred_admin_hash);
+  have_deferred_admin_request = true;
+  return true;
+}
+
 mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
+  // Skip repeat decryptions on a profile that cannot answer this request.
+  // Always recheck its current policy in case the operator enabled replies.
+  if (have_deferred_admin_request && pkt->payload_len <= MAX_PACKET_PAYLOAD
+      && ((pkt->getPayloadType() == PAYLOAD_TYPE_ANON_REQ && isolatedRxOnlyIngress(*pkt))
+          || (pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG && silentAdminTextIngress(*pkt)))) {
+    uint8_t hash[MAX_HASH_SIZE];
+    pkt->calculatePacketHash(hash);
+    if (memcmp(hash, deferred_admin_hash, sizeof(hash)) == 0) return ACTION_RELEASE;
+  }
   bool scope_changed = false;
   bool fast_track_scope_change = false;
   recv_pkt_regionless_scope_set = false;
@@ -3233,6 +3285,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
         MESH_DEBUG_PRINTLN("onPeerDataRecv: possible replay attack detected");
       } else {
         const bool repeated_timestamp = sender_timestamp == client->last_timestamp;
+        if (flags != TXT_TYPE_PLAIN && client->isAdmin() && deferAdminQuery(*packet, command)) return;
         // Recovery uses a one-time challenge, not its packet's future clock.
         // Never let a consumed/malformed/cached recovery packet re-poison the
         // sender's floor after their own entry was clamped. Normal admission
@@ -3320,8 +3373,9 @@ bool MyMesh::sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
 
   uint32_t timestamp = getRTCClock()->getCurrentTimeUnique();
   if (timestamp == sender_timestamp) {
-    // The two timestamps need to differ in the remote CLI view.
-    timestamp++;
+    // The app needs a different timestamp from its command. Reserve this
+    // value too, or the next identical CLI reply can have the same wire hash.
+    timestamp = getRTCClock()->getCurrentTimeUnique();
   }
   memcpy(reply_data, &timestamp, sizeof(timestamp));
   reply_data[4] = (TXT_TYPE_CLI_DATA << 2);

@@ -33,14 +33,22 @@ class ProtocolParserBoundsTests(unittest.TestCase):
         identity = (ROOT / "src/Identity.cpp").read_text()
         handlers = "\n".join(extract_braced(repeater, signature) for signature in (
             "static bool hasCompleteAnonReplyPath(",
+            "bool MyMesh::isolatedRxOnlyIngress(",
+            "bool MyMesh::deferLocalAnonRequest(",
             "uint8_t MyMesh::handleAnonRegionsReq(",
             "uint8_t MyMesh::handleAnonOwnerReq(",
             "uint8_t MyMesh::handleAnonClockReq(",
             "void MyMesh::onAnonDataRecv(",
         ))
+        core = (ROOT / "src/Mesh.cpp").read_text()
+        dispatch = extract_braced(core, "case PAYLOAD_TYPE_ANON_REQ: {")
+        handlers += "\n" + extract_braced(core, "static bool hasValidEncryptedPayloadLength(")
+        handlers += "\nint MyMesh::receiveAnon(mesh::Packet* pkt) { using namespace mesh; " \
+                    "int action = ACTION_RELEASE; switch (pkt->getPayloadType()) {\n" \
+                    + dispatch + "\n} return action; }\n"
         constructors = "namespace mesh {\n" + "\n".join(
             extract_braced(packet, signature) for signature in (
-                "Packet::Packet()", "bool Packet::isValidPathLen(",
+                "Packet::Packet()", "void Packet::calculatePacketHash(", "bool Packet::isValidPathLen(",
                 "size_t Packet::writePath("))
         constructors += "\n" + extract_braced(identity, "Identity::Identity()") + "\n}\n"
         constants = "\n".join(re.findall(

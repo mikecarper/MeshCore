@@ -310,6 +310,8 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
     , public WebConfigServer::Callbacks
 #endif
 {
+  bool have_deferred_admin_request = false;
+  uint8_t deferred_admin_hash[MAX_HASH_SIZE];
 #if MESH_ENABLE_FLOOD_PROFILE_POLICY
   mesh::flood_profiles::DeferredFloods* deferred_floods_ = nullptr;
 #endif
@@ -1212,6 +1214,10 @@ protected:
   }
 
   bool allowPacketForward(const mesh::Packet* packet) override;
+  bool isolatedRxOnlyIngress(const mesh::Packet& packet) const;
+  bool silentAdminTextIngress(const mesh::Packet& packet) const;
+  bool deferAdminQuery(const mesh::Packet& packet, const char* command);
+  bool deferLocalAnonRequest(const mesh::Packet& packet, const uint8_t* data, size_t len) override;
 #if MESH_ENABLE_FLOOD_PROFILE_POLICY
   bool deferredFloodCandidate(const mesh::Packet* packet, uint8_t ingress, bool consume) override;
 #endif

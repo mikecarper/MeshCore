@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdint>
@@ -65,6 +66,7 @@ struct Manager {
     queued.push_back(packet); return true;
   }
   int getOutboundTotal() const { return int(queued.size()); }
+  int getFreeCount() const { return std::count(used.begin(), used.end(), false); }
   mesh::Packet* getOutboundByIdx(int index) const { return queued[index]; }
   void free(mesh::Packet* packet) {
     for (unsigned i = 0; i != used.size(); ++i) if (&packets[i] == packet) {

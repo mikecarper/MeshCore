@@ -4,6 +4,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <SHA256.h>
+#include <RadioProfiles.h>
 
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/ClientPathObservation.h>
@@ -56,6 +58,33 @@ struct MyMesh {
   uint8_t reply_path[MAX_PATH_SIZE];
   uint8_t reply_path_len = OUT_PATH_UNKNOWN;
   uint8_t reply_data[MAX_PACKET_PAYLOAD] = {};
+  struct Radio {
+    mesh::RadioProfiles config;
+    const mesh::RadioProfiles* profiles() const { return &config; }
+  } radio;
+  Radio* _radio = &radio;
+  bool have_deferred_admin_request = false;
+  uint8_t deferred_admin_hash[MAX_HASH_SIZE];
+  bool isolatedRxOnlyIngress(const mesh::Packet&) const;
+  bool deferLocalAnonRequest(const mesh::Packet&, const uint8_t*, size_t);
+  int receiveAnon(mesh::Packet*);
+  struct Seen {
+    bool recorded = false;
+    uint8_t hash[MAX_HASH_SIZE] = {};
+    bool wasSeen(const mesh::Packet* packet) const {
+      uint8_t next[MAX_HASH_SIZE];
+      packet->calculatePacketHash(next);
+      return recorded && !memcmp(next, hash, sizeof(hash));
+    }
+    void markSeen(const mesh::Packet* packet) { recorded = true; packet->calculatePacketHash(hash); }
+  } seen;
+  Seen* _tables = &seen;
+  struct Address {
+    bool isHashMatch(const uint8_t* hash) const { return *hash == 0x42; }
+    void calcSharedSecret(uint8_t*, const mesh::Identity&) {}
+  } self_id;
+  unsigned relayed = 0;
+  int routeRecvPacket(mesh::Packet* p) { relayed += !p->isMarkedDoNotRetransmit(); return 0; }
   mesh::Packet response;
   unsigned allocations = 0, direct_sends = 0, flood_sends = 0, logins = 0;
   uint32_t sent_delay = 0, login_timestamp = 0;
@@ -124,7 +153,52 @@ struct MyMesh {
   }
 };
 
+// This fixture controls the authentication result to isolate receive ordering.
+int mesh::Utils::MACThenDecrypt(const uint8_t*, uint8_t* dest, const uint8_t* in, int length) {
+  if (in[0] != 0x5a) return 0;
+  memcpy(dest, in + CIPHER_MAC_SIZE, length - CIPHER_MAC_SIZE);
+  return length - CIPHER_MAC_SIZE;
+}
+
 #include "production_handlers.inc"
+
+static void checkLoginIngressOrder() {
+  for (int route : {ROUTE_TYPE_DIRECT, ROUTE_TYPE_FLOOD}) {
+    mesh::Packet wire;
+    wire.header = (PAYLOAD_TYPE_ANON_REQ << PH_TYPE_SHIFT) | route;
+    wire.radio_local = false;
+    wire.payload_len = 1 + PUB_KEY_SIZE + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE;
+    memset(wire.payload, 0, wire.payload_len);
+    wire.payload[0] = 0x42;
+    wire.payload[1 + PUB_KEY_SIZE] = 0x5a;
+    for (bool secondary_first : {false, true}) for (bool empty_password : {false, true}) {
+      MyMesh repeater;
+      repeater.radio.config.secondary.mode = mesh::RadioProfileMode::Rx;
+      wire.payload[1 + PUB_KEY_SIZE + CIPHER_MAC_SIZE + 4] = empty_password ? 0 : 'p';
+      for (int profile : {int(secondary_first), int(secondary_first), int(!secondary_first), 0}) {
+        mesh::Packet packet = wire;
+        packet.radio_profile = profile;
+        unsigned previous = repeater.logins;
+        repeater.receiveAnon(&packet);
+        if (profile == 1) require(repeater.logins == previous, "isolated copy reached login handler");
+      }
+      require(repeater.logins == 1 && (repeater.direct_sends + repeater.flood_sends) == 1,
+              "both profile orders must produce one login and one reply");
+      require(repeater.relayed == 0, "a local login was relayed");
+    }
+    for (bool valid_mac : {false, true}) {
+      MyMesh repeater;
+      repeater.radio.config.secondary.mode = mesh::RadioProfileMode::Rx;
+      repeater.radio.config.cross = mesh::RadioCrossMode::On;
+      auto packet = wire;
+      packet.radio_profile = 1;
+      if (!valid_mac) packet.payload[1 + PUB_KEY_SIZE] ^= 1;
+      repeater.receiveAnon(&packet);
+      require(repeater.logins == unsigned(valid_mac) && repeater.relayed == unsigned(!valid_mac),
+              "eligible logins and nonlocal ciphertext must retain normal handling");
+    }
+  }
+}
 
 static bool expectedCompletePath(unsigned encoded, size_t length) {
   const unsigned hash_size = (encoded >> 6) + 1;
@@ -398,6 +472,7 @@ static void checkAdverts() {
 }
 
 int main() {
+  checkLoginIngressOrder();
   checkAdverts();
   checkAnonymousHandlers();
   checkAnonymousDispatch();

@@ -2025,7 +2025,12 @@ bool Dispatcher::queueTransmitCandidate(Packet* packet, uint8_t priority, uint32
   if ((packet->radio_profile == 1 || packet->radio_origin == 1)
       && _mgr->getFreeCount() < PRIMARY_RADIO_PACKET_RESERVE) {
     const auto* profiles = _radio->profiles();
-    if (profiles && !profiles->secondaryOnly()) return false;
+    if (profiles && !profiles->secondaryOnly()) {
+      // A command already accepted on Radio2 can need a reply on Radio1.
+      // Give that authenticated reply the same reserve as a primary command.
+      if (!(profiles->infrastructure_replies && packet->radio_reply && packet->radio_profile == 0))
+        return false;
+    }
   }
   packet->yielded_tx_budget = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
@@ -2090,7 +2095,18 @@ bool Dispatcher::queueOutboundPacket(Packet* packet, uint8_t priority, uint32_t 
   }
   packet->radio_generation = profiles->generation[packet->radio_profile];
   packet->radio_bound = true;
-  if (!queueTransmitCandidate(packet, priority, futureMillis(delay_millis))) return false;
+  const uint32_t scheduled_for = futureMillis(delay_millis);
+  if (!queueTransmitCandidate(packet, priority, scheduled_for)) {
+    // BOTH normally queues the ingress profile first. If Radio2 admission fails,
+    // keep the permitted primary reply even when only the reserve is available.
+    if (mask != 3 || origin != 1 || !profiles->infrastructure_replies || !packet->radio_reply)
+      return false;
+    onSendFail(packet);
+    packet->radio_profile = 0;
+    packet->radio_generation = profiles->generation[0];
+    if (!queueTransmitCandidate(packet, priority, scheduled_for)) return false;
+    mask = 1;
+  }
   if (packet->radio_profile != origin) onRadioProfileCopyQueued(packet, nullptr, priority);
   const uint8_t other = packet->radio_profile ^ 1;
   if (mask & (1U << other)) {

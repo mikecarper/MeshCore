@@ -422,6 +422,9 @@ including `off` and mixed permanent/temporary profiles. They still honor
 crossover packet filters. `radio` means the active primary profile,
 including `tempradio`; `radio2` also includes an active `tempradio2`.
 The primary reply requires an available MeshCore transmit profile.
+On repeaters, a login heard first on an isolated RX-only Radio2 can still
+succeed if the same packet also reaches Radio1. For a fresh login from a
+single-frequency Companion in this setup, use the repeater's Radio1 settings.
 For example, a repeater can retain its normal channel while allowing admin CLI
 responses on a temporary receive profile:
 

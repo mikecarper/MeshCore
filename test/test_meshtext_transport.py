@@ -154,6 +154,32 @@ int main() {
     f.tick();
     assert(f.radio.sends == 1 && f.radio.active == 0);
   }
+  for (auto mode : {RadioProfileMode::Rx, RadioProfileMode::RxTx}) {
+    Fixture f;
+    f.radio.p.secondary.params.protocol = RadioProfileProtocol::MeshCore;
+    f.radio.p.secondary.mode = mode;
+    f.radio.p.infrastructure_replies = true;
+    f.radio.p.reply_tx = RADIO_TX_BOTH;
+    // Simulate other traffic occupying buffers after a command was admitted.
+    std::vector<Packet*> held;
+    while (f.manager.getFreeCount() > 2) held.push_back(f.d.obtainNewPacket());
+    auto* reply = newPacket(f.d, RADIO_TX_AUTO);
+    reply->header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT);
+    reply->radio_profile = 1;
+    reply->radio_generation = f.radio.p.generation[1];
+    reply->radio_local = false;
+    reply->radio_reply = true;
+    assert(f.d.sendPacket(reply, 0));
+    assert(f.manager.getOutboundTotal() == 1);
+    const auto* queued = f.manager.getOutboundByIdx(0);
+    assert(queued == reply && queued->radio_profile == 0 && queued->radio_origin == 1);
+    f.tick();
+    assert(f.radio.sends == 1 && f.radio.active == 0);
+    f.radio.complete = true;
+    f.tick();
+    for (auto* p : held) f.d.releasePacket(p);
+    assert(f.d.mc_sent == 1 && f.manager.getFreeCount() == 8);
+  }
   {
     // An explicit secondary-only session can use its full packet pool.
     Fixture f;

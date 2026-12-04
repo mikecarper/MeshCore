@@ -571,6 +571,10 @@ protected:
   */
   virtual void onAnonDataRecv(Packet* packet, const uint8_t* secret, const Identity& sender, uint8_t* data, size_t len) { }
 
+  // Called only for a locally addressed, MAC-verified anonymous request.
+  // A role can leave this copy undelivered for a later eligible radio profile.
+  virtual bool deferLocalAnonRequest(const Packet& packet, const uint8_t* data, size_t len) { return false; }
+
   // Gives an application a chance to retain addressed text from a verified
   // sender that is not yet in the persistent peer table.
   virtual bool onAddressedTextPacket(Packet* packet, uint8_t src_hash,

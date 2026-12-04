@@ -38,13 +38,15 @@ struct Utils {
                      const uint8_t* = nullptr, size_t = 0) { memset(out, 0x11, size); }
 };
 @PACKET_METHODS@
+void Packet::calculatePacketHash(uint8_t* out) const { memset(out,0x42,MAX_HASH_SIZE); }
 }
 using namespace mesh;
 @CLIENT_INFO@;
 @GPIO_STATE@
 struct TransportKey {};
 struct Clock {
-  uint32_t getCurrentTimeUnique() { return 1000; }
+  uint32_t next_unique=1000;
+  uint32_t getCurrentTimeUnique() { return next_unique++; }
   uint32_t getCurrentTime() { return 1000; }
 };
 struct RNG { void random(uint8_t* out, size_t size) { memset(out, 0x42, size); } };
@@ -117,6 +119,12 @@ struct MyMesh {
     return &packet;
   }
   uint8_t getTransmitProfileMask(const mesh::Packet*) const;
+  struct Tables { unsigned clears=0; void clear(const mesh::Packet*) { ++clears; } } tables;
+  Tables* getTables() { return &tables; }
+  bool have_deferred_admin_request=false, region_load_active=false;
+  uint8_t deferred_admin_hash[MAX_HASH_SIZE]{};
+  bool silentAdminTextIngress(const mesh::Packet&) const;
+  bool deferAdminQuery(const mesh::Packet&,const char*);
   bool queue(mesh::Packet* p) {
     if (!p || !queue_ok) return false;
     sent.push_back({p->radio_reply,getTransmitProfileMask(p),
@@ -184,6 +192,47 @@ int main() {
   }
 #endif
 #if REPEATER_ROLE
+  {
+    MyMesh node;
+    mesh::Packet q;
+    q.header=(PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT) | ROUTE_TYPE_DIRECT;
+    q.radio_profile=1; q.radio_local=false;
+    node.radio.config.reply_tx=RADIO_TX_OFF;
+    for (const char* cmd : {"ver","zQ|ver"," 8X|get name\r\n","get radio"}) {
+      assert(node.deferAdminQuery(q,cmd));
+      assert(node.have_deferred_admin_request);
+      q.radio_profile=0;
+      assert(!node.deferAdminQuery(q,cmd));
+      q.radio_profile=1;
+    }
+    for (const char* cmd : {"start ota","qQ|set name y","backup prv.key x","get radio2",
+                            "ver\nstart ota","get password","zz|aa|ver"}) {
+      assert(!node.deferAdminQuery(q,cmd));
+    }
+    assert(node.tables.clears==4);
+    node.region_load_active=true;
+    assert(!node.deferAdminQuery(q,"ver"));
+    node.region_load_active=false;
+    node.radio.config.reply_tx=RADIO_TX_AUTO;
+    assert(!node.deferAdminQuery(q,"ver"));
+    node.radio.config.reply_tx=RADIO_TX_OFF;
+    q.header=(PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD;
+    assert(!node.deferAdminQuery(q,"ver"));
+  }
+  for (const char* second : {"OK", "12|OK", "13|OK"}) {
+    MyMesh node;
+    auto* client=&node.acl.clients[0];
+    const char* first = strchr(second,'|') ? "12|OK" : "OK";
+    assert(node.sendRemoteCliReply(client,client->shared_secret,1,1000,first,nullptr));
+    assert(node.sendRemoteCliReply(client,client->shared_secret,1,1002,second,nullptr));
+    const auto& one=node.sent[0].data;
+    const auto& two=node.sent[1].data;
+    uint32_t first_time, second_time;
+    memcpy(&first_time,one.data(),4);
+    memcpy(&second_time,two.data(),4);
+    assert(first_time!=1000 && second_time!=1002 && second_time>first_time);
+    assert(two.size()==5+strlen(second) && memcmp(two.data()+5,second,strlen(second))==0);
+  }
   for (const auto secondary : {mesh::RadioProfileMode::Off, mesh::RadioProfileMode::Rx,
                                mesh::RadioProfileMode::RxTx}) {
     MyMesh node;
@@ -321,6 +370,11 @@ class AdminCliReplyScopeTests(unittest.TestCase):
                 methods = methods.replace(class_name + "::", "MyMesh::")
                 if role == "repeater":
                     methods += "\n" + extract_braced(source, "bool MyMesh::sendRemoteCliReply(")
+                    for helper in ("silentAdminTextIngress", "deferAdminQuery"):
+                        methods += "\n" + extract_braced(source, "bool MyMesh::" + helper + "(")
+                    receive = extract_braced(source, "void MyMesh::onPeerDataRecv(")
+                    guard = "flags != TXT_TYPE_PLAIN && client->isAdmin() && deferAdminQuery(*packet, command)"
+                    self.assertLess(receive.index(guard), receive.index("client->last_timestamp = sender_timestamp"))
                 elif role == "room":
                     methods += "\n" + extract_braced(source, "bool MyMesh::pushRoomTextToClient(")
                 else:
