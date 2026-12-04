@@ -3497,6 +3497,62 @@ void MyMesh::begin(bool has_display, bool radio_available,
                    mesh::ui::StartupScreen* startup_screen) {
   _radio_available = radio_available;
   setRadioAvailable(radio_available);
+
+#ifdef DISPLAY_CLASS
+  if (startup_screen != nullptr) startup_screen->loadingIdentity();
+#endif
+  const bool identity_loaded = _store->loadMainIdentity(self_id);
+  const bool is_new_install = !identity_loaded
+      || mesh::hasReservedIdentityPrefix(self_id);
+  if (is_new_install && !_store->canCreateMainIdentity()
+#if defined(NRF52_PLATFORM)
+      && !_store->startVolatilePrimaryFS()
+#endif
+  ) {
+    MESH_DEBUG_PRINTLN(
+        "Identity unavailable from persistent storage; rebooting without replacement");
+    board.reboot();
+    return;
+  }
+
+  bool identity_ready = true;
+  if (is_new_install) {
+    {
+#ifdef DISPLAY_CLASS
+      if (startup_screen != nullptr) startup_screen->generatingKey();
+      mesh::ScopedIdentityGenerationProgress progress(
+          mesh::ui::StartupScreen::progress, startup_screen);
+#endif
+      identity_ready = mesh::generateUsableLocalIdentity(self_id, radio_new_identity);
+    }
+#ifdef DISPLAY_CLASS
+    // Generation has finished. Flash persistence must never retain its label
+    // or cooperative animation callback.
+    if (startup_screen != nullptr) {
+      if (identity_ready) startup_screen->savingIdentity();
+      else startup_screen->starting();
+    }
+#endif
+#if defined(NRF52_PLATFORM)
+    if (identity_ready) identity_ready = _store->saveMainIdentityAtBoot(self_id);
+#else
+    if (identity_ready) identity_ready = _store->saveMainIdentity(self_id);
+#endif
+  }
+#ifdef DISPLAY_CLASS
+  if (startup_screen != nullptr) startup_screen->starting();
+#endif
+
+#if defined(ESP32_PLATFORM)
+  mesh::discardESP32TrueRandom();
+#endif
+  if (!identity_ready) {
+    MESH_DEBUG_PRINTLN("Identity generation/save failed; rebooting");
+    board.reboot();
+    return;
+  }
+  // Storage consumers must bind to the selected filesystem after identity
+  // recovery, and their allocations must leave room for the recovery store.
   initializeContactStorage();
   initializeOfflineQueue();
 #if defined(ESP32_PLATFORM) && defined(BOARD_HAS_PSRAM)
@@ -3530,52 +3586,6 @@ void MyMesh::begin(bool has_display, bool radio_available,
   mesh::ota::beginCompanionOtaConfig(_store->getPrimaryFS());
   mesh::ota::ota_set_context_config_loader(mesh::ota::loadCompanionOtaConfig);
 #endif
-
-#ifdef DISPLAY_CLASS
-  if (startup_screen != nullptr) startup_screen->loadingIdentity();
-#endif
-  const bool identity_loaded = _store->loadMainIdentity(self_id);
-  const bool is_new_install = !identity_loaded
-      || mesh::hasReservedIdentityPrefix(self_id);
-  if (is_new_install && !_store->canCreateMainIdentity()) {
-    MESH_DEBUG_PRINTLN(
-        "Identity unavailable from persistent storage; rebooting without replacement");
-    board.reboot();
-    return;
-  }
-
-  bool identity_ready = true;
-  if (is_new_install) {
-    {
-#ifdef DISPLAY_CLASS
-      if (startup_screen != nullptr) startup_screen->generatingKey();
-      mesh::ScopedIdentityGenerationProgress progress(
-          mesh::ui::StartupScreen::progress, startup_screen);
-#endif
-      identity_ready = mesh::generateUsableLocalIdentity(self_id, radio_new_identity);
-    }
-#ifdef DISPLAY_CLASS
-    // Generation has finished. Flash persistence must never retain its label
-    // or cooperative animation callback.
-    if (startup_screen != nullptr) {
-      if (identity_ready) startup_screen->savingIdentity();
-      else startup_screen->starting();
-    }
-#endif
-    if (identity_ready) identity_ready = _store->saveMainIdentity(self_id);
-  }
-#ifdef DISPLAY_CLASS
-  if (startup_screen != nullptr) startup_screen->starting();
-#endif
-
-#if defined(ESP32_PLATFORM)
-  mesh::discardESP32TrueRandom();
-#endif
-  if (!identity_ready) {
-    MESH_DEBUG_PRINTLN("Identity generation/save failed; rebooting");
-    board.reboot();
-    return;
-  }
 #if defined(ENABLE_OTA)
   mesh::ota::ota_refresh_seeder_identity(self_id.pub_key);
 #endif

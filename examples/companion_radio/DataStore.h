@@ -232,6 +232,8 @@ public:
 #endif
 #if defined(NRF52_PLATFORM)
   void useVolatilePrimaryFS(FILESYSTEM& fs);
+  bool startVolatilePrimaryFS();
+  bool saveMainIdentityAtBoot(const mesh::LocalIdentity& identity);
   bool isVolatilePrimaryFS() const { return _volatile_primary_fs; }
   // Meshtext settings belong to the primary store, alongside the identity.
   // An absent record is size zero; unreadable or volatile storage is failure.

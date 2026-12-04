@@ -224,7 +224,9 @@ class OtaIdentityPolicyTest(unittest.TestCase):
         companion = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
         begin = extract_braced(companion, "void MyMesh::begin(")
         startup = begin[begin.index("const bool identity_loaded"):
-                        begin.index("// if name is provided")]
+                        begin.index("// Storage consumers")]
+        refresh = "#if defined(ENABLE_OTA)\n  mesh::ota::ota_refresh_seeder_identity"
+        startup += begin[begin.index(refresh):begin.index("// if name is provided")]
         self.assertLess(begin.index("BaseChatMesh::begin()"),
                         begin.index("ota_refresh_seeder_identity(self_id.pub_key)"))
         imported = companion[companion.index("cmd_frame[0] == CMD_IMPORT_PRIVATE_KEY"):]

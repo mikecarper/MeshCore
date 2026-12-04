@@ -42,6 +42,8 @@ class Nrf52ExtraFsContractTest(unittest.TestCase):
         store = function_body(STORE.read_text(encoding="utf-8"), "void DataStore::begin()")
         start = store.index("#if defined(NRF52_PLATFORM) && defined(QSPIFLASH)")
         recovery = store[start:store.index("#endif", start) + len("#endif")]
+        preserve_start = store.rindex("if (identity_state == IdentityLoadResult::Unreadable)")
+        preserve = function_body(store[preserve_start:], "if (identity_state == IdentityLoadResult::Unreadable)")
         source_text = STORE.read_text(encoding="utf-8")
         load = function_body(source_text, "bool DataStore::loadMainIdentity(")
         save = function_body(source_text, "bool DataStore::saveMainIdentity(")
@@ -53,11 +55,22 @@ class Nrf52ExtraFsContractTest(unittest.TestCase):
 #define MESH_DEBUG_PRINTLN(...) ((void)0)
 enum class IdentityLoadResult { Missing, Loaded, Unreadable };
 namespace mesh { struct LocalIdentity { unsigned key = 0; }; }
-struct InternalFlash { unsigned saved_key = 0; bool readable = true; };
+struct InternalFlash {
+    unsigned saved_key = 0, preserved_key = 0;
+    bool readable = true, rename_works = true;
+    bool rename(const char* from, const char* to) {
+        assert(std::strcmp(from, "/_main.id") == 0 && std::strcmp(to, "/_main.unreadable") == 0);
+        if (rename_works) {
+            preserved_key = saved_key;
+            saved_key = 0;
+        }
+        return false; // Read-back has to confirm the result even on an error.
+    }
+};
 bool contactPathPresence(InternalFlash* fs, const char* path, bool& present) {
-    assert(std::strcmp(path, "/_main.id") == 0);
     if (!fs->readable) return false;
-    present = fs->saved_key != 0;
+    if (std::strcmp(path, "/_main.id") == 0) present = fs->saved_key != 0;
+    else { assert(std::strcmp(path, "/_main.unreadable") == 0); present = fs->preserved_key != 0; }
     return true;
 }
 struct TestStore {
@@ -86,6 +99,12 @@ struct TestStore {
         mesh::LocalIdentity identity_probe;
         @RECOVERY@
     }
+    void disableSecondaryFS(bool unknown) {
+        _fsExtra = nullptr;
+        _secondary_authority_unknown = unknown;
+        _identity_creation_blocked = true;
+    }
+    void preserveUnreadableIdentity() { @PRESERVE@ }
     bool loadMainIdentity(mesh::LocalIdentity& identity) { @LOAD@ }
     bool saveMainIdentity(const mesh::LocalIdentity& identity) { @SAVE@ }
 };
@@ -110,11 +129,25 @@ int main() {
     assert(flash.saved_key == 42);
 
     InternalFlash blank, external;
+    external.saved_key = 7;
     TestStore mounted{&blank, &external};
     mounted.checkRecovery();
-    assert(!mounted.saveMainIdentity({9}));
+    assert(!mounted._fsExtra && mounted._secondary_authority_unknown);
+    assert(mounted.saveMainIdentity({9}) && blank.saved_key == 9 && external.saved_key == 7);
+
+    InternalFlash damaged{31};
+    TestStore preserve{&damaged};
+    damaged.rename_works = false;
+    preserve.preserveUnreadableIdentity();
+    assert(preserve._identity_creation_blocked && damaged.saved_key == 31);
+    damaged.rename_works = true;
+    preserve.preserveUnreadableIdentity();
+    assert(!preserve._identity_creation_blocked && damaged.preserved_key == 31);
+    assert(preserve.saveMainIdentity({32}));
+    preserve.preserveUnreadableIdentity();
+    assert(preserve._identity_creation_blocked && damaged.saved_key == 32 && damaged.preserved_key == 31);
 }
-'''.replace("@RECOVERY@", recovery).replace("@LOAD@", load).replace("@SAVE@", save)
+'''.replace("@RECOVERY@", recovery).replace("@PRESERVE@", preserve).replace("@LOAD@", load).replace("@SAVE@", save)
         with tempfile.TemporaryDirectory(prefix="mesh-qspi-startup-") as directory:
             source, binary = Path(directory) / "test.cpp", Path(directory) / "test"
             source.write_text(harness, encoding="ascii")
@@ -905,11 +938,11 @@ int main() {
         remove_at = primary_helper.index("_fsExtra->remove(path)")
         self.assertLess(conflict_at, missing_copy_at)
         self.assertLess(missing_copy_at, remove_at)
-        conflict_branch = primary_helper[
-            conflict_at:missing_copy_at
-        ]
+        conflict_branch = primary_helper[conflict_at:primary_helper.index("} else {", conflict_at)]
         self.assertIn("continue;", conflict_branch)
         self.assertNotIn("success = false", conflict_branch)
+        validate_at = primary_helper.index('secondary_identity.loadResult("_main", identity)')
+        self.assertLess(validate_at, missing_copy_at)
         missing_copy_branch = primary_helper[
             missing_copy_at:remove_at
         ]
@@ -1010,8 +1043,9 @@ int main() {
         self.assertIn("return;", unmounted_branch)
         self.assertGreaterEqual(primary_failure_branch.count("delay(3000);"), 2)
         self.assertIn("_fs->format()", primary_failure_branch)
-        self.assertIn("createRamFallbackFileSystem()", primary_failure_branch)
-        self.assertIn("useVolatilePrimaryFS", primary_failure_branch)
+        self.assertIn("startVolatilePrimaryFS()", primary_failure_branch)
+        self.assertIn("_fs->rename(primary_path, preserved_path)", primary_failure_branch)
+        self.assertEqual(primary_failure_branch.count("_fs->format()"), 1)
         self.assertNotIn("recoverPrimaryFilesystem", store_begin)
         self.assertIn("IdentityLoadResult::Unreadable", store_begin)
         secondary_failure = store_begin.index(
@@ -1094,6 +1128,7 @@ int main() {
         self.assertLess(creation_gate, generate_at)
         self.assertLess(generate_at, save_at)
         blocked_branch = begin[creation_gate:generate_at]
+        self.assertIn("&& !_store->startVolatilePrimaryFS()", blocked_branch)
         self.assertIn("board.reboot();", blocked_branch)
         self.assertIn("return;", blocked_branch)
 

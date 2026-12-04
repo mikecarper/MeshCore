@@ -49,9 +49,10 @@ struct Board {
   void reboot() { ++reboots; }
 } board;
 struct Store {
-  bool loaded = true, allowed = true, save_ok = true;
+  bool loaded = true, _identity_creation_blocked = false, save_ok = true;
 #if defined(NRF52_PLATFORM)
-  bool volatile_fs = false;
+  bool volatile_fs = false, ram_available = true, ram_save_ok = true;
+  unsigned ram_starts = 0;
 #endif
   unsigned saves = 0;
   uint8_t prefix = 0x5a;
@@ -60,15 +61,35 @@ struct Store {
     identity.pub_key[0] = prefix;
     return loaded;
   }
-  bool canCreateMainIdentity() const { return allowed; }
+  bool canCreateMainIdentity() const { return !_identity_creation_blocked; }
   void* getPrimaryFS() const { return nullptr; }
 #if defined(NRF52_PLATFORM)
   bool isVolatilePrimaryFS() const { return volatile_fs; }
+  bool startVolatilePrimaryFS() {
+    if (volatile_fs) return true;
+    ++ram_starts;
+    if (!ram_available) return false;
+    _identity_creation_blocked = false;
+    volatile_fs = true;
+    return true;
+  }
+  bool saveMainIdentityAtBoot(const mesh::LocalIdentity& identity) {
+    struct {
+      Store& owner;
+      bool saveWithRetry(const char*, const mesh::LocalIdentity& id) {
+        return owner.saveMainIdentity(id);
+      }
+    } identity_store{*this};
+    @BOOT_SAVE@
+  }
 #endif
   bool saveMainIdentity(const mesh::LocalIdentity&) {
     assert(screen.status == "Saving identity");
     assert(mesh::identityGenerationProgress().callback == nullptr);
     ++saves;
+#if defined(NRF52_PLATFORM)
+    if (volatile_fs) return ram_save_ok;
+#endif
     return save_ok;
   }
 } store;
@@ -100,7 +121,7 @@ static void reset() {
 }
 int main() {
   reset();
-  store.allowed = false; // A valid saved identity never needs creation permission.
+  store._identity_creation_blocked = true; // A valid key does not need creation permission.
   bootIdentity();
   assert(generated == 0 && store.saves == 0 && board.reboots == 0);
   assert(self_id.pub_key[0] == 0x5a);
@@ -128,8 +149,19 @@ int main() {
 
   reset();
   store.loaded = false;
-  store.allowed = false; // Unreadable identity: fail closed, do not replace it.
+  store._identity_creation_blocked = true;
   bootIdentity();
+#if defined(NRF52_PLATFORM)
+  assert(generated == 1 && store.saves == 1 && store.ram_starts == 1 && board.reboots == 0);
+  assert(store.volatile_fs && display_loads == 1);
+  assert(self_id.pub_key[0] == 0x42 && !mesh::ui::displayPowerPrefs().first_install_boot);
+
+  reset();
+  store.loaded = false;
+  store._identity_creation_blocked = true;
+  store.ram_available = false;
+  bootIdentity();
+#endif
   assert(generated == 0 && store.saves == 0 && board.reboots == 1);
   assert((screen.phases == std::vector<std::string>{"Loading identity"}));
   assert(display_loads == 0 && !mesh::ui::displayPowerPrefs().first_install_boot);
@@ -153,9 +185,22 @@ int main() {
   store.loaded = false;
   store.save_ok = false;
   bootIdentity();
+#if defined(NRF52_PLATFORM)
+  assert(generated == 1 && store.saves == 2 && store.ram_starts == 1 && board.reboots == 0);
+  assert(store.volatile_fs && display_loads == 1);
+  assert(self_id.pub_key[0] == 0x42 && !mesh::ui::displayPowerPrefs().first_install_boot);
+
+  reset();
+  store.loaded = false;
+  store.save_ok = store.ram_save_ok = false;
+  bootIdentity();
+  assert(generated == 1 && store.saves == 2 && store.ram_starts == 1 && board.reboots == 0);
+  assert(self_id.pub_key[0] == 0x42 && store.volatile_fs);
+#else
   assert(generated == 1 && store.saves == 1 && board.reboots == 1);
   assert(screen.status == "Starting...");
   assert(display_loads == 0 && !mesh::ui::displayPowerPrefs().first_install_boot);
+#endif
 
   reset();
   store.loaded = false;
@@ -174,8 +219,12 @@ class CompanionIdentityStartupTests(unittest.TestCase):
         source = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
         begin = source.index("void MyMesh::begin(")
         start = source.index("#ifdef DISPLAY_CLASS\n  if (startup_screen != nullptr) startup_screen->loadingIdentity();", begin)
-        end = source.index("#if defined(ENABLE_OTA)\n  mesh::ota::ota_refresh_seeder_identity", start)
+        end = source.index("  // Storage consumers", start)
         program = HARNESS.replace("@IDENTITY_BRANCH@", source[start:end])
+        store = (ROOT / "examples/companion_radio/DataStore.cpp").read_text()
+        save_start = store.index("{", store.index("bool DataStore::saveMainIdentityAtBoot")) + 1
+        save_end = store.index("\n}", save_start)
+        program = program.replace("@BOOT_SAVE@", store[save_start:save_end])
         display_start = source.index("  mesh::ui::loadDisplayPowerSettings(", end)
         display_end = source.index("\n#if COMPANION_FEATURE_NOTIFICATIONS", display_start)
         program = program.replace("@DISPLAY_STARTUP@", source[display_start:display_end])

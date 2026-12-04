@@ -201,9 +201,7 @@ void DataStore::begin() {
           "DataStore: primary metadata remains unreadable after delayed retries; reinitializing storage");
       primary_ready = _fs->format() && validateLfsFilesystem(_fs);
       if (!primary_ready) {
-        mesh::storage::RamFallbackFileSystem* ram_primary =
-            mesh::storage::createRamFallbackFileSystem();
-        if (ram_primary == nullptr) {
+        if (!startVolatilePrimaryFS()) {
           _primary_storage_unavailable = true;
           _identity_creation_blocked = true;
           _contact_load_incomplete = true;
@@ -211,9 +209,6 @@ void DataStore::begin() {
           _fsExtra = nullptr;
           return;
         }
-        MESH_DEBUG_PRINTLN(
-            "DataStore: verified primary erase/write failed; using volatile RAM filesystem");
-        useVolatilePrimaryFS(ram_primary->filesystem());
         primary_ready = true;
       } else {
         _identity_creation_blocked = false;
@@ -234,8 +229,8 @@ void DataStore::begin() {
   }
 
   // A mounted filesystem can still contain an unreadable identity record.
-  // Keep the normal bounded reads, then try three more times three seconds
-  // apart. Only after those fail may startup wipe the unusable primary store.
+  // Retry, then move just that file out of the way if both paths can be
+  // verified. Keep the rest of the primary filesystem available for startup.
   mesh::LocalIdentity identity_probe;
   IdentityLoadResult identity_state =
       identity_store.loadResult("_main", identity_probe);
@@ -247,42 +242,16 @@ void DataStore::begin() {
     }
   }
   if (identity_state == IdentityLoadResult::Unreadable) {
-    MESH_DEBUG_PRINTLN(
-        "DataStore: identity remains unreadable after delayed retries; reinitializing primary storage");
-    const bool primary_reinitialized = _fs->format()
-        && validateLfsFilesystem(_fs);
-    if (!primary_reinitialized) {
-      mesh::storage::RamFallbackFileSystem* ram_primary =
-          mesh::storage::createRamFallbackFileSystem();
-      if (ram_primary == nullptr) {
-        _primary_storage_unavailable = true;
-        _identity_creation_blocked = true;
-        _contact_load_incomplete = true;
-        _prefs_load_incomplete = true;
-        _fsExtra = nullptr;
-        return;
-      }
-      MESH_DEBUG_PRINTLN(
-          "DataStore: verified primary erase/write failed; using volatile RAM filesystem");
-      useVolatilePrimaryFS(ram_primary->filesystem());
-    } else {
-      _identity_creation_blocked = false;
-      _contact_load_incomplete = false;
-      _prefs_load_incomplete = false;
-#if defined(EXTRAFS) && !defined(QSPIFLASH)
-      if (_configuredFsExtra != nullptr) {
-        ResilientInternalExtraFS* extra =
-            static_cast<ResilientInternalExtraFS*>(_configuredFsExtra);
-        const bool scan = !extra->pageMapReady();
-        if (scan) extra->resetPageMapForDestructiveRecovery();
-        else extra->requirePageMapRewrite();
-        if (!reinitializeInternalExtraFS(scan)) {
-          // The primary identity is now a fresh authoritative install. An
-          // unusable old secondary must not block that new identity.
-          disableSecondaryFS(false);
-        }
-      }
-#endif
+    const char* primary_path = "/_main.id";
+    const char* preserved_path = "/_main.unreadable";
+    bool primary_present = false, preserved_present = false;
+    _identity_creation_blocked = true;
+    if (contactPathPresence(_fs, primary_path, primary_present) && primary_present &&
+        contactPathPresence(_fs, preserved_path, preserved_present) && !preserved_present) {
+      _fs->rename(primary_path, preserved_path);
+      _identity_creation_blocked =
+          !contactPathPresence(_fs, primary_path, primary_present) || primary_present ||
+          !contactPathPresence(_fs, preserved_path, preserved_present) || !preserved_present;
     }
   }
 #if defined(EXTRAFS) && !defined(QSPIFLASH)
@@ -306,11 +275,12 @@ void DataStore::begin() {
   }
   #endif
 #if defined(NRF52_PLATFORM) && defined(QSPIFLASH)
-  // The internal store owns the active identity. If QSPI is quarantined and
-  // the internal identity is proven absent, provision it in internal flash.
-  // A legacy identity on QSPI can still be recovered separately.
-  if (_fsExtra == nullptr && _secondary_authority_unknown && _identity_creation_blocked &&
+  // A QSPI filesystem can mount successfully and still fail to transfer its
+  // legacy identity. Once the primary is proven empty, boot can provision an
+  // internal identity while the external records remain quarantined.
+  if (_identity_creation_blocked &&
       identity_store.loadResult("_main", identity_probe) == IdentityLoadResult::Missing) {
+    disableSecondaryFS(true);
     _identity_creation_blocked = false;
     MESH_DEBUG_PRINTLN("DataStore: external storage unavailable; provisioning identity in internal flash");
   }
@@ -599,6 +569,26 @@ void DataStore::useVolatilePrimaryFS(FILESYSTEM& fs) {
   _contact_load_incomplete = false;
   _channel_load_incomplete = false;
   _prefs_load_incomplete = false;
+}
+
+bool DataStore::startVolatilePrimaryFS() {
+  if (_volatile_primary_fs) return true;
+  auto* ram = mesh::storage::createRamFallbackFileSystem();
+  if (ram == nullptr) return false;
+  useVolatilePrimaryFS(ram->filesystem());
+  MESH_DEBUG_PRINTLN("DataStore: using volatile RAM filesystem");
+  return true;
+}
+
+bool DataStore::saveMainIdentityAtBoot(const mesh::LocalIdentity& identity) {
+  if (!_identity_creation_blocked && identity_store.saveWithRetry("_main", identity)) return true;
+  if (!startVolatilePrimaryFS()) return false;
+  // The caller already owns the generated identity in RAM. A failed write
+  // to the emergency filesystem must not discard that usable session key.
+  if (!identity_store.saveWithRetry("_main", identity)) {
+    MESH_DEBUG_PRINTLN("DataStore: retaining startup identity in memory for this session");
+  }
+  return true;
 }
 
 bool DataStore::loadMeshtextSettings(uint8_t image[40], size_t& size) {
@@ -3934,6 +3924,17 @@ bool DataStore::migrateToSecondaryFS() {
           continue;
         }
       } else {
+#if defined(NRF52_PLATFORM) && defined(QSPIFLASH)
+        if (is_identity) {
+          IdentityStore secondary_identity(*_fsExtra, "");
+          mesh::LocalIdentity identity;
+          if (secondary_identity.loadResult("_main", identity) != IdentityLoadResult::Loaded) {
+            _identity_creation_blocked = true;
+            success = false;
+            continue;
+          }
+        }
+#endif
         // The required source can disappear between its discovery probe and
         // copy()'s own stat. Only a verified destination proves recovery.
         bool recovered_primary = copy(_fsExtra, _fs, path, false);
