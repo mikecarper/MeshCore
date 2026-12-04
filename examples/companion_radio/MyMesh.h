@@ -1193,6 +1193,10 @@ private:
   void initializeOfflineQueue();
   int offline_queue_len;
   int offline_queue_head;
+  uint32_t cli_inbox_notice_routes = 0;
+  uint32_t cli_inbox_notice_at = 0;
+  void serviceCliInboxNotice();
+  bool hasUnreadCliReply();
 #if COMPANION_FEATURE_CHANNEL_TEXT_DEDUP
   mesh::RecentChannelText<MAX_GROUP_CHANNELS, COMPANION_RTC_TEXT_HISTORY_SLOTS> recent_channel_text;
   bool channel_text_dedup_loaded = false;

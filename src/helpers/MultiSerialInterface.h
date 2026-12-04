@@ -334,6 +334,19 @@ public:
     _lockedReplyInterface = nullptr;
   }
 
+  uint32_t writeInboxNotice(uint32_t routes) override {
+    static_assert(MAX_INTERFACES <= 32, "inbox notice mask must cover each transport");
+    if (!_enabled) return routes;
+    uint32_t retry = 0;
+    for (int i = 0; i < MAX_INTERFACES; ++i) {
+      const uint32_t bit = uint32_t(1) << i;
+      auto* link = _interfaces[i].instance;
+      if ((routes & bit) && link && link->isEnabled() && link->isConnected()
+          && link->writeInboxNotice(1)) retry |= bit;
+    }
+    return retry;
+  }
+
   size_t writeFrame(const uint8_t src[], size_t len) override {
     // don't write when disabled or nothing provided
     if(!_enabled || src == nullptr || len == 0){

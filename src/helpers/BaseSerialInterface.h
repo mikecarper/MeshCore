@@ -53,6 +53,11 @@ public:
   virtual void lockReplyRoute() {}
   virtual void unlockReplyRoute() {}
   virtual size_t writeFrame(const uint8_t src[], size_t len) = 0;
+  // Return the transport bits whose inbox notification still needs delivery.
+  virtual uint32_t writeInboxNotice(uint32_t routes) {
+    const uint8_t notice = 0x83;
+    return (routes & 1U) && writeFrame(&notice, 1) != 1 ? 1U : 0U;
+  }
   virtual size_t checkRecvFrame(uint8_t dest[]) = 0;
   // Existing backends keep their original frame size. Larger-capacity callers
   // may opt into a narrowly supported USB receive extension without changing

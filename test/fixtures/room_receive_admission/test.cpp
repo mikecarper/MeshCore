@@ -131,6 +131,8 @@ struct MyMesh : BaseChatMesh {
 #include "frame.inc"
   Frame offline_queue[OFFLINE_QUEUE_SIZE] = {};
   int offline_queue_len = 0, offline_queue_head = 0;
+  uint32_t cli_inbox_notice_routes=0;
+  void serviceCliInboxNotice() { assert(false); } // This fixture receives ordinary or signed text.
   uint8_t out_frame[MAX_FRAME_SIZE + 1] = {};
   uint8_t app_target_ver = 3;
   UI ui, *_ui = &ui;

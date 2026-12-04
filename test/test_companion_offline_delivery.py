@@ -169,6 +169,22 @@ struct ShortReply : BaseSerialInterface {
   size_t checkRecvFrame(uint8_t*) override {return 0;}
 };
 int main() {
+  {
+    MultiSerialInterface manager;
+    ShortReply first, busy, disconnected;
+    assert(manager.addInterface(InterfaceType::USB,&first));
+    assert(manager.addInterface(InterfaceType::Bluetooth,&busy));
+    assert(manager.addInterface(InterfaceType::WiFi,&disconnected));
+    assert(manager.writeInboxNotice(UINT32_MAX)==UINT32_MAX && first.writes==0);
+    manager.enable();
+    busy.enable(); busy.accepted=0;
+    disconnected.connected=false;
+    uint32_t retry=manager.writeInboxNotice(UINT32_MAX);
+    assert(first.writes==1 && busy.writes==1 && disconnected.writes==0 && retry==2);
+    busy.accepted=1;
+    assert(manager.writeInboxNotice(retry)==0);
+    assert(first.writes==1 && busy.writes==2 && disconnected.writes==0);
+  }
 #if MESH_ENABLE_ONE_KEY_DM
   // An early app poll leaves the first DM queued and still serves unrelated
   // inbox traffic. A complete contact stream releases only the matching peer

@@ -75,9 +75,21 @@ struct ContactInfo { struct { uint8_t pub_key[32]{}; } id; char name[32] = "Alic
 struct ChannelDetails { char name[32]{}; mesh::GroupChannel channel; };
 struct Serial {
   bool connected = false;
+  bool accept_notice = true;
+  unsigned notices = 0;
   bool isConnected() const { return connected; }
   bool isReplyRouteAvailable(Serial*) { return true; }
-  void writeFrame(const uint8_t*, int) {}
+  size_t writeFrame(const uint8_t* data, size_t len) {
+    if (len == 1 && data[0] == PUSH_CODE_MSG_WAITING) {
+      ++notices;
+      if (!accept_notice) return 0;
+    }
+    return len;
+  }
+  uint32_t writeInboxNotice(uint32_t routes) {
+    const uint8_t notice=PUSH_CODE_MSG_WAITING;
+    return (routes & 1) && writeFrame(&notice,1)!=1 ? 1 : 0;
+  }
   void writeFrameToRoute(Serial*, const uint8_t*, int) {}
 };
 struct UI {
@@ -97,6 +109,12 @@ struct MyMesh {
   Serial* _serial = &serial;
   UI* _ui = &ui;
   int app_target_ver = 3, offline_queue_len = 0;
+  struct Frame { uint8_t len=0, buf[MAX_FRAME_SIZE]{}; } queued_frames[32];
+  Frame& offlineQueueFrameAt(int i) { assert(i < 32); return queued_frames[i]; }
+  uint32_t cli_inbox_notice_routes=0;
+  uint32_t cli_inbox_notice_at=0;
+  void serviceCliInboxNotice();
+  bool hasUnreadCliReply();
 #if COMPANION_FEATURE_CHANNEL_TEXT_DEDUP
   mesh::RecentChannelText<MAX_GROUP_CHANNELS> recent_channel_text;
   bool channel_text_dedup_loaded = true;
@@ -140,8 +158,13 @@ struct MyMesh {
   bool sendGroupMessage(uint32_t, mesh::GroupChannel& c, const char*, const char*, size_t) {
     ++meshcore_sends; sent_key = c.secret[0]; sent_radio = c.tx_radio; return transport_accept;
   }
-  bool millisHasNowPassed(unsigned long) const { return false; }
-  bool addToOfflineQueue(const uint8_t*, int) { if (accept) ++offline_queue_len; return accept; }
+  bool millisHasNowPassed(unsigned long deadline) const { return int32_t(test_millis-deadline)>=0; }
+  uint32_t futureMillis(uint32_t delay) const { return test_millis+delay; }
+  bool addToOfflineQueue(const uint8_t* data, int len) {
+    if (!accept) return false;
+    auto& frame=offlineQueueFrameAt(offline_queue_len++);
+    frame.len=len; memcpy(frame.buf,data,len); return true;
+  }
   void onUiContactMessage(const ContactInfo&, const char*) { ++contact_history; }
   void onUiChannelMessage(uint8_t slot, const char*) { assert(slot == 9 || slot == 10); ++channel_history; }
   int channel_sent_history = 0;
@@ -196,6 +219,33 @@ int main() {
   assert(m.contact_history == prior); // No private export retained locally.
   assert(m.queueMessage(from, TXT_TYPE_CLI_DATA, &packet, 101, nullptr, 0, "normal admin reply"));
   assert(m.contact_history == prior); // Admin replies are not chat history.
+  for (int version : {2,3}) {
+    MyMesh link;
+    link.app_target_ver=version;
+    link.serial.connected=true;
+    link.serial.accept_notice=false;
+    assert(link.queueMessage(from,TXT_TYPE_CLI_DATA,&packet,105,nullptr,0,"qQ|version"));
+    assert(link.offline_queue_len==1 && link.serial.notices==1);
+    link.serviceCliInboxNotice();
+    assert(link.serial.notices==1);
+    for (int retry=0; retry<4; ++retry) {
+      test_millis+=1000; link.serviceCliInboxNotice();
+    }
+    assert(link.serial.notices==5 && link.cli_inbox_notice_routes==1);
+    assert(link.queueMessage(from,TXT_TYPE_CLI_DATA,&packet,106,nullptr,0,"rA|name"));
+    assert(link.serial.notices==5);
+    test_millis+=1000;
+    link.serial.accept_notice=true;
+    link.serviceCliInboxNotice(); link.serviceCliInboxNotice();
+    assert(link.serial.notices==6 && link.offline_queue_len==2);
+    link.serial.connected=false;
+    assert(link.hasUnreadCliReply()); link.cli_inbox_notice_routes=UINT32_MAX;
+    link.serviceCliInboxNotice(); assert(link.serial.notices==6);
+    link.serial.connected=true; link.serviceCliInboxNotice();
+    assert(link.serial.notices==7);
+    link.offline_queue_len=0; assert(!link.hasUnreadCliReply()); link.serviceCliInboxNotice();
+    assert(link.serial.notices==7);
+  }
   uint8_t key[32] = {0x42};
   m.accept = false;
   assert(!m.queueChannelText(9, key, 1, 0, 101, "channel", false));
@@ -327,6 +377,8 @@ class CardputerDeliveryTests(unittest.TestCase):
         signatures = [
             "void MyMesh::onMessageRecv(",
             "bool MyMesh::queueMessage(",
+            "void MyMesh::serviceCliInboxNotice(",
+            "bool MyMesh::hasUnreadCliReply(",
             "bool MyMesh::queueChannelText(",
         ]
         if cardputer:

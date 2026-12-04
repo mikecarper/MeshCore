@@ -610,6 +610,26 @@ bool MyMesh::Frame::isChannelMsg() const {
                      buf[0] == RESP_CODE_CHANNEL_DATA_RECV);
 }
 
+void MyMesh::serviceCliInboxNotice() {
+  if (cli_inbox_notice_routes == 0) return;
+  if (!_serial->isConnected() || (cli_inbox_notice_at && !millisHasNowPassed(cli_inbox_notice_at))) return;
+  // The app may have drained the inbox while the transport was busy.
+  if (!offline_queue_len || (cli_inbox_notice_at && !hasUnreadCliReply())) cli_inbox_notice_routes = 0;
+  if (cli_inbox_notice_routes) cli_inbox_notice_routes = _serial->writeInboxNotice(cli_inbox_notice_routes);
+  cli_inbox_notice_at = cli_inbox_notice_routes ? futureMillis(1000) : 0;
+}
+
+bool MyMesh::hasUnreadCliReply() {
+  for (int i = 0; i < offline_queue_len; ++i) {
+    const Frame& frame = offlineQueueFrameAt(i);
+    if (!frame.len) continue;
+    const uint8_t type_offset = frame.buf[0] == RESP_CODE_CONTACT_MSG_RECV ? 8 : 11;
+    if ((frame.buf[0] == RESP_CODE_CONTACT_MSG_RECV || frame.buf[0] == RESP_CODE_CONTACT_MSG_RECV_V3)
+        && frame.len > type_offset && frame.buf[type_offset] == TXT_TYPE_CLI_DATA) return true;
+  }
+  return false;
+}
+
 int MyMesh::getOfflineQueueCapacity() const {
 #if defined(OTA_SHARED_COMPANION_QUEUE)
   return offline_queue.capacity();
@@ -1903,7 +1923,10 @@ bool MyMesh::queueMessage(const ContactInfo &from, uint8_t txt_type, mesh::Packe
   // an unretained post visible as delivered or notify the user about it.
   if (txt_type == TXT_TYPE_SIGNED_PLAIN && !queued) return false;
 
-  if (_serial->isConnected()) {
+  if (queued && txt_type == TXT_TYPE_CLI_DATA) {
+    cli_inbox_notice_routes = UINT32_MAX;
+    serviceCliInboxNotice();
+  } else if (_serial->isConnected()) {
     uint8_t frame[1];
     frame[0] = PUSH_CODE_MSG_WAITING; // send push 'tickle'
     _serial->writeFrame(frame, 1);
@@ -7694,6 +7717,8 @@ void MyMesh::handleCmdFrame(size_t len) {
     memcpy(&out_frame[i], _prefs.node_name, tlen);
     i += tlen;
     _serial->writeFrame(out_frame, i);
+    // A transport can accept a notice, then disconnect before the app reads it.
+    if (new_session && hasUnreadCliReply()) cli_inbox_notice_routes = UINT32_MAX;
 #if defined(BLE_PIN_CODE)
     if (new_session) scheduleCommonBlePinWarning(app_route);
 #endif
@@ -13391,6 +13416,7 @@ void MyMesh::loop() {
   serviceOneKeyContactSync();
 #endif
   if (!mesh::morseTimingActive(_radio)) {
+    serviceCliInboxNotice();
     servicePendingChannelNotices();
 #if defined(BLE_PIN_CODE)
     serviceCommonBlePinWarning();
@@ -13506,6 +13532,7 @@ uint32_t MyMesh::limitIdlePollMillis(uint32_t max_ms) const {
     if (wait_ms < max_ms) max_ms = wait_ms;
   };
   limit(dirty_contacts_expiry);
+  if (cli_inbox_notice_routes && _serial && _serial->isConnected()) limit(cli_inbox_notice_at);
   if (emergency_client_repeat_packet != nullptr) limit(emergency_client_repeat_send_at);
 #if COMPANION_FEATURE_TEMP_RADIO
   limit(_temp_radio_set_at);
