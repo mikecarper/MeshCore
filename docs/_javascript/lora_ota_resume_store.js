@@ -41,6 +41,14 @@
     return {source,target,kind,autoKey,planKey,signer,compression,packageHash,recordId:recordId.toLowerCase()};
   }
   async function digest(data){return hex(new Uint8Array(await webCrypto().subtle.digest('SHA-256',data)));}
+  function savedInplacePlan(plan){
+    if(plan==null)return null;
+    const fields=plan.storage==='internal'?['app','layoutCeiling','layoutFlags','memorySize']:
+      plan.storage==='qspi'?['app','layoutEnd','memorySize']:null;
+    if(!fields||!fields.every(name=>Number.isSafeInteger(plan[name])&&plan[name]>=0)||!plan.memorySize)
+      throw Error('Saved differential staging plan is invalid.');
+    return {storage:plan.storage,...Object.fromEntries(fields.map(name=>[name,plan[name]]))};
+  }
   async function pack(file,required){
     if(file==null){if(required)throw Error('Select the firmware file before saving the update.');return null;}
     if(typeof file.arrayBuffer!=='function'||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAX_SIZE||
@@ -72,12 +80,13 @@
   }
   async function save(value){
     const meta=metadata(value,true);
+    const inplacePlan=savedInplacePlan(value.inplacePlan);
     const [file,base,image]=await Promise.all([pack(value.file,true),pack(value.base,false),pack(value.image,false)]);
     const db=await open();
     try {await new Promise((resolve,reject)=>{
       const tx=db.transaction(STORE,'readwrite');
       const store=tx.objectStore(STORE);
-      store.put({version:1,...meta,file,base,image},KEY);
+      store.put({version:1,...meta,file,base,image,inplacePlan},KEY);
       store.put({version:1,...meta,fileName:file.name,baseName:base?.name??null,imageName:image?.name??null},META);
       tx.oncomplete=()=>resolve();tx.onerror=tx.onabort=()=>reject(Error('Could not save update recovery files in this browser.'));
     });}finally{db.close();}
@@ -101,7 +110,7 @@
     const meta=metadata(value);
     if(!matches(meta,expected))return null;
     const [file,base,image]=await Promise.all([unpack(value.file,true),unpack(value.base,false),unpack(value.image,false)]);
-    return {...meta,file,base,image};
+    return {...meta,file,base,image,inplacePlan:savedInplacePlan(value.inplacePlan)};
   }
   async function peek(){
     const db=await open();let value;

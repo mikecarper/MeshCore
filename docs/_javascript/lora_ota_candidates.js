@@ -176,7 +176,7 @@
     for (const hash of packages.keys()) if (!used.has(hash)) packages.delete(hash);
     return {route,steps:selected,nodes,warnings,packages,complete};
   }
-  async function checkStep(prepared, index, live) {
+  async function checkStep(prepared, index, live, expectedSigner) {
     const step = prepared?.steps?.[index];
     if (!step || !live || !validateCaps(live)) throw Error('Confirm the live target OTA, codec and storage capabilities before this step');
     const from = prepared.nodes.find(n=>n.id===step.from), to = prepared.nodes.find(n=>n.id===step.to);
@@ -185,12 +185,12 @@
         (live.imageHash && String(live.imageHash).toLowerCase() !== from.imageHash.toLowerCase()))
       throw Error('The live firmware no longer matches this planned step');
     if (await sha(step.package.blob) !== step.packageHash) throw Error('The planned package changed after preparation');
-    const info = await mota.parseMota(step.package.blob);
+    const info = await mota.parseMota(step.package.blob, {expectedSigner});
     if (!live.codecs.includes(info.codecId)) throw Error('The live target does not confirm this package codec');
     const dest = {targetId:live.targetId,hwId:live.hwId,version:live.version,baseHash:String(live.bodyHash).toLowerCase(),
       nrf:live.nrf,external:live.external,sd:live.sd,maxBlock:live.maxBlock,
       codecs:live.codecs.reduce((bits,v)=>bits | (1<<v),0)};
-    checks.validate(info,dest,false,{allowSameVersion:step.edge.allowSameVersion===true});
+    checks.validate(info,dest,!!expectedSigner,{allowSameVersion:step.edge.allowSameVersion===true});
     if (live.nrf && info.codecId === 2) {
       if (!step.edge.nrfGeometry || !step.edge.inplacePlan)
         throw Error('The prepared nRF52 storage geometry is missing');

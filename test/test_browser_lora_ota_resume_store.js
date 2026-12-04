@@ -31,10 +31,13 @@ const store=require('../docs/_javascript/lora_ota_resume_store.js');
 const source='a'.repeat(64),target='b'.repeat(64),other='c'.repeat(64),pkg='d'.repeat(64);
 const file=(name,content)=>new File([content],name,{type:'application/octet-stream'});
 test('saves and checks exact files, public identities and signing key',async()=>{
-  rows.clear();const expected=await store.save({source,target,file:file('goal.bin','abc'),base:file('base.bin','def'),image:file('out.bin','ghi'),signer:pkg,packageHash:pkg});
-  const peek=await store.peek();assert.equal(peek.fileName,'goal.bin');assert.equal(peek.baseName,'base.bin');assert.equal(peek.recordId,expected.recordId);
+  rows.clear();
+  const inplacePlan={storage:'internal',app:0x26000,layoutCeiling:0xd4000,layoutFlags:16,memorySize:2048};
+  const expected=await store.save({source,target,file:file('goal.mota','abc'),base:file('base.bin','def'),image:file('out.bin','ghi'),signer:pkg,packageHash:pkg,inplacePlan});
+  const peek=await store.peek();assert.equal(peek.fileName,'goal.mota');assert.equal(peek.baseName,'base.bin');assert.equal(peek.recordId,expected.recordId);
   const loaded=await store.load({source,target,recordId:expected.recordId,packageHash:pkg});
   assert.equal(await loaded.file.text(),'abc');assert.equal(await loaded.base.text(),'def');assert.equal(await loaded.image.text(),'ghi');assert.equal(loaded.signer,pkg);
+  assert.deepEqual(loaded.inplacePlan,inplacePlan);
   assert.equal(await store.load({source:other}),null);assert.equal(await store.load({target:other}),null);assert.equal(await store.load({packageHash:other}),null);
   assert.equal('password' in rows.get('latest'),false);
 });
@@ -73,6 +76,7 @@ test('preserves the exact compression choice and defaults old records to native'
   const rec=await store.save({source,target,file:file('goal.bin','abc'),compression:'zopfli'});
   assert.equal((await store.peek()).compression,'zopfli');assert.equal((await store.load(rec)).compression,'zopfli');
   await assert.rejects(store.save({source,target,file:file('x.bin','x'),compression:'unknown'}),/compression/);
-  const old=rows.get('latest');delete old.compression;rows.set('latest',old);
-  assert.equal((await store.load(rec)).compression,'native');await store.clear(rec);
+  const old=rows.get('latest');delete old.compression;delete old.inplacePlan;rows.set('latest',old);
+  const loaded=await store.load(rec);
+  assert.equal(loaded.compression,'native');assert.equal(loaded.inplacePlan,null);await store.clear(rec);
 });

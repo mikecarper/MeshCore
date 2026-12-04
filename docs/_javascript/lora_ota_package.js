@@ -125,6 +125,50 @@
     blob.set(image, payloadOffset); blob.set([118, 107, 52, 57, 54], total - 5);
     return blob;
   }
+  async function deriveSigningKey(passphrase) {
+    const encoder = new TextEncoder();
+    const password = encoder.encode(passphrase.normalize('NFC'));
+    if (!password.length || password.length > 4096) {
+      password.fill(0);
+      throw Error('Enter a signing passphrase of 1 to 4096 UTF-8 bytes.');
+    }
+    // Keep this domain and work factor stable so the same phrase recreates
+    // the OTA signer across browsers. The DFU tool uses a separate domain.
+    const salt = encoder.encode('MeshCore mOTA Ed25519 signing v1');
+    const algorithm = 'Ed25519';
+    let seed;
+    // RFC 8410 PKCS#8 wrapper for a 32-byte Ed25519 seed.
+    const pkcs8 = new Uint8Array(48);
+    pkcs8.set([0x30, 0x2e, 2, 1, 0, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 4, 0x22, 4, 0x20]);
+    try {
+      const subtle = cryptoApi();
+      const material = await subtle.importKey('raw', password, 'PBKDF2', false, ['deriveBits']);
+      password.fill(0);
+      seed = new Uint8Array(await subtle.deriveBits({name:'PBKDF2', salt, iterations:600000, hash:'SHA-256'}, material, 256));
+      pkcs8.set(seed, 16);
+      const temporary = await subtle.importKey('pkcs8', pkcs8, algorithm, true, ['sign']);
+      const {x} = await subtle.exportKey('jwk', temporary);
+      const publicKey = Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), char => char.charCodeAt(0));
+      if (publicKey.length !== 32) throw Error('Invalid Ed25519 key');
+      const privateKey = await subtle.importKey('pkcs8', pkcs8, algorithm, false, ['sign']);
+      return {privateKey, publicKey};
+    } catch (_) {
+      throw Error('This browser could not derive an Ed25519 signing key.');
+    } finally {
+      password.fill(0);
+      seed?.fill(0);
+      pkcs8.fill(0);
+    }
+  }
+  async function signMota(info, key) {
+    if (info.signed) throw Error('The mOTA package already has a signature.');
+    const signed = info.blob.slice();
+    signed[9] |= 2;
+    signed.set(key.publicKey, 105);
+    const signature = await cryptoApi().sign('Ed25519', key.privateKey, signed.subarray(8, 137));
+    signed.set(new Uint8Array(signature), 137);
+    return parseMota(signed, {expectedSigner:key.publicKey});
+  }
   // Rebuilding a different block geometry changes the manifest ID and all
   // recovery hashes. First reproduce a matching browser journal, if any.
   // Only newly constructed full packages may use the larger geometry.
@@ -160,5 +204,5 @@
     return {blob:await buildFullMota(image, {blockSize}), blockSize, recovered:false,
       reason:large && options.nativeFolder === true && !proven ? 'unconfirmed' : blockSize === 2048 ? 'source-compatible' : 'default'};
   }
-  return {parseMota, parseEndF, buildFullMota, buildFullForSource, matchesRecovery};
+  return {parseMota, parseEndF, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
 });

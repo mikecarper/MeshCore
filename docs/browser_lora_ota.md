@@ -187,6 +187,14 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
     <p><button type="button" data-role="find-route" class="lora-ota-secondary" disabled>Find admin route</button></p>
     <p><label>New firmware (required for a prebuilt differential package)<input data-role="image" type="file" accept=".bin,.zip"></label></p>
     <p><label>Trusted signer public key (optional)<input data-role="signer" size="64" autocomplete="off" spellcheck="false"></label></p>
+    <details class="lora-ota-advanced">
+      <summary>Sign updates with a passphrase</summary>
+      <p>Use a long, unique signing passphrase. The same phrase recreates the same OTA key. On the target, use <code>ota key add</code> with the public key shown above.</p>
+      <p><label>Signing passphrase<input type="password" data-role="signing-passphrase" autocomplete="new-password"></label></p>
+      <p><button type="button" data-role="signer-derive">Create key from passphrase</button>
+        <button type="button" data-role="signer-forget" class="lora-ota-secondary" hidden>Forget signing key</button></p>
+      <p data-role="signer-status" role="status"></p>
+    </details>
   </details>
   <details class="lora-ota-advanced">
     <summary>Repeater forwarding</summary>
@@ -629,6 +637,15 @@ firmware `.bin`; the target's existing firmware must match the package's base
 hash. A signed package requires its full trusted signing key, which must also
 already be trusted by the target. The target makes the final full-key check.
 
+Under **Advanced connection and firmware options**, open **Sign updates with
+a passphrase** and select **Create key from passphrase**. Enroll the resulting
+public key on the target with `ota key add <public-key-hex>`. **Prepare update**
+then signs browser-built full and differential packages, including automatic
+intermediate steps. The browser clears the passphrase field and keeps the
+private key in memory for this session. Resume uses the saved signed package
+and public key. MeshFirmware's signed-only DFU bootloader uses a separate P-256
+key.
+
 To create a differential package in the browser, select the new
 `.bin` and the exact old `.bin` currently installed on the target. The browser
 reconstructs the generated patch and checks it against the new image; the target
@@ -642,7 +659,7 @@ if preparation fails, remove the old image to use a full package instead.
 </details>
 
 <script src="../_javascript/lora_ota_checks.js?v=gfsk-resume-1"></script>
-<script src="../_javascript/lora_ota_package.js"></script>
+<script src="../_javascript/lora_ota_package.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_zip.js"></script>
 <script src="../_javascript/lora_ota_delta.js?v=rak4631-rollback-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
@@ -661,9 +678,9 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_collect.js"></script>
 <script src="../_javascript/lora_ota_routed_session.js?v=ota-quiet-1"></script>
 <script src="../_javascript/lora_ota_plan.js"></script>
-<script src="../_javascript/lora_ota_candidates.js?v=auto-paths-1"></script>
+<script src="../_javascript/lora_ota_candidates.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_sim.js"></script>
-<script src="../_javascript/lora_ota_chain.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_chain.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_chain_ui.js?v=auto-paths-3"></script>
 <script src="../_javascript/lora_ota_auto_chain.js?v=gat-bridge-withdrawal-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
@@ -673,8 +690,8 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
 <script src="../_javascript/lora_ota_catalog.js?v=4aeb7bf86"></script>
 <script src="../_javascript/lora_ota_preferences.js?v=zopfli-1"></script>
-<script src="../_javascript/lora_ota_resume_store.js?v=zopfli-1"></script>
+<script src="../_javascript/lora_ota_resume_store.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=gfsk-probe-2"></script>
+<script src="../_javascript/lora_ota_browser.js?v=signing-1"></script>

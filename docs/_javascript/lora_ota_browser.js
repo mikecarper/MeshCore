@@ -4,7 +4,7 @@
   const ui = document.querySelector('[data-lora-ota]');
   if (!ui) return;
   const $ = name => ui.querySelector('[data-role="' + name + '"]');
-  let link, session, info, expectedSigner, activeTask, preparing, chainPrepared, chainConfig, connectController;
+  let link, session, info, expectedSigner, signingKey, activeTask, preparing, chainPrepared, chainConfig, connectController;
   let autoChain=null, autoStep='';
   let contacts=[], targetLocked=false, contactKey='', disconnectGeneration=0, activeSourceKind=null, advertScanGeneration=0;
   let activeConnection=null;
@@ -837,6 +837,9 @@
     $('reconnect').hidden=!link?.failure;
     $('reconnect').disabled=active || !link?.failure;
     for (const name of editable) $(name).disabled = active || (updatesBlocked() && ['file','base','image','signer','chain-files','chain-attest','chain-objective','chain-preamble','chain-minutes'].includes(name)) || (!!link && (name === 'source' || name === 'acl' || name === 'relays' || (name === 'key' && (targetLocked || !!link.knownRepeater))));
+    for (const name of ['signing-passphrase','signer-derive','signer-forget']) {
+      const control=$(name);if(control)control.disabled=active;
+    }
     $('contact-search').disabled = active || !link || sourceKind() !== 'companion' || targetLocked;
     updateContactButtons();
     $('investigate').disabled = active || !link || !!link.failure;
@@ -1188,6 +1191,7 @@
     $('source-info').hidden=true; $('source-info').textContent='';
     $('manual-contact-help').hidden=true;
     preparedDownload=null;status('Disconnected. Connect your source radio to start another update.', 'ready');
+    clearSigningKey();
     $('key').value='';$('password').value='';$('contact-search').value='';clearInvestigation();renderContacts();busy(false); $('connect').disabled = false; $('inspect').disabled = true; $('find-route').disabled = true;
     $('chain-plan').disabled = true; $('chain-run').disabled = true; $('chain-resume').disabled = true;
     $('transfer').disabled = true; $('resume').disabled = true; $('install').disabled = true;
@@ -1663,7 +1667,11 @@
       busy(false); $('inspect').disabled = !link || updatesBlocked();
     }
   }
-  const autoCacheKey=(target,goalHash)=>link.sourceKey.toLowerCase()+':'+target.toLowerCase()+':'+goalHash;
+  const packageDigest=async bytes=>LoraOtaChecks.hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
+  const autoCacheKey=async(target,goalHash,signer='')=>{
+    const identity=link.sourceKey.toLowerCase()+':'+target.toLowerCase()+':';
+    return identity+(signer?await packageDigest(new TextEncoder().encode(goalHash+':'+signer)):goalHash);
+  };
   const autoJournalKey=(key,kind)=>'meshcore-browser-lora-ota-auto-'+kind+':'+key;
   const autoRead=(key,kind)=>{
     if(kind==='step')return readStepRecord(autoJournalKey(key,kind));
@@ -1731,6 +1739,7 @@
     if(!resumableSnapshot(savedUpdate))throw Error('The matching interrupted update record is unavailable. Nothing was changed.');
     const record=await LoraOtaResumeStore.load(savedUpdate);
     if(!record)throw Error('The saved firmware is unavailable. Choose the original firmware file and prepare the update again.');
+    clearSigningKey();
     currentSnapshot=record;resumeInputs=record;$('signer').value=record.signer||'';$('compression').value=record.compression||'native';updateCompressionSummary();
     try {
       if(record.kind==='manual') {
@@ -1761,11 +1770,20 @@
   function autoSession(step,target,password,key){
     const Session=link.relays?.length?LoraOtaRoutedSession.RoutedSession:LoraOtaSession.DirectSession;
     return new Session(link,target,password,step.package.info,{image:step.targetImage,inplacePlan:step.edge.inplacePlan,deferSecondaryRestoration:true,
+      signerVerified:step.package.info.signed&&preparedFiles?.signer===LoraOtaChecks.hex(step.package.info.signer),
       allowSameVersion:step.edge.allowSameVersion===true,compress:transferCompression(),compressionMode:$('compression').value,progress:log,onStage:sessionStage,
       journal:state=>autoWrite(key,'step',state),readJournal:()=>autoRead(key,'step')});
   }
   async function readyAutomatic(prepared,target,password,key,file,cached=false){
     LoraOtaChecks.assertPreparedAllowed(prepared);
+    if(cached&&expectedSigner) {
+      for(const step of prepared.steps) {
+        const verified=await MeshCoreMotaPackage.parseMota(step.package.blob,{expectedSigner});
+        if(await packageDigest(verified.blob)!==step.packageHash)throw Error('A saved signed update step no longer matches its package hash.');
+        step.package={blob:verified.blob,info:verified};
+        prepared.packages.set(step.packageHash,step.package);
+      }
+    }
     const record=autoRead(key,'chain'),resume=!!record&&record.phase!=='complete';
     const index=resume?record.index:0;
     if(!Number.isInteger(index)||!prepared.steps?.[index])throw Error('The saved intermediate update step is invalid');
@@ -1798,7 +1816,7 @@
     // owns the whole sequence, including reboots and saved recovery journals.
     for(const name of ['transfer','resume','install'])$(name).disabled=true;
   }
-  async function prepareAutomatic(base,input,destination,target,password,file,signal,diagnostics){
+  async function prepareAutomatic(base,input,destination,target,password,file,signal,diagnostics,packageSigner){
     if(!destination.nrf||destination.external||destination.sd){
       diagnostics.search.result='Not applicable to this target storage';return false;
     }
@@ -1818,8 +1836,18 @@
     const prepared=await LoraOtaAutoChain.prepare(base,input,caps,{signal,objective:$('auto-objective').value,deep:$('auto-depth').value==='deep',
       index,relays:link.relays?.length||0,progress:message=>{status(message);log(message);}});
     if(!prepared)return false;
+    if(packageSigner) {
+      prepared.packages.clear();
+      for(const step of prepared.steps) {
+        const signed=await MeshCoreMotaPackage.signMota(step.package.info,packageSigner);
+        step.packageHash=await packageDigest(signed.blob);
+        step.package={blob:signed.blob,info:signed};
+        prepared.packages.set(step.packageHash,step.package);
+      }
+      log('Signed each intermediate update with the trusted signer.');
+    }
     diagnostics.search.result='Found '+prepared.steps.length+' fitting update steps';
-    await readyAutomatic(prepared,target,password,autoCacheKey(target,prepared.goalHash),file);
+    await readyAutomatic(prepared,target,password,await autoCacheKey(target,prepared.goalHash,preparedFiles.signer),file);
     return true;
   }
   async function runAutomatic(){
@@ -1837,7 +1865,7 @@
       await LoraOtaAutoChain.cache('put',key,{source:link.sourceKey.toLowerCase(),target:target.toLowerCase(),prepared});
       if(disconnecting||disconnectGeneration!==generation||link!==connection||session!==job||controller.signal.aborted)throw Error('The source disconnected while saving the update. Reconnect and prepare it again.');
       const readStepJournal=()=>autoRead(key,'step'),writeStepJournal=state=>autoWrite(key,'step',state);
-      const runner=new LoraOtaChain.ChainRunner({prepared,link,targetKey:target,
+      const runner=new LoraOtaChain.ChainRunner({prepared,link,targetKey:target,expectedSigner,
         readLive:()=>LoraOtaChainUi.readLive(link,target,password),
         readStepJournal,writeStepJournal,readChainJournal:()=>autoRead(key,'chain'),writeChainJournal:state=>autoWrite(key,'chain',state),
         createSession:async(step,{index})=>{
@@ -1916,14 +1944,21 @@
       // selected differential even if the full-package recovery option was set.
       const forceFull = !resumeInputs && isFirmware && $('full-rebuild').checked && !(catalogDest?.nrf && !catalogDest.external);
       const baseFile = forceFull ? null : (resumeInputs ? resumeInputs.base : ($('base').files[0] || (isFirmware ? catalogBaseFile : null)));
-      preparedFiles={file,base:baseFile||null,image:resumeInputs ? resumeInputs.image : ($('image').files[0]||null),signer:$('signer').value.trim(),compression:$('compression').value};
+      const signerText=$('signer').value.trim().toLowerCase();
+      if(signerText&&!/^[0-9a-f]{64}$/.test(signerText))throw Error('The trusted signing key must be 64 hexadecimal characters.');
+      expectedSigner=signerText?Uint8Array.from(signerText.match(/../g),h=>parseInt(h,16)):null;
+      const packageSigner=isFirmware?signingKey:null;
+      if(packageSigner&&signerText!==LoraOtaChecks.hex(packageSigner.publicKey))
+        throw Error('The trusted public key differs from the active signing key.');
+      preparedFiles={file,base:baseFile||null,image:resumeInputs ? resumeInputs.image : ($('image').files[0]||null),
+        signer:signerText,compression:$('compression').value,inplacePlan:resumeInputs?.inplacePlan||null};
       diagnostics.selected={name:file.name};
       if(baseFile)diagnostics.installed={name:baseFile.name};
       const input = isFirmware ? await firmwareBytes(file, baseFile ? 4 * 1024 * 1024 : undefined) : await bytes(file);
       let cachedAuto=null;
       if(isFirmware&&typeof indexedDB!=='undefined'){
         const goal=await MeshCoreMotaPackage.parseEndF(input);
-        const key=autoCacheKey(targetKey,LoraOtaChecks.hex(goal.imageHash));
+        const key=await autoCacheKey(targetKey,LoraOtaChecks.hex(goal.imageHash),signerText);
         if(resumeInputs?.kind==='automatic' && key!==resumeInputs.autoKey)throw Error('The saved firmware does not match this update path.');
         try{cachedAuto=await LoraOtaAutoChain.cache('get',key);}catch(_){/* ordinary updates do not need recovery storage */}
         if(resumeInputs?.kind==='automatic' && !cachedAuto)throw Error('The saved update path is unavailable; choose the original firmware and prepare again.');
@@ -1935,10 +1970,7 @@
       recovered=await recoverUpdateChannel(targetKey);
       if(recovered)await verify();
       checkConnected();
-      const signerText = $('signer').value.trim();
-      let expectedImage = null, inplacePlan = null;
-      if (signerText && !/^[0-9a-f]{64}$/i.test(signerText)) throw Error('The trusted signing key must be 64 hexadecimal characters.');
-      expectedSigner = signerText ? Uint8Array.from(signerText.match(/../g), h => parseInt(h, 16)) : null;
+      let expectedImage = null, inplacePlan = resumeInputs?.inplacePlan||null;
       const buildCompatibleFull=async image=>{
         const nativeFolder=link?.browserRawSource===true && link.usesUsbFolderFallback===true;
         const ownership={sourceKey:link.sourceKey,targetKey,recovery:forceFull ? null : readJournal()};
@@ -1972,7 +2004,6 @@
           log('This package has more than 1024 blocks; older native sources may be unable to serve it. If transfer fails, update the source firmware or use a smaller compatible image.');
       };
       if (isFirmware) {
-        if (expectedSigner) throw Error('A package created here is unsigned. Select a signed .mota file instead.');
         if (baseFile || cachedAuto) {
           await verify();
           const {status:receiverStatus,self} = await LoraOtaChecks.readReceiver(remote);
@@ -1997,8 +2028,9 @@
               cachedAuto.prepared?.goalHash===LoraOtaChecks.hex(goal.imageHash)){
             const liveNode=cachedAuto.prepared.nodes?.some(n=>n.targetId===destination.targetId&&n.hwId===destination.hwId&&
               n.version===destination.version&&n.bodyHash===destination.baseHash);
-            if(liveNode){await readyAutomatic(cachedAuto.prepared,targetKey,password,autoCacheKey(targetKey,cachedAuto.prepared.goalHash),file,true);return;}
+            if(liveNode){await readyAutomatic(cachedAuto.prepared,targetKey,password,await autoCacheKey(targetKey,cachedAuto.prepared.goalHash,signerText),file,true);return;}
           }
+          if(expectedSigner&&!packageSigner)throw Error('Create a signing key from a passphrase, or select a signed .mota file.');
           if(!baseFile)throw Error('Find matching firmware again to identify the exact installed image.');
           const base = await firmwareBytes(baseFile, 4 * 1024 * 1024);
           const current = await MeshCoreMotaPackage.parseEndF(base);
@@ -2051,7 +2083,7 @@
             status('The direct update does not fit. Looking for an intermediate update path...');
           }
           if($('auto-search').checked){
-            try{if(await prepareAutomatic(base,input,destination,targetKey,password,file,preparing.signal,diagnostics))return;}
+            try{if(await prepareAutomatic(base,input,destination,targetKey,password,file,preparing.signal,diagnostics,packageSigner))return;}
             catch(error){
               diagnostics.search.result='Search stopped: '+(error?.message||String(error));
               checkConnected();if(!delta)throw error;log('Could not compare intermediate paths: '+error.message+'. Keeping the verified direct package.');
@@ -2081,6 +2113,7 @@
             log('Differential payload: ' + delta.payloadBytes + ' bytes.');
           }
         } else {
+          if(expectedSigner&&!packageSigner)throw Error('Create a signing key from a passphrase, or select a signed .mota file.');
           const full=await buildCompatibleFull(input);info=await MeshCoreMotaPackage.parseMota(full.blob);logFullSelection(full);
         }
       } else {
@@ -2090,6 +2123,13 @@
       const targetImage = resumeInputs ? resumeInputs.image : $('image').files[0];
       if (!info.isFull && !targetImage && !expectedImage) throw Error('Select the matching new .bin image for the differential package.');
       if (!expectedImage && targetImage) expectedImage = await firmwareBytes(targetImage);
+      if(packageSigner) {
+        info=await MeshCoreMotaPackage.signMota(info,packageSigner);
+        // Resume from the exact signed bytes without storing private key
+        // material or needing to recreate the delta.
+        preparedFiles={...preparedFiles,file:new File([info.blob],'signed-update.mota'),
+          base:null,image:info.isFull?null:new File([expectedImage],'new-firmware.bin'),inplacePlan:info.isFull?null:inplacePlan};
+      }
       checkConnected();
       if(resumeInputs?.kind==='single' && !await MeshCoreMotaPackage.matchesRecovery(info.blob,{sourceKey:link.sourceKey,targetKey,recovery:readJournal()}))
         throw Error('The saved firmware does not match the interrupted update. Nothing was replaced.');
@@ -2240,6 +2280,31 @@
     })();
     return task;
   }
+  function clearSigningKey() {
+    if(signingKey)$('signer').value='';
+    signingKey=null;
+    $('signer').readOnly=false;
+    if($('signing-passphrase'))$('signing-passphrase').value='';
+    if($('signer-status'))$('signer-status').textContent='';
+    if($('signer-forget'))$('signer-forget').hidden=true;
+  }
+  $('signer-derive')?.addEventListener('click',()=>run(async()=>{
+    const input=$('signing-passphrase'),phrase=input.value;
+    clearSigningKey();
+    invalidate();
+    busy(true);
+    try {
+      $('signer-status').textContent='Deriving the signing key…';
+      signingKey=await MeshCoreMotaPackage.deriveSigningKey(phrase);
+      $('signer').value=LoraOtaChecks.hex(signingKey.publicKey);
+      $('signer').readOnly=true;
+      $('signer-forget').hidden=false;
+      $('signer-status').textContent='Prepare update will sign new packages. Trust the public key above on the target first.';
+    } catch(error) {
+      $('signer-status').textContent=error.message;
+    } finally { busy(false); }
+  },'Create OTA signing key'));
+  $('signer-forget')?.addEventListener('click',()=>{clearSigningKey();invalidate();});
   $('update').addEventListener('click',()=>run(()=>updateRemote(),'Update remote firmware'));
   $('transfer-stop').addEventListener('click',()=>stopTransfer());
   $('firmware-role').addEventListener('change',()=>run(async()=>{

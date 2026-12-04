@@ -78,7 +78,7 @@
     async verifyInstalled(index,live) {
       const node=this.nodes.get(this.prepared.steps[index].to);
       if (!matchingLive(node,live)) throw Error('The rebooted target does not match the planned installed image');
-      if (index + 1 < this.prepared.steps.length) await candidates.checkStep(this.prepared,index+1,live);
+      if (index + 1 < this.prepared.steps.length) await candidates.checkStep(this.prepared,index+1,live,this.expectedSigner);
     }
     async run(options = {}) {
       if (this.running) throw Error('The update chain is already running');
@@ -143,7 +143,7 @@
         // When an install was already attempted the live image may already be
         // the destination, so only earlier phases require a source check.
         if (!recoveringRecord || !['install attempted','installed'].includes(recoveringRecord.phase))
-          await candidates.checkStep(this.prepared,index,before);
+          await candidates.checkStep(this.prepared,index,before,this.expectedSigner);
         this.cancelCheck(signal);
         const session=await this.createSession(step,{index,targetKey:this.targetKey});
         if (!session || typeof session.start!=='function' || typeof session.install!=='function' || typeof session.inspect!=='function')
@@ -196,7 +196,7 @@
                 throw recoveryError('The initial update-step record is missing, but the target is not positively idle. '+
                   'Inspect its staged update before retrying; no staged data was replaced.');
               const fresh=await this.live('recover initial step',index);
-              stillMissing();await candidates.checkStep(this.prepared,index,fresh);stillMissing();
+              stillMissing();await candidates.checkStep(this.prepared,index,fresh,this.expectedSigner);stillMissing();
               // The real session rechecks remote staging again before writing
               // its first prepared record or starting this exact package.
               await startFresh();
@@ -223,7 +223,7 @@
                 throw recoveryError('The previous replacement cancellation is unconfirmed: the target is not positively idle. '+
                   'Inspect its staged update before retrying; no second cancellation, pull or install was sent.');
               const fresh=await this.live('recover replacement cancellation',index);
-              unchanged();await candidates.checkStep(this.prepared,index,fresh);unchanged();
+              unchanged();await candidates.checkStep(this.prepared,index,fresh,this.expectedSigner);unchanged();
               // A fresh start rechecks idle staging before recording prepared.
               // Do not pass replacement permission, even at a later step.
               await session.start({resume:false});

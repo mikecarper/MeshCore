@@ -8,7 +8,7 @@ from test_browser_lora_ota_nrf_runtime import run_harness
 from test_browser_lora_ota_runtime import BROWSER
 
 
-def auto_reload_harness(case='continue'):
+def auto_reload_harness(case='continue', *, signed=False):
     harness=automatic_harness(interrupt=True)
     if case=='wrong-source':
         harness=one_replace(harness,"const source='a'.repeat(64), target='b'.repeat(64), cmds=[];", "const source=(sessionStorage.getItem('auto-resume-reloaded')?'c':'a').repeat(64), target='b'.repeat(64), cmds=[];")
@@ -50,7 +50,21 @@ def auto_reload_harness(case='continue'):
       await report({saved,restoredKey,before,firstStatus,button,disabled,status:el('status').textContent,
         notice:el('workflow-status').textContent,cmds,stageIndex,actualApplications,remaining:await LoraOtaResumeStore.peek()});return;
 '''.replace('CASE',repr(case))
-    return harness[:start]+flow+harness[end:]
+    harness=harness[:start]+flow+harness[end:]
+    if signed:
+        harness=one_replace(harness,"if(cmd==='get public.key')return target;",
+            "if(cmd==='ota key list')return sessionStorage.getItem('target-trusted-key').slice(0,16);"
+            "if(cmd==='get public.key')return target;")
+        harness=one_replace(harness,"const pkg=Uint8Array.from(served), normal=pkg.slice();",
+            "const pkg=Uint8Array.from(served), normal=pkg.slice();"
+            "await MeshCoreMotaPackage.parseMota(pkg,{expectedSigner:Uint8Array.from("
+            "sessionStorage.getItem('target-trusted-key').match(/../g),pair=>parseInt(pair,16))});")
+        harness=one_replace(harness,"el('inspect').click();await wait(()=>!el('update').disabled||el('workflow-status').dataset.state==='error');",
+            """el('signing-passphrase').value='Test meadow orbit cobalt orchard';
+        el('signer-derive').click();await wait(()=>/^[a-f0-9]{64}$/.test(el('signer').value));
+        sessionStorage.setItem('target-trusted-key',el('signer').value);
+        el('inspect').click();await wait(()=>!el('update').disabled||el('workflow-status').dataset.state==='error');""")
+    return harness
 
 
 class AutomaticResumeReloadTest(unittest.TestCase):
@@ -60,9 +74,18 @@ class AutomaticResumeReloadTest(unittest.TestCase):
             self.skipTest('Chromium unavailable')
 
     def test_automatic_path_resumes_after_reload(self):
-        result=run_harness(auto_reload_harness(),timeout=240)
+        self.check_path_resume()
+
+    def test_signed_automatic_path_resumes_after_reload(self):
+        self.check_path_resume(signed=True)
+
+    def check_path_resume(self, *, signed=False):
+        result=run_harness(auto_reload_harness(signed=signed),timeout=240)
         self.assertNotIn('error',result,result)
         self.assertEqual(result['saved']['kind'],'automatic')
+        if signed:
+            self.assertRegex(result['saved']['signer'], r'^[a-f0-9]{64}$')
+            self.assertIn('remote ota key list', result['cmds'])
         self.assertEqual(result['restoredKey'],'b'*64)
         self.assertEqual(result['button'],'Continue firmware update')
         self.assertFalse(result['disabled'])

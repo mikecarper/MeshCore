@@ -110,3 +110,28 @@ test('validates signed region and optionally pins trusted signer', async () => {
   await assert.rejects(ota.parseMota(blob), /signature/);
   await assert.rejects(ota.parseMota(await ota.buildFullMota(firmware()), {expectedSigner: key}), /expected key/);
 });
+
+test('a passphrase recreates the Ed25519 signer and signs full or differential packages', async () => {
+  const phrase = 'otter orchard café cobalt meadow';
+  const key = await ota.deriveSigningKey(phrase);
+  const sameKey = await ota.deriveSigningKey(phrase.normalize('NFD'));
+  assert.equal(key.privateKey.extractable, false);
+  assert.deepEqual(key.publicKey, sameKey.publicKey);
+  const seed = crypto.pbkdf2Sync(phrase, 'MeshCore mOTA Ed25519 signing v1', 600000, 32, 'sha256');
+  const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
+  const reference = crypto.createPrivateKey({key:pkcs8, format:'der', type:'pkcs8'});
+  const spki = crypto.createPublicKey(reference).export({format:'der', type:'spki'});
+  assert.deepEqual(Buffer.from(key.publicKey), spki.subarray(-32));
+  for (const blob of [await ota.buildFullMota(firmware()), await deltaFixture()]) {
+    const info = await ota.parseMota(blob);
+    const signed = await ota.signMota(info, key);
+    assert.equal(signed.signed, true);
+    assert.equal(info.signed, false);
+    assert.deepEqual(signed.payload, info.payload);
+    assert.deepEqual(signed.baseHash, info.baseHash);
+    assert.deepEqual(signed.merkleRoot, info.merkleRoot);
+    assert.equal(signed.codecId, info.codecId);
+    assert.deepEqual(Buffer.from(signed.signature), crypto.sign(null, signed.blob.subarray(8, 137), reference));
+  }
+  await assert.rejects(ota.deriveSigningKey(''), /passphrase/);
+});

@@ -14,7 +14,7 @@ from test_browser_lora_ota_runtime import BROWSER, HARNESS, ROOT, run_until_comp
 from test_browser_lora_ota_routed_runtime import one_replace
 
 
-def delta_harness():
+def delta_harness(*, signed=False):
     harness = one_replace(HARNESS,
         "let folder=false, mid='', state='idle', installed=false, newHash='', job='', jobResult='';",
         "let folder=false, mid='', state='idle', installed=false, newHash='', baseHash='', job='', jobResult='', codec=-1, total=0, served=[];")
@@ -60,11 +60,37 @@ def delta_harness():
     harness = one_replace(harness,
         "frames:port.frames,folder,buttons:",
         "frames:port.frames,folder,codec,total,served,workerCount,baseHash,newHash,buttons:")
+    if signed:
+        harness = one_replace(harness, "if(cmd==='get bootloader.ver')return 'Error: unsupported';",
+            "if(cmd==='ota key list')return el('signer').value.slice(0,16);"
+            "if(cmd==='get bootloader.ver')return 'Error: unsupported';")
+        harness = one_replace(harness, "el('inspect').click();await wait(()=>!el('transfer').disabled);",
+            """el('signing-passphrase').value='Test meadow orbit cobalt orchard';
+            el('signer-derive').click();await wait(()=>/^[a-f0-9]{64}$/.test(el('signer').value));
+            if(el('signing-passphrase').value)throw Error('Signing passphrase is still in the form');
+            el('inspect').click();await wait(()=>!el('transfer').disabled);""")
+        harness = one_replace(harness, "el('transfer').click();await wait(()=>!el('install').disabled);",
+            """el('transfer').click();await wait(()=>!el('install').disabled&&!el('saved-update').hidden);
+            const saved=await LoraOtaResumeStore.load(), publicKey=el('signer').value;
+            if(saved?.signer!==publicKey||!saved.file.name.endsWith('.mota')||saved.base||!saved.image)
+              throw Error('Signed update recovery files are incomplete');
+            await MeshCoreMotaPackage.parseMota(await saved.file.arrayBuffer(), {expectedSigner:Uint8Array.from(
+              publicKey.match(/../g), pair=>parseInt(pair,16))});
+            el('signer-forget').click();
+            if(el('signer').value||!el('install').disabled)throw Error('Signing key was not cleared');
+            el('saved-update-resume').click();await wait(()=>!el('install').disabled);
+            if(el('signer').value!==publicKey||!el('signer-forget').hidden)throw Error('Resume did not restore just the public key');""")
     return harness
 
 
 class BrowserLoraOtaDeltaRuntimeTest(unittest.TestCase):
     def test_worker_builds_and_transfers_complete_sequential_delta(self):
+        self.check_worker_transfer()
+
+    def test_generated_signed_delta_resumes_after_forgetting_the_key(self):
+        self.check_worker_transfer(signed=True)
+
+    def check_worker_transfer(self, *, signed=False):
         if not BROWSER:
             if os.environ.get('MESHCORE_REQUIRE_OTA_BROWSER') == '1':
                 self.fail('A Chromium-family browser is required')
@@ -73,7 +99,7 @@ class BrowserLoraOtaDeltaRuntimeTest(unittest.TestCase):
         div = re.search(r'<div data-lora-ota>.*?</div>', markdown, re.S).group()
         scripts = re.findall(r'<script src="[^"]+"></script>', markdown)
         fast_compression = '<script>document.querySelector(\'[data-role="compression"]\').value="native";localStorage.setItem("meshcore-browser-lora-ota-zopfli-test-v1",\'{"version":1,"result":"manual"}\');</script>'
-        page = '<!doctype html><meta charset="utf-8">' + div + fast_compression + delta_harness() + ''.join(scripts)
+        page = '<!doctype html><meta charset="utf-8">' + div + fast_compression + delta_harness(signed=signed) + ''.join(scripts)
         done = threading.Event()
         results, requested, missing_scripts = [], [], []
 
@@ -129,6 +155,10 @@ class BrowserLoraOtaDeltaRuntimeTest(unittest.TestCase):
         self.assertEqual(result['total'], len(result['served']))
         self.assertEqual(bytes(result['served'][:4]), b'mOTA')
         self.assertEqual(result['served'][64], 1)
+        self.assertEqual(bool(result['served'][9] & 2), signed)
+        if signed:
+            self.assertIn('Package signature matches your trusted key.', result['status'])
+            self.assertIn('remote ota key list', result['cmds'])
         self.assertEqual(bytes(result['served'][97:105]).hex(), result['baseHash'])
         self.assertFalse(result['folder'])
         self.assertIn('remote get bootloader.ver', result['cmds'])
