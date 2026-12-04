@@ -108,6 +108,9 @@
 #include <math.h>
 #include <new>
 #include <stddef.h>
+#if MESH_STM32_COMPACT_PREFS_CORE
+#include "stm32/CommonPrefsCore.h"
+#endif
 
 #define STR_HELPER(x) #x
 #define STR(x) STR_HELPER(x)
@@ -1577,6 +1580,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     uint8_t pad[8];
 
     mesh::hilStartupTrace("prefs_image_core_begin");
+#if MESH_STM32_COMPACT_PREFS_CORE
+    mesh::stm32::readCommonPrefsCore(file, *_prefs);
+#else
     file.read((uint8_t *)&_prefs->airtime_factor, sizeof(_prefs->airtime_factor));    // 0
     file.read((uint8_t *)&_prefs->node_name, sizeof(_prefs->node_name));              // 4
     file.read(pad, 4);                                                                // 36
@@ -1633,6 +1639,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     file.read((uint8_t *)&_prefs->discovery_mod_timestamp, sizeof(_prefs->discovery_mod_timestamp)); // 162
     file.read((uint8_t *)&_prefs->adc_multiplier, sizeof(_prefs->adc_multiplier));                 // 166
     file.read((uint8_t *)_prefs->owner_info, sizeof(_prefs->owner_info));                          // 170
+#endif
     mesh::hilStartupTrace("prefs_image_core_ready");
     _prefs->node_name[sizeof(_prefs->node_name) - 1] = '\0';
     _prefs->password[sizeof(_prefs->password) - 1] = '\0';
@@ -2569,6 +2576,9 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     uint8_t pad[8];
     memset(pad, 0, sizeof(pad));
 
+#if MESH_STM32_COMPACT_PREFS_CORE
+    mesh::stm32::writeCommonPrefsCore(file, *_prefs);
+#else
     file.write((uint8_t *)&_prefs->airtime_factor, sizeof(_prefs->airtime_factor));    // 0
     file.write((uint8_t *)&_prefs->node_name, sizeof(_prefs->node_name));              // 4
     file.write(pad, 4);                                                                // 36
@@ -2613,6 +2623,7 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     file.write((uint8_t *)&_prefs->discovery_mod_timestamp, sizeof(_prefs->discovery_mod_timestamp)); // 162
     file.write((uint8_t *)&_prefs->adc_multiplier, sizeof(_prefs->adc_multiplier));                 // 166
     file.write((uint8_t *)_prefs->owner_info, sizeof(_prefs->owner_info));                          // 170
+#endif
     // MQTT/observer settings are stored in /mqtt_prefs, not here. /com_prefs
     // holds the upstream fields plus the keymind retry tail below.
     file.write((uint8_t *)&_prefs->rx_boosted_gain, sizeof(_prefs->rx_boosted_gain));               // 290

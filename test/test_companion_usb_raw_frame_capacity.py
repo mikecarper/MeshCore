@@ -34,6 +34,7 @@ std::vector<uint8_t> wire(size_t length,uint8_t command=65){
 void initializeUsb(ArduinoSerialInterface& usb_serial_interface) {
   @USB_OPT_IN@
 }
+@DIRECT_USB_CLASS@;
 bool capacityQuery(BaseSerialInterface* _serial, const char* command,
                    uint32_t sender_timestamp, char* reply) {
   const size_t reply_capacity=160;
@@ -79,6 +80,20 @@ int main(){
    uint8_t out[188];auto b=wire(188);p.push(b,0,b.size());
    assert(manager.checkRecvFrame(out,sizeof(out))==188);assert(manager.captureReplyRoute()==&usb);
    usb.setUsbRawPacketReceive(false);p.push(b,0,b.size());assert(manager.checkRecvFrame(out,sizeof(out))==0);}
+  // The direct STM32 path must enforce enable/disable and keep the physical
+  // USB route while accepting the same full-length raw frame.
+  {Port p;CompanionUsbSerialInterface usb;usb.begin(p);initializeUsb(usb);
+   BaseSerialInterface& link=usb;
+   uint8_t out[188];const uint8_t reply[]={0};
+   auto b=wire(188);p.push(b,0,b.size());
+   assert(!link.isConnected() && link.checkRecvFrame(out,sizeof(out))==0);
+   assert(link.writeFrame(reply,sizeof(reply))==0 && p.bytes.size()==b.size());
+   link.enable();
+   assert(usb.isInterfaceConnected(InterfaceType::USB));
+   assert(!usb.isInterfaceConnected(InterfaceType::Bluetooth));
+   assert(link.checkRecvFrame(out,sizeof(out))==188 && link.captureReplyRoute()==&usb);
+   assert(link.writeFrameToRoute(&usb,reply,sizeof(reply))==sizeof(reply));
+   link.disable();assert(!link.isReplyRouteAvailable(&usb));}
   // RX extension does not grow ordinary TX response frames.
   {Port p;ArduinoSerialInterface usb;usb.begin(p);usb.enable();usb.setUsbRawPacketReceive(true);
    uint8_t out[188]={};assert(usb.writeFrame(out,176)==176);assert(usb.writeFrame(out,177)==0);}
@@ -118,7 +133,9 @@ class CompanionUsbRawFrameCapacityTests(unittest.TestCase):
             common = extract_braced(mesh,'bool MyMesh::handleCommand(')
             query = extract_braced(common,'if (!strcmp(command, "get usb.raw.max"))')
             self.assertLess(common.index('get usb.raw.max'),common.index('#if COMPANION_FEATURE_DIRECT_OTA_ADMIN'))
-            source.write_text(HARNESS.replace('@USB_OPT_IN@',opt_in).replace('@CAPACITY_QUERY@',query))
+            direct_usb = extract_braced(main, 'class CompanionUsbSerialInterface final')
+            source.write_text(HARNESS.replace('@USB_OPT_IN@',opt_in).replace('@CAPACITY_QUERY@',query)
+                              .replace('@DIRECT_USB_CLASS@',direct_usb))
             binary = work / 'usb-raw188'
             for full in (0,1):
                 with self.subTest(guarded_features=full):

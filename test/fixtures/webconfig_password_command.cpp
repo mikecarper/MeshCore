@@ -59,7 +59,11 @@ struct Profiles {
   uint16_t primaryPreamble() const { assert(false); return 0; }
 };
 struct CommonCLI {
-  struct Prefs { char password[16] = "original"; } prefs;
+  struct Prefs {
+    char password[16] = "original";
+    char guest_password[16] = {};
+    char ro_password[16] = {};
+  } prefs;
   Prefs* _prefs = &prefs;
   bool trySavePrefs() { return durableSave(); }
   void command(char* command, char* reply) {

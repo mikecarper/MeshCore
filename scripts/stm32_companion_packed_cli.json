@@ -1342,8 +1342,8 @@
     "array_count": 413,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "e559a302479b5ccb19f529e1413705e7b84dc7b25524cf0710e4f78f4cf651c3",
-        "output_sha": "89e0c53582f4d48ce6220d5d8278859bb08cab95f83d4f646c1f0ce8df8acba7",
+        "input_sha": "ac0d93e16c36e67b9f16d59433a5beefd893de6fc11b1ac76a97212c8ce61f4b",
+        "output_sha": "4a9f32076a90638100e6b5a22735725db52ceda43c3393f05fe747dee4005eec",
         "call_count": 189,
         "function_counts": {
           "strcpy": 127,
@@ -1354,8 +1354,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "fdb28399829c72733e68a535e0be7fe115cb62276c2f130bc1604877c26e50c6",
-        "output_sha": "c52aea41c87391fbc069fdf7c9117e937513d5933350e87b278e1ac914cb6483",
+        "input_sha": "aaa25c8786336df3e4d0786d532a500ea29a8cbe51140bcc9b187ad68a99d8cd",
+        "output_sha": "2ff623f0af8e0b7357b86af2fbae86ed960762d5d5bb57281acce903cc872e59",
         "call_count": 155,
         "function_counts": {
           "strcpy": 72,

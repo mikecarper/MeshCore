@@ -110,7 +110,14 @@ static uint32_t _atoi(const char* sp) {
 // interface manager
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/UsbBluetoothPriority.h>
+#if defined(STM32_PLATFORM) && MESH_STM32_COMPANION_CLI_PACKING \
+    && defined(ENABLE_USB_INTERFACE) && !defined(DISPLAY_CLASS) && !defined(SERIAL_RX) \
+    && !defined(BLE_PIN_CODE) && !defined(ENABLE_WIFI_INTERFACE) && !defined(WIFI_SSID) \
+    && !defined(ETHERNET_ENABLED)
+#define COMPANION_DIRECT_USB_SERIAL 1
+#else
 MultiSerialInterface interface_manager;
+#endif
 
 // include bluetooth interface
 #if defined(BLE_PIN_CODE)
@@ -218,7 +225,28 @@ bool companionIsBluetoothRoute(BaseSerialInterface* route) {
   // the completed ASCII line or Binary mode's idle control-sequence parser.
   static const char USB_MOTA_START_TOKEN[] = "ota folder on";
 #endif
+#if COMPANION_DIRECT_USB_SERIAL
+  // The cable is the only reply route. Keep the enable checks normally
+  // supplied by MultiSerialInterface without linking its transport routing.
+  class CompanionUsbSerialInterface final : public ArduinoSerialInterface {
+  public:
+    bool isConnected() const override {
+      return isEnabled() && ArduinoSerialInterface::isConnected();
+    }
+    bool isInterfaceConnected(InterfaceType type) const {
+      return type == InterfaceType::USB && isConnected();
+    }
+    size_t writeFrame(const uint8_t* src, size_t len) override {
+      return isEnabled() ? ArduinoSerialInterface::writeFrame(src, len) : 0;
+    }
+    size_t checkRecvFrame(uint8_t* dest, size_t capacity) override {
+      return isEnabled() ? ArduinoSerialInterface::checkRecvFrame(dest, capacity) : 0;
+    }
+  } usb_serial_interface;
+  static auto& interface_manager = usb_serial_interface;
+#else
   ArduinoSerialInterface usb_serial_interface;
+#endif
   #ifndef USB_CLIENT_IDLE_TIMEOUT
     // how long a USB client is still considered present after its last frame,
     // for targets which cannot report DTR (see setConnectedCheck below)
@@ -914,7 +942,9 @@ static void cancelUsbSerialOperations() {
   // Cancel only USB's ownership so simultaneous BLE/WiFi work keeps running.
   the_mesh.cancelSerialResponseStream(&usb_serial_interface);
   the_mesh.cancelSerialOperationsForRoute(&usb_serial_interface);
+#if !COMPANION_DIRECT_USB_SERIAL
   interface_manager.forgetReplyRouteForDisconnected(&usb_serial_interface);
+#endif
 }
 
 static void enterUsbTerminalMode(bool show_banner = true) {
@@ -4418,7 +4448,9 @@ void setup() {
   usb_serial_interface.setConnectedCheck([]() { return (bool)Serial; });
 #endif
   if (mesh::usbDataLocked()) usb_serial_interface.setConnectedCheck([]() { return false; });
+#if !COMPANION_DIRECT_USB_SERIAL
   interface_manager.addInterface(InterfaceType::USB, &usb_serial_interface);
+#endif
 #if COMPANION_FEATURE_BOOKS
   the_mesh.reader_usb_route = &usb_serial_interface;
 #endif

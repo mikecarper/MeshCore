@@ -26,6 +26,9 @@ template<typename T> T constrain(T n, int lo, int hi) {
   return std::max(T(lo), std::min(n, T(hi)));
 }
 struct NodePrefs { @FIELDS@ };
+#if MESH_STM32_COMPACT_PREFS_CORE
+#include <helpers/stm32/CommonPrefsCore.h>
+#endif
 struct File {
   std::vector<uint8_t> bytes;
   size_t cursor = 0, reads = 0;
@@ -173,6 +176,7 @@ def harness_source(source):
     load = extract_braced(source, "void CommonCLI::loadPrefsInt(")
     core = load[load.index("    if (file.size() < 290)"):
                 load.index('    mesh::hilStartupTrace("prefs_image_core_ready");')]
+    core = core.replace("uint8_t pad[8];", "[[maybe_unused]] uint8_t pad[8];")
     gain_read = "file.read((uint8_t *)&_prefs->rx_boosted_gain, sizeof(_prefs->rx_boosted_gain));"
     tail_start = load.index("    size_t extra = file.available();")
     gap_read_end = load.index(gain_read, tail_start) + len(gain_read)
@@ -216,24 +220,29 @@ class CommonPrefsLegacyRxGainTest(unittest.TestCase):
         cls.work = Path(cls.temp.name)
         cls.source = (ROOT / "src/helpers/CommonCLI.cpp").read_text()
         cls.executable = cls.compile(harness_source(cls.source), "current")
+        cls.compact = cls.compile(harness_source(cls.source), "compact",
+                                  "-DMESH_STM32_COMPACT_PREFS_CORE=1")
 
     @classmethod
-    def compile(cls, code, name):
+    def compile(cls, code, name, *defines):
         cpp = cls.work / (name + ".cpp")
         executable = cls.work / name
         cpp.write_text(code)
         flags = [] if os.name == "nt" else ["-fsanitize=address,undefined",
                 "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
         built = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra",
-                                "-Werror", *flags, str(cpp), "-o", str(executable)],
+                                "-Werror", *flags, *defines, "-I", str(ROOT / "src"),
+                                str(cpp), "-o", str(executable)],
                                capture_output=True, text=True, timeout=60)
         if built.returncode:
             raise RuntimeError(built.stderr)
         return executable
 
     def scenario(self, name):
-        result = subprocess.run([str(self.executable), name], capture_output=True, text=True, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for executable in (self.executable, self.compact):
+            with self.subTest(reader=executable.name):
+                result = subprocess.run([str(executable), name], capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_genuine_stock_enabled_survives_new_disabled_default(self):
         self.scenario("stock-on")

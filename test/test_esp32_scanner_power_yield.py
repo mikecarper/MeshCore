@@ -16,11 +16,13 @@ class ScannerPowerYieldTests(unittest.TestCase):
         self.assertIsNotNone(compiler)
         source = (ROOT / "examples/simple_repeater/main.cpp").read_text()
         constants = "\n".join(line for line in source.splitlines() if line.startswith("static constexpr uint32_t V4"))
-        start = source.index("  static uint32_t last_housekeeping_at = 0;")
+        start = source.index("  const bool gfsk_ota_active =")
         end = source.index("\n#endif\n\n#if MESH_ENABLE_EMERGENCY_POWER", start)
         harness = r'''
 #include <cassert>
 #include <cstdint>
+#define MESH_OTA_GFSK_ENABLED 1
+#define ENABLE_OTA 1
 @CONSTANTS@
 static uint32_t now = 0;
 static unsigned housekeeping = 0, radio_polls = 0, yields = 0, last_delay_ms = 0;
@@ -28,11 +30,12 @@ uint32_t millis() { return now; }
 void delay(unsigned ms) { last_delay_ms = ms; ++yields; }
 struct Radio {
   bool rx=true, irq=false, rxps=false, busy=false, receiving=false;
-  bool pace=false, known_deadline=false;
+  bool pace=false, known_deadline=false, gfsk=false;
   uint32_t remaining_ms=0;
   bool isInRecvMode() const { return rx; }
   bool hasPendingRadioInterrupt() const { return irq; }
   bool isRxPowerSavingEnabled() const { return rxps; }
+  bool isOtaGfskActive() const { return gfsk; }
   bool isChipBusy() const { return busy; }
   bool isReceivingPacket() const { assert(!busy && !irq && rx); return receiving; }
   bool canPaceRadioProfiles() const { return pace; }
@@ -96,6 +99,10 @@ int main() {
   run(); assert(housekeeping == 11 && radio_polls == 4 && yields == before_hop);
   radio_driver.known_deadline = false;
   run(); assert(housekeeping == 12 && radio_polls == 5 && yields == before_hop);
+  radio_driver.known_deadline = true;
+  radio_driver.remaining_ms = 3;
+  radio_driver.gfsk = true;
+  run(); assert(housekeeping == 13 && radio_polls == 5 && yields == before_hop);
 }
 '''.replace("@CONSTANTS@", constants).replace("@GATE@", source[start:end])
         with tempfile.TemporaryDirectory(prefix="v4-repeater-housekeeping-") as directory:

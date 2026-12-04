@@ -29,6 +29,7 @@ struct Prefs {
   uint8_t advert_interval = 30, flood_advert_interval = 12, multi_acks = 0;
   uint8_t flood_retry_attempts = 8, retry_preset = 0;
   char password[16] = "old-admin", guest_password[16] = "old-guest";
+  char ro_password[16] = "old-reader";
   bool dirty = true;
   void clearDirty() { dirty = false; }
   void markUnsaved() { dirty = true; }

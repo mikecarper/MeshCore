@@ -3,6 +3,9 @@
 #include "MyMesh.h"
 #include <helpers/HardwareCommand.h>
 #include <helpers/ui/DisplayNightLocation.h>
+#if MESH_STM32_COMPACT_RX_DELAY
+#include <helpers/stm32/CompanionRxDelay.h>
+#endif
 
 #if FLOOD_ADVERT_RTC_FAST_SLOTS
 alignas(4) RTC_FAST_ATTR static mesh::FloodAdvertLimiter::Entry
@@ -1559,9 +1562,18 @@ void MyMesh::logTxFail(mesh::Packet *pkt, int len) {
 #endif
 }
 
+static int repeaterRxDelay(float base, float score, uint32_t air_time) {
+#if MESH_STM32_COMPACT_RX_DELAY
+  const float factor = expf(mesh::stm32::rxDelayLog(base) * (0.85f - score));
+#else
+  const float factor = powf(base, 0.85f - score);
+#endif
+  return (int)((factor - 1.0f) * air_time);
+}
+
 int MyMesh::calcRxDelay(float score, uint32_t air_time) const {
   if (_prefs.rx_delay_base <= 0.0f) return 0;
-  return (int)((powf(_prefs.rx_delay_base, 0.85f - score) - 1.0f) * air_time);
+  return repeaterRxDelay(_prefs.rx_delay_base, score, air_time);
 }
 
 bool MyMesh::evaluateScopeRewriteTiming(const mesh::Packet* packet,
@@ -1630,7 +1642,7 @@ int MyMesh::calcRxDelayForPacket(const mesh::Packet* packet, float score,
 
   float slow_base =
       FloodFilterPolicy::slowScopeRxDelayBase(_prefs.rx_delay_base);
-  return (int)((powf(slow_base, 0.85f - score) - 1.0f) * air_time);
+  return repeaterRxDelay(slow_base, score, air_time);
 }
 
 uint32_t MyMesh::getRetransmitDelay(const mesh::Packet *packet) {
