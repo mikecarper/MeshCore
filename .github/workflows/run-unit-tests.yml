@@ -1917,6 +1917,7 @@ jobs:
           MESHCORE_REQUIRE_ARM_COMPILER: '1'
         run: |
           python3 -B test/test_firmware_ram.py
+          python3 -B test/test_esp32_packet_pool.py
           python3 -B test/test_sh1106_memory.py -v
           python3 -B test/test_recent_repeater_storage.py -v
           python3 -B test/test_ota_cold_buffers.py -v

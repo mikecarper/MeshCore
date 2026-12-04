@@ -2,6 +2,9 @@
 
 #include <MeshCore.h>
 #include <helpers/StaticPoolPacketManager.h>
+#if MESH_EXPAND_ESP32_PACKET_POOL
+#include <new>
+#endif
 
 // Fork-owned (not upstream-tracked). Observer builds capture every received packet
 // to MQTT, but RX processing needs a free pool packet first - Dispatcher::checkRecv()
@@ -28,8 +31,7 @@ class RxReservePacketManager : public StaticPoolPacketManager {
   int _rx_reserve, _emergency_floor;
   int _cap;
   PacketQueue _dropped;
-  // scheduled_for per queued packet, keyed by packet pointer. The pool is a fixed set
-  // of _cap Packet objects, so _cap slots cover every possible key with no eviction.
+  // One schedule per allocated packet, keyed by its stable address.
   struct AgeEntry { mesh::Packet* pkt; uint32_t scheduled_for; };
   AgeEntry* _ages;
 
@@ -70,9 +72,29 @@ class RxReservePacketManager : public StaticPoolPacketManager {
     }
   }
 
+#if MESH_EXPAND_ESP32_PACKET_POOL
+protected:
+  size_t additionalQueueStorageSize(int capacity) const override {
+    return PacketQueue::storageSize(capacity) + capacity * sizeof(AgeEntry);
+  }
+
+  void expandAdditionalQueues(int capacity, uint8_t* storage) override {
+    _dropped.expand(capacity, storage);
+    auto* ages = reinterpret_cast<AgeEntry*>(storage + PacketQueue::storageSize(capacity));
+    for (int i = 0; i < capacity; ++i) {
+      new (&ages[i]) AgeEntry(i < _cap ? _ages[i] : AgeEntry{nullptr, 0});
+    }
+    delete[] _ages;
+    _ages = ages;
+    _cap = capacity;
+    if (_rx_reserve < capacity / 4) _rx_reserve = capacity / 4;
+    _emergency_floor = _rx_reserve / 2;
+  }
+#endif
+
 public:
-  RxReservePacketManager(int pool_size, int rx_reserve)
-    : StaticPoolPacketManager(pool_size), _rx_reserve(rx_reserve),
+  RxReservePacketManager(int pool_size, int rx_reserve, int expanded_size = 0)
+    : StaticPoolPacketManager(pool_size, expanded_size), _rx_reserve(rx_reserve),
       _emergency_floor(rx_reserve / 2), _cap(pool_size), _dropped(pool_size) {
     _ages = new AgeEntry[pool_size];
     for (int i = 0; i < pool_size; i++) { _ages[i].pkt = NULL; _ages[i].scheduled_for = 0; }
@@ -130,7 +152,8 @@ public:
   }
 };
 
-// Keep the original Heltec V4 infrastructure pool in step with its RAM budget.
+// Keep the qualified startup capacity. ESP32 infrastructure can grow to 48
+// packets when PSRAM or the internal wireless reserve allows it.
 inline mesh::PacketManager* createInfrastructurePacketManager(int heltec_v4_pool_size) {
 #if defined(HELTEC_LORA_V4)
   const int pool_size = heltec_v4_pool_size;
@@ -139,8 +162,8 @@ inline mesh::PacketManager* createInfrastructurePacketManager(int heltec_v4_pool
   constexpr int pool_size = 32;
 #endif
 #ifdef WITH_MQTT_BRIDGE
-  return new RxReservePacketManager(pool_size, pool_size / 4);
+  return new RxReservePacketManager(pool_size, pool_size / 4, 48);
 #else
-  return new StaticPoolPacketManager(pool_size);
+  return new StaticPoolPacketManager(pool_size, 48);
 #endif
 }

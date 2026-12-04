@@ -392,7 +392,9 @@ def requirements(platform, defines, target):
         # headroom within 2 KiB. Socket/WiFi objects retain their existing
         # network allowance. This never replaces the transient margin.
         parts["host_kiss_codec"] = 2048
-    # Packet bytes plus queue tables and allocation overhead. The LR2021 PRAM
+    # Packet bytes plus queue tables and allocation overhead at startup. ESP32
+    # pool growth is optional and its allocator protects the wireless reserve.
+    # The LR2021 PRAM
     # scanner retains extra receive metadata per packet. Its infrastructure
     # roles allocate 32 packets; the MQTT observer also allocates a fourth
     # queue and a 32-entry age table. Budget the larger case for every
@@ -416,6 +418,9 @@ def requirements(platform, defines, target):
             parts["radio_packet_pool"] = 18432  # 48 packets
         elif "room_server" in target.lower():
             parts["radio_packet_pool"] = 13824  # 36 packets
+    if platform == "ESP32_PLATFORM":
+        # Queue ownership flags and the expansion pointer, limit, and state.
+        parts["packet_pool_growth_state"] = 32
     # These tables moved out of .bss, so linker heap bounds now include their
     # space. Count it as startup allocation instead; C++ assertions bind the
     # per-entry bounds to the production structures.

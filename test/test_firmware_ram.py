@@ -158,12 +158,12 @@ int main() { return 0; }
                             "-DWITH_UDP_BRIDGE=1", str(cpp)], check=True, timeout=30)
         self.assertLessEqual(32 * 336 + 4 * 32 * (4 + 1 + 4) + 32 * 8 + 124 + 46 * 16, 13056)
         self.assertLessEqual(16 * 336 + 3 * 16 * (4 + 1 + 4) + 124 + 26 * 16, 6400)
-        self.assertIn("new StaticPoolPacketManager(16)",
+        self.assertIn("new StaticPoolPacketManager(16, 24)",
                       (ROOT / "examples/companion_radio/MyMesh.cpp").read_text())
         for path, constructor in (
             ("examples/simple_repeater/MyMesh.cpp", "createInfrastructurePacketManager(48)"),
             ("examples/simple_room_server/MyMesh.cpp", "createInfrastructurePacketManager(36)"),
-            ("examples/simple_sensor/SensorMesh.cpp", "StaticPoolPacketManager(32)"),
+            ("examples/simple_sensor/SensorMesh.cpp", "StaticPoolPacketManager(32, 48)"),
         ):
             self.assertIn(constructor, (ROOT / path).read_text())
         flags = {"MESHNOLOGY_W12": 1, "MESH_W12_PRAM_EXPERIMENT": 1,
@@ -1134,7 +1134,8 @@ int main() {
         # The potential five-slot allowance is reported separately: additional
         # clients allocate lazily and must pass the production runtime gate.
         self.assertEqual(plain["required_heap_bytes"], psram["required_heap_bytes"])
-        self.assertEqual(plain["required_heap_bytes"], 119808)
+        self.assertEqual(plain["required_heap_bytes"], 119840)
+        self.assertEqual(plain["components"]["packet_pool_growth_state"], 32)
         self.assertEqual(plain["components"]["mqtt_startup_allowance"], 24576)
         self.assertEqual(psram["components"]["mqtt_startup_allowance"], 24576)
         self.assertEqual(plain["components"]["allocation_and_transient_margin"], 16384)
@@ -1617,7 +1618,7 @@ int main() {
         }
         full = ram.requirements("ESP32_PLATFORM", defines, "Heltec_v3_repeater_observer_mqtt")
         parts = full["components"]
-        self.assertEqual(full["required_heap_bytes"], 201652)
+        self.assertEqual(full["required_heap_bytes"], 201684)
         self.assertEqual(parts["display_pixels_and_driver"], 2048)
         self.assertEqual(parts["uart_bridge_and_driver"], 3072 + 4096)
         self.assertEqual(parts["wireless_stacks"], 49152)

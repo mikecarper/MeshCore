@@ -3345,7 +3345,7 @@ void MyMesh::onSendTimeout() {
 }
 
 MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMeshTables &tables, DataStore& store, AbstractUITask* ui)
-    : BaseChatMesh(radio, *new ArduinoMillis(), rng, rtc, *new StaticPoolPacketManager(16), tables
+    : BaseChatMesh(radio, *new ArduinoMillis(), rng, rtc, *new StaticPoolPacketManager(16, 24), tables
 #if COMPANION_CHANNELS_RTC_STORAGE
         ,mesh::companion::rtcChannels()
 #endif

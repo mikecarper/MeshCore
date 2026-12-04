@@ -1,4 +1,11 @@
 #include "StaticPoolPacketManager.h"
+#if MESH_EXPAND_ESP32_PACKET_POOL
+#include <esp_heap_caps.h>
+#include <new>
+#include <helpers/MQTTConnectionAdmission.h>
+static_assert(alignof(mesh::Packet) <= alignof(mesh::Packet*),
+              "Align the packet expansion block for Packet");
+#endif
 
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
 // The scanner packet pool runtime reservations assume this ceiling.
@@ -19,6 +26,41 @@ PacketQueue::PacketQueue(int max_entries) {
   _num = 0;
   _next_schedule = 0;
 }
+
+#if MESH_EXPAND_ESP32_PACKET_POOL
+PacketQueue::~PacketQueue() {
+  if (_owns_tables) {
+    delete[] _table;
+    delete[] _pri_table;
+    delete[] _schedule_table;
+  }
+}
+
+size_t PacketQueue::storageSize(int capacity) {
+  const size_t bytes = capacity * (sizeof(mesh::Packet*) + sizeof(uint32_t) + sizeof(uint8_t));
+  const size_t alignment = alignof(mesh::Packet*);
+  return (bytes + alignment - 1) & ~(alignment - 1);
+}
+
+void PacketQueue::expand(int capacity, uint8_t* storage) {
+  auto** table = reinterpret_cast<mesh::Packet**>(storage);
+  auto* schedules = reinterpret_cast<uint32_t*>(table + capacity);
+  auto* priorities = reinterpret_cast<uint8_t*>(schedules + capacity);
+  memcpy(table, _table, _num * sizeof(*table));
+  memcpy(priorities, _pri_table, _num * sizeof(*priorities));
+  memcpy(schedules, _schedule_table, _num * sizeof(*schedules));
+  if (_owns_tables) {
+    delete[] _table;
+    delete[] _pri_table;
+    delete[] _schedule_table;
+  }
+  _table = table;
+  _pri_table = priorities;
+  _schedule_table = schedules;
+  _size = capacity;
+  _owns_tables = false;
+}
+#endif
 
 int PacketQueue::countBefore(uint32_t now) const {
   if (now == 0xFFFFFFFF) return _num;  // sentinel: count all entries regardless of schedule
@@ -177,16 +219,84 @@ void PacketQueue::applyBestFloodTransportScope(mesh::Packet* packet,
   }
 }
 
-StaticPoolPacketManager::StaticPoolPacketManager(int pool_size)
+StaticPoolPacketManager::StaticPoolPacketManager(int pool_size, int expanded_size)
     : unused(pool_size), send_queue(pool_size), rx_queue(pool_size),
-      flood_scope_preference(NULL), flood_scope_preference_context(NULL) {
+      flood_scope_preference(NULL), flood_scope_preference_context(NULL)
+#if MESH_EXPAND_ESP32_PACKET_POOL
+      , expansion_limit(expanded_size)
+#endif
+{
+#if !MESH_EXPAND_ESP32_PACKET_POOL
+  (void)expanded_size;
+#endif
   // load up our unusued Packet pool
   for (int i = 0; i < pool_size; i++) {
     unused.add(new mesh::Packet(), 0, 0);
   }
 }
 
+#if MESH_EXPAND_ESP32_PACKET_POOL
+StaticPoolPacketManager::~StaticPoolPacketManager() {
+  if (expansion_storage) heap_caps_free(expansion_storage);
+}
+
+void StaticPoolPacketManager::expandIfNeeded() {
+  const int current = unused.capacity();
+  if (expansion_limit <= current) return;
+  if (unused.count() > getRetryPacketReserve() + 1) {
+    expansion_attempted = false;
+    return;
+  }
+  // Try once per period of low free capacity. Avoid retrying a heap allocation
+  // on every received frame while wireless or OTA owns the available memory.
+  if (expansion_attempted) return;
+  expansion_attempted = true;
+
+  auto bytesFor = [this, current](int capacity) {
+    return 3 * PacketQueue::storageSize(capacity) + additionalQueueStorageSize(capacity)
+        + (capacity - current) * sizeof(mesh::Packet);
+  };
+  int capacity = expansion_limit;
+  auto* storage = static_cast<uint8_t*>(heap_caps_malloc(bytesFor(capacity),
+      MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!storage) {
+    // Leave the established wireless cold-start reserve in internal DMA RAM.
+    constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+    constexpr size_t reserve = MQTTConnectionAdmission::kDmaReserveBytes
+        + MQTTConnectionAdmission::kColdStartAllowanceBytes;
+    const size_t free = heap_caps_get_free_size(caps);
+    const size_t largest = heap_caps_get_largest_free_block(caps);
+    while (capacity > current && (free < bytesFor(capacity) + reserve
+        || largest < bytesFor(capacity) + MQTTConnectionAdmission::kColdStartLargestBytes)) {
+      --capacity;
+    }
+    if (capacity == current) return;
+    storage = static_cast<uint8_t*>(heap_caps_malloc(bytesFor(capacity), caps));
+    if (!storage) return;
+  }
+
+  // All storage is available before moving any queue tables. Existing Packet
+  // addresses are stable so retry, ACK and in-flight references still work.
+  const size_t queue_size = PacketQueue::storageSize(capacity);
+  const size_t additional_queue_size = additionalQueueStorageSize(capacity);
+  unused.expand(capacity, storage);
+  send_queue.expand(capacity, storage + queue_size);
+  rx_queue.expand(capacity, storage + 2 * queue_size);
+  uint8_t* extra = storage + 3 * queue_size;
+  expandAdditionalQueues(capacity, extra);
+  extra += additional_queue_size;
+  for (int i = current; i < capacity; ++i, extra += sizeof(mesh::Packet)) {
+    unused.add(new (extra) mesh::Packet(), 0, 0);
+  }
+  expansion_storage = storage;
+  expansion_limit = capacity;
+}
+#endif
+
 mesh::Packet* StaticPoolPacketManager::allocNew() {
+#if MESH_EXPAND_ESP32_PACKET_POOL
+  expandIfNeeded();
+#endif
   auto* packet = unused.removeByIdx(0);  // NULL if empty.
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   if (packet) { packet->w12_pre_tx_deadline=0; packet->w12_post_tx_retry_used=false; }

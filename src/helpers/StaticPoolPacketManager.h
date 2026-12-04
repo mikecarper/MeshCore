@@ -2,6 +2,12 @@
 
 #include <Dispatcher.h>
 
+#if defined(ESP32_PLATFORM) && defined(ARDUINO_ARCH_ESP32)
+#define MESH_EXPAND_ESP32_PACKET_POOL 1
+#else
+#define MESH_EXPAND_ESP32_PACKET_POOL 0
+#endif
+
 // Zero rejects a candidate as unknown/denied; positive values rank eligible
 // scopes, with larger values preferred when received path lengths are equal.
 typedef uint8_t (*FloodScopePreference)(const mesh::Packet* packet, void* context);
@@ -12,6 +18,9 @@ class PacketQueue {
   uint32_t* _schedule_table;
   int _size, _num;
   uint32_t _next_schedule;
+#if MESH_EXPAND_ESP32_PACKET_POOL
+  bool _owns_tables = true;
+#endif
 
   void rebuildNextTime();
   void applyBestFloodTransportScope(mesh::Packet* packet,
@@ -20,6 +29,13 @@ class PacketQueue {
 
 public:
   PacketQueue(int max_entries);
+#if MESH_EXPAND_ESP32_PACKET_POOL
+  ~PacketQueue();
+  PacketQueue(const PacketQueue&) = delete;
+  PacketQueue& operator=(const PacketQueue&) = delete;
+  static size_t storageSize(int capacity);
+  void expand(int capacity, uint8_t* storage);
+#endif
   mesh::Packet* get(uint32_t now, bool resolve_flood_scope = false,
                     FloodScopePreference scope_preference = NULL,
                     void* scope_preference_context = NULL
@@ -45,6 +61,12 @@ class StaticPoolPacketManager : public mesh::PacketManager {
   PacketQueue unused, send_queue, rx_queue;
   FloodScopePreference flood_scope_preference;
   void* flood_scope_preference_context;
+#if MESH_EXPAND_ESP32_PACKET_POOL
+  int expansion_limit;
+  uint8_t* expansion_storage = nullptr;
+  bool expansion_attempted = false;
+  void expandIfNeeded();
+#endif
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   mesh::Packet* reserved_outbound = nullptr;
   uint32_t reservation_generation = 0;
@@ -53,8 +75,21 @@ class StaticPoolPacketManager : public mesh::PacketManager {
   bool reservationMatches(const mesh::OutboundReservation& reservation) const;
 #endif
 
+#if MESH_EXPAND_ESP32_PACKET_POOL
+protected:
+  virtual size_t additionalQueueStorageSize(int capacity) const { (void)capacity; return 0; }
+  virtual void expandAdditionalQueues(int capacity, uint8_t* storage) {
+    (void)capacity; (void)storage;
+  }
+#endif
+
 public:
-  StaticPoolPacketManager(int pool_size);
+  StaticPoolPacketManager(int pool_size, int expanded_size = 0);
+#if MESH_EXPAND_ESP32_PACKET_POOL
+  ~StaticPoolPacketManager();
+  StaticPoolPacketManager(const StaticPoolPacketManager&) = delete;
+  StaticPoolPacketManager& operator=(const StaticPoolPacketManager&) = delete;
+#endif
 
   void setFloodScopePreference(FloodScopePreference preference, void* context) {
     flood_scope_preference = preference;
