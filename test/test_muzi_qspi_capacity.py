@@ -1,4 +1,4 @@
-"""Run reviewed CustomLFS JEDEC detection/mounting with the scoped Muzi policy."""
+"""Run reviewed CustomLFS JEDEC detection and non-destructive mounting."""
 import importlib.util
 import os
 from pathlib import Path
@@ -121,8 +121,13 @@ static void reset(uint8_t m,uint8_t t,uint8_t c){
 }
 int main(){
  for(unsigned i=0;i<48;++i)g_ADigitalPinMap[i]=i;
+#if defined(TEST_MACRONIX)
+ const uint8_t ids[][3]={{0xc2,0x28,0x15},{0xc2,0x28,0x17}};
+ const uint32_t sizes[]={2097152,8388608};
+#else
  const uint8_t ids[][3]={{0xef,0x40,0x15},{0xef,0x40,0x16},{0xef,0x40,0x17},{0xef,0x40,0x18},{0xc8,0x40,0x17}};
  const uint32_t sizes[]={2097152,4194304,8388608,16777216,8388608};
+#endif
  for(unsigned i=0;i<sizeof(sizes)/sizeof(sizes[0]);++i){
   reset(ids[i][0],ids[i][1],ids[i][2]);media.assign(sizes[i],0xff);
   stored_blocks=sizes[i]/4096;CustomLFS_QSPIFlash fs;
@@ -130,7 +135,14 @@ int main(){
   assert(fs._chip&&fs._total_size==sizes[i]&&fs._flash_total_size==sizes[i]);
   assert(fs._lfs_config.block_count==sizes[i]/4096&&fs._lfs_config.block_size==4096);
   assert(fs._chip->jedec_id[2]==ids[i][2]&&fs._chip->address_bits==24);
+#if defined(TEST_MACRONIX)
+  assert(fs._chip->quad_enable_register==1&&fs._chip->quad_enable_bit==6);
+  assert(fs._chip->read_opcode==0xeb&&fs._chip->program_opcode==0x38);
+  assert(fs._qspi_config.prot_if.readoc==NRF_QSPI_READOC_FASTREAD);
+  assert(fs._qspi_config.prot_if.writeoc==NRF_QSPI_WRITEOC_PP);
+#else
   assert(fs._chip->quad_enable_register==2&&fs._chip->quad_enable_bit==1);
+#endif
   for(void* buffer:{fs._lfs_config.read_buffer,fs._lfs_config.prog_buffer,fs._lfs_config.lookahead_buffer})
    assert((reinterpret_cast<uintptr_t>(buffer)&3)==0);
   assert(!fs.begin(3,26,30,29,28,2)&&reads==1&&mounts==1&&formats==0&&data_reads==0);
@@ -156,7 +168,8 @@ int main(){
   assert(data_reads==sizes[i]/1024&&media.back()==0x7f);
   assert(preserved._lfs_config.block_count==sizes[i]/4096&&preserved._flash_total_size==sizes[i]);
  }
- // Same capacity byte with a different vendor/type is not a recognized part.
+#if !defined(TEST_MACRONIX)
+ // The Muzi-specific cap on accepted chips ignores another vendor's capacity byte.
  const uint8_t rejected[][3]={{0,0,0},{255,255,255},{0x11,0x40,0x17},
   {0xef,0x60,0x16},{0xef,0x40,0x14},{0xef,0x40,0x19},{0xc8,0x40,0x15},{0xc2,0x28,0x15}};
  for(auto& id:rejected){
@@ -164,21 +177,23 @@ int main(){
   assert(!fs.begin(3,26,30,29,28,2)&&reads==1&&mounts==0&&formats==0);
   assert(fs._flash_total_size==0);
  }
- reset(0xef,0x40,0x17);read_ok=false;CustomLFS_QSPIFlash io_error;
+#endif
+ const auto reset_first=[&](){reset(ids[0][0],ids[0][1],ids[0][2]);};
+ reset_first();read_ok=false;CustomLFS_QSPIFlash io_error;
  assert(!io_error.begin(3,26,30,29,28,2)&&mounts==0&&formats==0);
- reset(0xef,0x40,0x17);ready_ok=false;CustomLFS_QSPIFlash busy;
+ reset_first();ready_ok=false;CustomLFS_QSPIFlash busy;
  assert(!busy.begin(3,26,30,29,28,2)&&reads==0&&mounts==0&&formats==0);
 
- reset(0xef,0x40,0x15);media.assign(2097152,0xff);fail_address=2097152-1024;
+ reset_first();media.assign(2097152,0xff);fail_address=2097152-1024;
  CustomLFS_QSPIFlash late_error;
  assert(!late_error.begin(3,26,30,29,28,2)&&formats==0&&data_reads==2048&&mounts==2);
- reset(0xef,0x40,0x15);media.assign(2097152,0xff);read_tick=200;
+ reset_first();media.assign(2097152,0xff);read_tick=200;
  CustomLFS_QSPIFlash deadline;
  assert(!deadline.begin(3,26,30,29,28,2)&&formats==0&&mounts==2&&data_reads<2048&&now_ms>=60000);
- reset(0xef,0x40,0x15);media.assign(2097152,0xff);format_ok=false;
+ reset_first();media.assign(2097152,0xff);format_ok=false;
  CustomLFS_QSPIFlash format_error;
  assert(!format_error.begin(3,26,30,29,28,2)&&formats==1&&mounts==2&&media[0]==0xff);
- reset(0xef,0x40,0x15);media.assign(2097152,0xff);post_format_mount_ok=false;
+ reset_first();media.assign(2097152,0xff);post_format_mount_ok=false;
  CustomLFS_QSPIFlash remount_error;
  assert(!remount_error.begin(3,26,30,29,28,2)&&formats==1&&mounts==3);
 }
@@ -199,10 +214,17 @@ class MuziQspiCapacityTests(unittest.TestCase):
                 FIX.patched_muzi_source(changed)
 
     def test_actual_jedec_table_geometry_mount_and_failure_paths(self):
+        self.check_device_table(FIX.patched_muzi_source(RAW))
+
+    def test_macronix_geometry_mount_and_failure_paths(self):
+        patched = FIX.patched_macronix_source(RAW)
+        self.assertEqual(FIX.patched_macronix_source(patched), patched)
+        self.check_device_table(patched, "-DTEST_MACRONIX")
+
+    def check_device_table(self, patched, *flags):
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
         if not compiler:
             self.skipTest("host C++ compiler required")
-        patched = FIX.patched_muzi_source(RAW)
         descriptor = HEADER[HEADER.index("struct QSPIFlashChip {"):HEADER.index("class CustomLFS_QSPIFlash")]
         table = patched[patched.index("const QSPIFlashChip qspiFlashChips[]"):patched.index("// Global instance")]
         methods = "\n".join(body(patched, signature) for signature in
@@ -217,7 +239,7 @@ class MuziQspiCapacityTests(unittest.TestCase):
             sanitize = (["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
                         if sys.platform.startswith("linux") else [])
             result = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                *sanitize, str(source), "-o", str(binary)], capture_output=True, text=True, timeout=60)
+                *sanitize, *flags, str(source), "-o", str(binary)], capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -249,7 +271,7 @@ class MuziQspiCapacityTests(unittest.TestCase):
             env["CPPDEFINES"] = [("MUZI_BASE", 1)]
             env.build = root / "legacy"
             regular = FIX.replace_qspi_source(env, node)
-            self.assertEqual(regular.read_text(), FIX.patched_source(RAW))
+            self.assertEqual(regular.read_text(), FIX.patched_macronix_source(RAW))
             self.assertIn(FIX.MUZI_MOUNT_BLOCK, regular.read_text())
             self.assertNotIn(FIX.MUZI_SAFE_MOUNT_BLOCK, regular.read_text())
             for flags in (["MESH_MUZI_QSPI_CAPACITY_GUARD"],

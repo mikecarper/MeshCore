@@ -38,42 +38,83 @@ def function_body(source: str, signature: str) -> str:
 
 
 class Nrf52ExtraFsContractTest(unittest.TestCase):
-    def test_missing_primary_identity_and_failed_qspi_use_volatile_storage(self):
+    def test_missing_primary_identity_and_failed_qspi_allow_persistent_provisioning(self):
         store = function_body(STORE.read_text(encoding="utf-8"), "void DataStore::begin()")
         start = store.index("#if defined(NRF52_PLATFORM) && defined(QSPIFLASH)")
         recovery = store[start:store.index("#endif", start) + len("#endif")]
+        source_text = STORE.read_text(encoding="utf-8")
+        load = function_body(source_text, "bool DataStore::loadMainIdentity(")
+        save = function_body(source_text, "bool DataStore::saveMainIdentity(")
         harness = r'''
 #include <cassert>
+#include <cstring>
 #define NRF52_PLATFORM 1
 #define QSPIFLASH 1
 #define MESH_DEBUG_PRINTLN(...) ((void)0)
 enum class IdentityLoadResult { Missing, Loaded, Unreadable };
-namespace mesh::storage {
-struct RamStore { int filesystem() { return 7; } } ram;
-bool available = true;
-RamStore* createRamFallbackFileSystem() { return available ? &ram : nullptr; }
+namespace mesh { struct LocalIdentity { unsigned key = 0; }; }
+struct InternalFlash { unsigned saved_key = 0; bool readable = true; };
+bool contactPathPresence(InternalFlash* fs, const char* path, bool& present) {
+    assert(std::strcmp(path, "/_main.id") == 0);
+    if (!fs->readable) return false;
+    present = fs->saved_key != 0;
+    return true;
 }
-bool recover(bool _identity_creation_blocked, IdentityLoadResult state) {
-    bool using_ram = false;
-    int identity_probe = 0;
-    struct IdentityStore {
-        IdentityLoadResult state;
-        IdentityLoadResult loadResult(const char*, int&) { return state; }
-    } identity_store{state};
-    const auto useVolatilePrimaryFS = [&](int fs) { assert(fs == 7); using_ram = true; };
-    @RECOVERY@
-    return using_ram;
-}
+struct TestStore {
+    InternalFlash* _fs;
+    const InternalFlash* _fsExtra = nullptr;
+    bool _secondary_authority_unknown = true;
+    bool _identity_creation_blocked = true;
+    bool _primary_storage_unavailable = false;
+    struct {
+        InternalFlash& flash;
+        IdentityLoadResult loadResult(const char*, mesh::LocalIdentity& identity) {
+            if (!flash.readable) return IdentityLoadResult::Unreadable;
+            if (!flash.saved_key) return IdentityLoadResult::Missing;
+            identity.key = flash.saved_key;
+            return IdentityLoadResult::Loaded;
+        }
+        bool load(const char* name, mesh::LocalIdentity& identity) {
+            return loadResult(name, identity) == IdentityLoadResult::Loaded;
+        }
+        bool save(const char*, const mesh::LocalIdentity& identity) {
+            flash.saved_key = identity.key;
+            return true;
+        }
+    } identity_store{*_fs};
+    void checkRecovery() {
+        mesh::LocalIdentity identity_probe;
+        @RECOVERY@
+    }
+    bool loadMainIdentity(mesh::LocalIdentity& identity) { @LOAD@ }
+    bool saveMainIdentity(const mesh::LocalIdentity& identity) { @SAVE@ }
+};
 int main() {
-    using State = IdentityLoadResult;
-    assert(recover(true, State::Missing));
-    assert(!recover(true, State::Loaded));
-    assert(!recover(true, State::Unreadable));
-    assert(!recover(false, State::Missing));
-    mesh::storage::available = false;
-    assert(!recover(true, State::Missing));
+    InternalFlash flash;
+    TestStore first{&flash};
+    mesh::LocalIdentity identity;
+    first.checkRecovery();
+    assert(!first.loadMainIdentity(identity));
+    assert(first.saveMainIdentity({42}));
+
+    TestStore rebooted{&flash};
+    rebooted.checkRecovery();
+    assert(rebooted._identity_creation_blocked);
+    assert(rebooted.loadMainIdentity(identity));
+    assert(identity.key == 42 && !rebooted._identity_creation_blocked);
+
+    flash.readable = false;
+    TestStore unreadable{&flash};
+    unreadable.checkRecovery();
+    assert(!unreadable.loadMainIdentity(identity) && !unreadable.saveMainIdentity({9}));
+    assert(flash.saved_key == 42);
+
+    InternalFlash blank, external;
+    TestStore mounted{&blank, &external};
+    mounted.checkRecovery();
+    assert(!mounted.saveMainIdentity({9}));
 }
-'''.replace("@RECOVERY@", recovery)
+'''.replace("@RECOVERY@", recovery).replace("@LOAD@", load).replace("@SAVE@", save)
         with tempfile.TemporaryDirectory(prefix="mesh-qspi-startup-") as directory:
             source, binary = Path(directory) / "test.cpp", Path(directory) / "test"
             source.write_text(harness, encoding="ascii")

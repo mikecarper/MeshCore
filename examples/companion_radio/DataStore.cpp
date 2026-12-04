@@ -306,15 +306,13 @@ void DataStore::begin() {
   }
   #endif
 #if defined(NRF52_PLATFORM) && defined(QSPIFLASH)
-  // A wiped primary can coexist with unreadable external flash that still
-  // holds a legacy identity. Keep both stores intact and use the existing
-  // volatile recovery mode so USB remains available instead of rebooting.
-  if (_identity_creation_blocked &&
+  // The internal store owns the active identity. If QSPI is quarantined and
+  // the internal identity is proven absent, provision it in internal flash.
+  // A legacy identity on QSPI can still be recovered separately.
+  if (_fsExtra == nullptr && _secondary_authority_unknown && _identity_creation_blocked &&
       identity_store.loadResult("_main", identity_probe) == IdentityLoadResult::Missing) {
-    if (auto* recovery = mesh::storage::createRamFallbackFileSystem()) {
-      useVolatilePrimaryFS(recovery->filesystem());
-      MESH_DEBUG_PRINTLN("DataStore: external identity unavailable; using volatile RAM filesystem");
-    }
+    _identity_creation_blocked = false;
+    MESH_DEBUG_PRINTLN("DataStore: external storage unavailable; provisioning identity in internal flash");
   }
 #endif
 #if defined(NRF52_PLATFORM)
@@ -1169,6 +1167,14 @@ bool DataStore::loadPrefs(CompanionNodePrefs& prefs, double& node_lat,
     return false;
   }
   if (!legacy_prefs_exists) {
+#if defined(QSPIFLASH)
+    if (_fsExtra == nullptr && _secondary_authority_unknown) {
+      // Both internal preferences paths are absent. Allow atomic saves to
+      // the canonical internal store while external records stay quarantined.
+      _prefs_load_incomplete = false;
+      return true;
+    }
+#endif
     if (_secondary_authority_unknown) {
       _prefs_load_incomplete = true;
       return false;

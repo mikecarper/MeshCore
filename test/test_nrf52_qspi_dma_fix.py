@@ -179,7 +179,7 @@ extern "C" void* selected(unsigned index) {
             node = Node(source / 'CustomLFS_QSPIFlash.cpp')
             target = fix.replace_qspi_source(env, node)
             self.assertEqual(target, env.build / 'patched-nrf52-qspi/CustomLFS_QSPIFlash.cpp')
-            self.assertEqual(target.read_text(), fix.patched_source(RAW))
+            self.assertEqual(target.read_text(), fix.patched_macronix_source(RAW))
             self.assertEqual({p.name: p.read_bytes() for p in source.iterdir()}, originals)
             before = {p.name: p.stat().st_mtime_ns for p in target.parent.iterdir()}
             self.assertEqual(fix.replace_qspi_source(env, node), target)

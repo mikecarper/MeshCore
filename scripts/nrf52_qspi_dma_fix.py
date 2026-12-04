@@ -7,6 +7,7 @@ allocation lifetime, callbacks and filesystem behavior. Never edit libdeps.
 """
 import hashlib
 from pathlib import Path
+from textwrap import indent
 
 SOURCE_SHA256 = 'b36b21e52480d1c4e56a235d0d9e3d72c4f2141a9d6c46e1781d64dc08180540'
 PATCHED_SHA256 = '1d68cf61699e3988c59d9c7e87efb5479caf5391a847bab6c0e502b5593e35dd'
@@ -75,6 +76,36 @@ MUZI_SAFE_MOUNT_BLOCK = '''    // Older images mounted unrecognized parts with a
       return false;
     }
     Serial.println("Muzi QSPI: initialized blank filesystem");'''
+
+MACRONIX_PATCHED_SHA256 = '9c516f4a16bac75ddb9eebfadf9e1fa20a2e898621d47a6c962e21a42912ce3d'
+MACRONIX_DESCRIPTOR_START = '  // Macronix MX25R1635F - Thinknode M1 / Lilygo T-Echo\n'
+MACRONIX_DESCRIPTOR_END = '// Zetta ZD25WQ16BUIGR - Ultra Low Power 16Mb Flash\n'
+MACRONIX_RECOVERY_MOUNT = '''    if (_chip != nullptr && _chip->jedec_id[0] == 0xC2 && _chip->jedec_id[1] == 0x28) {
+''' + indent(MUZI_SAFE_MOUNT_BLOCK.replace('Muzi QSPI:', 'Macronix QSPI:'), '  ') + '''
+      return true;
+    }
+'''
+
+
+def patched_macronix_source(source):
+    source = source.replace('\r\n', '\n')
+    if digest(source) == MACRONIX_PATCHED_SHA256:
+        return source
+    source = patched_source(source)
+    start = source.index(MACRONIX_DESCRIPTOR_START)
+    end = source.index(MACRONIX_DESCRIPTOR_END, start)
+    descriptor = source[start:end]
+    # MX25R6435F uses the same single-lane command path and 4 KiB/256-byte
+    # geometry as the existing MX25R1635F. Its JEDEC ID is C2 28 17.
+    larger = (descriptor.replace('MX25R1635F - Thinknode M1 / Lilygo T-Echo', 'MX25R6435F - LilyGo T-Impulse Plus')
+              .replace('"MX25R1635F"', '"MX25R6435F"')
+              .replace('0xC2, 0x28, 0x15', '0xC2, 0x28, 0x17')
+              .replace('2097152,                  // 2MB', '8388608,                  // 8 MiB'))
+    source = source[:end] + larger + source[end:]
+    source = source.replace(MUZI_MOUNT_BLOCK, MACRONIX_RECOVERY_MOUNT + MUZI_MOUNT_BLOCK)
+    if digest(source) != MACRONIX_PATCHED_SHA256:
+        raise RuntimeError('Macronix QSPI: unexpected transform result')
+    return source
 
 
 def patched_muzi_source(source):
@@ -154,9 +185,8 @@ def replace_qspi_source(build_env, node):
     source = Path(node.srcnode().get_abspath())
     if source.name != 'CustomLFS_QSPIFlash.cpp' or source.parent.name != 'src':
         return node
-    patched = patched_source(source.read_text(encoding='ascii'))
-    if muzi_capacity_guard(build_env):
-        patched = patched_muzi_source(patched)
+    patch = patched_muzi_source if muzi_capacity_guard(build_env) else patched_macronix_source
+    patched = patch(source.read_text(encoding='ascii'))
     headers = {}
     for name, expected in HEADERS.items():
         try:
