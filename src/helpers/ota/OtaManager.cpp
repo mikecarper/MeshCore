@@ -1038,14 +1038,15 @@ bool OtaManager::handleReqProof(const uint8_t* m, uint16_t n) {
   return queueServeJob(v->m.merkle_root, rp.block_idx, 0); // proof-only, or merge with queued DATA
 }
 
-void OtaManager::serviceEgress(OtaReplyRouteValid route_valid, void* route_ctx) {
+void OtaManager::serviceEgress(OtaReplyRouteValid route_valid, void* route_ctx,
+                              bool allow_source_reads) {
   if (_fstate == FETCHING && _fetch_route.profile < 2 && route_valid &&
       !route_valid(route_ctx, _fetch_route)) {
     failFetch(FETCH_ERROR_RADIO_SESSION);
   }
   // Metadata comes first so an older receiver gets every manifest fragment before its retry horizon. The
   // send callback supplies radio-queue backpressure, and a rejected fragment remains in this descriptor.
-  if (serviceManifestEgress(route_valid, route_ctx)) return;
+  if (allow_source_reads && serviceManifestEgress(route_valid, route_ctx)) return;
 
   // A proactive proof normally follows the final DATA fragment. If it was lost, or the source is older and
   // never sent one, issue the legacy proof request after a short grace. Stay RX-silent while another slot
@@ -1068,6 +1069,9 @@ void OtaManager::serviceEgress(OtaReplyRouteValid route_valid, void* route_ctx) 
     popServeJob();
     return;
   }
+  // Only prepare responses for the loaded block during physical TX. A
+  // synchronous host read here could delay servicing TxDone for this frame.
+  if (!allow_source_reads && !_serve_block_loaded) return;
   ServeView* v = resolve(job.mid);
   if (!v || job.block >= v->m.block_count) {
     popServeJob();
@@ -1083,7 +1087,7 @@ void OtaManager::serviceEgress(OtaReplyRouteValid route_valid, void* route_ctx) 
 #if OTA_BOUNDED_SOURCE_PROOFS
     // Warm proof metadata while DATA waits behind radio backpressure. Never
     // combine this new read with the existing payload load in the same pass.
-    if (was_loaded && v == &_srcv) {
+    if (allow_source_reads && was_loaded && v == &_srcv) {
       BoundedSourceProof* workspace = ensureSourceProofs();
       if (!workspace || !workspace->bind(_srcv_rdctx.src, _srcv_rdctx.idx,
           _src_leaves_off, v->m.block_count, v->m.merkle_root) ||
@@ -1169,7 +1173,7 @@ void OtaManager::serviceEgress(OtaReplyRouteValid route_valid, void* route_ctx) 
     if (!workspace || !workspace->bind(_srcv_rdctx.src, _srcv_rdctx.idx,
         _src_leaves_off, v->m.block_count, v->m.merkle_root)) { popServeJob(); return; }
     _source_buffer_used_at = _now_ms;
-    const auto step = workspace->proof(job.block, proof, np);
+    const auto step = workspace->proof(job.block, proof, np, allow_source_reads);
     if (step == BoundedSourceProof::Step::Pending) return;
     if (step == BoundedSourceProof::Step::Failed) { popServeJob(); return; }
   } else
@@ -1507,6 +1511,10 @@ void OtaManager::clearReassembly() {
   _pipeline_width = OTA_FETCH_PIPELINE_INITIAL;
   _flight_dirty = false;
   _flight_request_pending = false;
+  _gfsk_direct_proven = false;
+  _gfsk_direct_retry_pending = false;
+  _gfsk_recovery_attempts = 0;
+  _gfsk_last_progress_at = _now_ms;
   noteFetchActivity();
 }
 
@@ -1636,24 +1644,40 @@ uint32_t OtaManager::fetchRetryTimeoutMs() const {
   physical_interval = (physical_interval * _tx_spacing_permille + 999u) / 1000u;
   const uint32_t interval = retryServiceIntervalMs(
       physical_interval > UINT32_MAX ? UINT32_MAX : (uint32_t)physical_interval);
+  const bool partial = _observed_path_transmissions != 0 && anyWireDataReceived();
+  const bool fast_partial = partial && fastGfskRecoveryActive();
+  const uint32_t guard = fast_partial && OTA_FETCH_RETRY_GUARD_MS > 150u
+      ? 150u : OTA_FETCH_RETRY_GUARD_MS;
   uint64_t service = (uint64_t)packets * interval;
   service = (service * 5u + 3u) / 4u;                    // 25% CAD/relay contention allowance
-  service += OTA_FETCH_RETRY_GUARD_MS;
+  service += guard;
   uint64_t floor = OTA_FETCH_RETRY_MIN_MS;
-  if (_observed_path_transmissions != 0 && anyWireDataReceived()) {
+  if (partial) {
     // A valid fragment proves this source has already answered the current flight.
     // Missing-fragment requests need not inherit the five-second allowance for
     // an unanswered host/relay request. Four full-packet service intervals cover
     // queued DATA/proof/turnaround; measured airtime and the observed path raise
     // the floor automatically on slower or relayed links.
     uint64_t partial_floor = (uint64_t)interval * 4u;
-    partial_floor += OTA_FETCH_RETRY_GUARD_MS;
-    if (partial_floor < OTA_FETCH_RETRY_PARTIAL_MIN_MS)
-      partial_floor = OTA_FETCH_RETRY_PARTIAL_MIN_MS;
+    partial_floor += guard;
+    // A direct GFSK source has already answered this flight. Keep the measured
+    // service and turnaround allowance, but recover a single lost packet sooner.
+    const uint32_t gfsk_minimum = fast_partial ? 300u : 750u;
+    const uint32_t minimum = _gfsk_recovery_enabled && _direct_confirmed
+        && OTA_FETCH_RETRY_PARTIAL_MIN_MS > gfsk_minimum
+        ? gfsk_minimum : OTA_FETCH_RETRY_PARTIAL_MIN_MS;
+    if (partial_floor < minimum) partial_floor = minimum;
     if (partial_floor < floor) floor = partial_floor;
   }
   if (service < floor) service = floor;
-  if (service > OTA_FETCH_RETRY_MAX_MS) service = OTA_FETCH_RETRY_MAX_MS;
+  uint32_t maximum = OTA_FETCH_RETRY_MAX_MS;
+  if (_gfsk_recovery_enabled && _direct_confirmed && maximum > OTA_FETCH_RETRY_MIN_MS) {
+    // A late packet can briefly inflate the measured cadence for a flight.
+    // On a proven direct GFSK link, retry after an unanswered-flight budget
+    // instead of waiting tens of seconds for that gap to repeat.
+    maximum = OTA_FETCH_RETRY_MIN_MS;
+  }
+  if (service > maximum) service = maximum;
   return retryDelay((uint32_t)service);
 }
 
@@ -1671,6 +1695,17 @@ uint32_t OtaManager::proofGraceMs() const {
 }
 
 void OtaManager::finishFlight() {
+  if (_gfsk_recovery_enabled && !_direct_session && _gfsk_direct_retry_pending) {
+    // A fallback flight proved that the path is responding again. Make one
+    // new direct probe at the flight boundary instead of staying on raw DATA.
+    _gfsk_direct_retry_pending = false;
+    restartGfskWire(true);
+    if (_direct_session) {
+      _pipeline_width = OTA_FETCH_PIPELINE_INITIAL;
+      _flight_dirty = false;
+      return;
+    }
+  }
   const uint8_t old_width = _pipeline_width;
   if (_flight_dirty) {
     if (_pipeline_width > OTA_FETCH_PIPELINE_INITIAL) {
@@ -1713,6 +1748,10 @@ void OtaManager::clearFetchIntent() {
 
 void OtaManager::failFetch(FetchError error) {
   invalidateDirectTransport();
+  if (_gfsk_recovery_enabled && _fstate == FETCHING && _have && !_gfsk_recovery_attempts
+      && (error == FETCH_ERROR_RADIO_SESSION || error == FETCH_ERROR_DATA_TIMEOUT)) {
+    _fetch->checkpoint();
+  }
   if (error == FETCH_ERROR_STORAGE && _fetch && _fetch->canReconnect()
       && pauseFetchForDisconnect()) return;
   if (!_have_desired_mid && _desired_target == 0 && !_archive_fetch) {
@@ -1732,6 +1771,13 @@ void OtaManager::failFetch(FetchError error) {
   _validate = false;
   _archive_fetch = false;
   clearFetchIntent();
+}
+
+void OtaManager::set_gfsk_recovery(bool enabled, bool fast_partial_retry) {
+  if (!enabled && _gfsk_recovery_enabled && _fstate == FETCHING)
+    failFetch(FETCH_ERROR_RADIO_SESSION);
+  _gfsk_recovery_enabled = enabled;
+  _gfsk_fast_partial_retry = enabled && fast_partial_retry;
 }
 
 void OtaManager::completeFetch() {
@@ -2262,6 +2308,7 @@ void OtaManager::verifyStagedStep() {
     }
   } else {
     _fstate = FETCHING;
+    _gfsk_last_progress_at = _now_ms;
     requestMissing();
   }
   _resume_merkle.reset();
@@ -2347,7 +2394,10 @@ bool OtaManager::handleData(const uint8_t* m, uint16_t n) {
     _wire_empty_stalls = 0;                                  // a valid v2 source is still serving this flight
     const uint16_t bit = (uint16_t)(1u << fragment);
     if (!(slot.need & bit)) return false;
-    if (_request_route.direct) _direct_confirmed = true;
+    if (_request_route.direct) {
+      _direct_confirmed = _gfsk_direct_proven = true;
+      _gfsk_direct_retry_pending = true;
+    }
     if (slot.mask & bit) return true;
     memcpy(slot.buf + fragment_off, dm.data + OTA_DATA_V2_STREAM_ID_BYTES, fragment_len);
     slot.mask |= bit;
@@ -2444,6 +2494,8 @@ bool OtaManager::handleProof(const uint8_t* m, uint16_t n) {
     return true;
   }
   _have++;
+  _gfsk_last_progress_at = _now_ms;
+  _gfsk_recovery_attempts = 0;
   OTA_DBG("OTA: block %u OK  have=%u/%u\n", (unsigned)block, (unsigned)_have, (unsigned)_fbc);
   clearReassemblySlot((uint8_t)slot_index);
   // periodically persist progress (meta/leaf page + open payload) so a reboot can resume (no-op for RAM);
@@ -2643,6 +2695,45 @@ void OtaManager::requestMissing() {
   }
 }
 
+bool OtaManager::recoverStalledGfskFetch() {
+  if (!_gfsk_recovery_enabled) return false;
+  const uint32_t retry_window = 3u * fetchRetryTimeoutMs();
+  const uint32_t stall_ms = retry_window > 12000u ? retry_window : 12000u;
+  if (uint32_t(_now_ms - _gfsk_last_progress_at) < stall_ms) return false;
+  if (_gfsk_recovery_attempts >= 2) {
+    failFetch(FETCH_ERROR_DATA_TIMEOUT);
+    return true;
+  }
+
+  if (_have && !_gfsk_recovery_attempts) _fetch->checkpoint();
+  const uint8_t attempts = _gfsk_recovery_attempts + 1;
+  const bool direct_proven = _gfsk_direct_proven;
+  const bool retry_direct = _gfsk_direct_retry_pending;
+  clearReassembly();
+  _gfsk_recovery_attempts = attempts;
+  _gfsk_direct_proven = direct_proven;
+  _gfsk_direct_retry_pending = retry_direct;
+  // A lost reply can leave the session on legacy geometry permanently. Probe
+  // the same radio and manifest again without touching any verified block.
+  restartGfskWire(direct_proven);
+  OTA_DBG("OTA: retry stalled GFSK transfer, retaining %u verified blocks\n", (unsigned)_have);
+  fillPipeline();
+  return true;
+}
+
+void OtaManager::restartGfskWire(bool try_direct) {
+  invalidateDirectTransport();
+  _receive_cadence.reset();
+  _wire_v2_session = _wire_v2_enabled;
+  _wire_v2_confirmed = false;
+  _wire_allow_deflate = _wire_v2_session && _deflate_decode != nullptr;
+  _wire_empty_stalls = 0;
+  _direct_session = try_direct && _direct_transport_enabled && _wire_v2_session
+      && _fetch_route.profile < 2 && _max_hops == 0;
+  _direct_confirmed = false;
+  _fetch_route.direct = _direct_session;
+}
+
 // Walk missing blocks in serial order, excluding blocks already assigned to a pipeline slot.
 uint32_t OtaManager::pickMissingBlock() {
   if (_fbc == 0) return _fbc;
@@ -2728,6 +2819,7 @@ void OtaManager::loop() {
     return;
   }
   if (_fstate != FETCHING) return;
+  if (recoverStalledGfskFetch()) return;
   if (_flight_request_pending) { requestFlight(); return; }
   if (activePipelineSlots() == 0) {
     requestMissing();

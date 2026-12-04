@@ -309,7 +309,8 @@ public:
     FETCH_ERROR_INTEGRITY,
     FETCH_ERROR_MANIFEST_TIMEOUT,
     FETCH_ERROR_LEAVES_TIMEOUT,
-    FETCH_ERROR_RADIO_SESSION
+    FETCH_ERROR_RADIO_SESSION,
+    FETCH_ERROR_DATA_TIMEOUT
   };
 
   // Sentinel for "no block" in the reassembly / peer-REQ / recently-served slots (a real block index is
@@ -495,6 +496,7 @@ public:
   // Coarse clock for source/catalog ages + LRU (the Mesh adapter feeds millis; 0 in host tests is fine).
   void set_clock(uint32_t ms) { _now_ms = ms; }
   bool set_speed(float speed);
+  void set_gfsk_recovery(bool enabled, bool fast_partial_retry = false);
   float speed() const { return _speed; }
   // Sender-only, loss-responsive packet pacing. This does not alter discovery,
   // proof, or retry timers; the user's persisted speed remains an upper bound.
@@ -537,8 +539,14 @@ public:
   uint32_t retryDelay(uint32_t ms) const { return scaleDelay(ms, _speed < 1.0f ? _speed : 1.0f); }
   uint32_t loopIntervalMs(uint32_t normal_ms) const {
     // Resume verification and local leaf comparisons do no radio waiting.
-    return _fstate == VERIFYING_STAGED || (_fstate == WANT_LEAVES && _diffing)
-        ? normal_ms : retryDelay(normal_ms);
+    if (_fstate == VERIFYING_STAGED)
+      return _gfsk_recovery_enabled && normal_ms > 100u ? 100u : normal_ms;
+    if (_fstate == WANT_LEAVES && _diffing) return normal_ms;
+    if (_gfsk_recovery_enabled && _fstate == FETCHING) {
+      const uint32_t limit = fastGfskRecoveryActive() ? 50u : 200u;
+      if (normal_ms > limit) normal_ms = limit;
+    }
+    return retryDelay(normal_ms);
   }
   // Feed the actual TempRadio packet airtime and dispatcher transmit-spacing factor. The fetch retry
   // deadline then follows SF/BW, configured airtime budget, flight width, and observed/configured path.
@@ -636,7 +644,8 @@ public:
   // Fast, non-blocking service called from the main radio loop. It admits at most one retained server
   // response or proof fallback per call; the send callback provides packet-pool/queue backpressure.
   // An optional validator discards expired request sessions before reading or sending a response.
-  void serviceEgress(OtaReplyRouteValid route_valid = nullptr, void* route_ctx = nullptr);
+  void serviceEgress(OtaReplyRouteValid route_valid = nullptr, void* route_ctx = nullptr,
+                     bool allow_source_reads = true);
   // Available only inside the send callback; returns a value, never a retained
   // pointer into a queue that may be compacted after the callback returns.
   OtaReplyRoute replyRoute() const { return _reply_route ? *_reply_route : OtaReplyRoute{}; }
@@ -794,6 +803,11 @@ private:
   bool requestFlight();                                   // send all newly assigned blocks in one OTA_REQ
   bool fillPipeline();                                    // assign + send a new flight only when the old one ended
   void requestMissing();                                  // start a flight, or recover one stalled slot
+  bool fastGfskRecoveryActive() const {
+    return _gfsk_fast_partial_retry && _direct_confirmed && _fetch_route.direct;
+  }
+  bool recoverStalledGfskFetch();
+  void restartGfskWire(bool try_direct);
   uint16_t wireRequestMask(uint32_t block, uint16_t need, uint16_t received,
                            uint16_t encoded_len) const;
   void downgradeWireToLegacy(WireFallback reason);        // old source answered/ignored the v2 request profile
@@ -931,6 +945,12 @@ private:
   bool       _direct_transport_enabled = false;
   bool       _direct_session = false;
   bool       _direct_confirmed = false;
+  bool       _gfsk_recovery_enabled = false;
+  bool       _gfsk_fast_partial_retry = false;
+  bool       _gfsk_direct_proven = false;
+  bool       _gfsk_direct_retry_pending = false;
+  uint8_t    _gfsk_recovery_attempts = 0;
+  uint32_t   _gfsk_last_progress_at = 0;
   OtaReplyRoute _fetch_route;
   uint32_t _direct_transport_epoch;
   bool       _wire_v2_session = true;            // false after an old source responds or the first request stalls

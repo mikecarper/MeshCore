@@ -78,7 +78,7 @@ static void grouped_equivalence() {
       assert(merkle_verify_from_leaf(source.bytes.data() + 17 + block * 4, block,
           output, length, source.root, count));
       const auto before = source.calls;
-      assert(workspace.proof(block, output, length) == Workspace::Step::Ready);
+      assert(workspace.proof(block, output, length, false) == Workspace::Step::Ready);
       assert(source.calls == before); // exact retry never re-reads a pinned group
       ++checked;
     }
@@ -97,6 +97,9 @@ static void helper_faults() {
   assert(workspace.bind(&source, 0, 17, 65, source.root));
   assert(workspace.prepare() == Workspace::Step::Pending);
   const auto warmed = source.calls;
+  uint8_t proof[128], length = 0;
+  assert(workspace.proof(0, proof, length, false) == Workspace::Step::Pending);
+  assert(source.calls == warmed);
   const uint8_t* fragment = nullptr;
   while (workspace.fragment(&other, 0, 17, 101, fragment) == Workspace::Step::Pending) {}
   assert(fragment && !memcmp(fragment, other.bytes.data() + 17, 101));
@@ -109,8 +112,10 @@ static void helper_faults() {
   source.fail_at = 0;
   assert(workspace.bind(&source, 0, 17, 65, source.root));
   while (workspace.prepare() == Workspace::Step::Pending) {}
+  const auto ready = source.calls;
+  assert(workspace.proof(0, proof, length, false) == Workspace::Step::Pending);
+  assert(source.calls == ready);
   source.bytes[17] ^= 1; // source changed after the authenticated root cache was built
-  uint8_t proof[128], length = 0;
   Workspace::Step step;
   do { step = workspace.proof(0, proof, length); } while (step == Workspace::Step::Pending);
   assert(step == Workspace::Step::Failed && length == 0);

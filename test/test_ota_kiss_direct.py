@@ -35,6 +35,18 @@ def dispatcher_harness():
         "  uint32_t receiveProfileGeneration() const override {\n"
         "    return rx_generation ? rx_generation : p.generation[active];\n  }",
     )
+    code = code.replace(
+        "  bool supportsMeshtext() const override { return supported; }",
+        "  bool supportsMeshtext() const override { return supported; }\n"
+        "#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)\n"
+        "  bool gfsk=false, gfsk_airtime=true; unsigned gfsk_speed=2;\n"
+        "  const ota::gfsk::Profile* activeOtaGfskProfile() const override {\n"
+        "    return gfsk ? &ota::gfsk::Profiles[3] : nullptr;\n  }\n"
+        "  const ota::gfsk::Speed* activeOtaGfskSpeed() const override {\n"
+        "    return gfsk ? &ota::gfsk::Speeds[gfsk_speed] : nullptr;\n  }\n"
+        "  bool hasTransmitAirtime(uint8_t, int, uint8_t) override { return gfsk_airtime; }\n"
+        "#endif",
+    )
     start = code.index("  int recvRaw(")
     end = code.index("  void onReceiveProcessed()", start)
     code = code[:start] + r'''
@@ -49,7 +61,7 @@ def dispatcher_harness():
     code = code.replace(
         "bool allow_foreign=true;",
         "bool allow_foreign=true, allow_direct=false;\n"
-        "  unsigned direct_calls=0, direct_rx=0; float speed=1; uint32_t epoch=1;\n"
+        "  unsigned direct_calls=0, direct_rx=0; float speed=1, configured_speed=1; uint32_t epoch=1;\n"
         "  std::vector<uint8_t> direct_message;",
     )
     code = code.replace(
@@ -59,12 +71,16 @@ def dispatcher_harness():
         "#if MESH_ENABLE_OTA_KISS_DIRECT\n"
         "  using Dispatcher::queueDirectOtaRadioFrame;\n"
         "  uint32_t directOtaEpoch() const override { return epoch; }\n"
+        "  std::vector<bool> direct_done;\n"
+        "  void onDirectOtaRadioSendComplete(const uint8_t*,size_t,uint8_t,uint32_t,bool ok) override {\n"
+        "    direct_done.push_back(ok);\n  }\n"
         "  bool allowDirectOtaTransmit(uint8_t,uint32_t) const override { return allow_direct; }\n"
         "  bool onDirectOtaRadioFrame(const uint8_t* b,size_t n,uint8_t,uint32_t) override {\n"
         "    ++direct_calls; const uint8_t* msg=nullptr;uint16_t size=0;\n"
         "    if (!allow_direct || !ota::ota_direct_wire_decode(b,n,msg,size)) return false;\n"
         "    ++direct_rx;direct_message.assign(msg,msg+size);return true;\n"
         "  }\n#endif\n"
+        "  float getOtaSpeedFactor() const override { return configured_speed; }\n"
         "  float getOtaPacketSpeedFactor() const override { return speed; }",
     )
     code += r'''
@@ -289,6 +305,68 @@ int main() {
 '''
         self.compile_run(code, ["-DENABLE_OTA", "-DMESH_ENABLE_MESHTEXT_CHAT=0",
                                "-DMESH_ENABLE_ETHERNET_TUNNEL=0"], dispatcher=True)
+
+    def test_gfsk_stages_one_response_and_respects_the_transmit_owner(self):
+        code = dispatcher_harness() + r'''
+int main() {
+  const uint8_t data[]={ota::OTA_DATA,1};
+  const uint8_t proof[]={ota::OTA_PROOF,2};
+  auto stage = [](Fixture& f,const uint8_t* message) {
+    return f.d.queueDirectOtaRadioFrame(message,2,0,f.radio.p.generation[0]);
+  };
+  { Fixture f;directProfile(f,0);f.radio.gfsk=true;
+    assert(stage(f,data));assert(!stage(f,proof));f.tick();
+    assert(f.radio.sends==1 && f.radio.sent[2]==ota::OTA_DATA);
+    assert(!enqueue(f,0) && !f.d.queueDirectOtaRadioFrame(nullptr,2,0,f.radio.p.generation[0]));
+    assert(stage(f,proof) && !stage(f,data));
+    f.radio.complete=true;f.tick();
+    assert(f.radio.sends==2 && f.radio.sent[2]==ota::OTA_PROOF);
+    assert(f.d.direct_done==std::vector<bool>{true} && f.d.getNumSentDirect()==1);
+    f.radio.complete=true;f.tick();assert(f.d.getNumSentDirect()==2 && !f.d.hasOutbound());
+  }
+  { Fixture f;directProfile(f,0);assert(stage(f,data));f.tick();
+    assert(!stage(f,proof)); // LoRa keeps the single response slot.
+  }
+  { Fixture f;directProfile(f,0);f.radio.gfsk=true;
+    assert(stage(f,data));f.tick();assert(stage(f,proof));
+    f.radio.gfsk_airtime=false;f.radio.complete=true;f.tick();
+    assert(f.radio.sends==1 && f.d.hasOutbound());
+    f.radio.gfsk_airtime=true;f.tick();assert(f.radio.sends==2);
+  }
+  // A 300 kbps response uses a shorter adaptive gap after loss. Lower user
+  // speed limits and slower GFSK rates still apply to the staged frame.
+  for (unsigned mode=0;mode<3;++mode) {
+    Fixture f;directProfile(f,0);f.radio.gfsk=true;
+    if (mode==1) f.d.configured_speed=0.4f;
+    if (mode==2) f.radio.gfsk_speed=1;
+    f.d.speed=0.25f;
+    assert(stage(f,data));f.tick();assert(stage(f,proof));
+    f.radio.complete=true;f.tick(10);
+    const unsigned quiet_ms=mode==0 ? 6 : mode==1 ? 15 : 30;
+    f.tick(quiet_ms-1);assert(f.radio.sends==1);
+    f.tick();assert(f.radio.sends==2);
+  }
+  { Fixture f;directProfile(f,0);f.radio.gfsk=true;
+    assert(stage(f,data));f.tick();assert(stage(f,proof));
+    ++f.d.epoch;f.radio.complete=true;f.tick();
+    assert(f.radio.sends==1 && !f.d.getNumSentDirect() && !f.d.hasOutbound());
+  }
+  { Fixture f;directProfile(f,0);f.radio.gfsk=true;
+    assert(stage(f,data));f.tick();assert(stage(f,proof));
+    assert(f.d.discardQueuedForeignRadioFrame(RadioProfileProtocol::MeshCore));
+    assert(f.d.direct_done==std::vector<bool>{false} && f.radio.sending);
+    f.radio.complete=true;f.tick();assert(f.radio.sends==1 && f.d.getNumSentDirect()==1);
+  }
+  { Fixture f;directProfile(f,0);f.radio.gfsk=true;
+    assert(stage(f,data));f.tick();assert(stage(f,proof));
+    f.tick(1200);
+    assert(f.radio.sends==1 && !f.d.hasOutbound() && (f.d.direct_done==std::vector<bool>{false,false}));
+  }
+}
+'''
+        self.compile_run(code, ["-DENABLE_OTA", "-DMESH_OTA_GFSK_QUALIFIED_915_300=1",
+                               "-DMESH_ENABLE_MESHTEXT_CHAT=0", "-DMESH_ENABLE_ETHERNET_TUNNEL=0"],
+                         dispatcher=True)
 
     def test_channel_wait_retirement_preserves_direct_ota_owner(self):
         code = dispatcher_harness() + r'''

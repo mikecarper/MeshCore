@@ -711,6 +711,12 @@ class Dispatcher {
   uint32_t foreign_radio_generation = 0;
 #if MESH_ENABLE_OTA_KISS_DIRECT
   uint32_t foreign_radio_ota_epoch = 0;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  // Holds the next DATA or PROOF for the same route as the active GFSK TX.
+  uint8_t staged_direct_ota_bytes[MAX_TRANS_UNIT];
+  uint16_t staged_direct_ota_length = 0;
+  bool discardStagedDirectOtaFrame();
+#endif
 #endif
   uint32_t foreign_radio_retry_at = 0, foreign_radio_prepare_deadline = 0;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
@@ -740,12 +746,12 @@ class Dispatcher {
 #if MESH_OTA_PACKET_PACING
   void noteOtaTransmit(uint8_t profile, uint32_t generation, uint32_t airtime,
                        uint32_t now);
-  uint32_t otaQuietRemaining(uint8_t profile, uint32_t generation, uint32_t now);
+  uint32_t otaQuietRemaining(uint8_t profile, uint32_t generation, uint32_t now, bool direct = false);
 #else
   // Fixed-1x relay recipes have no OTA speed setting or source workspace.
   // Keep normal completion hooks, CAD and airtime credit without quiet state.
   void noteOtaTransmit(uint8_t, uint32_t, uint32_t, uint32_t) {}
-  uint32_t otaQuietRemaining(uint8_t, uint32_t, uint32_t) { return 0; }
+  uint32_t otaQuietRemaining(uint8_t, uint32_t, uint32_t, bool = false) { return 0; }
 #endif
 
 protected:
@@ -834,6 +840,12 @@ protected:
   virtual uint32_t directOtaEpoch() const { return 0; }
   bool queueDirectOtaRadioFrame(const uint8_t* message, uint16_t length,
                                uint8_t profile, uint32_t generation);
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  bool isTransmittingDirectGfskOta() const {
+    return foreign_radio_sending && foreign_radio_protocol == RadioProfileProtocol::MeshCore
+        && _radio->isOtaGfskActive();
+  }
+#endif
 #endif
   bool queueForeignRadioFrame(const uint8_t* bytes, size_t length, uint8_t profile, uint32_t generation,
                              RadioProfileProtocol protocol = RadioProfileProtocol::Meshtext);

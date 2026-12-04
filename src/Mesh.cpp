@@ -256,8 +256,8 @@ bool Mesh::otaSendAdapter(void* ctx, const uint8_t* msg, uint16_t len, bool /*fl
   const auto route = context ? context->manager.replyRoute() : ota::OtaReplyRoute{};
 #if MESH_ENABLE_OTA_KISS_DIRECT
   if (route.direct) {
-    // KISS/raw frames bypass the routed Packet pool entirely. The shared
-    // single-frame owner retains exact profile affinity until actual TxDone.
+    // KISS/raw frames bypass the routed Packet pool and retain exact profile
+    // affinity until actual TxDone.
     return m->queueDirectOtaRadioFrame(msg, len, route.profile, route.generation);
   }
 #endif
@@ -562,6 +562,9 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
   const bool ota_active = isAnyTempRadioActive();
   if (!ota_active) {
     if (_ota_temp_was_active) {
+#if MESH_OTA_GFSK_ENABLED
+      ota::ota_ctx().manager.set_gfsk_recovery(false);
+#endif
       ota::ota_ctx().manager.clearPendingEgress();
 #if MESH_ENABLE_OTA_KISS_DIRECT
       discardQueuedForeignRadioFrame(RadioProfileProtocol::MeshCore);
@@ -592,6 +595,10 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
     _next_ota_tick = futureMillis(ota::scaleDelay(OTA_RETRY_TICK_MS, ota_speed < 1.0f ? ota_speed : 1.0f));
   }
   syncOtaTiming(ota::ota_ctx().manager);
+  bool allow_ota_source_reads = true;
+#if MESH_ENABLE_OTA_KISS_DIRECT && MESH_OTA_GFSK_ENABLED
+  allow_ota_source_reads = !isTransmittingDirectGfskOta();
+#endif
   ota::ota_ctx().manager.serviceEgress([](void* ctx, const ota::OtaReplyRoute& route) {
     if (route.profile == 0xFF) return true;
     const auto* mesh = static_cast<Mesh*>(ctx);
@@ -604,7 +611,7 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
     return route.profile < 2 && (!profiles ? route.profile == 0
         : (route.profile == 0 || profiles->enabled())
             && route.generation == profiles->generation[route.profile]);
-  }, this);
+  }, this, allow_ota_source_reads);
   const uint32_t ota_loop_interval = ota::ota_ctx().manager.loopIntervalMs(OTA_RETRY_TICK_MS);
   if ((int32_t)(_next_ota_tick - _ms->getMillis()) > (int32_t)ota_loop_interval) {
     // Entering local verification must not inherit a long radio retry wait.
@@ -898,6 +905,13 @@ void Mesh::syncOtaTiming(ota::OtaManager& manager) {
   if (spacing < 1.0f) spacing = 1.0f;
   if (spacing > 10.0f) spacing = 10.0f;
   manager.set_link_timing(getOtaPacketAirtime(), (uint16_t)(spacing * 1000.0f + 0.5f));
+#if MESH_OTA_GFSK_ENABLED
+  const auto* gfsk = _radio->activeOtaGfskProfile();
+  const auto* rate = _radio->activeOtaGfskSpeed();
+  // An exhausted hourly airtime ledger is expected to remain quiet past the
+  // link retry window. Keep the existing waiting policy on those profiles.
+  manager.set_gfsk_recovery(gfsk && gfsk->airtimeLimit == 0, rate && rate->bitRate == 300000);
+#endif
   manager.set_speed(getOtaSpeedFactor());
 }
 #endif

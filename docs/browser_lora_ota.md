@@ -240,6 +240,12 @@ channel. Both radios return to their normal settings when the window expires.
 The running repeater receives and verifies the normal OTA package. A compatible
 OTAFIX bootloader applies it from the board's existing staging storage.
 
+On 915 MHz, recovery retries missing blocks and can return to the faster direct
+format after the source starts answering again. If `ota status` reports a data
+timeout, the receiver checkpoints its verified blocks. Select the same update
+package to resume. If the link needs a lower GFSK speed, set both radios to that
+speed before resuming the same manifest.
+
 All profiles use Gaussian BT 0.5 and the radio's configured transmit power.
 Set power for your antenna and the applicable radiated-emission limit.
 
@@ -625,7 +631,7 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=gfsk-resume-1"></script>
 <script src="../_javascript/lora_ota_package.js"></script>
 <script src="../_javascript/lora_ota_zip.js"></script>
 <script src="../_javascript/lora_ota_delta.js?v=rak4631-rollback-1"></script>

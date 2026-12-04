@@ -441,18 +441,31 @@ bool Dispatcher::isForeignRadioCurrent() const {
 #if MESH_ENABLE_OTA_KISS_DIRECT
 bool Dispatcher::queueDirectOtaRadioFrame(const uint8_t* message, uint16_t length,
                                          uint8_t profile, uint32_t generation) {
-  if (!radioDirection::radioTransmitAllowed()) return false;
+  if (!message || !length || !radioDirection::radioTransmitAllowed()) return false;
 #if MESH_ENABLE_TX_BEACONS
   if (hasBeaconRadioFrame()) return false;
 #endif
   const auto* profiles = _radio->profiles();
   const uint32_t epoch = directOtaEpoch();
-  if (hasForeignRadioFrame() || !radio_available || _radio->isCarrierWaveActive()
+  if (!radio_available || _radio->isCarrierWaveActive()
       || !epoch
       || !profiles || profile >= 2 || !profiles->canTransmit(profile)
       || profiles->params(profile).protocol != RadioProfileProtocol::MeshCore
       || generation != profiles->generation[profile]
       || !allowDirectOtaTransmit(profile, generation)) return false;
+  if (hasForeignRadioFrame()) {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (isTransmittingDirectGfskOta() && !staged_direct_ota_length
+        && profile == foreign_radio_profile && generation == foreign_radio_generation
+        && epoch == foreign_radio_ota_epoch
+        && (message[0] == ota::OTA_DATA || message[0] == ota::OTA_PROOF)) {
+      staged_direct_ota_length = ota::ota_direct_wire_encode(
+          staged_direct_ota_bytes, sizeof(staged_direct_ota_bytes), message, length);
+      return staged_direct_ota_length != 0;
+    }
+#endif
+    return false;
+  }
   const uint16_t encoded = ota::ota_direct_wire_encode(
       foreign_radio_bytes, sizeof(foreign_radio_bytes), message, length);
   if (!encoded) return false;
@@ -469,6 +482,19 @@ bool Dispatcher::queueDirectOtaRadioFrame(const uint8_t* message, uint16_t lengt
   foreign_radio_sending = false;
   return true;
 }
+
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+bool Dispatcher::discardStagedDirectOtaFrame() {
+  if (!staged_direct_ota_length) return false;
+  const uint16_t length = staged_direct_ota_length;
+  staged_direct_ota_length = 0;
+  if (foreign_radio_ota_epoch == directOtaEpoch()) {
+    onDirectOtaRadioSendComplete(staged_direct_ota_bytes, length, foreign_radio_profile,
+        foreign_radio_generation, false);
+  }
+  return true;
+}
+#endif
 #endif
 
 #if defined(MESH_UNIVERSAL_LTO) && MESH_UNIVERSAL_LTO
@@ -534,12 +560,21 @@ void Dispatcher::finishForeignRadioFrame(bool success, bool account_airtime) {
         foreign_radio_profile, foreign_radio_generation, success);
   }
 #endif
-  // Release ownership before calling the application; it may submit another
-  // explicit user message. No retry is scheduled after any failure/timeout.
+  // Retire the active frame before notifying the application. Only a valid
+  // staged response retains ownership, and a failure never schedules a retry.
   foreign_radio_length = 0;
   foreign_radio_sending = false;
 #if MESH_ENABLE_OTA_KISS_DIRECT
-  foreign_radio_ota_epoch = 0;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (staged_direct_ota_length && success && isForeignRadioCurrent()) {
+    memcpy(foreign_radio_bytes, staged_direct_ota_bytes, staged_direct_ota_length);
+    foreign_radio_length = staged_direct_ota_length;
+    staged_direct_ota_length = 0;
+  } else {
+    discardStagedDirectOtaFrame();
+  }
+#endif
+  if (!foreign_radio_length) foreign_radio_ota_epoch = 0;
 #endif
   foreign_radio_yield_meshcore = true;
   profile_cad_busy[foreign_radio_profile] = 0;
@@ -560,7 +595,14 @@ void Dispatcher::finishForeignRadioFrame(bool success, bool account_airtime) {
 }
 
 bool Dispatcher::discardQueuedForeignRadioFrame(RadioProfileProtocol protocol) {
-  if (!hasForeignRadioFrame() || foreign_radio_sending || foreign_radio_protocol != protocol) return false;
+  if (!hasForeignRadioFrame() || foreign_radio_protocol != protocol) return false;
+  if (foreign_radio_sending) {
+#if MESH_ENABLE_OTA_KISS_DIRECT && MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    return discardStagedDirectOtaFrame();
+#else
+    return false;
+#endif
+  }
   finishForeignRadioFrame(false, false);
   return true;
 }
@@ -601,7 +643,7 @@ bool Dispatcher::checkForeignRadioSend() {
 #endif
   if (!restoreOutboundTxOverrides() || _radio->isCarrierWaveActive()) return false;
   if (foreign_radio_protocol == RadioProfileProtocol::MeshCore
-      && otaQuietRemaining(foreign_radio_profile, foreign_radio_generation, now)) return false;
+      && otaQuietRemaining(foreign_radio_profile, foreign_radio_generation, now, true)) return false;
   // Continuous explicit foreign chat must leave due MeshCore traffic a turn
   // between messages; a blocked/absent MeshCore queue does not stall MT.
   if (foreign_radio_yield_meshcore && _mgr->getOutboundCount(now) > 0) {
@@ -609,7 +651,17 @@ bool Dispatcher::checkForeignRadioSend() {
     return false;
   }
   if (foreign_radio_retry_at && (int32_t)(now - foreign_radio_retry_at) < 0) return false;
-  if (!millisHasNowPassed(next_tx_time)) return false;
+  const int32_t past_tx_deadline = static_cast<int32_t>(now - static_cast<uint32_t>(next_tx_time));
+  if (past_tx_deadline <= 0) {
+#if MESH_ENABLE_OTA_KISS_DIRECT && MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    // A ready GFSK response can start in the completion pass when the TX
+    // budget permits it now. A future deadline still holds the frame.
+    if (past_tx_deadline < 0 || foreign_radio_protocol != RadioProfileProtocol::MeshCore
+        || !_radio->isOtaGfskActive()) return false;
+#else
+    return false;
+#endif
+  }
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (!_radio->hasTransmitAirtime(foreign_radio_profile, foreign_radio_length)) return false;
 #endif
@@ -1749,7 +1801,7 @@ void Dispatcher::noteOtaTransmit(uint8_t profile, uint32_t generation,
 }
 
 uint32_t Dispatcher::otaQuietRemaining(uint8_t profile, uint32_t generation,
-                                       uint32_t now) {
+                                       uint32_t now, bool direct) {
   if (profile >= 2) return 0;
   auto& timing = ota_tx_timing[profile];
   if (timing.generation != generation) {
@@ -1757,8 +1809,20 @@ uint32_t Dispatcher::otaQuietRemaining(uint8_t profile, uint32_t generation,
     return 0;
   }
   if (!timing.airtime) return 0;
-  const uint32_t gap = ota::packetQuietTime(timing.airtime,
-      getOtaPacketSpeedFactor(profile, generation));
+  float speed = getOtaPacketSpeedFactor(profile, generation);
+#if MESH_ENABLE_OTA_KISS_DIRECT && MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  const auto* gfsk = direct ? _radio->activeOtaGfskSpeed() : nullptr;
+  if (gfsk && gfsk->bitRate == 300000) {
+    // Keep loss-responsive spacing on the fast direct link with a smaller
+    // penalty, while the user's configured speed remains an upper bound.
+    const float adjusted = 0.5f + 0.5f * speed;
+    const float configured = getOtaSpeedFactor();
+    speed = configured < adjusted ? configured : adjusted;
+  }
+#else
+  (void)direct;
+#endif
+  const uint32_t gap = ota::packetQuietTime(timing.airtime, speed);
   const uint32_t elapsed = now - timing.finished_at;
   if (elapsed < gap) return gap - elapsed;
   timing.airtime = 0;

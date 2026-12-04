@@ -46,6 +46,7 @@ const recovery = [
   ['storage error', /get storage\.layout and ota self/],
   ['manifest timeout', /LoRa path.*update channel/],
   ['leaves timeout', /LoRa path.*update channel/],
+  ['data timeout; retry same MID', /same package.*resume from the saved blocks/],
   ['radio session changed', /temporary-radio settings/],
   ['unsupported codec', /compatible update package/],
   ['unsupported hash', /compatible update package/],

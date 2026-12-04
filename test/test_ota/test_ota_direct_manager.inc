@@ -1,10 +1,14 @@
 // Included after the shared OTA vectors/codecs in test_ota_core.cpp.
 namespace {
 struct DirectManagerBus {
+  struct Store : OtaStoreRam<16384> {
+    unsigned checkpoints = 0;
+    void checkpoint() override { ++checkpoints; }
+  };
   struct Frame { OtaManager* destination; std::vector<uint8_t> bytes; OtaReplyRoute route; };
   struct End { DirectManagerBus* bus; OtaManager* sender; OtaManager* destination; };
   OtaManager server, client;
-  OtaStoreRam<16384> store;
+  Store store;
   End from_server{this, &server, &client}, from_client{this, &client, &server};
   std::vector<Frame> queue;
   std::vector<std::vector<uint8_t>> direct_requests;
@@ -15,6 +19,8 @@ struct DirectManagerBus {
   bool drop_one = false;
   bool dropped = false;
   bool lose_direct_after_first_block = false;
+  bool drop_requests_after_first_block = false;
+  bool drop_routed_requests = false;
   unsigned drop_direct_requests_after_first_block = 0;
   unsigned reject_direct_requests_after_first_block = 0;
   unsigned dropped_direct_requests = 0;
@@ -42,6 +48,8 @@ struct DirectManagerBus {
       else ++bus.legacy_requests;
       bus.requests.push_back({end.destination, {bytes, bytes + length}, route});
       bus.request_times.push_back(bus.now);
+      if ((bus.drop_requests_after_first_block && bus.client.blocksHave())
+          || (!direct && bus.drop_routed_requests)) return true;
       if (direct && bus.client.blocksHave() != 0 &&
           (bus.lose_direct_after_first_block || bus.drop_direct_requests_after_first_block)) {
         if (bus.drop_direct_requests_after_first_block) --bus.drop_direct_requests_after_first_block;
@@ -223,6 +231,80 @@ TEST(OtaDirectManager, SourceVanishingAfterCommittedBlockFallsBackWithoutRewriti
     }
   }
   EXPECT_TRUE(saw_normal);
+}
+
+TEST(OtaDirectManager, GfskReprobesWideDataAfterStallAndRetainsVerifiedBlocks) {
+  DirectManagerBus bus;
+  MotaManifest manifest;
+  ASSERT_TRUE(mota_parse(SIM_MOTA_1K, SIM_MOTA_1K_LEN, manifest));
+  bus.begin(SIM_MOTA_1K, SIM_MOTA_1K_LEN);
+  bus.client.set_gfsk_recovery(true);
+  bus.client.set_checkpoint_blocks(0);
+  bus.drop_requests_after_first_block = true;
+  bus.pull(manifest);
+  for (unsigned i = 0; i < 1000 && bus.client.blocksHave() == 0; ++i) bus.tick();
+  ASSERT_EQ(bus.client.blocksHave(), 1u);
+  for (unsigned i = 0; i < 1400 && bus.client.directFetchActive(); ++i) bus.tick();
+  ASSERT_FALSE(bus.client.directFetchActive());
+  ASSERT_EQ(bus.client.blocksHave(), 1u);
+  const size_t stalled_at = bus.requests.size();
+  bus.drop_requests_after_first_block = false;
+  bus.drop_routed_requests = true;
+  bus.finish(SIM_MOTA_1K, SIM_MOTA_1K_LEN);
+  EXPECT_EQ(bus.store.checkpoints, 1u);
+  EXPECT_TRUE(bus.client.directFetchConfirmed());
+  ASSERT_GT(bus.requests.size(), stalled_at);
+  for (size_t i = stalled_at; i < bus.requests.size(); ++i) {
+    ReqWindowMsg request{};
+    ASSERT_TRUE(decode_req_window(bus.requests[i].bytes.data(), bus.requests[i].bytes.size(), request));
+    for (uint8_t item = 0; item < request.n_items; ++item) EXPECT_NE(request.items[item].block_idx, 0u);
+  }
+}
+
+TEST(OtaDirectManager, GfskOutageCheckpointsAndAllowsSameManifestResume) {
+  DirectManagerBus bus;
+  MotaManifest manifest;
+  ASSERT_TRUE(mota_parse(SIM_MOTA_1K, SIM_MOTA_1K_LEN, manifest));
+  bus.begin(SIM_MOTA_1K, SIM_MOTA_1K_LEN);
+  bus.client.set_gfsk_recovery(true);
+  bus.client.set_checkpoint_blocks(0);
+  bus.drop_requests_after_first_block = true;
+  bus.pull(manifest);
+  for (unsigned i = 0; i < 1000 && bus.client.blocksHave() == 0; ++i) bus.tick();
+  ASSERT_EQ(bus.client.blocksHave(), 1u);
+  for (unsigned i = 0; i < 6000 && bus.client.fetchState() != OtaManager::FAILED; ++i) bus.tick();
+  ASSERT_EQ(bus.client.fetchError(), OtaManager::FETCH_ERROR_DATA_TIMEOUT);
+  EXPECT_EQ(bus.client.blocksHave(), 1u);
+  EXPECT_EQ(bus.store.checkpoints, 1u);
+  bus.drop_requests_after_first_block = false;
+  ASSERT_EQ(bus.client.pull(manifest.merkle_root, manifest.target_id), OtaManager::PULL_RESUMED);
+  EXPECT_EQ(bus.client.loopIntervalMs(1000), 100u);
+  bus.finish(SIM_MOTA_1K, SIM_MOTA_1K_LEN);
+}
+
+TEST(OtaDirectManager, GfskRepairsPartialDirectFlightSoonerThanStandardLink) {
+  for (unsigned mode = 0; mode < 3; ++mode) {
+    const bool gfsk = mode != 0, fast = mode == 2;
+    DirectManagerBus bus;
+    MotaManifest manifest;
+    ASSERT_TRUE(mota_parse(SIM_MOTA_1K, SIM_MOTA_1K_LEN, manifest));
+    bus.begin(SIM_MOTA_1K, SIM_MOTA_1K_LEN);
+    bus.client.set_gfsk_recovery(gfsk, fast);
+    bus.client.set_link_timing(10, 2000);
+    bus.drop_one = true;
+    bus.pull(manifest);
+    for (unsigned i = 0; i < 200 && !bus.client.directFetchConfirmed(); ++i) bus.tick();
+    ASSERT_TRUE(bus.dropped);
+    ASSERT_TRUE(bus.client.directFetchConfirmed());
+    ASSERT_EQ(bus.requests.size(), 1u);
+    EXPECT_EQ(bus.client.loopIntervalMs(1000), fast ? 50u : gfsk ? 200u : 1000u);
+    EXPECT_EQ(bus.client.fetchRetryTimeoutMs(), fast ? 300u : gfsk ? 750u : 1500u);
+    bus.client.set_link_timing(1000, 2000);
+    if (gfsk) EXPECT_EQ(bus.client.fetchRetryTimeoutMs(), 5000u);
+    else EXPECT_GT(bus.client.fetchRetryTimeoutMs(), 5000u);
+    bus.client.set_link_timing(10, 2000);
+    bus.finish(SIM_MOTA_1K, SIM_MOTA_1K_LEN);
+  }
 }
 
 TEST(OtaDirectManager, ConfirmedEmptyFlightsRetryWideAndResetGraceAfterProgress) {

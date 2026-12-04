@@ -886,6 +886,12 @@ void loop() {
   serviceCommandInterfaces();
 
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
+  const bool gfsk_ota_active =
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      radio_driver.isOtaGfskActive();
+#else
+      false;
+#endif
   // Reduce application activity while the SX1262 listens. Service all IRQs
   // through normal dispatch and bound the deferral of periodic housekeeping.
   static uint32_t last_housekeeping_at = 0;
@@ -894,7 +900,8 @@ void loop() {
   const bool housekeeping_due = since_housekeeping >= V4HousekeepingIntervalMs;
   const bool dual_radio = the_mesh.isDualRadioActive();
   const bool pace_radio2 = radio_driver.canPaceRadioProfiles();
-  if (radio_driver.isInRecvMode() && !radio_driver.hasPendingRadioInterrupt()
+  // A complete 300 kbps GFSK frame can arrive during the normal idle yield.
+  if (!gfsk_ota_active && radio_driver.isInRecvMode() && !radio_driver.hasPendingRadioInterrupt()
       && (!dual_radio || pace_radio2) && !radio_driver.isRxPowerSavingEnabled()
       && (pace_radio2 || !the_mesh.getNodePrefs()->powersaving_enabled || board.isUsbDataConnected()
           || board.isUsbSleepHeld()
@@ -1043,6 +1050,7 @@ void loop() {
   can_power_save = can_power_save && sleep_guard(!user_btn.needsPolling(), mesh::powerdiag::Reason::Button);
 #endif
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
+  can_power_save = can_power_save && sleep_guard(!gfsk_ota_active, mesh::powerdiag::Reason::Ota);
   uint32_t single_radio_wait_ms = 0;
 #endif
   if (can_power_save) {
@@ -1101,9 +1109,9 @@ void loop() {
 
 #if defined(ESP32_PLATFORM)
 #if defined(HELTEC_LORA_V4)
-  // A sleep veto can return after only 1 ms. Give a listening V4 its
-  // usual idle interval even then, unless a packet already needs service.
-  if (!morse_timing && single_radio_wait_ms < V4IdleYieldMs
+  if (gfsk_ota_active) {
+    if (!radio_driver.hasPendingRadioInterrupt()) delay(1);
+  } else if (!morse_timing && single_radio_wait_ms < V4IdleYieldMs
       && !radio_driver.hasPendingRadioInterrupt()) {
     if (the_mesh.isDualRadioActive()) {
       if (!board.isOTAUpdateRunning() && !board.isRadioTestActive()) {

@@ -160,6 +160,7 @@ static const char* fetch_error_word(OtaManager::FetchError error) {
     case OtaManager::FETCH_ERROR_MANIFEST_TIMEOUT: return "manifest timeout";
     case OtaManager::FETCH_ERROR_LEAVES_TIMEOUT:   return "leaves timeout";
     case OtaManager::FETCH_ERROR_RADIO_SESSION:    return "radio session changed";
+    case OtaManager::FETCH_ERROR_DATA_TIMEOUT:     return "data timeout; retry same MID";
     default:                                       return "none";
   }
 }

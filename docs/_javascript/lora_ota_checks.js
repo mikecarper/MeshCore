@@ -238,6 +238,8 @@
       case 'manifest timeout':
       case 'leaves timeout':
         return 'Check the LoRa path and keep both radios on the update channel. Retry the same package; saved blocks may be reused.';
+      case 'data timeout; retry same mid':
+        return 'Reconnect the source and retry the same package to resume from the saved blocks.';
       case 'radio session changed':
         return 'Check that both radios stay on the same update channel, including temporary-radio settings, before retrying.';
       case 'unsupported codec':

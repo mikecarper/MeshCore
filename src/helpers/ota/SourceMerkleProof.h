@@ -65,17 +65,20 @@ public:
     return Step::Pending;
   }
 
-  Step proof(uint32_t block, uint8_t output[128], uint8_t& length) {
+  Step proof(uint32_t block, uint8_t output[128], uint8_t& length,
+             bool allow_source_reads = true) {
     length = 0;
     if (!output || !_source || block >= _count) return Step::Failed;
+    const uint32_t group = block / GroupLeaves;
+    const uint32_t bytes = groupBytes(group);
+    if (!allow_source_reads &&
+        (!_roots_ready || _selected_group != group || _group_used != bytes)) return Step::Pending;
     const Step prepared = prepare();
     if (prepared != Step::Ready) return prepared;
-    const uint32_t group = block / GroupLeaves;
     if (_selected_group != group) {
       _selected_group = group;
       _group_used = 0;
     }
-    const uint32_t bytes = groupBytes(group);
     if (_group_used != bytes) {
       if (!readPart(_source, _index, _offset + group * GroupBytes,
                     _group, bytes, _group_used)) return failProof();

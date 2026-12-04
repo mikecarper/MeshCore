@@ -1338,7 +1338,8 @@ mesh::RadioParamApplyResult RadioLibWrapper::prepareTransmitProfile(uint8_t prof
   if (!mesh::radioDirection::radioTransmitAllowed()) return mesh::RadioParamApplyResult::FAILED;
 #endif
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-  if (_ota_gfsk_restore_pending) return mesh::RadioParamApplyResult::BUSY;
+  if (_ota_gfsk_restore_pending || (_ota_gfsk && _profile_repair_required))
+    return mesh::RadioParamApplyResult::BUSY;
   if (_ota_gfsk) return profile == 0 ? mesh::RadioParamApplyResult::APPLIED : mesh::RadioParamApplyResult::FAILED;
 #endif
 #if defined(MESH_HIL_TX_FREQ_MHZ)
@@ -2267,6 +2268,9 @@ void RadioLibWrapper::finishAGCScanLease() {
 
 mesh::AGCMaintenanceResult RadioLibWrapper::periodicAGCMaintenance(bool adaptive) {
   using Result=mesh::AGCMaintenanceResult;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk || _ota_gfsk_restore_pending) return Result::Deferred;
+#endif
   _agc_scan_lease.fast_retry=false;
   if(!supportsWarmRxRefresh()) {
     if(adaptive) return !isCalibratingNoiseFloor() && tryResetAGC() ? Result::Applied : Result::Deferred;
@@ -2363,6 +2367,9 @@ bool RadioLibWrapper::tryResetAGC() {
 }
 
 bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor) {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk || _ota_gfsk_restore_pending) return false;
+#endif
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.pending) return false;
 #endif
@@ -2431,7 +2438,25 @@ bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor) {
 
 bool RadioLibWrapper::recoverRadio(bool hard) {
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-  if (_ota_gfsk || _ota_gfsk_restore_pending) return false; // lease owns restoration
+  if (_ota_gfsk_restore_pending) return false;
+  if (_ota_gfsk) {
+    if (_cw_active || state == STATE_TX_WAIT || (!hard && isChipBusy())
+        || (state == STATE_RX && isPacketPendingOrReceiving())) return false;
+    // The OTA lease still owns this tuple. Normal deep recovery would leave
+    // LoRa configured while the dispatcher still accounts for GFSK packets.
+    // Rearm the same profile without changing its generation or airtime ledger.
+    state = STATE_IDLE;
+    _profile_repair_required = true;
+    if (hard) ++n_wd_hard;
+    else ++n_wd_soft;
+    if (!configureOtaGfsk(*_ota_gfsk, *_ota_gfsk_speed, _cur_dbm) || !registerInterruptAction()) return false;
+    claimRadioInterrupt();
+    _irq_probe_failures = 0;
+    _profile_repair_required = false;
+    _rx_retry_pending = false;
+    startRecv();
+    return isInRecvMode();
+  }
 #endif
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.pending) return false;
@@ -2483,6 +2508,9 @@ bool RadioLibWrapper::recoverRadio(bool hard) {
 }
 
 void RadioLibWrapper::rxPsWatchdogCheck() {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_ota_gfsk || _ota_gfsk_restore_pending) return;
+#endif
   // don't interfere mid-transmit or with a completed-but-unread packet
   // (a pending DIO1 event is itself proof the radio is alive; recvRaw() will
   // re-arm and re-base the watchdog)

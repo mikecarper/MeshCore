@@ -256,6 +256,68 @@ class RadioInterruptRecoveryTests(unittest.TestCase):
     def test_removed_flood_retry_guard_repeats_actual_timed_out_transmission(self):
         self.run_dispatcher_retry(remove_guard=True)
 
+    def test_gfsk_watchdog_reapplies_the_active_radio_lease(self):
+        source = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
+        recovery = method(source, "bool RadioLibWrapper::recoverRadio(bool hard)")
+        compile_run(r'''
+#include <cassert>
+#include <helpers/ota/OtaGfsk.h>
+#define STATE_IDLE 0
+#define STATE_RX 1
+#define STATE_TX_WAIT 3
+#define MESH_DEBUG_PRINTLN(...) ((void)0)
+#define RADIO_LIVENESS_SOFT_ONLY
+using namespace mesh::ota::gfsk;
+struct RadioLibWrapper {
+  const Profile* _ota_gfsk = &Profiles[3];
+  const Speed* _ota_gfsk_speed = &Speeds[2];
+  bool _ota_gfsk_restore_pending = false, _cw_active = false;
+  bool _profile_repair_required = false, _rx_retry_pending = true;
+  bool pending = false, busy = false, configured = true;
+  unsigned _irq_probe_failures = 2, n_wd_soft = 0, n_wd_hard = 0;
+  unsigned gfsk_configurations = 0, normal_resets = 0, _profile_generation = 8;
+  int state = STATE_IDLE, _cur_dbm = -9;
+  bool isChipBusy() const { return busy; }
+  bool hasPendingRadioInterrupt() const { return pending; }
+  bool isReceivingPacket() const { return pending; }
+  bool isPacketPendingOrReceiving() const { return pending; }
+  bool configureOtaGfsk(const Profile& profile, const Speed& speed, int power) {
+    assert(&profile == &Profiles[3] && speed.bitRate == 300000 && power == -9);
+    ++gfsk_configurations;
+    return configured;
+  }
+  bool registerInterruptAction() { return true; }
+  void claimRadioInterrupt() { pending = false; }
+  void startRecv() { state = STATE_RX; }
+  bool isInRecvMode() const { return state == STATE_RX; }
+  bool resetAGCIfIdle() { ++normal_resets; return true; }
+  bool recoverRadio(bool hard);
+};
+''' + recovery + r'''
+int main() {
+  RadioLibWrapper radio;
+  radio.state = STATE_RX;
+  radio.pending = true;
+  assert(!radio.recoverRadio(true) && radio.gfsk_configurations == 0);
+  radio.state = STATE_IDLE;
+  radio.busy = true;
+  assert(!radio.recoverRadio(false) && radio.gfsk_configurations == 0);
+  radio.configured = false;
+  assert(!radio.recoverRadio(true) && radio._profile_repair_required);
+  assert(radio.state == STATE_IDLE);
+  radio.configured = true;
+  assert(radio.recoverRadio(true) && radio.isInRecvMode());
+  assert(radio.n_wd_hard == 2 && radio.gfsk_configurations == 2);
+  assert(!radio.pending && !radio._profile_repair_required && !radio._rx_retry_pending);
+  assert(radio._profile_generation == 8 && radio.normal_resets == 0);
+  radio._ota_gfsk_restore_pending = true;
+  assert(!radio.recoverRadio(true) && radio.gfsk_configurations == 2);
+  radio._ota_gfsk_restore_pending = false;
+  radio._ota_gfsk = nullptr;
+  assert(radio.recoverRadio(false) && radio.normal_resets == 1);
+}
+''', ("-DMESH_OTA_GFSK_QUALIFIED_915_300=1", "-DENABLE_OTA"))
+
     def test_actual_wrapper_header_uses_actual_radio_base(self):
         # Keep Mesh/Dispatcher and the wrapper header real: the common test
         # Mesh.h gives Radio a virtual destructor that production does not.
