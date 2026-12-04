@@ -12,6 +12,7 @@
     {level: 2, bitRate: 150000, bandwidth: 234.3},
     {level: 3, bitRate: 300000, bandwidth: 467}
   ];
+  const autoGfskSpeeds = [gfskSpeeds[1], gfskSpeeds[2], gfskSpeeds[0]];
   const gfskProfiles = [
     {id: 'eu-gfsk', name: 'EU', frequency: 869.525, maxLevel: 2},
     {id: 'gfsk-433', name: '433', frequency: 433.175, maxLevel: 2},
@@ -392,7 +393,8 @@
           return (levels & levelBit(advertised)) && !(levels & ~validMask) ? levels : 0;
         };
         const common = mask(await local(command)) & mask(await remote(command));
-        const speed = gfskSpeeds.slice().reverse().find(speed => (common & levelBit(speed)) &&
+        const speeds = v.gfskLevel ? gfskSpeeds : autoGfskSpeeds;
+        const speed = speeds.find(speed => (common & levelBit(speed)) &&
           (!v.gfskLevel || speed.level === v.gfskLevel));
         need(speed, 'Both radios need the selected GFSK profile ready at the same rate. Check firmware, radio2 and the airtime startup guard, or choose a LoRa profile.');
         v.bandwidth = speed.bandwidth;
@@ -844,6 +846,7 @@
     }
   }
   return {recommend, recommendProfile, regions:profiles?.profiles || [], gfskProfiles, gfskSpeeds, gfskProfile,
+    preferredGfskLevel: autoGfskSpeeds[0].level,
     commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
     settings, temporary, secondary, secondarySignature, crossing, schedule};
 });

@@ -99,16 +99,19 @@ async function verifyLease(value, name, replies, wantedBandwidth) {
 
 test('EU GFSK schedules a primary trial, confirms both radios and extends the lease', async () => {
   const reply = 'GFSK EU 150000 ready';
-  await verifyLease(settings, 'EU', {source: reply, target: reply}, 234.3);
+  await verifyLease({...settings, gfskLevel: 0}, 'EU', {source: reply, target: reply}, 234.3);
 });
 
-test('Auto chooses the highest common qualified level and respects the region cap', async () => {
+test('Auto prefers a common qualified 150 kb/s rate and respects the region cap', async () => {
   const euA = 'GFSK 864 150000 ready levels=3', euB = 'GFSK 864 150000 ready levels=2';
   await verifyLease({...settings, frequency: 864.1, gfskLevel: 0}, '864', {source: euA, target: euB}, 234.3);
   const fast = 'GFSK 915 300000 ready levels=7', mid = 'GFSK 915 150000 ready levels=3';
   const us = {...settings, frequency: 915, bandwidth: 467, gfskLevel: 0};
-  await verifyLease(us, '915', {source: fast, target: fast}, 467);
+  await verifyLease(us, '915', {source: fast, target: fast}, 234.3);
   await verifyLease(us, '915', {source: fast, target: mid}, 234.3);
+  await verifyLease(us, '915', {source: fast, target: 'GFSK 915 80000 ready levels=1'}, 187.2);
+  await verifyLease(us, '915', {source: fast, target: 'GFSK 915 300000 ready levels=5'}, 467);
+  await verifyLease({...us, gfskLevel: 3}, '915', {source: fast, target: fast}, 467);
   await assert.rejects(verifyLease({...us, gfskLevel: 3}, '915', {source: fast, target: mid}, 467), /same rate/);
   await assert.rejects(verifyLease({...settings, frequency: 864.1, gfskLevel: 0}, '864',
     {source: 'GFSK 864 300000 ready levels=7', target: euB}, 234.3), /same rate/);

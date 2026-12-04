@@ -157,7 +157,7 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
       <summary>Update channel options</summary>
       <label>Region<select data-role="radio-region"><option value="auto">Auto (recognized radio settings)</option><option value="eu-gfsk">EU / UK GFSK fast (869.525 MHz)</option><option value="gfsk-433">EU / UK GFSK (433.175 MHz)</option><option value="gfsk-864">EU / UK GFSK (864.100 MHz)</option><option value="gfsk-915">US GFSK (915.000 MHz, Part 15.249)</option></select></label>
       <p data-role="radio-region-status">Detected from recognized radio settings. Choose a region to override.</p>
-      <label data-role="radio-gfsk-controls" hidden>GFSK speed<select data-role="radio-gfsk-speed"><option value="0">Auto (fastest common)</option><option value="1">1 - 80 kb/s</option><option value="2">2 - 150 kb/s</option><option value="3">3 - 300 kb/s</option></select></label>
+      <label data-role="radio-gfsk-controls" hidden>GFSK speed<select data-role="radio-gfsk-speed"><option value="0">Auto (prefer 150 kb/s)</option><option value="1">1 - 80 kb/s</option><option value="2">2 - 150 kb/s</option><option value="3">3 - 300 kb/s</option></select></label>
       <button type="button" data-role="radio-reset" class="lora-ota-secondary" hidden>Reset manual overrides</button>
       <label>Update frequency (MHz)<input data-role="radio-frequency" type="number" min="150" max="2500" step="0.001" placeholder="Choose a frequency"></label>
       <label>Bandwidth (kHz)<select data-role="radio-bandwidth"><option value="7.8">7.8</option><option value="10.4">10.4</option><option value="15.6">15.6</option><option value="20.8">20.8</option><option value="31.25">31.25</option><option value="41.7">41.7</option><option value="62.5">62.5</option><option value="125">125</option><option value="250" selected>250</option><option value="500">500</option></select></label>
@@ -233,10 +233,11 @@ Browser storage can be unavailable, cleared, or full. If the firmware cannot be 
 
 ## GFSK direct updates
 
-Select a GFSK profile under **Update channel options**. Auto selects the fastest
-speed both radios report for that profile. The page
-checks this before programming a short primary-radio trial over the normal
-channel. Both radios return to their normal settings when the window expires.
+Select a GFSK profile under **Update channel options**. Auto selects 150 kb/s
+when both radios report support. Otherwise, it uses their fastest common rate
+for that profile. The page checks this before programming a short primary-radio
+trial over the normal channel. Both radios return to their normal settings when
+the window expires.
 The running repeater receives and verifies the normal OTA package. A compatible
 OTAFIX bootloader applies it from the board's existing staging storage.
 
@@ -657,7 +658,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_chain_ui.js?v=auto-paths-3"></script>
 <script src="../_javascript/lora_ota_auto_chain.js?v=gat-bridge-withdrawal-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
-<script src="../_javascript/lora_ota_radio_setup.js?v=staged-offset-2"></script>
+<script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-auto-150"></script>
 <script src="../_javascript/lora_ota_recovery.js?v=usb-retry-1"></script>
 <script src="../_javascript/lora_ota_secondary_only.js?v=1"></script>
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
@@ -667,4 +668,4 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=gfsk-auto-150"></script>

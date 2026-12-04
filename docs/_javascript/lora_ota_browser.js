@@ -540,7 +540,8 @@
     const gfsk=selectedGfsk();
     if(gfsk){
       const gfskLevel=selectedGfskLevel(gfsk);
-      const speed=LoraOtaRadioSetup.gfskSpeeds[(gfskLevel||gfsk.maxLevel)-1];
+      const preferredLevel=Math.min(gfsk.maxLevel,LoraOtaRadioSetup.preferredGfskLevel);
+      const speed=LoraOtaRadioSetup.gfskSpeeds[(gfskLevel||preferredLevel)-1];
       return {frequency:gfsk.frequency,bandwidth:speed.bandwidth,sf:0,cr:0,gfskLevel,
         preamble:32,minutes:Number($('radio-minutes').value)};
     }
