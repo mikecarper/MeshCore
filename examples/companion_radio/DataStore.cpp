@@ -850,16 +850,21 @@ File DataStore::openDirectory(FILESYSTEM* fs, const char* path) {
 }
 
 bool DataStore::removeFile(const char* filename) {
-  return _fs->remove(filename);
+  return removeFile(_fs, filename);
 }
 
 bool DataStore::removeFile(FILESYSTEM* fs, const char* filename) {
-  return fs->remove(filename);
+  const bool removed = fs->remove(filename);
+#if COMPANION_FEATURE_BOOKS
+  if (removed && fs == readerFS()) mesh::books::library.invalidateCatalog();
+#endif
+  return removed;
 }
 
 bool DataStore::formatFileSystem() {
 #if COMPANION_FEATURE_BOOKS
   mesh::books::library.abort();
+  mesh::books::library.invalidateCatalog();
 #endif
 #if defined(NRF52_PLATFORM) && defined(QSPIFLASH)
   // An explicit erase must cover every configured store. A quarantined QSPI

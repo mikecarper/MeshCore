@@ -625,15 +625,22 @@ int main() {
     def test_reader_button_routing_and_profile_gate(self):
         ui = (ROOT / "examples/companion_radio/ui-new/UITask.cpp").read_text(encoding="utf-8")
         home = extract_braced(ui, "class HomeScreen")
+        pages = extract_braced(home, "enum HomePage")
+        self.assertRegex(pages, r"FIRST,\s*#if COMPANION_FEATURE_BOOKS\s+READER,")
+        visibility = extract_braced(home, "bool isPageVisible(")
+        self.assertIn("if (page == HomePage::READER) return mesh::books::library.bookSlots", visibility)
+        entry = extract_braced(home, "bool isReaderEntryPage(")
+        self.assertIn("if (isReaderPage()) return isPageVisible(_page);", entry)
+        self.assertIn("return isRadioPage();", entry)
         short_press = extract_braced(home, "bool handleInput(char c) override")
         self.assertEqual(short_press.count("showReader("), 1)
         self.assertIn("#if COMPANION_FEATURE_BOOKS\n"
-                      "    if (key == KEY_ENTER && isRadioPage()) { _task->showReader(); return true; }\n"
+                      "    if (key == KEY_ENTER && isReaderEntryPage()) { _task->showReader(); return true; }\n"
                       "#endif", short_press)
         long_press = extract_braced(ui, "char UITask::handleLongPress(")
-        self.assertRegex(long_press, r"if\s*\(c\s*==\s*KEY_ENTER[\s\S]*?isRadioPage\(\)\)\s*\{\s*showReader\(\)")
+        self.assertRegex(long_press, r"if\s*\(c\s*==\s*KEY_ENTER[\s\S]*?isReaderEntryPage\(\)\)\s*\{\s*showReader\(\)")
         self.assertLess(long_press.index("isReaderActive()"), long_press.index("enterCLIRescue()"))
-        self.assertLess(long_press.index("isRadioPage()"), long_press.index("enterCLIRescue()"))
+        self.assertLess(long_press.index("isReaderEntryPage()"), long_press.index("enterCLIRescue()"))
         self.assertIn("#elif COMPANION_FEATURE_READER\n#include \"ReaderScreen.h\"", ui)
         self.assertLess(ui.index("#define UI_BUTTON_READER_HINT 1"),
                         ui.index('#include "ReaderScreen.h"'))

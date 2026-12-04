@@ -15,15 +15,27 @@ class Library {
   FILESYSTEM* _upload_fs = nullptr;
   uint32_t _size = 0, _offset = 0, _crc = 0, _last = 0;
   unsigned _slot = kSlots;
+  FILESYSTEM* _catalog_fs = nullptr;
+  uint32_t _occupied = 0, _readable = 0, _unread = 0;
+  uint32_t _catalog_version = 0, _catalog_retry_at = 0;
+
   void closeUpload();
+  void expireUpload();
+  bool index(DataStore& store, FILESYSTEM* fs);
+  bool removeSlot(FILESYSTEM* fs, unsigned slot);
 
 public:
   void abort();
-  bool book(DataStore& store, unsigned slot, Book& result);
+  void invalidateCatalog();
+  uint32_t bookSlots(DataStore& store) const;
+  uint32_t catalogVersion() const { return _catalog_version; }
+  bool book(DataStore& store, unsigned slot, Book& result, bool read_section_titles = false);
   bool chapter(DataStore& store, unsigned slot, unsigned index, Chapter& result);
+  bool sectionTitle(DataStore& store, unsigned slot, const Book& book, unsigned index,
+                    char (&title)[kSectionTitle]);
   bool passage(DataStore& store, unsigned slot, unsigned index, char (&out)[kPlain + 1]);
   bool command(DataStore& store, const char* input, char* reply, size_t cap);
-  void poll();
+  void poll(DataStore& store);
 };
 
 extern Library library;

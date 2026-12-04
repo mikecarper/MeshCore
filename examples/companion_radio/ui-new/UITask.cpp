@@ -464,6 +464,9 @@ public:
 class HomeScreen : public UIScreen {
   enum HomePage {
     FIRST,
+#if COMPANION_FEATURE_BOOKS
+    READER,
+#endif
 #if UI_POCKET_GUI
     MAP,
     STATUS,
@@ -677,6 +680,9 @@ class HomeScreen : public UIScreen {
   }
 
   bool isPageVisible(uint8_t page) const {
+#if COMPANION_FEATURE_BOOKS
+    if (page == HomePage::READER) return mesh::books::library.bookSlots(the_mesh.readerStore()) != 0;
+#endif
 #if UI_WIFI_SETUP_HOME_PAGE == 1
     if (page == HomePage::WIFI_SETUP_OPEN && WebConfigServer::getSetupInfo(nullptr, 0, nullptr, 0)) return false;
 #endif
@@ -819,6 +825,9 @@ class HomeScreen : public UIScreen {
     if (_pocket_browsing) frame.hint = "1x older  2x newer  hold exit";
     else if (_pocket_zooming) frame.hint = "1x zoom in  2x out  hold done";
     else if (_pocket_editing) frame.hint = "1x value  2x field  hold save";
+#if COMPANION_FEATURE_BOOKS
+    else if (isReaderPage()) frame.hint = "click next  2x back  hold open";
+#endif
     else if (isRadioPage()) frame.hint = "click next  2x back";
     else if (_page == HomePage::FIRST) frame.hint = "click next  2x back  hold browse";
     else if (_page == HomePage::MAP) frame.hint = "click next  2x back  hold zoom";
@@ -855,6 +864,10 @@ class HomeScreen : public UIScreen {
           snprintf(text, sizeof(text), "RX power saving %s / CAD %s", status.rx_powersaving_enabled ? "on" : "off", status.cad_enabled ? "on" : "off"); row(text);
           mesh::ui::formatRadioProfileNoiseFloor(text, sizeof(text), "Radio 1 noise", status.noise_floor_1, status.noise_floor_1_seconds); row(text);
         }
+#if COMPANION_FEATURE_BOOKS
+      } else if (isReaderPage()) {
+        _pocket.header("Reader");
+#endif
       } else if (_page == HomePage::RECENT) {
         _pocket.header("Recently heard");
         const int count = the_mesh.getRecentlyHeard(recent, UI_RECENT_LIST_SIZE);
@@ -1010,6 +1023,19 @@ public:
 #if COMPANION_FEATURE_READER || COMPANION_FEATURE_BOOKS || UI_POCKET_GUI
   bool isRadioPage() const {
     return _page == HomePage::RADIO || _page == HomePage::RADIO2;
+  }
+#endif
+
+#if COMPANION_FEATURE_BOOKS
+  bool isReaderPage() const { return _page == HomePage::READER; }
+#endif
+
+#if COMPANION_FEATURE_READER || COMPANION_FEATURE_BOOKS
+  bool isReaderEntryPage() const {
+#if COMPANION_FEATURE_BOOKS
+    if (isReaderPage()) return isPageVisible(_page);
+#endif
+    return isRadioPage();
   }
 #endif
 
@@ -1372,6 +1398,13 @@ public:
         display.setCursor(display.width() - timestamp_width - 1, y);
         display.print(tmp);
       }
+#if COMPANION_FEATURE_BOOKS
+    } else if (isReaderPage()) {
+      display.setTextSize(2);
+      display.drawTextCentered(display.width() / 2, body_top + 2, "Reader");
+      display.setTextSize(1);
+      display.drawTextCentered(display.width() / 2, body_top + 27, PRESS_LABEL " to open");
+#endif
     } else if (_page == HomePage::RADIO || _page == HomePage::RADIO2
                || _page == HomePage::RADIO_STATUS) {
       display.setColor(UIColor::primary_txt);
@@ -1810,7 +1843,7 @@ public:
       return true;
     }
 #if COMPANION_FEATURE_BOOKS
-    if (key == KEY_ENTER && isRadioPage()) { _task->showReader(); return true; }
+    if (key == KEY_ENTER && isReaderEntryPage()) { _task->showReader(); return true; }
 #endif
     if (key == KEY_ENTER && (_page == HomePage::RADIO_STATUS
 #if UI_POCKET_GUI
@@ -2546,7 +2579,7 @@ void UITask::showReader() {
 }
 
 void UITask::closeReader() {
-  // Home retains the selected radio page while the reader is open.
+  // Home retains its selected page while the reader is open.
   setCurrScreen(home);
 }
 #endif
@@ -2979,7 +3012,7 @@ void UITask::loop() {
       c = handleLongPress(KEY_ENTER);
     } else {
 #if COMPANION_FEATURE_READER || COMPANION_FEATURE_BOOKS
-      if (isReaderActive() || (curr == home && static_cast<HomeScreen*>(home)->isRadioPage()))
+      if (isReaderActive() || (curr == home && static_cast<HomeScreen*>(home)->isReaderEntryPage()))
         c = handleLongPress(KEY_ENTER);
       else
 #endif
@@ -3370,7 +3403,7 @@ char UITask::handleLongPress(char c) {
 #endif
   }
   if (c == KEY_ENTER && _display != NULL && curr == home
-      && static_cast<HomeScreen*>(home)->isRadioPage()) {
+      && static_cast<HomeScreen*>(home)->isReaderEntryPage()) {
     showReader();
     return 0;
   }

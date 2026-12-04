@@ -19,7 +19,11 @@ static File openBook(DataStore& store, unsigned slot) {
   char path[9];
   pathFor(slot, path);
   FILESYSTEM* fs = store.readerFS();
-  return slot < kSlots ? openFileRead(fs, path) : emptyFile(fs);
+  if (!fs || slot >= kSlots) return emptyFile(fs);
+  // A missing SPIFFS path can open as a virtual directory.
+  File file = fs->open(path);
+  if (file && file.isDirectory()) file.close();
+  return file;
 }
 
 struct ReadFile {
@@ -29,10 +33,12 @@ struct ReadFile {
   }
 };
 
-bool Library::book(DataStore& store, unsigned slot, Book& result) {
+bool Library::book(DataStore& store, unsigned slot, Book& result, bool read_section_titles) {
   File file = openBook(store, slot);
   if (!file) return false;
-  const bool ok = header(ReadFile{file}, file.size(), result);
+  const ReadFile read{file};
+  const bool ok = header(read, file.size(), result);
+  if (ok && read_section_titles) result.section_titles = sectionTitlesStart(read, result);
   file.close();
   return ok;
 }
@@ -43,6 +49,16 @@ bool Library::chapter(DataStore& store, unsigned slot, unsigned index, Chapter& 
   if (!file) return false;
   const bool ok = header(ReadFile{file}, file.size(), book)
       && chapterAt(ReadFile{file}, book, index, result);
+  file.close();
+  return ok;
+}
+
+bool Library::sectionTitle(DataStore& store, unsigned slot, const Book& book, unsigned index,
+                           char (&title)[kSectionTitle]) {
+  if (!book.section_titles || index >= book.passages) return false;
+  File file = openBook(store, slot);
+  if (!file) return false;
+  const bool ok = sectionTitleAt(ReadFile{file}, book, index, title);
   file.close();
   return ok;
 }
@@ -76,8 +92,91 @@ void Library::abort() {
   _upload_fs = nullptr;
 }
 
-void Library::poll() {
+void Library::expireUpload() {
   if (_upload && uint32_t(millis() - _last) >= 20000) abort();
+}
+
+static uint32_t slotBit(const char* name) {
+  if (*name == '/') ++name;
+  if (strncmp(name, "rdb-", 4) || name[4] < '0' || name[4] > '9'
+      || name[5] < '0' || name[5] > '9' || (name[6] && name[6] != '/')) return 0;
+  const unsigned slot = (name[4] - '0') * 10 + name[5] - '0';
+  return slot < kSlots ? uint32_t(1) << slot : 0;
+}
+
+void Library::invalidateCatalog() {
+  _catalog_fs = nullptr;
+  _occupied = _readable = _unread = 0;
+  _catalog_retry_at = 0;
+  ++_catalog_version;
+}
+
+bool Library::index(DataStore& store, FILESYSTEM* fs) {
+  if (!fs) return false;
+  if (fs == _catalog_fs) return true;
+  File root = store.openDirectory(fs, "/");
+  if (!root) return false;
+
+  // Each lookup of a missing SPIFFS file can scan the partition. Walk the
+  // directory once and leave the individual header reads to poll().
+  uint32_t occupied = 0;
+#if defined(ESP32_PLATFORM)
+  for (String name = root.getNextFileName(); name.length();
+       name = root.getNextFileName()) {
+    occupied |= slotBit(name.c_str());
+  }
+#else
+  for (File file = root.openNextFile(); file; file = root.openNextFile()) {
+    occupied |= slotBit(file.name());
+    file.close();
+  }
+#endif
+  root.close();
+  _catalog_fs = fs;
+  _occupied = _unread = occupied;
+  _readable = 0;
+  _catalog_retry_at = 0;
+  ++_catalog_version;
+  return true;
+}
+
+void Library::poll(DataStore& store) {
+  expireUpload();
+  FILESYSTEM* fs = store.readerFS();
+  if (!fs) return;
+  if (fs != _catalog_fs) {
+    const uint32_t now = millis();
+    if (_catalog_retry_at && int32_t(now - _catalog_retry_at) < 0) return;
+    if (!index(store, fs)) {
+      _catalog_retry_at = now + 1000;
+      return;
+    }
+  }
+  if (!_unread) return;
+  const unsigned slot = __builtin_ctz(_unread);
+  const uint32_t bit = uint32_t(1) << slot;
+  _unread &= ~bit;
+  Book entry;
+  if (book(store, slot, entry)) {
+    _readable |= bit;
+    ++_catalog_version;
+  }
+}
+
+uint32_t Library::bookSlots(DataStore& store) const {
+  return store.readerFS() == _catalog_fs ? _readable : 0;
+}
+
+bool Library::removeSlot(FILESYSTEM* fs, unsigned slot) {
+  char path[9];
+  pathFor(slot, path);
+  if (!fs->remove(path)) return false;
+  const uint32_t bit = uint32_t(1) << slot;
+  _occupied &= ~bit;
+  _readable &= ~bit;
+  _unread &= ~bit;
+  ++_catalog_version;
+  return true;
 }
 
 static bool number(const char*& input, uint32_t& value) {
@@ -98,20 +197,15 @@ static int hex(char c) {
 bool Library::command(DataStore& store, const char* input, char* reply, size_t cap) {
   if (strncmp(input, "rdb ", 4)) return false;
   input += 4;
-  poll();
+  expireUpload();
   auto status = [&](const char* text) { snprintf(reply, cap, "RDB %s", text); return true; };
   FILESYSTEM* fs = store.readerFS();
   if (_upload_fs && fs != _upload_fs) abort();
   if (!fs) return status("ERR No persistent book storage");
   if (!strcmp(input, "info")) {
+    if (!index(store, fs)) return status("ERR Cannot read book storage");
     if (!_upload && fs->exists(kStage)) fs->remove(kStage);
-    uint32_t slots = 0;
-    char path[9];
-    for (unsigned slot = 0; slot < kSlots; ++slot) {
-      pathFor(slot, path);
-      if (fs->exists(path)) slots |= uint32_t(1) << slot;
-    }
-    snprintf(reply, cap, "RDB INFO 1 %lu %lu", (unsigned long)store.readerFreeBytes(fs), (unsigned long)slots);
+    snprintf(reply, cap, "RDB INFO 1 %lu %lu", (unsigned long)store.readerFreeBytes(fs), (unsigned long)_occupied);
     return true;
   }
   if (!strcmp(input, "abort")) { abort(); return status("OK"); }
@@ -143,6 +237,11 @@ bool Library::command(DataStore& store, const char* input, char* reply, size_t c
       return status("ERR Invalid pack or storage write failed");
     }
     _upload_fs = nullptr;
+    const uint32_t bit = uint32_t(1) << _slot;
+    _occupied |= bit;
+    _readable |= bit;
+    _unread &= ~bit;
+    ++_catalog_version;
     snprintf(reply, cap, "RDB ADDED %u %lu", _slot, (unsigned long)~_crc);
     return true;
   }
@@ -155,12 +254,12 @@ bool Library::command(DataStore& store, const char* input, char* reply, size_t c
   if (!number(arg, value)) return status("ERR Invalid argument");
   if (is("begin") && !*arg) {
     abort();
+    if (!index(store, fs)) return status("ERR Cannot read book storage");
     if (fs->exists(kStage) && !fs->remove(kStage)) return status("ERR Staging unavailable");
     if (value <= kHeader || value > kMaxBytes || value > store.readerFreeBytes(fs))
       return status("ERR Not enough book storage");
-    char path[9];
-    for (_slot = 0; _slot < kSlots; ++_slot) { pathFor(_slot, path); if (!fs->exists(path)) break; }
-    if (_slot == kSlots) return status("ERR Library is full");
+    if (_occupied == UINT32_MAX) return status("ERR Library is full");
+    _slot = __builtin_ctz(~_occupied);
 #if defined(NRF52_PLATFORM)
     _upload = new (std::nothrow) File(fs->open(kStage, FILE_O_WRITE));
 #else
@@ -208,16 +307,12 @@ bool Library::command(DataStore& store, const char* input, char* reply, size_t c
     Book book;
     if (!number(arg, value) || *arg++ != ' ' || !this->book(store, slot, book)
         || book.bytes != value || strcmp(book.title, arg)) return status("ERR Book changed; refresh library");
-    char path[9];
-    pathFor(slot, path);
-    return fs->remove(path) ? status("OK") : status("ERR Remove failed");
+    return removeSlot(fs, slot) ? status("OK") : status("ERR Remove failed");
   }
   if (is("remove-bad") && !*arg && value < kSlots) {
     Book book;
-    char path[9];
-    pathFor(value, path);
     if (this->book(store, value, book)) return status("ERR Book changed; refresh library");
-    return fs->remove(path) ? status("OK") : status("ERR Remove failed");
+    return removeSlot(fs, value) ? status("OK") : status("ERR Remove failed");
   }
   return status("ERR Invalid book command");
 }

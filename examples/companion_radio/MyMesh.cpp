@@ -13436,7 +13436,7 @@ void MyMesh::loop() {
   }
 
 #if COMPANION_FEATURE_BOOKS
-  mesh::books::library.poll();
+  if (!mesh::morseTimingActive(_radio)) mesh::books::library.poll(*_store);
 #endif
   if (_cli_rescue) {
     checkCLIRescueCmd();
