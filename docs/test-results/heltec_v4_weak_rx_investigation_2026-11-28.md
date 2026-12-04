@@ -4,9 +4,29 @@
 
 # Heltec V4 weak LoRa reception
 
-[Heltec V4 RX test workbook](Heltec_V4_RX_Test_Log.xlsx) records the saved stock baseline, experiment comparisons, and timed-window packet counts.
+## What hurts and what helps weak RX
 
-The V4.3 OLED tests reproduced weak-packet loss under several conditions. Sustained local Wi-Fi TX, local ESP-NOW TX, and heavy flash-mapped data reads each reduced reception on stock-derived firmware. Keymind still lost weak packets with all local 2.4 GHz drivers blocked and zero calls to the instrumented storage-read APIs. The SX1262 counted the extra payload CRC failures, and its receive buffer contained short groups of wrong bits. Holding both ESP32 cores in internal RAM improved reception on D2. Restoring mapped flash instruction fetches within the same hold brought back part of the loss. The electrical coupling path and earliest regression commit are unresolved.
+- **Sustained Wi-Fi or ESP-NOW transmission** from the V4 reduced weak-packet reception. Heavy reads from memory-mapped flash also reduced reception with 2.4 GHz off. Restoring flash instruction fetches during the same two-core hold took D2 from 52/60 to 41/60. Idle Wi-Fi and BLE advertising showed little or no repeatable loss in the tested conditions. [2.4 GHz tests](#local-24-ghz-activity) · [Flash crossover](#restore-mapped-flash-instruction-fetches-during-the-hold)
+- **RX Quiet helped some receivers.** It defers ESP32 work after the LoRa preamble while the SX1262 keeps receiving. In two five-board SF7/62.5 kHz runs, enabling RX Quiet took D2 from 78/200 to 136/200 and from 109/200 to 127/200. E8 also improved in both runs, while C9 stayed at 0/200 in both modes. In the SF8 run, E8 went from 151/200 to 129/200. FEM bypass helped in one V4.3 test. [SF7 first run](v4-five-rxquiet-sf7normal-minus7-400-20261129.json) · [SF7 repeat](v4-five-rxquiet-sf7normal-repeat-minus7-400-20261129.json) · [SF8 run](v4-five-rxquiet-sf8-minus9-400-20261129.json) · [Gain tests](#lora-settings-and-board-differences)
+- **The residual loss included SX1262 payload CRC failures** and short groups of corrupted bits with all local 2.4 GHz drivers blocked and zero calls to the instrumented storage-read APIs. Lower SPI speed by itself, OLED state, and gain changes showed no consistent recovery across boards. The electrical coupling path and earliest regression commit remain open. [Payload errors](#the-extra-loss-occurs-during-payload-decoding) · [Board and setting comparisons](#lora-settings-and-board-differences)
+
+## Heltec V4 defaults for Keymind Cascade 1.19.0.1
+
+These are fresh-install defaults for the original Heltec V4 LoRa builds in the 1.19.0.1 candidate. Upgrades retain saved settings.
+
+| Setting | Default and behavior |
+| --- | --- |
+| `radio.rxquiet` | **On.** On a single channel it checks for a preamble every 8 ms and holds other ESP32 work until receive completion or a 700 ms timeout. Active 2.4 GHz services, OTA, radio tests, and LoRa RX duty cycling suspend RX Quiet. |
+| `radio.rxquiet.sleep`, `powersaving`, `radio.rxps` | **On, on, off.** RX Quiet can use ESP32 light sleep while the SX1262 stays in continuous receive. If USB, logging, or another sleep guard keeps the host awake, the quiet hold can still run. To keep the hold awake, use `set radio.rxquiet.sleep off`. |
+| LoRa SPI | **2 MHz while RX Quiet is armed.** It returns to the configured `radio.fast.spi` speed when RX Quiet is suspended or off. The original V4 board default is 4 MHz. On original V4 repeaters scanning two Radio2 profiles, the 250 kHz SF7 CR 4/5 profile can use RX Quiet, with 2 MHz SPI across both scan visits. |
+| LoRa RX gain | **FEM gain off** (`radio.fem.rxgain`) and **SX1262 boost on** (`radio.rxgain`). The diagnostics below include runs with both gain controls off. |
+| Local 2.4 GHz | **Off** until enabled. `wifi.tx auto` uses a +2 dBm Wi-Fi/ESP-NOW cap with a detected display and the board maximum without one. `bluetooth.tx auto` uses +3 dBm on the Companion. |
+
+V4 R8 uses its own firmware. Its Cascade defaults are RX Quiet off and LoRa RX duty cycling on at level 8. On a supported single-channel R8 setup, enabling RX Quiet and turning off RX duty cycling also engages 2 MHz SPI. The light-sleep option applies to the original V4. [RX Quiet controls](../cli_commands.md#esp32-receive-quiet-window-experimental) · [Wi-Fi power behavior](../WiFi.md#wifi-power-behavior)
+
+Use `get radio.rxquiet` to check whether RX Quiet is armed and whether `sleep_holds` is increasing. Use `get radio.fast.spi` to see the effective LoRa SPI clock. The packet counts above characterize the diagnostic receive hold. Busy-channel performance and the receive contribution of light sleep remain open.
+
+[Heltec V4 RX test workbook](Heltec_V4_RX_Test_Log.xlsx) records the saved stock baseline, experiment comparisons, and timed-window packet counts.
 
 ## Bench reference
 
