@@ -1105,7 +1105,7 @@
         }finally{this.options=options;}
       });
     }
-    async remoteCommand(key,password,text,{maxDurationMs,allowReacquire=true,optionalReplyTimeoutMs}={}){
+    async remoteCommand(key,password,text,{maxDurationMs,allowReacquire=true,optionalReplyTimeoutMs,singleAttempt=false}={}){
       this.validate(key);
       const readOnly=isReadOnly(text),bounded=maxDurationMs!==undefined;
       const optionalWrite=optionalReplyTimeoutMs!==undefined;
@@ -1115,6 +1115,7 @@
         throw Error('Optional command limits require an approved forwarding setting and an existing guarded session');
       if(bounded&&(!this.otaSupported||!readOnly||!Number.isFinite(maxDurationMs)||maxDurationMs<=0))
         throw Error('A finite positive remote read duration requires a guarded read-only command');
+      if(singleAttempt&&(!bounded||!readOnly))throw Error('Single-attempt probes require a bounded read-only command');
       const started=bounded?Date.now():null,deadline=bounded?started+maxDurationMs:null;
       let previous=started,completedAttempts=0,maxAttempts=this.authenticated||this.investigationAuthenticated?11:7;
       const context={otaPath:targetPath(this,true),otaRadio:requestRadio(this)};
@@ -1172,7 +1173,7 @@
           const options=this.options;this.options={...options,remoteTimeout:optionalReplyTimeoutMs};
           try{return await this.remoteReply(text,{allowReacquire:false});}finally{this.options=options;}
         }
-        maxAttempts=this.authenticated||this.investigationAuthenticated?11:7;
+        maxAttempts=singleAttempt?1:this.authenticated||this.investigationAuthenticated?11:7;
         const options=this.options;
         const timeout=Math.min(options.remoteTimeout??75000,this.investigationReplyTimeout(),20000);
         this.options={...options,remoteTimeout:timeout};

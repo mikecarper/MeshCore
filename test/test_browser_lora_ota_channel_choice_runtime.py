@@ -53,7 +53,7 @@ class BrowserChannelChoiceTest(unittest.TestCase):
             self.skipTest('Chromium unavailable')
 
     def test_eu_saved_channel_is_automatically_selected(self):
-        self.check_channel([869.618, 62.5, 8, 8], [869.525, 250, 5, 7])
+        self.check_channel([869.618, 62.5, 8, 8], [869.525, 250, 5, 7], gfsk=869.525)
 
     def test_433_saved_channel_is_automatically_selected(self):
         self.check_channel([433.175, 250, 8, 6], [433.175, 250, 8, 6])
@@ -70,8 +70,12 @@ class BrowserChannelChoiceTest(unittest.TestCase):
         self.check_channel([865, 125, 10, 5], [865, 125, 10, 5])
 
     def test_us_canada_recognized_primary_previews_200_khz_offset(self):
-        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 62.5, 7, 5])
+        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 62.5, 7, 5], gfsk=915)
         self.assertIn('Country cannot be determined', result['regionStatus'])
+
+    def test_lora_only_bypasses_detected_gfsk(self):
+        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 62.5, 7, 5], region='lora-only')
+        self.assertNotIn('GFSK', result['regionStatus'])
 
     def test_shared_australia_brazil_profile_does_not_guess_the_country(self):
         result = self.check_channel([923.125, 62.5, 8, 8], [923.325, 62.5, 8, 8])
@@ -154,7 +158,7 @@ class BrowserChannelChoiceTest(unittest.TestCase):
         self.assertIn('manually selected',result['regionStatus'])
         self.assertIn('tempradio 908.500,62.5,7,5',result['commands'])
 
-    def check_channel(self, saved, expected, **options):
+    def check_channel(self, saved, expected, *, gfsk=None, **options):
         frequency, bandwidth, sf, cr = expected
         result = run_harness(channel_harness(*saved, **options), timeout=45)
         self.assertNotIn('error', result, result)
@@ -163,7 +167,10 @@ class BrowserChannelChoiceTest(unittest.TestCase):
         else:
             self.assertEqual(result['frequency'], '%.3f' % frequency)
         self.assertEqual([result['bandwidth'], result['sf'], result['cr']], [bandwidth, sf, cr])
-        self.assertIn('%.3f,%s,%s,%s' % (frequency, bandwidth, sf, cr), result['commands'])
+        if gfsk is None:
+            self.assertIn('%.3f,%s,%s,%s' % (frequency, bandwidth, sf, cr), result['commands'])
+        else:
+            self.assertIn('%.3f,234.3,0,0' % gfsk, result['commands'])
         self.assertEqual(result['afterDisconnect'], ['', '250', '7', '5'])
         self.assertFalse(any(frame[0] in (26, 65) or frame[0] == 66 and
                              bytes(frame[1:]).decode().startswith(('set ', 'tempradio '))

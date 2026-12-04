@@ -12,7 +12,6 @@
     {level: 2, bitRate: 150000, bandwidth: 234.3},
     {level: 3, bitRate: 300000, bandwidth: 467}
   ];
-  const autoGfskSpeeds = [gfskSpeeds[1], gfskSpeeds[2], gfskSpeeds[0]];
   const gfskProfiles = [
     {id: 'eu-gfsk', name: 'EU', frequency: 869.525, maxLevel: 2},
     {id: 'gfsk-433', name: '433', frequency: 433.175, maxLevel: 2},
@@ -22,6 +21,13 @@
   const gfskSpeed = bandwidth => gfskSpeeds.find(speed => speed.bandwidth === bandwidth);
   const gfskProfile = ([frequency, bandwidth, sf, cr]) => sf === 0 && cr === 0 &&
     gfskProfiles.find(profile => profile.frequency === frequency && gfskSpeed(bandwidth)?.level <= profile.maxLevel);
+  function recommendGfsk(savedTuple) {
+    const known = profiles?.recommend(savedTuple);
+    // Use a recognized mesh preset as a hint. Both devices still have to
+    // advertise qualification for the exact GFSK profile and rate.
+    const id = {'eu868': 'eu-gfsk', 'eu433': 'gfsk-433', 'us-ca': 'gfsk-915'}[known?.id];
+    return gfskProfiles.find(profile => profile.id === id);
+  }
   const fullKey = value => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
   const bare = value => String(value).trim().replace(/^>\s*/, '').trim();
   const same = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= (i === 0 ? 0.001 : 0.00001));
@@ -190,9 +196,80 @@
     need(['off', 'on', 'auto'].includes(result), 'Cannot verify secondary crossing policy.');
     return result;
   }
-  async function prepare(link, key, password, value, {progress = () => {}, useActivePrimary = false,
+  const defaultWait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function rfTimeout(error, link) {
+    return !link.failure && !link.peerFailure && !error?.otaUsbTimeout &&
+      !['USB Companion', 'USB Repeater'].includes(error?.otaEndpoint) &&
+      error?.loraReplyTimeout === true;
+  }
+  async function prepare(link, key, password, value, options = {}) {
+    const v = settings(value);
+    if (v.gfskLevel !== 0) return prepareOnce(link, key, password, v, options);
+
+    const {progress = () => {}, canContinue, wait = defaultWait, now = Date.now,
+      fallbackPreamble = 128, fallbackRadio} = options;
+    const sourceKey = link?.sourceKey;
+    need(fullKey(key), 'Select the complete target public key before preparing the channel.');
+    const active = () => need(link && !link.failure && !link.peerFailure && !link.serving &&
+      link.sourceKey === sourceKey && link.knownRepeater?.toLowerCase() === key.toLowerCase() &&
+      (!canContinue || canContinue() === true), 'The channel probe stopped before the next radio change.');
+    const changedSettings = [];
+    try {
+      for (const speed of [gfskSpeeds[1], gfskSpeeds[0]]) {
+        active();
+        const trial = {};
+        try {
+          const result = await prepareOnce(link, key, password, {...v, bandwidth: speed.bandwidth, gfskLevel: speed.level},
+            {...options, gfskTrial: trial});
+          return {...result, changedSettings: [...changedSettings, ...result.changedSettings]};
+        } catch (error) {
+          changedSettings.push(...(error.changedSettings || []));
+          active();
+          if (error.gfskUnavailable) {
+            progress('Skipping GFSK at ' + speed.bitRate / 1000 + ' kb/s. Both radios must report the rate ready.');
+            continue;
+          }
+          if (!trial.restoreAt || !(error.gfskTrialFailed || rfTimeout(error, link))) throw error;
+          progress('GFSK at ' + speed.bitRate / 1000 + ' kb/s did not pass. Waiting for the short test windows to expire.');
+          while (now() < trial.restoreAt) {
+            active();
+            await wait(Math.min(1000, trial.restoreAt - now()));
+          }
+          active();
+          const local = command => link.localCommand(command);
+          const remote = command => link.remoteCommand(key, password, command);
+          need((await readTemporary(local, 0)).state === 'off' && same(primary(await local('get radio')), trial.source),
+            'The source has not returned to its original LoRa channel.');
+          await link.closeRadioSession();
+          active();
+          await link.selectOtaRadio(0);
+          link.otaTargetProfile = 0;
+          await link.verifyPeer(key, password);
+          keyProof(await remote('get public.key'), key.toLowerCase());
+          need((await readTemporary(remote, 0)).state === 'off' && same(primary(await remote('get radio')), trial.target),
+            'The target has not returned to its original LoRa channel.');
+          progress('Both radios are back on their original LoRa channels.');
+        }
+      }
+      active();
+      progress('GFSK did not qualify. Preparing the LoRa update channel.');
+      const [frequency, bandwidth, sf, cr] = primary(await link.localCommand('get radio'));
+      const sourceTemp = await readTemporary(command => link.localCommand(command), 0);
+      active();
+      const lora = fallbackRadio || {frequency, bandwidth, sf, cr, minutes: v.minutes, preamble: fallbackPreamble};
+      const stagedOffset = (fallbackRadio ? options.stagedOffset : v.minutes === 120) &&
+        sourceTemp.state === 'off' && !options.resumeDownload;
+      const result = await prepareOnce(link, key, password, lora,
+        {...options, useActivePrimary: fallbackRadio ? options.useActivePrimary : true, stagedOffset});
+      return {...result, gfskFallback: true, changedSettings: [...changedSettings, ...result.changedSettings]};
+    } catch (error) {
+      error.changedSettings = [...changedSettings, ...(error.changedSettings || []).filter(change => !changedSettings.includes(change))];
+      throw error;
+    }
+  }
+  async function prepareOnce(link, key, password, value, {progress = () => {}, useActivePrimary = false,
       secondaryPreamble, resumeDownload, stagedOffset = false, canContinue,
-      wait = ms => new Promise(r => setTimeout(r, ms)), now = () => Date.now()} = {}) {
+      wait = defaultWait, now = Date.now, gfskTrial} = {}) {
     let v = settings(value), expected = [v.frequency, v.bandwidth, v.sf, v.cr];
     const gfsk = gfskProfile(expected);
     if(!gfsk&&secondaryPreamble!==undefined)settings({...v,preamble:secondaryPreamble});
@@ -222,6 +299,8 @@
       const sourceKind = label === 'source' && (companion ? 'companion' : 'repeater');
       requiredReply(temporaryPrimary.raw, 'get tempradio', sourceKind);
       need(['off', 'active'].includes(temporaryPrimary.state), label + ' has a pending or unverified primary temporary radio.');
+      if (!gfsk && temporaryPrimary.state === 'active')
+        need(!gfskProfile(temporaryPrimary.tuple), label + ' is still on GFSK. Wait for its temporary window to expire before using LoRa.');
       const config = await read('ota config');
       const otaPolicy = unprobedLegacy && label === 'source' && unsupported(config) ? null : policy(config);
       let existingDownload = false, idleSourceVerified = false, downloadId = null;
@@ -378,7 +457,8 @@
       if (typeof link.probeOtaRadio === 'function') await link.probeOtaRadio();
       await link.verifyPeer(key, password); keyProof(await remote('get public.key'), key);
       if (gfsk) {
-        need(!legacy, 'GFSK needs a current Companion with guarded OTA support.');
+        if (companion && link.otaSupported !== true)
+          throw Object.assign(Error('GFSK needs a current Companion with guarded OTA support.'), {gfskUnavailable: true});
         const command = gfsk.name === 'EU' ? 'get ota.gfsk' : 'get ota.gfsk ' + gfsk.name;
         const pattern = new RegExp('^GFSK ' + gfsk.name + ' (80000|150000|300000) (?:ready|active)(?: levels=([1-7]))?$');
         const validMask = (1 << gfsk.maxLevel) - 1;
@@ -392,11 +472,13 @@
           const levels = match[2] ? Number(match[2]) : levelBit(advertised);
           return (levels & levelBit(advertised)) && !(levels & ~validMask) ? levels : 0;
         };
-        const common = mask(await local(command)) & mask(await remote(command));
-        const speeds = v.gfskLevel ? gfskSpeeds : autoGfskSpeeds;
-        const speed = speeds.find(speed => (common & levelBit(speed)) &&
+        const localLevels = mask(await local(command));
+        const requestedBit = 1 << (v.gfskLevel - 1);
+        const common = gfskTrial && !(localLevels & requestedBit) ? 0 : localLevels & mask(await remote(command));
+        const speed = gfskSpeeds.slice().reverse().find(speed => (common & levelBit(speed)) &&
           (!v.gfskLevel || speed.level === v.gfskLevel));
-        need(speed, 'Both radios need the selected GFSK profile ready at the same rate. Check firmware, radio2 and the airtime startup guard, or choose a LoRa profile.');
+        if (!speed) throw Object.assign(Error('Both radios need the selected GFSK profile ready at the same rate. Check firmware, radio2 and the airtime startup guard, or choose a LoRa profile.'),
+          {gfskUnavailable: true});
         v.bandwidth = speed.bandwidth;
         expected = [v.frequency, v.bandwidth, v.sf, v.cr];
         progress(gfsk.frequency.toFixed(3) + ' MHz GFSK level ' + speed.level + ' at ' + speed.bitRate / 1000 + ' kb/s.');
@@ -409,6 +491,7 @@
       const current = useActivePrimary && !legacy ? await readTemporary(local, 0) : null;
       if (legacy || current?.state === 'active') {
         expected = legacy ? primary(await local('get radio')) : current.tuple;
+        need(!gfskProfile(expected), 'The source is still on GFSK. Wait for its temporary window to expire before using LoRa.');
         v = settings({...v, frequency: expected[0], bandwidth: expected[1], sf: expected[2], cr: expected[3],
           preamble: legacy ? v.preamble : current.preamble});
       }
@@ -534,6 +617,14 @@
         (target.adoptSecondary || (target.secondaryFree || target.secondaryBorrowable) && !target.overlapsPrimary) ? 1 : 0;
       const adoptSource = sourceProfile ? source.adoptSecondary : source.adoptPrimary;
       const adoptTarget = targetProfile ? target.adoptSecondary : target.adoptPrimary;
+      if (gfskTrial) {
+        need(adoptSource && adoptTarget || source.temporaryPrimary.state === 'off' && target.temporaryPrimary.state === 'off',
+          'An existing primary temporary window is active. Use the confirmed matching channel or wait for it to expire before probing GFSK.');
+        if (!adoptSource && !adoptTarget && !target.existingDownload) {
+          gfskTrial.source = source.saved;
+          gfskTrial.target = target.saved;
+        }
+      }
       if (targetProfile && target.secondaryRestorable)
         pausedTargetSecondary = {...target.savedSecondary, tuple: target.savedSecondary.tuple.slice()};
       for (const [label, state, profile] of [['USB source', source, sourceProfile], ['Target', target, targetProfile]]) {
@@ -566,7 +657,10 @@
       const write = commands(v, {sourceProfile, targetProfile});
       // A failed primary-channel trial must return the remote to its normal
       // channel promptly. Radio2 retains the normal channel throughout.
-      const trialMinutes = Math.min(2, v.minutes);
+      const trialMinutes = gfskTrial ? 1 : Math.min(2, v.minutes);
+      const recordTrial = () => {
+        if (gfskTrial?.source) gfskTrial.restoreAt = now() + trialMinutes * 60000 + 5000;
+      };
       const short = commands({...v, minutes: trialMinutes}, {sourceProfile, targetProfile});
       const trial = {target: targetProfile ? write.target : short.target, source: sourceProfile ? write.source : short.source};
       // Both complete baselines and the selected full key precede every saved
@@ -727,6 +821,7 @@
           targetAttempted = true;
           progress(targetProfile ? 'Opening the target temporary radio2 update window.' : 'Testing the target primary channel with a ' + trialMinutes + '-minute temporary window.');
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(await remote(trial.target)).trim()), 'Target temporary setup was not confirmed.');
+          recordTrial();
         }
         const acknowledgedAt = now(); need(Number.isFinite(acknowledgedAt), 'Invalid temporary-channel clock.');
         await link.closeRadioSession();
@@ -738,7 +833,9 @@
         if (!adoptSource) {
           checkGfskContinuation();
           sourceAttempted = true;
-          const reply = await (companion ? link.applyTemporaryRadio(trial.source) : local(trial.source));
+          let reply;
+          try { reply = await (companion ? link.applyTemporaryRadio(trial.source) : local(trial.source)); }
+          finally { recordTrial(); }
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(reply).trim()), 'Source temporary setup was not confirmed.');
         }
         const start = now(); need(Number.isFinite(start) && start >= acknowledgedAt, 'Invalid temporary-channel clock.');
@@ -769,9 +866,25 @@
         // Its login acknowledgement may use the normal primary radio, so
         // retain that verified ACL and prove the full key on the new channel.
         if (companion && link.otaSupported === true) await link.resetRemoteSession(key, password);
-        await link.verifyPeer(key, password);
-        keyProof(await remote('get public.key'), key);
-        await verifyActive(remote, targetProfile, 'Target', !targetProfile && !adoptTarget ? acknowledgedAt + trialMinutes * 60000 : null);
+        if (gfskTrial?.restoreAt) {
+          progress('Probing GFSK at ' + gfskSpeed(v.bandwidth).bitRate / 1000 + ' kb/s: checking three authenticated round trips.');
+          const probe = (command, first = false) => {
+            checkGfskContinuation();
+            return remote(command, {maxDurationMs: first ? 12000 : 6000, allowReacquire: first, singleAttempt: true});
+          };
+          keyProof(await probe('get public.key', true), key);
+          const state = await readTemporary(probe, targetProfile);
+          if (state.state === 'off' || state.state === 'pending')
+            throw Object.assign(Error('The target GFSK trial did not become active.'), {gfskTrialFailed: true});
+          need(state.state === 'active' && same(state.tuple, expected) && state.preamble === v.preamble,
+            'Target did not confirm the GFSK trial settings.');
+          need(/\bno download\b/i.test(bare(await probe('ota status'))),
+            'The target OTA download state changed during the GFSK trial.');
+        } else {
+          await link.verifyPeer(key, password);
+          keyProof(await remote('get public.key'), key);
+          await verifyActive(remote, targetProfile, 'Target', !targetProfile && !adoptTarget ? acknowledgedAt + trialMinutes * 60000 : null);
+        }
         await verifyActive(local, sourceProfile, 'Source');
       }
       if (targetProfile) need((await readTemporary(remote, 0)).state === 'off', 'Target primary temporary radio changed.');
@@ -781,6 +894,9 @@
       // longer primary lease. These are deliberate extensions, not retries.
       if (v.minutes > trialMinutes && ((!targetProfile && !adoptTarget) || (!sourceProfile && !adoptSource))) {
         checkGfskContinuation();
+        // After extending either lease, a failed confirmation is no longer
+        // covered by the one-minute trial rollback.
+        if (gfskTrial) gfskTrial.restoreAt = null;
         progress('Link test passed. Extending the primary update window to ' + v.minutes + ' minutes.');
         if (!targetProfile && !adoptTarget)
           need(/^(?:>\s*)?OK(?:\s|$)/i.test(String(await remote(write.target)).trim()), 'Target update-window extension was not confirmed.');
@@ -845,8 +961,7 @@
       result.targetSetupAttempted = targetAttempted; result.sourceSetupAttempted = sourceAttempted; throw result;
     }
   }
-  return {recommend, recommendProfile, regions:profiles?.profiles || [], gfskProfiles, gfskSpeeds, gfskProfile,
-    preferredGfskLevel: autoGfskSpeeds[0].level,
+  return {recommend, recommendProfile, recommendGfsk, regions:profiles?.profiles || [], gfskProfiles, gfskSpeeds, gfskProfile,
     commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
     settings, temporary, secondary, secondarySignature, crossing, schedule};
 });

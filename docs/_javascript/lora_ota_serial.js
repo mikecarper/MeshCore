@@ -481,7 +481,12 @@
         if (chunk.length > 48 || offset + chunk.length > size || (!chunk.length && offset < size)) throw mailboxError(new Error('Invalid OTA reply length'),this.commandTimeout);
         total = size; state = p[2]; result.push(...chunk); offset += chunk.length;
         if (offset === total) {
-          const text = decoder.decode(Uint8Array.from(result)); if (state === 'error') throw new Error(text);
+          const text = decoder.decode(Uint8Array.from(result));
+          if (state === 'error') {
+            const error = new Error(text);
+            if (text === 'request timed out; result is unknown') error.loraReplyTimeout = true;
+            throw error;
+          }
           const identity=/^ota\.peer cmd(?:\.acl)? ([a-f0-9]{64}) (ver|board|ota status)$/i.exec(command);
           if(identity)this.rememberFailureIdentity(identity[1],identity[2],text);
           return text;

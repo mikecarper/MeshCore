@@ -531,17 +531,19 @@
     const option=document.createElement('option');option.value=profile.id;option.textContent=profile.label;$('radio-region').appendChild(option);
   }
   if(preferences?.restoreRadio?.()){radioOverride=true;$('radio-reset').hidden=false;$('radio-region-status').textContent='Your manually selected radio settings take precedence.';}
-  const selectedGfsk = () => LoraOtaRadioSetup.gfskProfiles?.find(profile => profile.id === $('radio-region').value);
+  const autoGfskSelected=()=>!radioOverride&&!link?.relays?.length&&$('radio-region').value==='auto';
+  const loraRegion=()=>$('radio-region').value==='lora-only'?'auto':$('radio-region').value;
+  const selectedGfsk = () => autoGfskSelected()?link?.otaAutoGfskProfile:
+    LoraOtaRadioSetup.gfskProfiles?.find(profile => profile.id === $('radio-region').value);
   const selectedGfskLevel = gfsk => {
+    if(autoGfskSelected())return 0;
     const level = Number($('radio-gfsk-speed')?.value);
     return level >= 1 && level <= gfsk.maxLevel ? level : 0;
   };
-  function radioOptions() {
-    const gfsk=selectedGfsk();
+  function radioOptions(gfsk=selectedGfsk()) {
     if(gfsk){
       const gfskLevel=selectedGfskLevel(gfsk);
-      const preferredLevel=Math.min(gfsk.maxLevel,LoraOtaRadioSetup.preferredGfskLevel);
-      const speed=LoraOtaRadioSetup.gfskSpeeds[(gfskLevel||preferredLevel)-1];
+      const speed=LoraOtaRadioSetup.gfskSpeeds[(gfskLevel||2)-1];
       return {frequency:gfsk.frequency,bandwidth:speed.bandwidth,sf:0,cr:0,gfskLevel,
         preamble:32,minutes:Number($('radio-minutes').value)};
     }
@@ -550,9 +552,15 @@
       preamble:Number($('radio-preamble').value),minutes:Number($('radio-minutes').value)};
   }
   const radioHardware=()=>({sourceBoard:link?.firmwareBoardName,targetHwId:targetRadioHwId});
-  const explicitRadioChoice=()=>radioOverride||$('radio-region').value!=='auto';
+  const explicitRadioChoice=()=>radioOverride||loraRegion()!=='auto';
   function chosenRadioMatches(probe) {
     const options=radioOptions();
+    const fallback=link?.otaGfskFallback;
+    const verified=probe.verifiedRadio;
+    if(options.gfskLevel===0&&fallback?.region===selectedGfsk()?.id&&fallback.source===link.sourceKey&&
+        fallback.target===probe.key&&verified&&fallback.preamble===verified.preamble&&
+        fallback.sourceProfile===verified.sourceProfile&&fallback.targetProfile===verified.targetProfile&&
+        LoraOtaRadioSetup.same(fallback.tuple,verified.tuple))return true;
     if(probe.verifiedRadio?.sourceProfile===1||probe.verifiedRadio?.targetProfile===1)
       options.preamble=Number($('radio2-preamble').value);
     if(!Array.isArray(probe.tempRadio)||probe.verifiedRadio?.preamble!==options.preamble)return false;
@@ -564,7 +572,7 @@
       const gfsk=selectedGfsk(), speeds=$('radio-gfsk-speed');
       if(speeds){
         const control=$('radio-gfsk-controls');
-        if(control)control.hidden=!gfsk;
+        if(control)control.hidden=!gfsk||autoGfskSelected();
         for(const option of Array.from(speeds.options||[])) option.disabled=!!gfsk&&Number(option.value)>gfsk.maxLevel;
         if(gfsk&&Number(speeds.value)>gfsk.maxLevel)speeds.value='0';
       }
@@ -602,7 +610,11 @@
       if(resumeInputs?.kind==='manual' && LoraOtaRecovery.channel(manual,link.sourceKey,target))record=manual;
       else if(matches.length===1)record=matches[0];
     }
-    const result=await LoraOtaRecovery.restoreSource(link,target,record,{override:explicitRadioChoice(),progress:message=>{status(message);log(message);}});
+    const gfsk=selectedGfsk();
+    const resumeAutoGfsk=!!resumeInputs&&gfsk&&selectedGfskLevel(gfsk)===0;
+    const recordedGfsk=Array.isArray(record?.radio?.tuple)&&LoraOtaRadioSetup.gfskProfile(record.radio.tuple);
+    const useOverride=explicitRadioChoice()&&!resumeAutoGfsk||recordedGfsk&&recordedGfsk.id!==gfsk?.id;
+    const result=await LoraOtaRecovery.restoreSource(link,target,record,{override:!!useOverride,progress:message=>{status(message);log(message);}});
     if(!result.requiresVerification)return null;
     [$('radio-frequency').value,$('radio-bandwidth').value,$('radio-sf').value,$('radio-cr').value]=
       [result.tuple[0].toFixed(3),...result.tuple.slice(1).map(String)];
@@ -628,6 +640,10 @@
       adminVerified=true;
     }
     await LoraOtaRecovery.confirmSource(link,result,{verifiedKey,adminVerified,progress:log});
+    if(resumeInputs&&selectedGfsk()&&selectedGfskLevel(selectedGfsk())===0&&!LoraOtaRadioSetup.gfskProfile(result.tuple)){
+      link.otaGfskFallback={region:selectedGfsk().id,source:link.sourceKey,target:target.toLowerCase(),tuple:result.tuple,
+        preamble:result.preamble,sourceProfile:result.sourceProfile,targetProfile:result.targetProfile};
+    }
     link.otaRecoveryProfilePending=false;
   }
   async function suggestRadioChannel() {
@@ -640,10 +656,14 @@
         active=await LoraOtaRadioSetup.readTemporary(command=>source.localCommand(command),0);
       }catch(error){if(source.failure)throw error;}
       if(source!==link||region!==$('radio-region').value)return;
-      let profile=LoraOtaRadioSetup.recommendProfile(saved,{region,active,hardware:radioHardware()});
+      const activeGfsk=active?.tuple&&LoraOtaRadioSetup.gfskProfile(active.tuple);
+      if(source)source.otaAutoGfskProfile=active?.state==='active'&&!activeGfsk?null:LoraOtaRadioSetup.recommendGfsk(saved);
+      if(activeGfsk)active=null;
+      const lora=loraRegion();
+      let profile=LoraOtaRadioSetup.recommendProfile(saved,{region:lora,active,hardware:radioHardware()});
       // Preview the automatic staged channel from the effective primary, not
       // the currently selected OTA secondary. Explicit choices still win.
-      if(region==='auto'&&active?.state==='off'&&Array.isArray(saved)&&
+      if(lora==='auto'&&active?.state==='off'&&Array.isArray(saved)&&
          !(source?.browserRawSource&&source.otaSupported===false)){
         const shifted=Math.round((saved[0]+0.200)*1000)/1000,known=LoraOtaRegionProfiles.recommend(saved);
         const valid=LoraOtaRegionProfiles.validTuple([shifted,...saved.slice(1)])&&
@@ -653,13 +673,15 @@
       if(!radioOverride&&source&&!source.browserRawSource&&profile?.sf===5&&['region','community'].includes(profile.selection)&&typeof source.firmwareBoardName!=='string'){
         source.firmwareBoardName=String(await source.localCommand('board')).trim().replace(/^>\s*/,'');
         if(source!==link||region!==$('radio-region').value)return;
-        profile=LoraOtaRadioSetup.recommendProfile(saved,{region,active,hardware:radioHardware()});
+        profile=LoraOtaRadioSetup.recommendProfile(saved,{region:lora,active,hardware:radioHardware()});
       }
       if(!radioOverride&&profile){
         $('radio-frequency').value=profile.frequency.toFixed(3);$('radio-bandwidth').value=String(profile.bandwidth);
         $('radio-sf').value=String(profile.sf);$('radio-cr').value=String(profile.cr);
         if(profile.preamble!==undefined)$('radio-preamble').value=String(profile.preamble);
-        $('radio-region-status').textContent=profile.label+': '+profile.frequency.toFixed(3)+' MHz, BW'+profile.bandwidth+', SF'+profile.sf+', CR'+profile.cr+'.'+
+        const gfsk=autoGfskSelected()&&selectedGfsk();
+        $('radio-region-status').textContent=(gfsk?'GFSK Auto at '+gfsk.frequency.toFixed(3)+' MHz. LoRa fallback: ':'')+
+          profile.label+': '+profile.frequency.toFixed(3)+' MHz, BW'+profile.bandwidth+', SF'+profile.sf+', CR'+profile.cr+'.'+
           (profile.ambiguous?' Country cannot be determined from these radio settings.':'')+
           (profile.hardwareAdjusted?' '+profile.hardwareReason+'.':'');
       }else if(selectedGfsk()){
@@ -683,18 +705,27 @@
   }
   async function prepareRadioChannel(target,password,options={}) {
     await prepareQuietForwarding(target,password);
-    const gfsk=selectedGfsk();
+    const autoGfsk=autoGfskSelected();
+    if(autoGfsk){
+      const saved=LoraOtaRadioSetup.primary(await link.localCommand('get radio'));
+      link.otaAutoGfskProfile=LoraOtaRadioSetup.recommendGfsk(saved);
+    }
+    let gfsk=selectedGfsk()||null;
+    if(autoGfsk&&gfsk){
+      const active=await LoraOtaRadioSetup.readTemporary(command=>link.localCommand(command),0);
+      if(resumeInputs||active.state==='active'&&!LoraOtaRadioSetup.gfskProfile(active.tuple))gfsk=null;
+    }
     if(!gfsk&&(!$('radio-frequency').value || link.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback)) {
       const reply=String(await link.localCommand('get radio')).trim().replace(/^>\s*/,'');
       const match=/^(\d+(?:\.\d+)?),(\d+(?:\.\d+)?),(\d+),(\d+)$/.exec(reply);
       if(!match)throw Error('Cannot read the Companion saved radio settings for automatic setup.');
       const saved=match.slice(1).map(Number), compatibility=link.browserRawSource && link.otaSupported!==true && !link.usesUsbFolderFallback;
-      const chosen=radioOptions();
+      const chosen=radioOptions(null);
       if(compatibility&&explicitRadioChoice()&&!LoraOtaRadioSetup.same(saved,[chosen.frequency,chosen.bandwidth,chosen.sf,chosen.cr])){
         const error=Error('This USB Companion can use only its saved primary channel for OTA. Use those saved settings or update the source Companion to use another profile.');
         error.sourceUpdateRequired='companion';throw error;
       }
-      const profile=compatibility?{frequency:saved[0],bandwidth:saved[1],sf:saved[2],cr:saved[3]}:LoraOtaRadioSetup.recommendProfile(saved,{region:$('radio-region').value,hardware:radioHardware()});
+      const profile=compatibility?{frequency:saved[0],bandwidth:saved[1],sf:saved[2],cr:saved[3]}:LoraOtaRadioSetup.recommendProfile(saved,{region:loraRegion(),hardware:radioHardware()});
       $('radio-frequency').value=profile.frequency.toFixed(3);
       $('radio-bandwidth').value=String(profile.bandwidth);$('radio-sf').value=String(profile.sf);$('radio-cr').value=String(profile.cr);
       showRadioCommands();
@@ -712,12 +743,19 @@
         record?.source?.toLowerCase()===link.sourceKey?.toLowerCase()&&record?.target?.toLowerCase()===target.toLowerCase()&&
         record?.packageHash===session.packageHash&&record?.bodyHash===session.bodyHash
         ?{record,info:session.info}:undefined;
-      const result=await LoraOtaRadioSetup.prepare(link,target,password,radioOptions(),{...options,
+      if(autoGfsk&&resumeDownload)gfsk=null;
+      const result=await LoraOtaRadioSetup.prepare(link,target,password,radioOptions(gfsk),{...options,
         secondaryPreamble:Number($('radio2-preamble').value),resumeDownload,stagedOffset:!explicitRadioChoice()&&!resumeDownload,
+        fallbackRadio:autoGfsk&&gfsk?radioOptions(null):undefined,
+        fallbackPreamble:Number($('radio-preamble').value),
         canContinue:quietContinuation(),progress:message=>{
         $('radio-setup-status').textContent=displayTransport(message);status(message);log(message);
       }});
-      if(!gfsk){
+      if(result.gfskFallback){
+        link.otaGfskFallback={region:gfsk.id,source:link.sourceKey,target:target.toLowerCase(),tuple:result.source,
+          preamble:result.preamble,sourceProfile:result.sourceProfile,targetProfile:result.targetProfile};
+      }else link.otaGfskFallback=null;
+      if(!gfsk||result.gfskFallback){
         $('radio-frequency').value=result.source[0].toFixed(3);
         $('radio-bandwidth').value=String(result.source[1]);$('radio-sf').value=String(result.source[2]);$('radio-cr').value=String(result.source[3]);
         if(result.sourceProfile!==1&&result.targetProfile!==1)$('radio-preamble').value=String(result.preamble);
@@ -726,7 +764,7 @@
       const speed=gfsk&&LoraOtaRadioSetup.gfskSpeeds.find(entry=>entry.bandwidth===result.source[1]);
       $('radio-region-status').textContent=speed?'Verified update channel: '+gfsk.frequency.toFixed(3)+
         ' MHz GFSK, level '+speed.level+' ('+speed.bitRate/1000+' kb/s).'
-        :'Verified update channel: '+result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR'+result.source[3]+'.';
+        :(result.gfskFallback?'Using LoRa fallback: ':'Verified update channel: ')+result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR'+result.source[3]+'.';
       showChanges(result.changedSettings);link.otaRecoveryProfilePending=false;
       await pauseQuietForwarding(target,password,result);
       return result;
@@ -736,7 +774,7 @@
     const probe=new LoraOtaSession.DirectSession(link,target,password,null,{progress:log,deferSecondaryRestoration:true});
     try{
       const result=await probe.inspectRadios();
-      if(!explicitRadioChoice()||chosenRadioMatches(probe)){
+      if((!explicitRadioChoice()&&!LoraOtaRadioSetup.gfskProfile(probe.tempRadio))||chosenRadioMatches(probe)){
         link.otaRecoveryProfilePending=false;
         await pauseQuietForwarding(target,password,probe.verifiedRadio);return result;
       }
@@ -768,7 +806,9 @@
       if(prepare)await prepareRadioChannel(target,password);
       const probe=new LoraOtaSession.DirectSession(link,target,password,null,{progress:log,deferSecondaryRestoration:true});
       const result=await probe.inspectRadios();
-      const description=result.source[0].toFixed(3)+' MHz, BW'+result.source[1]+', SF'+result.source[2]+', CR4/'+result.source[3];
+      const speed=LoraOtaRadioSetup.gfskProfile(result.source)&&LoraOtaRadioSetup.gfskSpeeds.find(entry=>entry.bandwidth===result.source[1]);
+      const description=result.source[0].toFixed(3)+' MHz, '+(speed?'GFSK at '+speed.bitRate/1000+' kb/s':
+        'BW'+result.source[1]+', SF'+result.source[2]+', CR4/'+result.source[3]);
       const message=result.sourceReadback==='saved-only'
         ? 'Target channel matches the Companion saved settings ('+description+'). This Companion cannot confirm its active temporary settings; check them on the device.'
         : (prepare?'Channel prepared: ':'Channel ready: ')+description+'. Both radios report matching active temporary settings.';
@@ -2072,7 +2112,9 @@
           !(resumeInputs.kind==='single' && dest.download==='idle' && readJournal()?.phase==='prepared'))
         throw Error('There is no matching interrupted download to resume. Nothing was replaced.');
       if(dest.download!=='installed')await applyTargetRadioHardware(dest.hwId);
-      if(dest.download!=='installed'&&!link.relays?.length&&explicitRadioChoice()&&!chosenRadioMatches(session)){
+      const conflictsWithLoRaOnly=$('radio-region').value==='lora-only'&&
+        Array.isArray(session.tempRadio)&&LoraOtaRadioSetup.gfskProfile(session.tempRadio);
+      if(dest.download!=='installed'&&!link.relays?.length&&(conflictsWithLoRaOnly||explicitRadioChoice()&&!chosenRadioMatches(session))){
         await ensureRadioChannel(targetKey,password);
         dest=await session.inspect({allowExisting:true,allowReplacement:!resumeInputs});
       }

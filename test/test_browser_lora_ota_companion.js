@@ -236,6 +236,11 @@ async function run(){
       c.remoteReply=async()=>{timeouts.push(c.options.remoteTimeout);now+=4;if(timeouts.length===1)throw Object.assign(Error('miss'),{loraReplyTimeout:true});return '> ok';};
       assert.equal(await c.remoteCommand(key,'','ota self',{maxDurationMs:10}),'> ok');
       assert.deepEqual(timeouts,[10,6]);assert.equal(c.options,options);
+      const probe=make();let probeAttempts=0;
+      probe.remoteReply=async()=>{probeAttempts++;throw Object.assign(Error('miss'),{loraReplyTimeout:true});};
+      await assert.rejects(probe.remoteCommand(key,'','get tempradio',{maxDurationMs:6000,singleAttempt:true}),
+        error=>error.loraReplyTimeout===true&&error.otaMaxAttempts===1);
+      assert.equal(probeAttempts,1);
       const queued=make();let release,calls=0;queued.admin=new Promise(resolve=>{release=resolve;});queued.remoteReply=async()=>{calls++;return '> no';};
       const pending=queued.remoteCommand(key,'','ota self',{maxDurationMs:10});now+=10;release();
       await assert.rejects(pending,error=>error.otaBudgetExhausted&&error.otaAttempt===0);assert.equal(calls,0);

@@ -152,12 +152,12 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
   <details class="lora-ota-advanced" data-role="radio-setup-panel">
     <summary>Update channel and manual radio setup</summary>
     <p>Prepare update configures both radios and tests the link. The target's normal radio2 may pause during the update; its saved settings return after reboot or temporary-window expiry. Primary-channel fallback starts with a two-minute trial. Saved radio settings stay unchanged.</p>
-    <p>When both devices support it and their temporary radio settings are free, the default uses a 120-minute radio2 window 200 kHz above the current primary channel. Existing temporary settings can be reused when compatible; mismatched settings may require manual attention. Choose a region or edit the settings to override the automatic choice. <a href="#regional-update-defaults">Regional defaults and limits</a>.</p>
+    <p>GFSK Auto probes supported speeds before opening the update window. For LoRa, automatic setup uses a 120-minute radio2 window 200 kHz above the current primary channel when both devices support it and their temporary settings are free. Choose a profile or edit the settings to override the automatic choice. <a href="#regional-update-defaults">Regional defaults and limits</a>.</p>
     <details class="lora-ota-advanced">
       <summary>Update channel options</summary>
-      <label>Region<select data-role="radio-region"><option value="auto">Auto (recognized radio settings)</option><option value="eu-gfsk">EU / UK GFSK fast (869.525 MHz)</option><option value="gfsk-433">EU / UK GFSK (433.175 MHz)</option><option value="gfsk-864">EU / UK GFSK (864.100 MHz)</option><option value="gfsk-915">US GFSK (915.000 MHz, Part 15.249)</option></select></label>
+      <label>Update profile<select data-role="radio-region"><option value="auto">GFSK Auto (150 → 80 kb/s → LoRa)</option><option value="lora-only">LoRa only (detect region)</option><option value="eu-gfsk">EU / UK GFSK fast (869.525 MHz)</option><option value="gfsk-433">EU / UK GFSK (433.175 MHz)</option><option value="gfsk-864">EU / UK GFSK (864.100 MHz)</option><option value="gfsk-915">US GFSK (915.000 MHz, Part 15.249)</option></select></label>
       <p data-role="radio-region-status">Detected from recognized radio settings. Choose a region to override.</p>
-      <label data-role="radio-gfsk-controls" hidden>GFSK speed<select data-role="radio-gfsk-speed"><option value="0">Auto (prefer 150 kb/s)</option><option value="1">1 - 80 kb/s</option><option value="2">2 - 150 kb/s</option><option value="3">3 - 300 kb/s</option></select></label>
+      <label data-role="radio-gfsk-controls" hidden>GFSK speed<select data-role="radio-gfsk-speed"><option value="0">Auto (150 → 80 kb/s → LoRa)</option><option value="1">1 - 80 kb/s</option><option value="2">2 - 150 kb/s</option><option value="3">3 - 300 kb/s</option></select></label>
       <button type="button" data-role="radio-reset" class="lora-ota-secondary" hidden>Reset manual overrides</button>
       <label>Update frequency (MHz)<input data-role="radio-frequency" type="number" min="150" max="2500" step="0.001" placeholder="Choose a frequency"></label>
       <label>Bandwidth (kHz)<select data-role="radio-bandwidth"><option value="7.8">7.8</option><option value="10.4">10.4</option><option value="15.6">15.6</option><option value="20.8">20.8</option><option value="31.25">31.25</option><option value="41.7">41.7</option><option value="62.5">62.5</option><option value="125">125</option><option value="250" selected>250</option><option value="500">500</option></select></label>
@@ -233,11 +233,20 @@ Browser storage can be unavailable, cleared, or full. If the firmware cannot be 
 
 ## GFSK direct updates
 
-Select a GFSK profile under **Update channel options**. Auto selects 150 kb/s
-when both radios report support. Otherwise, it uses their fastest common rate
-for that profile. The page checks this before programming a short primary-radio
-trial over the normal channel. Both radios return to their normal settings when
-the window expires.
+**GFSK Auto** is the default for new direct updates. The updater looks for a
+GFSK profile that matches the source's recognized mesh preset. It tries
+150 kb/s, then 80 kb/s, skipping any rate either radio cannot use. If it
+cannot identify a GFSK profile, it starts on LoRa. A trial needs three
+authenticated replies before it can extend into the full update window.
+
+Choose **LoRa only (detect region)** under **Update channel options** to skip
+GFSK, or select a specific GFSK profile to override detection.
+
+If a trial misses a reply, keep the page open while the one-minute trial
+expires. The updater verifies both radios are back on the original LoRa
+channel before trying the next rate. If neither rate passes, the updater
+prepares a LoRa channel from the original settings. Select a fixed speed for
+a single-rate trial. The US 300 kb/s option is available as a fixed speed.
 The running repeater receives and verifies the normal OTA package. A compatible
 OTAFIX bootloader applies it from the board's existing staging storage.
 
@@ -482,7 +491,7 @@ OTA policy changes remain saved and are listed in the diagnostic log. RX power s
 On older Companions with USB radio controls, the page automatically aligns both
 temporary channels with the Companion's saved settings. It tests primary
 channels with a two-minute window before extending them; temporary radio2
-uses the full window. With compatible devices and no existing temporary primary or radio2 window, the default first prepares temporary radio2 on the current primary channel, then shifts it 200 kHz above that channel before serving blocks. It verifies the target and both radio settings, and leaves primary reception available. A 200 kHz offset may overlap wider channels; the setup log reports this. A missing USB
+uses the full window. For LoRa, with compatible devices and no existing temporary primary or radio2 window, automatic setup first prepares temporary radio2 on the current primary channel, then shifts it 200 kHz above that channel before serving blocks. It verifies the target and both radio settings, and leaves primary reception available. A 200 kHz offset may overlap wider channels; the setup log reports this. A missing USB
 reply during setup stops the operation and requires reconnecting. With a Companion that
 can select temporary radio2, the page first sends the target's temporary-channel
 request over the already-proven primary link. Only afterward does it enable
@@ -640,9 +649,9 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
 <script src="../_javascript/lora_ota_wifi_scan.js?v=direct-wifi-1"></script>
-<script src="../_javascript/lora_ota_serial.js?v=radio2-only-1"></script>
+<script src="../_javascript/lora_ota_serial.js?v=gfsk-probe-1"></script>
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
-<script src="../_javascript/lora_ota_companion.js?v=radio2-only-1"></script>
+<script src="../_javascript/lora_ota_companion.js?v=gfsk-probe-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
 <script src="../_javascript/lora_ota_session.js?v=gat-bridge-withdrawal-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
@@ -658,7 +667,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_chain_ui.js?v=auto-paths-3"></script>
 <script src="../_javascript/lora_ota_auto_chain.js?v=gat-bridge-withdrawal-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
-<script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-auto-150"></script>
+<script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-probe-2"></script>
 <script src="../_javascript/lora_ota_recovery.js?v=usb-retry-1"></script>
 <script src="../_javascript/lora_ota_secondary_only.js?v=1"></script>
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
@@ -668,4 +677,4 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=gfsk-auto-150"></script>
+<script src="../_javascript/lora_ota_browser.js?v=gfsk-probe-2"></script>

@@ -177,6 +177,36 @@ def missed_switch_harness():
         'profileTrace,sourceSaved:radio,sourceTemp,targetTemp,sourcePolicy,targetPolicy,')
 
 
+def gfsk_default_harness(*, qualified=True, lora_only=False):
+    harness = radio_setup_harness(secondary_supported=False, automatic_offset=True)
+    harness = replace_once(harness, "let sourceTemp=", "let sourceGfsk=false,targetGfsk=false;let sourceTemp=")
+    harness = replace_once(harness, "else if(text==='get radio2.only')reply='Unknown command';", r"""
+        else if(text==='get ota.gfsk 915')reply='GFSK 915 150000 ready levels=3';
+        else if(/^tempradio 915\.000,234\.3,0,0,(1|120),32$/.test(text)){
+          targetGfsk=true;targetAcknowledgedAt=Date.now();reply='OK - temporary channel applying';
+        }
+        else if(text==='get radio2.only')reply='Unknown command';""")
+    harness = replace_once(harness, "else if(text==='get tempradio')reply=false||targetTemp==='off'?",
+        "else if(text==='get tempradio')reply=targetGfsk?'> 915.000,234.300,0,0,32':targetTemp==='off'?")
+    harness = replace_once(harness, "else if(text==='get radio2.only')value='Unknown command';", r"""
+        else if(text==='get ota.gfsk 915')value='GFSK 915 150000 ready levels=3';
+        else if(/^tempradio 915\.000,234\.3,0,0,(1|120),32$/.test(text)){
+          if(!guard||!targetGfsk)throw Error('Unsafe source GFSK setup');
+          sourceGfsk=true;value='OK - temporary channel applying';
+        }
+        else if(text==='get radio2.only')value='Unknown command';""")
+    harness = replace_once(harness, "if(false)value='TempRadio pending:",
+        "if(sourceGfsk)value='TempRadio active: 915.000,234.30,0,0 58s left,preamble=32';"
+        "else if(false)value='TempRadio pending:")
+    if not qualified:
+        harness = harness.replace('GFSK 915 150000 ready levels=3', 'GFSK unsupported')
+    if lora_only:
+        harness = replace_once(harness, "el('password').value='password';el('connect').click();",
+            "el('radio-region').value='lora-only';el('radio-region').dispatchEvent(new Event('change'));"
+            "await wait(()=>!el('radio-region').disabled);el('password').value='password';el('connect').click();")
+    return re.sub(r"909\.950,500(?:\.00[0]?)?,5,7", "910.725,62.5,7,5", harness)
+
+
 def borrowed_secondary_harness():
     harness = radio_setup_harness()
     harness = replace_once(harness,
@@ -414,6 +444,27 @@ class BrowserRadioSetupRuntime(unittest.TestCase):
         self.assertEqual(result['timeline'].count(['remote', 'set tempradio2 909.950,500,5,7,rxtx,120,128']), 1)
         self.assertFalse(any(row[0] in ('local','remote') and row[1].startswith(
             ('set radio2 ', 'del radioat2', 'del tempradioat2', 'normalradio')) for row in result['timeline']))
+
+    def test_default_probes_detected_gfsk_without_a_menu_change(self):
+        result = run_harness(gfsk_default_harness(), timeout=45)
+        self.assertNotIn('error', result, result)
+        self.assertTrue(result['prepared'])
+        self.assertIn('915.000 MHz, GFSK at 150 kb/s', result['checked'])
+        writes = [row[1] for row in result['timeline'] if row[0] in ('local', 'remote')
+                  and row[1].startswith('tempradio ')]
+        self.assertEqual(writes, ['tempradio 915.000,234.3,0,0,1,32'] * 2
+                         + ['tempradio 915.000,234.3,0,0,120,32'] * 2)
+
+    def test_default_fallback_and_lora_only_prepare_the_lora_channel(self):
+        for lora_only in (False, True):
+            with self.subTest(lora_only=lora_only):
+                result = run_harness(gfsk_default_harness(qualified=lora_only, lora_only=lora_only), timeout=45)
+                self.assertNotIn('error', result, result)
+                self.assertTrue(result['prepared'])
+                self.assertIn('910.725 MHz, BW62.5, SF7, CR4/5', result['checked'])
+                self.assertEqual(['local', 'get ota.gfsk 915'] in result['timeline'], not lora_only)
+                self.assertFalse(any(row[0] in ('local', 'remote') and row[1].startswith('tempradio 915.')
+                                     for row in result['timeline']))
 
     def test_target_is_requested_before_source_radio2_can_make_original_channel_unreachable(self):
         result = run_harness(primary_unreachable_after_source_radio2_harness(), timeout=60)
