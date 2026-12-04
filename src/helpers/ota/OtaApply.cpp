@@ -8,6 +8,8 @@
 
 #if defined(ESP32_PLATFORM)
   #include <SHA256.h>            // rweather streaming SHA-256 (for hashing the slot in chunks)
+  #include <memory>
+  #include <new>
   #include "esp_ota_ops.h"
   #include "esp_partition.h"
   #include "esp_system.h"
@@ -123,8 +125,14 @@ struct DetoolsCtx {
   uint32_t       patch_pos;
   esp_ota_handle_t out;           // inactive slot write handle
   SHA256*        sha;             // running hash of the reconstructed output
-  uint32_t       out_pos;         // #bytes written to the output slot
+  uint32_t       out_pos;         // #decoded bytes, including buffered output
+  uint32_t       out_limit;       // manifest image size / maximum erased length
   bool           io_ok;
+  static constexpr size_t WriteSize = 4096;
+  // detools emits chunks of up to 128 bytes. Write whole flash sectors when
+  // possible, retaining the direct-write path if the buffer cannot be allocated.
+  std::unique_ptr<uint8_t[]> write_buf{new (std::nothrow) uint8_t[WriteSize]};
+  size_t         write_pending = 0;
 };
 
 static int dt_from_read(void* arg, uint8_t* buf, size_t size) {
@@ -151,11 +159,35 @@ static int dt_patch_read(void* arg, uint8_t* buf, size_t size) {
   c->patch_pos += (uint32_t)size;
   return DETOOLS_OK;
 }
+static bool dt_flush_output(DetoolsCtx& ctx) {
+  if (ctx.write_pending == 0) return true;
+  if (esp_ota_write(ctx.out, ctx.write_buf.get(), ctx.write_pending) != ESP_OK) {
+    ctx.io_ok = false;
+    return false;
+  }
+  ctx.write_pending = 0;
+  return true;
+}
+
 static int dt_to_write(void* arg, const uint8_t* buf, size_t size) {
   DetoolsCtx* c = (DetoolsCtx*)arg;
-  if (esp_ota_write(c->out, buf, size) != ESP_OK) { c->io_ok = false; return -DETOOLS_IO_FAILED; }
+  if (size > c->out_limit - c->out_pos) return -DETOOLS_IO_FAILED;
   c->sha->update(buf, size);
   c->out_pos += (uint32_t)size;
+  if (!c->write_buf) {
+    if (esp_ota_write(c->out, buf, size) == ESP_OK) return DETOOLS_OK;
+    c->io_ok = false;
+    return -DETOOLS_IO_FAILED;
+  }
+  while (size) {
+    const size_t space = DetoolsCtx::WriteSize - c->write_pending;
+    const size_t count = size < space ? size : space;
+    memcpy(c->write_buf.get() + c->write_pending, buf, count);
+    c->write_pending += count;
+    if (c->write_pending == DetoolsCtx::WriteSize && !dt_flush_output(*c)) return -DETOOLS_IO_FAILED;
+    buf += count;
+    size -= count;
+  }
   return DETOOLS_OK;
 }
 
@@ -357,7 +389,7 @@ bool ota_apply_detools_mota(OtaStoreFlashEsp32& store, const SignerAllowlist& al
   DetoolsCtx ctx;
   ctx.base = base; ctx.from_pos = 0;
   ctx.store = &store; ctx.patch_base = store.meta_bytes(); ctx.patch_len = m.payload_size; ctx.patch_pos = 0;
-  ctx.out = h; ctx.sha = &sha; ctx.out_pos = 0; ctx.io_ok = true;
+  ctx.out = h; ctx.sha = &sha; ctx.out_pos = 0; ctx.out_limit = m.image_size; ctx.io_ok = true;
 
   int r = detools_apply_patch_callbacks(dt_from_read, dt_from_seek, dt_patch_read,
                                         (size_t)m.payload_size, dt_to_write, &ctx);
@@ -368,6 +400,7 @@ bool ota_apply_detools_mota(OtaStoreFlashEsp32& store, const SignerAllowlist& al
   uint8_t hh[32]; sha.finalize(hh, 32);
   st.slot_ok = (memcmp(hh, m.image_hash, 32) == 0);
   if (!st.slot_ok) { esp_ota_abort(h); strcpy(msg, "image_hash MISMATCH after decode"); return false; }
+  if (!dt_flush_output(ctx)) { esp_ota_abort(h); strcpy(msg, "ota write failed"); return false; }
   if (esp_ota_end(h) != ESP_OK) { strcpy(msg, "ota_end failed"); return false; }
   if (esp_ota_set_boot_partition(slot) != ESP_OK) { strcpy(msg, "set_boot failed"); return false; }
   sprintf(msg, "verified%s; decoded %u B, image hash OK - armed, rebooting to apply",
@@ -405,7 +438,7 @@ bool ota_apply_detools_mota(const uint8_t* buf, uint32_t len, const SignerAllowl
   DetoolsCtx ctx;
   ctx.base = base; ctx.from_pos = 0;
   ctx.patch = m.payload; ctx.patch_len = m.payload_size; ctx.patch_pos = 0;
-  ctx.out = h; ctx.sha = &sha; ctx.out_pos = 0; ctx.io_ok = true;
+  ctx.out = h; ctx.sha = &sha; ctx.out_pos = 0; ctx.out_limit = m.image_size; ctx.io_ok = true;
   int r = detools_apply_patch_callbacks(dt_from_read, dt_from_seek, dt_patch_read,
                                         (size_t)m.payload_size, dt_to_write, &ctx);
   if (r < 0 || !ctx.io_ok) { esp_ota_abort(h); sprintf(msg, "detools err %d @%u/%u",
@@ -415,6 +448,7 @@ bool ota_apply_detools_mota(const uint8_t* buf, uint32_t len, const SignerAllowl
   uint8_t hh[32]; sha.finalize(hh, 32);
   st.slot_ok = (memcmp(hh, m.image_hash, 32) == 0);
   if (!st.slot_ok) { esp_ota_abort(h); strcpy(msg, "image_hash MISMATCH after decode"); return false; }
+  if (!dt_flush_output(ctx)) { esp_ota_abort(h); strcpy(msg, "ota write failed"); return false; }
   if (esp_ota_end(h) != ESP_OK) { strcpy(msg, "ota_end failed"); return false; }
   if (esp_ota_set_boot_partition(out) != ESP_OK) { strcpy(msg, "set_boot failed"); return false; }
   sprintf(msg, "verified%s; decoded %u B, image hash OK - armed, rebooting to apply",
