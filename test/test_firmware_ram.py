@@ -120,16 +120,16 @@ class FirmwareRamTest(unittest.TestCase):
                     legacy = ram.requirements(platform, {
                         **flags, "MESH_W12_PRAM_EXPERIMENT": 0,
                     }, target)
-                    self.assertEqual(active["components"]["radio_packet_pool"], 12800)
+                    self.assertEqual(active["components"]["radio_packet_pool"], 13056)
                     self.assertEqual(legacy["components"]["radio_packet_pool"], 10240)
-                    self.assertEqual(active["required_heap_bytes"] - legacy["required_heap_bytes"], 2560)
+                    self.assertEqual(active["required_heap_bytes"] - legacy["required_heap_bytes"], 2816)
                     self.assertEqual(active["components"]["allocation_and_transient_margin"],
                                      legacy["components"]["allocation_and_transient_margin"])
         for platform, flags, target, expected in (
-            ("ESP32_PLATFORM", {"MESH_W12_PRAM_EXPERIMENT": 1}, "other_repeater", 12800),
+            ("ESP32_PLATFORM", {"MESH_W12_PRAM_EXPERIMENT": 1}, "other_repeater", 13056),
             ("ESP32_PLATFORM", {"MESHNOLOGY_W12": 1}, "meshnology_w12_repeater", 10240),
             ("NRF52_PLATFORM", {"MESHNOLOGY_W12": 1, "MESH_W12_PRAM_EXPERIMENT": 1},
-             "meshnology_w12_repeater", 12800),
+             "meshnology_w12_repeater", 13056),
             ("ESP32_PLATFORM", {"MESHNOLOGY_W12": 1, "MESH_W12_PRAM_EXPERIMENT": 1},
              "meshnology_w12_companion_radio_full", 6400),
             ("NRF52_PLATFORM", {"MESH_W12_PRAM_EXPERIMENT": 1},
@@ -146,7 +146,7 @@ class FirmwareRamTest(unittest.TestCase):
         # for all 46 allocations in the worst-case observer pool.
         program = r'''
 #include <Packet.h>
-static_assert(sizeof(mesh::Packet) <= 328, "Update the W12 packet pool budget");
+static_assert(sizeof(mesh::Packet) <= 336, "Update the W12 packet pool budget");
 int main() { return 0; }
 '''
         with tempfile.TemporaryDirectory() as temp:
@@ -156,13 +156,13 @@ int main() { return 0; }
                             "-DMESH_W12_PRAM_EXPERIMENT=1", "-DMESH_ENABLE_LR2021_AUTO_XTRIM=1",
                             "-DMESH_W12_PRAM_SEQ_TX_LAB=1",
                             "-DWITH_UDP_BRIDGE=1", str(cpp)], check=True, timeout=30)
-        self.assertLessEqual(32 * 328 + 4 * 32 * (4 + 1 + 4) + 32 * 8 + 124 + 46 * 16, 12800)
-        self.assertLessEqual(16 * 328 + 3 * 16 * (4 + 1 + 4) + 124 + 26 * 16, 6400)
+        self.assertLessEqual(32 * 336 + 4 * 32 * (4 + 1 + 4) + 32 * 8 + 124 + 46 * 16, 13056)
+        self.assertLessEqual(16 * 336 + 3 * 16 * (4 + 1 + 4) + 124 + 26 * 16, 6400)
         self.assertIn("new StaticPoolPacketManager(16)",
                       (ROOT / "examples/companion_radio/MyMesh.cpp").read_text())
         for path, constructor in (
-            ("examples/simple_repeater/MyMesh.cpp", "createObserverPacketManager(32)"),
-            ("examples/simple_room_server/MyMesh.cpp", "createObserverPacketManager(32)"),
+            ("examples/simple_repeater/MyMesh.cpp", "createInfrastructurePacketManager(48)"),
+            ("examples/simple_room_server/MyMesh.cpp", "createInfrastructurePacketManager(36)"),
             ("examples/simple_sensor/SensorMesh.cpp", "StaticPoolPacketManager(32)"),
         ):
             self.assertIn(constructor, (ROOT / path).read_text())
@@ -172,8 +172,8 @@ int main() { return 0; }
         target = "meshnology_w12_repeater_observer_mqtt"
         fallback = ram.requirements("ESP32_PLATFORM", flags, target)
         required = ram.requirements("ESP32_PLATFORM", {**flags, "MESH_REPEATER_REQUIRE_PSRAM": 1}, target)
-        self.assertEqual(fallback["components"]["radio_packet_pool"], 12800)
-        self.assertEqual(required["components"]["radio_packet_pool"], 12800)
+        self.assertEqual(fallback["components"]["radio_packet_pool"], 13056)
+        self.assertEqual(required["components"]["radio_packet_pool"], 13056)
         for fallback_key, external_key in (("repeater_scope_storage_fallback", "repeater_scope_storage"),
                                             ("repeater_advert_storage_fallback", "repeater_advert_storage")):
             self.assertGreater(fallback["components"][fallback_key], 0)
@@ -183,16 +183,30 @@ int main() { return 0; }
         self.assertFalse(required["external_memory"]["internal_fallback"])
         self.assertTrue(required["external_memory"]["enforced_before_radio_startup"])
 
+    def test_heltec_v4_packet_pool_increase_is_infrastructure_only(self):
+        self.assertLessEqual(48 * (304 + 4 * 9 + 8) + 124 + 62 * 16, 18432)
+        self.assertLessEqual(36 * (304 + 4 * 9 + 8) + 124 + 50 * 16, 13824)
+        for role, expected in (("repeater", 18432), ("repeater_observer_mqtt", 18432),
+                               ("room_server", 13824), ("room_server_observer_mqtt", 13824),
+                               ("sensor", 10240),
+                               ("companion_radio_full", 5120)):
+            with self.subTest(role=role):
+                budget = ram.requirements("ESP32_PLATFORM", {"HELTEC_LORA_V4": 1},
+                                          "heltec_v4_" + role)
+                self.assertEqual(budget["components"]["radio_packet_pool"], expected)
+        r8 = ram.requirements("ESP32_PLATFORM", {"HELTEC_V4_R8": 1}, "heltec_v4_r8_repeater")
+        self.assertEqual(r8["components"]["radio_packet_pool"], 10240)
+
     def test_w12_scanner_pool_build_guard_rejects_oversized_packet(self):
         source = (ROOT / "src/helpers/StaticPoolPacketManager.cpp").read_text()
-        assertion = source.index("static_assert(sizeof(mesh::Packet) <= 328")
+        assertion = source.index("static_assert(sizeof(mesh::Packet) <= 336")
         start = source.rfind("#if", 0, assertion)
         end = source.index("#endif", assertion) + len("#endif")
         guard = source[start:end]
         flags = ["ESP32_PLATFORM=1", "MESHNOLOGY_W12=1", "MESH_W12_PRAM_EXPERIMENT=1"]
         with tempfile.TemporaryDirectory() as temp:
             probe = Path(temp) / "packet_guard.cpp"
-            probe.write_text("namespace mesh { struct Packet { char bytes[329]; }; }\n" + guard + "\n")
+            probe.write_text("namespace mesh { struct Packet { char bytes[337]; }; }\n" + guard + "\n")
             def compile_probe(defines):
                 return subprocess.run(["g++", "-std=c++17", "-fsyntax-only",
                                        *["-D" + value for value in defines], str(probe)],

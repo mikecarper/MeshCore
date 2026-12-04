@@ -396,18 +396,26 @@ def requirements(platform, defines, target):
     # scanner retains extra receive metadata per packet. Its infrastructure
     # roles allocate 32 packets; the MQTT observer also allocates a fourth
     # queue and a 32-entry age table. Budget the larger case for every
-    # scanner role: 32 * 328-byte Packet bound + 4 * 32 * (4+1+4) queue
+    # scanner role: 32 * 336-byte Packet bound + 4 * 32 * (4+1+4) queue
     # bytes + 32 * 8 age bytes + 124-byte manager + 46 * 16 allocation
-    # overhead = 12,764 bytes, rounded up. This does not use transient margin
+    # overhead = 13,020 bytes, rounded up. This does not use transient margin
     # or assume packet allocations go to PSRAM.
     scanner = integer(defines, "MESH_W12_PRAM_EXPERIMENT", 0) != 0
     scanner_infrastructure = scanner and not companion and (
         repeater or bool(re.search(r"room_server|sensor", target, re.I)))
     # Companions allocate 16 Packets and three queues. The same bound gives
-    # 16 * 328 + 3 * 16 * (4+1+4) + 124 + 26 * 16 = 6220 bytes.
-    parts["radio_packet_pool"] = (12800 if scanner_infrastructure else
+    # 16 * 336 + 3 * 16 * (4+1+4) + 124 + 26 * 16 = 6348 bytes.
+    parts["radio_packet_pool"] = (13056 if scanner_infrastructure else
                                   6400 if scanner and companion else
                                   5120 if companion else 10240)
+    if platform == "ESP32_PLATFORM" and "HELTEC_LORA_V4" in defines and not companion:
+        # For N packets budget N * (304 packet + 4 * 9 queue + 8 age),
+        # 124 manager bytes, and (N + 14) * 16 bytes of allocation overhead.
+        # Round up and charge the entire pool to internal heap.
+        if repeater:
+            parts["radio_packet_pool"] = 18432  # 48 packets
+        elif "room_server" in target.lower():
+            parts["radio_packet_pool"] = 13824  # 36 packets
     # These tables moved out of .bss, so linker heap bounds now include their
     # space. Count it as startup allocation instead; C++ assertions bind the
     # per-entry bounds to the production structures.

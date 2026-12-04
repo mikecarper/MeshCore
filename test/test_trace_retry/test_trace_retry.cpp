@@ -37,6 +37,8 @@ class TraceTestRadio : public mesh::Radio {
 public:
   bool sending = false;
   bool complete = false;
+  bool passive_busy = false;
+  bool transmit_busy = false;
 
   int recvRaw(uint8_t*, int) override { return 0; }
   uint32_t getEstAirtimeFor(int) override { return 10; }
@@ -51,6 +53,12 @@ public:
     complete = false;
   }
   bool isInRecvMode() const override { return !sending; }
+  bool isReceivingPassive(int margin) override {
+    return passive_busy || mesh::Radio::isReceivingPassive(margin);
+  }
+  bool isTransmitChannelBusy() override {
+    return transmit_busy || mesh::Radio::isTransmitChannelBusy();
+  }
 };
 
 class TraceTestTables : public mesh::MeshTables {
@@ -353,6 +361,92 @@ TEST_F(RetryCodingRateTest, AckRetryNeedsTheActualDownstreamSuffixAfterFirstTran
 
     node.receivePacket(&downstream);
     EXPECT_EQ(0, manager.getOutboundTotal());
+  }
+  EXPECT_EQ(2u, radio.transmitted_crs.size());
+}
+
+TEST_F(RetryCodingRateTest, PersistentlyBusyChannelDropsOnlyTheOptionalRetry) {
+  const uint8_t path[] = {0x12, 0x34};
+  auto* ack = node.createAck(0x12345678);
+  ASSERT_NE(nullptr, ack);
+  ASSERT_TRUE(node.sendDirect(ack, path, 2));
+  transmitNext();
+  ASSERT_EQ(1, manager.getOutboundTotal());
+
+  radio.passive_busy = radio.transmit_busy = true;
+  clock.now += 10000;
+  node.loop();
+  ASSERT_EQ(1, manager.getOutboundTotal());
+  clock.now += 10000;
+  node.loop();
+  EXPECT_EQ(1u, radio.transmitted_crs.size());
+  EXPECT_EQ(0, manager.getOutboundTotal());
+  EXPECT_EQ(12, manager.getFreeCount());
+}
+
+TEST_F(RetryCodingRateTest, OrdinaryChannelCheckCanAdmitAnExpiredPassiveRetry) {
+  const uint8_t path[] = {0x12, 0x34};
+  auto* ack = node.createAck(0x12345678);
+  ASSERT_NE(nullptr, ack);
+  ASSERT_TRUE(node.sendDirect(ack, path, 2));
+  transmitNext();
+
+  radio.passive_busy = true;
+  clock.now += 10000;
+  node.loop();
+  ASSERT_EQ(1u, radio.transmitted_crs.size());
+  clock.now += 10000;
+  node.loop();
+  EXPECT_EQ(2u, radio.transmitted_crs.size());
+}
+
+TEST_F(RetryCodingRateTest, FirstAckGetsItsOwnBusyWaitAfterAnEchoCancelsTheHead) {
+  const uint8_t path[] = {0x12, 0x34};
+  auto* ack = node.createAck(0x12345678);
+  ASSERT_NE(nullptr, ack);
+  ASSERT_TRUE(node.sendDirect(ack, path, 2));
+  mesh::Packet echo = *ack;
+  echo.setPathHashCount(1);
+  echo.path[0] = path[1];
+  transmitNext();
+
+  radio.passive_busy = radio.transmit_busy = true;
+  clock.now += 10000;
+  node.loop();
+  auto* first_ack = node.createAck(0x90abcdef);
+  ASSERT_NE(nullptr, first_ack);
+  ASSERT_TRUE(node.sendDirect(first_ack, path, 0));
+  node.receivePacket(&echo);
+  ASSERT_EQ(1, manager.getOutboundTotal());
+
+  clock.now += 10000;
+  node.loop();
+  EXPECT_EQ(1u, radio.transmitted_crs.size());
+  EXPECT_EQ(first_ack, manager.getOutboundByIdx(0));
+  radio.transmit_busy = false;
+  transmitNext();
+  EXPECT_EQ(2u, radio.transmitted_crs.size());
+}
+
+TEST_F(RetryCodingRateTest, OptionalDirectAndFloodRetriesLeaveTheReceiveReserveFree) {
+  const uint8_t path[] = {0x12, 0x34};
+  for (bool flood : {false, true}) {
+    if (flood) {
+      queueFlood();
+    } else {
+      auto* ack = node.createAck(0x12345678);
+      ASSERT_NE(nullptr, ack);
+      ASSERT_TRUE(node.sendDirect(ack, path, 2));
+    }
+
+    std::vector<mesh::Packet*> held;
+    const int reserve = manager.getRetryPacketReserve();
+    ASSERT_GT(reserve, 0);
+    while (manager.getFreeCount() > reserve) held.push_back(manager.allocNew());
+    transmitNext();
+    EXPECT_EQ(0, manager.getOutboundTotal());
+    EXPECT_EQ(reserve + 1, manager.getFreeCount());
+    for (auto* packet : held) manager.free(packet);
   }
   EXPECT_EQ(2u, radio.transmitted_crs.size());
 }

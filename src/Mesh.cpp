@@ -1983,6 +1983,11 @@ bool Mesh::cancelDirectRetryOnEcho(const Packet* packet) {
   return cleared;
 }
 
+Packet* Mesh::obtainRetryPacket() {
+  // Leave room for RX and its ACK/reply even when outbound retries have high priority.
+  return _mgr->getFreeCount() > _mgr->getRetryPacketReserve() ? obtainNewPacket() : nullptr;
+}
+
 void Mesh::armDirectRetryOnSendComplete(const Packet* packet) {
   if (_active_direct_retry_count == 0) return;
 
@@ -2029,7 +2034,7 @@ void Mesh::armDirectRetryOnSendComplete(const Packet* packet) {
           continue;
         }
 
-        Packet* retry = obtainNewPacket();
+        Packet* retry = obtainRetryPacket();
         if (retry == NULL) {
           onDirectRetryEvent("dropped_no_packet", packet, elapsed_millis, _direct_retries[i].retry_attempts_sent + 1,
                              _direct_retries[i].next_hop_hash, _direct_retries[i].next_hop_hash_len);
@@ -2068,7 +2073,7 @@ void Mesh::armDirectRetryOnSendComplete(const Packet* packet) {
     }
 
     // Allocate the retry packet only after TX-complete so busy repeaters do not reserve pool slots early.
-    Packet* retry = obtainNewPacket();
+    Packet* retry = obtainRetryPacket();
     if (retry == NULL) {
       onDirectRetryEvent("dropped_no_packet", packet, _direct_retries[i].retry_delay, 1,
                          _direct_retries[i].next_hop_hash, _direct_retries[i].next_hop_hash_len);
@@ -2856,7 +2861,7 @@ void Mesh::armFloodRetryOnSendComplete(const Packet* packet) {
         continue;
       }
 
-      Packet* retry = obtainNewPacket();
+      Packet* retry = obtainRetryPacket();
       if (retry == NULL) {
         onFloodRetryEvent("dropped_no_packet", packet, elapsed_millis, _flood_retries[i].retry_attempts_sent + 1);
         onFloodRetryEvent("failure", packet, elapsed_millis, _flood_retries[i].retry_attempts_sent + 1);
@@ -2892,7 +2897,7 @@ void Mesh::armFloodRetryOnSendComplete(const Packet* packet) {
       continue;
     }
 
-    Packet* retry = obtainNewPacket();
+    Packet* retry = obtainRetryPacket();
     if (retry == NULL) {
       onFloodRetryEvent("dropped_no_packet", packet, _flood_retries[i].retry_delay, 1);
       onFloodRetryEvent("failure", packet, 0, 1);

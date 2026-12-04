@@ -87,7 +87,6 @@ public:
   bool isRadioAvailable() const { return radio_available; }
   uint8_t receive_context_profile = 0;
   uint32_t receive_context_generation = 0;
-  uint32_t profile_cad_busy[2] = {};
   Packet* outbound = nullptr;
   uint16_t _err_flags = 0;
   Packet* obtainNewPacket();
@@ -101,7 +100,6 @@ public:
   uint8_t getTransmitProfileMask(const Packet*) const;
   uint32_t getTransmitAirtime(const Packet*) const;
   uint32_t getTransmitAirtime(const Packet*, int) const;
-  void retireUnusedCADWait(uint8_t);
   bool queueTransmitCandidate(Packet*, uint8_t, uint32_t);
   bool queueOutboundPacket(Packet*, uint8_t, uint32_t);
   bool sendPacket(Packet*, uint8_t, uint32_t);

@@ -78,6 +78,10 @@ public:
     for (int i = 0; i < pool_size; i++) { _ages[i].pkt = NULL; _ages[i].scheduled_for = 0; }
   }
 
+  int getRetryPacketReserve() const override {
+    return _rx_reserve;
+  }
+
   bool queueOutbound(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) override {
     int free_count = getFreeCount();
     if (free_count < _emergency_floor
@@ -126,10 +130,14 @@ public:
   }
 };
 
-// The packet manager for an app build: observer builds reserve a quarter of the pool
-// for RX so MQTT capture survives duty-cycle throttling; non-observer builds keep the
-// upstream pool behavior unchanged.
-inline mesh::PacketManager* createObserverPacketManager(int pool_size) {
+// Keep the original Heltec V4 infrastructure pool in step with its RAM budget.
+inline mesh::PacketManager* createInfrastructurePacketManager(int heltec_v4_pool_size) {
+#if defined(HELTEC_LORA_V4)
+  const int pool_size = heltec_v4_pool_size;
+#else
+  (void)heltec_v4_pool_size;
+  constexpr int pool_size = 32;
+#endif
 #ifdef WITH_MQTT_BRIDGE
   return new RxReservePacketManager(pool_size, pool_size / 4);
 #else

@@ -30,9 +30,7 @@ public:
   mesh::Packet* peek(uint32_t now) const;
   bool add(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for);
   int count() const { return _num; }
-#if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   int capacity() const { return _size; }
-#endif
   int countBefore(uint32_t now) const;
   bool getNextTime(uint32_t now, uint32_t& scheduled_for) const;
   mesh::Packet* itemAt(int i) const {
@@ -81,6 +79,7 @@ public:
   int getOutboundTotal() const override;
   bool getNextOutboundTime(uint32_t now, uint32_t& scheduled_for) const override;
   int getFreeCount() const override;
+  int getRetryPacketReserve() const override;
   mesh::Packet* getOutboundByIdx(int i) override;
   mesh::Packet* removeOutboundByIdx(int i) override;
   void queueInbound(mesh::Packet* packet, uint32_t scheduled_for) override;

@@ -230,6 +230,7 @@ class Mesh : public Dispatcher {
   void replaceQueuedTraceRetries(const Packet* packet);
   bool cancelDirectRetryOnEcho(const Packet* packet);
   void armDirectRetryOnSendComplete(const Packet* packet);
+  Packet* obtainRetryPacket();
   void clearPendingDirectRetryOnSendFail(const Packet* packet);
   bool getDirectRetryTarget(const Packet* packet, const uint8_t*& next_hop_hash, uint8_t& next_hop_hash_len,
                             uint8_t& progress_marker, bool& expect_path_growth) const;

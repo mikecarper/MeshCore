@@ -620,6 +620,7 @@ public:
     return false;
   }
   virtual int getFreeCount() const = 0;
+  virtual int getRetryPacketReserve() const { return 0; }
   virtual Packet* getOutboundByIdx(int i) = 0;
   virtual Packet* removeOutboundByIdx(int i) = 0;
   virtual void queueInbound(Packet* packet, uint32_t scheduled_for) = 0;
@@ -683,7 +684,9 @@ class Dispatcher {
     uint32_t finished_at = 0, airtime = 0, generation = 0;
   } ota_tx_timing[2];
 #endif
-  unsigned long cad_busy_start;
+  // Compatibility for packet managers that do not implement peekNextOutbound.
+  uint32_t untracked_channel_busy_since = 0;
+  bool untracked_channel_busy_waiting = false;
   unsigned long radio_nonrx_start;
   unsigned long next_floor_calib_time;
   bool  radio_nonrx_timer_armed;
@@ -719,6 +722,8 @@ class Dispatcher {
 #endif
 #endif
   uint32_t foreign_radio_retry_at = 0, foreign_radio_prepare_deadline = 0;
+  uint32_t foreign_channel_busy_since = 0;
+  bool foreign_channel_busy_waiting = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   uint32_t foreign_pre_tx_deadline = 0;
 #endif
@@ -736,7 +741,8 @@ class Dispatcher {
   void releaseDroppedOutbound();
   bool startOutboundTransmit();
   bool scheduleOutboundRadioRetry();
-  bool isTransmitChannelReady(const Packet* packet, uint32_t& retry_delay);
+  enum class ChannelAdmission : uint8_t { Ready, Wait, DropRetry };
+  ChannelAdmission checkTransmitChannel(Packet* packet, uint32_t& retry_delay);
   void failOutboundTransmit();
   bool restoreOutboundTxOverrides();
   uint32_t outbound_restore_retry_at = 0;
@@ -794,7 +800,6 @@ protected:
     total_air_time = rx_air_time = 0;
     last_meshcore_recv_millis = 0;
     next_tx_time = ms.getMillis();
-    cad_busy_start = 0;
     next_floor_calib_time = 0;
     _err_flags = 0;
     radio_nonrx_start = 0;
@@ -1036,7 +1041,6 @@ public:
   unsigned long futureMillis(int millis_from_now) const;
 
 private:
-  void retireUnusedCADWait(uint8_t profile);
   bool queueTransmitCandidate(Packet* packet, uint8_t priority, uint32_t scheduled_for);
   // Keep the frequently accessed core fields at compact ARM load offsets.
   AGCResetScheduler agc_reset;
@@ -1047,7 +1051,6 @@ private:
   AGCResetSchedulerCore old_agc_reset;
 #endif
   uint32_t receive_context_generation = 0;
-  uint32_t profile_cad_busy[2] = {};
   uint8_t receive_context_profile = 0;
   bool receive_context_active = false;
 #if MESH_ENABLE_TX_BEACONS

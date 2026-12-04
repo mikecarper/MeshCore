@@ -3,8 +3,12 @@
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
 // The scanner packet pool runtime reservations assume this ceiling.
 // Keep it linked to the real packet type as local metadata evolves.
-static_assert(sizeof(mesh::Packet) <= 328,
+static_assert(sizeof(mesh::Packet) <= 336,
               "Update the LR2021 scanner packet pool RAM budget");
+#endif
+
+#if defined(HELTEC_LORA_V4)
+static_assert(sizeof(mesh::Packet) <= 304, "Update the Heltec V4 packet pool RAM budget");
 #endif
 
 PacketQueue::PacketQueue(int max_entries) {
@@ -193,8 +197,16 @@ mesh::Packet* StaticPoolPacketManager::allocNew() {
 #if defined(WITH_UDP_BRIDGE)
   if (packet) packet->udp_bridge_ingress = false;
 #endif
-  if (packet) packet->received_in_sink_scope = false;
+  if (packet) {
+    packet->received_in_sink_scope = false;
+    packet->channel_busy_waiting = false;
+  }
   return packet;
+}
+
+int StaticPoolPacketManager::getRetryPacketReserve() const {
+  const int reserve = unused.capacity() / 5;
+  return reserve < 6 ? reserve : 6;
 }
 
 void StaticPoolPacketManager::free(mesh::Packet* packet) {

@@ -2788,7 +2788,7 @@ void releaseRoomRtcPosts(const void* owner) {
 
 MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondClock &ms, mesh::RNG &rng,
                mesh::RTCClock &rtc, mesh::MeshTables &tables)
-    : mesh::Mesh(radio, ms, rng, rtc, *createObserverPacketManager(32), tables),
+    : mesh::Mesh(radio, ms, rng, rtc, *createInfrastructurePacketManager(36), tables),
       region_map(key_store), temp_map(key_store),
       _cli(board, rtc, sensors, region_map, acl, &_prefs, this),
       _clock_sync(radio, ms, rtc, acl, sensors, _prefs.tx_delay_factor, this),

@@ -111,8 +111,11 @@ void Dispatcher::begin() {
   n_recv_flood = n_recv_direct = 0;
   last_meshcore_recv_millis = 0;
   _err_flags = 0;
-  cad_busy_start = 0;
-  profile_cad_busy[0] = profile_cad_busy[1] = 0;
+  untracked_channel_busy_waiting = false;
+  if (outbound) outbound->channel_busy_waiting = false;
+  for (int i = 0, count = _mgr->getOutboundTotal(); i < count; ++i) {
+    if (auto* pending = _mgr->getOutboundByIdx(i)) pending->channel_busy_waiting = false;
+  }
   outbound_radio_retry_at = 0;
   outbound_radio_prepare_deadline = 0;
   outbound_radio_retry_pending = false;
@@ -469,13 +472,13 @@ bool Dispatcher::queueDirectOtaRadioFrame(const uint8_t* message, uint16_t lengt
   const uint16_t encoded = ota::ota_direct_wire_encode(
       foreign_radio_bytes, sizeof(foreign_radio_bytes), message, length);
   if (!encoded) return false;
-  retireUnusedCADWait(profile);
   foreign_radio_length = encoded;
   foreign_radio_profile = profile;
   foreign_radio_protocol = RadioProfileProtocol::MeshCore;
   foreign_radio_generation = generation;
   foreign_radio_ota_epoch = epoch;
   foreign_radio_retry_at = foreign_radio_prepare_deadline = 0;
+  foreign_channel_busy_waiting = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   foreign_pre_tx_deadline = 0;
 #endif
@@ -522,13 +525,13 @@ bool Dispatcher::queueForeignRadioFrame(const uint8_t* bytes, size_t length,
       || !profiles || profile != 1 || !profiles->enabled() || !profiles->canTransmit(profile)
       || profiles->params(profile).protocol != protocol
       || generation != profiles->generation[profile]) return false;
-  retireUnusedCADWait(profile);
   memcpy(foreign_radio_bytes, bytes, length);
   foreign_radio_length = (uint16_t)length;
   foreign_radio_profile = profile;
   foreign_radio_protocol = protocol;
   foreign_radio_generation = generation;
   foreign_radio_retry_at = foreign_radio_prepare_deadline = 0;
+  foreign_channel_busy_waiting = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   foreign_pre_tx_deadline = 0;
 #endif
@@ -577,7 +580,7 @@ void Dispatcher::finishForeignRadioFrame(bool success, bool account_airtime) {
   if (!foreign_radio_length) foreign_radio_ota_epoch = 0;
 #endif
   foreign_radio_yield_meshcore = true;
-  profile_cad_busy[foreign_radio_profile] = 0;
+  foreign_channel_busy_waiting = false;
   foreign_radio_retry_at = foreign_radio_prepare_deadline = 0;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   foreign_pre_tx_deadline = 0;
@@ -698,17 +701,19 @@ bool Dispatcher::checkForeignRadioSend() {
   }
   // CAD is the normal bounded pre-transmit check. Waiting does not retain the
   // transceiver: MeshCore RX/TX and profile scanning continue in the meantime.
-  uint32_t& busy_since = profile_cad_busy[foreign_radio_profile];
   if (_radio->isTransmitChannelBusy()) {
-    if (!busy_since) busy_since = now ? now : 1;
+    if (!foreign_channel_busy_waiting) {
+      foreign_channel_busy_since = now;
+      foreign_channel_busy_waiting = true;
+    }
     if (radioDirection::mode() == radioDirection::Mode::Tx ||
-        (uint32_t)(now - busy_since) <= getCADFailMaxDuration()) {
+        now - foreign_channel_busy_since <= getCADFailMaxDuration()) {
       foreign_radio_retry_at = now + getCADFailRetryDelay();
       return false;
     }
     _err_flags |= ERR_EVENT_CAD_TIMEOUT;
   }
-  busy_since = 0;
+  foreign_channel_busy_waiting = false;
   foreign_radio_retry_at = 0;
   foreign_radio_start = _ms->getMillis();
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
@@ -1203,8 +1208,13 @@ void Dispatcher::loop() {
         failOutboundTransmit();
       } else {
         uint32_t retry_delay;
-        if (!isTransmitChannelReady(outbound, retry_delay)) {
+        const auto channel = checkTransmitChannel(outbound, retry_delay);
+        if (channel == ChannelAdmission::Wait) {
           outbound_radio_retry_at = futureMillis(retry_delay);
+          return;
+        }
+        if (channel == ChannelAdmission::DropRetry) {
+          failOutboundTransmit();
           return;
         }
         outbound_radio_retry_pending = false;
@@ -1753,41 +1763,47 @@ void Dispatcher::processRecvPacket(Packet* pkt) {
   }
 }
 
-bool Dispatcher::isTransmitChannelReady(const Packet* packet, uint32_t& retry_delay) {
+Dispatcher::ChannelAdmission Dispatcher::checkTransmitChannel(Packet* packet, uint32_t& retry_delay) {
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (packet && !_radio->hasTransmitAirtime(packet->radio_profile, packet->getRawLength(), packet->tx_cr)) {
     retry_delay = 1000;
-    return false;
+    return ChannelAdmission::Wait;
   }
 #endif
-  const bool busy = packet != NULL && usePassiveChannelCheck(packet)
-    ? _radio->isReceivingPassive(getRetryInterferenceMargin())
-    : _radio->isTransmitChannelBusy();
-  const uint8_t profile = packet ? packet->radio_profile : 0;
-  uint32_t& profile_busy = profile_cad_busy[profile];
+  const bool optional_retry = packet && usePassiveChannelCheck(packet);
+  const bool busy = optional_retry ? _radio->isReceivingPassive(getRetryInterferenceMargin())
+                                   : _radio->isTransmitChannelBusy();
+  uint32_t& busy_since = packet ? packet->channel_busy_since : untracked_channel_busy_since;
+  bool& waiting = packet ? packet->channel_busy_waiting : untracked_channel_busy_waiting;
   if (busy) {
     const uint32_t now = _ms->getMillis();
     // A driver retry owns its packet outside the queue, but remains one of
     // the packets waiting for the channel's bounded busy allowance.
     const int ready_count = _mgr->getOutboundCount(now) + (packet && outbound == packet ? 1 : 0);
-    cad_busy_start = profile_busy;
-    if (cad_busy_start == 0) {
-      cad_busy_start = now;
-      profile_busy = now;
+    if (!waiting) {
+      busy_since = now;
+      waiting = true;
     }
     const uint32_t maximum = scaleCADDelayForQueue(
         getCADFailMaxDuration(), ready_count, MIN_CAD_FAIL_MAX_DURATION_MS);
-    if (radioDirection::mode() == radioDirection::Mode::Tx || now - cad_busy_start <= maximum) {
+    if (radioDirection::mode() == radioDirection::Mode::Tx || now - busy_since <= maximum) {
       retry_delay = scaleCADDelayForQueue(
           getCADFailRetryDelay(), ready_count, MIN_CAD_FAIL_RETRY_DELAY_MS);
-      return false;
+      return ChannelAdmission::Wait;
+    }
+    waiting = false;
+    // End the passive echo window with one ordinary channel check. Only a
+    // redundant mesh retry can be dropped here. An original ACK keeps its
+    // normal send path, including recovery when the radio reports stuck CAD.
+    if (optional_retry) {
+      return _radio->isTransmitChannelBusy() ? ChannelAdmission::DropRetry
+                                             : ChannelAdmission::Ready;
     }
     _err_flags |= ERR_EVENT_CAD_TIMEOUT;
     MESH_DEBUG_PRINTLN("%s Dispatcher: CAD busy max duration reached!", getLogDateTime());
   }
-  cad_busy_start = 0;
-  profile_busy = 0;
-  return true;
+  waiting = false;
+  return ChannelAdmission::Ready;
 }
 
 #if MESH_OTA_PACKET_PACING
@@ -1838,10 +1854,14 @@ void Dispatcher::checkSend() {
   const uint32_t now = _ms->getMillis();
   uint32_t next_outbound;
   if (_mgr->getNextOutboundTime(now, next_outbound)) {
-    if ((int32_t)(next_outbound - now) > 0) return;
+    if ((int32_t)(next_outbound - now) > 0) {
+      untracked_channel_busy_waiting = false;
+      return;
+    }
   } else if (_mgr->getOutboundCount(now) == 0) {
     // Compatibility fallback for custom PacketManager implementations that do
     // not provide the optional O(1) deadline query.
+    untracked_channel_busy_waiting = false;
     return;
   }
   
@@ -1947,7 +1967,8 @@ void Dispatcher::checkSend() {
   }
 
   uint32_t retry_delay;
-  if (!isTransmitChannelReady(pending, retry_delay)) {
+  const auto channel = checkTransmitChannel(pending, retry_delay);
+  if (channel == ChannelAdmission::Wait) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
     bridge::yieldEspNowTx(_ms->getMillis());
 #endif
@@ -1964,6 +1985,17 @@ void Dispatcher::checkSend() {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
     bridge::yieldEspNowTx(_ms->getMillis());
 #endif
+    return;
+  }
+  if (channel == ChannelAdmission::DropRetry) {
+#if defined(MESH_ESPNOW_TXSYNC_LAB)
+    bridge::yieldEspNowTx(_ms->getMillis());
+#endif
+    Packet* dropped = _mgr->getNextOutbound(now);
+    if (dropped) {
+      onSendFail(dropped);
+      releasePacket(dropped);
+    }
     return;
   }
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
@@ -2066,25 +2098,6 @@ void Dispatcher::releasePacket(Packet* packet) {
   _mgr->free(packet);
 }
 
-void Dispatcher::retireUnusedCADWait(uint8_t profile) {
-  if (profile_cad_busy[profile] && !(outbound && outbound->radio_profile == profile)
-#if MESH_ENABLE_FOREIGN_RADIO
-      && !(hasForeignRadioFrame() && foreign_radio_profile == profile)
-#endif
-      ) {
-    // Cancellation/echo suppression can retire the last packet for a profile
-    // without observing a free channel. Its old age must not force a later,
-    // unrelated packet to transmit immediately with a false timeout. Check
-    // only on enqueue with an aged wait, never during the idle/sleep loop.
-    bool waiting = false;
-    for (int i = 0, count = _mgr->getOutboundTotal(); i < count; ++i) {
-      const auto* queued = _mgr->getOutboundByIdx(i);
-      if (queued && queued->radio_profile == profile) { waiting = true; break; }
-    }
-    if (!waiting) profile_cad_busy[profile] = 0;
-  }
-}
-
 bool Dispatcher::queueTransmitCandidate(Packet* packet, uint8_t priority, uint32_t scheduled_for) {
   if ((packet->radio_profile == 1 || packet->radio_origin == 1)
       && _mgr->getFreeCount() < PRIMARY_RADIO_PACKET_RESERVE) {
@@ -2097,10 +2110,10 @@ bool Dispatcher::queueTransmitCandidate(Packet* packet, uint8_t priority, uint32
     }
   }
   packet->yielded_tx_budget = false;
+  packet->channel_busy_waiting = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   packet->w12_pre_tx_deadline=0; packet->w12_post_tx_retry_used=false;
 #endif
-  retireUnusedCADWait(packet->radio_profile);
   return _mgr->queueOutbound(packet, priority, scheduled_for);
 }
 
