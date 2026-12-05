@@ -143,11 +143,13 @@ for full in 0 1; do
   done
 done
 
-# The exact Full TLora Room recipes keep their complete 32-post bank and
+# These exact Full Room recipes keep their complete 32-post bank and
 # maximum source geometry while moving cold bytes to real RTC SLOW storage.
 for full in 0 1; do
   ESP32_FULL_BUILD=$full
-  for target in LilyGo_TLora_V2_1_1_6_room_server \
+  for target in Heltec_v2_room_server \
+                Heltec_v2_room_server_observer_mqtt \
+                LilyGo_TLora_V2_1_1_6_room_server \
                 LilyGo_TLora_V2_1_1_6_room_server_ \
                 LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt \
                 LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_ \
@@ -167,7 +169,7 @@ for full in 0 1; do
     expected=0
     if [ "$full" = 1 ]; then
       case "${target,,}" in
-        lilygo_tlora_v2_1_1_6_room_server*|tbeam_room_server_observer_mqtt|\
+        heltec_v2_room_server*|lilygo_tlora_v2_1_1_6_room_server*|tbeam_room_server_observer_mqtt|\
         tbeam_sx1262_room_server_observer_mqtt|tbeam_sx1276_room_server_observer_mqtt)
           expected=1 ;;
       esac

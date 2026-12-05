@@ -171,9 +171,10 @@ namespace mesh { class RoomJsonWriter; }
 #error "ROOM_POSTS_RTC_SLOW_STORAGE must be 0 or 1"
 #endif
 #if ROOM_POSTS_RTC_SLOW_STORAGE && (!defined(ESP32_PLATFORM) \
-    || (!defined(LILYGO_TLORA) && !defined(TBEAM_SX1262) && !defined(TBEAM_SX1276)) \
+    || (!defined(HELTEC_LORA_V2) && !defined(LILYGO_TLORA) \
+        && !defined(TBEAM_SX1262) && !defined(TBEAM_SX1276)) \
     || !defined(MESHCORE_EXPANDED_PARTITION_PROFILE))
-#error "RTC slow Room posts require a qualified Full TLora or Tbeam ESP32 recipe"
+#error "RTC slow Room posts require a qualified Full classic ESP32 recipe"
 #endif
 
 struct PostInfo {
