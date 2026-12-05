@@ -86,6 +86,8 @@ template<typename Frame, size_t Count> class CompanionRtcQueue {
   static constexpr size_t SlowBankLimit = 7080;
 #elif defined(NIBBLE_ZERO_CONNECT) && defined(CONFIG_IDF_TARGET_ESP32S3)
   static constexpr size_t SlowBankLimit = 6930;
+#elif defined(HELTEC_WIRELESS_TRACKER) && defined(CONFIG_IDF_TARGET_ESP32S3)
+  static constexpr size_t SlowBankLimit = 6400;
 #else
   static constexpr size_t SlowBankLimit = 6144;
 #endif
