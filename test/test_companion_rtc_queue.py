@@ -359,7 +359,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
         base = ['-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1',
                 '-DCONFIG_IDF_TARGET_ESP32S3=1']
         for slow, board, succeeds in ((37, 'M5STACK_CARDPUTER_ADV', True),
-                                      (38, 'M5STACK_CARDPUTER_ADV', False),
+                                      (40, 'M5STACK_CARDPUTER_ADV', True),
+                                      (41, 'M5STACK_CARDPUTER_ADV', False),
                                       (39, 'NIBBLE_ZERO_CONNECT', True),
                                       (40, 'NIBBLE_ZERO_CONNECT', False),
                                       (37, None, False)):
@@ -396,7 +397,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('MKE_s3_companion_radio_full', 34, 34, 350, 256),
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
-                ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 37, 350, 254),
+                ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 40, 350, 254),
                 ('nibble_zero_connect_companion_radio_full_', 34, 39, None, 256),
                 ('Meshadventurer_companion_radio_full', 0, 12, 96, 16),
                 ('Meshadventurer_m33s_companion_radio_full', 0, 12, 96, 16),

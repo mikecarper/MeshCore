@@ -4852,8 +4852,9 @@ apply_companion_radio_full_profile() {
       # independent; the saved WiFi/BLE selection applies on the next boot.
       # Only CPU-owned retained frames use RTC; the borrowed OTA context
       # stays in ordinary DRAM and keeps 128 receive frames while active.
+      # Keep extra cold frames in RTC SLOW to leave DRAM for the game inbox.
       append_platformio_build_unflags "-DOFFLINE_QUEUE_SIZE=256"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=37 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
         "Cardputer Full: USB plus selected WiFi or Bluetooth; 254 offline frames normally, 128 during mOTA"
       ;;

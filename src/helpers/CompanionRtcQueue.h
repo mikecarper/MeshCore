@@ -76,10 +76,9 @@ template<typename Frame, size_t Count> class CompanionRtcQueue {
   static_assert(std::is_trivial<Frame>::value && std::is_standard_layout<Frame>::value,
                 "RTC frame banks require trivial plain-data frames");
   static constexpr size_t MainCount = Count - FastCount - SlowCount;
-  // Cardputer Full leaves room in RTC SLOW for 37 CPU-only frames and the
-  // linked board state. The linker's bank limit also accounts for SDK state.
+  // These S3 recipes leave room for the linked board and SDK state.
 #if defined(M5STACK_CARDPUTER_ADV) && defined(CONFIG_IDF_TARGET_ESP32S3)
-  static constexpr size_t SlowBankLimit = 6560;
+  static constexpr size_t SlowBankLimit = 7080;
 #elif defined(NIBBLE_ZERO_CONNECT) && defined(CONFIG_IDF_TARGET_ESP32S3)
   static constexpr size_t SlowBankLimit = 6930;
 #else
