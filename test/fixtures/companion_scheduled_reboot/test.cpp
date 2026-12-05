@@ -13,7 +13,16 @@
 static uint32_t now_ms;
 static bool morse_active = false, boot_save_ok = true;
 struct Clock { uint32_t getMillis() const { return now_ms; } } clock_source;
-struct Board { unsigned reboots = 0; void reboot() { ++reboots; } } board;
+struct Board {
+  unsigned reboots = 0, dfu_attempts = 0;
+  bool dfu_ok = true;
+  void reboot() { ++reboots; }
+  bool rebootToBleBootloader() {
+    ++dfu_attempts;
+    if (dfu_ok) reboot();
+    return dfu_ok;
+  }
+} board;
 struct Stream {
   std::string text;
   void print(const char* value) { text += value; }
@@ -56,6 +65,7 @@ struct MyMesh {
   void* _radio = nullptr;
   // Match the MCU's 32-bit unsigned-long deadline on native 64-bit hosts.
   uint32_t _scheduled_reboot_at = 0;
+  bool _scheduled_ble_dfu = false;
   Stream output;
   Store store;
   Store* _store = &store;
@@ -77,12 +87,15 @@ struct MyMesh {
   unsigned long futureMillis(int millis_from_now) const;
   void terminalCommand(const char* command);
   bool loggingCommand(const char* command, char* reply, size_t reply_size);
+  bool otaCommand(const char* command, char* reply, size_t reply_size);
   void repairInternalExtraFS(Stream& output);
   void service();
 };
+#define NRF52_PLATFORM 1
 #include "production.inc"
+#undef NRF52_PLATFORM
 
-enum class Arm { Usb, Repair, Terminal };
+enum class Arm { Usb, Repair, Terminal, Dfu };
 static void arm(MyMesh& node, Arm command) {
   if (command == Arm::Usb) {
     char reply[160] = {};
@@ -94,16 +107,21 @@ static void arm(MyMesh& node, Arm command) {
     assert(node.output.text.find("rebooting to reload authoritative data") != std::string::npos);
     assert(node.store.repairs == 1 && node.store.contact_saves == 0);
     assert(node.channel_saves == 0 && node.store.incomplete);
-  } else {
+  } else if (command == Arm::Terminal) {
     node.terminalCommand("reboot");
     assert(node.output.text.find("rebooting in 1 second") != std::string::npos);
+  } else {
+    char reply[160] = {};
+    assert(node.otaCommand("start ota", reply, sizeof(reply)));
+    assert(strstr(reply, "Bluetooth DFU scheduled") && node._scheduled_ble_dfu);
+    assert(board.dfu_attempts == 0);
   }
 }
 static void reset(uint32_t now) {
   now_ms = now;
   morse_active = false;
   boot_save_ok = true;
-  board.reboots = 0;
+  board = Board{};
 }
 static void timing_checks(Arm command) {
   for (uint32_t start : {0U, 100U, UINT32_MAX - 1000U, UINT32_MAX - 999U,
@@ -130,6 +148,8 @@ static void timing_checks(Arm command) {
     ++now_ms;
     node.service();
     assert(board.reboots == 1 && node.store.contact_flushes == 0);
+    assert(board.dfu_attempts == unsigned(command == Arm::Dfu));
+    assert(!node._scheduled_ble_dfu);
     assert(node.store.contact_saves == 0); // Never rebuild an incomplete RAM view.
   }
 }
@@ -164,6 +184,7 @@ static void service_gate_checks(Arm command) {
     now_ms = node._scheduled_reboot_at;
     node.service();
     assert(board.reboots == unsigned(flush_ok) && node.store.contact_flushes == 1);
+    assert(board.dfu_attempts == unsigned(flush_ok && command == Arm::Dfu));
     assert(node._scheduled_reboot_at == 0 && node.store.pending == !flush_ok);
     if (flush_ok) {
       assert(node.dirty_contacts_expiry == 0 && node.dirty_contacts_failures == 0);
@@ -237,9 +258,20 @@ static void rejected_command_checks(Arm command) {
     node.repairInternalExtraFS(node.output);
     assert(node.output.text.find("failed") != std::string::npos);
     assert(node._scheduled_reboot_at == 0 && node.store.contact_saves == 0);
-  } else {
+  } else if (command == Arm::Terminal) {
     node.terminalCommand("reboot extra");
     assert(node._scheduled_reboot_at == 0 && node.output.text.empty());
+  } else {
+    char reply[160] = {};
+    assert(!node.otaCommand("start ota ap", reply, sizeof(reply)));
+    node.store.incomplete = false;
+    node.store.pending = true;
+    node.store.flush_ok = false;
+    assert(node.otaCommand("start ota", reply, sizeof(reply)));
+    assert(strstr(reply, "reboot unavailable"));
+    assert(node._scheduled_reboot_at == 0 && !node._scheduled_ble_dfu);
+    assert(node.store.contact_flushes == 1);
+    node.store.contact_flushes = 0;
   }
   // Unarmed time zero and later polls must never flush or reboot.
   for (uint32_t now : {0U, 1U, 1000U}) {
@@ -248,13 +280,32 @@ static void rejected_command_checks(Arm command) {
   }
   assert(board.reboots == 0 && node.store.contact_flushes == 0);
 }
+static void dfu_failure_checks() {
+  reset(100);
+  MyMesh node;
+  arm(node, Arm::Dfu);
+  const auto deadline = node._scheduled_reboot_at;
+  char reply[160] = {};
+  assert(node.otaCommand("start ota", reply, sizeof(reply)));
+  assert(strstr(reply, "reboot unavailable") && node._scheduled_reboot_at == deadline);
+  board.dfu_ok = false;
+  now_ms = deadline;
+  node.service();
+  assert(board.dfu_attempts == 1 && board.reboots == 0);
+  assert(node._scheduled_reboot_at == 0 && !node._scheduled_ble_dfu);
+  ++now_ms;
+  node.service();
+  assert(board.dfu_attempts == 1 && board.reboots == 0);
+}
 int main(int argc, char** argv) {
   assert(argc == 2);
   const Arm command = !strcmp(argv[1], "usb") ? Arm::Usb
-      : !strcmp(argv[1], "repair") ? Arm::Repair : Arm::Terminal;
+      : !strcmp(argv[1], "repair") ? Arm::Repair
+      : !strcmp(argv[1], "dfu") ? Arm::Dfu : Arm::Terminal;
   timing_checks(command);
   service_gate_checks(command);
   rejected_command_checks(command);
   if (command == Arm::Repair) repair_rebuild_checks();
+  if (command == Arm::Dfu) dfu_failure_checks();
   std::printf("PASS: scheduled Companion reboot (%s)\n", argv[1]);
 }

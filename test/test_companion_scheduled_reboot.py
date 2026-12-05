@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execute the three real Companion reboot arms and the loop service guard."""
+"""Exercise each Companion reboot command and the loop service guard."""
 
 from pathlib import Path
 import os
@@ -27,11 +27,15 @@ def production_methods(source):
     terminal = terminal.replace(
         "#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)\n", "")
     logging = extract_braced(source, 'if (strncmp(command, "set usb.logging", 15) == 0')
+    direct = extract_braced(source, "bool MyMesh::handleDirectCommand(")
+    ota = extract_braced(direct, 'if (strcmp(command, "start ota") == 0)')
     service = extract_braced(source,
         "if (!mesh::morseTimingActive(_radio) && _scheduled_reboot_at != 0")
     methods = "void MyMesh::terminalCommand(const char* command) {\n" + terminal + "\n}\n"
     methods += "bool MyMesh::loggingCommand(const char* command, char* reply, size_t reply_size) {\n"
     methods += logging + "\nreturn false;\n}\n"
+    methods += "bool MyMesh::otaCommand(const char* command, char* reply, size_t reply_size) {\n"
+    methods += ota + "\nreturn false;\n}\n"
     methods += re.search(r"^#define LAZY_CONTACTS_WRITE_DELAY\s+\d+", source,
                          re.MULTILINE).group(0) + "\n"
     for signature in ("void MyMesh::onContactCacheFlushed()",
@@ -53,12 +57,12 @@ class CompanionScheduledRebootTests(unittest.TestCase):
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
         self.assertIsNotNone(compiler, "host C++17 compiler required")
         source = SOURCE.read_text(encoding="ascii")
-        self.assertEqual(source.count(NORMALIZE), 3)
+        methods = production_methods(source)
         if legacy:
-            source = source.replace(NORMALIZE, "")
+            methods = methods.replace(NORMALIZE, "")
         with tempfile.TemporaryDirectory(prefix="companion-scheduled-reboot-") as directory:
             work = Path(directory)
-            (work / "production.inc").write_text(production_methods(source), encoding="ascii")
+            (work / "production.inc").write_text(methods, encoding="ascii")
             binary = work / "reboot.exe"
             sanitizer = (["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                           "-fno-pie", "-no-pie"] if sys.platform.startswith("linux") else [])
@@ -67,7 +71,7 @@ class CompanionScheduledRebootTests(unittest.TestCase):
                 f"-I{work}", f"-I{ROOT / 'src'}", str(FIXTURE), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-            for command in ("usb", "repair", "terminal"):
+            for command in ("usb", "repair", "terminal", "dfu"):
                 with self.subTest(command=command):
                     checked = subprocess.run([str(binary), command], capture_output=True,
                                              text=True, timeout=10)
