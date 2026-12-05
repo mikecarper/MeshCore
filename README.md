@@ -19,6 +19,35 @@ Features vary by board and firmware role.
 
 **[Find the firmware for your board](https://mikecarper.github.io/MeshCore/firmware_picker/)**
 
+## Browser games over the mesh
+
+The firmware supports game clients connecting through an ESP32 or nRF52 Companion. Clients can send private game events, join matches on an ESP32 room configured as a game server, or play on `#games`. A game-server room tracks turns and can deal cards privately. [Firmware game protocol](./docs/companion_protocol.md#mesh-game-frames)
+
+**Games on `#games` require a named region.** All channel game packets, including invites and retries, use that region's transport scope. Game and match IDs let several matches of the same game or different games share the channel. Private and room games use their usual routing.
+
+### Browser and standalone games
+
+The following game designs target phone and computer browsers and, where indicated, on-device play on the T-Pager, T-Deck, Heltec V4 R8 TFT, and SenseCAP Indicator.
+
+- **Scorched Earth–style artillery.** Both players generate the same terrain from a shared seed. Each turn sends the shot’s aim and power.
+- **Four in a Row.** Pick a column to drop a piece. The compact board and single selection per turn make this the best first game for all four screens.
+- **Dots and Boxes.** Pick one edge on a small grid. Both players can calculate completed boxes and scores locally.
+- **Mini Reversi.** Pick a square on a 6×6 board. Both players calculate which pieces flip.
+- **Chess.** Send the starting and ending squares, plus the promotion piece when needed.
+- **Checkers.** Send the sequence of squares in one move, including any jumps.
+- **War.** Show two face-up cards and each player's remaining count. For casual play, a shared shuffle lets both devices resolve rounds and ties locally. [War rules](https://bicyclecards.com/how-to-play/war/)
+
+Each move would carry a match ID and turn number so a retry cannot play the move twice. The browser and radios would draw the board locally, with touch or select-and-confirm controls.
+
+### Phone browser card games
+
+- **Kings Corner.** Show up to eight pile tops above a scrollable hand. Tap a card, then its destination pile. [Kings Corner rules](https://bicyclecards.com/how-to-play/kings-corner/)
+- **Crazy Eights.** A good first phone card game. Show one discard pile, the active suit, and your hand. [Crazy Eights rules](https://bicyclecards.com/how-to-play/crazy-eights/)
+- **Six Card Golf.** A 2×3 grid per player fits a phone screen. Send where the player drew from and which slot they swapped, or that they discarded. [Six Card Golf rules](https://bicyclecards.com/how-to-play/six-card-golf/)
+- **Gin Rummy.** Give two players a sortable hand and let them send draws, discards, and their final reveal. [Gin Rummy rules](https://bicyclecards.com/how-to-play/gin-rummy/)
+
+For games with hidden cards, the game server or a trusted dealer would send deals and draws privately. The table would share only visible plays.
+
 ---
 
 ## About MeshCore

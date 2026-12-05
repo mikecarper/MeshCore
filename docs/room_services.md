@@ -9,6 +9,18 @@ catch-up, and Access Control formats remain supported. The information board
 and local Wi-Fi chat use the browser page below; the stock mobile app does not
 have an information-board screen.
 
+## Host games on a room server
+
+On an ESP32 Room Server, an administrator can enable game hosting with
+`set room.games on` and check it with `get room.games`. Players sign in with
+their normal room credentials. Writers and administrators can join and play.
+The room tracks moves in memory and sends each player their own cards privately.
+Up to three matches can run at once, with up to four players per match. Matches
+expire after two hours without a change or when the room restarts.
+
+Use a game client to play. Room games use the usual room routing. Channel
+games run separately on `#games` with a named region. [Game protocol](companion_protocol.md#mesh-game-frames)
+
 ## Personal mailboxes
 
 The single room also provides personal mailboxes. Each mailbox belongs to a

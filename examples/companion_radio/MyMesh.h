@@ -11,6 +11,9 @@
 #include <helpers/CompanionReader.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/ui/DisplayBuildFlags.h>
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#include <helpers/MeshGames.h>
+#endif
 
 /*------------ Frame Protocol --------------*/
 #define FIRMWARE_VER_CODE 14
@@ -1183,6 +1186,9 @@ private:
 #endif
 
   TransportKey send_scope;
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+  mesh::games::Inbox game_inbox;
+#endif
 
   uint8_t cmd_frame[BaseSerialInterface::MAX_USB_RAW_FRAME_SIZE + 1];
   uint8_t out_frame[MAX_FRAME_SIZE + 1];

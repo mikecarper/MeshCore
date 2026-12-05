@@ -40,6 +40,9 @@
 #include <helpers/ClientACL.h>
 #include <helpers/RoomAccessPolicy.h>
 #include <helpers/RoomHistoryStore.h>
+#if defined(ESP32_PLATFORM)
+#include <helpers/RoomGameServer.h>
+#endif
 #include <helpers/RoomBoardStore.h>
 #include <helpers/LogicalMessageCache.h>
 #include <helpers/RemoteCliReplyCache.h>
@@ -231,6 +234,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
 #endif
   bool region_load_active;
   NodePrefs _prefs;
+#if defined(ESP32_PLATFORM)
+  mesh::games::RoomGameServer room_games;
+  bool handleRoomGamesCommand(const char* command, char* reply);
+#endif
   TransportKeyStore key_store;
   RegionMap region_map, temp_map;
 #if defined(ESP32_PLATFORM) && MESH_ENABLE_FLOOD_PROFILE_POLICY

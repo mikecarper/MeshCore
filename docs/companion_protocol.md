@@ -286,6 +286,8 @@ catalog; bytes `0x2C`-`0x31` are parked and `0x35` is unused.
 | `0x3F` / `0x40` | `CMD_SET_DEFAULT_FLOOD_SCOPE` / `CMD_GET_DEFAULT_FLOOD_SCOPE` | Write or read the default flood scope. |
 | `0x41` | `CMD_SEND_RAW_PACKET` | Queue a fully encoded raw mesh packet. |
 | `0x42` | `CMD_RUN_CLI_COMMAND` | Run a local CLI command (protocol v14+). |
+| `0x43` | `CMD_SEND_GAME_CHANNEL` | Send an event on `#games` with a named region. |
+| `0x44` | `CMD_READ_GAME_INBOX` | Read the next private or channel game event. |
 | `0x4A` | `CMD_EXEC_LOCAL_OTA_CONTROL` | Run one bounded local TempRadio or OTA command when the Companion includes the OTA CLI. |
 | `0x4B` | `CMD_BLE_MOTA_SOURCE` | Query, start, or stop an nRF52 Full Companion's Bluetooth-backed LoRa mOTA source. |
 | `0x78`-`0x7F` | Deprecated hardware-setting aliases | Receive-only compatibility for clients shipped before command `0x42` became the canonical settings path. |
@@ -781,6 +783,66 @@ To register a new application, submit a PR adding a row to the table in [docs/nu
 
 ---
 
+### Mesh game frames
+
+ESP32 and nRF52 Companions support the following experimental game protocol.
+Receivers use a separate four-event inbox so chat clients can read messages as
+usual. The games themselves implement the rules and draw the board locally.
+
+Every game frame starts with `[version:u8=1][operation:u8][body length:u8]`
+followed by a little-endian `match:u32`, a little-endian `revision:u32`, and up to
+48 body bytes. Match ID zero is for listing matches. Choose a random nonzero
+ID when starting a match. Begin every operation 0 event body with a nonzero
+game ID. `#games` carries multiple matches of the same game or different games
+at once. Group channel events by channel, region, game ID, and match ID. Use
+the revision to ignore repeated events from the same sender and match.
+
+Game IDs for this protocol are 1 Artillery, 2 Four in a Row, 3 Dots and Boxes,
+4 Mini Reversi, 5 Chess, 6 Checkers, 7 War, 8 Kings Corner, 9 Crazy Eights,
+10 Six Card Golf, and 11 Gin Rummy.
+
+- **Private event.** Use `CMD_SEND_BINARY_REQ` with request subtype `0x0d`
+  followed by an operation 0 game frame. The recipient must be a known
+  Companion. After the usual four-byte response tag, `[1][0][status]`
+  reports queued (0) or inbox full (5).
+- **Channel event.** Use `0x43` followed by the channel index for `#games`,
+  the region-name length, the public `#region` name in ASCII (2–30 bytes
+  including the `#`), and an operation 0 game frame. The firmware uses this
+  region's transport scope for this packet without changing the ordinary
+  message scope. The on-air group-data type is `0xff47`. Receivers check the
+  region against the transport code before queuing the event.
+- **Read the inbox.** Send `0x44` to receive `0x1e` with a kind byte, sender
+  information, and the event. Kind 0 contains the sender's 32-byte public key
+  followed by the game frame. Kind 1 contains the channel index followed by
+  the region-name length, name, and game frame. `0x0a` means the inbox is empty.
+
+For game-server rooms, log in normally and send subtype `0x0d` with a game
+frame to the room contact. Room access rules apply. Use a read-write or admin
+login to create or play. Send the last observed revision for each change. A
+stale revision returns the current revision and leaves the match unchanged.
+
+| Operation | Request body | Reply on success |
+| --- | --- | --- |
+| 1 List | Empty | Match count, then `id:u32, game, players, started` per match |
+| 2 Create | Nonzero game ID, revision 0 | Public state |
+| 3 Join | Empty | Public state |
+| 4 Start | Cards to deal per player, or zero for a board game. Optional byte 1 turns up the first discard. | Public state |
+| 5 State | Empty | Public state |
+| 6 Move | Flags (bit 0 advances the turn, bit 1 discards the card), card to play (`0xff` for none), up to 46 public state bytes | Public state |
+| 7 Draw | Empty or 0 draws from the deck. 1 takes the top discard. | Your hand |
+| 8 Hand | Empty | Your hand |
+| 9 Close | Empty | Empty |
+
+The room reply after the usual four-byte request tag is
+`[1][operation][status][match:u32][revision:u32]` followed by the reply body.
+Statuses are 0 OK, 1 invalid, 2 disabled, 3 forbidden, 4 match missing, 5 full,
+6 stale revision, and 7 wrong turn. Public state contains game ID, started
+flag, player count, active seat, cards left in the deck, discard count, top
+discard (`0xff` if empty), and public state length. Then it has the six-byte
+public-key prefix per seated player and the public state bytes. A hand reply
+contains a count and card IDs in deal order for the authenticated requester
+only. Card IDs run from 0 to 51.
+
 ### Receive Channel Data Datagram
 
 Inbound group datagrams (radio-level `PAYLOAD_TYPE_GRP_DATA`, 0x06) are forwarded to the host as `RESP_CODE_CHANNEL_DATA_RECV` notifications.
@@ -1104,6 +1166,7 @@ Byte values are authoritative; names are aliases. When reading firmware source, 
 | `0x1B` | `RESP_CODE_CHANNEL_DATA_RECV` | Queued channel datagram. |
 | `0x1C` | `RESP_CODE_DEFAULT_FLOOD_SCOPE` | Default flood-scope data. |
 | `0x1D` | `RESP_CODE_CLI_REPLY` | Text returned by `CMD_RUN_CLI_COMMAND`. |
+| `0x1E` | `RESP_CODE_GAME_EVENT` | Private or channel event returned by `CMD_READ_GAME_INBOX`. |
 
 In `RESP_CODE_DEVICE_INFO`, bytes 4–7 are the saved Bluetooth PIN setting
 as a little-endian `uint32`: `0` selects the default/random policy; a nonzero

@@ -2807,8 +2807,32 @@ bool MyMesh::queueChannelText(uint8_t channel_idx, const uint8_t secret[32], flo
   return true;
 }
 
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+static TransportKey gameRegionKey(const uint8_t* channel_event) {
+  TransportKey scope;
+  mesh::Utils::sha256(scope.key, sizeof(scope.key), channel_event + 1, channel_event[0]);
+  return scope;
+}
+#endif
+
 void MyMesh::onChannelDataRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint16_t data_type,
                                const uint8_t *data, size_t data_len) {
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+  if (data_type == mesh::games::ChannelDataType) {
+    mesh::games::Frame event;
+    if (pkt->getRouteType() != ROUTE_TYPE_TRANSPORT_FLOOD
+        || !mesh::games::decodeChannel(data, data_len, event)) return;
+    const TransportKey scope = gameRegionKey(data);
+    if (scope.isNull() || !pkt->transport_codes[0]
+        || scope.calcTransportCode(pkt) != pkt->transport_codes[0]) return;
+    const int index = findChannelIdxForPacket(channel, pkt);
+    ChannelDetails selected;
+    if (index < 0 || !getChannel(index, selected) || strcmp(selected.name, "#games") != 0) return;
+    const uint8_t channel_index = index;
+    game_inbox.push(true, &channel_index, 1, data, data_len);
+    return;
+  }
+#endif
   if (data_len > MAX_CHANNEL_DATA_LENGTH) {
     MESH_DEBUG_PRINTLN("onChannelDataRecv: dropping payload_len=%d exceeds frame limit=%d",
                        (uint32_t)data_len, (uint32_t)MAX_CHANNEL_DATA_LENGTH);
@@ -2847,6 +2871,20 @@ void MyMesh::onChannelDataRecv(const mesh::GroupChannel &channel, mesh::Packet *
 uint8_t MyMesh::onContactRequest(const ContactInfo &contact, uint32_t sender_timestamp, const uint8_t *data,
                                  uint8_t len, uint8_t *reply) {
   if (data == NULL || len == 0 || reply == NULL) return 0;
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+  if (data[0] == mesh::games::Request) {
+    mesh::games::Frame event;
+    if (!mesh::games::decode(data + 1, len - 1, event, true)
+        || !mesh::games::isEvent(event)) return 0;
+    const bool queued = game_inbox.push(false, contact.id.pub_key, PUB_KEY_SIZE,
+        data + 1, mesh::games::HeaderSize + event.size);
+    memcpy(reply, &sender_timestamp, 4);
+    reply[4] = mesh::games::Version;
+    reply[5] = uint8_t(event.op);
+    reply[6] = uint8_t(queued ? mesh::games::Status::Ok : mesh::games::Status::Full);
+    return 7;
+  }
+#endif
 #if MESH_ENABLE_LOST_REPLY
   if (data[0] == mesh::tracker::RequestType) {
     return handleTrackerStatusRequest(contact, sender_timestamp, data, len, reply);
@@ -7981,6 +8019,38 @@ void MyMesh::handleCmdFrame(size_t len) {
         writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
       }
     }
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+  } else if (cmd_frame[0] == mesh::games::SendChannel) {
+    mesh::games::Frame event;
+    if (len < 3 || !mesh::games::decodeChannel(cmd_frame + 2, len - 2, event)) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+      return;
+    }
+    ChannelDetails channel;
+    if (!getChannel(cmd_frame[1], channel) || strcmp(channel.name, "#games") != 0) {
+      writeErrFrame(ERR_CODE_NOT_FOUND);
+      return;
+    }
+    const TransportKey scope = gameRegionKey(cmd_frame + 2);
+    if (scope.isNull()) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
+    uint8_t payload[3 + mesh::games::MaxChannelFrame];
+    payload[0] = mesh::games::ChannelDataType & 0xff;
+    payload[1] = mesh::games::ChannelDataType >> 8;
+    payload[2] = len - 2;
+    memcpy(payload + 3, cmd_frame + 2, payload[2]);
+    auto* packet = createGroupDatagram(PAYLOAD_TYPE_GRP_DATA, channel.channel, payload, 3 + payload[2]);
+    if (packet && sendFloodScoped(scope, packet, 0)) writeOKFrame();
+    else writeErrFrame(ERR_CODE_TABLE_FULL);
+  } else if (cmd_frame[0] == mesh::games::PollInbox) {
+    if (len != 1) { writeErrFrame(ERR_CODE_ILLEGAL_ARG); return; }
+    const size_t size = game_inbox.peek(out_frame);
+    if (size) {
+      if (_serial->writeFrame(out_frame, size) == size) game_inbox.pop();
+    } else {
+      out_frame[0] = RESP_CODE_NO_MORE_MESSAGES;
+      _serial->writeFrame(out_frame, 1);
+    }
+#endif
   } else if (cmd_frame[0] == CMD_SEND_CHANNEL_DATA) { // send GroupChannel datagram
     if (len < 3) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
@@ -8028,6 +8098,10 @@ void MyMesh::handleCmdFrame(size_t len) {
       writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
     } else if (data_type == DATA_TYPE_RESERVED) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+    } else if (data_type == mesh::games::ChannelDataType) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG); // game traffic requires an explicit per-packet region
+#endif
     } else if (payload_len > MAX_GROUP_DATA_LENGTH) {
       MESH_DEBUG_PRINTLN("CMD_SEND_CHANNEL_DATA payload too long: %d > %d", payload_len, MAX_GROUP_DATA_LENGTH);
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
@@ -8469,6 +8543,9 @@ void MyMesh::handleCmdFrame(size_t len) {
         identity.readFrom(&cmd_frame[1], 64);
         if (_store->saveMainIdentity(identity)) {
           self_id = identity;
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+          game_inbox.clear();
+#endif
 #if MESH_ENABLE_MESHTEXT_CHAT
           refreshMeshtextIdentity();
 #endif
@@ -8631,6 +8708,16 @@ void MyMesh::handleCmdFrame(size_t len) {
     ContactInfo *recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     if (recipient) {
       uint8_t *req_data = &cmd_frame[1 + PUB_KEY_SIZE];
+#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+      if (req_data[0] == mesh::games::Request) {
+        mesh::games::Frame game;
+        if (!mesh::games::decode(req_data + 1, len - (2 + PUB_KEY_SIZE), game)
+            || (game.op == mesh::games::Operation::Event && !mesh::games::isEvent(game))) {
+          writeErrFrame(ERR_CODE_ILLEGAL_ARG);
+          return;
+        }
+      }
+#endif
       if (!beginPendingRequest(mesh::CompanionDelayedReplies::Binary, *recipient)) {
         writeErrFrame(ERR_CODE_BAD_STATE);
         return;

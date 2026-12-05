@@ -16,6 +16,7 @@
 #include <helpers/esp32/BootFileSystem.h>
 #include <helpers/esp32/WiFiCoordinator.h>
 #include <helpers/esp32/InfrastructureBridgeCoordinator.h>
+#include <nvs.h>
 #if defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) \
     || defined(LIGHTWEIGHT_WIFI_OTA) || (defined(ADMIN_PASSWORD) && !defined(DISABLE_WIFI_OTA))
 #include <WiFi.h>
@@ -62,7 +63,6 @@
 #ifdef WITH_WEBCONFIG
 #include <WiFi.h>
 #include <Preferences.h>
-#include <nvs.h>
 #include <ArduinoJson.h>
 #include <memory>
 #include <helpers/RoomWebJson.h>
@@ -215,6 +215,37 @@ void MyMesh::loadRoomHistory() {
     MESH_DEBUG_PRINTLN("Room history unavailable; stored journal preserved");
   }
 }
+
+#if defined(ESP32_PLATFORM)
+bool MyMesh::handleRoomGamesCommand(const char* command, char* reply) {
+  if (strcmp(command, "get room.games") == 0) {
+    strcpy(reply, room_games.enabled() ? "> on" : "> off");
+    return true;
+  }
+  constexpr char prefix[] = "set room.games ";
+  if (strncmp(command, prefix, sizeof(prefix) - 1) != 0) return false;
+  const char* value = command + sizeof(prefix) - 1;
+  const bool enabled = strcmp(value, "on") == 0;
+  if (!enabled && strcmp(value, "off") != 0) {
+    strcpy(reply, "Err - room.games requires on/off");
+    return true;
+  }
+  nvs_handle_t settings;
+  esp_err_t result = nvs_open("mesh-room", NVS_READWRITE, &settings);
+  if (result == ESP_OK) {
+    result = nvs_set_u8(settings, "games", enabled);
+    if (result == ESP_OK) result = nvs_commit(settings);
+    nvs_close(settings);
+  }
+  if (result != ESP_OK) {
+    strcpy(reply, "Err - room.games was not saved");
+  } else {
+    room_games.setEnabled(enabled);
+    strcpy(reply, enabled ? "OK - room games on" : "OK - room games off");
+  }
+  return true;
+}
+#endif
 
 bool MyMesh::handleRoomHistoryCommand(const char* command, char* reply) {
   if (strcmp(command, "get room.history") == 0) {
@@ -1357,6 +1388,20 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
   // uint32_t now = getRTCClock()->getCurrentTimeUnique();
   // memcpy(reply_data, &now, 4);   // response packets always prefixed with timestamp
   memcpy(reply_data, &sender_timestamp, 4); // reflect sender_timestamp back in response packet (kind of like a 'tag')
+#if defined(ESP32_PLATFORM)
+  if (payload[0] == mesh::games::Request) {
+    const uint8_t role = sender->permissions & PERM_ACL_ROLE_MASK;
+    const bool can_play = role == PERM_ACL_READ_WRITE || role == PERM_ACL_ADMIN;
+    if (!can_play && role != PERM_ACL_READ_ONLY
+        && !(role == PERM_ACL_GUEST && sender->last_activity != 0)) return 0;
+    mesh::games::Frame frame;
+    if (!mesh::games::decode(payload + 1, payload_len - 1, frame, true)) return 0;
+    const size_t length = room_games.request(sender->id.pub_key, can_play, _ms->getMillis(),
+        frame, reply_data + 4, reply_capacity - 4,
+        [this](unsigned limit) { return getRNG()->nextInt(0, limit); });
+    return length ? 4 + length : 0;
+  }
+#endif
   if (payload[0] == mesh::ROOM_MAIL_REQUEST_SUBTYPE) {
     const uint8_t role = sender->permissions & PERM_ACL_ROLE_MASK;
     if (role != PERM_ACL_READ_ONLY && role != PERM_ACL_READ_WRITE && role != PERM_ACL_ADMIN
@@ -2971,6 +3016,15 @@ void MyMesh::begin(FILESYSTEM *fs) {
   acl.protectExplicitPermissions();
   room_access.load(_fs);
   loadRoomHistory();
+#if defined(ESP32_PLATFORM)
+  nvs_handle_t game_settings;
+  if (nvs_open("mesh-room", NVS_READONLY, &game_settings) == ESP_OK) {
+    uint8_t games = 0;
+    const esp_err_t result = nvs_get_u8(game_settings, "games", &games);
+    nvs_close(game_settings);
+    room_games.setEnabled(result == ESP_OK && games == 1);
+  }
+#endif
 #ifdef WITH_WEBCONFIG
   // The namespace is created by the first successful "set room.web".
   nvs_handle_t room_settings;
@@ -4295,6 +4349,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
   if (handleRoomManagementCommand(command, reply)) return;
   if (handleRoomTopicCommand(command, reply)) return;
   if (handleRoomHistoryCommand(command, reply)) return;
+#if defined(ESP32_PLATFORM)
+  if (handleRoomGamesCommand(command, reply)) return;
+#endif
   if (room_access.handleConfig(_fs, command, reply, 157)) return;
   if (mesh::handleRoomBoardCommand(_fs, command, reply, 157)) return;
 #ifdef WITH_WEBCONFIG

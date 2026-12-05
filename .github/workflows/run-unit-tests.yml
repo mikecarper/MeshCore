@@ -782,6 +782,7 @@ jobs:
           python3 -B test/test_room_board_protocol.py -v
           python3 -B test/test_room_mail_store.py -v
           python3 -B test/test_room_mail_protocol.py -v
+          python3 -B test/test_mesh_games.py -v
           python3 -B test/test_room_web_mailbox.py -v
           python3 -B test/test_room_web_http.py -v
           python3 -B test/test_room_web_gzip.py -v
