@@ -14,13 +14,13 @@ function showInstallControls() {
 }
 
 if (appleMobile) {
-  instructions.textContent = 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add. To bookmark it, choose Add to Favorites from Share.';
+  instructions.textContent = 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add. To favorite it, add a bookmark and choose Favorites.';
   if (!navigator.bluetooth) {
     document.getElementById('bluefy-link').href = 'bluefy://open?url=' + encodeURIComponent(location.href);
     document.getElementById('iphone-bluetooth').hidden = false;
   }
 } else if (android) {
-  instructions.textContent = 'In Chrome, open the menu, then tap Add to Home screen and Install.';
+  instructions.textContent = 'In Chrome, open the menu, find the install or home-screen option, and choose Install.';
 } else {
   help.querySelector('summary').textContent = 'Install or bookmark';
   instructions.textContent = 'Use your browser\'s install command, or bookmark this page.';
