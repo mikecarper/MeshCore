@@ -6,7 +6,7 @@ import { mountNetwork } from './network.mjs?v=5';
 import { holdem } from './holdem.mjs?v=7';
 import { kingsCorner } from './kings-corner.mjs?v=1';
 import { kingsCornerRoom } from './kings-corner-room.mjs?v=2';
-import { mountManual } from './manual.mjs?v=1';
+import { mountManual } from './manual.mjs?v=2';
 
 const holdemGame = {
   id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', players: '2-4 players', group: 'Card games',
@@ -51,6 +51,7 @@ const games = [
 
 function mount(root) {
   const sessions = new Map();
+  const manualSessions = new Map();
   let selected = '';
   let inRoom = false;
   let activeView;
@@ -66,7 +67,7 @@ function mount(root) {
     (lobby.querySelector(`[data-game-id="${previous}"]`) ?? lobby).focus({ preventScroll: true });
   }
 
-  async function open(game, restart = false, useRoom = false) {
+  async function open(game, restart = false, useRoom = false, useManual = false) {
     const closing = activeView?.dispose?.();
     activeView = null;
     selected = game.id;
@@ -78,9 +79,10 @@ function mount(root) {
     const loading = element('p', 'Starting game...', 'game-score');
     loading.setAttribute('role', 'status');
     const toolbar = actions(button('All games', showLobby));
-    if (useRoom) toolbar.append(button('Play on this screen', () => open(game)));
+    if (useRoom || useManual) toolbar.append(button('Play on this screen', () => open(game)));
     else {
       toolbar.append(button('New game', () => open(game, true)));
+      toolbar.append(button('Play by copying messages', () => open(game, false, false, true)));
       if (game.room) toolbar.append(button('Use a Room Server as dealer', () => open(game, false, true)));
     }
     toolbar.classList.add('game-toolbar');
@@ -91,8 +93,18 @@ function mount(root) {
     try {
       if (closing) await closing;
       if (!root.contains(screen)) return;
-      const pending = useRoom ? game.room() : restart ? game.create() : sessions.get(game.id) ?? game.create();
-      if (!useRoom) sessions.set(game.id, pending);
+      let pending;
+      if (useManual) {
+        pending = manualSessions.get(game.id);
+        if (!pending) {
+          pending = element('section', undefined, 'game-manual-panel');
+          mountManual(pending, [game]);
+          manualSessions.set(game.id, pending);
+        }
+      } else {
+        pending = useRoom ? game.room() : restart ? game.create() : sessions.get(game.id) ?? game.create();
+        if (!useRoom) sessions.set(game.id, pending);
+      }
       const view = await pending;
       if (root.contains(screen)) {
         activeView = view;

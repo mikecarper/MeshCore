@@ -31,7 +31,7 @@ app provides offline games.
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=9"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=10"></script>
 
 The two-player browser games use standard Companion direct messages. Connect
 by USB or Bluetooth, add each other as contacts, and choose **Play over
@@ -40,9 +40,10 @@ socket. The Games page uses the radio's message inbox while the LoRa games
 panel is open. **Saved chat** displays and exports any regular messages read
 into this browser during play.
 
-Choose **Play by copying messages** to send game codes through your MeshCore
-app or another messaging service. Both players open Games, then copy and
-paste each invitation and turn code. Keep the page open during the match.
+Choose **Play by copying messages** from a game to send its invitation and
+turn codes through your MeshCore app or another messaging service. Both players
+open the same game, then copy and paste each code. Keep the page open during
+the match.
 
 [Kings Corner](#kings-corner) and [Texas Hold'em](#holdem) support two to four
 players sharing a screen or two players over LoRa with stock Companions. The

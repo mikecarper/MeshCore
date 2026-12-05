@@ -92,6 +92,14 @@ export function mountManual(panel, games) {
 
   function draw() {
     const children = [];
+    const input = element('textarea');
+    input.value = incoming;
+    input.placeholder = 'Paste invitation or turn code';
+    input.setAttribute('aria-label', 'Received game code');
+    input.oninput = () => { incoming = input.value; };
+    const info = element('p', message, 'game-score');
+    info.setAttribute('role', 'status');
+    children.push(input, actions(button('Apply received code', applyCode, { disabled: busy })), info);
     if (!match) {
       const select = element('select');
       select.setAttribute('aria-label', 'Game to start');
@@ -106,10 +114,6 @@ export function mountManual(panel, games) {
       }, { disabled: busy })));
     } else {
       children.push(element('h3', match.game.name), element('p', `You are player ${match.seat + 1}.`, 'game-score'));
-      if (match.view) {
-        match.sync.refresh();
-        children.push(match.view);
-      }
       if (output) {
         const outgoing = element('textarea');
         outgoing.readOnly = true;
@@ -129,20 +133,16 @@ export function mountManual(panel, games) {
         children.push(element('p', 'Send this code, then tap Sent.', 'game-score'), outgoing,
           actions(copy, button('Sent', () => { output = ''; message = ''; draw(); })));
       }
+      if (match.view) {
+        match.sync.refresh();
+        children.push(match.view);
+      }
       children.push(actions(button('End game', () => {
         match = null;
         output = incoming = message = '';
         draw();
       })));
     }
-    const input = element('textarea');
-    input.value = incoming;
-    input.placeholder = 'Paste invitation or turn code';
-    input.setAttribute('aria-label', 'Received game code');
-    input.oninput = () => { incoming = input.value; };
-    const info = element('p', message, 'game-score');
-    info.setAttribute('role', 'status');
-    children.push(input, actions(button('Apply received code', applyCode, { disabled: busy })), info);
     content.replaceChildren(...children);
   }
   draw();
