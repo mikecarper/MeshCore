@@ -8,6 +8,9 @@
 add a shortcut to your phone's Home Screen. Open the pinned app once while
 online and wait for **Ready for offline play**.
 
+For Bluetooth on iPhone or iPad, install Bluefy and open the Games app in it.
+[Get Bluefy from the App Store](https://apps.apple.com/us/app/bluefy-web-ble-browser/id1492822055)
+
 <link rel="stylesheet" href="../_stylesheets/browser_games.css?v=7">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
@@ -38,8 +41,7 @@ two browsers use a shared shuffle for casual play.
 To have a server deal private hands, choose **Use a Room Server as dealer**
 for either card game. Add the room to your Companion's contacts. Disconnect
 any direct LoRa game session, then connect over USB or Bluetooth in the card
-game and sign in with the room's writer password. On iPhone
-and iPad, open the page in Bluefy for Bluetooth. The room administrator runs
+game and sign in with the room's writer password. The room administrator runs
 `set room.games on` on an ESP32 Room Server with support for the selected game.
 [Room setup](room_services.md#host-games-on-a-room-server)
 
