@@ -82,6 +82,13 @@ static void framesAndInbox() {
   assert(inbox.push(true, &channel, 1, group.data(), group.size()));
   inbox.clear();
   assert(inbox.peek(reply) == 0);
+  Inbox<2> compact_inbox;
+  assert(compact_inbox.push(true, &channel, 1, group.data(), group.size()));
+  assert(compact_inbox.push(false, sender, sizeof(sender), move.data(), move.size()));
+  assert(!compact_inbox.push(true, &channel, 1, group.data(), group.size()));
+  assert(compact_inbox.peek(reply) == 3 + group.size());
+  compact_inbox.pop();
+  assert(compact_inbox.peek(reply) == 34 + move.size());
 }
 
 static void room() {

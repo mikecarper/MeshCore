@@ -31,6 +31,15 @@
   #endif
 #endif
 
+// Keep the game inbox separate from the chat queue on tight internal RAM budgets.
+#ifndef COMPANION_MESH_GAMES_INBOX_CAPACITY
+  #if defined(CONFIG_IDF_TARGET_ESP32C3) || defined(HELTEC_TRACKER_V2)
+    #define COMPANION_MESH_GAMES_INBOX_CAPACITY 2
+  #else
+    #define COMPANION_MESH_GAMES_INBOX_CAPACITY 4
+  #endif
+#endif
+
 #ifndef COMPANION_FEATURE_CHANNEL_TEXT_DEDUP
   #define COMPANION_FEATURE_CHANNEL_TEXT_DEDUP 1
 #endif

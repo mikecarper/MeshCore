@@ -1187,7 +1187,7 @@ private:
 
   TransportKey send_scope;
 #if COMPANION_FEATURE_MESH_GAMES
-  mesh::games::Inbox game_inbox;
+  mesh::games::Inbox<COMPANION_MESH_GAMES_INBOX_CAPACITY> game_inbox;
 #endif
 
   uint8_t cmd_frame[BaseSerialInterface::MAX_USB_RAW_FRAME_SIZE + 1];

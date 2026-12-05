@@ -69,11 +69,11 @@ inline bool decodeChannel(const uint8_t* data, size_t length, Frame& frame) {
 
 // Kept apart from the normal message queue so an older chat client never
 // consumes a game event and game traffic cannot evict chat messages.
+template<size_t Capacity = 4>
 class Inbox {
-  static constexpr size_t Capacity = 4;
   static constexpr size_t MaxFrame = 2 + 32 + HeaderSize + MaxBody;
   static_assert(MaxFrame >= 3 + MaxChannelFrame);
-  static_assert(MaxFrame <= UINT8_MAX && Capacity <= UINT8_MAX);
+  static_assert(MaxFrame <= UINT8_MAX && Capacity > 0 && Capacity <= UINT8_MAX);
   struct Entry {
     uint8_t length;
     uint8_t data[MaxFrame];
