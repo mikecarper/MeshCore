@@ -1,60 +1,72 @@
-import { actions, button, element, grid, playable, range, shuffle, startPrompt } from './ui.mjs';
+import { actions, button, element, grid, playable, range, shuffle, startPrompt } from './ui.mjs?v=3';
 
 const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
 const neighbors = [...dirs, ...dirs.map(([x, y]) => [-x, -y])];
 const coord = (x, y) => `${'ABCDEFGH'[x]}${y + 1}`;
 
-export function lineGame(gravity) {
+export function createLineBoard(gravity) {
   const width = gravity ? 7 : 3;
   const height = gravity ? 6 : 3;
   const goal = gravity ? 4 : 3;
-  const board = Array(width * height).fill('');
-  const at = (x, y) => x >= 0 && x < width && y >= 0 && y < height ? board[y * width + x] : undefined;
-  let turn = 'X', result = '';
-  function play(x, y, draw) {
+  const cells = Array(width * height).fill('');
+  const at = (x, y) => x >= 0 && x < width && y >= 0 && y < height ? cells[y * width + x] : undefined;
+  const board = { width, height, gravity, cells, at, turn: 'X', result: '', revision: 0 };
+  board.play = (x, y) => {
     if (gravity) {
       y = height - 1;
       while (y >= 0 && at(x, y)) y--;
     }
-    if (result || at(x, y) !== '') return;
-    board[y * width + x] = turn;
+    if (board.result || at(x, y) !== '') return false;
+    const turn = board.turn;
+    cells[y * width + x] = turn;
+    board.revision++;
     for (const [dx, dy] of dirs) {
       let count = 1;
       for (const sign of [-1, 1]) {
         for (let i = 1; at(x + i * dx * sign, y + i * dy * sign) === turn; i++) count++;
       }
-      if (count >= goal) result = `${turn} wins.`;
+      if (count >= goal) board.result = `${turn} wins.`;
     }
-    if (!result && board.every(Boolean)) result = 'Draw.';
-    turn = turn === 'X' ? 'O' : 'X';
-    draw();
-  }
-  return playable((draw) => {
-    const cells = grid(width, gravity ? 'line gravity' : 'line tic');
-    if (gravity) {
-      cells.append(...range(width).map((x) => button(String(x + 1), () => play(x, 0, draw), {
-        label: `Drop in column ${x + 1}`, disabled: Boolean(result || at(x, 0)), className: 'drop',
-      })));
-    }
-    for (const [index, piece] of board.entries()) {
-      const x = index % width, y = Math.floor(index / width);
-      const label = `${coord(x, y)}${piece ? `, ${piece}` : ', empty'}`;
-      const style = `cell ${piece === 'X' ? 'seat-1' : piece === 'O' ? 'seat-2' : ''}`;
-      if (gravity) {
-        const cell = element('span', piece, style);
-        cell.setAttribute('aria-label', label);
-        cells.append(cell);
-      } else {
-        cells.append(button(piece, () => play(x, y, draw), {
-          label, key: coord(x, y), className: style, disabled: Boolean(result || piece),
-        }));
-      }
-    }
-    return { status: result || `${turn} to play.`, body: [cells] };
-  });
+    if (!board.result && cells.every(Boolean)) board.result = 'Draw.';
+    board.turn = turn === 'X' ? 'O' : 'X';
+    return true;
+  };
+  return board;
 }
 
-export function reversi() {
+export function lineBoardView(board, play, locked = false) {
+  const { width, gravity } = board;
+  const cells = grid(width, gravity ? 'line gravity' : 'line tic');
+  if (gravity) {
+    cells.append(...range(width).map((x) => button(String(x + 1), () => play(x, 0), {
+      label: `Drop in column ${x + 1}`, disabled: Boolean(locked || board.result || board.at(x, 0)), className: 'drop',
+    })));
+  }
+  for (const [index, piece] of board.cells.entries()) {
+    const x = index % width, y = Math.floor(index / width);
+    const label = `${coord(x, y)}${piece ? `, ${piece}` : ', empty'}`;
+    const style = `cell ${piece === 'X' ? 'seat-1' : piece === 'O' ? 'seat-2' : ''}`;
+    if (gravity) {
+      const cell = element('span', piece, style);
+      cell.setAttribute('aria-label', label);
+      cells.append(cell);
+    } else {
+      cells.append(button(piece, () => play(x, y), {
+        label, key: coord(x, y), className: style, disabled: Boolean(locked || board.result || piece),
+      }));
+    }
+  }
+  return cells;
+}
+
+export function lineGame(gravity, online) {
+  const board = createLineBoard(gravity);
+  return playable((draw) => ({ actor: board.result ? -1 : board.turn === 'X' ? 0 : 1, status: board.result || `${board.turn} to play.`, body: [lineBoardView(board, (x, y) => {
+    if (board.play(x, y)) draw();
+  })] }), online);
+}
+
+export function reversi(online) {
   const size = 8;
   const board = Array(size * size).fill(0);
   board[27] = board[36] = 2;
@@ -106,13 +118,13 @@ export function reversi() {
       }));
     });
     const winner = counts[0] === counts[1] ? 'Draw.' : `${name[counts[0] > counts[1] ? 1 : 2]} wins.`;
-    return { status: turn ? `${message}${name[turn]} to play.` : winner, body: [
+    return { actor: turn - 1, status: turn ? `${message}${name[turn]} to play.` : winner, body: [
       element('p', `Dark ${counts[0]} / Light ${counts[1]}`, 'game-score'), cells,
     ] };
-  });
+  }, online);
 }
 
-export function checkers() {
+export function checkers(online) {
   const size = 8, index = (x, y) => y * size + x;
   const onBoard = (x, y) => x >= 0 && y >= 0 && x < size && y < size;
   const board = range(64).map((cell) => {
@@ -176,8 +188,8 @@ export function checkers() {
     let status = `${player(turn)} to play.${capture ? ' A jump is required.' : ''}`;
     if (jumping) status = `${player(turn)} must finish the jump.`;
     if (over) status = !legal.length ? `${player(-turn)} wins.` : 'Draw after 80 moves without a capture or promotion.';
-    return { status, body: [cells] };
-  });
+    return { actor: over ? -1 : turn === 1 ? 0 : 1, status, body: [cells] };
+  }, online);
 }
 
 const hexDirections = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
@@ -187,13 +199,14 @@ const hexNeighbors = (index) => hexDirections.flatMap(([dx, dy]) => {
   return x >= 0 && y >= 0 && x < hexSize && y < hexSize ? [y * hexSize + x] : [];
 });
 
-export function territory() {
+export function territory(online) {
   let players = 0, turn = 1, board = [];
   function start(count) {
     players = count;
     board = Array(hexSize ** 2).fill(0);
     [0, board.length - 1, hexSize - 1, board.length - hexSize].slice(0, count).forEach((cell, i) => { board[cell] = i + 1; });
   }
+  if (online) start(2);
   function claim(picked, draw) {
     board[picked] = turn;
     turn = turn % players + 1;
@@ -230,11 +243,11 @@ export function territory() {
     const canPass = !board.every(Boolean) && !board.some((_, cell) => legal(cell, turn));
     const body = [element('p', counts.map((points, seat) => `P${seat + 1}: ${points}`).join(' / '), 'game-score'), field];
     if (canPass) body.push(actions(button('Pass', () => { turn = turn % players + 1; draw(); })));
-    return { status: canPass ? `Player ${turn} has no adjacent hex to claim.` : status, body };
-  });
+    return { actor: board.every(Boolean) ? -1 : turn - 1, status: canPass ? `Player ${turn} has no adjacent hex to claim.` : status, body };
+  }, online);
 }
 
-const seaSize = 7;
+export const seaSize = 7;
 export const shipLengths = [4, 3, 2];
 export function deployShips() {
   const board = Array(seaSize ** 2).fill(0);

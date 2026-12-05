@@ -4,13 +4,16 @@
 
 # Games
 
-Play on your phone or computer. Share the screen for multiplayer games, or play a solo puzzle.
-
-<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=1">
+<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=3">
 <div id="browser-games">
-  <p id="games-loading" role="status">Loading games...</p>
+  <section id="games-connection" aria-label="Companion connection">
+    <p role="status">Loading Companion controls...</p>
+  </section>
+  <div id="games-local">
+    <p role="status">Loading games...</p>
+  </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=1"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=3"></script>
 
 For Artillery over LoRa, use **Apps > Games > Artillery** on compatible WadaMesh TAK firmware. [WadaMesh TAK games guide](https://github.com/mikecarper/wadamesh/blob/codex/tak-bike-and-games/BIKE_AND_GAMES.md#games)

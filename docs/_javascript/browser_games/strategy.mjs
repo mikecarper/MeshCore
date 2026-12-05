@@ -1,8 +1,8 @@
-import { actions, button, choose, element, grid, playable, range, startPrompt } from './ui.mjs';
+import { actions, button, choose, element, grid, playable, range, startPrompt } from './ui.mjs?v=3';
 
 const pieceNames = { p: 'pawn', r: 'rook', n: 'knight', b: 'bishop', q: 'queen', k: 'king' };
 
-export function chess(Chess) {
+export function chess(Chess, online) {
   const match = new Chess();
   let from = null, promotion = null;
   const side = (color) => color === 'w' ? 'White' : 'Black';
@@ -41,15 +41,15 @@ export function chess(Chess) {
       body.unshift(actions(...promotion.map((choice) => button(pieceNames[choice.promotion], () => move(choice, draw))),
         button('Cancel promotion', () => { promotion = null; draw(); })));
     }
-    return { status, body };
-  });
+    return { actor: gameOver ? -1 : match.turn() === 'w' ? 0 : 1, status, body };
+  }, online);
 }
 
 const landscape = { width: 480, height: 245 };
 const tankColors = ['#87ecd1', '#ffab80', '#afc2ff', '#f3d27e'];
 
-function makeTerrain() {
-  const phase = Math.random() * Math.PI * 2;
+function makeTerrain(random) {
+  const phase = random() * Math.PI * 2;
   return range(landscape.width).map((x) => 183 + 30 * Math.sin(x * 0.016 + phase) + 12 * Math.sin(x * 0.038 + phase * 2));
 }
 
@@ -72,19 +72,21 @@ function trajectory(terrain, tank, angle, power, wind) {
   return { path, impact: null };
 }
 
-export function artillery() {
+export function artillery(online) {
+  const random = online?.random ?? Math.random;
   let count = 0, solo = false, terrain = [], tanks = [], turn = 0, wind = 0;
   let lastShot = null, result = '', note = '';
   function start(seats, cpu = false) {
     count = seats;
     solo = cpu;
-    terrain = makeTerrain();
+    terrain = makeTerrain(random);
     tanks = range(seats).map((index) => ({ x: Math.round(47 + index * (386 / (seats - 1))), health: 100 }));
     for (const tank of tanks) {
       for (let x = tank.x - 9; x <= tank.x + 9; x++) terrain[x] = terrain[tank.x];
     }
-    wind = choose([-3, -2, -1, 0, 1, 2, 3]);
+    wind = choose([-3, -2, -1, 0, 1, 2, 3], random);
   }
+  if (online) start(2);
   const name = (id) => solo && id === 1 ? 'CPU' : `Player ${id + 1}`;
   function fire(angle, power) {
     lastShot = trajectory(terrain, tanks[turn], angle, power, wind);
@@ -110,7 +112,7 @@ export function artillery() {
     if (standing.length <= 1) result = standing.length ? `${name(standing[0])} wins.` : 'Draw.';
     else {
       do { turn = (turn + 1) % count; } while (!tanks[turn].health);
-      wind = choose([-3, -2, -1, 0, 1, 2, 3]);
+      wind = choose([-3, -2, -1, 0, 1, 2, 3], random);
     }
   }
   function cpuMove() {
@@ -188,15 +190,20 @@ export function artillery() {
         if (frame < path.length) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
-    })));
+    }, { local: true })));
     if (!result && solo && turn === 1) body.push(actions(button('Play CPU turn', () => { cpuMove(); draw(); })));
     else if (!result) {
       const angle = slider('Angle', 5, 175, tanks[turn].x < 240 ? 45 : 135);
       const power = slider('Power', 15, 100, 65);
-      body.push(angle.caption, power.caption, actions(button('Fire', () => { fire(+angle.input.value, +power.input.value); draw(); })));
+      body.push(angle.caption, power.caption, actions(button('Fire', (aim, strength) => {
+        fire(aim ?? +angle.input.value, strength ?? +power.input.value);
+        draw();
+      }, { parameters: () => [+angle.input.value, +power.input.value],
+        validParameters: ([aim, strength]) => aim >= 5 && aim <= 175 && strength >= 15 && strength <= 100 })));
+      if (online && online.seat !== turn) angle.input.disabled = power.input.disabled = true;
     }
-    return { status: result || `${name(turn)} to fire. Wind ${wind < 0 ? 'left' : wind > 0 ? 'right' : 'calm'}${wind ? ` ${Math.abs(wind)}` : ''}.`, body };
-  });
+    return { actor: result ? -1 : turn, status: result || `${name(turn)} to fire. Wind ${wind < 0 ? 'left' : wind > 0 ? 'right' : 'calm'}${wind ? ` ${Math.abs(wind)}` : ''}.`, body };
+  }, online);
 }
 
 const routes = [
@@ -206,10 +213,11 @@ const routes = [
   ['Marked trail', 'Spend nothing. Advance 1 if another player also takes this trail.'],
 ];
 
-export function expedition() {
+export function expedition(online) {
   const goal = 10, finalRound = 7;
   let count = 0, round = 1, supplies = 0, distance = 0, turn = 0, picks = [], summary = '', result = '';
   function start(players) { count = players; supplies = 2 * players; }
+  if (online) start(2);
   function pick(choice, draw) {
     picks.push(choice);
     turn++;
@@ -249,6 +257,6 @@ export function expedition() {
       });
       body.push(choices);
     }
-    return { status: result || `Player ${turn + 1}, choose your route.`, body };
-  });
+    return { actor: result ? -1 : turn, status: result || `Player ${turn + 1}, choose your route.`, body };
+  }, online);
 }

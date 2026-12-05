@@ -1,4 +1,4 @@
-import { actions, button, choose, element, grid, playable, range, shuffle, startPrompt } from './ui.mjs';
+import { actions, button, choose, element, grid, playable, range, shuffle, startPrompt } from './ui.mjs?v=3';
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const puzzleBoards = ['MESHAILOPRATSNDE', 'CARTONISELDWUGHP', 'PLANOWBESTIRCMED', 'TENTARILCOPSDEAM'];
@@ -87,10 +87,10 @@ function adjacent(a, b) {
   return a !== b && Math.abs(a % 4 - b % 4) <= 1 && Math.abs(Math.floor(a / 4) - Math.floor(b / 4)) <= 1;
 }
 
-export function wordGrid() {
-  const letters = [...choose(puzzleBoards)];
-  let players = 0, turn = 0, path = [], note = '';
-  const words = [];
+export function wordGrid(online) {
+  const letters = [...choose(puzzleBoards, online?.random)];
+  let players = online ? 2 : 0, turn = 0, path = [], note = '';
+  const words = range(players).map(() => new Set());
   function submit(draw) {
     const word = path.map((index) => letters[index]).join('');
     const found = words[turn];
@@ -109,7 +109,7 @@ export function wordGrid() {
       const scores = words.map((found) => [...found].reduce((total, word) => total + word.length, 0));
       const winners = range(players).filter((seat) => scores[seat] === Math.max(...scores));
       const status = players === 1 ? 'Puzzle complete.' : winners.length === 1 ? `Player ${winners[0] + 1} wins.` : 'Tie.';
-      return { status, body: words.map((found, seat) => element('p', `Player ${seat + 1}: ${scores[seat]} points. ${[...found].join(', ')}`)) };
+      return { actor: -1, status, body: words.map((found, seat) => element('p', `Player ${seat + 1}: ${scores[seat]} points. ${[...found].join(', ')}`)) };
     }
     const field = grid(4, 'word-grid');
     letters.forEach((letter, index) => {
@@ -122,14 +122,14 @@ export function wordGrid() {
         draw();
       }, { label: `${letter}, column ${square}`, pressed: selected, className: 'cell', disabled: selected ? index !== path.at(-1) : !valid }));
     });
-    return { status: `Player ${turn + 1}, connect adjacent letters.`, body: [
+    return { actor: turn, status: `Player ${turn + 1}, connect adjacent letters.`, body: [
       field, element('p', path.length ? path.map((i) => letters[i]).join('') : 'Choose at least three letters.', 'game-score'),
       actions(button('Submit word', () => submit(draw), { disabled: path.length < 3 }),
         button('Clear', () => { path = []; note = ''; draw(); }, { disabled: !path.length }),
         button('Finish turn', () => { turn++; path = []; note = ''; draw(); })),
       element('p', note || `${words[turn].size} words found.`),
     ] };
-  });
+  }, online);
 }
 
 const secrets = [
@@ -140,8 +140,9 @@ const secrets = [
   ['Animals', 'MARMOT'], ['Animals', 'WOODPECKER'],
 ];
 
-export function wordGuess() {
-  const [topic, secret] = choose(secrets);
+export function wordGuess(online) {
+  const [topic, secret] = choose(secrets, online?.random);
+  let turn = 0;
   const guessed = new Set();
   const allowed = 7;
   return playable((draw) => {
@@ -150,15 +151,15 @@ export function wordGuess() {
     const over = solved || misses === allowed;
     const keys = grid(7, 'letters');
     for (const letter of alphabet) {
-      keys.append(button(letter, () => { guessed.add(letter); draw(); }, {
+      keys.append(button(letter, () => { guessed.add(letter); turn = 1 - turn; draw(); }, {
         className: `cell ${guessed.has(letter) && secret.includes(letter) ? 'seat-1' : ''}`,
         disabled: over || guessed.has(letter),
       }));
     }
-    return { status: solved ? 'You guessed the word.' : over ? `The word was ${secret}.` : `Category: ${topic}. ${allowed - misses} misses left.`, body: [
+    return { actor: over ? -1 : turn, status: solved ? (online ? 'You guessed the word together.' : 'You guessed the word.') : over ? `The word was ${secret}.` : `${online ? `Player ${turn + 1}. ` : ''}Category: ${topic}. ${allowed - misses} misses left.`, body: [
       element('p', [...secret].map((letter) => over || guessed.has(letter) ? letter : '_').join(' '), 'game-word'), keys,
     ] };
-  });
+  }, online);
 }
 
 // The first answer in each entry is correct. Shuffle the presented choices once per game.
@@ -181,9 +182,10 @@ const questions = [
   ['Which instrument records earthquake motion?', 'Seismograph', 'Altimeter', 'Barometer', 'Anemometer'],
 ];
 
-export function trivia() {
-  const quiz = shuffle(questions).slice(0, 8).map(([question, answer, ...other]) => ({ question, answer, choices: shuffle([answer, ...other]) }));
-  let players = 0, round = 0, turn = 0, scores = [];
+export function trivia(online) {
+  const random = online?.random ?? Math.random;
+  const quiz = shuffle(questions, random).slice(0, 8).map(([question, answer, ...other]) => ({ question, answer, choices: shuffle([answer, ...other], random) }));
+  let players = online ? 2 : 0, round = 0, turn = 0, scores = Array(players).fill(0);
   function score(answer, draw) {
     if (answer === quiz[round].answer) scores[turn]++;
     turn++;
@@ -198,17 +200,17 @@ export function trivia() {
     if (round === quiz.length) {
       const winners = range(players).filter((seat) => scores[seat] === Math.max(...scores));
       const status = players === 1 ? 'Quiz complete.' : winners.length === 1 ? `Player ${winners[0] + 1} wins.` : 'Tie.';
-      return { status, body: [board] };
+      return { actor: -1, status, body: [board] };
     }
     const current = quiz[round];
     const prompt = element('p', current.question, 'game-question');
-    if (turn === players) return { status: `Answer: ${current.answer}.`, body: [prompt, board,
+    if (turn === players) return { actor: players - 1, flush: true, status: `Answer: ${current.answer}.`, body: [prompt, board,
       actions(button(round === quiz.length - 1 ? 'Show results' : 'Next question', () => { round++; turn = 0; draw(); })),
     ] };
     const controls = element('div', undefined, 'game-choices');
     controls.append(...current.choices.map((answer) => button(answer, () => score(answer, draw))));
-    return { status: `Question ${round + 1} of ${quiz.length}. Player ${turn + 1} to answer.`, body: [prompt, controls] };
-  });
+    return { actor: turn, status: `Question ${round + 1} of ${quiz.length}. Player ${turn + 1} to answer.`, body: [prompt, controls] };
+  }, online);
 }
 
 const pipNames = ['Ones', 'Twos', 'Threes', 'Fours', 'Fives', 'Sixes'];
@@ -224,8 +226,10 @@ export function diceScores(dice) {
     runs.includes('1111') ? 30 : 0, runs.includes('11111') ? 40 : 0, best === 5 ? 50 : 0, total];
 }
 
-export function diceScoring() {
-  let players = 0, turn = 0, rolls = 0, dice = [], held = new Set(), scores = [];
+export function diceScoring(online) {
+  const random = online?.random ?? Math.random;
+  let players = online ? 2 : 0, turn = 0, rolls = 0, dice = [], held = new Set();
+  let scores = range(players).map(() => Array(diceCategories.length).fill(null));
   const total = (row) => sum(row.map((points) => points ?? 0)) + (sum(row.slice(0, 6).map((points) => points ?? 0)) >= 63 ? 35 : 0);
   return playable((draw) => {
     if (!players) return { status: 'Choose how to play.', body: [startPrompt(draw, [1, 2, 3, 4], (count) => {
@@ -236,7 +240,7 @@ export function diceScoring() {
     const scoreboard = element('p', totals.map((points, seat) => `P${seat + 1}: ${points}`).join(' / '), 'game-score');
     if (scores.every((row) => row.every((points) => points !== null))) {
       const winners = range(players).filter((seat) => totals[seat] === Math.max(...totals));
-      return { status: players === 1 ? 'Scorecard complete.' : winners.length === 1 ? `Player ${winners[0] + 1} wins.` : 'Tie.', body: [scoreboard] };
+      return { actor: -1, status: players === 1 ? 'Scorecard complete.' : winners.length === 1 ? `Player ${winners[0] + 1} wins.` : 'Tie.', body: [scoreboard] };
     }
     const tray = grid(5, 'dice');
     range(5).forEach((index) => tray.append(button(dice[index] ? String(dice[index]) : '-', () => {
@@ -246,7 +250,7 @@ export function diceScoring() {
     }, { label: `Die ${index + 1}${dice[index] ? `: ${dice[index]}` : ''}`, key: `die-${index}`,
       className: 'cell', disabled: !rolls || rolls === 3, pressed: held.has(index) })));
     const roll = button(rolls ? 'Roll unheld dice' : 'Roll dice', () => {
-      dice = range(5).map((index) => held.has(index) ? dice[index] : 1 + Math.floor(Math.random() * 6));
+      dice = range(5).map((index) => held.has(index) ? dice[index] : 1 + Math.floor(random() * 6));
       rolls++;
       draw();
     }, { disabled: rolls === 3 || held.size === 5 });
@@ -261,7 +265,7 @@ export function diceScoring() {
         draw();
       }, { disabled: prior !== null || !rolls, key: category }));
     });
-    return { status: `Player ${turn + 1}. Roll ${rolls} of 3. ${rolls ? 'Keep dice or choose a score.' : 'Roll to start.'}`,
+    return { actor: turn, status: `Player ${turn + 1}. Roll ${rolls} of 3. ${rolls ? 'Keep dice or choose a score.' : 'Roll to start.'}`,
       body: [scoreboard, tray, actions(roll), card] };
-  });
+  }, online);
 }

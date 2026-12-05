@@ -5,14 +5,20 @@ export function element(tag, text, className) {
   return node;
 }
 
-export function button(text, action, { label = text, className, disabled = false, pressed, key = label } = {}) {
+const gameActions = new WeakMap();
+
+export function button(text, action, { label = text, className, disabled = false, pressed, key = label,
+  parameters, validParameters, local = false } = {}) {
   const node = element('button', text, className);
   node.type = 'button';
   node.disabled = disabled;
   node.setAttribute('aria-label', label);
   node.dataset.gameKey = key;
   if (pressed !== undefined) node.setAttribute('aria-pressed', String(pressed));
-  if (action) node.addEventListener('click', action);
+  if (action) {
+    node.onclick = () => action();
+    if (!local) gameActions.set(node, { action, parameters, validParameters });
+  }
   return node;
 }
 
@@ -39,20 +45,20 @@ export function range(size) {
   return Array.from({ length: size }, (_, index) => index);
 }
 
-export function choose(values) {
-  return values[Math.floor(Math.random() * values.length)];
+export function choose(values, random = Math.random) {
+  return values[Math.floor(random() * values.length)];
 }
 
-export function shuffle(values) {
+export function shuffle(values, random = Math.random) {
   const result = [...values];
   for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
 }
 
-export function playable(render) {
+export function playable(render, online) {
   const root = element('div', undefined, 'game-play');
   const status = element('p', '', 'game-status');
   status.setAttribute('role', 'status');
@@ -64,6 +70,15 @@ export function playable(render) {
     const next = render(draw);
     status.textContent = next.status;
     content.replaceChildren(...next.body);
+    if (online) {
+      const controls = [...content.querySelectorAll('button')].filter((node) => gameActions.has(node));
+      online.bind(next.actor, controls.map((node, index) => {
+        const entry = gameActions.get(node);
+        const available = !node.disabled;
+        if (available) node.onclick = () => online.act(index, entry.parameters?.() ?? []);
+        return { ...entry, available, node };
+      }), next.flush);
+    }
     if (focused && !focused.isConnected) {
       const controls = [...content.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')];
       (controls.find((control) => key && control.dataset.gameKey === key) ?? controls[0])?.focus({ preventScroll: true });

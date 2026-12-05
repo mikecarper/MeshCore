@@ -47,6 +47,31 @@
 #browser-games .game-rules { color: var(--game-muted); font-size: .72rem; margin: 0 0 .75rem; }
 #browser-games .game-status { font-weight: 700; margin: .5rem 0; }
 #browser-games .game-score { font-size: .68rem; color: var(--game-muted); margin: .3rem 0; }
+#games-connection {
+  padding: .8rem;
+  margin-bottom: 1.3rem;
+  border: 1px solid var(--game-edge);
+  border-top: 3px solid var(--game-accent);
+  border-radius: .6rem;
+}
+#browser-games .game-connect-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
+#browser-games .game-connect-button:enabled { font-weight: 700; border-color: var(--game-accent); }
+#browser-games .game-field { display: grid; gap: .15rem; min-width: 0; font-size: .64rem; }
+#browser-games .game-field[hidden], #browser-games .game-network-play[hidden] { display: none; }
+#browser-games select, #browser-games input:not([type="range"]) {
+  min-height: 44px;
+  width: min(100%, 13rem);
+  padding: .35rem .5rem;
+  border: 1px solid var(--game-edge);
+  border-radius: .45rem;
+  color: var(--md-default-fg-color);
+  background: var(--game-panel);
+  font: inherit;
+  font-size: .72rem;
+}
+#browser-games button:disabled:not(.cell) { color: var(--game-muted); }
+#browser-games .game-network-play { border-top: 1px solid var(--game-edge); padding-top: .7rem; }
+#browser-games .game-network-play h3 { margin: 0; }
 #browser-games .game-grid {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));

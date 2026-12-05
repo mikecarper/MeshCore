@@ -816,6 +816,19 @@ Game IDs for this protocol are 1 Artillery, 2 Four in a Row, 3 Dots and Boxes,
   followed by the game frame. Kind 1 contains the channel index followed by
   the region-name length, name, and game frame. `0x0a` means the inbox is empty.
 
+The [browser Games page](games.md) uses private operation 0 events with body
+`[game ID][0x47][2][action][payload...]`. Invite (`1`) and accept (`2`) have
+revision zero and no payload. The inviter plays first. A turn (`3`) or a
+leave (`4`) increments the shared match revision. Both sides check the peer
+key, match ID and revision. Each browser batches up to 44 bytes of game
+inputs before sending a turn. Sea Battle sends fleet readiness, shots and
+results. Each fleet stays on its owner's device.
+
+The browser also uses IDs 12 Sea Battle, 13 Hex Territory, 14 Expedition,
+15 Tic-tac-toe, 16 Word Grid, 17 Word Guess, 18 Trivia and 19 Dice Scoring.
+The browser uses ID 4 for its Reversi board. Both clients must run the same
+browser ruleset to play. Native WadaMesh TAK Artillery uses its own protocol.
+
 For game-server rooms, log in normally and send subtype `0x0d` with a game
 frame to the room contact. Room access rules apply. Use a read-write or admin
 login to create or play. Send the last observed revision for each change. A
