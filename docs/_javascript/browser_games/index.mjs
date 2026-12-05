@@ -6,6 +6,7 @@ import { mountNetwork } from './network.mjs?v=5';
 import { holdem } from './holdem.mjs?v=7';
 import { kingsCorner } from './kings-corner.mjs?v=1';
 import { kingsCornerRoom } from './kings-corner-room.mjs?v=2';
+import { mountManual } from './manual.mjs?v=1';
 
 const holdemGame = {
   id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', players: '2-4 players', group: 'Card games',
@@ -147,3 +148,5 @@ const root = document.getElementById('games-local');
 if (root) mount(root);
 const connection = document.getElementById('games-connection');
 if (connection) mountNetwork(connection, games);
+const manual = document.getElementById('games-manual');
+if (manual) mountManual(manual, games);

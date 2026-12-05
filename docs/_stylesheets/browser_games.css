@@ -71,6 +71,26 @@
   border-top: 3px solid var(--game-accent);
   border-radius: .6rem;
 }
+#browser-games .game-manual-panel {
+  margin-bottom: 1rem;
+  padding: .6rem .8rem;
+  border: 1px solid var(--game-edge);
+  border-radius: .55rem;
+  background: var(--md-default-bg-color);
+}
+#browser-games .game-manual-panel > summary { cursor: pointer; color: var(--game-accent); font-weight: 650; }
+#browser-games .game-manual-panel textarea {
+  display: block;
+  width: 100%;
+  min-height: 4rem;
+  border: 1px solid var(--game-edge);
+  border-radius: .4rem;
+  padding: .4rem;
+  background: var(--game-panel);
+  color: inherit;
+  font: inherit;
+  font-size: .7rem;
+}
 #browser-games .game-connect-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .45rem; }
 #browser-games .game-connect-button:enabled { font-weight: 700; border-color: var(--game-accent); }
 #browser-games .game-field { display: grid; gap: .15rem; min-width: 0; font-size: .64rem; }

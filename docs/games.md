@@ -13,11 +13,15 @@ For Bluetooth on iPhone or iPad, install Bluefy and open the Games app in it.
 Save the page as a bookmark in Bluefy for quick access. Safari's Home Screen
 app provides offline games.
 
-<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=7">
+<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=8">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
     <p role="status">Loading Companion controls...</p>
   </section>
+  <details class="game-manual-panel">
+    <summary>Play by copying messages</summary>
+    <section id="games-manual" aria-label="Play by copying messages"></section>
+  </details>
   <span id="holdem"></span>
   <span id="holdem-room"></span>
   <span id="kings-corner"></span>
@@ -27,7 +31,7 @@ app provides offline games.
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=8"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=9"></script>
 
 The two-player browser games use standard Companion direct messages. Connect
 by USB or Bluetooth, add each other as contacts, and choose **Play over
@@ -35,6 +39,10 @@ LoRa**. Compatible Wi-Fi Companions can also connect through their browser
 socket. The Games page uses the radio's message inbox while the LoRa games
 panel is open. **Saved chat** displays and exports any regular messages read
 into this browser during play.
+
+Choose **Play by copying messages** to send game codes through your MeshCore
+app or another messaging service. Both players open Games, then copy and
+paste each invitation and turn code. Keep the page open during the match.
 
 [Kings Corner](#kings-corner) and [Texas Hold'em](#holdem) support two to four
 players sharing a screen or two players over LoRa with stock Companions. The
