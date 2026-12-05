@@ -13,15 +13,11 @@ For Bluetooth on iPhone or iPad, install Bluefy and open the Games app in it.
 Save the page as a bookmark in Bluefy for quick access. Safari's Home Screen
 app provides offline games.
 
-<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=8">
+<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=9">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
     <p role="status">Loading Companion controls...</p>
   </section>
-  <details class="game-manual-panel">
-    <summary>Play by copying messages</summary>
-    <section id="games-manual" aria-label="Play by copying messages"></section>
-  </details>
   <span id="holdem"></span>
   <span id="holdem-room"></span>
   <span id="kings-corner"></span>
@@ -31,28 +27,31 @@ app provides offline games.
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=10"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=11"></script>
 
-The two-player browser games use standard Companion direct messages. Connect
-by USB or Bluetooth, add each other as contacts, and choose **Play over
-LoRa**. Compatible Wi-Fi Companions can also connect through their browser
-socket. The Games page uses the radio's message inbox while the LoRa games
-panel is open. **Saved chat** displays and exports any regular messages read
-into this browser during play.
+Choose a game. With no Companion connected, it opens in **Copy and paste
+messages** mode. One player chooses **Create invitation** and sends the code
+in a chat. The other pastes it under **Join with an invitation code** in the
+game list, or **Join game** in the same game. After each turn, send the code
+shown and tap **Sent**. Keep the tab open. **All games** lets you browse and
+resume your match.
 
-Choose **Play by copying messages** from a game to send its invitation and
-turn codes through your MeshCore app or another messaging service. Both players
-open the same game, then copy and paste each code. Keep the page open during
-the match.
+With a Companion connected, the same game opens in **Companion over LoRa**
+mode. Both players add each other as contacts, open the game, and one sends
+an invitation. The browser can connect over USB, Bluetooth, or a compatible
+Companion's Wi-Fi socket. **Saved chat** displays and exports regular messages
+read from the radio while playing.
+
+Use **Play mode** to switch to **Play on this screen** for solo or shared-screen
+play. Switching away from a match asks before ending it.
 
 [Kings Corner](#kings-corner) and [Texas Hold'em](#holdem) support two to four
 players sharing a screen or two players over LoRa with stock Companions. The
 two browsers use a shared shuffle for casual play.
 
-To have a server deal private hands, choose **Use a Room Server as dealer**
-for either card game. Add the room to your Companion's contacts. Disconnect
-any direct LoRa game session, then connect over USB or Bluetooth in the card
-game and sign in with the room's writer password. The room administrator runs
+To have a server deal private hands, choose **Room Server dealer** under **Play mode**
+for either card game. Add the room to your Companion's contacts. Connect
+over USB or Bluetooth in the card game and sign in with the room's writer password. The room administrator runs
 `set room.games on` on an ESP32 Room Server with support for the selected game.
 [Room setup](room_services.md#host-games-on-a-room-server)
 

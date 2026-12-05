@@ -2,16 +2,16 @@ import { button, element, actions } from './ui.mjs?v=3';
 import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?v=3';
 import { artillery, chess, expedition } from './strategy.mjs?v=3';
 import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=3';
-import { mountNetwork } from './network.mjs?v=5';
-import { holdem } from './holdem.mjs?v=7';
+import { mountNetwork } from './network.mjs?v=6';
+import { holdem } from './holdem.mjs?v=8';
 import { kingsCorner } from './kings-corner.mjs?v=1';
-import { kingsCornerRoom } from './kings-corner-room.mjs?v=2';
-import { mountManual } from './manual.mjs?v=2';
+import { kingsCornerRoom } from './kings-corner-room.mjs?v=3';
+import { manualGame, readInvitation } from './manual.mjs?v=3';
 
 const holdemGame = {
   id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', players: '2-4 players', group: 'Card games',
   rules: 'Make the best five-card hand from your two cards and the community cards. Play with virtual chips.',
-  create: async (online) => (await import('./holdem-local.mjs?v=2')).holdemLocal(online),
+  create: async (online) => (await import('./holdem-local.mjs?v=3')).holdemLocal(online),
   room: holdem,
 };
 const games = [
@@ -49,83 +49,171 @@ const games = [
     rules: 'Roll up to three times per turn. Tap dice to keep them, then score one unused category. Score 63 in Ones through Sixes to earn a 35 point bonus.', create: diceScoring },
 ];
 
-function mount(root) {
-  const sessions = new Map();
-  const manualSessions = new Map();
-  let selected = '';
-  let inRoom = false;
-  let activeView;
+function mount(root, connection) {
+  let current = null, changing = false;
   const lobby = element('div', undefined, 'game-lobby');
   lobby.tabIndex = -1;
+  const hint = element('p');
+  const resume = button('', () => showCurrent());
+  const network = mountNetwork(connection, games, connectionChanged, (game) => open(game, 'lora'));
+  const connectionPanel = connection.closest('details') ?? connection;
+  const defaultMode = () => network.connected ? 'lora' : 'manual';
+  const hasMatch = () => current?.mode === 'local' || Boolean(current?.view?.hasMatch?.());
 
-  function showLobby() {
-    const previous = selected;
-    selected = '';
-    activeView?.dispose?.();
-    activeView = null;
-    root.replaceChildren(lobby);
-    (lobby.querySelector(`[data-game-id="${previous}"]`) ?? lobby).focus({ preventScroll: true });
+  function updateLobby() {
+    hint.textContent = network.connected
+      ? 'Choose a game to invite a Companion contact over LoRa.'
+      : 'Choose a game to play by copying invitation and turn codes into your chat.';
+    resume.hidden = !hasMatch();
+    if (!resume.hidden) {
+      resume.textContent = `Resume ${current.game.name}`;
+      resume.setAttribute('aria-label', resume.textContent);
+    }
   }
 
-  async function open(game, restart = false, useRoom = false, useManual = false) {
-    const closing = activeView?.dispose?.();
-    activeView = null;
-    selected = game.id;
-    inRoom = useRoom;
-    const title = element('h2', game.name);
-    title.tabIndex = -1;
-    const rules = element('p', useRoom ? 'Connect a Companion and sign in with your room writer password. The room deals the private cards.' : game.rules, 'game-rules');
-    const screen = element('section', undefined, 'game-screen');
-    const loading = element('p', 'Starting game...', 'game-score');
-    loading.setAttribute('role', 'status');
-    const toolbar = actions(button('All games', showLobby));
-    if (useRoom || useManual) toolbar.append(button('Play on this screen', () => open(game)));
-    else {
-      toolbar.append(button('New game', () => open(game, true)));
-      toolbar.append(button('Play by copying messages', () => open(game, false, false, true)));
-      if (game.room) toolbar.append(button('Use a Room Server as dealer', () => open(game, false, true)));
-    }
-    toolbar.classList.add('game-toolbar');
-    screen.append(toolbar, title, rules, loading);
-    root.replaceChildren(screen);
-    title.focus({ preventScroll: true });
+  function connectionChanged() {
+    updateLobby();
+    if (!current || changing) return;
+    current.radioOption.disabled = !network.connected;
+    if (root.contains(current.screen) && !hasMatch() &&
+        (current.automatic || current.mode === 'lora' && !network.connected) && current.mode !== defaultMode())
+      void open(current.game, defaultMode(), { automatic: true });
+  }
+
+  function setHash(slug) {
+    const url = new URL(location.href);
+    url.hash = slug;
+    history.replaceState(history.state, '', url);
+  }
+
+  function showCurrent() {
+    root.replaceChildren(current.screen);
+    current.title.focus({ preventScroll: true });
     root.scrollIntoView({ block: 'nearest' });
-    try {
-      if (closing) await closing;
-      if (!root.contains(screen)) return;
-      let pending;
-      if (useManual) {
-        pending = manualSessions.get(game.id);
-        if (!pending) {
-          pending = element('section', undefined, 'game-manual-panel');
-          mountManual(pending, [game]);
-          manualSessions.set(game.id, pending);
-        }
-      } else {
-        pending = useRoom ? game.room() : restart ? game.create() : sessions.get(game.id) ?? game.create();
-        if (!useRoom) sessions.set(game.id, pending);
-      }
-      const view = await pending;
-      if (root.contains(screen)) {
-        activeView = view;
-        loading.replaceWith(view);
-      } else view.dispose?.();
-    } catch (error) {
-      if (root.contains(screen)) {
-        sessions.delete(game.id);
-        loading.textContent = 'This game could not start. Go back to the games list to try again.';
-      }
-      console.error('Game failed to start', error);
-    }
+    setHash(current.game.id + (current.mode === 'room' ? '-room' : ''));
   }
 
-  const choices = games;
-  lobby.append(element('h2', 'Play on this screen'),
-    element('p', 'Share one screen for multiplayer, or choose a solo game.'));
-  for (const group of new Set(choices.map((game) => game.group))) {
+  async function closeCurrent() {
+    const previous = current;
+    current = null;
+    if (previous?.mode === 'lora') await network.close();
+    if (previous?.view?.dispose) await previous.view.dispose();
+    connectionPanel.hidden = false;
+  }
+
+  async function showLobby() {
+    if (changing) return;
+    const previous = current?.game.id;
+    if (!hasMatch()) {
+      changing = true;
+      try { await closeCurrent(); } finally { changing = false; }
+    }
+    updateLobby();
+    root.replaceChildren(lobby);
+    setHash('');
+    (resume.hidden ? lobby.querySelector(`[data-game-id="${previous}"]`) ?? lobby : resume).focus({ preventScroll: true });
+  }
+
+  async function open(game, mode, { invitation, restart = false, automatic = !mode } = {}) {
+    if (changing) return;
+    if (current?.game === game && (!mode || mode === current.mode) && !restart &&
+        (!invitation || current.view?.matchId?.() === invitation.id)) {
+      showCurrent();
+      return;
+    }
+    if (hasMatch()) {
+      const next = invitation ? 'join this invitation' : restart ? 'start a new match' :
+        current.game === game ? 'switch play modes' : `open ${game.name}`;
+      if (!confirm(`Leave your ${current.game.name} match to ${next}?`)) {
+        if (root.contains(current.screen)) showCurrent();
+        else setHash('');
+        return;
+      }
+    }
+    changing = true;
+    try {
+      const loading = element('p', `Opening ${game.name}...`, 'game-score');
+      loading.setAttribute('role', 'status');
+      root.replaceChildren(loading);
+      await closeCurrent();
+      if (!mode || mode === 'lora' && !network.connected) mode = defaultMode();
+      if (mode === 'room') {
+        await network.disconnect();
+        connectionPanel.hidden = true;
+      }
+      const screen = element('section', undefined, 'game-screen');
+      const title = element('h2', game.name);
+      title.tabIndex = -1;
+      const picker = element('select');
+      const modes = [['manual', 'Copy and paste messages'], ['lora', 'Companion over LoRa'], ['local', 'Play on this screen']];
+      if (game.room) modes.push(['room', 'Room Server dealer']);
+      for (const [value, text] of modes) {
+        const option = element('option', text);
+        option.value = value;
+        picker.append(option);
+      }
+      const radioOption = picker.querySelector('option[value="lora"]');
+      radioOption.disabled = !network.connected;
+      picker.value = mode;
+      picker.onchange = () => {
+        const next = picker.value;
+        picker.value = mode;
+        void open(game, next);
+      };
+      const field = element('div', undefined, 'game-field');
+      const label = element('label', 'Play mode');
+      picker.id = 'game-play-mode';
+      label.htmlFor = picker.id;
+      field.append(label, picker);
+      const toolbar = actions(button('All games', showLobby), field);
+      toolbar.classList.add('game-toolbar');
+      if (mode === 'local') toolbar.append(button('New game', () => open(game, mode, { restart: true })));
+      const rules = mode === 'room' ? 'Connect a Companion and sign in with your room writer password for private hands.' : game.rules;
+      screen.append(toolbar, title, element('p', rules, 'game-rules'), loading);
+      current = { game, mode, automatic, screen, title, radioOption, view: null };
+      showCurrent();
+      switch (mode) {
+        case 'manual': current.view = manualGame(game, invitation); break;
+        case 'lora': current.view = network.open(game); break;
+        case 'room': current.view = game.room(); break;
+        case 'local': current.view = await game.create(); break;
+      }
+      loading.replaceWith(current.view);
+    } catch (error) {
+      await closeCurrent();
+      updateLobby();
+      root.replaceChildren(lobby);
+      setHash('');
+      joinStatus.textContent = `Could not open ${game.name}. Try again.`;
+      console.error('Game failed to start', error);
+    } finally { changing = false; }
+  }
+
+  const join = element('details');
+  const code = element('textarea');
+  code.placeholder = 'Paste invitation code';
+  code.setAttribute('aria-label', 'Invitation code');
+  code.autocapitalize = 'off';
+  code.spellcheck = false;
+  const joinStatus = element('p', '', 'game-score');
+  joinStatus.setAttribute('role', 'status');
+  const joinButton = button('Open invitation', async () => {
+    try {
+      const invitation = readInvitation(code.value, games);
+      await open(invitation.game, 'manual', { invitation });
+      if (current?.view?.matchId?.() === invitation.id && !root.contains(lobby)) {
+        code.value = joinStatus.textContent = '';
+        join.open = false;
+      }
+    } catch (error) { joinStatus.textContent = error.message; }
+  });
+  join.className = 'game-join';
+  join.append(element('summary', 'Join with an invitation code'), code, actions(joinButton));
+  lobby.append(element('h2', 'Choose a game'), hint, resume, join, joinStatus);
+  for (const group of new Set(games.map((game) => game.group))) {
     const section = element('section', undefined, 'game-shelf');
     const tiles = element('div', undefined, 'game-tiles');
-    for (const game of choices.filter((item) => item.group === group)) {
+    for (const game of games.filter((item) => item.group === group)) {
       const tile = button('', () => open(game), { className: 'game-tile', label: game.name });
       tile.dataset.gameId = game.id;
       const preview = element('img', undefined, 'game-preview');
@@ -143,22 +231,20 @@ function mount(root) {
     section.append(element('h2', group), tiles);
     lobby.append(section);
   }
+  updateLobby();
   root.replaceChildren(lobby);
   function openLinkedGame() {
     const slug = location.hash.slice(1);
+    if (!slug && current) { void showLobby(); return; }
     const useRoom = slug.endsWith('-room');
     const id = useRoom ? slug.slice(0, -5) : slug;
-    const linkedGame = choices.find((game) => game.id === id && (!useRoom || game.room));
-    if (linkedGame && (linkedGame.id !== selected || inRoom !== useRoom))
-      open(linkedGame, false, useRoom);
+    const game = games.find((item) => item.id === id && (!useRoom || item.room));
+    if (game) void open(game, useRoom ? 'room' : undefined);
   }
   window.addEventListener('hashchange', openLinkedGame);
   openLinkedGame();
 }
 
 const root = document.getElementById('games-local');
-if (root) mount(root);
 const connection = document.getElementById('games-connection');
-if (connection) mountNetwork(connection, games);
-const manual = document.getElementById('games-manual');
-if (manual) mountManual(manual, games);
+if (root && connection) mount(root, connection);

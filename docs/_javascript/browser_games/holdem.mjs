@@ -1,6 +1,6 @@
 import { actions, button, element } from './ui.mjs?v=3';
 import { HoldemGame, NoCard, Op, tableState } from './holdem-room.mjs?v=6';
-import { roomGame, field } from './room-game.mjs?v=2';
+import { roomGame, field } from './room-game.mjs?v=3';
 
 export const phases = ['Waiting for players', 'Preflop', 'Flop', 'Turn', 'River', 'Hand complete'];
 const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];

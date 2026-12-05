@@ -88,7 +88,7 @@ function savedMessagesView(resume) {
   return { panel, redraw };
 }
 
-export function mountNetwork(panel, games) {
+export function mountNetwork(panel, games, connectionChanged, openInvitation) {
   const status = element('p', 'Companion disconnected.', 'game-status');
   status.setAttribute('role', 'status');
   const selector = element('select');
@@ -117,27 +117,29 @@ export function mountNetwork(panel, games) {
   ipField.append(ipLabel, address);
   const form = element('div', undefined, 'game-connect-controls');
   const play = element('section', undefined, 'game-network-play');
-  play.hidden = true;
+  play.hasMatch = () => Boolean(match);
   play.setAttribute('aria-label', 'LoRa games');
   const how = element('p', undefined, 'game-score');
   const banner = element('p', 'Play a two-player LoRa match through a standard MeshCore Companion. Both players open this page and connect their radios.', 'game-rules');
   let link = null, match = null, peerList = [], connection = null, contactLoading = false, playerKey = '';
-  let polling = false, timer, opened = false, note = '', inviteFrom = null;
+  let polling = false, timer, selectedGame = null, note = '', inviteFrom = null;
+
+  async function disconnect() {
+    const old = connection;
+    if (!old) return;
+    connection = link = null;
+    clearTimeout(timer);
+    connect.disabled = true;
+    status.textContent = 'Disconnecting Companion...';
+    draw();
+    await old.close();
+    setConnectionState(false);
+    status.textContent = 'Companion disconnected.';
+    connectionChanged();
+  }
 
   const connect = button('Connect Companion', async () => {
-    if (connection) {
-      const old = connection;
-      connection = null;
-      link = null;
-      clearTimeout(timer);
-      connect.disabled = true;
-      status.textContent = 'Disconnecting Companion...';
-      draw();
-      await old.close();
-      setConnectionState(false);
-      status.textContent = 'Companion disconnected.';
-      return;
-    }
+    if (connection) return disconnect();
     const kind = selector.value;
     const candidate = new GameCompanion((error) => {
       if (link !== candidate) return;
@@ -146,6 +148,7 @@ export function mountNetwork(panel, games) {
       clearTimeout(timer);
       status.textContent = error.message;
       setConnectionState(false);
+      connectionChanged();
       draw();
     });
     connection = candidate;
@@ -162,8 +165,10 @@ export function mountNetwork(panel, games) {
       link = candidate;
       status.textContent = `Connected to ${candidate.name} via ${kind}.`;
       setConnectionState(true);
-      if (opened) { refresh(); schedulePoll(0); }
+      if (selectedGame) { refresh(); schedulePoll(0); }
+      connectionChanged();
     } catch (error) {
+      if (connection !== candidate) return;
       connection = null;
       await candidate.close();
       status.textContent = error.name === 'NotFoundError' || error.name === 'AbortError'
@@ -173,23 +178,9 @@ export function mountNetwork(panel, games) {
     draw();
   }, { className: 'game-connect-button' });
 
-  const openGame = button('Play over LoRa', () => {
-    opened = !opened;
-    play.hidden = !opened;
-    openGame.textContent = opened ? 'Hide LoRa games' : 'Play over LoRa';
-    openGame.setAttribute('aria-label', openGame.textContent);
-    openGame.setAttribute('aria-expanded', String(opened));
-    if (opened) {
-      note = '';
-      refresh();
-      schedulePoll(0);
-    } else clearTimeout(timer);
-    draw();
-  });
-  openGame.setAttribute('aria-expanded', 'false');
   form.append(transportField, ipField, connect);
   const saved = savedMessagesView(() => { note = ''; draw(); schedulePoll(0); });
-  panel.replaceChildren(element('h2', 'Companion connection'), banner, form, status, how, actions(openGame), play, saved.panel);
+  panel.replaceChildren(element('h2', 'Companion connection'), banner, form, status, how, saved.panel);
 
   function updateMode() {
     ipField.hidden = selector.value !== 'Wi-Fi';
@@ -203,23 +194,22 @@ export function mountNetwork(panel, games) {
     connect.textContent = connected ? 'Disconnect Companion' : 'Connect Companion';
     connect.setAttribute('aria-label', connect.textContent);
     connect.disabled = !selector.value;
-    openGame.disabled = !connected && !opened;
   }
   setConnectionState(false);
   updateMode();
 
   function schedulePoll(ms = 1250) {
     clearTimeout(timer);
-    if (link && opened && !polling) timer = setTimeout(poll, ms);
+    if (link && selectedGame && !polling) timer = setTimeout(poll, ms);
   }
 
   async function poll() {
-    if (!link || !opened || polling) return;
+    if (!link || !selectedGame || polling) return;
     const current = link;
     polling = true;
     try {
       // Bound each pass so draining chat leaves time for local sends.
-      for (let i = 0; i < 4 && opened && link === current; i++) {
+      for (let i = 0; i < 4 && selectedGame && link === current; i++) {
         const { empty, event, saved: message } = await current.inbox((data) => parseEvent(data, games));
         if (message) saved.redraw();
         if (empty) break;
@@ -350,7 +340,7 @@ export function mountNetwork(panel, games) {
 
   async function leaveMatch() {
     const previous = match;
-    if (!previous || previous.sending) return;
+    if (!previous) return;
     const transport = link;
     match = null;
     note = '';
@@ -362,9 +352,9 @@ export function mountNetwork(panel, games) {
   }
 
   function draw() {
-    if (!opened) return;
+    if (!selectedGame) return;
     const focused = play.contains(document.activeElement) ? document.activeElement.dataset.gameKey : null;
-    const body = [element('h3', match ? `${match.game.name} over LoRa` : 'LoRa games')];
+    const body = [];
     const info = element('p', note, 'game-score');
     info.setAttribute('role', 'status');
     if (!link) body.push(element('p', 'Reconnect your Companion to continue.'));
@@ -380,12 +370,20 @@ export function mountNetwork(panel, games) {
       }
       const controls = actions();
       if (match.pending) controls.append(button('Retry delivery', sendPending, { disabled: !link || match.sending }));
-      controls.append(button('Leave match', leaveMatch, { disabled: match.sending }));
+      controls.append(button('Leave match', () => {
+        if (confirm(`Leave this ${match.game.name} match?`)) {
+          void leaveMatch();
+          if (!link) connectionChanged();
+        }
+      }, { disabled: match.sending }));
       body.push(controls, info);
     } else if (link) {
       if (inviteFrom) {
         const sender = peerList.find(({ key }) => key === inviteFrom.key) || { key: inviteFrom.key };
-        body.push(element('p', `${contactName(sender)} invited you to play ${inviteFrom.game.name}.`), actions(button('Accept match', acceptMatch),
+        body.push(element('p', `${contactName(sender)} invited you to play ${inviteFrom.game.name}.`), actions(button(inviteFrom.game === selectedGame ? 'Accept match' : `Open ${inviteFrom.game.name}`, () => {
+          if (inviteFrom.game === selectedGame) acceptMatch();
+          else openInvitation(inviteFrom.game);
+        }),
           button('Dismiss invitation', () => { inviteFrom = null; draw(); })));
       }
       const contacts = element('select');
@@ -403,18 +401,8 @@ export function mountNetwork(panel, games) {
         contacts.append(element('option', contactLoading ? 'Loading contacts...' : 'No Companion contacts'));
         contacts.disabled = true;
       }
-      const gamePicker = element('select');
-      gamePicker.setAttribute('aria-label', 'Game');
-      gamePicker.dataset.gameKey = 'Game';
-      const previousGame = play.querySelector('select[data-game-key="Game"]')?.value;
-      for (const game of games) {
-        const option = element('option', game.name);
-        option.value = game.id;
-        gamePicker.append(option);
-      }
-      gamePicker.value = previousGame || 'four-in-a-row';
-      const controls = actions(gamePicker, contacts, button('Send invite', () => {
-        startMatch(contacts.value, games.find(({ id }) => id === gamePicker.value));
+      const controls = actions(contacts, button('Send invite', () => {
+        startMatch(contacts.value, selectedGame);
       }, { disabled: !peerList.length }),
         button('Refresh contacts', refresh, { disabled: contactLoading }));
       body.push(element('p', 'Add each other as contacts on both radios. Keep this panel open to receive invitations and turns.'), controls, info);
@@ -423,4 +411,22 @@ export function mountNetwork(panel, games) {
     if (focused) [...play.querySelectorAll('[data-game-key]:not(:disabled)')]
       .find((control) => control.dataset.gameKey === focused)?.focus({ preventScroll: true });
   }
+
+  return {
+    get connected() { return Boolean(link); },
+    disconnect,
+    open(game) {
+      selectedGame = game;
+      note = '';
+      refresh();
+      schedulePoll(0);
+      draw();
+      return play;
+    },
+    close() {
+      selectedGame = null;
+      clearTimeout(timer);
+      return leaveMatch();
+    },
+  };
 }

@@ -10,6 +10,7 @@
   margin-block: 1.2rem 1.6rem;
   max-width: 38rem;
 }
+#browser-games [hidden] { display: none !important; }
 #browser-games h2 { margin: 0 0 .6rem; }
 #browser-games .game-shelf h2 { font-size: .93rem; }
 #browser-games button {
@@ -60,7 +61,7 @@
 #browser-games .game-tile-text span { font-size: .59rem; color: var(--game-muted); }
 #browser-games .game-screen { padding: .8rem; border: 1px solid var(--game-edge); border-radius: .6rem; }
 #browser-games .game-actions { display: flex; flex-wrap: wrap; gap: .32rem; margin-block: .48rem; }
-#browser-games .game-toolbar { margin-top: 0; }
+#browser-games .game-toolbar { margin-top: 0; align-items: end; justify-content: space-between; }
 #browser-games .game-rules { color: var(--game-muted); font-size: .72rem; margin: 0 0 .75rem; }
 #browser-games .game-status { font-weight: 700; margin: .5rem 0; }
 #browser-games .game-score { font-size: .68rem; color: var(--game-muted); margin: .3rem 0; }
@@ -78,7 +79,10 @@
   border-radius: .55rem;
   background: var(--md-default-bg-color);
 }
-#browser-games .game-manual-panel > summary { cursor: pointer; color: var(--game-accent); font-weight: 650; }
+#browser-games .game-join { margin-block: .65rem; }
+#browser-games .game-join summary { cursor: pointer; color: var(--game-accent); }
+#browser-games .game-code-label { display: block; font-weight: 650; }
+#browser-games .game-join textarea,
 #browser-games .game-manual-panel textarea {
   display: block;
   width: 100%;

@@ -1,6 +1,6 @@
 import { actions, button, element, playable, startPrompt } from './ui.mjs?v=3';
 import { NoCard, holdemSnapshot } from './holdem-room.mjs?v=6';
-import { cards, included, phases } from './holdem.mjs?v=7';
+import { cards, included, phases } from './holdem.mjs?v=8';
 
 let modulePromise;
 async function rulesModule() {

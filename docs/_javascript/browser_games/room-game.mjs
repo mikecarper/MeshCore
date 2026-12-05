@@ -285,6 +285,7 @@ export function roomGame({ gameId, name, slug, parseState, renderTable, waiting 
   }
 
   document.addEventListener('visibilitychange', schedulePoll);
+  root.hasMatch = () => Boolean(controller);
   root.dispose = () => {
     disposed = true;
     document.removeEventListener('visibilitychange', schedulePoll);

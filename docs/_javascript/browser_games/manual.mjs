@@ -29,15 +29,21 @@ function decode(text, games) {
   return { id, revision, game, payload: bytes.subarray(9) };
 }
 
-export function mountManual(panel, games) {
-  let match = null, output = '', message = '';
-  let busy = false, incoming = '';
-  const intro = element('p', 'Copy each code into a message to the other player. Paste the code they send back here.', 'game-rules');
-  const content = element('div');
-  panel.append(intro, content);
+export function readInvitation(code, games) {
+  const event = decode(code, games);
+  if (event.revision) throw Error('Paste the invitation code first.');
+  return event;
+}
 
-  async function start(game, id, seat) {
-    const active = { game, id, seat, revision: 0, view: null, sync: null };
+export function manualGame(game, invitation) {
+  let match = null, output = '', message = '', incoming = '';
+  let busy = false;
+  const panel = element('section', undefined, 'game-manual-panel');
+  panel.hasMatch = () => Boolean(match || incoming.trim());
+  panel.matchId = () => match?.id;
+
+  async function start(id, seat) {
+    const active = { id, seat, revision: 0, view: null, sync: null };
     match = active;
     busy = true;
     draw();
@@ -66,16 +72,16 @@ export function mountManual(panel, games) {
 
   function applyCode() {
     try {
-      const event = decode(incoming, games);
+      const event = decode(incoming, [game]);
       if (!match) {
         if (event.revision) throw Error('Paste the invitation code first.');
         incoming = '';
         message = '';
-        void start(event.game, event.id, 1);
+        void start(event.id, 1);
         return;
       }
       if (output) throw Error('Send your current code before applying the next one.');
-      if (event.id !== match.id || event.game !== match.game) throw Error('This code belongs to another game.');
+      if (event.id !== match.id) throw Error('This code belongs to another game.');
       if (event.revision <= match.revision) throw Error('This code has already been applied.');
       if (event.revision !== match.revision + 1) throw Error('A turn is missing. Paste the previous code first.');
       match.revision = event.revision;
@@ -90,60 +96,71 @@ export function mountManual(panel, games) {
     draw();
   }
 
-  function draw() {
-    const children = [];
+  function receiveField(joining) {
+    const label = element('label', joining ? 'Have an invitation?' : "Other player's turn code", 'game-code-label');
     const input = element('textarea');
     input.value = incoming;
-    input.placeholder = 'Paste invitation or turn code';
+    input.placeholder = joining ? 'Paste invitation code' : 'Paste turn code';
     input.setAttribute('aria-label', 'Received game code');
-    input.oninput = () => { incoming = input.value; };
+    input.autocapitalize = 'off';
+    input.spellcheck = false;
+    const apply = button(joining ? 'Join game' : 'Apply turn', applyCode, { disabled: busy || !incoming.trim() });
+    input.oninput = () => {
+      incoming = input.value;
+      apply.disabled = busy || !incoming.trim();
+    };
+    label.append(input);
+    return [label, actions(apply)];
+  }
+
+  function draw() {
+    const children = [];
     const info = element('p', message, 'game-score');
     info.setAttribute('role', 'status');
-    children.push(input, actions(button('Apply received code', applyCode, { disabled: busy })), info);
     if (!match) {
-      const select = element('select');
-      select.setAttribute('aria-label', 'Game to start');
-      for (const game of games) {
-        const option = element('option', game.name);
-        option.value = game.id;
-        select.append(option);
-      }
-      children.push(select, actions(button('Start a game', () => {
-        const id = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-        void start(games.find((game) => game.id === select.value), id, 0);
-      }, { disabled: busy })));
+      children.push(element('p', 'Send an invitation to one other player, or paste the invitation they sent you.'),
+        actions(button('Create invitation', () => {
+          incoming = message = '';
+          void start(crypto.getRandomValues(new Uint32Array(1))[0] || 1, 0);
+        })), ...receiveField(true), info);
     } else {
-      children.push(element('h3', match.game.name), element('p', `You are player ${match.seat + 1}.`, 'game-score'));
-      if (output) {
+      children.push(element('p', `You are player ${match.seat + 1}.`, 'game-score'));
+      if (busy) children.push(element('p', 'Opening game...'));
+      else if (output) {
+        const label = element('label', match.revision ? 'Send your turn code' : 'Send your invitation code', 'game-code-label');
         const outgoing = element('textarea');
         outgoing.readOnly = true;
         outgoing.value = output;
         outgoing.setAttribute('aria-label', 'Code to send');
+        label.append(outgoing);
         const copy = button('Copy code', async () => {
           try {
-            await navigator.clipboard.writeText(output);
-            message = 'Copied. Send the code to the other player.';
+            await navigator.clipboard.writeText(outgoing.value);
+            info.textContent = 'Copied. Paste it into a message to the other player.';
           } catch {
             outgoing.focus();
             outgoing.select();
-            message = 'Select and copy the code above.';
+            info.textContent = 'Select and copy the code above.';
           }
-          info.textContent = message;
         });
-        children.push(element('p', 'Send this code, then tap Sent.', 'game-score'), outgoing,
-          actions(copy, button('Sent', () => { output = ''; message = ''; draw(); })));
-      }
-      if (match.view) {
+        children.push(label, element('p', 'Paste this code into your chat. After sending it, tap Sent.', 'game-score'),
+          actions(copy, button('Sent', () => { output = message = ''; draw(); })), info);
+      } else if (match.view) {
+        if (match.sync.actor >= 0 && match.sync.actor !== match.seat && !match.sync.outcome)
+          children.push(...receiveField(false));
         match.sync.refresh();
-        children.push(match.view);
+        children.push(info, match.view);
       }
       children.push(actions(button('End game', () => {
+        if (!confirm(`End this ${game.name} match?`)) return;
         match = null;
         output = incoming = message = '';
         draw();
-      })));
+      }, { disabled: busy })));
     }
-    content.replaceChildren(...children);
+    panel.replaceChildren(...children);
   }
-  draw();
+  if (invitation) void start(invitation.id, 1);
+  else draw();
+  return panel;
 }
