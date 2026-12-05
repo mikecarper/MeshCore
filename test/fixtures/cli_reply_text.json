@@ -1981,7 +1981,7 @@
     }
   ],
   "noncompact_tokens_sha256": {
-    "src/helpers/CommonCLI.cpp": "befec3e7a2e020e6221b5c33024832c57054b034de13a9b5e3164e9add5fa981",
+    "src/helpers/CommonCLI.cpp": "05211b75f3dcc1e4679d398c3ee18e34763929016f33f8d06e9ebcc5a082ceea",
     "examples/simple_repeater/MyMesh.cpp": "44c619e98a8f4e4ba8d296235c0bd3977b3249b9feeab3d07661ded93bd0b9eb",
     "src/helpers/RadioProfileCLI.cpp": "8b4a05f940116ce1de17f6da9baff0152e0bcee7bb676a5a9e3ce5dcdb779929",
     "src/helpers/WirelessControl.h": "9535fdfc72c0b7ab6c6fdfb5a0780195436d2d195030598206bf0ac2a4c5f19c",
@@ -1989,7 +1989,7 @@
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
     "src/helpers/LedSettings.cpp": "df0681234ca1337148ad59caa935857bc692f98bf18603ca6d099c0382028400",
     "src/helpers/StorageLayout.cpp": "5dd1c8bcbe2902e1f22d14f9ab425465bdc38926fae23989987d850b484cbb18",
-    "examples/companion_radio/MyMesh.cpp": "584a7a0b93b0d225c21ef62b1a8dd480858bb0a2d8ad20c990b2ceec136d7379",
+    "examples/companion_radio/MyMesh.cpp": "bd70ae48e47926cf76b76bcfa8bde892222fb22ab0bff66dbe4a88dadb19856f",
     "src/helpers/CommonRadioPrefs.cpp": "31bf24fd88f1657eee7d1ee013f414dd175e781383165baf9cd71e3e329b8cbc",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",
