@@ -831,8 +831,10 @@ results. Each fleet stays on its owner's device.
 
 The browser also uses IDs 12 Sea Battle, 13 Hex Territory, 14 Expedition,
 15 Tic-tac-toe, 16 Word Grid, 17 Word Guess, 18 Trivia and 19 Dice Scoring.
-The browser uses ID 4 for its Reversi board. Both clients must run the same
-browser ruleset to play. Native WadaMesh TAK Artillery uses its own protocol.
+The browser uses ID 4 for its Reversi board, ID 8 for direct Kings Corner,
+and ID 20 for direct Texas Hold'em. The direct card games derive their
+shuffle from the match ID. Both clients must run the same browser ruleset
+to play. Native WadaMesh TAK Artillery uses its own protocol.
 
 For game-server rooms, log in normally and send subtype `0x0d` with a game
 frame to the room contact. Room access rules apply. Use a read-write or admin
@@ -879,6 +881,23 @@ showdown cards. Hidden card IDs and unavailable seat indices are `0xff`.
 Card ID is `13 * suit + rank`, with clubs/diamonds/hearts/spades and ranks
 two through ace in ascending order. The snapshot is only sent to a table
 member over the encrypted room reply.
+
+**Kings Corner (room game 21).** Use List and Create with body `[21]`.
+Start has an empty body. The room deals seven cards per seat and starts
+the seat after the host. It draws a stock card for each player at the start
+of their turn while the stock lasts. Move accepts these bodies.
+
+- `[0][card][destination]` plays a card from the active hand.
+- `[1][source pile][destination]` moves a whole pile.
+- `[2]` ends the turn.
+
+Draw and Hand are disabled. The snapshot after the usual prefix and player
+keys contains eight `[top card][bottom card]` pairs, the result byte, the
+card count for each seat, the requester's seat, and a seven-byte bitmap for
+the requester's hand. Card ID `n` uses bit `n % 8` in bitmap byte `n / 8`.
+The first four piles are north, west, east, and south. The last four are
+the corners in reading order. An empty pile uses `0xff` twice. The result is
+`0xff` during play, `0xfe` for a draw, or the zero-based winning seat.
 
 ### Receive Channel Data Datagram
 

@@ -3,14 +3,21 @@ import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?
 import { artillery, chess, expedition } from './strategy.mjs?v=3';
 import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=3';
 import { mountNetwork } from './network.mjs?v=5';
-import { holdem } from './holdem.mjs?v=5';
+import { holdem } from './holdem.mjs?v=6';
+import { kingsCorner } from './kings-corner.mjs?v=1';
+import { kingsCornerRoom } from './kings-corner-room.mjs?v=1';
 
 const holdemGame = {
-  id: 'holdem', name: 'Texas Hold’em', players: '2–4 players', group: 'Room games', network: true,
-  rules: 'Join an ESP32 Room Server. The room deals two private cards per player and runs the game with play chips.',
-  create: holdem,
+  id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', players: '2-4 players', group: 'Card games',
+  rules: 'Make the best five-card hand from your two cards and the community cards. Play with virtual chips.',
+  create: async (online) => (await import('./holdem-local.mjs?v=1')).holdemLocal(online),
+  room: holdem,
 };
 const games = [
+  { id: 'kings-corner', wireId: 8, name: 'Kings Corner', players: '2-4 players', group: 'Card games',
+    rules: 'Build descending piles in alternating colors. Kings open the corners. Move a card or a whole pile, then end your turn. Empty your hand to win.',
+    create: kingsCorner, room: kingsCornerRoom },
+  holdemGame,
   { id: 'artillery', wireId: 1, name: 'Scorched Earth-style Artillery', players: 'Solo or 2-4 players', group: 'Strategy',
     rules: 'Set an angle and power, then fire. Wind changes between shots. The last tank standing wins.', create: artillery },
   { id: 'sea-battle', wireId: 12, name: 'Battleship-style', players: '2 players', group: 'Strategy',
@@ -44,6 +51,7 @@ const games = [
 function mount(root) {
   const sessions = new Map();
   let selected = '';
+  let inRoom = false;
   let activeView;
   const lobby = element('div', undefined, 'game-lobby');
   lobby.tabIndex = -1;
@@ -57,24 +65,33 @@ function mount(root) {
     (lobby.querySelector(`[data-game-id="${previous}"]`) ?? lobby).focus({ preventScroll: true });
   }
 
-  async function open(game, restart = false) {
+  async function open(game, restart = false, useRoom = false) {
+    const closing = activeView?.dispose?.();
+    activeView = null;
     selected = game.id;
+    inRoom = useRoom;
     const title = element('h2', game.name);
     title.tabIndex = -1;
-    const rules = element('p', game.rules, 'game-rules');
+    const rules = element('p', useRoom ? 'Connect a Companion and sign in with your room writer password. The room deals the private cards.' : game.rules, 'game-rules');
     const screen = element('section', undefined, 'game-screen');
     const loading = element('p', 'Starting game...', 'game-score');
     loading.setAttribute('role', 'status');
     const toolbar = actions(button('All games', showLobby));
-    if (!game.network) toolbar.append(button('New game', () => open(game, true)));
+    if (useRoom) toolbar.append(button('Play on this screen', () => open(game)));
+    else {
+      toolbar.append(button('New game', () => open(game, true)));
+      if (game.room) toolbar.append(button('Use a Room Server as dealer', () => open(game, false, true)));
+    }
     toolbar.classList.add('game-toolbar');
     screen.append(toolbar, title, rules, loading);
     root.replaceChildren(screen);
     title.focus({ preventScroll: true });
     root.scrollIntoView({ block: 'nearest' });
     try {
-      const pending = restart || game.network ? game.create() : sessions.get(game.id) ?? game.create();
-      if (!game.network) sessions.set(game.id, pending);
+      if (closing) await closing;
+      if (!root.contains(screen)) return;
+      const pending = useRoom ? game.room() : restart ? game.create() : sessions.get(game.id) ?? game.create();
+      if (!useRoom) sessions.set(game.id, pending);
       const view = await pending;
       if (root.contains(screen)) {
         activeView = view;
@@ -89,7 +106,9 @@ function mount(root) {
     }
   }
 
-  const choices = [holdemGame, ...games];
+  const choices = games;
+  lobby.append(element('h2', 'Play on this screen'),
+    element('p', 'Share one screen for multiplayer, or choose a solo game.'));
   for (const group of new Set(choices.map((game) => game.group))) {
     const section = element('section', undefined, 'game-shelf');
     const tiles = element('div', undefined, 'game-tiles');
@@ -110,13 +129,18 @@ function mount(root) {
     }
     section.append(element('h2', group), tiles);
     lobby.append(section);
-    if (group === holdemGame.group) {
-      lobby.append(element('h2', 'Play on this screen'),
-        element('p', 'Share one screen for multiplayer, or choose a solo game.'));
-    }
   }
   root.replaceChildren(lobby);
-  if (location.hash === '#holdem') open(holdemGame);
+  function openLinkedGame() {
+    const slug = location.hash.slice(1);
+    const useRoom = slug.endsWith('-room');
+    const id = useRoom ? slug.slice(0, -5) : slug;
+    const linkedGame = choices.find((game) => game.id === id && (!useRoom || game.room));
+    if (linkedGame && (linkedGame.id !== selected || inRoom !== useRoom))
+      open(linkedGame, false, useRoom);
+  }
+  window.addEventListener('hashchange', openLinkedGame);
+  openLinkedGame();
 }
 
 const root = document.getElementById('games-local');

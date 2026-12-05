@@ -191,6 +191,53 @@
 #browser-games .poker-turn { border-color: var(--game-accent); }
 #browser-games .poker-game .game-actions { align-items: end; }
 #browser-games .poker-game .game-actions .poker-field { margin-block: 0; max-width: 5rem; }
+
+#browser-games .kings-board {
+  gap: .25rem;
+  width: min(100%, 18rem);
+}
+#browser-games .kings-pile,
+#browser-games .kings-stock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .12rem;
+  min-height: 58px;
+  padding: .3rem .15rem;
+  text-align: center;
+  line-height: 1.2;
+}
+#browser-games .kings-position,
+#browser-games .kings-stock span { font-size: .56rem; }
+#browser-games .kings-pile.kings-corner { border-style: dashed; }
+#browser-games .kings-pile.kings-destination { border-color: var(--game-accent); }
+#browser-games .kings-pile-cards {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: .2rem;
+  font-size: .84rem;
+  font-weight: 700;
+}
+#browser-games .kings-hand {
+  display: flex;
+  gap: .18rem;
+  overflow-x: auto;
+  padding: .15rem .12rem;
+}
+#browser-games .kings-hand[hidden] { display: none; }
+#browser-games button.kings-card {
+  flex: 0 0 auto;
+  min-width: 44px;
+  background: #fbf6e9;
+  color: #232d38;
+  font-weight: 700;
+  padding-inline: .22rem;
+}
+#browser-games button.kings-card.kings-red { color: #a02530; }
+#browser-games .kings-pile .kings-red { color: #b2283b; }
+[data-md-color-scheme="slate"] #browser-games .kings-pile .kings-red { color: #ff8998; }
 @media (max-width: 470px) {
   #browser-games .game-screen { padding: .48rem; }
   #browser-games .game-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

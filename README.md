@@ -41,7 +41,7 @@ Each move would carry a match ID and turn number so a retry cannot play the move
 
 ### Phone browser card games
 
-- **Kings Corner.** Show up to eight pile tops above a scrollable hand. Tap a card, then its destination pile. [Kings Corner rules](https://bicyclecards.com/how-to-play/kings-corner/)
+- **Kings Corner.** Share one screen with two to four players, or play a two-player LoRa match with stock Companions. [Play Kings Corner](https://mikecarper.github.io/MeshCore/games/#kings-corner).
 - **Crazy Eights.** A good first phone card game. Show one discard pile, the active suit, and your hand. [Crazy Eights rules](https://bicyclecards.com/how-to-play/crazy-eights/)
 - **Six Card Golf.** A 2×3 grid per player fits a phone screen. Send where the player drew from and which slot they swapped, or that they discarded. [Six Card Golf rules](https://bicyclecards.com/how-to-play/six-card-golf/)
 - **Gin Rummy.** Give two players a sortable hand and let them send draws, discards, and their final reveal. [Gin Rummy rules](https://bicyclecards.com/how-to-play/gin-rummy/)

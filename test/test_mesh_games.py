@@ -92,6 +92,54 @@ static void framesAndInbox() {
   assert(compact_inbox.peek(reply) == 34 + move.size());
 }
 
+static void kingsCornerRoom() {
+  RoomGameServer room;
+  room.setEnabled(true);
+  uint8_t keys[3][32] = {{1}, {2}, {3}};
+  constexpr uint32_t match = 77;
+  uint8_t reply[100];
+  const auto send = [&](unsigned seat, Operation op, uint32_t revision,
+                        std::initializer_list<uint8_t> body = {}, Status expected = Status::Ok) {
+    const auto data = frame(op, op == Operation::List ? 0 : match, revision, body);
+    Frame decoded;
+    assert(decode(data.data(), data.size(), decoded));
+    const size_t length = room.request(keys[seat], true, 1, decoded, reply, sizeof(reply),
+        [](unsigned limit) { return limit - 1; });
+    assert(length >= 11 && reply[2] == uint8_t(expected));
+    return get32(reply + 7);
+  };
+  const uint8_t game = RoomGameServer::KingsCornerGame;
+  assert(send(0, Operation::Create, 0, {game}) == 1);
+  send(1, Operation::List, 0, {game});
+  assert(reply[11] == 1 && reply[16] == game);
+  assert(send(1, Operation::Join, 1) == 2);
+  assert(send(0, Operation::Start, 2) == 3);
+  constexpr unsigned piles = 31, counts = piles + 17, seat = counts + 2, bitmap = seat + 1;
+  assert(reply[14] == 1 && reply[15] == 33 && reply[18] == 27);
+  assert(reply[counts] == 7 && reply[counts + 1] == 8 && reply[seat] == 0);
+  const auto has = [&](unsigned card) { return (reply[bitmap + card / 8] & (1u << (card % 8))) != 0; };
+  assert(has(51) && !has(50));
+  send(1, Operation::State, 0);
+  assert(reply[seat] == 1 && has(50) && !has(51));
+  send(2, Operation::State, 0, {}, Status::Forbidden);
+  send(0, Operation::Move, 3, {2}, Status::WrongTurn);
+  send(1, Operation::Draw, 3, {}, Status::Invalid);
+  send(1, Operation::Move, 3, {0, 48, 4}, Status::Invalid);  // Jack cannot open the corner.
+  assert(send(1, Operation::Move, 3, {0, 50, 4}) == 4);
+  assert(send(1, Operation::Move, 4, {0, 48, 1}) == 5);  // Black jack on red queen.
+  assert(send(1, Operation::Move, 5, {1, 1, 4}) == 6);  // Move both onto the black king.
+  assert(reply[piles + 2] == 255 && reply[piles + 8] == 48 && reply[piles + 9] == 50);
+  assert(reply[counts + 1] == 6 && !has(48));
+  send(1, Operation::Move, 6, {0, 51, 1}, Status::Invalid);  // Other player's card.
+  assert(send(1, Operation::Move, 6, {2}) == 7);
+  send(1, Operation::Move, 6, {2}, Status::Stale);
+  send(0, Operation::State, 0);
+  assert(reply[14] == 0 && reply[15] == 32 && has(32) && has(51));
+  for (uint32_t revision = 7; revision < 41; ++revision)
+    assert(send((revision - 7) % 2, Operation::Move, revision, {2}) == revision + 1);
+  assert(reply[14] == 255 && reply[15] == 0 && reply[piles + 16] == 254);
+}
+
 static void room() {
   RoomGameServer room;
   uint8_t players[3][32] = {{11}, {22}, {33}};
@@ -300,6 +348,7 @@ int main() {
   room();
   holdemRoom();
   holdemSidePots();
+  kingsCornerRoom();
 }
 """
 

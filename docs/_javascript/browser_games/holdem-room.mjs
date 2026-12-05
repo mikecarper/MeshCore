@@ -6,7 +6,7 @@ export const NoCard = 255;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('').toUpperCase();
+export const hex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('').toUpperCase();
 const view = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const uint32 = (bytes, offset) => view(bytes).getUint32(offset, true);
 const validCard = (value) => value < 52 || value === NoCard;
@@ -26,7 +26,7 @@ function encodeKey(key) {
   return Uint8Array.from(key.match(/../g), (byte) => Number.parseInt(byte, 16));
 }
 
-function checkLength(bytes, length) {
+export function checkLength(bytes, length) {
   if (bytes.length < length || bytes.length - length > 15 || bytes.subarray(length).some(Boolean))
     throw Error('Invalid reply from the room.');
 }
@@ -35,7 +35,7 @@ export function matchLabel(match) {
   return match.toString(16).padStart(8, '0').toUpperCase();
 }
 
-export function tableList(reply) {
+export function tableList(reply, gameId) {
   const { bytes } = reply;
   const count = bytes[11];
   if (!(count <= 3)) throw Error('Invalid table list from the room.');
@@ -43,7 +43,7 @@ export function tableList(reply) {
   const tables = [];
   for (let i = 0; i < count; i++) {
     const at = 12 + 7 * i;
-    if (bytes[at + 4] !== HoldemGame) continue;
+    if (bytes[at + 4] !== gameId) continue;
     const match = uint32(bytes, at);
     const seats = bytes[at + 5];
     if (!match || seats < 1 || seats > 4 || bytes[at + 6] > 1)
@@ -62,20 +62,25 @@ export function tableState(reply) {
     throw Error('This room needs firmware with Texas Hold’em support.');
   const at = 19 + count * 6;
   checkLength(bytes, at + bytes[18]);
-  const [phase, dealer, dealt, folded, showdown, ...cards] = bytes.subarray(at, at + 10);
-  const [pot, price, minRaise, seat, first, second] = bytes.subarray(at + 10, at + 16);
+  const state = holdemSnapshot(bytes.subarray(at, at + bytes[18]), count, turn);
+  state.players.forEach((player, i) => { player.key = hex(bytes.subarray(19 + 6 * i, 25 + 6 * i)); });
+  return { match, revision, ...state };
+}
+
+export function holdemSnapshot(data, count, turn) {
+  const [phase, dealer, dealt, folded, showdown, ...cards] = data.subarray(0, 10);
+  const [pot, price, minRaise, seat, first, second] = data.subarray(10, 16);
   if (phase > 5 || seat >= count || (dealer !== NoCard && dealer >= count) ||
       ![...cards, first, second].every(validCard))
     throw Error('Invalid table state from the room.');
   const players = [];
   for (let i = 0; i < count; i++) {
-    const offset = at + 16 + 5 * i;
-    const key = hex(bytes.subarray(19 + 6 * i, 25 + 6 * i));
-    const [chips, bet, award, a, b] = bytes.subarray(offset, offset + 5);
+    const offset = 16 + 5 * i;
+    const [chips, bet, award, a, b] = data.subarray(offset, offset + 5);
     if (!validCard(a) || !validCard(b)) throw Error('Invalid card from the room.');
-    players.push({ key, chips, bet, award, cards: [a, b] });
+    players.push({ chips, bet, award, cards: [a, b] });
   }
-  return { match, revision, phase, dealer, dealt, folded, showdown, cards, pot, price, minRaise, seat,
+  return { phase, dealer, dealt, folded, showdown, cards, pot, price, minRaise, seat,
     hand: [first, second], turn, players };
 }
 

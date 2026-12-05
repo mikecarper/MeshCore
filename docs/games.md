@@ -4,18 +4,21 @@
 
 # Games
 
-<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=6">
+<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=7">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
     <p role="status">Loading Companion controls...</p>
   </section>
   <span id="holdem"></span>
+  <span id="holdem-room"></span>
+  <span id="kings-corner"></span>
+  <span id="kings-corner-room"></span>
   <div id="games-local">
     <p role="status">Loading games...</p>
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=6"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=7"></script>
 
 The two-player browser games use standard Companion direct messages. Connect
 by USB or Bluetooth, add each other as contacts, and choose **Play over
@@ -24,10 +27,16 @@ socket. The Games page uses the radio's message inbox while the LoRa games
 panel is open. **Saved chat** displays and exports any regular messages read
 into this browser during play.
 
-For Texas Hold’em, add the room to your Companion’s contacts, then connect
-by USB or Bluetooth. Use the room’s writer password and
-create or open a table. On iPhone and iPad, open the page in Bluefy for
-Bluetooth. The room administrator enables hosting with `set room.games on`
-on an ESP32 running firmware with Texas Hold’em support. [Room setup](room_services.md#host-games-on-a-room-server)
+[Kings Corner](#kings-corner) and [Texas Hold'em](#holdem) support two to four
+players sharing a screen or two players over LoRa with stock Companions. The
+two browsers use a shared shuffle for casual play.
+
+To have a server deal private hands, choose **Use a Room Server as dealer**
+for either card game. Add the room to your Companion's contacts. Disconnect
+any direct LoRa game session, then connect over USB or Bluetooth in the card
+game and sign in with the room's writer password. On iPhone
+and iPad, open the page in Bluefy for Bluetooth. The room administrator runs
+`set room.games on` on an ESP32 Room Server with support for the selected game.
+[Room setup](room_services.md#host-games-on-a-room-server)
 
 For Scorched Earth-style artillery on WadaMesh TAK hardware, use **Apps > Games > Artillery** on compatible firmware. [WadaMesh TAK games guide](https://github.com/mikecarper/wadamesh/blob/codex/tak-bike-and-games/BIKE_AND_GAMES.md#games)

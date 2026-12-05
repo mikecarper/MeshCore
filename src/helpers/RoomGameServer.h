@@ -13,13 +13,21 @@ public:
   static constexpr unsigned KeySize = 32;
   static constexpr unsigned DeckSize = 52;
   static constexpr uint8_t NoCard = 0xff;
+  static constexpr uint8_t KingsCornerGame = 21;
 
 private:
+  static constexpr unsigned KingsPiles = 8;
+  static constexpr unsigned KingsResult = 2 * KingsPiles;
+  static constexpr unsigned KingsPasses = KingsResult + 1;
+  static constexpr unsigned KingsPlayed = KingsPasses + 1;
+  static constexpr unsigned HandBitmapSize = (DeckSize + 7) / 8;
+  static constexpr uint8_t KingsDraw = 0xfe;
   static constexpr size_t ResponseHeader = 11;
   static constexpr size_t StateSize = 8 + 6 * MaxPlayers + MaxBody - 2;
   static constexpr uint32_t IdleMillis = 2 * 60 * 60 * 1000;
   static_assert(MaxPlayers == RoomHoldem::MaxPlayers);
   static_assert(RoomHoldem::SnapshotHeader + RoomHoldem::SnapshotSeat * MaxPlayers <= MaxBody - 2);
+  static_assert(KingsResult + 2 + MaxPlayers + HandBitmapSize <= MaxBody - 2);
 
   struct Player {
     uint8_t key[KeySize];
@@ -44,6 +52,83 @@ private:
       return -1;
     }
   };
+
+  static void drawCard(Match& match, unsigned seat) {
+    Player& player = match.players[seat];
+    player.cards[player.count++] = match.deck[--match.remaining];
+  }
+
+  template<class RandomIndex>
+  static void deal(Match& match, unsigned cards, RandomIndex random_index) {
+    match.uses_deck = true;
+    for (unsigned i = 0; i < DeckSize; ++i) match.deck[i] = i;
+    for (unsigned i = DeckSize; i > 1; --i) {
+      const unsigned j = random_index(i);
+      const uint8_t card = match.deck[i - 1];
+      match.deck[i - 1] = match.deck[j];
+      match.deck[j] = card;
+    }
+    match.remaining = DeckSize;
+    for (unsigned i = 0; i < cards; ++i)
+      for (unsigned seat = 0; seat < match.count; ++seat) drawCard(match, seat);
+  }
+
+  static bool removeCard(Player& player, uint8_t card) {
+    auto* at = static_cast<uint8_t*>(memchr(player.cards, card, player.count));
+    if (!at) return false;
+    memmove(at, at + 1, (player.cards + --player.count) - at);
+    return true;
+  }
+
+  static unsigned kingsRank(uint8_t card) { return (card % 13 + 1) % 13; }
+  static bool kingsRed(uint8_t card) { return card >= 13 && card < 39; }
+
+  static bool fitsKingsPile(uint8_t card, uint8_t top, unsigned pile) {
+    if (top == NoCard) return pile < 4 || kingsRank(card) == 12;
+    return kingsRank(top) == kingsRank(card) + 1 && kingsRed(top) != kingsRed(card);
+  }
+
+  static bool moveKings(Match& match, unsigned seat, const Frame& frame) {
+    if (!match.started || !frame.size) return false;
+    const uint8_t action = frame.body[0];
+    if (action == 2) {
+      if (frame.size != 1) return false;
+      auto& passes = match.state[KingsPasses];
+      passes = match.remaining || match.state[KingsPlayed] ? 0 : passes + 1;
+      match.state[KingsPlayed] = 0;
+      if (passes == match.count) {
+        match.state[KingsResult] = KingsDraw;
+        match.turn = NoCard;
+      } else {
+        match.turn = (match.turn + 1) % match.count;
+        if (match.remaining) drawCard(match, match.turn);
+      }
+      return true;
+    }
+    if (action > 1 || frame.size != 3 || frame.body[2] >= KingsPiles) return false;
+    const uint8_t source = frame.body[1], dest = frame.body[2];
+    uint8_t* target = match.state + 2 * dest;
+    if (action == 0) {
+      Player& player = match.players[seat];
+      if (source >= DeckSize || !fitsKingsPile(source, target[0], dest) || !removeCard(player, source))
+        return false;
+      if (target[0] == NoCard) target[1] = source;
+      target[0] = source;
+      if (!player.count) {
+        match.state[KingsResult] = seat;
+        match.turn = NoCard;
+      }
+    } else {
+      if (source >= KingsPiles || source == dest) return false;
+      uint8_t* pile = match.state + 2 * source;
+      if (pile[0] == NoCard || !fitsKingsPile(pile[1], target[0], dest)) return false;
+      if (target[0] == NoCard) target[1] = pile[1];
+      target[0] = pile[0];
+      pile[0] = pile[1] = NoCard;
+    }
+    match.state[KingsPlayed] = 1;
+    return true;
+  }
 
   Match matches[MaxMatches]{};
   uint32_t closed[8]{};
@@ -79,6 +164,20 @@ private:
       const unsigned length = match.holdem.snapshot(reply + i, match.count, requester);
       reply[length_index] = length;
       return i + length;
+    }
+    if (match.game == KingsCornerGame) {
+      memcpy(reply + i, match.state, KingsResult + 1);
+      i += KingsResult + 1;
+      for (unsigned seat = 0; seat < match.count; ++seat) reply[i++] = match.players[seat].count;
+      reply[i++] = requester;
+      memset(reply + i, 0, HandBitmapSize);
+      const Player& player = match.players[requester];
+      for (unsigned card = 0; card < player.count; ++card) {
+        const uint8_t value = player.cards[card];
+        reply[i + value / 8] |= 1u << (value % 8);
+      }
+      reply[length_index] = KingsResult + 2 + match.count + HandBitmapSize;
+      return i + HandBitmapSize;
     }
     reply[length_index] = match.state_length;
     memcpy(reply + i, match.state, match.state_length);
@@ -121,14 +220,14 @@ public:
     }
 
     if (frame.op == Operation::List) {
-      const bool poker_only = frame.size == 1 && frame.body[0] == RoomHoldem::GameId;
-      if ((!poker_only && frame.size) || capacity < ResponseHeader + 1 + MaxMatches * 7)
+      if (frame.size > 1 || (frame.size && frame.body[0] != RoomHoldem::GameId
+          && frame.body[0] != KingsCornerGame) || capacity < ResponseHeader + 1 + MaxMatches * 7)
         return error(Status::Invalid);
       size_t i = header(reply, frame.op, Status::Ok, 0);
       const size_t count_index = i++;
       reply[count_index] = 0;
       for (const auto& candidate : matches) {
-        if (!candidate.id || (poker_only && candidate.game != RoomHoldem::GameId)) continue;
+        if (!candidate.id || (frame.size && candidate.game != frame.body[0])) continue;
         put32(reply + i, candidate.id);
         i += 4;
         reply[i++] = candidate.game;
@@ -161,6 +260,10 @@ public:
       vacant->revision = 1;
       vacant->count = 1;
       vacant->last_activity = now;
+      if (vacant->game == KingsCornerGame) {
+        memset(vacant->state, NoCard, KingsResult + 1);
+        vacant->turn = NoCard;
+      }
       memcpy(vacant->players[0].key, sender, KeySize);
       return stateReply(*vacant, 0, frame.op, reply);
     }
@@ -168,7 +271,8 @@ public:
     const int seat = match->seat(sender);
     if (seat < 0 && frame.op != Operation::Join) return error(Status::Forbidden);
     const bool poker = match->game == RoomHoldem::GameId;
-    if (poker && (frame.op == Operation::Draw || frame.op == Operation::Hand))
+    const bool kings = match->game == KingsCornerGame;
+    if ((poker || kings) && (frame.op == Operation::Draw || frame.op == Operation::Hand))
       return error(Status::Invalid);
     if (frame.op == Operation::State || frame.op == Operation::Hand) {
       if (frame.size) return error(Status::Invalid);
@@ -195,29 +299,27 @@ public:
           match->started = true;
           break;
         }
+        if (kings) {
+          if (match->started || match->count < 2 || frame.size) return error(Status::Invalid);
+          deal(*match, 7, random_index);
+          for (unsigned i = 0; i < 4; ++i) {
+            const uint8_t card = match->deck[--match->remaining];
+            match->state[2 * i] = match->state[2 * i + 1] = card;
+          }
+          match->started = true;
+          match->turn = 1;
+          drawCard(*match, match->turn);
+          break;
+        }
         if (match->started || match->count < 2 || frame.size < 1 || frame.size > 2)
           return error(Status::Invalid);
-        const unsigned deal = frame.body[0];
+        const unsigned cards = frame.body[0];
         const unsigned discard_first = frame.size == 2 ? frame.body[1] : 0;
-        if (discard_first > 1 || (discard_first && !deal)
-            || deal * match->count + discard_first > DeckSize) return error(Status::Invalid);
+        if (discard_first > 1 || (discard_first && !cards)
+            || cards * match->count + discard_first > DeckSize) return error(Status::Invalid);
         match->started = true;
-        if (deal) {
-          match->uses_deck = true;
-          for (unsigned i = 0; i < DeckSize; ++i) match->deck[i] = i;
-          for (unsigned i = DeckSize; i > 1; --i) {
-            const unsigned j = random_index(i);
-            const uint8_t card = match->deck[i - 1];
-            match->deck[i - 1] = match->deck[j];
-            match->deck[j] = card;
-          }
-          match->remaining = DeckSize;
-          for (unsigned i = 0; i < deal; ++i) {
-            for (unsigned player = 0; player < match->count; ++player) {
-              match->players[player].cards[i] = match->deck[--match->remaining];
-              ++match->players[player].count;
-            }
-          }
+        if (cards) {
+          deal(*match, cards, random_index);
           if (discard_first) match->discard[match->discard_count++] = match->deck[--match->remaining];
         }
         break;
@@ -232,15 +334,16 @@ public:
           break;
         }
         if (seat != match->turn) return error(Status::WrongTurn);
+        if (kings) {
+          if (!moveKings(*match, seat, frame)) return error(Status::Invalid);
+          break;
+        }
         if (!match->started || frame.size < 2 || frame.body[0] > 3) return error(Status::Invalid);
         const bool discard_card = (frame.body[0] & 2) != 0;
         const uint8_t card = frame.body[1];
         if (discard_card && card == NoCard) return error(Status::Invalid);
         if (card != NoCard) {
-          Player& player = match->players[seat];
-          uint8_t* at = static_cast<uint8_t*>(memchr(player.cards, card, player.count));
-          if (!at) return error(Status::Invalid);
-          memmove(at, at + 1, (player.cards + --player.count) - at);
+          if (!removeCard(match->players[seat], card)) return error(Status::Invalid);
           if (discard_card) match->discard[match->discard_count++] = card;
         }
         match->state_length = frame.size - 2;
