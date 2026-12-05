@@ -266,7 +266,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.check_fifo(256, 0, 'ESP32S3')
 
     def test_classic_full_retains_all_16_frames_and_clears_rtc(self):
-        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 8), ('LILYGO_TLORA', 12)):
+        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 8), ('LILYGO_TLORA', 14)):
             with self.subTest(board=board, slow=slow):
                 self.check_fifo(16, slow, 'ESP32', fast=0, board=board)
 

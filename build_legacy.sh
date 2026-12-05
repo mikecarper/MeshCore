@@ -4997,9 +4997,9 @@ apply_companion_radio_full_profile() {
   esac
 
   if [ "${env_name,,}" = lilygo_tlora_v2_1_1_6_companion_radio_full ]; then
-    # Keep all 16 offline slots and the static DRAM reserve by moving twelve
+    # Keep all 16 offline slots and the static DRAM reserve by moving fourteen
     # CPU-owned frames to RTC SLOW, separate from OTA and transport buffers.
-    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=12"
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=14"
   fi
   if [ "${env_name,,}" = tbeam_companion_radio_full ]; then
     # Pack the task-context code when both wireless stacks share IRAM.
