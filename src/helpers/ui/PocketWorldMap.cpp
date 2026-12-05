@@ -160,15 +160,18 @@ bool drawChunk(const Projection& p, const uint8_t* bytes, size_t size, MapLine l
   const uint8_t* cursor = bytes;
   const uint8_t* end = bytes + size;
   while (cursor != end) {
-    if (size_t(end - cursor) < 10) return false;
-    const uint16_t header = read16(cursor);
+    const uint8_t header = *cursor++;
     const unsigned count = header & ~data::kCoarseFlag;
-    const int32_t step = header & data::kCoarseFlag ? data::kCoarseStep : 1;
+    const bool coarse = header & data::kCoarseFlag;
+    const size_t coordinate_size = coarse ? 2 : 4;
+    if (size_t(end - cursor) < 2 * coordinate_size) return false;
+    const int32_t step = coarse ? data::kCoarseStep : 1;
     const float degrees = step * 0.001f;
     const int32_t max_lon = 540000 / step;
     const int32_t max_lat = 90000 / step;
-    int32_t longitude = read32(cursor + 2), latitude = read32(cursor + 6);
-    cursor += 10;
+    int32_t longitude = coarse ? int16_t(read16(cursor)) : read32(cursor);
+    int32_t latitude = coarse ? int16_t(read16(cursor + coordinate_size)) : read32(cursor + coordinate_size);
+    cursor += 2 * coordinate_size;
     if (count < 2 || count > 96 || longitude < -max_lon || longitude > max_lon
         || latitude < -max_lat || latitude > max_lat) return false;
     float ax = 0.0f, ay = 0.0f;

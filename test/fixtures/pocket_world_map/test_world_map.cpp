@@ -103,7 +103,7 @@ static void testFloatProjectionAccuracyAndWorldOverview() {
   }
   // A 179.9 -> 180.1 degree edge must end on both map edges and never draw a
   // horizontal line through the equator's centre.
-  const uint8_t crossing[] = {2,0, 0xbc,0xbe,2,0, 0,0,0,0, 0x90,3,0};
+  const uint8_t crossing[] = {2, 0xbc,0xbe,2,0, 0,0,0,0, 0x90,3,0};
   Canvas canvas;
   assert(renderWorldMapChunkForTest(world, crossing, sizeof(crossing), Canvas::line, &canvas));
   assert(canvas.lines == 2 && !canvas.pixels[45][125]);
@@ -156,10 +156,10 @@ static void testChunksAndMalformedData() {
     }
     ++decoded;
   }
-  assert(decoded == 22);
+  assert(decoded == 19);
   assert(data::kRingCount == 1422);
   // Two points at 0,0 and 0.001,0.001 (zigzag delta 2,2).
-  uint8_t valid[] = {2,0, 0,0,0,0, 0,0,0,0, 2,2};
+  uint8_t valid[] = {2, 0,0,0,0, 0,0,0,0, 2,2};
   Canvas canvas;
   assert(renderWorldMapChunkForTest(view(0, 0), valid, sizeof(valid), Canvas::line, &canvas));
   assert(canvas.lines == 1);
@@ -170,9 +170,9 @@ static void testChunksAndMalformedData() {
   valid[0] = 97;
   assert(!renderWorldMapChunkForTest(view(0, 0), valid, sizeof(valid), Canvas::line, &canvas));
   valid[0] = 2;
-  valid[10] = valid[11] = 255;
+  valid[9] = valid[10] = 255;
   assert(!renderWorldMapChunkForTest(view(0, 0), valid, sizeof(valid), Canvas::line, &canvas));
-  const uint8_t overflow[] = {2,0, 0,0,0,0, 0,0,0,0, 255,255,255,255,255,0};
+  const uint8_t overflow[] = {2, 0,0,0,0, 0,0,0,0, 255,255,255,255,255,0};
   assert(!renderWorldMapChunkForTest(view(0, 0), overflow, sizeof(overflow), Canvas::line, &canvas));
 }
 

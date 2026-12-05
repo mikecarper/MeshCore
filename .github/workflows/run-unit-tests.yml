@@ -180,6 +180,12 @@ jobs:
           --firmware-version v1.18.0.1-halo-keymind-cascade-dev
           --radio-preset usa-cascade-fixed --profile cascade --require-ota
 
+      - name: Qualify Mesh Pocket Full Companion in its existing app slot
+        run: >-
+          bash build.sh build-firmware Mesh_pocket_companion_radio_full
+          --firmware-version v1.19.0.1-halo-keymind-cascade-dev
+          --radio-preset usa-cascade-fixed --profile cascade --standard --require-ota
+
       - name: Compile both legacy T096 BLE FEM settings with their RAM gates
         # Sequential environments in one process; do not replace these with
         # Full overlays, which have different OTA and runtime allocations.

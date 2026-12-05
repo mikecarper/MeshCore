@@ -1,6 +1,39 @@
 
 #include "GxEPDDisplay.h"
 
+#if UI_POCKET_GUI && defined(COMPANION_RADIO_FULL) && COMPANION_RADIO_FULL
+#include "PocketDisplayFonts.generated.h"
+#include "../ota/tinf/tinf.h"
+
+namespace {
+const GFXfont* pocketDisplayFont(int size) {
+  using namespace mesh::ui::pocket::fonts;
+  static_assert(kMediumBytes == sizeof(FreeSansBold12pt7bBitmaps));
+  static_assert(kLargeBytes == sizeof(FreeSans18pt7bBitmaps));
+  static_assert(kLargeBytes >= kMediumBytes);
+  if (size != 2 && size != 3) return &FreeSans9pt7b;
+
+  // The Pocket has one display; GFX reads the currently selected bitmap in RAM.
+  static uint8_t bitmap[kLargeBytes];
+  static int loaded_size = 0;
+  static const GFXfont medium = {bitmap, const_cast<GFXglyph*>(FreeSansBold12pt7bGlyphs), 0x20, 0x7e, 29};
+  static const GFXfont large = {bitmap, const_cast<GFXglyph*>(FreeSans18pt7bGlyphs), 0x20, 0x7e, 42};
+  const bool use_large = size == 3;
+  if (size != loaded_size) {
+    const unsigned expected = use_large ? kLargeBytes : kMediumBytes;
+    unsigned written = expected;
+    const uint8_t* packed = use_large ? kLargeDeflate : kMediumDeflate;
+    const size_t length = use_large ? sizeof(kLargeDeflate) : sizeof(kMediumDeflate);
+    loaded_size = 0;
+    if (tinf_uncompress_exact(bitmap, &written, packed, length) != TINF_OK || written != expected)
+      return &FreeSans9pt7b;
+    loaded_size = size;
+  }
+  return use_large ? &large : &medium;
+}
+}  // namespace
+#endif
+
 #ifdef MESHCORE_TECHO_LITE_DISPLAY_DETECTION
 #include "TechoLiteDisplayProbe.h"
 extern const char meshcore_capability_display_autodetect_techo_lite[];
@@ -205,6 +238,9 @@ void GxEPDDisplay::setTextSize(int sz) {
   if (!_present || (!_isOn && _init)) return;
 #endif
   display_crc.update<int>(sz);
+#if UI_POCKET_GUI && defined(COMPANION_RADIO_FULL) && COMPANION_RADIO_FULL
+  display.setFont(pocketDisplayFont(sz));
+#else
   switch(sz) {
     case 1:  // Small
       display.setFont(&FreeSans9pt7b);
@@ -219,6 +255,7 @@ void GxEPDDisplay::setTextSize(int sz) {
       display.setFont(&FreeSans9pt7b);
       break;
   }
+#endif
   // GFX uses a baseline; the UI supplies the top of the text line.
   int16_t x1, y1;
   uint16_t w, h;

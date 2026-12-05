@@ -23,7 +23,7 @@ SOURCE_SHA256 = "0b8e670cf80dce9cbebe2a193bc44ba5602758c22e1fa603980553646d7ff16
 OUTPUT = ROOT / "src/helpers/ui/PocketWorldMapData.generated.h"
 SCALE = 1000
 COARSE_STEP = 8
-COARSE_FLAG = 0x8000
+COARSE_FLAG = 0x80
 TOLERANCE_KM = 4.0
 BLOCK_BYTES = 3072
 FRAGMENT_POINTS = 96
@@ -135,10 +135,13 @@ def varint(value):
 
 def fragment_bytes(fragment):
     header = len(fragment)
-    if all(x % COARSE_STEP == 0 and y % COARSE_STEP == 0 for x, y in fragment):
-        header |= COARSE_FLAG
+    coarse = (all(x % COARSE_STEP == 0 and y % COARSE_STEP == 0 for x, y in fragment)
+              and all(-32768 <= coord // COARSE_STEP < 32768 for coord in fragment[0]))
+    if coarse:
         fragment = [(x // COARSE_STEP, y // COARSE_STEP) for x, y in fragment]
-    result = bytearray(struct.pack("<Hii", header, *fragment[0]))
+        result = bytearray(struct.pack("<Bhh", header | COARSE_FLAG, *fragment[0]))
+    else:
+        result = bytearray(struct.pack("<Bii", header, *fragment[0]))
     for (ax, ay), (bx, by) in zip(fragment, fragment[1:]):
         result.extend(varint(bx - ax))
         result.extend(varint(by - ay))
@@ -195,7 +198,7 @@ def render(archive):
              "struct Chunk { uint32_t offset; uint16_t packed, raw; int32_t west, south, east, north; };",
              f"static constexpr unsigned kScratchBytes = {BLOCK_BYTES};",
              f"static constexpr unsigned kRingCount = {stats['rings']};",
-             f"static constexpr uint16_t kCoarseFlag = 0x{COARSE_FLAG:04x};",
+             f"static constexpr uint8_t kCoarseFlag = 0x{COARSE_FLAG:02x};",
              f"static constexpr int32_t kCoarseStep = {COARSE_STEP};",
              "static const Chunk kChunks[] = {"]
     lines.extend("  {%d, %d, %d, %d, %d, %d, %d}," % block for block in blocks)

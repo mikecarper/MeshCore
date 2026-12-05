@@ -37,7 +37,11 @@ compressed on the host with Google Zopfli **0.4.3, 1,000 iterations**. There is
 no compression work on the device. Each indexed chunk has geographic bounds,
 so local views skip unrelated data.
 
-The pack uses **54,640 compressed bytes + 528 bytes of index**. Rendering uses
+Each fragment starts with one byte for its point count and origin format.
+Coarse origins use signed 16-bit coordinates when they fit. Other origins
+use signed 32-bit coordinates.
+
+The pack uses **50,872 compressed bytes + 456 bytes of index**. Rendering uses
 one temporary **3,072-byte** decode buffer and the existing bounded `tinf`
 decoder. No map heap allocation, persistent geometry cache, land fill edge
 table, or framebuffer is allocated. Lines are clipped to the caller's
@@ -47,3 +51,11 @@ markers use the same projection. Its internal geometry uses the nRF52840's
 single-precision FPU. The 20,000 km setting switches to a full-world
 equirectangular overview, centred on the selected longitude and the equator.
 Seam crossings are split at the map edges, not joined across the middle.
+
+The Full Companion also stores the medium and large Adafruit GFX font bitmaps
+as raw DEFLATE. The Pocket uses one shared 4,159-byte buffer to decode the
+selected size. The original glyphs and metrics are used for drawing.
+
+To regenerate or verify the font data, pass the Adafruit GFX `src/Fonts`
+directory to `pack_display_fonts.py`. The script checks the original headers
+against their pinned digests.
