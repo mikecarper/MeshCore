@@ -4147,7 +4147,7 @@ apply_esp32_full_size_profile() {
   # Preserve all 128 advert-source records and complete Full settings. These
   # exact S3 recipes use real retained RTC banks for part of the same table.
   case "${env_name,,}" in
-    sensecapindicator-lora_repeater)
+    sensecapindicator-lora_repeater|xiao_s3_repeater|xiao_s3_repeater_observer_mqtt)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_SLOW_SLOTS=8"
       ;;
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
