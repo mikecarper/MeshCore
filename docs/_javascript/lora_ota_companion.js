@@ -151,6 +151,35 @@
   }
   function preservedMessages(){return inboxRecords().map(decodedInbox);}
   function preservedSnapshot(){const token=localStorage.getItem(INBOX_KEY)??'[]';return {token,messages:inboxRecords().map(decodedInbox)};}
+  function reservePreservedInbox(sourceKey){
+    const rows=inboxRecords();if(rows.length>=256)throw Error('Saved inbox is full; export messages before continuing');
+    const id=hex(crypto.getRandomValues(new Uint8Array(16)));
+    rows.push({at:new Date().toISOString(),sourceKey,pending:true,id,reserve:'x'.repeat(2048)});
+    try{localStorage.setItem(INBOX_KEY,JSON.stringify(rows));}catch(_){throw Error('Cannot reserve browser storage for queued messages');}
+    return id;
+  }
+  function finishPreservedInbox(sourceKey,id,frame,preserve){
+    const rows=inboxRecords(),index=rows.findIndex(r=>r.pending&&r.id===id&&r.sourceKey===sourceKey);
+    if(index<0)throw Error('Saved inbox reservation changed; stopping to protect messages');
+    if(preserve)rows[index]={at:rows[index].at,sourceKey,frameHex:hex(frame)};else rows.splice(index,1);
+    try{localStorage.setItem(INBOX_KEY,JSON.stringify(rows));}catch(_){throw Error('Could not save a removed inbox message; stop and export saved messages');}
+    return preserve?{message:decodedInbox(rows[index]),count:rows.filter(r=>r.sourceKey===sourceKey&&!r.pending).length}:null;
+  }
+  async function readPreservingInbox(sourceKey,read,take){
+    if(!/^[a-f0-9]{64}$/i.test(sourceKey))throw Error('Connect a Companion before reading its inbox');
+    if(!globalThis.navigator?.locks?.request)throw Error('This browser cannot safely coordinate saved inbox messages');
+    return navigator.locks.request(INBOX_KEY,{mode:'exclusive'},async()=>{
+      const id=reservePreservedInbox(sourceKey);
+      const frame=await read();
+      const empty=frame[0]===10;
+      // Save ordinary chat before releasing the lock, including messages that
+      // look like an app payload but failed validation.
+      let event=null;
+      if(!empty)try{event=take(frame);}catch(_){/* Keep the original frame. */}
+      const saved=finishPreservedInbox(sourceKey,id,frame,!empty&&!event);
+      return {empty,event,saved};
+    });
+  }
   async function clearPreservedMessages(expectedToken,allowInterrupted=false){
     if(!globalThis.navigator?.locks?.request)throw Error('This browser cannot safely coordinate saved inbox messages');
     return navigator.locks.request(INBOX_KEY,{mode:'exclusive',ifAvailable:true},lock=>{
@@ -726,18 +755,11 @@
     }
     getPreservedMessages(){return preservedMessages().filter(r=>r.sourceKey===this.sourceKey);}
     reserveInbox(){
-      const rows=inboxRecords();if(rows.length>=256)throw Error('Saved inbox is full; export messages before continuing');
-      const id=hex(crypto.getRandomValues(new Uint8Array(16)));
-      rows.push({at:new Date().toISOString(),sourceKey:this.sourceKey,pending:true,id,reserve:'x'.repeat(2048)});
-      try{localStorage.setItem(INBOX_KEY,JSON.stringify(rows));}catch(_){throw Error('Cannot reserve browser storage for queued messages');}
-      return id;
+      return reservePreservedInbox(this.sourceKey);
     }
     finishInbox(id,frame,preserve){
-      const rows=inboxRecords(),index=rows.findIndex(r=>r.pending&&r.id===id&&r.sourceKey===this.sourceKey);
-      if(index<0)throw Error('Saved inbox reservation changed; stopping to protect messages');
-      if(preserve)rows[index]={at:rows[index].at,sourceKey:this.sourceKey,frameHex:hex(frame)};else rows.splice(index,1);
-      try{localStorage.setItem(INBOX_KEY,JSON.stringify(rows));}catch(_){throw Error('Could not save a removed inbox message; stop and export saved messages');}
-      if(preserve){try{this.options.onPreserved?.(decodedInbox(rows[index]),rows.filter(r=>r.sourceKey===this.sourceKey&&!r.pending).length);}catch(_){}}
+      const saved=finishPreservedInbox(this.sourceKey,id,frame,preserve);
+      if(saved){try{this.options.onPreserved?.(saved.message,saved.count);}catch(_){}}
     }
     async standardReply(text,otaControl=false){
       const radio=requestRadio(this),path=targetPath(this);
@@ -1460,5 +1482,5 @@
       if(this.portOpened){try{await this.port.close();this.portOpened=false;}catch(_){}}this.reader=this.writer=null;this.investigationPassword=null;this.authenticatedPassword=null;this.radioProbeAdmission=null;this.sourceKey=null;this.failureIdentityCache=null;
     }
   }
-  return {Decoder,CompanionTransport,preservedMessages,preservedSnapshot,clearPreservedMessages};
+  return {Decoder,CompanionTransport,preservedMessages,preservedSnapshot,clearPreservedMessages,readPreservingInbox};
 });

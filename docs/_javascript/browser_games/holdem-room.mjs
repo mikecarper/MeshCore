@@ -1,6 +1,4 @@
-import '../lora_ota_port.js';
-import '../lora_ota_ble_port.js';
-import '../lora_ota_companion.js';
+import { GameCompanion } from './companion.mjs?v=5';
 
 export const HoldemGame = 20;
 export const Op = Object.freeze({ List: 1, Create: 2, Join: 3, Start: 4, State: 5, Move: 6, Close: 9 });
@@ -96,92 +94,28 @@ export class RoomReplyError extends Error {
 }
 
 export class RoomCompanion {
-  constructor(port, { signal, onLost } = {}) {
-    this.port = port;
+  constructor(kind, { signal, onLost } = {}) {
+    this.kind = kind;
     this.signal = signal;
-    this.onLost = onLost;
-    this.decoder = new globalThis.LoraOtaCompanion.Decoder();
+    this.radio = new GameCompanion(onLost);
   }
 
   async open() {
-    await globalThis.LoraOtaPort.openSerialPort(this.port, {
-      signal: this.signal,
-      onAcquired: () => { this.opened = true; },
-      onReleased: () => { this.opened = false; },
-    });
-    this.reader = this.port.readable.getReader();
-    this.writer = this.port.writable.getWriter();
-    this.reading = this.read();
-    // Some USB radio bridges reset on open.
-    await new Promise((resolve) => setTimeout(resolve, 750));
-    const info = await this.exchange(join(Uint8Array.of(1, 0, 0, 0, 0, 0, 0, 0), encoder.encode('Mesh games')),
-      (frame) => frame[0] === 5 ? frame : undefined);
-    if (info.length < 58) throw Error('The device did not return a Companion identity.');
-    this.key = hex(info.subarray(4, 36));
+    if (this.signal?.aborted) throw new Error('Connection canceled.');
+    await this.radio.open(this.kind);
+    this.key = this.radio.key.toUpperCase();
   }
 
-  async read() {
-    try {
-      for (;;) {
-        const { value, done } = await this.reader.read();
-        if (done) throw Error('Companion disconnected.');
-        for (const frame of this.decoder.feed(value)) this.receive(frame);
-      }
-    } catch (error) {
-      this.fail(error);
-    }
-  }
-
-  receive(frame) {
-    const waiting = this.waiting;
-    if (!waiting) return;
-    try {
-      if (frame[0] === 1) {
-        throw Error(frame[1] === 2 ? 'Room missing from the Companion’s contacts.'
-          : 'Companion could not send the request. Try again in a few seconds.');
-      }
-      const reply = waiting.accept(frame, waiting.setTimer);
-      if (reply !== undefined) waiting.finish(null, reply);
-    } catch (error) {
-      waiting.finish(error);
-    }
-  }
-
-  exchange(payload, accept, { timeout = 12000, timeoutMessage = 'Companion did not respond.' } = {}) {
-    if (this.closing || this.failure || this.signal?.aborted) {
-      return Promise.reject(this.failure || Error('Companion is disconnected.'));
-    }
-    if (this.waiting) return Promise.reject(Error('Another room request is in progress.'));
-    return new Promise((resolve, reject) => {
-      let timer;
-      const finish = (error, reply) => {
-        if (this.waiting !== waiting) return;
-        this.waiting = null;
-        clearTimeout(timer);
-        if (error) reject(error);
-        else resolve(reply);
-      };
-      const setTimer = (ms, message, remote = false) => {
-        clearTimeout(timer);
-        timer = setTimeout(() => {
-          const error = Error(message);
-          if (remote) finish(error);
-          else this.fail(error);
-        }, ms);
-      };
-      const waiting = { accept, finish, setTimer };
-      this.waiting = waiting;
-      setTimer(timeout, timeoutMessage);
-      this.writer.write(join(Uint8Array.of(60, payload.length & 255, payload.length >>> 8), payload))
-        .catch((error) => this.fail(error));
-    });
-  }
-
-  fail(error) {
-    this.waiting?.finish(error);
-    if (this.closing || this.failure) return;
-    this.failure = error;
-    this.onLost?.(error);
+  exchange(payload, accept, { timeout = 12000 } = {}) {
+    if (this.signal?.aborted) return Promise.reject(new Error('Companion disconnected.'));
+    return this.radio.run(payload, (frame, pending) => accept(frame, (ms, message, remote = false) => {
+      clearTimeout(pending.timer);
+      pending.timer = setTimeout(() => {
+        const error = new Error(message);
+        if (remote) pending.finish(error);
+        else void this.radio.close(error);
+      }, ms);
+    }), timeout);
   }
 
   contacts() {
@@ -257,23 +191,6 @@ export class RoomCompanion {
   }
 
   close() {
-    return this.closing ||= this.release();
-  }
-
-  async release() {
-    this.waiting?.finish(Error('Companion disconnected.'));
-    if (this.reader) {
-      try { await this.reader.cancel(); } catch (_) {}
-      await this.reading;
-      this.reader.releaseLock();
-    }
-    if (this.writer) {
-      this.writer.abort().catch(() => {});
-      this.writer.releaseLock();
-    }
-    if (this.opened) {
-      try { await this.port.close(); } catch (_) {}
-      this.opened = false;
-    }
+    return this.radio.close();
   }
 }

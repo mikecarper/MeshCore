@@ -1,5 +1,5 @@
 import { actions, button, element } from './ui.mjs?v=3';
-import { HoldemGame, NoCard, Op, RoomCompanion, matchLabel, tableList, tableState } from './holdem-room.mjs';
+import { HoldemGame, NoCard, Op, RoomCompanion, matchLabel, tableList, tableState } from './holdem-room.mjs?v=5';
 
 const phases = ['Waiting for players', 'Preflop', 'Flop', 'Turn', 'River', 'Hand complete'];
 const ranks = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
@@ -233,16 +233,9 @@ export function holdem() {
     if (controller) return;
     const attempt = controller = new AbortController();
     await run(async () => {
-      let port;
       try {
-        if (connection.value === 'bluetooth') {
-          const device = await globalThis.LoraOtaBlePort.requestDevice(navigator.bluetooth);
-          port = globalThis.LoraOtaBlePort.create(device, { signal: attempt.signal });
-        } else {
-          port = await navigator.serial.requestPort();
-        }
-        if (attempt.signal.aborted) return;
-        client = new RoomCompanion(port, { signal: attempt.signal, onLost: (error) => {
+        const kind = connection.value === 'bluetooth' ? 'Bluetooth' : 'USB';
+        client = new RoomCompanion(kind, { signal: attempt.signal, onLost: (error) => {
           if (ready && controller === attempt) disconnectCompanion(error.message);
         } });
         await client.open();

@@ -2,8 +2,8 @@ import { button, element, actions } from './ui.mjs?v=3';
 import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?v=3';
 import { artillery, chess, expedition } from './strategy.mjs?v=3';
 import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=3';
-import { mountNetwork } from './network.mjs?v=3';
-import { holdem } from './holdem.mjs';
+import { mountNetwork } from './network.mjs?v=5';
+import { holdem } from './holdem.mjs?v=5';
 
 const holdemGame = {
   id: 'holdem', name: 'Texas Hold’em', players: '2–4 players', group: 'Room games', network: true,

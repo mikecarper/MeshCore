@@ -4,7 +4,7 @@
 
 # Games
 
-<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=4">
+<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=5">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
     <p role="status">Loading Companion controls...</p>
@@ -15,7 +15,14 @@
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=4"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=5"></script>
+
+The two-player browser games use standard Companion direct messages. Connect
+by USB or Bluetooth, add each other as contacts, and choose **Play over
+LoRa**. Compatible Wi-Fi Companions can also connect through their browser
+socket. The Games page uses the radio's message inbox while the LoRa games
+panel is open. **Saved chat** displays and exports any regular messages read
+into this browser during play.
 
 For Texas Hold’em, add the room to your Companion’s contacts, then connect
 by USB or Bluetooth. Use the room’s writer password and

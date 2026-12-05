@@ -816,7 +816,12 @@ Game IDs for this protocol are 1 Artillery, 2 Four in a Row, 3 Dots and Boxes,
   followed by the game frame. Kind 1 contains the channel index followed by
   the region-name length, name, and game frame. `0x0a` means the inbox is empty.
 
-The [browser Games page](games.md) uses private operation 0 events with body
+The two-player [browser games](games.md) wrap this operation 0 format in
+standard private text messages. The envelope is `~MCG2:` followed by unpadded
+base64url. Stock Companions send the text with `0x02`, deliver it through the
+normal `0x0a` inbox, and report radio acknowledgment with `0x82`. The game
+payload uses the following body:
+
 `[game ID][0x47][2][action][payload...]`. Invite (`1`) and accept (`2`) have
 revision zero and no payload. The inviter plays first. A turn (`3`) or a
 leave (`4`) increments the shared match revision. Both sides check the peer

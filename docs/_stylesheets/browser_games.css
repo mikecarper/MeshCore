@@ -72,6 +72,8 @@
 #browser-games button:disabled:not(.cell) { color: var(--game-muted); }
 #browser-games .game-network-play { border-top: 1px solid var(--game-edge); padding-top: .7rem; }
 #browser-games .game-network-play h3 { margin: 0; }
+#browser-games .game-saved-inbox { margin-top: .7rem; }
+#browser-games .game-saved-inbox ul { max-height: 13rem; overflow: auto; overflow-wrap: anywhere; }
 #browser-games .game-grid {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));

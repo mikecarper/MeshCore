@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 if (!globalThis.crypto) globalThis.crypto = require('node:crypto').webcrypto;
-const {CompanionTransport} = require('../docs/_javascript/lora_ota_companion.js');
+const {CompanionTransport, readPreservingInbox, preservedMessages} = require('../docs/_javascript/lora_ota_companion.js');
 const enc = new TextEncoder(), key = 'bb'.repeat(32), source = 'aa'.repeat(32);
 const start = count => Uint8Array.of(2, count & 255, count >> 8, 0, 0), end = Uint8Array.of(4, 1, 0, 0, 0);
 function contact(k, name = 'Node') {
@@ -292,6 +292,35 @@ test('slow inbox reply uses one dequeue and preserves unrelated messages; timeou
   } finally {
     Object.defineProperty(globalThis, 'navigator', {configurable: true, value: savedNavigator});
     if (savedStorage === undefined) delete globalThis.localStorage; else globalThis.localStorage = savedStorage;
+  }
+});
+
+test('a shared inbox reserves space before reading and retains ordinary frames', async () => {
+  const navigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  let stored, writable = true;
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {locks: {
+    request: async (name, options, work) => { assert.equal(options.mode, 'exclusive'); return work(); },
+  }}});
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {
+    getItem: () => stored ?? null,
+    setItem: (_, value) => { if (!writable) throw Error('full'); stored = value; },
+  }});
+  try {
+    const ordinary = Uint8Array.of(8, 0, 255, 0, 1, 0, 0, 0, ...enc.encode('ordinary chat'));
+    await readPreservingInbox(source, async () => {
+      assert.equal(preservedMessages()[0].kind, 'interrupted');
+      return ordinary;
+    }, () => null);
+    const result = await readPreservingInbox(source, async () => Uint8Array.of(7), () => ({id: 7}));
+    assert.deepEqual(result.event, {id: 7});
+    assert.deepEqual(preservedMessages().map(({text}) => text), ['ordinary chat']);
+    writable = false;
+    await assert.rejects(readPreservingInbox(source, async () => assert.fail('read without reserved space'),
+      () => null), /reserve browser storage/);
+  } finally {
+    if (navigator) Object.defineProperty(globalThis, 'navigator', navigator); else delete globalThis.navigator;
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage); else delete globalThis.localStorage;
   }
 });
 

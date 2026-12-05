@@ -1,4 +1,4 @@
-import { GameCompanion } from './companion.mjs';
+import { GameCompanion } from './companion.mjs?v=5';
 import { SharedTurns, SeaBattleTurns, maxTurnBytes } from './turns.mjs';
 import { actions, button, element } from './ui.mjs?v=3';
 
@@ -35,6 +35,59 @@ function parseEvent(data, games) {
 
 const contactName = (contact) => `${contact.name || 'Companion'} (${contact.key.slice(0, 8)})`;
 
+function savedMessagesView(resume) {
+  const panel = element('details', undefined, 'game-saved-inbox');
+  const title = element('summary', 'Saved chat');
+  const status = element('p', '', 'game-score');
+  status.setAttribute('role', 'status');
+  const list = element('ul');
+  let exported = null;
+  const download = button('Export saved messages', () => {
+    try {
+      const snapshot = globalThis.LoraOtaCompanion.preservedSnapshot();
+      if (!snapshot.messages.length) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(snapshot.messages, null, 2)], { type: 'application/json' }));
+      const link = element('a');
+      link.download = 'meshcore-saved-messages.json';
+      link.href = url;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      exported = snapshot;
+      clear.disabled = false;
+      status.textContent = 'Confirm the download before clearing these browser copies.';
+    } catch (error) { status.textContent = error.message; }
+  });
+  const clear = button('Clear exported messages', async () => {
+    if (!exported || !confirm('Clear the saved browser copies after exporting them? The messages cannot be returned to the radio.')) return;
+    try {
+      await globalThis.LoraOtaCompanion.clearPreservedMessages(exported.token,
+        exported.messages.some(({ kind }) => kind === 'interrupted'));
+      exported = null;
+      redraw();
+      resume();
+    } catch (error) { status.textContent = error.message; }
+  }, { disabled: true });
+  function redraw() {
+    try {
+      const messages = globalThis.LoraOtaCompanion.preservedMessages();
+      title.textContent = `Saved chat (${messages.length})`;
+      download.disabled = !messages.length;
+      clear.disabled = !exported;
+      status.textContent = 'Non-game messages read while playing are kept in this browser.';
+      list.replaceChildren(...[...messages].reverse().map((message) => {
+        const sender = message.sender ? `Contact ${message.sender}` : message.kind === 'channel' ? `Channel ${message.channel}` : 'Companion';
+        return element('li', `${sender}: ${message.text}`);
+      }));
+    } catch (error) { status.textContent = error.message; }
+  }
+  panel.append(title, status, actions(download, clear), list);
+  panel.addEventListener('toggle', () => { if (panel.open) redraw(); });
+  redraw();
+  return { panel, redraw };
+}
+
 export function mountNetwork(panel, games) {
   const status = element('p', 'Companion disconnected.', 'game-status');
   status.setAttribute('role', 'status');
@@ -67,7 +120,7 @@ export function mountNetwork(panel, games) {
   play.hidden = true;
   play.setAttribute('aria-label', 'LoRa games');
   const how = element('p', undefined, 'game-score');
-  const banner = element('p', 'Play any of the 13 games in a two-player LoRa match. Each player opens this page and connects a MeshCore Companion with mesh games firmware.', 'game-rules');
+  const banner = element('p', 'Play a two-player LoRa match through a standard MeshCore Companion. Both players open this page and connect their radios.', 'game-rules');
   let link = null, match = null, peerList = [], connection = null, contactLoading = false, playerKey = '';
   let polling = false, timer, opened = false, note = '', inviteFrom = null;
 
@@ -135,7 +188,8 @@ export function mountNetwork(panel, games) {
   });
   openGame.setAttribute('aria-expanded', 'false');
   form.append(transportField, ipField, connect);
-  panel.replaceChildren(element('h2', 'Companion connection'), banner, form, status, how, actions(openGame), play);
+  const saved = savedMessagesView(() => { note = ''; draw(); schedulePoll(0); });
+  panel.replaceChildren(element('h2', 'Companion connection'), banner, form, status, how, actions(openGame), play, saved.panel);
 
   function updateMode() {
     ipField.hidden = selector.value !== 'Wi-Fi';
@@ -164,12 +218,12 @@ export function mountNetwork(panel, games) {
     const current = link;
     polling = true;
     try {
-      // The firmware queues at most four events. Drain that many per cycle.
+      // Bound each pass so draining chat leaves time for local sends.
       for (let i = 0; i < 4 && opened && link === current; i++) {
-        const event = await current.inbox();
-        if (!event) break;
-        const parsed = parseEvent(event.data, games);
-        if (parsed && link === current) receive(event.key, parsed);
+        const { empty, event, saved: message } = await current.inbox((data) => parseEvent(data, games));
+        if (message) saved.redraw();
+        if (empty) break;
+        if (event && link === current) receive(event.key, event.event);
       }
     } catch (error) {
       if (link === current) { note = error.message; draw(); return; }
