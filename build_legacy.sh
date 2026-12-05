@@ -4092,7 +4092,8 @@ apply_esp32_full_size_profile() {
     heltec_wireless_tracker_room_server|heltec_wireless_tracker_room_server_observer_mqtt|\
     heltec_tracker_v1_1_room_server_observer_mqtt|heltec_tracker_v2_room_server|\
     heltec_tracker_v2_room_server_observer_mqtt|\
-    heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt)
+    heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt|\
+    heltec_v4_room_server|heltec_v4_room_server_observer_mqtt)
       # Preserve the complete Room post table and source geometry; compute
       # Merkle proofs from bounded groups instead of caching every leaf.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_BOUNDED_SOURCE_PROOFS=1"

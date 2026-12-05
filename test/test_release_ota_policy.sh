@@ -120,13 +120,15 @@ for target in heltec_tracker_v1_1_repeater_observer_mqtt \
   fi
 done
 
-# These exact Tracker Room Full profiles preserve all 254 neighbours and
+# These exact Full Room profiles preserve all 254 neighbours and
 # source geometry while selecting the bounded source-proof implementation.
 for full in 0 1; do
   ESP32_FULL_BUILD=$full
   for target in heltec_tracker_v1_1_room_server_observer_mqtt \
                 heltec_tracker_v2_room_server \
                 heltec_tracker_v2_room_server_observer_mqtt \
+                heltec_v4_room_server \
+                heltec_v4_room_server_observer_mqtt \
                 heltec_tracker_v2_companion_radio_full_femon; do
     PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
     PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
@@ -159,8 +161,7 @@ for full in 0 1; do
                 Tbeam_SX1262_room_server_observer_mqtt \
                 Tbeam_SX1276_room_server_observer_mqtt \
                 Tbeam_repeater_observer_mqtt \
-                LilyGo_T3S3_room_server_observer_mqtt \
-                Heltec_v4_room_server; do
+                LilyGo_T3S3_room_server_observer_mqtt; do
     PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
     PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
     PLATFORMIO_BUILD_FLAGS=""
