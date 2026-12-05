@@ -8,6 +8,7 @@ edit_uri: !ENV [MKDOCS_EDIT_URI, 'edit/main/docs/']
 
 hooks:
   - scripts/docs_partition_catalog.py
+  - scripts/docs_games_offline.py
 
 # Keep historical URLs for bookmarks while showing only the organized copies.
 not_in_nav: |

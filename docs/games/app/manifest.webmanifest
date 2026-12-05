@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "MeshCore Games",
+  "short_name": "MeshCore Games",
+  "description": "Play games offline on one screen or over LoRa.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f5f7",
+  "theme_color": "#10283a",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

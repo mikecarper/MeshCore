@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10283a">
+  <meta name="description" content="Play MeshCore Games offline on one screen or over LoRa.">
+  <title>MeshCore Games</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="../../_stylesheets/browser_games.css?v=7">
+  <link rel="stylesheet" href="./app.css">
+  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="../../_javascript/browser_games/index.mjs?v=7"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-width app-bar">
+      <h1>MeshCore Games</h1>
+      <p id="offline-status" role="status">Saving games for offline play...</p>
+    </div>
+  </header>
+  <main class="app-width">
+    <section class="install-controls" id="install-controls" aria-label="Install Games">
+      <button id="install-app" type="button" hidden>Install app</button>
+      <details id="install-help">
+        <summary>Add to Home Screen</summary>
+        <p id="install-instructions">Use your browser's install or home-screen option.</p>
+        <p>Open the app from its new icon while online and wait for <strong>Ready for offline play</strong>.</p>
+      </details>
+    </section>
+    <div id="browser-games">
+      <details id="radio-panel">
+        <summary>Connect a Companion for LoRa</summary>
+        <section id="games-connection" aria-label="Companion connection">
+          <p role="status">Loading Companion controls...</p>
+        </section>
+        <p id="iphone-bluetooth" hidden>For Bluetooth on iPhone or iPad, <a id="bluefy-link">open Games in Bluefy</a>.</p>
+      </details>
+      <div id="games-local">
+        <p role="status">Loading games...</p>
+      </div>
+      <noscript>Enable JavaScript to play and save games offline.</noscript>
+    </div>
+  </main>
+</body>
+</html>

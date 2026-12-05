@@ -1,0 +1,72 @@
+const status = document.getElementById('offline-status');
+const install = document.getElementById('install-app');
+const controls = document.getElementById('install-controls');
+const help = document.getElementById('install-help');
+const instructions = document.getElementById('install-instructions');
+const standalone = matchMedia('(display-mode: standalone)');
+const appleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const android = /Android/.test(navigator.userAgent);
+let installPrompt;
+
+function showInstallControls() {
+  controls.hidden = standalone.matches || navigator.standalone === true;
+}
+
+if (appleMobile) {
+  instructions.textContent = 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add. To bookmark it, choose Add to Favorites from Share.';
+  if (!navigator.bluetooth) {
+    document.getElementById('bluefy-link').href = 'bluefy://open?url=' + encodeURIComponent(location.href);
+    document.getElementById('iphone-bluetooth').hidden = false;
+  }
+} else if (android) {
+  instructions.textContent = 'In Chrome, open the menu, then tap Add to Home screen and Install.';
+} else {
+  help.querySelector('summary').textContent = 'Install or bookmark';
+  instructions.textContent = 'Use your browser\'s install command, or bookmark this page.';
+}
+
+showInstallControls();
+standalone.addEventListener('change', showInstallControls);
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  install.hidden = false;
+});
+window.addEventListener('appinstalled', () => { controls.hidden = true; });
+
+install.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  const prompt = installPrompt;
+  installPrompt = null;
+  install.hidden = true;
+  try {
+    await prompt.prompt();
+  } catch {
+    help.open = true;
+  }
+});
+
+async function saveOffline() {
+  if (!('serviceWorker' in navigator)) {
+    status.textContent = 'Offline storage is unavailable in this browser.';
+    return;
+  }
+  const worker = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+  const installing = worker.installing;
+  if (!worker.active && installing) {
+    function checkDownload() {
+      if (installing.state === 'redundant' && !worker.active) {
+        status.textContent = 'Offline download failed. Reload while online to retry.';
+      }
+    }
+    installing.addEventListener('statechange', checkDownload);
+    checkDownload();
+  }
+  await navigator.serviceWorker.ready;
+  status.textContent = 'Ready for offline play';
+}
+
+saveOffline().catch(() => {
+  status.textContent = 'Could not prepare offline play. Reload while online to retry.';
+});

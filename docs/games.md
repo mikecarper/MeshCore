@@ -4,6 +4,10 @@
 
 # Games
 
+[Open the standalone Games app](games/app/index.html) to save all games for offline play and
+add a shortcut to your phone's Home Screen. Open the pinned app once while
+online and wait for **Ready for offline play**.
+
 <link rel="stylesheet" href="../_stylesheets/browser_games.css?v=7">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
