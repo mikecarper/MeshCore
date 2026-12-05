@@ -180,6 +180,13 @@ for full in 0 1; do
       [[ " $PLATFORMIO_BUILD_FLAGS " == *" -D$flag=1 "* ]] && found=1
       [ "$found" = "$expected" ] || fail "$target Full=$full wrong $flag policy"
     done
+    compact_room=0
+    if [ "$full" = 1 ] && [[ "${target,,}" == lilygo_tlora_v2_1_1_6_room_server* ]]; then compact_room=1; fi
+    for flag in ROOM_GAMES_RTC_SLOW_STORAGE MESH_COMPACT_ELEGANT_OTA; do
+      found=0
+      [[ " $PLATFORMIO_BUILD_FLAGS " == *" -D$flag=1 "* ]] && found=1
+      [ "$found" = "$compact_room" ] || fail "$target Full=$full wrong $flag policy"
+    done
   done
 done
 

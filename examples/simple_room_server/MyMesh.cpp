@@ -1,6 +1,8 @@
 #include "MyMesh.h"
 #if ROOM_GAMES_PSRAM_STORAGE
 #include <esp_heap_caps.h>
+#endif
+#if ROOM_GAMES_PSRAM_STORAGE || ROOM_GAMES_RTC_SLOW_STORAGE
 #include <new>
 #endif
 #include <helpers/HardwareCommand.h>
@@ -2823,6 +2825,11 @@ void MyMesh::sendNodeDiscoverReq() {
 #endif
 static_assert(MAX_UNSYNCED_POSTS == 32 && sizeof(PostInfo) == 188,
               "Keep the complete qualified Room post capacity and geometry");
+#if ROOM_GAMES_RTC_SLOW_STORAGE
+static_assert(sizeof(PostInfo) * MAX_UNSYNCED_POSTS + sizeof(mesh::games::RoomGameServer) <= 7600,
+              "Leave RTC SLOW bank space for the SDK and retained board state");
+RTC_SLOW_ATTR mesh::games::RoomGameServer MyMesh::room_games;
+#endif
 #if ROOM_REPLAY_CACHE_RTC_SLOW_STORAGE
 static_assert(sizeof(mesh::LogicalMessageCache<ROOM_MESSAGE_CACHE_SIZE>) <= 1024,
               "Keep the Room replay cache within the retained RAM budget");
@@ -3025,6 +3032,10 @@ bool MyMesh::flashFromManifest(char* reply) {
 void MyMesh::begin(FILESYSTEM *fs) {
 #if ROOM_REPLAY_CACHE_RTC_SLOW_STORAGE
   recent_room_posts.clear();
+#endif
+#if ROOM_GAMES_RTC_SLOW_STORAGE
+  // Do not adopt a retained match or player hand after a restart.
+  new (&room_games) mesh::games::RoomGameServer{};
 #endif
   mesh::Mesh::begin();
   _fs = fs;

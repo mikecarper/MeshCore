@@ -176,6 +176,10 @@ namespace mesh { class RoomJsonWriter; }
     || !defined(MESHCORE_EXPANDED_PARTITION_PROFILE))
 #error "RTC slow Room posts require a qualified Full classic ESP32 recipe"
 #endif
+#if ROOM_GAMES_RTC_SLOW_STORAGE && (!ROOM_POSTS_RTC_SLOW_STORAGE \
+    || !defined(LILYGO_TLORA) || ROOM_GAMES_PSRAM_STORAGE || ROOM_REPLAY_CACHE_RTC_SLOW_STORAGE)
+#error "RTC slow Room games require the qualified Full T-LoRa post bank"
+#endif
 
 struct PostInfo {
   mesh::Identity author;
@@ -245,7 +249,11 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
   mesh::games::RoomGameServer* room_games = nullptr;
   mesh::games::RoomGameServer* roomGameServer() { return room_games; }
 #else
+#if ROOM_GAMES_RTC_SLOW_STORAGE
+  static mesh::games::RoomGameServer room_games;
+#else
   mesh::games::RoomGameServer room_games;
+#endif
   mesh::games::RoomGameServer* roomGameServer() { return &room_games; }
 #endif
   bool handleRoomGamesCommand(const char* command, char* reply);
