@@ -67,7 +67,9 @@ class BrowserOtaAudit(unittest.TestCase):
         self.assertEqual(script.count(anchor), 1)
         script = script.replace(anchor, anchor + """
       const installs=cmds.filter(c=>/^remote ota install(?:$|hash [0-9a-f]{64}$)/.test(c)).length;
-      el('inspect').click();await wait(()=>!el('inspect').disabled);
+      await wait(()=>!el('inspect').disabled);
+      const before=cmds.length;
+      el('inspect').click();await wait(()=>!el('inspect').disabled&&cmds.length>before);
       if(el('workflow-status').dataset.state!=='complete')throw Error(el('workflow-status').textContent);
       await report({installs,after:cmds.filter(c=>/^remote ota install(?:$|hash [0-9a-f]{64}$)/.test(c)).length,blocked:el('update').disabled&&el('install').disabled,notice:el('workflow-status').textContent});return;
       """, 1)
@@ -100,8 +102,9 @@ class BrowserOtaAudit(unittest.TestCase):
         anchor = "el('install').click();await wait(()=>el('status').textContent.includes('Installed and verified:'));"
         self.assertEqual(script.count(anchor), 1)
         script = script.replace(anchor, anchor + """
+      await wait(()=>!el('inspect').disabled);
       const before=cmds.length,workers=workerCount;
-      el('inspect').click();await wait(()=>!el('inspect').disabled);
+      el('inspect').click();await wait(()=>!el('inspect').disabled&&cmds.length>before);
       await report({notice:el('workflow-status').textContent,state:el('workflow-status').dataset.state,
         after:cmds.slice(before),workers,workerCount,blocked:el('update').disabled&&el('install').disabled});return;
       """, 1)
