@@ -3,14 +3,14 @@ import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?
 import { artillery, chess, expedition } from './strategy.mjs?v=3';
 import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=3';
 import { mountNetwork } from './network.mjs?v=5';
-import { holdem } from './holdem.mjs?v=6';
+import { holdem } from './holdem.mjs?v=7';
 import { kingsCorner } from './kings-corner.mjs?v=1';
-import { kingsCornerRoom } from './kings-corner-room.mjs?v=1';
+import { kingsCornerRoom } from './kings-corner-room.mjs?v=2';
 
 const holdemGame = {
   id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', players: '2-4 players', group: 'Card games',
   rules: 'Make the best five-card hand from your two cards and the community cards. Play with virtual chips.',
-  create: async (online) => (await import('./holdem-local.mjs?v=1')).holdemLocal(online),
+  create: async (online) => (await import('./holdem-local.mjs?v=2')).holdemLocal(online),
   room: holdem,
 };
 const games = [

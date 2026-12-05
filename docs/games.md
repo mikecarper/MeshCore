@@ -10,6 +10,8 @@ online and wait for **Ready for offline play**.
 
 For Bluetooth on iPhone or iPad, install Bluefy and open the Games app in it.
 [Get Bluefy from the App Store](https://apps.apple.com/us/app/bluefy-web-ble-browser/id1492822055)
+Save the page as a bookmark in Bluefy for quick access. Safari's Home Screen
+app provides offline games.
 
 <link rel="stylesheet" href="../_stylesheets/browser_games.css?v=7">
 <div id="browser-games">
@@ -25,7 +27,7 @@ For Bluetooth on iPhone or iPad, install Bluefy and open the Games app in it.
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=7"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=8"></script>
 
 The two-player browser games use standard Companion direct messages. Connect
 by USB or Bluetooth, add each other as contacts, and choose **Play over

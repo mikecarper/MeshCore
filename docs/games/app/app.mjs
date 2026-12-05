@@ -14,9 +14,10 @@ function showInstallControls() {
 }
 
 if (appleMobile) {
-  instructions.textContent = 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add. To favorite it, add a bookmark and choose Favorites.';
+  instructions.textContent = navigator.bluetooth
+    ? 'In Bluefy, save this page as a bookmark for quick access. Open Bluefy to use Bluetooth. In Safari, you can add the page to your Home Screen for offline games.'
+    : 'In Safari, tap Share, then Add to Home Screen. Turn on Open as Web App if offered, then tap Add. To favorite it, add a bookmark and choose Favorites. For Bluetooth, open this page in Bluefy.';
   if (!navigator.bluetooth) {
-    document.getElementById('bluefy-link').href = 'bluefy://open?url=' + encodeURIComponent(location.href);
     document.getElementById('iphone-bluetooth').hidden = false;
   }
 } else if (android) {

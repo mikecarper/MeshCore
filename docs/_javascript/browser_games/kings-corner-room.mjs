@@ -1,6 +1,6 @@
 import { actions, button, element } from './ui.mjs?v=3';
 import { NoCard, Op, checkLength, hex } from './holdem-room.mjs?v=6';
-import { roomGame } from './room-game.mjs?v=1';
+import { roomGame } from './room-game.mjs?v=2';
 import { kingsTable } from './kings-corner.mjs?v=1';
 
 const gameId = 21;

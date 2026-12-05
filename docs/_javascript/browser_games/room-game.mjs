@@ -36,12 +36,7 @@ export function roomGame({ gameId, name, slug, parseState, renderTable, waiting 
     const help = element('p', undefined, 'game-score');
     const install = element('a', 'Install Bluefy');
     install.href = 'https://apps.apple.com/us/app/bluefy-web-ble-browser/id1492822055';
-    const open = element('a', `open ${name} in Bluefy`);
-    const link = new URL(location.href);
-    link.searchParams.set('connection', 'bluetooth');
-    link.hash = slug + '-room';
-    open.href = 'bluefy://open?url=' + encodeURIComponent(link.href);
-    help.append(install, ' and ', open, ' to use Bluetooth.');
+    help.append(install, ' and open this page in Bluefy to use Bluetooth.');
     connectPanel.append(help);
   } else if (!canConnect) connectPanel.append(element('p', 'Open this page in Chrome or Edge with USB or Bluetooth support.'));
 
