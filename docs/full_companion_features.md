@@ -246,10 +246,24 @@ application `.bin`. The device reboots when the upload succeeds. Use
 stops WebConfig automatically, and reports the network and URL to use. Use a
 trusted local network or a temporary setup network.
 
+The Mesh Firmware web flasher can fetch and check the image before the phone
+joins the hotspot. Use **Prepare Wi-Fi update**, join `MeshCore-OTA`, then
+send the preloaded image from the browser or open the radio updater and sign
+in with the node admin password. This works with the temporary radio hotspot
+even when the radio has no internet access. Older firmware accepts a manually
+saved application BIN on the same update page.
+
 The 4 MB Full layouts and T-Beam 1W Full use a single application slot and
 require USB; the command reports that limitation. The artifact's
 `.capabilities.json` lists verified `ota_update_methods` when a wireless
 self-update path is usable.
+
+Use USB for a Companion partition-table replacement. The web flasher can save
+a verified full-flash image and settings export before installing a matching
+merged image. It can restore the supported settings after checking the
+running chip's identity. The separate
+[two-stage RF partition migration](esp32_wifi_partition_migration.md) applies
+to qualified receivers with a board- and role-specific bridge package.
 
 nRF52 Full exposes Bluetooth DFU to paired clients. Use the matching
 application DFU `.zip` with a compatible Nordic/Adafruit Legacy DFU client

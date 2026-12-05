@@ -271,6 +271,28 @@ int main() {
   assert(info.outgoing.find("200 OK") != std::string::npos &&
       info.outgoing.find(board.ota_identity.session) != std::string::npos);
   assert(nonce_fills == 1);
+  const std::string origin = "Origin: https://mikecarper.github.io\r\n";
+  const std::string cors = "Access-Control-Allow-Origin: https://mikecarper.github.io\r\n";
+  const std::string proof = route("/ota/browser", origin);
+  assert(proof.find("200 OK") != std::string::npos && proof.find(cors) != std::string::npos);
+  assert(proof.find(board.ota_identity.session) == std::string::npos);
+  SHA256 proof_hash;
+  proof_hash.update(board.ota_identity.session, strlen(board.ota_identity.session));
+  uint8_t proof_bytes[32];
+  proof_hash.finalize(proof_bytes, sizeof(proof_bytes));
+  char expected_proof[65];
+  mesh::wifi::OtaSessionIdentity::hex(expected_proof, proof_bytes, sizeof(proof_bytes));
+  assert(proof.substr(proof.size() - 64) == expected_proof);
+  assert(route("/ota/browser", "").find("403 Forbidden") != std::string::npos);
+  assert(route("/ota/browser", "Origin: https://another.example\r\n").find(cors) == std::string::npos);
+  const auto browserRoute = [&](const std::string& method, const std::string& headers, const std::string& body = "") {
+    WiFiClient client(method + " /ota/browser/update HTTP/1.1\r\nHost: mesh\r\n" + headers + "\r\n" + body);
+    lightweight_ota_server.handleClient(client);
+    return client.outgoing;
+  };
+  assert(browserRoute("OPTIONS", origin + "Access-Control-Request-Method: POST\r\n").find("204 No Content") != std::string::npos);
+  assert(browserRoute("OPTIONS", origin + "Access-Control-Request-Method: GET\r\n").find("403 Forbidden") != std::string::npos);
+  assert(browserRoute("OPTIONS", "Origin: null\r\nAccess-Control-Request-Method: POST\r\n").find(cors) == std::string::npos);
   const std::string bound = goodHeaders(board);
   const size_t session_offset = bound.find(board.ota_identity.session);
   assert(session_offset != std::string::npos);
@@ -307,6 +329,10 @@ int main() {
   WiFiClient unauthorized(request(goodHeaders(board), kFirmware, ""));
   lightweight_ota_server.handleClient(unauthorized);
   assert(unauthorized.outgoing.find("401 Unauthorized") != std::string::npos && Update.begins == 0);
+  assert(browserRoute("POST", origin + goodHeaders(board), kFirmware).find("401 Unauthorized") != std::string::npos);
+  assert(browserRoute("POST", kAuth + goodHeaders(board), kFirmware).find("403 Forbidden") != std::string::npos);
+  assert(browserRoute("POST", origin + kAuth + wrong_session, kFirmware).find("403 Forbidden") != std::string::npos);
+  assert(Update.begins == 0);
   {
     ChangeGuard changing;
     assert(changing.acquired());
@@ -320,6 +346,9 @@ int main() {
   lightweight_ota_server.handleClient(good);
   assert(Update.begins == 1 && Update.writes == 1 && Update.bytes == kFirmware.size() &&
       Update.commits == 1 && reboots == 1 && good.outgoing.find("200 OK") != std::string::npos);
+  resetUpdate();
+  const std::string direct = browserRoute("POST", origin + kAuth + goodHeaders(board), kFirmware);
+  assert(Update.begins == 1 && Update.commits == 1 && reboots == 1 && direct.find(cors) != std::string::npos);
 
   resetUpdate();
   WiFiClient truncated(request(goodHeaders(board), "short"));

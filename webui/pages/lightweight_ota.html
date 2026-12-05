@@ -5,7 +5,9 @@
 <button id="upload" disabled>Upload and reboot</button><pre id="status" role="status"></pre><script>
 (function(){
   var file=document.getElementById('file'),status=document.getElementById('status'),button=document.getElementById('upload');
-  var selected;
+  var selected,received,uploading;
+  var flasherOrigin='https://mikecarper.github.io';
+  var flasher=window.location.hash==='#meshfirmware'?window.opener:null;
   function valid(info){
     return info && info.version===1 && info.protocol==='lightweight' &&
       typeof info.session==='string' && /^[0-9a-f]{32}$/.test(info.session) &&
@@ -29,19 +31,37 @@
     };
     request.send();
   }
+  function sameIdentity(a,b){
+    return a && b && a.session===b.session && a.device===b.device &&
+      a.hardware===b.hardware && a.slot===b.slot && a.chip===b.chip;
+  }
+  if(flasher)window.addEventListener('message',function(event){
+    var data=event.data;
+    if(event.origin!==flasherOrigin || event.source!==flasher || uploading || received ||
+       !data || data.type!=='meshfw.ota.image' || !sameIdentity(selected,data.identity) ||
+       !/^[A-Za-z0-9_.-]{1,240}\.bin$/i.test(data.name) ||
+       !(data.bytes instanceof ArrayBuffer) || !data.bytes.byteLength || data.bytes.byteLength>selected.slot)return;
+    received=data.bytes;
+    file.value='';
+    status.textContent='Received '+data.name+'. Confirm with Upload and reboot.';
+  });
   readIdentity(function(info){
     selected=info;
     status.textContent='Ready for '+info.hardware+' ('+info.slot+' bytes available).';
     button.disabled=false;
+    if(flasher){
+      flasher.postMessage({type:'meshfw.ota.ready',identity:info},flasherOrigin);
+      window.opener=null;
+    }
   });
   button.onclick=function(){
-    if(!selected || !file.files.length){status.textContent='Select a firmware .bin file.';return;}
-    var image=file.files[0];
-    if(!image.size || image.size>selected.slot){status.textContent='The application .bin must fit the available slot.';return;}
+    var image=file.files[0]||received;
+    if(!selected || !image){status.textContent='Select a firmware .bin file.';return;}
+    if(!(image.size||image.byteLength) || (image.size||image.byteLength)>selected.slot){status.textContent='The application .bin must fit the available slot.';return;}
+    uploading=true;
     button.disabled=true;
     readIdentity(function(info){
-      if(info.session!==selected.session || info.device!==selected.device ||
-         info.hardware!==selected.hardware || info.slot!==selected.slot || info.chip!==selected.chip){
+      if(!sameIdentity(info,selected)){
         status.textContent='The device or OTA session changed. Reload the page before uploading.';
         return;
       }
@@ -52,7 +72,7 @@
       upload.upload.onprogress=function(event){
         if(event.lengthComputable)status.textContent='Uploading '+Math.round(event.loaded*100/event.total)+'%';
       };
-      upload.onload=function(){status.textContent=upload.responseText;button.disabled=upload.status<400;};
+      upload.onload=function(){status.textContent=upload.responseText;button.disabled=upload.status<400;uploading=button.disabled;};
       upload.onerror=function(){status.textContent='Connection lost. Reconnect and check the running firmware before retrying.';};
       upload.send(image);
     });

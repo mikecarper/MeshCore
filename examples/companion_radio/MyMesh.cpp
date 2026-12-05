@@ -21,6 +21,12 @@
 #include <helpers/BootSlot.h>
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/esp32/PowerTestControls.h>
+#if defined(ESP_PLATFORM)
+#include <esp_system.h>
+#if __has_include(<esp_mac.h>)
+#include <esp_mac.h>
+#endif
+#endif
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
 #include <helpers/esp32/Esp32RxQuietWindow.h>
@@ -5053,8 +5059,20 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #endif
 
 #if defined(ESP32_PLATFORM) && defined(COMPANION_RADIO_FULL)
+#if defined(ESP_PLATFORM)
+  if (strcmp(command, "get usb.chip.mac") == 0) {
+    uint8_t mac[6];
+    if (esp_efuse_mac_get_default(mac) != ESP_OK) {
+      snprintf(reply, reply_size, "ERR: chip MAC unavailable");
+      return true;
+    }
+    snprintf(reply, reply_size, "chip mac: %02x:%02x:%02x:%02x:%02x:%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    return true;
+  }
+#endif
 #if defined(ESP_PLATFORM) && defined(LIGHTWEIGHT_WIFI_OTA)
-  if (strcmp(command, "get ota.identity") == 0) {
+  if (strcmp(command, "get ota.identity") == 0 || strcmp(command, "get ota.browser") == 0) {
     if (!board.getOTAIdentity(reply, reply_size) && !reply[0])
       snprintf(reply, reply_size, "ERR: bound WiFi OTA identity unavailable");
     return true;

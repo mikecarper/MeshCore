@@ -79,11 +79,19 @@ class LightweightOTAServer {
   ESP32Board* board = nullptr;
   mesh::wifi::OtaSessionIdentity identity;
 
+  static constexpr const char* kFlasherOrigin = "https://mikecarper.github.io";
+  static void sendBrowserOrigin(WiFiClient& client) {
+    client.printf("Access-Control-Allow-Origin: %s\r\nVary: Origin\r\n", kFlasherOrigin);
+  }
+
   static void sendResponse(WiFiClient& client, int code, const char* reason,
-                           const char* content_type, const char* body, size_t length) {
+                           const char* content_type, const char* body, size_t length,
+                           bool browser_upload = false) {
     client.printf("HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %u\r\n"
-                  "Connection: close\r\nCache-Control: no-store\r\n\r\n",
+                  "Connection: close\r\nCache-Control: no-store\r\n",
                   code, reason, content_type, static_cast<unsigned>(length));
+    if (browser_upload) sendBrowserOrigin(client);
+    client.printf("\r\n");
     if (length) client.write(reinterpret_cast<const uint8_t*>(body), length);
   }
 
@@ -111,7 +119,7 @@ class LightweightOTAServer {
   void sendPage(WiFiClient& client) {
     client.printf("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
                   "Content-Encoding: gzip\r\nContent-Length: %u\r\n"
-                  "Connection: close\r\nCache-Control: no-store\r\n\r\n",
+                  "Connection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\r\n",
                   static_cast<unsigned>(MESH_HTML_LIGHTWEIGHT_OTA_LEN));
     client.write(MESH_HTML_LIGHTWEIGHT_OTA, MESH_HTML_LIGHTWEIGHT_OTA_LEN);
   }
@@ -145,29 +153,41 @@ class LightweightOTAServer {
     sendResponse(client, 200, "OK", "application/json", json, strlen(json));
   }
 
-  void sendUpdateError(WiFiClient& client, int code, const char* reason) {
-    char error[96];
-    snprintf(error, sizeof(error), "OTA error: %s", Update.errorString());
-    sendResponse(client, code, reason, "text/plain", error, strlen(error));
+  void sendBrowserProof(WiFiClient& client) {
+    // The browser learns the nonce from the paired radio. Prove the local
+    // endpoint knows it before the browser sends its admin password.
+    SHA256 sha;
+    sha.update(identity.session, strlen(identity.session));
+    uint8_t digest[32];
+    sha.finalize(digest, sizeof(digest));
+    char proof[65];
+    mesh::wifi::OtaSessionIdentity::hex(proof, digest, sizeof(digest));
+    sendResponse(client, 200, "OK", "text/plain", proof, sizeof(proof) - 1, true);
   }
 
-  void receiveUpdate(WiFiClient& client, size_t total, uint32_t auth_generation) {
+  void sendUpdateError(WiFiClient& client, int code, const char* reason, bool browser_upload) {
+    char error[96];
+    snprintf(error, sizeof(error), "OTA error: %s", Update.errorString());
+    sendResponse(client, code, reason, "text/plain", error, strlen(error), browser_upload);
+  }
+
+  void receiveUpdate(WiFiClient& client, size_t total, uint32_t auth_generation, bool browser_upload) {
     mesh::esp32::managementPassword::UploadGuard upload(auth_generation);
     if (!upload.acquired() || !running) {
       static const char busy[] = "password change or OTA upload in progress; retry";
-      sendResponse(client, 409, "Conflict", "text/plain", busy, sizeof(busy) - 1);
+      sendResponse(client, 409, "Conflict", "text/plain", busy, sizeof(busy) - 1, browser_upload);
       return;
     }
     mesh::wifi::OtaStreamValidator<SHA256> validator(identity, total);
     static const char invalid[] = "Invalid firmware image or EndF hardware identity. Select the exact board's application .bin.";
     if (!validator.valid()) {
-      sendResponse(client, 400, "Bad Request", "text/plain", invalid, sizeof(invalid) - 1);
+      sendResponse(client, 400, "Bad Request", "text/plain", invalid, sizeof(invalid) - 1, browser_upload);
       return;
     }
 
     board->setInhibitSleep(true);
     if (!Update.begin(total, U_FLASH)) {
-      sendUpdateError(client, 400, "Bad Request");
+      sendUpdateError(client, 400, "Bad Request", browser_upload);
       return;
     }
 
@@ -189,11 +209,11 @@ class LightweightOTAServer {
       deadline = millis() + 15000;
       if (!validator.update(buf, static_cast<size_t>(received))) {
         Update.abort();
-        sendResponse(client, 400, "Bad Request", "text/plain", invalid, sizeof(invalid) - 1);
+        sendResponse(client, 400, "Bad Request", "text/plain", invalid, sizeof(invalid) - 1, browser_upload);
         return;
       }
       if (Update.write(buf, static_cast<size_t>(received)) != static_cast<size_t>(received)) {
-        sendUpdateError(client, 500, "Internal Server Error");
+        sendUpdateError(client, 500, "Internal Server Error", browser_upload);
         Update.abort();
         return;
       }
@@ -203,22 +223,22 @@ class LightweightOTAServer {
     if (!running || received_total != total) {
       Update.abort();
       static const char incomplete[] = "firmware upload incomplete";
-      sendResponse(client, 408, "Request Timeout", "text/plain", incomplete, sizeof(incomplete) - 1);
+      sendResponse(client, 408, "Request Timeout", "text/plain", incomplete, sizeof(incomplete) - 1, browser_upload);
       return;
     }
     if (client.available() > 0 || !validator.finish()) {
       Update.abort();
-      sendResponse(client, 400, "Bad Request", "text/plain", invalid, sizeof(invalid) - 1);
+      sendResponse(client, 400, "Bad Request", "text/plain", invalid, sizeof(invalid) - 1, browser_upload);
       return;
     }
     if (!Update.end()) {
-      sendUpdateError(client, 500, "Internal Server Error");
+      sendUpdateError(client, 500, "Internal Server Error", browser_upload);
       Update.abort();
       return;
     }
 
     static const char success[] = "OK - firmware installed; rebooting";
-    sendResponse(client, 200, "OK", "text/plain", success, sizeof(success) - 1);
+    sendResponse(client, 200, "OK", "text/plain", success, sizeof(success) - 1, browser_upload);
     delay(500);
     client.stop();
     esp_restart();
@@ -241,10 +261,14 @@ class LightweightOTAServer {
     const bool get_log = requestIs("GET /log ");
     const bool get_info = requestIs("GET /ota/info ");
     const bool post_update = requestIs("POST /update ");
+    const bool browser_proof = LIGHTWEIGHT_OTA_PORT == 8080 && requestIs("GET /ota/browser ");
+    const bool browser_preflight = LIGHTWEIGHT_OTA_PORT == 8080 && requestIs("OPTIONS /ota/browser/update ");
+    const bool browser_upload = LIGHTWEIGHT_OTA_PORT == 8080 && requestIs("POST /ota/browser/update ");
 
     mesh::wifi::OtaRequestHeaders headers;
     char authorization[96] = {};
     bool duplicate_authorization = false, have_authorization = false;
+    bool flasher_origin = false, preflight_post = false;
     do {
       if (!readLine(client, line, sizeof(line), deadline) || (line[0] && !headers.add(line))) {
         sendResponse(client, 400, "Bad Request", "text/plain", malformed, sizeof(malformed) - 1);
@@ -257,10 +281,35 @@ class LightweightOTAServer {
         while (*value == ' ' || *value == '\t') ++value;
         if (strlen(value) >= sizeof(authorization)) duplicate_authorization = true;
         else memcpy(authorization, value, strlen(value) + 1);
+      } else if (strncasecmp(line, "Origin:", 7) == 0) {
+        const char* value = line + 7;
+        flasher_origin = strcmp(value + strspn(value, " \t"), kFlasherOrigin) == 0;
+      } else if (strncasecmp(line, "Access-Control-Request-Method:", 30) == 0) {
+        const char* value = line + 30;
+        preflight_post = strcmp(value + strspn(value, " \t"), "POST") == 0;
       }
     } while (line[0]);
 
     if (!running) return;
+    if (browser_proof || browser_preflight || browser_upload) {
+      if (!flasher_origin || (browser_preflight && !preflight_post)) {
+        static const char forbidden[] = "This endpoint is reserved for the Mesh Firmware flasher.";
+        sendResponse(client, 403, "Forbidden", "text/plain", forbidden, sizeof(forbidden) - 1);
+        return;
+      }
+      if (browser_preflight) {
+        client.printf("HTTP/1.1 204 No Content\r\nConnection: close\r\nCache-Control: no-store\r\n"
+                      "Access-Control-Allow-Methods: POST\r\n"
+                      "Access-Control-Allow-Headers: Authorization, Content-Type, X-MeshCore-OTA-Session\r\n");
+        sendBrowserOrigin(client);
+        client.printf("\r\n");
+        return;
+      }
+      if (browser_proof) {
+        sendBrowserProof(client);
+        return;
+      }
+    }
     uint32_t generation = 0;
     const auto auth = mesh::esp32::managementPassword::authenticateBasic(
         duplicate_authorization ? "invalid" : authorization, millis(), &generation);
@@ -268,10 +317,13 @@ class LightweightOTAServer {
     if (auth != mesh::esp32::managementPassword::AuthResult::Authorized) {
       if (auth == mesh::esp32::managementPassword::AuthResult::Unavailable) {
         static const char unavailable[] = "saved admin password unavailable";
-        sendResponse(client, 503, "Service Unavailable", "text/plain", unavailable, sizeof(unavailable) - 1);
+        sendResponse(client, 503, "Service Unavailable", "text/plain", unavailable, sizeof(unavailable) - 1, browser_upload);
       } else if (auth == mesh::esp32::managementPassword::AuthResult::Throttled) {
         static const char throttled[] = "too many failed logins; wait 30 seconds";
-        sendResponse(client, 429, "Too Many Requests", "text/plain", throttled, sizeof(throttled) - 1);
+        sendResponse(client, 429, "Too Many Requests", "text/plain", throttled, sizeof(throttled) - 1, browser_upload);
+      } else if (browser_upload) {
+        static const char denied[] = "The node admin password was not accepted.";
+        sendResponse(client, 401, "Unauthorized", "text/plain", denied, sizeof(denied) - 1, true);
       } else {
         static const char login_help[] = "Sign in with username admin and this node's admin password.";
         client.printf("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"MeshCore (username: admin)\", charset=\"UTF-8\"\r\n"
@@ -284,14 +336,14 @@ class LightweightOTAServer {
     if (get_page) sendPage(client);
     else if (get_log) sendLog(client);
     else if (get_info) sendInfo(client);
-    else if (post_update) {
+    else if (post_update || browser_upload) {
       const int buffered = client.available();
       if (!headers.allowsUpdate(identity, buffered > 0 ? static_cast<size_t>(buffered) : 0)) {
         static const char rejected[] = "OTA session, upload size or content type did not match. Reload the update page.";
-        sendResponse(client, 403, "Forbidden", "text/plain", rejected, sizeof(rejected) - 1);
+        sendResponse(client, 403, "Forbidden", "text/plain", rejected, sizeof(rejected) - 1, browser_upload);
         return;
       }
-      receiveUpdate(client, headers.content_length, generation);
+      receiveUpdate(client, headers.content_length, generation, browser_upload);
     }
     else {
       static const char missing[] = "not found";
