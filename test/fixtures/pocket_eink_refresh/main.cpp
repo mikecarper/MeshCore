@@ -127,6 +127,16 @@ int main(int argc, char** argv) {
     assert(panel::updates(Call::Full) == 2 && panel::updates(Call::Partial) == 0);
     frame(display, "Flipped clock");
     assert(panel::updates(Call::Partial) == 1);
+  } else if (scenario == "fonts") {
+    display.setTextSize(2);
+    const GFXfont* medium = panel::font;
+    assert(medium->yAdvance == 29);
+    const std::vector<uint8_t> before(medium->bitmap, medium->bitmap + 2186);
+    display.setTextSize(3);
+    assert(panel::font->yAdvance == 42 && panel::font->bitmap == medium->bitmap);
+    assert(std::memcmp(panel::font->bitmap, before.data(), before.size()) != 0);
+    display.setTextSize(2);
+    assert(panel::font == medium && std::memcmp(medium->bitmap, before.data(), before.size()) == 0);
   } else {
     assert(false && "unknown scenario");
   }

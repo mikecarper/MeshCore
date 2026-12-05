@@ -18,8 +18,9 @@ class PocketEinkRefreshTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         compiler = shutil.which(os.environ.get("CXX", "g++"))
-        if compiler is None:
-            raise unittest.SkipTest("host G++ required")
+        c_compiler = shutil.which(os.environ.get("CC", "gcc"))
+        if compiler is None or c_compiler is None:
+            raise unittest.SkipTest("host GCC and G++ required")
         cls.temporary = tempfile.TemporaryDirectory(prefix="pocket-eink-refresh-")
         cls.work = Path(cls.temporary.name)
         # Copy the actual driver so its quoted hardware includes resolve to the
@@ -33,11 +34,15 @@ class PocketEinkRefreshTest(unittest.TestCase):
         if os.name != "nt":
             flags += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                       "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
+        decoder = cls.work / "tinf.o"
+        subprocess.run([c_compiler, "-std=c11", "-DMESHCORE_TINF_IMPLEMENTATION",
+                        "-c", str(ROOT / "src/helpers/ota/tinf/tinflate.c"),
+                        "-o", str(decoder)], check=True, timeout=90)
         command = [compiler, *flags, "-DHELTEC_MESH_POCKET=1", "-DCOMPANION_RADIO_FULL=1",
                    "-DEINK_DISPLAY_MODEL=GxEPD2_213_B74", "-DDISPLAY_ROTATION=3",
                    "-I" + str(cls.work), "-I" + str(FIXTURE), "-I" + str(UI),
                    "-I" + str(ROOT / "src"), str(FIXTURE / "main.cpp"),
-                   str(cls.work / "GxEPDDisplay.cpp"), "-o", str(cls.binary)]
+                   str(cls.work / "GxEPDDisplay.cpp"), str(decoder), "-o", str(cls.binary)]
         result = subprocess.run(command, capture_output=True, text=True, timeout=90)
         if result.returncode:
             cls.temporary.cleanup()
@@ -110,6 +115,9 @@ int main() {
 
     def test_rotation_cleans_the_current_frame_and_keeps_native_dimensions(self):
         self.run_case("rotation")
+
+    def test_medium_and_large_fonts_reload_their_bitmaps_in_the_shared_buffer(self):
+        self.run_case("fonts")
 
 
 if __name__ == "__main__":

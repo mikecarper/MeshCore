@@ -121,7 +121,10 @@ struct Driver {
   bool setRxPowerSaving(bool,uint32_t,uint32_t) { return true; }
 } radio_driver;
 @RETRY_DELAY@
-struct CommonRadioPrefs {static bool isValidBandwidth(float){return true;}};
+struct CommonRadioPrefs {
+  static bool isValidBandwidth(float){return true;}
+  @PROTOCOL_MILLI_UNITS@
+};
 struct MyMesh : mesh::Mesh {
   int8_t rf_rx_disable_pending=-1;uint32_t rf_rx_retry_at=0;
   struct Profiles {
@@ -877,6 +880,9 @@ class CompanionRadioSettingsTransactionTests(unittest.TestCase):
                                       for command in ('CMD_SET_RADIO_PARAMS', 'CMD_SET_RADIO_TX_POWER'))
         replacements = {
             '@CODES@': codes,
+            '@PROTOCOL_MILLI_UNITS@': extract_braced(
+                (ROOT / 'src/helpers/CommonRadioPrefs.h').read_text(encoding='utf-8'),
+                'static uint32_t protocolMilliUnits('),
             '@RESULT_ENUM@': extract_braced(header, 'enum class RadioSettingResult'),
             '@RETRY_DELAY@': extract_braced(text, 'static uint32_t nextRadioApplyRetryDelay('),
             '@METHODS@': methods,

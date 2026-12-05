@@ -4,12 +4,21 @@
 #define GxEPD_BLACK 0
 #define GxEPD_WHITE 1
 
+struct GFXglyph {};
+struct GFXfont {
+  uint8_t* bitmap;
+  GFXglyph* glyph;
+  uint16_t first, last;
+  uint8_t yAdvance;
+};
+
 namespace panel {
 enum class Call { Full, Partial, PowerOff, Clear, WriteWhite, Hibernate,
                   PrepareFull, PreparePartial, Finish };
 inline std::vector<Call> calls;
 inline std::vector<std::string> images;
 inline bool valid_history = false;
+inline const GFXfont* font = nullptr;
 inline unsigned updates(Call kind) {
   unsigned count = 0;
   for (auto call : calls) if (call == kind) ++count;
@@ -45,7 +54,7 @@ public:
   void setPartialWindow(int x, int y, int w, int h) {
     assert(x == 0 && y == 0 && w == width() && h == height());
   }
-  void setFont(const int*) {}
+  void setFont(const GFXfont* font) { panel::font = font; }
   void setTextColor(int) {}
   void setCursor(int, int) {}
   void getTextBounds(const char* text, int, int, int16_t* x, int16_t* y,

@@ -112,7 +112,10 @@ struct Driver {
 } radio_driver;
 @PARSERS@
 struct Clock { uint32_t getMillis() const { return 100; } } clock_source;
-struct CommonRadioPrefs {static bool isValidBandwidth(float){return true;}};
+struct CommonRadioPrefs {
+  static bool isValidBandwidth(float){return true;}
+  @PROTOCOL_MILLI_UNITS@
+};
 struct MyMesh {
   mesh::TempRadioReplyBarrier _primary_radio_reply;
   bool _primary_radio_blocked=false,_primary_radio_reply_admission=false;
@@ -493,6 +496,9 @@ class CompanionPrefsTransactionTests(unittest.TestCase):
             'strncmp(config, "lat ", 4) == 0', 'strncmp(config, "lon ", 4) == 0',
         )
         replacements = {
+            '@PROTOCOL_MILLI_UNITS@': extract_braced(
+                (ROOT / 'src/helpers/CommonRadioPrefs.h').read_text(encoding='utf-8'),
+                'static uint32_t protocolMilliUnits('),
             '@CODES@': '\n'.join(re.findall(r'^#define (?:CMD_SET_\w+|ERR_CODE_\w+)\s+\d+',text,re.M)),
             '@PARSERS@': '\n'.join(extract_braced(text, sig) for sig in (
                 'static bool wcParseBool(', 'static bool wcParseDouble(', 'static bool wcCopyValue(',

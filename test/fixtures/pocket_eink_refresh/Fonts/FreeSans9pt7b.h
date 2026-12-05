@@ -1,2 +1,2 @@
 #pragma once
-inline const int FreeSans9pt7b = 9;
+inline const GFXfont FreeSans9pt7b = {nullptr, nullptr, 0x20, 0x7e, 22};

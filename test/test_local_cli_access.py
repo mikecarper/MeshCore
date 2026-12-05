@@ -172,7 +172,10 @@ struct WebConfigServer {
 };
 const char* FIRMWARE_VERSION="test";
 const char* FIRMWARE_BUILD_DATE="test";
-struct CommonRadioPrefs {static bool isValidBandwidth(float){return true;}};
+struct CommonRadioPrefs {
+  static bool isValidBandwidth(float){return true;}
+  @PROTOCOL_MILLI_UNITS@
+};
 struct MyMesh : CompanionFleetFixture {
   mesh::TempRadioReplyBarrier _primary_radio_reply;
   bool _primary_radio_blocked=false,_primary_radio_reply_admission=false;
@@ -579,6 +582,9 @@ int main() {
         header = (ROOT / "examples/companion_radio/MyMesh.h").read_text()
         preamble = PREAMBLE.replace("@SAVE_PREFERENCE@", extract_braced(
             header, "template <typename T> bool savePreference("))
+        preamble = preamble.replace("@PROTOCOL_MILLI_UNITS@", extract_braced(
+            (ROOT / "src/helpers/CommonRadioPrefs.h").read_text(encoding="utf-8"),
+            "static uint32_t protocolMilliUnits("))
         for export, webconfig, hil in product((0, 1), (False, True), (False, True)):
             with self.subTest(export=export, webconfig=webconfig, hil=hil), tempfile.TemporaryDirectory() as temp:
                 (Path(temp)/"Arduino.h").write_text('#pragma once\n#include <cstddef>\n#include <cstdint>\n',encoding='ascii')
