@@ -115,7 +115,7 @@ class EnvironmentSensorManager:public SensorManager {
 public:
   bool querySensors(uint8_t,CayenneLPP&);
   uint8_t getVoltageSensorChannels(uint8_t*,uint8_t) const;
-  uint8_t queryVoltageSensors(VoltageSensorReading*,uint8_t);
+  uint8_t queryVoltageSensors(VoltageSensorReading*,uint8_t,const uint8_t* = nullptr,uint8_t = 0);
 };
 @ENV_METHODS@
 struct Clock {uint32_t epoch=0;uint32_t getCurrentTime() const {return epoch;}};
@@ -134,7 +134,10 @@ struct CommonCLI {
 class MyMesh {
 public:
   MainBoard board;
-  struct { uint8_t telemetry_access = 0; } _prefs;
+  struct {
+    uint8_t telemetry_access = 0;
+    mesh::VoltageHistoryIntervals voltage_history_intervals;
+  } _prefs;
   CommonCLI _cli{board};
   Clock clock;
   EnvironmentSensorManager sensors;
@@ -191,36 +194,44 @@ int main(int argc,char** argv) {
     room.sampleTelemetryHistory();assert(!Wire.calls);
     assert(room.telemetry_history.voltageSampleCount()==1);
     assert(!room.external_voltage_history.channelHasValue(2));
-    assert(room.external_voltage_history.channelHasValue(14)==bool(ROOM_OPTIONAL_SENSOR_COUNT));
+    assert(!room.external_voltage_history.channelHasValue(14));
     now_ms=100;service();assert(!selection.nativeAllowed());
     for(auto item:Wire.log)assert(item.address==0x40 && (item.reg==0xfe || item.reg==0xff));
     Wire.ina[0xfe]=0x5449;Wire.charger[0x4a]=0;
     now_ms=5100;service();assert(selection.nativeAllowed());
     room.clock.epoch=1800;room.sampleTelemetryHistory();
-    assert(room.external_voltage_history.channelHasValue(2));
+    assert(!room.external_voltage_history.channelHasValue(2));
+    assert(room.external_voltage_history.channelHasValue(14)==bool(ROOM_OPTIONAL_SENSOR_COUNT));
     assert(!room.external_voltage_history.channelHasValue(3));
     Wire.charger[0x4a]=1;room.clock.epoch=3600;room.sampleTelemetryHistory();
-    assert(room.external_voltage_history.channelHasValue(3));
+    assert(room.external_voltage_history.channelHasValue(2));
+    assert(!room.external_voltage_history.channelHasValue(3));
     const auto samples=room.external_voltage_history.sampleCount();
     cli(room,"set solar.board basic");const auto calls=Wire.calls;
     room.clock.epoch=5400;room.sampleTelemetryHistory();assert(Wire.calls==calls);
     assert(room.external_voltage_history.channelHasValue(2));
+    assert(room.external_voltage_history.channelHasValue(3));
     assert(room.external_voltage_history.sampleCount()==samples+1);
     uint8_t source[8]={},snapshot[184];
     const size_t n=room.external_voltage_history.formatBinarySnapshot(source,2,0,snapshot,sizeof(snapshot));
-    assert(n>20 && snapshot[19]==4);
+    assert(n>20 && snapshot[19]==3);
     auto code=[&](unsigned item) {
       uint16_t value=0;for(unsigned bit=0;bit<15;++bit) {
         const unsigned at=item*15+bit;value=(value<<1)|((snapshot[20+at/8]>>(7-at%8))&1);
       }return value;
     };
     assert(code(0)==0 && mesh::ExternalVoltageHistory::decodeMillivolts(code(1))==13200);
-    assert(mesh::ExternalVoltageHistory::decodeMillivolts(code(2))==13200 && code(3)==0);
+    assert(mesh::ExternalVoltageHistory::decodeMillivolts(code(2))==13200);
     cli(room,"set solar.board mppt");Wire.ina[2]=10720;
     room.clock.epoch=7200;room.sampleTelemetryHistory();
     assert(room.external_voltage_history.sampleCount()==samples+2);
     assert(room.external_voltage_history.formatBinarySnapshot(source,2,0,snapshot,sizeof(snapshot))>20);
-    assert(snapshot[19]==5 && mesh::ExternalVoltageHistory::decodeMillivolts(code(4))==13400);
+    assert(snapshot[19]==4 && code(3)==0);
+    Wire.ina[2]=11040;
+    room.clock.epoch=7320;room.sampleTelemetryHistory();
+    room.clock.epoch=9000;room.sampleTelemetryHistory();
+    assert(room.external_voltage_history.formatBinarySnapshot(source,2,0,snapshot,sizeof(snapshot))>20);
+    assert(snapshot[19]==5 && mesh::ExternalVoltageHistory::decodeMillivolts(code(4))==13600);
     assert(room.external_voltage_history.channelHasValue(14)==bool(ROOM_OPTIONAL_SENSOR_COUNT));
     char reply[160]={};assert(room.handleTelemetryHistoryCommand("get telemetry.volt.i2c",reply));
     assert(strstr(reply,"2")!=nullptr);

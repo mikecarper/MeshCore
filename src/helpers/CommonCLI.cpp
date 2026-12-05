@@ -1192,6 +1192,9 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
   _prefs->discovery_responses = mesh::discovery::DEFAULT_RESPONSES;
+#if MESH_ENABLE_TELEMETRY_HISTORY
+  _prefs->voltage_history_intervals = mesh::VoltageHistoryIntervals{};
+#endif
   _prefs->radio2_flood_advert_disabled = 0;
   _prefs->ota_channel = 0;
 #ifdef WITH_RS232_BRIDGE
@@ -1534,6 +1537,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
   memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
   _prefs->discovery_responses = mesh::discovery::DEFAULT_RESPONSES;
+#if MESH_ENABLE_TELEMETRY_HISTORY
+  _prefs->voltage_history_intervals = mesh::VoltageHistoryIntervals{};
+#endif
   _prefs->radio2_flood_advert_disabled = 0;
   _prefs->gps_sync_interval_hours = 0;
   _prefs->ota_channel = 0;
@@ -2254,7 +2260,10 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     size_t next_record;
     _prefs->discovery_responses = mesh::discovery::readPrefs(file, &next_record);
     next_record = mesh::UnscopedFloodLimits::read(file, next_record, _prefs->unscoped_limits);
-    mesh::ReadOnlyPasswordPrefs::read(file, next_record, _prefs->ro_password);
+    next_record = mesh::ReadOnlyPasswordPrefs::read(file, next_record, _prefs->ro_password);
+#if MESH_ENABLE_TELEMETRY_HISTORY
+    _prefs->voltage_history_intervals.read(file, next_record);
+#endif
     // Read the footer independently of optional legacy UART tails/profile.
 #if defined(RAK_4631)
     _prefs->peripherals_shared = mesh::peripherals::readCommonMode(file);
@@ -2443,6 +2452,12 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
   if (mesh::ReadOnlyPasswordPrefs::encode(prefs->ro_password, read_only_password)) {
     WRITE_COMMON_PREFS_BYTES(read_only_password, sizeof(read_only_password));
   }
+#if MESH_ENABLE_TELEMETRY_HISTORY
+  uint8_t voltage_intervals[mesh::VoltageHistoryIntervals::RecordSize];
+  if (prefs->voltage_history_intervals.encode(voltage_intervals)) {
+    WRITE_COMMON_PREFS_BYTES(voltage_intervals, sizeof(voltage_intervals));
+  }
+#endif
 #if defined(RAK_4631)
   uint8_t peripheral_footer[mesh::peripherals::FooterSize];
   mesh::peripherals::encodeFooter(peripheral_footer, prefs->peripherals_shared);
@@ -2715,6 +2730,12 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     if (mesh::ReadOnlyPasswordPrefs::encode(_prefs->ro_password, read_only_password)) {
       file.write(read_only_password, sizeof(read_only_password));
     }
+#if MESH_ENABLE_TELEMETRY_HISTORY
+    uint8_t voltage_intervals[mesh::VoltageHistoryIntervals::RecordSize];
+    if (_prefs->voltage_history_intervals.encode(voltage_intervals)) {
+      file.write(voltage_intervals, sizeof(voltage_intervals));
+    }
+#endif
 #if defined(RAK_4631)
     uint8_t peripheral_footer[mesh::peripherals::FooterSize];
     mesh::peripherals::encodeFooter(peripheral_footer, _prefs->peripherals_shared);
@@ -3821,6 +3842,53 @@ bool CommonCLI::handleUDPBridgeCommand(uint32_t sender_timestamp,
 }
 #endif
 
+#if MESH_ENABLE_TELEMETRY_HISTORY
+bool CommonCLI::handleVoltageHistoryIntervalCommand(const char* command, char* reply) {
+  const bool get = strncmp(command, "get ", 4) == 0;
+  if (!get && strncmp(command, "set ", 4) != 0) return false;
+  static const char key[] = "telemetry.volt.i2c.interval";
+  if (strncmp(command + 4, key, sizeof(key) - 1) != 0) return false;
+  const char* args = command + 4 + sizeof(key) - 1;
+  if (*args && *args != ' ' && *args != '\t') return false;
+
+  using mesh::VoltageHistoryIntervals;
+  char storage[32];
+  const char* fields[2];
+  size_t count;
+  uint32_t channel;
+  uint32_t seconds;
+  if (!mesh::cli::splitWhitespaceFieldsStrict(args, storage, sizeof(storage),
+                                               fields, 2, count)
+      || count != (get ? 1U : 2U)) {
+    mesh::cli::formatError(reply, 157, get ? "use get telemetry.volt.i2c.interval <channel>"
+        : "use set telemetry.volt.i2c.interval <channel> <seconds>");
+  } else if (!mesh::cli::parseUnsignedIntegerStrict(fields[0], channel)
+             || channel < VoltageHistoryIntervals::FirstChannel || channel > UINT8_MAX) {
+    mesh::cli::formatError(reply, 157, "I2C channel must be 2..255");
+  } else if (get) {
+    snprintf(reply, 157, "> %u", (unsigned)_prefs->voltage_history_intervals.seconds((uint8_t)channel));
+  } else if (!mesh::cli::parseUnsignedIntegerStrict(fields[1], seconds)
+             || seconds < VoltageHistoryIntervals::MinSeconds
+             || seconds > VoltageHistoryIntervals::MaxSeconds) {
+    mesh::cli::formatError(reply, 157, "I2C sample interval must be 1..900 seconds");
+  } else {
+    auto& intervals = _prefs->voltage_history_intervals;
+    const auto previous = intervals;
+    if (intervals.seconds((uint8_t)channel) == seconds) {
+      strcpy(reply, "OK");
+    } else if (!intervals.set((uint8_t)channel, (uint16_t)seconds)) {
+      mesh::cli::formatError(reply, 157, "I2C interval overrides full");
+    } else if (!saveCommonPrefs()) {
+      intervals = previous;
+      mesh::cli::formatError(reply, 157, "save unconfirmed; reboot may differ");
+    } else {
+      strcpy(reply, "OK - applies next half-hour");
+    }
+  }
+  return true;
+}
+#endif
+
 void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* reply) {
     PrefsSaveReplyGuard save_reply(_prefs_save_failures, reply);
     mesh::cli::normalizeCommandVerb(command);
@@ -3876,6 +3944,9 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #endif
 #if MESH_ENABLE_BRIDGE_INGRESS
     if (mesh::bridge::handleIngressCommand(command, reply, 157)) return;
+#endif
+#if MESH_ENABLE_TELEMETRY_HISTORY
+    if (handleVoltageHistoryIntervalCommand(command, reply)) return;
 #endif
 #if MESH_ENABLE_HOST_KISS
     if (mesh::hostkiss::handleCommand(command, reply, 157, sender_timestamp == 0)) return;

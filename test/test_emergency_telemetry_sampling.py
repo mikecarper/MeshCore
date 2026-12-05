@@ -12,6 +12,7 @@ from test_replay_reset_integration import extract_braced
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = r'''
 #include <helpers/TelemetryHistory.h>
+#include <helpers/ExternalVoltageHistory.h>
 #include <cassert>
 #include <cstdint>
 #include <cmath>
@@ -44,23 +45,21 @@ struct SensorManager {
   unsigned gpsQueries = 0, voltageQueries = 0;
   LocationProvider location;
   LocationProvider* getLocationProvider() { ++gpsQueries; return &location; }
-  uint8_t queryVoltageSensors(VoltageSensorReading*, uint8_t) { ++voltageQueries; return 0; }
+  uint8_t queryVoltageSensors(VoltageSensorReading* readings, uint8_t,
+                              const uint8_t*, uint8_t) {
+    ++voltageQueries;
+    readings[0] = {2, 12.8f, true};
+    return 1;
+  }
 };
 static SensorManager sensors;
-namespace mesh {
-struct ExternalVoltageHistory {
-  static constexpr uint8_t MAX_CHANNELS = 4;
-  struct Reading { uint8_t channel; float voltage; bool valid; };
-  unsigned records = 0;
-  void record(uint32_t, const Reading*, uint8_t) { ++records; }
-};
-}
 struct MyMesh {
   Clock rtc_clock;
   Clock* getRTCClock() { return &rtc_clock; }
   CLI _cli;
   mesh::TelemetryHistory telemetry_history;
   mesh::ExternalVoltageHistory external_voltage_history;
+  struct { mesh::VoltageHistoryIntervals voltage_history_intervals; } _prefs;
   void sampleTelemetryHistory(bool emergency_only = false);
 };
 '''
@@ -68,6 +67,8 @@ MAIN = r'''
 int main() {
   MyMesh mesh;
   constexpr uint32_t interval = mesh::TelemetryHistory::SAMPLE_INTERVAL_SECONDS;
+  const uint8_t channel = 2;
+  assert(mesh.external_voltage_history.configure(&channel, 1));
   // Start just inside a UTC bucket, as when an emergency period begins.
   mesh.rtc_clock.time -= mesh.rtc_clock.time % interval;
   mesh.rtc_clock.time += 5;
@@ -75,7 +76,7 @@ int main() {
   assert(mesh._cli.board.temperatures == 1 && mesh._cli.board.batteries == 1);
   assert(mesh.telemetry_history.voltageSampleCount() == 1);
   assert(sensors.gpsQueries == 0 && sensors.voltageQueries == 0);
-  assert(mesh.external_voltage_history.records == 0);
+  assert(mesh.external_voltage_history.sampleCount() == 0);
 
   // Ten-second maintenance returns do not generate extra measurements.
   for (int i = 0; i < 100; ++i) {
@@ -89,7 +90,7 @@ int main() {
   assert(mesh._cli.board.temperatures == 2 && mesh._cli.board.batteries == 2);
   assert(mesh.telemetry_history.voltageSampleCount() == 2);
   assert(sensors.gpsQueries == 0 && sensors.voltageQueries == 0);
-  assert(mesh.external_voltage_history.records == 0);
+  assert(mesh.external_voltage_history.sampleCount() == 0);
   const uint8_t source[8] = {};
   uint8_t snapshot[32] = {};
   assert(mesh.telemetry_history.formatTemperatureBinarySnapshot(source, snapshot, sizeof(snapshot)) == 21);
@@ -97,16 +98,22 @@ int main() {
   assert(mesh.telemetry_history.formatVoltageBinarySnapshot(source, snapshot, sizeof(snapshot)) == 21);
   assert(snapshot[19] == 194 && snapshot[20] == 194); // 3.80 V.
 
-  // On returning to normal work the existing per-bucket guard still prevents
-  // duplicate samples. The next bucket restores ordinary sensor queries.
+  // Normal sampling can resume during the half-hour without repeating the
+  // onboard telemetry measurement. I2C reads are limited to one per tick.
   mesh.sampleTelemetryHistory(false);
-  assert(mesh._cli.board.temperatures == 2 && sensors.voltageQueries == 0);
+  mesh.sampleTelemetryHistory(false);
+  assert(mesh._cli.board.temperatures == 2 && sensors.voltageQueries == 1);
+  mesh.rtc_clock.time += mesh::VoltageHistoryIntervals::DefaultSeconds;
+  mesh.sampleTelemetryHistory(false);
+  assert(mesh._cli.board.temperatures == 2 && sensors.voltageQueries == 2);
+  assert(mesh.external_voltage_history.sampleCount() == 0);
   mesh.rtc_clock.time += interval;
   mesh.sampleTelemetryHistory(false);
   assert(mesh._cli.board.temperatures == 3 && mesh._cli.board.batteries == 3);
   assert(mesh.telemetry_history.voltageSampleCount() == 3);
-  assert(sensors.gpsQueries == 1 && sensors.voltageQueries == 1);
-  assert(mesh.external_voltage_history.records == 1);
+  assert(sensors.gpsQueries == 1 && sensors.voltageQueries == 3);
+  assert(mesh.external_voltage_history.sampleCount() == 1);
+  assert(mesh.external_voltage_history.channelHasValue(channel));
 
   // Unsupported/missing board readings remain missing, not invented values.
   mesh.rtc_clock.time += interval;

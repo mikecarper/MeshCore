@@ -237,11 +237,50 @@ static void persistence() {
 #endif
 }
 
+#if MESH_ENABLE_TELEMETRY_HISTORY
+static void voltageIntervals() {
+  CommonCLI cli;
+  strcpy(cli.prefs.ro_password, "reader");
+  char reply[160];
+  auto runInterval = [&](const char* command, const char* expected) {
+    assert(cli.handleVoltageHistoryIntervalCommand(command, reply));
+    if (strcmp(reply, expected) != 0) {
+      fprintf(stderr, "%s produced '%s', expected '%s'\n", command, reply, expected);
+    }
+    assert(strcmp(reply, expected) == 0);
+  };
+  runInterval("get telemetry.volt.i2c.interval 2", "> 120");
+  runInterval("set telemetry.volt.i2c.interval 2 1", "OK - applies next half-hour");
+  runInterval("set telemetry.volt.i2c.interval 3 900", "OK - applies next half-hour");
+  runInterval("set telemetry.volt.i2c.interval 3 901", "Error: I2C sample interval must be 1..900 seconds");
+  runInterval("set telemetry.volt.i2c.interval 2 0", "Error: I2C sample interval must be 1..900 seconds");
+  runInterval("get telemetry.volt.i2c.interval 2", "> 1");
+  runInterval("get telemetry.volt.i2c.interval 3", "> 900");
+  runInterval("get telemetry.volt.i2c.interval 4", "> 120");
+  assert(cli.fs.files["/com_prefs"] == image(cli));
+  CommonCLI restarted;
+  restarted.fs.files = cli.fs.files;
+  restarted.loadPrefsInt(&restarted.fs, "/com_prefs");
+  assert(restarted.prefs.voltage_history_intervals.seconds(2) == 1);
+  assert(restarted.prefs.voltage_history_intervals.seconds(3) == 900);
+  assert(strcmp(restarted.prefs.ro_password, "reader") == 0);
+  cli.fs.fail_write = true;
+  runInterval("set telemetry.volt.i2c.interval 3 60", "Error: save unconfirmed; reboot may differ");
+  runInterval("get telemetry.volt.i2c.interval 3", "> 900");
+  cli.fs.fail_write = false;
+  runInterval("set telemetry.volt.i2c.interval 3 120", "OK - applies next half-hour");
+  runInterval("get telemetry.volt.i2c.interval 3", "> 120");
+}
+#endif
+
 int main() {
   cliChoices();
   invalidCommands();
   failedSaves();
   persistence();
+#if MESH_ENABLE_TELEMETRY_HISTORY
+  voltageIntervals();
+#endif
 }
 '''
 
@@ -336,9 +375,14 @@ class RepeaterDiscoverySettingsTests(unittest.TestCase):
         repeater = (ROOT / 'examples/simple_repeater/MyMesh.cpp').read_text()
         code = production_harness(source, header).split('int main() {', 1)[0]
         code = code.replace('  bool trySavePrefs(', '  bool saveCommonPrefs();\n  bool trySavePrefs(', 1)
+        code = code.replace('  bool trySavePrefs(',
+                            '  bool handleVoltageHistoryIntervalCommand(const char*, char*);\n'
+                            '  bool trySavePrefs(', 1)
         code = ('#include <algorithm>\n#include <helpers/PeripheralModePrefs.h>\n'
                 '#include <helpers/bridges/RS232PowerSettings.h>\n' + code)
         code += extract_braced(source, 'bool CommonCLI::saveCommonPrefs(') + '\n'
+        code += '#if MESH_ENABLE_TELEMETRY_HISTORY\n' + extract_braced(
+            source, 'bool CommonCLI::handleVoltageHistoryIntervalCommand(') + '\n#endif\n'
         code += MAIN.replace('@HANDLER@', extract_braced(
             repeater, 'bool MyMesh::handleDiscoveryResponseCommand('))
         sanitizer_flags = [] if os.name == 'nt' else [

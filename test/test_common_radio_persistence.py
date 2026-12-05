@@ -21,6 +21,8 @@ HARNESS = r'''
 #include <helpers/PrefsSaveRouting.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
+#include <helpers/TelemetryHistoryConfig.h>
+#include <helpers/VoltageHistoryIntervals.h>
 #include <helpers/GpsPowerPolicy.h>
 #include <helpers/radiolib/RXPowerSaving.h>
 #if defined(ESP32_PLATFORM)
@@ -30,7 +32,7 @@ HARNESS = r'''
 #define MIN_LORA_TX_POWER -9
 #define MAX_LORA_TX_POWER 22
 #include <helpers/radiolib/RadioPowerLimits.h>
-struct NodePrefs { @FIELDS@ };
+struct NodePrefs { @FIELDS@ mesh::VoltageHistoryIntervals voltage_history_intervals; };
 struct RadioPrefsAdapter {
   NodePrefs* _parent;
   bool dirty = false;

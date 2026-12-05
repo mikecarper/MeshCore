@@ -37,6 +37,8 @@ class TestFS : public MemoryFS {
 #include <helpers/CLICommandUtils.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
+#include <helpers/TelemetryHistoryConfig.h>
+#include <helpers/VoltageHistoryIntervals.h>
 #include <helpers/RepeaterRadioTiming.h>
 #include <helpers/radiolib/RXPowerSaving.h>
 #include <helpers/GpsPowerPolicy.h>
@@ -78,6 +80,7 @@ bool isUsbDebugLoggingEnabled() { return usb_logging && usb_debug; }
 }
 struct NodePrefs {
   @FIELDS@
+  mesh::VoltageHistoryIntervals voltage_history_intervals;
   bool dirty = false;
   void clearDirty() { dirty = false; }
   void markUnsaved() { dirty = true; }

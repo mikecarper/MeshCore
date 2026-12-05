@@ -250,8 +250,10 @@ inline char* utoa(unsigned value,char* out,int base){
 #include <helpers/bridges/RS232PowerSettings.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
+#include <helpers/TelemetryHistoryConfig.h>
+#include <helpers/VoltageHistoryIntervals.h>
 @CONSTANTS@
-struct NodePrefs { @FIELDS@ };
+struct NodePrefs { @FIELDS@ mesh::VoltageHistoryIntervals voltage_history_intervals; };
 @MARKER@
 struct File {
  std::vector<uint8_t> bytes;size_t cursor=0;bool short_write=false;

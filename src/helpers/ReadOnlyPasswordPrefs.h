@@ -25,15 +25,16 @@ struct ReadOnlyPasswordPrefs {
   }
 
   template <class File>
-  static void read(File& file, size_t offset, Password& password) {
+  static size_t read(File& file, size_t offset, Password& password) {
     memset(password, 0, sizeof(password));
     uint8_t record[RecordSize];
     if (file.size() < offset + RecordSize || !file.seek(offset)
         || file.read(record, RecordSize) != RecordSize || memcmp(record, "ROP\1", 4)
         || discovery::checksum(record, RecordSize - 2) !=
-            uint16_t(record[RecordSize - 2] << 8 | record[RecordSize - 1])) return;
+            uint16_t(record[RecordSize - 2] << 8 | record[RecordSize - 1])) return offset;
     const char* stored = reinterpret_cast<const char*>(record + 4);
     if (memchr(stored, 0, sizeof(password)) && valid(stored)) strcpy(password, stored);
+    return offset + RecordSize;
   }
 };
 

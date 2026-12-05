@@ -124,9 +124,13 @@ public:
     return 0;
   }
   virtual uint8_t queryVoltageSensors(VoltageSensorReading readings[],
-                                      uint8_t capacity) {
+                                      uint8_t capacity,
+                                      const uint8_t requested_channels[] = nullptr,
+                                      uint8_t requested_count = 0) {
     (void)readings;
     (void)capacity;
+    (void)requested_channels;
+    (void)requested_count;
     return 0;
   }
   virtual void loop() { }

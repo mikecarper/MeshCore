@@ -1,5 +1,6 @@
 #pragma once
 
+#include "VoltageHistoryIntervals.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -30,7 +31,7 @@ public:
   static constexpr uint32_t STEP_MILLIVOLTS = 20;
   static constexpr uint32_t MAX_MILLIVOLTS =
       (uint32_t)MAX_CODE * STEP_MILLIVOLTS;
-  static constexpr uint8_t MAX_CHANNELS = 16;
+  static constexpr uint8_t MAX_CHANNELS = VoltageHistoryIntervals::Capacity;
   static constexpr size_t BYTES_PER_CHANNEL =
       (RETENTION_SAMPLES * SAMPLE_BITS + 7U) / 8U;
 
@@ -50,8 +51,9 @@ public:
 
   ExternalVoltageHistory()
       : _samples(NULL), _channel_count(0), _next(0), _count(0),
-        _last_bucket(0), _has_bucket(false) {
+        _last_bucket(0), _has_bucket(false), _last_poll_epoch(0), _has_poll(false) {
     memset(_channels, 0, sizeof(_channels));
+    resetAverage();
   }
 
   ~ExternalVoltageHistory() {
@@ -90,17 +92,13 @@ public:
     const size_t bytes = (size_t)unique_count * BYTES_PER_CHANNEL;
     uint8_t* replacement = static_cast<uint8_t*>(malloc(bytes));
     if (replacement == NULL) return false;
-    memset(replacement, 0, bytes);
 
     free(_samples);
     _samples = replacement;
     _channel_count = unique_count;
     memset(_channels, 0, sizeof(_channels));
     memcpy(_channels, unique, (size_t)unique_count * sizeof(unique[0]));
-    _next = 0;
-    _count = 0;
-    _last_bucket = 0;
-    _has_bucket = false;
+    clear();
     return true;
   }
 
@@ -112,6 +110,8 @@ public:
     _count = 0;
     _last_bucket = 0;
     _has_bucket = false;
+    _has_poll = false;
+    resetAverage();
   }
 
   uint8_t channelCount() const { return _channel_count; }
@@ -166,26 +166,62 @@ public:
               uint8_t reading_count) {
     if (_samples == NULL || _channel_count == 0) return;
     const uint32_t bucket = epoch_seconds / SAMPLE_INTERVAL_SECONDS;
-    if (!_has_bucket) {
-      append(readings, reading_count);
-      _last_bucket = bucket;
-      _has_bucket = true;
-      return;
+    uint16_t codes[MAX_CHANNELS] = {};
+    for (uint8_t channel = 0; channel < _channel_count; channel++) {
+      const Reading* reading = findReading(readings, reading_count, channel);
+      if (reading != NULL) {
+        codes[channel] = encodeVoltage(reading->voltage, reading->valid);
+      }
     }
-    if (bucket == _last_bucket) return;
-    if (bucket < _last_bucket
-        || bucket - _last_bucket > RETENTION_SAMPLES) {
-      clear();
-      append(readings, reading_count);
-      _last_bucket = bucket;
-      _has_bucket = true;
-      return;
+    recordBucket(bucket, codes);
+  }
+
+  template <typename Sensors>
+  void sample(uint32_t epoch_seconds, Sensors& sensors,
+              const VoltageHistoryIntervals& intervals) {
+    if (_channel_count == 0 || (_has_poll && epoch_seconds == _last_poll_epoch)) return;
+    const uint32_t bucket = epoch_seconds / SAMPLE_INTERVAL_SECONDS;
+    const uint32_t previous_bucket = _last_poll_epoch / SAMPLE_INTERVAL_SECONDS;
+    const bool new_window = !_has_poll || bucket != previous_bucket;
+    const bool clock_rewound = _has_poll && epoch_seconds < _last_poll_epoch;
+    if (_has_poll) {
+      if (bucket < previous_bucket) {
+        clear();
+      } else if (bucket > previous_bucket) {
+        finishAverage(previous_bucket);
+        if (bucket - previous_bucket > 1U) recordBucket(bucket - 1U, NULL);
+      } else if (clock_rewound) {
+        // A clock correction within the window can repeat sampling ticks.
+        resetAverage();
+      }
     }
 
-    const uint32_t skipped = bucket - _last_bucket - 1U;
-    for (uint32_t i = 0; i < skipped; i++) append(NULL, 0);
-    append(readings, reading_count);
-    _last_bucket = bucket;
+    const uint32_t offset = epoch_seconds % SAMPLE_INTERVAL_SECONDS;
+    const uint32_t previous_offset = _last_poll_epoch % SAMPLE_INTERVAL_SECONDS;
+    _last_poll_epoch = epoch_seconds;
+    _has_poll = true;
+    uint8_t due[MAX_CHANNELS];
+    uint8_t due_count = 0;
+    for (uint8_t channel = 0; channel < _channel_count; channel++) {
+      if (new_window) _active_intervals[channel] = intervals.seconds(_channels[channel]);
+      const uint16_t interval = _active_intervals[channel];
+      if (new_window || clock_rewound || offset / interval != previous_offset / interval) {
+        due[due_count++] = _channels[channel];
+      }
+    }
+    if (due_count == 0) return;
+
+    typename Sensors::VoltageSensorReading readings[MAX_CHANNELS];
+    const uint8_t count = sensors.queryVoltageSensors(readings, MAX_CHANNELS, due, due_count);
+    for (uint8_t channel = 0; channel < _channel_count; channel++) {
+      const auto* reading = findReading(readings, count, channel);
+      if (reading == NULL || !reading->valid || !isfinite(reading->voltage)
+          || reading->voltage <= 0.0f) continue;
+      const float millivolts = reading->voltage * 1000.0f;
+      _sum_millivolts[channel] += millivolts >= MAX_MILLIVOLTS
+          ? (int32_t)MAX_MILLIVOLTS : (int32_t)(millivolts + 0.5f);
+      _read_counts[channel]++;
+    }
   }
 
   uint8_t binaryChunkCount() const {
@@ -286,6 +322,13 @@ public:
   }
 
 private:
+  static constexpr uint32_t MAX_READS_PER_BUCKET = SAMPLE_INTERVAL_SECONDS;
+  static_assert(MAX_READS_PER_BUCKET <= UINT16_MAX,
+                "Voltage sample count must fit in uint16_t");
+  static_assert((uint64_t)(MAX_MILLIVOLTS + STEP_MILLIVOLTS / 2U)
+                    * MAX_READS_PER_BUCKET <= INT32_MAX,
+                "Voltage sum and rounding must fit in int32_t");
+
   class BitWriter {
     uint8_t* _dest;
     size_t _capacity;
@@ -317,6 +360,53 @@ private:
   uint16_t _count;
   uint32_t _last_bucket;
   bool _has_bucket;
+  uint32_t _last_poll_epoch;
+  bool _has_poll;
+  int32_t _sum_millivolts[MAX_CHANNELS];
+  uint16_t _read_counts[MAX_CHANNELS];
+  uint16_t _active_intervals[MAX_CHANNELS];
+
+  void resetAverage() {
+    memset(_sum_millivolts, 0, sizeof(_sum_millivolts));
+    memset(_read_counts, 0, sizeof(_read_counts));
+  }
+
+  template <typename VoltageReading>
+  const VoltageReading* findReading(const VoltageReading readings[],
+                                    uint8_t count, uint8_t channel) const {
+    if (readings == NULL) return NULL;
+    for (uint8_t i = 0; i < count; i++) {
+      if (readings[i].channel == _channels[channel]) return &readings[i];
+    }
+    return NULL;
+  }
+
+  void finishAverage(uint32_t bucket) {
+    uint16_t codes[MAX_CHANNELS] = {};
+    for (uint8_t channel = 0; channel < _channel_count; channel++) {
+      if (_read_counts[channel] == 0) continue;
+      const int32_t divisor = _read_counts[channel] * (int32_t)STEP_MILLIVOLTS;
+      const int32_t code = (_sum_millivolts[channel] + divisor / 2) / divisor;
+      codes[channel] = code == 0 ? 1 : (uint16_t)code;
+    }
+    recordBucket(bucket, codes);
+    resetAverage();
+  }
+
+  void recordBucket(uint32_t bucket, const uint16_t codes[]) {
+    if (_has_bucket) {
+      if (bucket == _last_bucket) return;
+      if (bucket < _last_bucket || bucket - _last_bucket > RETENTION_SAMPLES) {
+        clear();
+      } else {
+        const uint32_t skipped = bucket - _last_bucket - 1U;
+        for (uint32_t i = 0; i < skipped; i++) append(NULL);
+      }
+    }
+    append(codes);
+    _last_bucket = bucket;
+    _has_bucket = true;
+  }
 
   int findChannel(uint8_t channel) const {
     for (uint8_t i = 0; i < _channel_count; i++) {
@@ -369,19 +459,10 @@ private:
     return codeAt(channel_index, index);
   }
 
-  void append(const Reading readings[], uint8_t reading_count) {
-    if (readings == NULL) reading_count = 0;
+  void append(const uint16_t codes[]) {
     for (uint8_t channel_index = 0;
          channel_index < _channel_count; channel_index++) {
-      uint16_t code = 0;
-      for (uint8_t reading = 0; reading < reading_count; reading++) {
-        if (readings[reading].channel == _channels[channel_index]) {
-          code = encodeVoltage(readings[reading].voltage,
-                               readings[reading].valid);
-          break;
-        }
-      }
-      setCode(channel_index, _next, code);
+      setCode(channel_index, _next, codes == NULL ? 0 : codes[channel_index]);
     }
     _next = (uint16_t)((_next + 1U) % RETENTION_SAMPLES);
     if (_count < RETENTION_SAMPLES) _count++;

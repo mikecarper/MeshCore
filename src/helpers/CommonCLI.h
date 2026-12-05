@@ -15,6 +15,10 @@
 #include <helpers/RepeaterRadioTiming.h>
 #include <helpers/DiscoveryResponsePrefs.h>
 #include <helpers/UnscopedFloodLimits.h>
+#include <helpers/TelemetryHistoryConfig.h>
+#if MESH_ENABLE_TELEMETRY_HISTORY
+#include <helpers/VoltageHistoryIntervals.h>
+#endif
 #include <helpers/RadioProfileCLI.h>
 #include <helpers/RadioPresetConfig.h>
 #if MESH_ENABLE_RADIO_PRESETS
@@ -224,6 +228,9 @@ public:
   // Independent repeater reply gates: bit 0=node, bit 1=anonymous regions.
   // Stored in a checked extension before the platform-specific EOF footer.
   uint8_t discovery_responses = 3;
+#if MESH_ENABLE_TELEMETRY_HISTORY
+  mesh::VoltageHistoryIntervals voltage_history_intervals;
+#endif
   // Zero preserves the default automatic radio2 flood advert. The exact 0xA5
   // marker at legacy padding byte 79 disables it.
   uint8_t radio2_flood_advert_disabled = 0;
@@ -1118,6 +1125,9 @@ class CommonCLI {
 
   void handleRegionCmd(char* command, char* reply);
   void handleUnscopedFloodLimit(const char* config, bool set, char* reply);
+#if MESH_ENABLE_TELEMETRY_HISTORY
+  bool handleVoltageHistoryIntervalCommand(const char* command, char* reply);
+#endif
   void handleGetCmd(uint32_t sender_timestamp, char* command, char* reply);
   void handleSetCmd(uint32_t sender_timestamp, char* command, char* reply);
 #if ENV_INCLUDE_GPS == 1

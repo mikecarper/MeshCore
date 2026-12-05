@@ -324,6 +324,7 @@ class SolarXiaoTelemetryIntegrationTests(unittest.TestCase):
         harness = r'''#include <cassert>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
 using std::isfinite;
 #define TELEM_CHANNEL_SELF 1
 #define TELEM_PERM_ENVIRONMENT 4
@@ -352,7 +353,7 @@ class EnvironmentSensorManager:public SensorManager {
 public:
  bool querySensors(uint8_t,CayenneLPP&);
  uint8_t getVoltageSensorChannels(uint8_t*,uint8_t) const;
- uint8_t queryVoltageSensors(VoltageSensorReading*,uint8_t);
+ uint8_t queryVoltageSensors(VoltageSensorReading*,uint8_t,const uint8_t* = nullptr,uint8_t = 0);
 };
 @METHODS@
 int main() {
@@ -373,6 +374,10 @@ int main() {
   }
   assert(ch[n]==255 && r[n].channel==255);
  }
+ const uint8_t channel=MESH_SOLARXIAO_POWER?5:2;
+ SensorManager::VoltageSensorReading selected;
+ assert(env.queryVoltageSensors(&selected,1,&channel,1)==1);
+ assert(selected.channel==channel);
 }
 '''.replace("@METHODS@", methods)
         with tempfile.TemporaryDirectory(prefix="solarxiao-telemetry-test-") as temp:

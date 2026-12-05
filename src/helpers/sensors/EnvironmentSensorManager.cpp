@@ -9,6 +9,7 @@
 #endif
 
 #include <Wire.h>
+#include <string.h>
 
 #if ENV_HAS_SECONDARY_I2C
 #define TELEM_WIRE &Wire1  // Use Wire1 as the I2C bus for Environment Sensors
@@ -1207,17 +1208,34 @@ uint8_t EnvironmentSensorManager::getVoltageSensorChannels(
 }
 
 uint8_t EnvironmentSensorManager::queryVoltageSensors(
-    VoltageSensorReading readings[], uint8_t capacity) {
+    VoltageSensorReading readings[], uint8_t capacity,
+    const uint8_t requested_channels[], uint8_t requested_count) {
 #if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
   if (!_wisblock_power.railEnabled()) return 0;
 #endif
   uint8_t count = 0;
   uint8_t first_channel = TELEM_CHANNEL_SELF + 1;
+  const auto requested = [&](uint8_t channel) {
+    return requested_channels == nullptr
+        || memchr(requested_channels, channel, requested_count) != nullptr;
+  };
 #if defined(MESH_SOLARXIAO_POWER) && MESH_SOLARXIAO_POWER
-  count = mesh::solar::queryVoltages(readings, capacity);
   first_channel = mesh::solar::FIRST_OPTIONAL_CHANNEL;
+  bool native_requested = requested_channels == nullptr;
+  for (uint8_t i = 0; requested_channels != nullptr && i < requested_count; i++) {
+    native_requested |= requested_channels[i] < first_channel;
+  }
+  if (native_requested && capacity != 0) {
+    VoltageSensorReading native_readings[4];
+    const uint8_t native_count = mesh::solar::queryVoltages(native_readings, 4);
+    for (uint8_t i = 0; i < native_count && count < capacity; i++) {
+      if (requested(native_readings[i].channel)) readings[count++] = native_readings[i];
+    }
+  }
 #endif
   for (int i = 0; i < _active_sensor_count && count < capacity; i++) {
+    const uint8_t channel = (uint8_t)(first_channel + i);
+    if (!requested(channel)) continue;
     const ActiveSensor& sensor = _active_sensors[i];
 #if MESH_SENSOR_DESCRIPTOR_INDEX
     const auto query_voltage = SENSOR_TABLE[sensor.descriptor_index].query_voltage;
@@ -1226,7 +1244,7 @@ uint8_t EnvironmentSensorManager::queryVoltageSensors(
     if (sensor.query_voltage == NULL) continue;
 #endif
     VoltageSensorReading& reading = readings[count++];
-    reading.channel = (uint8_t)(first_channel + i);
+    reading.channel = channel;
     reading.voltage = 0.0f;
 #if MESH_SENSOR_DESCRIPTOR_INDEX
     reading.valid = query_voltage(sensor.sub_channel,

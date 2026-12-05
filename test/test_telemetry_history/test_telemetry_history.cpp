@@ -514,6 +514,100 @@ TEST(ExternalVoltageHistory, QuantizesFullLppRangeAtTwentyMillivolts) {
             ExternalVoltageHistory::decodeMillivolts(32767));
 }
 
+namespace {
+
+struct VoltageSensors {
+  using VoltageSensorReading = mesh::ExternalVoltageHistory::Reading;
+  float varying = 13.0f;
+  bool valid = true;
+  unsigned queries[5] = {};
+
+  uint8_t queryVoltageSensors(VoltageSensorReading* readings, uint8_t capacity,
+                              const uint8_t* requested, uint8_t count) {
+    EXPECT_LE(count, capacity);
+    for (uint8_t i = 0; i < count; i++) {
+      const auto channel = requested[i];
+      EXPECT_LT(channel, 5);
+      queries[channel]++;
+      readings[i] = {channel, channel == 3 ? 655.34f : varying, valid};
+    }
+    return count;
+  }
+};
+
+uint32_t storedMillivolts(const mesh::ExternalVoltageHistory& history,
+                          uint8_t channel, unsigned index) {
+  using mesh::ExternalVoltageHistory;
+  const uint8_t source[ExternalVoltageHistory::BINARY_SOURCE_ID_SIZE] = {};
+  uint8_t payload[ExternalVoltageHistory::BINARY_PAYLOAD_SIZE];
+  const size_t size = history.formatBinarySnapshot(source, channel, 0, payload, sizeof(payload));
+  EXPECT_GT(size, ExternalVoltageHistory::BINARY_HEADER_SIZE);
+  if (size <= ExternalVoltageHistory::BINARY_HEADER_SIZE || index >= payload[19]) return UINT32_MAX;
+  size_t offset = index * ExternalVoltageHistory::SAMPLE_BITS;
+  return ExternalVoltageHistory::decodeMillivolts(readBits(
+      payload + ExternalVoltageHistory::BINARY_HEADER_SIZE, offset, ExternalVoltageHistory::SAMPLE_BITS));
+}
+
+} // namespace
+
+TEST(ExternalVoltageHistory, AveragesIndependentCadencesAndFullScaleAtOneHertz) {
+  using mesh::ExternalVoltageHistory;
+  constexpr uint32_t start = 1800000000U;
+  constexpr uint32_t window = ExternalVoltageHistory::SAMPLE_INTERVAL_SECONDS;
+  const uint8_t channels[] = {2, 3, 4};
+  mesh::VoltageHistoryIntervals intervals;
+  ASSERT_TRUE(intervals.set(3, 1));
+  ASSERT_TRUE(intervals.set(4, 900));
+  ExternalVoltageHistory history;
+  ASSERT_TRUE(history.configure(channels, sizeof(channels)));
+  VoltageSensors sensors;
+
+  for (uint32_t second = 0; second < window; second++) {
+    sensors.varying = second < 1200 ? 13.0f : 12.4f;
+    history.sample(start + second, sensors, intervals);
+    history.sample(start + second, sensors, intervals);
+  }
+  EXPECT_EQ(15U, sensors.queries[2]);
+  EXPECT_EQ(1800U, sensors.queries[3]);
+  EXPECT_EQ(2U, sensors.queries[4]);
+  EXPECT_EQ(0, history.sampleCount());
+  history.sample(start + window, sensors, intervals);
+  EXPECT_EQ(1, history.sampleCount());
+  EXPECT_EQ(12800U, storedMillivolts(history, 2, 0));
+  EXPECT_EQ(655340U, storedMillivolts(history, 3, 0));
+}
+
+TEST(ExternalVoltageHistory, KeepsMissedWindowsAndAppliesChangesAtBoundary) {
+  using mesh::ExternalVoltageHistory;
+  constexpr uint32_t start = 1800000000U;
+  constexpr uint32_t window = ExternalVoltageHistory::SAMPLE_INTERVAL_SECONDS;
+  const uint8_t channel = 2;
+  mesh::VoltageHistoryIntervals intervals;
+  ExternalVoltageHistory history;
+  ASSERT_TRUE(history.configure(&channel, 1));
+  VoltageSensors sensors;
+  history.sample(start, sensors, intervals);
+  ASSERT_TRUE(intervals.set(channel, 1));
+  history.sample(start + 1, sensors, intervals);
+  EXPECT_EQ(1U, sensors.queries[channel]);
+  sensors.valid = false;
+  history.sample(start + 120, sensors, intervals);
+  sensors.valid = true;
+  sensors.varying = 12.4f;
+  history.sample(start + 240, sensors, intervals);
+  sensors.valid = false;
+  history.sample(start + window, sensors, intervals);
+  history.sample(start + window + 1, sensors, intervals);
+  EXPECT_EQ(5U, sensors.queries[channel]);
+
+  // Entire second window was invalid, and the third was skipped.
+  history.sample(start + 3U * window, sensors, intervals);
+  EXPECT_EQ(3, history.sampleCount());
+  EXPECT_EQ(12700U, storedMillivolts(history, channel, 0));
+  EXPECT_EQ(0U, storedMillivolts(history, channel, 1));
+  EXPECT_EQ(0U, storedMillivolts(history, channel, 2));
+}
+
 TEST(ExternalVoltageHistory, OmitsChannelsWhoseHistoryIsEntirelyZero) {
   using mesh::ExternalVoltageHistory;
   ExternalVoltageHistory history;

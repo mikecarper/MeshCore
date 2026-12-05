@@ -939,6 +939,8 @@ Room servers provide local history and its CLI reads, without batch transmission
 get telemetry.temp [page]
 get telemetry.volt [page]
 get telemetry.volt.i2c [channel [page]]
+get telemetry.volt.i2c.interval <channel>
+set telemetry.volt.i2c.interval <channel> <seconds>
 get telemetry.gps [page]
 get telemetry.noise [page]
 get telemetry.noise2 [page]
@@ -971,14 +973,22 @@ set data.tx region <auto|default|none|name>
   for the main profile and `telemetry.noise2` for radio2.
 - `channel`: Cayenne LPP channel assigned to an external voltage monitor.
   `get telemetry.volt.i2c` lists channels that have at least one non-zero
-  sample. Supplying a channel returns 48 points (24 hours) per page; pages
-  `1`-`4` cover all four days. A detected input whose complete retained history
-  is zero is treated as disconnected and is omitted until it reports a
-  non-zero voltage. An INA3221 contributes three consecutive entries, in
-  hardware-input order. If it is the only detected external sensor these are
-  normally LPP channels `2`, `3`, and `4`; always use the no-argument command
-  as the authoritative list because earlier detected sensors shift the LPP
-  numbers.
+  value. Each completed UTC half-hour averages the valid readings. A half-hour
+  with no valid readings is marked missing. Supplying a channel returns 48 points
+  (24 hours) per page, and pages `1`-`4` cover all four days. A detected input
+  whose complete retained history is zero is treated as disconnected and is
+  omitted until it reports a non-zero voltage. An INA3221 contributes three
+  consecutive entries in hardware-input order. If it is the only detected
+  external sensor these are normally LPP channels `2`, `3`, and `4`. Use the
+  no-argument command for the channel list because earlier detected sensors
+  shift the LPP numbers.
+- `telemetry.volt.i2c.interval`: Repeater and room firmware with I2C voltage
+  history can set each voltage channel to `1`-`900` seconds between readings.
+  The default is `120` seconds, or up to 15 readings per
+  half-hour. The fastest setting gives up to 1,800 readings. Settings persist
+  across reboots and take effect when the next half-hour starts. Setting a
+  channel to `120` restores its default. This setting takes the LPP channel
+  ID, such as `set telemetry.volt.i2c.interval 2 10`.
 - `get telemetry.minmax`: Return temperature and battery voltage together in
   one reply. Each contains the same seven-day min/max and neighboring samples
   described below.

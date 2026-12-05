@@ -115,7 +115,9 @@ public:
   uint8_t getVoltageSensorChannels(uint8_t channels[],
                                    uint8_t capacity) const override;
   uint8_t queryVoltageSensors(VoltageSensorReading readings[],
-                              uint8_t capacity) override;
+                              uint8_t capacity,
+                              const uint8_t requested_channels[] = nullptr,
+                              uint8_t requested_count = 0) override;
   #if ENV_INCLUDE_GPS || defined(ENV_INCLUDE_BME680_BSEC)
   void loop() override;
   #endif

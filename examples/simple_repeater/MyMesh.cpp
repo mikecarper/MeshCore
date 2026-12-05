@@ -14425,6 +14425,8 @@ void MyMesh::sampleNoiseFloorHistory() {
 
 void MyMesh::sampleTelemetryHistory(bool emergency_only) {
   const uint32_t now = rtc_clock.getCurrentTime();
+  // Leave the external I2C sensors alone during a low-battery wake.
+  if (!emergency_only) external_voltage_history.sample(now, sensors, _prefs.voltage_history_intervals);
   if (!telemetry_history.sampleDue(now)) return;
 
   int32_t latitude_e7 = 0;
@@ -14456,23 +14458,6 @@ void MyMesh::sampleTelemetryHistory(bool emergency_only) {
   telemetry_history.record(now, temperature_c, temperature_valid,
                            _cli.getBoard()->getBattMilliVolts(),
                            latitude_e7, longitude_e7, gps_valid);
-
-  // Do not start external I2C sensors during a low-battery wake. Their
-  // unsampled buckets remain missing in the separate voltage history.
-  if (emergency_only) return;
-
-  SensorManager::VoltageSensorReading sensor_readings[
-      mesh::ExternalVoltageHistory::MAX_CHANNELS];
-  const uint8_t reading_count = sensors.queryVoltageSensors(
-      sensor_readings, mesh::ExternalVoltageHistory::MAX_CHANNELS);
-  mesh::ExternalVoltageHistory::Reading history_readings[
-      mesh::ExternalVoltageHistory::MAX_CHANNELS];
-  for (uint8_t i = 0; i < reading_count; i++) {
-    history_readings[i].channel = sensor_readings[i].channel;
-    history_readings[i].voltage = sensor_readings[i].voltage;
-    history_readings[i].valid = sensor_readings[i].valid;
-  }
-  external_voltage_history.record(now, history_readings, reading_count);
 }
 #endif
 
