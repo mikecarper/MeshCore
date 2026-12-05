@@ -53,6 +53,7 @@ def full_command_keys(text):
 
 
 COMMON_QUERY_EXCEPTIONS = {
+    'radio.chip': 'Detected LoRa transceiver identity',
     'agc.status': 'Passive warm-maintenance counters for set agc',
     'agc.timing': 'Passive warm transition-to-checked-RX command timing',
     'agc.recovery': 'Passive ordinary rearm timing and retained warm errors',
@@ -304,6 +305,7 @@ namespace mesh { struct Utils {
         sets |= {k for verb, k in re.findall(r'"(get|set) ([\w.]+) ?"', shared) if verb == 'set'}
         self.assertEqual(gets - sets, {
             'bootloader.ver',                        # Installed bootloader identity
+            'usb.chip.mac',                          # Factory chip identity for USB updates
             'usb.raw.max',                           # Read-only local USB receive capacity
             'contact.cache', 'contact.cache.timing',  # Contact-storage diagnostics
             'display.wifi',                          # Connection/display status
@@ -316,11 +318,12 @@ namespace mesh { struct Utils {
             'mqtt', 'mqtt.running',                  # MQTT connection status
             'ota.direct',                            # Direct USB OTA session diagnostics
             'ota.direct.capabilities',               # Read-only direct OTA guard capabilities
-            'ota.identity',                          # Prepared WiFi OTA session identity
+            'ota.browser', 'ota.identity',           # Prepared WiFi OTA session identity
             'password', 'prv.key',                   # Local secret/identity reads
             'public.key',                            # Read-only public identity
             'pwrmgt.bootreason', 'role',             # Boot/build facts
             'radio.apply',                           # Pending/applied radio diagnostics
+            'radio.chip',                            # Detected LoRa transceiver identity
             'radio.preamble',                        # Written through the fifth set radio field
             'radio.rxps.config',                     # Detail view of radio.rxps
             'tx.status',                             # HIL-only applied-power verification

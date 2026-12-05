@@ -4730,6 +4730,12 @@ apply_companion_radio_full_profile() {
         record_build_reduction "display.framebuffer uses 256-color RGB332 storage; 160x80 geometry and all screen controls retained"
         ;;
     esac
+    case "$env_name" in
+      Heltec_t096_companion_radio_full_fem*|MeshTracker_X1_companion_radio_full)
+        # Use the smaller index while retaining every OTA target name.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
+        ;;
+    esac
     record_build_reduction \
       "nRF52 Full: 256 offline frames normally; 128 while mOTA borrows queue storage"
 
