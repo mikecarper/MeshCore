@@ -4,6 +4,7 @@
 #include <string>
 
 #include <helpers/CLICommandUtils.h>
+#include <helpers/CommonRadioPrefs.h>
 #include <helpers/ContactListOrder.h>
 #include <helpers/TerminalCommandTracker.h>
 #include <helpers/TerminalDisplayFilter.h>
@@ -639,6 +640,19 @@ TEST(CLICommandUtils, ParsesRadioTuplesWithoutFloatScanf) {
   EXPECT_EQ(5, spreading_factor);
   EXPECT_EQ(5, coding_rate);
   EXPECT_EQ(120u, timeout_minutes);
+}
+
+TEST(CLICommandUtils, PreservesRadioProtocolValuesOnReadback) {
+  float frequency = 0.0f;
+  float bandwidth = 0.0f;
+  uint8_t spreading_factor = 0;
+  uint8_t coding_rate = 0;
+
+  ASSERT_TRUE(mesh::cli::parseRadioTupleStrict(
+      "911.150,62.5,8,5", frequency, bandwidth, spreading_factor, coding_rate));
+  EXPECT_EQ(911150u, CommonRadioPrefs::protocolMilliUnits(frequency));
+  EXPECT_EQ(62500u, CommonRadioPrefs::protocolMilliUnits(bandwidth));
+  EXPECT_EQ(256003u, CommonRadioPrefs::protocolMilliUnits(256003u / 1000.0f));
 }
 
 TEST(CLICommandUtils, RejectsMalformedRadioTuples) {

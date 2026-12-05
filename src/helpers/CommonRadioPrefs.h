@@ -67,6 +67,11 @@ public:
   void formatRxPowerSavingStatus(char* reply, size_t reply_size) const;
 
   static bool isValidBandwidth(float bandwidth);
+  static uint32_t protocolMilliUnits(float value) {
+    // Settings arrive as whole protocol units. Float storage and CLI parsing
+    // can put a value slightly below that integer when it is read back.
+    return static_cast<uint32_t>(value * 1000.0f + 0.5f);
+  }
   bool handleCommand(const char* command, uint32_t sender_timestamp, char* reply,
                      bool allow_primary_set = true);
 

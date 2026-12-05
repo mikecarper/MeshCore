@@ -4243,7 +4243,7 @@ MyMesh::RadioSettingResult MyMesh::applyAndSaveRadioParams(
   const bool check_repeat_range = repeat && (!_prefs.client_repeat || (remote && freq != _prefs.freq));
   if (!(freq >= 150.0f && freq <= 2500.0f) || !CommonRadioPrefs::isValidBandwidth(bw)
       || !_radio_profiles.acceptsPrimary(freq, bw, sf, cr, preamble)
-      || (check_repeat_range && !isValidClientRepeatFreq(uint32_t(freq * 1000.0f))))
+      || (check_repeat_range && !isValidClientRepeatFreq(CommonRadioPrefs::protocolMilliUnits(freq))))
     return RadioSettingResult::RadioRejected;
   uint32_t rx_us = _prefs.rx_ps_rx_us, sleep_us = _prefs.rx_ps_sleep_us;
   if (_prefs.rx_ps_level
@@ -7785,10 +7785,10 @@ void MyMesh::handleCmdFrame(size_t len) {
                      (_prefs.telemetry_mode_base); // v5+
     out_frame[i++] = _prefs.manual_add_contacts;
 
-    uint32_t freq = _prefs.freq * 1000;
+    const uint32_t freq = CommonRadioPrefs::protocolMilliUnits(_prefs.freq);
     memcpy(&out_frame[i], &freq, 4);
     i += 4;
-    uint32_t bw = _prefs.bw * 1000;
+    const uint32_t bw = CommonRadioPrefs::protocolMilliUnits(_prefs.bw);
     memcpy(&out_frame[i], &bw, 4);
     i += 4;
     out_frame[i++] = _prefs.sf;
@@ -9364,7 +9364,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     out_frame[i++] = RESP_ALLOWED_REPEAT_FREQ;
     // Use the same kHz value as CMD_APP_START so apps recognize a custom
     // channel on reconnect. Stock ranges already cover their own channels.
-    const uint32_t active_khz = uint32_t(_prefs.freq * 1000.0f);
+    const uint32_t active_khz = CommonRadioPrefs::protocolMilliUnits(_prefs.freq);
     if (_prefs.client_repeat && !isValidClientRepeatFreq(active_khz)) {
       memcpy(&out_frame[i], &active_khz, 4); i += 4;
       memcpy(&out_frame[i], &active_khz, 4); i += 4;
@@ -12479,7 +12479,7 @@ bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_
     if (!enabled && strcmp(repeat_value, "off") != 0) {
       repeat_reply = "Error: use on|off";
     } else if (enabled && !_prefs.client_repeat
-               && !isValidClientRepeatFreq(uint32_t(_prefs.freq * 1000.0f))) {
+               && !isValidClientRepeatFreq(CommonRadioPrefs::protocolMilliUnits(_prefs.freq))) {
       repeat_reply = MESH_CLI_REPLY_TEXT("Error: enable Repeat Mode on a starting frequency", "Error: radio rejected");
     } else if (enabled != (_prefs.client_repeat != 0)
                && !savePreference(_prefs.client_repeat, uint8_t(enabled))) {
