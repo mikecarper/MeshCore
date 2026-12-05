@@ -278,6 +278,8 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("secret-for-test", self.path.read_text())
 
     async def test_bootloader_then_application_reopens_target_window(self):
+        # Both successful reboots must allow for host scheduling and journal I/O.
+        self.session.reboot_timeout = 5
         before = await self.session.inspect()
         boot = wizard.Package(boot_blob(storage=14, version=BOOT_NEW), signer=TEST_SIGNER)
         after_boot = await self.session.install(boot, before)
