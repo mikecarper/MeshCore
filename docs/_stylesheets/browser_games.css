@@ -35,11 +35,28 @@
 #browser-games .game-shelf + .game-shelf { margin-top: 1rem; }
 #browser-games .game-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.2rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.2rem), 1fr));
   gap: .35rem;
 }
-#browser-games .game-tile { justify-content: flex-start; text-align: left; padding: .5rem; }
+#browser-games .game-tile {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  text-align: left;
+  overflow: hidden;
+  padding: 0;
+}
+#browser-games .game-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  object-fit: cover;
+  background: var(--md-default-bg-color);
+  border-bottom: 1px solid var(--game-edge);
+}
 #browser-games .game-tile-text { display: flex; flex-direction: column; line-height: 1.35; }
+#browser-games .game-tile-text { padding: .4rem .5rem .5rem; }
 #browser-games .game-tile-text span { font-size: .59rem; color: var(--game-muted); }
 #browser-games .game-screen { padding: .8rem; border: 1px solid var(--game-edge); border-radius: .6rem; }
 #browser-games .game-actions { display: flex; flex-wrap: wrap; gap: .32rem; margin-block: .48rem; }
@@ -177,5 +194,4 @@
 @media (max-width: 470px) {
   #browser-games .game-screen { padding: .48rem; }
   #browser-games .game-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #browser-games .game-tile { padding: .4rem; }
   }

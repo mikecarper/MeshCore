@@ -4,7 +4,7 @@
 
 # Games
 
-<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=5">
+<link rel="stylesheet" href="../_stylesheets/browser_games.css?v=6">
 <div id="browser-games">
   <section id="games-connection" aria-label="Companion connection">
     <p role="status">Loading Companion controls...</p>
@@ -15,7 +15,7 @@
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=5"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=6"></script>
 
 The two-player browser games use standard Companion direct messages. Connect
 by USB or Bluetooth, add each other as contacts, and choose **Play over
@@ -30,4 +30,4 @@ create or open a table. On iPhone and iPad, open the page in Bluefy for
 Bluetooth. The room administrator enables hosting with `set room.games on`
 on an ESP32 running firmware with Texas Hold’em support. [Room setup](room_services.md#host-games-on-a-room-server)
 
-For Artillery over LoRa, use **Apps > Games > Artillery** on compatible WadaMesh TAK firmware. [WadaMesh TAK games guide](https://github.com/mikecarper/wadamesh/blob/codex/tak-bike-and-games/BIKE_AND_GAMES.md#games)
+For Scorched Earth-style artillery on WadaMesh TAK hardware, use **Apps > Games > Artillery** on compatible firmware. [WadaMesh TAK games guide](https://github.com/mikecarper/wadamesh/blob/codex/tak-bike-and-games/BIKE_AND_GAMES.md#games)
