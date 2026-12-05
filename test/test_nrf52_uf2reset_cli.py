@@ -19,14 +19,15 @@ chat = (ROOT / "examples/simple_secure_chat/main.cpp").read_text()
 assert "virtual bool rebootToUf2Bootloader() { return false; }" in main_board
 assert "bool rebootToUf2Bootloader() override;" in nrf_board_h
 assert "bool NRF52Board::rebootToUf2Bootloader()" in nrf_board_cpp
+assert "return rebootToBootloader(DFU_MAGIC_UF2_RESET);" in nrf_board_cpp
+assert "return rebootToBootloader(DFU_MAGIC_OTA_RESET);" in nrf_board_cpp
+assert "#define DFU_MAGIC_OTA_RESET 0xA8" in nrf_board_cpp
 assert "mesh_nrf52::softdeviceIsEnabled(sd_enabled) != NRF_SUCCESS" in nrf_board_cpp
 clear = nrf_board_cpp.index("sd_power_gpregret_clr(0, 0xFF)")
-set_magic = nrf_board_cpp.index(
-    "sd_power_gpregret_set(0, DFU_MAGIC_UF2_RESET)"
-)
+set_magic = nrf_board_cpp.index("sd_power_gpregret_set(0, entry)")
 reset = nrf_board_cpp.index("NVIC_SystemReset();", set_magic)
 assert clear < set_magic < reset
-assert "NRF_POWER->GPREGRET = DFU_MAGIC_UF2_RESET" in nrf_board_cpp
+assert "NRF_POWER->GPREGRET = entry" in nrf_board_cpp
 
 # CommonCLI covers repeater, room-server, and sensor roles. Companion and
 # Terminal Chat have independent parsers, so each must delegate explicitly.
@@ -36,6 +37,12 @@ assert "sender_timestamp == 0" in common
 
 assert "sender_timestamp == 0 && mesh::cli::isUf2ResetCommand(command)" in companion
 assert "board.rebootToUf2Bootloader()" in companion
+assert "sender_timestamp == 0 && handleDirectCommand(command, reply, reply_capacity)" in companion
+ota = companion.split("bool MyMesh::handleDirectCommand", 1)[1].split("#endif", 1)[0]
+assert 'strcmp(command, "start ota") == 0' in ota
+assert ota.index("prepareForUiShutdown()") < ota.index("_scheduled_ble_dfu = true")
+assert ota.index("futureMillis(1000)") < ota.index("OK - Bluetooth DFU scheduled")
+assert "if (!prepareForUiShutdown() || !board.rebootToBleBootloader())" in companion
 help_start = companion.index('  } else if (strcmp(command, "help") == 0) {')
 help_end = companion.index('  } else if (handleCommand(command, 0, local_reply))', help_start)
 help_body = companion[help_start:help_end]

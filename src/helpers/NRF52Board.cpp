@@ -130,6 +130,9 @@ ResetKind platformResetKind() {
 #ifndef DFU_MAGIC_UF2_RESET
 #define DFU_MAGIC_UF2_RESET 0x57
 #endif
+#ifndef DFU_MAGIC_OTA_RESET
+#define DFU_MAGIC_OTA_RESET 0xA8
+#endif
 
 #if NRF52_WATCHDOG_TIMEOUT_SECONDS > 131071UL
 #error "NRF52_WATCHDOG_TIMEOUT_SECONDS exceeds the nRF52 WDT counter range"
@@ -167,16 +170,24 @@ uint16_t NRF52Board::peripheralPinIdentity(uint8_t pin) const {
 }
 
 bool NRF52Board::rebootToUf2Bootloader() {
+  return rebootToBootloader(DFU_MAGIC_UF2_RESET);
+}
+
+bool NRF52Board::rebootToBleBootloader() {
+  return rebootToBootloader(DFU_MAGIC_OTA_RESET);
+}
+
+bool NRF52Board::rebootToBootloader(uint8_t entry) {
   uint8_t sd_enabled = 0;
   if (mesh_nrf52::softdeviceIsEnabled(sd_enabled) != NRF_SUCCESS) return false;
 
   if (sd_enabled) {
     if (sd_power_gpregret_clr(0, 0xFF) != NRF_SUCCESS
-        || sd_power_gpregret_set(0, DFU_MAGIC_UF2_RESET) != NRF_SUCCESS) {
+        || sd_power_gpregret_set(0, entry) != NRF_SUCCESS) {
       return false;
     }
   } else {
-    NRF_POWER->GPREGRET = DFU_MAGIC_UF2_RESET;
+    NRF_POWER->GPREGRET = entry;
   }
 
   reboot();

@@ -27,6 +27,7 @@ struct PowerMgtConfig {
 #endif
 
 class NRF52Board : public mesh::MainBoard {
+  bool rebootToBootloader(uint8_t entry);
 #ifdef NRF52_POWER_MANAGEMENT
   void initPowerMgr();
   void armVbusWake();
@@ -78,6 +79,7 @@ public:
   bool applyMcuRegulator(mesh::power::RegulatorMode mode) override;
   mesh::power::RegulatorMode activeMcuRegulatorMode() const override;
   bool rebootToUf2Bootloader() override;
+  bool rebootToBleBootloader();
   virtual void shutdownPeripherals();
   virtual void powerOff() override;
   virtual void enterDeepSleep(uint32_t secs) override;

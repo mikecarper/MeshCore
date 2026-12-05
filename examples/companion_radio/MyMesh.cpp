@@ -12446,6 +12446,19 @@ bool MyMesh::handleChannelTextDedupCommand(const char* command, char* reply, siz
 #endif
 
 bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_size) {
+#if defined(NRF52_PLATFORM)
+  if (strcmp(command, "start ota") == 0) {
+    if (_scheduled_reboot_at != 0 || !prepareForUiShutdown()) {
+      snprintf(reply, reply_size, "ERR: reboot unavailable");
+      return true;
+    }
+    _scheduled_ble_dfu = true;
+    _scheduled_reboot_at = futureMillis(1000);
+    if (_scheduled_reboot_at == 0) _scheduled_reboot_at = 1;
+    snprintf(reply, reply_size, "OK - Bluetooth DFU scheduled");
+    return true;
+  }
+#endif
   if (mesh::cli::deferForRadioMaintenance(_radio && _radio->isAGCMaintenancePending(),
           command, reply, reply_size)) return true;
   if (mesh::power::handleStoredBatteryCalibrationCommand(
@@ -13497,6 +13510,15 @@ void MyMesh::loop() {
       && (_scheduled_reboot_at == _ms->getMillis()
           || millisHasNowPassed(_scheduled_reboot_at))) {
     _scheduled_reboot_at = 0;
+#if defined(NRF52_PLATFORM)
+    if (_scheduled_ble_dfu) {
+      _scheduled_ble_dfu = false;
+      if (!prepareForUiShutdown() || !board.rebootToBleBootloader()) {
+        MESH_DEBUG_PRINTLN("Bluetooth DFU reboot cancelled");
+      }
+      return;
+    }
+#endif
     if (MyMesh::prepareForUiShutdown()) {
       board.reboot();
     } else {

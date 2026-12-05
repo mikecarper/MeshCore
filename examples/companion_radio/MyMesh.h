@@ -1154,6 +1154,9 @@ private:
   // Deferred so USB/TCP terminals can transmit the acknowledgement before
   // the transport disappears. Also used by USB interface changes.
   unsigned long _scheduled_reboot_at;
+#if defined(NRF52_PLATFORM)
+  bool _scheduled_ble_dfu = false;
+#endif
 #if COMPANION_FEATURE_TEMP_RADIO
   unsigned long _temp_radio_set_at;
   unsigned long _temp_radio_revert_at;
