@@ -4946,7 +4946,7 @@ apply_companion_radio_full_profile() {
     nibble_zero_connect_companion_radio_full_)
       # Keep room for TinyUSB alongside WiFi and BLE by putting existing
       # queue slots in RTC RAM and growing terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       ;;
     nibble_screen_connect_companion_radio_full_)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"

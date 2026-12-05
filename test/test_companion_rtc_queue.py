@@ -265,6 +265,9 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def test_mke_s3_retains_all_256_frames_with_the_larger_slow_bank(self):
         self.check_fifo(256, 37, 'ESP32S3', fast=34, board='MKE_S3')
 
+    def test_nibble_zero_retains_all_256_frames_with_the_larger_fast_bank(self):
+        self.check_fifo(256, 39, 'ESP32S3', fast=36, board='NIBBLE_ZERO_CONNECT')
+
     def test_s3_fast_bank_only_retains_all_256_frames_during_real_ota(self):
         self.check_fifo(256, 0, 'ESP32S3')
 
@@ -407,7 +410,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
                 ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 40, 350, 254),
-                ('nibble_zero_connect_companion_radio_full_', 34, 39, None, 256),
+                ('nibble_zero_connect_companion_radio_full_', 36, 39, None, 256),
                 ('Meshadventurer_companion_radio_full', 0, 12, 96, 16),
                 ('Meshadventurer_m33s_companion_radio_full', 0, 12, 96, 16),
                 ('Meshadventurer_sx1262_companion_radio_full', 0, 12, 100, 16),

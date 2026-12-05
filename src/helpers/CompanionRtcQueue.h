@@ -77,7 +77,8 @@ template<typename Frame, size_t Count> class CompanionRtcQueue {
                 "RTC frame banks require trivial plain-data frames");
   static constexpr size_t MainCount = Count - FastCount - SlowCount;
   // The qualified layouts leave room for the linked board and SDK state.
-#if defined(HELTEC_HT_CT62) && defined(CONFIG_IDF_TARGET_ESP32C3)
+#if (defined(HELTEC_HT_CT62) && defined(CONFIG_IDF_TARGET_ESP32C3)) || \
+    (defined(NIBBLE_ZERO_CONNECT) && defined(CONFIG_IDF_TARGET_ESP32S3))
   static constexpr size_t FastBankLimit = 6400;
 #else
   static constexpr size_t FastBankLimit = 6144;
