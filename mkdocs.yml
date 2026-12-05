@@ -52,6 +52,7 @@ nav:
       - filter_tool.md
       - telemetry_decoder.md
       - management_decoder.md
+      - Games: games.md
   - Documentation:
       - Getting started and features:
           - faq.md

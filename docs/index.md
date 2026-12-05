@@ -35,6 +35,8 @@ The navigation groups the remaining guides under Documentation, including board-
 
 ## Tools
 
+- [Play turn based games in your browser](games.md).
+
 - [Firmware picker](firmware_picker.md) and [USB web console](https://flasher.meshcore.io/console)
 - [Notification builder](notifications.md) and [temporary radio test builder](preset_test.md)
 - [Filter policy playground](filter_tool.md), [telemetry decoder](telemetry_decoder.md), and [management report decoder](management_decoder.md)
