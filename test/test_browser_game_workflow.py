@@ -83,6 +83,54 @@ class GameWorkflowTest(unittest.TestCase):
         expect(host.get_by_label("Play mode")).to_have_value("local")
         expect(host.get_by_label("Code to send")).to_have_count(0)
 
+    def test_group_invitations_and_ordered_turns_in_kings_corner(self):
+        for players in (3, 4):
+            with self.subTest(players=players):
+                pages = [self.page("#kings-corner") for _ in range(players)]
+                host = pages[0]
+                host.get_by_label("Players", exact=True).select_option(str(players))
+                host.get_by_role("button", name="Create invitation").click()
+                invitations = set()
+                for seat, guest in enumerate(pages[1:], start=2):
+                    expect(host.get_by_text(f"Send Player {seat} their invitation")).to_be_visible()
+                    code = host.get_by_label("Code to send").input_value()
+                    self.assertTrue(code.startswith("MCM2:"))
+                    self.assertNotIn(code, invitations)
+                    invitations.add(code)
+                    guest.get_by_label("Received game code").fill(code)
+                    guest.get_by_role("button", name="Join game").click()
+                    expect(guest.get_by_text(f"You are player {seat} of {players}.")).to_be_visible()
+                    host.get_by_role("button", name="Sent", exact=True).click()
+
+                def apply(page, code):
+                    page.get_by_label("Received game code").fill(code)
+                    page.get_by_role("button", name="Apply turn").click()
+
+                turns = []
+                for turn, actor in enumerate(pages):
+                    expect(actor.get_by_text("Your turn.", exact=True)).to_be_visible()
+                    actor.get_by_role("button", name="End turn").click()
+                    code = actor.get_by_label("Code to send").input_value()
+                    turns.append(code)
+                    actor.get_by_role("button", name="Sent", exact=True).click()
+                    for other in pages:
+                        if other is actor or (turn == 0 and other is pages[-1]):
+                            continue
+                        if turn == 1 and other is pages[-1]:
+                            apply(other, code)
+                            expect(other.get_by_text("A turn is missing.", exact=False)).to_be_visible()
+                            apply(other, turns[0])
+                            apply(other, turns[0])
+                            expect(other.get_by_text("This code has already been applied.")).to_be_visible()
+                        apply(other, code)
+                        expect(other.get_by_text("Turn applied.", exact=True)).to_be_visible()
+
+                expect(host.get_by_text("Your turn.", exact=True)).to_be_visible()
+                stock = host.locator(".kings-stock").inner_text()
+                for other in pages[1:]:
+                    expect(other.get_by_text("Player 1 to play.", exact=True)).to_be_visible()
+                    self.assertEqual(stock, other.locator(".kings-stock").inner_text())
+
 
 if __name__ == "__main__":
     unittest.main()

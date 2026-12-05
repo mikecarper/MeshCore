@@ -1,31 +1,31 @@
 import { button, element, actions } from './ui.mjs?v=3';
-import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?v=3';
-import { artillery, chess, expedition } from './strategy.mjs?v=3';
-import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=3';
-import { mountNetwork } from './network.mjs?v=6';
+import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?v=4';
+import { artillery, chess, expedition } from './strategy.mjs?v=4';
+import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=4';
+import { mountNetwork } from './network.mjs?v=7';
 import { holdem } from './holdem.mjs?v=8';
-import { kingsCorner } from './kings-corner.mjs?v=1';
-import { kingsCornerRoom } from './kings-corner-room.mjs?v=3';
-import { manualGame, readInvitation } from './manual.mjs?v=3';
+import { kingsCorner } from './kings-corner.mjs?v=2';
+import { kingsCornerRoom } from './kings-corner-room.mjs?v=4';
+import { manualGame, readInvitation } from './manual.mjs?v=4';
 
 const holdemGame = {
-  id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', players: '2-4 players', group: 'Card games',
+  id: 'holdem', wireId: 20, name: 'Texas Hold\u2019em', maxPlayers: 4, players: '2-4 players', group: 'Card games',
   rules: 'Make the best five-card hand from your two cards and the community cards. Play with virtual chips.',
-  create: async (online) => (await import('./holdem-local.mjs?v=3')).holdemLocal(online),
+  create: async (online) => (await import('./holdem-local.mjs?v=4')).holdemLocal(online),
   room: holdem,
 };
 const games = [
-  { id: 'kings-corner', wireId: 8, name: 'Kings Corner', players: '2-4 players', group: 'Card games',
+  { id: 'kings-corner', wireId: 8, name: 'Kings Corner', maxPlayers: 4, players: '2-4 players', group: 'Card games',
     rules: 'Build descending piles in alternating colors. Kings open the corners. Move a card or a whole pile, then end your turn. Empty your hand to win.',
     create: kingsCorner, room: kingsCornerRoom },
   holdemGame,
-  { id: 'artillery', wireId: 1, name: 'Scorched Earth-style Artillery', players: 'Solo or 2-4 players', group: 'Strategy',
+  { id: 'artillery', wireId: 1, name: 'Scorched Earth-style Artillery', maxPlayers: 4, players: 'Solo or 2-4 players', group: 'Strategy',
     rules: 'Set an angle and power, then fire. Wind changes between shots. The last tank standing wins.', create: artillery },
   { id: 'sea-battle', wireId: 12, name: 'Battleship-style', players: '2 players', group: 'Strategy',
     rules: 'Shuffle and lock each secret fleet. Pass the screen between turns. Sink all three opposing ships to win.', create: seaBattle },
-  { id: 'hex-territory', wireId: 13, name: 'Hex Territory', players: '2-4 players', group: 'Strategy',
+  { id: 'hex-territory', wireId: 13, name: 'Hex Territory', maxPlayers: 4, players: '2-4 players', group: 'Strategy',
     rules: 'Claim empty hexes next to your own. Each hex and each shared edge between your hexes scores one point. Play until the board fills.', create: territory },
-  { id: 'expedition', wireId: 14, name: 'Expedition', players: '2-4 players, co-op', group: 'Strategy',
+  { id: 'expedition', wireId: 14, name: 'Expedition', maxPlayers: 4, players: '2-4 players, co-op', group: 'Strategy',
     rules: 'Choose one route per player each round. Work together to reach the shelter in seven rounds with your shared supplies.', create: expedition },
   { id: 'four-in-a-row', wireId: 2, name: 'Connect Four', players: '2 players', group: 'Board games',
     rules: 'Drop a piece into a column. Connect four pieces horizontally, vertically, or diagonally to win.', create: (online) => lineGame(true, online) },
@@ -39,13 +39,13 @@ const games = [
   { id: 'chess', wireId: 5, name: 'Chess', players: '2 players', group: 'Board games',
     rules: 'Select a piece, then its destination. Uppercase letters are White. Lowercase letters are Black. Checkmate to win.',
     create: async (online) => chess((await import('./chess-1.4.0.mjs')).Chess, online) },
-  { id: 'word-grid', wireId: 16, name: 'Boggle-style Word Grid', players: '1-4 players', group: 'Words and party',
+  { id: 'word-grid', wireId: 16, name: 'Boggle-style Word Grid', maxPlayers: 4, players: '1-4 players', group: 'Words and party',
     rules: 'Link adjacent letters to make words from the puzzle dictionary. Each letter scores one point. Finish to hand off the board.', create: wordGrid },
-  { id: 'word-guess', wireId: 17, name: 'Hangman', players: 'Solo', group: 'Words and party',
+  { id: 'word-guess', wireId: 17, name: 'Hangman', maxPlayers: 4, players: 'Solo or 2-4 players', group: 'Words and party',
     rules: 'Use the category as your hint. Pick letters to reveal the word before your seventh miss.', create: wordGuess },
-  { id: 'trivia', wireId: 18, name: 'Trivia', players: '1-4 players', group: 'Words and party',
+  { id: 'trivia', wireId: 18, name: 'Trivia', maxPlayers: 4, players: '1-4 players', group: 'Words and party',
     rules: 'Take turns answering eight questions. The answer appears after everyone has chosen.', create: trivia },
-  { id: 'dice', wireId: 19, name: 'Yahtzee-style Dice', players: '1-4 players', group: 'Words and party',
+  { id: 'dice', wireId: 19, name: 'Yahtzee-style Dice', maxPlayers: 4, players: '1-4 players', group: 'Words and party',
     rules: 'Roll up to three times per turn. Tap dice to keep them, then score one unused category. Score 63 in Ones through Sixes to earn a 35 point bonus.', create: diceScoring },
 ];
 
@@ -117,7 +117,7 @@ function mount(root, connection) {
   async function open(game, mode, { invitation, restart = false, automatic = !mode } = {}) {
     if (changing) return;
     if (current?.game === game && (!mode || mode === current.mode) && !restart &&
-        (!invitation || current.view?.matchId?.() === invitation.id)) {
+        (!invitation || current.view?.matchesInvitation?.(invitation))) {
       showCurrent();
       return;
     }
@@ -201,7 +201,7 @@ function mount(root, connection) {
     try {
       const invitation = readInvitation(code.value, games);
       await open(invitation.game, 'manual', { invitation });
-      if (current?.view?.matchId?.() === invitation.id && !root.contains(lobby)) {
+      if (current?.view?.matchesInvitation?.(invitation) && !root.contains(lobby)) {
         code.value = joinStatus.textContent = '';
         join.open = false;
       }

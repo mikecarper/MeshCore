@@ -92,7 +92,7 @@ export function kingsCorner(online) {
     hands[turn].push(stock.pop());
     handoff = !online;
   }
-  if (online) start(2);
+  if (online) start(online.players);
 
   function endTurn(draw) {
     selection = null;

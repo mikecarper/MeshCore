@@ -1,5 +1,5 @@
 import { GameCompanion } from './companion.mjs?v=5';
-import { SharedTurns, SeaBattleTurns, maxTurnBytes } from './turns.mjs';
+import { SharedTurns, SeaBattleTurns, maxTurnBytes } from './turns.mjs?v=2';
 import { actions, button, element } from './ui.mjs?v=3';
 
 // Private operation 0 events. The browser variant is independently versioned.

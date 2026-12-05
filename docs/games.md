@@ -27,14 +27,24 @@ app provides offline games.
   </div>
   <noscript>Enable JavaScript to play.</noscript>
 </div>
-<script type="module" src="../_javascript/browser_games/index.mjs?v=11"></script>
+<script type="module" src="../_javascript/browser_games/index.mjs?v=12"></script>
 
 Choose a game. With no Companion connected, it opens in **Copy and paste
-messages** mode. One player chooses **Create invitation** and sends the code
-in a chat. The other pastes it under **Join with an invitation code** in the
-game list, or **Join game** in the same game. After each turn, send the code
-shown and tap **Sent**. Keep the tab open. **All games** lets you browse and
-resume your match.
+messages** mode. To play Kings Corner with four phones using your Companion
+chat, choose **Players > 4 players**, then **Create invitation**. You are
+Player 1. Send the invitation labeled **Player 2** to that person and tap
+**Sent**. Repeat for Players 3 and 4. Each person pastes their own code under
+**Join with an invitation code** in the game list, or **Join game** in Kings
+Corner. The invitation assigns their seat.
+
+After each move that produces a turn code, send it to your shared chat (or to
+each other player) and tap **Sent**. Everyone else pastes it and taps **Apply
+turn**, even when someone else plays next. Apply the numbered codes in order.
+Keep the tab open. **All games** lets you browse and resume your match.
+
+The same **Players** selector is available for Texas Hold'em, Artillery, Hex
+Territory, Expedition, Word Grid, Hangman, Trivia, and Dice. For a two-player
+match, send the single invitation and exchange turn codes directly.
 
 With a Companion connected, the same game opens in **Companion over LoRa**
 mode. Both players add each other as contacts, open the game, and one sends
@@ -46,8 +56,8 @@ Use **Play mode** to switch to **Play on this screen** for solo or shared-screen
 play. Switching away from a match asks before ending it.
 
 [Kings Corner](#kings-corner) and [Texas Hold'em](#holdem) support two to four
-players sharing a screen or two players over LoRa with stock Companions. The
-two browsers use a shared shuffle for casual play.
+players by copying messages or sharing one screen. Direct **Companion over
+LoRa** matches support two players. The browsers use a shared shuffle for casual play.
 
 To have a server deal private hands, choose **Room Server dealer** under **Play mode**
 for either card game. Add the room to your Companion's contacts. Connect

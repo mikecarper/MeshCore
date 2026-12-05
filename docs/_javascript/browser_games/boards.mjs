@@ -206,7 +206,7 @@ export function territory(online) {
     board = Array(hexSize ** 2).fill(0);
     [0, board.length - 1, hexSize - 1, board.length - hexSize].slice(0, count).forEach((cell, i) => { board[cell] = i + 1; });
   }
-  if (online) start(2);
+  if (online) start(online.players);
   function claim(picked, draw) {
     board[picked] = turn;
     turn = turn % players + 1;

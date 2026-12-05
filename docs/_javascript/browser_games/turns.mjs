@@ -1,4 +1,4 @@
-import { deployShips, seaSize } from './boards.mjs?v=3';
+import { deployShips, seaSize } from './boards.mjs?v=4';
 import { actions, button, element, grid, playable } from './ui.mjs?v=3';
 
 export const maxTurnBytes = 44;
@@ -13,10 +13,11 @@ function seededRandom(seed) {
   };
 }
 
-// The same game rules run on both peers. Record the available control's index
+// The same game rules run on every peer. Record the available control's index
 // and any explicit numeric inputs. Batch UI gestures into one LoRa turn.
 export class SharedTurns {
-  constructor(seed, seat, connected, send) {
+  constructor(seed, seat, connected, send, players = 2) {
+    this.players = players;
     this.seat = seat;
     this.random = seededRandom(seed);
     this.connected = connected;
@@ -59,10 +60,11 @@ export class SharedTurns {
 
   receive(bytes) {
     if (!bytes.length || bytes.length > maxTurnBytes || this.actor < 0 || this.actor === this.seat || this.batch.length) return false;
+    const sender = this.actor;
     for (let i = 0; i < bytes.length;) {
       const action = bytes[i++];
       const length = action & 0x80 ? 2 : 0;
-      if (i + length > bytes.length || this.actor < 0 || this.actor === this.seat ||
+      if (i + length > bytes.length || this.actor !== sender ||
           !this.invoke(action & 0x7f, Array.from(bytes.subarray(i, i + length)))) return false;
       i += length;
     }

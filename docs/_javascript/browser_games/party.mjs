@@ -89,7 +89,7 @@ function adjacent(a, b) {
 
 export function wordGrid(online) {
   const letters = [...choose(puzzleBoards, online?.random)];
-  let players = online ? 2 : 0, turn = 0, path = [], note = '';
+  let players = online?.players ?? 0, turn = 0, path = [], note = '';
   const words = range(players).map(() => new Set());
   function submit(draw) {
     const word = path.map((index) => letters[index]).join('');
@@ -151,7 +151,7 @@ export function wordGuess(online) {
     const over = solved || misses === allowed;
     const keys = grid(7, 'letters');
     for (const letter of alphabet) {
-      keys.append(button(letter, () => { guessed.add(letter); turn = 1 - turn; draw(); }, {
+      keys.append(button(letter, () => { guessed.add(letter); turn = (turn + 1) % (online?.players ?? 1); draw(); }, {
         className: `cell ${guessed.has(letter) && secret.includes(letter) ? 'seat-1' : ''}`,
         disabled: over || guessed.has(letter),
       }));
@@ -185,7 +185,7 @@ const questions = [
 export function trivia(online) {
   const random = online?.random ?? Math.random;
   const quiz = shuffle(questions, random).slice(0, 8).map(([question, answer, ...other]) => ({ question, answer, choices: shuffle([answer, ...other], random) }));
-  let players = online ? 2 : 0, round = 0, turn = 0, scores = Array(players).fill(0);
+  let players = online?.players ?? 0, round = 0, turn = 0, scores = Array(players).fill(0);
   function score(answer, draw) {
     if (answer === quiz[round].answer) scores[turn]++;
     turn++;
@@ -228,7 +228,7 @@ export function diceScores(dice) {
 
 export function diceScoring(online) {
   const random = online?.random ?? Math.random;
-  let players = online ? 2 : 0, turn = 0, rolls = 0, dice = [], held = new Set();
+  let players = online?.players ?? 0, turn = 0, rolls = 0, dice = [], held = new Set();
   let scores = range(players).map(() => Array(diceCategories.length).fill(null));
   const total = (row) => sum(row.map((points) => points ?? 0)) + (sum(row.slice(0, 6).map((points) => points ?? 0)) >= 63 ? 35 : 0);
   return playable((draw) => {

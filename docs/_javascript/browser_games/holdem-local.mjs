@@ -25,7 +25,7 @@ export async function holdemLocal(online) {
     engine.start(count);
     handoff = !online && engine.turn() !== NoCard;
   }
-  if (online) deal(2);
+  if (online) deal(online.players);
   function snapshot(seat, turn) {
     return holdemSnapshot(new Uint8Array(engine.memory.buffer, engine.snapshot(count, seat), 16 + 5 * count), count, turn);
   }

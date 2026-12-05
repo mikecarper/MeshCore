@@ -86,7 +86,7 @@ export function artillery(online) {
     }
     wind = choose([-3, -2, -1, 0, 1, 2, 3], random);
   }
-  if (online) start(2);
+  if (online) start(online.players);
   const name = (id) => solo && id === 1 ? 'CPU' : `Player ${id + 1}`;
   function fire(angle, power) {
     lastShot = trajectory(terrain, tanks[turn], angle, power, wind);
@@ -217,7 +217,7 @@ export function expedition(online) {
   const goal = 10, finalRound = 7;
   let count = 0, round = 1, supplies = 0, distance = 0, turn = 0, picks = [], summary = '', result = '';
   function start(players) { count = players; supplies = 2 * players; }
-  if (online) start(2);
+  if (online) start(online.players);
   function pick(choice, draw) {
     picks.push(choice);
     turn++;
