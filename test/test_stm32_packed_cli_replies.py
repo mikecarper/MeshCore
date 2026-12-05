@@ -506,7 +506,7 @@ class Stm32PackedReplyPolicyTest(unittest.TestCase):
                 with self.subTest(changes=changes):
                     self.assertTrue(self.pack.install(self.environment(folder, **changes)))
 
-    def test_nrf52_packing_is_qualified_only_for_rak4631_full_companion(self):
+    def test_nrf52_packing_is_qualified_only_for_rak_full_companions(self):
         with tempfile.TemporaryDirectory(prefix='nrf52-packed-policy-') as folder:
             flags = ['-DNRF52_PLATFORM=1', '-DRAK_4631=1',
                      '-DMESHCORE_REQUIRES_COMPANION_RADIO_FULL=1',
@@ -530,6 +530,15 @@ class Stm32PackedReplyPolicyTest(unittest.TestCase):
                                               '+<../examples/simple_repeater>'])):
                 with self.subTest(override=override), self.assertRaises(ValueError):
                     self.pack.install(self.environment(folder, **(options | override)))
+            rak3401_flags = ['-DNRF52_PLATFORM=1', '-DRAK_3401=1', '-DCOMPANION_RADIO_FULL=1',
+                             '-DOTA_VARIANT="RAK_3401_companion_radio_full"',
+                             '-D' + self.pack.NRF52_FLAG + '=1']
+            rak3401 = options | dict(PIOENV='RAK_3401_companion_radio_usb', BUILD_FLAGS=rak3401_flags)
+            self.assertTrue(self.pack.install(self.environment(folder, **rak3401)))
+            for override in (dict(PIOENV='RAK_3401_companion_radio_ble'),
+                             dict(BUILD_FLAGS=rak3401_flags[:3] + rak3401_flags[4:])):
+                with self.subTest(override=override), self.assertRaises(ValueError):
+                    self.pack.install(self.environment(folder, **(rak3401 | override)))
 
     def test_middleware_uses_private_copies_and_preserves_existing_compile_options(self):
         relative = 'examples/companion_radio/MyMesh.cpp'

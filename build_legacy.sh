@@ -4695,9 +4695,10 @@ apply_companion_radio_full_profile() {
       # after the merged CLI additions by sharing identical reply fragments.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1"
     elif [[ "${env_name,,}" == rak_3401_companion_radio_full ]]; then
-      # Keep every OTA target name and the exact CLI replies in the existing
-      # RAK3401 application slot using shared code and the fingerprint index.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 -fno-inline-functions"
+      # Share the RAK4631 Full's compact CLI, Reader and crypto paths. Keep
+      # the local display name and numeric matching for every peer target.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DMESH_CLI_COMPACT_REPLIES_DEFAULT=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
+      record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
     elif [[ "${env_name,,}" == mesh_pocket_companion_radio_full ]]; then
       # Keep all features and target names in the existing application slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 -fno-inline-functions"
@@ -4890,7 +4891,11 @@ apply_companion_radio_full_profile() {
         if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
           # These C3 targets retain 216 normal and 128 active-OTA frames.
           # The terminal grows its initial scrollback when heap permits.
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+          local rtc_fast_frames=34
+          if [[ "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
+            rtc_fast_frames=36
+          fi
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=${rtc_fast_frames} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
           record_build_reduction \
             "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
         elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then

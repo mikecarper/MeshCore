@@ -251,6 +251,9 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def test_generic_c3_retains_all_224_frames_during_real_ota(self):
         self.check_fifo(224, 0, 'ESP32C3')
 
+    def test_ct62_retains_all_216_frames_during_real_ota(self):
+        self.check_fifo(216, 0, 'ESP32C3', fast=36, board='HELTEC_HT_CT62')
+
     def test_s3_boards_retain_all_256_frames_during_real_ota(self):
         for frames in (32, 34):
             with self.subTest(frames=frames):
@@ -385,7 +388,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('Generic_ESPNOW_companion_radio_full', 34, 0, 100, 224),
                 ('Heltec_WSL3_companion_radio_full', 32, 32, 350, 256),
                 ('Xiao_C3_companion_radio_full', 34, 0, 100, 216),
-                ('Heltec_CT62_companion_radio_full', 34, 0, 100, 216),
+                ('Heltec_CT62_companion_radio_full', 36, 0, 100, 216),
                 ('Heltec_v3_companion_radio_full', 34, 34, 100, 256),
                 ('Heltec_v3_companion_radio_usb', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_ble', 0, 0, 350, 256),

@@ -362,10 +362,12 @@ def install(build_env):
     platform = build_env.PioPlatform().name
     mcu = str(build_env.BoardConfig().get('build.mcu', '')).lower()
     if nrf52:
+        rak4631_full = (target == 'RAK_4631_companion_radio_full'
+                        and all(role._enabled(flags.get(name)) for name in
+                                ('RAK_4631', 'MESHCORE_REQUIRES_COMPANION_RADIO_FULL')))
         qualified = (not stm32 and platform == 'nordicnrf52' and mcu == 'nrf52840'
-                     and target == 'RAK_4631_companion_radio_full'
-                     and all(role._enabled(flags.get(name)) for name in
-                             ('NRF52_PLATFORM', 'RAK_4631', 'MESHCORE_REQUIRES_COMPANION_RADIO_FULL')))
+                     and role._enabled(flags.get('NRF52_PLATFORM'))
+                     and (rak4631_full or role.rak3401_full_size_variant(target, flags)))
     else:
         qualified = (platform == 'ststm32' and mcu == TARGETS.get(target)
                      and all(role._enabled(flags.get(name)) for name in

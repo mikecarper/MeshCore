@@ -966,11 +966,17 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                     release.validate_embedded_bootloader_records(ordinary, wrong)
         self.assertEqual(ordinary + embedded, before)
 
-    def test_main_default_and_explicit_version_keep_all_four_phases_isolated(self):
-        for version_arg in ([], ["--firmware-version", "v1.18.0.2-halo-keymind-cascade-dev"]):
-            with self.subTest(argv=version_arg), tempfile.TemporaryDirectory() as temp:
+    def test_main_keeps_all_four_phases_isolated_with_default_or_separate_work_root(self):
+        for explicit, separate in ((False, False), (True, False), (True, True)):
+            with self.subTest(explicit=explicit, separate=separate), tempfile.TemporaryDirectory() as temp:
                 root, source = Path(temp), "deadbeef" + "a" * 32
-                version = version_arg[-1] if version_arg else "v1.18.0.1-halo-keymind-cascade-dev"
+                version = ("v1.18.0.2-halo-keymind-cascade-dev" if explicit
+                           else "v1.18.0.1-halo-keymind-cascade-dev")
+                args = ["release", "--firmware-version", version] if explicit else ["release"]
+                release_root = root / ".releases"
+                work_root = root / "work" if separate else release_root
+                if separate:
+                    args.extend(("--work-root", str(work_root)))
                 label = version + "-deadbeef"
                 phases = []
                 environment = {"OTHER": "keep", "MESHCORE_NRF52_EMBED_BOOTLOADER": "2.4.11",
@@ -988,16 +994,16 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                         mock.patch.object(release, "build_embedded_bootloader_artifacts", side_effect=lambda *args: capture("embedded", args[4])) as embed, \
                         mock.patch.object(release, "build_migration_artifacts", side_effect=lambda *args: capture("migration", args[4])) as migration, \
                         mock.patch.object(release, "stage_release", side_effect=lambda *args, **kwargs: phases.append("stage")) as stage, \
-                        mock.patch.object(sys, "argv", ["release"] + version_arg), redirect_stdout(io.StringIO()):
+                        mock.patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
                     release.main()
                 self.assertEqual(phases, ["matrix", "embedded", "migration", "stage"])
-                ordinary = root / ".releases" / (".build-" + label)
-                embedded = root / ".releases" / (".bootloader-build-" + label)
-                migrated = root / ".releases" / (".migration-build-" + label)
+                ordinary = work_root / (".build-" + label)
+                embedded = work_root / (".bootloader-build-" + label)
+                migrated = work_root / (".migration-build-" + label)
                 self.assertEqual(matrix.call_args.args[2]["OUTPUT_DIR"], str(ordinary))
                 self.assertEqual(embed.call_args.args[:4], (ordinary, embedded, version, "deadbeef"))
                 self.assertEqual(migration.call_args.args[:3], (migrated, version, "deadbeef"))
-                self.assertEqual(stage.call_args.args[:5], (ordinary, migrated, root / ".releases" / label, version, source))
+                self.assertEqual(stage.call_args.args[:5], (ordinary, migrated, release_root / label, version, source))
                 self.assertEqual(stage.call_args.kwargs, {"embedded_work": embedded})
                 self.assertEqual(environment["MESHCORE_NRF52_EMBED_BOOTLOADER"], "2.4.11")
 

@@ -918,6 +918,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--firmware-version", default=DEFAULT_VERSION)
     parser.add_argument("--resume", action="store_true", help="reuse qualified output from an interrupted run")
+    parser.add_argument("--work-root", type=Path,
+                        help="store intermediate firmware and migration builds here instead of .releases")
     parser.add_argument("--pio-jobs", type=int, default=4)
     parser.add_argument("--workers", type=int, choices=(1, 2), default=1,
                         help="isolated target build workers; each has its own checkout and PlatformIO packages")
@@ -932,9 +934,11 @@ def main() -> None:
     if git("status", "--porcelain", "--untracked-files=normal") and not args.dry_run:
         parser.error("commit or remove worktree changes before building a versioned release")
     label = f"{args.firmware_version}-{short_source}"
-    work = ROOT / ".releases" / f".build-{label}"
-    embedded_work = ROOT / ".releases" / f".bootloader-build-{label}"
-    destination = ROOT / ".releases" / label
+    release_root = ROOT / ".releases"
+    work_root = args.work_root.resolve() if args.work_root is not None else release_root
+    work = work_root / f".build-{label}"
+    embedded_work = work_root / f".bootloader-build-{label}"
+    destination = release_root / label
     if destination.exists():
         parser.error(f"local release already exists: {destination}")
     if work.exists() and any(work.iterdir()) and not args.resume and not args.dry_run:
@@ -947,6 +951,7 @@ def main() -> None:
           f"OTAFIX {release_bootloader_version(args.firmware_version)} variants; migration roles: {len(BOARDS)}; "
           f"migration utilities: {len(migration_bridges())}")
     print(f"Output: {destination}", flush=True)
+    print(f"Intermediate builds: {work_root}", flush=True)
     print(f"Build workers: {args.workers}; compiler jobs per worker: {args.pio_jobs}", flush=True)
     if args.dry_run:
         return
@@ -992,7 +997,7 @@ def main() -> None:
     # only migration-exclusive legacy identities outside the ordinary matrix:
     # collect_artifacts() walks recursively, so nesting those under work would
     # otherwise publish a second Full image for the same G2 role.
-    migration_work = ROOT / ".releases" / f".migration-build-{label}"
+    migration_work = work_root / f".migration-build-{label}"
     migration_environment = environment.copy()
     migration_environment["OUTPUT_DIR"] = str(migration_work)
     build_migration_artifacts(migration_work, args.firmware_version, short_source,

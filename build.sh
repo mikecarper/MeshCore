@@ -17,7 +17,7 @@ usage() {
   cat <<'EOF'
 Usage:
   bash build.sh build-firmware TARGET [build options]
-  bash build.sh release-build [--firmware-version VERSION] [--resume] [--workers 1|2] [--pio-jobs N]
+  bash build.sh release-build [--firmware-version VERSION] [--resume] [--workers 1|2] [--pio-jobs N] [--work-root DIR]
 
 build-firmware builds one exact target, selecting its complete supported
 profile by default. The mature target options remain available for that build.
