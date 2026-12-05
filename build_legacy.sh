@@ -4102,7 +4102,7 @@ apply_esp32_full_size_profile() {
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_|\
     tbeam_room_server_observer_mqtt|tbeam_sx1262_room_server_observer_mqtt|tbeam_sx1276_room_server_observer_mqtt)
       if [[ "${env_name,,}" == tbeam_room_server_observer_mqtt ]]; then
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DROOM_REPLAY_CACHE_RTC_SLOW_STORAGE=1"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DROOM_REPLAY_CACHE_RTC_SLOW_STORAGE=1 -DROOM_GAMES_PSRAM_STORAGE=1"
       fi
       # Preserve all 32 Room posts in genuine byte-accessible RTC SLOW memory.
       # The bounded proof implementation serves the same maximum 4096 leaves

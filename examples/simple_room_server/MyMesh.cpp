@@ -1,4 +1,8 @@
 #include "MyMesh.h"
+#if ROOM_GAMES_PSRAM_STORAGE
+#include <esp_heap_caps.h>
+#include <new>
+#endif
 #include <helpers/HardwareCommand.h>
 #if defined(USE_LR2021) && defined(MESHNOLOGY_W12) && defined(MESH_ENABLE_LR2021_AUTO_XTRIM) && MESH_ENABLE_LR2021_AUTO_XTRIM
 #include <helpers/radiolib/LR2021CalibrationSettings.h>
@@ -219,8 +223,9 @@ void MyMesh::loadRoomHistory() {
 
 #if defined(ESP32_PLATFORM)
 bool MyMesh::handleRoomGamesCommand(const char* command, char* reply) {
+  auto* games = roomGameServer();
   if (strcmp(command, "get room.games") == 0) {
-    strcpy(reply, room_games.enabled() ? "> on" : "> off");
+    strcpy(reply, games && games->enabled() ? "> on" : "> off");
     return true;
   }
   constexpr char prefix[] = "set room.games ";
@@ -229,6 +234,10 @@ bool MyMesh::handleRoomGamesCommand(const char* command, char* reply) {
   const bool enabled = strcmp(value, "on") == 0;
   if (!enabled && strcmp(value, "off") != 0) {
     strcpy(reply, "Err - room.games requires on/off");
+    return true;
+  }
+  if (enabled && !games) {
+    strcpy(reply, "Err - room games PSRAM unavailable");
     return true;
   }
   nvs_handle_t settings;
@@ -241,7 +250,7 @@ bool MyMesh::handleRoomGamesCommand(const char* command, char* reply) {
   if (result != ESP_OK) {
     strcpy(reply, "Err - room.games was not saved");
   } else {
-    room_games.setEnabled(enabled);
+    if (games) games->setEnabled(enabled);
     strcpy(reply, enabled ? "OK - room games on" : "OK - room games off");
   }
   return true;
@@ -1397,7 +1406,9 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
         && !(role == PERM_ACL_GUEST && sender->last_activity != 0)) return 0;
     mesh::games::Frame frame;
     if (!mesh::games::decode(payload + 1, payload_len - 1, frame, true)) return 0;
-    const size_t length = room_games.request(sender->id.pub_key, can_play, _ms->getMillis(),
+    auto* games = roomGameServer();
+    if (!games) return 0;
+    const size_t length = games->request(sender->id.pub_key, can_play, _ms->getMillis(),
         frame, reply_data + 4, reply_capacity - 4,
         [](uint32_t limit) {
           const uint32_t threshold = (0u - limit) % limit;
@@ -2971,6 +2982,12 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
 
 #if ROOM_POSTS_RTC_SLOW_STORAGE
 MyMesh::~MyMesh() {
+#if ROOM_GAMES_PSRAM_STORAGE
+  if (room_games) {
+    room_games->~RoomGameServer();
+    heap_caps_free(room_games);
+  }
+#endif
 #if defined(ESP32_PLATFORM) && MESH_ENABLE_FLOOD_PROFILE_POLICY
   delete deferred_floods;
 #endif
@@ -3023,12 +3040,21 @@ void MyMesh::begin(FILESYSTEM *fs) {
   room_access.load(_fs);
   loadRoomHistory();
 #if defined(ESP32_PLATFORM)
-  nvs_handle_t game_settings;
-  if (nvs_open("mesh-room", NVS_READONLY, &game_settings) == ESP_OK) {
-    uint8_t games = 0;
-    const esp_err_t result = nvs_get_u8(game_settings, "games", &games);
-    nvs_close(game_settings);
-    room_games.setEnabled(result == ESP_OK && games == 1);
+#if ROOM_GAMES_PSRAM_STORAGE
+  // Room games are CPU-owned state. Preserve the radio and network DRAM reserve.
+  if (!room_games) {
+    void* storage = heap_caps_malloc(sizeof(mesh::games::RoomGameServer), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (storage) room_games = new (storage) mesh::games::RoomGameServer();
+  }
+#endif
+  if (auto* games = roomGameServer()) {
+    nvs_handle_t game_settings;
+    if (nvs_open("mesh-room", NVS_READONLY, &game_settings) == ESP_OK) {
+      uint8_t enabled = 0;
+      const esp_err_t result = nvs_get_u8(game_settings, "games", &enabled);
+      nvs_close(game_settings);
+      games->setEnabled(result == ESP_OK && enabled == 1);
+    }
   }
 #endif
 #ifdef WITH_WEBCONFIG

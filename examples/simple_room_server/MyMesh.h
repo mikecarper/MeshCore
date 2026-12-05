@@ -159,6 +159,11 @@ namespace mesh { class RoomJsonWriter; }
 
 #define MAX_POST_TEXT_LEN    (160-9)
 
+#if ROOM_GAMES_PSRAM_STORAGE && (!defined(ESP32_PLATFORM) || !defined(BOARD_HAS_PSRAM) \
+    || !ROOM_POSTS_RTC_SLOW_STORAGE)
+#error "Room games PSRAM requires the qualified PSRAM Room Observer profile"
+#endif
+
 #ifndef ROOM_POSTS_RTC_SLOW_STORAGE
 #define ROOM_POSTS_RTC_SLOW_STORAGE 0
 #endif
@@ -235,7 +240,13 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
   bool region_load_active;
   NodePrefs _prefs;
 #if defined(ESP32_PLATFORM)
+#if ROOM_GAMES_PSRAM_STORAGE
+  mesh::games::RoomGameServer* room_games = nullptr;
+  mesh::games::RoomGameServer* roomGameServer() { return room_games; }
+#else
   mesh::games::RoomGameServer room_games;
+  mesh::games::RoomGameServer* roomGameServer() { return &room_games; }
+#endif
   bool handleRoomGamesCommand(const char* command, char* reply);
 #endif
   TransportKeyStore key_store;
