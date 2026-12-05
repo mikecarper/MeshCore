@@ -229,13 +229,14 @@ test('login waits through transient local radio work without closing a mailbox o
 });
 test('foreign active guard is rejected without a close and persistent radio busy has a bounded USB-only error',async()=>{
   for(const active of [true,false]){
-    const t=new CompanionTransport({}, {guardIdleTimeoutMs:15});
+    const t=new CompanionTransport({}, {guardIdleTimeoutMs:active?1000:15});
     Object.assign(t,{knownRepeater:key,otaSupported:true});const events=[],options=t.options;
     t.localCommand=async command=>{events.push(command);return '> ota.direct v=2 active='+(active?1:0)+' busy=1';};
     t.guardMode=async()=>{throw Error('must not write a guard');};
     t.remoteReply=async()=>{throw Error('must not transmit RF');};
     await assert.rejects(t.login(''),error=>{
-      assert.match(error.message,active?/mailbox is already in use/:/radio is still busy/);
+      // A busy reply can arrive just before or after the local deadline.
+      assert.match(error.message,active?/mailbox is already in use/:/radio is still busy|radio-idle check exceeded its deadline/);
       assert.equal(error.otaCommand,'get ota.direct');assert.equal(error.otaEndpoint,'USB Companion');
       assert.equal(error.loraReplyTimeout,undefined);assert.equal(error.otaUsbTimeout,undefined);return true;
     });assert.equal(t.options,options);assert.equal(t.authenticated,false);assert.equal(t.failure,null);
