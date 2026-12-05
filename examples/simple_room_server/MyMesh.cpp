@@ -16,6 +16,7 @@
 #include <helpers/esp32/BootFileSystem.h>
 #include <helpers/esp32/WiFiCoordinator.h>
 #include <helpers/esp32/InfrastructureBridgeCoordinator.h>
+#include <esp_random.h>
 #include <nvs.h>
 #if defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) \
     || defined(LIGHTWEIGHT_WIFI_OTA) || (defined(ADMIN_PASSWORD) && !defined(DISABLE_WIFI_OTA))
@@ -1398,7 +1399,12 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
     if (!mesh::games::decode(payload + 1, payload_len - 1, frame, true)) return 0;
     const size_t length = room_games.request(sender->id.pub_key, can_play, _ms->getMillis(),
         frame, reply_data + 4, reply_capacity - 4,
-        [this](unsigned limit) { return getRNG()->nextInt(0, limit); });
+        [](uint32_t limit) {
+          const uint32_t threshold = (0u - limit) % limit;
+          uint32_t value;
+          do { value = esp_random(); } while (value < threshold);
+          return value % limit;
+        });
     return length ? 4 + length : 0;
   }
 #endif

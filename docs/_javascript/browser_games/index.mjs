@@ -3,7 +3,13 @@ import { checkers, lineGame, reversi, seaBattle, territory } from './boards.mjs?
 import { artillery, chess, expedition } from './strategy.mjs?v=3';
 import { diceScoring, trivia, wordGrid, wordGuess } from './party.mjs?v=3';
 import { mountNetwork } from './network.mjs?v=3';
+import { holdem } from './holdem.mjs';
 
+const holdemGame = {
+  id: 'holdem', name: 'Texas Hold’em', players: '2–4 players', group: 'Room games', network: true,
+  rules: 'Join an ESP32 Room Server. The room deals two private cards per player and runs the game with play chips.',
+  create: holdem,
+};
 const games = [
   { id: 'artillery', wireId: 1, name: 'Artillery', players: 'Solo or 2-4 players', group: 'Strategy',
     rules: 'Set an angle and power, then fire. Wind changes between shots. The last tank standing wins.', create: artillery },
@@ -38,14 +44,15 @@ const games = [
 function mount(root) {
   const sessions = new Map();
   let selected = '';
+  let activeView;
   const lobby = element('div', undefined, 'game-lobby');
   lobby.tabIndex = -1;
-  lobby.append(element('h2', 'Play on this screen'),
-    element('p', 'Share one screen for multiplayer, or choose a solo game.'));
 
   function showLobby() {
     const previous = selected;
     selected = '';
+    activeView?.dispose?.();
+    activeView = null;
     root.replaceChildren(lobby);
     (lobby.querySelector(`[data-game-id="${previous}"]`) ?? lobby).focus({ preventScroll: true });
   }
@@ -58,30 +65,35 @@ function mount(root) {
     const screen = element('section', undefined, 'game-screen');
     const loading = element('p', 'Starting game...', 'game-score');
     loading.setAttribute('role', 'status');
-    const toolbar = actions(button('All games', showLobby), button('New game', () => open(game, true)));
+    const toolbar = actions(button('All games', showLobby));
+    if (!game.network) toolbar.append(button('New game', () => open(game, true)));
     toolbar.classList.add('game-toolbar');
     screen.append(toolbar, title, rules, loading);
     root.replaceChildren(screen);
     title.focus({ preventScroll: true });
     root.scrollIntoView({ block: 'nearest' });
     try {
-      const pending = restart ? game.create() : sessions.get(game.id) ?? game.create();
-      sessions.set(game.id, pending);
+      const pending = restart || game.network ? game.create() : sessions.get(game.id) ?? game.create();
+      if (!game.network) sessions.set(game.id, pending);
       const view = await pending;
-      if (root.contains(screen)) loading.replaceWith(view);
+      if (root.contains(screen)) {
+        activeView = view;
+        loading.replaceWith(view);
+      } else view.dispose?.();
     } catch (error) {
       if (root.contains(screen)) {
         sessions.delete(game.id);
-        loading.textContent = 'This game could not start. Select New game to try again.';
+        loading.textContent = 'This game could not start. Go back to the games list to try again.';
       }
       console.error('Game failed to start', error);
     }
   }
 
-  for (const group of new Set(games.map((game) => game.group))) {
+  const choices = [holdemGame, ...games];
+  for (const group of new Set(choices.map((game) => game.group))) {
     const section = element('section', undefined, 'game-shelf');
     const tiles = element('div', undefined, 'game-tiles');
-    for (const game of games.filter((item) => item.group === group)) {
+    for (const game of choices.filter((item) => item.group === group)) {
       const tile = button('', () => open(game), { className: 'game-tile', label: game.name });
       tile.dataset.gameId = game.id;
       const label = element('span', undefined, 'game-tile-text');
@@ -91,8 +103,13 @@ function mount(root) {
     }
     section.append(element('h2', group), tiles);
     lobby.append(section);
+    if (group === holdemGame.group) {
+      lobby.append(element('h2', 'Play on this screen'),
+        element('p', 'Share one screen for multiplayer, or choose a solo game.'));
+    }
   }
   root.replaceChildren(lobby);
+  if (location.hash === '#holdem') open(holdemGame);
 }
 
 const root = document.getElementById('games-local');

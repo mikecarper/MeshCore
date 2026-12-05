@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MeshGames.h"
+#include "RoomHoldem.h"
 #include <string.h>
 
 namespace mesh::games {
@@ -17,6 +18,8 @@ private:
   static constexpr size_t ResponseHeader = 11;
   static constexpr size_t StateSize = 8 + 6 * MaxPlayers + MaxBody - 2;
   static constexpr uint32_t IdleMillis = 2 * 60 * 60 * 1000;
+  static_assert(MaxPlayers == RoomHoldem::MaxPlayers);
+  static_assert(RoomHoldem::SnapshotHeader + RoomHoldem::SnapshotSeat * MaxPlayers <= MaxBody - 2);
 
   struct Player {
     uint8_t key[KeySize];
@@ -32,6 +35,7 @@ private:
     uint8_t deck[DeckSize];
     uint8_t discard[DeckSize];
     uint8_t state[MaxBody - 2];
+    RoomHoldem holdem;
 
     int seat(const uint8_t* key) const {
       for (unsigned i = 0; i < count; ++i) {
@@ -56,20 +60,27 @@ private:
     return ResponseHeader;
   }
 
-  static size_t stateReply(const Match& match, Operation op, uint8_t* reply) {
+  static size_t stateReply(const Match& match, unsigned requester, Operation op, uint8_t* reply) {
+    const bool poker = match.game == RoomHoldem::GameId;
     size_t i = header(reply, op, Status::Ok, match.id, match.revision);
     reply[i++] = match.game;
     reply[i++] = match.started;
     reply[i++] = match.count;
-    reply[i++] = match.turn;
+    reply[i++] = poker ? match.holdem.turn() : match.turn;
     reply[i++] = match.remaining;
     reply[i++] = match.discard_count;
     reply[i++] = match.discard_count ? match.discard[match.discard_count - 1] : NoCard;
-    reply[i++] = match.state_length;
+    const size_t length_index = i++;
     for (unsigned seat = 0; seat < match.count; ++seat) {
       memcpy(reply + i, match.players[seat].key, 6);
       i += 6;
     }
+    if (poker) {
+      const unsigned length = match.holdem.snapshot(reply + i, match.count, requester);
+      reply[length_index] = length;
+      return i + length;
+    }
+    reply[length_index] = match.state_length;
     memcpy(reply + i, match.state, match.state_length);
     return i + match.state_length;
   }
@@ -86,7 +97,7 @@ public:
   bool enabled() const { return active; }
   void setEnabled(bool enabled) {
     if (active && !enabled) {
-      memset(matches, 0, sizeof(matches));
+      for (auto& match : matches) match = {};
       memset(closed, 0, sizeof(closed));
       next_closed = 0;
     }
@@ -110,12 +121,14 @@ public:
     }
 
     if (frame.op == Operation::List) {
-      if (frame.size || capacity < ResponseHeader + 1 + MaxMatches * 7) return error(Status::Invalid);
+      const bool poker_only = frame.size == 1 && frame.body[0] == RoomHoldem::GameId;
+      if ((!poker_only && frame.size) || capacity < ResponseHeader + 1 + MaxMatches * 7)
+        return error(Status::Invalid);
       size_t i = header(reply, frame.op, Status::Ok, 0);
       const size_t count_index = i++;
       reply[count_index] = 0;
       for (const auto& candidate : matches) {
-        if (!candidate.id) continue;
+        if (!candidate.id || (poker_only && candidate.game != RoomHoldem::GameId)) continue;
         put32(reply + i, candidate.id);
         i += 4;
         reply[i++] = candidate.game;
@@ -138,7 +151,7 @@ public:
       }
       if (match) {
         if (match->seat(sender) == 0 && match->game == frame.body[0])
-          return stateReply(*match, frame.op, reply);
+          return stateReply(*match, 0, frame.op, reply);
         return error(Status::Forbidden);
       }
       if (!vacant) return error(Status::Full);
@@ -149,19 +162,22 @@ public:
       vacant->count = 1;
       vacant->last_activity = now;
       memcpy(vacant->players[0].key, sender, KeySize);
-      return stateReply(*vacant, frame.op, reply);
+      return stateReply(*vacant, 0, frame.op, reply);
     }
     if (!match) return error(Status::Missing);
     const int seat = match->seat(sender);
     if (seat < 0 && frame.op != Operation::Join) return error(Status::Forbidden);
+    const bool poker = match->game == RoomHoldem::GameId;
+    if (poker && (frame.op == Operation::Draw || frame.op == Operation::Hand))
+      return error(Status::Invalid);
     if (frame.op == Operation::State || frame.op == Operation::Hand) {
       if (frame.size) return error(Status::Invalid);
       return frame.op == Operation::Hand ? handReply(*match, seat, frame.op, reply)
-                                        : stateReply(*match, frame.op, reply);
+                                        : stateReply(*match, seat, frame.op, reply);
     }
     if (!can_play) return error(Status::Forbidden);
     if (frame.op == Operation::Join && seat >= 0 && !frame.size)
-      return stateReply(*match, frame.op, reply);
+      return stateReply(*match, seat, frame.op, reply);
     if (frame.revision != match->revision || match->revision == UINT32_MAX)
       return error(Status::Stale);
 
@@ -173,6 +189,12 @@ public:
         break;
       case Operation::Start: {
         if (seat != 0) return error(Status::Forbidden);
+        if (poker) {
+          if (frame.size || !match->holdem.start(match->count, random_index))
+            return error(Status::Invalid);
+          match->started = true;
+          break;
+        }
         if (match->started || match->count < 2 || frame.size < 1 || frame.size > 2)
           return error(Status::Invalid);
         const unsigned deal = frame.body[0];
@@ -201,6 +223,14 @@ public:
         break;
       }
       case Operation::Move: {
+        if (poker) {
+          if (!match->started) return error(Status::Invalid);
+          if (seat != match->holdem.turn()) return error(Status::WrongTurn);
+          if (!frame.size || frame.size != (frame.body[0] == RoomHoldem::RaiseTo ? 2 : 1)
+              || !match->holdem.move(seat, frame.body[0], frame.size == 2 ? frame.body[1] : 0))
+            return error(Status::Invalid);
+          break;
+        }
         if (seat != match->turn) return error(Status::WrongTurn);
         if (!match->started || frame.size < 2 || frame.body[0] > 3) return error(Status::Invalid);
         const bool discard_card = (frame.body[0] & 2) != 0;
@@ -243,7 +273,7 @@ public:
     ++match->revision;
     match->last_activity = now;
     return frame.op == Operation::Draw ? handReply(*match, seat, frame.op, reply)
-                                       : stateReply(*match, frame.op, reply);
+                                       : stateReply(*match, seat < 0 ? match->count - 1 : seat, frame.op, reply);
   }
 };
 

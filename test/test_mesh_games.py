@@ -14,6 +14,7 @@ SOURCE = r"""
 #include <assert.h>
 #include <helpers/RoomGameServer.h>
 #include <initializer_list>
+#include <random>
 #include <vector>
 
 using namespace mesh::games;
@@ -157,9 +158,148 @@ static void room() {
   assert(send(0, frame(Operation::List, 0, 0), Status::Ok)[11] == 0);
 }
 
+static void holdemRoom() {
+  RoomGameServer room;
+  room.setEnabled(true);
+  uint8_t keys[4][32] = {{11}, {22}, {33}, {44}};
+  const auto send = [&](unsigned seat, Operation op, uint32_t id, uint32_t revision,
+                        std::initializer_list<uint8_t> body, Status status = Status::Ok) {
+    const auto message = frame(op, id, revision, body);
+    Frame decoded;
+    assert(decode(message.data(), message.size(), decoded));
+    uint8_t out[100];
+    const size_t size = room.request(keys[seat], true, 0, decoded, out, sizeof(out),
+                                     [](unsigned limit) { return limit - 1; });
+    assert(size >= 11 && out[2] == uint8_t(status));
+    return std::vector<uint8_t>(out, out + size);
+  };
+  constexpr auto poker = RoomHoldem::GameId;
+  constexpr auto hidden = RoomHoldem::NoCard;
+  send(0, Operation::Create, 10, 0, {poker});
+  send(0, Operation::Create, 20, 0, {poker});
+  send(0, Operation::Create, 21, 0, {3});
+  assert(send(1, Operation::List, 0, 0, {poker})[11] == 2);
+  send(1, Operation::Join, 10, 1, {});
+  send(2, Operation::State, 10, 0, {}, Status::Forbidden);
+  send(1, Operation::Start, 10, 2, {}, Status::Forbidden);
+  auto first = send(0, Operation::Start, 10, 2, {});
+  auto second = send(1, Operation::State, 10, 0, {});
+  assert(first[14] == 0 && first[18] == 26);
+  constexpr unsigned data = 19 + 2 * 6;
+  assert(first[data] == RoomHoldem::Preflop && first[data + 5] == hidden);
+  assert(first[data + 13] == 0 && second[data + 13] == 1);
+  assert(first[data + 14] == 50 && first[data + 15] == 48);
+  assert(second[data + 14] == 51 && second[data + 15] == 49);
+  for (unsigned seat = 0; seat < 2; ++seat) {
+    for (unsigned card = 0; card < 2; ++card) {
+      assert(first[data + 19 + seat * 5 + card] == hidden);
+      assert(second[data + 19 + seat * 5 + card] == hidden);
+    }
+  }
+  send(0, Operation::Hand, 10, 0, {}, Status::Invalid);
+  send(0, Operation::Draw, 10, 3, {}, Status::Invalid);
+  send(1, Operation::Move, 10, 3, {1}, Status::WrongTurn);
+  send(0, Operation::Move, 10, 3, {2, 3}, Status::Invalid);
+  send(0, Operation::Move, 10, 3, {1});
+  send(0, Operation::Move, 10, 3, {1}, Status::Stale);
+  first = send(1, Operation::Move, 10, 4, {1});
+  assert(first[data] == RoomHoldem::Flop && first[14] == 1);
+  assert(first[data + 7] < 52 && first[data + 8] == hidden);
+  first = send(1, Operation::Move, 10, 5, {0});
+  assert(first[data] == RoomHoldem::Complete && first[data + 4] == 0);
+  assert(first[data + 16] == 52 && first[data + 21] == 48);
+  first = send(0, Operation::Start, 10, 6, {});
+  assert(first[data + 1] == 1 && first[14] == 1);
+  assert(send(0, Operation::State, 20, 0, {})[25] == RoomHoldem::Lobby);
+}
+
+static void holdemSidePots() {
+  RoomHoldem table;
+  // Three players check down a hand to give the dealer 54 chips. The two
+  // blind seats carry 48 each into the next hand. Player 2 wins the main
+  // pot on that hand, while player 0 wins the side pot.
+  const auto start = [&](std::initializer_list<uint8_t> cards) {
+    std::vector<uint8_t> targets(cards);
+    uint8_t deck[52];
+    for (unsigned i = 0; i < 52; ++i) deck[i] = i;
+    assert(table.start(3, [&](unsigned limit) {
+      const unsigned at = 52 - limit;
+      unsigned index = limit - 1;
+      if (at < targets.size()) {
+        for (index = 0; index < limit && deck[index] != targets[at]; ++index) {}
+        assert(index < limit);
+      }
+      std::swap(deck[index], deck[limit - 1]);
+      return index;
+    }));
+  };
+  uint8_t state[RoomHoldem::SnapshotHeader + 3 * RoomHoldem::SnapshotSeat];
+  start({10, 8, 12, 23, 21, 25, 51, 2, 17, 32, 50, 20, 49, 42});
+  while (table.turn() != RoomHoldem::NoCard)
+    assert(table.move(table.turn(), RoomHoldem::CheckCall, 0));
+  table.snapshot(state, 3, 0);
+  assert(state[16] == 54 && state[21] == 48 && state[26] == 48);
+  // The button moves to seat 1. Seat 2 has aces, seat 0 kings, seat 1 queens.
+  start({12, 11, 10, 25, 24, 23, 51, 2, 17, 32, 50, 20, 49, 42});
+  assert(table.turn() == 1 && table.move(1, RoomHoldem::CheckCall, 0));
+  assert(table.turn() == 2 && table.move(2, RoomHoldem::RaiseTo, 47));
+  assert(table.turn() == 0 && table.move(0, RoomHoldem::RaiseTo, 54));
+  assert(table.turn() == 1 && table.move(1, RoomHoldem::CheckCall, 0));
+  assert(table.turn() == 2 && table.move(2, RoomHoldem::CheckCall, 0));
+  table.snapshot(state, 3, 1);
+  assert(state[0] == RoomHoldem::Complete && state[4] == 7 && state[9] < 52 && state[10] == 0);
+  assert(state[16] == 6 && state[21] == 0 && state[26] == 144);
+
+  RoomHoldem shortRaise;
+  const auto ordered = [](unsigned limit) { return limit - 1; };
+  assert(shortRaise.start(3, ordered));
+  assert(shortRaise.move(0, RoomHoldem::RaiseTo, 25));
+  assert(shortRaise.move(1, RoomHoldem::CheckCall, 0));
+  assert(shortRaise.move(2, RoomHoldem::Fold, 0));
+  assert(shortRaise.move(1, RoomHoldem::Fold, 0));
+  assert(shortRaise.start(3, ordered));
+  assert(shortRaise.move(1, RoomHoldem::CheckCall, 0));
+  assert(shortRaise.move(2, RoomHoldem::RaiseTo, 22));
+  assert(shortRaise.move(0, RoomHoldem::CheckCall, 0));
+  assert(shortRaise.move(1, RoomHoldem::RaiseTo, 25));
+  shortRaise.snapshot(state, 3, 2);
+  assert(shortRaise.turn() == 2 && state[11] == 25 && state[12] == 0);
+  assert(!shortRaise.move(2, RoomHoldem::RaiseTo, 48));
+  assert(shortRaise.move(2, RoomHoldem::CheckCall, 0));
+
+  // Folds, short all-ins and splits must always conserve the table's chips.
+  std::mt19937 random(7);
+  for (unsigned game = 0; game < 300; ++game) {
+    RoomHoldem randomTable;
+    const unsigned count = 2 + random() % 3;
+    uint8_t snapshot[RoomHoldem::SnapshotHeader + 4 * RoomHoldem::SnapshotSeat];
+    for (unsigned hand = 0; hand < 10; ++hand) {
+      if (!randomTable.start(count, [&](unsigned limit) { return random() % limit; })) break;
+      unsigned moves = 0;
+      while (randomTable.turn() != RoomHoldem::NoCard) {
+        assert(++moves <= 100);
+        const unsigned seat = randomTable.turn();
+        randomTable.snapshot(snapshot, count, seat);
+        const unsigned minRaise = snapshot[12];
+        const unsigned choice = random() % 10;
+        if (choice == 0) assert(randomTable.move(seat, RoomHoldem::Fold, 0));
+        else if (choice > 5 && minRaise)
+          assert(randomTable.move(seat, RoomHoldem::RaiseTo, minRaise));
+        else assert(randomTable.move(seat, RoomHoldem::CheckCall, 0));
+      }
+      randomTable.snapshot(snapshot, count, 0);
+      unsigned sum = 0;
+      for (unsigned seat = 0; seat < count; ++seat) sum += snapshot[16 + 5 * seat];
+      assert(sum == count * RoomHoldem::BuyIn);
+    }
+  }
+}
+
 int main() {
   framesAndInbox();
   room();
+  holdemRoom();
+  holdemSidePots();
 }
 """
 

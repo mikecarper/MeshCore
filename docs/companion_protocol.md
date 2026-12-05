@@ -856,6 +856,25 @@ public-key prefix per seated player and the public state bytes. A hand reply
 contains a count and card IDs in deal order for the authenticated requester
 only. Card IDs run from 0 to 51.
 
+**Texas Hold’em (game 20).** A List request with body `[20]` lists Hold’em
+tables. Create with body `[20]`. The table owner sends Start with an empty
+body to deal the first or next hand. Join, State, and Close use their usual
+bodies. Move accepts `[0]` to fold, `[1]` to check or call, or `[2][total]` to
+bet or raise to the specified number of chips committed on this street.
+Draw and Hand are disabled because the room controls the deal.
+
+The usual state prefix and seat keys are followed by the Hold’em snapshot.
+All fields are single bytes. The snapshot contains phase (0 lobby, 1–4
+preflop through river, 5 complete), dealer seat, dealt/folded/showdown seat
+bitmasks, five community cards, pot, current bet, minimum legal raise-to
+for the requester (zero if unavailable), requester seat, and that seat’s
+two private cards. Each seated player then has five bytes for stack,
+street commitment, chips returned or awarded on settlement, and two
+showdown cards. Hidden card IDs and unavailable seat indices are `0xff`.
+Card ID is `13 * suit + rank`, with clubs/diamonds/hearts/spades and ranks
+two through ace in ascending order. The snapshot is only sent to a table
+member over the encrypted room reply.
+
 ### Receive Channel Data Datagram
 
 Inbound group datagrams (radio-level `PAYLOAD_TYPE_GRP_DATA`, 0x06) are forwarded to the host as `RESP_CODE_CHANNEL_DATA_RECV` notifications.

@@ -18,8 +18,13 @@ The room tracks moves in memory and sends each player their own cards privately.
 Up to three matches can run at once, with up to four players per match. Matches
 expire after two hours without a change or when the room restarts.
 
-Use a game client to play. Room games use the usual room routing. Channel
-games run separately on `#games` with a named region. [Game protocol](companion_protocol.md#mesh-game-frames)
+[Play Texas Hold’em in the browser](games.md#holdem) with two to four players.
+The room deals cards, enforces turns, and settles pots. Each player starts
+with 50 play chips and the blinds are 1 and 2. Use the same Companion to
+reopen your seat if you disconnect.
+
+Room games use the usual room routing. Channel games run separately on
+`#games` with a named region. [Game protocol](companion_protocol.md#mesh-game-frames)
 
 ## Personal mailboxes
 
