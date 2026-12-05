@@ -787,6 +787,7 @@ int main(int argc,char** argv) {
     static_assert(UniversalLoRaRadio::SupportsRxPowerSaving,"compile SX126 RXPS policy");
     assert(radio.family()==mesh::LoRaRadioFamily::None && radio.physicalLayer()==nullptr);
     assert(std::strcmp(radio.familyName(),"none")==0);
+    assert(std::strcmp(radio.chipName(),"Unknown")==0);
     assert(!radio.selectFamily(mesh::LoRaRadioFamily::None));
     assert(!radio.selectFamily(static_cast<mesh::LoRaRadioFamily>(99)));
     assert(!radio.stdInit(&spi) && !init_calls && !live_chips && !live_backends);
@@ -819,6 +820,7 @@ int main(int argc,char** argv) {
     assert(physical && profiles && const_radio.physicalLayer()==physical);
     assert(radio.family()==chosen);
     assert(std::strcmp(radio.familyName(),family==1121?"LR1121":family==1268?"SX1268":family==126?"SX126x":"SX127x")==0);
+    assert(std::strcmp(radio.chipName(),radio.familyName())==0);
     assert(RadioLibWrapper::selected->lateIrqGuardForTest()==(family!=127 && family!=1121));
     assert(RadioLibWrapper::selected->lr1121PolicyForTest()==(family==1121));
 #if MESH_RADIO_AUTO_LR1121

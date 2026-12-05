@@ -5254,6 +5254,12 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
              hardware_name != NULL ? hardware_name : "Unknown hardware");
     return true;
   }
+#ifdef WRAPPER_CLASS
+  if (strcmp(command, "get radio.chip") == 0) {
+    snprintf(reply, reply_size, "%s", _radio_available ? radio_driver.chipName() : "Unknown");
+    return true;
+  }
+#endif
 
   if (strcmp(command, "version") == 0) {
     snprintf(reply, reply_size, "Companion %s (protocol %u, build %s)",

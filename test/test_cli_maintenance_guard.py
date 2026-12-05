@@ -74,7 +74,7 @@ int main() {
  char reply[160];
  assert(companion.rejected("ab|get usb.raw.max",0,reply)); assert(!strcmp(reply,"ab|> 176"));
  assert(companion.rejected("ab|get usb.raw.max",1,reply)); assert(!strncmp(reply,"ab|ERR",6));
- for (const char* command : {"ver", "stats-radio", "stats-radio-diag", "stats-packets", "neighbors", "get agc.timing", "get agc.scan", "get agc.old", "get radio", "get radio.fast"}) {
+ for (const char* command : {"ver", "stats-radio", "stats-radio-diag", "stats-packets", "neighbors", "get agc.timing", "get agc.scan", "get agc.old", "get radio", "get radio.chip", "get radio.fast"}) {
   strcpy(reply,"canary"); assert(!common.rejected(command,reply)); assert(!strcmp(reply,"canary"));
   assert(!companion.rejected(command,0,reply));
  }

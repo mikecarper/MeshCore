@@ -6555,6 +6555,12 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   if (mesh::handleUsbDataLockCommand(command, reply, 160)) return;
   if (mesh::handleUsbModeCommand(command, reply, 160, Serial)) return;
   const char* config = &command[4];
+#ifdef WRAPPER_CLASS
+  if (strcmp(config, "radio.chip") == 0) {
+    strcpy(reply, radio_driver.chipName());
+    return;
+  }
+#endif
 #if defined(ESP_PLATFORM)
   if (mesh::wifi::handleTxPowerCommand(command, reply, 160)) return;
   if (strcmp(config, "wifi.diag") == 0) {

@@ -271,6 +271,30 @@ bool RadioLibWrapper::claimAGCSoftwareInterrupt() {
 }
 #endif
 
+const char* RadioLibWrapper::chipName() const {
+  // Optional USE_* flags can describe more than one transceiver on a board.
+  // MESH_RADIO_PROFILE_CHIP follows the concrete driver selected by the build.
+#if MESH_RADIO_PROFILE_CHIP == 1262
+  return "SX1262";
+#elif MESH_RADIO_PROFILE_CHIP == 1268
+  return "SX1268";
+#elif MESH_RADIO_PROFILE_CHIP == 1276
+  return "SX1276";
+#elif MESH_RADIO_PROFILE_CHIP == 1272
+  return "SX1272";
+#elif MESH_RADIO_PROFILE_CHIP == 68
+  return "LLCC68";
+#elif MESH_RADIO_PROFILE_CHIP == 1110
+  return "LR1110";
+#elif MESH_RADIO_PROFILE_CHIP == 1121
+  return "LR1121";
+#elif MESH_RADIO_PROFILE_CHIP == 2021
+  return "LR2021";
+#else
+  return "Unknown";
+#endif
+}
+
 void RadioLibWrapper::begin() {
 #if MESH_ENABLE_RADIO_DIRECTION
   _direction_receive_disabled = false;

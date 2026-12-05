@@ -128,6 +128,9 @@ class UniversalLoRaRadio : public mesh::Radio {
   PhysicalLayer* physicalLayer() { return physical_; }
   const PhysicalLayer* physicalLayer() const { return physical_; }
   const char* familyName() const;
+  const char* chipName() const {
+    return family_ == mesh::LoRaRadioFamily::None ? "Unknown" : familyName();
+  }
   float defaultFrequency(float preferred) const {
     return mesh::autoLoRaInitialFrequency(family_, preferred);
   }

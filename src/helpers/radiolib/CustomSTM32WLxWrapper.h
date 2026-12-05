@@ -31,6 +31,7 @@ protected:
   }
 
 public:
+  const char* chipName() const { return "STM32WL"; }
   bool isTransmitChannelBusy() override {
     return _profiles.enabled() ? isReceiving() : isChannelActive(true);
   }
