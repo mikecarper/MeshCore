@@ -2807,7 +2807,7 @@ bool MyMesh::queueChannelText(uint8_t channel_idx, const uint8_t secret[32], flo
   return true;
 }
 
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
 static TransportKey gameRegionKey(const uint8_t* channel_event) {
   TransportKey scope;
   mesh::Utils::sha256(scope.key, sizeof(scope.key), channel_event + 1, channel_event[0]);
@@ -2817,7 +2817,7 @@ static TransportKey gameRegionKey(const uint8_t* channel_event) {
 
 void MyMesh::onChannelDataRecv(const mesh::GroupChannel &channel, mesh::Packet *pkt, uint16_t data_type,
                                const uint8_t *data, size_t data_len) {
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
   if (data_type == mesh::games::ChannelDataType) {
     mesh::games::Frame event;
     if (pkt->getRouteType() != ROUTE_TYPE_TRANSPORT_FLOOD
@@ -2871,7 +2871,7 @@ void MyMesh::onChannelDataRecv(const mesh::GroupChannel &channel, mesh::Packet *
 uint8_t MyMesh::onContactRequest(const ContactInfo &contact, uint32_t sender_timestamp, const uint8_t *data,
                                  uint8_t len, uint8_t *reply) {
   if (data == NULL || len == 0 || reply == NULL) return 0;
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
   if (data[0] == mesh::games::Request) {
     mesh::games::Frame event;
     if (!mesh::games::decode(data + 1, len - 1, event, true)
@@ -8019,8 +8019,9 @@ void MyMesh::handleCmdFrame(size_t len) {
         writeErrFrame(ERR_CODE_NOT_FOUND); // bad channel_idx
       }
     }
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
-  } else if (cmd_frame[0] == mesh::games::SendChannel) {
+  }
+#if COMPANION_FEATURE_MESH_GAMES
+  else if (cmd_frame[0] == mesh::games::SendChannel) {
     mesh::games::Frame event;
     if (len < 3 || !mesh::games::decodeChannel(cmd_frame + 2, len - 2, event)) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
@@ -8050,8 +8051,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       out_frame[0] = RESP_CODE_NO_MORE_MESSAGES;
       _serial->writeFrame(out_frame, 1);
     }
+  }
 #endif
-  } else if (cmd_frame[0] == CMD_SEND_CHANNEL_DATA) { // send GroupChannel datagram
+  else if (cmd_frame[0] == CMD_SEND_CHANNEL_DATA) { // send GroupChannel datagram
     if (len < 3) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
       return;
@@ -8096,12 +8098,12 @@ void MyMesh::handleCmdFrame(size_t len) {
     } else if (isAliasRadio2Defined()
         && parseCompanionChannelAlias(channel.name).kind == CompanionChannelKind::Meshtext) {
       writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
-    } else if (data_type == DATA_TYPE_RESERVED) {
-      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
-    } else if (data_type == mesh::games::ChannelDataType) {
-      writeErrFrame(ERR_CODE_ILLEGAL_ARG); // game traffic requires an explicit per-packet region
+    } else if (data_type == DATA_TYPE_RESERVED
+#if COMPANION_FEATURE_MESH_GAMES
+        || data_type == mesh::games::ChannelDataType // Game traffic requires a per-packet region.
 #endif
+    ) {
+      writeErrFrame(ERR_CODE_ILLEGAL_ARG);
     } else if (payload_len > MAX_GROUP_DATA_LENGTH) {
       MESH_DEBUG_PRINTLN("CMD_SEND_CHANNEL_DATA payload too long: %d > %d", payload_len, MAX_GROUP_DATA_LENGTH);
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);
@@ -8543,7 +8545,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         identity.readFrom(&cmd_frame[1], 64);
         if (_store->saveMainIdentity(identity)) {
           self_id = identity;
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
           game_inbox.clear();
 #endif
 #if MESH_ENABLE_MESHTEXT_CHAT
@@ -8708,7 +8710,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     ContactInfo *recipient = lookupContactByPubKey(pub_key, PUB_KEY_SIZE);
     if (recipient) {
       uint8_t *req_data = &cmd_frame[1 + PUB_KEY_SIZE];
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
       if (req_data[0] == mesh::games::Request) {
         mesh::games::Frame game;
         if (!mesh::games::decode(req_data + 1, len - (2 + PUB_KEY_SIZE), game)

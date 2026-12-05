@@ -73,12 +73,13 @@ class Inbox {
   static constexpr size_t Capacity = 4;
   static constexpr size_t MaxFrame = 2 + 32 + HeaderSize + MaxBody;
   static_assert(MaxFrame >= 3 + MaxChannelFrame);
+  static_assert(MaxFrame <= UINT8_MAX && Capacity <= UINT8_MAX);
   struct Entry {
-    size_t length;
+    uint8_t length;
     uint8_t data[MaxFrame];
   };
   Entry entries[Capacity]{};
-  size_t head = 0, count = 0;
+  uint8_t head = 0, count = 0;
 
 public:
   void clear() { head = count = 0; }

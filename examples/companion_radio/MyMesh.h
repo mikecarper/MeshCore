@@ -11,7 +11,7 @@
 #include <helpers/CompanionReader.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/ui/DisplayBuildFlags.h>
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
 #include <helpers/MeshGames.h>
 #endif
 
@@ -1186,7 +1186,7 @@ private:
 #endif
 
   TransportKey send_scope;
-#if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+#if COMPANION_FEATURE_MESH_GAMES
   mesh::games::Inbox game_inbox;
 #endif
 

@@ -23,6 +23,14 @@
   #endif
 #endif
 
+#ifndef COMPANION_FEATURE_MESH_GAMES
+  #if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
+    #define COMPANION_FEATURE_MESH_GAMES 1
+  #else
+    #define COMPANION_FEATURE_MESH_GAMES 0
+  #endif
+#endif
+
 #ifndef COMPANION_FEATURE_CHANNEL_TEXT_DEDUP
   #define COMPANION_FEATURE_CHANNEL_TEXT_DEDUP 1
 #endif

@@ -46,7 +46,7 @@ def full_command_keys(text):
     # Setters can reuse a named prefix for matching and value offsets. Count
     # those only when the prefix is actually compared against command input;
     # declarations used solely by help text do not establish parser coverage.
-    for name, key in re.findall(r'\bconst\s+char\s+(\w+)\s*\[\]\s*=\s*"set ([a-z][\w.]*) ?"', text):
+    for name, key in re.findall(r'\b(?:const|constexpr)\s+char\s+(\w+)\s*\[\]\s*=\s*"set ([a-z][\w.]*) ?"', text):
         if re.search(r'(?:strcmp|strncmp|memcmp)\((?:command|cmd|text),\s*' + re.escape(name) + r'\b', text):
             comparisons.append(('set', key))
     return tuple({key for kind, key in comparisons if kind == verb} for verb in ('set', 'get'))
