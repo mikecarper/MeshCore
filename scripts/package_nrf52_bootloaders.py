@@ -351,7 +351,7 @@ def main() -> None:
     parser.add_argument("destination", type=Path)
     parser.add_argument("--project-root", type=Path, default=ROOT)
     parser.add_argument("--cache-dir", type=Path)
-    parser.add_argument("--version", choices=(embedded.VERSION, embedded.STABLE_2_4_13),
+    parser.add_argument("--version", choices=(embedded.VERSION, embedded.STABLE_2_4_13, embedded.STABLE_2_4_14),
                         default=embedded.VERSION)
     args = parser.parse_args()
     receipt = stage_bootloader_catalog(args.destination, project_root=args.project_root,

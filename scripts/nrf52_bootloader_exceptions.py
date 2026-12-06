@@ -4,24 +4,26 @@ from __future__ import annotations
 
 import re
 
-from nrf52_embedded_bootloader import STABLE_2_4_13
+from nrf52_embedded_bootloader import STABLE_2_4_13, STABLE_2_4_14
 
 
 CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
 CASCADE_11901 = "v1.19.0.1-halo-keymind-cascade-dev"
+CASCADE_11902 = "v1.19.0.2-halo-keymind-cascade-dev"
+
+_RAK4631_FULL_STANDALONE = {"RAK_4631_repeater_unified_lora_ota",
+                           "RAK_4631_repeater_lora_ota_no_external_sensors"}
 
 _STANDALONE_FULL_TARGETS = {
     CASCADE_11803: {"RAK_4631_repeater_unified_lora_ota"},
-    CASCADE_11901: {
-        "RAK_4631_repeater_unified_lora_ota",
-        "RAK_4631_repeater_lora_ota_no_external_sensors",
-    },
+    CASCADE_11901: _RAK4631_FULL_STANDALONE,
+    CASCADE_11902: _RAK4631_FULL_STANDALONE,
 }
 
 
 def embedded_sensor_profiles(firmware_version: str | None, target: str,
                              bootloader_version: str) -> tuple[str, ...]:
-    if (bootloader_version == STABLE_2_4_13
+    if (bootloader_version in (STABLE_2_4_13, STABLE_2_4_14)
             and target in _STANDALONE_FULL_TARGETS.get(firmware_version, ())):
         return ("reduced",)
     return ("full", "reduced")
