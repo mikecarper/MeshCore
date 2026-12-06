@@ -31,7 +31,9 @@ On a board with compatible Keymind Cascade firmware, a slot-capable standard OTA
 2. Install the other compatible build using **Update**, reconnect, and choose **Save running firmware to B**.
 3. Choose **Restart into A** or **Restart into B**. Leave the storage in place and the radio powered while it copies and verifies the image. Reconnect to see which slot is running.
 
-Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog.
+Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog. The switch controls require a running application. Use DFU recovery if the selected build cannot start.
+
+**SenseCAP T1000-E and MeshTracker X1:** The flasher keeps dual boot hidden on these models. The X1 Companion gives its external flash to LittleFS for radio data, and T1000-E firmware can use the whole chip as a disk. Both need a way to store firmware files alongside existing data before their external flash can be used for switching. [X1 filesystem allocation](https://github.com/oltaco/CustomLFS/blob/0.2.3/src/CustomLFS_QSPIFlash.cpp#L787) · [T1000-E disk implementation](https://github.com/lyusupov/SoftRF/blob/master/software/firmware/source/SoftRF/src/platform/nRF52.cpp#L2163)
 
 ## Supported repeater families
 
