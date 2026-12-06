@@ -4093,16 +4093,20 @@ apply_esp32_full_size_profile() {
     heltec_tracker_v1_1_room_server_observer_mqtt|heltec_tracker_v2_room_server|\
     heltec_tracker_v2_room_server_observer_mqtt|\
     heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt|\
-    heltec_v2_room_server|heltec_v2_room_server_observer_mqtt)
+    heltec_v4_room_server|heltec_v4_room_server_observer_mqtt)
       # Preserve the complete Room post table and source geometry; compute
       # Merkle proofs from bounded groups instead of caching every leaf.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_BOUNDED_SOURCE_PROOFS=1"
       ;;
+    heltec_v2_room_server|heltec_v2_room_server_observer_mqtt|\
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_|\
     tbeam_room_server_observer_mqtt|tbeam_sx1262_room_server_observer_mqtt|tbeam_sx1276_room_server_observer_mqtt)
       if [[ "${env_name,,}" == tbeam_room_server_observer_mqtt ]]; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DROOM_REPLAY_CACHE_RTC_SLOW_STORAGE=1 -DROOM_GAMES_PSRAM_STORAGE=1"
+      elif [[ "${env_name,,}" == lilygo_tlora_v2_1_1_6_room_server* ]]; then
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DROOM_GAMES_RTC_SLOW_STORAGE=1 -DMESH_COMPACT_ELEGANT_OTA=1"
+        record_build_reduction "WiFi OTA uses the compact upload page; authenticated upload protocol retained"
       fi
       # Preserve all 32 Room posts in genuine byte-accessible RTC SLOW memory.
       # The bounded proof implementation serves the same maximum 4096 leaves
@@ -4143,6 +4147,9 @@ apply_esp32_full_size_profile() {
   # Preserve all 128 advert-source records and complete Full settings. These
   # exact S3 recipes use real retained RTC banks for part of the same table.
   case "${env_name,,}" in
+    sensecapindicator-lora_repeater|xiao_s3_repeater|xiao_s3_repeater_observer_mqtt)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_SLOW_SLOTS=8"
+      ;;
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
     heltec_tracker_v2_repeater|heltec_tracker_v2_repeater_observer_mqtt)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_FAST_SLOTS=50 -DFLOOD_ADVERT_RTC_SLOW_SLOTS=50"
@@ -4699,9 +4706,10 @@ apply_companion_radio_full_profile() {
       # after the merged CLI additions by sharing identical reply fragments.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1"
     elif [[ "${env_name,,}" == rak_3401_companion_radio_full ]]; then
-      # Keep every OTA target name and the exact CLI replies in the existing
-      # RAK3401 application slot using shared code and the fingerprint index.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 -fno-inline-functions"
+      # Share the RAK4631 Full's compact CLI, Reader and crypto paths. Keep
+      # the local display name and numeric matching for every peer target.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DMESH_CLI_COMPACT_REPLIES_DEFAULT=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
+      record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
     elif [[ "${env_name,,}" == mesh_pocket_companion_radio_full ]]; then
       # Keep all features and target names in the existing application slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 -fno-inline-functions"
@@ -4897,7 +4905,11 @@ apply_companion_radio_full_profile() {
         if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
           # These C3 targets retain 216 normal and 128 active-OTA frames.
           # The terminal grows its initial scrollback when heap permits.
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+          local rtc_fast_frames=34
+          if [[ "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
+            rtc_fast_frames=36
+          fi
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=${rtc_fast_frames} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
           record_build_reduction \
             "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
         elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then
@@ -4937,7 +4949,7 @@ apply_companion_radio_full_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=150"
       # Retain 256 frames normally and 128 while mOTA borrows the workspace.
       # Keep the RGB565 canvas and grow terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DOTA_PRESERVE_UNREAD_ON_BORROW=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DOTA_PRESERVE_UNREAD_ON_BORROW=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
         "companion.capacity limited to 150 contacts for runtime RAM; 256 queued frames and all Full transports retained"
       record_build_reduction \
@@ -4948,15 +4960,15 @@ apply_companion_radio_full_profile() {
     nibble_zero_connect_companion_radio_full_)
       # Keep room for TinyUSB alongside WiFi and BLE by putting existing
       # queue slots in RTC RAM and growing terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       ;;
     nibble_screen_connect_companion_radio_full_)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       ;;
     mke_s3_companion_radio_full)
-      # Retain all 256 frames and 350 contacts on the non-PSRAM S3. Move 34
-      # frames into each RTC bank and allocate terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      # Retain all 256 frames and 350 contacts on the non-PSRAM S3. Use 34
+      # RTC FAST and 37 RTC SLOW slots, with terminal scrollback on demand.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=37 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     sensecapindicator-lora_companion_radio_full|\
@@ -4999,9 +5011,9 @@ apply_companion_radio_full_profile() {
   esac
 
   if [ "${env_name,,}" = lilygo_tlora_v2_1_1_6_companion_radio_full ]; then
-    # Keep all 16 offline slots and the static DRAM reserve by moving twelve
+    # Keep all 16 offline slots and the static DRAM reserve by moving fourteen
     # CPU-owned frames to RTC SLOW, separate from OTA and transport buffers.
-    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=12"
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=14"
   fi
   if [ "${env_name,,}" = tbeam_companion_radio_full ]; then
     # Pack the task-context code when both wireless stacks share IRAM.

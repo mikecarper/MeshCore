@@ -316,6 +316,16 @@ int main() {
                 EMBED.download_zip(item, self.cache)
         self.assertFalse(cached.exists())
 
+    def test_previous_workspace_archive_populates_shared_cache_without_a_download(self):
+        data = candidate(boot_image())
+        item = profile(data)
+        shared = self.project / "shared-cache"
+        another_checkout = self.project / "another-checkout"
+        with patch.object(EMBED, "urlopen") as download:
+            self.assertEqual(EMBED.download_zip(item, shared, previous_cache=self.cache), data)
+            self.assertEqual(EMBED.download_zip(item, shared, previous_cache=another_checkout), data)
+        download.assert_not_called()
+
     def test_effective_ota_flags_and_exact_source_role_fail_closed(self):
         for flags in ("-DNRF52_PLATFORM", "-DENABLE_OTA=1", "-DNRF52_PLATFORM -DENABLE_OTA=0",
                       "-DNRF52_PLATFORM -DENABLE_OTA=1 -UENABLE_OTA",
@@ -417,6 +427,12 @@ int main() {
                 self.assertEqual(result["hardware"], "RAK_4631")
 
     def test_pio_hook_requires_explicit_version_and_correct_mcu(self):
+        from configparser import ConfigParser
+
+        cache_directory = self.project / "pio-cache"
+        config = ConfigParser()
+        config["platformio"] = {"cache_dir": str(cache_directory)}
+
         class Environment(dict):
             def __init__(inner):
                 super().__init__(PROJECT_DIR=str(self.project), PIOENV="RAK_4631_repeater",
@@ -431,6 +447,8 @@ int main() {
             def GetProjectOption(inner, key, default):
                 self.assertEqual(key, "build_src_filter")
                 return "+<../examples/simple_repeater>"
+            def GetProjectConfig(inner):
+                return config
             def AppendUnique(inner, **kwargs):
                 inner.actions.append(("append", kwargs))
             def BuildSources(inner, *args, **kwargs):
@@ -457,6 +475,7 @@ int main() {
         environment = Environment()
         execute(environment, MESHCORE_NRF52_EMBED_BOOTLOADER="2.4.12")
         generated = self.project / "hook-build/bootloader-migration-resource"
+        self.assertEqual(len(list((cache_directory / "meshcore-otafix").glob("*.zip"))), 1)
         self.assertEqual((generated / "BootloaderMigrationResource.bin").read_bytes(), boot_image())
         self.assertEqual(environment.actions[0], ("append", {
             "CPPDEFINES": [("OTA_BOOTLOADER_MIGRATION", 1)], "CPPPATH": [str(generated)]}))

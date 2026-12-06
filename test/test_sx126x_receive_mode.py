@@ -2,10 +2,11 @@
 """Exercise legacy/current status reads and the mode probe on pinned SPI transport."""
 from pathlib import Path
 import os
-import re
 import subprocess
 import tempfile
 import unittest
+
+from radiolib_test_dependency import pinned_source
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -142,21 +143,7 @@ int main() {
 
 class ReceiveModeTest(unittest.TestCase):
     def test_real_spi_transport_legacy_current_and_mode_probe(self):
-        candidates = sorted((ROOT / '.pio/libdeps').glob('*/RadioLib/src/Module.cpp'))
-        # A read-only pinned dependency can be shared by isolated source reviews.
-        installed = os.environ.get('MESH_TEST_RADIOLIB_DIR')
-        if installed:
-            candidates.insert(0, Path(installed) / 'src/Module.cpp')
-        pin = re.search(r'jgromes/RadioLib.git#([0-9a-f]{40})',
-                        (ROOT / 'platformio.ini').read_text()).group(1)
-        lib = None
-        for candidate in candidates:
-            installed = subprocess.run(
-                ['git', '-C', str(candidate.parent.parent), 'rev-parse', 'HEAD'],
-                capture_output=True, text=True)
-            if installed.returncode == 0 and installed.stdout.strip() == pin:
-                lib = candidate.parent
-                break
+        lib = pinned_source()
         if lib is None:
             self.skipTest('Build a firmware environment to install the pinned RadioLib dependency')
         commands = (lib / 'modules/SX126x/SX126x_commands.cpp').read_text()

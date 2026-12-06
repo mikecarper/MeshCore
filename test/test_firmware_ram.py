@@ -2028,7 +2028,8 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                 self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", result.stdout)
             self.assertNotIn("-DOTA_PRESERVE_UNREAD_ON_BORROW=1", result.stdout)
             if target in ("Xiao_C3_companion_radio_full", "Heltec_ct62_companion_radio_full"):
-                self.assertIn("-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34", result.stdout)
+                rtc_frames = 36 if target == "Heltec_ct62_companion_radio_full" else 34
+                self.assertIn(f"-DCOMPANION_RTC_FAST_OFFLINE_FRAMES={rtc_frames}", result.stdout)
                 self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
             self.assertIn("-DWIFI_OTA_SEEDER=1", result.stdout)
             self.assertIn("-DBLE_PIN_CODE=123456", result.stdout)

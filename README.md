@@ -1,5 +1,7 @@
 ## What KeyMind Cascade adds to MeshCore
 
+**Current stable release: [1.19.0.1 USA Cascade](https://github.com/mikecarper/MeshCore/releases/tag/v1.19.0.1-halo-keymind-cascade-dev-d63a64a0).**
+
 Features vary by board and firmware role.
 
 - **Update a Companion from an iPhone or Android phone.** Use Wi-Fi on supported ESP32 builds or Bluetooth DFU on supported nRF52 builds. [Companion updates](https://mikecarper.github.io/MeshCore/full_companion_features/#update-the-companion-itself)

@@ -239,6 +239,11 @@ class FloodAdvertRtcTests(unittest.TestCase):
         end=text.index('\n  esac',start)+len('\n  esac')
         case=text[start:end]
         for target,fast,slow in (
+            ('SenseCapIndicator-LoRa_repeater',0,8),
+            ('SenseCapIndicator-LoRa-N16R2_repeater',0,0),
+            ('Xiao_S3_repeater',0,8),
+            ('Xiao_S3_repeater_observer_mqtt',0,8),
+            ('Xiao_S3_WIO_repeater',0,0),
             ('Heltec_Wireless_Tracker_repeater',50,50),
             ('Heltec_Wireless_Tracker_repeater_observer_mqtt',50,50),
             ('heltec_tracker_v2_repeater',50,50),

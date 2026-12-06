@@ -159,7 +159,7 @@ def _asset(profile, version=VERSION):
     return asset
 
 
-def download_zip(profile, cache_dir, version=VERSION):
+def download_zip(profile, cache_dir, version=VERSION, *, previous_cache=None):
     asset = _asset(profile, version)
     cache = Path(cache_dir)
     cache.mkdir(parents=True, exist_ok=True)
@@ -168,14 +168,21 @@ def download_zip(profile, cache_dir, version=VERSION):
     def valid(data):
         return len(data) == asset["size"] and hashlib.sha256(data).hexdigest() == asset["sha256"]
 
-    if path.is_file() and path.stat().st_size == asset["size"]:
-        data = path.read_bytes()
-        if valid(data):
-            return data
-    with urlopen(asset["url"], timeout=60) as response:
-        data = response.read(asset["size"] + 1)
-    if not valid(data):
-        raise ValueError("downloaded bootloader ZIP size/SHA-256 mismatch")
+    for directory in (cache, previous_cache):
+        if directory is None:
+            continue
+        candidate = Path(directory) / path.name
+        if candidate.is_file() and candidate.stat().st_size == asset["size"]:
+            data = candidate.read_bytes()
+            if valid(data):
+                if candidate == path:
+                    return data
+                break
+    else:
+        with urlopen(asset["url"], timeout=60) as response:
+            data = response.read(asset["size"] + 1)
+        if not valid(data):
+            raise ValueError("downloaded bootloader ZIP size/SHA-256 mismatch")
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(dir=cache, prefix="otafix-", delete=False) as stream:
@@ -356,8 +363,10 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     if legacy_path and (version != VERSION or parsed["sourceHardware"] != "RAK_4631"
                         or profile["id"] != "wiscore_rak4631_auto"):
         raise ValueError("the qualified legacy bridge is restricted to RAK4631")
-    image, identity = validate_candidate_zip(download_zip(
-        profile, cache_dir or Path(project) / ".pio/otafix-cache", version), profile, project, version)
+    project_cache = Path(project) / ".pio/otafix-cache"
+    archive = download_zip(profile, cache_dir or project_cache, version,
+                           previous_cache=project_cache if cache_dir else None)
+    image, identity = validate_candidate_zip(archive, profile, project, version)
     linked_base = application_base(project, linker)
     if linked_base is not None and linked_base != identity.app_base:
         raise ValueError("candidate SoftDevice base does not match the application linker")

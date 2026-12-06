@@ -19,7 +19,30 @@ ROOT = Path(__file__).resolve().parents[1]
 SUFFIXES = {".bin", ".zip", ".uf2", ".hex"}
 PLATFORMS = {"ESP32_PLATFORM": "esp32", "NRF52_PLATFORM": "nrf52",
              "RP2040_PLATFORM": "noflash", "STM32_PLATFORM": "noflash"}
+ADDITIONAL_MAKERS = {"dfrobot": {"name": "DFRobot"}}
 ADDITIONAL_HARDWARE_CARDS = {
+    ("esp32", "DFRobot_LoRaWAN_ESP32S3"): {
+        "maker": "dfrobot", "name": "DFRobot LoRaWAN ESP32-S3", "type": "esp32"},
+    ("esp32", "LilyGo_TLoRa_Pager_LR1121"): {
+        "maker": "lilygo", "name": "LilyGo T-LoRa Pager LR1121", "type": "esp32"},
+    ("esp32", "LilyGo_TLoRa_Pager_SX1262"): {
+        "maker": "lilygo", "name": "LilyGo T-LoRa Pager SX1262", "type": "esp32"},
+    ("esp32", "Meshadventurer_sx1262"): {
+        "maker": "meshadventurer", "name": "Meshadventurer SX1262", "type": "esp32"},
+    ("esp32", "Meshadventurer_sx1268"): {
+        "maker": "meshadventurer", "name": "Meshadventurer SX1268", "type": "esp32"},
+    ("noflash", "Pico2W"): {
+        "maker": "raspberry", "name": "Raspberry Pi Pico 2 W + SX1262", "type": "noflash"},
+    ("nrf52", "heltec_meshpocket_v2"): {
+        "maker": "heltec", "name": "Heltec MeshPocket V2", "type": "nrf52"},
+    ("nrf52", "heltec_rc52"): {
+        "maker": "heltec", "name": "Heltec RC52", "type": "nrf52"},
+    ("nrf52", "heltec_rc52_without_display"): {
+        "maker": "heltec", "name": "Heltec RC52 without display", "type": "nrf52"},
+    ("nrf52", "WioTrackerL1Eink"): {
+        "maker": "seeed", "name": "Seeed Wio Tracker L1 E-Ink", "type": "nrf52"},
+    ("esp32", "Xiao_S3_WIO_NoGPS"): {
+        "maker": "seeed", "name": "XIAO ESP32-S3 Wio without GPS", "type": "esp32"},
     ("esp32", "Waveshare_S3_LR1121"): {
         "maker": "waveshare", "name": "Waveshare ESP32-S3 LR1121", "type": "esp32"},
     ("esp32", "Wio_Tracker_L2"): {
@@ -223,8 +246,11 @@ def generate(catalog, plan, family, records, profiles, repo):
                 indexes = set(by_hardware.get(card_key, set()))
             if not indexes and card_key in ADDITIONAL_HARDWARE_CARDS:
                 card = ADDITIONAL_HARDWARE_CARDS[card_key]
-                if card["maker"] not in catalog["maker"]:
-                    raise ValueError("new hardware card has no curated maker")
+                maker = card["maker"]
+                if maker not in result["maker"]:
+                    if maker not in ADDITIONAL_MAKERS:
+                        raise ValueError("new hardware card has no curated maker")
+                    result["maker"][maker] = ADDITIONAL_MAKERS[maker].copy()
                 indexes = {len(result["device"])}
                 result["device"].append({**card, "firmware": []})
                 by_hardware[card_key] = indexes

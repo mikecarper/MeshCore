@@ -139,7 +139,7 @@ class Rak15002SdSeederTests(unittest.TestCase):
                      "OTA_HEAP_CONTEXT"):
             self.assertIn(flag, effective)
         libraries = recipes.value(ENV, "lib_deps")
-        self.assertIn("SdFat-beta.git#a249cfa", libraries)
+        self.assertIn("SdFat-beta/archive/a249cfa", libraries)
         self.assertIn("u-blox", libraries)
         self.assertIn("SSD1306", libraries)
         base_flags = recipes.value(BASE, "build_flags")

@@ -251,16 +251,28 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def test_generic_c3_retains_all_224_frames_during_real_ota(self):
         self.check_fifo(224, 0, 'ESP32C3')
 
+    def test_ct62_retains_all_216_frames_during_real_ota(self):
+        self.check_fifo(216, 0, 'ESP32C3', fast=36, board='HELTEC_HT_CT62')
+
     def test_s3_boards_retain_all_256_frames_during_real_ota(self):
         for frames in (32, 34):
             with self.subTest(frames=frames):
                 self.check_fifo(256, frames, 'ESP32S3', fast=frames)
 
+    def test_wireless_tracker_retains_all_256_frames_during_real_ota(self):
+        self.check_fifo(256, 36, 'ESP32S3', fast=34, board='HELTEC_WIRELESS_TRACKER')
+
+    def test_mke_s3_retains_all_256_frames_with_the_larger_slow_bank(self):
+        self.check_fifo(256, 37, 'ESP32S3', fast=34, board='MKE_S3')
+
+    def test_nibble_zero_retains_all_256_frames_with_the_larger_fast_bank(self):
+        self.check_fifo(256, 39, 'ESP32S3', fast=36, board='NIBBLE_ZERO_CONNECT')
+
     def test_s3_fast_bank_only_retains_all_256_frames_during_real_ota(self):
         self.check_fifo(256, 0, 'ESP32S3')
 
     def test_classic_full_retains_all_16_frames_and_clears_rtc(self):
-        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 8), ('LILYGO_TLORA', 12)):
+        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 8), ('LILYGO_TLORA', 14)):
             with self.subTest(board=board, slow=slow):
                 self.check_fifo(16, slow, 'ESP32', fast=0, board=board)
 
@@ -385,20 +397,20 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('Generic_ESPNOW_companion_radio_full', 34, 0, 100, 224),
                 ('Heltec_WSL3_companion_radio_full', 32, 32, 350, 256),
                 ('Xiao_C3_companion_radio_full', 34, 0, 100, 216),
-                ('Heltec_CT62_companion_radio_full', 34, 0, 100, 216),
+                ('Heltec_CT62_companion_radio_full', 36, 0, 100, 216),
                 ('Heltec_v3_companion_radio_full', 34, 34, 100, 256),
                 ('Heltec_v3_companion_radio_usb', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_ble', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_wifi', 0, 0, 350, 256),
                 ('Heltec_v2_companion_radio_full', 0, 8, 100, 16),
-                ('Heltec_Wireless_Tracker_companion_radio_full', 34, 34, 150, 256),
+                ('Heltec_Wireless_Tracker_companion_radio_full', 34, 36, 150, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_full', 32, 32, 350, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_ble', 0, 0, 350, 256),
-                ('MKE_s3_companion_radio_full', 34, 34, 350, 256),
+                ('MKE_s3_companion_radio_full', 34, 37, 350, 256),
                 ('ThinkNode_M2_companion_radio_full', 0, 0, 350, 256),
                 ('ThinkNode_M5_companion_radio_full', 0, 0, 350, 256),
                 ('M5Stack_Cardputer_Adv_companion_radio_full', 34, 40, 350, 254),
-                ('nibble_zero_connect_companion_radio_full_', 34, 39, None, 256),
+                ('nibble_zero_connect_companion_radio_full_', 36, 39, None, 256),
                 ('Meshadventurer_companion_radio_full', 0, 12, 96, 16),
                 ('Meshadventurer_m33s_companion_radio_full', 0, 12, 96, 16),
                 ('Meshadventurer_sx1262_companion_radio_full', 0, 12, 100, 16),

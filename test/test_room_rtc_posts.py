@@ -135,9 +135,9 @@ int main(int argc,char** argv) {
                    "-DMESHCORE_EXPANDED_PARTITION_PROFILE=1"], True),
                  *((["-DROOM_POSTS_RTC_SLOW_STORAGE=1", "-DESP32_PLATFORM=1", "-D" + board + "=1",
                      "-DMESHCORE_EXPANDED_PARTITION_PROFILE=1"], True)
-                   for board in ("TBEAM_SX1262", "TBEAM_SX1276")),
+                   for board in ("HELTEC_LORA_V2", "TBEAM_SX1262", "TBEAM_SX1276")),
                  *((["-DROOM_POSTS_RTC_SLOW_STORAGE=1", "-DESP32_PLATFORM=1", "-D" + board + "=1"], False)
-                   for board in ("LILYGO_TLORA", "TBEAM_SX1262", "TBEAM_SX1276")))
+                   for board in ("HELTEC_LORA_V2", "LILYGO_TLORA", "TBEAM_SX1262", "TBEAM_SX1276")))
         for flags, valid in cases:
             with self.subTest(flags=flags):
                 result = subprocess.run([shutil.which("g++") or "clang++", "-std=c++17", "-x", "c++",
@@ -152,6 +152,8 @@ int main(int argc,char** argv) {
             start = text.index(name + "() {")
             functions.append(text[start:text.index("\n}\n", start) + 2])
         targets = {
+            "Heltec_v2_room_server": True,
+            "Heltec_v2_room_server_observer_mqtt": True,
             "Tbeam_SX1262_room_server_observer_mqtt": True,
             "Tbeam_SX1276_room_server_observer_mqtt": True,
             "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_": True,

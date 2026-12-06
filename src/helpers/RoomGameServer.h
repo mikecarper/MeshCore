@@ -2,6 +2,7 @@
 
 #include "MeshGames.h"
 #include "RoomHoldem.h"
+#include <new>
 #include <string.h>
 
 namespace mesh::games {
@@ -35,15 +36,25 @@ private:
     uint8_t count;
   };
 
+  struct DeckState {
+    uint8_t deck[DeckSize];
+    uint8_t discard[DeckSize];
+    uint8_t state[MaxBody - 2];
+  };
+
+  // Poker owns its own deck and state. Other games share the generic deck.
+  union MatchState {
+    DeckState decks;
+    RoomHoldem holdem;
+    constexpr MatchState() : decks{} {}
+  };
+
   struct Match {
     uint32_t id, revision, last_activity;
     uint8_t game, count, turn, remaining, discard_count, state_length;
     bool started, uses_deck;
     Player players[MaxPlayers];
-    uint8_t deck[DeckSize];
-    uint8_t discard[DeckSize];
-    uint8_t state[MaxBody - 2];
-    RoomHoldem holdem;
+    MatchState storage;
 
     int seat(const uint8_t* key) const {
       for (unsigned i = 0; i < count; ++i) {
@@ -55,18 +66,18 @@ private:
 
   static void drawCard(Match& match, unsigned seat) {
     Player& player = match.players[seat];
-    player.cards[player.count++] = match.deck[--match.remaining];
+    player.cards[player.count++] = match.storage.decks.deck[--match.remaining];
   }
 
   template<class RandomIndex>
   static void deal(Match& match, unsigned cards, RandomIndex random_index) {
     match.uses_deck = true;
-    for (unsigned i = 0; i < DeckSize; ++i) match.deck[i] = i;
+    for (unsigned i = 0; i < DeckSize; ++i) match.storage.decks.deck[i] = i;
     for (unsigned i = DeckSize; i > 1; --i) {
       const unsigned j = random_index(i);
-      const uint8_t card = match.deck[i - 1];
-      match.deck[i - 1] = match.deck[j];
-      match.deck[j] = card;
+      const uint8_t card = match.storage.decks.deck[i - 1];
+      match.storage.decks.deck[i - 1] = match.storage.decks.deck[j];
+      match.storage.decks.deck[j] = card;
     }
     match.remaining = DeckSize;
     for (unsigned i = 0; i < cards; ++i)
@@ -93,11 +104,11 @@ private:
     const uint8_t action = frame.body[0];
     if (action == 2) {
       if (frame.size != 1) return false;
-      auto& passes = match.state[KingsPasses];
-      passes = match.remaining || match.state[KingsPlayed] ? 0 : passes + 1;
-      match.state[KingsPlayed] = 0;
+      auto& passes = match.storage.decks.state[KingsPasses];
+      passes = match.remaining || match.storage.decks.state[KingsPlayed] ? 0 : passes + 1;
+      match.storage.decks.state[KingsPlayed] = 0;
       if (passes == match.count) {
-        match.state[KingsResult] = KingsDraw;
+        match.storage.decks.state[KingsResult] = KingsDraw;
         match.turn = NoCard;
       } else {
         match.turn = (match.turn + 1) % match.count;
@@ -107,7 +118,7 @@ private:
     }
     if (action > 1 || frame.size != 3 || frame.body[2] >= KingsPiles) return false;
     const uint8_t source = frame.body[1], dest = frame.body[2];
-    uint8_t* target = match.state + 2 * dest;
+    uint8_t* target = match.storage.decks.state + 2 * dest;
     if (action == 0) {
       Player& player = match.players[seat];
       if (source >= DeckSize || !fitsKingsPile(source, target[0], dest) || !removeCard(player, source))
@@ -115,18 +126,18 @@ private:
       if (target[0] == NoCard) target[1] = source;
       target[0] = source;
       if (!player.count) {
-        match.state[KingsResult] = seat;
+        match.storage.decks.state[KingsResult] = seat;
         match.turn = NoCard;
       }
     } else {
       if (source >= KingsPiles || source == dest) return false;
-      uint8_t* pile = match.state + 2 * source;
+      uint8_t* pile = match.storage.decks.state + 2 * source;
       if (pile[0] == NoCard || !fitsKingsPile(pile[1], target[0], dest)) return false;
       if (target[0] == NoCard) target[1] = pile[1];
       target[0] = pile[0];
       pile[0] = pile[1] = NoCard;
     }
-    match.state[KingsPlayed] = 1;
+    match.storage.decks.state[KingsPlayed] = 1;
     return true;
   }
 
@@ -151,22 +162,23 @@ private:
     reply[i++] = match.game;
     reply[i++] = match.started;
     reply[i++] = match.count;
-    reply[i++] = poker ? match.holdem.turn() : match.turn;
+    reply[i++] = poker ? match.storage.holdem.turn() : match.turn;
     reply[i++] = match.remaining;
     reply[i++] = match.discard_count;
-    reply[i++] = match.discard_count ? match.discard[match.discard_count - 1] : NoCard;
+    reply[i++] = !poker && match.discard_count
+        ? match.storage.decks.discard[match.discard_count - 1] : NoCard;
     const size_t length_index = i++;
     for (unsigned seat = 0; seat < match.count; ++seat) {
       memcpy(reply + i, match.players[seat].key, 6);
       i += 6;
     }
     if (poker) {
-      const unsigned length = match.holdem.snapshot(reply + i, match.count, requester);
+      const unsigned length = match.storage.holdem.snapshot(reply + i, match.count, requester);
       reply[length_index] = length;
       return i + length;
     }
     if (match.game == KingsCornerGame) {
-      memcpy(reply + i, match.state, KingsResult + 1);
+      memcpy(reply + i, match.storage.decks.state, KingsResult + 1);
       i += KingsResult + 1;
       for (unsigned seat = 0; seat < match.count; ++seat) reply[i++] = match.players[seat].count;
       reply[i++] = requester;
@@ -180,7 +192,7 @@ private:
       return i + HandBitmapSize;
     }
     reply[length_index] = match.state_length;
-    memcpy(reply + i, match.state, match.state_length);
+    memcpy(reply + i, match.storage.decks.state, match.state_length);
     return i + match.state_length;
   }
 
@@ -260,8 +272,10 @@ public:
       vacant->revision = 1;
       vacant->count = 1;
       vacant->last_activity = now;
-      if (vacant->game == KingsCornerGame) {
-        memset(vacant->state, NoCard, KingsResult + 1);
+      if (vacant->game == RoomHoldem::GameId) {
+        new (&vacant->storage.holdem) RoomHoldem{};
+      } else if (vacant->game == KingsCornerGame) {
+        memset(vacant->storage.decks.state, NoCard, KingsResult + 1);
         vacant->turn = NoCard;
       }
       memcpy(vacant->players[0].key, sender, KeySize);
@@ -294,7 +308,7 @@ public:
       case Operation::Start: {
         if (seat != 0) return error(Status::Forbidden);
         if (poker) {
-          if (frame.size || !match->holdem.start(match->count, random_index))
+          if (frame.size || !match->storage.holdem.start(match->count, random_index))
             return error(Status::Invalid);
           match->started = true;
           break;
@@ -303,8 +317,8 @@ public:
           if (match->started || match->count < 2 || frame.size) return error(Status::Invalid);
           deal(*match, 7, random_index);
           for (unsigned i = 0; i < 4; ++i) {
-            const uint8_t card = match->deck[--match->remaining];
-            match->state[2 * i] = match->state[2 * i + 1] = card;
+            const uint8_t card = match->storage.decks.deck[--match->remaining];
+            match->storage.decks.state[2 * i] = match->storage.decks.state[2 * i + 1] = card;
           }
           match->started = true;
           match->turn = 1;
@@ -320,16 +334,19 @@ public:
         match->started = true;
         if (cards) {
           deal(*match, cards, random_index);
-          if (discard_first) match->discard[match->discard_count++] = match->deck[--match->remaining];
+          if (discard_first) {
+            match->storage.decks.discard[match->discard_count++] =
+                match->storage.decks.deck[--match->remaining];
+          }
         }
         break;
       }
       case Operation::Move: {
         if (poker) {
           if (!match->started) return error(Status::Invalid);
-          if (seat != match->holdem.turn()) return error(Status::WrongTurn);
+          if (seat != match->storage.holdem.turn()) return error(Status::WrongTurn);
           if (!frame.size || frame.size != (frame.body[0] == RoomHoldem::RaiseTo ? 2 : 1)
-              || !match->holdem.move(seat, frame.body[0], frame.size == 2 ? frame.body[1] : 0))
+              || !match->storage.holdem.move(seat, frame.body[0], frame.size == 2 ? frame.body[1] : 0))
             return error(Status::Invalid);
           break;
         }
@@ -344,10 +361,10 @@ public:
         if (discard_card && card == NoCard) return error(Status::Invalid);
         if (card != NoCard) {
           if (!removeCard(match->players[seat], card)) return error(Status::Invalid);
-          if (discard_card) match->discard[match->discard_count++] = card;
+          if (discard_card) match->storage.decks.discard[match->discard_count++] = card;
         }
         match->state_length = frame.size - 2;
-        memcpy(match->state, frame.body + 2, match->state_length);
+        memcpy(match->storage.decks.state, frame.body + 2, match->state_length);
         if (frame.body[0] & 1) match->turn = (match->turn + 1) % match->count;
         break;
       }
@@ -359,7 +376,7 @@ public:
         uint8_t& available = from_discard ? match->discard_count : match->remaining;
         if (!available) return error(Status::Full);
         Player& player = match->players[seat];
-        const uint8_t* pile = from_discard ? match->discard : match->deck;
+        const uint8_t* pile = from_discard ? match->storage.decks.discard : match->storage.decks.deck;
         player.cards[player.count++] = pile[--available];
         break;
       }

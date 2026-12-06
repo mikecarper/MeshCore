@@ -1222,7 +1222,12 @@ console.log('role-specific runtime directions tests passed');
 
 // Every currently published profile must retain its own release-bound controls.
 // Bootloader-carrying applications stay separate from ordinary applications.
-const publishedControls = require('../docs/_data/firmware_controls.json');
+const publishedControls = require('../docs/_data/firmware_controls_1.18.0.2.json');
+const stableControls = require('../docs/_data/firmware_controls.json');
+assert(stableControls.familyTag.startsWith('v1.19.0.1-'));
+const stableEmbedded = Object.values(stableControls.profiles).filter(info => info.embeddedBootloader);
+assert.strictEqual(stableEmbedded.length, 200);
+assert(stableEmbedded.every(info => info.embeddedBootloader.release === '2.4.13'));
 function publishedAssetTag(target) {
   const source = publishedControls.profiles[target]?.embeddedBootloaderSource;
   return source ? publishedControls.familyTag.replace(/-[0-9a-f]{8}$/, '-' + source.slice(0, 8))

@@ -120,13 +120,15 @@ for target in heltec_tracker_v1_1_repeater_observer_mqtt \
   fi
 done
 
-# These exact Tracker Room Full profiles preserve all 254 neighbours and
+# These exact Full Room profiles preserve all 254 neighbours and
 # source geometry while selecting the bounded source-proof implementation.
 for full in 0 1; do
   ESP32_FULL_BUILD=$full
   for target in heltec_tracker_v1_1_room_server_observer_mqtt \
                 heltec_tracker_v2_room_server \
                 heltec_tracker_v2_room_server_observer_mqtt \
+                heltec_v4_room_server \
+                heltec_v4_room_server_observer_mqtt \
                 heltec_tracker_v2_companion_radio_full_femon; do
     PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
     PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
@@ -143,11 +145,13 @@ for full in 0 1; do
   done
 done
 
-# The exact Full TLora Room recipes keep their complete 32-post bank and
+# These exact Full Room recipes keep their complete 32-post bank and
 # maximum source geometry while moving cold bytes to real RTC SLOW storage.
 for full in 0 1; do
   ESP32_FULL_BUILD=$full
-  for target in LilyGo_TLora_V2_1_1_6_room_server \
+  for target in Heltec_v2_room_server \
+                Heltec_v2_room_server_observer_mqtt \
+                LilyGo_TLora_V2_1_1_6_room_server \
                 LilyGo_TLora_V2_1_1_6_room_server_ \
                 LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt \
                 LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_ \
@@ -157,8 +161,7 @@ for full in 0 1; do
                 Tbeam_SX1262_room_server_observer_mqtt \
                 Tbeam_SX1276_room_server_observer_mqtt \
                 Tbeam_repeater_observer_mqtt \
-                LilyGo_T3S3_room_server_observer_mqtt \
-                Heltec_v4_room_server; do
+                LilyGo_T3S3_room_server_observer_mqtt; do
     PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
     PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
     PLATFORMIO_BUILD_FLAGS=""
@@ -167,7 +170,7 @@ for full in 0 1; do
     expected=0
     if [ "$full" = 1 ]; then
       case "${target,,}" in
-        lilygo_tlora_v2_1_1_6_room_server*|tbeam_room_server_observer_mqtt|\
+        heltec_v2_room_server*|lilygo_tlora_v2_1_1_6_room_server*|tbeam_room_server_observer_mqtt|\
         tbeam_sx1262_room_server_observer_mqtt|tbeam_sx1276_room_server_observer_mqtt)
           expected=1 ;;
       esac
@@ -176,6 +179,13 @@ for full in 0 1; do
       found=0
       [[ " $PLATFORMIO_BUILD_FLAGS " == *" -D$flag=1 "* ]] && found=1
       [ "$found" = "$expected" ] || fail "$target Full=$full wrong $flag policy"
+    done
+    compact_room=0
+    if [ "$full" = 1 ] && [[ "${target,,}" == lilygo_tlora_v2_1_1_6_room_server* ]]; then compact_room=1; fi
+    for flag in ROOM_GAMES_RTC_SLOW_STORAGE MESH_COMPACT_ELEGANT_OTA; do
+      found=0
+      [[ " $PLATFORMIO_BUILD_FLAGS " == *" -D$flag=1 "* ]] && found=1
+      [ "$found" = "$compact_room" ] || fail "$target Full=$full wrong $flag policy"
     done
   done
 done

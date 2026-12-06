@@ -21,6 +21,7 @@ if requested:
     if str(board.get("build.mcu", "")).lower() != "nrf52840":
         raise RuntimeError("embedded OTAFIX bootloader requires an nRF52840")
     generated = Path(env.subst("$BUILD_DIR")) / "bootloader-migration-resource"
+    cache = Path(env.GetProjectConfig().get("platformio", "cache_dir")) / "meshcore-otafix"
     src_filter = env.get("SRC_FILTER")
     if src_filter is None:
         src_filter = env.GetProjectOption("build_src_filter", "")
@@ -28,7 +29,7 @@ if requested:
         flags=env.get("BUILD_FLAGS", ()), cppdefines=env.get("CPPDEFINES", ()),
         src_filter=src_filter,
         linker=board.get("build.ldscript", "") or board.get("build.arduino.ldscript", ""),
-        legacy_path=legacy, version=requested)
+        legacy_path=legacy, cache_dir=cache, version=requested)
     env.AppendUnique(CPPDEFINES=[("OTA_BOOTLOADER_MIGRATION", 1)], CPPPATH=[str(generated)])
     env.BuildSources(str(generated / "objects"), str(generated), src_filter=["+<*.cpp>"])
     print(f"Embedded OTAFIX {metadata['release']}: {metadata['profile']}; 40960 bytes; "

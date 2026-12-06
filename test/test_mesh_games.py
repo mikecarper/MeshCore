@@ -343,12 +343,37 @@ static void holdemSidePots() {
   }
 }
 
+static void reuseRoomMatchStorage() {
+  RoomGameServer server;
+  server.setEnabled(true);
+  uint8_t owner[32]{1}, visitor[32]{2}, reply[160]{};
+  uint32_t match = 1;
+  for (uint8_t game : {RoomHoldem::GameId, RoomGameServer::KingsCornerGame,
+                       RoomHoldem::GameId, RoomGameServer::KingsCornerGame}) {
+    uint32_t revision = 0;
+    const auto send = [&](const uint8_t* sender, Operation operation,
+                          const uint8_t* body = nullptr, uint8_t size = 0) {
+      const Frame request{operation, match, revision, body, size};
+      assert(server.request(sender, true, match, request, reply, sizeof(reply),
+                            [](unsigned limit) { return limit - 1; }) >= 11);
+      assert(reply[2] == uint8_t(Status::Ok));
+      revision = get32(reply + 7);
+    };
+    send(owner, Operation::Create, &game, 1);
+    send(visitor, Operation::Join);
+    send(owner, Operation::Start);
+    send(owner, Operation::Close);
+    ++match;
+  }
+}
+
 int main() {
   framesAndInbox();
   room();
   holdemRoom();
   holdemSidePots();
   kingsCornerRoom();
+  reuseRoomMatchStorage();
 }
 """
 

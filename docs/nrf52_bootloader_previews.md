@@ -5,8 +5,9 @@
 # Additional nRF52 bootloader previews
 
 [Download the matching MeshCore firmware](https://github.com/mikecarper/MeshCore/releases/tag/nrf52-bootloader-preview-v1.18.0.2-9d961a19)
-for your exact board, role, and sensor variant. These same firmware images are
-also included in the 1.18.0.2 release. The bundled bootloader remains a preview.
+for your exact board, role, and sensor variant. The 1.18.0.2 release also
+includes these preview images. For current firmware and the stable OTAFIX
+2.4.13 catalog, see the [1.19.0.1 release guide](releases/1.19.0.1.md).
 
 [OTAFIX 2.4.13-preview.1](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13-preview.1)
 has exact-board images for Heltec Mesh Solar, LilyGo T-Echo Card and T-Impulse

@@ -1172,7 +1172,7 @@ jobs:
           from pathlib import Path
           import re
           import subprocess
-          dependency = re.search(r'https://github.com/jgromes/RadioLib.git#[0-9a-f]{40}',
+          dependency = re.search(r'https://github\.com/jgromes/RadioLib/archive/[0-9a-f]{40}\.tar\.gz',
                                  Path('platformio.ini').read_text()).group(0)
           Path('.pio/libdeps/radio-status-test').mkdir(parents=True, exist_ok=True)
           subprocess.run(['pio', 'pkg', 'install', '--global', '--library', dependency,
