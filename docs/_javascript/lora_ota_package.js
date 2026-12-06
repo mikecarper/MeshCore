@@ -47,6 +47,13 @@
     return level[0];
   }
   async function parseMota(input, options = {}) {
+    return parsePackage(input, options, false);
+  }
+  async function parseBootloaderMota(input, expectedSigner) {
+    if (!expectedSigner || expectedSigner.length !== 32) throw Error('A trusted OTAFIX signer is required');
+    return parsePackage(input, {expectedSigner}, true);
+  }
+  async function parsePackage(input, options, bootloader) {
     // Copy to avoid changes to the caller's input buffer during validation.
     const blob = new Uint8Array(input instanceof ArrayBuffer ? input : input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength)).slice();
     if (blob.length < 210 || blob.length > MAX_SIZE) throw new Error('mOTA file size is invalid');
@@ -55,9 +62,9 @@
     const ascii = (offset, value) => equal(slice(offset, offset + value.length), Uint8Array.from(value, c => c.charCodeAt(0)));
     if (!ascii(0, 'mOTA') || !ascii(blob.length - 5, 'vk496')) throw new Error('Not a MeshCore mOTA container');
     if (view.getUint32(4, true) !== blob.length) throw new Error('mOTA declared size does not match file');
-    if (blob[8] !== 2) throw new Error('Only version 2 application mOTA packages are supported');
+    if (blob[8] !== (bootloader ? 3 : 2)) throw new Error(bootloader ? 'Expected an OTAFIX bootloader mOTA package' : 'Only version 2 application mOTA packages are supported');
     const flags = blob[9];
-    if (flags & ~3) throw new Error('Unsupported application mOTA flags');
+    if (bootloader ? flags !== 7 : flags & ~3) throw new Error('Unsupported mOTA flags');
     if (blob[10] !== 0x12) throw new Error('Unsupported mOTA hash algorithm');
     const targetId = view.getUint32(11, true), fwVersion = view.getUint32(15, true);
     const imageSize = view.getUint32(19, true), payloadSize = view.getUint32(23, true);
@@ -68,6 +75,10 @@
     const codecId = blob[64], hwId = text(slice(65, 97)), baseHash = slice(97, 105);
     const signer = slice(105, 137), signature = slice(137, 201);
     const full = !!(flags & 1), signed = !!(flags & 2);
+    if (bootloader && (imageSize !== 40960 || payloadSize !== imageSize || blockSize !== 1024 ||
+        !/^(?:NRF_BL_[0-9A-F]{8}_[\w-]{1,16}|XIAO_BL_2886004[45])$/.test(hwId) ||
+        baseHash.some(Boolean) || (fwVersion & 255) !== 255))
+      throw Error('Invalid stable OTAFIX bootloader package');
     if (full ? codecId !== 0 : (codecId !== 1 && codecId !== 2)) throw new Error('Unsupported mOTA codec');
     if (!equal(slice(201, 205), Uint8Array.of(255, 255, 255, 255))) throw new Error('mOTA approval marker is not erased');
     const blockCount = Math.ceil(payloadSize / blockSize), payloadOffset = 205 + blockCount * 4;
@@ -93,11 +104,13 @@
     }
     if (full) {
       if (payloadSize !== imageSize || !equal(await sha256(payload), imageHash)) throw new Error('Full image size or hash is invalid');
-      const endf = await parseEndF(payload);
-      if ((endf.targetId && endf.targetId !== targetId) || (endf.fwVersion && endf.fwVersion !== fwVersion) || (endf.hwId && hwId && endf.hwId !== hwId))
-        throw new Error('Firmware EndF identity differs from mOTA manifest');
+      if (!bootloader) {
+        const endf = await parseEndF(payload);
+        if ((endf.targetId && endf.targetId !== targetId) || (endf.fwVersion && endf.fwVersion !== fwVersion) || (endf.hwId && hwId && endf.hwId !== hwId))
+          throw new Error('Firmware EndF identity differs from mOTA manifest');
+      }
     }
-    return {blob, payload, flags, full, isFull: full, isBootloader: false, signed, targetId, fwVersion, imageSize, payloadSize, payloadOffset, blockSize, blockCount,
+    return {blob, payload, flags, full, isFull: full, isBootloader: bootloader, signed, targetId, fwVersion, imageSize, payloadSize, payloadOffset, blockSize, blockCount,
       merkleRoot: merkle, imageHash, codecId, hwId, baseHash, signer, signature,
       // A delta can only be reconstructed and checked against its exact base on the destination.
       reconstructedImageVerified: full};
@@ -204,5 +217,5 @@
     return {blob:await buildFullMota(image, {blockSize}), blockSize, recovered:false,
       reason:large && options.nativeFolder === true && !proven ? 'unconfirmed' : blockSize === 2048 ? 'source-compatible' : 'default'};
   }
-  return {parseMota, parseEndF, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
+  return {parseMota, parseBootloaderMota, parseEndF, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
 });

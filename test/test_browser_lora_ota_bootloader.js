@@ -1,0 +1,96 @@
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const {readFileSync} = require('node:fs');
+const {createHash, generateKeyPairSync, sign} = require('node:crypto');
+const packages = require('../docs/_javascript/lora_ota_package.js');
+const bootloader = require('../docs/_javascript/lora_ota_bootloader.js');
+
+const sha = data => createHash('sha256').update(data).digest();
+const rakStatus = 'BL board=239A0029 target=23818A80 name=3401_DFU crc=AABBCCDD abi=3 caps=1E | staged:none mid=- hash=-';
+
+test('a signed v3 bootloader uses a separate parser and rejects a corrupt image or wrong signer', async () => {
+  const key = generateKeyPairSync('ed25519'), pub = key.publicKey.export({format:'der',type:'spki'}).subarray(-32);
+  const image = Buffer.alloc(40960, 0xff), leaves = [];
+  for (let offset=0; offset<image.length; offset+=1024) leaves.push(sha(image.subarray(offset,offset+1024)).subarray(0,4));
+  let level=leaves;
+  while(level.length>1) {
+    const next=[];
+    for(let i=0;i<level.length;i+=2)next.push(i+1<level.length?sha(Buffer.concat(level.slice(i,i+2))).subarray(0,4):level[i]);
+    level=next;
+  }
+  const header=Buffer.alloc(205);
+  header.write('mOTA'); header.writeUInt32LE(41330,4);
+  header.set([3,7,0x12],8); header.writeUInt32LE(0x23818a80,11); header.writeUInt32LE(0x02040eff,15);
+  header.writeUInt32LE(40960,19); header.writeUInt32LE(40960,23); header[27]=10;
+  level[0].copy(header,28); sha(image).copy(header,32); header.write('NRF_BL_239A0029_3401_DFU',65);
+  pub.copy(header,105); sign(null,header.subarray(8,137),key.privateKey).copy(header,137);
+  header.fill(0xff,201);
+  const blob=Buffer.concat([header,...leaves,image,Buffer.from('vk496')]);
+  assert.equal((await packages.parseBootloaderMota(blob,pub)).fwVersion,0x02040eff);
+  await assert.rejects(packages.parseMota(blob),/application mOTA/);
+  await assert.rejects(packages.parseBootloaderMota(blob,Buffer.alloc(32)),/expected key/);
+  blob[blob.length-6]^=1;
+  await assert.rejects(packages.parseBootloaderMota(blob,pub),/block hash/);
+});
+
+test('only the matching official release package can be selected for the RAK3401', {skip:!process.env.MESHCORE_TEST_OTAFIX_BUNDLE}, async () => {
+  const bundle=readFileSync(process.env.MESHCORE_TEST_OTAFIX_BUNDLE), identity=bootloader.identity(rakStatus);
+  assert.equal((await bootloader.selectPackage(bundle,identity)).targetId,0x23818a80);
+  await assert.rejects(bootloader.selectPackage(bundle,{...identity,name:'4631_DFU'}),/board identity/);
+});
+
+test('a stock or application-only loader cannot enter the bootloader workflow', () => {
+  assert.throws(()=>bootloader.identity(rakStatus.replace('caps=1E','caps=06')),/update itself/);
+  assert.throws(()=>bootloader.identity('Unknown command'),/update itself/);
+  assert.throws(()=>bootloader.installedVersion('2.4.13-test'),/stable installed/);
+  assert.equal(bootloader.installedVersion('v0.11.0-OTAFIX2.4.13'),0x02040dff);
+});
+
+test('stages the official RAK3401 package and verifies after a lost install reply', {skip:!process.env.MESHCORE_TEST_OTAFIX_BUNDLE}, async () => {
+  const input = readFileSync(process.env.MESHCORE_TEST_OTAFIX_BUNDLE);
+  const target = '12'.repeat(32);
+  const radio = '906.525,62.5,7,5';
+  const application = 'OTA | hw=RAK_3401 | target:AF0B81DD | maxblk:2048 | bl:internal | ';
+  const originalHash = 'DF840B7E24C95341';
+  const config = 'ota config: autofetch=off autoinstall=off hops=0';
+  let mid, imageHash, staged=false, rebooted=false, serving=false, installs=0, reconnects=0;
+  const link={
+    async verifyPeer(key) { assert.equal(key,target); },
+    async resetRemoteSession() { reconnects++; },
+    async localCommand(command) {
+      return {'get tempradio':'TempRadio active: '+radio+' 1000s left,preamble=32','get radio':radio,'ota config':config}[command];
+    },
+    async serve() { serving=true; },
+    async stopServing() { serving=false; },
+    async remoteCommand(key,password,command) {
+      assert.equal(key,target);
+      if (command==='ota ls') {
+        assert.equal(serving,true);
+        return 'Updates 1/1 (1 src; refreshing):\n 1) '+mid.toUpperCase()+' v2.4.14.255 bootloader [yours]';
+      }
+      if (command==='ota pull '+mid+' flash') { staged=true; return 'OK pulling'; }
+      if (command==='ota bootloader install '+mid+' '+imageHash) {
+        assert.equal(staged,true);
+        assert.equal(serving,false);
+        rebooted=true;
+        installs++;
+        throw Error('LoRa reply timed out');
+      }
+      return {
+        'get public.key':target,'get radio':radio,'get tempradio':'TempRadio active: '+radio+' 1000s left,preamble=32',
+        'ota config':config,'get bootloader.ver':rebooted?'v0.11.0-OTAFIX2.4.14':'v0.11.0-OTAFIX2.4.13',
+        'ota bootloader status':staged&&!rebooted?rakStatus.replace('none mid=- hash=-','ready mid='+mid+' hash='+imageHash):rakStatus,
+        'ota key list':'trusted signer keys (1): 272564CC588D3D12',
+        'ota status':application+(staged&&!rebooted?'bootloader download: ready to install id='+mid:'no download'),
+        'ota self':'self base_hash='+originalHash+' | maxblk:2048 abi=3 codecs=0x5 | bootloader: delta apply OK',
+        ver:'v1.18.0.2-halo-keymind-cascade-dev-a723af94'
+      }[command];
+    }
+  };
+  const prepared=await bootloader.prepare(link,target,'',input,()=>{});
+  mid=Buffer.from(prepared.info.merkleRoot).toString('hex');
+  imageHash=Buffer.from(prepared.info.imageHash.subarray(0,8)).toString('hex');
+  assert.equal(await bootloader.update(link,target,'',prepared,{check(){},status(){},pause:async()=>{}}),'2.4.14');
+  assert.equal(installs,1);
+  assert.equal(reconnects,1);
+});

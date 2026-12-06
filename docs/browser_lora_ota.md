@@ -91,6 +91,19 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
       <p>Keep other apps disconnected while using this Companion.</p>
     </section>
     <p class="lora-ota-actions"><button type="button" data-role="investigate" disabled>Find matching firmware</button></p>
+    <details data-role="bootloader-update" hidden>
+      <summary>Update repeater bootloader</summary>
+      <p>Keep the repeater application and settings. This requires a direct LoRa link, an OTA-enabled repeater with a compatible OTAFIX bootloader, and the official OTAFIX signer already trusted on the repeater.</p>
+      <p><a href="https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.14/OTAFIX-2.4.14-bootloader-mota.zip">Download the 2.4.14 LoRa bootloader bundle</a></p>
+      <label>Bootloader bundle or package <input type="file" data-role="bootloader-file" accept=".zip,.mota"></label>
+      <p class="lora-ota-actions">
+        <button type="button" data-role="bootloader-check" disabled>Check bootloader update</button>
+        <button type="button" data-role="bootloader-settings" hidden>Save radio settings</button>
+        <button type="button" data-role="bootloader-install" hidden>Install bootloader</button>
+      </p>
+      <p data-role="bootloader-progress" role="status" aria-live="polite"></p>
+      <p>The settings download covers readable radio settings. A full backup, including the private identity key and regions, uses the repeater’s USB serial port.</p>
+    </details>
     <p data-role="investigation-progress" hidden><span data-role="investigation-progress-label" role="status" aria-live="polite"></span> <span data-role="investigation-progress-elapsed" aria-live="off"></span></p>
     <p><button type="button" class="lora-ota-secondary" data-role="investigation-stop" hidden>Stop investigation</button></p>
     <details data-role="investigation-details" hidden><summary>Device check details</summary><pre data-role="investigation" hidden></pre></details>
@@ -659,8 +672,8 @@ if preparation fails, remove the old image to use a full package instead.
 </details>
 
 <script src="../_javascript/lora_ota_checks.js?v=gfsk-resume-1"></script>
-<script src="../_javascript/lora_ota_package.js?v=signing-1"></script>
-<script src="../_javascript/lora_ota_zip.js"></script>
+<script src="../_javascript/lora_ota_package.js?v=bootloader-1"></script>
+<script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
 <script src="../_javascript/lora_ota_delta.js?v=rak4631-rollback-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
@@ -694,4 +707,5 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=signing-1"></script>
+<script src="../_javascript/lora_ota_bootloader.js?v=1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=bootloader-1"></script>

@@ -70,7 +70,7 @@
     const result=new Uint8Array(length); let offset=0;
     for(const chunk of chunks){result.set(chunk,offset);offset+=chunk.length;} return result;
   }
-  async function loadApplication(input, options={}) {
+  async function readMembers(input) {
     const data=input instanceof Uint8Array ? input : input instanceof ArrayBuffer ? new Uint8Array(input) : null;
     if(!data || data.length<22 || data.length>MAX_ARCHIVE) throw Error('Invalid or oversized application ZIP');
     const view=new DataView(data.buffer,data.byteOffset,data.byteLength), u16=p=>view.getUint16(p,true), u32=p=>view.getUint32(p,true);
@@ -121,6 +121,10 @@
       if(crc32(bytes)!==entry.crc) throw Error('ZIP member checksum mismatch');
       members.set(entry.name,bytes);
     }
+    return members;
+  }
+  async function loadApplication(input, options={}) {
+    const members=await readMembers(input);
     const manifest=members.get('manifest.json'); let name;
     if(manifest) {
       let parsed; try {parsed=parseJsonUnique(decoder.decode(manifest));} catch(e) {throw Error('Invalid manifest.json: '+e.message);}
@@ -147,5 +151,5 @@
     }
     return {...image, member:name};
   }
-  return {loadApplication, crc32, MAX_ARCHIVE, MAX_TOTAL, MAX_IMAGE, MAX_ENTRIES};
+  return {loadApplication, readMembers, crc32, MAX_ARCHIVE, MAX_TOTAL, MAX_IMAGE, MAX_ENTRIES};
 });

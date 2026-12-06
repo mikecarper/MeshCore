@@ -43,6 +43,20 @@ class BluetoothBrowserTest(unittest.TestCase):
         self.assertTrue(result['installed'])
         self.assertTrue(result['otaData'])
 
+    def test_bootloader_file_enables_check_and_requires_review_before_install(self):
+        harness=one_replace(bluetooth_harness(True), "const buttons=", """
+        const section=el('bootloader-update'), check=el('bootloader-check'), install=el('bootloader-install');
+        const initial={visible:!section.hidden,canCheck:!check.disabled,canInstall:!install.hidden};
+        const input=el('bootloader-file'), files=new DataTransfer();
+        files.items.add(new File(['fixture'],'update.mota'));
+        input.files=files.files;
+        input.dispatchEvent(new Event('change'));
+        await report({initial,canCheck:!check.disabled,canInstall:!install.hidden});return;
+        const buttons=""")
+        result=run_harness(harness,timeout=40)
+        self.assertEqual(result,{'initial':{'visible':True,'canCheck':False,'canInstall':False},
+                                 'canCheck':True,'canInstall':False})
+
     def test_older_bluetooth_source_is_rejected_before_contact_or_inbox(self):
         result=run_harness(bluetooth_harness(False),timeout=60)
         self.assertNotIn('error',result,result)

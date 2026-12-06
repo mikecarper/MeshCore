@@ -5,6 +5,7 @@
   if (!ui) return;
   const $ = name => ui.querySelector('[data-role="' + name + '"]');
   let link, session, info, expectedSigner, signingKey, activeTask, preparing, chainPrepared, chainConfig, connectController;
+  let bootloaderPlan=null;
   let autoChain=null, autoStep='';
   let contacts=[], targetLocked=false, contactKey='', disconnectGeneration=0, activeSourceKind=null, advertScanGeneration=0;
   let activeConnection=null;
@@ -820,6 +821,7 @@
     if(active)stopAdvertScan('Advertisement path checks stopped.');
     if(link && sourceKind()==='companion' && (link.guard || link.authenticated || link.investigationEnabled || link.investigationAuthenticated || link.serving))targetLocked=true;
     uiBusy=active;updateButton();
+    updateBootloaderControls();
     refreshTransferStop();
     $('inspect').disabled=active || !link || updatesBlocked();
     $('find-route').disabled=active || !link || updatesBlocked() || !!link.relays || !repeaterAclIntent() || !link.supportsRoutedPath;
@@ -862,6 +864,71 @@
     $('chain-resume').disabled = active || !link || updatesBlocked() || !chainPrepared || !chainConfig || !pending || pending.phase === 'complete';
     if($('quiet-forwarding'))$('quiet-forwarding').disabled=active;
     refreshQuietRecovery();
+  }
+  function updateBootloaderControls() {
+    const panel=$('bootloader-update');
+    if(!panel)return;
+    panel.hidden=!bluetoothConnection() || sourceKind()!=='companion';
+    const file=$('bootloader-file'), available=!panel.hidden&&link?.otaSupported===true&&!link.failure;
+    const ready=available&&bootloaderPlan?.link===link&&bootloaderPlan.file===file.files[0]&&
+      bootloaderPlan.target===$('key').value.trim().toLowerCase()&&bootloaderPlan.password===($('acl').checked?'':$('password').value);
+    file.disabled=uiBusy;
+    $('bootloader-check').disabled=uiBusy||!available||!file.files[0];
+    $('bootloader-install').hidden=!ready;
+    $('bootloader-install').disabled=uiBusy;
+    $('bootloader-settings').hidden=!ready;
+    $('bootloader-settings').disabled=uiBusy;
+  }
+  async function checkBootloaderUpdate() {
+    const source=link,file=$('bootloader-file').files[0],generation=disconnectGeneration;
+    bootloaderPlan=null;
+    if(!bluetoothConnection()||sourceKind()!=='companion'||source?.otaSupported!==true||source.failure||source.serving)
+      throw Error('Connect an idle Bluetooth Companion with direct LoRa OTA support.');
+    if(!file||file.size>MeshCoreLoraOtaZip.MAX_ARCHIVE)throw Error('Select the signed OTAFIX bootloader bundle or package.');
+    const target=selectTarget().toLowerCase(),password=$('acl').checked?'':$('password').value;
+    const progress=$('bootloader-progress');
+    const check=()=>{
+      if(source!==link||source.failure||generation!==disconnectGeneration||!bluetoothConnection()||
+        $('key').value.trim().toLowerCase()!==target||$('bootloader-file').files[0]!==file||
+        ($('acl').checked?'':$('password').value)!==password)throw Error('The Companion, target or bootloader file changed. Check the update again.');
+    };
+    busy(true);
+    try {
+      progress.textContent='Checking the repeater and signed bootloader…';
+      const prepared=await LoraOtaBootloader.prepare(source,target,password,new Uint8Array(await file.arrayBuffer()),check);
+      progress.textContent='Reading the repeater’s radio settings…';
+      const settings=await LoraOtaBootloader.radioSettings(prepared.read,target);
+      check();
+      bootloaderPlan={link:source,file,target,password,prepared,settings,check};
+      progress.textContent=`Ready to update ${prepared.installed.name} from OTAFIX ${LoraOtaBootloader.hexVersion(prepared.version)} to ${LoraOtaBootloader.hexVersion(prepared.info.fwVersion)}.`;
+    } catch(error) {
+      progress.textContent=failureMessage(error);
+      throw error;
+    } finally {
+      busy(false);
+    }
+  }
+  async function installBootloaderUpdate() {
+    const plan=bootloaderPlan,progress=$('bootloader-progress');
+    if(!plan)throw Error('Check the bootloader update first.');
+    plan.check();
+    if(!window.confirm(`Install OTAFIX ${LoraOtaBootloader.hexVersion(plan.prepared.info.fwVersion)} on ${plan.prepared.installed.name} (${plan.target.slice(0,12)})? The repeater will reboot.`))return;
+    busy(true);
+    try {
+      progress.textContent='Preparing the temporary LoRa update channel…';
+      await ensureRadioChannel(plan.target,plan.password);
+      plan.check();
+      const version=await LoraOtaBootloader.update(plan.link,plan.target,plan.password,plan.prepared,
+        {check:plan.check,status:message=>{progress.textContent=message;}});
+      progress.textContent=`OTAFIX ${version} verified. The original repeater application and node identity match.`;
+    } catch(error) {
+      progress.textContent=failureMessage(error);
+      throw error;
+    } finally {
+      bootloaderPlan=null;
+      try { await restoreQuietForwarding(); }
+      finally { busy(false); }
+    }
   }
   function invalidate() { preparedDownload=preparedReplacement=null; $('update').disabled=true;
     autoChain=null;autoStep='';
@@ -2333,6 +2400,23 @@
   $('connect').addEventListener('click', () => run(()=>connect(),wifiConnection()?'Connect Wi-Fi Companion':'Connect USB source'));
   $('reconnect').addEventListener('click', () => run(()=>reconnect(),wifiConnection()?'Reconnect Wi-Fi Companion':'Reconnect USB source'));
   $('investigate').addEventListener('click', () => run(()=>investigate(),'Find matching firmware: check remote device'));
+  $('bootloader-file')?.addEventListener('change',()=>{
+    bootloaderPlan=null;
+    $('bootloader-progress').textContent='';
+    updateBootloaderControls();
+  });
+  for(const name of ['key','password','acl'])$(name).addEventListener('input',updateBootloaderControls);
+  $('bootloader-check')?.addEventListener('click',()=>run(checkBootloaderUpdate,'Check repeater bootloader update'));
+  $('bootloader-install')?.addEventListener('click',()=>run(installBootloaderUpdate,'Install repeater bootloader'));
+  $('bootloader-settings')?.addEventListener('click',()=>run(()=>{
+    if(!bootloaderPlan || uiBusy)return;
+    bootloaderPlan.check();
+    const {settings,target}=bootloaderPlan;
+    const url=URL.createObjectURL(new Blob([JSON.stringify(settings,null,2)],{type:'application/json'}));
+    const a=document.createElement('a');a.href=url;a.download=`repeater-${target.slice(0,12)}-radio-settings.json`;
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  },'Save repeater radio settings'));
   $('radio-prepare').addEventListener('click',()=>run(()=>checkRadioChannel(true),'Prepare the temporary update channel'));
   $('radio-check').addEventListener('click',()=>run(()=>checkRadioChannel(false),'Check the update channel'));
   for(const name of radioFields)$(name).addEventListener('input',()=>{
