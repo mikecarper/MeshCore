@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class OtaInstallPreflightTest(unittest.TestCase):
     def test_storage_failures_cannot_skip_hardware_and_auto_install_policy(self):
         context = (ROOT / "src/helpers/ota/OtaContext.h").read_text()
-        production = method(context, "bool hwMatches(") + "\n" + method(
-            context, "bool apply_fetched_impl(")
+        production = "\n".join(method(context, signature) for signature in (
+            "bool hwMatches(", "bool installHandoffPending()", "bool apply_fetched_impl("))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "preflight.h").write_text(production)

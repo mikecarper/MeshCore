@@ -25,6 +25,8 @@ static unsigned store_calls = 0, metadata_calls = 0, apply_calls = 0;
 static bool apply_ok = true;
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 static bool dual_boot_armed;
+static bool slot_upload_active;
+static bool ota_slot_upload_busy() { return slot_upload_active; }
 static bool ota_dual_boot_selection_pending() { return dual_boot_armed; }
 #endif
 struct StoreBytes {
@@ -345,15 +347,17 @@ void test_raw_boot_handoff() {
 
 int main() {
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
-  {
+  for (bool uploading : {false, true}) {
     Context c;
     uint8_t mid[4] = {1}, hash[8] = {1};
     char reply[160] = {};
-    dual_boot_armed = true;
+    dual_boot_armed = !uploading;
+    slot_upload_active = uploading;
     assert(!c.apply_fetched(reply) && !c.apply_fetched_trusted_auto(reply));
     assert(!c.apply_fetched_bootloader(mid, hash, reply));
     assert(!store_calls && !apply_calls && !c.apply_pending && !c.bootloader_apply_pending);
     dual_boot_armed = false;
+    slot_upload_active = false;
   }
 #endif
 #if defined(MESHCORE_RAW_BOOT_STAGE_ENABLED)
