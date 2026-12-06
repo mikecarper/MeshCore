@@ -204,10 +204,12 @@ int main() {
                 ('Xiao_C3_companion_radio_full', False, 100, 216),
                 ('Heltec_v3_companion_radio_full', False, 100, 256)):
             with self.subTest(target=target):
-                program = ('env_name='+target+'\nPLATFORMIO_BUILD_FLAGS=""\n'
+                program = ('env_name=$1\nPLATFORMIO_BUILD_FLAGS=""\n'
                     'append_platformio_build_unflags() { :; }\nrecord_build_reduction() { :; }\n'
-                    +case+'\nprintf "%s" "$PLATFORMIO_BUILD_FLAGS"\n')
-                result = subprocess.run(['bash', '-c', program], capture_output=True, text=True, timeout=15)
+                    'apply_memory_profile() {\n' + case + '\n}\napply_memory_profile\n'
+                    'printf "%s" "$PLATFORMIO_BUILD_FLAGS"\n')
+                result = subprocess.run(['bash', '-eu', '-c', program, 'rtc-terminal-profile', target],
+                                        capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 flags = dict(re.findall(r'-D([A-Z0-9_]+)=(\d+)', result.stdout))
                 self.assertEqual(flags.get('COMPANION_RTC_TERMINAL_INPUT')=='1', selected)
