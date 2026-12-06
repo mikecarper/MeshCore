@@ -140,7 +140,7 @@ class CompanionTelemetryPagesTest(unittest.TestCase):
             ).replace("@METHODS@", methods))
             binary = Path(temp) / "telemetry-pages"
             subprocess.run([
-                "c++", "-std=c++17", "-Werror", "-DENABLE_USB_INTERFACE",
+                "c++", "-std=c++17", "-Werror",
                 "-I", str(ROOT / "test/mocks"), "-I", str(ROOT / "src"), "-I", str(ROLE),
                 str(harness), str(ROLE / "CompanionTelemetryTerminal.cpp"), "-o", str(binary),
             ], check=True, timeout=35)

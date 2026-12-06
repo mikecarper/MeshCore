@@ -4710,9 +4710,9 @@ apply_companion_radio_full_profile() {
       # the local display name and numeric matching for every peer target.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DMESH_CLI_COMPACT_REPLIES_DEFAULT=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
       record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
-    elif [[ "${env_name,,}" == mesh_pocket_companion_radio_full ]]; then
-      # Keep all features and target names in the existing application slot.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 -fno-inline-functions"
+    elif [[ "${env_name,,}" == mesh_pocket_companion_radio_full || "${env_name,,}" == heltec_t1_companion_radio_full ]]; then
+      # Share CLI code and retain every OTA target name within the existing app slot.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
     fi
     if ! has_nrf52_dedicated_usb_logging "$env_name"; then
       # The T1000-E's primary CDC transport is the only USB interface. Its

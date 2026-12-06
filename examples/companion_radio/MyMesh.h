@@ -1225,6 +1225,12 @@ private:
     uint8_t header[16];
     uint8_t header_size = 0;
     std::unique_ptr<mesh::CompanionTelemetryTerminal> table;
+
+    void clear() {
+      table.reset();
+      route = nullptr;
+      header_size = 0;
+    }
   } app_telemetry;
   void expireAppTelemetry();
   void noteAppTelemetryCommand(const ContactInfo& recipient, const char* text);

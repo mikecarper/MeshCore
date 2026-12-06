@@ -348,8 +348,8 @@ class STM32CompanionProfileTest(unittest.TestCase):
         for definition in ("MAX_CONTACTS=100", "MAX_GROUP_CHANNELS=8",
                            "ENABLE_USB_INTERFACE"):
             self.assertRegex(flags, r"-D\s+" + re.escape(definition) + r"\b")
-        allowed = {"CHANNEL_TEXT_DEDUP"} if self.base in ("lora_e5", "lora_e5_mini", "rak3x72", "Tiny_Relay") else set()
-        self.assertEqual(set(re.findall(r"COMPANION_FEATURE_(\w+)=0\b", flags)), allowed)
+        self.assertEqual(set(re.findall(r"COMPANION_FEATURE_(\w+)=0\b", flags)),
+                         {"CHANNEL_TEXT_DEDUP", "TELEMETRY_DECODER"})
         self.assertNotRegex(self.config[self.base]["build_flags"], r"COMPANION_FEATURE_\w+=0")
         disabled = set(re.findall(r"-D\s*(MESH_ENABLE_\w+)=0\b", flags))
         self.assertEqual(disabled, {"MESH_ENABLE_BROWSER_RADIO_DEFAULTS"})
