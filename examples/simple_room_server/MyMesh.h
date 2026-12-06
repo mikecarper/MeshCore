@@ -266,6 +266,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks,
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
   FloodRuleEngine flood_rules;
   uint32_t recv_pkt_rule_match_mask;
+  uint32_t* recv_pkt_rule_actions = nullptr;
   bool recv_pkt_regionless_scope_set;
 #endif
   ClientACL acl;

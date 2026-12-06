@@ -11,6 +11,7 @@
 #include <helpers/IdentityStore.h>
 #include <helpers/RegionMap.h>
 #include <helpers/FloodRuleExtensions.h>
+#include <helpers/FloodRuleActivity.h>
 
 class FloodRuleEngine {
 public:
@@ -28,18 +29,20 @@ public:
 
   uint32_t evaluate(const mesh::Packet* packet, bool temp_radio_active,
                     bool incoming_region_allowed,
-                    const RegionEntry* incoming_region, uint8_t context = 0);
+                    const RegionEntry* incoming_region, uint8_t context = 0,
+                    uint32_t* actions = nullptr);
   bool applyScope(mesh::Packet* packet, uint32_t match_mask,
                   bool& scope_set, bool& fast_track,
-                  bool log_change = true);
+                  bool log_change = true, uint32_t* actions = nullptr);
   bool shouldBlock(const mesh::Packet* packet, uint32_t match_mask,
-                   uint32_t now_millis) const;
+                   uint32_t now_millis, uint32_t* actions = nullptr) const;
   void commitRates(const mesh::Packet* packet, uint32_t match_mask,
                    uint32_t now_millis);
   bool hasRetryRules() const;
-  bool allowsRetry(uint32_t match_mask) const;
+  bool allowsRetry(uint32_t match_mask, uint32_t* actions) const;
 
-  bool handleCommand(const char* command, char* reply);
+  void recordActivity(uint32_t utc, uint32_t actions) { _activity.record(utc, actions); }
+  bool handleCommand(const char* command, char* reply, uint32_t utc);
 
 private:
   struct Entry {
@@ -88,6 +91,7 @@ private:
   RegionMap* _regions;
   Entry* _entries;
   uint32_t _probability_seed;
+  mesh::flood_activity::Week<RULE_SLOTS, uint32_t> _activity;
 
   void seedDefaults();
   void load();
@@ -102,7 +106,7 @@ private:
   int nextMatch(uint32_t match_mask, uint32_t visited_mask) const;
   bool resolveTargetRegion(const char* name, TransportKey& scope,
                            const char*& canonical_name);
-  uint32_t applyStop(uint32_t match_mask);
+  uint32_t applyStop(uint32_t match_mask, uint32_t* actions);
   void format(const char* args, char* reply, bool compact = false) const;
   void formatDetail(int index, char* reply, size_t reply_len, bool compact = false) const;
   void set(const char* args, char* reply,
