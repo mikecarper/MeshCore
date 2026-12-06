@@ -133,7 +133,7 @@ def _pool_lock(pool: Path):
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise RuntimeError("another release owns these parallel workers") from error
-        yield
+        yield stream.fileno()
 
 
 def _pool(root: Path, version: str, source: str, workers: int) -> Path:
@@ -144,13 +144,23 @@ def _pool(root: Path, version: str, source: str, workers: int) -> Path:
     return root / ".releases" / f".workers-{version}-{source[:8]}"
 
 
+def _core_seed(environment: dict[str, str]) -> Path:
+    return Path(environment.get("PLATFORMIO_CORE_DIR", str(Path.home() / ".platformio"))).resolve()
+
+
+def _core_pool(root: Path, seed: Path) -> Path:
+    seed_id = hashlib.sha256(os.fsencode(seed)).hexdigest()[:16]
+    return root / ".releases" / f".platformio-workers-{seed_id}"
+
+
 def _prepare_workers(root: Path, version: str, source: str, workers: int,
                      jobs: int, environment: dict[str, str]) -> list[dict]:
     _validate_source(root, source)
     if type(jobs) is not int or jobs < 1:
         raise ValueError("worker compiler job count must be positive")
     pool = _pool(root, version, source, workers)
-    seed = Path(environment.get("PLATFORMIO_CORE_DIR", str(Path.home() / ".platformio"))).resolve()
+    seed = _core_seed(environment)
+    core_pool = _core_pool(root, seed)
     # Package installs stay private because build scripts patch them in place.
     # Reuse PlatformIO's download cache across workers, release commits and serial builds.
     cache = Path(environment.get("PLATFORMIO_CACHE_DIR", str(seed / ".cache"))).resolve()
@@ -166,7 +176,9 @@ def _prepare_workers(root: Path, version: str, source: str, workers: int,
         if checkout.is_symlink():
             raise ValueError("worker checkout is a symlink")
         _validate_source(checkout, source)
-        core, build = pool / f"core-{index}", pool / f"build-{index}"
+        # Reuse installs across releases. Each checkout has its own build
+        # directory, libraries, outputs and resume fingerprints.
+        core, build = core_pool / f"core-{index}", pool / f"build-{index}"
         libdeps, output = pool / f"libdeps-{index}", pool / f"output-{index}"
         for path in (core, build, libdeps, output):
             if path.is_symlink():
@@ -221,7 +233,7 @@ def _stop(process: subprocess.Popen) -> None:
         process.wait()
 
 
-def _run_workers(specifications: list[dict], command_for, phase: str) -> None:
+def _run_workers(specifications: list[dict], command_for, phase: str, *, locks: tuple[int, ...] = ()) -> None:
     running = []
     cleaned = set()
     previous_term = signal.getsignal(signal.SIGTERM)
@@ -233,9 +245,12 @@ def _run_workers(specifications: list[dict], command_for, phase: str) -> None:
             log = spec["output"].parent / f"{phase}-worker-{spec['index']}.log"
             stream = log.open("a", encoding="utf-8")
             try:
+                # Keep the release and cache locks held if the coordinator dies
+                # while a child is still building.
                 process = subprocess.Popen(command_for(spec), cwd=spec["checkout"],
                                            env=spec["environment"], stdout=stream,
-                                           stderr=subprocess.STDOUT, start_new_session=True)
+                                           stderr=subprocess.STDOUT, start_new_session=True,
+                                           pass_fds=locks)
             except BaseException:
                 stream.close()
                 raise
@@ -341,7 +356,8 @@ def merge_worker_outputs(outputs: list[Path], destination: Path) -> None:
 def build_parallel_matrix(root: Path, version: str, source: str, workers: int,
                           jobs: int, environment: dict[str, str], work: Path) -> Path:
     root, work = Path(root).resolve(), Path(work).absolute()
-    with _pool_lock(_pool(root, version, source, workers)):
+    with _pool_lock(_pool(root, version, source, workers)) as release_lock, \
+            _pool_lock(_core_pool(root, _core_seed(environment))) as core_lock:
         specs = _prepare_workers(root, version, source, workers, jobs, environment)
         for spec in specs:
             spec["environment"].update({"MESHCORE_RELEASE_SHARD_INDEX": str(spec["index"]),
@@ -349,7 +365,7 @@ def build_parallel_matrix(root: Path, version: str, source: str, workers: int,
         _run_workers(specs, lambda _: ["bash", "build_legacy.sh", "build-firmwares-logging-matrix",
                                       "--firmware-version", version, "--radio-preset", "usa-cascade-fixed",
                                       "--profile", "cascade", "--require-ota", "--skip-kiss", "--resume"],
-                     "matrix")
+                     "matrix", locks=(release_lock, core_lock))
         _validate_shards(specs)
         merge_worker_outputs([spec["output"] for spec in specs], work)
     return work
@@ -363,7 +379,8 @@ def build_parallel_embedded(root: Path, version: str, source: str, workers: int,
                "from build_local_release import build_embedded_bootloader_artifacts; "
                "import os; build_embedded_bootloader_artifacts(Path(sys.argv[1]), "
                "Path(sys.argv[2]), sys.argv[3], sys.argv[4], dict(os.environ))")
-    with _pool_lock(_pool(root, version, source, workers)):
+    with _pool_lock(_pool(root, version, source, workers)) as release_lock, \
+            _pool_lock(_core_pool(root, _core_seed(environment))) as core_lock:
         specs = _prepare_workers(root, version, source, workers, jobs, environment)
         _validate_shards(specs)
         # The ordinary merge must be the same successful worker set; it is not
@@ -372,7 +389,7 @@ def build_parallel_embedded(root: Path, version: str, source: str, workers: int,
             raise ValueError("merged ordinary release is unavailable")
         _run_workers(specs, lambda spec: [sys.executable, "-c", program,
                                          str(spec["output"]), str(spec["embedded"]),
-                                         version, source[:8]], "embedded")
+                                         version, source[:8]], "embedded", locks=(release_lock, core_lock))
         # A shard with no supported nRF52 target still creates its empty dir.
         for spec in specs:
             spec["embedded"].mkdir(exist_ok=True)

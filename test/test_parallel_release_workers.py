@@ -94,6 +94,38 @@ class ParallelReleaseTests(unittest.TestCase):
         copy.write_text("worker change")
         self.assertEqual(original.read_text(), "original")
 
+    def test_new_release_reuses_installed_core_and_preserves_build_isolation(self):
+        seed = self.root / "seed"
+        seed.mkdir()
+        environment = {"PLATFORMIO_CORE_DIR": str(seed), "PATH": "/usr/bin"}
+
+        def add_checkout(command, **_kwargs):
+            Path(command[-2]).mkdir(parents=True)
+            return subprocess.CompletedProcess(command, 0)
+
+        with mock.patch.object(workers, "_validate_source"), \
+                mock.patch.object(workers, "_active_platformio", return_value=False) as active, \
+                mock.patch.object(workers.subprocess, "run", side_effect=add_checkout), \
+                mock.patch.object(workers.shutil, "which", return_value="/usr/bin/pio"):
+            first, = workers._prepare_workers(self.root, VERSION, SOURCE, 1, 2, environment)
+            next_release, = workers._prepare_workers(self.root, VERSION, "b" * 40, 1, 2, environment)
+
+        active.assert_called_once()
+        self.assertEqual(first["environment"]["PLATFORMIO_CORE_DIR"],
+                         next_release["environment"]["PLATFORMIO_CORE_DIR"])
+        self.assertNotEqual(first["checkout"], next_release["checkout"])
+        for name in ("PLATFORMIO_BUILD_DIR", "PLATFORMIO_LIBDEPS_DIR", "OUTPUT_DIR"):
+            self.assertNotEqual(first["environment"][name], next_release["environment"][name])
+
+    def test_different_release_cannot_start_while_its_core_pool_is_locked(self):
+        environment = {"PLATFORMIO_CORE_DIR": str(self.root / "seed")}
+        pool = workers._core_pool(self.root, workers._core_seed(environment))
+        with workers._pool_lock(pool), mock.patch.object(workers, "_prepare_workers") as prepare:
+            with self.assertRaisesRegex(RuntimeError, "another release"):
+                workers.build_parallel_matrix(self.root, VERSION, SOURCE, 2, 2, environment,
+                                              self.root / "merged")
+        prepare.assert_not_called()
+
     def test_shard_ledgers_must_be_complete_disjoint_and_same_canonical_order(self):
         specs = self.specifications()
         self.ledgers(specs)
@@ -142,8 +174,9 @@ class ParallelReleaseTests(unittest.TestCase):
     def test_matrix_assigns_shards_but_embedded_commands_do_not_inherit_them(self):
         specs = self.specifications()
         self.ledgers(specs)
-        def run_matrix(selected, command, phase):
+        def run_matrix(selected, command, phase, *, locks):
             self.assertEqual(phase, "matrix")
+            self.assertEqual(len(locks), 2)
             for spec in selected:
                 self.assertEqual(spec["environment"]["MESHCORE_RELEASE_SHARD_INDEX"], str(spec["index"]))
                 self.assertIn("build-firmwares-logging-matrix", command(spec))
@@ -153,8 +186,9 @@ class ParallelReleaseTests(unittest.TestCase):
         for spec in specs:
             spec["environment"].pop("MESHCORE_RELEASE_SHARD_INDEX")
             spec["environment"].pop("MESHCORE_RELEASE_SHARD_COUNT")
-        def run_embedded(selected, command, phase):
+        def run_embedded(selected, command, phase, *, locks):
             self.assertEqual(phase, "embedded")
+            self.assertEqual(len(locks), 2)
             for spec in selected:
                 self.assertNotIn("MESHCORE_RELEASE_SHARD_INDEX", spec["environment"])
                 self.assertIn("build_embedded_bootloader_artifacts", command(spec)[2])
@@ -169,10 +203,12 @@ class ParallelReleaseTests(unittest.TestCase):
         first.poll.return_value = None
         second = mock.Mock(returncode=1)
         second.poll.return_value = 1
-        with mock.patch.object(workers.subprocess, "Popen", side_effect=[first, second]), \
+        with mock.patch.object(workers.subprocess, "Popen", side_effect=[first, second]) as launch, \
+                workers._pool_lock(self.root / "locked") as lock, \
                 mock.patch.object(workers, "_stop") as stop:
             with self.assertRaisesRegex(RuntimeError, "failed"):
-                workers._run_workers(specs, lambda _: ["unused"], "matrix")
+                workers._run_workers(specs, lambda _: ["unused"], "matrix", locks=(lock,))
+        self.assertTrue(all(call.kwargs["pass_fds"] == (lock,) for call in launch.call_args_list))
         self.assertCountEqual(stop.call_args_list, [mock.call(first), mock.call(second)])
 
     def test_sigterm_cleans_worker_groups_and_restores_previous_handler(self):
