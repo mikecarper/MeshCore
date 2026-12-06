@@ -213,7 +213,8 @@ int main() {
 def harness():
     cli = (ROOT / "src/helpers/ota/OtaCli.cpp").read_text(encoding="utf-8")
     context = (ROOT / "src/helpers/ota/OtaContext.h").read_text(encoding="utf-8")
-    return (SOURCE.replace("@IDLE@", body(context, "bool embeddedBootloaderIdle() const"))
+    return (SOURCE.replace("@IDLE@", body(context, "bool installHandoffPending() const") + "\n" +
+                           body(context, "bool embeddedBootloaderIdle() const"))
             .replace("@HELPERS@", "\n".join(body(cli, signature) for signature in (
                 "static bool is_cmd(", "static bool parse_hex_exact(",
                 "static __attribute__((noinline)) int parse_two_words(")))

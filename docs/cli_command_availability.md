@@ -118,6 +118,7 @@ over the normal binary USB, BLE, or TCP connection:
 | [`version`](cli_commands.md#get-the-version) | Every Companion text terminal and protocol-v14 command `0x42`; returns the untruncated build identity |
 | [`get storage.layout`](cli_commands.md#show-the-storage-layout) | Every Companion text terminal and command `0x42`; reports the running platform's storage layout |
 | [`get/set boot.slot`](cli_commands.md#select-the-next-application-slot-esp32) | ESP32 Companion terminal, command `0x42`, and authorized LoRa CLI; select an installed `app0` or `app1` image for the next reboot |
+| [`get/set boot.slot` on nRF52](cli_commands.md#select-the-next-application-slot-nrf52) | Local Companion terminal or framed CLI over USB or Bluetooth on builds with saved firmware slots |
 | [`memory`](#memory) | ESP32 Full Companion text terminal and command `0x42` |
 | [`get/set radio.rxgain`](cli_commands.md#view-or-change-this-nodes-rx-boosted-gain-mode-sx12xx-and-lr1110-v1141) | Companion with a supported radio |
 | [`get/set radio.fem.rxgain`](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) | Companion on a board with controllable LoRa FEM LNA |
@@ -137,6 +138,7 @@ should use command `0x42`. See [Companion radio binary protocol](companion_proto
 | Area | Command | Scope | Standard | Logging | LoRa OTA |
 |---|---|---|---|---|---|
 | Operational | [`reboot`](cli_commands.md#reboot-the-node) | All text CLI roles | Yes | Yes | Yes |
+| Operational | [`get/set boot.slot`](cli_commands.md#select-the-next-application-slot-nrf52) | Local CLI on builds with saved firmware slots and matching storage | No | No | Feature |
 | Operational | [`poweroff`; `shutdown`](cli_commands.md#power-off-the-node) | Board power-off support | Yes | Yes | Yes |
 | Operational | [`uf2reset`](cli_commands.md#enter-the-uf2-bootloader-nrf52-only) | Local connection; supported UF2 boards | Local | Local | Local |
 | Operational | [`clkreboot`](cli_commands.md#reset-the-clock-and-reboot) | All text CLI roles | Yes | Yes | Yes |

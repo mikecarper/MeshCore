@@ -3985,6 +3985,10 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     if (mesh::handleUsbLoggingWatchdogCommand(command, reply, 160)) return;
     if (mesh::powerdiag::handleCommand(command, reply, 157, millis())) return;
     if (mesh::power::handleIdlePollCommand(command, reply, 157)) return;
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+    if (mesh::ota::handle_boot_slot_setting(command, *_board, reply, 157,
+            sender_timestamp == 0, _callbacks->isDeferredOtaUpdatePending())) return;
+#endif
 #if defined(ESP32_PLATFORM)
     if (mesh::esp32::handleBootSlotCommand(command, *_board, reply, 157,
             _callbacks->isDeferredOtaUpdatePending())) return;

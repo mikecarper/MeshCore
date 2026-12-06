@@ -4888,6 +4888,9 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   if (mesh::power::handleIdlePollCommand(command, reply, reply_size)) return true;
 #endif
   if (mesh::companion::handlePowerDiagnosticsCommand(board, command, reply, reply_size)) return true;
+#if COMPANION_FEATURE_OTA_CLI && defined(MOTA_BOOT_SLOTS_SUPPORTED)
+  if (mesh::ota::handle_boot_slot_setting(command, board, reply, reply_size, true)) return true;
+#endif
 #if defined(ESP32_PLATFORM)
   if (mesh::esp32::handleBootSlotCommand(command, board, reply, reply_size)) return true;
   if (mesh::esp32::cpuclock::handleCommand(board, _prefs.cpu_freq_mhz,
@@ -9095,7 +9098,11 @@ void MyMesh::handleCmdFrame(size_t len) {
     const size_t command_len = len - 1;
     bool allowed = false;
 #if COMPANION_FEATURE_OTA_CLI
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+    allowed = mesh::companion::isBleOtaControlCommandAllowed(&cmd_frame[1], command_len, true);
+#else
     allowed = mesh::companion::isBleOtaControlCommandAllowed(&cmd_frame[1], command_len);
+#endif
 #endif
 #if defined(USE_LR2021) && defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
     allowed = allowed || mesh::lr2021::isScannerFrameCommandAllowed(&cmd_frame[1], command_len);
@@ -11860,6 +11867,12 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
   // Match the repeater ASCII reply envelope so unmodified serial packet
   // bridges can query this role. Framed/BLE replies retain their payloads.
   char local_reply[160];
+#if COMPANION_FEATURE_OTA_CLI && defined(MOTA_BOOT_SLOTS_SUPPORTED)
+  if (!_terminal_mode && mesh::ota::is_boot_slot_setting(command)) {
+    printTerminalError("ERR local transport only\r\n");
+    return;
+  }
+#endif
   if (handleRxPowerSavingGetCommand(command, local_reply, sizeof(local_reply))) {
     if (local_reply[0] == '>') {
       terminalOutput().printf("  %s %s\r\n", command + 4, local_reply + 2);
@@ -12664,7 +12677,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp,
     while (*command == ' ' || *command == '\t') command++;
   }
 
-#if defined(MOTA_MANUAL_COMPANION_SLOTS)
+#if defined(MOTA_MANUAL_COMPANION_SLOTS) || defined(MOTA_BOOT_SLOTS_SUPPORTED)
   if (sender_timestamp && mesh::ota::is_manual_boot_slot_command(command)) {
     static const char denied[] = "ERR local transport only";
     memcpy(reply, denied, sizeof(denied));

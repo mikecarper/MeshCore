@@ -4,6 +4,9 @@
 #include <stdlib.h>         // malloc/free (lazy ESP32 manual-stage buffer)
 #include <string.h>         // strncmp/strncpy (hw_id)
 #include "OtaManager.h"
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+#include "OtaDualBoot.h"
+#endif
 #include "OtaDeflate.h"
 #include "OtaStore.h"
 #include "SignerAllowlist.h"
@@ -241,6 +244,13 @@ struct OtaContext {
     return strncmp((const char*)mhw, hw_id, 32) == 0;
   }
 
+  bool installHandoffPending() const {
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+    if (ota_dual_boot_selection_pending()) return true;
+#endif
+    return apply_pending || bootloader_apply_pending;
+  }
+
   // Apply the COMPLETE fetched .mota (platform dispatch) and arm the slot; sets apply_pending on success
   // so the deferred-reboot path (mesh loop) takes over. Caller ensures the fetch is COMPLETE. Shared by
   // manual `ota applydelta` and the auto-install path.
@@ -248,7 +258,7 @@ struct OtaContext {
   bool embeddedBootloaderIdle() const {
     const auto state = manager.fetchState();
     return (state == OtaManager::IDLE || state == OtaManager::COMPLETE || state == OtaManager::FAILED) &&
-        !apply_pending && !bootloader_apply_pending &&
+        !installHandoffPending() &&
         !manager.pendingServeJobs() && !manager.pendingManifestJobs()
 #if defined(OTA_SD_STORE)
         && !sdCacheFetching()
@@ -287,7 +297,7 @@ struct OtaContext {
 #endif
     // The armed update owns its store and handoff until deferred reboot.
     // Re-entering an applier can reset that handoff before a later read fails.
-    if (apply_pending || bootloader_apply_pending) {
+    if (installHandoffPending()) {
       strcpy(msg, "another update is already armed");
       return false;
     }
@@ -424,7 +434,7 @@ struct OtaContext {
       strcpy(msg, "embedded bootloader update is already armed"); return false;
     }
 #endif
-    if (apply_pending || bootloader_apply_pending) {
+    if (installHandoffPending()) {
       strcpy(msg, "another update is already armed");
       return false;
     }

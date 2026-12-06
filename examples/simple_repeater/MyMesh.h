@@ -2166,7 +2166,7 @@ public:
     return true;
   }
 
-#if defined(ESP32_PLATFORM)
+#if defined(ESP32_PLATFORM) || (defined(NRF52_PLATFORM) && defined(ENABLE_OTA))
   bool isDeferredOtaUpdatePending() const override { return _ota_update_at != 0; }
 #endif
 

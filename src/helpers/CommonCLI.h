@@ -789,7 +789,7 @@ public:
   virtual bool beginDeferredOtaUpdate() {
     return false;
   };
-#if defined(ESP32_PLATFORM)
+#if defined(ESP32_PLATFORM) || (defined(NRF52_PLATFORM) && defined(ENABLE_OTA))
   virtual bool isDeferredOtaUpdatePending() const { return false; }
 #endif
 

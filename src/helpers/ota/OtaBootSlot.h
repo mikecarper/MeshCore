@@ -17,9 +17,15 @@
 namespace mesh {
 namespace ota {
 
+inline bool is_boot_slot_setting(const char* command) {
+  return (!strncmp(command, "get boot.slot", 13) || !strncmp(command, "set boot.slot", 13)) &&
+         (!command[13] || command[13] == ' ' || command[13] == '\t');
+}
+
 // Match the OTA dispatcher's command token after the optional client prefix
 // has been consumed. Remotely received CLI commands cannot select a boot image.
 inline bool is_manual_boot_slot_command(const char* command) {
+  if (is_boot_slot_setting(command)) return true;
   if (strncmp(command, "ota ", 4)) return false;
   const char* token = command + 4;
   while (*token == ' ') ++token;

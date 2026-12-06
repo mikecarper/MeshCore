@@ -23,6 +23,10 @@ bool ota_dual_boot_load(char slot, OtaBootSlot& out);
 bool ota_dual_boot_live(uint32_t& size, uint8_t hash[32]);
 bool ota_dual_boot_save(char slot, const OtaBootSlot& value);
 bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint8_t live_hash[32]);
+// next is 'A', 'B', or zero when the running application will boot again.
+bool ota_dual_boot_next(char& next);
+bool ota_dual_boot_selection_pending();
+bool ota_dual_boot_set_next(char slot, uint32_t live_size, const uint8_t live_hash[32]);
 
 } // namespace ota
 } // namespace mesh

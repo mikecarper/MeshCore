@@ -17,7 +17,7 @@ def actual_harness(context=None, cli=None):
         cli = (ROOT / 'src/helpers/ota/OtaCli.cpp').read_text()
     apply = (ROOT / 'src/helpers/ota/OtaApply.cpp').read_text()
     methods = '\n'.join(extract_braced(context, signature) for signature in (
-        'bool hwMatches(', 'bool apply_fetched(', 'bool apply_fetched_trusted_auto(',
+        'bool hwMatches(', 'bool installHandoffPending()', 'bool apply_fetched(', 'bool apply_fetched_trusted_auto(',
         'bool apply_fetched_rescue(', 'bool apply_fetched_impl(',
         'bool apply_fetched_bootloader('))
     # Compile the exact applier entry and its early read failure. Successful
@@ -62,8 +62,7 @@ class OtaApplyReentryTest(unittest.TestCase):
         cli = (ROOT / 'src/helpers/ota/OtaCli.cpp').read_text()
         source = context if owner == 'context' else cli
         body = extract_braced(source, signature)
-        guard = extract_braced(body, 'if (' + ('c.' if owner == 'cli' else '') + 'apply_pending')
-        self.assertIn('bootloader_apply_pending', guard)
+        guard = extract_braced(body, 'if (c.apply_pending' if owner == 'cli' else 'if (installHandoffPending()')
         self.assertIn('return', guard)
         without = source.replace(body, body.replace(guard, '', 1), 1)
         self.run_harness(actual_harness(
@@ -76,7 +75,7 @@ class OtaApplyReentryTest(unittest.TestCase):
             ('rak_sd', ('OTA_RAK_AUTO_STORE', 'OTA_INTERNAL_BOOTLOADER_UPDATE', 'RAK_4631',
                         'OTA_SD_STORE', 'OTA_RAK15002_SD_STORE'), 192, 25),
             ('rak_raw', ('OTA_RAK_AUTO_STORE', 'OTA_INTERNAL_BOOTLOADER_UPDATE', 'RAK_4631',
-                         'OTA_SD_STORE', 'OTA_RAK15002_SD_STORE', 'ENABLE_OTA'), 192, 25),
+                         'OTA_SD_STORE', 'OTA_RAK15002_SD_STORE', 'ENABLE_OTA', 'MOTA_BOOT_SLOTS_SUPPORTED'), 192, 25),
             ('internal_rescue', (), 96, 13),
         )
         sanitizers = [] if os.name == 'nt' else [

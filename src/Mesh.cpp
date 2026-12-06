@@ -509,7 +509,11 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
     // This bridge owns no OTA workspace. Service it even after a dynamic
     // context has been released, and never allocate one just to poll it.
     const ota::OtaContext* context = ota::ota_context_if_active();
-    const bool ota_idle = !context || context->embeddedBootloaderIdle();
+    bool ota_idle = !context || context->embeddedBootloaderIdle();
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+    // The flash journal outlives the optional RAM context.
+    if (!context && ota::ota_dual_boot_selection_pending()) ota_idle = false;
+#endif
     const bool outbound_idle = !hasPendingRadioWork();
     const bool ready = outbound_idle && ota_idle &&
         (!ota::bootloader_migration_pending() || prepareForOtaReboot());

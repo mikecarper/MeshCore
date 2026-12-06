@@ -23,6 +23,10 @@ namespace mesh { namespace ota {
 // cryptographic work is an explicit stub, not a simulated second applier.
 static unsigned store_calls = 0, metadata_calls = 0, apply_calls = 0;
 static bool apply_ok = true;
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+static bool dual_boot_armed;
+static bool ota_dual_boot_selection_pending() { return dual_boot_armed; }
+#endif
 struct StoreBytes {
   std::vector<uint8_t> bytes{MOTA_VEC, MOTA_VEC + MOTA_VEC_LEN};
   mutable unsigned reads = 0;
@@ -340,6 +344,18 @@ void test_raw_boot_handoff() {
 #endif
 
 int main() {
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  {
+    Context c;
+    uint8_t mid[4] = {1}, hash[8] = {1};
+    char reply[160] = {};
+    dual_boot_armed = true;
+    assert(!c.apply_fetched(reply) && !c.apply_fetched_trusted_auto(reply));
+    assert(!c.apply_fetched_bootloader(mid, hash, reply));
+    assert(!store_calls && !apply_calls && !c.apply_pending && !c.bootloader_apply_pending);
+    dual_boot_armed = false;
+  }
+#endif
 #if defined(MESHCORE_RAW_BOOT_STAGE_ENABLED)
   test_raw_boot_stage(OtaRawBootLayout::SharedInternal);
   test_raw_boot_stage(OtaRawBootLayout::ExternalScratch);

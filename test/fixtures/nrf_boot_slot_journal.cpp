@@ -134,4 +134,33 @@ int main() {
     assert(result.phase == MOTA_SLOT_ARMED && dual_boot_armed && !InternalFS.files.count("/boot_slot_txn"));
     assert(!ota_dual_boot_available());
   }
+  char next;
+  assert(ota_dual_boot_next(next) && next == 'A');
+  assert(ota_dual_boot_selection_pending());
+  const unsigned writes_before = flash_writes;
+  assert(ota_dual_boot_set_next('A', b.size, b.sha256) && flash_writes == writes_before);
+  assert(!ota_dual_boot_set_next('A', b.size, a.sha256));
+  assert(!ota_dual_boot_set_next('C', b.size, b.sha256));
+  assert(ota_dual_boot_set_next('B', b.size, b.sha256));
+  assert(ota_dual_boot_next(next) && !next && ota_dual_boot_available() && !dual_boot_armed);
+  assert(!ota_dual_boot_selection_pending());
+  assert(ota_dual_boot_set_next('B', b.size, b.sha256)); // already running
+  assert(ota_dual_boot_set_next('A', b.size, b.sha256));
+  assert(ota_dual_boot_next(next) && next == 'A');
+  InternalFS.files.erase("/boot_slots");
+  assert(!ota_dual_boot_next(next) && !ota_dual_boot_set_next('B', b.size, b.sha256));
+  InternalFS.files = clean;
+  // Lose power while cancelling a pending change. Nothing can start copying
+  // from an unsealed cancellation; a retry can select either slot again.
+  for (size_t cut = 0; cut <= sizeof(mota_rollback_record_t); ++cut) {
+    write_bytes = int(cut); program_magic = false;
+    assert(!ota_dual_boot_set_next('B', b.size, b.sha256));
+    const auto partial = read_rollback_page(dual_boot_page());
+    assert(!mota_rollback_valid(&partial, mota_nrf52_app_base(), dual_boot_page()));
+    assert(!ota_dual_boot_selection_pending());
+    write_bytes = page_size; program_magic = true;
+    assert(ota_dual_boot_next(next) && !next);
+    assert(ota_dual_boot_set_next('A', b.size, b.sha256));
+    assert(ota_dual_boot_next(next) && next == 'A');
+  }
 }

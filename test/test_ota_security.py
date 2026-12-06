@@ -19,7 +19,7 @@ class OtaSecurityTests(unittest.TestCase):
             sources = ("OtaManager.cpp", "OtaProtocol.cpp", "MotaContainer.cpp", "MerkleTree.cpp", "OtaVerify.cpp")
             flags = [] if os.name == "nt" else ["-fsanitize=address,undefined", "-fno-pie", "-no-pie"]
             compiled = subprocess.run([
-                compiler, "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
+                compiler, "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror", "-DMOTA_BOOT_SLOTS_SUPPORTED=1",
                 "-Wno-unused-parameter", "-Wno-sign-compare", *flags,
                 "-I", str(ROOT / "test/fixtures/ota_security"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "test/mocks"),

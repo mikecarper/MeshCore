@@ -1,4 +1,7 @@
 #include "OtaManager.h"
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+#include "OtaDualBoot.h"
+#endif
 #include "OtaProtocol.h"
 #include "MerkleTree.h"
 #include "Multihash.h"
@@ -1826,6 +1829,9 @@ OtaManager::PullResult OtaManager::pull_archive(const uint8_t* mid, uint32_t tar
 OtaManager::PullResult OtaManager::startFetch(const uint8_t* mid, uint32_t target, bool validate) {
   if (!mid) return PULL_BAD_MID;
   if (!_fetch) return PULL_NO_STORE;
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  if (!_archive_fetch && ota_dual_boot_selection_pending()) return PULL_BUSY;
+#endif
   if (fetchActive()) return PULL_BUSY;
   _fetch_error = FETCH_ERROR_NONE;
   _wire_v2_session = _wire_v2_enabled;
@@ -2136,6 +2142,9 @@ bool OtaManager::resumeStaged(const uint8_t* want_mid) {
 }
 
 bool OtaManager::resumeStagedFor(const uint8_t* want_mid, bool automatic_resume) {
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  if (!_archive_fetch && ota_dual_boot_selection_pending()) return false;
+#endif
   if (!_fetch || _fstate == FETCHING || _fstate == WANT_MANIFEST
       || _fstate == WANT_LEAVES || _fstate == VERIFYING_STAGED) {
     return false;

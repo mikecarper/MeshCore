@@ -104,6 +104,21 @@ boot selection. Automatic rollback depends on the installed bootloader.
 
 ---
 
+### Select the next application slot (nRF52)
+
+On a Keymind Cascade radio with saved firmware slots, use the same commands from the local CLI. On a Companion, the connected phone app’s Command Line works over Bluetooth.
+
+```text
+get boot.slot
+set boot.slot app1
+get boot.slot
+reboot
+```
+
+`app0` is slot A and `app1` is slot B. `get boot.slot` shows the running and next slot, plus the size of each saved image. `missing` means the slot has no saved image. `set` verifies the saved firmware and replies while the current app keeps running. To cancel a pending switch before reboot, select the running slot again. Keep the storage in place and the radio powered through the restart. To prepare both snapshots, follow the [saved firmware setup](ota_nrf52_qspi.md#switch-between-two-saved-firmware-builds).
+
+---
+
 ### Enter the UF2 bootloader (nRF52 only)
 
 **Search terms:** bootloader mode, USB firmware update, UF2 mode.

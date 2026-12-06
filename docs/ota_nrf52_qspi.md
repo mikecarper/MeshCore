@@ -31,7 +31,11 @@ On a board with compatible Keymind Cascade firmware, a slot-capable standard OTA
 2. Install the other compatible build using **Update**, reconnect, and choose **Save running firmware to B**.
 3. Choose **Restart into A** or **Restart into B**. Leave the storage in place and the radio powered while it copies and verifies the image. Reconnect to see which slot is running.
 
-Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog. The switch controls require a running application. Use DFU recovery if the selected build cannot start.
+Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog.
+
+From the running app’s [local command line](cli_commands.md#select-the-next-application-slot-nrf52), enter `set boot.slot app0` for A or `set boot.slot app1` for B. Use `get boot.slot` to check the running and next slot, then `reboot` when ready.
+
+If the application cannot start, a standard OTAFIX bootloader with DFU slot selection can restore a saved build directly. Select the idle USB DFU port, open **Advanced options & troubleshooting → Start firmware from USB DFU**, and choose A or B. On boards with a supported user button, four quick press-and-release taps within two seconds select B while DFU is idle. Keep power connected until the application starts.
 
 ### SenseCAP T1000-E and MeshTracker X1
 

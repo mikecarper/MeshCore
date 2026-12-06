@@ -41,7 +41,7 @@ public:
 // mOTA session. The command arrives as one length-delimited Companion frame,
 // so reject embedded NUL/control bytes and USB folder ownership commands.
 inline bool isBleOtaControlCommandAllowed(const uint8_t* command,
-                                          size_t length) {
+                                          size_t length, bool saved_boot_slots = false) {
   if (command == nullptr || length == 0 || length > 174) return false;
   for (size_t i = 0; i < length; ++i) {
     if (command[i] < 0x20 || command[i] > 0x7E) return false;
@@ -76,6 +76,9 @@ inline bool isBleOtaControlCommandAllowed(const uint8_t* command,
   };
 
   if (exact("normalradio", 11)) return true;
+  if (saved_boot_slots && (exact("get boot.slot", 13) ||
+      exact("set boot.slot app0", 18) || exact("set boot.slot app1", 18) ||
+      exact("set boot.slot A", 15) || exact("set boot.slot B", 15))) return true;
   if (exact("get ota.gfsk", 12)) return true;
   if (exact("get ota.gfsk 433", 16) || exact("get ota.gfsk 864", 16) || exact("get ota.gfsk 915", 16)) return true;
   // Bare `tempradio` is a read-only status query.  Keep the parameterized

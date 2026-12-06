@@ -32,11 +32,25 @@ struct OtaManager {
 };
 static bool eligible = true, journal_ok = true, incompatible = false, publish_ok = true, arm_ok = true;
 static unsigned writes, arms, verifies;
+static char next_slot;
 static constexpr size_t bytes = 256;
 static uint8_t running = 0x12;
 static OtaBootSlot slots[2] = {};
-bool ota_dual_boot_available() { return eligible; }
+bool ota_dual_boot_available() { return eligible && !next_slot; }
 bool ota_dual_boot_catalog_incompatible() { return incompatible; }
+bool ota_read_boot_slots(OtaBootSlot out[2]) {
+  memcpy(out, slots, sizeof(slots)); return journal_ok;
+}
+bool ota_dual_boot_next(char& next) {
+  next = next_slot;
+  return eligible && journal_ok;
+}
+bool ota_dual_boot_set_next(char slot, uint32_t size, const uint8_t hash[32]) {
+  assert(size == bytes && hash[0] == running);
+  if (!arm_ok) return false;
+  next_slot = slots[slot - 'A'].sha256[0] == running ? 0 : slot;
+  return true;
+}
 bool ota_dual_boot_load(char id, OtaBootSlot& out) {
   out = slots[id - 'A']; return journal_ok;
 }
@@ -88,17 +102,36 @@ struct OtaContext {
   unsigned apply_at = 0, apply_hard = 0, serve_expected = 0;
   Caps bootloaderAppCaps() const { return caps; }
   bool sdCacheFetching() const { return false; }
+  void prepareTowerStorage() {}
 };
+static OtaContext context;
+static unsigned acquires;
+bool ota_acquire_context(char*, size_t) { ++acquires; return true; }
+OtaContext& ota_ctx() { return context; }
+#ifdef MOTA_TRACKER_SLOTS
+enum class TrackerSlotState { Owned };
+struct TrackerReport { TrackerSlotState state; };
+TrackerReport tracker_slot_report(bool) { return {TrackerSlotState::Owned}; }
+bool handle_tracker_slot_setup(const char*, char*) { return false; }
+OtaStore* x1_boot_slot_store() { return &context.fetch_store; }
+OtaStore& t1000_boot_slot_store() { return context.fetch_store; }
+bool t1000_owned_slots_need_deflate() { return true; }
+bool ota_t1000_slot_deflate_supported() { return true; }
+#endif
 // PRODUCTION
 } }
 using namespace mesh::ota;
 int main() {
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
-  OtaContext c;
+  OtaContext& c = context;
   mesh::MainBoard board;
   char reply[160];
   auto check = [&](const char* command, const char* expected) {
     handle_boot_slots(command, reply, c, board); assert(!strcmp(reply, expected));
+  };
+  auto setting = [&](const char* command, const char* expected) {
+    assert(handle_boot_slot_setting(command, board, reply, sizeof(reply), true, false));
+    assert(!strcmp(reply, expected));
   };
 #if defined(OTA_SD_STORE)
   OtaStore& medium = c.sdStagingStore();
@@ -111,6 +144,16 @@ int main() {
   assert(is_manual_boot_slot_command("ota boot A 12121212"));
   assert(!is_manual_boot_slot_command("ota bootloader status"));
   assert(!is_manual_boot_slot_command("ota ls"));
+  assert(!handle_boot_slot_setting("get boot.slotting", board, reply, sizeof(reply), true, false));
+  setting("get boot.slot", "> running=unknown next=unknown app0=missing app1=missing");
+  setting("get boot.slot A", "Error: use get boot.slot");
+  setting("set boot.slot", "Error: use set boot.slot app0|app1");
+  setting("set boot.slot app2", "Error: use set boot.slot app0|app1");
+  setting("set boot.slot app0 extra", "Error: use set boot.slot app0|app1");
+  assert(handle_boot_slot_setting("set boot.slot B", board, reply, sizeof(reply), false, false));
+  assert(!strcmp(reply, "ERR local transport only") && !acquires);
+  assert(handle_boot_slot_setting("set boot.slot B", board, reply, sizeof(reply), true, true));
+  assert(!strcmp(reply, "ERR OTA busy or staged") && !acquires);
   check("slots", "DUALBOOT1 active=- a=- b=-");
   eligible = false;
   check("slots", "DUALBOOT1 unavailable");
@@ -131,6 +174,7 @@ int main() {
   assert(!writes && !arms);
   check("slot save A", "OK saved");
   check("slot save A", "OK saved");
+  setting("set boot.slot app1", "ERR slot changed or empty");
   assert(writes == 1);
   check("slots", "DUALBOOT1 active=A a=12121212 b=-");
   running = 0x34;
@@ -141,6 +185,33 @@ int main() {
   publish_ok = true;
   check("slot save B", "OK saved");
   check("slots", "DUALBOOT1 active=B a=12121212 b=34343434");
+  setting("get boot.slot", "> running=app1 next=app1 app0=0K app1=0K");
+  medium.corrupt = 0x12;
+  setting("set boot.slot app0", "ERR could not verify or select saved firmware");
+  assert(!next_slot);
+  medium.corrupt = running;
+  setting("set boot.slot app0", "ERR save the running firmware to the other slot first");
+  medium.corrupt = 0;
+  arm_ok = false;
+  setting("set boot.slot app0", "ERR could not verify or select saved firmware");
+  arm_ok = true;
+  setting("set boot.slot\tapp0", "OK - boot.slot app0; reboot to apply");
+  assert(next_slot == 'A' && !ota_dual_boot_available() && !arms && !c.apply_pending);
+  setting("set boot.slot A", "OK - boot.slot app0; reboot to apply");
+  c.fetch_store.staged = 8;
+  board.busy = true;
+  setting("get boot.slot", "> running=app1 next=app0 app0=0K app1=0K");
+  setting("set boot.slot B", "ERR OTA busy or staged");
+  check("slot save A", "ERR OTA busy or staged");
+  c.fetch_store.staged = 0;
+  board.busy = false;
+  setting("set boot.slot B", "OK - boot.slot app1; reboot to apply");
+  assert(!next_slot && !c.apply_pending && !arms);
+  setting("set boot.slot app1", "OK - boot.slot app1; reboot to apply");
+  journal_ok = false;
+  setting("get boot.slot", "> running=unknown next=unknown app0=unknown app1=unknown");
+  setting("set boot.slot app0", "ERR boot selection unavailable");
+  journal_ok = true;
   medium.present = false;
   check("slots", "DUALBOOT1 active=- a=- b=-");
   medium.present = true;

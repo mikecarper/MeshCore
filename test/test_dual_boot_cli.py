@@ -29,6 +29,11 @@ int main() {
   assert(!strcmp(reply, "xy|ERR local transport only"));
   assert(admitted("ota slot save B", 1, reply));
   assert(admitted("ota slots", 1, reply));
+  assert(admitted("xy|  set boot.slot B", 1, reply));
+  assert(!strcmp(reply, "xy|ERR local transport only"));
+  assert(admitted("get boot.slot", 1, reply));
+  assert(!admitted("set boot.slot app1", 0, reply));
+  assert(!admitted("set boot.slotting app0", 1, reply));
   assert(!admitted("ota boot B 55667788", 0, reply));
   assert(!admitted("ota ls", 1, reply));
 }
@@ -41,6 +46,18 @@ int main() {
                             "-x", "c++", "-", "-o", str(exe)], input=fixture, text=True, check=True)
             subprocess.run([str(exe)], check=True)
 
+    def test_boot_slot_aliases_reach_local_role_transports(self):
+        companion = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
+        local = companion.index("bool MyMesh::handleLocalControlCommand(")
+        self.assertIn("mesh::ota::handle_boot_slot_setting(command, board, reply, reply_size, true)",
+                      companion[local:companion.index("mesh::esp32::handleBootSlotCommand", local)])
+        self.assertIn("handleLocalControlCommand(command, local_reply, sizeof(local_reply))", companion)
+        self.assertIn("handleLocalControlCommand(command, reply, sizeof(reply))", companion)
+        self.assertIn("handleLocalControlCommand(command, reply, reply_capacity)", companion)
+        common = (ROOT / "src/helpers/CommonCLI.cpp").read_text()
+        self.assertRegex(common, r"handle_boot_slot_setting\(command, \*_board, reply, 157,\s*"
+                         r"sender_timestamp == 0, _callbacks->isDeferredOtaUpdatePending\(\)\)")
+
     def test_slot_lifecycle_on_each_storage_configuration(self):
         source = (OTA / "OtaCli.cpp").read_text()
         start = source.index("static bool parse_hex_exact(")
@@ -51,6 +68,8 @@ int main() {
                    "OTA_RAK_AUTO_STORE", "OTA_RAK15002_SD_STORE"], ["OTA_FLASH_STORE"],
                    ["OTA_SD_STORE", "OTA_SEEDER_ONLY"],
                    ["OTA_SD_STORE", "OTA_SEEDER_ONLY", "MOTA_MANUAL_COMPANION_SLOTS"],
+                   ["OTA_SEEDER_ONLY", "MOTA_MANUAL_COMPANION_SLOTS", "MOTA_X1_LFS_SLOTS"],
+                   ["OTA_SEEDER_ONLY", "MOTA_MANUAL_COMPANION_SLOTS", "MOTA_T1000_MANUAL_SLOTS"],
                    ["OTA_FLASH_STORE", "OTA_SEEDER_ONLY", "MOTA_MANUAL_COMPANION_SLOTS"])
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / ("cli.exe" if os.name == "nt" else "cli")

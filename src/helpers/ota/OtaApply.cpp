@@ -1016,7 +1016,7 @@ static bool bootloader_supports_rollback() {
 
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 // The primary internal filesystem holds this catalog across application swaps.
-// The bootloader reads only the single, sealed switch request below.
+// Slot-capable bootloaders can also read this catalog while in DFU.
 struct BootSlotCatalog {
   uint32_t magic;
   uint32_t base;
@@ -1072,6 +1072,15 @@ static uint32_t dual_boot_page() {
   return mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE;
 }
 
+bool ota_dual_boot_selection_pending() {
+  const uint32_t page = dual_boot_page();
+  if (page != MOTA_ROLLBACK_LEGACY_PAGE && page != MOTA_ROLLBACK_EXPANDED_PAGE) return false;
+  const auto* words = reinterpret_cast<const volatile uint32_t*>(page);
+  if (words[offsetof(mota_rollback_record_t, phase)/4] != MOTA_SLOT_ARMED) return false;
+  const auto record = read_rollback_page(page);
+  return mota_rollback_valid(&record, mota_nrf52_app_base(), page);
+}
+
 // This InternalFS intent is committed before touching the shared rollback
 // page. It records both sides of the erase/program transition. The bootloader
 // still sees only its normal sealed record with magic programmed last.
@@ -1114,7 +1123,8 @@ static bool dual_boot_journal_available(uint32_t page) {
   return slot_fs_ready() && f.open(SLOT_INTENT_PATH, FILE_O_READ) && f.size() == sizeof(intent) &&
       f.read(reinterpret_cast<uint8_t*>(&intent), sizeof(intent)) == sizeof(intent) &&
       intent.crc == slot_record_crc(intent) && intent.page == page && intent.base == base &&
-      mota_rollback_valid(&intent.after, base, page) && intent.after.phase == MOTA_SLOT_ARMED &&
+      mota_rollback_valid(&intent.after, base, page) &&
+      (intent.after.phase == MOTA_SLOT_ARMED || intent.after.phase == MOTA_ROLLBACK_DONE) &&
       (slot_partial_write(r, intent.before) || slot_partial_write(r, intent.after));
 }
 
@@ -1147,13 +1157,17 @@ bool ota_tracker_bootloader_ready() {
 }
 #endif
 
-bool ota_dual_boot_available() {
-  OtaBootSlot slots[2];
+static bool dual_boot_catalog_ready(OtaBootSlot slots[2]) {
 #ifdef MOTA_TRACKER_SLOTS
   if (!ota_tracker_bootloader_ready()) return false;
 #endif
   return bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY) && !ota_nrf52_trial_pending() &&
-         dual_boot_headroom(false) && ota_read_boot_slots(slots) && dual_boot_journal_available(dual_boot_page());
+         dual_boot_headroom(false) && ota_read_boot_slots(slots);
+}
+
+bool ota_dual_boot_available() {
+  OtaBootSlot slots[2];
+  return dual_boot_catalog_ready(slots) && dual_boot_journal_available(dual_boot_page());
 }
 
 bool ota_dual_boot_live(uint32_t& size, uint8_t hash[32]) {
@@ -1191,26 +1205,8 @@ bool ota_dual_boot_save(char slot, const OtaBootSlot& value) {
   return true;
 }
 
-bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint8_t live_hash[32]) {
-  OtaBootSlot slots[2];
-  if (!live_hash || !ota_dual_boot_available() || !dual_boot_headroom(true) || !ota_read_boot_slots(slots))
-    return false;
-  const bool target_a = memcmp(&slots[0], &target, sizeof(target)) == 0;
-  if (!target_a && memcmp(&slots[1], &target, sizeof(target)) != 0) return false;
-  const auto& current = slots[target_a ? 1 : 0];
-  if (current.size != live_size || memcmp(current.sha256, live_hash, 32) != 0) return false;
-
+static bool publish_slot_record(mota_rollback_record_t record) {
   const uint32_t page = dual_boot_page();
-  mota_rollback_record_t record = {};
-  record.magic = MOTA_ROLLBACK_MAGIC;
-  record.media = target.media;
-  record.offset = target.offset;
-  record.previous_size = target.size;
-  record.next_size = live_size;
-  memcpy(record.previous_hash, target.sha256, sizeof(record.previous_hash));
-  memcpy(record.next_hash, live_hash, sizeof(record.next_hash));
-  record.crc32 = mota_rollback_crc(&record);
-  record.phase = MOTA_SLOT_ARMED;
   if (!mota_rollback_valid(&record, mota_nrf52_app_base(), page)) return false;
   SlotJournalIntent intent = {mota_nrf52_app_base(), page, read_rollback_page(page), record, 0};
   intent.crc = slot_record_crc(intent);
@@ -1231,9 +1227,70 @@ bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint
   mesh_flash_nrf5x_program_word(page, magic);
   const auto published = read_rollback_page(page);
   if (memcmp(&published, &intent.after, sizeof(published))) return false;
-  dual_boot_armed = true;
+  dual_boot_armed = record.phase == MOTA_SLOT_ARMED;
   InternalFS.remove(SLOT_INTENT_PATH);
   return true;
+}
+
+bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint8_t live_hash[32]) {
+  OtaBootSlot slots[2];
+  if (!live_hash || !ota_dual_boot_available() || !dual_boot_headroom(true) || !ota_read_boot_slots(slots))
+    return false;
+  const bool target_a = memcmp(&slots[0], &target, sizeof(target)) == 0;
+  if (!target_a && memcmp(&slots[1], &target, sizeof(target)) != 0) return false;
+  const auto& current = slots[target_a ? 1 : 0];
+  if (current.size != live_size || memcmp(current.sha256, live_hash, 32) != 0) return false;
+  mota_rollback_record_t record = {};
+  record.magic = MOTA_ROLLBACK_MAGIC;
+  record.media = target.media;
+  record.offset = target.offset;
+  record.previous_size = target.size;
+  record.next_size = live_size;
+  memcpy(record.previous_hash, target.sha256, sizeof(record.previous_hash));
+  memcpy(record.next_hash, live_hash, sizeof(record.next_hash));
+  record.crc32 = mota_rollback_crc(&record);
+  record.phase = MOTA_SLOT_ARMED;
+  return publish_slot_record(record);
+}
+
+bool ota_dual_boot_next(char& next) {
+  next = 0;
+  OtaBootSlot slots[2];
+  if (!dual_boot_catalog_ready(slots)) return false;
+  const uint32_t page = dual_boot_page();
+  if (dual_boot_journal_available(page)) return true;
+  if (page != MOTA_ROLLBACK_LEGACY_PAGE && page != MOTA_ROLLBACK_EXPANDED_PAGE) return false;
+  const auto r = read_rollback_page(page);
+  if (r.phase != MOTA_SLOT_ARMED || !mota_rollback_valid(&r, mota_nrf52_app_base(), page) ||
+      !slot_journal_tail_erased(page)) return false;
+  for (unsigned i = 0; i < 2; ++i) {
+    const auto& target = slots[i];
+    const auto& current = slots[1 - i];
+    if (target.media == r.media && target.offset == r.offset && target.size == r.previous_size &&
+        !memcmp(target.sha256, r.previous_hash, 32) && current.size == r.next_size &&
+        !memcmp(current.sha256, r.next_hash, 32)) {
+      next = char('A' + i);
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ota_dual_boot_set_next(char slot, uint32_t live_size, const uint8_t live_hash[32]) {
+  char next;
+  OtaBootSlot target;
+  if (!live_hash || !ota_dual_boot_next(next) || !ota_dual_boot_load(slot, target) || !target.size ||
+      !dual_boot_headroom(true)) return false;
+  const bool current = target.size == live_size && !memcmp(target.sha256, live_hash, 32);
+  if (!next) return current || ota_dual_boot_arm(target, live_size, live_hash);
+  auto record = read_rollback_page(dual_boot_page());
+  if (record.next_size != live_size || memcmp(record.next_hash, live_hash, 32)) return false;
+  if (next == slot) return true;
+  if (!current) return false;
+  // Cancel by publishing a terminal record with magic last. A torn multi-bit
+  // phase write on a still-valid ARMED record could otherwise look like COPYING.
+  record.phase = MOTA_ROLLBACK_DONE;
+  return publish_slot_record(record);
 }
 #endif
 

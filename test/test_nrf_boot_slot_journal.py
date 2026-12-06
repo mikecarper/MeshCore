@@ -20,6 +20,7 @@ class BootSlotJournalTests(unittest.TestCase):
                           production.index("#endif\n\ntemplate <typename Store>\nstatic bool prepare_rollback")]
         # Map the device's physical page to an ordinary byte array in this host process.
         code = code.replace("reinterpret_cast<const uint32_t*>(page)", "flash_words(page)")
+        code = code.replace("reinterpret_cast<const volatile uint32_t*>(page)", "flash_words(page)")
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             (folder / "journal.inc").write_text(code)

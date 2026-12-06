@@ -129,8 +129,8 @@ static bool verify_boot_slot(OtaStore& store, const OtaBootSlot slots[2], unsign
   return ok;
 }
 
-static OtaStore* boot_slot_store(OtaContext& c) {
-  if (!ota_dual_boot_available()) return nullptr;
+static OtaStore* boot_slot_store(OtaContext& c, bool verified_pending = false) {
+  if (!verified_pending && !ota_dual_boot_available()) return nullptr;
 #ifdef MOTA_TRACKER_SLOTS
   if (tracker_slot_report(false).state != TrackerSlotState::Owned) return nullptr;
 #endif
@@ -158,7 +158,14 @@ static OtaStore* boot_slot_store(OtaContext& c) {
   return nullptr;
 }
 
-static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::MainBoard& board) {
+static int running_boot_slot(const OtaBootSlot slots[2], uint32_t size, const uint8_t live[32]) {
+  for (int i = 0; i < 2; ++i)
+    if (size && slots[i].size == size && !memcmp(slots[i].sha256, live, 32)) return i;
+  return -1;
+}
+
+static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::MainBoard& board,
+                              char next_slot = 0) {
   bool status = !strcmp(a, "slots");
   bool save = !strncmp(a, "slot save ", 10);
   const char* arg = status ? nullptr : save ? a + 10 : !strncmp(a, "boot ", 5) ? a + 5 : nullptr;
@@ -178,12 +185,17 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
 #ifdef MOTA_TRACKER_SLOTS
   if (handle_tracker_slot_setup(a, reply)) return;
 #endif
-  if (!status && (!arg || (*arg != 'A' && *arg != 'B') ||
+  if (!next_slot && !status && (!arg || (*arg != 'A' && *arg != 'B') ||
       (save ? arg[1] != 0 : (arg[1] != ' ' || !parse_hex_exact(arg + 2, expected, sizeof(expected)))))) {
     strcpy(reply, "ERR use ota slots, ota slot save A|B, or ota boot A|B <8-hex hash>");
     return;
   }
-  OtaStore* store = boot_slot_store(c);
+  char pending = 0;
+  if (next_slot && !ota_dual_boot_next(pending)) {
+    strcpy(reply, "ERR boot selection unavailable");
+    return;
+  }
+  OtaStore* store = boot_slot_store(c, pending != 0);
   uint32_t size = 0;
   uint8_t live[32];
   OtaBootSlot slots[2];
@@ -193,9 +205,7 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
     else strcpy(reply, status ? "DUALBOOT1 unavailable" : "ERR dual boot unavailable");
     return;
   }
-  int active = -1;
-  for (int i = 0; i < 2; ++i)
-    if (slots[i].size == size && !memcmp(slots[i].sha256, live, sizeof(live))) active = i;
+  int active = running_boot_slot(slots, size, live);
   if (status) {
     char hashes[2][9] = {"-", "-"};
     bool any = false;
@@ -213,7 +223,7 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
     return;
   }
 
-  const int index = *arg - 'A';
+  const int index = (next_slot ? next_slot : *arg) - 'A';
   OtaBootSlot& target = slots[index];
   if (save) {
     if (active >= 0 && verify_boot_slot(*store, slots, active)) {
@@ -232,11 +242,11 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
     strcpy(reply, "OK saved");
     return;
   }
-  if (!target.size || memcmp(target.sha256, expected, sizeof(expected))) {
+  if (!target.size || (!next_slot && memcmp(target.sha256, expected, sizeof(expected)))) {
     strcpy(reply, "ERR slot changed or empty");
     return;
   }
-  if (active == index) {
+  if (!next_slot && active == index) {
     strcpy(reply, "ERR slot is already running");
     return;
   }
@@ -244,14 +254,73 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
     strcpy(reply, "ERR save the running firmware to the other slot first");
     return;
   }
-  if (!verify_boot_slot(*store, slots, index) || !ota_dual_boot_arm(target, size, live)) {
+  if ((index != active && !verify_boot_slot(*store, slots, index)) ||
+      !(next_slot ? ota_dual_boot_set_next(next_slot, size, live) : ota_dual_boot_arm(target, size, live))) {
     strcpy(reply, "ERR could not verify or select saved firmware");
+    return;
+  }
+  if (next_slot) {
+    snprintf(reply, 160, "OK - boot.slot app%d; reboot to apply", index);
     return;
   }
   c.apply_at = c.apply_hard = 0;
   c.bootloader_apply_pending = false;
   c.apply_pending = true;
   strcpy(reply, "OK rebooting");
+}
+
+bool handle_boot_slot_setting(const char* command, mesh::MainBoard& board, char* reply,
+                              size_t capacity, bool local, bool update_pending) {
+  if (!is_boot_slot_setting(command)) return false;
+  if (!reply || !capacity) return true;
+  if (!local) {
+    snprintf(reply, capacity, "ERR local transport only");
+    return true;
+  }
+  if (*command == 'g') {
+    if (command[13]) {
+      snprintf(reply, capacity, "Error: use get boot.slot");
+      return true;
+    }
+    // Catalog and running image are internal. An in-progress transfer or
+    // missing removable card must not hide an already committed next boot.
+    OtaBootSlot slots[2] = {};
+    char pending = 0;
+    const bool next_known = ota_dual_boot_next(pending);
+    const bool catalog = ota_read_boot_slots(slots);
+    uint8_t live[32];
+    uint32_t size = 0;
+    const int active = catalog && ota_dual_boot_live(size, live) ? running_boot_slot(slots, size, live) : -1;
+    const char* names[] = {"app0", "app1", "unknown"};
+    const unsigned running = active < 0 ? 2u : (unsigned)active;
+    const unsigned next = !next_known ? 2u : pending ? unsigned(pending - 'A') : running;
+    char sizes[2][16];
+    for (unsigned i = 0; i < 2; ++i) {
+      if (catalog && slots[i].size) snprintf(sizes[i], sizeof(sizes[i]), "%luK", (unsigned long)(slots[i].size / 1024));
+      else snprintf(sizes[i], sizeof(sizes[i]), "%s", catalog ? "missing" : "unknown");
+    }
+    snprintf(reply, capacity, "> running=%s next=%s app0=%s app1=%s", names[running], names[next], sizes[0], sizes[1]);
+    return true;
+  }
+  const char* value = command + 13;
+  while (*value == ' ' || *value == '\t') ++value;
+  char slot = 0;
+  if (!strcmp(value, "app0") || !strcmp(value, "A")) slot = 'A';
+  if (!strcmp(value, "app1") || !strcmp(value, "B")) slot = 'B';
+  if (!slot) {
+    snprintf(reply, capacity, "Error: use set boot.slot app0|app1");
+  } else if (update_pending) {
+    snprintf(reply, capacity, "ERR OTA busy or staged");
+  } else if (ota_acquire_context(reply, capacity)) {
+    OtaContext& c = ota_ctx();
+#ifdef OTA_TOWER_AUTO_STORE
+    c.prepareTowerStorage();
+#endif
+    char result[160];
+    handle_boot_slots(command, result, c, board, slot);
+    snprintf(reply, capacity, "%s", result);
+  }
+  return true;
 }
 #endif
 

@@ -14,7 +14,8 @@ bool ota_raw_boot_rollback_busy(uint32_t app_base) {
   for (uint32_t page : pages) {
     mota_rollback_record_t record;
     memcpy(&record, reinterpret_cast<const void*>(page), sizeof(record));
-    if ((record.phase == MOTA_ROLLBACK_TRIAL || mota_rollback_should_restore(record.phase)) &&
+    if ((record.phase == MOTA_SLOT_ARMED || record.phase == MOTA_SLOT_COPYING ||
+         record.phase == MOTA_ROLLBACK_TRIAL || mota_rollback_should_restore(record.phase)) &&
         mota_rollback_valid(&record, app_base, page)) return true;
   }
   return false;

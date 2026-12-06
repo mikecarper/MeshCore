@@ -8,9 +8,20 @@
 
 namespace {
 
-bool allowed(const char* text) {
+bool allowed(const char* text, bool saved_boot_slots = false) {
   return mesh::companion::isBleOtaControlCommandAllowed(
-      reinterpret_cast<const uint8_t*>(text), std::strlen(text));
+      reinterpret_cast<const uint8_t*>(text), std::strlen(text), saved_boot_slots);
+}
+
+TEST(BleMotaControl, AllowsOnlyExplicitSavedBootSlotCommandsWhenSupported) {
+  for (auto command : {"get boot.slot", "set boot.slot app0", "set boot.slot app1",
+                       "set boot.slot A", "set boot.slot B"}) {
+    EXPECT_FALSE(allowed(command));
+    EXPECT_TRUE(allowed(command, true));
+  }
+  EXPECT_FALSE(allowed("set boot.slot A; reboot", true));
+  EXPECT_FALSE(allowed("set boot.slot app2", true));
+  EXPECT_FALSE(allowed("get boot.slotting", true));
 }
 
 TEST(BleMotaControl, AllowsOnlyBoundedOtaSessionCommands) {

@@ -15,6 +15,11 @@
 namespace mesh { extern unsigned signature_checks; }
 using namespace mesh::ota;
 
+static bool slot_armed = false;
+namespace mesh { namespace ota {
+bool ota_dual_boot_selection_pending() { return slot_armed; }
+} }
+
 static std::array<void*, 64> allocations{};
 static std::array<size_t, 64> allocation_sizes{};
 static size_t allocated = 0, peak = 0;
@@ -435,7 +440,35 @@ static void proof_noise() {
   manager.on_message(packet, encode_proof(packet, sizeof(packet), proof));
   assert(manager.blocksHave() == 1); // forged proof did not erase valid DATA
 }
+static void deferred_slot_owns_install_storage() {
+  TrustedPolicy policy;
+  const auto bytes = signed_manifest(policy);
+  const auto m = parse(bytes);
+  Store store; Wire wire; OtaManager manager;
+  manager.begin(m.target_id, Wire::send, &wire);
+  manager.set_fetch_store(&store);
+  manager.set_autofetch(OtaManager::AUTOFETCH_SIGNED);
+  manager.set_manifest_admission(TrustedPolicy::admit, &policy);
+  slot_armed = true;
+  have(manager, m);
+  assert(manager.catalogCount() == 1 && manager.fetchState() == OtaManager::IDLE);
+  assert(manager.pull(m.merkle_root, m.target_id) == OtaManager::PULL_BUSY);
+  retain_existing(store);
+  assert(!manager.resumeStaged(nullptr));
+  assert(store.plans == 0 && store.begins == 0 && store.writes == 0);
+
+  // An archive uses separate files and cannot overwrite the installation journal.
+  Store archive;
+  manager.set_fetch_store(&archive);
+  assert(manager.pull_archive(m.merkle_root, m.target_id, false) == OtaManager::PULL_STARTED);
+  manager.reset_session();
+  slot_armed = false;
+  have(manager, m);
+  assert(manager.fetchState() == OtaManager::WANT_MANIFEST);
+}
+
 int main() {
+  deferred_slot_owns_install_storage();
   official_bootloader_signer();
   signature_admission();
   failure_cooldown(false); failure_cooldown(true);
