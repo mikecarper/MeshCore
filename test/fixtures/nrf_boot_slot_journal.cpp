@@ -52,6 +52,8 @@ static int write_bytes = page_size;
 static unsigned flash_writes;
 static bool program_magic = true, report_timeout = false, covering_crc_bank = false, dual_boot_armed = false;
 static uint32_t self_size = 46017;
+static uint8_t self_hash[32];
+static bool allow_phase = true;
 static const uint32_t* flash_words(uint32_t p) {
   assert(p == mota_nrf52_layout_stage_ceiling() - page_size);
   return words;
@@ -67,6 +69,12 @@ int flash_nrf5x_write(uint32_t p, const void* body, size_t n) {
 }
 bool mesh_flash_nrf5x_flush_checked() { return true; }
 bool mesh_flash_nrf5x_program_word(uint32_t p, uint32_t v) {
+  if (p % page_size == offsetof(mota_rollback_record_t, phase)) {
+    if (!allow_phase) return false;
+    auto& phase = words[offsetof(mota_rollback_record_t, phase) / 4];
+    phase &= v;
+    return phase == v;
+  }
   flash_words(p);
   if (!program_magic) { words[0] &= v | 0xFFFF0000u; return false; }
   words[0] &= v;
@@ -79,8 +87,10 @@ bool ota_bootloader_live_bank_preserves_scratch(uint32_t b, uint32_t n, uint32_t
   return !covering_crc_bank && n && p > b && n <= p - b;
 }
 bool bootloader_has_marker(const char*) { return true; }
-bool ota_nrf52_trial_pending() { return false; }
-struct Utils { static void sha256(uint8_t*, size_t, const uint8_t*, size_t) {} };
+uint32_t running_trial_page() { return 0; }
+struct Utils { static void sha256(uint8_t* out, size_t n, const uint8_t*, size_t) {
+  memcpy(out, self_hash, n);
+} };
 #include "journal.inc"
 }}
 
@@ -163,4 +173,46 @@ int main() {
     assert(ota_dual_boot_set_next('A', b.size, b.sha256));
     assert(ota_dual_boot_next(next) && next == 'A');
   }
+  InternalFS.files = clean;
+  memset(words, 0xFF, sizeof(words));
+  self_size = a.size;
+  memcpy(self_hash, a.sha256, 32);
+  assert(ota_read_boot_slots(read));
+  read[1].size++; assert(!ota_slot_trial_arm(read)); read[1].size--;
+  assert(ota_slot_trial_arm(read) && dual_boot_armed && ota_dual_boot_selection_pending());
+  const auto ready = read_rollback_page(dual_boot_page());
+  assert(ready.magic == MOTA_SLOT_TRIAL_MAGIC && ready.phase == MOTA_ROLLBACK_READY);
+  assert(matches_trial(a,b,ready) && !matches_trial(b,a,ready));
+  auto& phase = words[offsetof(mota_rollback_record_t, phase)/4];
+  phase = MOTA_ROLLBACK_RUNNING;
+  const auto confirm = [&]() { return confirm_slot_trial(dual_boot_page(), read_rollback_page(dual_boot_page())); };
+  assert(!confirm() && phase == MOTA_ROLLBACK_RUNNING);  // old app cannot confirm B
+  self_size = b.size;
+  memcpy(self_hash, b.sha256, 32);
+  InternalFS.write_ok = false;
+  for (unsigned tries = 0; tries < 3; ++tries) assert(!confirm());
+  assert(phase == MOTA_ROLLBACK_RUNNING && mota_rollback_watchdog_wait(phase));
+  assert(ota_read_boot_slots(read) && matches_trial(read[0],read[1],ready));
+  // Bootloader restores pinned A after watchdog expiry. Its watchdog can be
+  // serviced even if the catalog remains read-only.
+  phase = MOTA_ROLLBACK_FAILED;
+  assert(confirm() && !mota_rollback_watchdog_wait(phase));
+  auto restored = read_rollback_page(dual_boot_page());
+  assert(mota_slot_trial_terminal(&restored));
+
+  InternalFS.write_ok = true;
+  phase = MOTA_ROLLBACK_RUNNING;
+  allow_phase = false;
+  assert(!confirm() && phase == MOTA_ROLLBACK_RUNNING);
+  assert(ota_read_boot_slots(read) && matches_trial(read[1],read[0],ready));
+  phase = MOTA_ROLLBACK_FAILED; // reboot after rename but before health confirmation
+  assert(confirm() && ota_read_boot_slots(read) && matches_trial(read[0],read[1],ready));
+
+  phase = MOTA_ROLLBACK_RUNNING;
+  allow_phase = true;
+  assert(confirm() && phase == MOTA_SLOT_PROMOTED && ota_dual_boot_available());
+  assert(ota_read_boot_slots(read) && matches_trial(read[1],read[0],ready));
+  phase = MOTA_ROLLBACK_DONE; // reset after health confirmation but before terminal bit
+  assert(!mota_rollback_watchdog_wait(phase) && confirm() && phase == MOTA_SLOT_PROMOTED);
+  assert(ota_read_boot_slots(read) && matches_trial(read[1],read[0],ready));
 }

@@ -27,7 +27,7 @@ class BootSlotJournalTests(unittest.TestCase):
             for ceiling in ("0xD4000", "0xED000"):
                 binary = folder / ("journal" + ceiling)
                 subprocess.run([
-                    cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    cxx, "-DCOMPANION_RADIO_FULL=1", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                     "-DMOTA_NRF52_TEST_APP_BASE=0x26000", "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=" + ceiling,
                     "-I", str(folder), "-I", str(OTA), "-I", str(ROOT / "src"),
                     str(ROOT / "test/fixtures/nrf_boot_slot_journal.cpp"), "-o", str(binary),

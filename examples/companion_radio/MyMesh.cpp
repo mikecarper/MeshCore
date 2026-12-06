@@ -9130,6 +9130,16 @@ void MyMesh::handleCmdFrame(size_t len) {
     writeErrFrame(ERR_CODE_UNSUPPORTED_CMD);
 #endif
   } else if (cmd_frame[0] == mesh::companion::CMD_BLE_MOTA_SOURCE) {
+#if defined(COMPANION_RADIO_FULL) && defined(MOTA_BOOT_SLOTS_SUPPORTED) && COMPANION_FEATURE_OTA_CLI
+    if (len >= 2 && cmd_frame[1] >= 0x20 && cmd_frame[1] <= 0x24) {
+      BaseSerialInterface* route = _serial->captureReplyRoute();
+      uint8_t error;
+      const size_t count = mesh::ota::ota_slot_upload_frame(board, route, cmd_frame, len, out_frame, error);
+      if (count) _serial->writeFrameToRoute(route, out_frame, count);
+      else writeErrFrame(error);
+      return;
+    }
+#endif
 #if defined(COMPANION_RADIO_FULL)
     if (len != 2) {
       writeErrFrame(ERR_CODE_ILLEGAL_ARG);

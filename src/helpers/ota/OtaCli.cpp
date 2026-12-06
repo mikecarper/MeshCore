@@ -11,6 +11,10 @@
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 #include "OtaFlashLayout_nrf52.h"
 #endif
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED) && defined(COMPANION_RADIO_FULL)
+#include "OtaSlotCandidate.h"
+#include <helpers/BaseSerialInterface.h>
+#endif
 #include "OtaByteIO.h"
 #include "OtaTargets.h"   // ota_target_env_name(): human-readable name for a target_id (no string on the wire)
 #if defined(NRF52_PLATFORM)
@@ -164,19 +168,27 @@ static int running_boot_slot(const OtaBootSlot slots[2], uint32_t size, const ui
   return -1;
 }
 
+static bool slot_store_busy(OtaContext& c, mesh::MainBoard& board) {
+  const auto state = c.manager.fetchState();
+  return board.isOTAUpdateRunning() ||
+      (state != OtaManager::IDLE && state != OtaManager::FAILED && state != OtaManager::COMPLETE) ||
+      c.apply_pending || c.bootloader_apply_pending || c.serve_expected || c.folder_active ||
+      c.manager.pendingServeJobs() || c.manager.pendingManifestJobs() || c.fetch_store.staged_size()
+#if defined(OTA_SD_STORE)
+      || c.sdCacheFetching()
+#endif
+      ;
+}
+
 static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::MainBoard& board,
                               char next_slot = 0) {
   bool status = !strcmp(a, "slots");
   bool save = !strncmp(a, "slot save ", 10);
   const char* arg = status ? nullptr : save ? a + 10 : !strncmp(a, "boot ", 5) ? a + 5 : nullptr;
   uint8_t expected[4];
-  const auto state = c.manager.fetchState();
-  if (board.isOTAUpdateRunning() ||
-      (state != OtaManager::IDLE && state != OtaManager::FAILED && state != OtaManager::COMPLETE) ||
-      c.apply_pending || c.bootloader_apply_pending || c.serve_expected || c.folder_active ||
-      c.manager.pendingServeJobs() || c.manager.pendingManifestJobs() || c.fetch_store.staged_size()
-#if defined(OTA_SD_STORE)
-      || c.sdCacheFetching()
+  if (slot_store_busy(c, board)
+#if defined(COMPANION_RADIO_FULL)
+      || ota_slot_upload_busy()
 #endif
       ) {
     strcpy(reply, "ERR OTA busy or staged");
@@ -321,6 +333,149 @@ bool handle_boot_slot_setting(const char* command, mesh::MainBoard& board, char*
     snprintf(reply, capacity, "%s", result);
   }
   return true;
+}
+#endif
+
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED) && defined(COMPANION_RADIO_FULL)
+struct SlotUploadSession {
+  BaseSerialInterface* owner;
+  uint32_t generation;
+  uint32_t touched;
+  uint32_t size;
+  uint32_t pos;
+  uint8_t hash[32];
+  OtaBootSlot slots[2];
+  OtaStore* store;
+  OtaSlotUpload* writer;
+  OtaSlotCandidate candidate;
+  ~SlotUploadSession() { delete writer; }
+};
+static SlotUploadSession* upload;
+
+static void stop_slot_upload() {
+  delete upload;
+  upload = nullptr;
+}
+
+bool ota_slot_upload_busy() {
+  if (upload && (!upload->owner->isConnected() ||
+      upload->owner->sessionGeneration() != upload->generation ||
+      millis() - upload->touched >= 90000u)) stop_slot_upload();
+  return upload != nullptr;
+}
+
+static bool snapshot_active_app(OtaStore& store, OtaBootSlot slots[2], const uint8_t expected[32]) {
+  uint32_t size;
+  uint8_t hash[32];
+  if (!ota_dual_boot_live(size, hash) || size < 80 || !memcmp(hash, expected, 32) ||
+      !ota_read_boot_slots(slots)) return false;
+  const int active = running_boot_slot(slots, size, hash);
+  if (active >= 0 && verify_boot_slot(store, slots, active)) {
+    if (!active) return true;
+    return ota_dual_boot_exchange(slots) && ota_read_boot_slots(slots);
+  }
+  OtaBootSlot saved;
+  const auto* image = reinterpret_cast<const uint8_t*>(uintptr_t(mota_nrf52_app_base()));
+  if (!store.saveBootSlot(image, size, slots, saved) || saved.size != size ||
+      memcmp(saved.sha256, hash, 32) || !ota_dual_boot_save('A', saved)) return false;
+  slots[0] = saved;
+  rejected_boot_slots &= ~1u;
+  return true;
+}
+
+size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
+                             const uint8_t* frame, size_t len, uint8_t* reply, uint8_t& error) {
+  error = 6;  // illegal argument
+  if (!route || !route->isConnected() || len < 2) return 0;
+  const uint8_t action = frame[1];
+  const bool active = ota_slot_upload_busy();
+  reply[0] = 0;
+  reply[1] = action;
+  uint32_t ack = 0;
+  if (action == 0x20 || action == 0x21) {
+    if (len != (action == 0x20 ? 2u : 38u)) return 0;
+    error = 1;  // installed bootloader lacks staged trials
+    if (!ota_slot_trial_supported()) return 0;
+    error = 4;  // busy, missing reservation, or insufficient space
+    if (active || !ota_acquire_context(nullptr, 0)) return 0;
+    OtaContext& c = ota_ctx();
+    if (slot_store_busy(c, board)) return 0;
+#ifdef OTA_TOWER_AUTO_STORE
+    c.prepareTowerStorage();
+#endif
+    OtaStore* store = boot_slot_store(c);
+    if (!store) return 0;
+    if (!store->supportsBootSlotUpload()) { error = 1; return 0; }
+    if (action == 0x20) {
+      reply[2] = 1;
+      return 3;
+    }
+    const uint32_t size = rd_u32le(frame + 2);
+    error = 6;
+    if (size < 80 || size > mota_nrf52_layout_stage_ceiling() -
+        MOTA_NRF52_FLASH_PAGE - mota_nrf52_app_base()) return 0;
+    error = 4;
+    upload = new (std::nothrow) SlotUploadSession{};
+    if (!upload) return 0;
+    upload->owner = route;
+    upload->generation = route->sessionGeneration();
+    upload->size = size;
+    upload->store = store;
+    memcpy(upload->hash, frame + 6, 32);
+    if (!snapshot_active_app(*store, upload->slots, upload->hash) ||
+        !(upload->writer = store->beginBootSlotUpload(size, upload->slots))) {
+      stop_slot_upload();
+      return 0;
+    }
+    upload->touched = millis();
+  } else {
+    error = 4;
+    if (!active || upload->owner != route) return 0;
+    error = 6;
+    if (action == 0x24 && len == 2) {
+      stop_slot_upload();
+    } else if (action == 0x22 && len > 6 && len <= 166) {
+      const uint32_t offset = rd_u32le(frame + 2);
+      const uint32_t count = len - 6;
+      if (offset != upload->pos || count > upload->size - offset) return 0;
+      error = 5;
+      if (!upload->writer->append(frame + 6, count)) {
+        stop_slot_upload();
+        return 0;
+      }
+      upload->candidate.append(offset, upload->size, frame + 6, count);
+      upload->pos += count;
+      upload->touched = millis();
+      ack = upload->pos;
+    } else if (action == 0x23 && len == 34) {
+      if (upload->pos != upload->size || memcmp(frame + 2, upload->hash, 32)) return 0;
+      OtaBootSlot slots[2];
+      const auto* image = reinterpret_cast<const uint8_t*>(uintptr_t(mota_nrf52_app_base()));
+      const uint8_t* tail = image + upload->slots[0].size - 80;
+      ack = upload->size;
+      error = 5;
+      OtaBootSlot candidate;
+      const bool sealed = upload->candidate.matches(ack, tail) &&
+          upload->writer->finish(upload->hash, candidate);
+      // The T1000 writer owns its QSPI peripheral until destruction. Release it
+      // before reopening the previous image to prove rollback still works.
+      delete upload->writer;
+      upload->writer = nullptr;
+      const bool verified = sealed && ota_read_boot_slots(slots) &&
+          !memcmp(slots, upload->slots, sizeof(slots)) && verify_boot_slot(*upload->store, slots, 0);
+      stop_slot_upload();
+      if (!verified) return 0;
+      slots[1] = candidate;
+      if (!ota_dual_boot_save('B', candidate) || !ota_slot_trial_arm(slots)) return 0;
+      rejected_boot_slots = 0;
+      OtaContext& c = ota_ctx();
+      c.apply_at = c.apply_hard = 0;
+      c.bootloader_apply_pending = false;
+      c.apply_pending = true;
+    } else return 0;
+  }
+  wr_u32le(reply + 2, ack);
+  return 6;
 }
 #endif
 
@@ -651,6 +806,12 @@ bool handle_ota_command(const char* command, char* reply, mesh::MainBoard& board
   const char* a = command + 3;
   if (*a != 0 && *a != ' ') return false;
   while (*a == ' ') a++;
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED) && defined(COMPANION_RADIO_FULL)
+  if (ota_slot_upload_busy()) {
+    snprintf(reply, 160, "ERR Bluetooth update in progress");
+    return true;
+  }
+#endif
   if (!ota_acquire_context(reply, 160)) return true;
   OtaContext& c = ota_ctx();
   c.manager.set_clock(millis());

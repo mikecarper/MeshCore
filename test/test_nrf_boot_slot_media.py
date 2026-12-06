@@ -38,11 +38,14 @@ inline Wdt wdt;
             subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                 "-DMOTA_NRF52_TEST_APP_BASE=0x26000", "-DMOTA_BOOT_SLOTS_SUPPORTED=1",
+                "-DCOMPANION_RADIO_FULL=1",
                 "-I", str(directory), "-I", str(ROOT / "test/fixtures/ota_sd_cache/mocks"),
                 "-I", str(ROOT / "test/mocks"), "-I", str(ROOT / "src"), "-I", str(OTA),
                 str(ROOT / "test/fixtures/nrf_boot_slot_media.cpp"), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)
+            if os.environ.get("RAK_TEST_SLOT_FIRMWARE"):
+                subprocess.run([str(binary), os.environ["RAK_TEST_SLOT_FIRMWARE"]], check=True)
 
 
 if __name__ == "__main__":

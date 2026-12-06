@@ -12,6 +12,7 @@
 constexpr int O_RDONLY = 1, O_WRONLY = 2, O_RDWR = 4;
 constexpr int O_CREAT = 8, O_TRUNC = 16, O_EXCL = 32;
 using Sector_t = uint32_t;
+struct cid_t { uint32_t serial; };
 namespace sd_test {
 struct Node {
   bool directory = false;
@@ -26,6 +27,7 @@ struct Medium {
   unsigned card_sync_calls = 0, fail_card_sync_at = 0;
   uint32_t clusters = 32768, free_clusters = 16384, cluster_bytes = 4096;
   uint32_t next_sector = 128;
+  uint32_t card_id = 1;
   void reset() { *this = Medium(); }
 };
 inline Medium medium;
@@ -33,6 +35,7 @@ inline Medium medium;
 
 class SdCard {
 public:
+  bool readCID(cid_t* id) const { id->serial = sd_test::medium.card_id; return sd_test::medium.connected; }
   bool syncDevice() {
     auto& m = sd_test::medium;
     return m.connected && ++m.card_sync_calls != m.fail_card_sync_at;

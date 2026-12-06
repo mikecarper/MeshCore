@@ -7,6 +7,10 @@
 // Application and OTAFIX share this flash record. Only the phase word changes
 // after publication, by clearing bits so the bootloader need not erase the page.
 #define MOTA_ROLLBACK_MAGIC          0x3152424Du
+#define MOTA_SLOT_TRIAL_MAGIC        0x3252424Du
+#define MOTA_SLOT_PROMOTED           0xFFFFFFD0u
+#define MOTA_SLOT_TRIAL_LOADER       "MC2TRBL1"
+#define MOTA_SLOT_TRIAL_APP          "MC2TRAP1"
 #define MOTA_ROLLBACK_LEGACY_PAGE    0x000D3000u
 #define MOTA_ROLLBACK_EXPANDED_PAGE  0x000EC000u
 #define MOTA_ROLLBACK_READY          UINT32_MAX
@@ -50,11 +54,20 @@ static inline uint32_t mota_rollback_crc(const mota_rollback_record_t* record) {
 
 static inline int mota_rollback_valid(const mota_rollback_record_t* record,
                                       uint32_t base, uint32_t page) {
-  return record->magic == MOTA_ROLLBACK_MAGIC &&
+  return (record->magic == MOTA_ROLLBACK_MAGIC || record->magic == MOTA_SLOT_TRIAL_MAGIC) &&
          (page == MOTA_ROLLBACK_LEGACY_PAGE || page == MOTA_ROLLBACK_EXPANDED_PAGE) &&
          base < page && record->previous_size >= 56u && record->next_size >= 56u &&
          record->previous_size <= page - base && record->next_size <= page - base &&
          record->offset != 0u && record->crc32 == mota_rollback_crc(record);
+}
+
+static inline int mota_slot_trial_terminal(const mota_rollback_record_t* r) {
+  return r->magic == MOTA_SLOT_TRIAL_MAGIC &&
+         (r->phase == MOTA_SLOT_PROMOTED || r->phase == MOTA_ROLLBACK_FAILED);
+}
+
+static inline int mota_rollback_watchdog_wait(uint32_t phase) {
+  return phase == MOTA_ROLLBACK_RUNNING;
 }
 
 static inline int mota_rollback_should_restore(uint32_t phase) {

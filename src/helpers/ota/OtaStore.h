@@ -1,5 +1,9 @@
 #pragma once
 #include "OtaBootSlot.h"
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED) && defined(COMPANION_RADIO_FULL)
+#include <new>
+#define MOTA_BOOT_SLOT_UPLOAD_SUPPORTED 1
+#endif
 
 #include <stdint.h>
 #include <stddef.h>
@@ -14,6 +18,42 @@
 namespace mesh {
 namespace ota {
 
+#if defined(MOTA_BOOT_SLOT_UPLOAD_SUPPORTED)
+// An unpublished external image. Destroying the writer abandons its reservation.
+// Only finish() returns a descriptor, after the media has been read back.
+class OtaSlotUpload {
+  uint32_t received = 0;
+  bool stopped = false;
+  uint8_t vectors[8] = {};
+protected:
+  const uint32_t size;
+  explicit OtaSlotUpload(uint32_t total) : size(total) {}
+  virtual bool writeChunk(uint32_t offset, const uint8_t* data, uint32_t len) = 0;
+  virtual bool seal(OtaBootSlot& slot) = 0;
+public:
+  virtual ~OtaSlotUpload() {}
+  bool append(const uint8_t* data, uint32_t len) {
+    if (stopped || !data || !len || len > size - received) { stopped = true; return false; }
+    if (received < sizeof vectors) {
+      uint32_t n = sizeof vectors - received;
+      memcpy(vectors + received, data, n < len ? n : len);
+    }
+    if (!writeChunk(received, data, len)) { stopped = true; return false; }
+    received += len;
+    return true;
+  }
+  bool finish(const uint8_t expected[32], OtaBootSlot& out) {
+    if (stopped) return false;
+    stopped = true;
+    OtaBootSlot next = {};
+    if (received != size || !expected || !boot_slot_vectors(vectors, size) ||
+        !seal(next) || next.size != size || memcmp(next.sha256, expected, 32)) return false;
+    out = next;
+    return true;
+  }
+};
+#endif
+
 class OtaStore {
 public:
   virtual ~OtaStore() {}
@@ -23,6 +63,10 @@ public:
   virtual bool bootSlotPresent(const OtaBootSlot&) { return false; }
   virtual bool saveBootSlot(const uint8_t*, uint32_t, const OtaBootSlot[2], OtaBootSlot&) { return false; }
   virtual bool verifyBootSlot(const OtaBootSlot&) { return false; }
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  virtual OtaSlotUpload* beginBootSlotUpload(uint32_t, const OtaBootSlot[2]) { return nullptr; }
+  virtual bool supportsBootSlotUpload() const { return false; }
+#endif
 #endif
   // Prepare staging for a container of `total_size` bytes (erases/clears). false if it won't fit.
   virtual bool begin(uint32_t total_size) = 0;

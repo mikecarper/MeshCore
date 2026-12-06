@@ -19,6 +19,9 @@ const char* const files[] = {"/mc_fw_slots/0", "/mc_fw_slots/1", "/mc_fw_slots/2
 constexpr uint32_t signature[2] = {0x434D3158, 0x31305346}; // X1MCFS01
 struct Claim { uint32_t tag[2], size, complement; };
 bool mounted;
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+uint32_t mountGeneration;
+#endif
 
 struct FsLock {
   FsLock() { QSPIFlash._lockFS(); }
@@ -239,7 +242,55 @@ bool readImage(lfs_t* fs, int i, bool compressed, uint32_t size, const uint8_t* 
   out.size = size;
   return true;
 }
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+class X1Upload final : public OtaSlotUpload {
+  lfs_file_t file{};
+  int index = -1;
+  bool opened = false;
+  bool& busy;
+  const uint32_t generation = mountGeneration;
+  bool writeChunk(uint32_t, const uint8_t* data, uint32_t len) override {
+    if (generation != mountGeneration || !usable()) return false;
+    FsLock lock;
+    return lfs_file_write(QSPIFlash._getFS(), &file, data, len) == int32_t(len);
+  }
+  bool seal(OtaBootSlot& out) override {
+    if (generation != mountGeneration || !usable()) return false;
+    FsLock lock;
+    auto fs = QSPIFlash._getFS();
+    opened = false;
+    return lfs_file_close(fs, &file) == 0 && readImage(fs, index, false, size, nullptr, out);
+  }
+public:
+  X1Upload(uint32_t size, bool& flag) : OtaSlotUpload(size), busy(flag) { busy = true; }
+  ~X1Upload() override {
+    if (opened && mounted && generation == mountGeneration) {
+      FsLock lock;
+      lfs_file_close(QSPIFlash._getFS(), &file);
+    }
+    busy = false;
+  }
+  bool open(const OtaBootSlot slots[2]) {
+    if (!usable() || !slots || size < 8) return false;
+    FsLock lock;
+    auto fs = QSPIFlash._getFS();
+    Claim c{};
+    int indices[2];
+    if (readClaim(fs, ready, c) || size > c.size || !mapFiles(fs, slots, indices) ||
+        (slots[0].size && indices[0] < 0) || (slots[1].size && indices[1] < 0) ||
+        (indices[0] >= 0 && indices[0] == indices[1])) return false;
+    for (index = 0; index == indices[0] || index == indices[1]; ++index) {}
+    opened = lfs_file_open(fs, &file, files[index], LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC) == 0;
+    return opened;
+  }
+};
+#endif
 class X1Slots final : public OtaStore {
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  bool uploading = false;
+#else
+  static constexpr bool uploading = false;
+#endif
 public:
   // This volume is exclusively a mounted filesystem, never a raw OTA staging area.
   bool begin(uint32_t) override { return false; }
@@ -254,8 +305,18 @@ public:
   }
   bool bootSlotPresent(const OtaBootSlot& slot) override { return check(slot, false); }
   bool verifyBootSlot(const OtaBootSlot& slot) override { return check(slot, true); }
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  bool supportsBootSlotUpload() const override { return true; }
+  OtaSlotUpload* beginBootSlotUpload(uint32_t size, const OtaBootSlot slots[2]) override {
+    if (uploading) return nullptr;
+    auto* writer = new (std::nothrow) X1Upload(size, uploading);
+    if (writer && writer->open(slots)) return writer;
+    delete writer;
+    return nullptr;
+  }
+#endif
   bool saveBootSlot(const uint8_t* image, uint32_t size, const OtaBootSlot slots[2], OtaBootSlot& out) override {
-    if (!usable() || !image || !slots || size < 8 || !boot_slot_vectors(image, size)) return false;
+    if (uploading || !usable() || !image || !slots || size < 8 || !boot_slot_vectors(image, size)) return false;
     FsLock lock;
     auto fs = QSPIFlash._getFS();
     Claim c{};
@@ -284,7 +345,12 @@ private:
   }
 };
 }
-void x1_boot_slot_filesystem_mounted(bool ok) { mounted = ok; }
+void x1_boot_slot_filesystem_mounted(bool ok) {
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  ++mountGeneration;
+#endif
+  mounted = ok;
+}
 TrackerSlotReport x1_boot_slot_probe(bool scan) {
   if (!usable()) return {TrackerSlotState::Unavailable, 0, 0, 0};
   FsLock lock;

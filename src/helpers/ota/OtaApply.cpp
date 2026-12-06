@@ -973,12 +973,19 @@ static mota_rollback_record_t read_rollback_page(uint32_t page) {
 static uint32_t trial_page() {
   const uint32_t app_base = mota_nrf52_app_base();
   const uint32_t pages[] = {MOTA_ROLLBACK_EXPANDED_PAGE, MOTA_ROLLBACK_LEGACY_PAGE};
+  uint32_t reconcile = 0;
   for (uint32_t page : pages) {
     const auto record = read_rollback_page(page);
-    if (record.phase == MOTA_ROLLBACK_RUNNING && mota_rollback_valid(&record, app_base, page))
-      return page;
+    if (!mota_rollback_valid(&record, app_base, page)) continue;
+    if (record.phase == MOTA_ROLLBACK_RUNNING) return page;
+#ifdef COMPANION_RADIO_FULL
+    if (record.magic == MOTA_SLOT_TRIAL_MAGIC &&
+        page == mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE &&
+        (record.phase == MOTA_ROLLBACK_DONE || record.phase == MOTA_ROLLBACK_FAILED))
+      reconcile = page;
+#endif
   }
-  return 0;
+  return reconcile;
 }
 
 static uint32_t& running_trial_page() {
@@ -987,17 +994,41 @@ static uint32_t& running_trial_page() {
 }
 
 bool ota_nrf52_trial_pending() {
-  return running_trial_page() != 0;
+  const uint32_t page = running_trial_page();
+  if (!page) return false;
+  const auto* r = reinterpret_cast<const volatile mota_rollback_record_t*>(page);
+  // Normal watchdog servicing resumes as soon as confirmation or rollback is
+  // durable, even if catalog housekeeping needs to retry on a later boot.
+  return mota_rollback_watchdog_wait(r->phase);
 }
+
+#ifdef COMPANION_RADIO_FULL
+static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& record);
+#endif
 
 void ota_nrf52_confirm_trial() {
   // OTAFIX only starts a trial for an image that supplies this health hook.
   alignas(4) static const char marker[] = MOTA_ROLLBACK_APP_CAPABILITY;
   if (*reinterpret_cast<const volatile char*>(marker) != 'M') return;
+#ifdef COMPANION_RADIO_FULL
+  alignas(4) static const char slot_marker[] = MOTA_SLOT_TRIAL_APP;
+  if (*reinterpret_cast<const volatile char*>(slot_marker) != 'M') return;
+#endif
   uint32_t& page = running_trial_page();
   if (!page) return;
   static const uint32_t first_healthy_loop = millis();
   if (millis() - first_healthy_loop < 5000u) return;
+  const auto record = read_rollback_page(page);
+  if (record.magic == MOTA_SLOT_TRIAL_MAGIC) {
+#ifdef COMPANION_RADIO_FULL
+    // Retry a transient filesystem error at most once per second.
+    static uint32_t last_attempt;
+    if (millis() - last_attempt < 1000) return;
+    last_attempt = millis();
+    if (confirm_slot_trial(page, record)) page = 0;
+#endif
+    return;
+  }
   const uint32_t phase_addr = page + offsetof(mota_rollback_record_t, phase);
   if (mesh_flash_nrf5x_program_word(phase_addr, MOTA_ROLLBACK_DONE)) page = 0;
 }
@@ -1076,7 +1107,10 @@ bool ota_dual_boot_selection_pending() {
   const uint32_t page = dual_boot_page();
   if (page != MOTA_ROLLBACK_LEGACY_PAGE && page != MOTA_ROLLBACK_EXPANDED_PAGE) return false;
   const auto* words = reinterpret_cast<const volatile uint32_t*>(page);
-  if (words[offsetof(mota_rollback_record_t, phase)/4] != MOTA_SLOT_ARMED) return false;
+  const uint32_t phase = words[offsetof(mota_rollback_record_t, phase)/4];
+  if (phase != MOTA_SLOT_ARMED &&
+      !(words[0] == MOTA_SLOT_TRIAL_MAGIC && phase != MOTA_SLOT_PROMOTED && phase != MOTA_ROLLBACK_FAILED))
+    return false;
   const auto record = read_rollback_page(page);
   return mota_rollback_valid(&record, mota_nrf52_app_base(), page);
 }
@@ -1114,7 +1148,8 @@ static bool dual_boot_journal_available(uint32_t page) {
       !slot_journal_tail_erased(page)) return false;
   const auto r = read_rollback_page(page);
   if (mota_rollback_valid(&r, base, page))
-    return r.phase == MOTA_ROLLBACK_DONE || r.phase == MOTA_ROLLBACK_FAILED;
+    return r.phase == MOTA_ROLLBACK_FAILED || (r.magic == MOTA_SLOT_TRIAL_MAGIC
+        ? r.phase == MOTA_SLOT_PROMOTED : r.phase == MOTA_ROLLBACK_DONE);
   mota_rollback_record_t erased;
   memset(&erased, 0xFF, sizeof(erased));
   if (memcmp(&r, &erased, sizeof(r)) == 0) return true;
@@ -1124,7 +1159,8 @@ static bool dual_boot_journal_available(uint32_t page) {
       f.read(reinterpret_cast<uint8_t*>(&intent), sizeof(intent)) == sizeof(intent) &&
       intent.crc == slot_record_crc(intent) && intent.page == page && intent.base == base &&
       mota_rollback_valid(&intent.after, base, page) &&
-      (intent.after.phase == MOTA_SLOT_ARMED || intent.after.phase == MOTA_ROLLBACK_DONE) &&
+      (intent.after.phase == MOTA_SLOT_ARMED || intent.after.phase == MOTA_ROLLBACK_DONE ||
+       (intent.after.magic == MOTA_SLOT_TRIAL_MAGIC && intent.after.phase == MOTA_ROLLBACK_READY)) &&
       (slot_partial_write(r, intent.before) || slot_partial_write(r, intent.after));
 }
 
@@ -1161,7 +1197,7 @@ static bool dual_boot_catalog_ready(OtaBootSlot slots[2]) {
 #ifdef MOTA_TRACKER_SLOTS
   if (!ota_tracker_bootloader_ready()) return false;
 #endif
-  return bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY) && !ota_nrf52_trial_pending() &&
+  return bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY) && !running_trial_page() &&
          dual_boot_headroom(false) && ota_read_boot_slots(slots);
 }
 
@@ -1187,14 +1223,12 @@ bool ota_dual_boot_load(char slot, OtaBootSlot& out) {
   return true;
 }
 
-bool ota_dual_boot_save(char slot, const OtaBootSlot& value) {
+static bool write_slot_catalog(const OtaBootSlot slots[2]) {
   BootSlotCatalog c = {};
-  if ((slot != 'A' && slot != 'B') || !value.size || !value.offset || !ota_dual_boot_available() ||
-      !ota_read_boot_slots(c.slots)) return false;
   c.magic = SLOT_CATALOG_MAGIC;
   c.base = mota_nrf52_app_base();
   c.ceiling = mota_nrf52_layout_stage_ceiling();
-  c.slots[slot - 'A'] = value;
+  memcpy(c.slots, slots, sizeof(c.slots));
   c.crc = slot_record_crc(c);
   mesh::AtomicFileWriter writer(&InternalFS, SLOT_PATH);
   if (!writer || writer.write(reinterpret_cast<const uint8_t*>(&c), sizeof(c)) != sizeof(c) ||
@@ -1204,6 +1238,59 @@ bool ota_dual_boot_save(char slot, const OtaBootSlot& value) {
 #endif
   return true;
 }
+
+bool ota_dual_boot_save(char slot, const OtaBootSlot& value) {
+  OtaBootSlot slots[2];
+  if ((slot != 'A' && slot != 'B') || !value.size || !value.offset ||
+      !ota_dual_boot_available() || !ota_read_boot_slots(slots)) return false;
+  slots[slot - 'A'] = value;
+  return write_slot_catalog(slots);
+}
+
+bool ota_dual_boot_exchange(const OtaBootSlot expected[2]) {
+  OtaBootSlot slots[2];
+  if (!ota_read_boot_slots(slots) || memcmp(slots, expected, sizeof(slots))) return false;
+  const OtaBootSlot reversed[] = {slots[1], slots[0]};
+  return write_slot_catalog(reversed);
+}
+
+bool ota_slot_trial_supported() {
+  return bootloader_has_marker(MOTA_SLOT_TRIAL_LOADER);
+}
+
+#ifdef COMPANION_RADIO_FULL
+static bool matches_trial(const OtaBootSlot& previous, const OtaBootSlot& next,
+                          const mota_rollback_record_t& r) {
+  return previous.media == r.media && previous.offset == r.offset &&
+         previous.size == r.previous_size && !memcmp(previous.sha256, r.previous_hash, 32) &&
+         next.size == r.next_size && !memcmp(next.sha256, r.next_hash, 32);
+}
+
+static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& r) {
+  OtaBootSlot slots[2];
+  if (page != dual_boot_page() || !ota_read_boot_slots(slots)) return false;
+  const bool original_order = matches_trial(slots[0], slots[1], r);
+  const bool swapped = matches_trial(slots[1], slots[0], r);
+  if (r.phase == MOTA_ROLLBACK_FAILED) {
+    // A reset between catalog rename and health confirmation restores A using
+    // the bootloader's pinned source. Put A's label back too. Other terminal
+    // records may outlive later saves and must never rearrange those slots.
+    return !swapped || ota_dual_boot_exchange(slots);
+  }
+  if (!original_order && !swapped) return false;
+  const uint32_t addr = page + offsetof(mota_rollback_record_t, phase);
+  if (r.phase == MOTA_ROLLBACK_RUNNING) {
+    uint32_t size;
+    uint8_t hash[32];
+    if (!ota_dual_boot_live(size, hash) || size != r.next_size || memcmp(hash, r.next_hash, 32)) return false;
+    // A permanently unwritable catalog must leave the trial watchdog armed.
+    // A reset at either boundary can restore A independent of catalog order.
+    if (original_order && !ota_dual_boot_exchange(slots)) return false;
+    if (!mesh_flash_nrf5x_program_word(addr, MOTA_ROLLBACK_DONE)) return false;
+  } else if (r.phase != MOTA_ROLLBACK_DONE || !swapped) return false;
+  return mesh_flash_nrf5x_program_word(addr, MOTA_SLOT_PROMOTED);
+}
+#endif
 
 static bool publish_slot_record(mota_rollback_record_t record) {
   const uint32_t page = dual_boot_page();
@@ -1227,9 +1314,32 @@ static bool publish_slot_record(mota_rollback_record_t record) {
   mesh_flash_nrf5x_program_word(page, magic);
   const auto published = read_rollback_page(page);
   if (memcmp(&published, &intent.after, sizeof(published))) return false;
-  dual_boot_armed = record.phase == MOTA_SLOT_ARMED;
+  dual_boot_armed = record.phase == MOTA_SLOT_ARMED ||
+      (magic == MOTA_SLOT_TRIAL_MAGIC && record.phase == MOTA_ROLLBACK_READY);
   InternalFS.remove(SLOT_INTENT_PATH);
   return true;
+}
+
+bool ota_slot_trial_arm(const OtaBootSlot expected[2]) {
+  OtaBootSlot slots[2];
+  uint32_t size;
+  uint8_t hash[32];
+  if (!ota_slot_trial_supported() || !ota_dual_boot_available() || !dual_boot_headroom(true) ||
+      !ota_read_boot_slots(slots) ||
+      memcmp(slots, expected, sizeof(slots)) || !ota_dual_boot_live(size, hash) ||
+      size != slots[0].size || memcmp(hash, slots[0].sha256, 32) ||
+      !slots[1].offset || !slots[1].size || !memcmp(hash, slots[1].sha256, 32)) return false;
+  mota_rollback_record_t r = {};
+  r.magic = MOTA_SLOT_TRIAL_MAGIC;
+  r.media = slots[0].media;
+  r.offset = slots[0].offset;
+  r.previous_size = slots[0].size;
+  r.next_size = slots[1].size;
+  memcpy(r.previous_hash, slots[0].sha256, 32);
+  memcpy(r.next_hash, slots[1].sha256, 32);
+  r.crc32 = mota_rollback_crc(&r);
+  r.phase = MOTA_ROLLBACK_READY;
+  return publish_slot_record(r);
 }
 
 bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint8_t live_hash[32]) {
@@ -1307,8 +1417,10 @@ static bool prepare_rollback(Store& store, const MotaManifest& manifest, SelfFwI
       workspace_used > page - app_base) return true;
   const auto previous = read_rollback_page(page);
   if (mota_rollback_valid(&previous, app_base, page)) {
-    if (previous.phase != MOTA_ROLLBACK_READY && previous.phase != MOTA_ROLLBACK_DONE &&
-        previous.phase != MOTA_ROLLBACK_FAILED) return false;
+    if (previous.magic == MOTA_SLOT_TRIAL_MAGIC) {
+      if (!mota_slot_trial_terminal(&previous)) return false;
+    } else if (previous.phase != MOTA_ROLLBACK_READY && previous.phase != MOTA_ROLLBACK_DONE &&
+               previous.phase != MOTA_ROLLBACK_FAILED) return false;
   } else {
 #if defined(OTA_RAK_AUTO_STORE) && defined(OTA_RAK15002_SD_STORE)
     // External staging owns the expanded journal page after the image and

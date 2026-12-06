@@ -2,6 +2,7 @@
 #include "OtaT1000SlotLayout.h"
 #include "OtaBootSlotHash.h"
 #include "OtaStore.h"
+#include "slot_upload_checks.h"
 #include "OtaSelf.h"
 #include "OtaSlotDeflate.h"
 #include "OtaTrackerSlotSetup.h"
@@ -27,7 +28,14 @@ static unsigned erases = 0;
 bool ota_read_boot_slots(OtaBootSlot slots[2]) { memcpy(slots, catalog, sizeof catalog); return true; }
 namespace {
 struct Flash {
-  bool open() const { return present; }
+  inline static bool occupied = false;
+  bool opened = false;
+  bool open() {
+    if (occupied || !present) return false;
+    occupied = opened = true;
+    return true;
+  }
+  ~Flash() { if (opened) occupied = false; }
   bool identified() const { return present; }
   bool read(uint32_t p, uint8_t* data, uint32_t n) const {
     assert(n && n <= bytes.size() && p <= bytes.size() - n);
@@ -73,6 +81,11 @@ int main(int argc, char** argv) {
     assert(t1000_boot_slot_store().verifyBootSlot(saved));
     std::ofstream nor(argv[2], std::ios::binary);
     nor.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    catalog[0] = saved;
+    // Exercise compressed streaming with the entire linked release image and
+    // verify that the old image survives every candidate attempt.
+    assert(t1000_boot_slot_store().saveBootSlot(image.data(), image.size(), catalog, catalog[1]));
+    checkSlotUpload(t1000_boot_slot_store(), catalog, image);
     return nor ? 0 : 1;
   }
   OtaStore& store = t1000_boot_slot_store();
@@ -112,6 +125,7 @@ int main(int argc, char** argv) {
   catalog[1] = next;
   assert(t1000_boot_slot_probe(false).free == span);
   assert(store.verifyBootSlot(catalog[1]) && next.offset == first + span);
+  checkSlotUpload(store, catalog, image);
   image.back()++;
   pagesBeforeFailure = 1;
   next = {};

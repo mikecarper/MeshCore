@@ -246,7 +246,7 @@ struct OtaContext {
 
   bool installHandoffPending() const {
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
-    if (ota_dual_boot_selection_pending()) return true;
+    if (ota_slot_upload_busy() || ota_dual_boot_selection_pending()) return true;
 #endif
     return apply_pending || bootloader_apply_pending;
   }

@@ -148,6 +148,15 @@ bool valid(const OtaBootSlot& s, const Layout& layout) {
                           s.media == MOTA_SLOT_MEDIA_T1000 && layout.fits(s.offset, s.size));
 }
 
+bool unusedSlot(const Layout& layout, uint32_t size, const OtaBootSlot slots[2], OtaBootSlot& next) {
+  if (!slots) return false;
+  for (unsigned i = 0; i < 2; ++i) if (slots[i].size && !valid(slots[i], layout)) return false;
+  if (slots[0].size && slots[1].size && slots[0].offset == slots[1].offset) return false;
+  next = {layout.packed ? MOTA_SLOT_MEDIA_T1000_DEFLATE : MOTA_SLOT_MEDIA_T1000, layout.start(), size, {}};
+  while (next.offset == slots[0].offset || next.offset == slots[1].offset) next.offset += layout.span;
+  return valid(next, layout);
+}
+
 struct Scratch {
   uint8_t* p;
   explicit Scratch(uint32_t bytes) : p(static_cast<uint8_t*>(malloc(bytes))) {}
@@ -253,6 +262,67 @@ bool verifyPacked(Flash& io, const OtaBootSlot& s, const Layout& layout,
   return true;
 }
 
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+class TrackerUpload final : public OtaSlotUpload {
+  Flash io;
+  Layout layout;
+  OtaBootSlot next{};
+  Writer* writer = nullptr;
+  uint8_t* block = nullptr;
+  uint16_t fill = 0;
+  uint32_t encoded = 0;
+  bool flushBlock() {
+    if (!fill) return true;
+    uint8_t* packed = block + MOTA_SLOT_BLOCK_BYTES;
+    uint16_t h = encode_slot_block(block, fill, packed);
+    uint16_t n = h & ~MOTA_SLOT_BLOCK_RAW;
+    uint8_t header[] = {uint8_t(h), uint8_t(h >> 8)};
+    if (!n || !writer->append(header, 2) || !writer->append(packed, n)) return false;
+    fill = 0;
+    encoded += 2u + n;
+    return true;
+  }
+  bool writeChunk(uint32_t, const uint8_t* data, uint32_t len) override {
+    if (!layout.packed) return writer->append(data, len);
+    while (len) {
+      uint32_t n = MOTA_SLOT_BLOCK_BYTES - fill;
+      if (n > len) n = len;
+      memcpy(block + fill, data, n);
+      data += n; len -= n; fill += n;
+      if (fill == MOTA_SLOT_BLOCK_BYTES && !flushBlock()) return false;
+    }
+    return true;
+  }
+  bool seal(OtaBootSlot& out) override {
+    if (!flushBlock() || !writer->flush()) return false;
+    if (layout.packed) {
+      // The encoded length becomes known only after receiving the last block.
+      // The erased header is programmable exactly once without erasing its page.
+      free(block); block = nullptr;
+      uint8_t length[4];
+      t1000_slots::put32(length, encoded);
+      if (!io.program(next.offset, length, sizeof length) ||
+          !verifyPacked(io, next, layout, nullptr, next.sha256)) return false;
+    } else if (!hash_boot_slot(size, [&](uint32_t p, uint8_t* b, uint32_t n) {
+      return io.read(next.offset + p, b, n);
+    }, nullptr, next.sha256)) return false;
+    out = next;
+    return true;
+  }
+public:
+  explicit TrackerUpload(uint32_t size) : OtaSlotUpload(size) {}
+  ~TrackerUpload() override { free(block); delete writer; }
+  bool open(const OtaBootSlot slots[2]) {
+    if (!owned(io, layout) || !unusedSlot(layout, size, slots, next)) return false;
+    writer = new (std::nothrow) Writer(io, next.offset, layout.span);
+    if (!writer || !layout.packed) return writer != nullptr;
+    block = static_cast<uint8_t*>(malloc(2 * MOTA_SLOT_BLOCK_BYTES));
+    const uint8_t erased[] = {255,255,255,255};
+    return block && writer->append(erased, sizeof erased);
+  }
+};
+#endif
+
 class T1000Store : public OtaStore {
   // No mOTA package operations are permitted on this medium.
   bool begin(uint32_t) override { return false; }
@@ -261,6 +331,15 @@ class T1000Store : public OtaStore {
   uint32_t capacity() const override { return 0; }
   uint32_t staged_size() const override { return 0; }
   void clear() override {}
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  bool supportsBootSlotUpload() const override { return true; }
+  OtaSlotUpload* beginBootSlotUpload(uint32_t size, const OtaBootSlot slots[2]) override {
+    auto* writer = new (std::nothrow) TrackerUpload(size);
+    if (writer && writer->open(slots)) return writer;
+    delete writer;
+    return nullptr;
+  }
+#endif
   uint32_t bootSlotCapacity() override {
     Flash io;
     Layout layout;
@@ -291,12 +370,8 @@ class T1000Store : public OtaStore {
     Flash io;
     Layout layout;
     if (!image || !slots || size < 8 || !boot_slot_vectors(image, size) || !owned(io, layout)) return false;
-    OtaBootSlot next{layout.packed ? MOTA_SLOT_MEDIA_T1000_DEFLATE : MOTA_SLOT_MEDIA_T1000, layout.start(), size, {}};
-    for (unsigned i = 0; i < 2; ++i) if (slots[i].size && !valid(slots[i], layout)) return false;
-    if (slots[0].size && slots[1].size && slots[0].offset == slots[1].offset) return false;
-    while (next.offset == slots[0].offset || next.offset == slots[1].offset)
-      next.offset += layout.span;
-    if (!valid(next, layout)) return false;
+    OtaBootSlot next{};
+    if (!unusedSlot(layout, size, slots, next)) return false;
     if (layout.packed) {
       const uint32_t bytes = measure(image, size);
       if (!bytes || bytes > layout.span - 4) return false;

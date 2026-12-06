@@ -1,6 +1,7 @@
 #include "CustomLFS_QSPIFlash.h"
 #include "OtaStoreX1Slots.h"
 #include "OtaStore.h"
+#include "../slot_upload_checks.h"
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -194,6 +195,7 @@ int main() {
   x1_boot_slot_saved(catalog);
   for (int i = 0; i < 2; ++i) assert(store->verifyBootSlot(catalog[i]));
   checkBootView(catalog[0], a); checkBootView(catalog[1], b);
+  checkSlotUpload(*store, catalog, c);
   // Failure while creating a replacement preserves both selected files on remount.
   cut = writes + 90;
   assert(!store->saveBootSlot(c.data(), c.size(), catalog, newSlot));

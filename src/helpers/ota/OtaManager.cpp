@@ -1830,7 +1830,7 @@ OtaManager::PullResult OtaManager::startFetch(const uint8_t* mid, uint32_t targe
   if (!mid) return PULL_BAD_MID;
   if (!_fetch) return PULL_NO_STORE;
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
-  if (!_archive_fetch && ota_dual_boot_selection_pending()) return PULL_BUSY;
+  if (ota_slot_upload_busy() || (!_archive_fetch && ota_dual_boot_selection_pending())) return PULL_BUSY;
 #endif
   if (fetchActive()) return PULL_BUSY;
   _fetch_error = FETCH_ERROR_NONE;
@@ -2143,7 +2143,7 @@ bool OtaManager::resumeStaged(const uint8_t* want_mid) {
 
 bool OtaManager::resumeStagedFor(const uint8_t* want_mid, bool automatic_resume) {
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
-  if (!_archive_fetch && ota_dual_boot_selection_pending()) return false;
+  if (ota_slot_upload_busy() || (!_archive_fetch && ota_dual_boot_selection_pending())) return false;
 #endif
   if (!_fetch || _fstate == FETCHING || _fstate == WANT_MANIFEST
       || _fstate == WANT_LEAVES || _fstate == VERIFYING_STAGED) {

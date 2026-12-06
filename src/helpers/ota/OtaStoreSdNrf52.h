@@ -34,6 +34,10 @@ public:
   bool bootSlotPresent(const OtaBootSlot& slot) override;
   bool saveBootSlot(const uint8_t* image, uint32_t size, const OtaBootSlot slots[2], OtaBootSlot& saved) override;
   bool verifyBootSlot(const OtaBootSlot& slot) override;
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  OtaSlotUpload* beginBootSlotUpload(uint32_t size, const OtaBootSlot slots[2]) override;
+  bool supportsBootSlotUpload() const override { return true; }
+#endif
 #endif
   void clear() override;
   bool discard() override;
@@ -69,6 +73,13 @@ public:
 private:
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   bool checkBootSlot(const OtaBootSlot& slot, bool check_hash);
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  class SlotWriter;
+  bool uploading = false;
+#else
+  static constexpr bool uploading = false;
+#endif
+  bool allocateSlotFile(OtaSdFile& file, const char* path, uint32_t size, const OtaBootSlot slots[2], uint32_t& first);
 #endif
   friend class OtaCacheSdNrf52;
   static const char* const PATH;

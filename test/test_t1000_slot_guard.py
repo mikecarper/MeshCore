@@ -47,6 +47,7 @@ inline Watchdog wdt;
             exe = tmp / "tracker-media"
             subprocess.run([compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-DMOTA_NRF52_TEST_APP_BASE=0x26000", "-DMOTA_BOOT_SLOTS_SUPPORTED=1", "-DMOTA_T1000_MANUAL_SLOTS=1",
+                            "-DCOMPANION_RADIO_FULL=1",
                             "-I", str(tmp), "-I", str(ota), "-I", str(ROOT / "src"), "-I", str(ROOT / "test/mocks"),
                             str(ROOT / "test/fixtures/t1000_slot_media.cpp"), str(codec), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)

@@ -39,6 +39,9 @@ bool OtaStoreSdNrf52::saveBootSlot(const uint8_t*, uint32_t, const OtaBootSlot[2
   assert(false); return false;
 }
 bool OtaStoreSdNrf52::verifyBootSlot(const OtaBootSlot&) { assert(false); return false; }
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+OtaSlotUpload* OtaStoreSdNrf52::beginBootSlotUpload(uint32_t, const OtaBootSlot[2]) { assert(false); return nullptr; }
+#endif
 #endif
 void OtaStoreSdNrf52::clear() { assert(false); }
 bool OtaStoreSdNrf52::discard() { assert(false); return false; }

@@ -27,6 +27,7 @@ class X1BootFilesTest(unittest.TestCase):
             exe = tmp / "x1-slots"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
                             "-DMOTA_X1_LFS_SLOTS=1", "-DMOTA_BOOT_SLOTS_SUPPORTED=1",
+                            "-DCOMPANION_RADIO_FULL=1",
                             "-DMOTA_NRF52_TEST_APP_BASE=0x27000", "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0xED000",
                             "-I", str(FIXTURES), "-I", str(lfs),
                             "-I", str(ROOT / "test/mocks"), "-I", str(ROOT / "src"), "-I", str(OTA),

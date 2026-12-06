@@ -217,6 +217,10 @@ public:
   bool bootSlotPresent(const OtaBootSlot& slot) override;
   bool saveBootSlot(const uint8_t* image, uint32_t size, const OtaBootSlot slots[2], OtaBootSlot& saved) override;
   bool verifyBootSlot(const OtaBootSlot& slot) override;
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  OtaSlotUpload* beginBootSlotUpload(uint32_t size, const OtaBootSlot slots[2]) override;
+  bool supportsBootSlotUpload() const override { return true; }
+#endif
 #endif
   void clear() override;
   bool discard() override;
@@ -237,6 +241,12 @@ private:
   uint32_t stagingLimit() const;
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   uint32_t bootSlotFloor();
+#ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
+  class SlotWriter;
+  uint32_t uploadFloor = 0;
+#else
+  static constexpr uint32_t uploadFloor = 0;
+#endif
 #endif
 };
 
