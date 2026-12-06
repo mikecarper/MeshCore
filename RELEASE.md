@@ -1,27 +1,27 @@
 # Releasing Firmware
 
-For 1.18.0.1, build the complete qualified local release from a
+For 1.19.0.1, build the complete qualified local release from a
 clean, committed checkout. The builder runs one PlatformIO process at a time:
 
 ```bash
 python3 scripts/build_local_release.py \
-  --firmware-version v1.18.0.1-halo-keymind-cascade-dev --pio-jobs 8 --resume
+  --firmware-version v1.19.0.1-halo-keymind-cascade-dev --pio-jobs 8 --resume
 ```
 
 Package its completed directory for stable publication:
 
 ```bash
 python3 scripts/package_cascade_release.py \
-  --input .releases/v1.18.0.1-halo-keymind-cascade-dev-SOURCE8 \
+  --input .releases/v1.19.0.1-halo-keymind-cascade-dev-SOURCE8 \
   --output /path/to/publication-stage --local-release --stable \
-  --version 1.18.0.1 --commit FULL_SOURCE_COMMIT
+  --version 1.19.0.1 --commit FULL_SOURCE_COMMIT
 ```
 
 The packager rechecks the local checksum inventory, qualified firmware,
-Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.12 embedded variants,
-standalone bootloader files, and every exact ESP32 migration package. It keeps
-migration-only application identities inside their migration ZIPs. It does
-not upload anything. Review `release-plan.json`, generate the picker controls
+Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.13 embedded variants,
+standalone bootloader files, and every exact ESP32 migration package. The
+migration ZIPs include the Full image for their board and role. Review
+`release-plan.json` before uploading, generate the picker controls
 as described in [the picker guide](docs/firmware_picker.md), and generate
 both Mesh America catalogs from the same staged asset manifests:
 
@@ -40,7 +40,7 @@ names, sizes and checksums before switching the catalogs. Regenerate the
 downloadable picker from the same family and update its checksum on every
 page. Documentation-only follow-up commits do not move firmware tags.
 
-Include the [1.18.0.1 release notes](docs/releases/1.18.0.1.md) and
+Include the [1.19.0.1 release notes](docs/releases/1.19.0.1.md) and
 [embedded bootloader guide](docs/nrf52_embedded_bootloader.md) in the
 publication review. The historical
 [1.17.1.8 WiFi upgrade guide](docs/upgrading_1.17.1.8_to_1.17.1.9.md) retains
@@ -115,7 +115,7 @@ Label split pages "part 1 of 3" and explain that they contain the same version,
 not different feature levels. The picker should find the exact board for users.
 
 Keep required bootloader guidance linked to the exact board/storage
-[OTAFIX release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.12).
+[OTAFIX release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13).
 A notes-only correction may update public titles, bodies and documentation.
 Preserve published tags, binaries, attached build notes and checksum files;
 verify release status, Latest and the asset inventory remain unchanged.

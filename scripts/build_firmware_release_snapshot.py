@@ -207,7 +207,8 @@ def main():
     parser.add_argument('--propose-inventory', type=Path, help='Write a separate inventory proposal for manual review; do not publish a snapshot')
     args = parser.parse_args()
     controls = [json.loads((ROOT / 'docs/_data' / name).read_text(encoding='utf-8'))
-                for name in ('firmware_controls.json', 'firmware_controls_1.18.0.1.json')]
+                for name in ('firmware_controls.json', 'firmware_controls_1.18.0.2.json',
+                             'firmware_controls_1.18.0.1.json')]
     releases = fetch_github_releases(token=os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN'))
     snapshot = snapshot_for_releases(releases, controls)
     inventory_path = ROOT / 'docs/_data/firmware_release_inventory.json'

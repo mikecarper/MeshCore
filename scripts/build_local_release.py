@@ -42,7 +42,7 @@ from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, embedded_
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_VERSION = "v1.18.0.1-halo-keymind-cascade-dev"
+DEFAULT_VERSION = CASCADE_11901
 RADIO = {"frequency_mhz": 910.525, "bandwidth_khz": 62.5,
          "spreading_factor": 7, "coding_rate": 5}
 BOOTLOADER_ENVIRONMENT = ("MESHCORE_NRF52_EMBED_BOOTLOADER",

@@ -4,14 +4,14 @@
 
 # Embedded nRF52 bootloader update
 
-For **MeshCore 1.18.0.1**, select your exact board and Repeater or Room Server
-role in the [firmware picker](firmware_picker.md), then choose **OTAFIX 2.4.12
+For **MeshCore 1.19.0.1**, select your exact board and Repeater or Room Server
+role in the [firmware picker](firmware_picker.md), then choose **OTAFIX 2.4.13
 bootloader included** where available. See the
-[release notes](releases/1.18.0.1.md) and [update guide](ota_user_guide.md) for
+[release notes](releases/1.19.0.1.md) and [update guide](ota_user_guide.md) for
 the application downloads and installation route.
 
 An opt-in Repeater or Room Server build can carry its application firmware and
-the exact board's [OTAFIX 2.4.12 bootloader](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.12)
+the exact board's [OTAFIX 2.4.13 bootloader](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13)
 in one application image. After installing that application, it checks the
 bootloader once at 70 seconds after startup and updates it when needed. The
 check waits for idle radio and OTA activity, and skips a valid matching
@@ -50,8 +50,8 @@ Unified RAK4631 Repeater, choose the standalone `wiscore_rak4631_auto`
 bootloader with the Full sensor application. The Reduced sensor application
 for each target has an embedded 2.4.13 variant.
 
-The 1.18.0.1 [update utilities](https://github.com/mikecarper/MeshCore/releases/tag/utility-v1.18.0.1-halo-keymind-cascade-dev-03214a16)
-also include the exact-board standalone OTAFIX 2.4.12 UF2,
+The 1.19.0.1 [update utilities](https://github.com/mikecarper/MeshCore/releases/tag/utility-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0)
+also include the exact-board standalone OTAFIX 2.4.13 UF2,
 SoftDevice/bootloader DFU ZIP, and SWD HEX downloads. These serve
 Companion and Sensor installations as well as the infrastructure roles.
 Pending, blocked and retired bootloader profiles are excluded and identified

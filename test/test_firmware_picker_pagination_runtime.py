@@ -20,7 +20,9 @@ class PickerPaginationRuntime(unittest.TestCase):
             if os.environ.get('MESHCORE_REQUIRE_OTA_BROWSER') == '1':
                 self.fail('Chrome is required')
             self.skipTest('Chrome unavailable')
-        family = 'v1.18.0.2-halo-keymind-cascade-dev-a723af94'
+        controls = json.loads((ROOT/'docs/_data/firmware_controls.json').read_text())
+        family = controls['familyTag']
+        version = family.split('-', 1)[0].removeprefix('v')
         previews = [{'tag_name': f'preview-{i}', 'prerelease': True} for i in range(100)]
         main = {'tag_name': family, 'name': 'Stable', 'published_at': '2026-10-24'}
         name = 'Heltec_t1_repeater_lora_ota_no_external_sensors-full-ota-' + family + '.uf2'
@@ -31,6 +33,8 @@ const requests=[];
 const errors=[];
 let firstReleaseFailed=false, retried=false;
 const pages=%s;
+const controls=%s;
+const stableVersion=%s;
 window.addEventListener('error', event => errors.push(String(event.message)));
 window.addEventListener('unhandledrejection', event => errors.push(String(event.reason)));
 window.fetch=async function(url) {
@@ -42,7 +46,7 @@ window.fetch=async function(url) {
     if (!first) await new Promise(resolve=>setTimeout(resolve, 1200));
     return {ok:true,json:async()=>first?pages[0]:pages[1]};
   }
-  if (String(url).includes('firmware_controls.json')) return {ok:true,json:async()=>({familyTag:'v1.18.0.2-halo-keymind-cascade-dev-a723af94',source:'a723af94ed7d8036329fb1f57637e6a009864752',profiles:{}})};
+  if (String(url).includes('firmware_controls.json')) return {ok:true,json:async()=>controls};
   return {ok:false,status:404,json:async()=>null};
 };
 window.addEventListener('DOMContentLoaded',()=>{
@@ -57,7 +61,7 @@ window.addEventListener('DOMContentLoaded',()=>{
       retried=true;
       const version=root.querySelector('[data-role="release-version"]');
       version.value='1.18.0.1'; version.dispatchEvent(new Event('change'));
-      version.value='1.18.0.2'; version.dispatchEvent(new Event('change'));
+      version.value=stableVersion; version.dispatchEvent(new Event('change'));
     }
     if ((requests.some(url=>url.endsWith('page=2')) && result.status.includes('Stable') &&
          result.role.includes('Repeater')) || errors.length || Date.now()>=deadline) {
@@ -66,7 +70,9 @@ window.addEventListener('DOMContentLoaded',()=>{
   }
   check();
 });
-</script>''' % json.dumps([previews, [main, chunk]])
+</script>''' % (json.dumps([previews, [main, chunk]]),
+                  json.dumps({'familyTag': family, 'source': controls['source'], 'profiles': {}}),
+                  json.dumps(version))
         html = '<!doctype html><meta charset="utf-8">' + bootstrap + (ROOT / 'docs/firmware_picker.md').read_text(encoding='utf8') + '<script src="/picker.js"></script>'
         done = threading.Event()
         results = []
@@ -212,20 +218,22 @@ window.addEventListener('DOMContentLoaded',()=>{
         target = 'Heltec_t1_repeater_lora_ota_no_external_sensors-full'
         controls = {}
         releases = []
-        for version, filename in [('1.18.0.1', 'firmware_controls_1.18.0.1.json'),
-                                  ('1.18.0.2', 'firmware_controls.json')]:
+        for filename in ('firmware_controls_1.18.0.1.json', 'firmware_controls_1.18.0.2.json',
+                         'firmware_controls.json'):
             data = json.loads((ROOT/'docs/_data'/filename).read_text())
+            family = data['familyTag']
+            version = family.split('-', 1)[0].removeprefix('v')
             data['profiles'] = {target: data['profiles'][target]}
             data['partitionMigrations'] = []
             controls[version] = data
-            family = data['familyTag']
             name = target + '-ota-' + family + '.uf2'
             releases.append({'tag_name':family, 'name':'Version ' + version,
                              'published_at':'2026-10-24' if version.endswith('1') else '2026-11-14',
                              'draft':False, 'prerelease':False, 'assets':[{'name':name, 'size':1000000,
                              'browser_download_url':'https://github.com/mikecarper/MeshCore/releases/download/'+family+'/'+name}]})
         bootstrap = '''<script>
-const releases=%s, snapshots=%s, errors=[]; let phase=0, prior='', old='', recorded=null, legacyAttempts=0;
+const releases=%s, snapshots=%s, stable=%s, errors=[];
+let phase=0, prior='', previous='', old='', recorded=null, legacyAttempts=0;
 window.addEventListener('error', e=>errors.push(String(e.message)));
 window.addEventListener('unhandledrejection', e=>errors.push(String(e.reason)));
 window.fetch=async function(url) {
@@ -236,7 +244,8 @@ window.fetch=async function(url) {
     if(legacyAttempts===1) return {ok:false,status:503};
     return {ok:true,json:async()=>snapshots['1.18.0.1']};
   }
-  if(path.includes('firmware_controls.json')) return {ok:true,json:async()=>snapshots['1.18.0.2']};
+  if(path.includes('firmware_controls_1.18.0.2.json')) return {ok:true,json:async()=>snapshots['1.18.0.2']};
+  if(path.includes('firmware_controls.json')) return {ok:true,json:async()=>snapshots[stable]};
   return {ok:false,status:404,json:async()=>null};
 };
 window.addEventListener('DOMContentLoaded',()=>{
@@ -245,22 +254,24 @@ window.addEventListener('DOMContentLoaded',()=>{
   const root=document.querySelector('[data-firmware-picker]');
   const status=root && root.querySelector('[data-role="release-set"]').textContent;
   const select=root && root.querySelector('[data-role="release-version"]');
-  if(phase===0 && status.includes('Version 1.18.0.2')) {
-   prior=select.value; select.value='1.18.0.1'; select.dispatchEvent(new Event('change')); phase=1;
+  if(phase===0 && status.includes('Version '+stable)) {
+   prior=select.value; select.value='1.18.0.2'; select.dispatchEvent(new Event('change')); phase=6;
+  } else if(phase===6 && status.includes('Version 1.18.0.2')) {
+   previous=select.value; select.value='1.18.0.1'; select.dispatchEvent(new Event('change')); phase=1;
   } else if(phase===1 && status.includes('1.18.0.1 is unavailable')) {
    if(!root.querySelector('[data-role="result"]').hidden) errors.push('A failed load showed a recommendation');
-   select.value='1.18.0.2';select.dispatchEvent(new Event('change'));phase=2;
-  } else if(phase===2 && status.includes('Version 1.18.0.2')) {
+   select.value=stable;select.dispatchEvent(new Event('change'));phase=2;
+  } else if(phase===2 && status.includes('Version '+stable)) {
    select.value='1.18.0.1';select.dispatchEvent(new Event('change'));phase=3;
   } else if(phase===3 && status.includes('Version 1.18.0.1')) {
    const search=root.querySelector('[data-field="asset-search"]');
    search.value='Heltec_t1_repeater'; search.dispatchEvent(new Event('input'));
    old=root.querySelector('[data-role="asset-results"]').textContent;
-   recorded={errors,prior,selected:select.value,query:location.search,
+   recorded={errors,prior,previous,selected:select.value,query:location.search,
      share:root.querySelector('[data-role="share-link"]').href,old};
    snapshots['1.18.0.1'].source='0000000000000000000000000000000000000000';
-   select.value='1.18.0.2';select.dispatchEvent(new Event('change'));phase=4;
-  } else if(phase===4 && status.includes('Version 1.18.0.2')) {
+   select.value=stable;select.dispatchEvent(new Event('change'));phase=4;
+  } else if(phase===4 && status.includes('Version '+stable)) {
    select.value='1.18.0.1';select.dispatchEvent(new Event('change'));phase=5;
   } else if(phase===5 && status.includes('1.18.0.1 is unavailable')) {
    recorded.legacyAttempts=legacyAttempts;
@@ -275,7 +286,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   setTimeout(check,50);
  } check();
 });
-</script>''' % (json.dumps(releases), json.dumps(controls))
+</script>''' % (json.dumps(releases), json.dumps(controls), json.dumps(version))
         html = '<!doctype html><meta charset="utf-8">' + bootstrap + (ROOT/'docs/firmware_picker.md').read_text() + '<script src="/picker.js"></script>'
         done = threading.Event(); results = []
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -301,7 +312,8 @@ window.addEventListener('DOMContentLoaded',()=>{
         self.assertEqual(len(results),1)
         result=results[0]
         self.assertEqual(result['errors'],[],result)
-        self.assertEqual(result['prior'],'1.18.0.2',result)
+        self.assertEqual(result['prior'],version,result)
+        self.assertEqual(result['previous'],'1.18.0.2',result)
         self.assertEqual(result['selected'],'1.18.0.1',result)
         self.assertIn('release=1.18.0.1',result['query'],result)
         self.assertIn('release=1.18.0.1',result['share'],result)

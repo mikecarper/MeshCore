@@ -2906,15 +2906,18 @@
     const status = root.querySelector('[data-role="status"]');
     const releaseSetStatus = root.querySelector('[data-role="release-set"]');
     const releaseSelector = root.querySelector('[data-role="release-version"]');
+    const currentRelease = "1.19.0.1";
     const releaseFamilies = {
+      "1.19.0.1": "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
       "1.18.0.2": "v1.18.0.2-halo-keymind-cascade-dev-a723af94",
       "1.18.0.1": "v1.18.0.1-halo-keymind-cascade-dev-03214a16",
     };
     const releaseSources = {
+      "1.19.0.1": "d63a64a0e78b73d9cebd18dea7265203cf554960",
       "1.18.0.2": "a723af94ed7d8036329fb1f57637e6a009864752",
       "1.18.0.1": "03214a16df2bd09d3272dfb001d2d322c6740f60",
     };
-    let selectedRelease = new URL(global.location.href).searchParams.get("release") || "1.18.0.2";
+    let selectedRelease = new URL(global.location.href).searchParams.get("release") || currentRelease;
     let releaseLoadId = 0;
     let releaseVersionActive = false;
     const result = root.querySelector('[data-role="result"]');
@@ -3021,7 +3024,7 @@
       });
     });
     global.addEventListener("popstate", function () {
-      const version = new URL(global.location.href).searchParams.get("release") || "1.18.0.2";
+      const version = new URL(global.location.href).searchParams.get("release") || currentRelease;
       if (releaseVersionActive && version !== selectedRelease) loadRelease(version);
       else restoreSelectionUrl();
     });
@@ -3519,8 +3522,11 @@
     function controlsForVersion(version) {
       if (embedded) return Promise.resolve(embedded.controls);
       if (!controlsRequests[version]) {
-        const url = root.getAttribute(version === "1.18.0.1" ?
-          "data-legacy-controls-url" : "data-controls-url");
+        const historicalControls = {
+          "1.18.0.2": "data-previous-controls-url",
+          "1.18.0.1": "data-legacy-controls-url",
+        };
+        const url = root.getAttribute(historicalControls[version] || "data-controls-url");
         controlsRequests[version] = (url ? fetch(url).then(function (response) {
           if (!response.ok) throw new Error("Firmware details are unavailable");
           return response.json();
