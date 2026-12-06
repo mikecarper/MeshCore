@@ -43,19 +43,38 @@ class BluetoothBrowserTest(unittest.TestCase):
         self.assertTrue(result['installed'])
         self.assertTrue(result['otaData'])
 
-    def test_bootloader_file_enables_check_and_requires_review_before_install(self):
+    def test_bootloader_downloads_matching_release_and_respects_cancel(self):
         harness=one_replace(bluetooth_harness(True), "const buttons=", """
-        const section=el('bootloader-update'), check=el('bootloader-check'), install=el('bootloader-install');
-        const initial={visible:!section.hidden,canCheck:!check.disabled,canInstall:!install.hidden};
-        const input=el('bootloader-file'), files=new DataTransfer();
-        files.items.add(new File(['fixture'],'update.mota'));
-        input.files=files.files;
-        input.dispatchEvent(new Event('change'));
-        await report({initial,canCheck:!check.disabled,canInstall:!install.hidden});return;
+        const section=el('bootloader-update'), update=el('bootloader-install');
+        const initial={visible:!section.hidden,enabled:!update.disabled};
+        el('key').value=key;el('key').dispatchEvent(new Event('input'));
+        if(update.disabled||el('bootloader-file').files.length)throw Error('Update needs a manual download');
+        let fetched=0,reviewed=0,installed=0;
+        const realFetch=window.fetch.bind(window);
+        window.fetch=(url,options)=>{
+          if(!String(url).endsWith('/otafix-repeater-bootloader.zip'))return realFetch(url,options);
+          fetched++;return Promise.resolve(new Response('bundle'));
+        };
+        window.LoraOtaBootloader={
+          async prepare(source,target,password,data,check) {
+            check();if(dec.decode(data)!=='bundle'||target!==key)throw Error('Wrong package or target');
+            return {installed:{name:'3401_DFU'},version:'2.4.13',info:{fwVersion:'2.4.14'},signerTrusted:false};
+          },
+          async radioSettings() { return {schema:'org.meshfirmware.web-backup/v1'}; },
+          hexVersion: value=>value,
+          async update() { installed++; }
+        };
+        window.confirm=message=>{
+          if(!message.includes('3401_DFU')||!message.includes('2.4.14')||!message.includes('signing key'))throw Error('Incomplete review');
+          reviewed++;return false;
+        };
+        update.click();
+        await wait(()=>el('bootloader-progress').textContent.includes('Update canceled'));
+        await report({initial,fetched,reviewed,installed,canSave:!el('bootloader-settings').hidden});return;
         const buttons=""")
         result=run_harness(harness,timeout=40)
-        self.assertEqual(result,{'initial':{'visible':True,'canCheck':False,'canInstall':False},
-                                 'canCheck':True,'canInstall':False})
+        self.assertEqual(result,{'initial':{'visible':True,'enabled':False},
+                                 'fetched':1,'reviewed':1,'installed':0,'canSave':True})
 
     def test_older_bluetooth_source_is_rejected_before_contact_or_inbox(self):
         result=run_harness(bluetooth_harness(False),timeout=60)

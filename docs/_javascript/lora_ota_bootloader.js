@@ -14,6 +14,8 @@
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const clean = value => String(value ?? '').trim().replace(/^>\s*/, '');
   const hexVersion = version => [24, 16, 8].map(shift => (version >>> shift) & 255).join('.');
+  const trustsOfficialSigner = reply => /^trusted signer keys \(\d+\):/i.test(reply) &&
+    reply.toLowerCase().split(/\s+/).includes(officialKey.slice(0, 16));
 
   function installedVersion(reply) {
     const version = /^(?:v?\d+\.\d+\.\d+-)?OTAFIX(\d+)\.(\d+)\.(\d+)$/i.exec(clean(reply));
@@ -71,11 +73,11 @@
     const info = await selectPackage(input, installed);
     if (info.fwVersion <= version) throw Error(`The repeater already has OTAFIX ${hexVersion(version)} or newer.`);
     const trusted = await read('ota key list');
-    if (!trusted.toLowerCase().split(/\s+/).includes(officialKey.slice(0, 16)))
-      throw Error('The repeater must already trust the official OTAFIX signing key. See the LoRa bootloader guide.');
+    if (!/^(?:trusted signer keys \(\d+\):|no trusted signer keys\b)/i.test(trusted))
+      throw Error('Cannot check the repeater’s OTA signing keys.');
     const application = checks.destination(await read('ota status'), await read('ota self'), await read('ver'));
     if (!application.nrf || application.maxBlock < info.blockSize) throw Error('The repeater cannot stage this bootloader package.');
-    return {read, info, installed, version, application};
+    return {read, info, installed, version, application, signerTrusted:trustsOfficialSigner(trusted)};
   }
 
   async function radioSettings(read, target) {
@@ -99,7 +101,7 @@
     return {...archive,sha256};
   }
 
-  async function update(link, target, password, prepared, {check, status, pause=sleep}) {
+  async function update(link, target, password, prepared, {check, status, trustSigner=false, pause=sleep}) {
     const {read, info, installed, application} = prepared;
     const mid = checks.hex(info.merkleRoot), imageHash = checks.hex(info.imageHash).slice(0,16);
     const discovery = new sessions.DirectSession(link, target, password, info, {progress:status});
@@ -116,6 +118,12 @@
     if (before.crc!==installed.crc || before.target!==installed.target ||
         installedVersion(await read('get bootloader.ver'))!==prepared.version)
       throw Error('The repeater bootloader changed. Check the update again.');
+    if(!trustsOfficialSigner(await read('ota key list'))) {
+      if(!trustSigner)throw Error('The official OTAFIX signing key is missing. Review and confirm the update again.');
+      const reply=await read('ota key add '+officialKey);
+      if(!/^OK\b/i.test(reply)||!trustsOfficialSigner(await read('ota key list')))
+        throw Error('The repeater did not save the official OTAFIX signing key.');
+    }
     if (current.state!=='ready') {
       try {
         status('Serving the signed bootloader to the repeater…');

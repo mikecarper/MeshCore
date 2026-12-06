@@ -53,7 +53,7 @@ test('stages the official RAK3401 package and verifies after a lost install repl
   const application = 'OTA | hw=RAK_3401 | target:AF0B81DD | maxblk:2048 | bl:internal | ';
   const originalHash = 'DF840B7E24C95341';
   const config = 'ota config: autofetch=off autoinstall=off hops=0';
-  let mid, imageHash, staged=false, rebooted=false, serving=false, installs=0, reconnects=0;
+  let mid, imageHash, staged=false, rebooted=false, serving=false, installs=0, reconnects=0, enrollments=0;
   const link={
     async verifyPeer(key) { assert.equal(key,target); },
     async resetRemoteSession() { reconnects++; },
@@ -69,6 +69,9 @@ test('stages the official RAK3401 package and verifies after a lost install repl
         return 'Updates 1/1 (1 src; refreshing):\n 1) '+mid.toUpperCase()+' v2.4.14.255 bootloader [yours]';
       }
       if (command==='ota pull '+mid+' flash') { staged=true; return 'OK pulling'; }
+      if (/^ota key add 272564cc588d3d122285a15e6e2566d2abe7177bb7ea1d1e41b23b29f0f85d2d$/.test(command)) {
+        assert.equal(serving,false);enrollments++;return 'OK key added (saved)';
+      }
       if (command==='ota bootloader install '+mid+' '+imageHash) {
         assert.equal(staged,true);
         assert.equal(serving,false);
@@ -80,7 +83,7 @@ test('stages the official RAK3401 package and verifies after a lost install repl
         'get public.key':target,'get radio':radio,'get tempradio':'TempRadio active: '+radio+' 1000s left,preamble=32',
         'ota config':config,'get bootloader.ver':rebooted?'v0.11.0-OTAFIX2.4.14':'v0.11.0-OTAFIX2.4.13',
         'ota bootloader status':staged&&!rebooted?rakStatus.replace('none mid=- hash=-','ready mid='+mid+' hash='+imageHash):rakStatus,
-        'ota key list':'trusted signer keys (1): 272564CC588D3D12',
+        'ota key list':enrollments?'trusted signer keys (1): 272564CC588D3D12':'no trusted signer keys yet',
         'ota status':application+(staged&&!rebooted?'bootloader download: ready to install id='+mid:'no download'),
         'ota self':'self base_hash='+originalHash+' | maxblk:2048 abi=3 codecs=0x5 | bootloader: delta apply OK',
         ver:'v1.18.0.2-halo-keymind-cascade-dev-a723af94'
@@ -90,7 +93,12 @@ test('stages the official RAK3401 package and verifies after a lost install repl
   const prepared=await bootloader.prepare(link,target,'',input,()=>{});
   mid=Buffer.from(prepared.info.merkleRoot).toString('hex');
   imageHash=Buffer.from(prepared.info.imageHash.subarray(0,8)).toString('hex');
-  assert.equal(await bootloader.update(link,target,'',prepared,{check(){},status(){},pause:async()=>{}}),'2.4.14');
+  assert.equal(prepared.signerTrusted,false);
+  const options={check(){},status(){},pause:async()=>{}};
+  await assert.rejects(bootloader.update(link,target,'',prepared,options),/signing key is missing/);
+  assert.equal(enrollments,0);
+  assert.equal(await bootloader.update(link,target,'',prepared,{...options,trustSigner:true}),'2.4.14');
+  assert.equal(enrollments,1);
   assert.equal(installs,1);
   assert.equal(reconnects,1);
 });

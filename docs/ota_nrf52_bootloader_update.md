@@ -4,7 +4,7 @@
 
 # nRF52 bootloader updates over LoRa
 
-For current Repeater builds, use **Update repeater bootloader** in the
+For current Repeater builds, use **Update bootloader** in the
 [Browser LoRa updater](browser_lora_ota.md) with a compatible Bluetooth
 Companion and the [OTAFIX 2.4.14 release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.14).
 

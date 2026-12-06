@@ -63,6 +63,14 @@ jobs:
           mkdocs build
           cmp firmware/esp32_partition_catalog.json site/_data/esp32_partition_catalog.json
 
+      - name: Mirror the repeater bootloader bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.11.0-OTAFIX2.4.14 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
+            --pattern OTAFIX-2.4.14-bootloader-mota.zip --output site/_data/otafix-repeater-bootloader.zip
+          sha256sum --check <<< "320f1df6b090d1065050b9255695a39fb79e4929f580685d8166fa2eba504b5c  site/_data/otafix-repeater-bootloader.zip"
+
       - name: Install pinned historical firmware mirror
         run: |
           python scripts/deploy_historical_mirror.py \
