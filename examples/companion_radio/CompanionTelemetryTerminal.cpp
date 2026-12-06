@@ -184,6 +184,42 @@ bool CompanionTelemetryTerminal::validExtrema(size_t length) const {
   return true;
 }
 
+void CompanionTelemetryTerminal::prepareLine() {
+  if (_line_length != 0) return;
+  formatLine();
+  _line_length = strlen(_line);
+}
+
+void CompanionTelemetryTerminal::advanceLine() {
+  _line_length = _line_offset = 0;
+  if (_stage == Stage::Header) _stage = Stage::Rows;
+  else if (_stage == Stage::Prompt) clear();
+  else if (++_row == _rows) _stage = Stage::Prompt;
+}
+
+size_t CompanionTelemetryTerminal::writeTablePage(char* text, size_t capacity) {
+  size_t written = 0;
+  while (active() && _stage != Stage::Prompt) {
+    prepareLine();
+    size_t needed = 0;
+    for (size_t i = 0; i < _line_length; ++i) {
+      if (_line[i] != '\r') needed += _line[i] == ',' ? 3 : 1;
+    }
+    if (needed > capacity - written) break;
+    for (size_t i = 0; i < _line_length; ++i) {
+      if (_line[i] == ',') {
+        memcpy(text + written, " | ", 3);
+        written += 3;
+      } else if (_line[i] != '\r') {
+        text[written++] = _line[i];
+      }
+    }
+    advanceLine();
+  }
+  if (_stage == Stage::Prompt) clear();
+  return written;
+}
+
 void CompanionTelemetryTerminal::formatExtrema() {
   const bool combined = _payload[0] == CombinedExtrema;
   const unsigned series_count = combined ? 2 : 1;

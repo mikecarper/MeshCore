@@ -866,6 +866,12 @@ battery voltage, I2C voltage, GPS, both radio noise floors, and daily min/max.
 The decoder is included in text-terminal builds with room for it. Compact STM32
 builds display the Base64 reply for use with the [browser decoder](telemetry_decoder.md).
 
+The same decoder serves apps that send plain `get telemetry.*` commands to a
+remote node. The Companion delivers the Base64 reply first, then sends the
+readable UTC table as additional CLI inbox replies on the requesting app
+connection. Apps using tagged commands receive the original reply for their own
+decoder. The table travels over the local Companion connection.
+
 ### ESP32 single USB serial port
 
 Every ESP32 Full Companion exposes one USB TTY with two exclusive modes. It
