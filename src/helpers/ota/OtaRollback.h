@@ -7,6 +7,9 @@ namespace ota {
     (defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE) || defined(MOTA_T1000_MANUAL_SLOTS) || defined(MOTA_X1_LFS_SLOTS))
 bool ota_nrf52_trial_pending();
 void ota_nrf52_confirm_trial();
+#if defined(COMPANION_RADIO_FULL)
+bool companion_trial_services_ready();
+#endif
 #else
 inline bool ota_nrf52_trial_pending() { return false; }
 inline void ota_nrf52_confirm_trial() {}

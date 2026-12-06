@@ -201,6 +201,11 @@ public:
   void enable() override;
   void disable() override;
   bool isEnabled() const override { return _isEnabled; }
+  bool readyForTrialConfirmation(bool should_advertise) const {
+    if (!_begin_ready || _bondedOnlyRecoveryPending.load(std::memory_order_acquire)) return false;
+    return !should_advertise || (_isEnabled && (_conn_handle != BLE_CONN_HANDLE_INVALID
+        || _advertisingSuppressed.load(std::memory_order_acquire) || isAdvertising()));
+  }
   bool isConnected() const override;
   uint32_t sessionGeneration() const override { return recv_queue.generation(); }
   bool isReadBusy() const override;

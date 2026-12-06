@@ -245,6 +245,19 @@ static void constructor_recovery_uncertainty_is_quarantined_without_a_commit() {
 #endif
 
 int main() {
+#if defined(NRF52_PLATFORM)
+  {
+    MyMesh node;
+    seed(node);
+    node.store.fs.files["/channels2"].pop_back();
+    const auto malformed = node.store.fs.files.at("/channels2");
+    mesh::ota::trial = true;
+    node.store.loadChannels(&node);
+    assert(node.store.hasIncompleteChannelLoad() && !node.store.saveChannels(&node));
+    assert(node.store.fs.files.at("/channels2") == malformed);
+    mesh::ota::trial = false;
+  }
+#endif
 #if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
   restored_stale_backup_requires_a_new_commit_before_acknowledgement();
 #endif

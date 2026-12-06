@@ -235,6 +235,11 @@ public:
   bool startVolatilePrimaryFS();
   bool saveMainIdentityAtBoot(const mesh::LocalIdentity& identity);
   bool isVolatilePrimaryFS() const { return _volatile_primary_fs; }
+  bool trialStorageReady() const {
+    return !_primary_storage_unavailable && !_volatile_primary_fs && !_secondary_authority_unknown
+        && !_identity_creation_blocked && !_prefs_load_incomplete && !contactsAreVolatile()
+        && !hasIncompleteContactLoad() && !hasIncompleteChannelLoad();
+  }
   // Meshtext settings belong to the primary store, alongside the identity.
   // An absent record is size zero; unreadable or volatile storage is failure.
   bool loadMeshtextSettings(uint8_t image[40], size_t& size);

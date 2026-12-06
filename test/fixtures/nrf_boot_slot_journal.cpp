@@ -185,10 +185,15 @@ int main() {
   assert(matches_trial(a,b,ready) && !matches_trial(b,a,ready));
   auto& phase = words[offsetof(mota_rollback_record_t, phase)/4];
   phase = MOTA_ROLLBACK_RUNNING;
-  const auto confirm = [&]() { return confirm_slot_trial(dual_boot_page(), read_rollback_page(dual_boot_page())); };
+  bool services_ready = true;
+  const auto confirm = [&]() { return confirm_slot_trial(dual_boot_page(), read_rollback_page(dual_boot_page()), services_ready); };
   assert(!confirm() && phase == MOTA_ROLLBACK_RUNNING);  // old app cannot confirm B
   self_size = b.size;
   memcpy(self_hash, b.sha256, 32);
+  services_ready = false;
+  assert(!confirm() && phase == MOTA_ROLLBACK_RUNNING && mota_rollback_watchdog_wait(phase));
+  assert(ota_read_boot_slots(read) && matches_trial(read[0],read[1],ready));
+  services_ready = true;
   InternalFS.write_ok = false;
   for (unsigned tries = 0; tries < 3; ++tries) assert(!confirm());
   assert(phase == MOTA_ROLLBACK_RUNNING && mota_rollback_watchdog_wait(phase));
@@ -196,11 +201,13 @@ int main() {
   // Bootloader restores pinned A after watchdog expiry. Its watchdog can be
   // serviced even if the catalog remains read-only.
   phase = MOTA_ROLLBACK_FAILED;
+  services_ready = false; // Catalog repair after rollback must still run.
   assert(confirm() && !mota_rollback_watchdog_wait(phase));
   auto restored = read_rollback_page(dual_boot_page());
   assert(mota_slot_trial_terminal(&restored));
 
   InternalFS.write_ok = true;
+  services_ready = true;
   phase = MOTA_ROLLBACK_RUNNING;
   allow_phase = false;
   assert(!confirm() && phase == MOTA_ROLLBACK_RUNNING);

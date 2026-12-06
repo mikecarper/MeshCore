@@ -163,7 +163,7 @@ int main() {
 class XiaoQspiRecoveryTest(unittest.TestCase):
     def test_real_gpio_waveform_wakes_nor_before_library_activation(self):
         main = (ROOT / "examples/companion_radio/main.cpp").read_text()
-        begin = main.index("if (!QSPIFlash.begin())")
+        begin = main.index("QSPIFlash.begin()")
         block_start = main.rindex("#if defined(XIAO_NRF52)", 0, begin)
         startup = main[block_start:begin]
         self.assertIn("wakeQspiFlashBeforeActivate(qspi_pins)", startup)

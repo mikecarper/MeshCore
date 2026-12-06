@@ -57,6 +57,7 @@
 #include <helpers/ui/StartupScreen.h>
 #include "NotificationSettingsFile.h"
 #include "MyMesh.h"
+#include <helpers/ota/OtaRollback.h>
 #if ENV_INCLUDE_GPS == 1
 #include <helpers/GpsCliStatus.h>
 #endif
@@ -3557,6 +3558,12 @@ void MyMesh::begin(bool has_display, bool radio_available,
   const bool identity_loaded = _store->loadMainIdentity(self_id);
   const bool is_new_install = !identity_loaded
       || mesh::hasReservedIdentityPrefix(self_id);
+  // A staged update came from a running app with an identity. A candidate
+  // that cannot recover that key must let the previous firmware retry it.
+  if (is_new_install && mesh::ota::ota_nrf52_trial_pending()) {
+    board.reboot();
+    return;
+  }
   if (is_new_install && !_store->canCreateMainIdentity()
 #if defined(NRF52_PLATFORM)
       && !_store->startVolatilePrimaryFS()

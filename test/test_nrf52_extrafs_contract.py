@@ -38,6 +38,71 @@ def function_body(source: str, signature: str) -> str:
 
 
 class Nrf52ExtraFsContractTest(unittest.TestCase):
+    def test_companion_trial_requires_readable_settings_and_expected_local_bluetooth(self):
+        store = function_body(STORE.with_suffix(".h").read_text(), "bool trialStorageReady()")
+        ble = function_body((ROOT / "src/helpers/nrf52/SerialBLEInterface.h").read_text(),
+                            "bool readyForTrialConfirmation(")
+        main = MAIN.read_text()
+        ready = function_body(main, "bool mesh::ota::companion_trial_services_ready()")
+        harness = r'''
+#include <atomic>
+#include <cassert>
+#define BLE_PIN_CODE 123456
+constexpr unsigned BLE_CONN_HANDLE_INVALID = 0xffff;
+struct Store {
+    bool _primary_storage_unavailable{}, _volatile_primary_fs{}, _secondary_authority_unknown{};
+    bool _identity_creation_blocked{}, _prefs_load_incomplete{}, volatile_contacts{}, contacts{}, channels{};
+    bool contactsAreVolatile() const { return volatile_contacts; }
+    bool hasIncompleteContactLoad() const { return contacts; }
+    bool hasIncompleteChannelLoad() const { return channels; }
+    bool trialStorageReady() const { @STORE@ }
+} store;
+struct Bluetooth {
+    bool _begin_ready{}, _isEnabled{}, advertising{};
+    unsigned _conn_handle = BLE_CONN_HANDLE_INVALID;
+    std::atomic<bool> _bondedOnlyRecoveryPending{false}, _advertisingSuppressed{false};
+    bool isAdvertising() const { return advertising; }
+    bool readyForTrialConfirmation(bool should_advertise) const { @BLE@ }
+} bluetooth_interface;
+struct Mesh { bool wanted = true; bool isBluetoothEnabledPreference() { return wanted; } } the_mesh;
+namespace mesh { namespace wireless {
+    enum Service { Bluetooth };
+    struct Control { bool paused{}; bool blocked(Service) { return paused; } };
+    Control& control() { static Control c; return c; }
+} }
+struct Manager { bool usb{}; bool isBluetoothInhibited() { return usb; } } interface_manager;
+bool ready() { @READY@ }
+int main() {
+    assert(!ready()); // Stack/service registration failed.
+    bluetooth_interface._begin_ready = true;
+    bluetooth_interface._isEnabled = true;
+    assert(!ready()); // Expected advertising failed with no phone connected.
+    bluetooth_interface.advertising = true;
+    assert(ready()); // Fresh empty tables and no phone are healthy.
+    bool* failures[] = {&store._primary_storage_unavailable, &store._volatile_primary_fs,
+        &store._secondary_authority_unknown, &store._identity_creation_blocked, &store._prefs_load_incomplete,
+        &store.volatile_contacts, &store.contacts, &store.channels};
+    for (bool* value : failures) { *value = true; assert(!ready()); *value = false; }
+    bluetooth_interface.advertising = false;
+    bluetooth_interface._conn_handle = 1; assert(ready());
+    bluetooth_interface._conn_handle = BLE_CONN_HANDLE_INVALID;
+    bluetooth_interface._advertisingSuppressed = true; assert(ready());
+    bluetooth_interface._bondedOnlyRecoveryPending = true; assert(!ready());
+    bluetooth_interface._bondedOnlyRecoveryPending = false;
+    bluetooth_interface._advertisingSuppressed = false;
+    bluetooth_interface._isEnabled = false;
+    interface_manager.usb = true; assert(ready()); // USB legitimately pauses advertising.
+    bluetooth_interface._begin_ready = false; assert(!ready());
+    interface_manager.usb = false;
+    the_mesh.wanted = false; assert(ready());
+    the_mesh.wanted = true; mesh::wireless::control().paused = true; assert(ready());
+}'''.replace("@STORE@", store).replace("@BLE@", ble).replace("@READY@", ready)
+        with tempfile.TemporaryDirectory() as tmp:
+            source, binary = Path(tmp) / "test.cpp", Path(tmp) / "test"
+            source.write_text(harness)
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Werror", str(source), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_missing_primary_identity_and_failed_qspi_allow_persistent_provisioning(self):
         store = function_body(STORE.read_text(encoding="utf-8"), "void DataStore::begin()")
         start = store.index("#if defined(NRF52_PLATFORM) && defined(QSPIFLASH)")
@@ -55,6 +120,7 @@ class Nrf52ExtraFsContractTest(unittest.TestCase):
 #define MESH_DEBUG_PRINTLN(...) ((void)0)
 enum class IdentityLoadResult { Missing, Loaded, Unreadable };
 namespace mesh { struct LocalIdentity { unsigned key = 0; }; }
+namespace mesh { namespace ota { bool trial = false; bool ota_nrf52_trial_pending() { return trial; } } }
 struct InternalFlash {
     unsigned saved_key = 0, preserved_key = 0;
     bool readable = true, rename_works = true;
@@ -79,6 +145,7 @@ struct TestStore {
     bool _secondary_authority_unknown = true;
     bool _identity_creation_blocked = true;
     bool _primary_storage_unavailable = false;
+    void markPrimaryFSUnavailable() { _primary_storage_unavailable = true; _identity_creation_blocked = true; }
     struct {
         InternalFlash& flash;
         IdentityLoadResult loadResult(const char*, mesh::LocalIdentity& identity) {
@@ -136,6 +203,12 @@ int main() {
     assert(mounted.saveMainIdentity({9}) && blank.saved_key == 9 && external.saved_key == 7);
 
     InternalFlash damaged{31};
+    mesh::ota::trial = true;
+    TestStore candidate{&damaged};
+    candidate.preserveUnreadableIdentity();
+    assert(candidate._primary_storage_unavailable && candidate._identity_creation_blocked);
+    assert(damaged.saved_key == 31 && !damaged.preserved_key);
+    mesh::ota::trial = false;
     TestStore preserve{&damaged};
     damaged.rename_works = false;
     preserve.preserveUnreadableIdentity();

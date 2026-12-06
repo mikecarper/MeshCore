@@ -140,6 +140,11 @@ struct StrHelper {
     source = source.replace("@CHANNEL_METHOD@", method(header, "  bool hasIncompleteChannelLoad() const"))
     source = source.replace("@METHODS@", """
 #if defined(NRF52_PLATFORM)
+#define MOTA_BOOT_SLOTS_SUPPORTED 1
+namespace mesh { namespace ota {
+static bool trial;
+static bool ota_nrf52_trial_pending() { return trial; }
+} }
 static bool contactPathPresence(FILESYSTEM* fs, const char* path, bool& present, uint32_t* size = nullptr) {
   present = fs->exists(path);
   if (size) *size = present ? fs->files.at(path).size() : 0;

@@ -1003,7 +1003,8 @@ bool ota_nrf52_trial_pending() {
 }
 
 #ifdef COMPANION_RADIO_FULL
-static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& record);
+static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& record,
+                               bool local_services_ready);
 #endif
 
 void ota_nrf52_confirm_trial() {
@@ -1025,10 +1026,13 @@ void ota_nrf52_confirm_trial() {
     static uint32_t last_attempt;
     if (millis() - last_attempt < 1000) return;
     last_attempt = millis();
-    if (confirm_slot_trial(page, record)) page = 0;
+    if (confirm_slot_trial(page, record, companion_trial_services_ready())) page = 0;
 #endif
     return;
   }
+#ifdef COMPANION_RADIO_FULL
+  if (!companion_trial_services_ready()) return;
+#endif
   const uint32_t phase_addr = page + offsetof(mota_rollback_record_t, phase);
   if (mesh_flash_nrf5x_program_word(phase_addr, MOTA_ROLLBACK_DONE)) page = 0;
 }
@@ -1266,7 +1270,9 @@ static bool matches_trial(const OtaBootSlot& previous, const OtaBootSlot& next,
          next.size == r.next_size && !memcmp(next.sha256, r.next_hash, 32);
 }
 
-static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& r) {
+static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& r,
+                               bool local_services_ready) {
+  if (r.phase == MOTA_ROLLBACK_RUNNING && !local_services_ready) return false;
   OtaBootSlot slots[2];
   if (page != dual_boot_page() || !ota_read_boot_slots(slots)) return false;
   const bool original_order = matches_trial(slots[0], slots[1], r);

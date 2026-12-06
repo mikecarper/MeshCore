@@ -23,7 +23,8 @@ static const uint8_t INTERNAL_PRIMARY_FS_MOUNT_ATTEMPTS = 3;
 // instead gets several non-destructive mount attempts and is formatted only
 // when every word in the complete reserved range is still erased.
 inline InternalSecondaryFsBootResult beginInternalPrimaryFilesystemSafely(
-    InternalFileSystem& fs, struct lfs_config* config = nullptr) {
+    InternalFileSystem& fs, struct lfs_config* config = nullptr,
+    bool preserve_unreadable = false) {
   const auto mount_with_retries = [&fs, config]() -> bool {
     for (uint8_t attempt = 0; attempt < INTERNAL_PRIMARY_FS_MOUNT_ATTEMPTS;
          ++attempt) {
@@ -66,6 +67,8 @@ inline InternalSecondaryFsBootResult beginInternalPrimaryFilesystemSafely(
     if (mounted) return InternalSecondaryFsBootResult::Mounted;
   }
 
+  // A trial image must leave an unreadable filesystem for the previous app.
+  if (preserve_unreadable) return result;
   fs.end();
   if (!fs.format() || !mount_with_retries()) {
     return InternalSecondaryFsBootResult::InitializationFailed;

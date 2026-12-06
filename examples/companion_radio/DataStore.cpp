@@ -3,6 +3,8 @@
 #include <initializer_list>
 #include <new>
 #include "DataStore.h"
+#include <helpers/ota/OtaBootSlot.h>
+#include <helpers/ota/OtaRollback.h>
 #include "BookLibrary.h"
 #include "PrefsStorageLayout.h"
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
@@ -197,6 +199,10 @@ void DataStore::begin() {
       primary_ready = validateLfsFilesystem(_fs);
     }
     if (!primary_ready) {
+      if (mesh::ota::ota_nrf52_trial_pending()) {
+        markPrimaryFSUnavailable();
+        return;
+      }
       MESH_DEBUG_PRINTLN(
           "DataStore: primary metadata remains unreadable after delayed retries; reinitializing storage");
       primary_ready = _fs->format() && validateLfsFilesystem(_fs);
@@ -243,6 +249,10 @@ void DataStore::begin() {
   }
   if (identity_state == IdentityLoadResult::Unreadable) {
     const char* primary_path = "/_main.id";
+    if (mesh::ota::ota_nrf52_trial_pending()) {
+      markPrimaryFSUnavailable();
+      return;
+    }
     const char* preserved_path = "/_main.unreadable";
     bool primary_present = false, preserved_present = false;
     _identity_creation_blocked = true;
@@ -257,7 +267,12 @@ void DataStore::begin() {
 #if defined(EXTRAFS) && !defined(QSPIFLASH)
   // Validate primary first: automatic secondary recovery must never hide a
   // primary/identity fault. Retry or rebuild before loading any RAM state.
-  recoverInternalExtraFSOnBoot();
+  if (mesh::ota::ota_nrf52_trial_pending()) {
+    // A failed mount or page-map scan must return to A with its data intact.
+    if (_fsExtra == nullptr || !validateLfsFilesystem(_fsExtra)) disableSecondaryFS(true);
+  } else {
+    recoverInternalExtraFSOnBoot();
+  }
 #else
   if (_fsExtra != nullptr && !validateLfsFilesystem(_fsExtra)) {
     // Automatic destructive recovery is restricted to reserved internal
@@ -2541,6 +2556,9 @@ void DataStore::recoverContacts(DataStoreHost* host) {
   clearContactLoadFailure();
   loadContacts(host);  // One fresh complete load before discarding anything.
   if (!contactRecoveryPending()) return;  // Includes non-destructive resource refusal.
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  if (mesh::ota::ota_nrf52_trial_pending()) return; // Preserve unreadable records for rollback.
+#endif
 #if !defined(NRF52_PLATFORM)
   if (!host->resetContactsForRecovery()) return;
 #endif
@@ -3571,6 +3589,9 @@ void DataStore::loadChannels(DataStoreHost* host) {
 #endif
       MESH_DEBUG_PRINTLN("DataStore: invalid channels file size");
       incomplete = !malformed;
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+      if (mesh::ota::ota_nrf52_trial_pending()) incomplete = true;
+#endif
       return;
     }
     const uint8_t channel_count =

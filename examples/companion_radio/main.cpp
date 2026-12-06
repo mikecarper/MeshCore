@@ -53,6 +53,7 @@ static CompanionMdns companion_mdns;
 #endif
 #include "CompanionWiFi.h"
 #include <helpers/ota/OtaRollback.h>
+#include <helpers/ota/OtaBootSlot.h>
 #if defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW
 #include <WiFi.h>
 #endif
@@ -3905,10 +3906,11 @@ void setup() {
       mesh::storage::beginInternalPrimaryFilesystemSafely(
           InternalFS,
 #if defined(EXTRAFS) && !defined(QSPIFLASH)
-          ResilientInternalExtraFS::primaryConfig()
+          ResilientInternalExtraFS::primaryConfig(),
 #else
-          nullptr
+          nullptr,
 #endif
+          mesh::ota::ota_nrf52_trial_pending()
       );
   if (!mesh::storage::internalPrimaryFilesystemReady(primary_fs_boot)) {
     mesh::storage::RamFallbackFileSystem* ram_primary_fs =
@@ -4672,6 +4674,21 @@ static void serviceWiFiRecoveryConsole() {
 }
 #endif
 
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED) && defined(COMPANION_RADIO_FULL)
+bool mesh::ota::companion_trial_services_ready() {
+  if (!store.trialStorageReady()) return false;
+#if defined(EXTRAFS) && !defined(QSPIFLASH)
+  if (ExtraFS.ioFailed()) return false;
+#endif
+#if defined(BLE_PIN_CODE)
+  if (the_mesh.isBluetoothEnabledPreference() && !mesh::wireless::control().blocked(mesh::wireless::Bluetooth)) {
+    return bluetooth_interface.readyForTrialConfirmation(!interface_manager.isBluetoothInhibited());
+  }
+#endif
+  return true;
+}
+#endif
+
 void loop() {
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW \
@@ -4770,7 +4787,7 @@ void loop() {
     static uint32_t last_fault_record_attempt = 0;
     if (static_cast<uint32_t>(millis() - last_fault_record_attempt) >= 5000) {
       last_fault_record_attempt = millis();
-      if (ExtraFS.requestBootScan()) {
+      if (!mesh::ota::ota_nrf52_trial_pending() && ExtraFS.requestBootScan()) {
         MESH_DEBUG_PRINTLN("ExtraFS: physical write failed; rebooting for isolated page scan");
         board.reboot();
       }
