@@ -69,7 +69,7 @@ def _seed_core(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     staging = Path(tempfile.mkdtemp(prefix=".core-seed-", dir=destination.parent))
     try:
-        for name in ("packages", "platforms", ".cache"):
+        for name in ("packages", "platforms"):
             original = source / name
             if original.is_symlink():
                 raise ValueError("PlatformIO seed directory is a symlink")
@@ -151,6 +151,9 @@ def _prepare_workers(root: Path, version: str, source: str, workers: int,
         raise ValueError("worker compiler job count must be positive")
     pool = _pool(root, version, source, workers)
     seed = Path(environment.get("PLATFORMIO_CORE_DIR", str(Path.home() / ".platformio"))).resolve()
+    # Package installs stay private because build scripts patch them in place.
+    # Reuse PlatformIO's download cache across workers, release commits and serial builds.
+    cache = Path(environment.get("PLATFORMIO_CACHE_DIR", str(seed / ".cache"))).resolve()
     real_pio = shutil.which("pio", path=environment.get("PATH"))
     if not real_pio:
         raise ValueError("PlatformIO executable was not found")
@@ -186,7 +189,7 @@ def _prepare_workers(root: Path, version: str, source: str, workers: int,
         selected.update({"PLATFORMIO_CORE_DIR": str(core), "PLATFORMIO_BUILD_DIR": str(build),
                          "PLATFORMIO_PACKAGES_DIR": str(core / "packages"),
                          "PLATFORMIO_PLATFORMS_DIR": str(core / "platforms"),
-                         "PLATFORMIO_CACHE_DIR": str(core / ".cache"),
+                         "PLATFORMIO_CACHE_DIR": str(cache),
                          "PLATFORMIO_GLOBALLIB_DIR": str(core / "lib"),
                          "PLATFORMIO_WORKSPACE_DIR": str(checkout / ".pio"),
                          "PLATFORMIO_LIBDEPS_DIR": str(libdeps), "OUTPUT_DIR": str(output),

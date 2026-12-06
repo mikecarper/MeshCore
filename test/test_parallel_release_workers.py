@@ -58,6 +58,8 @@ class ParallelReleaseTests(unittest.TestCase):
             self.assertNotEqual(specs[0][name], specs[1][name])
         for name in ("PLATFORMIO_CORE_DIR", "PLATFORMIO_BUILD_DIR", "PLATFORMIO_LIBDEPS_DIR", "OUTPUT_DIR"):
             self.assertNotEqual(specs[0]["environment"][name], specs[1]["environment"][name])
+        for spec in specs:
+            self.assertEqual(spec["environment"]["PLATFORMIO_CACHE_DIR"], str(self.root / "seed" / ".cache"))
         self.assertEqual(seed.call_count, 2)
         self.assertNotIn("MESHCORE_RELEASE_SHARD_INDEX", specs[0]["environment"])
         wrapper = Path(specs[0]["environment"]["PATH"].split(":")[0]) / "pio"
@@ -80,12 +82,14 @@ class ParallelReleaseTests(unittest.TestCase):
     def test_seeded_packages_can_be_modified_without_modifying_originals(self):
         source = self.root / "source"
         (source / "packages/framework").mkdir(parents=True)
+        (source / ".cache/downloads").mkdir(parents=True)
         original = source / "packages/framework/package.json"
         original.write_text("original")
         destination = self.root / "core"
         with mock.patch.object(workers, "_active_platformio", return_value=False):
             workers._seed_core(source, destination)
         copy = destination / "packages/framework/package.json"
+        self.assertFalse((destination / ".cache").exists())
         self.assertNotEqual(copy.stat().st_ino, original.stat().st_ino)
         copy.write_text("worker change")
         self.assertEqual(original.read_text(), "original")

@@ -1,6 +1,7 @@
 """Compile actual LR chip commands/FSM and PRAM admission against fake hardware."""
 from pathlib import Path
-import os,re,subprocess,tempfile,unittest
+import os,subprocess,tempfile,unittest
+from radiolib_test_dependency import pinned_source
 ROOT=Path(__file__).resolve().parents[1]
 
 STATUS_TRANSPORT = r'''
@@ -116,17 +117,8 @@ def method(source,name):
 
 class Tests(unittest.TestCase):
  def test_LR11xx_and_LR2021_status_use_real_pinned_Module_transport(self):
-  pin=re.search(r'jgromes/RadioLib.git#([0-9a-f]{40})',(ROOT/'platformio.ini').read_text()).group(1)
-  candidates=sorted((ROOT/'.pio/libdeps').glob('*/RadioLib'))
-  if os.environ.get('MESH_TEST_RADIOLIB_DIR'):candidates.insert(0,Path(os.environ['MESH_TEST_RADIOLIB_DIR']))
-  lib=None
-  for candidate in candidates:
-   found=subprocess.run(['git','-C',str(candidate),'rev-parse','HEAD'],capture_output=True,text=True)
-   if found.returncode==0 and found.stdout.strip()==pin:lib=candidate/'src';break
+  lib=pinned_source()
   if lib is None:self.skipTest('Install the pinned RadioLib dependency to verify its real SPI transport')
-  unchanged=subprocess.run(['git','-C',str(lib.parent),'diff','--quiet','HEAD','--',
-                           'src/Module.cpp','src/Hal.cpp','src/modules/LR11x0/LR_common.cpp'],capture_output=True)
-  self.assertEqual(unchanged.returncode,0,'Pinned transport source was modified')
   common=(lib/'modules/LR11x0/LR_common.cpp').read_text()
   raw=method(common,'int16_t LRxxxx::getStatus(').replace('LRxxxx::','')
   parser=method(common,'int16_t LRxxxx::SPIparseStatus(').replace('LRxxxx::','')

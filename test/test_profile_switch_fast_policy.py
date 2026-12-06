@@ -26,7 +26,7 @@ class ProfileFastPolicyTest(unittest.TestCase):
             return re.sub(r"\$\{([^}]+)\}", lambda match:
                           resolve(*match[1].split(".", 1), depth + 1), text)
 
-        pattern = r"https://github\.com/jgromes/RadioLib\.git#[0-9a-f]{40}"
+        pattern = r"https://github\.com/jgromes/RadioLib/archive/[0-9a-f]{40}\.tar\.gz"
         production = re.findall(pattern, resolve("arduino_base", "lib_deps"))
         self.assertEqual(len(production), 1)
         environments = [section for section in config.sections()

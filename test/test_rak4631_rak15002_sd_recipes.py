@@ -151,7 +151,7 @@ class Rak4631Rak15002SdRecipeTests(unittest.TestCase):
     def test_root_storage_helpers_pin_the_exact_optional_store(self):
         store = self.root["nrf52_rak15002_sd_store"]
         self.assert_store_defines(store["build_flags"])
-        self.assertIn("SdFat-beta.git#a249cfa121e25a96ee14d8813abf01755f1f6a25",
+        self.assertIn("SdFat-beta/archive/a249cfa121e25a96ee14d8813abf01755f1f6a25.tar.gz",
                       store["lib_deps"])
 
         unified = self.root["nrf52_rak4631_unified_ota"]
@@ -258,7 +258,7 @@ done
                 if line.startswith('SD_RECIPE\t')]
         self.assertEqual(len(rows), 8, output)
         pin = recipes.value('nrf52_rak15002_sd_store', 'lib_deps').strip()
-        self.assertIn('SdFat-beta.git#a249cfa121e25a96ee14d8813abf01755f1f6a25', pin)
+        self.assertIn('SdFat-beta/archive/a249cfa121e25a96ee14d8813abf01755f1f6a25.tar.gz', pin)
         for target in RECEIVERS[1:]:
             pair = [row for row in rows if row[0] == target]
             self.assertEqual([row[1] for row in pair], ['full', 'reduced'])
