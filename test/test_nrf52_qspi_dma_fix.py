@@ -17,8 +17,7 @@ FIXTURE = ROOT / 'test/fixtures/customlfs_qspi_dma'
 RAW = (FIXTURE / 'CustomLFS_QSPIFlash.cpp').read_text(encoding='ascii')
 
 
-def configure_method(source):
-    marker = 'void CustomLFS_QSPIFlash::_configure_lfs()'
+def configure_method(source, marker='void CustomLFS_QSPIFlash::_configure_lfs()'):
     start = source.index(marker)
     opening = source.index('{', start)
     depth = 1
@@ -90,6 +89,65 @@ int main() {
 
 
 class QspiDmaFixTest(unittest.TestCase):
+    def test_x1_littlefs_direct_io_accepts_flash_sources_and_misaligned_buffers(self):
+        compiler = shutil.which('g++') or shutil.which('clang++')
+        if not compiler:
+            self.skipTest('Host C++ compiler required')
+        patched = fix.patched_x1_source(RAW)
+        methods = '\n'.join(configure_method(patched, 'int CustomLFS_QSPIFlash::_qspi_' + name + '(')
+                            for name in ('prog', 'read'))
+        code = r'''
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+using lfs_block_t = uint32_t;
+using lfs_off_t = uint32_t;
+using lfs_size_t = uint32_t;
+constexpr int LFS_ERR_IO = -5;
+constexpr int HEX = 16;
+struct { template<class T> void print(T) {} template<class T> void println(T, int) {} } Serial;
+struct lfs_config { void *context; uint32_t block_size; };
+alignas(uint32_t) static const uint8_t flash[768] = {12, 14, 16};
+static bool nrfx_is_in_ram(const void* p) {
+  uintptr_t addr = reinterpret_cast<uintptr_t>(p), start = reinterpret_cast<uintptr_t>(flash);
+  return addr < start || addr >= start + sizeof(flash);
+}
+static bool nrfx_is_word_aligned(const void* p) { return !(reinterpret_cast<uintptr_t>(p) & 3); }
+struct CustomLFS_QSPIFlash {
+  uint8_t media[4096]{}; unsigned calls = 0, failOn = 0;
+  bool qspiWrite(uint32_t addr, const void* p, uint32_t size) {
+    if (!nrfx_is_in_ram(p) || !nrfx_is_word_aligned(p) || ++calls == failOn) return false;
+    assert(addr + size <= sizeof(media)); memcpy(media + addr, p, size); return true;
+  }
+  bool qspiRead(uint32_t addr, void* p, uint32_t size) {
+    if (!nrfx_is_in_ram(p) || !nrfx_is_word_aligned(p) || ++calls == failOn) return false;
+    assert(addr + size <= sizeof(media)); memcpy(p, media + addr, size); return true;
+  }
+  static int _qspi_prog(const lfs_config*, uint32_t, uint32_t, const void*, uint32_t);
+  static int _qspi_read(const lfs_config*, uint32_t, uint32_t, void*, uint32_t);
+};
+@METHODS@
+int main() {
+  CustomLFS_QSPIFlash fs; lfs_config cfg{&fs, 4096};
+  alignas(uint32_t) uint8_t data[768], out[769];
+  for (size_t i=0; i<sizeof(data); ++i) data[i] = uint8_t(i);
+  assert(fs._qspi_prog(&cfg, 0, 256, flash, sizeof(flash)) == 0 && fs.calls == 3);
+  assert(!memcmp(fs.media + 256, flash, sizeof(flash)));
+  assert(fs._qspi_prog(&cfg, 0, 0, data, 768) == 0 && fs.calls == 4);
+  assert(fs._qspi_prog(&cfg, 0, 4, data + 1, 512) == 0 && fs.calls == 6);
+  assert(fs._qspi_read(&cfg, 0, 4, out + 1, 512) == 0 && fs.calls == 8);
+  assert(!memcmp(out + 1, data + 1, 512));
+  assert(fs._qspi_read(&cfg, 0, 0, out, 768) == 0 && fs.calls == 9);
+  fs.failOn = fs.calls + 2;
+  assert(fs._qspi_prog(&cfg, 0, 0, flash, 768) == LFS_ERR_IO && fs.calls == 11);
+  assert(fs._qspi_read(&cfg, 0, 0, const_cast<uint8_t*>(flash), 256) == LFS_ERR_IO && fs.calls == 11);
+}'''.replace('@METHODS@', methods)
+        with tempfile.TemporaryDirectory(prefix='x1-direct-io-') as temp:
+            cpp, exe = Path(temp) / 'trial.cpp', Path(temp) / 'trial'
+            cpp.write_text(code, encoding='ascii')
+            subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror', str(cpp), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_x1_only_formats_a_fully_read_erased_chip_after_mount_failure(self):
         compiler = shutil.which('c++') or shutil.which('g++')
         if not compiler: self.skipTest('Host C++ compiler required')

@@ -185,6 +185,42 @@ def patched_x1_source(source):
     source = patched_source(source)
     if source.count(MUZI_MOUNT_BLOCK) != 1:
         raise RuntimeError('X1 QSPI: changed mount policy')
+    # LittleFS bypasses its aligned caches for whole program/read units. Slot
+    # reservation uses flash-resident padding; compressed records and incoming
+    # Companion frames may begin at an odd address. EasyDMA requires aligned RAM.
+    for call, fallback in (
+        ('fs->qspiWrite(addr, buffer, size)', '''
+  if (!nrfx_is_in_ram(buffer) || !nrfx_is_word_aligned(buffer)) {
+    alignas(uint32_t) uint8_t chunk[256];
+    const uint8_t* bytes = static_cast<const uint8_t*>(buffer);
+    for (uint32_t pos = 0; pos < size;) {
+      uint32_t count = size - pos < sizeof(chunk) ? size - pos : sizeof(chunk);
+      memcpy(chunk, bytes + pos, count);
+      if (!fs->qspiWrite(addr + pos, chunk, count)) return LFS_ERR_IO;
+      pos += count;
+    }
+    return 0;
+  }
+'''),
+        ('fs->qspiRead(addr, buffer, size)', '''
+  if (!nrfx_is_in_ram(buffer)) return LFS_ERR_IO;
+  if (!nrfx_is_word_aligned(buffer)) {
+    alignas(uint32_t) uint8_t chunk[256];
+    uint8_t* bytes = static_cast<uint8_t*>(buffer);
+    for (uint32_t pos = 0; pos < size;) {
+      uint32_t count = size - pos < sizeof(chunk) ? size - pos : sizeof(chunk);
+      if (!fs->qspiRead(addr + pos, chunk, count)) return LFS_ERR_IO;
+      memcpy(bytes + pos, chunk, count);
+      pos += count;
+    }
+    return 0;
+  }
+'''),
+    ):
+        direct = f'  bool result = {call};'
+        if source.count(direct) != 1:
+            raise RuntimeError('X1 QSPI: changed LittleFS direct-transfer callback')
+        source = source.replace(direct, fallback + direct)
     # detectChip() can run twice. An unknown ID must not reuse the descriptor
     # left by the first successful probe.
     source = source.replace('  return true;  // Continue with defaults',
