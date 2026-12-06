@@ -17,7 +17,7 @@ bool ota_transport_inflate(void* context, const uint8_t* src, uint16_t src_len,
 // Compact fixed-Huffman raw RFC1951 encoder; independent blocks of at most
 // 2048 bytes, with disjoint input/output. Returns false/zero length on invalid
 // arguments, OOM, output overflow, or no size saving, selecting raw OTA DATA.
-// 512 uint16_t hash offsets (1024 bytes) are allocated only during the call.
+// The hash allocation lasts one call (1 KiB by default, 2 KiB on tracker slot builds).
 // No shared state: repeated/reordered/concurrent blocks encode identically.
 bool ota_transport_deflate(void* context, const uint8_t* src, uint16_t src_len,
                            uint8_t* dst, uint16_t dst_cap, uint16_t* dst_len);

@@ -16,10 +16,17 @@
 // unit. Without qualification the default stays off, including Companions,
 // receiver-only targets, unknown roles and custom recipes missing the hook.
 
-// Independent 2 KiB blocks need only 16-bit input offsets. 512 entries use
-// 1024 bytes, allocated for one encode call and released before radio TX.
+// Tracker slots index skipped matches in each 2 KiB block. The table
+// is allocated per call, with one uint16_t per bucket.
+#if defined(MOTA_T1000_MANUAL_SLOTS) || defined(MOTA_X1_LFS_SLOTS)
+#define MOTA_SLOT_INDEX_MATCHES 1
+#endif
 #ifndef MESHCORE_OTA_DEFLATE_HASH_BITS
+#ifdef MOTA_SLOT_INDEX_MATCHES
+#define MESHCORE_OTA_DEFLATE_HASH_BITS 10
+#else
 #define MESHCORE_OTA_DEFLATE_HASH_BITS 9
+#endif
 #endif
 #if MESHCORE_OTA_DEFLATE_HASH_BITS < 7 || MESHCORE_OTA_DEFLATE_HASH_BITS > 10
 #error "Device DEFLATE hash must have 128..1024 entries"

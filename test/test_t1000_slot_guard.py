@@ -42,7 +42,7 @@ inline Watchdog wdt;
             if not cc:
                 self.skipTest("requires a native C compiler")
             codec = tmp / "codec.o"
-            subprocess.run([cc, "-std=c99", "-O2", "-DOTA_TRANSPORT_DEFLATE_TEST", "-c", str(ota / "OtaTinf.c"),
+            subprocess.run([cc, "-std=c99", "-O2", "-DOTA_TRANSPORT_DEFLATE_TEST", "-DMOTA_T1000_MANUAL_SLOTS=1", "-c", str(ota / "OtaTinf.c"),
                             "-o", str(codec)], check=True)
             exe = tmp / "tracker-media"
             subprocess.run([compiler, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",

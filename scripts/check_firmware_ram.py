@@ -497,13 +497,19 @@ def requirements(platform, defines, target):
                       and (platform == "ESP32_PLATFORM" or
                            (platform == "NRF52_PLATFORM" and any(name in defines for name in
                             ("OTA_QSPI_STORE", "OTA_SD_STORE", "OTA_RAK_AUTO_STORE")))))
-    if device_deflate:
-        hash_bits = integer(defines, "MESHCORE_OTA_DEFLATE_HASH_BITS", 9)
+    tracker_slots = platform == "NRF52_PLATFORM" and "ENABLE_OTA" in defines and any(
+        flag in defines for flag in ("MOTA_T1000_MANUAL_SLOTS", "MOTA_X1_LFS_SLOTS"))
+    if device_deflate or tracker_slots:
+        hash_bits = integer(defines, "MESHCORE_OTA_DEFLATE_HASH_BITS", 10 if tracker_slots else 9)
         if not 7 <= hash_bits <= 10:
             raise ValueError("device DEFLATE hash must have 128..1024 entries")
         # The encoder uses input offsets, not pointers: sizeof(uint16_t) per
         # bucket on every platform. This allocation is freed before radio TX.
         parts["ota_encoder_workspace"] = (1 << hash_bits) * 2 + 16
+        if tracker_slots:
+            # Encoding also owns a 2 KiB output block. Readback instead owns
+            # a 4 KiB buffer after the hash table and output block are freed.
+            parts["ota_slot_buffer"] = max(2048 + 16, 4096 + 16 - parts["ota_encoder_workspace"])
     if ("ENABLE_OTA" in defines and platform == "NRF52_PLATFORM"
             and "OTA_SEEDER_ONLY" not in defines and any(name in defines for name in (
                 "OTA_QSPI_STORE", "OTA_SD_STORE", "OTA_RAK_AUTO_STORE", "OTA_TOWER_AUTO_STORE"))):

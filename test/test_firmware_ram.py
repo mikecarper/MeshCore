@@ -488,6 +488,17 @@ int main() {
                 if self_source:
                     self.assertEqual(components["ota_self_source_scratch"], 4096 + 32)
 
+    def test_tracker_slot_compression_workspace(self):
+        for board in ("MOTA_T1000_MANUAL_SLOTS", "MOTA_X1_LFS_SLOTS"):
+            for bits in (None, 9, 10):
+                flags = {"ENABLE_OTA": 1, "OTA_SEEDER_ONLY": 1, board: 1}
+                if bits is not None:
+                    flags["MESHCORE_OTA_DEFLATE_HASH_BITS"] = bits
+                parts = ram.requirements("NRF52_PLATFORM", flags, "tracker_companion_full")["components"]
+                table = (1 << (bits or 10)) * 2 + 16
+                self.assertEqual(parts["ota_encoder_workspace"], table)
+                self.assertEqual(parts["ota_slot_buffer"] + table, max(4096 + 16, table + 2048 + 16))
+
     def test_device_encoder_hash_override_is_budgeted_and_bounded(self):
         for bits in (7, 8, 9, 10):
             with self.subTest(bits=bits):

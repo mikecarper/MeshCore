@@ -22,7 +22,7 @@ class X1BootFilesTest(unittest.TestCase):
                 subprocess.run(["cc", "-std=c99", "-O1", "-DLFS_NO_ASSERT", "-I", str(lfs),
                                 "-c", str(lfs / (name + ".c")), "-o", str(tmp / (name + ".o"))], check=True)
             for source in (OTA / "tinydeflate/deflate.c", OTA / "tinf/tinflate.c"):
-                subprocess.run(["cc", "-std=c99", "-O1", "-DMESHCORE_TINF_IMPLEMENTATION=1", "-c", str(source),
+                subprocess.run(["cc", "-std=c99", "-O1", "-DMESHCORE_TINF_IMPLEMENTATION=1", "-DMOTA_X1_LFS_SLOTS=1", "-c", str(source),
                                 "-o", str(tmp / (source.stem + ".o"))], check=True)
             exe = tmp / "x1-slots"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",

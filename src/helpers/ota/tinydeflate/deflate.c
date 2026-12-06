@@ -341,7 +341,11 @@ static void deflate_finish_block(struct meshcore_deflate *out)
 #define DEFLATE_HASH_SIZE (1u << MESHCORE_OTA_DEFLATE_HASH_BITS)
 static unsigned deflate_hash(const uint8_t *p) {
     const uint32_t v = ((uint32_t)p[0] << 16) | ((uint32_t)p[1] << 8) | p[2];
+#ifdef MOTA_SLOT_INDEX_MATCHES
+    return (v * UINT32_C(0x1e35a7bd)) >> (32 - MESHCORE_OTA_DEFLATE_HASH_BITS);
+#else
     return ((v >> (24 - MESHCORE_OTA_DEFLATE_HASH_BITS)) - v) & (DEFLATE_HASH_SIZE - 1u);
+#endif
 }
 
 uint16_t meshcore_deflate_raw(const uint8_t *src, uint16_t src_len,
@@ -371,6 +375,13 @@ uint16_t meshcore_deflate_raw(const uint8_t *src, uint16_t src_len,
             while (src < top && len < 258 && *src == *match) {
                 ++src; ++match; ++len;
             }
+#ifdef MOTA_SLOT_INDEX_MATCHES
+            // Keep three-byte sequences inside the match available to later
+            // matches. The final two input bytes cannot start a sequence.
+            for (const uint8_t *p = base + offset + 1u; p < src && p < top; ++p) {
+                out.hash_table[deflate_hash(p)] = (uint16_t)((p - base) + 1u);
+            }
+#endif
             deflate_match(&out, (int)distance, len);
         } else {
             deflate_literal(&out, *src++);
