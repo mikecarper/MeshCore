@@ -1,6 +1,6 @@
 ## What KeyMind Cascade adds to MeshCore
 
-**Current stable release: [1.19.0.1 USA Cascade](https://mikecarper.github.io/MeshCore/releases/1.19.0.1/).**
+**Current stable release: [1.19.0.1 USA Cascade](https://github.com/mikecarper/MeshCore/releases/tag/v1.19.0.1-halo-keymind-cascade-dev-d63a64a0).**
 
 Features vary by board and firmware role.
 
