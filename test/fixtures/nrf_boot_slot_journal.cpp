@@ -238,6 +238,15 @@ int main() {
   allow_phase = true;
   assert(confirm() && phase == MOTA_SLOT_PROMOTED && ota_dual_boot_available());
   assert(ota_read_boot_slots(read) && matches_trial(read[1],read[0],ready));
+  // The phase word reached flash, but the caller missed completion. Rechecking
+  // the durable catalog must finish the same trial without another flash write.
+  allow_phase = false;
+  assert(confirm() && phase == MOTA_SLOT_PROMOTED);
+  const auto promoted = InternalFS.files;
+  InternalFS.files = clean;
+  assert(!confirm());  // An unpromoted catalog must not satisfy that retry.
+  InternalFS.files = promoted;
+  allow_phase = true;
   phase = MOTA_ROLLBACK_DONE; // reset after health confirmation but before terminal bit
   assert(!mota_rollback_watchdog_wait(phase) && confirm() && phase == MOTA_SLOT_PROMOTED);
   assert(ota_read_boot_slots(read) && matches_trial(read[1],read[0],ready));

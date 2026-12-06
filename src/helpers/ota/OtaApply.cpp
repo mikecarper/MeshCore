@@ -1291,6 +1291,9 @@ static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& r,
   if (page != dual_boot_page() || !ota_read_boot_slots(slots)) return false;
   const bool original_order = matches_trial(slots[0], slots[1], r);
   const bool swapped = matches_trial(slots[1], slots[0], r);
+  // The final flash write can commit even when its completion wasn't observed.
+  // Recognize that promotion on the next loop so slots are usable immediately.
+  if (r.phase == MOTA_SLOT_PROMOTED) return swapped;
   if (r.phase == MOTA_ROLLBACK_FAILED) {
     // A reset between catalog rename and health confirmation restores A using
     // the bootloader's pinned source. Put A's label back too. Other terminal
