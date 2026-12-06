@@ -27,6 +27,14 @@
   #include "OtaFlashLayout_nrf52.h"
   #include "OtaBlInfo.h"            // read the bootloader capability marker before arming an apply
   #include "OtaRollback.h"
+  #include "OtaDualBoot.h"
+  #ifdef MOTA_BOOT_SLOTS_SUPPORTED
+    #include <InternalFileSystem.h>
+    #include "../IdentityStore.h"
+    #include "../AtomicFileWriter.h"
+    #include "../FilePresence.h"
+    #include "../PersistentStoreFormat.h"
+  #endif
   #include "OtaRollbackRecord.h"
   #include "OtaRawBootStage.h"
   #if defined(MESHCORE_RAW_BOOT_STAGE_ENABLED)
@@ -546,8 +554,19 @@ static bool ota_nrf52_clear_reset_reasons() {
   return NRF_POWER->RESETREAS == 0u;
 }
 
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+static bool dual_boot_armed;
+#endif
+
 void ota_reboot_to_apply() {                   // public: set the apply magic + reset (does not return)
   if (meshRegulatorCleanReset) meshRegulatorCleanReset();
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  if (dual_boot_armed) {
+    ota_nrf52_set_reset_handoff(0u, 0u);
+    NVIC_SystemReset();
+    return;
+  }
+#endif
   uint8_t stage_handoff = GPREGRET2_OTA_STAGE_LEGACY;
 #if defined(OTA_RAK_AUTO_STORE) || defined(OTA_TOWER_AUTO_STORE)
   if (g_nrf52_apply_store) {
@@ -980,13 +999,212 @@ void ota_nrf52_confirm_trial() {
   if (mesh_flash_nrf5x_program_word(phase_addr, MOTA_ROLLBACK_DONE)) page = 0;
 }
 
-static bool bootloader_supports_rollback() {
+static bool bootloader_has_marker(const char* marker) {
   for (uint32_t addr = MOTA_NRF52_BL_START; addr + 8u <= MOTA_NRF52_BL_END; addr += 4u) {
-    if (memcmp(reinterpret_cast<const void*>(addr), MOTA_ROLLBACK_CAPABILITY, 8u) == 0)
+    if (memcmp(reinterpret_cast<const void*>(addr), marker, 8u) == 0)
       return true;
   }
   return false;
 }
+
+static bool bootloader_supports_rollback() {
+  return bootloader_has_marker(MOTA_ROLLBACK_CAPABILITY);
+}
+
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+// The primary internal filesystem holds this catalog across application swaps.
+// The bootloader reads only the single, sealed switch request below.
+struct BootSlotCatalog {
+  uint32_t magic;
+  uint32_t base;
+  uint32_t ceiling;
+  OtaBootSlot slots[2];
+  uint32_t crc;
+};
+static constexpr uint32_t SLOT_CATALOG_MAGIC = 0x3153424Du;  // MBS1
+static constexpr char SLOT_PATH[] = "/boot_slots";
+template <typename T>
+static uint32_t slot_record_crc(const T& c) {
+  return mesh::storage::updateCRC32(UINT32_MAX, reinterpret_cast<const uint8_t*>(&c), offsetof(T, crc));
+}
+
+static bool slot_fs_ready() {
+  // The base mount reports errors. InternalFileSystem::begin formats on a
+  // mount failure, which must never happen as a side effect of status/backup.
+  return static_cast<Adafruit_LittleFS&>(InternalFS).begin();
+}
+
+enum class CatalogRead { Ok, Unavailable, DifferentLayout };
+
+static CatalogRead read_slot_catalog(OtaBootSlot slots[2]) {
+  bool present;
+  if (!slots || !slot_fs_ready() || !mesh::filePresence(&InternalFS, SLOT_PATH, present))
+    return CatalogRead::Unavailable;
+  if (!present) {
+    memset(slots, 0, 2 * sizeof(OtaBootSlot));
+    return CatalogRead::Ok;
+  }
+  BootSlotCatalog c;
+  File f(InternalFS);
+  if (!f.open(SLOT_PATH, FILE_O_READ) || f.size() != sizeof(c) ||
+      f.read(reinterpret_cast<uint8_t*>(&c), sizeof(c)) != sizeof(c) ||
+      c.magic != SLOT_CATALOG_MAGIC || c.crc != slot_record_crc(c))
+    return CatalogRead::Unavailable;
+  if (c.base != mota_nrf52_app_base() || c.ceiling != mota_nrf52_layout_stage_ceiling())
+    return CatalogRead::DifferentLayout;
+  memcpy(slots, c.slots, sizeof(c.slots));
+  return CatalogRead::Ok;
+}
+
+bool ota_read_boot_slots(OtaBootSlot slots[2]) {
+  return read_slot_catalog(slots) == CatalogRead::Ok;
+}
+
+bool ota_dual_boot_catalog_incompatible() {
+  OtaBootSlot slots[2];
+  return read_slot_catalog(slots) == CatalogRead::DifferentLayout;
+}
+
+static uint32_t dual_boot_page() {
+  return mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE;
+}
+
+// This InternalFS intent is committed before touching the shared rollback
+// page. It records both sides of the erase/program transition. The bootloader
+// still sees only its normal sealed record with magic programmed last.
+struct SlotJournalIntent {
+  uint32_t base;
+  uint32_t page;
+  mota_rollback_record_t before;
+  mota_rollback_record_t after;
+  uint32_t crc;
+};
+static constexpr char SLOT_INTENT_PATH[] = "/boot_slot_txn";
+
+static bool slot_journal_tail_erased(uint32_t page) {
+  const auto* data = reinterpret_cast<const uint32_t*>(page);
+  for (size_t i = sizeof(mota_rollback_record_t) / 4; i < MOTA_NRF52_FLASH_PAGE / 4; ++i)
+    if (data[i] != UINT32_MAX) return false;
+  return true;
+}
+
+static bool slot_partial_write(const mota_rollback_record_t& observed, const mota_rollback_record_t& expected) {
+  const auto* seen = reinterpret_cast<const uint8_t*>(&observed);
+  const auto* base = reinterpret_cast<const uint8_t*>(&expected);
+  for (size_t i = 0; i < sizeof(observed); ++i)
+    if ((seen[i] & base[i]) != base[i]) return false;
+  return true;
+}
+
+static bool dual_boot_journal_available(uint32_t page) {
+  const uint32_t base = mota_nrf52_app_base();
+  if ((page != MOTA_ROLLBACK_EXPANDED_PAGE && page != MOTA_ROLLBACK_LEGACY_PAGE) ||
+      !slot_journal_tail_erased(page)) return false;
+  const auto r = read_rollback_page(page);
+  if (mota_rollback_valid(&r, base, page))
+    return r.phase == MOTA_ROLLBACK_DONE || r.phase == MOTA_ROLLBACK_FAILED;
+  mota_rollback_record_t erased;
+  memset(&erased, 0xFF, sizeof(erased));
+  if (memcmp(&r, &erased, sizeof(r)) == 0) return true;
+  SlotJournalIntent intent;
+  File f(InternalFS);
+  return slot_fs_ready() && f.open(SLOT_INTENT_PATH, FILE_O_READ) && f.size() == sizeof(intent) &&
+      f.read(reinterpret_cast<uint8_t*>(&intent), sizeof(intent)) == sizeof(intent) &&
+      intent.crc == slot_record_crc(intent) && intent.page == page && intent.base == base &&
+      mota_rollback_valid(&intent.after, base, page) && intent.after.phase == MOTA_SLOT_ARMED &&
+      (slot_partial_write(r, intent.before) || slot_partial_write(r, intent.after));
+}
+
+static bool dual_boot_headroom(bool fresh) {
+  SelfFwInfo self;
+  const uint32_t base = mota_nrf52_app_base(), ceiling = mota_nrf52_layout_stage_ceiling();
+  if (!mota_nrf52_layout_valid(base, ceiling)) return false;
+  return (fresh ? ota_self_firmware(self) : ota_self_firmware_for_display(self)) && self.valid &&
+      ota_bootloader_live_bank_preserves_scratch(base, self.image_len, dual_boot_page());
+}
+
+bool ota_dual_boot_available() {
+  OtaBootSlot slots[2];
+  return bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY) && !ota_nrf52_trial_pending() &&
+         dual_boot_headroom(false) && ota_read_boot_slots(slots) && dual_boot_journal_available(dual_boot_page());
+}
+
+bool ota_dual_boot_live(uint32_t& size, uint8_t hash[32]) {
+  SelfFwInfo self;
+  const uint32_t base = mota_nrf52_app_base();
+  if (!hash || !ota_self_firmware(self) || !self.valid ||
+      base >= dual_boot_page() || self.image_len > dual_boot_page() - base) return false;
+  size = self.image_len;
+  Utils::sha256(hash, 32, reinterpret_cast<const uint8_t*>(base), size);
+  return true;
+}
+
+bool ota_dual_boot_load(char slot, OtaBootSlot& out) {
+  OtaBootSlot slots[2];
+  if ((slot != 'A' && slot != 'B') || !ota_read_boot_slots(slots)) return false;
+  out = slots[slot - 'A'];
+  return true;
+}
+
+bool ota_dual_boot_save(char slot, const OtaBootSlot& value) {
+  BootSlotCatalog c = {};
+  if ((slot != 'A' && slot != 'B') || !value.size || !value.offset || !ota_dual_boot_available() ||
+      !ota_read_boot_slots(c.slots)) return false;
+  c.magic = SLOT_CATALOG_MAGIC;
+  c.base = mota_nrf52_app_base();
+  c.ceiling = mota_nrf52_layout_stage_ceiling();
+  c.slots[slot - 'A'] = value;
+  c.crc = slot_record_crc(c);
+  mesh::AtomicFileWriter writer(&InternalFS, SLOT_PATH);
+  return writer && writer.write(reinterpret_cast<const uint8_t*>(&c), sizeof(c)) == sizeof(c) &&
+         writer.commit();
+}
+
+bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint8_t live_hash[32]) {
+  OtaBootSlot slots[2];
+  if (!live_hash || !ota_dual_boot_available() || !dual_boot_headroom(true) || !ota_read_boot_slots(slots))
+    return false;
+  const bool target_a = memcmp(&slots[0], &target, sizeof(target)) == 0;
+  if (!target_a && memcmp(&slots[1], &target, sizeof(target)) != 0) return false;
+  const auto& current = slots[target_a ? 1 : 0];
+  if (current.size != live_size || memcmp(current.sha256, live_hash, 32) != 0) return false;
+
+  const uint32_t page = dual_boot_page();
+  mota_rollback_record_t record = {};
+  record.magic = MOTA_ROLLBACK_MAGIC;
+  record.media = target.media;
+  record.offset = target.offset;
+  record.previous_size = target.size;
+  record.next_size = live_size;
+  memcpy(record.previous_hash, target.sha256, sizeof(record.previous_hash));
+  memcpy(record.next_hash, live_hash, sizeof(record.next_hash));
+  record.crc32 = mota_rollback_crc(&record);
+  record.phase = MOTA_SLOT_ARMED;
+  if (!mota_rollback_valid(&record, mota_nrf52_app_base(), page)) return false;
+  SlotJournalIntent intent = {mota_nrf52_app_base(), page, read_rollback_page(page), record, 0};
+  intent.crc = slot_record_crc(intent);
+  {
+    mesh::AtomicFileWriter writer(&InternalFS, SLOT_INTENT_PATH);
+    if (!writer || writer.write(reinterpret_cast<const uint8_t*>(&intent), sizeof(intent)) != sizeof(intent) ||
+        !writer.commit()) return false;
+  }
+  // Publish magic last. An interrupted descriptor cannot start a partial switch.
+  const uint32_t magic = record.magic;
+  record.magic = UINT32_MAX;
+  if (flash_nrf5x_write(page, &record, sizeof(record)) != static_cast<int>(sizeof(record)) ||
+      !mesh_flash_nrf5x_flush_checked()) return false;
+  const auto staged = read_rollback_page(page);
+  if (memcmp(&staged, &record, sizeof(staged)) != 0) return false;
+  // A timeout can be reported after the word reached flash. Check the
+  // complete published record before deciding whether the switch is armed.
+  mesh_flash_nrf5x_program_word(page, magic);
+  const auto published = read_rollback_page(page);
+  if (memcmp(&published, &intent.after, sizeof(published))) return false;
+  dual_boot_armed = true;
+  InternalFS.remove(SLOT_INTENT_PATH);
+  return true;
+}
+#endif
 
 template <typename Store>
 static bool prepare_rollback(Store& store, const MotaManifest& manifest, SelfFwInfo& self,

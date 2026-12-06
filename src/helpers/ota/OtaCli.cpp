@@ -4,6 +4,10 @@
 #include "FolderMotaStore.h"   // `ota pull <id> folder` destination (set_mid on the connected folder store)
 #include "OtaVerify.h"
 #include "OtaSelf.h"
+#include "OtaDualBoot.h"
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+#include "OtaFlashLayout_nrf52.h"
+#endif
 #include "OtaByteIO.h"
 #include "OtaTargets.h"   // ota_target_env_name(): human-readable name for a target_id (no string on the wire)
 #if defined(NRF52_PLATFORM)
@@ -108,6 +112,135 @@ static bool parse_hex_exact(const char* text, uint8_t* out, size_t bytes) {
   }
   return mesh::Utils::fromHex(out, bytes, text);
 }
+
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+// Commands run on the device's main loop. Preserve a failed full verification
+// across discovery so that a damaged snapshot can be saved again.
+static uint8_t rejected_boot_slots;
+
+static bool verify_boot_slot(OtaStore& store, const OtaBootSlot slots[2], unsigned index) {
+  const bool ok = store.verifyBootSlot(slots[index]);
+  const uint8_t bit = uint8_t(1u << index);
+  if (ok) rejected_boot_slots &= ~bit;
+  else rejected_boot_slots |= bit;
+  return ok;
+}
+
+static OtaStore* boot_slot_store(OtaContext& c) {
+  if (!ota_dual_boot_available()) return nullptr;
+#if defined(OTA_TOWER_AUTO_STORE)
+  if (c.fetch_store.selectStorage() && c.fetch_store.usesExternalStore()) return &c.fetch_store.sdStore();
+#elif defined(OTA_RAK_AUTO_STORE)
+  if (!c.fetch_store.selectStorage()) return nullptr;
+  if (c.fetch_store.usesQspi()) return &c.fetch_store.externalStore();
+#if defined(OTA_RAK15002_SD_STORE)
+  if (c.fetch_store.usesSd()) return &c.fetch_store.sdStore();
+#endif
+#else
+  auto caps = c.bootloaderAppCaps();
+#if defined(OTA_QSPI_STORE)
+  if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_QSPI)) return &c.fetch_store;
+#elif defined(OTA_SD_STORE)
+  if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_SD)) return &c.fetch_store;
+#endif
+#endif
+  return nullptr;
+}
+
+static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::MainBoard& board) {
+  bool status = !strcmp(a, "slots");
+  bool save = !strncmp(a, "slot save ", 10);
+  const char* arg = status ? nullptr : save ? a + 10 : !strncmp(a, "boot ", 5) ? a + 5 : nullptr;
+  uint8_t expected[4];
+  if (!status && (!arg || (*arg != 'A' && *arg != 'B') ||
+      (save ? arg[1] != 0 : (arg[1] != ' ' || !parse_hex_exact(arg + 2, expected, sizeof(expected)))))) {
+    strcpy(reply, "ERR use ota slots, ota slot save A|B, or ota boot A|B <8-hex hash>");
+    return;
+  }
+
+  const auto state = c.manager.fetchState();
+  if (board.isOTAUpdateRunning() ||
+      (state != OtaManager::IDLE && state != OtaManager::FAILED && state != OtaManager::COMPLETE) ||
+      c.apply_pending || c.bootloader_apply_pending || c.serve_expected || c.folder_active ||
+      c.manager.pendingServeJobs() || c.manager.pendingManifestJobs() || c.fetch_store.staged_size()
+#if defined(OTA_SD_STORE)
+      || c.sdCacheFetching()
+#endif
+      ) {
+    strcpy(reply, "ERR OTA busy or staged");
+    return;
+  }
+  OtaStore* store = boot_slot_store(c);
+  uint32_t size = 0;
+  uint8_t live[32];
+  OtaBootSlot slots[2];
+  if (!store || !ota_dual_boot_live(size, live) || !size ||
+      !ota_dual_boot_load('A', slots[0]) || !ota_dual_boot_load('B', slots[1])) {
+    if (status && ota_dual_boot_catalog_incompatible()) strcpy(reply, "DUALBOOT1 unavailable layout");
+    else strcpy(reply, status ? "DUALBOOT1 unavailable" : "ERR dual boot unavailable");
+    return;
+  }
+  int active = -1;
+  for (int i = 0; i < 2; ++i)
+    if (slots[i].size == size && !memcmp(slots[i].sha256, live, sizeof(live))) active = i;
+  if (status) {
+    char hashes[2][9] = {"-", "-"};
+    bool any = false;
+    for (int i = 0; i < 2; ++i) {
+      if (slots[i].size && !(rejected_boot_slots & (1u << i)) && store->bootSlotPresent(slots[i])) {
+        mesh::Utils::toHex(hashes[i], slots[i].sha256, 4);
+        any = true;
+      } else if (active == i) {
+        active = -1;
+      }
+    }
+    // Existing snapshots can switch even on completely full media.
+    if (!any && store->bootSlotCapacity() < size) { strcpy(reply, "DUALBOOT1 unavailable"); return; }
+    snprintf(reply, 160, "DUALBOOT1 active=%c a=%s b=%s", active < 0 ? '-' : 'A' + active, hashes[0], hashes[1]);
+    return;
+  }
+
+  const int index = *arg - 'A';
+  OtaBootSlot& target = slots[index];
+  if (save) {
+    if (active >= 0 && verify_boot_slot(*store, slots, active)) {
+      if (active == index) strcpy(reply, "OK saved");
+      else snprintf(reply, 160, "ERR running firmware is already saved in %c", 'A' + active);
+      return;
+    }
+    OtaBootSlot saved{};
+    const uint8_t* image = reinterpret_cast<const uint8_t*>(uintptr_t(mota_nrf52_app_base()));
+    if (!store->saveBootSlot(image, size, slots, saved) || saved.size != size ||
+        memcmp(saved.sha256, live, sizeof(live)) || !ota_dual_boot_save(*arg, saved)) {
+      strcpy(reply, "ERR could not save and verify firmware");
+      return;
+    }
+    rejected_boot_slots &= ~uint8_t(1u << index);
+    strcpy(reply, "OK saved");
+    return;
+  }
+  if (!target.size || memcmp(target.sha256, expected, sizeof(expected))) {
+    strcpy(reply, "ERR slot changed or empty");
+    return;
+  }
+  if (active == index) {
+    strcpy(reply, "ERR slot is already running");
+    return;
+  }
+  if (active < 0 || !verify_boot_slot(*store, slots, active)) {
+    strcpy(reply, "ERR save the running firmware to the other slot first");
+    return;
+  }
+  if (!verify_boot_slot(*store, slots, index) || !ota_dual_boot_arm(target, size, live)) {
+    strcpy(reply, "ERR could not verify or select saved firmware");
+    return;
+  }
+  c.apply_at = c.apply_hard = 0;
+  c.bootloader_apply_pending = false;
+  c.apply_pending = true;
+  strcpy(reply, "OK rebooting");
+}
+#endif
 
 static bool staged_manifest(OtaContext& c, MotaManifest& m) {
   uint8_t hdr[8], manifest[MOTA_MFL];
@@ -444,6 +577,14 @@ bool handle_ota_command(const char* command, char* reply, mesh::MainBoard& board
   c.prepareTowerStorage();
 #endif
   const char* rest = a;
+  if (is_cmd(a, "slots|slot|boot", &rest)) {
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+    handle_boot_slots(a, reply, c, board);
+#else
+    strcpy(reply, !strcmp(a, "slots") ? "DUALBOOT1 unavailable" : "ERR dual boot unavailable");
+#endif
+    return true;
+  }
   if (*a == 0 || is_cmd(a, "status|st", &rest)) return handle_status(reply, c);
 #if defined(NRF52_PLATFORM) && defined(OTA_RAK15002_SD_STORE) && !defined(OTA_SEEDER_ONLY)
   // Radio/USB startup and status remain independent of removable storage.

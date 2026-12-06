@@ -141,6 +141,9 @@ jobs:
         run: |
           python3 -B test/test_browser_ota_socket.py -v
           python3 -B test/test_browser_ota_command_policy.py -v
+          python3 -B test/test_dual_boot_cli.py -v
+          python3 -B test/test_nrf_boot_slot_media.py -v
+          python3 -B test/test_nrf_boot_slot_journal.py -v
 
   nrf52-companion-smoke:
     runs-on: ubuntu-26.04

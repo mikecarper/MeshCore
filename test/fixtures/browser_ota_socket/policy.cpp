@@ -22,6 +22,13 @@ static bool remote(const std::string& value, bool guard = true) {
 }
 int main() {
   for (unsigned i = 0; i < 32; ++i) target[i] = i + 1;
+  assert(local("ota slots") && remote("ota slots"));
+  for (const char* text : {"ota slot save A", "ota slot save B", "ota boot A 1234abcd"}) {
+    assert(!remote(text) && !remote(text, false) && !local(text));
+  }
+  for (const char* text : {"ota slot save C", "ota boot B 1234", "ota boot B 12345678 reboot"}) {
+    assert(!local(text) && !remote(text));
+  }
   for (const char* text : {"get radio2.only", "set radio2.only on 0123456789abcdef",
                            "set radio2.only off 0123456789ABCDEF"}) {
     assert(local(text)); assert(remote(text)); assert(!remote(text, false));

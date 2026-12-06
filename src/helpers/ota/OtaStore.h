@@ -1,4 +1,5 @@
 #pragma once
+#include "OtaBootSlot.h"
 
 #include <stdint.h>
 #include <stddef.h>
@@ -16,6 +17,13 @@ namespace ota {
 class OtaStore {
 public:
   virtual ~OtaStore() {}
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED)
+  // Only external media readable by the installed bootloader can hold snapshots.
+  virtual uint32_t bootSlotCapacity() { return 0; }
+  virtual bool bootSlotPresent(const OtaBootSlot&) { return false; }
+  virtual bool saveBootSlot(const uint8_t*, uint32_t, const OtaBootSlot[2], OtaBootSlot&) { return false; }
+  virtual bool verifyBootSlot(const OtaBootSlot&) { return false; }
+#endif
   // Prepare staging for a container of `total_size` bytes (erases/clears). false if it won't fit.
   virtual bool begin(uint32_t total_size) = 0;
   virtual bool write(uint32_t offset, const uint8_t* data, uint32_t len) = 0;

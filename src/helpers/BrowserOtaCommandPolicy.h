@@ -49,7 +49,7 @@ inline bool radioTuple(const char* value, bool secondary) {
 
 inline bool readOnly(const char* text) {
   static const char* const allowed[] = {
-    "get public.key", "ota status", "ota self", "ota ram", "ver", "board",
+    "get public.key", "ota status", "ota self", "ota ram", "ota slots", "ver", "board",
     "get bootloader.ver", "get usb.raw.max", "ota bootloader status", "ota config",
     "ota key list", "get tempradio", "get radio", "get radio.rxps", "ota installhash",
     "ota qspi", "ota stats", "ota ls", "get radio2", "get tempradio2", "get radio2.cross", "get radio2.only",

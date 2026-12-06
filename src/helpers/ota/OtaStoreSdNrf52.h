@@ -3,6 +3,7 @@
 #if defined(NRF52_PLATFORM) && defined(OTA_SD_STORE)
 
 #include "OtaStore.h"
+#include "OtaBootSlot.h"
 #include "OtaSdTypesNrf52.h"
 
 namespace mesh {
@@ -28,6 +29,12 @@ public:
   uint32_t capacity() const override;
   uint32_t staged_size() const override { return _total; }
   bool saveRollback(const uint8_t* image, uint32_t size, uint32_t& first);
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  uint32_t bootSlotCapacity() override;
+  bool bootSlotPresent(const OtaBootSlot& slot) override;
+  bool saveBootSlot(const uint8_t* image, uint32_t size, const OtaBootSlot slots[2], OtaBootSlot& saved) override;
+  bool verifyBootSlot(const OtaBootSlot& slot) override;
+#endif
   void clear() override;
   bool discard() override;
   bool set_meta_size(uint32_t meta_bytes) override;
@@ -60,6 +67,9 @@ public:
   const char* last_error() const { return _error; }
 
 private:
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  bool checkBootSlot(const OtaBootSlot& slot, bool check_hash);
+#endif
   friend class OtaCacheSdNrf52;
   static const char* const PATH;
 

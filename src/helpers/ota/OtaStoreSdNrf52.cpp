@@ -18,6 +18,9 @@
 #include "OtaSdSpiBusNrf52.h"
 #include <helpers/nrf52/WatchdogReload.h>
 #include "flash/flash_nrf5x.h"
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+#include "OtaBootSlotHash.h"
+#endif
 
 #ifndef OTA_SD_SCK_MHZ
 #define OTA_SD_SCK_MHZ 8
@@ -495,6 +498,118 @@ bool OtaStoreSdNrf52::saveRollback(const uint8_t* image, uint32_t size, uint32_t
   else _sd->remove(path);
   return ok;
 }
+
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+namespace {
+// Each file is one candidate. Overwriting either logical slot stages into a
+// third, unreferenced file before its descriptor is published in InternalFS.
+const char slot_directory[] = "/meshcore-boot";
+const char* const slot_files[] = {
+  "/meshcore-boot/image0.bin", "/meshcore-boot/image1.bin", "/meshcore-boot/image2.bin"
+};
+
+bool sd_slot_range(OtaSdFile& file, uint32_t card_sectors, uint32_t& first, uint32_t& sectors,
+                   uint32_t allocated_size = 0) {
+  Sector_t start = 0, end = 0;
+  uint64_t bytes = allocated_size ? allocated_size : file.fileSize();
+  if (!bytes || bytes > UINT32_MAX || !file.contiguousRange(&start, &end) ||
+      !start || end < start || end >= card_sectors) return false;
+  first = uint32_t(start);
+  sectors = boot_slot_sector_count(uint32_t(bytes));
+  return sectors <= end - start + 1u;
+}
+
+bool sd_slot_referenced(uint32_t first, uint32_t count, const OtaBootSlot slots[2]) {
+  for (unsigned i = 0; i < 2; ++i)
+    if (slots[i].media == GPREGRET2_OTA_STAGE_SD &&
+        boot_slot_ranges_overlap(first, count, slots[i].offset, boot_slot_sector_count(slots[i].size))) return true;
+  return false;
+}
+} // namespace
+
+uint32_t OtaStoreSdNrf52::bootSlotCapacity() {
+  if (!mount() || !busAccessAllowed() || !_sd->card()) return 0;
+  if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+  const uint32_t free_clusters = _sd->freeClusterCount();
+  if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+  const uint32_t bytes_per_cluster = _sd->bytesPerCluster();
+  if (free_clusters > _sd->clusterCount() || !bytes_per_cluster) return 0;
+  uint64_t available = uint64_t(free_clusters) * bytes_per_cluster;
+  for (const char* path : slot_files) {
+    OtaSdFile file;
+    if (file.open(path, O_RDONLY)) {
+      uint32_t first, sectors;
+      if (sd_slot_range(file, _sd->card()->sectorCount(), first, sectors)) available += file.fileSize();
+    }
+  }
+  const uint32_t app_limit = mota_nrf52_application_ceiling() - mota_nrf52_app_base();
+  const uint64_t each = available / 2u;
+  return each < app_limit ? uint32_t(each) : app_limit;
+}
+
+bool OtaStoreSdNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
+                                   const OtaBootSlot slots[2], OtaBootSlot& saved) {
+  if (!image || !size || !slots || size > bootSlotCapacity()) return false;
+  if (!_sd->exists(slot_directory) && !_sd->mkdir(slot_directory)) return false;
+  const uint32_t card_sectors = _sd->card()->sectorCount();
+  for (const char* path : slot_files) {
+    OtaSdFile file;
+    uint32_t first = 0, count = 0;
+    if (_sd->exists(path)) {
+      if (!file.open(path, O_RDONLY)) continue;
+      if (file.fileSize() && (!sd_slot_range(file, card_sectors, first, count) ||
+                              sd_slot_referenced(first, count, slots))) continue;
+      if (!file.close() || !_sd->remove(path)) continue;
+    }
+    if (!file.open(path, O_RDWR | O_CREAT | O_EXCL)) continue;
+    bool ok = file.preAllocate(size) && sd_slot_range(file, card_sectors, first, count, size) &&
+              !sd_slot_referenced(first, count, slots) &&
+              !boot_slot_ranges_overlap(first, count, _first_sector, _allocated_sectors);
+    for (uint32_t pos = 0; ok && pos < size;) {
+      uint32_t n = size - pos < 4096u ? size - pos : 4096u;
+      ok = file.write(image + pos, n) == n;
+      pos += n;
+      if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+    }
+    if (ok) ok = file.sync() && _sd->card()->syncDevice() && file.seekSet(0);
+    OtaBootSlot next = {GPREGRET2_OTA_STAGE_SD, first, size, {}};
+    if (ok) ok = hash_boot_slot(size, [&](uint32_t, uint8_t* b, uint32_t n) {
+      return file.read(b, n) == int(n);
+    }, image, next.sha256);
+    const bool closed = file.close();
+    if (ok && closed) {
+      saved = next;
+      return true;
+    }
+    _sd->remove(path);
+  }
+  return false;
+}
+
+bool OtaStoreSdNrf52::checkBootSlot(const OtaBootSlot& slot, bool check_hash) {
+  if (!slot.size || !slot.offset || slot.media != GPREGRET2_OTA_STAGE_SD ||
+      slot.size > mota_nrf52_application_ceiling() - mota_nrf52_app_base() ||
+      !mount() || !busAccessAllowed() || !_sd->card()) return false;
+  for (const char* path : slot_files) {
+    OtaSdFile file;
+    uint32_t first, count;
+    if (!file.open(path, O_RDONLY) || file.fileSize() != slot.size ||
+        !sd_slot_range(file, _sd->card()->sectorCount(), first, count) || first != slot.offset) continue;
+    uint8_t vectors[8], digest[32];
+    if (file.read(vectors, sizeof vectors) != int(sizeof vectors) || !boot_slot_vectors(vectors, slot.size))
+      return false;
+    if (!check_hash) return true;
+    return file.seekSet(0) && hash_boot_slot(slot.size, [&](uint32_t, uint8_t* b, uint32_t n) {
+      return file.read(b, n) == int(n);
+    }, nullptr, digest) && !memcmp(slot.sha256, digest, sizeof digest);
+  }
+  return false;
+}
+
+bool OtaStoreSdNrf52::bootSlotPresent(const OtaBootSlot& slot) { return checkBootSlot(slot, false); }
+bool OtaStoreSdNrf52::verifyBootSlot(const OtaBootSlot& slot) { return checkBootSlot(slot, true); }
+
+#endif // MOTA_BOOT_SLOTS_SUPPORTED
 
 bool OtaStoreSdNrf52::locate_file() {
   if (!busAccessAllowed()) return false;

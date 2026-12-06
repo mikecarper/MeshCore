@@ -9,6 +9,11 @@
 #include "hal/nrf_gpio.h"
 #include "hal/nrf_qspi.h"
 #include "nrf.h"
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+#include "OtaBootSlotHash.h"
+#include "OtaApply.h"
+#include "OtaRollbackRecord.h"
+#endif
 
 #include <Arduino.h>
 #if defined(OTA_QSPI_RAK3401_RADIO_BUS_HANDOFF)
@@ -805,10 +810,121 @@ bool OtaStoreQspiNrf52::rawWrite(uint32_t address, const void *data, uint32_t le
   return true;
 }
 
+uint32_t OtaStoreQspiNrf52::stagingLimit() const {
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  OtaBootSlot slots[2] = {};
+  if (!ota_read_boot_slots(slots)) return 0;
+  uint32_t end = _flash_size;
+  for (const OtaBootSlot& slot : slots) {
+    if (!boot_slot_is_nor(slot.media) || !slot.size) continue;
+    if (!slot.offset || slot.offset % PAGE || slot.offset >= _flash_size ||
+        slot.size > _flash_size - slot.offset) return 0;
+    if (slot.offset < end) end = slot.offset;
+  }
+  return end;
+#else
+  return _flash_size;
+#endif
+}
+
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+uint32_t OtaStoreQspiNrf52::qspiBootMedia() const {
+#if defined(OTA_RAK_AUTO_STORE)
+  if (headerW25Detected()) return GPREGRET2_OTA_STAGE_HEADER_W25;
+#if !defined(RAK_3401)
+  if (_jedec_id == 0xC84015UL) {
+    OtaBootloaderIdentity id;
+    if (ota_installed_bootloader_identity(id) && id.crc_ok &&
+        strcmp(id.device_name, "4631_AUTO_DFU") == 0) return GPREGRET2_OTA_STAGE_RAK15001;
+  }
+#endif
+#endif
+  return GPREGRET2_OTA_STAGE_QSPI;
+}
+
+uint32_t OtaStoreQspiNrf52::bootSlotFloor() {
+  // Leave at least one quarter for ordinary mOTA. Its effective capacity
+  // remains the full chip until a descriptor is actually published.
+  uint32_t floor = _flash_size / 4u;
+  if (floor < _total) floor = _total;
+  uint8_t header[8];
+  if (!rawRead(0, header, sizeof header)) return _flash_size;
+  if (!memcmp(header, MOTA_MAGIC, 4)) {
+    uint32_t total = rd_u32le(header + 4);
+    if (total > floor) floor = total;
+  }
+  const uint32_t pages[] = {MOTA_ROLLBACK_LEGACY_PAGE, MOTA_ROLLBACK_EXPANDED_PAGE};
+  for (uint32_t page : pages) {
+    const auto* r = reinterpret_cast<const mota_rollback_record_t*>(page);
+    if (mota_rollback_valid(r, mota_nrf52_app_base(), page) && boot_slot_is_nor(r->media) &&
+        r->phase != MOTA_ROLLBACK_DONE && r->phase != MOTA_ROLLBACK_FAILED) {
+      if (r->offset >= _flash_size || r->previous_size > _flash_size - r->offset) return _flash_size;
+      if (floor < r->offset + r->previous_size) floor = r->offset + r->previous_size;
+    }
+  }
+  return floor;
+}
+
+uint32_t OtaStoreQspiNrf52::bootSlotCapacity() {
+  uint32_t result = 0;
+  if (ensureFlash()) {
+    uint32_t floor = bootSlotFloor();
+    if (floor < _flash_size) result = ((_flash_size - floor) / 2u) & ~(PAGE - 1u);
+  }
+  releaseFlash();
+  const uint32_t app_limit = mota_nrf52_application_ceiling() - mota_nrf52_app_base();
+  return result < app_limit ? result : app_limit;
+}
+
+bool OtaStoreQspiNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
+                                     const OtaBootSlot slots[2], OtaBootSlot& saved) {
+  if (!image || !size || !slots || size > bootSlotCapacity()) return false;
+  OtaBootSlot next = {};
+  bool ok = ensureFlash();
+  if (ok) {
+    next.media = qspiBootMedia();
+    next.offset = boot_slot_nor_allocate(next.media, _flash_size, bootSlotFloor(), slots, size);
+    next.size = size;
+    ok = next.offset != 0;
+  }
+  for (uint32_t pos = 0; ok && pos < size; pos += PAGE) {
+    const uint32_t n = size - pos < PAGE ? size - pos : PAGE;
+    ok = rawErasePage(next.offset + pos) && rawWrite(next.offset + pos, image + pos, n);
+    if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+  }
+  if (ok) ok = hash_boot_slot(size, [&](uint32_t p, uint8_t* b, uint32_t n) {
+    return rawRead(next.offset + p, b, n);
+  }, image, next.sha256);
+  releaseFlash();
+  if (ok) saved = next;
+  return ok;
+}
+
+bool OtaStoreQspiNrf52::bootSlotPresent(const OtaBootSlot& slot) {
+  uint8_t vectors[8];
+  const bool ok = ensureFlash() && slot.media == qspiBootMedia() && slot.size >= sizeof vectors &&
+      slot.offset >= _flash_size / 4u && !(slot.offset % PAGE) && slot.offset < _flash_size &&
+      slot.size <= _flash_size - slot.offset && slot.size <= mota_nrf52_application_ceiling() - mota_nrf52_app_base() &&
+      rawRead(slot.offset, vectors, sizeof vectors) && boot_slot_vectors(vectors, slot.size);
+  releaseFlash();
+  return ok;
+}
+
+bool OtaStoreQspiNrf52::verifyBootSlot(const OtaBootSlot& slot) {
+  uint8_t hash[32];
+  const bool ok = bootSlotPresent(slot) && hash_boot_slot(slot.size, [&](uint32_t p, uint8_t* b, uint32_t n) {
+        return rawRead(slot.offset + p, b, n);
+      }, nullptr, hash) && !memcmp(hash, slot.sha256, sizeof hash);
+  releaseFlash();
+  return ok;
+}
+#endif
+
 bool OtaStoreQspiNrf52::saveRollback(const uint8_t* image, uint32_t size, uint32_t& offset) {
   const uint32_t start = (_total + PAGE - 1u) & ~(PAGE - 1u);
   const uint32_t reserved = (size + PAGE - 1u) & ~(PAGE - 1u);
-  bool ok = _total && ensureFlash() && start <= _flash_size && reserved <= _flash_size - start;
+  const uint32_t limit = _total && ensureFlash() ? stagingLimit() : 0;
+  bool ok = size && reserved >= size && start <= limit && reserved <= limit - start;
   for (uint32_t done = 0; ok && done < size; done += PAGE) {
     const uint32_t count = size - done < PAGE ? size - done : PAGE;
     ok = rawErasePage(start + done) && rawWrite(start + done, image + done, count);
@@ -903,7 +1019,7 @@ uint32_t OtaStoreQspiNrf52::capacity() const {
     strncpy(saved_error, self->_error, sizeof(saved_error));
     saved_error[sizeof(saved_error) - 1] = 0;
   }
-  uint32_t result = self->ensureFlash() ? self->_flash_size : 0;
+  uint32_t result = self->ensureFlash() ? self->stagingLimit() : 0;
   self->releaseFlash();
   if (preserve_failure) {
     strncpy(self->_error, saved_error, sizeof(self->_error));
@@ -941,7 +1057,7 @@ bool OtaStoreQspiNrf52::begin(uint32_t total_size) {
     releaseFlash();
     return false;
   }
-  if (total_size < 13 || total_size > _flash_size) {
+  if (total_size < 13 || total_size > stagingLimit()) {
     fail("QSPI lacks space for update");
     releaseFlash();
     return false;
@@ -1080,7 +1196,7 @@ bool OtaStoreQspiNrf52::reopen() {
     return false;
   }
   uint32_t total = rd_u32le(header + 4);
-  if (total < 13 || total > _flash_size) {
+  if (total < 13 || total > stagingLimit()) {
     releaseFlash();
     return false;
   }

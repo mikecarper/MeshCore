@@ -1,0 +1,137 @@
+#include "OtaDualBoot.h"
+#include "OtaRollbackRecord.h"
+#include "helpers/PersistentStoreFormat.h"
+#include <algorithm>
+#include <cassert>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+struct Adafruit_LittleFS {
+  bool ready = true;
+  bool begin() const { return ready; }
+};
+struct Fs : Adafruit_LittleFS {
+  std::map<std::string, std::vector<uint8_t>> files;
+  bool write_ok = true;
+  bool remove(const char* p) { return files.erase(p) != 0; }
+} InternalFS;
+enum {FILE_O_READ};
+class File {
+  const std::vector<uint8_t>* bytes = nullptr;
+public:
+  explicit File(Fs&) {}
+  bool open(const char* p, int) {
+    auto i = InternalFS.files.find(p);
+    if (i == InternalFS.files.end()) return false;
+    bytes = &i->second; return true;
+  }
+  size_t size() const { return bytes->size(); }
+  size_t read(uint8_t* p, size_t n) const {
+    n = std::min(n, size()); memcpy(p, bytes->data(), n); return n;
+  }
+};
+namespace mesh {
+bool filePresence(Fs* fs, const char* path, bool& present) {
+  present = fs->files.count(path) > 0; return fs->ready;
+}
+class AtomicFileWriter {
+  std::string path;
+  std::vector<uint8_t> bytes;
+public:
+  AtomicFileWriter(Fs*, const char* p) : path(p) {}
+  explicit operator bool() const { return InternalFS.write_ok; }
+  size_t write(const uint8_t* p, size_t n) { bytes.assign(p, p+n); return n; }
+  bool commit() { if (!InternalFS.write_ok) return false; InternalFS.files[path] = bytes; return true; }
+};
+namespace ota {
+static constexpr size_t page_size = 4096;
+static uint32_t words[page_size/4];
+static int write_bytes = page_size;
+static unsigned flash_writes;
+static bool program_magic = true, report_timeout = false, covering_crc_bank = false, dual_boot_armed = false;
+static uint32_t self_size = 46017;
+static const uint32_t* flash_words(uint32_t p) {
+  assert(p == mota_nrf52_layout_stage_ceiling() - page_size);
+  return words;
+}
+mota_rollback_record_t read_rollback_page(uint32_t p) {
+  mota_rollback_record_t r; memcpy(&r, flash_words(p), sizeof r); return r;
+}
+int flash_nrf5x_write(uint32_t p, const void* body, size_t n) {
+  flash_words(p); ++flash_writes;
+  memset(words, 0xFF, sizeof words);
+  size_t count = std::min(n, size_t(write_bytes));
+  memcpy(words, body, count); return int(count);
+}
+bool mesh_flash_nrf5x_flush_checked() { return true; }
+bool mesh_flash_nrf5x_program_word(uint32_t p, uint32_t v) {
+  flash_words(p);
+  if (!program_magic) { words[0] &= v | 0xFFFF0000u; return false; }
+  words[0] &= v;
+  return !report_timeout && words[0] == v;
+}
+struct SelfFwInfo {bool valid; uint32_t image_len;};
+bool ota_self_firmware(SelfFwInfo& s) { s = {true, self_size}; return true; }
+bool ota_self_firmware_for_display(SelfFwInfo& s) { return ota_self_firmware(s); }
+bool ota_bootloader_live_bank_preserves_scratch(uint32_t b, uint32_t n, uint32_t p) {
+  return !covering_crc_bank && n && p > b && n <= p - b;
+}
+bool bootloader_has_marker(const char*) { return true; }
+bool ota_nrf52_trial_pending() { return false; }
+struct Utils { static void sha256(uint8_t*, size_t, const uint8_t*, size_t) {} };
+#include "journal.inc"
+}}
+
+int main() {
+  using namespace mesh::ota;
+  memset(words, 0xFF, sizeof words);
+  OtaBootSlot read[2] = {}, a = {GPREGRET2_OTA_STAGE_QSPI, 900000, 46101, {1}},
+      b = {GPREGRET2_OTA_STAGE_QSPI, 1500000, self_size, {2}};
+  assert(ota_read_boot_slots(read) && !read[0].size && ota_dual_boot_available());
+  InternalFS.ready = false; assert(!ota_read_boot_slots(read) && !ota_dual_boot_available());
+  InternalFS.ready = true;
+  assert(ota_dual_boot_save('A', a) && ota_dual_boot_save('B', b));
+  const auto clean = InternalFS.files;
+  InternalFS.files["/boot_slots"].back() ^= 1;
+  assert(!ota_read_boot_slots(read) && !ota_dual_boot_available());
+  InternalFS.files = clean;
+  BootSlotCatalog c; memcpy(&c, clean.at("/boot_slots").data(), sizeof c);
+  c.ceiling ^= 0x39000; c.crc = slot_record_crc(c);
+  memcpy(InternalFS.files["/boot_slots"].data(), &c, sizeof c);
+  assert(!ota_read_boot_slots(read) && ota_dual_boot_catalog_incompatible());
+  InternalFS.files = clean;
+  words[2] = 0x12345678;
+  assert(!ota_dual_boot_arm(a, b.size, b.sha256) && !flash_writes);
+  memset(words, 0xFF, sizeof words);
+  self_size = dual_boot_page() - mota_nrf52_app_base() + 1;
+  assert(!ota_dual_boot_arm(a, b.size, b.sha256) && !flash_writes);
+  self_size = b.size; covering_crc_bank = true;
+  assert(!ota_dual_boot_arm(a, b.size, b.sha256) && !flash_writes);
+  covering_crc_bank = false; InternalFS.write_ok = false;
+  assert(!ota_dual_boot_arm(a, b.size, b.sha256) && !flash_writes);
+  InternalFS.write_ok = true;
+  for (size_t cut = 0; cut <= sizeof(mota_rollback_record_t); ++cut) {
+    InternalFS.files = clean;
+    memset(words, 0xFF, sizeof words);
+    write_bytes = int(cut); program_magic = false;
+    assert(!ota_dual_boot_arm(a, b.size, b.sha256));
+    // A restarted application sees the intent persisted by the previous run.
+    if (cut >= 8) {
+      auto intent = InternalFS.files["/boot_slot_txn"];
+      InternalFS.files.erase("/boot_slot_txn");
+      assert(!ota_dual_boot_available());
+      InternalFS.files["/boot_slot_txn"] = intent;
+      words[50] = 0;
+      assert(!ota_dual_boot_available());
+      words[50] = UINT32_MAX;
+    }
+    write_bytes = page_size; program_magic = true; report_timeout = (cut % 2u) != 0;
+    assert(ota_dual_boot_available() && ota_dual_boot_arm(a, b.size, b.sha256));
+    auto result = read_rollback_page(dual_boot_page());
+    assert(mota_rollback_valid(&result, mota_nrf52_app_base(), dual_boot_page()));
+    assert(result.phase == MOTA_SLOT_ARMED && dual_boot_armed && !InternalFS.files.count("/boot_slot_txn"));
+    assert(!ota_dual_boot_available());
+  }
+}

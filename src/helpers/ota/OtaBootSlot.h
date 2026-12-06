@@ -1,0 +1,81 @@
+#pragma once
+
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include "OtaFlashLayout_nrf52.h"
+
+#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && !defined(OTA_SEEDER_ONLY) && \
+    (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE))
+#define MOTA_BOOT_SLOTS_SUPPORTED 1
+#endif
+
+namespace mesh {
+namespace ota {
+
+struct OtaBootSlot {
+  uint32_t media;
+  uint32_t offset; // NOR byte address or first SD sector
+  uint32_t size;   // zero denotes an empty slot
+  uint8_t sha256[32];
+};
+static_assert(sizeof(OtaBootSlot) == 44 && offsetof(OtaBootSlot, sha256) == 12,
+              "boot slot record layout changed");
+
+// Internal storage is authoritative. A cleanly absent file yields two empty
+// slots. An I/O or integrity failure refuses writes to potentially owned media.
+bool ota_read_boot_slots(OtaBootSlot slots[2]);
+
+inline bool boot_slot_ranges_overlap(uint32_t a, uint32_t a_length,
+                                     uint32_t b, uint32_t b_length) {
+  return a_length && b_length && (a <= b ? b - a < a_length : a - b < b_length);
+}
+
+inline uint32_t boot_slot_sector_count(uint32_t bytes) {
+  return bytes / 512u + (bytes % 512u != 0);
+}
+
+inline bool boot_slot_vectors(const uint8_t bytes[8], uint32_t size) {
+  uint32_t stack, reset;
+  memcpy(&stack, bytes, sizeof(stack));
+  memcpy(&reset, bytes + sizeof(stack), sizeof(reset));
+  const uint32_t base = mota_nrf52_app_base(), entry = reset & ~1u;
+  return size >= 8 && !(stack % 8u) && stack > 0x20000000u && stack <= 0x20040000u &&
+         (reset & 1u) && entry >= base && entry - base < size;
+}
+
+// A new bootloader can report a different wiring selector for the same flash.
+// Protect its published extents across that change. Reading for installation
+// still requires the exact current selector.
+inline bool boot_slot_is_nor(uint32_t media) {
+  return media == GPREGRET2_OTA_STAGE_QSPI || media == GPREGRET2_OTA_STAGE_RAK15001 ||
+         media == GPREGRET2_OTA_STAGE_HEADER_W25;
+}
+
+// Find an erased-page-aligned allocation above the normal staging workspace.
+// Try the end of the NOR first, then immediately below either published slot.
+inline uint32_t boot_slot_nor_allocate(uint32_t media, uint32_t capacity, uint32_t floor,
+                                       const OtaBootSlot slots[2], uint32_t bytes) {
+  const uint32_t page = 4096;
+  if (!boot_slot_is_nor(media) || !slots || !bytes || bytes > capacity || floor > capacity) return 0;
+  uint32_t top = capacity;
+  for (unsigned attempt = 0; attempt < 3; ++attempt) {
+    if (bytes > top) return 0;
+    const uint32_t start = (top - bytes) & ~(page - 1u);
+    if (!start || start < floor) return 0;
+    uint32_t next = top;
+    for (unsigned i = 0; i < 2; ++i) {
+      const OtaBootSlot& s = slots[i];
+      if (!s.size || !boot_slot_is_nor(s.media)) continue;
+      if (!s.offset || (s.offset % page) || s.offset >= capacity || s.size > capacity - s.offset) return 0;
+      if (boot_slot_ranges_overlap(start, top - start, s.offset, s.size) && s.offset < next)
+        next = s.offset;
+    }
+    if (next == top) return start;
+    top = next;
+  }
+  return 0;
+}
+
+} // namespace ota
+} // namespace mesh

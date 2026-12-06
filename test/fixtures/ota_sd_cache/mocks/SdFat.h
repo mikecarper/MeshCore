@@ -11,10 +11,12 @@
 
 constexpr int O_RDONLY = 1, O_WRONLY = 2, O_RDWR = 4;
 constexpr int O_CREAT = 8, O_TRUNC = 16, O_EXCL = 32;
+using Sector_t = uint32_t;
 namespace sd_test {
 struct Node {
   bool directory = false;
   std::vector<uint8_t> bytes;
+  uint32_t first_sector = 0;
 };
 struct Medium {
   std::map<std::string, Node> nodes;
@@ -23,6 +25,7 @@ struct Medium {
   bool write_ok = true;
   unsigned card_sync_calls = 0, fail_card_sync_at = 0;
   uint32_t clusters = 32768, free_clusters = 16384, cluster_bytes = 4096;
+  uint32_t next_sector = 128;
   void reset() { *this = Medium(); }
 };
 inline Medium medium;
@@ -75,7 +78,7 @@ public:
     return directory && directory->isDir() && directory->_next < directory->_children.size()
         && open(directory->_children[directory->_next++].c_str(), flags);
   }
-  void close() { _path.clear(); _position = 0; _next = 0; _children.clear(); }
+  bool close() { _path.clear(); _position = 0; _next = 0; _children.clear(); return true; }
   bool isDir() const { auto* n = node(); return n && n->directory; }
   uint64_t fileSize() const { auto* n = node(); return n ? n->bytes.size() : 0; }
   bool getName(char* out, size_t cap) const {
@@ -105,7 +108,15 @@ public:
   bool preAllocate(uint32_t count) {
     auto* n = node();
     if (!n || !sd_test::medium.preallocate_ok) return false;
+    n->first_sector = sd_test::medium.next_sector;
+    sd_test::medium.next_sector += (count + 511u) / 512u;
     n->bytes.resize(count, 0xFF); return true;
+  }
+  bool contiguousRange(Sector_t* first, Sector_t* last) {
+    auto* n = node();
+    if (!n || !n->first_sector || n->bytes.empty()) return false;
+    *first = n->first_sector; *last = *first + (n->bytes.size() - 1u) / 512u;
+    return true;
   }
   bool sync() const { return node() && sd_test::medium.file_sync_ok; }
 };

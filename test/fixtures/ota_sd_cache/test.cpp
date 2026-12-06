@@ -32,6 +32,14 @@ bool OtaStoreSdNrf52::begin(uint32_t) { assert(false); return false; }
 bool OtaStoreSdNrf52::write(uint32_t, const uint8_t*, uint32_t) { assert(false); return false; }
 bool OtaStoreSdNrf52::read(uint32_t, uint8_t*, uint32_t) const { assert(false); return false; }
 uint32_t OtaStoreSdNrf52::capacity() const { return 0; }
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+uint32_t OtaStoreSdNrf52::bootSlotCapacity() { assert(false); return 0; }
+bool OtaStoreSdNrf52::bootSlotPresent(const OtaBootSlot&) { assert(false); return false; }
+bool OtaStoreSdNrf52::saveBootSlot(const uint8_t*, uint32_t, const OtaBootSlot[2], OtaBootSlot&) {
+  assert(false); return false;
+}
+bool OtaStoreSdNrf52::verifyBootSlot(const OtaBootSlot&) { assert(false); return false; }
+#endif
 void OtaStoreSdNrf52::clear() { assert(false); }
 bool OtaStoreSdNrf52::discard() { assert(false); return false; }
 bool OtaStoreSdNrf52::set_meta_size(uint32_t) { assert(false); return false; }

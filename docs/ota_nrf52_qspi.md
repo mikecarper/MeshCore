@@ -23,6 +23,16 @@ nRF52840, free RAM, or pins named QSPI is not enough. Both halves must use the
 exact flash wiring, and `ota self` must confirm the store and bootloader before
 an update is downloaded.
 
+## Switch between two saved firmware builds
+
+On a board with compatible Keymind Cascade firmware, a slot-capable standard OTAFIX bootloader, and enough dedicated NOR flash or usable SD storage, the flasher shows **Dual boot** above **Firmware details** after connection.
+
+1. Choose **Save running firmware to A**.
+2. Install the other compatible build using **Update**, reconnect, and choose **Save running firmware to B**.
+3. Choose **Restart into A** or **Restart into B**. Leave the storage in place and the radio powered while it copies and verifies the image. Reconnect to see which slot is running.
+
+Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog.
+
 ## Supported repeater families
 
 QSPI staging is enabled for explicitly matched repeater-role environments
