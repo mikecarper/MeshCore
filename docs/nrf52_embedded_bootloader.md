@@ -4,6 +4,8 @@
 
 # Embedded nRF52 bootloader update
 
+For a standalone bootloader update, choose your exact board in the [OTAFIX 2.4.14 downloads](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.14). The embedded downloads below are specific to the MeshCore application release.
+
 For **MeshCore 1.19.0.1**, select your exact board and Repeater or Room Server
 role in the [firmware picker](firmware_picker.md), then choose **OTAFIX 2.4.13
 bootloader included** where available. See the
