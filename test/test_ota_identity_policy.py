@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 HARNESS = r'''
 #include <helpers/ota/OtaContext.h>
 #include <helpers/ota/OtaProtocol.h>
+#include <helpers/ota/OtaRollback.h>
 #include <cassert>
 #include <new>
 #include <vector>

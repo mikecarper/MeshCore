@@ -175,7 +175,7 @@ class Rak15002SdSeederTests(unittest.TestCase):
                       "bool setSdCacheEnabled(", "bool sdCacheFetching()",
                       "void stopSdCacheFetch()", "void prepareSdCardReset()",
                       "void finishSdCardReset(", "void serviceSdCache(",
-                      "bool apply_fetched_impl(", "bool apply_fetched_bootloader(")
+                      "bool installHandoffPending()", "bool apply_fetched_impl(", "bool apply_fetched_bootloader(")
         methods = "\n".join(extract_braced(context, sig) for sig in signatures)
         fixture = (FIXTURES / "context.cpp").read_text()
         build(self, fixture.replace("@MEMBERS@", context[start:end]).replace("@METHODS@", methods),

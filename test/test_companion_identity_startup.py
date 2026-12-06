@@ -18,6 +18,7 @@ struct LocalIdentity : Identity {};
 
 HARNESS = r'''
 #include <helpers/IdentityGeneration.h>
+#include <helpers/ota/OtaRollback.h>
 #include <cassert>
 #include <string>
 #include <vector>
