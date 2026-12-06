@@ -75,7 +75,14 @@ struct OtaStore {
 };
 struct OtaContext {
   OtaManager manager;
-  OtaStore fetch_store;
+  OtaStore fetch_store, sd_archive_store;
+  OtaStore& sdStagingStore() {
+#ifdef OTA_SEEDER_ONLY
+    return sd_archive_store;
+#else
+    return fetch_store;
+#endif
+  }
   Caps caps;
   bool apply_pending = false, bootloader_apply_pending = false, folder_active = false;
   unsigned apply_at = 0, apply_hard = 0, serve_expected = 0;
@@ -94,8 +101,16 @@ int main() {
     handle_boot_slots(command, reply, c, board); assert(!strcmp(reply, expected));
   };
 #if defined(OTA_SD_STORE)
-  c.fetch_store.media = OTA_BL_STORAGE_SD;
+  OtaStore& medium = c.sdStagingStore();
+  medium.media = OTA_BL_STORAGE_SD;
+#else
+  OtaStore& medium = c.fetch_store;
 #endif
+  assert(is_manual_boot_slot_command("ota  slots"));
+  assert(is_manual_boot_slot_command("ota slot save A"));
+  assert(is_manual_boot_slot_command("ota boot A 12121212"));
+  assert(!is_manual_boot_slot_command("ota bootloader status"));
+  assert(!is_manual_boot_slot_command("ota ls"));
   check("slots", "DUALBOOT1 active=- a=- b=-");
   eligible = false;
   check("slots", "DUALBOOT1 unavailable");
@@ -126,20 +141,20 @@ int main() {
   publish_ok = true;
   check("slot save B", "OK saved");
   check("slots", "DUALBOOT1 active=B a=12121212 b=34343434");
-  c.fetch_store.present = false;
+  medium.present = false;
   check("slots", "DUALBOOT1 active=- a=- b=-");
-  c.fetch_store.present = true;
-  c.fetch_store.capacity = 0;
+  medium.present = true;
+  medium.capacity = 0;
   check("slots", "DUALBOOT1 active=B a=12121212 b=34343434");
   check("boot A 12345678", "ERR slot changed or empty");
-  c.fetch_store.corrupt = running;
+  medium.corrupt = running;
   check("boot A 12121212", "ERR save the running firmware to the other slot first");
   check("slots", "DUALBOOT1 active=- a=12121212 b=-");
-  c.fetch_store.corrupt = 0x12;
+  medium.corrupt = 0x12;
   check("boot A 12121212", "ERR could not verify or select saved firmware");
   check("slots", "DUALBOOT1 active=B a=- b=34343434");
   assert(!arms && !c.apply_pending);
-  c.fetch_store.corrupt = 0;
+  medium.corrupt = 0;
   check("boot A 12121212", "OK rebooting");
   assert(arms == 1 && c.apply_pending && !c.bootloader_apply_pending);
   check("boot A 12121212", "ERR OTA busy or staged");

@@ -3,7 +3,7 @@
 namespace mesh {
 namespace ota {
 
-#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && !defined(OTA_SEEDER_ONLY) && \
+#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && (!defined(OTA_SEEDER_ONLY) || defined(MOTA_MANUAL_COMPANION_SLOTS)) && \
     (defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE))
 bool ota_nrf52_trial_pending();
 void ota_nrf52_confirm_trial();

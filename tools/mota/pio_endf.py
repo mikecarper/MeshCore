@@ -383,6 +383,10 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
             if scratch_start is not None:
                 image_limit = min(image_limit, scratch_start - app_start)
                 limit_name = "raw bootloader staging application"
+    if _cppdef("MOTA_MANUAL_COMPANION_SLOTS") is not None:
+        # The sealed boot request occupies the top page below the layout's stage ceiling.
+        image_limit = min(image_limit, stage_ceiling - ml.NRF52_FLASH_PAGE - app_start)
+        limit_name = "dual-boot application below its journal"
     if image_limit is not None and len(out) > image_limit:
         raise RuntimeError(f"nRF52 OTA image is {len(out)} bytes; {limit_name} limit is "
                            f"{image_limit} bytes")

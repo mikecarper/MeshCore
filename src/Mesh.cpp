@@ -530,7 +530,7 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
     return;
   }
 #endif
-#if !defined(OTA_SEEDER_ONLY)
+#if !defined(OTA_SEEDER_ONLY) || defined(MOTA_MANUAL_COMPANION_SLOTS)
   // Deferred apply-reboot: a verified `ota applydelta` approves the update but does NOT reboot inline,
   // so its "verified; applying" reply can be delivered first (over LoRa that reply is the operator's
   // only confirmation the apply started). Reboot once that reply has actually been transmitted (the

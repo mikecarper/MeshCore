@@ -404,6 +404,31 @@ class Nrf52EndfHexTests(unittest.TestCase):
                     stamp(action, path, env)
                 self.assertEqual(path.read_bytes(), before)
 
+    def test_manual_companion_slots_reserve_journal_space_after_trailer(self):
+        base = ml.NRF52_APP_BASE_S140_V6
+        with tempfile.TemporaryDirectory() as directory:
+            env = BuildEnvironment(base)
+            env.source_filter = "+<examples/companion_radio>"
+            env.maximum_size = ml.NRF52_EXTRAFS_START - base
+            env["CPPDEFINES"].extend(["RAK_4631", "OTA_SD_STORE", "OTA_RAK15002_SD_STORE",
+                                     "OTA_SEEDER_ONLY", "EXTRAFS", "MOTA_MANUAL_COMPANION_SLOTS"])
+            load_post_script(env)
+            action = env.post_actions["$BUILD_DIR/${PROGNAME}.hex"]
+            path = Path(directory) / "firmware.hex"
+            body_limit = env.maximum_size - ml.NRF52_FLASH_PAGE - ml.NRF52_LAYOUT_LEN - ml.ENDF_LEN
+            for extra in (0, 1):
+                image = IntelHex()
+                image.frombytes(b"X" * (body_limit + extra), offset=base)
+                image.write_hex_file(str(path))
+                if extra:
+                    before = path.read_bytes()
+                    with self.assertRaisesRegex(RuntimeError, "dual-boot application below its journal"):
+                        stamp(action, path, env)
+                    self.assertEqual(path.read_bytes(), before)
+                else:
+                    stamp(action, path, env)
+                    self.assertEqual(len(read_application(path)), env.maximum_size - ml.NRF52_FLASH_PAGE)
+
     def test_hex_exact_size_limit_and_smaller_profile_revalidated_after_stamp(self):
         app_base = ml.NRF52_APP_BASE_S140_V7
         with tempfile.TemporaryDirectory() as directory:

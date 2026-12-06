@@ -481,7 +481,7 @@ the same update authority:
 | Image type | RAK15002 role | Local firmware install from that card |
 | --- | --- | --- |
 | Canonical RAK4631 receiver | Adaptive application staging, plus the retained mOTA archive/source | Only a trusted, signed **application** package, after bootloader capability checks |
-| `RAK_4631_companion_radio_full` | Cache and serve peer `.mota` files | Never; it remains a source-only Companion |
+| `RAK_4631_companion_radio_full` | Cache and serve peer `.mota` files and save running builds in A/B slots | Switch between saved builds over local USB or paired Bluetooth with a slot-capable bootloader and a fitted RAK15002. LoRa remains source-only. |
 | `RAK_4631_repeater_rak15002_sd_seeder_only` | Historical strict cache/source-only profile | Never |
 
 The receiver chooses the card only during real OTA/cache work, not at boot or

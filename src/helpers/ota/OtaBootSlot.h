@@ -5,13 +5,24 @@
 #include <string.h>
 #include "OtaFlashLayout_nrf52.h"
 
-#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && !defined(OTA_SEEDER_ONLY) && \
+#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && (!defined(OTA_SEEDER_ONLY) || defined(MOTA_MANUAL_COMPANION_SLOTS)) && \
     (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE))
 #define MOTA_BOOT_SLOTS_SUPPORTED 1
 #endif
 
 namespace mesh {
 namespace ota {
+
+// Match the OTA dispatcher's command token after the optional client prefix
+// has been consumed. Remotely received CLI commands cannot select a boot image.
+inline bool is_manual_boot_slot_command(const char* command) {
+  if (strncmp(command, "ota ", 4)) return false;
+  const char* token = command + 4;
+  while (*token == ' ') ++token;
+  const size_t n = strcspn(token, " ");
+  return (n == 5 && !memcmp(token, "slots", 5)) ||
+         (n == 4 && (!memcmp(token, "slot", 4) || !memcmp(token, "boot", 4)));
+}
 
 struct OtaBootSlot {
   uint32_t media;

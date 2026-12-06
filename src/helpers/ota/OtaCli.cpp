@@ -141,7 +141,7 @@ static OtaStore* boot_slot_store(OtaContext& c) {
 #if defined(OTA_QSPI_STORE)
   if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_QSPI)) return &c.fetch_store;
 #elif defined(OTA_SD_STORE)
-  if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_SD)) return &c.fetch_store;
+  if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_SD)) return &c.sdStagingStore();
 #endif
 #endif
   return nullptr;

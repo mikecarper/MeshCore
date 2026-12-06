@@ -41,7 +41,7 @@
     #include <stdlib.h>
   #endif
   #include "Utils.h"
-  #if defined(ENABLE_OTA) && !defined(OTA_SEEDER_ONLY) && (defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE))
+  #ifdef MOTA_BOOT_SLOTS_SUPPORTED
     #include <Arduino.h>
   #endif
   #include "flash/flash_nrf5x.h"  // Adafruit core internal-flash driver (has its own extern "C")
@@ -955,7 +955,7 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
 #if defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE)
 static const size_t NRF52_APPLY_MSG_CAP = 96;
 
-#if defined(ENABLE_OTA) && !defined(OTA_SEEDER_ONLY)
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
 extern "C" bool mesh_flash_nrf5x_program_word(uint32_t addr, uint32_t value);
 extern "C" bool mesh_flash_nrf5x_flush_checked(void);
 

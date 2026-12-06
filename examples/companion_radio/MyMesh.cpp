@@ -12664,6 +12664,13 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp,
     while (*command == ' ' || *command == '\t') command++;
   }
 
+#if defined(MOTA_MANUAL_COMPANION_SLOTS)
+  if (sender_timestamp && mesh::ota::is_manual_boot_slot_command(command)) {
+    static const char denied[] = "ERR local transport only";
+    memcpy(reply, denied, sizeof(denied));
+    return true;
+  }
+#endif
   if (!strcmp(command, "get usb.raw.max")) {
     if (sender_timestamp != 0) {
       snprintf(reply, reply_capacity, MESH_CLI_REPLY_TEXT("ERR usb.raw.max requires a local transport", "ERR local transport only"));
