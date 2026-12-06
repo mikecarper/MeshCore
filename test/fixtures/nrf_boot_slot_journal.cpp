@@ -87,7 +87,8 @@ bool ota_bootloader_live_bank_preserves_scratch(uint32_t b, uint32_t n, uint32_t
   return !covering_crc_bank && n && p > b && n <= p - b;
 }
 bool bootloader_has_marker(const char*) { return true; }
-uint32_t running_trial_page() { return 0; }
+static uint32_t trial;
+uint32_t running_trial_page() { return trial; }
 struct Utils { static void sha256(uint8_t* out, size_t n, const uint8_t*, size_t) {
   memcpy(out, self_hash, n);
 } };
@@ -100,10 +101,28 @@ int main() {
   OtaBootSlot read[2] = {}, a = {GPREGRET2_OTA_STAGE_QSPI, 900000, 46101, {1}},
       b = {GPREGRET2_OTA_STAGE_QSPI, 1500000, self_size, {2}};
   assert(ota_read_boot_slots(read) && !read[0].size && ota_dual_boot_available());
+  assert(!ota_dual_boot_inplace_limit()); // Normal staging on an erased journal.
+  std::fill(std::begin(words), std::end(words), 0x17171717u);
+  assert(ota_dual_boot_inplace_limit() == dual_boot_page() - mota_nrf52_app_base());
+  assert(!flash_writes && InternalFS.files.empty());
+  for (uint32_t word : words) assert(word == 0x17171717u);
+  trial = dual_boot_page(); assert(!ota_dual_boot_inplace_limit()); trial = 0;
+  InternalFS.files[SLOT_INTENT_PATH] = {1}; assert(!ota_dual_boot_inplace_limit());
+  InternalFS.files.clear();
+  for (uint32_t magic : {MOTA_SLOT_TRIAL_MAGIC, MOTA_ROLLBACK_MAGIC}) {
+    words[0] = magic;
+    assert(!ota_dual_boot_inplace_limit());
+  }
+  words[0] = 0x17171717u;
+  InternalFS.ready = false; assert(!ota_dual_boot_inplace_limit());
+  memset(words, 0xFF, sizeof words);
   InternalFS.ready = false; assert(!ota_read_boot_slots(read) && !ota_dual_boot_available());
   InternalFS.ready = true;
   assert(ota_dual_boot_save('A', a) && ota_dual_boot_save('B', b));
   const auto clean = InternalFS.files;
+  words[100] = 0;
+  assert(!ota_dual_boot_inplace_limit()); // Existing snapshots must stay recoverable.
+  words[100] = UINT32_MAX;
   InternalFS.files["/boot_slots"].back() ^= 1;
   assert(!ota_read_boot_slots(read) && !ota_dual_boot_available());
   InternalFS.files = clean;

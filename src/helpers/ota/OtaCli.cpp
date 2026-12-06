@@ -404,7 +404,17 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
     c.prepareTowerStorage();
 #endif
     OtaStore* store = boot_slot_store(c);
-    if (!store) return 0;
+    if (!store) {
+      if (action == 0x20) {
+        const uint32_t limit = ota_dual_boot_inplace_limit();
+        if (limit) {
+          reply[2] = 2;  // In-place DFU only, through the byte limit below.
+          wr_u32le(reply + 3, limit);
+          return 7;
+        }
+      }
+      return 0;
+    }
     if (!store->supportsBootSlotUpload()) { error = 1; return 0; }
     if (action == 0x20) {
       reply[2] = 1;

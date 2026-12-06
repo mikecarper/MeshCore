@@ -1210,6 +1210,20 @@ bool ota_dual_boot_available() {
   return dual_boot_catalog_ready(slots) && dual_boot_journal_available(dual_boot_page());
 }
 
+uint32_t ota_dual_boot_inplace_limit() {
+  // A populated, unowned page can predate slot support. Keep both DFU images
+  // below it. A slot transaction, saved build or unreadable catalog takes priority.
+  OtaBootSlot slots[2];
+  bool intent;
+  if (!dual_boot_catalog_ready(slots) || slots[0].size || slots[1].size ||
+      !mesh::filePresence(&InternalFS, SLOT_INTENT_PATH, intent) || intent) return 0;
+  const uint32_t page = dual_boot_page();
+  if (slot_journal_tail_erased(page)) return 0;
+  const auto record = read_rollback_page(page);
+  if (record.magic == MOTA_SLOT_TRIAL_MAGIC || record.magic == MOTA_ROLLBACK_MAGIC) return 0;
+  return page - mota_nrf52_app_base();
+}
+
 bool ota_dual_boot_live(uint32_t& size, uint8_t hash[32]) {
   SelfFwInfo self;
   const uint32_t base = mota_nrf52_app_base();

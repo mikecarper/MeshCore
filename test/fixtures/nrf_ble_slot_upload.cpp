@@ -80,6 +80,8 @@ struct OtaContext { uint32_t apply_at=0,apply_hard=0; bool bootloader_apply_pend
 bool ota_acquire_context(char*,size_t) {return true;}
 OtaContext& ota_ctx() {return ctx;}
 bool ota_slot_trial_supported() {return eligible;}
+static uint32_t inplace_limit;
+uint32_t ota_dual_boot_inplace_limit() {return inplace_limit;}
 bool slot_store_busy(OtaContext&,MainBoard&) {return busy;}
 OtaStore* boot_slot_store(OtaContext&) {return owned ? &medium : nullptr;}
 bool ota_dual_boot_live(uint32_t& size,uint8_t* out) {
@@ -106,13 +108,18 @@ using namespace mesh::ota;
 int main() {
   mesh::MainBoard board;
   BaseSerialInterface route, stranger;
-  uint8_t answer[6], err;
+  uint8_t answer[7], err;
   auto command = [&](const Bytes& b, BaseSerialInterface* who=nullptr) {
     return ota_slot_upload_frame(board,who ? who : &route,b.data(),b.size(),answer,err);
   };
   assert(command({0x4b,0x20})==3 && answer[2]==1 && !writers && !catalog[0].size);
   eligible=false; assert(!command({0x4b,0x20}) && err==1); eligible=true;
-  owned=false; assert(!command({0x4b,0x20}) && err==4); owned=true;
+  owned=false; assert(!command({0x4b,0x20}) && err==4);
+  inplace_limit=704512;
+  assert(command({0x4b,0x20})==7 && answer[2]==2 && rd_u32le(answer+3)==inplace_limit);
+  assert(!writers && !catalog[0].size);
+  busy=true; assert(!command({0x4b,0x20}) && err==4); busy=false;
+  owned=true;
   busy=true; assert(!command({0x4b,0x20}) && err==4); busy=false;
   Bytes good=image(2);
   uint8_t digest[32];
