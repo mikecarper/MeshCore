@@ -405,13 +405,20 @@ class Nrf52EndfHexTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), before)
 
     def test_manual_companion_slots_reserve_journal_space_after_trailer(self):
-        base = ml.NRF52_APP_BASE_S140_V6
+        self.check_slot_journal_boundary(
+            ml.NRF52_APP_BASE_S140_V6, ml.NRF52_EXTRAFS_START,
+            ["RAK_4631", "OTA_SD_STORE", "OTA_RAK15002_SD_STORE"])
+
+    def test_x1_external_filesystem_slots_keep_expanded_journal_and_internalfs_intact(self):
+        self.check_slot_journal_boundary(
+            ml.NRF52_APP_BASE_S140_V7, 0xED000, ["MESH_TRACKER_X1", "QSPIFLASH", "MOTA_X1_LFS_SLOTS"])
+
+    def check_slot_journal_boundary(self, base, ceiling, board_flags):
         with tempfile.TemporaryDirectory() as directory:
             env = BuildEnvironment(base)
             env.source_filter = "+<examples/companion_radio>"
-            env.maximum_size = ml.NRF52_EXTRAFS_START - base
-            env["CPPDEFINES"].extend(["RAK_4631", "OTA_SD_STORE", "OTA_RAK15002_SD_STORE",
-                                     "OTA_SEEDER_ONLY", "EXTRAFS", "MOTA_MANUAL_COMPANION_SLOTS"])
+            env.maximum_size = ceiling - base
+            env["CPPDEFINES"].extend(board_flags + ["OTA_SEEDER_ONLY", "EXTRAFS", "MOTA_MANUAL_COMPANION_SLOTS"])
             load_post_script(env)
             action = env.post_actions["$BUILD_DIR/${PROGNAME}.hex"]
             path = Path(directory) / "firmware.hex"

@@ -4671,6 +4671,10 @@ apply_companion_radio_full_profile() {
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UDISABLE_LORA_OTA -DENABLE_OTA=1 -UOTA_FLASH_STORE -UOTA_SD_STORE -UWEBCONFIG_DISABLED -DOTA_SEEDER_ONLY=1 -DMOTA_TARGET_ID=0 -DCOMPANION_RADIO_FULL=1 -DCOMPANION_FEATURE_TEMP_RADIO=1 -DCOMPANION_FEATURE_OTA_CLI=1 -DENABLE_USB_INTERFACE=1 -DBLE_PIN_CODE=123456 -DMESH_DEBUG=1 -DMESH_PACKET_LOGGING=1"
   fi
 
+  if [ "$env_name" = t1000e_companion_radio_full ]; then
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1"
+  fi
+
   if is_nrf52_companion_radio_full_target "$env_name"; then
     # CDC 0 starts as an ASCII CLI and automatically hands an incoming framed
     # command to Binary Companion. `motatool serve --serial` switches it into
@@ -4733,6 +4737,9 @@ apply_companion_radio_full_profile() {
         record_build_reduction "display.framebuffer uses 256-color RGB332 storage; 160x80 geometry and all screen controls retained"
         ;;
     esac
+    if [ "$env_name" = "MeshTracker_X1_companion_radio_full" ]; then
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1"
+    fi
     case "$env_name" in
       Heltec_t096_companion_radio_full_fem*|MeshTracker_X1_companion_radio_full)
         # Use the smaller index while retaining every OTA target name.

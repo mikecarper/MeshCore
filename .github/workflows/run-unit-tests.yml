@@ -177,6 +177,17 @@ jobs:
           --firmware-version v1.18.0.1-halo-keymind-cascade-dev
           --radio-preset usa-cascade-fixed --profile cascade --require-ota
 
+      - name: Qualify MeshTracker X1 Full Companion with external firmware slots
+        run: >-
+          bash build.sh build-firmware MeshTracker_X1_companion_radio_full
+          --firmware-version v1.18.0.1-halo-keymind-cascade-dev
+          --radio-preset usa-cascade-fixed --profile cascade --require-ota
+
+      - name: Check tracker firmware slot allocation and recovery
+        run: |
+          python3 -B test/test_t1000_slot_guard.py -v
+          python3 -B test/test_x1_boot_slot_files.py -v
+
       - name: Qualify unified T114 Full Companion with automatic screen detection
         run: >-
           bash build.sh build-firmware Heltec_t114_companion_radio_full

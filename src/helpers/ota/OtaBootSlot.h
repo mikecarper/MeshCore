@@ -5,8 +5,12 @@
 #include <string.h>
 #include "OtaFlashLayout_nrf52.h"
 
+#if defined(MOTA_T1000_MANUAL_SLOTS) || defined(MOTA_X1_LFS_SLOTS)
+#define MOTA_TRACKER_SLOTS 1
+#endif
+
 #if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && (!defined(OTA_SEEDER_ONLY) || defined(MOTA_MANUAL_COMPANION_SLOTS)) && \
-    (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE))
+    (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE) || defined(MOTA_TRACKER_SLOTS))
 #define MOTA_BOOT_SLOTS_SUPPORTED 1
 #endif
 

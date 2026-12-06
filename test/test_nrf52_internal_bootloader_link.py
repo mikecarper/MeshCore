@@ -71,10 +71,12 @@ class FakeEnvironment:
 
 
 def run_selector(*, pioenv, board_values, project=ROOT, requested=False, legacy_flash=None,
-                 flags=(), cppdefines=()):
+                 flags=(), cppdefines=(), board_id=None):
     board = FakeBoardConfig(board_values)
     environment = FakeEnvironment(project, pioenv, board)
     environment.values.update(BUILD_FLAGS=flags, CPPDEFINES=cppdefines)
+    if board_id is not None:
+        environment.values["BOARD"] = board_id
     process_environment = (
         {"MESHCORE_NRF52_INTERNAL_BOOTLOADER_UPDATE": "1"}
         if requested else {}
@@ -146,6 +148,26 @@ def c_integer(path, name):
 
 
 class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
+    def test_x1_slot_linker_requires_actual_external_filesystem_and_full_build(self):
+        target = "MeshTracker_X1_companion_radio_usb"
+        config = dict(pioenv=target, board_id="seeed-mesh-tracker-x1",
+                      board_values={"build.mcu": "nrf52840",
+                                    "build.ldscript": "boards/nrf52840_s140_v7_extrafs.ld"})
+        flags = "-DCOMPANION_RADIO_FULL=1 -D QSPIFLASH -DMOTA_MANUAL_COMPANION_SLOTS -DMOTA_X1_LFS_SLOTS=1"
+        selected, _ = run_selector(**config, flags=flags)
+        self.assertEqual(selected.replacements["LDSCRIPT_PATH"], str(ROOT / "boards/nrf52840_s140_v7.ld"))
+        self.assertEqual(selected.board.get("upload.maximum_size"), 0xED000 - 0x27000)
+        for override in [dict(flags=flags + " -UQSPIFLASH"), dict(flags=flags + " -UCOMPANION_RADIO_FULL"),
+                         dict(flags=flags + " -UMOTA_MANUAL_COMPANION_SLOTS"),
+                         dict(board_id="wrong-board"), dict(requested=True)]:
+            with self.subTest(override=override), self.assertRaisesRegex(RuntimeError, "external QSPI"):
+                run_selector(**{**config, "flags": flags, **override})
+        for override in [dict(flags=flags + " -UMOTA_X1_LFS_SLOTS"), dict(pioenv="MeshTracker_X1_sensor"),
+                         dict(pioenv="MeshTracker_X1_companion_radio_ble"), dict(pioenv="t1000e_companion_radio_usb")]:
+            with self.subTest(override=override):
+                untouched, _ = run_selector(**{**config, "flags": flags, **override})
+                self.assertEqual(untouched.board.updates, [])
+
     def test_legacy_sd_receiver_reserves_auth_without_hybrid_features(self):
         for flags, cppdefines in (("-D OTA_SD_STORE=1", ()),
                                   ((), [("OTA_SD_STORE", 1)]),

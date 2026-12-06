@@ -5,6 +5,9 @@
 #include "OtaVerify.h"
 #include "OtaSelf.h"
 #include "OtaDualBoot.h"
+#ifdef MOTA_TRACKER_SLOTS
+#include "OtaTrackerSlotSetup.h"
+#endif
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 #include "OtaFlashLayout_nrf52.h"
 #endif
@@ -128,7 +131,15 @@ static bool verify_boot_slot(OtaStore& store, const OtaBootSlot slots[2], unsign
 
 static OtaStore* boot_slot_store(OtaContext& c) {
   if (!ota_dual_boot_available()) return nullptr;
-#if defined(OTA_TOWER_AUTO_STORE)
+#ifdef MOTA_TRACKER_SLOTS
+  if (tracker_slot_report(false).state != TrackerSlotState::Owned) return nullptr;
+#endif
+#if defined(MOTA_X1_LFS_SLOTS)
+  return x1_boot_slot_store();
+#elif defined(MOTA_T1000_MANUAL_SLOTS)
+  if (t1000_owned_slots_need_deflate() && !ota_t1000_slot_deflate_supported()) return nullptr;
+  return &t1000_boot_slot_store();
+#elif defined(OTA_TOWER_AUTO_STORE)
   if (c.fetch_store.selectStorage() && c.fetch_store.usesExternalStore()) return &c.fetch_store.sdStore();
 #elif defined(OTA_RAK_AUTO_STORE)
   if (!c.fetch_store.selectStorage()) return nullptr;
@@ -152,12 +163,6 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
   bool save = !strncmp(a, "slot save ", 10);
   const char* arg = status ? nullptr : save ? a + 10 : !strncmp(a, "boot ", 5) ? a + 5 : nullptr;
   uint8_t expected[4];
-  if (!status && (!arg || (*arg != 'A' && *arg != 'B') ||
-      (save ? arg[1] != 0 : (arg[1] != ' ' || !parse_hex_exact(arg + 2, expected, sizeof(expected)))))) {
-    strcpy(reply, "ERR use ota slots, ota slot save A|B, or ota boot A|B <8-hex hash>");
-    return;
-  }
-
   const auto state = c.manager.fetchState();
   if (board.isOTAUpdateRunning() ||
       (state != OtaManager::IDLE && state != OtaManager::FAILED && state != OtaManager::COMPLETE) ||
@@ -168,6 +173,14 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
 #endif
       ) {
     strcpy(reply, "ERR OTA busy or staged");
+    return;
+  }
+#ifdef MOTA_TRACKER_SLOTS
+  if (handle_tracker_slot_setup(a, reply)) return;
+#endif
+  if (!status && (!arg || (*arg != 'A' && *arg != 'B') ||
+      (save ? arg[1] != 0 : (arg[1] != ' ' || !parse_hex_exact(arg + 2, expected, sizeof(expected)))))) {
+    strcpy(reply, "ERR use ota slots, ota slot save A|B, or ota boot A|B <8-hex hash>");
     return;
   }
   OtaStore* store = boot_slot_store(c);

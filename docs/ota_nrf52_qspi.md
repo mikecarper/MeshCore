@@ -33,7 +33,14 @@ On a board with compatible Keymind Cascade firmware, a slot-capable standard OTA
 
 Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog. The switch controls require a running application. Use DFU recovery if the selected build cannot start.
 
-**SenseCAP T1000-E and MeshTracker X1:** The flasher keeps dual boot hidden on these models. The X1 Companion gives its external flash to LittleFS for radio data, and T1000-E firmware can use the whole chip as a disk. Both need a way to store firmware files alongside existing data before their external flash can be used for switching. [X1 filesystem allocation](https://github.com/oltaco/CustomLFS/blob/0.2.3/src/CustomLFS_QSPIFlash.cpp#L787) · [T1000-E disk implementation](https://github.com/lyusupov/SoftRF/blob/master/software/firmware/source/SoftRF/src/platform/nRF52.cpp#L2163)
+### SenseCAP T1000-E and MeshTracker X1
+
+With the tracker Full Companion build, open **Dual boot** and choose **Check storage**. This reads the radio. Choose **Reserve two slots** to set up storage, then save the running build. Switching requires the matching standard OTAFIX build with tracker slot support. The application also exposes these actions as `ota slots check` and `ota slots setup`.
+
+- **T1000-E.** Setup verifies the 8 MiB flash chip and reads it in full before claiming an erased device. Existing data, including a SoftRF disk, or a failed read blocks setup. The new layout sizes each slot from the compressed running image with 12.5% growth allowance, rounded up to a 4 KiB erase boundary within the supported limits. A third extent protects both saved builds during replacement. A build too large for the reserved space is refused. Existing raw slot layouts remain readable.
+- **MeshTracker X1.** Setup checks free space in the radio’s mounted LittleFS volume and creates files there. Contacts, channels and other existing files stay in place. Saving a compressed image returns unused blocks to the filesystem. Replacing a saved image requires enough temporary space to keep its previous copy until the replacement verifies.
+
+The radio uses fast DEFLATE for saved builds on compatible bootloaders and keeps incompressible blocks raw. Each build must still fit in internal flash at its original size to run.
 
 ## Supported repeater families
 

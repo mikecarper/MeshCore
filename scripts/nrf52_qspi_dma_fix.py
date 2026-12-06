@@ -181,11 +181,41 @@ def write_if_changed(path, content):
         path.write_text(content, encoding='ascii', newline='\n')
 
 
+def patched_x1_source(source):
+    source = patched_source(source)
+    if source.count(MUZI_MOUNT_BLOCK) != 1:
+        raise RuntimeError('X1 QSPI: changed mount policy')
+    # detectChip() can run twice. An unknown ID must not reuse the descriptor
+    # left by the first successful probe.
+    source = source.replace('  return true;  // Continue with defaults',
+                            '  return false;  // Preserve unrecognized X1 storage')
+    # CustomLFS 0.2.3 normally formats on any mount error, including a FAT
+    # volume or a damaged LittleFS volume. Retain factory-blank initialization.
+    guard = '''    if (!_chip || _total_size != 8388608UL ||
+        _chip->jedec_id[0] != 0xc8 || _chip->jedec_id[1] != 0x40 || _chip->jedec_id[2] != 0x17)
+      return false;
+    alignas(uint32_t) uint32_t words[256];
+    for (uint32_t addr = 0; addr < _total_size; addr += sizeof(words)) {
+      memset(words, 0, sizeof(words));
+      if (!qspiRead(addr, words, sizeof(words))) return false;
+      for (uint32_t word : words) if (word != UINT32_MAX) return false;
+      if (!(addr % 4096u)) { yield(); }
+    }
+    if (!detectChip() || !_chip || _chip->jedec_id[0] != 0xc8 ||
+        _chip->jedec_id[1] != 0x40 || _chip->jedec_id[2] != 0x17) return false;
+'''
+    return source.replace(MUZI_MOUNT_BLOCK, guard + MUZI_MOUNT_BLOCK)
+
+
 def replace_qspi_source(build_env, node):
     source = Path(node.srcnode().get_abspath())
     if source.name != 'CustomLFS_QSPIFlash.cpp' or source.parent.name != 'src':
         return node
-    patch = patched_muzi_source if muzi_capacity_guard(build_env) else patched_macronix_source
+    if any((item[0] if isinstance(item, (tuple, list)) else item) == 'MESH_TRACKER_X1'
+           for item in build_env.get('CPPDEFINES', [])):
+        patch = patched_x1_source
+    else:
+        patch = patched_muzi_source if muzi_capacity_guard(build_env) else patched_macronix_source
     patched = patch(source.read_text(encoding='ascii'))
     headers = {}
     for name, expected in HEADERS.items():

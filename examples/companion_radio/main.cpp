@@ -324,6 +324,9 @@ static bool isNetworkTerminalActive();
   #endif
   #if defined(QSPIFLASH)
     #include <CustomLFS_QSPIFlash.h>
+    #if defined(MOTA_X1_LFS_SLOTS)
+      #include <helpers/ota/OtaStoreX1Slots.h>
+    #endif
     #include <helpers/nrf52/QspiFlashWake.h>
     DataStore store(InternalFS, QSPIFlash, rtc_clock);
   #else
@@ -4081,7 +4084,11 @@ void setup() {
     };
     mesh::nrf52::wakeQspiFlashBeforeActivate(qspi_pins);
     #endif
-    if (!QSPIFlash.begin()) {
+    const bool qspiMounted = QSPIFlash.begin();
+#if defined(MOTA_X1_LFS_SLOTS)
+    mesh::ota::x1_boot_slot_filesystem_mounted(qspiMounted);
+#endif
+    if (!qspiMounted) {
       // debug output might not be available at this point, might be too early. maybe should fall back to InternalFS here?
       MESH_DEBUG_PRINTLN("CustomLFS_QSPIFlash: failed to initialize");
 #if defined(NRF52_PLATFORM)

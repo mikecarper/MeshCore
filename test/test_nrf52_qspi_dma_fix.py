@@ -90,6 +90,64 @@ int main() {
 
 
 class QspiDmaFixTest(unittest.TestCase):
+    def test_x1_only_formats_a_fully_read_erased_chip_after_mount_failure(self):
+        compiler = shutil.which('c++') or shutil.which('g++')
+        if not compiler: self.skipTest('Host C++ compiler required')
+        source = fix.patched_x1_source(RAW)
+        mount = source.split('  // Mount filesystem\n', 1)[1].split('\n}', 1)[0]
+        self.assertNotIn('return true;  // Continue with defaults', source)
+        harness = r'''
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+struct { void println(const char*) {} } Serial;
+static struct Chip { uint8_t jedec_id[3]; } chip{{0xc8,0x40,0x17}}, *_chip = &chip;
+constexpr unsigned _total_size = 8u << 20;
+static uint8_t disk[_total_size];
+static unsigned reads, formats, failure = _total_size;
+static bool mounted, identified = true;
+static int _lfs_config;
+namespace Adafruit_LittleFS { bool begin(int*) { return mounted; } }
+bool detectChip() { return identified; }
+bool format() { ++formats; mounted = true; return true; }
+void yield() {}
+bool qspiRead(unsigned address, void* out, unsigned length) {
+  ++reads;
+  if (address == failure) return false;
+  memcpy(out, disk + address, length);
+  return true;
+}
+bool mountDisk() {
+@MOUNT@
+}
+int main() {
+  mounted = true;
+  assert(mountDisk() && !formats && !reads);
+  mounted = false;
+  memset(disk, 0xff, sizeof disk);
+  disk[sizeof disk - 1] = 0;
+  assert(!mountDisk() && !formats);
+  disk[sizeof disk - 1] = 0xff;
+  failure = _total_size - 1024;
+  assert(!mountDisk() && !formats);
+  failure = _total_size;
+  identified = false;
+  assert(!mountDisk() && !formats);
+  identified = true;
+  chip.jedec_id[2] = 0x16; reads = 0;
+  assert(!mountDisk() && !formats && !reads);
+  chip.jedec_id[2] = 0x17;
+  assert(mountDisk() && formats == 1 && reads == _total_size / 1024);
+}
+'''
+        with tempfile.TemporaryDirectory(prefix='x1-mount-') as temp:
+            src = Path(temp) / 'mount.cpp'
+            exe = Path(temp) / 'mount'
+            src.write_text(harness.replace('@MOUNT@', mount), encoding='ascii')
+            subprocess.run([compiler, '-std=c++17', '-O2', '-Wall', '-Werror',
+                            str(src), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True, timeout=10)
+
     def test_exact_source_transform_idempotence_and_unknown_refusal(self):
         fixed = fix.patched_source(RAW)
         self.assertEqual(fix.digest(RAW), fix.SOURCE_SHA256)

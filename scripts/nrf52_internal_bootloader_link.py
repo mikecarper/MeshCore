@@ -29,6 +29,34 @@ requested = (
     or env["PIOENV"] in direct_targets
 )
 
+def effective_defines():
+    policy_path = Path(env["PROJECT_DIR"]) / "scripts/nrf52_flash_trim.py"
+    spec = importlib.util.spec_from_file_location("nrf52_link_flags", policy_path)
+    policy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(policy)
+    return policy.flag_defines(env.get("BUILD_FLAGS", ()), env.get("CPPDEFINES", ()))
+
+
+# The X1 Full release uses the USB Companion recipe with both transports.
+# Its second filesystem lives entirely on external QSPI. The base recipe's
+# internal ExtraFS reservation is unused. Primary InternalFS begins at 0xED000;
+# pio_endf.py enforces the slot journal at 0xEC000 on the packaged image.
+if env["PIOENV"] == "MeshTracker_X1_companion_radio_usb":
+    flags = effective_defines()
+    if flags.get("MOTA_X1_LFS_SLOTS") == "1":
+        board = env.BoardConfig()
+        required = ("COMPANION_RADIO_FULL", "QSPIFLASH", "MOTA_MANUAL_COMPANION_SLOTS")
+        if (requested or env.get("BOARD") != "seeed-mesh-tracker-x1"
+                or board.get("build.mcu") != "nrf52840"
+                or any(flags.get(flag) != "1" for flag in required)
+                or Path(board.get("build.ldscript", "")).name != "nrf52840_s140_v7_extrafs.ld"):
+            raise RuntimeError("X1 slots require the Full Companion with its external QSPI filesystem")
+        linker = Path(env["PROJECT_DIR"]) / "boards/nrf52840_s140_v7.ld"
+        board.update("build.ldscript", str(linker))
+        board.update("upload.maximum_size", 0xED000 - 0x27000)
+        env.Replace(LDSCRIPT_PATH=str(linker))
+        print("X1 Full Companion: external QSPI filesystem; internal slot journal at 0xEC000")
+
 # A field node on OTAFIX2.4 cannot receive a hybrid flash/RAM handoff or
 # replace its own bootloader. Keep its ordinary application OTA path and
 # linker when explicitly building a legacy-compatible destination image.
@@ -75,12 +103,7 @@ if requested:
     if legacy_flash == "1":
         # Unified RAK receivers can select SD at runtime even in legacy flash
         # mode. Reserve its 72-byte authorization ABI without a hybrid arena.
-        policy_path = Path(env["PROJECT_DIR"]) / "scripts/nrf52_flash_trim.py"
-        spec = importlib.util.spec_from_file_location("nrf52_legacy_sd_flags", policy_path)
-        policy = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(policy)
-        definitions = policy.flag_defines(env.get("BUILD_FLAGS", ()),
-                                          env.get("CPPDEFINES", ()))
+        definitions = effective_defines()
         sd_receiver = (definitions.get("OTA_SD_STORE") is not None and
                        definitions.get("OTA_SEEDER_ONLY") is None)
         if sd_receiver:

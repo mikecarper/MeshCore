@@ -28,6 +28,9 @@
   #include "OtaBlInfo.h"            // read the bootloader capability marker before arming an apply
   #include "OtaRollback.h"
   #include "OtaDualBoot.h"
+  #ifdef MOTA_X1_LFS_SLOTS
+    #include "OtaStoreX1Slots.h"
+  #endif
   #ifdef MOTA_BOOT_SLOTS_SUPPORTED
     #include <InternalFileSystem.h>
     #include "../IdentityStore.h"
@@ -952,7 +955,7 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
 }
 #endif
 
-#if defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE)
+#if defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE) || defined(MOTA_TRACKER_SLOTS)
 static const size_t NRF52_APPLY_MSG_CAP = 96;
 
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
@@ -1123,8 +1126,32 @@ static bool dual_boot_headroom(bool fresh) {
       ota_bootloader_live_bank_preserves_scratch(base, self.image_len, dual_boot_page());
 }
 
+#ifdef MOTA_TRACKER_SLOTS
+#ifdef MOTA_T1000_MANUAL_SLOTS
+bool ota_t1000_slot_deflate_supported() {
+  return ota_tracker_bootloader_ready() && bootloader_has_marker("MC2T1DZ1");
+}
+#endif
+#ifdef MOTA_X1_LFS_SLOTS
+bool ota_x1_slot_deflate_supported() {
+  return ota_tracker_bootloader_ready() && bootloader_has_marker("MC2X1DZ1");
+}
+#endif
+bool ota_tracker_bootloader_ready() {
+#if defined(MOTA_X1_LFS_SLOTS)
+  const char* medium = "MC2SX1L1";
+#else
+  const char* medium = "MC2ST1E1";
+#endif
+  return bootloader_has_marker(medium) && bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY);
+}
+#endif
+
 bool ota_dual_boot_available() {
   OtaBootSlot slots[2];
+#ifdef MOTA_TRACKER_SLOTS
+  if (!ota_tracker_bootloader_ready()) return false;
+#endif
   return bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY) && !ota_nrf52_trial_pending() &&
          dual_boot_headroom(false) && ota_read_boot_slots(slots) && dual_boot_journal_available(dual_boot_page());
 }
@@ -1156,8 +1183,12 @@ bool ota_dual_boot_save(char slot, const OtaBootSlot& value) {
   c.slots[slot - 'A'] = value;
   c.crc = slot_record_crc(c);
   mesh::AtomicFileWriter writer(&InternalFS, SLOT_PATH);
-  return writer && writer.write(reinterpret_cast<const uint8_t*>(&c), sizeof(c)) == sizeof(c) &&
-         writer.commit();
+  if (!writer || writer.write(reinterpret_cast<const uint8_t*>(&c), sizeof(c)) != sizeof(c) ||
+      !writer.commit()) return false;
+#ifdef MOTA_X1_LFS_SLOTS
+  x1_boot_slot_saved(c.slots);
+#endif
+  return true;
 }
 
 bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint8_t live_hash[32]) {

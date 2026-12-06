@@ -9,6 +9,15 @@ namespace ota {
 // Storage writes complete and verify before save publishes a descriptor.
 // A missing descriptor succeeds with size zero. An unreadable catalog fails.
 bool ota_dual_boot_available();
+#ifdef MOTA_TRACKER_SLOTS
+bool ota_tracker_bootloader_ready();
+#ifdef MOTA_T1000_MANUAL_SLOTS
+bool ota_t1000_slot_deflate_supported();
+#endif
+#ifdef MOTA_X1_LFS_SLOTS
+bool ota_x1_slot_deflate_supported();
+#endif
+#endif
 bool ota_dual_boot_catalog_incompatible();
 bool ota_dual_boot_load(char slot, OtaBootSlot& out);
 bool ota_dual_boot_live(uint32_t& size, uint8_t hash[32]);

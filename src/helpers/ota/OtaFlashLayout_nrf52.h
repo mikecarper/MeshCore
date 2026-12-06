@@ -58,6 +58,11 @@ static const uint8_t  GPREGRET2_OTA_STAGE_QSPI     = 0x51u;
 static const uint8_t  GPREGRET2_OTA_STAGE_RAK15001 = 0x52u;
 static const uint8_t  GPREGRET2_OTA_STAGE_HEADER_W25 = 0x54u;
 static const uint8_t  GPREGRET2_OTA_STAGE_SD       = 0x53u;
+// Snapshot-only sources. Neither selector authorizes raw mOTA staging.
+static const uint8_t  MOTA_SLOT_MEDIA_T1000        = 0x55u;
+static const uint8_t  MOTA_SLOT_MEDIA_X1           = 0x56u;
+static const uint8_t  MOTA_SLOT_MEDIA_T1000_DEFLATE = 0x57u;
+static const uint8_t  MOTA_SLOT_MEDIA_X1_DEFLATE   = 0x58u;
 static const uint8_t  GPREGRET2_OTA_STAGE_HYBRID   = 0xA6u;
 
 // Fixed SRAM reserved by the dedicated internal-only mOTA linker. A hybrid
