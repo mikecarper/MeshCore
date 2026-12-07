@@ -4,57 +4,62 @@
 
 # Power saving for Repeaters and Companions
 
-Start with the settings that preserve the coverage and services you need.
-Device power saving lets the MCU idle between jobs. LoRa RX power saving
-(RXPS) duty-cycles the radio, which can trade reception margin for lower idle
-current. Forwarding filters save transmit airtime by limiting what a repeater
-relays. Support and defaults vary by firmware build and board.
-
 ## Repeaters
 
-### Start with continuous receive
+### Maximum power savings
 
-For a repeater that should keep forwarding and listening continuously, use
-device power saving and leave the radio in continuous RX for the baseline.
+For a repeater using one LoRa profile, start with this combination.
 
 ```text
 set powersaving on
-set powersaving.poll.ms 64
-set radio.rxps off
-get repeat
-get radio.rxps.status
+set radio.rxps 8
+set powersaving.poll.ms 4096
 ```
 
-Check for `on` from `get repeat` and `effective=continuous` from RXPS
-status. The 64 ms default idle poll cap allows earlier wakes for radio
-interrupts and scheduled work. ESP32
-repeaters can wait five minutes after boot before permitting light sleep.
-When taking measurements, end the USB session and disconnect host data if
-possible. Some boards keep the CPU awake for a console or active service.
-[Device power saving and board exceptions](cli_commands.md#view-or-change-this-nodes-power-saving-flag)
+Level 8 is the highest guarded LoRa RXPS setting. Check
+`get radio.rxps.status` for `effective=armed` and `get repeat` for `on`.
+Test forwarding and remote login on your weakest links, including the
+shortest preambles in use. If reception suffers, try level 6 or 3, or use
+`set radio.rxps off` for continuous receive. Radio2 scanning suspends RXPS.
+Only use `set radio2 off` if the second profile is unused.
+[RXPS levels and status](cli_commands.md#view-or-change-rx-duty-cycle-power-saving)
 
-| Change | What to check |
-| --- | --- |
-| Disable unused 2.4 GHz services | Use `set wifi off` or `set espnow off` for services you can spare. `set 2.4ghz off` pauses Wi-Fi, Bluetooth, and ESP-NOW together. Make changes over a connection that remains available. `set 2.4ghz on` restores the previous selection. [Wireless controls](cli_commands.md#turn-wifi-esp-now-or-all-24-ghz-services-on-or-off) |
-| Keep required bridges lean | Disable unused MQTT, UDP, and RS232 services individually. Try `set wifi.powersave min` when Wi-Fi must stay up. Test the bridge under load, especially before using `max` on a supported build. [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
-| Turn off indicators and logging | Use `set display.mode off` if you never use the screen, `set leds off` for software-controlled LEDs, and `set usb.logging off` when logs are unnecessary. USB display settings are separate. [Display modes](cli_commands.md#set-display-modes-and-timeouts) |
-| Reduce GPS use | Use `set gps off` at a fixed site that already has a saved location. Use `set gps clock` for periodic clock sync or `set gps ps` for duty-cycled GPS. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
-| Keep one LoRa profile when practical | Check `get radio2`. If the second profile serves no traffic you need, `set radio2 off` stops scanning. A shared radio listens to one profile at a time, and scanning normally suspends RXPS. Check MediaMesh, Meshtext, and other services using radio2 first. [Radio profiles and MCU sleep](radio_profiles.md#mcu-power-saving-while-scanning) |
-| Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
-| Review board power settings | Leave `cpu.freq` on `auto` on supported ESP32 boards as a starting point. Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
-| Plan for a low battery | `repeat.battery` and `flood.battery` can pause relaying below defined battery percentages while keeping the repeater's own adverts and remote CLI available. Verify the voltage source with `get battery.forward`. The emergency battery schedule goes further and takes LoRa offline during its sleep window. [Forwarding thresholds](cli_commands.md#pause-forwarding-when-the-battery-is-low) · [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
+4096 ms is the maximum idle polling interval. Radio interrupts and scheduled
+work can wake the CPU sooner, while polling-only services may respond more
+slowly. If you see lag, restore `set powersaving.poll.ms 64`. On the RAK3401
+idle bench, moving from 64 to 4096 ms reduced estimated CPU usage from 1.40%
+to 1.14% with continuous RX and forwarding off.
+[RAK3401 bench results](test-results/rak3401_cpu_usage_usb_disabled_2026-12-04.md)
+· [Idle poll and diagnostics](cli_commands.md#diagnose-what-prevents-power-saving)
 
-### Packet filters and transmit airtime
+<a id="packet-filters-and-transmit-airtime"></a>
 
-Filters apply after reception. They can save TX power on a busy site even when
-the receiver stays on all day. If your site is meant to forward every eligible
-packet, start with CPU sleep and unused services and leave forwarding rules alone.
+### Save power by forwarding less traffic
+
+Filtering floods that the repeater would otherwise forward saves TX airtime.
+This helps on busy sites even with continuous RX.
+
+#### Three-hop limit for one-byte paths
+
+On repeaters with the generalized rule engine, these rules cap one-byte
+request and response floods at three hops. Two- and three-byte paths keep
+their existing rules.
+
+```text
+set flood.rule type=req hashbytes=1 hops=3+ drop
+set flood.rule type=response hashbytes=1 hops=3+ drop
+get flood.rule
+```
+
+Check remote login from your usual access path after changing these rules.
+Undo a row with `del flood.rule.<slot>`.
+[Remote administration lockout warning](flood_filtering.md#remote-administration-lockout-warning)
 
 #### High-traffic mesh rules
 
-Use the rules that fit your site. In this example, requests and group data
-stop at three received hops, while responses, anonymous requests, and path
-packets travel up to nine. Flooded control packets get one hop. Check that
+This broader example applies across path widths. Requests and group data stop
+at three received hops, while responses, anonymous requests, and path packets
+travel up to nine. Flooded control packets get one hop. Check that
 remote administration and group-data services such as MediaMesh still have
 the range they need.
 
@@ -69,24 +74,8 @@ set flood.filter control 1+
 get flood.filter
 ```
 
-#### Three-hop limit for one-byte paths
-
-To limit only one-byte request and response floods to three hops, use these
-two rules in place of the `req` and `response` rows above. If those broader
-rows are already present, find their slots with `get flood.rule` and remove
-them with `del flood.rule.<slot>`.
-
-```text
-set flood.rule type=req hashbytes=1 hops=3+ drop
-set flood.rule type=response hashbytes=1 hops=3+ drop
-get flood.rule
-```
-
-The rules stop forwarding when a packet arrives with three or more path
-entries. One-byte floods received at zero, one, or two hops and floods with
-two- or three-byte path hashes remain subject to the other forwarding rules.
-Local delivery and direct routes continue to work under their existing rules.
-These commands require a build with the generalized rule engine.
+If you want the one-byte caps only, remove any broader `req` and `response`
+rows. Find their slots with `get flood.rule`.
 
 - Test the affected traffic and a remote login from your normal access path.
   Keep a local recovery path before applying a broad deny or rate limit.
@@ -110,24 +99,24 @@ These commands require a build with the generalized rule engine.
   updates will arrive less often. [Advert scheduling](cli_commands.md#view-or-change-the-flood-advert-interval)
   · [Text beacons](tx_beacons.md) · [Telemetry TX](cli_commands.md#read-repeater-telemetry-history)
 
-### Try deeper savings on the bench
+### Reduce other loads
 
-- Start with `set radio.rxps conservative` (level 3). If delivery holds,
-  test `balanced` (level 6) before `max` (level 8). Named settings assume
-  a 16-symbol preamble. Compare against continuous RX with the actual preambles
-  and weak signals you need to receive. `get radio.rxps.status` should report
-  `armed`. Use `set radio.rxps off` to restore continuous RX.
-  [RXPS levels and recovery](cli_commands.md#view-or-change-rx-duty-cycle-power-saving)
+| Change | What to check |
+| --- | --- |
+| Disable unused 2.4 GHz services | Use `set wifi off` or `set espnow off` for services you can spare. `set 2.4ghz off` pauses Wi-Fi, Bluetooth, and ESP-NOW together. Make changes over a connection that remains available. `set 2.4ghz on` restores the previous selection. [Wireless controls](cli_commands.md#turn-wifi-esp-now-or-all-24-ghz-services-on-or-off) |
+| Keep required bridges lean | Disable unused MQTT, UDP, and RS232 services individually. Try `set wifi.powersave min` when Wi-Fi must stay up. Test the bridge under load, especially before using `max` on a supported build. [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
+| Turn off indicators and logging | Use `set display.mode off` if you never use the screen, `set leds off` for software-controlled LEDs, and `set usb.logging off` when logs are unnecessary. USB display settings are separate. [Display modes](cli_commands.md#set-display-modes-and-timeouts) |
+| Reduce GPS use | Use `set gps off` at a fixed site that already has a saved location. Use `set gps clock` for periodic clock sync or `set gps ps` for duty-cycled GPS. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
+| Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
+| Review board power settings | Leave `cpu.freq` on `auto` on supported ESP32 boards as a starting point. Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
+| Plan for a low battery | `repeat.battery` and `flood.battery` can pause relaying below defined battery percentages while keeping the repeater's own adverts and remote CLI available. Verify the voltage source with `get battery.forward`. The emergency battery schedule goes further and takes LoRa offline during its sleep window. [Forwarding thresholds](cli_commands.md#pause-forwarding-when-the-battery-is-low) · [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
+
 - If you need the external LNA on a supported Heltec repeater, check
-  `get radio.fem.rxps`. FEM gating can bypass the LNA during RXPS
-  light-sleep intervals when MCU power saving and RXPS are both active.
+  `get radio.fem.rxps` and enable gating with `set radio.fem.rxps on`. Gating
+  can bypass the LNA during light sleep when MCU power saving and RXPS
+  are both active.
   Verify the gating counter and weak-signal reception.
   [FEM LNA gating](cli_commands.md#view-or-change-lora-fem-lna-gating-during-rx-power-saving)
-- Increase `powersaving.poll.ms` from 64 ms only if you can check both packet
-  delivery and management responsiveness. The upper limit is 4096 ms, so
-  polling-only work can wait much longer. The setting does not change the
-  LoRa RXPS cycle. Restore `set powersaving.poll.ms 64` if service latency
-  rises. [Idle poll and diagnostics](cli_commands.md#diagnose-what-prevents-power-saving)
 - On supported ESP32 builds, test RX Quiet separately with RXPS off.
   The transceiver remains in continuous RX while the MCU can sleep through
   quiet windows when its sleep guards allow it. Verify packet delivery and
@@ -182,7 +171,8 @@ interval after the app goes quiet. Keep Bluetooth on for a BLE-connected phone.
 
 1. Measure average current from the battery input under the same signal,
    traffic and app or bridge load. Record a quiet window and an active
-   window. Avoid a host USB session during the quiet measurement.
+   window. Close host USB sessions. Some ESP32 repeaters wait five minutes
+   after boot before permitting light sleep.
 2. Change one setting at a time. Send numbered packets with retries
    accounted for. Check weak signals, mixed preambles and bursts. For a
    repeater, count forwarded packets and test remote login as well as RX.
