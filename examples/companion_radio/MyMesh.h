@@ -1215,6 +1215,29 @@ private:
   uint32_t cli_inbox_notice_at = 0;
   void serviceCliInboxNotice();
   bool hasUnreadCliReply();
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  struct AppTelemetryReply {
+    BaseSerialInterface* route = nullptr;
+    uint32_t generation = 0;
+    uint32_t deadline = 0;
+    uint32_t timestamp = 0;
+    uint8_t peer[PUB_KEY_SIZE];
+    uint8_t header[16];
+    uint8_t header_size = 0;
+    std::unique_ptr<mesh::CompanionTelemetryTerminal> table;
+
+    void clear() {
+      table.reset();
+      route = nullptr;
+      header_size = 0;
+    }
+  } app_telemetry;
+  void expireAppTelemetry();
+  void noteAppTelemetryCommand(const ContactInfo& recipient, const char* text);
+  void prepareAppTelemetry(const ContactInfo& sender, uint32_t timestamp, const char* text);
+  void noteAppTelemetryDelivered(BaseSerialInterface* route, const uint8_t* frame, size_t length);
+  bool sendAppTelemetryPage(BaseSerialInterface* route);
+#endif
 #if COMPANION_FEATURE_CHANNEL_TEXT_DEDUP
   mesh::RecentChannelText<MAX_GROUP_CHANNELS, COMPANION_RTC_TEXT_HISTORY_SLOTS> recent_channel_text;
   bool channel_text_dedup_loaded = false;

@@ -11,13 +11,11 @@ public:
   bool start(const char* reply);
   bool active() const { return _stage != Stage::Idle; }
   void clear() { _stage = Stage::Idle; }
+  size_t writeTablePage(char* text, size_t capacity);
 
   template <typename Output> void service(Output& output) {
     if (!active()) return;
-    if (_line_length == 0) {
-      formatLine();
-      while (_line[_line_length]) ++_line_length;
-    }
+    prepareLine();
     const size_t remaining = _line_length - _line_offset;
     const size_t written = output.write(
         reinterpret_cast<const uint8_t*>(_line + _line_offset), remaining);
@@ -25,16 +23,15 @@ public:
       _line_offset += written;
       return;
     }
-    _line_length = _line_offset = 0;
-    if (_stage == Stage::Header) _stage = Stage::Rows;
-    else if (_stage == Stage::Prompt) clear();
-    else if (++_row == _rows) _stage = Stage::Prompt;
+    advanceLine();
   }
 
 private:
   enum class Stage : uint8_t { Idle, Header, Rows, Prompt };
 
   void formatLine();
+  void prepareLine();
+  void advanceLine();
   void formatGps(const char* timestamp);
   void formatExtrema();
   bool validExtrema(size_t length) const;

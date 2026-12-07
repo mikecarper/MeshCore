@@ -576,9 +576,10 @@ int main() {
                     **selected, "FLOOD_PACKET_FILTER_SLOTS": 32,
                 }, target)
                 self.assertEqual(larger["components"]["flood_filter_table"], 32 * 300 + 16)
-                self.assertEqual(larger["required_heap_bytes"] - original["required_heap_bytes"], 28 * 300)
+                self.assertEqual(larger["components"]["flood_rule_activity"], 7 * (32 + 2) * 4 + 16)
+                self.assertEqual(larger["required_heap_bytes"] - original["required_heap_bytes"], 28 * (300 + 7 * 4))
                 for name, value in original["components"].items():
-                    if name != "flood_filter_table":
+                    if name not in ("flood_filter_table", "flood_rule_activity"):
                         self.assertEqual(larger["components"][name], value)
                 self.assertEqual(larger["components"]["display_pixels_and_driver"], 12801 + 1024)
                 self.assertEqual(larger["components"]["loop_and_callback_stacks"], 8192 + 3072)
@@ -588,7 +589,7 @@ int main() {
                 self.assertEqual(larger["components"]["ota_generic_source_buffers"], 1536 + 2048 + 32)
                 self.assertEqual(larger["components"]["allocation_and_transient_margin"], 4096)
                 self.assertEqual(larger["components"].get("host_kiss_codec", 0), 2048 if full else 0)
-                self.assertEqual(larger["required_heap_bytes"], 78145 if full else 76097)
+                self.assertEqual(larger["required_heap_bytes"], 79113 if full else 77065)
                 self.assertEqual(larger["required_contiguous_bytes"], 13825)
 
     def test_t096_canvas_configuration_does_not_reduce_companion_capacities(self):
@@ -915,7 +916,6 @@ int main() {
                  "MESH_CLIENT_REPEATER_ONLY": 1}
         target = "Station_G3_ESP32_repeater"
         original = ram.requirements("ESP32_PLATFORM", flags, target)
-        advert = original["components"]["repeater_advert_storage_fallback"]
         for extra in ({"PORTABLE_MQTT_OBSERVER": 1}, {"PORTABLE_MQTT_OBSERVER": 0},
                       {"FLOOD_ADVERT_IRAM_WORD_STORAGE": 1},
                       {"FLOOD_ADVERT_RTC_FAST_SLOTS": 16},
@@ -923,11 +923,15 @@ int main() {
                       {"FLOOD_ADVERT_RTC_FAST_SLOTS": 50, "FLOOD_ADVERT_RTC_SLOW_SLOTS": 50}):
             with self.subTest(extra=extra):
                 policy = ram.requirements("ESP32_PLATFORM", {**flags, **extra}, target)
+                excluded = {"repeater_advert_storage_fallback"}
+                if "PORTABLE_MQTT_OBSERVER" in extra:
+                    excluded.add("flood_rule_activity")
                 self.assertEqual(policy["components"], {
                     k: v for k, v in original["components"].items()
-                    if k != "repeater_advert_storage_fallback"})
+                    if k not in excluded})
                 self.assertEqual(policy["required_heap_bytes"],
-                                 original["required_heap_bytes"] - advert)
+                                 original["required_heap_bytes"]
+                                 - sum(original["components"][name] for name in excluded))
         disabled_backends = {"FLOOD_ADVERT_IRAM_WORD_STORAGE": 0,
                              "FLOOD_ADVERT_RTC_FAST_SLOTS": 0, "FLOOD_ADVERT_RTC_SLOW_SLOTS": 0}
         self.assertEqual(ram.requirements("ESP32_PLATFORM", {
@@ -1520,6 +1524,7 @@ int main() {
             "radio_packet_pool": 10240,
             "client_table": 9104,
             "flood_filter_table": 63 * 300 + 16,
+            "flood_rule_activity": 7 * (63 + 2) * 4 + 16,
             "ota_generic_source_buffers": 3616,
             "ota_encoder_workspace": 1040,
             "ota_self_source_scratch": 4128,
@@ -1527,7 +1532,7 @@ int main() {
             "screen_objects_and_history": 2048,
             "allocation_and_transient_margin": 4096,
         })
-        self.assertEqual(selected["required_heap_bytes"], 80836)
+        self.assertEqual(selected["required_heap_bytes"], 82672)
         self.assertEqual(selected["required_contiguous_bytes"], 18916)
         # Rule compaction and same-driver OLED accounting retain the other
         # reserves. Payload-bound narrowing saves another four bytes per row.
@@ -1535,7 +1540,7 @@ int main() {
         # the existing real-ELF gate.
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "firmware.elf"
-            for available, expected in ((80835, False), (80836, True), (81668, True)):
+            for available, expected in ((81668, False), (82671, False), (82672, True)):
                 with self.subTest(available=available):
                     elf32(path, {"__HeapBase": (0x20010000, 0),
                                  "__HeapLimit": (0x20010000 + available, 0)})
@@ -1629,7 +1634,7 @@ int main() {
         }
         full = ram.requirements("ESP32_PLATFORM", defines, "Heltec_v3_repeater_observer_mqtt")
         parts = full["components"]
-        self.assertEqual(full["required_heap_bytes"], 201684)
+        self.assertEqual(full["required_heap_bytes"], 203520)
         self.assertEqual(parts["display_pixels_and_driver"], 2048)
         self.assertEqual(parts["uart_bridge_and_driver"], 3072 + 4096)
         self.assertEqual(parts["wireless_stacks"], 49152)

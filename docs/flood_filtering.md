@@ -846,6 +846,24 @@ If even the short command exceeds one reply, it returns
 Saving such a rule still succeeds and reports that its details exceed the
 reply size.
 
+### Read daily activity
+
+For activity, run `get fr.stats.3` for slot 3. `get flood.rule.stats.3` and
+`get flood.filter.stats.3` use the same counters. Compact repeaters support the
+`flood.filter` form. Use page `0` for today and the preceding two UTC days,
+page `1` for the next three days, and page `2` for the oldest day in the week.
+The default is page `0`.
+
+Each row shows the day's packet total, the number of packets the selected rule
+acted on, and the percentage. The packet total is shared across rules. A
+packet contributes once per radio, bridge, or crossover filter evaluation.
+The selected rule contributes once to that evaluation when it drops or
+rate-limits the packet, changes its scope, allows a retry, or stops a later
+matching rule. A day without traffic shows `n/a` for the percentage.
+
+Counters require a UTC clock and reset on reboot. Replacing or deleting a rule
+clears that slot's action counts. Disabling or enabling it keeps its counts.
+
 ### Shorthand for copying rules
 
 On generalized repeaters and ESP32 room servers, `fr` is a shorter name

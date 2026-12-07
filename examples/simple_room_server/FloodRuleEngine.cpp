@@ -878,7 +878,7 @@ bool FloodRuleEngine::resolveTargetRegion(
   return true;
 }
 
-uint32_t FloodRuleEngine::applyStop(uint32_t match_mask) {
+uint32_t FloodRuleEngine::applyStop(uint32_t match_mask, uint32_t* actions) {
   uint8_t priorities[RULE_SLOTS];
   uint8_t specificities[RULE_SLOTS];
   uint8_t stop_flags[RULE_SLOTS];
@@ -899,13 +899,13 @@ uint32_t FloodRuleEngine::applyStop(uint32_t match_mask) {
         region_usable) ? 1 : 0;
   }
   return FloodFilterPolicy::truncateRulesAtStop(
-      match_mask, priorities, specificities, stop_flags, RULE_SLOTS);
+      match_mask, priorities, specificities, stop_flags, RULE_SLOTS, actions);
 }
 
 uint32_t FloodRuleEngine::evaluate(
     const mesh::Packet* packet, bool temp_radio_active,
     bool incoming_region_allowed,
-    const RegionEntry* incoming_region, uint8_t context) {
+    const RegionEntry* incoming_region, uint8_t context, uint32_t* actions) {
   static_assert(RULE_SLOTS <= 32,
                 "flood rule match mask supports at most 32 slots");
   if (packet == NULL) return 0;
@@ -955,7 +955,7 @@ uint32_t FloodRuleEngine::evaluate(
             FloodRuleExtensions::probabilityRoll(packet, _probability_seed, unsigned(i), context))) continue;
     result |= (uint32_t)1U << i;
   }
-  return applyStop(result);
+  return applyStop(result, actions);
 }
 
 bool FloodRuleEngine::hasRetryRules() const {
@@ -965,17 +965,20 @@ bool FloodRuleEngine::hasRetryRules() const {
   return false;
 }
 
-bool FloodRuleEngine::allowsRetry(uint32_t match_mask) const {
+bool FloodRuleEngine::allowsRetry(uint32_t match_mask, uint32_t* actions) const {
   for (int i = 0; i < RULE_SLOTS; i++) {
     if ((match_mask & ((uint32_t)1U << i)) != 0
-        && _entries[i].retry_on_match) return true;
+        && _entries[i].retry_on_match) {
+      mesh::flood_activity::mark(actions, i);
+      return true;
+    }
   }
   return false;
 }
 
 bool FloodRuleEngine::applyScope(mesh::Packet* packet, uint32_t match_mask,
                                  bool& scope_set, bool& fast_track,
-                                 bool log_change) {
+                                 bool log_change, uint32_t* actions) {
   scope_set = false;
   fast_track = false;
   if (packet == NULL || !packet->isRouteFlood()) return false;
@@ -1007,6 +1010,7 @@ bool FloodRuleEngine::applyScope(mesh::Packet* packet, uint32_t match_mask,
     scope_set = true;
     fast_track = FloodFilterPolicy::fastTrackScopeChange(
         changed, entry.scope_uses_slow_timing);
+    if (changed) mesh::flood_activity::mark(actions, i);
     if (changed && log_change) {
       MESH_DEBUG_PRINTLN(
           "flood.rule set scope slot=%d type=%d hops=%d scope=%s tx=%s",
@@ -1020,7 +1024,7 @@ bool FloodRuleEngine::applyScope(mesh::Packet* packet, uint32_t match_mask,
 
 bool FloodRuleEngine::shouldBlock(const mesh::Packet* packet,
                                   uint32_t match_mask,
-                                  uint32_t now_millis) const {
+                                  uint32_t now_millis, uint32_t* actions) const {
   if (packet == NULL) return false;
   if (match_mask & (uint32_t(1) << 31)) return true;
   uint8_t type = packet->getPayloadType();
@@ -1041,6 +1045,7 @@ bool FloodRuleEngine::shouldBlock(const mesh::Packet* packet,
       blocked = true;
     }
     if (blocked) {
+      mesh::flood_activity::mark(actions, i);
       MESH_DEBUG_PRINTLN(
           "allowPacketForward: flood.rule matched slot=%d type=%d hops=%d",
           i + 1, type, hops);
@@ -1801,6 +1806,7 @@ void FloodRuleEngine::set(const char* args, char* reply,
     copyString(reply, "Err - unable to save flood filter", 160);
     return;
   }
+  if (!FloodFilterPolicy::sameRuleConfiguration(previous, candidate)) _activity.clearRule(slot);
   char detail[160];
   formatDetail(slot, detail, sizeof(detail));
   if (strncmp(detail, "Err - compact", 13) == 0) {
@@ -1826,6 +1832,7 @@ void FloodRuleEngine::remove(const char* args, char* reply) {
       memcpy(_entries, previous, sizeof(Entry) * RULE_SLOTS);
       copyString(reply, "Err - unable to save flood filter", 160);
     } else {
+      _activity.clearRules();
       copyString(reply, "OK - all flood filters removed", 160);
     }
     delete[] previous;
@@ -1849,12 +1856,15 @@ void FloodRuleEngine::remove(const char* args, char* reply) {
     _entries[index] = previous;
     copyString(reply, "Err - unable to save flood filter", 160);
   } else {
+    _activity.clearRule(index);
     copyString(reply, "OK", 160);
   }
 }
 
-bool FloodRuleEngine::handleCommand(const char* command, char* reply) {
+bool FloodRuleEngine::handleCommand(const char* command, char* reply, uint32_t utc) {
   if (command == NULL || reply == NULL) return false;
+  if (_activity.handleGet(command, reply, 157, utc, RULE_SLOTS, true,
+                          [this](unsigned slot) { return _entries[slot].active; })) return true;
   if (commandMatches(command, "get flood.filter.blacklist")
       || commandMatches(command, "set flood.filter.blacklist")
       || commandMatches(command, "del flood.filter.blacklist")) {

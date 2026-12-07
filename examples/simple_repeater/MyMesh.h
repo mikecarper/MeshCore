@@ -11,6 +11,7 @@
 #include <helpers/FloodGroupPlainText.h>
 #include <helpers/FloodProfilePolicy.h>
 #include <helpers/FloodRuleExtensions.h>
+#include <helpers/FloodRuleActivity.h>
 #include <helpers/GuestLoginSettings.h>
 #include <helpers/LoginHistory.h>
 #include <helpers/RepeaterPsramStorage.h>
@@ -676,6 +677,12 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   FloodGroupModerationEntry flood_group_moderation[FLOOD_GROUP_MODERATION_SLOTS];
 #endif
   uint64_t recv_pkt_filter_match_mask;
+  struct FloodRuleSample {
+    uint64_t actions = 0;
+    bool evaluated = false;
+  };
+  FloodRuleSample* recv_pkt_filter_sample = nullptr;
+  mesh::flood_activity::Week<FLOOD_PACKET_FILTER_SLOTS, uint64_t> flood_rule_activity;
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
   bool flood_policy_has_embedded_sections;
   // A valid stored ruleset can exceed this image's runtime table. Preserve
@@ -1123,21 +1130,22 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
       const FloodPacketFilterEntry& entry,
       const mesh::Packet* packet) const;
   bool hasFloodPacketFilterRetryRules() const;
-  bool floodPacketFilterAllowsRetry(uint64_t match_mask) const;
+  bool floodPacketFilterAllowsRetry(uint64_t match_mask, uint64_t* actions) const;
   int nextFloodPacketFilterMatch(uint64_t match_mask,
                                  uint64_t visited_mask) const;
   bool resolveFloodPacketFilterTargetRegion(
       const char* name, TransportKey& scope,
       const char*& canonical_name);
-  uint64_t applyFloodPacketFilterStop(uint64_t match_mask);
+  uint64_t applyFloodPacketFilterStop(uint64_t match_mask, uint64_t* actions);
   uint64_t evaluateFloodPacketFilterMatches(
       const mesh::Packet* packet, bool incoming_region_allowed,
-      const RegionEntry* incoming_region, uint8_t context = 0);
+      const RegionEntry* incoming_region, uint8_t context = 0,
+      uint64_t* actions = nullptr);
   bool applyFloodPacketFilterScope(mesh::Packet* packet, uint64_t match_mask,
                                    bool& scope_set, bool& fast_track,
-                                   bool log_change = true);
+                                   bool log_change = true, uint64_t* actions = nullptr);
   bool shouldBlockFloodPacketForward(const mesh::Packet* packet,
-                                      uint64_t match_mask) const;
+                                    uint64_t match_mask, uint64_t* actions = nullptr) const;
   void commitFloodPacketFilterRates(const mesh::Packet* packet,
                                     uint64_t match_mask);
   void formatFloodPacketFilters(const char* args, char* reply, bool compact = false) const;

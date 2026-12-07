@@ -1518,9 +1518,12 @@ bool MyMesh::allowTransportPacket(const mesh::Packet* packet, uint8_t context) {
   RegionEntry* incoming_region = packet->hasTransportCodes() ? matched_region : NULL;
   // Use a local mask: bridge RX/TX callbacks can run inside mesh dispatch,
   // where recv_pkt_* still belongs to the ordinary radio forwarding phase.
+  uint32_t actions = 0;
   uint32_t matches = flood_rules.evaluate(packet, isAnyTempRadioActive(),
-      incoming_allowed, incoming_region, context);
-  if (flood_rules.shouldBlock(packet, matches, _ms->getMillis())) return false;
+      incoming_allowed, incoming_region, context, &actions);
+  const bool blocked = flood_rules.shouldBlock(packet, matches, _ms->getMillis(), &actions);
+  flood_rules.recordActivity(getRTCClock()->getCurrentTime(), actions);
+  if (blocked) return false;
   flood_rules.commitRates(packet, matches, _ms->getMillis());
   return true;
 }
@@ -1872,7 +1875,7 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
 #endif
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
   if (flood_rules.shouldBlock(packet, recv_pkt_rule_match_mask,
-                              _ms->getMillis())) return false;
+                              _ms->getMillis(), recv_pkt_rule_actions)) return false;
 #endif
   if (flood) {
     bool scope_allowed = recv_pkt_region != NULL;
@@ -1929,6 +1932,9 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
   bool scope_changed = false;
   bool fast_track_scope_change = false;
+  uint32_t actions = 0;
+  auto* previous_actions = recv_pkt_rule_actions;
+  recv_pkt_rule_actions = &actions;
   recv_pkt_regionless_scope_set = false;
   recv_pkt_rule_match_mask = 0;
   pkt->flood_retry_policy = mesh::FLOOD_RETRY_POLICY_DEFAULT;
@@ -1937,22 +1943,24 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
     const bool incoming_region_allowed = matched_region != NULL;
     RegionEntry* incoming_region = pkt->hasTransportCodes() ? matched_region : NULL;
     recv_pkt_rule_match_mask = flood_rules.evaluate(
-        pkt, isAnyTempRadioActive(), incoming_region_allowed, incoming_region);
+        pkt, isAnyTempRadioActive(), incoming_region_allowed, incoming_region, 0, &actions);
     if (pkt->isRouteFlood() && flood_rules.hasRetryRules()) {
       pkt->flood_retry_policy = flood_rules.allowsRetry(
-          recv_pkt_rule_match_mask)
+          recv_pkt_rule_match_mask, &actions)
           ? mesh::FLOOD_RETRY_POLICY_ALLOW
           : mesh::FLOOD_RETRY_POLICY_DENY;
     }
     bool scope_set = false;
     scope_changed = flood_rules.applyScope(
-        pkt, recv_pkt_rule_match_mask, scope_set, fast_track_scope_change);
+        pkt, recv_pkt_rule_match_mask, scope_set, fast_track_scope_change, true, &actions);
     recv_pkt_regionless_scope_set = scope_set;
   }
 #endif
   recv_pkt_region = pkt->isRouteFlood() ? region_map.findMatch(pkt, REGION_DENY_FLOOD) : NULL;
   mesh::DispatcherAction action = Mesh::onRecvPacket(pkt);
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
+  recv_pkt_rule_actions = previous_actions;
+  flood_rules.recordActivity(getRTCClock()->getCurrentTime(), actions);
   if (scope_changed && action != ACTION_RELEASE
       && action != ACTION_MANUAL_HOLD) {
     if (fast_track_scope_change) {
@@ -4492,7 +4500,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
     }
   }
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
-  else if (flood_rules.handleCommand(command, reply)) {
+  else if (flood_rules.handleCommand(command, reply, getRTCClock()->getCurrentTime())) {
     // Handled by the persistent flood rule engine.
   }
 #endif

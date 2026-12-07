@@ -863,8 +863,16 @@ query such as `cmd get telemetry.temp` or `cmd get telemetry.minmax`. The
 Companion text terminal prints the Base64 reply first and follows it with
 comma-separated columns. Timestamps use UTC. The table supports temperature,
 battery voltage, I2C voltage, GPS, both radio noise floors, and daily min/max.
-The decoder is included in text-terminal builds with room for it. Compact STM32
-builds display the Base64 reply for use with the [browser decoder](telemetry_decoder.md).
+The decoder is enabled by default across Companion transports. The compact
+Wio-E5 Mini, Wio-E5, RAK 3x72, and Tiny Relay builds have a 224 KiB application
+region and send the Base64 reply for decoding in MeshCore Open or the
+[browser decoder](telemetry_decoder.md).
+
+The same decoder serves apps that send plain `get telemetry.*` commands to a
+remote node. The Companion delivers the Base64 reply first, then sends the
+readable UTC table as additional CLI inbox replies on the requesting app
+connection. Apps using tagged commands receive the original reply for their own
+decoder. The table travels over the local Companion connection.
 
 ### ESP32 single USB serial port
 

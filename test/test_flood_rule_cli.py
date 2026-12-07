@@ -19,6 +19,7 @@ PRELUDE = r'''
 #include <vector>
 #include <Utils.h>
 #include <helpers/FloodRuleCLI.h>
+#include <helpers/FloodRuleActivity.h>
 #include <helpers/RegionNameUtils.h>
 #define MESH_ENABLE_FLOOD_RULE_ENGINE 1
 #define FLOOD_PACKET_FILTER_SCOPE_NAME_LEN 32
@@ -75,6 +76,7 @@ public:
   FloodPacketFilterEntry* flood_packet_filters=rows;
   uint8_t flood_packet_filter_slots=63,flood_channel_data_rule_slot=255;
   uint32_t flood_filter_probability_seed=0x12345678;
+  mesh::flood_activity::Week<63, uint64_t> flood_rule_activity;
   RegionMap region_map;
   bool save_ok=true;
   unsigned saves=0;
@@ -86,8 +88,8 @@ public:
   bool floodPacketFilterFieldsMatch(const FloodPacketFilterEntry&,const mesh::Packet*,bool,uint16_t,bool,const RegionEntry*,uint8_t)const;
   bool authenticateFloodPacketFilterChannel(const FloodPacketFilterEntry&,const mesh::Packet*)const;
   bool resolveFloodPacketFilterTargetRegion(const char*,TransportKey&,const char*&){return false;}
-  uint64_t applyFloodPacketFilterStop(uint64_t);
-  uint64_t evaluateFloodPacketFilterMatches(const mesh::Packet*,bool,const RegionEntry*,uint8_t);
+  uint64_t applyFloodPacketFilterStop(uint64_t,uint64_t*);
+  uint64_t evaluateFloodPacketFilterMatches(const mesh::Packet*,bool,const RegionEntry*,uint8_t,uint64_t* = nullptr);
 };
 '''
 SCENARIOS = r'''
@@ -217,7 +219,60 @@ static void incomingRegionLists() {
     assert(FloodFilterPolicy::sameRuleConfiguration(before,mesh.rows[0]));
   }
 }
-int main(){parserAndRollback();allowAndDirect();budgetExhaustion();caseInsensitiveSenders();incomingRegionLists();}
+static void dailyRuleActivity() {
+  MyMesh mesh;
+  set(mesh, ".1 grp_txt c=#weather n=^Alice$ a pri=2");
+  set(mesh, ".2 grp_txt c=#weather d pri=1");
+  mesh::Packet packet;
+  packet.header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_GRP_TXT << PH_TYPE_SHIFT);
+  packet.payload_len = 19;
+  uint64_t actions = 0;
+  plain("Alice: sample");
+  assert(mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0, &actions) == 1);
+  assert(actions == 1);  // Stop suppresses slot 2 and is attributed to slot 1.
+  set(mesh, ".2 off");
+  actions = 0;
+  assert(mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0, &actions) == 1);
+  assert(actions == 0);  // No later matching rule was suppressed.
+
+  constexpr uint32_t monday = 1785715200;
+  constexpr uint32_t day = 86400;
+  auto& counts = mesh.flood_rule_activity;
+  counts.record(0, 3);  // A clock seed cannot create a dated row.
+  counts.record(monday, 3);
+  counts.record(monday + 1, 1);
+  counts.record(monday + 2, 0);
+  counts.record(monday + day, 2);
+  auto active = [&](unsigned slot) { return mesh.rows[slot].active; };
+  char reply[157];
+  assert(counts.handleGet("get fr.stats.1", reply, sizeof(reply), monday + day, 63, true, active));
+  assert(strstr(reply, "Tue 1 0 0.00%\nMon 3 2 66.67%\nSun 0 0 n/a"));
+  assert(counts.handleGet("get flood.rule.stats.2 0", reply, sizeof(reply), monday + day, 63, true, active));
+  assert(strstr(reply, "Tue 1 1 100.00%\nMon 3 1 33.33%"));
+  assert(counts.handleGet("get flood.filter.stats.2 2", reply, sizeof(reply), monday + 6 * day, 63, true, active));
+  assert(strstr(reply, "Mon 3 1 33.33%"));
+
+  mesh.save_ok = false;
+  set(mesh, ".1 any drop", false);
+  assert(counts.handleGet("get fr.stats.1", reply, sizeof(reply), monday, 63, true, active));
+  assert(strstr(reply, "Mon 3 2 66.67%"));
+  mesh.save_ok = true;
+  set(mesh, ".1 any drop");
+  assert(counts.handleGet("get fr.stats.1", reply, sizeof(reply), monday, 63, true, active));
+  assert(strstr(reply, "Mon 3 0 0.00%"));
+  counts.record(monday + 7 * day, 2);
+  counts.record(monday, 2);  // An old timestamp cannot overwrite next Monday.
+  assert(counts.handleGet("get fr.stats.2", reply, sizeof(reply), monday + 7 * day, 63, true, active));
+  assert(strstr(reply, "Mon 1 1 100.00%"));
+}
+int main() {
+  parserAndRollback();
+  allowAndDirect();
+  budgetExhaustion();
+  caseInsensitiveSenders();
+  incomingRegionLists();
+  dailyRuleActivity();
+}
 '''
 
 

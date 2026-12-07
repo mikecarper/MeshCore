@@ -643,7 +643,8 @@ inline RuleMask truncateRulesAtStop(RuleMask match_mask,
                                     const uint8_t priorities[],
                                     const uint8_t specificities[],
                                     const uint8_t stop_flags[],
-                                    uint8_t count) {
+                                    uint8_t count,
+                                    RuleMask* actions = nullptr) {
   if (stop_flags == NULL) return match_mask;
   RuleMask effective = 0;
   RuleMask visited = 0;
@@ -654,7 +655,10 @@ inline RuleMask truncateRulesAtStop(RuleMask match_mask,
     RuleMask bit = (RuleMask)1U << index;
     visited |= bit;
     effective |= bit;
-    if (stop_flags[index] != 0) break;
+    if (stop_flags[index] != 0) {
+      if (actions && effective != match_mask) *actions |= bit;
+      break;
+    }
   }
   return effective;
 }

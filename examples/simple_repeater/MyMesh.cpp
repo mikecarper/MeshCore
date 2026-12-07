@@ -1248,8 +1248,16 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
     auto* matched_region = region_map.findMatch(packet, REGION_DENY_FLOOD);
     const bool incoming_allowed = matched_region != NULL;
     RegionEntry* incoming_region = packet->hasTransportCodes() ? matched_region : NULL;
-    matches = evaluateFloodPacketFilterMatches(packet, incoming_allowed, incoming_region);
-    if (shouldBlockFloodPacketForward(packet, matches)) return false;
+    uint64_t actions = 0;
+    matches = evaluateFloodPacketFilterMatches(packet, incoming_allowed, incoming_region, 0, &actions);
+    const bool blocked = shouldBlockFloodPacketForward(packet, matches, &actions);
+    if (recv_pkt_filter_sample) {
+      recv_pkt_filter_sample->evaluated = true;
+      recv_pkt_filter_sample->actions |= actions;
+    } else {
+      flood_rule_activity.record(getRTCClock()->getCurrentTime(), actions);
+    }
+    if (blocked) return false;
   }
 #endif
   if (packet->isRouteFlood()) {
@@ -1268,7 +1276,9 @@ bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
     }
 #endif
 #if !defined(PORTABLE_MQTT_OBSERVER)
-    if (shouldBlockFloodPacketForward(packet, recv_pkt_filter_match_mask)) return false;
+    auto* sample = recv_pkt_filter_sample;
+    if (shouldBlockFloodPacketForward(packet, recv_pkt_filter_match_mask,
+                                      sample ? &sample->actions : nullptr)) return false;
 #endif
   }
   if (packet->isRouteFlood() && recv_pkt_channel_scope_rejected) {
@@ -1359,9 +1369,12 @@ bool MyMesh::allowTransportPacket(const mesh::Packet* packet, uint8_t context) {
   RegionEntry* incoming_region = packet->hasTransportCodes() ? matched_region : NULL;
   // Use a local mask: bridge RX/TX callbacks can run inside mesh dispatch,
   // where recv_pkt_* still belongs to the ordinary radio forwarding phase.
+  uint64_t actions = 0;
   uint64_t matches = evaluateFloodPacketFilterMatches(
-      packet, incoming_allowed, incoming_region, context);
-  if (shouldBlockFloodPacketForward(packet, matches)) return false;
+      packet, incoming_allowed, incoming_region, context, &actions);
+  const bool blocked = shouldBlockFloodPacketForward(packet, matches, &actions);
+  flood_rule_activity.record(getRTCClock()->getCurrentTime(), actions);
+  if (blocked) return false;
   commitFloodPacketFilterRates(packet, matches);
   return true;
 }
@@ -2914,6 +2927,9 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   recv_pkt_filter_match_mask = 0;
   pkt->flood_retry_policy = mesh::FLOOD_RETRY_POLICY_DEFAULT;
 #if !defined(PORTABLE_MQTT_OBSERVER)
+  FloodRuleSample sample;
+  auto* previous_sample = recv_pkt_filter_sample;
+  recv_pkt_filter_sample = &sample;
   if (pkt->isRouteFlood()) {
     auto* matched_region = region_map.findMatch(pkt, REGION_DENY_FLOOD);
     const bool incoming_region_allowed = matched_region != NULL;
@@ -2938,12 +2954,13 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
         == FloodFilterPolicy::CHANNEL_SCOPE_REQUIRED_REJECTED;
 
     if (!recv_pkt_channel_scope_rejected) {
+      sample.evaluated = true;
       recv_pkt_filter_match_mask = evaluateFloodPacketFilterMatches(
-          pkt, incoming_region_allowed, incoming_region);
+          pkt, incoming_region_allowed, incoming_region, 0, &sample.actions);
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
       if (hasFloodPacketFilterRetryRules()) {
         pkt->flood_retry_policy = floodPacketFilterAllowsRetry(
-            recv_pkt_filter_match_mask)
+            recv_pkt_filter_match_mask, &sample.actions)
             ? mesh::FLOOD_RETRY_POLICY_ALLOW
             : mesh::FLOOD_RETRY_POLICY_DENY;
       }
@@ -2955,7 +2972,8 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
       bool filter_scope_set = false;
       bool filter_fast_track = false;
       if (applyFloodPacketFilterScope(pkt, recv_pkt_filter_match_mask,
-                                      filter_scope_set, filter_fast_track)) {
+                                      filter_scope_set, filter_fast_track,
+                                      true, &sample.actions)) {
         scope_changed = true;
         fast_track_scope_change = filter_fast_track;
       }
@@ -2966,6 +2984,10 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
 #endif
   recv_pkt_region = pkt->isRouteFlood() ? region_map.findMatch(pkt, REGION_DENY_FLOOD) : NULL;
   mesh::DispatcherAction action = Mesh::onRecvPacket(pkt);
+#if !defined(PORTABLE_MQTT_OBSERVER)
+  recv_pkt_filter_sample = previous_sample;
+  if (sample.evaluated) flood_rule_activity.record(getRTCClock()->getCurrentTime(), sample.actions);
+#endif
   if (scope_changed && action != ACTION_RELEASE && action != ACTION_MANUAL_HOLD) {
     if (fast_track_scope_change) {
       // This repeater changed the scope, so forward it at the highest queue
@@ -7676,6 +7698,8 @@ void MyMesh::setFloodChannelData(const char* value, char* reply) {
     strcpy(reply, "Err - unable to save flood.channel.data rule");
     return;
   }
+  if (slot >= 0 && !FloodFilterPolicy::sameRuleConfiguration(previous, flood_packet_filters[slot]))
+    flood_rule_activity.clearRule(slot);
   _prefs.flood_channel_data_enabled = enable ? 1 : 0;
   _prefs.flood_channel_data_max_hops = flood_channel_data_rule_max_hops;
   _cli.savePrefs(_fs, PrefsSaveRouting::Scope::Common);
@@ -7705,6 +7729,8 @@ void MyMesh::setFloodChannelDataHops(const char* value, char* reply) {
     strcpy(reply, "Err - unable to save flood.channel.data rule");
     return;
   }
+  if (slot >= 0 && flood_packet_filters[slot].min_hops != previous_min_hops)
+    flood_rule_activity.clearRule(slot);
   _prefs.flood_channel_data_max_hops = max_hops;
   _cli.savePrefs(_fs, PrefsSaveRouting::Scope::Common);
   strcpy(reply, "OK");
@@ -8290,10 +8316,13 @@ bool MyMesh::hasFloodPacketFilterRetryRules() const {
   return false;
 }
 
-bool MyMesh::floodPacketFilterAllowsRetry(uint64_t match_mask) const {
+bool MyMesh::floodPacketFilterAllowsRetry(uint64_t match_mask, uint64_t* actions) const {
   for (int i = 0; i < flood_packet_filter_slots; i++) {
     if ((match_mask & ((uint64_t)1U << i)) != 0
-        && flood_packet_filters[i].retry_on_match) return true;
+        && flood_packet_filters[i].retry_on_match) {
+      mesh::flood_activity::mark(actions, i);
+      return true;
+    }
   }
   return false;
 }
@@ -8327,7 +8356,7 @@ bool MyMesh::resolveFloodPacketFilterTargetRegion(
   return true;
 }
 
-uint64_t MyMesh::applyFloodPacketFilterStop(uint64_t match_mask) {
+uint64_t MyMesh::applyFloodPacketFilterStop(uint64_t match_mask, uint64_t* actions) {
   uint8_t priorities[FLOOD_PACKET_FILTER_SLOTS];
   uint8_t specificities[FLOOD_PACKET_FILTER_SLOTS];
   uint8_t stop_flags[FLOOD_PACKET_FILTER_SLOTS];
@@ -8349,12 +8378,12 @@ uint64_t MyMesh::applyFloodPacketFilterStop(uint64_t match_mask) {
   }
   return FloodFilterPolicy::truncateRulesAtStop(
       match_mask, priorities, specificities, stop_flags,
-      flood_packet_filter_slots);
+      flood_packet_filter_slots, actions);
 }
 
 uint64_t MyMesh::evaluateFloodPacketFilterMatches(
     const mesh::Packet* packet, bool incoming_region_allowed,
-    const RegionEntry* incoming_region, uint8_t context) {
+    const RegionEntry* incoming_region, uint8_t context, uint64_t* actions) {
   static_assert(FLOOD_PACKET_FILTER_SLOTS < 64,
                 "flood filter mask reserves bit 63 for exhausted pattern work");
   if (packet == NULL) return 0;
@@ -8407,14 +8436,14 @@ uint64_t MyMesh::evaluateFloodPacketFilterMatches(
                     packet, flood_filter_probability_seed, i, context))))
       matches |= (uint64_t)1U << i;
   }
-  return applyFloodPacketFilterStop(matches);
+  return applyFloodPacketFilterStop(matches, actions);
 }
 
 bool MyMesh::applyFloodPacketFilterScope(mesh::Packet* packet,
                                          uint64_t match_mask,
                                          bool& scope_set,
                                          bool& fast_track,
-                                         bool log_change) {
+                                         bool log_change, uint64_t* actions) {
   scope_set = false;
   fast_track = false;
   if (packet == NULL || !packet->isRouteFlood()) return false;
@@ -8447,6 +8476,7 @@ bool MyMesh::applyFloodPacketFilterScope(mesh::Packet* packet,
     scope_set = true;
     fast_track = FloodFilterPolicy::fastTrackScopeChange(
         scope_changed, entry.scope_uses_slow_timing);
+    if (scope_changed) mesh::flood_activity::mark(actions, i);
     if (scope_changed && log_change) {
       MESH_DEBUG_PRINTLN("flood.filter set scope slot=%d type=%d hops=%d scope=%s tx=%s",
                          i + 1, packet->getPayloadType(), packet->getPathHashCount(),
@@ -8459,7 +8489,7 @@ bool MyMesh::applyFloodPacketFilterScope(mesh::Packet* packet,
 }
 
 bool MyMesh::shouldBlockFloodPacketForward(const mesh::Packet* packet,
-                                            uint64_t match_mask) const {
+                                            uint64_t match_mask, uint64_t* actions) const {
   if (packet == NULL) return false;
   if (match_mask & (uint64_t(1) << 63)) return true;
   uint8_t type = packet->getPayloadType();
@@ -8481,6 +8511,7 @@ bool MyMesh::shouldBlockFloodPacketForward(const mesh::Packet* packet,
       }
     }
     if (blocked) {
+      mesh::flood_activity::mark(actions, i);
       MESH_DEBUG_PRINTLN("allowPacketForward: flood.filter matched slot=%d type=%d hops=%d",
                          i + 1, type, hops);
       return true;
@@ -8533,7 +8564,7 @@ bool MyMesh::floodPacketFilterFieldsMatch(
 
 uint64_t MyMesh::evaluateFloodPacketFilterMatches(
     const mesh::Packet* packet, bool incoming_region_allowed,
-    const RegionEntry* incoming_region, uint8_t context) {
+    const RegionEntry* incoming_region, uint8_t context, uint64_t*) {
   (void)context;
   (void)incoming_region;
   uint64_t matches = 0;
@@ -8553,7 +8584,7 @@ bool MyMesh::applyFloodPacketFilterScope(mesh::Packet* packet,
                                          uint64_t match_mask,
                                          bool& scope_set,
                                          bool& fast_track,
-                                         bool log_change) {
+                                         bool log_change, uint64_t* actions) {
   scope_set = false;
   fast_track = false;
   if (packet == NULL || !packet->isRouteFlood()) return false;
@@ -8569,6 +8600,7 @@ bool MyMesh::applyFloodPacketFilterScope(mesh::Packet* packet,
     scope_set = true;
     fast_track = FloodFilterPolicy::fastTrackScopeChange(
         scope_changed, entry.scope_uses_slow_timing);
+    if (scope_changed) mesh::flood_activity::mark(actions, i);
     if (scope_changed && log_change) {
       MESH_DEBUG_PRINTLN("flood.filter set scope slot=%d type=%d hops=%d scope=%s tx=%s",
                          i + 1, packet->getPayloadType(),
@@ -8581,7 +8613,7 @@ bool MyMesh::applyFloodPacketFilterScope(mesh::Packet* packet,
 }
 
 bool MyMesh::shouldBlockFloodPacketForward(const mesh::Packet* packet,
-                                            uint64_t match_mask) const {
+                                            uint64_t match_mask, uint64_t* actions) const {
   if (packet == NULL || !packet->isRouteFlood()) return false;
   uint8_t type = packet->getPayloadType();
   uint8_t hops = packet->getPathHashCount();
@@ -8589,6 +8621,7 @@ bool MyMesh::shouldBlockFloodPacketForward(const mesh::Packet* packet,
     const auto& entry = flood_packet_filters[i];
     if ((match_mask & ((uint64_t)1U << i)) != 0
         && entry.scopeName()[0] == 0) {
+      mesh::flood_activity::mark(actions, i);
       MESH_DEBUG_PRINTLN("allowPacketForward: flood.filter matched slot=%d type=%d hops=%d range=%d-%d",
                          i + 1, type, hops, entry.min_hops,
                          entry.max_hops);
@@ -9374,6 +9407,8 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
     strcpy(reply, MESH_CLI_REPLY_TEXT("Err - unable to save flood filter", "Err - flood filter not saved"));
     return;
   }
+  if (!FloodFilterPolicy::sameRuleConfiguration(previous, candidate))
+    flood_rule_activity.clearRule(slot);
 
   char detail[160];
   formatFloodPacketFilterDetail(slot, detail, sizeof(detail));
@@ -9638,6 +9673,14 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
     strcpy(reply, MESH_CLI_REPLY_TEXT("Err - unable to save flood filter", "Err - flood filter not saved"));
     return;
   }
+  if (!previous.active || previous.payload_type != entry.payload_type
+      || previous.min_hops != entry.min_hops || previous.max_hops != entry.max_hops
+      || previous.suspend_on_temp_radio != entry.suspend_on_temp_radio
+      || previous.match_blacklisted_path != entry.match_blacklisted_path
+      || previous.scope_requires_region_match != entry.scope_requires_region_match
+      || previous.scope_uses_slow_timing != entry.scope_uses_slow_timing
+      || strcmp(previous.scopeName(), entry.scopeName()) != 0)
+    flood_rule_activity.clearRule(slot);
 
   char detail[160];
   formatFloodPacketFilterDetail(slot, detail, sizeof(detail));
@@ -9653,6 +9696,7 @@ void MyMesh::deleteFloodPacketFilter(const char* args, char* reply) {
       strcpy(reply, MESH_CLI_REPLY_TEXT("Err - unable to save flood filter", "Err - flood filter not saved"));
     } else {
       if (flood_packet_filters) memset(flood_packet_filters, 0, sizeof(FloodPacketFilterEntry) * flood_packet_filter_slots);
+      flood_rule_activity.clearRules();
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
       flood_channel_data_rule_slot = 0xFF;
 #endif
@@ -9686,6 +9730,7 @@ void MyMesh::deleteFloodPacketFilter(const char* args, char* reply) {
 #endif
     strcpy(reply, MESH_CLI_REPLY_TEXT("Err - unable to save flood filter", "Err - flood filter not saved"));
   } else {
+    flood_rule_activity.clearRule(index);
     strcpy(reply, "OK");
   }
 }
@@ -13477,6 +13522,10 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
   } else if (commandFamilyMatches(command, "del flood.filter.blacklist")) {
     deleteFloodPacketFilterBlacklist(
         mesh::cli::floodCommandArguments(command, "del flood.filter.blacklist"), reply);
+  } else if (flood_rule_activity.handleGet(command, reply, 157, getRTCClock()->getCurrentTime(),
+             flood_packet_filter_slots, MESH_ENABLE_FLOOD_RULE_ENGINE != 0,
+             [this](unsigned slot) { return flood_packet_filters[slot].active; })) {
+    return;
   } else if (commandFamilyMatches(command, "get flood.filter")) {
     formatFloodPacketFilters(command + strlen("get flood.filter"), reply);
   } else if (commandFamilyMatches(command, "set flood.filter")) {

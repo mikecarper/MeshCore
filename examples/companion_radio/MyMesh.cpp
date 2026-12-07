@@ -618,6 +618,9 @@ bool MyMesh::Frame::isChannelMsg() const {
 }
 
 void MyMesh::serviceCliInboxNotice() {
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  expireAppTelemetry();
+#endif
   if (cli_inbox_notice_routes == 0) return;
   if (!_serial->isConnected() || (cli_inbox_notice_at && !millisHasNowPassed(cli_inbox_notice_at))) return;
   // The app may have drained the inbox while the transport was busy.
@@ -817,6 +820,9 @@ extern bool companionIsBluetoothRoute(BaseSerialInterface* route);
 
 void MyMesh::syncNextOfflineMessage() {
   BaseSerialInterface* reply_route = _serial->captureReplyRoute();
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  if (sendAppTelemetryPage(reply_route)) return;
+#endif
 #if defined(BLE_PIN_CODE)
   if (_common_ble_pin_warning_pending && companionIsBluetoothRoute(reply_route)) {
     // A sync is already under way, so extra MSG_WAITING pushes are no longer
@@ -859,6 +865,9 @@ void MyMesh::syncNextOfflineMessage() {
   }
   const size_t accepted = _serial->writeFrameToRoute(reply_route, reply_frame, out_len);
   if (have_message && accepted == out_len) {
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+    noteAppTelemetryDelivered(reply_route, reply_frame, out_len);
+#endif
 #if MESH_ENABLE_ONE_KEY_DM
     if (index > 0) {
       for (int next = index + 1; next < offline_queue_len; ++next) {
@@ -874,6 +883,84 @@ void MyMesh::syncNextOfflineMessage() {
     popOfflineQueue();
   }
 }
+
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+void MyMesh::expireAppTelemetry() {
+  if (app_telemetry.route && (!_serial->isReplyRouteAvailable(app_telemetry.route)
+      || app_telemetry.generation != app_telemetry.route->sessionGeneration()
+      || millisHasNowPassed(app_telemetry.deadline))) app_telemetry.clear();
+}
+
+void MyMesh::noteAppTelemetryCommand(const ContactInfo& recipient, const char* text) {
+  // Tagged callers correlate one raw reply to each request and can decode it
+  // themselves. The plain app CLI needs a readable continuation.
+  if (strncmp(text, "get telemetry.", 14) != 0) return;
+  auto* route = _serial->captureReplyRoute();
+  if (!route) return;
+  app_telemetry.clear();
+  app_telemetry.route = route;
+  app_telemetry.generation = route->sessionGeneration();
+  app_telemetry.deadline = futureMillis(120000);
+  memcpy(app_telemetry.peer, recipient.id.pub_key, PUB_KEY_SIZE);
+}
+
+void MyMesh::prepareAppTelemetry(const ContactInfo& sender, uint32_t timestamp, const char* text) {
+  expireAppTelemetry();
+  if (!app_telemetry.route || app_telemetry.table
+      || memcmp(app_telemetry.peer, sender.id.pub_key, PUB_KEY_SIZE) != 0) return;
+  std::unique_ptr<mesh::CompanionTelemetryTerminal> table(
+      new (std::nothrow) mesh::CompanionTelemetryTerminal);
+  if (!table || !table->start(text)) return;
+  app_telemetry.table = std::move(table);
+  app_telemetry.timestamp = timestamp;
+}
+
+void MyMesh::noteAppTelemetryDelivered(BaseSerialInterface* route, const uint8_t* frame,
+                                       size_t length) {
+  if (route != app_telemetry.route || !app_telemetry.table || app_telemetry.header_size) return;
+  size_t key_offset;
+  if (frame[0] == RESP_CODE_CONTACT_MSG_RECV) key_offset = 1;
+  else if (frame[0] == RESP_CODE_CONTACT_MSG_RECV_V3) key_offset = 4;
+  else return;
+  const size_t timestamp_offset = key_offset + 8;
+  const size_t header_size = timestamp_offset + sizeof(uint32_t);
+  if (length <= header_size || frame[timestamp_offset - 1] != TXT_TYPE_CLI_DATA
+      || memcmp(frame + key_offset, app_telemetry.peer, 6) != 0) return;
+  uint32_t timestamp;
+  memcpy(&timestamp, frame + timestamp_offset, sizeof(timestamp));
+  if (timestamp != app_telemetry.timestamp) return;
+  memcpy(app_telemetry.header, frame, header_size);
+  app_telemetry.header_size = header_size;
+  app_telemetry.deadline = futureMillis(30000);
+}
+
+bool MyMesh::sendAppTelemetryPage(BaseSerialInterface* route) {
+  expireAppTelemetry();
+  const size_t header_size = app_telemetry.header_size;
+  if (!header_size || route != app_telemetry.route) return false;
+  if (_serial->isReplyRouteWriteBusy(route)) return true;
+  // Keep all rows pending if the transport cannot take the complete frame.
+  auto next = *app_telemetry.table;
+  constexpr size_t legacy_app_frame_size = 172;
+  const size_t text_size = next.writeTablePage(reinterpret_cast<char*>(out_frame + header_size),
+                                               legacy_app_frame_size - header_size);
+  if (text_size == 0) { app_telemetry.clear(); return false; }
+  memcpy(out_frame, app_telemetry.header, header_size);
+  const uint32_t timestamp = app_telemetry.timestamp + 1;
+  memcpy(out_frame + header_size - sizeof(timestamp), &timestamp, sizeof(timestamp));
+  const size_t length = header_size + text_size;
+  if (_serial->writeFrameToRoute(route, out_frame, length) == length) {
+    if (next.active()) {
+      *app_telemetry.table = next;
+      app_telemetry.timestamp = timestamp;
+      app_telemetry.deadline = futureMillis(30000);
+    } else {
+      app_telemetry.clear();
+    }
+  }
+  return true;
+}
+#endif
 
 float MyMesh::getAirtimeBudgetFactor() const {
   // TempRadio is a short-lived, explicitly coordinated OTA channel. Let its
@@ -2486,10 +2573,15 @@ void MyMesh::onCommandDataRecv(const ContactInfo &from, mesh::Packet *pkt, uint3
       from.id.pub_key, _ms->getMillis(), terminal_command_elapsed_millis);
   if (terminal_command_reply) _terminal_command_target[0] = 0;
 #endif
-  queueMessage(from, TXT_TYPE_CLI_DATA, pkt, sender_timestamp, NULL, 0, text,
-               terminal_command_reply, terminal_command_elapsed_millis);
+  const bool queued = queueMessage(from, TXT_TYPE_CLI_DATA, pkt, sender_timestamp, NULL, 0, text,
+                                   terminal_command_reply, terminal_command_elapsed_millis);
 #if COMPANION_FEATURE_TELEMETRY_DECODER
+  if (queued && !terminal_command_reply) prepareAppTelemetry(from, sender_timestamp, text);
+#if COMPANION_FEATURE_TEXT_TERMINAL
   if (terminal_command_reply) _terminal_telemetry_requested = false;
+#endif
+#else
+  (void)queued;
 #endif
 }
 
@@ -7301,6 +7393,9 @@ void MyMesh::serviceSigningSession() {
 
 void MyMesh::cancelSerialResponseStream(BaseSerialInterface* route) {
   if (route == NULL || _iter_reply_route == route) stopContactsIterator();
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+  if (route == NULL || app_telemetry.route == route) app_telemetry.clear();
+#endif
 #if MESH_ENABLE_ONE_KEY_DM
   // Some transports have no generation counter and report session resets
   // here instead. Do not inherit contact delivery from the previous app.
@@ -7909,6 +8004,9 @@ void MyMesh::handleCmdFrame(size_t len) {
       if (is_cli) {
         result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type, text, est_timeout);
         expected_ack = 0; // no Ack expected
+#if COMPANION_FEATURE_TELEMETRY_DECODER
+        if (result != MSG_SEND_FAILED) noteAppTelemetryCommand(*recipient, text);
+#endif
       } else {
         replacement_entry = findPendingTextMessage(text_fingerprint, msg_timestamp);
 #if MESH_ENABLE_ONE_KEY_DM
