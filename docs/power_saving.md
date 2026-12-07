@@ -8,13 +8,34 @@
 
 ### Maximum power savings
 
-For a repeater using one LoRa profile, start with this combination.
+Use this block for a battery-powered, fixed-site repeater using one LoRa
+profile and a saved position. Paste it in the USB CLI. Remove lines for
+services the site needs or settings its firmware does not support. Keep the
+advert schedule if other stations rely on periodic discovery.
 
 ```text
 set powersaving on
+set radio2 off
 set radio.rxps 8
 set powersaving.poll.ms 4096
+set flood.battery 25
+set flood.rule type=req hashbytes=1 hops=3+ drop
+set flood.rule type=response hashbytes=1 hops=3+ drop
+set flood.retry.count 1
+set flood.retry.advert off
+set flood.advert.interval 0
+set gps off
+set display.mode off
+set leds off
+set usb.logging off
+set mqtt.enabled off
+set udp.enabled off
+set rs232.enabled off
+set 2.4ghz off
 ```
+
+In the Wi-Fi CLI's **Command block**, leave out `set 2.4ghz off` and send it
+separately over USB or LoRa if wireless services are unused.
 
 Level 8 is the highest guarded LoRa RXPS setting. Check
 `get radio.rxps.status` for `effective=armed` and `get repeat` for `on`.
@@ -34,15 +55,8 @@ to 1.14% with continuous RX and forwarding off.
 
 ### Pause flood forwarding at low battery
 
-On a battery-powered repeater, set a cutoff to save TX power as the battery
-runs down. This example enables the cutoff at 25%.
-
-```text
-set flood.battery 25
-get battery.forward
-```
-
-Confirm the reported voltage and percentage match your battery setup. Check
+The block enables the flood cutoff at 25%. Use `get battery.forward` to
+confirm the reported voltage and percentage match your battery setup. Check
 `get battery.empty` and `get battery.full` for the percentage endpoints.
 The repeater pauses flood forwarding below 25% and resumes at 27%.
 Routed forwarding can continue, and the repeater can still advertise and
@@ -60,18 +74,12 @@ This helps on busy sites even with continuous RX.
 
 #### Three-hop limit for one-byte paths
 
-On repeaters with the generalized rule engine, these rules cap one-byte
+On repeaters with the generalized rule engine, the block caps one-byte
 request and response floods at three hops. Two- and three-byte paths keep
 their existing rules.
 
-```text
-set flood.rule type=req hashbytes=1 hops=3+ drop
-set flood.rule type=response hashbytes=1 hops=3+ drop
-get flood.rule
-```
-
-Check remote login from your usual access path after changing these rules.
-Undo a row with `del flood.rule.<slot>`.
+Check the saved rows with `get flood.rule` and test remote login from your
+usual access path. Undo a row with `del flood.rule.<slot>`.
 [Remote administration lockout warning](flood_filtering.md#remote-administration-lockout-warning)
 
 #### High-traffic mesh rules
@@ -82,16 +90,7 @@ travel up to nine. Flooded control packets get one hop. Check that
 remote administration and group-data services such as MediaMesh still have
 the range they need.
 
-```text
-get flood.filter
-set flood.filter req 3+
-set flood.filter response 9+
-set flood.filter grp_data 3+
-set flood.filter anon_req 9+
-set flood.filter path 9+
-set flood.filter control 1+
-get flood.filter
-```
+[High-traffic command example](flood_filtering.md#high-traffic-mesh-example)
 
 If you want the one-byte caps only, remove any broader `req` and `response`
 rows. Find their slots with `get flood.rule`.
@@ -110,10 +109,9 @@ rows. Find their slots with `get flood.rule`.
 
 #### Cut optional transmissions
 
-Use `set flood.retry.count 0` to disable automatic flood retries. Eligible
-floods still get their initial transmission. If ordinary traffic needs
-retries, use `set flood.retry.advert off` to skip advert retries only.
-Recheck weak routes after changing the retry count.
+`set flood.retry.count 1` sets the base retry count to one. The firmware
+adjusts actual retries by hop count and packet type. The block also turns
+off advert retries. Recheck weak routes after changing the retry count.
 [Flood retry behavior](cli_commands.md#view-or-change-flood-retry-count)
 
 Use `set flood.advert.interval 168` for one scheduled flood advert per week
@@ -125,16 +123,6 @@ if discovery and monitoring can run less often.
 · [Text beacons](tx_beacons.md) · [Telemetry TX](cli_commands.md#read-repeater-telemetry-history)
 
 ### Reduce other loads
-
-For a fixed site with a saved position, turn off unused hardware and logging
-where the board supports these controls.
-
-```text
-set gps off
-set display.mode off
-set leds off
-set usb.logging off
-```
 
 | Change | What to check |
 | --- | --- |
