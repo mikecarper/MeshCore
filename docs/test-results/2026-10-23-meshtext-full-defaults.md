@@ -13,7 +13,7 @@ exclusion and actual modem/profile validation remain in force.
 ## Physical interoperability
 
 The T1000-E and Heltec V4.3 OLED ran Full Companion `127d1bec2`. The independent
-witness was XIAO S3 WIO running official Meshtastic `2.7.26.54e0d8d`, hardware
+witness was XIAO S3 WIO running official Meshtastic™ `2.7.26.54e0d8d`, hardware
 model 81, controlled using SDK 2.7.11. Its official radio pins match the WIO
 carrier. No nRF52 bootloader or SoftDevice was replaced for this campaign.
 

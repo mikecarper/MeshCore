@@ -7,7 +7,7 @@ Features vary by board and firmware role.
 - **Update a Companion from an iPhone or Android phone.** Use Wi-Fi on supported ESP32 builds or Bluetooth DFU on supported nRF52 builds. [Companion updates](https://mikecarper.github.io/MeshCore/full_companion_features/#update-the-companion-itself)
 - **Update remote nodes over LoRa.** Update supported repeaters, room servers, and sensors from a browser, with the option to resume an interrupted transfer. [Browser LoRa updater](https://mikecarper.github.io/MeshCore/browser_lora_ota/)
 - **Run two LoRa profiles on one radio.** Keep your regular mesh active alongside MediaMesh or another frequency and modem preset. [Radio profiles](https://mikecarper.github.io/MeshCore/radio_profiles/)
-- **Exchange channel messages with Meshtastic.** Send and receive text from a MeshCore Companion using Meshtext. [Meshtext setup](https://mikecarper.github.io/MeshCore/meshtext/)
+- **Exchange channel messages with Meshtastic™.** Send and receive text from a MeshCore Companion using Meshtext. [Meshtext setup](https://mikecarper.github.io/MeshCore/meshtext/)
 - **Start a private conversation using a public key.** With Single Key DMs, you can message someone before they have added you. [Single Key DMs](https://mikecarper.github.io/MeshCore/companion_protocol/#private-text-when-only-the-sender-knows-the-recipient)
 - **Connect by USB, Bluetooth, or Wi-Fi with one Companion build.** Full Companion combines the transports your board supports. [Full profiles](https://mikecarper.github.io/MeshCore/full_profiles/)
 - **Manage a fleet over LoRa.** Send signed configuration changes to a single node, a region, or the entire fleet. [Fleet management](https://mikecarper.github.io/MeshCore/fleet_management/)

@@ -2,23 +2,25 @@
 <p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/meshtext/">View this page on MeshCore Docs</a>.</p>
 <!-- meshcore-hosted-doc-link:end -->
 
-# Meshtext: Meshtastic channel text
+<a id="meshtext-meshtastic-channel-text"></a>
+
+# Meshtext: Meshtastic™ channel text
 
 Meshtext lets a compatible Full Companion exchange channel text with
-Meshtastic devices, while still using MeshCore. A repeater or room server can
-send scheduled Meshtext beacons on supported builds, but cannot receive,
-relay, or host Meshtext chat. Meshtext and MeshCore are separate networks;
-this does not bridge messages between them.
+Meshtastic™ devices while still using MeshCore. For a rooftop node that
+rebroadcasts Meshtastic™ text, use [Full Companion firmware with rebroadcasting
+enabled](#1-rooftop-device). The MeshCore Repeater and Room Server firmware
+support [scheduled transmit-only Meshtext beacons](#repeater-scheduled-transmit-only-beacon)
+on compatible builds.
 
 ## Easy setup: rooftop and handheld
 
-This example uses the public US LongFast channel. Both devices need a
-supported **Full Companion** firmware build and a radio that supports
-LongFast. Set up the rooftop device before installing it. A device running
-Repeater firmware cannot repeat Meshtext; Full Companion firmware does not
-make the rooftop device a MeshCore repeater.
+This example uses the public US LongFast channel. The rooftop radio needs a
+supported **Full Companion** build and a radio that supports LongFast. The
+handheld can run Meshtastic™ or use the Full Companion setup below. Keep a
+separate node on Repeater firmware if the site also needs MeshCore forwarding.
 
-For each device, connect the MeshCore app to that device, then open
+For each Full Companion, connect the MeshCore app to that device, then open
 **Settings > Command Line** to enter the commands. Add channels in the app's
 channel editor. Connect to one device at a time.
 
@@ -37,10 +39,15 @@ channel editor. Connect to one device at a time.
     get mt.status
     ```
 
-3. Check that the status says `active` and `rebroadcast=on`. Leave the device
-    powered on; the setting is saved even when the app disconnects.
+3. Check that `get mt.status` shows `active` and `rebroadcast=on`. Leave the
+    radio powered on. The setting is saved, and the app can disconnect.
+    Use `set mt.rebroadcast off` to disable forwarding later.
 
 ### 2. Handheld device
+
+On a Meshtastic™ handheld, select the `US` region and `LONG_FAST` preset. Use
+the public `LongFast` channel and set a hop limit above zero. For a Full
+Companion handheld, follow these steps.
 
 1. Connect the app to the handheld. In its Command Line, enter:
 
@@ -60,7 +67,7 @@ channel editor. Connect to one device at a time.
     the handheld to send messages.
 
 For another region or channel, select the matching region and preset on both
-devices and on the Meshtastic radios you want to reach. See the
+devices and on the Meshtastic™ radios you want to reach. See the
 [supported regions and presets](radio_profiles.md#meshtext-channel-chat).
 If the channel cannot be added or status is not active, check the status
 message and any existing radio2 profile. If radio2 was manually turned off,
@@ -68,16 +75,19 @@ message and any existing radio2 profile. If radio2 was manually turned off,
 
 ### 3. Test
 
-Send a message on `#mt-longfast` from the handheld. On the rooftop device,
-compare `get mt.status` RX and TX counters before and after the message.
+Send a message on Meshtastic™ `LongFast` or MeshCore `#mt-longfast` from the
+handheld. On the rooftop device, compare the `get mt.status` RX and TX counters
+before and after the message. Allow time for the relay to wait for its turn.
 Other Meshtext traffic also changes these counters, so test on a quiet channel
 if possible. `get mt.retry` on the handheld can show a heard repeat, but does
 not identify which device repeated it. A separate receiver or packet monitor
 can give stronger evidence.
 
-Only decoded channel text with hops remaining is eligible; DMs, GPS and
-NodeInfo are not repeated. The rooftop device may miss a message while tuned
-to MeshCore, or skip its repeat after hearing another device forward it.
+Only text decoded with a configured channel key and with hops remaining is
+eligible. The relay stays on Meshtastic™ Radio2. The rooftop device may miss
+traffic while tuned to MeshCore or skip its repeat after hearing another
+device forward it. For relaying DMs, position and other Meshtastic™ traffic,
+use a separate node running [Meshtastic™ with rebroadcasting enabled](https://meshtastic.org/docs/configuration/radio/device/#rebroadcast-mode).
 
 ## Companion: send and receive messages
 
@@ -86,7 +96,7 @@ radio must also support the selected preset. Meshtext is not included in all
 older or smaller builds; for example, an LLCC68 radio cannot use LongFast.
 
 1. Open the [Companion's local CLI](companion_cli.md) in a compatible app or
-    terminal and select the region used by the Meshtastic devices. For example,
+    terminal and select the region used by the Meshtastic™ devices. For example,
     in the US:
 
     ```text
@@ -100,7 +110,7 @@ older or smaller builds; for example, an LLCC68 radio cannot use LongFast.
 
 2. In the MeshCore app's channel editor, add `#mt-longfast` for the standard
     public LongFast channel, or use another [supported preset](radio_profiles.md#meshtext-channel-chat)
-    matching the Meshtastic devices. The preset selects the matching public
+    matching the Meshtastic™ devices. The preset selects the matching public
     channel name, public key, and radio2 settings automatically when radio2 is
     available for automatic setup.
 
@@ -116,7 +126,7 @@ older or smaller builds; for example, an LLCC68 radio cannot use LongFast.
     clears any saved manual radio2 profile. If another feature owns radio2,
     resolve that conflict first. The status message explains why it cannot start.
 
-4. Open the new channel in the app and send a message. The Meshtastic devices
+4. Open the new channel in the app and send a message. The Meshtastic™ devices
     must use the same region, preset, frequency slot, channel name, and key.
     A queued message does not guarantee delivery.
 
@@ -154,7 +164,7 @@ for details.
 ## Repeater: scheduled transmit-only beacon
 
 A supported repeater can periodically send a public text beacon to a
-Meshtastic channel. It does not receive or repeat Meshtext traffic, and it
+Meshtastic™ channel. It does not receive or repeat Meshtext traffic, and it
 does not bridge that traffic into MeshCore.
 
 From its USB CLI or an authorized remote admin session, for example:
@@ -184,7 +194,7 @@ set beacon 1 meshtext us longfast A MeshCore room is available here
 get beacon 1
 ```
 
-This is an occasional public announcement only. It does not add a Meshtastic
+This is an occasional public announcement only. It does not add a Meshtastic™
 room, message history, Meshtext reception, or forwarding to the room server.
 See [transmit-only text beacons](tx_beacons.md) for scheduling, supported
 radios, and all commands.
