@@ -82,6 +82,7 @@ nav:
           - heltec_v4_wifi_partition_migration.md
           - host_cli_service.md
       - Radio, networking, and power:
+          - Power-saving guide: power_saving.md
           - radio_profiles.md
           - radio_presets.md
           - radio_agc.md
