@@ -243,6 +243,7 @@ class TransportFilterWiring(unittest.TestCase):
         dispatch = source[start:end]
         helper = method(source, 'static bool commandFamilyMatches(')
         code = (f'#include "{(ROOT/"src/helpers/FloodCommandAliases.h").as_posix()}"\n'
+                f'#include "{(ROOT/"src/helpers/FloodRuleActivity.h").as_posix()}"\n'
                 '#include <cassert>\n#include <cstring>\n#include <initializer_list>\n') + helper + r'''
 static const char* actual_args;
 static const char* actual_action;
@@ -262,11 +263,19 @@ STUB(setFloodGroupModeration)
 STUB(deleteFloodGroupModeration)
 static void formatFloodPacketFilters(const char* args,char* reply,bool=false) {actual_args=args;actual_action="formatFloodPacketFilters";strcpy(reply,"OK");}
 static void setFloodPacketFilter(const char* args,char* reply,bool=false) {actual_args=args;actual_action="setFloodPacketFilter";strcpy(reply,"OK");}
-void run(const char* command,char* reply) {
+struct DispatchHarness {
+ static constexpr unsigned flood_packet_filter_slots = 4;
+ struct Filter { bool active = true; } flood_packet_filters[flood_packet_filter_slots];
+ struct Clock { uint32_t getCurrentTime() const { return 0; } } clock;
+ const Clock* getRTCClock() const { return &clock; }
+ mesh::flood_activity::Week<flood_packet_filter_slots, uint64_t> flood_rule_activity;
+ void run(const char* command,char* reply) {
 @DISPATCH@
-else strcpy(reply,"unhandled");
-}
+ else strcpy(reply,"unhandled");
+ }
+};
 int main() {
+ DispatchHarness fixture;
  // Preserve the advert CLI's whitespace delimiters for both full names and
  // aliases, returning the original bytes for the caller's own validation.
  struct Boundary {const char* command;const char* suffix;};
@@ -304,13 +313,13 @@ int main() {
      Test{"set flood.rule.2 any n=Alice d",".2 any n=Alice d","setFloodPacketFilter"}}) {
    char reply[160]{};
    actual_args=nullptr;actual_action=nullptr;
-   run(row.command,reply);
+   fixture.run(row.command,reply);
    assert(!strcmp(reply,"OK") && actual_args && actual_action);
    assert(!strcmp(actual_args,row.suffix) && !strcmp(actual_action,row.action));
    assert(actual_args>=row.command && actual_args<=row.command+strlen(row.command));
  }
  for(const char* command : {"get fmore","get fsrs","get fbwifi.password","get fridge"}) {
-   char reply[160]{};run(command,reply);assert(!strcmp(reply,"unhandled"));
+   char reply[160]{};fixture.run(command,reply);assert(!strcmp(reply,"unhandled"));
  }
 }
 '''
@@ -474,7 +483,7 @@ IngressRoute ingressRoute(const IngressSource*) { return {IngressProfile::Radio,
             cross = method(header, 'bool allowRadioProfileCross(')
             self.assertIn('allowTransportPacket', cross)
             admission = method(source, 'bool MyMesh::allowTransportPacket(')
-            self.assertIn('incoming_region, context)', admission)
+            self.assertIn('incoming_region, context, &actions)', admission)
             self.assertNotIn('recv_pkt_filter_match_mask =', admission)
             self.assertNotIn('recv_pkt_rule_match_mask =', admission)
         source = (ROOT/'examples/simple_repeater/MyMesh.cpp').read_text()

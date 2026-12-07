@@ -34,6 +34,7 @@ OPTIONAL_CUTS = (
     "MESH_ENABLE_MANAGEMENT_REPORTING",
     "MESH_ENABLE_PACKET_FILE_LOGGING",
     "MESH_ENABLE_BATTERY_FORWARDING",
+    "MESH_ENABLE_FLOOD_RULE_ACTIVITY",
 )
 
 
@@ -83,7 +84,7 @@ class MiniRepeaterProfileTest(unittest.TestCase):
         self.assertNotIn("MAX_CLIENTS", self.flags)
         self.assertNotIn("--no-check", self.repeater.get("extra_scripts", ""))
 
-    def test_four_opt_outs_apply_only_to_exact_mini_repeater(self):
+    def test_opt_outs_apply_only_to_exact_mini_repeater(self):
         for macro in OPTIONAL_CUTS:
             self.assertRegex(self.flags, r"-D\s+" + macro + r"=0\b")
         for path in [ROOT / "platformio.ini", *sorted((ROOT / "variants").rglob("platformio.ini"))]:
@@ -100,7 +101,7 @@ class MiniRepeaterProfileTest(unittest.TestCase):
                             self.assertRegex(flags, r"-D\s+MESH_ESPNOW_TXSYNC_LAB=1\b")
                             continue
                         self.assertNotRegex(flags, r"-D\s*" + macro + r"=0\b")
-        # Retain pre-existing trims plus the approved browser-defaults and new flood controls omissions.
+        # Guard the exact set of disabled features.
         disabled = set(re.findall(r"-D\s*(MESH_ENABLE_\w+)=0\b", self.flags))
         self.assertRegex(self.flags, r"-D\s+MESH_ENABLE_BROWSER_RADIO_DEFAULTS=0\b")
         self.assertRegex(self.flags, r"-D\s+MESH_ENABLE_FLOOD_PROFILE_POLICY=0\b")
