@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from test_replay_reset_integration import extract_braced
-from test_morse_tx import portable_radio_header
+from test_morse_tx import compile_run, portable_radio_header
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "examples/simple_repeater/MyMesh.cpp"
@@ -16,6 +16,17 @@ FIXTURE = ROOT / "test/fixtures/remote_cli_command_identity/test.cpp"
 
 
 class RemoteCliCommandIdentityTest(unittest.TestCase):
+    def test_companion_commands_use_observer_compatible_wire_text(self):
+        companion = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text(encoding="utf-8")
+        start = companion.index("const bool is_cli = ", companion.index("CMD_SEND_TXT_MSG && len >= 14"))
+        end = companion.index('if (is_cli && strncmp(text, "backup prv.key "', start)
+        routing = companion[start:end] + "}\n(void)replacement_entry;\n(void)expected_ack;\nreturn result;\n"
+        chat_mesh = (ROOT / "src/helpers/BaseChatMesh.cpp").read_text(encoding="utf-8")
+        wire = extract_braced(chat_mesh, "int BaseChatMesh::sendCommandData(")
+        fixture = (FIXTURE.parent / "companion.cpp").read_text(encoding="ascii")
+        compile_run(self, fixture, flags=("-Wno-unused-parameter",),
+                    headers={"app_routing.inc": routing, "command_wire.inc": wire})
+
     def test_wire_identity_survives_mutation_and_retries(self):
         source = SOURCE.read_text(encoding="utf-8")
         receive = extract_braced(source, "void MyMesh::onPeerDataRecv(")

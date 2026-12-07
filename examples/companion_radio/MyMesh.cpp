@@ -7881,32 +7881,35 @@ void MyMesh::handleCmdFrame(size_t len) {
       uint8_t text_fingerprint[MAX_HASH_SIZE] = { 0 };
       uint8_t packet_retry_key[MAX_HASH_SIZE] = { 0 };
       AckTableEntry* replacement_entry = NULL;
-      if (txt_type == TXT_TYPE_PLAIN) {
+      const bool is_cli = txt_type != TXT_TYPE_PLAIN;
+      if (is_cli) {
+        uint8_t cli_peer[PUB_KEY_SIZE + 1];
+        cli_peer[0] = txt_type;
+        memcpy(cli_peer + 1, recipient->id.pub_key, PUB_KEY_SIZE);
+        mesh::Utils::sha256(text_fingerprint, sizeof(text_fingerprint),
+                            cli_peer, sizeof(cli_peer), (const uint8_t*)text, strlen(text));
+      } else {
         mesh::Utils::sha256(text_fingerprint, sizeof(text_fingerprint),
                             recipient->id.pub_key, PUB_KEY_SIZE,
                             (const uint8_t*)text, strlen(text));
       }
 
+      const uint32_t app_timestamp = msg_timestamp;
+      const bool map_timestamp = is_cli ? app_timestamp != 0 : recipient->type == ADV_TYPE_ROOM;
+      if ((is_cli || map_timestamp)
+          && (!map_timestamp || !app_message_timestamps.find(text_fingerprint, app_timestamp, &msg_timestamp))) {
+        // Use the Companion's monotonic clock for replay protection, and
+        // reuse the same wire timestamp for a retry of the same command/post.
+        msg_timestamp = getRTCClock()->getCurrentTimeUnique();
+      }
+
       int result;
       uint32_t expected_ack;
       uint32_t one_key_delay = 0;
-      if (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND) {
-        const uint32_t logical_request_id = msg_timestamp;
-        msg_timestamp = getRTCClock()->getCurrentTimeUnique(); // Use node's RTC instead of app timestamp to avoid tripping replay protection
-        result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type,
-                                 text, est_timeout, logical_request_id);
+      if (is_cli) {
+        result = sendCommandData(*recipient, msg_timestamp, attempt, txt_type, text, est_timeout);
         expected_ack = 0; // no Ack expected
       } else {
-        const uint32_t app_timestamp = msg_timestamp;
-        const bool is_room_post = recipient->type == ADV_TYPE_ROOM;
-        if (is_room_post
-            && !room_message_timestamps.find(text_fingerprint, app_timestamp,
-                                             &msg_timestamp)) {
-          // Room login/control packets already use the node's monotonic clock.
-          // Give a new post that same clock source, then preserve the mapping
-          // so application retries keep one logical server-side timestamp.
-          msg_timestamp = getRTCClock()->getCurrentTimeUnique();
-        }
         replacement_entry = findPendingTextMessage(text_fingerprint, msg_timestamp);
 #if MESH_ENABLE_ONE_KEY_DM
         if (recipient->type == ADV_TYPE_CHAT
@@ -7921,16 +7924,14 @@ void MyMesh::handleCmdFrame(size_t len) {
 #endif
         result = sendMessage(*recipient, msg_timestamp, attempt, text, expected_ack, est_timeout,
                              packet_retry_key, NULL, text_fingerprint, one_key_delay);
-        if (result != MSG_SEND_FAILED && is_room_post) {
-          room_message_timestamps.remember(text_fingerprint, app_timestamp,
-                                           msg_timestamp);
-        }
       }
       if (result == MSG_SEND_FAILED) {
         writeErrFrame(ERR_CODE_TABLE_FULL);
       } else {
-        if ((txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND)
-            && strncmp(text, "backup prv.key ", 15) == 0
+        if (map_timestamp) {
+          app_message_timestamps.remember(text_fingerprint, app_timestamp, msg_timestamp);
+        }
+        if (is_cli && strncmp(text, "backup prv.key ", 15) == 0
             && strlen(text + 15) == 16) {
           private_key_backup_route = _serial->captureReplyRoute();
           private_key_backup_deadline = futureMillis(120000);
@@ -11630,14 +11631,12 @@ void MyMesh::sendTerminalCommand(ContactInfo& recipient,
 
   const size_t command_len =
       on_air_command == NULL ? 0 : strlen(on_air_command);
-  if (command_len == 0 || command_len > MAX_CORRELATED_CLI_TEXT_LEN) {
+  if (command_len == 0 || command_len > MAX_TEXT_LEN) {
     terminalOutput().printf(MESH_CLI_REPLY_TEXT("  ERROR: remote command must be 1-%u UTF-8 bytes\r\n", "  ERROR: cmd 1-%u UTF-8 bytes\r\n"),
-                  (unsigned)MAX_CORRELATED_CLI_TEXT_LEN);
+                  (unsigned)MAX_TEXT_LEN);
     return;
   }
 
-  const uint32_t logical_request_id =
-      getRTCClock()->getCurrentTimeUnique();
   const uint32_t timestamp = getRTCClock()->getCurrentTimeUnique();
   const uint32_t command_started_at = _ms->getMillis();
   uint32_t est_timeout = 0;
@@ -11651,7 +11650,7 @@ void MyMesh::sendTerminalCommand(ContactInfo& recipient,
       ? TXT_TYPE_CLI_DATA : TXT_TYPE_CLI_COMMAND;
   const int result = sendCommandData(recipient, timestamp, 0,
                                      txt_type, on_air_command,
-                                     est_timeout, logical_request_id);
+                                     est_timeout);
   if (result == MSG_SEND_FAILED) {
     printTerminalError(MESH_CLI_REPLY_TEXT("unable to send remote command\r\n", "send failed\r\n"));
     return;

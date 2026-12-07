@@ -1,7 +1,6 @@
 #include <helpers/BaseChatMesh.h>
 #include <helpers/ContactListOrder.h>
 #include <helpers/SmallTableSort.h>
-#include <helpers/RemoteCliRequest.h>
 #include <helpers/RemoteCliTimeout.h>
 #include <Utils.h>
 #if COMPANION_CHANNELS_RTC_STORAGE
@@ -723,29 +722,19 @@ int BaseChatMesh::sendMessageDetached(const ContactInfo& recipient,
 int BaseChatMesh::sendCommandData(const ContactInfo& recipient,
                                   uint32_t timestamp, uint8_t attempt,
                                   uint8_t txt_type, const char* text,
-                                  uint32_t& est_timeout,
-                                  uint32_t logical_request_id) {
+                                  uint32_t& est_timeout) {
   est_timeout = 0;
   int text_len = strlen(text);
-  const size_t max_text_len = logical_request_id == 0
-      ? MAX_TEXT_LEN : MAX_CORRELATED_CLI_TEXT_LEN;
-  if ((size_t)text_len > max_text_len) return MSG_SEND_FAILED;
+  if (text_len > MAX_TEXT_LEN) return MSG_SEND_FAILED;
 
-  uint8_t temp[5 + MAX_TEXT_LEN + mesh::RemoteCliRequest::EXTENSION_SIZE];
+  uint8_t temp[5 + MAX_TEXT_LEN];
   memcpy(temp, &timestamp, 4);   // mostly an extra blob to help make packet_hash unique
   temp[4] = (attempt & 3) | (txt_type << 2);
   memcpy(&temp[5], text, text_len);
 
-  size_t payload_len = 5 + text_len;
-  if (logical_request_id != 0) {
-    payload_len = mesh::RemoteCliRequest::append(
-        temp, sizeof(temp), 5, text_len, logical_request_id);
-    if (payload_len == 0) return MSG_SEND_FAILED;
-  }
-
+  // Observer repeaters validate all bytes after the command as text padding.
   auto pkt = createDatagram(PAYLOAD_TYPE_TXT_MSG, recipient.id,
-                            recipient.getSharedSecret(self_id), temp,
-                            payload_len);
+                            recipient.getSharedSecret(self_id), temp, 5 + text_len);
   if (pkt == NULL) return MSG_SEND_FAILED;
   if (recipient.out_path_len != OUT_PATH_UNKNOWN
       && !mesh::Packet::isValidPathLen(recipient.out_path_len)) {

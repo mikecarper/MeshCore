@@ -3,16 +3,9 @@
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
 #include <helpers/AdvertDataHelpers.h>
-#include <helpers/RemoteCliRequest.h>
 #include <helpers/TxtDataHelpers.h>
 
 #define MAX_TEXT_LEN    (10*CIPHER_BLOCK_SIZE)  // must be LESS than (MAX_PACKET_PAYLOAD - 4 - CIPHER_MAC_SIZE - 1)
-
-static constexpr size_t MAX_CORRELATED_CLI_TEXT_LEN =
-    MAX_PACKET_PAYLOAD - CIPHER_MAC_SIZE - (CIPHER_BLOCK_SIZE - 1)
-    - 5 - mesh::RemoteCliRequest::EXTENSION_SIZE;
-static_assert(MAX_CORRELATED_CLI_TEXT_LEN <= MAX_TEXT_LEN,
-              "correlated CLI text must fit the encrypted datagram");
 
 #include "ContactInfo.h"
 
@@ -271,8 +264,7 @@ public:
                    uint32_t delay_millis = 0);
   int  sendCommandData(const ContactInfo& recipient, uint32_t timestamp,
                        uint8_t attempt, uint8_t txt_type, const char* text,
-                       uint32_t& est_timeout,
-                       uint32_t logical_request_id = 0);
+                       uint32_t& est_timeout);
   bool sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len);
   bool sendGroupData(mesh::GroupChannel& channel, uint8_t* path, uint8_t path_len, uint16_t data_type, const uint8_t* data, int data_len);
   int  sendLogin(const ContactInfo& recipient, const char* password, uint32_t& est_timeout);

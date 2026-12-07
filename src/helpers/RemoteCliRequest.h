@@ -6,10 +6,9 @@
 
 namespace mesh {
 
-// Backward-compatible logical request identity for remote CLI retries. The
-// on-air timestamp remains fresh for legacy replay guards. New servers find
-// this authenticated extension after the command's NUL; old servers stop at
-// that NUL and continue to see the original command text.
+// Historical request identity used by earlier KeyMind Companions. Servers
+// retain support for it. Current Companions use the plain MeshCore text format
+// so peers that validate zero padding can receive the command.
 class RemoteCliRequest {
 public:
   static constexpr size_t EXTENSION_SIZE = 9;  // NUL + "MCR1" + uint32 id

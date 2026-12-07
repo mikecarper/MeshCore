@@ -1403,7 +1403,7 @@ private:
   bool isOneKeyInboxFrameHeld(const Frame& frame, BaseSerialInterface* route) const;
   void serviceOneKeyContactSync();
 #endif
-  mesh::LogicalMessageCache<ROOM_MESSAGE_TIMESTAMP_CACHE_SIZE> room_message_timestamps;
+  mesh::LogicalMessageCache<ROOM_MESSAGE_TIMESTAMP_CACHE_SIZE> app_message_timestamps;
   int next_ack_idx;
   unsigned long next_ack_expiry;
   bool has_next_ack_expiry;
