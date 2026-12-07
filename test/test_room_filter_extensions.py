@@ -129,8 +129,9 @@ static RegionMap regions;
 static TestRng rng;
 static FloodRuleEngine rules;
 static char reply[160];
+static constexpr uint32_t test_utc = 1785715200;
 void command(const char* text,bool success=true) {
-  assert(rules.handleCommand(text,reply));
+  assert(rules.handleCommand(text,reply,test_utc));
   assert((strncmp(reply,"Err",3)!=0)==success);
 }
 bool blocked(mesh::Packet& packet,uint32_t now=0,bool commit=false) {
@@ -247,8 +248,20 @@ int main() {
   assert(!scope_set&&!fast_track);
   rules.commitRates(&packet,exhausted,0);
   mesh::test_decrypt_ok=false;
-  assert(!rules.handleCommand("get fridge",reply));
+  assert(!rules.handleCommand("get fridge",reply,test_utc));
   command("get fb",false);
+  command("del fr all");
+  command("set fr.1 any d");
+  uint32_t actions = 0;
+  auto matches = rules.evaluate(&packet, false, true, nullptr, 0, &actions);
+  assert(rules.shouldBlock(&packet, matches, 0, &actions));
+  rules.recordActivity(test_utc, actions);
+  rules.recordActivity(test_utc, 0);
+  command("get fr.stats.1");
+  assert(strstr(reply,"Mon 2 1 50.00%"));
+  command("set fr.1 any rate=2/min");
+  command("get fr.stats.1");
+  assert(strstr(reply,"Mon 2 0 0.00%"));
   puts("FULL-room filter parser, persistence, route, path, probability and rollback passed");
 }
 '''

@@ -852,7 +852,8 @@ For activity, run `get fr.stats.3` for slot 3. `get flood.rule.stats.3` and
 `get flood.filter.stats.3` use the same counters. Compact repeaters support the
 `flood.filter` form. Use page `0` for today and the preceding two UTC days,
 page `1` for the next three days, and page `2` for the oldest day in the week.
-The default is page `0`.
+The default is page `0`. The Wio-E5 Mini Repeater omits activity counters to
+fit its 240 KiB application region and 16 KiB filesystem.
 
 Each row shows the day's packet total, the number of packets the selected rule
 acted on, and the percentage. The packet total is shared across rules. A

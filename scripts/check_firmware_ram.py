@@ -431,7 +431,7 @@ def requirements(platform, defines, target):
         engine = integer(defines, "MESH_ENABLE_FLOOD_RULE_ENGINE", int(platform != "STM32_PLATFORM"))
         slots = integer(defines, "FLOOD_PACKET_FILTER_SLOTS", 63 if engine else 16)
         parts["flood_filter_table"] = slots * (300 if engine else 40) + 16
-        if "PORTABLE_MQTT_OBSERVER" not in defines:
+        if "PORTABLE_MQTT_OBSERVER" not in defines and integer(defines, "MESH_ENABLE_FLOOD_RULE_ACTIVITY", 1):
             parts["flood_rule_activity"] = 7 * (slots + 2) * 4 + 16
         psram_tables_default = int(platform == "ESP32_PLATFORM" and qualified_repeater
                                    and integer(defines, "CONFIG_IDF_TARGET_ESP32S3", 0)

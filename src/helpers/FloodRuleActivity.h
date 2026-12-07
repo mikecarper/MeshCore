@@ -8,11 +8,15 @@
 #include <new>
 #include "EmergencyPowerPolicy.h"
 
+#ifndef MESH_ENABLE_FLOOD_RULE_ACTIVITY
+#define MESH_ENABLE_FLOOD_RULE_ACTIVITY 1
+#endif
+
 namespace mesh { namespace flood_activity {
 
 template <typename Mask>
 void mark(Mask* actions, unsigned slot) {
-  if (actions) *actions |= Mask(1) << slot;
+  if (MESH_ENABLE_FLOOD_RULE_ACTIVITY && actions) *actions |= Mask(1) << slot;
 }
 
 template <size_t Slots, typename Mask>
@@ -53,7 +57,7 @@ class Week {
 
 public:
   void record(uint32_t epoch, Mask actions) {
-    if (!emergencypower::State::usesRtc(epoch) || allocation_failed) return;
+    if (!MESH_ENABLE_FLOOD_RULE_ACTIVITY || !emergencypower::State::usesRtc(epoch) || allocation_failed) return;
     if (!days) {
       days.reset(new (std::nothrow) Day[Days]);
       if (!days) { allocation_failed = true; return; }
@@ -73,17 +77,19 @@ public:
   }
 
   void clearRule(size_t slot) {
-    if (days) for (unsigned i = 0; i < Days; ++i) days[i].filtered[slot] = 0;
+    if (MESH_ENABLE_FLOOD_RULE_ACTIVITY && days)
+      for (unsigned i = 0; i < Days; ++i) days[i].filtered[slot] = 0;
   }
 
   void clearRules() {
-    if (days) for (unsigned i = 0; i < Days; ++i)
-      memset(days[i].filtered, 0, sizeof(days[i].filtered));
+    if (MESH_ENABLE_FLOOD_RULE_ACTIVITY && days)
+      for (unsigned i = 0; i < Days; ++i) memset(days[i].filtered, 0, sizeof(days[i].filtered));
   }
 
   template <typename IsActive>
   bool handleGet(const char* command, char* reply, size_t capacity, uint32_t epoch,
                  unsigned slots, bool aliases, IsActive isActive) const {
+    if (!MESH_ENABLE_FLOOD_RULE_ACTIVITY) return false;
     const char* cursor = selector(command, aliases);
     if (!cursor) return false;
     if (*cursor == '.') ++cursor;

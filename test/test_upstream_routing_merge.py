@@ -164,7 +164,7 @@ int main() {
         handler = extract_braced(source, "void MyMesh::handleCommand(")
         self.assertNotIn('"set repeat on"', handler)
         self.assertIn("_cli.handleCommand(sender_timestamp, command, reply)", handler)
-        self.assertIn("flood_rules.handleCommand(command, reply)", handler)
+        self.assertIn("flood_rules.handleCommand(command, reply, getRTCClock()->getCurrentTime())", handler)
         self.assertIn("_clock_sync.handleCommand(command, reply)", handler)
         self.assertIn("_local_cli_output.owns", handler)
 
@@ -276,10 +276,11 @@ struct MyMesh
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
   bool recv_pkt_regionless_scope_set = false;
   uint32_t recv_pkt_rule_match_mask = 0;
+  uint32_t* recv_pkt_rule_actions = nullptr;
   struct Time { uint32_t getMillis() const { return 0; } } time, *_ms = &time;
   struct Rules {
     bool blocked = false;
-    bool shouldBlock(const mesh::Packet*, uint32_t, uint32_t) const { return blocked; }
+    bool shouldBlock(const mesh::Packet*, uint32_t, uint32_t, uint32_t*) const { return blocked; }
     void commitRates(const mesh::Packet*, uint32_t, uint32_t) {}
   } flood_rules;
   bool isLooped(const mesh::Packet*, const uint8_t*) { return false; }

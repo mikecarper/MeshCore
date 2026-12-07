@@ -60,7 +60,7 @@ protected:
   FloodRuleEngine rules;
   char reply[160] = {};
   void SetUp() override { rules.begin(&fs, nullptr); }
-  void command(const char* text) { ASSERT_TRUE(rules.handleCommand(text, reply)); }
+  void command(const char* text) { ASSERT_TRUE(rules.handleCommand(text, reply, 0)); }
   void install(const char* modes = "bridge,cross") {
     std::string cmd = "set flood.rule.3 type=any channel=#wardriving hops=all mode=";
     cmd += modes; cmd += " drop";
@@ -465,7 +465,7 @@ TEST_F(TransportFilter, ShorthandAddReusesLongRuleAndDeletePersists) {
   rules.begin(&fs, nullptr);
   command("get fr.3"); EXPECT_EQ(0, strncmp(reply, "Err", 3));
   for (const char* text : {"get fridge", "set frequency 910", "del frx.3", "get frx"})
-    EXPECT_FALSE(rules.handleCommand(text, reply));
+    EXPECT_FALSE(rules.handleCommand(text, reply, 0));
 }
 
 TEST_F(TransportFilter, UnnumberedRulesKeepDistinctConfigurations) {
