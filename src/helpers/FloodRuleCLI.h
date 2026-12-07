@@ -114,6 +114,7 @@ bool formatCompact(char* out, size_t capacity, unsigned slot, const Entry& entry
     case RULE_IN_UNKNOWN: text.append(" i=u"); break;
     case RULE_IN_SCOPE: text.append(" i=s:%s", entry.incoming_scope_name); break;
     case RULE_IN_REGION: text.append(" i=r:%s", entry.incoming_scope_name); break;
+    case RULE_IN_NOT_REGION: text.append(" i=!r:%s", entry.incoming_scope_name); break;
     default: break;
   }
   if (entry.drop_on_match) text.append(" d");

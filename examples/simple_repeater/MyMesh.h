@@ -400,8 +400,6 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   unsigned long next_battery_alert_check;
   bool batt_fwd_suspended = false;
 #if MESH_ENABLE_MESHTEXT_REPEATER
-  FILESYSTEM* mt_relay_fs_ = nullptr;
-  mesh::RadioProfileConfig mt_relay_profile_;
   mesh::mt::Region mt_relay_region_ = mesh::mt::Region::Unset;
   mesh::mt::Preset mt_relay_preset_ = mesh::mt::Preset::LongFast;
   uint16_t mt_relay_slot_ = 0;

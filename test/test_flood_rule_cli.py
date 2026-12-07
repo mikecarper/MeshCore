@@ -45,7 +45,12 @@ struct RegionEntry { const char* name="Town"; uint8_t flags=0; bool isWildcard()
 struct TransportKey { bool isNull()const{return true;} uint16_t calcTransportCode(const mesh::Packet*)const{return 0;} };
 struct RegionMap {
   static bool is_name_char(uint8_t c){return std::isalnum(c)||c=='_'||c=='-';}
-  RegionEntry* findByNamePrefix(const char*){return nullptr;}
+  RegionEntry* findByNamePrefix(const char* name) {
+    static RegionEntry entries[] = {{"#RDU"}, {"SEA"}, {"PDX"}, {"LongerRegionNameAlpha"}, {"LongerRegionNameBravo"}};
+    for (auto& entry : entries)
+      if (RegionNameUtils::equivalent(name, entry.name)) return &entry;
+    return nullptr;
+  }
   int getTransportKeysFor(const RegionEntry&,TransportKey*,unsigned){return 0;}
 };
 void StrHelper::strzcpy(char* out,const char* in,size_t size){if(size)snprintf(out,size,"%s",in);}
@@ -178,7 +183,41 @@ static void caseInsensitiveSenders(){
   plain("GHISLAINE MAXWELL: hello");assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0)==0);
   plain("Ghislaine Maxwell: hello");assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0)==1);
 }
-int main(){parserAndRollback();allowAndDirect();budgetExhaustion();caseInsensitiveSenders();}
+static void incomingRegionLists() {
+  MyMesh mesh;
+  set(mesh,".1 any c=#weather in=!region:RDU,SEA drop");
+  set(mesh,".2 any c=#weather in=region:RDU,SEA rate=2/min");
+  char command[160];
+  assert(FloodRuleCLI::formatCompact(command,sizeof(command),1,mesh.rows[0]));
+  assert(!strcmp(command,"set fr.1 any c=#weather i=!r:#RDU,SEA d"));
+  set(mesh,command+6);
+  mesh::Packet packet;
+  packet.payload_len=19;
+  plain("Alice: hello");
+  for(uint8_t type:{PAYLOAD_TYPE_GRP_TXT,PAYLOAD_TYPE_GRP_DATA}) {
+    packet.header=ROUTE_TYPE_TRANSPORT_FLOOD|(type<<PH_TYPE_SHIFT);
+    for(const char* name:{"RDU","SEA"}) {
+      auto* region=mesh.region_map.findByNamePrefix(name);
+      assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,region,0)==2);
+    }
+    auto* other=mesh.region_map.findByNamePrefix("PDX");
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,other,0)==1);
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet,false,nullptr,0)==1);
+    packet.header=ROUTE_TYPE_FLOOD|(type<<PH_TYPE_SHIFT);
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0)==1);
+    authentic=false;
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0)==0);
+    authentic=true;
+  }
+  for(const char* invalid:{".1 any i=!r: d",".1 any i=r:RDU,,SEA d",
+      ".1 any i=!r:RDU, d",".1 any i=r:,RDU d",".1 any i=r:RDU,#RDU d",
+      ".1 any i=!r:RDU,missing d",".1 any i=r:LongerRegionNameAlpha,LongerRegionNameBravo d"}) {
+    auto before=mesh.rows[0];
+    set(mesh,invalid,false);
+    assert(FloodFilterPolicy::sameRuleConfiguration(before,mesh.rows[0]));
+  }
+}
+int main(){parserAndRollback();allowAndDirect();budgetExhaustion();caseInsensitiveSenders();incomingRegionLists();}
 '''
 
 

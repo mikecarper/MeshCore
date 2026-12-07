@@ -7249,17 +7249,17 @@ bool MyMesh::loadFloodPacketFilters() {
     bool channel_name_terminated = memchr(
         entry.channel_name, 0, sizeof(entry.channel_name)) != NULL;
     bool incoming_valid = entry.incoming_scope_kind
-        <= FloodFilterPolicy::RULE_IN_REGION;
+        <= FloodFilterPolicy::RULE_IN_NOT_REGION;
     if (incoming_valid
         && entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_SCOPE) {
       incoming_valid = input_name_terminated
           && isValidStoredFloodFilterScopeName(
               entry.incoming_scope_name);
     } else if (incoming_valid
-        && entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_REGION) {
+        && FloodFilterPolicy::ruleUsesRegionList(entry.incoming_scope_kind)) {
       incoming_valid = input_name_terminated
-          && isValidStoredFloodRuleRegionName(
-              entry.incoming_scope_name);
+          && FloodFilterPolicy::validRuleRegionList(
+              entry.incoming_scope_name, RegionMap::is_name_char);
     } else if (incoming_valid) {
       incoming_valid = input_name_terminated
           && entry.incoming_scope_name[0] == 0;
@@ -8234,12 +8234,10 @@ bool MyMesh::floodPacketFilterFieldsMatch(
     return false;
   }
 
-  if (entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_REGION) {
-    if (incoming_region == NULL
-        || !RegionNameUtils::equivalent(
-            entry.incoming_scope_name, incoming_region->name)) {
-      return false;
-    }
+  if (FloodFilterPolicy::ruleUsesRegionList(entry.incoming_scope_kind)) {
+    const bool listed = FloodFilterPolicy::ruleRegionListContains(
+        entry.incoming_scope_name, incoming_region ? incoming_region->name : nullptr);
+    if (listed == (entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_NOT_REGION)) return false;
   } else {
     uint16_t wanted_transport_code = 0;
     if (entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_SCOPE) {
@@ -8666,10 +8664,13 @@ void MyMesh::formatFloodPacketFilterDetail(int index, char* reply, size_t reply_
     case FloodFilterPolicy::RULE_IN_REGION: {
       snprintf(incoming, sizeof(incoming), "region:%s%s",
                entry.incoming_scope_name,
-               floodRuleRegionNamePresent(
+               strchr(entry.incoming_scope_name, ',') || floodRuleRegionNamePresent(
                    region_map, entry.incoming_scope_name) ? "" : "?");
       break;
     }
+    case FloodFilterPolicy::RULE_IN_NOT_REGION:
+      snprintf(incoming, sizeof(incoming), "!region:%s", entry.incoming_scope_name);
+      break;
     default:
       strcpy(incoming, "any");
       break;
@@ -9006,6 +9007,8 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
       incoming_set = true;
       const bool compact = floodFilterAsciiStartsWith(tokens[i], "i=");
       const char* value = tokens[i] + (compact ? 2 : strlen("in="));
+      const bool negate_region = *value == '!';
+      const char* region_value = value + negate_region;
       if (floodFilterAsciiEqual(value, "any")
           || (compact && floodFilterAsciiEqual(value, "*"))) {
         incoming_scope_kind = FloodFilterPolicy::RULE_IN_ANY;
@@ -9034,20 +9037,18 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
           strcpy(reply, "Err - bad incoming scope name");
           return;
         }
-      } else if (floodFilterAsciiStartsWith(value, "region:")
-          || (compact && floodFilterAsciiStartsWith(value, "r:"))) {
-        RegionEntry* region = region_map.findByNamePrefix(
-            value + (floodFilterAsciiStartsWith(value, "region:")
-                ? strlen("region:") : 2));
-        if (region == NULL || region->isWildcard()) {
-          strcpy(reply, "Err - bad incoming region");
+      } else if (floodFilterAsciiStartsWith(region_value, "region:")
+          || (compact && floodFilterAsciiStartsWith(region_value, "r:"))) {
+        const char* names = region_value + (floodFilterAsciiStartsWith(region_value, "region:")
+            ? strlen("region:") : 2);
+        if (!FloodFilterPolicy::parseRuleRegionList(region_map, names, incoming_scope_name)) {
+          strcpy(reply, "Err - invalid incoming region list (max 31 bytes)");
           return;
         }
-        incoming_scope_kind = FloodFilterPolicy::RULE_IN_REGION;
-        StrHelper::strzcpy(incoming_scope_name, region->name,
-                           sizeof(incoming_scope_name));
+        incoming_scope_kind = negate_region ? FloodFilterPolicy::RULE_IN_NOT_REGION
+                                            : FloodFilterPolicy::RULE_IN_REGION;
       } else {
-        strcpy(reply, "Err - in=any|none|scoped|allowed|unknown|scope:name|region:name");
+        strcpy(reply, "Err - in=any|none|scoped|allowed|unknown|scope:name|[!]region:name[,name...]");
         return;
       }
     } else if (floodFilterAsciiStartsWith(tokens[i], "priority=")

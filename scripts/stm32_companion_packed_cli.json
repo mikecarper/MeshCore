@@ -682,8 +682,8 @@
       }
     },
     "src/helpers/RadioProfileCLI.cpp": {
-      "input_sha": "f4099ca17b65ea005db2ec4f154a0dd944342c543090caa0c267f32983b958fa",
-      "output_sha": "259b1686d781940eea90a6b469b8da05428004e9bc916a7d83b3bf15f330004a",
+      "input_sha": "0f01c389261aa091d826db8a0d6109da25d8fd9c2af0482659c5e44db0317f48",
+      "output_sha": "fdadb20c3ea074753e28a2f6aff95a0852111572628a2fb589bc4bf15be96ef0",
       "call_count": 108,
       "function_counts": {
         "strcpy": 0,
@@ -829,7 +829,7 @@
         }
       },
       "src/helpers/RadioProfileCLI.cpp": {
-        "output_sha": "772eef41b0445abf5e9dc95eece568698101b3d7ee37a2ecd437c623437e0b66",
+        "output_sha": "2908d1d051a2fe7db3356158b493b4bcf924464a524d8ba9fc8ad5ffca611b47",
         "call_count": 99,
         "function_counts": {
           "strcpy": 0,
@@ -1142,7 +1142,7 @@
       "Err - hashbytes: any|1|2|2+|3",
       "Err - hops: all|N|N+|N-M (0-63)",
       "Err - host requester is unavailable",
-      "Err - in=any|none|scoped|allowed|unknown|scope:name|region:name",
+      "Err - in=any|none|scoped|allowed|unknown|scope:name|[!]region:name[,name...]",
       "Err - invalid alert region",
       "Err - invalid region map; previous map retained",
       "Err - low must exceed critical",
@@ -1342,8 +1342,8 @@
     "array_count": 413,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "9a2403727d2cbbfe1a8cf149908cf62f9f6f6a1a47555432d392388ac454c11b",
-        "output_sha": "58bf61dcd67d5fddf51ef2f73b84f3e352d390d6dc7ce1961a1da5f28d20c9ed",
+        "input_sha": "7b00e5e7c9f5ad8adab11b0d5d5c4454fa500a8d9f8fc516ba3d5ef18782f759",
+        "output_sha": "650b2db1d176ca906b691b88da3fd7bbaf4c36d0d563ca3964d0c4536fb9150d",
         "call_count": 189,
         "function_counts": {
           "strcpy": 127,

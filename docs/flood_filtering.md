@@ -625,11 +625,15 @@ Match fields:
 - `enabled=off` (`e=off`) retains a row without evaluating it. `on`/`1`
   enables and `off`/`0` disables. Change only this state with
   `set fr.<slot> e=off` and `set fr.<slot> e=on`; the rest of the row stays saved.
-- `in=any|none|scoped|allowed|unknown|scope:<name>|region:<name>` tests the
+- `in=any|none|scoped|allowed|unknown|scope:<name>|[!]region:<name>[,<name>...]` tests the
   original incoming route before any rewrite. `none` means an unscoped flood;
   `scoped` means any transport flood; `scope:name` compares the exact public
-  hashtag-derived scope; and `region:name` compares an allowed configured
-  region. `allowed` is the legacy `require=region` test and includes an
+  hashtag-derived scope. `region:RDU,DRU` matches either configured region
+  when flood-allowed. `!region:RDU,DRU` matches everything outside the list,
+  including unscoped floods and scopes that are unknown or denied. The saved
+  names and commas may occupy up to 31 bytes. Every name must resolve to a
+  configured named region when setting the rule. `allowed` is the legacy
+  `require=region` test and includes an
   unscoped packet when the wildcard region allows it. `unknown` means a scoped
   packet that does not resolve to an allowed local region.
 
@@ -664,6 +668,16 @@ Actions:
   from acting. It can stand alone or accompany drop, rewrite, or rate.
   `allow`, `forward`, and `a` are aliases for the same stop action; they
   do not bypass higher-priority drops, hard forwarding gates, or moderation.
+
+To drop `#bot` floods outside the selected regions and let the other rules
+evaluate traffic inside the list, use one rule without `stop`.
+
+```text
+set flood.rule type=any channel=#bot in=!region:RDU,DRU,URD drop
+```
+
+An earlier matching `stop` can still skip this rule. Before downgrading to
+firmware without list or negation support, remove rules that use those features.
 
 ### Content patterns
 
@@ -862,7 +876,7 @@ set fr.3 any c=#wardriving m=bc d
 | `hashbytes=any`, `1`, `2`, `2+`, or `3` | `pb=*`, `1`, `2`, `2+`, or `3` | Encoded path-hash width, even with zero hops; `2+` matches 2 and 3. |
 | `path=blacklist` | `p=bl` | Shared unordered blacklist; repeater only. |
 | `in=any`, `none`, `scoped`, `allowed`, `unknown` | `i=*`, `i=n`, `i=s`, `i=a`, `i=u` | Incoming scope condition. |
-| `in=scope:name`, `in=region:name` | `i=s:name`, `i=r:name` | Match a specific incoming scope or region. |
+| `in=scope:name`, `in=region:A,B`, `in=!region:A,B` | `i=s:name`, `i=r:A,B`, `i=!r:A,B` | Match a scope, any listed region, or traffic outside the region list. |
 | `drop` | `d` | Drop matching traffic. |
 | `scope=name`, `region=name` | `s=name`, `r=name` | Rewrite to a public scope or configured region. |
 | `rate=N/min` | `q=N` | Per-row forwarding allowance. |

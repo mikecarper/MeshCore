@@ -5849,10 +5849,12 @@ permitted slot range; numbered getters show rows without compact-list truncation
 - `enabled=on|off` (`e=1|0`): Keep a row while enabling or disabling it. To
   change only this state, use `set fr.<n> e=off` or `set fr.<n> e=on`; its
   conditions and actions stay saved.
-- `in=any|none|scoped|allowed|unknown|scope:<name>|region:<name>`: Optional
-  condition on the original incoming scope, before any rule rewrites it.
-  `none` is an unscoped flood. `scope:name` is the exact public
-  hashtag-derived scope. `region:name` is an exact allowed region match.
+- `in=any|none|scoped|allowed|unknown|scope:<name>|[!]region:<name>[,<name>...]`
+  checks the original incoming scope before rewrites. `none` matches an unscoped
+  flood and `scope:name` matches the exact public scope. `region:A,B` matches
+  either allowed region. `!region:A,B` matches every packet outside that list,
+  including unscoped and unknown scopes. Saved region names and commas may use
+  up to 31 bytes.
 - `drop`: Explicit drop action. The `flood.rule` form requires an explicit
   action. For compatibility, a legacy `flood.filter` row with no rewrite,
   rate, or stop action is treated as drop.
@@ -6127,7 +6129,7 @@ old `path=A1,B2`, use `prefix=A1,B2` or `pa=^A1>B2`.
 | `hashbytes=any/1/2/2+/3` | `pb=*/1/2/2+/3` (choose one value) |
 | `path=blacklist` | `p=bl` (repeater only) |
 | `in=any/none/scoped/allowed/unknown` | `i=*/n/s/a/u` (choose one value) |
-| `in=scope:name`, `in=region:name` | `i=s:name`, `i=r:name` |
+| `in=scope:name`, `in=region:A,B`, `in=!region:A,B` | `i=s:name`, `i=r:A,B`, `i=!r:A,B` |
 | `drop`, `stop`, `retry` | `d`, `s`, `r` |
 | `allow`, `forward` | `a` (same action as `stop`) |
 | `scope=name`, `region=name` | `s=name`, `r=name` |

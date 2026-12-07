@@ -44,7 +44,7 @@ struct Utils {
 };
 }
 struct RegionMap {
-  static bool is_name_char(uint8_t c) { return std::isalnum(c) || c=='_' || c=='-'; }
+  static bool is_name_char(uint8_t c) { return std::isalnum(c) || c=='_' || c=='-' || c=='#'; }
 };
 void StrHelper::strzcpy(char* out, const char* in, size_t size) {
     if (out!=in) std::memmove(out,in,std::min(size,std::strlen(in)+1));
@@ -270,6 +270,18 @@ void extendedStorage() {
 int main() {
   fourSlotExpansion();
   extendedStorage();
+  {
+    MemoryFS fs;MyMesh writer(fs,63);
+    canonicalRule(writer.storage[0]);
+    writer.storage[0].incoming_scope_kind=FloodFilterPolicy::RULE_IN_NOT_REGION;
+    std::strcpy(writer.storage[0].incoming_scope_name,"#RDU,SEA");
+    writer.storage[1]=writer.storage[0];
+    writer.storage[1].incoming_scope_kind=FloodFilterPolicy::RULE_IN_REGION;
+    assert(writer.saveFloodPacketFilters());
+    MyMesh reboot(fs,63);assert(reboot.loadFloodPacketFilters());
+    for(unsigned i=0;i<2;++i)
+      assert(FloodFilterPolicy::sameRuleConfiguration(reboot.storage[i],writer.storage[i]));
+  }
   // Canonical FPF7 bytes remain independent of the compact in-memory layout.
   // Exercise every persisted packed flag plus the addressable retry flag.
   {

@@ -518,15 +518,16 @@ void FloodRuleEngine::load() {
         && loaded[i].target_region_name[0] != 0;
 
     bool incoming_valid = loaded[i].incoming_scope_kind
-        <= FloodFilterPolicy::RULE_IN_REGION;
+        <= FloodFilterPolicy::RULE_IN_NOT_REGION;
     if (incoming_valid
         && loaded[i].incoming_scope_kind == FloodFilterPolicy::RULE_IN_SCOPE) {
       incoming_valid = input_name_terminated
           && validStoredScopeName(loaded[i].incoming_scope_name);
     } else if (incoming_valid
-        && loaded[i].incoming_scope_kind == FloodFilterPolicy::RULE_IN_REGION) {
+        && FloodFilterPolicy::ruleUsesRegionList(loaded[i].incoming_scope_kind)) {
       incoming_valid = input_name_terminated
-          && validStoredRegionName(loaded[i].incoming_scope_name);
+          && FloodFilterPolicy::validRuleRegionList(
+              loaded[i].incoming_scope_name, RegionMap::is_name_char);
     } else if (incoming_valid) {
       incoming_valid = input_name_terminated
           && loaded[i].incoming_scope_name[0] == 0;
@@ -803,12 +804,10 @@ bool FloodRuleEngine::fieldsMatch(
     return false;
   }
 
-  if (entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_REGION) {
-    if (incoming_region == NULL
-        || !RegionNameUtils::equivalent(
-            entry.incoming_scope_name, incoming_region->name)) {
-      return false;
-    }
+  if (FloodFilterPolicy::ruleUsesRegionList(entry.incoming_scope_kind)) {
+    const bool listed = FloodFilterPolicy::ruleRegionListContains(
+        entry.incoming_scope_name, incoming_region ? incoming_region->name : nullptr);
+    if (listed == (entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_NOT_REGION)) return false;
   } else {
     uint16_t wanted_transport_code = 0;
     if (entry.incoming_scope_kind == FloodFilterPolicy::RULE_IN_SCOPE) {
@@ -1117,9 +1116,12 @@ void FloodRuleEngine::formatDetail(int index, char* reply,
     case FloodFilterPolicy::RULE_IN_REGION:
       snprintf(incoming, sizeof(incoming), "region:%s%s",
                entry.incoming_scope_name,
-               _regions != NULL
-                       && _regions->findByName(entry.incoming_scope_name) != NULL
+               strchr(entry.incoming_scope_name, ',') || (_regions != NULL
+                       && _regions->findByName(entry.incoming_scope_name) != NULL)
                    ? "" : "?");
+      break;
+    case FloodFilterPolicy::RULE_IN_NOT_REGION:
+      snprintf(incoming, sizeof(incoming), "!region:%s", entry.incoming_scope_name);
       break;
     default:
       copyString(incoming, "any", sizeof(incoming));
@@ -1449,6 +1451,8 @@ void FloodRuleEngine::set(const char* args, char* reply,
       incoming_set = true;
       bool compact = asciiStartsWith(tokens[i], "i=");
       const char* value = tokens[i] + (compact ? 2 : strlen("in="));
+      const bool negate_region = *value == '!';
+      const char* region_value = value + negate_region;
       if (asciiEqual(value, "any") || (compact && asciiEqual(value, "*"))) {
         incoming_scope_kind = FloodFilterPolicy::RULE_IN_ANY;
       } else if (asciiEqual(value, "none") || asciiEqual(value, "unscoped")
@@ -1473,22 +1477,19 @@ void FloodRuleEngine::set(const char* args, char* reply,
           copyString(reply, "Err - bad incoming scope name", 160);
           return;
         }
-      } else if (asciiStartsWith(value, "region:")
-          || (compact && asciiStartsWith(value, "r:"))) {
-        const char* name = value + (asciiStartsWith(value, "region:")
+      } else if (asciiStartsWith(region_value, "region:")
+          || (compact && asciiStartsWith(region_value, "r:"))) {
+        const char* names = region_value + (asciiStartsWith(region_value, "region:")
             ? strlen("region:") : 2);
-        RegionEntry* region = _regions == NULL ? NULL
-            : _regions->findByNamePrefix(name);
-        if (region == NULL || region->isWildcard()) {
-          copyString(reply, "Err - bad incoming region", 160);
+        if (!_regions || !FloodFilterPolicy::parseRuleRegionList(*_regions, names, incoming_scope_name)) {
+          copyString(reply, "Err - invalid incoming region list (max 31 bytes)", 160);
           return;
         }
-        incoming_scope_kind = FloodFilterPolicy::RULE_IN_REGION;
-        copyString(incoming_scope_name, region->name,
-                   sizeof(incoming_scope_name));
+        incoming_scope_kind = negate_region ? FloodFilterPolicy::RULE_IN_NOT_REGION
+                                            : FloodFilterPolicy::RULE_IN_REGION;
       } else {
         copyString(reply,
-            "Err - in=any|none|scoped|allowed|unknown|scope:name|region:name",
+            "Err - in=any|none|scoped|allowed|unknown|scope:name|[!]region:name[,name...]",
             160);
         return;
       }

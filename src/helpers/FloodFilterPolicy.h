@@ -6,6 +6,7 @@
 
 #include <Packet.h>
 #include "FloodRuleExtensions.h"
+#include "RegionNameUtils.h"
 
 namespace FloodFilterPolicy {
 
@@ -41,7 +42,62 @@ enum RuleIncomingScope : uint8_t {
   RULE_IN_UNKNOWN = 4,
   RULE_IN_SCOPE = 5,
   RULE_IN_REGION = 6,
+  RULE_IN_NOT_REGION = 7,
 };
+
+inline bool ruleUsesRegionList(uint8_t kind) {
+  return kind == RULE_IN_REGION || kind == RULE_IN_NOT_REGION;
+}
+
+inline bool ruleRegionListContains(const char* list, const char* region_name) {
+  if (!region_name) return false;
+  const char* name = RegionNameUtils::canonical(region_name);
+  const size_t name_len = strlen(name);
+  for (const char* start = list; *start;) {
+    const char* canonical = RegionNameUtils::canonical(start);
+    const size_t len = strcspn(canonical, ",");
+    if (len == name_len && memcmp(canonical, name, len) == 0) return true;
+    const char* end = canonical + len;
+    if (!*end) break;
+    start = end + 1;
+  }
+  return false;
+}
+
+inline bool validRuleRegionList(const char* list, bool (*is_name_char)(uint8_t)) {
+  for (const char* start = list;;) {
+    const char* end = start;
+    while (*end && *end != ',') {
+      if (!is_name_char(static_cast<uint8_t>(*end))) return false;
+      ++end;
+    }
+    if (end == RegionNameUtils::canonical(start)) return false;
+    if (!*end) return true;
+    start = end + 1;
+  }
+}
+
+template <typename RegionMap, size_t Size>
+bool parseRuleRegionList(RegionMap& regions, const char* list, char (&dest)[Size]) {
+  dest[0] = 0;
+  size_t used = 0;
+  for (const char* start = list;;) {
+    const size_t len = strcspn(start, ",");
+    if (len == 0 || len >= Size) return false;
+    char name[Size];
+    memcpy(name, start, len);
+    name[len] = 0;
+    const auto* region = regions.findByNamePrefix(name);
+    if (!region || region->isWildcard() || ruleRegionListContains(dest, region->name)) return false;
+    const size_t region_len = strlen(region->name);
+    if (used + (used != 0) + region_len >= Size) return false;
+    if (used) dest[used++] = ',';
+    memcpy(dest + used, region->name, region_len + 1);
+    used += region_len;
+    if (!start[len]) return true;
+    start += len + 1;
+  }
+}
 
 enum ChannelScopeGate {
   CHANNEL_SCOPE_USE_GLOBAL,
@@ -533,7 +589,8 @@ inline bool ruleIncomingScopeMatches(uint8_t kind,
       return incoming_is_scoped
           && incoming_transport_code == wanted_transport_code;
     case RULE_IN_REGION:
-      // Region rules are name-bound and must be evaluated by the caller with
+    case RULE_IN_NOT_REGION:
+      // Region lists are name-bound and must be evaluated by the caller with
       // RegionNameUtils. Numeric region IDs are deliberately not rule identity.
       return false;
     default:

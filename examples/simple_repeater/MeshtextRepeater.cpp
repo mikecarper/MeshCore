@@ -29,10 +29,20 @@ bool relayProfile(Region region, Preset preset, uint16_t slot, RadioProfileConfi
 uint32_t relayChecksum(const uint8_t* image) {
   return ~mesh::storage::updateCRC32(0xffffffff, image, RelayImageSize - 4);
 }
+
+template <size_t Size>
+bool readRelayArgument(const char*& args, char (&token)[Size]) {
+  if (!args) return false;
+  const size_t length = strcspn(args, " \t");
+  if (!length || length >= Size) return false;
+  memcpy(token, args, length);
+  token[length] = 0;
+  args = mesh::cli::skipRecentRepeaterSpaces(args + length);
+  return true;
+}
 }
 
 void MyMesh::beginMeshtextRelay(FILESYSTEM* fs) {
-  mt_relay_fs_ = fs;
   if (!fs) return;
 #if !defined(NRF52_PLATFORM)
   if (!mesh::ContactFileTransaction::recover(fs, RelayPath, mesh::filePresence<FILESYSTEM>)) return;
@@ -50,7 +60,8 @@ void MyMesh::beginMeshtextRelay(FILESYSTEM* fs) {
       const auto region = Region(image[4]);
       const auto preset = Preset(image[5]);
       const uint16_t slot = mesh::storage::readLE16(image + 6);
-      if (region != Region::Unset && relayProfile(region, preset, slot, mt_relay_profile_)) {
+      RadioProfileConfig config;
+      if (region != Region::Unset && relayProfile(region, preset, slot, config)) {
         mt_relay_region_ = region;
         mt_relay_preset_ = preset;
         mt_relay_slot_ = slot;
@@ -70,17 +81,17 @@ bool MyMesh::saveMeshtextRelay(Region region, Preset preset, uint16_t slot) {
   mesh::storage::writeLE32(image + 8, relayChecksum(image));
 #if defined(NRF52_PLATFORM)
   using Outcome = mesh::AtomicFileWriter::Outcome;
-  const auto outcome = mesh::storage::writeCheckedSettingsFile(mt_relay_fs_, RelayPath, image, sizeof(image));
+  const auto outcome = mesh::storage::writeCheckedSettingsFile(_fs, RelayPath, image, sizeof(image));
   if (outcome == Outcome::Indeterminate) mt_relay_store_ready_ = false;
   return outcome == Outcome::Committed;
 #else
   using Outcome = mesh::ContactFileTransaction::Outcome;
-  mesh::ContactFileTransaction writer(mt_relay_fs_, RelayPath, mesh::filePresence<FILESYSTEM>);
+  mesh::ContactFileTransaction writer(_fs, RelayPath, mesh::filePresence<FILESYSTEM>);
   if (!writer || writer.write(image, sizeof(image)) != sizeof(image)) return false;
   writer.commit();
   if (writer.outcome() == Outcome::NotCommitted) return false;
   uint8_t verify[RelayImageSize];
-  mt_relay_store_ready_ = mesh::storage::readFixedSettingsFile(mt_relay_fs_, RelayPath, verify, sizeof(verify))
+  mt_relay_store_ready_ = mesh::storage::readFixedSettingsFile(_fs, RelayPath, verify, sizeof(verify))
       && memcmp(verify, image, sizeof(verify)) == 0;
   return mt_relay_store_ready_;
 #endif
@@ -89,7 +100,8 @@ bool MyMesh::saveMeshtextRelay(Region region, Preset preset, uint16_t slot) {
 bool MyMesh::meshtextRelayActive() const {
   const auto* profiles = _radio->profiles();
   return mt_relay_region_ != Region::Unset && !mt_relay_release_
-      && profiles && profiles->canTransmit(1) && profiles->secondary.params == mt_relay_profile_.params
+      && profiles && profiles->canTransmit(1)
+      && profiles->secondary.params.protocol == RadioProfileProtocol::Meshtext
       && _cli.radioProfiles().autoSecondaryActive();
 }
 
@@ -121,12 +133,11 @@ bool MyMesh::handleMeshtextRelayCommand(const char* command, char* reply) {
   uint32_t slot = 0;
   RadioProfileConfig candidate;
   if (!args || strcmp(args, "off")) {
-    char action[4], region_name[8], preset_name[24], slot_text[8], extra;
-    const int count = args ? sscanf(args, "%3s %7s %23s %7s %c", action, region_name, preset_name,
-                                    slot_text, &extra) : 0;
-    if ((count != 3 && count != 4) || (count == 4 &&
-        (!mesh::cli::parseUnsignedIntegerStrict(slot_text, slot) || slot > 1024))
-        || strcmp(action, "on") || !mesh::mt::parseRegion(region_name, region)
+    char action[4], region_name[8], preset_name[24];
+    if (!readRelayArgument(args, action) || strcmp(action, "on")
+        || !readRelayArgument(args, region_name) || !readRelayArgument(args, preset_name)
+        || (*args && (!mesh::cli::parseUnsignedIntegerStrict(args, slot) || slot > 1024))
+        || !mesh::mt::parseRegion(region_name, region)
         || !mesh::mt::parsePreset(preset_name, preset) || !relayProfile(region, preset, slot, candidate)) {
       strcpy(reply, "Err - use set mt.rebroadcast on <region> <preset> [slot] or off");
       return true;
@@ -157,7 +168,6 @@ bool MyMesh::handleMeshtextRelayCommand(const char* command, char* reply) {
     mt_relay_region_ = region;
     mt_relay_preset_ = preset;
     mt_relay_slot_ = slot;
-    mt_relay_profile_ = candidate;
     mt_relay_retry_at_ = 0;
     mt_relay_seen_.clear();
   }
@@ -213,7 +223,10 @@ void MyMesh::serviceMeshtextRelay() {
   if (enabled && !mt_relay_release_ && !radio_profiles.autoSecondaryActive()
       && (!mt_relay_retry_at_ || int32_t(now - mt_relay_retry_at_) >= 0)) {
     mt_relay_retry_at_ = now + 1000;
-    if (_radio->supportsMeshtext()) radio_profiles.requestAutoSecondary(mt_relay_profile_, false);
+    RadioProfileConfig config;
+    if (_radio->supportsMeshtext() && relayProfile(mt_relay_region_, mt_relay_preset_, mt_relay_slot_, config)) {
+      radio_profiles.requestAutoSecondary(config, false);
+    }
   }
   auto& frame = mt_relay_pending_;
   if (!frame.length || mt_relay_queued_) return;

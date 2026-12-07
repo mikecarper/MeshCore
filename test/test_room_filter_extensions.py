@@ -106,7 +106,11 @@ struct RegionEntry {uint8_t flags=0;char name[32]{};bool isWildcard()const{retur
 struct RegionMap {
   static bool is_name_char(uint8_t c) {return std::isalnum(c)||c=='_'||c=='-';}
   RegionEntry* findByName(const char*) {return nullptr;}
-  RegionEntry* findByNamePrefix(const char*) {return nullptr;}
+  RegionEntry* findByNamePrefix(const char* name) {
+    static RegionEntry entries[]={{0,"RDU"},{0,"SEA"}};
+    for(auto& entry:entries) if(!strcmp(entry.name,name)) return &entry;
+    return nullptr;
+  }
   int getTransportKeysFor(const RegionEntry&,TransportKey*,int) {return 0;}
 };
 '''
@@ -209,6 +213,20 @@ int main() {
   assert(!blocked(packet,60000));
   command("del fr all");command("set fr.4 any l=0 d");
   packet.payload_len=0;assert(blocked(packet));packet.payload_len=1;assert(!blocked(packet));
+  command("del fr all");command("set fr.4 any i=!r:RDU,SEA d");
+  reboot();command("get fr.4");assert(strstr(reply,"i=!r:RDU,SEA"));
+  assert(blocked(packet));
+  packet.header=uint8_t(PAYLOAD_TYPE_ADVERT<<2)|ROUTE_TYPE_TRANSPORT_FLOOD;
+  for(const char* name:{"RDU","SEA"}) {
+    auto* region=regions.findByNamePrefix(name);
+    assert(!rules.shouldBlock(&packet,rules.evaluate(&packet,false,true,region),0));
+  }
+  assert(rules.shouldBlock(&packet,rules.evaluate(&packet,false,false,nullptr),0));
+  command("set fr.4 any i=r:RDU,SEA d");
+  reboot();command("get fr.4");assert(strstr(reply,"i=r:RDU,SEA"));
+  auto* rdu=regions.findByNamePrefix("RDU");
+  assert(rules.shouldBlock(&packet,rules.evaluate(&packet,false,true,rdu),0));
+  assert(!rules.shouldBlock(&packet,rules.evaluate(&packet,false,false,nullptr),0));
   command("del fr all");
   for(unsigned slot=1;slot<=31;++slot) {
     char text[256];
