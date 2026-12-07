@@ -32,6 +32,24 @@ to 1.14% with continuous RX and forwarding off.
 [RAK3401 bench results](test-results/rak3401_cpu_usage_usb_disabled_2026-12-04.md)
 · [Idle poll and diagnostics](cli_commands.md#diagnose-what-prevents-power-saving)
 
+### Pause flood forwarding at low battery
+
+On a battery-powered repeater, set a cutoff to save TX power as the battery
+runs down. This example enables the cutoff at 25%.
+
+```text
+set flood.battery 25
+get battery.forward
+```
+
+Confirm the reported voltage and percentage match your battery setup.
+The repeater pauses flood forwarding below 25% and resumes at 27%.
+Routed forwarding can continue, and the repeater can still advertise and
+answer admin commands. Replace `25` with your chosen percentage or use
+`set flood.battery off` to disable the cutoff.
+Use `set repeat.battery 15` if you also want to pause all relaying below 15%.
+[Battery forwarding thresholds](cli_commands.md#pause-forwarding-when-the-battery-is-low)
+
 <a id="packet-filters-and-transmit-airtime"></a>
 
 ### Save power by forwarding less traffic
@@ -109,7 +127,7 @@ rows. Find their slots with `get flood.rule`.
 | Reduce GPS use | Use `set gps off` at a fixed site that already has a saved location. Use `set gps clock` for periodic clock sync or `set gps ps` for duty-cycled GPS. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
 | Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
 | Review board power settings | Leave `cpu.freq` on `auto` on supported ESP32 boards as a starting point. Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
-| Plan for a low battery | `repeat.battery` and `flood.battery` can pause relaying below defined battery percentages while keeping the repeater's own adverts and remote CLI available. Verify the voltage source with `get battery.forward`. The emergency battery schedule goes further and takes LoRa offline during its sleep window. [Forwarding thresholds](cli_commands.md#pause-forwarding-when-the-battery-is-low) · [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
+| Save power at critical battery levels | The emergency battery schedule takes LoRa offline during its sleep window. [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
 
 - If you need the external LNA on a supported Heltec repeater, check
   `get radio.fem.rxps` and enable gating with `set radio.fem.rxps on`. Gating
