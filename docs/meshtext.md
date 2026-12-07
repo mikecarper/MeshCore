@@ -7,11 +7,47 @@
 # Meshtext: Meshtastic™ channel text
 
 Meshtext lets a compatible Full Companion exchange channel text with
-Meshtastic™ devices while still using MeshCore. For a rooftop node that
-rebroadcasts Meshtastic™ text, use [Full Companion firmware with rebroadcasting
-enabled](#1-rooftop-device). The MeshCore Repeater and Room Server firmware
-support [scheduled transmit-only Meshtext beacons](#repeater-scheduled-transmit-only-beacon)
-on compatible builds.
+Meshtastic™ devices while still using MeshCore. See the [Repeater setup](#repeater)
+for scheduled beacons and rooftop rebroadcasting, or the [Companion setup](#companion-send-and-receive-messages)
+for sending and receiving text.
+
+## Repeater
+
+MeshCore Repeater firmware can send scheduled Meshtastic™ text beacons on
+supported ESP32, nRF52, and RP2040 LoRa builds. Rebroadcasting received
+Meshtastic™ channel text uses a separate radio running Full Companion firmware.
+
+<a id="repeater-scheduled-transmit-only-beacon"></a>
+
+### Send a scheduled beacon from Repeater firmware
+
+1. Open the repeater's USB CLI or sign in as a remote admin. Run `get beacon`
+    to find an unused slot.
+2. For the public US LongFast channel, enter the following. Replace `1` with
+    your chosen slot and adjust the region and preset to match the receiving
+    radios. `A` uses the repeater's configured transmit power.
+
+    ```text
+    set beacon 1 meshtext us longfast A MeshCore repeater at Ridge Site
+    get beacon 1
+    get beacon.interval
+    ```
+
+3. Listen on the public `LongFast` channel. At the default 24-hour cycle, slot
+    1 is first due two hours after boot and repeats every 24 hours. Run
+    `delete beacon 1` to remove it.
+
+Beacons briefly borrow the radio and then restore its receive settings.
+They use the preset's public key and leave the saved Radio2 profile alone.
+Check supported radios, output power, and scheduling in the
+[text beacon reference](tx_beacons.md).
+
+### Rebroadcast channel text at a repeater site
+
+Keep the MeshCore repeater on Repeater firmware for MeshCore traffic. Set up
+a second radio with [Full Companion and `mt.rebroadcast` enabled](#1-rooftop-device)
+to relay decoded Meshtastic™ channel text. The two radios serve their
+respective networks independently.
 
 ## Easy setup: rooftop and handheld
 
@@ -160,30 +196,6 @@ The command deletes only a Meshtext (`mt-`) channel and saves the change on
 the connected device. Repeat on any other device where you want to remove it.
 See the [channel command reference](radio_profiles.md#meshtext-channel-chat)
 for details.
-
-## Repeater: scheduled transmit-only beacon
-
-A supported repeater can periodically send a public text beacon to a
-Meshtastic™ channel. It does not receive or repeat Meshtext traffic, and it
-does not bridge that traffic into MeshCore.
-
-From its USB CLI or an authorized remote admin session, for example:
-
-```text
-set beacon 1 meshtext us longfast A MeshCore repeater is listening here
-get beacon 1
-get beacon.interval
-```
-
-Replace `us`, `longfast`, and the text for your region, supported preset,
-hardware, and local rules. `A` inherits the node's normal configured TX power
-at each scheduled attempt; use a numeric dBm value instead for fixed power.
-The beacon frequency's driver and board power limits still apply. Settings are saved.
-The beacon is scheduled, not sent immediately. At the default 24-hour cycle,
-slot 1 is due every 24 hours, beginning two hours after reboot.
-`delete beacon 1` removes this example.
-The feature is available on supported ESP32, nRF52, and RP2040 LoRa builds;
-if the command is unavailable, that firmware does not include it.
 
 ## Room server: scheduled transmit-only beacon
 
