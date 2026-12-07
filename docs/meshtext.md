@@ -13,13 +13,48 @@ for sending and receiving text.
 
 ## Repeater
 
-MeshCore Repeater firmware can send scheduled Meshtastic™ text beacons on
-supported ESP32, nRF52, and RP2040 LoRa builds. Rebroadcasting received
-Meshtastic™ channel text uses a separate radio running Full Companion firmware.
+Compatible MeshCore Repeater builds can forward MeshCore on Radio1 and
+rebroadcast public Meshtastic™ channel text on Radio2. A single LoRa
+transceiver alternates between the two profiles, so either network can miss
+packets during the other profile's listening window.
+
+### Repeat on both networks
+
+1. Open the repeater's USB CLI or sign in as a remote admin on Radio1. Keep
+    your normal MeshCore radio settings and check `get repeat` and
+    `get radio2`. Radio2 must be available for automatic setup. Use
+    `set radio2 auto` if you intend to clear an existing manual setting.
+2. For the public US LongFast channel, enter:
+
+    ```text
+    set repeat on
+    set mt.rebroadcast on us longfast
+    get mt.status
+    ```
+
+3. Wait for `get mt.status` to show `active`. Send public channel text from
+    a Meshtastic™ radio using the same region, preset and default frequency
+    slot, with hops remaining. Look for the repeater's RX and TX counters
+    to increase, then confirm MeshCore forwarding on Radio1.
+
+For a different frequency slot, append its number to the command, for
+example `set mt.rebroadcast on us longfast 7`. Match that slot on the
+sending and receiving radios.
+
+Meshtext relaying defaults to off and is saved when enabled. Use
+`set mt.rebroadcast off` to release Radio2. The `repeat` switch and battery
+forwarding limits can pause relaying. MeshCore filters apply to MeshCore
+traffic. The Meshtext relay handles decoded public channel text and preserves
+the original sender while using one hop. Direct messages, position and
+NodeInfo require native Meshtastic™ forwarding. A [Full Companion relay](#1-rooftop-device)
+supports configured private channels and can also serve sites with older
+Repeater builds.
 
 <a id="repeater-scheduled-transmit-only-beacon"></a>
 
 ### Send a scheduled beacon from Repeater firmware
+
+Scheduled beacons are available on supported ESP32, nRF52, and RP2040 builds.
 
 1. Open the repeater's USB CLI or sign in as a remote admin. Run `get beacon`
     to find an unused slot.
@@ -42,19 +77,13 @@ They use the preset's public key and leave the saved Radio2 profile alone.
 Check supported radios, output power, and scheduling in the
 [text beacon reference](tx_beacons.md).
 
-### Rebroadcast channel text at a repeater site
-
-Keep the MeshCore repeater on Repeater firmware for MeshCore traffic. Set up
-a second radio with [Full Companion and `mt.rebroadcast` enabled](#1-rooftop-device)
-to relay decoded Meshtastic™ channel text. The two radios serve their
-respective networks independently.
-
 ## Easy setup: rooftop and handheld
 
 This example uses the public US LongFast channel. The rooftop radio needs a
 supported **Full Companion** build and a radio that supports LongFast. The
-handheld can run Meshtastic™ or use the Full Companion setup below. Keep a
-separate node on Repeater firmware if the site also needs MeshCore forwarding.
+handheld can run Meshtastic™ or use the Full Companion setup below. If you
+want a single radio to forward MeshCore and repeat public channel text, use
+the [Repeater setup](#repeat-on-both-networks).
 
 For each Full Companion, connect the MeshCore app to that device, then open
 **Settings > Command Line** to enter the commands. Add channels in the app's

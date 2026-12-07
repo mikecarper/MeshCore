@@ -20,14 +20,26 @@
   #endif
 #endif
 
+#ifndef MESH_ENABLE_MESHTEXT_REPEATER
+  #if (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)) \
+      && defined(MESH_CLIENT_REPEATER_ONLY) && MESH_CLIENT_REPEATER_ONLY \
+      && MESH_ENABLE_TX_BEACONS
+    #define MESH_ENABLE_MESHTEXT_REPEATER 1
+  #else
+    #define MESH_ENABLE_MESHTEXT_REPEATER 0
+  #endif
+#endif
+
+#define MESH_ENABLE_MESHTEXT_RX (MESH_ENABLE_MESHTEXT_CHAT || MESH_ENABLE_MESHTEXT_REPEATER)
+
 // Compile the bounded wire codec uniformly for beacon-enabled builds. Some
 // variants discover their radio chip only when Arduino includes the variant
 // header; using USE_SX1262 here would select inconsistent class layouts and
 // omit codec definitions in translation units that do not include Arduino.
 // Concrete driver capability still gates Meshtext TX independently. This
-// does not enable Companion chat, RX handling, or automatic radio2 management.
+// alone does not enable Companion chat, RX handling, or radio2 management.
 #ifndef MESH_ENABLE_MESHTEXT_WIRE
-  #if MESH_ENABLE_MESHTEXT_CHAT || MESH_ENABLE_TX_BEACONS
+  #if MESH_ENABLE_MESHTEXT_RX || MESH_ENABLE_TX_BEACONS
     #define MESH_ENABLE_MESHTEXT_WIRE 1
   #else
     #define MESH_ENABLE_MESHTEXT_WIRE 0
@@ -38,5 +50,5 @@
 // dispatcher slot. Direct OTA retains its temporary MeshCore profile; foreign
 // transports keep their existing radio2-only ownership.
 #ifndef MESH_ENABLE_FOREIGN_RADIO
-  #define MESH_ENABLE_FOREIGN_RADIO (MESH_ENABLE_MESHTEXT_CHAT || MESH_ENABLE_ETHERNET_TUNNEL || MESH_ENABLE_OTA_KISS_DIRECT || MESH_ENABLE_HOST_KISS)
+  #define MESH_ENABLE_FOREIGN_RADIO (MESH_ENABLE_MESHTEXT_RX || MESH_ENABLE_ETHERNET_TUNNEL || MESH_ENABLE_OTA_KISS_DIRECT || MESH_ENABLE_HOST_KISS)
 #endif

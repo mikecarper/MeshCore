@@ -407,7 +407,7 @@ void Dispatcher::failOutboundTransmit() {
 #if MESH_ENABLE_FOREIGN_RADIO
 bool Dispatcher::supportsForeignRadioProtocol(RadioProfileProtocol protocol) const {
   switch (protocol) {
-#if MESH_ENABLE_MESHTEXT_CHAT
+#if MESH_ENABLE_MESHTEXT_RX
     case RadioProfileProtocol::Meshtext: return _radio->supportsMeshtext();
 #endif
 #if MESH_ENABLE_ETHERNET_TUNNEL

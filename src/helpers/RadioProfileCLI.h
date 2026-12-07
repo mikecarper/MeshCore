@@ -44,7 +44,7 @@ class RadioProfileCLI {
   // Saved Off can be an explicit veto, rather than an unused secondary slot.
   bool manual_secondary_ = false;
   uint32_t secondary_intent_generation_ = 0;
-#if MESH_ENABLE_MESHTEXT_CHAT || MESH_ENABLE_ETHERNET_TUNNEL || MESH_ENABLE_HOST_KISS
+#if MESH_ENABLE_MESHTEXT_RX || MESH_ENABLE_ETHERNET_TUNNEL || MESH_ENABLE_HOST_KISS
   RadioProfileConfig auto_secondary_;
   bool auto_secondary_requested_ = false;
   bool secondary_protocol_overlay_ = false;
@@ -205,9 +205,9 @@ class RadioProfileCLI {
   bool stageChannelIsolation();
   bool finishChannelPreset(bool commit);
   // Passive RF borrowing is RAM-only and never replaces explicit saved
-  // settings (including Off). Meshtext activation also saves crossing Off;
-  // repeated identical requests neither retune nor reapply that default.
-  bool requestAutoSecondary(const RadioProfileConfig& config);
+  // settings (including Off). Companion Meshtext saves crossing Off;
+  // the repeater relies on the runtime protocol guard and keeps saved crossing.
+  bool requestAutoSecondary(const RadioProfileConfig& config, bool save_crossing_off = true);
   void clearAutoSecondary();
   bool autoSecondaryActive() const;
   bool canAutoSecondary() const;

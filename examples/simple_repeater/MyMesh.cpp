@@ -4225,6 +4225,9 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
   mesh::hilStartupTrace("mesh_prefs_ready");
   mesh::hilStartupTrace("mesh_management_begin");
   _cli.beginManagement(*this, _fs);
+#if MESH_ENABLE_MESHTEXT_REPEATER
+  beginMeshtextRelay(durable ? _fs : nullptr);
+#endif
 #if MESH_ENABLE_TELEMETRY_HISTORY
   loadTelemetryHistoryTxPrefs();
 #endif
@@ -5768,6 +5771,10 @@ uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms) const {
     sleep_ms = limitSleepToMillisTimer(next_battery_alert_check, sleep_ms);
   }
   sleep_ms = limitSleepToScheduledRadioWork(sleep_ms);
+#if MESH_ENABLE_MESHTEXT_REPEATER
+  if (mt_relay_pending_.length && !mt_relay_queued_)
+    sleep_ms = limitSleepToMillisTimer(mt_relay_pending_.due, sleep_ms);
+#endif
   if (before_scheduled > 0 && sleep_ms == 0) blocked |= mask(Reason::Scheduled);
 #if defined(WITH_RS232_BRIDGE)
   if (bridge && rs232BridgeEnabled()) {
@@ -13394,6 +13401,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)
       || mesh::cli::handleLoginsGet(login_history, command, reply, 157)) return;
 
+#if MESH_ENABLE_MESHTEXT_REPEATER
+  if (handleMeshtextRelayCommand(command, reply)) return;
+#endif
   if (strncmp(command, "backup prv.key", 14) == 0
       && (command[14] == 0 || command[14] == ' ')) {
 #if ENABLE_PRIVATE_KEY_EXPORT
@@ -13982,6 +13992,9 @@ void MyMesh::loop() {
   servicePendingSerialOutput();
 #endif
   _cli.loop();
+#if MESH_ENABLE_MESHTEXT_REPEATER
+  serviceMeshtextRelay();
+#endif
   serviceRadioReplyDeadline();
   processDeferredCliCommand();
 #if MESH_ENABLE_FLEET_CONTROL

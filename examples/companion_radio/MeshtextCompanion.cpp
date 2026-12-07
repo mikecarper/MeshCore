@@ -533,9 +533,8 @@ void MyMesh::maybeRebroadcastMeshtext(const ChannelDetails& channel, const uint8
                                      size_t length) {
   // Called only after successful text decryption/parsing and local admission.
   // Never forward unknown channels, opaque frames, DMs, NodeInfo or GPS.
-  if (waitingToRepeatAfterColdBoot() || !_mt_rebroadcast || !_mt_active || !bytes || length <= mesh::mt::HeaderSize
-      || length > mesh::mt::MaxFrameSize || !(bytes[12] & 7)
-      || (bytes[12] >> 5) < (bytes[12] & 7) || bytes[14] != 0) return;
+  if (waitingToRepeatAfterColdBoot() || !_mt_rebroadcast || !_mt_active
+      || !mesh::mt::relayableTextHeader(bytes, length)) return;
   const auto* profiles = _radio->profiles();
   if (!profiles || !profiles->canTransmit(1)
       || profiles->secondary.params.protocol != mesh::RadioProfileProtocol::Meshtext) return;
@@ -545,21 +544,14 @@ void MyMesh::maybeRebroadcastMeshtext(const ChannelDetails& channel, const uint8
   if (index < 0) return;
   const uint64_t airtime = _radio->getProfileAirtime(1, length);
   if (!airtime) return;
-  // Five ADDITIONAL exact packet airtimes, plus flood jitter. This does not
-  // replace the Dispatcher's existing CAD, RX-busy or airtime-budget waits.
-  uint64_t delay = 5 * airtime + airtime * getRNG()->nextInt(0, 201) / 100;
-  if (delay > 0x7fffffffULL) delay = 0x7fffffffULL;
   for (unsigned i = 0; i < mesh::mt::ChatDeliverySlots; ++i) {
     auto& frame = _mt_delivery[i];
     if (frame.length) continue;
     frame = {};
-    memcpy(frame.bytes, bytes, length);
-    frame.bytes[12] = (bytes[12] & 0xf8) | ((bytes[12] & 7) - 1);
-    frame.bytes[15] = static_cast<uint8_t>(_mt_node);
+    frame.stageRelay(bytes, length, static_cast<uint8_t>(_mt_node), profiles->generation[1],
+                     millis(), airtime, getRNG()->nextInt(0, 201));
     memcpy(frame.fingerprint, fingerprint, sizeof(fingerprint));
-    frame.length = length; frame.channel = index; frame.relayed = true;
-    frame.generation = profiles->generation[1];
-    frame.due = millis() + static_cast<uint32_t>(delay);
+    frame.channel = index;
     return; // Reuse one chat slot; no additional frame-sized RAM allocation.
   }
 }
@@ -577,7 +569,8 @@ void MyMesh::loopMeshtextDelivery() {
     if (!frame.length) continue;
     if (!usable || profiles->generation[1] != frame.generation
         || (_mt_delivery_config_dirty && !meshtextDeliveryCurrent(frame))) frame.cancelled = true;
-    if (frame.relayed && (!_mt_rebroadcast || static_cast<int32_t>(now - frame.due) > 60000))
+    if (frame.relayed && (!_mt_rebroadcast
+        || static_cast<int32_t>(now - frame.due) > int32_t(mesh::mt::RelayExpiryMs)))
       frame.cancelled = true; // Do not emit an opportunistic relay minutes later.
     if (frame.cancelled || (frame.sent && !meshtextRetryLimit(frame))) {
       if (_mt_tx_slot == static_cast<int>(i)) {

@@ -112,6 +112,17 @@ class MeshtextConfigTest(unittest.TestCase):
         for flags in (["STM32_PLATFORM", "USE_SX1262"], []):
             self.assert_orders(flags, 0, feature="MESH_ENABLE_MESHTEXT_WIRE")
 
+    def test_repeater_relay_is_enabled_only_on_qualified_roles(self):
+        feature = "MESH_ENABLE_MESHTEXT_REPEATER"
+        for platform in ("ESP32_PLATFORM", "NRF52_PLATFORM"):
+            self.assert_orders([platform, "MESH_CLIENT_REPEATER_ONLY=1"], 1, feature=feature)
+            self.assert_orders([platform, "MESH_CLIENT_REPEATER_ONLY=1", "MESH_ENABLE_TX_BEACONS=0"],
+                               0, feature=feature)
+            self.assert_orders([platform, "COMPANION_RADIO_FULL=1"], 0, feature=feature)
+            self.assert_orders([platform], 0, feature=feature)
+        for platform in ("STM32_PLATFORM", "RP2040_PLATFORM"):
+            self.assert_orders([platform, "MESH_CLIENT_REPEATER_ONLY=1"], 0, feature=feature)
+
     def test_late_variant_chip_discovery_does_not_change_chat_or_wire_layout(self):
         with tempfile.TemporaryDirectory(prefix="meshcore-mt-late-variant-") as folder:
             work = Path(folder)

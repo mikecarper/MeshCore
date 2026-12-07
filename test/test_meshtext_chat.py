@@ -309,6 +309,16 @@ static void relay_matching() {
   static_assert(offsetof(PendingFrame, relayed) == offsetof(PendingFrame, fingerprint) + 8,
                 "relay flag belongs immediately after fingerprint");
   const auto& golden_frame = golden[0];
+  assert(relayableTextHeader(golden_frame.frame, golden_frame.frame_len));
+  PendingFrame staged;
+  staged.stageRelay(golden_frame.frame, golden_frame.frame_len, 0x42, 9, 100, 200, 50);
+  assert(staged.length == golden_frame.frame_len && staged.generation == 9 && staged.due == 1200);
+  assert(staged.bytes[12] == golden_frame.frame[12] - 1 && staged.bytes[15] == 0x42);
+  for (size_t i = 0; i < staged.length; ++i) {
+    if (i != 12 && i != 15) assert(staged.bytes[i] == golden_frame.frame[i]);
+  }
+  assert(staged.matchesRelayCopy(staged.bytes, staged.length));
+  assert(!staged.matchesRelayCopy(golden_frame.frame, golden_frame.frame_len));
   PendingFrame pending;
   pending.length = golden_frame.frame_len;
   memcpy(pending.bytes, golden_frame.frame, pending.length);

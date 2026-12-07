@@ -14,6 +14,9 @@
 #include <helpers/GuestLoginSettings.h>
 #include <helpers/LoginHistory.h>
 #include <helpers/RepeaterPsramStorage.h>
+#if MESH_ENABLE_MESHTEXT_REPEATER
+  #include <helpers/MeshtextDelivery.h>
+#endif
 #if defined(ENABLE_OTA)
   #include <helpers/ota/OtaContext.h>
 #endif
@@ -396,6 +399,29 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   uint32_t pending_self_advert_delay;
   unsigned long next_battery_alert_check;
   bool batt_fwd_suspended = false;
+#if MESH_ENABLE_MESHTEXT_REPEATER
+  FILESYSTEM* mt_relay_fs_ = nullptr;
+  mesh::RadioProfileConfig mt_relay_profile_;
+  mesh::mt::Region mt_relay_region_ = mesh::mt::Region::Unset;
+  mesh::mt::Preset mt_relay_preset_ = mesh::mt::Preset::LongFast;
+  uint16_t mt_relay_slot_ = 0;
+  mesh::mt::PendingFrame mt_relay_pending_;
+  mesh::mt::SeenPackets mt_relay_seen_;
+  uint32_t mt_relay_node_ = 0, mt_relay_retry_at_ = 0;
+  uint32_t mt_relay_rx_ = 0, mt_relay_tx_ = 0, mt_relay_failed_ = 0;
+  bool mt_relay_store_ready_ = false, mt_relay_queued_ = false, mt_relay_release_ = false;
+
+  void beginMeshtextRelay(FILESYSTEM* fs);
+  bool saveMeshtextRelay(mesh::mt::Region region, mesh::mt::Preset preset, uint16_t slot);
+  bool handleMeshtextRelayCommand(const char* command, char* reply);
+  bool meshtextRelayActive() const;
+  bool meshtextRelayAllowed() const;
+  void serviceMeshtextRelay();
+  bool onForeignRadioFrame(const uint8_t* bytes, size_t length, uint8_t profile,
+                           uint32_t generation, float snr, float rssi) override;
+  void onForeignRadioSendComplete(bool success) override;
+  bool allowForeignRadioTransmit() const override;
+#endif
   uint8_t batt_fwd_count = 0;
   unsigned long next_batt_check = 0;
   unsigned long next_recent_repeater_sweep;
