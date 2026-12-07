@@ -37,8 +37,12 @@ set 2.4ghz off
 In the Wi-Fi CLI's **Command block**, leave out `set 2.4ghz off` and send it
 separately over USB or LoRa if wireless services are unused.
 
-Level 8 is the highest guarded LoRa RXPS setting. Check
-`get radio.rxps.status` for `effective=armed` and `get repeat` for `on`.
+Level 8 gives the radio the most sleep within its normal receive timing
+limits. Levels 9 and 10 can save more power by sleeping longer, which can
+make the radio wake too late to catch a packet. Bench tests recorded missed
+packets at level 10.
+
+Check `get radio.rxps.status` for `effective=armed` and `get repeat` for `on`.
 Test forwarding and remote login on your weakest links, including the
 shortest preambles in use. If reception suffers, try level 6 or 3, or use
 `set radio.rxps off` for continuous receive. Radio2 scanning suspends RXPS.
