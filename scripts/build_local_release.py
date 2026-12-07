@@ -31,13 +31,14 @@ from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       MANIFEST_SHA256 as BOOTLOADER_MANIFEST_SHA256,
                                       STABLE_2_4_13,
+                                      STABLE_2_4_14,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
                                       PREVIEW_PROFILE_IDENTITIES,
                                       catalog_settings,
                                       load_manifest as load_bootloader_manifest,
                                       select_profile as select_bootloader_profile)
-from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, embedded_sensor_profiles,
+from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, CASCADE_11902, embedded_sensor_profiles,
                                          render_bootloader_exceptions)
 
 
@@ -255,6 +256,8 @@ def preview_bootloader_catalog() -> dict:
 
 
 def release_bootloader_version(firmware_version: str | None) -> str:
+    if firmware_version == CASCADE_11902:
+        return STABLE_2_4_14
     if firmware_version in (CASCADE_11803, CASCADE_11901):
         return STABLE_2_4_13
     return BOOTLOADER_VERSION
@@ -262,7 +265,7 @@ def release_bootloader_version(firmware_version: str | None) -> str:
 
 def bootloader_version_for_target(target: str, firmware_version: str | None = None) -> str:
     stable_version = release_bootloader_version(firmware_version)
-    if stable_version == STABLE_2_4_13:
+    if stable_version in (STABLE_2_4_13, STABLE_2_4_14):
         return stable_version
     parsed = target_profiles([target])[target]
     hardware = parsed.get("sourceHardware")
@@ -285,15 +288,15 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
         return [], []
     stable_version = release_bootloader_version(firmware_version)
     catalog = load_bootloader_manifest(version=stable_version)
-    include_previews = include_previews and stable_version != STABLE_2_4_13
+    include_previews = include_previews and stable_version not in (STABLE_2_4_13, STABLE_2_4_14)
     unavailable_profiles = catalog.get("unavailableProfiles", [])
-    if stable_version == STABLE_2_4_13:
+    if stable_version in (STABLE_2_4_13, STABLE_2_4_14):
         # This firmware target is newer than the pinned bootloader catalog.
         unavailable_profiles = [*unavailable_profiles, {
             "id": "heltec_mesh_pocket_v2",
             "meshcoreHardware": ["heltec_meshpocket_v2"],
             "qualification": {"status": "source-pending"},
-            "reason": "OTAFIX 2.4.13 has no exact published bootloader for Heltec MeshPocket V2.",
+            "reason": f"OTAFIX {stable_version} has no exact published bootloader for Heltec MeshPocket V2.",
         }]
     parsed = target_profiles(targets)
     supported, exclusions = [], []

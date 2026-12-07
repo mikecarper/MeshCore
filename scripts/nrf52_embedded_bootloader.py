@@ -26,6 +26,8 @@ REPOSITORY = "mikecarper/Adafruit_nRF52_Bootloader_OTAFIX"
 TAG = "v0.11.0-OTAFIX" + VERSION
 STABLE_2_4_13 = "2.4.13"
 STABLE_2_4_13_MANIFEST_SHA256 = "7c4ef90598701cec20bf7c368f62582b48f21437ea1171fd4c999b46293a9029"
+STABLE_2_4_14 = "2.4.14"
+STABLE_2_4_14_MANIFEST_SHA256 = "a3b407bcf8cbe3e4c7a0436d56dd50770a45b0e6a38a83f24271d8535929600f"
 PREVIEW_VERSION = "2.4.13-preview.1"
 PREVIEW_TAG = "v0.11.0-OTAFIX" + PREVIEW_VERSION
 PREVIEW_BOOT_VERSION = 0x02040D01
@@ -52,6 +54,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_13:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_13, 0x02040DFF,
                 STABLE_2_4_13_MANIFEST_SHA256, "bootloader_2_4_13_manifest.json", False)
+    if version == STABLE_2_4_14:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_14, 0x02040EFF,
+                STABLE_2_4_14_MANIFEST_SHA256, "bootloader_2_4_14_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -262,6 +267,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
         raise ValueError("candidate bootloader identity/version/vector/CRC mismatch")
     identities = {VERSION: PROFILE_IDENTITIES,
                   STABLE_2_4_13: STABLE_2_4_13_PROFILE_IDENTITIES,
+                  STABLE_2_4_14: STABLE_2_4_13_PROFILE_IDENTITIES,
                   PREVIEW_VERSION: PREVIEW_PROFILE_IDENTITIES}[version]
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:
@@ -277,7 +283,8 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
         raise ValueError("candidate OTA capability marker differs from its exact profile")
     if (profile["storage"] == "internal"
             and (version == PREVIEW_VERSION
-                 or (version == STABLE_2_4_13 and profile["id"] == "meshtracker_x1"))):
+                 or (version in (STABLE_2_4_13, STABLE_2_4_14)
+                     and profile["id"] == "meshtracker_x1"))):
         ram = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536)
         if (sum(image[off:off + 16] == ram for off in range(0, len(image) - 15, 4)) != 1
                 or sp > 0x20030000):
