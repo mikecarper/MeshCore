@@ -46,16 +46,47 @@ possible. Some boards keep the CPU awake for a console or active service.
 
 ### Packet filters and transmit airtime
 
-If some traffic can stop at your repeater, start with the busiest expendable
-class. For example, this rule stops forwarding group data received with four
-or more path entries. It leaves group text and peer messages outside the rule.
-Check that group-data services such as MediaMesh still have the range they need.
+Filters apply after reception. They can save TX power on a busy site even when
+the receiver stays on all day. If your site is meant to forward every eligible
+packet, start with CPU sleep and unused services and leave forwarding rules alone.
+
+#### High-traffic mesh rules
+
+Use the rules that fit your site. In this example, requests and group data
+stop at three received hops, while responses, anonymous requests, and path
+packets travel up to nine. Flooded control packets get one hop. Check that
+remote administration and group-data services such as MediaMesh still have
+the range they need.
 
 ```text
 get flood.filter
-set flood.filter grp_data 4+
+set flood.filter req 3+
+set flood.filter response 9+
+set flood.filter grp_data 3+
+set flood.filter anon_req 9+
+set flood.filter path 9+
+set flood.filter control 1+
 get flood.filter
 ```
+
+#### Three-hop limit for one-byte paths
+
+To limit only one-byte request and response floods to three hops, use these
+two rules in place of the `req` and `response` rows above. If those broader
+rows are already present, find their slots with `get flood.rule` and remove
+them with `del flood.rule.<slot>`.
+
+```text
+set flood.rule type=req hashbytes=1 hops=3+ drop
+set flood.rule type=response hashbytes=1 hops=3+ drop
+get flood.rule
+```
+
+The rules stop forwarding when a packet arrives with three or more path
+entries. One-byte floods received at zero, one, or two hops and floods with
+two- or three-byte path hashes remain subject to the other forwarding rules.
+Local delivery and direct routes continue to work under their existing rules.
+These commands require a build with the generalized rule engine.
 
 - Test the affected traffic and a remote login from your normal access path.
   Keep a local recovery path before applying a broad deny or rate limit.
@@ -78,10 +109,6 @@ get flood.filter
   and scheduled telemetry TX if you use them. Discovery or monitoring
   updates will arrive less often. [Advert scheduling](cli_commands.md#view-or-change-the-flood-advert-interval)
   · [Text beacons](tx_beacons.md) · [Telemetry TX](cli_commands.md#read-repeater-telemetry-history)
-
-Filters apply after reception. They can save TX power on a busy site even when
-the receiver stays on all day. If your site is meant to forward every eligible
-packet, start with CPU sleep and unused services and leave forwarding rules alone.
 
 ### Try deeper savings on the bench
 
