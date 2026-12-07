@@ -42,7 +42,8 @@ set flood.battery 25
 get battery.forward
 ```
 
-Confirm the reported voltage and percentage match your battery setup.
+Confirm the reported voltage and percentage match your battery setup. Check
+`get battery.empty` and `get battery.full` for the percentage endpoints.
 The repeater pauses flood forwarding below 25% and resumes at 27%.
 Routed forwarding can continue, and the repeater can still advertise and
 answer admin commands. Replace `25` with your chosen percentage or use
@@ -106,25 +107,40 @@ rows. Find their slots with `get flood.rule`.
   forwarding policy. Use `flood.rule` when you need generalized matches,
   or the `filter` command on builds with that separate packet filter engine.
   [Flood filter tool](filter_tool.md) · [Packet filter engine](packet_filter.md)
-- Check `get flood.retry.count` and `get flood.retry.advert`. A lower retry
-  count or `set flood.retry.advert off` cuts extra transmissions. Zero retries
-  still permits the first send of an eligible flood. Recheck weak routes and
-  remote login after changing the retry budget.
-  [Flood retry behavior](cli_commands.md#view-or-change-flood-retry-count)
-- Space out your own adverts with `flood.advert.interval` and
-  `advert.interval`. Review `radio2.advert`, periodic text beacons,
-  and scheduled telemetry TX if you use them. Discovery or monitoring
-  updates will arrive less often. [Advert scheduling](cli_commands.md#view-or-change-the-flood-advert-interval)
-  · [Text beacons](tx_beacons.md) · [Telemetry TX](cli_commands.md#read-repeater-telemetry-history)
+
+#### Cut optional transmissions
+
+Use `set flood.retry.count 0` to disable automatic flood retries. Eligible
+floods still get their initial transmission. If ordinary traffic needs
+retries, use `set flood.retry.advert off` to skip advert retries only.
+Recheck weak routes after changing the retry count.
+[Flood retry behavior](cli_commands.md#view-or-change-flood-retry-count)
+
+Use `set flood.advert.interval 168` for one scheduled flood advert per week
+or `set flood.advert.interval 0` to disable scheduled flood adverts.
+`set radio2.advert off` skips the additional Radio2 advert. Review the
+zero-hop `advert.interval`, periodic text beacons, and scheduled telemetry TX
+if discovery and monitoring can run less often.
+[Advert scheduling](cli_commands.md#view-or-change-the-flood-advert-interval)
+· [Text beacons](tx_beacons.md) · [Telemetry TX](cli_commands.md#read-repeater-telemetry-history)
 
 ### Reduce other loads
+
+For a fixed site with a saved position, turn off unused hardware and logging
+where the board supports these controls.
+
+```text
+set gps off
+set display.mode off
+set leds off
+set usb.logging off
+```
 
 | Change | What to check |
 | --- | --- |
 | Disable unused 2.4 GHz services | Use `set wifi off` or `set espnow off` for services you can spare. `set 2.4ghz off` pauses Wi-Fi, Bluetooth, and ESP-NOW together. Make changes over a connection that remains available. `set 2.4ghz on` restores the previous selection. [Wireless controls](cli_commands.md#turn-wifi-esp-now-or-all-24-ghz-services-on-or-off) |
-| Keep required bridges lean | Disable unused MQTT, UDP, and RS232 services individually. Try `set wifi.powersave min` when Wi-Fi must stay up. Test the bridge under load, especially before using `max` on a supported build. [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
-| Turn off indicators and logging | Use `set display.mode off` if you never use the screen, `set leds off` for software-controlled LEDs, and `set usb.logging off` when logs are unnecessary. USB display settings are separate. [Display modes](cli_commands.md#set-display-modes-and-timeouts) |
-| Reduce GPS use | Use `set gps off` at a fixed site that already has a saved location. Use `set gps clock` for periodic clock sync or `set gps ps` for duty-cycled GPS. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
+| Keep required bridges lean | Turn off each unused service with `set mqtt.enabled off`, `set udp.enabled off`, or `set rs232.enabled off` on supported builds. For RS232 builds using the bridge master, use `set bridge.enabled off`. Try `set wifi.powersave min` when Wi-Fi must stay up. Test the bridge under load before using `max`. [Bridge switches](role_feature_switches.md) · [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
+| Reduce GPS use | Use `set gps clock` if you need periodic clock sync or `set gps ps` for duty-cycled positioning. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
 | Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
 | Review board power settings | Leave `cpu.freq` on `auto` on supported ESP32 boards as a starting point. Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
 | Save power at critical battery levels | The emergency battery schedule takes LoRa offline during its sleep window. [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
