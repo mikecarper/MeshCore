@@ -13,7 +13,6 @@ import shlex
 
 
 PROFILE = "RAK_4631_companion_radio_full"
-POCKET_PROFILE = "Mesh_pocket_companion_radio_full"
 PORT_RELATIVE = "cores/nRF5/freertos/portable/GCC/nrf52/port.c"
 PORT_SHA256 = "68f8983b7c67f63d2949829387fdf984635a1d1a23fef46488dd233b3156f36a"
 PORT_PATTERN = "*cores*nRF5*freertos*portable*GCC*nrf52*port.c"
@@ -69,9 +68,8 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
     values = helpers.flag_defines(options, cppdefines)
     raw_alias = values.get("OTA_VARIANT")
     alias = str(raw_alias).strip("\"'")
-    pocket_full = (env_name == "Mesh_pocket_companion_radio_usb" and alias == POCKET_PROFILE
-                   and helpers._enabled(values.get("COMPANION_RADIO_FULL", 0)))
-    if env_name != PROFILE and not pocket_full and not helpers.rak3401_full_size_variant(env_name, values):
+    if (env_name != PROFILE and not helpers.mesh_pocket_full_size_variant(env_name, values)
+            and not helpers.rak3401_full_size_variant(env_name, values)):
         return False
     for name in ("MESH_NRF52_OTA_PACING_SIZE", "MESH_NRF52_FLASH_TRIM",
                  "MESH_NRF52_COMPANION_TRIM", "COMPANION_RADIO_FULL"):

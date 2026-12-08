@@ -291,6 +291,12 @@ def rak3401_full_size_variant(env_name, values):
             and str(values.get("OTA_VARIANT", "")).strip("\"'") == "RAK_3401_companion_radio_full")
 
 
+def mesh_pocket_full_size_variant(env_name, values):
+    return (env_name == "Mesh_pocket_companion_radio_usb"
+            and _enabled(values.get("COMPANION_RADIO_FULL"))
+            and str(values.get("OTA_VARIANT", "")).strip("\"'") == "Mesh_pocket_companion_radio_full")
+
+
 def companion_shared_replies_policy(platform, mcu, env_name, src_filter,
                                    flags=(), cppdefines=()):
     if (platform != "nordicnrf52" or str(mcu).lower() != "nrf52840"
@@ -351,13 +357,14 @@ def install(build_env):
     if rak_repeater and _enabled(values.get("MESH_CLI_SHARE_REPLIES",
                                             definitions.get("MESH_CLI_SHARE_REPLIES"))):
         build_env.AddBuildMiddleware(compile_shared_cli_replies, "*CommonCLI.cpp")
-    if not infrastructure and companion_shared_replies_policy(
-            platform.name, mcu, build_env["PIOENV"], build_env.get("SRC_FILTER", ()),
-            flags, cppdefines):
-        if "MESH_CLI_SHARE_REPLY_COPIES" not in flag_defines(flags, cppdefines):
-            build_env.AppendUnique(CPPDEFINES=[("MESH_CLI_SHARE_REPLY_COPIES", 1)])
     if not infrastructure:
-        install_ota_pacing_size(build_env)
+        env_name = build_env["PIOENV"]
+        shared_replies = companion_shared_replies_policy(
+            platform.name, mcu, env_name, build_env.get("SRC_FILTER", ()), flags, cppdefines)
+        if shared_replies and "MESH_CLI_SHARE_REPLY_COPIES" not in flag_defines(flags, cppdefines):
+            build_env.AppendUnique(CPPDEFINES=[("MESH_CLI_SHARE_REPLY_COPIES", 1)])
+        if shared_replies or mesh_pocket_full_size_variant(env_name, values):
+            install_ota_pacing_size(build_env)
     if infrastructure:
         names = ("local OTA target name only" if definitions.get("OTA_TARGET_NAME_TABLE") == 0
                  or flag_defines(flags, cppdefines).get("OTA_TARGET_NAME_TABLE") == "0"

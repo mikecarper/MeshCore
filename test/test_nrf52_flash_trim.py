@@ -338,8 +338,18 @@ char* other(char* destination, const char* source) { return strcpy(destination, 
         self.assertIn(("MESH_CLI_SHARE_REPLY_COPIES", 1), companion["CPPDEFINES"])
         self.assertEqual(companion["BUILD_FLAGS"], base["BUILD_FLAGS"])
 
+        pocket = BuildEnvironment(BUILD_FLAGS=["-DCOMPANION_RADIO_FULL=1",
+                "-DOTA_VARIANT=Mesh_pocket_companion_radio_full"],
+            SRC_FILTER=["+<../examples/companion_radio/*.cpp>"], CPPDEFINES=[],
+            PIOENV="Mesh_pocket_companion_radio_usb")
+        with patch.object(TRIM, "install_ota_pacing_size") as size_policy:
+            TRIM.install(pocket)
+            size_policy.assert_called_once_with(pocket)
+        self.assertNotIn(("MESH_CLI_SHARE_REPLY_COPIES", 1), pocket["CPPDEFINES"])
+
         for name, flag in (("RAK_4631_companion_radio_usb", ""),
                            ("Xiao_nrf52_companion_radio_full", ""),
+                           ("Mesh_pocket_companion_radio_usb", ""),
                            ("RAK_4631_companion_radio_full", "-DMESH_CLI_SHARE_REPLIES=0"),
                            ("RAK_4631_companion_radio_full", "-DMESH_CLI_SHARE_REPLY_COPIES=0"),
                            ("RAK_4631_companion_radio_full", "-UMESH_CLI_SHARE_REPLY_COPIES")):
