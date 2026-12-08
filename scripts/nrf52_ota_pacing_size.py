@@ -1,4 +1,4 @@
-"""Qualified RAK Full code generation; keep the naked RTOS port outside LTO.
+"""Qualified nRF52 Full code generation with the naked RTOS port outside LTO.
 
 No SDK source, assembly, firmware feature, or ABI is changed. The inspected
 FreeRTOS port uses assembler literal pools which cannot safely follow GCC's
@@ -67,7 +67,8 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
         return False
     options = flag_tokens(flags) + flag_tokens(ccflags) + flag_tokens(linkflags)
     values = helpers.flag_defines(options, cppdefines)
-    alias = str(values.get("OTA_VARIANT", "")).strip("\"'")
+    raw_alias = values.get("OTA_VARIANT")
+    alias = str(raw_alias).strip("\"'")
     pocket_full = (env_name == "Mesh_pocket_companion_radio_usb" and alias == POCKET_PROFILE
                    and helpers._enabled(values.get("COMPANION_RADIO_FULL", 0)))
     if env_name != PROFILE and not pocket_full and not helpers.rak3401_full_size_variant(env_name, values):
@@ -80,7 +81,7 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
     # untouched rather than rebinding its private port copy or instrumentation.
     if any("HIL" in name and value is not None for name, value in values.items()):
         return False
-    if env_name == PROFILE and alias and alias != PROFILE:
+    if env_name == PROFILE and raw_alias is not None and alias != PROFILE:
         return False
     # Do not override explicit alternate code-generation choices. The base
     # recipe has no positive counterparts to these qualified negative flags.

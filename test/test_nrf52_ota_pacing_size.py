@@ -119,7 +119,7 @@ class Nrf52OtaPacingSizeTest(unittest.TestCase):
             "-DMESH_NRF52_FLASH_TRIM=0", "-DMESH_NRF52_COMPANION_TRIM=0",
             "-DCOMPANION_RADIO_FULL=0", "-DMESH_HIL_IRQ_TIMING=1",
             "-DMC_NRF52_HIL_SPIM1_RADIO=1", "-DCOMPANION_PAIRING_UI_HIL=0",
-            "-DOTA_VARIANT=custom", "-fcaller-saves", "-ftree-dominator-opts",
+            "-DOTA_VARIANT=custom", '-DOTA_VARIANT=""', "-fcaller-saves", "-ftree-dominator-opts",
             "-freorder-blocks", "-ftree-loop-im", "-fno-lto",
             "-flto-partition=balanced",
         ):

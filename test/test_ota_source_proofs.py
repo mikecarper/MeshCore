@@ -152,8 +152,8 @@ int main() {
                 target = "Tbeam_" + radio + "_room_server_observer_mqtt"
                 before = requirements("ESP32_PLATFORM", flags, target)
                 after = requirements("ESP32_PLATFORM", dict(flags, OTA_BOUNDED_SOURCE_PROOFS=1), target)
-                self.assertEqual(before["required_heap_bytes"], 212816)
-                self.assertEqual(after["required_heap_bytes"], 197968)
+                self.assertEqual(before["required_heap_bytes"], 213756)
+                self.assertEqual(after["required_heap_bytes"], 198908)
                 self.assertEqual(before["required_contiguous_bytes"], 18464)
                 self.assertEqual(after["required_contiguous_bytes"], 16400)
                 self.assertEqual(before["components"]["ota_generic_source_buffers"], 18464)
@@ -164,6 +164,7 @@ int main() {
                 after_parts.pop("ota_generic_source_buffers")
                 self.assertEqual(before_parts, after_parts)
                 self.assertEqual(before["mqtt"], after["mqtt"])
+                self.assertEqual(after_parts["flood_rule_activity"], 940)
                 self.assertEqual(after_parts["allocation_and_transient_margin"], 16384)
 
     def test_tlora_full_room_preserves_maximum_source_and_bounded_ownership(self):
@@ -216,8 +217,8 @@ done
         target = "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_"
         before = requirements("ESP32_PLATFORM", flags, target)
         after = requirements("ESP32_PLATFORM", dict(flags, OTA_BOUNDED_SOURCE_PROOFS=1), target)
-        self.assertEqual(before["required_heap_bytes"], 225104)
-        self.assertEqual(after["required_heap_bytes"], 210256)
+        self.assertEqual(before["required_heap_bytes"], 226044)
+        self.assertEqual(after["required_heap_bytes"], 211196)
         self.assertEqual(before["required_contiguous_bytes"], 18464)
         self.assertEqual(after["required_contiguous_bytes"], 16400)
         self.assertEqual(before["components"]["ota_generic_source_buffers"], 18464)
@@ -228,6 +229,7 @@ done
         after_parts.pop("ota_generic_source_buffers")
         self.assertEqual(before_parts, after_parts)
         self.assertEqual(before["mqtt"], after["mqtt"])
+        self.assertEqual(after_parts["flood_rule_activity"], 940)
         self.assertEqual(after_parts["allocation_and_transient_margin"], 16384)
 
     def test_tlora_legacy_source_reference_retains_same_maximum_geometry(self):
