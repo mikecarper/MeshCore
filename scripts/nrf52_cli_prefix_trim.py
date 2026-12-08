@@ -139,9 +139,9 @@ def install(build_env):
     sources = build_env.get('SRC_FILTER', ())
     rak = module.is_rak_repeater(mcu, sources, flags)
     env_name = build_env.get('PIOENV')
-    companion_board = ((env_name == 'RAK_4631_companion_radio_full'
-                        and module._enabled(flags.get('RAK_4631')))
-                       or module.rak3401_full_size_variant(env_name, flags))
+    rak4631_full = (env_name == 'RAK_4631_companion_radio_full'
+                    and module._enabled(flags.get('RAK_4631')))
+    companion_board = rak4631_full or module.rak3401_full_size_variant(env_name, flags)
     rak_companion = (companion_board and mcu == 'nrf52840'
                      and module.source_selected(sources, module.COMPANION_SOURCES[0])
                      and not any(module.source_selected(sources, source)
@@ -155,11 +155,14 @@ def install(build_env):
     if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini or rak_companion):
         raise ValueError('CLI prefix trim requires a qualified RAK or exact Mini role and shared reply copies')
 
-    if mini:
+    pack_rak_ota = (rak_companion and rak4631_full
+                    and module._enabled(flags.get('MESH_NRF52_COMPANION_CLI_PACKING')))
+    if mini or pack_rak_ota:
         spec = importlib.util.spec_from_file_location(
-            'mesh_mini_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
+            'mesh_prefix_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
         pack = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pack)
+    if mini:
         pack.generate_mini_header(build_env, patched_source)
 
     def replace(env, node):
@@ -173,6 +176,8 @@ def install(build_env):
         content = patched_source(relative, original.read_text(encoding='utf-8'))
         if mini and relative in pack.MINI_PROFILE['sources']:
             content, _ = pack.mini_patched_source(relative, content)
+        if pack_rak_ota and relative == pack.RAK4631_OTA_SOURCE:
+            content, _ = pack.rak4631_ota_patched_source(content)
         if mini and relative == 'src/helpers/CommonCLI.cpp':
             content = mini_compact_dispatch(content)
         destination = Path(env.subst('$BUILD_DIR')) / 'nrf52-cli-prefix' / relative

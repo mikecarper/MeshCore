@@ -339,6 +339,94 @@ assert(result==expected);assert(memcmp(actual,reference,sizeof(actual))==0);++ch
                          '-I', str(ROOT / 'src'), '-I', str(folder), str(IMPLEMENTATION)])
                     subprocess.run([str(binary)], check=True, timeout=30)
 
+    def test_rak4631_ota_formats_and_copies_preserve_exact_reply_bytes(self):
+        trim = load_script('rak4631_test_ota_prefix', 'nrf52_cli_prefix_trim.py')
+        relative = self.pack.RAK4631_OTA_SOURCE
+        original = trim.patched_source(relative, (ROOT / relative).read_text(encoding='utf-8'))
+        patched, records = self.pack.rak4631_ota_patched_source(original)
+        header = self.pack.generated_header(nrf52=True, rak4631_ota=True)
+        self.assertNotEqual(original, patched)
+        self.assertGreater(len(records), 0)
+        with self.assertRaises(ValueError):
+            self.pack.rak4631_ota_patched_source(original + '\n')
+        program = r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <helpers/CLIReplyText.h>
+#include <helpers/Stm32PackedCliReplies.h>
+namespace packed = mesh::cli::outputpack;
+static_assert(packed::FormatCapacity == 97, "OTA packing changed the format stack");
+static void checkCopy(const uint8_t* input, const char* original) {
+  char actual[256], expected[256];
+  memset(actual, 0xa5, sizeof(actual));
+  memset(expected, 0xa5, sizeof(expected));
+  assert(packed::copyPacked(actual + 1, input) == actual + 1);
+  strcpy(expected + 1, original);
+  assert(memcmp(actual, expected, sizeof(actual)) == 0);
+}
+template<class... Args>
+static void checkFormat(const uint8_t* input, const char* format, Args... args) {
+  char actual[256], expected[256];
+  for (size_t capacity = 0; capacity < 192; ++capacity) {
+    memset(actual, 0xa5, sizeof(actual));
+    memset(expected, 0xa5, sizeof(expected));
+    int reference = snprintf(expected + 1, capacity, format, args..., 0);
+    assert(packed::snprintfPacked(actual + 1, capacity, input, args...) == reference);
+    assert(memcmp(actual, expected, sizeof(actual)) == 0);
+  }
+  memset(actual, 0xa5, sizeof(actual));
+  memset(expected, 0xa5, sizeof(expected));
+  int reference = sprintf(expected + 1, format, args..., 0);
+  assert(packed::printfPacked(actual + 1, input, args...) == reference);
+  assert(memcmp(actual, expected, sizeof(actual)) == 0);
+}
+int main() {
+"""
+        format_token = re.compile(r'%%|%[-+#0 ]*\d*(?:\.\d+)?(ll|l|z)?([sciudoxX])')
+        signed = {None: '-31', 'l': '-31L', 'll': '-31LL'}
+        unsigned = {None: '123u', 'l': '123UL', 'll': '123ULL', 'z': 'size_t(123)'}
+        modes = [[], []]
+        for record in records:
+            for compact in (0, 1):
+                variant = record['texts'][min(compact, len(record['texts']) - 1)]
+                packed = 'packed::' + self.pack.literal_name(variant)
+                self.assertEqual(self.pack.CODEC.decode(self.pack.CODEC.encode(variant)),
+                                 variant.encode('ascii'))
+                expression = record['expression']
+                if original.startswith('MESH_SHARED_OTA_ERR', record['begin']):
+                    expression = '"ERR " ' + expression
+                if record['function'] == 'strcpy':
+                    modes[compact].append(f'checkCopy({packed}, {expression});')
+                    continue
+                self.assertLess(len(variant), self.pack.MANIFEST['format_capacity'])
+                self.assertNotIn('%', format_token.sub('', variant))
+                arguments = []
+                for match in format_token.finditer(variant):
+                    length, conversion = match.groups()
+                    if not conversion:
+                        continue
+                    if conversion == 's':
+                        arguments.append('"example"')
+                    elif conversion == 'c':
+                        arguments.append("int('A')")
+                    elif conversion in 'di':
+                        arguments.append(signed[length])
+                    else:
+                        arguments.append(unsigned[length])
+                modes[compact].append('checkFormat(' + ', '.join([
+                    packed, expression, *arguments]) + ');')
+        with tempfile.TemporaryDirectory(prefix='rak4631-packed-ota-') as folder:
+            folder = Path(folder)
+            (folder / 'Stm32PackedCliRepliesGenerated.h').write_text(header, encoding='ascii')
+            for compact, calls in enumerate(modes):
+                with self.subTest(compact=compact):
+                    binary = compile_native(program + '\n'.join(calls) + '\n}\n', folder,
+                        ['-DNRF52_PLATFORM=1', '-D' + self.pack.NRF52_FLAG + '=1',
+                         '-DMESH_CLI_COMPACT_REPLIES=' + str(compact),
+                         '-I', str(ROOT / 'src'), '-I', str(folder), str(IMPLEMENTATION)])
+                    subprocess.run([str(binary)], check=True, timeout=30)
+
     def test_arm_format_frames_remain_bounded_and_disabled_builds_need_no_generated_header(self):
         compiler = shutil.which('arm-none-eabi-g++')
         if not compiler:
@@ -534,7 +622,22 @@ class Stm32PackedReplyPolicyTest(unittest.TestCase):
                              '-DOTA_VARIANT="RAK_3401_companion_radio_full"',
                              '-D' + self.pack.NRF52_FLAG + '=1']
             rak3401 = options | dict(PIOENV='RAK_3401_companion_radio_usb', BUILD_FLAGS=rak3401_flags)
-            self.assertTrue(self.pack.install(self.environment(folder, **rak3401)))
+            trim = load_script('rak4631_ota_policy_prefix', 'nrf52_cli_prefix_trim.py')
+            prefix_flags = ['-DMESH_CLI_SHARE_ERROR_PREFIXES=1',
+                            '-DMESH_CLI_SHARE_REPLY_COPIES=1']
+            env['BUILD_FLAGS'] += prefix_flags
+            trim.install(env)
+            ota = self.pack.RAK4631_OTA_SOURCE
+            callback = dict((pattern, action) for action, pattern in env['hooks'])['*OtaCli.cpp']
+            callback(env, PackingNode(ROOT / ota))
+            self.assertIn('::mesh::cli::outputpack::', (
+                Path(folder) / 'nrf52-cli-prefix' / ota).read_text())
+            other = self.environment(folder, **rak3401)
+            self.assertTrue(self.pack.install(other))
+            other_header = (Path(folder) / 'nrf52-packed-cli' /
+                            'Stm32PackedCliRepliesGenerated.h').read_text()
+            self.assertEqual(other_header, self.pack.generated_header(nrf52=True))
+            self.assertNotEqual(header, other_header)
             for override in (dict(PIOENV='RAK_3401_companion_radio_ble'),
                              dict(BUILD_FLAGS=rak3401_flags[:3] + rak3401_flags[4:])):
                 with self.subTest(override=override), self.assertRaises(ValueError):

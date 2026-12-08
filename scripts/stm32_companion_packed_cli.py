@@ -38,6 +38,7 @@ STM32_TEXTS = TRAINING_TEXTS + tuple(MANIFEST['extra_literals'])
 MINI_PROFILE = MANIFEST['mini_repeater']
 NRF52_PROFILE = MANIFEST['nrf52']
 NRF52_TEXTS = TRAINING_TEXTS + tuple(NRF52_PROFILE['extra_literals'])
+RAK4631_OTA_SOURCE = 'src/helpers/ota/OtaCli.cpp'
 CODEC = CODEC_MODULE.BytePairCodec(MANIFEST['pairs'])
 if CODEC.max_depth != MANIFEST['max_depth'] or CODEC.max_depth > 6:
     raise ValueError('unreviewed CLI dictionary depth')
@@ -48,6 +49,7 @@ SHARED_PREFIXES = {
     'MESH_SHARED_ERROR_COLON': 'Error: ',
     'MESH_SHARED_ERROR_COMMA': 'Error, ',
     'MESH_SHARED_UPPER_ERROR_COLON': 'ERR: ',
+    'MESH_SHARED_OTA_ERR': 'ERR ',
 }
 CALLS = re.compile(
     r'(?<![A-Za-z0-9_:])(?P<name>(?:(?:mesh::)?cli::)?formatError|'
@@ -220,7 +222,7 @@ def parse_literal_expression(expression):
     return (''.join(output),) if output and index == len(expression) else None
 
 
-def source_records(source, eligible=None):
+def source_records(source, eligible=None, *, ota=False):
     eligible = set(STM32_TEXTS) if eligible is None else set(eligible)
     masked = _mask(source)
     records = []
@@ -234,6 +236,8 @@ def source_records(source, eligible=None):
         if re.search(r'(?m)^[ 	]*#', masked[match.start():end]):
             continue
         function = match['name'].split('::')[-1]
+        if function == 'MESH_SHARED_OTA_ERR' and not ota:
+            continue
         prefix = SHARED_PREFIXES.get(function)
         if prefix is not None:
             function = 'strcpy'
@@ -284,8 +288,8 @@ def patched_source(relative, source, *, nrf52=False):
     return _checked_transform(relative, source, expected, NRF52_TEXTS if nrf52 else STM32_TEXTS)[0]
 
 
-def _checked_transform(relative, source, expected, texts):
-    records = source_records(source, texts)
+def _checked_transform(relative, source, expected, texts, *, ota=False):
+    records = source_records(source, texts, ota=ota)
     counts = {name: sum(record['function'] == name for record in records) for name in FUNCTIONS}
     if len(records) != expected['call_count'] or counts != expected['function_counts']:
         raise ValueError('unreviewed packed CLI call counts: ' + relative)
@@ -302,7 +306,15 @@ def mini_patched_source(relative, source):
     return _checked_transform(relative, source, expected, MINI_PROFILE['extra_literals'])
 
 
-def generated_header(*, nrf52=False):
+def rak4631_ota_patched_source(source):
+    profile = MANIFEST['rak4631_ota']
+    if digest(source) != profile['input_sha']:
+        raise ValueError('unreviewed RAK4631 packed OTA CLI source')
+    return _checked_transform(RAK4631_OTA_SOURCE, source, profile,
+                              profile['literals'], ota=True)
+
+
+def generated_header(*, nrf52=False, rak4631_ota=False):
     arrays = {}
     formats = []
     for relative in SOURCES:
@@ -316,6 +328,18 @@ def generated_header(*, nrf52=False):
     profile = NRF52_PROFILE if nrf52 else MANIFEST
     if len(arrays) != profile['array_count'] or max(formats) + 1 != MANIFEST['format_capacity']:
         raise ValueError('unreviewed CLI array/format limits')
+    if rak4631_ota:
+        trim = _load('mesh_packed_ota_prefix', SCRIPT_DIR / 'nrf52_cli_prefix_trim.py')
+        source = trim.patched_source(RAK4631_OTA_SOURCE,
+                                     (ROOT / RAK4631_OTA_SOURCE).read_text(encoding='utf-8'))
+        _, records = rak4631_ota_patched_source(source)
+        for record in records:
+            for text in record['texts']:
+                if record['function'] != 'strcpy' and len(text) >= MANIFEST['format_capacity']:
+                    raise ValueError('packed OTA CLI format exceeds its existing buffer')
+                arrays[literal_name(text)] = text
+        if len(arrays) != MANIFEST['rak4631_ota']['array_count']:
+            raise ValueError('unreviewed RAK4631 packed OTA CLI array count')
     return _render_header(arrays)
 
 
@@ -361,6 +385,7 @@ def install(build_env):
     target = build_env.get('PIOENV')
     platform = build_env.PioPlatform().name
     mcu = str(build_env.BoardConfig().get('build.mcu', '')).lower()
+    rak4631_full = False
     if nrf52:
         rak4631_full = (target == 'RAK_4631_companion_radio_full'
                         and all(role._enabled(flags.get(name)) for name in
@@ -385,7 +410,8 @@ def install(build_env):
     if root != ROOT.resolve():
         raise ValueError('packed CLI sources must come from the qualified project')
     directory = _install_header(build_env,
-        'nrf52-packed-cli' if nrf52 else 'stm32-packed-cli', generated_header(nrf52=nrf52))
+        'nrf52-packed-cli' if nrf52 else 'stm32-packed-cli',
+        generated_header(nrf52=nrf52, rak4631_ota=rak4631_full))
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
