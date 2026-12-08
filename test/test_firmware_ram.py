@@ -1998,12 +1998,13 @@ int main() {
     def test_wismesh_tag_full_reserves_its_fingerprinted_name_lookup(self):
         flags = {"ENABLE_OTA": 1, "COMPANION_RADIO_FULL": 1, "OTA_SEEDER_ONLY": 1,
                  "OTA_TARGET_NAME_FRONT_CODED": 1, "OTA_TARGET_NAME_FINGERPRINTS": 1}
-        target = "RAK_WisMesh_Tag_companion_radio_full"
-        full = ram.requirements("NRF52_PLATFORM", flags, target)
-        self.assertEqual(full["components"]["ota_target_name_lookup"], 4112)
-        flags["OTA_TARGET_NAME_FINGERPRINTS"] = 0
-        without = ram.requirements("NRF52_PLATFORM", flags, target)
-        self.assertNotIn("ota_target_name_lookup", without["components"])
+        for target in ("RAK_WisMesh_Tag_companion_radio_full", "RAK_WisMesh_Tag_companion_radio_usb"):
+            with self.subTest(target=target):
+                full = ram.requirements("NRF52_PLATFORM", flags, target)
+                self.assertEqual(full["components"]["ota_target_name_lookup"], 4112)
+                without = ram.requirements("NRF52_PLATFORM", flags | {"OTA_TARGET_NAME_FINGERPRINTS": 0},
+                                           target)
+                self.assertNotIn("ota_target_name_lookup", without["components"])
 
     def test_queue_sharing_applies_to_qualified_direct_full_builds_only(self):
         source = '#include "src/helpers/ota/OtaMemoryPolicy.h"\n#ifdef OTA_SHARED_COMPANION_QUEUE\nSHARING_ENABLED\n#endif\n'

@@ -306,7 +306,8 @@ def requirements(platform, defines, target):
                 # complete name index, with a rare, freed-on-return heap
                 # lookup buffer instead of increasing the loop stack.
                 parts["ota_target_name_lookup"] = 4096 + 16
-        if (full and target.lower() == "rak_wismesh_tag_companion_radio_full"
+        if (full and target.lower() in ("rak_wismesh_tag_companion_radio_full",
+                                        "rak_wismesh_tag_companion_radio_usb")
                 and integer(defines, "OTA_TARGET_NAME_FRONT_CODED", 0)
                 and integer(defines, "OTA_TARGET_NAME_FINGERPRINTS", 0)):
             parts["ota_target_name_lookup"] = 4096 + 16
