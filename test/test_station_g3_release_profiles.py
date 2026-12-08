@@ -9,11 +9,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools/mota"))
 import station_g3_profiles as slots
+import generate_observer_ota_manifests as observer
 import motalib
 import generate_picker_controls as controls
 
@@ -79,6 +81,61 @@ class StationG3ReleaseTests(unittest.TestCase):
                         dict(target="Station_G2_repeater"), dict(platform="NRF52_PLATFORM")):
             with self.subTest(manifest=changed), self.assertRaises(ValueError):
                 slots.runtime_metadata({**manifest(), **changed}, DEFINES)
+
+    def test_observer_aliases_serve_the_exact_channel_manifests(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output, bins = root / "manifests", root / "out"
+            output.mkdir()
+            bins.mkdir()
+            channel = "https://firmware.example/beta"
+            manifests = {}
+            for legacy in observer.LEGACY_TARGETS:
+                target = slots.canonical_target(legacy)
+                name = target + "-ota-v1.17.1.8-dev-aaaaaaaa.bin"
+                part_sig = "1:2:9000:5000,0:10:10000:640000"
+                (bins / f"{target}.partsig").write_text(part_sig, encoding="ascii")
+                (bins / name).write_bytes(b"app\0" + slots.MARKER.encode("ascii") + b"\0")
+                manifests[legacy] = dict(file=f"{channel}/{name}", partSig=part_sig,
+                                         baseVersion="v1.17.1", build=8)
+
+            def generate_original(command, *, check):
+                self.assertTrue(check)
+                self.assertIn("--prune", command)
+                self.assertEqual(command[command.index("--static-path") + 1], channel)
+                for legacy, value in manifests.items():
+                    self.assertFalse((output / f"{legacy}.json").exists())
+                    target = slots.canonical_target(legacy)
+                    (output / f"{target}.json").write_text(json.dumps(value), encoding="ascii")
+
+            def generate():
+                with patch.object(observer.subprocess, "run", side_effect=generate_original):
+                    observer.generate(root / "generator.py", output, bins, channel, "v1.17.1", 8)
+
+            for legacy in manifests:
+                (output / f"{legacy}.json").write_text("old", encoding="ascii")
+            generate()
+            for legacy in manifests:
+                target = slots.canonical_target(legacy)
+                self.assertEqual((output / f"{legacy}.json").read_bytes(),
+                                 (output / f"{target}.json").read_bytes())
+
+            repeater, room = observer.LEGACY_TARGETS
+            original = manifests[repeater].copy()
+            for changes, error in (
+                    (dict(file=manifests[room]["file"]), "same channel"),
+                    (dict(file=original["file"].replace("/beta/", "/prod/")), "same channel"),
+                    (dict(partSig=""), "partition signature"),
+                    (dict(partSig="1:2:9000:6000"), "partition signature")):
+                with self.subTest(changes=changes):
+                    manifests[repeater] = {**original, **changes}
+                    with self.assertRaisesRegex(ValueError, error):
+                        generate()
+                    self.assertFalse(any((output / f"{name}.json").exists() for name in manifests))
+            manifests[repeater] = original
+            (bins / original["file"].rsplit("/", 1)[-1]).write_bytes(b"old fixed-slot app")
+            with self.assertRaisesRegex(ValueError, "automatic radio slot"):
+                generate()
 
     def test_real_controls_generator_publishes_only_release_bound_application_proof(self):
         with tempfile.TemporaryDirectory(prefix="g3-slot-controls-") as folder:

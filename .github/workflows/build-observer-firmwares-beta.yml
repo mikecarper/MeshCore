@@ -116,7 +116,9 @@ jobs:
         run: |
           SHARDS=14
           ENVS=$(grep -rhoE '^\[env:[^]]*observer_mqtt\]' platformio.ini variants/*/platformio.ini \
-                 | sed -E 's/^\[env:(.*)\]$/\1/' | sort -u)
+                 | sed -E 's/^\[env:(.*)\]$/\1/' \
+                 | sed -E '/^Station_G3_ESP32_r2_(repeater|room_server)_observer_mqtt$/d' \
+                 | sort -u)
           echo "Discovered envs:"; echo "$ENVS"
           MATRIX=$(echo "$ENVS" | awk -v n="$SHARDS" '
               { shard[NR % n] = shard[NR % n] " " $0 }
@@ -212,6 +214,47 @@ jobs:
         id: sha
         run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout Flasher Repo
+        uses: actions/checkout@v4
+        with:
+          repository: agessaman/flasher.meshcore.io
+          token: ${{ secrets.FLASHER_DISPATCH_TOKEN }}
+          path: flasher
+
+      - name: Generate Beta Manifests
+        env:
+          BUILD_NUMBER: ${{ needs.enumerate.outputs.build_number }}
+        run: |
+          # config-beta.json is no longer derived here: the flasher's Version
+          # dropdown is feed-driven (/releases on the firmware-proxy Worker
+          # lists both channels), so the beta channel needs no config of its
+          # own and this workflow's flasher commit touches only beta/v/ and the
+          # counter.
+          mkdir -p "flasher/$MANIFEST_DIR"
+          # Slim manifests come from the build output in out/ (the assets
+          # staged for upload to the release), not from config-beta.json -- see
+          # gen-slim-manifests.py's --bin-dir mode (flasher repo PR #1).
+          # Validate and route the old Station G3 URLs before replacing release assets.
+          python3 -B scripts/generate_observer_ota_manifests.py flasher/scripts/gen-slim-manifests.py \
+            --bin-dir out \
+            --static-path "$STATIC_PATH" \
+            --out-dir "flasher/$MANIFEST_DIR" \
+            --base-version "$FIRMWARE_VERSION" \
+            --build "$BUILD_NUMBER"
+
+          printf '{\n  "baseVersion": "%s",\n  "build": %s\n}\n' \
+            "$FIRMWARE_VERSION" "$BUILD_NUMBER" > "flasher/$COUNTER_FILE"
+          echo "Beta build $FIRMWARE_VERSION.$BUILD_NUMBER"
+
+      - name: Verify beta manifests point at the beta channel
+        run: |
+          # Guards against a beta manifest handing out a production download URL.
+          SAMPLE=$(find "flasher/$MANIFEST_DIR" -name '*.json' | head -1)
+          echo "sample: $SAMPLE"; cat "$SAMPLE"
+          if ! grep -qF "$STATIC_PATH" "$SAMPLE"; then
+            echo "ERROR: beta manifest does not use $STATIC_PATH" >&2; exit 1
+          fi
+
       - name: Publish to Beta Rolling Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -288,55 +331,6 @@ jobs:
                 fi
                 gh release delete-asset "$RELEASE_TAG" "$asset" --yes || true
               done
-
-      - name: Checkout Flasher Repo
-        uses: actions/checkout@v4
-        with:
-          repository: agessaman/flasher.meshcore.io
-          token: ${{ secrets.FLASHER_DISPATCH_TOKEN }}
-          path: flasher
-
-      - name: Generate Beta Manifests
-        env:
-          BUILD_NUMBER: ${{ needs.enumerate.outputs.build_number }}
-        run: |
-          # config-beta.json is no longer derived here: the flasher's Version
-          # dropdown is feed-driven (/releases on the firmware-proxy Worker
-          # lists both channels), so the beta channel needs no config of its
-          # own and this workflow's flasher commit touches only beta/v/ and the
-          # counter.
-          mkdir -p "flasher/$MANIFEST_DIR"
-          # Slim manifests come from the build output in out/ (the assets
-          # actually uploaded to the release), not from config-beta.json -- see
-          # gen-slim-manifests.py's --bin-dir mode (flasher repo PR #1).
-          # --prune deletes manifests for envs this build no longer produces.
-          # Without it the dir only ever grew: the retired
-          # LilyGo_TLora_V2_1_1_6_*_observer_mqtt_ manifests sat here for two
-          # months pointing at release assets that had since been pruned, so any
-          # node still on that build got a 404 from `ota update`. The generator
-          # caps the prune (--prune-limit, default 4) and fails the run instead
-          # of pruning when a build looks like it silently lost envs.
-          python3 flasher/scripts/gen-slim-manifests.py \
-            --bin-dir out \
-            --prune \
-            --static-path "$STATIC_PATH" \
-            --out-dir "flasher/$MANIFEST_DIR" \
-            --base-version "$FIRMWARE_VERSION" \
-            --build "$BUILD_NUMBER" \
-            --partsig-dir out
-
-          printf '{\n  "baseVersion": "%s",\n  "build": %s\n}\n' \
-            "$FIRMWARE_VERSION" "$BUILD_NUMBER" > "flasher/$COUNTER_FILE"
-          echo "Beta build $FIRMWARE_VERSION.$BUILD_NUMBER"
-
-      - name: Verify beta manifests point at the beta channel
-        run: |
-          # Guards against a beta manifest handing out a production download URL.
-          SAMPLE=$(find "flasher/$MANIFEST_DIR" -name '*.json' | head -1)
-          echo "sample: $SAMPLE"; cat "$SAMPLE"
-          if ! grep -qF "$STATIC_PATH" "$SAMPLE"; then
-            echo "ERROR: beta manifest does not use $STATIC_PATH" >&2; exit 1
-          fi
 
       # NOTE: production's "Generate Changelog" and "Sync Docs into Flasher" steps
       # are deliberately omitted. Those rewrite site-wide content (CHANGELOG.md,

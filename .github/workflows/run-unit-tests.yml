@@ -277,10 +277,10 @@ jobs:
         uses: ./.github/actions/setup-build-environment
       - name: Compile GPS-capable Sensor tracker on ESP32-S3
         run: bash tools/ci/pio_retry.sh run -e heltec_v4_sensor
-      - name: Compile shared-slot Station G3 and legacy alias with buffered KISS
+      - name: Compile Station G3 shared-slot repeater and buffered KISS modem
         # One PlatformIO process: these environments share the checkout build tree.
-        run: bash tools/ci/pio_retry.sh run -e Station_G3_ESP32_repeater -e Station_G3_ESP32_r2_repeater -e Station_G3_ESP32_kiss_modem
-      - name: Qualify Station G3 Full MQTT internal RAM and exact OTA identity
+        run: bash tools/ci/pio_retry.sh run -e Station_G3_ESP32_repeater -e Station_G3_ESP32_kiss_modem
+      - name: Qualify Station G3 Full MQTT internal RAM and legacy OTA identity
         run: >-
           bash build.sh build-firmware Station_G3_ESP32_r2_repeater_observer_mqtt
           --firmware-version v1.18.0.1-halo-keymind-cascade-dev

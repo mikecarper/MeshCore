@@ -3153,9 +3153,16 @@ it prefers socket 1. A forced `1` or `2` never silently uses the other socket.
 `get radio.slot` reports the saved selection, active socket, detected sockets,
 and whether a reboot is needed. Changes are saved immediately but applied only
 after reboot, never during a transmission. The selector does not change keys,
-node settings, or the time-shared `radio2` profile. The legacy `_r2` build name
-means physical socket 2, not a motherboard revision; both build names now
-support this selector.
+node settings, or the time-shared `radio2` profile. Use the ordinary
+`Station_G3_ESP32` firmware for either socket. The legacy `_r2` build names
+preserve the original OTA identities for recovery of existing installations.
+
+On the Observer stable and beta Wi-Fi channels, `ota update` can move a legacy
+`_r2` node to the regular image for its role on a matching partition layout.
+After reboot, subsequent updates use the regular image's manifest. Older nodes
+can still fetch the update at their original URL. The legacy `_r2` LoRa OTA
+hardware ID differs from the regular image's ID. Use Wi-Fi or USB for this
+transition.
 
 If no usable socket is found, startup waits with both LNAs disabled instead of
 reboot-looping. A limited USB recovery console accepts `!g3 get radio.slot`,

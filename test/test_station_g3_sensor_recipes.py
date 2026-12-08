@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host contracts for Station G3 boot recipes and each Sensor RF slot.
+"""Host contracts for Station G3 boot recipes and Sensor OTA identities.
 
 Resolve tracked source recipes without starting PlatformIO, building firmware,
 flashing hardware, or changing a release catalog. These fixtures check routing
@@ -24,15 +24,12 @@ import generate_picker_controls as controls
 from package_cascade_release import category
 from package_esp32_partition_migration import BOARDS
 
-SLOTS = {
-    "Station_G3_ESP32": (48, 11, 21, 47, 12, 14, 13, 10),
-    "Station_G3_ESP32_r2": (2, 43, 44, 1, 39, 41, 40, 42),
-}
+HARDWARE_NAMES = ("Station_G3_ESP32", "Station_G3_ESP32_r2")
 RADIO_PINS = (
     "P_LORA_DIO_1", "P_LORA_NSS", "P_LORA_RESET", "P_LORA_BUSY",
     "P_LORA_SCLK", "P_LORA_MISO", "P_LORA_MOSI", "P_PRIMARY_LNA_EN",
 )
-SENSORS = tuple(slot + "_sensor" for slot in SLOTS)
+SENSORS = tuple(slot + "_sensor" for slot in HARDWARE_NAMES)
 SOURCE = "a" * 40
 FAMILY = "v1.17.1.9-halo-keymind-cascade-dev-" + SOURCE[:8]
 CATALOG_FILENAMES = ("keymind-cascade-v1.16.0-provider.json",
@@ -74,7 +71,7 @@ class StationG3SensorRecipesTests(unittest.TestCase):
         targets = [section for section in recipes.config.sections()
                    if section.startswith("env:Station_G3_ESP32_")]
         self.assertGreaterEqual(len(targets), 16)
-        for slot in SLOTS:
+        for slot in HARDWARE_NAMES:
             for role in ("repeater", "room_server", "sensor",
                          "repeater_observer_mqtt", "room_server_observer_mqtt"):
                 self.assertIn("env:" + slot + "_" + role, targets)
@@ -127,24 +124,31 @@ class StationG3SensorRecipesTests(unittest.TestCase):
         self.assertFalse(result.errors)
         self.assertIn("'qio' != 'dio'", result.failures[0][1])
 
-    def test_each_sensor_inherits_its_own_slot_and_only_one_pin_set(self):
-        text = (ROOT / "variants/station_g3_esp32/platformio.ini").read_text()
-        for slot, pins in SLOTS.items():
-            section = "env:" + slot + "_sensor"
-            with self.subTest(slot=slot):
-                self.assertEqual(text.count("[" + section + "]"), 1)
-                self.assertEqual(self.recipes.config.get(section, "extends"), slot)
-                values = definitions(self.recipes.value(section, "build_flags"))
-                for name, pin in zip(RADIO_PINS, pins):
+    def test_all_sensors_use_one_constructor_pin_set_and_keep_advert_names(self):
+        for target in SENSORS:
+            section = "env:" + target
+            with self.subTest(target=target):
+                self.assertEqual(self.recipes.config.get(section, "extends"), "station_g3_esp32_sensor")
+                flags = self.recipes.value(section, "build_flags")
+                values = definitions(flags)
+                for name, pin in zip(RADIO_PINS, (48, 11, 21, 47, 12, 14, 13, 10)):
                     self.assertEqual(values[name], [str(pin)], name)
                 for name, pin in {"P_PA1_EN": 9, "PIN_BOARD_SDA": 5,
                                   "PIN_BOARD_SCL": 6, "PIN_USER_BTN": 38,
                                   "PIN_GPS_RX": 15, "PIN_GPS_TX": 7}.items():
                     self.assertEqual(values[name], [str(pin)], name)
-                all_pins = (*pins, 9, 5, 6, 38, 15, 7)
-                self.assertEqual(len(all_pins), len(set(all_pins)))
                 self.assertEqual(values["P_PRIMARY_LNA_EN_ACTIVE"], ["LOW"])
                 self.assertEqual(values["P_PA1_EN_ACTIVE"], ["HIGH"])
+                advert = "Slot 2 Sensor" if "_r2_" in target else "Sensor"
+                self.assertIn(f"""-D ADVERT_NAME='"Station G3 ESP32 {advert}"'""", flags)
+
+    def test_legacy_infrastructure_targets_inherit_the_canonical_recipe(self):
+        for role in ("repeater", "room_server", "repeater_observer_mqtt",
+                     "room_server_observer_mqtt"):
+            legacy = "env:Station_G3_ESP32_r2_" + role
+            canonical = "env:Station_G3_ESP32_" + role
+            with self.subTest(target=legacy):
+                self.assertEqual(dict(self.recipes.config[legacy]), {"extends": canonical})
 
     def test_sensor_entrypoints_board_ui_and_ota_sources_are_selected(self):
         for target in SENSORS:
@@ -237,7 +241,7 @@ run_logging_matrix_build_targets "${SUPPORTED_PIO_ENVS[@]}" >/dev/null
 
     def test_picker_parses_distinct_slot_hardware(self):
         profiles = catalogs.target_profiles(target + "-full-logging-ota" for target in SENSORS)
-        for slot in SLOTS:
+        for slot in HARDWARE_NAMES:
             profile = profiles[slot + "_sensor-full-logging-ota"]
             with self.subTest(slot=slot):
                 self.assertEqual(profile["hardware"], slot)

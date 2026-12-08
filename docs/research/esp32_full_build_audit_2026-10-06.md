@@ -221,7 +221,7 @@ The 22 complete standard choices outside the migration list are:
 - LilyGo T-LoRa C6 and T-LoRa V2.1-1.6: Repeater and Room Server for each board.
 - M5Stack Unit C6L: Repeater and Room Server.
 - Meshadventurer SX1262 and SX1268: Repeater and Room Server for each radio.
-- Station G3 ESP32 revision 2: Repeater and Room Server.
+- Station G3 ESP32 secondary radio slot (legacy `_r2` targets): Repeater and Room Server.
 - XIAO C6, Meshimi, and WHY2025 Badge: Repeater.
 
 These are candidates for exact Full/layout qualification, rather than an

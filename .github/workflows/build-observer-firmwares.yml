@@ -82,7 +82,9 @@ jobs:
         run: |
           SHARDS=14
           ENVS=$(grep -rhoE '^\[env:[^]]*observer_mqtt\]' platformio.ini variants/*/platformio.ini \
-                 | sed -E 's/^\[env:(.*)\]$/\1/' | sort -u)
+                 | sed -E 's/^\[env:(.*)\]$/\1/' \
+                 | sed -E '/^Station_G3_ESP32_r2_(repeater|room_server)_observer_mqtt$/d' \
+                 | sort -u)
           echo "Discovered envs:"; echo "$ENVS"
           MATRIX=$(echo "$ENVS" | awk -v n="$SHARDS" '
               { shard[NR % n] = shard[NR % n] " " $0 }
@@ -196,6 +198,38 @@ jobs:
         id: sha
         run: echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout Flasher Repo
+        uses: actions/checkout@v4
+        with:
+          repository: agessaman/flasher.meshcore.io
+          token: ${{ secrets.FLASHER_DISPATCH_TOKEN }}
+          path: flasher
+
+      # update-firmware.py is no longer called here: config.json's observer
+      # entries are github release defs (no embedded filenames to rewrite), the
+      # flasher's versions come from the Worker's /releases feed, and the
+      # changelog notes ride the release body (see the publish step).
+
+      - name: Generate Slim Per-Variant Manifests + Persist Build Counter
+        env:
+          BUILD_NUMBER: ${{ needs.enumerate.outputs.build_number }}
+        run: |
+          # Derive the slim per-variant manifests (flasher/v/<env>.json) that the
+          # firmware fetches for `ota check`/`ota update`, from the build output
+          # in out/ -- the assets staged for upload to the release -- stamping this
+          # build's number. Then persist the counter so the next run increments
+          # from here.
+          # Validate and route the old Station G3 URLs before replacing release assets.
+          python3 -B scripts/generate_observer_ota_manifests.py flasher/scripts/gen-slim-manifests.py \
+            --bin-dir out \
+            --static-path "$STATIC_PATH" \
+            --out-dir flasher/v \
+            --base-version "$FIRMWARE_VERSION" \
+            --build "$BUILD_NUMBER"
+          printf '{\n  "baseVersion": "%s",\n  "build": %s\n}\n' \
+            "$FIRMWARE_VERSION" "$BUILD_NUMBER" > flasher/observer-build-counter.json
+          echo "Build $FIRMWARE_VERSION.$BUILD_NUMBER"
+
       - name: Publish to Rolling Release (tag pinned; assets replaced in place)
         env:
           GH_TOKEN: ${{ github.token }}
@@ -210,7 +244,7 @@ jobs:
           fi
 
           # Upload this build, overwriting same-named assets. Exclude the .partsig
-          # files - those are consumed locally by the slim-manifest generator below,
+          # files - those are consumed locally during manifest generation,
           # not published as release assets (and they'd break the hash-based prune).
           gh release upload "$RELEASE_TAG" $(find out -maxdepth 1 -type f ! -name '*.partsig') --clobber
 
@@ -250,45 +284,6 @@ jobs:
                 fi
                 gh release delete-asset "$RELEASE_TAG" "$asset" --yes || true
               done
-
-      - name: Checkout Flasher Repo
-        uses: actions/checkout@v4
-        with:
-          repository: agessaman/flasher.meshcore.io
-          token: ${{ secrets.FLASHER_DISPATCH_TOKEN }}
-          path: flasher
-
-      # update-firmware.py is no longer called here: config.json's observer
-      # entries are github release defs (no embedded filenames to rewrite), the
-      # flasher's versions come from the Worker's /releases feed, and the
-      # changelog notes ride the release body (see the publish step).
-
-      - name: Generate Slim Per-Variant Manifests + Persist Build Counter
-        env:
-          BUILD_NUMBER: ${{ needs.enumerate.outputs.build_number }}
-        run: |
-          # Derive the slim per-variant manifests (flasher/v/<env>.json) that the
-          # firmware fetches for `ota check`/`ota update`, from the build output
-          # in out/ -- the assets actually uploaded to the release -- stamping this
-          # build's number. Then persist the counter so the next run increments
-          # from here.
-          # --prune deletes manifests for envs this build no longer produces, so
-          # a retired env cannot leave behind a manifest pointing at a release
-          # asset that later gets pruned (which is a 404 for `ota update` on any
-          # node still running it). The generator caps the prune (--prune-limit,
-          # default 4) and fails the run rather than pruning when a build looks
-          # like it silently lost envs.
-          python3 flasher/scripts/gen-slim-manifests.py \
-            --bin-dir out \
-            --prune \
-            --static-path "$STATIC_PATH" \
-            --out-dir flasher/v \
-            --base-version "$FIRMWARE_VERSION" \
-            --build "$BUILD_NUMBER" \
-            --partsig-dir out
-          printf '{\n  "baseVersion": "%s",\n  "build": %s\n}\n' \
-            "$FIRMWARE_VERSION" "$BUILD_NUMBER" > flasher/observer-build-counter.json
-          echo "Build $FIRMWARE_VERSION.$BUILD_NUMBER"
 
       - name: Unshallow for Changelog
         run: |
