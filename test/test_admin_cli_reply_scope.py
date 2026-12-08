@@ -33,6 +33,8 @@ HARNESS = r'''
 @CONSTANTS@
 namespace mesh {
 struct Identity { uint8_t pub_key[PUB_KEY_SIZE]{}; };
+struct Mesh { bool allowPacketTransmit(const Packet*) const { return true; } };
+namespace flood_profiles { bool allowEgress(const Packet*, int) { return true; } }
 struct Utils {
   static void sha256(uint8_t* out, size_t size, const uint8_t*, size_t,
                      const uint8_t* = nullptr, size_t = 0) { memset(out, 0x11, size); }
@@ -45,7 +47,8 @@ using namespace mesh;
 @GPIO_STATE@
 struct TransportKey {};
 struct Clock {
-  uint32_t next_unique=1000;
+  uint32_t next_unique=1000, now=0;
+  uint32_t getMillis() const { return now; }
   uint32_t getCurrentTimeUnique() { return next_unique++; }
   uint32_t getCurrentTime() { return 1000; }
 };
@@ -60,14 +63,14 @@ struct ACL {
   int getNumClients() const { return count; }
   ClientInfo* getClientByIdx(int i) { assert(i>=0 && i<count); return &clients[i]; }
 };
-struct MyMesh {
+struct MyMesh : mesh::Mesh {
   static constexpr uint8_t ERR_EVENT_DIAG1 = 1 << 4;
   uint8_t _err_flags = 0;
   ReplyEchoGuard _reply_echo;
   ACL acl;
   mesh::Identity self_id;
   Radio radio; Radio* _radio=&radio;
-  Clock clock;
+  Clock clock; Clock* _ms=&clock;
   RNG rng;
   UserGpioReplyTracker _gpio_reply_tracker;
   mesh::TempRadioReplyBarrier temp_radio_reply_barrier;
@@ -79,7 +82,12 @@ struct MyMesh {
     void prepareReply(const void*) {}
     void armReply(const void*, bool) {}
   } morse;
-  struct CLI { Morse* morse; Morse& morseReply() { return *morse; } } _cli{&morse};
+  struct CLI {
+    Morse* morse;
+    Morse& morseReply() { return *morse; }
+    bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }
+    int radioProfiles() const { return 0; }
+  } _cli{&morse};
   uint8_t reply_data[MAX_PACKET_PAYLOAD]{};
   mesh::Packet packet;
   unsigned allocations=0;
@@ -88,7 +96,10 @@ struct MyMesh {
   bool redundant=false;
   uint8_t default_scope=0;
   unsigned _num_post_pushes=0;
-  struct Prefs { uint8_t path_hash_mode=0; } _prefs;
+  struct Prefs {
+    uint8_t path_hash_mode=0, trace_when_repeat_off=0;
+    bool disable_fwd=false;
+  } _prefs;
   struct Sent { bool reply; uint8_t mask; std::vector<uint8_t> data; };
   std::vector<Sent> sent;
   MyMesh() {
@@ -141,7 +152,23 @@ struct MyMesh {
   bool sendDirect(mesh::Packet* p,const uint8_t*,uint8_t,unsigned long) { return queue(p); }
   void replaceActiveMessageRetries(mesh::Packet*,const uint8_t*,uint32_t) {}
   bool sendRemoteCliReply(ClientInfo*,const uint8_t*,uint8_t,uint32_t,
-      const char*,const TransportKey*,mesh::Packet** = nullptr);
+      const char*,const TransportKey*,mesh::Packet** = nullptr,uint32_t = 0);
+#if REPEATER_ROLE
+  @BURST_TYPE@
+  DirectCliReplyBurst direct_cli_replies[4];
+  DirectCliReplyBurst* findDirectCliReply(mesh::Packet*);
+  const DirectCliReplyBurst* findDirectCliReply(const mesh::Packet*) const;
+  void repeatDirectCliReply(mesh::Packet*);
+  bool allowPacketTransmit(const mesh::Packet*) const;
+  struct Pool { int getFreeCount() const { return 8; } } pool;
+  Pool* _mgr = &pool;
+  mesh::Packet copies[2];
+  unsigned copy_count = 0;
+  mesh::Packet* obtainNewPacket() { assert(copy_count < 2); return &copies[copy_count++]; }
+  bool sendPacket(mesh::Packet* p,uint8_t,unsigned long) { return queue(p); }
+  bool isAnyTempRadioActive() const { return false; }
+  uint32_t getTransmitAirtime(const mesh::Packet*) const { return 100; }
+#endif
   void onUserGpioTimerCompleted(uint8_t,uint8_t,uint32_t);
   bool pushRoomTextToClient(ClientInfo*,uint32_t,const mesh::Identity&,
                             const char*,uint32_t = 0);
@@ -284,6 +311,45 @@ int main() {
     assert(node.sendRemoteCliReply(client,client->shared_secret,1,1000,"cached OK",nullptr));
     assert(node.sent.back().mask==(admin ? 3 : 0));
   }
+  {
+    MyMesh node;
+    node.receive_profile = 0;
+    auto* client = &node.acl.clients[0];
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000,
+                                   "42|22", nullptr, nullptr, 3000));
+    assert(node.sent.size() == 1);
+    node.repeatDirectCliReply(&node.packet);
+    node.repeatDirectCliReply(&node.copies[0]);
+    node.repeatDirectCliReply(&node.copies[1]);
+    assert(node.sent.size() == 3);
+    for (const auto& entry : node.sent) {
+      assert(entry.mask == 1);
+      assert(entry.data == node.sent.front().data);
+      assert(entry.data[4] == TXT_TYPE_CLI_DATA << 2);
+    }
+  }
+  {
+    MyMesh node;
+    node.receive_profile = 0;
+    auto* client = &node.acl.clients[0];
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000,
+                                   "42|22", nullptr, nullptr, 3000));
+    node.repeatDirectCliReply(&node.packet);
+    node.clock.now = 2899;
+    assert(node.allowPacketTransmit(&node.copies[0]));
+    node.clock.now = 2900;
+    assert(!node.allowPacketTransmit(&node.copies[0]));
+  }
+  for (const uint8_t route : {uint8_t(1), uint8_t(OUT_PATH_FORCE_FLOOD)}) {
+    MyMesh node;
+    node.receive_profile = 0;
+    auto* client = &node.acl.clients[0];
+    client->out_path_len = route;
+    assert(node.sendRemoteCliReply(client, client->shared_secret, 1, 1000,
+                                   "42|22", nullptr, nullptr, 3000));
+    node.repeatDirectCliReply(&node.packet);
+    assert(node.sent.size() == 1 && node.sent.back().mask == 3);
+  }
   MyMesh failed;
   auto* client=&failed.acl.clients[0];
   mesh::Packet* queued=&failed.packet;
@@ -369,7 +435,18 @@ class AdminCliReplyScopeTests(unittest.TestCase):
                 methods = extract_braced(source, "void " + class_name + "::onUserGpioTimerCompleted(")
                 methods = methods.replace(class_name + "::", "MyMesh::")
                 if role == "repeater":
-                    methods += "\n" + extract_braced(source, "bool MyMesh::sendRemoteCliReply(")
+                    labels += "\n" + "\n".join(
+                        line for line in source.splitlines()
+                        if line.startswith("static constexpr") and "DIRECT_CLI_" in line
+                    )
+                    for signature in (
+                        "bool MyMesh::sendRemoteCliReply(",
+                        "MyMesh::DirectCliReplyBurst* MyMesh::findDirectCliReply(",
+                        "const MyMesh::DirectCliReplyBurst* MyMesh::findDirectCliReply(",
+                        "void MyMesh::repeatDirectCliReply(",
+                        "bool MyMesh::allowPacketTransmit(",
+                    ):
+                        methods += "\n" + extract_braced(source, signature)
                     for helper in ("silentAdminTextIngress", "deferAdminQuery"):
                         methods += "\n" + extract_braced(source, "bool MyMesh::" + helper + "(")
                     receive = extract_braced(source, "void MyMesh::onPeerDataRecv(")
@@ -384,6 +461,9 @@ class AdminCliReplyScopeTests(unittest.TestCase):
                 mask = extract_braced(dispatcher, "uint8_t Dispatcher::getTransmitProfileMask(")
                 methods += "\n" + mask.replace("Dispatcher::", "MyMesh::")
                 generated = HARNESS.replace("@CONSTANTS@", labels)
+                if role == "repeater":
+                    generated = generated.replace("@BURST_TYPE@",
+                        extract_braced(header, "struct DirectCliReplyBurst {") + ";")
                 generated = generated.replace("@CLIENT_INFO@", extract_braced(acl, "struct ClientInfo {"))
                 generated = generated.replace("@PACKET_METHODS@", "\n".join(
                     extract_braced(packet, signature) for signature in

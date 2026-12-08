@@ -35,6 +35,9 @@
 namespace mesh {
 void Packet::calculatePacketHash(uint8_t* out) const { memset(out, 0x42, MAX_HASH_SIZE); }
 struct Utils {
+  static bool isHexChar(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+  }
   template <typename... Args>
   static void sha256(uint8_t* dest, size_t size, Args...) { memset(dest, 0, size); }
   static void toHex(char* dest, const uint8_t* bytes, size_t size) {
@@ -106,6 +109,7 @@ public:
   uint32_t primary_radio_mutation_generation = 0, radio_reply_deadline = 0;
   bool radio_reply_secondary = false;
   bool deferred_cli_reply_scoped = false;
+  uint32_t rx_direct_cli_reply_deadline = 0, deferred_cli_reply_deadline = 0;
   TransportKey deferred_cli_reply_scope;
   int matching_peer_indexes[3] = {0, 1, 2};
   uint8_t reply_data[MAX_PACKET_PAYLOAD + 1] = {};
@@ -162,7 +166,7 @@ public:
     ++acknowledgements; return queue_accepts;
   }
   bool sendRemoteCliReply(ClientInfo* client, const uint8_t* secret, uint8_t, uint32_t,
-                         const char* reply, const TransportKey*, mesh::Packet** queued = nullptr) {
+                         const char* reply, const TransportKey*, mesh::Packet** queued = nullptr, uint32_t = 0) {
     if (queued && _cli.morseReply().pending()) _cli.morseReply().prepareReply(&queued_ack);
     if (!queue_accepts) return false;
     if (queued) *queued = &queued_ack;

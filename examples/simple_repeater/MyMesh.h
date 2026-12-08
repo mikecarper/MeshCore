@@ -413,6 +413,19 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   bool primary_radio_mutation_starts_temp = false;
   bool radio_reply_secondary = false;
   bool deferred_cli_reply_scoped;
+  uint32_t rx_direct_cli_reply_deadline = 0;
+  uint32_t deferred_cli_reply_deadline = 0;
+
+  struct DirectCliReplyBurst {
+    mesh::Packet* packet = nullptr;
+    uint32_t deadline;
+    uint8_t copies_left;
+  };
+  DirectCliReplyBurst direct_cli_replies[4];
+
+  DirectCliReplyBurst* findDirectCliReply(mesh::Packet* packet);
+  const DirectCliReplyBurst* findDirectCliReply(const mesh::Packet* packet) const;
+  void repeatDirectCliReply(mesh::Packet* packet);
 #if MESH_ENABLE_HOST_CLI
   bool host_cli_waiting;
   bool host_cli_claimed;
@@ -1011,7 +1024,8 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   bool sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
                           uint8_t path_hash_size, uint32_t sender_timestamp,
                           const char* reply, const TransportKey* fallback_scope,
-                          mesh::Packet** queued_packet = NULL);
+                          mesh::Packet** queued_packet = NULL,
+                          uint32_t direct_reply_deadline = 0);
   bool sendClientReplyWithFallbackScope(ClientInfo* client, mesh::Packet* packet,
                                         unsigned long delay_millis, uint8_t path_hash_size,
                                         const TransportKey* fallback_scope,

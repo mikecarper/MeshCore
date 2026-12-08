@@ -202,6 +202,10 @@ static_assert(MAX_ANON_REPLY_LEN >= 8, "anonymous reply prefix must fit");
 #define ANON_REQ_TYPE_BASIC        0x03   // just remote clock
 
 #define CLI_REPLY_DELAY_MILLIS      600
+static constexpr uint32_t DIRECT_CLI_REPLY_WINDOW_MS = 3000;
+static constexpr uint32_t DIRECT_CLI_REPLY_GAP_MS = 600;
+static constexpr uint8_t DIRECT_CLI_EXTRA_REPLIES = 2;
+static constexpr int DIRECT_CLI_REPLY_PACKET_RESERVE = 2;
 
 #if MESH_ENABLE_HOST_CLI
 static_assert(mesh::HostCliBridge::REMOTE_REPLY_MAX
@@ -1324,6 +1328,12 @@ bool MyMesh::deferredFloodCandidate(const mesh::Packet* packet, uint8_t ingress,
 
 bool MyMesh::allowPacketTransmit(const mesh::Packet* packet) const {
   if (!_cli.batteryAllowsTransmit(packet)) return false;
+  const auto* reply = findDirectCliReply(packet);
+  if (reply && reply->copies_left < DIRECT_CLI_EXTRA_REPLIES) {
+    const int32_t remaining = static_cast<int32_t>(reply->deadline - _ms->getMillis());
+    if (remaining <= 0 || isAnyTempRadioActive()
+        || getTransmitAirtime(packet) >= static_cast<uint32_t>(remaining)) return false;
+  }
   // Enforce on the final transmit profile too, including cross-profile copies
   // already queued before a setting changed. Local replies stay available.
   if (!mesh::flood_profiles::allowEgress(packet, _cli.radioProfiles())) return false;
@@ -2953,7 +2963,16 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   }
 #endif
   recv_pkt_region = pkt->isRouteFlood() ? region_map.findMatch(pkt, REGION_DENY_FLOOD) : NULL;
+  // Capture the ingress path before the core can remove unconsumed hops.
+  const auto previous_cli_deadline = rx_direct_cli_reply_deadline;
+  rx_direct_cli_reply_deadline = 0;
+  if (pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG && pkt->isRouteDirect()
+      && pkt->getPathHashCount() == 0 && !pkt->radio_local && pkt->radio_profile == 0) {
+    rx_direct_cli_reply_deadline = _ms->getMillis() + DIRECT_CLI_REPLY_WINDOW_MS;
+    if (rx_direct_cli_reply_deadline == 0) rx_direct_cli_reply_deadline = 1;
+  }
   mesh::DispatcherAction action = Mesh::onRecvPacket(pkt);
+  rx_direct_cli_reply_deadline = previous_cli_deadline;
   if (scope_changed && action != ACTION_RELEASE && action != ACTION_MANUAL_HOLD) {
     if (fast_track_scope_change) {
       // This repeater changed the scope, so forward it at the highest queue
@@ -3347,6 +3366,14 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
                              reply_scoped ? &reply_scope : NULL);
         } else {
           deferred_cli_reply_scoped = reply_scoped;
+          const char* query = command;
+          if (command_len >= 3 && command[2] == '|'
+              && mesh::Utils::isHexChar(command[0]) && mesh::Utils::isHexChar(command[1])) {
+            query += 3;
+          }
+          deferred_cli_reply_deadline = flags != TXT_TYPE_PLAIN
+              && (strncasecmp(query, "get ", 4) == 0 || strcasecmp(query, "ver") == 0)
+              ? rx_direct_cli_reply_deadline : 0;
           if (reply_scoped) {
             deferred_cli_reply_scope = reply_scope;
           } else {
@@ -3361,7 +3388,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
 bool MyMesh::sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
                                 uint8_t path_hash_size, uint32_t sender_timestamp,
                                 const char* reply, const TransportKey* fallback_scope,
-                                mesh::Packet** queued_packet) {
+                                mesh::Packet** queued_packet, uint32_t direct_reply_deadline) {
   if (queued_packet != NULL) *queued_packet = NULL;
   if (client == NULL || secret == NULL || reply == NULL) return false;
   if (reply[0] == 0) reply = "OK";
@@ -3383,9 +3410,24 @@ bool MyMesh::sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
     memmove(&reply_data[5], reply, text_len);
   }
 
+  DirectCliReplyBurst* burst = nullptr;
+  const bool direct_return = client->out_path_len == OUT_PATH_UNKNOWN
+      ? !mesh::Packet::isValidPathLen(client->observed_path_len) || (client->observed_path_len & 63) == 0
+      : (client->out_path_len & 63) == 0;
+  if (!queued_packet && direct_reply_deadline != 0 && direct_return && !isAnyTempRadioActive()
+      && static_cast<int32_t>(direct_reply_deadline - _ms->getMillis()) > CLI_REPLY_DELAY_MILLIS) {
+    burst = findDirectCliReply(nullptr);
+  }
   mesh::Packet* packet = createDatagram(PAYLOAD_TYPE_TXT_MSG, client->id, secret,
                                         reply_data, 5 + text_len);
   if (packet) packet->radio_reply = client->isAdmin();  // includes delayed admin GPIO completion
+  if (packet && burst) {
+    packet->tx_radio = mesh::RADIO_TX_PRIMARY;
+    burst->packet = packet;
+    burst->deadline = direct_reply_deadline;
+    burst->copies_left = DIRECT_CLI_EXTRA_REPLIES;
+    return sendDirect(packet, nullptr, (path_hash_size - 1) << 6, CLI_REPLY_DELAY_MILLIS);
+  }
   // A state-changing reply tracks its first copy on each selected profile.
   // Suppress alternate paths and retries, which could outlive the handoff.
   // Prepare before admission so Dispatcher can register its second copy;
@@ -3444,6 +3486,7 @@ void MyMesh::onUserGpioTimerCompleted(uint8_t pin, uint8_t state,
 void MyMesh::clearDeferredCliCommand() {
   deferred_cli_command.clear();
   deferred_cli_reply_scoped = false;
+  deferred_cli_reply_deadline = 0;
   memset(deferred_cli_reply_scope.key, 0, sizeof(deferred_cli_reply_scope.key));
 #if MESH_ENABLE_HOST_CLI
   host_cli_waiting = false;
@@ -3709,7 +3752,8 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
       deferred_cli_command.path_hash_size,
       deferred_cli_command.sender_timestamp, reply,
       deferred_cli_reply_scoped ? &deferred_cli_reply_scope : NULL,
-      (arms_temp_radio || arms_morse) ? &queued_reply : NULL);
+      (arms_temp_radio || arms_morse) ? &queued_reply : NULL,
+      deferred_cli_reply_deadline);
   if (arms_morse) _cli.morseReply().armReply(queued_reply, reply_queued);
   if (arms_temp_radio) {
     radio_reply_secondary = arms_secondary_radio;
@@ -4613,8 +4657,44 @@ bool MyMesh::sendRepeatersFloodText(const char* text, const TransportKey* scope,
   return true;
 }
 
+MyMesh::DirectCliReplyBurst* MyMesh::findDirectCliReply(mesh::Packet* packet) {
+  for (auto& burst : direct_cli_replies) {
+    if (burst.packet == packet) return &burst;
+  }
+  return nullptr;
+}
+
+const MyMesh::DirectCliReplyBurst* MyMesh::findDirectCliReply(const mesh::Packet* packet) const {
+  if (!packet) return nullptr;
+  for (const auto& burst : direct_cli_replies) {
+    if (burst.packet == packet) return &burst;
+  }
+  return nullptr;
+}
+
+void MyMesh::repeatDirectCliReply(mesh::Packet* packet) {
+  auto* burst = findDirectCliReply(packet);
+  if (!burst) return;
+  burst->packet = nullptr;
+  if (!burst->copies_left || isAnyTempRadioActive()
+      || _mgr->getFreeCount() <= DIRECT_CLI_REPLY_PACKET_RESERVE) return;
+  const int32_t remaining = static_cast<int32_t>(burst->deadline - _ms->getMillis());
+  if (remaining <= static_cast<int32_t>(DIRECT_CLI_REPLY_GAP_MS)
+      || getTransmitAirtime(packet) >= static_cast<uint32_t>(remaining) - DIRECT_CLI_REPLY_GAP_MS) return;
+
+  auto* copy = obtainNewPacket();
+  if (!copy) return;
+  // The receiving Companion can recognize every copy by the original packet
+  // hash. Preserve ciphertext, timestamp and the first transmission's radio.
+  *copy = *packet;
+  burst->packet = copy;
+  --burst->copies_left;
+  sendPacket(copy, 0, DIRECT_CLI_REPLY_GAP_MS);
+}
+
 void MyMesh::onSendComplete(mesh::Packet* packet) {
   mesh::Mesh::onSendComplete(packet);
+  repeatDirectCliReply(packet);
 #if MESH_ENABLE_DIRECT_OTA_ADMIN
   direct_ota_admin.onSendComplete(packet);
 #endif
@@ -4649,6 +4729,7 @@ void MyMesh::onRadioProfileCopyQueued(mesh::Packet* packet, const mesh::Packet* 
 
 void MyMesh::onSendFail(mesh::Packet* packet) {
   mesh::Mesh::onSendFail(packet);
+  if (auto* burst = findDirectCliReply(packet)) burst->packet = nullptr;
 #if MESH_ENABLE_DIRECT_OTA_ADMIN
   direct_ota_admin.onSendFail(packet);
 #endif
