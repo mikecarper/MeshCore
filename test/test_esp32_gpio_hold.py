@@ -342,7 +342,10 @@ class StationG3Board:public ESP32Board{public:LoRaFEMControl loRaFEMControl;void
 @SHUTDOWN@
 int main(){ using namespace mesh::esp32;
  station_g3::slotState().candidate=@SLOT@;
- const int active_lna=station_g3::activePins().lna;
+ const auto& active_pins=station_g3::activePins();
+ assert(active_pins.nss==(@SLOT@==1 ? 11 : 43));
+ assert(active_pins.lna==(@SLOT@==1 ? 10 : 42));
+ const int active_lna=active_pins.lna;
  const int inactive_lna=station_g3::pinsForSlot(@SLOT@==1 ? 2:1).lna;
  StationG3Board board; resetTerminalDeepSleepHolds();
  releaseOutputAfterDeepSleep(P_LORA_NSS,HIGH); board.loRaFEMControl.init();
@@ -655,9 +658,6 @@ int main(){using namespace mesh::esp32;
                 if path.suffix not in (".h",".cpp") or path==HEADER:
                     continue
                 self.assertNotRegex(path.read_text(),r"\brtc_gpio_(?:hold_en|hold_dis|deinit)\s*\(",str(path))
-        pins=(ROOT/"variants/station_g3_esp32/platformio.ini").read_text()
-        self.assertRegex(pins,r"P_LORA_NSS=43\b")
-        self.assertRegex(pins,r"P_PRIMARY_LNA_EN=42\b")
         self.assertRegex((ROOT/"variants/lilygo_tbeam_SX1262/platformio.ini").read_text(),r"P_LORA_NSS=18\b")
 
 

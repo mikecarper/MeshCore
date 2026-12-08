@@ -34,7 +34,10 @@
 static uint32_t millis() { return 100; }
 static bool millisHasNowPassed(unsigned long deadline) { return millis() > deadline; }
 namespace mesh {
-struct Identity { uint8_t pub_key[PUB_KEY_SIZE] = {}; };
+struct Identity {
+  uint8_t pub_key[PUB_KEY_SIZE] = {};
+  bool matches(const uint8_t* other) const { return memcmp(pub_key, other, sizeof(pub_key)) == 0; }
+};
 struct Packet {
   bool flood = false;
   uint8_t path[2] = {7, 8}, path_len = 2;
@@ -79,6 +82,13 @@ struct BaseChatMesh {
   unsigned direct_acks = 0, flood_acks = 0;
   std::vector<uint8_t> ack;
   uint8_t temp_buf[184] = {};
+  struct {
+    mesh::Packet* retry = nullptr;
+    bool cancelled = false;
+    char prefix[2] = {};
+    uint8_t peer[PUB_KEY_SIZE] = {};
+  } zero_hop_cli_retry;
+  void cancelZeroHopCliRetry() { assert(false); } // This fixture never starts a CLI retry.
   bool canMutateContacts() const { return mutable_contacts; }
   Clock* getRTCClock() { return &clock; }
   Rng* getRNG() { return &rng; }
