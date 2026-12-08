@@ -62,6 +62,7 @@ HARNESS = r'''
 #define BLE_DEBUG_PRINTLN(...) do {} while (0)
 constexpr int BANDWIDTH_MAX = 3, NRF_SUCCESS = 0, ERROR_NONE = 0;
 constexpr int NRF_ERROR_INVALID_STATE = 8;
+constexpr int NRF_ERROR_BUSY = 17;
 constexpr int BLE_GAP_ADDR_TYPE_RANDOM_STATIC = 1;
 constexpr int BLE_MIN_CONN_INTERVAL = 12, BLE_MAX_CONN_INTERVAL = 24;
 constexpr int BLE_SLAVE_LATENCY = 4, BLE_CONN_SUP_TIMEOUT = 200;
@@ -80,7 +81,19 @@ int softdeviceIsEnabled(uint8_t& enabled) {
   return sd_softdevice_is_enabled(&enabled);
 }
 }
-int sd_ble_gap_ppcp_set(ble_gap_conn_params_t*) { return NRF_SUCCESS; }
+ble_gap_conn_params_t preferred_params{};
+int connection_update_result = NRF_SUCCESS;
+unsigned connection_updates = 0;
+ble_gap_conn_params_t requested_params{};
+int sd_ble_gap_conn_param_update(uint16_t, const ble_gap_conn_params_t* params) {
+  requested_params = *params;
+  ++connection_updates;
+  return connection_update_result;
+}
+int sd_ble_gap_ppcp_set(const ble_gap_conn_params_t* params) {
+  preferred_params = *params;
+  return NRF_SUCCESS;
+}
 namespace mesh {
 struct Logging { void println(const char*) {} };
 Logging& usbLoggingPort() { static Logging port; return port; }
@@ -88,6 +101,8 @@ Logging& usbLoggingPort() { static Logging port; return port; }
 
 static int fail_service = 0;
 static bool fail_softdevice = false;
+static uint32_t clock_ms;
+uint32_t millis() { return clock_ms; }
 static unsigned last_depth;
 extern "C" BaseType_t __wrap_xTaskCreate(TaskFunction_t, const char*,
     configSTACK_DEPTH_TYPE, void*, UBaseType_t, TaskHandle_t*);
@@ -118,8 +133,18 @@ struct Settings {
   template<class... T> void setFastTimeout(T...) {}
   template<class... T> void restartOnDisconnect(T...) {}
 };
+void taskENTER_CRITICAL() {}
+void taskEXIT_CRITICAL() {}
+struct ConnectionStub {
+  bool connected() const { return true; }
+  unsigned getConnectionInterval() const { return 23; }
+  unsigned getSlaveLatency() const { return 4; }
+  unsigned getSupervisionTimeout() const { return 200; }
+};
 struct BluefruitStub {
   Settings Security, Periph, Advertising, ScanResponse;
+  ConnectionStub link;
+  ConnectionStub* Connection(uint16_t handle) { return handle == 0 ? &link : nullptr; }
   int starts = 0;
   uint16_t mtu = 0, event_length = 0;
   uint8_t hvn_queue = 0, wrcmd_queue = 0;
@@ -161,13 +186,30 @@ struct Service {
   template<class... T> void setWriteCallback(T...) {}
 };
 struct MotaStream {
+  bool active = false;
   template<class... T> void setSender(T...) {}
-  void setActive(bool) {}
+  void setActive(bool enabled) { active = enabled; }
+  bool isActive() const { return active; }
 };
 @FORMAT_DEVICE_NAME@
 struct SerialBLEInterface {
   @STARTUP_FIELDS@
   bool _isEnabled = false;
+  uint16_t _conn_handle = 0xffff;
+  static ble_gap_conn_params_t connectionParams(uint16_t interval = 0);
+  void servicePreferredInterval(bool transfer_pending, bool power_saving);
+  bool io_pending = false;
+  bool hasPendingIO() const { return io_pending; }
+  struct {
+    uint32_t generation = 1;
+    bool snapshot(uint16_t handle, uint32_t& result) const {
+      result = generation;
+      return handle == 0;
+    }
+    bool current(uint16_t handle, uint32_t candidate) const {
+      return handle == 0 && candidate == generation;
+    }
+  } recv_queue;
   std::atomic<bool> _companionDataSeen{false};
   SecuritySessionTimer _companion_start_timer;
   std::atomic<bool> _successfulConnectionPending{false};
@@ -188,6 +230,8 @@ struct SerialBLEInterface {
   static void onMotaResponse() {}
   void configureBondedOnlyAdvertising(const mesh::companion::BluetoothPeerIdentity&, bool) {}
   void configureAdvertisingData();
+  void setPreferredInterval(uint16_t);
+  void formatConnectionTiming(char*, size_t) const;
   bool begin(const char*, const char*, uint32_t, const uint8_t* = nullptr,
              bool = false, bool = false,
              const mesh::companion::BluetoothPeerIdentity* = nullptr);
@@ -208,6 +252,7 @@ int main() {
     fail_softdevice = fault == 1;
     fail_service = fault >= 2 ? fault - 1 : 0;
     SerialBLEInterface port;
+    port.setPreferredInterval(fault == 0 ? 0 : 800); // Auto or 1000 ms
     const int starts = Bluefruit.starts;
     // UART is the required Companion transport.  The mOTA and Nordic DFU
     // services are extensions: registration failure must leave UART BLE
@@ -220,6 +265,69 @@ int main() {
     assert(sleep_state.snapshot(snapshot));
     assert(snapshot.generation == before_start);
     assert(port.begin("MC-", "T096", 123456) == expected);
+    if (fault != 1) {
+      assert(preferred_params.min_conn_interval == 12);
+      assert(preferred_params.max_conn_interval == 24);
+      assert(preferred_params.slave_latency == 4);
+      assert(preferred_params.conn_sup_timeout == 200);
+    }
+    if (expected) {
+      connection_updates = 0;
+      port.setPreferredInterval(800);
+      port._conn_handle = 0;
+      clock_ms = 5000;
+      port.servicePreferredInterval(false, true); // No app data yet.
+      port._companionDataSeen = true;
+      clock_ms += 5000;
+      port.servicePreferredInterval(true, true); // Contact stream, even with empty BLE queues.
+      clock_ms += 5000;
+      port.io_pending = true;
+      port.servicePreferredInterval(false, true);
+      clock_ms += 5000;
+      port.io_pending = false;
+      port._interval_tx_completed = true;
+      port.servicePreferredInterval(false, true);
+      clock_ms += 2999;
+      port.servicePreferredInterval(false, true);
+      assert(connection_updates == 0);
+      ++clock_ms;
+      connection_update_result = NRF_ERROR_BUSY;
+      port.servicePreferredInterval(false, true);
+      connection_update_result = NRF_SUCCESS;
+      port.servicePreferredInterval(false, true);
+      assert(connection_updates == 1);
+      clock_ms += 250;
+      port.servicePreferredInterval(false, true);
+      assert(connection_updates == 2);
+      assert(requested_params.max_conn_interval == 800);
+      assert(requested_params.conn_sup_timeout == 1200);
+      port.servicePreferredInterval(true, true);
+      assert(connection_updates == 3);
+      assert(requested_params.max_conn_interval == 24);
+      clock_ms += 3000;
+      port.servicePreferredInterval(false, true);
+      assert(connection_updates == 4);
+      assert(requested_params.max_conn_interval == 800);
+      port.servicePreferredInterval(false, false);
+      assert(connection_updates == 5);
+      assert(requested_params.max_conn_interval == 24);
+      port.setPreferredInterval(2400); // 3000 ms
+      ++port.recv_queue.generation;
+      port.servicePreferredInterval(false, true);
+      clock_ms += 3000;
+      port.servicePreferredInterval(false, true);
+      assert(connection_updates == 6);
+      assert(requested_params.max_conn_interval == 2400);
+      assert(requested_params.conn_sup_timeout == 3200);
+      char status[96];
+      port._conn_handle = 0xffff;
+      port.formatConnectionTiming(status, sizeof(status));
+      assert(strcmp(status, "Req 3000.00 ms, link down") == 0);
+      port._conn_handle = 0;
+      port.setPreferredInterval(0);
+      port.formatConnectionTiming(status, sizeof(status));
+      assert(strcmp(status, "Req auto 15-30.00 ms, live 28.75 ms L4 T2000 ms") == 0);
+    }
     // Even a failed/partial SoftDevice start invalidates the pre-start view:
     // the next sleep decision must query and publish fresh SDK state.
     assert(!sleep_state.current(before_start));
@@ -253,12 +361,23 @@ class Nrf52BleStartupTest(unittest.TestCase):
     def test_reported_startup_failures_are_not_reinitialized(self):
         serial_source = (ROOT / "src/helpers/nrf52/SerialBLEInterface.cpp").read_text()
         formatter = method(serial_source, "static bool formatDeviceName(")
-        begin = (method(serial_source, "void SerialBLEInterface::configureAdvertisingData(")
+        begin = (method(serial_source, "ble_gap_conn_params_t SerialBLEInterface::connectionParams(")
+                 + "\n" + method(serial_source, "void SerialBLEInterface::setPreferredInterval(")
+                 + "\n" + method(serial_source, "void SerialBLEInterface::servicePreferredInterval(")
+                 + "\n" + method(serial_source, "void SerialBLEInterface::formatConnectionTiming(")
+                 + "\n" + method(serial_source, "void SerialBLEInterface::configureAdvertisingData(")
                  + "\n" + method(serial_source, "bool SerialBLEInterface::begin("))
         header = (ROOT / "src/helpers/nrf52/SerialBLEInterface.h").read_text()
         # Use the real in-class startup initializers, too.
         fields = "\n".join(line for line in header.splitlines()
                            if "bool _begin_" in line
+                           or "_preferred_interval{" in line
+                           or "_interval_tx_completed{" in line
+                           or "_interval_activity_at =" in line
+                           or "_interval_request_generation =" in line
+                           or "_interval_retry_at =" in line
+                           or "_interval_requested =" in line
+                           or "_interval_retry_pending =" in line
                            or "bool _mota_available" in line
                            or "char _begin_failure" in line
                            or "char _active_name" in line)

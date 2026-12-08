@@ -3350,6 +3350,27 @@ Bluetooth must be available in the current build and boot transport mode.
 An exclusive-WiFi boot still requires `set companion.transport ble` and a
 reboot before Bluetooth can be enabled.
 
+#### Bluetooth connection interval (nRF52 Companion)
+
+RAK4631 Full uses fixed Bluetooth timing to fit its A/B OTA layout.
+
+```text
+get bluetooth.interval
+set bluetooth.interval 1000
+set bluetooth.interval auto
+```
+
+The T1000-E and other eligible screenless Companions default to 1000 ms at
+idle. Other adjustable nRF52 builds default to `auto` (15–30 ms). Enter a
+whole number from 8 to 3000 ms or use `auto`. The firmware rounds numeric
+values to the nearest 1.25 ms and saves the selection across reboots.
+
+With power saving enabled, the Companion starts fast, requests the configured
+interval after sync and three quiet seconds, and requests fast timing when
+transfers resume. The phone or computer chooses the interval.
+`get bluetooth.interval` shows the request, live interval, peripheral latency
+(`L`), and supervision timeout (`T`).
+
 #### View or change the independent Bluetooth name (Companion)
 
 **Usage:**

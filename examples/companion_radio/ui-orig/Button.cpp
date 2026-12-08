@@ -19,6 +19,9 @@ Button::Button(uint8_t pin, bool activeState, bool isAnalog, uint16_t analogThre
 }
 
 void Button::begin() {
+#if defined(T1000_E) && defined(NRF52_PLATFORM)
+    if (!_isAnalog) attachInterrupt(uint32_t(_pin), wakeOriginalButtonPoller, CHANGE);
+#endif
     _currentState = readButton();
     _lastState = _currentState;
 }

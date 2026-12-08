@@ -23,8 +23,9 @@ class Nrf52ProfileIdleTests(unittest.TestCase):
             "void NRF52Board::prepareSleepCycle()",
             "bool NRF52Board::canIdleRadioProfile()",
             "void NRF52Board::prepareProfileIdleCycle()",
+            "static bool waitForSoftDeviceEvent(bool diagnostics)",
             "void NRF52Board::sleep(uint32_t secs)",
-            "void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms)",
+            "void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms,",
         ))
         wrapper = (ROOT / "src/helpers/radiolib/RadioLibWrappers.h").read_text()
         eligibility = body(wrapper, "bool canIdleBetweenReceivePolls() const")
@@ -64,6 +65,8 @@ static int scheduler_state = taskSCHEDULER_RUNNING;
 static bool event = false, softdevice = false, work_pending = false;
 static bool inject_during_prepare = false;
 static uint32_t radio_arrival_us = 0, usb_arrival_us = 0;
+static uint32_t ble_arrival_us = 0;
+static bool radio_after_ble_check = false;
 static unsigned app_irq = 1, acknowledged_irq = 0;
 static unsigned state_queries = 0, sdk_calls = 0, sleeps = 0, delays = 0;
 static uint32_t __get_IPSR() { return ipsr; }
@@ -96,6 +99,7 @@ static uint32_t sd_app_evt_wait() {
   if (!history && !irq_pending[FPU_IRQn] && !irq_pending[CRYPTOCELL_IRQn]) {
     assert(!work_pending); ++sleeps; clock_us += 500;
     ++app_irq;
+    if (radio_arrival_us != 0 && clock_us >= radio_arrival_us) applicationIrq();
   }
   return NRF_SUCCESS;
 }
@@ -119,7 +123,7 @@ struct NRF52Board {
   static bool canIdleRadioProfile();
   void prepareProfileIdleCycle();
   void sleep(uint32_t secs);
-  void sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms);
+  void sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms, bool (*needs_service)() = nullptr);
 };
 @METHODS@
 struct IdleRadio {
@@ -263,6 +267,25 @@ static void repeaterDue(bool radio) {
   board.sleepThroughIdleTicks(millis() - (radio ? 0 : 2), 2);
   assert(sleeps == 0 && work_pending == radio);
 }
+
+static void companionIdle(const char* wake) {
+  ready(); softdevice = true;
+  NRF52Board board;
+  const uint32_t start = millis();
+  if (!std::strcmp(wake, "ble")) ble_arrival_us = clock_us + 1500;
+  if (!std::strcmp(wake, "radio")) radio_arrival_us = clock_us + 1500;
+  if (!std::strcmp(wake, "usb")) usb_arrival_us = clock_us + 1500;
+  radio_after_ble_check = !std::strcmp(wake, "late-radio");
+  board.prepareSleepCycle();
+  board.sleepThroughIdleTicks(start, 4, []() {
+    if (radio_after_ble_check && sleeps == 1) applicationIrq();
+    return ble_arrival_us && clock_us >= ble_arrival_us;
+  });
+  const unsigned expected = TEST_TICK_RATE != 1024 || radio_after_ble_check ? 1U
+      : !std::strcmp(wake, "deadline") ? 8U : 3U;
+  assert(sleeps == expected && delays == 0);
+  if (radio_after_ble_check) assert(work_pending);
+}
 int main(int argc, char** argv) {
   assert(argc == 2);
   if (!std::strcmp(argv[1], "raw")) normal(false);
@@ -281,6 +304,7 @@ int main(int argc, char** argv) {
   else if (!std::strcmp(argv[1], "repeater-usb")) repeaterWake(false);
   else if (!std::strcmp(argv[1], "repeater-pending")) repeaterDue(true);
   else if (!std::strcmp(argv[1], "repeater-deadline")) repeaterDue(false);
+  else if (!std::strncmp(argv[1], "companion-", 10)) companionIdle(argv[1] + 10);
   else if (!std::strcmp(argv[1], "receive-mode")) receiverIdleEligibility();
   else assert(false);
 }
@@ -343,6 +367,12 @@ int main(int argc, char** argv) {
 
     def test_repeater_idle_allows_continuous_and_native_rxps_but_not_cad_or_pulse(self):
         self.run_case("receive-mode")
+
+    def test_ble_idle_returns_for_frames_radio_usb_and_the_poll_deadline(self):
+        for wake in ("ble", "radio", "usb", "deadline", "late-radio"):
+            with self.subTest(wake=wake):
+                self.run_case("companion-" + wake)
+        self.run_case("companion-deadline", tick_rate=1000)
 
 
 if __name__ == "__main__":

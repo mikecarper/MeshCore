@@ -63,6 +63,16 @@ class SerialBLEInterface : public BaseSerialInterface {
   bool _isEnabled;
   bool _begin_attempted = false;
   bool _begin_ready = false;
+#ifndef MESH_NRF52_FIXED_BLE_INTERVAL
+  std::atomic<uint16_t> _preferred_interval{0}; // 1.25 ms units, zero selects Auto
+  std::atomic<bool> _interval_tx_completed{false};
+  uint32_t _interval_activity_at = 0;
+  uint32_t _interval_request_generation = 0;
+  uint32_t _interval_retry_at = 0;
+  uint16_t _interval_requested = 0;
+  bool _interval_retry_pending = false;
+#endif
+  static ble_gap_conn_params_t connectionParams(uint16_t interval = 0);
   char _begin_failure[96] = {};
   char _active_name[48] = {};
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
@@ -186,6 +196,11 @@ public:
   // Apply the passkey for future pairings without restarting Bluetooth or
   // changing existing bonds. False leaves the previous passkey in use.
   bool setPin(uint32_t pin_code);
+#ifndef MESH_NRF52_FIXED_BLE_INTERVAL
+  void setPreferredInterval(uint16_t interval);
+  void formatConnectionTiming(char* reply, size_t capacity) const;
+  void servicePreferredInterval(bool transfer_pending, bool power_saving);
+#endif
   // Refresh the GAP and scan-response name after a saved node/Bluetooth name
   // changes. A connected phone is left alone; the next idle pass applies it.
   bool refreshName(const char* prefix, const char* name);

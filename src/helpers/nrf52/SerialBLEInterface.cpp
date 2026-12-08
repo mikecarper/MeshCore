@@ -37,6 +37,77 @@ __attribute__((used, externally_visible)) MeshBleTraceBuffer mesh_ble_trace;
 
 static SerialBLEInterface* instance = nullptr;
 
+ble_gap_conn_params_t SerialBLEInterface::connectionParams(uint16_t interval) {
+  // With latency 4, supervision must exceed ten connection intervals.
+  // Allow twelve intervals where possible, within the 32-second BLE limit.
+  const unsigned timeout = (3u * interval + 1u) / 2u;
+  return {
+      interval ? interval : uint16_t(BLE_MIN_CONN_INTERVAL),
+      interval ? interval : uint16_t(BLE_MAX_CONN_INTERVAL),
+      BLE_SLAVE_LATENCY,
+      uint16_t(timeout < BLE_CONN_SUP_TIMEOUT ? BLE_CONN_SUP_TIMEOUT
+                                             : timeout > 3200 ? 3200 : timeout),
+  };
+}
+
+#ifndef MESH_NRF52_FIXED_BLE_INTERVAL
+void SerialBLEInterface::setPreferredInterval(uint16_t interval) {
+  _preferred_interval.store(interval, std::memory_order_relaxed);
+}
+
+void SerialBLEInterface::servicePreferredInterval(bool transfer_pending, bool power_saving) {
+  const uint16_t handle = _conn_handle;
+  uint32_t generation;
+  if (!recv_queue.snapshot(handle, generation)) return;
+  const uint32_t now = millis();
+  if (_interval_request_generation != generation) {
+    _interval_request_generation = generation;
+    _interval_requested = 0;  // A new connection starts with the normal interval.
+    _interval_activity_at = now;
+    _interval_retry_pending = false;
+  }
+  const bool notifications_completed =
+      _interval_tx_completed.exchange(false, std::memory_order_relaxed);
+  const bool busy = transfer_pending || hasPendingIO()
+#if COMPANION_FEATURE_BLE_MOTA_SOURCE
+      || _mota_stream.isActive()
+#endif
+      || !_companionDataSeen.load(std::memory_order_acquire);
+  if (busy || notifications_completed) {
+    _interval_activity_at = now;
+  }
+  // Allow the app to process one reply and enqueue the next before slowing.
+  const uint16_t interval = power_saving && !busy && now - _interval_activity_at >= 3000
+      ? _preferred_interval.load(std::memory_order_relaxed) : 0;
+  if (interval == _interval_requested || (_interval_retry_pending && now - _interval_retry_at < 250)
+      || !recv_queue.current(handle, generation)) return;
+  const auto params = connectionParams(interval);
+  _interval_retry_pending = sd_ble_gap_conn_param_update(handle, &params) == NRF_ERROR_BUSY;
+  if (_interval_retry_pending) _interval_retry_at = now;
+  else _interval_requested = interval;
+}
+
+__attribute__((noinline))
+void SerialBLEInterface::formatConnectionTiming(char* reply, size_t capacity) const {
+  const unsigned requested = _preferred_interval.load(std::memory_order_relaxed);
+  const unsigned wanted = requested ? requested : BLE_MAX_CONN_INTERVAL;
+  unsigned live = 0, latency = 0, timeout = 0;
+  // Bluefruit can delete this connection in its event task on disconnect.
+  taskENTER_CRITICAL();
+  auto* conn = Bluefruit.Connection(_conn_handle);
+  if (conn && conn->connected()) {
+    live = conn->getConnectionInterval();
+    latency = conn->getSlaveLatency();
+    timeout = conn->getSupervisionTimeout();
+  }
+  taskEXIT_CRITICAL();
+  snprintf(reply, capacity, live ? "Req %s%u.%02u ms, live %u.%02u ms L%u T%u ms"
+                                 : "Req %s%u.%02u ms, link down",
+           requested ? "" : "auto 15-", wanted * 5 / 4, wanted % 4 * 25,
+           live * 5 / 4, live % 4 * 25, latency, timeout * 10);
+}
+#endif
+
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
 void SerialBLEInterface::formatDebugState(char* reply, size_t capacity) {
   snprintf(reply, capacity,
@@ -449,18 +520,12 @@ void SerialBLEInterface::onSecured(uint16_t connection_handle) {
         instance->_companion_start_timer.start(millis());
       }
       
-      // Connection interval units: 1.25ms, supervision timeout units: 10ms
-      // Apple: "The product will not read or use the parameters in the Peripheral Preferred Connection Parameters characteristic."
-      // So we explicitly set it here to make Android & Apple match
-      ble_gap_conn_params_t conn_params;
-      conn_params.min_conn_interval = BLE_MIN_CONN_INTERVAL;
-      conn_params.max_conn_interval = BLE_MAX_CONN_INTERVAL;
-      conn_params.slave_latency = BLE_SLAVE_LATENCY;
-      conn_params.conn_sup_timeout = BLE_CONN_SUP_TIMEOUT;
-      
+      // Start at the default timing so service discovery and the Companion
+      // handshake finish before requesting a slower link.
+      const auto conn_params = connectionParams();
       uint32_t err_code = sd_ble_gap_conn_param_update(connection_handle, &conn_params);
       meshBleTrace(0xf011, connection_handle, err_code,
-                   BLE_SLAVE_LATENCY | (BLE_CONN_SUP_TIMEOUT << 16));
+                   conn_params.slave_latency | (uint32_t(conn_params.conn_sup_timeout) << 16));
       if (err_code == NRF_SUCCESS) {
         BLE_DEBUG_PRINTLN("Connection parameter update requested: %u-%ums interval, latency=%u, %ums timeout",
                          conn_params.min_conn_interval * 5 / 4,  // convert to ms (1.25ms units)
@@ -570,6 +635,13 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
   meshBleTrace(evt->header.evt_id, evt->evt.common_evt.conn_handle);
 #endif
   if (!instance) return;
+
+#if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  if (evt->header.evt_id == BLE_GATTS_EVT_HVN_TX_COMPLETE
+      && evt->evt.common_evt.conn_handle == instance->_conn_handle) {
+    instance->_interval_tx_completed.store(true, std::memory_order_relaxed);
+  }
+#endif
 
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
   if (evt->header.evt_id == BLE_GAP_EVT_CONNECTED
@@ -914,13 +986,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
     return false;
   }
 
-  // Connection interval units: 1.25ms, supervision timeout units: 10ms
-  ble_gap_conn_params_t ppcp_params;
-  ppcp_params.min_conn_interval = BLE_MIN_CONN_INTERVAL;
-  ppcp_params.max_conn_interval = BLE_MAX_CONN_INTERVAL;
-  ppcp_params.slave_latency = BLE_SLAVE_LATENCY;
-  ppcp_params.conn_sup_timeout = BLE_CONN_SUP_TIMEOUT;
-  
+  const auto ppcp_params = connectionParams();
   uint32_t err_code = sd_ble_gap_ppcp_set(&ppcp_params);
   meshBleTrace(0xf010, 0xffff, err_code);
   if (err_code == NRF_SUCCESS) {
@@ -1581,6 +1647,9 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
   if (hasRequiredReplyCapacity()) {
     const size_t len = recv_queue.pop(dest);
     if (len) {
+#if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+      _interval_activity_at = check_now;
+#endif
       BLE_DEBUG_PRINTLN("readBytes: sz=%u, hdr=%u", (unsigned)len, (unsigned)dest[0]);
     }
     return len;

@@ -28,6 +28,9 @@
 #include <Mesh.h>
 #include <helpers/BluetoothMac.h>
 #include <helpers/BluetoothTxPower.h>
+#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+#include <helpers/CheckedSettingsFile.h>
+#endif
 #if defined(ESP32_PLATFORM)
 #include <helpers/esp32/ManualWiFiSetupPolicy.h>
 #endif
@@ -2983,6 +2986,59 @@ static bool saveCompanionWiFiPreference(bool enabled) {
 
 #if defined(BLE_PIN_CODE)
   static bool companion_bluetooth_initialized = false;
+#if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  static constexpr char companion_ble_interval_path[] = "/ble_interval_v1";
+  static FILESYSTEM* companion_ble_interval_fs = nullptr;
+
+  static void loadCompanionBluetoothInterval(FILESYSTEM* fs, uint16_t default_ms) {
+    companion_ble_interval_fs = fs;
+    uint16_t units = 0;
+    const bool saved = mesh::storage::readFixedSettingsFile(fs, companion_ble_interval_path,
+            reinterpret_cast<uint8_t*>(&units), sizeof(units))
+        && (units == 0 || (units >= 6 && units <= 2400));
+    bluetooth_interface.setPreferredInterval(saved ? units : (default_ms * 4 + 2) / 5);
+  }
+
+  __attribute__((noinline))
+  static bool handleCompanionBluetoothInterval(const char* command, char* reply,
+                                               size_t reply_size) {
+    const bool set = *command == 's';
+    constexpr char suffix[] = "et bluetooth.interval";
+    if ((!set && *command != 'g') || strncmp(command + 1, suffix, sizeof(suffix) - 1)) {
+      return false;
+    }
+    const char* tail = command + sizeof(suffix);
+    const char* value = skipBluetoothCommandSpace(tail);
+    if (*value && value == tail) return false;
+    if (!set) {
+      if (*value) return false;
+      bluetooth_interface.formatConnectionTiming(reply, reply_size);
+      return true;
+    }
+
+    uint16_t units = 0;
+    if (!bluetoothCommandWord(value, "auto")) {
+      unsigned ms = 0;
+      while (*value >= '0' && *value <= '9' && ms <= 3000) {
+        ms = ms * 10 + (*value++ - '0');
+      }
+      if (ms < 8 || ms > 3000 || *skipBluetoothCommandSpace(value)) {
+        snprintf(reply, reply_size, "Error: 8-3000 or auto");
+        return true;
+      }
+      units = (ms * 4 + 2) / 5;
+    }
+    if (mesh::storage::writeCheckedSettingsFile(companion_ble_interval_fs,
+            companion_ble_interval_path, reinterpret_cast<const uint8_t*>(&units),
+            sizeof(units)) != mesh::AtomicFileWriter::Outcome::Committed) {
+      snprintf(reply, reply_size, "Error: save failed");
+      return true;
+    }
+    bluetooth_interface.setPreferredInterval(units);
+    snprintf(reply, reply_size, "OK");
+    return true;
+  }
+#endif
   // When Bluetooth has not started yet, startCompanionBluetooth() will use
   // the active PIN from MyMesh. An initialized stack can update it in place.
   bool companionApplyBluetoothPin(uint32_t pin) {
@@ -3123,21 +3179,14 @@ static bool saveCompanionWiFiPreference(bool enabled) {
     if (!prepareCompanionBluetoothIdentity(prefs)) {
       companion_bluetooth_start_failure =
           "Bluetooth identity preparation could not save";
-      mesh::usbLoggingPort().println(
-          "Companion: Bluetooth identity preparation failed; retrying");
+      mesh::usbLoggingPort().println(companion_bluetooth_start_failure);
       scheduleCompanionBluetoothRetry();
       return;
     }
     if (!interface_manager.addInterface(InterfaceType::Bluetooth,
                                         &bluetooth_interface)) {
       companion_bluetooth_start_failure = "no free Companion interface slot";
-      mesh::usbLoggingPort().println(
-#if defined(RAK_4631)
-          "Bluetooth: no slot; retrying"
-#else
-          "Companion: no interface slot available for Bluetooth; retrying"
-#endif
-      );
+      mesh::usbLoggingPort().println(companion_bluetooth_start_failure);
       scheduleCompanionBluetoothRetry();
       return;
     }
@@ -3182,13 +3231,7 @@ static bool saveCompanionWiFiPreference(bool enabled) {
       // A partly initialized Bluefruit stack cannot be started again safely.
       // Leave the interface unregistered so the UI cannot advertise a PIN
       // for it, and avoid consuming more heap every five seconds.
-      mesh::usbLoggingPort().println(
-#if defined(RAK_4631)
-          "Bluetooth init failed; reboot"
-#else
-          "Companion: Bluetooth initialization failed; reboot required"
-#endif
-      );
+      mesh::usbLoggingPort().println("Bluetooth init failed. Reboot.");
 #else
       mesh::usbLoggingPort().println(
           "Companion: Bluetooth initialization failed; retrying in 5 seconds");
@@ -3438,7 +3481,10 @@ static void serviceCompanionBluetoothControl() {
 bool handleCompanionBluetoothCommand(const char* command, char* reply,
                                      size_t reply_size,
                                      CompanionBluetoothCommandSource source) {
-  if (!reply || reply_size == 0) return false;
+  if (!command || !reply || reply_size == 0) return false;
+#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  if (handleCompanionBluetoothInterval(command, reply, reply_size)) return true;
+#endif
   const auto action = parseCompanionBluetoothCommand(command);
   if (action == CompanionBluetoothCommand::None) return false;
   if (action == CompanionBluetoothCommand::Invalid) {
@@ -3961,7 +4007,6 @@ void setup() {
 
 #if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   mesh::leds::beginSettings(board, regulator_prefs_fs);
-  mesh::power::beginIdlePollSettings(regulator_prefs_fs, mesh::power::companionIdlePollMs);
 #endif
   if (!mesh::power::beginRegulatorSettings(board, radio_driver, regulator_prefs_fs)) {
     MESH_DEBUG_PRINTLN("Regulator selection could not be applied");
@@ -4035,6 +4080,31 @@ void setup() {
     display.drawTextCentered(display.width() / 2, 28, "Loading...");
     display.endFrame();
   }
+#endif
+
+#if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+  // Select the idle profile after probing the display. Saved settings take
+  // precedence over the board default.
+#if defined(T1000_E)
+  constexpr bool long_idle_defaults = true;
+#elif CARDPUTER_ADV_UI || defined(PIN_USER_BTN_ANA) \
+    || (defined(PIN_USER_BTN) && !defined(HELTEC_V4_DISPLAY_UNIFIED) && !defined(HELTEC_V4_R8))
+  constexpr bool long_idle_defaults = false;
+#elif defined(DISPLAY_CLASS)
+  const bool long_idle_defaults = disp == nullptr;
+#else
+  constexpr bool long_idle_defaults = true;
+#endif
+  mesh::power::beginIdlePollSettings(regulator_prefs_fs, long_idle_defaults
+      ? mesh::power::headlessCompanionIdlePollMs : mesh::power::companionIdlePollMs);
+#if defined(BLE_PIN_CODE)
+#if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  loadCompanionBluetoothInterval(regulator_prefs_fs,
+      long_idle_defaults ? mesh::power::headlessCompanionBleIntervalMs : 0);
+#elif defined(ESP32_PLATFORM)
+  bluetooth_interface.setLongIdleTiming(long_idle_defaults);
+#endif
+#endif
 #endif
 
   int radioinit_attempts = 0;
@@ -4617,6 +4687,27 @@ void setup() {
 #endif
 }
 
+#if defined(PIN_USER_BTN) && (defined(T1000_E) || defined(HELTEC_V4_DISPLAY_UNIFIED) || defined(HELTEC_V4_R8))
+#define COMPANION_BUTTON_AWAKE_WINDOW 1
+static bool companionButtonPressed() {
+  return !mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
+      && digitalRead(PIN_USER_BTN) == USER_BTN_PRESSED;
+}
+
+static bool companionButtonKeepsCpuAwake() {
+  static bool awake = false;
+  static uint32_t last_pressed_at = 0;
+  const uint32_t now = millis();
+  if (companionButtonPressed()) {
+    last_pressed_at = now;
+    awake = true;
+  } else if (awake && now - last_pressed_at >= 10000) {
+    awake = false;
+  }
+  return awake;
+}
+#endif
+
 static void serviceUsbLoggingOnlySession() {
 #if MESH_ESP32_USB_CONSOLE_COOPERATIVE && !defined(ENABLE_USB_INTERFACE)
   // BLE/WiFi-only Companions still own native USB diagnostics. Mark setup
@@ -4806,6 +4897,10 @@ void loop() {
   // remaining CDC FIFO capacity now; later loops retain any unwritten suffix.
   mesh::serviceUsbTerminalPort();
 #endif
+#if defined(ESP32_PLATFORM) && defined(BLE_PIN_CODE)
+  bluetooth_interface.setTimingTransferPending(the_mesh.hasActiveSerialTransfer()
+      || board.isOTAUpdateRunning());
+#endif
   interface_manager.loop();
 #if defined(ESP32_PLATFORM) && defined(ENABLE_WIFI_INTERFACE) && defined(ENABLE_ESP_MDNS)
   companion_mdns.loop(wifi_interface.isEnabled() && WiFi.status() == WL_CONNECTED,
@@ -4814,6 +4909,10 @@ void loop() {
 #endif
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
   ble_mota_source_control.loop();
+#endif
+#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  bluetooth_interface.servicePreferredInterval(the_mesh.hasActiveSerialTransfer()
+      || board.isOTAUpdateRunning(), the_mesh.getNodePrefs()->powersaving_enabled);
 #endif
   const bool morse_timing = mesh::morseTimingActive(&radio_driver);
 #if defined(USE_LR2021)
@@ -4904,6 +5003,9 @@ void loop() {
   // actually vetoed sleep, without polling otherwise skipped peripherals.
   mesh::powerdiag::Mask sleep_reason = [&]() -> mesh::powerdiag::Mask {
     if (!the_mesh.getNodePrefs()->powersaving_enabled) return mask(Reason::PolicyOff);
+#if COMPANION_BUTTON_AWAKE_WINDOW
+    if (companionButtonKeepsCpuAwake()) return mask(Reason::Button);
+#endif
 #if defined(ESP32_PLATFORM)
     if (!mesh::esp32::manualCpuSleepEnabled()) return mask(Reason::PolicyOff);
 #endif
@@ -4974,13 +5076,26 @@ void loop() {
       // An edge wakes the poller, but debounce, multi-click and lamp expiry
       // also need a timer when neither the radio nor the button generates IRQs.
       if (ui_task.needsBacklightPoll() && !the_mesh.isDualRadioActive()) delay(1);
-      else
+      else {
+#endif
+      bool (*needs_service)() = nullptr;
+#if defined(BLE_PIN_CODE)
+      if (!noise_floor_wait && bluetooth_interface.isConnected()) {
+        needs_service = []() {
+#if COMPANION_BUTTON_AWAKE_WINDOW
+          if (companionButtonPressed()) return true;
+#endif
+          return !bluetooth_interface.isConnected() || interface_manager.hasPendingIO()
+              || mesh::wireless::control().pending();
+        };
+      }
 #endif
       mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
-          idle_slice_ms, noise_floor_wait, !the_mesh.isDualRadioActive());
+          idle_slice_ms, noise_floor_wait, !the_mesh.isDualRadioActive(), needs_service);
+#if UI_HAS_EINK_BACKLIGHT_BUTTON
+      }
+#endif
 #elif defined(ESP32_PLATFORM)
-      // A transport whose wait can only end on the RTOS timer must poll often.
-      const uint32_t transport_slice_ms = min(idle_slice_ms, uint32_t(mesh::power::companionIdlePollMs));
 #if defined(ENABLE_USB_INTERFACE) \
       && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
       && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX)
@@ -5003,9 +5118,9 @@ void loop() {
       }
       if (sleep_failed && !the_mesh.isDualRadioActive()) {
 #if MESH_HWCDC_AUTO_SLEEP
-        idleCompanionWithUsbGuard(transport_slice_ms);
+        idleCompanionWithUsbGuard(idle_slice_ms);
 #else
-        vTaskDelay(pdMS_TO_TICKS(transport_slice_ms));
+        vTaskDelay(pdMS_TO_TICKS(idle_slice_ms));
 #endif
       }
 #else
@@ -5019,9 +5134,9 @@ void loop() {
       } else {
         // The SDK coordinates modem sleep while a wireless driver is active.
 #if MESH_HWCDC_AUTO_SLEEP
-        idleCompanionWithUsbGuard(transport_slice_ms);
+        idleCompanionWithUsbGuard(idle_slice_ms);
 #else
-        vTaskDelay(pdMS_TO_TICKS(transport_slice_ms));
+        vTaskDelay(pdMS_TO_TICKS(idle_slice_ms));
 #endif
       }
 #endif

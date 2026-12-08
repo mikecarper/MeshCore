@@ -753,6 +753,17 @@ bool NRF52Board::isUsbHostConnected() {
 #endif
 }
 
+__attribute__((noinline))
+static bool waitForSoftDeviceEvent(bool diagnostics) {
+  if (diagnostics) mesh::powerdiag::sleepBegin(micros());
+  const uint32_t error = sd_app_evt_wait();
+  if (diagnostics) {
+    mesh::powerdiag::sleepEnd(micros());
+    if (error != NRF_SUCCESS) mesh::powerdiag::boardError(static_cast<int32_t>(error), millis());
+  }
+  return error == NRF_SUCCESS;
+}
+
 void NRF52Board::sleep(uint32_t secs) {
   (void)secs;
   const bool diagnostics = mesh::powerdiag::enabled();
@@ -787,12 +798,7 @@ void NRF52Board::sleep(uint32_t secs) {
     // A single call is required here. If an interrupt arrived since the last
     // wait, SoftDevice returns immediately so the main loop can service the
     // flag or BLE queue before sleeping again.
-    if (diagnostics) mesh::powerdiag::sleepBegin(micros());
-    const uint32_t error = sd_app_evt_wait();
-    if (diagnostics) {
-      mesh::powerdiag::sleepEnd(micros());
-      if (error != NRF_SUCCESS) mesh::powerdiag::boardError(static_cast<int32_t>(error), millis());
-    }
+    waitForSoftDeviceEvent(diagnostics);
   } else {
     // SoftDevice is disabled. Match the Adafruit core's race-preserving
     // waitForEvent() sequence: the first WFE sleeps or consumes an already-
@@ -807,21 +813,28 @@ void NRF52Board::sleep(uint32_t secs) {
   }
 }
 
-void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms) {
+void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms,
+                                     bool (*needs_service)()) {
   auto& state = mesh_nrf52::sleepCycleState();
   mesh_nrf52::SleepCycleSnapshot cycle;
   const bool can_wait_again = canIdleRadioProfile() && !isRadioTestActive()
-      && state.snapshot(cycle) && !cycle.softdevice_enabled;
+      && state.snapshot(cycle) && cycle.softdevice_enabled == (needs_service != nullptr);
   if (millis() - started_at >= budget_ms || radio_driver.hasPendingRadioInterrupt()) return;
+  if (needs_service && (isUsbHostConnected() || needs_service())) return;
   sleep(0);
   if (!can_wait_again) return;
 
-  // The periodic RTC tick can wake the core without giving the repeater any
-  // work. Keep its radio IRQ latched and recheck it before each extra wait.
-  // Do not clear the event register between the work check and WFE.
+  // An RTC tick can wake the core without giving the application work.
+  // Recheck the radio IRQ, USB, and any BLE work before each extra wait.
+  // Leave the raw event register intact between this check and WFE.
+  const bool diagnostics = mesh::powerdiag::enabled();
   while (millis() - started_at < budget_ms && state.current(cycle.generation)
       && !radio_driver.hasPendingRadioInterrupt() && !isUsbHostConnected()) {
-    __WFE();
+    if (needs_service) {
+      if (needs_service() || !waitForSoftDeviceEvent(diagnostics)) return;
+    } else {
+      __WFE();
+    }
   }
 }
 

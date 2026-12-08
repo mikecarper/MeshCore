@@ -84,6 +84,27 @@ ESP32 Companions with hardware USB Serial/JTAG and a tickless power-management
 build can use automatic light sleep during short idle periods on battery. A USB
 host or its reconnect grace period holds the device awake.
 
+### 1-second Bluetooth interval
+
+The T1000-E and eligible screenless Companions default to a 64 ms CPU idle
+poll and a 1-second BLE interval after sync. Screenless Heltec V4 Companions
+also use these defaults. Saved CPU poll settings take precedence. On supported
+nRF52 BLE Companions, adjust both with these commands.
+
+```text
+set powersaving.poll.ms 64
+set bluetooth.interval 1000
+```
+
+Power saving requests the slower interval after sync, pending transfers, and
+three quiet seconds. Active transfers request fast timing again. The phone
+chooses the actual interval shown by `get bluetooth.interval`. Use
+`set bluetooth.interval auto` for normal 15–30 ms timing.
+[Supported builds and timing details](cli_commands.md#bluetooth-connection-interval-nrf52-companion)
+
+The T1000-E and Heltec V4 stay out of Companion idle sleep for ten seconds
+after the user button is released.
+
 ## Wi-Fi
 
 Wi-Fi builds expose `get wifi.status`, `get wifi.ip`, and

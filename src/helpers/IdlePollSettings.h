@@ -8,6 +8,8 @@ namespace mesh { namespace power {
 
 constexpr uint16_t infrastructureIdlePollMs = 64;
 constexpr uint16_t companionIdlePollMs = 8;
+constexpr uint16_t headlessCompanionIdlePollMs = 64;
+constexpr uint16_t headlessCompanionBleIntervalMs = 1000;
 constexpr uint16_t maximumIdlePollMs = 4096;
 
 void beginIdlePollSettings(FILESYSTEM* fs, uint16_t default_ms);

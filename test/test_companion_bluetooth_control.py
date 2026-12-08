@@ -29,6 +29,11 @@ bool companion_bluetooth_force_off=false;
 struct Transport : BaseSerialInterface {
  bool enabled=false,connected=false,busy=false,frame=false,enable_fails=false;
  unsigned disabled=0,enables=0;
+ uint16_t preferred_interval=0;
+ void setPreferredInterval(uint16_t units){preferred_interval=units;}
+ void formatConnectionTiming(char* reply,size_t size) const {
+   snprintf(reply,size,"%u",unsigned(preferred_interval));
+ }
  void enable() override {++enables;enabled=!enable_fails;}
  void disable() override {enabled=false;connected=false;++disabled;}
  bool isEnabled() const override{return enabled;}
@@ -62,6 +67,27 @@ namespace mesh {
 struct Logger {void println(const char*){++logs;}} logger;
 Logger& usbLoggingPort(){return logger;}
 }
+#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)
+struct FILESYSTEM { uint16_t interval=0; bool can_save=true; };
+namespace mesh {
+struct AtomicFileWriter { enum class Outcome { Committed, Failed }; };
+namespace storage {
+bool readFixedSettingsFile(FILESYSTEM* fs, const char*, uint8_t* data, size_t length) {
+ if (!fs) return false;
+ assert(length==sizeof(fs->interval));
+ memcpy(data,&fs->interval,length);
+ return true;
+}
+AtomicFileWriter::Outcome writeCheckedSettingsFile(
+    FILESYSTEM* fs, const char*, const uint8_t* data, size_t length) {
+ if (!fs || !fs->can_save) return AtomicFileWriter::Outcome::Failed;
+ assert(length==sizeof(fs->interval));
+ memcpy(&fs->interval,data,length);
+ return AtomicFileWriter::Outcome::Committed;
+}
+}
+}
+#endif
 @METHODS@
 char reply[160];
 bool command(const char* text,CompanionBluetoothCommandSource source=CompanionBluetoothCommandSource::Framed){
@@ -88,6 +114,33 @@ int main(){
  }
  assert(!command("get bluetooth.mac"));
  assert(!command("set ble.stealth on"));
+#if defined(NRF52_PLATFORM)
+ FILESYSTEM settings;
+ loadCompanionBluetoothInterval(nullptr,1000);
+ assert(bluetooth_interface.preferred_interval==800);
+ loadCompanionBluetoothInterval(&settings,1000);
+ assert(bluetooth_interface.preferred_interval==0); // Explicit Auto overrides the default.
+ assert(!command("get bluetooth.interval.extra"));
+ assert(command("set bluetooth.interval 1000")&&strcmp(reply,"OK")==0);
+ assert(settings.interval==800 && bluetooth_interface.preferred_interval==800);
+ bluetooth_interface.preferred_interval=0;
+ loadCompanionBluetoothInterval(&settings,0);
+ assert(command("get bluetooth.interval")&&strcmp(reply,"800")==0);
+ for (const char* input : {"", "-1", "7", "3001", "1000 extra", "9999999999"}) {
+   char text[64];
+   snprintf(text,sizeof(text),"set bluetooth.interval %s",input);
+   assert(command(text)&&strstr(reply,"Error:"));
+   assert(settings.interval==800 && bluetooth_interface.preferred_interval==800);
+ }
+ settings.can_save=false;
+ assert(command("set bluetooth.interval auto")&&strstr(reply,"Error:"));
+ assert(settings.interval==800 && bluetooth_interface.preferred_interval==800);
+ settings.can_save=true;
+ assert(command("set bluetooth.interval auto")&&strcmp(reply,"OK")==0);
+ assert(settings.interval==0 && bluetooth_interface.preferred_interval==0);
+#else
+ assert(!command("get bluetooth.interval"));
+#endif
  assert(command("set bluetooth off")&&strstr(reply,"no other active"));
  assert(usb_power&&bluetooth_interface.enabled&&!companion_bluetooth_off_at);
  assert(the_mesh.saves==0&&the_mesh.durable_bluetooth_preference);
@@ -315,7 +368,10 @@ int main() {
             'static bool hasCompanionNonBluetoothClient(',
             'static void disableCompanionBluetoothForCli(',
             'static void serviceCompanionBluetoothControl('))
-        methods = '#if defined(BLE_PIN_CODE)\n' + guards + '\n#endif\n' + method(
+        start = MAIN.index('  static constexpr char companion_ble_interval_path')
+        end = MAIN.index('\n#endif', start)
+        interval = '#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)\n' + MAIN[start:end] + '\n#endif\n'
+        methods = interval + '#if defined(BLE_PIN_CODE)\n' + guards + '\n#endif\n' + method(
             MAIN, 'bool handleCompanionBluetoothCommand(')
         configurations = {
             'no_ble': [],

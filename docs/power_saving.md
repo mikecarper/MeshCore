@@ -160,9 +160,11 @@ get powersaving
 get radio.rxps.status
 ```
 
-The 8 ms default idle poll cap keeps polling-based UI and app work responsive.
-On supported ESP32 BLE builds, power saving also requests a longer connection
-interval after the app goes quiet. Keep Bluetooth on for a BLE-connected phone.
+Most interactive Companions default to an 8 ms idle poll. Eligible screenless
+Companions and the T1000-E use a 64 ms idle poll and request a
+[1-second Bluetooth interval after sync](companion_cli.md#1-second-bluetooth-interval).
+The CPU services pending work sooner than the configured poll when an event
+wakes it. Keep Bluetooth on for a BLE-connected phone.
 [Companion power saving](companion_cli.md#power-saving)
 
 | Change | What to check |

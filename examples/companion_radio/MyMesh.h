@@ -275,6 +275,10 @@ public:
   void cancelSerialResponseStream(BaseSerialInterface* route = NULL);
   void cancelSerialOperationsForRoute(BaseSerialInterface* route);
   bool hasFiniteDelayedReplyForRoute(BaseSerialInterface* route) const;
+  bool hasActiveSerialTransfer() const {
+    return _iter_started || sign_data != nullptr || hasPendingReqs()
+        || _delayed_replies.hasBinaryTrace();
+  }
   void resetUsbHostSessionInput();
 #if COMPANION_FEATURE_BOOKS
   BaseSerialInterface* reader_usb_route = nullptr;

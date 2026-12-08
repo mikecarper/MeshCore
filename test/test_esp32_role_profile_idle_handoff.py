@@ -225,13 +225,13 @@ int main() {
 #if TEST_NATIVE_USB
   assert(board.absolute_calls==1 && board.useful_us==10000 && yields==0);
 #else
-  assert(board.absolute_calls==0 && yields==1 && last_yield_ms==8);
+  assert(board.absolute_calls==0 && yields==1 && last_yield_ms==10);
 #endif
   reset(); test_poll_ms=4096; the_mesh.dual=false; the_mesh.budget=64; idle();
 #if TEST_NATIVE_USB
   assert(board.actual_sleeps==1 && board.useful_us==64000);
 #else
-  assert(board.absolute_calls==0 && last_yield_ms==8);
+  assert(board.absolute_calls==0 && last_yield_ms==64);
 #endif
 }
 '''

@@ -1697,7 +1697,13 @@ void SerialBLEInterface::serviceConnectionTiming(uint32_t now, bool received_fra
   const bool new_link = timing_session != session;
   const uint32_t quiet_ms = now - last_app_frame_ms;
   bool fast = fast_timing;
-  if (new_link || !timing_power_save) {
+  if (long_idle_timing) {
+    if (new_link) timing_app_seen = false;
+    if (received_frame) timing_app_seen = true;
+    const bool busy = received_frame || hasPendingIO() || timing_transfer_pending;
+    if (busy) last_app_frame_ms = now;
+    fast = new_link || !timing_power_save || !timing_app_seen || busy || quiet_ms < 3000;
+  } else if (new_link || !timing_power_save) {
     fast = true;
     app_burst = 0;
   } else if (received_frame) {
@@ -1710,9 +1716,11 @@ void SerialBLEInterface::serviceConnectionTiming(uint32_t now, bool received_fra
   if (received_frame || new_link) last_app_frame_ms = now;
   if (!new_link && fast == fast_timing) return;
 
-  const uint16_t minimum = fast ? 12 : 48;  // 15 or 60 ms
-  const uint16_t maximum = minimum + 12;    // Allow a 15 ms negotiation window.
+  const bool slow_idle = !fast && long_idle_timing;
+  const uint16_t minimum = fast ? 12 : slow_idle ? 800 : 48;  // 15, 1000 or 60 ms
+  const uint16_t maximum = slow_idle ? minimum : minimum + 12;
   const uint16_t latency = fast ? 0 : 1;
+  const uint16_t timeout = slow_idle ? 600 : 400;  // 6 or 4 seconds
 #if MESH_BLE_USES_NIMBLE
   const uint16_t handle = last_conn_id;
 #else
@@ -1725,16 +1733,16 @@ void SerialBLEInterface::serviceConnectionTiming(uint32_t now, bool received_fra
   fast_timing = fast;
   app_burst = 0;
 #if defined(MESH_USE_NIMBLE_ARDUINO)
-  pServer->updateConnParams(handle, minimum, maximum, latency, 400);
+  pServer->updateConnParams(handle, minimum, maximum, latency, timeout);
 #elif MESH_BLE_USES_NIMBLE
   ble_gap_upd_params params{};
   params.itvl_min = minimum;
   params.itvl_max = maximum;
   params.latency = latency;
-  params.supervision_timeout = 400;
+  params.supervision_timeout = timeout;
   ble_gap_update_params(handle, &params);
 #else
-  pServer->updateConnParams(peer, minimum, maximum, latency, 400);
+  pServer->updateConnParams(peer, minimum, maximum, latency, timeout);
 #endif
 }
 

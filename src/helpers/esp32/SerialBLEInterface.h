@@ -91,6 +91,9 @@ class SerialBLEInterface : public BaseSerialInterface,
   uint8_t app_burst = 0;
   bool fast_timing = true;
   bool timing_power_save = false;
+  bool long_idle_timing = false;
+  bool timing_transfer_pending = false;
+  bool timing_app_seen = false;
 #if !MESH_BLE_USES_NIMBLE
   std::atomic<uint8_t> timing_address[6]{};
   std::atomic<uint32_t> timing_authenticated_session{0};
@@ -244,6 +247,8 @@ protected:
 
 public:
   void setTimingPowerSaving(bool enabled) { timing_power_save = enabled; }
+  void setLongIdleTiming(bool enabled) { long_idle_timing = enabled; }
+  void setTimingTransferPending(bool pending) { timing_transfer_pending = pending; }
 
   SerialBLEInterface() {
     pServer = NULL;
