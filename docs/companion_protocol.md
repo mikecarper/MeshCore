@@ -1183,7 +1183,9 @@ can retry once within a five-second budget. It targets the midpoint of the
 original window and gives the repeater at least one second to reply after the
 first transmission. A reply from the same repeater with the matching prefix
 cancels the retry. The retry changes the attempt byte and keeps the original
-command and timestamp for reply-cache lookup.
+command and timestamp for reply-cache lookup. The compact STM32WL USB
+Companion builds use the single-send CLI transport to fit their existing
+224 KiB application slot.
 
 ---
 

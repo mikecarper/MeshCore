@@ -159,7 +159,12 @@ int main() {
   assert(radio.wireTimestamp() > failed_timestamp);
   observer.out_path_len = 0;
   assert(radio.sendApp(&observer, 20, TXT_TYPE_CLI_DATA, 0, "4A|get tx") == MSG_SEND_SENT_DIRECT);
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
   assert(radio.retry_payload[4] == (radio.payload[4] | 1));
   radio.retry_payload[4] = radio.payload[4];
   assert(memcmp(radio.retry_payload, radio.payload, radio.payload_size) == 0);
+#else
+  const uint8_t empty_retry[MAX_PACKET_PAYLOAD] = {};
+  assert(memcmp(radio.retry_payload, empty_retry, sizeof(empty_retry)) == 0);
+#endif
 }

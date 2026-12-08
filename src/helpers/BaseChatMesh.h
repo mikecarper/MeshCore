@@ -5,6 +5,10 @@
 #include <helpers/AdvertDataHelpers.h>
 #include <helpers/TxtDataHelpers.h>
 
+#ifndef MESH_ENABLE_ZERO_HOP_CLI_RETRY
+  #define MESH_ENABLE_ZERO_HOP_CLI_RETRY 1
+#endif
+
 #define MAX_TEXT_LEN    (10*CIPHER_BLOCK_SIZE)  // must be LESS than (MAX_PACKET_PAYLOAD - 4 - CIPHER_MAC_SIZE - 1)
 
 #include "ContactInfo.h"
@@ -112,6 +116,7 @@ class BaseChatMesh : public mesh::Mesh {
   RecentDirectAck recent_direct_acks[4] = {};
   uint8_t next_direct_ack = 0;
 
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
   struct ZeroHopCliRetry {
     mesh::Packet* first = nullptr;
     mesh::Packet* retry = nullptr;
@@ -125,6 +130,7 @@ class BaseChatMesh : public mesh::Mesh {
   bool armZeroHopCliRetry(const ContactInfo& recipient, mesh::Packet* first,
                           const char* text, const uint8_t* data, size_t data_len);
   void cancelZeroHopCliRetry();
+#endif
   void rememberDirectTextAck(const mesh::Packet& packet, const ContactInfo& sender,
                              const uint8_t ack[6]);
   mesh::Packet* composeMsgPacket(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char *text, uint32_t& expected_ack);
@@ -252,9 +258,11 @@ protected:
   void getPeerSharedSecret(uint8_t* dest_secret, int peer_idx) override;
   void onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender_idx, const uint8_t* secret, uint8_t* data, size_t len) override;
   void onDuplicateDirectText(const mesh::Packet& packet) override;
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
   void onSendComplete(mesh::Packet* packet) override;
   void onSendFail(mesh::Packet* packet) override;
   bool allowPacketTransmit(const mesh::Packet* packet) const override;
+#endif
   bool onPeerPathRecv(mesh::Packet* packet, int sender_idx, const uint8_t* secret, uint8_t* path, uint8_t path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
   void onAckRecv(mesh::Packet* packet, uint32_t ack_crc) override;
 #ifdef MAX_GROUP_CHANNELS

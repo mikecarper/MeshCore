@@ -33,6 +33,7 @@ mesh::companion::ChannelArray& mesh::companion::rtcChannels() {
 
 #define CLI_REPLY_DELAY_MILLIS      600
 
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
 static constexpr int32_t ZERO_HOP_CLI_MIDPOINT_MS = 2500;
 static constexpr int32_t ZERO_HOP_CLI_MIN_REPLY_WAIT_MS = 1000;
 static constexpr uint32_t ZERO_HOP_CLI_BUDGET_MS = 5000;
@@ -128,6 +129,7 @@ bool BaseChatMesh::allowPacketTransmit(const mesh::Packet* packet) const {
   }
   return mesh::Mesh::allowPacketTransmit(packet);
 }
+#endif
 
 bool BaseChatMesh::sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis) {
   return sendFlood(pkt, delay_millis);
@@ -518,12 +520,14 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
       }
     } else if (flags == TXT_TYPE_CLI_DATA) {
       char *text = (char *)&data[5];
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
       const auto& pending = zero_hop_cli_retry;
       if (pending.retry && !pending.cancelled && len >= 8 && text[2] == '|'
           && memcmp(pending.prefix, text, sizeof(pending.prefix)) == 0
           && from.id.matches(pending.peer)) {
         cancelZeroHopCliRetry();
       }
+#endif
       onCommandDataRecv(from, packet, sender_timestamp, text);  // let UI know
       // NOTE: no ack expected for CLI_DATA replies
 
@@ -866,6 +870,7 @@ int BaseChatMesh::sendCommandData(const ContactInfo& recipient,
     est_timeout = 0;
     return MSG_SEND_FAILED;
   }
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
   if (attempt == 0
       && (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND)
       && !isAnyTempRadioActive() && recipient.type == ADV_TYPE_REPEATER
@@ -878,6 +883,7 @@ int BaseChatMesh::sendCommandData(const ContactInfo& recipient,
       est_timeout = ZERO_HOP_CLI_BUDGET_MS;
     }
   }
+#endif
   txt_send_timeout = futureMillis(est_timeout);
   return rc;
 }
@@ -1392,11 +1398,13 @@ bool ContactsIterator::hasNext(const BaseChatMesh* mesh, ContactInfo& dest) {
 void BaseChatMesh::loop() {
   Mesh::loop();
 
+#if MESH_ENABLE_ZERO_HOP_CLI_RETRY
   const auto& pending = zero_hop_cli_retry;
   if (pending.retry && !pending.cancelled
       && static_cast<int32_t>(pending.deadline - _ms->getMillis()) <= 0) {
     cancelZeroHopCliRetry();
   }
+#endif
 
   if (txt_send_timeout && millisHasNowPassed(txt_send_timeout)) {
     // failed to get an ACK

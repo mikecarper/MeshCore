@@ -25,10 +25,14 @@ class RemoteCliCommandIdentityTest(unittest.TestCase):
         wire = extract_braced(chat_mesh, "int BaseChatMesh::sendCommandData(")
         budget = re.search(r"static constexpr uint32_t ZERO_HOP_CLI_BUDGET_MS = \d+;", chat_mesh)
         self.assertIsNotNone(budget)
-        wire = budget.group(0) + "\n" + extract_braced(chat_mesh, "static bool hasCliReplyPrefix(") + "\n" + wire
+        retry_helpers = budget.group(0) + "\n" + extract_braced(chat_mesh, "static bool hasCliReplyPrefix(")
+        wire = "#if MESH_ENABLE_ZERO_HOP_CLI_RETRY\n" + retry_helpers + "\n#endif\n" + wire
         fixture = (FIXTURE.parent / "companion.cpp").read_text(encoding="ascii")
-        compile_run(self, fixture, flags=("-Wno-unused-parameter",),
-                    headers={"app_routing.inc": routing, "command_wire.inc": wire})
+        for retry_enabled in (0, 1):
+            with self.subTest(retry_enabled=retry_enabled):
+                compile_run(self, fixture,
+                            flags=("-Wno-unused-parameter", f"-DMESH_ENABLE_ZERO_HOP_CLI_RETRY={retry_enabled}"),
+                            headers={"app_routing.inc": routing, "command_wire.inc": wire})
 
     def test_wire_identity_survives_mutation_and_retries(self):
         source = SOURCE.read_text(encoding="utf-8")

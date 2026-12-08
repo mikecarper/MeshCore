@@ -352,7 +352,8 @@ class STM32CompanionProfileTest(unittest.TestCase):
                          {"CHANNEL_TEXT_DEDUP", "TELEMETRY_DECODER"})
         self.assertNotRegex(self.config[self.base]["build_flags"], r"COMPANION_FEATURE_\w+=0")
         disabled = set(re.findall(r"-D\s*(MESH_ENABLE_\w+)=0\b", flags))
-        self.assertEqual(disabled, {"MESH_ENABLE_BROWSER_RADIO_DEFAULTS"})
+        self.assertEqual(disabled, {"MESH_ENABLE_BROWSER_RADIO_DEFAULTS",
+                                    "MESH_ENABLE_ZERO_HOP_CLI_RETRY"})
         self.assertNotRegex(self.config[self.base]["build_flags"], r"MESH_ENABLE_\w+=0")
         self.assertIn("+<../examples/companion_radio/*.cpp>",
                       self.companion["build_src_filter"])
