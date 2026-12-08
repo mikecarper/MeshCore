@@ -54,6 +54,7 @@ class genericBuzzer
         static void setOverridePin(int8_t pin);
         void begin();  // set up buzzer port
         void play(const char *melody); // Generic play function
+        void playButtonTick();
         void playNotification(const char* melody);
         void stopNotification(); // background alert cancellation must not cut off control speech
         bool speakGps(bool enabled); // direction tones, then optional spoken confirmation

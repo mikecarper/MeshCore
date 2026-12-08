@@ -8,11 +8,12 @@ namespace {
 // I2C access. Idle INTTRIG/RTP mode alone does not enter this low-power state.
 constexpr uint8_t Standby = 0x40;
 constexpr uint32_t EffectPollMillis = 20;
+constexpr uint32_t ButtonTickMillis = 10;
 }
 
 void DRV2605Vibration::begin() {
   _ready = false;
-  _effect_active = _rtp_active = false;
+  _effect_active = _rtp_active = _button_tick_active = false;
   _last_trigger = 0;
 #ifdef PIN_DRV_EN
   pinMode(PIN_DRV_EN, OUTPUT);
@@ -46,11 +47,12 @@ void DRV2605Vibration::trigger(bool force) {
   drv.setWaveform(3, 0);   // end of sequence
   drv.go();
   _effect_active = true;
-  _rtp_active = false;
+  _rtp_active = _button_tick_active = false;
   _last_effect_check = now;
 }
 
 void DRV2605Vibration::loop() {
+  if (_button_tick_active && millis() - _button_tick_started_at >= ButtonTickMillis) stop();
   if (!_ready || !_effect_active) return;
   const uint32_t now = millis();
   if (now - _last_effect_check < EffectPollMillis) return;
@@ -72,7 +74,7 @@ void DRV2605Vibration::stop() {
   drv.stop();
   drv.setRealtimeValue(0);
   drv.setMode(Standby);
-  _effect_active = _rtp_active = false;
+  _effect_active = _rtp_active = _button_tick_active = false;
 }
 
 void DRV2605Vibration::pulse(bool on) {
@@ -81,10 +83,21 @@ void DRV2605Vibration::pulse(bool on) {
     stop();
     return;
   }
+  startRealtime();
+}
+
+void DRV2605Vibration::startRealtime() {
   drv.setMode(DRV2605_MODE_REALTIME);
   drv.setRealtimeValue(100);
-  _effect_active = false;
+  _effect_active = _button_tick_active = false;
   _rtp_active = true;
+}
+
+void DRV2605Vibration::buttonTick() {
+  if (!_ready || isVibrating()) return;
+  startRealtime();
+  _button_tick_started_at = millis();
+  _button_tick_active = true;
 }
 
 #endif // ifdef HAS_DRV2605

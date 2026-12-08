@@ -86,13 +86,11 @@ host or its reconnect grace period holds the device awake.
 
 ### 1-second Bluetooth interval
 
-The T1000-E and eligible screenless Companions default to a 64 ms CPU idle
-poll and a 1-second BLE interval after sync. Screenless Heltec V4 Companions
-also use these defaults. Saved CPU poll settings take precedence. On supported
-nRF52 BLE Companions, adjust both with these commands.
+The T1000-E, WisMesh Tag, MeshTracker X1, T-Echo Card, and eligible screenless
+Companions request a 1-second BLE interval after sync. On supported nRF52
+BLE Companions, adjust this with the following command.
 
 ```text
-set powersaving.poll.ms 64
 set bluetooth.interval 1000
 ```
 
@@ -102,8 +100,34 @@ chooses the actual interval shown by `get bluetooth.interval`. Use
 `set bluetooth.interval auto` for normal 15–30 ms timing.
 [Supported builds and timing details](cli_commands.md#bluetooth-connection-interval-nrf52-companion)
 
-The T1000-E and Heltec V4 stay out of Companion idle sleep for ten seconds
-after the user button is released.
+### Button and rotary wake
+
+The firmware selects the idle polling interval at startup. Saved
+`powersaving.poll.ms` settings take precedence.
+
+| Local controls | Default idle poll |
+| --- | --- |
+| Polled keyboard, button, or other control | 12 ms |
+| Controls that can wake the CPU on a GPIO interrupt | 32 ms |
+| No local controls, including screenless Heltec V4 | 64 ms |
+
+Companions with both polled and GPIO-wake controls use 12 ms.
+
+Companions keep polling for 15 seconds after the last button or rotary
+activity. A held button keeps the interval fresh until release. Screen
+timing still follows `display.timeout`.
+
+Direct digital buttons can wake the CPU on supported nRF52 and RP2040
+Companions, and on ESP32 Companions when the firmware uses GPIO light
+sleep. ThinkNode M7 analog keys, the Wio E5 mini button, and I²C controls
+without a GPIO wake interrupt are polled. Detected presses still start the
+15-second window. The Heltec CT62, XIAO ESP32-S3, and T-Impulse Plus
+profiles have no enabled user button.
+
+The T1000-E, WisMesh Tag, and T-Echo Card confirm a debounced press with a
+10 ms beep when the buzzer is idle.
+The X1 gives a 10 ms vibration. These button ticks remain enabled when
+alerts are muted.
 
 ## Wi-Fi
 

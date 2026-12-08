@@ -1,4 +1,5 @@
 #include "MomentaryButton.h"
+#include "CompanionInputWake.h"
 
 #define BUTTON_DEBOUNCE_MS      25
 
@@ -59,14 +60,34 @@ MomentaryButton::MomentaryButton(int8_t pin, int long_press_millis, int analog_t
 void MomentaryButton::begin() {
   if (_pin >= 0 && _threshold == 0) {
     pinMode(_pin, _pull ? (_reverse ? INPUT_PULLUP : INPUT_PULLDOWN) : INPUT);
-#if defined(NRF52_PLATFORM) && \
-    defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && \
-    MOMENTARY_BUTTON_WAKE_FROM_SLEEP
-    // The ISR deliberately owns no button logic; it only makes a sleeping
-    // event-driven main loop run the normal debounced polling state machine.
-    attachInterrupt((uint32_t)_pin, wakeMomentaryButtonPoller, CHANGE);
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    if (_companion_wake) {
+      attachInterrupt((uint32_t)_pin, mesh::ui::signalCompanionInputEdge, CHANGE);
+    }
+#if defined(NRF52_PLATFORM) && defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && MOMENTARY_BUTTON_WAKE_FROM_SLEEP
+    else {
+      // Infrastructure builds resume their own event-driven pollers.
+      attachInterrupt((uint32_t)_pin, wakeMomentaryButtonPoller, CHANGE);
+    }
+#endif
 #endif
   }
+}
+
+void MomentaryButton::beginForCompanion() {
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+  _companion_wake = true;
+#endif
+  begin();
+}
+
+int MomentaryButton::checkForCompanion() {
+  const bool was_pressed = isDebouncedPressed();
+  const int event = check();
+  if (!_ignore_until_release && (_debouncing || was_pressed || isDebouncedPressed())) {
+    mesh::ui::companionInputWake().noteActivity(millis());
+  }
+  return event;
 }
 
 void MomentaryButton::resume() {

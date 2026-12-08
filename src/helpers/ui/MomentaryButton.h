@@ -34,6 +34,9 @@ class MomentaryButton {
   uint32_t _candidate_since;
   bool _debouncing;
   bool _ignore_until_release = false;
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+  bool _companion_wake = false;
+#endif
 #if MOMENTARY_BUTTON_WAKE_HOLD_MS > 0
   uint32_t _last_pressed_at = 0;
   bool _wake_hold_active = false;
@@ -45,13 +48,16 @@ public:
   MomentaryButton(int8_t pin, int long_press_mills=0, bool reverse=false, bool pulldownup=false, bool multiclick=true);
   MomentaryButton(int8_t pin, int long_press_mills, int analog_threshold);
   virtual void begin();
+  void beginForCompanion();
   // Restore pin ownership without replaying a pending or currently held gesture.
   virtual void resume();
   virtual int check(bool repeat_click=false);  // returns one of BUTTON_EVENT_*
+  int checkForCompanion();
   void enableQuadrupleClick() { _quadruple_click = true; }
   void cancelClick();  // suppress next BUTTON_EVENT_CLICK (if already in DOWN state)
   uint8_t getPin() { return _pin; }
   bool isPressed() const;
+  bool isDebouncedPressed() const { return !_ignore_until_release && isPressed(prev); }
   bool isWakeHoldActive() const {
 #if MOMENTARY_BUTTON_WAKE_HOLD_MS > 0
     return _wake_hold_active

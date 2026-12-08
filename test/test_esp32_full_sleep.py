@@ -106,6 +106,7 @@ int main() {
 #include <cstdint>
 #include <helpers/UsbHostSleepPolicy.h>
 #include <helpers/PowerSavingDiagnostics.h>
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/esp32/WiFiCoordinator.h>
 #include <helpers/MorseLoopPolicy.h>
 static uint32_t now = 1000;
@@ -175,14 +176,9 @@ struct Mesh {
 struct Interfaces { bool pending = false; bool hasPendingIO() const { return pending; } } interface_manager;
 struct Bluetooth { bool pending = false; bool isPowerTransitionPending() const { return pending; } } bluetooth_interface;
 struct Sensors { bool gps_uart = false; bool gpsUsesSerialUart(uint8_t uart) const { return uart == 1 && gps_uart; } } sensors;
-struct Button { bool polling = false; bool needsPolling() const { return polling; } } user_btn;
 struct Wireless { unsigned services = 0; unsigned enabled() const { return services; } } companion_wireless;
 static bool companion_wifi_background_stopped = false;
 namespace mesh {
-namespace ui {
-bool rotary_owns_button = false;
-bool rotaryOwnsButtonPin(unsigned) { return rotary_owns_button; }
-}
 bool logging = false, watchdog = false;
 bool isUsbLoggingEnabled() { return logging; }
 bool isUsbLoggingWatchdogArmed() { return watchdog; }
@@ -227,11 +223,13 @@ int main() {
   }
   sdk_result = 99; int before = sleeps; idle(); assert(sleeps == before); sdk_result = ESP_OK;
   blocks(board.ota); blocks(board.test); blocks(the_mesh.pending);
-  blocks(interface_manager.pending); blocks(user_btn.polling); blocks(mesh::logging);
-  // A shared pin belongs to the rotary input, not the momentary-button poller.
-  mesh::ui::rotary_owns_button = user_btn.polling = true;
-  before = sleeps; idle(); assert(sleeps == before + 1);
-  mesh::ui::rotary_owns_button = user_btn.polling = false;
+  blocks(interface_manager.pending); blocks(mesh::logging);
+  mesh::ui::signalCompanionInputEdge();
+  before = sleeps; idle(); assert(sleeps == before);
+  mesh::ui::companionInputEdge() = false;
+  mesh::ui::companionInputWake().noteActivity(now);
+  now += 14999; idle(); assert(sleeps == before);
+  ++now; idle(); assert(sleeps == before + 1);
   blocks(bt_controller_active);
   blocks(bt_host_active); blocks(sensors.gps_uart); blocks(bluetooth_interface.pending);
   blocks(mesh::watchdog); blocks(mesh::wireless::controller.transition);

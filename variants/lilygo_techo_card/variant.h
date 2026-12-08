@@ -90,6 +90,7 @@
 #define PIN_BUTTON1             (42)  // P1.10
 #define BUTTON_PIN              PIN_BUTTON1 // BUTTON A
 #define PIN_USER_BTN            BUTTON_PIN
+#define USER_BTN_PRESSED        LOW
 
 #define PIN_BUTTON2             (24)
 #define BUTTON_PIN2             PIN_BUTTON2 // BUTTON C

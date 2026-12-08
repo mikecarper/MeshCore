@@ -62,10 +62,11 @@ class T096ButtonWakeProfileTest(unittest.TestCase):
             "return _debouncing || _press_active || _pending_click || isWakeHoldActive();",
             header,
         )
-        self.assertIn("defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP)", main)
-        self.assertRegex(main,
-            r"if \(!sleep_reason && !mesh::ui::rotaryOwnsButtonPin\(PIN_USER_BTN\)\s*"
-            r"&& user_btn.needsPolling\(\)\) sleep_reason = mask\(Reason::Button\);")
+        ui = UI.read_text(encoding="utf-8")
+        self.assertIn("user_btn.beginForCompanion();", ui)
+        self.assertIn("user_btn.checkForCompanion();", ui)
+        self.assertIn("companionInputWake().keepsAwake(millis())", main)
+        self.assertIn("return mesh::ui::companionInputEdge() ||", main)
         self.assertIn("const bool can_sleep = sleep_reason == 0;", main)
         self.assertIn("defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP)", repeater_main)
         self.assertIn("!user_btn.needsPolling()", repeater_main)

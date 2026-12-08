@@ -12,6 +12,9 @@
 #include <helpers/DynamicConfigSerializer.h>
 #include <helpers/CompanionTrafficPrefs.h>
 #include <helpers/CompanionTimezonePrefs.h>
+#if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+#include <helpers/IdlePollSettings.h>
+#endif
 #if defined(ESP32_PLATFORM)
 #include <helpers/esp32/CpuClockPolicy.h>
 #endif
@@ -79,7 +82,7 @@ public:
   uint8_t rx_powersaving_enabled = 0;
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   // Use existing alignment space and reserved wire bytes 37-39.
-  uint16_t idle_poll_ms = 8;
+  uint16_t idle_poll_ms = mesh::power::polledCompanionIdlePollMs;
   static constexpr uint8_t IDLE_POLL_WIRE_MARKER = 0xA5;
 #endif
   uint32_t rx_ps_rx_us = 0;

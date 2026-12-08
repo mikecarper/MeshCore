@@ -22,6 +22,11 @@ SIZE_FLAGS = (
     "-fno-reorder-blocks",
     "-fno-tree-loop-im",
 )
+RAK4631_SIZE_FLAGS = SIZE_FLAGS + (
+    "-fno-tree-pre",
+    "-fno-tree-slsr",
+    "-fno-code-hoisting",
+)
 _INSTALLED = "MESH_NRF52_OTA_PACING_SIZE_INSTALLED"
 
 
@@ -72,7 +77,8 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
         return False
     # Do not override explicit alternate code-generation choices. The base
     # recipe has no positive counterparts to these qualified negative flags.
-    if any(flag.replace("-fno-", "-f", 1) in options for flag in SIZE_FLAGS):
+    size_flags = RAK4631_SIZE_FLAGS if env_name == PROFILE else SIZE_FLAGS
+    if any(flag.replace("-fno-", "-f", 1) in options for flag in size_flags):
         return False
     if "-fno-lto" in options:
         return False
@@ -118,8 +124,9 @@ def install(build_env):
                        build_env.get("CCFLAGS", ()), build_env.get("LINKFLAGS", ())):
         return False
     reviewed_port(platform.get_package_dir("framework-arduinoadafruitnrf52"))
-    build_env.AppendUnique(CCFLAGS=list(SIZE_FLAGS), BUILD_FLAGS=list(SIZE_FLAGS),
-                           LINKFLAGS=list(SIZE_FLAGS))
+    # Keep the Full image below the A/B journal without changing the layout.
+    flags = list(RAK4631_SIZE_FLAGS if build_env.get("PIOENV") == PROFILE else SIZE_FLAGS)
+    build_env.AppendUnique(CCFLAGS=flags, BUILD_FLAGS=flags, LINKFLAGS=flags)
     build_env.AddBuildMiddleware(compile_port_without_lto, PORT_PATTERN)
     build_env[_INSTALLED] = True
     return True

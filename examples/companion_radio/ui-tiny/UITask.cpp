@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/RotarySettings.h>
 #if MESH_CUSTOM_PERIPHERALS
 #include <helpers/ui/RotaryInput.h>
@@ -649,7 +650,10 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNode
   _cached_batt_mv = getBattMilliVolts();
 
 #if defined(PIN_USER_BTN)
-  user_btn.begin();
+  user_btn.beginForCompanion();
+#endif
+#if defined(LILYGO_TECHO_CARD)
+  back_btn.beginForCompanion();
 #endif
 #if defined(PIN_USER_BTN_ANA)
   analog_btn.begin();
@@ -925,31 +929,37 @@ void UITask::loop() {
   char c = 0;
 #if UI_HAS_JOYSTICK
   int ev = mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
-      ? BUTTON_EVENT_NONE : user_btn.check();
+      ? BUTTON_EVENT_NONE : user_btn.checkForCompanion();
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_ENTER);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_ENTER);  // REVISIT: could be mapped to different key code
   }
-  ev = joystick_left.check();
+  ev = joystick_left.checkForCompanion();
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_LEFT);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_LEFT);
   }
-  ev = joystick_right.check();
+  ev = joystick_right.checkForCompanion();
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_RIGHT);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_RIGHT);
   }
-  ev = back_btn.check();
+  ev = back_btn.checkForCompanion();
   if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
     c = handleTripleClick(KEY_SELECT);
   }
 #elif defined(PIN_USER_BTN)
+#if defined(LILYGO_TECHO_CARD) && defined(PIN_BUZZER)
+  const bool user_was_pressed = user_btn.isDebouncedPressed();
+#endif
   int ev = mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
-      ? BUTTON_EVENT_NONE : user_btn.check();
+      ? BUTTON_EVENT_NONE : user_btn.checkForCompanion();
+#if defined(LILYGO_TECHO_CARD) && defined(PIN_BUZZER)
+  if (!user_was_pressed && user_btn.isDebouncedPressed()) buzzer.playButtonTick();
+#endif
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_NEXT);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
@@ -966,6 +976,7 @@ void UITask::loop() {
     custom_rotary->setRotationPolling(!_node_prefs->powersaving_enabled
         || (_display != NULL && _display->isOn()));
     const auto event = custom_rotary->poll();
+    if (event != RotaryInputEvent::None) mesh::ui::companionInputWake().noteActivity(millis());
     if (c == 0 && _display != NULL) {
       switch (event) {
         case RotaryInputEvent::Next: c = checkDisplayOn(KEY_NEXT); break;
@@ -981,7 +992,7 @@ void UITask::loop() {
 #endif
 #if defined(PIN_USER_BTN_ANA)
   if (abs(millis() - _analogue_pin_read_millis) > 10) {
-    int ev = analog_btn.check();
+    int ev = analog_btn.checkForCompanion();
     if (ev == BUTTON_EVENT_CLICK) {
       c = checkDisplayOn(KEY_NEXT);
     } else if (ev == BUTTON_EVENT_LONG_PRESS) {
@@ -1009,7 +1020,13 @@ void UITask::loop() {
   }
 #endif
 #if defined(HAS_TORCH)
-  ev = back_btn.check();
+#if defined(LILYGO_TECHO_CARD) && defined(PIN_BUZZER)
+  const bool back_was_pressed = back_btn.isDebouncedPressed();
+#endif
+  ev = back_btn.checkForCompanion();
+#if defined(LILYGO_TECHO_CARD) && defined(PIN_BUZZER)
+  if (!back_was_pressed && back_btn.isDebouncedPressed()) buzzer.playButtonTick();
+#endif
   if (ev == BUTTON_EVENT_CLICK && c == 0) {
     c = checkDisplayOn(KEY_PREV);
   } else if (ev == BUTTON_EVENT_DOUBLE_CLICK) {

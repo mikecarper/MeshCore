@@ -269,10 +269,12 @@ static void repeaterDue(bool radio) {
 }
 
 static void companionIdle(const char* wake) {
-  ready(); softdevice = true;
+  ready();
+  const bool button = !std::strcmp(wake, "button");
+  softdevice = !button;
   NRF52Board board;
   const uint32_t start = millis();
-  if (!std::strcmp(wake, "ble")) ble_arrival_us = clock_us + 1500;
+  if (!std::strcmp(wake, "ble") || button) ble_arrival_us = clock_us + 1500;
   if (!std::strcmp(wake, "radio")) radio_arrival_us = clock_us + 1500;
   if (!std::strcmp(wake, "usb")) usb_arrival_us = clock_us + 1500;
   radio_after_ble_check = !std::strcmp(wake, "late-radio");
@@ -369,7 +371,7 @@ int main(int argc, char** argv) {
         self.run_case("receive-mode")
 
     def test_ble_idle_returns_for_frames_radio_usb_and_the_poll_deadline(self):
-        for wake in ("ble", "radio", "usb", "deadline", "late-radio"):
+        for wake in ("ble", "radio", "usb", "deadline", "late-radio", "button"):
             with self.subTest(wake=wake):
                 self.run_case("companion-" + wake)
         self.run_case("companion-deadline", tick_rate=1000)

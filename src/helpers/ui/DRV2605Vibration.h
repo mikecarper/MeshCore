@@ -27,16 +27,20 @@ public:
   bool isVibrating();
   void stop();        // stop vibration immediately
   void pulse(bool on); // continuous RTP amplitude for scheduled ms pulses
+  void buttonTick();
   void quiet(bool q) { if (q) stop(); _quiet = q; }
   bool isQuiet() const { return _quiet; }
 
 private:
+  void startRealtime();
   Adafruit_DRV2605 drv;
   bool _ready = false;
   bool _quiet = false;
   bool _effect_active = false;
   bool _rtp_active = false;
+  bool _button_tick_active = false;
   uint32_t _last_effect_check = 0;
+  uint32_t _button_tick_started_at = 0;
   unsigned long _last_trigger = 0;
 };
 

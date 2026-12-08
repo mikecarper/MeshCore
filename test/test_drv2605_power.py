@@ -167,6 +167,24 @@ int main() {
   vibration.pulse(false);
   assert(standby() && !vibration.isVibrating() && hardware.registers[2]==0);
   idleLoop(vibration);checkSettings();
+  // The button uses the same RTP amplitude, with its own ten-millisecond stop.
+  now_ms=UINT32_MAX-5;vibration.buttonTick();
+  assert(vibration.isVibrating() && hardware.registers[2]==100 && !standby());
+  now_ms+=9;vibration.loop();assert(vibration.isVibrating());
+  ++now_ms;vibration.loop();assert(standby() && !vibration.isVibrating());
+  vibration.buttonTick();assert(vibration.isVibrating()); // no notification cooldown
+  vibration.pulse(true); // a notification replaces the button's stop deadline
+  idleLoop(vibration);assert(vibration.isVibrating());
+  count=events.size();
+  vibration.buttonTick();assert(events.size()==count); // preserve the active notification
+  vibration.quiet(true);
+  vibration.buttonTick();
+  assert(vibration.isQuiet() && vibration.isVibrating() && hardware.registers[2]==100);
+  now_ms+=10;vibration.loop();
+  assert(vibration.isQuiet() && standby() && !vibration.isVibrating());
+  count=events.size();
+  vibration.trigger(true);assert(events.size()==count && standby());
+  vibration.quiet(false);
   // Switching between RTP and an effect must replace tracked state, not let an
   // old effect completion turn off an active pulse.
   vibration.trigger(true);checkEffect(vibration);
@@ -199,7 +217,7 @@ int main() {
   assert(enable_level==LOW);
 #endif
   count=events.size();
-  vibration.loop();vibration.trigger(true);vibration.stop();
+  vibration.loop();vibration.trigger(true);vibration.buttonTick();vibration.stop();
   vibration.pulse(true);vibration.pulse(false);
   assert(events.size()==count && !vibration.isVibrating());
 }

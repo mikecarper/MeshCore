@@ -16,6 +16,7 @@
 #include <Arduino.h>   // needed for PlatformIO
 #include <helpers/ui/StartupScreen.h>
 #include <helpers/ui/DisplayPowerSettings.h>
+#include <helpers/ui/CompanionInputWake.h>
 #if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED && defined(DISPLAY_CLASS)
 #include <helpers/ui/HeltecV4DisplaySettings.h>
 #endif
@@ -441,6 +442,7 @@ void serviceWioE5HeadlessControls() {
   wio_e5_button_last_read_at = now;
 
   const bool raw_pressed = wioE5ButtonPressed();
+  if (raw_pressed || wio_e5_button_pressed) mesh::ui::companionInputWake().noteActivity(now);
   if (raw_pressed != wio_e5_button_raw_pressed) {
     wio_e5_button_raw_pressed = raw_pressed;
     wio_e5_button_raw_changed_at = now;
@@ -3888,6 +3890,52 @@ static void resetCompanionRtcTerminalInput() {
 static void loopDuringDisplayRefresh();
 #endif
 
+#if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+static uint16_t companionDefaultIdlePollMs(bool has_display) {
+  using namespace mesh::power;
+  (void)has_display;
+#if CARDPUTER_ADV_UI
+  return polledCompanionIdlePollMs;
+#elif defined(DISPLAY_CLASS)
+#if defined(HELTEC_V4_DISPLAY_UNIFIED) || defined(HELTEC_V4_R8)
+  if (!has_display) return noInputCompanionIdlePollMs;
+#endif
+  // Polling takes priority when a board has both types of controls.
+#if defined(PIN_USER_BTN_ANA) || UI_HAS_JOYSTICK || defined(LILYGO_TDECK) || defined(LILYGO_TLORA_PAGER)
+  return polledCompanionIdlePollMs;
+#endif
+#if defined(HAS_TOUCH) || (defined(UI_HAS_ROTARY_INPUT) && !defined(THINKNODE_M8)) \
+    || (defined(BACKLIGHT_BTN) && !MESH_EINK_BACKLIGHT_CONTROLS)
+  if (has_display) return polledCompanionIdlePollMs;
+#endif
+  // The ESP32 custom encoder is polled, including when wired directly.
+#if defined(ESP32_PLATFORM)
+  if (mesh::ui::rotarySettingsEnabled()) return polledCompanionIdlePollMs;
+#elif defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+  if (mesh::ui::rotarySettingsEnabled()) return gpioCompanionIdlePollMs;
+#endif
+#if defined(THINKNODE_M8)
+  return gpioCompanionIdlePollMs;
+#endif
+#if defined(PIN_USER_BTN)
+  constexpr int button_gpio = PIN_USER_BTN;
+  if (button_gpio >= 0) {
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    return gpioCompanionIdlePollMs;
+#elif defined(ESP32_PLATFORM) && defined(ENABLE_USB_INTERFACE) \
+    && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
+    && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX)
+    if (button_gpio < SOC_GPIO_PIN_COUNT && GPIO_IS_VALID_GPIO(button_gpio))
+      return gpioCompanionIdlePollMs;
+#endif
+    return polledCompanionIdlePollMs;
+  }
+#endif
+#endif
+  return noInputCompanionIdlePollMs;
+}
+#endif
+
 void setup() {
   mesh::applyUsbDataLockAtBoot();
 #if COMPANION_RTC_TERMINAL_INPUT
@@ -3913,6 +3961,11 @@ void setup() {
   mesh::beginUsbLoggingPort();
 #if defined(ESP32_PLATFORM)
   board.setCompanionCpuClockPolicy(true);
+#if defined(PIN_USER_BTN) && defined(DISPLAY_CLASS)
+  constexpr int button_gpio = PIN_USER_BTN;
+  if (button_gpio >= 0 && button_gpio < SOC_GPIO_PIN_COUNT && GPIO_IS_VALID_GPIO(button_gpio))
+    board.enableCompanionButtonWake();
+#endif
 #endif
   board.begin();
 #if COMPANION_MESH_PSRAM_STORAGE
@@ -4082,12 +4135,10 @@ void setup() {
   }
 #endif
 
-#if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
-  // Select the idle profile after probing the display. Saved settings take
-  // precedence over the board default.
-#if defined(T1000_E)
-  constexpr bool long_idle_defaults = true;
-#elif CARDPUTER_ADV_UI || defined(PIN_USER_BTN_ANA) \
+#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) \
+    || (defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)))
+  // Keep the existing BLE timing policy separate from CPU idle polling.
+#if CARDPUTER_ADV_UI || defined(PIN_USER_BTN_ANA) \
     || (defined(PIN_USER_BTN) && !defined(HELTEC_V4_DISPLAY_UNIFIED) && !defined(HELTEC_V4_R8))
   constexpr bool long_idle_defaults = false;
 #elif defined(DISPLAY_CLASS)
@@ -4095,15 +4146,16 @@ void setup() {
 #else
   constexpr bool long_idle_defaults = true;
 #endif
-  mesh::power::beginIdlePollSettings(regulator_prefs_fs, long_idle_defaults
-      ? mesh::power::headlessCompanionIdlePollMs : mesh::power::companionIdlePollMs);
-#if defined(BLE_PIN_CODE)
 #if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+#if defined(T1000_E) || defined(RAK_WISMESH_TAG) || defined(MESH_TRACKER_X1) || defined(LILYGO_TECHO_CARD)
+  constexpr bool card_tracker = true;
+#else
+  constexpr bool card_tracker = false;
+#endif
   loadCompanionBluetoothInterval(regulator_prefs_fs,
-      long_idle_defaults ? mesh::power::headlessCompanionBleIntervalMs : 0);
+      (card_tracker || long_idle_defaults) ? mesh::power::headlessCompanionBleIntervalMs : 0);
 #elif defined(ESP32_PLATFORM)
   bluetooth_interface.setLongIdleTiming(long_idle_defaults);
-#endif
 #endif
 #endif
 
@@ -4660,17 +4712,24 @@ void setup() {
 #endif
   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved
 #endif
+#if MESH_CUSTOM_PERIPHERALS || !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+#if defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
+#if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED
+  const bool has_display = display.selectedType() != mesh::ui::HeltecV4DisplayType::None;
+#else
+  const bool has_display = ui_task.hasDisplay();
+#endif
+#else
+  constexpr bool has_display = false;
+#endif
+#endif
 #if MESH_CUSTOM_PERIPHERALS
   mesh::peripherals::begin(board, regulator_prefs_fs);
   mesh::peripherals::setBuzzerQuiet(the_mesh.getNodePrefs()->buzzer_quiet);
-  bool rotary_ui_supported = false;
-#if defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
-  rotary_ui_supported = ui_task.hasDisplay();
-#if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED
-  rotary_ui_supported = display.selectedType() != mesh::ui::HeltecV4DisplayType::None;
+  mesh::ui::beginRotarySettings(board, regulator_prefs_fs, has_display);
 #endif
-#endif
-  mesh::ui::beginRotarySettings(board, regulator_prefs_fs, rotary_ui_supported);
+#if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+  mesh::power::beginIdlePollSettings(regulator_prefs_fs, companionDefaultIdlePollMs(has_display));
 #endif
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI) && defined(PIN_USER_BTN)
   beginWioE5HeadlessControls();
@@ -4686,27 +4745,6 @@ void setup() {
   serviceCompanionPowerSaving(true);
 #endif
 }
-
-#if defined(PIN_USER_BTN) && (defined(T1000_E) || defined(HELTEC_V4_DISPLAY_UNIFIED) || defined(HELTEC_V4_R8))
-#define COMPANION_BUTTON_AWAKE_WINDOW 1
-static bool companionButtonPressed() {
-  return !mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
-      && digitalRead(PIN_USER_BTN) == USER_BTN_PRESSED;
-}
-
-static bool companionButtonKeepsCpuAwake() {
-  static bool awake = false;
-  static uint32_t last_pressed_at = 0;
-  const uint32_t now = millis();
-  if (companionButtonPressed()) {
-    last_pressed_at = now;
-    awake = true;
-  } else if (awake && now - last_pressed_at >= 10000) {
-    awake = false;
-  }
-  return awake;
-}
-#endif
 
 static void serviceUsbLoggingOnlySession() {
 #if MESH_ESP32_USB_CONSOLE_COOPERATIVE && !defined(ENABLE_USB_INTERFACE)
@@ -4934,6 +4972,12 @@ void loop() {
   mesh::peripherals::loop(sensors.isGpsPowered(),
       interface_manager.isBluetoothEnabled(), interface_manager.isBluetoothConnected());
 #endif
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+  if (mesh::ui::companionInputEdge()) {
+    mesh::ui::companionInputEdge() = false;
+    mesh::ui::companionInputWake().noteActivity(millis());
+  }
+#endif
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI) && defined(PIN_USER_BTN)
   serviceWioE5HeadlessControls();
 #endif
@@ -5003,9 +5047,8 @@ void loop() {
   // actually vetoed sleep, without polling otherwise skipped peripherals.
   mesh::powerdiag::Mask sleep_reason = [&]() -> mesh::powerdiag::Mask {
     if (!the_mesh.getNodePrefs()->powersaving_enabled) return mask(Reason::PolicyOff);
-#if COMPANION_BUTTON_AWAKE_WINDOW
-    if (companionButtonKeepsCpuAwake()) return mask(Reason::Button);
-#endif
+    if (mesh::ui::companionInputEdge() || mesh::ui::companionInputWake().keepsAwake(millis()))
+      return mask(Reason::Button);
 #if defined(ESP32_PLATFORM)
     if (!mesh::esp32::manualCpuSleepEnabled()) return mask(Reason::PolicyOff);
 #endif
@@ -5039,15 +5082,6 @@ void loop() {
   // disables its logical transport before main-thread resource release ends.
   if (!sleep_reason && ethernet_interface.hardwareActive()) sleep_reason = mask(Reason::Network);
 #endif
-#if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) \
-    && MOMENTARY_BUTTON_WAKE_FROM_SLEEP \
-    && defined(PIN_USER_BTN) && defined(DISPLAY_CLASS)
-  // GPIO wake starts the poller, but multi-click and long-press results
-  // are due after a time interval rather than another edge. The G3 also
-  // retains a two-minute wake interval after button activity.
-  if (!sleep_reason && !mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
-      && user_btn.needsPolling()) sleep_reason = mask(Reason::Button);
-#endif
   uint32_t noise_floor_delay_ms = 0;
   const bool noise_floor_wait = !sleep_reason
       && the_mesh.getNextNoiseFloorWakeDelay(noise_floor_delay_ms);
@@ -5079,17 +5113,19 @@ void loop() {
       else {
 #endif
       bool (*needs_service)() = nullptr;
+      if (!noise_floor_wait) {
 #if defined(BLE_PIN_CODE)
-      if (!noise_floor_wait && bluetooth_interface.isConnected()) {
-        needs_service = []() {
-#if COMPANION_BUTTON_AWAKE_WINDOW
-          if (companionButtonPressed()) return true;
+        static bool ble_was_connected = false;
+        ble_was_connected = bluetooth_interface.isConnected();
 #endif
-          return !bluetooth_interface.isConnected() || interface_manager.hasPendingIO()
+        needs_service = []() {
+#if defined(BLE_PIN_CODE)
+          if (ble_was_connected && !bluetooth_interface.isConnected()) return true;
+#endif
+          return mesh::ui::companionInputEdge() || interface_manager.hasPendingIO()
               || mesh::wireless::control().pending();
         };
       }
-#endif
       mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
           idle_slice_ms, noise_floor_wait, !the_mesh.isDualRadioActive(), needs_service);
 #if UI_HAS_EINK_BACKLIGHT_BUTTON

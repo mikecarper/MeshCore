@@ -132,6 +132,15 @@ int main(){
  assert(buzzer.speakButton(ButtonVoicePrompt::Ready));
  assert(!buzzer.isPlaying()&&gps_voice.started()==before);
  assert(pin_states[PIN_BUZZER_EN]==LOW);
+ auto ticks=rtttl::begins;
+ buzzer.playButtonTick();
+ assert(buzzer.isQuiet()&&buzzer.isPlaying()&&pin_states[PIN_BUZZER_EN]==HIGH);
+ assert(rtttl::melody=="Button:d=32,o=7,b=750:e");
+ buzzer.playButtonTick();
+ buzzer.playNotification("ordinary:d=4,o=5,b=120:c");
+ assert(rtttl::begins==ticks+1);
+ rtttl::finish();buzzer.loop();
+ assert(buzzer.isQuiet()&&!buzzer.isPlaying()&&pin_states[PIN_BUZZER_EN]==LOW);
  // The explicit sound-off confirmation is one-shot: it never unmutes alerts.
  assert(buzzer.speakButton(ButtonVoicePrompt::SoundOff,true));
  assert(buzzer.isQuiet()&&buzzer.isPlaying()&&pin_states[PIN_BUZZER_EN]==HIGH);
@@ -266,6 +275,7 @@ static MyMesh the_mesh;
 struct Buzzer {
  bool muted=false,playing=false,accept=true;
  unsigned plays=0,notification_plays=0,stops=0,notification_stops=0,shutdowns=0;
+ std::string last_played;
  std::vector<ButtonVoicePrompt> prompts;
  std::vector<bool> courtesy;
  bool speakButton(ButtonVoicePrompt prompt,bool allowQuiet=false){
@@ -279,7 +289,8 @@ struct Buzzer {
  void stop(){++stops;playing=false;events.push_back("stop");}
  void stopNotification(){++notification_stops;playing=false;events.push_back("notification_stop");}
  void shutdown(){++shutdowns;playing=!muted;}
- void play(const char*){++plays;}
+ void play(const char* melody){++plays;last_played=melody;}
+ void playButtonTick(){if(!playing)play("Button:d=32,o=7,b=750:e");}
  void playNotification(const char*){++notification_plays;}
  void loop(){}
 };
@@ -831,6 +842,36 @@ class Tests(unittest.TestCase):
         for voice in (0, 1):
             with self.subTest(voice=voice):
                 self.build(NOTIFICATION_STOPS.replace('@VOICE@', str(voice)), rtttl=True)
+
+    def test_t1000_and_tag_confirm_each_press_without_interrupting_audio(self):
+        ui = (ROOT / 'examples/companion_radio/ui-orig/UITask.cpp').read_text()
+        methods = '\n'.join(method(ui, signature) for signature in (
+            'void UITask::handleButtonAnyPress()', 'void UITask::handleButtonShortPress()'))
+        fixture = UI_ACTIONS.split('@METHODS@', 1)[0] + methods + r'''
+int main() {
+  UITask ui;
+  ui.handleButtonAnyPress();
+  assert(ui.buzzer.plays==1 && ui.buzzer.last_played=="Button:d=32,o=7,b=750:e");
+  ui.handleButtonShortPress();
+  assert(ui.buzzer.plays==1 && ui.buzzer.prompts.empty());
+  ui.buzzer.muted=true;
+  ui.handleButtonAnyPress();
+  assert(ui.buzzer.plays==2);
+  ui.buzzer.muted=false;
+  ui.buzzer.playing=true;
+  ui.handleButtonAnyPress();
+  assert(ui.buzzer.plays==2 && ui.buzzer.stops==0);
+  ui.buzzer.playing=false;
+  the_mesh.notification_active=true;
+  ui.handleButtonAnyPress();
+  ui.handleButtonShortPress();
+  assert(ui.buzzer.plays==3);
+  assert(ui.buzzer.prompts.size()==1 && ui.buzzer.prompts.back()==ButtonVoicePrompt::NotificationCleared);
+}
+'''
+        for board in ('T1000_E', 'RAK_WISMESH_TAG'):
+            with self.subTest(board=board):
+                self.build(f'#define {board}\n' + fixture, button=True)
 
     def test_button_actions_report_committed_results_and_shutdown_without_blocking(self):
         mesh = (ROOT / 'examples/companion_radio/MyMesh.cpp').read_text()

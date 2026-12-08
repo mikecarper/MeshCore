@@ -33,6 +33,7 @@ inline void attachInterrupt(uint32_t, void (*)(), int change) {
 HARNESS = r'''
 #include <cassert>
 #include <initializer_list>
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/ui/MomentaryButton.h>
 #include "examples/companion_radio/ui-orig/Button.h"
 uint32_t now = 100;
@@ -95,7 +96,7 @@ static void original() {
   unsigned old_interrupts = interrupts;
   button.resume();
   assert(mode == INPUT_PULLUP && button.getLastEvent() == Button::NONE);
-#if defined(NRF52_PLATFORM)
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
   assert(interrupts == old_interrupts + 1);
 #else
   assert(interrupts == old_interrupts);
@@ -140,7 +141,46 @@ static void tracker() {
     }
   }
 }
-int main() { native(); original(); tracker(); }
+static void companionWake() {
+  auto& wake = mesh::ui::companionInputWake();
+  wake = {};
+  level = HIGH;
+  now = UINT32_MAX - 100;
+  MomentaryButton button(7, 1000, true, true);
+  const unsigned old_interrupts = interrupts;
+  button.beginForCompanion();
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+  assert(interrupts == old_interrupts + 1);
+#else
+  assert(interrupts == old_interrupts);
+#endif
+  button.checkForCompanion();
+  assert(!wake.keepsAwake(now));
+  level = LOW;
+  button.checkForCompanion();
+  now += 25;
+  button.checkForCompanion();
+  now += 40;
+  level = HIGH;
+  button.checkForCompanion();
+  now += 25;
+  button.checkForCompanion();
+  const uint32_t released = now;
+  now += 280;
+  assert(button.checkForCompanion() == BUTTON_EVENT_CLICK);
+  assert(wake.keepsAwake(released + 14999));
+  assert(!wake.keepsAwake(released + 15000));
+  wake.noteActivity(released + 15000); // A fresh rotary event renews the same window.
+  assert(wake.keepsAwake(released + 29999));
+  assert(!wake.keepsAwake(released + 30000));
+  now = released + 30010;
+  level = LOW;
+  Button disabled(UINT8_MAX);
+  disabled.begin();
+  disabled.update();
+  assert(!wake.keepsAwake(now));
+}
+int main() { native(); original(); tracker(); companionWake(); }
 '''
 
 
@@ -154,7 +194,9 @@ class NativeButtonResumeTests(unittest.TestCase):
             (folder / "Arduino.h").write_text(ARDUINO, encoding="ascii")
             source = folder / "test.cpp"
             source.write_text(HARNESS, encoding="ascii")
-            for platform, flags in {"generic": [], "nrf52": ["-DNRF52_PLATFORM=1"]}.items():
+            for platform, flags in {
+                "generic": [], "nrf52": ["-DNRF52_PLATFORM=1"], "rp2040": ["-DRP2040_PLATFORM=1"]
+            }.items():
                 with self.subTest(platform=platform):
                     binary = folder / platform
                     result = subprocess.run([

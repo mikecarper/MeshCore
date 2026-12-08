@@ -1,10 +1,5 @@
 #include "Button.h"
-
-#if defined(NRF52_PLATFORM)
-namespace {
-void wakeOriginalButtonPoller() {}
-}
-#endif
+#include <helpers/ui/CompanionInputWake.h>
 
 Button::Button(uint8_t pin, bool activeState) 
     : _pin(pin), _activeState(activeState), _isAnalog(false), _analogThreshold(20) {
@@ -19,8 +14,8 @@ Button::Button(uint8_t pin, bool activeState, bool isAnalog, uint16_t analogThre
 }
 
 void Button::begin() {
-#if defined(T1000_E) && defined(NRF52_PLATFORM)
-    if (!_isAnalog) attachInterrupt(uint32_t(_pin), wakeOriginalButtonPoller, CHANGE);
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    if (!_isAnalog && _pin != UINT8_MAX) attachInterrupt(uint32_t(_pin), mesh::ui::signalCompanionInputEdge, CHANGE);
 #endif
     _currentState = readButton();
     _lastState = _currentState;
@@ -32,9 +27,11 @@ void Button::resume() {
     _hil_down = false;
     _hil_remaining = 0;
 #endif
-    pinMode(_pin, _isAnalog ? INPUT : (_activeState == LOW ? INPUT_PULLUP : INPUT_PULLDOWN));
-#if defined(NRF52_PLATFORM)
-    if (!_isAnalog) attachInterrupt(uint32_t(_pin), wakeOriginalButtonPoller, CHANGE);
+    if (_pin != UINT8_MAX) {
+        pinMode(_pin, _isAnalog ? INPUT : (_activeState == LOW ? INPUT_PULLUP : INPUT_PULLDOWN));
+    }
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    if (!_isAnalog && _pin != UINT8_MAX) attachInterrupt(uint32_t(_pin), mesh::ui::signalCompanionInputEdge, CHANGE);
 #endif
     _currentState = readButton();
     _lastState = _currentState;
@@ -57,6 +54,9 @@ void Button::update() {
     _lastReadTime = now;
     
     bool newState = readButton();
+    if (!_ignoreUntilRelease && (newState || _currentState)) {
+        mesh::ui::companionInputWake().noteActivity(now);
+    }
     
     // Check if state has changed
     if (newState != _lastState) {
@@ -104,6 +104,7 @@ void Button::update() {
 }
 
 bool Button::readButton() {
+    if (_pin == UINT8_MAX) return false;
 #ifdef MESH_BUTTON_AUDIO_HIL
     if (_hil_active) {
         const uint32_t now = millis();

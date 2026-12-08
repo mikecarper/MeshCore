@@ -79,6 +79,7 @@ class ESP32Board : public mesh::MainBoard {
 protected:
   uint8_t startup_reason;
   bool inhibit_sleep = false;
+  bool companion_button_wake = false;
 #if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && MOMENTARY_BUTTON_WAKE_FROM_SLEEP
   bool button_wake_hold_active = false;
   uint32_t button_wake_at = 0;
@@ -174,6 +175,7 @@ public:
 #endif
 
   void setCompanionCpuClockPolicy(bool enabled) { companion_cpu_clock_policy = enabled; }
+  void enableCompanionButtonWake() { companion_button_wake = true; }
   void setRadioProfileCpuClockPolicy(bool enabled) {
     radio_profile_cpu_clock_policy = mesh::esp32::cpuclock::profilePerformanceEnabled(enabled);
   }
@@ -486,7 +488,7 @@ public:
         || hold(usb_sleep_held, Reason::UsbSession, 1)
         || hold(isRadioTestActive(), Reason::Board, 2);
 #if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && MOMENTARY_BUTTON_WAKE_FROM_SLEEP
-    if (button_wake_hold_active) {
+    if (!companion_button_wake && button_wake_hold_active) {
       button_wake_hold_active = (uint32_t)(millis() - button_wake_at) < 30000UL;
       keep_awake = hold(button_wake_hold_active, Reason::Button) || keep_awake;
     }
@@ -535,11 +537,15 @@ public:
       if (diagnostics) mesh::powerdiag::boardVeto(Reason::NoWake, millis());
       return false;
     }
-#if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) \
-    && MOMENTARY_BUTTON_WAKE_FROM_SLEEP && defined(PIN_USER_BTN)
-    const int button_gpio = PIN_USER_BTN;
+#if defined(PIN_USER_BTN)
+#if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && MOMENTARY_BUTTON_WAKE_FROM_SLEEP
+    const bool button_wake_enabled = true;
 #else
-    const int button_gpio = -1;
+    const bool button_wake_enabled = companion_button_wake;
+#endif
+    const int button_gpio = button_wake_enabled && uint32_t(PIN_USER_BTN) != irqGpio ? PIN_USER_BTN : -1;
+#else
+    constexpr int button_gpio = -1;
 #endif
     if (!radio_wakeup && button_gpio < 0) {
       if (wake_us > 0) {
@@ -634,7 +640,7 @@ public:
       // ESP32 MomentaryButton polls; only its sleep wake source is temporary.
       gpio_set_intr_type((gpio_num_t)button_gpio, GPIO_INTR_DISABLE);
 #if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && MOMENTARY_BUTTON_WAKE_FROM_SLEEP
-      if (gpio_get_level((gpio_num_t)button_gpio) == USER_BTN_PRESSED) {
+      if (!companion_button_wake && gpio_get_level((gpio_num_t)button_gpio) == USER_BTN_PRESSED) {
         // Keep the UI responsive after the wake press has been released.
         button_wake_at = millis();
         button_wake_hold_active = true;

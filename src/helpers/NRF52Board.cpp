@@ -818,20 +818,21 @@ void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms,
   auto& state = mesh_nrf52::sleepCycleState();
   mesh_nrf52::SleepCycleSnapshot cycle;
   const bool can_wait_again = canIdleRadioProfile() && !isRadioTestActive()
-      && state.snapshot(cycle) && cycle.softdevice_enabled == (needs_service != nullptr);
+      && state.snapshot(cycle) && (!cycle.softdevice_enabled || needs_service);
   if (millis() - started_at >= budget_ms || radio_driver.hasPendingRadioInterrupt()) return;
   if (needs_service && (isUsbHostConnected() || needs_service())) return;
   sleep(0);
   if (!can_wait_again) return;
 
   // An RTC tick can wake the core without giving the application work.
-  // Recheck the radio IRQ, USB, and any BLE work before each extra wait.
+  // Recheck radio IRQ, USB, and role work before sleeping through another tick.
   // Leave the raw event register intact between this check and WFE.
   const bool diagnostics = mesh::powerdiag::enabled();
   while (millis() - started_at < budget_ms && state.current(cycle.generation)
       && !radio_driver.hasPendingRadioInterrupt() && !isUsbHostConnected()) {
-    if (needs_service) {
-      if (needs_service() || !waitForSoftDeviceEvent(diagnostics)) return;
+    if (needs_service && needs_service()) return;
+    if (cycle.softdevice_enabled) {
+      if (!waitForSoftDeviceEvent(diagnostics)) return;
     } else {
       __WFE();
     }

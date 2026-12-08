@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/CompanionInputWake.h>
 #if defined(HELTEC_MESH_POCKET_V2)
 #include "PowerBankUi.h"
 #endif
@@ -2487,25 +2488,25 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNode
   }
 
 #if defined(PIN_USER_BTN)
-  user_btn.begin();
+  user_btn.beginForCompanion();
   user_btn.enableQuadrupleClick();
 #endif
 #if UI_HAS_JOYSTICK
   back_btn.enableQuadrupleClick();
 #endif
 #if defined(TBEAM_1W) && defined(WIFI_SSID) && defined(PIN_WIFI_BTN)
-  wifi_btn.begin();
+  wifi_btn.beginForCompanion();
 #endif
 #if defined(PIN_USER_BTN_ANA)
   analog_btn.begin();
   analog_btn.enableQuadrupleClick();
 #endif
 #if defined(BACKLIGHT_BTN)
-  backlight_btn.begin();
+  backlight_btn.beginForCompanion();
 #endif
 
 #if MESH_EINK_BACKLIGHT_CONTROLS
-  backlight_button.begin();
+  backlight_button.beginForCompanion();
 #endif
   _node_prefs = node_prefs;
 #if UI_POCKET_GUI
@@ -2545,7 +2546,7 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNode
 
 void UITask::serviceWiFiToggleButton() {
 #if defined(TBEAM_1W) && defined(WIFI_SSID) && defined(PIN_WIFI_BTN)
-  if (wifi_btn.check() == BUTTON_EVENT_CLICK) {
+  if (wifi_btn.checkForCompanion() == BUTTON_EVENT_CLICK) {
     const bool enabled = toggleCompanionWiFi();
     showAlert(enabled ? "WiFi: ON" : "WiFi: OFF", 1200);
     _next_refresh = millis();
@@ -2979,31 +2980,31 @@ void UITask::loop() {
   char c = 0;
 #if UI_HAS_JOYSTICK
   int ev = mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
-      ? BUTTON_EVENT_NONE : user_btn.check();
+      ? BUTTON_EVENT_NONE : user_btn.checkForCompanion();
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_ENTER);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_ENTER);  // REVISIT: could be mapped to different key code
   }
-  ev = joystick_left.check();
+  ev = joystick_left.checkForCompanion();
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_LEFT);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_LEFT);
   }
-  ev = joystick_right.check();
+  ev = joystick_right.checkForCompanion();
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_RIGHT);
   } else if (ev == BUTTON_EVENT_LONG_PRESS) {
     c = handleLongPress(KEY_RIGHT);
   }
-  ev = back_btn.check();
+  ev = back_btn.checkForCompanion();
   if (ev == BUTTON_EVENT_TRIPLE_CLICK || ev == BUTTON_EVENT_QUADRUPLE_CLICK) {
     c = handleMultiClick(KEY_SELECT, ev == BUTTON_EVENT_QUADRUPLE_CLICK);
   }
 #elif defined(PIN_USER_BTN)
   int ev = mesh::ui::rotaryOwnsButtonPin(PIN_USER_BTN)
-      ? BUTTON_EVENT_NONE : user_btn.check();
+      ? BUTTON_EVENT_NONE : user_btn.checkForCompanion();
   #ifdef UI_HAS_NAV_INPUT
   if (ev == BUTTON_EVENT_CLICK) {
     c = checkDisplayOn(KEY_ENTER);
@@ -3047,6 +3048,7 @@ void UITask::loop() {
     custom_rotary->setRotationPolling(!_node_prefs->powersaving_enabled
         || (_display != NULL && _display->isOn()));
     const auto event = custom_rotary->poll();
+    if (event != RotaryInputEvent::None) mesh::ui::companionInputWake().noteActivity(millis());
     if (c == 0 && _display != NULL) {
       switch (event) {
         case RotaryInputEvent::Next: c = checkDisplayOn(KEY_NEXT); break;
@@ -3065,6 +3067,7 @@ void UITask::loop() {
   if (!custom_rotary) {
 #endif
   RotaryInputEvent rotaryEv = rotary_input.poll();
+  if (rotaryEv != RotaryInputEvent::None) mesh::ui::companionInputWake().noteActivity(millis());
   if (c == 0 && _display != NULL) {
     if (rotaryEv == RotaryInputEvent::Next) {
       c = checkDisplayOn(KEY_NEXT);
@@ -3078,7 +3081,7 @@ void UITask::loop() {
 #endif
 #if defined(PIN_USER_BTN_ANA)
   if (abs(millis() - _analogue_pin_read_millis) > 10) {
-    int ev = analog_btn.check();
+    int ev = analog_btn.checkForCompanion();
     if (ev == BUTTON_EVENT_CLICK) {
       c = checkDisplayOn(KEY_NEXT);
     } else if (ev == BUTTON_EVENT_LONG_PRESS) {
@@ -3164,7 +3167,7 @@ void UITask::loop() {
   if (_display) {
     const uint32_t now = millis();
     const bool pressed = backlight_button.isPressed();
-    const int event = backlight_button.check();
+    const int event = backlight_button.checkForCompanion();
     if (pressed && !backlight_pressed && _display->wake(mesh::ui::DisplayWake::Button))
       _next_refresh = now;
     backlight_pressed = pressed;
@@ -3230,6 +3233,7 @@ void UITask::loop() {
   }
 
   if (c != 0 && curr && _display != NULL) {
+    mesh::ui::companionInputWake().noteActivity(millis());
     _display->wake(mesh::ui::DisplayWake::Button);
     curr->handleInput(c);
     _next_refresh = millis();  // trigger refresh

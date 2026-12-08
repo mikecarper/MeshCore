@@ -13,6 +13,56 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CompanionPowerDiagnosticsTests(unittest.TestCase):
+    def test_default_idle_poll_follows_local_input_capability(self):
+        source = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="ascii")
+        policy = body(source, "static uint16_t companionDefaultIdlePollMs(bool has_display)")
+        code = r'''
+#include <cassert>
+#include <helpers/IdlePollSettings.h>
+#define SOC_GPIO_PIN_COUNT 49
+#define GPIO_IS_VALID_GPIO(pin) ((pin) >= 0 && (pin) < SOC_GPIO_PIN_COUNT)
+namespace mesh { namespace ui {
+bool rotarySettingsEnabled() { return HAS_CONFIGURED_ROTARY; }
+} }
+@POLICY@
+int main() { assert(companionDefaultIdlePollMs(HAS_DISPLAY) == EXPECTED_POLL); }
+'''.replace("@POLICY@", policy)
+        nrf_button = ("NRF52_PLATFORM", "DISPLAY_CLASS=Mock", "PIN_USER_BTN=6")
+        esp_button = ("ESP32_PLATFORM", "DISPLAY_CLASS=Mock", "PIN_USER_BTN=0")
+        native_usb = (*esp_button, "ENABLE_USB_INTERFACE", "ARDUINO_USB_CDC_ON_BOOT=1")
+        cases = (
+            ("bare-radio", ("NRF52_PLATFORM",), 0, 0, 64),
+            ("disabled-button", ("NRF52_PLATFORM", "DISPLAY_CLASS=Mock", "PIN_USER_BTN=-1"), 1, 0, 64),
+            ("headless-v4", (*native_usb, "HELTEC_V4_DISPLAY_UNIFIED=1"), 0, 0, 64),
+            ("display-v4", (*native_usb, "HELTEC_V4_DISPLAY_UNIFIED=1"), 1, 0, 32),
+            ("gpio-tracker", nrf_button, 0, 0, 32),
+            ("mixed-analog-and-gpio", (*nrf_button, "PIN_USER_BTN_ANA=4"), 1, 0, 12),
+            ("m8-native-rotary", (*nrf_button, "THINKNODE_M8", "UI_HAS_ROTARY_INPUT"), 1, 0, 32),
+            ("polled-rotary", (*nrf_button, "UI_HAS_ROTARY_INPUT"), 1, 0, 12),
+            ("custom-esp32-rotary", native_usb, 1, 1, 12),
+            ("wireless-only-esp32", esp_button, 1, 0, 12),
+            ("keyboard", ("CARDPUTER_ADV_UI=1",), 1, 0, 12),
+        )
+        with tempfile.TemporaryDirectory(prefix="meshcore-companion-idle-defaults-") as directory:
+            folder = Path(directory)
+            (folder / "helpers").mkdir()
+            (folder / "helpers/IdentityStore.h").write_text("class FILESYSTEM;\n", encoding="ascii")
+            cpp = folder / "test.cpp"
+            cpp.write_text(code, encoding="ascii")
+            for name, flags, display, rotary, expected in cases:
+                with self.subTest(profile=name):
+                    binary = folder / name
+                    result = subprocess.run([
+                        os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                        "-I", str(folder), "-I", str(ROOT / "src"),
+                        *(f"-D{flag}" for flag in flags), f"-DHAS_DISPLAY={display}",
+                        f"-DHAS_CONFIGURED_ROTARY={rotary}", f"-DEXPECTED_POLL={expected}",
+                        str(cpp), "-o", str(binary),
+                    ], capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=20)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_native_usb_wait_delegates_diagnostics_and_preserves_fallback(self):
         source = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="ascii")
         block = body(source, "if (can_sleep && the_mesh.canIdleDualRadio())")

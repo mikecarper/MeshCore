@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/RotarySettings.h>
 #if MESH_CUSTOM_PERIPHERALS
 #include <helpers/ui/RotaryInput.h>
@@ -774,6 +775,7 @@ void UITask::loop() {
     rotary->setRotationPolling(!_node_prefs->powersaving_enabled
         || (_display != NULL && _display->isOn()));
     const auto event = rotary->poll();
+    if (event != RotaryInputEvent::None) mesh::ui::companionInputWake().noteActivity(millis());
     if (event != RotaryInputEvent::None && _display != NULL) {
       handleButtonAnyPress();
       if (_displayWasOn) {
@@ -838,6 +840,11 @@ void UITask::handleButtonAnyPress() {
 #else
   the_mesh.notificationButton();
 #endif
+#if defined(MESH_TRACKER_X1) && defined(HAS_DRV2605)
+  vibration.buttonTick();
+#elif defined(PIN_BUZZER) && (defined(T1000_E) || defined(RAK_WISMESH_TAG))
+  buzzer.playButtonTick();
+#endif
   MESH_DEBUG_PRINTLN("UITask: any press triggered");
   // called on any button press before other events, to wake up the display quickly
   // do not refresh the display here, as it may block the button handler
@@ -854,8 +861,10 @@ void UITask::handleButtonShortPress() {
   const bool notification_cleared = _button_notification_cleared;
   _button_notification_cleared = false;
   if (_display == NULL) {
-    buzzer.speakButton(notification_cleared
-        ? ButtonVoicePrompt::NotificationCleared : ButtonVoicePrompt::Ready);
+    if (notification_cleared) buzzer.speakButton(ButtonVoicePrompt::NotificationCleared);
+#if !defined(T1000_E) && !defined(RAK_WISMESH_TAG)
+    else buzzer.speakButton(ButtonVoicePrompt::Ready);
+#endif
   }
 #endif
   MESH_DEBUG_PRINTLN("UITask: short press triggered");

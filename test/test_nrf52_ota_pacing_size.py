@@ -124,6 +124,7 @@ class Nrf52OtaPacingSizeTest(unittest.TestCase):
         self.assertFalse(self.policy(ccflags=["-D", "MESH_NRF52_OTA_PACING_SIZE=0"]))
         self.assertTrue(self.policy(flags="-Oz -flto -flto-partition=one -fno-inline-small-functions"))
         self.assertTrue(self.policy(flags="-freorder-functions"))
+        self.assertFalse(self.policy(flags="-ftree-pre"))
         self.assertTrue(self.policy(flags=['-DOTA_VARIANT="' + POLICY.PROFILE + '"']))
 
     def test_only_positive_lto_controls_are_removed(self):
@@ -151,7 +152,7 @@ class Nrf52OtaPacingSizeTest(unittest.TestCase):
                 self.assertTrue(POLICY.install(env))
             self.assertEqual(len(env.middleware), 1)
             for stage in ("CCFLAGS", "BUILD_FLAGS", "LINKFLAGS"):
-                for flag in POLICY.SIZE_FLAGS:
+                for flag in POLICY.RAK4631_SIZE_FLAGS:
                     self.assertEqual(env[stage].count(flag), 1)
             self.assertEqual(env["CCFLAGS"][:3], ["-Wall", "-include", "SoftDeviceSvcCompat.h"])
             self.assertEqual(source.read_bytes(), original)

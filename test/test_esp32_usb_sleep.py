@@ -140,6 +140,7 @@ struct MainBoard {
   virtual bool isUsbHostConnected() = 0;
 };
 struct ESP32Board : MainBoard {
+  bool companion_button_wake = false;
   bool inhibit_sleep = false;
   bool button_wake_hold_active = false;
   uint32_t button_wake_at = 0;
@@ -266,6 +267,20 @@ int main() {
     board.sleep(30);
     require(sleep_calls == after_logging + 1,
             "turning logging off did not restore sleep eligibility");
+#if defined(PIN_USER_BTN)
+    board.irq = 48;
+    board.companion_button_wake = true;
+    press_during_sleep = true;
+    const unsigned before_companion_wake = sleep_calls;
+    board.sleep(30);
+    require(sleep_calls == before_companion_wake + 1 && button_pressed,
+            "Companion button did not arm GPIO wake");
+    button_pressed = false;
+    press_during_sleep = false;
+    board.sleep(30);
+    require(sleep_calls == before_companion_wake + 2,
+            "legacy ESP32 hold overrode the shared Companion timer");
+#endif
   } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
@@ -418,6 +433,7 @@ struct MainBoard {
   bool isRadioTestActive() const { return false; }
 };
 struct ESP32Board : MainBoard {
+  bool companion_button_wake = false;
   bool inhibit_sleep = false;
   bool button_wake_hold_active = false;
   uint32_t button_wake_at = 0;
@@ -1097,15 +1113,13 @@ int main() {
             self.assertIn("${Station_G3_ESP32_common.build_flags}", selected)
         for role in ("simple_repeater", "simple_room_server", "companion_radio"):
             main = (ROOT / f"examples/{role}/main.cpp").read_text()
-            guard = main.split("#if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP)", 1)[1]
-            guard = guard.split("#endif", 1)[0]
             if role == "companion_radio":
-                self.assertRegex(guard, r"if\s*\(!sleep_reason\s*&&\s*"
-                                 r"!mesh::ui::rotaryOwnsButtonPin\(PIN_USER_BTN\)\s*&&\s*"
-                                 r"user_btn\.needsPolling\(\)\)")
-                self.assertIn("sleep_reason = mask(Reason::Button);", guard)
+                self.assertIn("board.enableCompanionButtonWake();", main)
+                self.assertIn("companionInputWake().keepsAwake(millis())", main)
                 self.assertIn("const bool can_sleep = sleep_reason == 0;", main)
             else:
+                guard = main.split("#if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP)", 1)[1]
+                guard = guard.split("#endif", 1)[0]
                 self.assertIn("sleep_guard(!user_btn.needsPolling(), mesh::powerdiag::Reason::Button)", guard)
 
     def test_button_holds_awake_for_two_minutes_and_renews_across_rollover(self):

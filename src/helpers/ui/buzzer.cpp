@@ -135,6 +135,16 @@ void genericBuzzer::playNotification(const char* melody) {
     rtttl::begin(_pin, melody);
 }
 
+void genericBuzzer::playButtonTick() {
+    // Button feedback works while alerts are muted. Do not interrupt audio.
+    if (!selected() || isPlaying()) return;
+#ifdef PIN_BUZZER_EN
+    if (usesBuiltInPin()) digitalWrite(PIN_BUZZER_EN, HIGH);
+#endif
+    // At 750 beats/minute a 32nd note lasts 10 ms.
+    rtttl::begin(_pin, "Button:d=32,o=7,b=750:e");
+}
+
 void genericBuzzer::stopNotification() {
     if (!selected()) return;
 #if MESH_GPS_VOICE
@@ -275,8 +285,8 @@ void genericBuzzer::loop() {
       rtttl::play();
       return;
     }
-    // Courtesy mute/unmute speech can temporarily power the driver while the
-    // preference stays quiet. Return both pins to their low-power state.
+    // Button feedback can temporarily power the driver while alerts are
+    // muted. Return both pins to their low-power state.
     if (_is_quiet && _pin >= 0) {
       digitalWrite(_pin, LOW);
 #ifdef PIN_BUZZER_EN

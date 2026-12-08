@@ -7,8 +7,9 @@
 namespace mesh { namespace power {
 
 constexpr uint16_t infrastructureIdlePollMs = 64;
-constexpr uint16_t companionIdlePollMs = 8;
-constexpr uint16_t headlessCompanionIdlePollMs = 64;
+constexpr uint16_t polledCompanionIdlePollMs = 12;
+constexpr uint16_t gpioCompanionIdlePollMs = 32;
+constexpr uint16_t noInputCompanionIdlePollMs = 64;
 constexpr uint16_t headlessCompanionBleIntervalMs = 1000;
 constexpr uint16_t maximumIdlePollMs = 4096;
 

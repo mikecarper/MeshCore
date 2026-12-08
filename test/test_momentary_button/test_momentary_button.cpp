@@ -23,15 +23,19 @@ int finishDebounce(MomentaryButton& button) {
 
 void cleanPress(MomentaryButton& button) {
   EXPECT_EQ(BUTTON_EVENT_NONE, beginTransition(button, LOW));
+  EXPECT_FALSE(button.isDebouncedPressed());
   EXPECT_TRUE(button.needsPolling());
   EXPECT_EQ(BUTTON_EVENT_NONE, finishDebounce(button));
+  EXPECT_TRUE(button.isDebouncedPressed());
   EXPECT_TRUE(button.needsPolling());
 }
 
 int cleanRelease(MomentaryButton& button) {
   EXPECT_EQ(BUTTON_EVENT_NONE, beginTransition(button, HIGH));
   EXPECT_TRUE(button.needsPolling());
-  return finishDebounce(button);
+  const int event = finishDebounce(button);
+  EXPECT_FALSE(button.isDebouncedPressed());
+  return event;
 }
 
 class MomentaryButtonTest : public testing::Test {
@@ -65,6 +69,7 @@ TEST_F(MomentaryButtonTest, ReleaseBounceStillProducesOneSingleClick) {
   cleanPress(button);
 
   EXPECT_EQ(BUTTON_EVENT_NONE, beginTransition(button, HIGH));
+  EXPECT_TRUE(button.isDebouncedPressed());
   advance(10);
   g_mock_pin_levels[kPin] = LOW;
   EXPECT_EQ(BUTTON_EVENT_NONE, button.check());

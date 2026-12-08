@@ -77,6 +77,7 @@
 #define PIN_BUTTON1             (9)
 #define BUTTON_PIN              PIN_BUTTON1
 #define PIN_USER_BTN            BUTTON_PIN
+#define USER_BTN_PRESSED        LOW
 
 #define PIN_BUTTON2             (12)
 #define BUTTON_PIN2             PIN_BUTTON2

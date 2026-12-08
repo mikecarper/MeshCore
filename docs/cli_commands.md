@@ -3360,8 +3360,9 @@ set bluetooth.interval 1000
 set bluetooth.interval auto
 ```
 
-The T1000-E and other eligible screenless Companions default to 1000 ms at
-idle. Other adjustable nRF52 builds default to `auto` (15–30 ms). Enter a
+The T1000-E, WisMesh Tag, MeshTracker X1, T-Echo Card, and other eligible
+screenless Companions request 1000 ms at idle by default. Other adjustable
+nRF52 builds default to `auto` (15–30 ms). Enter a
 whole number from 8 to 3000 ms or use `auto`. The firmware rounds numeric
 values to the nearest 1.25 ms and saves the selection across reboots.
 
@@ -4410,9 +4411,10 @@ The G3 button also wakes the device for at least two minutes. See the
 for verification steps and the distinction between the fix and the published
 binaries.
 
-ESP32 builds with button wake stay awake for at least 30 seconds after a press;
-the G3 retains its longer two-minute hold. Repeaters wait five minutes after
-startup before allowing sleep.
+Companions keep polling for 15 seconds after the last button or rotary input.
+ESP32 infrastructure builds with button wake retain their 30-second hold;
+the G3 infrastructure builds retain their two-minute hold. Repeaters wait
+five minutes after startup before allowing sleep.
 
 Companion firmware defaults this setting to `on`. Full Companion accepts the command from its local USB terminal and exposes the same setting in WebConfig. On ESP32 with processor speed set to Auto, it normally selects 80 MHz, enables idle yielding, and enables the GPS duty cycle for older GPS preferences that follow device power saving. While a second radio profile is active, Auto holds 80 MHz with power saving on, for every role; with power saving off, it holds the highest supported CPU speed for faster switching. SenseCAP Indicator LoRa holds 240 MHz in Auto, including the dynamic-scaling minimum, while retaining the other power-saving behavior. Explicit processor speeds remain selected when the SDK accepts them; a rejected change restores the previous setting. USB and each active wireless transport remain available; SenseCAP Indicator Full keeps only its selected BLE or infrastructure-WiFi secondary transport active. `set powersaving off` restores the board's normal CPU clock and disables that legacy GPS duty cycle. Explicit GPS modes keep their own policy. This device setting is separate from LoRa RXPS (`radio.rxps`) and WiFi modem power save (`wifi.powersave`). Infrastructure uses the same commands; its hardware and active-service sleep guards determine when the node can sleep.
 
@@ -4420,10 +4422,11 @@ Companion firmware defaults this setting to `on`. Full Companion accepts the com
 
 Use `get powersaving.poll.ms` to read the saved idle polling cap and
 `set powersaving.poll.ms <1-4096>` to change it. Repeaters, Room Servers, and
-Sensors default to 64 ms. Companions default to 8 ms. Pending radio interrupts,
-earlier scheduled work, and transport timing can shorten an idle wait. Long
-values increase latency for work that relies on polling. Radio RXPS keeps its
-own receive schedule.
+Sensors default to 64 ms. Companions default to 12 ms with polled controls,
+32 ms with GPIO-wake controls, or 64 ms with no local controls. Pending radio
+interrupts, earlier scheduled work, and transport timing can shorten an idle
+wait. Long values increase latency for work that relies on polling. Radio
+RXPS keeps its own receive schedule.
 
 Companion, Repeater, Room Server and Sensor provide on-demand diagnostics:
 

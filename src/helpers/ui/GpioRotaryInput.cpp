@@ -1,4 +1,5 @@
 #include "GpioRotaryInput.h"
+#include "CompanionInputWake.h"
 #include <helpers/CustomPeripheralConfig.h>
 #if defined(ESP32_PLATFORM) && MESH_CUSTOM_PERIPHERALS
 #include <helpers/I2cExpander.h>
@@ -33,7 +34,7 @@ bool inputLevel(int16_t pin, bool& high) {
 #if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
 // Wake sd_app_evt_wait()/WFI so task-context polling can observe the edge.
 // No quadrature or button state is changed in interrupt context.
-void wakeRotaryPoller() {}
+void wakeRotaryPoller() { mesh::ui::signalCompanionInputEdge(); }
 #endif
 }
 

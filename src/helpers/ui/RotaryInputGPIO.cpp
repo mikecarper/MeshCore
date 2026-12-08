@@ -1,4 +1,5 @@
 #include "RotaryInputGPIO.h"
+#include "CompanionInputWake.h"
 
 bool RotaryInputGPIO::begin() {
 
@@ -7,6 +8,9 @@ bool RotaryInputGPIO::begin() {
   }
   if (_pin_b >= 0) {
     pinMode(_pin_b, _pull_b ? INPUT_PULLUP : INPUT);
+#if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
+    attachInterrupt(uint32_t(_pin_b), mesh::ui::signalCompanionInputEdge, CHANGE);
+#endif
   }
 
   b_prec = digitalRead(_pin_b);

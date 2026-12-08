@@ -1,4 +1,5 @@
 #include "CardputerUITask.h"
+#include <helpers/ui/CompanionInputWake.h>
 
 #include "screen/MainScreen.h"
 #include "screen/NewMessageScreen.h"
@@ -266,6 +267,7 @@ void CardputerUITask::loop() {
   CardputerKeyboard *kb = _board->getKeyboard();
   const Keyboard::Modifiers latched = kb->getModifiers();
   auto event = kb->poll();
+  if (event.changed) mesh::ui::companionInputWake().noteActivity(millis());
 
   ToolsScreen *tools = static_cast<ToolsScreen *>(tools_screen);
   const bool power_off_input = tools && tools->handlePowerOffInput(event);
@@ -291,7 +293,7 @@ void CardputerUITask::loop() {
     showAlert("No answer", 3000);
   }
 
-  if (_top_btn.check() == BUTTON_EVENT_CLICK) {
+  if (_top_btn.checkForCompanion() == BUTTON_EVENT_CLICK) {
     if (!handleNotificationInput() && !isPairingPromptActive()
         && !(tools && tools->isPowerOffPending())) {
       turnDisplayOn();
