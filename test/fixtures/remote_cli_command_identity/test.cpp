@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -35,6 +36,7 @@
 namespace mesh {
 void Packet::calculatePacketHash(uint8_t* out) const { memset(out, 0x42, MAX_HASH_SIZE); }
 struct Utils {
+  static bool isHexChar(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
   template <typename... Args>
   static void sha256(uint8_t* dest, size_t size, Args...) { memset(dest, 0, size); }
   static void toHex(char* dest, const uint8_t* bytes, size_t size) {
@@ -62,7 +64,11 @@ struct ClientInfo {
   bool isRegionMgr() const { return region_mgr; }
   bool isFilterMgr() const { return false; }
 };
-struct Clock { uint32_t getCurrentTime() const { return 1700000000; } };
+struct Clock {
+  uint32_t getCurrentTime() const { return 1700000000; }
+  uint32_t getCurrentTimeUnique() { return next_timestamp++; }
+  uint32_t next_timestamp = 1700000000;
+};
 struct ReceiveProfileScope {
   template <typename Mesh> ReceiveProfileScope(Mesh&, uint8_t, uint32_t) {}
 };
@@ -140,7 +146,9 @@ public:
   TestRadio morse_radio;
   int cancellations = 0;
   mesh::Packet queued_ack;
+  std::array<uint8_t, PUB_KEY_SIZE> reply_secret{};
   std::vector<std::string> replies;
+  std::vector<unsigned long> reply_delays;
   std::vector<std::array<uint8_t, PUB_KEY_SIZE>> recipients;
   std::vector<std::array<uint8_t, PUB_KEY_SIZE>> secrets;
   std::vector<ClientInfo> reply_destinations;
@@ -155,23 +163,35 @@ public:
   bool millisHasNowPassed(uint32_t deadline) const { return int32_t(millis() - deadline) >= 0; }
   int handleRequest(ClientInfo*, uint32_t, uint8_t*, size_t, size_t) { return 0; }
   template <typename... Args> mesh::Packet* createPathReturn(Args...) { return nullptr; }
-  template <typename... Args> mesh::Packet* createDatagram(Args...) { return nullptr; }
+  template <typename Identity>
+  mesh::Packet* createDatagram(uint8_t type, const Identity&, const uint8_t* secret,
+                               const uint8_t* data, size_t length) {
+    if (type != PAYLOAD_TYPE_TXT_MSG) return nullptr;
+    assert(length <= sizeof(queued_ack.payload));
+    memcpy(queued_ack.payload, data, length);
+    queued_ack.payload_len = length;
+    memcpy(reply_secret.data(), secret, reply_secret.size());
+    return &queued_ack;
+  }
   template <typename... Args> bool sendFloodReply(Args...) { return queue_accepts; }
   mesh::Packet* createAck(uint32_t) { return nullptr; }
   template <typename... Args> bool sendClientReply(Args...) {
     ++acknowledgements; return queue_accepts;
   }
-  bool sendRemoteCliReply(ClientInfo* client, const uint8_t* secret, uint8_t, uint32_t,
-                         const char* reply, const TransportKey*, mesh::Packet** queued = nullptr) {
-    if (queued && _cli.morseReply().pending()) _cli.morseReply().prepareReply(&queued_ack);
-    if (!queue_accepts) return false;
-    if (queued) *queued = &queued_ack;
-    std::array<uint8_t, PUB_KEY_SIZE> key{}, shared{};
+  bool sendRemoteCliReply(ClientInfo*, const uint8_t*, uint8_t, uint32_t, const char*,
+                         const TransportKey*, mesh::Packet** queued = nullptr,
+                         bool fast_zero_hop_reply = false);
+  bool sendClientReplyWithFallbackScope(ClientInfo* client, mesh::Packet* packet,
+                                        unsigned long delay, uint8_t, const TransportKey*, bool) {
+    if (!queue_accepts || !packet) return false;
+    std::array<uint8_t, PUB_KEY_SIZE> key{};
     memcpy(key.data(), client->id.pub_key, key.size());
-    memcpy(shared.data(), secret, shared.size());
-    recipients.push_back(key);secrets.push_back(shared);
+    recipients.push_back(key);
+    secrets.push_back(reply_secret);
     reply_destinations.push_back(*client);
-    replies.emplace_back(reply); return true;
+    reply_delays.push_back(delay);
+    replies.emplace_back(reinterpret_cast<const char*>(packet->payload + 5), packet->payload_len - 5);
+    return true;
   }
   void scheduleNormalRadio() {}
   void finishRadioReply(bool delivered) {
@@ -215,18 +235,21 @@ public:
   void processDeferredCliCommand();
 
   void receive(const char* text, uint32_t timestamp, uint32_t logical_id = 99,
-               int sender = 0, bool process = true, uint8_t profile = 0) {
+               int sender = 0, bool process = true, uint8_t profile = 0,
+               uint8_t route = ROUTE_TYPE_DIRECT, uint8_t path_len = 0,
+               uint8_t text_type = TXT_TYPE_CLI_COMMAND) {
     uint8_t wire[MAX_PACKET_PAYLOAD + 1] = {};
     uint8_t secret[PUB_KEY_SIZE] = {};
     memcpy(secret, acl.clients[sender].id.pub_key, sizeof(secret));
     memcpy(wire, &timestamp, sizeof(timestamp));
-    wire[4] = TXT_TYPE_CLI_COMMAND << 2;
+    wire[4] = text_type << 2;
     memcpy(wire + 5, text, strlen(text));
     const size_t size = mesh::RemoteCliRequest::append(wire, sizeof(wire) - 1,
                                                       5, strlen(text), logical_id);
     assert(size != 0);
     mesh::Packet packet;
-    packet.header = ROUTE_TYPE_DIRECT;
+    packet.header = route;
+    packet.path_len = path_len;
     packet.radio_profile = profile;
     packet.radio_generation = 1;
     onPeerDataRecv(&packet, PAYLOAD_TYPE_TXT_MSG, sender, secret, wire, size);
@@ -235,6 +258,76 @@ public:
 };
 
 #include "production.inc"
+
+static void zeroHopAdminReplyDelays() {
+  struct Case {
+    const char* command;
+    unsigned long delay;
+    uint8_t route = ROUTE_TYPE_DIRECT;
+    uint8_t request_path = 0;
+    uint8_t reply_path = 0;
+    uint8_t alt_path = 0xff;
+    uint8_t text_type = TXT_TYPE_CLI_COMMAND;
+    bool admin = true;
+  };
+  const Case cases[] = {
+    {"get tx", 300},
+    {"aB|get name", 300, ROUTE_TYPE_TRANSPORT_DIRECT, 0x40, 0x80},
+    {"ver", 300, ROUTE_TYPE_DIRECT, 0, 0, 0xff, TXT_TYPE_CLI_DATA},
+    {"get radio", 600},
+    {"zz|get tx", 600},
+    {"get tx extra", 600},
+    {"set tx 12", 600},
+    {"tempradio 910.525,62.5,7,5,10", 600},
+    {"get tx", 600, ROUTE_TYPE_FLOOD},
+    {"get tx", 600, ROUTE_TYPE_DIRECT, 1},
+    {"get tx", 600, ROUTE_TYPE_DIRECT, 0, 1},
+    {"get tx", 600, ROUTE_TYPE_DIRECT, 0, 0xff},
+    {"get tx", 600, ROUTE_TYPE_DIRECT, 0, 0, 1},
+    {"get tx", 600, ROUTE_TYPE_DIRECT, 0, 0, 0xff, TXT_TYPE_PLAIN},
+    {"get tx", 600, ROUTE_TYPE_DIRECT, 0, 0, 0xff, TXT_TYPE_CLI_COMMAND, false},
+  };
+  for (const auto& test : cases) {
+    MyMesh value;
+    auto& client = value.acl.clients[0];
+    client.admin = test.admin;
+    client.region_mgr = !test.admin;
+    client.out_path_len = test.reply_path;
+    client.alt_path_len = test.alt_path;
+    value.receive(test.command, 101, 99, 0, true, 0, test.route,
+                  test.request_path, test.text_type);
+    value.receive(test.command, 102, 99, 0, true, 0, test.route,
+                  test.request_path, test.text_type);
+    assert(value.executions == 1);
+    assert((value.reply_delays == std::vector<unsigned long>{test.delay, test.delay}));
+    assert(value.replies.size() == 2 && value.replies[0] == value.replies[1]);
+  }
+  {
+    MyMesh value;
+    value.acl.clients[0].out_path_len = 0;
+    value.receive("get tx", 101);
+    value.acl.clients[0].out_path_len = 1;
+    value.receive("get tx", 102);
+    assert(value.executions == 1);
+    assert((value.reply_delays == std::vector<unsigned long>{300, 600}));
+  }
+  {
+    MyMesh value;
+    value.acl.clients[0].out_path_len = 0;
+    value.receive("get tx", 101);
+    value.receive("get tx", 102, 99, 0, true, 0, ROUTE_TYPE_FLOOD);
+    assert(value.executions == 1);
+    assert((value.reply_delays == std::vector<unsigned long>{300, 600}));
+  }
+  {
+    MyMesh value;
+    value.acl.clients[0].out_path_len = 0;
+    value.receive("get tx", 101, 99, 0, false);
+    value.acl.clients[0].out_path_len = 1;
+    value.processDeferredCliCommand();
+    assert((value.reply_delays == std::vector<unsigned long>{600}));
+  }
+}
 
 #if MESH_ENABLE_HOST_CLI
 static void changeHostRequester(MyMesh& value, int change) {
@@ -357,6 +450,7 @@ static void morseRemoteDispatchCases() {
 }
 
 int main() {
+  zeroHopAdminReplyDelays();
   for (bool drain_first : {false, true}) {
     MyMesh value;
     value.receive("qQ|get radio", 101, 99, 0, drain_first, 1);

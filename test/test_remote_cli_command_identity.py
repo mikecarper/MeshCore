@@ -60,6 +60,7 @@ class RemoteCliCommandIdentityTest(unittest.TestCase):
         delete_start = acl.index("    num_clients--;   // delete from contacts[]")
         delete_end = acl.index("  } else {", delete_start)
         completion = extract_braced(source, "bool MyMesh::completeHostCliRequest(")
+        reply = extract_braced(source, "bool MyMesh::sendRemoteCliReply(")
         serial_reply = extract_braced(source, "bool MyMesh::handleHostCliSerialReply(")
         clear = extract_braced(source, "void MyMesh::clearDeferredCliCommand()")
         packet = (ROOT / "src/Packet.cpp").read_text(encoding="utf-8")
@@ -79,7 +80,9 @@ class RemoteCliCommandIdentityTest(unittest.TestCase):
             (work / "production.inc").write_text("\n".join(
                 (packet_methods, extract_braced(source, "static bool isTelemetryCliReader("),
                  extract_braced(source, "bool MyMesh::deferAdminQuery("),
-                 receive, dispatch, completion, serial_reply, clear)), encoding="utf-8")
+                 *re.findall(r"^#define (?:ZERO_HOP_)?CLI_REPLY_DELAY_MILLIS\s+\d+$", source, re.M),
+                 extract_braced(source, "static bool isFastZeroHopCliQuery("),
+                 receive, reply, dispatch, completion, serial_reply, clear)), encoding="utf-8")
             binary = work / "cli-identity.exe"
             sanitizer = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                          "-fno-pie", "-no-pie"] if sys.platform.startswith("linux") else []

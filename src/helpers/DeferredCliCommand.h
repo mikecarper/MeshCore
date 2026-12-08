@@ -25,6 +25,7 @@ struct DeferredCliCommand {
   uint32_t command_fingerprint;
   uint8_t path_hash_size;
   uint8_t radio_profile = 0;
+  bool fast_zero_hop_reply = false;
   uint32_t radio_generation = 0;
   uint8_t secret[PUB_KEY_SIZE];
   char command[MAX_PACKET_PAYLOAD + 1];
@@ -89,6 +90,7 @@ struct DeferredCliCommand {
     command_fingerprint = 0;
     path_hash_size = 1;
     radio_profile = 0;
+    fast_zero_hop_reply = false;
     radio_generation = 0;
     memset(secret, 0, sizeof(secret));
     memset(command, 0, sizeof(command));

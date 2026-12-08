@@ -212,6 +212,7 @@ static_assert(MAX_ANON_REPLY_LEN >= 8, "anonymous reply prefix must fit");
 #define ANON_REQ_TYPE_BASIC        0x03   // just remote clock
 
 #define CLI_REPLY_DELAY_MILLIS      600
+#define ZERO_HOP_CLI_REPLY_DELAY_MILLIS 300
 
 #if MESH_ENABLE_HOST_CLI
 static_assert(mesh::HostCliBridge::REMOTE_REPLY_MAX
@@ -2886,6 +2887,24 @@ bool MyMesh::silentAdminTextIngress(const mesh::Packet& packet) const {
   return profiles && profiles->adminReplyTxPolicy(1, false) == mesh::RADIO_TX_OFF;
 }
 
+#if !MESH_DISABLE_FAST_ZERO_HOP_CLI_REPLY
+__attribute__((noinline))
+#endif
+static bool isFastZeroHopCliQuery(const mesh::Packet& packet, const ClientInfo& client,
+                                 uint8_t flags, const char* command) {
+#if MESH_DISABLE_FAST_ZERO_HOP_CLI_REPLY
+  return false;
+#endif
+  if (flags == TXT_TYPE_PLAIN || !client.isAdmin() || !packet.isRouteDirect()
+      || packet.getPathHashCount() != 0) return false;
+  if (mesh::Utils::isHexChar(command[0]) && mesh::Utils::isHexChar(command[1])
+      && command[2] == '|') {
+    command += 3;
+  }
+  return strcmp(command, "get tx") == 0 || strcmp(command, "get name") == 0
+      || strcmp(command, "ver") == 0;
+}
+
 bool MyMesh::deferAdminQuery(const mesh::Packet& packet, const char* command) {
   if (!silentAdminTextIngress(packet)) return false;
   while (*command == ' ') ++command;
@@ -3363,7 +3382,8 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
             MESH_DEBUG_PRINTLN("onPeerDataRecv: replaying cached remote CLI reply");
             sendRemoteCliReply(client, secret, packet->getPathHashSize(),
                                sender_timestamp, cached_response,
-                               reply_scoped ? &reply_scope : NULL);
+                               reply_scoped ? &reply_scope : NULL, NULL,
+                               isFastZeroHopCliQuery(*packet, *client, flags, command));
           }
         } else if (deferred_cli_command.matches(client->id.pub_key, request_id, command,
                                                 command_len)) {
@@ -3387,6 +3407,8 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
                              sender_timestamp, error,
                              reply_scoped ? &reply_scope : NULL);
         } else {
+          deferred_cli_command.fast_zero_hop_reply =
+              isFastZeroHopCliQuery(*packet, *client, flags, command);
           deferred_cli_reply_scoped = reply_scoped;
           if (reply_scoped) {
             deferred_cli_reply_scope = reply_scope;
@@ -3402,7 +3424,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
 bool MyMesh::sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
                                 uint8_t path_hash_size, uint32_t sender_timestamp,
                                 const char* reply, const TransportKey* fallback_scope,
-                                mesh::Packet** queued_packet) {
+                                mesh::Packet** queued_packet, bool fast_zero_hop_reply) {
   if (queued_packet != NULL) *queued_packet = NULL;
   if (client == NULL || secret == NULL || reply == NULL) return false;
   if (reply[0] == 0) reply = "OK";
@@ -3436,8 +3458,14 @@ bool MyMesh::sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
     if (_cli.morseReply().pending()) _cli.morseReply().prepareReply(packet);
     else temp_radio_reply_barrier.prepare(packet);
   }
+  // The reply can use a different route from the incoming request. A shared
+  // delay also applies to any alternate path that can carry this reply.
+  const bool fast_reply = fast_zero_hop_reply && allow_redundant_copies && client->isAdmin()
+      && (client->out_path_len & 63) == 0 && mesh::Packet::isValidPathLen(client->out_path_len)
+      && ((client->alt_path_len & 63) == 0 || !mesh::Packet::isValidPathLen(client->alt_path_len));
+  const unsigned long delay = fast_reply ? ZERO_HOP_CLI_REPLY_DELAY_MILLIS : CLI_REPLY_DELAY_MILLIS;
   const bool queued = sendClientReplyWithFallbackScope(
-      client, packet, CLI_REPLY_DELAY_MILLIS, path_hash_size, fallback_scope,
+      client, packet, delay, path_hash_size, fallback_scope,
       allow_redundant_copies);
   if (!queued && !allow_redundant_copies) temp_radio_reply_barrier.clear();
   if (queued && queued_packet != NULL) *queued_packet = packet;
@@ -3750,7 +3778,8 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
       deferred_cli_command.path_hash_size,
       deferred_cli_command.sender_timestamp, reply,
       deferred_cli_reply_scoped ? &deferred_cli_reply_scope : NULL,
-      (arms_temp_radio || arms_morse) ? &queued_reply : NULL);
+      (arms_temp_radio || arms_morse) ? &queued_reply : NULL,
+      deferred_cli_command.fast_zero_hop_reply);
   if (arms_morse) _cli.morseReply().armReply(queued_reply, reply_queued);
   if (arms_temp_radio) {
     radio_reply_secondary = arms_secondary_radio;

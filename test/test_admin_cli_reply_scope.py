@@ -141,7 +141,7 @@ struct MyMesh {
   bool sendDirect(mesh::Packet* p,const uint8_t*,uint8_t,unsigned long) { return queue(p); }
   void replaceActiveMessageRetries(mesh::Packet*,const uint8_t*,uint32_t) {}
   bool sendRemoteCliReply(ClientInfo*,const uint8_t*,uint8_t,uint32_t,
-      const char*,const TransportKey*,mesh::Packet** = nullptr);
+      const char*,const TransportKey*,mesh::Packet** = nullptr,bool = false);
   void onUserGpioTimerCompleted(uint8_t,uint8_t,uint32_t);
   bool pushRoomTextToClient(ClientInfo*,uint32_t,const mesh::Identity&,
                             const char*,uint32_t = 0);
@@ -361,6 +361,8 @@ class AdminCliReplyScopeTests(unittest.TestCase):
                 else:
                     names += ["PUSH_ACK_TIMEOUT_FLOOD",
                               "PUSH_TIMEOUT_BASE", "PUSH_ACK_TIMEOUT_FACTOR"]
+                if role == "repeater":
+                    names.append("ZERO_HOP_CLI_REPLY_DELAY_MILLIS")
                 for name in names:
                     match = re.search(r"^\s*#define\s+" + name + r"\s+.*$",
                                       source + "\n" + header + "\n" + protocol, re.MULTILINE)

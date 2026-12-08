@@ -1042,7 +1042,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   bool sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
                           uint8_t path_hash_size, uint32_t sender_timestamp,
                           const char* reply, const TransportKey* fallback_scope,
-                          mesh::Packet** queued_packet = NULL);
+                          mesh::Packet** queued_packet = NULL, bool fast_zero_hop_reply = false);
   bool sendClientReplyWithFallbackScope(ClientInfo* client, mesh::Packet* packet,
                                         unsigned long delay_millis, uint8_t path_hash_size,
                                         const TransportKey* fallback_scope,
