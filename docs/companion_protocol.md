@@ -1178,6 +1178,12 @@ Use the `SEND_CHANNEL_MESSAGE` command (see [Commands](#commands)).
   valid UTF-8 boundaries.
 - Include a chunk indicator (e.g., "[1/3] message text")
 
+For a prefixed zero-hop repeater `get` or `ver` command, KeyMind Companion
+can retry once within a five-second budget. It waits 2.5 seconds after the
+first transmission and cancels the retry on a reply from the same
+repeater with the matching prefix. The retry changes the attempt
+byte and keeps the original command and timestamp for reply-cache lookup.
+
 ---
 
 ## Response Parsing

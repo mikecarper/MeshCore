@@ -125,7 +125,8 @@ struct CommonRadioPrefs {
   static bool isValidBandwidth(float){return true;}
   @PROTOCOL_MILLI_UNITS@
 };
-struct MyMesh : mesh::Mesh {
+using BaseChatMesh = mesh::Mesh;
+struct MyMesh : BaseChatMesh {
   int8_t rf_rx_disable_pending=-1;uint32_t rf_rx_retry_at=0;
   struct Profiles {
     uint16_t preamble=0,persisted_preamble=0;

@@ -18,6 +18,9 @@ Packet::Packet() {}
 bool Packet::isValidPathLen(uint8_t) { return true; }
 
 struct Utils {
+  static bool isHexChar(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+  }
   // A deterministic test fingerprint retains both input fragments.
   static void sha256(uint8_t* out, size_t len, const uint8_t* a, size_t a_len,
                      const uint8_t* b, size_t b_len) {
@@ -45,6 +48,7 @@ struct ContactInfo {
 class BaseChatMesh {
 public:
   uint8_t payload[MAX_PACKET_PAYLOAD] = {};
+  uint8_t retry_payload[MAX_PACKET_PAYLOAD] = {};
   size_t payload_size = 0;
   bool sent = true;
 
@@ -74,6 +78,13 @@ private:
   uint32_t calcDirectTimeoutMillisFor(uint32_t, uint8_t) { return 400; }
   bool sendFloodScoped(const ContactInfo&, mesh::Packet*) { return sent; }
   bool sendDirect(mesh::Packet*, const uint8_t*, uint8_t) { return sent; }
+  bool isAnyTempRadioActive() const { return false; }
+  bool armZeroHopCliRetry(const ContactInfo&, mesh::Packet*, const char*,
+                           const uint8_t* data, size_t length) {
+    assert(payload_size == length);
+    memcpy(retry_payload, data, length);
+    return true;
+  }
   uint32_t futureMillis(uint32_t delay) { return delay; }
 };
 
@@ -146,4 +157,9 @@ int main() {
   radio.sent = true;
   assert(radio.sendApp(&observer, 19, TXT_TYPE_CLI_DATA, 1, command) == MSG_SEND_SENT_FLOOD);
   assert(radio.wireTimestamp() > failed_timestamp);
+  observer.out_path_len = 0;
+  assert(radio.sendApp(&observer, 20, TXT_TYPE_CLI_DATA, 0, "4A|get tx") == MSG_SEND_SENT_DIRECT);
+  assert(radio.retry_payload[4] == (radio.payload[4] | 1));
+  radio.retry_payload[4] = radio.payload[4];
+  assert(memcmp(radio.retry_payload, radio.payload, radio.payload_size) == 0);
 }

@@ -2377,7 +2377,7 @@ void MyMesh::onRadioProfileCopyQueued(mesh::Packet* packet, const mesh::Packet* 
 }
 
 void MyMesh::onSendComplete(mesh::Packet* packet) {
-  mesh::Mesh::onSendComplete(packet);
+  BaseChatMesh::onSendComplete(packet);
 #if COMPANION_RAK_TRACKER
   dogSendResult(packet, true);
 #endif
@@ -2389,7 +2389,7 @@ void MyMesh::onSendComplete(mesh::Packet* packet) {
 }
 
 void MyMesh::onSendFail(mesh::Packet* packet) {
-  mesh::Mesh::onSendFail(packet);
+  BaseChatMesh::onSendFail(packet);
 #if COMPANION_RAK_TRACKER
   dogSendResult(packet, false);
 #endif

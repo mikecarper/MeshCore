@@ -10,7 +10,8 @@
 namespace {
 class Clock : public mesh::MillisecondClock {
 public:
-  unsigned long getMillis() override { return 0; }
+  uint32_t now = 0;
+  unsigned long getMillis() override { return now; }
 };
 class RTC : public mesh::RTCClock {
 public:
@@ -60,6 +61,20 @@ public:
 };
 class Chat : public BaseChatMesh {
 public:
+  using BaseChatMesh::allowPacketTransmit;
+  using BaseChatMesh::onSendComplete;
+  using BaseChatMesh::onSendFail;
+  void cliReplyFrom(const ContactInfo& sender, const char* text) {
+    mesh::Packet packet;
+    packet.header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_TXT_MSG << PH_TYPE_SHIFT);
+    uint8_t hash[PATH_HASH_SIZE];
+    sender.id.copyHashTo(hash);
+    ASSERT_EQ(1, searchPeersByHash(hash));
+    uint8_t data[40] = {10, 0, 0, 0, TXT_TYPE_CLI_DATA << 2};
+    memcpy(data + 5, text, strlen(text));
+    onPeerDataRecv(&packet, PAYLOAD_TYPE_TXT_MSG, 0, sender.getSharedSecret(self_id),
+                   data, 5 + strlen(text));
+  }
   uint8_t getFloodRetryMaxAttempts(const mesh::Packet*) const override { return 0; }
   uint8_t getDirectRetryMaxAttempts(const mesh::Packet*) const override { return 0; }
   void receivedTextFromFirstContact(mesh::Packet& packet) {
@@ -76,6 +91,7 @@ public:
   bool forward_packets = false, reject_primary_groups = false;
   bool bind_secondary_groups = false, packet_group_search = false;
   uint32_t direct_forward_delay = 0;
+  uint32_t direct_timeout = 100;
   uint8_t extra_acks = 0;
   unsigned group_admissions = 0, group_searches = 0, received_groups = 0;
   uint8_t last_search_origin = 0xFF;
@@ -138,7 +154,9 @@ public:
   bool onSignedMessageRecv(const ContactInfo&, mesh::Packet*, uint32_t,
                            const uint8_t*, const char*) override { return true; }
   uint32_t calcFloodTimeoutMillisFor(uint32_t) const override { return 100; }
-  uint32_t calcDirectTimeoutMillisFor(uint32_t, uint8_t) const override { return 100; }
+  uint32_t calcDirectTimeoutMillisFor(uint32_t, uint8_t) const override {
+    return direct_timeout;
+  }
   void onSendTimeout() override {}
   void onChannelMessageRecv(const mesh::GroupChannel&, mesh::Packet*, uint32_t,
                             const char*) override {}
@@ -362,6 +380,108 @@ TEST_F(ContactImport, OffContactAndChannelReportFailureWithoutLeakingPackets) {
     EXPECT_FALSE(chat.sendGroupData(channel, nullptr, path, 1, data, sizeof(data)));
     EXPECT_EQ(0, pool.getOutboundTotal()); EXPECT_EQ(8, pool.getFreeCount());
   }
+}
+
+TEST_F(ContactImport, ZeroHopCliRetryKeepsTheFirstRadioAndExpiresAtFiveSeconds) {
+  radio.dual = true;
+  radio.config.secondary.mode = mesh::RadioProfileMode::RxTx;
+  ContactInfo repeater;
+  repeater.id.pub_key[0] = 17;
+  repeater.type = ADV_TYPE_REPEATER;
+  repeater.tx_radio = mesh::RADIO_TX_SECONDARY;
+  repeater.out_path_len = 0x80;  // Three-byte hash width with no hops.
+  ASSERT_TRUE(chat.addContact(repeater));
+  chat.begin();
+  uint32_t deadline = 0;
+  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
+            chat.sendCommandData(repeater, 42, 0, TXT_TYPE_CLI_DATA, "4A|get tx", deadline));
+  EXPECT_EQ(5000U, deadline);
+  ASSERT_EQ(1, pool.getOutboundTotal());
+  auto* first = pool.getNextOutbound(1);
+  ASSERT_NE(nullptr, first);
+  clock.now = 700;
+  chat.onSendComplete(first);
+  pool.free(first);
+
+  ASSERT_EQ(1, pool.getOutboundTotal());
+  const auto* retry = pool.getOutboundByIdx(0);
+  EXPECT_EQ(1, retry->radio_profile);
+  EXPECT_EQ(0, retry->getPathHashCount());
+  EXPECT_EQ(3, retry->getPathHashSize());
+  EXPECT_EQ(nullptr, pool.getNextOutbound(3199));
+  clock.now = 4500;
+  EXPECT_FALSE(chat.allowPacketTransmit(retry));
+  clock.now = 5000;
+  EXPECT_FALSE(chat.allowPacketTransmit(retry));
+  chat.loop();
+  EXPECT_EQ(0, pool.getOutboundTotal());
+  EXPECT_EQ(8, pool.getFreeCount());
+}
+
+TEST_F(ContactImport, OnlyAMatchingCliReplyCancelsTheRetry) {
+  ContactInfo repeater, other;
+  repeater.id.pub_key[0] = 17;
+  repeater.type = ADV_TYPE_REPEATER;
+  other = repeater;
+  other.id.pub_key[0] = 18;
+  ASSERT_TRUE(chat.addContact(repeater));
+  ASSERT_TRUE(chat.addContact(other));
+  chat.begin();
+  uint32_t timeout = 0;
+  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
+            chat.sendCommandData(repeater, 42, 0, TXT_TYPE_CLI_DATA, "4A|get name", timeout));
+  auto* first = pool.getNextOutbound(1);
+  ASSERT_NE(nullptr, first);
+  chat.onSendComplete(first);
+  pool.free(first);
+  ASSERT_EQ(1, pool.getOutboundTotal());
+  chat.cliReplyFrom(other, "4A|wrong repeater");
+  chat.cliReplyFrom(repeater, "4B|out of order");
+  ASSERT_EQ(1, pool.getOutboundTotal());
+  chat.cliReplyFrom(repeater, "4A|its name");
+  EXPECT_EQ(0, pool.getOutboundTotal());
+  EXPECT_EQ(8, pool.getFreeCount());
+}
+
+TEST_F(ContactImport, ZeroHopCliWritesDoNotScheduleRetries) {
+  ContactInfo repeater;
+  repeater.id.pub_key[0] = 17;
+  repeater.type = ADV_TYPE_REPEATER;
+  ASSERT_TRUE(chat.addContact(repeater));
+  chat.begin();
+  uint32_t timeout = 0;
+  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
+            chat.sendCommandData(repeater, 42, 0, TXT_TYPE_CLI_DATA, "4A|set tx 22", timeout));
+  auto* first = pool.getNextOutbound(1);
+  ASSERT_NE(nullptr, first);
+  chat.onSendComplete(first);
+  pool.free(first);
+  EXPECT_EQ(0, pool.getOutboundTotal());
+  EXPECT_EQ(8, pool.getFreeCount());
+}
+
+TEST_F(ContactImport, ASlowFirstSendKeepsItsReplyWindowWithoutRetrying) {
+  ContactInfo repeater;
+  repeater.id.pub_key[0] = 17;
+  repeater.type = ADV_TYPE_REPEATER;
+  ASSERT_TRUE(chat.addContact(repeater));
+  chat.begin();
+  uint32_t timeout = 0;
+  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
+            chat.sendCommandData(repeater, 42, 0, TXT_TYPE_CLI_DATA, "4A|get tx", timeout));
+  auto* first = pool.getNextOutbound(1);
+  ASSERT_NE(nullptr, first);
+  clock.now = 3000;
+  chat.onSendComplete(first);
+  pool.free(first);
+  EXPECT_EQ(0, pool.getOutboundTotal());
+  EXPECT_EQ(8, pool.getFreeCount());
+
+  chat.direct_timeout = 2000;
+  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
+            chat.sendCommandData(repeater, 43, 0, TXT_TYPE_CLI_DATA, "4B|get tx", timeout));
+  EXPECT_EQ(6000U, timeout);
+  EXPECT_EQ(7, pool.getFreeCount());
 }
 
 TEST_F(ContactImport, SameHashChannelsKeepIndependentTransmitChoices) {

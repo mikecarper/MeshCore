@@ -23,6 +23,9 @@ class RemoteCliCommandIdentityTest(unittest.TestCase):
         routing = companion[start:end] + "}\n(void)replacement_entry;\n(void)expected_ack;\nreturn result;\n"
         chat_mesh = (ROOT / "src/helpers/BaseChatMesh.cpp").read_text(encoding="utf-8")
         wire = extract_braced(chat_mesh, "int BaseChatMesh::sendCommandData(")
+        budget = re.search(r"static constexpr uint32_t ZERO_HOP_CLI_BUDGET_MS = \d+;", chat_mesh)
+        self.assertIsNotNone(budget)
+        wire = budget.group(0) + "\n" + extract_braced(chat_mesh, "static bool hasCliReplyPrefix(") + "\n" + wire
         fixture = (FIXTURE.parent / "companion.cpp").read_text(encoding="ascii")
         compile_run(self, fixture, flags=("-Wno-unused-parameter",),
                     headers={"app_routing.inc": routing, "command_wire.inc": wire})

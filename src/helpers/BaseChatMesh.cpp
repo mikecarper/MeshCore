@@ -33,6 +33,93 @@ mesh::companion::ChannelArray& mesh::companion::rtcChannels() {
 
 #define CLI_REPLY_DELAY_MILLIS      600
 
+static constexpr uint32_t ZERO_HOP_CLI_RETRY_MS = 2500;
+static constexpr uint32_t ZERO_HOP_CLI_BUDGET_MS = 5000;
+
+static bool hasCliReplyPrefix(const char* text) {
+  return mesh::Utils::isHexChar(text[0]) && mesh::Utils::isHexChar(text[1])
+      && text[2] == '|';
+}
+
+bool BaseChatMesh::armZeroHopCliRetry(const ContactInfo& recipient, mesh::Packet* first,
+                                    const char* text, const uint8_t* data, size_t data_len) {
+  auto& pending = zero_hop_cli_retry;
+  if (pending.retry || _mgr->getFreeCount() <= _mgr->getRetryPacketReserve()) return false;
+
+  auto* retry = createDatagram(PAYLOAD_TYPE_TXT_MSG, recipient.id,
+                               recipient.getSharedSecret(self_id), data, data_len);
+  if (!retry) return false;
+  retry->radio_profile = first->radio_profile;
+  retry->radio_origin = first->radio_origin;
+  retry->radio_generation = first->radio_generation;
+  retry->radio_origin_generation = first->radio_origin_generation;
+  retry->radio_bound = first->radio_bound;
+  retry->tx_radio = first->radio_profile == 0 ? mesh::RADIO_TX_PRIMARY : mesh::RADIO_TX_SECONDARY;
+  pending.first = first;
+  pending.retry = retry;
+  pending.deadline = _ms->getMillis() + ZERO_HOP_CLI_BUDGET_MS;
+  memcpy(pending.peer, recipient.id.pub_key, PUB_KEY_SIZE);
+  memcpy(pending.prefix, text, sizeof(pending.prefix));
+  return true;
+}
+
+void BaseChatMesh::cancelZeroHopCliRetry() {
+  auto& pending = zero_hop_cli_retry;
+  if (!pending.retry) return;
+  if (pending.queued) {
+    if (getOutboundInFlight() == pending.retry) {
+      pending.cancelled = true;
+      cancelOutboundRadioRetry(pending.retry);
+      return;
+    }
+    for (int i = _mgr->getOutboundTotal() - 1; i >= 0; --i) {
+      if (_mgr->getOutboundByIdx(i) == pending.retry) {
+        releasePacket(_mgr->removeOutboundByIdx(i));
+        break;
+      }
+    }
+  } else {
+    releasePacket(pending.retry);
+  }
+  pending = {};
+}
+
+void BaseChatMesh::onSendComplete(mesh::Packet* packet) {
+  mesh::Mesh::onSendComplete(packet);
+  auto& pending = zero_hop_cli_retry;
+  if (packet == pending.retry) {
+    pending = {};
+  } else if (packet == pending.first) {
+    const int32_t remaining = static_cast<int32_t>(pending.deadline - _ms->getMillis());
+    if (remaining <= static_cast<int32_t>(ZERO_HOP_CLI_RETRY_MS)) {
+      cancelZeroHopCliRetry();
+      return;
+    }
+    pending.first = nullptr;
+    pending.queued = true;
+    sendDirect(pending.retry, nullptr, packet->path_len, ZERO_HOP_CLI_RETRY_MS);
+  }
+}
+
+void BaseChatMesh::onSendFail(mesh::Packet* packet) {
+  mesh::Mesh::onSendFail(packet);
+  if (packet == zero_hop_cli_retry.retry) zero_hop_cli_retry = {};
+  else if (packet == zero_hop_cli_retry.first) cancelZeroHopCliRetry();
+}
+
+bool BaseChatMesh::allowPacketTransmit(const mesh::Packet* packet) const {
+  const auto& pending = zero_hop_cli_retry;
+  if (packet != nullptr && packet == pending.retry) {
+    const int32_t remaining = static_cast<int32_t>(pending.deadline - _ms->getMillis());
+    if (pending.cancelled || remaining <= CLI_REPLY_DELAY_MILLIS) return false;
+    if (static_cast<uint32_t>(remaining - CLI_REPLY_DELAY_MILLIS)
+        <= _radio->getProfileAirtime(packet->radio_profile, packet->getRawLength(), packet->tx_cr)) {
+      return false;
+    }
+  }
+  return mesh::Mesh::allowPacketTransmit(packet);
+}
+
 bool BaseChatMesh::sendFloodScoped(const ContactInfo& recipient, mesh::Packet* pkt, uint32_t delay_millis) {
   return sendFlood(pkt, delay_millis);
 }
@@ -422,6 +509,12 @@ void BaseChatMesh::onPeerDataRecv(mesh::Packet* packet, uint8_t type, int sender
       }
     } else if (flags == TXT_TYPE_CLI_DATA) {
       char *text = (char *)&data[5];
+      const auto& pending = zero_hop_cli_retry;
+      if (pending.retry && !pending.cancelled && len >= 8 && text[2] == '|'
+          && memcmp(pending.prefix, text, sizeof(pending.prefix)) == 0
+          && from.id.matches(pending.peer)) {
+        cancelZeroHopCliRetry();
+      }
       onCommandDataRecv(from, packet, sender_timestamp, text);  // let UI know
       // NOTE: no ack expected for CLI_DATA replies
 
@@ -763,6 +856,18 @@ int BaseChatMesh::sendCommandData(const ContactInfo& recipient,
   if (!sent) {
     est_timeout = 0;
     return MSG_SEND_FAILED;
+  }
+  if (attempt == 0 && est_timeout <= ZERO_HOP_CLI_BUDGET_MS
+      && (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND)
+      && !isAnyTempRadioActive() && recipient.type == ADV_TYPE_REPEATER
+      && (recipient.out_path_len & 63) == 0 && text_len > 3
+      && hasCliReplyPrefix(text)
+      && (strncmp(text + 3, "get ", 4) == 0 || strcmp(text + 3, "ver") == 0)) {
+    // Change the attempt without changing the cached request identity.
+    temp[4] |= 1;
+    if (armZeroHopCliRetry(recipient, pkt, text, temp, 5 + text_len)) {
+      est_timeout = ZERO_HOP_CLI_BUDGET_MS;
+    }
   }
   txt_send_timeout = futureMillis(est_timeout);
   return rc;
@@ -1277,6 +1382,12 @@ bool ContactsIterator::hasNext(const BaseChatMesh* mesh, ContactInfo& dest) {
 
 void BaseChatMesh::loop() {
   Mesh::loop();
+
+  const auto& pending = zero_hop_cli_retry;
+  if (pending.retry && !pending.cancelled
+      && static_cast<int32_t>(pending.deadline - _ms->getMillis()) <= 0) {
+    cancelZeroHopCliRetry();
+  }
 
   if (txt_send_timeout && millisHasNowPassed(txt_send_timeout)) {
     // failed to get an ACK
