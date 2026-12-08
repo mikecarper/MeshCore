@@ -4,6 +4,8 @@
 
 # Power saving for Repeaters and Companions
 
+[Repeater settings](#repeaters) · [Companion settings](#companions)
+
 ## Repeaters
 
 ### Maximum power savings
@@ -151,29 +153,70 @@ if discovery and monitoring can run less often.
 
 ## Companions
 
-### Preserve phone access and battery life
+<a id="preserve-phone-access-and-battery-life"></a>
+
+### Maximum power savings for a phone Companion
+
+Use these settings for a battery-powered Companion connected to a phone by
+Bluetooth and listening on one LoRa profile. Run the commands your build
+supports in the Companion's local CLI. Leave out commands for features you use,
+such as a second LoRa profile, GPS tracking, or on-device alerts.
 
 ```text
 set powersaving on
-get powersaving.poll.ms
-get powersaving
-get radio.rxps.status
+set radio2 off
+set radio.rxps 8
+set repeat off
+set mt.rebroadcast off
+set wifi off
+set espnow off
+set gps off
+set display.mode off
+set leds off
+set buzzer off
+set vibration off
+set usb.logging off
 ```
 
-Companions default to a 12 ms idle poll with polled controls, 32 ms with
-GPIO-wake controls, or 64 ms with no local controls. Eligible BLE builds
-request a [1-second Bluetooth interval after sync](companion_cli.md#1-second-bluetooth-interval).
-The CPU services pending work sooner than the configured poll when an event
-wakes it. Keep Bluetooth on for a BLE-connected phone.
+Keep Bluetooth on. If you need to see the pairing PIN, use
+`set display.mode button-pairing` with `set display.timeout 15`.
+Check `get radio.rxps.status` for `effective=armed` and test on your weakest
+LoRa link. If you miss packets, try `set radio.rxps 6`, then `set radio.rxps off`
+if needed. [Display modes](cli_commands.md#set-display-modes-and-timeouts)
+· [LoRa receive power saving](cli_commands.md#view-or-change-rx-duty-cycle-power-saving)
+
+#### CPU idle and Bluetooth timing
+
+Check `get powersaving.poll.ms`. The firmware picks the idle interval from the
+controls the build uses. If an older saved setting overrides it, use the
+matching command below.
+
+| Local controls | Idle poll setting |
+| --- | --- |
+| Polled keyboard, button, or other input | `set powersaving.poll.ms 12` |
+| All controls wake the CPU by GPIO interrupt | `set powersaving.poll.ms 32` |
+| No local controls, such as a screenless Heltec V4 | `set powersaving.poll.ms 64` |
+
+Button or rotary activity keeps the CPU awake for 15 seconds after the last
+input. On a headless build, you can try a longer interval up to 4096 ms. Test
+phone sync, app commands, and packet reception before keeping it.
 [Companion power saving](companion_cli.md#power-saving)
+
+On nRF52 builds with adjustable BLE timing, use `set bluetooth.interval 1000`.
+The Companion requests one second after sync and pending transfers finish,
+then requests faster timing when transfers resume. The phone chooses the
+actual interval reported by `get bluetooth.interval`. ESP32 Bluetooth timing
+adjusts automatically with `set powersaving on`.
+[Bluetooth timing by build](companion_cli.md#1-second-bluetooth-interval)
+
+#### Keep the features you use
 
 | Change | What to check |
 | --- | --- |
-| Shorten screen-on time | Try `set display.mode button` and `set display.timeout 15` on OLED or TFT. Keep `button-pairing` if you need to see the BLE PIN during pairing. On e-paper, adjust for how long you want the screen to stay usable. [Display modes](cli_commands.md#set-display-modes-and-timeouts) |
-| Reduce alert output | Disable software LEDs with `set leds off`. Use `set buzzer off` or `set vibration off` when those outputs are unnecessary. Set per-channel or per-contact notification rules to wake the screen only for traffic you care about. [Notification builder](notifications.md) |
-| Run only the transport you use | If your phone connects by BLE, disable unused Wi-Fi and ESP-NOW where supported. If using wired or Wi-Fi access instead, `set bluetooth off` can stop BLE when another management connection is active. Use Wi-Fi modem sleep `min` when you need Wi-Fi and verify app reconnection. [Bluetooth controls](cli_commands.md#turn-bluetooth-on-or-off-companion) · [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
-| Save GPS for when it matters | `set gps off` suits ordinary messaging, `set gps clock` handles periodic time sync, and `set gps ps` duty-cycles positioning on supported boards. Check your position update cadence if you use tracking. [GPS modes](cli_commands.md#view-or-change-gps-state) |
-| Reduce RF and CPU work | Keep only the radio profiles you need, leave USB logging off during normal use, and start with `set cpu.freq auto` where supported. Test lower LoRa TX power on the longest link you need. If experimenting with RXPS, start with `conservative` and compare it to continuous RX on weak routes. [RXPS levels](cli_commands.md#view-or-change-rx-duty-cycle-power-saving) |
+| Screen or alerts | Use a timed display mode and notification rules for the traffic you care about. [Display modes](cli_commands.md#set-display-modes-and-timeouts) · [Notification builder](notifications.md) |
+| Wi-Fi or wired access | Keep your active transport enabled. You can disable BLE with `set bluetooth off` when another management connection is active. For Wi-Fi, try `set wifi.powersave min` and verify app reconnection. [Bluetooth controls](cli_commands.md#turn-bluetooth-on-or-off-companion) · [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
+| GPS | Use `set gps clock` for periodic time sync or `set gps ps` for duty-cycled positioning on supported boards. Check your position update cadence if you use tracking. [GPS modes](cli_commands.md#view-or-change-gps-state) |
+| LoRa range | Lower `set tx <dBm>` in steps and test delivery on the longest link you use. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) |
 
 ### Packet filters and optional transmissions
 
@@ -183,11 +226,6 @@ wakes it. Keep Bluetooth on for a BLE-connected phone.
   applied after the radio receives the packet.
   [Duplicate channel messages](companion_cli.md#duplicate-channel-messages)
   · [Notification rules](notifications.md)
-- If you only use the Companion as a client, turn off unused **Repeat Mode**
-  with `set repeat off`. Keep `mt.rebroadcast` off unless you intend to
-  relay Meshtext traffic. Apply network forwarding filters on the repeater.
-  [Companion Repeat Mode](companion_cli.md#change-frequency-in-repeat-mode)
-  · [Meshtext rebroadcasting](meshtext.md#1-rooftop-device)
 - Check for redundant sends across radio1 and radio2. Where you use
   `tx.channel` or `tx.user`, select the profile the destination needs.
   A lower flood retry budget reduces extra sends for your own floods.
