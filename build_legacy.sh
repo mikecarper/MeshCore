@@ -4265,6 +4265,16 @@ apply_nrf52_size_profile() {
   # OTA, the 8 KiB loop stack, and each board's application/storage layout.
   append_platformio_build_unflags "-Ofast"
 
+  if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
+    case "${env_name,,}" in
+      heltec_t114_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
+        # One fewer reassembly buffer leaves room for the weekly activity table.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=1"
+        record_build_reduction "LoRa OTA receives one block per flight with Full sensors"
+        ;;
+    esac
+  fi
+
   # Color-display repeaters retain the 64 KiB reset-retained OTA arena,
   # 8 KiB loop stack, 50 neighbours, sensors and their full runtime margin.
   # T096 already uses the smaller RGB332 canvas. Select it for T1's

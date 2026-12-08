@@ -3875,14 +3875,21 @@ bool handleCompanionWirelessCommand(const char* command, char* reply, size_t siz
 }
 
 #if COMPANION_RTC_TERMINAL_INPUT
-static_assert(sizeof(usb_terminal_line) + sizeof(ota_console_line) + 6 <= 6144,
+static_assert(sizeof(usb_terminal_line) + 3
+#if defined(ESP32) && defined(WIFI_SSID) && defined(ENABLE_OTA)
+                  + sizeof(ota_console_line) + 3
+#endif
+                  <= 6144,
               "Leave RTC FAST bank space for the SDK and retained board state");
 static void resetCompanionRtcTerminalInput() {
   // RTC bytes may survive a reboot; no prior command or credential is adopted.
   // Ordinary BSS state resets separately. Clear before starting any transport.
   clearUsbTerminalLine();
+  usb_terminal_discard_line = false;
+#if defined(ESP32) && defined(WIFI_SSID) && defined(ENABLE_OTA)
   ota_console_clear_line();
-  usb_terminal_discard_line = ota_console_discard_line = false;
+  ota_console_discard_line = false;
+#endif
 }
 #endif
 

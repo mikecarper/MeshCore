@@ -326,6 +326,7 @@ namespace mesh { struct Utils {
             'radio.chip',                            # Detected LoRa transceiver identity
             'radio.preamble',                        # Written through the fifth set radio field
             'radio.rxps.config',                     # Detail view of radio.rxps
+            'telemetry.',                            # Read-only telemetry history query prefix
             'tx.status',                             # HIL-only applied-power verification
             'wifi.status', 'wifi.ip',                # Live WiFi link state
         })

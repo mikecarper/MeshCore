@@ -13,6 +13,7 @@ import shlex
 
 
 PROFILE = "RAK_4631_companion_radio_full"
+POCKET_PROFILE = "Mesh_pocket_companion_radio_full"
 PORT_RELATIVE = "cores/nRF5/freertos/portable/GCC/nrf52/port.c"
 PORT_SHA256 = "68f8983b7c67f63d2949829387fdf984635a1d1a23fef46488dd233b3156f36a"
 PORT_PATTERN = "*cores*nRF5*freertos*portable*GCC*nrf52*port.c"
@@ -50,6 +51,10 @@ def without_lto(flags):
             if not isinstance(flag, str) or not flag.startswith("-flto")]
 
 
+def size_flags(env_name):
+    return RAK4631_SIZE_FLAGS if env_name in (PROFILE, "Mesh_pocket_companion_radio_usb") else SIZE_FLAGS
+
+
 def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
                 ccflags=(), linkflags=()):
     """Fail closed outside the reviewed board, role, options and non-HIL build."""
@@ -62,7 +67,10 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
         return False
     options = flag_tokens(flags) + flag_tokens(ccflags) + flag_tokens(linkflags)
     values = helpers.flag_defines(options, cppdefines)
-    if env_name != PROFILE and not helpers.rak3401_full_size_variant(env_name, values):
+    alias = str(values.get("OTA_VARIANT", "")).strip("\"'")
+    pocket_full = (env_name == "Mesh_pocket_companion_radio_usb" and alias == POCKET_PROFILE
+                   and helpers._enabled(values.get("COMPANION_RADIO_FULL", 0)))
+    if env_name != PROFILE and not pocket_full and not helpers.rak3401_full_size_variant(env_name, values):
         return False
     for name in ("MESH_NRF52_OTA_PACING_SIZE", "MESH_NRF52_FLASH_TRIM",
                  "MESH_NRF52_COMPANION_TRIM", "COMPANION_RADIO_FULL"):
@@ -72,13 +80,11 @@ def size_policy(platform, mcu, env_name, src_filter, flags=(), cppdefines=(),
     # untouched rather than rebinding its private port copy or instrumentation.
     if any("HIL" in name and value is not None for name, value in values.items()):
         return False
-    alias = values.get("OTA_VARIANT")
-    if env_name == PROFILE and alias is not None and str(alias).strip("\"'") != PROFILE:
+    if env_name == PROFILE and alias and alias != PROFILE:
         return False
     # Do not override explicit alternate code-generation choices. The base
     # recipe has no positive counterparts to these qualified negative flags.
-    size_flags = RAK4631_SIZE_FLAGS if env_name == PROFILE else SIZE_FLAGS
-    if any(flag.replace("-fno-", "-f", 1) in options for flag in size_flags):
+    if any(flag.replace("-fno-", "-f", 1) in options for flag in size_flags(env_name)):
         return False
     if "-fno-lto" in options:
         return False
@@ -125,7 +131,7 @@ def install(build_env):
         return False
     reviewed_port(platform.get_package_dir("framework-arduinoadafruitnrf52"))
     # Keep the Full image below the A/B journal without changing the layout.
-    flags = list(RAK4631_SIZE_FLAGS if build_env.get("PIOENV") == PROFILE else SIZE_FLAGS)
+    flags = list(size_flags(build_env.get("PIOENV")))
     build_env.AppendUnique(CCFLAGS=flags, BUILD_FLAGS=flags, LINKFLAGS=flags)
     build_env.AddBuildMiddleware(compile_port_without_lto, PORT_PATTERN)
     build_env[_INSTALLED] = True

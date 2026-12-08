@@ -3,6 +3,11 @@
 #include "MyMesh.h"
 #include <helpers/HardwareCommand.h>
 #include <helpers/ui/DisplayNightLocation.h>
+#if MESH_FLOOD_RULE_ACTIVITY_RTC
+using RepeaterActivity = mesh::flood_activity::Week<FLOOD_PACKET_FILTER_SLOTS, uint64_t>;
+template<> RTC_SLOW_ATTR __attribute__((used)) RepeaterActivity::Day
+    RepeaterActivity::rtc_days[Days] asm("mesh_flood_rule_activity_rtc") = {};
+#endif
 #if MESH_STM32_COMPACT_RX_DELAY
 #include <helpers/stm32/CompanionRxDelay.h>
 #endif

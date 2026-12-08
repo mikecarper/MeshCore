@@ -11,6 +11,15 @@
 #ifndef MESH_ENABLE_FLOOD_RULE_ACTIVITY
 #define MESH_ENABLE_FLOOD_RULE_ACTIVITY 1
 #endif
+#ifndef MESH_FLOOD_RULE_ACTIVITY_RTC
+#define MESH_FLOOD_RULE_ACTIVITY_RTC 0
+#endif
+#if MESH_FLOOD_RULE_ACTIVITY_RTC
+#if !defined(ESP32_PLATFORM) || !MESH_ENABLE_FLOOD_RULE_ACTIVITY
+#error "RTC flood activity requires an enabled ESP32 filter engine"
+#endif
+#include <esp_attr.h>
+#endif
 
 namespace mesh { namespace flood_activity {
 
@@ -32,7 +41,13 @@ class Week {
   static_assert(Slots <= sizeof(Mask) * 8, "Rule slots must fit in the action mask");
   static_assert(sizeof(Day) == (Slots + 2) * sizeof(uint32_t), "Update the activity heap budget");
 
-  std::unique_ptr<Day[]> days;
+#if MESH_FLOOD_RULE_ACTIVITY_RTC
+  static Day rtc_days[Days];  // One rule engine owns the RTC bank in each image.
+  Day* history() const { return rtc_days; }
+#else
+  std::unique_ptr<Day[]> owned_days;
+  Day* history() const { return owned_days.get(); }
+#endif
   bool allocation_failed = false;
 
   static const char* selector(const char* command, bool aliases) {
@@ -56,14 +71,19 @@ class Week {
   }
 
 public:
+#if MESH_FLOOD_RULE_ACTIVITY_RTC
+  Week() { for (Day& day : rtc_days) day = Day{}; }
+#endif
   void record(uint32_t epoch, Mask actions) {
     if (!MESH_ENABLE_FLOOD_RULE_ACTIVITY || !emergencypower::State::usesRtc(epoch) || allocation_failed) return;
-    if (!days) {
-      days.reset(new (std::nothrow) Day[Days]);
-      if (!days) { allocation_failed = true; return; }
+#if !MESH_FLOOD_RULE_ACTIVITY_RTC
+    if (!owned_days) {
+      owned_days.reset(new (std::nothrow) Day[Days]);
+      if (!owned_days) { allocation_failed = true; return; }
     }
+#endif
     const uint32_t utc_day = epoch / SecondsPerDay;
-    Day& day = days[utc_day % Days];
+    Day& day = history()[utc_day % Days];
     if (day.utc_day > utc_day) return;  // A backward correction cannot replace newer history.
     if (day.utc_day != utc_day) {
       day = Day{};
@@ -77,11 +97,13 @@ public:
   }
 
   void clearRule(size_t slot) {
+    auto* days = history();
     if (MESH_ENABLE_FLOOD_RULE_ACTIVITY && days)
       for (unsigned i = 0; i < Days; ++i) days[i].filtered[slot] = 0;
   }
 
   void clearRules() {
+    auto* days = history();
     if (MESH_ENABLE_FLOOD_RULE_ACTIVITY && days)
       for (unsigned i = 0; i < Days; ++i) memset(days[i].filtered, 0, sizeof(days[i].filtered));
   }
@@ -114,6 +136,7 @@ public:
 
     static const char* const weekdays[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     const uint32_t today = epoch / SecondsPerDay;
+    const Day* days = history();
     int written = snprintf(reply, capacity, "Rule %u %u/3 UTC\nDay Packets Filtered %%", slot, page + 1);
     for (unsigned age = page * DaysPerPage; age < Days && age < (page + 1) * DaysPerPage; ++age) {
       if (written < 0 || size_t(written) >= capacity) break;

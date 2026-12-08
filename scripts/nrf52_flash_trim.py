@@ -356,6 +356,7 @@ def install(build_env):
             flags, cppdefines):
         if "MESH_CLI_SHARE_REPLY_COPIES" not in flag_defines(flags, cppdefines):
             build_env.AppendUnique(CPPDEFINES=[("MESH_CLI_SHARE_REPLY_COPIES", 1)])
+    if not infrastructure:
         install_ota_pacing_size(build_env)
     if infrastructure:
         names = ("local OTA target name only" if definitions.get("OTA_TARGET_NAME_TABLE") == 0

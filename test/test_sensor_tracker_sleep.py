@@ -212,7 +212,7 @@ struct Board {unsigned sleeps=0,last=0;
  unsigned absolute_calls=0;uint32_t deadline=0;
  void sleep(unsigned value){++sleeps;last=value;}
  void sleepMilliseconds(unsigned value){++sleeps;last=value;}
- void sleepThroughIdleTicks(uint32_t, uint32_t duration){++sleeps;last=duration;}
+ void sleepThroughIdleTicks(uint32_t, uint32_t duration, bool (*)()){++sleeps;last=duration;}
  bool isUsbHostConnected() const {return false;}
  bool isRadioTestActive() const {return false;}
  void sleepUntilMicroseconds(uint32_t value){++sleeps;++absolute_calls;deadline=value;}

@@ -97,6 +97,28 @@ def esp_fixture(path, modern=False, fragmented=False, internal_length=0x10000):
 
 
 class FirmwareRamTest(unittest.TestCase):
+    def test_flood_activity_rtc_requires_the_complete_linked_bank(self):
+        flags = {"MESH_FLOOD_RULE_ACTIVITY_RTC": 1}
+        name = "mesh_flood_rule_activity_rtc"
+        address = 0x50000000
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "firmware.elf"
+            for target, slots in (("repeater", 63), ("room_server", 31)):
+                for size in (7 * (slots + 2) * 4, 4):
+                    with self.subTest(target=target, size=size):
+                        elf = elf32(path, {name: (address, size)}, bytes(size), address,
+                                    writable=True, symbol_sections={name: 1}, symbol_types={name: 1})
+                        policy = ram.requirements("ESP32_PLATFORM", flags, target)
+                        original = policy["required_heap_bytes"]
+                        if size == 4:
+                            with self.assertRaisesRegex(ValueError, "RTC SLOW bank"):
+                                ram.account_linked_flood_activity(elf, "ESP32_PLATFORM", flags, policy, [])
+                        else:
+                            ram.account_linked_flood_activity(elf, "ESP32_PLATFORM", flags, policy, [])
+                            self.assertEqual(policy["linked_rtc_flood_rule_activity_bytes"], size)
+                            self.assertEqual(policy["required_heap_bytes"], original - size - 16)
+                            self.assertEqual(policy["components"]["allocation_and_transient_margin"], 16384)
+
     def test_esp32_rooms_budget_the_default_rule_table(self):
         target = "Tbeam_room_server"
         component = "room_flood_rule_table"

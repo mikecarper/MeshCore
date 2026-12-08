@@ -12,7 +12,7 @@ from test_replay_reset_integration import extract_braced
 
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = (ROOT / 'examples/companion_radio/main.cpp').read_text()
-DEFINES = ('ESP32_PLATFORM=1', 'COMPANION_RADIO_FULL=1', 'HELTEC_WIRELESS_PAPER=1',
+DEFINES = ('ESP32=1', 'ESP32_PLATFORM=1', 'COMPANION_RADIO_FULL=1', 'HELTEC_WIRELESS_PAPER=1',
            'ENABLE_USB_INTERFACE=1', 'WIFI_SSID="test"', 'ENABLE_OTA=1',
            'CONFIG_IDF_TARGET_ESP32S3=1', 'CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=1',
            'COMPANION_RTC_TERMINAL_INPUT=1')
@@ -193,7 +193,28 @@ int main() {
                     capture_output=True, text=True, timeout=15)
                 self.assertNotEqual(result.returncode, 0)
 
-    def test_only_wireless_paper_full_selects_rtc_input_without_capacity_changes(self):
+    def test_cardputer_ble_resets_its_usb_rtc_line_without_a_tcp_console(self):
+        defines = [item for item in DEFINES if not item.startswith(
+            ('COMPANION_RADIO_FULL=', 'HELTEC_WIRELESS_PAPER=', 'WIFI_SSID=', 'ENABLE_OTA='))]
+        defines += ['M5STACK_CARDPUTER_ADV=1', 'BLE_PIN_CODE=123456']
+        code = '\n'.join('#define ' + item.replace('=', ' ', 1) for item in defines)
+        code += '\n#include <cstring>\n#include <cstddef>\n#define MAX_TRANS_UNIT 255\n'
+        code += '#include <helpers/CompanionRtcTerminalInput.h>\n' + declaration('usb_terminal_line')
+        code += '\nstatic size_t usb_terminal_line_len=0;\nstatic bool usb_terminal_discard_line=false;\n'
+        code += extract_braced(MAIN, 'static void clearUsbTerminalLine()') + '\n'
+        code += extract_braced(MAIN, 'static void resetCompanionRtcTerminalInput()') + r'''
+int main() {
+  memset(usb_terminal_line, 'x', sizeof(usb_terminal_line));
+  usb_terminal_line_len = sizeof(usb_terminal_line);
+  usb_terminal_discard_line = true;
+  resetCompanionRtcTerminalInput();
+  for (char c : usb_terminal_line) if (c) return 1;
+  return usb_terminal_line_len || usb_terminal_discard_line;
+}
+'''
+        subprocess.run([str(self.build(code))], check=True, timeout=10)
+
+    def test_full_overlay_selects_rtc_input_only_for_wireless_paper(self):
         source = (ROOT / 'build_legacy.sh').read_text()
         self.assertEqual(source.count('-DCOMPANION_RTC_TERMINAL_INPUT=1'), 1)
         start = source.index('  # BLE + WiFi exhaust internal DRAM')

@@ -61,6 +61,14 @@ class CompanionOtaIncludeTest(unittest.TestCase):
             identity.write_text(
                 "#pragma once\nclass IncludeTestFilesystem;\n"
                 "#define FILESYSTEM IncludeTestFilesystem\n"
+                "#include <stddef.h>\n#include <stdint.h>\n"
+                "constexpr uint8_t FILE_O_READ = 0;\n"
+                "class File {\npublic:\n"
+                "  explicit File(IncludeTestFilesystem&);\n"
+                "  bool open(const char*, uint8_t);\n"
+                "  size_t size() const;\n"
+                "  size_t read(uint8_t*, size_t);\n"
+                "  void close();\n};\n"
             )
             if not (usb or ble):
                 # Prove that small/non-OTA images do not gain these dependencies.

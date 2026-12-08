@@ -310,6 +310,38 @@ int main() {
 
 
 class FloodRuleCliTests(unittest.TestCase):
+    def test_rtc_activity_does_not_adopt_previous_boot_counters(self):
+        source = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text()
+        start = source.index("using RepeaterActivity = ")
+        storage = source[start:source.index("#endif", start)]
+        code = '#include <helpers/FloodRuleActivity.h>\n#include <cassert>\n' + storage + r'''
+int main() {
+  constexpr uint32_t monday = 1785715200;
+  auto active = [](unsigned slot) { return slot == 0; };
+  char reply[157];
+  {
+    RepeaterActivity stats;
+    stats.record(monday, 1);
+    assert(stats.handleGet("get fr.stats.1", reply, sizeof(reply), monday, 63, true, active));
+    assert(strstr(reply, "Mon 1 1 100.00%"));
+  }
+  RepeaterActivity restarted;
+  assert(restarted.handleGet("get fr.stats.1", reply, sizeof(reply), monday, 63, true, active));
+  assert(strstr(reply, "Mon 0 0 n/a"));
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="flood-rule-rtc-") as folder:
+            work = Path(folder)
+            (work / "esp_attr.h").write_text(
+                '#define RTC_SLOW_ATTR __attribute__((section(".rtc.force_slow")))\n')
+            cpp, binary = work / "rtc.cpp", work / "rtc"
+            cpp.write_text(code)
+            subprocess.run(["g++", "-std=c++11", "-flto", "-DESP32_PLATFORM=1",
+                            "-DMESH_FLOOD_RULE_ACTIVITY_RTC=1", "-DFLOOD_PACKET_FILTER_SLOTS=63",
+                            "-I" + str(work), "-I" + str(ROOT / "src"), str(cpp), "-o", str(binary)],
+                           check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_actual_repeater_parser_and_evaluator(self):
         source = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text()
         header = (ROOT / "examples/simple_repeater/MyMesh.h").read_text()

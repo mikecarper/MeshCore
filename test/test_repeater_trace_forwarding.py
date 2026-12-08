@@ -81,7 +81,9 @@ struct MyMesh : mesh::Mesh {
   bool recv_pkt_channel_scope_rejected = false, recv_pkt_regionless_scope_set = false;
   bool recv_pkt_channel_scope_bypass = false, looped = false;
   const void* recv_pkt_region = this;
-  unsigned recv_pkt_filter_match_mask = 0;
+  uint64_t recv_pkt_filter_match_mask = 0;
+  struct FloodRuleSample { uint64_t actions = 0; };
+  FloodRuleSample* recv_pkt_filter_sample = nullptr;
   bool filter_block = false, moderation_block = false, clock_sync_mesh_edge_enabled = false;
   unsigned commits = 0, clock_samples = 0;
   SimpleMeshTables tables;
@@ -93,7 +95,7 @@ struct MyMesh : mesh::Mesh {
   TestRadio* _radio = &radio;
   bool floodChannelDataHopApplies(const mesh::Packet*) const { return true; }
   bool isLooped(const mesh::Packet*, const uint8_t*) { return looped; }
-  bool shouldBlockFloodPacketForward(const mesh::Packet*, unsigned) { return filter_block; }
+  bool shouldBlockFloodPacketForward(const mesh::Packet*, uint64_t, uint64_t*) { return filter_block; }
   bool shouldBlockFloodGroupTextForward(const mesh::Packet*) { return moderation_block; }
   void commitFloodPacketFilterRates(const mesh::Packet*, unsigned) { ++commits; }
   void recordAcceptedFloodClockSample(const mesh::Packet*) { ++clock_samples; }

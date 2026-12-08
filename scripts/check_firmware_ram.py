@@ -761,6 +761,28 @@ def account_rak4631_linked_oled(elf, platform, mcu, defines, target, policy, reg
     policy["linked_display_driver_bytes"] = size
 
 
+def account_linked_flood_activity(elf, platform, defines, policy, regions):
+    if not integer(defines, "MESH_FLOOD_RULE_ACTIVITY_RTC", 0):
+        return
+    budget = policy["components"].get("flood_rule_activity")
+    storage = unique_elf_object(elf, "mesh_flood_rule_activity_rtc")
+    if platform != "ESP32_PLATFORM" or budget is None or storage is None:
+        raise ValueError("RTC flood activity requires a linked ESP32 history bank")
+    address, size, section_index = storage
+    if not 0 < section_index < len(elf.sections):
+        raise ValueError("RTC flood activity storage must be in an allocated section")
+    section = elf.sections[section_index]
+    if (size != budget - 16 or section[2] & 3 != 3
+            or not 0x50000000 <= address < address + size <= 0x50002000
+            or not section[3] <= address < address + size <= section[3] + section[5]
+            or any(address < end and address + size > start for start, end, _ in regions)):
+        raise ValueError("flood activity history must fit the linked RTC SLOW bank")
+    del policy["components"]["flood_rule_activity"]
+    policy["required_heap_bytes"] = max(
+        sum(policy["components"].values()), integer(defines, "MESH_MIN_RUNTIME_HEAP", 0))
+    policy["linked_rtc_flood_rule_activity_bytes"] = size
+
+
 def check_firmware(elf_path, platform, mcu, defines, target, output=None):
     elf = FirmwareElf(elf_path)
     if platform == "ESP32_PLATFORM":
@@ -775,6 +797,7 @@ def check_firmware(elf_path, platform, mcu, defines, target, output=None):
     policy = requirements(platform, defines, target)
     regions = heap_regions(elf, platform, mcu)
     account_rak4631_linked_oled(elf, platform, mcu, defines, target, policy, regions)
+    account_linked_flood_activity(elf, platform, defines, policy, regions)
     available = sum(end - start for start, end, _ in regions)
     largest = max((end - start for start, end, _ in regions), default=0)
     passed = available >= policy["required_heap_bytes"] and largest >= policy["required_contiguous_bytes"]

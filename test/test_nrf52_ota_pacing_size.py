@@ -105,6 +105,14 @@ class Nrf52OtaPacingSizeTest(unittest.TestCase):
                 self.assertFalse(self.policy(env_name="RAK_3401_companion_radio_usb",
                                              flags=flags[:index] + flags[index + 1:]))
 
+    def test_mesh_pocket_uses_trim_only_for_full_overlay(self):
+        env_name = "Mesh_pocket_companion_radio_usb"
+        flags = ["-DCOMPANION_RADIO_FULL=1", "-DOTA_VARIANT=Mesh_pocket_companion_radio_full"]
+        self.assertTrue(self.policy(env_name=env_name, flags=flags))
+        self.assertFalse(self.policy(env_name=env_name, flags=flags[:1]))
+        self.assertFalse(self.policy(env_name=env_name, flags=flags[1:]))
+        self.assertFalse(self.policy(env_name="Mesh_pocket_companion_radio_ble", flags=flags))
+
     def test_explicit_optouts_conflicts_and_hil_preserve_existing_policy(self):
         for flag in (
             "-DMESH_NRF52_OTA_PACING_SIZE=0", "-UMESH_NRF52_OTA_PACING_SIZE",

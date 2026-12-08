@@ -30,6 +30,7 @@ bool custom_enabled=true, shared_button=true;
 struct ButtonAdapter {
   unsigned polls=0, resumes=0; int pending=0;
   int check() { ++polls; int e=pending; pending=0; return e; }
+  int checkForCompanion() { return check(); }
   void update() { ++polls; }
   void resume() { ++resumes; pending=0; }
 } user_btn;
@@ -148,7 +149,7 @@ class RotaryNavigationTests(unittest.TestCase):
         compiler = shutil.which('g++') or shutil.which('clang++')
         self.assertIsNotNone(compiler)
         fixture = (ROOT/'test/fixtures/companion_ui_deadlines.cpp').read_text(encoding='ascii')
-        prefix = fixture.split('@LOOP@', 1)[0]
+        prefix = '#include <helpers/ui/CompanionInputWake.h>\n' + fixture.split('@LOOP@', 1)[0]
         prefix = prefix.replace('namespace UIColor', ADAPTER+'\nnamespace UIColor', 1)
         prefix = prefix.replace('struct Prefs {', 'struct Prefs { bool powersaving_enabled=false;')
         prefix = prefix.replace('void enterCLIRescue()',
@@ -170,6 +171,7 @@ class RotaryNavigationTests(unittest.TestCase):
                     cpp=Path(work)/f'{variant}.cpp'; binary=Path(work)/variant
                     cpp.write_text(generated,encoding='ascii')
                     command=[compiler,'-std=c++17','-Wall','-Wextra','-Werror','-Wno-unused-function',
+                        '-I'+str(ROOT/'src'),
                         *SANITIZER_FLAGS,'-DMESH_CUSTOM_PERIPHERALS=1','-DPIN_USER_BTN=0',
                         '-DUI_HAS_JOYSTICK=0','-DCOMPANION_FEATURE_READER=0','-DAUTO_OFF_MILLIS=0',
                         '-DAUTO_SHUTDOWN_MILLIVOLTS=3400','-DUI_ORIG='+str(int(variant=='ui-orig')),
