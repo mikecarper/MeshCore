@@ -57,6 +57,8 @@ bool BaseChatMesh::armZeroHopCliRetry(const ContactInfo& recipient, mesh::Packet
   retry->tx_radio = first->radio_profile == 0 ? mesh::RADIO_TX_PRIMARY : mesh::RADIO_TX_SECONDARY;
   pending.first = first;
   pending.retry = retry;
+  pending.queued = false;
+  pending.cancelled = false;
   pending.deadline = _ms->getMillis() + ZERO_HOP_CLI_BUDGET_MS;
   memcpy(pending.peer, recipient.id.pub_key, PUB_KEY_SIZE);
   memcpy(pending.prefix, text, sizeof(pending.prefix));
@@ -81,14 +83,15 @@ void BaseChatMesh::cancelZeroHopCliRetry() {
   } else {
     releasePacket(pending.retry);
   }
-  pending = {};
+  pending.retry = nullptr;
 }
 
 void BaseChatMesh::onSendComplete(mesh::Packet* packet) {
   mesh::Mesh::onSendComplete(packet);
   auto& pending = zero_hop_cli_retry;
+  if (!pending.retry) return;
   if (packet == pending.retry) {
-    pending = {};
+    pending.retry = nullptr;
   } else if (packet == pending.first) {
     const int32_t remaining = static_cast<int32_t>(pending.deadline - _ms->getMillis());
     if (remaining <= static_cast<int32_t>(ZERO_HOP_CLI_RETRY_MS)) {
@@ -103,8 +106,10 @@ void BaseChatMesh::onSendComplete(mesh::Packet* packet) {
 
 void BaseChatMesh::onSendFail(mesh::Packet* packet) {
   mesh::Mesh::onSendFail(packet);
-  if (packet == zero_hop_cli_retry.retry) zero_hop_cli_retry = {};
-  else if (packet == zero_hop_cli_retry.first) cancelZeroHopCliRetry();
+  auto& pending = zero_hop_cli_retry;
+  if (!pending.retry) return;
+  if (packet == pending.retry) pending.retry = nullptr;
+  else if (packet == pending.first) cancelZeroHopCliRetry();
 }
 
 bool BaseChatMesh::allowPacketTransmit(const mesh::Packet* packet) const {
@@ -857,7 +862,7 @@ int BaseChatMesh::sendCommandData(const ContactInfo& recipient,
     est_timeout = 0;
     return MSG_SEND_FAILED;
   }
-  if (attempt == 0 && est_timeout <= ZERO_HOP_CLI_BUDGET_MS
+  if (attempt == 0
       && (txt_type == TXT_TYPE_CLI_DATA || txt_type == TXT_TYPE_CLI_COMMAND)
       && !isAnyTempRadioActive() && recipient.type == ADV_TYPE_REPEATER
       && (recipient.out_path_len & 63) == 0 && text_len > 3

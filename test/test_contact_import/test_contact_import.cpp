@@ -383,6 +383,8 @@ TEST_F(ContactImport, OffContactAndChannelReportFailureWithoutLeakingPackets) {
 }
 
 TEST_F(ContactImport, ZeroHopCliRetryKeepsTheFirstRadioAndExpiresAtFiveSeconds) {
+  // Chat's normal route estimate would yield a 7.8-second CLI timeout.
+  chat.direct_timeout = 2600;
   radio.dual = true;
   radio.config.secondary.mode = mesh::RadioProfileMode::RxTx;
   ContactInfo repeater;
