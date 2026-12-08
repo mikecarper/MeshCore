@@ -33,7 +33,8 @@ mesh::companion::ChannelArray& mesh::companion::rtcChannels() {
 
 #define CLI_REPLY_DELAY_MILLIS      600
 
-static constexpr uint32_t ZERO_HOP_CLI_RETRY_MS = 2500;
+static constexpr int32_t ZERO_HOP_CLI_MIDPOINT_MS = 2500;
+static constexpr int32_t ZERO_HOP_CLI_MIN_REPLY_WAIT_MS = 1000;
 static constexpr uint32_t ZERO_HOP_CLI_BUDGET_MS = 5000;
 
 static bool hasCliReplyPrefix(const char* text) {
@@ -94,13 +95,16 @@ void BaseChatMesh::onSendComplete(mesh::Packet* packet) {
     pending.retry = nullptr;
   } else if (packet == pending.first) {
     const int32_t remaining = static_cast<int32_t>(pending.deadline - _ms->getMillis());
-    if (remaining <= static_cast<int32_t>(ZERO_HOP_CLI_RETRY_MS)) {
+    const int32_t until_midpoint = remaining - ZERO_HOP_CLI_MIDPOINT_MS;
+    const int32_t wait = until_midpoint > ZERO_HOP_CLI_MIN_REPLY_WAIT_MS
+        ? until_midpoint : ZERO_HOP_CLI_MIN_REPLY_WAIT_MS;
+    if (remaining <= wait + CLI_REPLY_DELAY_MILLIS) {
       cancelZeroHopCliRetry();
       return;
     }
     pending.first = nullptr;
     pending.queued = true;
-    sendDirect(pending.retry, nullptr, packet->path_len, ZERO_HOP_CLI_RETRY_MS);
+    sendDirect(pending.retry, nullptr, packet->path_len, wait);
   }
 }
 

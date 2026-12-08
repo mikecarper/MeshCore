@@ -410,7 +410,7 @@ TEST_F(ContactImport, ZeroHopCliRetryKeepsTheFirstRadioAndExpiresAtFiveSeconds) 
   EXPECT_EQ(1, retry->radio_profile);
   EXPECT_EQ(0, retry->getPathHashCount());
   EXPECT_EQ(3, retry->getPathHashSize());
-  EXPECT_EQ(nullptr, pool.getNextOutbound(3199));
+  EXPECT_EQ(nullptr, pool.getNextOutbound(2499));
   clock.now = 4500;
   EXPECT_FALSE(chat.allowPacketTransmit(retry));
   clock.now = 5000;
@@ -473,10 +473,34 @@ TEST_F(ContactImport, ASlowFirstSendKeepsItsReplyWindowWithoutRetrying) {
             chat.sendCommandData(repeater, 42, 0, TXT_TYPE_CLI_DATA, "4A|get tx", timeout));
   auto* first = pool.getNextOutbound(1);
   ASSERT_NE(nullptr, first);
-  clock.now = 3000;
+  clock.now = 3550;
   chat.onSendComplete(first);
   pool.free(first);
   EXPECT_EQ(0, pool.getOutboundTotal());
+  EXPECT_EQ(8, pool.getFreeCount());
+}
+
+TEST_F(ContactImport, ZeroHopCliRetryStillFitsAfterALateFirstTransmission) {
+  ContactInfo repeater;
+  repeater.id.pub_key[0] = 17;
+  repeater.type = ADV_TYPE_REPEATER;
+  ASSERT_TRUE(chat.addContact(repeater));
+  chat.begin();
+  uint32_t timeout = 0;
+  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
+            chat.sendCommandData(repeater, 42, 0, TXT_TYPE_CLI_DATA, "4A|get tx", timeout));
+  auto* first = pool.getNextOutbound(1);
+  ASSERT_NE(nullptr, first);
+  clock.now = 3000;
+  chat.onSendComplete(first);
+  pool.free(first);
+  EXPECT_EQ(nullptr, pool.getNextOutbound(3999));
+  auto* retry = pool.getNextOutbound(4001);
+  ASSERT_NE(nullptr, retry);
+  clock.now = 4001;
+  EXPECT_TRUE(chat.allowPacketTransmit(retry));
+  chat.onSendComplete(retry);
+  pool.free(retry);
   EXPECT_EQ(8, pool.getFreeCount());
 }
 
