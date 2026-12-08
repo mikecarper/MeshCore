@@ -1332,7 +1332,8 @@ bool MyMesh::allowPacketTransmit(const mesh::Packet* packet) const {
   if (reply && reply->copies_left < DIRECT_CLI_EXTRA_REPLIES) {
     const int32_t remaining = static_cast<int32_t>(reply->deadline - _ms->getMillis());
     if (remaining <= 0 || isAnyTempRadioActive()
-        || getTransmitAirtime(packet) >= static_cast<uint32_t>(remaining)) return false;
+        || _radio->getProfileAirtime(packet->radio_profile, packet->getRawLength(), packet->tx_cr)
+            >= static_cast<uint32_t>(remaining)) return false;
   }
   // Enforce on the final transmit profile too, including cross-profile copies
   // already queued before a setting changed. Local replies stay available.
@@ -2967,7 +2968,7 @@ mesh::DispatcherAction MyMesh::onRecvPacket(mesh::Packet* pkt) {
   const auto previous_cli_deadline = rx_direct_cli_reply_deadline;
   rx_direct_cli_reply_deadline = 0;
   if (pkt->getPayloadType() == PAYLOAD_TYPE_TXT_MSG && pkt->isRouteDirect()
-      && pkt->getPathHashCount() == 0 && !pkt->radio_local && pkt->radio_profile == 0) {
+      && pkt->getPathHashCount() == 0 && !pkt->radio_local) {
     rx_direct_cli_reply_deadline = _ms->getMillis() + DIRECT_CLI_REPLY_WINDOW_MS;
     if (rx_direct_cli_reply_deadline == 0) rx_direct_cli_reply_deadline = 1;
   }
@@ -3422,11 +3423,14 @@ bool MyMesh::sendRemoteCliReply(ClientInfo* client, const uint8_t* secret,
                                         reply_data, 5 + text_len);
   if (packet) packet->radio_reply = client->isAdmin();  // includes delayed admin GPIO completion
   if (packet && burst) {
-    packet->tx_radio = mesh::RADIO_TX_PRIMARY;
     burst->packet = packet;
     burst->deadline = direct_reply_deadline;
     burst->copies_left = DIRECT_CLI_EXTRA_REPLIES;
-    return sendDirect(packet, nullptr, (path_hash_size - 1) << 6, CLI_REPLY_DELAY_MILLIS);
+    const bool queued = sendDirect(packet, nullptr, (path_hash_size - 1) << 6, CLI_REPLY_DELAY_MILLIS);
+    // The dispatcher can report a failure on the original profile and still
+    // admit this packet on the other profile under the normal reply policy.
+    burst->packet = queued ? packet : nullptr;
+    return queued;
   }
   // A state-changing reply tracks its first copy on each selected profile.
   // Suppress alternate paths and retries, which could outlive the handoff.
@@ -4672,6 +4676,15 @@ const MyMesh::DirectCliReplyBurst* MyMesh::findDirectCliReply(const mesh::Packet
   return nullptr;
 }
 
+void MyMesh::trackDirectCliReplyCopy(mesh::Packet* packet, const mesh::Packet* original) {
+  const auto* burst = findDirectCliReply(original);
+  if (!burst) return;
+  auto* copy = findDirectCliReply(nullptr);
+  if (!copy) return;
+  *copy = *burst;
+  copy->packet = packet;
+}
+
 void MyMesh::repeatDirectCliReply(mesh::Packet* packet) {
   auto* burst = findDirectCliReply(packet);
   if (!burst) return;
@@ -4679,8 +4692,10 @@ void MyMesh::repeatDirectCliReply(mesh::Packet* packet) {
   if (!burst->copies_left || isAnyTempRadioActive()
       || _mgr->getFreeCount() <= DIRECT_CLI_REPLY_PACKET_RESERVE) return;
   const int32_t remaining = static_cast<int32_t>(burst->deadline - _ms->getMillis());
+  const uint32_t airtime =
+      _radio->getProfileAirtime(packet->radio_profile, packet->getRawLength(), packet->tx_cr);
   if (remaining <= static_cast<int32_t>(DIRECT_CLI_REPLY_GAP_MS)
-      || getTransmitAirtime(packet) >= static_cast<uint32_t>(remaining) - DIRECT_CLI_REPLY_GAP_MS) return;
+      || airtime >= static_cast<uint32_t>(remaining) - DIRECT_CLI_REPLY_GAP_MS) return;
 
   auto* copy = obtainNewPacket();
   if (!copy) return;
@@ -4716,6 +4731,7 @@ void MyMesh::onSendComplete(mesh::Packet* packet) {
 
 void MyMesh::onRadioProfileCopyQueued(mesh::Packet* packet, const mesh::Packet* original,
                                      uint8_t priority) {
+  trackDirectCliReplyCopy(packet, original);
 #if MESH_ENABLE_DIRECT_OTA_ADMIN
   direct_ota_admin.onRadioProfileCopyQueued(packet, original);
 #endif
@@ -4727,9 +4743,13 @@ void MyMesh::onRadioProfileCopyQueued(mesh::Packet* packet, const mesh::Packet* 
   mesh::Mesh::onRadioProfileCopyQueued(packet, original, priority);
 }
 
+void MyMesh::clearDirectCliReply(mesh::Packet* packet) {
+  if (auto* burst = findDirectCliReply(packet)) burst->packet = nullptr;
+}
+
 void MyMesh::onSendFail(mesh::Packet* packet) {
   mesh::Mesh::onSendFail(packet);
-  if (auto* burst = findDirectCliReply(packet)) burst->packet = nullptr;
+  clearDirectCliReply(packet);
 #if MESH_ENABLE_DIRECT_OTA_ADMIN
   direct_ota_admin.onSendFail(packet);
 #endif

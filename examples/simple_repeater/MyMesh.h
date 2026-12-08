@@ -425,7 +425,9 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
 
   DirectCliReplyBurst* findDirectCliReply(mesh::Packet* packet);
   const DirectCliReplyBurst* findDirectCliReply(const mesh::Packet* packet) const;
+  void trackDirectCliReplyCopy(mesh::Packet* packet, const mesh::Packet* original);
   void repeatDirectCliReply(mesh::Packet* packet);
+  void clearDirectCliReply(mesh::Packet* packet);
 #if MESH_ENABLE_HOST_CLI
   bool host_cli_waiting;
   bool host_cli_claimed;

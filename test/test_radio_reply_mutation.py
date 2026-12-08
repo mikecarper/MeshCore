@@ -92,6 +92,9 @@ struct MyMesh : mesh::Mesh {
   void onSendComplete(mesh::Packet*) override;
   void onSendFail(mesh::Packet*) override;
   void onRadioProfileCopyQueued(mesh::Packet*, const mesh::Packet*, uint8_t) override;
+  void trackDirectCliReplyCopy(mesh::Packet*, const mesh::Packet*) {}
+  void repeatDirectCliReply(mesh::Packet*) {}
+  void clearDirectCliReply(mesh::Packet*) {}
   void finishRadioReply(bool);
   void serviceRadioReplyDeadline();
   void arm(mesh::Packet* a, mesh::Packet* b = nullptr) {
