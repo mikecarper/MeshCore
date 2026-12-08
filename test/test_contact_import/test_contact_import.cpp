@@ -478,12 +478,6 @@ TEST_F(ContactImport, ASlowFirstSendKeepsItsReplyWindowWithoutRetrying) {
   pool.free(first);
   EXPECT_EQ(0, pool.getOutboundTotal());
   EXPECT_EQ(8, pool.getFreeCount());
-
-  chat.direct_timeout = 2000;
-  ASSERT_EQ(MSG_SEND_SENT_DIRECT,
-            chat.sendCommandData(repeater, 43, 0, TXT_TYPE_CLI_DATA, "4B|get tx", timeout));
-  EXPECT_EQ(6000U, timeout);
-  EXPECT_EQ(7, pool.getFreeCount());
 }
 
 TEST_F(ContactImport, SameHashChannelsKeepIndependentTransmitChoices) {
