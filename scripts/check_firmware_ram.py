@@ -306,6 +306,10 @@ def requirements(platform, defines, target):
                 # complete name index, with a rare, freed-on-return heap
                 # lookup buffer instead of increasing the loop stack.
                 parts["ota_target_name_lookup"] = 4096 + 16
+        if (full and target.lower() == "rak_wismesh_tag_companion_radio_full"
+                and integer(defines, "OTA_TARGET_NAME_FRONT_CODED", 0)
+                and integer(defines, "OTA_TARGET_NAME_FINGERPRINTS", 0)):
+            parts["ota_target_name_lookup"] = 4096 + 16
         if "BLE_PIN_CODE" in defines:
             parts["bluetooth_worker_stacks"] = 5920
         if cooperative_rak_ethernet and "WITH_RS232_BRIDGE" in defines:

@@ -1981,7 +1981,7 @@ int main() {
                 self.assertNotIn("ethernet_companion_worker",
                                  ram.requirements(platform, defines, target)["components"])
 
-    def test_only_rak_sd_full_companion_counts_large_name_lookup(self):
+    def test_rak_sd_full_companion_counts_large_name_lookup(self):
         flags = {"ENABLE_OTA": 1, "OTA_SD_STORE": 1, "OTA_RAK15002_SD_STORE": 1,
                  "OTA_TARGET_NAME_FRONT_CODED": 1, "COMPANION_RADIO_FULL": 1, "OTA_SEEDER_ONLY": 1}
         full = ram.requirements("NRF52_PLATFORM", flags, "RAK_4631_companion_radio_full")
@@ -1994,6 +1994,16 @@ int main() {
                                      if key not in ("COMPANION_RADIO_FULL", "OTA_SEEDER_ONLY")},
                                      "RAK_4631_repeater_unified_lora_ota")
         self.assertNotIn("ota_target_name_lookup", receiver["components"])
+
+    def test_wismesh_tag_full_reserves_its_fingerprinted_name_lookup(self):
+        flags = {"ENABLE_OTA": 1, "COMPANION_RADIO_FULL": 1, "OTA_SEEDER_ONLY": 1,
+                 "OTA_TARGET_NAME_FRONT_CODED": 1, "OTA_TARGET_NAME_FINGERPRINTS": 1}
+        target = "RAK_WisMesh_Tag_companion_radio_full"
+        full = ram.requirements("NRF52_PLATFORM", flags, target)
+        self.assertEqual(full["components"]["ota_target_name_lookup"], 4112)
+        flags["OTA_TARGET_NAME_FINGERPRINTS"] = 0
+        without = ram.requirements("NRF52_PLATFORM", flags, target)
+        self.assertNotIn("ota_target_name_lookup", without["components"])
 
     def test_queue_sharing_applies_to_qualified_direct_full_builds_only(self):
         source = '#include "src/helpers/ota/OtaMemoryPolicy.h"\n#ifdef OTA_SHARED_COMPANION_QUEUE\nSHARING_ENABLED\n#endif\n'
