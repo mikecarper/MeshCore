@@ -23,6 +23,10 @@
 
 namespace mesh { namespace flood_activity {
 
+#if MESH_FLOOD_RULE_ACTIVITY_RTC
+void* rtcHistory();  // The single role in this image supplies its typed bank.
+#endif
+
 template <typename Mask>
 void mark(Mask* actions, unsigned slot) {
   if (MESH_ENABLE_FLOOD_RULE_ACTIVITY && actions) *actions |= Mask(1) << slot;
@@ -42,8 +46,7 @@ class Week {
   static_assert(sizeof(Day) == (Slots + 2) * sizeof(uint32_t), "Update the activity heap budget");
 
 #if MESH_FLOOD_RULE_ACTIVITY_RTC
-  static Day rtc_days[Days];  // One rule engine owns the RTC bank in each image.
-  Day* history() const { return rtc_days; }
+  Day* history() const { return static_cast<Day*>(rtcHistory()); }
 #else
   std::unique_ptr<Day[]> owned_days;
   Day* history() const { return owned_days.get(); }
@@ -72,7 +75,11 @@ class Week {
 
 public:
 #if MESH_FLOOD_RULE_ACTIVITY_RTC
-  Week() { for (Day& day : rtc_days) day = Day{}; }
+  using Storage = Day[Days];
+  Week() {
+    Day* const days = history();
+    for (unsigned i = 0; i < Days; ++i) days[i] = Day{};
+  }
 #endif
   void record(uint32_t epoch, Mask actions) {
     if (!MESH_ENABLE_FLOOD_RULE_ACTIVITY || !emergencypower::State::usesRtc(epoch) || allocation_failed) return;

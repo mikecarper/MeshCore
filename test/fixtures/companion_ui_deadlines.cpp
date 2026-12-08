@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <helpers/ui/CompanionInputWake.h>
 
 static uint32_t now_ms = 0;
 static uint32_t millis() { return now_ms; }

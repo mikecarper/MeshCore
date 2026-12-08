@@ -253,7 +253,9 @@ int main() {
         nrf52 = (ROOT / "src/helpers/NRF52Board.cpp").read_text()
         body = function_body(nrf52, "void NRF52Board::sleep(uint32_t secs)")
         self.assertIn("event-driven sleep instead of timed sleep", body)
-        self.assertIn("sd_app_evt_wait();", body)
+        self.assertIn("waitForSoftDeviceEvent(diagnostics);", body)
+        wait = function_body(nrf52, "static bool waitForSoftDeviceEvent(bool diagnostics)")
+        self.assertIn("sd_app_evt_wait();", wait)
 
     def test_polled_rak_ethernet_holds_event_sleep_through_pending_off(self):
         main = (ROOT / "examples/companion_radio/main.cpp").read_text()
@@ -262,6 +264,7 @@ int main() {
         fixture = r'''
 #include <cassert>
 #include <helpers/PowerSavingDiagnostics.h>
+#include <helpers/ui/CompanionInputWake.h>
 uint32_t millis() { return 0; }
 struct Prefs { bool powersaving_enabled; };
 struct Mesh {

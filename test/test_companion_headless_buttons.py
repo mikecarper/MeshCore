@@ -18,6 +18,7 @@ HARNESS = r'''
 #include <cstdint>
 #include <initializer_list>
 #include <string>
+#include <helpers/ui/CompanionInputWake.h>
 #define PIN_USER_BTN 7
 #define UI_HAS_JOYSTICK 0
 #define UI_WIFI_SETUP_HOME_PAGE 0
@@ -47,7 +48,7 @@ struct Mesh {
 struct Button {
   int event=0;
   unsigned polls=0;
-  int check() { ++polls; const int result=event; event=0; return result; }
+  int checkForCompanion() { ++polls; const int result=event; event=0; return result; }
 } user_btn;
 struct Display {
   bool on=true;
@@ -207,6 +208,7 @@ class CompanionHeadlessButtonTests(unittest.TestCase):
                       if sys.platform.startswith("linux") else [])
         result = subprocess.run([
             os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            "-I", str(ROOT / "src"),
             *sanitizers, "-DCOMPANION_FEATURE_READER=" + str(int(reader)),
             *(["-DUI_HAS_NAV_INPUT=1"] if nav else []), str(cpp), "-o", str(binary)
         ], capture_output=True, text=True, timeout=60)

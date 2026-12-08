@@ -47,6 +47,7 @@ class CompanionUiDeadlineTests(unittest.TestCase):
             cpp.write_text(generated, encoding='ascii')
             command = [
                 compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
+                '-I' + str(ROOT / 'src'),
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie',
                 '-DUI_ORIG=' + str(int(variant == 'ui-orig')), '-DUI_HAS_JOYSTICK=0',
                 '-DUI_TINY_CACHE=' + str(int(variant == 'ui-tiny-cache')),

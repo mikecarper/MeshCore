@@ -149,7 +149,7 @@ class RotaryNavigationTests(unittest.TestCase):
         compiler = shutil.which('g++') or shutil.which('clang++')
         self.assertIsNotNone(compiler)
         fixture = (ROOT/'test/fixtures/companion_ui_deadlines.cpp').read_text(encoding='ascii')
-        prefix = '#include <helpers/ui/CompanionInputWake.h>\n' + fixture.split('@LOOP@', 1)[0]
+        prefix = fixture.split('@LOOP@', 1)[0]
         prefix = prefix.replace('namespace UIColor', ADAPTER+'\nnamespace UIColor', 1)
         prefix = prefix.replace('struct Prefs {', 'struct Prefs { bool powersaving_enabled=false;')
         prefix = prefix.replace('void enterCLIRescue()',

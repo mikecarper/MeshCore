@@ -322,7 +322,10 @@ int main() {
 
     def test_nrf52_real_wait_sequence_veto_and_sdk_errors_are_observational(self):
         source = (ROOT / "src/helpers/NRF52Board.cpp").read_text(encoding="ascii")
-        method = extract_braced(source, "void NRF52Board::sleep(uint32_t secs)")
+        method = "\n".join(extract_braced(source, signature) for signature in (
+            "static bool waitForSoftDeviceEvent(bool diagnostics)",
+            "void NRF52Board::sleep(uint32_t secs)",
+        ))
         code = r'''
 #include <cassert>
 #include <cstring>

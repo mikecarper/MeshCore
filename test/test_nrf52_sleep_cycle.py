@@ -84,6 +84,7 @@ int main() {
         methods = "\n".join(extract_braced(source, signature) for signature in (
             "void NRF52Board::prepareSleepCycle()",
             "bool NRF52Board::isExternalPowered()",
+            "static bool waitForSoftDeviceEvent(bool diagnostics)",
             "void NRF52Board::sleep(uint32_t secs)",
         ))
         code = r'''

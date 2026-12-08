@@ -39,6 +39,7 @@ class Nrf52SleepEventTests(unittest.TestCase):
         methods = [body(board, signature) for signature in (
             "void NRF52Board::prepareSleepCycle()",
             "bool NRF52Board::isExternalPowered()",
+            "static bool waitForSoftDeviceEvent(bool diagnostics)",
             "void NRF52Board::sleep(uint32_t secs)",
         )]
         fixture = (ROOT / "test/fixtures/nrf52_sleep_cycle.cpp").read_text(encoding="ascii")

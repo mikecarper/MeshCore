@@ -14,8 +14,10 @@
 
 #if MESH_FLOOD_RULE_ACTIVITY_RTC
 using RoomActivity = mesh::flood_activity::Week<FloodRuleEngine::RULE_SLOTS, uint32_t>;
-template<> RTC_SLOW_ATTR __attribute__((used)) RoomActivity::Day
-    RoomActivity::rtc_days[Days] asm("mesh_flood_rule_activity_rtc") = {};
+extern "C" {
+RTC_SLOW_ATTR __attribute__((used)) RoomActivity::Storage mesh_flood_rule_activity_rtc = {};
+}
+void* mesh::flood_activity::rtcHistory() { return mesh_flood_rule_activity_rtc; }
 #endif
 
 namespace {

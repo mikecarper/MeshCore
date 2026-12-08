@@ -88,7 +88,7 @@ struct Screen {
 struct {
   bool pressed = false; int event = NONE;
   bool isPressed() const { return pressed; }
-  int check() { int result = event; event = NONE; return result; }
+  int checkForCompanion() { int result = event; event = NONE; return result; }
 } backlight_button;
 Screen* _display = &display;
 bool backlight_pressed = false, backlight_timed = false;
