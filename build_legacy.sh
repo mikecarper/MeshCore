@@ -4267,7 +4267,8 @@ apply_nrf52_size_profile() {
 
   if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
     case "${env_name,,}" in
-      heltec_t114_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
+      heltec_t114_repeater_lora_ota_no_external_sensors|\
+      rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
         # One fewer reassembly buffer leaves room for the weekly activity table.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=1"
         record_build_reduction "LoRa OTA receives one block per flight with Full sensors"

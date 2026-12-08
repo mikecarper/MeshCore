@@ -77,6 +77,19 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
+    def test_only_full_sensor_profiles_with_tight_ram_use_one_ota_block(self):
+        limited_targets = (
+            "Heltec_t114_repeater_lora_ota_no_external_sensors",
+            "RAK_4631_repeater_lora_ota_no_external_sensors",
+            "RAK_4631_repeater_unified_lora_ota",
+        )
+        for target in (*limited_targets, "RAK_3401_repeater_unified_lora_ota"):
+            for profile in ("full", "reduced", ""):
+                with self.subTest(target=target, profile=profile):
+                    flags = shlex.split(recipe(target, sensor_profile=profile)["flags"])
+                    self.assertEqual("-DOTA_FETCH_PIPELINE=1" in flags,
+                                     target in limited_targets and profile == "full")
+
     def test_embedded_full_rak_receivers_keep_features_with_explicit_size_policy(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",
                    "RAK_4631_repeater_unified_lora_ota")
