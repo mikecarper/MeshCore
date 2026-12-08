@@ -84,6 +84,12 @@ int main() {
                     methods += "\n" + method(source, "void MyMesh::finishRadioReply(")
                 role_fixture = lifecycle.replace("MyMesh", role)
                 if name == "companion":
+                    role_fixture = role_fixture.replace("struct MyMesh : mesh::Mesh {", """
+struct BaseChatMesh : mesh::Mesh {
+  void onSendComplete(mesh::Packet*) override {}
+  void onSendFail(mesh::Packet*) override {}
+};
+struct MyMesh : BaseChatMesh {""")
                     role_fixture = role_fixture.replace("  CLI _cli;", "  CLI _cli;\n  mesh::MorseReplyHandoff& _morse_reply = _cli.morse;")
                 code = first + role_fixture.replace("@METHODS@", methods)
                 code += main.replace("@ROLE@", role)
