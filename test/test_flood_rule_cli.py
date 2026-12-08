@@ -66,7 +66,8 @@ static bool parseFloodRuleChannel(const char* text,uint8_t* secret,uint8_t& key_
   if(FloodFilterPolicy::parseChannelHashMatcher(text,hash)){
     key_len=1;secret[0]=hash;prefix[0]=hash;snprintf(name,capacity,"hash:%02X",hash);return true;
   }
-  if(strcmp(text,"#weather")&&strcmp(text,"public"))return false;
+  if (strcmp(text, "#weather") && strcmp(text, "public") && strcmp(text, "#bot")) return false;
+  if (strcmp(text, "#bot") == 0) prefix[0] = 0x12;
   key_len=16;secret[0]=0x42;snprintf(name,capacity,"%s",text);return true;
 }
 class MyMesh {
@@ -219,6 +220,37 @@ static void incomingRegionLists() {
     assert(FloodFilterPolicy::sameRuleConfiguration(before,mesh.rows[0]));
   }
 }
+static void unscopedBotFloods() {
+  MyMesh mesh;
+  set(mesh, " type=any channel=#bot in=none hops=3+ drop");
+  assert(mesh.rows[0].drop_on_match);
+  mesh::Packet packet;
+  packet.payload_len = 19;
+  packet.payload[0] = mesh.rows[0].channel_hash;
+  plain("Bot: sample");
+
+  for (uint8_t type : {PAYLOAD_TYPE_GRP_TXT, PAYLOAD_TYPE_GRP_DATA}) {
+    packet.header = ROUTE_TYPE_FLOOD | (type << PH_TYPE_SHIFT);
+    for (uint8_t hash_width : {1, 2, 3}) {
+      for (uint8_t hops : {0, 1, 2, 3, 4}) {
+        packet.path_len = ((hash_width - 1) << 6) | hops;
+        assert(mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0) == (hops >= 3));
+      }
+    }
+
+    packet.header = ROUTE_TYPE_TRANSPORT_FLOOD | (type << PH_TYPE_SHIFT);
+    packet.transport_codes[0] = 0x1234;
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet, true, mesh.region_map.findByNamePrefix("RDU"), 0) == 0);
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet, false, nullptr, 0) == 0);
+    packet.header = ROUTE_TYPE_FLOOD | (type << PH_TYPE_SHIFT);
+    authentic = false;
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0) == 0);
+    authentic = true;
+    packet.payload[0] = 0;
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0) == 0);
+    packet.payload[0] = mesh.rows[0].channel_hash;
+  }
+}
 static void dailyRuleActivity() {
   MyMesh mesh;
   set(mesh, ".1 grp_txt c=#weather n=^Alice$ a pri=2");
@@ -271,6 +303,7 @@ int main() {
   budgetExhaustion();
   caseInsensitiveSenders();
   incomingRegionLists();
+  unscopedBotFloods();
   dailyRuleActivity();
 }
 '''

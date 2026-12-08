@@ -679,6 +679,18 @@ set flood.rule type=any channel=#bot in=!region:RDU,DRU,URD drop
 An earlier matching `stop` can still skip this rule. Before downgrading to
 firmware without list or negation support, remove rules that use those features.
 
+### Drop unscoped #bot floods at three or more hops
+
+```text
+set flood.rule type=any channel=#bot in=none hops=3+ drop
+```
+
+This rule matches authenticated `#bot` group text and group data with three or
+more received hops and no incoming transport scope. `in=none` checks the
+original packet before any scope rewrite. With a scope present, even one the
+repeater cannot resolve to a configured region, the repeater applies its usual
+forwarding policy.
+
 ### Content patterns
 
 Sender/text patterns are case-sensitive byte matches by default. Add `(?i)`
