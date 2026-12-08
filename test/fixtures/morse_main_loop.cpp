@@ -3,6 +3,7 @@
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/ReceiveIdle.h>
 #include <helpers/ota/OtaRollback.h>
+#include <helpers/ui/CompanionInputWake.h>
 #include <cstdarg>
 static unsigned usb_services=0,command_services=0,transport_services=0,delays=0;
 static unsigned usb_bluetooth_priority_services=0;
@@ -64,9 +65,12 @@ struct Board {
   void sleepMilliseconds(uint32_t ms) {
     assert(profileIdleSleepAllowed()); ++sleeps; ++millisecond_sleeps; last_sleep_ms=ms;
   }
-  void sleepThroughIdleTicks(uint32_t, uint32_t ms) { sleepMilliseconds(ms); }
+  void sleepThroughIdleTicks(uint32_t, uint32_t ms, bool (*needs_service)()) {
+    if (!needs_service || !needs_service()) sleepMilliseconds(ms);
+  }
   bool isUsbDataConnected() { return false; }
   bool isUsbHostConnected() { return false; }
+  bool isOTAUpdateRunning() const { return false; }
   void reboot() { ++reboots; }
   void updateFanControl() { ++fans; }
 } board;
@@ -75,7 +79,15 @@ struct Task {
   void loop() { ++calls; deadline+=100; }
   void tick() { loop(); }
   void feed() { loop(); }
+  bool hasPendingIO() const { return false; }
 } sensors,ui_task,rtc_clock,interface_manager,external_watchdog;
+#if ROLE_COMPANION
+struct Bluetooth {
+  unsigned interval_services = 0;
+  void servicePreferredInterval(bool, bool) { ++interval_services; }
+  bool isConnected() const { return false; }
+} bluetooth_interface;
+#endif
 bool display_ready=true;
 struct Mesh {
   struct Prefs { bool powersaving_enabled=true,system_watchdog_enabled=true; uint32_t reboot_interval=0; } prefs;
@@ -96,6 +108,7 @@ struct Mesh {
   }
   bool millisHasNowPassed(uint32_t) { return true; }
   bool isTrackerModeEnabled() { return false; }
+  bool hasActiveSerialTransfer() const { return false; }
   bool isDualRadioActive() const { return dual_radio; }
   bool canIdleDualRadio() const {
     if (!dual_radio) return true;
@@ -182,6 +195,7 @@ int main() {
 #endif
 #if ROLE_COMPANION
   assert(interface_manager.calls==6 && transport_services==30 && board.calls==6);
+  assert(bluetooth_interface.interval_services == 6);
 #elif ROLE_REPEATER
   assert(command_services==6 && transport_services==6);
 #elif ROLE_ROOM

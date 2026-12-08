@@ -13,7 +13,8 @@ ROOT=Path(__file__).resolve().parents[1]
 class NrfBleUsbLifecycleTests(unittest.TestCase):
     def test_actual_lifecycle_rejects_invalid_epochs_and_recovers_without_new_state(self):
         source=(ROOT/'src/helpers/nrf52/SerialBLEInterface.cpp').read_text()
-        signatures=('void SerialBLEInterface::clearBuffers()', 'void SerialBLEInterface::resetTxState()',
+        signatures=('ble_gap_conn_params_t SerialBLEInterface::connectionParams(',
+            'void SerialBLEInterface::clearBuffers()', 'void SerialBLEInterface::resetTxState()',
             'bool SerialBLEInterface::servicePendingTxReset()', 'void SerialBLEInterface::enable()',
             'void SerialBLEInterface::disable()', 'void SerialBLEInterface::disconnect()',
             'void SerialBLEInterface::onConnect(', 'void SerialBLEInterface::onSecured(',

@@ -156,6 +156,7 @@ int main() {
 
 
 COMPANION_STUBS = r'''
+#include <helpers/ui/CompanionInputWake.h>
 #define ENABLE_USB_INTERFACE 1
 #if TEST_NATIVE_USB
 #define ARDUINO_USB_CDC_ON_BOOT 1
@@ -220,6 +221,18 @@ int main() {
     native_setup_us=0;
 #endif
   }
+  reset();
+  mesh::ui::signalCompanionInputEdge();
+  idle();
+  assert(the_mesh.queries==0 && board.absolute_calls==0);
+  mesh::ui::companionInputEdge()=false;
+  mesh::ui::companionInputWake().noteActivity(millis());
+  idle();
+  assert(the_mesh.queries==0 && board.absolute_calls==0);
+  clock_us+=1000ULL*mesh::ui::CompanionInputWake::holdMillis;
+  idle();
+  assert(the_mesh.queries==1 && board.actual_sleeps==1);
+
   reset(); the_mesh.dual=false; idle();
   assert(the_mesh.queries==0);
 #if TEST_NATIVE_USB

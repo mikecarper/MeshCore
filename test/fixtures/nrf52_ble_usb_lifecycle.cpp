@@ -32,6 +32,8 @@ static uint16_t last_disconnect_handle=0xffff;
 uint32_t millis(){return clock_ms;}
 struct ble_gap_addr_t {};
 struct ble_gap_conn_params_t {uint16_t min_conn_interval,max_conn_interval,slave_latency,conn_sup_timeout;};
+static ble_gap_conn_params_t requested_connection_params{};
+static uint16_t requested_connection_handle=BLE_CONN_HANDLE_INVALID;
 struct BLEConnection {
  bool connected()const{return physical_link;}
  bool secured()const{return link_secured;}
@@ -59,7 +61,11 @@ struct {
  unsigned connected()const{return physical_link?1:0;}
 } Bluefruit;
 uint32_t sd_ble_gap_disconnect(uint16_t handle,uint8_t){++disconnect_requests;last_disconnect_handle=handle;return physical_link?NRF_SUCCESS:NRF_ERROR_INVALID_STATE;}
-uint32_t sd_ble_gap_conn_param_update(uint16_t,const ble_gap_conn_params_t*){return NRF_SUCCESS;}
+uint32_t sd_ble_gap_conn_param_update(uint16_t handle,const ble_gap_conn_params_t* params){
+ requested_connection_handle=handle;
+ requested_connection_params=*params;
+ return NRF_SUCCESS;
+}
 struct SerialBLEInterface {
  struct Guard {};
  struct Frame {uint8_t len=0;uint8_t buf[176]={};};
@@ -90,6 +96,7 @@ struct SerialBLEInterface {
  bool removeStoredBondForPeer(const char*){++bond_removals;return false;}
  void requestBondedOnlyRecovery(const char*){++stealth_resets;}
  void noteSuccessfulConnection(const ble_gap_addr_t&){++successful_peers;}
+ static ble_gap_conn_params_t connectionParams(uint16_t interval=0);
  static void onConnect(uint16_t);static void onSecured(uint16_t);static void onPairingComplete(uint16_t,uint8_t);static void onDisconnect(uint16_t,uint8_t);
 };
 static SerialBLEInterface* instance=nullptr;
@@ -102,6 +109,11 @@ static void normal_session() {
  physical_link=true;Bluefruit.Advertising.running=false;link.recv_queue.connect(7);
  SerialBLEInterface::onConnect(7);SerialBLEInterface::onSecured(7);
  assert(link.isConnected());
+ assert(requested_connection_handle==7);
+ assert(requested_connection_params.min_conn_interval==BLE_MIN_CONN_INTERVAL);
+ assert(requested_connection_params.max_conn_interval==BLE_MAX_CONN_INTERVAL);
+ assert(requested_connection_params.slave_latency==BLE_SLAVE_LATENCY);
+ assert(requested_connection_params.conn_sup_timeout==BLE_CONN_SUP_TIMEOUT);
  clock_ms=15100;link.loop();
  assert(link._tx_disconnect_recovery.pending()&&disconnect_requests==1);
 }
