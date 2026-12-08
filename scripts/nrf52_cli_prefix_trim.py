@@ -13,8 +13,8 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        '5d4606a570918bf244b9ebc9d91e42cf1df90a81ff0020b40e74a268fc8477ef',
-        '2b1b8c0ff6c9470a5ac8a7a3bbafbbea501d950ba0308f9e5dd2a537a3fb7d8f'),
+        '259d5687d443e177e7e1524d20f0b15ac3ffafc63968e9d763b7e4b9e0f4b648',
+        '0540bdae449382ae83ffe93242621e08c6306ae9f581da9f813c9300961626cd'),
     'src/helpers/CommonCLI.cpp': (
         '8568edc31ba50e3bd6d6d6e14dc2766efa5ee92cb17532fb1269bac3543f1557',
         '822a91742bbddd2048586f839aba3aaf172758add3f2f0ace0d92b4aab29b676'),
