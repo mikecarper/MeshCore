@@ -991,6 +991,9 @@ void loop() {
 #endif
   if (!morse_timing) sensors.loop();
 #ifdef DISPLAY_CLASS
+#ifdef INDICATOR_DEFER_BOOT_FONT
+  if (display_ready && !morse_timing) display.serviceLocalFont();
+#endif
 #if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED
   if (display.selectedType() != mesh::ui::HeltecV4DisplayType::None) ui_task.loop();
 #else

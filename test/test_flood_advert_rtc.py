@@ -154,14 +154,14 @@ class FloodAdvertRtcTests(unittest.TestCase):
     def test_all_records_and_decisions_match_original_contiguous_table(self):
         baseline=subprocess.run([str(self.build(0,0))],capture_output=True,text=True,check=True,timeout=15).stdout
         self.assertIn('limited=128',baseline)
-        for fast,slow in ((50,50),(16,0),(16,32)):
+        for fast,slow in ((50,50),(16,0),(16,32),(32,40)):
             with self.subTest(fast=fast,slow=slow):
                 r=subprocess.run([str(self.build(fast,slow))],capture_output=True,text=True,timeout=15)
                 self.assertEqual(r.returncode,0,r.stderr)
                 self.assertEqual(r.stdout,baseline)
 
     def test_retained_bytes_reset_and_all_bank_boundaries_survive_recreation(self):
-        for fast,slow in ((50,50),(16,0),(16,32)):
+        for fast,slow in ((50,50),(16,0),(16,32),(32,40)):
             with self.subTest(fast=fast,slow=slow):
                 r=subprocess.run([str(self.build(fast,slow)),'lifetime'],capture_output=True,text=True,timeout=15)
                 self.assertEqual(r.returncode,0,r.stdout+r.stderr)
@@ -239,8 +239,8 @@ class FloodAdvertRtcTests(unittest.TestCase):
         end=text.index('\n  esac',start)+len('\n  esac')
         case=text[start:end]
         for target,fast,slow in (
-            ('SenseCapIndicator-LoRa_repeater',0,8),
-            ('SenseCapIndicator-LoRa-N16R2_repeater',0,0),
+            ('SenseCapIndicator-LoRa_repeater',32,40),
+            ('SenseCapIndicator-LoRa-N16R2_repeater',32,40),
             ('Xiao_S3_repeater',0,8),
             ('Xiao_S3_repeater_observer_mqtt',0,8),
             ('Xiao_S3_WIO_repeater',0,0),

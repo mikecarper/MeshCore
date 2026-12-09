@@ -2,11 +2,16 @@
 
 #include <Arduino.h>
 #include <esp32-hal-psram.h>
+#include <helpers/HilStartupTrace.h>
 
 #include "IndicatorFontRecoveryPolicy.h"
 
-#ifdef INDICATOR_WIFI_FONT_RECOVERY
+#if defined(INDICATOR_WIFI_FONT_RECOVERY) || defined(INDICATOR_DEFER_BOOT_FONT)
 #include <atomic>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
+#ifdef INDICATOR_WIFI_FONT_RECOVERY
 #include <helpers/IndicatorFontStageV2Protocol.h>
 #include <helpers/UsbLogging.h>
 #include <helpers/esp32/SntpOperationCoordinator.h>
@@ -14,8 +19,6 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_sntp.h>
-#include <freertos/FreeRTOS.h>
-#include <freertos/task.h>
 #include <mbedtls/sha256.h>
 #include <strings.h>
 #include <time.h>
@@ -215,12 +218,16 @@ LoadedFont loadFromService() {
   LoadedFont loaded;
   if (!psramFound()) return loaded;
 
+  mesh::hilStartupTrace("indicator_font_uart_begin");
   Serial2.begin(FONT_UART_BAUD, SERIAL_8N1, FONT_UART_RX, FONT_UART_TX);
+  mesh::hilStartupTrace("indicator_font_uart_ready");
   delay(50);
   synchronizeCommandParser(Serial2);
 
   uint32_t expected_crc = 0;
   loaded.info = requestInfo(Serial2, loaded.size, expected_crc);
+  mesh::hilStartupTrace(loaded.info == FontInfoResult::Present
+                            ? "indicator_font_info_ready" : "indicator_font_info_unavailable");
   if (loaded.info != FontInfoResult::Present) {
     Serial2.end();
     loaded.size = 0;
@@ -242,8 +249,21 @@ LoadedFont loadFromService() {
       && expected_crc == mesh::indicator_font::kAssetCrc32
       && memcmp(digest, EXPECTED_SHA256, sizeof(digest)) == 0;
 #endif
+  mesh::hilStartupTrace("indicator_font_data_ready");
   return loaded;
 }
+
+#ifdef INDICATOR_DEFER_BOOT_FONT
+std::atomic<uint8_t*> localFont{nullptr};
+size_t localFontSize = 0;
+
+void loadLocalFont(void*) {
+  LoadedFont loaded = loadFromService();
+  localFontSize = loaded.size;
+  localFont.store(loaded.data, std::memory_order_release);
+  vTaskDelete(nullptr);
+}
+#endif
 
 #ifdef INDICATOR_WIFI_FONT_RECOVERY
 
@@ -1617,6 +1637,20 @@ void recoveryTask(void*) {
 #endif  // INDICATOR_WIFI_FONT_RECOVERY
 
 }  // namespace
+
+#ifdef INDICATOR_DEFER_BOOT_FONT
+uint8_t* IndicatorFontClient::serviceLocalLoad(size_t& size) {
+  static bool started = false;
+  if (!started) {
+    started = true;
+    xTaskCreatePinnedToCore(loadLocalFont, "indicator-font-local", 4096,
+                            nullptr, tskIDLE_PRIORITY + 1, nullptr, 1);
+  }
+  uint8_t* data = localFont.exchange(nullptr, std::memory_order_acquire);
+  size = data == nullptr ? 0 : localFontSize;
+  return data;
+}
+#endif
 
 uint8_t* IndicatorFontClient::load(size_t& size) {
   LoadedFont loaded = loadFromService();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <helpers/ui/LGFXDisplay.h>
+#include <helpers/HilStartupTrace.h>
 #include "IndicatorFontClient.h"
 #include "IndicatorTouch.h"
 #include <driver/gpio.h>
@@ -272,14 +273,18 @@ public:
 
   bool begin() {
     begin_status = 1;
+    mesh::hilStartupTrace("indicator_panel_controls_begin");
     const bool controllers_prepared = prepareControllers();
     begin_status = controllers_prepared ? 2 : 0x81;
+    mesh::hilStartupTrace(controllers_prepared ? "indicator_panel_controls_ready"
+                                             : "indicator_panel_controls_unavailable");
     const bool initialized = LGFXDisplay::begin();
     if (!initialized) {
       begin_status = 0x82;
       return false;
     }
     begin_status = controllers_prepared ? 3 : 0x83;
+    mesh::hilStartupTrace("indicator_canvas_ready");
 
     // A failed CS release must not discard an otherwise valid 115 KiB render
     // buffer and leave the LCD showing its pre-reset scanout forever. Keep the
@@ -289,6 +294,7 @@ public:
       panel_chip_select_released = releasePanelChipSelectWithRetry();
     }
     setBacklight(true);
+#ifndef INDICATOR_DEFER_BOOT_FONT
     size_t fontSize;
     uint8_t* fontData = IndicatorFontClient::load(fontSize);
     if (fontData != nullptr) {
@@ -301,6 +307,7 @@ public:
       }
 #endif
     }
+#endif
     begin_status = controllers_prepared ? 4 : 0x84;
     return true;
   }
@@ -322,6 +329,14 @@ public:
   }
 
   uint8_t beginStatus() const { return begin_status; }
+
+#ifdef INDICATOR_DEFER_BOOT_FONT
+  void serviceLocalFont() {
+    size_t fontSize;
+    uint8_t* fontData = IndicatorFontClient::serviceLocalLoad(fontSize);
+    if (fontData != nullptr) installRuntimeFont(fontData, fontSize);
+  }
+#endif
 
 #ifdef INDICATOR_WIFI_FONT_RECOVERY
   void serviceFontRecovery() {

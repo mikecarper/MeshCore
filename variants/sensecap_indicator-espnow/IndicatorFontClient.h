@@ -6,6 +6,10 @@
 class IndicatorFontClient {
 public:
   static uint8_t* load(size_t& size);
+#ifdef INDICATOR_DEFER_BOOT_FONT
+  // Poll from the display owner. Only that task installs the returned font.
+  static uint8_t* serviceLocalLoad(size_t& size);
+#endif
 #ifdef INDICATOR_WIFI_FONT_RECOVERY
   // Poll from the Arduino loop. Network repair starts only after station Wi-Fi
   // is connected; post-commit local UART probes can run offline. Bounded clock

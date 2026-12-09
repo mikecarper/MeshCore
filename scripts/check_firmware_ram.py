@@ -190,6 +190,9 @@ def requirements(platform, defines, target):
         depth = integer(defines, "UI_BUFFER_COLOR_DEPTH", 8)
         pixels = 480 * 480 if "INDICATOR_TRANSPORT_RENDER_PROFILE" in defines else 320 * 320
         display_heap = (pixels * depth + 7) // 8 + 1024
+        if "INDICATOR_DEFER_BOOT_FONT" in defines:
+            # Local UART font task: 4 KiB stack plus task, UART and queue state.
+            display_heap += 6144
     elif display == "WioL1Display":
         if platform != "NRF52_PLATFORM" or not integer(defines, "WIO_L1_DISPLAY_UNIFIED", 0):
             raise ValueError("unified Wio L1 display budget requires nRF52 and its unified recipe")
