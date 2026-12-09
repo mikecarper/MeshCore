@@ -49,7 +49,7 @@ if is_lora_ota_only_target "$target"; then ota_only=1; fi
 MESHCORE_NRF52_EMBED_BOOTLOADER=$7
 NRF52_OTA_SENSOR_PROFILE=$8
 apply_nrf52_size_profile "$target"
-apply_rak4631_embedded_full_size_profile "$target"
+apply_rak4631_full_size_profile "$target"
 if [ "$6" = 1 ]; then
   # Supply actual option data to the real query helper without asking PIO to
   # resolve the configuration. Both source directories already exist here.
@@ -93,24 +93,30 @@ class Nrf52SizeProfileTest(unittest.TestCase):
     def test_embedded_full_rak_receivers_keep_features_with_explicit_size_policy(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",
                    "RAK_4631_repeater_unified_lora_ota")
-        needed = {"-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", "-DMESH_CLI_SHARE_REPLY_COPIES=1",
-                  "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", "-DMESH_CLI_COMPACT_REPLIES=1",
-                  "-DMESH_CLI_SHARE_ERROR_PREFIXES=1"}
+        full_flags = {"-fno-inline-functions", "--param=max-crossjump-edges=1000"}
+        embedded_flags = {
+            "-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", "-DMESH_CLI_SHARE_REPLY_COPIES=1",
+            "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", "-DMESH_CLI_COMPACT_REPLIES=1",
+            "-DMESH_CLI_SHARE_ERROR_PREFIXES=1",
+        }
         for target in targets:
             with self.subTest(target=target):
                 result = recipe(target, embedded="2.4.12", sensor_profile="full")
                 flags = set(shlex.split(result["flags"]))
-                self.assertTrue(needed <= flags)
+                self.assertTrue(full_flags | embedded_flags <= flags)
                 self.assertNotIn("-DED25519_COMPACT_BASE=1", flags)
                 self.assertNotIn("-DOTA_TRANSFER_DIAGNOSTICS=0", flags)
                 self.assertIn("target-name catalog omitted", result["reductions"])
                 self.assertIn("CLI replies use concise wording", result["reductions"])
-                for embedded, sensor in (("", "full"), ("2.4.12", "reduced")):
-                    unchanged = recipe(target, embedded=embedded, sensor_profile=sensor)
-                    self.assertFalse(needed.intersection(shlex.split(unchanged["flags"])))
+                app_only = recipe(target, sensor_profile="full")
+                app_flags = set(shlex.split(app_only["flags"]))
+                self.assertTrue(full_flags <= app_flags)
+                self.assertFalse(embedded_flags & app_flags)
+                reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
+                self.assertFalse((full_flags | embedded_flags) & set(shlex.split(reduced["flags"])))
         other = recipe("RAK_3401_repeater_unified_lora_ota", embedded="2.4.12",
                        sensor_profile="full")
-        self.assertFalse(needed.intersection(shlex.split(other["flags"])))
+        self.assertFalse((full_flags | embedded_flags) & set(shlex.split(other["flags"])))
 
     def assert_preserved_policy(self, result):
         flags = BASE_FLAGS + shlex.split(result["flags"])
