@@ -599,7 +599,7 @@ int main() {
                 }, target)
                 self.assertEqual(larger["components"]["flood_filter_table"], 32 * 296 + 16)
                 self.assertEqual(larger["components"]["flood_rule_activity"], 7 * (32 + 2) * 4 + 16)
-                self.assertEqual(larger["required_heap_bytes"] - original["required_heap_bytes"], 28 * (300 + 7 * 4))
+                self.assertEqual(larger["required_heap_bytes"] - original["required_heap_bytes"], 28 * (296 + 7 * 4))
                 for name, value in original["components"].items():
                     if name not in ("flood_filter_table", "flood_rule_activity"):
                         self.assertEqual(larger["components"][name], value)
@@ -611,7 +611,7 @@ int main() {
                 self.assertEqual(larger["components"]["ota_generic_source_buffers"], 1536 + 2048 + 32)
                 self.assertEqual(larger["components"]["allocation_and_transient_margin"], 4096)
                 self.assertEqual(larger["components"].get("host_kiss_codec", 0), 2048 if full else 0)
-                self.assertEqual(larger["required_heap_bytes"], 79113 if full else 77065)
+                self.assertEqual(larger["required_heap_bytes"], 78985 if full else 76937)
                 self.assertEqual(larger["required_contiguous_bytes"], 13825)
 
     def test_t096_canvas_configuration_does_not_reduce_companion_capacities(self):
@@ -1554,7 +1554,7 @@ int main() {
             "screen_objects_and_history": 2048,
             "allocation_and_transient_margin": 4096,
         })
-        self.assertEqual(selected["required_heap_bytes"], 82672)
+        self.assertEqual(selected["required_heap_bytes"], 82420)
         self.assertEqual(selected["required_contiguous_bytes"], 63 * 296 + 16)
         # Rule compaction and same-driver OLED accounting retain the other
         # reserves. Payload-bound narrowing saves another four bytes per row.
@@ -1562,7 +1562,7 @@ int main() {
         # the existing real-ELF gate.
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "firmware.elf"
-            for available, expected in ((81668, False), (82671, False), (82672, True)):
+            for available, expected in ((81668, False), (82419, False), (82420, True)):
                 with self.subTest(available=available):
                     elf32(path, {"__HeapBase": (0x20010000, 0),
                                  "__HeapLimit": (0x20010000 + available, 0)})
@@ -1656,7 +1656,7 @@ int main() {
         }
         full = ram.requirements("ESP32_PLATFORM", defines, "Heltec_v3_repeater_observer_mqtt")
         parts = full["components"]
-        self.assertEqual(full["required_heap_bytes"], 203520)
+        self.assertEqual(full["required_heap_bytes"], 203268)
         self.assertEqual(parts["display_pixels_and_driver"], 2048)
         self.assertEqual(parts["uart_bridge_and_driver"], 3072 + 4096)
         self.assertEqual(parts["wireless_stacks"], 49152)
