@@ -93,8 +93,9 @@ struct FakeRNG {
 struct CountingReplyCache {
   bool hit;
   int& calls;
-  bool lookup(const uint8_t*, uint32_t, uint32_t, const char**, bool* authoritative) {
+  bool lookup(const uint8_t*, uint32_t, uint32_t, const char**, bool* authoritative, bool* fast_cli_read) {
     *authoritative = false;
+    *fast_cli_read = false;
     ++calls;
     return hit;
   }

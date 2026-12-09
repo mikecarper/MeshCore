@@ -58,6 +58,7 @@ static bool apply_actual_receive_cache_gate(const char* command, bool cache_hit,
   uint32_t request_id = 1, command_fingerprint = 2;
   const char* cached_response = nullptr;
   bool cached_authoritative_reply = false;
+  bool cached_fast_cli_read = false;
   CountingReplyCache remote_cli_reply_cache{cache_hit, lookup_calls};
 """ + prepare + "\n" + cache_gate + "\nreturn cached_retry;\n}\n"
         with tempfile.TemporaryDirectory(prefix=".tmp-replay-integration-", dir=ROOT) as directory:
