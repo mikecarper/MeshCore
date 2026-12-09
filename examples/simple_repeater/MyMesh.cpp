@@ -2887,22 +2887,117 @@ bool MyMesh::silentAdminTextIngress(const mesh::Packet& packet) const {
   return profiles && profiles->adminReplyTxPolicy(1, false) == mesh::RADIO_TX_OFF;
 }
 
+static bool isFastZeroHopCliQuery(const mesh::Packet& packet, const ClientInfo& client,
+                                 uint8_t flags) {
+#if MESH_DISABLE_FAST_ZERO_HOP_CLI_REPLY
+  return false;
+#else
+  return flags != TXT_TYPE_PLAIN && client.isAdmin() && packet.isRouteDirect()
+      && packet.getPathHashCount() == 0;
+#endif
+}
+
 #if !MESH_DISABLE_FAST_ZERO_HOP_CLI_REPLY
 __attribute__((noinline))
 #endif
-static bool isFastZeroHopCliQuery(const mesh::Packet& packet, const ClientInfo& client,
-                                 uint8_t flags, const char* command) {
+static bool isFastCliRead(const char* command) {
 #if MESH_DISABLE_FAST_ZERO_HOP_CLI_REPLY
   return false;
-#endif
-  if (flags == TXT_TYPE_PLAIN || !client.isAdmin() || !packet.isRouteDirect()
-      || packet.getPathHashCount() != 0) return false;
+#else
   if (mesh::Utils::isHexChar(command[0]) && mesh::Utils::isHexChar(command[1])
       && command[2] == '|') {
     command += 3;
   }
-  return strcmp(command, "get tx") == 0 || strcmp(command, "get name") == 0
-      || strcmp(command, "ver") == 0;
+  if (strcmp(command, "ver") == 0 || strcmp(command, "version") == 0
+      || strcmp(command, "board") == 0 || strcmp(command, "powersaving") == 0
+      || strcmp(command, "tempradio") == 0) return true;
+  if (strncmp(command, "get ", 4) != 0) return false;
+
+  // These exact forms produce one bounded reply from retained state. Keep
+  // storage, live hardware, bulk reports, and command aliases with write
+  // arguments on the ordinary reply schedule.
+  static constexpr const char* keys[] = {
+    // Identity and basic preferences.
+    "af", "allow.read.only", "config.cap", "dutycycle", "hardware", "int.thresh", "lat",
+    "lon", "loop.detect", "multi.acks", "name", "path.hash.mode", "peripherals.mode",
+    "powersaving", "powersaving.poll.ms", "public.key", "repeat", "repeat.trace",
+    "retry.preset", "role", "rxdelay", "txdelay",
+
+    // Advertisements, discovery, routing, and retries.
+    "advert.interval", "altpath", "direct.retry", "direct.retry.base", "direct.retry.count",
+    "direct.retry.cr", "direct.retry.heard", "direct.retry.margin", "direct.retry.step",
+    "direct.txdelay", "discovery.node.responses", "discovery.region.responses",
+    "flood.advert.interval", "flood.channel.data", "flood.channel.data.hops", "flood.max",
+    "flood.max.advert", "flood.max.unscoped", "flood.retry.advert", "flood.retry.bridge",
+    "flood.retry.count", "flood.retry.group.path", "flood.retry.ignore", "flood.retry.path",
+    "flood.retry.prefixes", "guest", "outpath",
+
+    // Cached primary and secondary radio state.
+    "agc", "agc.old", "agc.reset.interval", "cad", "extra.sf", "freq", "radio",
+    "radio.apply", "radio.chip", "radio.fast", "radio.fast.batch", "radio.fast.buffer",
+    "radio.fast.caps", "radio.fast.fs", "radio.fast.iq", "radio.fast.modem",
+    "radio.fast.packet", "radio.fast.spi", "radio.fast.warm", "radio.fem.rxgain",
+    "radio.fem.txgain", "radio.flood", "radio.mode", "radio.multisf", "radio.preamble",
+    "radio.regulator", "radio.rxgain", "radio.rxps.rfrx_disabled", "radio.rxps.status",
+    "radio.rxquiet.sleep", "radio.safe", "radio.timing", "radio.watchdog", "radio2",
+    "radio2.advert", "radio2.cross", "radio2.flood", "radio2.health", "radio2.scan",
+    "radio2.status", "radio2.timing", "rx.watchdog", "rxps.wd", "tempradio", "tempradio2",
+    "tx", "tx.reply", "tx.status",
+
+    // Schedule summaries and cached profile details.
+    "radioat", "radioat2", "tempradioat", "tempradioat2",
+
+    // Bridge and host settings.
+    "bridge.baud", "bridge.channel", "bridge.delay", "bridge.enabled", "bridge.format",
+    "bridge.ingress", "bridge.route", "bridge.running", "bridge.source", "bridge.type",
+    "bridge.uart", "espnow.enabled", "espnow.peer", "espnow.running", "host", "kiss",
+    "kiss.transport", "rs232.autosleep", "rs232.enabled", "rs232.heartbeat", "rs232.idle",
+    "rs232.running", "rs232.status", "udp.enabled", "udp.port", "usb.debug", "usb.logging",
+    "usb.logging.always", "usb.mode",
+
+    // Clock, battery, and telemetry preferences.
+    "adc.multiplier", "battery.alert", "battery.alert.critical", "battery.alert.low",
+    "battery.alert.region", "battery.empty", "battery.full", "battery.profile",
+    "charge.voltage.options", "clock.sync", "clock.sync.drift", "clock.sync.internet",
+    "clock.sync.mesh", "clock.sync.mesh.edge", "clock.sync.samples", "clock.sync.status",
+    "gps.sync.interval", "mcu.regulator", "power.hours", "power.hours.offset",
+    "pwrmgt.bootlock", "pwrmgt.bootmv", "pwrmgt.cutoff", "pwrmgt.support",
+    "reboot.interval", "system.watchdog", "telemetry.access", "telemetry.tx.noise",
+    "telemetry.tx.noise2", "telemetry.tx.temp", "telemetry.tx.types", "telemetry.tx.volt",
+    "telemetry.tx.volt.i2c", "timezone", "timezone.offset",
+
+    // Display, logging, notifications, and OTA settings.
+    "alert", "alert.hashtag", "alert.interval", "alert.mqtt", "alert.region", "alert.wifi",
+    "display.flip", "display.inbox", "display.mode", "display.night", "display.night.delay",
+    "display.rotation", "display.timeout", "display.usb.mode", "display.usb.timeout",
+    "logging.output", "mqtt.advert.verify", "mqtt.analyzer.eu", "mqtt.analyzer.us",
+    "mqtt.breaker.interval", "mqtt.config.valid", "mqtt.enabled", "mqtt.iata",
+    "mqtt.interval", "mqtt.neighbors", "mqtt.neighbors.interval", "mqtt.origin",
+    "mqtt.packets", "mqtt.raw", "mqtt.running", "mqtt.rx", "mqtt.stopping", "mqtt.tx",
+    "ota.speed", "snmp",
+
+    // Exact parameterized reads.
+    "radio2.health radio", "radio2.health radio2", "radioat all", "tempradioat all",
+    "radioat2 all", "radioat2 1", "radioat2 2", "radioat2 3", "radioat2 4",
+    "tempradioat2 all", "tempradioat2 1", "tempradioat2 2", "tempradioat2 3",
+    "tempradioat2 4", "bridge.route.1", "bridge.route.2", "bridge.route.3",
+    "bridge.route.4", "bridge.route.5", "bridge.route.6", "bridge.route.7",
+    "bridge.route.8", "udp.peer.1", "udp.peer.2", "udp.peer.3", "udp.peer.4", "udp.peer.5",
+    "udp.peer.6", "udp.peer.7", "udp.peer.8", "flood.retry.bucket.1",
+    "flood.retry.bucket.2", "flood.retry.bucket.3", "flood.retry.bucket.4",
+    "flood.retry.bucket.5", "flood.retry.bucket.6", "flood.max.unscoped.ack",
+    "flood.max.unscoped.advert", "flood.max.unscoped.anon_req",
+    "flood.max.unscoped.control", "flood.max.unscoped.data", "flood.max.unscoped.grp_data",
+    "flood.max.unscoped.grp_txt", "flood.max.unscoped.multipart", "flood.max.unscoped.ota",
+    "flood.max.unscoped.path", "flood.max.unscoped.raw", "flood.max.unscoped.raw_custom",
+    "flood.max.unscoped.req", "flood.max.unscoped.response", "flood.max.unscoped.text",
+    "flood.max.unscoped.trace", "flood.max.unscoped.txt_msg",
+  };
+  for (const char* key : keys) {
+    if (strcmp(command + 4, key) == 0) return true;
+  }
+  return false;
+#endif
 }
 
 bool MyMesh::deferAdminQuery(const mesh::Packet& packet, const char* command) {
@@ -3332,12 +3427,13 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
           mesh::RemoteCliReplyCache::fingerprint(command, command_len);
       const char* cached_response = NULL;
       bool cached_authoritative_reply = false;
+      bool cached_fast_cli_read = false;
       // A cached challenge response can outlive its disclosure window or name
       // a token from an earlier attempt. Re-evaluate preparation against the
       // live nonce policy instead; confirmation results remain cacheable.
       const bool cached_retry = !replay_prepare && remote_cli_reply_cache.lookup(
           client->id.pub_key, request_id, command_fingerprint,
-          &cached_response, &cached_authoritative_reply);
+          &cached_response, &cached_authoritative_reply, &cached_fast_cli_read);
 
       // An old exact match may only replay its stored response. Any stale
       // mismatch remains blocked by the normal timestamp replay guard.
@@ -3383,7 +3479,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
             sendRemoteCliReply(client, secret, packet->getPathHashSize(),
                                sender_timestamp, cached_response,
                                reply_scoped ? &reply_scope : NULL, NULL,
-                               isFastZeroHopCliQuery(*packet, *client, flags, command));
+                               cached_fast_cli_read && isFastZeroHopCliQuery(*packet, *client, flags));
           }
         } else if (deferred_cli_command.matches(client->id.pub_key, request_id, command,
                                                 command_len)) {
@@ -3408,7 +3504,7 @@ void MyMesh::onPeerDataRecv(mesh::Packet *packet, uint8_t type, int sender_idx, 
                              reply_scoped ? &reply_scope : NULL);
         } else {
           deferred_cli_command.fast_zero_hop_reply =
-              isFastZeroHopCliQuery(*packet, *client, flags, command);
+              isFastZeroHopCliQuery(*packet, *client, flags);
           deferred_cli_reply_scoped = reply_scoped;
           if (reply_scoped) {
             deferred_cli_reply_scope = reply_scope;
@@ -3683,6 +3779,7 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
   // authenticated pre-command destination/path as a fallback if it is removed.
   // Command permission checks still use the live ACL entry below.
   ClientInfo reply_client = *client;
+  bool fast_cli_read = false;
 
 #if MESH_ENABLE_HOST_CLI
   mesh::HostCliBridge::RequestView host_request;
@@ -3737,6 +3834,9 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
     }
   } else {
 #endif
+    // While loading regions, even a getter is consumed as import data.
+    fast_cli_read = !region_load_active && client->isAdmin()
+        && isFastCliRead(deferred_cli_command.command);
     _cli.radioProfiles().beginReplyCommand();
     _cli.morseReply().beginCommand(client->id.pub_key);
     handleCommand(deferred_cli_command.sender_timestamp, client,
@@ -3764,7 +3864,8 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
   if (!private_key_backup) {
     remote_cli_reply_cache.remember(deferred_cli_command.client_pub_key,
                                     deferred_cli_command.request_id,
-                                    command_fingerprint, reply, arms_temp_radio || arms_morse);
+                                    command_fingerprint, reply, arms_temp_radio || arms_morse,
+                                    fast_cli_read);
   }
   // Route changes made by this command must apply to its acknowledgement too.
   // Resolve the full authenticated key again: compaction may have moved it or
@@ -3779,7 +3880,7 @@ void __attribute__((noinline)) MyMesh::processDeferredCliCommand() {
       deferred_cli_command.sender_timestamp, reply,
       deferred_cli_reply_scoped ? &deferred_cli_reply_scope : NULL,
       (arms_temp_radio || arms_morse) ? &queued_reply : NULL,
-      deferred_cli_command.fast_zero_hop_reply);
+      deferred_cli_command.fast_zero_hop_reply && fast_cli_read);
   if (arms_morse) _cli.morseReply().armReply(queued_reply, reply_queued);
   if (arms_temp_radio) {
     radio_reply_secondary = arms_secondary_radio;

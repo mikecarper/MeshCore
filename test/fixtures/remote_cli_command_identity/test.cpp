@@ -111,6 +111,7 @@ public:
   } _cli;
   uint32_t primary_radio_mutation_generation = 0, radio_reply_deadline = 0;
   bool radio_reply_secondary = false;
+  bool region_load_active = false;
   bool deferred_cli_reply_scoped = false;
   TransportKey deferred_cli_reply_scope;
   int matching_peer_indexes[3] = {0, 1, 2};
@@ -120,7 +121,10 @@ public:
   Tables* getTables() { return &tables; }
   bool have_deferred_admin_request = false;
   uint8_t deferred_admin_hash[MAX_HASH_SIZE]{};
-  bool silentAdminTextIngress(const mesh::Packet& p) const { return p.radio_profile == 1; }
+  bool secondary_admin_reply_enabled = false;
+  bool silentAdminTextIngress(const mesh::Packet& p) const {
+    return p.radio_profile == 1 && !region_load_active && !secondary_admin_reply_enabled;
+  }
   bool deferAdminQuery(const mesh::Packet&, const char*);
   int executions = 0, acknowledgements = 0;
   bool fail_command = false;
@@ -274,7 +278,18 @@ static void zeroHopAdminReplyDelays() {
     {"get tx", 300},
     {"aB|get name", 300, ROUTE_TYPE_TRANSPORT_DIRECT, 0x40, 0x80},
     {"ver", 300, ROUTE_TYPE_DIRECT, 0, 0, 0xff, TXT_TYPE_CLI_DATA},
-    {"get radio", 600},
+    {"get radio", 300},
+    {"get radio2", 300},
+    {"get tx.reply", 300},
+    {"get repeat", 300},
+    {"get hardware", 300},
+    {"get clock.sync.status", 300},
+    {"get rs232.status", 300},
+    {"get sdcard free", 600},
+    {"get clock.sync.status.table", 600},
+    {"get telemetry.temp", 600},
+    {"get radio2 extra", 600},
+    {"get radio.rxps", 600},
     {"zz|get tx", 600},
     {"get tx extra", 600},
     {"set tx 12", 600},
@@ -311,13 +326,15 @@ static void zeroHopAdminReplyDelays() {
     assert(value.executions == 1);
     assert((value.reply_delays == std::vector<unsigned long>{300, 600}));
   }
-  {
+  for (const bool flood_first : {false, true}) {
     MyMesh value;
     value.acl.clients[0].out_path_len = 0;
-    value.receive("get tx", 101);
-    value.receive("get tx", 102, 99, 0, true, 0, ROUTE_TYPE_FLOOD);
+    value.receive("get tx", 101, 99, 0, true, 0, flood_first ? ROUTE_TYPE_FLOOD : ROUTE_TYPE_DIRECT);
+    value.receive("get tx", 102, 99, 0, true, 0, flood_first ? ROUTE_TYPE_DIRECT : ROUTE_TYPE_FLOOD);
     assert(value.executions == 1);
-    assert((value.reply_delays == std::vector<unsigned long>{300, 600}));
+    const auto expected_delays = flood_first ? std::vector<unsigned long>{600, 300}
+                                             : std::vector<unsigned long>{300, 600};
+    assert(value.reply_delays == expected_delays);
   }
   {
     MyMesh value;
@@ -326,6 +343,30 @@ static void zeroHopAdminReplyDelays() {
     value.acl.clients[0].out_path_len = 1;
     value.processDeferredCliCommand();
     assert((value.reply_delays == std::vector<unsigned long>{600}));
+  }
+  // Region loading can interpret CLI text as a map entry. Classify at
+  // dispatch, then reuse that classification when replaying its result.
+  for (const bool loading_at_dispatch : {false, true}) {
+    MyMesh value;
+    value.acl.clients[0].out_path_len = 0;
+    value.region_load_active = !loading_at_dispatch;
+    value.receive("get radio", 101, 99, 0, false);
+    value.region_load_active = loading_at_dispatch;
+    value.processDeferredCliCommand();
+    value.region_load_active = !loading_at_dispatch;
+    value.receive("get radio", 102);
+    const unsigned long delay = loading_at_dispatch ? 600 : 300;
+    assert(value.executions == 1);
+    assert((value.reply_delays == std::vector<unsigned long>{delay, delay}));
+  }
+  {
+    MyMesh value;
+    value.acl.clients[0].out_path_len = 0;
+    value.secondary_admin_reply_enabled = true;
+    value.receive("get radio", 101, 99, 0, true, 1);
+    value.receive("get radio", 102, 99, 0, true, 1);
+    assert(value.executions == 1);
+    assert((value.reply_delays == std::vector<unsigned long>{300, 300}));
   }
 }
 

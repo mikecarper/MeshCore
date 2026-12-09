@@ -37,7 +37,7 @@ public:
 
   bool remember(const uint8_t* sender_pub_key, uint32_t request_timestamp,
                 uint32_t command_fingerprint, const char* response,
-                bool authoritative_reply = false) {
+                bool authoritative_reply = false, bool fast_cli_read = false) {
     if (sender_pub_key == NULL || response == NULL) return false;
 
     Entry* target = NULL;
@@ -68,13 +68,16 @@ public:
     target->response[response_len] = 0;
     target->valid = true;
     target->authoritative_reply = authoritative_reply;
+    target->fast_cli_read = fast_cli_read;
     return true;
   }
 
   bool lookup(const uint8_t* sender_pub_key, uint32_t request_timestamp,
               uint32_t command_fingerprint,
-              const char** response = NULL, bool* authoritative_reply = NULL) const {
+              const char** response = NULL, bool* authoritative_reply = NULL,
+              bool* fast_cli_read = NULL) const {
     if (authoritative_reply) *authoritative_reply = false;
+    if (fast_cli_read) *fast_cli_read = false;
     for (size_t i = 0; i < ENTRY_COUNT; ++i) {
       if (!entryMatches(entries_[i], sender_pub_key, request_timestamp,
                         command_fingerprint)) {
@@ -82,6 +85,7 @@ public:
       }
       if (response != NULL) *response = entries_[i].response;
       if (authoritative_reply) *authoritative_reply = entries_[i].authoritative_reply;
+      if (fast_cli_read) *fast_cli_read = entries_[i].fast_cli_read;
       return true;
     }
     return false;
@@ -111,6 +115,7 @@ private:
   struct Entry {
     bool valid;
     bool authoritative_reply;
+    bool fast_cli_read;
     uint8_t sender_pub_key[PUB_KEY_SIZE];
     uint32_t request_timestamp;
     uint32_t command_fingerprint;

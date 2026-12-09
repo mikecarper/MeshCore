@@ -82,6 +82,7 @@ class RemoteCliCommandIdentityTest(unittest.TestCase):
                  extract_braced(source, "bool MyMesh::deferAdminQuery("),
                  *re.findall(r"^#define (?:ZERO_HOP_)?CLI_REPLY_DELAY_MILLIS\s+\d+$", source, re.M),
                  extract_braced(source, "static bool isFastZeroHopCliQuery("),
+                 extract_braced(source, "static bool isFastCliRead("),
                  receive, reply, dispatch, completion, serial_reply, clear)), encoding="utf-8")
             binary = work / "cli-identity.exe"
             sanitizer = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
