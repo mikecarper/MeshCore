@@ -297,6 +297,13 @@ def mesh_pocket_full_size_variant(env_name, values):
             and str(values.get("OTA_VARIANT", "")).strip("\"'") == "Mesh_pocket_companion_radio_full")
 
 
+def x1_full_size_variant(env_name, values):
+    return (env_name == "MeshTracker_X1_companion_radio_usb"
+            and all(_enabled(values.get(name)) for name in
+                    ("MESH_TRACKER_X1", "COMPANION_RADIO_FULL", "MOTA_X1_LFS_SLOTS"))
+            and str(values.get("OTA_VARIANT", "")).strip("\"'") == "MeshTracker_X1_companion_radio_full")
+
+
 def companion_shared_replies_policy(platform, mcu, env_name, src_filter,
                                    flags=(), cppdefines=()):
     if (platform != "nordicnrf52" or str(mcu).lower() != "nrf52840"

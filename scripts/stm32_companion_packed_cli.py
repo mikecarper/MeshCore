@@ -392,7 +392,8 @@ def install(build_env):
                                 ('RAK_4631', 'MESHCORE_REQUIRES_COMPANION_RADIO_FULL')))
         qualified = (not stm32 and platform == 'nordicnrf52' and mcu == 'nrf52840'
                      and role._enabled(flags.get('NRF52_PLATFORM'))
-                     and (rak4631_full or role.rak3401_full_size_variant(target, flags)))
+                     and (rak4631_full or role.rak3401_full_size_variant(target, flags)
+                          or role.x1_full_size_variant(target, flags)))
     else:
         qualified = (platform == 'ststm32' and mcu == TARGETS.get(target)
                      and all(role._enabled(flags.get(name)) for name in

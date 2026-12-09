@@ -141,21 +141,23 @@ def install(build_env):
     env_name = build_env.get('PIOENV')
     rak4631_full = (env_name == 'RAK_4631_companion_radio_full'
                     and module._enabled(flags.get('RAK_4631')))
-    companion_board = rak4631_full or module.rak3401_full_size_variant(env_name, flags)
-    rak_companion = (companion_board and mcu == 'nrf52840'
-                     and module.source_selected(sources, module.COMPANION_SOURCES[0])
-                     and not any(module.source_selected(sources, source)
-                                 for source in module.ROLE_SOURCES + module.COMPANION_SOURCES[1:]))
+    companion_board = (rak4631_full
+                       or module.rak3401_full_size_variant(env_name, flags)
+                       or module.x1_full_size_variant(env_name, flags))
+    companion = (companion_board and mcu == 'nrf52840'
+                 and module.source_selected(sources, module.COMPANION_SOURCES[0])
+                 and not any(module.source_selected(sources, source)
+                             for source in module.ROLE_SOURCES + module.COMPANION_SOURCES[1:]))
     mini = (build_env.get('PIOENV') == 'wio-e5-mini_repeater'
             and mcu == 'stm32wle5jc'
             and module._enabled(flags.get('STM32_PLATFORM'))
             and module.source_selected(sources, module.ROLE_SOURCES[0])
             and not any(module.source_selected(sources, source)
                         for source in module.ROLE_SOURCES[1:] + module.COMPANION_SOURCES))
-    if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini or rak_companion):
-        raise ValueError('CLI prefix trim requires a qualified RAK or exact Mini role and shared reply copies')
+    if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini or companion):
+        raise ValueError('CLI prefix trim requires a qualified RAK, X1 Full or exact Mini role and shared reply copies')
 
-    pack_rak_ota = (rak_companion and rak4631_full
+    pack_rak_ota = (companion and rak4631_full
                     and module._enabled(flags.get('MESH_NRF52_COMPANION_CLI_PACKING')))
     if mini or pack_rak_ota:
         spec = importlib.util.spec_from_file_location(

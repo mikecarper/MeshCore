@@ -37,10 +37,9 @@ def effective_defines():
     return policy.flag_defines(env.get("BUILD_FLAGS", ()), env.get("CPPDEFINES", ()))
 
 
-# The X1 Full release uses the USB Companion recipe with both transports.
-# Its second filesystem lives entirely on external QSPI. The base recipe's
-# internal ExtraFS reservation is unused. Primary InternalFS begins at 0xED000;
-# pio_endf.py enforces the slot journal at 0xEC000 on the packaged image.
+# The X1 Full release uses the USB Companion recipe with both transports and
+# external QSPI storage. Keep its application within the legacy 0xD4000 limit:
+# OTAFIX uses that limit when it cannot verify an expanded storage layout.
 if env["PIOENV"] == "MeshTracker_X1_companion_radio_usb":
     flags = effective_defines()
     if flags.get("MOTA_X1_LFS_SLOTS") == "1":
@@ -53,9 +52,9 @@ if env["PIOENV"] == "MeshTracker_X1_companion_radio_usb":
             raise RuntimeError("X1 slots require the Full Companion with its external QSPI filesystem")
         linker = Path(env["PROJECT_DIR"]) / "boards/nrf52840_s140_v7.ld"
         board.update("build.ldscript", str(linker))
-        board.update("upload.maximum_size", 0xED000 - 0x27000)
+        board.update("upload.maximum_size", 0xD4000 - 0x27000)
         env.Replace(LDSCRIPT_PATH=str(linker))
-        print("X1 Full Companion: external QSPI filesystem; internal slot journal at 0xEC000")
+        print("X1 Full Companion: external QSPI filesystem; portable application upload limit 0xD4000")
 
 # A field node on OTAFIX2.4 cannot receive a hybrid flash/RAM handoff or
 # replace its own bootloader. Keep its ordinary application OTA path and

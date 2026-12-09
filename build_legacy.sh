@@ -4758,7 +4758,11 @@ apply_companion_radio_full_profile() {
         ;;
     esac
     if [ "$env_name" = "MeshTracker_X1_companion_radio_full" ]; then
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1"
+      # Preserve both transports, contacts, channels and saved-slot support
+      # while fitting the smaller application window enforced by OTAFIX.
+      append_platformio_build_unflags "-DMESH_DEBUG=1 -DMESH_DEBUG"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
+      record_build_reduction "X1: verbose mesh debug output omitted; runtime USB packet logging retained"
     fi
     case "$env_name" in
       Heltec_t096_companion_radio_full_fem*|MeshTracker_X1_companion_radio_full)

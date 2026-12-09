@@ -156,7 +156,7 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
         flags = "-DCOMPANION_RADIO_FULL=1 -D QSPIFLASH -DMOTA_MANUAL_COMPANION_SLOTS -DMOTA_X1_LFS_SLOTS=1"
         selected, _ = run_selector(**config, flags=flags)
         self.assertEqual(selected.replacements["LDSCRIPT_PATH"], str(ROOT / "boards/nrf52840_s140_v7.ld"))
-        self.assertEqual(selected.board.get("upload.maximum_size"), 0xED000 - 0x27000)
+        self.assertEqual(selected.board.get("upload.maximum_size"), 0xD4000 - 0x27000)
         for override in [dict(flags=flags + " -UQSPIFLASH"), dict(flags=flags + " -UCOMPANION_RADIO_FULL"),
                          dict(flags=flags + " -UMOTA_MANUAL_COMPANION_SLOTS"),
                          dict(board_id="wrong-board"), dict(requested=True)]:
