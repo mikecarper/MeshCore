@@ -861,7 +861,9 @@ logging off on a fresh installation.
 After selecting a node with `to` and signing in with `login`, run a history
 query such as `cmd get telemetry.temp` or `cmd get telemetry.minmax`. The
 Companion text terminal prints the Base64 reply first and follows it with
-comma-separated columns. Timestamps use UTC. The table supports temperature,
+comma-separated columns that put the measurement first. The time column shows
+the Companion's current `tz.offset`, including fractional-hour offsets. The
+default is UTC. The table supports temperature,
 battery voltage, I2C voltage, GPS, both radio noise floors, and daily min/max.
 The decoder is enabled by default across Companion transports. The compact
 Wio-E5 Mini, Wio-E5, RAK 3x72, and Tiny Relay builds have a 224 KiB application
@@ -870,7 +872,7 @@ region and send the Base64 reply for decoding in MeshCore Open or the
 
 The same decoder serves apps that send plain `get telemetry.*` commands to a
 remote node. The Companion delivers the Base64 reply first, then sends the
-readable UTC table as additional CLI inbox replies on the requesting app
+readable table as additional CLI inbox replies on the requesting app
 connection. Apps using tagged commands receive the original reply for their own
 decoder. The table travels over the local Companion connection.
 

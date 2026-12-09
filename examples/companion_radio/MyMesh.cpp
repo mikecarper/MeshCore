@@ -910,7 +910,7 @@ void MyMesh::prepareAppTelemetry(const ContactInfo& sender, uint32_t timestamp, 
       || memcmp(app_telemetry.peer, sender.id.pub_key, PUB_KEY_SIZE) != 0) return;
   std::unique_ptr<mesh::CompanionTelemetryTerminal> table(
       new (std::nothrow) mesh::CompanionTelemetryTerminal);
-  if (!table || !table->start(text)) return;
+  if (!table || !table->start(text, _prefs.tz_offset)) return;
   app_telemetry.table = std::move(table);
   app_telemetry.timestamp = timestamp;
 }
@@ -11179,7 +11179,7 @@ bool MyMesh::startTerminalTelemetry(const char* text) {
   if (!_terminal_telemetry) {
     _terminal_telemetry.reset(new (std::nothrow) mesh::CompanionTelemetryTerminal);
   }
-  if (_terminal_telemetry && _terminal_telemetry->start(text)) return true;
+  if (_terminal_telemetry && _terminal_telemetry->start(text, _prefs.tz_offset)) return true;
   _terminal_telemetry.reset();
   return false;
 }

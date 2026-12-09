@@ -49,6 +49,7 @@ struct Link : BaseSerialInterface {
 
 struct MyMesh {
   Link* _serial;
+  struct { float tz_offset = -8.0f; } _prefs;
   uint32_t now = 100;
   uint8_t out_frame[MAX_FRAME_SIZE];
   uint32_t futureMillis(uint32_t delta) const { return now + delta; }
@@ -100,13 +101,16 @@ int main() {
     const auto& frame = owner.sent.back();
     assert(frame.size() <= 172 && frame.size() > 16);
     assert(memcmp(frame.data(), original, 12) == 0 && frame[12] == ++timestamp);
+    assert(frame[16] != '\n' && frame.back() != '\n' && frame.back() != '\r');
+    if (!table.empty()) table += '\n';  // The app starts each inbox reply on its own line.
     table.append(frame.begin() + 16, frame.end());
     assert(++pages < 16);
   } while (mesh.app_telemetry.table);
   assert(!mesh.sendAppTelemetryPage(&owner));
-  assert(table.find("Time (UTC) | Temperature (C)\n") == 0);
-  assert(table.find("2026-08-05 11:30 | 26\n") != std::string::npos);
-  unsigned lines = 0;
+  assert(pages > 1 && table.find("\n\n") == std::string::npos);
+  assert(table.find("Temperature (C) | Time (UTC-08:00)\n") == 0);
+  assert(table.substr(table.rfind('\n') + 1) == "26 | 2026-08-05 03:30");
+  unsigned lines = 1;
   for (char c : table) if (c == '\n') ++lines;
   assert(lines == 49);
   assert(std::string(reinterpret_cast<const char*>(original + 16), strlen(reply)) == reply);
@@ -116,6 +120,28 @@ int main() {
   mesh.noteAppTelemetryDelivered(&owner, original, 16 + strlen(reply));
   ++owner.generation;
   assert(!mesh.sendAppTelemetryPage(&owner) && !mesh.app_telemetry.table);
+
+  // One battery sample just after midnight UTC, so the negative fractional
+  // offset changes the calendar date. Exercise the text-terminal path too.
+  struct Terminal {
+    std::string text;
+    size_t write(const uint8_t* data, size_t size) {
+      text.append(reinterpret_cast<const char*>(data), size);
+      return size;
+    }
+  } terminal;
+  mesh::CompanionTelemetryTerminal decoder;
+  const char* battery = "> EgRMF2seAcY=";
+  assert(decoder.start(battery, -3.5f));
+  while (decoder.active()) decoder.service(terminal);
+  assert(terminal.text == "Battery voltage (V),Time (UTC-03:30)\r\n3.84,2026-12-07 20:45\r\n> ");
+  char page[156];
+  assert(decoder.start(battery, 5.75f));
+  size_t size = decoder.writeTablePage(page, sizeof(page));
+  assert(std::string(page, size) == "Battery voltage (V) | Time (UTC+05:45)\n3.84 | 2026-12-08 06:00");
+  assert(decoder.start(battery, 0));
+  size = decoder.writeTablePage(page, sizeof(page));
+  assert(std::string(page, size) == "Battery voltage (V) | Time (UTC)\n3.84 | 2026-12-08 00:15");
 }
 '''
 

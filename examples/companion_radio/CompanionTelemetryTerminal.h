@@ -8,7 +8,7 @@ namespace mesh {
 // Decode one remote CLI history page and output it in bounded terminal writes.
 class CompanionTelemetryTerminal {
 public:
-  bool start(const char* reply);
+  bool start(const char* reply, float timezone_hours);
   bool active() const { return _stage != Stage::Idle; }
   void clear() { _stage = Stage::Idle; }
   size_t writeTablePage(char* text, size_t capacity);
@@ -41,6 +41,7 @@ private:
   char _line[96];
   double _latitude = 0;
   double _longitude = 0;
+  int16_t _timezone_minutes = 0;
   Stage _stage = Stage::Idle;
   uint8_t _rows = 0;
   uint8_t _row = 0;

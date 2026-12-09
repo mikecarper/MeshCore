@@ -3,6 +3,7 @@
 #if COMPANION_FEATURE_TELEMETRY_DECODER
 #include "CompanionTelemetryTerminal.h"
 #include <helpers/Base64Decode.h>
+#include <helpers/CompanionTimezonePrefs.h>
 #include <helpers/ExternalVoltageHistory.h>
 #include <helpers/NoiseFloorHistory.h>
 #include <helpers/PersistentStoreFormat.h>
@@ -50,14 +51,15 @@ int signedGpsDelta(unsigned code) {
   return code & 0x2000 ? int(code) - 0x4000 : int(code);
 }
 
-void formatUtc(char (&text)[22], uint32_t epoch) {
-  const time_t unix_time = epoch;
-  struct tm utc;
-  // The fields are numeric and UTC. Avoid linking the locale formatter.
-  if (unix_time >= 0 && gmtime_r(&unix_time, &utc) &&
+void formatTime(char (&text)[22], uint32_t epoch, int16_t timezone_minutes) {
+  const int64_t shifted = int64_t(epoch) + int32_t(timezone_minutes) * 60;
+  const time_t unix_time = static_cast<time_t>(shifted);
+  struct tm local;
+  // Decode the shifted epoch without changing the system timezone.
+  if (int64_t(unix_time) == shifted && gmtime_r(&unix_time, &local) &&
       snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d",
-               utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
-               utc.tm_hour, utc.tm_min) == 16) return;
+               local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+               local.tm_hour, local.tm_min) == 16) return;
   snprintf(text, sizeof(text), "%lu", (unsigned long)epoch);
 }
 
@@ -84,7 +86,7 @@ void formatCoordinate(char (&text)[16], double degrees) {
 
 } // namespace
 
-bool CompanionTelemetryTerminal::start(const char* reply) {
+bool CompanionTelemetryTerminal::start(const char* reply, float timezone_hours) {
   if (active() || reply == nullptr) return false;
   // Legacy replies use a prompt, while correlated replies can use a two-byte tag.
   if (strlen(reply) >= 3 && reply[2] == '|') reply += 3;
@@ -141,6 +143,8 @@ bool CompanionTelemetryTerminal::start(const char* reply) {
              (length - header_size) * 8 - count * NoiseFloorHistory::SAMPLE_BITS)) return false;
   }
 
+  _timezone_minutes = companion::timezone::valid(timezone_hours)
+      ? int16_t(timezone_hours * 60.0f + (timezone_hours < 0.0f ? -0.5f : 0.5f)) : 0;
   _rows = count;
   _row = _line_length = _line_offset = 0;
   _stage = Stage::Header;
@@ -201,16 +205,18 @@ size_t CompanionTelemetryTerminal::writeTablePage(char* text, size_t capacity) {
   size_t written = 0;
   while (active() && _stage != Stage::Prompt) {
     prepareLine();
-    size_t needed = 0;
-    for (size_t i = 0; i < _line_length; ++i) {
-      if (_line[i] != '\r') needed += _line[i] == ',' ? 3 : 1;
-    }
+    // The app separates inbox replies itself. Join rows within each reply
+    // and omit the terminal's CRLF at its end.
+    const size_t content_length = _line_length - 2;
+    size_t needed = written != 0;
+    for (size_t i = 0; i < content_length; ++i) needed += _line[i] == ',' ? 3 : 1;
     if (needed > capacity - written) break;
-    for (size_t i = 0; i < _line_length; ++i) {
+    if (written != 0) text[written++] = '\n';
+    for (size_t i = 0; i < content_length; ++i) {
       if (_line[i] == ',') {
         memcpy(text + written, " | ", 3);
         written += 3;
-      } else if (_line[i] != '\r') {
+      } else {
         text[written++] = _line[i];
       }
     }
@@ -235,15 +241,16 @@ void CompanionTelemetryTerminal::formatExtrema() {
   char timestamp[22] = "-";
   if (slot < slots_per_day) {
     const uint32_t newest = storage::readLE32(_payload + (combined ? 3 : 5));
-    formatUtc(timestamp, newest - (day * slots_per_day + slot) * seconds_per_slot);
+    formatTime(timestamp, newest - (day * slots_per_day + slot) * seconds_per_slot,
+               _timezone_minutes);
   }
   char previous[12], value[12], next[12];
   formatValue(previous, temperature, bits(data, offset, 8));
   formatValue(value, temperature, bits(data, offset + 8, 8));
   formatValue(next, temperature, bits(data, offset + 16, 8));
-  snprintf(_line, sizeof(_line), "%u,%s,%s,%s,%s,%s,%s\r\n",
+  snprintf(_line, sizeof(_line), "%s,%u,%s,%s,%s,%s,%s\r\n", value,
            day + 1, temperature ? "Temperature (C)" : "Battery (V)",
-           bound == 0 ? "Min" : "Max", timestamp, previous, value, next);
+           bound == 0 ? "Min" : "Max", timestamp, previous, next);
 }
 
 void CompanionTelemetryTerminal::formatGps(const char* timestamp) {
@@ -271,7 +278,7 @@ void CompanionTelemetryTerminal::formatGps(const char* timestamp) {
       } else status = "Out of range";
     }
   }
-  snprintf(_line, sizeof(_line), "%s,%s,%s,%s\r\n", timestamp, lat, lon, status);
+  snprintf(_line, sizeof(_line), "%s,%s,%s,%s\r\n", lat, lon, status, timestamp);
 }
 
 void CompanionTelemetryTerminal::formatLine() {
@@ -281,17 +288,27 @@ void CompanionTelemetryTerminal::formatLine() {
   }
   const uint8_t type = _payload[0];
   if (_stage == Stage::Header) {
-    switch (type) {
-      case Temperature: strcpy(_line, "Time (UTC),Temperature (C)\r\n"); break;
-      case Voltage: strcpy(_line, "Time (UTC),Battery voltage (V)\r\n"); break;
-      case Gps: strcpy(_line, "Time (UTC),Latitude,Longitude,Status\r\n"); break;
-      case ExternalVoltage:
-        snprintf(_line, sizeof(_line), "Time (UTC),I2C channel %u (V)\r\n", _payload[7]);
-        break;
-      case Noise: strcpy(_line, "Time (UTC),Radio1 noise (dBm)\r\n"); break;
-      case Noise2: strcpy(_line, "Time (UTC),Radio2 noise (dBm)\r\n"); break;
-      default: strcpy(_line, "Day,Series,Extreme,Time (UTC),Previous,Value,Next\r\n"); break;
+    char time_header[20] = "Time (UTC)";
+    if (_timezone_minutes != 0) {
+      const unsigned minutes = _timezone_minutes < 0 ? -_timezone_minutes : _timezone_minutes;
+      snprintf(time_header, sizeof(time_header), "Time (UTC%c%02u:%02u)",
+               _timezone_minutes < 0 ? '-' : '+', minutes / 60, minutes % 60);
     }
+    const char* measurement;
+    switch (type) {
+      case Temperature: measurement = "Temperature (C)"; break;
+      case Voltage: measurement = "Battery voltage (V)"; break;
+      case Gps: measurement = "Latitude,Longitude,Status"; break;
+      case ExternalVoltage:
+        snprintf(_line, sizeof(_line), "I2C channel %u (V),%s\r\n", _payload[7], time_header);
+        return;
+      case Noise: measurement = "Radio1 noise (dBm)"; break;
+      case Noise2: measurement = "Radio2 noise (dBm)"; break;
+      default:
+        snprintf(_line, sizeof(_line), "Value,Day,Series,Extreme,%s,Previous,Next\r\n", time_header);
+        return;
+    }
+    snprintf(_line, sizeof(_line), "%s,%s\r\n", measurement, time_header);
     return;
   }
   if (type == Extrema || type == CombinedExtrema) {
@@ -299,7 +316,8 @@ void CompanionTelemetryTerminal::formatLine() {
     return;
   }
   char timestamp[22], value[12];
-  formatUtc(timestamp, storage::readLE32(_payload + 1) + _row * _payload[5] * 60U);
+  formatTime(timestamp, storage::readLE32(_payload + 1) + _row * _payload[5] * 60U,
+             _timezone_minutes);
   const uint8_t* data = _payload + header_size;
   switch (type) {
     case Gps:
@@ -332,7 +350,7 @@ void CompanionTelemetryTerminal::formatLine() {
       break;
     }
   }
-  snprintf(_line, sizeof(_line), "%s,%s\r\n", timestamp, value);
+  snprintf(_line, sizeof(_line), "%s,%s\r\n", value, timestamp);
 }
 
 } // namespace mesh
