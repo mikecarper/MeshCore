@@ -77,18 +77,22 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
-    def test_only_full_sensor_profiles_with_tight_ram_use_one_ota_block(self):
-        limited_targets = (
-            "Heltec_t114_repeater_lora_ota_no_external_sensors",
-            "RAK_4631_repeater_lora_ota_no_external_sensors",
-            "RAK_4631_repeater_unified_lora_ota",
-        )
-        for target in (*limited_targets, "RAK_3401_repeater_unified_lora_ota"):
+    def test_only_full_sensor_profiles_with_tight_ram_limit_ota_flights(self):
+        targets = {
+            "Heltec_t114_repeater_lora_ota_no_external_sensors": 1,
+            "RAK_3401_repeater_lora_ota_no_external_sensors": 2,
+            "RAK_3401_repeater_unified_lora_ota": 2,
+            "RAK_4631_repeater_lora_ota_no_external_sensors": 1,
+            "RAK_4631_repeater_unified_lora_ota": 1,
+            "RAK_3401_repeater_rak13302_w25q16_lora_ota": None,
+        }
+        for target, limit in targets.items():
             for profile in ("full", "reduced", ""):
                 with self.subTest(target=target, profile=profile):
                     flags = shlex.split(recipe(target, sensor_profile=profile)["flags"])
-                    self.assertEqual("-DOTA_FETCH_PIPELINE=1" in flags,
-                                     target in limited_targets and profile == "full")
+                    expected = [f"-DOTA_FETCH_PIPELINE={limit}"] if limit and profile == "full" else []
+                    self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
+                                     expected)
 
     def test_embedded_full_rak_receivers_keep_features_with_explicit_size_policy(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",
@@ -145,6 +149,13 @@ class Nrf52SizeProfileTest(unittest.TestCase):
         self.assertEqual(result["repeater"], "0")
         self.assertEqual(result["full"], "1")
         self.assert_preserved_policy(result)
+
+    def test_rak3401_full_keeps_usb_packet_logging_without_verbose_debug(self):
+        result = recipe("RAK_3401_companion_radio_full", full=True)
+        flags = shlex.split(result["flags"])
+        self.assertGreater(flags.index("-UMESH_DEBUG"), flags.index("-DMESH_DEBUG=1"))
+        self.assertIn("-DMESH_PACKET_LOGGING=1", flags)
+        self.assertIn("-DCOMPANION_FEATURE_DEDICATED_USB_LOGGING=1", flags)
 
     def test_constrained_sensor_ota_uses_real_opt_in_eligibility(self):
         result = recipe("RAK_3401_sensor_lora_ota_no_external_sensors")
@@ -223,6 +234,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     added = ["-DFLOOD_PACKET_FILTER_SLOTS=%d" % slots]
                     if target.startswith("Heltec_t1_"):
                         added.append("-DST7735_BUFFER_COLOR_DEPTH=8")
+                    if target == "RAK_3401_repeater_unified_lora_ota" and sensor_profile == "full":
+                        added.append("-DOTA_FETCH_PIPELINE=2")
                     self.assertCountEqual(flags[len(seed):], added)
                     unflags = shlex.split(result["unflags"])
                     self.assertIn("-Ofast", unflags)

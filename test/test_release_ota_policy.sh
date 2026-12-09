@@ -104,6 +104,41 @@ for pair in Tbeam_SX1262_repeater_observer_mqtt:31 \
   fi
 done
 
+# Full capacity fixes keep the same rule slots on both infrastructure roles.
+for full in 0 1; do
+  ESP32_FULL_BUILD=$full
+  for target in Heltec_v3_repeater LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ \
+                LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_ Heltec_WSL3_repeater; do
+    PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
+    PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
+    PLATFORMIO_BUILD_FLAGS=""
+    PLATFORMIO_BUILD_UNFLAGS=""
+    apply_esp32_full_size_profile "$target"
+    if [ "$full" = 1 ] && [[ "$target" = Heltec_v3_repeater || "$target" = LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ ]]; then
+      [[ " $PLATFORMIO_BUILD_FLAGS " == *" -DMESH_FLOOD_RULE_ACTIVITY_RTC=1 "* ]] \
+        || fail "$target should retain its weekly history in RTC RAM"
+    else
+      [[ " $PLATFORMIO_BUILD_FLAGS " != *" -DMESH_FLOOD_RULE_ACTIVITY_RTC=1 "* ]] \
+        || fail "$target Full=$full unexpectedly relocated its weekly history"
+    fi
+    [[ " $PLATFORMIO_BUILD_FLAGS " != *" -DFLOOD_PACKET_FILTER_SLOTS="* ]] \
+      || fail "$target unexpectedly changed its Full rule capacity"
+    if [ "$full" = 1 ]; then
+      case "$target" in
+        Heltec_WSL3_repeater)
+          [[ " $PLATFORMIO_BUILD_FLAGS " == *" -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024 "* ]] \
+            || fail "$target needs a smaller initial terminal buffer"
+          ;;
+        LilyGo_TLora_V2_1_1_6_*_observer_mqtt_)
+          [[ " $PLATFORMIO_BUILD_FLAGS " == *" -DMESHCORE_OTA_DEFLATE_HASH_BITS=7 "* ]] \
+            || fail "$target needs a smaller OTA compression workspace"
+          ;;
+      esac
+    fi
+  done
+done
+ESP32_FULL_BUILD=1
+
 # The Tracker correction is specific to Full MQTT repeaters. Ordinary LoRa
 # repeaters and companions keep their existing capacities and services.
 for target in heltec_tracker_v1_1_repeater heltec_tracker_v2_repeater \

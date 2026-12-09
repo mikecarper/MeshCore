@@ -4006,7 +4006,12 @@ apply_esp32_full_size_profile() {
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_)
       # Keep recent-repeater history in RTC SLOW and preserve the OTA block
       # size with a smaller DEFLATE hash table.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_RECENT_REPEATERS_RTC_SLOW=1 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024 -DMESHCORE_OTA_DEFLATE_HASH_BITS=8"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_RECENT_REPEATERS_RTC_SLOW=1 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024 -DMESHCORE_OTA_DEFLATE_HASH_BITS=7"
+      record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
+      record_build_reduction "OTA encoder uses a 128-entry match table; 2 KiB blocks retained"
+      ;;
+    heltec_wsl3_repeater)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
@@ -4168,6 +4173,24 @@ apply_esp32_full_size_profile() {
       ;;
   esac
 
+  # Keep the complete seven-day counters in the byte-accessible RTC bank on
+  # Full recipes where the table would otherwise consume the internal heap.
+  # The linked RAM check validates the bank before removing the heap charge.
+  case "${env_name,,}" in
+    heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v2_repeater|heltec_v3_repeater|\
+    heltec_wireless_paper_repeater|lilygo_teth_elite_sx1262_repeater|\
+    lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|\
+    xiao_c3_repeater|xiao_s3_repeater|xiao_s3_wio_repeater)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FLOOD_RULE_ACTIVITY_RTC=1"
+      ;;
+    lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
+      # Room posts and games already occupy RTC SLOW. Keep the weekly
+      # counters in the normal heap and use the smaller encoder table.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESHCORE_OTA_DEFLATE_HASH_BITS=7"
+      record_build_reduction "OTA encoder uses a 128-entry match table; 2 KiB blocks retained"
+      ;;
+  esac
+
   # Restore the full ElegantOTA implementation only when the target already
   # declares its dependency. Some ESP32-C6 targets intentionally have no
   # compatible ElegantOTA library and retain their target WiFi-OTA setting.
@@ -4272,9 +4295,14 @@ apply_nrf52_size_profile() {
 
   if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
     case "${env_name,,}" in
+      rak_3401_repeater_lora_ota_no_external_sensors|rak_3401_repeater_unified_lora_ota)
+        # Keep the weekly activity table with a two-block adaptive flight.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=2"
+        record_build_reduction "LoRa OTA receives up to two blocks per flight with Full sensors"
+        ;;
       heltec_t114_repeater_lora_ota_no_external_sensors|\
       rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
-        # One fewer reassembly buffer leaves room for the weekly activity table.
+        # Keep the weekly activity table alongside one reassembly buffer.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=1"
         record_build_reduction "LoRa OTA receives one block per flight with Full sensors"
         ;;
@@ -4723,8 +4751,10 @@ apply_companion_radio_full_profile() {
     elif [[ "${env_name,,}" == rak_3401_companion_radio_full ]]; then
       # Share the RAK4631 Full's compact CLI, Reader and crypto paths. Keep
       # the local display name and numeric matching for every peer target.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DMESH_CLI_COMPACT_REPLIES_DEFAULT=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
+      append_platformio_build_unflags "-DMESH_DEBUG=1 -DMESH_DEBUG"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DMESH_CLI_COMPACT_REPLIES_DEFAULT=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
       record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
+      record_build_reduction "RAK3401: verbose mesh debug output omitted; runtime USB packet logging retained"
     elif [[ "${env_name,,}" == mesh_pocket_companion_radio_full ||
             "${env_name,,}" == heltec_t1_companion_radio_full ||
             "${env_name,,}" == rak_wismesh_tag_companion_radio_full ]]; then
