@@ -21,6 +21,18 @@ static constexpr uint8_t Repeat = 1;
 static constexpr uint8_t Flood = 2;
 static constexpr uint32_t SampleIntervalMs = 30000;
 static constexpr size_t RecordSize = 16;
+static constexpr uint8_t HopExceptionOff = UINT8_MAX;
+static constexpr uint8_t MaxIncomingFloodHops = 63;
+static constexpr size_t HopRecordSize = 8;
+
+struct HopExceptions {
+  uint8_t repeat = HopExceptionOff;
+  uint8_t flood = HopExceptionOff;
+};
+
+inline bool matchesHopException(uint8_t limit, uint8_t incomingHops) {
+  return limit != HopExceptionOff && incomingHops <= limit;
+}
 
 struct Settings {
   uint8_t enabled = 0;
@@ -58,6 +70,23 @@ inline uint16_t checksum(const uint8_t* data, size_t size) {
       crc = (crc & 0x8000) ? uint16_t((crc << 1) ^ 0x1021) : uint16_t(crc << 1);
   }
   return crc;
+}
+
+inline void encode(uint8_t* out, const HopExceptions& limits) {
+  out[0] = 'F'; out[1] = 'H'; out[2] = 'E'; out[3] = 1;
+  out[4] = limits.repeat; out[5] = limits.flood;
+  const uint16_t crc = checksum(out, 6);
+  out[6] = uint8_t(crc); out[7] = uint8_t(crc >> 8);
+}
+
+inline bool decode(const uint8_t* in, size_t size, HopExceptions& limits) {
+  if (!in || size != HopRecordSize || in[0] != 'F' || in[1] != 'H' || in[2] != 'E'
+      || in[3] != 1 || checksum(in, 6) != uint16_t(in[6] | (uint16_t(in[7]) << 8))
+      || (in[4] != HopExceptionOff && in[4] > MaxIncomingFloodHops)
+      || (in[5] != HopExceptionOff && in[5] > MaxIncomingFloodHops)) return false;
+  limits.repeat = in[4];
+  limits.flood = in[5];
+  return true;
 }
 
 inline void encode(uint8_t* out, const Settings& s) {
@@ -134,6 +163,46 @@ inline bool parseNumber(const char* text, unsigned min, unsigned max, uint16_t& 
   }
   if (number < min) return false;
   value = uint16_t(number);
+  return true;
+}
+
+template <typename Save>
+bool handleHopCommand(HopExceptions& limits, const char* command, char* reply,
+                      size_t capacity, Save save) {
+  if (!command || !reply || !capacity) return false;
+  const bool get = strncmp(command, "get ", 4) == 0;
+  if (!get && strncmp(command, "set ", 4) != 0) return false;
+  const char* key = command + 4;
+  constexpr size_t length = 11;  // repeat.hops has one more character than flood.hops.
+  const bool repeat = strncmp(key, "repeat.hops", length) == 0;
+  if (!repeat && strncmp(key, "flood.hops", length - 1) != 0) return false;
+  const char* value = key + (repeat ? length : length - 1);
+  if (*value && *value != ' ' && *value != '\t') return false;
+  while (*value == ' ' || *value == '\t') ++value;
+  const char* name = repeat ? "repeat.hops" : "flood.hops";
+  const uint8_t previous = repeat ? limits.repeat : limits.flood;
+  if (get) {
+    if (*value) snprintf(reply, capacity, "Error: use get %s", name);
+    else if (previous == HopExceptionOff) snprintf(reply, capacity, "> off");
+    else snprintf(reply, capacity, "> %u", unsigned(previous));
+    return true;
+  }
+
+  uint16_t limit = HopExceptionOff;
+  if (strcmp(value, "off") != 0 && !parseNumber(value, 0, MaxIncomingFloodHops, limit)) {
+    snprintf(reply, capacity, "Error: use set %s off|0-63", name);
+    return true;
+  }
+  if (limit != previous) {
+    HopExceptions candidate = limits;
+    (repeat ? candidate.repeat : candidate.flood) = uint8_t(limit);
+    if (!save(candidate)) {
+      snprintf(reply, capacity, "Error: %s save unconfirmed; active policy unchanged", name);
+      return true;
+    }
+    limits = candidate;
+  }
+  snprintf(reply, capacity, "OK");
   return true;
 }
 

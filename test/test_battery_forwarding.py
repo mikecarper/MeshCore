@@ -89,6 +89,7 @@ static uint32_t millis() { return nowMs; }
 namespace mesh {
 struct Packet {
   bool forwarded = false, flood = false;
+  uint8_t relay_received_hops = UINT8_MAX;
   bool isRouteFlood() const { return flood; }
 };
 namespace power {
@@ -113,6 +114,8 @@ struct Board {
 struct CommonCLI {
   Board* _board;
   Settings _battery_forward_settings;
+  HopExceptions _forward_hops;
+  HopExceptions savedHopExceptions;
   mutable State _battery_forward_state;
   bool saveOk = true;
   unsigned saveCalls = 0;
@@ -121,11 +124,16 @@ struct CommonCLI {
   bool saveBatteryForwarding(const Settings& settings) {
     ++saveCalls; saved = settings; return saveOk;
   }
+  bool saveForwardingHops(const HopExceptions& limits) {
+    if (!saveOk) return false;
+    savedHopExceptions = limits;
+    return true;
+  }
   uint16_t batteryEmptyMv() const;
   uint16_t batteryFullMv() const;
   uint8_t batteryPercent(uint16_t mv) const;
   bool batteryAllowsTransmit(const mesh::Packet* packet) const;
-  bool batteryAllowsForward(bool flood) const;
+  bool batteryAllowsForward(bool flood, uint8_t incomingFloodHops = UINT8_MAX) const;
   void loopBatteryForwarding(bool force = false) const;
   bool handleBatteryForwardingCommand(const char* command, char* reply);
   EXTRA_MEMBERS
@@ -751,6 +759,51 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   state.update(8, 3324, 27, true, settings);
   assert(state.allows(false) && state.allows(true));
 ''')
+
+    def test_hop_exceptions_are_inclusive_and_preserve_relay_scope(self):
+        self.exercise(r'''
+  Board board;
+  board.mv = 3120;
+  CommonCLI cli(board);
+  char reply[160] = {};
+  const auto cmd = [&](const char* text, const char* expected) {
+    assert(cli.handleBatteryForwardingCommand(text, reply));
+    assert(strncmp(reply, expected, strlen(expected)) == 0);
+  };
+  cmd("set repeat.battery 20", "OK");
+  cmd("set flood.battery 25", "OK");
+  cmd("get repeat.hops", "> off");
+  cmd("get flood.hops", "> off");
+  assert(!cli.batteryAllowsForward(true, 0));
+  cmd("set repeat.hops 0", "OK");
+  assert(!cli.batteryAllowsForward(true, 0));
+  cmd("set flood.hops 1", "OK");
+  assert(cli.batteryAllowsForward(true, 0) && !cli.batteryAllowsForward(true, 1));
+  assert(!cli.batteryAllowsForward(false, 0) && !cli.batteryAllowsForward(true));
+  mesh::Packet zero{true, true, 0}, one{true, true, 1}, unknown{true, true}, own{false, true};
+  assert(cli.batteryAllowsTransmit(&zero) && cli.batteryAllowsTransmit(&own));
+  assert(!cli.batteryAllowsTransmit(&one) && !cli.batteryAllowsTransmit(&unknown));
+  cmd("set repeat.hops 1", "OK");
+  assert(cli.batteryAllowsTransmit(&one) && !cli.batteryAllowsForward(true, 2));
+  cmd("set flood.hops 64", "Error:");
+  cmd("set flood.hops -1", "Error:");
+  cmd("set flood.hops", "Error:");
+  cmd("get flood.hops", "> 1");
+  cli.saveOk = false;
+  cmd("set repeat.hops off", "Error:");
+  assert(cli.batteryAllowsTransmit(&one));
+  cli.saveOk = true;
+  cmd("set repeat.hops off", "OK");
+  cmd("get repeat.hops", "> off");
+  assert(!cli.batteryAllowsTransmit(&zero));
+  uint8_t bytes[HopRecordSize];
+  encode(bytes, cli.savedHopExceptions);
+  HopExceptions loaded;
+  assert(decode(bytes, sizeof(bytes), loaded));
+  assert(loaded.repeat == HopExceptionOff && loaded.flood == 1);
+  bytes[5] ^= 1;
+  assert(!decode(bytes, sizeof(bytes), loaded));
+''', prefix=self.runtime_prefix())
 
     def test_custom_repeat_resume_gates_all_relays_and_persists_alongside_flood_resume(self):
         self.exercise(r'''

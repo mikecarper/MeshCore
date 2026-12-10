@@ -1629,6 +1629,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
           && (n + 1) * pkt->getPathHashSize() <= MAX_PATH_SIZE
           && (primary_ota || _mgr->getFreeCount() > OTA_FWD_MIN_FREE)
           && canForwardPacket(pkt) && allowOtaForwardRetry(pkt)) {
+        pkt->recordRelayHopCount();
         pkt->forwarded = true;
         rememberOtaForward(pkt);  // record incoming hop count, before appending ourselves
         self_id.copyHashTo(&pkt->path[n * pkt->getPathHashSize()], pkt->getPathHashSize());
@@ -1686,6 +1687,7 @@ DispatcherAction Mesh::routeRecvPacket(Packet* packet) {
       }
     }
     if (!canForwardPacket(packet)) return ACTION_RELEASE;
+    packet->recordRelayHopCount();
     packet->forwarded = true;
     if (limiter) limiter->commit(packet->payload, hash, now);
     // append this node's hash to 'path'

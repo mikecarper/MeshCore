@@ -63,7 +63,7 @@ struct MyMesh : mesh::Mesh {
     struct Profiles {} profiles;
     const Profiles& radioProfiles() const { return profiles; }
     mesh::MorseReplyHandoff handoff;
-    bool batteryAllowsForward(bool) const { return true; }
+    bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const { return true; }
     bool allow_unknown = false;
     bool allowsUnmatchedFlood(const mesh::Packet*) const { return allow_unknown; }
     bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }

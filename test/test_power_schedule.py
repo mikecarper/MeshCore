@@ -136,10 +136,10 @@ class PowerScheduleTests(unittest.TestCase):
   const uint32_t dusk = mesh::solar::evaluate(dawn, 47600000, -122300000).nextChangeUtc;
   clock.time = night; nowMs = 0;
   CommonCLI cli(board, clock, prefs, sensors);
-  cli.loadEmergencyPower(&fs);
+  cli.loadPowerSettingsForTest(&fs);
   char reply[160] = {};
   const auto command = [&](const char* text, const char* expected) {
-    assert(cli.handleEmergencyPowerCommand(text, reply));
+    assert(cli.dispatchPowerSettingsForTest(text, reply));
     assert(strncmp(reply, expected, strlen(expected)) == 0);
   };
   mesh::Packet flood{true, true}, direct{true, false}, own{false, true};
@@ -180,16 +180,16 @@ class PowerScheduleTests(unittest.TestCase):
   fs.failCommit = false;
 
   CommonCLI reboot(board, clock, prefs, sensors);
-  reboot.loadEmergencyPower(&fs);
-  assert(reboot.handleEmergencyPowerCommand("get flood.daylight", reply));
+  reboot.loadPowerSettingsForTest(&fs);
+  assert(reboot.dispatchPowerSettingsForTest("get flood.daylight", reply));
   assert(strcmp(reply, "> on sunset=-30m sunrise=+15m state=night") == 0);
   assert(!reboot.batteryAllowsTransmit(&flood));
   fs.files["/flood_daylight.bak"] = fs.files["/flood_daylight"];
   fs.files["/flood_daylight"][5] ^= 1;
-  reboot.loadEmergencyPower(&fs);
+  reboot.loadPowerSettingsForTest(&fs);
   assert(!reboot.batteryAllowsTransmit(&flood));
   fs.files.erase("/flood_daylight.bak");
-  reboot.loadEmergencyPower(&fs);
+  reboot.loadPowerSettingsForTest(&fs);
   assert(reboot.batteryAllowsTransmit(&flood));
   command("set power.schedule off", "OK");
   assert(!cli.batteryAllowsTransmit(&flood));
@@ -216,11 +216,11 @@ class PowerScheduleTests(unittest.TestCase):
   const auto at = [&](uint32_t utc) { clock.time = utc; nowMs += 1000; };
   char reply[160] = {};
   const auto cmd = [&](CommonCLI& node, const char* text, const char* expected) {
-    assert(node.handleEmergencyPowerCommand(text, reply));
+    assert(node.dispatchPowerSettingsForTest(text, reply));
     assert(strncmp(reply, expected, strlen(expected)) == 0);
   };
   CommonCLI cli(board, clock, prefs, sensors);
-  cli.loadEmergencyPower(&fs);
+  cli.loadPowerSettingsForTest(&fs);
   at(dusk - 3600);
   cmd(cli, "set repeat.daylight +45,-20", "OK");
   cmd(cli, "set flood.daylight -30,+15", "OK");
@@ -245,9 +245,18 @@ class PowerScheduleTests(unittest.TestCase):
   check(cli, true, false);
   at(dusk + 45 * 60);
   check(cli, false, false);
+  cmd(cli, "set repeat.hops 0", "OK");
+  assert(!cli.batteryAllowsForward(true, 0));
+  cmd(cli, "set flood.hops 1", "OK");
+  assert(cli.batteryAllowsForward(true, 0) && !cli.batteryAllowsForward(true, 1));
+  assert(!cli.batteryAllowsForward(false, 0));
+  mesh::Packet firstHop{true, true, 0};
+  assert(cli.batteryAllowsTransmit(&firstHop));
+  cmd(cli, "set repeat.hops off", "OK");
+  assert(!cli.batteryAllowsTransmit(&firstHop));
 
   CommonCLI reboot(board, clock, prefs, sensors);
-  reboot.loadEmergencyPower(&fs);
+  reboot.loadPowerSettingsForTest(&fs);
   cmd(reboot, "get repeat.daylight", "> on sunset=+45m sunrise=-20m state=night");
   cmd(reboot, "get flood.daylight", "> on sunset=-30m sunrise=+15m state=night");
   check(reboot, false, false);
@@ -268,15 +277,15 @@ class PowerScheduleTests(unittest.TestCase):
   prefs.node_lat = 47.6; prefs.node_lon = -122.3;
   clock.time = 1782000000 + 8 * 3600; // Night at this location.
   CommonCLI cli(board, clock, prefs, sensors);
-  cli.loadEmergencyPower(&fs);
+  cli.loadPowerSettingsForTest(&fs);
   char reply[160] = {};
-  assert(cli.handleEmergencyPowerCommand("set repeat.daylight on", reply));
+  assert(cli.dispatchPowerSettingsForTest("set repeat.daylight on", reply));
   assert(strcmp(reply, "OK") == 0);
   assert(!cli.batteryAllowsForward(true) && !cli.batteryAllowsForward(false));
-  assert(cli.handleEmergencyPowerCommand("set repeat.daylight off", reply));
-  assert(cli.handleEmergencyPowerCommand("set flood.daylight on", reply));
+  assert(cli.dispatchPowerSettingsForTest("set repeat.daylight off", reply));
+  assert(cli.dispatchPowerSettingsForTest("set flood.daylight on", reply));
   assert(!cli.batteryAllowsForward(true) && cli.batteryAllowsForward(false));
-  assert(!cli.handleEmergencyPowerCommand("set power.daylight on", reply));
+  assert(!cli.dispatchPowerSettingsForTest("set power.daylight on", reply));
   assert(cli.emergencySleepMilliseconds() == 0);
 '''
         for platform in ("STM32_PLATFORM", "RP2040_PLATFORM"):

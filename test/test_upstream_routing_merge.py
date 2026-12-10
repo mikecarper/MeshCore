@@ -260,7 +260,7 @@ struct MyMesh
       bool floodProfileAllowed(uint8_t profile) const { return (enabled >> profile) & 1; }
     } policy;
     const Policy& radioProfiles() const { return policy; }
-    bool batteryAllowsForward(bool) const { return true; }
+    bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const { return true; }
     bool allow_unknown = false;
     bool allowsUnmatchedFlood(const mesh::Packet*) const { return allow_unknown; }
     bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }

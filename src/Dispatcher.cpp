@@ -1491,7 +1491,7 @@ bool Dispatcher::tryParsePacket(Packet* pkt, const uint8_t* raw, int len) {
   pkt->radio_local = false;
   pkt->tx_radio = RADIO_TX_AUTO;
   pkt->radio_reply = pkt->radio_reply_force = false;
-  pkt->forwarded = false;
+  pkt->clearForwarding();
 #if defined(WITH_UDP_BRIDGE)
   pkt->udp_bridge_ingress = false;
 #endif
@@ -2085,7 +2085,7 @@ Packet* Dispatcher::obtainNewPacket() {
     // admin CLI handlers may opt into the independent tx.reply override.
     pkt->radio_reply = false;
     pkt->radio_reply_force = false;
-    pkt->forwarded = false;
+    pkt->clearForwarding();
     pkt->received_in_sink_scope = false;
 #if defined(WITH_UDP_BRIDGE)
     pkt->udp_bridge_ingress = false;

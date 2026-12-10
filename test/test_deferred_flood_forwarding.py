@@ -19,11 +19,12 @@ struct Packet {
   uint8_t radio_profile, type, id; bool flood=true, forwarded=false;
   bool isRouteFlood() const {return flood;}
   bool isRouteDirect() const {return !flood;}
+  uint8_t getPathHashCount() const {return 0;}
   uint8_t getPayloadType() const {return type;}
   void calculatePacketHash(uint8_t* out) const {memset(out,0,MAX_HASH_SIZE);out[0]=type;out[1]=id;}
 };
 struct Policy {bool enabled[2]={false,true}; bool floodProfileAllowed(uint8_t p)const{return p<2&&enabled[p];}};
-struct Cli {Policy policy; bool batteryAllowsForward(bool)const{return true;} Policy& radioProfiles(){return policy;}};
+struct Cli {Policy policy; bool batteryAllowsForward(bool, uint8_t = UINT8_MAX)const{return true;} Policy& radioProfiles(){return policy;}};
 struct Tables {bool seen=false; bool wasSeen(Packet*)const{return seen;}};
 struct Mesh {
   Tables tables; Tables* _tables=&tables; Cli _cli; Policy& policy=_cli.policy;

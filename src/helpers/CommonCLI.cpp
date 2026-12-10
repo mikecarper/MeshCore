@@ -1140,7 +1140,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #if MESH_ENABLE_BATTERY_FORWARDING
   loadBatteryForwarding(fs);
 #endif
-#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
+#if MESH_ENABLE_EMERGENCY_POWER
   loadEmergencyPower(fs);
 #endif
   if (!mesh::beginAGCSettings(_callbacks->getProfileRadio(), fs)) {
@@ -3958,7 +3958,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #if MESH_ENABLE_BATTERY_FORWARDING
     if (handleBatteryForwardingCommand(command, reply)) return;
 #endif
-#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
+#if MESH_ENABLE_EMERGENCY_POWER
     if (handleEmergencyPowerCommand(command, reply)) return;
 #endif
 #if defined(WITH_UDP_BRIDGE)

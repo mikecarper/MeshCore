@@ -1845,7 +1845,7 @@ void MyMesh::onRetryConfigChanged() {
 }
 
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
-  if (!packet || !_cli.batteryAllowsForward(packet->isRouteFlood())) return false;
+  if (!packet || !_cli.batteryAllowsForward(packet->isRouteFlood(), packet->getPathHashCount())) return false;
 #if defined(ESP32_PLATFORM)
   if (_prefs.disable_fwd && !(_prefs.trace_when_repeat_off == 1
       && packet->isRouteDirect() && packet->getPayloadType() == PAYLOAD_TYPE_TRACE)) return false;

@@ -173,9 +173,7 @@ class EmergencyPowerTests(unittest.TestCase):
         def api_block(marker):
             start = header.index(marker)
             return header[start:header.index("#endif", start) + len("#endif")]
-        private = api_block("#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT\n"
-                            "  FILESYSTEM* _emergency_power_fs")
-        private += "\n" + api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  mesh::emergencypower::State")
+        private = api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  FILESYSTEM* _emergency_power_fs")
         private += "\n" + api_block("#if MESH_ENABLE_RELAY_DAYLIGHT\n"
                                     "  mutable mesh::powerschedule::RelayDaylightState")
         private += "\n" + api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  bool _emergency_radio_sleeping")
@@ -186,7 +184,8 @@ class EmergencyPowerTests(unittest.TestCase):
         battery_methods = "\n".join(extract_braced(battery, signature) for signature in (
             "uint16_t CommonCLI::batteryEmptyMv(", "uint16_t CommonCLI::batteryFullMv(",
             "uint8_t CommonCLI::batteryPercent(", "bool CommonCLI::batteryAllowsTransmit(",
-            "bool CommonCLI::batteryAllowsForward(", "void CommonCLI::loopBatteryForwarding("))
+            "bool CommonCLI::batteryAllowsForward(", "void CommonCLI::loopBatteryForwarding(",
+            "bool CommonCLI::handleBatteryForwardingCommand("))
         checked = (ROOT / "src/helpers/CheckedSettingsFile.h").read_text(encoding="ascii")
         checked_write = extract_braced(checked, "MESH_SETTINGS_FILE_SHARED inline AtomicFileWriter::Outcome writeCheckedSettingsFile(")
         prefix = POLICY_PREFIX + r'''
@@ -210,6 +209,7 @@ namespace mesh {
 struct Packet {
   bool forwarded;
   bool flood;
+  uint8_t relay_received_hops = UINT8_MAX;
   bool isRouteFlood() const { return flood; }
 };
 class AtomicFileWriter {
@@ -285,14 +285,36 @@ public:
   Prefs* _prefs;
   Sensors* _sensors;
   mesh::batteryforward::Settings _battery_forward_settings;
+  mesh::batteryforward::HopExceptions _forward_hops;
   mutable mesh::batteryforward::State _battery_forward_state;
 ''' + private + "\n" + public + r'''
   uint16_t batteryEmptyMv() const;
   uint16_t batteryFullMv() const;
   uint8_t batteryPercent(uint16_t) const;
   bool batteryAllowsTransmit(const mesh::Packet*) const;
-  bool batteryAllowsForward(bool) const;
+  bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const;
   void loopBatteryForwarding(bool force = false) const;
+  bool handleBatteryForwardingCommand(const char*, char*);
+  bool saveBatteryForwarding(const mesh::batteryforward::Settings&) { return false; }
+  bool saveForwardingHops(const mesh::batteryforward::HopExceptions&) { return true; }
+  void loadPowerSettingsForTest(FILESYSTEM* fs) {
+#if MESH_ENABLE_RELAY_DAYLIGHT
+    loadRelayDaylight(fs);
+#endif
+#if MESH_ENABLE_EMERGENCY_POWER
+    loadEmergencyPower(fs);
+#endif
+    (void)fs;
+  }
+  bool dispatchPowerSettingsForTest(const char* command, char* reply) {
+    if (!command || !reply) return false;
+    if (handleBatteryForwardingCommand(command, reply)) return true;
+#if MESH_ENABLE_EMERGENCY_POWER
+    return handleEmergencyPowerCommand(command, reply);
+#else
+    return false;
+#endif
+  }
   CommonCLI(Board& board, Clock& rtc, Prefs& prefs = defaultPrefs,
             Sensors& sensors = defaultSensors)
       : _board(&board), _rtc(&rtc), _prefs(&prefs), _sensors(&sensors) {}
@@ -423,6 +445,7 @@ public:
     Prefs* prefs;
     Sensors* sensors;
     mesh::batteryforward::Settings forwardingSettings;
+    mesh::batteryforward::HopExceptions hopExceptions;
     mesh::batteryforward::State forwardingState;
   };
   static_assert(sizeof(CommonCLI) == sizeof(LayoutWithoutEmergencyPower),

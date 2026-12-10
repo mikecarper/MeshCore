@@ -983,10 +983,13 @@ class CommonCLI {
   mesh::MainBoard* _board;
 #if MESH_ENABLE_BATTERY_FORWARDING
   FILESYSTEM* _battery_forward_fs = nullptr;
+  FILESYSTEM* _forward_hops_fs = nullptr;
   mesh::batteryforward::Settings _battery_forward_settings;
+  mesh::batteryforward::HopExceptions _forward_hops;
   mutable mesh::batteryforward::State _battery_forward_state;
   void loadBatteryForwarding(FILESYSTEM* fs);
   bool saveBatteryForwarding(const mesh::batteryforward::Settings& settings);
+  bool saveForwardingHops(const mesh::batteryforward::HopExceptions& limits);
   void loopBatteryForwarding(bool force = false) const;
   bool handleBatteryForwardingCommand(const char* command, char* reply);
 #else
@@ -994,17 +997,13 @@ class CommonCLI {
   void loopBatteryForwarding(bool = false) const {}
   bool handleBatteryForwardingCommand(const char*, char*) { return false; }
 #endif
-#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
-  FILESYSTEM* _emergency_power_fs = nullptr;
-  // A failed transaction recovery blocks only its own settings record.
-  uint8_t _power_settings_blocked = 0;
-  void loadEmergencyPower(FILESYSTEM* fs);
-  bool handleEmergencyPowerCommand(const char* command, char* reply);
-#endif
 #if MESH_ENABLE_EMERGENCY_POWER
+  FILESYSTEM* _emergency_power_fs = nullptr;
   mesh::emergencypower::State _emergency_power;
+  void loadEmergencyPower(FILESYSTEM* fs);
   bool saveEmergencyPower(const mesh::emergencypower::Settings& settings);
   void loopEmergencyPower();
+  bool handleEmergencyPowerCommand(const char* command, char* reply);
   mesh::powerschedule::State _power_schedule;
   void loadPowerSchedule(FILESYSTEM* fs);
   bool savePowerSchedule(const mesh::powerschedule::Settings& settings);
@@ -1013,10 +1012,12 @@ class CommonCLI {
 #endif
 #if MESH_ENABLE_RELAY_DAYLIGHT
   mutable mesh::powerschedule::RelayDaylightState _relay_daylight;
+  FILESYSTEM* _relay_daylight_fs = nullptr;
+  uint8_t _relay_daylight_blocked = 0;
   void loadRelayDaylight(FILESYSTEM* fs);
   bool handleRelayDaylightCommand(const char* command, char* reply);
   void updateRelayDaylight(bool force = false) const;
-  bool relayDaylightAllowsForward(bool flood) const;
+  bool relayDaylightAllowsForward(bool flood, bool repeatException, bool floodException) const;
 #endif
   uint16_t batteryEmptyMv() const;
   uint16_t batteryFullMv() const;
@@ -1060,6 +1061,8 @@ class CommonCLI {
   bool _media_regions_ready = false;
 #if MESH_ENABLE_EMERGENCY_POWER
   bool _emergency_radio_sleeping = false;
+  // Share the filesystem, but a failed recovery blocks only that record.
+  uint8_t _power_settings_blocked = 0;
 #endif
   uint8_t _rx_settings_pending = 0;
   bool _com_prefs_needs_upgrade = false;  // old-format legacy prefs detected; rewrite once after load
@@ -1221,10 +1224,10 @@ public:
       PrefsSaveRouting::Scope scope = PrefsSaveRouting::Scope::Both);
   void loop();
 #if MESH_ENABLE_BATTERY_FORWARDING
-  bool batteryAllowsForward(bool flood) const;
+  bool batteryAllowsForward(bool flood, uint8_t incomingFloodHops = UINT8_MAX) const;
   bool batteryAllowsTransmit(const mesh::Packet* packet) const;
 #else
-  bool batteryAllowsForward(bool) const { return true; }
+  bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const { return true; }
   bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }
 #endif
 #if MESH_ENABLE_EMERGENCY_POWER

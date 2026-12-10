@@ -3965,10 +3965,6 @@ set repeat.battery off
 set flood.battery off
 ```
 
-#### Emergency battery schedule
-
-Supported ESP32 and nRF52 Repeater, Room Server and Sensor images enter the
-final battery-saving stage at **5% or less**, independently of the optional
 <a id="schedule-flood-forwarding-around-sunrise-and-sunset"></a>
 
 #### Schedule forwarding around sunrise and sunset
@@ -4005,6 +4001,29 @@ builds with battery forwarding. This includes the standard RAK3401 repeater.
 The flash-constrained Wio-E5 Mini repeater build omits battery and daylight
 forwarding controls.
 
+#### Allow short-path floods through power cutoffs
+
+```text
+get repeat.hops
+set repeat.hops <off|0-63>
+get flood.hops
+set flood.hops <off|0-63>
+```
+
+These settings let received floods pass the corresponding battery and daylight
+cutoffs when their incoming path has at most the configured number of hops.
+`0` allows floods heard directly from the sender. `1` also allows floods
+that have traversed one relay. `off` disables the exception and is the default.
+Each setting is saved and takes effect immediately.
+
+If both power cutoffs apply to a flood, it must pass both. Direct relays follow
+the all-relay battery and daylight cutoffs. Existing forwarding rules and the
+manual `repeat` setting still apply.
+
+#### Emergency battery schedule
+
+Supported ESP32 and nRF52 Repeater, Room Server and Sensor images enter the
+final battery-saving stage at **5% or less**, independently of the optional
 forwarding gates. Automatic mode returns to normal at **7% or more**. An
 invalid battery reading cannot activate it, or falsely clear an existing low
 battery state. Percentage uses the same configured voltage endpoints as

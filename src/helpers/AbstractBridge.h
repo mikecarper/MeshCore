@@ -48,6 +48,9 @@ protected:
     packet->tx_radio = profile == 1 ? mesh::RADIO_TX_SECONDARY
         : route.explicit_profile ? mesh::RADIO_TX_PRIMARY : mesh::RADIO_TX_AUTO;
     packet->radio_reply = packet->radio_reply_force = false;
+#if MESH_ENABLE_BATTERY_FORWARDING
+    packet->recordRelayHopCount();
+#endif
     packet->forwarded = true;
     return true;
   }

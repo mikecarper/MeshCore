@@ -24,8 +24,8 @@ struct RelayDaylightCommand {
   uint8_t blockedBit;
 };
 constexpr RelayDaylightCommand RELAY_DAYLIGHT_COMMANDS[schedule::RelayDaylightScopeCount] = {
-    {"get repeat.daylight", "set repeat.daylight", "/repeat_daylight", "/repeat_daylight.bak", 8},
-    {"get flood.daylight", "set flood.daylight", "/flood_daylight", "/flood_daylight.bak", 4},
+    {"get repeat.daylight", "set repeat.daylight", "/repeat_daylight", "/repeat_daylight.bak", 1},
+    {"get flood.daylight", "set flood.daylight", "/flood_daylight", "/flood_daylight.bak", 2},
 };
 #endif
 
@@ -126,10 +126,10 @@ void operatingHoursText(const mesh::powerschedule::Settings& settings, char* tex
 #endif
 }
 
+#if MESH_ENABLE_EMERGENCY_POWER
 void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   _emergency_power_fs = fs;
   _power_settings_blocked = 0;
-#if MESH_ENABLE_EMERGENCY_POWER
   mesh::emergencypower::Settings loaded;
 #if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
   if (!mesh::ContactFileTransaction::recover(fs, EMERGENCY_POWER_PATH))
@@ -141,13 +141,8 @@ void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   _emergency_power.begin(loaded, millis());
   _emergency_radio_sleeping = false;
   loadPowerSchedule(fs);
-#endif
-#if MESH_ENABLE_RELAY_DAYLIGHT
-  loadRelayDaylight(fs);
-#endif
 }
 
-#if MESH_ENABLE_EMERGENCY_POWER
 bool CommonCLI::saveEmergencyPower(const mesh::emergencypower::Settings& settings) {
   if (_power_settings_blocked & 1) return false;
   uint8_t bytes[mesh::emergencypower::RecordSize];
@@ -269,13 +264,15 @@ bool CommonCLI::handlePowerScheduleCommand(const char* command, char* reply) {
 
 #if MESH_ENABLE_RELAY_DAYLIGHT
 void CommonCLI::loadRelayDaylight(FILESYSTEM* fs) {
+  _relay_daylight_fs = fs;
+  _relay_daylight_blocked = 0;
   _relay_daylight = schedule::RelayDaylightState{};
   if (!fs) return;
   for (unsigned scope = 0; scope < schedule::RelayDaylightScopeCount; ++scope) {
     const auto& entry = RELAY_DAYLIGHT_COMMANDS[scope];
 #if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
     if (!mesh::ContactFileTransaction::recover(fs, entry.path)) {
-      _power_settings_blocked |= entry.blockedBit;
+      _relay_daylight_blocked |= entry.blockedBit;
       continue;
     }
 #endif
@@ -309,13 +306,13 @@ void CommonCLI::updateRelayDaylight(bool force) const {
   }
 }
 
-bool CommonCLI::relayDaylightAllowsForward(bool flood) const {
+bool CommonCLI::relayDaylightAllowsForward(bool flood, bool repeatException, bool floodException) const {
   const auto& daylight = _relay_daylight;
   if (!daylight.settings[schedule::RepeatDaylight].enabled
       && (!flood || !daylight.settings[schedule::FloodDaylight].enabled)) return true;
   updateRelayDaylight();
-  return daylight.states[schedule::RepeatDaylight] != mesh::solar::State::Night
-      && (!flood || daylight.states[schedule::FloodDaylight] != mesh::solar::State::Night);
+  return (repeatException || daylight.states[schedule::RepeatDaylight] != mesh::solar::State::Night)
+      && (!flood || floodException || daylight.states[schedule::FloodDaylight] != mesh::solar::State::Night);
 }
 
 bool CommonCLI::handleRelayDaylightCommand(const char* command, char* reply) {
@@ -353,8 +350,8 @@ bool CommonCLI::handleRelayDaylightCommand(const char* command, char* reply) {
         || candidate.sunriseOffset != active.sunriseOffset) {
       uint8_t bytes[schedule::RelayDaylightRecordSize];
       schedule::encode(bytes, candidate);
-      if ((_power_settings_blocked & entry.blockedBit)
-          || !writePowerSettings(_emergency_power_fs, entry.path, bytes, sizeof(bytes))) {
+      if ((_relay_daylight_blocked & entry.blockedBit)
+          || !writePowerSettings(_relay_daylight_fs, entry.path, bytes, sizeof(bytes))) {
         snprintf(reply, 157, "Error: %s save unconfirmed; active policy unchanged", entry.set + 4);
         return true;
       }
@@ -385,14 +382,9 @@ uint32_t CommonCLI::emergencySleepMilliseconds() {
   if (_emergency_power.holdRemaining(now)) return 0;
   return emergency > schedule ? emergency : schedule;
 }
-#endif
 
 bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {
   if (!command || !reply) return false;
-#if MESH_ENABLE_RELAY_DAYLIGHT
-  if (handleRelayDaylightCommand(command, reply)) return true;
-#endif
-#if MESH_ENABLE_EMERGENCY_POWER
   if (handlePowerScheduleCommand(command, reply)) return true;
   const char* value;
   if (emergencyCommand(command, "get power.emergency", value)) {
@@ -451,8 +443,6 @@ bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {
     snprintf(reply, 157, "OK - awake for %u minutes", unsigned(minutes));
   }
   return true;
-#else
-  return false;
-#endif
 }
+#endif
 #endif // MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT

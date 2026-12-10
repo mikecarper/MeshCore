@@ -2,6 +2,7 @@
 
 #include <MeshCore.h>
 #include <RadioTxPolicy.h>
+#include <helpers/BatteryForwardingConfig.h>
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
 #include <helpers/radiolib/W12PramRxSnapshot.h>
 #endif
@@ -85,6 +86,9 @@ public:
   uint8_t tx_radio = RADIO_TX_AUTO;  // local policy, never sent over the air
   bool radio_reply = false;  // authenticated admin CLI reply; never serialized
   bool radio_reply_force = false;  // captured reply-only RX-mode override
+#if MESH_ENABLE_BATTERY_FORWARDING
+  uint8_t relay_received_hops = UINT8_MAX;  // Original flood path count, never serialized.
+#endif
 #if defined(WITH_UDP_BRIDGE)
   // Volatile origin marker, copied with radio retries but never serialized.
   bool udp_bridge_ingress = false;
@@ -144,6 +148,18 @@ public:
 
   uint8_t getPathHashSize() const { return (path_len >> 6) + 1; }
   uint8_t getPathHashCount() const { return path_len & 63; }
+  // Remember the received count before appending this relay's path hash.
+  void recordRelayHopCount() {
+#if MESH_ENABLE_BATTERY_FORWARDING
+    relay_received_hops = isRouteFlood() ? getPathHashCount() : UINT8_MAX;
+#endif
+  }
+  void clearForwarding() {
+    forwarded = false;
+#if MESH_ENABLE_BATTERY_FORWARDING
+    relay_received_hops = UINT8_MAX;
+#endif
+  }
   uint8_t getPathByteLen() const { return getPathHashCount() * getPathHashSize(); }
   void setPathHashCount(uint8_t n) { path_len &= ~63; path_len |= n; }
   void setPathHashSizeAndCount(uint8_t sz, uint8_t n) { path_len = ((sz - 1) << 6) | (n & 63); }

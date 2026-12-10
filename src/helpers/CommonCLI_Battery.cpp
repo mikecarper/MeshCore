@@ -15,6 +15,7 @@
 
 namespace {
 const char* const BATTERY_FORWARD_PATH = "/battery_forward";
+const char* const FORWARD_HOPS_PATH = "/forward_hops";
 
 bool readBatteryForwarding(FILESYSTEM* fs, const char* path,
                           mesh::batteryforward::Settings& settings) {
@@ -22,9 +23,44 @@ bool readBatteryForwarding(FILESYSTEM* fs, const char* path,
   return mesh::storage::readFixedSettingsFile(fs, path, bytes, sizeof(bytes))
       && mesh::batteryforward::decode(bytes, sizeof(bytes), settings);
 }
+
+bool readForwardingHops(FILESYSTEM* fs, const char* path, mesh::batteryforward::HopExceptions& limits) {
+  uint8_t bytes[mesh::batteryforward::HopRecordSize];
+  return mesh::storage::readFixedSettingsFile(fs, path, bytes, sizeof(bytes))
+      && mesh::batteryforward::decode(bytes, sizeof(bytes), limits);
+}
+
+bool writeForwardingRecord(FILESYSTEM* fs, const char* path, const uint8_t* bytes, size_t size) {
+  if (!fs) return false;
+#if defined(NRF52_PLATFORM)
+  return mesh::storage::writeCheckedSettingsFile(fs, path, bytes, size)
+      == mesh::AtomicFileWriter::Outcome::Committed;
+#else
+#if defined(STM32_PLATFORM)
+  mesh::AtomicFileWriter writer(fs, path);
+#else
+  mesh::ContactFileTransaction writer(fs, path);
+#endif
+  if (!writer || writer.write(bytes, size) != size || !writer.commit()) return false;
+  uint8_t verified[mesh::batteryforward::RecordSize];
+  return mesh::storage::readFixedSettingsFile(fs, path, verified, size)
+      && memcmp(bytes, verified, size) == 0;
+#endif
+}
 }
 
 void CommonCLI::loadBatteryForwarding(FILESYSTEM* fs) {
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  loadRelayDaylight(fs);
+#endif
+  _forward_hops_fs = fs;
+  _forward_hops = mesh::batteryforward::HopExceptions{};
+#if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
+  if (!mesh::ContactFileTransaction::recover(fs, FORWARD_HOPS_PATH)) _forward_hops_fs = nullptr;
+#endif
+  if (_forward_hops_fs && !readForwardingHops(fs, FORWARD_HOPS_PATH, _forward_hops))
+    readForwardingHops(fs, "/forward_hops.bak", _forward_hops);
+
   _battery_forward_fs = fs;
   _battery_forward_settings = mesh::batteryforward::Settings{};
   _battery_forward_state = mesh::batteryforward::State{};
@@ -44,20 +80,13 @@ bool CommonCLI::saveBatteryForwarding(const mesh::batteryforward::Settings& sett
   if (!_battery_forward_fs || !mesh::batteryforward::validSettings(settings)) return false;
   uint8_t bytes[mesh::batteryforward::RecordSize];
   mesh::batteryforward::encode(bytes, settings);
-#if defined(NRF52_PLATFORM)
-  return mesh::storage::writeCheckedSettingsFile(_battery_forward_fs, BATTERY_FORWARD_PATH,
-      bytes, sizeof(bytes)) == mesh::AtomicFileWriter::Outcome::Committed;
-#else
-#if defined(STM32_PLATFORM)
-  mesh::AtomicFileWriter writer(_battery_forward_fs, BATTERY_FORWARD_PATH);
-#else
-  mesh::ContactFileTransaction writer(_battery_forward_fs, BATTERY_FORWARD_PATH);
-#endif
-  if (!writer || writer.write(bytes, sizeof(bytes)) != sizeof(bytes) || !writer.commit()) return false;
-  uint8_t verified[sizeof(bytes)];
-  return mesh::storage::readFixedSettingsFile(_battery_forward_fs, BATTERY_FORWARD_PATH,
-      verified, sizeof(verified)) && memcmp(bytes, verified, sizeof(bytes)) == 0;
-#endif
+  return writeForwardingRecord(_battery_forward_fs, BATTERY_FORWARD_PATH, bytes, sizeof(bytes));
+}
+
+bool CommonCLI::saveForwardingHops(const mesh::batteryforward::HopExceptions& limits) {
+  uint8_t bytes[mesh::batteryforward::HopRecordSize];
+  mesh::batteryforward::encode(bytes, limits);
+  return writeForwardingRecord(_forward_hops_fs, FORWARD_HOPS_PATH, bytes, sizeof(bytes));
 }
 #endif  // MESH_ENABLE_BATTERY_FORWARDING
 
@@ -101,17 +130,23 @@ uint8_t CommonCLI::batteryPercent(uint16_t mv) const {
 bool CommonCLI::batteryAllowsTransmit(const mesh::Packet* packet) const {
   // Explicit relay ownership survives path stripping and retry clones. Own
   // replies and OTA session traffic are not inferred from radio routing flags.
-  return !packet || !packet->forwarded || batteryAllowsForward(packet->isRouteFlood());
+  return !packet || !packet->forwarded
+      || batteryAllowsForward(packet->isRouteFlood(), packet->relay_received_hops);
 }
 
-bool CommonCLI::batteryAllowsForward(bool flood) const {
+bool CommonCLI::batteryAllowsForward(bool flood, uint8_t incomingFloodHops) const {
+  const bool repeatException = flood
+      && mesh::batteryforward::matchesHopException(_forward_hops.repeat, incomingFloodHops);
+  const bool floodException = flood
+      && mesh::batteryforward::matchesHopException(_forward_hops.flood, incomingFloodHops);
 #if MESH_ENABLE_RELAY_DAYLIGHT
-  if (!relayDaylightAllowsForward(flood)) return false;
+  if (!relayDaylightAllowsForward(flood, repeatException, floodException)) return false;
 #endif
   // Receive/transmit admission can run before CommonCLI::loop(), including
   // the first packet after boot or a long MCU sleep. Never use a stale gate.
   loopBatteryForwarding();
-  return _battery_forward_state.allows(flood);
+  return (repeatException || !_battery_forward_state.repeatBlocked)
+      && (!flood || floodException || !_battery_forward_state.floodBlocked);
 }
 
 void CommonCLI::loopBatteryForwarding(bool force) const {
@@ -125,6 +160,12 @@ void CommonCLI::loopBatteryForwarding(bool force) const {
 }
 
 bool CommonCLI::handleBatteryForwardingCommand(const char* command, char* reply) {
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  if (handleRelayDaylightCommand(command, reply)) return true;
+#endif
+  if (mesh::batteryforward::handleHopCommand(_forward_hops, command, reply, 157,
+      [this](const mesh::batteryforward::HopExceptions& limits) { return saveForwardingHops(limits); }))
+    return true;
   if (strncmp(command, "get battery.forward", 19) == 0) {
     const char* tail = command + 19;
     while (*tail == ' ' || *tail == '\t') ++tail;

@@ -179,7 +179,7 @@ public:
       void servicePendingTuning() { ++tuning_services; }
     } profiles;
     Profiles& radioProfiles() { return profiles; }
-    bool batteryAllowsForward(bool) const { return true; }
+    bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const { return true; }
     bool allowsUnmatchedFlood(const mesh::Packet*) const { return false; }
     bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }
     struct NoMorseReply { void complete(const void*) {} void fail(const void*) {} } morse;
