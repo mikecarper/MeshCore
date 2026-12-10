@@ -23,6 +23,23 @@ OTHER_ROLES = ("simple_room_server", "simple_sensor", "companion_radio", "simple
 COMPANION_DEFINITION = "MESH_ROLE_COMPANION"
 COMPANION_SOURCES = ("../examples/companion_radio/main.cpp", "../examples/companion_radio/MyMesh.cpp")
 EMERGENCY_DEFINITION = "MESH_ENABLE_EMERGENCY_POWER"
+RELAY_DAYLIGHT_DEFINITION = "MESH_ENABLE_RELAY_DAYLIGHT"
+
+
+def complete_infrastructure_role(src_filter):
+    selected = SOURCE_POLICY.source_selected
+    text = src_filter if isinstance(src_filter, str) else " ".join(map(str, src_filter))
+    includes = re.findall(r"\+<\.\./examples/([^>]+)>", text.replace("\\", "/"))
+    return any(includes and all(path == role or path.startswith(role + "/") for path in includes)
+               and all(selected(src_filter, "../examples/" + role + "/" + source)
+                       for source in ("main.cpp", mesh_source))
+               for role, mesh_source in (("simple_repeater", "MyMesh.cpp"),
+                                         ("simple_room_server", "MyMesh.cpp"),
+                                         ("simple_sensor", "SensorMesh.cpp")))
+
+
+def battery_forwarding_enabled(values):
+    return str(values.get("MESH_ENABLE_BATTERY_FORWARDING", "1")).strip("\"'() ") != "0"
 
 
 def emergency_power_policy(src_filter, flags=(), cppdefines=()):
@@ -35,19 +52,20 @@ def emergency_power_policy(src_filter, flags=(), cppdefines=()):
         return {}
     if not any(name in values for name in ("ESP32_PLATFORM", "NRF52_PLATFORM")):
         return {}
-    if str(values.get("MESH_ENABLE_BATTERY_FORWARDING", "1")).strip("\"'() ") == "0":
+    return {EMERGENCY_DEFINITION: 1} if battery_forwarding_enabled(values) \
+        and complete_infrastructure_role(src_filter) else {}
+
+
+def relay_daylight_policy(src_filter, flags=(), cppdefines=()):
+    values = SOURCE_POLICY.flag_defines(flags, cppdefines)
+    if RELAY_DAYLIGHT_DEFINITION in values:
+        value = str(values[RELAY_DAYLIGHT_DEFINITION]).strip("\"'() ")
+        if value not in ("0", "1"):
+            raise ValueError(RELAY_DAYLIGHT_DEFINITION + " override must be 0 or 1")
         return {}
-    selected = SOURCE_POLICY.source_selected
-    text = src_filter if isinstance(src_filter, str) else " ".join(map(str, src_filter))
-    includes = re.findall(r"\+<\.\./examples/([^>]+)>", text.replace("\\", "/"))
-    for role, mesh_source in (("simple_repeater", "MyMesh.cpp"),
-                              ("simple_room_server", "MyMesh.cpp"),
-                              ("simple_sensor", "SensorMesh.cpp")):
-        if includes and all(path == role or path.startswith(role + "/") for path in includes) \
-                and all(selected(src_filter, "../examples/" + role + "/" + source)
-                        for source in ("main.cpp", mesh_source)):
-            return {EMERGENCY_DEFINITION: 1}
-    return {}
+    hardware = ("ESP32_PLATFORM", "NRF52_PLATFORM", "RP2040_PLATFORM", "STM32_PLATFORM")
+    return {RELAY_DAYLIGHT_DEFINITION: 1} if any(name in values for name in hardware) \
+        and battery_forwarding_enabled(values) and complete_infrastructure_role(src_filter) else {}
 
 
 def companion_role_policy(src_filter, flags=(), cppdefines=()):
@@ -110,6 +128,8 @@ def install(build_env):
     definitions.update(companion_role_policy(src_filter, build_env.get("BUILD_FLAGS", ()),
                                             build_env.get("CPPDEFINES", ())))
     definitions.update(emergency_power_policy(src_filter, build_env.get("BUILD_FLAGS", ()),
+                                             build_env.get("CPPDEFINES", ())))
+    definitions.update(relay_daylight_policy(src_filter, build_env.get("BUILD_FLAGS", ()),
                                              build_env.get("CPPDEFINES", ())))
     if definitions:
         build_env.AppendUnique(CPPDEFINES=list(definitions.items()))

@@ -1,6 +1,6 @@
 #include "CommonCLI.h"
 
-#if MESH_ENABLE_EMERGENCY_POWER
+#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
 #include "CheckedSettingsFile.h"
 #include "FleetLocation.h"
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -10,8 +10,24 @@
 #endif
 
 namespace {
+#if MESH_ENABLE_EMERGENCY_POWER
 const char* const EMERGENCY_POWER_PATH = "/power_emergency";
 const char* const POWER_SCHEDULE_PATH = "/power_schedule";
+#endif
+#if MESH_ENABLE_RELAY_DAYLIGHT
+namespace schedule = mesh::powerschedule;
+struct RelayDaylightCommand {
+  const char* get;
+  const char* set;
+  const char* path;
+  const char* backup;
+  uint8_t blockedBit;
+};
+constexpr RelayDaylightCommand RELAY_DAYLIGHT_COMMANDS[schedule::RelayDaylightScopeCount] = {
+    {"get repeat.daylight", "set repeat.daylight", "/repeat_daylight", "/repeat_daylight.bak", 8},
+    {"get flood.daylight", "set flood.daylight", "/flood_daylight", "/flood_daylight.bak", 4},
+};
+#endif
 
 bool writePowerSettings(FILESYSTEM* fs, const char* path, const uint8_t* bytes, size_t size) {
   if (!fs) return false;
@@ -32,12 +48,14 @@ bool writePowerSettings(FILESYSTEM* fs, const char* path, const uint8_t* bytes, 
 #endif
 }
 
+#if MESH_ENABLE_EMERGENCY_POWER
 bool readEmergencyPower(FILESYSTEM* fs, const char* path,
                         mesh::emergencypower::Settings& settings) {
   uint8_t bytes[mesh::emergencypower::RecordSize];
   return mesh::storage::readFixedSettingsFile(fs, path, bytes, sizeof(bytes))
       && mesh::emergencypower::decode(bytes, sizeof(bytes), settings);
 }
+#endif
 
 bool emergencyCommand(const char* command, const char* prefix, const char*& value) {
   const size_t length = strlen(prefix);
@@ -56,6 +74,7 @@ bool emergencyValue(const char* value, const char* expected) {
   return !*value;
 }
 
+#if MESH_ENABLE_EMERGENCY_POWER
 bool operatingHours(const char* value, mesh::powerschedule::Settings& settings) {
   size_t length = strlen(value);
   while (length && (value[length - 1] == ' ' || value[length - 1] == '\t')) --length;
@@ -74,19 +93,20 @@ bool operatingHours(const char* value, mesh::powerschedule::Settings& settings) 
   settings.startMinute = minute[0]; settings.endMinute = minute[1]; settings.hours = true;
   return true;
 }
+#endif
 
-bool operatingOffset(const char* value, int16_t& offset) {
+bool parseMinuteOffset(const char*& value, int16_t& offset, unsigned maxPositive) {
+  while (*value == ' ' || *value == '\t') ++value;
   const bool negative = *value == '-';
   if (negative || *value == '+') ++value;
   const char* first = value;
   unsigned number = 0;
   while (*value >= '0' && *value <= '9') {
     number = number * 10 + unsigned(*value++ - '0');
-    if (number > (negative ? 720U : 840U)) return false;
+    if (number > (negative ? 720U : maxPositive)) return false;
   }
   if (value == first) return false;
   while (*value == ' ' || *value == '\t') ++value;
-  if (*value) return false;
   offset = negative ? -int16_t(number) : int16_t(number);
   return true;
 }
@@ -96,17 +116,20 @@ const char* daylightLabel(mesh::solar::State state) {
       : state == mesh::solar::State::Night ? "night" : "unknown";
 }
 
+#if MESH_ENABLE_EMERGENCY_POWER
 void operatingHoursText(const mesh::powerschedule::Settings& settings, char* text, size_t size) {
   if (!settings.hours) snprintf(text, size, "off");
   else snprintf(text, size, "%02u:%02u-%02u:%02u", unsigned(settings.startMinute / 60),
       unsigned(settings.startMinute % 60), unsigned(settings.endMinute / 60),
       unsigned(settings.endMinute % 60));
 }
+#endif
 }
 
 void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   _emergency_power_fs = fs;
   _power_settings_blocked = 0;
+#if MESH_ENABLE_EMERGENCY_POWER
   mesh::emergencypower::Settings loaded;
 #if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
   if (!mesh::ContactFileTransaction::recover(fs, EMERGENCY_POWER_PATH))
@@ -118,8 +141,13 @@ void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   _emergency_power.begin(loaded, millis());
   _emergency_radio_sleeping = false;
   loadPowerSchedule(fs);
+#endif
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  loadRelayDaylight(fs);
+#endif
 }
 
+#if MESH_ENABLE_EMERGENCY_POWER
 bool CommonCLI::saveEmergencyPower(const mesh::emergencypower::Settings& settings) {
   if (_power_settings_blocked & 1) return false;
   uint8_t bytes[mesh::emergencypower::RecordSize];
@@ -213,7 +241,7 @@ bool CommonCLI::handlePowerScheduleCommand(const char* command, char* reply) {
     }
   } else if (emergencyCommand(command, "set power.hours.offset", value)) {
     int16_t offset;
-    if (!operatingOffset(value, offset)) {
+    if (!parseMinuteOffset(value, offset, 840) || *value) {
       snprintf(reply, 157, "Error: offset must be -720..840 minutes"); return true;
     }
     candidate.offsetMinutes = offset;
@@ -237,6 +265,110 @@ bool CommonCLI::handlePowerScheduleCommand(const char* command, char* reply) {
   return true;
 }
 
+#endif
+
+#if MESH_ENABLE_RELAY_DAYLIGHT
+void CommonCLI::loadRelayDaylight(FILESYSTEM* fs) {
+  _relay_daylight = schedule::RelayDaylightState{};
+  if (!fs) return;
+  for (unsigned scope = 0; scope < schedule::RelayDaylightScopeCount; ++scope) {
+    const auto& entry = RELAY_DAYLIGHT_COMMANDS[scope];
+#if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
+    if (!mesh::ContactFileTransaction::recover(fs, entry.path)) {
+      _power_settings_blocked |= entry.blockedBit;
+      continue;
+    }
+#endif
+    uint8_t bytes[schedule::RelayDaylightRecordSize];
+    auto read = [&](const char* path) {
+      return mesh::storage::readFixedSettingsFile(fs, path, bytes, sizeof(bytes))
+          && schedule::decode(bytes, sizeof(bytes), _relay_daylight.settings[scope]);
+    };
+    if (!read(entry.path)) read(entry.backup);
+  }
+}
+
+void CommonCLI::updateRelayDaylight(bool force) const {
+  auto& daylight = _relay_daylight;
+  const uint32_t now = millis();
+  if (!force && daylight.sampled && uint32_t(now - daylight.sampledAt) < 1000) return;
+  daylight.sampled = true;
+  daylight.sampledAt = now;
+
+  const bool enabled = daylight.settings[schedule::RepeatDaylight].enabled
+      || daylight.settings[schedule::FloodDaylight].enabled;
+  const uint32_t utc = enabled ? _rtc->getCurrentTime() : 0;
+  int32_t latitude = 0, longitude = 0;
+  const bool known = mesh::emergencypower::State::usesRtc(utc)
+      && mesh::readFleetLocation(*_prefs, *_sensors, latitude, longitude);
+  for (unsigned scope = 0; scope < schedule::RelayDaylightScopeCount; ++scope) {
+    const auto& settings = daylight.settings[scope];
+    daylight.states[scope] = known && settings.enabled
+        ? mesh::solar::evaluate(utc, latitude, longitude, settings.sunriseOffset, settings.sunsetOffset).state
+        : mesh::solar::State::Unknown;
+  }
+}
+
+bool CommonCLI::relayDaylightAllowsForward(bool flood) const {
+  const auto& daylight = _relay_daylight;
+  if (!daylight.settings[schedule::RepeatDaylight].enabled
+      && (!flood || !daylight.settings[schedule::FloodDaylight].enabled)) return true;
+  updateRelayDaylight();
+  return daylight.states[schedule::RepeatDaylight] != mesh::solar::State::Night
+      && (!flood || daylight.states[schedule::FloodDaylight] != mesh::solar::State::Night);
+}
+
+bool CommonCLI::handleRelayDaylightCommand(const char* command, char* reply) {
+  for (unsigned scope = 0; scope < schedule::RelayDaylightScopeCount; ++scope) {
+    const auto& entry = RELAY_DAYLIGHT_COMMANDS[scope];
+    const char* value;
+    const bool get = emergencyCommand(command, entry.get, value);
+    if (!get && !emergencyCommand(command, entry.set, value)) continue;
+
+    auto& active = _relay_daylight.settings[scope];
+    if (get) {
+      if (*value) snprintf(reply, 157, "Error: use %s", entry.get);
+      else {
+        updateRelayDaylight(true);
+        snprintf(reply, 157, "> %s sunset=%+dm sunrise=%+dm state=%s", active.enabled ? "on" : "off",
+            int(active.sunsetOffset), int(active.sunriseOffset), daylightLabel(_relay_daylight.states[scope]));
+      }
+      return true;
+    }
+
+    auto candidate = active;
+    if (emergencyValue(value, "off")) candidate.enabled = false;
+    else if (emergencyValue(value, "on")) candidate.enabled = true;
+    else {
+      constexpr unsigned limit = schedule::MaxRelayDaylightOffset;
+      if (!parseMinuteOffset(value, candidate.sunsetOffset, limit) || *value != ','
+          || !parseMinuteOffset(++value, candidate.sunriseOffset, limit) || *value) {
+        snprintf(reply, 157, "Error: use %s on|off|sunset,sunrise (-720..720 min)", entry.set);
+        return true;
+      }
+      candidate.enabled = true;
+    }
+
+    if (candidate.enabled != active.enabled || candidate.sunsetOffset != active.sunsetOffset
+        || candidate.sunriseOffset != active.sunriseOffset) {
+      uint8_t bytes[schedule::RelayDaylightRecordSize];
+      schedule::encode(bytes, candidate);
+      if ((_power_settings_blocked & entry.blockedBit)
+          || !writePowerSettings(_emergency_power_fs, entry.path, bytes, sizeof(bytes))) {
+        snprintf(reply, 157, "Error: %s save unconfirmed; active policy unchanged", entry.set + 4);
+        return true;
+      }
+      active = candidate;
+      _relay_daylight.sampled = false;
+    }
+    snprintf(reply, 157, "OK");
+    return true;
+  }
+  return false;
+}
+#endif
+
+#if MESH_ENABLE_EMERGENCY_POWER
 void CommonCLI::loopEmergencyPower() {
   const uint32_t now = millis();
   if (!_emergency_power.due(now)) return;
@@ -253,9 +385,14 @@ uint32_t CommonCLI::emergencySleepMilliseconds() {
   if (_emergency_power.holdRemaining(now)) return 0;
   return emergency > schedule ? emergency : schedule;
 }
+#endif
 
 bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {
   if (!command || !reply) return false;
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  if (handleRelayDaylightCommand(command, reply)) return true;
+#endif
+#if MESH_ENABLE_EMERGENCY_POWER
   if (handlePowerScheduleCommand(command, reply)) return true;
   const char* value;
   if (emergencyCommand(command, "get power.emergency", value)) {
@@ -314,5 +451,8 @@ bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {
     snprintf(reply, 157, "OK - awake for %u minutes", unsigned(minutes));
   }
   return true;
+#else
+  return false;
+#endif
 }
-#endif // MESH_ENABLE_EMERGENCY_POWER
+#endif // MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT

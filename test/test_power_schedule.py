@@ -105,6 +105,185 @@ class PowerScheduleTests(unittest.TestCase):
   assert(state.sleepMilliseconds(0, false, 0, 0) == 0); // No civil-hour guesses from uptime.
 ''')
 
+    def test_solar_offsets_cross_utc_day_and_can_close_a_short_day(self):
+        self.exercise(r'''
+  const uint32_t night = 1782000000 + 8 * 3600;
+  const int32_t lat = 47600000, lon = -122300000;
+  const auto dawn = mesh::solar::evaluate(night, lat, lon).nextChangeUtc;
+  const auto dusk = mesh::solar::evaluate(dawn, lat, lon).nextChangeUtc;
+  assert(dusk / 86400 > dawn / 86400); // Seattle dusk is on the next UTC date.
+  for (int offset : {-720, -30, 30, 720}) {
+    const uint32_t start = dawn + offset * 60;
+    const uint32_t end = dusk + offset * 60;
+    const auto check = [&](uint32_t utc) { return mesh::solar::evaluate(utc, lat, lon, offset, offset); };
+    assert(check(start - 1).state == mesh::solar::State::Night);
+    assert(check(start).state == mesh::solar::State::Day);
+    assert(check(start).nextChangeUtc == end);
+    assert(check(end - 1).state == mesh::solar::State::Day);
+    assert(check(end).state == mesh::solar::State::Night);
+  }
+  assert(mesh::solar::evaluate(dawn + 10000, lat, lon, 720, -720).state == mesh::solar::State::Night);
+  assert(mesh::solar::evaluate(night, 85000000, 0, 720, -720).state == mesh::solar::State::Day);
+  assert(mesh::solar::evaluate(night, -85000000, 0, -720, 720).state == mesh::solar::State::Night);
+''')
+
+    def test_flood_daylight_cli_persists_and_gates_only_relays_at_shifted_boundaries(self):
+        self.cli(r'''
+  Board board; Clock clock; FILESYSTEM fs; Prefs prefs; Sensors sensors;
+  prefs.node_lat = 47.6; prefs.node_lon = -122.3;
+  const uint32_t night = 1782000000 + 8 * 3600;
+  const uint32_t dawn = mesh::solar::evaluate(night, 47600000, -122300000).nextChangeUtc;
+  const uint32_t dusk = mesh::solar::evaluate(dawn, 47600000, -122300000).nextChangeUtc;
+  clock.time = night; nowMs = 0;
+  CommonCLI cli(board, clock, prefs, sensors);
+  cli.loadEmergencyPower(&fs);
+  char reply[160] = {};
+  const auto command = [&](const char* text, const char* expected) {
+    assert(cli.handleEmergencyPowerCommand(text, reply));
+    assert(strncmp(reply, expected, strlen(expected)) == 0);
+  };
+  mesh::Packet flood{true, true}, direct{true, false}, own{false, true};
+  assert(cli.batteryAllowsTransmit(&flood));
+  command("set flood.daylight -30,+15", "OK");
+  assert(!cli.batteryAllowsForward(true) && !cli.batteryAllowsTransmit(&flood));
+  assert(cli.batteryAllowsTransmit(&direct) && cli.batteryAllowsTransmit(&own));
+  assert(cli.emergencySleepMilliseconds() == 0 && fs.files.count("/power_schedule") == 0);
+  command("get flood.daylight", "> on sunset=-30m sunrise=+15m state=night");
+
+  const auto at = [&](uint32_t utc) { clock.time = utc; nowMs += 1000; };
+  at(dawn + 15 * 60 - 1);
+  assert(!cli.batteryAllowsTransmit(&flood));
+  at(dawn + 15 * 60);
+  assert(cli.batteryAllowsTransmit(&flood));
+  cli._battery_forward_settings.enabled = mesh::batteryforward::Flood;
+  board.mv = 3150;
+  assert(!cli.batteryAllowsTransmit(&flood) && cli.batteryAllowsTransmit(&direct));
+  board.mv = 4200;
+  nowMs += mesh::batteryforward::SampleIntervalMs;
+  assert(cli.batteryAllowsTransmit(&flood));
+  at(dusk - 30 * 60 - 1);
+  assert(cli.batteryAllowsTransmit(&flood));
+  at(dusk - 30 * 60);
+  assert(!cli.batteryAllowsTransmit(&flood));
+  assert(cli.batteryAllowsTransmit(&own));
+
+  for (const char* bad : {"set flood.daylight -721,0", "set flood.daylight 0,721",
+                          "set flood.daylight 5,", "set flood.daylight ,5",
+                          "set flood.daylight 0,0,0", "set flood.daylight 20"})
+    command(bad, "Error:");
+  const unsigned writes = fs.writes;
+  command("set flood.daylight -30,+15", "OK");
+  assert(fs.writes == writes);
+  fs.failCommit = true;
+  command("set flood.daylight off", "Error:");
+  assert(!cli.batteryAllowsTransmit(&flood));
+  fs.failCommit = false;
+
+  CommonCLI reboot(board, clock, prefs, sensors);
+  reboot.loadEmergencyPower(&fs);
+  assert(reboot.handleEmergencyPowerCommand("get flood.daylight", reply));
+  assert(strcmp(reply, "> on sunset=-30m sunrise=+15m state=night") == 0);
+  assert(!reboot.batteryAllowsTransmit(&flood));
+  fs.files["/flood_daylight.bak"] = fs.files["/flood_daylight"];
+  fs.files["/flood_daylight"][5] ^= 1;
+  reboot.loadEmergencyPower(&fs);
+  assert(!reboot.batteryAllowsTransmit(&flood));
+  fs.files.erase("/flood_daylight.bak");
+  reboot.loadEmergencyPower(&fs);
+  assert(reboot.batteryAllowsTransmit(&flood));
+  command("set power.schedule off", "OK");
+  assert(!cli.batteryAllowsTransmit(&flood));
+  command("set flood.daylight off", "OK");
+  assert(cli.batteryAllowsTransmit(&flood));
+  command("set flood.daylight on", "OK");
+  assert(!cli.batteryAllowsTransmit(&flood));
+  at(0);
+  command("get flood.daylight", "> on sunset=-30m sunrise=+15m state=unknown");
+  assert(cli.batteryAllowsTransmit(&flood));
+  prefs.node_lat = prefs.node_lon = 0;
+  at(night);
+  assert(cli.batteryAllowsTransmit(&flood));
+''', platform="NRF52_PLATFORM")
+
+    def test_repeat_and_flood_daylight_schedules_are_independent_and_intersect(self):
+        self.cli(r'''
+  Board board; Clock clock; FILESYSTEM fs; Prefs prefs; Sensors sensors;
+  prefs.node_lat = 47.6; prefs.node_lon = -122.3;
+  const int32_t lat = 47600000, lon = -122300000;
+  const auto dawn = mesh::solar::evaluate(1782000000 + 8 * 3600, lat, lon).nextChangeUtc;
+  const auto dusk = mesh::solar::evaluate(dawn, lat, lon).nextChangeUtc;
+  const auto nextDawn = mesh::solar::evaluate(dusk, lat, lon).nextChangeUtc;
+  const auto at = [&](uint32_t utc) { clock.time = utc; nowMs += 1000; };
+  char reply[160] = {};
+  const auto cmd = [&](CommonCLI& node, const char* text, const char* expected) {
+    assert(node.handleEmergencyPowerCommand(text, reply));
+    assert(strncmp(reply, expected, strlen(expected)) == 0);
+  };
+  CommonCLI cli(board, clock, prefs, sensors);
+  cli.loadEmergencyPower(&fs);
+  at(dusk - 3600);
+  cmd(cli, "set repeat.daylight +45,-20", "OK");
+  cmd(cli, "set flood.daylight -30,+15", "OK");
+  cmd(cli, "get repeat.daylight", "> on sunset=+45m sunrise=-20m state=day");
+  cmd(cli, "get flood.daylight", "> on sunset=-30m sunrise=+15m state=day");
+  assert(fs.files.count("/repeat_daylight") && fs.files.count("/flood_daylight"));
+  const unsigned writes = fs.writes;
+  cmd(cli, "set repeat.daylight -721,0", "Error:");
+  cmd(cli, "set repeat.daylight +45,-20", "OK");
+  assert(fs.writes == writes);
+
+  mesh::Packet flood{true, true}, direct{true, false}, own{false, true};
+  const auto check = [&](CommonCLI& node, bool directAllowed, bool floodAllowed) {
+    assert(node.batteryAllowsForward(false) == directAllowed);
+    assert(node.batteryAllowsForward(true) == floodAllowed);
+    assert(node.batteryAllowsTransmit(&direct) == directAllowed);
+    assert(node.batteryAllowsTransmit(&flood) == floodAllowed);
+    assert(node.batteryAllowsTransmit(&own) && node.emergencySleepMilliseconds() == 0);
+  };
+  check(cli, true, true);
+  at(dusk - 30 * 60);
+  check(cli, true, false);
+  at(dusk + 45 * 60);
+  check(cli, false, false);
+
+  CommonCLI reboot(board, clock, prefs, sensors);
+  reboot.loadEmergencyPower(&fs);
+  cmd(reboot, "get repeat.daylight", "> on sunset=+45m sunrise=-20m state=night");
+  cmd(reboot, "get flood.daylight", "> on sunset=-30m sunrise=+15m state=night");
+  check(reboot, false, false);
+  cmd(reboot, "set repeat.daylight off", "OK");
+  check(reboot, true, false);
+  cmd(reboot, "set repeat.daylight on", "OK");
+  check(reboot, false, false);
+  at(nextDawn - 20 * 60);
+  check(reboot, true, false);
+  at(nextDawn + 15 * 60);
+  check(reboot, true, true);
+''', platform="NRF52_PLATFORM")
+
+    def test_daylight_controls_work_without_a_radio_sleep_backend(self):
+        body = r'''
+  Board board; Clock clock; FILESYSTEM fs; Prefs prefs; Sensors sensors;
+  board.emergencySupported = false;
+  prefs.node_lat = 47.6; prefs.node_lon = -122.3;
+  clock.time = 1782000000 + 8 * 3600; // Night at this location.
+  CommonCLI cli(board, clock, prefs, sensors);
+  cli.loadEmergencyPower(&fs);
+  char reply[160] = {};
+  assert(cli.handleEmergencyPowerCommand("set repeat.daylight on", reply));
+  assert(strcmp(reply, "OK") == 0);
+  assert(!cli.batteryAllowsForward(true) && !cli.batteryAllowsForward(false));
+  assert(cli.handleEmergencyPowerCommand("set repeat.daylight off", reply));
+  assert(cli.handleEmergencyPowerCommand("set flood.daylight on", reply));
+  assert(!cli.batteryAllowsForward(true) && cli.batteryAllowsForward(false));
+  assert(!cli.handleEmergencyPowerCommand("set power.daylight on", reply));
+  assert(cli.emergencySleepMilliseconds() == 0);
+'''
+        for platform in ("STM32_PLATFORM", "RP2040_PLATFORM"):
+            with self.subTest(platform=platform):
+                self.exercise(body, emergency.EmergencyPowerTests().runtime_prefix(),
+                              flags=("-D" + platform, "-DMESH_ENABLE_RELAY_DAYLIGHT=1"))
+
     def test_checked_record_roundtrip_corruption_reserved_values_and_old_record_independence(self):
         self.exercise(r'''
   static_assert(RecordSize == 14, "Schedule stays independent of the legacy emergency record");

@@ -66,10 +66,16 @@ confirm the reported voltage and percentage match your battery setup. Check
 `get battery.empty` and `get battery.full` for the percentage endpoints.
 The repeater pauses flood forwarding below 25% and resumes at 27%.
 Routed forwarding can continue, and the repeater can still advertise and
-answer admin commands. Replace `25` with your chosen percentage or use
-`set flood.battery off` to disable the cutoff.
-Use `set repeat.battery 15` if you also want to pause all relaying below 15%.
+answer admin commands. Use `set flood.battery 30,50` to pause below 30% and
+resume at 50%, or `set flood.battery off` to disable the cutoff.
+Use `set repeat.battery 15,25` to pause all relaying below 15% and resume it at 25%.
 [Battery forwarding thresholds](cli_commands.md#pause-forwarding-when-the-battery-is-low)
+
+Use `set flood.daylight -30,+15` to pause flood relaying 30 minutes before
+sunset and resume it 15 minutes after sunrise. Use `set repeat.daylight -30,+15`
+to pause all relaying in that window while keeping the radio reachable for
+admin commands.
+[Daylight forwarding schedules](cli_commands.md#schedule-forwarding-around-sunrise-and-sunset)
 
 <a id="packet-filters-and-transmit-airtime"></a>
 

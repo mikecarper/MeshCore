@@ -26,6 +26,9 @@ struct Settings {
   uint8_t enabled = 0;
   uint8_t repeatBelow = 15;
   uint8_t floodBelow = 25;
+  // Zero uses the default two-point recovery margin.
+  uint8_t floodResumeAt = 0;
+  uint8_t repeatResumeAt = 0;
   // Zero keeps the board's compiled endpoints. nRF52 uses its voltage policy.
   uint16_t emptyMv = 0;
   uint16_t fullMv = 0;
@@ -35,10 +38,15 @@ inline bool validEndpoints(uint16_t empty, uint16_t full) {
   return empty >= 2000 && full <= 20000 && full >= empty + 100U;
 }
 
+inline bool validThresholds(uint8_t below, uint8_t resumeAt) {
+  return below >= 1 && below <= 100
+      && (resumeAt == 0 || (resumeAt >= below && resumeAt <= 100));
+}
+
 inline bool validSettings(const Settings& s) {
   return (s.enabled & ~(Repeat | Flood)) == 0
-      && s.repeatBelow >= 1 && s.repeatBelow <= 100
-      && s.floodBelow >= 1 && s.floodBelow <= 100
+      && validThresholds(s.repeatBelow, s.repeatResumeAt)
+      && validThresholds(s.floodBelow, s.floodResumeAt)
       && ((s.emptyMv == 0 && s.fullMv == 0) || validEndpoints(s.emptyMv, s.fullMv));
 }
 
@@ -54,10 +62,13 @@ inline uint16_t checksum(const uint8_t* data, size_t size) {
 
 inline void encode(uint8_t* out, const Settings& s) {
   memset(out, 0, RecordSize);
-  out[0] = 'B'; out[1] = 'F'; out[2] = 'R'; out[3] = 2;
-  out[4] = s.enabled; out[5] = s.repeatBelow; out[6] = s.floodBelow;
+  // Use the oldest format that represents both saved thresholds.
+  out[0] = 'B'; out[1] = 'F'; out[2] = 'R';
+  out[3] = s.repeatResumeAt ? 4 : (s.floodResumeAt ? 3 : 2);
+  out[4] = s.enabled; out[5] = s.repeatBelow; out[6] = s.floodBelow; out[7] = s.floodResumeAt;
   out[8] = uint8_t(s.emptyMv); out[9] = uint8_t(s.emptyMv >> 8);
   out[10] = uint8_t(s.fullMv); out[11] = uint8_t(s.fullMv >> 8);
+  out[12] = s.repeatResumeAt;
   const uint16_t crc = checksum(out, 14);
   out[14] = uint8_t(crc); out[15] = uint8_t(crc >> 8);
 }
@@ -65,10 +76,14 @@ inline void encode(uint8_t* out, const Settings& s) {
 inline bool decode(const uint8_t* in, size_t size, Settings& s) {
   s = Settings{};
   if (!in || size != RecordSize || in[0] != 'B' || in[1] != 'F'
-      || in[2] != 'R' || (in[3] != 1 && in[3] != 2) || in[7] || in[12] || in[13]
+      || in[2] != 'R' || in[3] < 1 || in[3] > 4 || in[13]
+      || ((in[3] == 4) != (in[12] != 0))
+      || (in[3] < 4 && ((in[3] == 3) != (in[7] != 0)))
       || checksum(in, 14) != uint16_t(in[14] | (uint16_t(in[15]) << 8))) return false;
   Settings candidate;
   candidate.enabled = in[4]; candidate.repeatBelow = in[5]; candidate.floodBelow = in[6];
+  candidate.floodResumeAt = in[7];
+  candidate.repeatResumeAt = in[12];
   candidate.emptyMv = uint16_t(in[8] | (uint16_t(in[9]) << 8));
   candidate.fullMv = uint16_t(in[10] | (uint16_t(in[11]) << 8));
   if (!validSettings(candidate)) return false;
@@ -93,24 +108,26 @@ struct State {
   bool due(uint32_t now) const {
     return !sampled || uint32_t(now - sampledAt) >= SampleIntervalMs;
   }
-  static bool blocked(bool was, bool enabled, bool known, uint8_t pct, uint8_t below) {
+  static bool blocked(bool was, bool enabled, bool known, uint8_t pct, uint8_t below,
+                      uint8_t resumeAt = 0) {
     if (!enabled || !known) return false;
-    const unsigned resume = unsigned(below) + 2U > 100U ? 100U : unsigned(below) + 2U;
-    return was ? pct < resume : pct < below;
+    if (!resumeAt) resumeAt = below < 99 ? below + 2 : 100;
+    return pct < (was ? resumeAt : below);
   }
   void update(uint32_t now, uint16_t mv, uint8_t pct, bool known, const Settings& s) {
     sampled = true; sampledAt = now; millivolts = mv; percentage = pct;
     valid = known && pct <= 100 && mv >= 2000 && mv <= 20000;
-    repeatBlocked = blocked(repeatBlocked, s.enabled & Repeat, valid, pct, s.repeatBelow);
-    floodBlocked = blocked(floodBlocked, s.enabled & Flood, valid, pct, s.floodBelow);
+    repeatBlocked = blocked(repeatBlocked, s.enabled & Repeat, valid, pct, s.repeatBelow, s.repeatResumeAt);
+    floodBlocked = blocked(floodBlocked, s.enabled & Flood, valid, pct, s.floodBelow, s.floodResumeAt);
   }
   bool allows(bool flood) const { return !repeatBlocked && (!flood || !floodBlocked); }
 };
 
-inline bool parseNumber(const char* text, unsigned min, unsigned max, uint16_t& value) {
-  if (!text || !*text) return false;
+inline bool parseNumber(const char* text, unsigned min, unsigned max, uint16_t& value,
+                        const char* end = nullptr) {
+  if (!text || text == end || !*text) return false;
   unsigned number = 0;
-  for (const char* p = text; *p; ++p) {
+  for (const char* p = text; p != end && *p; ++p) {
     if (*p < '0' || *p > '9') return false;
     number = number * 10U + unsigned(*p - '0');
     if (number > max) return false;
@@ -147,8 +164,14 @@ bool handleCommand(Settings& s, const State& state, uint16_t empty, uint16_t ful
     if (*value) snprintf(reply, capacity, "Error: usage get %.*s", int(length), key);
     else if (kind == RepeatLimit || kind == FloodLimit) {
       const bool repeat = kind == RepeatLimit;
-      snprintf(reply, capacity, "> %s below=%u%%", s.enabled & (repeat ? Repeat : Flood) ? "on" : "off",
-               unsigned(repeat ? s.repeatBelow : s.floodBelow));
+      const char* enabled = s.enabled & (repeat ? Repeat : Flood) ? "on" : "off";
+      const unsigned below = repeat ? s.repeatBelow : s.floodBelow;
+      const unsigned resumeAt = repeat ? s.repeatResumeAt : s.floodResumeAt;
+      if (resumeAt) {
+        snprintf(reply, capacity, "> %s below=%u%% resume=%u%%", enabled, below, resumeAt);
+      } else {
+        snprintf(reply, capacity, "> %s below=%u%%", enabled, below);
+      }
     } else if (kind == Empty || kind == Full) {
       snprintf(reply, capacity, "> %u", unsigned(kind == Empty ? empty : full));
     } else {
@@ -167,15 +190,22 @@ bool handleCommand(Settings& s, const State& state, uint16_t empty, uint16_t ful
   Settings candidate = s;
   uint16_t number = 0;
   if (kind == RepeatLimit || kind == FloodLimit) {
-    const uint8_t bit = kind == RepeatLimit ? Repeat : Flood;
+    const bool flood = kind == FloodLimit;
+    const uint8_t bit = flood ? Flood : Repeat;
     if (strcmp(value, "off") == 0) candidate.enabled &= ~bit;
     else if (strcmp(value, "on") == 0) candidate.enabled |= bit;
-    else if (parseNumber(value, 1, 100, number)) {
+    else {
+      const char* comma = strchr(value, ',');
+      uint16_t resumeAt = 0;
+      if (!parseNumber(value, 1, 100, number, comma)
+          || (comma && !parseNumber(comma + 1, number, 100, resumeAt))) {
+        snprintf(reply, capacity, "Error: use set %.*s off|on|pause[,resume] (1-100, resume >= pause)",
+                 int(length), key);
+        return true;
+      }
       candidate.enabled |= bit;
-      (kind == RepeatLimit ? candidate.repeatBelow : candidate.floodBelow) = uint8_t(number);
-    } else {
-      snprintf(reply, capacity, "Error: use set %.*s off|on|1-100", int(length), key);
-      return true;
+      (flood ? candidate.floodBelow : candidate.repeatBelow) = uint8_t(number);
+      (flood ? candidate.floodResumeAt : candidate.repeatResumeAt) = uint8_t(resumeAt);
     }
   } else {
     if (!parseNumber(value, 2000, 20000, number)) {

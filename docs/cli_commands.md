@@ -3904,17 +3904,17 @@ readings remain available.
 
 ```text
 get repeat.battery
-set repeat.battery <off|on|1-100>
+set repeat.battery <off|on|pause[,resume]>
 get flood.battery
-set flood.battery <off|on|1-100>
+set flood.battery <off|on|pause[,resume]>
 get battery.forward
 ```
 
-`set repeat.battery on` enables the saved repeat threshold, initially **15%**.
-`set flood.battery on` enables the saved flood threshold, initially **25%**.
-A number both enables the control and sets its threshold. `off` disables it
-while retaining that threshold for the next `on`. Changes are saved and take
-effect without a reboot.
+`set repeat.battery on` enables the saved repeat thresholds, initially **15%**
+to pause and **17%** to resume.
+`set flood.battery on` enables the saved flood thresholds, initially **25%**
+to pause and **27%** to resume. `off` disables the control and retains its
+thresholds for the next `on`. Changes are saved and take effect immediately.
 
 An older forwarding record with exactly the former 10% repeat / 20% flood
 defaults adopts 15% / 25% on upgrade. Its enabled controls and voltage endpoints
@@ -3932,11 +3932,14 @@ battery recovery does not override a manual restriction.
 Received packets entering from a bridge are subject to the same LoRa transmit
 limits. Exporting radio reception to WiFi, ESP-NOW, or RS232 is unchanged.
 
-Forwarding resumes automatically after the measured percentage reaches two
-percentage points above the applicable threshold, capped at 100%. With the
-initial thresholds, flood forwarding pauses below 25% and resumes at 27%; all
-relay forwarding pauses below 15% and resumes at 17%. This recovery margin
-avoids repeatedly switching forwarding on and off near a threshold.
+By default, forwarding resumes two percentage points above the pause threshold,
+capped at 100%. A single number sets the pause threshold and uses this margin.
+Use `set repeat.battery 20,40` to pause all relaying below 20% and resume at
+40%, or `set flood.battery 30,50` to pause flood relaying below 30% and resume
+it at 50%. Both values are percentages from 1 to 100, and the resume value
+must be at least the pause value. `get repeat.battery` and `get flood.battery`
+display their custom resume thresholds. A new boot evaluates the first
+battery sample against the pause threshold.
 
 Battery voltage is sampled every 30 seconds while either control is enabled,
 and immediately when its configuration changes. `get battery.forward` reports
@@ -3957,7 +3960,7 @@ To choose different thresholds and later disable the feature:
 
 ```text
 set repeat.battery 12
-set flood.battery 22
+set flood.battery 30,50
 set repeat.battery off
 set flood.battery off
 ```
@@ -3966,6 +3969,42 @@ set flood.battery off
 
 Supported ESP32 and nRF52 Repeater, Room Server and Sensor images enter the
 final battery-saving stage at **5% or less**, independently of the optional
+<a id="schedule-flood-forwarding-around-sunrise-and-sunset"></a>
+
+#### Schedule forwarding around sunrise and sunset
+
+```text
+get repeat.daylight
+set repeat.daylight <on|off|sunset_offset,sunrise_offset>
+get flood.daylight
+set flood.daylight <on|off|sunset_offset,sunrise_offset>
+```
+
+`set flood.daylight -30,+15` pauses flood relaying 30 minutes before sunset
+and resumes it 15 minutes after sunrise. Use `set repeat.daylight -30,+15`
+to apply the same window to all relaying. The two schedules are saved
+independently. The offsets are in minutes and each can range from -720 to +720.
+An offset pair enables the corresponding schedule. `off` keeps the offsets
+for the next `on`. Both offsets start at zero. If the adjusted sunrise falls
+at or after the adjusted sunset for a day, that day's forwarding window is
+closed.
+
+The repeater uses its UTC clock and saved coordinates, or a fresh cached GPS
+fix when the coordinates are unset. It evaluates the schedule onboard. Without
+valid time or position the schedule leaves forwarding available. During polar
+day or night, the continuous daylight state applies until solar crossings
+return.
+
+The schedules apply to queued relays as well as incoming relay traffic. When
+both schedules are enabled, a flood must be inside both windows. Direct relays
+use the `repeat.daylight` window. The node's own transmissions, admin replies,
+and bridge exports remain available. The battery cutoffs and existing forwarding
+rules still apply. Each getter reports `day` or `night` for its adjusted window.
+These commands are available on ESP32, nRF52, RP2040, and STM32 infrastructure
+builds with battery forwarding. This includes the standard RAK3401 repeater.
+The flash-constrained Wio-E5 Mini repeater build omits battery and daylight
+forwarding controls.
+
 forwarding gates. Automatic mode returns to normal at **7% or more**. An
 invalid battery reading cannot activate it, or falsely clear an existing low
 battery state. Percentage uses the same configured voltage endpoints as

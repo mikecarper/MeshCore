@@ -20,7 +20,9 @@ using namespace mesh::batteryforward;
 
 static bool same(const Settings& a, const Settings& b) {
   return a.enabled == b.enabled && a.repeatBelow == b.repeatBelow
-      && a.floodBelow == b.floodBelow && a.emptyMv == b.emptyMv && a.fullMv == b.fullMv;
+      && a.floodBelow == b.floodBelow && a.floodResumeAt == b.floodResumeAt
+      && a.repeatResumeAt == b.repeatResumeAt
+      && a.emptyMv == b.emptyMv && a.fullMv == b.fullMv;
 }
 
 struct CLI {
@@ -609,6 +611,12 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   }
   cli.error("get repeat.battery 10");
   cli.error("get flood.battery off");
+  for (const char* value : {",50", "30,", "0,50", "30,29", "30,101", "30,50,60"}) {
+    for (const char* key : {"repeat.battery", "flood.battery"}) {
+      const std::string command = std::string("set ") + key + " " + value;
+      cli.error(command.c_str());
+    }
+  }
   cli.error("get battery.forward now");
   cli.error("set battery.forward on");
   for (const char* command : {"get repeat.batterys", "set repeat.battery2 10", "get flood.batteryx",
@@ -669,6 +677,49 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   assert(cli.state.allows(false) && !cli.state.allows(true));
 ''')
 
+    def test_custom_flood_resume_is_saved_and_only_gates_flood_relays(self):
+        self.exercise(r'''
+  Board board;
+  board.mv = 3360;  // 30% with the 3000-4200 mV endpoints.
+  CommonCLI cli(board);
+  char reply[160] = {};
+  assert(cli.handleBatteryForwardingCommand("set flood.battery 30,50", reply));
+  assert(strcmp(reply, "OK - saved") == 0 && cli.batteryAllowsForward(true));
+  assert(cli.handleBatteryForwardingCommand("get flood.battery", reply));
+  assert(strcmp(reply, "> on below=30% resume=50%") == 0);
+
+  mesh::Packet flood{true, true}, routed{true, false}, ownReply{false, true};
+  board.mv = 3359;
+  nowMs += SampleIntervalMs;
+  assert(!cli.batteryAllowsTransmit(&flood));
+  assert(cli.batteryAllowsTransmit(&routed) && cli.batteryAllowsTransmit(&ownReply));
+  board.mv = 3599;
+  nowMs += SampleIntervalMs;
+  assert(!cli.batteryAllowsTransmit(&flood));
+  board.mv = 3600;
+  nowMs += SampleIntervalMs;
+  assert(cli.batteryAllowsTransmit(&flood));
+
+  assert(cli.handleBatteryForwardingCommand("set flood.battery off", reply));
+  assert(cli.handleBatteryForwardingCommand("get flood.battery", reply));
+  assert(strcmp(reply, "> off below=30% resume=50%") == 0);
+  assert(cli.handleBatteryForwardingCommand("set flood.battery on", reply));
+  uint8_t bytes[RecordSize];
+  encode(bytes, cli.saved);
+  Settings loaded;
+  assert(bytes[3] == 3 && decode(bytes, sizeof(bytes), loaded));
+  assert(same(loaded, cli.saved) && loaded.enabled == Flood && loaded.floodResumeAt == 50);
+
+  cli.saveOk = false;
+  assert(cli.handleBatteryForwardingCommand("set flood.battery 30,70", reply));
+  assert(strstr(reply, "save unconfirmed") && same(cli._battery_forward_settings, loaded));
+  cli.saveOk = true;
+  assert(cli.handleBatteryForwardingCommand("set flood.battery 30", reply));
+  assert(cli.saved.floodBelow == 30 && cli.saved.floodResumeAt == 0);
+  encode(bytes, cli.saved);
+  assert(bytes[3] == 2 && decode(bytes, sizeof(bytes), loaded) && same(loaded, cli.saved));
+''', prefix=self.runtime_prefix())
+
     def test_threshold_is_strictly_below_with_two_point_hysteresis_capped_at_100(self):
         self.exercise(r'''
   for (unsigned threshold = 1; threshold <= 100; ++threshold) {
@@ -699,6 +750,37 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   assert(state.allows(false) && !state.allows(true));
   state.update(8, 3324, 27, true, settings);
   assert(state.allows(false) && state.allows(true));
+''')
+
+    def test_custom_repeat_resume_gates_all_relays_and_persists_alongside_flood_resume(self):
+        self.exercise(r'''
+  CLI cli;
+  cli.ok("set repeat.battery 20,40");
+  cli.ok("set flood.battery 30,50");
+  assert(cli.run("get repeat.battery") && strcmp(cli.reply, "> on below=20% resume=40%") == 0);
+  assert(cli.run("get flood.battery") && strcmp(cli.reply, "> on below=30% resume=50%") == 0);
+  uint8_t bytes[RecordSize];
+  encode(bytes, cli.saved);
+  Settings loaded;
+  assert(bytes[3] == 4 && decode(bytes, sizeof(bytes), loaded) && same(loaded, cli.saved));
+  const auto at = [&](uint8_t pct, bool direct, bool flood) {
+    cli.state.update(1, 3500, pct, true, loaded);
+    assert(cli.state.allows(false) == direct && cli.state.allows(true) == flood);
+  };
+  at(60, true, true);
+  at(25, true, false);
+  at(19, false, false);
+  at(39, false, false);
+  at(40, true, false);
+  at(50, true, true);
+  cli.ok("set repeat.battery off");
+  assert(cli.run("get repeat.battery") && strcmp(cli.reply, "> off below=20% resume=40%") == 0);
+  cli.ok("set repeat.battery on");
+  assert(same(cli.saved, loaded));
+  cli.ok("set repeat.battery 20");
+  encode(bytes, cli.saved);
+  assert(bytes[3] == 3 && decode(bytes, sizeof(bytes), loaded) && same(loaded, cli.saved));
+  assert(loaded.repeatResumeAt == 0 && loaded.floodResumeAt == 50);
 ''')
 
     def test_invalid_unknown_battery_fails_open_and_sampling_handles_clock_wrap(self):
@@ -821,7 +903,7 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
     memcpy(invalid, bytes, sizeof(bytes)); invalid[reserved] = 1;
     rejectRecord(invalid);
   }
-  for (unsigned fault = 0; fault < 7; ++fault) {
+  for (unsigned fault = 0; fault < 11; ++fault) {
     Settings invalid = expected;
     if (fault == 0) invalid.enabled = 4;
     if (fault == 1) invalid.repeatBelow = 0;
@@ -830,6 +912,10 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
     if (fault == 4) invalid.floodBelow = 101;
     if (fault == 5) invalid.emptyMv = 0;
     if (fault == 6) invalid.fullMv = 6099;
+    if (fault == 7) invalid.floodResumeAt = expected.floodBelow - 1;
+    if (fault == 8) invalid.floodResumeAt = 101;
+    if (fault == 9) invalid.repeatResumeAt = expected.repeatBelow - 1;
+    if (fault == 10) invalid.repeatResumeAt = 101;
     assert(!validSettings(invalid));
     uint8_t invalidBytes[RecordSize]; encode(invalidBytes, invalid);
     rejectRecord(invalidBytes);
@@ -861,7 +947,7 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
     encodeVersion(bytes, saved, 1);
     bytes[3] = 2; // Version is covered by the record checksum.
     assert(!decode(bytes, sizeof(bytes), loaded));
-    for (uint8_t version : {uint8_t(0), uint8_t(3), uint8_t(255)}) {
+    for (uint8_t version : {uint8_t(0), uint8_t(3), uint8_t(4), uint8_t(255)}) {
       encodeVersion(bytes, saved, version);
       assert(!decode(bytes, sizeof(bytes), loaded) && same(loaded, Settings{}));
     }

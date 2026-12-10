@@ -31,7 +31,7 @@
 #include <helpers/BatteryForwarding.h>
 #include <helpers/EmergencyPowerConfig.h>
 #include <helpers/EmergencyPowerPolicy.h>
-#if MESH_ENABLE_EMERGENCY_POWER
+#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
 #include <helpers/OperatingSchedule.h>
 #endif
 #if defined(NRF52_PLATFORM) && defined(OTA_SD_STORE)
@@ -994,18 +994,29 @@ class CommonCLI {
   void loopBatteryForwarding(bool = false) const {}
   bool handleBatteryForwardingCommand(const char*, char*) { return false; }
 #endif
-#if MESH_ENABLE_EMERGENCY_POWER
+#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
   FILESYSTEM* _emergency_power_fs = nullptr;
-  mesh::emergencypower::State _emergency_power;
+  // A failed transaction recovery blocks only its own settings record.
+  uint8_t _power_settings_blocked = 0;
   void loadEmergencyPower(FILESYSTEM* fs);
+  bool handleEmergencyPowerCommand(const char* command, char* reply);
+#endif
+#if MESH_ENABLE_EMERGENCY_POWER
+  mesh::emergencypower::State _emergency_power;
   bool saveEmergencyPower(const mesh::emergencypower::Settings& settings);
   void loopEmergencyPower();
-  bool handleEmergencyPowerCommand(const char* command, char* reply);
   mesh::powerschedule::State _power_schedule;
   void loadPowerSchedule(FILESYSTEM* fs);
   bool savePowerSchedule(const mesh::powerschedule::Settings& settings);
   bool handlePowerScheduleCommand(const char* command, char* reply);
   uint32_t powerScheduleSleepMilliseconds(uint32_t epoch);
+#endif
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  mutable mesh::powerschedule::RelayDaylightState _relay_daylight;
+  void loadRelayDaylight(FILESYSTEM* fs);
+  bool handleRelayDaylightCommand(const char* command, char* reply);
+  void updateRelayDaylight(bool force = false) const;
+  bool relayDaylightAllowsForward(bool flood) const;
 #endif
   uint16_t batteryEmptyMv() const;
   uint16_t batteryFullMv() const;
@@ -1049,8 +1060,6 @@ class CommonCLI {
   bool _media_regions_ready = false;
 #if MESH_ENABLE_EMERGENCY_POWER
   bool _emergency_radio_sleeping = false;
-  // Share the filesystem, but a failed recovery blocks only that record.
-  uint8_t _power_settings_blocked = 0;
 #endif
   uint8_t _rx_settings_pending = 0;
   bool _com_prefs_needs_upgrade = false;  // old-format legacy prefs detected; rewrite once after load

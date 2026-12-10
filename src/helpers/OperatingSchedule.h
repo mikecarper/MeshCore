@@ -126,4 +126,50 @@ struct State {
 
 static_assert(sizeof(State) <= 16, "Operating schedule must keep its bounded RAM footprint");
 
+static constexpr size_t RelayDaylightRecordSize = 11;
+static constexpr int16_t MaxRelayDaylightOffset = 720;
+
+enum RelayDaylightScope : uint8_t { RepeatDaylight, FloodDaylight, RelayDaylightScopeCount };
+
+struct RelayDaylightSettings {
+  int16_t sunsetOffset = 0;
+  int16_t sunriseOffset = 0;
+  bool enabled = false;
+};
+
+inline void encode(uint8_t* out, const RelayDaylightSettings& settings) {
+  const uint16_t sunset = settings.sunsetOffset + MaxRelayDaylightOffset;
+  const uint16_t sunrise = settings.sunriseOffset + MaxRelayDaylightOffset;
+  // Both schedules use the original flood daylight record format.
+  out[0] = 'F'; out[1] = 'D'; out[2] = 'L'; out[3] = 1;
+  out[4] = settings.enabled ? 1 : 0;
+  out[5] = uint8_t(sunset); out[6] = uint8_t(sunset >> 8);
+  out[7] = uint8_t(sunrise); out[8] = uint8_t(sunrise >> 8);
+  const uint16_t crc = emergencypower::checksum(out, 9);
+  out[9] = uint8_t(crc); out[10] = uint8_t(crc >> 8);
+}
+
+inline bool decode(const uint8_t* in, size_t size, RelayDaylightSettings& settings) {
+  settings = RelayDaylightSettings{};
+  if (!in || size != RelayDaylightRecordSize || in[0] != 'F' || in[1] != 'D'
+      || in[2] != 'L' || in[3] != 1 || in[4] > 1
+      || emergencypower::checksum(in, 9) != uint16_t(in[9] | uint16_t(in[10]) << 8))
+    return false;
+  const uint16_t sunset = uint16_t(in[5] | uint16_t(in[6]) << 8);
+  const uint16_t sunrise = uint16_t(in[7] | uint16_t(in[8]) << 8);
+  if (sunset > 2 * MaxRelayDaylightOffset || sunrise > 2 * MaxRelayDaylightOffset)
+    return false;
+  settings.sunsetOffset = int16_t(sunset) - MaxRelayDaylightOffset;
+  settings.sunriseOffset = int16_t(sunrise) - MaxRelayDaylightOffset;
+  settings.enabled = in[4] != 0;
+  return true;
+}
+
+struct RelayDaylightState {
+  RelayDaylightSettings settings[RelayDaylightScopeCount];
+  solar::State states[RelayDaylightScopeCount]{};
+  uint32_t sampledAt = 0;
+  bool sampled = false;
+};
+
 }} // namespace mesh::powerschedule

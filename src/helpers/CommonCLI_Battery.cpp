@@ -105,6 +105,9 @@ bool CommonCLI::batteryAllowsTransmit(const mesh::Packet* packet) const {
 }
 
 bool CommonCLI::batteryAllowsForward(bool flood) const {
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  if (!relayDaylightAllowsForward(flood)) return false;
+#endif
   // Receive/transmit admission can run before CommonCLI::loop(), including
   // the first packet after boot or a long MCU sleep. Never use a stale gate.
   loopBatteryForwarding();

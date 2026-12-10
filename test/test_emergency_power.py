@@ -173,7 +173,11 @@ class EmergencyPowerTests(unittest.TestCase):
         def api_block(marker):
             start = header.index(marker)
             return header[start:header.index("#endif", start) + len("#endif")]
-        private = api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  FILESYSTEM* _emergency_power_fs")
+        private = api_block("#if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT\n"
+                            "  FILESYSTEM* _emergency_power_fs")
+        private += "\n" + api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  mesh::emergencypower::State")
+        private += "\n" + api_block("#if MESH_ENABLE_RELAY_DAYLIGHT\n"
+                                    "  mutable mesh::powerschedule::RelayDaylightState")
         private += "\n" + api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  bool _emergency_radio_sleeping")
         public = api_block("#if MESH_ENABLE_EMERGENCY_POWER\n  uint32_t emergencySleepMilliseconds")
         implementation = (ROOT / "src/helpers/CommonCLI_Emergency.cpp").read_text(encoding="ascii")
@@ -181,11 +185,13 @@ class EmergencyPowerTests(unittest.TestCase):
         battery = (ROOT / "src/helpers/CommonCLI_Battery.cpp").read_text(encoding="ascii")
         battery_methods = "\n".join(extract_braced(battery, signature) for signature in (
             "uint16_t CommonCLI::batteryEmptyMv(", "uint16_t CommonCLI::batteryFullMv(",
-            "uint8_t CommonCLI::batteryPercent("))
+            "uint8_t CommonCLI::batteryPercent(", "bool CommonCLI::batteryAllowsTransmit(",
+            "bool CommonCLI::batteryAllowsForward(", "void CommonCLI::loopBatteryForwarding("))
         checked = (ROOT / "src/helpers/CheckedSettingsFile.h").read_text(encoding="ascii")
         checked_write = extract_braced(checked, "MESH_SETTINGS_FILE_SHARED inline AtomicFileWriter::Outcome writeCheckedSettingsFile(")
         prefix = POLICY_PREFIX + r'''
 #include <helpers/BatteryForwarding.h>
+#include <helpers/EmergencyPowerConfig.h>
 #include <helpers/OperatingSchedule.h>
 #include <helpers/FleetLocation.h>
 #include <cstdio>
@@ -201,6 +207,11 @@ struct FILESYSTEM {
   unsigned commits = 0, writes = 0;
 };
 namespace mesh {
+struct Packet {
+  bool forwarded;
+  bool flood;
+  bool isRouteFlood() const { return flood; }
+};
 class AtomicFileWriter {
   FILESYSTEM* fs;
   std::string path;
@@ -274,10 +285,14 @@ public:
   Prefs* _prefs;
   Sensors* _sensors;
   mesh::batteryforward::Settings _battery_forward_settings;
+  mutable mesh::batteryforward::State _battery_forward_state;
 ''' + private + "\n" + public + r'''
   uint16_t batteryEmptyMv() const;
   uint16_t batteryFullMv() const;
   uint8_t batteryPercent(uint16_t) const;
+  bool batteryAllowsTransmit(const mesh::Packet*) const;
+  bool batteryAllowsForward(bool) const;
+  void loopBatteryForwarding(bool force = false) const;
   CommonCLI(Board& board, Clock& rtc, Prefs& prefs = defaultPrefs,
             Sensors& sensors = defaultSensors)
       : _board(&board), _rtc(&rtc), _prefs(&prefs), _sensors(&sensors) {}
@@ -402,8 +417,15 @@ public:
   cli.setEmergencyRadioSleeping(true);
   assert(!cli.emergencyActive() && cli.emergencySleepMilliseconds() == 0);
   assert(board.reads == 0 && fs.writes == 0);
-  static_assert(sizeof(CommonCLI) == sizeof(Board*) + sizeof(Clock*)
-                + sizeof(Prefs*) + sizeof(Sensors*) + 8,
+  struct LayoutWithoutEmergencyPower {
+    Board* board;
+    Clock* clock;
+    Prefs* prefs;
+    Sensors* sensors;
+    mesh::batteryforward::Settings forwardingSettings;
+    mesh::batteryforward::State forwardingState;
+  };
+  static_assert(sizeof(CommonCLI) == sizeof(LayoutWithoutEmergencyPower),
                 "disabled emergency policy must not retain its scheduler or filesystem");
 ''', prefix, flags=("-DSTM32_PLATFORM", "-DMESH_ENABLE_EMERGENCY_POWER=0"))
 

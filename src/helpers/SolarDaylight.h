@@ -108,7 +108,8 @@ inline Events events(int64_t unix_day, int32_t latitude_e6, int32_t longitude_e6
 
 // The caller supplies the node's configured/cached location and can cache this
 // result by UTC minute. No GPS reads, timezone, daylight-saving rules or floats.
-inline Window evaluate(uint32_t utc, int32_t latitude_e6, int32_t longitude_e6) {
+inline Window evaluate(uint32_t utc, int32_t latitude_e6, int32_t longitude_e6,
+                       int16_t sunriseOffsetMinutes = 0, int16_t sunsetOffsetMinutes = 0) {
   using namespace daylight_detail;
   if (utc < PlausibleEpoch || latitude_e6 < -90000000 || latitude_e6 > 90000000
       || longitude_e6 < -180000000 || longitude_e6 > 180000000)
@@ -122,6 +123,13 @@ inline Window evaluate(uint32_t utc, int32_t latitude_e6, int32_t longitude_e6) 
     return {days[1].polar, clampUtc(int64_t(utc) + PolarRecheckSeconds)};
   days[0] = events(solar_day - 1, latitude_e6, longitude_e6);
   days[2] = events(solar_day + 1, latitude_e6, longitude_e6);
+  for (Events& day : days) {
+    if (!day.crosses) continue;
+    day.sunrise += int32_t(sunriseOffsetMinutes) * 60;
+    day.sunset += int32_t(sunsetOffsetMinutes) * 60;
+    // Treat a day shortened past its other boundary as a closed window.
+    day.crosses = day.sunrise < day.sunset;
+  }
 
   int64_t daylight_end = 0;
   int64_t next_sunrise = -1;

@@ -40,6 +40,21 @@ class ClientAclRoleTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             POLICY.emergency_power_policy("", "-D" + definition + "=2")
 
+    def test_relay_daylight_is_independent_of_board_sleep_support(self):
+        definition = POLICY.RELAY_DAYLIGHT_DEFINITION
+        for role in ("simple_repeater", "simple_room_server", "simple_sensor"):
+            source = "+<../examples/" + role + "/*.cpp>"
+            for platform in ("NRF52_PLATFORM", "ESP32_PLATFORM", "RP2040_PLATFORM", "STM32_PLATFORM"):
+                flags = "-D" + platform + " -DMESH_ENABLE_EMERGENCY_POWER=0"
+                self.assertEqual(POLICY.relay_daylight_policy(source, flags), {definition: 1})
+                self.assertEqual(POLICY.relay_daylight_policy(
+                    source, flags + " -DMESH_ENABLE_BATTERY_FORWARDING=0"), {})
+                self.assertEqual(POLICY.relay_daylight_policy(
+                    source, flags + " -D" + definition + "=0"), {})
+        for source in ("", "+<*>", "+<../examples/companion_radio>",
+                       "+<../examples/simple_repeater/main.cpp>"):
+            self.assertEqual(POLICY.relay_daylight_policy(source, "-DNRF52_PLATFORM"), {})
+
     def test_complete_exclusive_companion_role_uses_one_global_definition(self):
         definition = POLICY.COMPANION_DEFINITION
         for role in ("+<../examples/companion_radio>",
