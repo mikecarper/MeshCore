@@ -147,6 +147,9 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                                         capture_output=True, text=True, check=True)
                 self.assertEqual("-DMESH_UNIVERSAL_LTO=1" in result.stdout, expected)
                 self.assertEqual("post:scripts/esp32_universal_radio_lto.py" in result.stdout, expected)
+                compact_ota = full == "1" and target in (
+                    "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
+                self.assertEqual("-DMESH_COMPACT_ELEGANT_OTA=1" in result.stdout, compact_ota)
 
     def test_link_flags_preserve_existing_linker_and_archive_configuration(self):
         env = Environment()

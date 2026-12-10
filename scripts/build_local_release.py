@@ -19,8 +19,8 @@ from build_esp32_partition_migration import bundle_release, verify_archive
 from esp32_migration_assets import standalone_assets
 from esp32_migration_expanders import build_expander_candidates, verify_esp32_chip_flash
 from package_esp32_partition_migration import (
-    BOARDS, hardware_id_for_env, pack_version, parse_endf_ident, published_full_image,
-    resolve_pio_build_dir, target_id_for_env,
+    BOARDS, check_esp32_stage, hardware_id_for_env, mota_full, pack_version,
+    parse_endf_ident, published_full_image, resolve_pio_build_dir, target_id_for_env,
 )
 from package_cascade_release import (category, collect_artifacts, nrf52_sensor_profile,
                                      omit_retired_onboard_qspi_records)
@@ -454,6 +454,24 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
         result["preview_targets"] = previews
         result["preview_hardware_tested"] = False
     return result
+
+
+def validate_published_lora_migration_staging(records: list[dict]) -> None:
+    """Check ordinary Full images before building bootloaders and migration utilities."""
+    for name, spec in BOARDS.items():
+        if not spec["lora_bridge"]:
+            continue
+        path = published_full_image(records, spec["target"])
+        if path is None:
+            continue  # Exact legacy-only identities are qualified by the migration packager.
+        image = path.read_bytes()
+        identity = parse_endf_ident(image)
+        if identity is None:
+            raise ValueError(f"{name}: Full image has no valid EndF identity")
+        try:
+            check_esp32_stage(mota_full(image, identity, 2048), image, spec["slot_bytes"])
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
 
 
 def build_migration_artifacts(work: Path, version: str, short_source: str,
@@ -987,6 +1005,8 @@ def main() -> None:
             "--radio-preset", "usa-cascade-fixed", "--profile", "cascade",
             "--require-ota", "--skip-kiss", "--resume",
         ], work / "release-build.log", environment)
+    validate_published_lora_migration_staging(select_ordinary_full_records(
+        collect_artifacts(work, label)))
     # Embedding is an application variant, not a replacement bootloader/SD
     # package. Keep its recipe and resume artifacts outside the ordinary pass.
     if args.workers > 1:

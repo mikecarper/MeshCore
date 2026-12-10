@@ -15,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_local_release import select_ordinary_full_records
 import build_local_release as release
+from package_esp32_partition_migration import FwIdent, build_endf
 
 
 def record(target: str, profile: str = "full", platform: str = "ESP32_PLATFORM",
@@ -74,6 +75,26 @@ def prove_runtime_rs232(variants: list[dict]) -> list[dict]:
 
 
 class ReleaseFullSelectionTest(unittest.TestCase):
+    def test_lora_migration_preflight_reserves_aligned_metadata(self):
+        target = "Ebyte_EoRa-S3_Repeater"
+        identity = FwIdent(release.pack_version("v1.19.0.2"),
+                           release.target_id_for_env(target), release.hardware_id_for_env(target))
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "full.bin"
+            candidate = record(target)
+            candidate["files"] = [image]
+            trailer_size = len(build_endf(b"", identity))
+
+            body = b"\x5a" * (2_023_640 - trailer_size)
+            image.write_bytes(body + build_endf(body, identity))
+            with self.assertRaisesRegex(ValueError, r"ebyte-eora-s3-repeater: .*8192 aligned metadata bytes"):
+                release.validate_published_lora_migration_staging([candidate])
+
+            limit = release.BOARDS["ebyte-eora-s3-repeater"]["slot_bytes"] - 8192
+            body = body[:limit - trailer_size]
+            image.write_bytes(body + build_endf(body, identity))
+            release.validate_published_lora_migration_staging([candidate])
+
     def test_resume_discards_everyday_esp32_standard_profiles_with_or_without_full(self):
         for target in ("heltec_v4_repeater", "heltec_v4_room_server", "heltec_v4_sensor",
                        "Station_G3_ESP32_r2_repeater", "Ebyte_EoRa-S3_Repeater",
@@ -966,7 +987,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                     release.validate_embedded_bootloader_records(ordinary, wrong)
         self.assertEqual(ordinary + embedded, before)
 
-    def test_main_keeps_all_four_phases_isolated_with_default_or_separate_work_root(self):
+    def test_main_keeps_release_phases_isolated_with_default_or_separate_work_root(self):
         for explicit, separate in ((False, False), (True, False), (True, True)):
             with self.subTest(explicit=explicit, separate=separate), tempfile.TemporaryDirectory() as temp:
                 root, source = Path(temp), "deadbeef" + "a" * 32
@@ -991,16 +1012,19 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                         mock.patch.dict(os.environ, environment, clear=True), \
                         mock.patch.object(release, "resolve_pio_build_dir", return_value=root / "pinned"), \
                         mock.patch.object(release, "run_logged", side_effect=lambda command, log, env: capture("matrix", env)) as matrix, \
+                        mock.patch.object(release, "collect_artifacts", return_value=[]) as collect, \
+                        mock.patch.object(release, "validate_published_lora_migration_staging", side_effect=lambda _: phases.append("preflight")), \
                         mock.patch.object(release, "build_embedded_bootloader_artifacts", side_effect=lambda *args: capture("embedded", args[4])) as embed, \
                         mock.patch.object(release, "build_migration_artifacts", side_effect=lambda *args: capture("migration", args[4])) as migration, \
                         mock.patch.object(release, "stage_release", side_effect=lambda *args, **kwargs: phases.append("stage")) as stage, \
                         mock.patch.object(sys, "argv", args), redirect_stdout(io.StringIO()):
                     release.main()
-                self.assertEqual(phases, ["matrix", "embedded", "migration", "stage"])
+                self.assertEqual(phases, ["matrix", "preflight", "embedded", "migration", "stage"])
                 ordinary = work_root / (".build-" + label)
                 embedded = work_root / (".bootloader-build-" + label)
                 migrated = work_root / (".migration-build-" + label)
                 self.assertEqual(matrix.call_args.args[2]["OUTPUT_DIR"], str(ordinary))
+                collect.assert_called_once_with(ordinary, label)
                 self.assertEqual(embed.call_args.args[:4], (ordinary, embedded, version, "deadbeef"))
                 self.assertEqual(migration.call_args.args[:3], (migrated, version, "deadbeef"))
                 self.assertEqual(stage.call_args.args[:5], (ordinary, migrated, release_root / label, version, source))
@@ -1016,6 +1040,8 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                     mock.patch.object(release, "git", side_effect=lambda *args: "" if args[0] == "status" else source), \
                     mock.patch.object(release, "resolve_pio_build_dir", return_value=root / "pinned"), \
                     mock.patch.object(workers, "build_parallel_matrix", side_effect=lambda *args: phases.append("matrix")) as matrix, \
+                    mock.patch.object(release, "collect_artifacts", return_value=[]), \
+                    mock.patch.object(release, "validate_published_lora_migration_staging", side_effect=lambda _: phases.append("preflight")), \
                     mock.patch.object(workers, "build_parallel_embedded", side_effect=lambda *args: phases.append("embedded")) as embedded, \
                     mock.patch.object(release, "run_logged") as serial, \
                     mock.patch.object(release, "build_embedded_bootloader_artifacts") as serial_embed, \
@@ -1023,7 +1049,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                     mock.patch.object(release, "stage_release", side_effect=lambda *args, **kwargs: phases.append("stage")) as stage, \
                     mock.patch.object(sys, "argv", ["release", "--workers", "2", "--pio-jobs", "2"]), redirect_stdout(io.StringIO()):
                 release.main()
-            self.assertEqual(phases, ["matrix", "embedded", "migration", "stage"])
+            self.assertEqual(phases, ["matrix", "preflight", "embedded", "migration", "stage"])
             self.assertEqual(matrix.call_args.args[:5], (root, release.DEFAULT_VERSION, source, 2, 2))
             self.assertEqual(embedded.call_args.args[:5], (root, release.DEFAULT_VERSION, source, 2, 2))
             serial.assert_not_called()

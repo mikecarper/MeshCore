@@ -461,7 +461,9 @@ def check_esp32_stage(package: bytes, image: bytes, slot_bytes: int) -> None:
     metadata_flush = (metadata_bytes + 5 + 4095) & ~4095
     if (len(package) > slot_bytes or metadata_flush > 65536
             or len(image) > slot_bytes - metadata_flush):
-        raise ValueError("mOTA image cannot be staged in the inactive ESP32 slot")
+        raise ValueError(f"mOTA image cannot be staged in the inactive ESP32 slot: "
+                         f"{len(image)} image bytes + {metadata_flush} aligned metadata bytes "
+                         f"(maximum 65536 metadata bytes), {slot_bytes} slot bytes")
 
 
 def readme(board: str, spec: dict, version: str, source: str,
@@ -850,9 +852,9 @@ def package_board(name: str, spec: dict, build_dir: Path, output_dir: Path,
         candidate_mota = mota_full(full_image, full_ident, 2048)
         try:
             check_esp32_stage(candidate_mota, full_image, slot_bytes)
-        except ValueError:
+        except ValueError as error:
             if spec["lora_bridge"]:
-                raise
+                raise ValueError(f"{name}: {error}") from error
         else:
             files["full-application.mota"] = candidate_mota
     elif spec["lora_bridge"]:
