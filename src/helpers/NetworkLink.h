@@ -68,6 +68,8 @@ class NetworkLink {
   // WebConfig and OTA pin the current route for the lifetime of their session.
   virtual void lockSwitching() {}
   virtual void unlockSwitching() {}
+  // Release the association only when no service has pinned the route.
+  virtual bool disconnectWifiForRecovery() { return false; }
 
   virtual bool isConnected() const = 0;
   virtual IPAddress localIP() const = 0;

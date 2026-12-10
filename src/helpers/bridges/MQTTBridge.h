@@ -450,6 +450,7 @@ private:
   uint8_t _wifi_reconnect_backoff_attempt;  // 0..5 -> 15s, 30s, 60s, 120s, 300s; reset on connect
   unsigned long _last_slot_reconnect_ms;   // guards against concurrent TLS handshakes (15 s inter-slot gap)
 #ifdef ESP_PLATFORM
+  bool _wifi_stall_disconnect_pending = false;
   uint8_t _background_ntp_server = 0;
   void serviceBackgroundNtp(uint32_t now);
 #endif
@@ -749,6 +750,9 @@ public:
   std::atomic<uint8_t> _breaker_probe_min{MQTTConnectionPolicy::kBreakerProbeDefaultMinutes};
 
   static unsigned long getWifiConnectedAtMillis();
+#ifdef ESP_PLATFORM
+  static uint32_t getWifiStallRecoveries();
+#endif
 
   AlertFaultPolicy::OutageSnapshot getWifiOutageSnapshot() const {
     return wifiOutage();

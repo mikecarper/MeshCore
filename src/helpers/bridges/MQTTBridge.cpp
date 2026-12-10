@@ -34,6 +34,10 @@
 #include <esp_sntp.h>
 #include <esp_heap_caps.h>
 #include <esp_tls_errors.h>
+#include <esp_netif.h>
+#include <lwip/dns.h>
+#include <helpers/LinkStallPolicy.h>
+#include <helpers/NetworkLink.h>
 #include <helpers/esp32/SntpOperationCoordinator.h>
 #include <helpers/esp32/WiFiStationPolicy.h>
 #include <helpers/esp32/WiFiStationPower.h>
@@ -202,6 +206,120 @@ const char* MQTTBridge::repeatStatus() const {
 #ifdef ESP_PLATFORM
 static bool mqttStationWiFiMutationAllowed() {
   return mesh::wifi::stationMutationAllowed();
+}
+
+namespace {
+struct ObserverWifiStall {
+  portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+  LinkStallPolicy::State evidence;
+  uint32_t dns_ticket = 0;
+  uint32_t last_probe_ms = 0;
+  bool dns_pending = false;
+  bool has_ip = false;
+};
+
+ObserverWifiStall observer_wifi_stall;
+
+void noteObserverWifiLink(bool has_ip) {
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  LinkStallPolicy::noteLinkUp(stall.evidence);
+  stall.has_ip = has_ip;
+  stall.dns_pending = false;
+  stall.last_probe_ms = 0;
+  portEXIT_CRITICAL(&stall.mux);
+}
+
+void noteObserverWifiProof() {
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  if (stall.has_ip) {
+    LinkStallPolicy::noteProof(stall.evidence);
+    stall.dns_pending = false;
+  }
+  portEXIT_CRITICAL(&stall.mux);
+}
+
+void noteObserverBrokerDnsFailure() {
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  if (stall.has_ip) LinkStallPolicy::noteFailure(stall.evidence, millis(), false);
+  portEXIT_CRITICAL(&stall.mux);
+}
+
+void finishObserverDnsProbe(void* context, bool failed) {
+  auto& stall = observer_wifi_stall;
+  const auto ticket = reinterpret_cast<uintptr_t>(context);
+  portENTER_CRITICAL(&stall.mux);
+  if (stall.dns_pending && ticket == stall.dns_ticket) {
+    stall.dns_pending = false;
+    if (failed) LinkStallPolicy::noteFailure(stall.evidence, millis(), true);
+  }
+  portEXIT_CRITICAL(&stall.mux);
+}
+
+esp_err_t startObserverDnsProbe(void* context) {
+  ip_addr_t address;
+  const err_t result = dns_gethostbyname(
+      kNtpBuiltinFallbacks[0], &address,
+      [](const char*, const ip_addr_t* resolved, void* ticket) {
+        finishObserverDnsProbe(ticket, resolved == nullptr);
+      },
+      context);
+  if (result != ERR_INPROGRESS) finishObserverDnsProbe(context, false);
+  return ESP_OK;
+}
+
+// A timed-out SNTP request can reflect blocked UDP. Check DNS separately on
+// the lwIP thread without blocking the MQTT worker for the resolver timeout.
+void probeObserverDns(uint32_t now, bool ntp_timed_out) {
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  const bool due = stall.has_ip && !stall.dns_pending &&
+      (ntp_timed_out || stall.evidence.failures != 0) &&
+      (stall.last_probe_ms == 0 || now - stall.last_probe_ms >= 60000UL);
+  uint32_t ticket = 0;
+  if (due) {
+    stall.last_probe_ms = now ? now : 1;
+    stall.dns_pending = true;
+    ticket = ++stall.dns_ticket;
+  }
+  portEXIT_CRITICAL(&stall.mux);
+  if (!due) return;
+  void* context = reinterpret_cast<void*>(static_cast<uintptr_t>(ticket));
+  if (esp_netif_tcpip_exec(startObserverDnsProbe, context) != ESP_OK) {
+    finishObserverDnsProbe(context, false);
+  }
+}
+
+bool observerWifiRecoveryDue(uint32_t now) {
+  using mesh::wifi::StationOwner;
+  const bool station_in_use =
+      mesh::wifi::coordinator().hasExternalStationOwner(StationOwner::MqttBridge) ||
+      mesh::wifi::coordinator().hasAnyAccessPointLease();
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  const bool due = LinkStallPolicy::recoveryDue(
+      stall.evidence, now, stall.has_ip, station_in_use);
+  portEXIT_CRITICAL(&stall.mux);
+  return due;
+}
+
+void noteObserverWifiRecovery(uint32_t now) {
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  LinkStallPolicy::noteRecovery(stall.evidence, now);
+  stall.dns_pending = false;
+  portEXIT_CRITICAL(&stall.mux);
+}
+}  // namespace
+
+uint32_t MQTTBridge::getWifiStallRecoveries() {
+  auto& stall = observer_wifi_stall;
+  portENTER_CRITICAL(&stall.mux);
+  const uint32_t recoveries = stall.evidence.recoveries;
+  portEXIT_CRITICAL(&stall.mux);
+  return recoveries;
 }
 
 static wifi_ps_type_t mqttWiFiPowerSaveMode(uint8_t configured) {
@@ -1576,6 +1694,7 @@ bool MQTTBridge::initializeWiFiInTask() {
   if (!WiFi.enableSTA(true)) return false;
   wifi_mode_t mode = WIFI_MODE_NULL;
   if (esp_wifi_get_mode(&mode) != ESP_OK || (mode & WIFI_MODE_AP)) return false;
+  _wifi_stall_disconnect_pending = false;
 
   MQTT_DEBUG_PRINTLN("Initializing WiFi in MQTT task...");
 
@@ -1601,6 +1720,7 @@ bool MQTTBridge::initializeWiFiInTask() {
     WiFi.onEvent([this](WiFiEvent_t event, WiFiEventInfo_t info) {
       switch(event) {
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+          if (_manage_wifi) noteObserverWifiLink(true);
           MQTT_DEBUG_PRINTLN("WiFi connected: %s", IPAddress(info.got_ip.ip_info.ip.addr).toString().c_str());
           setWifiOutage(AlertFaultPolicy::applyWifiGotIp(wifiOutage()));
           _wifi_reconnect_backoff_attempt = 0;
@@ -1608,7 +1728,11 @@ bool MQTTBridge::initializeWiFiInTask() {
           // callback only records the edge; all NTP state remains task-owned.
           _ntp_reconnect_latch.noteGotIp();
           break;
+        case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+          if (_manage_wifi) noteObserverWifiLink(false);
+          break;
         case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: {
+          if (_manage_wifi) noteObserverWifiLink(false);
           const uint8_t reason = info.wifi_sta_disconnected.reason;
           const unsigned long event_time = millis();
           s_wifi_disconnect_reason = reason;
@@ -1639,6 +1763,7 @@ bool MQTTBridge::initializeWiFiInTask() {
              && !_ntp_sync_pending) {
     _ntp_sync_pending = true;  // already connected but never synced - kick NTP now
   }
+  if (_manage_wifi && WiFi.status() == WL_CONNECTED) noteObserverWifiLink(true);
 
   // NOTE: Slot setup is deferred until after NTP sync in mqttTaskLoop().
   // JWT-auth slots need valid timestamps for token creation, and connecting
@@ -1751,6 +1876,7 @@ void MQTTBridge::mqttTaskLoop() {
         continue;
       }
       destroySlotClients();
+      if (_manage_wifi) noteObserverWifiLink(false);
       mesh::wifi::coordinator().setStationLease(
           mesh::wifi::StationOwner::MqttBridge, false);
       _stop_acked.store(true, std::memory_order_release);  // teardown precedes Core 1 release
@@ -1985,6 +2111,9 @@ bool MQTTBridge::ensureSlotClient(int index) {
 
   slot.client->onConnect([this, index](bool sessionPresent) {
     MQTT_DEBUG_PRINTLN("MQTT%d connected", index + 1);
+#ifdef ESP_PLATFORM
+    if (_manage_wifi) noteObserverWifiProof();
+#endif
     _slot_attempt_pending[index] = false;
     _slots[index].connected = true;
     _slot_health_reset_pending[index].store(true, std::memory_order_release);
@@ -2038,6 +2167,12 @@ bool MQTTBridge::ensureSlotClient(int index) {
     updateCachedConnectionStatus();
   });
   slot.client->onError([this, index](esp_mqtt_error_codes error) {
+#ifdef ESP_PLATFORM
+    if (_manage_wifi && error.error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT &&
+        error.esp_tls_last_esp_err == MQTTErrorLabels::kTlsCannotResolveHostname) {
+      noteObserverBrokerDnsFailure();
+    }
+#endif
     // The adapter is already disconnected at MQTT_EVENT_ERROR. Do not stop
     // its SDK task from inside that task's callback, or release the global
     // handshake reservation before the owner proves the SDK has stopped.
@@ -3403,6 +3538,30 @@ bool MQTTBridge::handleWiFiConnection(unsigned long now) {
     MQTT_DEBUG_PRINTLN(
         "Rejected WiFi association outside the primary ESP-NOW channel");
   }
+  if (_wifi_stall_disconnect_pending) {
+    if (current_wifi_status == WL_CONNECTED) {
+      if (now - _last_wifi_reconnect_attempt < 5000) return false;
+      _wifi_stall_disconnect_pending = false;
+    } else if (_last_wifi_status != WL_CONNECTED) {
+      // Process the down edge and retire broker sockets before reassociating.
+      _wifi_stall_disconnect_pending = false;
+      beginWiFiStation();
+      return false;
+    }
+  } else if (_manage_wifi && _wifi_configured && !_cached_has_connected_slots &&
+             current_wifi_status == WL_CONNECTED && _last_wifi_status == WL_CONNECTED) {
+    // A broker lookup failure can start the probe even between daily NTP refreshes.
+    probeObserverDns(now, false);
+    if (now - _last_wifi_reconnect_attempt >= 10000 && observerWifiRecoveryDue(now)) {
+      _last_wifi_reconnect_attempt = now;
+      if (activeNetworkLink().disconnectWifiForRecovery()) {
+        noteObserverWifiRecovery(now);
+        _wifi_stall_disconnect_pending = true;
+        MQTT_DEBUG_PRINTLN("Recovering WiFi after persistent DNS failures");
+        return false;
+      }
+    }
+  }
 #endif
   bool transitioned_to_connected = false;
 
@@ -3416,7 +3575,11 @@ bool MQTTBridge::handleWiFiConnection(unsigned long now) {
         (uint32_t)now, current_wifi_status == WL_CONNECTED, wifiOutage(),
         false));
   }
-  if (now - _last_wifi_check <= 10000) {
+  if (
+#ifdef ESP_PLATFORM
+      !_wifi_stall_disconnect_pending &&
+#endif
+      now - _last_wifi_check <= 10000) {
     if (current_wifi_status == WL_CONNECTED) {
       AlertFaultPolicy::OutageSnapshot snapshot = wifiOutage();
       if (snapshot.down) {
@@ -4597,6 +4760,9 @@ void MQTTBridge::pollNtpRefresh(uint32_t now) {
     if (MQTTConnectionPolicy::checkedRtcEpoch(
             static_cast<int64_t>(raw_system_time),
             MQTT_NTP_MIN_VALID_EPOCH, system_time)) {
+#ifdef ESP_PLATFORM
+      if (_manage_wifi) noteObserverWifiProof();
+#endif
       if (_rtc) _rtc->setCurrentTime(system_time);
       if (system_time < _ntp_refresh_previous_epoch) {
         _backward_clock_reset_epoch.store(
@@ -4626,6 +4792,11 @@ void MQTTBridge::pollNtpRefresh(uint32_t now) {
   if (elapsed >= MQTT_NTP_REFRESH_TIMEOUT_MS) {
     cancelNtpRefresh();
     _ntp_refresh_retry_at = mqttNtpFailureRetryAt(now);
+#ifdef ESP_PLATFORM
+    if (_manage_wifi && !_cached_has_connected_slots && mqttStationWiFiMutationAllowed()) {
+      probeObserverDns(now, true);
+    }
+#endif
     MQTT_DEBUG_PRINTLN("NTP refresh timed out; retry scheduled");
   }
 }
@@ -4787,6 +4958,9 @@ bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only) {
     bool was_ntp_synced = _ntp_synced.load(std::memory_order_acquire);
     _ntp_synced.store(true, std::memory_order_release);
     const bool fresh_ntp = ntp_server_used != nullptr;
+#ifdef ESP_PLATFORM
+    if (_manage_wifi && fresh_ntp) noteObserverWifiProof();
+#endif
     if (fresh_ntp) {
       _fresh_ntp_this_boot.store(true, std::memory_order_release);
     }

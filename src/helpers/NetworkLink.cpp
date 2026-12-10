@@ -241,6 +241,8 @@ class WiFiNetworkLink final : public NetworkLinkBase {
   char _password[65] = {};
   unsigned long _last_reconnect_attempt = 0;
   uint8_t _reconnect_backoff_attempt = 0;
+  std::mutex _switch_mutex;
+  unsigned _switch_locks = 0;
   // The CLI (loop task), maintain() (MQTT task) and the WiFi event task all
   // apply; the lock keeps a delayed apply from restoring an older value.
   std::mutex _tx_power_mutex;
@@ -302,6 +304,20 @@ class WiFiNetworkLink final : public NetworkLinkBase {
  public:
   const char* mediumName() const override { return "wifi"; }
   NetworkMedium medium() const override { return NetworkMedium::WiFi; }
+
+  void lockSwitching() override {
+    std::lock_guard<std::mutex> lock(_switch_mutex);
+    ++_switch_locks;
+  }
+  void unlockSwitching() override {
+    std::lock_guard<std::mutex> lock(_switch_mutex);
+    if (_switch_locks != 0) --_switch_locks;
+  }
+  bool disconnectWifiForRecovery() override {
+    std::lock_guard<std::mutex> lock(_switch_mutex);
+    return _switch_locks == 0 && mesh::wifi::stationMutationAllowed() &&
+           isConnected() && WiFi.disconnect();
+  }
 
   int8_t setWifiTxPower(uint8_t stored) override {
     std::lock_guard<std::mutex> lock(_tx_power_mutex);
@@ -1032,6 +1048,14 @@ class AutomaticNetworkLink final : public NetworkLink {
     while (value != 0 && !_switch_locks.compare_exchange_weak(
                value, static_cast<uint8_t>(value - 1),
                std::memory_order_relaxed, std::memory_order_relaxed)) {}
+  }
+
+  bool disconnectWifiForRecovery() override {
+    if (!beginUnlockedMutation()) return false;
+    const bool disconnected = medium() == NetworkMedium::WiFi &&
+                              _wifi.disconnectWifiForRecovery();
+    endUnlockedMutation();
+    return disconnected;
   }
 
   bool isConnected() const override {

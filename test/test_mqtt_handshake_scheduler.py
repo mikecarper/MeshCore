@@ -30,6 +30,7 @@ PREAMBLE = r'''
 #include "helpers/MQTTPublishAdmission.h"
 #include "helpers/MQTTConnectionHealth.h"
 #include "helpers/MQTTConnectionPolicy.h"
+#include "helpers/bridges/MQTTErrorLabels.h"
 #include "helpers/MQTTTransportHealth.h"
 #include "helpers/MQTTStatusPublishPolicy.h"
 #include "helpers/WiFiPowerSave.h"
@@ -54,6 +55,7 @@ int esp_wifi_set_ps(wifi_ps_type_t) { return ESP_OK; }
 int esp_wifi_set_max_tx_power(int8_t) { return ESP_OK; }
 constexpr int MQTT_AUTH_JWT = 1;
 constexpr int MQTT_ERROR_TYPE_CONNECTION_REFUSED = 5;
+constexpr int MQTT_ERROR_TYPE_TCP_TRANSPORT = 1;
 struct esp_mqtt_error_codes {
   int esp_tls_last_esp_err = 0, esp_tls_stack_err = 0;
   int esp_transport_sock_errno = 0, error_type = 0, connect_return_code = 0;
@@ -71,6 +73,27 @@ struct {
   int status() const { return state; }
   void disconnect() { state = WL_DISCONNECTED; }
 } WiFi;
+static bool observer_recovery_due = false;
+static bool observer_route_locked = false;
+static unsigned observer_recoveries = 0;
+static unsigned observer_dns_failures = 0;
+static unsigned observer_dns_probes = 0;
+void noteObserverWifiProof() {}
+void noteObserverBrokerDnsFailure() { ++observer_dns_failures; }
+void probeObserverDns(uint32_t, bool) { ++observer_dns_probes; }
+bool observerWifiRecoveryDue(uint32_t) { return observer_recovery_due; }
+void noteObserverWifiRecovery(uint32_t) { ++observer_recoveries; }
+struct RecoveryNetworkLink {
+  bool disconnectWifiForRecovery() {
+    if (observer_route_locked) return false;
+    WiFi.disconnect();
+    return true;
+  }
+};
+RecoveryNetworkLink& activeNetworkLink() {
+  static RecoveryNetworkLink link;
+  return link;
+}
 namespace mesh { namespace wifi {
 @STATION_POWER@
 } }
@@ -213,6 +236,8 @@ struct MQTTBridge {
   bool _slots_setup_done = true;
   bool _wifi_status_initialized = true, _manage_wifi = false;
   bool _wifi_credentials_changed = false;
+  bool _wifi_stall_disconnect_pending = false;
+  bool _wifi_configured = true, _cached_has_connected_slots = false;
   wl_status_t _last_wifi_status = WL_CONNECTED;
   unsigned long _last_wifi_check = 0, _last_wifi_reconnect_attempt = 0;
   uint8_t _wifi_reconnect_backoff_attempt = 0, _wifi_power_save = 1;
@@ -228,7 +253,8 @@ struct MQTTBridge {
   int _max_active_slots = 5, mints = 0;
   AlertFaultPolicy::OutageSnapshot wifiOutage() const { return _wifi_outage; }
   void setWifiOutage(AlertFaultPolicy::OutageSnapshot snapshot) { _wifi_outage = snapshot; }
-  void beginWiFiStation() {}
+  unsigned wifi_restarts = 0;
+  void beginWiFiStation() { ++wifi_restarts; }
   const char* _jwt_username = "jwt";
   static const unsigned long SLOT_SETUP_RETRY_INTERVAL = 60000;
   static const unsigned long SLOT_LOG_INTERVAL = 60000;
@@ -966,6 +992,44 @@ int main() {
     delete client;
     slot.client = nullptr;
   }
+}
+''')
+
+    def test_observer_stall_waits_for_route_and_retires_brokers_before_reconnect(self):
+        self.compile_run(r'''
+int main() {
+  MQTTBridge bridge;
+  bridge.only(0);
+  clock_ms = 70000;
+  assert(bridge.ensureSlotClient(0));
+  auto* client = bridge._slots[0].client;
+  client->started = true;
+
+  esp_mqtt_error_codes dns_error;
+  dns_error.error_type = MQTT_ERROR_TYPE_TCP_TRANSPORT;
+  dns_error.esp_tls_last_esp_err = MQTTErrorLabels::kTlsCannotResolveHostname;
+  client->error_callback(dns_error);
+  assert(observer_dns_failures == 0);  // Companion does not own the station.
+  bridge._manage_wifi = true;
+  client->error_callback(dns_error);
+  assert(observer_dns_failures == 1);
+
+  observer_recovery_due = true;
+  observer_route_locked = true;
+  bridge.handleWiFiConnection(clock_ms);
+  assert(observer_dns_probes == 1 && WiFi.state == WL_CONNECTED);
+  assert(observer_recoveries == 0 && bridge.wifi_restarts == 0);
+
+  observer_route_locked = false;
+  clock_ms += 10000;
+  bridge.handleWiFiConnection(clock_ms);
+  assert(WiFi.state == WL_DISCONNECTED && observer_recoveries == 1);
+  assert(bridge.wifi_restarts == 0 && client->isStarted());
+  bridge.handleWiFiConnection(++clock_ms);
+  assert(!client->isStarted() && bridge.wifi_restarts == 0);
+  bridge.handleWiFiConnection(++clock_ms);
+  assert(bridge.wifi_restarts == 1 && !bridge._wifi_stall_disconnect_pending);
+  delete client;
 }
 ''')
 

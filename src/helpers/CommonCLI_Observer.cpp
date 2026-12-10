@@ -1277,6 +1277,13 @@ bool CommonCLI::handleObserverGetCmd(uint32_t sender_timestamp, const char* conf
     (defined(WIFI_OTA_SEEDER) || defined(WIFI_SSID) || defined(ENABLE_WIFI_INTERFACE))
     mesh::ota::WiFiOtaSeeder::appendStatus(reply, 160);
 #endif
+#if defined(ESP_PLATFORM) && defined(WITH_MQTT_BRIDGE)
+    const uint32_t recoveries = MQTTBridge::getWifiStallRecoveries();
+    if (recoveries != 0) {
+      const size_t len = strlen(reply);
+      snprintf(reply + len, 160 - len, ", stall recoveries: %lu", (unsigned long)recoveries);
+    }
+#endif
   } else if (memcmp(config, "wifi.powersave", 14) == 0) {
     uint8_t ps = _mqtt_prefs.wifi_power_save;
 #ifdef ESP_PLATFORM

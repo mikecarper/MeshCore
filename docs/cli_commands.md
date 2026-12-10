@@ -522,6 +522,12 @@ as `none`, `min`, or `max`. Fresh Cascade-profile builds default to `min`;
 target-default builds use `none`. A saved setting takes precedence after an
 upgrade.
 
+On ESP32 MQTT Observer repeaters and room servers, WiFi can reconnect after at
+least three DNS failures spanning ten minutes while it still has an IP address.
+A failed NTP hostname lookup must be among the failures. Active broker sessions
+and pinned OTA routes hold off recovery. When a stall recovery has run,
+`get wifi.status` includes the count since boot.
+
 On ESP32, `get wifi.diag` reports the current connection attempt, application
 attempt count, time since the last attempt, and the driver's last disconnect
 reason with its age. It distinguishes joining the access point from waiting
