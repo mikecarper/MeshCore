@@ -16,6 +16,9 @@ class DateTime {
   }
 
 public:
+  // The guard range tests do not depend on the firmware build timestamp.
+  DateTime(const char*, const char*) : DateTime(2026, 1, 1, 0, 0, 0) {}
+
   DateTime(uint16_t year, uint8_t month, uint8_t day, uint8_t hour,
            uint8_t minute, uint8_t second)
       : _year(year), _month(month), _day(day), _hour(hour),

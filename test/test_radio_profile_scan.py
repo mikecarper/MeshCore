@@ -313,6 +313,13 @@ int main() {
     }
   }
   {
+    // A runtime retune must resume RX before any later transmit or receive poll.
+    RadioLibWrapper w;
+    w._rx_ps_enabled=w._rx_ps_armed=false;
+    assert(w.trySetParams(910.25f, 125, 8, 5)==Result::APPLIED);
+    assert(w.isInRecvMode() && w._cur_freq==910.25f);
+  }
+  {
     // A primary command must not publish a new profile if restarting RX
     // fails. Restore the active tuple (which may be radio2) and RXPS policy.
     for (unsigned initial=0; initial<4; ++initial) {

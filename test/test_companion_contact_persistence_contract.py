@@ -249,6 +249,14 @@ class CompanionContactPersistenceContractTests(unittest.TestCase):
         self.assertNotIn("clearTransientContact", add_section[:schedule])
         self.assertNotIn("previous_transient", section)
 
+    def test_adverts_with_reserved_type_are_ignored_before_contact_changes(self):
+        advert = function_body(self.base, "void BaseChatMesh::onAdvertRecv(")
+        guard = advert.index("if (parser.getType() == ADV_TYPE_NONE)")
+        self.assertIn("return;", function_body(advert, "if (parser.getType() == ADV_TYPE_NONE)"))
+        self.assertLess(guard, advert.index("lookupContactByPubKey"))
+        self.assertLess(guard, advert.index("putBlobByKey"))
+        self.assertLess(guard, advert.index("from->type = parser.getType()"))
+
     def test_transient_prefix_is_never_compacted(self):
         transient_lookup = function_body(
             self.base,

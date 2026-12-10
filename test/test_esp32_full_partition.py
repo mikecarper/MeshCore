@@ -160,6 +160,23 @@ class Esp32FullPartitionTest(unittest.TestCase):
         )
         self.assertEqual(board.values["build.partitions"], "default_8MB.csv")
 
+    def test_unit_c6l_retains_full_role_layouts_on_16mb_flash(self):
+        for companion, target in (
+            (False, "variants/dual_ota_full_4MB.csv"),
+            (True, "huge_app.csv"),
+        ):
+            with self.subTest(companion=companion):
+                board, _output = apply_policy(
+                    {
+                        "upload.flash_size": "16MB",
+                        "build.mcu": "esp32c6",
+                        "build.partitions": "min_spiffs.csv",
+                        "build.full_partitions": target,
+                    },
+                    companion=companion,
+                )
+                self.assertEqual(board.values["build.partitions"], target)
+
     def test_capacity_only_custom_table_does_not_bypass_full_policy(self):
         board, _output = apply_policy(
             {

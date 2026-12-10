@@ -4,7 +4,7 @@
 //
 // A location provider asks the guard before it stores a fix as its last fix and before it
 // writes GPS time to the clock:
-//  - acceptFix(): plausibility checks (satellites, HDOP, optional build-time region, distance
+//  - acceptFix(): plausibility checks (coordinate bounds, satellites, HDOP, optional region, distance
 //    from a reference position, jump speed) and N consecutive consistent fixes;
 //  - acceptTime(): GPS time only while a trusted fix is current, not before this firmware
 //    was built, and once the clock is valid only small corrections (clock drift after the
@@ -161,7 +161,10 @@ public:
 
     const char* why = NULL;
     double dist = 0;
-    if (sats < GPS_GUARD_MIN_SATS) {
+    if (lat_e6 < -90000000L || lat_e6 > 90000000L ||
+        lon_e6 < -180000000L || lon_e6 > 180000000L) {
+      why = "coord";
+    } else if (sats < GPS_GUARD_MIN_SATS) {
       why = "sats";
     } else if (hdop10 == 255 || hdop10 > GPS_GUARD_MAX_HDOP10) {
       why = "hdop";

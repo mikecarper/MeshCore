@@ -3,6 +3,7 @@
 #include <MeshCore.h>
 #include <Arduino.h>
 #include <helpers/NRF52Board.h>
+#include <helpers/RefCountedDigitalPin.h>
 #include <Adafruit_NeoPixel.h>
 
 // built-ins
@@ -17,6 +18,8 @@
 class TechoCardBoard : public NRF52BoardDCDC {
   bool _torchStatus = false;
 public:
+  RefCountedDigitalPin gps_rf_power{PIN_GPS_RF_EN};
+
   TechoCardBoard() : NRF52Board("TECHO_OTA") {}
   void begin();
   bool supportsBatteryCalibration() const override { return true; }

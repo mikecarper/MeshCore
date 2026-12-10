@@ -1,5 +1,7 @@
 #include "gps_test_support.h"
 
+#include <helpers/sensors/GpsGuard.h>
+
 namespace {
 
 // RMC with the given latitude/longitude fields and status, valid checksum.
@@ -88,4 +90,28 @@ TEST(MicroNMEAProviderRange, GgaPositionIsCheckedToo) {
   EXPECT_TRUE(parseWithProvider(good).valid);
   ASSERT_TRUE(libraryCallsItAFix(bad));
   EXPECT_FALSE(parseWithProvider(bad).valid);
+}
+
+TEST(GpsGuardRange, RejectsCoordinatesPastEachBoundary) {
+  const struct { long lat, lon; } cases[] = {
+      {90000001L, 0}, {-90000001L, 0}, {0, 180000001L}, {0, -180000001L},
+  };
+  for (const auto& fix : cases) {
+    GpsGuard guard;
+    for (uint32_t second = 1; second <= GPS_GUARD_STABLE_FIXES; ++second) {
+      EXPECT_FALSE(guard.acceptFix(fix.lat, fix.lon, 8, 10, second));
+    }
+    EXPECT_FALSE(guard.hasTrustedFix());
+  }
+}
+
+TEST(GpsGuardRange, TrustsStableCoordinatesOnTheBoundaries) {
+  for (const long direction : {-1L, 1L}) {
+    GpsGuard guard;
+    for (uint32_t second = 1; second <= GPS_GUARD_STABLE_FIXES; ++second) {
+      EXPECT_EQ(second == GPS_GUARD_STABLE_FIXES,
+                guard.acceptFix(direction * 90000000L, direction * 180000000L, 8, 10, second));
+    }
+    EXPECT_TRUE(guard.hasTrustedFix());
+  }
 }

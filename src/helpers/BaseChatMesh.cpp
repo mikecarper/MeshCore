@@ -369,6 +369,11 @@ void BaseChatMesh::onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, 
     MESH_DEBUG_PRINTLN("onAdvertRecv: invalid app_data, or name is missing: len=%d", app_data_len);
     return;
   }
+  if (parser.getType() == ADV_TYPE_NONE) {
+    // This type is reserved for local temporary contacts.
+    MESH_DEBUG_PRINTLN("onAdvertRecv: ignoring advert with type NONE");
+    return;
+  }
   if (!canMutateContacts()) {
     MESH_DEBUG_PRINTLN(
         "onAdvertRecv: contact store incomplete; ignoring contact mutation");

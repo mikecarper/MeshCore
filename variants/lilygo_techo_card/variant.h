@@ -122,7 +122,7 @@
 #define PIN_GPS_TX              (19) // GPS_UART_TX in lilygo pin defs
 #define PIN_GPS_EN              (25) // GPS_WAKE_UP in lilygo pin defs
 #define PIN_GPS_RESET           (47) // GPS_EN      in lilygo pin defs
-#define PIN_GPS_STANDBY         (29) // GPS_RF_EN   in lilygo pin defs
+#define PIN_GPS_RF_EN           (29) // GPS antenna amplifier enable
 #define PIN_GPS_PPS             (23) // GPS_1PPS    in lilygo pin defs
 
 // buzzer - enabled in platformio.ini so it can be easily turned off if not wanted.

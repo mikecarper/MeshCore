@@ -126,8 +126,14 @@ def install(build_env, process_environment=None):
         companion=settings.get("MESHCORE_COMPANION_RADIO_FULL") == "1",
     ):
         return False
+    flash_bytes = flash_size_bytes(board.get("upload.flash_size", "4MB"))
+    full_partitions = (settings.get("MESHCORE_ESP32_FULL_PARTITION_TABLE", "").strip()
+                       or board.get("build.full_partitions", ""))
+    if full_partitions == "variants/dual_ota_full_4MB.csv":
+        # The Unit C6L retains its deployed 4 MiB layout on its 16 MiB chip.
+        flash_bytes = 4 * 1024 * 1024
     definitions = compact_definitions(
-        flash_size_bytes(board.get("upload.flash_size", "4MB")),
+        flash_bytes,
         build_env.get("BUILD_FLAGS", ()), build_env.get("CPPDEFINES", ()),
     )
     if definitions:

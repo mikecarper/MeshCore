@@ -12,9 +12,12 @@ PRESERVED_FULL_PARTITION_TABLES = {
     "variants/sensecap_indicator-espnow/dual_ota_6400k_preserve_spiffs.csv",
 }
 
-# Explicitly selected by the smaller NimBLE capacity trials. The normal
-# 4 MiB Full Companion still needs huge_app.csv for its larger application.
-OPT_IN_FULL_PARTITION_TABLES = {"variants/dual_ota_1536k.csv"}
+# Explicit 4 MiB layouts require a chip of at least that size.
+OPT_IN_FULL_PARTITION_TABLES = {
+    "variants/dual_ota_1536k.csv",
+    "variants/dual_ota_full_4MB.csv",
+    "huge_app.csv",
+}
 
 
 def parse_flash_size(value):
@@ -49,7 +52,7 @@ if os.environ.get("MESHCORE_ESP32_FULL_BUILD") == "1":
     )
     if requested_partitions in OPT_IN_FULL_PARTITION_TABLES:
         if flash_size < 4 * 1024 * 1024:
-            raise ValueError("Full dual-OTA trial requires at least 4 MiB flash")
+            raise ValueError("Requested Full partition table requires at least 4 MiB flash")
         required_partitions = requested_partitions
     if requested_partitions and not required_partitions:
         raise ValueError(
