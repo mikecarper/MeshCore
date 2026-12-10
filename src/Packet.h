@@ -59,6 +59,10 @@ public:
   Packet();
 
   uint8_t header;
+#if MESH_ENABLE_BATTERY_FORWARDING
+  // Occupies the alignment byte before payload_len; never serialized.
+  uint8_t relay_received_hops = UINT8_MAX;
+#endif
   uint16_t payload_len, path_len;
   uint16_t transport_codes[2];
   uint8_t path[MAX_PATH_SIZE];
@@ -86,9 +90,6 @@ public:
   uint8_t tx_radio = RADIO_TX_AUTO;  // local policy, never sent over the air
   bool radio_reply = false;  // authenticated admin CLI reply; never serialized
   bool radio_reply_force = false;  // captured reply-only RX-mode override
-#if MESH_ENABLE_BATTERY_FORWARDING
-  uint8_t relay_received_hops = UINT8_MAX;  // Original flood path count, never serialized.
-#endif
 #if defined(WITH_UDP_BRIDGE)
   // Volatile origin marker, copied with radio retries but never serialized.
   bool udp_bridge_ingress = false;
