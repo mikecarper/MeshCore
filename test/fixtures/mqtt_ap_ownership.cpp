@@ -41,6 +41,7 @@ int esp_wifi_set_ps(int mode){++power_writes;applied_ps=mode;return ESP_OK;}
 int esp_wifi_set_max_tx_power(int8_t power){++tx_power_writes;applied_tx=power;return ESP_OK;}
 using WiFiEvent_t=int;
 constexpr int ARDUINO_EVENT_WIFI_STA_GOT_IP=1,ARDUINO_EVENT_WIFI_STA_DISCONNECTED=2;
+constexpr int ARDUINO_EVENT_WIFI_STA_LOST_IP=3;
 struct WiFiEventInfo_t{
  struct{struct{struct{uint32_t addr=1;}ip;}ip_info;}got_ip;
  struct{uint8_t reason=1;}wifi_sta_disconnected;
@@ -65,6 +66,18 @@ struct WiFiClass{
  void disconnect(){++station_disconnects;state=WL_DISCONNECTED;}
  bool setSleep(int mode){++cache_writes;cached_ps=mode;return true;}
 }WiFi;
+// These scenarios exercise normal association and AP ownership without a DNS stall.
+void noteObserverWifiLink(bool) {}
+void probeObserverDns(uint32_t, bool) {}
+bool observerWifiRecoveryDue(uint32_t) { return false; }
+void noteObserverWifiRecovery(uint32_t) { assert(false); }
+struct RecoveryNetworkLink {
+ bool disconnectWifiForRecovery() { assert(false); return false; }
+};
+RecoveryNetworkLink& activeNetworkLink() {
+ static RecoveryNetworkLink link;
+ return link;
+}
 namespace mesh{namespace wifi{
  @STATION_POWER@
  @STATION_GUARD@
@@ -82,6 +95,7 @@ unsigned long s_wifi_connected_at=0;
 struct MQTTBridge{
  bool _wifi_event_registered=false,_manage_wifi=true,_ntp_sync_pending=false;
  bool _wifi_credentials_changed=false;
+ bool _wifi_stall_disconnect_pending=false,_wifi_configured=true,_cached_has_connected_slots=false;
  int _wifi_reconnect_backoff_attempt=0;
  std::atomic<bool>_ntp_synced{true},_stop_requested{false},_stop_acked{false};
  struct{void noteGotIp(){}}_ntp_reconnect_latch;

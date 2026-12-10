@@ -133,6 +133,10 @@ struct Rtc {
 struct Prefs {};
 const char* effectiveNtpPrimary(const Prefs*) { return "custom"; }
 #ifdef ESP_PLATFORM
+void noteObserverWifiProof() {}
+bool mqttStationWiFiMutationAllowed() { return true; }
+void probeObserverDns(uint32_t, bool ntp_timed_out) { assert(ntp_timed_out); }
+
 static void fillNtpServerList(const Prefs*, const char* servers[], int& count) {
   static const char* names[] = {"custom", "pool", "google", "cloudflare", "aws", "nist"};
   count = 6;
@@ -166,6 +170,7 @@ struct MQTTBridge {
   std::atomic<bool> _ntp_synced{false}, _fresh_ntp_this_boot{false};
   std::atomic<uint32_t> _backward_clock_reset_epoch{0};
   bool _manage_wifi = true, _wifi_status_initialized = true;
+  bool _cached_has_connected_slots = false;
   bool _ntp_force_requested = false, _ntp_diag_requested = false;
   bool _ntp_estimate_requested = false, _ntp_sync_pending = true;
   bool _ntp_estimate_done = false, _ntp_estimate_ok = false;

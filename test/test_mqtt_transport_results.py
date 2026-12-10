@@ -215,12 +215,14 @@ TickType_t xTaskGetTickCount() {
 uint32_t millis() { return first_millis + static_cast<uint32_t>(elapsed_ms); }
 void vTaskDelay(TickType_t ticks);
 struct { int status() { return WL_CONNECTED; } } WiFi;
+void noteObserverWifiLink(bool has_ip) { assert(!has_ip); }
 bool mqttNtpRefreshDue(unsigned long, unsigned long, unsigned long) { return false; }
 struct MQTTPrefs {
   char mqtt_slot_preset[RUNTIME_MQTT_SLOTS][16] = {};
   bool mqtt_status_enabled = true;
 };
 struct MQTTBridge {
+  bool _manage_wifi = true;
   struct Slot {
     struct Client {
       bool isStarted() const { return false; }

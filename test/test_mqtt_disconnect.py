@@ -59,6 +59,7 @@ static PsychicMqttClient* active_client = nullptr;
 static std::function<void()> on_delay;
 unsigned long millis() { return now_ms; }
 const char* esp_err_to_name(int) { return "mock"; }
+void noteObserverWifiLink(bool has_ip) { assert(!has_ip); }
 
 static void deliverDisconnect() {
   if (!active_client || elapsed_ms < callback_after_ms) return;
