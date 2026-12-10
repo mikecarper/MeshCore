@@ -93,10 +93,22 @@ inline IRAM_ATTR bool rxDone() {
   else return gpio_get_level(static_cast<gpio_num_t>(RxDonePin)) != 0;
 }
 
+inline IRAM_ATTR bool foregroundButtonPressed() {
+#if defined(PIN_USER_BTN) && PIN_USER_BTN >= 0 && defined(DISPLAY_CLASS)
+#if defined(USER_BTN_PRESSED)
+  return gpio_get_level(static_cast<gpio_num_t>(PIN_USER_BTN)) == USER_BTN_PRESSED;
+#else
+  return gpio_get_level(static_cast<gpio_num_t>(PIN_USER_BTN)) == LOW;
+#endif
+#else
+  return false;
+#endif
+}
+
 inline void waitForRxDone(uint32_t maxCycles) {
   const uint32_t start = cpuCycles();
   do {
-    if (rxDone()) return;
+    if (rxDone() || foregroundButtonPressed()) return;
     if (releaseCore0.load(std::memory_order_relaxed)) return;
   } while (cpuCycles() - start < maxCycles);
 }
@@ -198,7 +210,8 @@ inline bool shouldProbe(uint32_t intervalMs = PollIntervalMs) {
 inline void noPacket() { deferredPacket = false; }
 
 inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
-  if (deferredPacket || (!SingleCore && !core0Worker) || rxDone()) return false;
+  if (deferredPacket || (!SingleCore && !core0Worker) || rxDone()
+      || foregroundButtonPressed()) return false;
   const uint32_t start = micros();
 #if defined(HELTEC_LORA_V4)
   if (sleepEnabled && sleepUntil && sleepUntil(start + maxHoldUs)) {
@@ -221,7 +234,7 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
 #endif
   // A board veto leaves the original quiet hold available. Charge any
   // attempted sleep setup against the same deadline.
-  if (rxDone()) return false;
+  if (rxDone() || foregroundButtonPressed()) return false;
   const uint32_t elapsedUs = micros() - start;
   if (elapsedUs >= maxHoldUs) {
     deferredPacket = true;
@@ -241,6 +254,12 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
   releaseCore0.store(true, std::memory_order_release);
   vTaskPrioritySet(nullptr, previousPriority);
   ++holds;
+  if (foregroundButtonPressed()) {
+    // The input poller must observe this press before another long receive
+    // hold can occupy the foreground task.
+    deferredPacket = true;
+    return false;
+  }
   if (!rxDone()) {
     ++timeouts;
     deferredPacket = true;

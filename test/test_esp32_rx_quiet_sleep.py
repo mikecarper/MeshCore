@@ -26,6 +26,9 @@ class RxQuietSleepTests(unittest.TestCase):
 #define MESH_RADIO_SWITCH_TUNING 1
 #define MESH_WARM_RX_REFRESH 1
 #define P_LORA_DIO_1 14
+#define PIN_USER_BTN 0
+#define USER_BTN_PRESSED 0
+#define DISPLAY_CLASS TestDisplay
 #define GPIO_NUM_MAX 49
 #define GPIO_IN_REG 0
 #define REG_READ(reg) (dio ? (1U << P_LORA_DIO_1) : 0U)
@@ -35,14 +38,15 @@ using BaseType_t = int;
 using TaskHandle_t = void*;
 using gpio_num_t = int;
 constexpr unsigned configMAX_PRIORITIES = 25, pdTRUE = 1, pdPASS = 1, portMAX_DELAY = UINT32_MAX;
-static bool dio = false, save_ok = true;
+static bool dio = false, button = false, spin_button_test = false, save_ok = true;
+static uint32_t button_at = UINT32_MAX;
 static std::optional<bool> saved_sleep;
 static uint32_t now = 0, deadline = 0;
 static unsigned sleep_calls = 0, peer_notifies = 0;
 static uint32_t micros() { return now; }
 static uint32_t millis() { return now / 1000; }
 static uint32_t getCpuFrequencyMhz() { return 80; }
-static int gpio_get_level(gpio_num_t) { return dio; }
+static int gpio_get_level(gpio_num_t pin) { return pin == PIN_USER_BTN ? !button : dio; }
 static void ulTaskNotifyTake(unsigned, unsigned) {}
 static int xPortGetCoreID() { return 1; }
 static int xTaskCreatePinnedToCore(void (*)(void*), const char*, unsigned, void*, unsigned,
@@ -54,7 +58,12 @@ static void xTaskNotifyGive(TaskHandle_t) { ++peer_notifies; }
 static unsigned uxTaskPriorityGet(TaskHandle_t) { return 1; }
 static void vTaskPrioritySet(TaskHandle_t, unsigned) {}
 static struct {
-  uint32_t getCycleCount() { now += 50; dio = true; return now * 80; }
+  uint32_t getCycleCount() {
+    now += 50;
+    if (spin_button_test) button = now >= button_at;
+    else dio = true;
+    return now * 80;
+  }
 } ESP;
 struct Preferences {
   bool begin(const char* name, bool) { return std::string_view(name) == "v4rxquiet"; }
@@ -97,6 +106,7 @@ static bool sleepUntil(uint32_t until) {
 }
 static bool servicePacket(Wake cause, bool dual = false) {
   dio = false;
+  button = false;
   now += 60000;
   wake = cause;
   using namespace mesh::rxquiet;
@@ -140,8 +150,22 @@ int main() {
   radio.preamble = true;
   assert(!servicePacket(Wake::Pending) && dio && peer_notifies == 1);
   assert(servicePacket(Wake::Veto) && dio && peer_notifies == 2 && sleepHolds == 3);
+  // A button pressed during the high-priority receive hold must reach UI
+  // polling immediately instead of being lost in a 700 ms busy wait.
+  radio.preamble = false;
+  assert(!servicePacket(Wake::Packet));
+  radio.preamble = true;
+  spin_button_test = true;
+  button_at = now + 5000;
+  assert(!servicePacket(Wake::Veto) && button && !dio);
+  assert(lastHoldUs < 10000 && deferredPacket);
+  spin_button_test = false;
+  button = false;
+  radio.preamble = false;
+  assert(!servicePacket(Wake::Packet));
+  radio.preamble = true;
   radio.rxps = true;
-  assert(!servicePacket(Wake::Packet) && !radio.spi_quiet && sleep_calls == 5);
+  assert(!servicePacket(Wake::Packet) && !radio.spi_quiet && sleep_calls == 6);
   assert(handleCommand("get radio.rxquiet", reply, sizeof(reply)));
   assert(strstr(reply, "enabled=1 ready=1 armed=0 block=rxps"));
   assert(!service(radio, runtimeBlock(true, false, false, false), sleepUntil));
@@ -149,7 +173,7 @@ int main() {
   assert(strstr(reply, "armed=0 block=2.4ghz"));
   assert(handleCommand("set radio.rxquiet.sleep off", reply, sizeof(reply)) && saved_sleep == false);
   radio.rxps = false;
-  assert(servicePacket(Wake::Packet, true) && sleep_calls == 5 && peer_notifies == 3);
+  assert(servicePacket(Wake::Packet, true) && sleep_calls == 6 && peer_notifies == 4);
   assert(handleCommand("get radio.rxquiet", reply, sizeof(reply)));
   assert(strstr(reply, "armed=1 block=none"));
   assert(strstr(reply, "sleep_holds=3"));
