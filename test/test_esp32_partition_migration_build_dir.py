@@ -102,10 +102,10 @@ print(json.dumps([["platformio", [["build_dir", str(directory.resolve())]]]]))
         self.addCleanup(os.environ.__setitem__, "PATH", previous_path)
         os.environ["PATH"] = str(metadata_bin) + os.pathsep + previous_path
 
-    def qualified_full(self, board):
+    def qualified_full(self, board, *, version=VERSION, output=None):
         spec = package.BOARDS[board]
         target = spec["target"]
-        ident = FwIdent(pack_version(VERSION.split("-", 1)[0]),
+        ident = FwIdent(pack_version(version.split("-", 1)[0]),
                         target_id_for_env(target), hardware_id_for_env(target))
         header = bytearray(24)
         header[:3] = b"\xe9\x01\x02"
@@ -123,7 +123,7 @@ print(json.dumps([["platformio", [["build_dir", str(directory.resolve())]]]]))
         merged = bytearray(b"\xff" * 0x10000)
         merged[0x8000:0x9000] = table
         merged.extend(image)
-        stem = f"{target}-full-ota-{VERSION}-{SOURCE}"
+        stem = f"{target}-full-ota-{version}-{SOURCE}"
         manifest = dict(
             schema_version=2, target=target, artifact_target=target,
             platformio_env=target, build_profile="full", platform="ESP32_PLATFORM",
@@ -134,14 +134,15 @@ print(json.dumps([["platformio", [["build_dir", str(directory.resolve())]]]]))
             ota_update_evidence="firmware fits both OTA application slots; otadata present")
         files = {stem + ".bin": image, stem + "-merged.bin": merged,
                  stem + ".capabilities.json": json.dumps(manifest).encode("ascii")}
+        output = self.artifacts if output is None else output
         for name, data in files.items():
-            (self.artifacts / name).write_bytes(data)
+            (output / name).write_bytes(data)
         proof = dict(schema_version=1, passed=True, available_internal_bytes=80000,
                      required_heap_bytes=50000, largest_internal_region_bytes=80000,
                      required_contiguous_bytes=5120, elf_sha256="a" * 64,
                      files={name: hashlib.sha256(data).hexdigest()
                             for name, data in files.items()})
-        (self.artifacts / (stem + ".memory.json")).write_text(
+        (output / (stem + ".memory.json")).write_text(
             json.dumps(proof), encoding="ascii")
         return spec, ident
 
@@ -685,11 +686,17 @@ class MigrationMetadataTest(unittest.TestCase):
         environment = self.environment(MIGRATION_TEST_CONFIGURED_DIR=str(self.fixture.custom))
         captured = []
         source = SOURCE + "a" * 32
+
+        def build_matrix(_command, _log, env):
+            captured.append(("matrix", env.copy()))
+            self.fixture.qualified_full("ebyte-eora-s3-repeater",
+                                        version=recipe.DEFAULT_VERSION,
+                                        output=Path(env["OUTPUT_DIR"]))
+
         with mock.patch.object(recipe, "ROOT", self.project), \
                 mock.patch.object(recipe, "git", side_effect=lambda *args: "" if args[0] == "status" else source), \
                 mock.patch.dict(os.environ, environment, clear=True), \
-                mock.patch.object(recipe, "run_logged", side_effect=lambda command, log, env:
-                                  captured.append(("matrix", env.copy()))), \
+                mock.patch.object(recipe, "run_logged", side_effect=build_matrix), \
                 mock.patch.object(recipe, "build_embedded_bootloader_artifacts", side_effect=lambda *args:
                                   captured.append(("embedded", args[4].copy()))), \
                 mock.patch.object(recipe, "build_migration_artifacts", side_effect=lambda *args:
