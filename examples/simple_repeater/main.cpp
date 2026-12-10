@@ -23,6 +23,7 @@
 #include <helpers/UsbLoggingWatchdog.h>
 #include <helpers/UsbLoggingClientActivity.h>
 #include <helpers/HostKiss.h>
+#include <helpers/CrashReport.h>
 #include <helpers/MorseLoopPolicy.h>
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/IdlePollSettings.h>
@@ -248,6 +249,7 @@ void setup() {
 #endif
   mesh::hilStartupTrace("board_begin");
   board.begin();
+  CrashReport::captureAtBoot();
   mesh::hilStartupTrace("board_ready");
 
 #if MESH_REPEATER_REQUIRE_PSRAM
