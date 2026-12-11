@@ -84,7 +84,7 @@ class MiniRepeaterProfileTest(unittest.TestCase):
         self.assertNotIn("MAX_CLIENTS", self.flags)
         self.assertNotIn("--no-check", self.repeater.get("extra_scripts", ""))
 
-    def test_opt_outs_apply_only_to_exact_mini_repeater(self):
+    def test_opt_outs_are_scoped_to_the_reviewed_builds(self):
         for macro in OPTIONAL_CUTS:
             self.assertRegex(self.flags, r"-D\s+" + macro + r"=0\b")
         for path in [ROOT / "platformio.ini", *sorted((ROOT / "variants").rglob("platformio.ini"))]:
@@ -99,6 +99,12 @@ class MiniRepeaterProfileTest(unittest.TestCase):
                                 and path == ROOT / "variants/heltec_v4/platformio.ini"
                                 and name == "env:heltec_v4_repeater_espnow_txsync_lab"):
                             self.assertRegex(flags, r"-D\s+MESH_ESPNOW_TXSYNC_LAB=1\b")
+                            continue
+                        if (macro == "MESH_ENABLE_BATTERY_FORWARDING"
+                                and path == ROOT / "variants/rak4631/platformio.ini"
+                                and name == "env:RAK_4631_companion_radio_full"):
+                            self.assertRegex(flags, r"-D\s+MESHCORE_REQUIRES_COMPANION_RADIO_FULL=1\b")
+                            self.assertRegex(flags, r"-D\s+" + macro + r"=0\b")
                             continue
                         self.assertNotRegex(flags, r"-D\s*" + macro + r"=0\b")
         # Guard the exact set of disabled features.
