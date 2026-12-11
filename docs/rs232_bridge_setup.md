@@ -79,6 +79,45 @@ See [heartbeat and automatic standby](cli_commands.md#rs232-heartbeat-and-automa
 before changing power settings. A diagnostic probe does not replace heartbeat
 negotiation, enable a disabled UART or establish peer authentication.
 
+## T096 wired-wake preview
+
+Flash the same `Heltec_t096_repeater_wired_wake` application UF2 on both
+T096 radios. Connect the following 3.3 V serial signals with power off.
+
+| Radio A, header P3 | Radio B, header P3 |
+| --- | --- |
+| 18, P1.01 TX | 19, P1.00 RX |
+| 19, P1.00 RX | 18, P1.01 TX |
+| 1, GND | 1, GND |
+
+Power the radios separately. These are logic-level UART pins. Use an RS232
+transceiver at each end for an RS232-voltage cable.
+[Heltec T096 pinout](https://resource.heltec.cn/download/Mesh_Node_T096/Datasheet/Mesh%20Node%20T096.pdf)
+
+Run these commands on each radio.
+
+```text
+set bridge.baud 115200
+set rs232.enabled on
+set rs232.autosleep off
+set rs232.heartbeat off
+set powersaving on
+get rs232.transport
+rs232 resetstats
+```
+
+Verify both show `pins=32/33`. Run the receiving radio on battery with its USB
+cable disconnected long enough to enter idle. On the transmitting radio’s
+USB console, run `rs232 test A1B2C3D4`. Reconnect the receiver and check
+`get rs232.stats test` for `rxid=A1B2C3D4` and `get rs232.stats wake` for
+increased `parks` and `pin` counts. Reverse the radios with a different test ID.
+
+The preview retries short wake requests until the peer replies with READY.
+The receiver keeps its UART open during the transfer. The nRF52840 waits in
+System ON, so a LoRa interrupt can also wake it. `get rs232.stats wake` reports
+UART parking, pin wakes, requests, READY replies and timeouts. The preview
+expects the matching firmware at the other end of the link.
+
 ## Test each serial direction without LoRa forwarding
 
 Updated RS-232 bridge images include runtime diagnostics without a

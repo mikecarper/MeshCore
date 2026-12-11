@@ -235,7 +235,7 @@ class RS232RuntimeTests(unittest.TestCase):
             "#if defined(WITH_RS232_BRIDGE)\n  serviceRs232BridgePower();", loop_start)
         loop_end = implementation.index("#endif\n", service_guard) + len("#endif\n")
         pending_start = implementation.index("#if defined(WITH_BRIDGE)",
-                                             implementation.index("mesh::powerdiag::Mask MyMesh::pendingWorkReason()"))
+                                             implementation.index("mesh::powerdiag::Mask MyMesh::pendingWorkReason("))
         pending_end = implementation.index("  if (radio_driver.isWatchdogObserving()", pending_start)
         # Preprocess complete dispatch methods before extracting branches.
         # Their feature guards cross the closing braces between else-if cases.

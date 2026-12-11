@@ -24,25 +24,29 @@ class RS232HeartbeatTests(unittest.TestCase):
             raise AssertionError("a host C++ compiler is required")
         cls.temporary = tempfile.TemporaryDirectory(prefix="rs232-heartbeat-")
         cls.binary = Path(cls.temporary.name) / "heartbeat"
-        built = subprocess.run([
+        cls.wake_binary = Path(cls.temporary.name) / "wired-wake"
+        common = [
             cls.compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
             "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-            "-fno-pie", "-no-pie", "-DWITH_RS232_BRIDGE=1", "-DESP32=1",
+            "-fno-pie", "-no-pie", "-DWITH_RS232_BRIDGE=1",
             "-I" + str(FIXTURES), "-I" + str(ROOT / "src"),
             str(FIXTURES / "main.cpp"),
             str(ROOT / "src/helpers/bridges/RS232Bridge.cpp"),
-            "-o", str(cls.binary),
-        ], capture_output=True, text=True, timeout=60)
-        if built.returncode:
-            cls.temporary.cleanup()
-            raise AssertionError(built.stdout + built.stderr)
+        ]
+        for binary, flags in ((cls.binary, ["-DESP32=1"]),
+                              (cls.wake_binary, ["-DNRF52_PLATFORM=1", "-DMESH_RS232_WIRED_WAKE=1"])):
+            built = subprocess.run(common + flags + ["-o", str(binary)],
+                                   capture_output=True, text=True, timeout=60)
+            if built.returncode:
+                cls.temporary.cleanup()
+                raise AssertionError(built.stdout + built.stderr)
 
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
-    def run_case(self, name):
-        checked = subprocess.run([str(self.binary), name], capture_output=True,
+    def run_case(self, name, binary=None):
+        checked = subprocess.run([str(binary or self.binary), name], capture_output=True,
                                  text=True, timeout=60)
         self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
         self.assertIn(name + " passed", checked.stdout)
@@ -70,6 +74,9 @@ class RS232HeartbeatTests(unittest.TestCase):
 
     def test_expired_presence_does_not_resurrect_after_full_millis_counter_cycle(self):
         self.run_case("counter-cycle")
+
+    def test_gpio_wake_with_lost_preamble_and_bidirectional_payloads(self):
+        self.run_case("wired-wake", self.wake_binary)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,20 @@ RS232Bridge::RS232Bridge(NodePrefs *prefs, Stream &serial, int16_t rx_pin,
 
 namespace rsdiag = mesh::bridge::rs232diag;
 
+#if defined(MESH_RS232_WIRED_WAKE)
+namespace {
+namespace wire = mesh::bridge::rs232heartbeat;
+// A fresh request every 40 ms wakes a parked UART even when the header of
+// the first request is consumed during peripheral restart.
+constexpr uint32_t WakeRetryMs = 40;
+constexpr uint32_t WakeTimeoutMs = 1500;
+constexpr uint32_t WakeGrantMs = 100;
+constexpr uint32_t WakeListenMs = 350;
+volatile bool wake_rx_edge = false;  // One owned RS232 UART on the test board.
+void wakeRxEdge() { wake_rx_edge = true; }
+}
+#endif
+
 void RS232Bridge::begin() {
   _initialized = false;
   resetTransportState();
@@ -64,7 +78,17 @@ void RS232Bridge::begin() {
 
 void RS232Bridge::end() {
   BRIDGE_DEBUG_PRINTLN("Stopping...\n");
+#if defined(MESH_RS232_WIRED_WAKE)
+  if (_wake_parked) {
+    detachInterrupt(_rx_pin);
+    _wake_parked = false;
+    pinMode(_tx_pin, INPUT);
+    pinMode(_rx_pin, INPUT);
+  }
+  if (*static_cast<Uart*>(_serial)) static_cast<Uart*>(_serial)->end();
+#else
   ((HardwareSerial *)_serial)->end();
+#endif
 
   // Update bridge state
   _initialized = false;
@@ -92,6 +116,12 @@ void RS232Bridge::resetTransportState() {
   _pong_challenge = 0;
   _ping_due = true;
   _partial_suspend_grace = false;
+#if defined(MESH_RS232_WIRED_WAKE)
+  _wake_head = _wake_count = 0;
+  _wake_waiting = _wake_granted = _wake_hold = false;
+  _wake_challenge = _wake_reply_challenge = 0;
+  _wake_reply_target = 0;
+#endif
 }
 
 void RS232Bridge::setHeartbeatSession(uint64_t session) {
@@ -159,6 +189,118 @@ bool RS232Bridge::txPending(uint32_t now) const {
       && !mesh::bridge::rs232heartbeat::due(now, _tx_wire_until));
 }
 
+bool RS232Bridge::canIdleCpu(uint32_t now) const {
+#if defined(MESH_RS232_WIRED_WAKE)
+  if (_wake_reply_target || _wake_count || (_wake_parked && wiredWakePending())) return false;
+#endif
+  return isRunning() && _rx_buffer_pos == 0 && !_rx_packet_ready
+      && !txPending(now) && _pong_target == 0 && _serial->available() == 0;
+}
+
+#if defined(MESH_RS232_WIRED_WAKE)
+bool RS232Bridge::wiredWakePending() const {
+  return _wake_parked && (wake_rx_edge || digitalRead(_rx_pin) == LOW);
+}
+
+bool RS232Bridge::parkWakeUart(uint32_t now) {
+  if (!canIdleCpu(now)) return false;
+  if (_wake_parked) return true;
+  if ((_wake_hold && !wire::due(now, _wake_hold_until))
+      || _serial->availableForWrite() <= 0 || digitalRead(_rx_pin) == LOW) return false;
+  _wake_hold = _wake_granted = false;
+  wake_rx_edge = false;
+  if (!attachInterrupt(_rx_pin, wakeRxEdge, FALLING)) return false;
+  if (wake_rx_edge || _serial->available() != 0 || digitalRead(_rx_pin) == LOW) {
+    detachInterrupt(_rx_pin);
+    return false;
+  }
+  // An incoming wake header can cross the handoff. Its sender retries with
+  // a new challenge and waits for READY before sending any payload.
+  digitalWrite(_tx_pin, HIGH);
+  pinMode(_tx_pin, OUTPUT);
+  static_cast<Uart*>(_serial)->end();
+  pinMode(_rx_pin, INPUT_PULLUP);
+  _wake_parked = true;
+  rsdiag::increment(_wake_parks);
+  return !wiredWakePending();
+}
+
+void RS232Bridge::resumeWakeUart(uint32_t now, bool count_pin) {
+  if (!_wake_parked) return;
+  detachInterrupt(_rx_pin);
+  static_cast<Uart*>(_serial)->begin(_prefs->bridge_baud);
+  _wake_parked = false;
+  _wake_hold = true;
+  _wake_hold_until = now + WakeListenMs;
+  if (count_pin) rsdiag::increment(_wake_pin_events);
+}
+
+bool RS232Bridge::writeWakeControl(uint32_t now, char opcode, uint64_t target, uint32_t challenge) {
+  if (_serial->availableForWrite() < int(wire::FRAME_SIZE)) return false;
+  uint8_t frame[wire::FRAME_SIZE] = {0xC0, 0x3E, 0, 0};
+  wire::Control control;
+  control.sender = _session;
+  control.target = target;
+  control.challenge = challenge;
+  control.opcode = opcode;
+  if (!wire::encode(frame + 4, control)) return false;
+  // This path uses nRF52 UARTE. With the DMA slot available a single frame
+  // this size is accepted atomically and the wire shifts it in the background.
+  if (_serial->write(frame, sizeof(frame)) != sizeof(frame)) return false;
+  const uint32_t baud = _prefs->bridge_baud ? _prefs->bridge_baud : 115200;
+  _tx_wire_pending = true;
+  _tx_wire_until = now + (sizeof(frame) * 10000UL + baud - 1) / baud + 1;
+  return true;
+}
+
+bool RS232Bridge::readyToWrite(uint32_t now) {
+  if (wire::due(now, _wake_grant_until)) _wake_granted = false;
+  if (_wake_reply_target) {
+    if (writeWakeControl(now, 'R', _wake_reply_target, _wake_reply_challenge)) {
+      _wake_hold = true;
+      _wake_hold_until = now + WakeListenMs + (_tx_wire_until - now);
+      _wake_reply_target = 0;
+    }
+    return false;
+  }
+  if (_tx_size == 0 || _wake_granted) return true;
+  if (!_wake_waiting) {
+    _wake_waiting = true;
+    _wake_retry_at = now;
+    _wake_timeout_at = now + WakeTimeoutMs;
+  }
+  if (wire::due(now, _wake_timeout_at)) {
+    rsdiag::increment(_wake_timeouts);
+    _wake_waiting = false;
+    _wake_challenge = 0;
+    if (_tx_is_probe) rsdiag::increment(_stats.probe.failed);
+    _tx_size = 0;
+    _tx_is_ping = _tx_is_probe = _tx_is_data = false;
+    return false;
+  }
+  if (wire::due(now, _wake_retry_at)) {
+    if (++_challenge_counter == 0) ++_challenge_counter;
+    if (writeWakeControl(now, 'W', 0, _challenge_counter)) {
+      _wake_challenge = _challenge_counter;
+      _wake_retry_at = _tx_wire_until + WakeRetryMs;
+      rsdiag::increment(_wake_requests);
+    }
+  }
+  return false;
+}
+
+void RS232Bridge::promoteWakeQueue() {
+  if (_tx_size || _wake_count == 0) return;
+  const WireFrame& frame = _wake_queue[_wake_head];
+  memcpy(_tx_buffer, frame.bytes, frame.size);
+  _tx_size = frame.size;
+  _tx_pos = 0;
+  _tx_is_data = true;
+  _wake_head = (_wake_head + 1) % WakeQueueDepth;
+  --_wake_count;
+}
+#endif
+
 RS232Bridge::PowerAction RS232Bridge::servicePowerPolicy(
     bool allow_standby, uint32_t idle_ms, uint32_t now, bool force_unconfirmed) {
   _idle_ms = idle_ms;
@@ -215,6 +357,11 @@ void RS232Bridge::formatHeartbeatStatus(char* out, size_t capacity, uint32_t now
 
 void RS232Bridge::drainTransmit(uint32_t now, bool blocking) {
   expireProbeTransmit(now);
+#if defined(MESH_RS232_WIRED_WAKE)
+  if (!_initialized || _wake_parked) return;
+  if (_tx_pos == 0 && !readyToWrite(now)) return;
+  blocking = false;
+#endif
   if (!_initialized || _tx_size == 0) return;
   size_t amount = static_cast<size_t>(_tx_size - _tx_pos);
   if (!blocking) {
@@ -310,6 +457,24 @@ void RS232Bridge::handleControl(uint32_t now) {
   mesh::bridge::rs232heartbeat::Control control;
   if (_session == 0 || !mesh::bridge::rs232heartbeat::decode(_rx_buffer + 4, control)
       || control.sender == _session) return;
+#if defined(MESH_RS232_WIRED_WAKE)
+  if (control.opcode == 'W') {
+    _wake_reply_target = control.sender;
+    _wake_reply_challenge = control.challenge;
+    return;
+  }
+  if (control.opcode == 'R') {
+    if (_wake_waiting && _wake_challenge == control.challenge && control.target == _session
+        && !wire::due(now, _wake_retry_at) && !wire::due(now, _wake_timeout_at)) {
+      _wake_waiting = false;
+      _wake_challenge = 0;
+      _wake_granted = true;
+      _wake_grant_until = now + WakeGrantMs;
+      rsdiag::increment(_wake_ready);
+    }
+    return;
+  }
+#endif
   if (control.opcode == 'P') {
     // A replayed PING is not peer liveness. Only a fresh challenge response
     // proves bidirectional reachability; replying also supports passive peers.
@@ -389,14 +554,25 @@ void RS232Bridge::loop() {
   }
 
   const uint32_t now = millis();
+#if defined(MESH_RS232_WIRED_WAKE)
+  if (_wake_hold && wire::due(now, _wake_hold_until)) _wake_hold = false;
+  if (_wake_parked) {
+    const bool pin_pending = wiredWakePending();
+    const bool ping_pending = _heartbeat_enabled && (_ping_due || wire::due(now, _next_ping));
+    if (!pin_pending && !ping_pending && !_tx_size && !_wake_count
+        && _prefs->powersaving_enabled) return;
+    resumeWakeUart(now, pin_pending);
+  }
+#endif
   expireHeartbeatFreshness(now);
   // Let a tail already buffered by the UART complete first. Flash/admin/sensor
   // work can pause the loop beyond the assembly deadline even though the peer
   // transmitted the complete frame on time; expiry before draining would drop
   // valid legacy traffic. A still-incomplete tail expires after bounded work.
   if (_serial->available() == 0) expirePartialReceive(now);
+#if !defined(MESH_RS232_WIRED_WAKE)
   drainTransmit(now);
-
+#endif
   drainReceivedPackets();
   // Snapshot bounded work; a noisy UART must not starve mesh/radio service.
   int remaining = _serial->available();
@@ -472,6 +648,9 @@ void RS232Bridge::loop() {
   }
   drainReceivedPackets();
   expirePartialReceive(now);
+#if defined(MESH_RS232_WIRED_WAKE)
+  promoteWakeQueue();
+#endif
   serviceHeartbeat(now);
   drainTransmit(now);
   emitDebug();
@@ -493,6 +672,7 @@ void RS232Bridge::sendPacket(mesh::Packet *packet) {
 
   if (!allowsPacket(packet)) { rsdiag::increment(_stats.tx.filtered); return; }
 
+#if !defined(MESH_RS232_WIRED_WAKE)
   // Preserve the legacy data path's blocking UART acceptance/throughput.
   // Finish a partially emitted control/data frame first, never interleave it.
   // A genuine failed/short hardware write is retained for later loop service;
@@ -502,40 +682,41 @@ void RS232Bridge::sendPacket(mesh::Packet *packet) {
     rsdiag::increment(_stats.tx.busy);
     return; // Never interleave mesh traffic with a partial frame.
   }
+#endif
 
   // The mesh's timed OTA retry cache, not the permanent bridge FIFO, owns
   // duplicate suppression for resumable request/data packets.
   const bool ota = packet->getPayloadType() == PAYLOAD_TYPE_OTA;
   if (ota || !_seen_packets.wasSeen(packet)) {
-    const int expected = packet->getRawLength();
-    if (expected <= 0 || expected > MAX_TRANS_UNIT + 1) {
-      rsdiag::increment(_stats.tx.oversize); return;
-    }
-    uint8_t* buffer = _tx_buffer;
-    uint16_t len = packet->writeTo(buffer + 4);
-
-    // Check if packet fits within our maximum payload size
-    if (len == 0 || len > (MAX_TRANS_UNIT + 1)) {
-      rsdiag::increment(_stats.tx.oversize);
-      BRIDGE_DEBUG_PRINTLN("TX packet too large (payload=%d, max=%d)\n", len, MAX_TRANS_UNIT + 1);
+#if defined(MESH_RS232_WIRED_WAKE)
+    promoteWakeQueue();
+    if (_tx_size != 0) {
+      if (_wake_count == WakeQueueDepth) {
+        rsdiag::increment(_stats.tx.busy);
+        return;
+      }
+      auto& frame = _wake_queue[(_wake_head + _wake_count) % WakeQueueDepth];
+      frame.size = encodePacketFrame(packet, frame.bytes);
+      if (!frame.size) {
+        rsdiag::increment(_stats.tx.oversize);
+        return;
+      }
+      ++_wake_count;
+      rsdiag::increment(_stats.tx.queued);
+      _seen_packets.markSeen(packet);
       return;
     }
-
-    // Build packet header
-    buffer[0] = (BRIDGE_PACKET_MAGIC >> 8) & 0xFF; // Magic high byte
-    buffer[1] = BRIDGE_PACKET_MAGIC & 0xFF;        // Magic low byte
-    buffer[2] = (len >> 8) & 0xFF;                 // Length high byte
-    buffer[3] = len & 0xFF;                        // Length low byte
-
-    // Calculate checksum over the payload
-    uint16_t checksum = fletcher16(buffer + 4, len);
-    buffer[4 + len] = (checksum >> 8) & 0xFF; // Checksum high byte
-    buffer[5 + len] = checksum & 0xFF;        // Checksum low byte
+#endif
+    const uint16_t frame_size = encodePacketFrame(packet, _tx_buffer);
+    if (!frame_size) {
+      rsdiag::increment(_stats.tx.oversize);
+      return;
+    }
 
     // Own the complete frame before returning the shared mesh packet. Data
     // uses the original blocking write contract; control-only loop work stays
     // nonblocking. Local UART acceptance is never peer liveness.
-    _tx_size = static_cast<uint16_t>(len + SERIAL_OVERHEAD);
+    _tx_size = frame_size;
     _tx_pos = 0;
     _tx_is_ping = false;
     _tx_is_probe = false;
@@ -544,10 +725,26 @@ void RS232Bridge::sendPacket(mesh::Packet *packet) {
     // Retain an outgoing OTA hash solely to reject reflected data as UART
     // peer-liveness proof. It never suppresses OTA delivery in either direction.
     _seen_packets.markSeen(packet);
+#if !defined(MESH_RS232_WIRED_WAKE)
     drainTransmit(millis(), true);
-
-    BRIDGE_DEBUG_PRINTLN("TX, len=%d crc=0x%04x\n", len, checksum);
+#endif
+    BRIDGE_DEBUG_PRINTLN("TX frame queued, bytes=%u\n", frame_size);
   } else rsdiag::increment(_stats.tx.duplicate);
+}
+
+uint16_t RS232Bridge::encodePacketFrame(mesh::Packet* packet, uint8_t* buffer) const {
+  const int expected = packet->getRawLength();
+  if (expected <= 0 || expected > MAX_TRANS_UNIT + 1) return 0;
+  const uint16_t len = packet->writeTo(buffer + 4);
+  if (len == 0 || len > MAX_TRANS_UNIT + 1) return 0;
+  buffer[0] = BRIDGE_PACKET_MAGIC >> 8;
+  buffer[1] = BRIDGE_PACKET_MAGIC & 0xFF;
+  buffer[2] = len >> 8;
+  buffer[3] = len & 0xFF;
+  const uint16_t checksum = fletcher16(buffer + 4, len);
+  buffer[4 + len] = checksum >> 8;
+  buffer[5 + len] = checksum & 0xFF;
+  return len + SERIAL_OVERHEAD;
 }
 
 void RS232Bridge::onPacketReceived(mesh::Packet *packet) {
@@ -566,6 +763,9 @@ void RS232Bridge::onIngressResult(IngressResult result) {
 
 void RS232Bridge::resetStats() {
   _stats = rsdiag::Stats{};
+#if defined(MESH_RS232_WIRED_WAKE)
+  _wake_parks = _wake_pin_events = _wake_requests = _wake_ready = _wake_timeouts = 0;
+#endif
   _debug_dirty = true;
 }
 
@@ -608,6 +808,10 @@ void RS232Bridge::expireProbeTransmit(uint32_t now) {
   if (_tx_pos == 0) {
     _tx_size = 0;
     _tx_is_probe = false;
+#if defined(MESH_RS232_WIRED_WAKE)
+    _wake_waiting = false;
+    _wake_challenge = 0;
+#endif
   }
   rsdiag::increment(_stats.probe.failed);
   _stats.error = rsdiag::Error::TestTimeout;
@@ -630,6 +834,15 @@ void RS232Bridge::formatStatus(char* out, size_t capacity) const {
 void RS232Bridge::formatStats(const char* page, char* out, size_t capacity) const {
   if (!out || capacity == 0) return;
   const auto& s = _stats;
+#if defined(MESH_RS232_WIRED_WAKE)
+  if (page && strcmp(page, "wake") == 0) {
+    snprintf(out, capacity, "> parked=%u parks=%lu pin=%lu req=%lu ready=%lu timeout=%lu queued=%u",
+        unsigned(_wake_parked), (unsigned long)_wake_parks, (unsigned long)_wake_pin_events,
+        (unsigned long)_wake_requests, (unsigned long)_wake_ready, (unsigned long)_wake_timeouts,
+        unsigned(_wake_count));
+    return;
+  }
+#endif
   if (!page || !page[0]) {
     snprintf(out, capacity, "> rx=%lu mesh=%lu tx=%lu sent=%lu; pages: rx tx drops test",
         (unsigned long)s.rx.frames, (unsigned long)s.rx.delivered,

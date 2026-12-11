@@ -11,7 +11,11 @@
 #define MAX_TRANS_UNIT 255
 #define PAYLOAD_TYPE_OTA 0x0c
 #define BRIDGE_DEBUG_PRINTLN(...) ((void)0)
-struct NodePrefs { uint32_t bridge_baud = 115200; uint8_t bridge_pkt_src = 1; };
+struct NodePrefs {
+  uint32_t bridge_baud = 115200;
+  uint8_t bridge_pkt_src = 1;
+  bool powersaving_enabled = true;
+};
 
 namespace mesh {
 #if defined(ARDUINO)

@@ -1064,7 +1064,14 @@ void loop() {
 #elif defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
     const uint32_t sleep_budget_started_ms = millis();
 #endif
+#if defined(NRF52_PLATFORM) && defined(MESH_RS232_WIRED_WAKE)
+    const bool rs232_cpu_idle = the_mesh.isRs232BridgeRunning()
+        && !board.isRadioTestActive() && !the_mesh.isDualRadioActive()
+        && radio_driver.canIdleBetweenReceivePolls() && the_mesh.canIdleWithRs232();
+    uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(mesh::power::idlePollMillis(), rs232_cpu_idle);
+#else
     uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(mesh::power::idlePollMillis());
+#endif
     uint32_t noise_floor_delay_ms = 0;
     const bool noise_floor_wait = the_mesh.getNextNoiseFloorWakeDelay(noise_floor_delay_ms);
     if (noise_floor_wait && noise_floor_delay_ms < sleep_ms) sleep_ms = noise_floor_delay_ms;
@@ -1079,6 +1086,14 @@ void loop() {
 #if defined(NRF52_PLATFORM)
     if (sleep_ms > 0 && the_mesh.canIdleDualRadio()) {
       if (mesh::powerdiag::enabled()) mesh::powerdiag::decision(0, millis());
+#if defined(MESH_RS232_WIRED_WAKE)
+      if (rs232_cpu_idle) {
+        if (the_mesh.parkRs232WakeUart()) {
+          mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
+              sleep_ms, noise_floor_wait, true, []() { return the_mesh.rs232WakePending(); });
+        }
+      } else
+#endif
       mesh::power::waitForReceiveIdle(board, radio_driver, sleep_budget_started_ms,
           sleep_ms, noise_floor_wait, !the_mesh.isDualRadioActive());
     }

@@ -51,3 +51,11 @@ public:
 };
 using Uart = HardwareSerial;
 using SerialUART = HardwareSerial;
+#if defined(MESH_RS232_WIRED_WAKE)
+enum { LOW, HIGH, INPUT, OUTPUT, INPUT_PULLUP, FALLING };
+int attachInterrupt(int16_t pin, void (*callback)(), int mode);
+void detachInterrupt(int16_t pin);
+int digitalRead(int16_t pin);
+void digitalWrite(int16_t pin, int value);
+void pinMode(int16_t pin, int mode);
+#endif

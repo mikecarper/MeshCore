@@ -123,6 +123,11 @@ public:
   uint32_t powerWakeDelayMs(uint32_t now) const;
   void formatHeartbeatStatus(char* out, size_t capacity, uint32_t now) const;
   bool isPowerSuspended() const { return _power.suspended(); }
+  bool canIdleCpu(uint32_t now) const;
+#if defined(MESH_RS232_WIRED_WAKE)
+  bool parkWakeUart(uint32_t now);
+  bool wiredWakePending() const;
+#endif
 
   // Object-lifetime, read-only diagnostics; ordinary firmware needs no special
   // BRIDGE_DEBUG build. Test transmission never wakes or claims the UART.
@@ -211,6 +216,28 @@ private:
   bool _legacy_fresh = false;
   bool _partial_suspend_grace = false;
 
+#if defined(MESH_RS232_WIRED_WAKE)
+  static constexpr uint8_t WakeQueueDepth = 6;
+  struct WireFrame {
+    uint8_t bytes[MAX_SERIAL_PACKET_SIZE];
+    uint16_t size = 0;
+  };
+  WireFrame _wake_queue[WakeQueueDepth];
+  uint8_t _wake_head = 0, _wake_count = 0;
+  uint64_t _wake_reply_target = 0;
+  uint32_t _wake_reply_challenge = 0, _wake_challenge = 0;
+  uint32_t _wake_retry_at = 0, _wake_timeout_at = 0, _wake_grant_until = 0;
+  uint32_t _wake_hold_until = 0;
+  bool _wake_waiting = false, _wake_granted = false, _wake_hold = false;
+  bool _wake_parked = false;
+  uint32_t _wake_parks = 0, _wake_pin_events = 0, _wake_requests = 0;
+  uint32_t _wake_ready = 0, _wake_timeouts = 0;
+  void resumeWakeUart(uint32_t now, bool count_pin);
+  bool writeWakeControl(uint32_t now, char opcode, uint64_t target, uint32_t challenge);
+  bool readyToWrite(uint32_t now);
+  void promoteWakeQueue();
+#endif
+
   mesh::bridge::rs232diag::Stats _stats;
   uint32_t _debug_last_at = 0;
   bool _debug_dirty = true;
@@ -228,6 +255,7 @@ private:
   void serviceHeartbeat(uint32_t now);
   bool queueControl(char opcode, uint64_t target, uint32_t challenge);
   void handleControl(uint32_t now);
+  uint16_t encodePacketFrame(mesh::Packet* packet, uint8_t* buffer) const;
 };
 
 #endif

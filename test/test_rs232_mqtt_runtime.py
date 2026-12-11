@@ -66,7 +66,7 @@ class RS232MQTTRuntimeTests(unittest.TestCase):
             "#if defined(WITH_RS232_BRIDGE)\n  serviceRs232BridgePower();", service_start)
         service_end = implementation.index("#endif\n", service_guard) + len("#endif\n")
         pending_start = implementation.index("#if defined(WITH_BRIDGE)",
-                                             implementation.index("mesh::powerdiag::Mask MyMesh::pendingWorkReason()"))
+                                             implementation.index("mesh::powerdiag::Mask MyMesh::pendingWorkReason("))
         pending_end = implementation.index("  if (radio_driver.isWatchdogObserving()", pending_start)
         commands = preprocess("\n".join(extract_braced(cli, signature) for signature in (
             "void CommonCLI::handleSetCmd(", "void CommonCLI::handleGetCmd(")))
@@ -166,7 +166,7 @@ class RS232MQTTRuntimeTests(unittest.TestCase):
         service_guard = implementation.index(
             "#if defined(WITH_RS232_BRIDGE)\n  serviceRs232BridgePower();", service_start)
         service_end = implementation.index("#endif\n", service_guard) + len("#endif\n")
-        pending_start = implementation.index("#if defined(WITH_BRIDGE)", implementation.index("mesh::powerdiag::Mask MyMesh::pendingWorkReason()"))
+        pending_start = implementation.index("#if defined(WITH_BRIDGE)", implementation.index("mesh::powerdiag::Mask MyMesh::pendingWorkReason("))
         pending_end = implementation.index("  if (radio_driver.isWatchdogObserving()", pending_start)
         route = {}
         for name in ("logRx", "logTx"):

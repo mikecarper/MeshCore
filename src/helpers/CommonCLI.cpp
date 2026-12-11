@@ -3615,6 +3615,9 @@ bool CommonCLI::handleRs232DiagnosticCommand(uint32_t sender_timestamp,
     if (*page == 0) {
       _callbacks->formatRs232Stats("", reply, capacity);
     } else if (strcmp(page, " rx") == 0 || strcmp(page, " tx") == 0
+#if defined(MESH_RS232_WIRED_WAKE)
+               || strcmp(page, " wake") == 0
+#endif
                || strcmp(page, " drops") == 0 || strcmp(page, " test") == 0) {
       _callbacks->formatRs232Stats(page + 1, reply, capacity);
     } else {

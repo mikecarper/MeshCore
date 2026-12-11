@@ -70,11 +70,21 @@ struct Control {
   char opcode = 0;
 };
 
+inline bool validOpcode(char opcode, uint64_t target) {
+  switch (opcode) {
+    case 'P': return target == 0;
+    case 'A': return target != 0;
+#if defined(MESH_RS232_WIRED_WAKE)
+    case 'W': return target == 0;
+    case 'R': return target != 0;
+#endif
+    default: return false;
+  }
+}
+
 inline bool encode(uint8_t* body, const Control& control) {
   if (!body || control.sender == 0 || control.challenge == 0
-      || (control.opcode != 'P' && control.opcode != 'A')
-      || (control.opcode == 'P' && control.target != 0)
-      || (control.opcode == 'A' && control.target == 0)) return false;
+      || !validOpcode(control.opcode, control.target)) return false;
   body[0] = 'H'; body[1] = 'B'; body[2] = '1';
   body[3] = static_cast<uint8_t>(control.opcode);
   writeHex(body + 4, control.sender, 16);
@@ -85,16 +95,14 @@ inline bool encode(uint8_t* body, const Control& control) {
 }
 
 inline bool decode(const uint8_t* body, Control& control) {
-  if (!body || body[0] != 'H' || body[1] != 'B' || body[2] != '1'
-      || (body[3] != 'P' && body[3] != 'A')) return false;
+  if (!body || body[0] != 'H' || body[1] != 'B' || body[2] != '1') return false;
   uint64_t sender, target, challenge, crc;
   if (!readHex(body + 4, 16, sender) || !readHex(body + 20, 16, target)
       || !readHex(body + 36, 8, challenge)
       || !readHex(body + CHECKSUM_OFFSET, 4, crc)
       || crc != checksum(body, CHECKSUM_OFFSET)
       || sender == 0 || challenge == 0
-      || (body[3] == 'P' && target != 0)
-      || (body[3] == 'A' && target == 0)) return false;
+      || !validOpcode(static_cast<char>(body[3]), target)) return false;
   control.sender = sender;
   control.target = target;
   control.challenge = static_cast<uint32_t>(challenge);

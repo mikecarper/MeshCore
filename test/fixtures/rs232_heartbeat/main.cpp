@@ -69,8 +69,8 @@ struct Peer {
   RS232Bridge driver;
   bool enabled = true;
   unsigned resumes = 0, suspends = 0;
-  explicit Peer(uint64_t session)
-    : driver(&prefs, uart, 5, 6, &manager, &rtc) {
+  explicit Peer(uint64_t session, int16_t rx = 5, int16_t tx = 6)
+    : driver(&prefs, uart, rx, tx, &manager, &rtc) {
     driver.setHeartbeatSession(session); driver.begin(); assert(driver.isRunning());
   }
   void tick(bool allow = true, uint32_t idle = 300000, bool force = false) {
@@ -677,6 +677,102 @@ void counter_cycle_test() {
   assert(legacy.status().find("peer=legacy") != std::string::npos);
 }
 
+#if defined(MESH_RS232_WIRED_WAKE)
+namespace {
+std::array<void (*)(), 64> wake_handlers{};
+std::array<bool, 64> low_pins{};
+}
+int attachInterrupt(int16_t pin, void (*callback)(), int mode) {
+  assert(mode == FALLING && !wake_handlers[pin]);
+  wake_handlers[pin] = callback;
+  return 1;
+}
+void detachInterrupt(int16_t pin) { wake_handlers[pin] = nullptr; }
+int digitalRead(int16_t pin) { return low_pins[pin] ? LOW : HIGH; }
+void digitalWrite(int16_t, int) {}
+void pinMode(int16_t, int) {}
+
+void wired_wake_test() {
+  // The first WAKE frame crosses a powered-down UART. This model drops it
+  // completely and only exposes a pin event to the receiver.
+  now_ms = UINT32_MAX - 300;
+  Peer a(A_SESSION, 5, 6), b(B_SESSION, 7, 8);
+  a.driver.setHeartbeatEnabled(false);
+  b.driver.setHeartbeatEnabled(false);
+  assert(a.driver.parkWakeUart(now_ms) && b.driver.parkWakeUart(now_ms));
+  unsigned lost_requests = 0;
+  auto connect = [&](Peer& from, Peer& to, int pin) {
+    auto* peer = &to;
+    from.uart.delivered = [&, peer, pin](const uint8_t* data, size_t size) {
+      assert(size >= 4);
+      if (!peer->uart.installed) {
+        assert(size == hb::FRAME_SIZE && data[7] == 'W');
+        assert(wake_handlers[pin]);
+        low_pins[pin] = true;
+        ++lost_requests;
+        return;
+      }
+      peer->uart.feed(data, size);
+    };
+  };
+  connect(a, b, 7);
+  connect(b, a, 5);
+  auto run = [&](unsigned ms) {
+    for (unsigned i = 0; i < ms; ++i, ++now_ms) {
+      a.driver.loop();
+      b.driver.loop();
+      low_pins.fill(false);
+    }
+  };
+  mesh::Packet first;
+  first.payload = {1, 20, 21};
+  a.driver.sendPacket(&first);
+  a.driver.loop();
+  assert(lost_requests == 1 && b.driver.wiredWakePending());
+  const auto challenge = a.driver._wake_challenge;
+  a.uart.feed(control('R', B_SESSION, B_SESSION, challenge));
+  a.uart.feed(control('R', B_SESSION, A_SESSION, challenge + 1));
+  run(1);
+  assert(a.uart.tx.size() == hb::FRAME_SIZE); // Neither forged READY released the frame.
+  run(80);
+  assert(b.manager.received.size() == 1 && b.manager.received[0] == first.payload);
+  assert(a.driver._wake_ready == 1 && b.driver._wake_pin_events == 1);
+  run(400);
+  assert(a.driver.parkWakeUart(now_ms) && b.driver.parkWakeUart(now_ms));
+  for (uint8_t i = 0; i < 7; ++i) {
+    mesh::Packet out, reply;
+    out.payload = {1, 31, i};
+    reply.payload = {1, 32, i};
+    a.driver.sendPacket(&out);
+    b.driver.sendPacket(&reply);
+  }
+  run(300);
+  assert(a.manager.received.size() == 7 && b.manager.received.size() == 8);
+  for (uint8_t i = 0; i < 7; ++i) {
+    assert(a.manager.received[i] == (std::vector<uint8_t>{1, 32, i}));
+    assert(b.manager.received[i + 1] == (std::vector<uint8_t>{1, 31, i}));
+  }
+  const size_t sent = a.uart.tx.size();
+  a.uart.delivered = {};
+  b.uart.delivered = {};
+  run(400);
+  first.payload[2] = 22;
+  a.driver.sendPacket(&first);
+  run(1600);
+  assert(a.driver._wake_timeouts == 1);
+  for (size_t i = sent; i < a.uart.tx.size(); i += hb::FRAME_SIZE) {
+    assert(a.uart.tx[i + 7] == 'W');
+  }
+  assert(a.driver.parkWakeUart(now_ms));
+  wake_handlers[5](); // A short pulse finished before the loop checked RX level.
+  assert(a.driver.wiredWakePending());
+  a.driver.loop();
+  assert(a.uart.installed && a.driver._wake_pin_events == 1);
+  a.driver.end();
+  b.driver.end();
+}
+#endif
+
 int main(int argc, char** argv) {
   assert(argc == 2);
   const std::string name = argv[1];
@@ -688,6 +784,9 @@ int main(int argc, char** argv) {
   else if (name == "rendezvous") rendezvous_test();
   else if (name == "recovery") recovery_test();
   else if (name == "counter-cycle") counter_cycle_test();
+#if defined(MESH_RS232_WIRED_WAKE)
+  else if (name == "wired-wake") wired_wake_test();
+#endif
   else assert(false);
   printf("%s passed\n", name.c_str());
   return 0;

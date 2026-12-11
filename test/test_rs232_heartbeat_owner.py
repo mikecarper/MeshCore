@@ -174,8 +174,8 @@ struct MyMesh : Callbacks {
   uint32_t limitSleepToMillisTimer(unsigned long, uint32_t secs) const { return secs; }
   uint32_t limitSleepToScheduledRadioWork(uint32_t secs) const { return secs; }
   bool hasPendingWork() const;
-  mesh::powerdiag::Mask pendingWorkReason() const;
-  uint32_t getPowerSaveSleepMilliseconds(uint32_t) const;
+  mesh::powerdiag::Mask pendingWorkReason(bool allow_rs232_cpu_idle = false) const;
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t, bool allow_rs232_cpu_idle = false) const;
   uint32_t getPowerSaveSleepSeconds(uint32_t) const;
   @OWNER@
   ~MyMesh() override { assert(setRs232BridgeState(false)); }
@@ -326,8 +326,8 @@ class RS232HeartbeatOwnerTests(unittest.TestCase):
         ))
         sleep = "\n".join(extract_braced(implementation, signature) for signature in (
             "bool MyMesh::hasPendingWork() const",
-            "mesh::powerdiag::Mask MyMesh::pendingWorkReason() const",
-            "uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms) const",
+            "mesh::powerdiag::Mask MyMesh::pendingWorkReason(",
+            "uint32_t MyMesh::getPowerSaveSleepMilliseconds(",
             "uint32_t MyMesh::getPowerSaveSleepSeconds(uint32_t max_secs) const",
         ))
         source = HARNESS.replace("@OWNER@", owner).replace("@SLEEP@", sleep)
