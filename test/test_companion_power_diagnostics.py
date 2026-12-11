@@ -66,13 +66,17 @@ int main() { assert(companionDefaultIdlePollMs(HAS_DISPLAY) == EXPECTED_POLL); }
     def test_native_usb_wait_delegates_diagnostics_and_preserves_fallback(self):
         source = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="ascii")
         block = body(source, "if (can_sleep && the_mesh.canIdleDualRadio())")
+        fallback = body(source, "static uint32_t companionFallbackIdleMillis(")
         code = r'''
 #define ESP32_PLATFORM 1
 #define ENABLE_USB_INTERFACE 1
 #define ARDUINO_USB_CDC_ON_BOOT 1
+#define PIN_USER_BTN 0
+#define DISPLAY_CLASS Mock
 #include <algorithm>
 #include <cassert>
 #include <initializer_list>
+#include <helpers/IdlePollSettings.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/esp32/ProfileIdleSleep.h>
 using mesh::powerdiag::Reason;
@@ -87,6 +91,7 @@ namespace mesh { namespace power {
 constexpr uint16_t companionIdlePollMs = 8;
 uint16_t idlePollMillis() { return companionIdlePollMs; }
 } }
+@FALLBACK@
 static bool ready = true;
 static int timer_error = 0, sleep_error = 0;
 static unsigned ready_calls = 0, timer_calls = 0, wait_calls = 0, delay_calls = 0;
@@ -132,6 +137,8 @@ static void attempt() {
 }
 int main() {
   using namespace mesh::powerdiag;
+  assert(companionFallbackIdleMillis(8) == 8);
+  assert(companionFallbackIdleMillis(64) == 12);
   for (bool diagnostics : {false, true}) {
     for (unsigned mode = 0; mode != 4; ++mode) {
       clock_us = 100000;
@@ -179,11 +186,14 @@ int main() {
     the_mesh.dual=false;
   }
 }
-'''.replace("@BLOCK@", block)
+'''.replace("@FALLBACK@", fallback).replace("@BLOCK@", block)
         with tempfile.TemporaryDirectory(prefix="meshcore-companion-power-") as directory:
-            cpp = Path(directory) / "test.cpp"
-            binary = Path(directory) / "test"
-            (Path(directory) / "esp_timer.h").write_text(
+            folder = Path(directory)
+            cpp = folder / "test.cpp"
+            binary = folder / "test"
+            (folder / "helpers").mkdir()
+            (folder / "helpers/IdentityStore.h").write_text("class FILESYSTEM;\n", encoding="ascii")
+            (folder / "esp_timer.h").write_text(
                 "#pragma once\n#include <stdint.h>\nint64_t esp_timer_get_time();\n", encoding="ascii")
             cpp.write_text(code, encoding="ascii")
             built = subprocess.run([

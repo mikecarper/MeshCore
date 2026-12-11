@@ -97,12 +97,12 @@ class Nrf52SizeProfileTest(unittest.TestCase):
     def test_embedded_full_rak_receivers_keep_features_with_explicit_size_policy(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",
                    "RAK_4631_repeater_unified_lora_ota")
-        full_flags = {"-fno-inline-functions", "--param=max-crossjump-edges=1000"}
-        embedded_flags = {
-            "-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", "-DMESH_CLI_SHARE_REPLY_COPIES=1",
-            "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", "-DMESH_CLI_COMPACT_REPLIES=1",
+        full_flags = {
+            "-fno-inline-functions", "--param=max-crossjump-edges=1000",
+            "-DMESH_CLI_SHARE_REPLY_COPIES=1", "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1",
             "-DMESH_CLI_SHARE_ERROR_PREFIXES=1",
         }
+        embedded_flags = {"-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", "-DMESH_CLI_COMPACT_REPLIES=1"}
         for target in targets:
             with self.subTest(target=target):
                 result = recipe(target, embedded="2.4.12", sensor_profile="full")

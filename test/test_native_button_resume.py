@@ -168,12 +168,17 @@ static void companionWake() {
   const uint32_t released = now;
   now += 280;
   assert(button.checkForCompanion() == BUTTON_EVENT_CLICK);
-  assert(wake.keepsAwake(released + 14999));
-  assert(!wake.keepsAwake(released + 15000));
-  wake.noteActivity(released + 15000); // A fresh rotary event renews the same window.
-  assert(wake.keepsAwake(released + 29999));
-  assert(!wake.keepsAwake(released + 30000));
-  now = released + 30010;
+#if defined(ESP32_PLATFORM)
+  const uint32_t window = 20000;
+#else
+  const uint32_t window = 15000;
+#endif
+  assert(wake.keepsAwake(released + window - 1));
+  assert(!wake.keepsAwake(released + window));
+  wake.noteActivity(released + window); // A fresh rotary event renews the same window.
+  assert(wake.keepsAwake(released + 2 * window - 1));
+  assert(!wake.keepsAwake(released + 2 * window));
+  now = released + 2 * window + 10;
   level = LOW;
   Button disabled(UINT8_MAX);
   disabled.begin();
@@ -195,7 +200,8 @@ class NativeButtonResumeTests(unittest.TestCase):
             source = folder / "test.cpp"
             source.write_text(HARNESS, encoding="ascii")
             for platform, flags in {
-                "generic": [], "nrf52": ["-DNRF52_PLATFORM=1"], "rp2040": ["-DRP2040_PLATFORM=1"]
+                "generic": [], "esp32": ["-DESP32_PLATFORM=1"],
+                "nrf52": ["-DNRF52_PLATFORM=1"], "rp2040": ["-DRP2040_PLATFORM=1"]
             }.items():
                 with self.subTest(platform=platform):
                     binary = folder / platform

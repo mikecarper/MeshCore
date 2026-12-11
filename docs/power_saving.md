@@ -203,8 +203,9 @@ matching command below.
 | All controls wake the CPU by GPIO interrupt | `set powersaving.poll.ms 32` |
 | No local controls, such as a screenless Heltec V4 | `set powersaving.poll.ms 64` |
 
-Button or rotary activity keeps the CPU awake for 15 seconds after the last
-input. On a headless build, you can try a longer interval up to 4096 ms. Test
+Button or rotary activity keeps the CPU awake after the last input for 20 seconds
+on ESP32 Companions and 15 seconds on other Companions. On a headless build,
+you can try a longer interval up to 4096 ms. Test
 phone sync, app commands, and packet reception before keeping it.
 [Companion power saving](companion_cli.md#power-saving)
 

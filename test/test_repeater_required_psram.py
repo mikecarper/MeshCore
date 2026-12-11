@@ -30,6 +30,7 @@ PRELUDE = r'''
 #include <cassert>
 #include <string>
 #include <vector>
+#include <helpers/CrashReport.h>
 #include <helpers/FloodAdvertLimiter.h>
 #define CHECK(value) do { if (!(value)) std::abort(); } while (0)
 #define FLOOD_CHANNEL_SCOPE_SLOTS 255

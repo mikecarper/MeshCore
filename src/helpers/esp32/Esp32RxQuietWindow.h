@@ -93,7 +93,8 @@ inline IRAM_ATTR bool rxDone() {
   else return gpio_get_level(static_cast<gpio_num_t>(RxDonePin)) != 0;
 }
 
-inline IRAM_ATTR bool foregroundButtonPressed() {
+// This is task-context polling through the ESP-IDF GPIO driver.
+inline bool foregroundButtonPressed() {
 #if defined(PIN_USER_BTN) && PIN_USER_BTN >= 0 && defined(DISPLAY_CLASS)
 #if defined(USER_BTN_PRESSED)
   return gpio_get_level(static_cast<gpio_num_t>(PIN_USER_BTN)) == USER_BTN_PRESSED;

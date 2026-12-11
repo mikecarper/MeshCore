@@ -9,8 +9,12 @@ class CompanionInputWake {
   bool active = false;
 
 public:
-  // Leave time for the default 15-second screen timeout to finish.
+#if defined(ESP32_PLATFORM)
+  // Leave time for the ESP32 display's default 15-second timeout to finish.
   static constexpr uint32_t holdMillis = 20000;
+#else
+  static constexpr uint32_t holdMillis = 15000;
+#endif
 
   void noteActivity(uint32_t now) {
     last_activity = now;

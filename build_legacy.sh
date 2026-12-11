@@ -3963,6 +3963,11 @@ apply_esp32_full_size_profile() {
   fi
 
   case "${env_name,,}" in
+    tbeam_repeater_observer_mqtt)
+      # Keep boot-time crash reporting and both OTA slots on 4 MiB T-Beams.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1"
+      record_build_reduction "CLI replies use concise wording; commands and settings retained"
+      ;;
     lilygo_t3s3_sx1262_repeater|lilygo_t3s3_sx1262_room_server|\
     lilygo_t3s3_sx1276_repeater|lilygo_t3s3_sx1276_room_server|\
     lilygo_t3s3_repeater_observer_mqtt|lilygo_t3s3_room_server_observer_mqtt)
@@ -4422,9 +4427,9 @@ apply_rak4631_full_size_profile() {
   case "${1,,}" in
     rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
       # App-only and embedded images use the same OTAFIX application limit.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} --param=max-crossjump-edges=1000 -fno-inline-functions"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} --param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
       [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || return 0
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_COMPACT_REPLIES=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1"
       record_build_reduction \
         "ota target-name catalog omitted; local target name and numeric OTA matching retained"
       record_build_reduction \
