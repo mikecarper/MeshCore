@@ -26,6 +26,8 @@ def run_cpp(source, defines=()):
     with tempfile.TemporaryDirectory(prefix="mesh-full-sleep-") as directory:
         cpp = Path(directory) / "test.cpp"
         exe = Path(directory) / "test"
+        (Path(directory) / "helpers").mkdir()
+        (Path(directory) / "helpers/IdentityStore.h").write_text("class FILESYSTEM;\n", encoding="ascii")
         (Path(directory) / "Dispatcher.h").write_text(MORSE_RADIO, encoding="ascii")
         (Path(directory) / "esp_timer.h").write_text("#pragma once\n#include <stdint.h>\nint64_t esp_timer_get_time();\n")
         for header in ("sdkconfig.h", "esp_wifi.h", "esp_bt.h", "esp_bt_main.h"):
@@ -95,6 +97,7 @@ int main() {
     def test_compiled_full_transports_do_not_exclude_runtime_idle_sleep(self):
         main = (ROOT / "examples/companion_radio/main.cpp").read_text()
         ready = function(main, "static bool companionNativeUsbLightSleepReady()")
+        fallback = function(main, "static uint32_t companionFallbackIdleMillis(")
         usb_held = function((ROOT / "src/helpers/ESP32Board.h").read_text(),
                             "bool isUsbSleepHeld()")
         start = main.index("  // USB power alone")
@@ -104,6 +107,7 @@ int main() {
 #include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <helpers/IdlePollSettings.h>
 #include <helpers/UsbHostSleepPolicy.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/ui/CompanionInputWake.h>
@@ -193,6 +197,7 @@ Control& control() { return controller; }
 }
 }
 @READY@
+@FALLBACK@
 void idle() { const bool morse_timing = mesh::morseTimingActive(the_mesh.getProfileRadio()); @BRANCH@ }
 template<class T> void blocks(T& flag) {
   flag = true; int before = sleeps; idle(); assert(sleeps == before); flag = false;
@@ -228,7 +233,7 @@ int main() {
   before = sleeps; idle(); assert(sleeps == before);
   mesh::ui::companionInputEdge() = false;
   mesh::ui::companionInputWake().noteActivity(now);
-  now += 14999; idle(); assert(sleeps == before);
+  now += 19999; idle(); assert(sleeps == before);
   ++now; idle(); assert(sleeps == before + 1);
   blocks(bt_controller_active);
   blocks(bt_host_active); blocks(sensors.gps_uart); blocks(bluetooth_interface.pending);
@@ -243,7 +248,7 @@ int main() {
   before = sleeps; idle(); assert(sleeps == before);
   now += 120000; idle(); assert(sleeps == before + 1);
 }
-'''.replace("@READY@", ready).replace("@BRANCH@", branch).replace("@USB_HELD@", usb_held)
+'''.replace("@READY@", ready).replace("@FALLBACK@", fallback).replace("@BRANCH@", branch).replace("@USB_HELD@", usb_held)
         source = "#include <initializer_list>\n" + source
         flags = ("ESP32_PLATFORM", "ESP32", "ENABLE_USB_INTERFACE", "ARDUINO_USB_CDC_ON_BOOT=1",
                  'WIFI_SSID=""', "BLE_PIN_CODE=123456", "MESH_USB_LOGGING_AVAILABLE=1",

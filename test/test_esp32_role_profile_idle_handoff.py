@@ -156,10 +156,15 @@ int main() {
 
 
 COMPANION_STUBS = r'''
+#include <helpers/IdlePollSettings.h>
 #include <helpers/ui/CompanionInputWake.h>
 #define ENABLE_USB_INTERFACE 1
 #if TEST_NATIVE_USB
 #define ARDUINO_USB_CDC_ON_BOOT 1
+#endif
+#if TEST_DISPLAY_BUTTON
+#define PIN_USER_BTN 0
+#define DISPLAY_CLASS Mock
 #endif
 static bool native_ready=true;
 static uint32_t native_setup_us=0;
@@ -244,7 +249,7 @@ int main() {
 #if TEST_NATIVE_USB
   assert(board.actual_sleeps==1 && board.useful_us==64000);
 #else
-  assert(board.absolute_calls==0 && last_yield_ms==64);
+  assert(board.absolute_calls==0 && last_yield_ms==(TEST_DISPLAY_BUTTON ? 12 : 64));
 #endif
 }
 '''
@@ -254,6 +259,8 @@ class ActualEsp32RoleHandoffTest(unittest.TestCase):
     def compile_run(self, source, name):
         with tempfile.TemporaryDirectory(prefix="meshcore-private-role-handoff-") as tmp:
             path=Path(tmp)
+            (path/"helpers").mkdir()
+            (path/"helpers/IdentityStore.h").write_text("class FILESYSTEM;\n", encoding="ascii")
             (path/"esp_timer.h").write_text("#pragma once\n#include <stdint.h>\nint64_t esp_timer_get_time();\n")
             (path/"test.cpp").write_text(source, encoding="ascii")
             flags=["-std=c++17", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function"]
@@ -278,17 +285,20 @@ class ActualEsp32RoleHandoffTest(unittest.TestCase):
         start=source.index("  // USB power alone")
         end=source.index("#if defined(ESP32) && defined(WIFI_SSID)",start)
         branch=source[start:end]
+        fallback=body(source, "static uint32_t companionFallbackIdleMillis(")
         fixture=PRELUDE.replace("  uint32_t budget=30000", "  struct Prefs* getNodePrefs();\n"
             "  bool canIdleDualRadio() const { return !dual || profile_ready; }\n"
             "  mesh::powerdiag::Mask pendingWorkReason() const { return 0; }\n"
             "  uint32_t budget=30000")
         fixture=fixture.replace("  unsigned absolute_calls=0", "  bool isUsbSleepHeld() const { return false; }\n"
             "  unsigned absolute_calls=0")
-        fixture+=COMPANION_STUBS+"\nPrefs* Mesh::getNodePrefs() { return &prefs; }\n"
+        fixture+=COMPANION_STUBS+"\n"+fallback+"\nPrefs* Mesh::getNodePrefs() { return &prefs; }\n"
         fixture+="void idle() { const bool morse_timing=false;\n"+branch+"\n}\n"+COMPANION_MAIN
         for native in (0,1):
-            with self.subTest(native=native):
-                self.compile_run(f"#define TEST_NATIVE_USB {native}\n"+fixture,f"companion-native={native}")
+            for button in (0,1):
+                with self.subTest(native=native, button=button):
+                    defines = f"#define TEST_NATIVE_USB {native}\n#define TEST_DISPLAY_BUTTON {button}\n"
+                    self.compile_run(defines+fixture,f"companion-native={native},button={button}")
 
 
 if __name__ == "__main__":
