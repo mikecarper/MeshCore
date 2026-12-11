@@ -659,15 +659,17 @@ struct Board {
   bool isUsbHostConnected() const { return host; }
 };
 struct Interfaces { bool takePairingRequest() { return false; } };
+constexpr uint32_t BLE_PAIRING_DISPLAY_MILLIS = 120000;
 struct ReaderScreen : Screen { int saves = 0; void flush() { ++saves; } };
 '''
         members = r'''
   Board* _board;
   Interfaces* _interfaceManager;
-  uint32_t _pairing_screen_until = 0;
+  uint32_t _pairing_screen_until = 0, _last_pairing_request = 0;
+  bool _pairing_request_recent = false;
   bool hasConnection() const { return false; }
   bool isPairingScreenActive() const { return false; }
-  void finishPairingScreen(bool) {}
+  void finishPairingScreen() {}
   void servicePairingState();
 '''
         source = PREAMBLE.replace("class UITask {", stubs + "class UITask {")

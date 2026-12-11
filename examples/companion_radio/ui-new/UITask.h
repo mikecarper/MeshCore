@@ -52,7 +52,10 @@ class UITask : public AbstractUITask {
   GenericVibration vibration;
 #endif
   uint32_t _next_refresh;
-  unsigned long _pairing_screen_until;
+  uint32_t _pairing_screen_until = 0;
+  uint32_t _last_pairing_request = 0;
+  bool _pairing_request_recent = false;
+  bool _pairing_from_button = false;
   bool _deferred_msg_preview;
   bool _startup_complete = false;
   CompanionNodePrefs* _node_prefs = nullptr;
@@ -142,14 +145,12 @@ class UITask : public AbstractUITask {
   bool isPairingScreenActive() const;
   void renderPairingBanner();
   void showPairingPin(bool from_button = false);
-  bool _pairing_from_button = false;
-  void finishPairingScreen(bool timed_out);
+  void finishPairingScreen();
 
 public:
 
   UITask(mesh::MainBoard* board, MultiSerialInterface* serial) : AbstractUITask(board, serial), _display(NULL), _sensors(NULL) {
     next_batt_chck = _next_refresh = 0;
-    _pairing_screen_until = 0;
     _deferred_msg_preview = false;
     _msgcount = 0;
     ui_started_at = 0;

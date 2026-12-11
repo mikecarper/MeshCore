@@ -2770,8 +2770,7 @@ void UITask::setCurrScreen(UIScreen* c) {
 bool UITask::isPairingScreenActive() const {
   return mesh::ui::isBluetoothPairingPromptActive(
       isBluetoothEnabled(), hasBluetoothConnection(),
-      static_cast<uint32_t>(_pairing_screen_until),
-      static_cast<uint32_t>(millis()));
+      _pairing_screen_until, millis());
 }
 
 void UITask::renderPairingBanner() {
@@ -2802,47 +2801,53 @@ void UITask::showPairingPin(bool from_button) {
       ? prefs.usb : prefs.battery;
   _pairing_screen_until = now + (from_button
       ? uint32_t(profile.seconds) * 1000U : BLE_PAIRING_DISPLAY_MILLIS);
+  if (_pairing_screen_until == 0) _pairing_screen_until = 1; // zero means inactive
   if (curr == msg_preview && _msgcount > 0) {
     _deferred_msg_preview = true;
   }
-  static_cast<HomeScreen*>(home)->showFirstPage();
-  setCurrScreen(home);
+  // A phone request can use the PIN banner on the page already being read.
+  // A wake from sleep still opens the main page with the PIN.
+  if (from_button || curr != home || !_display || !_display->isOn()) {
+    static_cast<HomeScreen*>(home)->showFirstPage();
+    setCurrScreen(home);
+  }
   if (_display != NULL) {
     _display->servicePower(_board->isExternalPowered() || _board->isUsbHostConnected(), hasConnection(), true);
     _next_refresh = millis();
   }
 }
 
-void UITask::finishPairingScreen(bool timed_out) {
+void UITask::finishPairingScreen() {
   _pairing_screen_until = 0;
   _pairing_from_button = false;
 
-  if (_deferred_msg_preview && !hasConnection()
+  if (_deferred_msg_preview && curr == home && !hasConnection()
       && static_cast<MsgPreviewScreen*>(msg_preview)->hasMessages()) {
-    _deferred_msg_preview = false;
     setCurrScreen(msg_preview);
-  } else {
-    _deferred_msg_preview = false;
-    gotoHomeScreen();
-    if (timed_out && _display != NULL) {
-      _display->dismiss();
-    } else {
-      _next_refresh = millis();
-    }
   }
+  _deferred_msg_preview = false;
+  // servicePower drops the PIN wake while preserving any recent button wake.
+  _next_refresh = millis();
 }
 
 void UITask::servicePairingState() {
+  const uint32_t now = millis();
+  // Multiple passkey callbacks and phone retries are one display window.
+  // Only the quiet interval moves on a retry, never the visible PIN deadline.
+  if (_pairing_request_recent && (uint32_t(now - _last_pairing_request) >= BLE_PAIRING_DISPLAY_MILLIS
+      || !isBluetoothEnabled() || hasBluetoothConnection())) {
+    _pairing_request_recent = false;
+  }
   if (_interfaceManager->takePairingRequest()) {
-    showPairingPin();
+    if (isBluetoothEnabled() && !hasBluetoothConnection()) {
+      if (!_pairing_request_recent) showPairingPin();
+      _last_pairing_request = now;
+      _pairing_request_recent = true;
+    }
   }
 
-  if (_pairing_screen_until != 0) {
-    const bool timed_out =
-        static_cast<int32_t>(millis() - _pairing_screen_until) >= 0;
-    if (!isPairingScreenActive()) {
-      finishPairingScreen(timed_out);
-    }
+  if (_pairing_screen_until != 0 && !isPairingScreenActive()) {
+    finishPairingScreen();
   }
   if (_display != NULL && _display->servicePower(
       _board->isExternalPowered() || _board->isUsbHostConnected(),
@@ -3219,17 +3224,11 @@ void UITask::loop() {
   }
 #endif
 
-  // A button-wake PIN is a preview, not a modal pairing request. The next
-  // navigation gesture must still work; real phone requests retain priority.
+  // Navigation dismisses a manual preview. A phone PIN follows the user as
+  // a banner without consuming the gesture or resetting the selected page.
   if (_pairing_from_button && c != 0) {
     _pairing_screen_until = 0;
     _pairing_from_button = false;
-  }
-  if (isPairingScreenActive()) {
-    // Pairing has visual priority over navigation and asynchronous screens.
-    static_cast<HomeScreen*>(home)->showFirstPage();
-    if (curr != home) setCurrScreen(home);
-    c = 0;
   }
 
   if (c != 0 && curr && _display != NULL) {

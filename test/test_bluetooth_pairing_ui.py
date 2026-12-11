@@ -76,11 +76,14 @@ static_assert(mesh::ui::isBluetoothPairingPromptActive(
                 self.assertIn("if (!isBluetoothEnabled()) return;", source)
                 self.assertIn("void UITask::servicePairingState()", source)
                 self.assertIn("servicePairingState();", source)
-                self.assertIn(
-                    "if (!isPairingScreenActive()) {\n"
-                    "      finishPairingScreen(timed_out);",
-                    source,
-                )
+                if ui_path == UI_VARIANTS[0]:
+                    self.assertIn(
+                        "if (_pairing_screen_until != 0 && !isPairingScreenActive()) {\n"
+                        "    finishPairingScreen();", source)
+                else:
+                    self.assertIn(
+                        "if (!isPairingScreenActive()) {\n"
+                        "      finishPairingScreen(timed_out);", source)
 
         full_ui = UI_VARIANTS[0].read_text(encoding="utf-8")
         self.assertNotIn("else if (bluetooth_pin != 0)", full_ui)

@@ -1657,9 +1657,12 @@ does require a new identity unless one is restored.
 On Full Companion screens, an unpaired Bluetooth PIN takes priority over a
 USB/TCP connected label. Button wake shows the PIN banner without requiring
 USB to be disconnected; a second navigation press can leave this preview.
-An actual phone pairing request wakes pairing-enabled display modes and keeps
-the banner visible until completion or its two-minute expiry. Bluetooth
-scanning alone is not a pairing request.
+An actual phone pairing request wakes pairing-enabled display modes. You can
+continue paging while the PIN is visible. Phone retries do not extend the
+two-minute PIN window or bring the display back on. Another request can wake
+the display after two minutes without requests, after a successful Bluetooth
+connection ends, or after Bluetooth is turned off and back on. Scanning alone
+does not trigger the PIN window.
 
 - `off`: stays dark during normal boot and pairing; first-boot key generation
   has the temporary exception described above.

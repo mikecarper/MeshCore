@@ -14,6 +14,9 @@ HARNESS = r'''
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/ui/BluetoothPairingUiPolicy.h>
 #include <helpers/ui/CompanionHomeLayout.h>
+#include <helpers/ui/CompanionInputWake.h>
+#include <helpers/ui/MomentaryButton.h>
+#include <helpers/ui/UIScreen.h>
 #include <algorithm>
 #include <cassert>
 #include <string>
@@ -50,14 +53,31 @@ struct Interfaces {
   bool pending = false, enabled = true, usb = true, ble = false;
   bool takePairingRequest() { bool result = pending; pending = false; return result; }
 };
-struct UIScreen {};
+#define PIN_USER_BTN 0
+namespace mesh { namespace ui {
+bool rotaryOwnsButtonPin(int) { return false; }
+}}
+struct Button {
+  int event = BUTTON_EVENT_NONE;
+  int checkForCompanion() { return event; }
+} user_btn;
 struct HomeScreen : UIScreen {
+  int page = 0;
   bool pairing_pin_visible = false;
   bool hasPairingPin() const { return pairing_pin_visible; }
-  void showFirstPage() {}
+  int render(DisplayDriver&) override { return 1000; }
+  void showFirstPage() { page = 0; }
+  bool handleInput(char key) override {
+    if (uint8_t(key) == KEY_NEXT) ++page;
+    if (uint8_t(key) == KEY_PREV) --page;
+    return true;
+  }
   void flushPocketSettings() {}
 };
-struct MsgPreviewScreen : UIScreen { bool hasMessages() const { return false; } };
+struct MsgPreviewScreen : UIScreen {
+  int render(DisplayDriver&) override { return 1000; }
+  bool hasMessages() const { return false; }
+};
 struct Mesh {
   uint32_t pin = 246810;
   uint32_t getBLEPin() const { return pin; }
@@ -72,7 +92,8 @@ struct UITask {
   UIScreen* home = &home_screen;
   UIScreen* msg_preview = &preview_screen;
   UIScreen* curr = home;
-  unsigned long _pairing_screen_until = 0;
+  uint32_t _pairing_screen_until = 0, _last_pairing_request = 0;
+  bool _pairing_request_recent = false;
   uint32_t _next_refresh = 0;
   bool _pairing_from_button = false, _deferred_msg_preview = false;
   int _msgcount = 0;
@@ -90,10 +111,13 @@ struct UITask {
   bool isPairingScreenActive() const;
   void renderPairingBanner();
   void showPairingPin(bool from_button = false);
-  void finishPairingScreen(bool timed_out);
+  void finishPairingScreen();
   void servicePairingState();
   char checkDisplayOn(char c);
-  void navigation(char c);
+  char handleLongPress(char c) { return c; }
+  char handleDoubleClick(char c) { return checkDisplayOn(c); }
+  char handleMultiClick(char c, bool) { return c; }
+  void navigation(int event);
 };
 @METHODS@
 static void homePairing(UITask* _task, TestDisplay& display) {
@@ -145,9 +169,21 @@ int main(int argc, char** argv) {
   assert(display.isOn() && ui.isPairingScreenActive());
   assert(!ui._pairing_from_button && interfaces.usb && !interfaces.ble);
   checkPairingPresentation(ui, display);
-  ui.navigation('n'); // Navigation may not steal a real phone pairing prompt.
+  ui.navigation(BUTTON_EVENT_CLICK);
+  assert(ui.home_screen.page == 1 && "phone PIN swallowed the screen button");
+  ui.navigation(BUTTON_EVENT_NONE);
+  assert(ui.home_screen.page == 1);
   assert(ui.isPairingScreenActive());
-  g_mock_millis += 120000;
+  for (int i = 1; i <= 5; ++i) {
+    g_mock_millis += 30000;
+    interfaces.pending = true; // Repeated phone PIN requests during reconnect.
+    ui.servicePairingState();
+    ui.navigation(BUTTON_EVENT_NONE);
+    assert(ui.home_screen.page == 1);
+    assert(ui.isPairingScreenActive() == (i < 4));
+    assert(display.isOn() == (i < 4));
+  }
+  g_mock_millis += BLE_PAIRING_DISPLAY_MILLIS;
   ui.servicePairingState();
   assert(!ui.isPairingScreenActive() && !display.isOn());
 
@@ -156,8 +192,9 @@ int main(int argc, char** argv) {
   assert(display.isOn() && ui.isPairingScreenActive() && ui._pairing_from_button);
   assert(ui._pairing_screen_until - millis() == 15000);
   checkPairingPresentation(ui, display);
-  ui.navigation('n');
+  ui.navigation(BUTTON_EVENT_CLICK);
   assert(!ui.isPairingScreenActive() && !ui._pairing_from_button);
+  assert(ui.home_screen.page == 1);
   display.text.clear();
   homePairing(&ui, display);
 #if UI_POCKET_GUI
@@ -168,8 +205,13 @@ int main(int argc, char** argv) {
   else assert(display.text.empty()); // Too short: only the pairing overlay fits.
 #endif
 
-  interfaces.pending = true;
+  ui.navigation(BUTTON_EVENT_CLICK);
+  assert(ui.home_screen.page == 2);
+  interfaces.pending = true; // Fresh request after a quiet interval, already paging.
   ui.servicePairingState();
+  assert(ui.isPairingScreenActive() && ui.home_screen.page == 2);
+  ui.navigation(BUTTON_EVENT_DOUBLE_CLICK);
+  assert(ui.home_screen.page == 1);
   interfaces.ble = true; // Successful BLE pairing, not merely a USB connection.
   ui.servicePairingState();
   assert(!ui.isPairingScreenActive());
@@ -187,7 +229,7 @@ int main(int argc, char** argv) {
   interfaces.pending = true;
   ui.servicePairingState();
   assert(!display.isOn());
-  ui.finishPairingScreen(false);
+  ui.finishPairingScreen();
   ui.checkDisplayOn('n');
   assert(!display.isOn() && !ui._pairing_from_button);
   displayPowerPrefs().usb.mode = DisplayMode::ButtonPairing;
@@ -214,14 +256,16 @@ class CompanionPairingDisplayTests(unittest.TestCase):
             "bool UITask::isPairingScreenActive() const",
             "void UITask::renderPairingBanner()",
             "void UITask::showPairingPin(bool from_button)",
-            "void UITask::finishPairingScreen(bool timed_out)",
+            "void UITask::finishPairingScreen()",
             "void UITask::servicePairingState()",
             "char UITask::checkDisplayOn(char c)",
         )
         methods = "\n".join(extract_braced(source, signature) + "\n"
                             for signature in signatures)
-        navigation = extract_braced(source, "if (_pairing_from_button && c != 0)")
-        methods += "void UITask::navigation(char c) {" + navigation + "}\n"
+        loop = extract_braced(source, "void UITask::loop()")
+        navigation = loop[loop.index("  char c = 0;"):loop.index("  userLedHandler();")]
+        methods += ("void UITask::navigation(int event) { user_btn.event = event;\n"
+                    + navigation + "}\n")
         marker = "#else\n      const bool bluetooth_enabled = _task->isBluetoothEnabled();"
         compact = source[source.index(marker) + len("#else\n"):]
         condition = "if (client_label != nullptr || show_bluetooth_pin)"
