@@ -462,6 +462,73 @@ are disabled even if the installed bootloader supports SD. No RAK15002 SD
 bootloader handoff is claimed. Update this trial firmware over USB/BLE; normal
 RAK4631 receiver targets and MeshTower SD self-update are unchanged.
 
+## SenseCAP Solar P1 and P1-Pro application updates
+
+### Bluetooth DFU activation on older OTAFIX bootloaders
+
+Bluetooth transfer and activation finish in separate steps. OTAFIX 2.4.10
+validates the received image before saving the flash record that marks it
+bootable. If the SoftDevice times out while erasing the settings page for
+that save, the bootloader resets with the application still marked invalid.
+The flasher can already have reported a completed transfer. The node can
+then return to DFU.
+
+Host fault injection used the tagged bootloader and flash-storage code with
+published Full and Reduced 1.19.0.1 Repeater binaries as test data. Each
+normal activation completed. A single injected SoftDevice flash error during
+the boot-settings erase produced these results:
+
+| Bootloader source tags | SenseCAP P1 profile in source | Result after the injected erase error |
+| --- | --- | --- |
+| Adafruit 0.9.2 OTAFIX 1.2-BP1.1/BP1.2 and 2.1-BP1.2 | No | Faults with the new application settings absent |
+| Adafruit 0.9.2 OTAFIX 2.2-BP1.3, 2.4, and 2.4.1 previews 1–15 | Yes | Faults with the new application settings absent |
+| Adafruit 0.11.0 OTAFIX 2.4.2–2.4.12, including 2.4.6 and 2.4.9 | Yes | Faults with the new application settings absent |
+| Adafruit 0.11.0 OTAFIX 2.4.13–2.4.14 | Yes | Retries and commits valid application settings |
+
+The 0.9.2 1.2-BP1.1 tag shares the relevant source with BP1.2. Preview tags
+4–14 share it with preview 3. Those results follow from exact source matches.
+The 0.9.2 2.4/2.4.1-preview and 0.11.0 2.4.2–2.4.12 save flows can also
+reach a vector-only boot fallback after a later write error. That fallback
+does not establish a valid settings record. The host simulation verifies
+settings commit behavior. It does not establish physical board compatibility
+or the cause of the reported unit's failure. The 2.4.10 QSPI LoRa apply code
+separately reconstructed the published full and delta packages.
+[OTAFIX 2.4.13 flash retry change](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/v0.11.0-OTAFIX2.4.13/changelog.md)
+
+Keymind leaves Bluetooth `start ota` available on older versions, including
+for an exact-board bootloader update. A reported SenseCAP node recovered after
+its bootloader was updated over Bluetooth from 2.4.10 to 2.4.14. Check the
+installed bootloader with `get bootloader.ver`, then check that the application
+actually starts with `ver` after updating. A completed transfer alone does
+not prove that activation finished. Application-only images keep the installed
+bootloader.
+
+If the unit remains unresponsive, attach USB data and double-press RESET,
+then reinstall the matching SenseCAP Solar application. OTAFIX 2.4.13 and
+later address this flash-save failure mode. The 1.19.0.1 application can
+activate on older bootloaders when the flash save succeeds.
+[Seeed's USB recovery procedure](https://wiki.seeedstudio.com/get_started_with_meshcore_solar_node/)
+
+To keep the installed bootloader, use one of these application-update paths:
+
+- **Local USB UF2 or serial DFU:** The 2.4.10 bootloader saves application
+  settings through direct NVMC writes on its non-Bluetooth path. Enter USB DFU
+  with two RESET presses and install the matching SenseCAP application image.
+- **LoRa/QSPI OTA:** If the running Keymind firmware and installed bootloader
+  report support for the exact SenseCAP target, the 2.4.10 QSPI apply path
+  commits settings through direct NVMC writes. This avoids the Bluetooth
+  SoftDevice flash operation tested above. The 2.4.10 installer has no
+  automatic rollback if the new application fails to start. Check that the
+  application returns with `ver` after installation.
+- **Bluetooth DFU retry after a failed activation:** If the application has
+  not started and the bootloader still advertises DFU, resend the same
+  matching application ZIP once and verify that the application starts.
+  A successful transfer indication alone is insufficient.
+
+These paths can recover or bypass a transient flash-save failure. Application
+firmware cannot add retries to the old bootloader's Bluetooth flash handler
+after control has passed to that bootloader.
+
 ## Automatic rollback on canonical RAK4631 receivers
 
 The combined RAK4631 OTAFIX bootloader with rollback support lets the receiver
