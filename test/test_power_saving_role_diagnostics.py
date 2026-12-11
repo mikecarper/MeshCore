@@ -177,8 +177,8 @@ int main() {
         source = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text(encoding="ascii")
         methods = "\n".join(extract_braced(source, signature) for signature in (
             "bool MyMesh::hasPendingWork() const",
-            "mesh::powerdiag::Mask MyMesh::pendingWorkReason() const",
-            "uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms) const",
+            "mesh::powerdiag::Mask MyMesh::pendingWorkReason(bool allow_rs232_cpu_idle) const",
+            "uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms, bool allow_rs232_cpu_idle) const",
             "uint32_t MyMesh::getPowerSaveSleepSeconds(uint32_t max_secs) const",
         ))
         code = r'''
@@ -240,8 +240,8 @@ struct MyMesh {
   }
   uint32_t limitSleepToScheduledRadioWork(uint32_t value) const { return value; }
   bool hasPendingWork() const;
-  mesh::powerdiag::Mask pendingWorkReason() const;
-  uint32_t getPowerSaveSleepMilliseconds(uint32_t max_ms) const;
+  mesh::powerdiag::Mask pendingWorkReason(bool allow_rs232_cpu_idle = false) const;
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t max_ms, bool allow_rs232_cpu_idle = false) const;
   uint32_t getPowerSaveSleepSeconds(uint32_t max_secs) const;
 };
 @METHODS@
@@ -279,6 +279,13 @@ int main() {
     check(node._cli.tx_pending, Reason::Scheduled);
     check(node._cli.rx_pending, Reason::Scheduled);
     check(node.uart.running, Reason::Bridge);
+    node.uart.running = true;
+    node.active_rs232_bridge_uart = 1;
+    assert(node.pendingWorkReason(true) == 0);
+    node.queue = true;
+    assert(node.pendingWorkReason(true) == mask(Reason::Queue));
+    node.queue = false;
+    node.uart.running = false;
     node.active_rs232_bridge_uart = 1;
     assert(node.pendingWorkReason() == mask(Reason::BridgeCleanup));
     node.active_rs232_bridge_uart = 0;

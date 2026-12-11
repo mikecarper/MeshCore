@@ -3993,6 +3993,11 @@ void MyMesh::begin(bool has_display, bool radio_available,
   _prefs.rx_powersaving_enabled = constrain(_prefs.rx_powersaving_enabled, 0, 1);
   _prefs.powersaving_enabled = constrain(_prefs.powersaving_enabled, 0, 1);
 #if defined(ESP32_PLATFORM)
+#if defined(ESP_PLATFORM)
+  uint16_t stored_cpu_clock = 0;
+  if (mesh::esp32::cpuclock::readStoredSelection(stored_cpu_clock))
+    _prefs.cpu_freq_mhz = stored_cpu_clock;
+#endif
   if (!mesh::esp32::cpuclock::validSelection(_prefs.cpu_freq_mhz)
       || (_prefs.cpu_freq_mhz && !board.supportsCpuFrequencyMHz(_prefs.cpu_freq_mhz)))
     _prefs.cpu_freq_mhz = 0;
@@ -4994,7 +4999,11 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   if (mesh::esp32::handleBootSlotCommand(command, board, reply, reply_size)) return true;
   if (mesh::esp32::cpuclock::handleCommand(board, _prefs.cpu_freq_mhz,
           _prefs.powersaving_enabled != 0, command, reply, reply_size,
+#if defined(ESP_PLATFORM)
+          [this]() { return mesh::esp32::cpuclock::saveStoredSelection(_prefs.cpu_freq_mhz); })) return true;
+#else
           [this]() { return savePrefs(); })) return true;
+#endif
   if (mesh::esp32::handlePowerTestCommand(command, reply, reply_size, true)) return true;
 #endif
 #if defined(NRF52_PLATFORM) && defined(OTA_SD_STORE)
@@ -9378,6 +9387,9 @@ void MyMesh::handleCmdFrame(size_t len) {
     // Formatting is synchronous in the command-dispatch loop. Keep the
     // requesting transport available if storage rejects/fails the erase.
     bool success = _store->formatFileSystem();
+#if defined(ESP32_PLATFORM) && defined(ESP_PLATFORM)
+    if (success) success = mesh::esp32::cpuclock::eraseStoredSelection();
+#endif
     if (success) {
 #if MESH_ENABLE_TX_BEACONS
       suspendBeacons();
@@ -12698,7 +12710,11 @@ bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_
 #if MESH_ENABLE_TX_BEACONS
     suspendBeacons();
 #endif
-    if (_store->formatFileSystem()) {
+    bool erased = _store->formatFileSystem();
+#if defined(ESP32_PLATFORM) && defined(ESP_PLATFORM)
+    if (erased) erased = mesh::esp32::cpuclock::eraseStoredSelection();
+#endif
+    if (erased) {
       stopContactsIterator();
       resetContacts();
       MyMesh::onContactCacheFlushed();
@@ -13307,6 +13323,9 @@ complete_line:
       suspendBeacons();
 #endif
       bool success = _store->formatFileSystem();
+#if defined(ESP32_PLATFORM) && defined(ESP_PLATFORM)
+      if (success) success = mesh::esp32::cpuclock::eraseStoredSelection();
+#endif
 #if MESH_ENABLE_ETHERNET_TUNNEL
       if (success && !eraseEthernetSettings()) {
         output.println("  Error: file system erased, but Ethernet settings erase failed");

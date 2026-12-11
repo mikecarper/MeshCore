@@ -29,6 +29,40 @@ def compile_run(sources, defines=()):
 
 
 class PowerTestControlsTest(unittest.TestCase):
+    def test_temporary_clock_never_keeps_a_low_range_when_usb_returns(self):
+        compile_run([r'''
+#include <cassert>
+#include <helpers/esp32/PowerTestControls.h>
+using namespace mesh::esp32;
+struct Board {
+ bool host=true;
+ unsigned restores=0;
+ bool isUsbHostConnected(){return host;}
+ uint16_t getCpuFrequencyMHz(){return 80;}
+ bool applyCpuFrequencyMHz(uint16_t selected,bool saving){
+   assert(selected==0 && saving);++restores;return true;
+ }
+};
+int main(){
+ Board board;auto& range=temporaryCpuRange();
+ range=TemporaryCpuRange();range.minimum=2;range.maximum=20;
+ range.armed_until=30000;range.duration_ms=10000;
+ assert(serviceTemporaryCpuRange(board,0,true,100));
+ assert(!range.host_absent_since && !range.expires_at);
+ board.host=false;
+ assert(serviceTemporaryCpuRange(board,0,true,1000));
+ assert(range.host_absent_since==1000);
+ board.host=true;
+ assert(serviceTemporaryCpuRange(board,0,true,5000));
+ assert(!range.host_absent_since && !range.expires_at);
+ assert(!serviceTemporaryCpuRange(board,0,true,30000));
+ assert(!range.armed_until && !range.duration_ms && !board.restores);
+ range.minimum=2;range.expires_at=50000;
+ assert(serviceTemporaryCpuRange(board,0,true,35000)==false);
+ assert(range.host_interrupted && !range.expires_at && board.restores==1);
+}
+'''])
+
     def test_bounds_local_authority_summary_and_reset(self):
         compile_run([r'''
 #include <cassert>
@@ -46,14 +80,17 @@ static bool command(const char* text,bool local=true) {
 int main(){
  assert(command("get powersaving.test"));
  assert(strstr(reply,"sleep=on slice_ms=10 guard_ms=4 min_ms=2 settle_ms=auto"));
- assert(strstr(reply,"RAM only"));
+ assert(strstr(reply,"uart_idle=off")&&strstr(reply,"RAM only"));
+ assert(!uartIdleSleepEnabled());
+ assert(command("set powersaving.test uart_idle on",false)&&strstr(reply,"local only"));
+ assert(!uartIdleSleepEnabled());
  assert(!command("get powersaving.other"));
  assert(command("set powersaving.test sleep off",false)&&strstr(reply,"local only"));
  assert(manualCpuSleepEnabled());
  assert(command("get powersaving.test",false)&&strstr(reply,"local only"));
  for(const char* invalid:{"slice_ms 1","slice_ms 21","guard_ms 21","guard_ms -1",
        "min_ms 0","min_ms 11","settle_ms 0","settle_ms 51","min_ms 2x",
-       "slice_ms 99999999999999999","uart_quiet 4","uart_quiet 301","sleep maybe"}){
+       "slice_ms 99999999999999999","uart_idle maybe","uart_quiet 4","uart_quiet 301","sleep maybe"}){
    char input[96];snprintf(input,sizeof(input),"set powersaving.test %s",invalid);
    assert(command(input)&&strstr(reply,"Error:"));
  }
@@ -62,7 +99,12 @@ int main(){
  assert(command("set powersaving.test min_ms 1"));assert(profileSleepMinimumMicros()==1000);
  assert(command("set powersaving.test settle_ms 50"));assert(profileSleepSettleMillis(7)==50);
  assert(command("set powersaving.test sleep off"));assert(!manualCpuSleepEnabled());
+ assert(command("set powersaving.test uart_idle on")&&strstr(reply,"uart_idle=on"));
+ assert(uartIdleSleepEnabled());
+ assert(command("set powersaving.test uart_idle off")&&!uartIdleSleepEnabled());
+ assert(command("set powersaving.test uart_idle on")&&uartIdleSleepEnabled());
  assert(command("set powersaving.test reset"));
+ assert(!uartIdleSleepEnabled());
  assert(manualCpuSleepEnabled()&&profileSleepSliceMillis()==10&&profileSleepGuardMicros()==4000);
  assert(profileSleepMinimumMicros()==2000&&profileSleepSettleMillis(7)==7);
  assert(command("set powersaving.test uart_quiet 5")&&strstr(reply,"unsupported"));
@@ -142,7 +184,7 @@ int main(){
  assert(sleep_calls==1); // recovery is due before the minimum useful sleep
  mock_millis=11200;board.servicePowerTestControls();
  assert(Serial&&Serial.begins==1&&!board.uart_quiet_restore_at);
- board.sleepMilliseconds(10);assert(sleep_calls==1); // normal UART guard restored
+ board.sleepMilliseconds(10);assert(sleep_calls==1); // restored default console guard
  // An acknowledgement which never drains leaves the console available.
  assert(board.handleUartQuiet(UartQuietAction::Schedule,5,reply,sizeof(reply)));
  mock_millis+=2000;board.servicePowerTestControls(false);
@@ -225,8 +267,11 @@ int main(){
      return static_cast<ESP32Board*>(ptr)->handleUartQuiet(action,seconds,out,size);
    });
  mesh::esp32::powerTestControls().guard_ms=15;
+ assert(mesh::esp32::handlePowerTestCommand("set powersaving.test uart_idle on",reply,sizeof(reply),true));
+ assert(strstr(reply,"Error:")&&!mesh::esp32::uartIdleSleepEnabled());
  assert(mesh::esp32::handlePowerTestCommand("set powersaving.test reset",reply,sizeof(reply),true));
- assert(mesh::esp32::profileSleepGuardMicros()==4000&&strstr(reply,"uart=unsupported"));
+ assert(mesh::esp32::profileSleepGuardMicros()==4000&&strstr(reply,"uart=unsupported")
+        &&strstr(reply,"uart_idle=unsupported"));
  assert(session_actions==0);
 }
 '''

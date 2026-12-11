@@ -96,7 +96,7 @@ int main() {
 
     def test_compiled_full_transports_do_not_exclude_runtime_idle_sleep(self):
         main = (ROOT / "examples/companion_radio/main.cpp").read_text()
-        ready = function(main, "static bool companionNativeUsbLightSleepReady()")
+        ready = function(main, "static bool companionManualLightSleepReady()")
         fallback = function(main, "static uint32_t companionFallbackIdleMillis(")
         usb_held = function((ROOT / "src/helpers/ESP32Board.h").read_text(),
                             "bool isUsbSleepHeld()")
@@ -155,6 +155,7 @@ struct Board {
     ++sleeps;
     return true;
   }
+  bool idleUntilMicroseconds(uint32_t deadline) { return sleepUntilMicroseconds(deadline); }
 } board;
 struct Prefs { bool powersaving_enabled = true; } prefs;
 struct TestRadio : mesh::Radio {

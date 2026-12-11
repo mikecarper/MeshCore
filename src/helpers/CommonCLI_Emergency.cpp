@@ -141,6 +141,9 @@ void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   _emergency_power.begin(loaded, millis());
   _emergency_radio_sleeping = false;
   loadPowerSchedule(fs);
+#if MESH_ENABLE_BATTERY_FORWARDING
+  loadRelayDaylight(fs);
+#endif
 }
 
 bool CommonCLI::saveEmergencyPower(const mesh::emergencypower::Settings& settings) {
@@ -385,6 +388,9 @@ uint32_t CommonCLI::emergencySleepMilliseconds() {
 
 bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {
   if (!command || !reply) return false;
+#if MESH_ENABLE_BATTERY_FORWARDING
+  if (handleRelayDaylightCommand(command, reply)) return true;
+#endif
   if (handlePowerScheduleCommand(command, reply)) return true;
   const char* value;
   if (emergencyCommand(command, "get power.emergency", value)) {

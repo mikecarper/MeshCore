@@ -33,6 +33,7 @@ Work mesh_hil_profile_timing_work = {};
 #include <esp_heap_caps.h>
 #include <esp_timer.h>
 #include <driver/gpio.h>
+#include <helpers/esp32/PeripheralIdle.h>
 #include "../esp32/PowerTestControls.h"
 #elif defined(NRF52_PLATFORM)
 #include <utility/debug.h>
@@ -145,6 +146,9 @@ static
 #endif
 void setFlag0() {
   radio_interrupt_events[0].record();
+#if defined(ESP32_PLATFORM)
+  mesh::esp32::signalPeripheralIdleRadioEvent();
+#endif
 #if defined(RP2040_PLATFORM)
   // Keep a radio arrival visible between the repeater's check and WFE.
   __asm volatile("sev" ::: "memory");
@@ -157,6 +161,9 @@ static
 #endif
 void setFlag1() {
   radio_interrupt_events[1].record();
+#if defined(ESP32_PLATFORM)
+  mesh::esp32::signalPeripheralIdleRadioEvent();
+#endif
 #if defined(RP2040_PLATFORM)
   __asm volatile("sev" ::: "memory");
 #endif

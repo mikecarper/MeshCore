@@ -439,9 +439,9 @@ int main() {
         for role_source in role_sources:
             role = role_source.read_text()
             signature = (
-                "mesh::powerdiag::Mask SensorMesh::pendingWorkReason() const"
+                "mesh::powerdiag::Mask SensorMesh::pendingWorkReason("
                 if role_source.name == "SensorMesh.cpp"
-                else "mesh::powerdiag::Mask MyMesh::pendingWorkReason() const"
+                else "mesh::powerdiag::Mask MyMesh::pendingWorkReason("
             )
             has_pending_work = function_body(role, signature)
             self.assertIn("hasPendingOtaApply()", has_pending_work, role_source)

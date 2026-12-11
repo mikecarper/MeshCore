@@ -510,7 +510,7 @@ int main() { Integrated radio; Base& base = radio; assert(!base.supportsRxPowerS
                 source = (ROOT / "examples" / role / (name + ".cpp")).read_text(encoding="ascii")
                 header = (ROOT / "examples" / role / (name + ".h")).read_text(encoding="ascii")
                 self.assertIn("_cli.hasPendingRadioSettings()", extract_braced(
-                    source, f"mesh::powerdiag::Mask {name}::pendingWorkReason() const"))
+                    source, f"mesh::powerdiag::Mask {name}::pendingWorkReason("))
                 self.assertIn("!_cli.hasPendingRadioSettings()", extract_braced(
                     header, "bool canRecoverUsbLogging() const"))
         tracker = (ROOT / "examples/simple_sensor/Tracker.cpp").read_text(encoding="ascii")

@@ -9,12 +9,9 @@ class CompanionInputWake {
   bool active = false;
 
 public:
-#if defined(ESP32_PLATFORM)
-  // Leave time for the ESP32 display's default 15-second timeout to finish.
+  // Leave margin beyond the default 15-second display timeout so its power
+  // service runs even when the configured idle poll is several seconds.
   static constexpr uint32_t holdMillis = 20000;
-#else
-  static constexpr uint32_t holdMillis = 15000;
-#endif
 
   void noteActivity(uint32_t now) {
     last_activity = now;

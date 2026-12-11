@@ -224,7 +224,7 @@ int main() {
                     f'bool {name}::isTxPowerApplied(')
                 self.assertIn('return radio_driver.isTxPowerApplied(power_dbm);', applied)
                 pending = extract_braced(source,
-                    f'mesh::powerdiag::Mask {name}::pendingWorkReason() const')
+                    f'mesh::powerdiag::Mask {name}::pendingWorkReason(')
                 # Include pending intent during hardware-failure backoff too:
                 # nRF52's event-driven sleep has no guaranteed timer wake.
                 self.assertIn('_cli.hasPendingRadioSettings()', pending)

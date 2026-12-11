@@ -36,7 +36,7 @@ class CommonCLISaveResultsTest(unittest.TestCase):
             'if (memcmp(config, "flood.advert.interval ", 22) == 0)',
             'if (memcmp(config, "advert.interval ", 16) == 0)',
             'if (memcmp(config, "flood.retry.count ", 18) == 0)',
-            'if (memcmp(config, "guest.password ", 15) == 0)',
+            'if (strncmp(config, "guest.password", 14) == 0',
             'if (memcmp(config, "prv.key ", 8) == 0)',
             'if (memcmp(config, "multi.acks ", 11) == 0)'))
         handler = extract_braced(source, 'void CommonCLI::handleCommand(')

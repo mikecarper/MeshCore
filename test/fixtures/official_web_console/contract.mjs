@@ -59,7 +59,7 @@ try {
     await command('TIME '+elapsed);
     assert.equal(writes,before,'An idle web console gained an artificial keepalive');
     await query('get powersaving','  -> > on\n','idle query');
-    assert.equal(state[1],0,'An open web console entered light sleep');
+    assert.equal(state[1],0,'An active web console entered light sleep');
   }
   await client.disconnect();await connect();
   await query('get powersaving','  -> > on\n','reopen query');
@@ -67,15 +67,11 @@ try {
   await command('HOST_OFF');await command('TIME 180002');
   assert.equal(state[1],0,'Disabled power saving slept');
   await query('set powersaving on','  -> OK - powersaving on\n','enable battery power saving');
-  // Closing Web Serial or disconnecting the USB-to-UART bridge cannot prove
-  // that a raw UART driver is no longer needed. Only driver disposal releases
-  // its sleep veto; native CDC continues using actual host availability.
-  if(rawUart) await command('DRIVER_END');
-  // Expire native CDC's existing 120-second host-loss grace, measured from
-  // the last positive host observation at 180001 after the clock wrapped.
-  await command('TIME 300001');
+  if (rawUart) await query('set powersaving.test uart_idle on','uart_idle=on','enable UART idle sleep');
+  // Expire the raw UART activity hold or the native USB host-loss grace.
+  await command('TIME '+(rawUart ? 315002 : 300001));
   assert.equal(state[1],1,'USB protection permanently disabled battery power saving');
-  console.log('Official console: CRLF, no-DTR idle, power saving, reopen and released-driver sleep passed');
+  console.log('Official console: CRLF, active console, power saving, reopen and idle sleep passed');
 } finally {
   if(client?.connected) await client.disconnect();
   firmware.stdin.end();

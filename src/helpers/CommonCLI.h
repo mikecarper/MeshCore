@@ -1068,6 +1068,14 @@ class CommonCLI {
   bool _com_prefs_needs_upgrade = false;  // old-format legacy prefs detected; rewrite once after load
   bool _common_save_result_known = false;
   bool _common_save_succeeded = false;
+#if defined(ESP_PLATFORM)
+  bool _fast_common_prefs_ready = false;
+  bool _fast_common_prefs_replay_ok = true;
+#if defined(WITH_MQTT_BRIDGE)
+  bool _fast_observer_prefs_ready = false;
+  bool _fast_observer_prefs_replay_ok = true;
+#endif
+#endif
   bool _tx_power_pending = false;
   uint32_t _tx_power_retry_at = 0;
   uint32_t _primary_radio_apply_at = 0;
@@ -1128,6 +1136,16 @@ class CommonCLI {
 #ifdef WITH_MQTT_BRIDGE
   bool recoverCommonPrefsFiles(FILESYSTEM* fs);
   bool saveCommonPrefsImageAtomically(FILESYSTEM* fs);
+#endif
+#if defined(ESP_PLATFORM)
+  bool saveFastCommonPrefs();
+  void replayFastCommonPrefs(FILESYSTEM* fs);
+#if defined(WITH_MQTT_BRIDGE)
+  bool saveFastObserverPrefs();
+  void replayFastObserverPrefs(FILESYSTEM* fs);
+#endif
+#endif
+#ifdef WITH_MQTT_BRIDGE
   void loadMQTTPrefs(FILESYSTEM* fs, MQTTPrefsAtomicStore::LegacyUpgradeGate* legacy_upgrade);
   bool saveMQTTPrefs(FILESYSTEM* fs);
 #endif

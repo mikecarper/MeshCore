@@ -24,6 +24,7 @@
 #include "PowerSavingDiagnostics.h"
 #include "ui/CompanionInputWake.h"
 #include "esp32/LightSleepPolicy.h"
+#include "esp32/PeripheralIdle.h"
 #include "esp32/PowerTestControls.h"
 #include "esp32/CpuClockPolicy.h"
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
@@ -101,6 +102,10 @@ protected:
   uint32_t uart_quiet_start_at = 0;
   uint32_t uart_quiet_restore_at = 0;
   uint16_t uart_quiet_seconds = 0;
+#if !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT
+  uint32_t uart_console_last_rx = 0;
+  bool uart_console_active = false;
+#endif
 #if MESH_ESP32_USB_CONSOLE_COOPERATIVE
   mesh::UsbHostSleepPolicy usb_host_sleep_policy;
 #endif
@@ -262,7 +267,7 @@ public:
 #elif (defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT) || defined(ENABLE_USB_INTERFACE)
     config.light_sleep_enable = false;
 #else
-    config.light_sleep_enable = companion_cpu_clock_policy && powersaving;
+    config.light_sleep_enable = companion_cpu_clock_policy && powersaving && !Serial;
 #endif
     if (esp_pm_configure(&config) != ESP_OK) return false;
     // IDF applies its new clock table on a PM mode transition. Yield before
@@ -442,6 +447,15 @@ public:
     sleepMicrosecondsImpl(wake_us, require_timer, false, 0);
   }
 
+  void observeUartConsoleInput() {
+#if !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT
+    if (Serial && Serial.available() > 0) {
+      uart_console_last_rx = millis();
+      uart_console_active = true;
+    }
+#endif
+  }
+
   // Radio-profile visits use the low 32 bits of esp_timer_get_time()/micros().
   // An absolute deadline prevents setup work or a task preemption from making
   // the sleep slice outlast the visit which the scanner proved safe.
@@ -449,8 +463,15 @@ public:
     return sleepMicrosecondsImpl(0, true, true, deadline_us);
   }
 
+  // Single-profile Companion idle may use a FreeRTOS idle wait when
+  // the hardware UART has to remain powered. Scanner timing keeps its own API.
+  bool idleUntilMicroseconds(uint32_t deadline_us) {
+    return sleepMicrosecondsImpl(0, true, true, deadline_us, true);
+  }
+
   bool sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,
-                            bool has_deadline, uint32_t deadline_us) {
+                            bool has_deadline, uint32_t deadline_us,
+                            bool allow_uart_idle = false) {
     using mesh::powerdiag::Reason;
     const bool diagnostics = mesh::powerdiag::enabled();
     // Preserve native-host signal history even while a test disables sleep.
@@ -487,6 +508,8 @@ public:
     };
     bool keep_awake = inhibit_sleep
         || hold(usb_sleep_held, Reason::UsbSession, 1)
+        || hold(mesh::esp32::temporaryCpuRange().native_usb_resume_hold,
+                Reason::UsbRecovery, 2)
         || hold(isRadioTestActive(), Reason::Board, 2);
 #if defined(MOMENTARY_BUTTON_WAKE_FROM_SLEEP) && MOMENTARY_BUTTON_WAKE_FROM_SLEEP
     if (!companion_button_wake && button_wake_hold_active) {
@@ -495,11 +518,13 @@ public:
     }
 #endif
 #if !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT
-    // External USB-to-UART chips cannot report host attachment here. Light
-    // sleep loses their first input bytes; UART wake loses the wake character
-    // too. HardwareSerial's bool reports an installed driver, not a USB host.
-    // Keep an enabled console available even before its first command.
-    keep_awake = keep_awake || hold(static_cast<bool>(Serial), Reason::SerialIO);
+    // Preserve the first command on a USB-to-UART bridge by default. An
+    // operator can allow idle sleep and use a wake preamble before a command.
+    observeUartConsoleInput();
+    uart_console_active = uart_console_active && Serial
+        && uint32_t(millis() - uart_console_last_rx) < 15000UL;
+    const bool uart_can_sleep = mesh::esp32::uartIdleSleepEnabled() && !uart_console_active;
+    keep_awake = keep_awake || hold(Serial && !uart_can_sleep, Reason::SerialIO);
 #endif
 #if MESH_USB_LOGGING_AVAILABLE
     // A live logging stream must also remain available before a host opens
@@ -512,6 +537,21 @@ public:
     }
     if (keep_awake) {
       if (diagnostics) mesh::powerdiag::boardVeto(veto_reason, millis(), veto_detail);
+#if !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT
+      if (veto_reason == Reason::SerialIO && (has_deadline ? allow_uart_idle : wake_us != 0)) {
+        const uint32_t irq = getIRQGpio();
+        const uint32_t end_us = has_deadline ? deadline_us
+            : uint32_t(esp_timer_get_time()) + (wake_us > INT32_MAX ? INT32_MAX : uint32_t(wake_us));
+        mesh::esp32::waitForPeripheralIdle(end_us, [irq]() {
+          return Serial.available() > 0 || (irq != UINT32_MAX && gpio_get_level(gpio_num_t(irq)) == HIGH);
+        });
+        // UART work gets another loop immediately if it blocked even this
+        // short wait. In particular, avoid the Companion's longer fallback.
+        return true;
+      }
+#else
+      (void)allow_uart_idle;
+#endif
       if (!has_deadline) delay(1); // A bounded profile visit must retain polling.
       return false;
     }

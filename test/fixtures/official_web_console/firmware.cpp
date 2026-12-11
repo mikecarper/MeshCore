@@ -53,6 +53,7 @@ struct MyMesh {
   void set(const char* config, char* reply) { @SETTER@ }
   void get(const char* config, char* reply) { @GETTER@ }
   void handleUsbCommand(const char* command, char* reply) {
+    if (mesh::esp32::handlePowerTestCommand(command, reply, 160, true)) return;
     if (!strncmp(command, "set ", 4)) set(command + 4, reply);
     else if (!strncmp(command, "get ", 4)) get(command + 4, reply);
     else strcpy(reply, "Unknown");
@@ -97,7 +98,10 @@ int main() {
           assert(sscanf(line.c_str() + n, "%2x", &byte) == 1);
           console.input.push_back(uint8_t(byte));
         }
+        Serial.rx_pending = console.available();
+        board.observeUartConsoleInput();
         while (console.available()) serviceCommandInterfaces();
+        Serial.rx_pending = 0;
       }
     } else if (line.rfind("TIME ", 0) == 0) {
       mock_millis = std::stoul(line.substr(5)); power_loop();
@@ -105,8 +109,6 @@ int main() {
       console.input.clear(); console.output.clear(); command[0] = 0;
     } else if (line == "HOST_OFF") {
       attachHost(false);
-    } else if (line == "DRIVER_END") {
-      Serial.end();
     } else { assert(false && "Unknown peripheral operation"); }
     emit();
   }

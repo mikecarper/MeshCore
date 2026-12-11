@@ -3689,6 +3689,7 @@ Room-server login settings are unchanged.
 
 ```text
 get guest.password
+set guest.password
 set guest.password <password>
 ```
 
@@ -3699,6 +3700,9 @@ set guest.password <password>
 **Set by build flag:** `ROOM_PASSWORD` (Room Server only)
 
 **Default:** `<blank>`
+
+`set guest.password` with no value clears the password. If guest logins are on,
+clearing the password permits passwordless guest access.
 
 Repeater guest logins must also be enabled with `set guest on`. Changing this
 password takes effect immediately; use `set guest off` to remove existing guest
@@ -4462,10 +4466,11 @@ enabled, preserving the first web-console command after idle even with all
 bridges and USB logging stopped. This guard has no idle timeout and also covers
 a computer's first connection after boot. These builds enable that console at
 startup, so MCU light sleep is unavailable while it remains enabled, including
-on battery. `set powersaving on` still enables sensor/GPS power-saving policies;
-the CPU continues normal idle yielding while keeping the console available.
-A running MQTT, RS232 or ESP-NOW bridge keeps infrastructure awake even when
-`get powersaving` reports `on`; that readback alone does not prove MCU sleep.
+on battery. `set powersaving on` still enables sensor/GPS power-saving policies
+and lets the CPU idle with the UART powered. A LoRa receive interrupt can end
+that wait early. A running MQTT, RS232 or ESP-NOW bridge blocks MCU light sleep.
+On ESP32, a quiet, active RS232 bridge can use the same CPU idle on a single
+radio profile. `get powersaving.diag cpu` counts these waits.
 Negotiated RS232 standby can stop an unresponsive UART owner without changing
 its saved enabled flag; see `rs232.autosleep` below. Other sleep blockers still apply.
 Adding UART wake alone would still discard the characters that trigger wake,
@@ -4488,6 +4493,17 @@ the G3 infrastructure builds retain their two-minute hold. Repeaters wait
 five minutes after startup before allowing sleep.
 
 Companion firmware defaults this setting to `on`. Full Companion accepts the command from its local USB terminal and exposes the same setting in WebConfig. On ESP32 with processor speed set to Auto, it normally selects 80 MHz, enables idle yielding, and enables the GPS duty cycle for older GPS preferences that follow device power saving. While a second radio profile is active, Auto holds 80 MHz with power saving on, for every role; with power saving off, it holds the highest supported CPU speed for faster switching. SenseCAP Indicator LoRa holds 240 MHz in Auto, including the dynamic-scaling minimum, while retaining the other power-saving behavior. Explicit processor speeds remain selected when the SDK accepts them; a rejected change restores the previous setting. USB and each active wireless transport remain available; SenseCAP Indicator Full keeps only its selected BLE or infrastructure-WiFi secondary transport active. `set powersaving off` restores the board's normal CPU clock and disables that legacy GPS duty cycle. Explicit GPS modes keep their own policy. This device setting is separate from LoRa RXPS (`radio.rxps`) and WiFi modem power save (`wifi.powersave`). Infrastructure uses the same commands; its hardware and active-service sleep guards determine when the node can sleep.
+
+On ESP32, check the available CPU clocks and set a fixed speed from the CLI:
+
+```text
+get cpu.freq
+set cpu.freq 80
+set cpu.freq auto
+```
+
+The selection takes effect immediately and survives a reboot. `auto` restores
+the board's normal clock policy; `get cpu.freq` shows the actual speed.
 
 #### Diagnose what prevents power saving
 

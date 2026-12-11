@@ -248,7 +248,7 @@ public:
   void serviceBridges() {
     @SERVICE@
   }
-  bool bridgesPreventSleep() const {
+  bool bridgesPreventSleep(bool allow_rs232_cpu_idle = false) const {
     using mesh::powerdiag::mask;
     using mesh::powerdiag::Reason;
     @PENDING@

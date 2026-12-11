@@ -78,8 +78,8 @@ struct MyMesh {
   uint32_t limitSleepToMillisTimer(unsigned long, uint32_t secs) const { return secs; }
   uint32_t limitSleepToScheduledRadioWork(uint32_t secs) const { return secs; }
   bool hasPendingWork() const;
-  mesh::powerdiag::Mask pendingWorkReason() const;
-  uint32_t getPowerSaveSleepMilliseconds(uint32_t) const;
+  mesh::powerdiag::Mask pendingWorkReason(@IDLE_PARAMETER@) const;
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t@IDLE_ARGUMENT@) const;
   uint32_t getPowerSaveSleepSeconds(uint32_t) const;
 };
 @METHODS@
@@ -167,14 +167,18 @@ class LoggingSleepContractTest(unittest.TestCase):
                     source = f"examples/{role}/MyMesh.cpp"
                     methods = "\n".join(method(source, signature) for signature in (
                         "bool MyMesh::hasPendingWork() const",
-                        "mesh::powerdiag::Mask MyMesh::pendingWorkReason() const",
-                        "uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms) const",
+                        "mesh::powerdiag::Mask MyMesh::pendingWorkReason(",
+                        "uint32_t MyMesh::getPowerSaveSleepMilliseconds(",
                         "uint32_t MyMesh::getPowerSaveSleepSeconds(uint32_t max_secs) const",
                     ))
                     cpp = Path(temp) / f"{role}.cpp"
                     binary = Path(temp) / role
+                    idle_parameter = "bool allow_rs232_cpu_idle = false" if role == "simple_repeater" else ""
+                    idle_argument = ", " + idle_parameter if idle_parameter else ""
                     cpp.write_text(HARNESS.replace("@RUNNING@", running)
-                                   .replace("@METHODS@", methods))
+                                   .replace("@METHODS@", methods)
+                                   .replace("@IDLE_PARAMETER@", idle_parameter)
+                                   .replace("@IDLE_ARGUMENT@", idle_argument))
                     built = subprocess.run([
                         os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra",
                         "-I", str(ROOT / "src"), str(cpp), "-o", str(binary),

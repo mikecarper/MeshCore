@@ -140,6 +140,23 @@ packet-test failures. SDK wait time is not a current measurement.
 
 ## ESP32 processor speed and temporary test controls
 
+On ESP32 boards with an external USB-to-UART bridge, the enabled console keeps
+the UART powered so it can receive the first command after idle. With power
+saving enabled, the CPU can yield for one scheduler tick while the UART
+buffers incoming bytes. A LoRa receive interrupt can end the wait sooner.
+An active RS232 bridge can use this mode on a single radio profile when its
+receive buffer and transmit queue are empty. `get powersaving.diag cpu` shows
+the wait count, elapsed wait time, and number ended by a radio interrupt.
+These counters measure scheduler waits.
+
+For a headless test, `set powersaving.test uart_idle on` allows light sleep and keeps the CPU
+awake for 15 seconds after UART input. In this mode, press Enter until the
+console replies before sending a command. Serial clients can send repeated
+carriage returns for at least the idle polling interval, then retry a `board`
+probe until they receive a complete reply. `set powersaving.test uart_idle off`
+or a reboot restores first-command access. Native USB uses host and session
+detection.
+
 The WebConfig **Processor speed** selector and `set cpu.freq auto|80|160|240`
 save the processor clock choice. `get cpu.freq` reports the choice, actual MHz
 and supported values. The board rejects unsupported clocks. Auto retains the
@@ -169,6 +186,7 @@ radio2 experiments. They are held in RAM and reset at reboot:
 | `set powersaving.test guard_ms VALUE` | 0-20 ms | 4 ms |
 | `set powersaving.test min_ms VALUE` | 1-10 ms | 2 ms |
 | `set powersaving.test settle_ms VALUE` | `auto`, 1-50 ms | `auto` |
+| `set powersaving.test uart_idle VALUE` | `on`, `off` on hardware UART consoles | `off` |
 | `set powersaving.test uart_quiet VALUE` | 5-300 seconds, `off` | inactive |
 
 `get powersaving.test` shows the current controls; `set powersaving.test reset`

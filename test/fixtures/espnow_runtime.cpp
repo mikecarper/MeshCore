@@ -83,6 +83,7 @@ public:
     @SERVICE@
   }
   bool bridgesPreventSleep() const {
+    constexpr bool allow_rs232_cpu_idle = false;
     using mesh::powerdiag::mask;
     using mesh::powerdiag::Reason;
     @PENDING@

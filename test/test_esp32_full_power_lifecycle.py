@@ -272,9 +272,9 @@ struct MyMesh {
   @WIFI_OWNER_DECLARATION@
   bool startWebConfig(bool force_ap, char* reply, SetupWiFiAccess = SetupWiFiAccess::Configured); bool stopWebConfig(char* reply);
   bool getWebUIStatus(char* reply) const { strcpy(reply, "Web UI status"); return true; }
-  uint32_t getPowerSaveSleepMilliseconds(uint32_t) const;
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t@IDLE_ARGUMENT@) const;
   bool hasPendingWork() const; uint32_t getPowerSaveSleepSeconds(uint32_t) const;
-  mesh::powerdiag::Mask pendingWorkReason() const;
+  mesh::powerdiag::Mask pendingWorkReason(@IDLE_PARAMETER@) const;
   @INLINE_METHODS@
   void defaults() { @DEFAULTS@ }
   void startupSetup() { @STARTUP@ }
@@ -434,7 +434,7 @@ class ESP32FullPowerLifecycleTest(unittest.TestCase):
             "void MyMesh::suspendUnconfiguredSetupBridges()", "void MyMesh::serviceIdleWiFi()",
             "bool MyMesh::startWebConfig(", "bool MyMesh::startWebConfigImpl(",
             "bool MyMesh::stopWebConfig(",
-            "bool MyMesh::hasPendingWork() const", "mesh::powerdiag::Mask MyMesh::pendingWorkReason() const",
+            "bool MyMesh::hasPendingWork() const", "mesh::powerdiag::Mask MyMesh::pendingWorkReason(",
             "uint32_t MyMesh::getPowerSaveSleepMilliseconds(",
             "uint32_t MyMesh::getPowerSaveSleepSeconds("))
         wifi_owner_signature = "bool MyMesh::webConfigOwnsWiFi("
@@ -462,7 +462,10 @@ class ESP32FullPowerLifecycleTest(unittest.TestCase):
         web_source = (ROOT / "src/helpers/esp32/WebConfigServer.cpp").read_text()
         window = extract_braced(web_source, "  if (WebConfigBatch::unconfiguredSetupWindowExpired(")
         stop_owned = extract_braced(web_source, "static void stopOwnedWiFiRadio()")
+        idle_parameter = "bool allow_rs232_cpu_idle = false" if role == "simple_repeater" else ""
         return (FIXTURE.replace("@INLINE_METHODS@", inline.replace(" override", ""))
+                .replace("@IDLE_PARAMETER@", idle_parameter)
+                .replace("@IDLE_ARGUMENT@", ", " + idle_parameter if idle_parameter else "")
                 .replace("@METHODS@", methods).replace("@DEFAULTS@", defaults)
                 .replace("@WIFI_OWNER_DECLARATION@", "bool webConfigOwnsWiFi() const;" if wifi_owner else "")
                 .replace("@STARTUP@", startup).replace("@BOOT_BRIDGE@", boot_bridge).replace("@PORTAL_LOOP@", portal_loop)

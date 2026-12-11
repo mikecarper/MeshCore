@@ -72,6 +72,9 @@ struct Snapshot {
   // in the millis domain so micros wrap cannot move an entry into another bin.
   uint32_t bucket_start_ms = 0;
   uint32_t bucket_outside_calls = 0;
+  uint32_t cpu_idle_waits = 0;
+  uint32_t cpu_idle_wait_us = 0;
+  uint32_t cpu_idle_radio_wakes = 0;
   uint16_t sdk_call_bins[SdkBucketCount] = {};
   uint8_t bucket_flags = 0;
 #endif
@@ -79,7 +82,11 @@ struct Snapshot {
   bool observed = false;
   bool pending = false;
 };
+#if defined(ESP32_PLATFORM)
+static_assert(sizeof(Snapshot) <= 268, "Power diagnostics exceeded its ESP32 RAM budget");
+#else
 static_assert(sizeof(Snapshot) <= 256, "Power diagnostics exceeded its RAM budget");
+#endif
 
 inline Snapshot& state() {
   static Snapshot value;
@@ -91,6 +98,16 @@ inline void addSaturating(uint32_t& value, uint32_t amount) {
   value = amount > UINT32_MAX - value ? UINT32_MAX : value + amount;
 }
 inline void increment(uint32_t& value) { addSaturating(value, 1); }
+
+#if defined(ESP32_PLATFORM)
+inline void observeCpuIdleWait(uint32_t elapsed_us, bool radio_event) {
+  auto& value = state();
+  if (!value.enabled) return;
+  increment(value.cpu_idle_waits);
+  addSaturating(value.cpu_idle_wait_us, elapsed_us);
+  if (radio_event) increment(value.cpu_idle_radio_wakes);
+}
+#endif
 
 inline void account(Snapshot& value, uint32_t now_ms) {
   if (value.enabled && value.observed) {
@@ -278,6 +295,10 @@ inline void formatPage(unsigned page, char* reply, size_t capacity,
         (unsigned long)value.last_call_us, (long)value.detail,
         (unsigned long)ShortReturnMicros);
 #if defined(ESP32_PLATFORM)
+  } else if (page == 11) {
+    snprintf(reply, capacity, "> idle_waits=%lu idle_us=%lu radio_wakes=%lu",
+        (unsigned long)value.cpu_idle_waits, (unsigned long)value.cpu_idle_wait_us,
+        (unsigned long)value.cpu_idle_radio_wakes);
   } else if (page == 9 || page == 10) {
     const size_t first = page == 9 ? 0 : 8;
     const int initial = snprintf(reply, capacity,
@@ -340,6 +361,7 @@ inline bool handleCommand(const char* command, char* reply, size_t capacity,
 #if defined(ESP32_PLATFORM)
   else if (argument(tail, "9")) page = 9;
   else if (argument(tail, "10")) page = 10;
+  else if (argument(tail, "cpu") || argument(tail, "11")) page = 11;
 #endif
   else {
     for (size_t i = 0; i < ReasonCount; ++i) {
@@ -356,7 +378,7 @@ inline bool handleCommand(const char* command, char* reply, size_t capacity,
       }
     }
 #if defined(ESP32_PLATFORM)
-    snprintf(reply, capacity, "Error: get powersaving.diag [0-10|state|calls|time|reason]; reason pages 3-8; SDK buckets 9-10");
+    snprintf(reply, capacity, "Error: get powersaving.diag [0-11|state|calls|time|cpu|reason]; reason pages 3-8; SDK buckets 9-10");
 #else
     snprintf(reply, capacity, "Error: get powersaving.diag [0-8|state|calls|time|reason]; reason pages 3-8");
 #endif

@@ -5899,10 +5899,10 @@ uint32_t MyMesh::getPowerSaveSleepSeconds(uint32_t max_secs) const {
       mesh::power::secondsToSleepMilliseconds(max_secs)));
 }
 
-uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms) const {
+uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms, bool allow_rs232_cpu_idle) const {
   using mesh::powerdiag::mask;
   using mesh::powerdiag::Reason;
-  const mesh::powerdiag::Mask pending = max_ms ? pendingWorkReason() : mask(Reason::NoWake);
+  const mesh::powerdiag::Mask pending = max_ms ? pendingWorkReason(allow_rs232_cpu_idle) : mask(Reason::NoWake);
   if (pending) {
     if (mesh::powerdiag::enabled()) mesh::powerdiag::decision(pending, millis());
     return 0;
@@ -15761,7 +15761,7 @@ bool MyMesh::hasV4RepeaterWorkDue() const {
 }
 #endif
 
-mesh::powerdiag::Mask MyMesh::pendingWorkReason() const {
+mesh::powerdiag::Mask MyMesh::pendingWorkReason(bool allow_rs232_cpu_idle) const {
   using mesh::powerdiag::mask;
   using mesh::powerdiag::Reason;
   // Keep the original guard order and short circuit: diagnostics must not
@@ -15796,24 +15796,31 @@ mesh::powerdiag::Mask MyMesh::pendingWorkReason() const {
 #if defined(WITH_BRIDGE)
   const AbstractBridge* active_bridge = activeBridge();
   if (active_bridge && active_bridge->isRunning()) {
+#if defined(WITH_RS232_BRIDGE)
+    if (!allow_rs232_cpu_idle || active_bridge != bridge) return mask(Reason::Bridge);
+#else
     return mask(Reason::Bridge);
+#endif
   }
 #ifdef WITH_MQTT_BRIDGE
   if (mqtt_bridge && mqtt_bridge->isStopping()) return mask(Reason::BridgeCleanup);
 #endif
 #if defined(WITH_MQTT_BRIDGE) && defined(WITH_RS232_BRIDGE)
-  if (isRs232BridgeRunning()) return mask(Reason::Bridge);
+  if (!allow_rs232_cpu_idle && isRs232BridgeRunning()) return mask(Reason::Bridge);
 #endif
 #if defined(WITH_RS232_BRIDGE)
   // A partial GPS release/claim is not a completed standby. Never allow MCU
   // sleep while its UART ownership remains unresolved, even if end stopped RX.
-  if (active_rs232_bridge_uart != 0) return mask(Reason::BridgeCleanup);
+  if (!allow_rs232_cpu_idle && active_rs232_bridge_uart != 0) return mask(Reason::BridgeCleanup);
   if (bridge && rs232BridgeEnabled() && bridge->powerWakeDelayMs(millis()) == 0) return mask(Reason::BridgeWake);
 #endif
 #if defined(WITH_ESPNOW_BRIDGE) \
     && (defined(WITH_MQTT_BRIDGE) || defined(WITH_RS232_BRIDGE))
   if (espnow_bridge.isRunning()) return mask(Reason::Bridge);
 #endif
+#endif
+#if !defined(WITH_RS232_BRIDGE)
+  (void)allow_rs232_cpu_idle;
 #endif
   if (radio_driver.isWatchdogObserving()) return mask(Reason::RadioWatchdog);
   uint32_t noise_floor_delay_ms;

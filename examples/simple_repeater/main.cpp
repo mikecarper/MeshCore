@@ -846,6 +846,9 @@ static constexpr uint32_t V4MaxHousekeepingIntervalMs = 512;
 #endif
 
 void loop() {
+#if defined(ESP32_PLATFORM)
+  board.observeUartConsoleInput();
+#endif
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
   const auto quiet_block = mesh::rxquiet::runtimeBlock(
@@ -1058,13 +1061,23 @@ void loop() {
   can_power_save = can_power_save && sleep_guard(!gfsk_ota_active, mesh::powerdiag::Reason::Ota);
   uint32_t single_radio_wait_ms = 0;
 #endif
+#if defined(ESP32_PLATFORM) && defined(WITH_RS232_BRIDGE)
+  const bool rs232_running = the_mesh.isRs232BridgeRunning();
+#endif
   if (can_power_save) {
 #if defined(ESP32_PLATFORM)
     const uint32_t sleep_budget_started_us = static_cast<uint32_t>(esp_timer_get_time());
 #elif defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM)
     const uint32_t sleep_budget_started_ms = millis();
 #endif
+#if defined(ESP32_PLATFORM) && defined(WITH_RS232_BRIDGE)
+    const bool rs232_cpu_idle = rs232_running && mesh::esp32::manualCpuSleepEnabled()
+        && !board.isRadioTestActive() && !board.isOTAUpdateRunning() && !the_mesh.isDualRadioActive()
+        && radio_driver.canIdleBetweenReceivePolls() && the_mesh.canIdleWithRs232();
+    uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(mesh::power::idlePollMillis(), rs232_cpu_idle);
+#else
     uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(mesh::power::idlePollMillis());
+#endif
     uint32_t noise_floor_delay_ms = 0;
     const bool noise_floor_wait = the_mesh.getNextNoiseFloorWakeDelay(noise_floor_delay_ms);
     if (noise_floor_wait && noise_floor_delay_ms < sleep_ms) sleep_ms = noise_floor_delay_ms;
@@ -1090,7 +1103,15 @@ void loop() {
         if (!mesh::esp32::tryProfileIdleSleep(the_mesh, board, sleep_budget_started_us, sleep_ms)
             && mesh::powerdiag::enabled())
           mesh::powerdiag::decision(mesh::powerdiag::mask(mesh::powerdiag::Reason::DualRadio), millis());
-      } else
+      }
+#if defined(WITH_RS232_BRIDGE)
+      else if (rs232_cpu_idle) {
+        mesh::esp32::waitForPeripheralIdle(sleep_budget_started_us + sleep_ms * 1000UL, []() {
+          return radio_driver.hasPendingRadioInterrupt() || !the_mesh.canIdleWithRs232();
+        });
+      }
+#endif
+      else
 #endif
       {
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
@@ -1117,6 +1138,9 @@ void loop() {
   if (gfsk_ota_active) {
     if (!radio_driver.hasPendingRadioInterrupt()) delay(1);
   } else if (!morse_timing && single_radio_wait_ms < V4IdleYieldMs
+#if defined(WITH_RS232_BRIDGE)
+      && !rs232_running
+#endif
       && !radio_driver.hasPendingRadioInterrupt()) {
     if (the_mesh.isDualRadioActive()) {
       if (!board.isOTAUpdateRunning() && !board.isRadioTestActive()) {

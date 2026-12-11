@@ -60,7 +60,7 @@ def firmware_harness(*, lose_sleep_guard=False, lose_crlf=False,
         "bool isUsbDataConnected() override",
         "bool isUsbHostConnected() override")) + "\n" + sleep_held
     if lose_raw_uart_guard:
-        expression = "keep_awake = keep_awake || hold(static_cast<bool>(Serial), Reason::SerialIO);"
+        expression = "keep_awake = keep_awake || hold(Serial && !uart_can_sleep, Reason::SerialIO);"
         assert expression in methods, "Missing raw UART negative-control boundary"
         methods = methods.replace(expression, "keep_awake = keep_awake || false;")
     source = source.replace("@METHODS@", methods)
@@ -112,7 +112,7 @@ namespace mesh { namespace power { uint16_t idlePollMillis() { return 64; } } }
 """
     profile_helper = body((ROOT / "src/helpers/esp32/ProfileIdleSleep.h").read_text(),
                           "template <typename Mesh, typename Board>")
-    source += ("\nstatic int64_t esp_timer_get_time() { return micros(); }\n"
+    source += ("\n"
                "namespace mesh { namespace esp32 {\n" + profile_helper + "\n} }\n")
     return source + morse_radio + (fixture.replace("@SETTER@", setter).replace("@GETTER@", getter)
                      .replace("@COMMAND_PUMP@", pump).replace("@POWER_LOOP@", power_loop))

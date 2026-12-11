@@ -43,6 +43,7 @@
 #if defined(ESP32_PLATFORM)
 #include "BootSlot.h"
 #include <helpers/esp32/CpuClockPolicy.h>
+#include <helpers/esp32/FastPrefsStore.h>
 #include <helpers/esp32/PowerTestControls.h>
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
@@ -1124,6 +1125,14 @@ static void formatSnrDbX4Short(char* dest, size_t dest_len, int16_t snr_x4) {
 }
 
 void CommonCLI::loadPrefs(FILESYSTEM* fs) {
+#if defined(ESP_PLATFORM)
+  _fast_common_prefs_ready = false;
+  _fast_common_prefs_replay_ok = true;
+#if defined(WITH_MQTT_BRIDGE)
+  _fast_observer_prefs_ready = false;
+  _fast_observer_prefs_replay_ok = true;
+#endif
+#endif
 #if defined(MESH_RADIO_AUTO_SX1268) && MESH_RADIO_AUTO_SX1268
   // Seed the detected band's default before reading any saved preference.
   _prefs->freq = mesh::autoLoRaInitialFrequency(universalLoRaRadioFamily(), _prefs->freq);
@@ -1156,6 +1165,9 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #if !defined(WITH_MQTT_BRIDGE) && (defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM))
   mesh::hilStartupTrace("prefs_recovery_begin");
   mesh::ContactFileTransaction::recover(fs, "/com_prefs");
+#if defined(ESP_PLATFORM)
+  replayFastCommonPrefs(fs);
+#endif
   mesh::hilStartupTrace("prefs_recovery_ready");
 #endif
 #if defined(ENABLE_OTA)
@@ -1217,6 +1229,9 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   if (!recoverCommonPrefsFiles(fs)) {
     MESH_DEBUG_PRINTLN("Prefs: common preference recovery is incomplete");
   }
+#if defined(ESP_PLATFORM)
+  replayFastCommonPrefs(fs);
+#endif
   mesh::hilStartupTrace("prefs_recovery_ready");
 #endif
 
@@ -1462,6 +1477,11 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #endif
   mesh::hilStartupTrace("prefs_apply_begin");
 #if defined(ESP32_PLATFORM)
+#if defined(ESP_PLATFORM)
+  uint16_t stored_cpu_clock = 0;
+  if (mesh::esp32::cpuclock::readStoredSelection(stored_cpu_clock))
+    _prefs->cpu_freq_mhz = stored_cpu_clock;
+#endif
   if (!mesh::esp32::cpuclock::validSelection(_prefs->cpu_freq_mhz)
       || (_prefs->cpu_freq_mhz && !_board->supportsCpuFrequencyMHz(_prefs->cpu_freq_mhz)))
     _prefs->cpu_freq_mhz = 0;
@@ -1503,6 +1523,12 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   _radio_presets.begin(this, preset_hooks);
 #endif
   mesh::hilStartupTrace("prefs_apply_ready");
+#if defined(ESP_PLATFORM)
+  _fast_common_prefs_ready = true;
+#if defined(WITH_MQTT_BRIDGE)
+  _fast_observer_prefs_ready = true;
+#endif
+#endif
 }
 
 #if defined(ENABLE_OTA)
@@ -2277,10 +2303,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
   }
 }
 
-#ifdef WITH_MQTT_BRIDGE
+#if defined(WITH_MQTT_BRIDGE) || defined(ESP_PLATFORM)
 // Keep the byte layout in one place for the observer's coordinated atomic
-// legacy migration. Ordinary builds use savePrefs() directly, avoiding a
-// duplicate writer on flash-constrained targets.
+// legacy migration and for ESP32's fast durable runtime preference records.
 template <typename Writer>
 static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
   uint8_t pad[8];
@@ -2475,6 +2500,35 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
 #undef WRITE_COMMON_PREFS
   return true;
 }
+#if defined(ESP_PLATFORM)
+class CommonPrefsImageBuffer {
+public:
+  size_t write(const uint8_t* bytes, size_t size) {
+    if (size > sizeof(_bytes) - _length) return 0;
+    memcpy(_bytes + _length, bytes, size);
+    _length += size;
+    return size;
+  }
+
+  uint8_t* data() { return _bytes; }
+  const uint8_t* data() const { return _bytes; }
+  size_t size() const { return _length; }
+
+private:
+  uint8_t _bytes[mesh::esp32::fastprefs::MaxCommonImageSize];
+  size_t _length = 0;
+};
+
+bool CommonCLI::saveFastCommonPrefs() {
+  CommonPrefsImageBuffer* image = new (std::nothrow) CommonPrefsImageBuffer;
+  if (!image) return false;
+  const bool serialized = writeCommonPrefsImage(*image, _prefs);
+  const bool saved = serialized
+      && mesh::esp32::fastprefs::saveCommon(image->data(), image->size());
+  delete image;
+  return saved;
+}
+#endif
 #endif
 
 // This canonical retry/flood span contains no padding. Guard every boundary
@@ -2572,9 +2626,17 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
 #endif
   }
 #ifdef WITH_MQTT_BRIDGE
-  // Observer builds use a verified temp/backup transaction for common prefs.
-  // Radio and bridge changes must never leave a truncated boot-time image.
-  if (plan.common) _common_save_succeeded = saveCommonPrefsImageAtomically(fs);
+  // Runtime ESP32 observer changes commit a full image to NVS before replying.
+  // Boot replays it through the verified temp/backup file transaction.
+  if (plan.common) {
+#if defined(ESP_PLATFORM)
+    _common_save_succeeded = _fast_common_prefs_ready
+        ? (_fast_common_prefs_replay_ok && saveFastCommonPrefs())
+        : saveCommonPrefsImageAtomically(fs);
+#else
+    _common_save_succeeded = saveCommonPrefsImageAtomically(fs);
+#endif
+  }
   if (plan.observer) {
     _observer_save_result_known = true;
     _observer_save_succeeded = saveMQTTPrefs(fs);
@@ -2582,6 +2644,11 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
 #else
   // Observer-only saves are a no-op on roles with no observer preference image.
   if (!plan.common) return;
+#if defined(ESP_PLATFORM)
+  if (_fast_common_prefs_ready) {
+    _common_save_succeeded = _fast_common_prefs_replay_ok && saveFastCommonPrefs();
+  } else {
+#endif
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   mesh::AtomicFileWriter file(fs, "/com_prefs");
 #else
@@ -2754,6 +2821,9 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
       MESH_DEBUG_PRINTLN("ERROR: savePrefs atomic commit failed");
     }
   }
+#if defined(ESP_PLATFORM)
+  }
+#endif
 #endif
 #if MESH_USB_LOGGING_AVAILABLE
   if (plan.common && _common_save_succeeded) {
@@ -2765,6 +2835,32 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
   }
 #endif
 }
+
+#if defined(ESP_PLATFORM) && !defined(WITH_MQTT_BRIDGE)
+void CommonCLI::replayFastCommonPrefs(FILESYSTEM* fs) {
+  CommonPrefsImageBuffer* image = new (std::nothrow) CommonPrefsImageBuffer;
+  if (!image) {
+    _fast_common_prefs_replay_ok = false;
+    return;
+  }
+  const size_t size = mesh::esp32::fastprefs::readCommon(image->data(),
+      mesh::esp32::fastprefs::MaxCommonImageSize);
+  if (size) {
+    if (mesh::ContactFileTransaction::recover(fs, "/com_prefs")) {
+      mesh::ContactFileTransaction file(fs, "/com_prefs");
+      if (file && file.write(image->data(), size) == size && file.commit()) {
+        mesh::esp32::fastprefs::eraseCommon();
+      } else {
+        _fast_common_prefs_replay_ok = false;
+        MESH_DEBUG_PRINTLN("Prefs: NVS common image replay failed; retaining it");
+      }
+    } else {
+      _fast_common_prefs_replay_ok = false;
+    }
+  }
+  delete image;
+}
+#endif
 
 #ifdef WITH_MQTT_BRIDGE
 // Set default values for MQTT preferences (used when file doesn't exist or is corrupted)
@@ -3133,6 +3229,36 @@ bool CommonCLI::saveCommonPrefsImageAtomically(FILESYSTEM* fs) {
   return true;
 }
 
+#if defined(ESP_PLATFORM)
+void CommonCLI::replayFastCommonPrefs(FILESYSTEM* fs) {
+  CommonPrefsImageBuffer* image = new (std::nothrow) CommonPrefsImageBuffer;
+  if (!image) {
+    _fast_common_prefs_replay_ok = false;
+    return;
+  }
+  const size_t size = mesh::esp32::fastprefs::readCommon(image->data(),
+      mesh::esp32::fastprefs::MaxCommonImageSize);
+  if (size && recoverCommonPrefsFiles(fs)) {
+    CommonPrefsFileStore store(fs);
+    const auto result = MQTTPrefsAtomicStore::writeImage(
+        store, [image, size](CommonPrefsFileStore& target) {
+          return target.write(image->data(), size) == size;
+        });
+    if (MQTTPrefsAtomicStore::imageCommitted(result)) {
+      // The file now owns this image. A failed erase is safe: boot can replay
+      // the same committed image again, and the next runtime save replaces it.
+      mesh::esp32::fastprefs::eraseCommon();
+    } else {
+      _fast_common_prefs_replay_ok = false;
+      MESH_DEBUG_PRINTLN("Prefs: NVS common image replay failed; retaining it");
+    }
+  } else if (size) {
+    _fast_common_prefs_replay_ok = false;
+  }
+  delete image;
+}
+#endif
+
 static const char* mqttPrefsSaveResultName(MQTTPrefsAtomicStore::Result result) {
   switch (result) {
     case MQTTPrefsAtomicStore::Result::BeginFailed: return "begin";
@@ -3145,6 +3271,54 @@ static const char* mqttPrefsSaveResultName(MQTTPrefsAtomicStore::Result result) 
   return "unknown";
 }
 
+#if defined(ESP_PLATFORM)
+bool CommonCLI::saveFastObserverPrefs() {
+  const size_t payload_len = MQTTPrefsCodec::payloadLenFor(_mqtt_prefs);
+  const size_t image_len = sizeof(MQTTPrefsHeader) + payload_len;
+  if (image_len > mesh::esp32::fastprefs::MaxObserverImageSize) return false;
+  uint8_t* image = new (std::nothrow) uint8_t[image_len];
+  if (!image) return false;
+  const MQTTPrefsHeader header = MQTTPrefsCodec::makeHeader(payload_len);
+  memcpy(image, &header, sizeof(header));
+  memcpy(image + sizeof(header), &_mqtt_prefs, payload_len);
+  const bool saved = mesh::esp32::fastprefs::saveObserver(image, image_len);
+  delete[] image;
+  return saved;
+}
+
+void CommonCLI::replayFastObserverPrefs(FILESYSTEM* fs) {
+  uint8_t* image = new (std::nothrow)
+      uint8_t[mesh::esp32::fastprefs::MaxObserverImageSize];
+  if (!image) {
+    _fast_observer_prefs_replay_ok = false;
+    return;
+  }
+  const size_t size = mesh::esp32::fastprefs::readObserver(
+      image, mesh::esp32::fastprefs::MaxObserverImageSize);
+  if (size) {
+    const auto plan = MQTTPrefsCodec::classify(
+        image, sizeof(MQTTPrefsHeader), size);
+    if (_mqtt_prefs_hold || plan.source != MQTTPrefsCodec::Source::Current
+        || plan.preserve_file || plan.payload_len + sizeof(MQTTPrefsHeader) != size) {
+      _fast_observer_prefs_replay_ok = false;
+    } else {
+      MQTTPrefsFileStore store(fs);
+      const auto result = MQTTPrefsAtomicStore::writeImage(
+          store, [image, size](MQTTPrefsFileStore& target) {
+            return target.write(image, size) == size;
+          });
+      if (MQTTPrefsAtomicStore::imageCommitted(result)) {
+        mesh::esp32::fastprefs::eraseObserver();
+      } else {
+        _fast_observer_prefs_replay_ok = false;
+        MESH_DEBUG_PRINTLN("MQTT: NVS observer image replay failed; retaining it");
+      }
+    }
+  }
+  delete[] image;
+}
+#endif
+
 void CommonCLI::loadMQTTPrefs(
     FILESYSTEM* fs, MQTTPrefsAtomicStore::LegacyUpgradeGate* legacy_upgrade) {
   setMQTTPrefsDefaults(&_mqtt_prefs);
@@ -3152,6 +3326,9 @@ void CommonCLI::loadMQTTPrefs(
   // A failed recovery leaves the artifacts untouched and blocks this boot from
   // replacing them with defaults through a later CLI save.
   _mqtt_prefs_hold = recoverMqttPrefsFiles(fs);
+#if defined(ESP_PLATFORM)
+  replayFastObserverPrefs(fs);
+#endif
 
   // `/mqtt.json` was the authoritative observer-firmware-dev format. Import it
   // exactly once, but only when binary recovery found no primary or recovery
@@ -3419,6 +3596,12 @@ bool CommonCLI::saveMQTTPrefs(FILESYSTEM* fs) {
     MESH_DEBUG_PRINTLN("MQTT: /mqtt_prefs held, not overwriting");
     return false;
   }
+
+#if defined(ESP_PLATFORM)
+  if (_fast_observer_prefs_ready) {
+    return _fast_observer_prefs_replay_ok && saveFastObserverPrefs();
+  }
+#endif
 
   // Write header and payload sequentially so the transaction needs no second
   // full-size (2.8 KiB) staging buffer on constrained targets. The length is
@@ -3992,9 +4175,16 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #if defined(ESP32_PLATFORM)
     if (mesh::esp32::handleBootSlotCommand(command, *_board, reply, 157,
             _callbacks->isDeferredOtaUpdatePending())) return;
+    if (mesh::esp32::handleTemporaryCpuRangeCommand(*_board, _prefs->cpu_freq_mhz,
+            _prefs->powersaving_enabled != 0, command, reply, 157,
+            sender_timestamp == 0, millis())) return;
     if (mesh::esp32::cpuclock::handleCommand(*_board, _prefs->cpu_freq_mhz,
             _prefs->powersaving_enabled != 0, command, reply, 157,
+#if defined(ESP_PLATFORM)
+            [this]() { return mesh::esp32::cpuclock::saveStoredSelection(_prefs->cpu_freq_mhz); })) return;
+#else
             [this]() { return saveCommonPrefs(); })) return;
+#endif
     if (mesh::esp32::handlePowerTestCommand(command, reply, 157,
                                            sender_timestamp == 0)) return;
 #endif
@@ -4538,6 +4728,13 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       bool s = _callbacks->formatFileSystem();
 #if defined(ESP32_PLATFORM)
       s = s && mesh::power::eraseIdlePollSetting();
+#if defined(ESP_PLATFORM)
+      s = s && mesh::esp32::cpuclock::eraseStoredSelection();
+      s = s && mesh::esp32::fastprefs::eraseCommon();
+#if defined(WITH_MQTT_BRIDGE)
+      s = s && mesh::esp32::fastprefs::eraseObserver();
+#endif
+#endif
 #endif
       sprintf(reply, "File system erase: %s", s ? "OK" : "Err");
     } else if (memcmp(command, "ver", 3) == 0) {
@@ -5512,9 +5709,10 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       _callbacks->updateAdvertTimer();
       strcpy(reply, "OK");
     }
-  } else if (memcmp(config, "guest.password ", 15) == 0) {
+  } else if (strncmp(config, "guest.password", 14) == 0
+      && (config[14] == 0 || config[14] == ' ')) {
     char candidate[sizeof(_prefs->guest_password)];
-    StrHelper::strncpy(candidate, &config[15], sizeof(candidate));
+    StrHelper::strncpy(candidate, config[14] ? &config[15] : "", sizeof(candidate));
     if (candidate[0] && (strcmp(candidate, _prefs->password) == 0
         || strcmp(candidate, _prefs->ro_password) == 0)) {
       strcpy(reply, "Err - use distinct admin, guest and read-only passwords");

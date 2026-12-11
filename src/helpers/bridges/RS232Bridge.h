@@ -123,6 +123,7 @@ public:
   uint32_t powerWakeDelayMs(uint32_t now) const;
   void formatHeartbeatStatus(char* out, size_t capacity, uint32_t now) const;
   bool isPowerSuspended() const { return _power.suspended(); }
+  bool canIdleCpu(uint32_t now) const;
 
   // Object-lifetime, read-only diagnostics; ordinary firmware needs no special
   // BRIDGE_DEBUG build. Test transmission never wakes or claims the UART.
@@ -211,6 +212,7 @@ private:
   bool _legacy_fresh = false;
   bool _partial_suspend_grace = false;
 
+
   mesh::bridge::rs232diag::Stats _stats;
   uint32_t _debug_last_at = 0;
   bool _debug_dirty = true;
@@ -228,6 +230,7 @@ private:
   void serviceHeartbeat(uint32_t now);
   bool queueControl(char opcode, uint64_t target, uint32_t challenge);
   void handleControl(uint32_t now);
+  uint16_t encodePacketFrame(mesh::Packet* packet, uint8_t* buffer) const;
 };
 
 #endif

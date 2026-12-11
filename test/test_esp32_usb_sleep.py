@@ -23,6 +23,7 @@ HARNESS = r'''
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/ui/CompanionInputWake.h>
 #include <helpers/esp32/PowerTestControls.h>
+#include <helpers/ui/CompanionInputWake.h>
 
 #ifndef MESH_ESP32_USB_HOST_LOSS_SLEEP_GRACE_MS
 #define MESH_ESP32_USB_HOST_LOSS_SLEEP_GRACE_MS 120000UL
@@ -40,6 +41,8 @@ struct SerialPort {
   bool terminal_open = false;
   bool host_attached = false;
   bool driver_initialized = true;
+  int rx_pending = 0;
+  int available() const { return rx_pending; }
   explicit operator bool() const {
 #if ARDUINO_USB_CDC_ON_BOOT
     return terminal_open;
@@ -90,6 +93,15 @@ static bool button_pressed = false;
 static bool press_during_sleep = false;
 static unsigned yield_ms = 0;
 static void delay(unsigned ms) { yield_ms += ms; }
+static int64_t esp_timer_get_time() { return micros(); }
+namespace mesh::esp32 {
+template<class Pending>
+bool waitForPeripheralIdle(uint32_t deadline_us, Pending pending) {
+  if (int32_t(deadline_us - micros()) < 1000 || pending()) return false;
+  delay(1);
+  return true;
+}
+}
 static int esp_sleep_enable_timer_wakeup(uint64_t us) {
   if (timer_error != ESP_OK) return timer_error;
   timer_us = us;
@@ -146,6 +158,10 @@ struct ESP32Board : MainBoard {
   bool button_wake_hold_active = false;
   uint32_t button_wake_at = 0;
   uint32_t uart_quiet_restore_at = 0;
+#if !ARDUINO_USB_CDC_ON_BOOT
+  uint32_t uart_console_last_rx = 0;
+  bool uart_console_active = false;
+#endif
 #if MESH_ESP32_USB_CONSOLE_COOPERATIVE
   mesh::UsbHostSleepPolicy usb_host_sleep_policy;
 #endif
@@ -179,13 +195,15 @@ int main() {
     require(sleep_calls == 0, "timer-only sleep lost USB");
     board.irq = 48;
 #else
-    // A UART driver has no native host detection. Its initialized console
-    // must preserve the first incoming command even before any host traffic.
+    // A UART bridge has no native host detection. Input keeps the console awake.
     attachHost(true);
     Serial.terminal_open = true;
     require(!board.isUsbHostConnected(), "UART build invented a USB host");
+    Serial.rx_pending = 1;
+    board.observeUartConsoleInput();
+    Serial.rx_pending = 0;
     board.sleep(30);
-    require(sleep_calls == 0, "initialized UART console allowed light sleep");
+    require(sleep_calls == 0, "recent UART input allowed light sleep");
     Serial.end();
 #endif
 
@@ -307,6 +325,7 @@ def board_sleep_methods() -> str:
         "void sleep(uint32_t secs) override",
         "void sleepMilliseconds(uint32_t millisecs) override",
         "void sleepMicroseconds(uint64_t wake_us, bool require_timer = false)",
+        "void observeUartConsoleInput()",
         "bool sleepUntilMicroseconds(uint32_t deadline_us)",
         "bool sleepMicrosecondsImpl(uint64_t wake_us, bool require_timer,"))
 
@@ -370,6 +389,7 @@ V4_BUTTON_HARNESS = r'''
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/ui/CompanionInputWake.h>
 #include <helpers/esp32/PowerTestControls.h>
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/ui/MomentaryButton.h>
 #include <helpers/ui/DisplayPowerPolicy.h>
 #include <helpers/MorseLoopPolicy.h>
@@ -755,7 +775,7 @@ int main() {
                                 self.assertNotEqual(result.returncode, 0)
                                 self.assertIn(expected_error, result.stderr)
 
-    def test_raw_uart_driver_preserves_fresh_console_indefinitely_until_end(self):
+    def test_raw_uart_preserves_first_command_unless_idle_sleep_is_enabled(self):
         methods = board_sleep_methods() + "\n" + "\n".join(board_method(signature) for signature in (
             "bool isUsbDataConnected() override",
             "bool isUsbHostConnected() override", "bool isUsbSleepHeld()"))
@@ -766,20 +786,32 @@ int main() {
     attachHost(false);
     Serial.terminal_open = false;
     mesh::logging_enabled = false;
-    for (uint32_t now : {180001U, 10800000U, UINT32_MAX, 0U, 180001U}) {
-      mock_millis = now;
-      require(!board.isUsbDataConnected() && !board.isUsbHostConnected(),
-              "UART driver was falsely reported as a USB host");
-      board.sleep(30);
-      require(sleep_calls == 0, "fresh initialized UART console slept after idle");
-      require(timer_us == 0 && critical_depth == 0,
-              "UART-inhibited sleep configured timer or interrupted IRQs");
-    }
-    require(yield_ms > 0, "UART-inhibited sleep did not yield");
-    Serial.end();
-    board.sleep(30);
-    require(sleep_calls == 1 && timer_us == 30000000ULL,
-            "ending the raw UART driver did not restore sleep eligibility");
+    require(!board.isUsbDataConnected() && !board.isUsbHostConnected(),
+            "UART driver was falsely reported as a USB host");
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 0 && yield_ms == 1, "default UART idle must keep the console clocked");
+    Serial.rx_pending = 1;
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 0 && yield_ms == 1, "CPU idled with UART input pending");
+    Serial.rx_pending = 0;
+    mock_millis += 15000;
+    mesh::esp32::powerTestControls().uart_idle_sleep = true;
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 1 && timer_us == 64000, "idle UART prevented light sleep");
+    mock_millis = UINT32_MAX - 1000;
+    Serial.rx_pending = 1;
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 1, "sleep started with input in the UART buffer");
+    Serial.rx_pending = 0;
+    mock_millis += 14999;
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 1, "the UART activity hold ended early after rollover");
+    ++mock_millis;
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 2 && Serial.driver_initialized, "idle UART required driver shutdown");
+    mesh::esp32::powerTestControls().uart_idle_sleep = false;
+    board.sleepMilliseconds(64);
+    require(sleep_calls == 2, "turning off UART idle sleep did not restore first-command access");
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n'; return 1;
   }
@@ -949,6 +981,9 @@ int main() {
     ESP32Board board;
     MainBoard& polymorphic = board;
     attachHost(true);
+#if !ARDUINO_USB_CDC_ON_BOOT
+    Serial.rx_pending = 1;
+#endif
     const unsigned before_zero = yield_ms;
     polymorphic.sleepMilliseconds(0);
     require(sleep_calls == 0 && timer_us == 0 && wake_pin == -1
@@ -1095,6 +1130,50 @@ int main() {
                 "-DMOMENTARY_BUTTON_WAKE_FROM_SLEEP=1", "-DPIN_USER_BTN=38",
                 "-DMESH_USB_LOGGING_AVAILABLE=0", "-I", str(ROOT / "src"),
                 str(cpp), "-o", str(binary)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_companion_short_press_wakes_during_long_idle_poll(self):
+        methods = board_sleep_methods() + "\n" + "\n".join(board_method(signature) for signature in (
+            "bool isUsbDataConnected() override",
+            "bool isUsbHostConnected() override", "bool isUsbSleepHeld()"))
+        harness = HARNESS.split("int main()", 1)[0] + r'''
+int main() {
+  try {
+    attachHost(false);
+    Serial.end();
+    ESP32Board board;
+    board.companion_button_wake = true;
+    press_during_sleep = true;
+    board.sleepMilliseconds(4096);
+    require(sleep_calls == 1 && button_pressed,
+            "short Companion press did not wake the CPU during a long poll");
+    button_pressed = false;
+    mock_millis += 700;
+    require(mesh::ui::companionInputWake().keepsAwake(mock_millis),
+            "released 700 ms press did not keep the Companion awake");
+    mock_millis += 19299;
+    require(mesh::ui::companionInputWake().keepsAwake(mock_millis),
+            "Companion wake ended before the display timeout could run");
+    ++mock_millis;
+    require(!mesh::ui::companionInputWake().keepsAwake(mock_millis),
+            "Companion wake did not expire after 20 seconds");
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n'; return 1;
+  }
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="meshcore-companion-short-press-") as directory:
+            cpp = Path(directory) / "press.cpp"
+            binary = Path(directory) / "press"
+            cpp.write_text(harness.replace("@METHODS@", methods), encoding="ascii")
+            result = subprocess.run([
+                os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra",
+                "-DARDUINO_USB_CDC_ON_BOOT=1", "-DMESH_ESP32_USB_CONSOLE_COOPERATIVE=0",
+                "-DPIN_USER_BTN=38", "-DMESH_USB_LOGGING_AVAILABLE=0",
+                "-I", str(ROOT / "src"), str(cpp), "-o", str(binary)],
+                capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)

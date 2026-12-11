@@ -5,6 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(ESP_PLATFORM)
+#include <nvs.h>
+#endif
+
 namespace mesh {
 namespace esp32 {
 namespace cpuclock {
@@ -15,6 +19,46 @@ namespace cpuclock {
 inline bool validSelection(uint16_t mhz) {
   return mhz == 0 || mhz == 80 || mhz == 160 || mhz == 240;
 }
+
+#if defined(ESP_PLATFORM)
+// Keep clock changes responsive on observer builds. Rewriting their complete
+// atomic common-preferences image after downclocking can exceed a CLI timeout.
+// An explicit zero record distinguishes "auto" from a missing record, so a
+// legacy /com_prefs footer cannot resurrect an old override.
+inline bool readStoredSelection(uint16_t& selected) {
+  nvs_handle_t handle;
+  if (nvs_open("mesh-cpu", NVS_READONLY, &handle) != ESP_OK) return false;
+  uint16_t value = 0;
+  const esp_err_t result = nvs_get_u16(handle, "clock-mhz", &value);
+  nvs_close(handle);
+  if (result == ESP_ERR_NVS_NOT_FOUND) return false;
+  // A present but damaged override must not revive an older footer value.
+  selected = result == ESP_OK && validSelection(value) ? value : 0;
+  return true;
+}
+
+inline bool saveStoredSelection(uint16_t selected) {
+  if (!validSelection(selected)) return false;
+  nvs_handle_t handle;
+  if (nvs_open("mesh-cpu", NVS_READWRITE, &handle) != ESP_OK) return false;
+  const bool saved = nvs_set_u16(handle, "clock-mhz", selected) == ESP_OK
+      && nvs_commit(handle) == ESP_OK;
+  nvs_close(handle);
+  return saved;
+}
+
+inline bool eraseStoredSelection() {
+  nvs_handle_t handle;
+  const esp_err_t opened = nvs_open("mesh-cpu", NVS_READWRITE, &handle);
+  if (opened == ESP_ERR_NVS_NOT_FOUND) return true;
+  if (opened != ESP_OK) return false;
+  const esp_err_t erased = nvs_erase_key(handle, "clock-mhz");
+  const bool ok = erased == ESP_ERR_NVS_NOT_FOUND
+      || (erased == ESP_OK && nvs_commit(handle) == ESP_OK);
+  nvs_close(handle);
+  return ok;
+}
+#endif
 
 inline uint16_t nominalMHz() {
 #if defined(ESP32_POST_BOOT_CPU_FREQ)

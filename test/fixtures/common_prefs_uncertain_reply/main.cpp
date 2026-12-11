@@ -147,6 +147,17 @@ int main() {
 #endif
   }
 
+  // A no-value command clears and persists the guest password. The repeater
+  // trims trailing spaces before CommonCLI receives this command.
+  {
+    char reply[160] = {};
+    CommonCLI cli;
+    seed(cli);
+    cli.guestPassword("guest.password", reply);
+    assertSuccess(cli, true, "", reply);
+    assertReboot(cli, true, "");
+  }
+
   // Legacy setters retain their live changes after save failure. Exercise the
   // actual outer reply guard so the branch's final OK cannot hide either
   // known rejection or post-publication uncertainty.

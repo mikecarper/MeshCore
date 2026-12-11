@@ -384,6 +384,9 @@ static bool usbLoggingRecoverySafe(void*) {
 }
 
 void loop() {
+#if defined(ESP32_PLATFORM)
+  board.observeUartConsoleInput();
+#endif
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
   mesh::rxquiet::SleepUntil sleep_rx = nullptr;

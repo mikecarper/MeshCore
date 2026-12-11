@@ -3789,8 +3789,9 @@ static CompanionWirelessBackend companion_wireless;
 #if defined(ESP32_PLATFORM)
 static uint32_t companionFallbackIdleMillis(uint32_t requested_ms) {
 #if defined(PIN_USER_BTN) && defined(DISPLAY_CLASS)
-  // Task delay cannot wake on the screen button. Only explicit light sleep
-  // arms GPIO wake, so keep a fallback short enough to catch a brief press.
+  // A task delay cannot wake on the screen button. Only the board's explicit
+  // light-sleep path arms GPIO wake, so keep its fallback short enough to
+  // observe a brief press even with a long configured idle poll.
   return requested_ms > mesh::power::polledCompanionIdlePollMs
       ? mesh::power::polledCompanionIdlePollMs : requested_ms;
 #else
@@ -3814,10 +3815,9 @@ static void idleCompanionWithUsbGuard(uint32_t ms) {
 }
 #endif
 
-#if defined(ESP32_PLATFORM) && defined(ENABLE_USB_INTERFACE) \
-    && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
-    && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX)
-static bool companionNativeUsbLightSleepReady() {
+#if defined(ESP32_PLATFORM) && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX) \
+    && (defined(ENABLE_USB_INTERFACE) || !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT)
+static bool companionManualLightSleepReady() {
   // Full compiles every transport, but a compiled driver is not an active
   // receiver. Preserve live services and pending replies while permitting
   // the same short sleep slice when those services have been turned off.
@@ -4839,6 +4839,9 @@ bool mesh::ota::companion_trial_services_ready() {
 #endif
 
 void loop() {
+#if defined(ESP32_PLATFORM)
+  board.observeUartConsoleInput();
+#endif
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW \
     && (!defined(MESH_PRIMARY_ESPNOW) || !MESH_PRIMARY_ESPNOW)
@@ -4859,7 +4862,8 @@ void loop() {
   const bool rx_quiet_held = mesh::rxquiet::service(radio_driver, quiet_block, sleep_rx);
   if (rx_quiet_held) {
 #if defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
-    // A lit screen still needs button and timeout service.
+    // A lit screen still needs button polling and timeout service. RX quiet
+    // has already protected this receive window; continue the foreground loop.
     if (!display.isOn() && !mesh::ui::companionInputWake().keepsAwake(millis())) return;
 #else
     return;
@@ -5079,6 +5083,8 @@ void loop() {
       return mask(Reason::Button);
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW && defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
+    // A long idle poll cannot service an RX quiet display timeout or its
+    // controls. Normal sleep resumes when the screen turns off.
     if (mesh::rxquiet::enabled && display.isOn()) return mask(Reason::Button);
 #endif
 #if defined(ESP32_PLATFORM)
@@ -5100,7 +5106,7 @@ void loop() {
     return 0;
   }();
 #if defined(ESP32_PLATFORM) && MESH_USB_LOGGING_AVAILABLE
-  // The native-USB-only light-sleep path below bypasses ESP32Board::sleep.
+  // Keep the console's logging stream responsive during idle.
   if (!sleep_reason && mesh::isUsbLoggingEnabled()) sleep_reason = mask(Reason::UsbLogging);
 #endif
 #if defined(ESP32_PLATFORM) && defined(ENABLE_USB_INTERFACE)
@@ -5164,14 +5170,13 @@ void loop() {
       }
 #endif
 #elif defined(ESP32_PLATFORM)
-#if defined(ENABLE_USB_INTERFACE) \
-      && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
-      && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX)
+#if !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX) \
+    && (defined(ENABLE_USB_INTERFACE) || !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT)
       // A short timer slice gives idle battery builds explicit light sleep without
       // delaying radio work. The existing USB readiness check and the board's
       // radio wake source both have to pass before an extended wait.
       bool sleep_failed = false;
-      if (!companionNativeUsbLightSleepReady()) {
+      if (!companionManualLightSleepReady()) {
         if (mesh::powerdiag::enabled()) mesh::powerdiag::boardVeto(Reason::Board, millis());
         sleep_failed = true;
       } else if (the_mesh.isDualRadioActive()) {
@@ -5182,7 +5187,7 @@ void loop() {
             && mesh::powerdiag::enabled())
           mesh::powerdiag::decision(mask(Reason::DualRadio), millis());
       } else {
-        sleep_failed = !board.sleepUntilMicroseconds(sleep_budget_started_us + idle_slice_ms * 1000UL);
+        sleep_failed = !board.idleUntilMicroseconds(sleep_budget_started_us + idle_slice_ms * 1000UL);
       }
       if (sleep_failed && !the_mesh.isDualRadioActive()) {
 #if MESH_HWCDC_AUTO_SLEEP

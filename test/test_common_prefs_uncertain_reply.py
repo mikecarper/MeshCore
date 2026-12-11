@@ -68,7 +68,7 @@ def actual_harness():
     code += '\nvoid CommonCLI::password(const char* command, char* reply) {\n'
     code += extract_braced(source, 'if (memcmp(command, "password ", 9) == 0)') + '\n}\n'
     code += '\nvoid CommonCLI::guestPassword(const char* config, char* reply) {\n'
-    code += extract_braced(source, 'if (memcmp(config, "guest.password ", 15) == 0)') + '\n}\n'
+    code += extract_braced(source, 'if (strncmp(config, "guest.password", 14) == 0') + '\n}\n'
     handle = extract_braced(source, 'void CommonCLI::handleCommand(')
     guard = re.search(r'PrefsSaveReplyGuard save_reply\([^;]+;', handle).group()
     code += '\nvoid CommonCLI::legacySet(const char* config, char* reply) {\n'

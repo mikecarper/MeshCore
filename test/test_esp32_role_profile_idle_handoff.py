@@ -73,6 +73,7 @@ struct Board {
     if (ready && remaining>=2000) { ++actual_sleeps; useful_us=remaining; return true; }
     return false;
   }
+  bool idleUntilMicroseconds(uint32_t at) { return sleepUntilMicroseconds(at); }
 } board;
 static void reset(uint64_t start=100000) { the_mesh=Mesh{}; board=Board{}; clock_us=start; }
 '''
@@ -168,7 +169,7 @@ COMPANION_STUBS = r'''
 #endif
 static bool native_ready=true;
 static uint32_t native_setup_us=0;
-bool companionNativeUsbLightSleepReady() { clock_us+=native_setup_us; return native_ready; }
+bool companionManualLightSleepReady() { clock_us+=native_setup_us; return native_ready; }
 using esp_err_t=int;
 constexpr int ESP_OK=0;
 static unsigned sdk_timer_calls=0, sdk_sleep_calls=0, yields=0, last_yield_ms=0;
@@ -217,14 +218,12 @@ int main() {
     assert(yields==0 && sdk_sleep_calls==0);
     reset(start); board.ready=false; idle();
     assert(board.absolute_calls==1 && board.actual_sleeps==0 && yields==0);
-#if TEST_NATIVE_USB
     reset(start); native_ready=false; idle();
     assert(board.absolute_calls==0 && yields==0);
     native_ready=true; native_setup_us=9000;
     reset(start); idle();
     assert(board.absolute_calls==0 && yields==0); // readiness consumed the original slice
     native_setup_us=0;
-#endif
   }
   reset();
   mesh::ui::signalCompanionInputEdge();
@@ -240,17 +239,9 @@ int main() {
 
   reset(); the_mesh.dual=false; idle();
   assert(the_mesh.queries==0);
-#if TEST_NATIVE_USB
   assert(board.absolute_calls==1 && board.useful_us==10000 && yields==0);
-#else
-  assert(board.absolute_calls==0 && yields==1 && last_yield_ms==10);
-#endif
   reset(); test_poll_ms=4096; the_mesh.dual=false; the_mesh.budget=64; idle();
-#if TEST_NATIVE_USB
   assert(board.actual_sleeps==1 && board.useful_us==64000);
-#else
-  assert(board.absolute_calls==0 && last_yield_ms==(TEST_DISPLAY_BUTTON ? 12 : 64));
-#endif
 }
 '''
 

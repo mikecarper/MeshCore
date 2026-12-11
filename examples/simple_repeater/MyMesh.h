@@ -1615,7 +1615,7 @@ public:
 #endif
 
   uint32_t getPowerSaveSleepSeconds(uint32_t max_secs) const;
-  uint32_t getPowerSaveSleepMilliseconds(uint32_t max_ms) const;
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t max_ms, bool allow_rs232_cpu_idle = false) const;
 
 #if defined(WITH_BRIDGE)
 
@@ -1730,6 +1730,8 @@ public:
   bool isRs232BridgeRunning() const override {
     return bridge && bridge->isRunning();
   }
+
+  bool canIdleWithRs232() const { return bridge && bridge->canIdleCpu(millis()); }
 
   void serviceRs232BridgePower() {
     if (!bridge) return;
@@ -2344,7 +2346,7 @@ public:
 
   // To check if there is pending work
   bool hasPendingWork() const;
-  mesh::powerdiag::Mask pendingWorkReason() const;
+  mesh::powerdiag::Mask pendingWorkReason(bool allow_rs232_cpu_idle = false) const;
 #if defined(ESP32_PLATFORM) && defined(HELTEC_LORA_V4)
   bool hasV4RepeaterWorkDue() const;
 #endif

@@ -25,6 +25,7 @@ RS232Bridge::RS232Bridge(NodePrefs *prefs, Stream &serial, int16_t rx_pin,
 
 namespace rsdiag = mesh::bridge::rs232diag;
 
+
 void RS232Bridge::begin() {
   _initialized = false;
   resetTransportState();
@@ -158,6 +159,12 @@ bool RS232Bridge::txPending(uint32_t now) const {
   return _tx_size != 0 || (_tx_wire_pending
       && !mesh::bridge::rs232heartbeat::due(now, _tx_wire_until));
 }
+
+bool RS232Bridge::canIdleCpu(uint32_t now) const {
+  return isRunning() && _rx_buffer_pos == 0 && !_rx_packet_ready
+      && !txPending(now) && _pong_target == 0 && _serial->available() == 0;
+}
+
 
 RS232Bridge::PowerAction RS232Bridge::servicePowerPolicy(
     bool allow_standby, uint32_t idle_ms, uint32_t now, bool force_unconfirmed) {
@@ -396,7 +403,6 @@ void RS232Bridge::loop() {
   // valid legacy traffic. A still-incomplete tail expires after bounded work.
   if (_serial->available() == 0) expirePartialReceive(now);
   drainTransmit(now);
-
   drainReceivedPackets();
   // Snapshot bounded work; a noisy UART must not starve mesh/radio service.
   int remaining = _serial->available();
@@ -507,35 +513,16 @@ void RS232Bridge::sendPacket(mesh::Packet *packet) {
   // duplicate suppression for resumable request/data packets.
   const bool ota = packet->getPayloadType() == PAYLOAD_TYPE_OTA;
   if (ota || !_seen_packets.wasSeen(packet)) {
-    const int expected = packet->getRawLength();
-    if (expected <= 0 || expected > MAX_TRANS_UNIT + 1) {
-      rsdiag::increment(_stats.tx.oversize); return;
-    }
-    uint8_t* buffer = _tx_buffer;
-    uint16_t len = packet->writeTo(buffer + 4);
-
-    // Check if packet fits within our maximum payload size
-    if (len == 0 || len > (MAX_TRANS_UNIT + 1)) {
+    const uint16_t frame_size = encodePacketFrame(packet, _tx_buffer);
+    if (!frame_size) {
       rsdiag::increment(_stats.tx.oversize);
-      BRIDGE_DEBUG_PRINTLN("TX packet too large (payload=%d, max=%d)\n", len, MAX_TRANS_UNIT + 1);
       return;
     }
-
-    // Build packet header
-    buffer[0] = (BRIDGE_PACKET_MAGIC >> 8) & 0xFF; // Magic high byte
-    buffer[1] = BRIDGE_PACKET_MAGIC & 0xFF;        // Magic low byte
-    buffer[2] = (len >> 8) & 0xFF;                 // Length high byte
-    buffer[3] = len & 0xFF;                        // Length low byte
-
-    // Calculate checksum over the payload
-    uint16_t checksum = fletcher16(buffer + 4, len);
-    buffer[4 + len] = (checksum >> 8) & 0xFF; // Checksum high byte
-    buffer[5 + len] = checksum & 0xFF;        // Checksum low byte
 
     // Own the complete frame before returning the shared mesh packet. Data
     // uses the original blocking write contract; control-only loop work stays
     // nonblocking. Local UART acceptance is never peer liveness.
-    _tx_size = static_cast<uint16_t>(len + SERIAL_OVERHEAD);
+    _tx_size = frame_size;
     _tx_pos = 0;
     _tx_is_ping = false;
     _tx_is_probe = false;
@@ -545,9 +532,23 @@ void RS232Bridge::sendPacket(mesh::Packet *packet) {
     // peer-liveness proof. It never suppresses OTA delivery in either direction.
     _seen_packets.markSeen(packet);
     drainTransmit(millis(), true);
-
-    BRIDGE_DEBUG_PRINTLN("TX, len=%d crc=0x%04x\n", len, checksum);
+    BRIDGE_DEBUG_PRINTLN("TX frame queued, bytes=%u\n", frame_size);
   } else rsdiag::increment(_stats.tx.duplicate);
+}
+
+uint16_t RS232Bridge::encodePacketFrame(mesh::Packet* packet, uint8_t* buffer) const {
+  const int expected = packet->getRawLength();
+  if (expected <= 0 || expected > MAX_TRANS_UNIT + 1) return 0;
+  const uint16_t len = packet->writeTo(buffer + 4);
+  if (len == 0 || len > MAX_TRANS_UNIT + 1) return 0;
+  buffer[0] = BRIDGE_PACKET_MAGIC >> 8;
+  buffer[1] = BRIDGE_PACKET_MAGIC & 0xFF;
+  buffer[2] = len >> 8;
+  buffer[3] = len & 0xFF;
+  const uint16_t checksum = fletcher16(buffer + 4, len);
+  buffer[4 + len] = checksum >> 8;
+  buffer[5 + len] = checksum & 0xFF;
+  return len + SERIAL_OVERHEAD;
 }
 
 void RS232Bridge::onPacketReceived(mesh::Packet *packet) {
