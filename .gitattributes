@@ -1,6 +1,11 @@
 tools/lora_ota/rak3401_four_component_endf_backport.patch whitespace=-blank-at-eol,-blank-at-eof
 tools/lora_ota/rak3401_terminal_ota_backport.patch whitespace=-blank-at-eol,-blank-at-eof
 
+# Keep the Git Bash entry points executable on Windows with core.autocrlf=true.
+build.sh text eol=lf
+build_legacy.sh text eol=lf
+scripts/windows/python3 text eol=lf
+
 # Empty final TSV columns are data, not accidental trailing whitespace.
 docs/releases/1.17.1.5-variant-map.tsv whitespace=-blank-at-eol
 

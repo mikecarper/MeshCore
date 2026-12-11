@@ -164,14 +164,15 @@ if canonicalize_background_build_dir "$root_link" >/dev/null 2>&1; then
 fi
 BUILD_BACKGROUND_DIR="${test_dir}/job records"
 
-# The durable status file survives independently of firmware output cleanup.
+# Start the same worker script as launch_background_build. The build.sh help
+# shortcut prints usage before dispatching to the worker.
 worker_dir="${test_dir}/worker status"
 env \
   BUILD_BACKGROUND_ACTIVE=1 \
   BUILD_BACKGROUND_JOB_ID=meshcore-build-test-worker \
   BUILD_BACKGROUND_DIR="$worker_dir" \
   BUILD_BACKGROUND_BACKEND=test \
-  bash build.sh help >/dev/null
+  bash build_legacy.sh help >/dev/null
 grep -Fxq 'state=completed' \
   "$worker_dir/meshcore-build-test-worker.status" \
   || fail "worker did not record successful completion"

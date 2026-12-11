@@ -80,6 +80,7 @@ BUILD_BACKGROUND_STATUS_FILE=""
 BUILD_BACKGROUND_STARTED_AT=""
 BUILD_BACKGROUND_HANDOFF_STATE=""
 BUILD_SCRIPT_LOCK_FD=""
+WINDOWS_BUILD_LOCK_PID=""
 INTERACTIVE_BUILD_SELECTION=0
 
 ENV_VARIANT_SUFFIX_PATTERN='companion_radio_(wifi_mqtt|serial|wifi|usb|ble|full)(_ps)?(_fem(on|off))?|companion_radio_ethernet|comp_radio_usb|companion_usb|companion_ble|repeater_bridge_rs232_serial1_lora_ota_no_external_sensors|repeater_bridge_rs232_serial2_lora_ota_no_external_sensors|repeater_bridge_rs232_lora_ota_no_external_sensors|repeater_rak13302_w25q16_lora_ota|repeater_rak15001_slot_c_lora_ota|repeater_w25q16_lora_ota|repeater_lora_ota_no_external_sensors|repeater_lora_ota|repeater_bridge_rs232_serial1|repeater_bridge_rs232_serial2|repeater_bridge_rs232|repeater_bridge_espnow|repeater_observer_mqtt|repeater_ethernet|room_server_ethernet_lora_ota_no_external_sensors|room_server_lora_ota_no_external_sensors|room_svr_lora_ota_no_external_sensors|room_server_lora_ota|room_server_observer_mqtt|room_server_ethernet|terminal_chat|room_server|room_svr|kiss_modem|sensor_lora_ota_no_external_sensors|sensor|repeatr|repeater'
@@ -6234,7 +6235,7 @@ build_firmware_one_profile() {
   export PLATFORMIO_BUILD_FLAGS="${recipe_build_flags} -DFIRMWARE_BUILD_DATE='\"${firmware_build_date}\"' -DFIRMWARE_BUILD_EPOCH=${firmware_build_epoch}"
   print_build_flags "$pio_env_name" "$env_name"
   build_status=0
-  if [ "$env_platform" = "ESP32_PLATFORM" ]; then
+  if [ "$env_platform" = "ESP32_PLATFORM" ] && [ -z "$WINDOWS_BUILD_LOCK_PID" ]; then
     # Official ESP32 and pioarduino builds share global package names even
     # though they require incompatible Arduino cores. Hold the lock through
     # dependency selection and compilation so parallel profile workers cannot
@@ -8688,6 +8689,13 @@ launch_background_build() {
   echo "Result status: ${background_dir}/${job_id}.status"
 }
 
+is_git_for_windows() {
+  case "${MSYSTEM:-}" in
+    MINGW*|UCRT*|MSYS|CLANG*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 acquire_build_script_lock() {
   local project_dir lock_path owner=""
 
@@ -8697,6 +8705,22 @@ acquire_build_script_lock() {
   project_dir=$(get_build_project_dir) || return $?
   mkdir -p -- "${project_dir}/.pio" || return $?
   lock_path="${project_dir}/.pio/build-sh.lock"
+  if is_git_for_windows; then
+    # Git for Windows lacks flock. Keep both locks in one native process
+    # so native file descriptors never have to cross the MSYS boundary.
+    local reply
+    coproc WIN_GUARD { python3 -u "$project_dir/scripts/windows_build_lock.py" \
+      "$lock_path" "$project_dir/.pio/esp32-platformio-packages.lock"; }
+    WINDOWS_BUILD_LOCK_PID=$WIN_GUARD_PID
+    BUILD_SCRIPT_LOCK_FD=${WIN_GUARD[1]}
+    if ! read -r -u "${WIN_GUARD[0]}" reply || [[ "${reply%$'\r'}" != locked ]]; then
+      wait "$WINDOWS_BUILD_LOCK_PID" || true
+      WINDOWS_BUILD_LOCK_PID=""
+      BUILD_SCRIPT_LOCK_FD=""
+      return 1
+    fi
+    return 0
+  fi
   exec {BUILD_SCRIPT_LOCK_FD}>> "$lock_path" || return $?
   if ! flock -n "$BUILD_SCRIPT_LOCK_FD"; then
     owner=$(<"$lock_path")
@@ -8717,8 +8741,14 @@ release_build_script_lock() {
   if [ -z "$BUILD_SCRIPT_LOCK_FD" ]; then
     return 0
   fi
-  flock -u "$BUILD_SCRIPT_LOCK_FD" || true
-  exec {BUILD_SCRIPT_LOCK_FD}>&-
+  if [ -n "$WINDOWS_BUILD_LOCK_PID" ]; then
+    exec {BUILD_SCRIPT_LOCK_FD}>&-
+    wait "$WINDOWS_BUILD_LOCK_PID"
+    WINDOWS_BUILD_LOCK_PID=""
+  else
+    flock -u "$BUILD_SCRIPT_LOCK_FD" || true
+    exec {BUILD_SCRIPT_LOCK_FD}>&-
+  fi
   BUILD_SCRIPT_LOCK_FD=""
 }
 
@@ -8872,6 +8902,23 @@ main() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if is_git_for_windows; then
+    # Prefer an explicitly installed PlatformIO, then its standard venv.
+    if ! command -v pio >/dev/null; then
+      core_dir=$(cygpath -u "${PLATFORMIO_CORE_DIR:-$HOME/.platformio}")
+      export PATH="$core_dir/penv/Scripts:$PATH"
+    fi
+    if ! command -v pio >/dev/null; then
+      echo "Install PlatformIO Core or add pio.exe to PATH." >&2
+      exit 1
+    fi
+    pio_dir=$(dirname -- "$(command -v pio)")
+    if [ -x "$pio_dir/python.exe" ]; then
+      export PATH="$pio_dir:$PATH"
+    fi
+    export PATH="$(get_build_project_dir)/scripts/windows:$PATH"
+    export PYTHONUTF8=1
+  fi
   if [ "$BUILD_BACKGROUND_ACTIVE" = "1" ]; then
     if ! setup_background_build_worker; then
       exit 1

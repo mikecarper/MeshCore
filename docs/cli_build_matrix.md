@@ -16,6 +16,22 @@ page describes the commands intentionally omitted or limited by build profile.
 The [CLI Command Availability Matrix](cli_command_availability.md) expands this
 summary into separate nRF52 and ESP32 command tables.
 
+## Building one firmware on Windows
+
+From PowerShell in a Windows checkout, use Git for Windows and native
+PlatformIO Core. The launcher finds `pio.exe` on PATH or under
+`%USERPROFILE%\.platformio\penv\Scripts`. Install the packages in
+`requirements-build.txt` into the Python environment used for the build.
+
+```powershell
+.\build.ps1 build-firmware heltec_v4_2_v4_3_companion_radio_full_femon --profile cascade --radio-preset usa-cascadia
+```
+
+This runs the same single-target build as Git Bash and keeps dependency
+scanning on the Windows filesystem. The default output directory is `out`.
+Run one PlatformIO build at a time in a checkout. The Windows launcher holds
+the build locks through compilation and packaging.
+
 ## Automatic radio detection
 
 Choose the board family and role; these targets detect the fitted radio at

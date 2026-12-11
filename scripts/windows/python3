@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# PlatformIO's native Windows virtual environment ships python.exe only.
+exec python.exe "$@"
