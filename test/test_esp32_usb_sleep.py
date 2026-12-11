@@ -21,6 +21,7 @@ HARNESS = r'''
 #include <array>
 #include <helpers/UsbHostSleepPolicy.h>
 #include <helpers/PowerSavingDiagnostics.h>
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/esp32/PowerTestControls.h>
 
 #ifndef MESH_ESP32_USB_HOST_LOSS_SLEEP_GRACE_MS
@@ -367,6 +368,7 @@ V4_BUTTON_HARNESS = r'''
 #include <Arduino.h>
 #include <helpers/UsbHostSleepPolicy.h>
 #include <helpers/PowerSavingDiagnostics.h>
+#include <helpers/ui/CompanionInputWake.h>
 #include <helpers/esp32/PowerTestControls.h>
 #include <helpers/ui/MomentaryButton.h>
 #include <helpers/ui/DisplayPowerPolicy.h>

@@ -9,7 +9,8 @@ class CompanionInputWake {
   bool active = false;
 
 public:
-  static constexpr uint32_t holdMillis = 15000;
+  // Leave time for the default 15-second screen timeout to finish.
+  static constexpr uint32_t holdMillis = 20000;
 
   void noteActivity(uint32_t now) {
     last_activity = now;

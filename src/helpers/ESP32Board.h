@@ -22,6 +22,7 @@
 #include "UsbLogging.h"
 #include "UsbHostSleepPolicy.h"
 #include "PowerSavingDiagnostics.h"
+#include "ui/CompanionInputWake.h"
 #include "esp32/LightSleepPolicy.h"
 #include "esp32/PowerTestControls.h"
 #include "esp32/CpuClockPolicy.h"
@@ -574,9 +575,12 @@ public:
 
     // Do not sleep over a pending packet or a press that needs polling.
     const bool radio_pending = radio_wakeup && gpio_get_level(wakeupPin) == HIGH;
-    if (radio_pending || (button_gpio >= 0
-            && gpio_get_level((gpio_num_t)button_gpio) == USER_BTN_PRESSED)) {
+    const bool button_pending = button_gpio >= 0
+        && gpio_get_level((gpio_num_t)button_gpio) == USER_BTN_PRESSED;
+    if (radio_pending || button_pending) {
       portEXIT_CRITICAL(&sleepMux);
+      if (companion_button_wake && button_pending)
+        mesh::ui::companionInputWake().noteActivity(millis());
       if (diagnostics && setup_error != ESP_OK) mesh::powerdiag::boardError(setup_error, millis());
       if (diagnostics) mesh::powerdiag::boardVeto(
           radio_pending ? Reason::Mesh : Reason::Button, millis(),
@@ -635,6 +639,8 @@ public:
       gpio_wakeup_disable(wakeupPin);
       gpio_set_intr_type(wakeupPin, GPIO_INTR_POSEDGE);
     }
+    const bool button_active_after_sleep = button_gpio >= 0
+        && gpio_get_level((gpio_num_t)button_gpio) == USER_BTN_PRESSED;
     if (button_gpio >= 0) {
       gpio_wakeup_disable((gpio_num_t)button_gpio);
       // ESP32 MomentaryButton polls; only its sleep wake source is temporary.
@@ -650,6 +656,8 @@ public:
 
     // Enable CPU interrupt servicing
     portEXIT_CRITICAL(&sleepMux);
+    if (companion_button_wake && button_active_after_sleep)
+      mesh::ui::companionInputWake().noteActivity(millis());
     if (diagnostics) {
       if (setup_error != ESP_OK) mesh::powerdiag::boardError(setup_error, millis());
       if (gpio_error != ESP_OK) mesh::powerdiag::boardError(gpio_error, millis());

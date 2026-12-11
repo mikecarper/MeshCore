@@ -3786,6 +3786,19 @@ public:
 };
 static CompanionWirelessBackend companion_wireless;
 
+#if defined(ESP32_PLATFORM)
+static uint32_t companionFallbackIdleMillis(uint32_t requested_ms) {
+#if defined(PIN_USER_BTN) && defined(DISPLAY_CLASS)
+  // Task delay cannot wake on the screen button. Only explicit light sleep
+  // arms GPIO wake, so keep a fallback short enough to catch a brief press.
+  return requested_ms > mesh::power::polledCompanionIdlePollMs
+      ? mesh::power::polledCompanionIdlePollMs : requested_ms;
+#else
+  return requested_ms;
+#endif
+}
+#endif
+
 #if MESH_HWCDC_AUTO_SLEEP
 static void idleCompanionWithUsbGuard(uint32_t ms) {
   if (interface_manager.hasPendingIO() || board.isOTAUpdateRunning()
@@ -3794,7 +3807,7 @@ static void idleCompanionWithUsbGuard(uint32_t ms) {
       || bluetooth_interface.isPowerTransitionPending()
 #endif
   ) {
-    vTaskDelay(pdMS_TO_TICKS(ms));
+    vTaskDelay(pdMS_TO_TICKS(companionFallbackIdleMillis(ms)));
     return;
   }
   board.idleWithUsbSleepGuard(ms);
@@ -4843,7 +4856,15 @@ void loop() {
   const auto quiet_block = mesh::rxquiet::runtimeBlock(
       mesh::wireless::control().enabled() || mesh::wireless::control().pending(),
       mesh::morseTimingActive(&radio_driver), board.isOTAUpdateRunning(), board.isRadioTestActive());
-  if (mesh::rxquiet::service(radio_driver, quiet_block, sleep_rx)) return;
+  const bool rx_quiet_held = mesh::rxquiet::service(radio_driver, quiet_block, sleep_rx);
+  if (rx_quiet_held) {
+#if defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
+    // A lit screen still needs button and timeout service.
+    if (!display.isOn() && !mesh::ui::companionInputWake().keepsAwake(millis())) return;
+#else
+    return;
+#endif
+  }
 #endif
 #if MESH_WARM_RX_REFRESH
   // Service the short radio lease before board, sensor, UI or transport work.
@@ -5056,6 +5077,10 @@ void loop() {
     if (!the_mesh.getNodePrefs()->powersaving_enabled) return mask(Reason::PolicyOff);
     if (mesh::ui::companionInputEdge() || mesh::ui::companionInputWake().keepsAwake(millis()))
       return mask(Reason::Button);
+#if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
+    && MESH_ESP32_RX_QUIET_WINDOW && defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
+    if (mesh::rxquiet::enabled && display.isOn()) return mask(Reason::Button);
+#endif
 #if defined(ESP32_PLATFORM)
     if (!mesh::esp32::manualCpuSleepEnabled()) return mask(Reason::PolicyOff);
 #endif
@@ -5163,7 +5188,7 @@ void loop() {
 #if MESH_HWCDC_AUTO_SLEEP
         idleCompanionWithUsbGuard(idle_slice_ms);
 #else
-        vTaskDelay(pdMS_TO_TICKS(idle_slice_ms));
+        vTaskDelay(pdMS_TO_TICKS(companionFallbackIdleMillis(idle_slice_ms)));
 #endif
       }
 #else
@@ -5179,7 +5204,7 @@ void loop() {
 #if MESH_HWCDC_AUTO_SLEEP
         idleCompanionWithUsbGuard(idle_slice_ms);
 #else
-        vTaskDelay(pdMS_TO_TICKS(idle_slice_ms));
+        vTaskDelay(pdMS_TO_TICKS(companionFallbackIdleMillis(idle_slice_ms)));
 #endif
       }
 #endif
