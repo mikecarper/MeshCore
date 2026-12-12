@@ -4,6 +4,8 @@
 
 # Power saving for Repeaters and Companions
 
+[Power-saving quick start for both roles](power_saving_quick_start.md)
+
 [Repeater settings](#repeaters) · [Companion settings](#companions)
 
 ## Repeaters
