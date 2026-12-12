@@ -135,12 +135,12 @@ static constexpr uint8_t RX_POWERSAVING_MAX_LEVEL = RX_POWERSAVING_GUARDED_LEVEL
 static constexpr float RX_POWERSAVING_CAPTURE_COST_SYMBOLS = 6.0f;
 static constexpr float RX_POWERSAVING_CAPTURE_COST_SYMBOLS_LR11X0 = 8.0f;
 
-// SX1262 uses an 800 us TCXO delay. The RAK3401/RAK13302 bench completed 20/20
-// packets at that setting. Boards can supply their own qualified override.
+// Default native duty-cycle startup allowance. Ordinary SX1262 wakeups use
+// MC_SX1262_NORMAL_TCXO_US independently of this board override.
 #ifdef MC_TCXO_DELAY_US
 static constexpr uint32_t SX1262_TCXO_DELAY_US = MC_TCXO_DELAY_US;
 #else
-static constexpr uint32_t SX1262_TCXO_DELAY_US = 800;
+static constexpr uint32_t SX1262_TCXO_DELAY_US = 1600;
   #define MC_TCXO_DELAY_US 1600
 #endif
 
@@ -151,6 +151,7 @@ static constexpr uint32_t SX1262_TCXO_DELAY_US = 800;
 #define MC_RXPS_IS_SX1262(driver) MC_RXPS_IS_SX1262_(driver)
 #if (defined(RADIO_CLASS) && MC_RXPS_IS_SX1262(RADIO_CLASS)) \
     || (!defined(RADIO_CLASS) && defined(USE_SX1262))
+#define MESH_RXPS_FIXED_SX1262 1
 static constexpr uint32_t RX_POWERSAVING_DEFAULT_TCXO_DELAY_US = SX1262_TCXO_DELAY_US;
 #else
 static constexpr uint32_t RX_POWERSAVING_DEFAULT_TCXO_DELAY_US = MC_TCXO_DELAY_US;
@@ -158,6 +159,14 @@ static constexpr uint32_t RX_POWERSAVING_DEFAULT_TCXO_DELAY_US = MC_TCXO_DELAY_U
 #undef MC_RXPS_IS_SX1262
 #undef MC_RXPS_IS_SX1262_
 #undef MC_RXPS_SX1262_CustomSX1262
+
+#if defined(MC_SX1262_NORMAL_TCXO_US) && (defined(MESH_RXPS_FIXED_SX1262) \
+    || MESH_RADIO_AUTO_FAMILY || MESH_RADIO_AUTO_LR1121)
+#define MESH_SX1262_TCXO 1
+#include "SX1262Tcxo.h"
+#else
+#define MESH_SX1262_TCXO 0
+#endif
 
 // Sleep -> RX transition: RadioLib subtracts tcxoDelay + 1000 us from the
 // requested sleep before writing the register, and the hardware spends that
@@ -315,6 +324,11 @@ constexpr uint8_t RX_POWERSAVING_MAX_CONFIG_LEVEL = RX_POWERSAVING_RISKY_WORKING
 #endif
 
 inline uint32_t rxPowerSavingDefaultTransitionUs() {
+#if MESH_SX1262_TCXO
+  // After identification the actual oscillator wins over board hints, also
+  // for universal builds and RadioLib's XTAL fallback.
+  if (mesh::tcxo::state().identified) return mesh::tcxo::state().transitionUs();
+#endif
 #if defined(MESH_TRACKER_X1) && MESH_LR2021_RXPS_AVAILABLE
   // Use the X1's board allowance even before the radio driver is initialized.
   return MESH_LR2021_RXPS_TRANSITION_US;
@@ -361,6 +375,10 @@ inline float rxPowerSavingDefaultCaptureCost() {
 // been removed from the sleep period.
 inline bool canStartRxPowerSavingDutyCycle(uint32_t rx_us, uint32_t sleep_us,
                                             uint32_t transition_us) {
+#if MESH_SX1262_TCXO && MESH_RAK3401_CAD_RXPS
+  // The RAK3401 level-11 hardware sequencer has a fixed wake/CAD deadline.
+  if (rxPowerSavingUsesCad(rx_us, sleep_us) && transition_us > 2600) return false;
+#endif
   if (sleep_us <= transition_us) return false;
   return ((rx_us * 8UL) / 125UL) != 0
       && (((sleep_us - transition_us) * 8UL) / 125UL) != 0;

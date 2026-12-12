@@ -68,10 +68,10 @@ public:
   }
 protected:
   uint32_t defaultAGCPulseSleepUs() const override {
-    const uint32_t tcxo=static_cast<const Driver*>(_radio)->getTcxoDelay();
-    if(tcxo>UINT32_MAX-1000UL) return 0;
+    const uint32_t transition = agcPulseTransitionUs();
+    if (transition == UINT32_MAX) return 0;
     return mesh::rxpspulse::bufferedSleepRequestUs(
-        tcxo+1000UL,64000UL,0xFFFFFFUL);
+        transition,64000UL,0xFFFFFFUL);
   }
   static bool pulseActivity(uint16_t irq) {
     return irq & (RADIOLIB_SX126X_IRQ_RX_DONE | RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED
@@ -83,7 +83,7 @@ protected:
   bool startAGCPulse() override {
     auto* radio=static_cast<Driver*>(_radio);
     auto* mod=radio->getMod();
-    const uint32_t transition=rxPowerSavingTransitionUs();
+    const uint32_t transition=agcPulseTransitionUs();
     // Re-resolve after recovery too: an oscillator fallback must not retain
     // another board's or an earlier oscillator mode's absolute duration.
     const uint32_t sleep=getAGCPulseSleep();

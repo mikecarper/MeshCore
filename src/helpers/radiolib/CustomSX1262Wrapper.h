@@ -58,7 +58,16 @@ class CustomSX1262Wrapper : public SX126xPulseWrapper<CustomSX1262> {
         RADIOLIB_SX126X_CMD_SET_CAD_PARAMS, cad_params, sizeof(cad_params));
     // Enter warm sleep through the driver once so it invalidates its modem
     // cache and any optional in-radio retune patch before PPI takes over.
+#if MESH_SX1262_TCXO
+    if (err != RADIOLIB_ERR_NONE) return err;
+    err = radio->prepareDutyClock();
+#endif
     if (err == RADIOLIB_ERR_NONE) err = radio->sleep(true);
+#if MESH_SX1262_TCXO
+    // Retain the short delay through the autonomous CAD cycles. Restore the
+    // normal delay on the first host standby after PPI releases the bus.
+    mesh::tcxo::state().restore = mesh::tcxo::state().present;
+#endif
     if (err != RADIOLIB_ERR_NONE) return err;
     radio->getMod()->setRfSwitchState(Module::MODE_RX);
     _cad_rxps_armed = rak3401::cadRxps::start();
@@ -205,7 +214,11 @@ public:
 #endif
   static constexpr bool SupportsRxPowerSaving = true;
   uint32_t rxPowerSavingTransitionUs() const override {
+#if MESH_SX1262_TCXO
+    return mesh::tcxo::state().activeTransitionUs();
+#else
     return static_cast<CustomSX1262*>(_radio)->getTcxoDelay() + 1000UL;
+#endif
   }
   uint8_t regulatorModes() const override { return static_cast<CustomSX1262*>(_radio)->regulatorModes(); }
   mesh::power::RegulatorMode defaultRegulatorMode() const override {

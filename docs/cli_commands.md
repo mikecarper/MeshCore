@@ -2601,18 +2601,18 @@ del tempradioat [n|all]
   available. Returning to slower settings recalculates from the saved RXPS
   minimum.
 
-On an SX1262 with the default 800 us TCXO startup delay and 1800 us total
+On an SX1262 with the default 1600 us RXPS TCXO delay and 2600 us total
 transition allowance, a requested minimum level of 1 gives the following timings.
 
 | SF | BW (kHz) | Wire preamble | Effective timing preamble | Effective RXPS level | RX / sleep |
 |---:|---------:|--------------:|--------------------------:|---------------------:|-----------:|
-| 7 | 500 | 32 | 32 | 2 | 5188 / 3019 us |
-| 6 | 250 | 32 | 32 | 2 | 5454 / 3019 us |
-| 5 | 125 | 32 | 32 | 2 | 5454 / 3019 us |
-| 5 | 250 | 64 | 64 | 1 | 3438 / 5097 us |
-| 6 | 500 | 64 | 64 | 1 | 3438 / 5097 us |
-| 5 | 500 | 128 | 128 | 1 | 2172 / 6644 us |
-| 5 | 62.5 | 32 | 16 | 5 | 11782 / 2457 us |
+| 7 | 500 | 32 | 32 | 2 | 5594 / 3022 us |
+| 6 | 250 | 32 | 32 | 2 | 5844 / 3022 us |
+| 5 | 125 | 32 | 32 | 2 | 5844 / 3022 us |
+| 5 | 250 | 64 | 64 | 1 | 3829 / 5100 us |
+| 6 | 500 | 64 | 64 | 1 | 3829 / 5100 us |
+| 5 | 500 | 128 | 128 | 1 | 2563 / 6647 us |
+| 5 | 62.5 | 32 | 16 | 6 | 11922 / 2975 us |
 
 These values include the actual transmitted preamble, explicit header, and a
 one-symbol timer margin. SF5/SF6 need two more sync symbols than SF7, so their
@@ -2907,6 +2907,8 @@ Station G2/G3 targets default to `off`.
 get radio.rxps
 get radio.rxps.config
 get radio.rxps.status
+get radio.rxps.tcxo
+set radio.rxps.tcxo <800-6000|default>
 get radio.rxps.rfrx_disabled
 get rxps.wd
 set radio.rxps.rfrx_disabled <state>
@@ -3014,9 +3016,26 @@ set radio.rxps <rx_us> <sleep_us>
   reliable delivery. They are never selected by automatic level adjustment.
 - Named experimental profiles accept `preamble 32`; numeric levels keep the
   existing automatic-preamble selection. Manual timings bypass the level model.
-- SX1262 defaults to an 800 us TCXO delay during LoRa initialization. LR1110
-  defaults to 1600 us and LR1121 uses RadioLib's 5000 us setting. SX1262 and
-  LR1110 boards can override their delay with `MC_TCXO_DELAY_US` at build time.
+- **SX1262 TCXO timing.** Normal startup and recovery use 6000 microseconds.
+  Native RX duty cycling uses 1600 microseconds by default. For a slower
+  wake, try `set radio.rxps.tcxo 2400`. Restore the board default with
+  `set radio.rxps.tcxo default`. The setting is saved and applied when the
+  receiver is free. Level timings recalculate automatically. Manual RX/sleep
+  windows stay fixed. A window too short for the new transition will use
+  continuous receive. RAK3401 level 11 uses a fixed hardware schedule and
+  stays in continuous receive above 1600 us. Radio2 scanning keeps the
+  oscillator warm.
+- `get radio.rxps.tcxo` reports the requested and active delays in microseconds,
+  the fast-start check, faults since boot and whether an update is pending.
+  The radio checks oscillator startup at initialization and on the first duty
+  cycle after a change. It checks latched errors when leaving duty cycling.
+  A failed fast start holds continuous RX at 6000 us, which can use more power.
+  Set the delay again to retry or reboot. Check `get radio.rxps.status` for
+  the actual receive mode. An oscillator check cannot measure RF sensitivity.
+- These controls require an SX1262 with a DIO3-controlled TCXO. Crystal boards
+  skip the oscillator commands. LR1110 defaults to 1600 us and LR1121 retains
+  RadioLib's 5000 us setting. `MC_TCXO_DELAY_US` overrides the SX1262 RXPS
+  default or the LR1110 delay at build time.
 - Fresh Cascade-profile builds start with RXPS on at level `8` and a 16-symbol preamble. Saved operator settings still take precedence after an upgrade.
 - Level-based settings automatically recalculate their timings when the spreading factor or bandwidth changes. Custom `<rx_us> <sleep_us>` timings remain fixed.
 - `get radio.rxps` keeps the legacy on/off, RX, and sleep reply. The new
@@ -4179,6 +4198,51 @@ voltage calibration on boards that support it; see
 Percentage remains an estimate: a voltage reading under transmit load may
 differ from an idle reading. Check the reported voltage against a voltmeter
 before relying on automatic forwarding limits.
+
+---
+
+#### Check for degraded reception
+
+```text
+get rx.degradation
+set rx.degradation off
+set rx.degradation on
+```
+
+The receiver rate watchdog starts enabled on RadioLib builds, except compact
+STM32WL and soft-recovery-only targets. The switch, learned rates and counters
+are held in RAM. Rebooting enables the watchdog and starts learning again.
+Disabling it leaves the existing inactivity and stuck-radio watchdogs running.
+
+The watchdog counts successful raw packet reads separately for Radio1 and
+Radio2, before routing, duplicate rejection and relay limits. It needs six
+consecutive five-minute windows with at least 15 packets per window on a
+profile. The lowest of those rates becomes the initial baseline. The baseline
+tracks ordinary traffic changes and freezes during a sharp drop.
+
+| Observed reception | Action |
+| --- | --- |
+| A profile stays at or below 35% of its baseline for two windows | Reset automatic gain control (AGC) when the radio is free. |
+| All trained profiles stay at or below 15% for three more windows after AGC | Request a radio-only hardware reset. The driver restores the radio settings. Hardware without an independent reset uses its receive recovery path. |
+| The drop persists at a less severe level | Relearn the traffic rate after 30 minutes of observation. |
+
+For example, a drop from 50 to 5 packets per window can trigger AGC after
+10 minutes and a radio reset 15 minutes later. The larger reset has a two-hour
+cooldown. This watchdog never reboots the node. It waits for normal loop
+service and defers to transmissions, unread packets and radio maintenance.
+Changing profiles or RX power-saving settings restarts learning. Temporary
+profiles, long gaps in observation and windows spent transmitting more than
+25% of the time do not count as evidence of degradation.
+
+An example reply is `> post-agc,r1=5/50,r2=0/0,agc=1,hard=0,failed=0,cooldown=0`.
+Each pair shows the last completed five-minute rate and its baseline.
+`agc` counts admitted AGC resets, `hard` counts larger recovery attempts,
+`failed` records reported failures and `cooldown=1` limits further large
+resets. Use this command for rate-triggered AGC counts. The general
+`get rxps.wd` soft count excludes these quick AGC resets.
+
+Traffic alone cannot distinguish lost sensitivity from a quieter network.
+If reception is already poor at boot, the learned baseline may also be low.
 
 ---
 

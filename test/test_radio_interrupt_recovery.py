@@ -56,6 +56,7 @@ PRELUDE = r'''
 #define RADIOLIB_LR2021_IRQ_LORA_HDR_CRC_ERROR 512
 #define MESH_DEBUG_PRINTLN(...) ((void)0)
 #if defined(ESP32_PLATFORM)
+namespace mesh { namespace esp32 { inline void signalPeripheralIdleRadioEvent() {} } }
 #define ICACHE_RAM_ATTR
 #define RADIOLIB_NC UINT32_MAX
 #define SOC_GPIO_PIN_COUNT 49

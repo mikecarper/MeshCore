@@ -27,6 +27,7 @@
 #include <helpers/MorseLoopPolicy.h>
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/IdlePollSettings.h>
+#include <helpers/radiolib/SX1262TcxoSettings.h>
 #include <helpers/ReceiveIdle.h>
 #include <helpers/EmergencyPowerRuntime.h>
 #include <helpers/HilStartupTrace.h>
@@ -328,6 +329,9 @@ void setup() {
 
   mesh::leds::beginSettings(board, regulator_prefs_fs);
   mesh::power::beginIdlePollSettings(regulator_prefs_fs, mesh::power::infrastructureIdlePollMs);
+#if MESH_SX1262_TCXO
+  mesh::tcxo::beginSettings(regulator_prefs_fs);
+#endif
   if (!mesh::power::beginRegulatorSettings(board, radio_driver, regulator_prefs_fs)) {
     MESH_DEBUG_PRINTLN("Regulator selection could not be applied");
   }

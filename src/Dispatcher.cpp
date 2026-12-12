@@ -15,6 +15,9 @@
 #endif
 
 #include <math.h>
+#if MESH_ENABLE_RX_DEGRADATION
+#include <stdio.h>
+#endif
 
 namespace mesh {
 
@@ -66,6 +69,9 @@ void Dispatcher::setRadioAvailable(bool available) {
   if (!available) cancelBeaconRadioFrame();
 #endif
   radio_available = available;
+#if MESH_ENABLE_RX_DEGRADATION
+  _radio->invalidateRxDegradation();
+#endif
 #if MESH_ENABLE_FOREIGN_RADIO
   if (!available && hasForeignRadioFrame()) {
     if (foreign_radio_sending) _radio->onSendFinished();
@@ -110,6 +116,9 @@ void Dispatcher::begin() {
   n_sent_flood = n_sent_direct = 0;
   n_recv_flood = n_recv_direct = 0;
   last_meshcore_recv_millis = 0;
+#if MESH_ENABLE_RX_DEGRADATION
+  _radio->invalidateRxDegradation();
+#endif
   _err_flags = 0;
   untracked_channel_busy_waiting = false;
   if (outbound) outbound->channel_busy_waiting = false;
@@ -998,6 +1007,62 @@ void Dispatcher::expireLabBlockedSends() {
 }
 #endif
 
+#if MESH_ENABLE_RX_DEGRADATION
+bool RxDegradationWatchdog::handleCommand(const char* command, char* reply, size_t capacity) {
+  if (!strcmp(command, "get rx.degradation")) {
+    const char* stage = !enabled ? "off" : !running ? "paused"
+        : pending == Action::Agc ? "agc-pending" : pending == Action::Hard ? "hard-pending"
+        : watching ? "post-agc" : profile[0].low || profile[1].low ? "low"
+        : profile[0].learned == Training || profile[1].learned == Training ? "armed" : "learning";
+    snprintf(reply, capacity, "> %s,r1=%u/%u,r2=%u/%u,agc=%u,hard=%u,failed=%u,cooldown=%u",
+             stage, unsigned(profile[0].rate), unsigned(profile[0].baseline),
+             unsigned(profile[1].rate), unsigned(profile[1].baseline),
+             unsigned(agc_count), unsigned(hard_count), unsigned(failed), unsigned(cooling));
+  } else if (!strcmp(command, "set rx.degradation on") || !strcmp(command, "set rx.degradation off")) {
+    const bool requested = !strcmp(command, "set rx.degradation on");
+    if (enabled != requested) invalidate();
+    enabled = requested;
+    snprintf(reply, capacity, "OK - rx.degradation %s until reboot", enabled ? "on" : "off");
+  } else return false;
+  return true;
+}
+
+void Dispatcher::checkRxDegradation(uint32_t now, bool maintenance) {
+  auto* watchdog = _radio->rxDegradation();
+  if (!watchdog || !watchdog->due(now)) return;
+  const auto* profiles = _radio->profiles();
+  if (!profiles || profiles->primaryRecoveryPending() || profiles->secondaryOnly()
+      || profiles->primary_temporary || profiles->secondary_temporary) {
+    watchdog->invalidate();
+    return;
+  }
+  const uint8_t mode = (profiles->enabled() ? 1 : 0)
+      | (_radio->isRxPowerSavingEnabled() ? 2 : 0)
+      | (_radio->isRxPowerSavingContinuousFallback() ? 4 : 0);
+  const auto action = watchdog->poll(now, total_air_time, _radio->getRecoveryCount(),
+                                     profiles->generation, mode);
+  if (action == RxDegradationWatchdog::Action::None || maintenance
+      || outbound_restore_cr || hasOutbound() || _radio->hasAGCMaintenanceWork()
+      || _radio->isCalibratingNoiseFloor()) return;
+  // Use the short AGC path. It knows about BUSY during duty-cycle sleep
+  // and can retain a good floor estimate. Both paths protect unread packets.
+  const bool hard = action == RxDegradationWatchdog::Action::Hard;
+  const uint32_t before = _radio->getRecoveryCount();
+  const bool ok = hard ? _radio->recoverRadio(true) : _radio->tryResetAGC();
+  const uint32_t after = _radio->getRecoveryCount();
+  if (ok || after != before) {
+    _err_flags |= ERR_EVENT_RADIO_WATCHDOG;
+    MESH_DEBUG_PRINTLN("RX rate watchdog: %s, success=%d", hard ? "radio reset" : "AGC", ok);
+  }
+  const uint32_t finished = _ms->getMillis();
+  watchdog->attempted(finished, total_air_time, after, ok);
+  if (ok) agc_reset.noteSkipped(finished);
+#ifndef RADIO_LIVENESS_SOFT_ONLY
+  if (hard && ok) radio_liveness.noteHardRecoveryResult(finished, true);
+#endif
+}
+#endif
+
 void Dispatcher::loop() {
 #if defined(MESH_WARM_RX_REFRESH) && MESH_WARM_RX_REFRESH
   uint32_t primary_cadence_ms=radioDirection::radioReceiveAllowed()
@@ -1050,7 +1115,12 @@ void Dispatcher::loop() {
   _radio->loop();
   // A maintenance carrier has no TxDone packet. Keep its deadline serviced,
   // but leave queued packets and RX/AGC watchdogs alone until normal RX returns.
-  if (_radio->isCarrierWaveActive()) return;
+  if (_radio->isCarrierWaveActive()) {
+#if MESH_ENABLE_RX_DEGRADATION
+    _radio->invalidateRxDegradation();
+#endif
+    return;
+  }
 #if MESH_ENABLE_FOREIGN_RADIO
   // Use the same physical-radio owner and cleanup path as MeshCore TX. A
   // foreign packet never enters the MeshCore retry/forwarding machinery.
@@ -1107,6 +1177,9 @@ void Dispatcher::loop() {
   }
   bool recovered_this_loop = false;
   if (!receive_allowed) {
+#if MESH_ENABLE_RX_DEGRADATION
+    _radio->invalidateRxDegradation();
+#endif
     // Intentional TX-only/disabled operation is not a deaf receiver. Give RX
     // a fresh watchdog allowance when it is enabled again.
     radio_nonrx_start = now;
@@ -1300,6 +1373,9 @@ void Dispatcher::loop() {
   }
 
   const uint32_t agc_now = _ms->getMillis();
+#if MESH_ENABLE_RX_DEGRADATION
+  bool primary_agc_serviced = false;
+#endif
 #if MESH_ENABLE_OLD_AGC
   bool old_agc_serviced=false;
   if(old_agc_reset.due(agc_now)) {
@@ -1391,6 +1467,9 @@ void Dispatcher::loop() {
 #endif
       agc_reset.noteDeferred(deferred_at, retry_delay);
     }
+#if MESH_ENABLE_RX_DEGRADATION
+    primary_agc_serviced = attempted || skipped;
+#endif
   }
 
   // check inbound (delayed) queue
@@ -1449,6 +1528,14 @@ void Dispatcher::loop() {
       const bool recovered = _radio->recoverRadio(hard);
       if (hard) radio_liveness.noteHardRecoveryResult(now, recovered);
     }
+#if MESH_ENABLE_RX_DEGRADATION
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (_radio->isOtaGfskActive()) _radio->invalidateRxDegradation();
+    else
+#endif
+    if (action == RadioRecoveryAction::NONE)
+      checkRxDegradation(now, old_agc_serviced || primary_agc_serviced);
+#endif
 #endif
   }
 #if MESH_ENABLE_TX_BEACONS
@@ -1584,6 +1671,11 @@ void Dispatcher::checkRecv() {
         _radio->onReceiveProcessed();
         return;
       }
+#if MESH_ENABLE_RX_DEGRADATION
+      // Before pool allocation, parsing or routing. Relay policy, duplicates
+      // and congestion in the packet manager must not mimic lost sensitivity.
+      if (auto* watchdog = _radio->rxDegradation()) watchdog->noteReceive(profile);
+#endif
       // Protocol is selected by the receiving modem, never guessed from a
       // payload byte. No foreign bytes may leak into MeshCore raw sinks,
       // parsing, duplicate suppression, direct forwarding, or app counters.

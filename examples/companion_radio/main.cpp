@@ -1,6 +1,7 @@
 #include <helpers/UsbDataLock.h>
 #include <helpers/RegulatorSettings.h>
 #include <helpers/IdlePollSettings.h>
+#include <helpers/radiolib/SX1262TcxoSettings.h>
 #include <helpers/ReceiveIdle.h>
 #if defined(USE_LR2021)
 #include <helpers/radiolib/LR2021CalibrationSettings.h>
@@ -4080,6 +4081,9 @@ void setup() {
 
 #if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
   mesh::leds::beginSettings(board, regulator_prefs_fs);
+#endif
+#if MESH_SX1262_TCXO
+  mesh::tcxo::beginSettings(regulator_prefs_fs);
 #endif
   if (!mesh::power::beginRegulatorSettings(board, radio_driver, regulator_prefs_fs)) {
     MESH_DEBUG_PRINTLN("Regulator selection could not be applied");

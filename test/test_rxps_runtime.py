@@ -492,6 +492,37 @@ class RxPowerSavingRuntimeTests(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0, "negative control unexpectedly passed")
                 self.assertIn("Assertion", run.stderr)
 
+    def test_sx1262_clock_fault_and_deferred_change(self):
+        source = """#define MC_SX1262_NORMAL_TCXO_US 6000
+#define RADIO_CLASS CustomSX1262
+#define RADIOLIB_ERR_SPI_CMD_FAILED -707
+""" + production_source()
+        self.run_harness(source.replace("int main() {", """int main() {
+  {
+    using Result = mesh::RadioParamApplyResult;
+    auto& clock = mesh::tcxo::state();
+    RadioLibWrapper r;
+    clock.initialize(true);
+    clock.fault();
+    assert(r.startReceivePowerSaving() == 0 && r.continuous_calls == 1 && r.arm_calls == 0);
+    assert(!r.getRxPowerSavingStatus().retry_pending && r._rx_ps_continuous_fallback);
+    clock.requested = 800;
+    clock.pending = true;
+    r.irq_pending = true;
+    assert(r.trySetRxPowerSaving(true, 50000, 50000) == Result::BUSY);
+    assert(clock.blocked && clock.pending && clock.admitted == 1600);
+    r.irq_pending = false;
+    assert(r.trySetRxPowerSaving(true, 50000, 50000) == Result::APPLIED);
+    assert(!clock.blocked && !clock.pending && clock.admitted == 800);
+    clock.requested = 2400;
+    clock.pending = true;
+    r._profile_rxps_suspended = true;
+    const auto arms = r.arm_calls;
+    assert(r.trySetRxPowerSaving(true, 50000, 50000) == Result::APPLIED);
+    assert(!clock.pending && clock.admitted == 2400 && r.arm_calls == arms);
+    clock = mesh::tcxo::Policy{};
+  }"""))
+
     def test_actual_wrapper_rxps_retry_status_and_recovery(self):
         self.run_harness(production_source())
 

@@ -146,6 +146,10 @@ class CustomSX1262 : public SX1262 {
       _profileSwitch.invalidate();
       _coldStandby = true;
       _tcxoWakePending = false;
+#if MESH_SX1262_TCXO
+      // A full hardware reset discards the previous RX sequencer.
+      mesh::tcxo::state().restore = false;
+#endif
     }
     // These public initializers can change packet type before returning an
     // error. Revoke ownership before entering RadioLib, rather than waiting
@@ -375,7 +379,74 @@ class CustomSX1262 : public SX1262 {
     uint32_t hilModemQuerySkips = 0;
 #endif
 
+#if MESH_SX1262_TCXO
+    // RadioLib's getDeviceErrors() returns zero even on a failed SPI read.
+    // Check the transfer separately so a broken bus cannot pass a clock test.
+    int16_t readClockErrors(uint16_t& errors) {
+      uint8_t data[2] = {};
+      const int16_t rc = this->mod->SPIreadStream(RADIOLIB_SX126X_CMD_GET_DEVICE_ERRORS, data, 2);
+      errors = (uint16_t(data[0]) << 8) | data[1];
+      return rc;
+    }
+
+    // Force an actual RC -> XOSC transition, then read the latched errors
+    // back in standby. Never probe a live RX window or a warm profile hop.
+    int16_t testClockStart() {
+      const int16_t start = SX1262::standby(RADIOLIB_SX126X_STANDBY_XOSC, false);
+      const int16_t stop = SX1262::standby(RADIOLIB_SX126X_STANDBY_RC, false);
+      if (stop != RADIOLIB_ERR_NONE) return stop;
+      uint16_t errors;
+      const int16_t rc = readClockErrors(errors);
+      if (rc != RADIOLIB_ERR_NONE) return rc;
+      if (start != RADIOLIB_ERR_NONE) return start;
+      return (errors & RADIOLIB_SX126X_XOSC_START_ERR) ? RADIOLIB_ERR_SPI_CMD_FAILED : RADIOLIB_ERR_NONE;
+    }
+
+    int16_t prepareDutyClock() {
+      auto& clock = mesh::tcxo::state();
+      if (!clock.present) return RADIOLIB_ERR_NONE;
+      if (clock.blocked) return RADIOLIB_ERR_SPI_CMD_FAILED;
+      // setTCXO changes the library cache before the SPI write completes.
+      // A failed write must also go through normal-clock restoration.
+      int16_t rc = standby(RADIOLIB_SX126X_STANDBY_RC);
+      if (rc != RADIOLIB_ERR_NONE) return rc;
+      if (clock.admitted != mesh::tcxo::normalUs)
+        rc = SX1262::setTCXO(tcxoVoltage, clock.admitted);
+      if (rc == RADIOLIB_ERR_NONE && !clock.checked) rc = testClockStart();
+      if (rc == RADIOLIB_ERR_NONE) clock.checked = true;
+      else clock.fault();
+      return rc;
+    }
+
+    int16_t finishDutyClock() {
+      auto& clock = mesh::tcxo::state();
+      if (!clock.restore) return RADIOLIB_ERR_NONE;
+      // Inspect the real duty-cycle wakeups before setTCXO clears XOSC_START_ERR.
+      uint16_t errors;
+      int16_t rc = readClockErrors(errors);
+      if (rc != RADIOLIB_ERR_NONE) return rc;
+      if (errors & RADIOLIB_SX126X_XOSC_START_ERR) {
+        clock.fault();
+        if (errors & ~RADIOLIB_SX126X_XOSC_START_ERR) return RADIOLIB_ERR_SPI_CMD_FAILED;
+      }
+      clock.restore = false; // setTCXO itself invokes our standby(mode)
+      // RadioLib caches the delay even on a failed SPI write. Keep issuing
+      // the restore until the radio acknowledges it, regardless of that cache.
+      if (clock.admitted != mesh::tcxo::normalUs || clock.blocked) {
+        rc = SX1262::setTCXO(tcxoVoltage, mesh::tcxo::normalUs);
+        if (rc != RADIOLIB_ERR_NONE) clock.restore = true;
+      }
+      return rc;
+    }
+#endif
+
     int16_t restoreTcxoAfterSleep() {
+#if MESH_SX1262_TCXO
+      if (mesh::tcxo::state().restore) {
+        _tcxoWakePending = false;  // CAD also exits a retained sleep
+        return finishDutyClock();
+      }
+#endif
       if (!_tcxoWakePending) return RADIOLIB_ERR_NONE;
       // Both RC and warm policies showed a wake-only XOSC error on the WIO
       // module. Restore the existing DIO3 voltage/delay, never disable TCXO.
@@ -444,7 +515,11 @@ class CustomSX1262 : public SX1262 {
 #endif
       _profileSwitch.invalidate();
       _coldStandby = true;
-      const int16_t rc = SX1262::standby(RADIOLIB_SX126X_STANDBY_RC);
+      int16_t rc = SX1262::standby(RADIOLIB_SX126X_STANDBY_RC);
+#if MESH_SX1262_TCXO
+      if (rc == RADIOLIB_ERR_NONE) rc = finishDutyClock();
+      if (rc != RADIOLIB_ERR_NONE) return rc;
+#endif
       _tcxoWakePending = tcxoVoltage > 0.0f;
       return rc == RADIOLIB_ERR_NONE ? SX1262::sleep(retainConfig) : rc;
     }
@@ -456,6 +531,9 @@ class CustomSX1262 : public SX1262 {
       traceOperation(mesh::radiotrace::Recovery);
 #endif
       _profileSwitch.invalidate(); _coldStandby = true; _tcxoWakePending = false;
+#if MESH_SX1262_TCXO
+      mesh::tcxo::state().restore = false;
+#endif
       return SX1262::reset(verify);
     }
     int16_t stageMode(RadioModeType_t mode, RadioModeConfig_t* cfg) override {
@@ -671,13 +749,23 @@ class CustomSX1262 : public SX1262 {
     // begin() zeroes it when it falls back to an XTAL, and re-asserting a TCXO
     // supply on DIO3 for a board that has none would be worse than a long delay.
     int16_t applyMeshCoreTcxoDelay() {
+#if MESH_SX1262_TCXO
+      mesh::tcxo::state().initialize(tcxoVoltage > 0.0f);
+      if (tcxoVoltage <= 0.0f) return RADIOLIB_ERR_NONE;
+      int16_t state = setTCXO(tcxoVoltage, mesh::tcxo::normalUs);
+#else
       if (tcxoVoltage <= 0.0f) return RADIOLIB_ERR_NONE;
       int16_t state = setTCXO(tcxoVoltage, SX1262_TCXO_DELAY_US);
+#endif
       RADIOLIB_ASSERT(state);
       state = calibrate(RADIOLIB_SX126X_CALIBRATE_ALL);
       RADIOLIB_ASSERT(state);
       delay(50);
+#if MESH_SX1262_TCXO
+      return testClockStart();
+#else
       return RADIOLIB_ERR_NONE;
+#endif
     }
 
     // MeshCore keeps the SX1262 in LoRa mode. Use RadioLib's cached modem
@@ -827,7 +915,16 @@ class CustomSX1262 : public SX1262 {
 #endif
       _profileSwitch.invalidate();
       _coldStandby = true;
+#if MESH_SX1262_TCXO
+      int16_t state = prepareDutyClock();
+      if (state == RADIOLIB_ERR_NONE)
+        state = SX1262::startReceiveDutyCycle(rxPeriod, sleepPeriod, irqFlags, irqMask);
+      // RadioLib stages RX through standby. Only subsequent standbys leave
+      // duty cycling, including failures, TX, and direct reconfiguration.
+      mesh::tcxo::state().restore = mesh::tcxo::state().present;
+#else
       int16_t state = SX1262::startReceiveDutyCycle(rxPeriod, sleepPeriod, irqFlags, irqMask);
+#endif
       if (state == RADIOLIB_ERR_NONE && !_rx_ps_rf_rx_disabled) {
         // RadioLib stages RX duty-cycle through standby, which leaves a
         // host-controlled RXEN switch in IDLE. Keep the receive path enabled
@@ -1189,9 +1286,14 @@ class CustomSX1262 : public SX1262 {
     }
 
     bool canUseRxPowerSavingDutyCycle(uint32_t rx_us, uint32_t sleep_us) const {
+#if MESH_SX1262_TCXO
+      const uint32_t transition = mesh::tcxo::state().activeTransitionUs();
+#else
+      const uint32_t transition = _rxDutyCycleTransitionUs;
+#endif
       return !rxPowerSavingUsesContinuousFallback(rx_us, sleep_us)
           && canStartRxPowerSavingDutyCycle(
-              rx_us, sleep_us, _rxDutyCycleTransitionUs);
+              rx_us, sleep_us, transition);
     }
 
     // PowerSaving variant

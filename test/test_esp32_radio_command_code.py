@@ -48,6 +48,31 @@ class Env(dict):
 
 
 class RadioCommandCodeTests(unittest.TestCase):
+    def test_sx1262_first_start_is_patched_once_with_or_without_iram(self):
+        key = "modules/SX126x/SX126x.cpp"
+        original = "int f(){return setTCXO(this->tcxoVoltage);}\nint g(){return setTCXO(0);}\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src = root / "RadioLib" / "src" / key
+            src.parent.mkdir(parents=True)
+            src.write_text(original)
+            digest = hashlib.sha256(original.encode()).hexdigest()
+            with mock_patch.dict(COMMAND.SOURCES, {key: (digest, [("int f()", 1)])}):
+                for driver in ("CustomSX1262", "UniversalLoRaRadio", "CustomSX1268", "CustomLR1110"):
+                    for iram in (False, True):
+                        with self.subTest(driver=driver, iram=iram):
+                            env = Env("MC_ESP32_RADIO_COMMAND_CODE", root / "build")
+                            if not iram:
+                                env["CPPDEFINES"] = []
+                            env["CPPDEFINES"].extend([("RADIO_CLASS", driver),
+                                                       ("MC_SX1262_NORMAL_TCXO_US", 6000)])
+                            output = COMMAND.replace_source(env, Node(src)).path.read_text()
+                            self.assertEqual("MC_SX1262_NORMAL_TCXO_US" in output,
+                                             driver in ("CustomSX1262", "UniversalLoRaRadio"))
+                            self.assertEqual("IRAM_ATTR" in output, iram)
+                            self.assertIn("setTCXO(0)", output)
+                            self.assertEqual(src.read_text(), original)
+
     def test_only_attributes_are_changed(self):
         source = "// Preserve this comment.\nint16_t Module::command() { return checked(); }\n"
         for module in (COMMAND, SPI):

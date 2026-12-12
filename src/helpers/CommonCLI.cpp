@@ -153,6 +153,7 @@
 #define RECENT_REPEATER_PREFIX_MAX_BYTES  3
 
 #include <helpers/radiolib/RXPowerSaving.h>
+#include <helpers/radiolib/SX1262TcxoSettings.h>
 #include "CLIReplyCopy.h"
 
 // Believe it or not, this std C function is busted on some platforms!
@@ -1345,6 +1346,10 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
     // scanning keeps the node awake, so only that configuration starts with
     // device power saving off. A saved preference is never rewritten here.
     is_fresh_install = true;
+#if MESH_SX1262_TCXO
+    // Constructor defaults predate filesystem startup and chip detection.
+    recalculateRxPowerSavingFromLevel(_prefs);
+#endif
     mesh::Radio* profile_radio = _callbacks->getProfileRadio();
     const bool dual_radio_active = profile_radio != NULL
         && profile_radio->profiles() != NULL
@@ -4168,6 +4173,18 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     if (mesh::handleUsbLoggingWatchdogCommand(command, reply, 160)) return;
     if (mesh::powerdiag::handleCommand(command, reply, 157, millis())) return;
     if (mesh::power::handleIdlePollCommand(command, reply, 157)) return;
+#if MESH_ENABLE_RX_DEGRADATION
+    if (auto* radio = _callbacks->getProfileRadio()) {
+      auto* watchdog = radio->rxDegradation();
+      if (watchdog && watchdog->handleCommand(command, reply, 157)) return;
+    }
+#endif
+#if MESH_SX1262_TCXO
+    if (mesh::tcxo::handleCommand(command, reply, 157, *_prefs, [this]() {
+      _rx_settings_pending |= RxPowerSaving;
+      _rx_settings_retry_at = 0;
+    })) return;
+#endif
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
     if (mesh::ota::handle_boot_slot_setting(command, *_board, reply, 157,
             sender_timestamp == 0, _callbacks->isDeferredOtaUpdatePending())) return;

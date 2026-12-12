@@ -1,8 +1,8 @@
-"""Keep the pinned RadioLib command path resident on opted-in ESP32 boards.
+"""Build the pinned RadioLib with SX1262 startup timing and optional ESP32 IRAM.
 
 Copy selected library files into the build directory; never modify a shared
-library/framework installation. Command bytes, BUSY waits and status checks
-are unchanged. This does not make the complete call chain cache-disabled safe.
+library/framework installation. Combine both edits in one middleware because
+both may need to replace the same SX126x.cpp translation unit.
 """
 from pathlib import Path
 import hashlib
@@ -36,10 +36,15 @@ SOURCES = {'Module.cpp': ('6899ee39319d95fe48289b3756ed00455501456d504425ab5ca7b
                                [('int16_t SX1262::setFrequency(', 2)])}
 
 
-def enabled(env):
+def definitions(env):
     defines = {str(d[0]): str(d[1]) if len(d) > 1 else "1"
                for d in env.get("CPPDEFINES", []) if isinstance(d, (tuple, list))}
     defines.update({d: "1" for d in env.get("CPPDEFINES", []) if isinstance(d, str)})
+    return defines
+
+
+def enabled(env):
+    defines = definitions(env)
     return (defines.get("ESP32_PLATFORM", defines.get("ESP32", "0")) != "0"
             and defines.get("MC_ESP32_RADIO_COMMAND_CODE") == "1")
 
@@ -56,13 +61,25 @@ def transform(source, key):
 
 
 def replace_source(env, node):
-    if not enabled(env):
-        return node
     src = Path(node.srcnode().get_abspath())
-    key = next((k for k in SOURCES if str(src).endswith("/RadioLib/src/" + k)), None)
+    key = next((k for k in SOURCES if src.as_posix().endswith("/RadioLib/src/" + k)), None)
     if key is None:
         return node
-    body = transform(src.read_text(), key)
+    flags = definitions(env)
+    cold = (key == "modules/SX126x/SX126x.cpp" and "MC_SX1262_NORMAL_TCXO_US" in flags
+            and flags.get("RADIO_CLASS") in ("CustomSX1262", "UniversalLoRaRadio"))
+    resident = enabled(env)
+    if not cold and not resident:
+        return node
+    original = src.read_text()
+    body = transform(original, key) if resident else original
+    if cold:
+        # RadioLib's non-virtual modSetup runs before the wrapper can override
+        # the 5 ms default. Leave its XTAL fallback (setTCXO(0)) untouched.
+        call = "setTCXO(this->tcxoVoltage)"
+        if hashlib.sha256(original.encode()).hexdigest() != SOURCES[key][0] or body.count(call) != 1:
+            raise RuntimeError("SX1262 startup: pinned RadioLib source changed")
+        body = body.replace(call, "setTCXO(this->tcxoVoltage, MC_SX1262_NORMAL_TCXO_US)")
     dest = Path(env.subst("$BUILD_DIR")) / "resident-radio" / key
     dest.parent.mkdir(parents=True, exist_ok=True)
     if not dest.exists() or dest.read_text() != body:

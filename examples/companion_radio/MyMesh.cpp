@@ -143,6 +143,7 @@ bool handleRak4631PeripheralCommand(const char* command, char* reply, size_t cap
 #include <helpers/ota/OtaSpeedConfig.h>
 #endif
 #include "helpers/radiolib/RXPowerSaving.h"
+#include "helpers/radiolib/SX1262TcxoSettings.h"
 #include "helpers/radiolib/RxBoostedGainDefaults.h"
 #include "helpers/radiolib/CadTiming.h"
 
@@ -5056,6 +5057,15 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #endif
   if (handleCompanionBluetoothCommand(command, reply, reply_size)) return true;
   if (handleCompanionWirelessCommand(command, reply, reply_size)) return true;
+#if MESH_ENABLE_RX_DEGRADATION
+  if (auto* watchdog = _radio->rxDegradation()) {
+    if (watchdog->handleCommand(command, reply, reply_size)) return true;
+  }
+#endif
+#if MESH_SX1262_TCXO
+  if (mesh::tcxo::handleCommand(command, reply, reply_size, _prefs,
+      [this]() { queueSavedRadioApply(); })) return true;
+#endif
   if (handleRxPowerSavingGetCommand(command, reply, reply_size)) return true;
   if (strncmp(command, "set radio.rxps", 14) == 0
       && (command[14] == 0 || command[14] == ' ' || command[14] == '\t')) {

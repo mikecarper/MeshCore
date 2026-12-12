@@ -279,7 +279,7 @@ int main() {
   for(unsigned family : {0U, 1U, MESH_RADIO_AUTO_LR1121 ? 2U : 3U, 1U, 0U}) {
     setFamily(family);
     const float expected_cost = family == 1 || !MESH_RADIO_AUTO_LR1121 ? 6.0f : 8.0f;
-    const uint32_t expected_transition = family == 1 ? 1800 : MESH_RADIO_AUTO_LR1121 ? 6000 : 2600;
+    const uint32_t expected_transition = family == 1 ? 2600 : MESH_RADIO_AUTO_LR1121 ? 6000 : 2600;
     assert(defaultTransition()==expected_transition && defaultCost()==expected_cost);
     for(unsigned level=1;level<=10;++level) for(unsigned sf=5;sf<=12;++sf)
       for(float bw : {62.5f,125.0f,250.0f,500.0f}) {
@@ -321,7 +321,8 @@ int main() {
 }
 ''')
             cases = [
-                (1800, "-DRADIO_CLASS=CustomSX1262"),
+                (2600, "-DRADIO_CLASS=CustomSX1262"),
+                (1800, "-DRADIO_CLASS=CustomSX1262", "-DMC_TCXO_DELAY_US=800"),
                 (2200, "-DRADIO_CLASS=CustomSX1262", "-DMC_TCXO_DELAY_US=1200"),
                 (1000, "-DRADIO_CLASS=CustomSX1262", "-DSX126X_DIO3_TCXO_VOLTAGE=0.0"),
                 (2600, "-DRADIO_CLASS=CustomSX1268", "-DUSE_SX1262=1"),

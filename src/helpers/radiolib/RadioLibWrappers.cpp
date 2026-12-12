@@ -362,7 +362,7 @@ void RadioLibWrapper::begin() {
   // safely derive this from an as-yet-unconfigured TCXO delay.
   if(supportsWarmRxRefresh() && !_rxps_pulse.pending && !_rxps_pulse_sleep_override) {
     const uint32_t sleep=defaultAGCPulseSleepUs();
-    if(!_rxps_pulse.configure(sleep,rxPowerSavingTransitionUs(),agcPulseTimerHz())) {
+    if(!_rxps_pulse.configure(sleep,agcPulseTransitionUs(),agcPulseTimerHz())) {
       _rxps_pulse.sleep_us=0;
       _rxps_pulse.sleep_ticks=0;
     }
@@ -866,6 +866,11 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetParams(float freq, float bw, 
   if (success) {
     _profiles.primary = previous_primary;
     _profiles.setPrimary(requested, _profiles.primary_temporary);
+#if MESH_ENABLE_RX_DEGRADATION
+    if (rx_ps_timings && (previous_rxps != _rx_ps_enabled
+        || previous_rx_us != _rx_ps_rx_us || previous_sleep_us != _rx_ps_sleep_us))
+      invalidateRxDegradation();
+#endif
     _profile_generation = _profiles.generation[0];
     _profile_refresh_required = false;
 #if MC_AGESSAMAN_NOISE_FLOOR_EXACT
@@ -3564,6 +3569,15 @@ MC_RADIO_FAST_CODE_ATTR int RadioLibWrapper::startReceivePowerSaving() {
     return RADIOLIB_ERR_NONE;
   }
   if (_rx_ps_armed) stopReceiveDutyCycle();
+#if MESH_SX1262_TCXO
+  if (_rx_ps_enabled && mesh::tcxo::state().blocked) {
+    // A failed clock check must not trigger repeated short wakeups.
+    _rx_ps_continuous_fallback = true;
+    _rx_ps_arm_retry.reset();
+    _rx_ps_last_error = RADIOLIB_ERR_SPI_CMD_FAILED;
+    return startContinuousReceive();
+  }
+#endif
 #if MESH_LR2021_RXPS_HOLD_AVAILABLE
   if (_rx_ps_enabled && rxPowerSavingExtraSfHold()) {
     // Side detectors need a continuous RX window: the saved RXPS timings only
@@ -3622,6 +3636,9 @@ MC_RADIO_FAST_CODE_ATTR int RadioLibWrapper::startReceivePowerSaving() {
   _rx_ps_arm_retry.recordFailure(static_cast<uint32_t>(millis()));
   MESH_DEBUG_PRINTLN("RadioLibWrapper: startReceiveDutyCycle(%d), continuous RX fallback", err);
   stopDutyCycleHardware();
+#if MESH_SX1262_TCXO
+  if (mesh::tcxo::state().blocked) _rx_ps_arm_retry.reset();
+#endif
   const int16_t fallback_error = startContinuousReceive();
   if (fallback_error != RADIOLIB_ERR_NONE) _rx_ps_last_error = fallback_error;
   return fallback_error;
@@ -3777,6 +3794,9 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetRxPowerSaving(bool enabled, u
 #endif
   if (_cw_active) return Result::BUSY;
   if (_profile_rxps_suspended) {
+#if MESH_SX1262_TCXO
+    mesh::tcxo::state().admit();
+#endif
     _profile_saved_rxps = enabled;
     _rx_ps_rx_us = rx_us;
     _rx_ps_sleep_us = sleep_us;
@@ -3789,6 +3809,9 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetRxPowerSaving(bool enabled, u
       && !rxPowerSavingUsesContinuousFallback(rx_us, sleep_us)
       && canStartRxPowerSavingDutyCycle(rx_us, sleep_us, rxPowerSavingTransitionUs());
   if (!_profile_repair_required && !retry_requested && _rx_ps_enabled == enabled
+#if MESH_SX1262_TCXO
+      && !mesh::tcxo::state().pending
+#endif
       && _rx_ps_rx_us == rx_us && _rx_ps_sleep_us == sleep_us) return Result::APPLIED;
 
   uint8_t resume_rx = beginReconfigure();
@@ -3797,9 +3820,15 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetRxPowerSaving(bool enabled, u
 #if MC_AGESSAMAN_NOISE_FLOOR_EXACT
   const bool was_exact = usesAgessamanNoiseFloor();
 #endif
+#if MESH_SX1262_TCXO
+  mesh::tcxo::state().admit();
+#endif
   _rx_ps_enabled = enabled;
   _rx_ps_rx_us = rx_us;
   _rx_ps_sleep_us = sleep_us;
+#if MESH_ENABLE_RX_DEGRADATION
+  invalidateRxDegradation();
+#endif
   _rx_ps_arm_retry.reset();
   _rx_ps_last_error = RADIOLIB_ERR_NONE;
   _rx_ps_continuous_fallback = enabled

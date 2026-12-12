@@ -46,6 +46,7 @@ def harness(uncached=False):
     admission = admission.replace("RadioLibWrapper::", "")
     admission += "\n" + body(base, "mesh::AGCMaintenanceResult RadioLibWrapper::periodicOldAGCMaintenance(").replace("RadioLibWrapper::", "")
     sleep_accessors = "\n".join(body(interface, signature).replace(" override", "") for signature in (
+        "uint32_t agcPulseTransitionUs(",
         "uint32_t agcPulseTimerHz(", "bool setAGCPulseSleep(", "uint32_t getAGCPulseSleep(", "bool serviceAGCMaintenanceFastLane(", "uint32_t agcMaintenanceRetryMs("))
     fixture = (FIXTURE / "main.cpp").read_text()
     if uncached:

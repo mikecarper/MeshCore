@@ -46,6 +46,17 @@
   #endif
 #endif
 
+#ifndef MESH_ENABLE_RX_DEGRADATION
+  #if MESH_COMPACT_STM32_RADIO || defined(RADIO_LIVENESS_SOFT_ONLY)
+    #define MESH_ENABLE_RX_DEGRADATION 0
+  #else
+    #define MESH_ENABLE_RX_DEGRADATION 1
+  #endif
+#endif
+#if MESH_ENABLE_RX_DEGRADATION
+  #include <helpers/RxDegradationWatchdog.h>
+#endif
+
 #ifndef MESH_OTA_PACKET_PACING
   #define MESH_OTA_PACKET_PACING 1
 #endif
@@ -86,6 +97,12 @@ public:
 */
 class Radio {
 public:
+#if MESH_ENABLE_RX_DEGRADATION
+  virtual RxDegradationWatchdog* rxDegradation() { return nullptr; }
+  void invalidateRxDegradation() {
+    if (auto* watchdog = rxDegradation()) watchdog->invalidate();
+  }
+#endif
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   virtual void clearPreTransmitBlock() {}
   virtual PreTransmitBlock takePreTransmitBlock() { return PreTransmitBlock::None; }
@@ -1069,6 +1086,9 @@ private:
                      uint32_t air_time) __attribute__((noinline));
 #endif
   void checkRecv();
+#if MESH_ENABLE_RX_DEGRADATION
+  void checkRxDegradation(uint32_t now, bool maintenance);
+#endif
   void checkSend();
 };
 

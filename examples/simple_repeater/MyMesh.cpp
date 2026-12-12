@@ -2941,7 +2941,7 @@ static bool isFastCliRead(const char* command) {
     "radio.regulator", "radio.rxgain", "radio.rxps.rfrx_disabled", "radio.rxps.status",
     "radio.rxquiet.sleep", "radio.safe", "radio.timing", "radio.watchdog", "radio2",
     "radio2.advert", "radio2.cross", "radio2.flood", "radio2.health", "radio2.scan",
-    "radio2.status", "radio2.timing", "rx.watchdog", "rxps.wd", "tempradio", "tempradio2",
+    "radio2.status", "radio2.timing", "rx.degradation", "rx.watchdog", "rxps.wd", "tempradio", "tempradio2",
     "tx", "tx.reply", "tx.status",
 
     // Schedule summaries and cached profile details.

@@ -553,6 +553,9 @@ protected:
   // directly instead of widening every access when a capability is enabled.
   NoiseFloorEstimator _floor_estimator;
   NoiseFloorEstimator _secondary_floor_estimator;
+#if MESH_ENABLE_RX_DEGRADATION
+  mesh::RxDegradationWatchdog _rx_degradation;
+#endif
 #if MESH_WARM_RX_REFRESH
 #if !MESH_COMPACT_STM32_RADIO
   WarmRxRefresh _warm_refresh;
@@ -654,6 +657,9 @@ public:
 #endif
 #endif
   mesh::RadioProfiles* profiles() override { return &_profiles; }
+#if MESH_ENABLE_RX_DEGRADATION
+  mesh::RxDegradationWatchdog* rxDegradation() override { return &_rx_degradation; }
+#endif
   const mesh::RadioProfiles* profiles() const override { return &_profiles; }
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   void beginOtaGfskStorage(void* fs) override;
@@ -894,11 +900,19 @@ public:
   }
   void configureAGCMaintenance(uint32_t ms) override { _rxps_pulse.cadence(ms); }
   void cancelAGCMaintenance() override { _rxps_pulse.cancelRequest(); }
+  // The AGC pulse issues a raw duty-cycle command while in continuous RX.
+  // Its timers must follow the normal oscillator, independent of native RXPS.
+  uint32_t agcPulseTransitionUs() const {
+#if MESH_SX1262_TCXO
+    if (mesh::tcxo::state().present) return mesh::tcxo::normalUs + 1000UL;
+#endif
+    return rxPowerSavingTransitionUs();
+  }
   bool setAGCPulseSleep(uint32_t us) override {
     const uint32_t default_sleep=defaultAGCPulseSleepUs();
     if(!supportsWarmRxRefresh() || !default_sleep || !(us==2616 || us==3000 || us==4000 || us==6554
         || us==default_sleep)
-        || !_rxps_pulse.configure(us,rxPowerSavingTransitionUs(),agcPulseTimerHz())) return false;
+        || !_rxps_pulse.configure(us,agcPulseTransitionUs(),agcPulseTimerHz())) return false;
     _rxps_pulse_sleep_override=true;
     return true;
   }

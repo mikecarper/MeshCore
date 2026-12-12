@@ -1,0 +1,110 @@
+#pragma once
+
+#include "RXPowerSaving.h"
+#if MESH_SX1262_TCXO
+#include <helpers/CheckedSettingsFile.h>
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+#include <helpers/AtomicFileWriter.h>
+#else
+#include <helpers/ContactFileTransaction.h>
+#endif
+#include <stdio.h>
+#include <string.h>
+
+namespace mesh { namespace tcxo {
+
+// Keep existing role preference layouts and manual RX/sleep timings intact.
+constexpr char path[] = "/rx_tcxo_v1";
+inline FILESYSTEM*& filesystem() {
+  static FILESYSTEM* fs = nullptr;
+  return fs;
+}
+
+inline uint16_t readDelay(const char* name) {
+  uint8_t b[4];
+  if (!storage::readFixedSettingsFile(filesystem(), name, b, sizeof(b))
+      || (b[0] ^ b[2]) != 255 || (b[1] ^ b[3]) != 255) return 0;
+  const uint16_t us = b[0] | (uint16_t(b[1]) << 8);
+  return us >= minimumUs && us <= normalUs ? us : 0;
+}
+
+inline void beginSettings(FILESYSTEM* fs) {
+  filesystem() = fs;
+  uint16_t us = readDelay(path);
+#if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
+  if (!us) us = readDelay("/rx_tcxo_v1.bak");
+#endif
+  state().requested = state().admitted = us ? us : defaultUs;
+}
+
+inline bool saveDelay(uint16_t us) {
+  auto* fs = filesystem();
+  if (!fs) return false;
+  const uint8_t low = uint8_t(us), high = uint8_t(us >> 8);
+  const uint8_t data[] = {low, high, uint8_t(~low), uint8_t(~high)};
+#if defined(NRF52_PLATFORM)
+  return storage::writeCheckedSettingsFile(fs, path, data, sizeof(data))
+      == AtomicFileWriter::Outcome::Committed;
+#elif defined(STM32_PLATFORM)
+  AtomicFileWriter file(fs, path);
+  return file.commit(file.write(data, sizeof(data)) == sizeof(data));
+#else
+  ContactFileTransaction file(fs, path);
+  return file && file.write(data, sizeof(data)) == sizeof(data)
+      && file.commit() && readDelay(path) == us;
+#endif
+}
+
+inline uint16_t parseDelay(const char* value) {
+  if (!strcmp(value, "default")) return defaultUs;
+  uint32_t us = 0;
+  for (; *value; ++value) {
+    if (*value < '0' || *value > '9') return 0;
+    us = us * 10 + (*value - '0');
+    if (us > normalUs) return 0;
+  }
+  return us >= minimumUs ? uint16_t(us) : 0;
+}
+
+template<class Prefs, class QueueApply>
+bool handleCommand(const char* command, char* reply, size_t capacity, Prefs& prefs, QueueApply queue) {
+  static constexpr char key[] = "set radio.rxps.tcxo";
+  const bool get = !strcmp(command, "get radio.rxps.tcxo");
+  if (!get && (strncmp(command, key, sizeof(key)-1)
+      || (command[sizeof(key)-1] && command[sizeof(key)-1] != ' '))) return false;
+  auto& clock = state();
+  if (!clock.present) {
+    snprintf(reply, capacity, "ERR - SX1262 TCXO unavailable");
+  } else if (get) {
+    snprintf(reply, capacity, "> normal=%u,rxps=%u,active=%u,check=%s,faults=%lu,pending=%u (us)",
+        unsigned(normalUs), unsigned(clock.requested),
+        unsigned(clock.restore ? clock.admitted : normalUs),
+        clock.blocked ? "failed-continuous" : clock.checked ? "ok" : "untested",
+        (unsigned long)clock.faults, unsigned(clock.pending));
+  } else {
+    const char* value = command + sizeof(key)-1;
+    while (*value == ' ') ++value;
+    const uint16_t us = parseDelay(value);
+    uint32_t rx = prefs.rx_ps_rx_us, sleep = prefs.rx_ps_sleep_us;
+    if (!us) {
+      snprintf(reply, capacity, "ERR - use %u..%u us or default", unsigned(minimumUs), unsigned(normalUs));
+    } else if (prefs.rx_ps_level && !recalcRxPowerSavingFromLevel(
+        prefs.rx_ps_level, prefs.sf, prefs.bw, prefs.rx_ps_preamble,
+        &rx, &sleep, nullptr, nullptr, us + 1000UL)) {
+      snprintf(reply, capacity, "ERR - RXPS timing");
+    } else if (us != clock.requested && !saveDelay(us)) {
+      snprintf(reply, capacity, "ERR - TCXO save failed");
+    } else {
+      clock.requested = us;
+      clock.pending = true;
+      prefs.rx_ps_rx_us = rx;
+      prefs.rx_ps_sleep_us = sleep;
+      queue();
+      snprintf(reply, capacity, "OK - RXPS TCXO %u us queued", unsigned(us));
+    }
+  }
+  return true;
+}
+
+}} // namespace mesh::tcxo
+#endif
