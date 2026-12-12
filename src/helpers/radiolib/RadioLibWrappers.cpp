@@ -58,10 +58,11 @@ extern "C" caddr_t _sbrk(int increment);
 #define NF_CALIB_TIMEOUT_MS   NoiseFloorEstimator::WINDOW_TIMEOUT_MS
 #define NF_CONTINUOUS_TIMEOUT_MS NoiseFloorEstimator::WINDOW_TIMEOUT_MS
 #define NF_CALIB_SETTLE_MS    RadioLibWrapper::NoiseFloorSettleMillis
-// A profile normally visited for less than its RSSI settle time stays fast
-// during ordinary scanning. Refresh its floor with one bounded slow-visit
-// sample set every fifteen minutes instead.
-#define NF_FAST_PROFILE_REFRESH_INTERVAL_MS (15UL * 60UL * 1000UL)
+// Both profiles share one collection window. Short visits may need extending
+// for RSSI settling, so even telemetry requests must respect this interval.
+#define NF_PROFILE_REFRESH_INTERVAL_MS (15UL * 60UL * 1000UL)
+// Keep rejected probes at their previous rate on a busy channel.
+#define NF_PROBE_RETRY_MS 50UL
 
 // RadioLib callbacks carry no context. The internal STM32WLx radio needs one
 // physical slot; other classes retain two, including external STM32 radios.
@@ -1568,7 +1569,7 @@ void RadioLibWrapper::serviceProfileScan() {
         _active_profile, profilePreamble(_profiles.slowerProfile()));
     // A normal visit can be shorter than the RSSI settle interval on some
     // chips. Hold only a visit that is actually due to contribute its next
-    // 50ms-spaced sample; very fast profiles otherwise retain their ordinary
+    // sample. Fast profiles otherwise retain their ordinary
     // scan cadence throughout calibration.
     const NoiseFloorEstimator& estimator = profileFloorEstimator(_active_profile);
     if (_nf_refresh_requested && estimator.ready(static_cast<uint32_t>(millis()))
@@ -2122,6 +2123,7 @@ void RadioLibWrapper::serviceAgessamanNoiseFloor() {
 
   _noise_floor_centi_dbm = int32_t(_noise_floor) * 100;
   _noise_floor_valid = true;
+  _nf_lazy_refresh = true;
   _nf_last_calib = millis();
 #if MESH_ENABLE_TELEMETRY_HISTORY
   _nf_published_at[0] = static_cast<uint32_t>(_nf_last_calib);
@@ -2150,22 +2152,6 @@ void RadioLibWrapper::triggerNoiseFloorCalibrate(int threshold) {
 #if MESH_ENABLE_RADIO_DIRECTION
   if (!mesh::radioDirection::radioReceiveAllowed()) return;
 #endif
-  // The Dispatcher calls this every two seconds. Repeatedly recalibrating a
-  // dual-profile scanner would repeatedly lengthen its visits. Once both
-  // baselines are valid, retain them until a real RF-path change—except for a
-  // fast profile: it receives one new bounded 7 ms-visit sample set every
-  // fifteen minutes. Profiles already visiting for at least 7 ms need no
-  // artificial slowdown after their normal baseline.
-  if (_profiles.enabled() && _noise_floor_valid && _noise_floor_secondary_valid) {
-    const uint16_t preamble = profilePreamble(_profiles.slowerProfile());
-    const bool fast_profile = _profiles.listenUs(0, preamble) < NF_CALIB_SETTLE_MS * 1000UL
-        || _profiles.listenUs(1, preamble) < NF_CALIB_SETTLE_MS * 1000UL;
-    if (fast_profile && _nf_last_calib != 0
-        && (uint32_t)(millis() - _nf_last_calib) >= NF_FAST_PROFILE_REFRESH_INTERVAL_MS) {
-      requestNoiseFloorRefresh();
-    }
-    return;
-  }
   requestPeriodicNoiseFloorRefresh();
 }
 
@@ -2229,6 +2215,16 @@ void RadioLibWrapper::requestPeriodicNoiseFloorRefresh() {
 }
 
 void RadioLibWrapper::requestNoiseFloorRefresh() {
+  // Dispatcher ticks, passive retries and history requests share this gate.
+  // A forced RF-path change starts its own baseline in recalibrateNoiseFloor().
+  if (_profiles.enabled()) {
+    // A timeout also ends a scan window. A continuously busy profile must
+    // not repeatedly slow the scanner. Timestamp zero is valid at rollover.
+    if (_nf_refresh_attempted && uint32_t(millis() - _nf_last_calib) < NF_PROFILE_REFRESH_INTERVAL_MS) return;
+  } else if (_nf_power_saving) {
+    if (_nf_refresh_requested) return;  // Includes a V4 block awaiting publication.
+    if (_nf_lazy_refresh && uint32_t(millis() - _nf_last_calib) < NF_LAZY_REFRESH_INTERVAL_MS) return;
+  }
 #if MC_AGESSAMAN_NOISE_FLOOR_EXACT
   if (usesAgessamanNoiseFloor()) {
     _agessaman_floor.trigger();
@@ -2456,9 +2452,10 @@ bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor) {
   // Adaptive maintenance restores the same RF path. A valid, idle baseline
   // keeps its existing refresh deadline instead of spending another complete
   // continuous-RX window on every reset. Never cancel a requested collection,
-  // postpone failed-sample retries, or change dual-profile scanning policy.
+  // or postpone failed-sample retries. Scanning requires both valid floors.
   if (!refresh_floor && gain_restored && _noise_floor_valid
-      && !_profiles.enabled() && !_nf_refresh_requested && !_nf_calib_active) {
+      && (!_profiles.enabled() || _noise_floor_secondary_valid)
+      && !_nf_refresh_requested && !_nf_calib_active) {
     return true;
   }
 
@@ -2650,7 +2647,7 @@ void RadioLibWrapper::noiseFloorCalibCheck(unsigned long now) {
         && static_cast<int32_t>(now_ms - uint32_t(_nf_sample_from)) >= 0) {
       // A packet can delay the transition from RXPS to continuous RX. Retry
       // at a bounded cadence without discarding a pending interrupt.
-      _nf_sample_from = now_ms + NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
+      _nf_sample_from = now_ms + NF_PROBE_RETRY_MS;
       if (!isPacketPendingOrReceiving()) requestRestartRecv();
     }
   } else if (_nf_refresh_requested && _rx_ps_enabled && _rx_ps_armed && state == STATE_RX
@@ -2658,7 +2655,7 @@ void RadioLibWrapper::noiseFloorCalibCheck(unsigned long now) {
     // never interrupt an ongoing reception to calibrate (a TX in flight is
     // already excluded by state == STATE_RX). A requested forced baseline is
     // prompt; routine cooldown was enforced before creating the request.
-    _nf_sample_from = now_ms + NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
+    _nf_sample_from = now_ms + NF_PROBE_RETRY_MS;
     if (isPacketPendingOrReceiving()) return;
     _nf_calib_active = true;
     _nf_calib_deadline = now_ms + NF_CALIB_TIMEOUT_MS;
@@ -3322,8 +3319,9 @@ void RadioLibWrapper::loop() {
       return;
     }
 
-    if (_nf_refresh_requested && _nf_calib_deadline == 0 && state == STATE_RX) {
-      _nf_calib_deadline = now + NF_CONTINUOUS_TIMEOUT_MS;
+    if (_nf_refresh_requested && !_nf_window_armed && state == STATE_RX) {
+      _nf_calib_deadline = uint32_t(now + NF_CONTINUOUS_TIMEOUT_MS);
+      _nf_window_armed = true;
     }
     if (_nf_refresh_requested && _floor_estimator.complete()
         && _secondary_floor_estimator.complete()) {
@@ -3346,15 +3344,19 @@ void RadioLibWrapper::loop() {
 #endif
       }
       _nf_refresh_requested = false;
+      _nf_refresh_attempted = true;
+      _nf_window_armed = false;
       _nf_last_calib = now;
       _nf_calib_deadline = 0;
       MESH_DEBUG_PRINTLN("RadioLibWrapper: profile noise floors = %d, %d",
                          (int)_noise_floor,
                          (int)((_noise_floor_secondary_centi_dbm - 50) / 100));
-    } else if (_nf_refresh_requested && _nf_calib_deadline != 0
-        && (long)(now - _nf_calib_deadline) >= 0) {
+    } else if (_nf_refresh_requested && _nf_window_armed
+        && int32_t(uint32_t(now) - uint32_t(_nf_calib_deadline)) >= 0) {
       // Busy profile visits must not pin dual-profile scanning indefinitely.
       _nf_refresh_requested = false;
+      _nf_refresh_attempted = true;
+      _nf_window_armed = false;
       _nf_last_calib = now;
       _nf_calib_deadline = 0;
       _floor_estimator.reset();
@@ -3364,7 +3366,7 @@ void RadioLibWrapper::loop() {
       if (_nf_refresh_requested && state == STATE_RX
         && !estimator.complete() && !_rx_ps_armed
         && estimator.ready(static_cast<uint32_t>(now))
-        && !(_nf_sample_from != 0 && (long)(now - _nf_sample_from) < 0)
+        && int32_t(uint32_t(now) - uint32_t(_nf_sample_from)) >= 0
         && !isChipBusy() && !isPacketPendingOrReceiving()) {
         // Preserve samples across visits, but never let one profile's RSSI
         // contaminate the other profile's independent noise-floor estimate.
@@ -3462,7 +3464,7 @@ void RadioLibWrapper::loop() {
       // Silent RX loss can leave software in STATE_RX while standby RSSI is
       // meaningless. Reject that observation before it can lower the floor.
       // Space rejected attempts too; an empty block must not hammer SPI.
-      _nf_sample_from = uint32_t(now) + NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
+      _nf_sample_from = uint32_t(now) + NF_PROBE_RETRY_MS;
       if (isChipBusy() || isPacketPendingOrReceiving()) return;
       if (readReceiveMode() == 0) {
         _floor_estimator.reset(true);
@@ -3471,9 +3473,9 @@ void RadioLibWrapper::loop() {
       // Admission is independent of the old floor, allowing upward recovery.
       // A mode probe is unavailable on some radio families; keep their existing
       // RSSI path. Preserve a packet IRQ arriving during the status transaction.
-      // The estimator enforces 50 ms spacing and rejects invalid radio readings.
-      if (!isPacketPendingOrReceiving()) {
-        _floor_estimator.add(getCurrentRSSI(), static_cast<uint32_t>(now));
+      if (!isPacketPendingOrReceiving()
+          && _floor_estimator.add(getCurrentRSSI(), static_cast<uint32_t>(now))) {
+        _nf_sample_from = uint32_t(now) + NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
       }
     }
   }

@@ -1046,7 +1046,12 @@ voltage monitors, and an already-valid onboard GPS fix. It does not wake GPS,
 so an off, sleeping, or unfixed GPS produces a missing location sample without
 changing its power-saving schedule.
 
-Noise history combines three fresh estimates collected roughly five minutes
+With radio2 enabled, each UTC quarter-hour stores one fresh estimate per
+profile, rounded to the nearest encoded step. If a forced recalibration
+provides another estimate, the latest valid reading for that profile wins.
+A profile without a fresh estimate is marked Missing.
+
+With one profile, noise history combines three fresh estimates roughly five minutes
 apart in each UTC-aligned quarter-hour. If any is at or below `-100 dBm`, use
 the minimum. Otherwise, if any is at or above `-80 dBm`, use the maximum.
 Otherwise, average all three. Thus a bucket containing both low and high
@@ -1267,7 +1272,7 @@ The same codes are used by `N1B1` and `N2B1`:
 | `1` | `-119 dBm` |
 | `2`-`29` | `-118` through `-64 dBm`, in 2 dB steps |
 | `30` | MAX: above `-64 dBm` |
-| `31` | Missing: fewer than three fresh, valid estimates |
+| `31` | Missing when a required reading is absent or invalid |
 
 The last byte's unused low bits are zero. A full page encodes as 156 Base64
 characters, plus the existing `> ` reply prefix. The decoder keeps radio1 and
@@ -1855,6 +1860,11 @@ get usb.lock
 To restore USB, send `set usb.lock off` followed by `reboot` over the same
 connection. USB data starts unlocked on a new install. The setting survives
 power loss and firmware restarts. USB power and charging remain available.
+
+On ESP32-S3 boards with [adaptive processor speeds](#set-the-esp32-processor-speed),
+locking USB removes the USB speed requirement after reboot. A power-only
+cable also lets the processor drop below 10 MHz without changing the lock.
+`set usb.logging off` stops packet logging and leaves USB data available.
 
 - **nRF52, `app+DFU`**. The running firmware disables wired data. The matching
   OTAFIX bootloader routes recovery, including double-reset where supported,
@@ -4511,20 +4521,31 @@ is not required. On nRF52 Full Companion, send the query to control interface
 ```text
 get powersaving
 set powersaving on
+set powersaving max
 set powersaving off
 ```
 
-**Parameters:** 
+| Mode | Behavior |
+| --- | --- |
+| `on` | Allow sleep with your saved clock and idle interval. |
+| `max` | Allow sleep with the [clock and idle interval for this role](power_saving.md#automatic-settings-with-powersaving-max). Keep your regular settings for later. |
+| `off` | Disable ordinary device power saving. Restore any explicit clock selection. |
 
-- `on`: enable power saving
-- `off`: disable power saving
+Companion, Repeater, Room Server and Sensor support all three modes. Tracker
+mode keeps its separate wake schedule. The mode survives a reboot. Fresh
+Cascade and Companion builds normally start with `on`. Other infrastructure
+profiles and fresh dual-profile infrastructure installs start with `off`.
 
-**Default:** `on` for fresh Cascade-profile builds and Companion firmware; `off` for other infrastructure profiles
+While `max` is active, `get powersaving.poll.ms` and ESP32 `get cpu.freq`
+show the settings in use. Run `set powersaving on` before editing either
+setting. Active USB, logging and network services can keep the hardware awake.
 
-**Note:** `get powersaving`, `set powersaving on`, and `set powersaving off`
-are shared by Companion and infrastructure. The saved preference controls
-whether power saving is allowed; active USB, logging and network services may
-keep the hardware awake. Actual sleep depends on the board.
+With one receive profile, `powersaving on` also spaces routine noise-floor
+collections five minutes apart after a successful reading, even with USB
+connected. This includes the Heltec V4 and V4 R8. With radio2 enabled, both
+profiles are measured together every 15 minutes with power saving on or off.
+Changing frequency or gain can still require an immediate reading.
+See [noise-floor measurement](radio_agc.md#how-the-noise-floor-is-measured).
 
 On ESP32 infrastructure boards using an external USB-to-UART chip, such as the
 Heltec V3's CP2102, the native USB host guard cannot detect an attached computer.
@@ -4554,27 +4575,67 @@ The G3 button also wakes the device for at least two minutes. See the
 for verification steps and the distinction between the fix and the published
 binaries.
 
-Companions keep polling for 15 seconds after the last button or rotary input.
+Companions keep polling for 20 seconds after the last button or rotary input.
 ESP32 infrastructure builds with button wake retain their 30-second hold;
 the G3 infrastructure builds retain their two-minute hold. Repeaters wait
 five minutes after startup before allowing sleep.
 
-Companion firmware defaults this setting to `on`. Full Companion accepts the command from its local USB terminal and exposes the same setting in WebConfig. On ESP32 with processor speed set to Auto, it normally selects 80 MHz, enables idle yielding, and enables the GPS duty cycle for older GPS preferences that follow device power saving. While a second radio profile is active, Auto holds 80 MHz with power saving on, for every role; with power saving off, it holds the highest supported CPU speed for faster switching. SenseCAP Indicator LoRa holds 240 MHz in Auto, including the dynamic-scaling minimum, while retaining the other power-saving behavior. Explicit processor speeds remain selected when the SDK accepts them; a rejected change restores the previous setting. USB and each active wireless transport remain available; SenseCAP Indicator Full keeps only its selected BLE or infrastructure-WiFi secondary transport active. `set powersaving off` restores the board's normal CPU clock and disables that legacy GPS duty cycle. Explicit GPS modes keep their own policy. This device setting is separate from LoRa RXPS (`radio.rxps`) and WiFi modem power save (`wifi.powersave`). Infrastructure uses the same commands; its hardware and active-service sleep guards determine when the node can sleep.
+Companion firmware defaults this setting to `on`. Full Companion accepts it
+from the local USB terminal and WebConfig. On ESP32, power saving permits
+idle yielding and enables GPS duty cycling for older GPS preferences that
+follow device power saving. Use `set powersaving off` to disable that legacy
+GPS duty cycle. Explicit GPS modes keep their own policy.
 
-On ESP32, check the available CPU clocks and set a fixed speed from the CLI:
+With the CPU set to Auto, Companion normally uses up to 80 MHz with power
+saving on and returns to its nominal clock with power saving off. While a
+second radio profile is active, Auto holds 80 MHz with power saving on for
+every role and the highest supported speed with power saving off. SenseCAP
+Indicator LoRa holds 240 MHz in Auto. Indicator Full keeps only its selected
+BLE or infrastructure Wi-Fi secondary transport active.
+
+USB and active wireless transports remain available. Infrastructure uses
+the same commands. Its hardware and active services determine when it can
+sleep. The device setting is separate from LoRa RXPS (`radio.rxps`) and
+Wi-Fi modem power saving (`wifi.powersave`).
+
+#### Set the ESP32 processor speed
+
+Run `get cpu.freq` first. If `supported` includes 5, try the lowest setting
+and check the running speed.
 
 ```text
+set cpu.freq 5
 get cpu.freq
-set cpu.freq 80
-set cpu.freq auto
 ```
 
-The selection takes effect immediately and survives a reboot. `auto` restores
-the board's normal clock policy; `get cpu.freq` shows the actual speed.
+The selection takes effect immediately and survives a reboot. Use
+`set cpu.freq auto` to restore the board's normal policy. Speeds of 80 MHz
+and above are fixed. For example, `set cpu.freq 80` holds 80 MHz even after
+USB disconnects. The device power-saving switch leaves explicit selections
+in place. If applying or saving the new speed fails, the firmware reports
+the error and attempts to restore the previous selection.
+
+On boards that list them, 5, 8, 10, 20 and 40 MHz are minimums. With
+`set cpu.freq 5`, a single-profile LoRa repeater can run at 5 MHz. A native
+USB data host raises it to 10 MHz. Wi-Fi, ESP-NOW, Bluetooth or a second
+radio profile raises it to 80 MHz. The CPU steps back down as services stop.
+For example, `selected=5 actual=10MHz` is expected when using the USB CLI.
+Power saving can stay on throughout.
+
+A power-only USB connection needs no speed increase. Closing a terminal can
+leave the USB host connected. To disable wired data while keeping power,
+send `set usb.lock on` and then `reboot` over a working LoRa admin connection.
+Restore data with `set usb.lock off` and another `reboot`. Check `get usb.lock`
+for a pending change. Review the [ESP32 storage changes](#lock-usb-data-from-the-lora-admin-cli)
+before locking the port.
+
+[Power estimates by MHz](power_saving.md#esp32-s3-power-estimates-by-cpu-speed)
+· [Energy from work and sleep time](power_saving.md#estimate-energy-from-your-own-timing)
+· [Service minimums and USB limits](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls)
 
 #### Diagnose what prevents power saving
 
-Use `get powersaving.poll.ms` to read the saved idle polling cap and
+Use `get powersaving.poll.ms` to read the active idle polling cap and
 `set powersaving.poll.ms <1-4096>` to change it. Repeaters, Room Servers, and
 Sensors default to 64 ms. Companions default to 12 ms with polled controls,
 32 ms with GPIO-wake controls, or 64 ms with no local controls. Pending radio

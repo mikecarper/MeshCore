@@ -33,7 +33,7 @@ int main() { assert(companionDefaultIdlePollMs(HAS_DISPLAY) == EXPECTED_POLL); }
         cases = (
             ("bare-radio", ("NRF52_PLATFORM",), 0, 0, 64),
             ("disabled-button", ("NRF52_PLATFORM", "DISPLAY_CLASS=Mock", "PIN_USER_BTN=-1"), 1, 0, 64),
-            ("headless-v4", (*native_usb, "HELTEC_V4_DISPLAY_UNIFIED=1"), 0, 0, 64),
+            ("headless-v4", (*native_usb, "HELTEC_V4_DISPLAY_UNIFIED=1"), 0, 0, 32),
             ("display-v4", (*native_usb, "HELTEC_V4_DISPLAY_UNIFIED=1"), 1, 0, 32),
             ("gpio-tracker", nrf_button, 0, 0, 32),
             ("mixed-analog-and-gpio", (*nrf_button, "PIN_USER_BTN_ANA=4"), 1, 0, 12),
@@ -62,6 +62,76 @@ int main() { assert(companionDefaultIdlePollMs(HAS_DISPLAY) == EXPECTED_POLL); }
                     self.assertEqual(result.returncode, 0, result.stderr)
                     result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=20)
                     self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_screen_off_ble_wait_requires_a_gpio_button_and_idle_services(self):
+        source = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="ascii")
+        code = r'''
+#include <cassert>
+#include <helpers/IdlePollSettings.h>
+#define ESP32_PLATFORM 1
+#define ENABLE_USB_INTERFACE 1
+#define ARDUINO_USB_CDC_ON_BOOT 1
+#define DISPLAY_CLASS Mock
+#define BLE_PIN_CODE 1
+#define PIN_USER_BTN 0
+#define SOC_GPIO_PIN_COUNT 49
+#define GPIO_IS_VALID_GPIO(pin) ((pin) >= 0 && (pin) < SOC_GPIO_PIN_COUNT)
+#define pdMS_TO_TICKS(ms) (ms)
+static bool rotary, screen, dual, transfer, pending, transition;
+static bool connected = true;
+static unsigned services = 1, wait_ms;
+namespace mesh {
+namespace ui { bool rotarySettingsEnabled() { return rotary; } }
+namespace wireless { constexpr unsigned Bluetooth = 1; }
+}
+struct {
+  bool isOn() { return screen; }
+  bool isConnected() { return connected; }
+  bool isDualRadioActive() { return dual; }
+  bool hasActiveSerialTransfer() { return transfer; }
+  bool hasPendingIO() { return pending; }
+  bool isPowerTransitionPending() { return transition; }
+  bool gpsUsesSerialUart(int) { return false; }
+  bool isOTAUpdateRunning() { return false; }
+  bool isRadioTestActive() { return false; }
+  unsigned enabled() { return services; }
+  void idleWithUsbSleepGuard(unsigned ms, bool configured) { wait_ms = configured || ms < 10 ? ms : 10; }
+} board, the_mesh, sensors, display, bluetooth_interface, interface_manager, companion_wireless;
+void vTaskDelay(unsigned ms) { wait_ms = ms; }
+@FUNCTIONS@
+int main() {
+  auto check = [](unsigned expected) {
+    wait_ms = 0;
+    idleCompanionWithUsbGuard(64);
+    assert(wait_ms == expected);
+  };
+  idleCompanionWithUsbGuard(companionDefaultIdlePollMs(true)); assert(wait_ms == 32);
+  check(64);
+  idleCompanionWithUsbGuard(256); assert(wait_ms == 256);
+  idleCompanionWithUsbGuard(5); assert(wait_ms == 5);
+  for (auto flag : {&screen, &dual, &transfer, &rotary}) {
+    *flag = true; check(10); *flag = false;
+  }
+  connected = false; check(10); connected = true;
+  services = 3; check(10); services = 1;
+  pending = true; check(12); pending = false;
+  transition = true; check(12); transition = false;
+  check(64);
+}
+'''.replace("@FUNCTIONS@", "\n".join(body(source, signature) for signature in (
+            "static uint32_t companionFallbackIdleMillis(",
+            "static uint16_t companionDefaultIdlePollMs(",
+            "static void idleCompanionWithUsbGuard(")))
+        with tempfile.TemporaryDirectory(prefix="companion-ble-idle-") as directory:
+            folder = Path(directory)
+            (folder / "helpers").mkdir()
+            (folder / "helpers/IdentityStore.h").write_text("class FILESYSTEM;\n", encoding="ascii")
+            cpp, binary = folder / "test.cpp", folder / "test"
+            cpp.write_text("#include <initializer_list>\n" + code, encoding="ascii")
+            subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(folder), "-I", str(ROOT / "src"), str(cpp), "-o", str(binary)],
+                           check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=20)
 
     def test_native_usb_wait_delegates_diagnostics_and_preserves_fallback(self):
         source = (ROOT / "examples/companion_radio/main.cpp").read_text(encoding="ascii")
@@ -95,7 +165,7 @@ uint16_t idlePollMillis() { return companionIdlePollMs; }
 static bool ready = true;
 static int timer_error = 0, sleep_error = 0;
 static unsigned ready_calls = 0, timer_calls = 0, wait_calls = 0, delay_calls = 0;
-static bool companionNativeUsbLightSleepReady() { ++ready_calls; return ready; }
+static bool companionManualLightSleepReady() { ++ready_calls; return ready; }
 static unsigned pdMS_TO_TICKS(unsigned ms) { return ms; }
 static void vTaskDelay(unsigned ms) { assert(ms == 8); ++delay_calls; clock_us += 8000; }
 struct Mesh {
@@ -110,10 +180,13 @@ struct Board {
   unsigned profile_calls=0;uint32_t deadline=0;
   bool sleepUntilMicroseconds(uint32_t value) {
     deadline = value;
-    if (the_mesh.dual) {
-      ++profile_calls;
-      return true;
-    }
+    assert(the_mesh.dual);
+    ++profile_calls;
+    return true;
+  }
+  bool idleUntilMicroseconds(uint32_t value) {
+    assert(!the_mesh.dual);
+    deadline = value;
     // The SDK wait and its metrics now belong to the board. Its exact
     // implementation is also exercised by the ESP32 board sleep tests.
     assert(deadline == micros() + 8000);

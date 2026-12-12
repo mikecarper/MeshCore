@@ -56,7 +56,13 @@ inline size_t heap_caps_get_free_size(unsigned) { return heap_test::dma_free; }
 inline size_t heap_caps_get_largest_free_block(unsigned) { return heap_test::dma_largest; }
 inline size_t heap_caps_get_allocated_size(void* pointer) { return heap_test::blocks.at(pointer).size; }
 '''
-PRELUDE = '#define ESP_PLATFORM 1\n#define BOARD_HAS_PSRAM 1\n#include <helpers/esp32/WebConfigJsonAllocator.h>\n'
+# The GET snapshot uses the CPU choices. Include the host policy before
+# enabling the ESP heap mock so the test does not require ESP-IDF NVS.
+PRELUDE = '''#include <helpers/esp32/CpuClockPolicy.h>
+#define ESP_PLATFORM 1
+#define BOARD_HAS_PSRAM 1
+#include <helpers/esp32/WebConfigJsonAllocator.h>
+'''
 
 
 class WebConfigJsonAllocatorTests(unittest.TestCase):

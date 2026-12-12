@@ -19,6 +19,8 @@ constexpr char backup[] = "/idle_poll_v1.bak";
 #endif
 FILESYSTEM* settings_fs = nullptr;
 uint16_t active_ms = infrastructureIdlePollMs;
+const uint8_t* power_mode = nullptr;
+uint16_t max_poll_ms = 0;
 
 #if defined(ESP32_PLATFORM)
 constexpr char storage_namespace[] = "mesh-power";
@@ -83,8 +85,11 @@ uint16_t parseInterval(const char* text) {
 }
 } // namespace
 
-void beginIdlePollSettings(FILESYSTEM* fs, uint16_t default_ms) {
+void beginIdlePollSettings(FILESYSTEM* fs, uint16_t default_ms,
+                           const uint8_t* mode, uint16_t max_mode_ms) {
   settings_fs = fs;
+  power_mode = mode;
+  max_poll_ms = max_mode_ms;
   uint16_t saved = 0;
 #if defined(ESP32_PLATFORM)
   saved = readNvsSetting();
@@ -96,7 +101,9 @@ void beginIdlePollSettings(FILESYSTEM* fs, uint16_t default_ms) {
   active_ms = saved ? saved : default_ms;
 }
 
-uint16_t idlePollMillis() { return active_ms; }
+static bool usingMaxMode() { return power_mode && *power_mode == maxMode; }
+
+uint16_t idlePollMillis() { return usingMaxMode() ? max_poll_ms : active_ms; }
 
 #if defined(ESP32_PLATFORM)
 bool eraseIdlePollSetting() {
@@ -131,6 +138,8 @@ bool handleIdlePollCommand(const char* command, char* reply, size_t capacity,
   const char* result = "OK";
   if (ms == 0) {
     result = "Error: 1-4096 ms";
+  } else if (!save) {
+    result = "Error: set powersaving on before editing the poll interval";
   } else if (ms != milliseconds) {
     const uint16_t before = milliseconds;
     milliseconds = ms;
@@ -144,6 +153,11 @@ bool handleIdlePollCommand(const char* command, char* reply, size_t capacity,
 }
 
 bool handleIdlePollCommand(const char* command, char* reply, size_t capacity) {
+  if (usingMaxMode()) {
+    // Use the same parser but never overwrite the user's regular poll setting.
+    uint16_t effective = max_poll_ms;
+    return handleIdlePollCommand(command, reply, capacity, effective, nullptr, nullptr);
+  }
   return handleIdlePollCommand(command, reply, capacity, active_ms,
       [](void*) { return writeSetting(active_ms); }, nullptr);
 }

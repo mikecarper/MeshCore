@@ -168,11 +168,7 @@ static void companionWake() {
   const uint32_t released = now;
   now += 280;
   assert(button.checkForCompanion() == BUTTON_EVENT_CLICK);
-#if defined(ESP32_PLATFORM)
   const uint32_t window = 20000;
-#else
-  const uint32_t window = 15000;
-#endif
   assert(wake.keepsAwake(released + window - 1));
   assert(!wake.keepsAwake(released + window));
   wake.noteActivity(released + window); // A fresh rotary event renews the same window.
@@ -185,7 +181,28 @@ static void companionWake() {
   disabled.update();
   assert(!wake.keepsAwake(now));
 }
-int main() { native(); original(); tracker(); companionWake(); }
+static void screenOffWakePress() {
+#if defined(ESP32_PLATFORM)
+  // Start a 75 ms wake press at every offset of the BLE idle wait.
+  // After the first sample, the input hold lets debounce run continuously.
+  for (unsigned offset = 1; offset <= 32; ++offset) {
+    auto& wake = mesh::ui::companionInputWake();
+    wake = {};
+    level = HIGH;
+    MomentaryButton button(0, 1000, true);
+    button.beginForCompanion();
+    for (now = 0; now < 40; ++now) button.checkForCompanion();
+    unsigned clicks = 0;
+    const unsigned start = 30000 + offset;
+    for (now = 30000; now < start + 500; now += wake.keepsAwake(now) ? 1 : 32) {
+      level = now >= start && now < start + 75 ? LOW : HIGH;
+      if (button.checkForCompanion() == BUTTON_EVENT_CLICK) ++clicks;
+    }
+    assert(clicks == 1);
+  }
+#endif
+}
+int main() { native(); original(); tracker(); companionWake(); screenOffWakePress(); }
 '''
 
 

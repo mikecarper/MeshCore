@@ -391,6 +391,7 @@ public:
     (void)delay_millis; return false;
   }
 
+  virtual void setNoiseFloorPowerSaving(bool enabled) { }
   virtual void triggerNoiseFloorCalibrate(int threshold) { }
 
   // Discard the current estimate and establish a new baseline. Use this after

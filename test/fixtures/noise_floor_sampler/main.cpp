@@ -105,6 +105,35 @@ static void cached() {
   assert(second.requests == 1);
 }
 
+static void paired() {
+  FakeRadio radio;
+  radio.config.second = true;
+  NoiseFloorHistory history;
+  NoiseFloorHistorySampler sampler;
+  sampler.poll(radio, history, BASE, ms(0));
+  assert(radio.requests == 1);
+  radio.publish(0, ms(4), -118);
+  radio.publish(1, ms(4), -70);
+  for (unsigned offset : {4U, 300U, 600U, 899U}) {
+    sampler.poll(radio, history, BASE + offset, ms(offset));
+    assert(radio.requests == 1);
+  }
+  sampler.poll(radio, history, BASE + 900, ms(900));
+  assert(radio.requests == 2);
+  assert(history.sampleCodeAtOffset(0, 0) == 2);
+  assert(history.sampleCodeAtOffset(1, 0) == 26);
+  // Only the primary publishes this time. Its peer's cached result expires.
+  radio.publish(0, ms(905), -119);
+  for (unsigned offset : {905U, 1200U, 1500U}) {
+    sampler.poll(radio, history, BASE + offset, ms(offset));
+    assert(radio.requests == 2);
+  }
+  sampler.poll(radio, history, BASE + 1800, ms(1800));
+  assert(history.sampleCodeAtOffset(0, 0) == 1);
+  assert(history.sampleCodeAtOffset(1, 0) == NoiseFloorHistory::MISSING);
+  assert(history.sampleCodeAtOffset(1, 1) == 26);
+}
+
 static void rollover() {
   for (uint32_t first_ms : {0UL, 0xFFFFF000UL}) {
     FakeRadio radio;
@@ -129,12 +158,12 @@ static void generations() {
   NoiseFloorHistorySampler sampler;
   for (unsigned offset : {0U, 300U, 600U}) {
     if (offset == 600) ++radio.config.generation[0];
-    radio.publish(0, ms(offset), -120);
+    radio.publish(0, ms(offset), offset == 600 ? -119 : -120);
     radio.publish(1, ms(offset), -70);
     sampler.poll(radio, history, BASE + offset, ms(offset));
   }
   sampler.poll(radio, history, BASE + 900, ms(900));
-  assert(history.sampleCodeAtOffset(0, 0) == 31); // Pre-retune estimates discarded.
+  assert(history.sampleCodeAtOffset(0, 0) == 1); // Only the fresh post-retune estimate.
   assert(history.sampleCodeAtOffset(1, 0) == 26);
   for (unsigned offset : {904U, 1204U, 1504U}) {
     radio.publish(0, ms(offset), -118);
@@ -153,7 +182,6 @@ static void generations() {
   }
   radio.valid[0] = false;
   sampler.poll(radio, history, BASE + 2105, ms(2105));
-  radio.publish(0, ms(2404), -118);
   sampler.poll(radio, history, BASE + 2404, ms(2404));
   sampler.poll(radio, history, BASE + 2700, ms(2700));
   assert(history.sampleCodeAtOffset(0, 0) == 31);
@@ -176,7 +204,7 @@ static void enableDisable() {
   }
   sampler.poll(radio, history, BASE + 900, ms(900));
   assert(history.sampleCodeAtOffset(0, 0) == 1);
-  assert(history.sampleCodeAtOffset(1, 0) == 31); // No mixing across enablement.
+  assert(history.sampleCodeAtOffset(1, 0) == 26); // Fresh pair after re-enabling.
   for (unsigned offset : {904U, 1204U, 1504U}) {
     radio.publish(0, ms(offset), -119);
     radio.publish(1, ms(offset), -70);
@@ -240,7 +268,10 @@ static void unsupportedAndFresh() {
   assert(history.sampleCodeAtOffset(0, 0) == 1 && history.sampleCodeAtOffset(1, 0) == 26);
   both.publish(0, ms(1200), -119);
   sampler.poll(both, history, BASE + 1200, ms(1200));
-  assert(both.requests == 1); // Primary is fresh; secondary still needs a reading.
+  assert(both.requests == 0); // The 900s pair covers this quarter-hour.
+  both.publish(0, ms(1800), -119);
+  sampler.poll(both, history, BASE + 1800, ms(1800));
+  assert(both.requests == 1); // Only the primary is fresh in the new quarter.
 }
 
 static void invalidReadings() {
@@ -259,7 +290,7 @@ static void invalidReadings() {
       radio.publish(1, ms(offset), -118);
       sampler.poll(radio, history, BASE + offset, ms(offset));
     }
-    assert(radio.requests == 3); // Invalid values never suppress a request.
+    assert(radio.requests == 1); // One request per quarter even on invalid readings.
     sampler.poll(radio, history, BASE + 900, ms(900));
     assert(history.sampleCodeAtOffset(0, 0) == 31);
     assert(history.sampleCodeAtOffset(1, 0) == 2);
@@ -286,6 +317,7 @@ int main(int argc, char** argv) {
   const std::string scenario(argv[1]);
   if (scenario == "successful") successful();
   else if (scenario == "cached") cached();
+  else if (scenario == "paired") paired();
   else if (scenario == "rollover") rollover();
   else if (scenario == "generations") generations();
   else if (scenario == "enable_disable") enableDisable();

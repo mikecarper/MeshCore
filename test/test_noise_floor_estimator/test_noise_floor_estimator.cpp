@@ -2,31 +2,33 @@
 #include <helpers/radiolib/NoiseFloorEstimator.h>
 
 static void fill(NoiseFloorEstimator& estimator, float dbm, uint32_t start = 0) {
-  for (unsigned i = 0; i < 64; ++i) ASSERT_TRUE(estimator.add(dbm, start + i * 50));
+  for (unsigned i = 0; i < 64; ++i) ASSERT_TRUE(estimator.add(dbm, start + i * 25));
 }
 
 TEST(NoiseFloorEstimator, RequiresACompleteSpacedBlock) {
   NoiseFloorEstimator n;
   int32_t floor = -11000;
   for (uint32_t t = 0; t < 1000; ++t) n.add(-100, t);
-  EXPECT_EQ(20, n.count());
+  EXPECT_EQ(40, n.count());
   EXPECT_FALSE(n.publish(floor, true));
   EXPECT_EQ(-11000, floor);
-  for (uint32_t t = 1000; t <= 3150; ++t) n.add(-100, t);
+  for (uint32_t t = 1000; t < 1575; ++t) n.add(-100, t);
+  ASSERT_FALSE(n.complete());
+  ASSERT_TRUE(n.add(-100, 1575));
   EXPECT_TRUE(n.complete());
   EXPECT_TRUE(n.publish(floor, true));
   EXPECT_EQ(-10250, floor);
-  EXPECT_GT(NoiseFloorEstimator::WINDOW_TIMEOUT_MS, 3150U);
+  EXPECT_GT(NoiseFloorEstimator::WINDOW_TIMEOUT_MS, 1575U);
 }
 
 TEST(NoiseFloorEstimator, ReportsBestCaseRemainingSecondsWithTenths) {
   NoiseFloorEstimator n;
   EXPECT_EQ(64, n.samplesRemaining());
-  EXPECT_FLOAT_EQ(3.2f, n.secondsRemaining());
-  for (unsigned i = 0; i < 20; ++i) ASSERT_TRUE(n.add(-100, i * 50));
+  EXPECT_FLOAT_EQ(1.6f, n.secondsRemaining());
+  for (unsigned i = 0; i < 20; ++i) ASSERT_TRUE(n.add(-100, i * 25));
   EXPECT_EQ(44, n.samplesRemaining());
-  EXPECT_FLOAT_EQ(2.2f, n.secondsRemaining());
-  for (unsigned i = 20; i < 64; ++i) ASSERT_TRUE(n.add(-100, i * 50));
+  EXPECT_FLOAT_EQ(1.1f, n.secondsRemaining());
+  for (unsigned i = 20; i < 64; ++i) ASSERT_TRUE(n.add(-100, i * 25));
   EXPECT_EQ(0, n.samplesRemaining());
   EXPECT_FLOAT_EQ(0.0f, n.secondsRemaining());
 }
@@ -107,8 +109,8 @@ TEST(NoiseFloorEstimator, SpacingSurvivesMillisRolloverAndRejectsInvalidReads) {
   EXPECT_FALSE(n.add(0, 0));
   EXPECT_FALSE(n.add(-201, 0));
   EXPECT_TRUE(n.add(-105, 0xFFFFFFF0U));
-  EXPECT_FALSE(n.add(-105, 0x20));
-  EXPECT_TRUE(n.add(-105, 0x22));
+  EXPECT_FALSE(n.add(-105, 0x08));
+  EXPECT_TRUE(n.add(-105, 0x09));
 }
 
 TEST(NoiseFloorEstimator, NearlyContinuousInterferenceIsAnExplicitLimit) {

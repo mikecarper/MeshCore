@@ -3992,7 +3992,7 @@ void MyMesh::begin(bool has_display, bool radio_available,
   _prefs.radio_fem_rxgain = constrain(_prefs.radio_fem_rxgain, 0, 1);
   _prefs.radio_fem_txgain = constrain(_prefs.radio_fem_txgain, 0, 1);
   _prefs.rx_powersaving_enabled = constrain(_prefs.rx_powersaving_enabled, 0, 1);
-  _prefs.powersaving_enabled = constrain(_prefs.powersaving_enabled, 0, 1);
+  _prefs.powersaving_enabled = mesh::power::normalizeMode(_prefs.powersaving_enabled);
 #if defined(ESP32_PLATFORM)
 #if defined(ESP_PLATFORM)
   uint16_t stored_cpu_clock = 0;
@@ -4002,7 +4002,8 @@ void MyMesh::begin(bool has_display, bool radio_available,
   if (!mesh::esp32::cpuclock::validSelection(_prefs.cpu_freq_mhz)
       || (_prefs.cpu_freq_mhz && !board.supportsCpuFrequencyMHz(_prefs.cpu_freq_mhz)))
     _prefs.cpu_freq_mhz = 0;
-  board.setCpuFrequencyRequest(_prefs.cpu_freq_mhz, _prefs.powersaving_enabled != 0);
+  board.setCpuFrequencyRequest(mesh::esp32::cpuclock::effectiveSelection(
+      board, _prefs.cpu_freq_mhz, _prefs.powersaving_enabled), _prefs.powersaving_enabled != 0);
 #endif
   _prefs.wifi_enabled = constrain(_prefs.wifi_enabled, 0, 1);
   _prefs.usb_logging_enabled = constrain(_prefs.usb_logging_enabled, 0, 2);
@@ -4987,6 +4988,11 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
   }
   if (mesh::powerdiag::handleCommand(command, reply, reply_size, millis())) return true;
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
+  if (_prefs.powersaving_enabled == mesh::power::maxMode) {
+    uint16_t effective = mesh::power::polledCompanionIdlePollMs;
+    if (mesh::power::handleIdlePollCommand(command, reply, reply_size,
+          effective, nullptr, nullptr)) return true;
+  }
   if (mesh::power::handleIdlePollCommand(command, reply, reply_size, _prefs.idle_poll_ms,
       [](void* self) { return static_cast<MyMesh*>(self)->savePrefs(); }, this)) return true;
 #else
@@ -4999,7 +5005,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #if defined(ESP32_PLATFORM)
   if (mesh::esp32::handleBootSlotCommand(command, board, reply, reply_size)) return true;
   if (mesh::esp32::cpuclock::handleCommand(board, _prefs.cpu_freq_mhz,
-          _prefs.powersaving_enabled != 0, command, reply, reply_size,
+          _prefs.powersaving_enabled, command, reply, reply_size,
 #if defined(ESP_PLATFORM)
           [this]() { return mesh::esp32::cpuclock::saveStoredSelection(_prefs.cpu_freq_mhz); })) return true;
 #else
@@ -5092,7 +5098,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
           })) return true;
 
   if (strcmp(command, "get powersaving") == 0 || strcmp(command, "powersaving") == 0) {
-    snprintf(reply, reply_size, "> %s", _prefs.powersaving_enabled ? "on" : "off");
+    snprintf(reply, reply_size, "> %s", mesh::power::modeName(_prefs.powersaving_enabled));
     return true;
   }
   const char* power_value = nullptr;
@@ -6535,11 +6541,10 @@ void MyMesh::getNodeSnapshot(WebConfigServer::NodeSnapshot& s) {
   s.rx_ps_sleep_us = _prefs.rx_ps_sleep_us;
   s.power_saving = _prefs.powersaving_enabled;
 #if defined(ESP32_PLATFORM)
-  s.cpu_freq_mhz = _prefs.cpu_freq_mhz;
+  s.cpu_freq_mhz = mesh::esp32::cpuclock::effectiveSelection(
+      board, _prefs.cpu_freq_mhz, _prefs.powersaving_enabled);
   s.cpu_actual_mhz = board.getCpuFrequencyMHz();
-  s.cpu_supported_mask = (board.supportsCpuFrequencyMHz(80) ? 1 : 0)
-      | (board.supportsCpuFrequencyMHz(160) ? 2 : 0)
-      | (board.supportsCpuFrequencyMHz(240) ? 4 : 0);
+  s.cpu_supported_mask = mesh::esp32::cpuclock::supportedMask(board);
 #endif
 #if MESH_ENABLE_LOST_REPLY
   s.lost_reply = _prefs.lost_reply;
@@ -10802,22 +10807,24 @@ bool MyMesh::applyAndSaveEspNowChannel(const char* value, char* reply,
 #endif
 
 bool MyMesh::applyAndSavePowerSaving(const char* value, char* reply) {
-  bool enabled;
+  uint8_t mode;
   if (strcmp(value, "on") == 0) {
-    enabled = true;
+    mode = 1;
   } else if (strcmp(value, "off") == 0) {
-    enabled = false;
+    mode = 0;
+  } else if (strcmp(value, "max") == 0) {
+    mode = mesh::power::maxMode;
   } else {
-    mesh::cli::formatError(reply, 160, MESH_CLI_REPLY_TEXT("use set powersaving on|off", "set powersaving on|off"));
+    mesh::cli::formatError(reply, 160, MESH_CLI_REPLY_TEXT("use set powersaving on|off|max", "set powersaving on|off|max"));
     return false;
   }
 
-  if (!savePreference(_prefs.powersaving_enabled, static_cast<uint8_t>(enabled))) {
+  if (!savePreference(_prefs.powersaving_enabled, mode)) {
     mesh::cli::formatError(reply, 160, MESH_CLI_REPLY_TEXT("power saving could not be saved", "PS not saved"));
     return false;
   }
-  sensors.setPowerSavingEnabled(enabled);
-  snprintf(reply, 160, "OK - powersaving %s", enabled ? "on" : "off");
+  sensors.setPowerSavingEnabled(mode != 0);
+  snprintf(reply, 160, "OK - powersaving %s", mesh::power::modeName(mode));
   return true;
 }
 
@@ -12288,7 +12295,7 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
   } else if (strcmp(command, "powersaving") == 0
              || strcmp(command, "get powersaving") == 0) {
     terminalOutput().printf("  powersaving %s\r\n",
-                  _prefs.powersaving_enabled ? "on" : "off");
+                  mesh::power::modeName(_prefs.powersaving_enabled));
   } else if (strncmp(command, "powersaving ", 12) == 0) {
     char reply[160];
     applyAndSavePowerSaving(command + 12, reply);

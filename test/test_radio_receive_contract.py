@@ -126,6 +126,7 @@ struct RadioLibWrapper {
   bool _nf_calib_active = false, _nf_refresh_requested = true, _noise_floor_valid = true,
       _noise_floor_secondary_valid = true;
   bool _nf_window_armed = false, _nf_lazy_refresh = false, _nf_refresh_attempted = false;
+  bool _nf_power_saving = false;
   uint32_t _nf_published_at[2] = {}, _nf_published_generation[2] = {};
   uint8_t _nf_published_valid = 0;
   bool _cad_enabled = true, packet = false, busy = false, inject_arm_irq = false;
@@ -580,7 +581,7 @@ int main() {
     assert(w.isChannelActive());
     assert(w.state == STATE_RX && w.hasPendingRadioInterrupt()); // preserves the new packet
   }
-  // A quiet bounded window completes in ~3.2 s and powersaving resumes.
+  // A quiet bounded window completes in ~1.6 s and powersaving resumes.
   for (bool ps : {false, true}) {
     RadioLibWrapper w;
     w._rx_ps_enabled = w._rx_ps_armed = ps;
@@ -613,16 +614,15 @@ int main() {
   // Repeated scheduled requests must not reset a partial block.
   {
     RadioLibWrapper w;
-    for (; now_ms < 4100; ++now_ms) {
-      if (now_ms % 2000 == 0) w.requestNoiseFloorRefresh();
+    for (; now_ms < 2000; ++now_ms) {
+      if (now_ms % 500 == 0) w.requestNoiseFloorRefresh();
       w.loop();
     }
-    assert(w._noise_floor_centi_dbm == -10125);
+    assert(w.reads == 64 && w._noise_floor_centi_dbm == -10125);
   }
   // After dual-profile initialization, the Dispatcher's two-second
   // maintenance tick updates the threshold but must not restart calibration.
-  // A profile whose normal visit is under 7 ms gets one new bounded 7 ms
-  // sample set after fifteen minutes; a naturally long profile does not.
+  // Both short and naturally long visits get one new paired scan after 15 minutes.
   {
     RadioLibWrapper w;
     mesh::RadioProfileConfig second;
@@ -632,11 +632,12 @@ int main() {
     w._profiles.setSecondary(second, false);
     w._nf_refresh_requested = false;
     w._noise_floor_valid = w._noise_floor_secondary_valid = true;
+    w._nf_refresh_attempted = true;
+    w._nf_last_calib = now_ms;
     w.triggerNoiseFloorCalibrate(7);
     assert(!w._nf_refresh_requested && w._threshold == 7);
-    w._noise_floor_secondary_valid = false;
-    w.triggerNoiseFloorCalibrate(8);
-    assert(w._nf_refresh_requested && w._threshold == 8);
+    w.recalibrateNoiseFloor();
+    assert(w._nf_refresh_requested && !w._noise_floor_secondary_valid);
   }
   {
     RadioLibWrapper w;
@@ -648,7 +649,8 @@ int main() {
     w._nf_refresh_requested = false;
     w._noise_floor_valid = w._noise_floor_secondary_valid = true;
     w._nf_last_calib = now_ms;
-    now_ms += NF_FAST_PROFILE_REFRESH_INTERVAL_MS - 1;
+    w._nf_refresh_attempted = true;
+    now_ms += NF_PROFILE_REFRESH_INTERVAL_MS - 1;
     w.triggerNoiseFloorCalibrate(7);
     assert(!w._nf_refresh_requested);
     ++now_ms;
@@ -665,9 +667,10 @@ int main() {
     w._nf_refresh_requested = false;
     w._noise_floor_valid = w._noise_floor_secondary_valid = true;
     w._nf_last_calib = now_ms;
-    now_ms += NF_FAST_PROFILE_REFRESH_INTERVAL_MS;
+    w._nf_refresh_attempted = true;
+    now_ms += NF_PROFILE_REFRESH_INTERVAL_MS;
     w.triggerNoiseFloorCalibrate(7);
-    assert(!w._nf_refresh_requested);
+    assert(w._nf_refresh_requested);
   }
   now_ms = 100; // subsequent timing tests use their original short timeline
   // R1 and R2 collect distinct RSSI populations across alternating visits;
@@ -686,8 +689,8 @@ int main() {
     w._nf_refresh_requested = true;
     w._nf_sample_from = 0;
     for (unsigned i = 0; i < NoiseFloorEstimator::SAMPLE_COUNT; ++i) {
-      w._active_profile = 0; w.rssi = -100; w.loop(); now_ms += 50;
-      w._active_profile = 1; w.rssi = -90; w.loop(); now_ms += 50;
+      w._active_profile = 0; w.rssi = -100; w.loop(); now_ms += 25;
+      w._active_profile = 1; w.rssi = -90; w.loop(); now_ms += 25;
     }
     w.loop(); // publish after both profile estimators complete
     assert(!w._nf_refresh_requested && w._noise_floor_centi_dbm == -10000);
@@ -799,8 +802,9 @@ def transition_harness(source=None):
         r'^#define RX_POWERSAVING_CONTINUOUS_FALLBACK_US\s+[^\n]+', rxps,
         re.MULTILINE).group(0)
     settle = conditional_declaration(header, 'NoiseFloorSettleMillis')
+    floor_policy = method(header, 'void setNoiseFloorPowerSaving(').replace(' override', '')
     return (HARNESS.replace('@METHODS@', methods).replace('@NF_CONSTANTS@', constants)
-            .replace('@SETTLE_CONSTANT@', settle)
+            .replace('@SETTLE_CONSTANT@', settle + '\n' + floor_policy)
             .replace('@RECOVERY_GETTER@', method(header, 'uint32_t getRecoveryCount() const').replace('override', ''))
             .replace('@LEGACY_TRY_RESET@', method(dispatcher, 'virtual bool tryResetAGC('))
             .replace('@LEGACY_RECOVERY_GETTER@', method(dispatcher, 'virtual uint32_t getRecoveryCount(')))

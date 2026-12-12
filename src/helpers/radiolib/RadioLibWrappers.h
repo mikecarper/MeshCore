@@ -316,8 +316,9 @@ protected:
   bool _nf_calib_active;
   // Explicit arming distinguishes a legitimate wrapped deadline of zero.
   bool _nf_window_armed = false;
-  // Only an accepted full block earns the lazy routine cadence. Held rises
-  // and failed/timeout attempts retain a one-minute retry without hot polling.
+  bool _nf_power_saving = false;  // Device policy, independent of LoRa RXPS.
+  // In single-profile mode only an accepted full block earns the lazy cadence.
+  // Dual-profile scans use the same interval after any bounded attempt.
   bool _nf_lazy_refresh = false;
   bool _nf_refresh_attempted = false;
   unsigned long _nf_last_calib;       // millis of last completed/attempted window
@@ -369,7 +370,8 @@ protected:
     const uint32_t switch_us = _profiles.switchBudgetUs();
     const uint64_t cycle_us = uint64_t(primary_visit) + secondary_visit
         + 2ULL * switch_us + mesh::RadioProfiles::LoopBudgetUs;
-    return estimator.samplesRemaining() * (cycle_us / 1000000.0f);
+    const uint32_t spacing_us = NoiseFloorEstimator::SAMPLE_INTERVAL_MS * 1000UL;
+    return estimator.samplesRemaining() * ((cycle_us < spacing_us ? spacing_us : cycle_us) / 1000000.0f);
   }
 
   #if defined(STATION_G3_ESP32)
@@ -828,6 +830,7 @@ public:
   float getNoiseFloorCalibrationSecondsRemaining(uint8_t profile) const override {
     return profileNoiseFloorSecondsRemaining(profile);
   }
+  void setNoiseFloorPowerSaving(bool enabled) override { _nf_power_saving = enabled; }
   void triggerNoiseFloorCalibrate(int threshold) override;
   void recalibrateNoiseFloor() override;
   void setCADEnabled(bool enable) override { _cad_enabled = enable; }

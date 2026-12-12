@@ -1490,7 +1490,8 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   if (!mesh::esp32::cpuclock::validSelection(_prefs->cpu_freq_mhz)
       || (_prefs->cpu_freq_mhz && !_board->supportsCpuFrequencyMHz(_prefs->cpu_freq_mhz)))
     _prefs->cpu_freq_mhz = 0;
-  _board->setCpuFrequencyRequest(_prefs->cpu_freq_mhz, _prefs->powersaving_enabled != 0);
+  _board->setCpuFrequencyRequest(mesh::esp32::cpuclock::effectiveSelection(
+      *_board, _prefs->cpu_freq_mhz, _prefs->powersaving_enabled), _prefs->powersaving_enabled != 0);
 #endif
 #if defined(NRF52_POWER_MANAGEMENT)
   // The startup voltage policy owns the relative calibration on these boards.
@@ -2199,7 +2200,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     }
 #endif
 
-    _prefs->powersaving_enabled = constrain(_prefs->powersaving_enabled, 0, 1);
+    _prefs->powersaving_enabled = mesh::power::normalizeMode(_prefs->powersaving_enabled);
     _prefs->reboot_interval = constrain(_prefs->reboot_interval, 0, 255);
 
     if (_prefs->gps_enabled > mesh::gps::On) _prefs->gps_enabled = mesh::gps::Off;
@@ -4196,7 +4197,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
             _prefs->powersaving_enabled != 0, command, reply, 157,
             sender_timestamp == 0, millis())) return;
     if (mesh::esp32::cpuclock::handleCommand(*_board, _prefs->cpu_freq_mhz,
-            _prefs->powersaving_enabled != 0, command, reply, 157,
+            _prefs->powersaving_enabled, command, reply, 157,
 #if defined(ESP_PLATFORM)
             [this]() { return mesh::esp32::cpuclock::saveStoredSelection(_prefs->cpu_freq_mhz); })) return;
 #else
@@ -4971,7 +4972,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     } else if (memcmp(command, "gps", 3) == 0) {
       mesh::gps::formatCliStatus(*_sensors, _prefs->gps_enabled, _prefs->powersaving_enabled, reply, 160);
 #endif
-    } else if (strcmp(command, "powersaving on") == 0 || strcmp(command, "powersaving off") == 0) {
+    } else if (strcmp(command, "powersaving on") == 0 || strcmp(command, "powersaving off") == 0
+               || strcmp(command, "powersaving max") == 0) {
       char canonical[24];
       snprintf(canonical, sizeof(canonical), "set %s", command);
       handleSetCmd(sender_timestamp, canonical, reply);
@@ -6084,12 +6086,19 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       if (used < 160) snprintf(reply + used, 160 - used, "; saved; pending");
     }
   } else if (strcmp(config, "powersaving on") == 0
-             || strcmp(config, "powersaving off") == 0) {
-    const bool enabled = strcmp(&config[12], "on") == 0;
-    _prefs->powersaving_enabled = enabled ? 1 : 0;
-    _sensors->setPowerSavingEnabled(enabled);
-    savePrefs();
-    sprintf(reply, "OK - powersaving %s", enabled ? "on" : "off");
+             || strcmp(config, "powersaving off") == 0
+             || strcmp(config, "powersaving max") == 0) {
+    const uint8_t mode = strcmp(config + 12, "max") == 0 ? mesh::power::maxMode
+        : uint8_t(strcmp(config + 12, "on") == 0);
+    const uint8_t previous = _prefs->powersaving_enabled;
+    _prefs->powersaving_enabled = mode;
+    if (!trySavePrefs()) {
+      _prefs->powersaving_enabled = previous;
+      strcpy(reply, "Error: power saving save unconfirmed");
+      return;
+    }
+    _sensors->setPowerSavingEnabled(mode != 0);
+    sprintf(reply, "OK - powersaving %s", mesh::power::modeName(mode));
   } else if (memcmp(config, "radio ", 6) == 0) {
     float freq = 0.0f;
     float bw = 0.0f;
@@ -6939,7 +6948,7 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   }
 #endif
   if (strcmp(config, "powersaving") == 0) {
-    snprintf(reply, 160, "> %s", _prefs->powersaving_enabled ? "on" : "off");
+    snprintf(reply, 160, "> %s", mesh::power::modeName(_prefs->powersaving_enabled));
     return;
   }
 #if ENV_INCLUDE_GPS == 1

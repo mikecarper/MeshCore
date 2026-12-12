@@ -11,6 +11,12 @@ Choose the row that matches your Keymind Cascade node. The suggested settings co
 | [Repeater](#repeater) | 80 MHz, 512 ms | Forwarding and remote login |
 | [Companion](#companion) | 80 MHz, 32 ms | Button wake and phone sync |
 
+**One-command setup.** On builds that support it, run `set powersaving max`
+and confirm with `get powersaving`. The firmware chooses a clock and idle
+poll for your hardware. Use `set powersaving on` to restore your settings
+or to try the manual commands below. See [settings for all roles](power_saving.md#automatic-settings-with-powersaving-max)
+and [estimated mAh saved per day](power_saving.md#estimated-battery-savings-per-day).
+
 Use the commands your firmware supports. The CPU setting controls how fast the chip works. The idle poll limits how long it waits between checks. LoRa receive power saving (RXPS) separately controls when the radio listens.
 
 ## Repeater

@@ -49,7 +49,7 @@ struct MyMesh {
   Sensors* _sensors = &sensors;
   unsigned saves = 0;
   bool dual_radio_active = false;
-  void savePrefs() { ++saves; }
+  bool trySavePrefs() { ++saves; return true; }
   void set(const char* config, char* reply) { @SETTER@ }
   void get(const char* config, char* reply) { @GETTER@ }
   void handleUsbCommand(const char* command, char* reply) {

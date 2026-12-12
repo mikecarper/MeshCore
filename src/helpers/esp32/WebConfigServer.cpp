@@ -3,6 +3,7 @@
 #include <helpers/WirelessControl.h>
 
 #ifdef WITH_WEBCONFIG
+#include "CpuClockPolicy.h"
 
 static_assert(sizeof(WEBCONFIG_AP_PREFIX) <= 28,
               "WEBCONFIG_AP_PREFIX must be at most 27 bytes");
@@ -2737,14 +2738,15 @@ void WebConfigServer::handleConfigGet(AsyncWebServerRequest* req) {
     radio["rxps_rx_us"] = node.rx_ps_rx_us;
     radio["rxps_sleep_us"] = node.rx_ps_sleep_us;
     radio["powersaving"] = (bool)node.power_saving;
-    if (node.cpu_supported_mask & 7U) {
+    radio["powersaving_mode"] = mesh::power::modeName(node.power_saving);
+    if (node.cpu_supported_mask) {
       JsonObject cpu = doc.createNestedObject("cpu");
       cpu["selected_mhz"] = node.cpu_freq_mhz;
       cpu["actual_mhz"] = node.cpu_actual_mhz;
       JsonArray supported = cpu.createNestedArray("supported_mhz");
-      static const uint16_t frequencies[] = {80, 160, 240};
-      for (unsigned i = 0; i < 3; ++i) {
-        if (node.cpu_supported_mask & (1U << i)) supported.add(frequencies[i]);
+      for (unsigned i = 0; i < sizeof(mesh::esp32::cpuclock::choiceBits); ++i) {
+        if (node.cpu_supported_mask & mesh::esp32::cpuclock::choiceBits[i])
+          supported.add(mesh::esp32::cpuclock::choices[i]);
       }
     }
 #ifdef MESHCORE_HAS_REAL_DISPLAY

@@ -40,7 +40,7 @@ struct Node {
   struct Clock { uint32_t getCurrentTime() const { return 100; } } clock;
   const Clock* getRTCClock() const { return &clock; }
   bool hasPendingWork() const { return pending; }
-  mesh::powerdiag::Mask pendingWorkReason() const {
+  mesh::powerdiag::Mask pendingWorkReason(bool = false) const {
     return pending ? mesh::powerdiag::mask(mesh::powerdiag::Reason::Mesh) : 0;
   }
   bool getNextQueueWakeDelay(uint32_t& out) const { out = queue_ms; return queue; }
@@ -50,7 +50,11 @@ struct Node {
   }
   uint32_t limitSleepToScheduledRadioWork(uint32_t seconds) const { return seconds; }
   uint32_t limitSleepToMillisTimer(unsigned long, uint32_t) const;
+#if defined(TEST_REPEATER)
+  uint32_t getPowerSaveSleepMilliseconds(uint32_t, bool = false) const;
+#else
   uint32_t getPowerSaveSleepMilliseconds(uint32_t) const;
+#endif
   uint32_t getPowerSaveSleepSeconds(uint32_t) const;
 };
 @METHODS@
@@ -294,6 +298,7 @@ int main() {
                             '-fno-pie', '-no-pie']
                         built = subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++17',
                             '-Wall', '-Wextra', '-Werror', *sanitizers,
+                            *(['-DTEST_REPEATER'] if role == 'repeater' else []),
                             '-DEXPECT_INTERRUPT_IDLE=' + ('1' if platform else '0'),
                             *(['-D' + platform + '=1'] if platform else []), '-I', str(ROOT / 'src'),
                             str(cpp), '-o', str(exe)], capture_output=True, text=True)

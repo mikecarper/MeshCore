@@ -328,7 +328,8 @@ void setup() {
 #endif
 
   mesh::leds::beginSettings(board, regulator_prefs_fs);
-  mesh::power::beginIdlePollSettings(regulator_prefs_fs, mesh::power::infrastructureIdlePollMs);
+  mesh::power::beginIdlePollSettings(regulator_prefs_fs, mesh::power::infrastructureIdlePollMs,
+      &the_mesh.getNodePrefs()->powersaving_enabled, mesh::power::maxInfrastructurePollMs);
 #if MESH_SX1262_TCXO
   mesh::tcxo::beginSettings(regulator_prefs_fs);
 #endif
@@ -988,6 +989,7 @@ void loop() {
   }
 #endif
 
+  radio_driver.setNoiseFloorPowerSaving(the_mesh.getNodePrefs()->powersaving_enabled != 0);
   the_mesh.loop();
   mesh::ota::ota_nrf52_confirm_trial();
 #if MESH_WARM_RX_REFRESH
@@ -1036,7 +1038,7 @@ void loop() {
   board.servicePowerTestControls();
 #endif
   mesh::esp32::serviceCpuFrequencyPolicy(board, the_mesh.getNodePrefs()->cpu_freq_mhz,
-      the_mesh.getNodePrefs()->powersaving_enabled != 0, millis(), false, the_mesh.isDualRadioActive());
+      the_mesh.getNodePrefs()->powersaving_enabled, millis(), false, the_mesh.isDualRadioActive());
 #endif
   const auto sleep_guard = [](bool allowed, mesh::powerdiag::Reason reason) {
     if (!allowed && mesh::powerdiag::enabled())

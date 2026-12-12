@@ -19,12 +19,16 @@ public:
             uint32_t epoch, uint32_t now_ms) {
     history.advance(epoch);
     const auto* profiles = radio.profiles();
-    const uint32_t slot = epoch / NoiseFloorHistory::READ_INTERVAL_SECONDS;
+    const bool dual = profiles && profiles->enabled();
+    const bool mode_changed = dual != _enabled[1];
+    const uint32_t interval = dual ? NoiseFloorHistory::SAMPLE_INTERVAL_SECONDS
+                                   : NoiseFloorHistory::READ_INTERVAL_SECONDS;
+    const uint32_t slot = epoch / interval;
     bool fresh[2] = {};
     for (uint8_t profile = 0; profile < 2; ++profile) {
-      const bool enabled = profile == 0 || (profiles && profiles->enabled());
+      const bool enabled = profile == 0 || dual;
       const uint32_t generation = profiles ? profiles->generation[profile] : 0;
-      if (_enabled[profile] != enabled || _generation[profile] != generation) {
+      if (mode_changed || _enabled[profile] != enabled || _generation[profile] != generation) {
         history.invalidateProfile(profile);
         _valid[profile] = false;
       }
@@ -39,13 +43,13 @@ public:
       _valid[profile] = valid;
       if (!valid) continue;
       const uint32_t age_ms = now_ms - published_ms;
-      if (age_ms >= NoiseFloorHistory::READ_INTERVAL_SECONDS * 1000UL
+      if (age_ms >= interval * 1000UL
           || age_ms / 1000UL > epoch) continue;
       const uint32_t measured_epoch = epoch - age_ms / 1000UL;
-      history.observe(profile, measured_epoch, dbm, published_ms);
-      fresh[profile] = measured_epoch / NoiseFloorHistory::READ_INTERVAL_SECONDS == slot;
+      history.observe(profile, measured_epoch, dbm, published_ms, dual);
+      fresh[profile] = measured_epoch / interval == slot;
     }
-    if (!_armed || _request_bucket != slot) {
+    if (!_armed || mode_changed || _request_bucket != slot) {
       _armed = true;
       _request_bucket = slot;
       if (!fresh[0] || (_enabled[1] && !fresh[1])) {

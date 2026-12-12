@@ -13,6 +13,8 @@ not override any sleep guard. The production USB/DTR policy is unchanged.
 
 1. Record `get powersaving`, radio/RXPS settings, logging and bridge settings.
 2. Run `set powersaving.diag on`, then close the USB terminal for the test.
+   To test 5 or 8 MHz, disconnect USB data and check `get cpu.freq` over
+   LoRa. A host can stay connected after you close the terminal.
 3. Let the node run long enough to cover noise-floor calibration, queue work
    and scheduled tasks; a one-second snapshot can be misleading.
 4. Reconnect and run `set powersaving.diag off` promptly to freeze the window.
@@ -83,6 +85,29 @@ most 256 bytes of collector state. Each wait-call interval must be shorter
 than the 32-bit `micros()` wrap (about 71 minutes); the normal wait paths here
 are much shorter. Keep gaps between policy observations below the `millis()`
 wrap (about 49 days).
+
+### Timing an ESP32 energy estimate
+
+For single-profile repeaters using manual light sleep, start a fresh
+diagnostic window after the startup hold. Time the interval from
+`set powersaving.diag on` to `set powersaving.diag off` with a stopwatch
+or a timestamped log. Check the actual speed with `get cpu.freq`. Keep the
+same packet rate and services for each run.
+
+1. Check `get powersaving.diag calls`. Repeat the run if there were errors,
+   an unfinished call or a mismatch between calls and returns.
+2. Read `call_us` from `get powersaving.diag time`. Divide by 1,000,000
+   for seconds inside sleep calls. Keep windows under 71 minutes so the
+   counter cannot saturate. Discard a saturated value of 4,294,967,295.
+3. Subtract those seconds from the elapsed window for an approximate awake
+   time. For example, 120.009 seconds elapsed and 67,930,851 microseconds
+   in sleep calls give about 52.078 seconds awake. Enter both the elapsed
+   and awake times in the [energy estimate](power_saving.md#estimate-energy-from-your-own-timing).
+
+The remainder includes awake waits. It does not isolate CPU execution time.
+Avoid using packet round trips or the sum of blocked reasons as work time.
+If the clock changes, collect separate windows at each speed. Automatic
+light sleep can go unrecorded here. Use a power trace for those intervals.
 
 ## RX power-saving recovery
 
@@ -157,19 +182,45 @@ probe until they receive a complete reply. `set powersaving.test uart_idle off`
 or a reboot restores first-command access. Native USB uses host and session
 detection.
 
-The WebConfig **Processor speed** selector and `set cpu.freq auto|80|160|240`
+The WebConfig **Processor speed** selector and `set cpu.freq <auto|MHz>`
 save the processor clock choice. `get cpu.freq` reports the choice, actual MHz
-and supported values. The board rejects unsupported clocks. Auto retains the
-normal policy: Companion selects 80 MHz with device power saving on and its
+and supported values. The board rejects unsupported clocks. In Auto, Companion
+normally allows up to 80 MHz with device power saving on and selects its
 configured nominal speed with it off. Other roles retain their nominal speed.
 While radio2 or a temporary second profile is active, Auto holds 80 MHz with
 device power saving on, for every role. With power saving off, it uses the
 highest supported CPU speed (240 or 160 MHz) to prioritize switching speed.
-SenseCAP Indicator retains its existing policy. A fixed speed stays fixed when
-power saving or radio2 changes.
-The selection applies immediately; a failed apply or save reports an error and
+SenseCAP Indicator retains its existing policy. A selection of 80, 160 or
+240 MHz stays fixed when power saving or radio2 changes.
+The selection applies immediately. A failed apply or save reports an error and
 attempts to restore the previous selection. Returning to Auto clears the saved
-override. Existing preferences load as Auto.
+override. Preferences without a saved speed load as Auto.
+
+ESP32-S3 builds with power management and wireless startup protection also
+offer 5, 8, 10, 20 and 40 MHz as saved minimums, except on SenseCAP Indicator.
+The highest requirement wins. Changing the running speed leaves the saved
+minimum untouched.
+
+| Activity | Minimum CPU speed for a sub-80 MHz selection |
+| --- | --- |
+| Single LoRa profile, no other active services | 5 MHz |
+| Native USB data host, including an idle terminal | 10 MHz |
+| Wi-Fi, ESP-NOW or Bluetooth, including startup and advertising | 80 MHz |
+| Second radio profile active | 80 MHz |
+
+For example, `selected=20 actual=80MHz` can mean Bluetooth is advertising.
+After Bluetooth stops, a connected USB host permits a return to 20 MHz.
+Use the running speed for the [power estimates by MHz](power_saving.md#esp32-s3-power-estimates-by-cpu-speed).
+See the [CPU and USB commands](cli_commands.md#set-the-esp32-processor-speed)
+to change the selection or disconnect USB data.
+
+The Heltec V4.2 sustained native USB traffic at 10 MHz with the Mercerwood Pi.
+Some responses took 2.7 seconds. Other hosts and boards may need a higher
+selection. If USB is unreliable, try `set cpu.freq 40`. USB-to-UART adapters
+lack native host detection. Their 10 MHz minimum applies during USB logging
+and for 15 seconds after console input. The 80 MHz minimum for ESP-NOW and
+dual-profile operation is conservative. The 5 MHz forwarding tests used a
+single LoRa profile with RXPS off.
 
 A damaged CPU override falls back to Auto without discarding other valid
 preferences. An identifiable truncated timezone record is rejected as an

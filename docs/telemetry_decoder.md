@@ -294,15 +294,19 @@ IDs reported by `get telemetry.volt.i2c` rather than assuming them.
 - A GPS clipping warning means at least one movement exceeded the differential
   range, so positions after that point can be less accurate.
 
-Each noise position combines three fresh noise-floor estimates collected
+With radio2 enabled, each profile records its latest fresh estimate in the
+UTC-aligned 15-minute bucket, rounded to the nearest encodable value. A
+profile with no fresh reading in that bucket reports Missing.
+
+With one profile, each noise position combines three fresh estimates collected
 roughly five minutes apart within its UTC-aligned 15-minute bucket. If any
 estimate is `-100 dBm` or lower, the minimum wins, including a bucket containing
 both low and high values. Otherwise, if any estimate is `-80 dBm` or higher,
 the maximum wins. Otherwise the three estimates are averaged. Minimums round
 downward, maximums upward, and averages to the nearest encodable value. Values
 below `-120 dBm` clamp to `-120 dBm`; values above `-64 dBm` become MAX.
-Fewer than three fresh, valid estimates produce Missing. These are idle RSSI
-noise estimates, not received-packet RSSI measurements.
+In single-profile mode, fewer than three fresh, valid estimates produce
+Missing. Both modes measure idle RSSI between packets.
 
 GPS history remains available through the administrator CLI, but `telemetry.tx`
 never puts GPS in RAW_CUSTOM packets. Location data therefore must come from a

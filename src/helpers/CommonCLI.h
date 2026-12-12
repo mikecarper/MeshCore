@@ -188,7 +188,7 @@ public:
   uint8_t bridge_channel = 0; // 1-13 (ESP-NOW only)
   char bridge_secret[16] = {}; // for XOR encryption of bridge packets (ESP-NOW only)
   // Power setting
-  uint8_t powersaving_enabled = DEFAULT_POWERSAVING_ENABLED ? 1 : 0; // boolean
+  uint8_t powersaving_enabled = DEFAULT_POWERSAVING_ENABLED ? 1 : 0; // 0 off, 1 on, 2 max
 #if defined(ESP32_PLATFORM)
   uint16_t cpu_freq_mhz = 0; // 0=Auto; checked ESP32-only append-only footer
 #endif

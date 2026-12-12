@@ -37,6 +37,44 @@ int main(int argc, char** argv) {
     for (unsigned i = 0; i < 10000; ++i) w.loop();
     assert(w.EXACT_COLLECTOR.count() == 0 && w._noise_floor == -100);
     assert(w.reads == 10064 && w.mode_reads == 0);
+  } else if (!std::strcmp(scenario, "powersaving")) {
+    for (uint32_t start : {0U, UINT32_MAX - 10000U}) {
+      for (unsigned path : {0U, 1U, 2U}) {
+        w.resetAgessamanNoiseFloor();
+        now_ms = start;
+        w.setNoiseFloorPowerSaving(true);
+        quietBlock(w);
+        w.triggerNoiseFloorCalibrate(5);
+        assert(w.EXACT_COLLECTOR.pendingPublication());
+        w.loop();
+        assert(w._noise_floor_valid && !w._nf_refresh_requested);
+        uint32_t wait = 999;
+        for (uint32_t age : {2000U, 60000U, 299999U, 300000U}) {
+          now_ms = start + age;
+          if (path == 0) w.triggerNoiseFloorCalibrate(9);
+          else if (path == 1) w.isReceivingPassive(9);
+          else w.requestNoiseFloorRefresh();  // history
+          if (path == 0) assert(w._threshold == 9);
+          assert(w._nf_refresh_requested == (age == 300000U));
+          assert(w.getNoiseFloorWakeDelay(now_ms, wait) == (age == 300000U));
+        }
+        quietBlock(w, -105);
+        w.triggerNoiseFloorCalibrate(9);
+        assert(w.EXACT_COLLECTOR.pendingPublication());
+        w.loop();
+        assert(w._noise_floor == -105 && !w._nf_refresh_requested);
+        w.setNoiseFloorPowerSaving(false);
+        w.triggerNoiseFloorCalibrate(7);
+        assert(w._nf_refresh_requested && w.EXACT_COLLECTOR.count() == 0);
+        quietBlock(w);
+        w.loop();
+        w.setNoiseFloorPowerSaving(true);
+        w.triggerNoiseFloorCalibrate(8);
+        assert(!w._nf_refresh_requested);
+        w.recalibrateNoiseFloor();
+        assert(w._nf_refresh_requested && !w._noise_floor_valid);
+      }
+    }
   } else if (!std::strcmp(scenario, "ownership")) {
     w.events.record();
     for (unsigned i = 0; i < 100; ++i) w.loop();

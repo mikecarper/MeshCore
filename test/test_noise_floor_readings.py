@@ -99,6 +99,7 @@ int main(int argc, char** argv) {
     dual(w); baseline(w);
     const uint32_t first = now_ms;
     assert(reading(w, 0, -120) == first && reading(w, 1, -118) == first);
+    now_ms += 900000;
     w.requestNoiseFloorMeasurement();
     fill(w._floor_estimator, -120);
     fill(w._secondary_floor_estimator, -60); // one profile may hold while the other publishes
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
     assert(reading(w, 0, -120) == now_ms);
     assert(reading(w, 1, -118) == first);
     const uint32_t primary = now_ms;
+    now_ms += 900000;
     w.requestNoiseFloorMeasurement();
     w.busy = true; w.loop();
     now_ms += NF_CONTINUOUS_TIMEOUT_MS;
@@ -114,6 +116,41 @@ int main(int argc, char** argv) {
     assert(reading(w, 0, -120) == primary && reading(w, 1, -118) == first);
     w._profiles.secondary.mode = mesh::RadioProfileMode::Off;
     missing(w, 1);
+  } else if (!strcmp(scenario, "paired_interval")) {
+    for (bool ps : {false, true}) for (bool timeout : {false, true})
+    for (uint32_t last : {0U, 100000U, UINT32_MAX - 2000U}) {
+      RadioLibWrapper w;
+      dual(w);
+      w.setNoiseFloorPowerSaving(ps);
+      now_ms = last;
+      if (timeout) {
+        now_ms -= NF_CONTINUOUS_TIMEOUT_MS;
+        w.busy = true;
+        w.loop();
+        assert(w._nf_window_armed && w._nf_calib_deadline == last);
+        now_ms = last;
+        w.loop();
+        w.busy = false;
+        missing(w, 0); missing(w, 1);
+      } else {
+        now_ms -= 2 * NoiseFloorEstimator::SAMPLE_COUNT * NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
+        baseline(w);
+        assert(reading(w, 0, -120) == last && reading(w, 1, -118) == last);
+      }
+      assert(!w._nf_refresh_requested && !w._nf_window_armed && w._nf_last_calib == last);
+      for (uint32_t age : {2000U, 60000U, 300000U, 600000U, 899999U}) {
+        now_ms = last + age;
+        w.requestNoiseFloorMeasurement();
+        w.triggerNoiseFloorCalibrate(8);
+        assert(!w._nf_refresh_requested && w._threshold == 8);
+      }
+      now_ms = last + 900000U;
+      w.triggerNoiseFloorCalibrate(9);
+      assert(w._nf_refresh_requested && w._threshold == 9);
+      assert(w._floor_estimator.add(-100, now_ms));
+      w.requestNoiseFloorMeasurement();
+      assert(w._floor_estimator.count() == 1);
+    }
   } else if (!strcmp(scenario, "invalidate")) {
     RadioLibWrapper w;
     dual(w); baseline(w);
@@ -145,6 +182,7 @@ int main(int argc, char** argv) {
       w.loop();
       assert(reading(w, 0, -120) == 0);
       if (two) assert(reading(w, 1, -118) == 0);
+      if (two) now_ms += 900000;
       w.requestNoiseFloorMeasurement();
       fill(w._floor_estimator, -120);
       if (two) fill(w._secondary_floor_estimator, -118);
@@ -295,6 +333,9 @@ class NoiseFloorReadingTests(unittest.TestCase):
 
     def test_dual_publication_timestamps_remain_independent(self):
         self.run_case("dual")
+
+    def test_paired_scans_wait_15_minutes_even_after_timeout_and_rollover(self):
+        self.run_case("paired_interval")
 
     def test_profile_gain_and_rf_reset_invalidate_telemetry_readings(self):
         self.run_case("invalidate")

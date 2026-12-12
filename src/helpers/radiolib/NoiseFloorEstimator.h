@@ -9,7 +9,7 @@
 class NoiseFloorEstimator {
 public:
   static constexpr uint16_t SAMPLE_COUNT = 64;
-  static constexpr uint32_t SAMPLE_INTERVAL_MS = 50;
+  static constexpr uint32_t SAMPLE_INTERVAL_MS = 25;
   static constexpr uint32_t WINDOW_TIMEOUT_MS = 30000;
   static constexpr uint8_t MAX_HELD_BLOCKS = 3;
   static constexpr int32_t MAX_RISE_CENTI_DB = 1500;

@@ -36,7 +36,22 @@ String cpuWriteBody(const char* value, const char* key = "cpu.freq") {
 }
 int main() {
   assert(mesh::esp32::managementPassword::publish("password"));
-  for (unsigned mask = 0; mask < 16; ++mask) {
+  for (uint8_t mode : {0, 1, 2}) {
+    WebConfigServer server;
+    server.callbacks.node.power_saving = mode;
+    AsyncWebServerRequest get;
+    server.handleConfigGet(&get);
+    JsonDocument snapshot;
+    assert(get.status == 200 && deserializeJson(snapshot, get.output) == DeserializationError::Ok);
+    assert(snapshot["radio"]["powersaving"].is<bool>());
+    assert(snapshot["radio"]["powersaving"].as<bool>() == (mode != 0));
+    assert(snapshot["radio"]["powersaving_mode"] == (mode == 2 ? "max" : mode ? "on" : "off"));
+    AsyncWebServerRequest save(cpuWriteBody("\"max\"", "powersaving"));
+    server.handleConfigPost(&save);
+    assert(save.status == 202 && server._batch_count == 1 && !server._batch_reboot);
+    assert(strcmp(server._batch[0].cmd, "set powersaving max") == 0);
+  }
+  for (unsigned mask = 0; mask < 256; ++mask) {
     WebConfigServer server;
     server.callbacks.node.cpu_freq_mhz = 80;
     server.callbacks.node.cpu_actual_mhz = 160;
@@ -45,17 +60,18 @@ int main() {
     server.handleConfigGet(&get);
     JsonDocument snapshot;
     assert(get.status == 200 && deserializeJson(snapshot, get.output) == DeserializationError::Ok);
-    if (!(mask & 7)) {
+    if (!mask) {
       assert(snapshot["cpu"].isNull());
       continue;
     }
     assert(snapshot["cpu"]["selected_mhz"].as<unsigned>() == 80);
     assert(snapshot["cpu"]["actual_mhz"].as<unsigned>() == 160);
     JsonArray options = snapshot["cpu"]["supported_mhz"];
-    const unsigned frequencies[] = {80, 160, 240};
+    const unsigned frequencies[] = {5, 8, 10, 20, 40, 80, 160, 240};
+    const unsigned bits[] = {8, 16, 32, 64, 128, 1, 2, 4};
     unsigned count = 0;
-    for (unsigned bit = 0; bit < 3; ++bit) {
-      if (mask & (1U << bit)) assert(options[count++].as<unsigned>() == frequencies[bit]);
+    for (unsigned i = 0; i < 8; ++i) {
+      if (mask & bits[i]) assert(options[count++].as<unsigned>() == frequencies[i]);
     }
     assert(options.size() == count);
   }
@@ -170,11 +186,45 @@ int main() {
                            ("requests", "3")):
             self.assertIn('data-test-cpu-%s="%s"' % (key, value), dom)
 
+    def test_max_select_and_clock_lock(self):
+        for role, mode in (("repeater", "max"), ("companion", "on"), ("room-server", None)):
+            with self.subTest(role=role, mode=mode):
+                status, config = self.setup_values()
+                status.update(mode="lan", capabilities=8192, role=role)
+                config["cpu"] = {"selected_mhz": 80, "actual_mhz": 80, "supported_mhz": [80, 160]}
+                config["radio"].update(powersaving=True, powersaving_mode=mode)
+                prelude = r'''<script>
+window.fetch=function(path){var value=path==="/api/status"?%s:%s;return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(value)}})};
+window.addEventListener("load",function(){
+  setTimeout(function(){enterApp()},50);
+  setTimeout(function(){
+    var power=document.querySelector('[data-k="powersaving"]'),cpu=document.querySelector('[data-k="cpu.freq"]');
+    document.body.setAttribute("data-test-loaded",power.value+"-"+cpu.disabled);
+    var option=power.querySelector('[value="max"]');
+    document.body.setAttribute("data-test-max-visible",String(!option.disabled&&!option.hidden));
+    if(option.disabled)return;
+    if(!cpu.disabled){cpu.value="160";cpu.dispatchEvent(new Event("input",{bubbles:true}));}
+    power.value="max";power.dispatchEvent(new Event("input",{bubbles:true}));
+    document.body.setAttribute("data-test-selected",String(cpu.disabled)+"-"+JSON.stringify(st.dirty));
+    power.value="on";power.dispatchEvent(new Event("input",{bubbles:true}));
+    document.body.setAttribute("data-test-restored",String(cpu.disabled));
+  },650);
+});
+</script>''' % (json.dumps(status), json.dumps(config))
+                dom = self.run_page(prelude)
+                self.assertIn('data-test-loaded="%s"' % ("max-true" if mode == "max" else "on-false"), dom)
+                self.assertIn('data-test-max-visible="true"', dom)
+                dirty = "{}" if mode == "max" else "{&quot;powersaving&quot;:&quot;max&quot;}"
+                self.assertIn('data-test-selected="true-%s"' % dirty, dom)
+                self.assertIn('data-test-restored="%s"' % str(mode == "max").lower(), dom)
+
     def test_shipped_form_hides_unavailable_clock_and_can_load_240(self):
         for cpu, values, visible, selected in (
                 (None, "auto", False, "auto"),
                 ({"selected_mhz": 240, "actual_mhz": 240,
-                  "supported_mhz": [240, 80, 160, 240, 20]}, "auto,80,160,240", True, "240")):
+                  "supported_mhz": [240, 80, 160, 240, 25]}, "auto,80,160,240", True, "240"),
+                ({"selected_mhz": 5, "actual_mhz": 80,
+                  "supported_mhz": [240, 5, 8, 10, 20, 40, 80, 160, 2]}, "auto,5,8,10,20,40,80,160,240", True, "5")):
             with self.subTest(cpu=cpu):
                 status, config = self.setup_values()
                 status.update(mode="lan")

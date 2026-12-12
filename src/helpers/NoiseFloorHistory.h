@@ -8,8 +8,8 @@
 
 namespace mesh {
 
-// Boot-local, UTC-aligned noise history. Only completed quarter-hours are
-// published; each needs a fresh estimate in all three five-minute subslots.
+// Boot-local, UTC-aligned noise history. Each completed quarter-hour uses
+// three single-profile readings or one paired scan with radio2 enabled.
 class NoiseFloorHistory {
 public:
   static constexpr uint8_t PROFILE_COUNT = 2;
@@ -71,7 +71,7 @@ public:
   // Publication IDs are the radio's millis() timestamp, not the polling time.
   // Repeated reads of one calibration must never fill multiple subslots.
   bool observe(uint8_t profile, uint32_t measured_epoch, float dbm,
-               uint32_t publication_id) {
+               uint32_t publication_id, bool dual_profile = false) {
     if (profile >= PROFILE_COUNT || !isfinite(dbm) || dbm < -200.0f
         || dbm > 0.0f || !_has_bucket
         || measured_epoch / SAMPLE_INTERVAL_SECONDS != _bucket) return false;
@@ -88,8 +88,12 @@ public:
     pending.has_publication = true;
     pending.publication_id = publication_id;
     pending.measured_epoch = measured_epoch;
-    const uint8_t slot = (uint8_t)((measured_epoch % SAMPLE_INTERVAL_SECONDS)
-                                 / READ_INTERVAL_SECONDS);
+    // Never combine readings across a switch between single and dual mode.
+    // A new paired scan (e.g. after retuning) replaces the earlier estimate.
+    if (dual_profile != pending.dual_profile) pending.mask = 0;
+    pending.dual_profile = dual_profile;
+    const uint8_t slot = dual_profile ? 0
+        : (measured_epoch % SAMPLE_INTERVAL_SECONDS) / READ_INTERVAL_SECONDS;
     pending.values[slot] = dbm;
     pending.mask |= (uint8_t)(1U << slot);
     return true;
@@ -202,6 +206,7 @@ private:
     uint32_t measured_epoch;
     uint8_t mask;
     bool has_publication;
+    bool dual_profile;
   };
   uint8_t _samples[PROFILE_COUNT][BYTES_PER_PROFILE];
   Pending _pending[PROFILE_COUNT];
@@ -230,6 +235,7 @@ private:
   }
 
   static uint8_t aggregate(const Pending& pending) {
+    if (pending.dual_profile) return pending.mask ? encode(pending.values[0], 0) : MISSING;
     if (pending.mask != 7) return MISSING;
     float low = pending.values[0], high = low;
     float sum = 0;

@@ -108,6 +108,7 @@ static mesh::Radio radio_driver;
         "  bool getDualRadioIdleDelay(uint32_t& ms) const { ms = 0; return false; }")
     source += """
 #include <helpers/PowerManagementUtils.h>
+#include <helpers/PowerSavingMode.h>
 namespace mesh { namespace power { uint16_t idlePollMillis() { return 64; } } }
 """
     profile_helper = body((ROOT / "src/helpers/esp32/ProfileIdleSleep.h").read_text(),

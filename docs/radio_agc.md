@@ -53,11 +53,33 @@ separately as `last_rssi`.
   It accepts readings strictly below the published floor plus 14 dB. With a
   floor of −105 dBm, −92 dBm passes and −91 dBm is rejected.
 - **Other builds using the shared RadioLib wrapper, including radio2 and
-  RXPS on V4.** The guarded estimator spaces samples at least 50 ms apart
+  RXPS on V4.** The guarded estimator spaces samples at least 25 ms apart
   and uses the 12.5th percentile of 64 readings. When a previous estimate is
   valid, it blends 25% of that estimate with 75% of the new one. A rise of
   more than 15 dB must persist across three complete blocks before it is
-  accepted. Radio2 keeps a separate estimate for each profile.
+  accepted. On a quiet channel, 64 samples take about 1.6 seconds on a
+  single profile. The CPU can sleep between samples. If RXPS is active,
+  the receiver temporarily listens continuously during collection.
+
+With one receive profile and `powersaving on`, a successful reading starts a
+five-minute wait before the next routine collection. This applies to Repeater,
+Room Server, Companion and Sensor even while USB or another service keeps the
+processor awake. The setting is independent of `radio.rxps`. A busy channel can
+delay publication beyond five minutes.
+
+With `powersaving off`, the V4 and V4 R8 single-profile collector with RXPS off
+again accepts the dispatcher's two-second refresh requests. Other boards using
+the guarded estimator already wait five minutes after a successful reading.
+With radio2 enabled, both profiles share one routine collection every
+15 minutes regardless of power saving or logging. Each profile gets its own
+64 samples. Switching continues during collection. When a sample is due, a
+short visit can extend to the RSSI settling time (7 ms for dedicated
+SX1262, SX1268 and LLCC68 builds, 20 ms for other and universal builds).
+Longer visits keep their usual duration. A failed collection times out after
+30 seconds and waits the same 15 minutes before the next routine attempt.
+
+Startup, changes to the receive path and forced recalibration can still start
+a fresh baseline immediately.
 
 Use packet reception tests to compare sensitivity. A cached RSSI estimate
 also reflects the estimator, the local RF activity, and the receiver gain.

@@ -38,7 +38,7 @@ static void noiseFloorDeadlines() {
     assert(w.reads == reads && w.mode_reads == probes && w.busy_probes == busy
            && w.packet_probes == packets);
     now_ms += wait; d.loop();
-    assert(w.reads == 1 && d.getNextNoiseFloorWakeDelay(wait) && wait == 50);
+    assert(w.reads == 1 && d.getNextNoiseFloorWakeDelay(wait) && wait == 25);
     w.events.record();
     assert(d.getNextNoiseFloorWakeDelay(wait) && w.hasPendingRadioInterrupt());
     w.radio.packet_length = 1;

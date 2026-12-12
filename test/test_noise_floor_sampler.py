@@ -47,6 +47,9 @@ class NoiseFloorSamplerTests(unittest.TestCase):
     def test_cached_estimates_do_not_fill_multiple_subslots(self):
         self.run_case("cached")
 
+    def test_radio2_records_one_fresh_estimate_per_profile_per_quarter_hour(self):
+        self.run_case("paired")
+
     def test_millis_wrap_and_a_zero_publication_timestamp_are_valid(self):
         self.run_case("rollover")
 

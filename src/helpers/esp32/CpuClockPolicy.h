@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <helpers/PowerSavingMode.h>
 
 #if defined(ESP_PLATFORM)
 #include <nvs.h>
@@ -13,11 +14,36 @@ namespace mesh {
 namespace esp32 {
 namespace cpuclock {
 
-// Zero retains each role's established automatic clock policy. Explicit
-// selections are deliberately limited to PLL clocks supported by this UI;
-// the board must additionally validate the actual chip/SDK capability.
+// Zero retains each role's established automatic policy. Sub-80 MHz requests
+// are persistent minimums. Board support is checked separately at load/set.
+static constexpr uint16_t choices[] = {5, 8, 10, 20, 40, 80, 160, 240};
+// Preserve WebConfig's existing bits 0..2 for the three PLL speeds.
+static constexpr uint8_t choiceBits[] = {8, 16, 32, 64, 128, 1, 2, 4};
+static_assert(sizeof(choices) / sizeof(choices[0]) == sizeof(choiceBits), "CPU clock options");
+
+template <typename Board>
+uint8_t supportedMask(Board& board) {
+  uint8_t mask = 0;
+  for (unsigned i = 0; i < sizeof(choiceBits); ++i) {
+    if (board.supportsCpuFrequencyMHz(choices[i])) mask |= choiceBits[i];
+  }
+  return mask;
+}
+
 inline bool validSelection(uint16_t mhz) {
-  return mhz == 0 || mhz == 80 || mhz == 160 || mhz == 240;
+  if (!mhz) return true;
+  for (uint16_t choice : choices) if (choice == mhz) return true;
+  return false;
+}
+
+inline bool adaptive(uint16_t selected) {
+  return selected != 0 && selected < 80;
+}
+
+inline uint16_t serviceAdjustedMHz(uint16_t selected, bool usb, bool wireless, bool profiles) {
+  if (!adaptive(selected)) return selected;
+  if (wireless || profiles) return 80;
+  return usb && selected < 10 ? 10 : selected;
 }
 
 #if defined(ESP_PLATFORM)
@@ -80,6 +106,13 @@ inline bool automaticDownclockAllowed() {
 #else
   return true;
 #endif
+}
+
+// Max is an overlay. The manual clock and its NVS record remain untouched.
+template <typename Board>
+uint16_t effectiveSelection(Board& board, uint16_t selected, uint8_t power_mode) {
+  if (power_mode != mesh::power::maxMode) return selected;
+  return automaticDownclockAllowed() && board.supportsCpuFrequencyMHz(80) ? 80 : 0;
 }
 
 inline uint16_t resolveMHz(uint16_t selected, bool powersaving, bool companion) {
@@ -147,11 +180,18 @@ inline bool parseSelection(const char* value, uint16_t& selected) {
   const char* end = value + strlen(value);
   while (end > value && (end[-1] == ' ' || end[-1] == '\t')) --end;
   const size_t length = static_cast<size_t>(end - value);
-  if (length == 4 && memcmp(value, "auto", 4) == 0) selected = 0;
-  else if (length == 2 && memcmp(value, "80", 2) == 0) selected = 80;
-  else if (length == 3 && memcmp(value, "160", 3) == 0) selected = 160;
-  else if (length == 3 && memcmp(value, "240", 3) == 0) selected = 240;
-  else return false;
+  if (length == 4 && memcmp(value, "auto", 4) == 0) {
+    selected = 0;
+    return true;
+  }
+  if (!length || length > 3 || *value == '0') return false;
+  uint16_t mhz = 0;
+  for (; value != end; ++value) {
+    if (*value < '0' || *value > '9') return false;
+    mhz = mhz * 10 + (*value - '0');
+  }
+  if (!validSelection(mhz)) return false;
+  selected = mhz;
   return true;
 }
 
@@ -160,8 +200,7 @@ void formatStatus(Board& board, uint16_t selected, char* reply, size_t capacity,
                   const char* prefix = ">") {
   char selection[8] = "auto";
   if (selected) snprintf(selection, sizeof(selection), "%u", unsigned(selected));
-  char supported[24] = "auto";
-  const uint16_t choices[] = {80, 160, 240};
+  char supported[32] = "auto";
   for (uint16_t mhz : choices) {
     if (board.supportsCpuFrequencyMHz(mhz)) {
       const size_t used = strlen(supported);
@@ -173,7 +212,7 @@ void formatStatus(Board& board, uint16_t selected, char* reply, size_t capacity,
 }
 
 template <typename Board, typename Save>
-bool handleCommand(Board& board, uint16_t& selected, bool powersaving,
+bool handleCommand(Board& board, uint16_t& selected, uint8_t powersaving,
                    const char* command, char* reply, size_t capacity, Save save) {
   if (!command || !reply || !capacity) return false;
   const bool get = strncmp(command, "get cpu.freq", 12) == 0;
@@ -184,12 +223,16 @@ bool handleCommand(Board& board, uint16_t& selected, bool powersaving,
   while (*value == ' ' || *value == '\t') ++value;
   if (get) {
     if (*value) snprintf(reply, capacity, "Error: usage get cpu.freq");
-    else formatStatus(board, selected, reply, capacity);
+    else formatStatus(board, effectiveSelection(board, selected, powersaving), reply, capacity);
+    return true;
+  }
+  if (powersaving == mesh::power::maxMode) {
+    snprintf(reply, capacity, "Error: set powersaving on before editing cpu.freq");
     return true;
   }
   uint16_t wanted = 0;
   if (!parseSelection(value, wanted)) {
-    snprintf(reply, capacity, "Error: use set cpu.freq auto|80|160|240");
+    snprintf(reply, capacity, "Error: use set cpu.freq auto or an MHz value from get cpu.freq");
     return true;
   }
   if (wanted && !board.supportsCpuFrequencyMHz(wanted)) {

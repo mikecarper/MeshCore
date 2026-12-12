@@ -63,6 +63,10 @@ try {
   }
   await client.disconnect();await connect();
   await query('get powersaving','  -> > on\n','reopen query');
+  await query('set powersaving max','  -> OK - powersaving max\n','enable max');
+  await query('get powersaving','  -> > max\n','read max');
+  assert.equal(state[0],2,'Max must survive the console command path');
+  assert.equal(state[1],0,'Max put an active console to sleep');
   await query('set powersaving off','  -> OK - powersaving off\n','disable power saving');
   await command('HOST_OFF');await command('TIME 180002');
   assert.equal(state[1],0,'Disabled power saving slept');

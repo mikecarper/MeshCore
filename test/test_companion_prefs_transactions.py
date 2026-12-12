@@ -14,6 +14,7 @@ SOURCE = ROOT / 'examples/companion_radio/MyMesh.cpp'
 HARNESS = r'''
 #include <cassert>
 #include <helpers/GpsPowerPolicy.h>
+#include <helpers/PowerSavingMode.h>
 #include <helpers/TempRadioReplyBarrier.h>
 #include <cmath>
 #include <cstdint>
@@ -466,6 +467,17 @@ int main() {
     assert(sensors.powersaving_enabled==expected);
     m.storage_accepts=true;assert(m.saveAdvertName("later"));
     assert(m.durable.powersaving_enabled==expected);
+  }
+  for (uint8_t initial : {0,1,2}) for (bool save_ok : {false,true}) {
+    MyMesh m; char reply[160]={}; m.storage_accepts=save_ok;
+    m._prefs.powersaving_enabled=m.durable.powersaving_enabled=initial;
+    sensors.powersaving_enabled=initial!=0;
+    assert(m.applyAndSavePowerSaving("max",reply)==save_ok);
+    assert(m.durable.powersaving_enabled==(save_ok?2:initial));
+    assert(m._prefs.powersaving_enabled==m.durable.powersaving_enabled);
+    assert(sensors.powersaving_enabled==(save_ok||initial!=0));
+    if(save_ok) assert(strcmp(reply,"OK - powersaving max")==0);
+    assert(!m.applyAndSavePowerSaving("maxx",reply) && m.saves==1);
   }
   printf("%u Companion persistence scenarios passed (GPS=%d)\n",checks,ENV_INCLUDE_GPS);
 }

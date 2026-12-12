@@ -20,6 +20,7 @@
 #endif
 #if defined(ESP32_PLATFORM)
 #include <helpers/esp32/BootFileSystem.h>
+#include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/esp32/WiFiCoordinator.h>
 #include <helpers/esp32/InfrastructureBridgeCoordinator.h>
 #include <esp_random.h>
@@ -3737,11 +3738,10 @@ void MyMesh::getNodeSnapshot(WebConfigServer::NodeSnapshot& s) {
   s.rx_ps_sleep_us = _prefs.rx_ps_sleep_us;
   s.power_saving = _prefs.powersaving_enabled;
 #if defined(ESP32_PLATFORM)
-  s.cpu_freq_mhz = _prefs.cpu_freq_mhz;
+  s.cpu_freq_mhz = mesh::esp32::cpuclock::effectiveSelection(
+      board, _prefs.cpu_freq_mhz, _prefs.powersaving_enabled);
   s.cpu_actual_mhz = board.getCpuFrequencyMHz();
-  s.cpu_supported_mask = (board.supportsCpuFrequencyMHz(80) ? 1U : 0U)
-      | (board.supportsCpuFrequencyMHz(160) ? 2U : 0U)
-      | (board.supportsCpuFrequencyMHz(240) ? 4U : 0U);
+  s.cpu_supported_mask = mesh::esp32::cpuclock::supportedMask(board);
 #endif
   s.mqtt_enabled = _prefs.bridge_enabled != 0;
   s.repeat = !_prefs.disable_fwd;

@@ -685,7 +685,9 @@ static void applyCompanionBluetoothSleep(bool enabled,
 #endif
 
 static bool applyCompanionPowerSaving(bool enabled) {
-  const uint16_t selected = the_mesh.getNodePrefs()->cpu_freq_mhz;
+  const auto* prefs = the_mesh.getNodePrefs();
+  const uint16_t selected = mesh::esp32::cpuclock::effectiveSelection(
+      board, prefs->cpu_freq_mhz, prefs->powersaving_enabled);
   board.setRadioProfileCpuClockPolicy(the_mesh.isDualRadioActive());
   const uint32_t max_mhz = board.resolveCpuFrequencyMHz(selected, enabled);
   if (!board.applyCpuFrequencyMHz(selected, enabled)) {
@@ -734,8 +736,12 @@ static bool applyCompanionPowerSaving(bool enabled) {
 static void serviceCompanionPowerSaving(bool force = false) {
   const int8_t requested = (the_mesh.getNodePrefs()->powersaving_enabled ? 1 : 0)
       | (mesh::esp32::cpuclock::profilePerformanceEnabled(the_mesh.isDualRadioActive()) ? 2 : 0);
-  const uint16_t selected = the_mesh.getNodePrefs()->cpu_freq_mhz;
-  if (!force && applied_power_saving == requested && applied_cpu_frequency == selected) return;
+  const auto* prefs = the_mesh.getNodePrefs();
+  const uint16_t selected = mesh::esp32::cpuclock::effectiveSelection(
+      board, prefs->cpu_freq_mhz, prefs->powersaving_enabled);
+  if (!force && applied_power_saving == requested && applied_cpu_frequency == selected
+      && (!mesh::esp32::cpuclock::adaptive(selected)
+          || board.getCpuFrequencyMHz() == board.resolveCpuFrequencyMHz(selected, (requested & 1) != 0))) return;
 
   const unsigned long now = millis();
   if (!force && attempted_power_saving == requested && attempted_cpu_frequency == selected
@@ -3801,21 +3807,6 @@ static uint32_t companionFallbackIdleMillis(uint32_t requested_ms) {
 }
 #endif
 
-#if MESH_HWCDC_AUTO_SLEEP
-static void idleCompanionWithUsbGuard(uint32_t ms) {
-  if (interface_manager.hasPendingIO() || board.isOTAUpdateRunning()
-      || board.isRadioTestActive() || sensors.gpsUsesSerialUart(1)
-#if defined(BLE_PIN_CODE)
-      || bluetooth_interface.isPowerTransitionPending()
-#endif
-  ) {
-    vTaskDelay(pdMS_TO_TICKS(companionFallbackIdleMillis(ms)));
-    return;
-  }
-  board.idleWithUsbSleepGuard(ms);
-}
-#endif
-
 #if defined(ESP32_PLATFORM) && !defined(ETHERNET_ENABLED) && !defined(SERIAL_RX) \
     && (defined(ENABLE_USB_INTERFACE) || !defined(ARDUINO_USB_CDC_ON_BOOT) || !ARDUINO_USB_CDC_ON_BOOT)
 static bool companionManualLightSleepReady() {
@@ -3918,9 +3909,7 @@ static uint16_t companionDefaultIdlePollMs(bool has_display) {
 #if CARDPUTER_ADV_UI
   return polledCompanionIdlePollMs;
 #elif defined(DISPLAY_CLASS)
-#if defined(HELTEC_V4_DISPLAY_UNIFIED) || defined(HELTEC_V4_R8)
-  if (!has_display) return noInputCompanionIdlePollMs;
-#endif
+  // A V4 without a panel still has its physical user button.
   // Polling takes priority when a board has both types of controls.
 #if defined(PIN_USER_BTN_ANA) || UI_HAS_JOYSTICK || defined(LILYGO_TDECK) || defined(LILYGO_TLORA_PAGER)
   return polledCompanionIdlePollMs;
@@ -3954,6 +3943,32 @@ static uint16_t companionDefaultIdlePollMs(bool has_display) {
 #endif
 #endif
   return noInputCompanionIdlePollMs;
+}
+#endif
+
+#if MESH_HWCDC_AUTO_SLEEP
+static void idleCompanionWithUsbGuard(uint32_t ms) {
+  if (interface_manager.hasPendingIO() || board.isOTAUpdateRunning()
+      || board.isRadioTestActive() || sensors.gpsUsesSerialUart(1)
+#if defined(BLE_PIN_CODE)
+      || bluetooth_interface.isPowerTransitionPending()
+#endif
+  ) {
+    vTaskDelay(pdMS_TO_TICKS(companionFallbackIdleMillis(ms)));
+    return;
+  }
+  bool allow_configured_wait = false;
+#if defined(DISPLAY_CLASS) && defined(PIN_USER_BTN) && defined(BLE_PIN_CODE) && !CARDPUTER_ADV_UI
+  // BLE idle uses a task delay. Honor the configured poll (32 ms by
+  // default) only on quiet GPIO-button builds. A sampled press already
+  // vetoes idle for debounce and follow-up clicks via CompanionInputWake.
+  allow_configured_wait =
+      companionDefaultIdlePollMs(true) == mesh::power::gpioCompanionIdlePollMs
+      && !display.isOn() && !the_mesh.isDualRadioActive()
+      && bluetooth_interface.isConnected() && !the_mesh.hasActiveSerialTransfer()
+      && companion_wireless.enabled() == mesh::wireless::Bluetooth;
+#endif
+  board.idleWithUsbSleepGuard(ms, allow_configured_wait);
 }
 #endif
 
@@ -4753,7 +4768,9 @@ void setup() {
   mesh::ui::beginRotarySettings(board, regulator_prefs_fs, has_display);
 #endif
 #if !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
-  mesh::power::beginIdlePollSettings(regulator_prefs_fs, companionDefaultIdlePollMs(has_display));
+  const uint16_t default_poll_ms = companionDefaultIdlePollMs(has_display);
+  mesh::power::beginIdlePollSettings(regulator_prefs_fs, default_poll_ms,
+      &the_mesh.getNodePrefs()->powersaving_enabled, mesh::power::maxCompanionPollMs(default_poll_ms));
 #endif
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI) && defined(PIN_USER_BTN)
   beginWioE5HeadlessControls();
@@ -4932,6 +4949,7 @@ void loop() {
 #if defined(ENABLE_USB_INTERFACE)
   if (!host_kiss_usb_claimed) syncUsbTerminalInputEditing();
 #endif
+  radio_driver.setNoiseFloorPowerSaving(the_mesh.getNodePrefs()->powersaving_enabled != 0);
 #if CARDPUTER_ADV_UI
   the_mesh_cp.loop();
 #else
@@ -5137,7 +5155,8 @@ void loop() {
     const uint32_t sleep_budget_started_ms = millis();
 #endif
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
-    uint32_t mesh_slice_ms = the_mesh.getNodePrefs()->idle_poll_ms;
+    uint32_t mesh_slice_ms = the_mesh.getNodePrefs()->powersaving_enabled == mesh::power::maxMode
+        ? mesh::power::polledCompanionIdlePollMs : the_mesh.getNodePrefs()->idle_poll_ms;
 #else
     uint32_t mesh_slice_ms = mesh::power::idlePollMillis();
 #endif

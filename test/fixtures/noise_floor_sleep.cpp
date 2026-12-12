@@ -45,8 +45,8 @@ int main(int argc, char** argv) {
       CHECK(w._noise_floor_valid && w._noise_floor_centi_dbm == -10000,
             "idle scheduling changed published estimator value");
       CHECK(w._rx_ps_armed == (mode == 1), "calibration did not restore receive policy");
-      CHECK(eligible_ms >= 3150 && uint32_t(now_ms - start) < 3300,
-            "quiet collection must retain original quality and bounded cadence");
+      CHECK(eligible_ms >= 1575 && uint32_t(now_ms - start) <= 1600,
+            "64 quiet samples should complete in 1.6 seconds including settling");
     }
   } else if (!std::strcmp(scenario, "rollover")) {
     for (uint32_t start : {100U, UINT32_MAX - 3U, uint32_t(0U - NF_CALIB_SETTLE_MS)}) {
@@ -64,9 +64,9 @@ int main(int argc, char** argv) {
       CHECK(w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 0,
             "exact sample boundary must request service");
       w.loop();
-      CHECK(w.reads == 1 && w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 50,
+      CHECK(w.reads == 1 && w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 25,
             "next sample spacing must survive rollover");
-      now_ms += 49;
+      now_ms += 24;
       w.loop();
       CHECK(w.reads == 1, "early sample changed original sample spacing");
       ++now_ms;
@@ -94,7 +94,9 @@ int main(int argc, char** argv) {
     CHECK(w.hasPendingRadioInterrupt() && w.reads == reads,
           "pending packet IRQ must retain ownership during sampling service");
     w.claimRadioInterrupt();
-    now_ms += NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
+    CHECK(w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 50,
+          "a rejected probe should keep its slower retry deadline");
+    now_ms += wait;
     w.inject_mode_irq = true;
     w.loop();
     CHECK(w.hasPendingRadioInterrupt() && w.reads == reads,
@@ -122,9 +124,11 @@ int main(int argc, char** argv) {
             "idle must not extend calibration timeout");
     }
   } else if (!std::strcmp(scenario, "lazy")) {
+    for (bool saving : {false, true})
     for (unsigned path : {0U, 1U, 2U}) for (bool accepted : {false, true})
     for (uint32_t start : {1000U, UINT32_MAX - 3149U}) {
       RadioLibWrapper w;
+      w.setNoiseFloorPowerSaving(saving);
       now_ms = start;
       for (unsigned i = 0; i < NoiseFloorEstimator::SAMPLE_COUNT; ++i) {
         now_ms = start + i * NoiseFloorEstimator::SAMPLE_INTERVAL_MS;
@@ -138,6 +142,11 @@ int main(int argc, char** argv) {
             "held rise must not earn slow refresh merely because old floor is valid");
       const uint32_t finish = now_ms;
       const uint32_t interval = accepted ? NF_LAZY_REFRESH_INTERVAL_MS : NF_CALIB_INTERVAL_MS;
+      if (saving && accepted) {
+        now_ms = finish + interval - 1;
+        w.requestNoiseFloorRefresh();
+        CHECK(!w._nf_refresh_requested, "history bypassed the device power-saving interval");
+      }
       for (uint32_t age : {1U, interval - 1}) {
         now_ms = finish + age;
         if (path == 0) w.triggerNoiseFloorCalibrate(7);
@@ -185,6 +194,17 @@ int main(int argc, char** argv) {
       w.requestPeriodicNoiseFloorRefresh();
       CHECK(w._nf_refresh_requested, "maintenance postponed a routine refresh or failed retry");
     }
+    {
+      RadioLibWrapper w;
+      w._profiles.secondary.mode = mesh::RadioProfileMode::RxTx;
+      w._noise_floor_valid = w._noise_floor_secondary_valid = true;
+      w._nf_refresh_requested = false;
+      w._nf_refresh_attempted = true;
+      w._nf_last_calib = 100;
+      now_ms = 300100;
+      CHECK(w.tryResetAGC() && !w._nf_refresh_requested && w._nf_last_calib == 100,
+            "adaptive maintenance bypassed the paired refresh interval");
+    }
     for (unsigned reason : {0U, 1U, 2U, 3U, 4U, 5U}) {
       RadioLibWrapper w;
       w._nf_refresh_requested = w._nf_calib_active = false;
@@ -193,12 +213,15 @@ int main(int argc, char** argv) {
       if (reason == 0) w._noise_floor_valid = false;
       if (reason == 1) w._nf_refresh_requested = true;
       if (reason == 2) w._nf_calib_active = true;
-      if (reason == 3) w._profiles.secondary.mode = mesh::RadioProfileMode::RxTx;
+      if (reason == 3) {
+        w._profiles.secondary.mode = mesh::RadioProfileMode::RxTx;
+        w._noise_floor_secondary_valid = false;
+      }
       if (reason == 5) { w._rx_boosted_gain_valid = true; w.gain_apply_success = false; }
       if (reason == 4) w.resetAGC(); // Recovery/legacy uses the forced API.
       else CHECK(w.tryResetAGC(), "idle reset was unexpectedly refused");
       CHECK(w._nf_refresh_requested && w._nf_last_calib == 0,
-            "startup, pending, dual-profile, failed gain and recovery floors must still refresh");
+            "startup, pending, incomplete pair, failed gain and recovery floors must still refresh");
     }
   } else if (!std::strcmp(scenario, "timeout-zero")) {
     RadioLibWrapper w;

@@ -6,7 +6,64 @@
 
 [Power-saving quick start for both roles](power_saving_quick_start.md)
 
-[Repeater settings](#repeaters) · [Companion settings](#companions)
+[Repeater settings](#repeaters) · [Companion settings](#companions) ·
+[ESP32-S3 power estimates](#esp32-s3-power-estimates-by-cpu-speed)
+
+## Automatic settings with powersaving max
+
+Use `set powersaving max` to let the firmware choose an idle poll and, on
+supported ESP32 boards, a CPU clock. It keeps your saved settings. Run
+`set powersaving on` to use those settings again or `set powersaving off`
+to disable ordinary device power saving. Each choice survives a reboot.
+
+| Role or controls | Default poll with `on` | Poll with `max` |
+| --- | ---: | ---: |
+| Repeater, Room Server or Sensor | 64 ms | 512 ms |
+| Companion with polled controls | 12 ms | 12 ms |
+| Companion with GPIO wake buttons, including Heltec V4 | 32 ms | 32 ms |
+| Companion without local controls | 64 ms | 128 ms |
+
+Tracker mode keeps its separate 30-second sleep limit. Radio interrupts,
+scheduled work and connection timing can shorten any wait. USB activity,
+logging or a second radio profile can keep the CPU awake. Long waits can
+delay work that depends on polling. The mode leaves Bluetooth, Wi-Fi,
+GPS, logging, forwarding and the radio receive schedule configured as before.
+The manual examples below also turn off optional services.
+
+On ESP32, `max` requests a fixed 80 MHz when supported. Boards that
+require their usual clock policy, including the SenseCAP Indicator, stay
+on automatic clock control. Other platforms such as nRF52 keep their
+normal clock. The 512 ms setting comes from repeater trials. Room Server,
+Sensor and boards without local controls have not been benchmarked separately.
+
+Check `get powersaving` and `get powersaving.poll.ms`. On ESP32, also check
+`get cpu.freq` for both the selected and actual speed. Select `on` before
+editing the poll or the clock. If you already use the same settings with
+`on`, expect the same consumption with `max`.
+
+### Estimated battery savings per day
+
+These estimates cover the ESP32-S3 chip on a Heltec V4.2 with one LoRa
+profile. Each row projects a short test to 24 hours at the same traffic
+rate, assuming a 3.7 V battery and 90% conversion efficiency. The radio,
+display, sensors and other board loads add to both columns.
+
+| Traffic per minute | `on` (mAh/day) | `max` (mAh/day) | Saved (mAh/day) |
+| --- | ---: | ---: | ---: |
+| Repeater, 35 received and 8 replies | 144–151 | 128 | 16–23 |
+| Repeater, 62 received and 13 replies | 188 | 176 | 12 |
+| Android BLE Companion, 35 received | 329 | 304 | 26 |
+
+The repeater ran at 80 MHz with 64 ms and 512 ms polls. The range uses
+both 64 ms trials. The Companion used a 32 ms poll for both trials,
+comparing the automatic 40–80 MHz clock with fixed 80 MHz. One idle
+Companion trial on automatic clock control drew more estimated power than
+the busy trial. Use a longer battery measurement before budgeting idle time.
+
+To recalculate, multiply the difference in estimated mW by 24 and divide
+by battery volts and converter efficiency. Values above are rounded
+independently. See [repeater runs 9, 16, 18, 22 and 35](test-results/bellevue_g2_clock_trials.csv)
+and [Companion runs 23, 24, 27 and 28](test-results/heltec_v4_android_ble_power.csv).
 
 ## Repeaters
 
@@ -202,13 +259,13 @@ matching command below.
 | Local controls | Idle poll setting |
 | --- | --- |
 | Polled keyboard, button, or other input | `set powersaving.poll.ms 12` |
-| All controls wake the CPU by GPIO interrupt | `set powersaving.poll.ms 32` |
-| No local controls, such as a screenless Heltec V4 | `set powersaving.poll.ms 64` |
+| GPIO wake buttons, including the Heltec V4 with or without its screen | `set powersaving.poll.ms 32` |
+| No local controls | `set powersaving.poll.ms 64` |
 
-Button or rotary activity keeps the CPU awake after the last input for 20 seconds
-on ESP32 Companions and 15 seconds on other Companions. On a headless build,
-you can try a longer interval up to 4096 ms. Test
-phone sync, app commands, and packet reception before keeping it.
+Button or rotary activity keeps the CPU awake for 20 seconds after the
+last input. The setting accepts 1 to 4096 ms. Try
+`set powersaving.poll.ms 128` for longer idle waits. Test
+phone sync, app commands, and packet reception before keeping a new setting.
 [Companion power saving](companion_cli.md#power-saving)
 
 On nRF52 builds with adjustable BLE timing, use `set bluetooth.interval 1000`.
@@ -242,12 +299,473 @@ adjusts automatically with `set powersaving on`.
   [Companion TX routing](radio_profiles.md#companion-tx-routing-by-contact-or-channel)
   · [Flood retry count](cli_commands.md#view-or-change-flood-retry-count)
 
+### Heltec V4.2 with Android over BLE
+
+For the current firmware, start with `set powersaving on` and
+`set cpu.freq 80` on a screenless V4. Disconnect USB data after setup.
+
+The 80 MHz run at the 32 ms default used about **21% less estimated
+chip power under traffic** than the old 10 ms wait. At 128 ms the estimate
+fell another 17%. Try 128 ms on a node you mainly operate from your phone.
+At 256 ms the lowest idle reading came with a longer wait for local input
+and little change in the busy estimate.
+
+| CPU setting (MHz) | Idle wait (ms) | Idle (est. mW) | 35 RX/min (est. mW) |
+| ---: | ---: | ---: | ---: |
+| auto | 10 | 42.5 | 54.3 |
+| 80 | 10 | 30.1 | 53.1 |
+| 160 | 10 | 34.0 | 57.0 |
+| 240 | 10 | 43.5 | 69.3 |
+| auto | 32 | 51.8 | 45.7 |
+| **80** | **32** | **16.7** | **42.1** |
+| 160 | 32 | 31.8 | 49.5 |
+| 80 | 64 | 17.8 | 41.2 |
+| 160 | 64 | 16.3 | 49.7 |
+| 80 | 128 | 17.0 | 35.1 |
+| 160 | 128 | 19.6 | 43.7 |
+| 80 | 256 | 11.2 | 35.3 |
+| 160 | 256 | 23.7 | 43.1 |
+
+The V4 received **455/455** scheduled advertisements over 13 busy runs.
+All 28 measurement windows used the same authenticated BLE session with
+zero detected disconnects. Each cell is one short observation. Phone
+activity, BLE timing and background work can change the ranking, especially
+when two estimates are close.
+
+**32 ms is the default.** Saved settings take precedence. ESP32 display
+builds with native hardware USB and GPIO-wake controls use the configured
+wait with the screen off, one LoRa profile and a quiet BLE-only connection.
+This includes a V4 with no display attached. Earlier scheduled work can
+shorten the wait. The guard keeps its 10 ms cap with the screen on,
+polled controls or a serial transfer in progress. Button activity keeps
+the loop awake for debounce and follow-up clicks.
+
+The V4 arms GPIO0 during manual light sleep. With BLE active, ESP-IDF
+manages sleep and the main task samples the button after a timed delay.
+Custom rotary movement is ignored with the screen off in power-saving mode.
+The push switch can still need polling.
+
+**For quick taps**, try `set powersaving.poll.ms 10`. The button needs
+25 ms of stable input after the first sample. In a host simulation with
+32 ms polling, a 75 ms press registered at all 32 start offsets and a
+50 ms tap registered at 25 of 32. With 10 ms polling, the 50 ms tap
+registered at all 10 offsets. The simulation stepped the start time by
+1 ms and polled every millisecond after the first sample of a press.
+Other work on a real board can change these timings.
+
+The screenless Heltec V4.2 ran a Full Companion test build with power saving
+on, one LoRa profile and Wi-Fi off. MeshCore Open on an LG phone stayed
+connected. The firmware requested a one-second BLE interval when idle. The
+link reported both 1,000 ms and 30 ms at sample boundaries as activity
+changed. The BLE interval and the CPU's idle wait are separate timers.
+
+The [Companion trial data](test-results/heltec_v4_android_ble_power.csv)
+include the link interval and latency at both ends of each run. Idle windows
+lasted 30 seconds with no test traffic. Busy windows lasted one minute with
+35 zero-hop LoRa advertisements from a GAT562. RX counts packets read on the
+V4. This test did not measure delivery time to the phone. USB data was
+disconnected during each window, with ten seconds to settle before sampling.
+In two separate 20-second controls with USB data active, the USB lock
+stayed held and the SDK recorded zero time in sleep mode.
+
+The estimates use the ESP-IDF power manager's time in each mode. Multiply
+each mode's fraction of time by its [awake current](#power-while-awake)
+at the reported clock, use 0.24 mA for the sleep mode, then multiply the
+sum by 3.3 V. SDK sleep time can include time when the chip has yet to
+enter physical sleep. The estimates omit extra power for BLE radio events,
+LoRa, flash, display, regulators and transitions. A meter at the battery
+would be needed to establish whole-board consumption.
+
+## ESP32-S3 power estimates by CPU speed
+
+Start with `get cpu.freq`. Use the **actual** MHz in the reply to look up
+power use. With `set cpu.freq 5`, a single-profile LoRa repeater can run at
+5 MHz on battery, step up to 10 MHz with a native USB data host, and reach
+80 MHz when Wi-Fi starts. Stop Wi-Fi while USB stays connected and it returns
+to 10 MHz. Disconnect the host and it returns to 5 MHz. The saved minimum
+survives a reboot. [CPU commands and USB controls](cli_commands.md#set-the-esp32-processor-speed)
+· [Minimums by service](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls)
+
+**Compare energy per completed job before choosing a clock.** A slower CPU
+can draw less power while awake and still use more energy if it stays awake
+longer. See [Bellevue G2 traffic](#bellevue-g2-traffic),
+[the same work at every speed](#energy-for-the-same-work-at-each-speed) or
+[use your own timing](#estimate-energy-from-your-own-timing).
+
+### Bellevue G2 traffic
+
+The Bellevue Station G2 averaged **35 packets received and 8 sent per
+minute** on USA Cascadia (910.525 MHz, 62.5 kHz, SF7, CR 4/5). Its busiest
+five-minute report had **309 received and 65 sent** on December 10, 2026,
+from 8:09 to 8:14 PM Pacific. These are counts at one repeater. A packet
+can be counted on both RX and TX, and TX includes the node's own traffic.
+
+| Load at this site | Received per minute | Sent per minute |
+| --- | ---: | ---: |
+| Average | 35.0 | 7.9 |
+| Busiest interval, by total packets | 61.5 | 12.9 |
+
+The G2's USB gateway logged cumulative RX and TX every five minutes.
+From December 10–12, 556 consecutive pairs of reports within the same
+gateway process covered 46.57 hours, with 97,666 RX and 21,961 TX.
+The calculation uses actual elapsed time and skips gaps over 315 seconds,
+intervals under 285 seconds and counter resets. These reports show packet
+rates. They do not show individual arrival times or how many packets the
+receiver missed.
+
+#### Matching the G2 packet rates at Mercerwood
+
+**For this load, start with fixed 80 MHz, power saving on and a 512 ms
+idle polling cap.** The Heltec V4.2 received every scheduled packet and
+the peer heard every reply at both rates. Of the settings that completed
+both loads, this one used the least estimated chip energy at normal load.
+At peak, 2,048 ms saved about 0.011 mWh per run. That difference is small
+and the longer cap can delay non-radio tasks.
+
+```text
+set cpu.freq 80
+set powersaving on
+set powersaving.poll.ms 512
+```
+
+The 42 trials used 1,794 incoming test packets. The G2 supplied the
+traffic rates. These are estimates from the V4's measured timings.
+Powering a different board, using a different mix of packets or keeping
+other services active can change the ranking.
+
+**Clock speed and CPU sleep do different jobs.** The clock sets the speed
+of the work while awake. Light sleep pauses the CPU between jobs. The LoRa
+receiver kept listening throughout CPU sleep in this test. Radio duty
+cycling (`radio.rxps`) is a separate setting.
+
+#### Longer idle waits
+
+`set powersaving.poll.ms` caps how long the CPU can wait between polls.
+LoRa interrupts and scheduled work can wake it earlier. With 35 packets
+and 8 replies at 80 MHz, raising the cap from 64 to 512 ms cut the number
+of light-sleep calls from 952 to 115. Fewer wakeups also reduced the time
+spent awake. Long intervals can delay work that relies on polling.
+
+All rows below received **35/35** with **8/8** replies heard. An arrow
+marks an experimental packet boost. The production setting `cpu.freq`
+does not select these boost pairs.
+
+| MHz | Poll cap (ms) | Est. awake | Est. chip mW | Run mWh |
+| ---: | ---: | ---: | ---: | ---: |
+| 80 | 512 | 18% | 17.76 | 0.298 |
+| 160 | 512 | 12% | 16.68 | 0.279 |
+| 240 | 512 | 10% | 17.89 | 0.299 |
+| 40 → 80 | 512 | 19% | 17.70 | 0.297 |
+| 5 → 160¹ | 512 | 28% | 23.59 | 0.397 |
+| 10 → 160 | 512 | 18% | 17.44 | 0.292 |
+| 20 → 160 | 512 | 15% | 16.27 | 0.272 |
+| 40 → 160 | 512 | 13% | 15.60 | 0.261 |
+| 80 → 160 | 512 | 12% | 16.29 | 0.272 |
+| 80¹ | 2,048 | 19% | 18.18 | 0.310 |
+| 160 | 2,048 | 11% | 15.64 | 0.266 |
+| 40 → 160 | 2,048 | 12% | 15.20 | 0.259 |
+
+¹ A noise-floor calibration occurred during the run.
+
+At the **peak rate**, some of the low-power runs missed traffic. The
+peer sent 49 advertisements and 13 discovery requests. Replies use a
+random delay and can overlap the next incoming packet. These short
+trials cannot attribute a missed packet to a particular CPU speed.
+
+| MHz | Poll cap (ms) | RX | Replies heard | Est. chip mW | Run mWh |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 80 | 512 | 62/62 | 13/13 | 24.47 | 0.409 |
+| 160 | 512 | 61/62 | 12/13 | 22.49 | 0.377 |
+| 40 → 160 | 512 | 60/62 | 11/13 | 22.20 | 0.373 |
+| 80 | 2,048 | 62/62 | 13/13 | 23.23 | 0.398 |
+| 160 | 2,048 | 60/62 | 11/13 | 21.80 | 0.373 |
+| 40 → 160 | 2,048 | 60/62 | 11/13 | 20.69 | 0.353 |
+
+The two 80 MHz runs at 2,048 ms both completed the peak load. The run
+with calibration used 0.440 mWh. At 160 MHz and 2,048 ms the additional
+run with calibration received 61/62 and delivered 11/13 replies.
+
+#### Fixed clocks with a 64 ms idle polling cap
+
+At **35 incoming packets and 8 requested replies per minute**, 20 MHz was
+the lowest fixed clock to complete the test. **160 MHz had the lowest
+estimated chip power**, with 80 MHz close behind. The V4 spent about 8.4
+seconds awake at 160 MHz versus 12.4 at 80 MHz. At 240 MHz it finished
+even sooner, but the higher current outweighed the time saved.
+
+| Fixed MHz | RX | Replies heard | Est. awake | Est. chip mW | Run mWh |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5¹ | 13/35 | 2/8 | 98% | 43.72 | 0.767 |
+| 8 | 21/35 | 7/8 | 91% | 41.56 | 0.720 |
+| 10 | 24/35 | 8/8 | 88% | 40.72 | 0.687 |
+| 20 | 35/35 | 8/8 | 71% | 34.89 | 0.583 |
+| 40 | 35/35 | 8/8 | 43% | 23.51 | 0.392 |
+| 80 | 35/35 | 8/8 | 21% | 19.96 | 0.333 |
+| 160 | 35/35 | 8/8 | 14% | 19.03 | 0.317 |
+| 240 | 35/35 | 8/8 | 12% | 20.87 | 0.348 |
+
+¹ The 5 MHz run included a noise-floor calibration. Where repeat runs
+were available the table uses the one without calibration. The wider
+counters showed one more RX at both 5 and 10 MHz and one more TX at
+5 MHz. At 8 MHz the V4 sent eight replies and the peer heard seven.
+
+#### Boosts with a 64 ms idle polling cap
+
+**Experimental boosts** let both low idle clocks handle the full load.
+The best boost from each idle speed was 40 MHz in this model. The small
+difference between 10→40 and 10→80 needs a power meter to resolve.
+
+| Idle → work MHz | RX | Replies heard | Est. awake | Est. chip mW | Run mWh |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 → 20 | 35/35 | 8/8 | 82% | 39.13 | 0.655 |
+| 5 → 40 | 35/35 | 8/8 | 71% | 34.84 | 0.582 |
+| 5 → 80 | 35/35 | 8/8 | 68% | 39.41 | 0.659 |
+| 10 → 20 | 35/35 | 8/8 | 77% | 36.99 | 0.618 |
+| 10 → 40 | 35/35 | 8/8 | 61% | 30.74 | 0.513 |
+| 10 → 80 | 35/35 | 8/8 | 50% | 31.67 | 0.528 |
+
+**Why did the boost use more energy?** At 10 → 80 MHz the CPU spent
+10.5 seconds awake at 80 MHz and another 19.5 seconds awake at 10 MHz.
+Fixed 80 MHz needed just 12.4 seconds awake. The boost saved about two
+seconds of fast work at the cost of almost twenty seconds of slow work.
+At 3.3 V the model puts 10 MHz awake at 46 mW and light sleep at 0.8 mW.
+The counters include polling and waits as well as packet processing.
+They do not isolate the cost of switching the clock itself.
+
+#### Peak traffic with a 64 ms idle polling cap
+
+At **62 incoming packets and 13 requested replies**, fixed 80 MHz used
+the least estimated energy among the runs with full delivery. The V4 sent
+13 replies at 160 MHz, but the peer heard only 11. Each configuration had
+one peak run. RF overlap and variations in reply timing can affect either
+direction.
+
+| MHz | RX | Replies heard | Est. awake | Est. chip mW | Run mWh |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 80 | 62/62 | 13/13 | 27% | 26.11 | 0.435 |
+| 160 | 60/62 | 11/13 | 18% | 24.92 | 0.415 |
+| 10 → 40¹ | 61/62 | 11/13 | 65% | 33.77 | 0.563 |
+| 10 → 80 | 62/62 | 13/13 | 47% | 33.76 | 0.564 |
+
+¹ The 10 → 40 MHz run included a noise-floor calibration. The V4 sent
+12 replies in that run.
+
+<details markdown="1">
+<summary>Test setup and how to read the counts</summary>
+
+The G2 supplied the traffic counts. A Heltec V4.2 repeater with an ESP32-S3
+ran the clock tests on a separate 906.525 MHz channel with the same
+bandwidth, spreading factor and coding rate. It used power saving, one LoRa
+profile and continuous radio receive. USB data, Wi-Fi and Bluetooth were
+inactive during each timed window.
+
+Each one-minute schedule used a GAT562 peer. It sent groups of signed zero-hop
+advertisements and discovery requests on a fixed schedule. The normal load
+was 27 advertisements and 8 requests. The high load targeted 49 advertisements
+and 13 requests. The peer counted the replies it heard. The lab build
+allowed 16 discovery replies per minute to generate the outgoing load.
+Production firmware limits them to four every two minutes. Both radios
+used `set tx -9`. The lab image shortened the startup and USB sleep
+grace periods. The board warmed up before measurements began.
+
+These tests reproduce the approximate packet rates. Real flood forwarding,
+duplicates and closely spaced arrivals can change the result. Signed
+advertisements require signature verification. Discovery replies differ
+from forwarded packets in length and timing. The G2 stayed in service.
+
+An arrow means an experimental clock change. The test firmware increased
+the clock when radio work was pending or the driver took an interrupt,
+then returned to the idle speed after 40 ms without pending work.
+This behavior is only in the test build. The normal `cpu.freq` setting
+adjusts for active services.
+
+**RX** counts frames the V4 read during the clock test. **Replies heard**
+counts responses received by the peer out of the number requested. The V4
+checks its timer between operations, so a long operation can extend a run.
+Time outside light-sleep calls estimates awake time. For each speed, multiply
+its awake time by its [modeled current](#power-while-awake), then include
+sleep once. The energy column uses the actual elapsed time. The power column
+divides that energy by the duration so different windows can be compared.
+
+The [trial data](test-results/bellevue_g2_clock_trials.csv) include the
+clock samples, time at the higher speed and sleep counters. The wider RX
+and TX counts include setup and the return to 80 MHz. These estimates
+cover the chip at 3.3 V. No power meter was attached.
+
+</details>
+
+### Power while awake
+
+These are chip estimates at 3.3 V. This first comparison holds **awake
+time** constant and uses 80 MHz as the reference. The last column assumes
+six hours awake per day (25%) at the listed speed and identical sleep for
+the other 18 hours. A positive value means energy saved. A negative value
+means extra energy used.
+
+| Actual MHz | Basis | Awake current | Awake power | Power vs. 80 MHz | Energy saved per day at 25% awake |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 5 | Model | 13.6 mA | 45 mW | 52% less | +294 mWh |
+| 8 | Model | 13.8 mA | 46 mW | 51% less | +289 mWh |
+| 10 | Model | 14.0 mA | 46 mW | 51% less | +286 mWh |
+| 20 | Model | 14.7 mA | 49 mW | 48% less | +271 mWh |
+| 40 | Datasheet | 16.2 mA | 53 mW | 43% less | +242 mWh |
+| 80 | Datasheet | 28.4 mA | 94 mW | Reference | 0 mWh |
+| 160 | Datasheet | 39.9 mA | 132 mW | 40% more | −228 mWh |
+| 240 | Datasheet | 51.2 mA | 169 mW | 80% more | −451 mWh |
+
+`auto` varies by board, role and power policy. If a service holds the CPU at
+80 MHz, selecting 5 MHz saves **zero** clock power during that time. For
+mixed speeds, add the savings from each interval. At 10 MHz for two awake
+hours and 80 MHz for the rest, the example saves about 95 mWh per day.
+
+### How the estimates work
+
+The [ESP32-S3 Series Datasheet, section 5.6.2](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf#page=67)
+gives typical chip current at 40–240 MHz. The table uses the first current
+column with one core doing 32-bit memory accesses, the other idle, peripheral
+clocks disabled and the Wi-Fi modem asleep. PSRAM, flash access and enabled
+peripherals can increase consumption.
+
+Espressif gives no figures below 40 MHz in that table. For a rough estimate,
+keep the 40 MHz idle current of 13.2 mA constant and scale only the 3.0 mA
+extra for active work. This assumes `current in mA = 13.2 + 3.0 × MHz / 40`.
+The idle portion may also change with clock speed. Treat the small differences
+between 5, 8 and 10 MHz as uncertain. Calculations use unrounded values.
+
+For equal awake time, `mWh saved = 3.3 × (28.4 − awake mA) × awake hours`.
+The percentages apply only to the awake chip. Battery use also depends on
+the LoRa receiver, TX airtime, display, GPS, regulator losses and sleep time.
+
+### Energy for the same work at each speed
+
+Suppose the CPU needs **one second at 80 MHz** to process a batch of
+packets once a minute. If the batch takes the same number of CPU cycles
+at every speed, processing takes `80 / MHz` seconds. The chip then enters
+light sleep for the rest of the minute. This example assumes no other
+work or delays. LoRa airtime, scheduled waits and peripheral operations
+do not scale with CPU speed.
+
+| Actual MHz | Work (s) | Sleep (s) | Total per minute (mWh) | Average (mW) | Total per day (mWh) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 16 | 44 | 0.2088 | 12.53 | 301 |
+| 8 | 10 | 50 | 0.1375 | 8.25 | 198 |
+| 10 | 8 | 52 | 0.1137 | 6.82 | 164 |
+| 20 | 4 | 56 | 0.0662 | 3.97 | 95 |
+| 40 | 2 | 58 | 0.0425 | 2.55 | 61 |
+| 80 | 1 | 59 | 0.0390 | 2.34 | 56 |
+| 160 | 0.5 | 59.5 | 0.0314 | 1.88 | 45 |
+| 240 | 0.333 | 59.667 | 0.0288 | 1.73 | 41 |
+
+Both awake and sleeping energy count. The example uses the
+[ESP32-S3 datasheet's typical light-sleep current](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf#page=68)
+of 0.24 mA with Wi-Fi and the SPI supply off. A board keeping PSRAM or
+peripherals powered can draw more. The daily column repeats the minute
+1,440 times.
+
+**The break-even point depends on how much longer the work takes.**
+For the same one-minute interval, 10 MHz uses less chip energy than
+80 MHz only if the CPU stays awake for less than about **2.05 times**
+as long. The ratio is `(28.4 − 0.24) / (13.95 − 0.24)`. In the example
+above the work takes eight times as long, so 80 MHz wins.
+
+<a id="choosing-between-5-and-8-mhz"></a>
+
+### Mercerwood repeater timings
+
+The Heltec V4.2 received **4 packets per run with forwarding on** and
+**20 packets per run with forwarding off**. The peer heard all four
+outgoing packets in every run. Compare speeds within the same test.
+
+The **window** includes the gaps between packets. **Awake** estimates the
+share of that window outside light-sleep calls. It includes polling,
+calibration and waiting. For example, at 80 MHz the CPU was awake for about
+52 of 120 seconds. The logs do not isolate time spent processing each packet.
+
+#### Forwarding on
+
+The V4 answered two discovery requests and forwarded two flood advertisements.
+
+| CPU | Window | Received | Sent | Est. awake | Est. average chip power |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 MHz | 98 s | 4/4 | 4 | 75% | 33.94 mW |
+| 8 MHz | 86 s | 4/4 | 4 | 61% | 28.16 mW |
+
+Average chip power was an estimated 17% lower at 8 MHz. Flood round trips
+took 6.4–7.2 seconds at 8 MHz and 10.4–10.8 seconds at 5 MHz. Those times
+include airtime and scheduling at both ends.
+
+#### Forwarding off
+
+The V4 received 16 advertisements and four discovery requests. It answered
+the four requests and forwarded no advertisements.
+
+| CPU | Window | Received | Sent | Est. awake | Est. average chip power |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 MHz | 120 s | 20/20 | 4 | 94% | 43.18 mW |
+| 80 MHz | 120 s | 20/20 | 4 | 43% | 41.12 mW |
+| 10 MHz with five-minute refresh | 120 s | 20/20 | 4 | 68% | 31.52 mW |
+
+The first 10 MHz run spent 2.16 times as long awake as the 80 MHz run.
+Its estimated average power was about 5% higher. The later 10 MHz run
+used a five-minute noise-floor refresh. There is no matching 80 MHz run
+with that change.
+
+<details markdown="1">
+<summary>Exact window lengths, sleep counters and estimated chip energy</summary>
+
+Subtract time in light-sleep calls from the window length to estimate
+awake time. The calls include entry and exit overhead, so the chip may
+spend less time asleep. The test measured packet counts and timing.
+Power and energy come from the chip model above.
+
+| Test | MHz | Elapsed (s) | Awake estimate (s) | Sleep calls (s) | Total (mWh) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Forwarding on | 5 | 98.143 | 73.939 | 24.204 | 0.925 |
+| Forwarding on | 8 | 86.081 | 52.650 | 33.431 | 0.673 |
+| Forwarding off | 10 | 120.037 | 112.457 | 7.580 | 1.440 |
+| Forwarding off | 80 | 120.009 | 52.078 | 67.931 | 1.371 |
+| Forwarding off, five-minute refresh | 10 | 120.086 | 81.573 | 38.513 | 1.052 |
+
+</details>
+
+These short tests used one LoRa profile, power saving on, RXPS off and
+a shortened USB disconnect delay. Repeat the comparison with your traffic
+and firmware before choosing a speed for another board.
+
+### Estimate energy from your own timing
+
+Use a window long enough to capture routine work. Record the actual clock
+and the time spent awake, including any waits that keep the CPU running.
+If you only have [sleep diagnostics](power_saving_diagnostics.md#timing-an-esp32-energy-estimate),
+subtract time in successful light-sleep calls from the elapsed time as a
+first approximation.
+
+1. Multiply awake mA by awake seconds and sleep mA by sleep seconds.
+2. Add those products and multiply by 3.3 V. Divide by 3,600 to get **chip
+   energy in mWh**. For multiple clock speeds, add each awake interval
+   separately and count sleep once.
+3. Divide mWh by elapsed hours to get **average mW**. Add the average
+   power of the radio and other loads on the same supply to estimate
+   total node power. Multiply by 24 for mWh/day if the load repeats.
+
+The 80 MHz run with a 512 ms polling cap received 35 packets and sent
+8 replies in 60.368 seconds. The chip averaged an estimated 17.76 mW.
+If the rest of the node averages another 33 mW, the total is about
+50.76 mW, or **1.22 Wh/day** at the regulated supply. Allow for regulator
+losses when estimating battery use. If you measured the entire node at
+the battery, use that measurement directly to avoid counting loads twice.
+
+<link rel="stylesheet" href="../_stylesheets/esp32_energy.css">
+<div id="esp32-energy"></div>
+<script src="../_javascript/esp32_energy.js"></script>
+
 ## Verify the savings
 
 1. Measure average current from the battery input under the same signal,
    traffic and app or bridge load. Record a quiet window and an active
-   window. Close host USB sessions. Some ESP32 repeaters wait five minutes
-   after boot before permitting light sleep.
+   window. For a LoRa-only clock test, disconnect USB data and use LoRa admin
+   to check `get cpu.freq`. Closing the terminal can leave the host connected.
+   Some ESP32 repeaters wait five minutes after boot before permitting light sleep.
 2. Change one setting at a time. Send numbered packets with retries
    accounted for. Check weak signals, mixed preambles and bursts. For a
    repeater, count forwarded packets and test remote login as well as RX.
@@ -256,3 +774,7 @@ adjusts automatically with `set powersaving on`.
    available. If the MCU rarely idles, collect `powersaving.diag` over a
    window long enough to include scheduled work.
    [How to measure and interpret sleep](power_saving_diagnostics.md#suggested-test)
+4. Compare battery-input energy over equal time windows with similar packet
+   counts. If the supply voltage is steady, multiply volts by average mA and
+   hours to get mWh. Check that the node still forwards packets and answers
+   admin requests before keeping the lower setting.

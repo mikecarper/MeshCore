@@ -116,7 +116,8 @@ int esp_pm_lock_release(int* handle) {
   if (fail == 3) return -1;
   --holds; return ESP_OK;
 }
-void vTaskDelay(unsigned ms) { assert(ms == 10); during_delay = holds; }
+static unsigned waited = 0;
+void vTaskDelay(unsigned ms) { waited = ms; during_delay = holds; }
 """)
             source = work / "usb.cpp"
             source.write_text(r"""
@@ -128,10 +129,13 @@ int main() {
   assert(!usb.prepare() && !usb.ready() && deletes == 1);
   fail = 0;
   assert(usb.prepare() && usb.prepare() && creates == 3 && holds == 1);
-  usb.idle(200, true); assert(during_delay == 1 && holds == 1);
-  usb.idle(10, false); assert(during_delay == 0 && holds == 1);
+  usb.idle(200, true, true); assert(waited == 10 && during_delay == 1 && holds == 1);
+  usb.idle(64, false); assert(waited == 10 && during_delay == 0 && holds == 1);
+  usb.idle(32, false, true); assert(waited == 32 && during_delay == 0 && holds == 1);
+  usb.idle(4096, false, true); assert(waited == 4096 && during_delay == 0 && holds == 1);
+  usb.idle(7, false, true); assert(waited == 7 && during_delay == 0 && holds == 1);
   fail = 3;
-  usb.idle(10, false); assert(during_delay == 1 && holds == 1);
+  usb.idle(64, false, true); assert(waited == 10 && during_delay == 1 && holds == 1);
 }
 """)
             binary = work / "usb"

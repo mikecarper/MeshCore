@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "CpuClockPolicy.h"
+#include "WirelessClock.h"
 #include "../PowerSavingDiagnostics.h"
 #if defined(ESP_PLATFORM)
 #include <esp_pm.h>
@@ -71,6 +72,10 @@ inline bool temporaryCpuMHz(uint16_t value) {
 
 inline bool applyTemporaryCpuRange(uint16_t minimum, uint16_t maximum) {
 #if defined(ESP_PLATFORM) && CONFIG_IDF_TARGET_ESP32S3 && defined(CONFIG_PM_ENABLE) && CONFIG_PM_ENABLE
+#if MESH_ESP32_ADAPTIVE_CLOCK
+  std::lock_guard<std::mutex> lock(cpuclock::clockMutex());
+  if (maximum < 80 && cpuclock::needsWirelessClock()) return false;
+#endif
   esp_pm_config_esp32s3_t config = {};
   config.min_freq_mhz = minimum;
   config.max_freq_mhz = maximum;
@@ -396,8 +401,10 @@ inline uint32_t profileSleepSettleMillis(uint32_t normal) {
 // Infrastructure has no Bluetooth modem policy, but must honor a saved CPU
 // choice at boot and after preference changes without reconfiguring each loop.
 template <typename Board>
-bool serviceCpuFrequencyPolicy(Board& board, uint16_t selected, bool powersaving,
+bool serviceCpuFrequencyPolicy(Board& board, uint16_t selected, uint8_t power_mode,
                                uint32_t now_ms, bool force = false, bool profiles_enabled = false) {
+  const bool powersaving = power_mode != 0;
+  selected = cpuclock::effectiveSelection(board, selected, power_mode);
   if (serviceTemporaryCpuRange(board, selected, powersaving, now_ms)) return true;
   struct State {
     uint16_t selected = UINT16_MAX;
@@ -409,7 +416,9 @@ bool serviceCpuFrequencyPolicy(Board& board, uint16_t selected, bool powersaving
   profiles_enabled = cpuclock::profilePerformanceEnabled(profiles_enabled);
   board.setRadioProfileCpuClockPolicy(profiles_enabled);
   if (!force && state.selected == selected && state.powersaving == powersaving
-      && state.profiles_enabled == profiles_enabled) return true;
+      && state.profiles_enabled == profiles_enabled
+      && (!cpuclock::adaptive(selected)
+          || board.getCpuFrequencyMHz() == board.resolveCpuFrequencyMHz(selected, powersaving))) return true;
   if (!force && state.retry_at && static_cast<int32_t>(now_ms - state.retry_at) < 0) return false;
   if (!board.applyCpuFrequencyMHz(selected, powersaving)) {
     state.retry_at = now_ms + 5000;

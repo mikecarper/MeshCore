@@ -175,8 +175,8 @@ public:
 
 #if MESH_HWCDC_AUTO_SLEEP
   bool usbAutoSleepReady() const { return usb_auto_sleep.ready(); }
-  void idleWithUsbSleepGuard(uint32_t ms) {
-    usb_auto_sleep.idle(ms, isUsbSleepHeld() || inhibit_sleep);
+  void idleWithUsbSleepGuard(uint32_t ms, bool allow_configured_wait = false) {
+    usb_auto_sleep.idle(ms, isUsbSleepHeld() || inhibit_sleep, allow_configured_wait);
   }
 #endif
 
@@ -192,6 +192,9 @@ public:
     return false;
 #else
     if (mhz == 80) return true;
+#if MESH_ESP32_ADAPTIVE_CLOCK
+    if (mesh::esp32::cpuclock::adaptive(mhz)) return mesh::esp32::cpuclock::validSelection(mhz);
+#endif
 #if CONFIG_IDF_TARGET_ESP32 || CONFIG_IDF_TARGET_ESP32S2 || CONFIG_IDF_TARGET_ESP32S3 \
     || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
     if (mhz == 160) return true;
@@ -209,7 +212,26 @@ public:
 #endif
   }
 
-  uint16_t resolveCpuFrequencyMHz(uint16_t selected, bool powersaving) const {
+  uint16_t resolveCpuFrequencyMHz(uint16_t selected, bool powersaving) {
+#if MESH_ESP32_ADAPTIVE_CLOCK
+    if (mesh::esp32::cpuclock::adaptive(selected)) {
+      // A host's USB frames arrive before a CDC client opens the port.
+      // VBUS alone and the sleep grace after unplug are not active data.
+      bool usb = false;
+      if (!mesh::usbDataLocked()) {
+#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
+        usb = isUsbHostConnected();
+#else
+        // USB-to-UART adapters have no host signal. Use console activity.
+        observeUartConsoleInput();
+        usb = (uart_console_active && uint32_t(millis() - uart_console_last_rx) < 15000UL)
+            || mesh::isUsbLoggingEnabled();
+#endif
+      }
+      return mesh::esp32::cpuclock::serviceAdjustedMHz(selected, usb,
+          mesh::esp32::cpuclock::needsWirelessClock(), radio_profile_cpu_clock_policy);
+    }
+#endif
     uint16_t maximum = mesh::esp32::cpuclock::resolveMHz(
         selected, powersaving, companion_cpu_clock_policy);
     if (!selected && radio_profile_cpu_clock_policy) {
@@ -240,6 +262,9 @@ public:
   bool applyCpuFrequencyMHz(uint16_t selected, bool powersaving) override {
     if (!mesh::esp32::cpuclock::validSelection(selected)
         || (selected && !supportsCpuFrequencyMHz(selected))) return false;
+#if MESH_ESP32_ADAPTIVE_CLOCK
+    std::lock_guard<std::mutex> lock(mesh::esp32::cpuclock::clockMutex());
+#endif
     setCpuFrequencyRequest(selected, powersaving);
     const uint16_t maximum = resolveCpuFrequencyMHz(selected, powersaving);
     applied_cpu_clock_valid = false;

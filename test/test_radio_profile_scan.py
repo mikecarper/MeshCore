@@ -411,17 +411,26 @@ int main() {
     elapsed_us++; w.serviceProfileScan(); assert(w._active_profile==1);
   }
   {
-    // Between spaced noise samples, even a very short profile must keep its
-    // normal visit. Calibration may not turn every fast scan hop into 7ms.
+    // Two fast profiles keep switching while a paired measurement is active.
+    // The first visit to each needs 7 ms. The next visit to primary is too
+    // early for another sample and must end at its ordinary deadline.
     RadioLibWrapper w;
-    w._nf_refresh_requested=true;
+    w._profiles.primary.bw=w._cur_bw=500;
     w.enable();
-    w._floor_estimator.add(-100, millis());
-    w._active_profile=0;
-    w._profile_visit_stamp=profileTimestamp(w._profiles.enabled());
+    assert(w._nf_refresh_requested && w._active_profile==0);
+    for (uint8_t profile : {0, 1}) {
+      assert(w._profiles.listenUs(profile)<7000);
+      elapsed_us+=6999; w.serviceProfileScan(); assert(w._active_profile==profile);
+      ++elapsed_us;
+      assert(w.profileFloorEstimator(profile).add(-100, millis()));
+      w.serviceProfileScan(); assert(w._active_profile==(profile^1));
+    }
     const auto primary_visit=w._profiles.listenUs(0);
+    assert(!w._floor_estimator.ready(millis()));
     elapsed_us += primary_visit - 1; w.serviceProfileScan(); assert(w._active_profile==0);
     elapsed_us++; w.serviceProfileScan(); assert(w._active_profile==1);
+    assert(w._nf_refresh_requested && w._floor_estimator.count()==1
+        && w._secondary_floor_estimator.count()==1);
   }
   {
     RadioLibWrapper w;w.enable();w.fail=true;

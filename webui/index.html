@@ -443,8 +443,9 @@ body.tab-cli{padding-bottom:0}
         <span class="tgl"><input type="checkbox" data-k="radio.rxgain"><u></u></span></div>
       <div class="sw" data-cap="2048"><span><b>FEM RX boost</b><i>External front-end-module LNA</i></span>
         <span class="tgl"><input type="checkbox" data-k="radio.fem.rxgain"><u></u></span></div>
-      <div class="sw" data-cap="8192"><span><b>Device power saving</b><i>Reduce device and GPS idle power</i></span>
-        <span class="tgl"><input type="checkbox" data-k="powersaving"><u></u></span></div>
+      <div class="f" data-cap="8192"><label for="device-power-saving">Device power saving</label>
+        <select id="device-power-saving" data-k="powersaving"><option value="off">Off</option><option value="on">On</option><option value="max">Max</option></select>
+        <div class="hint">Max chooses the clock and idle interval. Save On or Off to return to your settings.</div></div>
       <div class="f hide" id="cpu-frequency-setting"><label>Processor speed</label>
         <select data-k="cpu.freq" disabled><option value="auto">Auto (device policy)</option></select>
         <div class="hint" id="cpu-frequency-status"></div>
@@ -998,7 +999,7 @@ function cfgVal(k){ // map a `set` key to its current value string, from st.cfg
     case"cad":return r.cad?"on":"off";case"radio.rxgain":return r.rxgain?"on":"off";
     case"radio.fem.rxgain":return r.fem_rxgain?"on":"off";
     case"radio.rxps":return rxpsCfgValue(r);
-    case"powersaving":return r.powersaving?"on":"off";
+    case"powersaving":return r.powersaving_mode||(r.powersaving?"on":"off");
     case"cpu.freq":return c.cpu&&c.cpu.selected_mhz?String(c.cpu.selected_mhz):"auto";
     case"mcu.regulator":return ((c.regulators||{}).mcu||{}).requested||"auto";
     case"radio.regulator":return ((c.regulators||{}).radio||{}).requested||"auto";
@@ -1167,12 +1168,12 @@ function resetRegulatorFallback(domain){
 }
 function syncCpuFrequency(c){
   var cpu=c.cpu||{},select=$('[data-k="cpu.freq"]'),supported=cpu.supported_mhz;
-  var values=Array.isArray(supported)?[80,160,240].filter(function(mhz){return supported.indexOf(mhz)>=0}):[];
+  var values=Array.isArray(supported)?[5,8,10,20,40,80,160,240].filter(function(mhz){return supported.indexOf(mhz)>=0}):[];
   select.textContent="";
   var automatic=document.createElement("option");automatic.value="auto";automatic.textContent="Auto (device policy)";select.appendChild(automatic);
-  values.forEach(function(mhz){var option=document.createElement("option");option.value=String(mhz);option.textContent=mhz+" MHz";select.appendChild(option)});
+  values.forEach(function(mhz){var option=document.createElement("option");option.value=String(mhz);option.textContent=mhz+" MHz"+(mhz<80?" minimum":"");select.appendChild(option)});
   var available=values.length>0;
-  $("#cpu-frequency-setting").classList.toggle("hide",!available);select.disabled=!available;
+  $("#cpu-frequency-setting").classList.toggle("hide",!available);select.disabled=!available||!!(c.radio&&c.radio.powersaving_mode==="max");
   $("#cpu-frequency-status").textContent=available&&cpu.actual_mhz>0?"Running at "+cpu.actual_mhz+" MHz":"";
 }
 function loadConfig(loadCapture){
@@ -1225,6 +1226,15 @@ function syncDisplayTimeouts(){
 }
 function markDirty(k,v,el){
   if(v===st.orig[k]){delete st.dirty[k]}else{st.dirty[k]=v}
+  if(k==="powersaving"&&st.cfg&&st.cfg.cpu){
+    var cpu=$('[data-k="cpu.freq"]');
+    if(v==="max"&&"cpu.freq" in st.dirty){
+      delete st.dirty["cpu.freq"];
+      cpu.value=st.orig["cpu.freq"];
+      cpu.classList.remove("dirty");
+    }
+    cpu.disabled=v==="max"||st.orig.powersaving==="max"||cpu.options.length<=1;
+  }
   if(el)el.classList.toggle("dirty",k in st.dirty);
   if(k==="af")afHint();
   if(k==="display.mode"||k==="display.usb.mode")syncDisplayTimeouts();
@@ -2146,6 +2156,7 @@ var CLI_VERBS=[
   ["get powersaving","Show the power-saving mode"],
   ["get cpu.freq","Show selected, running and supported processor speeds"],
   ["set powersaving on","Enable power saving"],
+  ["set powersaving max","Use the low-power clock and idle interval for this role"],
   ["set powersaving off","Disable power saving"],
   ["get bluetooth.mac","Show the Bluetooth address mode"],
   ["set bluetooth.mac ","Set address {address|random|random-every-boot|random-after-connect|default}"],
@@ -2225,8 +2236,8 @@ var CLI_KEYS=[
   ["wifi.cli","Browser console",0,"on|off"],
   ["webui","WiFi settings website",0,"on|off"],
   ["usb.logging","USB logging",0,"on|off"],
-  ["powersaving","Device power saving",0,"on|off"],
-  ["cpu.freq","Processor speed (get cpu.freq shows supported values)",0,"auto|80|160|240"],
+  ["powersaving","Device power saving",0,"on|off|max"],
+  ["cpu.freq","Processor speed (get cpu.freq shows supported values)",0,"auto|5|8|10|20|40|80|160|240"],
   ["mcu.regulator","Processor regulator (supported boards; reboot required)",0,"auto|dcdc|ldo"],
   ["radio.regulator","LoRa regulator (supported boards; reboot required)",0,"auto|dcdc|ldo"],
   ["gps","GPS power",0,"on|off"],
@@ -2363,6 +2374,7 @@ var CLI_COMPANION_VERBS=[
   ["get powersaving","Show device power saving"],
   ["get cpu.freq","Show selected, running and supported processor speeds"],
   ["set powersaving on","Enable device power saving"],
+  ["set powersaving max","Use the low-power clock and idle interval for this role"],
   ["set powersaving off","Disable device power saving"],
   ["tempradio","Show the temporary radio window (Full Companion)"],
   ["tempradio ","Temporary radio {freq,bw,sf,cr,minutes} (Full Companion)"],
@@ -2392,8 +2404,8 @@ var CLI_COMPANION_KEYS=[
   ["radio.fem.rxgain","Front-end module RX gain",0,"on|off"],
   ["radio.fem.txgain","Front-end module TX gain",0,"on|off"],
   ["radio.rxps","Configured RX power saving",0,"on|off"],
-  ["powersaving","Device power saving",0,"on|off"],
-  ["cpu.freq","Processor speed (get cpu.freq shows supported values)",0,"auto|80|160|240"],
+  ["powersaving","Device power saving",0,"on|off|max"],
+  ["cpu.freq","Processor speed (get cpu.freq shows supported values)",0,"auto|5|8|10|20|40|80|160|240"],
   ["mcu.regulator","Processor regulator (supported boards; reboot required)",0,"auto|dcdc|ldo"],
   ["radio.regulator","LoRa regulator (supported boards; reboot required)",0,"auto|dcdc|ldo"],
   ["usb.logging","USB packet logging (logging-enabled builds)",0,"on|off"],
@@ -2509,7 +2521,7 @@ function cliHelp(){
     "get <key>                 read a setting\n"+
     "set <key> <value>         change a setting\n"+
     "set usb.logging on|off    USB logs\n"+
-    "set powersaving on|off    device power saving\n"+
+    "set powersaving on|off|max    device power saving\n"+
     (cliIsCompanion()?"memory                    free memory (Full Companion)\n":
       "advert / neighbors        mesh activity\nmemory / stats-core       health counters\n")+
     (st.hasMqtt?"set mqtt.enabled on|off   MQTT master switch\nget mqtt.status           per-slot broker connections\n":"")+

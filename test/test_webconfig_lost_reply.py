@@ -67,6 +67,7 @@ class LostReplyWebConfigTest(unittest.TestCase):
 #include <ArduinoJson.h>
 #define MESH_MANAGEMENT_PASSWORD_HOST_TEST 1
 #include <helpers/esp32/ManagementPassword.h>
+#include <helpers/esp32/CpuClockPolicy.h>
 #include "helpers/WebConfigKeys.h"
 #include "helpers/WebConfigBatch.h"
 struct String : std::string {

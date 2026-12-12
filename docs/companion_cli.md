@@ -23,7 +23,7 @@ the board and firmware profile; use `help` for the commands in your build.
 | Airtime limit | `get dutycycle`, `set dutycycle <percent>` |
 | Receive gain | `get radio.rxgain`, `set radio.rxgain <on/off>` |
 | Traces on radio2 only ([details](radio_profiles.md#companion-traces-on-radio2)) | `get radio2.trace`, `set radio2.trace <on/off>` |
-| Device power saving | `get powersaving`, `set powersaving <on/off>` |
+| Device power saving | `get powersaving`, `set powersaving <on/off/max>` |
 | GPS status, power and clock sync (GPS builds) | `gps`, `gps on`, `gps off`, `gps sync` |
 | Receive power saving | `get radio.rxps`, `get radio.rxps.config` |
 | FEM receive gain | `get radio.fem.rxgain`, `set radio.fem.rxgain <on/off>` |
@@ -73,7 +73,13 @@ omit the filter and its commands to preserve their 32 KiB filesystem.
 
 ## Power saving
 
-On ESP32 Bluetooth Companions, `set powersaving on` requests a 15-30 ms
+Use `set powersaving max` to select the [automatic power-saving settings](power_saving.md#automatic-settings-with-powersaving-max).
+It selects 80 MHz on compatible ESP32 boards. The idle poll is 32 ms for
+GPIO wake buttons, 12 ms for polled controls, or 128 ms for a Companion
+without local controls. Use `set powersaving on` to restore your previous
+poll and clock settings. The choice survives a reboot.
+
+On ESP32 Bluetooth Companions, both `on` and `max` request a 15-30 ms
 connection interval during app sync and 60-75 ms after two seconds of quiet.
 Three closely spaced incoming app frames return the link to fast timing.
 Mesh traffic sent to the phone does not count as app activity. With
@@ -108,12 +114,12 @@ The firmware selects the idle polling interval at startup. Saved
 | Local controls | Default idle poll |
 | --- | --- |
 | Polled keyboard, button, or other control | 12 ms |
-| Controls that can wake the CPU on a GPIO interrupt | 32 ms |
-| No local controls, including screenless Heltec V4 | 64 ms |
+| GPIO wake buttons, including the Heltec V4 with or without its screen | 32 ms |
+| No local controls | 64 ms |
 
 Companions with both polled and GPIO-wake controls use 12 ms.
 
-Companions keep polling for 15 seconds after the last button or rotary
+Companions keep polling for 20 seconds after the last button or rotary
 activity. A held button keeps the interval fresh until release. Screen
 timing still follows `display.timeout`.
 
@@ -121,8 +127,16 @@ Direct digital buttons can wake the CPU on supported nRF52 and RP2040
 Companions, and on ESP32 Companions when the firmware uses GPIO light
 sleep. ThinkNode M7 analog keys, the Wio E5 mini button, and I²C controls
 without a GPIO wake interrupt are polled. Detected presses still start the
-15-second window. The Heltec CT62, XIAO ESP32-S3, and T-Impulse Plus
+activity window. The Heltec CT62, XIAO ESP32-S3, and T-Impulse Plus
 profiles have no enabled user button.
+
+ESP32 display builds with native hardware USB and GPIO wake buttons use
+the configured wait with the screen off, one LoRa profile and a quiet
+BLE-only connection. **32 ms is the default.** For a longer wait, try
+`set powersaving.poll.ms 128`. Values from 1 to 4096 ms are saved across
+reboots. Use `get powersaving.poll.ms` to check and `set powersaving.poll.ms 32`
+to return to 32 ms. Long waits can miss short taps or delay app commands.
+[Heltec V4 button timings and power tests](power_saving.md#heltec-v42-with-android-over-ble)
 
 The T1000-E, WisMesh Tag, and T-Echo Card confirm a debounced press with a
 10 ms beep when the buzzer is idle.

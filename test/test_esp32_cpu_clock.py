@@ -83,7 +83,7 @@ int main() {
   assert(board.applyCpuFrequencyMHz(selected,false));assert(board.actual==160);
   assert(command("set cpu.freq \t160\t "));
   assert(selected==160&&durable==160&&board.actual==160);
-  for(uint16_t value : {0,80,160,240}) {
+  for(uint16_t value : {0,5,8,10,20,40,80,160,240}) {
     uint8_t footer[FooterSize];encodeFooter(footer,value);
     uint16_t decoded=999;assert(decodeFooter(footer,sizeof(footer),decoded)&&decoded==value);
     for(size_t n=0;n<FooterSize;++n) {
@@ -112,7 +112,7 @@ int main() {
     const auto legacy=store.fs.files["/new_prefs"];
     assert(legacy.size()==236+mesh::companion::traffic::FooterSize
         +(timezone==-7.5f?mesh::companion::timezone::FooterSize:0));
-    for(uint16_t value : {80,160,240}) {
+    for(uint16_t value : {5,8,10,20,40,80,160,240}) {
       prefs.cpu_freq_mhz=value;assert(store.savePrefs(prefs,47.125,-122.25));
       const auto image=store.fs.files["/new_prefs"];
       assert(image.size()==legacy.size()+FooterSize);
@@ -278,7 +278,7 @@ int main(){
  File legacy;assert(writeCommonPrefsImage(legacy,&prefs));
  File nonlegacy;non_mqtt(nonlegacy,&prefs);assert(nonlegacy.bytes==legacy.bytes);
  assert(readFooter(legacy)==0);
- for(uint16_t mhz : {80,160,240}){
+ for(uint16_t mhz : {5,8,10,20,40,80,160,240}){
    prefs.cpu_freq_mhz=mhz;File a,b;
    assert(writeCommonPrefsImage(a,&prefs));non_mqtt(b,&prefs);
    assert(a.bytes==b.bytes&&a.size()==legacy.size()+FooterSize);

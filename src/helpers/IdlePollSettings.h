@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <helpers/IdentityStore.h>
+#include <helpers/PowerSavingMode.h>
 
 namespace mesh { namespace power {
 
@@ -13,7 +14,14 @@ constexpr uint16_t noInputCompanionIdlePollMs = 64;
 constexpr uint16_t headlessCompanionBleIntervalMs = 1000;
 constexpr uint16_t maximumIdlePollMs = 4096;
 
-void beginIdlePollSettings(FILESYSTEM* fs, uint16_t default_ms);
+constexpr uint16_t maxInfrastructurePollMs = 512;
+constexpr uint16_t maxCompanionPollMs(uint16_t default_ms) {
+  return default_ms == noInputCompanionIdlePollMs ? 128 : default_ms;
+}
+
+// The mode belongs to the role's lifetime-stable node preferences.
+void beginIdlePollSettings(FILESYSTEM* fs, uint16_t default_ms,
+                           const uint8_t* mode, uint16_t max_mode_ms);
 uint16_t idlePollMillis();
 #if defined(ESP32_PLATFORM)
 bool eraseIdlePollSetting();

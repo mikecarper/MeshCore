@@ -404,12 +404,17 @@ static std::vector<int> order;
 static Store* selected=nullptr;static bool actual_history=false;
 struct Board {void loop() {++board_loops;order.push_back(3);}} board;
 struct Radio {} radio_driver;
+struct Mesh {
+  unsigned char powersaving_enabled = 1;
+  Mesh* getNodePrefs() { return this; }
+} the_mesh;
 namespace mesh {
 struct RadioProfileCLI {static void configureBootTuning(Store*,Radio&) {}};
 namespace leds {void beginSettings(Board&,Store*) {}}
 namespace power {
 constexpr unsigned infrastructureIdlePollMs = 64;
-void beginIdlePollSettings(Store*, unsigned) {}
+constexpr unsigned maxInfrastructurePollMs = 512;
+void beginIdlePollSettings(Store*, unsigned, const unsigned char*, unsigned) {}
 bool beginRegulatorSettings(Board&,Radio&,Store*) {++reg_begin;return true;}
 void serviceRegulatorSettings() {++reg_service;order.push_back(1);}
 }

@@ -1062,7 +1062,7 @@ void UITask::loop() {
 
       unsigned long refresh_interval = 1000;  // check normal status changes every second
 #if defined(HELTEC_T096)
-      // The T096's TFT can show each tenth while the short, 3.2-second noise
+      // The T096's TFT can show each tenth while the short noise
       // floor collection window is active. Keep every other screen at the
       // normal cadence, particularly displays with slow/expensive refreshes.
       if (radio_driver.getNoiseFloorCalibrationSecondsRemaining() > 0.0f) {
