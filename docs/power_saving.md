@@ -74,13 +74,14 @@ cover processor use only. The radio and display also draw power.
 
 | Use | Saved per day | Reduction |
 | --- | ---: | ---: |
+| Quiet repeater, 3 received and 1 reply/min (projected) | **21 mAh** | **23%** |
 | Repeater, 35 received and 8 replies/min | **16–23 mAh** | **11–15%** |
 | Repeater, 62 received and 13 replies/min | **12 mAh** | **6%** |
 | Bluetooth Companion, 35 received/min | **26 mAh** | **8%** |
 
-On a **3,000 mAh battery**, saving 16–23 mAh a day is about **0.5–0.8% of a
-full charge per day**. If `on` already uses the same clock and timing as
-`max`, expect no extra savings.
+On a **3,000 mAh battery**, the quiet repeater would save about **0.7% of a
+full charge per day**. We estimated that row from busier tests. If `on`
+already uses the same clock and timing as `max`, expect no extra savings.
 
 ## More settings and test results
 
@@ -381,21 +382,32 @@ adjusts automatically with `set powersaving on`.
 <summary>How we estimated mAh and percentages</summary>
 
 These estimates cover the ESP32-S3 chip on a Heltec V4.2 with one LoRa
-profile. Each row projects a short test to 24 hours at the same traffic
-rate, assuming a 3.7 V battery and 90% conversion efficiency. The radio,
-display, sensors and other board loads add to both estimates.
+profile. They assume a steady traffic rate for 24 hours, a 3.7 V battery
+and 90% conversion efficiency. The radio, display, sensors and other
+board loads add to both estimates.
 
 | Packets per minute | `on` per day | `max` per day | Share of a 3,000 mAh charge saved daily |
 | --- | ---: | ---: | ---: |
+| Quiet repeater, 3 received and 1 reply (projected) | 90 mAh | 69 mAh | 0.7% |
 | Repeater, 35 received and 8 replies | 144–151 mAh | 128 mAh | 0.5–0.8% |
 | Repeater, 62 received and 13 replies | 188 mAh | 176 mAh | 0.4% |
 | Bluetooth Companion, 35 received | 329 mAh | 304 mAh | 0.9% |
 
-The repeater ran at 80 MHz with 64 ms and 512 ms polls. The range uses
-both 64 ms trials. The Companion used a 32 ms poll for both trials,
-comparing the automatic 40–80 MHz clock with fixed 80 MHz. One idle
-Companion trial on automatic clock control drew more estimated power than
-the busy trial. Use a longer battery measurement before budgeting idle time.
+The repeater ran at 80 MHz with 64 ms and 512 ms polls. The range at
+35 received per minute uses both 64 ms trials.
+
+**Quiet repeater.** We counted each reception and reply once and assumed
+processor power changes linearly with that total. The tests covered 43 and
+75 packets per minute. Extending the line down to 4 gives about 12.47 mW
+with `on` (runs 9 and 18) and 9.57 mW with `max` (runs 22 and 35).
+We skipped run 16 because it included a noise-floor calibration. The quiet
+estimate is less certain because we didn’t test that rate directly.
+
+**Bluetooth Companion.** Both modes used a 32 ms poll. We compared the
+automatic 40–80 MHz clock with fixed 80 MHz. At 3 received per minute,
+interpolating between idle and 35 received (runs 23 and 24) gives about
+136 mAh/day with `max`. The 30-second idle trial with `on` drew more power
+than the busy trial, so we can’t reliably estimate quiet Bluetooth savings.
 
 To recalculate, multiply the difference in estimated mW by 24 and divide
 by battery volts and converter efficiency. Calculate the percentage from the unrounded power readings before rounding each column. See [repeater runs 9, 16, 18, 22 and 35](test-results/bellevue_g2_clock_trials.csv)
