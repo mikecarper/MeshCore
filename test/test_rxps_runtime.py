@@ -465,6 +465,8 @@ def production_source():
         "bool RadioLibWrapper::setRxPowerSaving(",
         "mesh::RadioParamApplyResult RadioLibWrapper::trySetRxPowerSaving(",
         "RxPowerSavingStatus RadioLibWrapper::getRxPowerSavingStatus()"))
+    retry = next(line for line in wrapper.splitlines() if line.startswith("#define NF_PROBE_RETRY_MS "))
+    methods = retry + "\n" + methods
     methods = methods.replace("uint8_t RadioLibWrapper::beginReconfigure() {",
         "uint8_t RadioLibWrapper::beginReconfigure() { ++begin_calls;")
     methods = methods.replace("void RadioLibWrapper::endReconfigure(bool resume_rx) {",

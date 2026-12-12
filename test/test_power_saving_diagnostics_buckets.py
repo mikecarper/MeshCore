@@ -23,6 +23,10 @@ struct LegacySnapshot {
   uint32_t calls = 0, returns = 0, short_returns = 0, board_vetoes = 0, errors = 0;
   uint32_t call_us = 0, max_call_us = 0, last_call_us = 0, call_begin_us = 0;
   int32_t detail = 0;
+#if defined(ESP32_PLATFORM)
+  // The three CPU idle counters are independent of the SDK entry buckets.
+  uint32_t cpu_idle_waits = 0, cpu_idle_wait_us = 0, cpu_idle_radio_wakes = 0;
+#endif
   bool enabled = false, observed = false, pending = false;
 };
 
@@ -42,7 +46,7 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   const char* test = argv[1];
 #if defined(ESP32_PLATFORM)
-  static_assert(sizeof(Snapshot) <= 256, "ESP32 diagnostics RAM budget");
+  static_assert(sizeof(Snapshot) <= 268, "ESP32 diagnostics RAM budget");
   static_assert(sizeof(Snapshot) - sizeof(LegacySnapshot) <= 40, "Bucket storage grew");
   if (!strcmp(test, "boundaries")) {
     setEnabled(true, 1000);

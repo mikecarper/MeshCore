@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "f40be6c43561be4c7bd7d2b229ac12d35224d3be7599385373591f20db715c82",
-      "output_sha": "712fedb7358fd44db7f0345c6644d74779635f1b5d727a737869be3c21ae1fa9",
+      "input_sha": "0fdbe76fbef7f399ada75c22db49ae172bd17d4eb608d494f3b50fce9ec470cc",
+      "output_sha": "f6a93118ee2f2fcacfeee23a731ba3a0bf84b1ba85f8c07f2ff37be436cae5ee",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -802,6 +802,7 @@
       "set bluetooth.mac <address|random|random-every-boot|random-after-connect|default>",
       "set bluetooth.stealth on|off",
       "set gps off|clock|ps|on",
+      "set powersaving on|off|max",
       "set radio.rxgain on|off",
       "set usb.debug <on|off>",
       "set usb.logging <on|off|stream> [reboot]",
@@ -818,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "8b92bb2c90c6c5238deb1624706e3b61140b6da5175819203881346a43953700",
+        "output_sha": "71ac239b1f4ad994b938cf29c4c56b0a4e3b08967f7d8b24457c6d042405f79a",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -1111,6 +1112,7 @@
     "set bluetooth.mac <address|random|random-every-boot|random-after-connect|default>",
     "set bluetooth.stealth on|off",
     "set gps off|clock|ps|on",
+    "set powersaving on|off|max",
     "set radio.rxgain on|off",
     "set usb.debug <on|off>",
     "set usb.logging <on|off|stream> [reboot]",
@@ -1422,8 +1424,8 @@
     "array_count": 413,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "92b9570f5f006ba031cad254b62e5cedbf6b5ab3180e474890fbd0eaa4852955",
-        "output_sha": "cb9a44a592a1ca60037f381a24fd8a10839bf277d441aea9d5d6ce65b8dde99f",
+        "input_sha": "6941e06d55700f1e05b274fd80092f1c80d9efa7dad35d764043da3b1cac930f",
+        "output_sha": "eca0f21b4c1cfe1621607827bb61f07c2e85aa87239d6c52fd8da2e3db6bd5bf",
         "call_count": 189,
         "function_counts": {
           "strcpy": 127,
@@ -1434,8 +1436,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "822a91742bbddd2048586f839aba3aaf172758add3f2f0ace0d92b4aab29b676",
-        "output_sha": "14ad3f973c8e72d6390a992b47371d461518f4e47a7d0c00710a8ae5dee9edba",
+        "input_sha": "4745515cf16834a5e2005c825bd6aa762fa0bbdc862a05a4644519c7eb5ba318",
+        "output_sha": "3b6077c3dc2856ce0f6886277af01d120da1af91c7c782e91814669ef61a4e3b",
         "call_count": 155,
         "function_counts": {
           "strcpy": 72,

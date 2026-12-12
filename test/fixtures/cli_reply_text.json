@@ -771,8 +771,8 @@
     },
     {
       "file": "examples/companion_radio/MyMesh.cpp",
-      "verbose": "use set powersaving on|off",
-      "concise": "set powersaving on|off"
+      "verbose": "use set powersaving on|off|max",
+      "concise": "set powersaving on|off|max"
     },
     {
       "file": "examples/companion_radio/MyMesh.cpp",
@@ -1981,15 +1981,15 @@
     }
   ],
   "noncompact_tokens_sha256": {
-    "src/helpers/CommonCLI.cpp": "5d4cc0048438cf6654f0c366757326fb429e66bac6e14f3ba3ff02f97f680aa0",
-    "examples/simple_repeater/MyMesh.cpp": "6f3179b8b82ec4876e890b821a1b21dd30a3703b8e8fc8af0b8e65048ced7294",
+    "src/helpers/CommonCLI.cpp": "c08516baad9c495741e37ef6581caeb74e111a9a975156dee37c1a4e896dc1ff",
+    "examples/simple_repeater/MyMesh.cpp": "78b600e3c782ca0fcba9ca01c32900ce0ca6cfb31d9b4d31a0a47ba3785961de",
     "src/helpers/RadioProfileCLI.cpp": "ff816306c178b1c692a1b7c33d60a0ba4fdbd4529c670be94dd6382cd1317bf2",
     "src/helpers/WirelessControl.h": "9535fdfc72c0b7ab6c6fdfb5a0780195436d2d195030598206bf0ac2a4c5f19c",
-    "src/helpers/PowerSavingDiagnostics.h": "18b78f5780046ea8c772c4ce6c337741ae0c027039d9399c94c5f4205d114000",
+    "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
     "src/helpers/LedSettings.cpp": "df0681234ca1337148ad59caa935857bc692f98bf18603ca6d099c0382028400",
     "src/helpers/StorageLayout.cpp": "5dd1c8bcbe2902e1f22d14f9ab425465bdc38926fae23989987d850b484cbb18",
-    "examples/companion_radio/MyMesh.cpp": "932b2f38d8a990b6e8f055e2328c89611329b95c0617b7d2ea603db2b3dfab6f",
+    "examples/companion_radio/MyMesh.cpp": "7337c302b54d8f525ff4e541ee65121c8d1b6e5268ea815d13eb5c0a1a755a89",
     "src/helpers/CommonRadioPrefs.cpp": "31bf24fd88f1657eee7d1ee013f414dd175e781383165baf9cd71e3e329b8cbc",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",

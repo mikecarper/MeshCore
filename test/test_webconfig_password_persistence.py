@@ -8,6 +8,7 @@ import unittest
 
 import test_common_prefs_uncertain_reply as prefs
 import test_webconfig_password_sessions as sessions
+from test_power_saving_max import NVS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -112,6 +113,7 @@ int main() {
         with tempfile.TemporaryDirectory(prefix='webconfig-password-persistence-') as directory:
             work = Path(directory)
             (work / 'helpers').mkdir()
+            (work / 'nvs.h').write_text(NVS)
             (work / 'Arduino.h').write_text('#pragma once\n#define PROGMEM\n')
             (work / 'helpers/IdentityStore.h').write_text(mock)
             (work / 'ContactFileTransaction.h').write_text(transaction.replace(

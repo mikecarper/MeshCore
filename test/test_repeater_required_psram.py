@@ -61,7 +61,10 @@ static void beginUsbLoggingPort() {}
 static Console& usbConsolePort() { return serial; }
 static void hilStartupTrace(const char*) {}
 }
-struct Board { void begin() { ++board_starts; } } board;
+struct Board {
+  void begin() { ++board_starts; }
+  void observeUartConsoleInput() {}
+} board;
 '''
 SCENARIOS = r'''
 int main(int argc, char** argv) {

@@ -4969,11 +4969,7 @@ apply_companion_radio_full_profile() {
         if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
           # These C3 targets retain 216 normal and 128 active-OTA frames.
           # The terminal grows its initial scrollback when heap permits.
-          local rtc_fast_frames=34
-          if [[ "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
-            rtc_fast_frames=36
-          fi
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=${rtc_fast_frames} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
           record_build_reduction \
             "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
         elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then

@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        '226666aa565b9a2dd60de78c92ecdf616e365f9217cc460fcc0260bd1d77d7ed',
-        '92b9570f5f006ba031cad254b62e5cedbf6b5ab3180e474890fbd0eaa4852955'),
+        '0b44d11c563fe0e2ab5f2b4403570044abbc73c04c946fdcb2ed322b4e64951a',
+        '6941e06d55700f1e05b274fd80092f1c80d9efa7dad35d764043da3b1cac930f'),
     'src/helpers/CommonCLI.cpp': (
-        '8568edc31ba50e3bd6d6d6e14dc2766efa5ee92cb17532fb1269bac3543f1557',
-        '822a91742bbddd2048586f839aba3aaf172758add3f2f0ace0d92b4aab29b676'),
+        '0c13da35691c8823d5ccb6c9996508ff6f8c2540a7d7fad2a4ccd70b950dddd6',
+        '4745515cf16834a5e2005c825bd6aa762fa0bbdc862a05a4644519c7eb5ba318'),
     'src/helpers/ota/OtaCli.cpp': (
         '0321bcfe68da1a06fe7324e55ada69dbeb20bebeeb936a8dbc1fa1e772c3ba51',
         '0095f4e41fe475af2f7cfdc87cdc6cdb3fa15a13c3b4e9170f1736767a0e95e6'),
@@ -39,7 +39,7 @@ CASES = {
         '// Believe it or not',
         (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 21),
          ('OK - ', 'MESH_SHARED_OK', 'copyOkDash', 13),
-         ('Error: ', 'MESH_SHARED_ERROR_COLON', 'copyErrorColon', 3),
+         ('Error: ', 'MESH_SHARED_ERROR_COLON', 'copyErrorColon', 4),
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 6),
          ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 10))),
     'src/helpers/ota/OtaCli.cpp': (

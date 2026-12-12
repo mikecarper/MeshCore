@@ -31,6 +31,7 @@ class TestFS : public MemoryFS {
 #define ATOMIC_FILE_WRITER_IMPLEMENTATION
 #include <helpers/AtomicFileWriter.h>
 #include <helpers/PrefsSaveRouting.h>
+#include <helpers/PowerSavingMode.h>
 #include <helpers/CommonPrefsRecovery.h>
 #include <helpers/HilStartupTrace.h>
 #include <helpers/MQTTPrefsAtomicStore.h>
@@ -96,6 +97,11 @@ struct Callbacks {
   void updateAdvertTimer() {}
 };
 struct CommonCLI {
+#if defined(ESP_PLATFORM)
+  // This fixture exercises the filesystem before the fast NVS store is ready.
+  bool _fast_common_prefs_ready = false, _fast_common_prefs_replay_ok = true;
+  bool saveFastCommonPrefs() { assert(false); return false; }
+#endif
 #if defined(ESP32_PLATFORM)
   struct CpuBoard {
     bool supportsCpuFrequencyMHz(uint16_t mhz) const {
