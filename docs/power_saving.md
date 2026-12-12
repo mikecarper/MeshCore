@@ -13,8 +13,19 @@ set powersaving max
 get powersaving
 ```
 
-If the reply says `max`, you’re set. You can leave the clock and sleep
+If the reply says `max`, you’re set. You can leave the CPU speed and sleep
 timing alone. On older firmware that rejects `max`, use `set powersaving on`.
+
+**Optional GPS clock sync.** If you only need GPS for time, use clock mode.
+GPS wakes every 12 hours to sync the clock and skips position updates.
+At a fixed site, save the position first.
+
+```text
+set gps clock
+get gps
+```
+
+Use `set gps off` if you don’t need GPS, or `set gps ps` for periodic position updates.
 
 **Disconnect USB data when you’re done.** A connected computer can keep the
 node awake even after you close the terminal.
@@ -24,7 +35,6 @@ node awake even after you close the terminal.
 ## Repeaters
 
 - **Keep forwarding on.** Check that `get repeat` says `on`. Test a remote login before leaving the site.
-- **At a fixed site**, save the position first. Use `set gps off` if you don’t need GPS for time or tracking.
 - **Turn off what you don’t use.** Try `set display.mode off`, `set leds off` or `set usb.logging off`. Keep your remote connection enabled.
 
 <a id="preserve-phone-access-and-battery-life"></a>

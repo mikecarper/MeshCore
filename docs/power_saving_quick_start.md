@@ -13,9 +13,20 @@ set powersaving max
 get powersaving
 ```
 
-If the reply says `max`, the node will manage its clock and sleep timing.
+If the reply says `max`, the node will manage its CPU speed and sleep timing.
 You can leave the MHz settings alone. Use `set powersaving on` to go back
 or if your firmware doesn’t support Max.
+
+**Optional GPS clock sync.** If you only need GPS for time, use clock mode.
+GPS wakes every 12 hours to sync the clock and skips position updates.
+At a fixed site, save the position first.
+
+```text
+set gps clock
+get gps
+```
+
+Use `set gps off` if you don’t need GPS, or `set gps ps` for periodic position updates.
 
 **Unplug USB data after setup.** A connected computer can keep the node awake.
 
@@ -24,8 +35,8 @@ or if your firmware doesn’t support Max.
 
 ## Repeater
 
-Keep forwarding and remote access on. At a fixed site, save the position
-before switching GPS off. Test a remote login and a weak route on battery.
+Keep forwarding and remote access on. Test a remote login and a weak route
+on battery.
 
 <a id="set-up-the-companion"></a>
 <a id="check-the-screen-button-and-phone"></a>
