@@ -2,19 +2,88 @@
 <p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/power_saving/">View this page on MeshCore Docs</a>.</p>
 <!-- meshcore-hosted-doc-link:end -->
 
-# Power saving for Repeaters and Companions
+<a id="power-saving-for-repeaters-and-companions"></a>
 
-[Power-saving quick start for both roles](power_saving_quick_start.md)
+# Get the best battery life
 
-[Repeater settings](#repeaters) · [Companion settings](#companions) ·
-[ESP32-S3 power estimates](#esp32-s3-power-estimates-by-cpu-speed)
+**Start with Max.** Run these commands in the node’s CLI.
 
-## Automatic settings with powersaving max
+```text
+set powersaving max
+get powersaving
+```
 
-Use `set powersaving max` to let the firmware choose an idle poll and, on
-supported ESP32 boards, a CPU clock. It keeps your saved settings. Run
-`set powersaving on` to use those settings again or `set powersaving off`
-to disable ordinary device power saving. Each choice survives a reboot.
+If the reply says `max`, you’re set. You can leave the clock and sleep
+timing alone. On older firmware that rejects `max`, use `set powersaving on`.
+
+**Disconnect USB data when you’re done.** A connected computer can keep the
+node awake even after you close the terminal.
+
+<a id="maximum-power-savings"></a>
+
+## Repeaters
+
+- **Keep forwarding on.** Check that `get repeat` says `on`. Test a remote login before leaving the site.
+- **At a fixed site**, save the position first. Use `set gps off` if you don’t need GPS for time or tracking.
+- **Turn off what you don’t use.** Try `set display.mode off`, `set leds off` or `set usb.logging off`. Keep your remote connection enabled.
+
+<a id="preserve-phone-access-and-battery-life"></a>
+<a id="maximum-power-savings-for-a-phone-companion"></a>
+
+## Companions
+
+- **Keep Bluetooth on** if you use a phone. Use `set wifi off` if Bluetooth is your only connection.
+- **Set a 15-second screen timeout.** These settings still show the pairing PIN and let you wake the screen with the button.
+
+```text
+set display.mode button-pairing
+set display.timeout 15
+```
+
+## Extra savings with one LoRa profile
+
+Max leaves the receiver settings alone. For more savings, try the following
+while you’re near the node. Skip this if you use Radio2 scanning.
+
+```text
+set radio.rxps 8
+get radio.rxps.status
+```
+
+Look for `effective=armed`. Test your weakest link. If packets go missing,
+try `set radio.rxps 6` or restore continuous listening with `set radio.rxps off`.
+
+**To leave Max**, run `set powersaving on`. This restores your saved clock
+and timing. Changes you made separately to the receiver, screen or services
+stay in effect.
+
+## Estimated battery savings per day
+
+These Heltec V4.2 estimates compare `max` with `on`. The percentages
+cover processor use only. The radio and display also draw power.
+
+| Use | Saved per day | Reduction |
+| --- | ---: | ---: |
+| Repeater, 35 received and 8 replies/min | **16–23 mAh** | **11–15%** |
+| Repeater, 62 received and 13 replies/min | **12 mAh** | **6%** |
+| Bluetooth Companion, 35 received/min | **26 mAh** | **8%** |
+
+On a **3,000 mAh battery**, saving 16–23 mAh a day is about **0.5–0.8% of a
+full charge per day**. If `on` already uses the same clock and timing as
+`max`, expect no extra savings.
+
+## More settings and test results
+
+<a id="automatic-settings-with-powersaving-max"></a>
+
+<details markdown="1">
+<summary>What Max changes and how to set up older firmware</summary>
+
+`set powersaving max` works on Repeaters, Companions, Room Servers and
+Sensors. The choice survives a reboot. Use `set powersaving on` for manual
+tuning or `set powersaving off` to disable device power saving.
+
+The idle poll is the longest the processor waits between routine checks.
 
 | Role or controls | Default poll with `on` | Poll with `max` |
 | --- | ---: | ---: |
@@ -28,7 +97,7 @@ scheduled work and connection timing can shorten any wait. USB activity,
 logging or a second radio profile can keep the CPU awake. Long waits can
 delay work that depends on polling. The mode leaves Bluetooth, Wi-Fi,
 GPS, logging, forwarding and the radio receive schedule configured as before.
-The manual examples below also turn off optional services.
+Choose any extra changes individually.
 
 On ESP32, `max` requests a fixed 80 MHz when supported. Boards that
 require their usual clock policy, including the SenseCAP Indicator, stay
@@ -41,62 +110,69 @@ Check `get powersaving` and `get powersaving.poll.ms`. On ESP32, also check
 editing the poll or the clock. If you already use the same settings with
 `on`, expect the same consumption with `max`.
 
-### Estimated battery savings per day
+**Older firmware** may only offer `on` and `off`. On a Heltec V4 repeater,
+you can get the tested settings with `set powersaving on`, `set cpu.freq 80`
+and `set powersaving.poll.ms 512`. For a V4 Companion, use 32 ms instead.
+Skip any setting your build doesn’t support. Earlier V4 builds may limit
+Bluetooth waits to 10 ms even when a longer poll is saved.
 
-These estimates cover the ESP32-S3 chip on a Heltec V4.2 with one LoRa
-profile. Each row projects a short test to 24 hours at the same traffic
-rate, assuming a 3.7 V battery and 90% conversion efficiency. The radio,
-display, sensors and other board loads add to both columns.
+The manual limit is 4,096 ms. On an idle RAK3401 with continuous receive
+and forwarding off, increasing the poll from 64 to 4,096 ms reduced
+estimated CPU use from 1.40% to 1.14%. Longer waits can slow responses.
+[RAK3401 test results](test-results/rak3401_cpu_usage_usb_disabled_2026-12-04.md)
+· [Idle poll and diagnostics](cli_commands.md#diagnose-what-prevents-power-saving)
 
-| Traffic per minute | `on` (mAh/day) | `max` (mAh/day) | Saved (mAh/day) |
-| --- | ---: | ---: | ---: |
-| Repeater, 35 received and 8 replies | 144–151 | 128 | 16–23 |
-| Repeater, 62 received and 13 replies | 188 | 176 | 12 |
-| Android BLE Companion, 35 received | 329 | 304 | 26 |
+</details>
 
-The repeater ran at 80 MHz with 64 ms and 512 ms polls. The range uses
-both 64 ms trials. The Companion used a 32 ms poll for both trials,
-comparing the automatic 40–80 MHz clock with fixed 80 MHz. One idle
-Companion trial on automatic clock control drew more estimated power than
-the busy trial. Use a longer battery measurement before budgeting idle time.
+<details markdown="1">
+<summary>Which services can I turn off?</summary>
 
-To recalculate, multiply the difference in estimated mW by 24 and divide
-by battery volts and converter efficiency. Values above are rounded
-independently. See [repeater runs 9, 16, 18, 22 and 35](test-results/bellevue_g2_clock_trials.csv)
-and [Companion runs 23, 24, 27 and 28](test-results/heltec_v4_android_ble_power.csv).
+Use only the commands for features you can do without. Make changes
+over a connection that will stay available.
 
-## Repeaters
+| If you don’t use… | Command |
+| --- | --- |
+| A second LoRa profile | `set radio2 off` |
+| Wi-Fi | `set wifi off` |
+| ESP-NOW | `set espnow off` |
+| MQTT, UDP or RS232 | `set mqtt.enabled off`, `set udp.enabled off` or `set rs232.enabled off` |
+| Any 2.4 GHz service | `set 2.4ghz off` disables Wi-Fi, Bluetooth and ESP-NOW together. Send this over USB or LoRa. |
+| Companion forwarding | `set repeat off` or `set mt.rebroadcast off` on supported builds |
+| Sound or vibration | `set buzzer off` or `set vibration off` |
 
-### Maximum power savings
+Keep the settings you need for remote access, tracking, alerts or bridges.
+[Role and bridge settings](role_feature_switches.md) · [Display settings](cli_commands.md#set-display-modes-and-timeouts)
+· [Wireless services](cli_commands.md#turn-wifi-esp-now-or-all-24-ghz-services-on-or-off)
 
-Use this block for a battery-powered, fixed-site repeater using one LoRa
-profile and a saved position. Paste it in the USB CLI. Remove lines for
-services the site needs or settings its firmware does not support. Keep the
-advert schedule if other stations rely on periodic discovery.
+<a id="reduce-other-loads"></a>
 
-```text
-set powersaving on
-set radio2 off
-set radio.rxps 8
-set powersaving.poll.ms 4096
-set flood.battery 25
-set flood.rule type=req hashbytes=1 hops=3+ drop
-set flood.rule type=response hashbytes=1 hops=3+ drop
-set flood.retry.count 1
-set flood.retry.advert off
-set flood.advert.interval 0
-set gps off
-set display.mode off
-set leds off
-set usb.logging off
-set mqtt.enabled off
-set udp.enabled off
-set rs232.enabled off
-set 2.4ghz off
-```
+**Reduce other loads**
 
-In the Wi-Fi CLI's **Command block**, leave out `set 2.4ghz off` and send it
-separately over USB or LoRa if wireless services are unused.
+| Change | What to check |
+| --- | --- |
+| Restore wireless access | `set 2.4ghz on` restores the previous selection. |
+| Keep required bridges lean | For RS232 builds using the bridge master, use `set bridge.enabled off`. Try `set wifi.powersave min` when Wi-Fi must stay up. Test the bridge under load before using `max`. [Bridge switches](role_feature_switches.md) · [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
+| Reduce GPS use | Use `set gps clock` if you need periodic clock sync or `set gps ps` for duty-cycled positioning. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
+| Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
+| Review board power settings | Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
+| Save power at critical battery levels | The emergency battery schedule takes LoRa offline during its sleep window. [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
+
+- If you need the external LNA on a supported Heltec repeater, check
+  `get radio.fem.rxps` and enable gating with `set radio.fem.rxps on`. Gating
+  can bypass the LNA during light sleep when MCU power saving and RXPS
+  are both active.
+  Verify the gating counter and weak-signal reception.
+  [FEM LNA gating](cli_commands.md#view-or-change-lora-fem-lna-gating-during-rx-power-saving)
+- On supported ESP32 builds, test RX Quiet separately with RXPS off.
+  The transceiver remains in continuous RX while the MCU can sleep through
+  quiet windows when its sleep guards allow it. Verify packet delivery and
+  `sleep_holds` before relying on it.
+  [RX Quiet controls](cli_commands.md#esp32-receive-quiet-window-experimental)
+
+</details>
+
+<details markdown="1">
+<summary>How to check reception and adjust receiver sleep</summary>
 
 Level 8 gives the radio the most sleep within its normal receive timing
 limits. Levels 9 and 10 can save more power by sleeping longer, which can
@@ -110,17 +186,16 @@ shortest preambles in use. If reception suffers, try level 6 or 3, or use
 Only use `set radio2 off` if the second profile is unused.
 [RXPS levels and status](cli_commands.md#view-or-change-rx-duty-cycle-power-saving)
 
-4096 ms is the maximum idle polling interval. Radio interrupts and scheduled
-work can wake the CPU sooner, while polling-only services may respond more
-slowly. If you see lag, restore `set powersaving.poll.ms 64`. On the RAK3401
-idle bench, moving from 64 to 4096 ms reduced estimated CPU usage from 1.40%
-to 1.14% with continuous RX and forwarding off.
-[RAK3401 bench results](test-results/rak3401_cpu_usage_usb_disabled_2026-12-04.md)
-· [Idle poll and diagnostics](cli_commands.md#diagnose-what-prevents-power-saving)
+</details>
 
-### Pause flood forwarding at low battery
+<details markdown="1">
+<summary>Repeater schedules, battery cutoffs and traffic limits</summary>
 
-The block enables the flood cutoff at 25%. Use `get battery.forward` to
+<a id="pause-flood-forwarding-at-low-battery"></a>
+
+**Pause flood forwarding at low battery**
+
+Use `set flood.battery 25` to pause flood forwarding when the battery drops below 25%. Use `get battery.forward` to
 confirm the reported voltage and percentage match your battery setup. Check
 `get battery.empty` and `get battery.full` for the percentage endpoints.
 The repeater pauses flood forwarding below 25% and resumes at 27%.
@@ -138,22 +213,33 @@ admin commands.
 
 <a id="packet-filters-and-transmit-airtime"></a>
 
-### Save power by forwarding less traffic
+<a id="save-power-by-forwarding-less-traffic"></a>
+
+**Save power by forwarding less traffic**
 
 Filtering floods that the repeater would otherwise forward saves TX airtime.
 This helps on busy sites even with continuous RX.
 
-#### Three-hop limit for one-byte paths
+<a id="three-hop-limit-for-one-byte-paths"></a>
 
-On repeaters with the generalized rule engine, the block caps one-byte
-request and response floods at three hops. Two- and three-byte paths keep
+**Three-hop limit for one-byte paths**
+
+These optional rules limit one-byte request and response floods to three hops.
+Test remote access before relying on them. Two- and three-byte paths keep
 their existing rules.
+
+```text
+set flood.rule type=req hashbytes=1 hops=3+ drop
+set flood.rule type=response hashbytes=1 hops=3+ drop
+```
 
 Check the saved rows with `get flood.rule` and test remote login from your
 usual access path. Undo a row with `del flood.rule.<slot>`.
 [Remote administration lockout warning](flood_filtering.md#remote-administration-lockout-warning)
 
-#### High-traffic mesh rules
+<a id="high-traffic-mesh-rules"></a>
+
+**High-traffic mesh rules**
 
 This broader example applies across path widths. Requests and group data stop
 at three received hops, while responses, anonymous requests, and path packets
@@ -178,11 +264,12 @@ rows. Find their slots with `get flood.rule`.
   or the `filter` command on builds with that separate packet filter engine.
   [Flood filter tool](filter_tool.md) · [Packet filter engine](packet_filter.md)
 
-#### Cut optional transmissions
+<a id="cut-optional-transmissions"></a>
+
+**Cut optional transmissions**
 
 `set flood.retry.count 1` sets the base retry count to one. The firmware
-adjusts actual retries by hop count and packet type. The block also turns
-off advert retries. Recheck weak routes after changing the retry count.
+adjusts actual retries by hop count and packet type. Use `set flood.retry.advert off` to turn off advert retries. Recheck weak routes after changing the retry count.
 [Flood retry behavior](cli_commands.md#view-or-change-flood-retry-count)
 
 Use `set flood.advert.interval 168` for one scheduled flood advert per week
@@ -193,66 +280,16 @@ if discovery and monitoring can run less often.
 [Advert scheduling](cli_commands.md#view-or-change-the-flood-advert-interval)
 · [Text beacons](tx_beacons.md) · [Telemetry TX](cli_commands.md#read-repeater-telemetry-history)
 
-### Reduce other loads
+</details>
 
-| Change | What to check |
-| --- | --- |
-| Disable unused 2.4 GHz services | Use `set wifi off` or `set espnow off` for services you can spare. `set 2.4ghz off` pauses Wi-Fi, Bluetooth, and ESP-NOW together. Make changes over a connection that remains available. `set 2.4ghz on` restores the previous selection. [Wireless controls](cli_commands.md#turn-wifi-esp-now-or-all-24-ghz-services-on-or-off) |
-| Keep required bridges lean | Turn off each unused service with `set mqtt.enabled off`, `set udp.enabled off`, or `set rs232.enabled off` on supported builds. For RS232 builds using the bridge master, use `set bridge.enabled off`. Try `set wifi.powersave min` when Wi-Fi must stay up. Test the bridge under load before using `max`. [Bridge switches](role_feature_switches.md) · [Wi-Fi power behavior](WiFi.md#wifi-power-behavior) |
-| Reduce GPS use | Use `set gps clock` if you need periodic clock sync or `set gps ps` for duty-cycled positioning. A shared peripheral rail can keep the receiver powered. [GPS and shared power](cli_commands.md#view-or-change-gps-state) |
-| Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
-| Review board power settings | Leave `cpu.freq` on `auto` on supported ESP32 boards as a starting point. Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
-| Save power at critical battery levels | The emergency battery schedule takes LoRa offline during its sleep window. [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
+<details markdown="1">
+<summary>Companion buttons, Bluetooth timing and notifications</summary>
 
-- If you need the external LNA on a supported Heltec repeater, check
-  `get radio.fem.rxps` and enable gating with `set radio.fem.rxps on`. Gating
-  can bypass the LNA during light sleep when MCU power saving and RXPS
-  are both active.
-  Verify the gating counter and weak-signal reception.
-  [FEM LNA gating](cli_commands.md#view-or-change-lora-fem-lna-gating-during-rx-power-saving)
-- On supported ESP32 builds, test RX Quiet separately with RXPS off.
-  The transceiver remains in continuous RX while the MCU can sleep through
-  quiet windows when its sleep guards allow it. Verify packet delivery and
-  `sleep_holds` before relying on it.
-  [RX Quiet controls](cli_commands.md#esp32-receive-quiet-window-experimental)
+<a id="cpu-idle-and-bluetooth-timing"></a>
 
-## Companions
+**CPU idle and Bluetooth timing**
 
-<a id="preserve-phone-access-and-battery-life"></a>
-
-### Maximum power savings for a phone Companion
-
-Use these settings for a battery-powered Companion connected to a phone by
-Bluetooth and listening on one LoRa profile. Run the commands your build
-supports in the Companion's local CLI. Leave out commands for features you use,
-such as a second LoRa profile, GPS tracking, or on-device alerts.
-
-```text
-set powersaving on
-set radio2 off
-set radio.rxps 8
-set repeat off
-set mt.rebroadcast off
-set wifi off
-set espnow off
-set gps off
-set display.mode off
-set leds off
-set buzzer off
-set vibration off
-set usb.logging off
-```
-
-Keep Bluetooth on. If you need to see the pairing PIN, use
-`set display.mode button-pairing` with `set display.timeout 15`.
-Check `get radio.rxps.status` for `effective=armed` and test on your weakest
-LoRa link. If you miss packets, try `set radio.rxps 6`, then `set radio.rxps off`
-if needed. [Display modes](cli_commands.md#set-display-modes-and-timeouts)
-· [LoRa receive power saving](cli_commands.md#view-or-change-rx-duty-cycle-power-saving)
-
-#### CPU idle and Bluetooth timing
-
-Check `get powersaving.poll.ms`. The firmware picks the idle interval from the
+Switch to `set powersaving on` before manual changes. Check `get powersaving.poll.ms`. The firmware picks the idle interval from the
 controls the build uses. If an older saved setting overrides it, use the
 matching command below.
 
@@ -275,7 +312,9 @@ actual interval reported by `get bluetooth.interval`. ESP32 Bluetooth timing
 adjusts automatically with `set powersaving on`.
 [Bluetooth timing by build](companion_cli.md#1-second-bluetooth-interval)
 
-#### Keep the features you use
+<a id="keep-the-features-you-use"></a>
+
+**Keep the features you use**
 
 | Change | What to check |
 | --- | --- |
@@ -284,7 +323,9 @@ adjusts automatically with `set powersaving on`.
 | GPS | Use `set gps clock` for periodic time sync or `set gps ps` for duty-cycled positioning on supported boards. Check your position update cadence if you use tracking. [GPS modes](cli_commands.md#view-or-change-gps-state) |
 | LoRa range | Lower `set tx <dBm>` in steps and test delivery on the longest link you use. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) |
 
-### Packet filters and optional transmissions
+<a id="packet-filters-and-optional-transmissions"></a>
+
+**Packet filters and optional transmissions**
 
 - Keep `set channel.dedup on` on supported builds. It suppresses duplicate
   channel text in the Companion's inbox. Use notification rules to limit
@@ -299,10 +340,65 @@ adjusts automatically with `set powersaving on`.
   [Companion TX routing](radio_profiles.md#companion-tx-routing-by-contact-or-channel)
   · [Flood retry count](cli_commands.md#view-or-change-flood-retry-count)
 
-### Heltec V4.2 with Android over BLE
+</details>
 
-For the current firmware, start with `set powersaving on` and
-`set cpu.freq 80` on a screenless V4. Disconnect USB data after setup.
+<a id="verify-the-savings"></a>
+
+<details markdown="1">
+<summary>How to check battery use and sleep</summary>
+
+1. Measure average current from the battery input under the same signal,
+   traffic and app or bridge load. Record a quiet window and an active
+   window. For a LoRa-only clock test, disconnect USB data and use LoRa admin
+   to check `get cpu.freq`. Closing the terminal can leave the host connected.
+   Some ESP32 repeaters wait five minutes after boot before permitting light sleep.
+2. Change one setting at a time. Send numbered packets with retries
+   accounted for. Check weak signals, mixed preambles and bursts. For a
+   repeater, count forwarded packets and test remote login as well as RX.
+3. Use `stats-radio` for accumulated TX airtime, `stats-packets` for packet
+   counts, and `get radio.rxps.status` for effective receive mode where
+   available. If the MCU rarely idles, collect `powersaving.diag` over a
+   window long enough to include scheduled work.
+   [How to measure and interpret sleep](power_saving_diagnostics.md#suggested-test)
+4. Compare battery-input energy over equal time windows with similar packet
+   counts. If the supply voltage is steady, multiply volts by average mA and
+   hours to get mWh. Check that the node still forwards packets and answers
+   admin requests before keeping the lower setting.
+
+</details>
+
+<details markdown="1">
+<summary>How we estimated mAh and percentages</summary>
+
+These estimates cover the ESP32-S3 chip on a Heltec V4.2 with one LoRa
+profile. Each row projects a short test to 24 hours at the same traffic
+rate, assuming a 3.7 V battery and 90% conversion efficiency. The radio,
+display, sensors and other board loads add to both estimates.
+
+| Packets per minute | `on` per day | `max` per day | Share of a 3,000 mAh charge saved daily |
+| --- | ---: | ---: | ---: |
+| Repeater, 35 received and 8 replies | 144–151 mAh | 128 mAh | 0.5–0.8% |
+| Repeater, 62 received and 13 replies | 188 mAh | 176 mAh | 0.4% |
+| Bluetooth Companion, 35 received | 329 mAh | 304 mAh | 0.9% |
+
+The repeater ran at 80 MHz with 64 ms and 512 ms polls. The range uses
+both 64 ms trials. The Companion used a 32 ms poll for both trials,
+comparing the automatic 40–80 MHz clock with fixed 80 MHz. One idle
+Companion trial on automatic clock control drew more estimated power than
+the busy trial. Use a longer battery measurement before budgeting idle time.
+
+To recalculate, multiply the difference in estimated mW by 24 and divide
+by battery volts and converter efficiency. Calculate the percentage from the unrounded power readings before rounding each column. See [repeater runs 9, 16, 18, 22 and 35](test-results/bellevue_g2_clock_trials.csv)
+and [Companion runs 23, 24, 27 and 28](test-results/heltec_v4_android_ble_power.csv).
+
+</details>
+
+<a id="heltec-v42-with-android-over-ble"></a>
+
+<details markdown="1">
+<summary>Heltec V4.2 tests with an Android phone</summary>
+
+The tested 80 MHz and 32 ms combination matches Max on the Heltec V4.2. Switch to `set powersaving on` before trying a different poll interval.
 
 The 80 MHz run at the 32 ms default used about **21% less estimated
 chip power under traffic** than the old 10 ms wait. At 128 ms the estimate
@@ -376,9 +472,14 @@ enter physical sleep. The estimates omit extra power for BLE radio events,
 LoRa, flash, display, regulators and transitions. A meter at the battery
 would be needed to establish whole-board consumption.
 
-## ESP32-S3 power estimates by CPU speed
+</details>
 
-Start with `get cpu.freq`. Use the **actual** MHz in the reply to look up
+<a id="esp32-s3-power-estimates-by-cpu-speed"></a>
+
+<details markdown="1">
+<summary>ESP32-S3 repeater tests with Bellevue traffic</summary>
+
+For manual tuning, select `set powersaving on` first. Check `get cpu.freq`. Use the **actual** MHz in the reply to look up
 power use. With `set cpu.freq 5`, a single-profile LoRa repeater can run at
 5 MHz on battery, step up to 10 MHz with a native USB data host, and reach
 80 MHz when Wi-Fi starts. Stop Wi-Fi while USB stays connected and it returns
@@ -392,7 +493,9 @@ longer. See [Bellevue G2 traffic](#bellevue-g2-traffic),
 [the same work at every speed](#energy-for-the-same-work-at-each-speed) or
 [use your own timing](#estimate-energy-from-your-own-timing).
 
-### Bellevue G2 traffic
+<a id="bellevue-g2-traffic"></a>
+
+**Bellevue G2 traffic**
 
 The Bellevue Station G2 averaged **35 packets received and 8 sent per
 minute** on USA Cascadia (910.525 MHz, 62.5 kHz, SF7, CR 4/5). Its busiest
@@ -413,7 +516,9 @@ intervals under 285 seconds and counter resets. These reports show packet
 rates. They do not show individual arrival times or how many packets the
 receiver missed.
 
-#### Matching the G2 packet rates at Mercerwood
+<a id="matching-the-g2-packet-rates-at-mercerwood"></a>
+
+**Matching the G2 packet rates at Mercerwood**
 
 **For this load, start with fixed 80 MHz, power saving on and a 512 ms
 idle polling cap.** The Heltec V4.2 received every scheduled packet and
@@ -423,8 +528,8 @@ At peak, 2,048 ms saved about 0.011 mWh per run. That difference is small
 and the longer cap can delay non-radio tasks.
 
 ```text
-set cpu.freq 80
 set powersaving on
+set cpu.freq 80
 set powersaving.poll.ms 512
 ```
 
@@ -438,7 +543,9 @@ of the work while awake. Light sleep pauses the CPU between jobs. The LoRa
 receiver kept listening throughout CPU sleep in this test. Radio duty
 cycling (`radio.rxps`) is a separate setting.
 
-#### Longer idle waits
+<a id="longer-idle-waits"></a>
+
+**Longer idle waits**
 
 `set powersaving.poll.ms` caps how long the CPU can wait between polls.
 LoRa interrupts and scheduled work can wake it earlier. With 35 packets
@@ -485,7 +592,9 @@ The two 80 MHz runs at 2,048 ms both completed the peak load. The run
 with calibration used 0.440 mWh. At 160 MHz and 2,048 ms the additional
 run with calibration received 61/62 and delivered 11/13 replies.
 
-#### Fixed clocks with a 64 ms idle polling cap
+<a id="fixed-clocks-with-a-64-ms-idle-polling-cap"></a>
+
+**Fixed clocks with a 64 ms idle polling cap**
 
 At **35 incoming packets and 8 requested replies per minute**, 20 MHz was
 the lowest fixed clock to complete the test. **160 MHz had the lowest
@@ -509,7 +618,9 @@ were available the table uses the one without calibration. The wider
 counters showed one more RX at both 5 and 10 MHz and one more TX at
 5 MHz. At 8 MHz the V4 sent eight replies and the peer heard seven.
 
-#### Boosts with a 64 ms idle polling cap
+<a id="boosts-with-a-64-ms-idle-polling-cap"></a>
+
+**Boosts with a 64 ms idle polling cap**
 
 **Experimental boosts** let both low idle clocks handle the full load.
 The best boost from each idle speed was 40 MHz in this model. The small
@@ -532,7 +643,9 @@ At 3.3 V the model puts 10 MHz awake at 46 mW and light sleep at 0.8 mW.
 The counters include polling and waits as well as packet processing.
 They do not isolate the cost of switching the clock itself.
 
-#### Peak traffic with a 64 ms idle polling cap
+<a id="peak-traffic-with-a-64-ms-idle-polling-cap"></a>
+
+**Peak traffic with a 64 ms idle polling cap**
 
 At **62 incoming packets and 13 requested replies**, fixed 80 MHz used
 the least estimated energy among the runs with full delivery. The V4 sent
@@ -594,7 +707,14 @@ cover the chip at 3.3 V. No power meter was attached.
 
 </details>
 
-### Power while awake
+</details>
+
+<details markdown="1">
+<summary>How clock speed affects energy use</summary>
+
+<a id="power-while-awake"></a>
+
+**Power while awake**
 
 These are chip estimates at 3.3 V. This first comparison holds **awake
 time** constant and uses 80 MHz as the reference. The last column assumes
@@ -618,7 +738,9 @@ means extra energy used.
 mixed speeds, add the savings from each interval. At 10 MHz for two awake
 hours and 80 MHz for the rest, the example saves about 95 mWh per day.
 
-### How the estimates work
+<a id="how-the-estimates-work"></a>
+
+**How the estimates work**
 
 The [ESP32-S3 Series Datasheet, section 5.6.2](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf#page=67)
 gives typical chip current at 40–240 MHz. The table uses the first current
@@ -636,7 +758,9 @@ For equal awake time, `mWh saved = 3.3 × (28.4 − awake mA) × awake hours`.
 The percentages apply only to the awake chip. Battery use also depends on
 the LoRa receiver, TX airtime, display, GPS, regulator losses and sleep time.
 
-### Energy for the same work at each speed
+<a id="energy-for-the-same-work-at-each-speed"></a>
+
+**Energy for the same work at each speed**
 
 Suppose the CPU needs **one second at 80 MHz** to process a batch of
 packets once a minute. If the batch takes the same number of CPU cycles
@@ -668,9 +792,16 @@ For the same one-minute interval, 10 MHz uses less chip energy than
 as long. The ratio is `(28.4 − 0.24) / (13.95 − 0.24)`. In the example
 above the work takes eight times as long, so 80 MHz wins.
 
+</details>
+
 <a id="choosing-between-5-and-8-mhz"></a>
 
-### Mercerwood repeater timings
+<details markdown="1">
+<summary>Mercerwood repeater tests at low clock speeds</summary>
+
+<a id="mercerwood-repeater-timings"></a>
+
+**Mercerwood repeater timings**
 
 The Heltec V4.2 received **4 packets per run with forwarding on** and
 **20 packets per run with forwarding off**. The peer heard all four
@@ -681,7 +812,9 @@ share of that window outside light-sleep calls. It includes polling,
 calibration and waiting. For example, at 80 MHz the CPU was awake for about
 52 of 120 seconds. The logs do not isolate time spent processing each packet.
 
-#### Forwarding on
+<a id="forwarding-on"></a>
+
+**Forwarding on**
 
 The V4 answered two discovery requests and forwarded two flood advertisements.
 
@@ -694,7 +827,9 @@ Average chip power was an estimated 17% lower at 8 MHz. Flood round trips
 took 6.4–7.2 seconds at 8 MHz and 10.4–10.8 seconds at 5 MHz. Those times
 include airtime and scheduling at both ends.
 
-#### Forwarding off
+<a id="forwarding-off"></a>
+
+**Forwarding off**
 
 The V4 received 16 advertisements and four discovery requests. It answered
 the four requests and forwarded no advertisements.
@@ -732,7 +867,12 @@ These short tests used one LoRa profile, power saving on, RXPS off and
 a shortened USB disconnect delay. Repeat the comparison with your traffic
 and firmware before choosing a speed for another board.
 
-### Estimate energy from your own timing
+</details>
+
+<a id="estimate-energy-from-your-own-timing"></a>
+
+<details markdown="1">
+<summary>Calculate energy use with your own readings</summary>
 
 Use a window long enough to capture routine work. Record the actual clock
 and the time spent awake, including any waits that keep the CPU running.
@@ -759,22 +899,4 @@ the battery, use that measurement directly to avoid counting loads twice.
 <div id="esp32-energy"></div>
 <script src="../_javascript/esp32_energy.js"></script>
 
-## Verify the savings
-
-1. Measure average current from the battery input under the same signal,
-   traffic and app or bridge load. Record a quiet window and an active
-   window. For a LoRa-only clock test, disconnect USB data and use LoRa admin
-   to check `get cpu.freq`. Closing the terminal can leave the host connected.
-   Some ESP32 repeaters wait five minutes after boot before permitting light sleep.
-2. Change one setting at a time. Send numbered packets with retries
-   accounted for. Check weak signals, mixed preambles and bursts. For a
-   repeater, count forwarded packets and test remote login as well as RX.
-3. Use `stats-radio` for accumulated TX airtime, `stats-packets` for packet
-   counts, and `get radio.rxps.status` for effective receive mode where
-   available. If the MCU rarely idles, collect `powersaving.diag` over a
-   window long enough to include scheduled work.
-   [How to measure and interpret sleep](power_saving_diagnostics.md#suggested-test)
-4. Compare battery-input energy over equal time windows with similar packet
-   counts. If the supply voltage is steady, multiply volts by average mA and
-   hours to get mWh. Check that the node still forwards packets and answers
-   admin requests before keeping the lower setting.
+</details>
