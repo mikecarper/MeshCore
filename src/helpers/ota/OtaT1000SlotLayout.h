@@ -73,11 +73,10 @@ TrackerSlotState inspect(Flash& flash, bool scan, Layout* layout = nullptr) {
   return owned ? TrackerSlotState::Owned : scan ? TrackerSlotState::Ready : TrackerSlotState::Unchecked;
 }
 
-template<class Flash, class Measure>
-TrackerSlotState claim(Flash& flash, Layout& layout, Measure measureSpan) {
-  const auto state = inspect(flash, true, &layout);
-  if (state != TrackerSlotState::Ready) return state;
-  const uint32_t span = measureSpan();
+// Caller must have verified the entire fixed chip erased, either in the
+// synchronous slot command or across the Reader's bounded USB idle passes.
+template<class Flash>
+TrackerSlotState sealBlank(Flash& flash, Layout& layout, uint32_t span) {
   if (!validSpan(span) || !flash.identified()) return TrackerSlotState::Unavailable;
   // Program into verified erased storage. Never erase to create/repair a label.
   uint8_t label[24];
@@ -89,6 +88,13 @@ TrackerSlotState claim(Flash& flash, Layout& layout, Measure measureSpan) {
   if (checked == TrackerSlotState::Occupied || checked == TrackerSlotState::Unavailable) return checked;
   return checked == TrackerSlotState::Owned && layout.packed && layout.span == span
       ? TrackerSlotState::Owned : TrackerSlotState::Unavailable;
+}
+
+template<class Flash, class Measure>
+TrackerSlotState claim(Flash& flash, Layout& layout, Measure measureSpan) {
+  const auto state = inspect(flash, true, &layout);
+  if (state != TrackerSlotState::Ready) return state;
+  return sealBlank(flash, layout, measureSpan());
 }
 
 } } }

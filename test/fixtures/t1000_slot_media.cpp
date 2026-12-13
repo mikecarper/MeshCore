@@ -12,6 +12,20 @@
 #include <cassert>
 #include <algorithm>
 #include <vector>
+#if COMPANION_FEATURE_BOOKS
+#include "OtaT1000BookLayout.h"
+#include <lfs.h>
+#include <cstdio>
+extern "C" void* pvPortMalloc(size_t n) { return std::malloc(n); }
+extern "C" void vPortFree(void* p) { std::free(p); }
+struct Adafruit_LittleFS {
+  lfs_config* cfg;
+  lfs_t lfs{};
+  explicit Adafruit_LittleFS(lfs_config* c) : cfg(c) {}
+  bool format() { return lfs_format(&lfs, cfg) == 0; }
+  bool begin() { return lfs_mount(&lfs, cfg) == 0; }
+};
+#endif
 
 namespace mesh { namespace ota {
 static std::vector<uint8_t> bytes(t1000_slots::capacity, 0xff);
@@ -35,7 +49,17 @@ struct Flash {
     occupied = opened = true;
     return true;
   }
-  ~Flash() { if (opened) occupied = false; }
+  bool isOpen() const { return opened; }
+  void close() { if (opened) occupied = opened = false; }
+  ~Flash() { close(); }
+#if COMPANION_FEATURE_BOOKS
+  bool eraseBook(const book_nor::Region& region, uint32_t block) {
+    uint32_t addr;
+    assert(region.address(block, 0, 4096, addr));
+    std::fill_n(bytes.begin() + addr, 4096, 0xff);
+    return true;
+  }
+#endif
   bool identified() const { return present; }
   bool read(uint32_t p, uint8_t* data, uint32_t n) const {
     assert(n && n <= bytes.size() && p <= bytes.size() - n);
@@ -65,11 +89,94 @@ struct Flash {
 const uint8_t* runningImage() { return image.data(); }
 // Includes production storage selection, saving, validation, and reporting.
 #include "t1000_store.inc"
+#if COMPANION_FEATURE_BOOKS
+namespace mesh { namespace ota { namespace nor { using mesh::ota::Flash; } } }
+#include "book_volume.inc"
+#endif
+
+#if COMPANION_FEATURE_BOOKS
+static void testBookStorage() {
+  using namespace mesh::ota;
+  namespace books = book_nor;
+  uint32_t potential = 0;
+  assert(!books::storage(true, false, potential) && books::checking());
+  books::sleep();
+  unsigned passes = 0;
+  while (books::checking()) {
+    books::poll();
+    assert(!Flash::occupied && ++passes < 2000);
+  }
+  assert(!books::storage(true, false, potential));
+#if MESH_READER_NOR_2M
+  assert(potential > 1800 * 1024 && potential < 2 * 1024 * 1024);
+#else
+  assert(potential > 4 * 1024 * 1024);
+#endif
+  assert(!labelsWritten && std::all_of(bytes.begin(), bytes.end(), [](uint8_t b) { return b == 255; }));
+  auto* volume = books::storage(true, true, potential);
+  assert(volume && labelsWritten == (books::capacity == t1000_slots::capacity ? 1u : 0u));
+  assert(volume->cfg->block_count * 4096 == potential + 81920);
+  printf("Reader volume: %lu bytes, %u preflight passes\n",
+         (unsigned long)volume->cfg->block_count * 4096, passes);
+  auto* lfs = &volume->lfs;
+  assert(lfs_mkdir(lfs, "/MCBOOKS") == 0);
+  lfs_file_t file{};
+  assert(!lfs_file_open(lfs, &file, "/MCBOOKS/ADD.TMP", LFS_O_CREAT | LFS_O_RDWR));
+  // Exercise the USB chunk size, cross the old 100 KiB limit, and save
+  // firmware on the same NOR with a book upload in progress.
+  for (unsigned i = 0; i < 16384; ++i) {
+    uint8_t block[76];
+    memset(block, i, sizeof(block));
+    assert(lfs_file_write(lfs, &file, block, sizeof(block)) == sizeof(block));
+    books::sleep();
+#if !MESH_READER_NOR_2M
+    if (i == 4000) {
+      OtaBootSlot saved{};
+      assert(t1000_boot_slot_store().saveBootSlot(image.data(), image.size(), catalog, saved));
+      catalog[0] = saved;
+    }
+#endif
+  }
+  assert(!lfs_file_close(lfs, &file));
+  assert(!lfs_rename(lfs, "/MCBOOKS/ADD.TMP", "/MCBOOKS/B00.MRB"));
+  assert(!lfs_unmount(lfs));
+  books::sleep();
+#if MESH_READER_NOR_2M
+  assert(std::all_of(bytes.begin() + books::capacity, bytes.end(), [](uint8_t b) { return b == 255; }));
+  bytes[0] = 0x55;
+  books::checked = books::mounted = false;
+  assert(!books::storage(true, true, potential) && bytes[0] == 0x55 && !books::checking());
+  books::sleep();
+  bytes[0] = 0xff;
+#else
+  assert(t1000_boot_slot_store().verifyBootSlot(catalog[0]));
+#endif
+  books::checked = books::mounted = false;
+  assert(books::storage(false, false, potential) == volume);
+  assert(!lfs_file_open(lfs, &file, "/MCBOOKS/B00.MRB", LFS_O_RDONLY));
+  for (unsigned i = 0; i < 16384; ++i) {
+    uint8_t block[76];
+    assert(lfs_file_read(lfs, &file, block, sizeof(block)) == sizeof(block));
+    for (auto b : block) assert(b == uint8_t(i));
+  }
+  assert(!lfs_file_close(lfs, &file) && !lfs_unmount(lfs));
+  books::sleep();
+}
+#endif
 
 int main(int argc, char** argv) {
   using namespace mesh::ota;
   const uint32_t vectors[] = {0x20010000, mota_nrf52_app_base()+9};
   memcpy(image.data(), vectors, sizeof vectors);
+#if COMPANION_FEATURE_BOOKS
+  if (argc == 2) {
+    std::ifstream firmware(argv[1], std::ios::binary);
+    assert(firmware.is_open());
+    image.assign(std::istreambuf_iterator<char>(firmware), {});
+  }
+  testBookStorage();
+  return 0;
+#endif
   if (argc == 3) {
     std::ifstream firmware(argv[1], std::ios::binary);
     assert(firmware.is_open());

@@ -130,7 +130,11 @@ struct OtaContext {
 #if defined(NRF52_PLATFORM) && defined(OTA_SD_STORE)
   // An archive is not an installation backend. Source-only boards retain a
   // separate SD owner for the shared FAT volume without granting SD apply.
+#if defined(COMPANION_RADIO_FULL)
+  OtaStoreSdNrf52& sd_archive_store = companionCard();
+#else
   OtaStoreSdNrf52 sd_archive_store;
+#endif
   OtaCacheSdNrf52 sd_cache;
 #endif
 #elif defined(NRF52_PLATFORM) && defined(OTA_TOWER_AUTO_STORE)

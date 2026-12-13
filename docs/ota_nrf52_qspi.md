@@ -44,6 +44,15 @@ With the tracker Full Companion build, open **Dual boot** and choose **Check sto
 - **T1000-E.** Setup verifies the 8 MiB flash chip and reads it in full before claiming an erased device. Existing data, including a SoftRF disk, or a failed read blocks setup. The new layout sizes each slot from the compressed running image with 12.5% growth allowance, rounded up to a 4 KiB erase boundary within the supported limits. A third extent protects both saved builds during replacement. A build too large for the reserved space is refused. Existing raw slot layouts remain readable.
 - **MeshTracker X1.** Setup checks free space in the radio’s mounted LittleFS volume and creates files there. Contacts, channels and other existing files stay in place. Saving a compressed image returns unused blocks to the filesystem. Replacing a saved image requires enough temporary space to keep its previous copy until the replacement verifies.
 
+On T1000-E Full Companion, the [Reader](companion_radio_full.md#where-reader-stores-your-books)
+can initialize this layout on its first upload to a blank chip. The first
+8 KiB remain reserved for the firmware header. A separate 4 KiB Reader label
+precedes the book filesystem, which ends before the first of the three
+firmware areas. This gives Reader just under 5 MiB with the original fixed
+slots and more with smaller compressed slots, before filesystem overhead.
+Opening the library alone leaves the chip unchanged. A failed mount or
+unknown data never triggers an automatic reformat.
+
 The radio uses fast DEFLATE for saved builds on compatible bootloaders and keeps incompressible blocks raw. Each build must still fit in internal flash at its original size to run.
 
 ## Supported repeater families

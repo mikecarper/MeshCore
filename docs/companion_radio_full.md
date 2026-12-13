@@ -89,12 +89,42 @@ card is inserted. Check the archive with `ota cache [on|off]`; use
 
 RAK13800 Ethernet is not included in current RAK4631 Companion builds. Use
 USB or BLE for Companion. This keeps Reader and the optional RAK15002 archive
-in the existing application slot. Reader starts empty and stores books added
-over USB in the secondary user filesystem, separate from the RAK15002 archive.
+in the existing application slot. Reader can share the card with the archive.
 RAK4631 Repeater and Room Server Ethernet profiles remain available.
 
 Full Companion uses the standard BME680 readings. Bosch BSEC air-quality
 processing is available on RAK4631 infrastructure profiles.
+
+### Where Reader stores your books
+
+Connect over USB and add a book in Reader. **External storage is automatic.**
+Reader shows the available upload space. The USB command `rdb info` returns
+`RDB INFO 1 <available bytes> <occupied slot mask>`. The library supports
+32 books, up to 8 MiB per packed book if space permits.
+
+* **SenseCAP T1000-E** uses its 8 MiB flash. On first use, leave USB connected
+  while the radio checks the chip. If you see “Checking external flash,”
+  retry after the check finishes. The first upload initializes only verified
+  blank space. The two firmware slots and their replacement area stay reserved.
+  The [slot layout](ota_nrf52_qspi.md#sensecap-t1000-e-and-meshtracker-x1)
+  determines how many bytes are available.
+* **MeshTracker X1 and other boards with a mounted QSPI user filesystem**
+  already store books there. Leave space for contacts, messages and saved firmware.
+* **SenseCAP Solar P1 and ThinkNode M6** can use the onboard 2 MiB NOR
+  when it is blank or already set up for Reader. Leave USB connected for
+  the first check. Repeater and Room Server use the same chip for firmware
+  updates, so keep a copy of your books before switching roles.
+* **microSD** is preferred for new books on RAK4631 with RAK15002, MeshTower V2,
+  Cardputer-Adv, ThinkNode M9, Wio Tracker L2, Heltec V4 R8 with the TFT
+  expansion, T3-S3, T-Beam 1W, T-Beam S3 Supreme SX1262, T-Deck and T-LoRa
+  Pager. Insert a compatible formatted card before boot. Books use
+  `/MCBOOKS/B00.MRB` through `B31.MRB`. Power off before changing cards.
+  Formatting or erasing the card also removes the books.
+
+Existing books stay in place. If the same slot exists in both places, the
+original local copy appears first. Missing media or unrecognized T1000-E data
+leaves the original book storage in use. A full mounted card returns a space
+error. Reader never formats an SD card.
 
 ### Screenless nRF52 spoken button confirmations
 

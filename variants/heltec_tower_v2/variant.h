@@ -2,6 +2,12 @@
 
 #include "WVariant.h"
 
+// Full Companion accesses the socket directly for books. Leave its
+// source-only firmware update profile unchanged.
+#if defined(COMPANION_RADIO_FULL) && !defined(HELTEC_TOWER_V2_SDCARD)
+#define HELTEC_TOWER_V2_SDCARD 1
+#endif
+
 #define USE_LFXO
 #define VARIANT_MCK (64000000ul)
 

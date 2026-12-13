@@ -1,4 +1,4 @@
-#include "OtaT1000SlotLayout.h"
+#include "OtaT1000BookLayout.h"
 #include <cassert>
 #include <algorithm>
 #include <vector>
@@ -7,7 +7,7 @@ using namespace mesh::ota;
 struct Flash {
   std::vector<uint8_t> data = std::vector<uint8_t>(t1000_slots::capacity, 0xff);
   uint32_t failAt = UINT32_MAX, last = 0, writes = 0, limit = UINT32_MAX;
-  bool id = true, disconnectAtEnd = false;
+  bool allowBook = false, id = true, disconnectAtEnd = false;
   bool identified() { return id && !(disconnectAtEnd && last == data.size()); }
   bool read(uint32_t offset, uint8_t* buf, uint32_t n) {
     if (offset == failAt) return false;
@@ -17,14 +17,77 @@ struct Flash {
     return true;
   }
   bool program(uint32_t off, const uint8_t* buf, uint32_t n) {
-    assert(off == 0 && n == 24 && last == data.size());
+    assert(n == 24 && (off == 0 || off == book_nor::label));
+    assert(last == data.size() || (allowBook && last <= t1000_slots::headerGuard + 24));
     writes++;
-    memcpy(data.data(), buf, std::min(limit, n));
+    memcpy(data.data() + off, buf, std::min(limit, n));
     return limit >= n;
   }
 };
 
+static void checkBooks() {
+  using namespace book_nor;
+  using t1000_slots::capacity;
+  using namespace t1000_slots;
+  Flash flash;
+  flash.allowBook = true;
+  BlankScan scan;
+  Region region;
+  region.end = capacity - 3 * 655360;
+  uint32_t addr = 0;
+  const uint32_t blocks = (region.end - base) / sector;
+  assert(region.address(0, 0, sector, addr) && addr == base);
+  assert(region.address(blocks - 1, sector - 1, 1, addr) && addr == region.end - 1);
+  assert(!region.address(blocks, 0, 1, addr) && !region.address(UINT32_MAX, 0, 1, addr));
+  assert(!region.address(0, sector - 1, 2, addr) && !region.address(0, 0, UINT32_MAX, addr));
+  assert(!Region{}.address(0, 0, 1, addr));
+  auto run = [&](bool owned) {
+    scan.start(region, owned);
+    while (scan.pending()) {
+      auto cursor = scan.cursor;
+      scan.step(flash);
+      assert(scan.cursor - cursor <= 8192);
+    }
+  };
+  unsigned formats = 0;
+  auto format = [&]() { ++formats; flash.data[base] = 1; return true; };
+  flash.data.back() = 0;
+  run(false);
+  assert(!create(flash, scan, region, format) && !formats && !flash.writes);
+  flash.data.back() = 0xff;
+  flash.failAt = first;
+  run(false);
+  assert(!scan.complete() && !create(flash, scan, region, format) && !formats && !flash.writes);
+  flash.failAt = UINT32_MAX;
+  run(false);
+  assert(scan.complete() && !flash.writes);
+  assert(create(flash, scan, region, format) && formats == 1 && flash.writes == 2);
+  assert(inspect(flash, region) == State::Formatted);
+  Layout readBack;
+  assert(inspect(flash, false, &readBack) == TrackerSlotState::Owned && readBack.start() == region.end);
+  assert(!create(flash, scan, region, format) && formats == 1);
+  for (unsigned i = 0; i < 3; ++i) flash.data[region.end + i * readBack.span] = uint8_t(i);
+  std::fill(flash.data.begin() + label, flash.data.begin() + region.end, 0xff);
+  flash.data[region.end - 1] = 0;
+  run(true);
+  assert(!create(flash, scan, region, format) && formats == 1);
+  flash.data[region.end - 1] = 0xff;
+  run(true);
+  flash.limit = 8; // power interrupted before the book label was complete
+  assert(!create(flash, scan, region, format) && formats == 2);
+  assert(inspect(flash, region) == State::Unavailable);
+  run(true);
+  assert(!create(flash, scan, region, format) && formats == 2);
+  for (unsigned i = 0; i < 3; ++i) assert(flash.data[region.end + i * readBack.span] == i);
+  // OTA claimed the chip between scan and first upload.
+  flash = Flash();
+  run(false);
+  memcpy(flash.data.data(), owner, 16);
+  assert(!create(flash, scan, region, format) && formats == 2 && flash.writes == 0);
+}
+
 int main() {
+  checkBooks();
   using namespace t1000_slots;
   Flash flash;
   Layout layout;

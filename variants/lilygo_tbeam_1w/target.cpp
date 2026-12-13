@@ -19,6 +19,9 @@ TBeam1WBoard board;
 #endif
 
 static SPIClass spi;
+#if defined(COMPANION_RADIO_FULL)
+SPIClass& readerCardBus() { return spi; }
+#endif
 static bool target_peripherals_initialized = false;
 static bool target_radio_available = false;
 

@@ -65,6 +65,10 @@ public:
   // Mount-only probe for the MeshTower selector. Never opens/removes staging
   // files or changes their live session state.
   bool probeMedia() { return mount() && capacity() != 0u; }
+#if defined(COMPANION_RADIO_FULL) && defined(OTA_SEEDER_ONLY)
+  OtaSdFs* readerVolume() { return mount() ? _sd : nullptr; }
+  bool readerOnline() const { return _mounted && busAccessAllowed(); }
+#endif
   // Caller first detaches the archive and proves no queued/pinned SD source
   // remains. Never unmount an installable or partially received container.
   bool releaseBus();
@@ -107,6 +111,14 @@ private:
   char _error[80] = {0};
 };
 
+#if defined(COMPANION_RADIO_FULL) && defined(OTA_SEEDER_ONLY)
+// Reader may run while the OTA context has returned its workspace to the
+// offline queue. Both clients must use the same volume and SPI owner.
+inline OtaStoreSdNrf52& companionCard() {
+  static OtaStoreSdNrf52 card;
+  return card;
+}
+#endif
 } // namespace ota
 } // namespace mesh
 

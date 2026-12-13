@@ -4,6 +4,7 @@
 #if COMPANION_FEATURE_BOOKS
 #include <helpers/IdentityStore.h>
 #include "BookPack.h"
+#include "ExternalBooks.h"
 
 class DataStore;
 
@@ -18,6 +19,17 @@ class Library {
   FILESYSTEM* _catalog_fs = nullptr;
   uint32_t _occupied = 0, _readable = 0, _unread = 0;
   uint32_t _catalog_version = 0, _catalog_retry_at = 0;
+#if MESH_EXTERNAL_BOOKS
+  media::Handle _writer;
+  uint32_t _external = 0, _local = 0;
+  bool _mounted = false;
+  bool externalSlot(unsigned slot) const {
+    return slot < kSlots && (_external & (uint32_t(1) << slot));
+  }
+  bool selectMedia(bool probe, bool create, uint32_t& potential);
+#else
+  static bool externalSlot(unsigned) { return false; }
+#endif
 
   void closeUpload();
   void expireUpload();
@@ -25,6 +37,7 @@ class Library {
   bool removeSlot(FILESYSTEM* fs, unsigned slot);
 
 public:
+  bool uploadActive() const { return _upload_fs != nullptr; }
   void abort();
   void invalidateCatalog();
   uint32_t bookSlots(DataStore& store) const;

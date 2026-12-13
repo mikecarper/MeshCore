@@ -9,132 +9,11 @@
 #include "OtaStore.h"
 #include <stdlib.h>
 #include <Arduino.h>
-#include <helpers/nrf52/QspiFlashWake.h>
-#include <hal/nrf_gpio.h>
-#include <hal/nrf_qspi.h>
+#include "CompanionNorFlash.h"
 
 namespace mesh { namespace ota {
 namespace {
-
-constexpr uint32_t powerPin = 45; // T1000-E P1.13, active high
-const nrf_qspi_pins_t pins = {19, 20, 21, 22, 23, 32};
-
-// This peripheral is separate from the LR1110 SPI bus and both serial ports.
-// Leave the chip in standard single-line SPI mode, including during probing.
-class Flash {
-  bool active = false;
-  bool idle = false;
-  alignas(4) uint8_t page[256];
-
-  bool waitEvent(uint32_t timeout) {
-    const uint32_t start = millis();
-    while (!nrf_qspi_event_check(NRF_QSPI, NRF_QSPI_EVENT_READY)) {
-      if (millis() - start >= timeout) return false;
-      if (millis() != start) delay(1);
-    }
-    nrf_qspi_event_clear(NRF_QSPI, NRF_QSPI_EVENT_READY);
-    return true;
-  }
-  bool instruction(uint8_t cmd, nrf_qspi_cinstr_len_t length, uint8_t* out) {
-    nrf_qspi_cinstr_conf_t conf{};
-    conf.opcode = cmd; conf.length = length;
-    conf.io2_level = conf.io3_level = true;
-    nrf_qspi_event_clear(NRF_QSPI, NRF_QSPI_EVENT_READY);
-    nrf_qspi_cinstr_transfer_start(NRF_QSPI, &conf);
-    if (!waitEvent(100)) return false;
-    nrf_qspi_cinstrdata_get(NRF_QSPI, length, out);
-    return true;
-  }
-  bool waitIdle(uint32_t timeout) {
-    const uint32_t start = millis();
-    uint8_t status;
-    do {
-      if (!instruction(0x05, NRF_QSPI_CINSTR_LEN_2B, &status)) return false;
-      if (!(status & 1)) { idle = true; return true; }
-      delay(1);
-    } while (millis() - start < timeout);
-    return false;
-  }
-  bool run(nrf_qspi_task_t task, uint32_t timeout) {
-    nrf_qspi_event_clear(NRF_QSPI, NRF_QSPI_EVENT_READY);
-    nrf_qspi_task_trigger(NRF_QSPI, task);
-    return waitEvent(timeout);
-  }
-public:
-  bool open() {
-    if (NRF_QSPI->ENABLE) return false;
-    nrf_gpio_pin_set(powerPin);
-    nrf_gpio_cfg_output(powerPin);
-    delay(3);
-    mesh::nrf52::wakeQspiFlashBeforeActivate(pins);
-    const uint32_t pads[] = {pins.sck_pin, pins.csn_pin, pins.io0_pin, pins.io1_pin, pins.io2_pin, pins.io3_pin};
-    for (uint32_t pin : pads) {
-      nrf_gpio_cfg(pin, NRF_GPIO_PIN_DIR_INPUT, NRF_GPIO_PIN_INPUT_DISCONNECT,
-                   NRF_GPIO_PIN_NOPULL, NRF_GPIO_PIN_H0H1, NRF_GPIO_PIN_NOSENSE);
-    }
-    nrf_qspi_pins_set(NRF_QSPI, &pins);
-    nrf_qspi_prot_conf_t prot{};
-    prot.readoc = NRF_QSPI_READOC_FASTREAD; prot.writeoc = NRF_QSPI_WRITEOC_PP;
-    prot.addrmode = NRF_QSPI_ADDRMODE_24BIT;
-    nrf_qspi_ifconfig0_set(NRF_QSPI, &prot);
-    nrf_qspi_phy_conf_t phy{};
-    phy.sck_delay = 5; phy.spi_mode = NRF_QSPI_MODE_0; phy.sck_freq = NRF_QSPI_FREQ_32MDIV4;
-    nrf_qspi_ifconfig1_set(NRF_QSPI, &phy);
-    nrf_qspi_enable(NRF_QSPI);
-    active = true;
-    return run(NRF_QSPI_TASK_ACTIVATE, 3000) && waitIdle(3000) && identified();
-  }
-  ~Flash() {
-    if (!active) return;
-    nrf_gpio_pin_set(pins.csn_pin);
-    nrf_gpio_cfg_output(pins.csn_pin);
-    nrf_qspi_task_trigger(NRF_QSPI, NRF_QSPI_TASK_DEACTIVATE);
-    nrf_qspi_disable(NRF_QSPI);
-    const uint8_t nc = NRF_QSPI_PIN_NOT_CONNECTED;
-    const nrf_qspi_pins_t disconnected = {nc, nc, nc, nc, nc, nc};
-    nrf_qspi_pins_set(NRF_QSPI, &disconnected);
-    const uint32_t pads[] = {pins.sck_pin, pins.io0_pin, pins.io1_pin, pins.io2_pin, pins.io3_pin};
-    for (uint32_t p : pads) nrf_gpio_cfg_default(p);
-    // An interrupted/busy program must retain power and a high CS until done.
-    if (idle) {
-      nrf_gpio_pin_clear(powerPin);
-      nrf_gpio_cfg_default(pins.csn_pin);
-    }
-  }
-  bool identified() {
-    uint8_t id[3];
-    return instruction(0x9f, NRF_QSPI_CINSTR_LEN_4B, id) &&
-           (((uint32_t(id[0]) << 16) | (uint32_t(id[1]) << 8) | id[2]) == t1000_slots::jedec);
-  }
-  bool read(uint32_t p, uint8_t* out, uint32_t n) {
-    if (!n || p >= t1000_slots::capacity || n > t1000_slots::capacity - p) return false;
-    while (n) {
-      const uint32_t skip = p & 3u;
-      const uint32_t len = n > sizeof(page) - skip ? sizeof(page) - skip : n;
-      nrf_qspi_read_buffer_set(NRF_QSPI, page, (skip + len + 3) & ~3u, p - skip);
-      if (!run(NRF_QSPI_TASK_READSTART, 200)) return false;
-      memcpy(out, page + skip, len);
-      n -= len; p += len; out += len;
-    }
-    if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
-    return true;
-  }
-  bool program(uint32_t p, const uint8_t* data, uint32_t n) {
-    if (p % 4 || !n || n > 256 - p % 256 || p >= t1000_slots::capacity) return false;
-    const uint32_t padded = (n + 3) & ~3u;
-    memset(page, 0xff, padded);
-    memcpy(page, data, n);
-    nrf_qspi_write_buffer_set(NRF_QSPI, page, padded, p);
-    idle = false;
-    return run(NRF_QSPI_TASK_WRITESTART, 1000) && waitIdle(1000);
-  }
-  bool erase(uint32_t p) {
-    if (p < t1000_slots::first || p >= t1000_slots::capacity || p % 4096) return false;
-    nrf_qspi_erase_ptr_set(NRF_QSPI, p, NRF_QSPI_ERASE_LEN_4KB);
-    idle = false;
-    return run(NRF_QSPI_TASK_ERASESTART, 3000) && waitIdle(3000);
-  }
-};
+using nor::Flash;
 
 const uint8_t* runningImage() {
   return reinterpret_cast<const uint8_t*>(uintptr_t(mota_nrf52_app_base()));
@@ -424,6 +303,12 @@ TrackerSlotReport inspectSlots(bool scan, bool setup) {
   return result;
 }
 } // namespace
+
+#if MESH_READER_NOR
+uint32_t measureBookSlotBlock(uint32_t offset, uint32_t size) {
+  return measure(runningImage() + offset, size);
+}
+#endif
 
 TrackerSlotReport t1000_boot_slot_probe(bool scan) {
   return inspectSlots(scan, false);

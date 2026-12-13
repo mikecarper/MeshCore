@@ -90,6 +90,9 @@ class ST7789LCDDisplay : public DisplayDriver {
   void applyRotation();
   bool i2c_probe(TwoWire& wire, uint8_t addr);
 public:
+#if defined(HELTEC_V4_R8_TFT) && defined(COMPANION_RADIO_FULL)
+  SPIClass& readerCardBus() { return displaySPI; }
+#endif
 #ifdef USE_PIN_TFT
   ST7789LCDDisplay(RefCountedDigitalPin* peripher_power=NULL) : DisplayDriver(kWidth, kHeight),
       display(PIN_TFT_CS, PIN_TFT_DC, PIN_TFT_SDA, PIN_TFT_SCL, PIN_TFT_RST),
@@ -99,7 +102,7 @@ public:
   }
 #elif defined(LILYGO_TDECK) || defined(HELTEC_LORA_V4_TFT) || defined(HELTEC_V4_R8_TFT)
   ST7789LCDDisplay(RefCountedDigitalPin* peripher_power=NULL) : DisplayDriver(kWidth, kHeight),
-#if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED
+#if (defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED) || defined(HELTEC_V4_R8_TFT)
       // The V4 radio uses SPIClass's default HSPI controller. A separate
       // controller is required so TFT setup/sleep cannot remap or stop it.
       displaySPI(FSPI),

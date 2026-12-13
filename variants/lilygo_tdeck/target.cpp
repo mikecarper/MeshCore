@@ -8,6 +8,9 @@ TDeckBoard board;
 
 #if defined(P_LORA_SCLK)
   static SPIClass spi;
+  #if defined(COMPANION_RADIO_FULL)
+  SPIClass& readerCardBus() { return spi; }
+  #endif
   static ESP32BufferedRadioHal radio_hal(spi);
   RADIO_CLASS radio = new Module(&radio_hal, P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY);
 #else

@@ -47,7 +47,7 @@ inline bool label(const uint8_t* b, char* title, size_t n) {
 }
 
 template<class Read>
-bool header(Read read, uint32_t bytes, Book& book) {
+bool header(const Read& read, uint32_t bytes, Book& book) {
   uint8_t b[kHeader];
   if (bytes < kHeader || bytes > kMaxBytes || !read(0, b, sizeof(b))
       || memcmp(b, "MRB1", 4) || u32(b + 4) != bytes || u32(b + 60)) return false;
@@ -61,7 +61,7 @@ bool header(Read read, uint32_t bytes, Book& book) {
 }
 
 template<class Read>
-bool chapterAt(Read read, const Book& book, unsigned index, Chapter& chapter) {
+bool chapterAt(const Read& read, const Book& book, unsigned index, Chapter& chapter) {
   uint8_t b[kChapter];
   if (index >= book.chapters || !read(kHeader + kChapter * index, b, sizeof(b))) return false;
   chapter.first = u16(b);
@@ -71,7 +71,7 @@ bool chapterAt(Read read, const Book& book, unsigned index, Chapter& chapter) {
 }
 
 template<class Read>
-bool passageAt(Read read, const Book& book, unsigned index, Passage& passage) {
+bool passageAt(const Read& read, const Book& book, unsigned index, Passage& passage) {
   uint8_t b[kPassage];
   const uint32_t table = kHeader + kChapter * book.chapters;
   if (index >= book.passages || !read(table + kPassage * index, b, sizeof(b))) return false;
@@ -82,7 +82,7 @@ bool passageAt(Read read, const Book& book, unsigned index, Passage& passage) {
 }
 
 template<class Read>
-uint32_t sectionTitlesStart(Read read, const Book& book) {
+uint32_t sectionTitlesStart(const Read& read, const Book& book) {
   const uint32_t tag = kHeader + kChapter * book.chapters + kPassage * book.passages;
   uint8_t magic[4];
   const uint32_t titles = tag + sizeof(magic);
@@ -94,7 +94,7 @@ uint32_t sectionTitlesStart(Read read, const Book& book) {
 }
 
 template<class Read>
-bool sectionTitleAt(Read read, const Book& book, unsigned index, char (&title)[kSectionTitle]) {
+bool sectionTitleAt(const Read& read, const Book& book, unsigned index, char (&title)[kSectionTitle]) {
   uint8_t bytes[kSectionTitle];
   return book.section_titles && index < book.passages
       && read(book.section_titles + kSectionTitle * index, bytes, sizeof(bytes))

@@ -8,6 +8,10 @@
 #include <helpers/CLICommandUtils.h>
 #include <helpers/StorageLayout.h>
 #include <helpers/ota/OtaContext.h>
+#include <helpers/CompanionReaderConfig.h>
+#if COMPANION_FEATURE_BOOKS
+#include "../../examples/companion_radio/BookLibrary.h"
+#endif
 
 namespace mesh {
 namespace cli {
@@ -142,6 +146,13 @@ bool handleSdCardSet(SdCardCLIState& state, MainBoard& board,
 
   mesh::ota::OtaStoreSdNrf52& card = context.sdStagingStore();
 
+#if COMPANION_FEATURE_BOOKS
+  if (mesh::books::library.uploadActive()) {
+    mesh::cli::formatError(reply, capacity, "Reader upload in progress");
+    return true;
+  }
+  mesh::books::library.invalidateCatalog();
+#endif
   // A card-wide destructive operation invalidates the staged SD fetch. First
   // let an archive capture checkpoint and close its shared card handles.
   context.prepareSdCardReset();
