@@ -151,7 +151,7 @@ Options:
                  Default for Option 3; Companion USB updates remain supported.
                  Cable-only infrastructure platforms are reported and omitted.
   --allow-no-ota: Include cable-only development targets instead.
-  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
+  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
   --background: Run the selected build as a persistent detached job. Its log
                 and status live outside OUTPUT_DIR so --clean cannot erase them.
@@ -3966,6 +3966,7 @@ apply_esp32_full_size_profile() {
   # The 4 MiB universal images need both OTA slots. Replace only the
   # embedded upload page, keeping authentication and the upload endpoints.
   case "${env_name,,}" in
+    lilygo_t3s3_repeater|lilygo_t3s3_room_server|\
     lilygo_t3s3_repeater_observer_mqtt|lilygo_t3s3_room_server_observer_mqtt)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_ELEGANT_OTA=1"
       record_build_reduction "WiFi OTA uses the compact upload page; authenticated upload protocol retained"
@@ -3990,7 +3991,7 @@ apply_esp32_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
       fi
       ;;
-    lilygo_tlora_c6_repeater_|xiao_c6_repeater_)
+    lilygo_tlora_c6_repeater_|xiao_c6_repeater_|m5stack_unit_c6l_repeater)
       # Keep the complete Full C6 images inside its existing 4 MiB OTA layout.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
@@ -4005,7 +4006,8 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
       case "${env_name,,}" in
-        ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt)
+        ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
+        ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt)
           # Leave room for the full mOTA payload and its sector-aligned metadata.
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_ELEGANT_OTA=1"
           record_build_reduction "WiFi OTA uses the compact upload page; authenticated upload protocol retained"
@@ -4018,6 +4020,7 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
+    heltec_wireless_tracker_room_server|heltec_wireless_tracker_room_server_observer_mqtt|\
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
     heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v3_repeater|heltec_v3_repeater_observer_mqtt)
       # Retain all flood rules and neighbor records. Browser scrollback grows
@@ -4027,23 +4030,21 @@ apply_esp32_full_size_profile() {
       ;;
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_)
       # Keep recent-repeater history in RTC SLOW and preserve the OTA block
-      # size with a smaller DEFLATE hash table.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_RECENT_REPEATERS_RTC_SLOW=1 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024 -DMESHCORE_OTA_DEFLATE_HASH_BITS=7"
-      record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
+      # size with a smaller DEFLATE hash table. Share the room's link policy.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_RECENT_REPEATERS_RTC_SLOW=1 -DMESHCORE_OTA_DEFLATE_HASH_BITS=7"
       record_build_reduction "OTA encoder uses a 128-entry match table; 2 KiB blocks retained"
-      ;;
-    heltec_wsl3_repeater)
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
-      record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
-      ;;
+      ;&
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
-      # Both room identities share the observer feature base. Keep their
-      # complete firmware in the slot and grow browser scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      # Keep the complete firmware in both slots and grow scrollback on demand.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512"
       # Reconstruct every OTA target name and verify its full ID on lookup.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
+      record_build_reduction "web.terminal initial scrollback 512 bytes; grows up to 32768 bytes when memory permits"
+      ;;
+    heltec_wsl3_repeater)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
     lilygo_tbeam_1w_repeater|lilygo_tbeam_1w_repeater_bridge_espnow|lilygo_tbeam_1w_repeater_observer_mqtt|\
@@ -4440,7 +4441,10 @@ apply_rak_full_size_profile() {
     rak_4631_repeater_ethernet|rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
       # OTAFIX caps the application at 0xE0000, below the normal linker limit.
       # Keep every sensor, OTA name and CLI reply in these embedded images.
-      [ "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" = 2.4.14 ] || return 0
+      case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
+        2.4.14|2.4.15) ;;
+        *) return 0 ;;
+      esac
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
       if [[ "${1,,}" == rak_4631_room_server_* ]]; then
         # Room Server does not use the repeater's CLI prefix transform.
@@ -5680,7 +5684,7 @@ collect_build_artifacts() {
 
 is_pinned_embedded_bootloader_release() {
   case "$1" in
-    2.4.12|2.4.13|2.4.14|2.4.13-preview.1) return 0 ;;
+    2.4.12|2.4.13|2.4.14|2.4.15|2.4.13-preview.1) return 0 ;;
     *) return 1 ;;
   esac
 }

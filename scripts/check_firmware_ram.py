@@ -362,7 +362,7 @@ def requirements(platform, defines, target):
                 # Larger replies grow on demand only while preserving 32 KiB
                 # of free internal heap, and shrink after the browser reads.
                 initial = integer(defines, "MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY", 4096)
-                if initial < 1024 or initial > 32768 or initial & (initial - 1):
+                if initial < 512 or initial > 32768 or initial & (initial - 1):
                     raise ValueError("invalid terminal initial output capacity")
                 parts["browser_terminal_scrollback"] = initial
             if "room_server" in target.lower():

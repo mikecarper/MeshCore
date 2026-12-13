@@ -71,13 +71,23 @@ class UniversalRadioLtoTests(unittest.TestCase):
                                                             target=target.replace("_ble", "_usb"))))
 
     def test_c6_full_repeaters_use_riscv_lto_link_flags(self):
-        for target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_"):
+        for target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_", "M5Stack_Unit_C6L_repeater"):
             with self.subTest(target=target):
                 options = dict(mcu="esp32c6", board="esp32-c6-devkitm-1", target=target)
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
                     env = Environment(**options)
                     self.assertTrue(POLICY.install(env))
                     self.assertEqual(env["LINKFLAGS"], ["-Wl,--gc-sections", *POLICY.COMMON_LINK_FLAGS])
+                with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
+                    self.assertFalse(POLICY.install(Environment(**options)))
+
+    def test_tlora_observer_lto_is_limited_to_qualified_full_images(self):
+        for role in ("repeater", "room_server"):
+            target = f"LilyGo_TLora_V2_1_1_6_{role}_observer_mqtt_"
+            with self.subTest(target=target):
+                options = dict(mcu="esp32", board="ttgo-lora32-v1", target=target)
+                with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
+                    self.assertTrue(POLICY.install(Environment(**options)))
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
                     self.assertFalse(POLICY.install(Environment(**options)))
 
@@ -125,6 +135,11 @@ apply_esp32_full_size_profile "$2"
 printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
 '''
         for full, target, expected in (("1", "Ebyte_EoRa-S3_Repeater", True),
+                                       ("1", "LilyGo_T3S3_repeater", False),
+                                       ("1", "LilyGo_T3S3_room_server", False),
+                                       ("0", "LilyGo_T3S3_room_server", False),
+                                       ("1", "M5Stack_Unit_C6L_repeater", True),
+                                       ("0", "M5Stack_Unit_C6L_repeater", False),
                                        ("1", "LilyGo_T3S3_repeater_observer_mqtt", True),
                                        ("1", "LilyGo_T3S3_room_server_observer_mqtt", True),
                                        ("0", "LilyGo_T3S3_repeater_observer_mqtt", False),
@@ -152,6 +167,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 self.assertEqual("post:scripts/esp32_universal_radio_lto.py" in result.stdout, expected)
                 compact_ota = full == "1" and target in (
                     "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt",
+                    "Ebyte_EoRa-S3_room_server", "Ebyte_EoRa-S3_room_server_observer_mqtt",
+                    "LilyGo_T3S3_repeater", "LilyGo_T3S3_room_server",
                     "LilyGo_T3S3_repeater_observer_mqtt", "LilyGo_T3S3_room_server_observer_mqtt")
                 self.assertEqual("-DMESH_COMPACT_ELEGANT_OTA=1" in result.stdout, compact_ota)
 

@@ -33,6 +33,8 @@ class ContactCacheTest(unittest.TestCase):
             source = Path(directory) / "pool.cpp"
             obj = Path(directory) / "pool.o"
             source.write_text('''#include <helpers/ContactPathCache.h>
+static_assert(sizeof(mesh::ContactPathPool<390>) - sizeof(mesh::ContactPathPool<190>) == 200 * 10,
+              "cache handles include a 32-bit checksum and six bytes of metadata");
 mesh::ContactPathStorage& testPathStorage() {
   static mesh::ContactPathPool<390> pool;
   return pool;

@@ -98,11 +98,12 @@ int main(){
     std::string data(mesh::kTerminalInitialOutputCapacity,'b');
     t.write(reinterpret_cast<const uint8_t*>(data.data()),data.size());
     assert(t.availableForWrite()==0);
-    uint64_t cursor=0;char chunk[1025];bool lost=false;
-    assert(t.readOutput(cursor,chunk,sizeof(chunk),lost)==1024 && !lost);
+    constexpr int step=mesh::kTerminalInitialOutputCapacity>=2048 ? 1024 : mesh::kTerminalInitialOutputCapacity/2;
+    uint64_t cursor=0;char chunk[step+1];bool lost=false;
+    assert(t.readOutput(cursor,chunk,sizeof(chunk),lost)==step && !lost);
     assert(t.availableForWrite()==0); // A read response alone is not an ACK.
-    assert(t.readOutput(cursor,chunk,sizeof(chunk),lost)==1024 && !lost);
-    assert(t.availableForWrite()==1024); // The next cursor acknowledges it.
+    assert(t.readOutput(cursor,chunk,sizeof(chunk),lost)==step && !lost);
+    assert(t.availableForWrite()==step); // The next cursor acknowledges it.
   }
   assert(allocated.empty());
   psram=false;internal_free=8192;
@@ -126,7 +127,7 @@ int main(){
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="ascii")
             binary = folder / "stream"
-            for initial in (4096, 2048):
+            for initial in (4096, 2048, 1024, 512):
                 with self.subTest(initial=initial):
                     subprocess.run([
                         "c++", "-std=c++17", "-x", "c++", "-", "-I" + str(folder),

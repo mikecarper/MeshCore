@@ -169,7 +169,9 @@ static void checkPsram() {
 }
 #endif
 int main() {
-#if MAX_CONTACTS + MAX_ANON_CONTACTS <= 65535
+#if MAX_CONTACTS + MAX_ANON_CONTACTS <= 256
+  static_assert(std::is_same<ContactIndex, uint8_t>::value, "one byte per small table position");
+#elif MAX_CONTACTS + MAX_ANON_CONTACTS <= 65535
   static_assert(std::is_same<ContactIndex, uint16_t>::value, "compact contact indices");
 #else
   static_assert(std::is_same<ContactIndex, int>::value, "retain wide contact indices");
@@ -221,7 +223,7 @@ class ContactIndexTests(unittest.TestCase):
         source = (ROOT / "src/helpers/BaseChatMesh.cpp").read_text()
         index_types = "\n".join(re.findall(
             r"^#define MAX_(?:ANON_CONTACTS|SEARCH_RESULTS)\s+.+$", header, re.MULTILINE))
-        index_types += "\n" + header[header.index("#if MAX_CONTACTS + MAX_ANON_CONTACTS <= 65535"):
+        index_types += "\n" + header[header.index("#if MAX_CONTACTS + MAX_ANON_CONTACTS <="):
                                      header.index("#ifndef MAX_CONNECTIONS")]
         storage_start = header.index("#if defined(ESP32_PLATFORM)",
                                      header.index("friend class ContactsIterator;"))
@@ -235,7 +237,11 @@ class ContactIndexTests(unittest.TestCase):
         harness = (HARNESS.replace("@INDEX_TYPES@", index_types)
                    .replace("@VISITOR@", extract_braced(header, "class ContactVisitor") + ";")
                    .replace("@STORAGE@", storage).replace("@METHODS@", methods))
-        variants = ((350, None, False, False),
+        variants = ((100, "ESP32_PLATFORM", False, True),
+                    (248, "ESP32_PLATFORM", False, False),  # highest index is 255
+                    (248, "ESP32_PLATFORM", True, True),
+                    (249, "ESP32_PLATFORM", False, False),  # first 16-bit table
+                    (350, None, False, False),
                     (350, "NRF52_PLATFORM", False, True),
                     (350, "ESP32_PLATFORM", False, True),
                     (350, "ESP32_PLATFORM", True, False),

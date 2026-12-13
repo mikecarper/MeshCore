@@ -37,6 +37,19 @@ def uf2(candidate, *, omitted=()):
 
 
 class StandaloneBootloaderCatalogTest(unittest.TestCase):
+    def test_current_release_catalog_and_board_layouts(self):
+        embedded = package.embedded
+        version = embedded.STABLE_2_4_15
+        tag, packed, _, _, preview = embedded.catalog_settings(version)
+        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.15", 0x02040FFF, False))
+        def identities(selected):
+            catalog = embedded.load_manifest(version=selected)
+            return sorted((p["id"], p["deviceName"], p["storage"], sorted(p["meshcoreHardware"]))
+                          for p in catalog["profiles"])
+        current = identities(version)
+        self.assertEqual(len(current), 24)
+        self.assertEqual(current, identities(embedded.STABLE_2_4_14))
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)

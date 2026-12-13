@@ -44,9 +44,11 @@ public:
 
 #define MAX_ANON_CONTACTS  8
 
-// These arrays hold contact-table positions, never negative sentinels. Keep
-// wider indices for configurations whose complete table exceeds 16 bits.
-#if MAX_CONTACTS + MAX_ANON_CONTACTS <= 65535
+// These arrays hold zero-based positions, never counts or negative sentinels.
+// Include transient contacts when choosing the smallest safe index type.
+#if MAX_CONTACTS + MAX_ANON_CONTACTS <= 256
+using ContactIndex = uint8_t;
+#elif MAX_CONTACTS + MAX_ANON_CONTACTS <= 65535
 using ContactIndex = uint16_t;
 #else
 using ContactIndex = int;

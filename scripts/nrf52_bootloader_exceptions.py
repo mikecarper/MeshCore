@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from nrf52_embedded_bootloader import STABLE_2_4_13, STABLE_2_4_14
+from nrf52_embedded_bootloader import STABLE_X1_CATALOGS
 
 
 CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
@@ -23,7 +23,7 @@ _STANDALONE_FULL_TARGETS = {
 
 def embedded_sensor_profiles(firmware_version: str | None, target: str,
                              bootloader_version: str) -> tuple[str, ...]:
-    if (bootloader_version in (STABLE_2_4_13, STABLE_2_4_14)
+    if (bootloader_version in STABLE_X1_CATALOGS
             and target in _STANDALONE_FULL_TARGETS.get(firmware_version, ())):
         return ("reduced",)
     return ("full", "reduced")

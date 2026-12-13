@@ -4,7 +4,13 @@
 
 # Embedded nRF52 bootloader update
 
-For a standalone bootloader update, choose your exact board in the [OTAFIX 2.4.14 downloads](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.14). The embedded downloads below are specific to the MeshCore application release.
+For a standalone bootloader update, choose your exact board in the [OTAFIX 2.4.15 downloads](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.15). The embedded downloads below are specific to the MeshCore application release.
+
+The [MeshCore 1.19.0.2 candidate](releases/1.19.0.2.md) uses OTAFIX 2.4.15
+for supported embedded updates. Ordinary firmware leaves your bootloader
+in place. For the standard and Unified RAK4631 Repeater with Full sensors,
+use the separate `wiscore_rak4631_auto` bootloader if an update is needed.
+Both targets offer an embedded update with Reduced sensors.
 
 For **MeshCore 1.19.0.1**, select your exact board and Repeater or Room Server
 role in the [firmware picker](firmware_picker.md), then choose **OTAFIX 2.4.13
@@ -13,7 +19,7 @@ bootloader included** where available. See the
 the application downloads and installation route.
 
 An opt-in Repeater or Room Server build can carry its application firmware and
-the exact board's [OTAFIX 2.4.13 bootloader](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13)
+the exact board's OTAFIX bootloader
 in one application image. After installing that application, it checks the
 bootloader once at 70 seconds after startup and updates it when needed. The
 check waits for idle radio and OTA activity, and skips a valid matching
@@ -42,7 +48,7 @@ Full and Reduced sensor profiles, and separate bootloader-carrying Repeater
 and Room Server variants for hardware in the pinned normal OTAFIX catalog:
 
 ```sh
-bash build.sh release-build --firmware-version v1.19.0.1-halo-keymind-cascade-dev
+bash build.sh release-build --firmware-version v1.19.0.2-halo-keymind-cascade-dev
 ```
 
 The 1.19.0.1 build uses the stable
@@ -63,19 +69,19 @@ From the repository root, replace `TARGET` with the exact OTA-enabled nRF52840
 Repeater or Room Server target:
 
 ```sh
-bash build.sh build-firmware TARGET --with-bootloader 2.4.13 \
-  --firmware-version v1.19.0.1-halo-keymind-cascade-dev
+bash build.sh build-firmware TARGET --with-bootloader 2.4.15 \
+  --firmware-version v1.19.0.2-halo-keymind-cascade-dev
 ```
 
 For direct PlatformIO builds, the equivalent opt-in is:
 
 ```sh
-MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.13 pio run -e TARGET
+MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.15 pio run -e TARGET
 ```
 
 The generator matches the board and storage to the selected catalog and verifies
 the release asset before embedding its 40 KiB bootloader region. Host
-validation covers all 24 published 2.4.13 profiles, including SenseCAP Solar P1.
+validation covers all 24 published 2.4.15 profiles, including SenseCAP Solar P1.
 P1 uses its exact `SCAP_DFU` identity and S140 v7 layout; XIAO's `XIAO_DFU`
 identity remains separate despite the shared USB board ID.
 Unsupported profiles are refused. The usual application,
@@ -83,7 +89,7 @@ capacity and memory checks still apply: the resource adds 40 KiB plus update
 code, so some profiles will not fit. The build does not remove features or
 shrink the filesystem to make room.
 
-Opt-in 2.4.13 outputs include `-with-bootloader-2.4.13` in their names. Ordinary builds
+Opt-in 2.4.15 outputs include `-with-bootloader-2.4.15` in their names. Ordinary builds
 and their output names stay unchanged. The embedded image remains an
 application UF2/DFU package, not a combined SoftDevice/bootloader DFU package.
 

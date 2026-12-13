@@ -14,7 +14,9 @@ namespace mesh::esp32 {
 // so a packet arriving between that check and the wait still wakes the loop.
 inline DRAM_ATTR TaskHandle_t peripheral_idle_waiter = nullptr;
 
-IRAM_ATTR inline void signalPeripheralIdleRadioEvent() {
+// Keep this ISR helper and its Xtensa literal pool in the same object.
+// An external inline copy can put its literals after the IRAM loads at link time.
+static IRAM_ATTR __attribute__((noinline, unused)) void signalPeripheralIdleRadioEvent() {
   TaskHandle_t waiter = __atomic_load_n(&peripheral_idle_waiter, __ATOMIC_ACQUIRE);
   if (!waiter) return;
   if (xPortInIsrContext()) {

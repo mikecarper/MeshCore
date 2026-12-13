@@ -94,13 +94,14 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
 
-    def test_rak_2414_size_flags_only_apply_to_full_embedded_images(self):
+    def test_rak_size_flags_only_apply_to_qualified_full_embedded_images(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power",
                        "RAK_4631_repeater_ethernet",
                        "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")
-                embedded = recipe(target, embedded="2.4.14", sensor_profile="full")
+                embedded = recipe(target, embedded="2.4.15", sensor_profile="full")
+                self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.14", sensor_profile="full")["flags"])
                 flags = set(shlex.split(embedded["flags"]))
                 self.assertTrue({"-DMESH_CLI_SHARE_REPLY_COPIES=1", "-DED25519_COMPACT_FIELD=1",
                                  "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1",
@@ -111,7 +112,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertEqual(original["reductions"], embedded["reductions"])
                 self.assertNotIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
                 self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
-                for version, profile in (("", "full"), ("2.4.13", "full"), ("2.4.14", "reduced")):
+                for version, profile in (("", "full"), ("2.4.13", "full"), ("2.4.14", "reduced"), ("2.4.15", "reduced")):
                     other = recipe(target, embedded=version, sensor_profile=profile)
                     self.assertNotIn("-DED25519_COMPACT_FIELD=1", shlex.split(other["flags"]))
 

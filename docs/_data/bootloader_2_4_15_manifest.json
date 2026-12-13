@@ -1,0 +1,1093 @@
+{
+  "schemaVersion": 1,
+  "repository": "mikecarper/Adafruit_nRF52_Bootloader_OTAFIX",
+  "tag": "v0.11.0-OTAFIX2.4.15",
+  "version": "2.4.15",
+  "releaseUrl": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.15",
+  "prerelease": false,
+  "profiles": [
+    {
+      "id": "gat562",
+      "label": "MTools Tec GAT562",
+      "productNames": [
+        "GAT562 30S Mesh Kit",
+        "GAT562 Mesh EVB Pro",
+        "GAT562 Mesh Tracker Pro"
+      ],
+      "meshcoreHardware": [
+        "GAT562_30S_Mesh_Kit",
+        "GAT562_Mesh_EVB_Pro",
+        "GAT562_Mesh_Tracker_Pro"
+      ],
+      "deviceName": "GAT562_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-gat562_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-gat562_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "53c8917ac32a3b85ca8a811d27a47c7e7b8126c32da77906d32dc6bab2e190df"
+        },
+        "zip": {
+          "name": "gat562_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/gat562_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "431ca3a58a46285efab1ef9066246fe2a58b4ac4db68faf75720b64b367994ae"
+        },
+        "hex": {
+          "name": "gat562_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/gat562_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "5ff510195584818efefe037fbe41605e7be101809218d75ce805cbe4eab13144"
+        }
+      }
+    },
+    {
+      "id": "heltec_mesh_pocket",
+      "label": "Heltec MeshPocket original 5000 / 10000 mAh",
+      "productNames": [
+        "Heltec MeshPocket 5000 mAh",
+        "Heltec MeshPocket 10000 mAh"
+      ],
+      "meshcoreHardware": [
+        "Mesh_pocket"
+      ],
+      "deviceName": "MESH_POCKET_OTA",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "4455d9ee4a7664b3342c4d5f3b31ca3e36f19557c1f737f7cb20c98f32f88426"
+        },
+        "zip": {
+          "name": "heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "46485905d43b6c2d5cbbefba9439233f629be758d0c55a04559da1fb656de8fd"
+        },
+        "hex": {
+          "name": "heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535778,
+          "sha256": "79429106acf760dee423258d13ed15a25246f9f27d55ceba116d0b090a0a00c9"
+        }
+      }
+    },
+    {
+      "id": "heltec_mesh_tower_v2_sdcard",
+      "label": "Heltec MeshTower V2 - microSD + internal (SD primary)",
+      "meshcoreHardware": [
+        "Heltec_tower_v2_sdcard"
+      ],
+      "deviceName": "TOWER_V2_OTA",
+      "storage": "sd",
+      "files": {
+        "uf2": {
+          "name": "update-heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "47790839f6ac8bcc7c2d6cdcd9a9f3ee740241d4f7979058ab032b16b91c919a"
+        },
+        "zip": {
+          "name": "heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "516986366f323903b9478f8ad3618b23050424cae879d504d79630f1a6ac5651"
+        },
+        "hex": {
+          "name": "heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535782,
+          "sha256": "4602470bbd6808619cdeb650884744caa3564487fc472ce8e8e03adb19106e38"
+        }
+      }
+    },
+    {
+      "id": "heltec_t096",
+      "label": "Heltec T096",
+      "meshcoreHardware": [
+        "Heltec_t096"
+      ],
+      "deviceName": "T096_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-heltec_t096_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-heltec_t096_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "0a3052eb1f5fc3479818b1056d6033f14998704b36ae3a0b2469d0bbb72a49d7"
+        },
+        "zip": {
+          "name": "heltec_t096_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_t096_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "9d04a989af3582a8505839be4ebe3b34acbb9f67940b5dd13f85be1041a4b4da"
+        },
+        "hex": {
+          "name": "heltec_t096_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_t096_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "9bdd2b1ea7e62061a6b16c0616c5417789e67816ddc8a97001b57debafbd653e"
+        }
+      }
+    },
+    {
+      "id": "heltec_t1",
+      "label": "Heltec T1",
+      "meshcoreHardware": [
+        "Heltec_t1"
+      ],
+      "deviceName": "T1_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-heltec_t1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-heltec_t1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "0f29d87c26572b774bbe1534316d6866dadc873c4e65d6eff1c58b06714dd091"
+        },
+        "zip": {
+          "name": "heltec_t1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_t1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "bfaff6fec4b904940e3dff7895141cdb62e789396e7244a65a44273dd607a548"
+        },
+        "hex": {
+          "name": "heltec_t1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_t1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535778,
+          "sha256": "21b3723ef1a100c873e604be031b899120fd403d6cff6ef62d1d6812b29b042d"
+        }
+      }
+    },
+    {
+      "id": "heltec_t114",
+      "label": "Heltec T114",
+      "productNames": [
+        "Heltec Mesh Node T114",
+        "Heltec T114 with display",
+        "Heltec T114 without display",
+        "T114",
+        "T114 with display",
+        "T114 without display"
+      ],
+      "meshcoreHardware": [
+        "Heltec_t114",
+        "Heltec_t114_without_display"
+      ],
+      "deviceName": "T114_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-heltec_t114_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-heltec_t114_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "5133b15d627fcf53fffb1e1a4e68c885ee53e87f8862f69100d01edb33ae2b20"
+        },
+        "zip": {
+          "name": "heltec_t114_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_t114_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192833,
+          "sha256": "4f81c66404a70fa67f9a4638eeeeee25aeae2a98c8a9a358bb7a11fcf5f4ff84"
+        },
+        "hex": {
+          "name": "heltec_t114_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/heltec_t114_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535798,
+          "sha256": "a37378e319d2c82afa41cf8cc2ce1423af584267243d6b20ff5d43c22ab90bae"
+        }
+      }
+    },
+    {
+      "id": "keepteen_lt1",
+      "label": "Keepteen LT1",
+      "meshcoreHardware": [
+        "KeepteenLT1"
+      ],
+      "deviceName": "KeepteenLT1_OTA",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "0e7c781832890c93c0d56488fcd51f8a12b81273924b4d71bf15fd805a0980e9"
+        },
+        "zip": {
+          "name": "keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192833,
+          "sha256": "e9ce89661a8aac421d4fad2e3aa7528acaa073d3fc16fdac9eab6ff805c48ad6"
+        },
+        "hex": {
+          "name": "keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "34f6c72822f79a2888f3a373f753e2db639f49c43180c0a9e3fed5a5030444f5"
+        }
+      }
+    },
+    {
+      "id": "lilygo_techo",
+      "label": "LilyGo T-Echo / T-Echo Plus (Plus hardware test pending)",
+      "productNames": [
+        "LilyGo T-Echo",
+        "LilyGo T-Echo Plus",
+        "T-Echo",
+        "T-Echo Plus"
+      ],
+      "meshcoreHardware": [
+        "LilyGo_T-Echo"
+      ],
+      "deviceName": "LGTE_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "2f3f5add8845c605dbce0aca4d05117d6ee1d41f09af93a04afedd8a4db71578"
+        },
+        "zip": {
+          "name": "lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "39e1b1ccb3577c67aa9e0a6244bc50fd169b30161a17e03ee5cfc853de68c502"
+        },
+        "hex": {
+          "name": "lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535782,
+          "sha256": "9b5ca8e898e9b59084b8cdcc430d1f99c200801b32e0251cecfdf2bf9347c54e"
+        }
+      }
+    },
+    {
+      "id": "lilygo_techo_lite",
+      "label": "LilyGo T-Echo Lite",
+      "productNames": [
+        "T-Echo Lite",
+        "LilyGo T-Echo Lite with shell",
+        "LilyGo T-Echo Lite without shell",
+        "T-Echo Lite with shell",
+        "T-Echo Lite without shell"
+      ],
+      "meshcoreHardware": [
+        "LilyGo_T-Echo-Lite",
+        "LilyGo_T-Echo-Lite_non_shell"
+      ],
+      "deviceName": "LTEL_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "8b5dcf52973ec0af3c331f9d853ce65a4c90c46b96f487c2b14647b04ac16457"
+        },
+        "zip": {
+          "name": "lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192833,
+          "sha256": "bef89918deecbd61473c5e4b780d0ca027ea2a1c9757567a904e87df431bea08"
+        },
+        "hex": {
+          "name": "lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535800,
+          "sha256": "b39eec065371163b0bf1ebdc7adec2bdadfe0b1122c9d5071205f0f48f427b6c"
+        }
+      }
+    },
+    {
+      "id": "meshtracker_x1",
+      "label": "MeshTracker X1",
+      "meshcoreHardware": [
+        "MeshTracker_X1"
+      ],
+      "deviceName": "X1INT_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "07c501fb08b038063e10923c7eef3c5aeed50b297b282a07238e537c6fb63fe2"
+        },
+        "zip": {
+          "name": "meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "77a4a63cf148ba3a3f44811c3a7f6e06b11a3d504c8abb45c1c4d923d74e0bc0"
+        },
+        "hex": {
+          "name": "meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540488,
+          "sha256": "a702a77760246c83d8a914206c5304d3f9cd03bdb20818bd20ded029f593d8c8"
+        }
+      }
+    },
+    {
+      "id": "minewsemi_mx25le01",
+      "label": "MinewSemi MX25LE01 dev board (ME25LS01-4Y10TD) / external e-paper (e-paper carrier test pending)",
+      "productNames": [
+        "MinewSemi MX25LE01",
+        "MinewSemi ME25LS01-4Y10TD",
+        "MinewSemi ME25LS01-4Y10TD e-ink"
+      ],
+      "meshcoreHardware": [
+        "Minewsemi_me25ls01"
+      ],
+      "deviceName": "MX25_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "8ce4ea4396ecf362ef2908c4842d230ab9200b952533224d74084ea5766311cc"
+        },
+        "zip": {
+          "name": "minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "d3c85c61e2d7c6ef2191bf90ec8e40521c495d94776a18c99f402ae1f45402bf"
+        },
+        "hex": {
+          "name": "minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540490,
+          "sha256": "d5ce6e884d36fce586a631732805b3c86b7e396538642188ec157d9b938cad9d"
+        }
+      }
+    },
+    {
+      "id": "pca10056",
+      "label": "Nordic nRF52840 DK PCA10056",
+      "meshcoreHardware": [
+        "PCA10056"
+      ],
+      "deviceName": "N056_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-pca10056_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-pca10056_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "ff5d0b3195061284ea8d74fdf4d43f9d1db7f3d793c5cfd77c67e85f88ca41ad"
+        },
+        "zip": {
+          "name": "pca10056_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/pca10056_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "9c4b7e4cabeb66324ab28fd2517fc73e0fa753b589b9e9a23ef2b7ac770ead68"
+        },
+        "hex": {
+          "name": "pca10056_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/pca10056_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "c9e06932fd6e9883edebe87c531e6d999085afab7044e0739ca998beffd7e6a1"
+        }
+      }
+    },
+    {
+      "id": "promicro_nrf52840",
+      "label": "ProMicro nRF52840",
+      "meshcoreHardware": [
+        "ProMicro"
+      ],
+      "deviceName": "PROM_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "295b9e99d962adf69cc4dce453d9d81e5714e33d4f8078994e5555cfc3877d1b"
+        },
+        "zip": {
+          "name": "promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "36c586f478ef20d86a99affbac5a6947e67ccdaf53e5fe15b2bed8adb4407d77"
+        },
+        "hex": {
+          "name": "promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535790,
+          "sha256": "40cf2ac8ac0f6a70907c4599e94c9e1d3e2cb017c849ac258cac20b10d07ec74"
+        }
+      }
+    },
+    {
+      "id": "sensecap_solar_p1",
+      "label": "SenseCAP Solar Node P1 / P1-Pro",
+      "productNames": [
+        "SenseCAP Solar Node P1",
+        "SenseCAP Solar Node P1-Pro"
+      ],
+      "meshcoreHardware": [
+        "SenseCap_Solar"
+      ],
+      "deviceName": "SCAP_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "629447631e2d2c929dea07a2ad010927f394edaaa524e311af9598242ebaef3c"
+        },
+        "zip": {
+          "name": "sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "140d0cafd5cfb8f1e65e52ab72a8f31a246e49f8ed291386e09df9d4523b7488"
+        },
+        "hex": {
+          "name": "sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540498,
+          "sha256": "7bd256e94fccbe698be6dae166e60f74bb04771f97d3ae81b97eb61f7c59286e"
+        }
+      }
+    },
+    {
+      "id": "t1000_e",
+      "label": "Seeed Tracker T1000-E",
+      "meshcoreHardware": [
+        "t1000e"
+      ],
+      "deviceName": "T1KE_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-t1000_e_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-t1000_e_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "00477bc591d1724ff19942acf694eadb4390daad9918c3280e949675770dbc6a"
+        },
+        "zip": {
+          "name": "t1000_e_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/t1000_e_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "ac88757614d33d37024253305fa5a09d6b7f1d8f75e84d842b722d459a2684ed"
+        },
+        "hex": {
+          "name": "t1000_e_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/t1000_e_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540490,
+          "sha256": "00cb5c23ca53790a990bd96ce88dcd113c80594672464580d4998af997e940c2"
+        }
+      }
+    },
+    {
+      "id": "thinknode_m1",
+      "label": "ThinkNode M1",
+      "meshcoreHardware": [
+        "ThinkNode_M1"
+      ],
+      "deviceName": "TNM1_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "ddcbb6295d47f3982973f14a1a76b2acd8647239b0377c45457e73d256f8989a"
+        },
+        "zip": {
+          "name": "thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "49b76fbf43d39c120bf3153936d5921196194a1dc8b6bfb266dd2cad6e8303de"
+        },
+        "hex": {
+          "name": "thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "42d6e4ee7c4ab50fd442fd563a3f9a4f134b7ad75e5ffc199a13ac6a9410d473"
+        }
+      }
+    },
+    {
+      "id": "thinknode_m3",
+      "label": "ThinkNode M3",
+      "meshcoreHardware": [
+        "ThinkNode_M3"
+      ],
+      "deviceName": "TNM3_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "7d1e4af0201d8e8ef3d1cedd6d2ab25a03efc41be58857b4d21be398256bc6f9"
+        },
+        "zip": {
+          "name": "thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "1925fa5e947a1cf845324a5b6c6e4b096fec30d5c2226b39b792365a52296e69"
+        },
+        "hex": {
+          "name": "thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535778,
+          "sha256": "6940698f5707212cc671514e2b54ee9e19e30b8e8947348c05b406b82326bb44"
+        }
+      }
+    },
+    {
+      "id": "thinknode_m6",
+      "label": "ThinkNode M6",
+      "meshcoreHardware": [
+        "ThinkNode_M6"
+      ],
+      "deviceName": "TNM6_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "a55209aab6de5d4edab20a873ad8d43f2e355a2ff9a5fc895286c9b0a957ee17"
+        },
+        "zip": {
+          "name": "thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192834,
+          "sha256": "7b7f1264936f5ede1b7deef82f224afd5d43459c6a48b51bdd1254f029341443"
+        },
+        "hex": {
+          "name": "thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "1274f3133f3da50ed30e669af8133eff7f60c3e958e81f360178908e442a82e7"
+        }
+      }
+    },
+    {
+      "id": "wio_tracker_l1",
+      "label": "Seeed Wio Tracker L1 / L1 E-Ink / L1 Pro 1W",
+      "productNames": [
+        "Seeed Wio Tracker L1",
+        "Seeed Wio Tracker L1 Lite",
+        "Seeed Wio Tracker L1 Pro",
+        "Seeed Wio Tracker L1 E-Ink",
+        "Seeed Wio Tracker L1 Pro 1W",
+        "Wio Tracker L1",
+        "Wio Tracker L1 Lite",
+        "Wio Tracker L1 Pro",
+        "Wio Tracker L1 E-Ink",
+        "Wio Tracker L1 Pro 1W"
+      ],
+      "meshcoreHardware": [
+        "WioTrackerL1",
+        "WioTrackerL1Eink",
+        "WioTrackerL1-1W"
+      ],
+      "deviceName": "WTL1_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "c3fc8c8da4a634a7868d807cc6f88640b1afa2a198d9a01a696b22085085fbf3"
+        },
+        "zip": {
+          "name": "wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "a6d8fa2ae10b80f676ae04600714651614cd70893f35b5e26604072873e98519"
+        },
+        "hex": {
+          "name": "wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540486,
+          "sha256": "4081b7e56cb962cfaff0e1014537ae1d097b2c86298fa44b6e6d08bc6a641027"
+        }
+      }
+    },
+    {
+      "id": "wiscore_rak3401_auto",
+      "label": "RAK3401 - adaptive internal / W25Q16 / RAK15001",
+      "productNames": [
+        "RAK3401",
+        "RAK WisBlock RAK3401"
+      ],
+      "meshcoreHardware": [
+        "RAK_3401"
+      ],
+      "deviceName": "3401_DFU",
+      "storage": "adaptive",
+      "files": {
+        "uf2": {
+          "name": "update-wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "ad5a802528ab1220203e0606fe0627c7fbe1290d8ede4b0bbb8218a491d47b5d"
+        },
+        "zip": {
+          "name": "wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192833,
+          "sha256": "4ffba64891a8370ecfbf38e7efab3ae11bfa92fa5bf6a383b3b5388b94d53fb8"
+        },
+        "hex": {
+          "name": "wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535778,
+          "sha256": "4604a8f5137fc2887cbcc21af8facb9ea63c36b5208f9b37a397ffec2a66a1f5"
+        }
+      }
+    },
+    {
+      "id": "wiscore_rak4631_auto",
+      "label": "RAK4631 - adaptive internal / W25Q16 / RAK15001",
+      "productNames": [
+        "RAK4631",
+        "RAK WisBlock RAK4631",
+        "Muzi Works R1 Neo",
+        "R1 Neo"
+      ],
+      "meshcoreHardware": [
+        "RAK_4631",
+        "R1Neo"
+      ],
+      "deviceName": "4631_DFU",
+      "storage": "adaptive",
+      "files": {
+        "uf2": {
+          "name": "update-wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "15cc02bd548b4567f5b1a84da182a5dc32fd722d3277d56e550b48883e935008"
+        },
+        "zip": {
+          "name": "wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192832,
+          "sha256": "162c015e4f181a8c87137b1a01d4ad9cdecabfb8bdf0638d1edd8d1d68772586"
+        },
+        "hex": {
+          "name": "wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535780,
+          "sha256": "1c701a5207f6e98a840172aede2579807c225613b0d63052cfd83a37ed608a2f"
+        }
+      }
+    },
+    {
+      "id": "wismesh_tag",
+      "label": "RAK WisMesh Tag",
+      "meshcoreHardware": [
+        "RAK_WisMesh_Tag"
+      ],
+      "deviceName": "RTAG_DFU",
+      "storage": "internal",
+      "files": {
+        "uf2": {
+          "name": "update-wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "9e0325dc61de1bfcabb9b61063500a1c2252a254e08605d61249844887807104"
+        },
+        "zip": {
+          "name": "wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.zip",
+          "size": 192833,
+          "sha256": "67b1ed995732ffe648e9adb6b1cb2c7fb934459c71b7da004c742032bd5bbf61"
+        },
+        "hex": {
+          "name": "wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.15_s140_6.1.1.hex",
+          "size": 535784,
+          "sha256": "40b189334650517ee00224a64a68218baa18789fe528ac5ee4cfe695a22438c4"
+        }
+      }
+    },
+    {
+      "id": "xiao_nrf52840_ble",
+      "label": "Seeed XIAO nRF52840 BLE",
+      "meshcoreHardware": [
+        "Xiao_nrf52",
+        "ikoka_handheld_nrf_e22_30dbm",
+        "ikoka_handheld_nrf_e22_30dbm_096",
+        "ikoka_nano_nrf_22dbm",
+        "ikoka_nano_nrf_30dbm",
+        "ikoka_nano_nrf_33dbm",
+        "ikoka_stick_nrf_22dbm",
+        "ikoka_stick_nrf_30dbm",
+        "ikoka_stick_nrf_33dbm",
+        "solarxiao_30S",
+        "solarxiao_33S"
+      ],
+      "deviceName": "XIAO_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "dcfa80ac4307e2325798dfee585a6e220ad6772e1c234fd957f65822e9efd28d"
+        },
+        "zip": {
+          "name": "xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "06442ec3bb3b5068f86c3f13fcef78a196da95132c65202f698678d8a212ddc1"
+        },
+        "hex": {
+          "name": "xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540492,
+          "sha256": "ffdb829f49fcb9c210c26c9c1da5ad69971b36ef5c492b255d2d3d4f73e06535"
+        }
+      }
+    },
+    {
+      "id": "xiao_nrf52840_ble_sense",
+      "label": "Seeed XIAO nRF52840 BLE Sense",
+      "meshcoreHardware": [
+        "Xiao_nrf52_Sense"
+      ],
+      "deviceName": "XIAO_DFU",
+      "storage": "qspi",
+      "files": {
+        "uf2": {
+          "name": "update-xiao_nrf52840_ble_sense_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/update-xiao_nrf52840_ble_sense_bootloader-v0.11.0-OTAFIX2.4.15_mbr.uf2",
+          "size": 88064,
+          "sha256": "bfe7e2e6454a6f2420a7c96445307b6ced8319c5618b1e58ec3f3b78fb2c4f25"
+        },
+        "zip": {
+          "name": "xiao_nrf52840_ble_sense_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/xiao_nrf52840_ble_sense_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.zip",
+          "size": 194546,
+          "sha256": "b8dd5a1f2e0ec68bc13feeaa4171cfd4ec0c01f9fa89f57d0a482927d66f69ce"
+        },
+        "hex": {
+          "name": "xiao_nrf52840_ble_sense_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.15/xiao_nrf52840_ble_sense_bootloader-v0.11.0-OTAFIX2.4.15_s140_7.3.0.hex",
+          "size": 540488,
+          "sha256": "97aa3d892c28ea6bb8ec5cae39cffc68dbb9f3bc045279fc972566a05e83c403"
+        }
+      }
+    }
+  ],
+  "unavailableProfiles": [
+    {
+      "id": "heltec_mesh_tower_v2",
+      "label": "Heltec MeshTower V2 - historical internal-only profile",
+      "meshcoreHardware": [
+        "Heltec_tower_v2"
+      ],
+      "reason": "Retired from normal releases in favor of the combined SD/internal profile. Existing internal-only bootloaders require a one-time local installation of the normal combined image via USB/BLE DFU or SWD; do not use a cross-profile LoRa update.",
+      "qualification": {
+        "status": "retired",
+        "sourceBoard": "heltec_mesh_tower_v2",
+        "storage": "internal",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "replacementProfile": "heltec_mesh_tower_v2_sdcard",
+        "localMigrationOnly": true,
+        "blockers": [
+          "Installed internal-only identity requires local migration, not cross-profile LoRa self-update."
+        ],
+        "evidence": [
+          "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.11"
+        ]
+      }
+    },
+    {
+      "id": "gat562_mesh_watch13",
+      "label": "GAT562 Mesh Watch13",
+      "meshcoreHardware": [
+        "GAT562_Mesh_Watch13"
+      ],
+      "reason": "A watch-specific QSPI source port avoids driving the vibration motor as an LED. It awaits physical power, DFU and update qualification; no verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "gat562_mesh_watch13",
+        "storage": "qspi",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Physical button, motor-off, flash and power-loss update qualification."
+        ],
+        "evidence": [
+          "https://github.com/gat-iot/GAT562-family/blob/main/GAT562%20Mesh%20Watch13%20V1.0%20SCH.pdf"
+        ]
+      }
+    },
+    {
+      "id": "heltec_mesh_solar",
+      "label": "Heltec Mesh Solar",
+      "meshcoreHardware": [
+        "Heltec_mesh_solar"
+      ],
+      "reason": "A guarded internal-staging Solar source port avoids conflicting LED/QSPI/rail definitions, preserves the real factory identity and services the author-confirmed watchdog. Carrier-revision power/reset and long DFU/update watchdog behavior still require hardware qualification. No verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "heltec_mesh_solar",
+        "storage": "internal",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Carrier revision, factory entry, power/reset and long DFU/apply watchdog waveform qualification.",
+          "Matching internal-staging S140 6.1.1 exact-base delta and signed self-update failure/power-loss qualification.",
+          "External staging remains unsupported: actual flash/rail routing conflicts with BSP BMS/indicator definitions."
+        ],
+        "evidence": [
+          "https://resource.heltec.cn/download/MeshSolar/Pin_map/MeshSolar_pinmap.jpg",
+          "https://github.com/meshtastic/firmware/pull/9337",
+          "https://github.com/HelTecAutomation/Heltec_nRF52/pull/8"
+        ]
+      }
+    },
+    {
+      "id": "heltec_rc52",
+      "label": "Heltec RadioCore RC52",
+      "productNames": [
+        "Heltec RC52",
+        "Heltec RC52 with display",
+        "Heltec RC52 without display",
+        "RC52",
+        "RC52 with display",
+        "RC52 without display"
+      ],
+      "meshcoreHardware": [
+        "heltec_rc52",
+        "heltec_rc52_without_display"
+      ],
+      "reason": "The compile-only RC52 profile detects the optional T108 display for USB/BLE DFU status and supports operation with the panel disconnected. Its factory DFU identity and hardware qualification are pending.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "heltec_rc52",
+        "storage": "internal",
+        "factoryIdentity": "unverified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Capture stock DFU USB VID/PID and INFO_UF2 board identity.",
+          "Verify app-preserving USB/BLE DFU, internal staging, and power behavior with and without the optional display."
+        ],
+        "evidence": [
+          "https://github.com/meshcore-dev/MeshCore/pull/3032",
+          "https://github.com/HelTecAutomation/RadioCore_Library/blob/main/src/boards/heltec_rc52.h",
+          "https://wiki.heltec.org/docs/devices/open-source-hardware/radio_core_series/meshtastic"
+        ]
+      }
+    },
+    {
+      "id": "lilygo_t_impulse_plus",
+      "label": "LilyGo T-Impulse Plus",
+      "meshcoreHardware": [
+        "LilyGo_T_Impulse_Plus"
+      ],
+      "reason": "A dedicated QSPI source port preserves T-Impulse Plus flash wiring, rail and controls. Physical flash, power, DFU and update qualification is still required; no verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "lilygo_t_impulse_plus",
+        "storage": "qspi",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Physical flash-rail, button, USB/BLE and power-loss update qualification."
+        ],
+        "evidence": [
+          "https://github.com/Xinyuan-LilyGO/T-Impulse-Plus"
+        ]
+      }
+    },
+    {
+      "id": "lilygo_techo_card",
+      "label": "LilyGo T-Echo Card",
+      "productNames": [
+        "T-Echo Card"
+      ],
+      "meshcoreHardware": [
+        "LilyGo_T-Echo_Card"
+      ],
+      "reason": "A Card-specific QSPI source port preserves its NFC configuration, flash rail and controls. Physical flash, USB/BLE and update qualification is still required; no verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "lilygo_techo_card",
+        "storage": "qspi",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Physical NFC, flash-rail, button, USB/BLE and power-loss update qualification."
+        ],
+        "evidence": [
+          "https://github.com/Xinyuan-LilyGO/T-Echo-Card"
+        ]
+      }
+    },
+    {
+      "id": "meshtiny",
+      "label": "Meshtiny",
+      "meshcoreHardware": [
+        "Meshtiny"
+      ],
+      "reason": "A dedicated Meshtiny QSPI source port preserves factory identity and real side/top controls. Physical flash, power, DFU and update qualification remains pending; no verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "meshtiny",
+        "storage": "qspi",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Physical side/top-button entry, flash and power-loss update qualification.",
+          "Matching application must use external raw staging; application flash macros cannot be inferred from the bootloader."
+        ],
+        "evidence": [
+          "https://shop.mtoolstec.com/bootloader-update-on-meshtiny.html",
+          "https://dl.mtoolstec.com/meshtiny/bootloader.uf2"
+        ]
+      }
+    },
+    {
+      "id": "muzi_base",
+      "label": "Muzi Base",
+      "productNames": [
+        "Muzi Base Uno",
+        "Muzi Base Duo",
+        "Muzi Base Uno SuperIO",
+        "Muzi Base Duo SuperIO"
+      ],
+      "meshcoreHardware": [
+        "muzi_base_duo",
+        "muzi_base_duo_superIO",
+        "muzi_base_uno",
+        "muzi_base_uno_superIO"
+      ],
+      "reason": "A Muzi Base QSPI source port covers the four carrier variants with the real factory identity, LED polarity and flash pins. Physical DFU, flash and update qualification remains pending; no verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "muzi_base",
+        "storage": "qspi",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Physical carrier-variant, flash, USB/BLE and power-loss update qualification."
+        ],
+        "evidence": [
+          "https://github.com/muzi-works/Adafruit_nRF52_Bootloader/tree/master/src/boards/muzi_base"
+        ]
+      }
+    },
+    {
+      "id": "nano_g2_ultra",
+      "label": "Nano G2 Ultra",
+      "meshcoreHardware": [
+        "Nano_G2_Ultra"
+      ],
+      "reason": "A dedicated Nano G2 Ultra QSPI source port preserves designer-confirmed flash/buttons and factory USB identity. Physical single-button DFU, flash and update qualification is pending; no verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "nano_g2_ultra",
+        "storage": "qspi",
+        "factoryIdentity": "verified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Physical single-button USB/BLE entry, flash and power-loss update qualification."
+        ],
+        "evidence": [
+          "https://wiki.bqvoy.com/meshtastic/nano_g2_ultra/nanog2ultra_19_jun_2023.pdf",
+          "https://wiki.bqvoy.com/meshtastic/nano_g2_ultra/nano_g2_nrf52840_bootloader-0.6.4_s140_6.1.1.hex.zip"
+        ]
+      }
+    },
+    {
+      "id": "thinknode_m4",
+      "label": "ThinkNode M4",
+      "meshcoreHardware": [
+        "ThinkNode_M4"
+      ],
+      "reason": "The compile-only M4 profile uses the documented user button and S140 6.1.1 application layout. Its test staging uses internal flash and leaves the board's 2 MB external flash untouched. Its USB identity is a compiler fixture.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "thinknode_m4",
+        "storage": "internal",
+        "factoryIdentity": "unverified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Capture the stock DFU USB descriptor and INFO_UF2 board identity and verify the bootloader installation route.",
+          "Verify safe entry, power/reset behavior, and app-preserving internal staging.",
+          "For external staging, verify the 2 MB flash pin routing."
+        ],
+        "evidence": [
+          "https://github.com/meshcore-dev/MeshCore/pull/3463",
+          "https://github.com/meshtastic/firmware/pull/8754",
+          "https://static-cdn.elecrow.com/wiki/ThinkNode-M4_Power_Bank_LoRa_Device_with_Meshtastic_Function_Powered_By_nRF52840.html"
+        ]
+      }
+    },
+    {
+      "id": "thinknode_m8",
+      "label": "ThinkNode M8",
+      "meshcoreHardware": [
+        "ThinkNode_M8"
+      ],
+      "reason": "A V0.3 QSPI compile-only source port exists, but its factory USB identity and disputed power pin are unresolved. Its zero USB identity is an invalid compiler fixture, not a flashable image. No verified download is available.",
+      "qualification": {
+        "status": "source-pending",
+        "sourceBoard": "thinknode_m8",
+        "storage": "qspi",
+        "factoryIdentity": "unverified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Factory USB descriptor and INFO_UF2 board identity; replace invalid zero identity before any hardware use.",
+          "Resolve P0.13 power-enable versus I2C rail and production hardware revision.",
+          "Physical power/entry, flash and interrupted update qualification."
+        ],
+        "evidence": [
+          "https://github.com/meshcore-dev/MeshCore/pull/3180",
+          "https://github.com/meshtastic/firmware/pull/11226"
+        ]
+      }
+    },
+    {
+      "id": "wio_wm1110",
+      "label": "Seeed Wio WM1110",
+      "meshcoreHardware": [
+        "wio_wm1110"
+      ],
+      "reason": "This target is the Wio WM1110 Dev Kit (SDK carrier), not Tracker 1110 or XIAO. Official installation is J-Link/SWD and its connector is CH340C USB-UART, not proven native-USB UF2. The official blank application starts at address zero, not an identified Adafruit factory bootloader layout. Exact bootloader/SoftDevice identity, UART recovery and NFC configuration still need verification.",
+      "qualification": {
+        "status": "source-blocked",
+        "sourceBoard": null,
+        "storage": "unknown",
+        "factoryIdentity": "unverified",
+        "hardwareQualified": false,
+        "blockers": [
+          "Exact bootloader/SoftDevice identity and layout; confirmed J-Link/SWD installation alone does not establish factory UF2 identity.",
+          "Safe Dev Kit UART transport/entry, recovery protocol and NFC configuration (CH340C UART0 TX P0.08/RX P0.06).",
+          "Native USB reachability is unproven; do not treat CH340C USB-UART as UF2."
+        ],
+        "evidence": [
+          "https://wiki.seeedstudio.com/Get_Started_with_Wio-WM1110_Dev_Kit/",
+          "https://github.com/Seeed-Studio/Seeed_Wio_WM1110_Dev_Board/blob/e34742993932c97731f513ffa3028d284b163d31/pca10056/blank/ses_blinky/wm1110_dev_kit_pca10056.emProject",
+          "https://wiki.seeedstudio.com/Wio-WM1110_Dev_Kit/Introduction/",
+          "https://github.com/meshcore-dev/MeshCore/pull/982"
+        ]
+      }
+    }
+  ],
+  "coverage": {
+    "releasedProfiles": 24,
+    "releasedHardware": 41,
+    "pendingProfiles": 10,
+    "pendingHardware": 14,
+    "blockedProfiles": 1,
+    "blockedHardware": 1,
+    "retiredProfiles": 1,
+    "retiredHardware": 1
+  }
+}

@@ -26,9 +26,10 @@ def enabled(platform, mcu, board, target, *, full=False):
                 and target in ("Waveshare_S3_LR1121_repeater", "Waveshare_S3_LR1121_repeater_observer_mqtt",
                                "Waveshare_S3_LR1121_room_server", "Waveshare_S3_LR1121_room_server_observer_mqtt"))))
         or (mcu == "esp32c6" and board == "esp32-c6-devkitm-1" and full
-            and target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_"))
+            and target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_", "M5Stack_Unit_C6L_repeater"))
         or (mcu == "esp32" and board == "ttgo-lora32-v1" and full
-            and target in ("LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt",
+            and target in ("LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_",
+                           "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt",
                            "LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_"))
         or (mcu == "esp32" and board == "ttgo-t-beam"
             and target in ("Tbeam_repeater_observer_mqtt", "Tbeam_room_server_observer_mqtt"))

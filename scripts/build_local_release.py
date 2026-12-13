@@ -31,7 +31,7 @@ from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       MANIFEST_SHA256 as BOOTLOADER_MANIFEST_SHA256,
                                       STABLE_2_4_13,
-                                      STABLE_2_4_14,
+                                      STABLE_2_4_15, STABLE_X1_CATALOGS,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
                                       PREVIEW_PROFILE_IDENTITIES,
@@ -257,7 +257,7 @@ def preview_bootloader_catalog() -> dict:
 
 def release_bootloader_version(firmware_version: str | None) -> str:
     if firmware_version == CASCADE_11902:
-        return STABLE_2_4_14
+        return STABLE_2_4_15
     if firmware_version in (CASCADE_11803, CASCADE_11901):
         return STABLE_2_4_13
     return BOOTLOADER_VERSION
@@ -265,7 +265,7 @@ def release_bootloader_version(firmware_version: str | None) -> str:
 
 def bootloader_version_for_target(target: str, firmware_version: str | None = None) -> str:
     stable_version = release_bootloader_version(firmware_version)
-    if stable_version in (STABLE_2_4_13, STABLE_2_4_14):
+    if stable_version in STABLE_X1_CATALOGS:
         return stable_version
     parsed = target_profiles([target])[target]
     hardware = parsed.get("sourceHardware")
@@ -288,9 +288,9 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
         return [], []
     stable_version = release_bootloader_version(firmware_version)
     catalog = load_bootloader_manifest(version=stable_version)
-    include_previews = include_previews and stable_version not in (STABLE_2_4_13, STABLE_2_4_14)
+    include_previews = include_previews and stable_version not in STABLE_X1_CATALOGS
     unavailable_profiles = catalog.get("unavailableProfiles", [])
-    if stable_version in (STABLE_2_4_13, STABLE_2_4_14):
+    if stable_version in STABLE_X1_CATALOGS:
         # This firmware target is newer than the pinned bootloader catalog.
         unavailable_profiles = [*unavailable_profiles, {
             "id": "heltec_mesh_pocket_v2",

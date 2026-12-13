@@ -67,9 +67,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.11.0-OTAFIX2.4.14 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
-            --pattern OTAFIX-2.4.14-bootloader-mota.zip --output site/_data/otafix-repeater-bootloader.zip
-          sha256sum --check <<< "320f1df6b090d1065050b9255695a39fb79e4929f580685d8166fa2eba504b5c  site/_data/otafix-repeater-bootloader.zip"
+          gh release download v0.11.0-OTAFIX2.4.15 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
+            --pattern OTAFIX-2.4.15-bootloader-mota.zip --output site/_data/otafix-repeater-bootloader.zip
+          sha256sum --check <<< "f4d5e4fde1fecafc666b7403d230364008d6772f13171d4fa396513f126c790a  site/_data/otafix-repeater-bootloader.zip"
+          MESHCORE_TEST_OTAFIX_BUNDLE=site/_data/otafix-repeater-bootloader.zip \
+            node --test test/test_browser_lora_ota_bootloader.js
 
       - name: Install pinned historical firmware mirror
         run: |

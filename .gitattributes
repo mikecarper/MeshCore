@@ -6,6 +6,9 @@ build.sh text eol=lf
 build_legacy.sh text eol=lf
 scripts/windows/python3 text eol=lf
 
+# The embedded updater checks the upstream manifest's exact SHA-256.
+docs/_data/bootloader*manifest.json -text
+
 # Empty final TSV columns are data, not accidental trailing whitespace.
 docs/releases/1.17.1.5-variant-map.tsv whitespace=-blank-at-eol
 

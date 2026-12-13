@@ -79,8 +79,10 @@ class ContactPathPool : public ContactPathStorage {
   static_assert(Handles > Resident && Handles < 0xffff, "Invalid path handle capacity");
   static_assert(Resident > 0 && Resident < 255, "Invalid path cache capacity");
   enum : uint8_t { DIRTY = 1, MARKED = 2, DETACH = 4 };
+  // A 32-bit checksum in Slot would add two padding bytes per handle.
+  // Keep checksums naturally aligned and use the same one-based handles.
+  uint32_t _checksums[Handles] = {};
   struct Slot {
-    uint32_t checksum = 0;
     uint16_t refs = 0;
     uint16_t location = NONE;
     uint8_t resident = 255;
@@ -157,7 +159,7 @@ class ContactPathPool : public ContactPathStorage {
     int index = makeRoom();
     if (index < 0) return -1;
     if (!_backend->readStoredPath(s->location, _entries[index].path) ||
-        checksum(_entries[index].path) != s->checksum) return -1;
+        checksum(_entries[index].path) != _checksums[h - 1]) return -1;
     _entries[index].handle = h;
     s->resident = index;
     touch(index);
@@ -182,7 +184,7 @@ public:
     const uint16_t h = allocate();
     if (h != NONE) {
       _slots[h - 1].location = location;
-      _slots[h - 1].checksum = checksum(path);
+      _checksums[h - 1] = checksum(path);
     }
     return h;
   }
@@ -191,6 +193,7 @@ public:
     Slot* s = slot(h);
     if (!s || --s->refs) return;
     if (s->resident != 255) _entries[s->resident].handle = 0;
+    _checksums[h - 1] = 0;
     *s = Slot();
   }
   bool read(uint16_t h, uint8_t path[64]) override {
@@ -205,7 +208,7 @@ public:
     // Serializing a whole contact table must not evict a dirty entry and
     // recursively rewrite the table it is currently reading.
     return _backend && s->location != NONE &&
-        _backend->readStoredPath(s->location, path) && checksum(path) == s->checksum;
+        _backend->readStoredPath(s->location, path) && checksum(path) == _checksums[h - 1];
   }
   const uint8_t* view(uint16_t h) override {
     static const uint8_t empty[64] = {};
@@ -224,7 +227,7 @@ public:
     if (old && old->refs == 1 && old->resident != 255) {
       memcpy(_entries[old->resident].path, path, 64);
       old->flags |= DIRTY;
-      old->checksum = checksum(path);
+      _checksums[h - 1] = checksum(path);
       touch(old->resident);
       return true;
     }
@@ -235,7 +238,7 @@ public:
     Slot& s = _slots[next - 1];
     s.location = old ? old->location : NONE;
     s.flags = DIRTY;
-    s.checksum = checksum(path);
+    _checksums[next - 1] = checksum(path);
     s.resident = index;
     memcpy(_entries[index].path, path, 64);
     _entries[index].handle = next;

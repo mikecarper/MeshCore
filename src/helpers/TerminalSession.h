@@ -12,10 +12,10 @@ static const size_t kTerminalCommandCapacity = 255 * 2 + 32;
 #ifndef MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY
 #define MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY 4096
 #endif
-static_assert(MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY >= 1024 &&
+static_assert(MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY >= 512 &&
               MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY <= 32768 &&
               (MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY & (MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY - 1)) == 0,
-              "Terminal initial capacity must be a power of two from 1024 to 32768");
+              "Terminal initial capacity must be a power of two from 512 to 32768");
 static const size_t kTerminalInitialOutputCapacity = MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY;
 static const size_t kTerminalOutputCapacity = 32768;
 

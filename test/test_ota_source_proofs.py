@@ -194,8 +194,8 @@ for full in 0 1; do
     found=0
     [[ " $PLATFORMIO_BUILD_FLAGS " == *" -DOTA_BOUNDED_SOURCE_PROOFS=1 "* ]] && found=1
     [ "$found" = "$expected" ] || exit 1
-    expected=0
-    if [ "$full" = 1 ] && [[ "$target" == *repeater* ]]; then expected=1; fi
+    # Both Tracker roles use the same initial terminal scrollback budget.
+    expected=$full
     found=0
     [[ " $PLATFORMIO_BUILD_FLAGS " == *" -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048 "* ]] && found=1
     [ "$found" = "$expected" ] || exit 1
