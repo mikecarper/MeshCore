@@ -169,6 +169,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                     "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt",
                     "Ebyte_EoRa-S3_room_server", "Ebyte_EoRa-S3_room_server_observer_mqtt",
                     "LilyGo_T3S3_repeater", "LilyGo_T3S3_room_server",
+                    "LilyGo_T3S3_sx1262_repeater", "LilyGo_T3S3_sx1262_room_server",
+                    "LilyGo_T3S3_sx1276_repeater", "LilyGo_T3S3_sx1276_room_server",
                     "LilyGo_T3S3_repeater_observer_mqtt", "LilyGo_T3S3_room_server_observer_mqtt")
                 self.assertEqual("-DMESH_COMPACT_ELEGANT_OTA=1" in result.stdout, compact_ota)
 

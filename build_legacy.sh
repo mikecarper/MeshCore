@@ -3966,6 +3966,8 @@ apply_esp32_full_size_profile() {
   # The 4 MiB universal images need both OTA slots. Replace only the
   # embedded upload page, keeping authentication and the upload endpoints.
   case "${env_name,,}" in
+    lilygo_t3s3_sx1262_repeater|lilygo_t3s3_sx1262_room_server|\
+    lilygo_t3s3_sx1276_repeater|lilygo_t3s3_sx1276_room_server|\
     lilygo_t3s3_repeater|lilygo_t3s3_room_server|\
     lilygo_t3s3_repeater_observer_mqtt|lilygo_t3s3_room_server_observer_mqtt)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_ELEGANT_OTA=1"
@@ -4020,6 +4022,7 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
+    tenstar_c3_sx1262_repeater|\
     heltec_wireless_tracker_room_server|heltec_wireless_tracker_room_server_observer_mqtt|\
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
     heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v3_repeater|heltec_v3_repeater_observer_mqtt)

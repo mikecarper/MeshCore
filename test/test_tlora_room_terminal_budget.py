@@ -28,6 +28,12 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
+    def test_legacy_tenstar_budget_only_applies_to_sx1262_repeater(self):
+        self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048",
+                      self.profile_flags("Tenstar_C3_sx1262_repeater"))
+        self.assertNotIn("MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY",
+                         self.profile_flags("Tenstar_C3_sx1268_repeater"))
+
     def test_canonical_and_observer_rooms_keep_complete_budget(self):
         for target in ("LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_",
                        "LilyGo_TLora_V2_1_1_6_room_server",
