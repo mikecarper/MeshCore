@@ -74,13 +74,13 @@ cover processor use only. The radio and display also draw power.
 
 | Use | Saved per day | Reduction |
 | --- | ---: | ---: |
-| Quiet repeater, 3 received and 1 reply/min (projected) | **21 mAh** | **23%** |
+| Quiet repeater, 3 received and 1 reply/min | **20 mAh** | **37%** |
 | Repeater, 35 received and 8 replies/min | **16–23 mAh** | **11–15%** |
 | Repeater, 62 received and 13 replies/min | **12 mAh** | **6%** |
 | Bluetooth Companion, 35 received/min | **26 mAh** | **8%** |
 
 On a **3,000 mAh battery**, the quiet repeater would save about **0.7% of a
-full charge per day**. We estimated that row from busier tests. If `on`
+full charge per day**. If `on`
 already uses the same clock and timing as `max`, expect no extra savings.
 
 ## More settings and test results
@@ -388,7 +388,7 @@ board loads add to both estimates.
 
 | Packets per minute | `on` per day | `max` per day | Share of a 3,000 mAh charge saved daily |
 | --- | ---: | ---: | ---: |
-| Quiet repeater, 3 received and 1 reply (projected) | 90 mAh | 69 mAh | 0.7% |
+| Quiet repeater, 3 received and 1 reply | 54 mAh | 34 mAh | 0.7% |
 | Repeater, 35 received and 8 replies | 144–151 mAh | 128 mAh | 0.5–0.8% |
 | Repeater, 62 received and 13 replies | 188 mAh | 176 mAh | 0.4% |
 | Bluetooth Companion, 35 received | 329 mAh | 304 mAh | 0.9% |
@@ -396,12 +396,12 @@ board loads add to both estimates.
 The repeater ran at 80 MHz with 64 ms and 512 ms polls. The range at
 35 received per minute uses both 64 ms trials.
 
-**Quiet repeater.** We counted each reception and reply once and assumed
-processor power changes linearly with that total. The tests covered 43 and
-75 packets per minute. Extending the line down to 4 gives about 12.47 mW
-with `on` (runs 9 and 18) and 9.57 mW with `max` (runs 22 and 35).
-We skipped run 16 because it included a noise-floor calibration. The quiet
-estimate is less certain because we didn’t test that rate directly.
+**Quiet repeater.** In [four one-minute trials](test-results/heltec_v4_quiet_repeater.csv)
+the V4 received 12 of 12 packets and the peer heard all four replies.
+An instrumented build used the two poll intervals at 80 MHz. We estimated
+daily use from time spent in sleep calls, comparing run 1 with the average
+of runs 2 and 3. Run 4 included a noise-floor calibration, so we left it
+out of the comparison. These short trials didn’t measure battery current.
 
 **Bluetooth Companion.** Both modes used a 32 ms poll. We compared the
 automatic 40–80 MHz clock with fixed 80 MHz. At 3 received per minute,

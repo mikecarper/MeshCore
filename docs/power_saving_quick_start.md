@@ -62,13 +62,14 @@ Test reception before leaving a remote node.
 
 | Heltec V4.2 example | Estimated processor savings per day with Max |
 | --- | ---: |
-| Quiet repeater, 3 received and 1 reply/min (projected) | **21 mAh (23%)** |
+| Quiet repeater, 3 received and 1 reply/min | **20 mAh (37%)** |
 | Repeater, 35 received and 8 replies/min | **16–23 mAh (11–15%)** |
 | Repeater, 62 received and 13 replies/min | **12 mAh (6%)** |
 | Bluetooth Companion, 35 received/min | **26 mAh (8%)** |
 
 Percentages compare processor use with `on`. Your whole node also powers
-the radio and other hardware. The quiet estimate comes from busier tests.
+the radio and other hardware. The [quiet test](test-results/heltec_v4_quiet_repeater.csv)
+used four one-minute trials.
 
 [Full guide](power_saving.md) · [Savings estimates](power_saving.md#estimated-battery-savings-per-day) ·
 [Repeater data](test-results/bellevue_g2_clock_trials.csv) ·

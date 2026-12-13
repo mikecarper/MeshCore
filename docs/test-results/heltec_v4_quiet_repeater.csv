@@ -1,0 +1,5 @@
+run,poll_ms,idle_mhz,work_mhz,scheduled_rx,scheduled_replies,peer_sent,received,sent,peer_received,receiver_errors,peer_errors,elapsed_ms,sleep_calls,sleep_call_us,calibration_seen,estimated_awake_pct,estimated_chip_mW,estimated_chip_mAh_per_day_at_3v7_90pct
+1,64,80,80,3,1,3,3,1,1,0,0,60038,873,55712344,0,7.20,7.487,53.96
+2,512,80,80,3,1,3,3,1,1,0,0,60100,115,57567846,0,4.21,4.707,33.93
+3,512,80,80,3,1,3,3,1,1,0,0,60078,115,57550034,0,4.21,4.702,33.89
+4,64,80,80,3,1,3,3,1,1,0,0,60039,862,55142404,1,8.16,8.371,60.33
