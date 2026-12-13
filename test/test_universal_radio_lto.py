@@ -125,6 +125,9 @@ apply_esp32_full_size_profile "$2"
 printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
 '''
         for full, target, expected in (("1", "Ebyte_EoRa-S3_Repeater", True),
+                                       ("1", "LilyGo_T3S3_repeater_observer_mqtt", True),
+                                       ("1", "LilyGo_T3S3_room_server_observer_mqtt", True),
+                                       ("0", "LilyGo_T3S3_repeater_observer_mqtt", False),
                                        ("1", "LilyGo_T3S3_sx1262_repeater", True),
                                        ("1", "LilyGo_T3S3_sx1262_room_server", True),
                                        ("1", "LilyGo_T3S3_sx1276_repeater", True),
@@ -148,7 +151,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 self.assertEqual("-DMESH_UNIVERSAL_LTO=1" in result.stdout, expected)
                 self.assertEqual("post:scripts/esp32_universal_radio_lto.py" in result.stdout, expected)
                 compact_ota = full == "1" and target in (
-                    "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
+                    "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt",
+                    "LilyGo_T3S3_repeater_observer_mqtt", "LilyGo_T3S3_room_server_observer_mqtt")
                 self.assertEqual("-DMESH_COMPACT_ELEGANT_OTA=1" in result.stdout, compact_ota)
 
     def test_link_flags_preserve_existing_linker_and_archive_configuration(self):
@@ -181,10 +185,13 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
             before = copy.deepcopy(dict(env))
             with self.subTest(target=target):
                 self.assertTrue(POLICY.install(env))
-                self.assertEqual(env["LINKFLAGS"], [*before["LINKFLAGS"], *POLICY.LINK_FLAGS,
+                self.assertEqual(env["LINKFLAGS"], [*before["LINKFLAGS"], "-flto", "-flto-partition=1to1",
+                                                   "-ffunction-sections", "-fdata-sections",
+                                                   "-mtext-section-literals", "-mlongcalls",
                                                    "-mfix-esp32-psram-cache-issue",
                                                    "-fno-tree-loop-im", "-fno-partial-inlining",
-                                                   "-mno-target-align"])
+                                                   "-mno-target-align", "--param=max-crossjump-edges=1000",
+                                                   "-fno-inline-functions-called-once"])
                 self.assertFalse(any("rom.newlib-nano" in flag for flag in env["LINKFLAGS"]))
                 self.assertEqual(env["AR"], before["AR"])
                 self.assertEqual(env["RANLIB"], before["RANLIB"])
@@ -216,9 +223,12 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                     self.assertEqual([item for item in scripts if item != hook], original)
                     self.assertEqual(scripts.count(hook), 1)
                     self.assertIn("pre:scripts/generate_cert_bundle.py", scripts)
-                    for flag in (*POLICY.LINK_FLAGS, "-mfix-esp32-psram-cache-issue", "-fno-tree-loop-im",
-                                 "-fno-partial-inlining", "-mno-target-align", "-D MESH_UNIVERSAL_LTO=1"):
+                    env = Environment(mcu="esp32", board="ttgo-t-beam", target=target[4:])
+                    self.assertTrue(POLICY.install(env))
+                    for flag in (*env["LINKFLAGS"][1:], "-D MESH_UNIVERSAL_LTO=1"):
                         self.assertIn(flag, flags)
+                    for operation in ("memcpy", "memset", "strcpy", "strncpy"):
+                        self.assertIn(f"-fno-builtin-{operation}", flags)
                     self.assertNotIn("-fno-inline-small-functions", flags)
                 else:
                     self.assertNotIn(hook, scripts)

@@ -2060,7 +2060,8 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                     self.assertNotIn("-DOTA_SHARED_COMPANION_QUEUE", result.stdout)
             if target in ("Heltec_v3_companion_radio_full", "generic_espnow_companion_radio_full"):
                 self.assertNotIn("-DONE_KEY_DM_COMPACT_HELD", result.stdout)
-            if target == "generic_espnow_companion_radio_full":
+            if target in ("generic_espnow_companion_radio_full", "heltec_tracker_v2_companion_radio_full_femon",
+                          "heltec_tracker_v2_companion_radio_full_femoff"):
                 self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
             if target == "Heltec_Wireless_Paper_companion_radio_full":
                 self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", result.stdout)

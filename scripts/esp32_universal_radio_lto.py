@@ -52,6 +52,10 @@ def install(build_env):
         # The T-Beam's PSRAM cache workaround must also affect LTO codegen.
         flags.extend(("-mfix-esp32-psram-cache-issue", "-fno-tree-loop-im", "-fno-partial-inlining",
                       "-mno-target-align"))
+        if build_env.get("BOARD") == "ttgo-t-beam":
+            flags[flags.index("-flto-partition=one")] = "-flto-partition=1to1"
+            # Match both observer recipes at the final LTO pass.
+            flags.extend(("--param=max-crossjump-edges=1000", "-fno-inline-functions-called-once"))
     build_env.AppendUnique(LINKFLAGS=flags)
     return True
 

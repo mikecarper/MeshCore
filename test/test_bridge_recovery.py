@@ -116,6 +116,7 @@ public:
  bool _initialized=false,allowed=true;Seen _seen_packets;
  BridgeBase(NodePrefs* prefs,mesh::PacketManager* mgr,mesh::RTCClock* rtc):_prefs(prefs),_mgr(mgr),_rtc(rtc){}
  virtual ~BridgeBase()=default;
+ bool isRunning() const {return _initialized;}
  virtual void begin()=0;virtual void end()=0;virtual void loop()=0;
  virtual void sendPacket(mesh::Packet*)=0;virtual void onPacketReceived(mesh::Packet*)=0;
  bool allowsPacket(const mesh::Packet*)const{return allowed;}

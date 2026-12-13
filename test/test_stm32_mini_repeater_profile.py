@@ -422,7 +422,7 @@ int main() {
 
     def test_measured_compiler_flags_reach_both_compile_and_lto_link(self):
         tokens = shlex.split(self.flags)
-        for flag in ("-Oz", "-flto", *LINK_SIZE_FLAGS):
+        for flag in ("-Oz", "-flto", "-fno-move-loop-invariants", *LINK_SIZE_FLAGS):
             self.assertIn(flag, tokens)
         for flag in LINK_ONLY_SIZE_FLAGS:
             self.assertNotIn(flag, tokens)

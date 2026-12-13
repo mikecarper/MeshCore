@@ -3963,8 +3963,17 @@ apply_esp32_full_size_profile() {
     return 0
   fi
 
+  # The 4 MiB universal images need both OTA slots. Replace only the
+  # embedded upload page, keeping authentication and the upload endpoints.
   case "${env_name,,}" in
-    tbeam_repeater_observer_mqtt)
+    lilygo_t3s3_repeater_observer_mqtt|lilygo_t3s3_room_server_observer_mqtt)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_ELEGANT_OTA=1"
+      record_build_reduction "WiFi OTA uses the compact upload page; authenticated upload protocol retained"
+      ;;
+  esac
+
+  case "${env_name,,}" in
+    tbeam_repeater_observer_mqtt|tbeam_room_server_observer_mqtt)
       # Keep boot-time crash reporting and both OTA slots on 4 MiB T-Beams.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1"
       record_build_reduction "CLI replies use concise wording; commands and settings retained"
@@ -4193,7 +4202,7 @@ apply_esp32_full_size_profile() {
     heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v2_repeater|heltec_v3_repeater|\
     heltec_wireless_paper_repeater|lilygo_teth_elite_sx1262_repeater|\
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|\
-    xiao_c3_repeater|xiao_s3_repeater|xiao_s3_wio_repeater)
+    tenstar_c3_repeater|xiao_c3_repeater|xiao_s3_repeater|xiao_s3_wio_repeater)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FLOOD_RULE_ACTIVITY_RTC=1"
       ;;
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
@@ -4973,9 +4982,9 @@ apply_companion_radio_full_profile() {
           record_build_reduction \
             "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
         elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
           record_build_reduction \
-            "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
+            "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
         fi
       else
         # Keep all 224 frames during OTA too; RTC FAST holds 34 existing

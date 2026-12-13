@@ -5,6 +5,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -33,7 +34,7 @@ class Node:
         return str(self.path)
 
 
-class BuildEnv:
+class BuildEnv(dict):
     def __init__(self, path):
         self.path = Path(path)
         self.registrations = []
@@ -50,6 +51,74 @@ class BuildEnv:
 
 
 class GnssVersionTrimTests(unittest.TestCase):
+    def test_rak_providers_only_require_reviewed_gnss_messages(self):
+        # Recheck the library's cache requirements when a provider changes.
+        reviewed = {
+            "begin", "enableGNSS", "flushPVT", "getAltitude", "getDateValid",
+            "getDay", "getGnssFixOk", "getHour", "getLatitude", "getLongitude",
+            "getMinute", "getMonth", "getPVT", "getSIV", "getSecond",
+            "getTimeValid", "getUnixEpoch", "getYear", "powerSaveMode",
+            "saveConfigSelective", "setI2COutput", "setMeasurementRate",
+        }
+        for filename, instance in (("RakI2cGpsDriver.h", "_gnss"),
+                                   ("EnvironmentSensorManager.cpp", "ublox_GNSS")):
+            source = (ROOT / "src/helpers/sensors" / filename).read_text(encoding="utf-8")
+            calls = set(re.findall(r"\b" + instance + r"\s*\.\s*(\w+)\s*\(", source))
+            self.assertIn("getPVT", calls)
+            self.assertFalse(calls - reviewed, (filename, calls - reviewed))
+
+    def test_rak_cache_filter_keeps_navigation_time_and_configuration(self):
+        source = SOURCE + TRIM.UBX_CACHE + """
+  switch (msg->cls)
+  {
+  case UBX_CLASS_NAV:
+    if (msg->id == UBX_NAV_STATUS) unused();
+    else if (msg->id == UBX_NAV_PVT && msg->len == 92) ++updates;
+    else if (msg->id == UBX_NAV_ODO && msg->len == 20) unused();
+    break;
+  case UBX_CLASS_CFG:
+    ++updates;
+    break;
+  case UBX_CLASS_TIM:
+    unused();
+    break;
+  }
+}
+"""
+        with patch.object(TRIM, "SOURCE_SHA256", TRIM.digest(source)):
+            for name in ("RAK_3401_repeater", "RAK_4631_companion_radio_usb", None):
+                self.assertIn("unused()", TRIM.patched_source(source, name))
+            for name in TRIM.RAK_CACHE_TARGETS:
+                self.assertNotIn("unused()", TRIM.patched_source(source, name))
+            body = TRIM.patched_source(source, "RAK_4631_repeater").split(TRIM.UBX_CACHE)[1]
+        compiler = shutil.which("g++")
+        if not compiler:
+            self.skipTest("g++ unavailable")
+        harness = """
+        enum { UBX_CLASS_NAV = 1, UBX_CLASS_CFG = 6, UBX_NAV_PVT = 7 };
+        struct Packet { int cls, id, len; };
+        int updates;
+        void cache(Packet *msg) {
+        """ + body + """
+        int main() {
+          for (int cls = 0; cls < 256; ++cls) for (int id = 0; id < 256; ++id) {
+            Packet msg{cls, id, 92};
+            updates = 0;
+            cache(&msg);
+            if (updates != (cls == 6 || (cls == 1 && id == 7))) return 1;
+            msg.len = 91;
+            updates = 0;
+            cache(&msg);
+            if (updates != (cls == 6)) return 2;
+          }
+        }
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / "cache"
+            subprocess.run([compiler, "-x", "c++", "-", "-o", str(exe)], input=harness,
+                           text=True, check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_both_reviewed_revisions_use_the_same_bounded_transform(self):
         for hash_name in ("SOURCE_SHA256", "SOURCE_2_2_28_SHA256"):
             with self.subTest(revision=hash_name), patch.object(TRIM, hash_name, TRIM.digest(SOURCE)):

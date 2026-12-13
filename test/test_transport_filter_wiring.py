@@ -97,7 +97,7 @@ struct BridgeBase : AbstractBridge {
    IngressSourceScope scope(*this, source); handleReceivedPacket(p);
  }
  void handleReceivedPacket(mesh::Packet*);
- uint16_t fletcher16(const uint8_t*,size_t) {return 0;}
+ static uint16_t fletcher16(const uint8_t*,size_t) {return 0;}
 };
 struct Serial {
  unsigned writes=0;
@@ -124,6 +124,7 @@ struct RS232Bridge : BridgeBase {
  rsdiag::Stats _stats;
  void expireProbeTransmit(uint32_t);
  void drainTransmit(uint32_t,bool blocking=false);
+ uint16_t encodePacketFrame(mesh::Packet*,uint8_t*) const;
  void sendPacket(mesh::Packet*) override;
 };
 struct ESPNowBridge : BridgeBase {
@@ -422,7 +423,8 @@ int main() {
         methods = []
         for name, signatures in {
             'BridgeBase': ['void BridgeBase::handleReceivedPacket('],
-            'RS232Bridge': ['void RS232Bridge::expireProbeTransmit(', 'void RS232Bridge::drainTransmit(', 'void RS232Bridge::sendPacket('],
+            'RS232Bridge': ['void RS232Bridge::expireProbeTransmit(', 'void RS232Bridge::drainTransmit(',
+                            'uint16_t RS232Bridge::encodePacketFrame(', 'void RS232Bridge::sendPacket('],
             'ESPNowBridge': ['void ESPNowBridge::sendPacket('],
             'MQTTBridge': ['void MQTTBridge::sendPacket(', 'void MQTTBridge::onPacketReceived('],
         }.items():
