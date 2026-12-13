@@ -1464,6 +1464,7 @@ jobs:
           python3 -B test/test_hwcdc_role_transport.py -v
           python3 -B test/test_hwcdc_write_capacity.py -v
           python3 -B test/test_esp32_file_buffer_fix.py -v
+          python3 -B test/test_esp32_framework_sd.py -v
           python3 -B test/test_companion_usb_logging_reply.py
           python3 -B test/test_esp32_tinyusb_cooperative_output.py
           python3 -B test/test_esp32_tinyusb_role_hygiene.py

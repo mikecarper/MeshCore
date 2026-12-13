@@ -22,6 +22,7 @@ ARDUINO = r'''
 #define INPUT_PULLUP 2
 #define INPUT_PULLDOWN 3
 #define HSPI 1
+#define FSPI 2
 #define PIN_TFT_CS 47
 #define PIN_TFT_DC 48
 #define PIN_TFT_SCL 16
@@ -118,13 +119,17 @@ SPI = r'''
 #include <Arduino.h>
 struct SPIClass {
   bool live=false;
-  explicit SPIClass(int=0) {}
+  int controller;
+  explicit SPIClass(int id=0) : controller(id) {}
 #ifdef TEST_BOOL_SPI_BEGIN
   bool begin(int clk,int miso,int mosi,int cs) {
 #else
   void begin(int clk,int miso,int mosi,int cs) {
 #endif
     assert(clk==PIN_TFT_SCL && miso==PIN_TFT_MISO && mosi==PIN_TFT_SDA && cs==PIN_TFT_CS);
+#ifdef HELTEC_V4_R8_TFT
+    assert(controller==FSPI && "R8 display and SD must not reconfigure the HSPI radio");
+#endif
     if (automatic()) assert(transactions>=6 && levels[PIN_TFT_LEDA_CTL]==LOW);
     ++spi_begins;
     live=scenario!="spi-fail";

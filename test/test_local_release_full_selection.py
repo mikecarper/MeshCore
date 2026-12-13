@@ -773,7 +773,9 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
         standard = "RAK_4631_repeater_lora_ota_no_external_sensors"
         for version, target in ((release.CASCADE_11803, unified),
                                 (release.CASCADE_11901, unified),
-                                (release.CASCADE_11901, standard)):
+                                (release.CASCADE_11901, standard),
+                                (release.CASCADE_11902, unified),
+                                (release.CASCADE_11902, standard)):
             with self.subTest(version=version, target=target):
                 ordinary = sensor_pair(target)
                 self.assertEqual(release.embedded_bootloader_targets(ordinary), [target])
@@ -784,14 +786,14 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                 for entry in embedded:
                     manifest = entry["manifest"]
                     sensor = release.nrf52_sensor_profile(manifest)
-                    manifest["artifact_target"] = f"{target}-with-bootloader-2.4.13-{sensor}-ota"
+                    manifest["artifact_target"] = f"{target}-with-bootloader-{boot_version}-{sensor}-ota"
                     manifest["embedded_bootloader"].update(
-                        release="2.4.13", profile=profile["id"],
+                        release=boot_version, profile=profile["id"],
                         manifest_sha256=release.catalog_settings(boot_version)[2],
                         asset_sha256=profile["files"]["zip"]["sha256"])
                 receipt = release.validate_embedded_bootloader_records(
                     ordinary, embedded[1:], firmware_version=version)
-                self.assertEqual(receipt["release"], "2.4.13")
+                self.assertEqual(receipt["release"], "2.4.14" if version == release.CASCADE_11902 else "2.4.13")
                 self.assertNotIn("preview_release", receipt)
                 self.assertEqual(receipt["targets"], [target])
                 self.assertEqual(receipt["firmware_count"], 1)
@@ -894,6 +896,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                     release.embedded_bootloader_selection(records)
 
     def test_embedded_builds_are_sequential_resumable_and_in_separate_scrubbed_output(self):
+        self.assertEqual(release.DEFAULT_VERSION, release.CASCADE_11902)
         ordinary = sensor_pair("z_repeater") + sensor_pair("a_room_server")
         environment = {"OUTPUT_DIR": "old", "OTHER": "keep", "PLATFORMIO_BUILD_DIR": "/pinned",
                        "MESHCORE_NRF52_EMBED_BOOTLOADER": "wrong",
@@ -918,7 +921,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             self.assertEqual([item[1][3] for item in calls], ["a_room_server", "z_repeater"])
             for _, command, log, _ in calls:
                 self.assertEqual(command, ["bash", "build_legacy.sh", "build-firmware", command[3],
-                    "--with-bootloader", "2.4.13", "--firmware-version", release.DEFAULT_VERSION,
+                    "--with-bootloader", "2.4.14", "--firmware-version", release.DEFAULT_VERSION,
                     "--radio-preset", "usa-cascade-fixed", "--profile", "cascade",
                     "--require-ota", "--resume"])
                 self.assertEqual(log.parent, root / "embedded/build-logs")
@@ -992,7 +995,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             with self.subTest(explicit=explicit, separate=separate), tempfile.TemporaryDirectory() as temp:
                 root, source = Path(temp), "deadbeef" + "a" * 32
                 version = ("v1.18.0.2-halo-keymind-cascade-dev" if explicit
-                           else "v1.19.0.1-halo-keymind-cascade-dev")
+                           else "v1.19.0.2-halo-keymind-cascade-dev")
                 args = ["release", "--firmware-version", version] if explicit else ["release"]
                 release_root = root / ".releases"
                 work_root = root / "work" if separate else release_root

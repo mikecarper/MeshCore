@@ -43,7 +43,7 @@ from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, CASCADE_1
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_VERSION = CASCADE_11901
+DEFAULT_VERSION = CASCADE_11902
 RADIO = {"frequency_mhz": 910.525, "bandwidth_khz": 62.5,
          "spreading_factor": 7, "coding_rate": 5}
 BOOTLOADER_ENVIRONMENT = ("MESHCORE_NRF52_EMBED_BOOTLOADER",
