@@ -202,6 +202,9 @@ jobs:
           --firmware-version v1.19.0.1-halo-keymind-cascade-dev
           --radio-preset usa-cascade-fixed --profile cascade --standard --require-ota
 
+      - name: Verify compact field arithmetic in the linked Mesh Pocket image
+        run: python3 -B scripts/check_nrf52_companion_crypto.py .pio/build/Mesh_pocket_companion_radio_usb/firmware.elf
+
       - name: Compile both legacy T096 BLE FEM settings with their RAM gates
         # Sequential environments in one process; do not replace these with
         # Full overlays, which have different OTA and runtime allocations.

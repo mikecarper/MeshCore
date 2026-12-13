@@ -4782,6 +4782,11 @@ apply_companion_radio_full_profile() {
             "${env_name,,}" == rak_wismesh_tag_companion_radio_full ]]; then
       # Share CLI code and retain every OTA target name within the existing app slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
+      if [[ "${env_name,,}" == mesh_pocket_companion_radio_full ]]; then
+        # Use the same compact field arithmetic as RAK4631 Full to keep the
+        # e-paper UI and both transports in the existing 696 KiB app slot.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1"
+      fi
     fi
     if ! has_nrf52_dedicated_usb_logging "$env_name"; then
       # The T1000-E's primary CDC transport is the only USB interface. Its
@@ -4943,9 +4948,9 @@ apply_companion_radio_full_profile() {
       # independent; the saved WiFi/BLE selection applies on the next boot.
       # Only CPU-owned retained frames use RTC; the borrowed OTA context
       # stays in ordinary DRAM and keeps 128 receive frames while active.
-      # Keep extra cold frames in RTC SLOW to leave DRAM for the game inbox.
+      # 36 FAST and 40 SLOW frames leave DRAM for the UI and game inbox.
       append_platformio_build_unflags "-DOFFLINE_QUEUE_SIZE=256"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
         "Cardputer Full: USB plus selected WiFi or Bluetooth; 254 offline frames normally, 128 during mOTA"
       ;;
