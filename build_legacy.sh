@@ -4432,12 +4432,26 @@ apply_lora_ota_no_external_sensors_profile() {
   fi
 }
 
-apply_rak4631_full_size_profile() {
+apply_rak_full_size_profile() {
   [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
+  local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
   case "${1,,}" in
+    rak_3401_repeater_unified_lora_ota|rak_4631_repeater_gps_power|\
+    rak_4631_repeater_ethernet|rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
+      # OTAFIX caps the application at 0xE0000, below the normal linker limit.
+      # Keep every sensor, OTA name and CLI reply in these embedded images.
+      [ "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" = 2.4.14 ] || return 0
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
+      if [[ "${1,,}" == rak_4631_room_server_* ]]; then
+        # Room Server does not use the repeater's CLI prefix transform.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_SCALAR=1"
+      else
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
+      fi
+      ;;
     rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
       # App-only and embedded images use the same OTAFIX application limit.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} --param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
       [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || return 0
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1"
       record_build_reduction \
@@ -4777,14 +4791,17 @@ apply_companion_radio_full_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DMESH_CLI_COMPACT_REPLIES_DEFAULT=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
       record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
       record_build_reduction "RAK3401: verbose mesh debug output omitted; runtime USB packet logging retained"
-    elif [[ "${env_name,,}" == mesh_pocket_companion_radio_full ||
+    elif [[ "${env_name,,}" == heltec_t096_companion_radio_full_fem* ||
+            "${env_name,,}" == r1neo_companion_radio_full ||
+            "${env_name,,}" == mesh_pocket_companion_radio_full ||
             "${env_name,,}" == heltec_t1_companion_radio_full ||
             "${env_name,,}" == rak_wismesh_tag_companion_radio_full ]]; then
       # Share CLI code and retain every OTA target name within the existing app slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
-      if [[ "${env_name,,}" == mesh_pocket_companion_radio_full ]]; then
-        # Use the same compact field arithmetic as RAK4631 Full to keep the
-        # e-paper UI and both transports in the existing 696 KiB app slot.
+      if [[ "${env_name,,}" == mesh_pocket_companion_radio_full ||
+            "${env_name,,}" == r1neo_companion_radio_full ||
+            "${env_name,,}" == heltec_t096_companion_radio_full_fem* ]]; then
+        # Retain the board UI, Reader and both transports in the 696 KiB slot.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1"
       fi
     fi
@@ -4825,13 +4842,9 @@ apply_companion_radio_full_profile() {
       append_platformio_build_unflags "-DMESH_DEBUG=1 -DMESH_DEBUG"
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_NRF52_COMPANION_CLI_PACKING=1 -DCOMPANION_READER_COMPACT_STREAM=1 -DED25519_COMPACT_FIELD=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
       record_build_reduction "X1: verbose mesh debug output omitted; runtime USB packet logging retained"
+      # Use the smaller index while retaining every OTA target name.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
     fi
-    case "$env_name" in
-      Heltec_t096_companion_radio_full_fem*|MeshTracker_X1_companion_radio_full)
-        # Use the smaller index while retaining every OTA target name.
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
-        ;;
-    esac
     record_build_reduction \
       "nRF52 Full: 256 offline frames normally; 128 while mOTA borrows queue storage"
 
@@ -6116,7 +6129,7 @@ build_firmware_one_profile() {
   apply_stm32_companion_size_profile "$env_name"
   apply_nrf52_size_profile "$env_name"
   apply_lora_ota_no_external_sensors_profile "$env_name"
-  apply_rak4631_full_size_profile "$env_name"
+  apply_rak_full_size_profile "$env_name"
   apply_rak4631_rak15002_sd_store_profile "$env_name"
   apply_radio_overrides "$env_name"
   apply_firmware_profile_overrides "$pio_env_name"

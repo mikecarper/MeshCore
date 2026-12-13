@@ -22,7 +22,7 @@ ARDUINO = r'''
 #define INPUT_PULLUP 2
 #define INPUT_PULLDOWN 3
 #define HSPI 1
-#define FSPI 2
+#define FSPI 0
 #define PIN_TFT_CS 47
 #define PIN_TFT_DC 48
 #define PIN_TFT_SCL 16
@@ -117,10 +117,14 @@ inline void delayMicroseconds(unsigned us) { now_us+=us; }
 SPI = r'''
 #pragma once
 #include <Arduino.h>
+inline bool bus_live[2]={};
+inline int last_spi_host=-1;
 struct SPIClass {
-  bool live=false;
   int controller;
-  explicit SPIClass(int id=0) : controller(id) {}
+  explicit SPIClass(int id=HSPI) : controller(id) {
+    assert(id==HSPI || id==FSPI);
+    last_spi_host=id;
+  }
 #ifdef TEST_BOOL_SPI_BEGIN
   bool begin(int clk,int miso,int mosi,int cs) {
 #else
@@ -132,13 +136,13 @@ struct SPIClass {
 #endif
     if (automatic()) assert(transactions>=6 && levels[PIN_TFT_LEDA_CTL]==LOW);
     ++spi_begins;
-    live=scenario!="spi-fail";
+    bus_live[controller]=scenario!="spi-fail";
 #ifdef TEST_BOOL_SPI_BEGIN
-    return live;
+    return bus_live[controller];
 #endif
   }
-  void* bus() { return live ? this : nullptr; }
-  void end() { ++spi_ends; live=false; }
+  void* bus() { return bus_live[controller] ? this : nullptr; }
+  void end() { ++spi_ends; bus_live[controller]=false; }
 };
 inline SPIClass SPI;
 '''

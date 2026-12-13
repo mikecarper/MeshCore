@@ -707,14 +707,8 @@ int main(int argc,char** argv) {
 }
 '''
         tester = fixture.HeltecR8DisplayDetectionTest()
-        spi = fixture.SPI.replace("struct SPIClass {", "inline bool bus_live[2]={};\ninline int last_spi_host=-1;\nstruct SPIClass {")
-        spi = spi.replace("explicit SPIClass(int=0) {}", "int host;\n  explicit SPIClass(int value=HSPI) : host(value) { last_spi_host=value; }")
-        spi = spi.replace('live=scenario!="spi-fail";', 'live=scenario!="spi-fail"; bus_live[host]=live;')
-        spi = spi.replace("return live ? this : nullptr;", "return bus_live[host] ? this : nullptr;")
-        spi = spi.replace("++spi_ends; live=false;", "++spi_ends; live=false; bus_live[host]=false;")
         with tempfile.TemporaryDirectory(prefix="heltec-v4-tft-spi-allocation-") as directory:
-            with patch.object(fixture, "MAIN", main), patch.object(fixture, "SPI", spi), \
-                    patch.object(fixture, "ARDUINO", fixture.ARDUINO + "\n#define FSPI 0\n"):
+            with patch.object(fixture, "MAIN", main):
                 binary = tester.build(Path(directory) / "driver",
                                       ["-DHELTEC_V4_DISPLAY_UNIFIED=1", "-DHELTEC_LORA_V4_TFT",
                                        "-DDISPLAY_WIDTH=240", "-DDISPLAY_HEIGHT=320"])

@@ -49,7 +49,7 @@ if is_lora_ota_only_target "$target"; then ota_only=1; fi
 MESHCORE_NRF52_EMBED_BOOTLOADER=$7
 NRF52_OTA_SENSOR_PROFILE=$8
 apply_nrf52_size_profile "$target"
-apply_rak4631_full_size_profile "$target"
+apply_rak_full_size_profile "$target"
 if [ "$6" = 1 ]; then
   # Supply actual option data to the real query helper without asking PIO to
   # resolve the configuration. Both source directories already exist here.
@@ -93,6 +93,27 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     expected = [f"-DOTA_FETCH_PIPELINE={limit}"] if limit and profile == "full" else []
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
+
+    def test_rak_2414_size_flags_only_apply_to_full_embedded_images(self):
+        for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power",
+                       "RAK_4631_repeater_ethernet",
+                       "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
+            with self.subTest(target=target):
+                original = recipe(target, sensor_profile="full")
+                embedded = recipe(target, embedded="2.4.14", sensor_profile="full")
+                flags = set(shlex.split(embedded["flags"]))
+                self.assertTrue({"-DMESH_CLI_SHARE_REPLY_COPIES=1", "-DED25519_COMPACT_FIELD=1",
+                                 "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1",
+                                 "-fno-inline-functions", "--param=max-crossjump-edges=1000"} <= flags)
+                room = "_room_server_" in target
+                self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
+                self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
+                self.assertEqual(original["reductions"], embedded["reductions"])
+                self.assertNotIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
+                self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
+                for version, profile in (("", "full"), ("2.4.13", "full"), ("2.4.14", "reduced")):
+                    other = recipe(target, embedded=version, sensor_profile=profile)
+                    self.assertNotIn("-DED25519_COMPACT_FIELD=1", shlex.split(other["flags"]))
 
     def test_embedded_full_rak_receivers_keep_features_with_explicit_size_policy(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",

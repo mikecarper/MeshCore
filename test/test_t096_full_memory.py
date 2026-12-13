@@ -48,6 +48,18 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
 
 
 class T096FullMemoryTest(unittest.TestCase):
+    def test_compact_full_recipes_keep_both_transports_and_target_names(self):
+        for target in ("Heltec_t096_companion_radio_full_femon",
+                       "Heltec_t096_companion_radio_full_femoff", "R1Neo_companion_radio_full"):
+            with self.subTest(target=target):
+                flags = full_flags(target).splitlines()[0]
+                for feature in ("MESH_CLI_SHARE_REPLY_COPIES", "MESH_CLI_SHARE_MEMORY_OPERATIONS",
+                                "OTA_TARGET_NAME_FINGERPRINTS", "ED25519_COMPACT_FIELD",
+                                "COMPANION_FEATURE_BLE_MOTA_SOURCE", "COMPANION_FEATURE_USB_MOTA_SOURCE"):
+                    self.assertIn("-D" + feature + "=1", flags)
+                self.assertNotIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY", flags)
+                self.assertIn("-DOFFLINE_QUEUE_SIZE=256", flags)
+
     def test_t096_full_overlay_preserves_features_and_reserves_heap(self):
         for suffix in ("femon", "femoff"):
             with self.subTest(suffix=suffix):
