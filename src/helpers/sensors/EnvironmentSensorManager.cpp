@@ -11,6 +11,18 @@
 #include <Wire.h>
 #include <string.h>
 
+#if MESH_RAK_COMPACT_SENSORS
+#if ENV_INCLUDE_BME680_BSEC
+#error "Compact RAK sensor builds require the standard BME680 driver only"
+#endif
+// PlatformIO emits the board's -UENV_INCLUDE_BME680 after all -D flags.
+// Select the raw driver here so it cannot be lost along with BSEC.
+#ifndef ENV_INCLUDE_BME680
+#define ENV_INCLUDE_BME680 1
+#endif
+#include "CompactBarometer.h"
+#endif
+
 #if ENV_HAS_SECONDARY_I2C
 #define TELEM_WIRE &Wire1  // Use Wire1 as the I2C bus for Environment Sensors
 #else
@@ -607,8 +619,12 @@ static void query_bme280(uint8_t ch, uint8_t, CayenneLPP& lpp) {
   if (BME280.takeForcedMeasurement()) {
     lpp.addTemperature(ch, BME280.readTemperature());
     lpp.addRelativeHumidity(ch, BME280.readHumidity());
+#if MESH_RAK_COMPACT_SENSORS
+    mesh::addBarometerSample(lpp, ch, BME280.readPressure(), TELEM_BME280_SEALEVELPRESSURE_HPA);
+#else
     lpp.addBarometricPressure(ch, BME280.readPressure() / 100);
     lpp.addAltitude(ch, BME280.readAltitude(TELEM_BME280_SEALEVELPRESSURE_HPA));
+#endif
   }
 }
 #endif
@@ -620,8 +636,12 @@ static uint8_t init_bmp280(TwoWire*, uint8_t addr) {
 }
 static void query_bmp280(uint8_t ch, uint8_t, CayenneLPP& lpp) {
   lpp.addTemperature(ch, BMP280.readTemperature());
+#if MESH_RAK_COMPACT_SENSORS
+  mesh::addBarometerSample(lpp, ch, BMP280.readPressure(), TELEM_BMP280_SEALEVELPRESSURE_HPA);
+#else
   lpp.addBarometricPressure(ch, BMP280.readPressure() / 100);
   lpp.addAltitude(ch, BMP280.readAltitude(TELEM_BMP280_SEALEVELPRESSURE_HPA));
+#endif
 }
 #endif
 
@@ -790,8 +810,12 @@ static uint8_t init_bmp085(TwoWire* wire, uint8_t) {
 }
 static void query_bmp085(uint8_t ch, uint8_t, CayenneLPP& lpp) {
   lpp.addTemperature(ch, BMP085.readTemperature());
+#if MESH_RAK_COMPACT_SENSORS
+  mesh::addBarometerSample(lpp, ch, BMP085.readPressure(), TELEM_BMP085_SEALEVELPRESSURE_HPA);
+#else
   lpp.addBarometricPressure(ch, BMP085.readPressure() / 100);
   lpp.addAltitude(ch, BMP085.readAltitude(TELEM_BMP085_SEALEVELPRESSURE_HPA * 100));
+#endif
 }
 #endif
 

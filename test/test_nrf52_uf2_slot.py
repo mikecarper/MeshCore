@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,21 @@ def uf2(start: int, count: int, family: int = 0xADA52840) -> bytes:
 
 
 class Nrf52Uf2SlotTest(unittest.TestCase):
+    def test_portable_build_checks_last_padded_block(self):
+        checker = Path(__file__).resolve().parents[1] / "scripts/check_nrf52_uf2.py"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "firmware.uf2"
+            count = (PORTABLE_APP_END - 0x26000) // 256
+            path.write_bytes(uf2(0x26000, count))
+            command = [sys.executable, str(checker), str(path)]
+            subprocess.run(command + ["--portable"], capture_output=True, check=True)
+            path.write_bytes(uf2(0x26000, count + 1))
+            failed = subprocess.run(command + ["--portable"], capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("limit 0xD4000", failed.stderr)
+            warning = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertIn("expanded application area", warning.stdout)
+
     def pair(self, name, start, size, *, target="RAK_3401_repeater_unified_lora_ota",
              profile="full", embedded=False, mismatch=False):
         directory = tempfile.TemporaryDirectory()

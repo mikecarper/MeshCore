@@ -75,10 +75,12 @@ def check_application_pair(uf2: Path, dfu: Path | None) -> tuple[int, int]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--portable", action="store_true",
+                        help="Require the image to fit with protected ExtraFS on OTAFIX 2.4.15")
     parser.add_argument("uf2", type=Path)
     args = parser.parse_args()
     try:
-        start, end, blocks = check_uf2(args.uf2)
+        start, end, blocks = check_uf2(args.uf2, PORTABLE_APP_END if args.portable else SAFE_APP_END)
     except (OSError, ValueError) as error:
         parser.exit(1, f"nRF52 UF2 qualification failed: {error}\n")
     print(f"nRF52 UF2: 0x{start:X}..0x{end:X}, {blocks} blocks")

@@ -3746,6 +3746,12 @@ declare_build_capability_contract() {
       "sensor.gps" "meshcore.capability.rak_wisblock_gps.v1"
   fi
 
+  if [[ " ${PLATFORMIO_BUILD_FLAGS:-} " == *" -DMESH_RAK_COMPACT_SENSORS=1 "* ]]; then
+    # BSEC is excluded by the compact driver's compile-time guard. Require
+    # the standard driver descriptor in the actual application as well.
+    record_application_expectation "sensor.bme680.raw" "BME680"
+  fi
+
   if is_rak_i2c_voltage_monitor_ota_target "$env_name"; then
     # Every reduced RAK profile retains this compact monitor set, including
     # the Serial1 RS-232 profile that intentionally omits GPS.
@@ -4442,9 +4448,10 @@ apply_rak_full_size_profile() {
   case "${1,,}" in
     rak_3401_repeater_unified_lora_ota|rak_4631_repeater_gps_power|\
     rak_4631_repeater_ethernet|rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
-      # OTAFIX caps the application at 0xE0000, below the normal linker limit.
-      # Keep every sensor, OTA name and CLI reply in these embedded images.
+      # Use the embedded size optimizations on the three ordinary images
+      # that also need them for protected ExtraFS. Ethernet Repeater fits as-is.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
+        "") [ "${1,,}" != rak_4631_repeater_ethernet ] || return 0 ;;
         2.4.14|2.4.15) ;;
         *) return 0 ;;
       esac
@@ -4457,16 +4464,26 @@ apply_rak_full_size_profile() {
       fi
       ;;
     rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
-      # App-only and embedded images use the same OTAFIX application limit.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
-      [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || return 0
+      if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
+        # Select the standard BME680 driver and share float altitude math.
+        append_platformio_build_unflags "-DENV_INCLUDE_BME680_BSEC=1"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UENV_INCLUDE_BME680_BSEC -DMESH_RAK_COMPACT_SENSORS=1 -DED25519_COMPACT_FIELD=1"
+        record_build_reduction \
+          "BME680 reports raw gas resistance instead of Bosch BSEC air-quality score and accuracy. Temperature, humidity, pressure and altitude retained."
+      fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1"
       record_build_reduction \
         "ota target-name catalog omitted; local target name and numeric OTA matching retained"
       record_build_reduction \
         "CLI replies use concise wording; commands and settings retained"
       ;;
+    *) return 0 ;;
   esac
+  # Check the actual padded image including EndF on both build and resume.
+  if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
+    NRF52_UF2_CHECK_ARGS=(--portable)
+  fi
 }
 
 # Generated RAK4631 room-server and sensor OTA identities compile an ordinary
@@ -5473,7 +5490,7 @@ collect_nrf52_artifacts() {
   local build_output_dir="${PIO_BUILD_DIR_OVERRIDE:-${PLATFORMIO_BUILD_DIR:-.pio/build}}/${pio_env_name}"
 
   python3 bin/uf2conv/uf2conv.py "${build_output_dir}/firmware.hex" -c -o "${build_output_dir}/firmware.uf2" -f 0xADA52840 || return $?
-  python3 scripts/check_nrf52_uf2.py "${build_output_dir}/firmware.uf2" || return $?
+  python3 scripts/check_nrf52_uf2.py "${NRF52_UF2_CHECK_ARGS[@]}" "${build_output_dir}/firmware.uf2" || return $?
   copy_build_output "${build_output_dir}/firmware.uf2" "${OUTPUT_DIR}/${firmware_filename}.uf2" || return $?
   if [ -f "${build_output_dir}/firmware.zip" ]; then
     copy_build_output "${build_output_dir}/firmware.zip" "${OUTPUT_DIR}/${firmware_filename}.zip" || return $?
@@ -5612,7 +5629,7 @@ PY
       ;;
     NRF52_PLATFORM)
       output_artifact_exists "${firmware_filename}.uf2" \
-        && python3 scripts/check_nrf52_uf2.py "${OUTPUT_DIR}/${firmware_filename}.uf2" >/dev/null 2>&1 \
+        && python3 scripts/check_nrf52_uf2.py "${NRF52_UF2_CHECK_ARGS[@]}" "${OUTPUT_DIR}/${firmware_filename}.uf2" >/dev/null 2>&1 \
         && { [ "${REQUIRE_OTA_UPDATES:-0}" != "1" ] \
              || output_artifact_exists "${firmware_filename}.zip"; }
       ;;
@@ -5923,6 +5940,7 @@ build_firmware_one_profile() {
   local resume_artifact_status
   local platformio_package_lock_fd=""
   local -a pio_run_args=()
+  local -a NRF52_UF2_CHECK_ARGS=()
   local -a BUILD_CAPABILITIES=()
   local -a BUILD_REDUCTIONS=()
   local -a BUILD_EXPECTATIONS=()

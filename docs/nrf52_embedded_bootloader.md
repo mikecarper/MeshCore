@@ -24,9 +24,24 @@ If the picker warns that an image needs an expanded application area,
 choose its smaller ordinary application for the same board, role and
 storage. Keep the installed bootloader. Do not erase the board.
 
-On a RAK3401 with 2.4.15 and internal flash, we verified these two options
-for 1.19.0.2. The legacy target name includes `no_external_sensors` even
-on the Full build. Use the final profile suffix to choose sensors.
+The revised 1.19.0.2 ordinary **Full** applications fit with protected
+ExtraFS on RAK3401 Unified Repeater and RAK4631 Standard Repeater, Unified
+Repeater, GPS Power Repeater and Ethernet Room Server. Check for the
+`-full-ota-` suffix even when the older target name includes
+`no_external_sensors`. The build checks the padded UF2 against `0xD4000`.
+
+Only the RAK4631 Standard and Unified Full Repeaters switch from Bosch
+BSEC to the standard BME680 driver. Its generic sensor field now reports
+raw gas resistance in ohms instead of an air-quality score. The BSEC
+accuracy field is absent. Temperature, humidity, pressure and altitude
+remain available. These two images use shorter
+CLI messages and show the local OTA target name. Other targets are
+identified by numeric ID. Command syntax and saved settings migration
+are unchanged.
+
+For earlier 1.19.0.2 candidates that flag Unified Full as too large,
+these two alternatives were verified on a RAK3401 with 2.4.15 and
+internal flash.
 
 | Application | Verified route | Filename prefix |
 | --- | --- | --- |
