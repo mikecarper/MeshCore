@@ -7,6 +7,7 @@ verify the selected device and obtain consent for any radio changes separately.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
@@ -74,6 +75,21 @@ def enter_binary_mode(port):
     return {"explicit_stop_token": True, "discarded_terminal_bytes": discarded, "dtr": True}
 
 
+def _native_nrf52_dtr(port):
+    """Keep DTR asserted when opening a known Linux nRF52 application CDC."""
+    if not sys.platform.startswith("linux"):
+        return False
+    device = Path(os.path.realpath(port))
+    if device.parent != Path("/dev") or not re.fullmatch(r"ttyACM[0-9]+", device.name):
+        return False
+    try:
+        usb = (Path("/sys/class/tty") / device.name / "device").resolve(strict=True).parent
+        return ((usb / "idVendor").read_text().strip() == "239a"
+                and (usb / "idProduct").read_text().strip() in {"8029", "4405"})
+    except (OSError, RuntimeError):
+        return False
+
+
 class Companion:
     """Existing local Companion framing and CLI behavior, with safe USB startup."""
 
@@ -81,7 +97,10 @@ class Companion:
         import serial
         self.port = serial.Serial(port=None, baudrate=115200, timeout=0.05,
                                   write_timeout=2, exclusive=True)
-        self.port.port, self.port.dtr, self.port.rts = port, False, False
+        # Clearing DTR on an idle nRF52 can discard a pending USB packet
+        # and re-enumerate mid-open (EPROTO). Bridges and ESP32 Serial/JTAG
+        # still need the inactive modem lines to avoid a reset pulse.
+        self.port.port, self.port.dtr, self.port.rts = port, _native_nrf52_dtr(port), False
         open_configured_session(self.port)
         self.reader = DeviceFrameReader(TransportCounters())
         self.max_channels = 0

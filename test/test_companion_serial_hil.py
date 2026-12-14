@@ -168,6 +168,29 @@ class CompanionSerialTests(unittest.TestCase):
                                 cwd="/tmp", capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux native CDC")
+    def test_native_dtr_only_on_verified_nrf52_application_ids(self):
+        with mock.patch.object(HIL.os.path, "realpath", return_value="/dev/ttyACM12"), \
+             mock.patch.object(Path, "resolve", return_value=Path("/fake/usb/interface")):
+            for vendor, product, expected in (("239a", "8029", True), ("239a", "4405", True),
+                                               ("239a", "0029", False), ("303a", "1001", False),
+                                               ("1a86", "8029", False)):
+                with self.subTest(vendor=vendor, product=product), \
+                     mock.patch.object(Path, "read_text", side_effect=[vendor + "\n", product + "\n"]):
+                    self.assertEqual(HIL._native_nrf52_dtr("/dev/serial/by-id/fixture"), expected)
+            with mock.patch.object(Path, "read_text", side_effect=OSError):
+                self.assertFalse(HIL._native_nrf52_dtr("/dev/ttyACM12"))
+        self.assertFalse(HIL._native_nrf52_dtr("/dev/ttyUSB0"))
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux native CDC")
+    def test_native_open_keeps_dtr_high_and_rts_low(self):
+        with mock.patch.object(HIL, "_native_nrf52_dtr", return_value=True):
+            node, port = self.connect()
+        self.assertIn(("open", True, False, False), port.events)
+        self.assertNotIn(("joint_clear",), port.events)
+        self.assertNotIn(("driver_dtr", False), port.events)
+        node.close()
+
     def test_safe_configured_open_and_close_do_not_pulse_reset_lines(self):
         node, port = self.connect()
         self.assertEqual(port.events[:2], [("dtr", False), ("rts", False)])
