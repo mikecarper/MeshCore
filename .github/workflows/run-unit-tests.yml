@@ -951,7 +951,9 @@ jobs:
           python3 -m pip install unicorn==2.1.4
 
       - name: Verify filter playground modes and built-in defaults
-        run: node scripts/test_filter_tool.js
+        run: |
+          node scripts/test_filter_tool.js
+          python3 -B test/test_filter_tool_runtime.py -v
 
       - name: Verify bridge filter wiring and shorthand permissions
         run: |
