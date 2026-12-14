@@ -1690,6 +1690,41 @@
       }));
   }
 
+  // Limit the normal RAK menu to a proven application pair. Keep every
+  // published target in the catalog for exact links, search and OTA updates.
+  function rakSensorSelection(profiles, filters) {
+    const board = filters.hardware || filters.hardwareFamily;
+    const role = filters.role;
+    if (!["RAK_3401", "RAK_4631"].includes(board) ||
+        !["repeater", "room", "sensor"].includes(role)) return null;
+    const base = board + (role === "repeater" ? "_repeater_unified_lora_ota"
+      : role === "room" ? "_room_server_lora_ota_no_external_sensors"
+      : "_sensor_lora_ota_no_external_sensors");
+    const scoped = profiles.filter(profile => profile.hardware === board && profile.role === role);
+    const primary = ["full", "reduced"].map(policy => scoped.find(profile =>
+      profile.target === base + "-" + policy && profile.sensorProfile === policy &&
+      !profile.embeddedBootloader && profile.controls &&
+      /^[0-9a-f]{40}$/i.test(profile.controlsSource || "") &&
+      profile.controls.sensorProfileSource === profile.controlsSource &&
+      (role !== "repeater" || adaptiveRakStorageProfile(profile))));
+    if (!primary.every(Boolean) || primary[0].releaseFamily !== primary[1].releaseFamily ||
+        primary[0].controlsSource !== primary[1].controlsSource) return null;
+    // Never reinterpret a link to a different package as a Unified update.
+    const matches = profile => profileMatchesFacets(profile, filters);
+    return {
+      // A partial saved filter (e.g. just LoRa OTA) is not a third image.
+      choices: primary.filter(profile => profileMatchesFacets(profile, filters, PROFILE_FIELDS))
+        .map(profile => ({
+          value: firmwareProfileValue(profile),
+          label: profile.sensorProfile === "full" ? "Full" : "Reduced",
+        })),
+      profiles: profiles.filter(profile => profile.hardware !== board || profile.role !== role ||
+        primary.includes(profile)),
+      hasAlternatives: scoped.length > primary.length,
+      explicitAlternative: !primary.some(matches) && scoped.some(matches),
+    };
+  }
+
   function recommendedProfiles(profiles, filters, includeReduced) {
     if (includeReduced || explicitlyReduced(profiles, filters)) return profiles || [];
     const full = new Map((profiles || []).filter(function (profile) {
@@ -2084,6 +2119,7 @@
       femoff: "FEM off",
       serial1: "Serial 1",
       serial2: "Serial 2",
+      gps: "GPS",
       sim: "SIM",
       rak15001: "RAK15001",
       rak13302: value.includes("w25q16") ? "RAK13302 +" : "RAK13302",
@@ -2351,6 +2387,7 @@
       notes.push("This unified repeater chooses supported internal or external OTA storage automatically. Full and Reduced select optional sensor drivers, not a storage module. Exact external-flash wiring and the matching OTAFIX bootloader are still required.");
       notes.push("Internal flash accepts in-place deltas only; supported external QSPI storage accepts full images and in-place deltas. The update package must match the installed target and storage layout.");
       if (rak[1] === "4631" && info.rs232 === true && info.gps === true) {
+        notes.push("For GPS power control, check get peripherals.mode. If supported, use set peripherals.mode shared when other modules need continuous power or set peripherals.mode gps-only to allow GPS sleep to switch off 3V3_S. Reboot to apply. Detected external NOR keeps the rail powered.");
         notes.push("Use UART2 for new RS-232 installations. UART1 remains reserved for potentially powered GPS hardware, and header-connected W25 flash also occupies its pins. Legacy GPS-free Serial1 images remain exact-filename compatibility downloads for existing wiring; selecting the unified image does not migrate wiring or OTA identity.");
         notes.push("RAK4631 Ethernet requires its separate exact hardware image; it is not a storage choice in this unified repeater.");
       }
@@ -2944,6 +2981,20 @@
     let bootloaderCatalog = null;
     let bootloaderNotice = "Loading the latest bootloader downloads...";
     const filters = {};
+    const rakOptions = createElement("div");
+    rakOptions.className = "firmware-picker-wide";
+    rakOptions.hidden = true;
+    const rakLabel = createElement("label");
+    const rakToggle = createElement("input");
+    rakToggle.type = "checkbox";
+    rakToggle.dataset.role = "rak-alternatives";
+    rakLabel.appendChild(rakToggle);
+    rakLabel.appendChild(document.createTextNode(" Show specialized hardware and embedded bootloader packages"));
+    rakOptions.appendChild(rakLabel);
+    const rakHelp = createElement("p");
+    rakHelp.className = "firmware-picker-control-help";
+    rakOptions.appendChild(rakHelp);
+    form.insertBefore(rakOptions, controls.firmwareProfile.closest("fieldset"));
     let showReducedSensors = true;
     const sensorOptions = createElement("details");
     sensorOptions.className = "firmware-picker-chip-family firmware-picker-wide";
@@ -3004,6 +3055,7 @@
         filters[field] = restored.filters[field] || "";
       });
       automaticChipFamily = restored.automaticChipFamily;
+      rakToggle.checked = false;
       if (linkStatus) linkStatus.textContent = restored.unavailable.length
         ? "Some linked choices are unavailable or incompatible in the current release: " +
           restored.unavailable.join(", ") + ". Choose an available firmware profile or clear all choices before downloading."
@@ -3036,8 +3088,16 @@
     }
 
     function selectionProfiles() {
+      const rak = rakSensorSelection(catalog.profiles, filters);
+      if (rak) return rakToggle.checked || rak.explicitAlternative ? catalog.profiles : rak.profiles;
       return recommendedProfiles(catalog.profiles, filters, showReducedSensors);
     }
+
+    rakToggle.addEventListener("change", function () {
+      // Do not carry a wiring or package choice into the other menu.
+      PROFILE_FIELDS.concat("mode").forEach(field => { filters[field] = ""; });
+      refreshFacets();
+    });
 
     sensorToggle.addEventListener("change", function () {
       showReducedSensors = sensorToggle.checked;
@@ -3191,12 +3251,25 @@
         setControlOptions(field, valuesForField(field));
       });
       const selectedProfiles = selectionProfiles();
-      sensorOptions.hidden = !catalog.profiles.some(function (profile) {
+      const rak = rakSensorSelection(catalog.profiles, filters);
+      rakOptions.hidden = !rak || !rak.hasAlternatives;
+      if (rak && rak.explicitAlternative) rakToggle.checked = true;
+      if (!rakOptions.hidden) {
+        const hardwareHelp = filters.role === "repeater"
+          ? "The two main profiles use Unified firmware. " + (filters.hardware === "RAK_4631"
+            ? "Show other packages for Ethernet or legacy GPS Power. "
+            : "Show other packages for the Serial1 RS-232 bridge. ")
+          : filters.hardware === "RAK_4631" && filters.role === "room"
+            ? "Show other packages for an Ethernet room server. " : "";
+        rakHelp.textContent = hardwareHelp + "For LoRa OTA, match the installed target ID.";
+      }
+      sensorOptions.hidden = Boolean(rak) || !catalog.profiles.some(function (profile) {
         return profile.sensorProfile === "reduced" && profileMatchesFacets(profile, filters, PROFILE_FIELDS);
       });
       sensorToggle.checked = showReducedSensors || explicitlyReduced(catalog.profiles, filters);
       if (sensorToggle.checked) sensorOptions.open = true;
-      let profileChoices = firmwareProfileChoices(selectedProfiles, filters);
+      const primaryRak = rak && !rakToggle.checked;
+      let profileChoices = primaryRak ? rak.choices : firmwareProfileChoices(selectedProfiles, filters);
       if (unresolvedLinkedChoices.length) {
         // Partial filters from the broken link are not a deliberate choice.
         // Offer only complete profiles backed by an available image.
@@ -3208,7 +3281,8 @@
         });
       }
       const profileControl = controls.firmwareProfile;
-      renderRadioChoices(profileControl, [{ value: "", label: "Any" }].concat(profileChoices),
+      renderRadioChoices(profileControl, primaryRak ? profileChoices :
+        [{ value: "", label: "Any" }].concat(profileChoices),
         unresolvedLinkedChoices.length ? "" : firmwareProfileValue(filters), groupPrefix + "-firmwareProfile", "firmwareProfile");
       profileControl.closest("fieldset").disabled = profileChoices.length === 0;
       setRefinementHint(profileControl, "firmwareProfile", profileChoices);
@@ -3446,6 +3520,7 @@
         return;
       }
       if (!FACET_FIELDS.includes(field)) return;
+      if (["hardwareFamily", "hardware", "role", "chipFamily"].includes(field)) rakToggle.checked = false;
       if (!unresolvedLinkedChoices.length && linkStatus) linkStatus.textContent = "";
       if (field === "chipFamily") {
         automaticChipFamily = false;
@@ -3470,6 +3545,7 @@
       unresolvedLinkedChoices = [];
       automaticChipFamily = false;
       showReducedSensors = true;
+      rakToggle.checked = false;
       sensorOptions.open = false;
       if (linkStatus) linkStatus.textContent = "";
       FACET_FIELDS.forEach(function (field) {
@@ -3748,6 +3824,7 @@
     releaseBoundControl: releaseBoundControl,
     omitConsolidatedProfiles: omitConsolidatedProfiles,
     recommendedProfiles: recommendedProfiles,
+    rakSensorSelection: rakSensorSelection,
     optionalAutoDisplayProfile: optionalAutoDisplayProfile,
     omitT114DisplayDuplicates: omitT114DisplayDuplicates,
     omitTransportsReplacedByDualCdcFull:

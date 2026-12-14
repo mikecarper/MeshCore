@@ -172,18 +172,46 @@ connection, and profile choices that all select the same firmware. Logging
 settings move into **Restore your settings after flashing** beneath the files.
 Choices that select different images remain visible.
 For qualified nRF52 sensor pairs, Full is the normal recommendation and both
-Full and Reduced profiles are shown by default. **Show Reduced sensor images**
+Full and Reduced profiles are shown by default.
+
+### RAK3401 and RAK4631
+
+Choose your board and **Repeater**, **Room Server**, or **Sensor**. When both
+application images are verified for the selected release, the picker offers
+two choices. Both receive LoRa OTA updates.
+
+| Profile | When to use it |
+| --- | --- |
+| **Full** | Start here for a new installation. Includes the sensor drivers supported by the board's Full build. |
+| **Reduced** | Use for a smaller image with fewer optional environmental and ranging drivers. I2C and supported power monitors remain available. |
+
+Both repeater choices use Unified firmware, which detects supported internal
+or external OTA storage. On RAK4631, use UART2 for a new RS-232 bridge.
+Check `get peripherals.mode` for GPS power control. If supported, use
+`set peripherals.mode shared` when other modules need continuous power or
+`set peripherals.mode gps-only` to allow GPS sleep to switch off the shared
+supply. Reboot to apply. Detected external NOR keeps the supply on.
+
+Select **Show specialized hardware and embedded bootloader packages** for
+RAK3401 Serial1 bridges, RAK4631 Ethernet repeaters and room servers, legacy
+GPS Power images, or packages that include a bootloader. For an existing
+node, match the installed OTA target ID. Saved links retain their package,
+and exact filename search includes compatibility downloads.
+
+### Filters and saved settings
+
+For other qualified pairs, **Show Reduced sensor images**
 under **Advanced: sensor compatibility** starts checked, including after clearing
 the picker. Uncheck it to show only the recommended Full profiles. Shared links
 retain their selected profile; showing Reduced does not switch a Full selection
 or change either image's OTA identity.
+
 The optional chip-family filter (ESP32, nRF52, RP2040, or STM32) can narrow the
-hardware list first. You can skip it: picking hardware fills it in automatically.
-Chip family and hardware are the only dropdowns. All remaining choices use
-buttons. **Firmware profile** combines OTA support, Full/standard, and sensor
+hardware list first. Picking hardware fills it in automatically.
+**Firmware profile** combines OTA support, Full/standard, and sensor
 or storage differences when a choice between different images is needed.
 
-Use **Any** to clear one choice, or **Clear all choices** to start over.
+Use **Any** where available to clear one choice, or **Clear all choices** to start over.
 The address bar updates with your choices; use **Copy link to settings** for a
 shorter link to the same selection.
 
@@ -618,10 +646,10 @@ QSPI filesystem), are excluded from ordinary menus and bulk builds, and carry
 packaging refuses them. Their current normal builds and picker choices remain
 available; do not install another board's bootloader to bypass this gate.
 
-The legacy `no_external_sensors` profile is labeled **Receives LoRa OTA -
-Reduced optional sensors** on the same button. On RAK3401 and RAK4631 this
-compact profile uses internal storage without an external storage board. The
-reduction does not disable generic I2C or unrelated board-integrated peripherals.
+The legacy `no_external_sensors` filename can appear on both Full and Reduced
+images because some boards retain an older OTA target name. Use the verified
+sensor profile in the picker to identify the included drivers. Reduced images
+retain generic I2C and supported board peripherals.
 These reduced RAK profiles keep their own readable OTA target name and omit
 the all-board name catalog. Updates for other targets display numeric IDs;
 OTA compatibility checks and transfers are unchanged.
@@ -643,8 +671,8 @@ controllable FEM receive gain, and radio-chip receive gain are saved settings
 rather than separate recommended firmware files. Do not substitute a similarly
 named physical target.
 
-The header-wired RAK19007 W25Q16 LoRa-OTA recipes are also exact hardware
-variants, labeled **External storage board (W25Q16)** in the picker. W25Q16 is
+Legacy header-wired RAK19007 W25Q16 LoRa-OTA images remain available by
+exact filename where published. W25Q16 is
 the flash-memory part on the added storage board; RAK13302 identifies the radio
 module, not the storage board. Choose this variant for RAK4631 or for RAK3401 + RAK13302 only
 when that core/radio combination, the `EF4015` flash wiring, and its matching

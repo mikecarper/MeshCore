@@ -1224,6 +1224,48 @@ console.log('role-specific runtime directions tests passed');
 // Bootloader-carrying applications stay separate from ordinary applications.
 const publishedControls = require('../docs/_data/firmware_controls_1.18.0.2.json');
 const stableControls = require('../docs/_data/firmware_controls.json');
+{
+  const tag = stableControls.familyTag;
+  const assets = Object.keys(stableControls.profiles)
+    .filter(target => /^RAK_(3401|4631)_(repeater|room_server|sensor)/.test(target))
+    .map(target => asset(target + '-ota-' + tag + '.uf2'));
+  const {profiles, rows} = picker.buildCatalog([release(tag, '2026-12-01T00:00:00Z', assets)], stableControls);
+  for (const hardware of ['RAK_3401', 'RAK_4631']) {
+    for (const role of ['repeater', 'room', 'sensor']) {
+      const scope = {hardware, role};
+      const menu = picker.rakSensorSelection(profiles, scope);
+      assert(menu && !menu.explicitAlternative, hardware + ' ' + role);
+      assert.deepStrictEqual(menu.choices.map(choice => choice.label), ['Full', 'Reduced']);
+      assert.deepStrictEqual(picker.rakSensorSelection(profiles, {...scope, ota: 'lora-receiver'}).choices,
+        menu.choices, 'A partial saved OTA filter must not create a third radio button');
+      const filtered = menu.profiles.filter(item => picker.profileMatchesFacets(item, scope));
+      assert.deepStrictEqual(filtered.map(item => item.sensorProfile).sort(), ['full', 'reduced']);
+      assert(filtered.every(item => !item.embeddedBootloader));
+      if (role === 'repeater') assert(filtered.every(item => item.target.includes('_unified_')));
+      assert.strictEqual(picker.firmwareProfileChoices(menu.profiles, scope).length, 2);
+      assert.strictEqual(picker.rakSensorSelection(profiles.filter(item => item !== filtered[0]), scope), null);
+      const stale = profiles.map(item => item === filtered[0] ? {...item, controlsSource: '0'.repeat(40)} : item);
+      assert.strictEqual(picker.rakSensorSelection(stale, scope), null);
+
+      // Exact saved links, including Ethernet, Serial1, GPS Power and embedded
+      // bootloaders, must still select the same image after opening the picker.
+      for (const item of profiles.filter(profile => picker.profileMatchesFacets(profile, scope))) {
+        const parts = picker.firmwareProfileFilters(picker.firmwareProfileValue(item));
+        const url = picker.shortSelectionUrl('https://example.test/', {...scope, ...parts, mode: item.mode}, true);
+        const restored = picker.selectionFromUrl(url, profiles);
+        assert.deepStrictEqual(restored.unavailable, [], item.target);
+        const linked = picker.rakSensorSelection(profiles, restored.filters);
+        assert.strictEqual(linked.explicitAlternative, !filtered.includes(item), item.target);
+        const visible = linked.explicitAlternative ? profiles : linked.profiles;
+        const matches = visible.filter(profile => picker.profileMatchesFacets(profile, restored.filters));
+        assert.deepStrictEqual(matches.map(profile => profile.target), [item.target], url);
+      }
+    }
+  }
+  assert.strictEqual(picker.rakSensorSelection(profiles, {hardware: 'RAK_4631', role: 'companion'}), null);
+  assert.deepStrictEqual(rows.map(row => row.name).sort(), assets.map(file => file.name).sort());
+  console.log('RAK Full and Reduced menus preserve saved hardware links and exact downloads');
+}
 assert(stableControls.familyTag.startsWith('v1.19.0.1-'));
 const stableEmbedded = Object.values(stableControls.profiles).filter(info => info.embeddedBootloader);
 assert.strictEqual(stableEmbedded.length, 200);
