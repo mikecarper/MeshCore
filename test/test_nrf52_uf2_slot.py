@@ -3,15 +3,18 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from check_nrf52_uf2 import check_uf2  # noqa: E402
+from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_uf2  # noqa: E402
+from package_cascade_release import nrf52_upgrade_notes  # noqa: E402
 
 
 def uf2(start: int, count: int, family: int = 0xADA52840) -> bytes:
@@ -25,6 +28,52 @@ def uf2(start: int, count: int, family: int = 0xADA52840) -> bytes:
 
 
 class Nrf52Uf2SlotTest(unittest.TestCase):
+    def pair(self, name, start, size, *, target="RAK_3401_repeater_unified_lora_ota",
+             profile="full", embedded=False, mismatch=False):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        image = Path(directory.name) / (name + ".uf2")
+        image.write_bytes(uf2(start, (size + 255) // 256))
+        dfu = image.with_suffix(".zip")
+        with zipfile.ZipFile(dfu, "w") as archive:
+            archive.writestr("manifest.json", json.dumps({"manifest": {
+                "dfu_version": 0.5, "application": {"bin_file": "firmware.bin"}}}))
+            archive.writestr("firmware.bin", bytes([int(mismatch)]) + bytes(size-1))
+        manifest = dict(artifact_target=name, target=target, platform="NRF52_PLATFORM",
+                        capabilities=["sensor.profile." + profile, "ota.update.lora"],
+                        ota_update_methods=["lora"], verified=True, ota_update_verified=True,
+                        verification=[dict(capability="ota.update.lora", present=True, source="linked image")])
+        if embedded:
+            manifest["embedded_bootloader"] = {"release": "2.4.15"}
+        return dict(manifest=manifest, files=[image, dfu])
+
+    def test_protected_upgrade_boundary_is_inclusive_on_both_softdevices(self):
+        for start in (0x26000, 0x27000):
+            size = PORTABLE_APP_END - start
+            small = self.pair("ordinary", start, size)
+            large = self.pair("embedded", start, size + 1, embedded=True)
+            notes = nrf52_upgrade_notes([large, small], stable=True)
+            self.assertEqual(list(notes), ["embedded"])
+            self.assertIn("application ordinary instead", notes["embedded"])
+
+    def test_rak3401_measured_sizes_and_alternative_identity(self):
+        full = self.pair("unified-full", 0x26000, 718808)
+        reduced = self.pair("unified-reduced", 0x26000, 660724, profile="reduced")
+        internal = self.pair("internal-full", 0x26000, 702784, target="RAK_3401_repeater")
+        other_base = self.pair("other", 0x27000, 660724, profile="reduced")
+        embedded = self.pair("embedded", 0x26000, 700000, embedded=True)
+        records = [full, internal, other_base, embedded]
+        with self.assertRaisesRegex(ValueError, "missing same-target"):
+            nrf52_upgrade_notes(records, stable=True)
+        notes = nrf52_upgrade_notes(records + [reduced], stable=True)
+        self.assertEqual(list(notes), ["unified-full"])
+        self.assertIn("unified-reduced", notes["unified-full"])
+
+    def test_mismatched_dfu_cannot_be_a_fallback(self):
+        bad = self.pair("mismatch", 0x26000, 499, mismatch=True)
+        with self.assertRaisesRegex(ValueError, "differs from UF2"):
+            check_application_pair(*bad["files"])
+
     def check(self, data: bytes) -> tuple[int, int, int]:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "firmware.uf2"

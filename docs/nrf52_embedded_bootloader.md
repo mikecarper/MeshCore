@@ -12,6 +12,29 @@ in place. For the standard and Unified RAK4631 Repeater with Full sensors,
 use the separate `wiscore_rak4631_auto` bootloader if an update is needed.
 Both targets offer an embedded update with Reduced sensors.
 
+## Application size on an existing installation
+
+OTAFIX 2.4.15 can reserve flash above `0xD4000` for stored data, even if
+you have never used the board as a Companion. A larger application can
+fit the chip and still fail at the start of serial DFU or during a UF2
+copy. An existing verified larger application can have more room.
+Changing from ZIP to UF2 does not change that limit.
+
+If the picker warns that an image needs an expanded application area,
+choose its smaller ordinary application for the same board, role and
+storage. Keep the installed bootloader. Do not erase the board.
+
+On a RAK3401 with 2.4.15 and internal flash, we verified these two options
+for 1.19.0.2. The legacy target name includes `no_external_sensors` even
+on the Full build. Use the final profile suffix to choose sensors.
+
+| Application | Verified route | Filename prefix |
+| --- | --- | --- |
+| Unified Reduced | Serial DFU ZIP | `RAK_3401_repeater_unified_lora_ota-reduced-ota-` |
+| Internal flash Full | UF2 | `RAK_3401_repeater_lora_ota_no_external_sensors-full-ota-` |
+
+## Earlier releases and embedded update behavior
+
 For **MeshCore 1.19.0.1**, select your exact board and Repeater or Room Server
 role in the [firmware picker](firmware_picker.md), then choose **OTAFIX 2.4.13
 bootloader included** where available. See the

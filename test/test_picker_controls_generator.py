@@ -218,6 +218,12 @@ class PickerControlsTests(unittest.TestCase):
             (stage / 'companion/TARGET-MANIFEST.json').write_text('[]')
             (stage / 'lora-ota/TARGET-MANIFEST.json').write_text(json.dumps(manifests))
             controls = GENERATOR.generate(stage, [('env:sample', [('build_flags', [])])])
+            manifests[0]['nrf52_upgrade_note'] = 'Use ordinary Reduced on protected devices.'
+            (stage / 'lora-ota/TARGET-MANIFEST.json').write_text(json.dumps(manifests))
+            guided = GENERATOR.generate(stage, [('env:sample', [('build_flags', [])])])['profiles']
+            self.assertEqual(guided[logical + '-full']['memoryNote'], manifests[0]['nrf52_upgrade_note'])
+            self.assertEqual(guided[logical + '-full']['memorySource'], source)
+            self.assertEqual(guided[logical + '-reduced'], controls['profiles'][logical + '-reduced'])
         self.assertEqual(set(controls['profiles']), {logical + '-full', logical + '-reduced'})
         for policy in ('full', 'reduced'):
             profile = controls['profiles'][logical + '-' + policy]

@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -37,6 +38,16 @@ class ReleasePublicationTest(unittest.TestCase):
         names += [stem + ".capabilities.json", stem + ".memory.json"]
         for name in names:
             (directory / name).write_bytes((name + "\n").encode("ascii"))
+        if platform == "NRF52_PLATFORM":
+            block = bytearray(512)
+            struct.pack_into("<8I", block, 0, 0x0A324655, 0x9E5D5157,
+                             0x2000, 0x26000, 256, 0, 1, 0xADA52840)
+            struct.pack_into("<I", block, 508, 0x0AB16F30)
+            (directory / names[0]).write_bytes(block)
+            with zipfile.ZipFile(directory / names[1], "w") as archive:
+                archive.writestr("manifest.json", json.dumps({"manifest": {
+                    "application": {"bin_file": "firmware.bin"}, "dfu_version": 0.5}}))
+                archive.writestr("firmware.bin", bytes(256))
         row = {"artifact_target": target, "target": target.removesuffix("-" + sensor + "-ota") if sensor else target,
                "platform": platform, "build_profile": build_profile, "verified": True,
                "sensor_profile": sensor, "files": names, "reductions": [],

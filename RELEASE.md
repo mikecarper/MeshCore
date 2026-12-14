@@ -19,7 +19,11 @@ python3 scripts/package_cascade_release.py \
 
 The packager rechecks the local checksum inventory, qualified firmware,
 Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.15 embedded variants,
-standalone bootloader files, and every exact ESP32 migration package. The
+standalone bootloader files, and every exact ESP32 migration package.
+It compares each nRF52 application ZIP against the UF2 payload. An image
+ending above `0xD4000` needs an upgrade note and a smaller ordinary
+application for the same target and SoftDevice base before stable publication.
+Verify the alternatives in the picker and both provider catalogs. The
 migration ZIPs include the Full image for their board and role. Review
 `release-plan.json` before uploading, generate the picker controls
 as described in [the picker guide](docs/firmware_picker.md), and generate

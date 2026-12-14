@@ -216,6 +216,8 @@ def generate(stage, config):
             if manifest.get('ota_update_requirements'):
                 controls['updateRequirements'] = manifest['ota_update_requirements']
             note = capacity_note(manifest.get('reductions', []), defines)
+            if manifest.get('nrf52_upgrade_note'):
+                note = ' '.join(filter(None, [manifest['nrf52_upgrade_note'], note]))
             if note:
                 source = manifest.get('source_commit', plan['source'])
                 if not isinstance(source, str) or not re.fullmatch(r'[0-9a-f]{40}', source):

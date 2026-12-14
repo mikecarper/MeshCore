@@ -16,7 +16,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firmware_memory_manifest import validate_package
-from check_nrf52_uf2 import check_uf2
+from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_uf2
 from package_nrf52_font_license import validate_artifact_notice
 from package_meshtext_license import validate_artifact_notice as validate_meshtext_notice
 from package_pocket_gui_license import validate_artifact_notice as validate_pocket_gui_notice
@@ -417,6 +417,38 @@ def collect_artifacts(directory, version):
     firmware_version = re.sub(r"-[0-9a-f]{8}$", "", version)
     validate_nrf52_sensor_pairs(records, firmware_version=firmware_version)
     return records
+
+
+def nrf52_upgrade_notes(records, *, stable):
+    """Find an ordinary same-target application for protected ExtraFS layouts."""
+    portable = {}
+    expanded = []
+    for record in records:
+        m = record["manifest"]
+        if m["platform"] != "NRF52_PLATFORM":
+            continue
+        uf2, = [p for p in record["files"] if p.suffix == ".uf2"]
+        dfu = uf2.with_suffix(".zip")
+        start, end = check_application_pair(uf2, dfu if dfu in record["files"] else None)
+        identity = (m["target"], start)
+        sensor = nrf52_sensor_profile(m)
+        if end > PORTABLE_APP_END:
+            expanded.append((m, identity, sensor))
+        elif not m.get("embedded_bootloader") and dfu in record["files"]:
+            portable[identity, sensor] = m["artifact_target"]
+    notes = {}
+    for m, identity, sensor in expanded:
+        name = m["artifact_target"]
+        alternative = portable.get((identity, sensor)) or portable.get((identity, "reduced"))
+        if not alternative and stable:
+            raise ValueError(f"{name}: missing same-target application for protected ExtraFS")
+        note = ("This image needs an expanded application area. OTAFIX 2.4.15 can reject "
+                "its UF2 or DFU ZIP to protect saved data. ")
+        if alternative:
+            note += f"If unsure, choose the ordinary application {alternative} instead. "
+        note += "Keep the installed bootloader and do not erase the device."
+        notes[name] = note
+    return notes
 
 
 def category(record):
@@ -848,6 +880,7 @@ def main():
         radio = {key: status["radio_" + key] for key in ("frequency", "bandwidth", "sf", "cr")}
         records = collect_artifacts(args.input, version)
     records = omit_retired_onboard_qspi_records(records)
+    upgrade_notes = nrf52_upgrade_notes(records, stable=args.stable)
     if args.output.exists() and any(args.output.iterdir()):
         raise ValueError("staging directory must be empty; existing releases are never overwritten")
     base_tag = version
@@ -910,6 +943,8 @@ def main():
             summaries.append({**manifest, "source_commit": record_source,
                               "sensor_profile": nrf52_sensor_profile(manifest),
                               "files": [path.name for path in record["files"]]})
+            if manifest["artifact_target"] in upgrade_notes:
+                summaries[-1]["nrf52_upgrade_note"] = upgrade_notes[manifest["artifact_target"]]
             rows.append(f"<tr><td>{html.escape(manifest['artifact_target'])}</td><td>{html.escape(release_profile_label(manifest))}</td><td>{html.escape(methods)}</td><td>{' | '.join(file_links)}</td></tr>")
         if group['key'] == 'utility':
             for path in extras:
@@ -996,6 +1031,11 @@ def main():
                 f"USA Cascade defaults: **{radio['frequency']} MHz, BW{radio['bandwidth']}, "
                 f"SF{radio['sf']}, CR{radio['cr']}**. Saved radio settings take precedence.\n\n"
                 f"Firmware identifier: `{base_tag}`. Base source: `{args.commit}`.\n" + source_note)
+        if any("nrf52_upgrade_note" in row for row in summaries):
+            body += ("\n**OTAFIX 2.4.15 upgrades**\n\nSome applications on this page need more "
+                     "space than the bootloader can safely write on an existing installation. "
+                     "Check the firmware picker for the smaller application for your board. "
+                     "Keep your saved data. Do not erase the device.\n")
         (args.output / (group["key"] + "-notes.md")).write_text(body)
         (destination / "BUILD-NOTES.txt").write_text(body)
     picker = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"

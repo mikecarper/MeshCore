@@ -304,6 +304,8 @@ def generate(catalog, plan, family, records, profiles, repo):
         if platform == "esp32":
             notes.append("INSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.")
         elif platform == "nrf52":
+            if row.get("nrf52_upgrade_note"):
+                notes.append(row["nrf52_upgrade_note"])
             if bootloader:
                 notes.append("INSTALL - This application carries the exact-board OTAFIX " + bootloader["release"] + " bootloader and checks it for installation 70 seconds after startup. Match the board and storage profile; recovery and unrecognized bootloaders require the documented migration route.")
             else:
