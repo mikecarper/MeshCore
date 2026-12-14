@@ -3591,6 +3591,11 @@ declare_build_capability_contract() {
 
   declare_full_logging_application_contract "$env_name"
   record_build_capability "profile.${BUILD_PROFILE_FOR_TARGET}"
+  if [ "$env_name_lc" = rak_4631_room_server_lora_ota_no_external_sensors ]; then
+    record_application_expectation "room.ethernet.optional" "set eth on"
+    record_application_expectation "room.ethernet.release" "set eth off"
+    record_application_expectation "room.ethernet.storage" "RAK15002 SD card fitted; Ethernet shares its IO slot"
+  fi
   if [ "$env_name" = wio-e5-mini_repeater ]; then
     # This exact fixed-capacity recipe intentionally omits these four
     # optional services. Keep the packaged contract explicit about its cuts.
@@ -4447,9 +4452,10 @@ apply_rak_full_size_profile() {
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
   case "${1,,}" in
     rak_3401_repeater_unified_lora_ota|rak_4631_repeater_gps_power|\
-    rak_4631_repeater_ethernet|rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
-      # Use the embedded size optimizations on the three ordinary images
-      # that also need them for protected ExtraFS. Ethernet Repeater fits as-is.
+    rak_4631_repeater_ethernet|rak_4631_room_server_lora_ota_no_external_sensors|\
+    rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
+      # Both Room IDs need the size optimizations for protected ExtraFS.
+      # Ethernet Repeater fits as-is.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
         "") [ "${1,,}" != rak_4631_repeater_ethernet ] || return 0 ;;
         2.4.14|2.4.15) ;;
@@ -4507,6 +4513,11 @@ apply_rak4631_rak15002_sd_store_profile() {
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${auto_store_flags}"
   fi
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${sd_flags}"
+  if [ "${env_name,,}" = rak_4631_room_server_lora_ota_no_external_sensors ]; then
+    # The normal Room ID gains opt-in Ethernet. The deployed Ethernet ID
+    # retains its existing power policy and remains separately updatable.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DETHERNET_ENABLED=1 -DRAK4631_ROOM_OPTIONAL_ETHERNET=1"
+  fi
 }
 
 append_platformio_build_unflags() {

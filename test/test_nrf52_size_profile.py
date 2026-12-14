@@ -98,6 +98,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
     def test_rak_full_images_share_size_flags_without_changing_sensor_selection(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power",
                        "RAK_4631_repeater_ethernet",
+                       "RAK_4631_room_server_lora_ota_no_external_sensors",
                        "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")

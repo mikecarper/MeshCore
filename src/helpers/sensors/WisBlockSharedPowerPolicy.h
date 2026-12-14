@@ -18,15 +18,15 @@ enum WisBlockRailHold : uint8_t {
 };
 
 // Conservative live-service/bus ownership holds, not proof of physical module
-// presence. Ethernet builds may still have an active worker or retained bus;
-// keep their normal runtime policy until an explicit owner-aware handoff.
+// presence. Only the optional Room service takes its own live hold between
+// acquiring and releasing SPI. Other Ethernet images keep a permanent hold.
 // RAK13800 PoE's separate 5V input does not depend on this switched 3V3_S rail.
 constexpr uint8_t wisBlockCompileRailHolds() {
   return 0
 #if defined(RAK_3401)
       | RadioPower
 #endif
-#if defined(ETHERNET_ENABLED) || defined(ETHERNET_USE_RAK13800) \
+#if (defined(ETHERNET_ENABLED) && !defined(RAK4631_ROOM_OPTIONAL_ETHERNET)) || defined(ETHERNET_USE_RAK13800) \
     || defined(RAK4631_COMBINED_ETHERNET)
       | EthernetPower
 #endif
@@ -60,6 +60,10 @@ class WisBlockSharedPowerPolicy {
 
   void setDiscoveryActive(bool active) { setFlag(DiscoveryActive, active); }
   void setGpsActive(bool active) { setFlag(GpsActive, active); }
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  // A separate live hold cannot clear a boot-time owner on release.
+  void setEthernetActive(bool active) { setFlag(EthernetActive, active); }
+#endif
 
   bool isConfigured() const { return (_state & Configured) != 0; }
   bool discoveryActive() const { return (_state & DiscoveryActive) != 0; }
@@ -68,13 +72,18 @@ class WisBlockSharedPowerPolicy {
     return (_state & SharedMode) != 0 ? WisBlockPeripheralMode::Shared
                                    : WisBlockPeripheralMode::GpsOnly;
   }
-  uint8_t holds() const { return _holds; }
+  uint8_t holds() const {
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+    if (_state & EthernetActive) return _holds | EthernetPower;
+#endif
+    return _holds;
+  }
 
   // Permission to remove GPS power, independent of its current requested
   // state. This is not proof that a GNSS TX pin has already become isolated.
   bool gpsPowerIndependentlyControllable() const {
     return isConfigured() && !discoveryActive()
-        && mode() == WisBlockPeripheralMode::GpsOnly && _holds == 0;
+        && mode() == WisBlockPeripheralMode::GpsOnly && holds() == 0;
   }
   bool canPowerDown() const {
     return gpsPowerIndependentlyControllable() && !gpsActive();
@@ -87,6 +96,7 @@ class WisBlockSharedPowerPolicy {
     SharedMode = 1U << 1,
     GpsActive = 1U << 2,
     DiscoveryActive = 1U << 3,
+    EthernetActive = 1U << 4,
   };
   static constexpr uint8_t KnownHolds =
       RadioPower | EthernetPower | ExternalStorage;

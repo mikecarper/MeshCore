@@ -26,9 +26,14 @@ storage. Keep the installed bootloader. Do not erase the board.
 
 The revised 1.19.0.2 ordinary **Full** applications fit with protected
 ExtraFS on RAK3401 Unified Repeater and RAK4631 Standard Repeater, Unified
-Repeater, GPS Power Repeater and Ethernet Room Server. Check for the
+Repeater, GPS Power Repeater and both Room Server targets. Check for the
 `-full-ota-` suffix even when the older target name includes
 `no_external_sensors`. The build checks the padded UF2 against `0xD4000`.
+
+For the merged RAK4631 Room Server, both ordinary images fit. The **Full**
+package that also carries OTAFIX 2.4.15 needs an expanded application area.
+On a protected installation, use the ordinary Full image or the **Reduced**
+package if you also need the embedded bootloader update.
 
 Only the RAK4631 Standard and Unified Full Repeaters switch from Bosch
 BSEC to the standard BME680 driver. Its generic sensor field now reports

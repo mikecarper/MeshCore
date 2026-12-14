@@ -1690,6 +1690,14 @@
       }));
   }
 
+  function optionalRoomEthernet(profile) {
+    return profile.hardware === "RAK_4631" && profile.role === "room" &&
+      /^RAK_4631_room_server_lora_ota_no_external_sensors-(full|reduced)$/.test(
+        targetWithoutBootloader(profile.target)) &&
+      profile.sensorProfile && releaseBoundControl(profile, "roomEthernet") &&
+      profile.controls.roomEthernetSource === profile.controlsSource;
+  }
+
   // Limit the normal RAK menu to a proven application pair. Keep every
   // published target in the catalog for exact links, search and OTA updates.
   function rakSensorSelection(profiles, filters) {
@@ -1721,6 +1729,7 @@
       profiles: profiles.filter(profile => profile.hardware !== board || profile.role !== role ||
         primary.includes(profile)),
       hasAlternatives: scoped.length > primary.length,
+      roomEthernet: primary.every(optionalRoomEthernet),
       explicitAlternative: !primary.some(matches) && scoped.some(matches),
     };
   }
@@ -2379,6 +2388,9 @@
     if (identity.hardware === "Station_G3_ESP32" && stationG3SharedSlotProfile(profile)) {
       notes.push("Automatically selects physical radio slot 1 or 2. Use this same image for either slot.");
     }
+    if (optionalRoomEthernet(profile)) {
+      notes.push("The RAK13800 Ethernet module is optional and starts off on a fresh installation. Keep the exact Ethernet Room package for LoRa updates of nodes already running that target.");
+    }
     const rak = /^RAK_(3401|4631)_repeater_unified_lora_ota(?:-(?:full|reduced)(?:-ota)?)?$/i.exec(target);
     const lora = info.updateRequirements && info.updateRequirements.lora;
     if (rak && info.platform === "NRF52_PLATFORM" && profile.ota === "lora-receiver" &&
@@ -2604,6 +2616,13 @@
         }
       }
       section("Restore the selected logging mode", actions, loggingNote);
+    }
+    if (optionalRoomEthernet(profile)) {
+      section("RAK13800 Ethernet", [
+        { label: "Check", commands: ["get eth", "eth.status"] },
+        { label: "On", commands: ["set eth on"] },
+        { label: "Off", commands: ["set eth off"] },
+      ], "Use the USB CLI for initial setup. Ethernet and the RAK15002 share a slot. Remove the SD card before enabling Ethernet. Wait for Ethernet to stop before using SD. The setting survives reboot.");
     }
     if (companion && ["full", "usb", "usb-ble"].includes(profile.mode)) {
       const picocom = "picocom -b 115200 --imap spchex --initstring $'\\r+++MESHCORE-TERM-START\\r' /dev/ttyACM0";
@@ -3255,12 +3274,16 @@
       rakOptions.hidden = !rak || !rak.hasAlternatives;
       if (rak && rak.explicitAlternative) rakToggle.checked = true;
       if (!rakOptions.hidden) {
-        const hardwareHelp = filters.role === "repeater"
-          ? "The two main profiles use Unified firmware. " + (filters.hardware === "RAK_4631"
+        let hardwareHelp = "";
+        if (filters.role === "repeater") {
+          hardwareHelp = "The two main profiles use Unified firmware. " + (filters.hardware === "RAK_4631"
             ? "Show other packages for Ethernet or legacy GPS Power. "
-            : "Show other packages for the Serial1 RS-232 bridge. ")
-          : filters.hardware === "RAK_4631" && filters.role === "room"
-            ? "Show other packages for an Ethernet room server. " : "";
+            : "Show other packages for the Serial1 RS-232 bridge. ");
+        } else if (filters.hardware === "RAK_4631" && filters.role === "room") {
+          hardwareHelp = rak.roomEthernet
+            ? "Both profiles include optional RAK13800 Ethernet. Show other packages for an existing Ethernet Room target. "
+            : "Show other packages for an Ethernet room server. ";
+        }
         rakHelp.textContent = hardwareHelp + "For LoRa OTA, match the installed target ID.";
       }
       sensorOptions.hidden = Boolean(rak) || !catalog.profiles.some(function (profile) {

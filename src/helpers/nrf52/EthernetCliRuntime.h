@@ -275,6 +275,14 @@ static bool ethernet_complete_release() {
   ethernet_tx_queue = nullptr;
   ethernet_line_discarding = false;
   if (ethernet_bus_reserved) {
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+    // Only the mesh thread may float the pads, after the worker stops and
+    // before the Room release hook can switch off 3V3_S or return SPI to SD.
+    if (!ethernet_terminal_pads_released) {
+      mesh::nrf52::releaseRakEthernetBusPads();
+      ethernet_terminal_pads_released = true;
+    }
+#endif
     if (!ethernet_hooks.released(ethernet_hooks.context)) return false;
     ethernet_bus_reserved = false;
     ethernet_session_reset = true;

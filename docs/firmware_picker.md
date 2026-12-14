@@ -192,8 +192,13 @@ Check `get peripherals.mode` for GPS power control. If supported, use
 `set peripherals.mode gps-only` to allow GPS sleep to switch off the shared
 supply. Reboot to apply. Detected external NOR keeps the supply on.
 
+For a new RAK4631 **Room Server**, both profiles can use the optional RAK13800
+when the picker shows **RAK13800 Ethernet** in the setup instructions.
+It starts off. With the SD card removed, use `set eth on` over USB and check
+`eth.status`. Earlier releases require the separate Ethernet image.
+
 Select **Show specialized hardware and embedded bootloader packages** for
-RAK3401 Serial1 bridges, RAK4631 Ethernet repeaters and room servers, legacy
+RAK3401 Serial1 bridges, RAK4631 Ethernet repeaters, existing Ethernet Room targets, legacy
 GPS Power images, or packages that include a bootloader. For an existing
 node, match the installed OTA target ID. Saved links retain their package,
 and exact filename search includes compatibility downloads.
@@ -253,7 +258,7 @@ Choose Wi-Fi MQTT in the result's saved logging settings when
 it shares the Full image; separate MQTT images retain a **Logging / MQTT**
 filter. Full ESP32 LoRa repeaters include runtime
 ESP-NOW when capacity permits; dedicated ESP-NOW images remain for measured
-capacity exceptions. Ethernet still needs its exact hardware recipe.
+capacity exceptions. RAK4631 Ethernet repeaters still need their own image.
 
 For commands and option explanations, follow the
 [ESP-NOW bridge setup guide](espnow_bridge_setup.md).
@@ -364,8 +369,7 @@ Full Companion profiles use one binary for USB, BLE, ordinary Wi-Fi on ESP32,
 source-only LoRa OTA, Terminal Chat, optional USB packet logging, and any
 board-qualified serial or Ethernet Companion transport. Bulk builds therefore
 omit separate attached-transport, Terminal Chat, and USB-logging artifacts
-whenever the exact Full recipe exists. RAK4631 repeater and room-server
-Ethernet images remain separate roles. Fresh installs default to logging off.
+whenever the exact Full recipe exists. Fresh installs default to logging off.
 Heltec V3 and base OLED V4 Full images also contain the former direct Wi-Fi
 MQTT Companion capability, configured at runtime through WebConfig, so their
 separate `companion_radio_wifi_mqtt` artifacts are omitted from canonical

@@ -117,6 +117,18 @@ def runtime_metadata(manifest, mqtt, release_source=None):
         if not isinstance(source, str) or not re.fullmatch(r'[0-9a-f]{40}', source):
             raise ValueError('Sensor profiles require an exact source commit: ' + manifest['target'])
         result.update(sensorProfile=sensor_profile, sensorProfileSource=source)
+    # Older releases have the same Room target name but no Ethernet worker.
+    # Require the enable, disable and shared-slot checks in the shipped app.
+    room_ethernet = {'room.ethernet.optional', 'room.ethernet.release', 'room.ethernet.storage'}
+    if room_ethernet & capabilities:
+        source = result.get('sensorProfileSource')
+        if (manifest.get('target') != 'RAK_4631_room_server_lora_ota_no_external_sensors'
+                or manifest.get('platformio_env') != 'RAK_4631_room_server'
+                or not source
+                or not room_ethernet <= capabilities & packaged
+                or (release_source is not None and source != release_source)):
+            raise ValueError('Optional Room Ethernet requires verified RAK4631 application controls')
+        result.update(roomEthernet=True, roomEthernetSource=source)
     if (manifest.get('embedded_bootloader') is not None
             or 'bootloader.embedded' in capabilities
             or '-with-bootloader-' in manifest.get('artifact_target', '')):

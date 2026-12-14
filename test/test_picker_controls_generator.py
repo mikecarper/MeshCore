@@ -13,6 +13,27 @@ SPEC.loader.exec_module(GENERATOR)
 
 
 class PickerControlsTests(unittest.TestCase):
+    def test_room_ethernet_requires_both_controls_and_storage_proof(self):
+        source = 'a' * 40
+        controls = ['room.ethernet.optional', 'room.ethernet.release', 'room.ethernet.storage']
+        manifest = dict(target='RAK_4631_room_server_lora_ota_no_external_sensors',
+                        platformio_env='RAK_4631_room_server', platform='NRF52_PLATFORM',
+                        verified=True, source_commit=source, ota_update_verified=True,
+                        ota_update_methods=['lora'], capabilities=['ota.update.lora', 'sensor.profile.full'],
+                        verification=[dict(capability='ota.update.lora', present=True, source='linked image')])
+        self.assertNotIn('roomEthernet', GENERATOR.runtime_metadata(manifest, False, source))
+        manifest['capabilities'] += controls
+        manifest['verification'] += [dict(capability=key, present=True, source='packaged application')
+                                     for key in controls]
+        result = GENERATOR.runtime_metadata(manifest, False, source)
+        self.assertTrue(result['roomEthernet'])
+        self.assertEqual(result['roomEthernetSource'], source)
+        for changes in [dict(source_commit='b' * 40), dict(platformio_env='RAK_4631_room_server_ethernet'),
+                        dict(verification=manifest['verification'][:-1]),
+                        dict(capabilities=manifest['capabilities'][:-1])]:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'Optional Room Ethernet'):
+                GENERATOR.runtime_metadata({**manifest, **changes}, False, source)
+
     def test_wm1110_single_uart_logging_is_explicit_and_release_bound(self):
         from copy import deepcopy
         source = 'a' * 40

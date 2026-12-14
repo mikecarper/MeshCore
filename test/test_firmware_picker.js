@@ -1263,6 +1263,23 @@ const stableControls = require('../docs/_data/firmware_controls.json');
     }
   }
   assert.strictEqual(picker.rakSensorSelection(profiles, {hardware: 'RAK_4631', role: 'companion'}), null);
+  const room = {hardware: 'RAK_4631', role: 'room'};
+  const qualified = profiles.map(item => item.hardware === room.hardware && item.role === room.role
+    ? {...item, controls: {...item.controls, roomEthernet: true, roomEthernetSource: item.controlsSource}}
+    : item);
+  assert(picker.rakSensorSelection(qualified, room).roomEthernet);
+  for (const item of qualified.filter(item => picker.profileMatchesFacets(item, room))) {
+    const commands = profile => picker.runtimeDirections(profile, {}).find(s => s.title === 'RAK13800 Ethernet');
+    if (item.mode === 'ethernet') {
+      assert(!commands(item), 'Keep the deployed Ethernet OTA identity distinct');
+      continue;
+    }
+    assert.deepStrictEqual(commands(item).actions.flatMap(action => action.commands),
+      ['get eth', 'eth.status', 'set eth on', 'set eth off']);
+    assert(picker.boardNotes(item).some(note => note.includes('RAK13800')));
+    assert(!commands({...item, controls: {...item.controls, roomEthernetSource: '0'.repeat(40)}}));
+    assert(!commands({...item, controls: {...item.controls, roomEthernet: false}}));
+  }
   assert.deepStrictEqual(rows.map(row => row.name).sort(), assets.map(file => file.name).sort());
   console.log('RAK Full and Reduced menus preserve saved hardware links and exact downloads');
 }

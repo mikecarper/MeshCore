@@ -128,6 +128,12 @@ public:
   void setPowerSavingEnabled(bool enabled) override;
   bool supportsSharedPeripheralMode() const override;
   void configureSharedPeripheralMode(bool shared) override;
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  void setRoomEthernetPower(bool enabled) {
+    _wisblock_power.setEthernetActive(enabled);
+    applyWisBlockRailPower();
+  }
+#endif
   bool canRemoveSharedStoragePowerForDeepSleep() const override;
   bool isGpsPowered() const override;
   bool gpsUsesSerialUart(uint8_t uart) const override;

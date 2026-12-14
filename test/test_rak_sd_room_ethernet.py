@@ -28,6 +28,17 @@ class RakSdRoomEthernetTest(unittest.TestCase):
 #include <cstdio>
 #include <cstring>
 #include "src/helpers/nrf52/Rak4631SharedSpi.h"
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+#include <initializer_list>
+#include "src/helpers/sensors/WisBlockSharedPowerPolicy.h"
+struct Sensors {
+  mesh::gps::WisBlockSharedPowerPolicy power;
+  void setRoomEthernetPower(bool on) {
+    assert(mesh::ota::rak4631_ethernet_owns_spi());
+    power.setEthernetActive(on);
+  }
+} sensors;
+#endif
 namespace mesh { namespace ota {
 static bool fitted = false, prepare_ok = true, release_ok = true;
 static unsigned prepares = 0, releases = 0;
@@ -52,6 +63,13 @@ bool ota_rak15002_sd_card_present() { return fitted; }
 ''' + callbacks + r'''
 int main() {
   using namespace mesh::ota;
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  using namespace mesh::gps;
+  auto& rail = sensors.power;
+  assert(rail.configure(WisBlockPeripheralMode::GpsOnly));
+  rail.setDiscoveryActive(false);
+  assert(rail.canPowerDown());
+#endif
   char error[160];
   assert(!prepareSdEthernet(nullptr, error, sizeof(error)));
   assert(strstr(error, "not ready") && prepares == 0);
@@ -67,6 +85,9 @@ int main() {
   assert(!prepareSdEthernet(nullptr, error, sizeof(error)));
   assert(rak4631_spi_owner() == RakSharedSpiOwner::Nor); // Never steal uncertain NOR.
   rak4631_release_spi(RakSharedSpiOwner::Nor);
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  assert(rail.canPowerDown()); // No power hold on any rejected request.
+#endif
   assert(prepareSdEthernet(nullptr, error, sizeof(error)));
   assert(rak4631_ethernet_owns_spi());
   release_ok = false;
@@ -75,11 +96,30 @@ int main() {
   active = nullptr;
   assert(!releaseSdEthernet(nullptr) && rak4631_ethernet_owns_spi());
   active = &context; release_ok = true;
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  assert(rail.holds() == EthernetPower && rail.railEnabled());
+  rail.setGpsActive(true);
+#endif
   assert(canReleaseSdEthernet(nullptr) && releaseSdEthernet(nullptr));
   assert(rak4631_spi_owner() == RakSharedSpiOwner::None && releases == 2);
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  assert(rail.holds() == 0 && rail.railEnabled());
+  rail.setGpsActive(false);
+  assert(rail.canPowerDown());
+  for (auto mode : {WisBlockPeripheralMode::Shared, WisBlockPeripheralMode::GpsOnly}) {
+    rail = WisBlockSharedPowerPolicy();
+    assert(rail.configure(mode, mode == WisBlockPeripheralMode::Shared ? 0 : ExternalStorage));
+    rail.setDiscoveryActive(false);
+    assert(prepareSdEthernet(nullptr, error, sizeof(error)));
+    assert(releaseSdEthernet(nullptr));
+    assert(rail.railEnabled());  // NOR or shared mode still owns the rail.
+  }
+#endif
 }
 '''
         run_cpp(harness, ("OTA_RAK15002_SD_STORE",))
+        run_cpp(harness, ("OTA_RAK15002_SD_STORE", "RAK_4631", "ETHERNET_ENABLED",
+                          "RAK4631_ROOM_OPTIONAL_ETHERNET"))
         repeater = (ROOT / "examples/simple_repeater/main.cpp").read_text()
         combined = "\n".join(method(repeater, signature) for signature in (
             "static bool prepareCombinedEthernet(",
@@ -98,6 +138,12 @@ int main() {
                 ("OTA_RAK15002_SD_STORE", "RAK4631_COMBINED_ETHERNET"))
 
     def test_actual_runtime_without_legacy_combined_flag(self):
+        self.run_runtime()
+
+    def test_optional_room_runtime(self):
+        self.run_runtime("-DRAK4631_ROOM_OPTIONAL_ETHERNET=1")
+
+    def run_runtime(self, *flags):
         compiler = os.environ.get("CXX") or shutil.which("g++") or shutil.which("clang++")
         if compiler is None:
             self.skipTest("a host C++17 compiler is required")
@@ -111,6 +157,18 @@ int main() {
                 "  hooks.context = &context;\n"
                 "  hooks.storage_conflict = [](void*) { return mock_sd_fitted.load(); };")
             cases = r'''
+    case 39: { // Normal OFF floats the IO slot only for the switchable Room rail.
+      for (unsigned cycle = 1; cycle <= 2; ++cycle) {
+        start_online();
+        finish_off();
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+        assert(terminal_pad_releases == 5 * cycle);
+#else
+        assert(terminal_pad_releases == 0);
+#endif
+      }
+      break;
+    }
     case 35: { // Card insertion gates main loop and retains owner until explicit OFF.
       start_online(); accept_connection();
       EthernetSpiAccess expected = EthernetSpiAccess::Idle;
@@ -177,13 +235,14 @@ int main() {
             fixture_path.write_text(fixture, encoding="utf-8")
             compiled = subprocess.run([
                 compiler, "-std=c++17", "-pthread", "-Wall", "-Wextra", "-Werror",
-                *SANITIZER_FLAGS, "-DETHERNET_ENABLED=1", "-DOTA_RAK15002_SD_STORE=1",
+                *SANITIZER_FLAGS, *flags, "-DETHERNET_ENABLED=1", "-DOTA_RAK15002_SD_STORE=1",
                 f"-I{FIXTURE / 'mocks'}", f"-I{ROOT / 'src'}",
                 str(fixture_path), "-o", str(binary),
             ], capture_output=True, text=True, timeout=60)
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             descriptions = (*SCENARIOS, "online SD insertion", "SD insertion during DHCP",
-                            "retained Stream SD insertion", "SD insertion before worker start")
+                            "retained Stream SD insertion", "SD insertion before worker start",
+                            "normal OFF releases pads on each optional power cycle")
             for scenario, description in enumerate(descriptions):
                 with self.subTest(scenario=description):
                     checked = subprocess.run([str(binary), str(scenario)],

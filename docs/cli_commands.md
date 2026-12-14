@@ -7918,8 +7918,10 @@ reports the saved choice, which may differ from the current boot's mode.
   reboot when using other WisBlock modules; firmware does not infer this choice
   from an I2C scan.
 
-Ethernet/PoE builds and detected external NOR storage automatically keep the
-rail on, even in `gps-only` mode or when the network service is disabled.
+Dedicated Ethernet builds and detected external NOR storage keep the rail on.
+The RAK4631 Room Server with optional Ethernet holds the rail from SPI
+acquisition until the Ethernet worker stops and releases the bus. With
+Ethernet off, GPS and other peripherals follow the selected power mode.
 RAK3401 permanently protects the same rail because its radio frontend needs
 it; `peripherals.mode` is a RAK4631 setting, not an override of that protection.
 
@@ -9136,27 +9138,27 @@ history; use `get sdcard free` for capacity. See the
 
 ### Ethernet (when Ethernet support is compiled in)
 
-Ethernet support is available on RAK4631 Repeater and Room Server builds with
-a RAK13800 (W5100S) module. Use the `_ethernet` firmware variants, for example
-`RAK_4631_repeater_ethernet`. RAK4631 Companion builds do not include Ethernet.
+The RAK4631 **Room Server** supports an optional RAK13800 (W5100S) in the
+merged Full and Reduced builds. Look for **RAK13800 Ethernet** in the
+picker's setup instructions. Earlier ordinary Room builds lack this feature.
+For LoRa OTA, keep the installed Room target ID, including the separate
+`RAK_4631_room_server_ethernet_lora_ota_no_external_sensors` ID on older nodes.
 
-The SD-capable Ethernet-room receiver,
-`RAK_4631_room_server_ethernet_lora_ota_no_external_sensors`, uses the same
-shared CS26 safety rule but has its own cooperative Ethernet control. Its
-`eth on/off` aliases also save the choice. From USB or an already established
-Telnet session, use either spelling:
+Ethernet starts **off** on a fresh Room installation. With the RAK13800
+installed and no SD card fitted, use the USB CLI to enable it. The setting
+survives reboot. Allow time for DHCP before checking the address.
 
 ```text
-eth on
-# or: set eth on
+get eth
+set eth on
 eth.status
-eth off
 ```
 
-`eth on` rejects a fitted card, active/cache/staged OTA work, or a retained NOR
-owner. `eth off` waits for a safe release and refuses while OTA work is busy.
-Remove the card before enabling Ethernet and do not insert it while Ethernet
-is active.
+The RAK13800 and RAK15002 share chip select 26. A fitted SD card, a retained
+NOR owner or active or staged OTA work can block startup. To return to SD,
+use `set eth off` and wait for `eth.status` to report off before inserting a
+card. Stopping Ethernet disconnects Telnet. The shorter `eth on` and `eth off`
+commands also save the setting.
 
 ---
 
@@ -9174,12 +9176,10 @@ eth.status
 
 **Notes:**
 
-- Available on repeater and room server firmware only. The normal
-  `_ethernet` Companion image does not expose a CLI; the combined RAK4631 Full
-  profile above instead exposes `get eth` / `set eth on|off`.
-- The normal `_ethernet` variants obtain an IP address via DHCP automatically
-  on boot. The combined RAK4631 Full profile starts off on a fresh install and
-  restores a saved `set eth on` through the same SD/OTA ownership checks.
+- Room Server reports the current state while offline, such as `ETH: off` or
+  `ETH: waiting for DHCP`. Use `get eth` to check the requested setting.
+- RAK4631 Repeater still needs `RAK_4631_repeater_ethernet` and starts DHCP
+  automatically. RAK4631 Companion builds do not include Ethernet.
 - A TCP server listens on port 23 (default) for CLI connections.
 - Connect with any TCP client (e.g. `nc`, PuTTY) to access the same CLI available over serial.
 

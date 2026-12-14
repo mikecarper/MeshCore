@@ -54,6 +54,9 @@
   #include <helpers/nrf52/RamFallbackFileSystem.h>
 #endif
 
+#if defined(RAK4631_ROOM_OPTIONAL_ETHERNET) && (!defined(RAK_4631) || !defined(ETHERNET_ENABLED) || !defined(OTA_RAK15002_SD_STORE))
+  #error "Optional Room Ethernet requires RAK4631 and guarded SD/Ethernet bus ownership"
+#endif
 #ifdef ETHERNET_ENABLED
   #define ETHERNET_CLI_BANNER "MeshCore Room Server CLI"
   #include <helpers/nrf52/EthernetCLI.h>
@@ -102,6 +105,9 @@ static bool prepareSdEthernet(void*, char* error, size_t capacity) {
     snprintf(error, capacity, "Error: Ethernet bus is locked by OTA activity or storage");
     return false;
   }
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  sensors.setRoomEthernetPower(true);
+#endif
   return true;
 }
 
@@ -113,6 +119,11 @@ static bool canReleaseSdEthernet(void*) {
 static bool releaseSdEthernet(void*) {
   auto* context = mesh::ota::ota_context_if_active();
   if (!context || !context->releasedRakSdEthernet()) return false;
+#ifdef RAK4631_ROOM_OPTIONAL_ETHERNET
+  // The worker is stopped and its pads are idle. Keep the supply on if
+  // the GPS, external NOR or the user's shared mode still requires it.
+  sensors.setRoomEthernetPower(false);
+#endif
   mesh::ota::rak4631_release_spi(mesh::ota::RakSharedSpiOwner::Ethernet);
   return true;
 }

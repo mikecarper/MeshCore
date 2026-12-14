@@ -189,6 +189,7 @@ class Rak4631Rak15002SdRecipeTests(unittest.TestCase):
                               self.rak[section]["lib_deps"])
 
     def test_ethernet_is_retained_only_by_infrastructure_roles(self):
+        self.assertIn("RAK13800-W5100S", self.rak["env:RAK_4631_room_server"]["lib_deps"])
         self.assertNotIn("env:RAK_4631_companion_radio_ethernet", self.rak)
         for suffix in ("usb", "ble", "full"):
             companion = self.rak[f"env:RAK_4631_companion_radio_{suffix}"]
@@ -292,6 +293,9 @@ done
             with self.subTest(target=target):
                 flags, unflags = effective_flags(target)
                 self.assert_store_defines(flags)
+                merged_room = target == "RAK_4631_room_server_lora_ota_no_external_sensors"
+                self.assertEqual(has_define(flags, "RAK4631_ROOM_OPTIONAL_ETHERNET=1"), merged_room)
+                self.assertEqual(has_define(flags, "ETHERNET_ENABLED=1"), merged_room)
                 for define in RECEIVER_NOR_DEFINES:
                     self.assertTrue(has_define(flags, define), flags)
                 self.assertNotIn("OTA_SEEDER_ONLY", flags)
