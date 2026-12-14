@@ -1235,7 +1235,9 @@ const stableControls = require('../docs/_data/firmware_controls.json');
       const scope = {hardware, role};
       const menu = picker.rakSensorSelection(profiles, scope);
       assert(menu && !menu.explicitAlternative, hardware + ' ' + role);
-      assert.deepStrictEqual(menu.choices.map(choice => choice.label), ['Full', 'Reduced']);
+      assert.deepStrictEqual(menu.choices.map(choice => choice.label),
+        role === 'sensor' ? ['Full', 'Reduced'] : ['Reduced', 'Full']);
+      assert.deepStrictEqual(menu.choices.map(choice => choice.recommended), [true, false]);
       assert.deepStrictEqual(picker.rakSensorSelection(profiles, {...scope, ota: 'lora-receiver'}).choices,
         menu.choices, 'A partial saved OTA filter must not create a third radio button');
       const filtered = menu.profiles.filter(item => picker.profileMatchesFacets(item, scope));
@@ -1413,6 +1415,11 @@ assert.strictEqual(new Set(rak118Choices.map(choice => choice.label)).size, 8,
   'Ordinary, Ethernet and embedded bootloader choices must have distinct labels');
 assert.strictEqual(rak118Choices.filter(choice => choice.label.includes('bootloader included')).length, 4);
 assert.strictEqual(rak118Choices.filter(choice => choice.label.includes('Ethernet')).length, 4);
+assert.deepStrictEqual(rak118Choices.map(choice => choice.filters.feature),
+  ['standard', 'standard', 'full', 'full', 'standard', 'standard', 'full', 'full'],
+  'Recommend Reduced first within each group of RAK4631 repeater packages');
+assert(rak118Choices.slice(0, 4).every(choice => !choice.label.includes('bootloader included')),
+  'Application-only packages come before packages with an embedded bootloader');
 assert.strictEqual(new Set(rak118Profiles.map(picker.firmwareProfileValue)).size, 8,
   'Embedded Ethernet must never collide with the adaptive bootloader-included choice');
 for (const profile of rak118Profiles) {
@@ -2839,6 +2846,9 @@ for (const role of ['repeater', 'room_server', 'sensor']) {
 const sensorReleases = [release(sensorFamily, '2026-10-02T00:00:00Z', sensorAssets)];
 const sensorCatalog = picker.buildCatalog(sensorReleases, sensorControls);
 assert.strictEqual(sensorCatalog.profiles.length, 12);
+const recommendations = picker.recommendedProfiles(sensorCatalog.profiles, {});
+assert.strictEqual(recommendations.length, 6);
+assert(recommendations.every(item => item.sensorProfile === (item.role === 'sensor' ? 'full' : 'reduced')));
 for (const item of sensorCatalog.profiles) {
   const policy = item.target.endsWith('-full') ? 'full' : 'reduced';
   assert.strictEqual(item.sensorProfile, policy);
@@ -2853,8 +2863,11 @@ for (const item of sensorCatalog.profiles) {
   const choices = picker.firmwareProfileChoices(sensorCatalog.profiles, {
     hardware: item.hardware, role: item.role, mode: item.mode, install: 'zip',
   });
+  assert(choices[0].recommended);
+  assert.strictEqual(choices[0].filters.feature, item.role === 'sensor' ? 'full' : 'standard');
   const choice = choices.find(entry => entry.value === picker.firmwareProfileValue(item));
   assert(choice, item.target);
+  assert.strictEqual(choice.recommended, policy === (item.role === 'sensor' ? 'full' : 'reduced'));
   const selected = sensorCatalog.profiles.filter(profile => picker.profileMatchesFacets(profile,
     {...choice.filters, hardware: item.hardware, role: item.role, mode: item.mode}));
   assert.deepStrictEqual(selected.map(profile => profile.target), [item.target]);

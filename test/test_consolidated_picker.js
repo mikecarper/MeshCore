@@ -51,17 +51,25 @@ const sensorMetadata = {familyTag: family, source, profiles: Object.fromEntries(
 }]))};
 const pairs = p.buildCatalog([release(pairNames)], sensorMetadata).profiles;
 assert.strictEqual(pairs.length, 2, "both qualified packages remain in the catalog");
-assert.deepStrictEqual(p.recommendedProfiles(pairs, {}).map(x => x.sensorProfile), ["full"]);
-assert.strictEqual(p.recommendedProfiles(pairs, {}, true).length, 2, "Advanced exposes Reduced");
+assert.deepStrictEqual(p.recommendedProfiles(pairs, {}).map(x => x.sensorProfile), ["reduced"]);
+assert.strictEqual(p.recommendedProfiles(pairs, {}, true).length, 2, "Both sensor profiles remain available");
 const full = pairs.find(x => x.sensorProfile === "full"), reduced = pairs.find(x => x.sensorProfile === "reduced");
 assert.strictEqual(p.recommendedProfiles([reduced], {}).length, 1, "unmatched Reduced compatibility route stays available");
+assert.deepStrictEqual(p.recommendedProfiles([full], {}), [full], "a lone Full image stays available");
+assert.strictEqual(p.recommendedProfiles([full, {...reduced, installKinds: []}], {}).length, 2,
+  "a recommendation must not remove an install route");
 const filters = {hardware: reduced.hardware, role: reduced.role, feature: reduced.feature, variant: reduced.variant, ota: reduced.ota};
 const url = p.shortSelectionUrl("https://example.org/firmware_picker/", filters, true);
 const restored = p.selectionFromUrl(url, pairs);
 assert.deepStrictEqual(restored.unavailable, []);
 assert(p.recommendedProfiles(pairs, restored.filters).includes(reduced), "explicit Reduced links never select Full");
+const fullUrl = p.shortSelectionUrl("https://example.org/firmware_picker/",
+  {...filters, feature:full.feature, variant:full.variant}, true);
+const fullLink = p.selectionFromUrl(fullUrl, pairs);
+assert.deepStrictEqual(fullLink.unavailable, []);
+assert(p.recommendedProfiles(pairs, fullLink.filters).includes(full), "a saved Full repeater remains selectable");
 assert.strictEqual(p.recommendedProfiles([full, {...reduced, controls: {...reduced.controls, sensorProfileSource: "b".repeat(40)}}], {}).length, 2, "unmatched source policies are retained");
-console.log("Qualified hardware/transport consolidation, historical files and Full-default/Advanced-Reduced compatibility passed");
+console.log("Qualified hardware/transport consolidation, historical files and role-based sensor choices passed");
 
 for (const [legacy, canonical, controller] of [
   ["muzi_base_uno_superIO_companion_radio_ble", "muzi_base_uno_companion_radio_full", "sh1107"],

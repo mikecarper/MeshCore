@@ -1682,11 +1682,29 @@
     }).filter(Boolean)));
   }
 
-  function explicitlyReduced(profiles, filters) {
-    return Boolean(filters && (filters.feature === "standard" ||
+  function preferredSensorPolicy(role) {
+    return role === "repeater" || role === "room" ? "reduced" : "full";
+  }
+
+  // sensorProfile is assigned only after verifying the LoRa OTA receiver
+  // and release source. Ordinary Standard builds are not Reduced images.
+  function preferredProfile(profile) {
+    return profile.sensorProfile
+      ? profile.sensorProfile === preferredSensorPolicy(profile.role)
+      : profile.feature === "full";
+  }
+
+  function profileOrder(profile) {
+    // Keep application-only downloads first, then use the same role
+    // preference inside the separate bootloader packages.
+    return (profile.embeddedBootloader ? 2 : 0) + (preferredProfile(profile) ? 0 : 1);
+  }
+
+  function explicitSensorAlternative(profiles, filters) {
+    return Boolean(filters && (filters.feature ||
       /(?:^|-)no-external-sensors(?:-|$)/.test(filters.variant || "")) &&
       (profiles || []).some(function (profile) {
-        return profile.sensorProfile === "reduced" && profileMatchesFacets(profile, filters);
+        return profile.sensorProfile && !preferredProfile(profile) && profileMatchesFacets(profile, filters);
       }));
   }
 
@@ -1709,7 +1727,9 @@
       : role === "room" ? "_room_server_lora_ota_no_external_sensors"
       : "_sensor_lora_ota_no_external_sensors");
     const scoped = profiles.filter(profile => profile.hardware === board && profile.role === role);
-    const primary = ["full", "reduced"].map(policy => scoped.find(profile =>
+    const preferred = preferredSensorPolicy(role);
+    const policies = preferred === "reduced" ? ["reduced", "full"] : ["full", "reduced"];
+    const primary = policies.map(policy => scoped.find(profile =>
       profile.target === base + "-" + policy && profile.sensorProfile === policy &&
       !profile.embeddedBootloader && profile.controls &&
       /^[0-9a-f]{40}$/i.test(profile.controlsSource || "") &&
@@ -1725,6 +1745,7 @@
         .map(profile => ({
           value: firmwareProfileValue(profile),
           label: profile.sensorProfile === "full" ? "Full" : "Reduced",
+          recommended: profile.sensorProfile === preferred,
         })),
       profiles: profiles.filter(profile => profile.hardware !== board || profile.role !== role ||
         primary.includes(profile)),
@@ -1734,18 +1755,19 @@
     };
   }
 
-  function recommendedProfiles(profiles, filters, includeReduced) {
-    if (includeReduced || explicitlyReduced(profiles, filters)) return profiles || [];
-    const full = new Map((profiles || []).filter(function (profile) {
-      return profile.sensorProfile === "full" && profile.controls &&
+  function recommendedProfiles(profiles, filters, showBoth) {
+    if (showBoth || explicitSensorAlternative(profiles, filters)) return profiles || [];
+    const preferred = new Map((profiles || []).filter(function (profile) {
+      return profile.sensorProfile && preferredProfile(profile) && profile.controls &&
         /^[0-9a-f]{40}$/.test(profile.controls.sensorProfileSource || "");
     }).map(function (profile) { return [profile.releaseFamily + ":" + profile.target, profile]; }));
     return (profiles || []).filter(function (profile) {
-      if (profile.sensorProfile !== "reduced") return true;
-      const successor = full.get(profile.releaseFamily + ":" + profile.target.replace(/-reduced$/, "-full"));
-      // A lone Reduced image remains visible. This default never removes
-      // downloads, exact sensor policies or an unmatched compatibility route.
-      return !successor || successor.controls.sensorProfileSource !== profile.controls.sensorProfileSource;
+      if (!profile.sensorProfile || preferredProfile(profile)) return true;
+      const target = profile.target.replace(/-(full|reduced)$/, "-" + preferredSensorPolicy(profile.role));
+      const alternative = preferred.get(profile.releaseFamily + ":" + target);
+      // Never hide a lone build or a different install route.
+      return !alternative || alternative.controls.sensorProfileSource !== profile.controls.sensorProfileSource ||
+        !profile.installKinds.every(kind => alternative.installKinds.includes(kind));
     });
   }
 
@@ -1811,10 +1833,13 @@
     const choices = new Map();
     compatible.forEach(function (profile) {
       const value = firmwareProfileValue(profile);
+      const order = filters.role ? profileOrder(profile) : Number(profile.feature !== "full");
       if (!choices.has(value)) choices.set(value, {
         value: value,
         label: firmwareProfileLabel(profile),
         filters: firmwareProfileFilters(value),
+        order: order,
+        recommended: Boolean(filters.role && order === 0),
       });
     });
     // Older share links can specify just OTA, feature or variant. Reflect
@@ -1826,10 +1851,10 @@
       value: selected,
       label: firmwareProfileLabel(filters),
       filters: firmwareProfileFilters(selected),
+      order: 4,
     });
     return Array.from(choices.values()).sort(function (a, b) {
-      const byFull = Number(b.filters.feature === "full") - Number(a.filters.feature === "full");
-      return byFull || a.label.localeCompare(b.label, undefined, { numeric: true });
+      return a.order - b.order || a.label.localeCompare(b.label, undefined, { numeric: true });
     });
   }
 
@@ -2193,6 +2218,7 @@
 
   function renderRadioChoices(container, options, selected, name, field) {
     container.replaceChildren();
+    const singleRecommendation = options.filter(option => option.recommended).length === 1;
     options.forEach(function (option) {
       const label = createElement("label");
       label.className = "firmware-picker-radio-option";
@@ -2203,7 +2229,8 @@
       if (field) input.dataset.choiceField = field;
       input.checked = selected === option.value;
       label.appendChild(input);
-      label.appendChild(createElement("span", option.label));
+      label.appendChild(createElement("span", option.label +
+        (singleRecommendation && option.recommended ? " (recommended)" : "")));
       container.appendChild(label);
     });
   }
@@ -3014,7 +3041,7 @@
     rakHelp.className = "firmware-picker-control-help";
     rakOptions.appendChild(rakHelp);
     form.insertBefore(rakOptions, controls.firmwareProfile.closest("fieldset"));
-    let showReducedSensors = true;
+    let showBothSensorProfiles = true;
     const sensorOptions = createElement("details");
     sensorOptions.className = "firmware-picker-chip-family firmware-picker-wide";
     sensorOptions.hidden = true;
@@ -3022,11 +3049,11 @@
     const sensorLabel = createElement("label");
     const sensorToggle = createElement("input");
     sensorToggle.type = "checkbox";
-    sensorToggle.checked = showReducedSensors;
+    sensorToggle.checked = showBothSensorProfiles;
     sensorLabel.appendChild(sensorToggle);
-    sensorLabel.appendChild(document.createTextNode(" Show Reduced sensor images"));
+    sensorLabel.appendChild(document.createTextNode(" Show both sensor profiles"));
     sensorOptions.appendChild(sensorLabel);
-    sensorOptions.appendChild(createElement("p", "Full sensor support is recommended. Reduced images omit optional drivers and remain available for existing update routes or recovery."));
+    sensorOptions.appendChild(createElement("p", "Uncheck to show the recommended profile where both are available. Choose Reduced with LoRa OTA for repeaters and room servers, or Full for other roles."));
     form.insertBefore(sensorOptions, form.querySelector(".firmware-picker-form-actions"));
     let automaticChipFamily = false;
     const groupPrefix = "firmware-picker-" + (++pickerInstanceCount);
@@ -3109,7 +3136,7 @@
     function selectionProfiles() {
       const rak = rakSensorSelection(catalog.profiles, filters);
       if (rak) return rakToggle.checked || rak.explicitAlternative ? catalog.profiles : rak.profiles;
-      return recommendedProfiles(catalog.profiles, filters, showReducedSensors);
+      return recommendedProfiles(catalog.profiles, filters, showBothSensorProfiles);
     }
 
     rakToggle.addEventListener("change", function () {
@@ -3119,8 +3146,8 @@
     });
 
     sensorToggle.addEventListener("change", function () {
-      showReducedSensors = sensorToggle.checked;
-      if (!showReducedSensors && explicitlyReduced(catalog.profiles, filters)) {
+      showBothSensorProfiles = sensorToggle.checked;
+      if (!showBothSensorProfiles && explicitSensorAlternative(catalog.profiles, filters)) {
         PROFILE_FIELDS.forEach(function (field) { filters[field] = ""; });
       }
       refreshFacets();
@@ -3289,7 +3316,7 @@
       sensorOptions.hidden = Boolean(rak) || !catalog.profiles.some(function (profile) {
         return profile.sensorProfile === "reduced" && profileMatchesFacets(profile, filters, PROFILE_FIELDS);
       });
-      sensorToggle.checked = showReducedSensors || explicitlyReduced(catalog.profiles, filters);
+      sensorToggle.checked = showBothSensorProfiles || explicitSensorAlternative(catalog.profiles, filters);
       if (sensorToggle.checked) sensorOptions.open = true;
       const primaryRak = rak && !rakToggle.checked;
       let profileChoices = primaryRak ? rak.choices : firmwareProfileChoices(selectedProfiles, filters);
@@ -3394,6 +3421,7 @@
         }
         if (shouldShowCandidateResults(matches)) {
           const candidates = resolveProfileAssets(matches, requirements.installKind);
+          candidates.sort((a, b) => profileOrder(a.profile) - profileOrder(b.profile));
           if (candidates.length) {
             status.textContent += " Possible files are shown below.";
             resultEyebrow.textContent = "Narrowed firmware candidates";
@@ -3431,7 +3459,7 @@
       status.textContent = resolved.length + " exact firmware configuration" +
         (resolved.length === 1 ? " matched." : "s matched.");
       resultEyebrow.textContent = "Exact firmware match";
-      resultTitle.textContent = "Recommended download";
+      resultTitle.textContent = "Selected download";
       resultNote.textContent = "";
       resultNote.hidden = true;
       resolved.forEach(function (entry) {
@@ -3567,7 +3595,7 @@
       if (!catalog.profiles.length) return;
       unresolvedLinkedChoices = [];
       automaticChipFamily = false;
-      showReducedSensors = true;
+      showBothSensorProfiles = true;
       rakToggle.checked = false;
       sensorOptions.open = false;
       if (linkStatus) linkStatus.textContent = "";

@@ -70,7 +70,7 @@
 
     <fieldset class="firmware-picker-control firmware-picker-radio-control firmware-picker-wide" data-radio-field="firmwareProfile" aria-describedby="firmware-picker-profile-help" disabled>
       <legend>Firmware profile</legend>
-      <p id="firmware-picker-profile-help" class="firmware-picker-control-help">Each button combines OTA support with the feature, sensor, and storage choices for that image. Reduced optional sensors means fewer environmental/ranging drivers; I2C and supported board peripherals remain available.</p>
+      <p id="firmware-picker-profile-help" class="firmware-picker-control-help">Choose Reduced with LoRa OTA for repeaters and room servers when available. Choose Full for other roles or if you need extra sensor drivers.</p>
       <div class="firmware-picker-radio-options" data-field="firmwareProfile">
         Loading firmware profiles...
       </div>
@@ -107,7 +107,7 @@
 
   <section class="firmware-picker-result" data-role="result" aria-live="polite" hidden>
     <p class="firmware-picker-eyebrow" data-role="result-eyebrow">Exact firmware match</p>
-    <h2 data-role="result-title">Recommended download</h2>
+    <h2 data-role="result-title">Selected download</h2>
     <p data-role="result-note" hidden></p>
     <div data-role="result-list"></div>
   </section>
@@ -171,8 +171,11 @@ Once the exact board and role are selected, the picker skips logging,
 connection, and profile choices that all select the same firmware. Logging
 settings move into **Restore your settings after flashing** beneath the files.
 Choices that select different images remain visible.
-For qualified nRF52 sensor pairs, Full is the normal recommendation and both
-Full and Reduced profiles are shown by default.
+
+For **Repeater** and **Room Server**, choose **Reduced sensors + LoRa OTA**
+when available. For **Sensor**, **Companion**, and other roles, choose **Full**
+where offered. Both sensor profiles remain visible so you can choose Full
+on a repeater or room server that needs additional sensor drivers.
 
 ### RAK3401 and RAK4631
 
@@ -182,8 +185,8 @@ two choices. Both receive LoRa OTA updates.
 
 | Profile | When to use it |
 | --- | --- |
-| **Full** | Start here for a new installation. Includes the sensor drivers supported by the board's Full build. |
-| **Reduced** | Use for a smaller image with fewer optional environmental and ranging drivers. I2C and supported power monitors remain available. |
+| **Reduced** | Recommended for repeaters and room servers. Keeps LoRa OTA, I2C and supported power monitors with fewer optional environmental and ranging drivers. |
+| **Full** | Recommended for sensor nodes. Includes the optional sensor drivers supported by the board's Full build. |
 
 Both repeater choices use Unified firmware, which detects supported internal
 or external OTA storage. On RAK4631, use UART2 for a new RS-232 bridge.
@@ -205,11 +208,10 @@ and exact filename search includes compatibility downloads.
 
 ### Filters and saved settings
 
-For other qualified pairs, **Show Reduced sensor images**
-under **Advanced: sensor compatibility** starts checked, including after clearing
-the picker. Uncheck it to show only the recommended Full profiles. Shared links
-retain their selected profile; showing Reduced does not switch a Full selection
-or change either image's OTA identity.
+For other qualified pairs, **Show both sensor profiles** under
+**Advanced: sensor compatibility** starts checked. Uncheck it to show the
+recommended profile for each role when both images support the same update
+route. Saved links retain the chosen profile and OTA identity.
 
 The optional chip-family filter (ESP32, nRF52, RP2040, or STM32) can narrow the
 hardware list first. Picking hardware fills it in automatically.
@@ -294,8 +296,8 @@ version. **Clear all choices** clears the board and other filters while keeping
 the selected version. Changes update the current browser-history entry
 without reloading the page or adding a Back-button entry for every click.
 
-For example, [RAK3401 unified Full repeater](https://mikecarper.github.io/MeshCore/p/?s=1.hRAK_3401.rrepeater.olora-receiver.ffull.vdefault)
-preselects that board, role, OTA capability, and Full sensor policy. Supported
+For example, [RAK3401 unified Reduced repeater](https://mikecarper.github.io/MeshCore/p/?s=1.hRAK_3401.rrepeater.olora-receiver.fstandard.vdefault)
+preselects that board, role, OTA capability, and Reduced sensor policy. Supported
 internal or external storage is detected by the unified image.
 
 Short links encode only the selected choices in a versioned `s` parameter.
