@@ -248,9 +248,16 @@ class Nrf52FontLicenseTest(unittest.TestCase):
             version = label + "-deadbeef"
             stem = output / ("Heltec_t114_repeater-" + version)
             shutil.copyfile(build / "firmware.zip", output / (stem.name + ".zip"))
-            uf2_data = (struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, 0x26000,
-                                    256, 0, 1, 0xADA52840)
-                        + b"u" * 256 + b"\0" * 220 + struct.pack("<I", 0x0AB16F30))
+            with ZipFile(build / "firmware.zip") as package:
+                application = package.read("firmware.bin")
+            self.assertEqual(len(application) % 256, 0)
+            blocks = len(application) // 256
+            uf2_data = b"".join(
+                struct.pack("<8I", 0x0A324655, 0x9E5D5157, 0x2000, 0x26000 + offset,
+                            256, offset // 256, blocks, 0xADA52840)
+                + application[offset:offset + 256] + b"\0" * 220 + struct.pack("<I", 0x0AB16F30)
+                for offset in range(0, len(application), 256)
+            )
             (output / (stem.name + ".uf2")).write_bytes(uf2_data)
             notice = font_license.collect_build_notice(build, stem)
             manifest = dict(schema_version=2, target="Heltec_t114_repeater",
