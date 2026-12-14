@@ -3656,6 +3656,12 @@ void RadioLibWrapper::stopReceiveDutyCycle() {
 }
 
 bool RadioLibWrapper::rxPowerSavingRetryEligible() const {
+#if MESH_SX1262_TCXO
+  // A failed clock check deliberately cancels the arm timer. Its zero delay
+  // would otherwise put continuous RX into standby on every loop. A new
+  // admitted clock setting clears the block and reconfigures RX itself.
+  if (mesh::tcxo::state().blocked) return false;
+#endif
 #if MESH_LR2021_RXPS_HOLD_AVAILABLE
   if (rxPowerSavingExtraSfHold()) return false;
 #endif

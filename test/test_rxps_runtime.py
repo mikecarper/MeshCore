@@ -508,6 +508,13 @@ class RxPowerSavingRuntimeTests(unittest.TestCase):
     clock.fault();
     assert(r.startReceivePowerSaving() == 0 && r.continuous_calls == 1 && r.arm_calls == 0);
     assert(!r.getRxPowerSavingStatus().retry_pending && r._rx_ps_continuous_fallback);
+    uint32_t delay = 37;
+    assert(!r.getRxPowerSavingRetryDelay(now_ms, delay) && delay == 37);
+    for (unsigned i = 0; i < 50; ++i) {
+      now_ms += 10000;
+      r.loop();
+    }
+    assert(!r.standby_calls && r.continuous_calls == 1 && !r.arm_calls);
     clock.requested = 800;
     clock.pending = true;
     r.irq_pending = true;
