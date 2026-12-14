@@ -148,6 +148,10 @@ same six rules.
         <span>High-traffic mesh</span>
         <code>when type=control hops=1+ do drop<br>when type=req hops=3+ do drop; same for type=grp_data<br>when type=response hops=9+ do drop; same for type=anon_req and type=path</code>
       </button>
+      <button type="button" data-example="sender_drop">
+        <span>Drop Public messages from “Noisy User”</span>
+        <code>when type=grp_txt channel=public sender="Noisy User" do drop</code>
+      </button>
       <button type="button" data-example="moderation">
         <span>Rate-limit Public messages from “Noisy User”</span>
         <code>when type=grp_txt channel=public sender="Noisy User" do rate=5/min</code>
@@ -287,6 +291,8 @@ same six rules.
 
       <p class="filter-field-help">
         The preview's sender condition matches an exact name, ignoring case.
+        To stop repeating that name's Public channel messages on a repeater,
+        use <code>set fm public "Noisy User" d</code> with the desired display name.
         Firmware <code>n=</code> and <code>x=</code> support patterns with
         <code>|</code> alternatives and leading <code>(?i)</code> for ASCII
         case-insensitive matching. See

@@ -349,12 +349,15 @@
     return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   }
 
+  function forwardingPhase(sender) {
+    return clean(sender) ? "content" : "forward";
+  }
+
   function inferredPhase(rule) {
     if (rule.scopeGate !== "unchanged") return "scope_gate";
     if (rule.targetKind !== "none") return "rewrite";
     if (rule.retryBucket !== "none") return "schedule";
-    if (clean(rule.sender)) return "content";
-    return "forward";
+    return forwardingPhase(rule.sender);
   }
 
   function inferredOwner(phase) {
@@ -1235,6 +1238,14 @@
       documentedDropRule("limit-path", "path", "9+"),
       documentedDropRule("limit-control", "control", "1+"),
     ]),
+    sender_drop: Object.freeze([
+      {
+        ...documentedDropRule("drop-public-sender", "grp_txt", "all"),
+        phase: "content",
+        channel: "public",
+        sender: "Noisy User",
+      },
+    ]),
     moderation: Object.freeze([
       {
         ...defaultRule("public-noisy-user"),
@@ -1373,11 +1384,11 @@
         targetKind: field("target-kind").value,
         target: field("target").value,
         rate: field("rate").value,
-        burst: field("burst").value,
+        burst: field("burst").disabled ? null : field("burst").value,
         timing: field("timing").value,
         queue: field("queue").value,
         retryBucket: field("retry-bucket").value,
-        retryAttempts: field("retry-attempts").value,
+        retryAttempts: field("retry-attempts").disabled ? null : field("retry-attempts").value,
         tag: field("tag").value,
       });
     }
@@ -1461,7 +1472,9 @@
         setValue("retry-bucket", "none");
       } else if ((name === "verdict" && field("verdict").value === "drop")
           || (name === "rate" && clean(field("rate").value))) {
-        if (field("target-kind").value === "none") setValue("phase", "forward");
+        if (field("target-kind").value === "none") {
+          setValue("phase", forwardingPhase(field("sender").value));
+        }
         if (field("owner").value === "scope") {
           setValue("owner", field("target-kind").value === "region" ? "admin" : "filter");
         }
