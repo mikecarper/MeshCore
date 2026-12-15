@@ -1,4 +1,5 @@
 #include "CommonCLI.h"
+#include <helpers/BatteryCutoff.h>
 
 #if MESH_ENABLE_EMERGENCY_POWER || MESH_ENABLE_RELAY_DAYLIGHT
 #include "CheckedSettingsFile.h"
@@ -373,6 +374,7 @@ void CommonCLI::loopEmergencyPower() {
   const uint32_t now = millis();
   if (!_emergency_power.due(now)) return;
   const uint16_t mv = _board->getBattMilliVolts();
+  mesh::power::reportBatteryReading(mv, now);
   _emergency_power.sample(now, mv, batteryPercent(mv),
       mesh::batteryforward::validEndpoints(batteryEmptyMv(), batteryFullMv()));
 }

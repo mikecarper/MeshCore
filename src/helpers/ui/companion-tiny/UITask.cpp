@@ -1115,6 +1115,11 @@ void UITask::loop() {
         _display->endFrame();
         if (_display->isEink() == false) { delay(3000); }
         }
+#if defined(ESP32_PLATFORM)
+        mesh::esp32::voltage::AutomaticShutdown recover(AUTO_SHUTDOWN_MILLIVOLTS);
+#elif defined(NRF52_PLATFORM)
+        NRF52Board::AutomaticShutdown recover;
+#endif
         shutdown();
       }
     }

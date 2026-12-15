@@ -338,6 +338,7 @@ void CardputerUITask::loop() {
         _display->endFrame();
         delay(2000);
       }
+      mesh::esp32::voltage::AutomaticShutdown recover(AUTO_SHUTDOWN_MILLIVOLTS);
       shutdown();
     }
     next_batt_chck = millis() + 8000;

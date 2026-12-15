@@ -253,7 +253,7 @@ class EmergencyTelemetrySamplingTests(unittest.TestCase):
                 source = (ROOT / "examples" / role / "main.cpp").read_text(encoding="utf-8")
                 gate = extract_braced(source, "if (emergency_power.service(")
                 code = GATE_PREFIX + "\nvoid Fixture::loop() {\n" + gate + "\n++the_mesh.normal;\n}\n" + GATE_MAIN
-                (work / "Arduino.h").write_text("#pragma once\n#include <stdint.h>\nvoid delay(uint32_t);\n")
+                (work / "Arduino.h").write_text("#pragma once\n#include <stdint.h>\nvoid delay(uint32_t);\ninline uint32_t millis(){return 0;}\n")
                 (work / "main.cpp").write_text(code, encoding="ascii")
                 flags = [] if os.name == "nt" else ["-fsanitize=address,undefined",
                     "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]

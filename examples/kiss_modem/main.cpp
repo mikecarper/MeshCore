@@ -9,6 +9,7 @@
 
 #if defined(ESP32_PLATFORM)
   #include <helpers/ESP32TrueRandom.h>
+  #include <helpers/esp32/VoltageMonitor.h>
 #endif
 
 #if defined(NRF52_PLATFORM)
@@ -335,6 +336,9 @@ void loop() {
   }
 
   board.loop();
+#if defined(ESP32_PLATFORM)
+  mesh::esp32::voltage::service(modem->isActuallyTransmitting() || modem->isHostOutputBackedUp());
+#endif
 
   if ((uint32_t)(millis() - next_noise_floor_calib_ms) >= NOISE_FLOOR_CALIB_INTERVAL_MS) {
     radio_driver.triggerNoiseFloorCalibrate(0);

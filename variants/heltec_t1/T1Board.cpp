@@ -11,16 +11,10 @@ const PowerMgtConfig power_config = {
 };
 
 void T1Board::initiateShutdown(uint8_t reason) {
-  variant_shutdown();
-
-  bool enable_lpcomp = (reason == SHUTDOWN_REASON_LOW_VOLTAGE ||
-                        reason == SHUTDOWN_REASON_BOOT_PROTECT);
-  pinMode(PIN_BAT_CTL, OUTPUT);
-  digitalWrite(PIN_BAT_CTL, enable_lpcomp ? ADC_CTRL_ENABLED : !ADC_CTRL_ENABLED);
-
-  if (enable_lpcomp) {
-    configureVoltageWake(power_config.lpcomp_ain_channel, power_config.lpcomp_refsel);
-  }
+  if (reason == SHUTDOWN_REASON_BOOT_PROTECT) variant_shutdown();
+  else shutdownPeripherals();
+  if (reason == SHUTDOWN_REASON_LOW_VOLTAGE || reason == SHUTDOWN_REASON_BOOT_PROTECT)
+    waitForVoltageRecovery(reason, power_config.voltage_bootlock);
 
   enterSystemOff(reason);
 }

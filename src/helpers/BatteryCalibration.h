@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <string.h>
 #include "CLICommandUtils.h"
+#if defined(ESP32_PLATFORM)
+#include "esp32/VoltageMonitor.h"
+#endif
 
 namespace mesh { namespace power {
 
@@ -60,6 +63,9 @@ bool handleBatteryCalibrationCommand(Board& board, const char* command,
                                      Setter set_multiplier) {
   if (!command || !reply || capacity == 0) return false;
   while (*command == ' ' || *command == '\t') ++command;
+#if defined(ESP32_PLATFORM)
+  if (mesh::esp32::voltage::command(command, reply, capacity)) return true;
+#endif
   static const char key[] = "battery calibrate";
   const size_t length = sizeof(key) - 1;
   if (strncmp(command, key, length) != 0

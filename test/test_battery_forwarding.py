@@ -84,6 +84,7 @@ class BatteryForwardingTests(unittest.TestCase):
             "bool CommonCLI::batteryAllowsForward(", "void CommonCLI::loopBatteryForwarding(",
             "bool CommonCLI::handleBatteryForwardingCommand("))
         return PREFIX + r'''
+#include <helpers/BatteryCutoff.h>
 static uint32_t nowMs = 0;
 static uint32_t millis() { return nowMs; }
 namespace mesh {

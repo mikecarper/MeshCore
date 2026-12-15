@@ -1,6 +1,7 @@
 #include "NRF52VoltagePolicy.h"
 
 #if defined(NRF52_PLATFORM) && defined(NRF52_POWER_MANAGEMENT)
+#include <helpers/BatteryDefaults.h>
 #include <InternalFileSystem.h>
 #include "IdentityStore.h"
 #include "AtomicFileWriter.h"
@@ -86,10 +87,10 @@ static void readMountedPolicy() {
 
 void loadVoltagePolicyAtBoot(uint16_t board_default_mv) {
   supported = true;
-  board_bootlock = board_default_mv;
+  board_bootlock = defaultBootlock(board_default_mv);
   boot_off_allowed = board_default_mv == 0;
-  saved_bootlock = board_default_mv;
-  saved_cutoff = 0;
+  saved_bootlock = board_bootlock;
+  saved_cutoff = defaultCutoff();
   empty_mv = 3000;
   full_mv = 4200;
   adc_permille = 1000;
@@ -267,7 +268,7 @@ bool handleVoltagePolicyCommand(const char* command, char* reply,
     if (strcmp(value, "lifepo4") == 0) {
       next = LIFEPO4; boot = 2900; low = 2700; empty = 2700; full = 3550;
     } else if (strcmp(value, "liion") == 0) {
-      next = LI_ION; boot = board_bootlock; low = 0; empty = 3000; full = 4200;
+      next = LI_ION; boot = board_bootlock; low = defaultCutoff(); empty = 3000; full = 4200;
     } else if (strcmp(value, "custom") == 0) next = CUSTOM;
     else {
       mesh::cli::formatError(reply, reply_capacity, "profile liion|lifepo4|custom");

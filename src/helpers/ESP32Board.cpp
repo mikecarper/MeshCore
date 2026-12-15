@@ -1661,6 +1661,8 @@ void ESP32Board::enterDeepSleep(uint32_t secs) {
 
   if (secs > 0) {
     esp_sleep_enable_timer_wakeup(secs * 1000000ULL);
+  } else {
+    mesh::esp32::voltage::armRecovery();
   }
 
   // Finally set ESP32 into deepsleep

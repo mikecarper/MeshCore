@@ -1,4 +1,5 @@
 #include "SensorMesh.h"
+#include <helpers/BatteryCutoff.h>
 #include <helpers/HardwareCommand.h>
 #if defined(USE_LR2021) && defined(MESHNOLOGY_W12) && defined(MESH_ENABLE_LR2021_AUTO_XTRIM) && MESH_ENABLE_LR2021_AUTO_XTRIM
 #include <helpers/radiolib/LR2021CalibrationSettings.h>
@@ -254,7 +255,7 @@ uint8_t SensorMesh::handleRequest(ClientInfo* from, uint32_t sender_timestamp,
 
     telemetry.reset();
     if (telemetry_permissions & TELEM_PERM_BASE) {
-      telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
+      telemetry.addVoltage(TELEM_CHANNEL_SELF, mesh::power::reportBatteryReading(board.getBattMilliVolts(), millis()) / 1000.0f);
     }
     if (telemetry_permissions & TELEM_PERM_BASE) {
       const float temperature = board.getMCUTemperature();
@@ -1765,7 +1766,7 @@ void SensorMesh::loop() {
   uint32_t curr = getRTCClock()->getCurrentTime();
   if (static_cast<uint32_t>(millis() - last_read_time) >= SENSOR_READ_INTERVAL_MS) {
     telemetry.reset();
-    telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
+    telemetry.addVoltage(TELEM_CHANNEL_SELF, mesh::power::reportBatteryReading(board.getBattMilliVolts(), millis()) / 1000.0f);
     // query other sensors -- target specific
     sensors.querySensors(TELEM_PERM_BASE | TELEM_PERM_ENVIRONMENT, telemetry);
     const float temperature = board.getMCUTemperature();

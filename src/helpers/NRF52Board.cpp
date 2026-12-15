@@ -1,6 +1,7 @@
 #if defined(NRF52_PLATFORM)
 #include "NRF52Board.h"
 #include "PowerManagementUtils.h"
+#include "BatteryCutoff.h"
 #include "NRF52VoltagePolicy.h"
 #include "Nrf52BootloaderVersion.h"
 #include "nrf52/SoftDeviceState.h"
@@ -276,27 +277,53 @@ void NRF52Board::applyLedPolicy() {
 }
 
 void NRF52Board::loop() {
+  using namespace mesh::power;
 #ifdef NRF52_POWER_MANAGEMENT
-  if (!mesh::power::voltagePolicySupported()) return;
-  static uint32_t last_check = 0;
-  static uint8_t low_count = 0;
-  static uint16_t last_threshold = 0;
-  const uint16_t threshold = mesh::power::configuredCutoff();
+  if (!voltagePolicySupported()) return;
+  const uint16_t threshold = configuredCutoff();
+#else
+  // ADC-only boards have no early policy store. Wait for the role to load
+  // calibration before checking the first reading. Never use a cached gauge
+  // value or a serial battery report as an autonomous wake sensor.
+  if (CompanionBatteryDefaults || !supportsBatteryCalibration()) return;
+  constexpr uint16_t threshold = defaultCutoff();
+  static bool startup = true;
+#endif
+  if (isOTAUpdateRunning() || isRadioTestActive()) return;
+#ifndef NRF52_POWER_MANAGEMENT
+  if (startup) {
+    startup = false;
+    if (!isExternalPowered()) {
+      const uint16_t first = getBattMilliVolts();
+      const uint16_t resume = defaultBootlock(0);
+      if (shouldBootLock(first, resume, false)) {
+        delay(25);
+        const uint16_t second = getBattMilliVolts();
+        delay(25);
+        if (shouldBootLock(second, resume, false) &&
+            shouldBootLock(getBattMilliVolts(), resume, isExternalPowered())) {
+          shutdownPeripherals();
+          waitForVoltageRecovery(SHUTDOWN_REASON_BOOT_PROTECT, resume);
+        }
+      }
+    }
+  }
+#endif
+  LowSamples& samples = batteryCutoffSamples();
   const uint32_t now = millis();
-  if (threshold != last_threshold) {
-    last_threshold = threshold;
-    low_count = 0;
-    last_check = now;
+  if (threshold != samples.cutoff) {
+    samples = {};
+    samples.cutoff = threshold;
+    samples.observe(now, false);
   }
-  if (threshold == 0 || now - last_check < 30000UL) return;
-  last_check = now;
-  if (isExternalPowered()) {
-    low_count = 0;
-    return;
-  }
-  low_count = mesh::power::nextLowVoltageCount(
-      low_count, getBattMilliVolts(), threshold, false);
-  if (low_count >= 3) initiateShutdown(SHUTDOWN_REASON_LOW_VOLTAGE);
+  if (!threshold || !samples.due(now)) return;
+  const uint16_t mv = isExternalPowered() ? 0 : getBattMilliVolts();
+  if (!samples.observe(now, mv > 1000 && mv < threshold)) return;
+#ifdef NRF52_POWER_MANAGEMENT
+  initiateShutdown(SHUTDOWN_REASON_LOW_VOLTAGE);
+#else
+  shutdownPeripherals();
+  waitForVoltageRecovery(SHUTDOWN_REASON_LOW_VOLTAGE, defaultBootlock(0));
 #endif
 }
 
@@ -477,7 +504,7 @@ bool NRF52Board::checkBootVoltage(const PowerMgtConfig* config) {
   const bool external = isExternalPowered();
   // Loading the policy still accesses flash. Keep a hard floor ahead of it
   // for boards whose compiled policy enables boot protection.
-  const uint16_t preflight = config->voltage_bootlock == 0 ? 0
+  const uint16_t preflight = mesh::power::defaultBootlock(config->voltage_bootlock) == 0 ? 0
       : mesh::power::MIN_CUSTOM_MV;
   if (mesh::power::shouldBootLock(boot_voltage_mv, preflight, external)) {
     initiateShutdown(SHUTDOWN_REASON_BOOT_PROTECT);
@@ -506,10 +533,9 @@ bool NRF52Board::checkBootVoltage(const PowerMgtConfig* config) {
 void NRF52Board::initiateShutdown(uint8_t reason) {
   enterSystemOff(reason);
 }
+#endif
 
-void NRF52Board::enterSystemOff(uint8_t reason) {
-  MESH_DEBUG_PRINTLN("PWRMGT: Entering SYSTEMOFF (%s)", getShutdownReasonString(reason));
-
+static uint8_t prepareVoltageShutdown(uint8_t reason) {
   // This path can run before BLE begin() during boot voltage protection.
   // autoConnLed(false) is safe then too and stops future automatic LED writes.
   Bluefruit.autoConnLed(false);
@@ -528,6 +554,58 @@ void NRF52Board::enterSystemOff(uint8_t reason) {
   Serial.flush();
   delay(100);
   mesh_nrf52::turnOffShutdownLeds();
+  return sd_enabled;
+}
+
+void NRF52Board::waitForVoltageRecovery(uint8_t reason, uint16_t boardBootlock) {
+  // SYSTEMOFF stops the RTC. On boards with a high-current divider driver
+  // leave it off and let the RTOS idle between hourly groups of readings.
+  if (prepareVoltageShutdown(reason)) {
+    Bluefruit.Advertising.restartOnDisconnect(false);
+    Bluefruit.Advertising.stop();
+    uint16_t handles[BLE_MAX_CONNECTION];
+    const uint8_t count = Bluefruit.getConnectedHandles(handles, BLE_MAX_CONNECTION);
+    for (uint8_t i = 0; i < count; ++i)
+      sd_ble_gap_disconnect(handles[i], BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+  }
+  mesh_nrf52::sleepCycleState().invalidate();
+  uint16_t resume = boardBootlock;
+#ifdef NRF52_POWER_MANAGEMENT
+  resume = mesh::power::defaultBootlock(boardBootlock);
+  if (mesh::power::voltagePolicySupported() && mesh::power::configuredBootlock())
+    resume = mesh::power::configuredBootlock();
+#endif
+  constexpr uint32_t hour = 3600000UL;
+  uint32_t last = millis();
+  while (!isExternalPowered()) {
+    const uint32_t elapsed = millis() - last;
+    if (elapsed >= hour) {
+      const uint16_t a = getBattMilliVolts();
+      delay(5);
+      const uint16_t b = getBattMilliVolts();
+      delay(5);
+      const uint16_t mv = mesh::power::medianVoltage(a, b, getBattMilliVolts());
+      if (mv >= resume && mv > 1000 && mv <= 5000) break;
+      last = millis();
+      continue;
+    }
+    uint32_t ms = hour - elapsed;
+    if (ms > 10000UL) ms = 10000UL;
+    if (NRF_WDT->RUNSTATUS && !mesh::ota::ota_nrf52_trial_pending()) {
+      mesh::nrf52_reload_watchdog();
+      const uint32_t halfTimeout = uint64_t(NRF_WDT->CRV) * 500 / 32768;
+      if (ms > halfTimeout) ms = halfTimeout;
+    }
+    const TickType_t ticks = pdMS_TO_TICKS(ms);
+    vTaskDelay(ticks ? ticks : 1);
+  }
+  reboot();  // normal boot rechecks the saved calibration and threshold
+}
+
+#ifdef NRF52_POWER_MANAGEMENT
+void NRF52Board::enterSystemOff(uint8_t reason) {
+  MESH_DEBUG_PRINTLN("PWRMGT: Entering SYSTEMOFF (%s)", getShutdownReasonString(reason));
+  uint8_t sd_enabled = prepareVoltageShutdown(reason);
 
   // Enter SYSTEMOFF
   if (sd_enabled) {
@@ -973,6 +1051,10 @@ void NRF52Board::powerOff() {
   shutdownPeripherals();
   // Board-specific hooks may signal button release after calling the base.
   mesh_nrf52::turnOffShutdownLeds();
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+  if (AutomaticShutdown::pending())
+    waitForVoltageRecovery(SHUTDOWN_REASON_LOW_VOLTAGE, AUTO_SHUTDOWN_MILLIVOLTS + 200);
+#endif
 
   // Enter SYSTEMOFF
   uint8_t sd_enabled = 0;

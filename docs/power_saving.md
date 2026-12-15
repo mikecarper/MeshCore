@@ -167,6 +167,20 @@ Keep the settings you need for remote access, tracking, alerts or bridges.
 | Tune RF power to the link | Use `get tx` and lower `set tx <dBm>` in steps only if edge nodes can still hear the repeater. On supported boards, `set radio.rxgain off` disables the radio's RX boost and `set radio.fem.rxgain off` disables external gain. Test weak reception after each change. [TX power](cli_commands.md#view-or-change-this-nodes-transmit-power) · [FEM gain](cli_commands.md#view-or-change-the-lora-fem-receive-path-gain-state-on-supported-boards) |
 | Review board power settings | Leave `mcu.regulator` and `radio.regulator` on `auto` unless the board calls for an override. Measure the entire node, including the carrier, charger, and external modules. [Processor speed](power_saving_diagnostics.md#esp32-processor-speed-and-temporary-test-controls) · [Regulators](power_saving_diagnostics.md#board-regulator-initialization) · [RAK13302 unused onboard radio](power_saving_diagnostics.md#rak13302-builds-with-an-unused-onboard-radio) |
 | Save power at critical battery levels | The emergency battery schedule takes LoRa offline during its sleep window. [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
+| Sleep until the battery recovers | On ESP32, run `get pwrmgt.monitor` to check for ULP or hourly timer support. [Set the cutoff and recovery voltage](cli_commands.md#configure-esp32-battery-sleep-and-recovery). |
+
+**Battery protection** defaults to shutdown below **2.95 V** and startup at
+**3.35 V** per cell on supported non-Companion nodes. The cutoff uses the
+existing 30-second emergency battery check where enabled. Without fresh
+readings it checks every five minutes. A low reading must stay low for ten
+more one-second checks. Saved settings override these defaults.
+
+**Heltec V4.3** keeps GPIO37 high during low-battery sleep and reads the
+battery every minute. **V4.2** turns the divider off between hourly checks.
+The firmware detects the revision. The R8 uses a separate input.
+
+See [battery recovery by board](battery_monitoring.md) for all CPU families,
+estimated costs and the fallback when a board cannot monitor voltage.
 
 - If you need the external LNA on a supported Heltec repeater, check
   `get radio.fem.rxps` and enable gating with `set radio.fem.rxps on`. Gating

@@ -20,6 +20,9 @@ HARNESS = r'''
 #include <helpers/AtomicFileWriter.h>
 #endif
 #include "store_under_test.cpp"
+#if defined(ESP32_PLATFORM)
+bool mesh::esp32::voltage::command(const char*, char*, size_t) { return false; }
+#endif
 
 struct Board : mesh::MainBoard {
   bool capable = true;
@@ -197,6 +200,8 @@ int main() {
   InternalFS.mount_ok = false;
   loadVoltagePolicyAtBoot(3300);
   assert(voltagePolicySupported() && configuredAdcPermille() == 1000);
+  assert(configuredBootlock() == (MESH_ROLE_COMPANION ? 3300 : 3350));
+  assert(configuredCutoff() == (MESH_ROLE_COMPANION ? 0 : 2950));
   assert(beginBatteryCalibrationStore(board, nullptr));
   InternalFS.fail_write = true;
   assert(!setStoredAdcMultiplier(board, 1.1f, reply, sizeof(reply)));
@@ -256,10 +261,19 @@ int main() {
   assert(!setConfiguredAdcMultiplier(1, nullptr, sizeof(reply)));
   assert(!setConfiguredAdcMultiplier(1, reply, 0));
   assert(InternalFS.files.at("/battery_cal") == unused_record);
+  InternalFS.fail_rename = 0;
+  assert(setConfiguredCutoff(0) && setConfiguredBootlock(3600));
+  loadVoltagePolicyAtBoot(3100);
+  assert(configuredBootlock()==3600 && configuredCutoff()==0);
+  assert(handleVoltagePolicyCommand("set battery.profile lifepo4", reply, sizeof(reply)));
+  assert(configuredBootlock()==2900 && configuredCutoff()==2700);
+  assert(handleVoltagePolicyCommand("set battery.profile liion", reply, sizeof(reply)));
+  assert(configuredBootlock()==(MESH_ROLE_COMPANION ? 3100 : 3350));
+  assert(configuredCutoff()==(MESH_ROLE_COMPANION ? 0 : 2950));
 }
 ''', encoding="ascii")
             binary = work / "policy"
-            built = subprocess.run([
+            command = [
                 os.environ.get("CXX", "g++"), "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
                 "-Wno-sign-compare", "-Wno-unused-parameter", "-fsanitize=address,undefined",
                 "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
@@ -267,10 +281,14 @@ int main() {
                 "-DBATTERY_CALIBRATION_VOLTAGE_POLICY_ONLY=1",
                 "-I" + str(work), "-I" + str(ROOT / "src"),
                 str(work / "test.cpp"), "-o", str(binary),
-            ], capture_output=True, text=True, timeout=60)
-            self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            ]
+            for companion in (0, 1):
+                with self.subTest(companion=companion):
+                    built = subprocess.run(command + [f"-DMESH_ROLE_COMPANION={companion}"],
+                                           capture_output=True, text=True, timeout=60)
+                    self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+                    result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=20)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_roundtrip_corruption_write_failure_reset_and_backup_recovery(self):
         with tempfile.TemporaryDirectory(prefix="battery-calibration-store-") as temp:

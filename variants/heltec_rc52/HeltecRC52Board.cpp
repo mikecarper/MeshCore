@@ -13,16 +13,12 @@ const PowerMgtConfig power_config = {
 
 void HeltecRC52Board::initiateShutdown(uint8_t reason)
 {
-  shutdownPeripherals();
-
-  bool enable_lpcomp = (reason == SHUTDOWN_REASON_LOW_VOLTAGE ||
-                        reason == SHUTDOWN_REASON_BOOT_PROTECT);
+  if (reason == SHUTDOWN_REASON_BOOT_PROTECT) variant_shutdown();
+  else shutdownPeripherals();
   pinMode(PIN_ADC_CTRL, OUTPUT);
-  digitalWrite(PIN_ADC_CTRL, enable_lpcomp ? ADC_CTRL_ENABLED : !ADC_CTRL_ENABLED);
-
-  if (enable_lpcomp) {
-    configureVoltageWake(power_config.lpcomp_ain_channel, power_config.lpcomp_refsel);
-  }
+  digitalWrite(PIN_ADC_CTRL, !ADC_CTRL_ENABLED);
+  if (reason == SHUTDOWN_REASON_LOW_VOLTAGE || reason == SHUTDOWN_REASON_BOOT_PROTECT)
+    waitForVoltageRecovery(reason, power_config.voltage_bootlock);
 
   enterSystemOff(reason);
 }

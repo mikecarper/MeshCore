@@ -77,6 +77,7 @@ def lifecycle_source(mutation=None):
         "void NRF52Board::shutdownPeripherals()",
         "void NRF52Board::powerOff()",
         "void NRF52Board::enterDeepSleep(uint32_t secs)",
+        "static uint8_t prepareVoltageShutdown(uint8_t reason)",
         "void NRF52Board::enterSystemOff(uint8_t reason)",
     ))
     x1 = (ROOT / "variants/meshtracker_x1/MeshTrackerX1Board.h").read_text()

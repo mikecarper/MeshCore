@@ -7,13 +7,13 @@
 
 #if defined(NRF52_PLATFORM)
 
-#ifdef NRF52_POWER_MANAGEMENT
 // Shutdown Reason Codes (stored in GPREGRET before SYSTEMOFF)
 #define SHUTDOWN_REASON_NONE          0x00
 #define SHUTDOWN_REASON_LOW_VOLTAGE   0x4C  // 'L' - Runtime low voltage threshold
 #define SHUTDOWN_REASON_USER          0x55  // 'U' - User requested powerOff()
 #define SHUTDOWN_REASON_BOOT_PROTECT  0x42  // 'B' - Boot voltage protection
 
+#ifdef NRF52_POWER_MANAGEMENT
 // Boards provide this struct with their hardware-specific settings and callbacks.
 struct PowerMgtConfig {
   // LPCOMP wake configuration (for voltage recovery from SYSTEMOFF)
@@ -54,8 +54,18 @@ protected:
   void pwrmgtWakeArmVbus() { armVbusWake(); }
   virtual void initiateShutdown(uint8_t reason);
 #endif
+  void waitForVoltageRecovery(uint8_t reason, uint16_t boardBootlock);
 
 public:
+#ifdef AUTO_SHUTDOWN_MILLIVOLTS
+  // Only the UI's low-battery path requests a timed wake. The same shutdown
+  // routine is used for an explicit power-off, which must stay off.
+  struct AutomaticShutdown {
+    static bool& pending() { static bool value = false; return value; }
+    AutomaticShutdown() { pending() = true; }
+    ~AutomaticShutdown() { pending() = false; }
+  };
+#endif
   NRF52Board(char *otaname) : ota_name(otaname)
 #ifdef NRF52_POWER_MANAGEMENT
       , power_mgr_initialized(false)

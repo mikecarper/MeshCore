@@ -2,6 +2,7 @@
 #include <Wire.h>
 
 #include "R1NeoBoard.h"
+#include <helpers/BatteryDefaults.h>
 
 #ifdef NRF52_POWER_MANAGEMENT
 // Static configuration for power management
@@ -13,6 +14,14 @@ const PowerMgtConfig power_config = {
 };
 
 void R1NeoBoard::initiateShutdown(uint8_t reason) {
+  // Releasing the DCDC latch removes the MCU's ability to check recovery.
+  if (!mesh::power::CompanionBatteryDefaults &&
+      (reason == SHUTDOWN_REASON_LOW_VOLTAGE || reason == SHUTDOWN_REASON_BOOT_PROTECT)) {
+    if (reason == SHUTDOWN_REASON_LOW_VOLTAGE) shutdownPeripherals();
+    digitalWrite(SX126X_POWER_EN, LOW);
+    waitForVoltageRecovery(reason, power_config.voltage_bootlock);
+    return;
+  }
   // Disable LoRa module power before shutdown
   digitalWrite(SX126X_POWER_EN, LOW);
 

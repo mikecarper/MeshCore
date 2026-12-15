@@ -9,6 +9,8 @@ void HeltecV4Board::begin() {
     ESP32Board::begin();
 
 
+    // Also release a retained divider after a reset outside normal recovery.
+    mesh::esp32::releaseOutputAfterDeepSleep((gpio_num_t)PIN_ADC_CTRL, LOW);
     pinMode(PIN_ADC_CTRL, OUTPUT);
     digitalWrite(PIN_ADC_CTRL, LOW); // Initially inactive
 

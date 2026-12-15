@@ -12,6 +12,8 @@
 class T114Board : public NRF52BoardDCDC {
 protected:
 #ifdef NRF52_POWER_MANAGEMENT
+  bool lowCurrentDivider = false;
+  bool getWakeLpcompSupported() const override { return lowCurrentDivider; }
   void initiateShutdown(uint8_t reason) override;
 #endif
 

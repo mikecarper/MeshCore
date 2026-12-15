@@ -1,10 +1,14 @@
 #pragma once
 
 #include "EmergencyPowerConfig.h"
+#include "BatteryCutoff.h"
 
 #if MESH_ENABLE_EMERGENCY_POWER
 #include <Arduino.h>
 #include "WirelessControl.h"
+#if defined(ESP32_PLATFORM)
+#include "esp32/VoltageMonitor.h"
+#endif
 
 namespace mesh { namespace power {
 
@@ -19,6 +23,9 @@ public:
     if (!board.supportsEmergencySleep()) return false;
     const bool active_operation = work_required || board.isOTAUpdateRunning()
         || board.isRadioTestActive() || radio.isMorseTxActive() || radio.isMorseRxActive();
+#if defined(ESP32_PLATFORM)
+    mesh::esp32::voltage::service(active_operation || entry_busy);
+#endif
     if (budget == 0 || active_operation) {
       if (radio_asleep_) {
         if (radio_was_available_) {
@@ -48,7 +55,8 @@ public:
     }
     // Brief maintenance wakes retain voltage protection and watchdogs. Normal
     // radio/mesh/sensor/UI work remains suspended throughout the off window.
-    if (!board.emergencySleepMilliseconds(budget > 10000 ? 10000 : budget)) {
+    const uint32_t wait = batteryCutoffSamples().sleepBudget(millis(), budget);
+    if (!board.emergencySleepMilliseconds(wait > 10000 ? 10000 : wait)) {
       // A transient SDK/driver refusal must not turn battery protection into
       // a busy loop. Keep RF ownership and retry after yielding the CPU.
       delay(10);

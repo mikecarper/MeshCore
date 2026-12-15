@@ -9058,17 +9058,77 @@ Heltec Mesh Solar's CN3795 charge voltage is set by its Li-ion or LiFePO4 hardwa
 version, so these commands report that limitation without changing BMS settings.
 See [charge-voltage behavior and supported targets](charge_voltage.md).
 
+#### Configure ESP32 battery sleep and recovery
+
+On ESP32 boards with an onboard battery ADC, run `get pwrmgt.monitor` to see
+the selected wake method and saved thresholds. Repeater, Room Server, Sensor,
+Companion and Terminal Chat builds with a text CLI can set these values.
+Non-Companion builds, including standalone KISS, default to **2950 mV cutoff**
+and **3350 mV startup** per cell. The T-Beam 1W uses 5900 and 6700 mV for
+its two-cell pack. A saved policy takes precedence. Companion CLI thresholds
+default to off and its built-in shutdowns still apply. Manual power-off stays off.
+
+To restore the single-cell defaults after a custom setting, check the board's
+reading against the battery and set the values in millivolts.
+
+```text
+set pwrmgt.cutoff off
+set pwrmgt.bootlock 3350
+set pwrmgt.cutoff 2950
+get pwrmgt.monitor
+```
+
+- Non-Companion builds use fresh local status and telemetry readings, including
+  30-second emergency power checks. The fallback is every five minutes.
+  A low reading starts ten more checks one second apart.
+  All eleven must be below the cutoff. An invalid reading or a return to the
+  cutoff cancels confirmation. A Companion with a configured CLI cutoff
+  retains three checks 30 seconds apart. Critical work can defer a check.
+  A detected USB host or external supply bypasses it.
+- `set pwrmgt.bootlock` sets the recovery voltage. It must exceed the cutoff.
+  At normal startup the first idle check after loading calibration confirms
+  low voltage with two more samples. On battery-sleep wake, the firmware
+  checks again **before** starting the radio. With bootlock off, recovery
+  defaults to 200 mV per cell above the running cutoff.
+- Use 2500–4200 mV for a single cell or 5000–8400 mV for the T-Beam 1W's
+  two-cell pack. Both thresholds, including automatic recovery, must fit.
+  Disable both with `set pwrmgt.cutoff off` and `set pwrmgt.bootlock off`.
+  Settings persist in ESP32 NVS. Read either value with `get pwrmgt.cutoff`
+  or `get pwrmgt.bootlock`.
+- `set pwrmgt.monitor auto` (default) uses the ultra-low-power coprocessor
+  (ULP) where possible. `set pwrmgt.monitor timer` forces an hourly check.
+  This setting only changes how the device wakes from low-battery sleep.
+  It does not enable a cutoff or change ordinary power saving.
+
+| Battery input | Recovery in auto mode |
+| --- | --- |
+| Heltec V4.3 with KCT8103L | Hold GPIO37 high in low-battery sleep. The ULP samples every minute with a six-hour timer backup. |
+| Reviewed ADC1 circuits such as T-LoRa V2.1, T3-S3, V4 R8, RC32 and Tracker V2 | ULP reads a direct input or pulses the RTC enable pin once per minute. A six-hour timer backs it up. |
+| V4.2, unknown V4 revisions, V3, unverified direct dividers, ADC2, ESP32-C3 or unavailable ULP resources | Hourly timer. Switched sensors stay off between checks. |
+| No onboard battery ADC, such as Station G2, or PMU-only voltage readings | No ADC monitor. External INA sensors are separate telemetry channels. |
+
+See [battery recovery by board](battery_monitoring.md) for the circuit and estimated cost.
+The monitor uses the board's calibrated battery reading. Check the reading
+before enabling a cutoff. It cannot disconnect the cell or replace the
+battery pack's hardware protection. A Companion with a built-in cutoff
+still uses that cutoff even if the CLI threshold is lower or off. Recovery
+from that shutdown uses the higher bootlock if configured, otherwise the
+built-in cutoff plus 200 mV per cell.
+
 #### Configure nRF52 battery protection
 **Usage:** `get pwrmgt.bootlock`, `set pwrmgt.bootlock <2500-4200>`
 
 **Usage:** `get pwrmgt.cutoff`, `set pwrmgt.cutoff <off|2500-4200>`
 
 Values are battery millivolts and are saved in internal storage. The boot lock
-defaults to each board's compiled threshold and takes effect on the next boot.
+takes effect on the next boot. Non-Companion defaults are 3350 mV at startup
+and 2950 mV for shutdown. A saved policy takes precedence. The comparator's
+fixed rising threshold can delay wake beyond the software startup threshold.
 Boards whose compiled boot lock is disabled also accept `set pwrmgt.bootlock off`.
-The running cutoff
-defaults to `off`; when enabled, three valid low readings at 30-second
-intervals shut the node down. Both checks are bypassed while externally
+Non-Companion builds use the same [five-minute checks and ten-second confirmation](battery_monitoring.md#running-on-battery)
+as ESP32. Companions retain the board boot lock and default to cutoff off.
+When configured, their cutoff requires three low readings at 30-second intervals.
+Both checks are bypassed while externally
 powered. A nonzero cutoff cannot exceed the boot lock, and the boot lock
 cannot be disabled while a cutoff is active. A fixed 2000 mV pre-check
 protects flash on boards with a nonzero compiled boot lock before the saved
@@ -9080,8 +9140,8 @@ flash writes. These commands are available on nRF52 boards with
 text CLI. The KISS modem has no text CLI for changing these settings.
 
 `battery.profile` selects saved voltage-to-percentage endpoints and protection
-settings. `liion` uses 3000 mV = 0%, 4200 mV = 100%, the board's original boot
-lock, and running cutoff off. `lifepo4` uses 2700 mV = 0%, 3550 mV = 100%,
+settings. `liion` uses 3000 mV = 0%, 4200 mV = 100% and restores the role's
+default startup and cutoff voltages. `lifepo4` uses 2700 mV = 0%, 3550 mV = 100%,
 2900 mV boot lock, and 2700 mV running cutoff. `custom` starts with the current
 values and allows endpoint overrides. These percentages are simple voltage
 estimates; they are not an accurate state-of-charge measurement under load.

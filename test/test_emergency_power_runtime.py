@@ -416,7 +416,7 @@ class EmergencyPowerRuntimeTests(unittest.TestCase):
         work = Path(cls.folder.name)
         source, cls.binary = work / "main.cpp", work / "check"
         (work / "Arduino.h").write_text(
-            "#pragma once\n#include <stdint.h>\nvoid delay(uint32_t);\n", encoding="ascii")
+            "#pragma once\n#include <stdint.h>\nvoid delay(uint32_t);\ninline uint32_t millis(){return 0;}\n", encoding="ascii")
         board_header = (ROOT / "variants/rak3401/RAK3401Board.h").read_text()
         board_source = (ROOT / "variants/rak3401/RAK3401Board.cpp").read_text()
         dispatcher = (ROOT / "src/Dispatcher.h").read_text()

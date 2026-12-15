@@ -269,7 +269,7 @@ class EmergencySleepBackendTests(unittest.TestCase):
             work = Path(directory)
             cpp, binary = work / "test.cpp", work / "test"
             cpp.write_text(code)
-            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "src"),
                             "-DCONFIG_ESP_TASK_WDT_TIMEOUT_S=4", *flags, *SANITIZERS,
                             str(cpp), "-o", str(binary)], check=True,
                            capture_output=True, text=True, timeout=60)
@@ -284,6 +284,8 @@ class EmergencySleepBackendTests(unittest.TestCase):
             (ROOT / "src/helpers/EmergencyPowerRuntime.h").read_text(),
             "class EmergencyPowerRuntime")
         code = self.platform_code().split("int main() {", 1)[0] + r'''
+#include <helpers/BatteryCutoff.h>
+static uint32_t millis() { return 0; }
 static void delay(uint32_t budget) { events.push_back("backoff:" + std::to_string(budget)); }
 namespace mesh { namespace wireless {
 struct Control {

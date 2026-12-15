@@ -843,6 +843,9 @@ void loop() {
 #if defined(NRF52_PLATFORM)
   board.feedWatchdog();
   board.loop();
+#if defined(ESP32_PLATFORM)
+  mesh::esp32::voltage::service(false);
+#endif
 #endif
   the_mesh.loop();
   rtc_clock.tick();

@@ -190,6 +190,7 @@ class EmergencyPowerTests(unittest.TestCase):
         checked_write = extract_braced(checked, "MESH_SETTINGS_FILE_SHARED inline AtomicFileWriter::Outcome writeCheckedSettingsFile(")
         prefix = POLICY_PREFIX + r'''
 #include <helpers/BatteryForwarding.h>
+#include <helpers/BatteryCutoff.h>
 #include <helpers/EmergencyPowerConfig.h>
 #include <helpers/OperatingSchedule.h>
 #include <helpers/FleetLocation.h>

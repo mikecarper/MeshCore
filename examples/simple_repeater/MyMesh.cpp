@@ -1,6 +1,7 @@
 #include <helpers/FloodProfilePolicy.h>
 #include <helpers/CLIReplyText.h>
 #include "MyMesh.h"
+#include <helpers/BatteryCutoff.h>
 #include <helpers/HardwareCommand.h>
 #include <helpers/ui/DisplayNightLocation.h>
 #if MESH_FLOOD_RULE_ACTIVITY_RTC
@@ -938,7 +939,7 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
 
   if (payload[0] == REQ_TYPE_GET_STATUS) {  // guests can also access this now
     RepeaterStats stats;
-    stats.batt_milli_volts = board.getBattMilliVolts();
+    stats.batt_milli_volts = mesh::power::reportBatteryReading(board.getBattMilliVolts(), millis());
     stats.curr_tx_queue_len = _mgr->getOutboundCount(0xFFFFFFFF);
     stats.noise_floor = (int16_t)_radio->getNoiseFloor();
     stats.last_rssi = (int16_t)radio_driver.getLastRSSI();
@@ -967,7 +968,7 @@ int MyMesh::handleRequest(ClientInfo *sender, uint32_t sender_timestamp, uint8_t
     uint8_t perm_mask = ~(payload[1]); // NEW: first reserved byte (of 4), is now inverse mask to apply to permissions
 
     telemetry.reset();
-    telemetry.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
+    telemetry.addVoltage(TELEM_CHANNEL_SELF, mesh::power::reportBatteryReading(board.getBattMilliVolts(), millis()) / 1000.0f);
 
     // query other sensors -- target specific
     if (guest) {

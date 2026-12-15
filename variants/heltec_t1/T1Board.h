@@ -9,6 +9,7 @@ class T1Board : public NRF52BoardDCDC {
 protected:
 #ifdef NRF52_POWER_MANAGEMENT
   void initiateShutdown(uint8_t reason) override;
+  bool getWakeLpcompSupported() const override { return false; }
 #endif
   void variant_shutdown();
 

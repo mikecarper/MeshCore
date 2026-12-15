@@ -84,6 +84,7 @@ nav:
       - Radio, networking, and power:
           - Power-saving quick start: power_saving_quick_start.md
           - Power-saving guide: power_saving.md
+          - Battery recovery by board: battery_monitoring.md
           - radio_profiles.md
           - radio_presets.md
           - radio_agc.md

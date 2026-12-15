@@ -10,13 +10,29 @@ The nRF52 Power Management module provides battery protection features to preven
 
 ## Features
 
+Supported non-Companion builds default to a 2950 mV cutoff and a 3350 mV
+startup threshold. A saved policy takes precedence. The cutoff uses fresh
+status and telemetry, including 30-second emergency power checks where
+enabled. Otherwise it takes a routine sample every five minutes. A low
+sample starts ten one-second checks. All ten must also be low.
+Companion builds retain their existing voltage defaults and timing.
+See [battery recovery by board](battery_monitoring.md) for individual paths.
+
 ### Boot Voltage Protection
 - Checks battery voltage immediately after boot and before mesh operations commence
-- If voltage is below a configurable threshold (e.g., 3300mV), the device configures voltage wake (LPCOMP + VBUS) and enters protective shutdown (SYSTEMOFF)
+- Below the configured threshold, the device selects comparator wake or hourly recovery according to the battery circuit.
 - Prevents boot loops when battery is critically low
 - Skipped when external power (USB VBUS) is detected
 
-### Voltage Wake (LPCOMP + VBUS)
+### Hourly recovery
+
+The Heltec T1, RC52 and low-resistance T114 use timed System ON idle.
+SYSTEM OFF stops the RTC. These boards leave the divider off between hourly
+checks, then reboot on a recovered median voltage or detected external power.
+See [battery recovery by board](battery_monitoring.md) for the T114 gate check,
+the separate Companion-only cutoff paths and the current estimates.
+
+### Voltage wake on comparator boards
 - Configures the nRF52's Low Power Comparator (LPCOMP) before entering SYSTEMOFF
 - Enables USB VBUS detection so external power can wake the device
 - Device automatically wakes when battery voltage rises above recovery threshold or when VBUS is detected
@@ -47,8 +63,10 @@ Shutdown reason codes (stored in GPREGRET2):
 | SenseCAP Solar                                    | Yes         | Yes         | Yes       |
 | RAK4631 / RAK3401                                 | Yes         | Yes         | Yes       |
 | GAT562 30S / EVB Pro / Tracker Pro / Watch13      | Yes         | Yes         | Yes       |
-| Heltec T096 / T114 / T1 / Tower V2                | Yes         | Yes         | Yes       |
-| Muzi Works R1 Neo                                 | Partial     | Inactive    | Inactive  |
+| Heltec T096 / Tower V2 / Muzi Base                | Yes         | Yes         | Yes       |
+| Heltec T114 with high-impedance control           | Yes         | Yes         | Yes       |
+| Heltec T114 with other control / T1 / RC52        | Yes         | Hourly ADC  | Polled    |
+| Muzi Works R1 Neo                                 | Yes         | Hourly ADC on non-Companions | Polled |
 | Promicro nRF52840                                 | No          | No          | No        |
 | RAK WisMesh Tag                                   | No          | No          | No        |
 | Heltec Mesh Solar                                 | No          | No          | No        |
@@ -63,9 +81,11 @@ Shutdown reason codes (stored in GPREGRET2):
 Notes:
 
 - "Implemented" reflects Phase 1 (boot lockout + shutdown reason capture).
-- R1 Neo has the integration compiled, but its board configuration deliberately
-  sets `PWRMGT_VOLTAGE_BOOTLOCK` to `0`; automatic protective shutdown and its
-  voltage/VBUS recovery wake are therefore inactive.
+- R1 Neo Companions retain a disabled boot lock by default. On other builds
+  automatic shutdown retains the MCU power latch for hourly recovery.
+- ADC-only boards without an early policy store check at the first idle
+  pass and can use timed recovery. The table above lists early integration.
+  The [board index](battery_monitoring.md#board-index) covers the other drivers.
 - User power-off does not enable LPCOMP wake; voltage recovery is armed only
   for boot protection and automated low-voltage shutdown.
 - VBUS detection is used to skip boot lockout on external power, and VBUS wake is configured alongside LPCOMP when supported hardware exposes VBUS to the nRF52.

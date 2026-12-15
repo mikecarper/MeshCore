@@ -287,6 +287,7 @@ int main() {
 #include <helpers/ESP32GpioHold.h>
 #include <cstdint>
 constexpr int ESP_SLEEP_WAKEUP_ALL=99;
+namespace mesh::esp32::voltage { void armRecovery() { assert(false); } }
 static bool shut=false,wake_cleared=false,timer_set=false,slept=false;
 void esp_sleep_disable_wakeup_source(int value){assert(shut && !deep_hold && value==99); wake_cleared=true;}
 void esp_sleep_enable_timer_wakeup(uint64_t value){assert(wake_cleared && !deep_hold && value==5000000); timer_set=true;}
@@ -311,7 +312,13 @@ int main(){FEMBoard board; board.enterDeepSleep(5); assert(slept);}
             for path in folder.rglob('*'):
                 if path.suffix not in ('.cpp','.h') or path in (HEADER,ROOT/'src/helpers/ESP32Board.cpp'):
                     continue
-                self.assertNotIn('commitTerminalDeepSleepHolds(',path.read_text(),str(path))
+                code = path.read_text()
+                if path == ROOT/'src/helpers/ESP32VoltageMonitor.cpp':
+                    retry = body(code, 'void checkWake()')
+                    self.assertRegex(retry, r'arm\(mv\);\s*commitTerminalDeepSleepHolds\(\);\s*esp_deep_sleep_start\(\);')
+                    self.assertEqual(retry.count('commitTerminalDeepSleepHolds('), 1)
+                    code = code.replace(retry, '')
+                self.assertNotIn('commitTerminalDeepSleepHolds(',code,str(path))
 
     def test_actual_boot_restores_radio_output_before_runtime_initialization(self):
         header=(ROOT/'src/helpers/ESP32Board.h').read_text()
@@ -321,6 +328,7 @@ int main(){FEMBoard board; board.enterDeepSleep(5); assert(slept);}
         self.compile_run(r'''
 #include <helpers/ESP32GpioHold.h>
 #define HIGH 1
+namespace mesh::esp32::voltage { void checkWake() { assert(deep_hold); } }
 class Board{public:void begin(){ @BOOT@ }};
 int main(){using namespace mesh::esp32;
  holdOutputForDeepSleep(P_LORA_NSS,1); commitTerminalDeepSleepHolds();

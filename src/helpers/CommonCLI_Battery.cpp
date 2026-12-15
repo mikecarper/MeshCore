@@ -1,4 +1,5 @@
 #include "CommonCLI.h"
+#include <helpers/BatteryCutoff.h>
 #if MESH_ENABLE_BATTERY_FORWARDING
 #include "CheckedSettingsFile.h"
 #endif
@@ -154,6 +155,7 @@ void CommonCLI::loopBatteryForwarding(bool force) const {
   const uint32_t now = millis();
   if (!force && !_battery_forward_state.due(now)) return;
   const uint16_t mv = _board->getBattMilliVolts();
+  mesh::power::reportBatteryReading(mv, now);
   _battery_forward_state.update(now, mv, batteryPercent(mv),
       mesh::batteryforward::validEndpoints(batteryEmptyMv(), batteryFullMv()),
       _battery_forward_settings);

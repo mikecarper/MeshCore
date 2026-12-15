@@ -972,6 +972,8 @@ void loop() {
     if (the_mesh.getPowerCLI().emergencyActive()) the_mesh.sampleEmergencyTelemetry();
     return;
   }
+#elif defined(ESP32_PLATFORM)
+  mesh::esp32::voltage::service(command[0] != 0);
 #endif
 
 #if defined(PIN_USER_BTN) && defined(_SEEED_SENSECAP_SOLAR_H_) && !defined(DISPLAY_CLASS)
@@ -1084,6 +1086,7 @@ void loop() {
 #else
     uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(mesh::power::idlePollMillis());
 #endif
+    sleep_ms = mesh::power::batteryCutoffSamples().sleepBudget(millis(), sleep_ms);
     uint32_t noise_floor_delay_ms = 0;
     const bool noise_floor_wait = the_mesh.getNextNoiseFloorWakeDelay(noise_floor_delay_ms);
     if (noise_floor_wait && noise_floor_delay_ms < sleep_ms) sleep_ms = noise_floor_delay_ms;

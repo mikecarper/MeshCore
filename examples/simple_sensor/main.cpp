@@ -496,6 +496,8 @@ void loop() {
 #endif
   if (emergency_power.service(the_mesh, radio_driver, board,
           the_mesh.getPowerCLI(), command[0], the_mesh.emergencyPowerBusy())) return;
+#elif defined(ESP32_PLATFORM)
+  mesh::esp32::voltage::service(command[0] != 0);
 #endif
 #if MESH_ENABLE_SENSOR_TRACKER && defined(MESH_TRACKER_CHECK_BUTTON)
   if (tracker_check_button.check() == BUTTON_EVENT_LONG_PRESS)
@@ -575,6 +577,7 @@ void loop() {
     const bool tracker_mode = the_mesh.isTrackerModeEnabled();
     uint32_t sleep_ms = the_mesh.getPowerSaveSleepMilliseconds(
         tracker_mode ? 30000 : mesh::power::idlePollMillis());
+    sleep_ms = mesh::power::batteryCutoffSamples().sleepBudget(millis(), sleep_ms);
     uint32_t noise_floor_delay_ms = 0;
     const bool noise_floor_wait = the_mesh.getNextNoiseFloorWakeDelay(noise_floor_delay_ms);
     if (noise_floor_wait && noise_floor_delay_ms < sleep_ms) sleep_ms = noise_floor_delay_ms;

@@ -5091,6 +5091,9 @@ void loop() {
   rtc_clock.tick();
   mesh::power::serviceRegulatorSettings();
   board.loop();
+#if defined(ESP32_PLATFORM)
+  mesh::esp32::voltage::service(morse_timing, [] { return the_mesh.canRecoverUsbLogging(); });
+#endif
   if (mesh::serviceUsbLoggingWatchdog(usbLoggingRecoverySafe)) board.reboot();
 #ifdef TBEAM_1W
   board.updateFanControl();

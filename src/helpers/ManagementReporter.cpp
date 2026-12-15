@@ -1,5 +1,6 @@
 #include "ManagementFeatureConfig.h"
 #if MESH_ENABLE_MANAGEMENT_REPORTING
+#include "BatteryCutoff.h"
 #include "ManagementReporter.h"
 #include "CommonCLI.h"
 #include "FileRead.h"
@@ -318,7 +319,7 @@ void ManagementReporter::loop(uint64_t node_uptime_seconds) {
   w.lifetime = Schedule::sub(w.lifetime, elapsed);
   if (w.sending && !w.lifetime) { w.sending = false; w.partial_period = true; }
   if (!w.sample_in) {
-    const uint16_t voltage = board.getBattMilliVolts();
+    const uint16_t voltage = mesh::power::reportBatteryReading(board.getBattMilliVolts(), now);
     const float celsius = board.getMCUTemperature();
     w.history.sample(w.history_seconds, voltage, celsius);
     if (w.sending) w.during_report.add(voltage, temperature(celsius));

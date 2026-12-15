@@ -125,7 +125,7 @@ void SenseCapSolarBoard::updateWhiteStatusLed() {
 }
 
 void SenseCapSolarBoard::loop() {
-  mesh::MainBoard::loop();   // keep base housekeeping (watchdog etc.) if it ever gains any
+  NRF52Board::loop();  // Keep automatic battery cutoff active with the LED heartbeat.
   updateWhiteStatusLed();
 }
 

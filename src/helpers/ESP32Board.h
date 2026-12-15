@@ -27,6 +27,7 @@
 #include "esp32/PeripheralIdle.h"
 #include "esp32/PowerTestControls.h"
 #include "esp32/CpuClockPolicy.h"
+#include "esp32/VoltageMonitor.h"
 #if defined(MESH_W12_PRAM_EXPERIMENT) && MESH_W12_PRAM_EXPERIMENT
 #include <esp_sleep.h>
 #include <driver/gpio.h>
@@ -122,6 +123,7 @@ protected:
 
 public:
   void begin() {
+    mesh::esp32::voltage::checkWake();
     // Digital deep-sleep auto-hold survives wake. Clear it before runtime,
     // restoring the dedicated radio select before releasing its per-pin hold.
     mesh::esp32::resetTerminalDeepSleepHolds();

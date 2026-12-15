@@ -17,6 +17,7 @@
 #endif
 #define  PIN_ADC_CTRL_ACTIVE    LOW
 #define  PIN_ADC_CTRL_INACTIVE  HIGH
+#define MESH_VBAT_AUTO_POLARITY 1
 
 class HeltecV3Board : public ESP32Board {
 private:
@@ -26,6 +27,9 @@ public:
   RefCountedDigitalPin periph_power;
 
   HeltecV3Board() : periph_power(PIN_VEXT_EN) { }
+
+  bool batteryGateActive() const { return adc_active_state; }
+  void restoreBatteryGate(bool active) { adc_active_state = active; }
 
   void begin() {
     ESP32Board::begin();
