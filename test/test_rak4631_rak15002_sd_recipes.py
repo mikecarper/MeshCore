@@ -158,6 +158,15 @@ class Rak4631Rak15002SdRecipeTests(unittest.TestCase):
         self.assertIn("${nrf52_wisblock_auto_ota.build_flags}", unified["build_flags"])
         self.assertIn("${nrf52_rak15002_sd_store.build_flags}", unified["build_flags"])
 
+    def test_direct_and_release_repeaters_keep_ota_heap_headroom(self):
+        # Release pairs build the ordinary repeater with overlays. Both direct
+        # receiver recipes need the same placement to fit the OTA RAM budget.
+        for name in ("RAK_4631_repeater", "RAK_4631_repeater_unified_lora_ota",
+                     "RAK_4631_repeater_lora_ota_no_external_sensors"):
+            with self.subTest(name=name):
+                flags = self.rak["env:" + name]["build_flags"]
+                self.assertTrue(has_define(flags, "MC_RADIO_RETUNE_PROGRAM_ONLY=1"))
+
     def test_static_repeater_and_full_companion_recipes_use_the_right_helper(self):
         self.assertIn("${nrf52_rak4631_unified_ota.build_flags}",
                       self.rak["env:RAK_4631_repeater_unified_lora_ota"]["build_flags"])
