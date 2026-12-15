@@ -4822,7 +4822,8 @@ apply_companion_radio_full_profile() {
     if [[ "${env_name,,}" == rak_4631_companion_radio_full ]]; then
       # Keep the complete Full transport set within the RAK4631 app slot
       # after the merged CLI additions by sharing identical reply fragments.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -UMESH_DEBUG"
+      record_build_reduction "RAK4631: verbose mesh debug output omitted, runtime USB packet logging retained"
     elif [[ "${env_name,,}" == rak_3401_companion_radio_full ]]; then
       # Share the RAK4631 Full's compact CLI, Reader and crypto paths. Keep
       # the local display name and numeric matching for every peer target.
@@ -4875,6 +4876,12 @@ apply_companion_radio_full_profile() {
         record_build_reduction "display.framebuffer uses 256-color RGB332 storage; 160x80 geometry and all screen controls retained"
         ;;
     esac
+    # Use the existing mounted CustomLFS volume. Raw QSPI staging would
+    # conflict with Companion data. Check geometry and loader at runtime.
+    if [[ "$env_name" != MeshTracker_X1_companion_radio_full && "$env_name" != t1000e_companion_radio_full ]] &&
+        pio_env_has_effective_define "$pio_env_name" QSPIFLASH; then
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMOTA_CUSTOM_LFS_SLOTS=1"
+    fi
     if [ "$env_name" = "MeshTracker_X1_companion_radio_full" ]; then
       # Preserve both transports, contacts, channels and saved-slot support
       # while fitting the smaller application window enforced by OTAFIX.

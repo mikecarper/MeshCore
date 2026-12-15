@@ -25,7 +25,7 @@ class X1BootFilesTest(unittest.TestCase):
                 subprocess.run(["cc", "-std=c99", "-O1", "-DMESHCORE_TINF_IMPLEMENTATION=1", "-DMOTA_X1_LFS_SLOTS=1", "-c", str(source),
                                 "-o", str(tmp / (source.stem + ".o"))], check=True)
             exe = tmp / "x1-slots"
-            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
+            build = ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
                             "-DMOTA_X1_LFS_SLOTS=1", "-DMOTA_BOOT_SLOTS_SUPPORTED=1",
                             "-DCOMPANION_RADIO_FULL=1",
                             "-DMOTA_NRF52_TEST_APP_BASE=0x27000", "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0xED000",
@@ -33,8 +33,13 @@ class X1BootFilesTest(unittest.TestCase):
                             "-I", str(ROOT / "test/mocks"), "-I", str(ROOT / "src"), "-I", str(OTA),
                             str(OTA / "OtaStoreX1Slots.cpp"), str(FIXTURES / "test.cpp"),
                             str(tmp / "lfs.o"), str(tmp / "lfs_util.o"), str(tmp / "deflate.o"), str(tmp / "tinflate.o"),
-                            "-lz", "-o", str(exe)], check=True)
+                            "-lz", "-o", str(exe)]
+            subprocess.run(build, check=True)
             subprocess.run([str(exe)], check=True)
+            subprocess.run(build + ["-DMOTA_CUSTOM_LFS_SLOTS=1"], check=True)
+            for mib in (2, 4, 8):
+                with self.subTest(mib=mib):
+                    subprocess.run([str(exe)], check=True, env=dict(os.environ, MESH_TEST_MIB=str(mib)))
 
 
 if __name__ == "__main__":

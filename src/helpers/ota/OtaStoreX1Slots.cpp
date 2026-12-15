@@ -1,7 +1,7 @@
 #ifdef MOTA_X1_LFS_SLOTS
 #include "OtaStoreX1Slots.h"
 #include "OtaStore.h"
-#include "OtaBootSlotHash.h"
+#include "OtaExternalSlot.h"
 #include "OtaDualBoot.h"
 #include "OtaSlotDeflate.h"
 #include <CustomLFS_QSPIFlash.h>
@@ -11,7 +11,12 @@ namespace mesh { namespace ota {
 namespace {
 // CustomLFS 0.2.3 uses the Adafruit LittleFS v1 CTZ layout, starting at NOR byte zero.
 static_assert(LFS_DISK_VERSION == 0x00010001, "review X1 slot mapping for this LittleFS version");
-constexpr uint32_t page = 4096, blocks = 2048;
+constexpr uint32_t page = 4096;
+#ifdef MOTA_CUSTOM_LFS_SLOTS
+uint32_t blocks;
+#else
+constexpr uint32_t blocks = 2048;
+#endif
 constexpr char dir[] = "/mc_fw_slots";
 constexpr char init[] = "/mc_fw_slots/claim";
 constexpr char ready[] = "/mc_fw_slots/ready";
@@ -32,7 +37,14 @@ uint32_t maxSlot() {
   return ceiling > base + page ? ceiling - base - page : 0;
 }
 bool usable() {
-  if (!mounted || !QSPIFlash.isReady() || strcmp(QSPIFlash.getChipName(), "GD25Q64C") != 0) return false;
+  if (!mounted || !QSPIFlash.isReady()) return false;
+#ifdef MOTA_CUSTOM_LFS_SLOTS
+  const uint32_t bytes = QSPIFlash.getFlashSize();
+  if (bytes != 0x200000 && bytes != 0x400000 && bytes != 0x800000) return false;
+  blocks = bytes / page;
+#else
+  if (strcmp(QSPIFlash.getChipName(), "GD25Q64C") != 0) return false;
+#endif
   const auto cfg = QSPIFlash._getFS()->cfg;
   return cfg && QSPIFlash.getFlashSize() == page * blocks && cfg->block_size == page && cfg->block_count == blocks;
 }
@@ -145,7 +157,8 @@ bool descriptor(const OtaBootSlot& slot) {
   if (slot.size < 8 || slot.size > maxSlot()) return false;
   if (slot.media == MOTA_SLOT_MEDIA_X1) return slot.offset >= 2 && slot.offset < blocks;
   const uint32_t stored = slot.offset >> 11;
-  return slot.media == MOTA_SLOT_MEDIA_X1_DEFLATE && (slot.offset & (blocks - 1)) >= 2 &&
+  return slot.media == MOTA_SLOT_MEDIA_X1_DEFLATE && (slot.offset & 0x7ffu) >= 2 &&
+         (slot.offset & 0x7ffu) < blocks &&
          stored >= 3 && stored < slot.size;
 }
 // Map each catalog entry to its privately owned file. Any unreadable file is
@@ -166,7 +179,7 @@ bool mapFiles(lfs_t* fs, const OtaBootSlot slots[2], int indices[2]) {
       if (bytes > f.size || (compressed && bytes != f.size)) continue;
       uint32_t head = 0;
       ok = headAt(fs, f, bytes, head);
-      if (ok && head == (slots[j].offset & (blocks - 1))) {
+      if (ok && head == (slots[j].offset & 0x7ffu)) {
         if (indices[j] >= 0) ok = false;
         else indices[j] = i;
       }
@@ -249,17 +262,22 @@ class X1Upload final : public OtaSlotUpload {
   bool opened = false;
   bool& busy;
   const uint32_t generation = mountGeneration;
-  bool writeChunk(uint32_t, const uint8_t* data, uint32_t len) override {
+  ExternalSlotEncoder encoder;
+  bool writeChunk(uint32_t pos, const uint8_t* data, uint32_t len) override {
     if (generation != mountGeneration || !usable()) return false;
     FsLock lock;
-    return lfs_file_write(QSPIFlash._getFS(), &file, data, len) == int32_t(len);
+    return encoder.append(data, len, pos + len == size, [&](uint32_t, const uint8_t* b, uint32_t n) {
+      return lfs_file_write(QSPIFlash._getFS(), &file, b, n) == int32_t(n);
+    });
   }
   bool seal(OtaBootSlot& out) override {
     if (generation != mountGeneration || !usable()) return false;
     FsLock lock;
     auto fs = QSPIFlash._getFS();
     opened = false;
-    return lfs_file_close(fs, &file) == 0 && readImage(fs, index, false, size, nullptr, out);
+    const bool compressed = encoder.framed();
+    return lfs_file_close(fs, &file) == 0 && encoder.finish(size) &&
+           readImage(fs, index, compressed, size, nullptr, out);
   }
 public:
   X1Upload(uint32_t size, bool& flag) : OtaSlotUpload(size), busy(flag) { busy = true; }
@@ -271,7 +289,12 @@ public:
     busy = false;
   }
   bool open(const OtaBootSlot slots[2]) {
-    if (!usable() || !slots || size < 8) return false;
+#ifndef MOTA_CUSTOM_LFS_SLOTS
+    if (ota_x1_legacy_journal() && size > MOTA_NRF52_STAGE_CEILING_LEGACY - page - mota_nrf52_app_base())
+      return false;
+#endif
+    if (!usable() || !slots || size < 8 ||
+        !encoder.prepare(size, nullptr, size, ota_x1_slot_deflate_supported())) return false;
     FsLock lock;
     auto fs = QSPIFlash._getFS();
     Claim c{};
@@ -281,7 +304,9 @@ public:
         (indices[0] >= 0 && indices[0] == indices[1])) return false;
     for (index = 0; index == indices[0] || index == indices[1]; ++index) {}
     opened = lfs_file_open(fs, &file, files[index], LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC) == 0;
-    return opened;
+    // Forget only the unpublished scratch file before streaming. Otherwise
+    // LittleFS keeps its old blocks pinned for the entire retry.
+    return opened && lfs_file_sync(fs, &file) == 0;
   }
 };
 #endif
@@ -321,7 +346,9 @@ public:
     auto fs = QSPIFlash._getFS();
     Claim c{};
     int indices[2];
-    if (readClaim(fs, ready, c) || size > c.size || !mapFiles(fs, slots, indices)) return false;
+    if (readClaim(fs, ready, c) || size > c.size || !mapFiles(fs, slots, indices) ||
+        (slots[0].size && indices[0] < 0) || (slots[1].size && indices[1] < 0) ||
+        (indices[0] >= 0 && indices[0] == indices[1])) return false;
     for (int i = 0; i < 3; ++i) {
       if (i == indices[0] || i == indices[1]) continue;
       const PackedWrite packed = ota_x1_slot_deflate_supported() ? writePacked(fs, i, image, size) : PackedWrite::UseRaw;

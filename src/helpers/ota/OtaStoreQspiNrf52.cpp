@@ -10,7 +10,7 @@
 #include "hal/nrf_qspi.h"
 #include "nrf.h"
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
-#include "OtaBootSlotHash.h"
+#include "OtaExternalSlot.h"
 #include "OtaApply.h"
 #include "OtaRollbackRecord.h"
 #endif
@@ -810,16 +810,18 @@ bool OtaStoreQspiNrf52::rawWrite(uint32_t address, const void *data, uint32_t le
   return true;
 }
 
-uint32_t OtaStoreQspiNrf52::stagingLimit() const {
+uint32_t OtaStoreQspiNrf52::stagingLimit() {
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   OtaBootSlot slots[2] = {};
-  if (!ota_read_boot_slots(slots)) return 0;
-  uint32_t end = uploadFloor ? uploadFloor : _flash_size;
+  if (!ota_read_boot_slots(slots) || !rawSlotAreaAvailable()) return 0;
+  uint32_t end = uploadFloor ? uploadFloor - PAGE : _flash_size;
   for (const OtaBootSlot& slot : slots) {
+    if (slot.media == MOTA_SLOT_MEDIA_X1 || slot.media == MOTA_SLOT_MEDIA_X1_DEFLATE) return 0;
     if (!boot_slot_is_nor(slot.media) || !slot.size) continue;
     if (!slot.offset || slot.offset % PAGE || slot.offset >= _flash_size ||
-        slot.size > _flash_size - slot.offset) return 0;
-    if (slot.offset < end) end = slot.offset;
+        !boot_slot_storage_valid(slot) || boot_slot_storage_bytes(slot) > _flash_size - slot.offset) return 0;
+    // The preceding erase page carries the reservation for this slot.
+    if (slot.offset - PAGE < end) end = slot.offset - PAGE;
   }
   return end;
 #else
@@ -843,6 +845,7 @@ uint32_t OtaStoreQspiNrf52::qspiBootMedia() const {
 }
 
 uint32_t OtaStoreQspiNrf52::bootSlotFloor() {
+  if (!rawSlotAreaAvailable()) return _flash_size;
   // Leave at least one quarter for ordinary mOTA. Its effective capacity
   // remains the full chip until a descriptor is actually published.
   uint32_t floor = _flash_size / 4u;
@@ -859,18 +862,62 @@ uint32_t OtaStoreQspiNrf52::bootSlotFloor() {
     if (mota_rollback_valid(r, mota_nrf52_app_base(), page) && boot_slot_is_nor(r->media) &&
         !(r->magic == MOTA_SLOT_TRIAL_MAGIC ? mota_slot_trial_terminal(r) :
           (r->phase == MOTA_ROLLBACK_DONE || r->phase == MOTA_ROLLBACK_FAILED))) {
-      if (r->offset >= _flash_size || r->previous_size > _flash_size - r->offset) return _flash_size;
-      if (floor < r->offset + r->previous_size) floor = r->offset + r->previous_size;
+      const uint32_t bytes = r->media >> 8 ? r->media >> 8 : r->previous_size;
+      if (r->offset >= _flash_size || bytes > _flash_size - r->offset) return _flash_size;
+      if (floor < r->offset + bytes) floor = r->offset + bytes;
     }
   }
   return floor;
+}
+
+// A Companion volume can contain erased sectors that are still allocated.
+// Recognize either copy of the LittleFS superblock before any raw allocation.
+bool OtaStoreQspiNrf52::rawSlotAreaAvailable() {
+  uint8_t header[64];
+  for (uint32_t address = 0; address < 2 * PAGE; address += PAGE) {
+    if (!rawRead(address, header, sizeof header)) return false;
+    for (unsigned i = 0; i <= sizeof header - 8; ++i) {
+      if (!memcmp(header + i, "littlefs", 8)) return false;
+    }
+  }
+  return true;
+}
+
+// Never infer ownership of a sector from an absent internal catalog.
+// An erased spare extent can be claimed. After that only the exact marked
+// allocation can be reused, including after a reset during an upload.
+bool OtaStoreQspiNrf52::claimSlot(uint32_t base, uint32_t bytes) {
+  const uint32_t span = (bytes + PAGE - 1u) & ~(PAGE - 1u);
+  if (!rawSlotAreaAvailable() || base < PAGE || base % PAGE || base >= _flash_size || !span || span > _flash_size - base) return false;
+  const uint32_t marker[] = {0x4c53434du, 0x314e524fu, _flash_size, base, span, ~base, ~span, qspiBootMedia()};
+  uint8_t buf[256];
+  const uint32_t start = base - PAGE;
+  if (!rawRead(start, buf, sizeof marker)) return false;
+  if (!memcmp(buf, marker, sizeof marker)) return true;
+  for (uint32_t pos = start; pos < base + span; pos += sizeof buf) {
+    if (!rawRead(pos, buf, sizeof buf)) return false;
+    for (uint8_t value : buf) if (value != 0xff) return false;
+    if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+  }
+  return rawWrite(start, reinterpret_cast<const uint8_t*>(marker), sizeof marker) &&
+         rawRead(start, buf, sizeof marker) && !memcmp(buf, marker, sizeof marker);
+}
+
+// Snapshot and readback are synchronous. Their workspace can reuse the
+// clean data cache after invalidating its index. The metadata cache and
+// DMA bounce buffer stay live. A streaming upload needs its own buffer.
+ExternalSlotBuffers* OtaStoreQspiNrf52::slotScratch() {
+  static_assert(sizeof(ExternalSlotBuffers) <= sizeof(_data_page), "slot workspace too large");
+  _data_page_index = INVALID_PAGE;
+  return new (_data_page) ExternalSlotBuffers;
 }
 
 uint32_t OtaStoreQspiNrf52::bootSlotCapacity() {
   uint32_t result = 0;
   if (ensureFlash()) {
     uint32_t floor = bootSlotFloor();
-    if (floor < _flash_size) result = ((_flash_size - floor) / 2u) & ~(PAGE - 1u);
+    if (floor < _flash_size && _flash_size - floor > 2u * PAGE)
+      result = (((_flash_size - floor) / 2u) & ~(PAGE - 1u)) - PAGE;
   }
   releaseFlash();
   const uint32_t app_limit = mota_nrf52_application_ceiling() - mota_nrf52_app_base();
@@ -879,43 +926,58 @@ uint32_t OtaStoreQspiNrf52::bootSlotCapacity() {
 
 bool OtaStoreQspiNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
                                      const OtaBootSlot slots[2], OtaBootSlot& saved) {
-  if (uploadFloor || !image || !size || !slots || size > bootSlotCapacity()) return false;
+  ExternalSlotEncoder encoder;
+  if (uploadFloor || _data_dirty || !image || !slots ||
+      !encoder.prepare(size, image, bootSlotCapacity(), ota_external_slot_deflate_supported(), slotScratch())) return false;
   OtaBootSlot next = {};
   bool ok = ensureFlash();
   if (ok) {
     next.media = qspiBootMedia();
-    next.offset = boot_slot_nor_allocate(next.media, _flash_size, bootSlotFloor(), slots, size);
+    next.offset = external_slot_allocate(next.media, _flash_size, bootSlotFloor(), slots, encoder.limit);
     next.size = size;
-    ok = next.offset != 0;
+    ok = next.offset && claimSlot(next.offset, encoder.limit);
   }
-  for (uint32_t pos = 0; ok && pos < size; pos += PAGE) {
-    const uint32_t n = size - pos < PAGE ? size - pos : PAGE;
-    ok = rawErasePage(next.offset + pos) && rawWrite(next.offset + pos, image + pos, n);
-    if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
-  }
-  if (ok) ok = hash_boot_slot(size, [&](uint32_t p, uint8_t* b, uint32_t n) {
+  if (ok) ok = encoder.append(image, size, true, [&](uint32_t pos, const uint8_t* data, uint32_t len) {
+    return writeSlotBytes(next.offset, pos, data, len);
+  }) && encoder.seal(next) && boot_slot_storage_bytes(next) == encoder.limit;
+  if (ok) ok = read_external_slot(next, [&](uint32_t p, uint8_t* b, uint32_t n) {
     return rawRead(next.offset + p, b, n);
-  }, image, next.sha256);
+  }, next.sha256, image, slotScratch());
   releaseFlash();
   if (ok) saved = next;
   return ok;
 }
 
+bool OtaStoreQspiNrf52::writeSlotBytes(uint32_t base, uint32_t pos, const uint8_t* data, uint32_t len) {
+  while (len) {
+    uint32_t n = PAGE - pos % PAGE;
+    if (n > len) n = len;
+    if ((!(pos % PAGE) && !rawErasePage(base + pos)) || !rawWrite(base + pos, data, n)) return false;
+    pos += n;
+    data += n;
+    len -= n;
+    if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+  }
+  return true;
+}
+
 bool OtaStoreQspiNrf52::bootSlotPresent(const OtaBootSlot& slot) {
-  uint8_t vectors[8];
-  const bool ok = ensureFlash() && slot.media == qspiBootMedia() && slot.size >= sizeof vectors &&
+  const bool ok = !_data_dirty && ensureFlash() && uint8_t(slot.media) == qspiBootMedia() &&
       slot.offset >= _flash_size / 4u && !(slot.offset % PAGE) && slot.offset < _flash_size &&
-      slot.size <= _flash_size - slot.offset && slot.size <= mota_nrf52_application_ceiling() - mota_nrf52_app_base() &&
-      rawRead(slot.offset, vectors, sizeof vectors) && boot_slot_vectors(vectors, slot.size);
+      boot_slot_storage_bytes(slot) <= _flash_size - slot.offset &&
+      slot.size <= mota_nrf52_application_ceiling() - mota_nrf52_app_base() &&
+      read_external_slot(slot, [&](uint32_t p, uint8_t* b, uint32_t n) {
+        return rawRead(slot.offset + p, b, n);
+      }, nullptr, nullptr, slotScratch());
   releaseFlash();
   return ok;
 }
 
 bool OtaStoreQspiNrf52::verifyBootSlot(const OtaBootSlot& slot) {
   uint8_t hash[32];
-  const bool ok = bootSlotPresent(slot) && hash_boot_slot(slot.size, [&](uint32_t p, uint8_t* b, uint32_t n) {
+  const bool ok = bootSlotPresent(slot) && read_external_slot(slot, [&](uint32_t p, uint8_t* b, uint32_t n) {
         return rawRead(slot.offset + p, b, n);
-      }, nullptr, hash) && !memcmp(hash, slot.sha256, sizeof hash);
+      }, hash, nullptr, slotScratch()) && !memcmp(hash, slot.sha256, sizeof hash);
   releaseFlash();
   return ok;
 }
@@ -923,43 +985,55 @@ bool OtaStoreQspiNrf52::verifyBootSlot(const OtaBootSlot& slot) {
 #ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
 class OtaStoreQspiNrf52::SlotWriter final : public OtaSlotUpload {
   OtaStoreQspiNrf52& store;
-  OtaBootSlot next;
+  OtaBootSlot next{};
+  ExternalSlotEncoder encoder;
   bool writeChunk(uint32_t pos, const uint8_t* data, uint32_t len) override {
-    bool ok = true;
-    while (ok && len) {
-      uint32_t n = PAGE - pos % PAGE;
-      if (n > len) n = len;
-      ok = (pos % PAGE || store.rawErasePage(next.offset + pos)) &&
-           store.rawWrite(next.offset + pos, data, n);
-      pos += n; data += n; len -= n;
-    }
+    const bool ok = encoder.append(data, len, pos + len == size,
+        [&](uint32_t p, const uint8_t* b, uint32_t n) { return store.writeSlotBytes(next.offset, p, b, n); });
     store.releaseFlash();
     return ok;
   }
   bool seal(OtaBootSlot& out) override {
-    bool ok = hash_boot_slot(size, [&](uint32_t pos, uint8_t* b, uint32_t n) {
+    bool ok = encoder.seal(next) && read_external_slot(next, [&](uint32_t pos, uint8_t* b, uint32_t n) {
       return store.rawRead(next.offset + pos, b, n);
-    }, nullptr, next.sha256);
+    }, next.sha256);
     store.releaseFlash();
     if (ok) out = next;
     return ok;
   }
 public:
-  SlotWriter(OtaStoreQspiNrf52& s, const OtaBootSlot& slot)
-      : OtaSlotUpload(slot.size), store(s), next(slot) { store.uploadFloor = slot.offset; }
+  SlotWriter(OtaStoreQspiNrf52& s, uint32_t bytes) : OtaSlotUpload(bytes), store(s) {}
   ~SlotWriter() override { store.uploadFloor = 0; }
+  bool open(const OtaBootSlot slots[2]) {
+    if (!encoder.prepare(size, nullptr, store.bootSlotCapacity()) || !store.ensureFlash()) return false;
+    next.media = store.qspiBootMedia();
+    next.size = size;
+    const uint32_t floor = store.bootSlotFloor();
+    store.releaseFlash();
+    // Try the largest free run first. A short run is safe for a framed
+    // upload because append() checks the reservation before each write.
+    while (encoder.limit) {
+      next.offset = external_slot_allocate(next.media, store._flash_size, floor, slots, encoder.limit);
+      if (next.offset) {
+        const bool claimed = store.claimSlot(next.offset, encoder.limit);
+        store.releaseFlash();
+        if (!claimed) return false;
+        store.uploadFloor = next.offset;
+        return true;
+      }
+      if (!encoder.framed()) break;
+      encoder.limit = (encoder.limit - 1u) & ~(PAGE - 1u);
+    }
+    return false;
+  }
 };
 
 OtaSlotUpload* OtaStoreQspiNrf52::beginBootSlotUpload(uint32_t size, const OtaBootSlot slots[2]) {
-  if (uploadFloor || !slots || size < 8 || size > bootSlotCapacity()) return nullptr;
-  OtaBootSlot next{};
-  if (ensureFlash()) {
-    next.media = qspiBootMedia();
-    next.offset = boot_slot_nor_allocate(next.media, _flash_size, bootSlotFloor(), slots, size);
-    next.size = size;
-  }
-  releaseFlash();
-  return next.offset ? new (std::nothrow) SlotWriter(*this, next) : nullptr;
+  if (uploadFloor || !slots || size < 8) return nullptr;
+  auto* writer = new (std::nothrow) SlotWriter(*this, size);
+  if (writer && writer->open(slots)) return writer;
+  delete writer;
+  return nullptr;
 }
 #endif // MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
 #endif

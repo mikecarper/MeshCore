@@ -514,14 +514,24 @@ def requirements(platform, defines, target):
                             ("OTA_QSPI_STORE", "OTA_SD_STORE", "OTA_RAK_AUTO_STORE")))))
     tracker_slots = platform == "NRF52_PLATFORM" and "ENABLE_OTA" in defines and any(
         flag in defines for flag in ("MOTA_T1000_MANUAL_SLOTS", "MOTA_X1_LFS_SLOTS"))
-    if device_deflate or tracker_slots:
+    external_slots = (platform == "NRF52_PLATFORM" and "ENABLE_OTA" in defines
+                      and ("OTA_SEEDER_ONLY" not in defines or "MOTA_MANUAL_COMPANION_SLOTS" in defines)
+                      and any(name in defines for name in ("OTA_QSPI_STORE", "OTA_SD_STORE")))
+    if device_deflate or tracker_slots or external_slots:
         hash_bits = integer(defines, "MESHCORE_OTA_DEFLATE_HASH_BITS", 10 if tracker_slots else 9)
         if not 7 <= hash_bits <= 10:
             raise ValueError("device DEFLATE hash must have 128..1024 entries")
         # The encoder uses input offsets, not pointers: sizeof(uint16_t) per
         # bucket on every platform. This allocation is freed before radio TX.
         parts["ota_encoder_workspace"] = (1 << hash_bits) * 2 + 16
-        if tracker_slots:
+        # QSPI-only non-Companion snapshots reuse the clean staging page.
+        # SD and streaming Companion uploads require independent buffers.
+        slot_heap = external_slots and any(name in defines for name in
+                    ("COMPANION_RADIO_FULL", "OTA_SD_STORE", "OTA_RAK15002_SD_STORE", "OTA_TOWER_AUTO_STORE"))
+        if slot_heap or (tracker_slots and "MOTA_X1_LFS_SLOTS" in defines):
+            # Streaming encodes one plain block and one framed block concurrently.
+            parts["ota_slot_buffer"] = 2 * 2048 + 2 + 16
+        elif tracker_slots:
             # Encoding also owns a 2 KiB output block. Readback instead owns
             # a 4 KiB buffer after the hash table and output block are freed.
             parts["ota_slot_buffer"] = max(2048 + 16, 4096 + 16 - parts["ota_encoder_workspace"])
@@ -600,7 +610,7 @@ def requirements(platform, defines, target):
     for name in ("client_table", "flood_filter_table", "room_flood_rule_table", "neighbor_history",
                  "repeater_scope_storage_fallback", "repeater_advert_storage_fallback",
                  "solarxiao_voltage_history",
-                 "ota_context", "screen_objects_and_history", "ota_encoder_workspace",
+                 "ota_context", "screen_objects_and_history", "ota_encoder_workspace", "ota_slot_buffer",
                  "ota_generic_source_buffers", "ethernet_or_external_ota_workspaces", "ota_target_name_lookup",
                  "ethernet_companion_worker", "host_kiss_codec"):
         largest = max(largest, parts.get(name, 0))

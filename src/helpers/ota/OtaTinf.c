@@ -22,7 +22,9 @@
 #endif
 #define MESHCORE_TINF_IMPLEMENTATION 1
 #include "tinf/tinflate.c"
-#if MESHCORE_OTA_DEVICE_DEFLATE || defined(MOTA_X1_LFS_SLOTS) || defined(MOTA_T1000_MANUAL_SLOTS)
+#if MESHCORE_OTA_DEVICE_DEFLATE || defined(MOTA_X1_LFS_SLOTS) || defined(MOTA_T1000_MANUAL_SLOTS) || \
+    (defined(ENABLE_OTA) && defined(NRF52_PLATFORM) && (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE)) && \
+     (!defined(OTA_SEEDER_ONLY) || defined(MOTA_MANUAL_COMPANION_SLOTS)))
 // One true-C translation unit for the existing strict decoder and the small
 // bounded encoder. Do not bring uzlib's second decoder or wrapper sources in.
 #include "tinydeflate/deflate.c"

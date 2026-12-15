@@ -970,6 +970,8 @@ static mota_rollback_record_t read_rollback_page(uint32_t page) {
   return record;
 }
 
+static uint32_t dual_boot_page();
+
 static uint32_t trial_page() {
   const uint32_t app_base = mota_nrf52_app_base();
   const uint32_t pages[] = {MOTA_ROLLBACK_EXPANDED_PAGE, MOTA_ROLLBACK_LEGACY_PAGE};
@@ -980,7 +982,7 @@ static uint32_t trial_page() {
     if (record.phase == MOTA_ROLLBACK_RUNNING) return page;
 #ifdef COMPANION_RADIO_FULL
     if (record.magic == MOTA_SLOT_TRIAL_MAGIC &&
-        page == mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE &&
+        page == dual_boot_page() &&
         (record.phase == MOTA_ROLLBACK_DONE || record.phase == MOTA_ROLLBACK_FAILED))
       reconcile = page;
 #endif
@@ -1012,7 +1014,11 @@ void ota_nrf52_confirm_pending_trial() {
   alignas(4) static const char marker[] = MOTA_ROLLBACK_APP_CAPABILITY;
   if (*reinterpret_cast<const volatile char*>(marker) != 'M') return;
 #ifdef COMPANION_RADIO_FULL
+#if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
+  alignas(4) static const char slot_marker[] = MOTA_X1_SLOT_TRIAL_APP;
+#else
   alignas(4) static const char slot_marker[] = MOTA_SLOT_TRIAL_APP;
+#endif
   if (*reinterpret_cast<const volatile char*>(slot_marker) != 'M') return;
 #endif
   uint32_t& page = running_trial_page();
@@ -1060,6 +1066,27 @@ struct BootSlotCatalog {
   uint32_t crc;
 };
 static constexpr uint32_t SLOT_CATALOG_MAGIC = 0x3153424Du;  // MBS1
+// A previous application must refuse a framed catalog before reusing
+// the external staging area. Keep writing MBS1 for raw and tracker slots.
+static constexpr uint32_t SLOT_FRAMED_MAGIC = 0x3253424Du;  // MBS2
+bool ota_external_slot_deflate_supported() {
+  return bootloader_has_marker("MC2EXTZ1") && bootloader_has_marker(MOTA_DUAL_BOOT_CAPABILITY);
+}
+
+static bool slot_catalog_format(const OtaBootSlot slots[2], uint32_t& magic) {
+  magic = SLOT_CATALOG_MAGIC;
+  for (unsigned i = 0; i < 2; ++i) {
+    if (!slots[i].size) continue;
+    if (!boot_slot_storage_valid(slots[i]) || uint8_t(slots[i].media) < 0x51 ||
+        uint8_t(slots[i].media) > 0x58) return false;
+    if (slots[i].media >> 8) magic = SLOT_FRAMED_MAGIC;
+  }
+  if (magic == SLOT_CATALOG_MAGIC) return true;
+  for (unsigned i = 0; i < 2; ++i)
+    if (slots[i].size && uint8_t(slots[i].media) > 0x54) return false;
+  return ota_external_slot_deflate_supported();
+}
+
 static constexpr char SLOT_PATH[] = "/boot_slots";
 template <typename T>
 static uint32_t slot_record_crc(const T& c) {
@@ -1074,6 +1101,25 @@ static bool slot_fs_ready() {
 
 enum class CatalogRead { Ok, Unavailable, DifferentLayout };
 
+#if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
+bool ota_x1_legacy_journal() {
+  // Some X1s have unrelated data at 0xEC000. Keep the expanded page for
+  // erased, valid or interrupted records (magic is programmed last, 1 to 0).
+  // Both images, the bank CRC and the lower page must still pass preflight.
+  if (mota_nrf52_layout_stage_ceiling() != MOTA_NRF52_STAGE_CEILING_EXPANDED) return false;
+  const auto word = read_rollback_page(MOTA_ROLLBACK_EXPANDED_PAGE).magic;
+  return (word & MOTA_ROLLBACK_MAGIC) != MOTA_ROLLBACK_MAGIC &&
+         (word & MOTA_SLOT_TRIAL_MAGIC) != MOTA_SLOT_TRIAL_MAGIC;
+}
+#endif
+
+static uint32_t dual_boot_page() {
+#if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
+  if (ota_x1_legacy_journal()) return MOTA_ROLLBACK_LEGACY_PAGE;
+#endif
+  return mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE;
+}
+
 static CatalogRead read_slot_catalog(OtaBootSlot slots[2]) {
   bool present;
   if (!slots || !slot_fs_ready() || !mesh::filePresence(&InternalFS, SLOT_PATH, present))
@@ -1083,12 +1129,13 @@ static CatalogRead read_slot_catalog(OtaBootSlot slots[2]) {
     return CatalogRead::Ok;
   }
   BootSlotCatalog c;
+  uint32_t expected;
   File f(InternalFS);
   if (!f.open(SLOT_PATH, FILE_O_READ) || f.size() != sizeof(c) ||
       f.read(reinterpret_cast<uint8_t*>(&c), sizeof(c)) != sizeof(c) ||
-      c.magic != SLOT_CATALOG_MAGIC || c.crc != slot_record_crc(c))
+      c.crc != slot_record_crc(c) || !slot_catalog_format(c.slots, expected) || c.magic != expected)
     return CatalogRead::Unavailable;
-  if (c.base != mota_nrf52_app_base() || c.ceiling != mota_nrf52_layout_stage_ceiling())
+  if (c.base != mota_nrf52_app_base() || c.ceiling != dual_boot_page() + MOTA_NRF52_FLASH_PAGE)
     return CatalogRead::DifferentLayout;
   memcpy(slots, c.slots, sizeof(c.slots));
   return CatalogRead::Ok;
@@ -1101,10 +1148,6 @@ bool ota_read_boot_slots(OtaBootSlot slots[2]) {
 bool ota_dual_boot_catalog_incompatible() {
   OtaBootSlot slots[2];
   return read_slot_catalog(slots) == CatalogRead::DifferentLayout;
-}
-
-static uint32_t dual_boot_page() {
-  return mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE;
 }
 
 bool ota_dual_boot_selection_pending() {
@@ -1184,11 +1227,17 @@ bool ota_t1000_slot_deflate_supported() {
 #endif
 #ifdef MOTA_X1_LFS_SLOTS
 bool ota_x1_slot_deflate_supported() {
+#ifdef MOTA_CUSTOM_LFS_SLOTS
+  return ota_tracker_bootloader_ready();
+#else
   return ota_tracker_bootloader_ready() && bootloader_has_marker("MC2X1DZ1");
+#endif
 }
 #endif
 bool ota_tracker_bootloader_ready() {
-#if defined(MOTA_X1_LFS_SLOTS)
+#if defined(MOTA_CUSTOM_LFS_SLOTS)
+  const char* medium = "MC2LFSZ1";
+#elif defined(MOTA_X1_LFS_SLOTS)
   const char* medium = "MC2SX1L1";
 #else
   const char* medium = "MC2ST1E1";
@@ -1243,9 +1292,13 @@ bool ota_dual_boot_load(char slot, OtaBootSlot& out) {
 
 static bool write_slot_catalog(const OtaBootSlot slots[2]) {
   BootSlotCatalog c = {};
-  c.magic = SLOT_CATALOG_MAGIC;
+  if (!slot_catalog_format(slots, c.magic)) return false;
   c.base = mota_nrf52_app_base();
-  c.ceiling = mota_nrf52_layout_stage_ceiling();
+  // OTAFIX derives the journal address from this ceiling. The reserved
+  // external file size stays independent of the selected internal page.
+  c.ceiling = dual_boot_page() + MOTA_NRF52_FLASH_PAGE;
+  for (unsigned i = 0; i < 2; ++i)
+    if (slots[i].size > c.ceiling - MOTA_NRF52_FLASH_PAGE - c.base) return false;
   memcpy(c.slots, slots, sizeof(c.slots));
   c.crc = slot_record_crc(c);
   mesh::AtomicFileWriter writer(&InternalFS, SLOT_PATH);

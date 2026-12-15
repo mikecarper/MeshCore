@@ -11,6 +11,8 @@
 #define MOTA_SLOT_PROMOTED           0xFFFFFFD0u
 #define MOTA_SLOT_TRIAL_LOADER       "MC2TRBL1"
 #define MOTA_SLOT_TRIAL_APP          "MC2TRAP1"
+// The original eight-byte prefix remains visible to existing loaders.
+#define MOTA_X1_SLOT_TRIAL_APP       MOTA_SLOT_TRIAL_APP "X1J1"
 #define MOTA_ROLLBACK_LEGACY_PAGE    0x000D3000u
 #define MOTA_ROLLBACK_EXPANDED_PAGE  0x000EC000u
 #define MOTA_ROLLBACK_READY          UINT32_MAX

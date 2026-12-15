@@ -22,10 +22,12 @@ class SlotUploadTest(unittest.TestCase):
             folder = Path(tmp)
             (folder / "upload.inc").write_text(code)
             exe = folder / "upload"
-            subprocess.run([cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+            build = [cxx, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                             "-DMOTA_NRF52_TEST_APP_BASE=0x26000", "-DNRF52_PLATFORM",
                             "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0xD4000",
                             "-DENABLE_OTA", "-DCOMPANION_RADIO_FULL", "-DOTA_QSPI_STORE",
                             "-I", str(folder), "-I", str(OTA), "-I", str(ROOT / "test/mocks"),
-                            str(ROOT / "test/fixtures/nrf_ble_slot_upload.cpp"), "-o", str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+                            str(ROOT / "test/fixtures/nrf_ble_slot_upload.cpp"), "-o", str(exe)]
+            for extra in ([], ["-DMOTA_X1_LFS_SLOTS=1"]):
+                subprocess.run(build + extra, check=True)
+                subprocess.run([str(exe)], check=True)

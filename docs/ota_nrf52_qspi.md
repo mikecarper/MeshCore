@@ -37,12 +37,12 @@ From the running app’s [local command line](cli_commands.md#select-the-next-ap
 
 If the application cannot start, a standard OTAFIX bootloader with DFU slot selection can restore a saved build directly. Select the idle USB DFU port, open **Advanced options & troubleshooting → Start firmware from USB DFU**, and choose A or B. On boards with a supported user button, four quick press-and-release taps within two seconds select B while DFU is idle. Keep power connected until the application starts.
 
-### SenseCAP T1000-E and MeshTracker X1
+### Check and reserve storage
 
-With the tracker Full Companion build, open **Dual boot** and choose **Check storage**. This reads the radio. Choose **Reserve two slots** to set up storage, then save the running build. Switching requires the matching standard OTAFIX build with tracker slot support. The application also exposes these actions as `ota slots check` and `ota slots setup`.
+With a supported Full Companion build, open **Dual boot** and choose **Check storage**. This reads the radio. Choose **Reserve two slots** to set up storage, then save the running build. Switching requires the matching standard OTAFIX build with support for the installed storage. The application also exposes these actions as `ota slots check` and `ota slots setup`.
 
 - **T1000-E.** Setup verifies the 8 MiB flash chip and reads it in full before claiming an erased device. Existing data, including a SoftRF disk, or a failed read blocks setup. The new layout sizes each slot from the compressed running image with 12.5% growth allowance, rounded up to a 4 KiB erase boundary within the supported limits. A third extent protects both saved builds during replacement. A build too large for the reserved space is refused. Existing raw slot layouts remain readable.
-- **MeshTracker X1.** Setup checks free space in the radio’s mounted LittleFS volume and creates files there. Contacts, channels and other existing files stay in place. Saving a compressed image returns unused blocks to the filesystem. Replacing a saved image requires enough temporary space to keep its previous copy until the replacement verifies.
+- **MeshTracker X1 and supported CustomLFS boards, including XIAO nRF52840 and Sense.** Setup checks free space in the radio’s mounted LittleFS volume and creates files there. Contacts, channels and other existing files stay in place. Saving a compressed image returns unused blocks to the filesystem. Replacing a saved image requires enough temporary space to keep its previous copy until the replacement verifies.
 
 On T1000-E Full Companion, the [Reader](companion_radio_full.md#where-reader-stores-your-books)
 can initialize this layout on its first upload to a blank chip. The first
@@ -53,7 +53,11 @@ slots and more with smaller compressed slots, before filesystem overhead.
 Opening the library alone leaves the chip unchanged. A failed mount or
 unknown data never triggers an automatic reformat.
 
-The radio uses fast DEFLATE for saved builds on compatible bootloaders and keeps incompressible blocks raw. Each build must still fit in internal flash at its original size to run.
+Both A and B can use fast DEFLATE on compatible bootloaders. Each 2 KiB block is compressed independently. Incompressible blocks stay raw. The radio verifies the original bytes on readback. Each build must still fit in internal flash at its original size to run.
+
+- On a mounted 2, 4 or 8 MiB CustomLFS volume, the filesystem allocates files under `/mc_fw_slots`. Setup requires space for two full reservations and metadata. A failed upload can reuse its own scratch file. It cannot replace either saved image before verification.
+- On dedicated raw NOR, firmware checks the proposed extent for erased bytes and writes a 4 KiB ownership page before the image. It refuses unknown data and checks for LittleFS before using raw space. Use the matching storage profile. An erased extent alone cannot identify every possible third-party filesystem.
+- On supported SD cards, the firmware requests contiguous files and records their locations. Keep the same card installed. The bootloader uses the saved map and verifies the image before replacing the app.
 
 ## Supported repeater families
 

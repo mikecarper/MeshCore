@@ -126,6 +126,7 @@ namespace ota {
 // lives at external-flash offset zero, leaving the whole internal application
 // region available to the bootloader as an in-place workspace. This store must
 // never be enabled on a build that mounts the same chip as a filesystem.
+struct ExternalSlotBuffers;
 class OtaStoreQspiNrf52 : public OtaStore {
   static const uint32_t PAGE = 4096;
   static const uint32_t PROGRAM = 256;
@@ -167,7 +168,7 @@ class OtaStoreQspiNrf52 : public OtaStore {
   char _error[80] = { 0 };
 
   alignas(4) uint8_t _meta_page[PAGE];
-  alignas(4) uint8_t _data_page[PAGE];
+  alignas(4) uint8_t _data_page[PAGE + 2]; // Also holds an idle slot codec workspace.
   alignas(4) uint8_t _bounce[PROGRAM];
   uint8_t _known_pages[KNOWN_PAGE_BYTES ? KNOWN_PAGE_BYTES : 1u];
 
@@ -214,6 +215,10 @@ public:
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   uint32_t qspiBootMedia() const;
   uint32_t bootSlotCapacity() override;
+  ExternalSlotBuffers* slotScratch();
+  bool rawSlotAreaAvailable();
+  bool claimSlot(uint32_t base, uint32_t bytes);
+  bool writeSlotBytes(uint32_t base, uint32_t pos, const uint8_t* data, uint32_t len);
   bool bootSlotPresent(const OtaBootSlot& slot) override;
   bool saveBootSlot(const uint8_t* image, uint32_t size, const OtaBootSlot slots[2], OtaBootSlot& saved) override;
   bool verifyBootSlot(const OtaBootSlot& slot) override;
@@ -238,7 +243,7 @@ public:
   uint32_t jedec_id() const { return _jedec_id; }
   uint8_t status1() const { return _status1; }
 private:
-  uint32_t stagingLimit() const;
+  uint32_t stagingLimit();
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   uint32_t bootSlotFloor();
 #ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED

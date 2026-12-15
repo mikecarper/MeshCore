@@ -16,6 +16,8 @@ static OtaBootSlot savedCatalog[2]{};
 static bool compressedLoader;
 namespace mesh { namespace ota {
 bool ota_x1_slot_deflate_supported() { return compressedLoader; }
+static bool legacyJournal;
+bool ota_x1_legacy_journal() { return legacyJournal; }
 bool ota_read_boot_slots(OtaBootSlot slots[2]) { memcpy(slots, savedCatalog, sizeof(savedCatalog)); return true; }
 } }
 extern "C" void* pvPortMalloc(size_t size) { return malloc(size); }
@@ -25,13 +27,13 @@ static int writes, cut = -1;
 static lfs_config cfg{};
 
 static int readBlock(const lfs_config*, uint32_t b, uint32_t off, void* data, uint32_t n) {
-  assert(b < 2048 && n <= 4096 - off);
+  assert(b < cfg.block_count && n <= 4096 - off);
   memcpy(data, nor.data() + b * 4096 + off, n);
   return 0;
 }
 static int programBlock(const lfs_config*, uint32_t b, uint32_t off, const void* data, uint32_t n) {
   if (cut >= 0 && writes >= cut) return LFS_ERR_IO;
-  assert(b < 2048 && n <= 4096 - off);
+  assert(b < cfg.block_count && n <= 4096 - off);
   const auto* src = static_cast<const uint8_t*>(data);
   for (unsigned i = 0; i < n; ++i) {
     auto& dest = nor[b * 4096 + off + i];
@@ -43,7 +45,7 @@ static int programBlock(const lfs_config*, uint32_t b, uint32_t off, const void*
 }
 static int eraseBlock(const lfs_config*, uint32_t b) {
   if (cut >= 0 && writes >= cut) return LFS_ERR_IO;
-  assert(b < 2048);
+  assert(b < cfg.block_count);
   memset(nor.data() + b * 4096, 0xff, 4096);
   ++writes;
   return 0;
@@ -96,7 +98,7 @@ static void checkBootView(const OtaBootSlot& slot, const std::vector<uint8_t>& e
   }
   uint32_t block = slot.offset & 2047u;
   for (unsigned i = blockList.size(); i--;) {
-    assert(block >= 2 && block < 2048);
+    assert(block >= 2 && block < cfg.block_count);
     blockList[i] = block;
     if (i) memcpy(&block, nor.data() + block * 4096, 4);
   }
@@ -133,16 +135,28 @@ static void checkBootView(const OtaBootSlot& slot, const std::vector<uint8_t>& e
   assert(cursor == data.size() && decoded == expected);
 }
 int main() {
+#ifdef MOTA_CUSTOM_LFS_SLOTS
+  const auto mib = atoi(getenv("MESH_TEST_MIB"));
+  assert(mib == 2 || mib == 4 || mib == 8);
+  QSPIFlash.bytes = mib * 1024 * 1024;
+  nor.resize(QSPIFlash.bytes);
+#endif
   cfg.read = readBlock; cfg.prog = programBlock; cfg.erase = eraseBlock; cfg.sync = syncDisk;
-  cfg.read_size = cfg.prog_size = 256; cfg.block_size = 4096; cfg.block_count = 2048; cfg.lookahead = 32;
+  cfg.read_size = cfg.prog_size = 256; cfg.block_size = 4096; cfg.block_count = nor.size() / 4096; cfg.lookahead = 32;
   const std::vector<uint8_t> contacts = {'r','a','d','i','o'}, channels = {1,3,5};
   const uint32_t reserved = mota_nrf52_layout_stage_ceiling() - mota_nrf52_app_base() - 4096;
   assert(x1_boot_slot_probe(true).state == TrackerSlotState::Unavailable);
   mount(true);
   putFile("/contacts3", contacts); putFile("/channels2", channels);
+#ifdef MOTA_CUSTOM_LFS_SLOTS
+  QSPIFlash.bytes /= 2;
+  assert(!x1_boot_slot_store() && !x1_boot_slot_claim(reserved));
+  QSPIFlash.bytes *= 2;
+#else
   QSPIFlash.name = "unexpected";
   assert(!x1_boot_slot_store() && !x1_boot_slot_claim(reserved));
   QSPIFlash.name = "GD25Q64C";
+#endif
   int unchanged = writes;
   assert(x1_boot_slot_probe(false).state == TrackerSlotState::Unchecked);
   auto r = x1_boot_slot_probe(true);
@@ -169,6 +183,11 @@ int main() {
   auto a = firmware(499000, 37), b = firmware(400000, 48), c = firmware(660000, 19);
   OtaBootSlot (&catalog)[2] = savedCatalog, newSlot{};
   assert(store && store->bootSlotCapacity() == reserved);
+#ifndef MOTA_CUSTOM_LFS_SLOTS
+  legacyJournal = true;
+  assert(!store->beginBootSlotUpload(704513, catalog) && writes == unchanged);
+  legacyJournal = false;
+#endif
   assert(store->saveBootSlot(a.data(), a.size(), catalog, newSlot));
   catalog[0] = newSlot;
   assert(catalog[0].media == MOTA_SLOT_MEDIA_X1);

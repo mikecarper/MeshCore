@@ -2,6 +2,7 @@
 
 #include "OtaByteIO.h"
 #include "OtaRollbackRecord.h"
+#include "OtaDualBoot.h"
 #include <SHA256.h>
 #include <string.h>
 
@@ -14,6 +15,14 @@ class OtaSlotCandidate {
   SHA256 body;
   uint8_t matched = 0;
   bool has_health_hook = false;
+#if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
+  // A previous X1 build cannot confirm a trial on the alternate page.
+  const uint8_t marker_len = ota_x1_legacy_journal() ? sizeof(MOTA_X1_SLOT_TRIAL_APP) - 1 : 8;
+  static constexpr const char* marker = MOTA_X1_SLOT_TRIAL_APP;
+#else
+  static constexpr uint8_t marker_len = 8;
+  static constexpr const char* marker = MOTA_SLOT_TRIAL_APP;
+#endif
 
 public:
   void append(uint32_t pos, uint32_t size, const uint8_t* bytes, uint32_t n) {
@@ -24,10 +33,10 @@ public:
       body.update(bytes, count);
       for (uint32_t i = 0; i < count && !has_health_hook; ++i) {
         if (!matched && (pos + i) % 4) continue;
-        if (bytes[i] == MOTA_SLOT_TRIAL_APP[matched]) {
-          has_health_hook = ++matched == 8;
+        if (bytes[i] == marker[matched]) {
+          has_health_hook = ++matched == marker_len;
         } else {
-          matched = ((pos + i) % 4 == 0 && bytes[i] == MOTA_SLOT_TRIAL_APP[0]) ? 1 : 0;
+          matched = ((pos + i) % 4 == 0 && bytes[i] == marker[0]) ? 1 : 0;
         }
       }
     }

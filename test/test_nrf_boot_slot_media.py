@@ -29,11 +29,17 @@ inline Wdt wdt;
 """)
             bounds = nor[nor.index("uint32_t OtaStoreQspiNrf52::stagingLimit"):
                          nor.index("#ifdef MOTA_BOOT_SLOTS_SUPPORTED\nuint32_t OtaStoreQspiNrf52::qspiBootMedia")]
-            operations = nor[nor.index("uint32_t OtaStoreQspiNrf52::bootSlotCapacity"):
+            operations = nor[nor.index("bool OtaStoreQspiNrf52::rawSlotAreaAvailable"):
                              nor.index("#endif\n\nbool OtaStoreQspiNrf52::saveRollback")]
             sd_ops = sd[sd.index("namespace {\n// Each file is one candidate"):
                         sd.index("#endif // MOTA_BOOT_SLOTS_SUPPORTED")]
             (directory / "media.inc").write_text(bounds + operations + sd_ops)
+            objects = []
+            for source in (OTA / "tinydeflate/deflate.c", OTA / "tinf/tinflate.c"):
+                obj = directory / (source.stem + ".o")
+                subprocess.run([os.environ.get("CC", "cc"), "-std=c99", "-O1",
+                                "-DMESHCORE_TINF_IMPLEMENTATION=1", "-c", str(source), "-o", str(obj)], check=True)
+                objects.append(str(obj))
             binary = directory / "test"
             subprocess.run([
                 compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
@@ -41,7 +47,7 @@ inline Wdt wdt;
                 "-DCOMPANION_RADIO_FULL=1",
                 "-I", str(directory), "-I", str(ROOT / "test/fixtures/ota_sd_cache/mocks"),
                 "-I", str(ROOT / "test/mocks"), "-I", str(ROOT / "src"), "-I", str(OTA),
-                str(ROOT / "test/fixtures/nrf_boot_slot_media.cpp"), "-o", str(binary),
+                str(ROOT / "test/fixtures/nrf_boot_slot_media.cpp"), *objects, "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)
             if os.environ.get("RAK_TEST_SLOT_FIRMWARE"):

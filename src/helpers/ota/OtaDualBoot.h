@@ -17,6 +17,9 @@ bool ota_t1000_slot_deflate_supported();
 #endif
 #ifdef MOTA_X1_LFS_SLOTS
 bool ota_x1_slot_deflate_supported();
+#ifndef MOTA_CUSTOM_LFS_SLOTS
+bool ota_x1_legacy_journal();
+#endif
 #endif
 #endif
 bool ota_dual_boot_catalog_incompatible();

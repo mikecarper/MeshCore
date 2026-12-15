@@ -35,7 +35,7 @@ inline bool is_manual_boot_slot_command(const char* command) {
 }
 
 struct OtaBootSlot {
-  uint32_t media;
+  uint32_t media;  // MBS2 external slots use bits 8..31 for their stored length
   uint32_t offset; // NOR byte address or first SD sector
   uint32_t size;   // zero denotes an empty slot
   uint8_t sha256[32];
@@ -46,6 +46,22 @@ static_assert(sizeof(OtaBootSlot) == 44 && offsetof(OtaBootSlot, sha256) == 12,
 // Internal storage is authoritative. A cleanly absent file yields two empty
 // slots. An I/O or integrity failure refuses writes to potentially owned media.
 bool ota_read_boot_slots(OtaBootSlot slots[2]);
+
+bool ota_external_slot_deflate_supported();
+
+inline uint32_t boot_slot_storage_bytes(const OtaBootSlot& slot) {
+  return slot.media >> 8 ? slot.media >> 8 : slot.size;
+}
+
+inline uint32_t slot_frame_bound(uint32_t bytes) {
+  return bytes + 2u * ((bytes + 2047u) / 2048u);
+}
+
+inline bool boot_slot_storage_valid(const OtaBootSlot& slot) {
+  const uint32_t stored = slot.media >> 8;
+  return !stored || (slot.size <= 0x100000u && stored >= 3u && stored <= slot_frame_bound(slot.size) &&
+                     uint8_t(slot.media) >= 0x51 && uint8_t(slot.media) <= 0x54);
+}
 
 inline bool boot_slot_ranges_overlap(uint32_t a, uint32_t a_length,
                                      uint32_t b, uint32_t b_length) {
@@ -69,6 +85,7 @@ inline bool boot_slot_vectors(const uint8_t bytes[8], uint32_t size) {
 // Protect its published extents across that change. Reading for installation
 // still requires the exact current selector.
 inline bool boot_slot_is_nor(uint32_t media) {
+  media &= 0xffu;
   return media == GPREGRET2_OTA_STAGE_QSPI || media == GPREGRET2_OTA_STAGE_RAK15001 ||
          media == GPREGRET2_OTA_STAGE_HEADER_W25;
 }
@@ -88,8 +105,9 @@ inline uint32_t boot_slot_nor_allocate(uint32_t media, uint32_t capacity, uint32
     for (unsigned i = 0; i < 2; ++i) {
       const OtaBootSlot& s = slots[i];
       if (!s.size || !boot_slot_is_nor(s.media)) continue;
-      if (!s.offset || (s.offset % page) || s.offset >= capacity || s.size > capacity - s.offset) return 0;
-      if (boot_slot_ranges_overlap(start, top - start, s.offset, s.size) && s.offset < next)
+      if (!s.offset || (s.offset % page) || s.offset >= capacity || !boot_slot_storage_valid(s) ||
+          boot_slot_storage_bytes(s) > capacity - s.offset) return 0;
+      if (boot_slot_ranges_overlap(start, top - start, s.offset, boot_slot_storage_bytes(s)) && s.offset < next)
         next = s.offset;
     }
     if (next == top) return start;

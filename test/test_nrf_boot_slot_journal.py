@@ -24,10 +24,11 @@ class BootSlotJournalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             (folder / "journal.inc").write_text(code)
-            for ceiling in ("0xD4000", "0xED000"):
+            for ceiling, flags in (("0xD4000", []), ("0xED000", []),
+                                   ("0xED000", ["-DMOTA_X1_LFS_SLOTS=1"])):
                 binary = folder / ("journal" + ceiling)
                 subprocess.run([
-                    cxx, "-DCOMPANION_RADIO_FULL=1", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    cxx, *flags, "-DCOMPANION_RADIO_FULL=1", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                     "-DMOTA_NRF52_TEST_APP_BASE=0x26000", "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=" + ceiling,
                     "-I", str(folder), "-I", str(OTA), "-I", str(ROOT / "src"),
                     str(ROOT / "test/fixtures/nrf_boot_slot_journal.cpp"), "-o", str(binary),

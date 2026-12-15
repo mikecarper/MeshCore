@@ -15,6 +15,10 @@ namespace mesh {
 struct MainBoard {};
 namespace ota {
 using Bytes = std::vector<uint8_t>;
+#ifdef MOTA_X1_LFS_SLOTS
+static bool lowerJournal;
+bool ota_x1_legacy_journal() { return lowerJournal; }
+#endif
 uint32_t now;
 uint32_t millis() { return now; }
 static void hash(const uint8_t* data, size_t n, uint8_t* out) {
@@ -26,6 +30,9 @@ Bytes image(uint8_t version, const char* board="t1000e", size_t marker=12) {
   wr_u32le(b.data()+4, mota_nrf52_app_base()+101);
   memcpy(b.data()+marker, MOTA_SLOT_TRIAL_APP, 8);
   b[100] = version;
+#ifdef MOTA_X1_LFS_SLOTS
+  if (lowerJournal) memcpy(b.data()+marker, MOTA_X1_SLOT_TRIAL_APP, 12);
+#endif
   auto* layout = b.data()+b.size()-80;
   memcpy(layout, "mOTALay1", 8);
   layout[8] = 1; layout[9] = 2; layout[10] = 24;
@@ -161,6 +168,12 @@ int main() {
   }
   begin(good); data(good); corrupt=true; assert(!finish() && !writers && !arm); corrupt=false;
   begin(good); data(good); catalog[0].offset++; assert(!finish() && !arm); catalog[0].offset--;
+#ifdef MOTA_X1_LFS_SLOTS
+  lowerJournal=true;
+  // An older application would keep looking for its trial on the upper page.
+  begin(good); data(good); assert(!finish() && !writers && !arm && !catalog[1].size);
+  good=image(2);
+#endif
   begin(good); data(good); assert(finish()==6 && !writers && arm && ctx.apply_pending);
   assert(rd_u32le(answer+2)==good.size() && !memcmp(catalog[1].sha256,digest,32));
   const auto original=desc(live,catalog[0].offset);

@@ -11,7 +11,8 @@ struct TestX1Flash {
   void _unlockFS() { assert(locked); locked = false; }
   bool isReady() const { return available; }
   const char* getChipName() const { return name; }
-  uint32_t getFlashSize() const { return 8 * 1024 * 1024; }
+  uint32_t bytes = 8 * 1024 * 1024;
+  uint32_t getFlashSize() const { return bytes; }
   lfs_t* _getFS() { return &fs; }
 };
 extern TestX1Flash QSPIFlash;

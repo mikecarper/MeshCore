@@ -108,6 +108,12 @@ public:
     n->bytes.resize(std::max(n->bytes.size(), _position + count), 0xFF);
     memcpy(n->bytes.data() + _position, data, count); _position += count; return count;
   }
+  bool truncate(uint32_t count) {
+    auto* n = node();
+    if (!n || count > n->bytes.size()) return false;
+    n->bytes.resize(count);
+    return true;
+  }
   bool preAllocate(uint32_t count) {
     auto* n = node();
     if (!n || !sd_test::medium.preallocate_ok) return false;

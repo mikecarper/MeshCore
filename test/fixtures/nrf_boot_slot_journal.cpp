@@ -54,7 +54,19 @@ static bool program_magic = true, report_timeout = false, covering_crc_bank = fa
 static uint32_t self_size = 46017;
 static uint8_t self_hash[32];
 static bool allow_phase = true;
+#ifdef MOTA_X1_LFS_SLOTS
+static uint32_t expanded[page_size/4];
+static bool occupied;
+void x1_boot_slot_saved(const OtaBootSlot[2]) {}
+#endif
 static const uint32_t* flash_words(uint32_t p) {
+#ifdef MOTA_X1_LFS_SLOTS
+  if (occupied) {
+    if (p == MOTA_ROLLBACK_EXPANDED_PAGE) return expanded;
+    assert(p == MOTA_ROLLBACK_LEGACY_PAGE);
+    return words;
+  }
+#endif
   assert(p == mota_nrf52_layout_stage_ceiling() - page_size);
   return words;
 }
@@ -86,7 +98,8 @@ bool ota_self_firmware_for_display(SelfFwInfo& s) { return ota_self_firmware(s);
 bool ota_bootloader_live_bank_preserves_scratch(uint32_t b, uint32_t n, uint32_t p) {
   return !covering_crc_bank && n && p > b && n <= p - b;
 }
-bool bootloader_has_marker(const char*) { return true; }
+static bool externalCompression = true;
+bool bootloader_has_marker(const char* tag) { return externalCompression || strcmp(tag, "MC2EXTZ1"); }
 static uint32_t trial;
 uint32_t running_trial_page() { return trial; }
 struct Utils { static void sha256(uint8_t* out, size_t n, const uint8_t*, size_t) {
@@ -100,6 +113,32 @@ int main() {
   memset(words, 0xFF, sizeof words);
   OtaBootSlot read[2] = {}, a = {GPREGRET2_OTA_STAGE_QSPI, 900000, 46101, {1}},
       b = {GPREGRET2_OTA_STAGE_QSPI, 1500000, self_size, {2}};
+#ifdef MOTA_X1_LFS_SLOTS
+  // The X1 fixture has unrelated bytes in the first part of the expanded page.
+  occupied = true;
+  memset(expanded, 0xff, sizeof expanded);
+  for (uint32_t word : {UINT32_MAX, MOTA_ROLLBACK_MAGIC, MOTA_SLOT_TRIAL_MAGIC,
+                        MOTA_SLOT_TRIAL_MAGIC | 0xffff0000u}) {
+    expanded[0] = word;
+    assert(dual_boot_page() == MOTA_ROLLBACK_EXPANDED_PAGE);
+  }
+  expanded[0] = 0x17171717;
+  assert(dual_boot_page() == MOTA_ROLLBACK_LEGACY_PAGE && ota_dual_boot_available());
+  words[150] = 0;
+  assert(!ota_dual_boot_available());
+  words[150] = UINT32_MAX;
+  auto oversized = a;
+  oversized.size = dual_boot_page() - mota_nrf52_app_base() + 1;
+  assert(!ota_dual_boot_save('A', oversized));
+  assert(ota_dual_boot_save('A', a) && ota_dual_boot_save('B', b));
+  BootSlotCatalog catalog;
+  memcpy(&catalog, InternalFS.files.at("/boot_slots").data(), sizeof catalog);
+  assert(catalog.ceiling == MOTA_NRF52_STAGE_CEILING_LEGACY);
+  assert(ota_dual_boot_arm(a, b.size, b.sha256));
+  assert(words[0] == MOTA_ROLLBACK_MAGIC && expanded[0] == 0x17171717);
+  for (unsigned i = 1; i < page_size/4; ++i) assert(expanded[i] == UINT32_MAX);
+  return 0;
+#endif
   assert(ota_read_boot_slots(read) && !read[0].size && ota_dual_boot_available());
   assert(!ota_dual_boot_inplace_limit()); // Normal staging on an erased journal.
   std::fill(std::begin(words), std::end(words), 0x17171717u);
@@ -120,6 +159,15 @@ int main() {
   InternalFS.ready = true;
   assert(ota_dual_boot_save('A', a) && ota_dual_boot_save('B', b));
   const auto clean = InternalFS.files;
+  auto packed = a;
+  packed.media |= 30000u << 8;
+  assert(ota_dual_boot_save('A', packed));
+  assert(ota_read_boot_slots(read) && read[0].media == packed.media);
+  externalCompression = false;
+  assert(!ota_read_boot_slots(read) && !ota_dual_boot_available());
+  InternalFS.files = clean;
+  assert(ota_read_boot_slots(read) && !ota_dual_boot_save('A', packed));
+  externalCompression = true;
   words[100] = 0;
   assert(!ota_dual_boot_inplace_limit()); // Existing snapshots must stay recoverable.
   words[100] = UINT32_MAX;

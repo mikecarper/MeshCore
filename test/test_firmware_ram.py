@@ -494,7 +494,8 @@ int main() {
             ("NRF52_PLATFORM", {"ENABLE_OTA": 1, "OTA_QSPI_STORE": 1, "MESHCORE_OTA_DEVICE_DEFLATE": 1}, "xiao_repeater", True),
             ("NRF52_PLATFORM", {"ENABLE_OTA": 1, "OTA_SD_STORE": 1, "MESHCORE_OTA_DEVICE_DEFLATE": 1}, "tower_room_server", True),
             ("NRF52_PLATFORM", {"ENABLE_OTA": 1, "OTA_RAK_AUTO_STORE": 1, "MESHCORE_OTA_DEVICE_DEFLATE": 1}, "rak4631_sensor", True),
-            ("NRF52_PLATFORM", {"ENABLE_OTA": 1, "OTA_QSPI_STORE": 1}, "xiao_companion_radio_full", False),
+            ("NRF52_PLATFORM", {"ENABLE_OTA": 1, "OTA_QSPI_STORE": 1}, "xiao_repeater", True),
+            ("NRF52_PLATFORM", {"ENABLE_OTA": 1, "OTA_QSPI_STORE": 1, "OTA_SEEDER_ONLY": 1}, "xiao_companion_radio_full", False),
             ("STM32_PLATFORM", {"ENABLE_OTA": 1, "OTA_SD_STORE": 1}, "wio_repeater", False),
         ]
         for platform, defines, target, enabled in matrix:
@@ -510,6 +511,15 @@ int main() {
                 if self_source:
                     self.assertEqual(components["ota_self_source_scratch"], 4096 + 32)
 
+    def test_qspi_snapshot_reuses_staging_page(self):
+        flags = {"ENABLE_OTA": 1, "OTA_QSPI_STORE": 1}
+        parts = ram.requirements("NRF52_PLATFORM", flags, "rak3401_repeater")["components"]
+        self.assertNotIn("ota_slot_buffer", parts)
+        self.assertIn("ota_encoder_workspace", parts)
+        flags["COMPANION_RADIO_FULL"] = 1
+        parts = ram.requirements("NRF52_PLATFORM", flags, "xiao_companion_radio_full")["components"]
+        self.assertEqual(parts["ota_slot_buffer"], 4114)
+
     def test_tracker_slot_compression_workspace(self):
         for board in ("MOTA_T1000_MANUAL_SLOTS", "MOTA_X1_LFS_SLOTS"):
             for bits in (None, 9, 10):
@@ -519,7 +529,10 @@ int main() {
                 parts = ram.requirements("NRF52_PLATFORM", flags, "tracker_companion_full")["components"]
                 table = (1 << (bits or 10)) * 2 + 16
                 self.assertEqual(parts["ota_encoder_workspace"], table)
-                self.assertEqual(parts["ota_slot_buffer"] + table, max(4096 + 16, table + 2048 + 16))
+                if board == "MOTA_X1_LFS_SLOTS":
+                    self.assertEqual(parts["ota_slot_buffer"], 4098 + 16)
+                else:
+                    self.assertEqual(parts["ota_slot_buffer"] + table, max(4096 + 16, table + 2048 + 16))
 
     def test_device_encoder_hash_override_is_budgeted_and_bounded(self):
         for bits in (7, 8, 9, 10):
@@ -1559,12 +1572,13 @@ int main() {
             "flood_rule_activity": 7 * (63 + 2) * 4 + 16,
             "ota_generic_source_buffers": 3616,
             "ota_encoder_workspace": 1040,
+            "ota_slot_buffer": 4114,
             "ota_self_source_scratch": 4128,
             "display_pixels_and_driver": 2048,
             "screen_objects_and_history": 2048,
             "allocation_and_transient_margin": 4096,
         })
-        self.assertEqual(selected["required_heap_bytes"], 82420)
+        self.assertEqual(selected["required_heap_bytes"], 86534)
         self.assertEqual(selected["required_contiguous_bytes"], 63 * 296 + 16)
         # Rule compaction and same-driver OLED accounting retain the other
         # reserves. Payload-bound narrowing saves another four bytes per row.
@@ -1572,7 +1586,7 @@ int main() {
         # the existing real-ELF gate.
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "firmware.elf"
-            for available, expected in ((81668, False), (82419, False), (82420, True)):
+            for available, expected in ((81668, False), (86533, False), (86534, True)):
                 with self.subTest(available=available):
                     elf32(path, {"__HeapBase": (0x20010000, 0),
                                  "__HeapLimit": (0x20010000 + available, 0)})
