@@ -9,6 +9,7 @@ static_assert(sizeof(WEBCONFIG_AP_PREFIX) <= 28,
               "WEBCONFIG_AP_PREFIX must be at most 27 bytes");
 
 #include <WiFi.h>
+#include "LanAccess.h"
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
 #include <DNSServer.h>
@@ -638,7 +639,7 @@ bool WebConfigServer::formatWiFiCliStatus(char* reply, size_t reply_len) {
   const bool enabled = active ? active->_cli_enabled : loadCliEnabled(true);
   const bool available = active && active->_cb->supportsCliTerminal();
   const bool running = enabled && available && active->_mode == MODE_LAN
-      && WiFi.status() == WL_CONNECTED;
+      && mesh::lan::available();
   if (!enabled) {
     snprintf(reply, reply_len, "> off");
   } else if (running) {
@@ -665,15 +666,23 @@ bool WebConfigServer::formatWebUIStatus(char* reply, size_t reply_len, bool enab
              "> Web UI: setup hotspot '%s' at http://%s/; auto-start: %s",
              ssid, ip, auto_start);
   } else if (runtime->mode() == MODE_CONNECTING) {
+#if defined(NETWORK_PREFER_ETHERNET)
+    snprintf(reply, reply_len, "> Web UI: waiting for Ethernet or WiFi; auto-start: %s", auto_start);
+#else
     snprintf(reply, reply_len, "> Web UI: connecting to WiFi; auto-start: %s", auto_start);
+#endif
   } else {
     char ip[16] = {};
-    strlcpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip));
-    if (WiFi.status() == WL_CONNECTED && strcmp(ip, "0.0.0.0") != 0) {
+    strlcpy(ip, mesh::lan::address().toString().c_str(), sizeof(ip));
+    if (mesh::lan::available() && strcmp(ip, "0.0.0.0") != 0) {
       snprintf(reply, reply_len, "> Web UI: running at http://%s/; auto-start: %s",
                ip, auto_start);
     } else {
+#if defined(NETWORK_PREFER_ETHERNET)
+      snprintf(reply, reply_len, "> Web UI: waiting for Ethernet or WiFi; auto-start: %s", auto_start);
+#else
       snprintf(reply, reply_len, "> Web UI: waiting for WiFi; auto-start: %s", auto_start);
+#endif
     }
   }
   return true;
@@ -905,7 +914,7 @@ static bool scanSetupNetworks() {
 }
 
 bool WebConfigServer::waitingForStation() const {
-  return (_mode == MODE_CONNECTING || _mode == MODE_LAN) && WiFi.status() != WL_CONNECTED;
+  return (_mode == MODE_CONNECTING || _mode == MODE_LAN) && !mesh::lan::available();
 }
 
 bool WebConfigServer::startSetupMode(char reply[], SetupWiFiAccess access) {
@@ -1079,8 +1088,8 @@ bool WebConfigServer::startLanMode(char reply[]) {
     strcpy(reply, "Err: webconfig busy");
     return false;
   }
-  if (WiFi.status() != WL_CONNECTED) {
-    strcpy(reply, "Err: WiFi not connected");
+  if (!mesh::lan::available()) {
+    strcpy(reply, "Err: network not connected");
     return false;
   }
   initializeManagementPassword();
@@ -1096,7 +1105,7 @@ bool WebConfigServer::startLanMode(char reply[]) {
   NodeSnapshot node = {};
   _cb->getNodeSnapshot(node);
   int pos = snprintf(reply, 160, "WebConfig started: http://%s/%s",
-                     WiFi.localIP().toString().c_str(),
+                     mesh::lan::address().toString().c_str(),
                      node.admin_password[0] ? " (admin password login)" : "");
   if (heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) < 60 * 1024) {
     sprintf(reply + pos, " WARN: low heap");
@@ -1159,6 +1168,21 @@ bool WebConfigServer::beginSavedStation(uint32_t now) {
 
 bool WebConfigServer::startAutoMode(char reply[]) {
   _start_retryable = false;
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (wiredLanReady()) return startLanMode(reply);
+  if (!_wifi_ssid[0] || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+    if (_mode != MODE_OFF || _stopping) {
+      strcpy(reply, "Err: webconfig busy");
+      return false;
+    }
+    // Wait for the cable without requiring credentials or raising a setup
+    // hotspot on an Ethernet-only site. Explicit AP requests still work.
+    _mode = MODE_CONNECTING;
+    _connect_deadline = 0;
+    strcpy(reply, "WebConfig waiting for Ethernet DHCP; use 'get webui' for its IP");
+    return true;
+  }
+#endif
   if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
     strcpy(reply, "Error: WiFi disabled; use set wifi on or set 2.4ghz on");
     return false;
@@ -1187,12 +1211,20 @@ bool WebConfigServer::startAutoMode(char reply[]) {
 
 bool WebConfigServer::requestStart(bool force_ap, char reply[], SetupWiFiAccess access) {
   _start_retryable = false;
-  if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+  if (
+#if defined(NETWORK_PREFER_ETHERNET)
+      force_ap &&
+#endif
+      mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
     _start_mode = MODE_OFF;
     strcpy(reply, "Error: WiFi disabled; use set wifi on or set 2.4ghz on");
     return false;
   }
-  if ((force_ap || !_wifi_ssid[0])
+  if ((force_ap
+#if !defined(NETWORK_PREFER_ETHERNET)
+       || !_wifi_ssid[0]
+#endif
+      )
       && !mesh::wifi::accessPointCompatibleWithLongRange()) {
     _start_mode = MODE_OFF;
     strcpy(reply, "Error: stop ESP-NOW before starting a setup AP");
@@ -1513,13 +1545,17 @@ void WebConfigServer::tick(uint32_t now) {
   if (_mode == MODE_CONNECTING) {
     // A previously active MQTT worker may have stopped while the portal was
     // waiting for its link. Acquire the station with a fresh bounded attempt.
-    if (_owns_wifi && !_connect_deadline && WiFi.status() != WL_CONNECTED) {
+    if (_owns_wifi && !_connect_deadline && !mesh::lan::available()
+#if defined(NETWORK_PREFER_ETHERNET)
+        && _wifi_ssid[0] && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)
+#endif
+        ) {
       if (!beginSavedStation(now)) {
         _connect_deadline = WebConfigBatch::scheduleAt(
             now, WebConfigBatch::kInitialWiFiConnectTimeoutMs);
       }
     }
-    if (WiFi.status() == WL_CONNECTED) {
+    if (mesh::lan::available()) {
       _wifi_reconnect_tracker.noteConnected();
       _mode = MODE_LAN;
       createServer();
@@ -1527,7 +1563,7 @@ void WebConfigServer::tick(uint32_t now) {
       _last_activity = now;
       mesh::usbDebugPort().printf(
           "WebConfig ready: http://%s/\n",
-          WiFi.localIP().toString().c_str());
+          mesh::lan::address().toString().c_str());
     } else if ((_owns_wifi || !_runtime_wifi_ownership_managed) && _connect_deadline
                && (int32_t)(now - _connect_deadline) >= 0) {
       mesh::wifi::noteStationDiagnosticPhase(mesh::wifi::ConnectionPhase::TimedOut);
@@ -1554,12 +1590,24 @@ void WebConfigServer::tick(uint32_t now) {
     return;
   }
 
+#if defined(NETWORK_PREFER_ETHERNET)
+  // The first loss of a wired route may be the first time STA is needed.
+  if (_mode == MODE_LAN && _was_wired && !mesh::lan::available() && _owns_wifi
+      && _wifi_ssid[0] && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+    beginSavedStation(now);
+  }
+  _was_wired = mesh::lan::wired();
+#endif
   // MQTT and companion runtimes manage their own station connection. For
   // standalone WiFi/WebUI builds, do not rely solely on ESP auto-reconnect:
   // after five minutes offline, explicitly reassert the saved credentials and
   // repeat at that interval until the router returns.
-  if (_mode == MODE_LAN && _owns_wifi && _wifi_ssid[0]) {
-    if (WiFi.status() == WL_CONNECTED) {
+  if (_mode == MODE_LAN && _owns_wifi && _wifi_ssid[0]
+#if defined(NETWORK_PREFER_ETHERNET)
+      && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)
+#endif
+      ) {
+    if (mesh::lan::available()) {
       _wifi_reconnect_tracker.noteConnected();
     } else {
       _wifi_reconnect_tracker.noteDisconnected(now);
@@ -1585,7 +1633,7 @@ void WebConfigServer::tick(uint32_t now) {
     // An external owner (MQTT or the companion runtime) can restore the link
     // too. Promote as soon as any owner succeeds; only initiate retries here
     // when WebConfig itself owns WiFi.
-    if (WiFi.status() == WL_CONNECTED) {
+    if (mesh::lan::available()) {
       if (_dns) {
         _dns->stop();
         delete _dns;
@@ -1605,8 +1653,8 @@ void WebConfigServer::tick(uint32_t now) {
       _mode = MODE_LAN;
       _last_activity = now;
       mesh::usbDebugPort().printf(
-          "WebConfig: saved WiFi recovered; ready at http://%s/\n",
-          WiFi.localIP().toString().c_str());
+          "WebConfig: LAN recovered; ready at http://%s/\n",
+          mesh::lan::address().toString().c_str());
     } else if (_owns_wifi && _setup_reconnect_in_progress
                && (int32_t)(now - _setup_reconnect_deadline) >= 0) {
       mesh::wifi::noteStationDiagnosticPhase(mesh::wifi::ConnectionPhase::TimedOut);
@@ -2425,7 +2473,10 @@ void WebConfigServer::handleStatus(AsyncWebServerRequest* req) {
   DynamicJsonDocument doc(1024);
   doc["mode"] = (_mode == MODE_SETUP) ? "setup" : "lan";
   doc["auth"] = authed;
-  doc["needs_setup"] = (_wifi_ssid[0] == 0);
+  doc["needs_setup"] = (_wifi_ssid[0] == 0) && !(_mode == MODE_LAN && mesh::lan::wired());
+#if defined(NETWORK_PREFER_ETHERNET)
+  doc["ethernet"] = _mode == MODE_LAN && wiredLanReady();
+#endif
   doc["needs_password"] = _initial_setup;
   mesh::esp32::managementPassword::Snapshot credential;
   const bool have_credential = mesh::esp32::managementPassword::snapshot(credential);
@@ -2498,7 +2549,7 @@ void WebConfigServer::handleStatus(AsyncWebServerRequest* req) {
   // Standalone mesh-wifi NVS can also hold a standards-defined 64-hex PSK.
   doc["wifi_psk64"] = _standalone_wifi;
   doc["cli"] = _cli_enabled && _mode == MODE_LAN
-      && WiFi.status() == WL_CONNECTED && _cb->supportsCliTerminal();
+      && mesh::lan::available() && _cb->supportsCliTerminal();
   doc["terminal_stream"] = _cb->supportsStreamTerminal();
   doc["terminal_max_command"] = mesh::kTerminalCommandCapacity - 1;
   doc["capabilities"] = node.capabilities
@@ -3265,7 +3316,7 @@ void WebConfigServer::serviceTerminal(uint32_t now) {
     return;
   }
   if (_terminal->closed) return;
-  if (_mode != MODE_LAN || !_cli_enabled || WiFi.status() != WL_CONNECTED
+  if (_mode != MODE_LAN || !_cli_enabled || !mesh::lan::available()
       || (_terminal->attached && !_cb->ownsStreamTerminal(*_terminal))) {
     _terminal->println("\r\nERROR: terminal disconnected");
     if (_terminal->attached) _cb->endStreamTerminal(*_terminal);

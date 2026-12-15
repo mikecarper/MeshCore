@@ -751,6 +751,16 @@ int main() {
         self.assertIn("repeater_scope_storage_fallback", renamed["components"])
         self.assertIn("repeater_advert_storage_fallback", renamed["components"])
 
+    def test_esp32_spi_ethernet_keeps_wifi_fallback_budget(self):
+        flags = {"WITH_MQTT_BRIDGE": 1, "CONFIG_IDF_TARGET_ESP32S3": 1, "BOARD_HAS_PSRAM": 1}
+        for driver in ("ETHERNET_USE_CH390", "ETHERNET_USE_W5500"):
+            target = "spi_repeater"
+            wifi = ram.requirements("ESP32_PLATFORM", flags, target)
+            lan = ram.requirements("ESP32_PLATFORM", {
+                **flags, driver: 1, "NETWORK_PREFER_ETHERNET": 1}, target)
+            self.assertEqual(lan["components"]["wireless_stacks"], wifi["components"]["wireless_stacks"])
+            self.assertEqual(lan["required_heap_bytes"] - wifi["required_heap_bytes"], 12 * 1024)
+
     def test_required_psram_is_explicit_and_preserves_every_default_budget(self):
         cases = (
             ("ESP32_PLATFORM", {}, "board_repeater"),

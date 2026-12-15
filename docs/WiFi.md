@@ -2,7 +2,48 @@
 <p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/WiFi/">View this page on MeshCore Docs</a>.</p>
 <!-- meshcore-hosted-doc-link:end -->
 
-# WiFi and MQTT by Firmware Type
+# WiFi, Ethernet and MQTT by firmware type
+
+## Open the same WebConfig pages over Ethernet
+
+Use the Full repeater, room server or Companion build for the **Elecrow ThinkNode M7**
+(CH390) or the **LILYGO T-ETH Elite with SX1262 shield** (W5500).
+Connect the RJ45 port to a LAN with DHCP. You can leave WiFi off and the SSID blank.
+From the node's CLI, run
+
+```text
+get eth.status
+set webui on
+get webui
+```
+
+Open the URL from `get webui` and enter the usual node admin password.
+WebConfig uses the same login, settings, status, room and firmware pages available
+to that role over WiFi. The statistics page shows **Ethernet** and the wired IP.
+On repeaters and room servers, `set wifi.cli on` enables the same optional browser
+terminal on either LAN connection.
+
+- **Temporary access** — Use `start webconfig` instead of saving the startup
+  preference. Use `stop webconfig` to end the session or `set webui off` to
+  disable automatic startup as well.
+- **No address yet** — Check the cable and DHCP lease with `get eth.status`
+  or `get link.diag`. Use `get link.status` for the selected address and
+  `get link.dns` for DNS. WebConfig waits for an address. To run a WiFi setup
+  hotspot explicitly, enable WiFi and use `start webconfig ap`.
+- **Failover** — Ethernet takes priority once it has an address. A configured,
+  enabled WiFi station can take over if the cable is removed. Keep the node
+  powered during that test. Run `get webui` again and reopen the current URL
+  when the address changes. A browser session or upload cannot move between IPs.
+- **Updates** — Use the usual browser update flow or `start ota` and follow
+  the returned upload URL. `start ota ap` explicitly requests a WiFi hotspot.
+- **MQTT and Companion** — On MQTT builds, keep the same broker settings.
+  The existing `wifi` choice in `logging.output` selects network logging and
+  can use Ethernet. Full Companion accepts a wired client on TCP port 5000.
+  Use a trusted LAN for the Companion and any optional TCP modem listeners.
+
+Full repeater builds on these two boards require working PSRAM for the repeater
+tables. If the memory check fails, the radio stays stopped and the USB recovery
+console reports the error.
 
 MeshCore itself does not require WiFi or the internet. LoRa packet exchange,
 repeating, room servers, companions, and sensors can all operate without either.
@@ -36,7 +77,8 @@ Companion and infrastructure controls and the USB web console.
 | Dedicated USB, BLE, or serial companion (not Full) | No | No | Uses the transport named by the target instead |
 | `*_repeater_bridge_espnow` | Build-dependent on ESP32 | No | Uses ESP-NOW for its bridge; `bridge.format wrapped|raw` selects legacy bridge framing or primary-ESP-NOW compatibility; a FULL build also exposes the TCP 5001 LoRa-OTA seeder whenever WiFi is usable |
 | RS232 bridge | No | No | Bridges through a serial interface |
-| Ethernet repeater/room server | No WiFi | No | Uses wired Ethernet for its role-specific network interface |
+| ThinkNode M7 / T-ETH Elite Full repeater or room server | Optional fallback | Yes | Ethernet takes priority for WebConfig, OTA and MQTT |
+| RAK4631 Ethernet | No WiFi | No | Uses the RAK13800 transport for its role-specific network interface |
 | `*_sensor` | Build-dependent on ESP32 | No | A FULL ESP32 sensor can expose the TCP 5001 LoRa-OTA seeder through its browser-OTA setup AP |
 | Terminal-chat or KISS modem | No in current targets | No | Uses LoRa and its role-specific local interface |
 | `*_lora_ota_no_external_sensors` | On demand on ESP32 | No | Lean LoRa-OTA repeater image; ESP32 builds retain the compact `start ota` browser uploader |

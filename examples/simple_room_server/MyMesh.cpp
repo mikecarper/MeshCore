@@ -22,6 +22,9 @@
 #include <helpers/esp32/BootFileSystem.h>
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/esp32/WiFiCoordinator.h>
+#if defined(NETWORK_PREFER_ETHERNET)
+#include <helpers/NetworkLink.h>
+#endif
 #include <helpers/esp32/InfrastructureBridgeCoordinator.h>
 #include <esp_random.h>
 #include <nvs.h>
@@ -3146,9 +3149,16 @@ void MyMesh::begin(FILESYSTEM *fs) {
 #if defined(ESP32_PLATFORM)
   // MQTT/WebConfig startup below may create tasks that access persisted state.
   mesh::endEsp32BootFileInventory();
+#if defined(NETWORK_PREFER_ETHERNET)
+  beginInfrastructureLan();
+#endif
 #endif
 #ifdef WITH_MQTT_BRIDGE
-  if (_prefs.bridge_enabled && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+  if (_prefs.bridge_enabled
+#if !defined(NETWORK_PREFER_ETHERNET)
+      && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)
+#endif
+      ) {
     // Defer construction to avoid static init crashes on ESP32 classic
     MQTTNodeInfo node_info;
     node_info.node_name = _prefs.node_name;
@@ -3206,9 +3216,13 @@ void MyMesh::begin(FILESYSTEM *fs) {
 #endif
 
 #if defined(WITH_WEBCONFIG) && !defined(WEBCONFIG_NO_AUTO_AP)
+#if defined(NETWORK_PREFER_ETHERNET)
+  const bool start_webui = WebConfigServer::loadEnabled(false);
+#else
   const bool start_webui = WebConfigServer::loadEnabled(false)
       && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi);
-#ifdef WITH_MQTT_BRIDGE
+#endif
+#if defined(WITH_MQTT_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
   if (start_webui && !WebConfigServer::hasConfiguredWiFi(_cli.getObserverPrefs())) {
 #if defined(WITH_ESPNOW_BRIDGE)
     if (espnow_bridge.isRunning()) espnow_bridge.end();
@@ -3803,13 +3817,17 @@ bool MyMesh::startWebConfigImpl(bool force_ap, char* reply, bool automatic_setup
     getWebUIStatus(reply);
     return true;
   }
-  if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+  if (
+#if defined(NETWORK_PREFER_ETHERNET)
+      force_ap &&
+#endif
+      mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
     strcpy(reply, "Error: WiFi disabled; use set wifi on or set 2.4ghz on");
     return true;
   }
 #ifdef WITH_MQTT_BRIDGE
   if ((isMqttBridgeRunning() || isMqttBridgeStopping()) && (force_ap
-#if defined(MESHCORE_EXPANDED_PARTITION_PROFILE)
+#if defined(MESHCORE_EXPANDED_PARTITION_PROFILE) && !defined(NETWORK_PREFER_ETHERNET)
       || !WebConfigServer::hasConfiguredWiFi(_cli.getObserverPrefs())
 #endif
      )) {
@@ -3841,7 +3859,9 @@ bool MyMesh::startWebConfigImpl(bool force_ap, char* reply, bool automatic_setup
 #endif
   // Only automatic first-boot setup parks the saved default bridges. A manual
   // WiFi start (including master-radio restoration) must retain explicit ESP-NOW.
+#if !defined(NETWORK_PREFER_ETHERNET)
   if (automatic_setup) suspendUnconfiguredSetupBridges();
+#endif
 
 #ifdef WITH_MQTT_BRIDGE
   _webconfig->updateWiFiOwnership(!bridge
@@ -3872,10 +3892,14 @@ bool MyMesh::setWebUIEnabled(bool enabled, char* reply) {
     return true;
   }
   if (enabled) {
+#if !defined(NETWORK_PREFER_ETHERNET)
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)
         || mesh::wireless::control().pendingDisable(mesh::wireless::WiFi)) {
       strcpy(reply, "OK - webui on saved; WiFi is off");
-    } else if (_webconfig && _webconfig->isRunning()) {
+      return true;
+    }
+#endif
+    if (_webconfig && _webconfig->isRunning()) {
       strcpy(reply, "OK - webui on (already active)");
     } else {
       startWebConfig(false, reply);
@@ -3991,6 +4015,11 @@ void MyMesh::onConfigBatchEnd() {
 void MyMesh::buildStatsJson(char* buf, size_t buf_size) {
   char ip[20] = "";
   int wifi_rssi = 0;
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (wiredLanReady()) {
+    strlcpy(ip, activeNetworkLink().localIP().toString().c_str(), sizeof(ip));
+  } else
+#endif
   if (WiFi.status() == WL_CONNECTED) {
     strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
     wifi_rssi = WiFi.RSSI();
@@ -4529,6 +4558,9 @@ bool MyMesh::saveFilter(ClientInfo* client) {
 }
 
 void MyMesh::loop() {
+#if defined(NETWORK_PREFER_ETHERNET)
+  serviceInfrastructureLan();
+#endif
 #if MESH_WARM_RX_REFRESH
   if (_radio && _radio->serviceAGCMaintenanceFastLane()) return;
 #endif

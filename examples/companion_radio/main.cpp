@@ -2945,7 +2945,11 @@ static bool saveCompanionWiFiPreference(bool enabled) {
     cancelCompanionWiFiNtp(false);
     stopCompanionWiFiServices();
 #ifdef WITH_WEBCONFIG
-    if (the_mesh.isWebConfigActiveOrStopping()) {
+    if (the_mesh.isWebConfigActiveOrStopping()
+#if defined(NETWORK_PREFER_ETHERNET)
+        && the_mesh.isWebConfigWiFiTransitionActive()
+#endif
+        ) {
       the_mesh.stopWebConfig();
       return false;
     }
@@ -3674,7 +3678,11 @@ public:
 #endif
     if (companion_wifi_requested || companion_wifi_active) mask |= mesh::wireless::WiFi;
 #ifdef WITH_WEBCONFIG
+#if defined(NETWORK_PREFER_ETHERNET)
+    if (the_mesh.isWebConfigWiFiTransitionActive()) mask |= mesh::wireless::WiFi;
+#else
     if (the_mesh.isWebConfigActiveOrStopping()) mask |= mesh::wireless::WiFi;
+#endif
 #endif
 #endif
 #if defined(RP2040_PLATFORM) && defined(ENABLE_WIFI_INTERFACE)
@@ -4647,6 +4655,13 @@ void setup() {
       [](void*, bool enabled) { return ethernet_mode_settings.setEnabled(enabled); }, nullptr);
 #endif
   ethernet_interface.begin();
+#if defined(NETWORK_PREFER_ETHERNET) && defined(WITH_WEBCONFIG) && defined(WIFI_SSID)
+  if (WebConfigServer::loadEnabled(companion_wifi_has_credentials)
+      && !the_mesh.isWebConfigActiveOrStopping()) {
+    char web_reply[160];
+    the_mesh.startWebConfig(false, web_reply);
+  }
+#endif
 #if defined(OTA_RAK15002_SD_STORE) && defined(ETHERNET_USE_RAK13800)
   if (ethernet_mode_settings.enabled()) (void)ethernet_interface.tryEnable();
 #endif
@@ -4953,6 +4968,9 @@ void loop() {
 #if CARDPUTER_ADV_UI
   the_mesh_cp.loop();
 #else
+#if defined(NETWORK_PREFER_ETHERNET)
+  serviceInfrastructureLan();
+#endif
   the_mesh.loop();
 #ifdef RECOVERABLE_EXTERNAL_RADIO
   if (companion_radio_available)
@@ -5279,6 +5297,10 @@ void loop() {
   #endif
   serviceCompanionWiFiCredentialReload();
   serviceCompanionWiFiState();
+#if defined(NETWORK_PREFER_ETHERNET) && defined(WITH_MQTT_BRIDGE)
+  if (!(companion_wifi_requested && companion_wifi_active) && wiredLanReady())
+    the_mesh.serviceMQTT(configured_wifi_ssid, configured_wifi_password);
+#endif
   if (companion_wifi_requested && companion_wifi_active) {
   #if COMPANION_FEATURE_DIRECT_OTA_ADMIN
     if (!browser_ota_socket) browser_ota_socket = BrowserOtaSocket::create(wifi_interface);
@@ -5330,6 +5352,9 @@ void loop() {
   } else if (configured_wifi_ssid[0]) {
     wifi_reconnect_tracker.noteDisconnected(wifi_now);
     if (!wifi_setup_recovery_mode && companionWiFiAutomaticRecoveryAllowed()
+#if defined(NETWORK_PREFER_ETHERNET)
+        && !wiredLanReady()
+#endif
 #ifdef WITH_WEBCONFIG
         && !the_mesh.isWebConfigSetupActive()
 #else

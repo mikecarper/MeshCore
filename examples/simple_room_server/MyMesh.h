@@ -879,7 +879,7 @@ public:
     if (!_prefs.espnow_bridge_enabled) return false;
     // Keep the browser uploader's bridge pause in effect until OTA stops.
     if (_cli.getBoard()->isOTAUpdateRunning()) return false;
-    if (bridge && bridge->isRunning() && !WiFi.isConnected()) return false;
+    if (bridge && bridge->isRunning() && !bridge->isNetworkUp()) return false;
     if (!millisHasNowPassed(shared_espnow_retry_at)) return false;
     shared_espnow_retry_at = millis() + 5000;
     configureBridgeFilter(&espnow_bridge);
@@ -902,7 +902,9 @@ public:
   }
 
   bool setMqttBridgeState(bool enable) override {
+#if !defined(NETWORK_PREFER_ETHERNET)
     if (enable && mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return false;
+#endif
     if (!enable) {
       if (bridge) bridge->end();
       _alerter.setBridge(nullptr);
@@ -981,7 +983,9 @@ public:
   }
 
   bool restartMqttBridge() override {
+#if !defined(NETWORK_PREFER_ETHERNET)
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return true;
+#endif
 #ifdef WITH_WEBCONFIG
     if (_wc_batch_active) {
       _wc_restart_pending = true;
@@ -1015,7 +1019,7 @@ public:
   }
 
   bool setBridgeState(bool enable) override {
-#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE)
+#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
     if (enable && mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return false;
 #endif
 #ifdef WITH_MQTT_BRIDGE
@@ -1093,7 +1097,7 @@ public:
   }
 
   bool restartBridge() override {
-#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE)
+#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return true;
 #endif
 #if defined(WITH_MQTT_BRIDGE) && defined(WITH_ESPNOW_BRIDGE)

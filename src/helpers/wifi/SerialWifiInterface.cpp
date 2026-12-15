@@ -110,6 +110,20 @@ bool SerialWifiInterface::addressReady() {
 
 bool SerialWifiInterface::serviceListener(uint32_t now) {
   if (!listener_requested) return false;
+#if defined(NETWORK_PREFER_ETHERNET)
+  // Companion TCP uses the same port on both transports. Keep each
+  // listener on its own address so replies stay on the incoming route.
+  uint32_t address = WiFi.status() == WL_CONNECTED ? uint32_t(WiFi.localIP()) : 0;
+  if (!address && (WiFi.getMode() & WIFI_AP)) address = uint32_t(WiFi.softAPIP());
+  if (address != listener_address) {
+    server.end();
+    listener_address = address;
+    listener_attempted = false;
+    listener_was_healthy = false;
+    consecutive_start_failures = 0;
+  }
+  if (!address) return false;
+#endif
   if (static_cast<bool>(server)) {
     listener_was_healthy = true;
     return true;  // Pico W begin() would otherwise replace a healthy listener.
@@ -132,6 +146,9 @@ bool SerialWifiInterface::serviceListener(uint32_t now) {
   ++listener_begin_attempts;
   // The ESP32 SDK silently returns from begin() after socket/bind/listen
   // errors. Capture errno before end() can replace it during descriptor cleanup.
+#if defined(NETWORK_PREFER_ETHERNET)
+  server = WiFiServer(IPAddress(listener_address), listener_port);
+#endif
   errno = 0;
   server.begin(listener_port);
   if (!static_cast<bool>(server)) {

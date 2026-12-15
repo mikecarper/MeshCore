@@ -44,6 +44,7 @@ bool ESP32Board::isPeripheralButtonAvailable(uint8_t pin, bool pullup) const {
 #if defined(LIGHTWEIGHT_WIFI_OTA) && \
     (defined(ADMIN_PASSWORD) || defined(COMPANION_RADIO_FULL))
 #include <WiFi.h>
+#include "esp32/LanAccess.h"
 #include <helpers/esp32/WiFiRadioPolicy.h>
 #include <helpers/esp32/WiFiAccessPointPolicy.h>
 #include <helpers/esp32/StaticHtml.h>
@@ -448,7 +449,7 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
   }
   // Make identity and slot checks before stopping or starting Wi-Fi services.
   if (!getOTAIdentity(reply, 160)) return false;
-  if (!mesh::wireless::control().allowWiFiForOTA()) {
+  if ((force_ap || !mesh::lan::wired()) && !mesh::wireless::control().allowWiFiForOTA()) {
     strcpy(reply, "ERR: wireless change pending; retry start ota");
     return false;
   }
@@ -461,14 +462,14 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
       }
     }
   } attempt{this};
-  mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, true);
+  if (force_ap || !mesh::lan::wired()) mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, true);
   inhibit_sleep = true;
 
   IPAddress ip;
-  const bool use_ap = force_ap || WiFi.status() != WL_CONNECTED
-      || static_cast<uint32_t>(WiFi.localIP()) == 0;
+  const bool use_ap = force_ap || !mesh::lan::available()
+      || static_cast<uint32_t>(mesh::lan::address()) == 0;
   if (!use_ap) {
-    ip = WiFi.localIP();
+    ip = mesh::lan::address();
   } else {
     if (!mesh::wifi::accessPointCompatibleWithLongRange()) {
       inhibit_sleep = ota_server != nullptr;
@@ -488,7 +489,7 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
     }
     ip = WiFi.softAPIP();
   }
-  if (mesh::wifi::applyStationTxPower() != ESP_OK) {
+  if ((use_ap || !mesh::lan::wired()) && mesh::wifi::applyStationTxPower() != ESP_OK) {
     MESH_DEBUG_PRINTLN("WiFi OTA: could not set the configured TX limit");
   }
 
@@ -560,6 +561,7 @@ bool ESP32Board::stopOTAUpdate(char reply[]) {
 
 #elif defined(ADMIN_PASSWORD) && !defined(DISABLE_WIFI_OTA)   // Repeater or Room Server only
 #include <WiFi.h>
+#include "esp32/LanAccess.h"
 #include <helpers/esp32/WiFiRadioPolicy.h>
 #include <helpers/esp32/WiFiAccessPointPolicy.h>
 #include <AsyncTCP.h>
@@ -579,7 +581,7 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
     strcpy(reply, "ERR: saved admin password required for WiFi OTA");
     return false;
   }
-  if (!mesh::wireless::control().allowWiFiForOTA()) {
+  if ((force_ap || !mesh::lan::wired()) && !mesh::wireless::control().allowWiFiForOTA()) {
     strcpy(reply, "ERR: wireless change pending; retry start ota");
     return false;
   }
@@ -592,7 +594,7 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
       }
     }
   } attempt{this};
-  mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, true);
+  if (force_ap || !mesh::lan::wired()) mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaServerPower, true);
   inhibit_sleep = true;   // prevent sleep during OTA
 
   // If the device is already on a WiFi network (e.g. an observer joined in STA
@@ -602,10 +604,10 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
   // reachable even when the joined network applies client isolation and the
   // station IP can't be reached.
   IPAddress ip;
-  const bool use_ap = force_ap || WiFi.status() != WL_CONNECTED
-      || static_cast<uint32_t>(WiFi.localIP()) == 0;
+  const bool use_ap = force_ap || !mesh::lan::available()
+      || static_cast<uint32_t>(mesh::lan::address()) == 0;
   if (!use_ap) {
-    ip = WiFi.localIP();
+    ip = mesh::lan::address();
   } else {
     if (!mesh::wifi::accessPointCompatibleWithLongRange()) {
       inhibit_sleep = ota_server != nullptr;
@@ -625,7 +627,7 @@ bool ESP32Board::startOTAUpdate(const char* id, char reply[], bool force_ap) {
     }
     ip = WiFi.softAPIP();
   }
-  if (mesh::wifi::applyStationTxPower() != ESP_OK) {
+  if ((use_ap || !mesh::lan::wired()) && mesh::wifi::applyStationTxPower() != ESP_OK) {
     MESH_DEBUG_PRINTLN("WiFi OTA: could not set the configured TX limit");
   }
 
@@ -780,6 +782,7 @@ bool ESP32Board::rotateOTAAccessPoint(void* context) {
 // ---------------------------------------------------------------------------
 #if defined(WITH_MQTT_BRIDGE)
 #include <WiFi.h>
+#include "esp32/LanAccess.h"
 #include <WiFiClientSecure.h>
 #include <Update.h>
 #include <ArduinoJson.h>
@@ -838,14 +841,14 @@ static bool ota_tlsClockProofValid() {
   return mesh::tls_clock::proofGenerationIsValid(
              fresh, proof_generation, expected_generation)
       && mesh::tls_clock::proofIsValid(
-             fresh, WiFi.status() == WL_CONNECTED, time(nullptr))
+             fresh, mesh::lan::available(), time(nullptr))
       && mesh::tls_clock::proofAgeIsValid(
              fresh, millis(), proven_at, OTA_TLS_PROOF_MAX_AGE_MS);
 }
 
 static bool ota_prepareTlsClock(char reply[]) {
-  if (WiFi.status() != WL_CONNECTED) {
-    strcpy(reply, "ERR: WiFi disconnected before NTP");
+  if (!mesh::lan::available()) {
+    strcpy(reply, "ERR: network disconnected before NTP");
     return false;
   }
 
@@ -875,8 +878,8 @@ static bool ota_prepareTlsClock(char reply[]) {
 
   const uint32_t started = millis();
   while (millis() - started < OTA_NTP_SYNC_WAIT_MS) {
-    if (WiFi.status() != WL_CONNECTED) {
-      strcpy(reply, "ERR: WiFi disconnected during NTP");
+    if (!mesh::lan::available()) {
+      strcpy(reply, "ERR: network disconnected during NTP");
       return false;
     }
     const time_t now = time(nullptr);
@@ -1291,8 +1294,8 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
     strcpy(reply, "ERR: OTA manifest base missing");
     return false;
   }
-  if (WiFi.status() != WL_CONNECTED) {
-    strcpy(reply, "ERR: WiFi not connected");
+  if (!mesh::lan::available()) {
+    strcpy(reply, "ERR: network not connected");
     return false;
   }
 
@@ -1301,7 +1304,7 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
     ~DownloadPower() {
       if (active) mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaDownloadPower, false);
     }
-  } download_power{!dry_run};
+  } download_power{!dry_run && !mesh::lan::wired()};
   if (download_power.active) {
     mesh::wifi::setWiFiOtaPower(mesh::wifi::OtaDownloadPower, true);
     if (mesh::wifi::applyStationTxPower() != ESP_OK) {

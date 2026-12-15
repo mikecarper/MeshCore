@@ -183,6 +183,14 @@ static constexpr bool ethernetBootProbePending(bool ethernet_initialized,
          (!link_known || link_up || elapsed_ms < kEthernetNoLinkBootGraceMs);
 }
 
+// When WebConfig, MQTT or Companion owns STA, observe both leases without
+// delaying a change the network stack has already made (ETH priority > STA).
+static constexpr NetworkMedium observedSelection(NetworkMedium selected, bool ethernet,
+                                                bool station, bool locked) {
+  return locked ? selected : ethernet ? NetworkMedium::Ethernet
+      : station ? NetworkMedium::WiFi : NetworkMedium::None;
+}
+
 static inline NetworkMedium automaticSelection(
     const AutomaticSelectionInput& input) {
   if (input.switching_locked) return input.selected;

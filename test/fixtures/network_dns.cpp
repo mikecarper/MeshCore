@@ -74,6 +74,9 @@ struct LinkEndpoint {
   IPAddress gateway;
   IPAddress gatewayIP() const { return gateway; }
 } WiFi, CH390;
+namespace mesh { namespace lan {
+inline IPAddress gatewayIP() { return CH390.gatewayIP(); }
+} }
 
 @HELPERS@
 @BASE@

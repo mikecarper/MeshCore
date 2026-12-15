@@ -5,6 +5,9 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#if defined(NETWORK_PREFER_ETHERNET)
+#include "../NetworkLink.h"
+#endif
 
 #include <helpers/WiFiOtaSeederPolicy.h>
 #include <helpers/esp32/WiFiCoordinator.h>
@@ -32,6 +35,9 @@ bool listener_active = false;
 bool tcp_folder_attached = false;
 
 bool networkReady() {
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (wiredLanReady()) return true;
+#endif
   if (WiFi.status() == WL_CONNECTED) return true;
   const wifi_mode_t mode = WiFi.getMode();
   if (mode != WIFI_AP && mode != WIFI_AP_STA) return false;

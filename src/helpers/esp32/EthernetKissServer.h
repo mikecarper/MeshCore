@@ -2,6 +2,9 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#if defined(NETWORK_PREFER_ETHERNET)
+#include <helpers/esp32/LanAccess.h>
+#endif
 #include <errno.h>
 #include <lwip/sockets.h>
 #include <helpers/EthernetKiss.h>
@@ -61,9 +64,13 @@ public:
 
   void loop(bool enabled) {
     _enabled = enabled;
+#if defined(NETWORK_PREFER_ETHERNET)
+    const uint32_t address = mesh::lan::listenerAddress();
+#else
     const bool station = (WiFi.getMode() & WIFI_STA)
         && WiFi.status() == WL_CONNECTED;
     const uint32_t address = station ? static_cast<uint32_t>(WiFi.localIP()) : 0;
+#endif
     if (!enabled || !address) {
       if (_address || _listening || _connected) stop();
       return;

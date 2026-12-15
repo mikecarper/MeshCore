@@ -205,6 +205,10 @@ const char* MQTTBridge::repeatStatus() const {
 
 #ifdef ESP_PLATFORM
 static bool mqttStationWiFiMutationAllowed() {
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (wiredLanReady() || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi))
+    return false;
+#endif
   return mesh::wifi::stationMutationAllowed();
 }
 
@@ -383,7 +387,10 @@ bool MQTTBridge::prepareWiFiCredentials() {
 
 // Helper function to check if WiFi credentials are valid
 static bool isWiFiConfigValid(const MQTTPrefs* obs, bool canonical_wifi = false) {
-#ifdef ESP_PLATFORM
+#if defined(NETWORK_PREFER_ETHERNET)
+  // The broker configuration remains usable with a cable and no saved SSID.
+  return obs != nullptr;
+#elif defined(ESP_PLATFORM)
   if (canonical_wifi && obs) {
     mesh::wifi::Credentials credentials;
     return mesh::wifi::resolveCredentials(credentials, obs->wifi_ssid, obs->wifi_password,
@@ -1173,7 +1180,7 @@ void MQTTBridge::releaseRuntimeBuffers() {
 // begin()
 // ---------------------------------------------------------------------------
 void MQTTBridge::begin() {
-#if defined(ESP32)
+#if defined(ESP32) && !defined(NETWORK_PREFER_ETHERNET)
   if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
     _start_requested = false;
     return;
@@ -1259,8 +1266,11 @@ void MQTTBridge::begin() {
   _max_active_slots = getMaxActiveSlots();
   MQTT_DEBUG_PRINTLN("Max active slots: %d", _max_active_slots);
 
-  // Check if WiFi credentials are configured first
-#ifdef ESP_PLATFORM
+  // Keep a fallback credential snapshot, even if Ethernet currently owns IP.
+#if defined(NETWORK_PREFER_ETHERNET)
+  prepareWiFiCredentials();
+  const bool wifi_configured = _obs != nullptr;
+#elif defined(ESP_PLATFORM)
   const bool wifi_configured = prepareWiFiCredentials();
 #else
   const bool wifi_configured = isWiFiConfigValid(_obs);
@@ -1684,6 +1694,14 @@ void MQTTBridge::mqttTask(void* parameter) {
 }
 
 bool MQTTBridge::initializeWiFiInTask() {
+#if defined(NETWORK_PREFER_ETHERNET)
+  const bool wired = wiredLanReady();
+  if (wired || !_wifi_configured || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+    _start_fallback = _manage_wifi && _wifi_configured;
+    if (wired) _ntp_reconnect_latch.noteGotIp();
+    return true;
+  }
+#endif
   // OTA and setup APs own the shared driver. Starting/restarting MQTT must
   // wait for their teardown instead of changing AP+STA to STA and dropping
   // the operator's connection. Consult the SDK even if Arduino reports OFF.
@@ -1718,6 +1736,9 @@ bool MQTTBridge::initializeWiFiInTask() {
   // every log line.
   if (!_wifi_event_registered) {
     WiFi.onEvent([this](WiFiEvent_t event, WiFiEventInfo_t info) {
+#if defined(NETWORK_PREFER_ETHERNET)
+      if (wiredLanReady()) return;
+#endif
       switch(event) {
         case ARDUINO_EVENT_WIFI_STA_GOT_IP:
           if (_manage_wifi) noteObserverWifiLink(true);
@@ -1791,7 +1812,7 @@ bool MQTTBridge::waitUnlessStopping(uint32_t delay_ms) {
 }
 
 void MQTTBridge::serviceBackgroundNtp(uint32_t now) {
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!isNetworkUp()) {
     pollNtpRefresh(now);
     return;
   }
@@ -1926,7 +1947,7 @@ void MQTTBridge::mqttTaskLoop() {
       _ntp_reconnect_latch.noteGotIp();
     }
 
-    const bool wifi_connected = WiFi.status() == WL_CONNECTED;
+    const bool wifi_connected = isNetworkUp();
     if (_ntp_reconnect_latch.consumeIfConnected(wifi_connected)) {
       if (!_ntp_synced.load(std::memory_order_acquire)) {
         _ntp_sync_pending = true;
@@ -2039,7 +2060,7 @@ void MQTTBridge::mqttTaskLoop() {
 #ifdef WITH_SNMP
     // SNMP agent loop - process incoming UDP requests
     if (_snmp_agent) {
-      if (!_snmp_agent->isRunning() && WiFi.isConnected() && _obs->snmp_enabled) {
+      if (!_snmp_agent->isRunning() && isNetworkUp() && _obs->snmp_enabled) {
         _snmp_agent->begin(_obs->snmp_community);
         MQTT_DEBUG_PRINTLN("SNMP agent started on port 161 (community: %s)", _obs->snmp_community);
       }
@@ -2793,7 +2814,7 @@ void MQTTBridge::maintainSlotConnections() {
   if (!_identity) return;
 
   // Check WiFi status first
-  if (WiFi.status() != WL_CONNECTED) return;
+  if (!isNetworkUp()) return;
 
   unsigned long now_millis = millis();
   unsigned long current_time = time(nullptr);
@@ -3524,44 +3545,70 @@ void MQTTBridge::checkConfigurationMismatch() {
 }
 
 bool MQTTBridge::handleWiFiConnection(unsigned long now) {
-#ifdef ESP_PLATFORM
-  // An AP can start after this worker initialized. Defer channel enforcement,
-  // reconnect/disconnect and radio power changes until that owner releases it.
-  if (!mqttStationWiFiMutationAllowed()) return false;
-  if (_manage_wifi && _wifi_credentials_changed) beginWiFiStation();
-#endif
-  wl_status_t current_wifi_status = WiFi.status();
-#ifdef ESP_PLATFORM
-  if (current_wifi_status == WL_CONNECTED
-      && !mesh::wifi::enforceStationChannel()) {
-    current_wifi_status = WL_DISCONNECTED;
-    MQTT_DEBUG_PRINTLN(
-        "Rejected WiFi association outside the primary ESP-NOW channel");
+#if defined(NETWORK_PREFER_ETHERNET)
+  const bool wired = wiredLanReady();
+  const bool allow_station = !wired && _wifi_configured &&
+      !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi);
+  // A medium change can leave both links up. Retire old sockets through
+  // the existing down-edge path before negotiating on the new IP.
+  const bool switched = wired != _last_wired;
+  _last_wired = wired;
+  if (switched) {
+    _wifi_stall_disconnect_pending = false;
+    _last_wifi_check = now - 10001UL;
+    _wifi_reconnect_backoff_attempt = 0;
   }
-  if (_wifi_stall_disconnect_pending) {
-    if (current_wifi_status == WL_CONNECTED) {
-      if (now - _last_wifi_reconnect_attempt < 5000) return false;
-      _wifi_stall_disconnect_pending = false;
-    } else if (_last_wifi_status != WL_CONNECTED) {
-      // Process the down edge and retire broker sockets before reassociating.
-      _wifi_stall_disconnect_pending = false;
-      beginWiFiStation();
-      return false;
+  if (!allow_station) _start_fallback = _manage_wifi && _wifi_configured;
+  else if (WiFi.isConnected()) _start_fallback = false;
+  else if (_start_fallback && mqttStationWiFiMutationAllowed()) {
+    _start_fallback = !initializeWiFiInTask();
+  }
+  wl_status_t current_wifi_status = wired ? WL_CONNECTED :
+      allow_station ? WiFi.status() : WL_DISCONNECTED;
+  if (switched && _last_wifi_status == WL_CONNECTED) current_wifi_status = WL_DISCONNECTED;
+  if (allow_station && !switched) {
+#else
+  wl_status_t current_wifi_status = WiFi.status();
+#endif
+#ifdef ESP_PLATFORM
+    // An AP can start after this worker initialized. Defer channel enforcement,
+    // reconnect/disconnect and radio power changes until that owner releases it.
+    if (!mqttStationWiFiMutationAllowed()) return false;
+    if (_manage_wifi && _wifi_credentials_changed) beginWiFiStation();
+    if (current_wifi_status == WL_CONNECTED
+        && !mesh::wifi::enforceStationChannel()) {
+      current_wifi_status = WL_DISCONNECTED;
+      MQTT_DEBUG_PRINTLN(
+          "Rejected WiFi association outside the primary ESP-NOW channel");
     }
-  } else if (_manage_wifi && _wifi_configured && !_cached_has_connected_slots &&
-             current_wifi_status == WL_CONNECTED && _last_wifi_status == WL_CONNECTED) {
-    // A broker lookup failure can start the probe even between daily NTP refreshes.
-    probeObserverDns(now, false);
-    if (now - _last_wifi_reconnect_attempt >= 10000 && observerWifiRecoveryDue(now)) {
-      _last_wifi_reconnect_attempt = now;
-      if (activeNetworkLink().disconnectWifiForRecovery()) {
-        noteObserverWifiRecovery(now);
-        _wifi_stall_disconnect_pending = true;
-        MQTT_DEBUG_PRINTLN("Recovering WiFi after persistent DNS failures");
+    if (_wifi_stall_disconnect_pending) {
+      if (current_wifi_status == WL_CONNECTED) {
+        if (now - _last_wifi_reconnect_attempt < 5000) return false;
+        _wifi_stall_disconnect_pending = false;
+      } else if (_last_wifi_status != WL_CONNECTED) {
+        // Process the down edge and retire broker sockets before reassociating.
+        _wifi_stall_disconnect_pending = false;
+        beginWiFiStation();
         return false;
       }
+    } else if (_manage_wifi && _wifi_configured && !_cached_has_connected_slots &&
+               current_wifi_status == WL_CONNECTED && _last_wifi_status == WL_CONNECTED) {
+      // A broker lookup failure can start the probe even between daily NTP refreshes.
+      probeObserverDns(now, false);
+      if (now - _last_wifi_reconnect_attempt >= 10000 && observerWifiRecoveryDue(now)) {
+        _last_wifi_reconnect_attempt = now;
+        if (activeNetworkLink().disconnectWifiForRecovery()) {
+          noteObserverWifiRecovery(now);
+          _wifi_stall_disconnect_pending = true;
+          MQTT_DEBUG_PRINTLN("Recovering WiFi after persistent DNS failures");
+          return false;
+        }
+      }
     }
+#endif
+#if defined(NETWORK_PREFER_ETHERNET)
   }
+  if (current_wifi_status != _last_wifi_status) _last_wifi_check = now - 10001UL;
 #endif
   bool transitioned_to_connected = false;
 
@@ -3600,6 +3647,9 @@ bool MQTTBridge::handleWiFiConnection(unsigned long now) {
       #ifdef ESP_PLATFORM
       const wifi_ps_type_t ps_mode = mqttWiFiPowerSaveMode(
           _manage_wifi && _node_info.canonical_wifi ? _wifi_power_save : _obs->wifi_power_save);
+#if defined(NETWORK_PREFER_ETHERNET)
+      if (allow_station)
+#endif
       mesh::wifi::applyStationPowerSave(ps_mode);
       #endif
     }
@@ -3650,7 +3700,11 @@ bool MQTTBridge::handleWiFiConnection(unsigned long now) {
       // exercised by host tests. Behavior is unchanged: both the link-down
       // duration and the since-last-attempt interval must clear the current rung
       // (elapsedMs is the wrap-safe form of the old ULONG_MAX branch).
-      if (_manage_wifi && MQTTConnectionPolicy::wifiReconnectDue(
+      if (_manage_wifi &&
+#if defined(NETWORK_PREFER_ETHERNET)
+          allow_station && !switched && mqttStationWiFiMutationAllowed() &&
+#endif
+          MQTTConnectionPolicy::wifiReconnectDue(
               (uint32_t)now, snapshot.started_ms,
               (uint32_t)_last_wifi_reconnect_attempt,
               _wifi_reconnect_backoff_attempt)) {
@@ -3672,7 +3726,9 @@ bool MQTTBridge::handleWiFiConnection(unsigned long now) {
 
 bool MQTTBridge::isReady() const {
   return _initialized && !_stop_requested.load(std::memory_order_acquire)
-#ifdef ESP_PLATFORM
+#if defined(NETWORK_PREFER_ETHERNET)
+      && _obs != nullptr;
+#elif defined(ESP_PLATFORM)
       && _wifi_configured;
 #else
       && isWiFiConfigValid(_obs);
@@ -3753,7 +3809,7 @@ void MQTTBridge::loop() {
       && !_ntp_synced.load(std::memory_order_acquire)) {
     syncTimeWithNTP();
   }
-  if (_ntp_sync_pending && WiFi.status() == WL_CONNECTED) {
+  if (_ntp_sync_pending && isNetworkUp()) {
     _ntp_sync_pending = false;
     syncTimeWithNTP();
   }
@@ -3800,7 +3856,7 @@ void MQTTBridge::loop() {
   // Periodic NTP refresh (once per day) - lightweight, non-blocking.
   const uint32_t ntp_now = millis();
   pollNtpRefresh(ntp_now);
-  if (WiFi.status() == WL_CONNECTED
+  if (isNetworkUp()
       && !_ntp_refresh_pending
       && mqttNtpRefreshDue(ntp_now, _last_ntp_sync,
                            _ntp_refresh_retry_at)) {
@@ -4736,7 +4792,7 @@ void MQTTBridge::pollNtpRefresh(uint32_t now) {
   if (!_ntp_refresh_pending) return;
 
   const uint32_t elapsed = now - _ntp_refresh_started_at;
-  if (WiFi.status() != WL_CONNECTED) {
+  if (!isNetworkUp()) {
     cancelNtpRefresh();
     _ntp_refresh_retry_at = mqttNtpFailureRetryAt(now);
     MQTT_DEBUG_PRINTLN("NTP refresh aborted; WiFi disconnected");
@@ -4802,7 +4858,7 @@ void MQTTBridge::pollNtpRefresh(uint32_t now) {
 }
 
 bool MQTTBridge::syncTimeWithNTP(bool force, bool primary_only) {
-  if (!WiFi.isConnected()) {
+  if (!isNetworkUp()) {
     MQTT_DEBUG_PRINTLN("Cannot sync time - WiFi not connected");
     return false;
   }
@@ -5121,7 +5177,7 @@ void MQTTBridge::runNtpEstimateProbe() {
 
 bool MQTTBridge::requestNtpTimeEstimate() {
   if (!isRunning() || _stop_requested.load(std::memory_order_acquire)
-      || WiFi.status() != WL_CONNECTED || _ntp_estimate_requested) return false;
+      || !isNetworkUp() || _ntp_estimate_requested) return false;
   _ntp_estimate_done = false;
   _ntp_estimate_ok = false;
   _ntp_estimate_epoch = 0;
@@ -5523,7 +5579,12 @@ uint32_t MQTTBridge::ntpEvidenceAgeMs() const {
   return static_cast<uint32_t>(millis()) - static_cast<uint32_t>(_last_ntp_sync);
 }
 
-bool MQTTBridge::isNetworkUp() const { return WiFi.isConnected(); }
+bool MQTTBridge::isNetworkUp() const {
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (wiredLanReady()) return true;
+#endif
+  return WiFi.isConnected();
+}
 
 uint8_t MQTTBridge::candidateSlotCount() const {
   uint8_t count = 0;

@@ -20,13 +20,7 @@
 #include <lwip/dns.h>
 
 #if defined(NETWORK_PREFER_ETHERNET)
-#include "ethernet/ch390/CH390Config.h"
-
-// Arduino-ESP32's built-in ETH implementation calls this before bringing up
-// Ethernet. It creates the shared Arduino network event group/task used by
-// WiFiGenericClass::hostByName(), even when no Wi-Fi interface is started.
-// ESP32-CH390 initializes esp_netif directly and omits this Arduino layer.
-extern void tcpipInit();
+#include "Esp32SpiEthernet.h"
 #endif
 
 // Same "MQTT: " prefix as MQTT_DEBUG_PRINTLN so existing log greps keep matching.
@@ -527,10 +521,6 @@ class EthernetNetworkLink final : public NetworkLinkBase {
 
   bool begin(const char*, const char*) override {
     if (_started.load(std::memory_order_acquire)) return true;
-    // DNS and WiFiClientSecure are transport-neutral sockets in this Arduino
-    // core, but their hostname path still uses WiFiGeneric's event group.
-    // Initialize that shared runtime without enabling or associating Wi-Fi.
-    tcpipInit();
     if (!_event_registered) {
       WiFi.onEvent([this](WiFiEvent_t event, WiFiEventInfo_t) {
         switch (event) {
@@ -570,19 +560,17 @@ class EthernetNetworkLink final : public NetworkLinkBase {
     }
     _event_state.store(static_cast<uint8_t>(EventState::None),
                        std::memory_order_relaxed);
-    const bool started = beginConfiguredCH390(_hostname);
+    const bool started = mesh::lan::begin(_hostname);
     _started.store(started, std::memory_order_release);
     if (started && isConnected()) noteConnected(millis());
     return started;
   }
 
   bool restart() {
-    CH390.end();
-    _started.store(false, std::memory_order_release);
-    // Preserve status/outage history across attempts. maintain() observes the
-    // resulting edge in this same task iteration, so a retry cannot reset a
-    // prolonged-down alert timer or hide a previously connected transition.
-    return begin(nullptr, nullptr);
+    if (!_started.load(std::memory_order_acquire)) return begin(nullptr, nullptr);
+    const bool ok = mesh::lan::restart();
+    _started.store(ok, std::memory_order_release);
+    return ok;
   }
 
   NetworkTransition maintain(uint32_t now_ms, uint8_t) override {
@@ -625,9 +613,9 @@ class EthernetNetworkLink final : public NetworkLinkBase {
   }
 
   bool isConnected() const override {
-    return _started.load(std::memory_order_acquire) && CH390.isConnected();
+    return _started.load(std::memory_order_acquire) && mesh::lan::connected();
   }
-  IPAddress localIP() const override { return CH390.localIP(); }
+  IPAddress localIP() const override { return mesh::lan::localIP(); }
   int rssi() const override { return INT_MIN; }
   bool resolveHost(const char* hostname, IPAddress& address) const override {
     // Arduino's hostByName is a thin wrapper over the process-wide lwIP resolver;
@@ -639,9 +627,9 @@ class EthernetNetworkLink final : public NetworkLinkBase {
              statusName(), localIP().toString().c_str());
   }
   void formatDns(char* reply, size_t reply_size) const override {
-    formatDnsFor(reply, reply_size, CH390.gatewayIP());
+    formatDnsFor(reply, reply_size, mesh::lan::gatewayIP());
   }
-  IPAddress gatewayIP() const { return CH390.gatewayIP(); }
+  IPAddress gatewayIP() const { return mesh::lan::gatewayIP(); }
 
   EventState eventState() const {
     return static_cast<EventState>(
@@ -652,16 +640,7 @@ class EthernetNetworkLink final : public NetworkLinkBase {
     known = false;
     if (!_started.load(std::memory_order_acquire)) return false;
 
-    // IEEE 802.3 BMSR link status is latch-low. Read it twice so the second
-    // value is the current carrier state rather than a remembered link flap.
-    (void)CH390.readPHY(0x01);
-    const uint32_t bmsr = CH390.readPHY(0x01) & 0xffffu;
-    if (bmsr != 0 && bmsr != 0xffffu) {
-      known = true;
-      return (bmsr & (1u << 2)) != 0;
-    }
-
-    // A failed/unsupported direct PHY read can still use the driver's events.
+    // Both SPI controllers report carrier through the IDF Ethernet events.
     const EventState state = eventState();
     known = state == EventState::LinkDown || state == EventState::LinkUp ||
             state == EventState::GotIp || state == EventState::Stopped;
@@ -687,6 +666,7 @@ class EthernetNetworkLink final : public NetworkLinkBase {
 class AutomaticNetworkLink final : public NetworkLink {
   EthernetNetworkLink _ethernet;
   WiFiNetworkLink _wifi;
+  bool _watching_station = false;
   std::atomic<NetworkMedium> _selected{NetworkMedium::None};
   std::atomic<bool> _ethernet_started{false};
   std::atomic<bool> _wifi_started{false};
@@ -765,10 +745,9 @@ class AutomaticNetworkLink final : public NetworkLink {
   }
 
   void select(NetworkMedium medium) {
-    if (medium == NetworkMedium::Ethernet) {
-      // ESP-IDF gives Wi-Fi a higher default-route priority than Ethernet.
-      // Keep only the selected STA associated so sockets cannot silently stay
-      // on Wi-Fi after the manager has declared Ethernet active.
+    if (medium == NetworkMedium::Ethernet && _wifi_started.load()) {
+      // Only release a station we started. WebConfig, MQTT and UDP have
+      // independent leases and the wired netif already outranks STA.
       WiFi.setAutoReconnect(false);
       mesh::wifi::noteStationDiagnosticPhase(mesh::wifi::ConnectionPhase::Stopped);
       WiFi.disconnect(false, false);
@@ -850,6 +829,15 @@ class AutomaticNetworkLink final : public NetworkLink {
 
   bool begin(const char* wifi_ssid, const char* wifi_password) override {
     rememberWifi(wifi_ssid, wifi_password);
+    if (!wifiConfigured() && !_watching_station) {
+      // STA and Ethernet DHCP both write the same lwIP resolver table.
+      // Keep the standby lease ready without taking DNS away from Ethernet.
+      WiFi.onEvent([this](WiFiEvent_t, WiFiEventInfo_t) {
+        _wifi.snapshotDns();
+        if (_ethernet.isConnected()) _ethernet.restoreDns();
+      }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+      _watching_station = true;
+    }
     if (!_ethernet_started.load(std::memory_order_acquire)) {
       const uint32_t now_ms = millis();
       const uint8_t attempt =
@@ -883,6 +871,15 @@ class AutomaticNetworkLink final : public NetworkLink {
   bool bootstrap(const char* wifi_ssid, const char* wifi_password,
                  uint32_t wait_ms) override {
     rememberWifi(wifi_ssid, wifi_password);
+    if (!wifiConfigured() && !_watching_station) {
+      // STA and Ethernet DHCP both write the same lwIP resolver table.
+      // Keep the standby lease ready without taking DNS away from Ethernet.
+      WiFi.onEvent([this](WiFiEvent_t, WiFiEventInfo_t) {
+        _wifi.snapshotDns();
+        if (_ethernet.isConnected()) _ethernet.restoreDns();
+      }, ARDUINO_EVENT_WIFI_STA_GOT_IP);
+      _watching_station = true;
+    }
     if (!_ethernet_started.load(std::memory_order_acquire)) {
       startOrRetryEthernet(millis(), false);
     }
@@ -1018,12 +1015,15 @@ class AutomaticNetworkLink final : public NetworkLink {
         ? 0 : (uint32_t)(now_ms - ethernet_stable_since);
     const bool selection_locked =
         _switch_locks.load(std::memory_order_acquire) != 0;
-    const NetworkPolicy::AutomaticSelectionInput input = {
-        selected, _ethernet.isConnected(),
-        _wifi_started.load(std::memory_order_acquire) && _wifi.isConnected(),
-        wifiConfigured(), selection_locked,
-        ethernet_stable_ms, selected_down_ms};
-    const NetworkMedium next = NetworkPolicy::automaticSelection(input);
+    // With no credentials supplied to bootstrap(), the existing station
+    // owners control STA. Mirror the actual IDF route, including late DHCP,
+    // without starting a second association or disconnecting those owners.
+    const bool station_up = _wifi.isConnected();
+    const bool ethernet_up = _ethernet.isConnected();
+    const NetworkMedium next = wifiConfigured()
+        ? NetworkPolicy::automaticSelection({selected, ethernet_up, station_up, true,
+              selection_locked, ethernet_stable_ms, selected_down_ms})
+        : NetworkPolicy::observedSelection(selected, ethernet_up, station_up, selection_locked);
 
     if (next != selected) {
       if (selectIfUnlocked(next)) {
@@ -1082,7 +1082,7 @@ class AutomaticNetworkLink final : public NetworkLink {
     const NetworkMedium selected = _selected.load(std::memory_order_acquire);
     const bool ethernet_started =
         _ethernet_started.load(std::memory_order_acquire);
-    const bool wifi_started = _wifi_started.load(std::memory_order_acquire);
+    const bool wifi_started = _wifi_started.load(std::memory_order_acquire) || _wifi.isConnected();
     const bool ethernet_connected = _ethernet.isConnected();
     bool ethernet_link_known = false;
     bool ethernet_link_up = _ethernet.sampleLink(ethernet_link_known);
@@ -1120,7 +1120,7 @@ class AutomaticNetworkLink final : public NetworkLink {
              ethernet_link_known ? (ethernet_link_up ? "up" : "down")
                                  : "unknown",
              _ethernet.localIP().toString().c_str(),
-             wifiConfigured() ? "yes" : "no", wifi_started ? "yes" : "no",
+             (wifiConfigured() || wifi_started) ? "yes" : "no", wifi_started ? "yes" : "no",
              (wifi_started && _wifi.isConnected()) ? "up" : "down");
   }
   void formatDns(char* reply, size_t reply_size) const override {
@@ -1170,6 +1170,42 @@ class AutomaticNetworkLink final : public NetworkLink {
 #endif
 
 }  // namespace
+
+#if defined(NETWORK_PREFER_ETHERNET)
+bool formatLanCommand(const char* command, char* reply, size_t capacity) {
+  auto& link = activeNetworkLink();
+  if (strncmp(command, "get ", 4) == 0) command += 4;
+  if (!strcmp(command, "eth.status") || !strcmp(command, "link.diag")) {
+    link.formatDiagnostics(reply, capacity);
+  } else if (!strcmp(command, "link.dns")) {
+    link.formatDns(reply, capacity);
+  } else if (!strcmp(command, "link.status")) {
+    if (!link.isConnected()) {
+      snprintf(reply, capacity, "> LAN disconnected");
+    } else {
+      snprintf(reply, capacity, "> %s connected, IP: %s", link.mediumName(),
+               link.localIP().toString().c_str());
+    }
+  } else {
+    return false;
+  }
+  return true;
+}
+
+void beginInfrastructureLan() {
+  // Do not block mesh startup on DHCP. The link is maintained even if the
+  // MQTT worker is stopped, no SSID is saved or the 2.4 GHz radio is off.
+  activeNetworkLink().begin(nullptr, nullptr);
+}
+
+void serviceInfrastructureLan() {
+  static uint32_t previous = 0;
+  const uint32_t now = millis();
+  if (now - previous < 250) return;
+  previous = now;
+  activeNetworkLink().maintain(now, 0);
+}
+#endif
 
 NetworkLink& activeNetworkLink() {
 #if defined(NETWORK_PREFER_ETHERNET)

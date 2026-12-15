@@ -2,6 +2,9 @@
 
 // Included by the infrastructure main files after the mesh and transport objects.
 #include <helpers/WirelessControl.h>
+#if defined(NETWORK_PREFER_ETHERNET)
+#include <helpers/NetworkLink.h>
+#endif
 #if defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || (defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW)
 #define MESH_INFRASTRUCTURE_WIRELESS_POLICY 1
 #include <helpers/WirelessPolicyBackend.h>
@@ -76,6 +79,10 @@ public:
 #ifdef ESP32
     if (board.isOTAUpdateRunning()) mask |= mesh::wireless::WiFi;
 #endif
+#if defined(NETWORK_PREFER_ETHERNET)
+    // LAN listeners can stay alive on a cable with the radio powered down.
+    if (WiFi.getMode() & WIFI_AP || WiFi.isConnected()) mask |= mesh::wireless::WiFi;
+#else
 #ifdef WITH_WEBCONFIG
     if (the_mesh.isWebConfigActive()) mask |= mesh::wireless::WiFi;
 #endif
@@ -85,6 +92,7 @@ public:
 #endif
 #ifdef WITH_UDP_BRIDGE
     if (the_mesh.isUDPBridgeNetworkEnabled()) mask |= mesh::wireless::WiFi;
+#endif
 #endif
 #ifdef WITH_ESPNOW_BRIDGE
     if (the_mesh.isEspNowBridgeRunning()) mask |= mesh::wireless::EspNow;
@@ -100,7 +108,13 @@ public:
     if (ethernet_client.connected()) mask |= mesh::wireless::Independent;
 #endif
 #ifdef WITH_WEBCONFIG
-    if (the_mesh.hasWirelessNetworkClient()) mask |= mesh::wireless::WiFi;
+    if (the_mesh.hasWirelessNetworkClient()) {
+#if defined(NETWORK_PREFER_ETHERNET)
+      mask |= wiredLanReady() ? mesh::wireless::Independent : mesh::wireless::WiFi;
+#else
+      mask |= mesh::wireless::WiFi;
+#endif
+    }
 #endif
 #if defined(NRF52_PLATFORM) || defined(RP2040_PLATFORM) \
     || (defined(ESP32) && defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT \
@@ -118,6 +132,17 @@ public:
           char reply[160];
           if (!board.stopOTAUpdate(reply)) return Result::Failed;
         }
+#if defined(NETWORK_PREFER_ETHERNET)
+        // Only an AP belongs to the radio. A LAN portal (including pending
+        // DHCP), MQTT and UDP retain their saved intent across set wifi off.
+#ifdef WITH_WEBCONFIG
+        if (the_mesh.isWebConfigActive() && (WiFi.getMode() & WIFI_AP)) {
+          char reply[160];
+          the_mesh.stopWebConfig(reply);
+          return Result::Pending;
+        }
+#endif
+#else
         if (!wifi_saved_) {
 #ifdef WITH_WEBCONFIG
           resume_web_ = the_mesh.isWebConfigActive();
@@ -143,6 +168,7 @@ public:
           the_mesh.stopWebConfig(reply);
           return Result::Pending;
         }
+#endif
 #endif
         WiFi.setAutoReconnect(false);
         if (enabled() & mesh::wireless::EspNow) {
@@ -175,6 +201,9 @@ public:
 #endif
 #ifdef WITH_MQTT_BRIDGE
       if (the_mesh.getNodePrefs()->bridge_enabled
+#if defined(NETWORK_PREFER_ETHERNET)
+          && !the_mesh.isMqttBridgeRunning() && !the_mesh.isMqttBridgeStartPending()
+#endif
           && (resume_mqtt_ || (!wifi_saved_ && mqtt_configured))) {
         if (!the_mesh.setMqttBridgeState(true)) return Result::Failed;
       }

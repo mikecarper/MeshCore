@@ -67,12 +67,61 @@ class WebConfigStationOwnershipTest(unittest.TestCase):
         batch_end = source.index("      _cb->execCommand(e.cmd, e.reply);", batch_start)
         batch = source[batch_start:batch_end]
         capability = re.search(r'  doc\["wifi_psk64"\] = .*?;', source).group(0)
+        lan = (ROOT / "src/helpers/esp32/LanAccess.h").read_text()
         return (fixture.replace("@CONSTRUCTOR@", constructor).replace("@START@", start)
+                .replace("@LAN_ACCESS@", lan[lan.index("namespace mesh {"):])
                 .replace("@POWER_POLICY@", power_policy())
                 .replace("@SETTER@", setter).replace("@RECOVERY@", recovery)
                 .replace("@PREPARE@", prepare)
                 .replace("@ATTEMPT@", attempt).replace("@CREDENTIAL_BATCH@", batch)
                 .replace("@PSK_CAPABILITY@", capability))
+
+    def test_wired_lan_dhcp_without_ssid_and_station_fallback(self):
+        fixture = self.station_fixture().split("int main() {", 1)[0] + r"""
+#include <helpers/NetworkPolicy.h>
+int main() {
+  using M = NetworkMedium;
+  using NetworkPolicy::observedSelection;
+  static_assert(observedSelection(M::None, false, false, false) == M::None);
+  static_assert(observedSelection(M::WiFi, true, true, false) == M::Ethernet);
+  static_assert(observedSelection(M::Ethernet, false, true, false) == M::WiFi);
+  static_assert(observedSelection(M::WiFi, true, true, true) == M::WiFi);
+  const uint8_t key[32] = {};
+  char reply[160] = {};
+  WebConfigServer portal(nullptr, nullptr, true, key, "t", "t", "repeater", "M7", true);
+  portal.updateWiFiOwnership(true);
+  portal._wifi_ssid[0] = 0;
+  mesh::wireless::control().off = true;
+  assert(portal.startAutoMode(reply));
+  portal.tick(60000);
+  assert(portal._mode == WebConfigServer::MODE_CONNECTING && !portal.setup_starts);
+  cable_ready = true;
+  portal.tick(60001);
+  portal.tick(60002);
+  assert(portal._mode == WebConfigServer::MODE_LAN && portal.server_starts == 1);
+  assert(mesh::lan::listenerAddress() == 0x0300A8C0);
+  cable_ready = false;
+  portal.tick(70000);
+  assert(!mesh::lan::listenerAddress());
+  assert(WiFi.begins == 0 && !mesh::lan::available());
+  cable_ready = true;
+  portal.tick(71000);
+  assert(portal.server_starts == 1 && !portal.setup_starts && !WiFi.begins);
+  mesh::wireless::control().off = false;
+  strcpy(portal._wifi_ssid, "saved");
+  cable_ready = false;
+  portal.tick(71001);
+  assert(WiFi.begins == 1 && WiFi.ssid == "saved");
+  WiFi.state = WL_CONNECTED;
+  portal.tick(71002);
+  assert(mesh::lan::available() && !mesh::lan::wired());
+  assert(mesh::lan::listenerAddress() == 0x0200A8C0);
+  cable_ready = true;
+  portal.tick(71003);
+  assert(mesh::lan::wired() && portal.server_starts == 1 && !portal.setup_starts);
+}
+"""
+        self.compile_and_run(fixture, "-DNETWORK_PREFER_ETHERNET=1", "-DWITH_MQTT_BRIDGE=1")
 
     def test_failed_boot_join_retries_saved_credentials_with_no_mqtt_owner(self):
         self.compile_and_run(self.station_fixture(), "-DWITH_MQTT_BRIDGE=1")
@@ -246,6 +295,17 @@ int main() {
   assert(room.snapshots == 0);
 }
 '''
+
+    def test_wired_dhcp_creates_the_authenticated_lan_server_with_wifi_off(self):
+        fixture = self.delayed_login_fixture().replace(
+            "  assert(portal.startAutoMode(reply));",
+            "  portal._wifi_ssid[0] = 0; mesh::wireless::control().off = true;\n"
+            "  assert(portal.startAutoMode(reply));", 1).replace(
+            "  WiFi.state = WL_CONNECTED;", "  cable_ready = true;").replace(
+            "  WiFi.state = WL_DISCONNECTED;", "  cable_ready = false;")
+        include = login_tests.WebConfigLoginThrottleTest.json_include(self)
+        login_tests.WebConfigLoginThrottleTest.compile_run(
+            self, "#define NETWORK_PREFER_ETHERNET 1\n" + fixture, (include,))
 
     def test_delayed_station_login_initializes_credentials_before_http_and_keeps_committed_value(self):
         json_include = login_tests.WebConfigLoginThrottleTest.json_include(self)

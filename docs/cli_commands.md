@@ -384,6 +384,11 @@ advertising power when available. The firmware automatically restarts active
 Bluetooth after replying if the power changed. A connected client may briefly
 disconnect. If Bluetooth is off, its next start uses the saved setting.
 
+On **ThinkNode M7** and **T-ETH Elite SX1262** Full builds, plug in Ethernet
+and use `get eth.status` or `get link.status` to check DHCP. Use `set webui on`
+and open the address from `get webui`. The same admin login and pages work
+with WiFi disabled. See [Ethernet setup and failover](WiFi.md#open-the-same-webconfig-pages-over-ethernet).
+
 Use `set wifi on` to enable WiFi on a fresh install. `set webui on` saves
 the portal's startup preference and starts it when WiFi is enabled.
 `set webui off` closes the portal and disables its boot start.

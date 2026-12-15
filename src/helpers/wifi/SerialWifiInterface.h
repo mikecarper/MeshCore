@@ -48,6 +48,9 @@ private:
   bool listener_was_healthy = false;
   bool listener_attempted = false;
   uint16_t listener_port = 0;
+#if defined(NETWORK_PREFER_ETHERNET)
+  uint32_t listener_address = 0;
+#endif
   uint8_t consecutive_start_failures = 0;
   uint32_t listener_last_attempt = 0;
   uint32_t listener_retry_ms = 0;

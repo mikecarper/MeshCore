@@ -193,6 +193,10 @@ struct WiFiFake {
   int encryptionType(int) const { return WIFI_AUTH_OPEN; }
   int channel(int) const { return 6; }
 } WiFi;
+namespace mesh { namespace lan {
+inline bool wired() { return false; }
+inline bool available() { return wired() || WiFi.status() == WL_CONNECTED; }
+} }
 using esp_netif_t = WiFiFake;
 enum esp_netif_dhcp_status_t { ESP_NETIF_DHCP_STOPPED, ESP_NETIF_DHCP_STARTED };
 esp_netif_t* esp_netif_get_handle_from_ifkey(const char* key) {

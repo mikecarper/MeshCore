@@ -5,12 +5,14 @@
 #include <WiFi.h>
 #include <WiFiServer.h>
 #include <WiFiClient.h>
-#include <ESP32_CH390.h>
+#include <helpers/NetworkLink.h>
 
 class CH390EthernetInterface : public SerialEthernetInterface {
   
   bool _isConnected;
   WiFiServer server;
+  IPAddress _bound;
+  uint32_t _retry_at = 0;
   WiFiClient client;
 
   protected:

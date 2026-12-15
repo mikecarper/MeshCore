@@ -1,45 +1,8 @@
 #include "CH390EthernetInterface.h"
-#include "CH390Config.h"
-
-void onWiFiEvent(WiFiEvent_t event) {
-  switch(event){
-    case ARDUINO_EVENT_ETH_START:
-      ETHERNET_DEBUG_PRINTLN("Ethernet Started");
-      break;
-    case ARDUINO_EVENT_ETH_CONNECTED:
-      ETHERNET_DEBUG_PRINTLN("Ethernet Connected");
-      break;
-    case ARDUINO_EVENT_ETH_DISCONNECTED:
-      ETHERNET_DEBUG_PRINTLN("Ethernet Disconnected");
-      break;
-    case ARDUINO_EVENT_ETH_GOT_IP:
-      ETHERNET_DEBUG_PRINTLN("Ethernet Got IP");
-      ETHERNET_DEBUG_PRINT_IP("IP Address", CH390.localIP());
-      ETHERNET_DEBUG_PRINT_IP("Subnet Mask", CH390.subnetMask());
-      ETHERNET_DEBUG_PRINT_IP("Gateway", CH390.gatewayIP());
-      ETHERNET_DEBUG_PRINT_IP("DNS", CH390.dnsIP());
-      ETHERNET_DEBUG_PRINTLN("MAC Address: %s", CH390.macAddress().c_str());
-      break;
-    default:
-      break;
-  }
-}
 
 bool CH390EthernetInterface::begin() {
-
-  // listen to ethernet events
-  WiFi.onEvent(onWiFiEvent);
-
-  // Init CH390 using the same board configuration as the observer uplink.
-  if (!beginConfiguredCH390()) {
-    ETHERNET_DEBUG_PRINTLN("Failed to initialize CH390 hardware.");
-    return false;
-  }
-
-  // Start Server
-  server.begin(ETHERNET_TCP_PORT);
-  ETHERNET_DEBUG_PRINTLN("listening on TCP port: %d", ETHERNET_TCP_PORT);
-
+  // The shared driver retries failed initialization and late DHCP in loop().
+  beginInfrastructureLan();
   return true;
 }
 
@@ -66,6 +29,28 @@ void CH390EthernetInterface::disconnectClient() {
 
 void CH390EthernetInterface::loop() {
   if (!isEnabled()) return;
+  // Never expose the wired serial transport on the setup AP or Wi-Fi.
+  const IPAddress ip = wiredLanReady() ? activeNetworkLink().localIP() : IPAddress();
+  if (ip != _bound) {
+    if (_isConnected) {
+      disconnectClient();
+      onClientDisconnected();
+    }
+    server.end();
+    _bound = ip;
+    _retry_at = 0;
+  }
+  if (!static_cast<uint32_t>(ip)) return;
+  if (!server) {
+    if (_retry_at && static_cast<int32_t>(millis() - _retry_at) < 0) return;
+    server = WiFiServer(ip, ETHERNET_TCP_PORT);
+    server.begin();
+    _retry_at = millis() + 5000;
+    if (!server) {
+      server.end();
+      return;
+    }
+  }
   if (_isConnected && !client.connected()) {
     _isConnected = false;
     onClientDisconnected();

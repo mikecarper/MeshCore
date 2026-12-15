@@ -4061,6 +4061,8 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
       ;;
+    thinknode_m7_repeater|thinknode_m7_repeater_observer_mqtt|\
+    lilygo_teth_elite_sx1262_repeater|lilygo_teth_elite_sx1262_repeater_observer_mqtt|\
     lilygo_tbeam_1w_repeater|lilygo_tbeam_1w_repeater_bridge_espnow|lilygo_tbeam_1w_repeater_observer_mqtt|\
     t_beam_s3_supreme_sx1262_repeater|t_beam_s3_supreme_sx1262_repeater_bridge_espnow|\
     t_beam_s3_supreme_sx1262_repeater_observer_mqtt|wio_tracker_l2_repeater|\
@@ -4135,6 +4137,8 @@ apply_esp32_full_size_profile() {
     heltec_tracker_v1_1_room_server_observer_mqtt|heltec_tracker_v2_room_server|\
     heltec_tracker_v2_room_server_observer_mqtt|\
     heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt|\
+    lilygo_teth_elite_sx1262_room_server|lilygo_teth_elite_sx1262_room_server_observer_mqtt|\
+    thinknode_m7_room_server|thinknode_m7_room_server_observer_mqtt|\
     heltec_v4_room_server|heltec_v4_room_server_observer_mqtt)
       # Preserve the complete Room post table and source geometry; compute
       # Merkle proofs from bounded groups instead of caching every leaf.

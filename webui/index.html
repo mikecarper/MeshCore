@@ -881,6 +881,7 @@ function boot(){
     st.wifiPsk64=!!s.wifi_psk64;
     st.passwordSupported=!!s.password_supported;st.needsPassword=!!s.needs_password;
     st.radioOptional=!!s.radio_optional;
+    st.hasEthernet=s.ethernet!==undefined;st.ethernet=!!s.ethernet;
     st.needsSetup=!!s.needs_setup;st.caps=s.capabilities||0;
     st.nslots=st.hasMqtt?Math.min(s.active_slots||s.runtime_slots||0,s.runtime_slots||s.active_slots||0):0;
     if(s.max_cmds>0)CLI_MAX=s.max_cmds;
@@ -1692,7 +1693,7 @@ function pollStats(){
       tile("Direct RX/TX",s.recv_direct+" / "+s.sent_direct)+
       tile("TX queue",s.tx_queue)+
       (st.hasMqtt?tile("MQTT queue",s.mqtt_queue):"")+
-      tile("WiFi RSSI",s.wifi_rssi,"dBm")+
+      (st.ethernet?tile("Network","Ethernet"):tile("WiFi RSSI",s.wifi_rssi,"dBm"))+
       tile("IP",s.ip||"-");
     push(st.hist.heap,kb);push(st.hist.noise,s.noise);
     spark($("#spark-heap"),st.hist.heap);spark($("#spark-noise"),st.hist.noise);
@@ -2229,12 +2230,12 @@ var CLI_KEYS=[
   ["wifi.pwd","WiFi password",0],
   ["wifi.powersave","WiFi power-save mode",0,"none|min|max"],
   ["wifi.txpower","WiFi TX power cap in dBm {2-20}, or default",0,"default|8|11|15|20"],
-  ["link.status","Selected network, IP, signal and uptime",1],
+  ["link.status","Active network and IP address",1],
   ["link.diag","Ethernet selection and fallback diagnostics",1],
   ["link.dns","DNS servers, gateway and per-network lease DNS",1],
   ["wifi.status","WiFi connection, IP, RSSI and uptime",1],
   ["wifi.cli","Browser console",0,"on|off"],
-  ["webui","WiFi settings website",0,"on|off"],
+  ["webui","WebConfig website",0,"on|off"],
   ["usb.logging","USB logging",0,"on|off"],
   ["powersaving","Device power saving",0,"on|off|max"],
   ["cpu.freq","Processor speed (get cpu.freq shows supported values)",0,"auto|5|8|10|20|40|80|160|240"],
@@ -2365,8 +2366,8 @@ var CLI_COMPANION_VERBS=[
   ["show","Show terminal receive filters"], ["show ","Set adverts, channels, or emergency output on/off"],
   ["clock","Show node time"], ["time ","Set time in epoch seconds"],
   ["advert","Send an advertisement"],
-  ["start ota","Start WiFi firmware update (Full Companion: port 8080)"],
-  ["stop ota","Stop WiFi firmware update"],
+  ["start ota","Start browser firmware update (Full Companion: port 8080)"],
+  ["stop ota","Stop browser firmware update"],
   ["disconnect","Close the browser or TCP terminal session"],
   ["ver","Firmware version"],
   ["board","Board and hardware info"],
@@ -2415,10 +2416,13 @@ var CLI_COMPANION_KEYS=[
   ["bluetooth.stealth","Bluetooth stealth",0,"on|off"],
   ["path.hash.mode","Path hash mode",0,"0|1|2"], ["multi.acks","Extra ACKs",0],
   ["wifi.ssid","WiFi network name",0], ["wifi.pwd","WiFi password",0],
+  ["link.status","Active network and IP address",1],
+  ["link.diag","Ethernet selection and fallback diagnostics",1],
+  ["link.dns","DNS servers and gateway",1],
   ["wifi.status","WiFi connection, address and signal",1],
   ["wifi.powersave","WiFi power saving",0,"min|max|none"],
   ["wifi.cli","Browser console",0,"on|off"],
-  ["webui","WiFi settings website",0,"on|off"],
+  ["webui","WebConfig website",0,"on|off"],
   ["gps","GPS power (GPS-equipped builds)",0,"on|off"]
 ];
 function cliIsCompanion(){return (st.role||"").toLowerCase()==="companion"}
@@ -2426,7 +2430,9 @@ function cliKeys(){
   if(!cliIsCompanion())return CLI_KEYS.filter(function(k){
     return st.hasMqtt||!(/^(mqtt|snmp|timezone|logging\.output)/.test(k[0]));
   });
-  var keys=CLI_COMPANION_KEYS.slice();
+  var keys=CLI_COMPANION_KEYS.filter(function(k){
+    return st.hasEthernet||k[0].indexOf("link.")!==0;
+  });
   if(st.hasMqtt)CLI_KEYS.forEach(function(k){
     if(/^(mqtt\.(enabled|running|origin|iata|status|stats|packets|raw|rx|tx|interval|owner|email|ntp)|logging\.output|timezone(\.offset)?|snmp(\.community)?)$/.test(k[0]))
       keys.push(k);
@@ -2439,7 +2445,7 @@ var cli={built:-1,tbl:[],hist:[],hix:-1,draft:"",sug:[],sel:-1,busy:false,shown:
 // Rebuilt when the board's surface changes: `active_slots` decides how many
 // mqttN.* keys exist, and board_cmds which of the board-specific keys do.
 function cliTable(){
-  var signature=[st.role,st.nslots,st.hasMqtt,st.caps].join(":");
+  var signature=[st.role,st.nslots,st.hasMqtt,st.hasEthernet,st.caps].join(":");
   if(cli.built===signature)return cli.tbl;
   var companion=cliIsCompanion();
   var t=(companion?CLI_COMPANION_VERBS:CLI_VERBS).slice();

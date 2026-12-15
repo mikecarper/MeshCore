@@ -97,4 +97,15 @@ class NetworkLink {
 /** Build-selected singleton. Wi-Fi is the compatibility default. */
 NetworkLink& activeNetworkLink();
 
+#if defined(NETWORK_PREFER_ETHERNET)
+// Wi-Fi setup, ESP-NOW and radio enable/disable stay with their existing owners.
+void beginInfrastructureLan();
+void serviceInfrastructureLan();
+bool formatLanCommand(const char* command, char* reply, size_t capacity);
+inline bool wiredLanReady() {
+  auto& link = activeNetworkLink();
+  return link.medium() == NetworkMedium::Ethernet && link.isConnected();
+}
+#endif
+
 #endif

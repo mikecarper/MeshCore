@@ -121,6 +121,12 @@ struct WiFiFake {
     return scan_result;
   }
 } WiFi;
+namespace mesh { namespace lan {
+inline bool cable = false;
+inline bool wired() { return cable; }
+inline bool available() { return wired() || WiFi.status() == WL_CONNECTED; }
+inline auto address() { return wired() ? IPAddress(10, 1, 2, 3) : WiFi.localIP(); }
+} }
 bool WiFiFake::APStatus::started() const { return WiFi.ap_started; }
 void delay(unsigned amount) {
   clock_ms += amount;
@@ -164,7 +170,7 @@ esp_err_t esp_wifi_set_protocol(int interface_id, uint8_t protocols) {
   return ESP_OK;
 }
 namespace mesh { namespace wifi {
-esp_err_t applyStationTxPower() { return ESP_OK; }
+esp_err_t applyStationTxPower() { assert(!mesh::lan::wired()); return ESP_OK; }
 enum WiFiOtaPowerOwner { OtaServerPower };
 void setWiFiOtaPower(WiFiOtaPowerOwner, bool) {}
 bool espNowChannelConstrained() { return constrain_espnow_channel; }
@@ -271,6 +277,14 @@ int main() {
     assert(strlen(reply.text) + strlen("; WebConfig stopped") < 160
         && reply.guard == 0x12345678);
   };
+  // Wired OTA has no reason to start STA or switch to the recovery AP.
+  mesh::lan::cable = true;
+  WiFi.connected = WiFi.radio = false;
+  assert(board.startOTAUpdate("test node", reply.text, false));
+  assert(strstr(reply.text, "Started: http://10.1.2.3"));
+  assert(!WiFi.radio && !WiFi.starts && !WiFi.ap && server_starts == 1);
+  WiFi.connected = WiFi.radio = true;
+  mesh::lan::cable = false;
   // Normal start reports the actual LAN address and does not disconnect it.
   start(false, "10.20.30.40", "same WiFi/LAN");
   assert(WiFi.connected && !WiFi.ap && WiFi.starts == 0 && server_starts == 1);

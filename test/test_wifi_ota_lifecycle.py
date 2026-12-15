@@ -130,6 +130,11 @@ struct MockWiFi {
   int scanComplete() const { return 0; }
   void scanDelete() {}
 } WiFi;
+namespace mesh { namespace lan {
+inline bool wired() { return false; }
+inline bool available() { return wired() || WiFi.status() == WL_CONNECTED; }
+inline auto address() { return WiFi.localIP(); }
+} }
 namespace mesh { namespace wifi {
 int applyStationTxPower() { return ESP_OK; }
 enum WiFiOtaPowerOwner { OtaServerPower };

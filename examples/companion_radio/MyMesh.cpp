@@ -206,6 +206,7 @@ static bool isCompanionReaderRequest(const char* command) {
 #endif
 #ifdef WITH_WEBCONFIG
 #include <WiFi.h>
+#include <helpers/esp32/LanAccess.h>
 #include <esp_wifi.h>
 #endif
 
@@ -6052,6 +6053,9 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     }
   }
 
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (formatLanCommand(command, reply, reply_size)) return true;
+#endif
   if (strcmp(command, "get webui") == 0) {
     return WebConfigServer::formatWebUIStatus(reply, reply_size,
         WebConfigServer::loadEnabled(hasCompanionWiFiCredentials()), _webconfig);
@@ -6065,9 +6069,11 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     } else if (!enabled) {
       if (_webconfig) _webconfig->requestStop();
       snprintf(reply, reply_size, "OK - webui off");
+#if !defined(NETWORK_PREFER_ETHERNET)
     } else if (mesh::wireless::control().blocked(mesh::wireless::WiFi)
                || mesh::wireless::control().pendingDisable(mesh::wireless::WiFi)) {
       snprintf(reply, reply_size, "OK - webui on saved; WiFi is off");
+#endif
     } else if (_webconfig
                && _webconfig->isRunning()) {
       snprintf(reply, reply_size, "OK - webui on (already active)");
@@ -6437,7 +6443,12 @@ void MyMesh::serviceMQTT(const char* wifi_ssid, const char* wifi_password) {
   // Start the recovery scheduler even when the router is down at boot. The
   // Companion still owns association; direct MQTT keeps it available while
   // the station and brokers retry their connections.
-  if (_mqtt_configured && wifi_ssid && wifi_ssid[0]
+  if (_mqtt_configured
+#if defined(NETWORK_PREFER_ETHERNET)
+      && (wiredLanReady() || (wifi_ssid && wifi_ssid[0]))
+#else
+      && wifi_ssid && wifi_ssid[0]
+#endif
       && !_mqtt_started && _mqtt_bridge
       && !_mqtt_bridge->isStartPending()
 #ifdef WITH_WEBCONFIG
@@ -7145,9 +7156,9 @@ void MyMesh::execCommand(char* cmd, char* reply) {
 void MyMesh::buildStatsJson(char* buf, size_t buf_size) {
   char ip[20] = "";
   int wifi_rssi = 0;
-  if (WiFi.status() == WL_CONNECTED) {
-    strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
-    wifi_rssi = WiFi.RSSI();
+  if (mesh::lan::available()) {
+    strncpy(ip, mesh::lan::address().toString().c_str(), sizeof(ip) - 1);
+    if (!mesh::lan::wired()) wifi_rssi = WiFi.RSSI();
   } else if (_webconfig && _webconfig->mode() == WebConfigServer::MODE_SETUP) {
     strncpy(ip, WiFi.softAPIP().toString().c_str(), sizeof(ip) - 1);
   }

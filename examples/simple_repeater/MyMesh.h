@@ -867,7 +867,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
     // periodic retry must not undo that pause on its next loop iteration.
     if (_cli.getBoard()->isOTAUpdateRunning()) return false;
 #ifdef WITH_MQTT_BRIDGE
-    if (mqtt_bridge && mqtt_bridge->isRunning() && !WiFi.isConnected()) return false;
+    if (mqtt_bridge && mqtt_bridge->isRunning() && !mqtt_bridge->isNetworkUp()) return false;
 #endif
     if (!millisHasNowPassed(shared_espnow_retry_at)) return false;
     shared_espnow_retry_at = millis() + 5000;
@@ -1857,7 +1857,9 @@ public:
     && (defined(WITH_MQTT_BRIDGE) || defined(WITH_RS232_BRIDGE))
 #ifdef WITH_MQTT_BRIDGE
   bool setMqttBridgeState(bool enable) override {
+#if !defined(NETWORK_PREFER_ETHERNET)
     if (enable && mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return false;
+#endif
     if (!enable) {
       if (mqtt_bridge) mqtt_bridge->end();
       _alerter.setBridge(nullptr);
@@ -1935,7 +1937,9 @@ public:
 
 #ifdef WITH_MQTT_BRIDGE
   bool restartMqttBridge() override {
+#if !defined(NETWORK_PREFER_ETHERNET)
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return true;
+#endif
 #ifdef WITH_WEBCONFIG
     if (_wc_batch_active) {
       _wc_restart_pending = true;
@@ -1958,7 +1962,7 @@ public:
 #endif
 
   bool setBridgeState(bool enable) override {
-#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE)
+#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
     if (enable && mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return false;
 #endif
 #ifdef WITH_MQTT_BRIDGE
@@ -2075,7 +2079,7 @@ public:
   }
 
   bool restartBridge() override {
-#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE)
+#if defined(WITH_MQTT_BRIDGE) && !defined(WITH_ESPNOW_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return true;
 #endif
 #if defined(WITH_MQTT_BRIDGE) && defined(WITH_ESPNOW_BRIDGE)

@@ -20,6 +20,11 @@ struct {
   int status() const { return state; }
   IP localIP() const { return {ip}; }
 } WiFi;
+namespace mesh { namespace lan {
+inline bool wired() { return false; }
+inline bool available() { return wired() || WiFi.status() == WL_CONNECTED; }
+inline auto address() { return WiFi.localIP(); }
+} }
 
 class WebConfigServer {
 public:

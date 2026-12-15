@@ -350,6 +350,9 @@ private:
   DNSServer* _dns = NULL;
   SemaphoreHandle_t _mux;
   Mode _mode = MODE_OFF;
+#if defined(NETWORK_PREFER_ETHERNET)
+  bool _was_wired = false;
+#endif
   bool _stopping = false;
   Mode _start_mode = MODE_OFF;
   SetupWiFiAccess _start_access = SetupWiFiAccess::Configured;

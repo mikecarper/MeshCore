@@ -11,6 +11,9 @@
 #include <string.h>
 #if defined(ESP32)
 #include <WiFi.h>
+#if defined(NETWORK_PREFER_ETHERNET)
+#include <helpers/esp32/LanAccess.h>
+#endif
 #include <errno.h>
 #include <lwip/sockets.h>
 #endif
@@ -157,8 +160,12 @@ const char* state(const Selection& selected, const char* reason) {
   if (reason) return "blocked";
 #if defined(ESP32)
   if (selected.transport == Transport::Tcp) {
+#if defined(NETWORK_PREFER_ETHERNET)
+    if (!mesh::lan::listenerAddress()) return "waiting-lan";
+#else
     if (!(WiFi.getMode() & WIFI_STA) || WiFi.status() != WL_CONNECTED
         || !uint32_t(WiFi.localIP())) return "waiting-wifi";
+#endif
     return tcp && tcp->listening ? "listening" : "starting";
   }
 #endif
@@ -255,8 +262,12 @@ bool allocate(const Selection& selection, Codec*& next_codec
 #if defined(ESP32)
 void loopTcp() {
   if (!tcp) return;
+#if defined(NETWORK_PREFER_ETHERNET)
+  const uint32_t address = mesh::lan::listenerAddress();
+#else
   const bool station = (WiFi.getMode() & WIFI_STA) && WiFi.status() == WL_CONNECTED;
   const uint32_t address = station ? uint32_t(WiFi.localIP()) : 0;
+#endif
   if (!address && !tcp->address && !tcp->listening && !tcp->connected) return;
   if (!address || address != tcp->address) {
     closeSession();

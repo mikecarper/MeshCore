@@ -147,6 +147,7 @@ static void fillNtpServerList(const Prefs*, const char* servers[], int& count) {
 @HELPERS@
 
 struct MQTTBridge {
+  bool isNetworkUp() const { return WiFi.status() == WL_CONNECTED; }
   struct PublishMemory { void invalidate() {} } _publish_memory;
   static constexpr int kMaxNtpServers = 6;
   struct Slot {

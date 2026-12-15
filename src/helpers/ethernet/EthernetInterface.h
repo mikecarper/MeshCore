@@ -1,7 +1,7 @@
 #pragma once
 
 #if defined(ETHERNET_ENABLED)
-  #if defined(ETHERNET_USE_CH390)
+  #if defined(ETHERNET_USE_CH390) || defined(ETHERNET_USE_W5500)
     #include "helpers/ethernet/ch390/CH390EthernetInterface.h"
   #elif defined(ETHERNET_USE_RAK13800)
     #include "helpers/ethernet/RAK13800/RAK13800EthernetInterface.h"

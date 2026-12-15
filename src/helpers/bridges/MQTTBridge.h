@@ -604,6 +604,10 @@ private:
   char _wifi_password[65] = {};
   uint8_t _wifi_power_save = 0;
   bool _wifi_configured = false;
+#if defined(NETWORK_PREFER_ETHERNET)
+  bool _last_wired = false;
+  bool _start_fallback = false;
+#endif
   bool _wifi_credentials_changed = false;
   bool prepareWiFiCredentials();
   void beginWiFiStation();

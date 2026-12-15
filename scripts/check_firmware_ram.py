@@ -336,6 +336,10 @@ def requirements(platform, defines, target):
             "WIFI_SSID", "WIFI_OTA_SEEDER", "WITH_MQTT_BRIDGE", "WITH_UDP_BRIDGE")) else 0
         ble = 32768 if "BLE_PIN_CODE" in defines else 0
         parts["wireless_stacks"] = max(wifi, ble) if "COMPANION_EXCLUSIVE_WIFI_BLE" in defines else wifi + ble
+        if "NETWORK_PREFER_ETHERNET" in defines:
+            # In addition to STA. Allow the IDF MAC RX task (2 KiB), frame
+            # buffers, SPI DMA descriptors, PHY, netif, DHCP and driver state.
+            parts["spi_ethernet"] = 12 * 1024
         if "WITH_MQTT_BRIDGE" in defines:
             mqtt = mqtt_requirements(defines)
             parts["mqtt_startup_allowance"] = mqtt["startup_allowance_bytes"]

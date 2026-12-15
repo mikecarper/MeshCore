@@ -71,8 +71,19 @@ unsigned long fake_time(void*) { return wall_seconds; }
 struct {
   int state = WL_CONNECTED;
   int status() const { return state; }
+  bool isConnected() const { return state == WL_CONNECTED; }
   void disconnect() { state = WL_DISCONNECTED; }
 } WiFi;
+#if defined(NETWORK_PREFER_ETHERNET)
+static bool wired = false;
+bool wiredLanReady() { return wired; }
+namespace mesh { namespace wireless {
+enum { WiFi = 1 };
+struct Radio { bool off = false; bool backgroundBlocked(int) const { return off; } };
+Radio& control() { static Radio radio; return radio; }
+} }
+#endif
+bool isNetworkUp() { return WiFi.status() == WL_CONNECTED; }
 static bool observer_recovery_due = false;
 static bool observer_route_locked = false;
 static unsigned observer_recoveries = 0;
@@ -238,6 +249,10 @@ struct MQTTBridge {
   bool _wifi_credentials_changed = false;
   bool _wifi_stall_disconnect_pending = false;
   bool _wifi_configured = true, _cached_has_connected_slots = false;
+#if defined(NETWORK_PREFER_ETHERNET)
+  bool _last_wired = false, _start_fallback = false;
+  bool initializeWiFiInTask() { ++wifi_restarts; return true; }
+#endif
   wl_status_t _last_wifi_status = WL_CONNECTED;
   unsigned long _last_wifi_check = 0, _last_wifi_reconnect_attempt = 0;
   uint8_t _wifi_reconnect_backoff_attempt = 0, _wifi_power_save = 1;
@@ -388,6 +403,40 @@ class MqttHandshakeSchedulerTest(unittest.TestCase):
                 self.assertIn("Assertion", result.stderr)
             else:
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_wired_dhcp_and_medium_switch_retire_previous_broker_connection(self):
+        fixture = "#define NETWORK_PREFER_ETHERNET 1\n" + self.fixture()
+        self.compile_run(r'''
+int main() {
+  MQTTBridge bridge;
+  bridge.only(0);
+  bridge._manage_wifi = true;
+  bridge._wifi_configured = false;
+  bridge._last_wifi_status = WL_DISCONNECTED;
+  WiFi.state = WL_DISCONNECTED;
+  mesh::wireless::control().off = true;
+  wired = true;
+  assert(bridge.handleWiFiConnection(200));
+  assert(bridge._last_wifi_status == WL_CONNECTED && !bridge.wifi_restarts);
+  assert(bridge.ensureSlotClient(0));
+  auto* client = bridge._slots[0].client;
+  client->started = true;
+  wired = false;
+  assert(!bridge.handleWiFiConnection(201));
+  assert(!client->started && !bridge.wifi_restarts);
+  bridge._wifi_configured = true;
+  mesh::wireless::control().off = false;
+  WiFi.state = WL_CONNECTED;
+  assert(bridge.handleWiFiConnection(202));
+  client->started = true;
+  wired = true;
+  assert(!bridge.handleWiFiConnection(203));
+  assert(!client->started && WiFi.isConnected());
+  assert(bridge.handleWiFiConnection(204));
+  assert(!bridge.wifi_restarts);
+  delete client;
+}
+''', fixture=fixture)
 
     def test_first_start_is_immediate_and_delayed_callback_serializes_following_slots(self):
         self.compile_run(r'''

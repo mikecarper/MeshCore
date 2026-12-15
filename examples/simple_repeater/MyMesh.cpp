@@ -47,6 +47,10 @@ mesh::FloodAdvertLimiter::Entry* repeaterRtcAdvertSlowBank() {
 #include <helpers/esp32/BootFileSystem.h>
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/esp32/WiFiCoordinator.h>
+#if defined(NETWORK_PREFER_ETHERNET)
+#include <helpers/NetworkLink.h>
+#include <helpers/Esp32SpiEthernet.h>
+#endif
 #include <helpers/esp32/InfrastructureBridgeCoordinator.h>
 #if defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || defined(WITH_UDP_BRIDGE) \
     || defined(LIGHTWEIGHT_WIFI_OTA) || (defined(ADMIN_PASSWORD) && !defined(DISABLE_WIFI_OTA))
@@ -4471,11 +4475,14 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 #if defined(ESP32_PLATFORM)
   // Bridge/WebConfig startup can create tasks that read or write this FS.
   mesh::endEsp32BootFileInventory();
+#if defined(NETWORK_PREFER_ETHERNET)
+  beginInfrastructureLan();
+#endif
 #endif
   mesh::hilStartupTrace("mesh_bridge_begin");
 #if defined(WITH_BRIDGE)
   if (_prefs.bridge_enabled
-#ifdef WITH_MQTT_BRIDGE
+#if defined(WITH_MQTT_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
       && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)
 #endif
       ) {
@@ -4578,9 +4585,13 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 
   mesh::hilStartupTrace("mesh_webconfig_begin");
 #if defined(WITH_WEBCONFIG) && !defined(WEBCONFIG_NO_AUTO_AP)
+#if defined(NETWORK_PREFER_ETHERNET)
+  const bool start_webui = WebConfigServer::loadEnabled(false);
+#else
   const bool start_webui = WebConfigServer::loadEnabled(false)
       && !mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi);
-#ifdef WITH_MQTT_BRIDGE
+#endif
+#if defined(WITH_MQTT_BRIDGE) && !defined(NETWORK_PREFER_ETHERNET)
   if (start_webui && !WebConfigServer::hasConfiguredWiFi(_cli.getObserverPrefs())) {
   #if defined(WITH_ESPNOW_BRIDGE)
     if (espnow_bridge.isRunning()) espnow_bridge.end();
@@ -12357,7 +12368,11 @@ bool MyMesh::startWebConfigImpl(bool force_ap, char* reply, bool automatic_setup
       return true;
     }
   }
-  if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
+  if (
+#if defined(NETWORK_PREFER_ETHERNET)
+      force_ap &&
+#endif
+      mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) {
     strcpy(reply, "Error: WiFi disabled; use set wifi on or set 2.4ghz on");
     return true;
   }
@@ -12365,7 +12380,7 @@ bool MyMesh::startWebConfigImpl(bool force_ap, char* reply, bool automatic_setup
   // A live MQTT worker cannot be rolled back immediately if its stop times
   // out. Require an explicit stop before a portal that would take its radio.
   if ((isMqttBridgeRunning() || isMqttBridgeStopping()) && (force_ap
-#if defined(MESHCORE_EXPANDED_PARTITION_PROFILE)
+#if defined(MESHCORE_EXPANDED_PARTITION_PROFILE) && !defined(NETWORK_PREFER_ETHERNET)
       || !WebConfigServer::hasConfiguredWiFi(_cli.getObserverPrefs())
 #endif
      )) {
@@ -12396,7 +12411,9 @@ bool MyMesh::startWebConfigImpl(bool force_ap, char* reply, bool automatic_setup
 #endif
   // Only automatic first-boot setup parks the saved default bridges. A manual
   // WiFi start (including master-radio restoration) must retain explicit ESP-NOW.
+#if !defined(NETWORK_PREFER_ETHERNET)
   if (automatic_setup) suspendUnconfiguredSetupBridges();
+#endif
 
   _webconfig->updateWiFiOwnership(webConfigOwnsWiFi());
 
@@ -12442,10 +12459,14 @@ bool MyMesh::setWebUIEnabled(bool enabled, char* reply) {
     return true;
   }
   if (enabled) {
+#if !defined(NETWORK_PREFER_ETHERNET)
     if (mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)
         || mesh::wireless::control().pendingDisable(mesh::wireless::WiFi)) {
       strcpy(reply, "OK - webui on saved; WiFi is off");
-    } else if (_webconfig && _webconfig->isRunning()) {
+      return true;
+    }
+#endif
+    if (_webconfig && _webconfig->isRunning()) {
       strcpy(reply, "OK - webui on (already active)");
     } else {
       startWebConfig(false, reply);
@@ -12553,6 +12574,11 @@ void MyMesh::onConfigBatchEnd() {
 void MyMesh::buildStatsJson(char* buf, size_t buf_size) {
   char ip[20] = "";
   int wifi_rssi = 0;
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (wiredLanReady()) {
+    strlcpy(ip, activeNetworkLink().localIP().toString().c_str(), sizeof(ip));
+  } else
+#endif
   if (WiFi.status() == WL_CONNECTED) {
     strncpy(ip, WiFi.localIP().toString().c_str(), sizeof(ip) - 1);
     wifi_rssi = WiFi.RSSI();
@@ -14152,6 +14178,9 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
 }
 
 void MyMesh::loop() {
+#if defined(NETWORK_PREFER_ETHERNET)
+  serviceInfrastructureLan();
+#endif
 #if MESH_WARM_RX_REFRESH
   if (_radio && _radio->serviceAGCMaintenanceFastLane()) return;
 #endif
@@ -14807,6 +14836,9 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
 #ifdef WITH_WEBCONFIG
   if (WebConfigServer::takeButtonToggleRequest()) {
     char wc_reply[160];
+#if defined(NETWORK_PREFER_ETHERNET)
+    setWebUIEnabled(!WebConfigServer::loadEnabled(false), wc_reply);
+#else
     const bool enable = !WebConfigServer::loadEnabled(false)
         || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi);
     setWebUIEnabled(enable, wc_reply);
@@ -14815,6 +14847,7 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
       mesh::wireless::control().handle("set wifi on", wc_reply, sizeof(wc_reply),
                                       millis(), mesh::wireless::Independent);
     }
+#endif
     mesh::usbConsolePort().printf("%s\r\n", wc_reply);
   }
   if (_webconfig) {
@@ -15553,9 +15586,15 @@ bool MyMesh::ensureUDPBridge() {
 
 bool MyMesh::isUDPBridgeNetworkEnabled() const {
   if (!udp_bridge_settings.healthy() || !udp_bridge_settings.prefs().enabled
-      || udp_network_paused || mesh::wireless::control().masterOff()
+      || udp_network_paused) return false;
+#if defined(NETWORK_PREFER_ETHERNET)
+  const bool wired = wiredLanReady();
+#else
+  constexpr bool wired = false;
+#endif
+  if (!wired && (mesh::wireless::control().masterOff()
       || mesh::wireless::control().pendingDisable(mesh::wireless::WiFi)
-      || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi)) return false;
+      || mesh::wireless::control().backgroundBlocked(mesh::wireless::WiFi))) return false;
   const size_t secret_length = strnlen(_prefs.bridge_secret, sizeof(_prefs.bridge_secret));
   if (secret_length == 0 || secret_length >= sizeof(_prefs.bridge_secret)) return false;
   for (const auto& peer : udp_bridge_settings.prefs().peers) {
@@ -15605,19 +15644,26 @@ void MyMesh::formatUDPBridgeStatus(char* reply, size_t capacity) {
   for (const auto& peer : prefs.peers) if (peer.enabled()) ++peers;
   const size_t secret_length = strnlen(_prefs.bridge_secret, sizeof(_prefs.bridge_secret));
   const auto& control = mesh::wireless::control();
+#if defined(NETWORK_PREFER_ETHERNET)
+  const bool wired = wiredLanReady();
+  const auto ip = wired ? mesh::lan::localIP() : WiFi.localIP();
+#else
+  constexpr bool wired = false;
+  const auto ip = WiFi.localIP();
+#endif
   const char* reason = !udp_bridge_settings.healthy() ? "prefs-error"
       : !prefs.enabled ? "off"
-      : control.masterOff() || control.pendingDisable(mesh::wireless::WiFi)
-          || control.blocked(mesh::wireless::WiFi) ? "wifi-paused"
+      : !wired && (control.masterOff() || control.pendingDisable(mesh::wireless::WiFi)
+          || control.blocked(mesh::wireless::WiFi)) ? "wifi-paused"
       : _cli.getBoard()->isOTAUpdateRunning() ? "ota-paused"
       : udp_network_paused ? "paused"
       : !secret_length || secret_length >= sizeof(_prefs.bridge_secret) ? "no-secret"
       : !peers ? "no-peers"
+      : wired ? (udp_bridge ? nullptr : "no-memory")
       : (WiFi.getMode() & WIFI_AP) ? "ap-mode"
       : WiFi.getMode() != WIFI_STA || WiFi.status() != WL_CONNECTED
           || static_cast<uint32_t>(WiFi.localIP()) == 0 ? "disconnected"
       : !udp_bridge ? "no-memory" : nullptr;
-  const auto ip = WiFi.localIP();
   const uint32_t address = static_cast<uint32_t>(ip);
   const auto* octets = reinterpret_cast<const uint8_t*>(&address);
   if (reason) {
@@ -15646,6 +15692,16 @@ bool MyMesh::resetUDPBridgeStats() {
 void MyMesh::serviceUDPBridge() {
   const bool requested = isUDPBridgeNetworkEnabled()
       && !_cli.getBoard()->isOTAUpdateRunning();
+#if defined(NETWORK_PREFER_ETHERNET)
+  if (requested && wiredLanReady()) {
+    mesh::wifi::coordinator().setStationLease(mesh::wifi::StationOwner::UdpBridge, false);
+    if (!ensureUDPBridge()) return;
+    udp_bridge->serviceNetwork(true, static_cast<uint32_t>(mesh::lan::localIP()),
+        static_cast<uint32_t>(mesh::lan::subnetMask()));
+    udp_bridge->loop();
+    return;
+  }
+#endif
   mesh::wifi::coordinator().setStationLease(mesh::wifi::StationOwner::UdpBridge, requested);
   if (!requested) {
     if (udp_bridge) udp_bridge->serviceNetwork(false);

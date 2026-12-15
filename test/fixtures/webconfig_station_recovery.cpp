@@ -28,6 +28,8 @@ int esp_wifi_set_max_tx_power(int8_t value) { applied_tx = value; return ESP_OK;
 int esp_wifi_get_max_tx_power(int8_t* value) { *value = static_cast<int8_t>(applied_tx); return ESP_OK; }
 void* xSemaphoreCreateMutex() { return nullptr; }
 struct IP {
+  uint32_t address = 0x0200A8C0;
+  explicit operator uint32_t() const { return address; }
   struct Text { const char* c_str() const { return "192.168.0.2"; } };
   Text toString() const { return {}; }
 };
@@ -62,11 +64,17 @@ struct FakeWiFi {
   void softAPdisconnect(bool) { ++ap_disconnects; if (!fail_ap_stop) current_mode &= ~WIFI_AP; }
   IP localIP() const { return {}; }
 } WiFi;
+using IPAddress = IP;
+static bool cable_ready = false;
+inline bool wiredLanReady() { return cable_ready; }
+struct Link { IP localIP() const { return {0x0300A8C0}; } };
+inline Link activeNetworkLink() { return {}; }
+@LAN_ACCESS@
 @POWER_POLICY@
 namespace mesh {
 namespace wireless {
 enum { WiFi = 1 };
-struct Control { bool blocked(int) { return false; } bool backgroundBlocked(int service) {return blocked(service);} };
+struct Control { bool off = false; bool blocked(int) { return off; } bool backgroundBlocked(int service) {return blocked(service);} };
 Control& control() { static Control c; return c; }
 }
 namespace wifi {
@@ -122,7 +130,7 @@ public:
   Callbacks* _cb;
   void* _mqtt_prefs;
   bool _owns_wifi;
-  bool _runtime_wifi_ownership_managed = false;
+  bool _runtime_wifi_ownership_managed = false, _was_wired = false;
   const bool _standalone_wifi;
   const uint8_t* _pub_key;
   const char *_fw_ver, *_build_date, *_role, *_board_name;
