@@ -741,6 +741,7 @@ struct Bridge {
   unsigned starts = 0;
   bool running = false;
   bool isRunning() const { return running; }
+  bool isNetworkUp() const { return true; }
   void begin() { ++starts; running = true; }
 };
 using ESPNowBridge = Bridge;
