@@ -211,6 +211,53 @@ class WebConfigUiRuntimeTest(unittest.TestCase):
                 self.assertIn('data-test-tx-toast="%s"' % toast, dom)
                 self.assertIn('data-test-tx-clean="true"', dom)
 
+    def test_ethernet_without_ssid_uses_login_and_the_normal_lan_pages(self):
+        for role in ("Repeater", "Room", "Companion"):
+            with self.subTest(role=role):
+                status, config = self.setup_values()
+                status.update(auth=False, mode="lan", role=role, ethernet=True, board_cmds="")
+                config["wifi"].update(ssid="", pwd="")
+                prelude = r'''<script>
+(function(){
+  var status=%s,config=%s,reads=0;
+  window.fetch=function(path,options){
+    var value=config;
+    if(path==="/api/status")value=status;
+    if(path==="/api/config")reads++;
+    if(path==="/api/login"){
+      status.auth=JSON.parse(options.body).password==="example";
+      value={ok:status.auth};
+    }
+    if(path==="/api/stats")value={ip:"192.0.2.7",batt_mv:4100,uptime_s:42};
+    return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(value)}});
+  };
+  window.addEventListener("load",function(){
+    function shown(id){return !document.getElementById(id).classList.contains("hide")}
+    setTimeout(function(){
+      document.body.dataset.loginFirst=shown("v-login");
+      document.body.dataset.wizard=shown("v-wizard");
+      document.body.dataset.configReads=reads;
+      document.getElementById("login-pwd").value="example";
+      document.getElementById("login-form").dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));
+    },150);
+    setTimeout(function(){
+      document.body.dataset.normalLan=status.auth&&reads>0&&shown("v-app")&&!shown("v-wizard");
+      document.querySelector('[data-t="stats"]').click();
+    },600);
+    setTimeout(function(){
+      var text=document.getElementById("tiles").textContent;
+      document.body.dataset.wiredStats=text.includes("Ethernet")&&text.includes("192.0.2.7")&&!text.includes("WiFi RSSI");
+    },1000);
+  });
+})();
+</script>''' % (json.dumps(status), json.dumps(config))
+                dom = self.run_page(prelude)
+                body = re.search(r"<body[^>]*>", dom)[0]
+                for key in ("login-first", "normal-lan", "wired-stats"):
+                    self.assertIn('data-%s="true"' % key, body)
+                self.assertIn('data-wizard="false"', body)
+                self.assertIn('data-config-reads="0"', body)
+
     def test_saved_network_recovery_requires_login_before_setup_wizard(self):
         status, config = self.setup_values()
         status.update(auth=False, mode="setup", needs_setup=False,
