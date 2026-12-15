@@ -155,8 +155,6 @@ int main(int argc, char** argv) {
   memset(journal, 0, sizeof journal);
 
   OtaStoreSdNrf52 sd;
-  ExternalSlotBuffers sd_scratch = {};
-  sd._slot_scratch = &sd_scratch;
   if (argc == 2) {
     std::ifstream firmware(argv[1], std::ios::binary);
     assert(firmware.is_open());
@@ -164,13 +162,6 @@ int main(int argc, char** argv) {
     assert(!image.empty());
   }
   assert(sd.saveBootSlot(image.data(), image.size(), journal, journal[0]));
-  if (journal[0].media >> 8) {
-    const size_t last = (image.size() - 1) % MOTA_SLOT_BLOCK_BYTES + 1;
-    memset(sd_scratch.plain, 0, sizeof(sd_scratch.plain));
-    assert(sd.verifyBootSlot(journal[0]));
-    assert(!memcmp(sd_scratch.plain, image.data() + image.size() - last, last));
-  }
-  sd._slot_scratch = nullptr; // Standalone SD and streaming operations use the heap.
   image.back()++;
   assert(sd.saveBootSlot(image.data(), image.size(), journal, journal[1]));
   assert(sd.verifyBootSlot(journal[0]) && sd.verifyBootSlot(journal[1]));
@@ -194,10 +185,18 @@ int main(int argc, char** argv) {
   assert(sd.bootSlotPresent(scratch));
   assert(!sd.verifyBootSlot(scratch));
   compression = true;
+  ExternalSlotBuffers sd_scratch;
+  sd._slot_scratch = &sd_scratch;
+  const size_t last = (image.size() - 1) % MOTA_SLOT_BLOCK_BYTES + 1;
+  memset(sd_scratch.plain, ~image.back(), sizeof(sd_scratch.plain));
   assert(sd.saveBootSlot(image.data(), image.size(), journal, scratch));
   assert(boot_slot_storage_bytes(scratch) < image.size());
   assert(sd_test::medium.nodes.at("/meshcore-boot/image2.bin").bytes.size() == boot_slot_storage_bytes(scratch));
+  assert(!memcmp(sd_scratch.plain, image.data() + image.size() - last, last));
+  memset(sd_scratch.plain, ~image.back(), sizeof(sd_scratch.plain));
   assert(sd.verifyBootSlot(scratch));
+  assert(!memcmp(sd_scratch.plain, image.data() + image.size() - last, last));
+  sd._slot_scratch = nullptr; // Standalone SD and streaming operations use the heap.
   journal[1] = scratch;
   checkSlotUpload(sd, journal, image);
   assert(sd_test::medium.nodes.at("/meshcore-boot/image1.bin").bytes.size() == boot_slot_storage_bytes(scratch));

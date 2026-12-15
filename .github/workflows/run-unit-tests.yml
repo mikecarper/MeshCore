@@ -144,6 +144,7 @@ jobs:
           python3 -B test/test_dual_boot_cli.py -v
           python3 -B test/test_nrf_boot_slot_media.py -v
           python3 -B test/test_nrf_boot_slot_journal.py -v
+          python3 -B -m unittest discover -s test -p test_nrf52_boot_health.py -v
           python3 -B -m unittest discover -s test -p test_nrf_ble_slot_upload.py -v
 
   nrf52-companion-smoke:
