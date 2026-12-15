@@ -459,7 +459,7 @@ class Nrf52HybridLinkerContractTest(unittest.TestCase):
 .section .persistent_data,"aw"
 .long 0
 .section .regulator_recovery,"aw"
-.space 64
+.space 52
 .section .svc_data,"aw"
 .space 128
 .section .fs_data,"aw"
@@ -484,14 +484,15 @@ __HeapLimit = ORIGIN(RAM) + LENGTH(RAM);
             subprocess.run([compiler, "-c", str(work / "fixture.S"), "-o", str(work / "fixture.o")],
                            check=True, capture_output=True, text=True, timeout=30)
             (work / "overflow.S").write_text(
-                assembly.replace('.section .regulator_recovery,"aw"\n.space 64',
-                                 '.section .regulator_recovery,"aw"\n.space 65'),
+                assembly.replace('.section .regulator_recovery,"aw"\n.space 52',
+                                 '.section .regulator_recovery,"aw"\n.space 53'),
                 encoding="ascii")
             subprocess.run([compiler, "-c", str(work / "overflow.S"),
                             "-o", str(work / "overflow.o")],
                            check=True, capture_output=True, text=True, timeout=30)
             for suffix in ("v6", "v7", "v6_extrafs", "v7_extrafs",
-                           "v7_xiao_bootloader_ota", "v6_sd_ota", "v6_mota64", "v7_mota64"):
+                           "v7_xiao_bootloader_ota", "v6_sd_ota", "v6_mota64", "v7_mota64",
+                           "v6_qspi_bootloader_ota"):
                 with self.subTest(suffix=suffix):
                     source = (ROOT / "boards" / f"nrf52840_s140_{suffix}.ld").read_text()
                     # Native tools suffice: omit only the ARM C library group;
@@ -506,13 +507,14 @@ __HeapLimit = ORIGIN(RAM) + LENGTH(RAM);
                                (line.split() for line in output.splitlines())}
                     self.assertGreaterEqual(symbols["__data_start__"], 0x20006090)
                     self.assertEqual(symbols["__regulator_recovery_start__"], 0x20006050)
+                    self.assertEqual(symbols["__otafix_health__"], 0x20006084)
                     self.assertEqual(symbols["__regulator_recovery_end__"], 0x20006090)
                     section_info = subprocess.check_output(
                         [readelf, "-SW", str(work / "fixture.elf")],
                         text=True)
                     self.assertRegex(section_info,
                                      r"\.regulator_recovery\s+NOBITS\s+0*20006050\s+\S+\s+0*40\s")
-                    if suffix in ("v6", "v7", "v6_extrafs", "v7_extrafs", "v7_xiao_bootloader_ota"):
+                    if suffix in ("v6", "v7", "v6_extrafs", "v7_extrafs", "v7_xiao_bootloader_ota", "v6_qspi_bootloader_ota"):
                         self.assertNotIn("__mota_sd_auth_start__", symbols)
                         self.assertNotIn("__mota_sd_auth_end__", symbols)
                     else:
@@ -522,7 +524,7 @@ __HeapLimit = ORIGIN(RAM) + LENGTH(RAM);
                         [linker, "-T", "fixture.ld", "overflow.o", "-o", "overflow.elf"],
                         cwd=work, text=True, capture_output=True, timeout=30)
                     self.assertNotEqual(overflow.returncode, 0,
-                                        "65-byte recovery record must fail the production link")
+                                        "53-byte recovery record must fail the production link")
 
     def test_sd_authorization_has_explicit_reserved_boundaries(self):
         for suffix in ("v6_sd_ota", "v6_mota64", "v7_mota64"):

@@ -10,6 +10,7 @@
 
 #if defined(NRF52_PLATFORM)
   #include <InternalFileSystem.h>
+  #include <helpers/ota/OtaRollback.h>
   #include <helpers/nrf52/InternalPrimaryFsBoot.h>
   #include <helpers/nrf52/RamFallbackFileSystem.h>
 #elif defined(RP2040_PLATFORM)
@@ -847,5 +848,8 @@ void loop() {
   rtc_clock.tick();
 #ifdef HAS_EXTERNAL_WATCHDOG
   external_watchdog.loop();
+#endif
+#if defined(NRF52_PLATFORM)
+  mesh::ota::confirmBootHealth();
 #endif
 }

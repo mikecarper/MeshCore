@@ -1007,7 +1007,7 @@ static bool confirm_slot_trial(uint32_t page, const mota_rollback_record_t& reco
                                bool local_services_ready);
 #endif
 
-void ota_nrf52_confirm_trial() {
+void ota_nrf52_confirm_pending_trial() {
   // OTAFIX only starts a trial for an image that supplies this health hook.
   alignas(4) static const char marker[] = MOTA_ROLLBACK_APP_CAPABILITY;
   if (*reinterpret_cast<const volatile char*>(marker) != 'M') return;

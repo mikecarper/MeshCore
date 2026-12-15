@@ -31,6 +31,9 @@ SECTIONS
   {
     __regulator_recovery_start__ = .;
     KEEP(*(.regulator_recovery))
+    /* Last 12 retained bytes belong to the OTAFIX application handoff. */
+    . = ORIGIN(REGULATOR_RECOVERY_RAM) + LENGTH(REGULATOR_RECOVERY_RAM) - 12;
+    __otafix_health__ = .;
     . = ORIGIN(REGULATOR_RECOVERY_RAM) + LENGTH(REGULATOR_RECOVERY_RAM);
     __regulator_recovery_end__ = .;
   } > REGULATOR_RECOVERY_RAM

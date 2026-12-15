@@ -9,6 +9,7 @@
 #include "nrf52/BluetoothLed.h"
 #include "nrf52/WatchdogReload.h"
 #include "ota/OtaRollback.h"
+#include "nrf52/BootHealth.h"
 #include <target.h>
 #include "PeripheralPinPolicy.h"
 #include "RuntimePinClaims.h"
@@ -44,7 +45,7 @@ extern "C" void meshRegulatorResumeRecovery() __attribute__((weak));
 namespace {
 volatile mesh::power::RecoveryRecord regulator_recovery_record
     __attribute__((section(".regulator_recovery"), used, aligned(4)));
-static_assert(sizeof(mesh::power::RecoveryRecord) <= 64,
+static_assert(sizeof(mesh::power::RecoveryRecord) <= 52,
               "nRF52 regulator recovery exceeds retained allocation");
 uint32_t regulator_reset_reason = 0;
 uint8_t regulator_shutdown_reason = 0;
@@ -53,6 +54,19 @@ uint8_t regulator_shutdown_reason = 0;
 extern "C" {
 extern uint8_t __regulator_recovery_start__[] __attribute__((weak));
 extern uint8_t __regulator_recovery_end__[] __attribute__((weak));
+extern volatile uint32_t __otafix_health__ __attribute__((weak));
+}
+
+void mesh::ota::confirmBootHealth() {
+  static bool done = false;
+  if (done) return;
+  if (reinterpret_cast<uintptr_t>(&__otafix_health__) != 0x20006084UL ||
+      !mesh::ota::bootAttemptArmed(__otafix_health__)) {
+    done = true;
+    return;
+  }
+  static const uint32_t first_loop = millis();
+  done = acknowledgeBoot(__otafix_health__, first_loop, millis(), ota_nrf52_trial_pending);
 }
 
 // Capture before the core's SystemInit constructor applies reset errata and
