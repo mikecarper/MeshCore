@@ -6012,8 +6012,8 @@ for remote changes. It does not have the repeater's passive path blacklist, so
 ordered `prefix=` match on an ESP32 room server.
 
 Capacity depends on the image. Upcoming T096 and T1 repeater LoRa-OTA builds
-provide 32 slots in both Full and reduced sensor profiles (3 factory defaults
-plus 29 additional rows on a fresh table), up from the previous 4-slot limit.
+provide 32 slots in both Full and reduced sensor profiles (5 factory defaults
+plus 27 additional rows on a fresh table), up from the previous 4-slot limit.
 Other current nRF52 repeater recipes use 47 or 63 slots. The increase preserves
 the saved format and existing row numbers; no erase or filter reset is needed.
 The read-only `get flood.filter.0` intentionally returns the installed image's
@@ -6300,20 +6300,25 @@ Omitting `all` is equivalent. Omit `.1` as well to reuse an identical rule or
 the first empty slot instead of replacing slot 1.
 
 Generalized repeaters also seed slot 2 with the authenticated `#wardriving`
-radio hop limit and slot 3 with the bridge/crossover block:
+radio hop limit and slot 3 with the bridge/crossover block. Slots 4 and 5
+stop unscoped request and group-data floods received with at least 10 hops.
 
 ```text
 set flood.rule.2 type=any channel=#wardriving hops=3+ drop
 set flood.rule.3 type=any channel=#wardriving hops=all mode=bridge,cross drop
+set flood.rule.4 type=req hops=10+ in=none drop
+set flood.rule.5 type=group_data hops=10+ in=none drop
 ```
 
-These numbered commands replace those slots. The radio limit allows a packet
+These numbered commands replace those slots. On upgrade, the repeater adds
+slots 4 and 5 only to an unchanged factory table with sufficient space.
+Deleting the new rows is persistent. The `#wardriving` radio limit allows a packet
 received with up to two path hops to transmit once more with three path hops.
 A one-time upgrade changes only the exact unchanged previous `hops=5+`
 factory radio row to `hops=3+`; modified, disabled, or deleted rows and the
 rest of the table are preserved. A later explicit `hops=5+` choice is retained
 across reboots. Use an unnumbered command to add a missing rule without
-replacing an occupied slot. See [restoring the three defaults](flood_filtering.md#restore-the-factory-seeded-rows).
+replacing an occupied slot. See [restoring the five defaults](flood_filtering.md#restore-the-factory-seeded-rows).
 
 **Remote-admin lockout warning:** There are no hidden payload-type or short-hop
 exceptions. FPF7 drop and rate rows may block `req`, `response`, `txt_msg`,

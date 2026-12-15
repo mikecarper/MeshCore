@@ -249,6 +249,7 @@ static_assert(mesh::HostCliBridge::REMOTE_REPLY_MAX
 #define FLOOD_PACKET_FILTER_TEMP_FILE "/flood_filter.tmp"
 #define FLOOD_PACKET_FILTER_BACKUP_FILE "/flood_filter.bak"
 #define FLOOD_WARDRIVING_DEFAULTS_FILE  "/flood_wd2"
+#define FLOOD_UNSCOPED_DEFAULTS_FILE   "/flood_h10"
 #define FLOOD_PACKET_FILTER_BLACKLIST_FILE "/flood_filter_bl"
 #define FLOOD_CHANNEL_SCOPE_FILE      "/flood_ch_scope"
 #define FLOOD_CHANNEL_SCOPE_TEMP_FILE "/flood_ch_scope.tmp"
@@ -4430,7 +4431,7 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
   bool flood_filters_loaded = loadFloodPacketFilters();
   if (flood_filters_loaded && importLegacyFloodPolicySections()) {
-    migrateDefaultWardrivingFilter();
+    if (migrateDefaultWardrivingFilter()) migrateDefaultUnscopedDrops();
   }
 #else
   loadFloodPacketFilterBlacklist();
@@ -7149,11 +7150,8 @@ static void seedWardrivingFloodPacketFilter(Entry& entry, uint8_t min_hops) {
 }
 #endif
 
-void MyMesh::seedDefaultFloodPacketFilters() {
-  // Slots 0, 1 and 2 carry the built-in defaults; without a table there is
-  // nothing to seed and the node forwards unfiltered.
-  if (flood_packet_filter_slots == 0) return;
-  auto& entry = flood_packet_filters[0];
+template<typename Entry>
+static void seedOtaFloodPacketFilter(Entry& entry) {
   memset(&entry, 0, sizeof(entry));
   entry.active = true;
   entry.payload_type = PAYLOAD_TYPE_OTA;
@@ -7162,6 +7160,38 @@ void MyMesh::seedDefaultFloodPacketFilters() {
   entry.suspend_on_temp_radio = true;
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
   entry.drop_on_match = true;
+#endif
+}
+
+#if MESH_ENABLE_FLOOD_RULE_ENGINE
+template<typename Entry>
+static void seedUnscopedFloodDrops(Entry* entries) {
+  for (unsigned i = 0; i < 2; ++i) {
+    auto& entry = entries[i];
+    memset(&entry, 0, sizeof(entry));
+    entry.active = true;
+    entry.payload_type = i == 0 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_GRP_DATA;
+    entry.min_hops = 10;
+    entry.max_hops = FLOOD_PACKET_FILTER_MAX_HOPS;
+    entry.incoming_scope_kind = FloodFilterPolicy::RULE_IN_NONE;
+    entry.drop_on_match = true;
+  }
+}
+
+// These tables load separately. Preserve them even if recovery is pending.
+bool MyMesh::hasSeparateFloodFilters() const {
+  return _fs && (_fs->exists(FLOOD_CHANNEL_SCOPE_REQUIRE_FILE)
+      || _fs->exists(FLOOD_CHANNEL_SCOPE_REQUIRE_TEMP_FILE)
+      || _fs->exists(FLOOD_GROUP_MODERATION_FILE)
+      || _fs->exists(FLOOD_GROUP_MODERATION_TEMP_FILE)
+      || _fs->exists(FLOOD_GROUP_MODERATION_BACKUP_FILE));
+}
+#endif
+
+void MyMesh::seedDefaultFloodPacketFilters() {
+  if (flood_packet_filter_slots == 0) return;
+  seedOtaFloodPacketFilter(flood_packet_filters[0]);
+#if MESH_ENABLE_FLOOD_RULE_ENGINE
 
   // Preserve the former channel-block default as a normal FPF7 rule. Channel
   // authentication limits this any-type row to GRP_TXT and GRP_DATA packets.
@@ -7177,6 +7207,17 @@ void MyMesh::seedDefaultFloodPacketFilters() {
   bridge_wardriving.min_hops = 0;
   bridge_wardriving.transport_modes = FloodFilterPolicy::RULE_MODE_BRIDGE
       | FloodFilterPolicy::RULE_MODE_CROSS;
+
+  // Leave room for legacy settings until they have been imported. A fresh
+  // install can commit all five defaults in its first policy write.
+  if (flood_packet_filter_slots < 5 || hasSeparateFloodFilters()) return;
+  if (_fs && (!_prefs.flood_channel_data_enabled
+      || _prefs.flood_channel_data_max_hops != FLOOD_CHANNEL_HOPS_ALL
+      || _fs->exists(LEGACY_FLOOD_CHANNEL_BLOCK_FILE)
+      || _fs->exists(FLOOD_PACKET_FILTER_BLACKLIST_FILE)
+      || _fs->exists(FLOOD_CHANNEL_SCOPE_FILE)
+      || _fs->exists(FLOOD_CHANNEL_SCOPE_TEMP_FILE))) return;
+  seedUnscopedFloodDrops(flood_packet_filters + 3);
 #endif
 }
 
@@ -7230,6 +7271,46 @@ bool MyMesh::migrateDefaultWardrivingFilter() {
   if (!_fs->exists(FLOOD_WARDRIVING_DEFAULTS_FILE)) return false;
 #endif
   return true;
+}
+
+bool MyMesh::migrateDefaultUnscopedDrops() {
+  if (!_fs || !flood_policy_has_embedded_sections || flood_policy_capacity_limited
+      || flood_packet_filter_slots < 5 || _fs->exists(FLOOD_UNSCOPED_DEFAULTS_FILE)) return true;
+
+  // Only the exact three-row factory policy qualifies. Disabled rows still
+  // occupy their slots. Compare one entry at a time to bound stack usage.
+  auto original_defaults = [this]() {
+    for (uint8_t i = 3; i < flood_packet_filter_slots; ++i) {
+      if (flood_packet_filters[i].active) return false;
+    }
+    if (flood_packet_filter_blacklist_count || flood_channel_data_rule_slot != 0xff
+        || flood_channel_data_rule_max_hops != FLOOD_CHANNEL_HOPS_ALL
+        || hasSeparateFloodFilters()) return false;
+    for (const auto& scope : floodChannelScopes()) {
+      if (scope.target_id) return false;
+    }
+    FloodPacketFilterEntry expected;
+    seedOtaFloodPacketFilter(expected);
+    if (!FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[0], expected)) return false;
+    seedWardrivingFloodPacketFilter(expected, DEFAULT_WARDRIVING_MAX_HOPS + 1);
+    if (!FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[1], expected)) return false;
+    expected.min_hops = 0;
+    expected.transport_modes = FloodFilterPolicy::RULE_MODE_BRIDGE | FloodFilterPolicy::RULE_MODE_CROSS;
+    return FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[2], expected);
+  };
+  if (original_defaults()) {
+    seedUnscopedFloodDrops(flood_packet_filters + 3);
+    if (!saveFloodPacketFilters()) {
+      memset(flood_packet_filters + 3, 0, 2 * sizeof(FloodPacketFilterEntry));
+      return false;
+    }
+  }
+
+  // Mark even a customized table so deleting rules later never re-seeds it.
+  File marker = openFloodSettingsWrite(_fs, FLOOD_UNSCOPED_DEFAULTS_FILE);
+  if (!marker) return false;
+  marker.close();
+  return _fs->exists(FLOOD_UNSCOPED_DEFAULTS_FILE);
 }
 
 bool MyMesh::loadFloodPacketFilters() {

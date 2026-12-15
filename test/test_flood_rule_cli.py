@@ -251,6 +251,27 @@ static void unscopedBotFloods() {
     packet.payload[0] = mesh.rows[0].channel_hash;
   }
 }
+static void unscopedTenHopDrops() {
+  MyMesh mesh;
+  set(mesh, " type=req hops=10+ in=none drop");
+  set(mesh, " type=group_data hops=10+ in=none drop");
+  assert(mesh.rows[0].drop_on_match && mesh.rows[1].drop_on_match);
+  mesh::Packet packet{};
+  packet.payload_len = 19;
+  for (uint8_t type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_GRP_DATA, PAYLOAD_TYPE_ANON_REQ,
+                       PAYLOAD_TYPE_RESPONSE, PAYLOAD_TYPE_GRP_TXT}) {
+    const uint64_t bit = type == PAYLOAD_TYPE_REQ ? 1 : type == PAYLOAD_TYPE_GRP_DATA ? 2 : 0;
+    for (uint8_t hops : {0, 9, 10, 11, 20}) {
+      packet.path_len = hops;
+      for (uint8_t route : {ROUTE_TYPE_FLOOD, ROUTE_TYPE_TRANSPORT_FLOOD, ROUTE_TYPE_DIRECT}) {
+        packet.header = route | (type << PH_TYPE_SHIFT);
+        packet.transport_codes[0] = route == ROUTE_TYPE_TRANSPORT_FLOOD ? 0x1234 : 0;
+        auto matched = mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0);
+        assert(matched == (route == ROUTE_TYPE_FLOOD && hops >= 10 ? bit : 0));
+      }
+    }
+  }
+}
 static void dailyRuleActivity() {
   MyMesh mesh;
   set(mesh, ".1 grp_txt c=#weather n=^Alice$ a pri=2");
@@ -304,6 +325,7 @@ int main() {
   caseInsensitiveSenders();
   incomingRegionLists();
   unscopedBotFloods();
+  unscopedTenHopDrops();
   dailyRuleActivity();
 }
 '''

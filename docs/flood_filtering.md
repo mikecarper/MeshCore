@@ -172,7 +172,9 @@ slots and empty repeater-only sections. Compact target profiles retain their
 separate FPF6-era controls. `flood.moderation` has 16 slots. A new
 repeater FPF7 table starts with `ota all suspend=tempradio` in slot 1 and an
 authenticated `#wardriving hops=3+` radio drop in slot 2, and an authenticated
-`#wardriving hops=all mode=bridge,cross` drop in slot 3. ESP32 room servers seed
+`#wardriving hops=all mode=bridge,cross` drop in slot 3. Slots 4 and 5 stop
+unscoped request and group-data floods received with 10 or more hops.
+ESP32 room servers seed
 only the OTA row; their generalized engine also accepts transport-mode rules. `flood.moderation` starts empty. A row can opt into
 `suspend=tempradio`;
 temporary radio is not synonymous with OTA and can carry normal packet types
@@ -181,7 +183,7 @@ silently enable blocking.
 
 Forward-rule capacity is build-dependent. Upcoming T096 and T1 repeater LoRa-OTA
 images increase the table from 4 to 32 slots in both Full and reduced sensor
-profiles: a fresh table has 3 factory rows and room for 29 additional rules.
+profiles. A fresh table has 5 factory rows and room for 27 additional rules.
 This capacity increase does not change the saved format, clear filters, or
 renumber existing rows; no erase or filter reset is needed. The published
 October 24, 2026 images still have 4 slots until replaced with the new build.
@@ -1125,8 +1127,8 @@ get flood.filter
 | `path 9+` | 9 or more path entries |
 | `control 1+` | 1 or more path entries |
 
-On a new generalized repeater table, the three factory rules occupy slots
-1 through 3, so these unnumbered commands normally fill slots 4 through 9.
+On a new generalized repeater table, the five factory rules occupy slots
+1 through 5, so these unnumbered commands normally fill slots 6 through 11.
 ESP32 room servers and compact tables seed only OTA and use slots 2 through 7.
 Existing tables may choose different
 free slots. All six rules take effect at the thresholds shown; there are no
@@ -1415,12 +1417,37 @@ built-in rule. Removing it does not change the separate LoRa hop-limit rule.
 
 ## Restore the factory-seeded rows
 
+### Unscoped request and group-data limits
+
+Slots 4 and 5 stop a repeater from adding an eleventh hop to an unscoped
+request (`req`) or group-data packet (`group_data`, also called `grp_data`).
+A packet received with nine hops can still be forwarded if other rules allow it.
+These rules leave scoped floods, direct traffic, anonymous requests, group
+text and bridge/crossover traffic alone.
+
+On the first upgrade, repeaters with at least five slots add the pair only
+when slots 1–3 still match the original factory rules and no custom filters
+are present. Edited, disabled, deleted and cleared rules are preserved.
+Removing either or both new rules later persists across reboots.
+
+Run `get fr` to inspect your rules. To add the pair to a customized table
+without replacing occupied slots, use the unnumbered commands.
+
+```text
+set flood.rule type=req hops=10+ in=none drop
+set flood.rule type=group_data hops=10+ in=none drop
+```
+
+### Restore all five repeater rules
+
 The repeater's factory-seeded forwarding rows can be restored through the CLI:
 
 ```text
 set flood.rule.1 type=ota hops=all drop suspend=tempradio
 set flood.rule.2 type=any channel=#wardriving hops=3+ drop
 set flood.rule.3 type=any channel=#wardriving hops=all mode=bridge,cross drop
+set flood.rule.4 type=req hops=10+ in=none drop
+set flood.rule.5 type=group_data hops=10+ in=none drop
 ```
 
 Or use the equivalent short forms:
@@ -1429,9 +1456,11 @@ Or use the equivalent short forms:
 set fr.1 ota d f=t
 set fr.2 any 3+ c=#wardriving d
 set fr.3 any c=#wardriving m=bc d
+set fr.4 req 10+ i=n d
+set fr.5 grp_data 10+ i=n d
 ```
 
-These commands explicitly replace the three seeded generalized-repeater slots.
+These commands explicitly replace the five seeded generalized-repeater slots.
 Inspect them first if they may now contain other rules. Compact FPF6 builds use
 only the first command's `flood.filter.1 0x0C all suspend=tempradio` form.
 

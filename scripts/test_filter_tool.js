@@ -463,9 +463,9 @@ test("flags remote-login reach, future-type, spoofing, and policy-stop risks", (
   assert.ok(tool.ruleWarnings(sender).some((warning) => /spoofable/.test(warning)));
 });
 
-test("factory has three rules with independent radio and transport decisions", () => {
+test("factory has five rules with independent radio and transport decisions", () => {
   const rules = tool.EXAMPLES.factory;
-  assert.strictEqual(rules.length, 3);
+  assert.strictEqual(rules.length, 5);
   assert.strictEqual(rules[1].id, "wardriving-after-hop-2");
   assert.ok(tool.buildDefinition(rules[1]).includes("hops=3+"));
   for (const via of ["radio", "bridge", "cross"]) {
@@ -477,9 +477,24 @@ test("factory has three rules with independent radio and transport decisions", (
             via !== "radio" || hops >= 3,
             `${via} ${type} with ${hops} received hops, tempradio=${tempRadio}`);
           assert.strictEqual(tool.simulatePolicy(rules,
-            { ...facts, channel: "#other" }).decision.drop, false);
+            { ...facts, channel: "#other" }).decision.drop,
+            via === "radio" && type === "grp_data" && hops >= 10);
         }
       }
+    }
+  }
+});
+
+test("ten-hop defaults affect only unscoped requests and group data on radio", () => {
+  const rules = tool.EXAMPLES.factory;
+  for (const type of ["req", "grp_data", "grp_txt", "anon_req", "response"]) {
+    for (const hops of [9, 10, 11]) {
+      const facts = packet({ channel: type.startsWith("grp_") ? "#other" : "", type, hops });
+      assert.strictEqual(tool.simulatePolicy(rules, facts).decision.drop,
+        hops >= 10 && (type === "req" || type === "grp_data"));
+      assert.strictEqual(tool.simulatePolicy(rules, {
+        ...facts, route: "scoped_flood", scopeStatus: "allowed", scopeName: "#RDU",
+      }).decision.drop, false);
     }
   }
 });

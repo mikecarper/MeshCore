@@ -1,4 +1,4 @@
-"""Exercise production wardriving default migration and atomic policy storage."""
+"""Exercise repeater default migrations and atomic policy storage."""
 from pathlib import Path
 import os
 import re
@@ -301,7 +301,105 @@ void legacyAndUnavailableStorage() {
   assert(!smaller.loadFloodPacketFilters() && smaller.flood_policy_capacity_limited);
   assert(smaller.migrateDefaultWardrivingFilter()); assert(snapshot(fs) == disk);
 }
+void verifyUnscopedDrops(const MyMesh& node) {
+  for (unsigned i = 3; i <= 4; ++i) {
+    Entry expected{};
+    expected.active = true;
+    expected.drop_on_match = true;
+    expected.payload_type = i == 3 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_GRP_DATA;
+    expected.min_hops = 10;
+    expected.max_hops = 63;
+    expected.incoming_scope_kind = FloodFilterPolicy::RULE_IN_NONE;
+    assert(FloodFilterPolicy::sameRuleConfiguration(node.storage[i], expected));
+  }
+}
+void originalTable(MyMesh& node) {
+  node.seedDefaultFloodPacketFilters();
+  node.storage[3] = node.storage[4] = {};
+}
+void unscopedDefaults() {
+  for (bool upgrade : {false, true}) {
+    MemoryFS fs; MyMesh first(fs, 12);
+    if (upgrade) originalTable(first);
+    else { assert(first.loadFloodPacketFilters()); verifyUnscopedDrops(first); }
+    assert(first.saveFloodPacketFilters());
+    MyMesh boot(fs, 12); assert(boot.loadFloodPacketFilters());
+    assert(boot.migrateDefaultUnscopedDrops());
+    verifyUnscopedDrops(boot);
+    MyMesh reboot(fs, 12); assert(reboot.loadFloodPacketFilters());
+    verifyUnscopedDrops(reboot);
+    for (unsigned i = 0; i < 3; ++i)
+      assert(FloodFilterPolicy::sameRuleConfiguration(first.storage[i], reboot.storage[i]));
+    // A subsequent explicit deletion of both defaults must survive reboot.
+    reboot.storage[3] = reboot.storage[4] = {};
+    assert(reboot.saveFloodPacketFilters());
+    MyMesh cleared(fs, 12); assert(cleared.loadFloodPacketFilters());
+    auto writes = fs.write_opens;
+    assert(cleared.migrateDefaultUnscopedDrops() && writes == fs.write_opens);
+    assert(!cleared.storage[3].active && !cleared.storage[4].active);
+  }
+  for (unsigned mode = 0; mode < 10; ++mode) {
+    MemoryFS fs; MyMesh writer(fs, 12); originalTable(writer);
+    switch (mode) {
+      case 0: writer.storage[0].priority = 7; break;
+      case 1: writer.storage[1].extra.disabled = 1; break;
+      case 2: writer.storage[2] = {}; break;
+      case 3: writer.storage[11] = writer.storage[0]; break;
+      case 4: writer.storage[3] = writer.storage[0]; break;
+      case 5: writer.storage[0] = writer.storage[1] = writer.storage[2] = {}; break;
+      case 6: fs.put(FLOOD_GROUP_MODERATION_FILE, {42}); break;
+      case 7: fs.put(FLOOD_CHANNEL_SCOPE_REQUIRE_FILE, {42}); break;
+      case 8: writer.flood_packet_filter_blacklist_count = 1;
+              writer.flood_packet_filter_blacklist[0][0] = 42; break;
+      case 9: writer.flood_channel_scopes[0].target_id = 1;
+              writer.flood_channel_scopes[0].selector =
+                  FloodFilterPolicy::encodeChannelScopeTargetSelector(0, true);
+              std::strcpy(writer.flood_channel_direct_scopes[0], "#Local"); break;
+    }
+    assert(writer.saveFloodPacketFilters());
+    auto before = fs.get(FLOOD_PACKET_FILTER_FILE);
+    MyMesh boot(fs, 12); assert(boot.loadFloodPacketFilters());
+    assert(boot.migrateDefaultUnscopedDrops());
+    assert(fs.exists(FLOOD_UNSCOPED_DEFAULTS_FILE));
+    assert(fs.get(FLOOD_PACKET_FILTER_FILE) == before);
+    checkOthers(boot, writer, 255);
+  }
+  // A legacy channel-block import needs the first free slot before migration.
+  {
+    MemoryFS fs; fs.put(LEGACY_FLOOD_CHANNEL_BLOCK_FILE, {42});
+    MyMesh legacy(fs, 12); assert(legacy.loadFloodPacketFilters());
+    assert(!legacy.storage[3].active && !legacy.storage[4].active);
+    assert(legacy.migrateDefaultUnscopedDrops() && !fs.exists(FLOOD_UNSCOPED_DEFAULTS_FILE));
+  }
+  // A committed factory pair needs only a marker on the next boot. Avoid
+  // rewriting the policy if the marker was interrupted.
+  {
+    MemoryFS fs; MyMesh fresh(fs, 12); fresh.seedDefaultFloodPacketFilters();
+    assert(fresh.saveFloodPacketFilters());
+    fs.faults.insert("open:w:/flood_filter.tmp");
+    assert(fresh.migrateDefaultUnscopedDrops());
+    assert(fs.exists(FLOOD_UNSCOPED_DEFAULTS_FILE));
+    verifyUnscopedDrops(fresh);
+  }
+  for (const char* fault : {"open:w:/flood_filter.tmp", "rename:/flood_filter.tmp:/flood_filter",
+                             "open:w:" FLOOD_UNSCOPED_DEFAULTS_FILE}) {
+    MemoryFS fs; MyMesh node(fs, 12); originalTable(node);
+    assert(node.saveFloodPacketFilters());
+    fs.faults.insert(fault);
+    assert(!node.migrateDefaultUnscopedDrops());
+    assert(!fs.exists(FLOOD_UNSCOPED_DEFAULTS_FILE));
+    assert(node.storage[3].active == node.storage[4].active);
+    fs.faults.clear();
+    MyMesh reboot(fs, 12); assert(reboot.loadFloodPacketFilters());
+    assert(reboot.migrateDefaultUnscopedDrops()); verifyUnscopedDrops(reboot);
+  }
+  MemoryFS fs; MyMesh small(fs, 4); small.seedDefaultFloodPacketFilters();
+  assert(!small.storage[3].active);
+  assert(small.saveFloodPacketFilters() && small.migrateDefaultUnscopedDrops());
+  assert(!fs.exists(FLOOD_UNSCOPED_DEFAULTS_FILE));
+}
 int main() {
+  unscopedDefaults();
   MemoryFS fs; MyMesh fresh(fs, 12); fresh.seedDefaultFloodPacketFilters();
   assert(fresh.storage[1].active && fresh.storage[1].min_hops == DEFAULT_WARDRIVING_MAX_HOPS + 1);
   assert(fresh.storage[2].min_hops == 0);
@@ -335,7 +433,8 @@ class WardrivingDefaultMigrationTests(unittest.TestCase):
         default = re.search(r'#ifndef DEFAULT_WARDRIVING_MAX_HOPS\s+\n?\s*#define DEFAULT_WARDRIVING_MAX_HOPS\s+(\d+)\s*\n#endif', source)
         self.assertIsNotNone(default)
         self.assertEqual(default.group(1), '2')
-        self.assertRegex(source, r'if\s*\(flood_filters_loaded\s*&&\s*importLegacyFloodPolicySections\(\)\)\s*\{\s*migrateDefaultWardrivingFilter\(\);')
+        self.assertRegex(source, r'if\s*\(flood_filters_loaded\s*&&\s*importLegacyFloodPolicySections\(\)\)\s*\{\s*'
+                                 r'if \(migrateDefaultWardrivingFilter\(\)\) migrateDefaultUnscopedDrops\(\);')
         fs = HARNESS[:HARNESS.index('@STORE@')]
         fs = fs.replace('bool short_write = false;', 'bool short_write = false;\n  unsigned write_opens = 0;')
         fs = fs.replace("if (mode[0] == 'w') files[path]", "if (mode[0] == 'w') ++write_opens;\n    if (mode[0] == 'w') files[path]")
@@ -360,19 +459,26 @@ class WardrivingDefaultMigrationTests(unittest.TestCase):
         owner = CLASS.replace('@ENTRY@', extract_braced(header, 'struct FloodPacketFilterEntry'))
         owner = owner.replace('@SCOPE@', extract_braced(header, 'struct FloodChannelScopeEntry'))
         owner = owner.replace('void seedDefaultFloodPacketFilters() { ++seeded; }',
-                              'void seedDefaultFloodPacketFilters();\n  bool migrateDefaultWardrivingFilter();')
+                              '''void seedDefaultFloodPacketFilters();
+  bool migrateDefaultWardrivingFilter();
+  bool hasSeparateFloodFilters() const;
+  bool migrateDefaultUnscopedDrops();
+  struct { bool flood_channel_data_enabled = true;
+           uint8_t flood_channel_data_max_hops = FLOOD_CHANNEL_HOPS_ALL; } _prefs;''')
+        paths = '\n'.join(re.findall(r'^#define (?:LEGACY_)?FLOOD_\w+_FILE\s+"[^"]+"', source, re.M))
         parts = ['#include <algorithm>', fs, prelude,
-                 '#define DEFAULT_WARDRIVING_CHANNEL "#wardriving"\n#define FLOOD_WARDRIVING_DEFAULTS_FILE "/flood_wd2"', default.group(), owner]
+                 '#define DEFAULT_WARDRIVING_CHANNEL "#wardriving"', paths, default.group(), owner]
         parts.append(extract_braced((ROOT / 'src/helpers/TxtDataHelpers.cpp').read_text(), 'void StrHelper::strncpy('))
         # Keep the production shared constructor template and both call sites.
-        builder = source.index('seedWardrivingFloodPacketFilter(')
-        template = source.rfind('template', 0, builder)
-        parts.append(extract_braced(source[template:], 'template'))
+        for helper in ('seedWardrivingFloodPacketFilter', 'seedOtaFloodPacketFilter', 'seedUnscopedFloodDrops'):
+            template = source.rfind('template', 0, source.index('static void ' + helper + '('))
+            parts.append(extract_braced(source[template:], 'template'))
         for marker in ('static File openFloodSettingsRead(', 'static File openFloodSettingsWrite(',
                        'static uint32_t updateFloodSettingsHash(', 'static bool verifyFloodSettingsWrite(',
                        'static bool isValidStoredFloodFilterScopeName(', 'static bool isValidStoredFloodRuleRegionName(',
                        'void MyMesh::seedDefaultFloodPacketFilters(', 'bool MyMesh::isFloodChannelDataRule(',
                        'bool MyMesh::loadFloodPacketFilters(', 'bool MyMesh::saveFloodPacketFilters(',
+                       'bool MyMesh::hasSeparateFloodFilters(', 'bool MyMesh::migrateDefaultUnscopedDrops(',
                        'bool MyMesh::migrateDefaultWardrivingFilter('):
             parts.append(extract_braced(source, marker))
         parts.append(SCENARIOS)

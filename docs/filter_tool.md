@@ -161,8 +161,8 @@ same six rules.
         <code>when path=blacklist do drop</code>
       </button>
       <button type="button" data-example="factory">
-        <span>Three defaults: OTA, distant #wardriving, and bridge/crossover #wardriving</span>
-        <code>when type=ota tempradio=inactive do drop<br>when channel=#wardriving hops=3+ do drop<br>when channel=#wardriving via=bridge,cross do drop</code>
+        <span>Five repeater defaults for OTA, #wardriving and unscoped floods</span>
+        <code>when type=ota tempradio=inactive do drop<br>when channel=#wardriving hops=3+ do drop<br>when channel=#wardriving via=bridge,cross do drop<br>when type=req hops=10+ rx.scope=none do drop<br>when type=grp_data hops=10+ rx.scope=none do drop</code>
       </button>
       <button type="button" data-example="wildcards">
         <span>Set #BlackHole86 scope on login and bucket-matched other traffic</span>
@@ -181,7 +181,7 @@ same six rules.
         <button type="button" data-role="reset-form">Reset form</button>
       </div>
 
-      <p class="filter-field-help">The factory example contains all three repeater defaults.
+      <p class="filter-field-help">The factory example contains all five repeater defaults.
         The playground's <code>via=</code> traffic-path matcher corresponds to firmware
         <code>mode=radio|bridge|cross|bridge,cross</code>; the advanced Active/Shadow/Disabled
         mode is a separate playground setting. See the

@@ -956,7 +956,7 @@ for artifact hashes, tests, upgrade behavior and hardware limits.
 
 The `Heltec_t096_repeater_lora_ota_no_external_sensors` and corresponding T1
 recipes now use 32 forward-filter slots instead of four in both sensor
-options. Three factory rows leave 29 additional rules on a fresh policy.
+options. Five factory rows leave 27 additional rules on a fresh policy.
 The earlier four-slot measurements above remain historical. Other current
 nRF52 repeater recipes have 47 or 63 slots; historical, pinned transition
 bridge images are not normal repeater release profiles.

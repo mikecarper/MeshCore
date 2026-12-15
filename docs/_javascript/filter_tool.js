@@ -1303,6 +1303,16 @@
         channel: "#wardriving",
         via: "bridge,cross",
       },
+      {
+        ...documentedDropRule("unscoped-req-10", "req", "10+"),
+        owner: "system",
+        incoming: "none",
+      },
+      {
+        ...documentedDropRule("unscoped-group-data-10", "grp_data", "10+"),
+        owner: "system",
+        incoming: "none",
+      },
     ]),
   });
 
