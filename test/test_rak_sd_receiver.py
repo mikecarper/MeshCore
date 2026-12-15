@@ -382,6 +382,7 @@ int main() {
 #include <cstring>
 #include <new>
 #include "src/helpers/ota/OtaStore.h"
+#include "src/helpers/ota/OtaSlotDeflate.h"
 #include "src/helpers/ota/OtaBlInfo.h"
 #include "src/helpers/ota/OtaRakStoragePolicy.h"
 #include "src/helpers/nrf52/Rak4631SharedSpi.h"
@@ -439,6 +440,7 @@ public:
 };
 class OtaStoreSdNrf52 : public Store {
 public:
+  ExternalSlotBuffers* _slot_scratch = nullptr;
   bool probeMedia() { assert(card && !rak4631_ethernet_owns_spi()); ++sd_probes; return media; }
   bool releaseBus() { return release_ok && size == 0; }
   const char* last_error() const { return "SD test"; }
@@ -451,10 +453,14 @@ int main() {
   {
     OtaStoreAdaptiveNrf52 store;
     auto* stable_sd = &store.sdStore();
+    assert(!stable_sd->_slot_scratch);
     assert(!store.usesSd() && !store.usesQspi() && !store.usesInternal());
     assert(!store.usesExternal() && store.capacity() == 0 && store.staged_size() == 0);
     assert(card_checks == 0 && sd_probes == 0 && probes == 0);
     assert(store.selectStorage() && store.usesSd() && store.usesExternal());
+    auto* scratch = stable_sd->_slot_scratch;
+    assert(scratch);
+    memset(scratch, 0x5a, sizeof(*scratch));
     assert(sd_probes == 1 && probes == 0);
     assert(store.plan_layout(true, 100000, 365, 100000, false));
     assert(store.begin(100370));
@@ -474,13 +480,17 @@ int main() {
     store.clear();
     assert(store.plan_layout(true, 40960, 365, 40960, true));
     assert(store.usesInternal() && &store.sdStore() == stable_sd);
+    assert(!stable_sd->_slot_scratch);
     assert(store.begin(41330) && !store.resetSelection());
     store.clear();
     assert(store.plan_layout(true, 100000, 365, 100000, false) && store.usesSd());
+    assert(stable_sd->_slot_scratch == scratch);
     release_ok = false;
     assert(!store.resetSelection() && store.usesSd());
+    assert(stable_sd->_slot_scratch == scratch);
     release_ok = true;
     assert(store.resetSelection() && !store.usesSd());
+    assert(!stable_sd->_slot_scratch);
     assert(&store.sdStore() == stable_sd);
   }
   assert(internal_live == 0 && nor_live == 0);
@@ -535,7 +545,7 @@ int main() {
         for legacy_combined in (False, True):
             with self.subTest(legacy_combined=legacy_combined):
                 defines = ["OTA_RAK15002_SD_STORE", "OTA_INTERNAL_BOOTLOADER_UPDATE",
-                           "OTA_RAK_AUTO_STORE"]
+                           "OTA_RAK_AUTO_STORE", "MOTA_RAK_SD_SLOT_SCRATCH"]
                 if legacy_combined:
                     defines.append("RAK4631_COMBINED_ETHERNET")
                 run_cpp(source, defines)

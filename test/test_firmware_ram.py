@@ -520,6 +520,19 @@ int main() {
         parts = ram.requirements("NRF52_PLATFORM", flags, "xiao_companion_radio_full")["components"]
         self.assertEqual(parts["ota_slot_buffer"], 4114)
 
+    def test_only_adaptive_sd_snapshots_borrow_flash_storage(self):
+        flags = {"ENABLE_OTA": 1, "OTA_SD_STORE": 1, "OTA_RAK_AUTO_STORE": 1,
+                 "OTA_RAK15002_SD_STORE": 1}
+        parts = ram.requirements("NRF52_PLATFORM", flags, "RAK_4631_repeater")["components"]
+        self.assertNotIn("ota_slot_buffer", parts)
+        self.assertEqual(parts["ota_encoder_workspace"], 1040)
+        for other in ({"ENABLE_OTA": 1, "OTA_SD_STORE": 1},
+                      {**flags, "COMPANION_RADIO_FULL": 1},
+                      {**flags, "OTA_SEEDER_ONLY": 1, "MOTA_MANUAL_COMPANION_SLOTS": 1}):
+            with self.subTest(flags=other):
+                self.assertEqual(ram.requirements("NRF52_PLATFORM", other, "test")["components"]["ota_slot_buffer"],
+                                 4114)
+
     def test_tracker_slot_compression_workspace(self):
         for board in ("MOTA_T1000_MANUAL_SLOTS", "MOTA_X1_LFS_SLOTS"):
             for bits in (None, 9, 10):
@@ -1557,7 +1570,7 @@ int main() {
     def test_rak_repeater_compact_rule_and_oled_budgets_keep_every_other_reserve(self):
         flags = {
             "ENABLE_OTA": 1, "OTA_RAK_AUTO_STORE": 1, "OTA_QSPI_STORE": 1,
-            "OTA_RAK15002_SD_STORE": 1, "OTA_FLASH_STORE": 1,
+            "OTA_RAK15002_SD_STORE": 1, "OTA_SD_STORE": 1, "OTA_FLASH_STORE": 1,
             "MESHCORE_OTA_DEVICE_DEFLATE": 1, "MESH_CLIENT_REPEATER_ONLY": 1,
             "DISPLAY_CLASS": "SSD1306Display",
         }
@@ -1572,13 +1585,12 @@ int main() {
             "flood_rule_activity": 7 * (63 + 2) * 4 + 16,
             "ota_generic_source_buffers": 3616,
             "ota_encoder_workspace": 1040,
-            "ota_slot_buffer": 4114,
             "ota_self_source_scratch": 4128,
             "display_pixels_and_driver": 2048,
             "screen_objects_and_history": 2048,
             "allocation_and_transient_margin": 4096,
         })
-        self.assertEqual(selected["required_heap_bytes"], 86534)
+        self.assertEqual(selected["required_heap_bytes"], 82420)
         self.assertEqual(selected["required_contiguous_bytes"], 63 * 296 + 16)
         # Rule compaction and same-driver OLED accounting retain the other
         # reserves. Payload-bound narrowing saves another four bytes per row.
@@ -1586,7 +1598,7 @@ int main() {
         # the existing real-ELF gate.
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "firmware.elf"
-            for available, expected in ((81668, False), (86533, False), (86534, True)):
+            for available, expected in ((81668, False), (82419, False), (82420, True)):
                 with self.subTest(available=available):
                     elf32(path, {"__HeapBase": (0x20010000, 0),
                                  "__HeapLimit": (0x20010000 + available, 0)})

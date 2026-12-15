@@ -13,6 +13,7 @@ class MainBoard;
 namespace ota {
 
 class OtaCacheSdNrf52;
+struct ExternalSlotBuffers;
 
 // Persistent nRF52840 OTA store backed by the MeshTower V2 microSD socket.
 // The .mota remains a normal file, but is preallocated contiguously so the
@@ -76,6 +77,14 @@ public:
 
 private:
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
+#if defined(OTA_RAK_AUTO_STORE) && defined(OTA_RAK15002_SD_STORE) && !defined(OTA_TOWER_AUTO_STORE) && \
+    !defined(MOTA_BOOT_SLOT_UPLOAD_SUPPORTED) && !defined(OTA_SEEDER_ONLY)
+#define MOTA_RAK_SD_SLOT_SCRATCH 1
+  friend class OtaStoreAdaptiveNrf52;
+  ExternalSlotBuffers* _slot_scratch = nullptr;
+#else
+  static constexpr ExternalSlotBuffers* _slot_scratch = nullptr;
+#endif
   bool checkBootSlot(const OtaBootSlot& slot, bool check_hash);
 #ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
   class SlotWriter;

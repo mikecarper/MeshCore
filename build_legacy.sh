@@ -4451,6 +4451,12 @@ apply_lora_ota_no_external_sensors_profile() {
   fi
 }
 
+# The same GCC size options as the RAK4631 Full Companion. Keep these
+# limited to the profiles measured with compressed firmware slots enabled.
+apply_nrf52_slot_size_flags() {
+  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-caller-saves -fno-tree-dominator-opts -fno-reorder-blocks -fno-tree-loop-im -fno-tree-pre -fno-tree-slsr -fno-code-hoisting"
+}
+
 apply_rak_full_size_profile() {
   [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
@@ -4479,6 +4485,7 @@ apply_rak_full_size_profile() {
         # Select the standard BME680 driver and share float altitude math.
         append_platformio_build_unflags "-DENV_INCLUDE_BME680_BSEC=1"
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UENV_INCLUDE_BME680_BSEC -DMESH_RAK_COMPACT_SENSORS=1 -DED25519_COMPACT_FIELD=1"
+        apply_nrf52_slot_size_flags
         record_build_reduction \
           "BME680 reports raw gas resistance instead of Bosch BSEC air-quality score and accuracy. Temperature, humidity, pressure and altitude retained."
       fi
@@ -4832,6 +4839,7 @@ apply_companion_radio_full_profile() {
       record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
       record_build_reduction "RAK3401: verbose mesh debug output omitted; runtime USB packet logging retained"
     elif [[ "${env_name,,}" == heltec_t096_companion_radio_full_fem* ||
+            "${env_name,,}" == wiotrackerl1_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
             "${env_name,,}" == mesh_pocket_companion_radio_full ||
             "${env_name,,}" == heltec_t1_companion_radio_full ||
@@ -4839,6 +4847,7 @@ apply_companion_radio_full_profile() {
       # Share CLI code and retain every OTA target name within the existing app slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
       if [[ "${env_name,,}" == mesh_pocket_companion_radio_full ||
+            "${env_name,,}" == wiotrackerl1_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
             "${env_name,,}" == heltec_t096_companion_radio_full_fem* ]]; then
         # Retain the board UI, Reader and both transports in the 696 KiB slot.
@@ -4881,6 +4890,11 @@ apply_companion_radio_full_profile() {
     if [[ "$env_name" != MeshTracker_X1_companion_radio_full && "$env_name" != t1000e_companion_radio_full ]] &&
         pio_env_has_effective_define "$pio_env_name" QSPIFLASH; then
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMOTA_CUSTOM_LFS_SLOTS=1"
+    fi
+    if [ "$env_name" = "WioTrackerL1_companion_radio_full" ]; then
+      # Keep all three display modes, debug logging and QSPI firmware slots.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_READER_COMPACT_STREAM=1"
+      apply_nrf52_slot_size_flags
     fi
     if [ "$env_name" = "MeshTracker_X1_companion_radio_full" ]; then
       # Preserve both transports, contacts, channels and saved-slot support

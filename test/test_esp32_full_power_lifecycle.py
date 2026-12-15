@@ -163,6 +163,7 @@ struct MQTTNodeInfo {
 };
 struct MQTTBridge : AbstractBridge {
   bool isStartPending() const { return false; }
+  bool isNetworkUp() const { return WiFi.isConnected(); }
   template<class... Args> explicit MQTTBridge(Args...) {}
   void setDeviceID(const char*) {} void setFirmwareVersion(const char*) {}
   void setBoardModel(const char*) {} void setBuildDate(const char*) {}
@@ -277,7 +278,9 @@ struct MyMesh {
   mesh::powerdiag::Mask pendingWorkReason(@IDLE_PARAMETER@) const;
   @INLINE_METHODS@
   void defaults() { @DEFAULTS@ }
-  void startupSetup() { @STARTUP@ }
+  void startupSetup() {
+@STARTUP@
+  }
   void startupBridge() { @BOOT_BRIDGE@ }
   void servicePortal() { @PORTAL_LOOP@ }
   void manifestAttempt() { @MANIFEST@ }
@@ -447,7 +450,7 @@ class ESP32FullPowerLifecycleTest(unittest.TestCase):
         boot_start = begin_body.index("// Defer construction to avoid static init crashes")
         boot_start = begin_body.rfind("  if (_prefs.bridge_enabled", 0, boot_start)
         boot_bridge = extract_braced(begin_body[boot_start:], "  if (_prefs.bridge_enabled")
-        startup = source[source.index("  const bool start_webui ="):]
+        startup = begin_body[begin_body.index("#if defined(NETWORK_PREFER_ETHERNET)\n  const bool start_webui ="):]
         startup = startup[:startup.index("#endif\n\n", startup.index("  if (start_webui)"))]
         tick = source.index("_webconfig->tick(millis());")
         portal_start = source.rfind("  if (_webconfig) {", 0, tick)

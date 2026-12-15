@@ -562,6 +562,7 @@ inline int stat(const char* path, struct stat*) {
         source = (ROOT / "examples/companion_radio/main.cpp").read_text()
         dispatch = re.search(
             r"#if CARDPUTER_ADV_UI\n  the_mesh_cp\.loop\(\);\n#else\n"
+            r"#if defined\(NETWORK_PREFER_ETHERNET\)\n  serviceInfrastructureLan\(\);\n#endif\n"
             r"  the_mesh\.loop\(\);\n"
             r"#ifdef RECOVERABLE_EXTERNAL_RADIO\n  if \(companion_radio_available\)\n#endif\n"
             r"    mesh::ota::ota_nrf52_confirm_trial\(\);\n#endif",
@@ -573,6 +574,11 @@ struct MyMesh { unsigned base_calls = 0; void loop() { ++base_calls; } };
 struct CardputerMesh : MyMesh { unsigned custom_calls = 0; void loop() { MyMesh::loop(); ++custom_calls; } };
 CardputerMesh the_mesh_cp;
 MyMesh& the_mesh = the_mesh_cp;
+static unsigned lan_calls = 0;
+[[maybe_unused]] static void serviceInfrastructureLan() {
+  assert(the_mesh.base_calls == 0);
+  ++lan_calls;
+}
 static unsigned confirmations = 0;
 namespace mesh::ota {
 void ota_nrf52_confirm_trial() {
@@ -587,14 +593,21 @@ int main() {
 @DISPATCH@
   assert(the_mesh.base_calls == 1);
   assert(the_mesh_cp.custom_calls == CARDPUTER_ADV_UI);
+#if defined(NETWORK_PREFER_ETHERNET)
+  assert(lan_calls == unsigned(!CARDPUTER_ADV_UI));
+#else
+  assert(lan_calls == 0);
+#endif
   assert(confirmations == unsigned(!CARDPUTER_ADV_UI && RADIO_AVAILABLE));
 }
 '''.replace("@DISPATCH@", dispatch.group())
-        for enabled in (0, 1):
+        for enabled, wired in ((0, False), (0, True), (1, False)):
             for radio_available, recoverable in ((1, False), (1, True), (0, True)):
-                with self.subTest(cardputer=enabled, radio_available=radio_available,
+                with self.subTest(cardputer=enabled, wired=wired, radio_available=radio_available,
                                   recoverable=recoverable):
                     flags = (f"-DCARDPUTER_ADV_UI={enabled}", f"-DRADIO_AVAILABLE={radio_available}")
+                    if wired:
+                        flags += ("-DNETWORK_PREFER_ETHERNET=1",)
                     if recoverable:
                         flags += ("-DRECOVERABLE_EXTERNAL_RADIO",)
                     self.run_cpp(harness, flags=flags)

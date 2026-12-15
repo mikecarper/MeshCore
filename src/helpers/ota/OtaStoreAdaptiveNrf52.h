@@ -11,6 +11,9 @@
 #if defined(OTA_RAK15002_SD_STORE)
   #include "OtaStoreSdNrf52.h"
   #include "OtaSdSpiBusNrf52.h"
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+  #include "OtaSlotDeflate.h"
+#endif
 #endif
 #if defined(RAK4631_COMBINED_ETHERNET) || defined(OTA_RAK15002_SD_STORE)
   #include "../nrf52/Rak4631SharedSpi.h"
@@ -41,12 +44,20 @@ class OtaStoreAdaptiveNrf52 : public OtaStore {
   union StoreStorage {
     OtaStoreFlashNrf52 internal;
     OtaStoreQspiNrf52 external;
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+    // SD snapshots and readback are synchronous. Neither flash backend
+    // is live in SD mode. Streaming uploads must keep their own buffers.
+    ExternalSlotBuffers sd_scratch;
+#endif
     StoreStorage() {}
     ~StoreStorage() {}
   };
   mutable StoreStorage _storage;
 
   void activateInternal() const {
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+    _sd._slot_scratch = nullptr;
+#endif
     new (&_storage.internal) OtaStoreFlashNrf52();
     _mode = INTERNAL_MODE;
   }
@@ -103,6 +114,9 @@ class OtaStoreAdaptiveNrf52 : public OtaStore {
           (strcmp(sd_identity.device_name, "4631_DFU") == 0 ||
            strcmp(sd_identity.device_name, "4631_AUTO_DFU") == 0) &&
           _sd.probeMedia()) {
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+        _sd._slot_scratch = new (&_storage.sd_scratch) ExternalSlotBuffers;
+#endif
         _mode = SD_MODE;
         _reason = "RAK15002 SD";
         return;
@@ -237,6 +251,9 @@ public:
       _storage.internal.~OtaStoreFlashNrf52();
     }
 #if defined(OTA_RAK15002_SD_STORE)
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+    _sd._slot_scratch = nullptr;
+#endif
     _prepared = false;
 #endif
     _mode = UNSELECTED;

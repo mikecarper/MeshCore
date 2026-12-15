@@ -527,7 +527,11 @@ bool OtaStoreSdNrf52::allocateSlotFile(OtaSdFile& file, const char* path, uint32
 bool OtaStoreSdNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
                                    const OtaBootSlot slots[2], OtaBootSlot& saved) {
   ExternalSlotEncoder encoder;
-  if (uploading || !image || !slots || !encoder.prepare(size, image, bootSlotCapacity())) return false;
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+  if (!_slot_scratch) return false;
+#endif
+  if (uploading || !image || !slots ||
+      !encoder.prepare(size, image, bootSlotCapacity(), ota_external_slot_deflate_supported(), _slot_scratch)) return false;
   if (!_sd->exists(slot_directory) && !_sd->mkdir(slot_directory)) return false;
   for (const char* path : slot_files) {
     OtaSdFile file;
@@ -547,7 +551,7 @@ bool OtaStoreSdNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
         file.sync() && _sd->card()->syncDevice() && file.seekSet(0);
     if (ok) ok = read_external_slot(next, [&](uint32_t, uint8_t* b, uint32_t n) {
       return file.read(b, n) == int(n);
-    }, next.sha256, image);
+    }, next.sha256, image, _slot_scratch);
     const bool closed = file.close();
     if (ok && closed) {
       saved = next;
@@ -560,6 +564,9 @@ bool OtaStoreSdNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
 }
 
 bool OtaStoreSdNrf52::checkBootSlot(const OtaBootSlot& slot, bool check_hash) {
+#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+  if (!_slot_scratch) return false;
+#endif
   if (!slot.size || !slot.offset || uint8_t(slot.media) != GPREGRET2_OTA_STAGE_SD ||
       slot.size > mota_nrf52_application_ceiling() - mota_nrf52_app_base() ||
       !mount() || !busAccessAllowed() || !_sd->card()) return false;
@@ -570,9 +577,10 @@ bool OtaStoreSdNrf52::checkBootSlot(const OtaBootSlot& slot, bool check_hash) {
         !sd_slot_range(file, _sd->card()->sectorCount(), first, count) || first != slot.offset) continue;
     uint8_t digest[32];
     auto read = [&](uint32_t, uint8_t* b, uint32_t n) { return file.read(b, n) == int(n); };
-    if (!read_external_slot(slot, read, nullptr)) return false;
+    if (!read_external_slot(slot, read, nullptr, nullptr, _slot_scratch)) return false;
     if (!check_hash) return true;
-    return file.seekSet(0) && read_external_slot(slot, read, digest) && !memcmp(slot.sha256, digest, sizeof digest);
+    return file.seekSet(0) && read_external_slot(slot, read, digest, nullptr, _slot_scratch) &&
+           !memcmp(slot.sha256, digest, sizeof digest);
   }
   return false;
 }

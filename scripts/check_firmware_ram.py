@@ -524,10 +524,13 @@ def requirements(platform, defines, target):
         # The encoder uses input offsets, not pointers: sizeof(uint16_t) per
         # bucket on every platform. This allocation is freed before radio TX.
         parts["ota_encoder_workspace"] = (1 << hash_bits) * 2 + 16
-        # QSPI-only non-Companion snapshots reuse the clean staging page.
-        # SD and streaming Companion uploads require independent buffers.
-        slot_heap = external_slots and any(name in defines for name in
-                    ("COMPANION_RADIO_FULL", "OTA_SD_STORE", "OTA_RAK15002_SD_STORE", "OTA_TOWER_AUTO_STORE"))
+        # Synchronous snapshots reuse the clean QSPI page or the adaptive
+        # RAK store's inactive flash union in SD mode (MOTA_RAK_SD_SLOT_SCRATCH).
+        # Standalone SD stores and streaming uploads still need a heap buffer.
+        shared_sd = ({"OTA_RAK_AUTO_STORE", "OTA_RAK15002_SD_STORE", "OTA_SD_STORE"}.issubset(defines)
+                     and "OTA_SEEDER_ONLY" not in defines and "OTA_TOWER_AUTO_STORE" not in defines)
+        sd_store = any(name in defines for name in ("OTA_SD_STORE", "OTA_RAK15002_SD_STORE", "OTA_TOWER_AUTO_STORE"))
+        slot_heap = external_slots and ("COMPANION_RADIO_FULL" in defines or (sd_store and not shared_sd))
         if slot_heap or (tracker_slots and "MOTA_X1_LFS_SLOTS" in defines):
             # Streaming encodes one plain block and one framed block concurrently.
             parts["ota_slot_buffer"] = 2 * 2048 + 2 + 16

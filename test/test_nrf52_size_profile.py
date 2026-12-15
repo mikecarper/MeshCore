@@ -208,12 +208,17 @@ class Nrf52SizeProfileTest(unittest.TestCase):
         self.assert_preserved_policy(result)
 
     def test_nrf52_full_seeder_compresses_all_names_and_preserves_capabilities(self):
-        for target in ("RAK_4631_companion_radio_full", "t1000e_companion_radio_full"):
+        for target in ("RAK_4631_companion_radio_full", "t1000e_companion_radio_full",
+                       "WioTrackerL1_companion_radio_full"):
             with self.subTest(target=target):
                 result = recipe(target, full=True)
                 flags = shlex.split(result["flags"])
                 self.assertEqual(result["full"], "1")
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
+                if target == "WioTrackerL1_companion_radio_full":
+                    self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
+                    self.assertIn("-DMESH_DEBUG=1", flags)
+                    self.assertNotIn("-UMESH_DEBUG", flags)
                 self.assertNotIn("-DOTA_TARGET_NAME_TABLE=0", flags)
                 for flag in ("-DOTA_SEEDER_ONLY=1", "-DCOMPANION_RADIO_FULL=1",
                              "-DCOMPANION_FEATURE_USB_MOTA_SOURCE=1",

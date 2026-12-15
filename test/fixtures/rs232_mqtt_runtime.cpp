@@ -155,6 +155,7 @@ public:
   bool isStartPending() const { return start_pending; }
   bool isStopping() const { return stopping; }
   bool isRunning() const override { return running; }
+  bool isNetworkUp() const;
   void loop() override {
     ++loops;
     if (stopping) { ++ends; running = stopping = false; return; }
@@ -169,6 +170,7 @@ static bool millisHasNowPassed(uint32_t deadline) {
   return static_cast<int32_t>(fake_millis - deadline) >= 0;
 }
 struct FakeWiFi { bool connected = true; bool isConnected() const { return connected; } } WiFi;
+bool MQTTBridge::isNetworkUp() const { return WiFi.isConnected(); }
 struct FakeBoard {
   bool ota = false, allow_start = true, allow_stop = true;
   bool isOTAUpdateRunning() const { return ota; }

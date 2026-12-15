@@ -34,6 +34,10 @@ public:
 """
 WEB_CLASS = r"""
 namespace mesh {
+namespace lan {
+bool available() { return WiFi.status() == WL_CONNECTED; }
+auto address() { return WiFi.localIP(); }
+}
 struct DebugPort {template<class... T> void printf(const char*,T...){}void println(const char*){}};
 DebugPort& usbDebugPort(){static DebugPort port;return port;}
 }
@@ -188,7 +192,7 @@ def build_and_run(scenario, *, mutation=None, full=True):
     web_source = (ROOT / 'src/helpers/esp32/WebConfigServer.cpp').read_text()
     tick = method(web_source, 'void WebConfigServer::tick(')
     setup = method(tick, 'if (_mode == MODE_SETUP && _retry_saved_wifi_in_setup && _wifi_ssid[0])')
-    promotion = method(setup, 'if (WiFi.status() == WL_CONNECTED)')
+    promotion = method(setup, 'if (mesh::lan::available())')
     idle_outer = method(tick, 'if (_mode == MODE_SETUP && WiFi.softAPgetStationNum() == 0)')
     idle = method(idle_outer, 'if (_retry_saved_wifi_in_setup && _wifi_ssid[0])')
     if mutation == 'unguarded_station':

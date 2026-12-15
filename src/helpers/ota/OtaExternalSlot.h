@@ -25,13 +25,6 @@ inline uint32_t external_slot_allocate(uint32_t media, uint32_t capacity, uint32
   return p ? p + page : 0;
 }
 
-// Keep the codec off the radio task stack. A streaming upload may end in
-// the middle of a block. Each block is independent, even across SD sectors.
-struct ExternalSlotBuffers {
-  uint8_t plain[MOTA_SLOT_BLOCK_BYTES];
-  uint8_t frame[2 + MOTA_SLOT_BLOCK_BYTES];
-};
-
 class ExternalSlotEncoder {
   std::unique_ptr<ExternalSlotBuffers> owned;
   ExternalSlotBuffers* buffers = nullptr;

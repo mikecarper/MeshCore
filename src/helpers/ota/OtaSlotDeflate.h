@@ -10,6 +10,13 @@ namespace mesh { namespace ota {
 constexpr uint16_t MOTA_SLOT_BLOCK_BYTES = 2048;
 constexpr uint16_t MOTA_SLOT_BLOCK_RAW = 0x8000;
 
+// Keep the codec off the radio task stack. A streaming upload may end in
+// the middle of a block. Each block is independent, even across SD sectors.
+struct ExternalSlotBuffers {
+  uint8_t plain[MOTA_SLOT_BLOCK_BYTES];
+  uint8_t frame[2 + MOTA_SLOT_BLOCK_BYTES];
+};
+
 // The caller supplies distinct buffers. Write the returned header in little
 // endian followed by its low 15 bits' worth of bytes from stored.
 inline uint16_t encode_slot_block(const uint8_t* input, uint16_t plainSize, uint8_t* stored) {

@@ -124,6 +124,11 @@ struct Mesh {
   void handleCommand(uint32_t,char*,char* reply) { reply[0]=0; ++command_services; }
   void handleUsbCommand(char*,char* reply) { reply[0]=0; ++command_services; }
 } the_mesh;
+static unsigned boot_health_checks;
+void mesh::ota::confirmBootHealth() {
+  assert(the_mesh.calls == boot_health_checks + 1);
+  ++boot_health_checks;
+}
 struct RoleRadio : TestRadio {
   bool canIdleBetweenReceivePolls() const { return true; }
 } radio_driver;
@@ -189,6 +194,7 @@ int main() {
   loop();
   assert(sensors.calls==3 && ui_task.calls==6 && board.sleeps==3 && !delays);
   assert(the_mesh.calls==6 && rtc_clock.calls==6 && board.watchdogs==6);
+  assert(boot_health_checks==the_mesh.calls);
   assert(board.preparations==6); // Prepare even when Morse vetoes actual sleep.
 #if !ROLE_SENSOR
   assert(board.fans==6);
