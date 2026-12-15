@@ -200,7 +200,7 @@ TASK_PREAMBLE = r'''
 #define PORTABLE_MQTT_OBSERVER 1
 #define MQTT_DEBUG_PRINTLN(...) ((void)0)
 using TickType_t = uint32_t;
-constexpr int RUNTIME_MQTT_SLOTS = 3, WL_CONNECTED = 1;
+constexpr int RUNTIME_MQTT_SLOTS = 3;
 constexpr uint32_t STATUS_RETRY_INTERVAL = 30000;
 static uint32_t tick_ms = 1, first_tick = 0, first_millis = 0;
 static uint64_t elapsed_ms = 0, stop_at_ms = UINT64_MAX;
@@ -214,7 +214,9 @@ TickType_t xTaskGetTickCount() {
 }
 uint32_t millis() { return first_millis + static_cast<uint32_t>(elapsed_ms); }
 void vTaskDelay(TickType_t ticks);
-struct { int status() { return WL_CONNECTED; } } WiFi;
+static bool wired_up = false;
+bool wiredLanReady() { return wired_up; }
+struct { bool connected = false; bool isConnected() const { return connected; } } WiFi;
 void noteObserverWifiLink(bool has_ip) { assert(!has_ip); }
 bool mqttNtpRefreshDue(unsigned long, unsigned long, unsigned long) { return false; }
 struct MQTTPrefs {
@@ -319,6 +321,7 @@ struct MQTTBridge {
     teardown.push_back("destroy");
   }
   bool waitUnlessStopping(uint32_t delay_ms);
+  bool isNetworkUp() const;
   void mqttTaskLoop();
   void applyTimezoneRules() {}
 };
@@ -347,6 +350,14 @@ int main(int argc, char** argv) {
   }
   MQTTBridge bridge;
   active_bridge = &bridge;
+  assert(!bridge.isNetworkUp());
+  wired_up = true;
+  assert(bridge.isNetworkUp());
+  wired_up = false;
+  WiFi.connected = true;
+  assert(bridge.isNetworkUp());
+  // Run the normal service iteration on Ethernet alone.
+  if (scenario == 3) { wired_up = true; WiFi.connected = false; }
   switch (scenario) {
     case 0: stop_at_ms = 187; break;          // stop while WiFi settles
     case 1: stop_at_ms = 1173; break;         // stop during ordinary service
@@ -569,7 +580,8 @@ class MqttTransportResultsTests(unittest.TestCase):
         compiler = shutil.which("g++") or shutil.which("c++")
         self.assertIsNotNone(compiler, "a host C++ compiler is required")
         bridge = "src/helpers/bridges/MQTTBridge.cpp"
-        source = TASK_PREAMBLE + method(bridge,
+        source = TASK_PREAMBLE + method(bridge, "bool MQTTBridge::isNetworkUp() const")
+        source += method(bridge,
             "bool MQTTBridge::waitUnlessStopping(uint32_t delay_ms)")
         source += method(bridge, "void MQTTBridge::mqttTaskLoop()") + TASK_MAIN
         with tempfile.TemporaryDirectory(prefix="meshcore-mqtt-stop-") as temp:
@@ -577,6 +589,7 @@ class MqttTransportResultsTests(unittest.TestCase):
             path.write_text(source, encoding="utf-8")
             exe = Path(temp) / ("worker.exe" if os.name == "nt" else "worker")
             result = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra",
+                                     "-DNETWORK_PREFER_ETHERNET=1",
                                      "-I", str(ROOT / "src"),
                                      str(path), "-o", str(exe)], text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
