@@ -1130,6 +1130,7 @@ private:
   std::unique_ptr<mesh::CompanionTelemetryTerminal> _terminal_telemetry;
   bool startTerminalTelemetry(const char* text);
   bool _terminal_telemetry_requested = false;
+  uint16_t _terminal_config_page = 0;
 #endif
   bool _terminal_trace_pending;
   uint8_t _terminal_trace_history = mesh::CompanionDelayedReplies::NO_HISTORY;
@@ -1227,6 +1228,7 @@ private:
     uint8_t peer[PUB_KEY_SIZE];
     uint8_t header[16];
     uint8_t header_size = 0;
+    uint16_t config_page = 0;
     std::unique_ptr<mesh::CompanionTelemetryTerminal> table;
 
     void clear() {

@@ -67,7 +67,30 @@ class Nrf52CliPrefixTrimTest(unittest.TestCase):
             header = Path(exact_mini['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h'
             self.assertTrue(header.is_file())
         self.assertEqual([pattern for _, pattern in exact_mini['hooks']],
-                         ['*MyMesh.cpp', '*CommonCLI.cpp', '*OtaCli.cpp', '*CLIReplyCopy.cpp'])
+                         ['*MyMesh.cpp', '*CommonCLI.cpp', '*OtaCli.cpp', '*CLIReplyCopy.cpp',
+                          '*RadioProfileCLI.cpp'])
+        beam = dict(**common, PIOENV='Tbeam_repeater_observer_mqtt',
+                    BOARD='ttgo-t-beam', test_mcu='esp32', BUILD_FLAGS=[
+                        '-DESP32_PLATFORM=1', '-DMESH_UNIVERSAL_LTO=1', '-DWITH_MQTT_BRIDGE=1',
+                        *flags[1:]])
+        with tempfile.TemporaryDirectory() as directory:
+            exact_beam = Environment(**beam, test_build=directory)
+            TRIM.install(exact_beam)
+            self.assertIn('MESH_REPEATER_CLI_PACKING', exact_beam['CPPDEFINES'])
+            for board in ('RAK_4631', 'RAK_3401'):
+                ota = Environment(**common, BUILD_FLAGS=[
+                    '-D' + board + '=1', '-DENABLE_OTA=1', *flags[1:]], test_build=directory)
+                TRIM.install(ota)
+                self.assertIn('MESH_REPEATER_CLI_PACKING', ota['CPPDEFINES'])
+                self.assertIn('*RadioProfileCLI.cpp', [pattern for _, pattern in ota['hooks']])
+            self.assertEqual([pattern for _, pattern in exact_beam['hooks']],
+                             [pattern for _, pattern in exact_mini['hooks']])
+            self.assertTrue((Path(exact_beam['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').is_file())
+            for changed in ({'BOARD': 'other'}, {'PIOENV': 'Tbeam_room_server_observer_mqtt'},
+                            {'BUILD_FLAGS': beam['BUILD_FLAGS'][1:]},
+                            {'SRC_FILTER': ['+<../examples/simple_sensor>']}):
+                with self.subTest(beam=changed), self.assertRaises(ValueError):
+                    TRIM.install(Environment(**(beam | changed), test_build=directory))
         companion = Environment(BUILD_FLAGS=[
             '-DRAK_4631=1', '-DMESH_CLI_SHARE_ERROR_PREFIXES=1',
             '-DMESH_CLI_SHARE_REPLY_COPIES=1'], CPPDEFINES=[],

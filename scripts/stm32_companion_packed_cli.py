@@ -36,6 +36,7 @@ SOURCES = MANIFEST['sources']
 TRAINING_TEXTS = tuple(MANIFEST['training'])
 STM32_TEXTS = TRAINING_TEXTS + tuple(MANIFEST['extra_literals'])
 MINI_PROFILE = MANIFEST['mini_repeater']
+RADIO_PROFILE_SOURCE = 'src/helpers/RadioProfileCLI.cpp'
 NRF52_PROFILE = MANIFEST['nrf52']
 NRF52_TEXTS = TRAINING_TEXTS + tuple(NRF52_PROFILE['extra_literals'])
 RAK4631_OTA_SOURCE = 'src/helpers/ota/OtaCli.cpp'
@@ -343,21 +344,36 @@ def generated_header(*, nrf52=False, rak4631_ota=False):
     return _render_header(arrays)
 
 
-def generate_mini_header(build_env, preprocess):
+def generate_repeater_header(build_env, preprocess, *, mini):
     arrays = {}
+
+    def collect(records):
+        for record in records:
+            for text in record['texts']:
+                if record['function'] != 'strcpy' and len(text) >= MANIFEST['format_capacity']:
+                    raise ValueError('packed repeater format exceeds its existing buffer')
+                arrays[literal_name(text)] = text
+
     for relative in MINI_PROFILE['sources']:
         source = preprocess(relative, (ROOT / relative).read_text(encoding='utf-8'))
         _, records = mini_patched_source(relative, source)
-        for record in records:
-            for text in record['texts']:
-                arrays[literal_name(text)] = text
+        collect(records)
     if len(arrays) != MINI_PROFILE['array_count']:
         raise ValueError('unreviewed Mini CLI array count')
-    build_env.Append(CPPDEFINES=['MESH_STM32_MINI_CLI_PACKING'])
+    # Reuse the reviewed radio-profile transformation and its checked set
+    # of format strings. All compact repeaters use the same dictionary.
+    source = (ROOT / RADIO_PROFILE_SOURCE).read_text(encoding='utf-8')
+    if digest(source) != SOURCES[RADIO_PROFILE_SOURCE]['input_sha']:
+        raise ValueError('unreviewed packed CLI source: ' + RADIO_PROFILE_SOURCE)
+    _, records = _checked_transform(RADIO_PROFILE_SOURCE, source,
+                                    SOURCES[RADIO_PROFILE_SOURCE], STM32_TEXTS)
+    collect(records)
+    build_env.Append(CPPDEFINES=['MESH_STM32_MINI_CLI_PACKING' if mini else 'MESH_REPEATER_CLI_PACKING'])
     # Train on the literals linked by the exact Mini release profile. It
     # shares few of the long Companion radio and Bluetooth replies.
     codec = CODEC_MODULE.train([arrays[name] for name in MINI_PROFILE['training_literals']])
-    _install_header(build_env, 'stm32-mini-packed-cli', _render_header(arrays, codec))
+    directory = 'stm32-mini-packed-cli' if mini else 'repeater-packed-cli'
+    _install_header(build_env, directory, _render_header(arrays, codec))
 
 
 def _render_header(arrays, codec=CODEC):

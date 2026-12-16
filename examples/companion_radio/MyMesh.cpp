@@ -896,10 +896,12 @@ void MyMesh::expireAppTelemetry() {
 void MyMesh::noteAppTelemetryCommand(const ContactInfo& recipient, const char* text) {
   // Tagged callers correlate one raw reply to each request and can decode it
   // themselves. The plain app CLI needs a readable continuation.
-  if (strncmp(text, "get telemetry.", 14) != 0) return;
+  const unsigned page = mesh::CompanionTelemetryTerminal::configRequest(text);
+  if (!page && strncmp(text, "get telemetry.", 14) != 0) return;
   auto* route = _serial->captureReplyRoute();
   if (!route) return;
   app_telemetry.clear();
+  app_telemetry.config_page = page;
   app_telemetry.route = route;
   app_telemetry.generation = route->sessionGeneration();
   app_telemetry.deadline = futureMillis(120000);
@@ -912,7 +914,9 @@ void MyMesh::prepareAppTelemetry(const ContactInfo& sender, uint32_t timestamp, 
       || memcmp(app_telemetry.peer, sender.id.pub_key, PUB_KEY_SIZE) != 0) return;
   std::unique_ptr<mesh::CompanionTelemetryTerminal> table(
       new (std::nothrow) mesh::CompanionTelemetryTerminal);
-  if (!table || !table->start(text, _prefs.tz_offset)) return;
+  if (!table || !(app_telemetry.config_page
+      ? table->startConfig(text, app_telemetry.config_page)
+      : table->start(text, _prefs.tz_offset))) return;
   app_telemetry.table = std::move(table);
   app_telemetry.timestamp = timestamp;
 }
@@ -11219,7 +11223,9 @@ bool MyMesh::startTerminalTelemetry(const char* text) {
   if (!_terminal_telemetry) {
     _terminal_telemetry.reset(new (std::nothrow) mesh::CompanionTelemetryTerminal);
   }
-  if (_terminal_telemetry && _terminal_telemetry->start(text, _prefs.tz_offset)) return true;
+  if (_terminal_telemetry && (_terminal_config_page
+      ? _terminal_telemetry->startConfig(text, _terminal_config_page)
+      : _terminal_telemetry->start(text, _prefs.tz_offset))) return true;
   _terminal_telemetry.reset();
   return false;
 }
@@ -11797,7 +11803,8 @@ void MyMesh::sendTerminalCommand(ContactInfo& recipient,
   _terminal_command.begin(recipient.id.pub_key, command_started_at,
                           est_timeout);
 #if COMPANION_FEATURE_TELEMETRY_DECODER
-  _terminal_telemetry_requested = strncmp(on_air_command, "get telemetry.", 14) == 0;
+  _terminal_config_page = mesh::CompanionTelemetryTerminal::configRequest(on_air_command);
+  _terminal_telemetry_requested = _terminal_config_page || strncmp(on_air_command, "get telemetry.", 14) == 0;
 #endif
   StrHelper::strzcpy(_terminal_command_target, recipient.name,
                      sizeof(_terminal_command_target));

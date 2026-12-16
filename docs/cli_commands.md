@@ -1916,6 +1916,161 @@ Older firmware may reject this command. A flasher should retain its manual
 connection option when the report is absent, unknown or conflicts with the
 selected USB device; it must not guess from the board name or shared USB ID.
 
+### Read settings over LoRa with `get config`
+
+Log in as an administrator and send `get config 1` to a repeater or room
+server. A Companion with the telemetry decoder displays a labeled table and
+tells you which page to request next. Stop at `(last)`. Each page costs one
+request and one reply, even when the Companion splits the table across
+several local messages. Nothing fetches the next page automatically.
+
+Request pages in order, for example `get config 1`, `get config 2`, then
+`get config 3`. The next setting goes into whatever space remains after the
+filters. More rules, regions or network settings can increase the page
+count. Retry a missing page by number. Each reply reads the current values,
+so start again at page 1 if settings change while you are reading.
+
+#### What comes after the filter rules
+
+The node skips unsupported groups and empty lists. Sensors with the shared
+CLI omit repeater filters. The available settings depend on the build.
+
+| Group | Values and how to read them |
+| --- | --- |
+| Repeating and flooding | `repeat.battery` and `flood.battery` give enabled state, pause percentage and resume percentage. A resume value of `0` selects the default margin. The daylight fields give enabled state, then minutes relative to sunset and sunrise. A hop exception of `0` allows zero hops. `off` disables the exception. |
+| Second radio | `radio2`, `radio2.cross` and `radio2.advert`. The live `radio2.timing` report comes last. |
+| Retries | Preset, direct retry parameters, flood retry limits, prefixes, ignored prefixes and numbered bridge buckets. |
+| Power and GPS | Selected CPU MHz or `auto`, GPS mode, GPS clock interval in hours or `default`, and the observer's radio watchdog interval where supported. |
+| Bridge | Type, enabled state, delay, source, serial settings, ESP-NOW channel, ingress and numbered routes. |
+| Battery | Profile where available, empty/full voltages, cutoff, boot threshold and repeater alert levels and region. Voltage values are in mV. |
+| MQTT | Enabled state, IATA, TX, RX, raw publishing, interval and broker slots. Each slot gives its number, preset, host and port. A dash inside a slot means unset. |
+| Network | WiFi SSID, power saving, configured TX power in dBm or `auto` and CLI state. Ethernet builds report the preferred DHCP connection and selected link status. |
+
+#### Example with a pipe in both names
+
+This example uses three requests and three replies. The node is named
+`Hill|West` and its region is `East|West`. Both short filters fit on page 2
+along with the forwarding settings.
+
+```text
+get config 1
+C2.1.0+|Hill\|West|47.58|-122.22|v1.19.0.2 (Build: Dec 16 2026)|Heltec V4.2|910.5250244,62.5,7,6|22|on|on|off,12000,40000|0|0|0.5|0.5|100.0%|0|0|minimal|64
+get config 2
+C2.2.19+|10|10|on|30|24|* F; East\|West F|#East\|West|max|4.900|1 0 10+ i=n d;2 5 10+ i=n d|off,15,0|off,0,0|off|on,30,50|on,-30,15|0|off|off|on|rooftop|on
+get config 3
+C2.3.40.|on|3|2|400|200|off|1|off|off|off|none|none|off~54|10|clock|12~58|none~69|3000|4200|3100 mV|3350 mV|on|25|10|#East\|West~86|auto~90|off
+```
+
+The Companion displays the following rows.
+
+```text
+Config 1 (next: get config 2)
+name=Hill|West
+lat=47.58
+lon=-122.22
+ver=v1.19.0.2 (Build: Dec 16 2026)
+board=Heltec V4.2
+radio=910.5250244,62.5,7,6
+tx=22
+radio.rxgain=on
+radio.fem.rxgain=on
+radio.rxps=off,12000,40000
+agc.reset.interval=0
+rxdelay=0
+txdelay=0.5
+direct.txdelay=0.5
+dutycycle=100.0%
+multi.acks=0
+path.hash.mode=0
+loop.detect=minimal
+flood.max=64
+Config 2 (next: get config 3)
+flood.max.unscoped=10
+flood.max.advert=10
+repeat=on
+advert.interval=30
+flood.advert.interval=24
+region=* F
+region= East|West F
+region.default=#East|West
+powersaving=max
+adc.multiplier=4.900
+fr=1 0 10+ i=n d
+fr=2 5 10+ i=n d
+repeat.battery=off,15,0
+repeat.daylight=off,0,0
+repeat.hops=off
+flood.battery=on,30,50
+flood.daylight=on,-30,15
+flood.hops=0
+radio2=off
+radio2.cross=off
+radio2.advert=on
+retry.preset=rooftop
+direct.retry=on
+Config 3 (last)
+direct.retry.heard=on
+direct.retry.margin=3
+direct.retry.count=2
+direct.retry.base=400
+direct.retry.step=200
+direct.retry.cr=off
+flood.retry.count=1
+flood.retry.path=off
+flood.retry.group.path=off
+flood.retry.advert=off
+flood.retry.prefixes=none
+flood.retry.ignore=none
+flood.retry.bridge=off
+cpu.freq=10
+gps=clock
+gps.sync.interval=12
+bridge.type=none
+battery.empty=3000
+battery.full=4200
+pwrmgt.cutoff=3100 mV
+pwrmgt.bootlock=3350 mV
+battery.alert=on
+battery.alert.low=25
+battery.alert.critical=10
+battery.alert.region=#East|West
+wifi.tx=auto
+radio2.timing=off
+```
+
+`-` means unsupported. Region rows preserve the tree indentation and flags.
+`region.default` reports the value of `region default` or `<null>` when unset.
+Each `fr` row keeps its slot number. For a compact rule, prefix the decoded
+value with `set fr.` to recover the command, for example
+`set fr.1 0 10+ i=n d`. Builds with the legacy filter engine return
+descriptive filter details instead. This is a partial backup. It excludes
+passwords, private keys and channel secrets. Channel fingerprints cannot
+restore missing keys.
+
+#### Reading the raw format
+
+Tagged requests such as `ab|get config 1` and Companions without the telemetry
+decoder return raw replies only. Backup tools should parse the raw data.
+The local table may wrap long values onto `continued=` lines.
+
+- After any echoed tag, `C2.<page>.<field>` identifies the format, one-based
+  page number (1–999) and zero-based starting field in the [field list](https://github.com/mikecarper/MeshCore/blob/keymindCascade/src/helpers/ConfigFields.h).
+  Count repeated rows only once. Region is field 24, filter rules are field
+  28 and the first forwarding setting is field 29.
+- A `+` after the field number means another page follows. A `.` means this
+  is the last page. The next character is `|` for a new value or `~` to
+  append to the previous page's last value.
+- Read left to right. An unescaped `|` advances a field. An unescaped `;`
+  adds another region, filter, retry bucket, bridge route or broker slot.
+  Inside a page, `~N|` jumps to field N, skipping unavailable settings or
+  empty lists. For example, `~54|10` assigns `10` to `cpu.freq`.
+- In **every** value, `\|` means a literal pipe, `\;` a literal semicolon,
+  `\~` a literal tilde and `\\` a literal backslash. Consume an escape with its next character
+  before looking for another separator. Keep commas and spaces intact.
+  Neither an escape pair nor a UTF-8 character crosses a page boundary.
+- Treat an error or a missing page as an incomplete read. The final marker
+  avoids an extra request to find the end.
+
 ### Report optional settings support
 
 `get config.cap` is a read-only, bounded settings-capability query shared by

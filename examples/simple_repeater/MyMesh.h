@@ -1368,6 +1368,7 @@ public:
   void begin(FILESYSTEM* fs, bool durable = true);
   void sendNodeDiscoverReq();
   const char* getFirmwareVer() override { return FIRMWARE_VERSION; }
+  bool exportConfigRules(mesh::config::Page& page) const override;
   const char* getBuildDate() override { return FIRMWARE_BUILD_DATE; }
   const char* getRole() override { return FIRMWARE_ROLE; }
   bool supportsReadOnlyPassword() const override { return true; }

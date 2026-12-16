@@ -1,4 +1,4 @@
-"""Share reviewed CLI reply prefixes in opt-in RAK and exact Mini builds.
+"""Share reviewed CLI reply prefixes in opt-in RAK, Mini and T-Beam builds.
 
 The emitted reply bytes and command behavior are unchanged. Only private build
 copies are edited; the project and downloaded libraries remain untouched.
@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'ce576391d481ed905dbf48c539d553025e249bb64d59b19afa46d23ac601a399',
-        'f1aa5e72a59e43e98df5609c3c22efaacf331a03a0b7dbc56dc258a5fd1b347f'),
+        '56c65e703eebd49d652ed803caec22ffe0aef6e7c52aaaf96621e26295f7d4cc',
+        '4c8f734f4f1ecd70b06e67184c6116eb8a0f0a4ccf65f7a7311757382115e708'),
     'src/helpers/CommonCLI.cpp': (
-        'b948c6445628559a5b240e9641a22e64dc53cfa267a2d44e17bbaaaef1b38764',
-        '9131d9edd11d70eb18705684df418698ab355735b87e1bf15b1809df24ad3a50'),
+        'd43c5839513211e9d6c0871c08f54c96f23c0435947daaef9d318c218b7c85da',
+        '031b6c2befe58b39a23f5049afbc99d965f6152e150ba1a15f137a901839b23b'),
     'src/helpers/ota/OtaCli.cpp': (
         '0321bcfe68da1a06fe7324e55ada69dbeb20bebeeb936a8dbc1fa1e772c3ba51',
         '0095f4e41fe475af2f7cfdc87cdc6cdb3fa15a13c3b4e9170f1736767a0e95e6'),
@@ -154,18 +154,26 @@ def install(build_env):
             and module.source_selected(sources, module.ROLE_SOURCES[0])
             and not any(module.source_selected(sources, source)
                         for source in module.ROLE_SOURCES[1:] + module.COMPANION_SOURCES))
-    if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or mini or companion):
-        raise ValueError('CLI prefix trim requires a qualified RAK, X1 Full or exact Mini role and shared reply copies')
+    beam = (env_name == 'Tbeam_repeater_observer_mqtt' and mcu == 'esp32'
+            and build_env.get('BOARD') == 'ttgo-t-beam'
+            and all(module._enabled(flags.get(name)) for name in
+                    ('ESP32_PLATFORM', 'MESH_UNIVERSAL_LTO', 'WITH_MQTT_BRIDGE'))
+            and module.source_selected(sources, module.ROLE_SOURCES[0])
+            and not any(module.source_selected(sources, source)
+                        for source in module.ROLE_SOURCES[1:] + module.COMPANION_SOURCES))
+    packed_repeater = mini or beam or (rak and module._enabled(flags.get('ENABLE_OTA')))
+    if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or packed_repeater or companion):
+        raise ValueError('CLI prefix trim requires a qualified role and shared reply copies')
 
     pack_rak_ota = (companion and rak4631_full
                     and module._enabled(flags.get('MESH_NRF52_COMPANION_CLI_PACKING')))
-    if mini or pack_rak_ota:
+    if packed_repeater or pack_rak_ota:
         spec = importlib.util.spec_from_file_location(
             'mesh_prefix_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
         pack = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pack)
-    if mini:
-        pack.generate_mini_header(build_env, patched_source)
+    if packed_repeater:
+        pack.generate_repeater_header(build_env, patched_source, mini=mini)
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
@@ -173,10 +181,13 @@ def install(build_env):
             relative = original.relative_to(root).as_posix()
         except ValueError:
             return node
-        if relative not in SOURCES:
+        if packed_repeater and relative == pack.RADIO_PROFILE_SOURCE:
+            content = pack.patched_source(relative, original.read_text(encoding='utf-8'))
+        elif relative not in SOURCES:
             return node
-        content = patched_source(relative, original.read_text(encoding='utf-8'))
-        if mini and relative in pack.MINI_PROFILE['sources']:
+        else:
+            content = patched_source(relative, original.read_text(encoding='utf-8'))
+        if packed_repeater and relative in pack.MINI_PROFILE['sources']:
             content, _ = pack.mini_patched_source(relative, content)
         if pack_rak_ota and relative == pack.RAK4631_OTA_SOURCE:
             content, _ = pack.rak4631_ota_patched_source(content)
@@ -197,6 +208,8 @@ def install(build_env):
 
     for name in ('MyMesh.cpp', 'CommonCLI.cpp', 'OtaCli.cpp', 'CLIReplyCopy.cpp'):
         build_env.AddBuildMiddleware(replace, '*' + name)
+    if packed_repeater:
+        build_env.AddBuildMiddleware(replace, '*RadioProfileCLI.cpp')
     print('CLI prefix trim: byte-identical replies in private build sources')
 
 

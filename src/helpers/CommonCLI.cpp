@@ -1,5 +1,6 @@
 #include "CLIReplyText.h"
 #include "ConfigCapabilities.h"
+#include "ConfigPage.h"
 #include "BrowserRadioDefaults.h"
 #include "HardwareCommand.h"
 #include <helpers/RegulatorSettings.h>
@@ -36,6 +37,9 @@
 #include "HilStartupTrace.h"
 #include "FilePresence.h"
 #include "BridgeIngressSettings.h"
+#if MESH_ENABLE_BRIDGE_INGRESS
+#include "BridgeSourceRoutes.h"
+#endif
 #if defined(WITH_ESPNOW_BRIDGE)
 #include "ESPNowPeerSettings.h"
 #endif
@@ -111,6 +115,7 @@
 #include <stddef.h>
 #if MESH_STM32_COMPACT_PREFS_CORE
 #include "stm32/CommonPrefsCore.h"
+#include "stm32/CommonRetryPrefs.h"
 #endif
 
 #define STR_HELPER(x) #x
@@ -1834,6 +1839,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
         file.read((uint8_t *)&_prefs->cad_enabled, sizeof(_prefs->cad_enabled));
       }
     // next: 295
+#if MESH_STM32_COMPACT_PREFS_CORE
+    mesh::stm32::readRetryFields(file, *_prefs, mesh::stm32::DirectRetryFields, false);
+#else
     file.read((uint8_t *)&_prefs->retry_preset, sizeof(_prefs->retry_preset));                     // 295
     file.read((uint8_t *)&_prefs->direct_retry_attempts, sizeof(_prefs->direct_retry_attempts));   // 296
     file.read((uint8_t *)&_prefs->direct_retry_base_ms, sizeof(_prefs->direct_retry_base_ms));     // 297
@@ -1846,6 +1854,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     file.read((uint8_t *)&_prefs->direct_retry_enabled, sizeof(_prefs->direct_retry_enabled));       // 307
     file.read((uint8_t *)&_prefs->direct_retry_cr_enabled, sizeof(_prefs->direct_retry_cr_enabled)); // 308
     file.read((uint8_t *)&_prefs->direct_retry_prefs_magic, sizeof(_prefs->direct_retry_prefs_magic)); // 309
+#endif
     memset(_prefs->flood_retry_prefixes, 0, sizeof(_prefs->flood_retry_prefixes));
     _prefs->flood_retry_bridge_enabled = 0;
     memset(_prefs->flood_retry_bridge_buckets, 0, sizeof(_prefs->flood_retry_bridge_buckets));
@@ -1863,6 +1872,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     if (has_flood_retry_prefs) {
       file.read((uint8_t *)&_prefs->flood_retry_attempts, sizeof(_prefs->flood_retry_attempts));     // 311
       file.read((uint8_t *)&_prefs->flood_retry_max_path, sizeof(_prefs->flood_retry_max_path));     // 312
+#if MESH_STM32_COMPACT_PREFS_CORE
+      mesh::stm32::readRetryFields(file, *_prefs, mesh::stm32::FloodRetryFields, true);
+#else
       if (file.available() >= (int)sizeof(_prefs->flood_retry_prefixes)) {
         file.read((uint8_t *)&_prefs->flood_retry_prefixes[0][0], sizeof(_prefs->flood_retry_prefixes));
       }
@@ -1903,6 +1915,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
       if (file.available() >= (int)sizeof(_prefs->telemetry_access)) {
         file.read((uint8_t *)&_prefs->telemetry_access, sizeof(_prefs->telemetry_access));
       }
+#endif
     }
 #if defined(ENABLE_OTA)
     // OTA config starts at 675, after telemetry_access. Guard every appended field so older files keep defaults.
@@ -4733,6 +4746,8 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       } else {
         strcpy(reply, MESH_CLI_REPLY_TEXT("Error, unsupported on this role", "Error, unsupported role"));
       }
+    } else if (strncmp(command, "get config ", 11) == 0) {
+      handleConfigPage(sender_timestamp, command + 11, reply);
     } else if (memcmp(command, "get ", 4) == 0) {
       handleGetCmd(sender_timestamp, command, reply);
     } else if (memcmp(command, "set ", 4) == 0) {
@@ -6848,6 +6863,218 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else {
     strcpy(reply, "unknown config");
   }
+}
+
+void CommonCLI::handleConfigPage(uint32_t sender_timestamp, const char* number, char* reply) {
+  namespace cfg = mesh::config;
+  const unsigned n = cfg::pageNumber(number);
+  if (!n) {
+    strcpy(reply, "ERR get config 1-999");
+    return;
+  }
+  char value[160];
+  cfg::Page page(reply, n, value);
+  for (uint8_t i = 0; i < cfg::Rule && !page.done(); ++i) {
+    if (i == cfg::Region) {
+      _region_map->exportTo(page);
+    } else if (i == cfg::Default) {
+      const auto* region = _region_map->getDefaultRegion();
+      page.add(i, region ? region->name : "<null>");
+    } else if (i == cfg::Version) {
+      if (snprintf(value, sizeof(value), "%s (Build: %s)", _callbacks->getFirmwareVer(),
+                   _callbacks->getBuildDate()) >= (int)sizeof(value)) {
+        page.finish(false);
+        return;
+      }
+      page.add(i, value);
+    } else if (i == cfg::Board) {
+      page.add(i, _board->getManufacturerName());
+    } else {
+      // Only fixed read keys enter the getter. In particular, never run a
+      // user-supplied subcommand or expose passwords and private keys.
+      char query[32] = "get ";
+      strcpy(query + 4, cfg::queryKey(i));
+      handleGetCmd(sender_timestamp, query, value);
+      if (strncmp(value, "> ", 2) == 0) page.add(i, value + 2);
+      else if (strstr(value, "unsupported")) page.add(i, "-");
+      else {
+        page.finish(false);
+        return;
+      }
+    }
+  }
+  page.finish(page.done() || (_callbacks->exportConfigRules(page)
+      && (page.done() || appendConfigSettings(sender_timestamp, page, value))));
+}
+
+bool CommonCLI::appendConfigSettings(uint32_t sender_timestamp, mesh::config::Page& page, char* value) {
+  namespace cfg = mesh::config;
+  // The key and any list index are generated here. Never dispatch user
+  // subcommands or enumerate credentials through the settings serializer.
+  auto read = [&](uint8_t field, unsigned slot = 0) {
+    if (page.done()) return true;
+    char command[40] = "get ";
+    const char* key = cfg::queryKey(field);
+    if (!key) return false;
+    strcpy(command + 4, key);
+    if (slot) sprintf(command + strlen(command), ".%u", slot);
+    value[0] = 0;
+    if (field == cfg::Radio2 || field == cfg::Cross || field == cfg::Timing) {
+      if (!_radio_profiles.handle(command, value, 160, sender_timestamp != 0, &_prefs->freq)) return true;
+#if defined(ESP32_PLATFORM)
+    } else if (field == cfg::Cutoff || field == cfg::Boot) {
+      if (!mesh::esp32::voltage::command(command, value, 160)) return true;
+#endif
+#if MESH_ENABLE_BRIDGE_INGRESS
+    } else if (field == cfg::Ingress || field == cfg::Route) {
+      if (!mesh::bridge::handleIngressCommand(command, value, 157) || strncmp(value, "> ", 2))
+        return false;
+#endif
+    } else {
+      handleGetCmd(sender_timestamp, command, value);
+    }
+    if (strncmp(value, "> ", 2)) {
+      return strstr(value, "unsupported") || strstr(value, "not supported")
+          || strstr(value, "unavailable") || strstr(value, "not enabled");
+    }
+    char* data = value + 2;
+    if (field == cfg::Bucket) {
+      if (!strcmp(data, "none")) return true;
+      value[0] = '0' + slot;
+      data = value;
+    }
+#if MESH_ENABLE_BRIDGE_INGRESS
+    if (field == cfg::Route && *data && !strcmp(data + 1, " off")) return true;
+#endif
+#if defined(ESP_PLATFORM)
+    if (field == cfg::WifiCli) data[strcspn(data, ",")] = 0;
+#endif
+    page.add(field, data);
+    return true;
+  };
+  auto range = [&](uint8_t first, uint8_t last) {
+    for (unsigned i = first; i <= last && !page.done(); ++i)
+      if (!read(i)) return false;
+    return true;
+  };
+
+#if MESH_ENABLE_BATTERY_FORWARDING
+  // Serialize the saved thresholds and offsets, even when disabled. The
+  // interactive daylight getter also recalculates the live relay state.
+  const auto& thresholds = _battery_forward_settings;
+  for (unsigned flood = 0; flood < 2 && !page.done(); ++flood) {
+    const auto mask = flood ? mesh::batteryforward::Flood : mesh::batteryforward::Repeat;
+    sprintf(value, "%s,%u,%u", thresholds.enabled & mask ? "on" : "off",
+            unsigned(flood ? thresholds.floodBelow : thresholds.repeatBelow),
+            unsigned(flood ? thresholds.floodResumeAt : thresholds.repeatResumeAt));
+    page.add(flood ? cfg::FloodBattery : cfg::RepeatBattery, value);
+#if MESH_ENABLE_RELAY_DAYLIGHT
+    const auto& window = _relay_daylight.settings[flood];
+    sprintf(value, "%s,%d,%d", window.enabled ? "on" : "off",
+            int(window.sunsetOffset), int(window.sunriseOffset));
+    page.add(flood ? cfg::FloodDay : cfg::RepeatDay, value);
+#endif
+    const auto hops = flood ? _forward_hops.flood : _forward_hops.repeat;
+    sprintf(value, "%u", unsigned(hops));
+    page.add(flood ? cfg::FloodHops : cfg::RepeatHops,
+             hops == mesh::batteryforward::HopExceptionOff ? "off" : value);
+  }
+#endif
+  if (!range(cfg::Radio2, cfg::BridgeRetry)) return false;
+  if (_callbacks->supportsAdvancedRetryConfig()) {
+    for (unsigned i = 1; i <= FLOOD_RETRY_BRIDGE_BUCKETS && !page.done(); ++i)
+      if (!read(cfg::Bucket, i)) return false;
+  }
+#if defined(ESP32_PLATFORM)
+  if (_prefs->cpu_freq_mhz) {
+    sprintf(value, "%u", unsigned(_prefs->cpu_freq_mhz));
+    page.add(cfg::Cpu, value);
+  } else page.add(cfg::Cpu, "auto");
+#endif
+#if ENV_INCLUDE_GPS == 1
+  if (!page.done() && _sensors->getLocationProvider()) {
+    page.add(cfg::Gps, mesh::gps::modeName(_prefs->gps_enabled, _prefs->powersaving_enabled));
+    sprintf(value, "%u", unsigned(_prefs->gps_sync_interval_hours));
+    page.add(cfg::Sync, _prefs->gps_sync_interval_hours ? value : "default");
+  }
+#endif
+#ifdef WITH_MQTT_BRIDGE
+  if (!read(cfg::Watchdog)) return false;
+#endif
+  if (!read(cfg::Bridge)) return false;
+#ifdef WITH_BRIDGE
+  if (!range(cfg::Enabled, cfg::Source)) return false;
+#endif
+#ifdef WITH_RS232_BRIDGE
+  if (!range(cfg::Rs232, cfg::Uart)) return false;
+#endif
+#ifdef WITH_ESPNOW_BRIDGE
+  if (!read(cfg::Channel)) return false;
+#endif
+#if MESH_ENABLE_BRIDGE_INGRESS
+  if (!read(cfg::Ingress)) return false;
+  for (unsigned i = 1; i <= mesh::bridge::MaxIngressRoutes && !page.done(); ++i)
+    if (!read(cfg::Route, i)) return false;
+#endif
+#if defined(NRF52_POWER_MANAGEMENT)
+  if (mesh::power::voltagePolicySupported() && !range(cfg::Profile, cfg::Boot)) return false;
+#else
+#if MESH_ENABLE_BATTERY_FORWARDING
+  if (!page.done()) {
+    sprintf(value, "%u", unsigned(batteryEmptyMv()));
+    page.add(cfg::Empty, value);
+    sprintf(value, "%u", unsigned(batteryFullMv()));
+    page.add(cfg::Full, value);
+  }
+#endif
+#if defined(ESP32_PLATFORM)
+  if (!range(cfg::Cutoff, cfg::Boot)) return false;
+#endif
+#endif
+  if (!page.done() && !strcmp(_callbacks->getRole(), "repeater")) {
+    page.add(cfg::Alert, _prefs->battery_alert_enabled ? "on" : "off");
+    sprintf(value, "%u", unsigned(_prefs->battery_alert_low_percent));
+    page.add(cfg::Low, value);
+    sprintf(value, "%u", unsigned(_prefs->battery_alert_critical_percent));
+    page.add(cfg::Critical, value);
+    page.add(cfg::AlertRegion, _prefs->battery_alert_region[0] ? _prefs->battery_alert_region : "<unset>");
+  }
+#ifdef WITH_MQTT_BRIDGE
+  if (!range(cfg::Mqtt, cfg::Interval)) return false;
+  for (unsigned i = 0; i < MAX_MQTT_SLOTS && !page.done(); ++i) {
+    const char* preset = _mqtt_prefs.mqtt_slot_preset[i];
+    const char* host = _mqtt_prefs.mqtt_slot_host[i];
+    if (!*preset && !*host) continue;
+    // Include only plain broker hosts, never URLs with embedded user info.
+    if (strpbrk(host, "@/\\?#")) host = "<redacted>";
+    snprintf(value, 160, "%u %s %s %u", i + 1, *preset ? preset : "-", *host ? host : "-",
+             unsigned(_mqtt_prefs.mqtt_slot_port[i]));
+    page.add(cfg::Slot, value);
+  }
+#endif
+#if defined(WITH_MQTT_BRIDGE) || (defined(ESP_PLATFORM) && defined(ADMIN_PASSWORD) && !defined(WEBCONFIG_DISABLED))
+  if (!range(cfg::Ssid, cfg::PowerSave)) return false;
+#endif
+#if defined(ESP_PLATFORM)
+  // Omit the changing live driver limit and WiFi connection state.
+  if (!page.done()) {
+    uint8_t power;
+    if (!mesh::wifi::readStationTxPower(power)) return false;
+    if (power == mesh::wifi::kWifiTxPowerAuto) page.add(cfg::Tx, "auto");
+    else {
+      mesh::wifi::formatTxPowerValue(power, value, 160);
+      page.add(cfg::Tx, value);
+    }
+  }
+#if defined(ADMIN_PASSWORD) && !defined(WEBCONFIG_DISABLED)
+  if (!read(cfg::WifiCli)) return false;
+#endif
+#endif
+#if defined(NETWORK_PREFER_ETHERNET)
+  page.add(cfg::Eth, "preferred,dhcp");
+  if (!read(cfg::Link)) return false;
+#endif
+  return read(cfg::Timing);
 }
 
 void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* reply) {

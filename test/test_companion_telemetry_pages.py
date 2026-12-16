@@ -121,6 +121,27 @@ int main() {
   ++owner.generation;
   assert(!mesh.sendAppTelemetryPage(&owner) && !mesh.app_telemetry.table);
 
+  const char* config = "C2.1.0+|Hill\\|West|47.58|-122.22|1.19|V4|910.525,62.5,7,6|22";
+  mesh.noteAppTelemetryCommand(peer, "7a|get config 1");
+  mesh.prepareAppTelemetry(peer, 123, config);
+  assert(!mesh.app_telemetry.table);
+  mesh.noteAppTelemetryCommand(peer, "get config 1");
+  mesh.prepareAppTelemetry(impostor, 123, config);
+  mesh.prepareAppTelemetry(peer, 123, "C2.2.19+|10");
+  mesh.prepareAppTelemetry(peer, 123, reply);
+  assert(!mesh.app_telemetry.table);
+  mesh.prepareAppTelemetry(peer, 123, config);
+  assert(mesh.app_telemetry.table);
+  memcpy(original + 16, config, strlen(config));
+  mesh.noteAppTelemetryDelivered(&owner, original, 16 + strlen(config));
+  assert(!mesh.sendAppTelemetryPage(&other));
+  assert(mesh.sendAppTelemetryPage(&owner));
+  const auto& configFrame = owner.sent.back();
+  assert(std::string(configFrame.begin()+16, configFrame.end()) ==
+    "Config 1 (next: get config 2)\nname=Hill|West\nlat=47.58\nlon=-122.22\n"
+    "ver=1.19\nboard=V4\nradio=910.525,62.5,7,6\ntx=22");
+  assert(!mesh.sendAppTelemetryPage(&owner));
+
   // One battery sample just after midnight UTC, so the negative fractional
   // offset changes the calendar date. Exercise the text-terminal path too.
   struct Terminal {
@@ -131,6 +152,14 @@ int main() {
     }
   } terminal;
   mesh::CompanionTelemetryTerminal decoder;
+  assert(decoder.startConfig(config,1));
+  while(decoder.active()) decoder.service(terminal);
+  assert(terminal.text.find("name=Hill|West\r\nlat=47.58") != std::string::npos);
+  terminal.text.clear();
+  assert(decoder.startConfig("C1.2.19+|10",2));
+  while(decoder.active()) decoder.service(terminal);
+  assert(terminal.text.find("flood.max.unscoped=10") != std::string::npos);
+  terminal.text.clear();
   const char* battery = "> EgRMF2seAcY=";
   assert(decoder.start(battery, -3.5f));
   while (decoder.active()) decoder.service(terminal);

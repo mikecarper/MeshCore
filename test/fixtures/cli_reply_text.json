@@ -1981,15 +1981,15 @@
     }
   ],
   "noncompact_tokens_sha256": {
-    "src/helpers/CommonCLI.cpp": "a5803013e69b48716f4337ba1ca2086fbd1c8fd06876b2bb06730c88d1015a0d",
-    "examples/simple_repeater/MyMesh.cpp": "05084910d7ff1670b339460714151a3eaf5d059f9372a9952ae53330fc31ebe3",
+    "src/helpers/CommonCLI.cpp": "aab4cb6e68014daec77661a0d95d0bccff982562804d69e10be92c028e861856",
+    "examples/simple_repeater/MyMesh.cpp": "fede57aaf70d5ee03162fe552440e9f66a5d1a30233e73a06c5dcfa9abdeb223",
     "src/helpers/RadioProfileCLI.cpp": "ff816306c178b1c692a1b7c33d60a0ba4fdbd4529c670be94dd6382cd1317bf2",
     "src/helpers/WirelessControl.h": "9535fdfc72c0b7ab6c6fdfb5a0780195436d2d195030598206bf0ac2a4c5f19c",
     "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
     "src/helpers/LedSettings.cpp": "df0681234ca1337148ad59caa935857bc692f98bf18603ca6d099c0382028400",
     "src/helpers/StorageLayout.cpp": "5dd1c8bcbe2902e1f22d14f9ab425465bdc38926fae23989987d850b484cbb18",
-    "examples/companion_radio/MyMesh.cpp": "1834795347f0f348b3a5d575e5f1624cb4260bac1d7dd73ac77e37fc89089a78",
+    "examples/companion_radio/MyMesh.cpp": "a6a2fd536bd7f457a154c13fcbd4574c8d8a3138e2dc5d25d256dc1216d09e5b",
     "src/helpers/CommonRadioPrefs.cpp": "31bf24fd88f1657eee7d1ee013f414dd175e781383165baf9cd71e3e329b8cbc",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",

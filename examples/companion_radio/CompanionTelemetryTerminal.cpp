@@ -86,8 +86,89 @@ void formatCoordinate(char (&text)[16], double degrees) {
 
 } // namespace
 
+bool CompanionTelemetryTerminal::startConfig(const char* reply, unsigned expected) {
+  if (active() || !reply || !expected || expected > 999 || strlen(reply) > 156) return false;
+  char prefix[10];
+  const bool v2 = !strncmp(reply, "C2.", 3);
+  size_t n = snprintf(prefix, sizeof(prefix), "C%u.%u.", v2 ? 2u : 1u, expected);
+  if (strncmp(reply, prefix, n)) return false;
+  const char* p = reply + n;
+  if (*p < '0' || *p > '9') return false;
+  unsigned field = 0;
+  while (*p >= '0' && *p <= '9') {
+    field = field * 10 + (*p++ - '0');
+    if (field >= config::FieldCount || (!v2 && field > config::Rule)) return false;
+  }
+  if (*p != '+' && *p != '.') return false;
+  _more_config = *p++ == '+';
+  if (*p != '|' && *p != '~') return false;
+  if (expected == 1 && (field != 0 || *p != '|')) return false;
+  // Markers are below printable ASCII. A jump occupies two bytes in the
+  // decoder, less than its wire representation. Leave the raw frame intact.
+  unsigned pos = 0;
+  _config_field = field;
+  _payload[pos++] = *p++ == '~' ? Continued : SameField;
+  while (*p) {
+    if (*p == '|' || *p == ';') {
+      if (*p++ == '|') {
+        if (++field >= config::FieldCount || (!v2 && field > config::Rule)) return false;
+        _payload[pos++] = NextField;
+      } else {
+        if (!config::repeated(field)) return false;
+        _payload[pos++] = SameField;
+      }
+    } else if (v2 && *p == '~') {
+      ++p;
+      unsigned target = 0;
+      while (*p >= '0' && *p <= '9') {
+        target = target * 10 + (*p++ - '0');
+        if (target >= config::FieldCount) return false;
+      }
+      if (*p++ != '|' || target <= field + 1 || field < config::Rule - 1) return false;
+      _payload[pos++] = Jump;
+      _payload[pos++] = field = target;
+    } else {
+      if (*p == '\\') {
+        ++p;
+        if (*p != '\\' && *p != '|' && *p != ';' && !(v2 && *p == '~')) return false;
+      }
+      if (uint8_t(*p) < 32 || *p == 127) return false;
+      _payload[pos++] = *p++;
+    }
+  }
+  if (!_more_config && field < config::Rule - 1) return false;
+  _payload[pos] = 0;
+  _config_page = expected;
+  _config_pos = _line_length = _line_offset = 0;
+  _stage = Stage::Header;
+  return true;
+}
+
+void CompanionTelemetryTerminal::formatConfigLine() {
+  if (_stage == Stage::Header) {
+    if (_more_config) snprintf(_line, sizeof(_line), "Config %u (next: get config %u)\r\n",
+                               unsigned(_config_page), unsigned(_config_page + 1));
+    else snprintf(_line, sizeof(_line), "Config %u (last)\r\n", unsigned(_config_page));
+    return;
+  }
+  const uint8_t token = _payload[_config_pos];
+  if (token < 32) ++_config_pos;
+  if (token == NextField) ++_config_field;
+  if (token == Jump) _config_field = _payload[_config_pos++];
+  const char* key = token == Continued || token >= 32 ? "continued" : config::fields[_config_field];
+  unsigned used = snprintf(_line, sizeof(_line), "%s=", key);
+  while (_payload[_config_pos] >= 32 && used + 6 < sizeof(_line)) {
+    _line[used++] = char(_payload[_config_pos++]);
+  }
+  while ((_payload[_config_pos] & 0xc0) == 0x80 && used + 3 < sizeof(_line)) {
+    _line[used++] = char(_payload[_config_pos++]);
+  }
+  strcpy(_line + used, "\r\n");
+}
+
 bool CompanionTelemetryTerminal::start(const char* reply, float timezone_hours) {
   if (active() || reply == nullptr) return false;
+  _config_page = 0;
   // Legacy replies use a prompt, while correlated replies can use a two-byte tag.
   if (strlen(reply) >= 3 && reply[2] == '|') reply += 3;
   while (*reply == ' ' || *reply == '\t') ++reply;
@@ -95,7 +176,7 @@ bool CompanionTelemetryTerminal::start(const char* reply, float timezone_hours) 
   while (*reply == ' ' || *reply == '\t') ++reply;
 
   size_t length;
-  if (!decodePaddedBase64(reply, _payload, sizeof(_payload), length) ||
+  if (!decodePaddedBase64(reply, _payload, 117, length) ||
       length < header_size) return false;
   unsigned count = _payload[6];
   if (_payload[0] == Extrema || _payload[0] == CombinedExtrema) {
@@ -198,6 +279,9 @@ void CompanionTelemetryTerminal::advanceLine() {
   _line_length = _line_offset = 0;
   if (_stage == Stage::Header) _stage = Stage::Rows;
   else if (_stage == Stage::Prompt) clear();
+  else if (_config_page) {
+    if (!_payload[_config_pos]) _stage = Stage::Prompt;
+  }
   else if (++_row == _rows) _stage = Stage::Prompt;
 }
 
@@ -209,11 +293,11 @@ size_t CompanionTelemetryTerminal::writeTablePage(char* text, size_t capacity) {
     // and omit the terminal's CRLF at its end.
     const size_t content_length = _line_length - 2;
     size_t needed = written != 0;
-    for (size_t i = 0; i < content_length; ++i) needed += _line[i] == ',' ? 3 : 1;
+    for (size_t i = 0; i < content_length; ++i) needed += !_config_page && _line[i] == ',' ? 3 : 1;
     if (needed > capacity - written) break;
     if (written != 0) text[written++] = '\n';
     for (size_t i = 0; i < content_length; ++i) {
-      if (_line[i] == ',') {
+      if (!_config_page && _line[i] == ',') {
         memcpy(text + written, " | ", 3);
         written += 3;
       } else {
@@ -286,6 +370,7 @@ void CompanionTelemetryTerminal::formatLine() {
     strcpy(_line, "> ");
     return;
   }
+  if (_config_page) { formatConfigLine(); return; }
   const uint8_t type = _payload[0];
   if (_stage == Stage::Header) {
     char time_header[20] = "Time (UTC)";

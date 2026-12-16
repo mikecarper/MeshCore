@@ -1944,6 +1944,8 @@ jobs:
         run: |
           python3 -B test/test_path_hash_cli.py
           python3 -B test/test_cli_settings_contract.py
+          python3 -B test/test_config_pages.py -v
+          python3 -B test/test_companion_telemetry_pages.py -v
           python3 -B test/test_local_cli_access.py
           python3 -B test/test_remote_cli_command_identity.py -v
           python3 -B test/test_replay_reset_integration.py -v

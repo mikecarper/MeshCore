@@ -339,6 +339,40 @@ assert(result==expected);assert(memcmp(actual,reference,sizeof(actual))==0);++ch
                          '-I', str(ROOT / 'src'), '-I', str(folder), str(IMPLEMENTATION)])
                     subprocess.run([str(binary)], check=True, timeout=30)
 
+    def test_repeater_dictionary_preserves_every_selected_string(self):
+        trim = load_script('repeater_prefix', 'nrf52_cli_prefix_trim.py')
+        strings = set()
+        for path in self.pack.MINI_PROFILE['sources']:
+            source = trim.patched_source(path, (ROOT / path).read_text(encoding='utf-8'))
+            _, calls = self.pack.mini_patched_source(path, source)
+            for call in calls:
+                strings.update(call['texts'])
+        self.assertEqual(len(strings), self.pack.MINI_PROFILE['array_count'])
+        # Release checks look for these command hints in the linked application.
+        for marker in ('use set rs232.enabled on|off', 'OK - USB logging %s (saved)'):
+            self.assertFalse(any(marker in text for text in strings), marker)
+        radio = (ROOT / self.pack.RADIO_PROFILE_SOURCE).read_text(encoding='utf-8')
+        for call in self.pack.source_records(radio):
+            strings.update(call['texts'])
+        program = r'''
+#include <helpers/Stm32PackedCliReplies.h>
+#include <cassert>
+#include <cstring>
+using namespace mesh::cli::outputpack;
+int main() {
+  char out[512];
+'''
+        for text in sorted(strings):
+            name = self.pack.literal_name(text)
+            program += f'  assert(!strcmp(copyPacked(out, {name}), {json.dumps(text)}));\n'
+        with tempfile.TemporaryDirectory(prefix='repeater-packed-') as directory:
+            env = PackingEnvironment(test_build=directory, CPPDEFINES=[], CPPPATH=[])
+            self.pack.generate_repeater_header(env, trim.patched_source, mini=True)
+            binary = compile_native(program + '}\n', Path(directory), [
+                '-DSTM32_PLATFORM', '-DMESH_STM32_MINI_CLI_PACKING', '-I' + str(ROOT / 'src'),
+                '-I' + env['CPPPATH'][0], str(IMPLEMENTATION)])
+            subprocess.run([str(binary)], check=True, timeout=10)
+
     def test_rak4631_ota_formats_and_copies_preserve_exact_reply_bytes(self):
         trim = load_script('rak4631_test_ota_prefix', 'nrf52_cli_prefix_trim.py')
         relative = self.pack.RAK4631_OTA_SOURCE

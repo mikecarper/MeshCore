@@ -567,6 +567,8 @@ struct LegacyObserverTail {
 };
 #endif
 
+namespace mesh { namespace config { class Page; } }
+
 class CommonCLICallbacks
 #if MESH_ENABLE_FLEET_CONTROL
   : public mesh::FleetReplyHooks
@@ -597,6 +599,7 @@ public:
   virtual void onUserGpioTimerCompleted(uint8_t /*pin*/, uint8_t /*state*/,
                                         uint32_t /*request_id*/) { }
   virtual const char* getFirmwareVer() = 0;
+  virtual bool exportConfigRules(mesh::config::Page&) const { return true; }
   virtual const char* getBuildDate() = 0;
   virtual const char* getRole() = 0;
   virtual bool formatFileSystem() = 0;
@@ -1159,6 +1162,8 @@ class CommonCLI {
   bool handleVoltageHistoryIntervalCommand(const char* command, char* reply);
 #endif
   void handleGetCmd(uint32_t sender_timestamp, char* command, char* reply);
+  void handleConfigPage(uint32_t sender_timestamp, const char* number, char* reply);
+  bool appendConfigSettings(uint32_t sender_timestamp, mesh::config::Page& page, char* value);
   void handleSetCmd(uint32_t sender_timestamp, char* command, char* reply);
 #if ENV_INCLUDE_GPS == 1
   bool saveGpsMode(uint8_t mode);

@@ -117,6 +117,7 @@ struct RegionMap {
 
 PROGRAM = r'''
 #include "FloodRuleEngine.h"
+#include <helpers/ConfigPage.h>
 #include <cstdio>
 mesh::Packet::Packet():header(ROUTE_TYPE_FLOOD),payload_len(0),path_len(0),
     transport_codes{},path{},payload{},_rssi(0),_snr(0),tx_cr(0),flood_retry_policy(0){}
@@ -252,6 +253,10 @@ int main() {
   command("get fb",false);
   command("del fr all");
   command("set fr.1 any d");
+  char config[157], scratch[160];
+  mesh::config::Page page(config,1,scratch);
+  page.finish(rules.exportConfigRules(page));
+  assert(!strcmp(config, "C2.1.28.|1 any d"));
   uint32_t actions = 0;
   auto matches = rules.evaluate(&packet, false, true, nullptr, 0, &actions);
   assert(rules.shouldBlock(&packet, matches, 0, &actions));
@@ -286,6 +291,7 @@ class RoomFilterExtensionTests(unittest.TestCase):
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
             built = subprocess.run(["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra",
                 "-Wno-unused-variable", *sanitizer, "-I", str(work), "-I", str(ROOT / "src"),
+                "-I", str(ROOT / "test/mocks"),
                 str(work / "test.cpp"), str(work / "FloodRuleEngine.cpp"), "-o", str(executable)],
                 capture_output=True, text=True, timeout=90)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

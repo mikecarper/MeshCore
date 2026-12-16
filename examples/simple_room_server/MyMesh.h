@@ -621,6 +621,11 @@ public:
   bool addSystemPost(const char* postData);
 
   const char* getFirmwareVer() override { return FIRMWARE_VERSION; }
+#if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
+  bool exportConfigRules(mesh::config::Page& page) const override {
+    return flood_rules.exportConfigRules(page);
+  }
+#endif
   const char* getBuildDate() override { return FIRMWARE_BUILD_DATE; }
   const char* getRole() override { return FIRMWARE_ROLE; }
   bool supportsReadOnlyPassword() const override { return true; }

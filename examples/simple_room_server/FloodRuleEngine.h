@@ -13,6 +13,8 @@
 #include <helpers/FloodRuleExtensions.h>
 #include <helpers/FloodRuleActivity.h>
 
+namespace mesh { namespace config { class Page; } }
+
 class FloodRuleEngine {
 public:
   static constexpr uint8_t RULE_SLOTS = 31;
@@ -43,6 +45,7 @@ public:
 
   void recordActivity(uint32_t utc, uint32_t actions) { _activity.record(utc, actions); }
   bool handleCommand(const char* command, char* reply, uint32_t utc);
+  bool exportConfigRules(mesh::config::Page& page) const;
 
 private:
   struct Entry {

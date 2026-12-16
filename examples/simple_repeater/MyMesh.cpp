@@ -106,6 +106,7 @@ mesh::FloodAdvertLimiter::Entry* repeaterRtcAdvertSlowBank() {
 #include <helpers/DatagramPayloadLimits.h>
 #include <helpers/FloodFilterPolicy.h>
 #include <helpers/FloodRuleCLI.h>
+#include <helpers/ConfigRules.h>
 #include <helpers/LazyPersistence.h>
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/RegionNameUtils.h>
@@ -13150,6 +13151,22 @@ bool MyMesh::handleReplayResetCommand(ClientInfo* sender, const char* command,
              (unsigned)result.live_changed);
   }
   return true;
+}
+
+bool MyMesh::exportConfigRules(mesh::config::Page& page) const {
+#if MESH_ENABLE_FLOOD_RULE_ENGINE
+  return !flood_policy_capacity_limited
+      && mesh::config::exportRules(page, flood_packet_filters, flood_packet_filter_slots);
+#else
+  if (!flood_packet_filter_slots) return false;
+  for (unsigned i = 0; i < flood_packet_filter_slots && !page.done(); ++i) {
+    if (!flood_packet_filters[i].active) continue;
+    char row[192];
+    formatFloodPacketFilterDetail(i, row, sizeof(row));
+    page.add(mesh::config::Rule, row + 2);
+  }
+  return true;
+#endif
 }
 
 void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *command,

@@ -2,6 +2,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <helpers/ConfigFields.h>
 
 namespace mesh {
 
@@ -9,6 +10,10 @@ namespace mesh {
 class CompanionTelemetryTerminal {
 public:
   bool start(const char* reply, float timezone_hours);
+  static unsigned configRequest(const char* text) {
+    return strncmp(text, "get config ", 11) == 0 ? config::pageNumber(text + 11) : 0;
+  }
+  bool startConfig(const char* reply, unsigned expected);
   bool active() const { return _stage != Stage::Idle; }
   void clear() { _stage = Stage::Idle; }
   size_t writeTablePage(char* text, size_t capacity);
@@ -28,16 +33,22 @@ public:
 
 private:
   enum class Stage : uint8_t { Idle, Header, Rows, Prompt };
+  enum : uint8_t { SameField = 1, NextField, Continued, Jump };
 
   void formatLine();
+  void formatConfigLine();
   void prepareLine();
   void advanceLine();
   void formatGps(const char* timestamp);
   void formatExtrema();
   bool validExtrema(size_t length) const;
 
-  // A 176-sample noise-floor page is the largest current CLI payload.
-  uint8_t _payload[117];
+  // The config decoder shares the telemetry workspace and local paging.
+  uint8_t _payload[157];
+  uint16_t _config_page = 0;
+  bool _more_config = false;
+  uint8_t _config_pos = 0;
+  uint8_t _config_field = 0;
   char _line[96];
   double _latitude = 0;
   double _longitude = 0;

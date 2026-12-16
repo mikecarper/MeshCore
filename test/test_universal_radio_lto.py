@@ -232,14 +232,18 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
         recipes = Recipes()
         hook = "post:scripts/esp32_universal_radio_lto.py"
         selected = {"env:Tbeam_repeater_observer_mqtt", "env:Tbeam_room_server_observer_mqtt"}
+        cli_hook = "pre:scripts/nrf52_cli_prefix_trim.py"
         for target in (name for name in recipes.config.sections() if name.startswith("env:Tbeam_")):
             scripts = recipes.option(target, "extra_scripts").split()
             flags = recipes.option(target, "build_flags")
             with self.subTest(target=target):
+                pack = target == "env:Tbeam_repeater_observer_mqtt"
+                self.assertEqual(scripts.count(cli_hook), int(pack))
+                self.assertEqual("-D MESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, pack)
                 if target in selected:
                     legacy = target.replace("env:Tbeam_", "env:Tbeam_SX1262_", 1)
                     original = recipes.option(legacy, "extra_scripts").split()
-                    self.assertEqual([item for item in scripts if item != hook], original)
+                    self.assertEqual(scripts, original + ([cli_hook] if pack else []) + [hook])
                     self.assertEqual(scripts.count(hook), 1)
                     self.assertIn("pre:scripts/generate_cert_bundle.py", scripts)
                     env = Environment(mcu="esp32", board="ttgo-t-beam", target=target[4:])

@@ -262,6 +262,40 @@ class CommonPrefsLegacyRxGainTest(unittest.TestCase):
     def test_next_normal_save_keeps_recovered_gain_without_moving_fields(self):
         self.scenario("roundtrip")
 
+    def test_mini_retry_reads_match_every_truncated_length(self):
+        header = (ROOT / "src/helpers/CommonCLI.h").read_text()
+        fields = header[header.index("  uint8_t retry_preset ="):header.index("  uint8_t ota_channel =")]
+        defines = "\n".join(re.findall(r"^\s*#define FLOOD_RETRY_\w+\s+\d+\s*$", header, re.M))
+        code = harness_source(self.source).split("int main(", 1)[0]
+        code = defines + "\n" + code.replace("struct NodePrefs {", "struct NodePrefs {\n" + fields)
+        code += r'''
+#include <helpers/stm32/CommonRetryPrefs.h>
+void ordinary(File& file, NodePrefs* _prefs) {
+  @DIRECT@
+  @FLOOD@
+}
+int main() {
+  for (unsigned n = 0; n <= 380; ++n) {
+    File a;
+    for (unsigned i = 0; i < n; ++i) a.bytes.push_back(uint8_t(i + 1));
+    File b = a;
+    NodePrefs expected{}, actual{};
+    ordinary(a, &expected);
+    using namespace mesh::stm32;
+    readRetryFields(b, actual, DirectRetryFields, false);
+    readRetryFields(b, actual, FloodRetryFields, true);
+    assert(a.cursor == b.cursor && a.reads == b.reads);
+    assert(!memcmp(&actual, &expected, sizeof(actual)));
+  }
+}
+'''
+        for label in ("Direct", "Flood"):
+            standard = self.source.split("mesh::stm32::" + label + "RetryFields,", 1)[1]
+            standard = standard.split("#else", 1)[1].split("#endif", 1)[0]
+            code = code.replace("@" + label.upper() + "@", standard)
+        executable = self.compile(code, "retry", "-DMESH_STM32_COMPACT_PREFS_CORE=1")
+        subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_reverting_compact_recovery_breaks_genuine_stock_on(self):
         branch = extract_braced(self.source,
                                "if (file.size() == 290 && legacy_rx_boosted_gain == 1)")

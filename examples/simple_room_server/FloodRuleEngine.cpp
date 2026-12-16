@@ -8,6 +8,7 @@
 
 #include <helpers/FloodFilterPolicy.h>
 #include <helpers/FloodRuleCLI.h>
+#include <helpers/ConfigRules.h>
 #include <helpers/FloodCommandAliases.h>
 #include <helpers/FileRead.h>
 #include <helpers/RegionNameUtils.h>
@@ -19,6 +20,10 @@ RTC_SLOW_ATTR __attribute__((used)) RoomActivity::Storage mesh_flood_rule_activi
 }
 void* mesh::flood_activity::rtcHistory() { return mesh_flood_rule_activity_rtc; }
 #endif
+
+bool FloodRuleEngine::exportConfigRules(mesh::config::Page& page) const {
+  return mesh::config::exportRules(page, _entries, RULE_SLOTS);
+}
 
 namespace {
 
