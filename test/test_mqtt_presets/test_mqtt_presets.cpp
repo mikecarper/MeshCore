@@ -173,6 +173,8 @@ TEST(MQTTPresets, NewObserverPresetsUseJwtAndIsrgRootX1) {
     const char* url;
     const char* audience;
   } brokers[] = {
+    {"nodakmesh", "wss://mqtt.nodakmesh.org:443", "mqtt.nodakmesh.org"},
+    {"meshsonar", "wss://mqtt.meshsonar.com:443/mqtt", "mqtt.meshsonar.com"},
     {"sacmesh", "wss://mqtt.sacmesh.org:443/", "mqtt.sacmesh.org"},
     {"upstatemesh", "wss://mqtt.upst8me.sh:443/mqtt", "mqtt.upst8me.sh"},
   };
@@ -187,6 +189,16 @@ TEST(MQTTPresets, NewObserverPresetsUseJwtAndIsrgRootX1) {
     EXPECT_EQ(MQTT_TOPIC_MESHCORE, p->topic_style);
     EXPECT_FALSE(mqttPresetNeedsSlotCredentials(p));
   }
+}
+
+TEST(MQTTPresets, WestMichiganUsesGtsRootR4) {
+  const auto* p = findMQTTPreset("westmichmesh");
+  ASSERT_NE(nullptr, p);
+  EXPECT_STREQ("wss://mqtt.westmichmesh.org:443", p->server_url);
+  EXPECT_STREQ("mqtt.westmichmesh.org", p->jwt_audience);
+  EXPECT_EQ(GTS_ROOT_R4, p->ca_cert);
+  EXPECT_EQ(MQTT_AUTH_JWT, p->auth_type);
+  EXPECT_FALSE(mqttPresetNeedsSlotCredentials(p));
 }
 
 // ---- slot count constants -------------------------------------------------

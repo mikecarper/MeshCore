@@ -226,6 +226,9 @@ in the firmware. The **Extra setup** column below lists the exceptions. Presets 
 | `bsmesh` | `wss://mqtt.bsmesh.de:8885` | JWT | -- |
 | `sacmesh` | `wss://mqtt.sacmesh.org:443/` | JWT | -- |
 | `upstatemesh` | `wss://mqtt.upst8me.sh:443/mqtt` | JWT | -- |
+| `nodakmesh` | `wss://mqtt.nodakmesh.org:443` | JWT | |
+| `westmichmesh` | `wss://mqtt.westmichmesh.org:443` | JWT | |
+| `meshsonar` | `wss://mqtt.meshsonar.com:443/mqtt` | JWT | Any configured MQTT region code |
 | `custom` | your own broker | User/pass, or JWT when `mqttN.audience` is set | `set mqttN.server` (see [custom broker setup](#custom-brokers)) |
 | `none` | (slot disabled) | -- | -- |
 

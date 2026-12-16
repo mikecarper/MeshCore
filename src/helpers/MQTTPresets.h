@@ -87,7 +87,7 @@ static inline bool mqttPresetNeedsSlotCredentials(const MQTTPresetDef* preset) {
 }
 
 // Number of built-in presets
-static const int MQTT_PRESET_COUNT = 42;
+static const int MQTT_PRESET_COUNT = 45;
 
 // Keep the certificate and preset tables in one translation unit. Defining
 // these as header-local constants created a complete flash copy in every MQTT
@@ -209,6 +209,10 @@ extern const MQTTPresetDef MQTT_PRESETS[MQTT_PRESET_COUNT] = {
     { "virginiamesh",  "wss://mqtt.virginiamesh.com:8883",       nullptr,                           ISRG_ROOT_X1,  MQTT_AUTH_NONE,     MQTT_TOPIC_MESHCORE,  0,       true,   55,      nullptr,     nullptr     },
     // EU MeshCore Analyzer. JWT; leaf → GTS WE1 → GTS Root R4 (same PEM as GTS_ROOT_R4).
     { "meshcore-analyzer-eu", "wss://mqtt.meshcore-analyzer.eu:443", "mqtt.meshcore-analyzer.eu",     GTS_ROOT_R4,   MQTT_AUTH_JWT,      MQTT_TOPIC_MESHCORE,  0,       true,   55,      nullptr,     nullptr     },
+    { "nodakmesh",     "wss://mqtt.nodakmesh.org:443",            "mqtt.nodakmesh.org",              ISRG_ROOT_X1,  MQTT_AUTH_JWT,      MQTT_TOPIC_MESHCORE,  0,       true,   55,      nullptr,     nullptr     },
+    // West Michigan Mesh. JWT; leaf → GTS WE1 → GTS Root R4 (same PEM as GTS_ROOT_R4).
+    { "westmichmesh",  "wss://mqtt.westmichmesh.org:443",         "mqtt.westmichmesh.org",           GTS_ROOT_R4,   MQTT_AUTH_JWT,      MQTT_TOPIC_MESHCORE,  0,       true,   55,      nullptr,     nullptr     },
+    { "meshsonar",     "wss://mqtt.meshsonar.com:443/mqtt",      "mqtt.meshsonar.com",              ISRG_ROOT_X1,  MQTT_AUTH_JWT,      MQTT_TOPIC_MESHCORE,  0,       true,   55,      nullptr,     nullptr     },
 };
 
 #else
