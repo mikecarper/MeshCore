@@ -1005,6 +1005,7 @@ jobs:
           python3 -B test/test_mqtt_transport_results.py -v
           python3 -B test/test_mqtt_tls_security.py -v
           python3 -B test/test_mqtt_network_timeout.py -v
+          python3 -B test/test_mqtt_timezone_rules.py -v
           python3 -B test/test_mqtt_disconnect.py -v
           python3 -B test/test_mqtt_connection_admission.py -v
           python3 -B test/test_mqtt_publish_admission.py -v
