@@ -328,6 +328,9 @@ public:
   Board board; Clock clock; FILESYSTEM fs;
   CommonCLI cli(board, clock);
   nowMs = 0; board.mv = 3060;
+  assert(cli._battery_forward_settings.enabled == mesh::batteryforward::Flood);
+  // Simulate a saved opt-out. Emergency sampling must still work independently.
+  cli._battery_forward_settings.enabled = 0;
   cli.loadEmergencyPower(&fs);
   assert(cli._battery_forward_settings.enabled == 0);
   assert(cli.emergencySleepMilliseconds() == 0 && cli.emergencyActive() && board.reads == 1);

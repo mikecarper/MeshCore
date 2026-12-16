@@ -155,8 +155,10 @@ class PowerScheduleTests(unittest.TestCase):
   assert(!cli.batteryAllowsTransmit(&flood));
   at(dawn + 15 * 60);
   assert(cli.batteryAllowsTransmit(&flood));
-  cli._battery_forward_settings.enabled = mesh::batteryforward::Flood;
+  // Flood protection already sampled the full battery before dawn.
   board.mv = 3150;
+  assert(cli.batteryAllowsTransmit(&flood));
+  nowMs += mesh::batteryforward::SampleIntervalMs;
   assert(!cli.batteryAllowsTransmit(&flood) && cli.batteryAllowsTransmit(&direct));
   board.mv = 4200;
   nowMs += mesh::batteryforward::SampleIntervalMs;
