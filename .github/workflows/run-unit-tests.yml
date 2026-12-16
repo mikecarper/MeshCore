@@ -743,6 +743,7 @@ jobs:
           python3 -B test/test_companion_mdns.py -v
           python3 -B test/test_esp32_network_backports.py -v
           python3 -B test/test_i2c_power_monitor_backports.py -v
+          python3 -B -m unittest discover -s scripts/tests -p test_snmp_lifetime.py -v
           python3 -B -m unittest discover -s tools/observer_crash_collector/tests -v
 
       - name: Verify sensor reply bounds and duplicate counter saturation
