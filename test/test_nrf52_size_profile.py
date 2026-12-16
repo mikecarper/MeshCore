@@ -211,7 +211,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
 
     def test_nrf52_full_seeder_compresses_all_names_and_preserves_capabilities(self):
         for target in ("RAK_4631_companion_radio_full", "t1000e_companion_radio_full",
-                       "WioTrackerL1_companion_radio_full"):
+                       "WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full",
+                       "Mesh_pocket_companion_radio_full"):
             with self.subTest(target=target):
                 result = recipe(target, full=True)
                 flags = shlex.split(result["flags"])
@@ -219,8 +220,11 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
                 if target == "WioTrackerL1_companion_radio_full":
                     self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
+                if target.startswith(("WioTrackerL1_", "Heltec_t114_", "Mesh_pocket_")):
+                    self.assertIn("-DMESH_NRF52_COMPANION_CLI_PACKING=1", flags)
                     self.assertIn("-DMESH_DEBUG=1", flags)
                     self.assertNotIn("-UMESH_DEBUG", flags)
+                    self.assertNotIn("-DCOMPANION_FEATURE_TELEMETRY_DECODER=0", flags)
                 self.assertNotIn("-DOTA_TARGET_NAME_TABLE=0", flags)
                 for flag in ("-DOTA_SEEDER_ONLY=1", "-DCOMPANION_RADIO_FULL=1",
                              "-DCOMPANION_FEATURE_USB_MOTA_SOURCE=1",
@@ -242,6 +246,9 @@ class Nrf52SizeProfileTest(unittest.TestCase):
     def test_name_compression_does_not_expand_ordinary_companion_or_esp32_policy(self):
         for target, platform in (("RAK_4631_companion_radio_usb", "NRF52_PLATFORM"),
                                  ("RAK_4631_companion_radio_ble", "NRF52_PLATFORM"),
+                                 ("Heltec_t114_companion_radio_usb", "NRF52_PLATFORM"),
+                                 ("WioTrackerL1_companion_radio_ble", "NRF52_PLATFORM"),
+                                 ("Mesh_pocket_companion_radio_usb", "NRF52_PLATFORM"),
                                  ("heltec_v4_companion_radio_full", "ESP32_PLATFORM")):
             with self.subTest(target=target):
                 result = recipe(target, platform=platform, full=True)

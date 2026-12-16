@@ -628,6 +628,24 @@ class Stm32PackedReplyPolicyTest(unittest.TestCase):
                 with self.subTest(changes=changes):
                     self.assertTrue(self.pack.install(self.environment(folder, **changes)))
 
+    def test_display_companions_require_matching_hardware_and_full_variant(self):
+        profiles = (
+            ('Heltec_t114_companion_radio_usb', 'HELTEC_T114', 'Heltec_t114_companion_radio_full'),
+            ('WioTrackerL1_companion_radio_ble', 'WIO_TRACKER_L1', 'WioTrackerL1_companion_radio_full'),
+            ('Mesh_pocket_companion_radio_usb', 'HELTEC_MESH_POCKET', 'Mesh_pocket_companion_radio_full'),
+        )
+        with tempfile.TemporaryDirectory(prefix='nrf52-display-cli-') as folder:
+            for target, board, variant in profiles:
+                options = dict(PIOENV=target, test_mcu='nrf52840', test_platform='nordicnrf52')
+                flags = ['-DNRF52_PLATFORM', '-D' + self.pack.NRF52_FLAG + '=1',
+                         '-D' + board, '-DCOMPANION_RADIO_FULL=1', '-DOTA_VARIANT="' + variant + '"']
+                with self.subTest(target=target):
+                    self.assertTrue(self.pack.install(self.environment(folder, **options, BUILD_FLAGS=flags)))
+                for wrong in (flags[:2] + flags[3:], flags[:3] + flags[4:],
+                              flags[:-1] + ['-DOTA_VARIANT="' + target + '"']):
+                    with self.subTest(target=target, flags=wrong), self.assertRaises(ValueError):
+                        self.pack.install(self.environment(folder, **options, BUILD_FLAGS=wrong))
+
     def test_nrf52_packing_is_qualified_only_for_exact_full_companion_recipes(self):
         with tempfile.TemporaryDirectory(prefix='nrf52-packed-policy-') as folder:
             flags = ['-DNRF52_PLATFORM=1', '-DRAK_4631=1',

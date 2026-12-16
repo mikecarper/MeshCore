@@ -21,6 +21,11 @@ TARGETS = {
     'wio-e5_companion_radio_usb': 'stm32wle5jc',
     'Tiny_Relay_companion_radio_usb': 'stm32wle5ccu',
 }
+NRF52_DISPLAY_PROFILES = {
+    'Heltec_t114_companion_radio_usb': ('HELTEC_T114', 'Heltec_t114_companion_radio_full'),
+    'Mesh_pocket_companion_radio_usb': ('HELTEC_MESH_POCKET', 'Mesh_pocket_companion_radio_full'),
+    'WioTrackerL1_companion_radio_ble': ('WIO_TRACKER_L1', 'WioTrackerL1_companion_radio_full'),
+}
 
 
 def _load(name, path):
@@ -406,9 +411,13 @@ def install(build_env):
         rak4631_full = (target == 'RAK_4631_companion_radio_full'
                         and all(role._enabled(flags.get(name)) for name in
                                 ('RAK_4631', 'MESHCORE_REQUIRES_COMPANION_RADIO_FULL')))
+        display = NRF52_DISPLAY_PROFILES.get(target)
+        display_full = (display and role._enabled(flags.get(display[0]))
+                        and role._enabled(flags.get('COMPANION_RADIO_FULL'))
+                        and str(flags.get('OTA_VARIANT', '')).strip('"\'') == display[1])
         qualified = (not stm32 and platform == 'nordicnrf52' and mcu == 'nrf52840'
                      and role._enabled(flags.get('NRF52_PLATFORM'))
-                     and (rak4631_full or role.rak3401_full_size_variant(target, flags)
+                     and (rak4631_full or display_full or role.rak3401_full_size_variant(target, flags)
                           or role.x1_full_size_variant(target, flags)))
     else:
         qualified = (platform == 'ststm32' and mcu == TARGETS.get(target)

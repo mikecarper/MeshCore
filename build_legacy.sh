@@ -4854,6 +4854,13 @@ apply_companion_radio_full_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1"
       fi
     fi
+    # Store the existing Companion reply text compressed, leaving the OTA
+    # application windows, UI, packet logging and decoder intact.
+    case "$env_name" in
+      Heltec_t114_companion_radio_full|Mesh_pocket_companion_radio_full|WioTrackerL1_companion_radio_full)
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_NRF52_COMPANION_CLI_PACKING=1"
+        ;;
+    esac
     if ! has_nrf52_dedicated_usb_logging "$env_name"; then
       # The T1000-E's primary CDC transport is the only USB interface. Its
       # `usb.logging on` selects an input-capable ASCII logging terminal on
