@@ -31,7 +31,7 @@ from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       MANIFEST_SHA256 as BOOTLOADER_MANIFEST_SHA256,
                                       STABLE_2_4_13,
-                                      STABLE_2_4_16, STABLE_X1_CATALOGS,
+                                      STABLE_2_4_17, STABLE_X1_CATALOGS,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
                                       PREVIEW_PROFILE_IDENTITIES,
@@ -257,7 +257,7 @@ def preview_bootloader_catalog() -> dict:
 
 def release_bootloader_version(firmware_version: str | None) -> str:
     if firmware_version == CASCADE_11902:
-        return STABLE_2_4_16
+        return STABLE_2_4_17
     if firmware_version in (CASCADE_11803, CASCADE_11901):
         return STABLE_2_4_13
     return BOOTLOADER_VERSION
@@ -290,8 +290,11 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
     catalog = load_bootloader_manifest(version=stable_version)
     include_previews = include_previews and stable_version not in STABLE_X1_CATALOGS
     unavailable_profiles = catalog.get("unavailableProfiles", [])
-    if stable_version in STABLE_X1_CATALOGS:
-        # This firmware target is newer than the pinned bootloader catalog.
+    # Catalogs before 2.4.17 lack the V2 entry. Keep their historical exclusion
+    # without masking a published status or duplicating the pending profile.
+    if stable_version in STABLE_X1_CATALOGS and not any(
+            "heltec_meshpocket_v2" in item.get("meshcoreHardware", [])
+            for item in [*catalog.get("profiles", []), *unavailable_profiles]):
         unavailable_profiles = [*unavailable_profiles, {
             "id": "heltec_mesh_pocket_v2",
             "meshcoreHardware": ["heltec_meshpocket_v2"],

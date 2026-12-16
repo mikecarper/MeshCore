@@ -32,8 +32,10 @@ STABLE_2_4_15 = "2.4.15"
 STABLE_2_4_15_MANIFEST_SHA256 = "7c1c2efeabcf6a8d79f12ac6a50801e1df3e9af4687b233c670f41dfb5cc34f3"
 STABLE_2_4_16 = "2.4.16"
 STABLE_2_4_16_MANIFEST_SHA256 = "5ca49b0e4bd4f40f554a95d8ae86b6e54e604a580041cc03f09a2e5ca885624b"
+STABLE_2_4_17 = "2.4.17"
+STABLE_2_4_17_MANIFEST_SHA256 = "d32d9235a7759a5af5dbd17ab05757ac560dff43a5411358f17786b5ff307950"
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
-STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16)
+STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, STABLE_2_4_17)
 PREVIEW_VERSION = "2.4.13-preview.1"
 PREVIEW_TAG = "v0.11.0-OTAFIX" + PREVIEW_VERSION
 PREVIEW_BOOT_VERSION = 0x02040D01
@@ -69,6 +71,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_16:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_16, 0x020410FF,
                 STABLE_2_4_16_MANIFEST_SHA256, "bootloader_2_4_16_manifest.json", False)
+    if version == STABLE_2_4_17:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_17, 0x020411FF,
+                STABLE_2_4_17_MANIFEST_SHA256, "bootloader_2_4_17_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -287,6 +292,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
     identities = {VERSION: PROFILE_IDENTITIES,
                   **dict.fromkeys(STABLE_X1_CATALOGS, STABLE_2_4_13_PROFILE_IDENTITIES),
                   STABLE_2_4_16: STABLE_2_4_16_PROFILE_IDENTITIES,
+                  STABLE_2_4_17: STABLE_2_4_16_PROFILE_IDENTITIES,
                   PREVIEW_VERSION: PREVIEW_PROFILE_IDENTITIES}[version]
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:

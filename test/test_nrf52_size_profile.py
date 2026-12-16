@@ -50,7 +50,7 @@ if is_lora_ota_only_target "$target"; then ota_only=1; fi
 MESHCORE_NRF52_EMBED_BOOTLOADER=$7
 NRF52_OTA_SENSOR_PROFILE=$8
 apply_nrf52_size_profile "$target"
-apply_rak_full_size_profile "$target"
+apply_rak_ota_size_profile "$target"
 if [ "$6" = 1 ]; then
   # Supply actual option data to the real query helper without asking PIO to
   # resolve the configuration. Both source directories already exist here.
@@ -102,7 +102,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                        "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")
-                embedded = recipe(target, embedded="2.4.16", sensor_profile="full")
+                embedded = recipe(target, embedded="2.4.17", sensor_profile="full")
+                self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.16", sensor_profile="full")["flags"])
                 self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.15", sensor_profile="full")["flags"])
                 self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.14", sensor_profile="full")["flags"])
                 flags = set(shlex.split(embedded["flags"]))
@@ -124,10 +125,13 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     self.assertEqual(original["flags"], embedded["flags"])
                     self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", original["flags"])
                 for version, profile in (("", "reduced"), ("2.4.13", "full"), ("2.4.14", "reduced"),
-                                         ("2.4.15", "reduced"), ("2.4.16", "reduced")):
+                                         ("2.4.15", "reduced"), ("2.4.16", "reduced"),
+                                         ("2.4.17", "reduced")):
                     other = recipe(target, embedded=version, sensor_profile=profile)
                     self.assertNotIn("-DED25519_COMPACT_FIELD=1", shlex.split(other["flags"]))
-                    self.assertEqual(other["uf2_args"], "")
+                    portable = version == "2.4.17" and target == "RAK_3401_repeater_unified_lora_ota"
+                    self.assertEqual(other["uf2_args"], "--portable" if portable else "")
+                    self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in shlex.split(other["flags"]), portable)
 
     def test_only_ordinary_standard_and_unified_4631_full_omit_bsec(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",

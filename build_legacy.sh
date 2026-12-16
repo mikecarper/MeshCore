@@ -151,7 +151,7 @@ Options:
                  Default for Option 3; Companion USB updates remain supported.
                  Cable-only infrastructure platforms are reported and omitted.
   --allow-no-ota: Include cable-only development targets instead.
-  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
+  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.17|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
   --background: Run the selected build as a persistent detached job. Its log
                 and status live outside OUTPUT_DIR so --clean cannot erase them.
@@ -4457,9 +4457,18 @@ apply_nrf52_slot_size_flags() {
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-caller-saves -fno-tree-dominator-opts -fno-reorder-blocks -fno-tree-loop-im -fno-tree-pre -fno-tree-slsr -fno-code-hoisting"
 }
 
-apply_rak_full_size_profile() {
-  [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
+apply_rak_ota_size_profile() {
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
+  # Keep a bootloader-carrying option for protected RAK3401 installations.
+  # The Reduced image otherwise extends 1 KiB into possible ExtraFS storage.
+  if [[ "${NRF52_OTA_SENSOR_PROFILE:-}" == reduced &&
+        "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" == 2.4.17 &&
+        "${1,,}" == rak_3401_repeater_unified_lora_ota ]]; then
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
+    NRF52_UF2_CHECK_ARGS=(--portable)
+    return 0
+  fi
+  [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
   case "${1,,}" in
     rak_3401_repeater_unified_lora_ota|rak_4631_repeater_gps_power|\
     rak_4631_repeater_ethernet|rak_4631_room_server_lora_ota_no_external_sensors|\
@@ -4468,7 +4477,7 @@ apply_rak_full_size_profile() {
       # Ethernet Repeater fits as-is.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
         "") [ "${1,,}" != rak_4631_repeater_ethernet ] || return 0 ;;
-        2.4.14|2.4.15|2.4.16) ;;
+        2.4.14|2.4.15|2.4.16|2.4.17) ;;
         *) return 0 ;;
       esac
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
@@ -5747,7 +5756,7 @@ collect_build_artifacts() {
 
 is_pinned_embedded_bootloader_release() {
   case "$1" in
-    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.13-preview.1) return 0 ;;
+    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.17|2.4.13-preview.1) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -6197,7 +6206,7 @@ build_firmware_one_profile() {
   apply_stm32_companion_size_profile "$env_name"
   apply_nrf52_size_profile "$env_name"
   apply_lora_ota_no_external_sensors_profile "$env_name"
-  apply_rak_full_size_profile "$env_name"
+  apply_rak_ota_size_profile "$env_name"
   apply_rak4631_rak15002_sd_store_profile "$env_name"
   apply_radio_overrides "$env_name"
   apply_firmware_profile_overrides "$pio_env_name"

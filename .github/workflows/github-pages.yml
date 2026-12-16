@@ -67,9 +67,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.11.0-OTAFIX2.4.16 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
-            --pattern OTAFIX-2.4.16-bootloader-mota.zip --output site/_data/otafix-repeater-bootloader.zip
-          sha256sum --check <<< "83f7ad236b9b34dadd693cbad3226119cd235283595144ec42347787bcf228c4  site/_data/otafix-repeater-bootloader.zip"
+          gh release download v0.11.0-OTAFIX2.4.17 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
+            --pattern OTAFIX-2.4.17-bootloader-mota.zip --output site/_data/otafix-repeater-bootloader.zip
+          sha256sum --check <<< "94869063742e908064bfb1daed2a12e02c7a604c64e612f9150192c95ad3824d  site/_data/otafix-repeater-bootloader.zip"
           MESHCORE_TEST_OTAFIX_BUNDLE=site/_data/otafix-repeater-bootloader.zip \
             node --test test/test_browser_lora_ota_bootloader.js
 

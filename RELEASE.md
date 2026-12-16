@@ -18,7 +18,7 @@ python3 scripts/package_cascade_release.py \
 ```
 
 The packager rechecks the local checksum inventory, qualified firmware,
-Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.15 embedded variants,
+Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.17 embedded variants,
 standalone bootloader files, and every exact ESP32 migration package.
 It compares each nRF52 application ZIP against the UF2 payload. An image
 ending above `0xD4000` needs an upgrade note and a smaller ordinary
@@ -119,7 +119,7 @@ Label split pages "part 1 of 3" and explain that they contain the same version,
 not different feature levels. The picker should find the exact board for users.
 
 Keep required bootloader guidance linked to the exact board/storage
-[OTAFIX release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.15).
+[OTAFIX release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.17).
 A notes-only correction may update public titles, bodies and documentation.
 Preserve published tags, binaries, attached build notes and checksum files;
 verify release status, Latest and the asset inventory remain unchanged.
