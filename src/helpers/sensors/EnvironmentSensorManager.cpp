@@ -252,6 +252,11 @@ LPS22HBClass LPS22HB(*TELEM_WIRE);
 static Adafruit_INA3221 INA3221;
 #endif
 
+#if ENV_INCLUDE_VEML7700
+#include <Adafruit_VEML7700.h>
+static Adafruit_VEML7700 VEML7700;
+#endif
+
 #if ENV_INCLUDE_INA219
 #ifndef TELEM_INA219_ADDRESS
 #define TELEM_INA219_ADDRESS    0x40      // INA219 single channel current sensor I2C address
@@ -398,7 +403,7 @@ static bool serialHasValidGpsSentence(Stream& serial, uint32_t timeout_ms) {
   return false;
 }
 
-#if ENV_INCLUDE_INA3221
+#if ENV_INCLUDE_INA3221 || ENV_INCLUDE_INA219
 static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
                                                        uint8_t address,
                                                        uint8_t reg,
@@ -418,6 +423,9 @@ static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
   return mesh::I2cRegisterProbeStatus::Success;
 }
 
+#endif
+
+#if ENV_INCLUDE_INA3221
 static mesh::I2cIdentityProbeResult probeIna3221Identity(TwoWire* wire,
                                                          uint8_t address) {
   uint16_t manufacturer = 0;
@@ -732,6 +740,11 @@ static bool query_ina3221_voltage(uint8_t sub_ch, float& voltage) {
 static Adafruit_INA219 INA219_ALT((TELEM_INA219_ADDRESS == 0x40) ? 0x41 : 0x40);
 static Adafruit_INA219* active_ina219 = &INA219;
 static uint8_t init_ina219(TwoWire* wire, uint8_t addr) {
+  // INA219 has no manufacturer ID. Its begin() writes calibration even on
+  // other chips that ACK the address, so leave identified TI monitors alone.
+  uint16_t manufacturer = 0;
+  if (readI2cRegister16(wire, addr, 0xFE, manufacturer) == mesh::I2cRegisterProbeStatus::Success
+      && manufacturer == 0x5449) return 0;
   Adafruit_INA219* candidate = addr == TELEM_INA219_ADDRESS ? &INA219 : &INA219_ALT;
   if (!candidate->begin(wire)) return 0;
   active_ina219 = candidate;
@@ -849,6 +862,19 @@ static void query_rak12035(uint8_t ch, uint8_t sub_ch, CayenneLPP& lpp) {
 }
 #endif
 
+#if ENV_INCLUDE_VEML7700
+static uint8_t init_veml7700(TwoWire* wire, uint8_t) {
+  return VEML7700.begin(wire) ? 1 : 0;
+}
+static void query_veml7700(uint8_t ch, uint8_t, CayenneLPP& lpp) {
+  const float lux_reading = VEML7700.readLux(VEML_LUX_AUTO);
+  if (!isfinite(lux_reading)) return;
+  const uint16_t lux = lux_reading >= UINT16_MAX ? UINT16_MAX :
+                       lux_reading <= 0 ? 0 : static_cast<uint16_t>(lux_reading);
+  lpp.addLuminosity(ch, lux);
+}
+#endif
+
 #if ENV_INCLUDE_BME680_BSEC
 static void bsec_load_state() {
   using namespace Adafruit_LittleFS_Namespace;
@@ -873,6 +899,11 @@ static void bsec_save_state() {
 
 static uint8_t init_bme680_bsec(TwoWire* wire, uint8_t addr) {
   bsec_iaq.begin(addr, *wire);
+  // bsec_init() is a pure software init and reports BSEC_OK even when nothing
+  // answers on the bus. Only bme68xStatus tells us a BME68x replied, so without
+  // this check BSEC claims any Bosch sensor sharing 0x76/0x77 (BME280, BMP280)
+  // and that sensor never reaches its own driver. Issue #3634.
+  if (bsec_iaq.bme68xStatus != BME68X_OK) return 0;
   if (bsec_iaq.bsecStatus != BSEC_OK) return 0;
 
   bsec_iaq.setConfig(bsec_config_iaq);
@@ -1012,6 +1043,9 @@ static const SensorDef SENSOR_TABLE[] = {
 #endif
 #if ENV_INCLUDE_RAK12035
   { TELEM_RAK12035_ADDRESS,"RAK12035",     init_rak12035, query_rak12035, NULL },
+#endif
+#if ENV_INCLUDE_VEML7700
+  { VEML7700_I2CADDR_DEFAULT, "VEML7700", init_veml7700, query_veml7700, nullptr },
 #endif
   { 0, nullptr, nullptr, nullptr, nullptr }  // sentinel keeps array non-empty
 };

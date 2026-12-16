@@ -894,20 +894,11 @@ The `errors` field is a bitmask shown as Debug flags in the repeater status.
 | 1 | `ERR_EVENT_FULL` | The packet pool was full when allocating a packet. |
 | 2 | `ERR_EVENT_CAD_TIMEOUT` | The transmit wait expired while the channel was still busy. |
 | 4 | `ERR_EVENT_STARTRX_TIMEOUT` | The dispatcher timed out waiting to enter receive mode. |
+| 8 | `ERR_EVENT_WATCHDOG_RESET` | An nRF52 watchdog caused the last reboot. Repeater and room status replies include this bit. `stats-core` omits it. |
+| 16 | `ERR_EVENT_RADIO_WATCHDOG` | The dispatcher detected a radio fault during operation. |
+| 256 | `ERR_EVENT_DIAG1` | Role-specific diagnostic on sensor nodes. |
 
-Flags stay set until the node reboots or you run `clear stats`.
-
-**Note:** Output format: `{"battery_mv":<mV>,"uptime_secs":<secs>,"errors":<flags>,"queue_len":<count>}`
-
-**Note:** `errors` is a bitmask shown as "Debug flags" in the app's repeater status.
-
-| Value | Flag | Meaning |
-|-------|------|---------|
-| 1 | `ERR_EVENT_FULL` | A packet failed to send because the memory pool was full. |
-| 2 | `ERR_EVENT_CAD_TIMEOUT` | After waiting 4 seconds for a gap, a packet was transmitted into a busy network. |
-| 4 | `ERR_EVENT_STARTRX_TIMEOUT` | The radio was out of receive mode for more than 8 seconds. |
-
-Flags stay set until the node reboots or `clear stats` is run.
+Rebooting or running `clear stats` clears runtime flags. The last boot reason stays available until the next reboot.
 
 ---
 
@@ -2983,6 +2974,10 @@ set radio.rxps <rx_us> <sleep_us>
 - While radio2 profile scanning is enabled, RXPS is suspended so neither
   profile sleeps through its listening window. The requested RXPS setting
   is retained and restored after returning to single-profile receive.
+- On supported LR2021 builds, `get extra.sf` lists the extra spreading factors.
+  Use `set extra.sf 8 9` for two additional detectors when compatible with the
+  active radio settings, or `set extra.sf off` to clear them. Dual-radio mode
+  does not support extra detectors.
 - On W12, compatible `extra.sf` detectors also hold RXPS in continuous receive.
   `get radio.rxps.status` shows `hold=extra-sf`. The saved RXPS preference is
   retained and resumes when the detectors are cleared or temporarily inactive.

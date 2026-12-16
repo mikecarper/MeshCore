@@ -660,8 +660,9 @@ typedef uint32_t  DispatcherAction;
 #define ERR_EVENT_FULL              (1 << 0)
 #define ERR_EVENT_CAD_TIMEOUT       (1 << 1)
 #define ERR_EVENT_STARTRX_TIMEOUT   (1 << 2)
-#define ERR_EVENT_RADIO_WATCHDOG    (1 << 3)
-#define ERR_EVENT_DIAG1             (1 << 4)
+#define ERR_EVENT_WATCHDOG_RESET    (1 << 3)  // nRF52 boot reason in status replies
+#define ERR_EVENT_RADIO_WATCHDOG    (1 << 4)  // in-session radio recovery
+#define ERR_EVENT_DIAG1             (1 << 8)  // role-specific diagnostic
 
 #ifndef RADIO_WATCHDOG_MS
   #define RADIO_WATCHDOG_MS  300000   // 5 minutes
