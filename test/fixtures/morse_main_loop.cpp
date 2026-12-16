@@ -1,3 +1,4 @@
+#include <helpers/BatteryCutoff.h>
 #include <helpers/MorseLoopPolicy.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/PowerManagementUtils.h>

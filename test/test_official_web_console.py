@@ -107,6 +107,7 @@ static mesh::Radio radio_driver;
         # must keep polling. Execute the production deadline helper below.
         "  bool getDualRadioIdleDelay(uint32_t& ms) const { ms = 0; return false; }")
     source += """
+#include <helpers/BatteryCutoff.h>
 #include <helpers/PowerManagementUtils.h>
 #include <helpers/PowerSavingMode.h>
 namespace mesh { namespace power { uint16_t idlePollMillis() { return 64; } } }

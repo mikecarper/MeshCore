@@ -132,9 +132,15 @@ int main(){Radio radio;SPIClass spi;
                         "void ESP32Board::shutdownPeripherals()")
         code = r'''
 #include <helpers/ESP32GpioHold.h>
+#include <helpers/esp32/VoltageMonitor.h>
 #include <StationG3RadioSlot.h>
 #include <cstddef>
 #define HIGH 1
+static unsigned wake_checks=0;
+void mesh::esp32::voltage::checkWake(){
+  assert(pads[station_g3::activePins().nss].hold);
+  ++wake_checks;
+}
 static bool powered_off=false;
 void delay(unsigned value){assert(value==100);}
 struct Radio {void powerOff(){powered_off=true;}} radio_driver;
@@ -152,6 +158,7 @@ int main(){
   mesh::esp32::holdOutputForDeepSleep(nss,HIGH);
   pads[nss].latch=0;pads[nss].output=false;
   board.begin();assert(!pads[nss].hold && physical(nss)==HIGH);
+  assert(wake_checks==slot+1);
   powered_off=false;board.shutdownPeripherals();
   assert(powered_off && pads[nss].hold && physical(nss)==HIGH);
   assert(!deep_hold); // Only final terminal sleep may arm global retention.

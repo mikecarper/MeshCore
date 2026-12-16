@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <helpers/RegulatorMode.h>
 #include <helpers/UsbLogging.h>
+#include <helpers/esp32/VoltageMonitor.h>
 #include <cassert>
 #include <string>
 #include <vector>
@@ -26,6 +27,10 @@ struct TestSerial : Stream {
 } Serial, Serial1;
 TestSerial* TestSerial::primary = &Serial;
 static Stream guarded_port;
+void mesh::esp32::voltage::service(bool busy, bool (*ready)()) {
+  assert(busy && !ready);  // An in-flight send must defer voltage sampling.
+  calls.push_back("voltage.service");
+}
 namespace mesh {
 void applyUsbDataLockAtBoot() {}
 bool usbDataLocked() { return false; }
@@ -188,7 +193,8 @@ int main() {
 #if EXPECT_HWCDC
   assert(!usb_host_reset_pending);
   const std::vector<std::string> normal = {
-      "usb.service", "usb.boundary", "modem.loop", "sensors.loop", "board.loop", "radio.loop"};
+      "usb.service", "usb.boundary", "modem.loop", "sensors.loop", "board.loop",
+      "voltage.service", "radio.loop"};
   assert(calls == normal);
   reset_event = true;
   calls.clear();
@@ -196,14 +202,14 @@ int main() {
   assert(usb_host_reset_pending);
   const std::vector<std::string> boundary = {
       "usb.service", "usb.boundary", "modem.reset", "usb.cleanup",
-      "modem.loop", "sensors.loop", "board.loop", "radio.loop"};
+      "modem.loop", "sensors.loop", "board.loop", "voltage.service", "radio.loop"};
   assert(calls == boundary);
   calls.clear();
   loop();
   assert(usb_host_reset_pending);
   const std::vector<std::string> retry = {
       "usb.service", "usb.boundary", "usb.cleanup", "modem.loop",
-      "sensors.loop", "board.loop", "radio.loop"};
+      "sensors.loop", "board.loop", "voltage.service", "radio.loop"};
   assert(calls == retry);
   cleanup_ready = true;
   calls.clear();
@@ -214,7 +220,7 @@ int main() {
   assert(calls == normal);
 #else
   const std::vector<std::string> normal = {
-      "modem.loop", "sensors.loop", "board.loop", "radio.loop"};
+      "modem.loop", "sensors.loop", "board.loop", "voltage.service", "radio.loop"};
   assert(calls == normal);
 #endif
   delete modem;

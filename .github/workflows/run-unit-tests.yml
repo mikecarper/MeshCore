@@ -1134,6 +1134,9 @@ jobs:
           python3 -B test/test_radio_regulator_modes.py -v
           python3 -B test/test_regulator_recovery.py -v
           python3 -B test/test_regulator_settings.py -v
+          python3 -B -m unittest discover -s test -p test_battery_monitoring.py -v
+          python3 -B -m unittest discover -s test -p test_esp32_voltage_monitor.py -v
+          python3 -B -m unittest discover -s test -p test_heltec_voltage_bench.py -v
           python3 -B test/test_battery_forwarding.py -v
           python3 -B test/test_emergency_power.py -v
           python3 -B test/test_emergency_clock_sync.py -v

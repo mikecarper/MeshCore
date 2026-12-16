@@ -166,6 +166,7 @@ class PowerSavingDeadlineTests(unittest.TestCase):
 #include <cassert>
 #include <cstdint>
 #include <initializer_list>
+#include <helpers/BatteryCutoff.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/PowerManagementUtils.h>
 #define POWERSAVING_FIRSTSLEEP_SECS 1
@@ -213,6 +214,14 @@ int main() {
   the_mesh.noise_delay = 0;
   const auto before = board.calls;
   idle(true); assert(board.calls == before);
+  // The battery recheck is due in 30 ms, sooner than either idle limit.
+  auto& samples = mesh::power::batteryCutoffSamples();
+  samples.cutoff = mesh::power::defaultCutoff();
+  samples.observe(millis() - 970, true);
+  the_mesh.noise_delay = 50;
+  idle(true); assert(board.calls == before + 1 && board.last_ms == 30);
+  the_mesh.noise_delay = 10;
+  idle(true); assert(board.calls == before + 2 && board.last_ms == 10);
 }
 '''
         with tempfile.TemporaryDirectory(prefix='meshcore-role-ms-idle-') as directory:

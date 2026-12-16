@@ -155,6 +155,7 @@ int main(){
 TIMER = r'''
 #include <Arduino.h>
 #include <cassert>
+#include <helpers/BatteryCutoff.h>
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/PowerManagementUtils.h>
 #if defined(RP2040_PLATFORM)
@@ -268,6 +269,12 @@ int main(){
  assert(board.sleeps==2&&board.absolute_calls==1);
  unsigned queries=the_mesh.profile_queries;sleepGate(false);
  assert(the_mesh.profile_queries==queries&&board.sleeps==2);
+ // A pending low-voltage confirmation must preempt the 30-second tracker sleep.
+ the_mesh.dual=false;
+ auto& samples=mesh::power::batteryCutoffSamples();
+ samples.cutoff=mesh::power::defaultCutoff();
+ samples.observe(millis(),true);
+ sleepGate(true);assert(board.sleeps==3&&board.last==1000);
 #endif
 #endif
 }

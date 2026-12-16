@@ -23,6 +23,7 @@ PRELUDE = r'''
 #include <helpers/PowerSavingDiagnostics.h>
 #include <helpers/PowerManagementUtils.h>
 #define ESP32_PLATFORM 1
+#include <helpers/BatteryCutoff.h>
 #define POWERSAVING_FIRSTSLEEP_SECS 1
 #define POWERSAVING_FIRST_SLEEP_SECS 1
 static uint64_t clock_us=100000;
