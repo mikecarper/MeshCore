@@ -325,6 +325,27 @@ static RAK12035_SoilMoisture RAK12035;
 #define RAK_WISBLOCK_GPS
 #endif
 
+#if ENV_INCLUDE_INA219 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221)
+static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
+                                                       uint8_t address,
+                                                       uint8_t reg,
+                                                       uint16_t& value) {
+  wire->beginTransmission(address);
+  if (wire->write(reg) != 1) {
+    return mesh::I2cRegisterProbeStatus::Inconclusive;
+  }
+  const uint8_t error = wire->endTransmission(false);
+  if (error == 2) return mesh::I2cRegisterProbeStatus::NoResponse;
+  if (error != 0) return mesh::I2cRegisterProbeStatus::Inconclusive;
+  if (wire->requestFrom(address, static_cast<uint8_t>(2)) != 2) {
+    return mesh::I2cRegisterProbeStatus::Inconclusive;
+  }
+  value = static_cast<uint16_t>(wire->read()) << 8;
+  value |= static_cast<uint8_t>(wire->read());
+  return mesh::I2cRegisterProbeStatus::Success;
+}
+#endif
+
 #ifdef RAK_WISBLOCK_GPS
 // Release capability manifests scan the linked firmware image rather than
 // trusting build flags. Give the actual WisBlock provider a unique marker and
@@ -402,28 +423,6 @@ static bool serialHasValidGpsSentence(Stream& serial, uint32_t timeout_ms) {
   } while (static_cast<uint32_t>(millis() - started) < timeout_ms);
   return false;
 }
-
-#if ENV_INCLUDE_INA3221 || ENV_INCLUDE_INA219
-static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
-                                                       uint8_t address,
-                                                       uint8_t reg,
-                                                       uint16_t& value) {
-  wire->beginTransmission(address);
-  if (wire->write(reg) != 1) {
-    return mesh::I2cRegisterProbeStatus::Inconclusive;
-  }
-  const uint8_t error = wire->endTransmission(false);
-  if (error == 2) return mesh::I2cRegisterProbeStatus::NoResponse;
-  if (error != 0) return mesh::I2cRegisterProbeStatus::Inconclusive;
-  if (wire->requestFrom(address, static_cast<uint8_t>(2)) != 2) {
-    return mesh::I2cRegisterProbeStatus::Inconclusive;
-  }
-  value = static_cast<uint16_t>(wire->read()) << 8;
-  value |= static_cast<uint8_t>(wire->read());
-  return mesh::I2cRegisterProbeStatus::Success;
-}
-
-#endif
 
 #if ENV_INCLUDE_INA3221
 static mesh::I2cIdentityProbeResult probeIna3221Identity(TwoWire* wire,
