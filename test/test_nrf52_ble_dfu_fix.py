@@ -62,7 +62,8 @@ def arm_compiler():
 class DfuSourcePatchTest(unittest.TestCase):
     def fixture(self):
         return (patch.OLD_HELPER + "// retained peer preparation and B1 stay here\n"
-                + patch.OLD_START + "\n" + patch.OLD_PEER
+                + patch.OLD_ACK + patch.OLD_START + "\n" + patch.OLD_PEER
+                + patch.OLD_DISCONNECT
                 + patch.OLD_INTERRUPTS
                 + "      VERIFY_STATUS( sd_softdevice_vector_table_base_set(NRF_UICR->NRFFW[0]), );\n"
                 + patch.OLD_JUMP)
@@ -148,6 +149,65 @@ int main() {
                     tested = subprocess.run([str(binary)], capture_output=True,
                                             text=True, timeout=10)
                     self.assertEqual(tested.returncode, 0, tested.stdout + tested.stderr)
+
+    def test_authorized_control_write_is_delivered_before_teardown(self):
+        compiler = shutil.which("c++") or shutil.which("g++")
+        if not compiler:
+            self.skipTest("host C++ compiler required")
+        code = r'''
+#include <cassert>
+#include <cstdint>
+#define VERIFY_STATUS(call, ignored) do { if ((call) != 0) return; } while(0)
+enum { BLE_GATT_STATUS_ATTERR_INVALID_ATT_VAL_LENGTH=13, BLE_GATT_STATUS_SUCCESS=0,
+       BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION=19 };
+struct Request { unsigned offset, len; uint8_t data[1]; };
+struct Reply {
+  struct { struct { unsigned gatt_status, update, len; const uint8_t* p_data; } write; } params;
+};
+static unsigned interval, elapsed, acks, disconnects;
+static int result;
+struct Connection { unsigned getConnectionInterval() { return interval; } };
+struct { struct { void restartOnDisconnect(bool b){assert(!b);} } Advertising; } Bluefruit;
+int sd_ble_gatts_rw_authorize_reply(int, Reply* r) {
+  auto &w = r->params.write;
+  if (!w.gatt_status) {
+    assert(w.update && w.len == 1 && w.p_data[0] == 1);
+    if (!result) ++acks;
+  }
+  return result;
+}
+void delay(unsigned ms) { assert(acks); elapsed += ms; }
+void sd_ble_gap_disconnect(int, int) {
+  assert(acks && elapsed * 4 >= interval * 10);
+  ++disconnects;
+}
+void invoke(Connection* conn, Request* request) {
+  int conn_hdl = 3;
+  Reply reply = {};
+  @ACK@
+  @DISCONNECT@
+}
+int main() {
+  Connection peer;
+  Request request{0,0,{1}};
+  invoke(&peer, &request);
+  request.len=2; // Nordic writes 01 04, deferred event stores only byte zero
+  invoke(nullptr, &request);
+  request.offset=1; invoke(&peer,&request); request.offset=0;
+  result=8; invoke(&peer,&request);
+  assert(!acks && !disconnects && !elapsed);
+  result=0;
+  for (interval=6;interval<=3200;interval++) {
+    elapsed=acks=disconnects=0; invoke(&peer,&request);
+    assert(acks==1 && disconnects==1);
+  }
+}
+'''.replace("@ACK@", patch.ACK).replace("@DISCONNECT@", patch.DISCONNECT)
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "test"
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Werror", "-x", "c++",
+                            "-", "-o", str(binary)], input=code, text=True, check=True)
+            subprocess.run([str(binary)], check=True)
 
     def test_unknown_or_partially_patched_framework_fails_closed(self):
         for original in ("unrecognized framework", self.fixture().replace(

@@ -111,11 +111,42 @@ PEER = '''      // The retained address can overlap live .bss or heap, including
 OLD_START = '    if ( request->data[0] == START_DFU )'
 START = '    if ( request->len >= 1 && request->data[0] == START_DFU )'
 
+OLD_ACK = '''    reply.params.write.gatt_status = BLE_GATT_STATUS_SUCCESS;
+    sd_ble_gatts_rw_authorize_reply(conn_hdl, &reply);
+'''
+ACK = '''    // SoftDevice requires update for an authorized write. This app-mode
+    // characteristic consumes only the opcode. The deferred Bluefruit event
+    // copies sizeof(ble_gatts_evt_write_t), not the variable-length tail.
+    if (!conn || request->offset || !request->len) {
+      reply.params.write.gatt_status = BLE_GATT_STATUS_ATTERR_INVALID_ATT_VAL_LENGTH;
+      sd_ble_gatts_rw_authorize_reply(conn_hdl, &reply);
+      return;
+    }
+    reply.params.write.gatt_status = BLE_GATT_STATUS_SUCCESS;
+    reply.params.write.update = 1;
+    reply.params.write.len = 1;
+    reply.params.write.p_data = request->data;
+    VERIFY_STATUS( sd_ble_gatts_rw_authorize_reply(conn_hdl, &reply), );
+'''
+
+OLD_DISCONNECT = '''      Bluefruit.Advertising.restartOnDisconnect(false);
+      conn->disconnect();
+'''
+DISCONNECT = '''      // The ATT response is queued, not yet on air. Allow two connection
+      // events (1.25 ms units) before tearing down the SoftDevice. The peer
+      // may disconnect after the response, so never reuse conn after delay.
+      const uint32_t interval = conn->getConnectionInterval();
+      Bluefruit.Advertising.restartOnDisconnect(false);
+      delay((interval * 5u + 1u) / 2u + 1u);
+      sd_ble_gap_disconnect(conn_hdl, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+'''
+
 
 def patched_source(source):
     source = source.replace("\r\n", "\n")
     replacements = ((OLD_HELPER, HELPER), (OLD_PEER, PEER),
-                    (OLD_START, START), (OLD_INTERRUPTS, INTERRUPTS),
+                    (OLD_ACK, ACK), (OLD_START, START), (OLD_DISCONNECT, DISCONNECT),
+                    (OLD_INTERRUPTS, INTERRUPTS),
                     (OLD_JUMP, JUMP))
     if all(new in source and old not in source for old, new in replacements):
         return source
