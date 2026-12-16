@@ -5280,109 +5280,62 @@ bool MQTTBridge::timezoneRulesFromString(const char* tz_string, TimeChangeRule& 
   std_out = fixed;
   return true;
 #else
-  // GCC refuses to implicitly build a TimeChangeRule temporary from a bare
-  // braced-init-list on the right-hand side of operator= (the aggregate has a
-  // char[6] member). Name the type explicitly so a proper temporary is formed.
-  // North America
-  if (strcmp(tz_string, "America/Los_Angeles") == 0 || strcmp(tz_string, "America/Vancouver") == 0) {
-    std_out = TimeChangeRule{"PST", First, Sun, Nov, 2, -480};
-    dst_out = TimeChangeRule{"PDT", Second, Sun, Mar, 2, -420};
-    return true;
-  } else if (strcmp(tz_string, "America/Denver") == 0) {
-    std_out = TimeChangeRule{"MST", First, Sun, Nov, 2, -420};
-    dst_out = TimeChangeRule{"MDT", Second, Sun, Mar, 2, -360};
-    return true;
-  } else if (strcmp(tz_string, "America/Chicago") == 0) {
-    std_out = TimeChangeRule{"CST", First, Sun, Nov, 2, -360};
-    dst_out = TimeChangeRule{"CDT", Second, Sun, Mar, 2, -300};
-    return true;
-  } else if (strcmp(tz_string, "America/New_York") == 0 || strcmp(tz_string, "America/Toronto") == 0) {
-    std_out = TimeChangeRule{"EST", First, Sun, Nov, 2, -300};
-    dst_out = TimeChangeRule{"EDT", Second, Sun, Mar, 2, -240};
-    return true;
-  } else if (strcmp(tz_string, "America/Anchorage") == 0) {
-    std_out = TimeChangeRule{"AKST", First, Sun, Nov, 2, -540};
-    dst_out = TimeChangeRule{"AKDT", Second, Sun, Mar, 2, -480};
-    return true;
-  } else if (strcmp(tz_string, "Pacific/Honolulu") == 0) {
-    TimeChangeRule hst = {"HST", Last, Sun, Oct, 2, -600};
-    dst_out = hst; std_out = hst;
-    return true;
+  // Keep one flash-resident rule pair per zone. An empty daylight rule
+  // means the standard offset applies year-round. Only explicit aliases
+  // match, so CST still means Chicago and GMT still follows London.
+  // TimeChangeRule has a non-constexpr constructor in newer Timezone
+  // libraries. Store just its arguments and construct the selected pair.
+  struct Rule {
+    const char* abbrev;
+    int8_t week, day, month, hour;
+    int offset;
 
-  // Europe
-  } else if (strcmp(tz_string, "Europe/London") == 0) {
-    std_out = TimeChangeRule{"GMT", Last, Sun, Oct, 2, 0};
-    dst_out = TimeChangeRule{"BST", Last, Sun, Mar, 1, 60};
-    return true;
-  } else if (strcmp(tz_string, "Europe/Paris") == 0 || strcmp(tz_string, "Europe/Berlin") == 0) {
-    std_out = TimeChangeRule{"CET", Last, Sun, Oct, 3, 60};
-    dst_out = TimeChangeRule{"CEST", Last, Sun, Mar, 2, 120};
-    return true;
-  } else if (strcmp(tz_string, "Europe/Moscow") == 0) {
-    TimeChangeRule msk = {"MSK", Last, Sun, Oct, 3, 180};
-    dst_out = msk; std_out = msk;
-    return true;
+    TimeChangeRule make() const {
+      return TimeChangeRule{abbrev, week, day, month, hour, offset};
+    }
+  };
+  struct Zone {
+    const char* names[4];
+    Rule standard;
+    Rule daylight;
+  };
+  static constexpr Zone zones[] = {
+    {{"America/Los_Angeles", "America/Vancouver", "PST", "PDT"},
+     {"PST", First, Sun, Nov, 2, -480}, {"PDT", Second, Sun, Mar, 2, -420}},
+    {{"America/Denver", "MST", "MDT"},
+     {"MST", First, Sun, Nov, 2, -420}, {"MDT", Second, Sun, Mar, 2, -360}},
+    {{"America/Chicago", "CST", "CDT"},
+     {"CST", First, Sun, Nov, 2, -360}, {"CDT", Second, Sun, Mar, 2, -300}},
+    {{"America/New_York", "America/Toronto", "EST", "EDT"},
+     {"EST", First, Sun, Nov, 2, -300}, {"EDT", Second, Sun, Mar, 2, -240}},
+    {{"America/Anchorage"},
+     {"AKST", First, Sun, Nov, 2, -540}, {"AKDT", Second, Sun, Mar, 2, -480}},
+    {{"Pacific/Honolulu"}, {"HST", Last, Sun, Oct, 2, -600}, {}},
+    {{"Europe/London", "GMT", "BST"},
+     {"GMT", Last, Sun, Oct, 2, 0}, {"BST", Last, Sun, Mar, 1, 60}},
+    {{"Europe/Paris", "Europe/Berlin", "CET", "CEST"},
+     {"CET", Last, Sun, Oct, 3, 60}, {"CEST", Last, Sun, Mar, 2, 120}},
+    {{"Europe/Moscow"}, {"MSK", Last, Sun, Oct, 3, 180}, {}},
+    {{"Asia/Tokyo"}, {"JST", Last, Sun, Oct, 2, 540}, {}},
+    {{"Asia/Shanghai", "Asia/Hong_Kong"}, {"CST", Last, Sun, Oct, 2, 480}, {}},
+    {{"Asia/Kolkata"}, {"IST", Last, Sun, Oct, 2, 330}, {}},
+    {{"Asia/Dubai"}, {"GST", Last, Sun, Oct, 2, 240}, {}},
+    {{"Australia/Sydney", "Australia/Melbourne"},
+     {"AEST", First, Sun, Apr, 3, 600}, {"AEDT", First, Sun, Oct, 2, 660}},
+    {{"Australia/Perth"}, {"AWST", Last, Sun, Oct, 2, 480}, {}},
+  };
+  for (const auto& zone : zones) {
+    for (const char* name : zone.names) {
+      if (!name) break;
+      if (strcmp(tz_string, name) != 0) continue;
+      std_out = zone.standard.make();
+      dst_out = zone.daylight.abbrev ? zone.daylight.make() : std_out;
+      return true;
+    }
+  }
 
-  // Asia
-  } else if (strcmp(tz_string, "Asia/Tokyo") == 0) {
-    TimeChangeRule jst = {"JST", Last, Sun, Oct, 2, 540};
-    dst_out = jst; std_out = jst;
-    return true;
-  } else if (strcmp(tz_string, "Asia/Shanghai") == 0 || strcmp(tz_string, "Asia/Hong_Kong") == 0) {
-    TimeChangeRule cst = {"CST", Last, Sun, Oct, 2, 480};
-    dst_out = cst; std_out = cst;
-    return true;
-  } else if (strcmp(tz_string, "Asia/Kolkata") == 0) {
-    TimeChangeRule ist = {"IST", Last, Sun, Oct, 2, 330};
-    dst_out = ist; std_out = ist;
-    return true;
-  } else if (strcmp(tz_string, "Asia/Dubai") == 0) {
-    TimeChangeRule gst = {"GST", Last, Sun, Oct, 2, 240};
-    dst_out = gst; std_out = gst;
-    return true;
-
-  // Australia
-  } else if (strcmp(tz_string, "Australia/Sydney") == 0 || strcmp(tz_string, "Australia/Melbourne") == 0) {
-    std_out = TimeChangeRule{"AEST", First, Sun, Apr, 3, 600};
-    dst_out = TimeChangeRule{"AEDT", First, Sun, Oct, 2, 660};
-    return true;
-  } else if (strcmp(tz_string, "Australia/Perth") == 0) {
-    TimeChangeRule awst = {"AWST", Last, Sun, Oct, 2, 480};
-    dst_out = awst; std_out = awst;
-    return true;
-
-  // Timezone abbreviations (with DST handling)
-  } else if (strcmp(tz_string, "PDT") == 0 || strcmp(tz_string, "PST") == 0) {
-    std_out = TimeChangeRule{"PST", First, Sun, Nov, 2, -480};
-    dst_out = TimeChangeRule{"PDT", Second, Sun, Mar, 2, -420};
-    return true;
-  } else if (strcmp(tz_string, "MDT") == 0 || strcmp(tz_string, "MST") == 0) {
-    std_out = TimeChangeRule{"MST", First, Sun, Nov, 2, -420};
-    dst_out = TimeChangeRule{"MDT", Second, Sun, Mar, 2, -360};
-    return true;
-  } else if (strcmp(tz_string, "CDT") == 0 || strcmp(tz_string, "CST") == 0) {
-    std_out = TimeChangeRule{"CST", First, Sun, Nov, 2, -360};
-    dst_out = TimeChangeRule{"CDT", Second, Sun, Mar, 2, -300};
-    return true;
-  } else if (strcmp(tz_string, "EDT") == 0 || strcmp(tz_string, "EST") == 0) {
-    std_out = TimeChangeRule{"EST", First, Sun, Nov, 2, -300};
-    dst_out = TimeChangeRule{"EDT", Second, Sun, Mar, 2, -240};
-    return true;
-  } else if (strcmp(tz_string, "BST") == 0 || strcmp(tz_string, "GMT") == 0) {
-    std_out = TimeChangeRule{"GMT", Last, Sun, Oct, 2, 0};
-    dst_out = TimeChangeRule{"BST", Last, Sun, Mar, 1, 60};
-    return true;
-  } else if (strcmp(tz_string, "CEST") == 0 || strcmp(tz_string, "CET") == 0) {
-    std_out = TimeChangeRule{"CET", Last, Sun, Oct, 3, 60};
-    dst_out = TimeChangeRule{"CEST", Last, Sun, Mar, 2, 120};
-    return true;
-
-  // UTC and simple offsets
-  } else if (strcmp(tz_string, "UTC") == 0) {
-    TimeChangeRule utc = {"UTC", Last, Sun, Mar, 0, 0};
-    dst_out = utc; std_out = utc;
-    return true;
-  } else if (strncmp(tz_string, "UTC", 3) == 0) {
+  // The empty suffix in "UTC" gives the same zero offset as "UTC+0".
+  if (strncmp(tz_string, "UTC", 3) == 0) {
     int offset = atoi(tz_string + 3);
     TimeChangeRule utc_offset = {"UTC", Last, Sun, Mar, 0, offset * 60};
     dst_out = utc_offset; std_out = utc_offset;
