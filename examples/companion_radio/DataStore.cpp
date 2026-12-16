@@ -13,7 +13,7 @@
 #if defined(ESP32_PLATFORM)
 #include <helpers/esp32/CpuClockPolicy.h>
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
 #include <helpers/PeripheralModePrefs.h>
 #endif
 #include <helpers/FileRead.h>
@@ -1243,7 +1243,7 @@ bool DataStore::loadPrefsInt(const char *filename,
     loaded_prefs.lost_reply = 0;
     loaded_prefs.tx_media = mesh::RADIO_TX_AUTO;
     loaded_prefs.tx_ssh = mesh::RADIO_TX_AUTO;
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     loaded_prefs.peripherals_shared = 0;
 #endif
     double loaded_lat = node_lat;
@@ -1258,7 +1258,7 @@ bool DataStore::loadPrefsInt(const char *filename,
     // remains wide so oversized files cannot alias an accepted legacy length.
     using PrefsImageSize = uint8_t;
     static_assert(236 + mesh::companion::traffic::FooterSize
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
         + mesh::peripherals::FooterSize
 #endif
         <= UINT8_MAX, "published preference sizes fit the compact allowlist");
@@ -1338,7 +1338,7 @@ bool DataStore::loadPrefsInt(const char *filename,
         243 + mesh::companion::traffic::FooterSize,
 #elif defined(RP2040_PLATFORM) && defined(ENABLE_WIFI_INTERFACE)
         333 + mesh::companion::traffic::FooterSize,
-#elif defined(RAK_4631)
+#elif defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
         236 + mesh::peripherals::FooterSize
             + mesh::companion::traffic::FooterSize,
 #else
@@ -1356,7 +1356,7 @@ bool DataStore::loadPrefsInt(const char *filename,
 #else
         236
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
         + mesh::peripherals::FooterSize
 #endif
         + mesh::companion::traffic::FooterSize
@@ -1378,8 +1378,8 @@ bool DataStore::loadPrefsInt(const char *filename,
         break;
       }
     }
-#if defined(RAK_4631)
-    // Only the RAK4631 publishes this footer. Other targets retain their
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
+    // Only builds with selectable WisBlock rail control publish this footer. Other targets retain their
     // exact existing image sizes, including the compact STM32 wire table.
     known_size = known_size || prefs_size == 236 + mesh::peripherals::FooterSize;
 #endif
@@ -1561,7 +1561,7 @@ bool DataStore::loadPrefsInt(const char *filename,
     // Numeric conversion, never reinterpret the historic signed hour byte as
     // the first byte of a float. A checked fractional footer may override it.
     if (prefs_size >= 226) loaded_prefs.tz_offset = loaded_prefs.tz_offset_legacy;
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     if (file.available() != 0) {
       uint8_t peripheral_footer[mesh::peripherals::FooterSize] = {};
       success = success
@@ -1845,7 +1845,7 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
     success = success && image_length == PREFS_PREFIX_SIZE;
 #endif
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     uint8_t peripheral_footer[mesh::peripherals::FooterSize];
     mesh::peripherals::encodeFooter(peripheral_footer, _prefs.peripherals_shared);
     success = success && file.write(peripheral_footer, sizeof(peripheral_footer))

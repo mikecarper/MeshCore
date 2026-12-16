@@ -1,4 +1,4 @@
-"""Execute RAK4631 append-only policy images, CLI rollback and boot ordering."""
+"""Exercise WisBlock append-only policy images, CLI rollback and boot ordering."""
 from pathlib import Path
 import os
 import re
@@ -97,7 +97,7 @@ class PeripheralModePrefsTests(unittest.TestCase):
             (common, "void CommonCLI::handleSetCmd("),
             (common, "void CommonCLI::handleGetCmd("),
             (companion, "bool MyMesh::handleLocalControlCommand(")):
-            snippet = method(source, signature).split("#if defined(RAK_4631)", 1)[1].split("#else", 1)[0]
+            snippet = method(source, signature).split("#if defined(RAK_4631)", 1)[1].split("\n", 1)[1].split("#else", 1)[0]
             self.assertIn("mesh::peripherals::handleCommand", snippet)
             snippets.append(snippet)
         code = r'''
@@ -228,6 +228,7 @@ int main(){
 }
 '''
         for flags in (("NRF52_PLATFORM", "RAK_4631", "ENABLE_OTA"),
+                      ("NRF52_PLATFORM", "RAK_3401", "GPS_RAIL_POWER_CONTROL", "ENABLE_OTA"),
                       ("NRF52_PLATFORM", "RAK_4631", "ENABLE_OTA", "WITH_MQTT_BRIDGE"),
                       ("NRF52_PLATFORM", "RAK_4631", "ENABLE_OTA", "WITH_RS232_BRIDGE")):
             with self.subTest(flags=flags):
@@ -284,6 +285,7 @@ int main(){
 }
 '''
         compile_run(code, ("NRF52_PLATFORM", "RAK_4631"), serializers=True)
+        compile_run(code, ("NRF52_PLATFORM", "RAK_3401", "GPS_RAIL_POWER_CONTROL"), serializers=True)
 
     def test_production_wiring_is_boot_only_and_before_gps_intent(self):
         common = (ROOT / "src/helpers/CommonCLI.cpp").read_text()

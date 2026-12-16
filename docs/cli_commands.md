@@ -7899,7 +7899,7 @@ telemetry does not wake GPS.
 
 ---
 
-#### RAK4631 shared peripheral power
+#### WisBlock shared peripheral power
 
 **Usage:**
 
@@ -7925,8 +7925,12 @@ Dedicated Ethernet builds and detected external NOR storage keep the rail on.
 The RAK4631 Room Server with optional Ethernet holds the rail from SPI
 acquisition until the Ethernet worker stops and releases the bus. With
 Ethernet off, GPS and other peripherals follow the selected power mode.
-RAK3401 permanently protects the same rail because its radio frontend needs
-it; `peripherals.mode` is a RAK4631 setting, not an override of that protection.
+Standard RAK3401 builds keep the rail on because the RAK13302 radio
+frontend can depend on it. A custom RAK3401 build can add
+`-D GPS_RAIL_POWER_CONTROL=1` **only if the radio frontend has an independent
+5 V supply**. That build uses the same `peripherals.mode` commands and
+storage and Ethernet protections as the RAK4631. Supplying a base board
+from USB or PoE alone does not establish independent radio power.
 
 On a powered shared rail, RAK12501/L76K cannot be independently switched off:
 GPS-off stops MCU parsing, not physical GNSS operation. Other receivers may use

@@ -159,6 +159,9 @@ class RakGpsPowerTests(unittest.TestCase):
         variants = [
             (("-DRAK_4631",), 0),
             (("-DRAK_3401",), 1),
+            (("-DRAK_3401", "-DGPS_RAIL_POWER_CONTROL=0"), 1),
+            (("-DRAK_3401", "-DGPS_RAIL_POWER_CONTROL=1"), 0),
+            (("-DRAK_3401", "-DGPS_RAIL_POWER_CONTROL=1", "-DETHERNET_ENABLED=1"), 2),
             (("-DETHERNET_ENABLED=1",), 2),
             (("-DETHERNET_ENABLED=0",), 2),
             (("-DETHERNET_USE_RAK13800=1",), 2),
@@ -178,6 +181,11 @@ class RakGpsPowerTests(unittest.TestCase):
                                 "storage_ids", "i2c", "shared_i2c", "wake_failure", "initial_config_failure",
                                 "wake_output_failure", "wake_rate_failure", "wake_bus_failure"),
                           ("-DRAK_4631",))
+
+    def test_independent_5v_radio_allows_gps_sleep_but_respects_rail_owners(self):
+        flags = ("-DRAK_3401", "-DGPS_RAIL_POWER_CONTROL=1")
+        compile_lifecycle(self, ("uart", "shared_uart", "storage_ids"), flags)
+        compile_lifecycle(self, ("held_uart",), (*flags, "-DETHERNET_ENABLED=1"))
 
     def test_actual_radio_and_poe_holds_preserve_the_supply_when_gps_is_off(self):
         for defines in (("-DRAK_3401",), ("-DRAK_4631", "-DETHERNET_ENABLED=0")):

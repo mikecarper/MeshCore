@@ -51,7 +51,7 @@
 #if defined(MESH_HIL_TX_FREQ_MHZ)
 #include <helpers/radiolib/HilTxFrequencyGuard.h>
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
 #include <helpers/PeripheralModePrefs.h>
 #endif
 #include <helpers/ui/StartupScreen.h>
@@ -3581,7 +3581,7 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 #endif
   _prefs.gps_interval = 0;      // Use the default 1-second fix-processing interval
   _prefs.gps_sync_interval_hours = 0; // Retain the board's default time-sync cadence
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   _prefs.peripherals_shared = 0; // A genuinely fresh missing image is GPS-only.
 #endif
   _prefs.autoadd_config = DEFAULT_AUTOADD_CONFIG;
@@ -3853,7 +3853,7 @@ void MyMesh::begin(bool has_display, bool radio_available,
         "Management password unavailable; use password <new-password> on USB to repair");
   }
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   // Only a verified image (or a fresh missing file) may permit GPS-only power.
   // A failed load never replaces a stored shared policy with an unsafe cut.
   if (!prefs_ready) _prefs.peripherals_shared = 1;
@@ -5023,7 +5023,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #if defined(MESH_HIL_TX_FREQ_MHZ)
   if (mesh::handleHilTxFrequencyCommand(command, reply, reply_size)) return true;
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   // This helper is also reached only after normal remote-admin admission.
   if (mesh::peripherals::handleCommand(_prefs.peripherals_shared, command,
           reply, reply_size, sensors.supportsSharedPeripheralMode(),

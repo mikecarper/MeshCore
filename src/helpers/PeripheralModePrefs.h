@@ -8,7 +8,7 @@
 namespace mesh {
 namespace peripherals {
 
-// RAK4631 only: append this checked policy after every previously published
+// Append the selectable WisBlock rail policy after every previously published
 // preference byte. Missing historical policy means GPS-only; an unreadable or
 // damaged new policy must retain the shared supply instead of removing power.
 static constexpr size_t FooterSize = 8;

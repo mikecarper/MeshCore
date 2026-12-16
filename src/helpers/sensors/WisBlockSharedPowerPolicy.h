@@ -23,7 +23,9 @@ enum WisBlockRailHold : uint8_t {
 // RAK13800 PoE's separate 5V input does not depend on this switched 3V3_S rail.
 constexpr uint8_t wisBlockCompileRailHolds() {
   return 0
-#if defined(RAK_3401)
+// Only opt in on 5 V builds whose radio supply is independent of WB_IO2.
+// Boot discovery, Ethernet, storage and shared mode still own the rail.
+#if defined(RAK_3401) && !GPS_RAIL_POWER_CONTROL
       | RadioPower
 #endif
 #if (defined(ETHERNET_ENABLED) && !defined(RAK4631_ROOM_OPTIONAL_ETHERNET)) || defined(ETHERNET_USE_RAK13800) \

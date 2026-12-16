@@ -67,7 +67,7 @@
 #include <helpers/MorseCLI.h>
 #endif
 #include <helpers/MorseLoopPolicy.h>
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
 #include <helpers/PeripheralModePrefs.h>
 #endif
 #include "CLICommandUtils.h"
@@ -1220,7 +1220,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #endif
   _prefs->bridge_format = mesh::bridge::ESPNOW_FORMAT_WRAPPED;
   _prefs->gps_sync_interval_hours = 0;
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   _prefs->peripherals_shared = 0;
 #endif
 
@@ -1499,7 +1499,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   if (!mesh::power::voltagePolicySupported())
 #endif
     _board->setAdcMultiplier(_prefs->adc_multiplier);
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   // Boot-time only. Later CLI saves must not cut a live peripheral/flash rail.
   _sensors->configureSharedPeripheralMode(_prefs->peripherals_shared != 0);
 #endif
@@ -1579,7 +1579,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
 #if defined(ESP32_PLATFORM)
   _prefs->cpu_freq_mhz = 0;
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   // Failure to read an existing policy cannot authorize a shared-rail cut.
   _prefs->peripherals_shared = 1;
 #endif
@@ -2297,7 +2297,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     _prefs->voltage_history_intervals.read(file, next_record);
 #endif
     // Read the footer independently of optional legacy UART tails/profile.
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     _prefs->peripherals_shared = mesh::peripherals::readCommonMode(file);
 #endif
 #if defined(ESP32_PLATFORM)
@@ -2489,7 +2489,7 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
     WRITE_COMMON_PREFS_BYTES(voltage_intervals, sizeof(voltage_intervals));
   }
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   uint8_t peripheral_footer[mesh::peripherals::FooterSize];
   mesh::peripherals::encodeFooter(peripheral_footer, prefs->peripherals_shared);
   WRITE_COMMON_PREFS_BYTES(peripheral_footer, sizeof(peripheral_footer));
@@ -2809,7 +2809,7 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
       file.write(voltage_intervals, sizeof(voltage_intervals));
     }
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     uint8_t peripheral_footer[mesh::peripherals::FooterSize];
     mesh::peripherals::encodeFooter(peripheral_footer, _prefs->peripherals_shared);
     file.write(peripheral_footer, sizeof(peripheral_footer));
@@ -5147,7 +5147,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
 #if defined(ESP_PLATFORM)
   if (mesh::wifi::handleTxPowerCommand(command, reply, 160)) return;
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   if (mesh::peripherals::handleCommand(_prefs->peripherals_shared, command,
           reply, 160, _sensors->supportsSharedPeripheralMode(),
           [this]() { return trySavePrefs(); })) return;
@@ -6892,7 +6892,7 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     mesh::configcap::formatPrimaryPreamble(_prefs->primary_radio_preamble, reply, 160);
     return;
   }
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   if (mesh::peripherals::handleCommand(_prefs->peripherals_shared, command,
           reply, 160, _sensors->supportsSharedPeripheralMode(),
           [this]() { return trySavePrefs(); })) return;

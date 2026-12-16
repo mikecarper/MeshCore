@@ -1544,7 +1544,7 @@ void EnvironmentSensorManager::initBasicGPS() {
 // These hooks also exist in no-GPS images. WisBlock slot power can still
 // supply storage, Ethernet, or another peripheral without a GPS provider.
 bool EnvironmentSensorManager::supportsSharedPeripheralMode() const {
-#if defined(RAK_4631) && !defined(RAK_WISMESH_TAG)
+#if (defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)) && !defined(RAK_WISMESH_TAG)
   return true;
 #else
   return false;

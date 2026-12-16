@@ -139,7 +139,7 @@ public:
   uint8_t usb_debug_enabled = 0;
   // Appended opt-in private-message response: 0=off, 1=no, 2=yes.
   uint8_t lost_reply = 0;
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   // A checked footer follows every existing on-flash field, never an insertion.
   uint8_t peripherals_shared = 0; // applied at boot, not on a live CLI save
 #endif
