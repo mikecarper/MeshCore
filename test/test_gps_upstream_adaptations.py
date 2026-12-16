@@ -159,6 +159,7 @@ public:
 QUERY = r'''
 #include <cassert>
 #include <limits>
+#include <helpers/BatteryCutoff.h>
 #include <helpers/SensorManager.h>
 #include <helpers/sensors/MicroNMEALocationProvider.h>
 #include <helpers/sensors/LPPDataHelpers.h>

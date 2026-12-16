@@ -5,6 +5,7 @@
 #include <cstring>
 #include <iostream>
 #include <vector>
+#include <helpers/BatteryCutoff.h>
 #include <helpers/ClientACLResponse.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 #include "../room_history_store/filesystem.h"
@@ -68,6 +69,7 @@ struct ClientInfo {
   uint32_t last_activity = 0;
   bool isAdmin() const { return (permissions & PERM_ACL_ROLE_MASK) == 3; }
 };
+static uint32_t millis() { return 1000; }
 struct Clock : mesh::RTCClock {
   uint32_t getCurrentTime() override { return 1000; }
   void setCurrentTime(uint32_t) override {}
