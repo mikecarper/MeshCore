@@ -67,6 +67,62 @@ int main(){
 
 
 class Esp32NetworkBackports(unittest.TestCase):
+    def test_observer_hostname_on_cold_and_live_station_and_wired_link(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work/'helpers').mkdir()
+            (work/'WiFi.h').write_text(r"""
+#include <string>
+constexpr int WIFI_MODE_STA = 1;
+struct Wifi {
+    int mode = 0;
+    std::string cached;
+    void setHostname(const char* name) { cached = name; }
+    int getMode() const { return mode; }
+} WiFi;
+""")
+            (work/'esp_netif.h').write_text(r"""
+#include <cassert>
+std::string live;
+int lookups = 0;
+int* esp_netif_get_handle_from_ifkey(const char* key) {
+    assert(std::string(key) == "WIFI_STA_DEF");
+    ++lookups;
+    return &lookups;
+}
+void esp_netif_set_hostname(int*, const char* name) { live = name; }
+""")
+            (work/'helpers/NetworkLink.h').write_text(r"""
+struct Link {
+    std::string cached;
+    void setHostname(const char* name) { cached = name; }
+} link;
+Link& activeNetworkLink() { return link; }
+""")
+            (work/'test.cpp').write_text(r"""
+#include <helpers/esp32/ObserverHostname.h>
+int main() {
+    const uint8_t id[] = {0x01, 0x2b, 0xcd};
+    NetworkHostname::configureObserver("Test Node", id, sizeof(id));
+    assert(!lookups && WiFi.cached == "meshcore-test-node-012bcd");
+#if defined(NETWORK_PREFER_ETHERNET)
+    assert(link.cached == WiFi.cached);
+#endif
+    WiFi.mode = WIFI_MODE_STA;
+    NetworkHostname::configureObserver("New Node", id, sizeof(id));
+    assert(lookups == 1 && live == "meshcore-new-node-012bcd" && live == WiFi.cached);
+#if defined(NETWORK_PREFER_ETHERNET)
+    assert(link.cached == live);
+#endif
+}
+""")
+            for flags in ([], ['-DNETWORK_PREFER_ETHERNET=1']):
+                with self.subTest(flags=flags):
+                    subprocess.run(['g++', '-std=c++11', '-Wall', '-Wextra', '-Werror',
+                                    *flags, '-I', str(work), '-I', str(ROOT/'src'),
+                                    str(work/'test.cpp'), '-o', str(work/'test')], check=True)
+                    subprocess.run([str(work/'test')], check=True)
+
     def test_dns_dispatch_and_http_rebind(self):
         with tempfile.TemporaryDirectory() as directory:
             work=Path(directory)

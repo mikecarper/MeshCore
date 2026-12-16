@@ -1,6 +1,9 @@
 #include <helpers/FloodProfilePolicy.h>
 #include <helpers/CLIReplyText.h>
 #include "MyMesh.h"
+#if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
+#include <helpers/esp32/ObserverHostname.h>
+#endif
 #include <helpers/BatteryCutoff.h>
 #include <helpers/HardwareCommand.h>
 #include <helpers/ui/DisplayNightLocation.h>
@@ -4482,6 +4485,9 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 #if defined(ESP32_PLATFORM)
   // Bridge/WebConfig startup can create tasks that read or write this FS.
   mesh::endEsp32BootFileInventory();
+#if defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET)
+  NetworkHostname::configureObserver(_prefs.node_name, self_id.pub_key, PUB_KEY_SIZE);
+#endif
 #if defined(NETWORK_PREFER_ETHERNET)
   beginInfrastructureLan();
 #endif

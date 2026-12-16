@@ -1,4 +1,7 @@
 #include "MyMesh.h"
+#if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
+#include <helpers/esp32/ObserverHostname.h>
+#endif
 #include <helpers/BatteryCutoff.h>
 #if ROOM_GAMES_PSRAM_STORAGE
 #include <esp_heap_caps.h>
@@ -3155,6 +3158,9 @@ void MyMesh::begin(FILESYSTEM *fs) {
 #if defined(ESP32_PLATFORM)
   // MQTT/WebConfig startup below may create tasks that access persisted state.
   mesh::endEsp32BootFileInventory();
+#if defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET)
+  NetworkHostname::configureObserver(_prefs.node_name, self_id.pub_key, PUB_KEY_SIZE);
+#endif
 #if defined(NETWORK_PREFER_ETHERNET)
   beginInfrastructureLan();
 #endif

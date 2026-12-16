@@ -37,6 +37,9 @@
 #include <helpers/esp32/ManualWiFiSetupPolicy.h>
 #endif
 #include "MyMesh.h"
+#if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
+#include <helpers/esp32/ObserverHostname.h>
+#endif
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
 #include <helpers/esp32/Esp32RxQuietWindow.h>
@@ -4359,6 +4362,10 @@ void setup() {
   );
 #else
   #error "need to define filesystem"
+#endif
+
+#if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
+  NetworkHostname::configureObserver(the_mesh.getNodeName(), the_mesh.self_id.pub_key, PUB_KEY_SIZE);
 #endif
 
   // Bind the saved policy only after MyMesh has loaded the persisted prefs,

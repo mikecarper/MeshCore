@@ -527,6 +527,11 @@ as `none`, `min`, or `max`. Fresh Cascade-profile builds default to `min`;
 target-default builds use `none`. A saved setting takes precedence after an
 upgrade.
 
+ESP32 MQTT Observer and Ethernet builds send a DHCP hostname such as
+`meshcore-hill-repeater-2-abcd01` on WiFi and Ethernet. The last six hex
+digits come from the start of the node's public key. A rename takes effect
+on the next boot and DHCP lease. Companion mDNS names stay unchanged.
+
 On ESP32 MQTT Observer repeaters and room servers, WiFi can reconnect after at
 least three DNS failures spanning ten minutes while it still has an IP address.
 A failed NTP hostname lookup must be among the failures. Active broker sessions

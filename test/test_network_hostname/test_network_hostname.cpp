@@ -25,6 +25,18 @@ void expectDhcpSafe(const char* hostname) {
 
 }  // namespace
 
+TEST(NetworkHostname, DhcpKeepsTheIdentityEvenForShortRepeatedNames) {
+  char hostname[NetworkHostname::kBufferSize];
+  ASSERT_TRUE(NetworkHostname::build(hostname, sizeof(hostname), "Hill Repeater 2",
+                                     kStableId, sizeof(kStableId), true));
+  EXPECT_STREQ("meshcore-hill-repeater-2-abcd01", hostname);
+  const uint8_t other[] = {0, 0, 2};
+  ASSERT_TRUE(NetworkHostname::build(hostname, sizeof(hostname), "Hill Repeater 2",
+                                     other, sizeof(other), true));
+  EXPECT_STREQ("meshcore-hill-repeater-2-000002", hostname);
+  expectDhcpSafe(hostname);
+}
+
 TEST(NetworkHostname, PrefixesAndLowercasesReadableNodeName) {
   char hostname[NetworkHostname::kBufferSize];
   ASSERT_TRUE(NetworkHostname::build(hostname, sizeof(hostname),

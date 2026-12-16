@@ -31,7 +31,8 @@ static inline char asciiLower(uint8_t ch) {
  * same DHCP identity to unrelated nodes.
  */
 static inline bool build(char* dest, size_t dest_size, const char* node_name,
-                         const uint8_t* stable_id, size_t stable_id_size) {
+                         const uint8_t* stable_id, size_t stable_id_size,
+                         bool always_suffix = false) {
   if (!dest || dest_size == 0) return false;
   dest[0] = '\0';
 
@@ -80,7 +81,7 @@ static inline bool build(char* dest, size_t dest_size, const char* node_name,
   if (max_length == 0) return false;
 
   const bool needs_truncation = kPrefixLength + slug_length > max_length;
-  const bool needs_identity = needs_truncation || removed_non_ascii || used_fallback;
+  const bool needs_identity = always_suffix || needs_truncation || removed_non_ascii || used_fallback;
   const bool can_add_identity = needs_identity && stable_id &&
       stable_id_size >= 3 && max_length > kPrefixLength + kSuffixLength;
   const size_t suffix_length = can_add_identity ? kSuffixLength : 0;
