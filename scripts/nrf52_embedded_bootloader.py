@@ -30,8 +30,10 @@ STABLE_2_4_14 = "2.4.14"
 STABLE_2_4_14_MANIFEST_SHA256 = "a3b407bcf8cbe3e4c7a0436d56dd50770a45b0e6a38a83f24271d8535929600f"
 STABLE_2_4_15 = "2.4.15"
 STABLE_2_4_15_MANIFEST_SHA256 = "7c1c2efeabcf6a8d79f12ac6a50801e1df3e9af4687b233c670f41dfb5cc34f3"
-# These stable catalogs include the X1 and share the same board identities.
-STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15)
+STABLE_2_4_16 = "2.4.16"
+STABLE_2_4_16_MANIFEST_SHA256 = "5ca49b0e4bd4f40f554a95d8ae86b6e54e604a580041cc03f09a2e5ca885624b"
+# Stable catalogs that include MeshTracker X1 without a preview overlay.
+STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16)
 PREVIEW_VERSION = "2.4.13-preview.1"
 PREVIEW_TAG = "v0.11.0-OTAFIX" + PREVIEW_VERSION
 PREVIEW_BOOT_VERSION = 0x02040D01
@@ -64,6 +66,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_15:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_15, 0x02040FFF,
                 STABLE_2_4_15_MANIFEST_SHA256, "bootloader_2_4_15_manifest.json", False)
+    if version == STABLE_2_4_16:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_16, 0x020410FF,
+                STABLE_2_4_16_MANIFEST_SHA256, "bootloader_2_4_16_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -139,6 +144,13 @@ PREVIEW_PROFILE_IDENTITIES = {
 STABLE_2_4_13_PROFILE_IDENTITIES = {
     **PROFILE_IDENTITIES,
     "meshtracker_x1": (0x28860057, "X1INT_DFU"),
+}
+
+# BLE and Sense now share the BLE image. The historical Sense board ID
+# remains distinct when checking an installed bootloader for remote updates.
+STABLE_2_4_16_PROFILE_IDENTITIES = {
+    key: value for key, value in STABLE_2_4_13_PROFILE_IDENTITIES.items()
+    if key != "xiao_nrf52840_ble_sense"
 }
 
 
@@ -274,6 +286,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
         raise ValueError("candidate bootloader identity/version/vector/CRC mismatch")
     identities = {VERSION: PROFILE_IDENTITIES,
                   **dict.fromkeys(STABLE_X1_CATALOGS, STABLE_2_4_13_PROFILE_IDENTITIES),
+                  STABLE_2_4_16: STABLE_2_4_16_PROFILE_IDENTITIES,
                   PREVIEW_VERSION: PREVIEW_PROFILE_IDENTITIES}[version]
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:

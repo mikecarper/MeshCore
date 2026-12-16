@@ -14,7 +14,7 @@ SECTOR_BYTES = 512
 PAYLOAD_BYTES = 256
 APP_FAMILY = 0xADA52840
 SAFE_APP_END = 0xE0000
-# OTAFIX 2.4.15 bootloader_app_write_limit() protects possible ExtraFS
+# OTAFIX 2.4.15 and 2.4.16 protect possible ExtraFS
 # even before its first mount. An expanded installation may allow more.
 PORTABLE_APP_END = 0xD4000
 MAGIC_START = (0x0A324655, 0x9E5D5157)
@@ -76,7 +76,7 @@ def check_application_pair(uf2: Path, dfu: Path | None) -> tuple[int, int]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portable", action="store_true",
-                        help="Require the image to fit with protected ExtraFS on OTAFIX 2.4.15")
+                        help="Require the image to fit with protected ExtraFS on OTAFIX 2.4.15 or 2.4.16")
     parser.add_argument("uf2", type=Path)
     args = parser.parse_args()
     try:
@@ -85,7 +85,7 @@ def main() -> None:
         parser.exit(1, f"nRF52 UF2 qualification failed: {error}\n")
     print(f"nRF52 UF2: 0x{start:X}..0x{end:X}, {blocks} blocks")
     if end > PORTABLE_APP_END:
-        print("OTAFIX 2.4.15 needs an expanded application area for this image.")
+        print("This image needs an expanded application area on OTAFIX 2.4.15 or 2.4.16.")
 
 
 if __name__ == "__main__":

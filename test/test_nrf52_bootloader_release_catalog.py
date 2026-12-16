@@ -37,7 +37,27 @@ def uf2(candidate, *, omitted=()):
 
 
 class StandaloneBootloaderCatalogTest(unittest.TestCase):
-    def test_current_release_catalog_and_board_layouts(self):
+    def test_2416_combines_only_xiao_ble_and_sense(self):
+        embedded = package.embedded
+        version = embedded.STABLE_2_4_16
+        tag, packed, _, _, preview = embedded.catalog_settings(version)
+        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.16", 0x020410FF, False))
+        def mappings(selected):
+            profiles = package._validate_catalog(embedded.load_manifest(version=selected))
+            return {hardware: (p["id"], p["deviceName"], p["storage"])
+                    for p in profiles for hardware in p["meshcoreHardware"]}
+        old = mappings(embedded.STABLE_2_4_15)
+        self.assertEqual(old["Xiao_nrf52_Sense"][0], "xiao_nrf52840_ble_sense")
+        old["Xiao_nrf52_Sense"] = old["Xiao_nrf52"]
+        current = mappings(version)
+        self.assertEqual(current, old)
+        self.assertEqual(len(current), 41)
+        self.assertEqual({row[0] for row in current.values()}, set(embedded.STABLE_2_4_16_PROFILE_IDENTITIES))
+        self.assertEqual(len(embedded.STABLE_2_4_16_PROFILE_IDENTITIES), 23)
+        self.assertEqual(embedded.STABLE_2_4_16_PROFILE_IDENTITIES["xiao_nrf52840_ble"],
+                         (0x28860044, "XIAO_DFU"))
+
+    def test_2415_release_catalog_and_board_layouts(self):
         embedded = package.embedded
         version = embedded.STABLE_2_4_15
         tag, packed, _, _, preview = embedded.catalog_settings(version)
