@@ -36,7 +36,15 @@ class Radio:public mesh::Radio {
  void configureAGCMaintenance(uint32_t ms)override{configured_cadence_ms=ms;}
 #endif
  void resetAGC()override{++primary_resets;}
- bool tryResetAGC()override{return resetAGCIfIdle();}
+ bool tryResetAGC()override{
+#if MESH_COMPACT_STM32_RADIO && MESH_ENABLE_OLD_AGC
+  // Compact radios share this checked entry point between both timers.
+  return resetAGCIfIdle();
+#else
+  if(!admit)return false;
+  resetAGC();return true;
+#endif
+ }
  bool resetAGCIfIdle(bool=true){++checked_old;if(!admit)return false;++old_resets;return true;}
 };
 #if MESH_ENABLE_OLD_AGC && (!MESH_COMPACT_STM32_RADIO || MESH_WARM_RX_REFRESH)
@@ -69,7 +77,19 @@ int main(int argc,char**argv){assert(argc==2);const char*s=argv[1];
  else if(!strcmp(s,"old_only_wake")){Fixture f;assert(f.r.setOldAGCInterval(4));f.begin(100);uint32_t delta=0;assert(f.d.getNextQueueWakeDelay(delta)&&delta==4000);f.loop(4099);assert(f.r.old_resets==0);f.loop(4100);assert(f.r.old_resets==1&&f.r.primary_resets==0);f.loop(4100);assert(f.r.old_resets==1);}
  else if(!strcmp(s,"disabled")){Fixture f;f.begin();f.loop(999999);assert(!f.r.old_resets&&!f.r.checked_old);uint32_t delta=99;assert(!f.d.getNextQueueWakeDelay(delta));}
  else if(!strcmp(s,"deferred")){Fixture f;f.r.setOldAGCInterval(2);f.r.admit=false;f.begin();f.loop(2000);assert(f.r.checked_old==1&&!f.r.old_resets);f.loop(2249);assert(f.r.checked_old==1);f.r.admit=true;f.loop(2250);assert(f.r.checked_old==2&&f.r.old_resets==1);f.loop(4249);assert(f.r.old_resets==1);f.loop(4250);assert(f.r.old_resets==2);}
- else if(!strcmp(s,"both_due")){Fixture f;f.d.primary_ms=8000;f.r.setOldAGCInterval(8);f.begin();f.loop(8001);assert(f.r.old_resets==1&&f.r.primary_resets==0);f.loop(8252);assert(f.r.old_resets==1&&f.r.primary_resets==1);}
+ else if(!strcmp(s,"both_due")){
+  Fixture f;f.d.primary_ms=8000;f.r.setOldAGCInterval(8);f.begin();
+  f.loop(8001);assert(f.r.old_resets==1&&f.r.primary_resets==0);
+  uint32_t delay=0;assert(f.d.getNextQueueWakeDelay(delay)&&delay==250);
+  f.loop(8252);
+#if MESH_COMPACT_STM32_RADIO
+  assert(f.r.old_resets==2&&f.r.primary_resets==0);
+#else
+  assert(f.r.old_resets==1&&f.r.primary_resets==1);
+#endif
+  // A deferred primary must leave the independent old deadline at 16001.
+  assert(f.d.getNextQueueWakeDelay(delay)&&delay==7749);
+ }
  else if(!strcmp(s,"disable_reenable_wrap")){Fixture f;const uint32_t start=0xfffffff0U;f.r.setOldAGCInterval(2);f.begin(start);f.loop(uint32_t(start+1999));assert(!f.r.old_resets);f.loop(uint32_t(start+2000));assert(f.r.old_resets==1);f.r.setOldAGCInterval(0);f.loop(uint32_t(start+2001));f.loop(uint32_t(start+9000));assert(f.r.old_resets==1);f.r.setOldAGCInterval(2);f.loop(uint32_t(start+9001));f.loop(uint32_t(start+11000));assert(f.r.old_resets==1);f.loop(uint32_t(start+11001));assert(f.r.old_resets==2);}
 #if MESH_ENABLE_OLD_AGC && (!MESH_COMPACT_STM32_RADIO || MESH_WARM_RX_REFRESH)
  else if(!strcmp(s,"checked_failure")) {

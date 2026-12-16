@@ -884,7 +884,7 @@ bool Dispatcher::getNextQueueWakeDelay(uint32_t& delay_millis) const {
     }
   }
 #endif
-  // Preserve the legacy queue-only query when power saving is off.
+  // Track the primary deadline even when MCU power saving is off.
   if (radioDirection::radioReceiveAllowed() && radio_available
       && (!_radio->isRxPowerSavingEnabled() || _radio->isRxPowerSavingContinuousFallback())
       && useAdaptiveAGC()

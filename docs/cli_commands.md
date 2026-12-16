@@ -5402,19 +5402,17 @@ builds expose no sleep-duration setter. The legacy `get agc.old.status`,
 require `MESH_AGC_TIMING_DIAGNOSTICS=1`. Separate getter pages are non-atomic.
 See [RXPS receive pulse](../lab/rxps_pulse/README.md) for witness and timing limits.
 
-With device `powersaving` on and a nonzero AGC interval, Companion, Repeater,
-Room Server, and Sensor firmware use adaptive reset scheduling. The saved
-interval is the starting/minimum interval. After every two successfully completed
-maintenance attempts without an observed radio recovery, the interval doubles, capped at
-60 seconds (or the saved interval if it is already longer). For example,
-8 -> 16 -> 32 -> 60 seconds, with two attempts at each step. An observed radio
-recovery returns the schedule to the saved interval. Changing the interval or
-power-saving mode starts a fresh schedule; adaptive history is not persisted.
+Companion, Repeater, Room Server and Sensor use adaptive primary AGC timing
+with `powersaving off`, `on` or `max`, including when `radio2` is active.
+After every two completed maintenance cycles without a radio recovery, the
+interval doubles up to 60 seconds. The default goes from 16 to 32 to 60 seconds.
+Starting intervals of 60 seconds or more stay at the configured value.
 
-`get agc.reset.interval` still reports the saved starting interval, not the
-current adaptive interval. `0` disables periodic AGC maintenance even with
-power saving on. With power saving off, fixed-interval behavior is retained.
-This follows device `powersaving`, independently of LoRa `radio.rxps`.
+`get agc` and `get agc.reset.interval` report the saved starting interval.
+Radio recovery, reboot or a changed interval restarts the schedule at that value.
+Changing the device power-saving mode preserves the current backoff.
+`set agc 0` disables the primary timer. Active RXPS duty cycling suspends it
+until continuous reception resumes. The independent `agc.old` timer stays fixed.
 
 For the existing reset method on other builds, adaptive scheduling does not
 treat a quiet mesh, strong packets, a stable
@@ -5426,12 +5424,9 @@ normally retry after 50 ms. When a failed receive start already has a later
 retry deadline, adaptive AGC waits at least until that deadline too, allowing
 sleep during persistent receive-start failures. The
 60-second bound is a scheduling interval, not permission to interrupt a packet.
-An armed RXPS radio uses the existing explicit wake/reset path, avoiding retry
-polling that could miss every short listen window.
 Existing radio recovery watchdogs remain active. These conservative intervals
-have host regression coverage, but are not hardware-qualified sensitivity or
-battery-life results; noisy sites may require a short fixed interval with
-device power saving off.
+have host regression coverage. Receiver sensitivity and battery life still
+need hardware measurements.
 
 ---
 

@@ -4,6 +4,7 @@
 #include <Identity.h>
 #include <Utils.h>
 #include <Mesh.h>
+#include <helpers/AGCResetScheduler.h>
 #include <helpers/SensorManager.h>
 
 #define KISS_FEND  0xC0
@@ -234,7 +235,7 @@ class KissModem {
   uint32_t _temporary_radio2_end_ms;
   bool _signal_report_enabled;
   uint16_t _agc_reset_interval_sec;
-  uint32_t _next_agc_reset_ms;
+  mesh::AGCResetSchedulerCore _agc_reset;
   FemOp _fem_ops[KISS_FEM_OP_QUEUE_DEPTH];
   uint8_t _fem_op_head;
   uint8_t _fem_op_count;
@@ -273,6 +274,7 @@ class KissModem {
   bool validateRadio2Config(const Radio2Config& config) const;
   void syncPrimaryConfigFromRadio();
   void syncSavedRadio2FromRadio();
+  void restartAgcSchedule();
   void maybeResetAgc();
   bool queryFemGain(uint8_t bit, bool* enabled);
   bool setFemGain(uint8_t bit, bool enable);

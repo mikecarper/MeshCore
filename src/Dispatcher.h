@@ -914,7 +914,8 @@ protected:
   virtual int getInterferenceThreshold() const { return 0; }    // disabled by default
   virtual bool getCADEnabled() const { return false; }    // hardware CAD disabled by default
   virtual int getAGCResetInterval() const { return 0; }    // disabled by default
-  virtual bool useAdaptiveAGC() const { return false; }
+  // All roles use adaptive primary maintenance regardless of MCU sleep policy.
+  virtual bool useAdaptiveAGC() const { return true; }
   virtual unsigned long getDutyCycleWindowMs() const { return 3600000; }
 #ifdef WITH_MQTT_BRIDGE
   virtual uint32_t getRadioWatchdogMillis() const;  // observer-only radio recovery

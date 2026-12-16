@@ -73,6 +73,8 @@ public:
     return true;
   }
   bool allow_agc = true;
+  uint32_t recoveries = 0;
+  uint32_t getRecoveryCount() const override { return recoveries; }
 
   bool send_complete = true;
   int agc_resets = 0;
@@ -244,6 +246,29 @@ TEST_F(KissHwControlTest, AgcResetsOnDefaultSchedule) {
   EXPECT_EQ(radio.agc_resets, 1);
   advance(1);
   EXPECT_EQ(radio.agc_resets, 2);
+  advance(59999);
+  EXPECT_EQ(radio.agc_resets, 2);
+  advance(1);
+  EXPECT_EQ(radio.agc_resets, 3);
+  EXPECT_EQ(hw1({HW_CMD_GET_AGC_RESET_INTERVAL}), (std::vector<uint8_t>{0xA6, 32, 0}));
+}
+
+TEST_F(KissHwControlTest, AgcRecoveryAndHostWriteRestoreBaseCadence) {
+  hw({HW_CMD_SET_AGC_RESET_INTERVAL, 4, 0});
+  advance(4000);
+  advance(4000);
+  advance(1000);
+  EXPECT_EQ(radio.agc_resets, 2);
+  ++radio.recoveries;
+  modem.loop();
+  advance(3999);
+  EXPECT_EQ(radio.agc_resets, 2);
+  advance(1);
+  advance(4000);
+  EXPECT_EQ(radio.agc_resets, 4);
+  hw({HW_CMD_SET_AGC_RESET_INTERVAL, 4, 0});
+  advance(4000);
+  EXPECT_EQ(radio.agc_resets, 5);
 }
 
 TEST_F(KissHwControlTest, AgcZeroDisablesResets) {

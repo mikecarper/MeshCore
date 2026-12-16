@@ -178,14 +178,14 @@ get agc.old
 get agc.status
 ```
 
-Use the new primary method every 16 seconds, with the independent old timer off:
+Start primary maintenance at 16 seconds with the independent old timer off.
 
 ```text
 set agc.old 0
 set agc 16
 ```
 
-For an old-method-only comparison at the same 16-second interval:
+To compare with the old method on a fixed 16-second interval, use
 
 ```text
 set agc 0
@@ -218,11 +218,17 @@ set agc.old off
 set agc 240
 ```
 
-New configurations default to a 16-second primary interval. Existing saved
-primary values survive upgrades. Primary intervals use four-second steps;
-device `powersaving` can extend the actual interval adaptively. The independent
-old timer has no adaptive backoff. Compact builds can omit old-reset support
-and return `Error: unsupported`.
+New configurations start at 16 seconds. Existing saved primary values survive
+upgrades. The primary timer adapts in every device power mode, including
+`powersaving off` and dual-profile operation. Every two completed cycles
+double the interval up to 60 seconds, so the default progresses from 16 to
+32 to 60 seconds. A radio recovery restores the starting interval. Changing
+power modes preserves the current backoff.
+
+The primary setting uses four-second steps. Intervals of 60 seconds or more
+keep their configured length. Zero disables the primary timer. The independent
+old timer stays fixed. Compact builds can omit old-reset support and return
+`Error: unsupported`.
 
 The old policy is saved separately from existing application preferences. A
 missing record uses `auto`; an unreadable or corrupt record disables old resets

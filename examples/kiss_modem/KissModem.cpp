@@ -69,7 +69,6 @@ KissModem::KissModem(Stream& serial, mesh::LocalIdentity& identity, mesh::RNG& r
   _temporary_radio2_end_ms = 0;
   _signal_report_enabled = true;
   _agc_reset_interval_sec = KISS_AGC_RESET_DEFAULT_SEC;
-  _next_agc_reset_ms = 0;
   _fem_op_head = 0;
   _fem_op_count = 0;
   resetOutputQueue();
@@ -85,7 +84,7 @@ void KissModem::begin() {
   _tx_state = TX_IDLE;
   _fem_op_head = 0;
   _fem_op_count = 0;
-  _next_agc_reset_ms = millis() + (uint32_t)_agc_reset_interval_sec * 1000;
+  restartAgcSchedule();
   syncPrimaryConfigFromRadio();
   syncSavedRadio2FromRadio();
   resetOutputQueue();
@@ -315,16 +314,24 @@ void KissModem::loop() {
   queuePendingBusyError();
 }
 
+void KissModem::restartAgcSchedule() {
+  // An explicit host write restarts the timer even for the same base interval.
+  _agc_reset.reset();
+  _agc_reset.configure(millis(), uint32_t(_agc_reset_interval_sec) * 1000U,
+                       true, _radio.getRecoveryCount());
+}
+
 void KissModem::maybeResetAgc() {
   if (_agc_reset_interval_sec == 0) return;
+  if (!_agc_reset.recoveryMatches(_radio.getRecoveryCount())) {
+    restartAgcSchedule();
+    return;
+  }
   // same guard as the RX path in main.cpp, so receive is restarted right after the reset
   if (_tx_state != TX_IDLE || isHostOutputBackedUp()) return;
 
-  uint32_t now = millis();
-  if ((int32_t)(now - _next_agc_reset_ms) >= 0) {
-    if (_radio.tryResetAGC()) {
-      _next_agc_reset_ms = now + (uint32_t)_agc_reset_interval_sec * 1000;
-    }
+  if (_agc_reset.due(millis()) && _radio.tryResetAGC()) {
+    _agc_reset.noteAttempt(millis());
   }
 }
 
@@ -1199,7 +1206,7 @@ void KissModem::handleSetAgcResetInterval(const uint8_t* data, uint16_t len) {
     return;
   }
   _agc_reset_interval_sec = secs - (secs % KISS_AGC_RESET_STEP_SEC);
-  _next_agc_reset_ms = millis() + (uint32_t)_agc_reset_interval_sec * 1000;
+  restartAgcSchedule();
   handleGetAgcResetInterval();
 }
 

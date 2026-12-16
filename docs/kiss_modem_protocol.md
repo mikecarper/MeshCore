@@ -248,8 +248,8 @@ returns `UnknownCmd` for `GetCapabilities` at `0x24`.
 | Request | ID | Payload | Response |
 |---------|----|---------|----------|
 | GetCapabilities | `0x24` | empty | `0xA4`, 32-bit little-endian capability mask |
-| SetAgcResetInterval | `0x25` | seconds, 16-bit little-endian | `0xA6`, effective interval |
-| GetAgcResetInterval | `0x26` | empty | `0xA6`, seconds, 16-bit little-endian |
+| SetAgcResetInterval | `0x25` | seconds, 16-bit little-endian | `0xA6`, rounded starting interval |
+| GetAgcResetInterval | `0x26` | empty | `0xA6`, starting interval in seconds, 16-bit little-endian |
 | SetFemState | `0x27` | apply mask, value mask | `0xA8`, capability mask, value mask |
 | GetFemState | `0x28` | empty | `0xA8`, capability mask, value mask |
 | SetRxBoostedGain | `0x29` | one byte, zero off / nonzero on | `0xAA`, effective state |
@@ -259,9 +259,13 @@ Capability bits 0–3 indicate AGC reset, external FEM RX gain, external FEM TX 
 and chip boosted RX gain. FEM masks use bit 0 for RX and bit 1 for TX. Unsupported
 writes return `Unsupported` (`0x09`); failed writes report the state read back.
 
-The AGC interval defaults to 32 seconds. Values up to 1020 seconds are rounded
-down to a multiple of four; zero disables periodic resets. A busy radio retains
-overdue maintenance until it can safely reset. FEM writes wait for TX completion,
+The AGC starting interval defaults to 32 seconds. Values up to 1020 seconds are
+rounded down to a multiple of four. Zero disables periodic resets. After two
+accepted resets the interval doubles, up to 60 seconds. This repeats until
+the cap is reached. Starting intervals of at least 60 seconds stay unchanged.
+Radio recovery or a host interval write restarts the schedule at the starting
+interval. A busy radio retains overdue maintenance until it can safely reset.
+FEM writes wait for TX completion,
 retain reply ordering under host backpressure, and are cancelled on host-session
 reset. These controls are runtime settings.
 
@@ -460,7 +464,7 @@ All values little-endian.
 |-------------|---------|-----------------------|
 | Noise floor | 2 bytes | int16_t, dBm (signed) |
 
-The modem requests noise-floor recalibration every 2 seconds. Periodic AGC resets default to 32 seconds and can be changed or disabled with the extension above.
+The modem requests noise-floor recalibration every 2 seconds. Adaptive AGC resets start at 32 seconds by default and can be changed or disabled with the extension above.
 
 ### Stats (Stats response)
 

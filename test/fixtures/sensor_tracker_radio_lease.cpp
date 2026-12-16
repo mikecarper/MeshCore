@@ -107,7 +107,6 @@ public:
   RTC rtc;
   CLI _cli{this};
   struct { bool enabled = true; } tracker;
-  struct { uint8_t powersaving_enabled = 1; } prefs;
   bool tracker_pending = false, tracker_acquiring = false, tracker_storage_fault = false;
   bool tracker_radio_asleep = false, saved_radio_apply_pending = false, temp_radio_applied = false;
   unsigned long tracker_awake_until = 0, set_radio_at = 0, revert_radio_at = 0;
@@ -131,7 +130,6 @@ public:
   bool getNextRetryWakeDelay(uint32_t& delay) const { delay = 1500; return retry; }
   bool hasRetryWorkDue() const { return false; }
   int getAGCResetInterval() const override { return interval; }
-  bool useAdaptiveAGC() const override { return prefs.powersaving_enabled != 0; }
   mesh::DispatcherAction onRecvPacket(mesh::Packet*) override { return ACTION_RELEASE; }
   using mesh::Dispatcher::getNextQueueWakeDelay;
   using mesh::Dispatcher::hasPendingRadioWork;
@@ -189,14 +187,13 @@ static mesh::Packet* packet(Fixture& f) {
   return p;
 }
 static void agc_deadlines() {
-  for (bool powersaving : {false, true}) {
-    Fixture f; f.sensor.prefs.powersaving_enabled = powersaving;
+  for (uint32_t interval : {4000U, 16000U}) {
+    Fixture f; f.sensor.interval = interval;
     f.sensor.mesh::Mesh::loop();
     uint32_t delay = 0;
-    assert(f.sensor.getNextQueueWakeDelay(delay) == powersaving);
-    if (powersaving) assert(delay == 4000);
+    assert(f.sensor.getNextQueueWakeDelay(delay) && delay == interval);
     assert(!f.sensor.trackerNeedsRadio() && "a future AGC wake is not an RF lease");
-    f.advance(4001);
+    f.advance(interval + 1);
     assert(!f.sensor.trackerNeedsRadio() && "due AGC is not an RF lease either");
     f.sensor.mesh::Mesh::loop(); assert(f.radio.agc == 1);
     f.sensor.sleepIfIdle();
@@ -217,7 +214,7 @@ static void agc_deadlines() {
     f.sensor.loopBeforeService();
     assert(!f.sensor.tracker_radio_asleep && f.sensor.isRadioAvailable());
     assert(f.radio.starts == starts + 1 && f.radio.agc == 1);
-    if (powersaving) assert(f.sensor.getNextQueueWakeDelay(delay) && delay == 4000);
+    assert(f.sensor.getNextQueueWakeDelay(delay) && delay == interval);
   }
 }
 static void radio_leases() {

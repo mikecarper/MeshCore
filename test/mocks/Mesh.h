@@ -40,6 +40,7 @@ public:
   virtual void onSendFinished() {}
   virtual void resetAGC() {}
   virtual bool tryResetAGC() { resetAGC(); return true; }
+  virtual uint32_t getRecoveryCount() const { return 0; }
   virtual int16_t getNoiseFloor() { return -120; }
 };
 
