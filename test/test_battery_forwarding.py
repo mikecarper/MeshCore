@@ -216,6 +216,8 @@ static_assert(sizeof(CommonCLI) == 1, "disabled forwarding must not retain state
   assert(cli.handleBatteryForwardingCommand("get battery.forward", reply));
   assert(strcmp(reply, "> battery=9% mv=3108 repeat=blocked flood=blocked") == 0);
   assert(cli.handleBatteryForwardingCommand("set repeat.battery off", reply));
+  assert(cli.batteryAllowsForward(false) && !cli.batteryAllowsForward(true));
+  assert(cli.handleBatteryForwardingCommand("set flood.battery off", reply));
   assert(cli.batteryAllowsForward(false) && cli.batteryAllowsForward(true));
 ''', prefix=self.runtime_prefix(),
                       flags=("-DSTM32_PLATFORM", "-DMESH_ENABLE_BATTERY_FORWARDING=1"))
@@ -447,6 +449,35 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   assert(cli.saveCalls == 0);
 ''', prefix=self.runtime_prefix(), flags=("-DESP32_PLATFORM",))
 
+    def test_default_flood_only_cutoff_and_saved_disable(self):
+        self.exercise(r'''
+  Board board;
+  CommonCLI cli(board);
+  mesh::Packet own, direct, flood;
+  direct.forwarded = flood.forwarded = true;
+  flood.flood = own.flood = true;
+  assert(cli._battery_forward_settings.enabled == Flood);
+  const struct { uint16_t mv; bool allow; } readings[] = {
+    {3300, true}, {3299, false}, {3300, false}, {3323, false}, {3324, true}
+  };
+  for (const auto& reading : readings) {
+    nowMs += 30000;
+    board.mv = reading.mv;
+    assert(cli.batteryAllowsTransmit(&flood) == reading.allow);
+    assert(cli.batteryAllowsTransmit(&direct) && cli.batteryAllowsTransmit(&own));
+  }
+  assert(board.reads == 5 && cli.saveCalls == 0);
+  char reply[157];
+  assert(cli.handleBatteryForwardingCommand("set flood.battery off", reply));
+  assert(cli.saveCalls == 1 && cli.saved.enabled == 0);
+  uint8_t bytes[RecordSize];
+  encode(bytes, cli.saved);
+  CommonCLI reboot(board);
+  assert(decode(bytes, sizeof(bytes), reboot._battery_forward_settings));
+  board.mv = 3100;
+  assert(reboot.batteryAllowsTransmit(&flood) && reboot._battery_forward_settings.enabled == 0);
+''', prefix=self.runtime_prefix())
+
     def test_actual_runtime_admission_samples_before_first_packet_and_after_30_seconds(self):
         self.exercise(r'''
   Board board;
@@ -454,6 +485,7 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   mesh::Packet own, relayed;
   own.flood = true; relayed.forwarded = true;
   const CommonCLI& admission = cli;
+  cli._battery_forward_settings.enabled = 0;
   for (unsigned i = 0; i < 5; ++i) {
     cli.loopBatteryForwarding();
     assert(admission.batteryAllowsForward(false));
@@ -490,6 +522,7 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   Board board;
   board.mv = 3300; // 25 percent with the ordinary 3000/4200 endpoints.
   CommonCLI cli(board);
+  cli._battery_forward_settings.enabled = 0; // Previously saved with both gates off.
   char reply[157];
   nowMs = 123;
   assert(cli.handleBatteryForwardingCommand("set repeat.battery 30", reply));
@@ -572,22 +605,22 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
   assert(cli._battery_forward_state.percentage == 62 && cli.batteryAllowsForward(false));
 ''', prefix=self.runtime_prefix(), flags=("-DNRF52_PLATFORM", "-DNRF52_POWER_MANAGEMENT"))
 
-    def test_defaults_are_off_and_thresholds_are_independent_and_persistent_in_cli(self):
+    def test_only_flood_defaults_on_and_thresholds_are_independent_and_persistent_in_cli(self):
         self.exercise(r'''
   CLI cli;
   assert(validSettings(cli.settings));
-  assert(cli.settings.enabled == 0 && cli.settings.repeatBelow == 15
+  assert(cli.settings.enabled == Flood && cli.settings.repeatBelow == 15
       && cli.settings.floodBelow == 25 && cli.settings.emptyMv == 0 && cli.settings.fullMv == 0);
   cli.state.update(1, 3000, 0, true, cli.settings);
-  assert(cli.state.allows(false) && cli.state.allows(true));
+  assert(cli.state.allows(false) && !cli.state.allows(true));
   assert(cli.run("get repeat.battery") && strcmp(cli.reply, "> off below=15%") == 0);
-  assert(cli.run("get flood.battery") && strcmp(cli.reply, "> off below=25%") == 0);
+  assert(cli.run("get flood.battery") && strcmp(cli.reply, "> on below=25%") == 0);
   assert(cli.saveCalls == 0);
   for (unsigned threshold = 1; threshold <= 100; ++threshold) {
     const std::string command = "set repeat.battery " + std::to_string(threshold);
     cli.ok(command.c_str());
     assert(cli.settings.repeatBelow == threshold && cli.settings.floodBelow == 25);
-    assert(cli.settings.enabled == Repeat);
+    assert(cli.settings.enabled == (Repeat | Flood));
   }
   cli.ok("set repeat.battery 13");
   cli.ok("set flood.battery 37");
@@ -661,6 +694,7 @@ static bool handleVoltagePolicyCommand(const char*, char* reply, size_t capacity
     def test_failed_persistence_leaves_active_candidate_and_sampling_unchanged(self):
         self.exercise(r'''
   CLI cli;
+  cli.ok("set flood.battery off");
   cli.ok("set repeat.battery 15");
   cli.state.update(123, 3108, 9, true, cli.settings);
   const Settings before = cli.settings;

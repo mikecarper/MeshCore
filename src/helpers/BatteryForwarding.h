@@ -35,7 +35,8 @@ inline bool matchesHopException(uint8_t limit, uint8_t incomingHops) {
 }
 
 struct Settings {
-  uint8_t enabled = 0;
+  // A valid saved record replaces this mask, including an explicit off.
+  uint8_t enabled = Flood;
   uint8_t repeatBelow = 15;
   uint8_t floodBelow = 25;
   // Zero uses the default two-point recovery margin.

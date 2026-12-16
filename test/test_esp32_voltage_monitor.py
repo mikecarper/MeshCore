@@ -141,18 +141,23 @@ int main(){
   assert(!wrap.observe(0xfffffff0u,true));
   assert(!wrap.due(1) && wrap.due(30000));
   const unsigned routine=mesh::power::CompanionBatteryDefaults?30000:300000;
-#if MESH_ROLE_COMPANION || defined(COMPANION_RADIO_FULL)
+#if (MESH_ROLE_COMPANION || defined(COMPANION_RADIO_FULL)) && !defined(MESH_BATTERY_MIN_MV)
   assert(cli("get pwrmgt.cutoff")=="> off");
   assert(cli("get pwrmgt.bootlock")=="> off");
 #else
-  assert(cli("get pwrmgt.cutoff")==(Cells==2 ? "> 5900 mV" : "> 2950 mV"));
+#ifdef MESH_BATTERY_MIN_MV
+  constexpr unsigned limit=MESH_BATTERY_MIN_MV;
+#else
+  constexpr unsigned limit=2950*Cells;
+#endif
+  assert(cli("get pwrmgt.cutoff")=="> "+std::to_string(limit)+" mV");
   assert(cli("get pwrmgt.bootlock")==(Cells==2 ? "> 6700 mV" : "> 3350 mV"));
   mv=3350*Cells-1;
   service(false);assert(shut==1 && recovery.resume==3350*Cells);
   reason=ESP_RST_DEEPSLEEP;mv=3350*Cells;checkWake();assert(!recovery.magic);
   bootPending=true;service(false);assert(!bootPending && shut==1);
   assert(!samples.due(clock_ms+299999) && samples.due(clock_ms+300000));
-  mv=2950*Cells;clock_ms+=routine;service(false);assert(!samples.count);
+  mv=limit;clock_ms+=routine;service(false);assert(!samples.count);
   --mv;
   clock_ms+=5000;
   assert(mesh::power::reportBatteryReading(mv,clock_ms)==mv && samples.count==1);
@@ -272,6 +277,13 @@ class Esp32VoltageMonitorTests(unittest.TestCase):
                              f"-DEXPECTED_CH={ch}"]
                     if gate >= 0:
                         flags.append(f"-DPIN_ADC_CTRL={gate}")
+                    limits = {"HELTEC_LORA_V3": 3000, "HELTEC_LORA_V4": 3100,
+                              "HELTEC_RC32": 3000, "HELTEC_V4_R8": 3300,
+                              "HELTEC_WIRELESS_TRACKER": 3300}
+                    if model in limits:
+                        flags.append(f"-DMESH_BATTERY_MIN_MV={limits[model]}")
+                    if model == "HELTEC_LORA_V4" and fem == 1:
+                        flags.append("-DMESH_ROLE_COMPANION=1")
                     if model == "TBEAM_1W":
                         flags.append("-DBATTERY_PIN=4")
                     if model == "HELTEC_WIRELESS_TRACKER":

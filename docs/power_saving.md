@@ -169,8 +169,10 @@ Keep the settings you need for remote access, tracking, alerts or bridges.
 | Save power at critical battery levels | The emergency battery schedule takes LoRa offline during its sleep window. [Emergency battery schedule](cli_commands.md#emergency-battery-schedule) |
 | Sleep until the battery recovers | On ESP32, run `get pwrmgt.monitor` to check for ULP or hourly timer support. [Set the cutoff and recovery voltage](cli_commands.md#configure-esp32-battery-sleep-and-recovery). |
 
-**Battery protection** defaults to shutdown below **2.95 V** and startup at
-**3.35 V** per cell on supported non-Companion nodes. The cutoff uses the
+**Battery protection** uses the [board's battery limit](battery_monitoring.md#running-on-battery).
+Heltec V3 defaults to **3.00 V** shutdown, V4.2 and V4.3 to **3.10 V**,
+and V4 R8 to **3.30 V**. They all restart at **3.35 V**.
+The cutoff uses the
 existing 30-second emergency battery check where enabled. Without fresh
 readings it checks every five minutes. A low reading must stay low for ten
 more one-second checks. Saved settings override these defaults.
@@ -220,7 +222,8 @@ Only use `set radio2 off` if the second profile is unused.
 
 **Pause flood forwarding at low battery**
 
-Use `set flood.battery 25` to pause flood forwarding when the battery drops below 25%. Use `get battery.forward` to
+With no saved policy, flood forwarding pauses below 25%. Use `set flood.battery 25`
+to restore this behavior or `set flood.battery off` to disable it. Use `get battery.forward` to
 confirm the reported voltage and percentage match your battery setup. Check
 `get battery.empty` and `get battery.full` for the percentage endpoints.
 The repeater pauses flood forwarding below 25% and resumes at 27%.

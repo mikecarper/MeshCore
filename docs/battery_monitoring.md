@@ -10,11 +10,23 @@ This choice applies **after an automatic low-battery shutdown**. It does not tur
 
 ## Running on battery
 
-| Role with a supported reader | Shut down below | Start at or above |
+Unless a row names a role, its defaults apply to all roles, including Companion.
+Firmware compares the calibrated battery reading with these thresholds.
+The Heltec V3 and standard V4 cutoffs are below the published battery input range.
+
+| Board with a supported reader | Shut down below | Start at or above |
 | --- | --- | --- |
-| Repeater, Room Server, Sensor, Terminal Chat and standalone KISS | **2.95 V** | **3.35 V** |
+| Heltec [V3](https://resource.heltec.cn/download/WiFi_LoRa_32_V3/datasheet/HTIT-WB32LA_V3.2.pdf) | **3.00 V** | **3.35 V** |
+| Heltec [V4.2](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/datasheet/WiFi_LoRa_32_V4.2.0.pdf), [V4.3](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/datasheet/WiFi_LoRa_32_V4.3.1_Datasheet.pdf) | **3.10 V** | **3.35 V** |
+| Heltec [V2](https://resource.heltec.cn/download/WiFi_LoRa_32/WiFi%20Lora32.pdf), [V4 R8](https://resource.heltec.cn/download/WiFi_LoRa_32_V4-R8/datasheet/WiFi_LoRa_32_V4R8.pdf), [Tracker V1.1](https://resource.heltec.cn/download/Wireless_Tracker/Wireless%20Tracker1.1.pdf) and [V2](https://resource.heltec.cn/download/Wireless_Tracker_V2/Wireless_Tracker_v2_Datasheet/Wireless%20Tracker%20v2.pdf) | **3.30 V** | **3.35 V** |
+| Heltec [T096](https://resource.heltec.cn/download/Mesh_Node_T096/Datasheet/Mesh%20Node%20T096.pdf), [T114](https://resource.heltec.cn/download/Mesh_Node_T114/Datasheet.pdf), [RC32](https://resource.heltec.cn/download/RadioCore/RC32/datasheet/RC32-62/RC32-62_Datasheet.pdf), [RC52](https://resource.heltec.cn/download/RadioCore/RC52/datasheet/RC52-62_Datasheet_1.0.0.pdf), [Wireless Stick Lite V3](https://wiki.heltec.org/docs/devices/open-source-hardware/esp32-series/lora-32/wireless-stick-lite/) | **3.00 V** | **3.35 V** |
+| Heltec [E213](https://resource.heltec.cn/download/HT-VME213/HT-VME213%20Datasheet.pdf), [E290](https://resource.heltec.cn/download/HT-VME290/HT-VME290-Datasheet.pdf), [T190](https://resource.heltec.cn/download/HT-VMT190/HT-VMT190%20Datasheet.pdf) and [Wireless Paper](https://resource.heltec.cn/download/Wireless_Paper/Wireless-Paper.pdf) | **3.00 V** | **3.35 V** |
+| Seeed [MeshTracker X1 cell](https://files.seeedstudio.com/wiki/SenseCAP/MeshTrackerX1/Battry_Certification.zip) | **3.00 V** | **3.35 V** |
+| LILYGO [T-Echo Card](https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Echo-Card/main/project/T-Echo-Lite_V1.0.pdf) and [T-Echo Lite](https://raw.githubusercontent.com/Xinyuan-LilyGO/T-Echo-Lite/main/project/T-Echo-Lite_V1.0/T-Echo-Lite_V1.0.pdf), all roles | **3.10 V** | **3.35 V** |
+| SenseCAP T1000-E, RAK WisMesh Tag, ThinkNode M3 and Heltec MeshPocket V1, Companion only | **3.10 V** | **3.35 V** |
+| Other single-cell Repeater, Room Server, Sensor, Terminal Chat and standalone KISS | **2.95 V** fallback | **3.35 V** |
 | Same roles on the two-cell T-Beam 1W | **5.90 V** | **6.70 V** |
-| Companion, including KISS within Full Companion | Existing board and UI defaults | Existing board and UI defaults |
+| Other Companions, including KISS within Full Companion | Existing board and display defaults | Existing board and display defaults |
 
 These are defaults. A valid saved policy takes precedence, including an explicit off setting. A selected LiFePO4 or custom profile remains in force. On boards without a usable battery input or a recovery backend, there is no automatic shutdown based on these values.
 
@@ -30,12 +42,20 @@ The emergency mode threshold (5% remaining, resume at 7%) controls when the radi
 2. Take **ten additional ADC readings**, one per second. All eleven readings must be below the cutoff. Extra telemetry cannot accelerate the countdown. A recovered or invalid reading, or detected external power, cancels it. Missing a full one-second slot starts a new count on the next low sample.
 3. Updates and other critical work may delay a reading. A short transmit dip that recovers during confirmation keeps the node running.
 
-Startup is a separate check. The 3.35 V value is the **software minimum**. A Nordic hardware comparator can wake later than that or require VBUS if no rising crossing occurs. A timer-based node can take up to an hour to notice recovery. Charger, regulator and battery protection limits still apply.
+Startup is a separate check. The restart threshold keeps at least 50 mV per cell above the default cutoff. A Nordic hardware comparator can wake later or require VBUS if no rising crossing occurs. A timer-based node can take up to an hour to notice recovery. Charger, regulator and battery protection limits still apply.
+
+### Why some thresholds are higher
+
+The [V3 and V4.2 bench results](test-results/heltec_battery_input_2026-12-15.md) show how running voltage, cold starts and ADC readings can differ. V3 cold-started at a 2.97 V supply setting. V4.2 kept running at 3.00 V but only answered after a cold start at 3.10 V or higher. V4.3 shares the V4.2 firmware setting and was not bench-tested. V4 R8 has its own 3.30 V cutoff.
+
+- **Heltec V3 and V4.** The power tables specify a 3.30 V minimum at the lithium input. The [V3](https://resource.heltec.cn/download/WiFi_LoRa_32_V3/schematic/WiFi_LoRa_32_V3.2_Schematic_Diagram.pdf), [V4.2](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/Schematic/WiFi_LoRa_32_V4.2.pdf) and [V4.3](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/Schematic/HTIT-WB32LAF_V4.3.pdf) schematics show 3.3 V linear regulators. V4 also powers the RF amplifier through a [TLV75733](https://www.ti.com/lit/ds/symlink/tlv757p.pdf). These regulators cannot boost a falling input. A radio can respond below 3.30 V while its rail sags under load. Espressif specifies [3.0–3.6 V at the ESP32-S3 itself](https://docs.espressif.com/projects/esp-hardware-design-guidelines/en/latest/esp32s3/schematic-checklist.html). A successful short-range reply does not establish weak-signal reception or rated transmit power.
+- **T-Echo Card and Lite.** The schematics label VBAT as 3.7–4.2 V without specifying a shutdown trip point. All roles use a 3.10 V software cutoff. The Companion display uses the same ten-second confirmation through the board monitor. Operation near 3.10 V still needs hardware testing.
+- **X1.** Page 12 of Seeed's IEC 62133-2 report for the JH 553147 cell lists 3.00 V as the discharge limit. The [T1000-E battery report](https://files.seeedstudio.com/Seeed_Certificate/documents_certificate/114993369-Battery-UN38.3.pdf) and [WisMesh Tag specifications](https://store.rakwireless.com/products/wismesh-tag-meshtastic-gps-lora-tracker-ip66) do not establish a lower discharge limit. Nominal cell voltage and USB input voltage cannot supply that value. The fallback is a firmware setting, not a cell safety rating.
 
 ## Check your node
 
 - On supported ESP32 builds, run `get pwrmgt.monitor`. Use `set pwrmgt.monitor auto` for the choices below, or `set pwrmgt.monitor timer` to force hourly checks. A saved timer preference survives an update.
-- Verify the battery reading against the pack before setting a [cutoff and recovery voltage](cli_commands.md#configure-esp32-battery-sleep-and-recovery). Both ESP32 CLI thresholds default to off on Companions. A built-in Companion cutoff still applies where compiled. An external INA voltage channel does not supply this reading.
+- Verify the battery reading against the pack before setting a [cutoff and recovery voltage](cli_commands.md#configure-esp32-battery-sleep-and-recovery). A built-in Companion display cutoff can shut the node down sooner. An external INA channel does not supply the cutoff reading.
 - On nRF52840, see [battery protection](nrf52_power_management.md). The hardware and build select the wake method. Boards without a saved voltage policy use the fixed defaults on the first idle pass after calibration. They do not gain the nRF52 boot-lock commands.
 - Keep hardware battery protection in place. Firmware sleep cannot disconnect every load, and a sleeping node cannot receive mesh commands.
 
@@ -157,12 +177,12 @@ Search for the name under `variants/`. Rows cover the build profiles, including 
 
 | Board profile | Recovery | mAh/day | Circuit and constraints |
 | --- | --- | --- | --- |
-| `heltec_t096` | Comparator | 0.25 | [AIN1, gate 47](https://resource.heltec.cn/download/Mesh_Node_T096/Schematic/Mesh_Node_T096_V0.2.pdf). 390 + 100 kΩ and 10 MΩ controls. Companion startup 3300 mV. |
+| `heltec_t096` | Comparator | 0.25 | [AIN1, gate 47](https://resource.heltec.cn/download/Mesh_Node_T096/Schematic/Mesh_Node_T096_V0.2.pdf). 390 + 100 kΩ and 10 MΩ controls. Default startup 3350 mV. |
 | `heltec_tower_v2` | Comparator | 0.25 | [MeshTower V2](https://resource.heltec.cn/download/MeshTower-V2/schematic/MeshTower_V2_Partial_Reference_Circuit.pdf). AIN2, P0.21 gate, high-value controls. Companion startup 3100 mV. |
-| `heltec_t114` | V2.1 · Comparator | 0.25 | [AIN2, gate 6](https://resource.heltec.cn/download/Mesh_Node_T114/schematic/MeshNode-T114_V2.1.pdf). Use only after the high-impedance check passes. Companion startup 3300 mV. |
-| `heltec_t114` | V2.0 · Nordic hourly | over 60 held | [AIN2, gate 6](https://resource.heltec.cn/download/Mesh_Node_T114/MeshNode-T114_V2.0_SCH(2).pdf). Keep the 1 kΩ drive off. Also used for ambiguous readings. Companion startup 3300 mV. |
+| `heltec_t114` | V2.1 · Comparator | 0.25 | [AIN2, gate 6](https://resource.heltec.cn/download/Mesh_Node_T114/schematic/MeshNode-T114_V2.1.pdf). Use only after the high-impedance check passes. Default startup 3350 mV. |
+| `heltec_t114` | V2.0 · Nordic hourly | over 60 held | [AIN2, gate 6](https://resource.heltec.cn/download/Mesh_Node_T114/MeshNode-T114_V2.0_SCH(2).pdf). Keep the 1 kΩ drive off. Also used for ambiguous readings. Default startup 3350 mV. |
 | `heltec_t1` | Nordic hourly | over 60 held | [AIN3, P0.11](https://resource.heltec.cn/download/Mesh_Node_T1/schematic/Mesh_Node_T1_V1.0.pdf). R7 is 1 kΩ. Companion startup 3100 mV. |
-| `heltec_rc52` | Nordic hourly | over 60 held | [AIN7, P0.04](https://resource.heltec.cn/download/RadioCore/RC52/schematic/RC52-L62_V1.0.pdf). R15 is 1 kΩ. Companion startup 3300 mV. |
+| `heltec_rc52` | Nordic hourly | over 60 held | [AIN7, P0.04](https://resource.heltec.cn/download/RadioCore/RC52/schematic/RC52-L62_V1.0.pdf). R15 is 1 kΩ. Default startup 3350 mV. |
 | `gat562_30s_mesh_kit` | Comparator | 0.06 | [30S kit](https://raw.githubusercontent.com/gat-iot/GAT562-family/HEAD/GAT562%2030S%20Mesh%20KIT%20V1.1%20SCH.pdf), AIN3, 1 + 1.5 MΩ. Companion startup 3300 mV. |
 | `gat562_mesh_evb_pro` | Comparator | 0.06 | [EVB Pro](https://raw.githubusercontent.com/gat-iot/GAT562-family/HEAD/GAT562%20Mesh%20EVB%20PRO%20V1.0%20SCH.pdf), AIN3, 1 + 1.5 MΩ. Companion startup 3300 mV. |
 | `gat562_mesh_tracker_pro` | Comparator | 0.06 | [Tracker Pro](https://raw.githubusercontent.com/gat-iot/GAT562-family/HEAD/GAT562%20Mesh%20Tracker%20Pro%20SCH.pdf), AIN3, 1 + 1.5 MΩ. Companion startup 3300 mV. |
@@ -174,8 +194,8 @@ Search for the name under `variants/`. Rows cover the build profiles, including 
 | `sensecap_solar` | Comparator | — | Existing AIN7 monitor with VBAT_ENABLE low. Preserve the board's charging state. Divider current unverified. Companion startup 3300 mV. |
 | `muziworks_r1_neo` | Nordic hourly | — | Pin 31. Keep the DCDC latch on during automatic recovery. Manual off releases it. Companion boot lock defaults to off. |
 | `lilygo_techo` | Nordic hourly + UI | — | T-Echo, pin 4, 2× conversion. Divider resistance unknown. Peripheral power goes low where defined. |
-| `lilygo_techo_card` | Nordic hourly + UI | — | T-Echo Card, pin 2 and gate 31. Power enable goes low at shutdown. |
-| `lilygo_techo_lite` | Nordic hourly + UI | — | T-Echo Lite, P0.02 with P0.31 switched for a reading. Check the power latch. |
+| `lilygo_techo_card` | Nordic hourly | — | T-Echo Card, pin 2 and gate 31. Power enable goes low at shutdown. |
+| `lilygo_techo_lite` | Nordic hourly | — | T-Echo Lite, P0.02 with P0.31 switched for a reading. Check the power latch. |
 | `thinknode_m1` | Nordic hourly + UI | — | Pin 4 and 2× conversion. No configured comparator reference. |
 | `thinknode_m6` | Nordic hourly + UI | — | Pin 28 with gate 11. The driver also checks USB and solar charging. |
 | `thinknode_m8` | Nordic hourly + UI | — | Pin 4 and ADC_EN 40. Power enable goes low at shutdown. |

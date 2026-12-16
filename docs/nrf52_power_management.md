@@ -10,12 +10,16 @@ The nRF52 Power Management module provides battery protection features to preven
 
 ## Features
 
-Supported non-Companion builds default to a 2950 mV cutoff and a 3350 mV
-startup threshold. A saved policy takes precedence. The cutoff uses fresh
+The [board defaults](battery_monitoring.md#running-on-battery) include 3100 mV
+shutdown for T1000-E, WisMesh Tag, ThinkNode M3 and MeshPocket V1 Companions.
+T-Echo Card and Lite use 3100 mV in all roles. MeshTracker X1 uses 3000 mV
+in all roles. These boards restart at 3350 mV. Unlisted non-Companion builds
+use 2950 mV cutoff and 3350 mV startup. A saved policy takes precedence.
+The cutoff uses fresh
 status and telemetry, including 30-second emergency power checks where
 enabled. Otherwise it takes a routine sample every five minutes. A low
 sample starts ten one-second checks. All ten must also be low.
-Companion builds retain their existing voltage defaults and timing.
+Companion builds without a listed limit retain their existing defaults and timing.
 See [battery recovery by board](battery_monitoring.md) for individual paths.
 
 ### Boot Voltage Protection

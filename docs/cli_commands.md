@@ -3934,8 +3934,11 @@ set battery.alert.critical <0-99>
 automatic repeat off.
 
 Repeater, Room Server, and Sensor firmware can automatically pause forwarding
-below a configured battery percentage. Both controls default to `off`, including
-when upgrading. They are independent of battery alerts.
+below a configured battery percentage. With no saved forwarding policy,
+`flood.battery` starts **on** at **25%,27%** and `repeat.battery` starts **off**.
+An existing policy keeps its enabled flags, including an explicit off.
+With the standard 3000–4200 mV scale, flood pauses below 3300 mV and resumes
+at 3324 mV. A board's shutdown may occur first. Battery alerts are independent.
 
 `wio-e5-mini_repeater` omits these controls and the adjustable battery voltage
 range below to fit its application partition. Battery alerts and basic battery
@@ -9068,26 +9071,30 @@ See [charge-voltage behavior and supported targets](charge_voltage.md).
 On ESP32 boards with an onboard battery ADC, run `get pwrmgt.monitor` to see
 the selected wake method and saved thresholds. Repeater, Room Server, Sensor,
 Companion and Terminal Chat builds with a text CLI can set these values.
-Non-Companion builds, including standalone KISS, default to **2950 mV cutoff**
-and **3350 mV startup** per cell. The T-Beam 1W uses 5900 and 6700 mV for
-its two-cell pack. A saved policy takes precedence. Companion CLI thresholds
-default to off and its built-in shutdowns still apply. Manual power-off stays off.
+Check the [board defaults](battery_monitoring.md#running-on-battery) first.
+Heltec V3 uses a 3000 mV cutoff, V4.2 and V4.3 use 3100 mV, and V4 R8
+uses 3300 mV. All four start at 3350 mV.
+Unlisted non-Companions use 2950 and 3350 mV per cell. The T-Beam 1W uses
+5900 and 6700 mV for its two-cell pack. Unlisted Companions default to CLI
+thresholds off. Saved settings take precedence. Built-in display shutdowns
+still apply. Manual power-off stays off.
 
-To restore the single-cell defaults after a custom setting, check the board's
-reading against the battery and set the values in millivolts.
+To restore the Heltec V3 defaults after a custom setting, check the reading
+against the battery and set the values in millivolts. For V4.2 or V4.3,
+substitute `set pwrmgt.cutoff 3100` on the third line.
 
 ```text
 set pwrmgt.cutoff off
 set pwrmgt.bootlock 3350
-set pwrmgt.cutoff 2950
+set pwrmgt.cutoff 3000
 get pwrmgt.monitor
 ```
 
-- Non-Companion builds use fresh local status and telemetry readings, including
+- Nodes with a default cutoff use fresh local status and telemetry readings, including
   30-second emergency power checks. The fallback is every five minutes.
   A low reading starts ten more checks one second apart.
   All eleven must be below the cutoff. An invalid reading or a return to the
-  cutoff cancels confirmation. A Companion with a configured CLI cutoff
+  cutoff cancels confirmation. A Companion with only a user-configured CLI cutoff
   retains three checks 30 seconds apart. Critical work can defer a check.
   A detected USB host or external supply bypasses it.
 - `set pwrmgt.bootlock` sets the recovery voltage. It must exceed the cutoff.
@@ -9126,12 +9133,12 @@ built-in cutoff plus 200 mV per cell.
 **Usage:** `get pwrmgt.cutoff`, `set pwrmgt.cutoff <off|2500-4200>`
 
 Values are battery millivolts and are saved in internal storage. The boot lock
-takes effect on the next boot. Non-Companion defaults are 3350 mV at startup
-and 2950 mV for shutdown. A saved policy takes precedence. The comparator's
+takes effect on the next boot. Check [board defaults](battery_monitoring.md#running-on-battery).
+A saved policy takes precedence. The comparator's
 fixed rising threshold can delay wake beyond the software startup threshold.
 Boards whose compiled boot lock is disabled also accept `set pwrmgt.bootlock off`.
-Non-Companion builds use the same [five-minute checks and ten-second confirmation](battery_monitoring.md#running-on-battery)
-as ESP32. Companions retain the board boot lock and default to cutoff off.
+Boards with a default cutoff use the same [five-minute checks and ten-second confirmation](battery_monitoring.md#running-on-battery)
+as ESP32. Other Companions retain the board boot lock and default to cutoff off.
 When configured, their cutoff requires three low readings at 30-second intervals.
 Both checks are bypassed while externally
 powered. A nonzero cutoff cannot exceed the boot lock, and the boot lock
