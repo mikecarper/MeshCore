@@ -4844,6 +4844,7 @@ apply_companion_radio_full_profile() {
       record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
       record_build_reduction "RAK3401: verbose mesh debug output omitted; runtime USB packet logging retained"
     elif [[ "${env_name,,}" == heltec_t096_companion_radio_full_fem* ||
+            "${env_name,,}" == gat562_30s_mesh_kit_companion_radio_full ||
             "${env_name,,}" == wiotrackerl1_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
             "${env_name,,}" == mesh_pocket_companion_radio_full ||
@@ -4903,6 +4904,12 @@ apply_companion_radio_full_profile() {
         pio_env_has_effective_define "$pio_env_name" QSPIFLASH; then
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMOTA_CUSTOM_LFS_SLOTS=1"
     fi
+    case "$env_name" in
+      GAT562_30S_Mesh_Kit_companion_radio_full|RAK_WisMesh_Tag_companion_radio_full)
+        # Leave room for the power status and DFU code in the 696 KiB slot.
+        apply_nrf52_slot_size_flags
+        ;;
+    esac
     if [ "$env_name" = "WioTrackerL1_companion_radio_full" ]; then
       # Keep all three display modes, debug logging and QSPI firmware slots.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_READER_COMPACT_STREAM=1"

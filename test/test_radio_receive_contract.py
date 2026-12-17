@@ -170,7 +170,8 @@ struct RadioLibWrapper {
   bool recoverRadio(bool use_hard) { use_hard ? ++hard : ++soft; return true; }
   void rxPsWatchdogCheck() {}
   unsigned long getEstAirtimeFor(int) { return 10; }
-  void stopReceiveDutyCycle() { ++stops; _rx_ps_armed = false; }
+  void stopReceiveDutyCycle();
+  int16_t stopDutyCycleHardware() { ++stops; return RADIOLIB_ERR_NONE; }
   void doResetAGC() { ++agc_resets; }
   bool applyRxBoostedGainMode(bool enabled) {
     ++gain_changes; physical_gain = enabled; return gain_apply_success;
@@ -788,7 +789,7 @@ def transition_harness(source=None):
              ('bool', 'setRxPowerSaving'), ('bool', 'setRxBoostedGainMode'),
              ('mesh::RadioParamApplyResult', 'trySetRxPowerSaving'),
              ('mesh::RadioParamApplyResult', 'trySetRxBoostedGainMode'),
-             ('void', 'startRecv'), ('void', 'checkReceiveMode'),
+             ('void', 'stopReceiveDutyCycle'), ('void', 'startRecv'), ('void', 'checkReceiveMode'),
              ('void', 'loop'), ('void', 'triggerNoiseFloorCalibrate'),
              ('void', 'requestRestartRecv'), ('void', 'noiseFloorCalibCheck'),
              ('void', 'endNoiseFloorCalib'), ('void', 'requestNoiseFloorRefresh'),
