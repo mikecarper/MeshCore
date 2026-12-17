@@ -1807,6 +1807,28 @@ def test_gat562_internal_bootloader_profile_is_exact():
     assert ml.verify(parsed, expect_pub=ml.ed25519_public_bytes(priv)) == []
 
 
+def test_pca10056_package_inspection_requires_exact_qspi_and_s140_v6():
+    board, name = 0x239A00DA, "N056_DFU"
+    target = 0x48D116AE
+    image = _generic_bootloader_image(board, name, ml.BOOT_STORAGE_QSPI_UPDATE,
+                                      boot_version=0x020412FF)
+    hw_id = b"NRF_BL_239A00DA_N056_DFU".ljust(32, b"\0")
+    identity = ml.validate_bootloader_image(image, target, hw_id)
+    assert (identity.board_id, identity.device_name) == (board, name)
+    assert not ml.bootloader_identity_is_buildable(board, name)
+    assert target not in ml.audit_bootloader_target_inventory()
+
+    wrong_platform = _rewrite_boot_image(image, lambda raw: _write_boot_continuity(
+        raw, ml.BOOT_CANDIDATE_MANIFEST_OFFSET, app_base=ml.NRF52_APP_BASE_S140_V7))
+    for candidate in (_generic_bootloader_image(board, name), wrong_platform,
+                      _generic_bootloader_image(board, "OTHER_DFU", ml.BOOT_STORAGE_QSPI_UPDATE)):
+        try:
+            ml.validate_bootloader_image(candidate)
+            assert False, "accepted a mismatched Nordic DK bootloader"
+        except ValueError:
+            pass
+
+
 def test_meshtower_sd_bootloader_profile_builds_the_same_exact_identity():
     priv = Ed25519PrivateKey.generate()
     image = _generic_bootloader_image(

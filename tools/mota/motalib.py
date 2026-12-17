@@ -97,6 +97,9 @@ XIAO_BOOTLOADER_IDENTITIES = (
 )
 SENSECAP_BOOTLOADER_IDENTITY = (XIAO_BOOT_BOARD_ID_BASE, "SCAP_DFU")
 MESH_TRACKER_X1_BOOTLOADER_IDENTITY = (0x28860057, "X1INT_DFU")
+# The standalone Nordic DK has a published QSPI package but no MeshCore
+# application target. Validate its existing images without enabling signing.
+PCA10056_BOOTLOADER_IDENTITY = (0x239A00DA, "N056_DFU")
 QSPI_V7_BOOTLOADER_IDENTITIES = XIAO_BOOTLOADER_IDENTITIES + (
     SENSECAP_BOOTLOADER_IDENTITY,
     (0x28861667, "WTL1_DFU"),
@@ -748,7 +751,7 @@ def bootloader_identity_is_buildable(board_id: int, device_name: str) -> bool:
 def bootloader_qualified_platform_profile(board_id: int, device_name: str):
     """Return exact (family, FWID, app_base, layout ABI), or None if unqualified."""
     identity = (board_id, device_name)
-    if not bootloader_identity_is_buildable(*identity):
+    if identity != PCA10056_BOOTLOADER_IDENTITY and not bootloader_identity_is_buildable(*identity):
         return None
     if identity in BOOTLOADER_S140_V7_IDENTITIES:
         return (BOOT_CONTINUITY_FAMILY_S140, BOOTLOADER_S140_V7_FWID,
@@ -762,7 +765,7 @@ def bootloader_qualified_storage_profiles(board_id: int, device_name: str):
     identity = (board_id, device_name)
     if identity in RAK_AUTO_BOOTLOADER_IDENTITIES:
         return (BOOT_STORAGE_RAK_AUTO_UPDATE,)
-    if identity in QSPI_BOOTLOADER_IDENTITIES:
+    if identity == PCA10056_BOOTLOADER_IDENTITY or identity in QSPI_BOOTLOADER_IDENTITIES:
         return (BOOT_STORAGE_QSPI_UPDATE,)
     if identity in SD_BOOTLOADER_IDENTITIES:
         # One embedded Tower identity supports two distinct application
