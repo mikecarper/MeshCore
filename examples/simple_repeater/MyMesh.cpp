@@ -1253,7 +1253,7 @@ bool MyMesh::floodChannelDataHopApplies(const mesh::Packet* packet) const {
 }
 
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
-  if (!packet) return false;
+  if (!packet || batt_fwd_suspended) return false;
   if (!_cli.batteryAllowsForward(packet->isRouteFlood(), packet->getPathHashCount())) return false;
   if (_prefs.disable_fwd && !(_prefs.trace_when_repeat_off == 1 && packet
       && packet->isRouteDirect() && packet->getPayloadType() == PAYLOAD_TYPE_TRACE)) return false;
@@ -1359,8 +1359,15 @@ bool MyMesh::deferredFloodCandidate(const mesh::Packet* packet, uint8_t ingress,
 }
 #endif
 
+bool MyMesh::batteryAllowsTransmit(const mesh::Packet* packet) const {
+  // Recheck voltage at egress for queued relays and retries. The local
+  // management path must still work while forwarding is suspended.
+  if (batt_fwd_suspended && packet && packet->forwarded) return false;
+  return _cli.batteryAllowsTransmit(packet);
+}
+
 bool MyMesh::allowPacketTransmit(const mesh::Packet* packet) const {
-  if (!_cli.batteryAllowsTransmit(packet)) return false;
+  if (!batteryAllowsTransmit(packet)) return false;
   // Enforce on the final transmit profile too, including cross-profile copies
   // already queued before a setting changed. Local replies stay available.
   if (!mesh::flood_profiles::allowEgress(packet, _cli.radioProfiles())) return false;
@@ -1791,7 +1798,7 @@ uint32_t MyMesh::getDirectRetryAttemptStepMillis() const {
 }
 
 bool MyMesh::allowDirectRetry(const mesh::Packet* packet, const uint8_t* next_hop_hash, uint8_t next_hop_hash_len) const {
-  if (!_cli.batteryAllowsTransmit(packet)) return false;
+  if (!batteryAllowsTransmit(packet)) return false;
   if (_cli.morseReply().ownsReply(packet)) return false;
   if (_prefs.disable_fwd && _prefs.trace_when_repeat_off != 1 && packet
       && packet->isRouteDirect() && packet->getPayloadType() == PAYLOAD_TYPE_TRACE
@@ -2341,7 +2348,7 @@ MyMesh::FloodRetryBridgeState* MyMesh::floodRetryBridgeStateFor(const mesh::Pack
 }
 
 bool MyMesh::allowFloodRetry(const mesh::Packet* packet) const {
-  if (!_cli.batteryAllowsTransmit(packet)) return false;
+  if (!batteryAllowsTransmit(packet)) return false;
   if (_cli.morseReply().ownsReply(packet)) return false;
   if (_prefs.disable_fwd || constrain(_prefs.flood_retry_attempts, 0, 15) == 0) {
     return false;
@@ -2672,7 +2679,7 @@ uint8_t MyMesh::getFloodRetryMaxPathLength(const mesh::Packet* packet) const {
 }
 
 uint8_t MyMesh::getFloodRetryMaxAttempts(const mesh::Packet* packet) const {
-  if (!_cli.batteryAllowsTransmit(packet)) return 0;
+  if (!batteryAllowsTransmit(packet)) return 0;
   if (_prefs.disable_fwd) {
     return 0;
   }
@@ -3964,6 +3971,7 @@ void MyMesh::onControlDataRecv(mesh::Packet* packet) {
 #endif
   uint8_t type = packet->payload[0] & 0xF0;    // just test upper 4 bits
   if (type == CTL_TYPE_NODE_DISCOVER_REQ && packet->payload_len >= 6
+      && !batt_fwd_suspended
       && (_prefs.discovery_responses & mesh::discovery::NODE_RESPONSES)
       && !isHiddenNode()   // this node wishes to NOT be discoverable
       && discover_limiter.allow(rtc_clock.getCurrentTime())
@@ -13650,6 +13658,15 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     return;
   }
 
+  if (strncmp(command, "batcontrol", 10) == 0 && (command[10] == 0 || command[10] == ' ')) {
+    if (sender && !sender->isAdmin()) {
+      strcpy(reply, "Err - not permitted");
+    } else {
+      handleBatteryCmd(command + 10, reply);
+    }
+    return;
+  }
+
 #if defined(PORTABLE_MQTT_OBSERVER)
   // Legacy PORTABLE_MQTT_OBSERVER builds kept neighbor refresh ahead of their
   // reduced role handoff. Current build.sh profiles never define this macro.
@@ -14226,7 +14243,7 @@ void MyMesh::checkBattForwarding() {
 void MyMesh::handleBatteryCmd(const char* args, char* reply) {
   while (*args == ' ') args++;
 
-  if (*args == 0) {   // 'battery' -> status
+  if (*args == 0) {   // 'batcontrol' -> status
     uint16_t mv = board.getBattMilliVolts();
     if (!isBattFwdEnabled()) {
       sprintf(reply, "batt:%u mV, fwd control: off", (unsigned)mv);
@@ -14241,17 +14258,27 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
     return;
   }
 
+  auto saveLimits = [&](uint16_t suspend, uint16_t resume) {
+    const uint16_t old_suspend = _prefs.batt_fwd_suspend_mv;
+    const uint16_t old_resume = _prefs.batt_fwd_resume_mv;
+    _prefs.batt_fwd_suspend_mv = suspend;
+    _prefs.batt_fwd_resume_mv = resume;
+    if (_cli.saveCommonPrefs()) return true;
+    _prefs.batt_fwd_suspend_mv = old_suspend;
+    _prefs.batt_fwd_resume_mv = old_resume;
+    strcpy(reply, "Err - save unconfirmed, reboot may differ");
+    return false;
+  };
+
   if (strcmp(args, "off") == 0) {
-    _prefs.batt_fwd_suspend_mv = 0;
-    _prefs.batt_fwd_resume_mv = 0;
+    if (!saveLimits(0, 0)) return;
     batt_fwd_suspended = false;
     batt_fwd_count = 0;
-    savePrefs();
     strcpy(reply, "OK - battery fwd control off");
     return;
   }
 
-  // 'battery <suspend-mV> <resume-mV>'
+  // 'batcontrol <suspend-mV> <resume-mV>'
   char* ep;
   long susp = strtol(args, &ep, 10);
   bool ok = ep != args && *ep == ' ';
@@ -14260,7 +14287,7 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
   ok = ok && ep != sp;
   while (ok && *ep == ' ') ep++;
   if (!ok || *ep != 0) {
-    strcpy(reply, "Err - usage: battery [off | <suspend-mV> <resume-mV>]");
+    strcpy(reply, "Err - usage: batcontrol [off | <suspend-mV> <resume-mV>]");
     return;
   }
   if (susp < BATT_FWD_MIN_MV || res > BATT_FWD_MAX_MV) {
@@ -14272,9 +14299,7 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
     return;
   }
 
-  _prefs.batt_fwd_suspend_mv = (uint16_t)susp;
-  _prefs.batt_fwd_resume_mv  = (uint16_t)res;
-  savePrefs();
+  if (!saveLimits(uint16_t(susp), uint16_t(res))) return;
 
   // Apply immediately based on current reading (user-initiated, no debounce)
   uint16_t mv = board.getBattMilliVolts();

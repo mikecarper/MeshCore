@@ -541,8 +541,6 @@ class HomeScreen : public UIScreen {
   bool _wifi_setup_was_active;
   bool _wifi_was_connected;
 #endif
-  uint32_t _uptime_last_millis;
-  uint64_t _uptime_millis;
   uint32_t _radio_profile_page_started_at = 0;
   uint8_t _radio_status_page = 0;
   bool _dual_radio_enabled_seen = false;
@@ -595,16 +593,10 @@ class HomeScreen : public UIScreen {
     int iconY = 0;
     display.setColor(UIColor::title_txt);
 
-    // Track uptime across the 32-bit millis() rollover and show the two most
-    // useful units beside the battery icon.
-    uint32_t now = millis();
-    _uptime_millis += (uint32_t)(now - _uptime_last_millis);
-    _uptime_last_millis = now;
-
-    uint64_t uptime_minutes = _uptime_millis / 60000ULL;
-    unsigned long days = (unsigned long)(uptime_minutes / 1440ULL);
-    unsigned long hours = (unsigned long)((uptime_minutes % 1440ULL) / 60ULL);
-    unsigned long minutes = (unsigned long)(uptime_minutes % 60ULL);
+    const uint32_t uptime_minutes = the_mesh.getUptimeMillis() / 60000ULL;
+    const unsigned long days = uptime_minutes / 1440;
+    const unsigned long hours = uptime_minutes / 60 % 24;
+    const unsigned long minutes = uptime_minutes % 60;
     char uptime[16];
     if (days > 0) {
       snprintf(uptime, sizeof(uptime), "%lud %luh", days, hours);
@@ -827,9 +819,6 @@ class HomeScreen : public UIScreen {
     using namespace mesh::ui::pocket;
     const auto& settings = _task->pocketSettings();
     Frame frame;
-    const uint32_t uptime_now = millis();
-    _uptime_millis += uint32_t(uptime_now - _uptime_last_millis);
-    _uptime_last_millis = uptime_now;
     frame.now = _rtc->getCurrentTime(); frame.heard_millis = companionMessageNowMillis();
     frame.tz_offset = _node_prefs->tz_offset;
     frame.battery_percent = (int(_task->getBattMilliVolts()) - BATT_MIN_MILLIVOLTS)
@@ -871,7 +860,7 @@ class HomeScreen : public UIScreen {
       if (_page == HomePage::STATUS) {
         _pocket.header("Status", (_radio_status_page & 1) ? "2 / 2" : "1 / 2");
         if ((_radio_status_page & 1) == 0) {
-          snprintf(text, sizeof(text), "Uptime %lu min  battery %u mV", (unsigned long)(_uptime_millis / 60000), _task->getBattMilliVolts()); row(text);
+          snprintf(text, sizeof(text), "Uptime %lu min  battery %u mV", (unsigned long)(the_mesh.getUptimeMillis() / 60000), _task->getBattMilliVolts()); row(text);
           snprintf(text, sizeof(text), "RX %lu flood / %lu direct", (unsigned long)the_mesh.getNumRecvFlood(), (unsigned long)the_mesh.getNumRecvDirect()); row(text);
           snprintf(text, sizeof(text), "TX %lu flood / %lu direct", (unsigned long)the_mesh.getNumSentFlood(), (unsigned long)the_mesh.getNumSentDirect()); row(text);
           snprintf(text, sizeof(text), "Inbox %d / %d  errors %04X", _task->getMsgCount(), the_mesh.getOfflineQueueCapacity(), the_mesh.getErrFlags()); row(text);
@@ -1014,7 +1003,7 @@ public:
 #if UI_WIFI_SETUP_HOME_PAGE == 1
        _wifi_setup_was_active(false), _wifi_was_connected(false),
 #endif
-       _uptime_last_millis(millis()), _uptime_millis(0), sensors_lpp(200) {
+       sensors_lpp(200) {
 #if UI_WIFI_SETUP_HOME_PAGE == 1
     _wifi_setup_was_active = WebConfigServer::getSetupInfo(
         nullptr, 0, nullptr, 0);

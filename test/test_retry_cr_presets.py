@@ -46,7 +46,7 @@ struct NodePrefs {
   int8_t direct_retry_cr7_snr_x4, direct_retry_cr8_snr_x4;
 };
 namespace mesh {
-struct Packet { uint8_t hops = 0; uint8_t getPathHashCount() const { return hops; } };
+struct Packet { uint8_t hops = 0; bool forwarded = false; uint8_t getPathHashCount() const { return hops; } };
 class Mesh { public:
   static uint8_t getDirectRetryCodingRateForAttempt(uint8_t, uint8_t);
 };
@@ -54,6 +54,8 @@ class Mesh { public:
 class MyMesh : public mesh::Mesh {
 public:
   NodePrefs _prefs{};
+  bool batt_fwd_suspended = false;
+  bool batteryAllowsTransmit(const mesh::Packet*) const;
   struct BatteryPolicy {
     bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }
   } _cli;
@@ -83,7 +85,8 @@ struct CLI {
             generated += extract_braced(common, signature) + "\n"
         generated += "namespace mesh {\n" + extract_braced(
             core, "uint8_t Mesh::getDirectRetryCodingRateForAttempt(") + "\n}\n"
-        for signature in ("uint8_t MyMesh::getFloodRetryMaxAttempts(",
+        for signature in ("bool MyMesh::batteryAllowsTransmit(",
+                          "uint8_t MyMesh::getFloodRetryMaxAttempts(",
                           "uint8_t MyMesh::getDirectRetryCodingRateForSNR(",
                           "void MyMesh::onRetryConfigChanged("):
             generated += extract_braced(repeater, signature) + "\n"
@@ -122,6 +125,11 @@ int main() {
       assert(node._prefs.direct_retry_attempts == direct_counts[preset]);
       mesh::Packet packet;
       assert(node.getFloodRetryMaxAttempts(&packet) == origin_counts[preset]);
+      node.batt_fwd_suspended = true;
+      assert(node.getFloodRetryMaxAttempts(&packet) == origin_counts[preset]);
+      packet.forwarded = true;
+      assert(node.getFloodRetryMaxAttempts(&packet) == 0);
+      packet.forwarded = node.batt_fwd_suspended = false;
       assert(node.roomFloodAttempts(&packet) == origin_counts[preset]);
       assert(node.sensorFloodAttempts(&packet) == origin_counts[preset]);
       for (uint8_t i = 0; i < origin_counts[preset]; ++i) {

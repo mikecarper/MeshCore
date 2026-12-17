@@ -774,8 +774,10 @@ public:
   uint32_t limitIdlePollMillis(uint32_t max_ms) const;
   bool hasPendingWork() const;
   bool canRecoverUsbLogging() const;
+  uint64_t getUptimeMillis() const { return _uptime_millis; }
 
 private:
+  uint64_t _uptime_millis = 0;
   // Reset to enabled on each boot.
   bool _radio2_trace_enabled = true;
   bool radio2TraceReady() const;

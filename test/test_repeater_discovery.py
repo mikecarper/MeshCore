@@ -75,6 +75,7 @@ struct Dispatcher {
 @DISPATCHER@
 }
 struct MyMesh {
+  bool batt_fwd_suspended = false;
   struct {
     uint16_t advert_interval = 30, flood_advert_interval = 0;
     bool disable_fwd = false;
@@ -156,6 +157,11 @@ static void policy() {
           const bool hidden = local == 0 && flood == 0;
           require(receiver.isHiddenNode() == hidden, "hidden predicate misread advert intervals");
           auto packet = request(prefix, 0, false, include_radio2);
+          receiver.batt_fwd_suspended = true;
+          receiver.onControlDataRecv(&packet);
+          require(receiver.create_attempts == 0 && receiver.discover_limiter.calls == 0,
+                  "voltage cutoff sent a response or consumed a discovery quota");
+          receiver.batt_fwd_suspended = false;
           receiver.onControlDataRecv(&packet);
           if (hidden) {
             require(receiver.create_attempts == 0 && receiver.sent_packets == 0,

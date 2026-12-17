@@ -1089,6 +1089,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
         && _prefs.batt_fwd_resume_mv > _prefs.batt_fwd_suspend_mv;
   }
   bool isForwardDisabled() const { return _prefs.disable_fwd || batt_fwd_suspended; }
+  bool batteryAllowsTransmit(const mesh::Packet* packet) const;
   void checkBattForwarding();
   void handleBatteryCmd(const char* args, char* reply);
   bool applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint16_t preamble = 0, bool temporary = false);

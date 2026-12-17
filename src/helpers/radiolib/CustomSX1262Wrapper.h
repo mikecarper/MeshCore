@@ -436,7 +436,7 @@ public:
     if(_rxps_pulse.pending) return;
 #endif
     if (isCarrierWaveActive()) setCarrierWave(0, 0);
-    if (_rx_ps_armed) stopReceiveDutyCycle();
+    stopReceiveDutyCycle();
     ((CustomSX1262 *)_radio)->standby();
     ((CustomSX1262 *)_radio)->sleep(false);
   }

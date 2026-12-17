@@ -80,22 +80,31 @@ int main() {
   sensors.physical_override = false;
   sensors.user = "1"; gps.powered = false; prefs.gps_enabled = FollowDevicePowerSaving;
   status(&sensors, &prefs, reply);
-  assert(!strcmp(reply, "ps, unpowered (wake in 0h 30m), last sync: none"));
+  assert(!strcmp(reply, "ps, unpowered (wake in 30m 0s), last sync: none"));
   // Sleep can leave a shared rail powered; the wake timer is still meaningful.
   gps.powered = true;
   status(&sensors, &prefs, reply);
-  assert(!strcmp(reply, "ps, powered (wake in 0h 30m), last sync: none"));
+  assert(!strcmp(reply, "ps, powered (wake in 30m 0s), last sync: none"));
+  gps.on = now + 27 * 3600000;
+  status(&sensors, &prefs, reply);
+  assert(strstr(reply, "wake in 1d 3h"));
+  gps.on = now + 59000;
+  status(&sensors, &prefs, reply);
+  assert(strstr(reply, "wake in 59s"));
+  gps.on = 0;
+  status(&sensors, &prefs, reply);
+  assert(!strstr(reply, " in ") && strstr(reply, "last sync: none"));
   gps.off = now + 600000; gps.powered = true; gps.fix = true; gps.sync = 1;
   status(&sensors, &prefs, reply);
-  assert(!strcmp(reply, "ps, powered (sleep in 0h 10m), fix, 5 sats, last sync: 12:34 - 30/9/2026 UTC"));
+  assert(!strcmp(reply, "ps, powered (sleep in 10m 0s), fix, 5 sats, last sync: 12:34 - 30/9/2026 UTC"));
   // An overdue timer must not underflow into a huge remaining duration.
   gps.off = now - 1;
   status(&sensors, &prefs, reply);
-  assert(strstr(reply, "sleep in 0h 0m"));
+  assert(strstr(reply, "sleep in 0s"));
   now = UINT32_MAX - 999;
   gps.off = 59001;
   status(&sensors, &prefs, reply);
-  assert(strstr(reply, "sleep in 0h 1m"));
+  assert(strstr(reply, "sleep in 1m 0s"));
   char tiny[3] = {'X', 'X', 'Y'};
   formatCliStatus(sensors, prefs.gps_enabled, true, tiny, 2);
   assert(tiny[1] == 0 && tiny[2] == 'Y');

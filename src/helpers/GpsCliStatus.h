@@ -31,14 +31,26 @@ inline void formatCliStatus(SensorManager& sensors, uint8_t mode, bool device_po
 
   const uint32_t off = gps->getNextGPSOff();
   const uint32_t deadline = off ? off : gps->getNextGPSOn();
-  const int32_t remaining = deadline ? int32_t(deadline - uint32_t(millis())) : 0;
-  const unsigned mins = remaining > 0 ? unsigned(remaining) / 60000 : 0;
-  if (off && mode != Clock) {
-    snprintf(reply, capacity, "%s, %s (sleep in %uh %um), %s, %d sats",
-             state, power, mins / 60, mins % 60, fix, sats);
+  if (!deadline) {
+    snprintf(reply, capacity, "%s, %s, %s, %d sats", state, power, fix, sats);
   } else {
-    snprintf(reply, capacity, "%s, %s (%s in %uh %um)",
-             state, power, off ? "sleep" : "wake", mins / 60, mins % 60);
+    const int32_t remaining = int32_t(deadline - uint32_t(millis()));
+    const unsigned secs = remaining > 0 ? unsigned(remaining) / 1000 : 0;
+    char duration[16];
+    if (secs >= 86400) {
+      snprintf(duration, sizeof(duration), "%ud %uh", secs / 86400, secs / 3600 % 24);
+    } else if (secs >= 3600) {
+      snprintf(duration, sizeof(duration), "%uh %um", secs / 3600, secs / 60 % 60);
+    } else if (secs >= 60) {
+      snprintf(duration, sizeof(duration), "%um %us", secs / 60, secs % 60);
+    } else {
+      snprintf(duration, sizeof(duration), "%us", secs);
+    }
+    snprintf(reply, capacity, "%s, %s (%s in %s)", state, power, off ? "sleep" : "wake", duration);
+    if (off && mode != Clock) {
+      const size_t used = strlen(reply);
+      snprintf(reply + used, capacity - used, ", %s, %d sats", fix, sats);
+    }
   }
   const size_t used = strlen(reply);
   const uint32_t sync = gps->getLastValidTimeSync();

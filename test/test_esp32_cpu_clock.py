@@ -250,6 +250,7 @@ inline char* utoa(unsigned value,char* out,int base){
 #include <helpers/bridges/RS232PowerSettings.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
+#include <helpers/BatteryVoltagePrefs.h>
 #include <helpers/TelemetryHistoryConfig.h>
 #include <helpers/VoltageHistoryIntervals.h>
 @CONSTANTS@

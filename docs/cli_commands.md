@@ -4147,6 +4147,11 @@ battery controls are currently suppressing forwarding. A missing or invalid
 reading does not suppress forwarding: accepted readings are 2000-20000 mV.
 Voltage alone does not establish that a battery is physically connected.
 
+On repeaters, admins can also set an independent voltage cutoff with
+`batcontrol <suspend-mV> <resume-mV>`. Use `batcontrol` to check the voltage
+and state, or `batcontrol off` to clear this cutoff. The cutoff applies to all
+relays, including short paths. See [Battery-controlled forwarding](battery-forwarding.md).
+
 To enable both default thresholds:
 
 ```text
@@ -8111,8 +8116,10 @@ The GPS must be enabled. When GPS power saving has put an enabled receiver to
 sleep, this command schedules a sync and wakes it; after `set gps off`, it reports
 `gps is off` without scheduling work.
 
-With `gps ps`, the receiver wakes for up to the board's configured
-acquisition window and uses its existing interval. With `gps on`, GPS
+With `gps ps`, the default acquisition window is up to 10 minutes.
+The default sleep interval is 15 minutes for Companions and 24 hours for
+repeaters, Room Servers and sensors. `get gps` shows the time until the
+next scheduled wake or sleep when a timer is active. With `gps on`, GPS
 refreshes the RTC every 30 minutes by default. A valid GPS time can correct the
 RTC in either direction. `gps.sync.interval` overrides these defaults. The
 `clock` mode uses 12 hours.

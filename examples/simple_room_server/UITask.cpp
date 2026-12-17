@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/ServerPowerStatus.h>
 #include <helpers/MorseLoopPolicy.h>
 #include "target.h"
 #include <Arduino.h>
@@ -360,6 +361,11 @@ void UITask::renderCurrScreen() {
       snprintf(tmp, sizeof(tmp), "BW: %03.2f CR: %d", bw, cr);
     }
     _display->print(tmp);
+    if (_display->height() >= 60) {
+      mesh::ui::formatServerPower(tmp, sizeof(tmp), board.getBattMilliVolts(), _node_prefs->powersaving_enabled);
+      _display->setCursor(0, 50);
+      _display->print(tmp);
+    }
 
 #ifdef WITH_MQTT_BRIDGE
     // Display IP address for MQTT bridge devices
@@ -443,6 +449,10 @@ uint32_t UITask::getFrameSignature() {
   signature = DisplayFrameSignature::append(signature, tmp);
   snprintf(tmp, sizeof(tmp), "BW: %03.2f CR: %d", bw, cr);
   signature = DisplayFrameSignature::append(signature, tmp);
+  if (_display->height() >= 60) {
+    mesh::ui::formatServerPower(tmp, sizeof(tmp), board.getBattMilliVolts(), _node_prefs->powersaving_enabled);
+    signature = DisplayFrameSignature::append(signature, tmp);
+  }
 
 #if defined(WITH_MQTT_BRIDGE) && !defined(DISPLAY_ACTIVITY_DASHBOARD)
   if (WiFi.status() == WL_CONNECTED) {
