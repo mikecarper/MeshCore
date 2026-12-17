@@ -67,9 +67,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.11.0-OTAFIX2.4.16 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
-            --pattern OTAFIX-2.4.16-bootloader-mota.zip --output site/_data/otafix-repeater-bootloader.zip
-          sha256sum --check <<< "83f7ad236b9b34dadd693cbad3226119cd235283595144ec42347787bcf228c4  site/_data/otafix-repeater-bootloader.zip"
+          # Use the previous public bundle while the candidate is still a draft.
+          version=2.4.18
+          digest=727990a0a59cc3a224e573386e371660f7208c762757dddd0299f0444ffa2945
+          case "$(jq -er .version docs/_data/bootloader_manifest.json)" in
+            2.4.16|2.4.17)
+              version=2.4.16
+              digest=83f7ad236b9b34dadd693cbad3226119cd235283595144ec42347787bcf228c4
+              ;;
+            2.4.18)
+              cmp docs/_data/bootloader_manifest.json docs/_data/bootloader_2_4_18_manifest.json
+              ;;
+          esac
+          gh release download "v0.11.0-OTAFIX$version" --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
+            --pattern "OTAFIX-$version-bootloader-mota.zip" --output site/_data/otafix-repeater-bootloader.zip
+          sha256sum --check <<< "$digest  site/_data/otafix-repeater-bootloader.zip"
+          MESHCORE_TEST_OTAFIX_VERSION="$version" \
           MESHCORE_TEST_OTAFIX_BUNDLE=site/_data/otafix-repeater-bootloader.zip \
             node --test test/test_browser_lora_ota_bootloader.js
 

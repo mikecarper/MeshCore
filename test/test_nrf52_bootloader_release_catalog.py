@@ -37,6 +37,21 @@ def uf2(candidate, *, omitted=()):
 
 
 class StandaloneBootloaderCatalogTest(unittest.TestCase):
+    def test_2418_keeps_2416_board_layouts_and_lists_meshpocket_v2_as_pending(self):
+        embedded = package.embedded
+        tag, packed, _, _, preview = embedded.catalog_settings(embedded.STABLE_2_4_18)
+        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.18", 0x020412FF, False))
+        current = embedded.load_manifest(version=embedded.STABLE_2_4_18)
+        previous = embedded.load_manifest(version=embedded.STABLE_2_4_16)
+
+        def layouts(catalog):
+            return {p["id"]: (p["deviceName"], p["storage"], sorted(p["meshcoreHardware"]))
+                    for p in package._validate_catalog(catalog)}
+
+        self.assertEqual(layouts(current), layouts(previous))
+        pending = [p for p in current["unavailableProfiles"] if "heltec_meshpocket_v2" in p["meshcoreHardware"]]
+        self.assertEqual([p["qualification"]["status"] for p in pending], ["source-pending"])
+
     def test_2416_combines_only_xiao_ble_and_sense(self):
         embedded = package.embedded
         version = embedded.STABLE_2_4_16

@@ -102,7 +102,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                        "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")
-                embedded = recipe(target, embedded="2.4.16", sensor_profile="full")
+                embedded = recipe(target, embedded="2.4.18", sensor_profile="full")
+                self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.16", sensor_profile="full")["flags"])
                 self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.15", sensor_profile="full")["flags"])
                 self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.14", sensor_profile="full")["flags"])
                 flags = set(shlex.split(embedded["flags"]))
@@ -124,7 +125,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     self.assertEqual(original["flags"], embedded["flags"])
                     self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", original["flags"])
                 for version, profile in (("", "reduced"), ("2.4.13", "full"), ("2.4.14", "reduced"),
-                                         ("2.4.15", "reduced"), ("2.4.16", "reduced")):
+                                         ("2.4.15", "reduced"), ("2.4.16", "reduced"), ("2.4.18", "reduced")):
                     other = recipe(target, embedded=version, sensor_profile=profile)
                     self.assertNotIn("-DED25519_COMPACT_FIELD=1", shlex.split(other["flags"]))
                     self.assertEqual(other["uf2_args"], "")

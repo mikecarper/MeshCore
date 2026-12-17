@@ -9,6 +9,9 @@
 **Current stable release: [1.19.0.1 USA Cascade](releases/1.19.0.1.md).**
 Read what changed, which boards benefit and the known limitations in one place.
 
+Review the [1.19.0.2 release candidate](releases/1.19.0.2.md) for upcoming
+changes and upgrade requirements.
+
 | I want to... | Start here |
 | --- | --- |
 | See what is new or fixed | [1.19.0.1 release notes](releases/1.19.0.1.md) |

@@ -151,7 +151,7 @@ Options:
                  Default for Option 3; Companion USB updates remain supported.
                  Cable-only infrastructure platforms are reported and omitted.
   --allow-no-ota: Include cable-only development targets instead.
-  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
+  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
   --background: Run the selected build as a persistent detached job. Its log
                 and status live outside OUTPUT_DIR so --clean cannot erase them.
@@ -4468,7 +4468,7 @@ apply_rak_full_size_profile() {
       # Ethernet Repeater fits as-is.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
         "") [ "${1,,}" != rak_4631_repeater_ethernet ] || return 0 ;;
-        2.4.14|2.4.15|2.4.16) ;;
+        2.4.14|2.4.15|2.4.16|2.4.18) ;;
         *) return 0 ;;
       esac
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
@@ -5747,7 +5747,7 @@ collect_build_artifacts() {
 
 is_pinned_embedded_bootloader_release() {
   case "$1" in
-    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.13-preview.1) return 0 ;;
+    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.13-preview.1) return 0 ;;
     *) return 1 ;;
   esac
 }

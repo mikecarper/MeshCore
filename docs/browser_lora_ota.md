@@ -102,7 +102,7 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
         <p>This keeps the repeater application and settings. It needs a direct LoRa link and a compatible OTAFIX bootloader. The confirmation shows if the official OTAFIX signing key needs to be added.</p>
         <p>The settings download covers readable radio settings. To back up the private identity key and regions, connect the repeater over USB.</p>
         <label>Use a local bootloader package instead <input type="file" data-role="bootloader-file" accept=".zip,.mota"></label>
-        <p><a href="https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.16/OTAFIX-2.4.16-bootloader-mota.zip">Download the 2.4.16 bootloader bundle</a></p>
+        <p><a href="../_data/otafix-repeater-bootloader.zip" download>Download the bootloader bundle used by this updater</a></p>
       </details>
     </section>
     <p data-role="investigation-progress" hidden><span data-role="investigation-progress-label" role="status" aria-live="polite"></span> <span data-role="investigation-progress-elapsed" aria-live="off"></span></p>
