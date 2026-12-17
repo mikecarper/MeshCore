@@ -113,6 +113,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 room = "_room_server_" in target
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
+                self.assertEqual("-fno-tree-pre" in flags, target == "RAK_3401_repeater_unified_lora_ota")
                 self.assertEqual(original["reductions"], embedded["reductions"])
                 self.assertNotIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
                 self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
@@ -295,7 +296,10 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                         added.extend(("-DOTA_FETCH_PIPELINE=2", "--param=max-crossjump-edges=1000",
                                       "-fno-inline-functions", "-DMESH_CLI_SHARE_REPLY_COPIES=1",
                                       "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", "-DED25519_COMPACT_FIELD=1",
-                                      "-DMESH_CLI_SHARE_ERROR_PREFIXES=1"))
+                                      "-DMESH_CLI_SHARE_ERROR_PREFIXES=1",
+                                      "-fno-caller-saves", "-fno-tree-dominator-opts",
+                                      "-fno-reorder-blocks", "-fno-tree-loop-im", "-fno-tree-pre",
+                                      "-fno-tree-slsr", "-fno-code-hoisting"))
                     self.assertCountEqual(flags[len(seed):], added)
                     unflags = shlex.split(result["unflags"])
                     self.assertIn("-Ofast", unflags)

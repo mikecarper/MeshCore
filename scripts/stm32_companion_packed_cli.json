@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "0493ca5e8418494177629e16d586d983613ce383618af00843b8dd972ef2e303",
-      "output_sha": "3379c512994960fe8ad1895f2f506549a5fb30e0fddaa775372aa706d323bc38",
+      "input_sha": "b8d35a81a12b5bf93b4c8c2e337c853b54565b1edfcff5df652c0bf93cec3e04",
+      "output_sha": "78f5228f4f69ce252947849e1bc14ecc982f01966514287213b2ed9f45c432c4",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -819,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "847db5444a6f8388462f16e0cbca352fa2642f3c202c71443b8fa17a31c69161",
+        "output_sha": "2293b7693ec80b6ec3ada20b22c14cdbe453685e6b119396b13a4531b75f1cbe",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -1606,11 +1606,11 @@
     "array_count": 598,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "4c8f734f4f1ecd70b06e67184c6116eb8a0f0a4ccf65f7a7311757382115e708",
-        "output_sha": "9891eb7b277333ffb10b34e3e1dfea7a12d0b38d8f842f2ebb47fedeb5745e24",
-        "call_count": 306,
+        "input_sha": "98ff36388bcbe5515acb01673a23cadedcdfa1f9a58ffe92d77d0bd24cf7dd92",
+        "output_sha": "99b12ea7a1fb23c8e1d49573f380ddbd3f1d30c6144bbc7745f6524873bfd028",
+        "call_count": 307,
         "function_counts": {
-          "strcpy": 197,
+          "strcpy": 198,
           "sprintf": 12,
           "snprintf": 97,
           "formatError": 0,
@@ -1618,8 +1618,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "031b6c2befe58b39a23f5049afbc99d965f6152e150ba1a15f137a901839b23b",
-        "output_sha": "ade3cd55581210739d2b616e476894f4661fe191cffcee0955e34f8960d9cbf2",
+        "input_sha": "af90a34bd477e298e53ad681080a79babd7cb81d49c02c5d469ff61bb37e8f7d",
+        "output_sha": "657475680ffd874da3d00676d0e53f0a55410936e816073f55be2d558f23abb7",
         "call_count": 307,
         "function_counts": {
           "strcpy": 126,

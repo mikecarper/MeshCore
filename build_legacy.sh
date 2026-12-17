@@ -4472,6 +4472,11 @@ apply_rak_full_size_profile() {
         *) return 0 ;;
       esac
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
+      if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota ]]; then
+        # Fit the voltage-cutoff command and preferences in the portable slot
+        # while retaining all sensors, both OTA stores and full CLI replies.
+        apply_nrf52_slot_size_flags
+      fi
       if [[ "${1,,}" == rak_4631_room_server_* ]]; then
         # Room Server does not use the repeater's CLI prefix transform.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_SCALAR=1"
