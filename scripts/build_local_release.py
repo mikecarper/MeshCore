@@ -386,6 +386,24 @@ def build_embedded_bootloader_artifacts(ordinary_work: Path, work: Path,
         ], work / "build-logs" / f"embedded-{target}.log", target_environment)
 
 
+def verify_installer_pair(ordinary, embedded, profile):
+    """Compare the actual ZIP and UF2 payloads, not their metadata or short IDs."""
+    import zipfile
+    from check_nrf52_uf2 import check_application_pair
+    from nrf52_installer import verify
+
+    def application(record):
+        uf2, = (f for f in record["files"] if f.suffix == ".uf2")
+        dfu, = (f for f in record["files"] if f.suffix == ".zip")
+        check_application_pair(uf2, dfu)
+        with zipfile.ZipFile(dfu) as package:
+            entry = json.loads(package.read("manifest.json"))["manifest"]["application"]
+            return package.read(entry["bin_file"])
+
+    if verify(application(embedded), profile) != application(ordinary):
+        raise ValueError(f"{profile}: embedded installer changes the permanent OTA application")
+
+
 def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[dict], *,
                                          include_previews: bool = True,
                                          firmware_version: str | None = None) -> dict:
@@ -413,12 +431,13 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
         variant = base + "-with-bootloader-" + boot_version + suffix
         if variant in expected:
             raise ValueError(f"{variant}: duplicate ordinary bootloader variant identity")
-        expected[variant] = manifest
+        expected[variant] = record
     observed = set()
     for record in embedded:
         manifest = record["manifest"]
         artifact_target = manifest["artifact_target"]
-        ordinary_manifest = expected.get(artifact_target)
+        original = expected.get(artifact_target)
+        ordinary_manifest = original and original["manifest"]
         metadata = manifest.get("embedded_bootloader")
         if ordinary_manifest is None or artifact_target in observed:
             raise ValueError(f"{artifact_target}: unexpected or duplicate embedded bootloader variant")
@@ -438,6 +457,8 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
                 or metadata.get("asset_sha256") != profile["files"]["zip"]["sha256"]
                 or metadata.get("legacy_sha256") is not None):
             raise ValueError(f"{artifact_target}: embedded bootloader qualification differs from its ordinary target/catalog")
+        if boot_version == STABLE_2_4_18:
+            verify_installer_pair(original, record, profile["id"])
         observed.add(artifact_target)
     if observed != set(expected):
         raise ValueError("missing embedded bootloader variants: " + ", ".join(sorted(set(expected) - observed)))

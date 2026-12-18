@@ -98,6 +98,9 @@ def validate_embedded_bootloader_application(manifest, application):
     embedded = manifest.get("embedded_bootloader")
     if not embedded:
         return
+    if embedded["release"] == "2.4.18":
+        from nrf52_installer import verify
+        verify(application, embedded["profile"])
     body, _ = parse_endf(application)
     offset, size = embedded["app_offset"], embedded["image_bytes"]
     candidate = body[offset:offset + size]

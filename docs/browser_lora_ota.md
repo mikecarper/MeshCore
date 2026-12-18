@@ -673,9 +673,9 @@ if preparation fails, remove the old image to use a full package instead.
 </details>
 
 <script src="../_javascript/lora_ota_checks.js?v=gfsk-resume-1"></script>
-<script src="../_javascript/lora_ota_package.js?v=bootloader-1"></script>
+<script src="../_javascript/lora_ota_package.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
-<script src="../_javascript/lora_ota_delta.js?v=rak4631-rollback-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
@@ -684,7 +684,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
 <script src="../_javascript/lora_ota_companion.js?v=gfsk-probe-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
-<script src="../_javascript/lora_ota_session.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_session.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
 <script src="../_javascript/lora_ota_repeat.js"></script>
 <script src="../_javascript/lora_ota_quiet.js?v=workflow-first-1"></script>
@@ -692,21 +692,21 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_collect.js"></script>
 <script src="../_javascript/lora_ota_routed_session.js?v=ota-quiet-1"></script>
 <script src="../_javascript/lora_ota_plan.js"></script>
-<script src="../_javascript/lora_ota_candidates.js?v=signing-1"></script>
+<script src="../_javascript/lora_ota_candidates.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_sim.js"></script>
 <script src="../_javascript/lora_ota_chain.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_chain_ui.js?v=auto-paths-3"></script>
-<script src="../_javascript/lora_ota_auto_chain.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_auto_chain.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
 <script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-probe-2"></script>
 <script src="../_javascript/lora_ota_recovery.js?v=usb-retry-1"></script>
 <script src="../_javascript/lora_ota_secondary_only.js?v=1"></script>
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
-<script src="../_javascript/lora_ota_catalog.js?v=4aeb7bf86"></script>
+<script src="../_javascript/lora_ota_catalog.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_preferences.js?v=zopfli-1"></script>
 <script src="../_javascript/lora_ota_resume_store.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_browser.js?v=bootloader-2"></script>
+<script src="../_javascript/lora_ota_browser.js?v=otafix-tail-1"></script>

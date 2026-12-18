@@ -1,0 +1,168 @@
+"""OTAFIX installers and ordinary applications must share a real OTA base."""
+import hashlib
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tools" / "lora_ota"))
+import lora_ota as ota
+import build_local_release as release
+import check_nrf52_uf2 as uf2
+import nrf52_embedded_bootloader as resources
+import nrf52_installer as installer
+import motalib as ml
+
+LAYOUT = ml.Nrf52Layout(0x26000, 0xed000, 0xed000)
+IDENT = ml.FwIdent(0x01130002, 17, "test")
+PACKAGE = b"P" * ml.INSTALLER_PACKAGE_LEN
+PIN = {"package": hashlib.sha256(PACKAGE).hexdigest(),
+       "image": hashlib.sha256(PACKAGE[365:365 + 40960]).hexdigest()}
+
+
+def record(directory, name, image):
+    dfu, blocks = (directory / (name + suffix) for suffix in (".zip", ".uf2"))
+    with zipfile.ZipFile(dfu, "w") as z:
+        z.writestr("manifest.json", '{"manifest":{"application":{"bin_file":"app.bin"}}}')
+        z.writestr("app.bin", image)
+    padded = image + b"\xff" * (-len(image) % 256)
+    with blocks.open("wb") as output:
+        for offset in range(0, len(padded), 256):
+            output.write(struct.pack("<8I256s220xI", *uf2.MAGIC_START, uf2.FAMILY_FLAG,
+                                     LAYOUT.app_base + offset, 256, offset // 256, len(padded) // 256,
+                                     uf2.APP_FAMILY, padded[offset:offset+256], uf2.MAGIC_END))
+    return {"files": [dfu, blocks]}
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        self.code = bytes(range(256)) * 4
+        self.app = installer.stamp(self.code, LAYOUT, IDENT)
+        self.combined = installer.stamp(self.code, LAYOUT, IDENT, PACKAGE)
+
+    def test_room_receiver_undoes_disable_without_downloading_loader(self):
+        flags = "-DNRF52_PLATFORM -UENABLE_OTA -DDISABLE_LORA_OTA=1 -UDISABLE_LORA_OTA -DENABLE_OTA=1"
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+                resources, "cached_asset", side_effect=AssertionError("unexpected download")):
+            out = Path(tmp)
+            metadata = resources.emit_resource(
+                ROOT, "RAK_4631_room_server", out, flags=flags, ordinary=True,
+                src_filter="+<../examples/simple_room_server>", version="2.4.18")
+            self.assertEqual(metadata["profile"], "wiscore_rak4631_auto")
+            self.assertFalse((out / "installer.mota").exists())
+            self.assertIn("migration_package_sha256", (out / "BootloaderMigrationResource.h").read_text())
+            with self.assertRaisesRegex(ValueError, "OTA receiver"):
+                resources.emit_resource(ROOT, "RAK_4631_room_server", out, flags=flags + " -UENABLE_OTA",
+                                        ordinary=True, version="2.4.18")
+
+    @mock.patch.dict(installer.PINS, {"test": PIN})
+    def test_release_checks_both_dfu_and_uf2(self):
+        self.assertEqual(len(self.combined) % 256, 0)
+        self.assertEqual(installer.verify(self.combined, "test"), self.app)
+        self.assertEqual(ml.permanent_application(self.app), self.app)
+        self.assertNotEqual(ml.parse_endf(self.app)[1], ml.parse_endf(self.combined)[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            ordinary = record(folder, "ordinary", self.app)
+            combined = record(folder, "combined", self.combined)
+            release.verify_installer_pair(ordinary, combined, "test")
+            target = ota.TargetInfo("test", IDENT.target_id, ml.parse_endf(self.app)[1],
+                                    "nrf52", False, IDENT.hw_id, None, None, None, "", "")
+            for pair in (ordinary, combined):
+                self.assertEqual(ota.load_base_image(pair["files"][0], target).image, self.app)
+            self.assertEqual(ml._ensure_base(self.combined), self.app)
+            changed = installer.stamp(self.code + b"x", LAYOUT, IDENT)
+            with self.assertRaisesRegex(ValueError, "permanent OTA application"):
+                release.verify_installer_pair(record(folder, "new", changed), combined, "test")
+            with self.assertRaisesRegex(ValueError, "differs from UF2"):
+                release.verify_installer_pair(ordinary, {"files": [combined["files"][0],
+                                                                  ordinary["files"][1]]}, "test")
+
+    @mock.patch.dict(installer.PINS, {"test": PIN})
+    def test_corruption_and_wrong_board_are_rejected(self):
+        with self.assertRaises(ValueError):
+            installer.verify(self.app, "test")
+        with self.assertRaises(ValueError):
+            installer.verify(self.combined[:-1], "test")
+        for pos in (0, len(self.app) + 10, -24):
+            damaged = bytearray(self.combined)
+            damaged[pos] ^= 1
+            with self.assertRaises(ValueError):
+                installer.verify(bytes(damaged), "test")
+        wrong = installer.stamp(self.code, LAYOUT, IDENT, b"X" + PACKAGE[1:])
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            installer.verify(wrong, "test")
+        other = ml.FwIdent(IDENT.fw_version, IDENT.target_id + 1, "other")
+        body = self.combined[:-ml.ENDF_LEN]
+        with self.assertRaises(ValueError):
+            installer.verify(body + ml.build_endf(body, other), "test")
+
+    def test_actual_firmware_scanner_and_installer_guards(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            source = work / "check.cpp"
+            source.write_text(HARNESS, encoding="ascii")
+            binary = work / "check"
+            subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Werror",
+                            "-Itools/mota/tests/migration_stubs", "-I.", "-Isrc",
+                            str(source), "src/helpers/ota/FirmwareInfo.cpp", "-o", str(binary)],
+                           cwd=ROOT, check=True)
+            subprocess.run([str(binary), str(len(self.app))], input=self.combined, check=True)
+
+
+HARNESS = r"""
+#include <cassert>
+#include <iostream>
+#include <vector>
+#include "test/mocks/SHA256.h"
+#include "helpers/ota/FirmwareInfo.h"
+#include "helpers/ota/BootloaderTail.h"
+using namespace mesh::ota;
+
+void mesh::Utils::sha256(uint8_t *out, size_t len, const uint8_t *data, int size) {
+  SHA256 h;
+  h.update(data, size);
+  h.finalize(out, len);
+}
+
+int main(int argc, char **argv) {
+  std::vector<uint8_t> data(std::istreambuf_iterator<char>(std::cin), {});
+  auto app = data.data();
+  uint32_t n = std::stoul(argv[1]), total = data.size();
+  SelfFwInfo a, b;
+  assert(find_self_firmware(app, n, a, true));
+  assert(find_self_firmware(app, total, b, true));
+  assert(a.image_len == n && b.image_len == n && !memcmp(a.body_hash, b.body_hash, 8));
+  uint32_t settings[17] = {1, 0, n};
+  uint8_t digest[32];
+  mh32(digest, app + n + 3, installer::PACKAGE_SIZE);
+  // A previous flash may have left a complete tail behind an ordinary app.
+  assert(!installer::candidate(app, n, total, settings, digest));
+  settings[2] = total;
+  assert(!installer::candidate(app, n, total - 1, settings, digest));
+  assert(installer::candidate(app, n, total, settings, digest) == app + n + 368);
+  settings[16] = 0xffffffff;
+  assert(installer::protected_size(app, n, settings) == total);
+  settings[16] = 0xffff1234;
+  assert(installer::protected_size(app, n, settings) == total);
+  settings[16] = 0xedcb1234;
+  assert(installer::protected_size(app, n, settings) == n);
+  digest[0] ^= 1;
+  assert(!installer::candidate(app, n, total, settings, digest));
+  digest[0] ^= 1;
+  app[n + 368] ^= 1;
+  assert(!installer::candidate(app, n, total, settings, digest));
+  assert(find_self_firmware(app, total, b, true) && b.image_len == n);
+}
+"""
+
+
+if __name__ == "__main__":
+    unittest.main()

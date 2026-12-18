@@ -791,8 +791,15 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                         release=boot_version, profile=profile["id"],
                         manifest_sha256=release.catalog_settings(boot_version)[2],
                         asset_sha256=profile["files"]["zip"]["sha256"])
-                receipt = release.validate_embedded_bootloader_records(
-                    ordinary, embedded[1:], firmware_version=version)
+                # These selection fixtures have filenames only. The package
+                # tests cover the binary comparison with real ZIP/UF2 pairs.
+                with mock.patch.object(release, "verify_installer_pair") as compare:
+                    receipt = release.validate_embedded_bootloader_records(
+                        ordinary, embedded[1:], firmware_version=version)
+                    if version == release.CASCADE_11902:
+                        compare.assert_called_once_with(ordinary[1], embedded[1], profile["id"])
+                    else:
+                        compare.assert_not_called()
                 self.assertEqual(receipt["release"], "2.4.18" if version == release.CASCADE_11902 else "2.4.13")
                 self.assertNotIn("preview_release", receipt)
                 self.assertEqual(receipt["targets"], [target])

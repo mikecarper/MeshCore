@@ -7,6 +7,9 @@
 
 #include "BootloaderMigrationPolicy.h"
 #include "BootloaderMigrationResource.h"
+#ifdef OTA_BOOTLOADER_TAIL
+#include "BootloaderTail.h"
+#endif
 #include "OtaSelf.h"
 #include "../nrf52/SoftDeviceState.h"
 
@@ -24,6 +27,24 @@ namespace ota {
 static_assert(migration::ACL_READ_DENIED == ACL_ACL_PERM_READ_Msk, "ACL read permission bit");
 static_assert(migration::ACL_WRITE_DENIED == ACL_ACL_PERM_WRITE_Msk, "ACL write permission bit");
 namespace {
+#ifdef OTA_BOOTLOADER_TAIL
+const uint8_t *verified_tail(SelfFwInfo &app) {
+  const uint32_t base = mota_nrf52_app_base();
+  const uintptr_t limit = reinterpret_cast<uintptr_t>(__flash_arduino_end);
+  if (limit <= base || limit > migration::APP_CEILING) return nullptr;
+  const auto *settings = reinterpret_cast<const volatile uint32_t *>(migration::SETTINGS_BASE);
+  const auto *image = reinterpret_cast<const uint8_t *>(base);
+  const uint32_t bank = settings[2];
+  // Avoid a full firmware scan on every ordinary boot. Never trust the bank
+  // length to select the source without independently verifying both EndFs.
+  if (bank < installer::TAIL_SIZE || bank > limit - base ||
+      !installer::recorded(image, bank - installer::TAIL_SIZE, settings) ||
+      !ota_self_firmware(app) || !app.valid) return nullptr;
+  return installer::candidate(image, app.image_len, limit - base, settings, migration_package_sha256);
+}
+
+bool tail_available = false;
+#endif
 bool pending = false;
 bool automatic_attempted = false;
 bool automatic_blocked = false;
@@ -162,11 +183,21 @@ void fail_and_reset(uint8_t result) {
 
 void install() {
   SelfFwInfo app;
+#ifdef OTA_BOOTLOADER_TAIL
+  const uint8_t *migration_candidate = verified_tail(app);
+  if (!migration_candidate) {
+    tail_available = pending = false;
+    last_result = 10;
+    return;
+  }
+#else
   if (!ota_self_firmware(app) || !app.valid) {
     pending = false;
     last_result = 1;
     return;
   }
+  static_assert(sizeof(migration_candidate) == migration::BOOT_SIZE, "bootloader resource size");
+#endif
   uint8_t enabled = 0;
   if (mesh_nrf52::softdeviceIsEnabled(enabled) != NRF_SUCCESS ||
       (enabled && sd_softdevice_disable() != NRF_SUCCESS)) {
@@ -199,9 +230,14 @@ void install() {
   snapshot.uicr_boot = NRF_UICR->NRFFW[0];
   snapshot.uicr_params = NRF_UICR->NRFFW[1];
   snapshot.source = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(migration_candidate));
-  snapshot.source_size = sizeof(migration_candidate);
+  snapshot.source_size = migration::BOOT_SIZE;
   snapshot.app_body_size = app.body_len;
   snapshot.app_image_size = app.image_len;
+#ifdef OTA_BOOTLOADER_TAIL
+  // Only the migration preflight needs the verified outer bounds.
+  snapshot.app_body_size += installer::TAIL_SIZE;
+  snapshot.app_image_size += installer::TAIL_SIZE;
+#endif
   const auto gate = migration::preflight(snapshot);
   if (gate != migration::Gate::Ok) fail_and_reset(3 + static_cast<uint8_t>(gate));
   if (snapshot.app_base != migration_app_base) fail_and_reset(5);
@@ -261,7 +297,16 @@ void bootloader_migration_begin(FILESYSTEM *fs) {
   firmware_identified = false;
   automatic_lock = MigrationAutoLock::Unavailable;
   SelfFwInfo app;
+#ifdef OTA_BOOTLOADER_TAIL
+  tail_available = verified_tail(app) != nullptr;
+  if (!tail_available) {
+    automatic_attempted = true;
+    return;
+  }
+  if (fs) {
+#else
   if (fs && ota_self_firmware(app) && app.valid) {
+#endif
     hash_region(mota_nrf52_app_base(), app.image_len, firmware_hash);
     firmware_identified = true;
     automatic_lock = bootloader_migration_auto_lock(fs, firmware_hash);
@@ -280,6 +325,12 @@ bool bootloader_migration_service_due() {
 }
 
 void bootloader_migration_status(char *reply, size_t capacity) {
+#ifdef OTA_BOOTLOADER_TAIL
+  if (!tail_available) {
+    snprintf(reply, capacity, "No embedded bootloader available");
+    return;
+  }
+#endif
   char hash[17];
   hex8(migration_candidate_sha256, hash);
   snprintf(reply, capacity, "BL embedded " OTA_BOOTLOADER_RELEASE ": 40960 B; hash=%s; %s; last=%u; auto=%s", hash,
@@ -293,6 +344,14 @@ void bootloader_migration_status(char *reply, size_t capacity) {
 }
 
 bool bootloader_migration_request(const char *confirmation, char *reply, size_t capacity) {
+#ifdef OTA_BOOTLOADER_TAIL
+  SelfFwInfo app;
+  if (!tail_available || !verified_tail(app)) {
+    tail_available = false;
+    snprintf(reply, capacity, "ERR no verified embedded bootloader available");
+    return false;
+  }
+#endif
   char hash[17];
   hex8(migration_candidate_sha256, hash);
   if (confirmation && strcmp(confirmation, hash) != 0) {

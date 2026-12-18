@@ -46,6 +46,9 @@ def qualify(directory, manifest_path):
     with zipfile.ZipFile(directory / "firmware.zip") as package:
         entry = json.loads(package.read("manifest.json"))["manifest"]["application"]
         application = package.read(entry["bin_file"])
+    if version == "2.4.18":
+        from nrf52_installer import verify
+        verify(application, profile["id"])
     body, _ = parse_endf(application)
     app_identity = parse_endf_ident(application)
     layout = parse_nrf52_layout(application)

@@ -110,7 +110,7 @@ inline Gate preflight(const Snapshot &s) {
   const uint32_t params = s.mbr_params_override == UINT32_MAX ? s.uicr_params : s.mbr_params_override;
   if (boot != BOOT_BASE) return Gate::BootAddress;
   if (params != PARAMS_BASE) return Gate::ParamsAddress;
-  // The source is a linked application resource, never SRAM, external memory,
+  // The source is inside the verified application bank, never SRAM, external memory,
   // a filesystem, the live bootloader, or a dynamically chosen scratch bank.
   if (s.source_size != BOOT_SIZE || (s.source & 3u) || s.source < s.app_base || !s.app_body_size ||
       s.app_body_size > s.app_ceiling - s.app_base ||

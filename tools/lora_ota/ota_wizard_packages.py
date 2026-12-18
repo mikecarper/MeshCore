@@ -93,6 +93,7 @@ def find_running_image(destination: Destination, cache: Path, catalog: GitHubCat
     images = ImageCache(cache)
     if supplied:
         identity = load_application(supplied, target_id=destination.target_id, hw_id=destination.hw_id)
+        identity = ota.parse_base_image(identity.image)
         if identity.body_hash != destination.base_hash or identity.fw_version != destination.version:
             raise ota.OtaError("The supplied base is not the exact running firmware.")
         return images.remember(identity)
@@ -108,6 +109,7 @@ def find_running_image(destination: Destination, cache: Path, catalog: GitHubCat
                 candidate = download_asset(asset, cache / "downloads")
                 identity = load_application(candidate, target_id=destination.target_id,
                                             hw_id=destination.hw_id)
+                identity = ota.parse_base_image(identity.image)
             except (ota.OtaError, OSError):
                 continue
             if identity.body_hash == destination.base_hash and identity.fw_version == destination.version:
@@ -123,13 +125,15 @@ def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Pa
     result = full_package(image, block)
     if base and builder and not full:
         identity = load_application(base, target_id=destination.target_id, hw_id=destination.hw_id)
+        identity = ota.parse_base_image(identity.image)
         if identity.body_hash != destination.base_hash or identity.fw_version != destination.version:
             raise ota.OtaError("The differential base is not the exact running firmware.")
         inputs = cache / "packages" / f"{destination.target_id:08X}"
         inputs.mkdir(parents=True, exist_ok=True)
         new_path = ImageCache(cache).remember(image)
         output = inputs / f"{destination.base_hash.hex()}-{image.body_hash.hex()}-delta.mota"
-        command = [builder, "build", "--base", str(base), "--fw", str(new_path),
+        base_path = ImageCache(cache).remember(identity)
+        command = [builder, "build", "--base", str(base_path), "--fw", str(new_path),
                    "--patch-type", "in-place" if destination.platform == "nrf52" else "sequential",
                    "--block-size", str(block), "--out", str(output)]
         progress("Preparing a differential update from the exact running image…")
@@ -139,7 +143,7 @@ def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Pa
             completed = subprocess.run(command, capture_output=True, text=True, timeout=3600)
             if not completed.returncode and output.is_file():
                 blob = ota.read_bounded_file(output, 64 * 1024 * 1024, "differential package")
-                differential = Package(blob, image.body_hash)
+                differential = Package(blob, ota.parse_base_image(image.image).body_hash)
                 validate_package(differential, destination)
                 info = differential.info
                 if (info.is_full or info.is_bootloader or info.fw_version != image.fw_version

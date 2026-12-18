@@ -250,6 +250,38 @@ class Nrf52EndfHexTests(unittest.TestCase):
                     action([], [path], env)
                 self.assertEqual(path.read_bytes(), first_pass)
 
+    def test_switch_installer_mode_with_identical_elf(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import nrf52_installer as installer
+        for app_base in (ml.NRF52_APP_BASE_S140_V6, ml.NRF52_APP_BASE_S140_V7):
+            with self.subTest(app_base=app_base), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "firmware.hex"
+                package = Path(directory) / "installer.mota"
+                package.write_bytes(b"P" * ml.INSTALLER_PACKAGE_LEN)
+                env = BuildEnvironment(app_base)
+                env.update(MESHCORE_INSTALLER_MODE="ordinary", MESHCORE_INSTALLER_PROFILE="test")
+                env.AlwaysBuild = mock.Mock()
+                env.subst = lambda _: str(package)
+                load_post_script(env)
+                for ext in ("hex", "zip"):
+                    env.AlwaysBuild.assert_any_call("$BUILD_DIR/${PROGNAME}." + ext)
+                action = env.post_actions["$BUILD_DIR/${PROGNAME}.hex"]
+                image = IntelHex()
+                image.frombytes(bytes(range(256)), offset=app_base)
+                image.write_hex_file(str(path))
+                stamp(action, path, env)
+                ordinary = read_application(path)
+                env["MESHCORE_INSTALLER_MODE"] = "combined"
+                with mock.patch.object(installer, "check_package") as check:
+                    stamp(action, path, env)
+                    check.assert_called_once_with(package.read_bytes(), "test")
+                combined = read_application(path)
+                self.assertEqual(len(combined), len(ordinary) + ml.INSTALLER_TAIL_LEN)
+                self.assertEqual(ml.permanent_application(combined), ordinary)
+                env["MESHCORE_INSTALLER_MODE"] = "ordinary"
+                stamp(action, path, env)
+                self.assertEqual(read_application(path), ordinary)
+
     def test_restamps_last_identity_overrides_without_growing_or_rewriting_unchanged_hex(self):
         for app_base in (ml.NRF52_APP_BASE_S140_V6, ml.NRF52_APP_BASE_S140_V7):
             with self.subTest(app_base=app_base), tempfile.TemporaryDirectory() as directory:

@@ -38,7 +38,7 @@ def load_ready_application(path: Path, image: ota.EndFInfo,
     try:
         parsed = lib.parse_container(blob)
         signer = parsed.manifest.signer_pubkey.hex().upper() if parsed.manifest.is_signed else None
-        package = Package(blob, expected.body_hash, signer)
+        package = Package(blob, ota.parse_base_image(expected.image).body_hash, signer)
         if validate_receiver:
             validate_package(package, destination)
         else:
@@ -167,6 +167,6 @@ def _load_bundle(path: Path, destination: Destination) -> tuple[ota.EndFInfo, Pa
         raise ota.OtaError("Prepared OTA package integrity failed: " + "; ".join(problems))
     parsed = lib.parse_container(blob)
     signer = parsed.manifest.signer_pubkey.hex().upper() if parsed.manifest.is_signed else None
-    package = Package(blob, image.body_hash, signer)
+    package = Package(blob, ota.parse_base_image(image.image).body_hash, signer)
     validate_package(package, destination)
     return image, package

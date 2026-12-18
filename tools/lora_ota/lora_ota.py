@@ -1292,6 +1292,14 @@ def select_firmware_from_zip(
     return next(iter(by_hash.values()))
 
 
+def parse_base_image(image: bytes) -> EndFInfo:
+    """A combined installer has a second, transport-only EndF after the running app."""
+    try:
+        return parse_endf(bootloader_library().permanent_application(image))
+    except ValueError as exc:
+        raise OtaError(str(exc)) from exc
+
+
 def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
     suffix = path.suffix.lower()
     if suffix == ".mota":
@@ -1300,7 +1308,7 @@ def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
         )
         if info.is_bootloader or not info.is_full:
             raise OtaError("--base mOTA must be a full application-image container")
-        identity = parse_endf(info.payload)
+        identity = parse_base_image(info.payload)
     elif suffix == ".zip":
         identities: list[tuple[EndFInfo, str]] = []
         try:
@@ -1312,11 +1320,11 @@ def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
                             candidate = parse_mota(read_zip_member(archive, member))
                             if candidate.is_bootloader or not candidate.is_full:
                                 continue
-                            candidate_identity = parse_endf(candidate.payload)
+                            candidate_identity = parse_base_image(candidate.payload)
                         elif suffix in (".bin", ".hex"):
                             raw = read_zip_member(archive, member)
                             image = parse_intel_hex(raw) if suffix == ".hex" else raw
-                            candidate_identity = parse_endf(image)
+                            candidate_identity = parse_base_image(image)
                         else:
                             continue
                     except OtaError:
@@ -1346,7 +1354,7 @@ def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
             )
         identity = matching[0][0]
     elif suffix in (".bin", ".hex"):
-        identity = parse_endf(read_firmware_file(path))
+        identity = parse_base_image(read_firmware_file(path))
     else:
         raise OtaError("--base must be a .bin, .hex, .zip, or full .mota")
     if identity.target_id != target.target_id:
@@ -1598,11 +1606,11 @@ def prepare_package(
     expected_body_hash: bytes | None = None
     if selected.is_full and not selected.is_bootloader:
         try:
-            expected_body_hash = parse_endf(selected.payload).body_hash
+            expected_body_hash = parse_base_image(selected.payload).body_hash
         except OtaError:
             pass
     elif new_identity is not None:
-        expected_body_hash = new_identity.body_hash
+        expected_body_hash = parse_base_image(new_identity.image).body_hash
     return output, selected, expected_body_hash
 
 

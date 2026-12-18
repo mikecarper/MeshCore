@@ -3,6 +3,9 @@
 #if defined(NRF52_PLATFORM) && defined(OTA_FLASH_STORE)
 
 #include "OtaSelf.h"
+#ifdef OTA_BOOTLOADER_MIGRATION
+#include "BootloaderTail.h"
+#endif
 #include "OtaBlInfo.h"
 #include "MotaContainer.h"
 #include "OtaDebug.h"
@@ -93,6 +96,12 @@ void OtaStoreFlashNrf52::reset_session() {
 static bool protected_app_end(uint32_t app_base, uint32_t stage_ceiling, uint32_t& app_end) {
   SelfFwInfo fi;
   const bool valid = ota_self_firmware(fi) && fi.valid;
+#ifdef OTA_BOOTLOADER_MIGRATION
+  if (valid) {
+    fi.image_len = installer::protected_size(reinterpret_cast<const uint8_t *>(app_base), fi.image_len,
+                                            reinterpret_cast<const volatile uint32_t *>(installer::SETTINGS));
+  }
+#endif
 #if defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
   const bool refuse_without_endf = true;
 #else

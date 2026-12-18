@@ -650,6 +650,7 @@ jobs:
         run: |
           python3 -B test/test_nrf52_embedded_variant.py -v
           python3 -B test/test_nrf52_embedded_bootloader.py -v
+          python3 -B test/test_nrf52_installer.py -v
           python3 -B test/test_nrf52_legacy_bootloaders.py -v
           python3 -B test/test_nrf52_fork_bootloaders.py -v
           python3 -B test/test_embedded_bootloader_stock_qualification.py -v

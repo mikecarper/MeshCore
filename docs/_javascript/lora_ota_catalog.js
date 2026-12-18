@@ -169,7 +169,8 @@
       }
       const budget=Math.max(entry.size,pieces.reduce((n,p)=>n+Math.max(p.size,p.gzipSize),0));
       if((total+=budget)>16*1024*1024)throw Error('Installed firmware search is too large; select the exact base manually');
-      const image=await download(item,selectedIndex,fetchImpl,deadline,mirrorRoot);
+      const downloaded=await download(item,selectedIndex,fetchImpl,deadline,mirrorRoot);
+      const image=await mota.parseBase(downloaded.image);
       if(image.targetId!==dest.targetId||image.hwId!==dest.hwId||image.fwVersion!==dest.version||hex(image.bodyHash)!==dest.baseHash.toLowerCase())continue;
       if(found&&hex(found.identity.imageHash)!==hex(image.imageHash))throw Error('More than one installed image matches the reported short hash');
       found={name:item.name.replace(/\.zip$/i,'.bin'),bytes:image.image,identity:image};

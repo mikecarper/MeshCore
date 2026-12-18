@@ -4457,21 +4457,65 @@ apply_nrf52_slot_size_flags() {
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-caller-saves -fno-tree-dominator-opts -fno-reorder-blocks -fno-tree-loop-im -fno-tree-pre -fno-tree-slsr -fno-code-hoisting"
 }
 
+uses_nrf52_installer_format() {
+  if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
+    [ "$MESHCORE_NRF52_EMBED_BOOTLOADER" = 2.4.18 ]
+  else
+    # The earlier Cascade releases still pair with the inline 2.4.13 images.
+    case "${firmware_version:-${FIRMWARE_VERSION:-}}" in
+      v1.18.*|v1.19.0.1-*) return 1 ;;
+      *) return 0 ;;
+    esac
+  fi
+}
+
+use_rak_raw_bme680() {
+  append_platformio_build_unflags "-DENV_INCLUDE_BME680_BSEC=1"
+  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UENV_INCLUDE_BME680_BSEC -DMESH_RAK_COMPACT_SENSORS=1"
+  record_build_reduction \
+    "BME680 reports raw gas resistance instead of Bosch BSEC air-quality score and accuracy. Temperature, humidity, pressure and altitude retained."
+}
+
 apply_rak_full_size_profile() {
   [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
   case "${1,,}" in
+    rak_3401_repeater_rak13302_w25q16_lora_ota|rak_4631_repeater_w25q16_lora_ota|\
+    rak_4631_repeater_rak15001_slot_c_lora_ota)
+      # These external-storage profiles use the expanded 0xE0000 limit.
+      # Keep BSEC and the full CLI, including in the combined installer.
+      uses_nrf52_installer_format || return 0
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1"
+      apply_nrf52_slot_size_flags
+      record_build_reduction \
+        "ota target-name catalog omitted; local target name and numeric OTA matching retained"
+      return 0
+      ;;
     rak_3401_repeater_unified_lora_ota|rak_4631_repeater_gps_power|\
     rak_4631_repeater_ethernet|rak_4631_room_server_lora_ota_no_external_sensors|\
     rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
-      # Both Room IDs need the size optimizations for protected ExtraFS.
-      # Ethernet Repeater fits as-is.
+      # Use the same size flags for both halves of each installer pair.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
-        "") [ "${1,,}" != rak_4631_repeater_ethernet ] || return 0 ;;
-        2.4.14|2.4.15|2.4.16|2.4.18) ;;
+        ""|2.4.14|2.4.15|2.4.16|2.4.18) ;;
         *) return 0 ;;
       esac
+      if [[ "${1,,}" == rak_4631_repeater_ethernet && -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]] \
+          && ! uses_nrf52_installer_format; then
+        return 0
+      fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
+      # The shared installer checks take about 6 KiB. Use the Reduced
+      # profile's OTA name policy to retain all sensors in protected flash.
+      if uses_nrf52_installer_format; then
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1"
+        record_build_reduction \
+          "ota target-name catalog omitted; local target name and numeric OTA matching retained"
+        if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota ]]; then
+          # This target already omitted the catalog. Keep both variants
+          # below the protected limit with the standard BME680 driver.
+          use_rak_raw_bme680
+        fi
+      fi
       if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota || "${1,,}" == rak_4631_room_server_* ]]; then
         # Keep multi-channel fleet control, full CLI replies and all sensors
         # within the portable OTA slot.
@@ -4488,11 +4532,9 @@ apply_rak_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
         # Select the standard BME680 driver and share float altitude math.
-        append_platformio_build_unflags "-DENV_INCLUDE_BME680_BSEC=1"
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UENV_INCLUDE_BME680_BSEC -DMESH_RAK_COMPACT_SENSORS=1 -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+        use_rak_raw_bme680
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
         apply_nrf52_slot_size_flags
-        record_build_reduction \
-          "BME680 reports raw gas resistance instead of Bosch BSEC air-quality score and accuracy. Temperature, humidity, pressure and altitude retained."
       fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1"
       record_build_reduction \
@@ -6288,10 +6330,28 @@ build_firmware_one_profile() {
     append_platformio_extra_script "post:scripts/check_firmware_ram.py"
   fi
 
-  if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] \
-      && ! pio_env_option_contains "$pio_env_name" extra_scripts \
-          "scripts/nrf52_embedded_bootloader_pio.py"; then
-    append_platformio_extra_script "pre:scripts/nrf52_embedded_bootloader_pio.py"
+  # Installer-capable infrastructure pairs must compile the same application.
+  # The two standalone-only Full profiles have no corresponding installer.
+  local -x MESHCORE_NRF52_INSTALLER_APP=0
+  if [ "$env_platform" = NRF52_PLATFORM ] \
+      && uses_nrf52_installer_format \
+      && { is_repeater_role_target "$env_name" || is_room_server_role_target "$env_name"; }; then
+    case "${env_name}:${NRF52_OTA_SENSOR_PROFILE:-}" in
+      RAK_4631_repeater_unified_lora_ota:full|RAK_4631_repeater_lora_ota_no_external_sensors:full) ;;
+      *) MESHCORE_NRF52_INSTALLER_APP=1 ;;
+    esac
+  fi
+  if [ "$MESHCORE_NRF52_INSTALLER_APP" = 1 ] || [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
+    if ! pio_env_option_contains "$pio_env_name" extra_scripts "scripts/nrf52_embedded_bootloader_pio.py"; then
+      append_platformio_extra_script "pre:scripts/nrf52_embedded_bootloader_pio.py"
+    fi
+    if uses_nrf52_installer_format; then
+      # Separate builds may run on different days. Use a common source epoch
+      # for the version fields and compiler date/time macros in both images.
+      firmware_build_epoch=$(git show -s --format=%ct "$full_source_commit") || return 1
+      firmware_build_date=$(LC_ALL=C TZ=UTC git show -s --format=%cd --date=format-local:%d-%b-%Y "$full_source_commit") || return 1
+      local -x SOURCE_DATE_EPOCH="$firmware_build_epoch"
+    fi
   fi
 
   # Observer's reduced TLS archive is an input to its release recipe. Scope

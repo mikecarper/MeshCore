@@ -468,6 +468,27 @@ def has_endf(image: bytes) -> bool:
             and t[8:16] == mh8(image[:-ENDF_LEN]))
 
 
+# Matching OTAFIX src/bootloader_tail.h. Only the outer archive describes
+# the disposable installer. A running node uses the first verified EndF.
+INSTALLER_MARKER = b"MCTail18"
+INSTALLER_PACKAGE_LEN = NRF52_BOOT_CONTAINER_SIZE
+INSTALLER_TAIL_LEN = 3 + INSTALLER_PACKAGE_LEN + 3 + NRF52_LAYOUT_LEN + ENDF_LEN
+
+
+def permanent_application(image: bytes) -> bytes:
+    """Return the bytes used by the running firmware for OTA identity and deltas."""
+    n = len(image) - INSTALLER_TAIL_LEN
+    if n < 96 or image[n-88:n-80] != INSTALLER_MARKER:
+        return image
+    app = image[:n]
+    if (len(image) % 256 or not has_endf(app) or not has_endf(image)
+            or parse_nrf52_layout(app) is None or app[-80:-56] != image[-80:-56]
+            or app[-40:] != image[-40:] or image[n:n+3] != b"\xff" * 3
+            or image[-83:-80] != b"\xff" * 3):
+        raise ValueError("invalid OTAFIX installer prefix, layout or identity")
+    return app
+
+
 def parse_endf(image: bytes) -> Tuple[bytes, bytes]:
     """Return (body, body_hash8) for an image that ends with a valid EndF. Raises otherwise."""
     if not has_endf(image):
@@ -1206,5 +1227,5 @@ def _apply_detools_delta(codec_id: int, payload: bytes, base_image: bytes) -> by
 
 
 def _ensure_base(base_image: bytes) -> bytes:
-    img, _ = ensure_endf(base_image)
+    img, _ = ensure_endf(permanent_application(base_image))
     return img

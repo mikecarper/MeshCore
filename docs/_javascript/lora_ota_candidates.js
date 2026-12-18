@@ -55,7 +55,7 @@
     const parsed = [];
     for (const entry of images) {
       cancelled(signal); progress('Checking firmware ' + entry.id);
-      const f = await mota.parseEndF(entry.bytes);
+      const f = entry.id === current.node ? await mota.parseBase(entry.bytes) : await mota.parseEndF(entry.bytes);
       if (!f.targetId || !f.hwId || !f.fwVersion) throw Error('Every image must identify its board, role and version');
       parsed.push({id:entry.id, firmware:f, capabilities:entry.capabilities || {}});
     }

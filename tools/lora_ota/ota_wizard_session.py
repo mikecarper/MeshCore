@@ -87,7 +87,7 @@ def full_package(image: ota.EndFInfo, block_size: int) -> Package:
     problems = lib.verify(lib.parse_container(blob))
     if problems:
         raise ota.OtaError("Invalid full package: " + "; ".join(problems))
-    return Package(blob, image.body_hash)
+    return Package(blob, ota.parse_base_image(image.image).body_hash)
 
 
 def validate_package(package: Package, destination: Destination) -> None:

@@ -13,6 +13,22 @@ in place. For the standard and Unified RAK4631 Repeater with Full sensors,
 use the separate `wiscore_rak4631_auto` bootloader if an update is needed.
 Both targets offer an embedded update with Reduced sensors.
 
+## Which image to use for the next LoRa update
+
+For paired builds using the OTAFIX 2.4.18 installer format, `ota self`
+reports the same application hash after either installation. Match the
+board, role, storage layout, sensor profile and exact firmware build.
+Full and Reduced still have different hashes.
+
+Keep the ordinary ZIP as the base for future deltas. The browser and
+LoRa OTA CLI can also read the matching installer as a base. Its ZIP and
+UF2 checksums differ because it carries a signed bootloader after the
+application. The release build verifies both file formats and compares
+the entire permanent application byte for byte.
+
+Older images with a bootloader linked into the application keep their
+original hash. Use that exact image for the first delta to a paired build.
+
 ## Application size on an existing installation
 
 OTAFIX 2.4.15 through 2.4.18 can reserve flash above `0xD4000` for stored data, even if
@@ -36,14 +52,17 @@ package that also carries OTAFIX 2.4.18 needs an expanded application area.
 On a protected installation, use the ordinary Full image or the **Reduced**
 package if you also need the embedded bootloader update.
 
-Only the RAK4631 Standard and Unified Full Repeaters switch from Bosch
-BSEC to the standard BME680 driver. Its generic sensor field now reports
+RAK3401 Unified and RAK4631 Standard and Unified Full Repeaters use the
+standard BME680 driver. Its generic sensor field now reports
 raw gas resistance in ohms instead of an air-quality score. The BSEC
 accuracy field is absent. Temperature, humidity, pressure and altitude
-remain available. These two images use shorter
-CLI messages and show the local OTA target name. Other targets are
-identified by numeric ID. Command syntax and saved settings migration
-are unchanged.
+remain available. The two RAK4631 profiles use shorter CLI messages.
+
+To fit the shared installer checks, Full builds for the RAK3401 Unified
+Repeater, RAK4631 GPS Power and Ethernet Repeaters, RAK3401 and RAK4631
+W25Q16 Repeaters, RAK4631 RAK15001 Slot C Repeater and both RAK4631 Room
+Servers also show only the local OTA target name. Other targets are identified
+by numeric ID. Command syntax and saved settings migration are unchanged.
 
 For earlier 1.19.0.2 candidates that flag Unified Full as too large,
 these two alternatives were verified on a RAK3401 with 2.4.15 and

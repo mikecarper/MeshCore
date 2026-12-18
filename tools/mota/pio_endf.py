@@ -275,7 +275,9 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     # A valid trailer can still carry a previous build's identity/layout. Strip
     # it in memory, but retain the original segment bounds for replacement.
     # Never skip the current link/profile/size checks on an incremental build.
-    endf_free_body = ml.parse_endf(raw_body)[0] if ml.has_endf(raw_body) else raw_body
+    mode = env.get("MESHCORE_INSTALLER_MODE")
+    permanent = ml.permanent_application(raw_body) if mode else raw_body
+    endf_free_body = ml.parse_endf(permanent)[0] if ml.has_endf(permanent) else permanent
 
     app_region_size = _board_maximum_size(env)
     if app_region_size is None:
@@ -360,7 +362,22 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     layout = ml.Nrf52Layout(app_start, linked_app_end, stage_ceiling, layout_flags)
     body = ml.ensure_nrf52_layout(endf_free_body, layout)
     ident = _firmware_ident()
-    out, h8 = ml.ensure_endf(body, ident)
+    if mode:
+        sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "scripts"))
+        import nrf52_installer as installer
+        code = body[:-ml.NRF52_LAYOUT_LEN]
+        if code.endswith(ml.INSTALLER_MARKER):
+            code = code[:-len(ml.INSTALLER_MARKER)]
+        package = None
+        if mode == "combined":
+            name = env.subst("$BUILD_DIR/bootloader-migration-resource/installer.mota")
+            with open(name, "rb") as source_file:
+                package = source_file.read()
+            installer.check_package(package, env["MESHCORE_INSTALLER_PROFILE"])
+        out = installer.stamp(code, layout, ident, package)
+        body, h8 = ml.parse_endf(ml.permanent_application(out))
+    else:
+        out, h8 = ml.ensure_endf(body, ident)
     if seeder_only:
         # A source-only full Companion never stages or applies an update to
         # itself, so it does not need to fit in OTAFIX's in-place workspace.
@@ -416,6 +433,11 @@ _apply_forced_lora_ota_overlay()
 
 if _ota_enabled():
     if _is_nrf52():
+        if env.get("MESHCORE_INSTALLER_MODE"):
+            # Both variants intentionally share an ELF. Repackage it even
+            # when switching variants without recompiling any object.
+            env.AlwaysBuild("$BUILD_DIR/${PROGNAME}.hex")
+            env.AlwaysBuild("$BUILD_DIR/${PROGNAME}.zip")
         env.AddPostAction("$BUILD_DIR/${PROGNAME}.hex", _append_endf_hex)  # noqa: F821
     else:
         env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", _append_endf)      # noqa: F821

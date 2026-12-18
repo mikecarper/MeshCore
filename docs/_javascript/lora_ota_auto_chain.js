@@ -57,7 +57,7 @@
     if(offset!==entry.size)throw Error('Intermediate firmware has the wrong uncompressed size');return result;
   }
   async function lookup(baseBytes,goalBytes,options={}){
-    const [base,goal]=await Promise.all([mota.parseEndF(baseBytes),mota.parseEndF(goalBytes)]);
+    const [base,goal]=await Promise.all([mota.parseBase(baseBytes),mota.parseEndF(goalBytes)]);
     const index=options.index||JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await read('index.json',512*1024,options)));
     return routeFor(index,base,goal)?index:null;
   }
@@ -78,7 +78,7 @@
   async function prepare(baseBytes,goalBytes,caps,options={}){
     if(!caps?.nrf || caps.external || caps.sd || caps.runtimeStorage!=='internal' || !caps.otaConfirmed)
       throw Error('Automatic intermediate updates require confirmed nRF52 internal storage');
-    const [base,goal]=await Promise.all([mota.parseEndF(baseBytes),mota.parseEndF(goalBytes)]);
+    const [base,goal]=await Promise.all([mota.parseBase(baseBytes),mota.parseEndF(goalBytes)]);
     if(base.targetId!==caps.targetId||base.hwId!==caps.hwId||base.fwVersion!==caps.version||hex(base.bodyHash)!==caps.bodyHash||
         goal.targetId!==base.targetId||goal.hwId!==base.hwId||goal.fwVersion<=base.fwVersion)
       throw Error('The automatic update path does not match the installed and selected firmware');

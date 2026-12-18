@@ -189,7 +189,10 @@ def _asset(profile, version=VERSION):
 
 
 def download_zip(profile, cache_dir, version=VERSION, *, previous_cache=None):
-    asset = _asset(profile, version)
+    return cached_asset(_asset(profile, version), cache_dir, previous_cache=previous_cache)
+
+
+def cached_asset(asset, cache_dir, *, previous_cache=None):
     cache = Path(cache_dir)
     cache.mkdir(parents=True, exist_ok=True)
     path = cache / (asset["sha256"] + "-" + asset["name"])
@@ -238,6 +241,14 @@ def _unsigned_init(packet, metadata, firmware):
     if (metadata != expected or device != 0x52 or revision != 52840
             or crc != binascii.crc_hqx(firmware, 0xFFFF)):
         raise ValueError("Legacy DFU init metadata/firmware CRC mismatch")
+
+
+def asset_layout(asset):
+    platforms = {"6.1.1": (0xB6, 0x26000), "7.3.0": (0x123, 0x27000)}
+    match = re.search(r"_s140_([0-9.]+)\.zip$", asset["name"])
+    if not match or match[1] not in platforms:
+        raise ValueError("unknown candidate SoftDevice/application layout")
+    return platforms[match[1]]
 
 
 def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
@@ -297,10 +308,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:
         raise ValueError("candidate bootloader board/name does not match the reviewed profile")
-    platforms = {"6.1.1": (0xB6, 0x26000), "7.3.0": (0x123, 0x27000)}
-    match = re.search(r"_s140_([0-9.]+)\.zip$", asset["name"])
-    expected = platforms.get(match[1]) if match else None
-    if expected is None or (identity.softdevice_fwid, identity.app_base) != expected:
+    if (identity.softdevice_fwid, identity.app_base) != asset_layout(asset):
         raise ValueError("candidate SoftDevice/application layout differs from its release asset")
     actual_storage = ml.bootloader_caps_storage(image)
     expected_storage = {"internal": 0x0A, "qspi": 0x0E, "sd": 0x09, "adaptive": 0x0A}
@@ -350,16 +358,22 @@ def load_legacy(path):
     return image
 
 
-def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filter=(),
-                  linker=None, legacy_path=None, cache_dir=None, version=VERSION):
-    from nrf52_flash_trim import flag_defines, source_selected
-    definitions = flag_defines(flags, cppdefines)
+def is_ota_receiver(definitions):
+    # An explicit -U is represented by None. Room Server overlays undo the
+    # board's DISABLE_LORA_OTA definition before enabling the receiver.
     def enabled(key):
         value = definitions.get(key)
         return value is not None and str(value).strip("\"'() ") not in ("", "0")
-    if (not enabled("NRF52_PLATFORM") or not enabled("ENABLE_OTA")
-            or definitions.get("DISABLE_LORA_OTA") is not None
-            or definitions.get("OTA_SEEDER_ONLY") is not None):
+    return (enabled("NRF52_PLATFORM") and enabled("ENABLE_OTA")
+            and definitions.get("DISABLE_LORA_OTA") is None
+            and definitions.get("OTA_SEEDER_ONLY") is None)
+
+
+def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filter=(),
+                  linker=None, legacy_path=None, cache_dir=None, version=VERSION, ordinary=False):
+    from nrf52_flash_trim import flag_defines, source_selected
+    definitions = flag_defines(flags, cppdefines)
+    if not is_ota_receiver(definitions):
         raise ValueError("embedded bootloader requires an nRF52 OTA receiver")
     _, _, manifest_sha256, _, _ = catalog_settings(version)
     manifest = load_manifest(project, version)
@@ -396,9 +410,32 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
                         or profile["id"] != "wiscore_rak4631_auto"):
         raise ValueError("the qualified legacy bridge is restricted to RAK4631")
     project_cache = Path(project) / ".pio/otafix-cache"
-    archive = download_zip(profile, cache_dir or project_cache, version,
-                           previous_cache=project_cache if cache_dir else None)
-    image, identity = validate_candidate_zip(archive, profile, project, version)
+    tail = version == STABLE_2_4_18
+    if ordinary and not tail:
+        raise ValueError("ordinary firmware only supports the OTAFIX 2.4.18 tail")
+    if tail:
+        from nrf52_installer import BUNDLE_ASSET, PACKAGE_HEADER, PINS, package_for
+        pin = PINS[profile["id"]]
+    if ordinary:
+        # The ordinary app has the same installer checks, but no loader bytes
+        # and no network dependency. Derive its constants from the reviewed pins.
+        from types import SimpleNamespace
+        board_id, name = STABLE_2_4_16_PROFILE_IDENTITIES[profile["id"]]
+        fwid, base = asset_layout(_asset(profile, version))
+        identity = SimpleNamespace(board_id=board_id, device_name=name, app_base=base,
+                                   softdevice_fwid=fwid, boot_version=catalog_settings(version)[1])
+        digest = bytes.fromhex(pin["image"])
+    else:
+        archive = download_zip(profile, cache_dir or project_cache, version,
+                               previous_cache=project_cache if cache_dir else None)
+        image, identity = validate_candidate_zip(archive, profile, project, version)
+        digest = hashlib.sha256(image).digest()
+        if tail:
+            bundle = cached_asset(BUNDLE_ASSET, cache_dir or project_cache,
+                                  previous_cache=project_cache if cache_dir else None)
+            package = package_for(profile["id"], bundle)
+            if image != package[PACKAGE_HEADER:PACKAGE_HEADER+BOOT_SIZE]:
+                raise ValueError("signed OTAFIX package differs from the exact DFU image")
     linked_base = application_base(project, linker)
     if linked_base is not None and linked_base != identity.app_base:
         raise ValueError("candidate SoftDevice base does not match the application linker")
@@ -410,10 +447,14 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
         raise ValueError("too many reviewed stock bootloader identities")
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    arrays = {"migration_candidate": image,
-              "migration_candidate_sha256": hashlib.sha256(image).digest(),
+    arrays = {"migration_candidate_sha256": digest,
               "migration_legacy_sha256": hashlib.sha256(legacy).digest() if legacy else bytes(32)}
     header = "#pragma once\n#include <stdint.h>\n#define OTA_BOOTLOADER_RELEASE " + json.dumps(version) + "\n"
+    if tail:
+        header += "#define OTA_BOOTLOADER_TAIL 1\n"
+        arrays["migration_package_sha256"] = bytes.fromhex(pin["package"])
+    else:
+        arrays["migration_candidate"] = image
     source = '#include "BootloaderMigrationResource.h"\n'
     for name, data in arrays.items():
         header += f"extern const uint8_t {name}[{len(data)}];\n"
@@ -440,13 +481,16 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     source += "const char migration_device_name[16] = " + json.dumps(identity.device_name) + ";\n"
     (output / "BootloaderMigrationResource.h").write_text(header, encoding="ascii")
     (output / "BootloaderMigrationResource.cpp").write_text(source, encoding="ascii")
-    (output / "BootloaderMigrationResource.bin").write_bytes(image)
+    if not ordinary:
+        (output / "BootloaderMigrationResource.bin").write_bytes(image)
+        if tail:
+            (output / "installer.mota").write_bytes(package)
     metadata = {"target": target, "hardware": parsed["sourceHardware"], "role": parsed["role"],
                 "profile": profile["id"], "release": version, "version": version,
                 "manifest_sha256": manifest_sha256,
                 "asset_sha256": profile["files"]["zip"]["sha256"],
                 "source_zip_sha256": profile["files"]["zip"]["sha256"],
-                "candidate_sha256": hashlib.sha256(image).hexdigest(),
+                "candidate_sha256": digest.hex(),
                 "legacy_sha256": hashlib.sha256(legacy).hexdigest() if legacy else None,
                 "stock_legacy": stock_legacy,
                 "image_size": BOOT_SIZE, "app_base": identity.app_base,

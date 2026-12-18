@@ -14,6 +14,37 @@ function firmware(size = 2301) {
   return Buffer.concat([body, end]);
 }
 
+test('OTAFIX installers use the permanent EndF as the delta base and retain the full delivery image', async () => {
+  const stamp = body => {
+    const end = firmware(1).subarray(-56);
+    end.writeUInt32LE(body.length, 4);
+    hash(body).copy(end, 8, 0, 8);
+    return Buffer.concat([body, end]);
+  };
+  const layout = Buffer.alloc(24);
+  layout.write('mOTALay1');
+  layout[8] = 1;
+  layout.writeUInt16LE(24, 10);
+  layout.writeUInt32LE(0x26000, 12);
+  layout.writeUInt32LE(0xed000, 16);
+  layout.writeUInt32LE(0xed000, 20);
+  const app = stamp(Buffer.concat([Buffer.alloc(224), Buffer.from('MCTail18'), layout]));
+  const body = Buffer.concat([app, Buffer.alloc(41336, 255), layout]);
+  const combined = stamp(body);
+  assert.deepEqual(await ota.parseBase(combined), await ota.parseEndF(app));
+  assert.deepEqual(await ota.parseBase(app), await ota.parseEndF(app));
+  assert.deepEqual(Buffer.from((await ota.parseEndF(combined)).image), combined);
+  const session = require('../docs/_javascript/lora_ota_session.js');
+  const full = await ota.parseMota(await ota.buildFullMota(combined));
+  const expected = Buffer.from((await ota.parseEndF(app)).bodyHash).toString('hex');
+  assert.equal(await session.expectedBody(full), expected);
+  assert.equal(await session.expectedBody({...full, isFull:false}, combined), expected);
+  body[42] ^= 1;
+  await assert.rejects(ota.parseBase(stamp(body)), /body hash/);
+  body[body.length - 1] ^= 1;
+  await assert.rejects(ota.parseBase(stamp(body)), /installer layout/);
+});
+
 test('large native-folder full images use larger blocks only with both explicit capabilities', async () => {
   const image = firmware(2001 * 1024), nativeFolder = true;
   for (const [sourceMaxBlock, targetMaxBlock, expected] of [

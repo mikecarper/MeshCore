@@ -1,10 +1,11 @@
 /* A deliberately conservative direct LoRa OTA session. */
 (function (root, factory) {
   const checks = typeof module === 'object' && module.exports ? require('./lora_ota_checks.js') : root.LoraOtaChecks;
-  const api = factory(checks);
+  const mota = typeof module === 'object' && module.exports ? require('./lora_ota_package.js') : root.MeshCoreMotaPackage;
+  const api = factory(checks, mota);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.LoraOtaSession = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (checks) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (checks, mota) {
   'use strict';
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const readBudgetExhausted = error => error?.otaBudgetExhausted===true||
@@ -117,9 +118,9 @@
     const off = data.length - 56, view = new DataView(data.buffer, data.byteOffset + off, 56);
     const hardware = new TextDecoder().decode(data.slice(off + 24, off + 56)).replace(/\0+$/, '');
     if (String.fromCharCode(...data.slice(off, off + 4)) !== 'EndF' || view.getUint32(4, true) !== off || view.getUint32(16, true) !== info.fwVersion || view.getUint32(20, true) !== info.targetId || hardware !== info.hwId) throw Error('New firmware identity trailer is invalid');
-    const body = new Uint8Array(await cryptoApi.digest('SHA-256', data.subarray(0, off)));
-    if (checks.hex(body.subarray(0, 8)) !== checks.hex(data.subarray(off + 8, off + 16))) throw Error('New firmware body hash is invalid');
-    return checks.hex(body.subarray(0, 8));
+    // Package integrity above covers the complete delivery. After reboot
+    // the radio reports only the permanent application body hash.
+    return checks.hex((await mota.parseBase(data)).bodyHash);
   }
   async function installHash(blob) {
     if (!(blob instanceof Uint8Array) || blob.length < 210) throw Error('Invalid mOTA container for installation');

@@ -74,7 +74,7 @@
     return output;
   }
   async function verifiedPair(baseBytes, targetBytes, options = {}) {
-    const [base, target] = await Promise.all([mota.parseEndF(baseBytes), mota.parseEndF(targetBytes)]);
+    const [base, target] = await Promise.all([mota.parseBase(baseBytes), mota.parseEndF(targetBytes)]);
     if (!base.targetId || !target.targetId || !base.hwId || !target.hwId || base.targetId !== target.targetId || base.hwId !== target.hwId)
       throw new Error('Base and target must have matching, nonempty board and role identities');
     if (target.fwVersion < base.fwVersion || (target.fwVersion === base.fwVersion && options.allowSameVersion !== true))

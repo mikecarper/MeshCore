@@ -2101,8 +2101,8 @@
           }
           if(expectedSigner&&!packageSigner)throw Error('Create a signing key from a passphrase, or select a signed .mota file.');
           if(!baseFile)throw Error('Find matching firmware again to identify the exact installed image.');
-          const base = await firmwareBytes(baseFile, 4 * 1024 * 1024);
-          const current = await MeshCoreMotaPackage.parseEndF(base);
+          const current = await MeshCoreMotaPackage.parseBase(await firmwareBytes(baseFile, 4 * 1024 * 1024));
+          const base = current.image;
           diagnostics.installed=imageDetails(baseFile.name,current);
           if (current.targetId !== destination.targetId || current.hwId !== destination.hwId ||
               current.fwVersion !== destination.version || LoraOtaChecks.hex(current.bodyHash) !== destination.baseHash)
@@ -2502,7 +2502,7 @@
         log('Older target: legacy installation cannot bind the full container hash before installation. Each reboot must still verify the reported firmware hash.');
       }
       const sourceRadio=LoraOtaSession.temp(await link.localCommand('get tempradio'));
-      const old=await firmwareBytes(baseFile,4*1024*1024), first=await MeshCoreMotaPackage.parseEndF(old);
+      const first=await MeshCoreMotaPackage.parseBase(await firmwareBytes(baseFile,4*1024*1024)), old=first.image;
       const saved=readChainJournal(), pending=!!saved&&saved.phase!=='complete', savedMeta=readChainMeta();
       let current,caps,targetPreamble;
       if (pending) {
