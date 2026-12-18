@@ -380,7 +380,7 @@ lfs_ssize_t _getLfsUsedBlockCount(FILESYSTEM* fs) {
 #if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
 // Take a fresh allocation snapshot for every pass. Hold the same lock as
 // LittleFS writers until the last physical erase has been verified.
-bool DataStore::prepareDfuScratch(bool background) {
+bool DataStore::prepareDfuScratch(bool background, bool weekly) {
   extern ResilientInternalExtraFS ExtraFS;
   if (getSecondaryFS() != &ExtraFS || !trialStorageReady()) return false;
   ExtraFS._lockFS();
@@ -391,16 +391,26 @@ bool DataStore::prepareDfuScratch(bool background) {
       fs->cfg->block_size == 128 && fs->cfg->block_count == 800) {
     LfsTraversalState state = {0, 800, 0};
     if (!lfs_traverse(fs, _countLfsBlock, &state) && (state.pages & 1)) {
-      more = ExtraFS.prepareDfuScratch(state.pages, background);
+      bool fragmented = true;
+      for (unsigned i = 1; i <= 15; ++i)
+        if (!(state.pages & (0x3ffu << i))) fragmented = false;
+      if (!fragmented) {
+        more = ExtraFS.prepareDfuScratch(state.pages, background);
+      } else if ((!background || weekly) && !mesh::ota::ota_nrf52_trial_pending()) {
+        if (fs->files || fs->dirs) more = background;
+        else ExtraFS.compactDfuScratch(fs, state.pages);
+      }
     }
   }
   ExtraFS._unlockFS();
   return more;
 }
 
-extern "C" void meshPrepareDfuScratch() {
+extern "C" bool meshPrepareDfuScratch() {
   extern DataStore store;
+  extern ResilientInternalExtraFS ExtraFS;
   store.prepareDfuScratch(false);
+  return !ExtraFS.dfuSwitchPending();
 }
 #endif
 
@@ -442,7 +452,7 @@ bool DataStore::recoverInternalExtraFSOnBoot() {
 
   ResilientInternalExtraFS* extra =
       static_cast<ResilientInternalExtraFS*>(_configuredFsExtra);
-  if (_primary_storage_unavailable
+  if (_primary_storage_unavailable || extra->ioFailed()
       || !mesh::storage::isExpectedInternalExtraFsGeometry(
           extra->getFlashAddr(), extra->getFlashSize(), extra->getBlockSize())
       || !mesh::storage::isInternalExtraFsReservedByApplication(

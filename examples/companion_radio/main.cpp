@@ -4275,6 +4275,7 @@ void setup() {
       // DataStore validates primary first, then retries/rebuilds ExtraFS.
       if (!extra_fs_map_ready || !extra_fs_geometry_valid
           || ExtraFS.recoveryPending()
+          || !ExtraFS.recoverDfuScratch()
           || !ExtraFS.Adafruit_LittleFS::begin()) {
         if (!extra_fs_map_ready) {
           MESH_DEBUG_PRINTLN("CustomLFS: bad-page map unreadable; preserving ExtraFS and blocking writes");
@@ -4864,14 +4865,20 @@ bool mesh::ota::companion_trial_services_ready() {
 
 #if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
 static void serviceDfuScratch(bool morse_timing) {
-  // Reuse the radio, transfer and pending-write vetoes. Do not wake the
-  // board for maintenance or delay foreground work for a batch of erases.
-  static uint32_t next_check = 60000;
+  // No wakeups or persistent bookkeeping. Keep daily stale-page cleanup
+  // cheap; only consider moving files after seven days of uptime.
+  constexpr uint32_t day = 86400000UL;
+  static uint32_t next_check = 60000, last_weekly = 0;
   const uint32_t now = millis();
   if (int32_t(now - next_check) < 0) return;
   next_check = now + 5000;
   if (morse_timing || mesh::ota::ota_nrf52_trial_pending() || !usbLoggingRecoverySafe(nullptr)) return;
-  if (!store.prepareDfuScratch(true)) next_check = now + 24UL * 60 * 60 * 1000;
+  const bool weekly = now - last_weekly >= 7 * day;
+  if (!store.prepareDfuScratch(true, weekly)) {
+    if (weekly) last_weekly = now;
+    next_check = now + day;
+  }
+  if (ExtraFS.dfuSwitchPending()) board.reboot();
 }
 #endif
 

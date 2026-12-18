@@ -7,6 +7,8 @@
 #include <helpers/nrf52/InternalFlashStatus.h>
 #include <helpers/nrf52/SoftDeviceState.h>
 #include <nrf_soc.h>
+#include <new>
+#include "DfuExtraFs.h"
 #include <string.h>
 
 namespace {
@@ -520,6 +522,63 @@ bool ResilientInternalExtraFS::testPhysicalPage(uint32_t physical_page) {
     }
   }
   return false;
+}
+
+extern "C" bool mesh_flash_nrf5x_program_word(uint32_t addr, uint32_t value);
+
+namespace {
+struct DfuFlash {
+  static constexpr uint32_t size = 4096;
+  static uint32_t address(unsigned page) { return 0xd4000u + page * size; }
+  static const uint8_t* read(unsigned page) {
+    return reinterpret_cast<const uint8_t*>(address(page));
+  }
+  static bool write(unsigned page, const uint8_t* data) {
+    feedInheritedWatchdog();
+    return page < 25 && flash_nrf5x_write(address(page), data, size) == size
+        && mesh_flash_nrf5x_flush_checked() && !memcmp(read(page), data, size);
+  }
+  static bool word(unsigned page, unsigned offset, uint32_t value) {
+    return page && page < 25 && offset < size
+        && mesh_flash_nrf5x_program_word(address(page) + offset, value);
+  }
+  static bool erase(unsigned page) {
+    if (!page || page >= 25) return false;
+    feedInheritedWatchdog();
+    const auto* words = reinterpret_cast<const volatile uint32_t*>(address(page));
+    for (unsigned i = 0; i < size / 4; ++i) {
+      if (words[i] != ~0u) {
+        if (!flash_nrf5x_erase(address(page))) return false;
+        for (unsigned j = 0; j < size / 4; ++j) if (words[j] != ~0u) return false;
+        break;
+      }
+    }
+    return true;
+  }
+};
+using DfuCompactor = mesh::storage::DfuExtraFs<DfuFlash>;
+}
+
+bool ResilientInternalExtraFS::recoverDfuScratch() {
+  if (_bad_pages || _pending_pages) return true;
+  FlashLock lock;
+  if (!mesh_flash_nrf5x_flush_checked() || !DfuCompactor::recover(_page_buffer)) {
+    // Prevent normal recovery from formatting a partially switched root.
+    _io_failed = true;
+    return false;
+  }
+  return true;
+}
+
+void ResilientInternalExtraFS::compactDfuScratch(lfs_t* fs, uint32_t live) {
+  FlashLock lock;
+  if (_flash_addr != 0xd4000UL || _flash_total_size != 0x19000UL || _block_size != 128 ||
+      _dirty || _io_failed || !mesh_flash_nrf5x_flush_checked()) return;
+  _cached_page = INVALID_PAGE;
+  auto* work = new (std::nothrow) DfuCompactor(_page_buffer);
+  if (!work) return;
+  if (!work->compact(*fs, live)) _io_failed = _dfu_pending = true;
+  delete work;
 }
 
 // Page zero contains the superblock. Prefer the longest usable span up

@@ -94,7 +94,12 @@ struct ResilientInternalExtraFS: FILESYSTEM {
   ResilientInternalExtraFS(): FILESYSTEM(true) {}
   static constexpr unsigned PAGE_SIZE=4096, PAGE_COUNT=25, INVALID_PAGE=~0u;
   unsigned _flash_addr=0xd4000, _flash_total_size=0x19000, _block_size=128, _cached_page=0;
-  unsigned erases=0, bad=0;
+  unsigned erases=0, bad=0, compactions=0;
+  bool dfuSwitchPending() const {return false;}
+  void compactDfuScratch(lfs_t* f, uint32_t live) {
+    assert(locked && f==&fs && !fs.files && !fs.dirs && live&1);
+    ++compactions;
+  }
   bool flush_ok=true, erase_ok=true, _dirty=false, _io_failed=false;
   struct FlashLock {};
   bool pageMapReady() { return true; }
@@ -120,8 +125,9 @@ struct ResilientInternalExtraFS: FILESYSTEM {
 struct DataStore {
   FILESYSTEM* getSecondaryFS() { return &ExtraFS; }
   bool trialStorageReady() { return true; }
-  bool prepareDfuScratch(bool background);
+  bool prepareDfuScratch(bool background, bool weekly=false);
 } store;
+struct { void reboot(){assert(false);} } board;
 uint32_t now;
 bool idle=true, trial=false;
 uint32_t millis() { return now; }
@@ -225,6 +231,32 @@ int main() {
   meshPrepareDfuScratch();
   assert(extra.erases==10);
   extra.verify(88);
+  assert(!extra.compactions); // No movement when an ordinary slot fits.
+  extra._lockFS();
+  for(unsigned page : {9u,18u}) {
+    extra.fs.free.off=page*32;extra.fs.free.size=extra.fs.free.i=0;
+    extra.fs.free.ack=800;
+    lfs_file_t file{};
+    assert(!lfs_file_open(&extra.fs,&file,page==9?"a":"b",LFS_O_WRONLY|LFS_O_CREAT));
+    assert(lfs_file_write(&extra.fs,&file,"x",1)==1);
+    assert(!lfs_file_close(&extra.fs,&file));
+  }
+  extra._unlockFS();
+  // Day 49 was the last weekly check. Two daily passes have elapsed.
+  for(unsigned day=52;day<=55;++day) {now+=86400000;serviceDfuScratch(false);}
+  assert(!extra.compactions);
+  now+=86400000;idle=false;serviceDfuScratch(false);assert(!extra.compactions);
+  idle=true;trial=true;now+=5000;serviceDfuScratch(false);assert(!extra.compactions);
+  trial=false;
+  lfs_file_t busy{};
+  extra._lockFS();assert(!lfs_file_open(&extra.fs,&busy,"a",LFS_O_RDONLY));extra._unlockFS();
+  now+=5000;serviceDfuScratch(false);assert(!extra.compactions);
+  extra._lockFS();assert(!lfs_file_close(&extra.fs,&busy));extra._unlockFS();
+  now+=5000;serviceDfuScratch(false);assert(extra.compactions==1);
+  now+=86400000;serviceDfuScratch(false);assert(extra.compactions==1);
+  assert(meshPrepareDfuScratch());assert(extra.compactions==2);
+  trial=true;assert(meshPrepareDfuScratch());assert(extra.compactions==2);trial=false;
+
   assert(_getLfsUsedBlockCount(nullptr)==-1&&!validateLfsFilesystem(nullptr));
   FILESYSTEM fs;assert(validateLfsFilesystem(&fs));fs.write(7);
   assert(_getLfsUsedBlockCount(&fs)>0&&fs.locks==fs.unlocks&&!fs.locked);
@@ -297,7 +329,7 @@ class CompanionLfsTraversalTest(unittest.TestCase):
         methods = extract_braced(source, "struct LfsTraversalState") + ";\n"
         methods += "\n".join(extract_braced(source, signature) for signature in (
             "int _countLfsBlock(", "lfs_ssize_t _getLfsUsedBlockCount(", "bool DataStore::prepareDfuScratch(",
-            'extern "C" void meshPrepareDfuScratch(',
+            'extern "C" bool meshPrepareDfuScratch(',
             "static bool validateLfsFilesystem(FILESYSTEM* fs) {",
         ))
         flash = (ROOT / "examples/companion_radio/ResilientInternalExtraFS.cpp").read_text()

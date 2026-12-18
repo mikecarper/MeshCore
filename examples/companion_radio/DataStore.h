@@ -222,7 +222,7 @@ public:
   bool repairInternalExtraFS();
 #if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
   bool requestInternalExtraFSBootScan();
-  bool prepareDfuScratch(bool background);
+  bool prepareDfuScratch(bool background, bool weekly = false);
   bool formatInternalExtraFSHealth(char* reply, size_t reply_size) const;
 #endif
   FILESYSTEM* getPrimaryFS() const { return _fs; }

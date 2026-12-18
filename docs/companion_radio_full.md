@@ -75,6 +75,27 @@ storage repair retries automatically; the command reports an unconfirmed save.
 | LoRa self-update | No | No |
 | Optional self-update | WiFi on existing dual-app layouts; USB on single-app layouts | Bluetooth DFU with a compatible bootloader; USB always supported |
 
+### Free space for nRF52840 bootloader updates
+
+On Companions with the 100 KiB internal ExtraFS, OTAFIX 2.4.18 can keep the
+application installed during a Bluetooth bootloader update when it finds ten
+consecutive erased pages (40 KiB). The Companion checks for this space before
+a software-requested DFU reboot. Entering DFU directly with RESET bypasses
+that check.
+
+Daily idle maintenance clears stale data from unused pages. After each seven
+days of uptime, the Companion also checks for fragmentation when idle. A reboot
+restarts the weekly timer. If ten adjacent pages are free, no files move.
+Otherwise the Companion can rebuild the file index and move files into unused
+ExtraFS pages. It checks every file before switching to the new index and can
+complete an interrupted switch at startup. The 28 KiB primary store holding
+the radio identity and preferences stays separate.
+
+Compaction needs spare working pages and a healthy filesystem with no open
+files. Keep a backup and the matching application ZIP available. When there
+is no suitable space, the bootloader can still use application flash, which
+requires reinstalling the Companion afterward.
+
 ### RAK4631 Full Companion: Reader and optional RAK15002 archive
 
 To fit its OTA slot, this image keeps its own target name and displays other
