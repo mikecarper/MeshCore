@@ -116,15 +116,17 @@ int main(){
  assert(!command("set ble.stealth on"));
 #if defined(NRF52_PLATFORM)
  FILESYSTEM settings;
- loadCompanionBluetoothInterval(nullptr,1000);
- assert(bluetooth_interface.preferred_interval==800);
- loadCompanionBluetoothInterval(&settings,1000);
- assert(bluetooth_interface.preferred_interval==0); // Explicit Auto overrides the default.
+ bluetooth_interface.preferred_interval=800;
+ loadCompanionBluetoothInterval(nullptr);
+ assert(bluetooth_interface.preferred_interval==0); // No saved setting selects Auto on every board.
+ settings.interval=2401;
+ loadCompanionBluetoothInterval(&settings);
+ assert(bluetooth_interface.preferred_interval==0); // Invalid preference also uses Auto.
  assert(!command("get bluetooth.interval.extra"));
  assert(command("set bluetooth.interval 1000")&&strcmp(reply,"OK")==0);
  assert(settings.interval==800 && bluetooth_interface.preferred_interval==800);
  bluetooth_interface.preferred_interval=0;
- loadCompanionBluetoothInterval(&settings,0);
+ loadCompanionBluetoothInterval(&settings);
  assert(command("get bluetooth.interval")&&strcmp(reply,"800")==0);
  for (const char* input : {"", "-1", "7", "3001", "1000 extra", "9999999999"}) {
    char text[64];
@@ -138,6 +140,9 @@ int main(){
  settings.can_save=true;
  assert(command("set bluetooth.interval auto")&&strcmp(reply,"OK")==0);
  assert(settings.interval==0 && bluetooth_interface.preferred_interval==0);
+ bluetooth_interface.preferred_interval=800;
+ loadCompanionBluetoothInterval(&settings);
+ assert(bluetooth_interface.preferred_interval==0);
 #else
  assert(!command("get bluetooth.interval"));
 #endif
@@ -283,6 +288,12 @@ int main(){
 '''
 
 
+def interval_methods():
+    start = MAIN.index('  static constexpr char companion_ble_interval_path')
+    end = MAIN.index('\n#endif', start)
+    return '#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)\n' + MAIN[start:end] + '\n#endif\n'
+
+
 class BluetoothControlTests(unittest.TestCase):
     def test_saved_tx_power_restarts_active_bluetooth_after_reply(self):
         mesh_source = (ROOT / 'examples/companion_radio/MyMesh.cpp').read_text()
@@ -368,10 +379,7 @@ int main() {
             'static bool hasCompanionNonBluetoothClient(',
             'static void disableCompanionBluetoothForCli(',
             'static void serviceCompanionBluetoothControl('))
-        start = MAIN.index('  static constexpr char companion_ble_interval_path')
-        end = MAIN.index('\n#endif', start)
-        interval = '#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)\n' + MAIN[start:end] + '\n#endif\n'
-        methods = interval + '#if defined(BLE_PIN_CODE)\n' + guards + '\n#endif\n' + method(
+        methods = interval_methods() + '#if defined(BLE_PIN_CODE)\n' + guards + '\n#endif\n' + method(
             MAIN, 'bool handleCompanionBluetoothCommand(')
         configurations = {
             'no_ble': [],

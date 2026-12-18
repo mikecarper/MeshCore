@@ -87,18 +87,11 @@ class SerialBLEInterface : public BaseSerialInterface,
   // The Companion loop owns the timing state. BLE callbacks publish the peer
   // at connect and only mark the connection usable after authentication.
   uint32_t timing_session = 0;
-  uint32_t last_app_frame_ms = 0;
-  uint8_t app_burst = 0;
-  bool fast_timing = true;
-  bool timing_power_save = false;
-  bool long_idle_timing = false;
-  bool timing_transfer_pending = false;
-  bool timing_app_seen = false;
 #if !MESH_BLE_USES_NIMBLE
   std::atomic<uint8_t> timing_address[6]{};
   std::atomic<uint32_t> timing_authenticated_session{0};
 #endif
-  void serviceConnectionTiming(uint32_t now, bool received_frame);
+  void serviceConnectionTiming();
   bool oldDeviceConnected;
   bool notifySucceeded;
   std::atomic<bool> notificationsEnabled{false};
@@ -246,10 +239,6 @@ protected:
 #endif
 
 public:
-  void setTimingPowerSaving(bool enabled) { timing_power_save = enabled; }
-  void setLongIdleTiming(bool enabled) { long_idle_timing = enabled; }
-  void setTimingTransferPending(bool pending) { timing_transfer_pending = pending; }
-
   SerialBLEInterface() {
     pServer = NULL;
     pService = NULL;
@@ -278,11 +267,6 @@ public:
     );
     send_queue_len = 0;
   }
-
-  // PowerSaving variant
-  // True while the app is talking (the fast profile is up), which the main loop
-  // uses to stay on the responsive cadence instead of the long idle tick.
-  bool isLinkActive() const { return deviceConnected && fast_timing; }
 
   /**
    * init the BLE interface.

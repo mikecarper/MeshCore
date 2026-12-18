@@ -333,12 +333,11 @@ last input. The setting accepts 1 to 4096 ms. Try
 phone sync, app commands, and packet reception before keeping a new setting.
 [Companion power saving](companion_cli.md#power-saving)
 
-On nRF52 builds with adjustable BLE timing, use `set bluetooth.interval 1000`.
-The Companion requests one second after sync and pending transfers finish,
-then requests faster timing when transfers resume. The phone chooses the
-actual interval reported by `get bluetooth.interval`. ESP32 Bluetooth timing
-adjusts automatically with `set powersaving on`.
-[Bluetooth timing by build](companion_cli.md#1-second-bluetooth-interval)
+Bluetooth Companions request 15-30 ms by default, even when idle. On
+adjustable nRF52 builds, `set bluetooth.interval 1000` opts into a slower
+idle request with power saving enabled. Use `set bluetooth.interval auto`
+to restore the default. The phone decides which interval it accepts.
+[Bluetooth timing by build](companion_cli.md#bluetooth-connection-interval)
 
 <a id="keep-the-features-you-use"></a>
 

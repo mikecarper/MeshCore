@@ -1,4 +1,5 @@
 #include "SerialBLEInterface.h"
+#include <helpers/CompanionBleTiming.h>
 #include "../BluetoothMac.h"
 #include "../BluetoothTxPower.h"
 #include "../CompanionFrameQueue.h"
@@ -1687,40 +1688,19 @@ bool SerialBLEInterface::isWriteBusy() const {
 }
 
 // ESP BLE intervals use 1.25 ms units and the supervision timeout uses 10 ms.
-void SerialBLEInterface::serviceConnectionTiming(uint32_t now, bool received_frame) {
+void SerialBLEInterface::serviceConnectionTiming() {
   const uint32_t session = _sessionGeneration.load(std::memory_order_acquire);
   if (!isConnected()) return;
 
 #if !MESH_BLE_USES_NIMBLE
   if (session != timing_authenticated_session.load(std::memory_order_acquire)) return;
 #endif
-  const bool new_link = timing_session != session;
-  const uint32_t quiet_ms = now - last_app_frame_ms;
-  bool fast = fast_timing;
-  if (long_idle_timing) {
-    if (new_link) timing_app_seen = false;
-    if (received_frame) timing_app_seen = true;
-    const bool busy = received_frame || hasPendingIO() || timing_transfer_pending;
-    if (busy) last_app_frame_ms = now;
-    fast = new_link || !timing_power_save || !timing_app_seen || busy || quiet_ms < 3000;
-  } else if (new_link || !timing_power_save) {
-    fast = true;
-    app_burst = 0;
-  } else if (received_frame) {
-    if (quiet_ms > 2000) app_burst = 0;
-    if (!fast && ++app_burst >= 3) fast = true;
-  } else if (quiet_ms >= 2000) {
-    fast = false;
-    app_burst = 0;
-  }
-  if (received_frame || new_link) last_app_frame_ms = now;
-  if (!new_link && fast == fast_timing) return;
-
-  const bool slow_idle = !fast && long_idle_timing;
-  const uint16_t minimum = fast ? 12 : slow_idle ? 800 : 48;  // 15, 1000 or 60 ms
-  const uint16_t maximum = slow_idle ? minimum : minimum + 12;
-  const uint16_t latency = fast ? 0 : 1;
-  const uint16_t timeout = slow_idle ? 600 : 400;  // 6 or 4 seconds
+  // Request the same range once per authenticated connection, even in power saving.
+  if (timing_session == session) return;
+  constexpr uint16_t minimum = mesh::ble::minInterval;
+  constexpr uint16_t maximum = mesh::ble::maxInterval;
+  constexpr uint16_t latency = 0;
+  constexpr uint16_t timeout = 400;
 #if MESH_BLE_USES_NIMBLE
   const uint16_t handle = last_conn_id;
 #else
@@ -1730,8 +1710,6 @@ void SerialBLEInterface::serviceConnectionTiming(uint32_t now, bool received_fra
 #endif
   if (!isConnected() || session != _sessionGeneration.load(std::memory_order_acquire)) return;
   timing_session = session;
-  fast_timing = fast;
-  app_burst = 0;
 #if defined(MESH_USE_NIMBLE_ARDUINO)
   pServer->updateConnParams(handle, minimum, maximum, latency, timeout);
 #elif MESH_BLE_USES_NIMBLE
@@ -1762,7 +1740,7 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[], size_t capacity) {
     return 0;
   }
 
-  serviceConnectionTiming(now, false);
+  serviceConnectionTiming();
 
   if (_otaFramingActive && (_otaControlLen || send_queue_len > 0)
       && mesh::bleElapsedAtLeast(now, _last_write, BLE_WRITE_MIN_INTERVAL)) {
@@ -1938,7 +1916,6 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[], size_t capacity) {
   // one-shot replies (including CMD66) to be silently lost by writeFrame().
   if (deviceConnected && !_otaControlLen && hasRequiredReplyCapacity()
       && xQueueReceive(recv_queue, &frame, 0) == pdTRUE) {
-    serviceConnectionTiming(now, true);
     if (_otaFramingActive) {
       const auto result = _otaReceiver->accept(frame.buf, frame.len);
       if (result == mesh::ble_ota::Receiver::Result::Invalid) {

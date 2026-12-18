@@ -28,6 +28,7 @@ class SerialBLEInterface : public BaseSerialInterface, BLEService, BLEServerCall
   Characteristic _tx;
   bool _isEnabled;
   bool _device_connected;
+  bool _timing_requested = false;
   bool _advertising_start_pending;
   bool _tx_pending;   // a can-send-now callback is registered or sending
   bool _tx_retry_pending;

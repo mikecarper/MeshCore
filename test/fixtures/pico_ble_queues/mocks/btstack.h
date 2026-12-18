@@ -89,6 +89,15 @@ inline uint8_t att_server_notify(uint16_t handle, uint16_t, const uint8_t* data,
   }
   return ERROR_CODE_SUCCESS;
 }
+inline unsigned connection_requests = 0;
+inline int gap_request_connection_parameter_update(uint16_t handle, uint16_t minimum,
+                                                   uint16_t maximum, uint16_t latency, uint16_t timeout) {
+  fake_pico::require_context();
+  assert(fake_pico::connection_live && fake_pico::handle == handle);
+  assert(minimum == 12 && maximum == 24 && latency == 0 && timeout == 400);
+  ++connection_requests;
+  return 0;
+}
 inline uint8_t gap_disconnect(uint16_t) {
   fake_pico::require_context(); ++fake_pico::disconnects;
   if (fake_pico::disconnect_error) return fake_pico::disconnect_error;

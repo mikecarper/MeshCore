@@ -1,5 +1,6 @@
 #include "../BluetoothTxPower.h"
 #include "SerialBLEInterface.h"
+#include <helpers/CompanionBleTiming.h>
 #include "../BluetoothMac.h"
 #include "../CompanionFrameQueue.h"
 #include "SoftDeviceState.h"
@@ -25,8 +26,6 @@ __attribute__((used, externally_visible)) MeshBleTraceBuffer mesh_ble_trace;
 #define BLE_COMPANION_START_TIMEOUT_MS 15000 // Release a secured link with no app data
 
 // Connection parameters (units: interval=1.25ms, timeout=10ms)
-#define BLE_MIN_CONN_INTERVAL      12     // 15ms
-#define BLE_MAX_CONN_INTERVAL      24     // 30ms
 #define BLE_SLAVE_LATENCY          4
 #define BLE_CONN_SUP_TIMEOUT       200    // 2000ms
 
@@ -42,8 +41,8 @@ ble_gap_conn_params_t SerialBLEInterface::connectionParams(uint16_t interval) {
   // Allow twelve intervals where possible, within the 32-second BLE limit.
   const unsigned timeout = (3u * interval + 1u) / 2u;
   return {
-      interval ? interval : uint16_t(BLE_MIN_CONN_INTERVAL),
-      interval ? interval : uint16_t(BLE_MAX_CONN_INTERVAL),
+      interval ? interval : mesh::ble::minInterval,
+      interval ? interval : mesh::ble::maxInterval,
       BLE_SLAVE_LATENCY,
       uint16_t(timeout < BLE_CONN_SUP_TIMEOUT ? BLE_CONN_SUP_TIMEOUT
                                              : timeout > 3200 ? 3200 : timeout),
@@ -90,7 +89,7 @@ void SerialBLEInterface::servicePreferredInterval(bool transfer_pending, bool po
 __attribute__((noinline))
 void SerialBLEInterface::formatConnectionTiming(char* reply, size_t capacity) const {
   const unsigned requested = _preferred_interval.load(std::memory_order_relaxed);
-  const unsigned wanted = requested ? requested : BLE_MAX_CONN_INTERVAL;
+  const unsigned wanted = requested ? requested : mesh::ble::maxInterval;
   unsigned live = 0, latency = 0, timeout = 0;
   // Bluefruit can delete this connection in its event task on disconnect.
   taskENTER_CRITICAL();

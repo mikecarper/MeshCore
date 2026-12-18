@@ -3565,17 +3565,19 @@ set bluetooth.interval 1000
 set bluetooth.interval auto
 ```
 
-The T1000-E, WisMesh Tag, MeshTracker X1, T-Echo Card, and other eligible
-screenless Companions request 1000 ms at idle by default. Other adjustable
-nRF52 builds default to `auto` (15–30 ms). Enter a
-whole number from 8 to 3000 ms or use `auto`. The firmware rounds numeric
-values to the nearest 1.25 ms and saves the selection across reboots.
+All Bluetooth Companions default to a 15-30 ms request during activity and
+idle. On adjustable nRF52 builds, `auto` selects that range. An update keeps
+an explicitly saved interval. Use `set bluetooth.interval auto` to clear a
+custom idle interval and restore the default.
 
-With power saving enabled, the Companion starts fast, requests the configured
-interval after sync and three quiet seconds, and requests fast timing when
-transfers resume. The phone or computer chooses the interval.
-`get bluetooth.interval` shows the request, live interval, peripheral latency
-(`L`), and supervision timeout (`T`).
+A numeric setting from 8 to 3000 ms selects a custom idle interval, rounded
+to the nearest 1.25 ms and saved across reboots. With power saving enabled,
+the Companion requests it after app sync and three quiet seconds. Transfers
+return to 15-30 ms. The phone or computer chooses the actual interval.
+
+`get bluetooth.interval` shows the saved preference, live interval, peripheral
+latency (`L`) and supervision timeout (`T`). Reading it over Bluetooth can
+itself bring a custom idle interval back to active timing.
 
 #### View or change the independent Bluetooth name (Companion)
 
