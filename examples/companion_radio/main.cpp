@@ -3006,13 +3006,14 @@ static bool saveCompanionWiFiPreference(bool enabled) {
   static constexpr char companion_ble_interval_path[] = "/ble_interval_v1";
   static FILESYSTEM* companion_ble_interval_fs = nullptr;
 
-  static void loadCompanionBluetoothInterval(FILESYSTEM* fs, uint16_t default_ms) {
+  static void loadCompanionBluetoothInterval(FILESYSTEM* fs) {
     companion_ble_interval_fs = fs;
     uint16_t units = 0;
     const bool saved = mesh::storage::readFixedSettingsFile(fs, companion_ble_interval_path,
             reinterpret_cast<uint8_t*>(&units), sizeof(units))
         && (units == 0 || (units >= 6 && units <= 2400));
-    bluetooth_interface.setPreferredInterval(saved ? units : (default_ms * 4 + 2) / 5);
+    // Zero keeps the normal 15-30 ms range, including when idle.
+    bluetooth_interface.setPreferredInterval(saved ? units : 0);
   }
 
   __attribute__((noinline))
@@ -4185,28 +4186,8 @@ void setup() {
   }
 #endif
 
-#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) \
-    || (defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)))
-  // Keep the existing BLE timing policy separate from CPU idle polling.
-#if CARDPUTER_ADV_UI || defined(PIN_USER_BTN_ANA) \
-    || (defined(PIN_USER_BTN) && !defined(HELTEC_V4_DISPLAY_UNIFIED) && !defined(HELTEC_V4_R8))
-  constexpr bool long_idle_defaults = false;
-#elif defined(DISPLAY_CLASS)
-  const bool long_idle_defaults = disp == nullptr;
-#else
-  constexpr bool long_idle_defaults = true;
-#endif
-#if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
-#if defined(T1000_E) || defined(RAK_WISMESH_TAG) || defined(MESH_TRACKER_X1) || defined(LILYGO_TECHO_CARD)
-  constexpr bool card_tracker = true;
-#else
-  constexpr bool card_tracker = false;
-#endif
-  loadCompanionBluetoothInterval(regulator_prefs_fs,
-      (card_tracker || long_idle_defaults) ? mesh::power::headlessCompanionBleIntervalMs : 0);
-#elif defined(ESP32_PLATFORM)
-  bluetooth_interface.setLongIdleTiming(long_idle_defaults);
-#endif
+#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  loadCompanionBluetoothInterval(regulator_prefs_fs);
 #endif
 
   int radioinit_attempts = 0;
@@ -5014,10 +4995,6 @@ void loop() {
   // remaining CDC FIFO capacity now; later loops retain any unwritten suffix.
   mesh::serviceUsbTerminalPort();
 #endif
-#if defined(ESP32_PLATFORM) && defined(BLE_PIN_CODE)
-  bluetooth_interface.setTimingTransferPending(the_mesh.hasActiveSerialTransfer()
-      || board.isOTAUpdateRunning());
-#endif
   interface_manager.loop();
 #if defined(ESP32_PLATFORM) && defined(ENABLE_WIFI_INTERFACE) && defined(ENABLE_ESP_MDNS)
   companion_mdns.loop(wifi_interface.isEnabled() && WiFi.status() == WL_CONNECTED,
@@ -5112,9 +5089,6 @@ void loop() {
 #ifdef ESP32_PLATFORM
   board.servicePowerTestControls(!interface_manager.hasPendingIO());
   serviceCompanionPowerSaving();
-#if defined(BLE_PIN_CODE)
-  bluetooth_interface.setTimingPowerSaving(the_mesh.getNodePrefs()->powersaving_enabled);
-#endif
 #endif
 #if defined(NRF52_PLATFORM)
   if (the_mesh.getNodePrefs()->powersaving_enabled && the_mesh.isDualRadioActive()

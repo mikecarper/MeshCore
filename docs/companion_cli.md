@@ -79,31 +79,29 @@ GPIO wake buttons, 12 ms for polled controls, or 128 ms for a Companion
 without local controls. Use `set powersaving on` to restore your previous
 poll and clock settings. The choice survives a reboot.
 
-On ESP32 Bluetooth Companions, both `on` and `max` request a 15-30 ms
-connection interval during app sync and 60-75 ms after two seconds of quiet.
-Three closely spaced incoming app frames return the link to fast timing.
-Mesh traffic sent to the phone does not count as app activity. With
-`set powersaving off`, the link stays on the fast profile. The phone chooses the
-actual connection interval.
-
 ESP32 Companions with hardware USB Serial/JTAG and a tickless power-management
 build can use automatic light sleep during short idle periods on battery. A USB
 host or its reconnect grace period holds the device awake.
 
-### 1-second Bluetooth interval
+<a id="1-second-bluetooth-interval"></a>
 
-The T1000-E, WisMesh Tag, MeshTracker X1, T-Echo Card, and eligible screenless
-Companions request a 1-second BLE interval after sync. On supported nRF52
-BLE Companions, adjust this with the following command.
+### Bluetooth connection interval
+
+All Bluetooth Companions request 15-30 ms by default and keep that range
+when idle, including with `powersaving on` or `max`. The phone chooses the
+live interval. This setting is independent of the CPU idle poll.
+
+Adjustable nRF52 builds preserve explicit settings across updates. To restore
+the default and check the negotiated interval, use these commands.
 
 ```text
-set bluetooth.interval 1000
+set bluetooth.interval auto
+get bluetooth.interval
 ```
 
-Power saving requests the slower interval after sync, pending transfers, and
-three quiet seconds. Active transfers request fast timing again. The phone
-chooses the actual interval shown by `get bluetooth.interval`. Use
-`set bluetooth.interval auto` for normal 15–30 ms timing.
+For longer idle intervals, `set bluetooth.interval 1000` requests one second
+after sync and three quiet seconds with power saving enabled. Transfers
+request 15-30 ms again. Test reconnection and responsiveness with your phone.
 [Supported builds and timing details](cli_commands.md#bluetooth-connection-interval-nrf52-companion)
 
 ### Button and rotary wake

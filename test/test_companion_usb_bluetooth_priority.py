@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_companion_bluetooth_control import HARNESS as BLUETOOTH_HARNESS
+from test_companion_bluetooth_control import HARNESS as BLUETOOTH_HARNESS, interval_methods
 from test_radio_receive_contract import method
 
 
@@ -287,7 +287,7 @@ int main(){
     def test_cli_saved_on_pauses_for_usb_and_saved_off_survives_unplug(self):
         main = (ROOT / "examples/companion_radio/main.cpp").read_text()
         prefix = BLUETOOTH_HARNESS.split("@METHODS@")[0]
-        methods = "\n".join(method(main, signature) for signature in (
+        methods = interval_methods() + "\n".join(method(main, signature) for signature in (
             "static bool hasCompanionNonBluetoothClient(",
             "static void disableCompanionBluetoothForCli(",
             "bool handleCompanionBluetoothCommand(",
@@ -300,6 +300,8 @@ int main(){
  char reply[192];
  assert(handleCompanionBluetoothCommand("get bluetooth",reply,sizeof(reply)));
  assert(strstr(reply,"off")&&strstr(reply,"USB"));
+ assert(handleCompanionBluetoothCommand("get bluetooth.interval",reply,sizeof(reply)));
+ assert(!strcmp(reply,"0") && interface_manager.isBluetoothInhibited());
  const unsigned previous_enables=bluetooth_interface.enables;
  assert(handleCompanionBluetoothCommand("set bluetooth on",reply,sizeof(reply)));
  assert(strstr(reply,"OK")&&strstr(reply,"USB"));

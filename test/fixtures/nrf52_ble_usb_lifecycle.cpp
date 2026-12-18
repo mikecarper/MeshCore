@@ -15,8 +15,7 @@
 #define BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE 2
 #define BLE_HEALTH_CHECK_INTERVAL 10000
 #define BLE_COMPANION_START_TIMEOUT_MS 15000
-#define BLE_MIN_CONN_INTERVAL 12
-#define BLE_MAX_CONN_INTERVAL 24
+#include <helpers/CompanionBleTiming.h>
 #define BLE_SLAVE_LATENCY 4
 #define BLE_CONN_SUP_TIMEOUT 200
 #define NRF_SUCCESS 0
@@ -110,8 +109,8 @@ static void normal_session() {
  SerialBLEInterface::onConnect(7);SerialBLEInterface::onSecured(7);
  assert(link.isConnected());
  assert(requested_connection_handle==7);
- assert(requested_connection_params.min_conn_interval==BLE_MIN_CONN_INTERVAL);
- assert(requested_connection_params.max_conn_interval==BLE_MAX_CONN_INTERVAL);
+ assert(requested_connection_params.min_conn_interval==12);
+ assert(requested_connection_params.max_conn_interval==24);
  assert(requested_connection_params.slave_latency==BLE_SLAVE_LATENCY);
  assert(requested_connection_params.conn_sup_timeout==BLE_CONN_SUP_TIMEOUT);
  clock_ms=15100;link.loop();
