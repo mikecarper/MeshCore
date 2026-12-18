@@ -1492,6 +1492,19 @@ def test_nrf52_hybrid_stage_plan_matches_frozen_geometry():
             ceiling - page, page, 16 * page)
 
 
+def test_nrf52_settings_estimate_only_beyond_normal_delta_budget():
+    def plan(total, estimate=20480, image=686136):
+        return ml.nrf52_hybrid_stage_plan(
+            total, 0x26000, 0x26000 + 686136, 0xED000,
+            image_size=image, settings_spill=estimate)
+    assert plan(180 * 1024) == (0xD0000, 116 * 1024, 65536)
+    assert plan(200 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480)
+    assert plan(200 * 1024 + 1) is None
+    assert plan(200 * 1024, image=0xAB000) is None
+    for invalid in (0, 1, 16384, 32769, 36864):
+        assert plan(200 * 1024, invalid) is None
+
+
 def _write_boot_continuity(image, offset, *, version=0x0117010D,
                            family=ml.BOOT_CONTINUITY_FAMILY_S140,
                            fwid=None, app_base=ml.NRF52_APP_BASE_S140_V7,

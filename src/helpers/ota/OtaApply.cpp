@@ -863,10 +863,12 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
              bl.apply_abi, bl.codec_mask, m.format_ver, m.codec_id);
     return false;
   }
-  if (store.is_hybrid() &&
-      !ota_bootloader_supports_hybrid(ota_bootloader_ram_caps())) {
-    strcpy(msg, "bootloader lacks hybrid RAM staging support");
-    return false;
+  if (store.is_hybrid()) {
+    const OtaRamCaps caps = ota_bootloader_ram_caps();
+    if (!ota_bootloader_supports_hybrid(caps) || (store.spill_bytes() && !caps.settings_spill)) {
+      strcpy(msg, "bootloader lacks hybrid RAM staging support");
+      return false;
+    }
   }
 
   // Verify through the logical OtaStore. A hybrid container is deliberately
@@ -930,7 +932,8 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
         !mota_nrf52_hybrid_stage_plan(
             total, app_base, app_base + fi.image_len,
             MOTA_NRF52_STAGE_CEILING_EXPANDED,
-            planned_start, planned_flash, planned_ram) ||
+            planned_start, planned_flash, planned_ram, m.image_size,
+            store.spill_bytes() ? MOTA_NRF52_MAX_SETTINGS_SPILL : 0u) ||
         planned_start != store.write_start() ||
         planned_flash != store.flash_len() ||
         planned_ram != store.ram_len()) {

@@ -42,7 +42,7 @@ class OtaStoreFlashNrf52 : public OtaStore {
   uint32_t _write_start = 0;        // flash address of container offset 0 (page-aligned)
   uint32_t _stage_ceiling = MOTA_NRF52_STAGE_CEILING_LEGACY;
   uint32_t _flash_len = 0;          // logical prefix backed by internal flash
-  uint32_t _ram_len = 0;            // logical suffix backed by the fixed SRAM arena
+  uint32_t _ram_len = 0;            // suffix length, including any overflow beyond SRAM
   uint32_t _total = 0;              // staged container size (0 = none)
   bool     _hybrid = false;          // flash prefix + reset-retained SRAM suffix
   bool     _preserve_payload_pages = false; // reopened pages can contain committed blocks around later holes
@@ -50,6 +50,13 @@ class OtaStoreFlashNrf52 : public OtaStore {
   bool     _io_ok = true;           // cleared on a failed/out-of-bounds flash write or readback mismatch
   bool     _planned_bootloader = false; // manifest-kind decision made before begin()/any erase
   bool     _planned_hybrid = false;
+#if MOTA_SETTINGS_ENABLED
+  uint8_t _spill_mask = 0;
+  uint32_t _planned_image = 0;
+#else
+  static constexpr uint8_t _spill_mask = 0;
+  static constexpr uint32_t _planned_image = 0;
+#endif
   uint32_t _planned_total = 0;
   uint32_t _planned_start = 0;
   uint32_t _planned_flash_len = 0;
@@ -66,6 +73,9 @@ class OtaStoreFlashNrf52 : public OtaStore {
   // opens/advances the sliding payload page and returns nullptr if `pos` is in an already-flushed page.
   const uint8_t* read_slot(uint32_t pos) const;
   uint8_t* write_slot(uint32_t pos);
+  bool fail_io();
+  uint32_t spill_address(uint32_t offset) const;
+  bool write_spill(uint32_t offset, const uint8_t* data, uint32_t len);
   bool flush_pay();                 // commit _pay_page to flash (erase + program, one page)
   bool flush_page(uint32_t page_idx, const uint8_t* buf);   // write + verify a full page
   void reset_session();             // RAM bookkeeping only; never touches staged flash
@@ -75,6 +85,9 @@ class OtaStoreFlashNrf52 : public OtaStore {
 
 public:
   OtaStoreFlashNrf52();
+#if MOTA_SETTINGS_ENABLED
+  ~OtaStoreFlashNrf52() override { reset_session(); }
+#endif
   bool plan_layout(bool is_full, uint32_t image_size, uint32_t payload_off,
                    uint32_t payload_size, bool is_bootloader) override;
   bool begin(uint32_t total_size) override;
@@ -119,6 +132,9 @@ public:
   uint32_t flash_len() const { return _flash_len; }
   uint32_t ram_len() const { return _ram_len; }
   bool is_hybrid() const { return _hybrid; }
+  uint32_t spill_bytes() const {
+    return MOTA_SETTINGS_ENABLED && _ram_len > MOTA_NRF52_HYBRID_RAM_SIZE ? _ram_len - MOTA_NRF52_HYBRID_RAM_SIZE : 0;
+  }
 
 private:
   uint8_t _hybrid_handoff[MOTA_HYBRID_AUTH_LEN] = {0};

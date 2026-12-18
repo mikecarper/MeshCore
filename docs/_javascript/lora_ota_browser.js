@@ -2126,6 +2126,7 @@
                     if(command==='ota bootloader status')diagnostics.ram={...diagnostics.ram,bootloaderStatus:reply};
                     return reply;
                   });
+                  deltaOptions.runtimeStageCeiling=LoraOtaChecks.internalStage(receiverStatus,self,destination,deltaOptions.runtimeHybridRam);
                   diagnostics.ram={...diagnostics.ram,confirmed:true,reason:'Confirmed by the live target RAM, bootloader version or pinned identity check'};
                 }catch(error){
                   // Keep the entirely-flash budget, but explain why the SRAM

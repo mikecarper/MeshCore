@@ -351,8 +351,9 @@ def nrf52_stage_ceiling_for_layout(linked_app_end: int, uses_internal_extrafs: b
 
 
 def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
-                            stage_ceiling: int) -> Optional[Tuple[int, int, int]]:
-    """Return the frozen (flash_start, flash_len, ram_len) split, or None.
+                            stage_ceiling: int, *, image_size: int = 0,
+                            settings_spill: int = 0) -> Optional[Tuple[int, int, int]]:
+    """Return (flash_start, flash_len, suffix_len), including any spill, or None.
 
     Keep this byte-for-byte equivalent to
     mota_nrf52_hybrid_stage_plan() in OtaFlashLayout_nrf52.h. Hybrid is an
@@ -369,10 +370,20 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                        max(0, total_size - NRF52_HYBRID_RAM_SIZE))
     flash_len = ((flash_needed + NRF52_FLASH_PAGE - 1) //
                  NRF52_FLASH_PAGE) * NRF52_FLASH_PAGE
+    if settings_spill:
+        page = NRF52_FLASH_PAGE
+        if (not 0 < settings_spill <= 8 * page or settings_spill % page or
+                not 0 < image_size <= stage_ceiling - app_base):
+            return None
+        floor = max(app_end + 2 * page, app_base + image_size)
+        floor = ((floor + page - 1) // page) * page
+        if floor >= stage_ceiling:
+            return None
+        flash_len = min(flash_len, stage_ceiling - floor)
     if flash_len >= total_size or flash_len > stage_ceiling - app_end:
         return None
     ram_len = total_size - flash_len
-    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE):
+    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE + settings_spill):
         return None
     return stage_ceiling - flash_len, flash_len, ram_len
 

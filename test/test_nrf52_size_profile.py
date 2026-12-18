@@ -78,6 +78,13 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
+    def test_settings_overflow_enabled_on_both_unified_rak_repeaters(self):
+        for board in ("3401", "4631"):
+            config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
+            config.read(ROOT / f"variants/rak{board}/platformio.ini")
+            target = f"env:RAK_{board}_repeater_unified_lora_ota"
+            self.assertIn("-D OTA_SETTINGS_SPILL=1", config[target]["build_flags"].splitlines())
+
     def test_only_full_sensor_profiles_with_tight_ram_limit_ota_flights(self):
         targets = {
             "Heltec_t114_repeater_lora_ota_no_external_sensors": 1,
@@ -176,7 +183,17 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertEqual(app_only["uf2_args"], "--portable")
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
-                self.assertEqual(recipe(target, sensor_profile="reduced")["uf2_args"], "")
+                ordinary = recipe(target, sensor_profile="reduced")
+                combined = recipe(target, embedded="2.4.18", sensor_profile="reduced")
+                self.assertEqual(ordinary["flags"], combined["flags"])
+                self.assertEqual(combined["uf2_args"], "")
+                if target == "RAK_4631_repeater_unified_lora_ota":
+                    self.assertEqual(ordinary["uf2_args"], "--portable")
+                    self.assertTrue(full_flags <= set(shlex.split(ordinary["flags"])))
+                    self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", ordinary["flags"])
+                    self.assertNotIn("-DOTA_FETCH_PIPELINE=1", ordinary["flags"])
+                else:
+                    self.assertEqual(ordinary["uf2_args"], "")
         other = recipe("RAK_3401_repeater_unified_lora_ota", embedded="2.4.12",
                        sensor_profile="full")
         self.assertFalse((full_flags | compact_flags) & set(shlex.split(other["flags"])))

@@ -126,6 +126,39 @@ def mini_compact_dispatch(source):
     return source
 
 
+# RAK4631 Unified Full reuses the existing packed reply dictionary in
+# additional modules. Pin the actual calls, including destinations, arguments
+# and capacities. Edits outside the selected calls need no manifest update.
+RAK4631_FULL_REPLIES = {
+    'src/helpers/ota/OtaApply.cpp': '12db7519b4bd7b281f5d6cfe2b4bc23ef926c657d5c27d4a236ed05f9767ad29',
+    'src/helpers/CommonCLI_Emergency.cpp': '88ecac1a4902cb9d0e6cde534e4fd07d23cb6d47e3cd1bad2e39e00fd49afcf5',
+    'src/helpers/BridgeIngressSettings.cpp': '83dda58c557230e12a99a6769d8db08515a0f1845ce288d3038e6a1f0c8dd174',
+    'src/helpers/bridges/RS232Bridge.cpp': '48f8ac19fec4051e9ecfc953bc629fa54bc4c088c6fec5daf36586e23b6c3554',
+    'src/helpers/BeaconManager.cpp': '07d0890a986ba0b9aebda44d0637dcd0fedd248e124aaad0677d4f897e18d64e',
+    'src/helpers/ManagementReporter.cpp': 'cb39f5cb2c019f35c4822e70aa2786b55707d98cc25d9aea1f045c928965b56a',
+    'src/helpers/FleetChannel.cpp': 'd3fe3ff3a9c6d46dadea7de3493bbcca3ad2e4c781bb16879ca3bcc9865e678b',
+    'src/helpers/SdCardCLI.cpp': '51c6400450ec286ed1ba1eefa032f18cd47a3d6976f47dd7e093c30732434ccf',
+    'src/helpers/CommonCLI_Management.cpp': '48cdb3c4cc2f1c1f3556120479fd7f28b4b6576ce63b244de5cf702eb73e5197',
+    'src/helpers/NRF52VoltagePolicy.cpp': 'ec9282c8061171e0883f84ecc614e5cbe0962075a07965e2526a8bcce2415ac3',
+    'src/helpers/RegulatorSettings.cpp': '24a06b6c350f9699ef030e588c6410017db8893d61f593031731d212b549a533',
+    'src/helpers/UsbLoggingWatchdog.cpp': 'e0aa16a74e286ade9a2002f9753adaff83a969333a4562e1ba018a9d903c95c9',
+    'src/helpers/ui/DisplayPowerSettings.cpp': '9cf7d020890cdce01f454625ad7673d288dec33c9e36381d21003dd7ef78558e',
+    'src/helpers/ui/OLEDControllerSettings.cpp': 'dac6476c50359f7510d02893e217dd44437b9cea5b2a094ccc640e4a007677d7',
+    'src/helpers/RadioPresetCLI.cpp': 'b80ae66db258b758bc005ee7a1cf5be79751af9b8822456fb773ea7e7af94f95',
+    'src/helpers/ota/OtaSpeedConfig.cpp': '36079031f602e06e0e1b43c54a9e130a697a99845c8929923597406dc69d2750',
+}
+
+
+def rak4631_full_replies(pack, relative, source):
+    # The firmware capability checker must find this marker in the image.
+    records = [r for r in pack.source_records(source, extra_replies=True)
+               if r['texts'][0] != 'invalid in-place patch geometry']
+    calls = [source[r['begin']:r['end']] for r in records]
+    if not calls or pack.digest('\0'.join(calls)) != RAK4631_FULL_REPLIES.get(relative):
+        raise ValueError('unreviewed RAK4631 Full CLI calls: ' + relative)
+    return pack._raw_patched_source(source, records), records
+
+
 def install(build_env):
     root = Path(build_env.subst('$PROJECT_DIR')).resolve()
     trim = root / 'scripts/nrf52_flash_trim.py'
@@ -174,8 +207,16 @@ def install(build_env):
             'mesh_prefix_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
         pack = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pack)
+    extra_sources = {}
+    extra_records = []
+    if pack_repeater_ota and env_name == 'RAK_4631_repeater_unified_lora_ota':
+        for relative in RAK4631_FULL_REPLIES:
+            source = (root / relative).read_text(encoding='utf-8')
+            extra_sources[relative], records = rak4631_full_replies(pack, relative, source)
+            extra_records.extend(records)
     if packed_repeater:
-        pack.generate_repeater_header(build_env, patched_source, mini=mini, rak_ota=pack_repeater_ota)
+        pack.generate_repeater_header(build_env, patched_source, mini=mini,
+                                      rak_ota=pack_repeater_ota, extra_records=extra_records)
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
@@ -183,7 +224,9 @@ def install(build_env):
             relative = original.relative_to(root).as_posix()
         except ValueError:
             return node
-        if packed_repeater and relative == pack.RADIO_PROFILE_SOURCE:
+        if relative in extra_sources:
+            content = extra_sources[relative]
+        elif packed_repeater and relative == pack.RADIO_PROFILE_SOURCE:
             content = pack.patched_source(relative, original.read_text(encoding='utf-8'))
         elif relative not in SOURCES:
             return node
@@ -212,6 +255,8 @@ def install(build_env):
         build_env.AddBuildMiddleware(replace, '*' + name)
     if packed_repeater:
         build_env.AddBuildMiddleware(replace, '*RadioProfileCLI.cpp')
+    for relative in extra_sources:
+        build_env.AddBuildMiddleware(replace, '*' + Path(relative).name)
     print('CLI prefix trim: byte-identical replies in private build sources')
 
 

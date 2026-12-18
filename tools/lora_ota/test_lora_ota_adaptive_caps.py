@@ -12,6 +12,22 @@ import lora_ota as ota
 class AdaptiveBootloaderCapsTests(unittest.TestCase):
     prefix = "self body=100 image=156 base_hash=0011223344556677 | maxblk:2048 | "
 
+    def test_only_rebuild_with_exact_live_settings_estimate_when_needed(self):
+        command = ["motatool", "build"]
+        error = ota.OtaError("in-place: container exceeds authenticated hybrid flash/RAM staging")
+        probe = mock.Mock(return_value="OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=28672")
+        with mock.patch.object(ota, "run_checked", side_effect=["fit", error, "rebuilt"]) as run:
+            self.assertEqual(ota.build_mota_checked(command, 60, probe), "fit")
+            probe.assert_not_called()
+            self.assertEqual(ota.build_mota_checked(command, 60, probe), "rebuilt")
+            self.assertEqual(run.call_args.args[0], command + ["--settings-spill", "28672"])
+            probe.assert_called_once()
+        with mock.patch.object(ota, "run_checked", side_effect=error) as run:
+            for suffix in ("", " spill=0", " spill=1", " spill=36864", " spill=4096 spill=4096"):
+                with self.assertRaises(ota.OtaError):
+                    ota.build_mota_checked(command, 60, lambda: "OTA RAM: hybrid=1 abi=1 record=72 arena=65536" + suffix)
+            self.assertEqual(run.call_count, 5)
+
     def fixture(self, hw="RAK_3401", storage="internal", auto=False, **overrides):
         if hw == "Heltec_tower_v2":
             board, name, caps = 0x239A0071, "TOWER_V2_OTA", 0x09

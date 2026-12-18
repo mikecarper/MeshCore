@@ -231,7 +231,7 @@ def parse_literal_expression(expression):
     return (''.join(output),) if output and index == len(expression) else None
 
 
-def source_records(source, eligible=None, *, ota=False):
+def source_records(source, eligible=None, *, ota=False, extra_replies=False):
     eligible = set(STM32_TEXTS) if eligible is None else set(eligible)
     masked = _mask(source)
     records = []
@@ -260,7 +260,13 @@ def source_records(source, eligible=None, *, ota=False):
             continue
         if texts and prefix is not None:
             texts = tuple(prefix + text for text in texts)
-        if not texts or texts[-1] not in eligible:
+        if extra_replies:
+            # Only ordinary, single-literal calls in the reviewed RAK sources.
+            # Keep the existing format buffer and leave short literals alone.
+            if (prefix or function not in ('strcpy', 'sprintf', 'snprintf') or not texts
+                    or len(texts) != 1 or not 12 <= len(texts[0]) < MANIFEST['format_capacity']):
+                continue
+        elif not texts or texts[-1] not in eligible:
             continue
         records.append({'function': function, 'expression': expression,
                         'texts': texts, 'args': args, 'begin': match.start(), 'end': end})
@@ -355,7 +361,7 @@ def generated_header(*, nrf52=False, rak4631_ota=False):
     return _render_header(arrays)
 
 
-def generate_repeater_header(build_env, preprocess, *, mini, rak_ota=False):
+def generate_repeater_header(build_env, preprocess, *, mini, rak_ota=False, extra_records=()):
     arrays = {}
     compact = set()
 
@@ -388,6 +394,7 @@ def generate_repeater_header(build_env, preprocess, *, mini, rak_ota=False):
         source = preprocess(RAK4631_OTA_SOURCE, (ROOT / RAK4631_OTA_SOURCE).read_text(encoding='utf-8'))
         _, records = rak4631_ota_patched_source(source, repeater=True)
         collect(records)
+        collect(extra_records)
         codec = CODEC_MODULE.train(sorted(compact))
     else:
         # Retain the existing Mini dictionary for other repeater profiles.

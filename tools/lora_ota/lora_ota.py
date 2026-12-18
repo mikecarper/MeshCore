@@ -164,7 +164,7 @@ MIN_MESHCLI_VERSION = (1, 6, 0)
 # Tested format-3 inspect/verify/serve support. Keep automatic repairs pinned;
 # neither a package nor a moving branch may choose code to install on the host.
 MOTATOOL_REPAIR_REPOSITORY = "https://github.com/mikecarper/motatool.git"
-MOTATOOL_REPAIR_REVISION = "79a3eb5e5af16cae6e792e2d32c24ce590adeb40"
+MOTATOOL_REPAIR_REVISION = "fd81c160a012fe7f91bbed2655f088ca8ed413eb"
 MOTATOOL_REPAIR_TIMEOUT_SECONDS = 60 * 60
 # The pinned lockfile, not motatool's older package-level rust-version: zeroize
 # needs edition 2024 (1.85), and idna_adapter/ICU 2.2 require Rust 1.86.
@@ -1493,10 +1493,33 @@ def verify_with_motatool(
     print(result.stdout.strip())
 
 
+def build_mota_checked(
+    command: list[str], timeout: float, read_ram: Callable[[], str] | None,
+) -> subprocess.CompletedProcess[str]:
+    """Ask for a live estimate only if the ordinary hybrid package cannot fit."""
+    try:
+        return run_checked(command, label="build mOTA", timeout=timeout)
+    except OtaError as exc:
+        if (read_ram is None or "--settings-spill" in command or
+                "exceeds authenticated hybrid flash/RAM staging" not in str(exc)):
+            raise
+        reply = read_ram().strip()
+        match = re.fullmatch(
+            r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
+            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})", reply, re.IGNORECASE,
+        )
+        if not match or int(match[1]) not in range(4096, 32769, 4096):
+            raise
+        print(f"[destination] estimated additional internal staging: {match[1]} bytes")
+        return run_checked(command + ["--settings-spill", match[1]],
+                           label="build mOTA with live settings estimate", timeout=timeout)
+
+
 def prepare_package(
     args: argparse.Namespace,
     target: TargetInfo,
     work_dir: Path,
+    read_ram: Callable[[], str] | None = None,
 ) -> tuple[Path, MotaInfo, bytes | None]:
     source = args.package.resolve()
     if not source.is_file():
@@ -1587,13 +1610,13 @@ def prepare_package(
             # without those records retain motatool's conservative fallback.
             if args.inplace_memory is not None:
                 command.extend(["--inplace-memory", args.inplace_memory])
+            if getattr(args, "settings_spill", 0):
+                if target.nrf_external:
+                    raise OtaError("settings spill applies only to internal staging")
+                command.extend(["--settings-spill", str(args.settings_spill)])
         if args.sign_key:
             command.extend(["--sign", str(args.sign_key.resolve())])
-        result = run_checked(
-            command,
-            label="build mOTA",
-            timeout=args.package_build_timeout,
-        )
+        result = build_mota_checked(command, args.package_build_timeout, read_ram)
         print(result.stdout.strip())
         selected = parse_mota(
             read_bounded_file(output, MAX_ARCHIVE_MEMBER_SIZE, "mOTA file"), output
@@ -8367,6 +8390,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sign-key", type=Path, help="Ed25519 private key for a newly built mOTA")
     parser.add_argument("--public-key", type=Path, help="require this signer when verifying")
     parser.add_argument(
+        "--settings-spill", type=int, choices=range(0, 32769, 4096), default=0,
+        help="free bytes reported as spill= by the target's live ota ram command",
+    )
+    parser.add_argument(
         "--inplace-memory",
         help=(
             "explicit nRF52 OTAFIX workspace override; default: motatool "
@@ -9571,9 +9598,14 @@ def main(
                 recovery_path, original_radio.meshcli_value() + "\n"
             )
             print(f"[controller] recovery settings: {recovery_path}")
-        package_path, package, expected_body_hash = prepare_package(
-            args, target, work_dir
-        )
+        if (controller is not None and target.platform == "nrf52" and
+                not target.nrf_external and args.base is not None):
+            package_path, package, expected_body_hash = prepare_package(
+                args, target, work_dir,
+                read_ram=lambda: controller.remote_command(args.target, "ota ram", retry=False),
+            )
+        else:
+            package_path, package, expected_body_hash = prepare_package(args, target, work_dir)
         if args.expected_installed_body_hash:
             asserted_body_hash = bytes.fromhex(args.expected_installed_body_hash)
             if (

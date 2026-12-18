@@ -441,10 +441,14 @@
     if (await isKnownEsp32(status, self, options)) return;
     confirmSequentialTarget(status, self, await getBootloader());
   }
-  function internalStage(status, self, dest) {
+  function internalStage(status, self, dest, hybridRamReply) {
     if (!dest.nrf || !(dest.codecs & 4) || dest.external || /\bbl:(?:QSPI|SD)\b|\b(?:QSPI|SD) store\b/i.test(status + ' ' + self) || !/\bbl:(?:internal|apply)\b|\binternal store:/i.test(status + ' ' + self))
       throw Error('nRF52 in-place generation requires confirmed internal storage and bootloader support');
     const match = /\bstage=([0-9a-f]{5,8})\b/i.exec(self);
+    // Adaptive receivers omit stage= in ota self. Only the expanded layout
+    // publishes a spill estimate (even zero). Never override an explicit limit.
+    if (!match && /\binternal store:\d+K \| bootloader: delta apply OK\b/i.test(self) &&
+        hybridRamReply && settingsEstimate(hybridRamReply) !== null) return 0xED000;
     const ceiling = match ? parseInt(match[1], 16) : 0xD4000;
     if (ceiling !== 0xD4000 && ceiling !== 0xED000) throw Error('Unsupported nRF52 staging ceiling');
     return ceiling;
@@ -463,7 +467,8 @@
     return !!plan && plan.storage !== 'qspi' && !!(plan.layoutFlags & 16) && info?.blob?.length > 4096;
   }
   function confirmHybridRam(reply) {
-    if (typeof reply !== 'string' || !/^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536$/i.test(reply.trim()))
+    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4}))?$/i.exec(reply.trim());
+    if (!match || (match[1] !== undefined && (+match[1] > 32768 || +match[1] % 4096)))
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
     return reply.trim();
   }
@@ -512,14 +517,26 @@
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
     });
   }
-  function stagedFlashBytes(size, flags, ceiling, hybridRamReply) {
+  function settingsEstimate(reply) {
+    const match = /\bspill=(\d+)$/i.exec(confirmHybridRam(reply));
+    return match ? Number(match[1]) : null;
+  }
+  function stagedFlashBytes(size, flags, ceiling, hybridRamReply, geometry) {
     if(!Number.isSafeInteger(size)||size<=0)throw Error('Invalid staged package size');
     if((flags&16)&&size>4096&&hybridRamReply!==undefined&&hybridRamReply!==null){
       confirmHybridRam(hybridRamReply);
       if(ceiling!==0xED000)throw Error('Hybrid staging requires the expanded nRF52 flash layout');
       // Match mota_nrf52_hybrid_stage_plan exactly: one flash page minimum,
       // page-rounded prefix, and at most 64 KiB in the retained SRAM arena.
-      return Math.max(4096,Math.ceil((size-65536)/4096)*4096);
+      const prefix = Math.max(4096,Math.ceil((size-65536)/4096)*4096);
+      // Only the minimum rewrite workspace can use the extra pages. The
+      // receiver derives the same split from the two images before writing.
+      if (geometry && geometry.workspace === geometry.minimum &&
+          Number.isSafeInteger(geometry.available) && geometry.available >= 4096 &&
+          geometry.available % 4096 === 0 && prefix > geometry.available &&
+          prefix - geometry.available <= (settingsEstimate(hybridRamReply) || 0))
+        return geometry.available;
+      return prefix;
     }
     return Math.ceil(size/4096)*4096;
   }
@@ -532,10 +549,15 @@
         throw Error('The current nRF52 QSPI storage or workspace no longer fits this differential');
       return;
     }
-    const ceiling = Math.min(internalStage(status, self, dest), plan.layoutCeiling);
+    const ceiling = Math.min(internalStage(status, self, dest, hybridRamReply), plan.layoutCeiling);
+    const base = /\bimage=([1-9]\d*)\b/i.exec(self);
+    const align = n => Math.ceil(n / 4096) * 4096;
+    const minimum = base && Number.isSafeInteger(info.imageSize) && info.imageSize > 0
+      ? Math.max(align(Number(base[1])) + 8192, align(info.imageSize)) : null;
+    const geometry = {minimum, workspace:plan.memorySize, available:ceiling-plan.app-plan.memorySize};
     if (needsHybridRam(plan, info)) confirmHybridRam(hybridRamReply);
     if (!Number.isInteger(plan.app) || !Number.isInteger(plan.memorySize) || !Number.isInteger(plan.layoutCeiling) ||
-        plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply) > ceiling - plan.app)
+        plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
   return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };

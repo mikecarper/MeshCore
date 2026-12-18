@@ -400,6 +400,42 @@ int main() {
             header = generated.read_text(encoding='ascii')
         self.check_ota_wrappers(original, records, header, 'MESH_REPEATER_CLI_PACKING')
 
+    def test_rak4631_unified_full_extra_replies(self):
+        trim = load_script('rak_full_prefix', 'nrf52_cli_prefix_trim.py')
+        target = 'RAK_4631_repeater_unified_lora_ota'
+        flags = ['-DRAK_4631=1', '-DENABLE_OTA=1', '-DMESH_CLI_SHARE_REPLY_COPIES=1',
+                 '-DMESH_CLI_SHARE_ERROR_PREFIXES=1', '-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1']
+        with tempfile.TemporaryDirectory(prefix='rak-unified-full-') as directory:
+            def install(name, options):
+                env = PackingEnvironment(test_build=directory, PIOENV=name, test_mcu='nrf52840',
+                    SRC_FILTER=['+<../examples/simple_repeater>'], BUILD_FLAGS=options, CPPDEFINES=[])
+                trim.install(env)
+                return env, {pattern: hook for hook, pattern in env['hooks']}
+
+            # Reduced and the older storage-specific profile keep their own dictionaries.
+            for name, options in ((target, flags[:-1]),
+                                  ('RAK_4631_repeater_lora_ota_no_external_sensors', flags)):
+                _, hooks = install(name, options)
+                self.assertNotIn('*OtaApply.cpp', hooks)
+
+            env, hooks = install(target, flags)
+            records = []
+            for relative in trim.RAK4631_FULL_REPLIES:
+                path = ROOT / relative
+                source = path.read_text(encoding='utf-8')
+                expected, calls = trim.rak4631_full_replies(self.pack, relative, source)
+                hooks['*' + path.name](env, PackingNode(path))
+                copy = Path(directory) / 'nrf52-cli-prefix' / relative
+                self.assertEqual(copy.read_text(encoding='utf-8'), expected)
+                self.assertEqual(source, path.read_text(encoding='utf-8'))
+                with self.assertRaisesRegex(ValueError, 'unreviewed'):
+                    trim.rak4631_full_replies(self.pack, relative,
+                                            source + '\nsnprintf(reply, 64, "new unreviewed message");')
+                records.extend(calls)
+            self.assertEqual(len(records), 312)
+            header = (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_text(encoding='ascii')
+        self.check_ota_wrappers('', records, header, 'MESH_REPEATER_CLI_PACKING')
+
     def check_ota_wrappers(self, original, records, header, flag):
         program = r"""
 #include <assert.h>
@@ -435,7 +471,7 @@ static void checkFormat(const uint8_t* input, const char* format, Args... args) 
 }
 int main() {
 """
-        format_token = re.compile(r'%%|%[-+#0 ]*\d*(?:\.\d+)?(ll|l|z)?([sciudoxX])')
+        format_token = re.compile(r'%%|%[-+#0 ]*\d*(?:\.\d+)?(ll|l|z)?([sciudoxXfg])')
         signed = {None: '-31', 'l': '-31L', 'll': '-31LL'}
         unsigned = {None: '123u', 'l': '123UL', 'll': '123ULL', 'z': 'size_t(123)'}
         modes = [[], []]
@@ -462,6 +498,8 @@ int main() {
                         arguments.append('"example"')
                     elif conversion == 'c':
                         arguments.append("int('A')")
+                    elif conversion in 'fg':
+                        arguments.append('12.375')
                     elif conversion in 'di':
                         arguments.append(signed[length])
                     else:

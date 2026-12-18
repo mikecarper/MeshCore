@@ -4477,8 +4477,20 @@ use_rak_raw_bme680() {
 }
 
 apply_rak_full_size_profile() {
-  [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
+  if [[ "${1,,}" == rak_4631_repeater_unified_lora_ota && "${NRF52_OTA_SENSOR_PROFILE:-}" == reduced ]] \
+      && uses_nrf52_installer_format; then
+    # Keep the ordinary Reduced image portable with the OTA spill code.
+    # The matching installer must use the same application flags. Keep
+    # the longer replies and the Reduced sensor and radio settings.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
+    apply_nrf52_slot_size_flags
+    if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
+      NRF52_UF2_CHECK_ARGS=(--portable)
+    fi
+    return 0
+  fi
+  [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
   case "${1,,}" in
     rak_3401_repeater_rak13302_w25q16_lora_ota|rak_4631_repeater_w25q16_lora_ota|\
     rak_4631_repeater_rak15001_slot_c_lora_ota)
