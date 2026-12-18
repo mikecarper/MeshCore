@@ -30,41 +30,69 @@ bool FleetChannel::load() {
   if (!filePresence(fs_, Path, present)) return false;
   if (!present) return true;
   auto file = openFileRead(fs_, Path);
-  uint8_t image[ImageSize];
-  const bool read = file && file.size() == ImageSize
-      && file.read(image, ImageSize) == (int)ImageSize;
+  const bool legacy = file && file.size() == ImageSize;
+  const uint8_t count = legacy ? 1 : SlotCount;
+  if (!file || file.size() != count * ImageSize) { file.close(); return false; }
+  for (uint8_t i = 0; i < count; ++i) {
+    uint8_t image[ImageSize];
+    if (file.read(image, ImageSize) != ImageSize
+        || memcmp(image, legacy ? "FCS1" : "FCS2", 4) || image[4] > 1
+        || image[6] != i || image[7] || (legacy ? image[5] != 0 : image[5] >= uint8_t(Mode::Count))
+        || storage::readLE32(image + 60) != storage::updateCRC32(0xffffffff, image, 60)
+        || (image[4] ? !FleetCommand::privateKeyAllowed(image + 8) : !zero(image + 8, 16))) {
+      file.close(); return false;
+    }
+    Slot& slot = slots_[i];
+    slot.mode = legacy ? Mode::Full : Mode(image[5]);
+    slot.configured = image[4];
+    memcpy(slot.channel.secret, image + 8, 16);
+    for (uint8_t j = 0; j < i; ++j) {
+      if (slot.configured && !memcmp(slots_[j].channel.secret, slot.channel.secret, 16)) {
+        file.close(); return false;
+      }
+    }
+    Utils::sha256(slot.channel.hash, sizeof(slot.channel.hash), slot.channel.secret, 16);
+    memcpy(slot.controller.pub_key, image + 24, 32);
+    slot.controller_set = !zero(slot.controller.pub_key, 32);
+    slot.last = storage::readLE32(image + 56);
+  }
   file.close();
-  if (!read || memcmp(image, "FCS1", 4) != 0 || image[4] > 1
-      || !zero(image + 5, 3)
-      || storage::readLE32(image + 60) != storage::updateCRC32(0xffffffff, image, 60)) return false;
-  if (!zero(image + 8, 16) && !FleetCommand::privateKeyAllowed(image + 8)) return false;
-  configured_ = image[4] != 0;
-  if (configured_ && zero(image + 8, 16)) return false;
-  memcpy(channel_.secret, image + 8, 16);
-  Utils::sha256(channel_.hash, sizeof(channel_.hash), channel_.secret, 16);
-  memcpy(controller_.pub_key, image + 24, 32);
-  controller_set_ = !zero(controller_.pub_key, 32);
-  last_sequence_ = storage::readLE32(image + 56);
   return true;
 }
 
-bool FleetChannel::save(bool enabled, const uint8_t* key, const uint8_t* controller,
-                        uint32_t sequence) {
+bool FleetChannel::save(uint8_t index, const Slot& candidate) {
   if (!healthy_ || !fs_) return false;
-  uint8_t image[ImageSize] = {'F', 'C', 'S', '1', uint8_t(enabled)};
-  memcpy(image + 8, key, 16);
-  memcpy(image + 24, controller, 32);
-  storage::writeLE32(image + 56, sequence);
-  storage::writeLE32(image + 60, storage::updateCRC32(0xffffffff, image, 60));
+  // Keep the legacy byte layout until a second subscription or a narrower
+  // mode is requested. Commit the complete set in one filesystem transaction.
+  bool legacy = index == 0 && candidate.mode == Mode::Full;
+  for (uint8_t i = 1; legacy && i < SlotCount; ++i) {
+    const Slot& s = slots_[i];
+    legacy = !s.configured && !s.controller_set && !s.last && s.mode == Mode::Off;
+  }
+  const uint8_t count = legacy ? 1 : SlotCount;
+  uint8_t bytes[SlotCount * ImageSize] = {};
+  const size_t length = count * ImageSize;
+  for (uint8_t i = 0; i < count; ++i) {
+    const Slot& s = index == i ? candidate : slots_[i];
+    uint8_t* image = bytes + ImageSize * i;
+    memcpy(image, legacy ? "FCS1" : "FCS2", 4);
+    image[4] = s.configured;
+    image[5] = legacy ? 0 : uint8_t(s.mode);
+    image[6] = i;
+    memcpy(image + 8, s.channel.secret, 16);
+    memcpy(image + 24, s.controller.pub_key, 32);
+    storage::writeLE32(image + 56, s.last);
+    storage::writeLE32(image + 60, storage::updateCRC32(0xffffffff, image, 60));
+  }
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   AtomicFileWriter writer(fs_, Path);
-  const bool wrote = writer && writer.write(image, sizeof(image)) == sizeof(image);
+  const bool wrote = writer && writer.write(bytes, length) == length;
   const bool saved = writer.commit(wrote);
   if (writer.outcome() == AtomicFileWriter::Outcome::Indeterminate) healthy_ = false;
   return saved;
 #else
   ContactFileTransaction writer(fs_, Path, filePresence<FILESYSTEM>);
-  if (!writer || writer.write(image, sizeof(image)) != sizeof(image)) {
+  if (!writer || writer.write(bytes, length) != length) {
     if (writer.outcome() == ContactFileTransaction::Outcome::Indeterminate)
       healthy_ = false;
     return false;
@@ -76,81 +104,115 @@ bool FleetChannel::save(bool enabled, const uint8_t* key, const uint8_t* control
   // Confirm exact public bytes before accepting new authority or using old RAM.
   auto file = openFileRead(fs_, Path);
   uint8_t verified[ImageSize];
-  healthy_ = file && !file.isDirectory() && file.size() == sizeof(verified)
-      && file.read(verified, sizeof(verified)) == (int)sizeof(verified)
-      && memcmp(image, verified, sizeof(image)) == 0;
+  healthy_ = file && !file.isDirectory() && file.size() == length;
+  for (size_t offset = 0; healthy_ && offset < length; offset += ImageSize)
+    healthy_ = file.read(verified, ImageSize) == ImageSize && !memcmp(bytes + offset, verified, ImageSize);
   file.close();
   return healthy_;
 #endif
 }
 
 bool FleetChannel::handleConfig(const char* command, char* reply, size_t capacity) {
-  if (!strcmp(command, "get fleet.channel")) {
-    char fingerprint[3];
-    Utils::toHex(fingerprint, channel_.hash, 1);
-    snprintf(reply, capacity, "> %s,controller=%s,store=%s,hash=%s,last=%lu",
-             configured_ ? "on" : "off", controller_set_ ? "set" : "unset",
-             healthy_ ? "ok" : "error", fingerprint, (unsigned long)last_sequence_);
-  } else if (!strcmp(command, "get fleet.controller")) {
-    if (controller_set_) {
+  const bool set = !strncmp(command, "set fleet.", 10);
+  if (!set && strncmp(command, "get fleet.", 10)) return false;
+  const char* field = command + 10;
+  const char* cursor = field + strcspn(field, ". ");
+  const size_t n = cursor - field;
+  uint8_t index = 0;
+  if (*cursor == '.') {
+    ++cursor;
+    if (*cursor < '1' || *cursor > '0' + SlotCount) return false;
+    index = *cursor++ - '1';
+  }
+  if (set ? (*cursor != ' ' || !cursor[1]) : *cursor != 0) return false;
+  Slot& s = slots_[index];
+  const bool channel = n == 7 && !memcmp(field, "channel", 7);
+  const bool controller = n == 10 && !memcmp(field, "controller", 10);
+  const bool mode = n == 4 && !memcmp(field, "mode", 4);
+  if (!set) {
+    if (channel) {
+      char fingerprint[3];
+      Utils::toHex(fingerprint, s.channel.hash, 1);
+      snprintf(reply, capacity, "> %s,controller=%s,store=%s,hash=%s,last=%lu,mode=%s",
+               s.configured ? "on" : "off", s.controller_set ? "set" : "unset",
+               healthy_ ? "ok" : "error", fingerprint, (unsigned long)s.last, FleetCommand::modeName(s.mode));
+    } else if (controller) {
       char key[65];
-      Utils::toHex(key, controller_.pub_key, 32);
-      snprintf(reply, capacity, "> %s", key);
-    } else snprintf(reply, capacity, "> unset");
-  } else if (!strcmp(command, "get fleet.stats")) {
-    snprintf(reply, capacity, "> accepted=%lu rejected=%lu busy=%lu pending=%u ack=%u parts=%u",
-             (unsigned long)accepted_, (unsigned long)rejected_, (unsigned long)busy_,
-             unsigned(pending_), unsigned(barrier_.waiting()),
-             assemblyPartCount());
-  } else if (!strncmp(command, "set fleet.channel ", 18)) {
-    if (pending_ || barrier_.waiting()) {
-      snprintf(reply, capacity, "Err - fleet command pending; retry later"); return true;
+      if (s.controller_set) Utils::toHex(key, s.controller.pub_key, 32);
+      snprintf(reply, capacity, "> %s", s.controller_set ? key : "unset");
+    } else if (mode) {
+      snprintf(reply, capacity, "> %s", FleetCommand::modeName(s.mode));
+    } else if (n == 5 && !memcmp(field, "stats", 5)) {
+      snprintf(reply, capacity, "> accepted=%lu rejected=%lu busy=%lu pending=%u ack=%u parts=%u",
+               (unsigned long)s.accepted, (unsigned long)s.rejected, (unsigned long)s.busy,
+               unsigned(pending_ && matches(index, incoming_[0])),
+               unsigned(barrier_.waiting() && selected_ == index), assemblyPartCount(index));
+    } else return false;
+    return true;
+  }
+  if (!channel && !controller && !mode) return false;
+  if (pending_ || barrier_.waiting()) {
+    snprintf(reply, capacity, "Err - fleet command pending; retry later"); return true;
+  }
+  const char* value = cursor + 1;
+  Slot candidate = s;
+  if (mode) {
+    uint8_t m = 0;
+    while (m < uint8_t(Mode::Count) && strcmp(value, FleetCommand::modeName(Mode(m)))) ++m;
+    if (m == uint8_t(Mode::Count)) {
+      snprintf(reply, capacity, "Err - use off|full|filters|tempradio|ota|status|clock"); return true;
     }
-    const char* value = command + 18;
-    uint8_t key[16] = {};
-    const bool enabled = strcmp(value, "off") != 0;
-    if (enabled && (strlen(value) != 32 || !Utils::fromHex(key, 16, value)
-                    || !FleetCommand::privateKeyAllowed(key))) {
+    candidate.mode = Mode(m);
+  } else if (channel) {
+    candidate.configured = strcmp(value, "off") != 0;
+    uint8_t* key = candidate.channel.secret;
+    memset(key, 0, sizeof(candidate.channel.secret));
+    if (candidate.configured && (strlen(value) != 32 || !Utils::fromHex(key, 16, value)
+                                || !FleetCommand::privateKeyAllowed(key))) {
       snprintf(reply, capacity, "Err - use a private random 128-bit key or off"); return true;
     }
-    if (!save(enabled, key, controller_.pub_key, last_sequence_)) {
-      snprintf(reply, capacity, "Err - fleet settings %s", healthy_
-          ? "not saved; retry later" : "unconfirmed; restart required"); return true;
+    for (uint8_t i = 0; candidate.configured && i < SlotCount; ++i) {
+      if (i != index && !memcmp(key, slots_[i].channel.secret, 16)) {
+        snprintf(reply, capacity, "Err - fleet channel already enrolled"); return true;
+      }
     }
-    configured_ = enabled;
-    clearAssembly();
-    memset(channel_.secret, 0, sizeof(channel_.secret));
-    memcpy(channel_.secret, key, sizeof(key));
-    Utils::sha256(channel_.hash, sizeof(channel_.hash), key, sizeof(key));
-    snprintf(reply, capacity, "OK - fleet channel %s; publisher signature required",
-             enabled ? "on" : "off");
-  } else if (!strncmp(command, "set fleet.controller ", 21)) {
-    if (pending_ || barrier_.waiting()) {
-      snprintf(reply, capacity, "Err - fleet command pending; retry later"); return true;
-    }
-    const char* value = command + 21;
-    uint8_t key[32] = {};
-    if (strcmp(value, "off") && (strlen(value) != 64 || !Utils::fromHex(key, 32, value) || zero(key, 32))) {
+    Utils::sha256(candidate.channel.hash, sizeof(candidate.channel.hash), key, 16);
+  } else {
+    candidate.controller_set = strcmp(value, "off") != 0;
+    uint8_t* key = candidate.controller.pub_key;
+    memset(key, 0, 32);
+    if (candidate.controller_set && (strlen(value) != 64 || !Utils::fromHex(key, 32, value) || zero(key, 32))) {
       snprintf(reply, capacity, "Err - use publisher public key (64 hex) or off"); return true;
     }
-    if (!save(configured_, channel_.secret, key, last_sequence_)) {
-      snprintf(reply, capacity, "Err - fleet settings %s", healthy_
-          ? "not saved; retry later" : "unconfirmed; restart required"); return true;
-    }
-    memcpy(controller_.pub_key, key, 32);
-    controller_set_ = !zero(key, 32);
-    clearAssembly();
-    snprintf(reply, capacity, "OK - fleet publisher %s", controller_set_ ? "set" : "off");
-  } else return false;
+  }
+  if (!save(index, candidate)) {
+    snprintf(reply, capacity, "Err - fleet settings %s", healthy_
+        ? "not saved; retry later" : "unconfirmed; restart required"); return true;
+  }
+  s = candidate;
+  clearAssembly(index);
+  if (channel) snprintf(reply, capacity, "OK - fleet channel %s; publisher signature required",
+                        s.configured ? "on" : "off");
+  else if (controller) snprintf(reply, capacity, "OK - fleet publisher %s", s.controller_set ? "set" : "off");
+  else snprintf(reply, capacity, "OK - fleet mode %s", value);
   return true;
 }
 
+bool FleetChannel::matches(uint8_t index, uint8_t hash) const {
+  const Slot& s = slots_[index];
+  return s.configured && s.controller_set && s.mode != Mode::Off && hash == s.channel.hash[0];
+}
+
 void FleetChannel::receive(Packet* packet, Mesh& mesh, const TransportKey* scope) {
-  if (!healthy_ || !configured_ || !controller_set_ || !packet
+  if (!healthy_ || !packet
       || packet->getPayloadType() != PAYLOAD_TYPE_GRP_DATA
       || packet->payload_len < 1 + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE
-      || packet->payload_len > sizeof(incoming_) || packet->payload[0] != channel_.hash[0]) return;
-  if (pending_ || barrier_.waiting()) { ++busy_; return; }
+      || packet->payload_len > sizeof(incoming_)) return;
+  uint8_t index = 0;
+  while (index < SlotCount && !matches(index, packet->payload[0])) ++index;
+  if (index == SlotCount) return;
+  if (pending_ || barrier_.waiting()) { ++slots_[index].busy; return; }
+  selected_ = index;
   // Do no decryption, signature verification, or writes on the receive stack.
   memcpy(incoming_, packet->payload, packet->payload_len);
   incoming_len_ = packet->payload_len;
@@ -171,13 +233,13 @@ void FleetChannel::clearAssembly(Assembly& assembly) {
   assembly.parts = 0;
 }
 
-void FleetChannel::clearAssembly() {
-  for (auto& assembly : assemblies_) clearAssembly(assembly);
+void FleetChannel::clearAssembly(uint8_t owner) {
+  for (auto& assembly : assemblies_) if (assembly.owner == owner) clearAssembly(assembly);
 }
 
-unsigned FleetChannel::assemblyPartCount() const {
+unsigned FleetChannel::assemblyPartCount(uint8_t owner) const {
   unsigned count = 0;
-  for (const auto& assembly : assemblies_)
+  for (const auto& assembly : assemblies_) if (assembly.owner == owner)
     count += unsigned(bool(assembly.parts & 1)) + unsigned(bool(assembly.parts & 2));
   return count;
 }
@@ -195,7 +257,13 @@ FleetChannel::DecodeResult FleetChannel::decode(Mesh& mesh, FleetCommand::Decode
     verify_window_ = now_ms; verify_attempts_ = 0;
   }
   uint8_t data[MAX_PACKET_PAYLOAD];
-  const int length = Utils::MACThenDecrypt(channel_.secret, data, incoming_ + 1, incoming_len_ - 1);
+  int length = 0;
+  for (uint8_t i = selected_; i < SlotCount; ++i) {
+    if (!matches(i, incoming_[0])) continue;
+    length = Utils::MACThenDecrypt(slots_[i].channel.secret, data, incoming_ + 1, incoming_len_ - 1);
+    if (length > 0) { selected_ = i; break; }
+  }
+  const Slot& subscription = slots_[selected_];
   if (length < 3 || data[0] != uint8_t(FleetCommand::DataType)
       || data[1] != uint8_t(FleetCommand::DataType >> 8)) return DecodeResult::Rejected;
   const size_t payload_length = data[2];
@@ -209,7 +277,7 @@ FleetChannel::DecodeResult FleetChannel::decode(Mesh& mesh, FleetCommand::Decode
   if (payload_length >= 4 && !memcmp(envelope, "FMP1", 4)) {
     FleetCommand::Fragment fragment;
     if (!FleetCommand::parseFragment(envelope, payload_length, fragment)
-        || fragment.sequence <= last_sequence_) return DecodeResult::Rejected;
+        || fragment.sequence <= subscription.last) return DecodeResult::Rejected;
     const uint32_t now = mesh.getRTCClock()->getCurrentTime();
     if (fragment.sequence < FleetCommand::MinEpoch
         || (fragment.sequence > now && fragment.sequence - now > FleetCommand::MaxClockLead)
@@ -217,7 +285,7 @@ FleetChannel::DecodeResult FleetChannel::decode(Mesh& mesh, FleetCommand::Decode
       return DecodeResult::Rejected;
     Assembly* slot = nullptr;
     for (auto& candidate : assemblies_) {
-      if (candidate.parts && candidate.sequence == fragment.sequence) {
+      if (candidate.parts && candidate.owner == selected_ && candidate.sequence == fragment.sequence) {
         // Conflicting metadata cannot replace a live transfer with this
         // sequence. Its identity remains untrusted until the full signature.
         if (candidate.length != fragment.total_length) return DecodeResult::Rejected;
@@ -239,6 +307,7 @@ FleetChannel::DecodeResult FleetChannel::decode(Mesh& mesh, FleetCommand::Decode
         }
         clearAssembly(*slot);
       }
+      slot->owner = selected_;
       slot->sequence = fragment.sequence;
       slot->length = fragment.total_length;
       // Fixed five-minute lifetime: duplicates never extend ownership.
@@ -262,9 +331,9 @@ FleetChannel::DecodeResult FleetChannel::decode(Mesh& mesh, FleetCommand::Decode
   // framing, replay, target, time and command checks. Keyless junk, recorded
   // old requests and incomplete transfers cannot consume those slots.
   const bool valid = envelope_length >= FleetCommand::MinHeaderSize + FleetCommand::SignatureSize
-      && storage::readLE32(envelope + 4) > last_sequence_
+      && storage::readLE32(envelope + 4) > subscription.last
       && (!assembled || storage::readLE32(envelope + 4) == assembled->sequence)
-      && FleetCommand::decode(controller_, channel_.secret, envelope, envelope_length,
+      && FleetCommand::decode(subscription.controller, subscription.channel.secret, envelope, envelope_length,
                              mesh.getRTCClock()->getCurrentTime(), mesh.self_id.pub_key, command,
                              matchesFleetRegion, regions_, matchesFleetLocation, hooks_,
                              [](void* context) {
@@ -273,7 +342,7 @@ FleetChannel::DecodeResult FleetChannel::decode(Mesh& mesh, FleetCommand::Decode
                                ++receiver->verify_attempts_;
                                return true;
                              }, this);
-  if (valid) clearAssembly();
+  if (valid) clearAssembly(selected_);
   else if (assembled) clearAssembly(*assembled);
   if (!valid) return DecodeResult::Rejected;
   broadcast_ = command.broadcast;
@@ -299,7 +368,7 @@ bool FleetChannel::acknowledge(Mesh& mesh, const char* name, uint32_t sequence,
                             (unsigned long)sequence, identity, reply);
   if (count < 0) return false;
   const size_t length = count >= int(sizeof(data) - 5) ? sizeof(data) - 6 : size_t(count);
-  Packet* packet = mesh.createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, channel_, data, 5 + length);
+  Packet* packet = mesh.createGroupDatagram(PAYLOAD_TYPE_GRP_TXT, slots_[selected_].channel, data, 5 + length);
   if (!packet) return false;
   packet->flood_retry_policy = FLOOD_RETRY_POLICY_DENY;
   // Acknowledgements have one tracked physical attempt per profile. A later

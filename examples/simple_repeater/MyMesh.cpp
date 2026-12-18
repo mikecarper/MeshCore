@@ -9613,6 +9613,9 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
   candidate.retry_on_match = retry_on_match;
   candidate.transport_modes = transport_modes;
   candidate.extra = extra;
+#if MESH_ENABLE_FLEET_CONTROL
+  candidate.extra.fleet_owner = fleet_filter_owner_;
+#endif
   if (!FloodRuleExtensions::validRuleFields(candidate)) {
     strcpy(reply, MESH_CLI_REPLY_TEXT("Err - content needs a keyed group-text channel; scope/retry needs flood route", "Err - content needs keyed group-text channel; flood scope/retry only"));
     return;

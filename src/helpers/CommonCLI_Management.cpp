@@ -319,7 +319,7 @@ bool CommonCLI::handleFleetCommand(const char* command, char* reply) {
     strcpy(reply, "Err - fleet control memory unavailable"); return true;
   }
   if (!_fleet_channel->handleConfig(command, reply, 160)) {
-    strcpy(reply, "Err - use fleet.channel, fleet.controller, or fleet.stats");
+    strcpy(reply, "Err - use fleet.channel, fleet.controller, fleet.mode or fleet.stats [.1-.4]");
   }
   return true;
 }

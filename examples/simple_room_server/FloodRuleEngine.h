@@ -43,6 +43,12 @@ public:
   bool hasRetryRules() const;
   bool allowsRetry(uint32_t match_mask, uint32_t* actions) const;
 
+  bool prepareFleetFilter(uint8_t row, uint8_t owner) {
+    if (!FloodRuleExtensions::allowFleetRow(_entries, RULE_SLOTS, row, owner)) return false;
+    _fleet_owner = owner;
+    return true;
+  }
+  void endFleetCommand() { _fleet_owner = 0; }
   void recordActivity(uint32_t utc, uint32_t actions) { _activity.record(utc, actions); }
   bool handleCommand(const char* command, char* reply, uint32_t utc);
   bool exportConfigRules(mesh::config::Page& page) const;
@@ -92,6 +98,7 @@ private:
   FILESYSTEM* _fs;
   RegionMap* _regions;
   Entry* _entries;
+  uint8_t _fleet_owner = 0;
   uint32_t _probability_seed;
   mesh::flood_activity::Week<RULE_SLOTS, uint32_t> _activity;
 

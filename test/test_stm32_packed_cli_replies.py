@@ -383,6 +383,24 @@ int main() {
         self.assertGreater(len(records), 0)
         with self.assertRaises(ValueError):
             self.pack.rak4631_ota_patched_source(original + '\n')
+        self.check_ota_wrappers(original, records, header, self.pack.NRF52_FLAG)
+
+    def test_rak_repeater_ota_formats_retain_bytes_and_browser_markers(self):
+        trim = load_script('rak_repeater_prefix', 'nrf52_cli_prefix_trim.py')
+        relative = self.pack.RAK4631_OTA_SOURCE
+        original = trim.patched_source(relative, (ROOT / relative).read_text(encoding='utf-8'))
+        patched, records = self.pack.rak4631_ota_patched_source(original, repeater=True)
+        self.assertEqual(len(records), 100)
+        for marker in ('OTA: status', 'get <id> flash | install', 'ota installhash <64-hex-container-sha256>'):
+            self.assertIn(marker, patched)
+        with tempfile.TemporaryDirectory(prefix='rak-repeater-packed-') as directory:
+            env = PackingEnvironment(test_build=directory, CPPDEFINES=[], CPPPATH=[])
+            self.pack.generate_repeater_header(env, trim.patched_source, mini=False, rak_ota=True)
+            generated = Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h'
+            header = generated.read_text(encoding='ascii')
+        self.check_ota_wrappers(original, records, header, 'MESH_REPEATER_CLI_PACKING')
+
+    def check_ota_wrappers(self, original, records, header, flag):
         program = r"""
 #include <assert.h>
 #include <stdio.h>
@@ -456,7 +474,7 @@ int main() {
             for compact, calls in enumerate(modes):
                 with self.subTest(compact=compact):
                     binary = compile_native(program + '\n'.join(calls) + '\n}\n', folder,
-                        ['-DNRF52_PLATFORM=1', '-D' + self.pack.NRF52_FLAG + '=1',
+                        ['-DNRF52_PLATFORM=1', '-D' + flag + '=1',
                          '-DMESH_CLI_COMPACT_REPLIES=' + str(compact),
                          '-I', str(ROOT / 'src'), '-I', str(folder), str(IMPLEMENTATION)])
                     subprocess.run([str(binary)], check=True, timeout=30)

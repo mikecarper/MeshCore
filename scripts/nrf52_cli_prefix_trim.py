@@ -13,8 +13,8 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        '044280ad4a3066e4ef9bec71852a348bafa8110e01af1b463010bfe59fd80129',
-        '98ff36388bcbe5515acb01673a23cadedcdfa1f9a58ffe92d77d0bd24cf7dd92'),
+        '758e837010bfbf6453d7276123d922ed3ed5603a1ba7a62a4a7b00bf702d77ab',
+        'c4d2a681e48a83aa994f80a2e29186ad00b3e6daf483473097b1c62281ee4c2b'),
     'src/helpers/CommonCLI.cpp': (
         '737d9c5c89db62e1f2b7483b18a2c0326da91a86c225f99aa516d7b40058bf31',
         'af90a34bd477e298e53ad681080a79babd7cb81d49c02c5d469ff61bb37e8f7d'),
@@ -167,13 +167,15 @@ def install(build_env):
 
     pack_rak_ota = (companion and rak4631_full
                     and module._enabled(flags.get('MESH_NRF52_COMPANION_CLI_PACKING')))
+    pack_repeater_ota = (rak and packed_repeater
+                         and module._enabled(flags.get('MESH_RAK_REPEATER_OTA_CLI_PACKING')))
     if packed_repeater or pack_rak_ota:
         spec = importlib.util.spec_from_file_location(
             'mesh_prefix_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
         pack = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pack)
     if packed_repeater:
-        pack.generate_repeater_header(build_env, patched_source, mini=mini)
+        pack.generate_repeater_header(build_env, patched_source, mini=mini, rak_ota=pack_repeater_ota)
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()
@@ -189,8 +191,8 @@ def install(build_env):
             content = patched_source(relative, original.read_text(encoding='utf-8'))
         if packed_repeater and relative in pack.MINI_PROFILE['sources']:
             content, _ = pack.mini_patched_source(relative, content)
-        if pack_rak_ota and relative == pack.RAK4631_OTA_SOURCE:
-            content, _ = pack.rak4631_ota_patched_source(content)
+        if (pack_rak_ota or pack_repeater_ota) and relative == pack.RAK4631_OTA_SOURCE:
+            content, _ = pack.rak4631_ota_patched_source(content, repeater=pack_repeater_ota)
         if mini and relative == 'src/helpers/CommonCLI.cpp':
             content = mini_compact_dispatch(content)
         destination = Path(env.subst('$BUILD_DIR')) / 'nrf52-cli-prefix' / relative

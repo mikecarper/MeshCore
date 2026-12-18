@@ -148,6 +148,21 @@ uint32_t seedFor(const mesh::Packet& packet,unsigned slot,unsigned wanted) {
 }
 int main() {
   reboot();command("del fr all");
+  command("set fr.1 any drop");
+  assert(!rules.prepareFleetFilter(1,2));
+  assert(rules.prepareFleetFilter(2,2));
+  command("set fr.2 type=grp_txt hops=6+ drop");
+  rules.endFleetCommand();
+  reboot();
+  assert(!rules.prepareFleetFilter(2,3));
+  assert(rules.prepareFleetFilter(2,2));
+  command("set fr.2 off");
+  rules.endFleetCommand();
+  reboot();
+  assert(!rules.prepareFleetFilter(2,3));
+  command("set fr.2 any drop");
+  assert(!rules.prepareFleetFilter(2,2));
+  command("del fr all");
   assert(!memcmp(disk.files.at("/flood_filter")->data(),"FPF7",4));
   mesh::Packet packet;packet.header=uint8_t(PAYLOAD_TYPE_ADVERT<<2)|ROUTE_TYPE_FLOOD;
   packet.payload_len=40;

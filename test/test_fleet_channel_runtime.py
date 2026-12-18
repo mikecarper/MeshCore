@@ -962,6 +962,148 @@ static int ackDelayScenario(){
  jitter_pick_boundary=0;puts("fleet runtime ack_delay_ceiling passed");return 0;
 }
 
+static int modesScenario(){
+ using Mode=FleetCommand::Mode;
+ auto permits=[](Mode mode,const char* cmd,int row=0){
+  FleetCommand::Decoded decoded{};
+  assert(FleetCommand::commandAllowed(cmd));
+  strcpy(decoded.command,cmd);
+  uint8_t filter_row=255;
+  bool accepted=FleetCommand::permits(mode,decoded,filter_row);
+  assert(filter_row==row);
+  return accepted;
+ };
+ for(auto c:{"set fr.12 type=grp_txt hops=6+ drop","get flood.rule.12 sender",
+             "del flood.filter.12","@Heltec_v3/r set fr.12 off"}){
+  assert(permits(Mode::Filters,c,12));
+  assert(!permits(Mode::TempRadio,c)&&!permits(Mode::Ota,c));
+ }
+ for(auto c:{"set fr any drop","del fr all","del fr.12 all","get fr","set fb.12 any",
+             "get guests","set guest on","set flood.max 2","set radio2 off","time 1800000000"}){
+  assert(!permits(Mode::Filters,c));
+  assert(!permits(Mode::Off,c)&&permits(Mode::Full,c));
+ }
+ for(auto c:{"set tempradioat 910.5,500,8,5,+1,+121",
+             "set tempradioat2 910.5,500,8,5,rx,1800000000,1800007200,auto",
+             "@Heltec_v3/r set tempradio2 910.5,500,8,5,rxtx,120",
+             "get tempradioat2 1"}){
+  assert(permits(Mode::TempRadio,c)&&permits(Mode::Ota,c));
+  assert(!permits(Mode::Status,c)&&!permits(Mode::Clock,c));
+ }
+ for(auto c:{"set tempradioat 910.5,500,8,5,+1,+122",
+             "set tempradioat 910.5,500,8,5,+2,+1",
+             "set tempradioat2 910.5,500,8,5,rxtx,1800000000,1800007201",
+             "set tempradioat 910.5,500,8,5,+1,1800007201",
+             "set tempradio2 910.5,500,8,5,rx,121","set tempradio2 off","del tempradioat all",
+             "set radioat 910.5,500,8,5,+1","set radio2 off","get guests","clock sync"}){
+  assert(!permits(Mode::TempRadio,c)&&!permits(Mode::Ota,c)&&!permits(Mode::Status,c));
+ }
+ const char* pull="@Heltec_v3/r ota pull A1B2C3D4 flash";
+ assert(permits(Mode::Ota,pull)&&!permits(Mode::TempRadio,pull)&&!permits(Mode::Status,pull));
+ assert(!FleetCommand::commandAllowed("ota pull A1B2C3D4 flash"));
+ assert(!FleetCommand::commandAllowed("ota install"));
+ assert(permits(Mode::Status,"ota status")&&permits(Mode::Status,"get hardware"));
+ assert(permits(Mode::Clock,"clock sync")&&permits(Mode::Clock,"time 1800000000"));
+ assert(!permits(Mode::Clock,"get radio2.status")&&permits(Mode::Status,"get radio2.status"));
+ return 0;
+}
+static int subscriptionsScenario(){
+ struct Filters: FleetReplyHooks {
+  int owner=0,row=0;
+  bool prepareFleetFilter(uint8_t r,uint8_t n) override {
+   assert(!owner);owner=n;row=r;return r!=3;
+  }
+  void endFleetCommand() override {owner=row=0;}
+ } hooks;
+ fs::FS disk;Mesh mesh;RadioProfileCLI profiles;FleetChannel fleet(&disk,&hooks);
+ LocalIdentity main,filters;enroll(fleet,main);
+ assert(config(fleet,"get fleet.mode.1")=="> full"&&config(fleet,"get fleet.mode.2")=="> off");
+ assert(config(fleet,"set fleet.mode.4 typo").find("Err")==0);
+ char error[160];
+ for(auto c:{"get fleet.mode.0","set fleet.mode.5 full","get fleet.stats.10","set fleet.mode.2x full"})
+  assert(!fleet.handleConfig(c,error,sizeof(error)));
+ const uint32_t seq=mesh.clock.now;
+ auto feed=[&](FleetChannel& target,Packet packet,int expected_owner,int expected_row=0,bool deny=false){
+  bind(target,mesh,profiles);fake_ms+=1000;
+  int calls=0;
+  target.receive(&packet,mesh);
+  target.service(mesh,profiles,"node",[&](uint32_t,const char*,char* reply){
+    ++calls;assert(hooks.owner==expected_owner&&hooks.row==expected_row);strcpy(reply,"OK");
+  });
+  assert(!hooks.owner&&!hooks.row&&calls==int(expected_owner>=0));
+  assert(mesh.manager.getOutboundTotal()==int(calls||deny));
+  if(calls||deny){
+   Packet* ack=mesh.manager.removeOutboundByIdx(0);uint8_t data[184]={};
+   assert(Utils::MACThenDecrypt(channel_key,data,ack->payload+1,ack->payload_len-1)>5);
+   if(deny)assert(strstr((const char*)data+5,"filter slot unavailable"));
+  }
+ };
+ auto first=command(main,seq);
+ feed(fleet,first,0);
+ assert(disk.files.at(Path).size()==64);
+ FleetChannel multi(&disk,&hooks);
+ assert(config(multi,std::string("set fleet.channel.2 ")+Key).find("Err")==0);
+ // Different private channels with the same one-byte routing hint (0x53).
+ const char* second="000000000000000000000000000000c0";
+ assert(config(multi,std::string("set fleet.channel.2 ")+second).find("OK")==0);
+ assert(config(multi,"set fleet.controller.2 "+publicHex(filters)).find("OK")==0);
+ assert(disk.files.at(Path).size()==256);
+ assert(Utils::fromHex(channel_key,16,second));
+ Packet rule=command(filters,seq,"set fr.12 type=grp_txt hops=6+ drop");
+ assert(rule.payload[0]==first.payload[0]);
+ feed(multi,rule,-1);
+ assert(config(multi,"set fleet.mode.2 filters").find("OK")==0);
+ feed(multi,command(main,seq,"del fr.12"),-1);
+ feed(multi,command(filters,seq,"set radio2 off"),-1);
+ feed(multi,rule,2,12);
+ feed(multi,command(filters,seq+1,"del fr.3"),-1,0,true);
+ assert(config(multi,"get fleet.stats.2").find("accepted=2 rejected=2")!=std::string::npos);
+ assert(config(multi,"set fleet.mode.2 off").find("OK")==0);
+ assert(config(multi,"set fleet.mode.2 filters").find("OK")==0);
+ assert(config(multi,"set fleet.mode.3 tempradio").find("OK")==0);
+ assert(config(multi,"set fleet.mode.4 ota").find("OK")==0);
+ const char* relay_key="37373737373737373737373737373737";
+ const char* ota_key="48484848484848484848484848484848";
+ assert(config(multi,"set fleet.controller.3 "+publicHex(main)).find("OK")==0);
+ assert(config(multi,"set fleet.controller.4 "+publicHex(main)).find("OK")==0);
+ assert(config(multi,std::string("set fleet.channel.3 ")+relay_key).find("OK")==0);
+ assert(config(multi,std::string("set fleet.channel.4 ")+ota_key).find("OK")==0);
+ FleetChannel reboot(&disk,&hooks);
+ assert(config(reboot,"get fleet.mode.2")=="> filters"&&config(reboot,"get fleet.mode.3")=="> tempradio");
+ assert(config(reboot,"get fleet.mode.4")=="> ota"&&config(reboot,"get fleet.mode")=="> full");
+ feed(reboot,first,-1);feed(reboot,rule,-1);
+ auto two=envelope(filters,seq+2,longRule());Packet a=part(two,0),b=part(two,1);
+ feed(reboot,a,-1);
+ assert(Utils::fromHex(channel_key,16,Key));
+ auto one=envelope(main,seq+2,longRule());
+ feed(reboot,part(one,0),-1);
+ assert(config(reboot,"get fleet.stats.2").find("parts=1")!=std::string::npos);
+ feed(reboot,part(one,1),0);
+ assert(Utils::fromHex(channel_key,16,second));
+ feed(reboot,b,2,1);
+ assert(config(reboot,"set fleet.controller.2 off").find("OK")==0);
+ feed(reboot,command(filters,seq+3,"del fr.1"),-1);
+ // The same Companion can coordinate relays and targets with separate keys.
+ const char* pull="@Heltec_v3/r ota pull A1B2C3D4 flash";
+ assert(Utils::fromHex(channel_key,16,relay_key));
+ feed(reboot,command(main,seq,pull),-1);
+ feed(reboot,command(main,seq,"set tempradioat 910.5,500,8,5,+1,+16"),0);
+ assert(Utils::fromHex(channel_key,16,ota_key));
+ feed(reboot,command(main,seq,pull),0);
+ assert(config(reboot,"get fleet.stats.3").find("accepted=1 rejected=1")!=std::string::npos);
+ assert(config(reboot,"get fleet.stats.4").find("accepted=1 rejected=0")!=std::string::npos);
+ const auto saved=disk.files.at(Path);
+ disk.files.at(Path).resize(64); // A partial new image cannot become a legacy enrollment.
+ FleetChannel truncated(&disk,&hooks);
+ assert(config(truncated,"get fleet.channel").find("store=error")!=std::string::npos);
+ disk.files.at(Path)=saved;
+ disk.files.at(Path)[3*64+5]^=1;
+ FleetChannel corrupt(&disk,&hooks);
+ assert(config(corrupt,"get fleet.channel").find("store=error")!=std::string::npos);
+ assert(Utils::fromHex(channel_key,16,Key));
+ feed(corrupt,command(main,seq+3),-1);
+ return 0;
+}
 static int hardwareScenario(){
  struct Case{const char* board;const char* role;bool download;};
  for(const auto& c:{Case{"Heltec_tower_v2","repeater",true},
@@ -994,6 +1136,8 @@ static int hardwareScenario(){
 
 int main(int argc,char** argv){
  assert(argc==2);const std::string scenario=argv[1];
+ if(scenario=="modes")return modesScenario();
+ if(scenario=="subscriptions")return subscriptionsScenario();
  if(scenario=="hardware_guard")return hardwareScenario();
  if(scenario=="ack_delay_ceiling")return ackDelayScenario();
  if(scenario.rfind("gps_",0)==0)return gpsScenario(scenario);
@@ -1522,6 +1666,12 @@ class SHA256 : public SHA256Base {{ public:
             with self.subTest(backend=backend):
                 result = subprocess.run([str(binary), name], capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_channel_modes_limit_rules_radio_windows_clock_and_downloads(self):
+        self.scenario("modes")
+
+    def test_subscriptions_isolate_publishers_replay_acks_fragments_and_persistent_state(self):
+        self.scenario("subscriptions")
 
     def test_gps_center_radius_targets_inside_seattle_and_excludes_portland(self):
         self.scenario("gps_inside_outside")

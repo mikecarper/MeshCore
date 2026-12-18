@@ -427,6 +427,72 @@ bool radioTuple(const char* arguments, bool temporary) {
 
 } // namespace
 
+const char* FleetCommand::modeName(Mode mode) {
+  static const char* const names[] = {"off", "full", "filters", "tempradio", "ota", "status", "clock"};
+  static_assert(sizeof(names) / sizeof(*names) == unsigned(Mode::Count), "fleet modes");
+  return mode < Mode::Count ? names[unsigned(mode)] : "invalid";
+}
+
+bool FleetCommand::permits(Mode mode, const Decoded& decoded, uint8_t& filter_row) {
+  filter_row = 0;
+  if (mode == Mode::Full) return true;
+  if (mode == Mode::Off || mode >= Mode::Count) return false;
+  const char* cmd = decoded.command;
+  hardwareCommand::Selector guard;
+  const auto parsed = hardwareCommand::parse(cmd, guard);
+  if (parsed == hardwareCommand::Parse::Invalid) return false;
+  if (parsed == hardwareCommand::Parse::Valid) cmd = guard.command;
+  if (mode == Mode::Clock)
+    return !strcmp(cmd, "clock") || !strcmp(cmd, "clock sync") || !strncmp(cmd, "time ", 5);
+  if (mode == Mode::Filters) {
+    if (strncmp(cmd, "get ", 4) && strncmp(cmd, "set ", 4) && strncmp(cmd, "del ", 4)) return false;
+    const char* key = cmd + 4;
+    const size_t length = strcspn(key, " ");
+    const CommandFamily* family = commandFamily(key, length);
+    if (!family || family->kind != CommandKind::Filter) return false;
+    const size_t start = strlen(family->name) + 1;
+    uint32_t row;
+    if (start >= length || !boundedIntegerToken(key + start, length - start, 255, row) || !row
+        || (cmd[0] == 'd' && key[length])) return false;
+    filter_row = uint8_t(row);
+    return true;
+  }
+  if (mode == Mode::Status || mode == Mode::Ota) {
+    if (!strcmp(cmd, "ota status") || !strcmp(cmd, "ota stats") || !strcmp(cmd, "ota self")
+        || !strcmp(cmd, "get hardware")) return true;
+    if (mode == Mode::Ota && !strncmp(cmd, "ota pull ", 9)) return true;
+  }
+  if (!strcmp(cmd, "clock") || !strcmp(cmd, "get radio2") || !strcmp(cmd, "get radio2.status")
+      || !strcmp(cmd, "get radio2.timing") || !strcmp(cmd, "get tempradio2")) return true;
+  if (mode == Mode::Status) return false;
+  // Pass-through relays can take a finite temporary lease. They cannot
+  // cancel local schedules or change saved profiles. The normal scheduler
+  // also checks timing, conflicts and support before the ACK handoff.
+  if (!strncmp(cmd, "get tempradioat", 15)) return true;
+  const bool primary = !strncmp(cmd, "set tempradioat ", 16);
+  const bool secondary = !strncmp(cmd, "set tempradioat2 ", 17);
+  const bool immediate = !strncmp(cmd, "set tempradio2 ", 15);
+  if (!primary && !secondary && !immediate) return false;
+  const char* field = cmd;
+  for (int i = 0; i < (primary ? 4 : 5); ++i) {
+    field = strchr(field, ',');
+    if (!field) return false;
+    ++field;
+  }
+  const auto number = [](const char* value, uint32_t& out) {
+    return boundedIntegerToken(value, strcspn(value, ","), UINT32_MAX, out);
+  };
+  uint32_t start, end;
+  if (immediate) return number(field, end) && end && end <= 120;
+  const char* last = strchr(field, ',');
+  if (!last) return false;
+  ++last;
+  const bool relative = *field == '+';
+  if (relative != (*last == '+') || !number(field + relative, start)
+      || !number(last + relative, end) || end <= start) return false;
+  return end - start <= (relative ? 120U : 7200U);
+}
+
 bool FleetCommand::privateKeyAllowed(const uint8_t* key) {
   return key && !zero(key, KeySize) && memcmp(key, PublicKey, KeySize) != 0;
 }

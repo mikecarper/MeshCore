@@ -607,6 +607,12 @@ public:
   bool supportsFleetControl() const override { return true; }
 #if MESH_ENABLE_FLEET_CONTROL
   bool getFleetLocation(int32_t& latitude_e6, int32_t& longitude_e6) const override;
+#if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
+  bool prepareFleetFilter(uint8_t row, uint8_t owner) override {
+    return flood_rules.prepareFleetFilter(row, owner);
+  }
+  void endFleetCommand() override { flood_rules.endFleetCommand(); }
+#endif
 #endif
   MyMesh(mesh::MainBoard& board, mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc, mesh::MeshTables& tables);
 #if ROOM_POSTS_RTC_SLOW_STORAGE

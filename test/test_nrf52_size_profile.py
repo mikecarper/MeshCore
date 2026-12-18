@@ -113,7 +113,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 room = "_room_server_" in target
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
-                self.assertEqual("-fno-tree-pre" in flags, target == "RAK_3401_repeater_unified_lora_ota")
+                self.assertEqual("-fno-tree-pre" in flags, room or target == "RAK_3401_repeater_unified_lora_ota")
                 self.assertEqual(original["reductions"], embedded["reductions"])
                 self.assertNotIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
                 self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
@@ -158,6 +158,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                                  {"-UENV_INCLUDE_BME680_BSEC"})
                 self.assertIn("-D ENV_INCLUDE_BME680_BSEC=1", app_only["unflags"])
                 self.assertIn("-DMESH_RAK_COMPACT_SENSORS=1", app_flags)
+                self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", app_flags)
                 self.assertIn("Bosch BSEC", app_only["reductions"])
                 self.assertEqual(app_only["uf2_args"], "--portable")
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")

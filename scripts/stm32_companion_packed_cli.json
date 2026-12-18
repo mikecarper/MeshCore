@@ -1138,6 +1138,47 @@
     "use set usb.logging.always on|off",
     "wait for next clock second before fleet send"
   ],
+  "rak_repeater_ota": {
+    "output_sha": "dc7787fc667c4ef98326f620fe6f08895862ef51009cd734b777a3b969bde681",
+    "call_count": 100,
+    "function_counts": {
+      "strcpy": 44,
+      "sprintf": 13,
+      "snprintf": 43,
+      "formatError": 0,
+      "appendReply": 0
+    },
+    "extra_literals": [
+      "%s resume: sess=%c %u/%u",
+      "Bootloader update unavailable: installed bootloader supports application OTA only",
+      "Bootloader update unavailable: installed embedded manifest/CRC is invalid",
+      "ERR %s codec %u cannot be installed by this build; use `ota pull %s folder` to capture it",
+      "ERR OTA busy or staged",
+      "ERR OTA storage unsafe: %s",
+      "ERR bootloader cannot apply mOTA ABI %u codec %u (has abi=%u codecs=0x%x)",
+      "ERR dropped live session (was %c mid=%s), but persistent OTA slot invalidation failed",
+      "ERR no EndF firmware trailer",
+      "ERR no complete update fetched (fetch=%c %u/%u)",
+      "OK auto (own target only)",
+      "OK beacon sent (serving=%s)",
+      "OK cleared SD archive session; partial retained for resume",
+      "OK cleared folder session; host file left untouched",
+      "OK cross-target: will fetch %08X (you ensure HW compatible)",
+      "OK serving self fw mid=%s (%u B, flash-backed) - peers can pull it",
+      "OK serving | root=%d payload=%d img=%d sig=%d trust=%d",
+      "OTA storage: %s; internal capacity=%luK",
+      "OTA storage: %s; optional storage is prepared by OTA transfer/cache work",
+      "OTA storage: RAK15002 SD; staged=%lu; use get sdcard free for media space",
+      "QSPI %s jedec=%06lX size=%luK sr1=%02X stage=%s%s%s",
+      "choose a destination: `ota pull %s flash`  (folder: none connected - motatool serve)",
+      "choose a destination: `ota pull %s flash` | `ota pull %s folder`  (folder: %s)",
+      "ota dev: stage|recv|serve|announce|resume [mid8]|verify|want|apply|clear",
+      "pace last radio=%sx radio2=%sx data-gap=%lums retry=%lums",
+      "slot image_hash %s (size=%u)",
+      "verify parsed=%d root=%d payload=%d img=%d signed=%d sig=%d trust=%d | ok=%d auto=%d",
+      "wire tx=%lu deflate=%lu bytes=%lu last=%u/%u:%s rx=%s/%s fallback=%s:%u"
+    ]
+  },
   "mini_repeater": {
     "extra_literals": [
       " %d=%s@%s%s%s%s%s%s%s",
@@ -1606,8 +1647,8 @@
     "array_count": 598,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "98ff36388bcbe5515acb01673a23cadedcdfa1f9a58ffe92d77d0bd24cf7dd92",
-        "output_sha": "99b12ea7a1fb23c8e1d49573f380ddbd3f1d30c6144bbc7745f6524873bfd028",
+        "input_sha": "c4d2a681e48a83aa994f80a2e29186ad00b3e6daf483473097b1c62281ee4c2b",
+        "output_sha": "18258abb5d11df569c7fefccc194b887efcb2acb7ce13aa91d1eb3c3be70b6dc",
         "call_count": 307,
         "function_counts": {
           "strcpy": 198,

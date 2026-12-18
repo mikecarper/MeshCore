@@ -114,6 +114,7 @@ int main(int argc,char** argv){
   f.fleet.service(f.mesh,f.profiles,"node",[&](uint32_t,const char*,char*){++f.dispatched;});
   assert(f.dispatched==before);
  }else if(scenario=="temporary_ack"){
+  assert(config(f.fleet,"set fleet.mode tempradio").find("OK")==0);
   f.send("set tempradioat2 910.5,500,8,5,rxtx,+1,+2");
   f.advance(61000);assert(!f.radio.state.enabled());f.drain(true);
   assert(f.radio.state.secondary_temporary&&f.radio.state.secondary.params.freq==910.5f);
@@ -243,6 +244,7 @@ static int primary(int argc,char** argv){
   assert(f.node.saves==0&&f.node.restores==0);f.node.processScheduledRadioSettings();
   assert(f.node._prefs.freq==910.5f&&f.node.saves==1&&f.node.restores==1);
  }else if(scenario=="primary_both_copies"){
+  assert(config(f.fleet,"set fleet.mode tempradio").find("OK")==0);
   f.mesh.fanout=true;f.send("set tempradioat 910.5,500,8,5,+1,+2");f.advance(61);
   Packet* one=f.mesh.manager.removeOutboundByIdx(0);f.fleet.complete(one,f.profiles);
   f.node.processScheduledRadioSettings();assert(!f.node.temp_radio_applied&&f.fleet.waiting());

@@ -70,8 +70,10 @@ static bool parseFloodRuleChannel(const char* text,uint8_t* secret,uint8_t& key_
   if (strcmp(text, "#bot") == 0) prefix[0] = 0x12;
   key_len=16;secret[0]=0x42;snprintf(name,capacity,"%s",text);return true;
 }
+#define MESH_ENABLE_FLEET_CONTROL 1
 class MyMesh {
 public:
+  uint8_t fleet_filter_owner_ = 0;
 @ENTRY@;
   FloodPacketFilterEntry rows[63]{};
   FloodPacketFilterEntry* flood_packet_filters=rows;
@@ -104,6 +106,24 @@ static void set(MyMesh& mesh,const char* args,bool expected=true,bool strict=tru
 }
 static void plain(const std::string& text){
   decrypted.assign(5,0);decrypted.insert(decrypted.end(),text.begin(),text.end());decrypted.push_back(0);
+}
+static void subscriptionOwnership(){
+  MyMesh mesh;
+  mesh.save_ok=true;
+  auto allowed=[&](int row,int owner){
+    return FloodRuleExtensions::allowFleetRow(mesh.rows,63,row,owner);
+  };
+  assert(!allowed(0,2)&&!allowed(64,2)&&!allowed(1,0)&&!allowed(1,5));
+  set(mesh,".1 any drop");
+  assert(!allowed(1,2)&&allowed(2,2));
+  mesh.fleet_filter_owner_=2;
+  set(mesh,".2 type=grp_txt hops=6+ drop");
+  assert(mesh.rows[1].extra.fleet_owner==2&&allowed(2,2)&&!allowed(2,3));
+  set(mesh,".2 off");
+  assert(allowed(2,2)&&!allowed(2,3));
+  mesh.fleet_filter_owner_=0;
+  set(mesh,".2 any drop");
+  assert(!allowed(2,2)&&!allowed(2,3));
 }
 static void parserAndRollback(){
   MyMesh mesh;
@@ -319,6 +339,7 @@ static void dailyRuleActivity() {
   assert(strstr(reply, "Mon 1 1 100.00%"));
 }
 int main() {
+  subscriptionOwnership();
   parserAndRollback();
   allowAndDirect();
   budgetExhaustion();

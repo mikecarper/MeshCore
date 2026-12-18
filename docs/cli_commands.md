@@ -6751,6 +6751,13 @@ The same filter aliases work inside enrolled
 patterns. Fleet signature, expiry, replay, and command-size checks still apply;
 ordinary channel text cannot authorize a change.
 
+Infrastructure receivers support up to four private subscriptions. Use
+`set fleet.mode.2 filters` to limit slot 2 to numbered rules, or
+`set fleet.mode.3 tempradio` to allow temporary LoRa relay windows on slot 3.
+Configure each slot with its own `fleet.controller.N` and `fleet.channel.N`.
+See [fleet modes and enrollment](fleet_management.md#choose-a-mode-for-each-channel)
+for permissions, defaults and examples.
+
 **Note:** Removes the entry when `permissions` is omitted
 
 ---

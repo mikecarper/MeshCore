@@ -4472,9 +4472,9 @@ apply_rak_full_size_profile() {
         *) return 0 ;;
       esac
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DED25519_COMPACT_FIELD=1"
-      if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota ]]; then
-        # Fit the voltage-cutoff command and preferences in the portable slot
-        # while retaining all sensors, both OTA stores and full CLI replies.
+      if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota || "${1,,}" == rak_4631_room_server_* ]]; then
+        # Keep multi-channel fleet control, full CLI replies and all sensors
+        # within the portable OTA slot.
         apply_nrf52_slot_size_flags
       fi
       if [[ "${1,,}" == rak_4631_room_server_* ]]; then
@@ -4489,7 +4489,7 @@ apply_rak_full_size_profile() {
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
         # Select the standard BME680 driver and share float altitude math.
         append_platformio_build_unflags "-DENV_INCLUDE_BME680_BSEC=1"
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UENV_INCLUDE_BME680_BSEC -DMESH_RAK_COMPACT_SENSORS=1 -DED25519_COMPACT_FIELD=1"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UENV_INCLUDE_BME680_BSEC -DMESH_RAK_COMPACT_SENSORS=1 -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
         apply_nrf52_slot_size_flags
         record_build_reduction \
           "BME680 reports raw gas resistance instead of Bosch BSEC air-quality score and accuracy. Temperature, humidity, pressure and altitude retained."

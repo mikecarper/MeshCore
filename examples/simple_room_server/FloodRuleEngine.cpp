@@ -1784,6 +1784,7 @@ void FloodRuleEngine::set(const char* args, char* reply,
   candidate.retry_on_match = retry_on_match;
   candidate.transport_modes = transport_modes;
   candidate.extra = extra;
+  candidate.extra.fleet_owner = _fleet_owner;
   if (!FloodRuleExtensions::validRuleFields(candidate)) {
     copyString(reply, "Err - invalid rule fields or flood-only action on a direct route", 160);
     return;

@@ -1457,7 +1457,16 @@ public:
 #if MESH_ENABLE_FLEET_CONTROL
   bool getFleetLocation(int32_t& latitude_e6, int32_t& longitude_e6) const override;
   void beginFleetCommand() override { fleet_command_ = true; }
-  void endFleetCommand() override { fleet_command_ = false; }
+  uint8_t fleet_filter_owner_ = 0;
+#if MESH_ENABLE_FLOOD_RULE_ENGINE
+  bool prepareFleetFilter(uint8_t row, uint8_t owner) override {
+    if (!FloodRuleExtensions::allowFleetRow(flood_packet_filters, flood_packet_filter_slots, row, owner))
+      return false;
+    fleet_filter_owner_ = owner;
+    return true;
+  }
+#endif
+  void endFleetCommand() override { fleet_command_ = false; fleet_filter_owner_ = 0; }
   bool hasFleetReplyMutation() const override { return fleet_schedule_pending_; }
   void finishFleetReplyMutation(bool delivered) override;
 #endif
