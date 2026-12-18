@@ -214,6 +214,18 @@ def read_stage(stage):
 
 
 def generate(catalog, plan, family, records, profiles, repo):
+    # The two older G2 repeater identities still need their exact binaries
+    # in the release for partition migration. Only the observer-named Full
+    # build belongs in the flasher when it covers both USB install modes.
+    if any(row["target"] == "Station_G2_repeater_observer_mqtt"
+           and row["build_profile"] == "full"
+           and any(p.name.endswith("-merged.bin") for p in files)
+           and any(p.suffix == ".bin" and not p.name.endswith("-merged.bin") for p in files)
+           for row, _, files in records):
+        migration_targets = {"Station_G2_repeater", "Station_G2_logging_repeater"}
+        records = [record for record in records if record[0]["target"] not in migration_targets
+                   or record[0]["build_profile"] != "full"]
+
     result = copy.deepcopy(catalog)
     by_identity, by_hardware, existing_roles = {}, {}, {}
     for index, device in enumerate(catalog["device"]):
@@ -354,8 +366,10 @@ def main():
                    for file in version["files"])
     result = generate(catalog, plan, family, records, target_profiles(targets), args.repo)
     args.output.write_text(json.dumps(result, ensure_ascii=True, indent=2) + "\n", encoding="ascii")
-    print(json.dumps({"profiles": len(records), "hardware_cards": len(result["device"]),
-                      "firmware_entries": sum(len(d["firmware"]) for d in result["device"])}))
+    entries = [entry for device in result["device"] for entry in device["firmware"]]
+    published = {identity(file["name"]) for entry in entries for file in entry["version"][family]["files"]}
+    print(json.dumps({"profiles": len(published),
+                      "hardware_cards": len(result["device"]), "firmware_entries": len(entries)}))
 
 
 if __name__ == "__main__":
