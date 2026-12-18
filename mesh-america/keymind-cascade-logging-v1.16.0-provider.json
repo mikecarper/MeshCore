@@ -1,5 +1,5 @@
 {
-  "description": "Keymind Cascade MeshCore 1.19.0.1 USA Cascade. 910.525 MHz / BW62.5 / SF7 / CR5. 729 qualified firmware profiles across 6 GitHub release pages. See each exact image's capability and memory reports.",
+  "description": "Keymind Cascade MeshCore 1.19.0.1 USA Cascade. 910.525 MHz / BW62.5 / SF7 / CR5. 710 qualified firmware profiles across 6 GitHub release pages. See each exact image's capability and memory reports.",
   "maker": {
     "ebyte": {
       "name": "Ebyte"
@@ -1869,54 +1869,6 @@
               ]
             }
           }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Generic_E22_sx1262_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Generic_E22_sx1262_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nCAPACITY - mesh.neighbors limited to 50 by measured RAM/flash capacity\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Generic_E22_sx1262\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Generic_E22_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Generic_E22_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Generic_E22_sx1268_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Generic_E22_sx1268_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nCAPACITY - mesh.neighbors limited to 50 by measured RAM/flash capacity\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Generic_E22_sx1268\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Generic_E22_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Generic_E22_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Generic_E22_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
         }
       ]
     },
@@ -3412,30 +3364,6 @@
           }
         },
         {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "heltec_rc32_without_display_repeater-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_rc32_without_display_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_rc32_without_display\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_rc32_without_display_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_rc32_without_display_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
           "role": "roomServer",
           "title": "Room Server",
           "subTitle": "heltec_rc32_room_server-full-usb-wifi-ota - Full profile",
@@ -3454,30 +3382,6 @@
                   "name": "heltec_rc32_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "roomServer",
-          "title": "Room Server",
-          "subTitle": "heltec_rc32_without_display_room_server-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_rc32_without_display_room_server. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_rc32_without_display\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_rc32_without_display_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_rc32_without_display_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_rc32_without_display_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }
@@ -3836,30 +3740,6 @@
         {
           "role": "repeater",
           "title": "Repeater",
-          "subTitle": "heltec_v4_expansionkit_repeater-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_v4_expansionkit_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_v4_expansionkit\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_expansionkit_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_expansionkit_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_v4_expansionkit_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_expansionkit_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_v4_expansionkit_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_expansionkit_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
           "subTitle": "heltec_v4_repeater-full-usb-wifi-ota - Full profile",
           "version": {
             "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
@@ -3876,54 +3756,6 @@
                   "name": "heltec_v4_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "heltec_v4_repeater_espnow_txsync_lab-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_v4_repeater_espnow_txsync_lab. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_v4\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_repeater_espnow_txsync_lab-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_repeater_espnow_txsync_lab-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_v4_repeater_espnow_txsync_lab-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_repeater_espnow_txsync_lab-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_v4_repeater_espnow_txsync_lab-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_repeater_espnow_txsync_lab-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "heltec_v4_tft_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_v4_tft_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_v4_tft\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_v4_tft_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_v4_tft_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }
@@ -3954,30 +3786,6 @@
           }
         },
         {
-          "role": "roomServer",
-          "title": "Room Server",
-          "subTitle": "heltec_v4_tft_room_server-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_v4_tft_room_server. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_v4_tft\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_room_server-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_room_server-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_v4_tft_room_server-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_room_server-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_v4_tft_room_server-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_room_server-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
           "role": "sensor",
           "title": "Sensor",
           "subTitle": "heltec_v4_sensor-full-logging-ota - Full profile",
@@ -3996,30 +3804,6 @@
                   "name": "heltec_v4_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "sensor",
-          "title": "Sensor",
-          "subTitle": "heltec_v4_tft_sensor-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - heltec_v4_tft_sensor. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=heltec_v4_tft\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "heltec_v4_tft_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "heltec_v4_tft_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/heltec_v4_tft_sensor-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }
@@ -8401,30 +8185,6 @@
           }
         },
         {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - LilyGo_T3S3_sx1262_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=LilyGo_T3S3_sx1262\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
           "role": "roomServer",
           "title": "Room Server",
           "subTitle": "LilyGo_T3S3_room_server-full-usb-wifi-ota - Full profile",
@@ -8443,30 +8203,6 @@
                   "name": "LilyGo_T3S3_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "roomServer",
-          "title": "Room Server",
-          "subTitle": "LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - LilyGo_T3S3_sx1262_room_server. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=LilyGo_T3S3_sx1262\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1262_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }
@@ -8528,30 +8264,6 @@
           }
         },
         {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - LilyGo_T3S3_sx1276_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=LilyGo_T3S3_sx1276\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
           "role": "roomServer",
           "title": "Room Server",
           "subTitle": "LilyGo_T3S3_room_server-full-usb-wifi-ota - Full profile",
@@ -8570,30 +8282,6 @@
                   "name": "LilyGo_T3S3_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "roomServer",
-          "title": "Room Server",
-          "subTitle": "LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - LilyGo_T3S3_sx1276_room_server. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=LilyGo_T3S3_sx1276\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/LilyGo_T3S3_sx1276_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }
@@ -14095,54 +13783,6 @@
               ]
             }
           }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Tenstar_C3_sx1262_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Tenstar_C3_sx1262_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Tenstar_C3_sx1262\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Tenstar_C3_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Tenstar_C3_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1262_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Tenstar_C3_sx1268_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Tenstar_C3_sx1268_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Tenstar_C3_sx1268\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Tenstar_C3_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Tenstar_C3_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Tenstar_C3_sx1268_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
         }
       ]
     },
@@ -14360,30 +14000,6 @@
         {
           "role": "roomServer",
           "title": "Room Server",
-          "subTitle": "Station_G2_room_server-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Station_G2_room_server. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Station_G2\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Station_G2_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Station_G2_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "roomServer",
-          "title": "Room Server",
           "subTitle": "Station_G2_room_server_observer_mqtt-full-usb-wifi-ota - Full profile",
           "version": {
             "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
@@ -14431,30 +14047,6 @@
                   "name": "Station_G3_ESP32_companion_radio_full-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G3_ESP32_companion_radio_full-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Station_G3_ESP32_logging_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Station_G3_ESP32_logging_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Station_G3_ESP32\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G3_ESP32_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G3_ESP32_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Station_G3_ESP32_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G3_ESP32_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Station_G3_ESP32_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G3_ESP32_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }
@@ -16208,30 +15800,6 @@
           }
         },
         {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Waveshare_S3_LR1121_repeater_observer_mqtt. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Waveshare_S3_LR1121\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_repeater_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
           "role": "roomServer",
           "title": "Room Server",
           "subTitle": "Waveshare_S3_LR1121_room_server-full-usb-wifi-ota - Full profile",
@@ -16250,30 +15818,6 @@
                   "name": "Waveshare_S3_LR1121_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_room_server-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "roomServer",
-          "title": "Room Server",
-          "subTitle": "Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Waveshare_S3_LR1121_room_server_observer_mqtt. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Waveshare_S3_LR1121\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Waveshare_S3_LR1121_room_server_observer_mqtt-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }

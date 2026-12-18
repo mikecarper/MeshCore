@@ -138,7 +138,7 @@ class ReleaseFullSelectionTest(unittest.TestCase):
         for target in ("heltec_v4_partition_migrator", "Xiao_S3_WIO_partition_expander",
                        "xiao_s3_partition_legacy_seed", "profile_switch_heltec_v4",
                        "profile_fixed_esp32_tx", "profile_four_tx_v4_rx",
-                       "heltec_v4_repeater_legacy_partition_test",
+                       "heltec_v4_repeater_legacy_partition_test", "heltec_v4_repeater_espnow_txsync_lab",
                        "Heltec_v3_repeater_observer_mqtt_sim"):
             for profile in ("standard", "full"):
                 utility = record(target, profile)

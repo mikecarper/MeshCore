@@ -8,6 +8,9 @@ fail() { echo "test_full_infrastructure_selection: $*" >&2; exit 1; }
 # Resolve real board inheritance, but never compile or flash firmware.
 init_project_context >/dev/null
 
+is_redundant_bulk_build_target heltec_v4_repeater_espnow_txsync_lab \
+  || fail "V4 ESP-NOW lab build entered the ordinary release matrix"
+
 # No fixture assertion is allowed to fall through into a firmware build. The
 # sole PlatformIO operation above resolves board metadata; all later calls are
 # errors, including dependency preflight before the compiler entry point.
