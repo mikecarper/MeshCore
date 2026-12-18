@@ -97,6 +97,9 @@ XIAO_BOOTLOADER_IDENTITIES = (
 )
 SENSECAP_BOOTLOADER_IDENTITY = (XIAO_BOOT_BOARD_ID_BASE, "SCAP_DFU")
 MESH_TRACKER_X1_BOOTLOADER_IDENTITY = (0x28860057, "X1INT_DFU")
+# The standalone Nordic DK has a published QSPI package but no MeshCore
+# application target. Validate its existing images without enabling signing.
+PCA10056_BOOTLOADER_IDENTITY = (0x239A00DA, "N056_DFU")
 QSPI_V7_BOOTLOADER_IDENTITIES = XIAO_BOOTLOADER_IDENTITIES + (
     SENSECAP_BOOTLOADER_IDENTITY,
     (0x28861667, "WTL1_DFU"),
@@ -348,8 +351,9 @@ def nrf52_stage_ceiling_for_layout(linked_app_end: int, uses_internal_extrafs: b
 
 
 def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
-                            stage_ceiling: int) -> Optional[Tuple[int, int, int]]:
-    """Return the frozen (flash_start, flash_len, ram_len) split, or None.
+                            stage_ceiling: int, *, image_size: int = 0,
+                            settings_spill: int = 0) -> Optional[Tuple[int, int, int]]:
+    """Return (flash_start, flash_len, suffix_len), including any spill, or None.
 
     Keep this byte-for-byte equivalent to
     mota_nrf52_hybrid_stage_plan() in OtaFlashLayout_nrf52.h. Hybrid is an
@@ -366,10 +370,20 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                        max(0, total_size - NRF52_HYBRID_RAM_SIZE))
     flash_len = ((flash_needed + NRF52_FLASH_PAGE - 1) //
                  NRF52_FLASH_PAGE) * NRF52_FLASH_PAGE
+    if settings_spill:
+        page = NRF52_FLASH_PAGE
+        if (not 0 < settings_spill <= 8 * page or settings_spill % page or
+                not 0 < image_size <= stage_ceiling - app_base):
+            return None
+        floor = max(app_end + 2 * page, app_base + image_size)
+        floor = ((floor + page - 1) // page) * page
+        if floor >= stage_ceiling:
+            return None
+        flash_len = min(flash_len, stage_ceiling - floor)
     if flash_len >= total_size or flash_len > stage_ceiling - app_end:
         return None
     ram_len = total_size - flash_len
-    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE):
+    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE + settings_spill):
         return None
     return stage_ceiling - flash_len, flash_len, ram_len
 
@@ -463,6 +477,27 @@ def has_endf(image: bytes) -> bool:
     t = image[-ENDF_LEN:]
     return (t[:4] == ENDF_MAGIC and struct.unpack("<I", t[4:8])[0] == len(image) - ENDF_LEN
             and t[8:16] == mh8(image[:-ENDF_LEN]))
+
+
+# Matching OTAFIX src/bootloader_tail.h. Only the outer archive describes
+# the disposable installer. A running node uses the first verified EndF.
+INSTALLER_MARKER = b"MCTail18"
+INSTALLER_PACKAGE_LEN = NRF52_BOOT_CONTAINER_SIZE
+INSTALLER_TAIL_LEN = 3 + INSTALLER_PACKAGE_LEN + 3 + NRF52_LAYOUT_LEN + ENDF_LEN
+
+
+def permanent_application(image: bytes) -> bytes:
+    """Return the bytes used by the running firmware for OTA identity and deltas."""
+    n = len(image) - INSTALLER_TAIL_LEN
+    if n < 96 or image[n-88:n-80] != INSTALLER_MARKER:
+        return image
+    app = image[:n]
+    if (len(image) % 256 or not has_endf(app) or not has_endf(image)
+            or parse_nrf52_layout(app) is None or app[-80:-56] != image[-80:-56]
+            or app[-40:] != image[-40:] or image[n:n+3] != b"\xff" * 3
+            or image[-83:-80] != b"\xff" * 3):
+        raise ValueError("invalid OTAFIX installer prefix, layout or identity")
+    return app
 
 
 def parse_endf(image: bytes) -> Tuple[bytes, bytes]:
@@ -748,7 +783,7 @@ def bootloader_identity_is_buildable(board_id: int, device_name: str) -> bool:
 def bootloader_qualified_platform_profile(board_id: int, device_name: str):
     """Return exact (family, FWID, app_base, layout ABI), or None if unqualified."""
     identity = (board_id, device_name)
-    if not bootloader_identity_is_buildable(*identity):
+    if identity != PCA10056_BOOTLOADER_IDENTITY and not bootloader_identity_is_buildable(*identity):
         return None
     if identity in BOOTLOADER_S140_V7_IDENTITIES:
         return (BOOT_CONTINUITY_FAMILY_S140, BOOTLOADER_S140_V7_FWID,
@@ -762,7 +797,7 @@ def bootloader_qualified_storage_profiles(board_id: int, device_name: str):
     identity = (board_id, device_name)
     if identity in RAK_AUTO_BOOTLOADER_IDENTITIES:
         return (BOOT_STORAGE_RAK_AUTO_UPDATE,)
-    if identity in QSPI_BOOTLOADER_IDENTITIES:
+    if identity == PCA10056_BOOTLOADER_IDENTITY or identity in QSPI_BOOTLOADER_IDENTITIES:
         return (BOOT_STORAGE_QSPI_UPDATE,)
     if identity in SD_BOOTLOADER_IDENTITIES:
         # One embedded Tower identity supports two distinct application
@@ -1203,5 +1238,5 @@ def _apply_detools_delta(codec_id: int, payload: bytes, base_image: bytes) -> by
 
 
 def _ensure_base(base_image: bytes) -> bytes:
-    img, _ = ensure_endf(base_image)
+    img, _ = ensure_endf(permanent_application(base_image))
     return img

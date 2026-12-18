@@ -6,13 +6,12 @@
 
 For current Repeater builds, use **Update bootloader** in the
 [Browser LoRa updater](browser_lora_ota.md) with a compatible Bluetooth
-Companion and the [OTAFIX 2.4.17 release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.17).
+Companion. Check the installed and proposed versions in the confirmation
+dialog. The [1.19.0.2 candidate](releases/1.19.0.2.md) targets OTAFIX 2.4.18.
 
-Back up your settings first. From OTAFIX 2.4.15 or earlier, update the
-bootloader over USB or compatible LoRa. Bluetooth bootloader updates require
-an installed loader that already supports them. If you use the combined
-SoftDevice and bootloader DFU ZIP, reinstall the matching MeshCore application
-afterward. An ordinary MeshCore application update leaves the bootloader in place.
+Use the matching LoRa package or USB to update an older loader.
+The new Bluetooth bootloader update path requires a loader that already
+supports it. This is separate from updating the MeshCore application over BLE.
 
 For **MeshCore 1.18.0.1**, choose the exact board and storage layout in the
 [firmware picker](firmware_picker.md). The matching bootloader release is

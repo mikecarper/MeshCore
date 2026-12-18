@@ -58,6 +58,8 @@ struct SimpleMeshTables {
   }
 };
 struct MyMesh : mesh::Mesh {
+  bool batt_fwd_suspended = false;
+  bool batteryAllowsTransmit(const mesh::Packet*) const;
   mesh::flood_profiles::DeferredFloods* deferred_floods_ = nullptr;
   struct CLI {
     struct Profiles {} profiles;
@@ -150,6 +152,14 @@ int main() {
   assert(!node.allowPacketTransmit(&p) && !node.allowDirectRetry(&p, nullptr, 0));
   p.path_len = 0;
   assert(node.allowPacketTransmit(&p) && node.allowDirectRetry(&p, nullptr, 0));
+  node.batt_fwd_suspended = true;
+  node._prefs.trace_when_repeat_off = 1;
+  assert(!node.allowPacketForward(&p));
+  assert(node.allowPacketTransmit(&p));  // local management stays available
+  p.forwarded = true;
+  assert(!node.allowPacketTransmit(&p) && !node.allowDirectRetry(&p, nullptr, 0));
+  p.forwarded = false;
+  node.batt_fwd_suspended = false;
 
   // An enabled opt-in still delegates the base hard-drain/profile safety veto.
   p.path_len = 1;
@@ -280,6 +290,7 @@ class RepeaterTraceForwardingTest(unittest.TestCase):
             self.skipTest('a host C++17 compiler is required')
         source = (ROOT / 'examples/simple_repeater/MyMesh.cpp').read_text(encoding='utf-8')
         methods = '\n'.join(extract_braced(source, signature) for signature in (
+            'bool MyMesh::batteryAllowsTransmit(',
             'bool MyMesh::allowPacketForward(',
             'bool MyMesh::allowPacketTransmit(',
             'bool MyMesh::allowDirectRetry('))

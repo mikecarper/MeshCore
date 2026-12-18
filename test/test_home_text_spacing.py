@@ -12,6 +12,7 @@ PREAMBLE = r'''
 #include <helpers/ui/BluetoothPairingUiPolicy.h>
 #include <helpers/ui/ReaderNavigationHint.h>
 #include <helpers/ui/RadioProfileDisplayPage.h>
+#include <helpers/ui/ServerPowerStatus.h>
 #include <RadioProfiles.h>
 #include <cassert>
 #include <cstdio>
@@ -89,6 +90,11 @@ struct Board { int getBattMilliVolts(){return 4100;} };
 
 SCENARIOS = r'''
 int main() {
+  char power[32];
+  mesh::ui::formatServerPower(power, sizeof(power), 0, false);
+  assert(std::string(power) == "BAT: n/a PS: OFF");
+  mesh::ui::formatServerPower(power, sizeof(power), 3998, true);
+  assert(std::string(power) == "BAT: 4.00V PS: ON");
 #ifdef UI_DEDICATED_PAIRING_BLOCK
   const std::vector<std::vector<int>> profiles={{160,160,8,16,320},{160,160,8,16,480}};
 #else

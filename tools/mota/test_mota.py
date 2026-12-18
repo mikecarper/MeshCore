@@ -1492,6 +1492,19 @@ def test_nrf52_hybrid_stage_plan_matches_frozen_geometry():
             ceiling - page, page, 16 * page)
 
 
+def test_nrf52_settings_estimate_only_beyond_normal_delta_budget():
+    def plan(total, estimate=20480, image=686136):
+        return ml.nrf52_hybrid_stage_plan(
+            total, 0x26000, 0x26000 + 686136, 0xED000,
+            image_size=image, settings_spill=estimate)
+    assert plan(180 * 1024) == (0xD0000, 116 * 1024, 65536)
+    assert plan(200 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480)
+    assert plan(200 * 1024 + 1) is None
+    assert plan(200 * 1024, image=0xAB000) is None
+    for invalid in (0, 1, 16384, 32769, 36864):
+        assert plan(200 * 1024, invalid) is None
+
+
 def _write_boot_continuity(image, offset, *, version=0x0117010D,
                            family=ml.BOOT_CONTINUITY_FAMILY_S140,
                            fwid=None, app_base=ml.NRF52_APP_BASE_S140_V7,
@@ -1805,6 +1818,28 @@ def test_gat562_internal_bootloader_profile_is_exact():
     assert parsed.manifest.target_id == target
     assert parsed.manifest.hw_id == expected_hw
     assert ml.verify(parsed, expect_pub=ml.ed25519_public_bytes(priv)) == []
+
+
+def test_pca10056_package_inspection_requires_exact_qspi_and_s140_v6():
+    board, name = 0x239A00DA, "N056_DFU"
+    target = 0x48D116AE
+    image = _generic_bootloader_image(board, name, ml.BOOT_STORAGE_QSPI_UPDATE,
+                                      boot_version=0x020412FF)
+    hw_id = b"NRF_BL_239A00DA_N056_DFU".ljust(32, b"\0")
+    identity = ml.validate_bootloader_image(image, target, hw_id)
+    assert (identity.board_id, identity.device_name) == (board, name)
+    assert not ml.bootloader_identity_is_buildable(board, name)
+    assert target not in ml.audit_bootloader_target_inventory()
+
+    wrong_platform = _rewrite_boot_image(image, lambda raw: _write_boot_continuity(
+        raw, ml.BOOT_CANDIDATE_MANIFEST_OFFSET, app_base=ml.NRF52_APP_BASE_S140_V7))
+    for candidate in (_generic_bootloader_image(board, name), wrong_platform,
+                      _generic_bootloader_image(board, "OTHER_DFU", ml.BOOT_STORAGE_QSPI_UPDATE)):
+        try:
+            ml.validate_bootloader_image(candidate)
+            assert False, "accepted a mismatched Nordic DK bootloader"
+        except ValueError:
+            pass
 
 
 def test_meshtower_sd_bootloader_profile_builds_the_same_exact_identity():

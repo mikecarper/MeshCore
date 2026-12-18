@@ -240,6 +240,8 @@ static void persistence() {
 #if MESH_ENABLE_TELEMETRY_HISTORY
 static void voltageIntervals() {
   CommonCLI cli;
+  cli.prefs.batt_fwd_suspend_mv = 3300;
+  cli.prefs.batt_fwd_resume_mv = 3500;
   strcpy(cli.prefs.ro_password, "reader");
   char reply[160];
   auto runInterval = [&](const char* command, const char* expected) {
@@ -261,6 +263,8 @@ static void voltageIntervals() {
   CommonCLI restarted;
   restarted.fs.files = cli.fs.files;
   restarted.loadPrefsInt(&restarted.fs, "/com_prefs");
+  assert(restarted.prefs.batt_fwd_suspend_mv == 3300);
+  assert(restarted.prefs.batt_fwd_resume_mv == 3500);
   assert(restarted.prefs.voltage_history_intervals.seconds(2) == 1);
   assert(restarted.prefs.voltage_history_intervals.seconds(3) == 900);
   assert(strcmp(restarted.prefs.ro_password, "reader") == 0);
@@ -273,7 +277,33 @@ static void voltageIntervals() {
 }
 #endif
 
+static void voltageCutoff() {
+  CommonCLI cli;
+  const auto legacy = image(cli);
+  cli.prefs.batt_fwd_suspend_mv = 3300;
+  cli.prefs.batt_fwd_resume_mv = 3500;
+  assert(cli.saveCommonPrefs());
+  auto bytes = image(cli);
+  assert(bytes.size() == legacy.size() + mesh::BatteryVoltagePrefs::RecordSize);
+  assert(cli.fs.files["/com_prefs"] == bytes);
+  cli.prefs.batt_fwd_suspend_mv = cli.prefs.batt_fwd_resume_mv = 0;
+  cli.loadPrefsInt(&cli.fs, "/com_prefs");
+  assert(cli.prefs.batt_fwd_suspend_mv == 3300 && cli.prefs.batt_fwd_resume_mv == 3500);
+  // The RAK shared-power footer follows optional records.
+  size_t offset = 0;
+  while (offset + 4 <= bytes.size() && memcmp(bytes.data() + offset, "BFV\1", 4)) ++offset;
+  assert(offset + mesh::BatteryVoltagePrefs::RecordSize <= bytes.size());
+  bytes[offset + 5] ^= 1;
+  cli.fs.files["/com_prefs"] = bytes;
+  cli.loadPrefsInt(&cli.fs, "/com_prefs");
+  assert(!cli.prefs.batt_fwd_suspend_mv && !cli.prefs.batt_fwd_resume_mv);
+  cli.fs.files["/com_prefs"] = legacy;
+  cli.loadPrefsInt(&cli.fs, "/com_prefs");
+  assert(!cli.prefs.batt_fwd_suspend_mv && !cli.prefs.batt_fwd_resume_mv);
+}
+
 int main() {
+  voltageCutoff();
   cliChoices();
   invalidCommands();
   failedSaves();

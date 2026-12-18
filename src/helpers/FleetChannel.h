@@ -14,6 +14,9 @@ namespace mesh {
 // Role-owned mutations must complete after the exact fleet reply, just like
 // shared secondary-profile changes. Completion hooks stage work for loop().
 struct FleetReplyHooks {
+  // Only a role with a persistent, owner-aware rule table may opt in.
+  virtual bool prepareFleetFilter(uint8_t, uint8_t) { return false; }
+  virtual bool setFleetClock(uint32_t) { return false; }
   virtual void beginFleetCommand() {}
   virtual void endFleetCommand() {}
   virtual bool hasFleetReplyMutation() const { return false; }
@@ -86,15 +89,26 @@ class FleetChannel {
   FILESYSTEM* fs_;
   FleetReplyHooks* hooks_;
   RegionMap* regions_;
-  GroupChannel channel_{};
-  Identity controller_;
-  uint32_t last_sequence_ = 0;
+  using Mode = FleetCommand::Mode;
+  static constexpr uint8_t SlotCount = 4;
+  struct Slot {
+    GroupChannel channel{};
+    Identity controller;
+    uint32_t last = 0;
+    uint32_t accepted = 0, rejected = 0, busy = 0;
+    Mode mode = Mode::Off;
+    bool configured = false, controller_set = false;
+  } slots_[SlotCount];
+  // A single deferred mailbox, verification budget and radio ACK barrier
+  // cover every subscription. Channel hashes can collide.
+  uint8_t selected_ = 0;
+  bool matches(uint8_t index, uint8_t hash) const;
+  uint32_t dispatch_sequence_ = 0;
   uint32_t ack_deadline_ = 0;
   uint32_t ack_profile_generation_ = 0;
   uint32_t verify_window_ = 0;
-  uint32_t accepted_ = 0, rejected_ = 0, busy_ = 0;
   uint8_t verify_attempts_ = 0;
-  bool configured_ = false, controller_set_ = false, healthy_ = false;
+  bool healthy_ = false;
   bool pending_ = false;
   bool broadcast_ = false;
   bool ack_profile_mutation_ = false;
@@ -106,7 +120,7 @@ class FleetChannel {
     uint8_t data[FleetCommand::MaxEnvelopeLength]{};
     uint32_t sequence = 0, deadline = 0;
     uint16_t length = 0;
-    uint8_t parts = 0;
+    uint8_t parts = 0, owner = 0;
   };
   static constexpr uint32_t AssemblyLifetimeMillis = 300000;
   static_assert(sizeof(Assembly) <= FleetCommand::MaxEnvelopeLength + 12,
@@ -119,13 +133,12 @@ class FleetChannel {
   TempRadioReplyBarrier barrier_;
 
   bool load();
-  bool save(bool enabled, const uint8_t* key, const uint8_t* controller,
-            uint32_t sequence);
+  bool save(uint8_t index, const Slot& candidate);
   enum class DecodeResult { Rejected, Partial, Accepted };
   DecodeResult decode(Mesh& mesh, FleetCommand::Decoded& command);
-  void clearAssembly();
+  void clearAssembly(uint8_t owner);
   void clearAssembly(Assembly& assembly);
-  unsigned assemblyPartCount() const;
+  unsigned assemblyPartCount(uint8_t owner) const;
   void serviceAssemblyDeadline();
   bool acknowledge(Mesh& mesh, const char* name, uint32_t sequence,
                    const char* reply, bool radio_mutation);
@@ -135,8 +148,12 @@ class FleetChannel {
  public:
   explicit FleetChannel(FILESYSTEM* fs, FleetReplyHooks* hooks = nullptr,
                         RegionMap* regions = nullptr)
-      : fs_(fs), hooks_(hooks), regions_(regions) { healthy_ = load(); }
+      : fs_(fs), hooks_(hooks), regions_(regions) {
+    slots_[0].mode = Mode::Full;  // original single-channel enrollment
+    healthy_ = load();
+  }
   bool handleConfig(const char* command, char* reply, size_t capacity);
+  bool handleClock(const char* command, char* reply, size_t capacity);
   void receive(Packet* packet, Mesh& mesh, const TransportKey* scope = nullptr);
   void complete(Packet* packet, RadioProfileCLI& profiles);
   void fail(Packet* packet, RadioProfileCLI& profiles);
@@ -151,26 +168,40 @@ class FleetChannel {
     if (!pending_) return;
     pending_ = false;
     if (barrier_.waiting() || profiles.hasReplyMutation()
-        || (hooks_ && hooks_->hasFleetReplyMutation())) { ++busy_; return; }
+        || (hooks_ && hooks_->hasFleetReplyMutation())) { ++slots_[selected_].busy; return; }
     FleetCommand::Decoded command;
     const DecodeResult decoded = decode(mesh, command);
     if (decoded == DecodeResult::Partial) return;
-    if (decoded != DecodeResult::Accepted) { ++rejected_; return; }
-    // Reserve before dispatch, including failed commands. A lost reply, reboot,
-    // or retry can never repeat a mutation. A storage failure grants no control.
-    if (!save(configured_, channel_.secret, controller_.pub_key, command.sequence)) {
-      healthy_ = false;
-      ++rejected_;
+    Slot& slot = slots_[selected_];
+    uint8_t filter_row;
+    if (decoded != DecodeResult::Accepted || !FleetCommand::permits(slot.mode, command, filter_row)) {
+      ++slot.rejected;
       return;
     }
-    last_sequence_ = command.sequence;
-    ++accepted_;
+    // Reserve before dispatch, including failed commands. A lost reply, reboot,
+    // or retry can never repeat a mutation. A storage failure grants no control.
+    const uint32_t previous = slot.last;
+    slot.last = command.sequence;
+    if (!save(selected_, slot)) {
+      slot.last = previous;
+      healthy_ = false;
+      ++slot.rejected;
+      return;
+    }
+    ++slot.accepted;
     Dispatcher::ReceiveProfileScope receive_scope(mesh, rx_profile_, rx_generation_);
     char reply[160] = {};
     const uint32_t generation = profiles.replyMutationGeneration();
     if (hooks_) hooks_->beginFleetCommand();
     profiles.beginReplyCommand();
-    handle(command.sequence, command.command, reply);
+    if (filter_row && (!hooks_ || !hooks_->prepareFleetFilter(filter_row, selected_ + 1))) {
+      strcpy(reply, "Err - filter slot unavailable");
+    } else {
+      // Only the synchronous signed dispatch may request a clock correction.
+      dispatch_sequence_ = command.sequence;
+      handle(command.sequence, command.command, reply);
+      dispatch_sequence_ = 0;
+    }
     profiles.endReplyCommand();
     if (hooks_) hooks_->endFleetCommand();
     // Only this acknowledgement may release the secondary mutation it staged.

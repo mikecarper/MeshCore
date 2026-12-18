@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const delta = require('../docs/_javascript/lora_ota_delta.js');
 
-function nrfImage(version, flags=0, app=0x26000, hwId="board") {
-  const body=Buffer.alloc(16000,0xA4), record=Buffer.alloc(24), end=Buffer.alloc(56);
+function nrfImage(version, flags=0, app=0x26000, hwId="board", body=Buffer.alloc(16000,0xA4)) {
+  const record=Buffer.alloc(24), end=Buffer.alloc(56);
   record.write('mOTALay1');record[8]=1;record[9]=flags;record.writeUInt16LE(24,10);record.writeUInt32LE(app,12);
   record.writeUInt32LE(flags===2?0xD4000:flags===12?0xE0000:0xED000,16);record.writeUInt32LE(flags===2?0xD4000:0xED000,20);
   const b=Buffer.concat([body,record]);end.write('EndF');end.writeUInt32LE(b.length,4);
@@ -61,4 +61,21 @@ test('RAK4631 adaptive QSPI packages leave the rollback journal outside the work
     /Invalid requested in-place workspace/);
   const result = await delta.buildInPlaceDelta(base, target, {...storage, memorySize:0xEC000-0x26000});
   assert.deepEqual(Buffer.from(delta.applyInPlace(base, result.payload)), target);
+});
+
+test('an oversized in-place delta needs a live estimate and uses only the necessary overflow', async () => {
+  const base=nrfImage(0x01130002,48);
+  const body=Buffer.alloc(696240);
+  crypto.createHash('shake256',{outputLength:190000}).update('staging test').digest().copy(body);
+  const target=nrfImage(0x01130003,48,0x26000,'board',body);
+  const opts={runtimeStageCeiling:0xED000,runtimeStorage:'internal',blockSize:2048,
+    runtimeHybridRam:'OTA RAM: hybrid=1 abi=1 record=72 arena=65536'};
+  await assert.rejects(delta.buildInPlaceDelta(base,target,opts),e=>e.code==='OTA_DELTA_SPACE');
+  const result=await delta.buildInPlaceDelta(base,target,
+    {...opts,runtimeHybridRam:opts.runtimeHybridRam+' spill=20480'});
+  assert.equal(result.memorySize,0xaa000);
+  assert.equal(result.stagedFlashBytes,116*1024);
+  assert.equal(result.spillBytes,result.blob.length-180*1024);
+  assert.ok(result.spillBytes>0 && result.spillBytes<=20480);
+  assert.deepEqual(Buffer.from(delta.applyInPlace(base,result.payload)),target);
 });

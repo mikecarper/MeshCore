@@ -36,6 +36,7 @@ public:
   void loop();
 
   void onManualClockSet();
+  bool setFleetClock(uint32_t epoch);
   void onInternetClockSet();
 
   // Edge mode observes valid packets even when this node does not forward
@@ -123,6 +124,7 @@ private:
   void recordPublicChannel(const Packet* packet);
   bool estimate(uint32_t& epoch, uint8_t& fresh_count,
                 uint8_t& agreeing_count, uint8_t& required_count) const;
+  void adjustClock(uint32_t old_now, uint32_t epoch);
   bool applyEstimate(uint32_t epoch, uint8_t sample_count);
 
   void formatStatus(const char* args, char* reply, size_t reply_len) const;

@@ -57,7 +57,9 @@
           if(command==='get bootloader.ver')caps.runtimeHybridRamDiagnostics.bootloaderVersion=reply;
           if(command==='ota bootloader status')caps.runtimeHybridRamDiagnostics.bootloaderStatus=reply;
           return reply;
-        }); }
+        });
+          caps.runtimeStageCeiling=checks.internalStage(status,self,d,caps.runtimeHybridRam);
+        }
         catch (error) { caps.runtimeHybridRam=null;caps.runtimeHybridRamError=error?.message||String(error); }
       }
     }

@@ -27,7 +27,8 @@ struct Fields {
   uint8_t probability;
   uint8_t path_position;
   uint8_t disabled;
-  uint8_t payload_set;
+  uint8_t payload_set : 4;
+  uint8_t fleet_owner : 4;  // 0 = local, 1..4 = numbered filter subscription
   uint8_t path_tail[3];
   char sender[64];
   char text[64];
@@ -35,15 +36,22 @@ struct Fields {
 static_assert(MAX_PACKET_PAYLOAD <= UINT8_MAX, "Extended rule payload bounds need one byte");
 static_assert(sizeof(Fields) == 138, "Update the extended filter RAM budget");
 
+template<typename Entry>
+inline bool allowFleetRow(const Entry* entries, unsigned count, uint8_t row, uint8_t owner) {
+  if (!entries || !row || row > count || !owner || owner > 4) return false;
+  const auto& entry = entries[row - 1];
+  return !entry.active || entry.extra.fleet_owner == owner;
+}
+
 inline bool hasFields(const Fields& fields) {
-  return fields.min_payload || fields.max_payload || fields.route
+  return fields.fleet_owner || fields.min_payload || fields.max_payload || fields.route
       || fields.probability || fields.path_position || fields.disabled || fields.payload_set
       || fields.path_tail[0] || fields.path_tail[1] || fields.path_tail[2]
       || fields.sender[0] || fields.text[0];
 }
 
 inline bool sameFields(const Fields& left, const Fields& right) {
-  return left.min_payload == right.min_payload && left.max_payload == right.max_payload
+  return left.fleet_owner == right.fleet_owner && left.min_payload == right.min_payload && left.max_payload == right.max_payload
       && left.route == right.route && left.probability == right.probability
       && left.path_position == right.path_position && left.disabled == right.disabled
       && left.payload_set == right.payload_set
@@ -63,7 +71,7 @@ inline bool contentRequested(const Fields& fields) {
 }
 
 inline bool validFields(const Fields& fields) {
-  return fields.route <= AnyRoute && fields.probability <= 100
+  return fields.fleet_owner <= 4 && fields.route <= AnyRoute && fields.probability <= 100
       && fields.path_position <= Exact && fields.disabled <= 1 && fields.payload_set <= 1
       && fields.min_payload <= MAX_PACKET_PAYLOAD
       && fields.max_payload <= MAX_PACKET_PAYLOAD
@@ -359,11 +367,19 @@ bool readFields(File& file, Fields& fields) {
       || minimum > MAX_PACKET_PAYLOAD || maximum > MAX_PACKET_PAYLOAD) return false;
   fields.min_payload = uint8_t(minimum);
   fields.max_payload = uint8_t(maximum);
+  // Ordinary rows retain the original 0/1 flag. A tagged value binds a
+  // subscription to this row in the same atomic save as the rule itself.
+  uint8_t payload_flag = 0;
   uint8_t sender_size = 0, text_size = 0;
-  return read(&fields.route, 1) && read(&fields.probability, 1)
-      && read(&fields.path_position, 1) && read(&fields.disabled, 1)
-      && read(&fields.payload_set, 1)
-      && read(fields.path_tail, 3)
+  if (!read(&fields.route, 1) || !read(&fields.probability, 1)
+      || !read(&fields.path_position, 1) || !read(&fields.disabled, 1)
+      || !read(&payload_flag, 1)) return false;
+  if (payload_flag > 1) {
+    if (payload_flag < 0xA2 || payload_flag > 0xA9) return false;
+    fields.fleet_owner = (payload_flag - 0xA0) >> 1;
+  }
+  fields.payload_set = payload_flag & 1;
+  return read(fields.path_tail, 3)
       && read(&sender_size, 1) && sender_size < sizeof(fields.sender)
       && read(fields.sender, sender_size)
       && read(&text_size, 1) && text_size < sizeof(fields.text)
@@ -373,12 +389,13 @@ bool readFields(File& file, Fields& fields) {
 template <typename Writer>
 bool writeFields(Writer& write, const Fields& fields) {
   const uint16_t minimum = fields.min_payload, maximum = fields.max_payload;
+  const uint8_t payload_flag = fields.payload_set | (fields.fleet_owner ? 0xA0 | (fields.fleet_owner << 1) : 0);
   uint8_t sender_size = uint8_t(strlen(fields.sender));
   uint8_t text_size = uint8_t(strlen(fields.text));
   return write(&minimum, 2) && write(&maximum, 2)
       && write(&fields.route, 1) && write(&fields.probability, 1)
       && write(&fields.path_position, 1) && write(&fields.disabled, 1)
-      && write(&fields.payload_set, 1)
+      && write(&payload_flag, 1)
       && write(fields.path_tail, 3)
       && write(&sender_size, 1) && write(fields.sender, sender_size)
       && write(&text_size, 1) && write(fields.text, text_size);

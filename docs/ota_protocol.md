@@ -1052,6 +1052,34 @@ without confirmed support reports `OTA RAM: hybrid=0`. Firmware predating the
 diagnostic may report an unknown command. An updater must not infer support
 from the firmware version or from a missing or malformed reply.
 
+An expanded internal receiver with a compatible bootloader may append
+`spill=28672` to the supported reply. This is a point-in-time estimate in
+bytes, from zero to 32768 in 4096-byte steps. Omission gives no extra space.
+The ordinary capacity shown by `ota self` is unchanged.
+
+Only internal application deltas can use this space. Round both image sizes
+up to 4096 bytes. The minimum rewrite workspace is the larger of the target
+size and the base size plus two pages. Leave at least one page above it for
+the package header. After the ordinary flash prefix and all 65536 RAM bytes,
+the receiver can temporarily use the last two pages of that workspace.
+OTAFIX copies these into its own RAM before verification and patching.
+
+If more bytes are needed, the receiver automatically compacts free settings
+space into a logical stream, skipping the superblock and every page with
+even one allocated LittleFS block. The pages need not be contiguous. No
+live settings are rewritten, sent off-device or restored on boot. For an
+equal-size delta, 124 KiB of flash and 64 KiB of RAM give 180 KiB of normal
+package space. Reusing the two work pages raises this to 188 KiB. Another
+five free settings pages bring the estimate to 208 KiB.
+
+The receiver checks allocation again under the filesystem lock at the first
+write into settings space. An open writer, a failed check or insufficient
+space stops the transfer. InternalFS reads remain available and writes are
+blocked until cancel, failure or reset. A completed transfer holding settings
+pages for manual installation expires after 15 minutes. Use `ota cancel`
+to release them earlier. Transfers using just the two work pages do not
+lock settings.
+
 `ota installhash` takes the full SHA-256 of the `.mota` container, with its
 four approval bytes at offsets 201–204 replaced by zero before hashing. The
 node verifies the staged container, compares that digest, and starts the apply
@@ -1104,6 +1132,15 @@ retains its `.part` file; it does not erase the unrelated manual-install store.
   application restart because its suffix is deliberately volatile. The bootloader treats every unknown/legacy
   GPREGRET2 handoff value as `0xD4000`, and accepts a flash-only container only at the bottom-aligned position
   for the selected ceiling.
+- **Optional settings pages.** `MOTAFS01` follows `MOTARAMA` and any adjacent
+  `MOTASTOR` record. OTAFIX 2.4.18 lacks this extension. For a package with
+  overflow, bytes 14-15 of `MOTAHYB1` are a little-endian bit mask of the
+  selected free InternalFS pages (bits 1-6 only, ascending order). The
+  suffix consists of up to 65536 bytes of retained RAM, then up to 8192
+  bytes at flash_start - 8192, then the selected pages. The exact page
+  count must match the overflow. OTAFIX reads the settings pages and
+  verifies the whole package before writing the application. Without
+  settings overflow this field remains zero.
 - **nRF52 dynamic apply window:** the post-build hook records the resolved app base, linked app end,
   internal-ExtraFS/SD/QSPI/hybrid-RAM storage flags, and desired staging ceiling immediately before `EndF`.
   `motatool` reads that authenticated firmware record and chooses `memory_size` from the actual patch size

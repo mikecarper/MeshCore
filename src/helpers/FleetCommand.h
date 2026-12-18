@@ -75,6 +75,13 @@ public:
     size_t length;
   };
 
+  // Stable on-disk values. Never infer local permissions from the sender.
+  enum class Mode : uint8_t {
+    Off = 0, Full = 1, Filters = 2, TempRadio = 3, Status = 5, Clock = 6, Count
+  };
+  static const char* modeName(Mode mode);
+  // Applied only after decode has authenticated and validated the entire command.
+  static bool permits(Mode mode, const Decoded& decoded, uint8_t& filter_row);
   static bool privateKeyAllowed(const uint8_t* key);
   // "all" becomes the reserved zero target; otherwise require one complete
   // public key and derive the first 16 bytes of SHA-256, not a short node ID.

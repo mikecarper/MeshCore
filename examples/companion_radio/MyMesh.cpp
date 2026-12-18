@@ -7174,7 +7174,7 @@ void MyMesh::buildStatsJson(char* buf, size_t buf_size) {
       "\"recv\":%lu,\"sent\":%lu,\"rx_err\":%lu,"
       "\"sent_flood\":%lu,\"sent_direct\":%lu,\"recv_flood\":%lu,\"recv_direct\":%lu,"
       "\"tx_queue\":%d,\"wifi_rssi\":%d,\"ip\":\"%s\",\"mqtt_queue\":%d,\"slots\":[",
-      (unsigned long)(millis() / 1000), (unsigned)board.getBattMilliVolts(),
+      (unsigned long)(getUptimeMillis() / 1000), (unsigned)board.getBattMilliVolts(),
       (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap(),
       (unsigned long)ESP.getMaxAllocHeap(),
       (int)_radio->getNoiseFloor(), (int)radio_driver.getLastRSSI(),
@@ -9367,7 +9367,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       out_frame[i++] = RESP_CODE_STATS;
       out_frame[i++] = STATS_TYPE_CORE;
       uint16_t battery_mv = board.getBattMilliVolts();
-      uint32_t uptime_secs = _ms->getMillis() / 1000;
+      uint32_t uptime_secs = uint32_t(getUptimeMillis() / 1000);
       uint8_t queue_len = (uint8_t)_mgr->getOutboundCount(0xFFFFFFFF);
       memcpy(&out_frame[i], &battery_mv, 2); i += 2;
       memcpy(&out_frame[i], &uptime_secs, 4); i += 4;
@@ -13630,6 +13630,9 @@ void MyMesh::checkSerialInterface() {
 }
 
 void MyMesh::loop() {
+  // The low word holds the previous clock sample, including across rollover.
+  // Keep counting while the display is off or a different page is visible.
+  _uptime_millis += uint32_t(_ms->getMillis() - uint32_t(_uptime_millis));
 #if defined(BLE_PIN_CODE)
   servicePendingBLEPinRestore();
 #endif

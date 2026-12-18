@@ -28,7 +28,7 @@ from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       MANIFEST_SHA256 as BOOTLOADER_MANIFEST_SHA256,
                                       STABLE_2_4_13,
-                                      STABLE_2_4_17, STABLE_X1_CATALOGS,
+                                      STABLE_2_4_18, STABLE_X1_CATALOGS,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
                                       PREVIEW_PROFILE_IDENTITIES,
@@ -254,7 +254,7 @@ def preview_bootloader_catalog() -> dict:
 
 def release_bootloader_version(firmware_version: str | None) -> str:
     if firmware_version == CASCADE_11902:
-        return STABLE_2_4_17
+        return STABLE_2_4_18
     if firmware_version in (CASCADE_11803, CASCADE_11901):
         return STABLE_2_4_13
     return BOOTLOADER_VERSION
@@ -287,11 +287,10 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
     catalog = load_bootloader_manifest(version=stable_version)
     include_previews = include_previews and stable_version not in STABLE_X1_CATALOGS
     unavailable_profiles = catalog.get("unavailableProfiles", [])
-    # Catalogs before 2.4.17 lack the V2 entry. Keep their historical exclusion
-    # without masking a published status or duplicating the pending profile.
     if stable_version in STABLE_X1_CATALOGS and not any(
-            "heltec_meshpocket_v2" in item.get("meshcoreHardware", [])
-            for item in [*catalog.get("profiles", []), *unavailable_profiles]):
+            profile.get("id") == "heltec_mesh_pocket_v2"
+            for profile in [*catalog.get("profiles", []), *unavailable_profiles]):
+        # The older catalogs predate the MeshPocket V2 exclusion.
         unavailable_profiles = [*unavailable_profiles, {
             "id": "heltec_mesh_pocket_v2",
             "meshcoreHardware": ["heltec_meshpocket_v2"],
@@ -387,6 +386,24 @@ def build_embedded_bootloader_artifacts(ordinary_work: Path, work: Path,
         ], work / "build-logs" / f"embedded-{target}.log", target_environment)
 
 
+def verify_installer_pair(ordinary, embedded, profile):
+    """Compare the actual ZIP and UF2 payloads, not their metadata or short IDs."""
+    import zipfile
+    from check_nrf52_uf2 import check_application_pair
+    from nrf52_installer import verify
+
+    def application(record):
+        uf2, = (f for f in record["files"] if f.suffix == ".uf2")
+        dfu, = (f for f in record["files"] if f.suffix == ".zip")
+        check_application_pair(uf2, dfu)
+        with zipfile.ZipFile(dfu) as package:
+            entry = json.loads(package.read("manifest.json"))["manifest"]["application"]
+            return package.read(entry["bin_file"])
+
+    if verify(application(embedded), profile) != application(ordinary):
+        raise ValueError(f"{profile}: embedded installer changes the permanent OTA application")
+
+
 def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[dict], *,
                                          include_previews: bool = True,
                                          firmware_version: str | None = None) -> dict:
@@ -414,12 +431,13 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
         variant = base + "-with-bootloader-" + boot_version + suffix
         if variant in expected:
             raise ValueError(f"{variant}: duplicate ordinary bootloader variant identity")
-        expected[variant] = manifest
+        expected[variant] = record
     observed = set()
     for record in embedded:
         manifest = record["manifest"]
         artifact_target = manifest["artifact_target"]
-        ordinary_manifest = expected.get(artifact_target)
+        original = expected.get(artifact_target)
+        ordinary_manifest = original and original["manifest"]
         metadata = manifest.get("embedded_bootloader")
         if ordinary_manifest is None or artifact_target in observed:
             raise ValueError(f"{artifact_target}: unexpected or duplicate embedded bootloader variant")
@@ -439,6 +457,8 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
                 or metadata.get("asset_sha256") != profile["files"]["zip"]["sha256"]
                 or metadata.get("legacy_sha256") is not None):
             raise ValueError(f"{artifact_target}: embedded bootloader qualification differs from its ordinary target/catalog")
+        if boot_version == STABLE_2_4_18:
+            verify_installer_pair(original, record, profile["id"])
         observed.add(artifact_target)
     if observed != set(expected):
         raise ValueError("missing embedded bootloader variants: " + ", ".join(sorted(set(expected) - observed)))

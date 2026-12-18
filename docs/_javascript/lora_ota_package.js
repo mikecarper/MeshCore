@@ -29,6 +29,19 @@
     return {image, imageSize: image.length, bodyHash: image.slice(end + 8, end + 16), imageHash: await sha256(image),
       fwVersion: ev.getUint32(16, true), targetId: ev.getUint32(20, true), hwId: text(image.slice(end + 24, end + 56))};
   }
+  // OTAFIX 2.4.18 verifies a whole installer on delivery. Only the permanent
+  // application is available to a subsequent delta, including after tail reuse.
+  async function parseBase(input) {
+    const outer = await parseEndF(input), image = outer.image;
+    const n = image.length - (3 + 41330 + 3 + 24 + 56);
+    if (n < 96 || String.fromCharCode(...image.subarray(n - 88, n - 80)) !== 'MCTail18') return outer;
+    if (image.length % 256 || String.fromCharCode(...image.subarray(n - 80, n - 72)) !== 'mOTALay1' ||
+        !equal(image.subarray(n - 80, n - 56), image.subarray(-80, -56)) ||
+        !equal(image.subarray(n - 40, n), image.subarray(-40)) ||
+        !image.subarray(n, n + 3).every(b => b === 255) || !image.subarray(-83, -80).every(b => b === 255))
+      throw Error('Invalid OTAFIX installer layout or identity');
+    return parseEndF(image.subarray(0, n));
+  }
   async function merkleRoot(leaves) {
     if (!leaves.length) throw new Error('mOTA payload is empty');
     let level = leaves;
@@ -217,5 +230,5 @@
     return {blob:await buildFullMota(image, {blockSize}), blockSize, recovered:false,
       reason:large && options.nativeFolder === true && !proven ? 'unconfirmed' : blockSize === 2048 ? 'source-compatible' : 'default'};
   }
-  return {parseMota, parseBootloaderMota, parseEndF, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
+  return {parseMota, parseBootloaderMota, parseEndF, parseBase, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
 });

@@ -75,6 +75,82 @@ class BatteryForwardingTests(unittest.TestCase):
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_repeater_voltage_command_and_hysteresis(self):
+        source = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text()
+        header = (ROOT / "examples/simple_repeater/MyMesh.h").read_text()
+        methods = source[source.index("#ifndef BATT_FWD_CHECK_INTERVAL_MS"):
+                         source.index("void MyMesh::loop() {")]
+        command = extract_braced(source, 'if (strncmp(command, "batcontrol", 10)')
+        enabled = extract_braced(header, "bool isBattFwdEnabled() const")
+        prefix = r'''
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#define MESH_DEBUG_PRINTLN(...) ((void)0)
+struct Board {
+  uint16_t mv = 3300;
+  uint16_t getBattMilliVolts() const { return mv; }
+} board;
+struct Sender { bool admin; bool isAdmin() const { return admin; } };
+struct MyMesh {
+  struct Prefs { uint16_t batt_fwd_suspend_mv = 0, batt_fwd_resume_mv = 0; bool disable_fwd = false; } _prefs;
+  unsigned next_batt_check = 0, batt_fwd_count = 0;
+  struct CLI {
+    unsigned saves = 0;
+    bool ok = true;
+    bool saveCommonPrefs() { ++saves; return ok; }
+  } _cli;
+  bool batt_fwd_suspended = false;
+  unsigned futureMillis(unsigned ms) { return 42 + ms; }
+  void checkBattForwarding();
+  void handleBatteryCmd(const char*, char*);
+  @ENABLED@
+  void run(const char* command, char* reply, const Sender* sender = nullptr) {
+    @COMMAND@
+    strcpy(reply, "unknown");
+  }
+};
+'''.replace("@COMMAND@", command).replace("@ENABLED@", enabled) + methods
+        self.exercise(r'''
+  MyMesh node;
+  char reply[157];
+  Sender guest{false}, admin{true};
+  node.run("batcontrolled", reply);
+  assert(!strcmp(reply, "unknown"));
+  node.run("batcontrol 3400 3500", reply, &guest);
+  assert(strstr(reply, "not permitted") && !node._cli.saves);
+  node.run("batcontrol", reply);
+  assert(strstr(reply, "control: off"));
+  for (auto bad : {"999 3500", "3400 30001", "3400 3400", "3500 3400", "3400", "3400 3500!"}) {
+    node.handleBatteryCmd(bad, reply);
+    assert(strstr(reply, "Err") && !node._cli.saves && !node.isBattFwdEnabled());
+  }
+  node.run("batcontrol 3400 3500", reply, &admin);
+  assert(node._cli.saves == 1 && node.batt_fwd_suspended && node.next_batt_check == 30042);
+  node.run("batcontrol", reply);
+  assert(node._cli.saves == 1 && strstr(reply, "SUSPENDED"));
+  auto sample = [&](uint16_t mv) { board.mv = mv; node.checkBattForwarding(); };
+  for (auto mv : {3500, 3500, 3499, 3500, 3500}) sample(mv);
+  assert(node.batt_fwd_suspended);
+  sample(3500);
+  assert(!node.batt_fwd_suspended);
+  for (auto mv : {3399, 3399, 3400, 3399, 3399, 0, 3399, 3399}) sample(mv);
+  assert(!node.batt_fwd_suspended);
+  sample(3399);
+  assert(node.batt_fwd_suspended);
+  node._cli.ok = false;
+  node.run("batcontrol off", reply);
+  assert(strstr(reply, "save unconfirmed") && node.batt_fwd_suspended && node.isBattFwdEnabled());
+  node._cli.ok = true;
+  node._prefs.disable_fwd = true;
+  node.run("batcontrol off", reply);
+  assert(node._cli.saves == 3 && !node.isBattFwdEnabled() && !node.batt_fwd_suspended);
+  assert(node._prefs.disable_fwd);
+''', prefix)
+
     def runtime_prefix(self, extra_members=""):
         """Keep the production admission/sampling/CLI methods; fake only board/save boundaries."""
         source = (ROOT / "src/helpers/CommonCLI_Battery.cpp").read_text(encoding="ascii")

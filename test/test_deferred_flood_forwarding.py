@@ -27,6 +27,7 @@ struct Policy {bool enabled[2]={false,true}; bool floodProfileAllowed(uint8_t p)
 struct Cli {Policy policy; bool batteryAllowsForward(bool, uint8_t = UINT8_MAX)const{return true;} Policy& radioProfiles(){return policy;}};
 struct Tables {bool seen=false; bool wasSeen(Packet*)const{return seen;}};
 struct Mesh {
+  bool batt_fwd_suspended=false;
   Tables tables; Tables* _tables=&tables; Cli _cli; Policy& policy=_cli.policy;
   mesh::flood_profiles::DeferredFloods* deferred_floods_=nullptr;
   struct {bool disable_fwd=false; int trace_when_repeat_off=0;} _prefs;
@@ -85,6 +86,8 @@ int main() {
   }
   { Mesh m; Packet a{0,1,8},b{1,1,8};m.receive(&a);m._prefs.disable_fwd=true;
     m.dispatch(&b,m.receive(&b));assert(m.forwards==0);m._prefs.disable_fwd=false;
+    m.batt_fwd_suspended=true;
+    m.dispatch(&b,m.receive(&b));assert(m.forwards==0);m.batt_fwd_suspended=false;
     m.dispatch(&b,m.receive(&b));assert(m.forwards==1);
   }
   { Mesh m; Packet a{0,1,6},b{1,1,6};m.receive(&a);m.now+=120000;

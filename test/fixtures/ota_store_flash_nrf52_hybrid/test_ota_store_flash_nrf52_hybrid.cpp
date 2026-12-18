@@ -433,6 +433,102 @@ static void stale_header_selection_is_explicit_and_unambiguous() {
   }
 }
 
+static void settings_spill_lifecycle() {
+  using namespace mesh::ota;
+  reset_target_memory();
+  OtaStoreFlashNrf52 store;
+  constexpr uint32_t page = MOTA_NRF52_FLASH_PAGE;
+  constexpr uint32_t prefix = 0xED000 - (0x26000 + 0x80000 + 2 * page);
+  constexpr uint32_t normal = prefix + MOTA_NRF52_HYBRID_RAM_SIZE;
+  auto plan = [&](uint32_t size) {
+    return store.plan_layout(false, 0x81000, 205, size - 210, false);
+  };
+  auto* const fs = reinterpret_cast<uint8_t*>(MOTA_NRF52_APP_END);
+  auto* const marker = reinterpret_cast<uint8_t*>(MOTA_NRF52_BL_START + 48);
+  char reply[100];
+  CHECK(!plan(normal + 5 * page));
+  ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
+  CHECK(!std::strstr(reply, "spill="));
+  std::memcpy(marker, "MOTASTOR", 8);
+  std::memcpy(marker + 16, "MOTAFS01", 8);
+  ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
+  constexpr unsigned work = 2 * page;
+  CHECK(std::strstr(reply, "spill=28672"));
+  CHECK(!ota_settings().owner && !InternalFS.locked && !g_flash_writes);
+  CHECK(!plan(normal + work + 5 * page + 1));
+  InternalFS.used = 0x13; // pages 2, 3, 5, 6 are free
+  CHECK(!plan(normal + work + 4 * page + 1));
+  CHECK(plan(normal + work + 4 * page));
+  InternalFS.used = 0x80; // invalid logical block
+  CHECK(!plan(normal + work + 1));
+  InternalFS.used = 3;
+  lfs_file_t writer{LFS_O_WRONLY, nullptr};
+  InternalFS.fs.files = &writer;
+  CHECK(!plan(normal + work + 1));
+  CHECK(plan(normal + work));
+  InternalFS.fs.files = nullptr;
+  for (unsigned extra : {0u, 1u, 4u, 5u, 6u, 4097u, work, work + 1u, work + 5u, work + 6u,
+                         work + 2 * page + 2, work + 4 * page, work + 5 * page, work + 6 * page}) {
+    InternalFS.used = extra > work + 5 * page ? 1 : extra > work + 4 * page ? 3 : 0x13;
+    const uint32_t total = normal + extra;
+    auto data = patterned_container(total);
+    std::vector<uint8_t> bytes(total);
+    std::memset(fs, 0xA5, 7 * page);
+    CHECK(plan(total) && store.begin(total));
+    CHECK(store.flash_len() == prefix && store.spill_bytes() == extra);
+    CHECK(store.write(total - 5, data.data() + total - 5, 5));
+    CHECK(store.write(0, data.data(), normal - 8));
+    CHECK(!ota_settings().owner && InternalFS.fs.cfg == &InternalFS.original);
+    CHECK(store.write(normal - 8, data.data() + normal - 8, extra + 3));
+    CHECK((ota_settings().owner != nullptr) == (extra > work + 5));
+    CHECK(store.finalize());
+    CHECK(!InternalFS.locked && (ota_settings().owner != nullptr) == (extra > work));
+    if (extra > work) {
+      const auto* cfg = InternalFS.fs.cfg;
+      CHECK(cfg->prog(cfg, 0, 0, nullptr, 0) == LFS_ERR_NOSPC);
+      CHECK(cfg->erase(cfg, 0) == LFS_ERR_NOSPC);
+      CHECK(!ota_settings().inspect().bytes());
+    }
+    CHECK(store.read(0, bytes.data(), total) && bytes == data);
+    unsigned mask = 0, pos = work;
+    CHECK(!std::memcmp(reinterpret_cast<void*>(uintptr_t(store.write_start() - work)),
+                       data.data() + normal, extra < work ? extra : work));
+    for (unsigned i = 0; i < 7; ++i) {
+      if (!(InternalFS.used & (1u << i)) && pos < extra) {
+        mask |= 1u << i;
+        unsigned n = extra - pos < page ? extra - pos : page;
+        CHECK(!std::memcmp(fs + i * page, data.data() + normal + pos, n));
+        pos += n;
+      } else {
+        for (unsigned j = 0; j < page; ++j) CHECK(fs[i * page + j] == 0xA5);
+      }
+    }
+    uint8_t hash[32] = {1};
+    CHECK(store.approve_for_application(hash) && store.publish_hybrid_handoff());
+    auto* auth = reinterpret_cast<uint8_t*>(MOTA_HYBRID_AUTH_ADDR);
+    CHECK(mota_hybrid_auth_valid(auth));
+    CHECK(mota_hybrid_rd16(auth + 14) == mask);
+    store.clear();
+    CHECK(!ota_settings().owner && InternalFS.fs.cfg == &InternalFS.original);
+  }
+  InternalFS.used = 3;
+  for (int failure = 0; failure < 3; ++failure) {
+    CHECK(plan(normal + work + 100) && store.begin(normal + work + 100));
+    CHECK(!ota_settings().owner);
+    const uint32_t writes = g_flash_writes;
+    if (!failure) InternalFS.used = 127;
+    if (failure == 1) InternalFS.flush_ok = false;
+    if (failure == 2) g_fail_next_flash_write = true;
+    uint8_t b = 0;
+    CHECK(!store.write(normal + work, &b, 1));
+    CHECK(g_flash_writes == writes + (failure == 2));
+    CHECK(!ota_settings().owner && InternalFS.fs.cfg == &InternalFS.original);
+    CHECK(!store.finalize() && !store.publish_hybrid_handoff());
+    InternalFS.used = 3;
+    InternalFS.flush_ok = true;
+  }
+}
+
 int main() {
   map_target_region(FLASH_MAP_START, FLASH_MAP_SIZE);
   map_target_region(RAM_MAP_START, RAM_MAP_SIZE);
@@ -458,6 +554,8 @@ int main() {
   std::puts("PASS: fresh captures after reopen discard stale payload bytes");
   stale_header_selection_is_explicit_and_unambiguous();
   std::puts("PASS: stale headers require unique explicit MID and target selection");
-  std::puts("11 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  settings_spill_lifecycle();
+  std::puts("PASS: conditional settings overflow and cancellation");
+  std::puts("12 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
   return 0;
 }

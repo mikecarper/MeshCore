@@ -102,7 +102,7 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
         <p>This keeps the repeater application and settings. It needs a direct LoRa link and a compatible OTAFIX bootloader. The confirmation shows if the official OTAFIX signing key needs to be added.</p>
         <p>The settings download covers readable radio settings. To back up the private identity key and regions, connect the repeater over USB.</p>
         <label>Use a local bootloader package instead <input type="file" data-role="bootloader-file" accept=".zip,.mota"></label>
-        <p><a href="https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.17/OTAFIX-2.4.17-bootloader-mota.zip">Download the 2.4.17 bootloader bundle</a></p>
+        <p><a href="../_data/otafix-repeater-bootloader.zip" download>Download the bootloader bundle used by this updater</a></p>
       </details>
     </section>
     <p data-role="investigation-progress" hidden><span data-role="investigation-progress-label" role="status" aria-live="polite"></span> <span data-role="investigation-progress-elapsed" aria-live="off"></span></p>
@@ -414,6 +414,16 @@ exact published GAT562 OTAFIX 2.4.12 identity and CRC remains a fallback when
 the older version reader cannot identify it. A larger version in another
 OTAFIX lineage is not assumed compatible.
 
+Some internal receivers report an optional `spill=` byte count in `ota ram`.
+The browser can use this estimate for a differential that exceeds normal
+flash and RAM space. It rechecks the live value before starting. Preparing
+a package leaves settings writable. The radio first reuses two temporary
+work pages. If the transfer still needs space, it checks the settings
+filesystem again, locks writes and automatically combines the free pages
+even when they are scattered. Apply within 15
+minutes of completion or cancel the transfer to release the pages early.
+The settings files stay on the radio.
+
 Preparation failures include the installed and selected filenames, versions,
 full firmware hashes, retained-RAM check, search result and flash budget in
 the diagnostic log. Passwords and local file paths are omitted.
@@ -672,10 +682,10 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=gfsk-resume-1"></script>
-<script src="../_javascript/lora_ota_package.js?v=bootloader-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=settings-space-1"></script>
+<script src="../_javascript/lora_ota_package.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
-<script src="../_javascript/lora_ota_delta.js?v=rak4631-rollback-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=settings-space-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
@@ -684,7 +694,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
 <script src="../_javascript/lora_ota_companion.js?v=gfsk-probe-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
-<script src="../_javascript/lora_ota_session.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_session.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
 <script src="../_javascript/lora_ota_repeat.js"></script>
 <script src="../_javascript/lora_ota_quiet.js?v=workflow-first-1"></script>
@@ -692,21 +702,21 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_collect.js"></script>
 <script src="../_javascript/lora_ota_routed_session.js?v=ota-quiet-1"></script>
 <script src="../_javascript/lora_ota_plan.js"></script>
-<script src="../_javascript/lora_ota_candidates.js?v=signing-1"></script>
+<script src="../_javascript/lora_ota_candidates.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_sim.js"></script>
 <script src="../_javascript/lora_ota_chain.js?v=signing-1"></script>
-<script src="../_javascript/lora_ota_chain_ui.js?v=auto-paths-3"></script>
-<script src="../_javascript/lora_ota_auto_chain.js?v=gat-bridge-withdrawal-1"></script>
+<script src="../_javascript/lora_ota_chain_ui.js?v=settings-space-1"></script>
+<script src="../_javascript/lora_ota_auto_chain.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
 <script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-probe-2"></script>
 <script src="../_javascript/lora_ota_recovery.js?v=usb-retry-1"></script>
 <script src="../_javascript/lora_ota_secondary_only.js?v=1"></script>
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
-<script src="../_javascript/lora_ota_catalog.js?v=4aeb7bf86"></script>
+<script src="../_javascript/lora_ota_catalog.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_preferences.js?v=zopfli-1"></script>
 <script src="../_javascript/lora_ota_resume_store.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_browser.js?v=bootloader-2"></script>
+<script src="../_javascript/lora_ota_browser.js?v=settings-space-1"></script>

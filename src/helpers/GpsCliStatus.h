@@ -24,21 +24,35 @@ inline void formatCliStatus(SensorManager& sensors, uint8_t mode, bool device_po
   const char* fix = gps->isValid() ? "fix" : "no fix";
   const int sats = gps->satellitesCount();
   const char* state = modeName(mode, device_power_saving);
-  if (!gps->getGPSPowerSaving()) {
+  const bool saving = gps->getGPSPowerSaving();
+  const uint32_t off = saving ? gps->getNextGPSOff() : 0;
+  const uint32_t deadline = !saving || off ? off : gps->getNextGPSOn();
+  if (!deadline) {
     snprintf(reply, capacity, "%s, %s, %s, %d sats", state, power, fix, sats);
-    return;
-  }
-
-  const uint32_t off = gps->getNextGPSOff();
-  const uint32_t deadline = off ? off : gps->getNextGPSOn();
-  const int32_t remaining = deadline ? int32_t(deadline - uint32_t(millis())) : 0;
-  const unsigned mins = remaining > 0 ? unsigned(remaining) / 60000 : 0;
-  if (off && mode != Clock) {
-    snprintf(reply, capacity, "%s, %s (sleep in %uh %um), %s, %d sats",
-             state, power, mins / 60, mins % 60, fix, sats);
+    if (!saving) return;
   } else {
-    snprintf(reply, capacity, "%s, %s (%s in %uh %um)",
-             state, power, off ? "sleep" : "wake", mins / 60, mins % 60);
+    const int32_t remaining = int32_t(deadline - uint32_t(millis()));
+    unsigned value = remaining > 0 ? unsigned(remaining) / 1000 : 0;
+    // Keep the two most significant units, using a single format for all pairs.
+    static constexpr char units[] = "smhd";
+    static constexpr uint8_t scale[] = {60, 60, 24};
+    unsigned unit = 0, lower = 0;
+    while (unit < 3 && value >= scale[unit]) {
+      lower = value % scale[unit];
+      value /= scale[unit];
+      ++unit;
+    }
+    char duration[16];
+    if (unit) {
+      snprintf(duration, sizeof(duration), "%u%c %u%c", value, units[unit], lower, units[unit - 1]);
+    } else {
+      snprintf(duration, sizeof(duration), "%us", value);
+    }
+    snprintf(reply, capacity, "%s, %s (%s in %s)", state, power, off ? "sleep" : "wake", duration);
+    if (off && mode != Clock) {
+      const size_t used = strlen(reply);
+      snprintf(reply + used, capacity - used, ", %s, %d sats", fix, sats);
+    }
   }
   const size_t used = strlen(reply);
   const uint32_t sync = gps->getLastValidTimeSync();

@@ -15,6 +15,7 @@
 
 #if defined(NRF52_PLATFORM)
   #include "OtaFlashLayout_nrf52.h"
+  #include "OtaSettingsSpill.h"
 #endif
 #include "OtaHybridHandoff.h"
 
@@ -41,40 +42,52 @@ struct OtaRamCaps {
   uint16_t abi = 0;
   uint16_t record_len = 0;
   uint32_t arena_size = 0;
+#if MOTA_SETTINGS_ENABLED
+  bool settings_spill = false;
+#else
+  static constexpr bool settings_spill = false;
+#endif
 };
 
-inline bool ota_ram_caps_marker_parse(const uint8_t raw[16],
-                                      OtaRamCaps& out) {
-  out = OtaRamCaps();
-  if (!raw || memcmp(raw, MOTA_RAM_CAP_MAGIC,
-                     sizeof(MOTA_RAM_CAP_MAGIC)) != 0) {
-    return false;
-  }
-  const uint16_t abi = mota_hybrid_rd16(raw + 8u);
-  const uint16_t record_len = mota_hybrid_rd16(raw + 10u);
-  const uint32_t arena_size = mota_hybrid_rd32(raw + 12u);
-  if (abi != MOTA_RAM_CAP_ABI || record_len != MOTA_HYBRID_AUTH_LEN ||
-      arena_size != MOTA_NRF52_HYBRID_RAM_SIZE) {
-    return false;
-  }
-  out.present = true;
-  out.abi = abi;
-  out.record_len = record_len;
-  out.arena_size = arena_size;
-  return true;
+inline bool ota_ram_caps_exact(const uint8_t raw[16]) {
+  return raw && !memcmp(raw, MOTA_RAM_CAP_MAGIC, sizeof(MOTA_RAM_CAP_MAGIC)) &&
+         mota_hybrid_rd32(raw + 8u) == (MOTA_RAM_CAP_ABI | (uint32_t(MOTA_HYBRID_AUTH_LEN) << 16)) &&
+         mota_hybrid_rd32(raw + 12u) == MOTA_NRF52_HYBRID_RAM_SIZE;
+}
+
+inline OtaRamCaps ota_ram_caps_supported() {
+  OtaRamCaps caps;
+  caps.present = true;
+  caps.abi = MOTA_RAM_CAP_ABI;
+  caps.record_len = MOTA_HYBRID_AUTH_LEN;
+  caps.arena_size = MOTA_NRF52_HYBRID_RAM_SIZE;
+  return caps;
+}
+
+inline bool ota_ram_caps_marker_parse(const uint8_t raw[16], OtaRamCaps& out) {
+  out = ota_ram_caps_exact(raw) ? ota_ram_caps_supported() : OtaRamCaps();
+  return out.present;
 }
 
 inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
   OtaRamCaps result;
   if (!bytes) return result;
-  uint8_t matches = 0;
+  // Keep only the location until a unique exact match is established.
+  const uint8_t* found = nullptr;
   for (size_t off = 0; off + 16u <= len; off += 4u) {
-    OtaRamCaps candidate;
-    if (!ota_ram_caps_marker_parse(bytes + off, candidate)) continue;
-    if (++matches != 1u) return OtaRamCaps();
-    result = candidate;
+    if (!ota_ram_caps_exact(bytes + off)) continue;
+    if (found) return result;
+    found = bytes + off;
   }
-  return matches == 1u ? result : OtaRamCaps();
+  if (!found) return result;
+  result = ota_ram_caps_supported();
+#if MOTA_SETTINGS_ENABLED
+  // The optional storage record stays in its deployed position on RAK and Tower.
+  size_t next = (found - bytes) + 16u;
+  if (len - next >= 16u && !memcmp(bytes + next, "MOTASTOR", 8)) next += 16u;
+  result.settings_spill = len - next >= 8u && !memcmp(bytes + next, "MOTAFS01", 8);
+#endif
+  return result;
 }
 
 inline bool ota_bootloader_supports_hybrid(const OtaRamCaps& caps) {
@@ -83,6 +96,10 @@ inline bool ota_bootloader_supports_hybrid(const OtaRamCaps& caps) {
          caps.arena_size == MOTA_NRF52_HYBRID_RAM_SIZE;
 }
 
+#if defined(NRF52_PLATFORM)
+inline uint32_t ota_nrf52_effective_stage_ceiling();
+#endif
+
 // A separate read-only reply lets an authenticated updater distinguish an
 // actually scanned bootloader capability from a version or board-name guess.
 inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& caps) {
@@ -90,6 +107,14 @@ inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& c
   if (ota_bootloader_supports_hybrid(caps)) {
     snprintf(reply, capacity, "OTA RAM: hybrid=1 abi=%u record=%u arena=%lu",
              (unsigned)caps.abi, (unsigned)caps.record_len, (unsigned long)caps.arena_size);
+#if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE)
+    // Only internal staging clients can use this estimate. No reservation
+    // is made during probing, even when the radio is low on space.
+    if (caps.settings_spill && ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
+      const size_t n = strlen(reply);
+      snprintf(reply + n, capacity - n, " spill=%lu", (unsigned long)(MOTA_NRF52_WORK_SPILL + ota_settings().inspect().bytes()));
+    }
+#endif
   } else {
     snprintf(reply, capacity, "OTA RAM: hybrid=0");
   }

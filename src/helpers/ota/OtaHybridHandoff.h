@@ -69,16 +69,24 @@ inline uint32_t mota_hybrid_crc32(const uint8_t* data, size_t len) {
 inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
                                              uint32_t flash_start,
                                              uint32_t flash_len,
-                                             uint32_t ram_len) {
+                                             uint32_t ram_len, uint16_t spill_mask = 0) {
   if (total < MOTA_NRF52_CONTAINER_MIN_SIZE ||
       flash_len < MOTA_NRF52_FLASH_PAGE ||
       (flash_start & (MOTA_NRF52_FLASH_PAGE - 1u)) != 0u ||
       (flash_len & (MOTA_NRF52_FLASH_PAGE - 1u)) != 0u ||
       flash_start > UINT32_MAX - flash_len ||
       (uint64_t)flash_len + ram_len != total || ram_len == 0u ||
-      ram_len > MOTA_NRF52_HYBRID_RAM_SIZE) {
+      (spill_mask & ~0x7eu)) {
     return false;
   }
+  if (ram_len > MOTA_NRF52_HYBRID_RAM_SIZE) {
+    if (!MOTA_SETTINGS_ENABLED || flash_start < MOTA_NRF52_WORK_SPILL ||
+        flash_start + flash_len != MOTA_NRF52_STAGE_CEILING_EXPANDED) return false;
+    uint32_t capacity = MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL;
+    for (unsigned m = spill_mask; m; m &= m - 1u) capacity += MOTA_NRF52_FLASH_PAGE;
+    return ram_len <= capacity && (!spill_mask || ram_len > capacity - MOTA_NRF52_FLASH_PAGE);
+  }
+  if (spill_mask) return false;
 
   uint32_t flash_needed = total > MOTA_NRF52_HYBRID_RAM_SIZE
       ? total - MOTA_NRF52_HYBRID_RAM_SIZE : 0u;
@@ -100,10 +108,10 @@ inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
 inline bool mota_hybrid_auth_encode(
     uint8_t out[MOTA_HYBRID_AUTH_LEN], uint32_t total,
     uint32_t flash_start, uint32_t flash_len, uint32_t ram_len,
-    const uint8_t normalized_container_sha256[32]) {
-  if (!out || !normalized_container_sha256 ||
+    const uint8_t normalized_container_sha256[32], uint16_t spill_mask = 0) {
+  if (!out || !normalized_container_sha256 || (!MOTA_SETTINGS_ENABLED && spill_mask) ||
       !mota_hybrid_auth_geometry_valid(
-          total, flash_start, flash_len, ram_len)) {
+          total, flash_start, flash_len, ram_len, spill_mask)) {
     return false;
   }
   memset(out, 0, MOTA_HYBRID_AUTH_LEN);
@@ -112,6 +120,7 @@ inline bool mota_hybrid_auth_encode(
   mota_hybrid_wr16(out + 10u, MOTA_HYBRID_AUTH_LEN);
   out[12] = MOTA_HYBRID_AUTH_PURPOSE_APP;
   out[13] = MOTA_HYBRID_AUTH_FORMAT_APP;
+  mota_hybrid_wr16(out + 14u, spill_mask);
   mota_hybrid_wr32(out + 16u, total);
   mota_hybrid_wr32(out + 20u, flash_start);
   mota_hybrid_wr32(out + 24u, flash_len);
@@ -132,7 +141,7 @@ inline bool mota_hybrid_auth_valid(
       mota_hybrid_rd16(record + 10u) != MOTA_HYBRID_AUTH_LEN ||
       record[12] != MOTA_HYBRID_AUTH_PURPOSE_APP ||
       record[13] != MOTA_HYBRID_AUTH_FORMAT_APP ||
-      mota_hybrid_rd16(record + 14u) != 0u) {
+      (!MOTA_SETTINGS_ENABLED && mota_hybrid_rd16(record + 14u) != 0u)) {
     return false;
   }
   const uint32_t crc = mota_hybrid_rd32(record + 64u);
@@ -140,7 +149,7 @@ inline bool mota_hybrid_auth_valid(
              mota_hybrid_rd32(record + 16u),
              mota_hybrid_rd32(record + 20u),
              mota_hybrid_rd32(record + 24u),
-             mota_hybrid_rd32(record + 28u)) &&
+             mota_hybrid_rd32(record + 28u), mota_hybrid_rd16(record + 14u)) &&
          mota_hybrid_crc32(record, 64u) == crc &&
          mota_hybrid_rd32(record + 68u) == ~crc;
 }

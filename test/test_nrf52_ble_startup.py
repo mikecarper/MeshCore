@@ -64,7 +64,7 @@ constexpr int BANDWIDTH_MAX = 3, NRF_SUCCESS = 0, ERROR_NONE = 0;
 constexpr int NRF_ERROR_INVALID_STATE = 8;
 constexpr int NRF_ERROR_BUSY = 17;
 constexpr int BLE_GAP_ADDR_TYPE_RANDOM_STATIC = 1;
-constexpr int BLE_MIN_CONN_INTERVAL = 12, BLE_MAX_CONN_INTERVAL = 24;
+#include <helpers/CompanionBleTiming.h>
 constexpr int BLE_SLAVE_LATENCY = 4, BLE_CONN_SUP_TIMEOUT = 200;
 constexpr int SECMODE_ENC_WITH_MITM = 1, SECMODE_NO_ACCESS = 0;
 constexpr int CHR_PROPS_NOTIFY = 1, CHR_PROPS_WRITE = 2;
@@ -273,8 +273,17 @@ int main() {
     }
     if (expected) {
       connection_updates = 0;
-      port.setPreferredInterval(800);
+      port.setPreferredInterval(0); // Default Auto stays at 15-30 ms through idle and activity.
       port._conn_handle = 0;
+      clock_ms = 0;
+      port._companionDataSeen = true;
+      port.servicePreferredInterval(false, true);
+      clock_ms += 4000;
+      port.servicePreferredInterval(false, true);
+      port.servicePreferredInterval(true, true);
+      assert(connection_updates == 0);
+      port._companionDataSeen = false;
+      port.setPreferredInterval(800);
       clock_ms = 5000;
       port.servicePreferredInterval(false, true); // No app data yet.
       port._companionDataSeen = true;

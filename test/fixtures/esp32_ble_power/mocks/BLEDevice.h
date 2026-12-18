@@ -242,8 +242,7 @@ class BLEServer {
 public:
   void updateConnParams(esp_bd_addr_t, uint16_t minimum, uint16_t maximum,
                         uint16_t latency, uint16_t timeout) {
-    assert(maximum == minimum + 12 && timeout == 400);
-    assert((minimum == 12 && latency == 0) || (minimum == 48 && latency == 1));
+    assert(minimum == 12 && maximum == 24 && latency == 0 && timeout == 400);
   }
   bool connected=false;
   BLEServerCallbacks* callbacks=nullptr;

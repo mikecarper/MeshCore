@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/ServerPowerStatus.h>
 #include "target.h"
 #include <Arduino.h>
 #include <helpers/UsbLogging.h>
@@ -657,7 +658,7 @@ void UITask::renderCurrScreen() {
     } else
 #endif
     {
-      snprintf(tmp, sizeof(tmp), "BAT: %.2fV", _board->getBattMilliVolts() / 1000.0f);
+      mesh::ui::formatBatteryVoltage(tmp, sizeof(tmp), _board->getBattMilliVolts());
       rows.draw(tmp, false);
     }
 
@@ -801,11 +802,11 @@ uint32_t UITask::getFrameSignature() {
 #ifndef DISPLAY_ACTIVITY_DASHBOARD
 #ifdef WITH_MQTT_BRIDGE
   if (WiFi.status() != WL_CONNECTED) {
-    snprintf(tmp, sizeof(tmp), "BAT: %.2fV", _board->getBattMilliVolts() / 1000.0f);
+    mesh::ui::formatBatteryVoltage(tmp, sizeof(tmp), _board->getBattMilliVolts());
     signature = DisplayFrameSignature::append(signature, tmp);
   }
 #else
-  snprintf(tmp, sizeof(tmp), "BAT: %.2fV", _board->getBattMilliVolts() / 1000.0f);
+  mesh::ui::formatBatteryVoltage(tmp, sizeof(tmp), _board->getBattMilliVolts());
   signature = DisplayFrameSignature::append(signature, tmp);
 #endif
   signature = DisplayFrameSignature::append(

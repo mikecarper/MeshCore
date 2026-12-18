@@ -164,7 +164,7 @@ MIN_MESHCLI_VERSION = (1, 6, 0)
 # Tested format-3 inspect/verify/serve support. Keep automatic repairs pinned;
 # neither a package nor a moving branch may choose code to install on the host.
 MOTATOOL_REPAIR_REPOSITORY = "https://github.com/mikecarper/motatool.git"
-MOTATOOL_REPAIR_REVISION = "79a3eb5e5af16cae6e792e2d32c24ce590adeb40"
+MOTATOOL_REPAIR_REVISION = "fd81c160a012fe7f91bbed2655f088ca8ed413eb"
 MOTATOOL_REPAIR_TIMEOUT_SECONDS = 60 * 60
 # The pinned lockfile, not motatool's older package-level rust-version: zeroize
 # needs edition 2024 (1.85), and idna_adapter/ICU 2.2 require Rust 1.86.
@@ -1292,6 +1292,14 @@ def select_firmware_from_zip(
     return next(iter(by_hash.values()))
 
 
+def parse_base_image(image: bytes) -> EndFInfo:
+    """A combined installer has a second, transport-only EndF after the running app."""
+    try:
+        return parse_endf(bootloader_library().permanent_application(image))
+    except ValueError as exc:
+        raise OtaError(str(exc)) from exc
+
+
 def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
     suffix = path.suffix.lower()
     if suffix == ".mota":
@@ -1300,7 +1308,7 @@ def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
         )
         if info.is_bootloader or not info.is_full:
             raise OtaError("--base mOTA must be a full application-image container")
-        identity = parse_endf(info.payload)
+        identity = parse_base_image(info.payload)
     elif suffix == ".zip":
         identities: list[tuple[EndFInfo, str]] = []
         try:
@@ -1312,11 +1320,11 @@ def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
                             candidate = parse_mota(read_zip_member(archive, member))
                             if candidate.is_bootloader or not candidate.is_full:
                                 continue
-                            candidate_identity = parse_endf(candidate.payload)
+                            candidate_identity = parse_base_image(candidate.payload)
                         elif suffix in (".bin", ".hex"):
                             raw = read_zip_member(archive, member)
                             image = parse_intel_hex(raw) if suffix == ".hex" else raw
-                            candidate_identity = parse_endf(image)
+                            candidate_identity = parse_base_image(image)
                         else:
                             continue
                     except OtaError:
@@ -1346,7 +1354,7 @@ def load_base_image(path: Path, target: TargetInfo) -> EndFInfo:
             )
         identity = matching[0][0]
     elif suffix in (".bin", ".hex"):
-        identity = parse_endf(read_firmware_file(path))
+        identity = parse_base_image(read_firmware_file(path))
     else:
         raise OtaError("--base must be a .bin, .hex, .zip, or full .mota")
     if identity.target_id != target.target_id:
@@ -1485,10 +1493,33 @@ def verify_with_motatool(
     print(result.stdout.strip())
 
 
+def build_mota_checked(
+    command: list[str], timeout: float, read_ram: Callable[[], str] | None,
+) -> subprocess.CompletedProcess[str]:
+    """Ask for a live estimate only if the ordinary hybrid package cannot fit."""
+    try:
+        return run_checked(command, label="build mOTA", timeout=timeout)
+    except OtaError as exc:
+        if (read_ram is None or "--settings-spill" in command or
+                "exceeds authenticated hybrid flash/RAM staging" not in str(exc)):
+            raise
+        reply = read_ram().strip()
+        match = re.fullmatch(
+            r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
+            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})", reply, re.IGNORECASE,
+        )
+        if not match or int(match[1]) not in range(4096, 32769, 4096):
+            raise
+        print(f"[destination] estimated additional internal staging: {match[1]} bytes")
+        return run_checked(command + ["--settings-spill", match[1]],
+                           label="build mOTA with live settings estimate", timeout=timeout)
+
+
 def prepare_package(
     args: argparse.Namespace,
     target: TargetInfo,
     work_dir: Path,
+    read_ram: Callable[[], str] | None = None,
 ) -> tuple[Path, MotaInfo, bytes | None]:
     source = args.package.resolve()
     if not source.is_file():
@@ -1579,13 +1610,13 @@ def prepare_package(
             # without those records retain motatool's conservative fallback.
             if args.inplace_memory is not None:
                 command.extend(["--inplace-memory", args.inplace_memory])
+            if getattr(args, "settings_spill", 0):
+                if target.nrf_external:
+                    raise OtaError("settings spill applies only to internal staging")
+                command.extend(["--settings-spill", str(args.settings_spill)])
         if args.sign_key:
             command.extend(["--sign", str(args.sign_key.resolve())])
-        result = run_checked(
-            command,
-            label="build mOTA",
-            timeout=args.package_build_timeout,
-        )
+        result = build_mota_checked(command, args.package_build_timeout, read_ram)
         print(result.stdout.strip())
         selected = parse_mota(
             read_bounded_file(output, MAX_ARCHIVE_MEMBER_SIZE, "mOTA file"), output
@@ -1598,11 +1629,11 @@ def prepare_package(
     expected_body_hash: bytes | None = None
     if selected.is_full and not selected.is_bootloader:
         try:
-            expected_body_hash = parse_endf(selected.payload).body_hash
+            expected_body_hash = parse_base_image(selected.payload).body_hash
         except OtaError:
             pass
     elif new_identity is not None:
-        expected_body_hash = new_identity.body_hash
+        expected_body_hash = parse_base_image(new_identity.image).body_hash
     return output, selected, expected_body_hash
 
 
@@ -8359,6 +8390,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--sign-key", type=Path, help="Ed25519 private key for a newly built mOTA")
     parser.add_argument("--public-key", type=Path, help="require this signer when verifying")
     parser.add_argument(
+        "--settings-spill", type=int, choices=range(0, 32769, 4096), default=0,
+        help="free bytes reported as spill= by the target's live ota ram command",
+    )
+    parser.add_argument(
         "--inplace-memory",
         help=(
             "explicit nRF52 OTAFIX workspace override; default: motatool "
@@ -9563,9 +9598,14 @@ def main(
                 recovery_path, original_radio.meshcli_value() + "\n"
             )
             print(f"[controller] recovery settings: {recovery_path}")
-        package_path, package, expected_body_hash = prepare_package(
-            args, target, work_dir
-        )
+        if (controller is not None and target.platform == "nrf52" and
+                not target.nrf_external and args.base is not None):
+            package_path, package, expected_body_hash = prepare_package(
+                args, target, work_dir,
+                read_ram=lambda: controller.remote_command(args.target, "ota ram", retry=False),
+            )
+        else:
+            package_path, package, expected_body_hash = prepare_package(args, target, work_dir)
         if args.expected_installed_body_hash:
             asserted_body_hash = bytes.fromhex(args.expected_installed_body_hash)
             if (

@@ -74,7 +74,7 @@
     return output;
   }
   async function verifiedPair(baseBytes, targetBytes, options = {}) {
-    const [base, target] = await Promise.all([mota.parseEndF(baseBytes), mota.parseEndF(targetBytes)]);
+    const [base, target] = await Promise.all([mota.parseBase(baseBytes), mota.parseEndF(targetBytes)]);
     if (!base.targetId || !target.targetId || !base.hwId || !target.hwId || base.targetId !== target.targetId || base.hwId !== target.hwId)
       throw new Error('Base and target must have matching, nonempty board and role identities');
     if (target.fwVersion < base.fwVersion || (target.fwVersion === base.fwVersion && options.allowSameVersion !== true))
@@ -217,15 +217,18 @@
       if(!same(applyInPlace(base.image,payload),target.image)) throw new Error('Generated in-place delta did not reconstruct target');
       const result=await assemble(base,target,payload,2,options);
       if(205+Math.ceil(payload.length/result.blockSize)*4>PAGE) throw new Error('Delta metadata exceeds the first staging page');
-      const stagedFlash=options.runtimeHybridRam==null ? align(result.blob.length) :
-        checks.stagedFlashBytes(result.blob.length,a.flags,usableCeiling,options.runtimeHybridRam);
+      const stagedFlash=qspi||options.runtimeHybridRam==null ? align(result.blob.length) :
+        checks.stagedFlashBytes(result.blob.length,a.flags,usableCeiling,options.runtimeHybridRam,
+          {minimum,workspace:memorySize,available:usableCeiling-a.app-memorySize});
       if(qspi){
         if(result.blob.length>options.runtimeStorageBytes){failure=Error('Delta exceeds the confirmed QSPI storage capacity');continue;}
       }else if(memorySize+stagedFlash>usableCeiling-a.app){
         const error=spaceError(memorySize,stagedFlash);if(!failure||error.space.required<failure.space.required)failure=error;continue;
       }
-      if(!best||result.blob.length<best.blob.length)best={...result,memorySize,layout:a,stagedFlashBytes:stagedFlash};
-      if(!['data','deep'].includes(options.searchWorkspaces))break;
+      const spillBytes=Math.max(0,result.blob.length-stagedFlash-65536);
+      if(!best||spillBytes<best.spillBytes||(spillBytes===best.spillBytes&&result.blob.length<best.blob.length))
+        best={...result,memorySize,layout:a,stagedFlashBytes:stagedFlash,spillBytes};
+      if(!best.spillBytes&&!['data','deep'].includes(options.searchWorkspaces))break;
     }
     if(!best)throw failure||spaceError(minimum,PAGE);
     return best;

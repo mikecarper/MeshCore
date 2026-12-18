@@ -5,7 +5,9 @@ const {createHash, generateKeyPairSync, sign} = require('node:crypto');
 const packages = require('../docs/_javascript/lora_ota_package.js');
 const bootloader = require('../docs/_javascript/lora_ota_bootloader.js');
 const zip = require('../docs/_javascript/lora_ota_zip.js');
-const catalog = require('../docs/_data/bootloader_2_4_17_manifest.json');
+const catalog = process.env.MESHCORE_TEST_OTAFIX_VERSION === '2.4.16'
+  ? require('../docs/_data/bootloader_2_4_16_manifest.json')
+  : require('../docs/_data/bootloader_2_4_18_manifest.json');
 
 const sha = data => createHash('sha256').update(data).digest();
 const rakStatus = 'BL board=239A0029 target=23818A80 name=3401_DFU crc=AABBCCDD abi=3 caps=1E | staged:none mid=- hash=-';

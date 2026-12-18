@@ -21,6 +21,7 @@ HARNESS = r'''
 #include <helpers/PrefsSaveRouting.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
+#include <helpers/BatteryVoltagePrefs.h>
 #include <helpers/TelemetryHistoryConfig.h>
 #include <helpers/VoltageHistoryIntervals.h>
 #include <helpers/GpsPowerPolicy.h>

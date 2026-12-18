@@ -96,7 +96,18 @@ int main(int argc, char** argv) {
     test_stall(scenario);
   } else {
     Fixture f;
-    if (scenario == "set-pin") {
+    if (scenario == "timing") {
+      assert(connection_requests == 0);
+      f.query(); f.query();
+      assert(connection_requests == 1);
+      f.tick(5000); f.query();
+      assert(connection_requests == 1);
+      BLE.server()->disconnectEvent();
+      BLE.server()->connect(2); f.tx->setNotify(true);
+      assert(connection_requests == 1);
+      f.query();
+      assert(connection_requests == 2);
+    } else if (scenario == "set-pin") {
       assert(fake_pico::passkey == 123456 && fake_pico::passkey_updates == 1);
       assert(f.node.setPin(42));
       assert(fake_pico::passkey == 42 && fake_pico::passkey_updates == 2);

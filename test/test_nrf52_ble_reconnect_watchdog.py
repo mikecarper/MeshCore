@@ -23,6 +23,10 @@ HARNESS = r'''
 #define BLE_CONN_HANDLE_INVALID 0xffff
 #define BLE_DEBUG_PRINTLN(...) do {} while (0)
 #include <helpers/nrf52/BleDebugTrace.h>
+#define NRF52_PLATFORM 1
+#include <helpers/BluetoothTxPower.h>
+
+struct { int8_t getTxPower() const { return 4; } } Bluefruit;
 
 static uint32_t current_millis;
 uint32_t millis() { return current_millis; }
@@ -118,6 +122,7 @@ int main() {
   assert(disconnected.advertisements == 1);
   disconnected.loop();
   assert(disconnected.advertisements == 1);
+  assert(mesh::bletx::advertisingPower().load() == 4);
 }
 '''
 

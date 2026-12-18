@@ -4,33 +4,30 @@
 
 # Battery-controlled forwarding
 
-The repeater can stop forwarding packets automatically when the battery voltage gets low, and start again once the battery has recovered. This saves power on solar or battery-powered nodes, so the node stays alive and reachable instead of draining completely.
+Use `batcontrol` on a repeater to pause forwarding at a measured battery voltage.
+The control is off by default. Configure it locally or as a remote admin.
+Choose limits for the battery chemistry, cell count and voltage divider on your board.
 
 ## Commands
 
-| Command | Description |
+| Command | Effect |
 |---|---|
-| `battery` | Shows the current battery voltage, the forwarding state (`on` / `SUSPENDED`) and the configured thresholds. |
-| `battery off` | Disables battery-controlled forwarding. |
-| `battery <suspend-mV> <resume-mV>` | Enables the feature. Forwarding is suspended when the battery drops below `<suspend-mV>` and resumed when it reaches `<resume-mV>` or higher. |
+| `batcontrol` | Show voltage, thresholds and the state of this voltage control. |
+| `batcontrol <suspend-mV> <resume-mV>` | Set and save both limits, then evaluate the current reading immediately. |
+| `batcontrol off` | Clear the limits and release the voltage cutoff. |
 
-## Example
+For example, `batcontrol 3300 3500` stops forwarding below 3.30 V and allows it
+again at or above 3.50 V. Both values must be within 1000-30000 mV. The resume
+threshold must be higher than the suspend threshold.
 
-```
-battery 3300 3500
-```
+## Behavior
 
-Forwarding stops below 3.30 V and starts again at 3.50 V.
-
-## Behaviour
-
-- Both values must be within 1000–30000 mV, and `<resume-mV>` must be greater than `<suspend-mV>`. The gap between them prevents the state from toggling back and forth.
-- The battery is sampled every 30 seconds. The state only changes after 3 consecutive readings beyond the threshold, which filters out voltage sag during TX and ADC noise.
-- When new thresholds are set, the current voltage is checked immediately.
-- While suspended, the repeater:
-  - does not forward packets
-  - does not answer discovery requests
-  - reports itself as disabled (same as `set repeat off`)
-- Its own adverts and remote CLI access keep working.
-- A reading of 0 mV, from a board without battery measurement, never suspends forwarding.
-- The setting is independent of `set repeat on/off` and is saved in the node preferences, so it survives a reboot.
+- After setup, the repeater samples every 30 seconds. Three consecutive
+  readings beyond the relevant limit are required to change state. A zero
+  reading breaks the sequence and leaves the current state unchanged.
+- While suspended, the repeater reports forwarding disabled. It drops relays,
+  including queued retries, and skips node discovery responses. Local
+  traffic, adverts and remote administration stay available.
+- The limits survive a reboot. Manual repeat settings and the percentage
+  controls `set repeat.battery` and `set flood.battery` still apply.
+  Short-path exceptions cannot override the voltage cutoff.

@@ -49,6 +49,19 @@ static const uint32_t MOTA_NRF52_STAGE_CEILING_EXPANDED = MOTA_NRF52_APP_END;
 // explicit ceiling so it cannot accidentally cross an Internal ExtraFS.
 static const uint32_t MOTA_NRF52_FS_START   = MOTA_NRF52_EXTRAFS_START;
 static const uint32_t MOTA_NRF52_FLASH_PAGE = 4096u;
+// A receiver must qualify the larger firmware image as well as the bootloader.
+// Keep the existing slot size and settings behavior for other build profiles.
+#if defined(OTA_HYBRID_RAM_STORE) && (defined(OTA_SETTINGS_SPILL) || defined(MOTA_TEST_SETTINGS_RESERVATION))
+#define MOTA_SETTINGS_ENABLED 1
+#else
+#define MOTA_SETTINGS_ENABLED 0
+#endif
+// Seven InternalFS pages, with the first permanently excluded (superblock).
+// The bootloader saves the two shift pages in its own RAM before applying
+// the patch. Only overflow beyond those pages needs a filesystem reservation.
+static const uint32_t MOTA_NRF52_WORK_SPILL = 2u * MOTA_NRF52_FLASH_PAGE;
+static const uint32_t MOTA_NRF52_MAX_SETTINGS_SPILL =
+    MOTA_NRF52_WORK_SPILL + 6u * MOTA_NRF52_FLASH_PAGE;
 static const uint32_t MOTA_NRF52_CONTAINER_MIN_SIZE = 8u + 197u + 5u;
 static const uint8_t  GPREGRET_OTA_APPLY    = 0x6Au;        // distinct from DFU magics 0x57/0x4E/0xA8
 static const uint8_t  GPREGRET_OTA_BOOTLOADER_UPDATE = 0x6Bu;
@@ -302,7 +315,8 @@ inline bool mota_nrf52_hybrid_stage_plan(uint32_t total_size,
                                           uint32_t stage_ceiling,
                                           uint32_t& out_start,
                                           uint32_t& out_flash_len,
-                                          uint32_t& out_ram_len) {
+                                          uint32_t& out_ram_len,
+                                          uint32_t image_size = 0, uint32_t spill_limit = 0) {
   if (stage_ceiling != MOTA_NRF52_STAGE_CEILING_EXPANDED ||
       (app_base != MOTA_NRF52_APP_BASE_S140_V6 &&
        app_base != MOTA_NRF52_APP_BASE_S140_V7) ||
@@ -318,16 +332,29 @@ inline bool mota_nrf52_hybrid_stage_plan(uint32_t total_size,
     flash_needed = MOTA_NRF52_FLASH_PAGE;
   if (flash_needed > UINT32_MAX - (MOTA_NRF52_FLASH_PAGE - 1u))
     return false;
-  const uint32_t flash_len =
+  uint32_t flash_len =
       (flash_needed + MOTA_NRF52_FLASH_PAGE - 1u) &
       ~(MOTA_NRF52_FLASH_PAGE - 1u);
+  // Only borrow storage if the normal split overlaps the smallest legal
+  // detools workspace (two pages of shift and room for the complete target).
+  // The radio and packager derive this boundary from the same two images.
+  if (spill_limit) {
+    const uint32_t pg = MOTA_NRF52_FLASH_PAGE;
+    if (spill_limit > MOTA_NRF52_MAX_SETTINGS_SPILL || spill_limit % pg || !image_size ||
+        image_size > stage_ceiling - app_base) return false;
+    uint32_t floor = app_end + 2u * pg;
+    if (floor < app_base + image_size) floor = app_base + image_size;
+    floor = (floor + pg - 1u) & ~(pg - 1u);
+    if (floor >= stage_ceiling) return false;
+    if (flash_len > stage_ceiling - floor) flash_len = stage_ceiling - floor;
+  }
   if (flash_len >= total_size || flash_len > stage_ceiling - app_end)
     return false;
 
   const uint32_t start = stage_ceiling - flash_len;
   const uint32_t ram_len = total_size - flash_len;
   if (start < app_end || ram_len == 0u ||
-      ram_len > MOTA_NRF52_HYBRID_RAM_SIZE)
+      ram_len > MOTA_NRF52_HYBRID_RAM_SIZE + spill_limit)
     return false;
 
   out_start = start;

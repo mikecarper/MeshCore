@@ -45,6 +45,11 @@ public:
   // declared unrecoverable. Tests every physical page by erase / program /
   // direct flash readback / erase, then maps LittleFS around bad pages.
   bool scanAndRetireBadPages();
+  // Requires the filesystem lock. True requests another idle pass.
+  bool prepareDfuScratch(uint32_t live, bool background);
+  bool recoverDfuScratch();
+  bool dfuSwitchPending() const { return _dfu_pending; }
+  void compactDfuScratch(lfs_t* fs, uint32_t live);
   bool savePageMap(Adafruit_LittleFS& primary);
   bool pageMapNeedsSave() const;
   void resetPageMapForDestructiveRecovery();
@@ -80,6 +85,7 @@ private:
   uint32_t _map_generation = 0;
   bool _map_repair_needed = false;
   uint32_t _cached_page = INVALID_PAGE;
+  bool _dfu_pending = false;
   bool _dirty = false;
   bool _io_failed = false;
   bool _map_ready = false;

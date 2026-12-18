@@ -15,6 +15,7 @@
 #include "PacketFileLoggingConfig.h"
 #include "CommonCLI.h"
 #include "ReadOnlyPasswordPrefs.h"
+#include "BatteryVoltagePrefs.h"
 #include "UsbDataLock.h"
 #include "AGCMaintenanceCLI.h"
 #include "AGCSettings.h"
@@ -1206,6 +1207,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #endif
   _prefs->usb_debug_enabled = 0;
   _prefs->usb_logging_always = 0;
+  _prefs->batt_fwd_suspend_mv = _prefs->batt_fwd_resume_mv = 0;
   _prefs->trace_when_repeat_off = 0;
   memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
@@ -1570,6 +1572,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
   // from a previous load of a newer image.
   _prefs->usb_debug_enabled = 0;
   _prefs->usb_logging_always = 0;
+  _prefs->batt_fwd_suspend_mv = _prefs->batt_fwd_resume_mv = 0;
   _prefs->trace_when_repeat_off = 0;
   memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
@@ -2306,6 +2309,8 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     _prefs->discovery_responses = mesh::discovery::readPrefs(file, &next_record);
     next_record = mesh::UnscopedFloodLimits::read(file, next_record, _prefs->unscoped_limits);
     next_record = mesh::ReadOnlyPasswordPrefs::read(file, next_record, _prefs->ro_password);
+    next_record = mesh::BatteryVoltagePrefs::read(file, next_record,
+        _prefs->batt_fwd_suspend_mv, _prefs->batt_fwd_resume_mv);
 #if MESH_ENABLE_TELEMETRY_HISTORY
     _prefs->voltage_history_intervals.read(file, next_record);
 #endif
@@ -2495,6 +2500,10 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
   uint8_t read_only_password[mesh::ReadOnlyPasswordPrefs::RecordSize];
   if (mesh::ReadOnlyPasswordPrefs::encode(prefs->ro_password, read_only_password)) {
     WRITE_COMMON_PREFS_BYTES(read_only_password, sizeof(read_only_password));
+  }
+  uint8_t cutoff[mesh::BatteryVoltagePrefs::RecordSize];
+  if (mesh::BatteryVoltagePrefs::encode(prefs->batt_fwd_suspend_mv, prefs->batt_fwd_resume_mv, cutoff)) {
+    WRITE_COMMON_PREFS_BYTES(cutoff, sizeof(cutoff));
   }
 #if MESH_ENABLE_TELEMETRY_HISTORY
   uint8_t voltage_intervals[mesh::VoltageHistoryIntervals::RecordSize];
@@ -2815,6 +2824,10 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     uint8_t read_only_password[mesh::ReadOnlyPasswordPrefs::RecordSize];
     if (mesh::ReadOnlyPasswordPrefs::encode(_prefs->ro_password, read_only_password)) {
       file.write(read_only_password, sizeof(read_only_password));
+    }
+    uint8_t cutoff[mesh::BatteryVoltagePrefs::RecordSize];
+    if (mesh::BatteryVoltagePrefs::encode(_prefs->batt_fwd_suspend_mv, _prefs->batt_fwd_resume_mv, cutoff)) {
+      file.write(cutoff, sizeof(cutoff));
     }
 #if MESH_ENABLE_TELEMETRY_HISTORY
     uint8_t voltage_intervals[mesh::VoltageHistoryIntervals::RecordSize];

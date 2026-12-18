@@ -11,7 +11,6 @@ constexpr uint16_t infrastructureIdlePollMs = 64;
 constexpr uint16_t polledCompanionIdlePollMs = 12;
 constexpr uint16_t gpioCompanionIdlePollMs = 32;
 constexpr uint16_t noInputCompanionIdlePollMs = 64;
-constexpr uint16_t headlessCompanionBleIntervalMs = 1000;
 constexpr uint16_t maximumIdlePollMs = 4096;
 
 constexpr uint16_t maxInfrastructurePollMs = 512;

@@ -655,6 +655,7 @@ public:
 
   // Drop the current fetch session back to IDLE so a fresh `ota pull` / advert starts a new one.
   void reset_session() {
+    releaseBorrowedPages();
     invalidateDirectTransport();
     _fstate = IDLE; _have = 0; _fbc = 0; _ftotal = 0; _fflags = 0;
     _paused_from = IDLE;
@@ -743,6 +744,7 @@ private:
   bool fetchActive() const;
   bool resumeStagedFor(const uint8_t* want_mid, bool automatic);
   void clearFetchIntent();
+  void releaseBorrowedPages();
   void failFetch(FetchError error);
   void completeFetch();
   void invalidateCatalogSeeder(const uint8_t* seeder);

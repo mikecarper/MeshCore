@@ -3565,17 +3565,19 @@ set bluetooth.interval 1000
 set bluetooth.interval auto
 ```
 
-The T1000-E, WisMesh Tag, MeshTracker X1, T-Echo Card, and other eligible
-screenless Companions request 1000 ms at idle by default. Other adjustable
-nRF52 builds default to `auto` (15–30 ms). Enter a
-whole number from 8 to 3000 ms or use `auto`. The firmware rounds numeric
-values to the nearest 1.25 ms and saves the selection across reboots.
+All Bluetooth Companions default to a 15-30 ms request during activity and
+idle. On adjustable nRF52 builds, `auto` selects that range. An update keeps
+an explicitly saved interval. Use `set bluetooth.interval auto` to clear a
+custom idle interval and restore the default.
 
-With power saving enabled, the Companion starts fast, requests the configured
-interval after sync and three quiet seconds, and requests fast timing when
-transfers resume. The phone or computer chooses the interval.
-`get bluetooth.interval` shows the request, live interval, peripheral latency
-(`L`), and supervision timeout (`T`).
+A numeric setting from 8 to 3000 ms selects a custom idle interval, rounded
+to the nearest 1.25 ms and saved across reboots. With power saving enabled,
+the Companion requests it after app sync and three quiet seconds. Transfers
+return to 15-30 ms. The phone or computer chooses the actual interval.
+
+`get bluetooth.interval` shows the saved preference, live interval, peripheral
+latency (`L`) and supervision timeout (`T`). Reading it over Bluetooth can
+itself bring a custom idle interval back to active timing.
 
 #### View or change the independent Bluetooth name (Companion)
 
@@ -4146,6 +4148,11 @@ the voltage, estimated percentage, whether the reading is valid, and which
 battery controls are currently suppressing forwarding. A missing or invalid
 reading does not suppress forwarding: accepted readings are 2000-20000 mV.
 Voltage alone does not establish that a battery is physically connected.
+
+On repeaters, admins can also set an independent voltage cutoff with
+`batcontrol <suspend-mV> <resume-mV>`. Use `batcontrol` to check the voltage
+and state, or `batcontrol off` to clear this cutoff. The cutoff applies to all
+relays, including short paths. See [Battery-controlled forwarding](battery-forwarding.md).
 
 To enable both default thresholds:
 
@@ -6746,6 +6753,15 @@ The same filter aliases work inside enrolled
 patterns. Fleet signature, expiry, replay, and command-size checks still apply;
 ordinary channel text cannot authorize a change.
 
+Infrastructure receivers support up to four private subscriptions. Use
+`set fleet.mode.2 filters` to manage numbered rules on slot 2, or
+`set fleet.mode.3 tempradio` to allow temporary LoRa relay windows on slot 3.
+Both modes include `clock` permissions for checking sync settings
+and correcting UTC in either direction. Fleet OTA requests require
+`full`. Configure each slot with its own `fleet.controller.N` and `fleet.channel.N`.
+See [fleet modes and enrollment](fleet_management.md#choose-a-mode-for-each-channel)
+for permissions, defaults and examples.
+
 **Note:** Removes the entry when `permissions` is omitted
 
 ---
@@ -8111,8 +8127,10 @@ The GPS must be enabled. When GPS power saving has put an enabled receiver to
 sleep, this command schedules a sync and wakes it; after `set gps off`, it reports
 `gps is off` without scheduling work.
 
-With `gps ps`, the receiver wakes for up to the board's configured
-acquisition window and uses its existing interval. With `gps on`, GPS
+With `gps ps`, the default acquisition window is up to 10 minutes.
+The default sleep interval is 15 minutes for Companions and 24 hours for
+repeaters, Room Servers and sensors. `get gps` shows the time until the
+next scheduled wake or sleep when a timer is active. With `gps on`, GPS
 refreshes the RTC every 30 minutes by default. A valid GPS time can correct the
 RTC in either direction. `gps.sync.interval` overrides these defaults. The
 `clock` mode uses 12 hours.

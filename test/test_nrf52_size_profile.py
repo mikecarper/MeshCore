@@ -50,7 +50,7 @@ if is_lora_ota_only_target "$target"; then ota_only=1; fi
 MESHCORE_NRF52_EMBED_BOOTLOADER=$7
 NRF52_OTA_SENSOR_PROFILE=$8
 apply_nrf52_size_profile "$target"
-apply_rak_ota_size_profile "$target"
+apply_rak_full_size_profile "$target"
 if [ "$6" = 1 ]; then
   # Supply actual option data to the real query helper without asking PIO to
   # resolve the configuration. Both source directories already exist here.
@@ -78,6 +78,13 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
+    def test_settings_overflow_enabled_on_both_unified_rak_repeaters(self):
+        for board in ("3401", "4631"):
+            config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
+            config.read(ROOT / f"variants/rak{board}/platformio.ini")
+            target = f"env:RAK_{board}_repeater_unified_lora_ota"
+            self.assertIn("-D OTA_SETTINGS_SPILL=1", config[target]["build_flags"].splitlines())
+
     def test_only_full_sensor_profiles_with_tight_ram_limit_ota_flights(self):
         targets = {
             "Heltec_t114_repeater_lora_ota_no_external_sensors": 1,
@@ -95,17 +102,22 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
 
-    def test_rak_full_images_share_size_flags_without_changing_sensor_selection(self):
+    def test_rak_full_images_share_size_flags_and_sensor_selection(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power",
                        "RAK_4631_repeater_ethernet",
                        "RAK_4631_room_server_lora_ota_no_external_sensors",
                        "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")
-                embedded = recipe(target, embedded="2.4.17", sensor_profile="full")
-                self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.16", sensor_profile="full")["flags"])
-                self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.15", sensor_profile="full")["flags"])
-                self.assertEqual(embedded["flags"], recipe(target, embedded="2.4.14", sensor_profile="full")["flags"])
+                embedded = recipe(target, embedded="2.4.18", sensor_profile="full")
+                raw = target == "RAK_3401_repeater_unified_lora_ota"
+                for version in ("2.4.14", "2.4.15", "2.4.16"):
+                    previous = recipe(target, embedded=version, sensor_profile="full")
+                    added = {"-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1"}
+                    if raw:
+                        added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1"))
+                    self.assertEqual(set(shlex.split(embedded["flags"])),
+                                     set(shlex.split(previous["flags"])) | added)
                 flags = set(shlex.split(embedded["flags"]))
                 self.assertTrue({"-DMESH_CLI_SHARE_REPLY_COPIES=1", "-DED25519_COMPACT_FIELD=1",
                                  "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1",
@@ -113,27 +125,33 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 room = "_room_server_" in target
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
+                self.assertEqual("-fno-tree-pre" in flags, room or target == "RAK_3401_repeater_unified_lora_ota")
                 self.assertEqual(original["reductions"], embedded["reductions"])
-                self.assertNotIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
+                self.assertIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
                 self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
                 self.assertEqual(embedded["uf2_args"], "")
-                if target == "RAK_4631_repeater_ethernet":
-                    self.assertEqual(original["uf2_args"], "")
-                    self.assertNotIn("-DED25519_COMPACT_FIELD=1", original["flags"])
-                else:
-                    self.assertEqual(original["uf2_args"], "--portable")
-                    self.assertEqual(original["flags"], embedded["flags"])
-                    self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", original["flags"])
+                self.assertEqual(original["uf2_args"], "--portable")
+                self.assertEqual(original["flags"], embedded["flags"])
+                self.assertEqual("-UENV_INCLUDE_BME680_BSEC" in original["flags"], raw)
+                self.assertEqual("-D ENV_INCLUDE_BME680_BSEC=1" in original["unflags"], raw)
+                self.assertEqual(original["unflags"], embedded["unflags"])
                 for version, profile in (("", "reduced"), ("2.4.13", "full"), ("2.4.14", "reduced"),
-                                         ("2.4.15", "reduced"), ("2.4.16", "reduced"),
-                                         ("2.4.17", "reduced")):
+                                         ("2.4.15", "reduced"), ("2.4.16", "reduced"), ("2.4.18", "reduced")):
                     other = recipe(target, embedded=version, sensor_profile=profile)
                     self.assertNotIn("-DED25519_COMPACT_FIELD=1", shlex.split(other["flags"]))
-                    portable = version == "2.4.17" and target == "RAK_3401_repeater_unified_lora_ota"
-                    self.assertEqual(other["uf2_args"], "--portable" if portable else "")
-                    self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in shlex.split(other["flags"]), portable)
+                    self.assertEqual(other["uf2_args"], "")
 
-    def test_only_ordinary_standard_and_unified_4631_full_omit_bsec(self):
+    def test_external_rak_installers_share_flags_and_retain_bsec(self):
+        for target in ("RAK_3401_repeater_rak13302_w25q16_lora_ota",
+                       "RAK_4631_repeater_w25q16_lora_ota", "RAK_4631_repeater_rak15001_slot_c_lora_ota"):
+            ordinary = recipe(target, sensor_profile="full")
+            combined = recipe(target, embedded="2.4.18", sensor_profile="full")
+            self.assertEqual(ordinary["flags"], combined["flags"])
+            self.assertIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", ordinary["flags"])
+            self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", ordinary["flags"])
+            self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", ordinary["flags"])
+
+    def test_ordinary_standard_and_unified_4631_full_omit_bsec(self):
         targets = ("RAK_4631_repeater_lora_ota_no_external_sensors",
                    "RAK_4631_repeater_unified_lora_ota")
         full_flags = {
@@ -160,11 +178,22 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                                  {"-UENV_INCLUDE_BME680_BSEC"})
                 self.assertIn("-D ENV_INCLUDE_BME680_BSEC=1", app_only["unflags"])
                 self.assertIn("-DMESH_RAK_COMPACT_SENSORS=1", app_flags)
+                self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", app_flags)
                 self.assertIn("Bosch BSEC", app_only["reductions"])
                 self.assertEqual(app_only["uf2_args"], "--portable")
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
-                self.assertEqual(recipe(target, sensor_profile="reduced")["uf2_args"], "")
+                ordinary = recipe(target, sensor_profile="reduced")
+                combined = recipe(target, embedded="2.4.18", sensor_profile="reduced")
+                self.assertEqual(ordinary["flags"], combined["flags"])
+                self.assertEqual(combined["uf2_args"], "")
+                if target == "RAK_4631_repeater_unified_lora_ota":
+                    self.assertEqual(ordinary["uf2_args"], "--portable")
+                    self.assertTrue(full_flags <= set(shlex.split(ordinary["flags"])))
+                    self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", ordinary["flags"])
+                    self.assertNotIn("-DOTA_FETCH_PIPELINE=1", ordinary["flags"])
+                else:
+                    self.assertEqual(ordinary["uf2_args"], "")
         other = recipe("RAK_3401_repeater_unified_lora_ota", embedded="2.4.12",
                        sensor_profile="full")
         self.assertFalse((full_flags | compact_flags) & set(shlex.split(other["flags"])))
@@ -198,6 +227,18 @@ class Nrf52SizeProfileTest(unittest.TestCase):
         self.assertEqual(result["full"], "1")
         self.assert_preserved_policy(result)
 
+    def test_small_slot_companions_keep_debug_and_ota_transports(self):
+        for target in ("GAT562_30S_Mesh_Kit_companion_radio_full", "RAK_WisMesh_Tag_companion_radio_full"):
+            with self.subTest(target=target):
+                flags = shlex.split(recipe(target, full=True)["flags"])
+                self.assertIn("-fno-tree-pre", flags)
+                self.assertIn("-DMESH_CLI_SHARE_REPLY_COPIES=1", flags)
+                self.assertIn("-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", flags)
+                self.assertIn("-DMESH_DEBUG=1", flags)
+                self.assertNotIn("-UMESH_DEBUG", flags)
+                self.assertIn("-DCOMPANION_FEATURE_USB_MOTA_SOURCE=1", flags)
+                self.assertIn("-DCOMPANION_FEATURE_BLE_MOTA_SOURCE=1", flags)
+
     def test_rak3401_full_keeps_usb_packet_logging_without_verbose_debug(self):
         result = recipe("RAK_3401_companion_radio_full", full=True)
         flags = shlex.split(result["flags"])
@@ -215,6 +256,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
 
     def test_nrf52_full_seeder_compresses_all_names_and_preserves_capabilities(self):
         for target in ("RAK_4631_companion_radio_full", "t1000e_companion_radio_full",
+                       "Heltec_t1_companion_radio_full", "Heltec_t096_companion_radio_full_femon",
+                       "Heltec_t096_companion_radio_full_femoff",
                        "WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full",
                        "Mesh_pocket_companion_radio_full"):
             with self.subTest(target=target):
@@ -224,7 +267,9 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
                 if target == "WioTrackerL1_companion_radio_full":
                     self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
-                if target.startswith(("WioTrackerL1_", "Heltec_t114_", "Mesh_pocket_")):
+                if target.startswith(("Heltec_t1_", "Heltec_t096_")):
+                    self.assertIn("-DED25519_COMPACT_FIELD=1", flags)
+                if target.startswith(("WioTrackerL1_", "Heltec_t114_", "Heltec_t1_", "Heltec_t096_", "Mesh_pocket_")):
                     self.assertIn("-DMESH_NRF52_COMPANION_CLI_PACKING=1", flags)
                     self.assertIn("-DMESH_DEBUG=1", flags)
                     self.assertNotIn("-UMESH_DEBUG", flags)
@@ -298,7 +343,11 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                         added.extend(("-DOTA_FETCH_PIPELINE=2", "--param=max-crossjump-edges=1000",
                                       "-fno-inline-functions", "-DMESH_CLI_SHARE_REPLY_COPIES=1",
                                       "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", "-DED25519_COMPACT_FIELD=1",
-                                      "-DMESH_CLI_SHARE_ERROR_PREFIXES=1"))
+                                      "-DMESH_CLI_SHARE_ERROR_PREFIXES=1", "-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1",
+                                      "-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1",
+                                      "-fno-caller-saves", "-fno-tree-dominator-opts",
+                                      "-fno-reorder-blocks", "-fno-tree-loop-im", "-fno-tree-pre",
+                                      "-fno-tree-slsr", "-fno-code-hoisting"))
                     self.assertCountEqual(flags[len(seed):], added)
                     unflags = shlex.split(result["unflags"])
                     self.assertIn("-Ofast", unflags)

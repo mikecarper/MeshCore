@@ -56,6 +56,7 @@ extern "C" {
 extern uint8_t __regulator_recovery_start__[] __attribute__((weak));
 extern uint8_t __regulator_recovery_end__[] __attribute__((weak));
 extern volatile uint32_t __otafix_health__ __attribute__((weak));
+bool meshPrepareDfuScratch() __attribute__((weak));
 }
 
 void mesh::ota::confirmBootHealth() {
@@ -196,6 +197,11 @@ bool NRF52Board::rebootToBootloader(uint8_t entry) {
   uint8_t sd_enabled = 0;
   if (mesh_nrf52::softdeviceIsEnabled(sd_enabled) != NRF_SUCCESS) return false;
 
+  // Never let DFU claim a page still needed for interrupted compaction.
+  if (meshPrepareDfuScratch && !meshPrepareDfuScratch()) {
+    reboot();
+    return false;
+  }
   if (sd_enabled) {
     if (sd_power_gpregret_clr(0, 0xFF) != NRF_SUCCESS
         || sd_power_gpregret_set(0, entry) != NRF_SUCCESS) {

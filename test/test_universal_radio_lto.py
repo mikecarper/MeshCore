@@ -71,7 +71,7 @@ class UniversalRadioLtoTests(unittest.TestCase):
                                                             target=target.replace("_ble", "_usb"))))
 
     def test_c6_full_repeaters_use_riscv_lto_link_flags(self):
-        for target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_", "M5Stack_Unit_C6L_repeater"):
+        for target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_", "Meshimi_repeater_", "M5Stack_Unit_C6L_repeater"):
             with self.subTest(target=target):
                 options = dict(mcu="esp32c6", board="esp32-c6-devkitm-1", target=target)
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
@@ -138,6 +138,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                                        ("1", "LilyGo_T3S3_repeater", False),
                                        ("1", "LilyGo_T3S3_room_server", False),
                                        ("0", "LilyGo_T3S3_room_server", False),
+                                       ("1", "Meshimi_repeater_", True),
+                                       ("0", "Meshimi_repeater_", False),
                                        ("1", "M5Stack_Unit_C6L_repeater", True),
                                        ("0", "M5Stack_Unit_C6L_repeater", False),
                                        ("1", "LilyGo_T3S3_repeater_observer_mqtt", True),

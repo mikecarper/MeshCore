@@ -22,6 +22,9 @@ TARGETS = {
     'Tiny_Relay_companion_radio_usb': 'stm32wle5ccu',
 }
 NRF52_DISPLAY_PROFILES = {
+    'Heltec_t1_companion_radio_usb': ('HELTEC_T1', 'Heltec_t1_companion_radio_full'),
+    'Heltec_t096_companion_radio_usb_femon': ('HELTEC_T096', 'Heltec_t096_companion_radio_full_femon'),
+    'Heltec_t096_companion_radio_usb_femoff': ('HELTEC_T096', 'Heltec_t096_companion_radio_full_femoff'),
     'Heltec_t114_companion_radio_usb': ('HELTEC_T114', 'Heltec_t114_companion_radio_full'),
     'Mesh_pocket_companion_radio_usb': ('HELTEC_MESH_POCKET', 'Mesh_pocket_companion_radio_full'),
     'WioTrackerL1_companion_radio_ble': ('WIO_TRACKER_L1', 'WioTrackerL1_companion_radio_full'),
@@ -228,7 +231,7 @@ def parse_literal_expression(expression):
     return (''.join(output),) if output and index == len(expression) else None
 
 
-def source_records(source, eligible=None, *, ota=False):
+def source_records(source, eligible=None, *, ota=False, extra_replies=False):
     eligible = set(STM32_TEXTS) if eligible is None else set(eligible)
     masked = _mask(source)
     records = []
@@ -257,7 +260,13 @@ def source_records(source, eligible=None, *, ota=False):
             continue
         if texts and prefix is not None:
             texts = tuple(prefix + text for text in texts)
-        if not texts or texts[-1] not in eligible:
+        if extra_replies:
+            # Only ordinary, single-literal calls in the reviewed RAK sources.
+            # Keep the existing format buffer and leave short literals alone.
+            if (prefix or function not in ('strcpy', 'sprintf', 'snprintf') or not texts
+                    or len(texts) != 1 or not 12 <= len(texts[0]) < MANIFEST['format_capacity']):
+                continue
+        elif not texts or texts[-1] not in eligible:
             continue
         records.append({'function': function, 'expression': expression,
                         'texts': texts, 'args': args, 'begin': match.start(), 'end': end})
@@ -312,12 +321,15 @@ def mini_patched_source(relative, source):
     return _checked_transform(relative, source, expected, MINI_PROFILE['extra_literals'])
 
 
-def rak4631_ota_patched_source(source):
+def rak4631_ota_patched_source(source, *, repeater=False):
     profile = MANIFEST['rak4631_ota']
     if digest(source) != profile['input_sha']:
         raise ValueError('unreviewed RAK4631 packed OTA CLI source')
-    return _checked_transform(RAK4631_OTA_SOURCE, source, profile,
-                              profile['literals'], ota=True)
+    texts = profile['literals']
+    if repeater:
+        profile = MANIFEST['rak_repeater_ota']
+        texts = texts + profile['extra_literals']
+    return _checked_transform(RAK4631_OTA_SOURCE, source, profile, texts, ota=True)
 
 
 def generated_header(*, nrf52=False, rak4631_ota=False):
@@ -349,11 +361,13 @@ def generated_header(*, nrf52=False, rak4631_ota=False):
     return _render_header(arrays)
 
 
-def generate_repeater_header(build_env, preprocess, *, mini):
+def generate_repeater_header(build_env, preprocess, *, mini, rak_ota=False, extra_records=()):
     arrays = {}
+    compact = set()
 
     def collect(records):
         for record in records:
+            compact.add(record['texts'][-1])
             for text in record['texts']:
                 if record['function'] != 'strcpy' and len(text) >= MANIFEST['format_capacity']:
                     raise ValueError('packed repeater format exceeds its existing buffer')
@@ -366,7 +380,7 @@ def generate_repeater_header(build_env, preprocess, *, mini):
     if len(arrays) != MINI_PROFILE['array_count']:
         raise ValueError('unreviewed Mini CLI array count')
     # Reuse the reviewed radio-profile transformation and its checked set
-    # of format strings. All compact repeaters use the same dictionary.
+    # of format strings.
     source = (ROOT / RADIO_PROFILE_SOURCE).read_text(encoding='utf-8')
     if digest(source) != SOURCES[RADIO_PROFILE_SOURCE]['input_sha']:
         raise ValueError('unreviewed packed CLI source: ' + RADIO_PROFILE_SOURCE)
@@ -374,9 +388,17 @@ def generate_repeater_header(build_env, preprocess, *, mini):
                                     SOURCES[RADIO_PROFILE_SOURCE], STM32_TEXTS)
     collect(records)
     build_env.Append(CPPDEFINES=['MESH_STM32_MINI_CLI_PACKING' if mini else 'MESH_REPEATER_CLI_PACKING'])
-    # Train on the literals linked by the exact Mini release profile. It
-    # shares few of the long Companion radio and Bluetooth replies.
-    codec = CODEC_MODULE.train([arrays[name] for name in MINI_PROFILE['training_literals']])
+    if rak_ota:
+        # The full RAK repeater also uses the reviewed OTA CLI replies.
+        # Train on the compact variants selected by this profile.
+        source = preprocess(RAK4631_OTA_SOURCE, (ROOT / RAK4631_OTA_SOURCE).read_text(encoding='utf-8'))
+        _, records = rak4631_ota_patched_source(source, repeater=True)
+        collect(records)
+        collect(extra_records)
+        codec = CODEC_MODULE.train(sorted(compact))
+    else:
+        # Retain the existing Mini dictionary for other repeater profiles.
+        codec = CODEC_MODULE.train([arrays[name] for name in MINI_PROFILE['training_literals']])
     directory = 'stm32-mini-packed-cli' if mini else 'repeater-packed-cli'
     _install_header(build_env, directory, _render_header(arrays, codec))
 

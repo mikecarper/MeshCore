@@ -1089,6 +1089,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
         && _prefs.batt_fwd_resume_mv > _prefs.batt_fwd_suspend_mv;
   }
   bool isForwardDisabled() const { return _prefs.disable_fwd || batt_fwd_suspended; }
+  bool batteryAllowsTransmit(const mesh::Packet* packet) const;
   void checkBattForwarding();
   void handleBatteryCmd(const char* args, char* reply);
   bool applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint16_t preamble = 0, bool temporary = false);
@@ -1211,6 +1212,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   void recordPublicChannelClockSample(const mesh::Packet* packet);
   bool estimateMeshClock(uint32_t& estimate, uint8_t& fresh_count,
                          uint8_t& agreeing_count, uint8_t& required_count) const;
+  void adjustClock(uint32_t old_now, uint32_t estimate);
   bool applyClockEstimate(uint32_t estimate, uint8_t source, uint8_t sample_count);
   void checkClockSync();
   void formatClockSyncStatus(const char* args, char* reply, size_t reply_len) const;
@@ -1455,8 +1457,18 @@ public:
   bool supportsFleetControl() const override { return true; }
 #if MESH_ENABLE_FLEET_CONTROL
   bool getFleetLocation(int32_t& latitude_e6, int32_t& longitude_e6) const override;
+  bool setFleetClock(uint32_t epoch) override;
   void beginFleetCommand() override { fleet_command_ = true; }
-  void endFleetCommand() override { fleet_command_ = false; }
+  uint8_t fleet_filter_owner_ = 0;
+#if MESH_ENABLE_FLOOD_RULE_ENGINE
+  bool prepareFleetFilter(uint8_t row, uint8_t owner) override {
+    if (!FloodRuleExtensions::allowFleetRow(flood_packet_filters, flood_packet_filter_slots, row, owner))
+      return false;
+    fleet_filter_owner_ = owner;
+    return true;
+  }
+#endif
+  void endFleetCommand() override { fleet_command_ = false; fleet_filter_owner_ = 0; }
   bool hasFleetReplyMutation() const override { return fleet_schedule_pending_; }
   void finishFleetReplyMutation(bool delivered) override;
 #endif

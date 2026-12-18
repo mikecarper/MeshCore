@@ -119,6 +119,7 @@ nav:
   - Research: research/index.md
   - Releases:
       - Current - 1.19.0.1 USA Cascade: releases/1.19.0.1.md
+      - Candidate - 1.19.0.2 USA Cascade: releases/1.19.0.2.md
       - 1.18.0.2 USA Cascade: releases/1.18.0.2.md
       - 1.18.0.1 USA Cascade: releases/1.18.0.1.md
       - Previous releases:

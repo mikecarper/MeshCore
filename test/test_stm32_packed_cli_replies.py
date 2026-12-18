@@ -383,6 +383,60 @@ int main() {
         self.assertGreater(len(records), 0)
         with self.assertRaises(ValueError):
             self.pack.rak4631_ota_patched_source(original + '\n')
+        self.check_ota_wrappers(original, records, header, self.pack.NRF52_FLAG)
+
+    def test_rak_repeater_ota_formats_retain_bytes_and_browser_markers(self):
+        trim = load_script('rak_repeater_prefix', 'nrf52_cli_prefix_trim.py')
+        relative = self.pack.RAK4631_OTA_SOURCE
+        original = trim.patched_source(relative, (ROOT / relative).read_text(encoding='utf-8'))
+        patched, records = self.pack.rak4631_ota_patched_source(original, repeater=True)
+        self.assertEqual(len(records), 100)
+        for marker in ('OTA: status', 'get <id> flash | install', 'ota installhash <64-hex-container-sha256>'):
+            self.assertIn(marker, patched)
+        with tempfile.TemporaryDirectory(prefix='rak-repeater-packed-') as directory:
+            env = PackingEnvironment(test_build=directory, CPPDEFINES=[], CPPPATH=[])
+            self.pack.generate_repeater_header(env, trim.patched_source, mini=False, rak_ota=True)
+            generated = Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h'
+            header = generated.read_text(encoding='ascii')
+        self.check_ota_wrappers(original, records, header, 'MESH_REPEATER_CLI_PACKING')
+
+    def test_rak4631_unified_full_extra_replies(self):
+        trim = load_script('rak_full_prefix', 'nrf52_cli_prefix_trim.py')
+        target = 'RAK_4631_repeater_unified_lora_ota'
+        flags = ['-DRAK_4631=1', '-DENABLE_OTA=1', '-DMESH_CLI_SHARE_REPLY_COPIES=1',
+                 '-DMESH_CLI_SHARE_ERROR_PREFIXES=1', '-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1']
+        with tempfile.TemporaryDirectory(prefix='rak-unified-full-') as directory:
+            def install(name, options):
+                env = PackingEnvironment(test_build=directory, PIOENV=name, test_mcu='nrf52840',
+                    SRC_FILTER=['+<../examples/simple_repeater>'], BUILD_FLAGS=options, CPPDEFINES=[])
+                trim.install(env)
+                return env, {pattern: hook for hook, pattern in env['hooks']}
+
+            # Reduced and the older storage-specific profile keep their own dictionaries.
+            for name, options in ((target, flags[:-1]),
+                                  ('RAK_4631_repeater_lora_ota_no_external_sensors', flags)):
+                _, hooks = install(name, options)
+                self.assertNotIn('*OtaApply.cpp', hooks)
+
+            env, hooks = install(target, flags)
+            records = []
+            for relative in trim.RAK4631_FULL_REPLIES:
+                path = ROOT / relative
+                source = path.read_text(encoding='utf-8')
+                expected, calls = trim.rak4631_full_replies(self.pack, relative, source)
+                hooks['*' + path.name](env, PackingNode(path))
+                copy = Path(directory) / 'nrf52-cli-prefix' / relative
+                self.assertEqual(copy.read_text(encoding='utf-8'), expected)
+                self.assertEqual(source, path.read_text(encoding='utf-8'))
+                with self.assertRaisesRegex(ValueError, 'unreviewed'):
+                    trim.rak4631_full_replies(self.pack, relative,
+                                            source + '\nsnprintf(reply, 64, "new unreviewed message");')
+                records.extend(calls)
+            self.assertEqual(len(records), 312)
+            header = (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_text(encoding='ascii')
+        self.check_ota_wrappers('', records, header, 'MESH_REPEATER_CLI_PACKING')
+
+    def check_ota_wrappers(self, original, records, header, flag):
         program = r"""
 #include <assert.h>
 #include <stdio.h>
@@ -417,7 +471,7 @@ static void checkFormat(const uint8_t* input, const char* format, Args... args) 
 }
 int main() {
 """
-        format_token = re.compile(r'%%|%[-+#0 ]*\d*(?:\.\d+)?(ll|l|z)?([sciudoxX])')
+        format_token = re.compile(r'%%|%[-+#0 ]*\d*(?:\.\d+)?(ll|l|z)?([sciudoxXfg])')
         signed = {None: '-31', 'l': '-31L', 'll': '-31LL'}
         unsigned = {None: '123u', 'l': '123UL', 'll': '123ULL', 'z': 'size_t(123)'}
         modes = [[], []]
@@ -444,6 +498,8 @@ int main() {
                         arguments.append('"example"')
                     elif conversion == 'c':
                         arguments.append("int('A')")
+                    elif conversion in 'fg':
+                        arguments.append('12.375')
                     elif conversion in 'di':
                         arguments.append(signed[length])
                     else:
@@ -456,7 +512,7 @@ int main() {
             for compact, calls in enumerate(modes):
                 with self.subTest(compact=compact):
                     binary = compile_native(program + '\n'.join(calls) + '\n}\n', folder,
-                        ['-DNRF52_PLATFORM=1', '-D' + self.pack.NRF52_FLAG + '=1',
+                        ['-DNRF52_PLATFORM=1', '-D' + flag + '=1',
                          '-DMESH_CLI_COMPACT_REPLIES=' + str(compact),
                          '-I', str(ROOT / 'src'), '-I', str(folder), str(IMPLEMENTATION)])
                     subprocess.run([str(binary)], check=True, timeout=30)
@@ -630,6 +686,9 @@ class Stm32PackedReplyPolicyTest(unittest.TestCase):
 
     def test_display_companions_require_matching_hardware_and_full_variant(self):
         profiles = (
+            ('Heltec_t1_companion_radio_usb', 'HELTEC_T1', 'Heltec_t1_companion_radio_full'),
+            ('Heltec_t096_companion_radio_usb_femon', 'HELTEC_T096', 'Heltec_t096_companion_radio_full_femon'),
+            ('Heltec_t096_companion_radio_usb_femoff', 'HELTEC_T096', 'Heltec_t096_companion_radio_full_femoff'),
             ('Heltec_t114_companion_radio_usb', 'HELTEC_T114', 'Heltec_t114_companion_radio_full'),
             ('WioTrackerL1_companion_radio_ble', 'WIO_TRACKER_L1', 'WioTrackerL1_companion_radio_full'),
             ('Mesh_pocket_companion_radio_usb', 'HELTEC_MESH_POCKET', 'Mesh_pocket_companion_radio_full'),

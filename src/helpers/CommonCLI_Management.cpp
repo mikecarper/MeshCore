@@ -308,6 +308,7 @@ void CommonCLI::beginManagement(mesh::Mesh& mesh, FILESYSTEM* fs) {
 
 #if MESH_ENABLE_FLEET_CONTROL
 bool CommonCLI::handleFleetCommand(const char* command, char* reply) {
+  if (_fleet_channel && _fleet_channel->handleClock(command, reply, 160)) return true;
   const bool fleet_command = !strncmp(command, "get fleet.", 10)
       || !strncmp(command, "set fleet.", 10);
   if (!fleet_command) return false;
@@ -319,7 +320,7 @@ bool CommonCLI::handleFleetCommand(const char* command, char* reply) {
     strcpy(reply, "Err - fleet control memory unavailable"); return true;
   }
   if (!_fleet_channel->handleConfig(command, reply, 160)) {
-    strcpy(reply, "Err - use fleet.channel, fleet.controller, or fleet.stats");
+    strcpy(reply, "Err - use fleet.channel, fleet.controller, fleet.mode or fleet.stats [.1-.4]");
   }
   return true;
 }

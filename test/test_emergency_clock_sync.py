@@ -116,6 +116,8 @@ class EmergencyClockSyncTests(unittest.TestCase):
             "void MyMesh::recordClockSyncSample(",
             "bool MyMesh::estimateMeshClock(",
             "static uint32_t rebaseClockTimestamp(",
+            "void MyMesh::adjustClock(",
+            "bool MyMesh::setFleetClock(",
             "bool MyMesh::applyClockEstimate(",
             "void MyMesh::checkClockSync(",
             "void MyMesh::formatClockSyncStatus(")))
@@ -141,6 +143,8 @@ class EmergencyClockSyncTests(unittest.TestCase):
             "void MeshClockSync::recordSample(",
             "bool MeshClockSync::estimate(",
             "uint32_t rebaseTimestamp(",
+            "void MeshClockSync::adjustClock(",
+            "bool MeshClockSync::setFleetClock(",
             "bool MeshClockSync::applyEstimate(",
             "void MeshClockSync::checkClock(",
             "void MeshClockSync::loop(",
@@ -171,6 +175,9 @@ class EmergencyClockSyncTests(unittest.TestCase):
                 result = subprocess.run([str(self.binary), role, name],
                                         capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_signed_fleet_clock_uses_sync_calendar_and_repairs_relative_state(self):
+        self.scenario("fleet", roles=("room", "repeater"))
 
     def test_emergency_entry_exit_and_each_success_preserve_the_correct_anchor(self):
         self.scenario("transitions")

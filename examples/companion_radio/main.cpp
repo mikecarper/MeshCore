@@ -3006,13 +3006,14 @@ static bool saveCompanionWiFiPreference(bool enabled) {
   static constexpr char companion_ble_interval_path[] = "/ble_interval_v1";
   static FILESYSTEM* companion_ble_interval_fs = nullptr;
 
-  static void loadCompanionBluetoothInterval(FILESYSTEM* fs, uint16_t default_ms) {
+  static void loadCompanionBluetoothInterval(FILESYSTEM* fs) {
     companion_ble_interval_fs = fs;
     uint16_t units = 0;
     const bool saved = mesh::storage::readFixedSettingsFile(fs, companion_ble_interval_path,
             reinterpret_cast<uint8_t*>(&units), sizeof(units))
         && (units == 0 || (units >= 6 && units <= 2400));
-    bluetooth_interface.setPreferredInterval(saved ? units : (default_ms * 4 + 2) / 5);
+    // Zero keeps the normal 15-30 ms range, including when idle.
+    bluetooth_interface.setPreferredInterval(saved ? units : 0);
   }
 
   __attribute__((noinline))
@@ -4185,28 +4186,8 @@ void setup() {
   }
 #endif
 
-#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) \
-    || (defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)))
-  // Keep the existing BLE timing policy separate from CPU idle polling.
-#if CARDPUTER_ADV_UI || defined(PIN_USER_BTN_ANA) \
-    || (defined(PIN_USER_BTN) && !defined(HELTEC_V4_DISPLAY_UNIFIED) && !defined(HELTEC_V4_R8))
-  constexpr bool long_idle_defaults = false;
-#elif defined(DISPLAY_CLASS)
-  const bool long_idle_defaults = disp == nullptr;
-#else
-  constexpr bool long_idle_defaults = true;
-#endif
-#if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
-#if defined(T1000_E) || defined(RAK_WISMESH_TAG) || defined(MESH_TRACKER_X1) || defined(LILYGO_TECHO_CARD)
-  constexpr bool card_tracker = true;
-#else
-  constexpr bool card_tracker = false;
-#endif
-  loadCompanionBluetoothInterval(regulator_prefs_fs,
-      (card_tracker || long_idle_defaults) ? mesh::power::headlessCompanionBleIntervalMs : 0);
-#elif defined(ESP32_PLATFORM)
-  bluetooth_interface.setLongIdleTiming(long_idle_defaults);
-#endif
+#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
+  loadCompanionBluetoothInterval(regulator_prefs_fs);
 #endif
 
   int radioinit_attempts = 0;
@@ -4294,6 +4275,7 @@ void setup() {
       // DataStore validates primary first, then retries/rebuilds ExtraFS.
       if (!extra_fs_map_ready || !extra_fs_geometry_valid
           || ExtraFS.recoveryPending()
+          || !ExtraFS.recoverDfuScratch()
           || !ExtraFS.Adafruit_LittleFS::begin()) {
         if (!extra_fs_map_ready) {
           MESH_DEBUG_PRINTLN("CustomLFS: bad-page map unreadable; preserving ExtraFS and blocking writes");
@@ -4744,9 +4726,9 @@ void setup() {
   sensors.begin();
 
 #if ENV_INCLUDE_GPS == 1
-  // Device power saving applies a 10-minute awake, 30-minute sleep GPS cycle.
+  // Device power saving applies a 10-minute awake, 15-minute sleep GPS cycle.
   if (sensors.getLocationProvider() != NULL) {
-    sensors.getLocationProvider()->setPowerSavingProfile(600, 1800);
+    sensors.getLocationProvider()->setPowerSavingProfile(600, 900);
     sensors.setPowerSavingEnabled(
         the_mesh.getNodePrefs()->powersaving_enabled != 0);
   }
@@ -4878,6 +4860,25 @@ bool mesh::ota::companion_trial_services_ready() {
   }
 #endif
   return true;
+}
+#endif
+
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
+static void serviceDfuScratch(bool morse_timing) {
+  // No wakeups or persistent bookkeeping. Keep daily stale-page cleanup
+  // cheap; only consider moving files after seven days of uptime.
+  constexpr uint32_t day = 86400000UL;
+  static uint32_t next_check = 60000, last_weekly = 0;
+  const uint32_t now = millis();
+  if (int32_t(now - next_check) < 0) return;
+  next_check = now + 5000;
+  if (morse_timing || mesh::ota::ota_nrf52_trial_pending() || !usbLoggingRecoverySafe(nullptr)) return;
+  const bool weekly = now - last_weekly >= 7 * day;
+  if (!store.prepareDfuScratch(true, weekly)) {
+    if (weekly) last_weekly = now;
+    next_check = now + day;
+  }
+  if (ExtraFS.dfuSwitchPending()) board.reboot();
 }
 #endif
 
@@ -5014,10 +5015,6 @@ void loop() {
   // remaining CDC FIFO capacity now; later loops retain any unwritten suffix.
   mesh::serviceUsbTerminalPort();
 #endif
-#if defined(ESP32_PLATFORM) && defined(BLE_PIN_CODE)
-  bluetooth_interface.setTimingTransferPending(the_mesh.hasActiveSerialTransfer()
-      || board.isOTAUpdateRunning());
-#endif
   interface_manager.loop();
 #if defined(ESP32_PLATFORM) && defined(ENABLE_WIFI_INTERFACE) && defined(ENABLE_ESP_MDNS)
   companion_mdns.loop(wifi_interface.isEnabled() && WiFi.status() == WL_CONNECTED,
@@ -5102,6 +5099,9 @@ void loop() {
   mesh::esp32::voltage::service(morse_timing, [] { return the_mesh.canRecoverUsbLogging(); });
 #endif
   if (mesh::serviceUsbLoggingWatchdog(usbLoggingRecoverySafe)) board.reboot();
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
+  serviceDfuScratch(morse_timing);
+#endif
 #ifdef TBEAM_1W
   board.updateFanControl();
 #endif
@@ -5112,9 +5112,6 @@ void loop() {
 #ifdef ESP32_PLATFORM
   board.servicePowerTestControls(!interface_manager.hasPendingIO());
   serviceCompanionPowerSaving();
-#if defined(BLE_PIN_CODE)
-  bluetooth_interface.setTimingPowerSaving(the_mesh.getNodePrefs()->powersaving_enabled);
-#endif
 #endif
 #if defined(NRF52_PLATFORM)
   if (the_mesh.getNodePrefs()->powersaving_enabled && the_mesh.isDualRadioActive()

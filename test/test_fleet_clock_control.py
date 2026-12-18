@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Deliver real signed fleet requests to the production CommonCLI clock branches.
+"""Exercise signed FleetChannel clock commands and ordinary CommonCLI setters.
 
-Receiver, codec and anti-replay storage run unchanged. Shared fleet-runtime
-fixtures provide hardware I/O and real OpenSSL Ed25519/AES/MAC interfaces. The
-CommonCLI setter and manual-clock hook ordering are extracted from production;
-only the RTC peripheral and reply date formatting are adapted for the host.
+The host uses the production receiver, codec and replay storage with OpenSSL
+and a simulated RTC. The role callbacks and their calendar bounds are tested
+separately in test_emergency_clock_sync.
 """
 
 from pathlib import Path
@@ -41,7 +40,17 @@ class DateTime {
 };
 
 @ATOI@
-struct ManualClockCallbacks {
+struct ManualClockCallbacks : FleetReplyHooks {
+  explicit ManualClockCallbacks(Clock& c):clock(c){}
+  // Use a fixed acceptance window to check dispatch and error propagation.
+  bool setFleetClock(uint32_t epoch) override {
+    if (epoch < FleetCommand::MinEpoch || epoch > FleetCommand::MinEpoch + 315360000u) return false;
+    if (epoch != clock.now) {
+      clock.setCurrentTime(epoch);
+      onManualClockSet();
+    }
+    return true;
+  }
   Clock& clock;
   unsigned hooks = 0;
   uint32_t observed = 0;
@@ -67,9 +76,9 @@ struct Fixture {
   fs::FS disk;
   Mesh mesh;
   RadioProfileCLI profiles;
-  FleetChannel fleet{&disk};
-  LocalIdentity publisher;
   CommonCLI cli{mesh.clock};
+  FleetChannel fleet{&disk, &cli.callbacks};
+  LocalIdentity publisher;
   unsigned dispatched = 0;
   char reply[160] = {};
   Fixture() { enroll(fleet, publisher); bind(fleet, mesh, profiles); }
@@ -83,7 +92,8 @@ struct Fixture {
           ++dispatched;
           assert(storage::readLE32(disk.files.at(Path).data() + 56) == sequence);
           assert(profiles.command);
-          cli.clockCommand(sequence, command_text, response);
+          if (!destination.handleClock(command_text, response, 160))
+            cli.clockCommand(sequence, command_text, response);
           strcpy(reply, response);
         });
     return dispatched - before;
@@ -149,23 +159,44 @@ int main(int argc, char** argv) {
     // The signed request sequence, rather than the requested clock value,
     // remains the durable anti-replay identity.
     assert(storage::readLE32(f.disk.files.at(Path).data() + 56) == initial);
-  } else if (scenario == "backward_and_equal") {
-    Packet sync = command(f.publisher, initial - 1, "clock sync");
-    assert(f.offer(sync) == 1);
+  } else if (scenario == "backward_sync" || scenario == "backward_time"
+             || scenario == "filter_sync" || scenario == "filter_time") {
+    const bool sync = scenario == "backward_sync" || scenario == "filter_sync";
+    const bool filters = scenario == "filter_sync" || scenario == "filter_time";
+    const char* mode = filters ? "filters" : (sync ? "tempradio" : "clock");
+    assert(config(f.fleet, std::string("set fleet.mode ") + mode).find("OK") == 0);
+    const uint32_t sequence = sync ? initial - 45 : initial;
+    const uint32_t requested = sync ? sequence + 1 : initial - 40;
+    const std::string text = sync ? "clock sync" : "time " + std::to_string(requested);
+    auto packet = command(f.publisher, sequence, text.c_str());
+    assert(f.offer(packet) == 1 && f.mesh.clock.now == requested);
+    assert(f.mesh.clock.sets == 1 && f.cli.callbacks.hooks == 1);
+    assert(storage::readLE32(f.disk.files.at(Path).data() + 56) == sequence);
+    assert(!f.fleet.handleClock("time 1735689600", f.reply, sizeof(f.reply)));
+    f.unchanged(packet);
+    FleetChannel reboot(&f.disk, &f.cli.callbacks);
+    assert(!f.offer(packet, &reboot) && f.mesh.clock.sets == 1);
+    // Another valid request must use a newer sequence even after the clock rewinds.
+    Packet stale = command(f.publisher, sequence - 1, "clock sync");
+    assert(!f.offer(stale, &reboot));
+    Packet next = command(f.publisher, sequence + 1, "clock");
+    assert(f.offer(next, &reboot) == 1 && f.mesh.clock.now == requested);
+  } else if (scenario == "bounds") {
+    Packet invalid = command(f.publisher, initial, "time 4294967295");
+    assert(f.offer(invalid) == 1 && strstr(f.reply, "outside sync range"));
+    assert(f.mesh.clock.now == initial && !f.mesh.clock.sets && !f.cli.callbacks.hooks);
+    const auto same = "time " + std::to_string(initial);
+    Packet equal = command(f.publisher, initial + 1, same.c_str());
+    assert(f.offer(equal) == 1 && !f.mesh.clock.sets && !f.cli.callbacks.hooks);
+    Packet lower = command(f.publisher, initial + 2, "time 1735689600");
+    assert(f.offer(lower) == 1 && f.mesh.clock.now == FleetCommand::MinEpoch);
+  } else if (scenario == "direct_forward_only") {
+    const std::string earlier = "time " + std::to_string(initial - 1);
+    f.cli.clockCommand(initial, earlier.c_str(), f.reply);
     assert(strstr(f.reply, "clock cannot go backwards"));
-    Packet equal = command(f.publisher, initial, "clock sync");
-    assert(f.offer(equal) == 1);
+    f.cli.clockCommand(initial - 10, "clock sync", f.reply);
     assert(strstr(f.reply, "clock cannot go backwards"));
-    const std::string backward = "time " + std::to_string(initial - 1);
-    Packet earlier = command(f.publisher, initial + 1, backward.c_str());
-    assert(f.offer(earlier) == 1);
-    assert(strstr(f.reply, "clock cannot go backwards"));
-    const std::string same = "time " + std::to_string(initial);
-    Packet unchanged = command(f.publisher, initial + 2, same.c_str());
-    assert(f.offer(unchanged) == 1);
-    assert(strstr(f.reply, "clock cannot go backwards"));
-    assert(f.mesh.clock.now == initial && f.mesh.clock.sets == 0);
-    assert(f.cli.callbacks.hooks == 0);
+    assert(f.mesh.clock.now == initial && !f.mesh.clock.sets && !f.cli.callbacks.hooks);
   } else if (scenario == "signatures_and_target") {
     const std::string text = "time " + std::to_string(initial + 20);
     Packet valid = command(f.publisher, initial, text.c_str());
@@ -338,11 +369,24 @@ class SHA256 : public SHA256Base {{ public:
     def test_clock_sync_uint32_boundary_never_wraps_rtc_or_fires_manual_hook(self):
         self.scenario("sync_uint32_boundary")
 
-    def test_explicit_forward_time_calls_production_setter_and_hook(self):
+    def test_explicit_forward_time_calls_role_setter_and_hook(self):
         self.scenario("explicit_forward")
 
-    def test_backward_and_equal_clock_requests_never_set_rtc_or_call_hook(self):
-        self.scenario("backward_and_equal")
+    def test_signed_sync_can_correct_fast_relay_and_preserve_replay(self):
+        self.scenario("backward_sync")
+
+    def test_signed_explicit_time_can_move_clock_back_and_preserve_replay(self):
+        self.scenario("backward_time")
+
+    def test_filter_publisher_can_correct_fast_clock_and_preserve_replay(self):
+        self.scenario("filter_sync")
+        self.scenario("filter_time")
+
+    def test_signed_clock_rejects_invalid_target_and_skips_equal_time(self):
+        self.scenario("bounds")
+
+    def test_ordinary_cli_remains_forward_only(self):
+        self.scenario("direct_forward_only")
 
     def test_invalid_signature_publisher_and_target_cannot_change_clock(self):
         self.scenario("signatures_and_target")

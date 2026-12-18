@@ -3255,7 +3255,7 @@ void RadioLibWrapper::serviceDirectionPolicy() {
   // scanner or calibration may reopen it. Ordinary TX/CAD stays available.
   if (!_direction_receive_disabled || state != STATE_IDLE || _rx_ps_armed
       || hasPendingRadioInterrupt()) {
-    if (_rx_ps_armed) stopReceiveDutyCycle();
+    stopReceiveDutyCycle();
     if (_radio->standby() != RADIOLIB_ERR_NONE
         || _radio->clearIrqFlags(UINT32_MAX) != RADIOLIB_ERR_NONE) return;
     claimRadioInterrupt();
@@ -3570,7 +3570,7 @@ MC_RADIO_FAST_CODE_ATTR int RadioLibWrapper::startReceivePowerSaving() {
   if (_nf_calib_active && _rx_ps_armed && isPacketPendingOrReceiving()) {
     return RADIOLIB_ERR_NONE;
   }
-  if (_rx_ps_armed) stopReceiveDutyCycle();
+  stopReceiveDutyCycle();
 #if MESH_SX1262_TCXO
   if (_rx_ps_enabled && mesh::tcxo::state().blocked) {
     // A failed clock check must not trigger repeated short wakeups.
@@ -3647,6 +3647,7 @@ MC_RADIO_FAST_CODE_ATTR int RadioLibWrapper::startReceivePowerSaving() {
 }
 
 void RadioLibWrapper::stopReceiveDutyCycle() {
+  if (!_rx_ps_armed) return;
   // The duty-cycle sequencer only stops on RxDone or an explicit standby;
   // issuing other mode commands while it runs leads to undefined behaviour.
   const int16_t err = stopDutyCycleHardware();
@@ -3929,11 +3930,9 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
       }
       receiver_stopped = true;
       #endif
-      if (_rx_ps_armed) {
-        // RxDone stops the active receive window, but the duty-cycle RTC can
-        // still be running. Stop it before reading and re-arming another mode.
-        stopReceiveDutyCycle();
-      }
+      // RxDone stops the active receive window, but the duty-cycle RTC can
+      // still be running. Stop it before reading and re-arming another mode.
+      stopReceiveDutyCycle();
       len = _radio->getPacketLength();
       if (len > 0) {
         if (len > sz) { len = sz; }
@@ -4141,11 +4140,9 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   if (!reserveGfskAirtime(_active_profile, len, 0, true)) return false;
 #endif
   _rx_hold_continuous = false;
-  if (_rx_ps_armed) {
-    // stop the duty-cycle sequencer before SetTx, otherwise its next RTC
-    // event can fire mid-transmission and abort the TX
-    stopReceiveDutyCycle();
-  }
+  // stop the duty-cycle sequencer before SetTx, otherwise its next RTC
+  // event can fire mid-transmission and abort the TX
+  stopReceiveDutyCycle();
   _board->onBeforeTransmit();
   if (hasPendingRadioInterrupt()) {
     _board->onAfterTransmit();
@@ -4292,11 +4289,9 @@ bool RadioLibWrapper::isChannelActive(bool leave_standby_for_tx) {
 
   // cad: hardware channel activity detection
   if (_cad_enabled) {
-    if (_rx_ps_armed) {
-      // CAD cannot safely run on top of an active duty-cycle sequencer: its
-      // pending RTC event can force standby in the middle of the scan.
-      stopReceiveDutyCycle();
-    }
+    // CAD cannot safely run on top of an active duty-cycle sequencer: its
+    // pending RTC event can force standby in the middle of the scan.
+    stopReceiveDutyCycle();
     int16_t result = performChannelScan();
     state = STATE_IDLE;
     if (leave_standby_for_tx && result == RADIOLIB_CHANNEL_FREE && !_nf_calib_active

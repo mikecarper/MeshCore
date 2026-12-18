@@ -1,4 +1,7 @@
 #include "OtaManager.h"
+#if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
+#include "OtaSettingsSpill.h"
+#endif
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 #include "OtaDualBoot.h"
 #endif
@@ -1749,6 +1752,13 @@ void OtaManager::clearFetchIntent() {
   _fexpected_target = 0;
 }
 
+void OtaManager::releaseBorrowedPages() {
+#if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
+  // A failed or cancelled hybrid transfer is never resumable after reset.
+  if (_fetch && ota_settings().owner) _fetch->clear();
+#endif
+}
+
 void OtaManager::failFetch(FetchError error) {
   invalidateDirectTransport();
   if (_gfsk_recovery_enabled && _fstate == FETCHING && _have && !_gfsk_recovery_attempts
@@ -1766,6 +1776,7 @@ void OtaManager::failFetch(FetchError error) {
       _auto_failure_delay = OTA_AUTOFETCH_FAILURE_MAX_BACKOFF_MS;
     else _auto_failure_delay *= 2u;
   }
+  releaseBorrowedPages();
   _fetch_error = error;
   _fstate = FAILED;
   _paused_from = IDLE;
@@ -1788,6 +1799,10 @@ void OtaManager::completeFetch() {
   _auto_failure_delay = 0;
   _fetch_error = FETCH_ERROR_NONE;
   _fstate = COMPLETE;
+#if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
+  // A lost manual installer must not keep InternalFS read-only indefinitely.
+  if (ota_settings().owner) noteFetchActivity();
+#endif
   _paused_from = IDLE;
   _validate = false;
   _archive_fetch = false;
@@ -2761,6 +2776,11 @@ uint32_t OtaManager::pickMissingBlock() {
 }
 
 void OtaManager::loop() {
+#if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
+  if (_fstate == COMPLETE && ota_settings().owner &&
+      (uint32_t)(_now_ms - _fetch_wait_since_ms) >= 15u * 60u * 1000u)
+    failFetch(FETCH_ERROR_DATA_TIMEOUT);
+#endif
   releaseIdleColdBuffers();
   // Each source owns its own pending/retry state, so a burst of advertisements cannot overwrite another
   // seeder's query. Initial requests ask for all; recovery asks only for missing HAVE fragments.

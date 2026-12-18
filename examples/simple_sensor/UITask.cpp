@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/ServerPowerStatus.h>
 #include <helpers/MorseLoopPolicy.h>
 #include "target.h"
 #include <Arduino.h>
@@ -222,6 +223,11 @@ void UITask::renderCurrScreen() {
       snprintf(tmp, sizeof(tmp), "BW: %03.2f CR: %d", bw, cr);
     }
     _display->print(tmp);
+    if (_display->height() >= 60) {
+      mesh::ui::formatServerPower(tmp, sizeof(tmp), board.getBattMilliVolts(), _node_prefs->powersaving_enabled);
+      _display->setCursor(0, 50);
+      _display->print(tmp);
+    }
   }
 }
 

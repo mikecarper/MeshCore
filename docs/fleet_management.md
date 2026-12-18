@@ -9,10 +9,9 @@ title: Private fleet management
 
 # Private fleet management
 
-Fleet control lets one publisher send filtering, radio schedules, secondary-radio
-changes, and clock commands to
-all enrolled infrastructure nodes, regions, a geographic radius, one node, or a list of targets over a
-private LoRa channel.
+Fleet control lets a Companion send signed commands over private LoRa channels
+to all enrolled infrastructure nodes, regions, a geographic radius, one node
+or a list of targets. Each receiver chooses which commands to accept per channel.
 It is disabled until configured. It is supported on repeaters and room servers;
 fixed-size STM32 images omit it because of their flash limit.
 Both the publishing Companion and receivers need firmware built with fleet-control
@@ -57,7 +56,7 @@ get fleet.stats
 ```
 
 `get fleet.channel` reports enrollment, storage health, a channel hash, and the
-last accepted sequence. It does not reveal the channel key. `set fleet.channel
+last accepted sequence and mode. It does not reveal the channel key. `set fleet.channel
 off` disables reception; `set fleet.controller off` revokes the publisher. Key
 changes use the existing individually authenticated admin path, never fleet
 commands.
@@ -76,11 +75,134 @@ services; it prevents uncertain credentials or replay state from granting remote
 Fleet control.
 
 `get fleet.stats` includes `parts`, the number of fragments currently buffered
-across the two bounded, incomplete two-packet command slots.
+for this subscription. All four subscriptions share two incomplete command
+buffers, one receive queue and the signature verification budget.
 
 Nodes need a clock set to current UTC. Commands expire after ten minutes and may
 be at most one minute ahead of a receiver's clock. A bad clock fails closed;
 correct it through the normal administration path.
+
+## Choose a mode for each channel
+
+Each repeater or room server can follow up to **four private channels**.
+Each slot has its own channel key, publisher public key, mode and last accepted
+sequence. Configure the receiver through local or individually authenticated
+admin access. Publishers cannot change their own permissions.
+
+Add `.1` through `.4` to `fleet.channel`, `fleet.controller`, `fleet.mode` or
+`fleet.stats`. Commands without a suffix use slot 1. Existing enrollments
+keep their keys, replay protection and `full` mode. Slots 2 through 4 start
+`off`. Set the desired mode before adding credentials to a new slot 1.
+Use a different random channel key for each slot. One Companion may publish
+on several channels, or each can have its own publisher.
+
+Use `get fleet.channel.2` to check slot 2. The initial `on` means a channel
+key is present. The slot accepts commands only when the publisher is set,
+storage is healthy and the mode is enabled. A command outside the selected
+mode gets no reply. Check `get fleet.stats.2` for rejected commands.
+
+| Mode | What the publisher can do |
+| --- | --- |
+| `off` | Pause this subscription while keeping its keys and replay history. |
+| `filters` | Use all `clock` commands and read, set or delete individual numbered `fr.N`, `flood.rule.N` or `flood.filter.N` rows that are free or owned by this slot. |
+| `tempradio` | Use all `clock` commands, schedule temporary primary or secondary radio windows and start a temporary second profile. Use this on relays. |
+| `status` | Read `clock`, `get hardware`, `get radio2`, `get radio2.status`, `get radio2.timing` and `get tempradio2`. |
+| `clock` | Read UTC and clock sync settings. Correct the clock in either direction with `clock sync` or `time <epoch-seconds>`. |
+| `full` | Use the existing [supported fleet commands](#supported-controls), subject to role and hardware support. This includes OTA queries and guarded downloads, editing local filters and changing permanent schedules. |
+
+### Subscribe to a filter channel
+
+On the receiver, leave the main subscription alone and enroll slot 2.
+
+```text
+set fleet.mode.2 filters
+set fleet.controller.2 <filter-publisher-public-key-64-hex>
+set fleet.channel.2 <filter-channel-key-32-hex>
+get fleet.channel.2
+get fleet.stats.2
+```
+
+If the publisher added that private channel at index 3 on its Companion,
+it can send the following commands. The publisher's channel index and the
+receiver's slot number are independent.
+
+```text
+fleet send 3 clock
+fleet send 3 clock sync
+fleet send 3 set fr.12 type=grp_txt hops=6+ drop
+fleet send 3 get fr.12
+fleet send 3 del fr.12
+```
+
+Rule numbers refer to the node's actual table. Agree on a range of free rows
+with the publisher. A local rule or another subscription's rule at row 12
+blocks the operation, even when disabled. A local admin can replace or
+delete any rule. Replacing a row locally returns it to local control.
+
+Choose a publisher you trust to manage forwarding rules and correct UTC in
+either direction. Existing `filters` subscriptions gain these clock permissions
+when the receiver is updated. The publisher cannot clear the table, change
+global limits or edit sync settings.
+
+### Pass LoRa updates through a relay
+
+On a relay, enroll the update channel in slot 3 with `tempradio`.
+Send firmware requests to update targets through a trusted `full` channel.
+A `full` publisher can also modify filters and permanent radio schedules.
+
+```text
+set fleet.mode.3 tempradio
+set fleet.controller.3 <update-publisher-public-key-64-hex>
+set fleet.channel.3 <update-channel-key-32-hex>
+get fleet.mode.3
+```
+
+If that channel is at index 5 on the publishing Companion, check the relay
+clock and sync status first. If a correction is needed, send `clock sync`
+and wait for the reply before sending a schedule.
+
+```text
+fleet send 5 clock
+fleet send 5 get clock.sync.status
+fleet send 5 clock sync
+```
+
+For example, schedule a switch one minute from receipt and return after
+15 minutes on the update profile. Choose the primary or secondary profile.
+
+```text
+fleet send 5 set tempradioat 910.5,500,8,5,+1,+16
+fleet send 5 set tempradioat2 910.5,500,8,5,rxtx,+1,+16
+```
+
+Use your network's radio parameters and UTC endpoints for synchronized
+switching. The primary command uses the repeater scheduler so acknowledgements
+can leave on the original profile. The `tempradio` mode allows windows of
+1 to 120 minutes with relative endpoints, or up to 7200 seconds with absolute
+UTC endpoints. The same cap applies to `set tempradioat2` and immediate
+`set tempradio2`. This mode cannot save permanent profiles, cancel schedules
+or change OTA policy. The relay still needs a working forwarding path and the
+source and target must use the same radio settings during the window.
+See [LoRa OTA relay setup](lora_ota_automation.md#6-add-intermediate-relays)
+for hop limits and forwarding requirements.
+
+Only `full` accepts fleet OTA commands, including `ota status`, `ota stats`,
+`ota self` and [guarded OTA downloads](#hardware-and-role-conditions).
+The usual compatibility and signer checks apply. A target with local
+autoinstall enabled can install a successfully staged image.
+
+### Pause or change a subscription
+
+`set fleet.mode.2 off` pauses slot 2. `set fleet.controller.2 off` revokes its
+publisher and `set fleet.channel.2 off` removes its channel key. These actions
+retain the replay counter, existing rules and accepted radio windows. Rule
+ownership follows the slot across reboots and key changes. Review or remove
+its rules before assigning the slot to a different publisher.
+
+Single-channel installations using the original settings keep the old
+enrollment format. Additional slots or a restricted mode use a new store,
+and subscription-owned rules carry an ownership tag. Earlier firmware may
+reject those files. Keep a configuration backup before downgrading.
 
 ## Send commands from the app
 
@@ -368,8 +490,11 @@ a partial command. Two bounded assemblies are kept for up to five minutes
 from their respective first parts; duplicates do not extend those deadlines.
 Unverified fragment sequences cannot grant priority over another transfer. A
 third transfer replaces the oldest collection. A complete, valid signed command
-clears the partial collections, and durable replay checks remain authoritative.
-Reboot or changing enrollment discards the partial transfers.
+clears partial collections for its own subscription. Changing a slot's settings
+clears its partial transfers. Reboot clears them all. Replay counters persist.
+
+The following commands describe `full` mode. The receiver applies its
+[per-channel mode](#choose-a-mode-for-each-channel) to every signed command.
 
 | Control | Fleet commands |
 | --- | --- |
@@ -377,7 +502,7 @@ Reboot or changing enrollment discards the partial transfers.
 | Temporary second profile | `get tempradio2`, `set tempradio2 <tuple|off>` |
 | Scheduled primary profile | `get/set/del radioat`, `get/set/del tempradioat` |
 | Scheduled second profile | `get/set/del radioat2`, `get/set/del tempradioat2` |
-| UTC clock | `clock`, `clock sync`, `time <epoch-seconds>` |
+| UTC clock | `clock`, `clock sync`, `time <epoch-seconds>` and [sync settings](#schedule-radio-changes-and-set-clocks) |
 | Hardware identity | `get hardware` |
 | OTA download | `@board/r ota pull <manifest-id-8-hex> flash` (`/s` for rooms) |
 | OTA progress | `ota status`, `ota stats`, `ota self` |
@@ -454,11 +579,24 @@ nodes. An optional final preamble value or `auto` uses the existing radio syntax
 Schedule capacity, radio-range validation, and overlap checks remain unchanged;
 pending schedules still do not survive reboot.
 
-`clock sync` advances a receiver to the publishing Companion's signed timestamp
-plus one second. `time <epoch-seconds>` sets an explicit UTC timestamp. Both use
-the existing forward-only clock rule. Initial setup or a clock far out of sync
-still requires local or individually authenticated clock correction: fleet clock
-commands retain the signature, expiry, replay, and maximum-clock-lead checks.
+The `clock`, `filters`, `tempradio` and `full` modes can read `clock`, `get clock.sync`,
+`get clock.sync.status`, `get clock.sync.mesh`, `get clock.sync.mesh.edge`,
+`get clock.sync.internet`, `get clock.sync.drift` and `get clock.sync.samples`
+where supported. Sync settings remain read-only over fleet.
+
+A signed `clock sync` sets UTC to the publishing Companion's signed timestamp
+plus one second. A signed `time <epoch-seconds>` sets the specified UTC time.
+Both can correct a fast or slow clock within the LoRa clock sync range, from
+the firmware build timestamp through ten calendar years later. These explicit
+corrections can fix small errors below the automatic drift threshold. An
+actual change suppresses automatic mesh clock correction until reboot, as
+with a manual clock adjustment. Ordinary CLI setters remain forward-only.
+
+The command itself must still pass signature, expiry, replay and clock-lead
+checks. A correction never lowers a channel's last accepted sequence.
+If the node cannot accept fresh signed commands, use trusted local time
+recovery first. Moving UTC backwards can cause peers to reject older
+timestamps until the corrected clock catches up.
 
 Radio mutations and schedule edits keep the old state until their exact acknowledgement
 packets drain, with at least one successful physical transmission. Queue failure,
@@ -516,8 +654,6 @@ Useful next additions, rather than features already implemented here:
   uptime/reset reason, battery, memory/storage headroom, and radio errors.
 - **Maintenance windows:** coordinated secondary-profile experiments and OTA
   readiness checks, keeping existing firmware-signing policy intact.
-- **Per-controller roles and revocation:** multiple public verification keys with
-  separate filter-only/radio permissions and independent replay state.
 
 Start with observation, then a narrow temporary rule, then verify neighboring
 nodes still communicate. Software filtering can reduce forwarding and response

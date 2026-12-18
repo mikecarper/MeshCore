@@ -1,6 +1,7 @@
 // only built when the env enables the core BLE stack (build_as_lib.py globs this dir)
 #ifdef PIO_FRAMEWORK_ARDUINO_ENABLE_BLUETOOTH
 #include "SerialBLEInterface.h"
+#include <helpers/CompanionBleTiming.h>
 #include "../CompanionFrameQueue.h"
 #include <BluetoothLock.h>
 #include <stdio.h>
@@ -110,6 +111,7 @@ void SerialBLEInterface::clearBuffers() {
 void SerialBLEInterface::onConnect(BLEServer* s) {
   BLE_DEBUG_PRINTLN("connected handle=0x%04X", _tx.conHandle());
   _device_connected = true;
+  _timing_requested = false;
   _advertising_start_pending = false;
   clearBuffers();
   _tx_disconnect_recovery.complete();
@@ -139,6 +141,13 @@ void SerialBLEInterface::onWrite(BLECharacteristic* c) {
   recv_queue[recv_queue_len].len = len;
   memcpy(recv_queue[recv_queue_len].buf, _rx.valueData(), len);
   recv_queue_len++;
+  // This characteristic requires authentication. Wait for the first app
+  // frame so the request runs in BTstack context after pairing.
+  if (_device_connected && !_timing_requested) {
+    _timing_requested = true;
+    gap_request_connection_parameter_update(_tx.conHandle(), mesh::ble::minInterval,
+                                            mesh::ble::maxInterval, 0, 400);
+  }
 }
 
 // caller holds the BT lock (or is in the BT context)

@@ -127,6 +127,7 @@ int main(){
  // The deadline's zero sentinel must not lose a real wake across rollover.
  Provider zero;zero.setTimeSyncIntervalHours(1);now_ms=0U-hour;
  zero.setNextWake();assert(zero.getNextWake()==1);
+ now_ms=0U-600000U;zero.setNextSleep();assert(zero.getNextSleep()==1);
 }
 '''
 

@@ -105,6 +105,8 @@ public:
   bool isClockSyncCollectionActive() const;
   void recordClockSyncSample(uint8_t, const uint8_t[4], uint32_t, const mesh::Packet*);
   bool estimateMeshClock(uint32_t&, uint8_t&, uint8_t&, uint8_t&) const;
+  void adjustClock(uint32_t, uint32_t);
+  bool setFleetClock(uint32_t);
   bool applyClockEstimate(uint32_t, uint8_t, uint8_t);
   void checkClockSync();
   void formatClockSyncStatus(const char*, char*, size_t) const;
@@ -564,13 +566,38 @@ static void run(const std::string& scenario) {
   else assert(false);
 }
 
+template <class Node>
+static void fleetClock(Node& node) {
+  node.rtc().epoch = Epoch + 45;
+  node.acl().client.last_activity = Epoch + 15;
+  assert(!node.impl.setFleetClock(Epoch - 1));
+  assert(!node.impl.setFleetClock(MaximumEpoch + 1));
+  assert(!node.rtc().writes && !node.rtc().resets && !node.suppression());
+  assert(node.impl.setFleetClock(Epoch));  // Even below the automatic drift threshold.
+  assert(node.rtc().epoch == Epoch && node.rtc().writes == 1 && node.rtc().resets == 1);
+  assert(node.acl().client.last_activity == Epoch - 30 && node.suppression());
+  assert(node.impl.setFleetClock(Epoch) && node.rtc().writes == 1);
+  assert(node.impl.setFleetClock(MaximumEpoch));
+  assert(node.rtc().epoch == MaximumEpoch && node.rtc().writes == 2 && node.rtc().resets == 2);
+}
+
 int main(int argc, char** argv) {
   assert(argc == 3);
   const std::string role = argv[1], scenario = argv[2];
   static_assert(mesh::CLOCK_SYNC_NORMAL_RESYNC_MILLIS == 7 * Day, "Normal LoRa cadence");
   static_assert(mesh::CLOCK_SYNC_EMERGENCY_RESYNC_MILLIS == 3 * Day, "Emergency LoRa cadence");
   assert(mesh::clockSyncEffectiveDeadline(0, true, true) == 0); // No unsigned underflow.
-  if (scenario == "internet") internet();
+  if (scenario == "fleet") {
+    if (role == "room") {
+      SharedFixture<RoomCallbacks> node; fleetClock(node);
+      assert(node.callbacks.adjustments == 2);
+    } else {
+      RepeaterFixture node; fleetClock(node);
+      assert(node.impl.replay_clock_set && node.impl.radio_refreshes == 2);
+      assert(node.impl.anon_limiter.resets == 2 && node.impl.discover_limiter.resets == 2);
+    }
+  }
+  else if (scenario == "internet") internet();
   else if (scenario == "callbacks") callbacks();
   else if (role == "repeater") run<RepeaterFixture>(scenario);
   else if (role == "room") run<SharedFixture<RoomCallbacks>>(scenario);

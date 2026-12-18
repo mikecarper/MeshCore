@@ -188,7 +188,8 @@ public:
     }
     virtual unsigned long getNextWake() { return getNextGPSOn(); }
     virtual void setNextSleep() {
-        setNextGPSOff(millis() + _gps_on_duration_secs * 1000UL);
+        const uint32_t deadline = millis() + _gps_on_duration_secs * 1000UL;
+        setNextGPSOff(deadline == 0 ? 1 : deadline); // 0 means no deadline
     }
     virtual unsigned long getNextSleep() { return getNextGPSOff(); }
     virtual unsigned long getLastValidTimeSync() { return _last_valid_time_sync; }

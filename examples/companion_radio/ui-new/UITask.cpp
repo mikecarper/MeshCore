@@ -1,5 +1,8 @@
 #include "UITask.h"
 #include <helpers/ui/CompanionInputWake.h>
+#if defined(NRF52_PLATFORM)
+#include <helpers/UsbDataLock.h>
+#endif
 #if defined(HELTEC_MESH_POCKET_V2)
 #include "PowerBankUi.h"
 #endif
@@ -503,6 +506,9 @@ class HomeScreen : public UIScreen {
 #if !(defined(UI_NO_DISCOVER_SCREEN) && (UI_NO_DISCOVER_SCREEN + 0 != 0))
     DISCOVERY,
 #endif
+#if defined(NRF52_PLATFORM)
+    DFU,
+#endif
     Count    // keep as last
   };
 
@@ -512,13 +518,102 @@ class HomeScreen : public UIScreen {
   CompanionNodePrefs* _node_prefs;
   uint8_t _page;
   bool _shutdown_init;
+#if defined(NRF52_PLATFORM)
+  enum class DfuChoice : uint8_t { Closed, Ble, Usb };
+  DfuChoice _dfu = DfuChoice::Closed;
+  bool _dfu_pending = false;
+
+  bool _dfu_holding = false;
+
+  const char* dfuTitle() const {
+#ifdef PIN_USER_BTN
+    if (_dfu_pending) return "Release USER";
+#else
+    if (_dfu_pending) return "Release";
+#endif
+    if (_dfu == DfuChoice::Closed) return "Updates";
+    return _dfu == DfuChoice::Ble ? "BLE DFU" : "USB DFU";
+  }
+
+  const char* dfuHint() const {
+    if (_dfu_pending) {
+      if (_dfu == DfuChoice::Closed) return "to choose BLE or USB";
+      return _dfu == DfuChoice::Ble ? "to start BLE DFU" : "to start USB DFU";
+    }
+    if (_dfu == DfuChoice::Usb && mesh::usbDataLocked()) return "USB locked";
+#if defined(PIN_USER_BTN) && !UI_HAS_JOYSTICK && !defined(UI_HAS_NAV_INPUT) && !defined(HAS_TOUCH)
+    if (_dfu_holding) return "Keep holding USER";
+    return _dfu == DfuChoice::Closed ? "Hold to Select" : "Hold to start";
+#else
+    return _dfu == DfuChoice::Closed ? SELECT_LABEL " to choose" : SELECT_LABEL " to start";
+#endif
+  }
+
+  const char* dfuNext() const {
+    if (_dfu_pending || _dfu_holding) return "";
+    if (_dfu == DfuChoice::Closed) return "DFU Mode";
+#if UI_HAS_JOYSTICK || defined(UI_HAS_NAV_INPUT) || defined(HAS_TOUCH)
+    return _dfu == DfuChoice::Ble ? "Next USB" : "Next BLE";
+#else
+    return _dfu == DfuChoice::Ble ? "Tap for USB" : "Tap for BLE";
+#endif
+  }
+
+  const char* dfuExit() const {
+    if (_dfu == DfuChoice::Closed || _dfu_pending || _dfu_holding) return "";
+#if UI_HAS_JOYSTICK || defined(UI_HAS_NAV_INPUT) || defined(HAS_TOUCH)
+    return "Back to exit";
+#else
+    return "Double tap to exit";
+#endif
+  }
+
+  bool handleDfuInput(uint8_t key) {
+    if (_dfu_pending) return true;
+    if (key == KEY_ENTER) {
+      if (_dfu == DfuChoice::Usb && mesh::usbDataLocked()) {
+        _task->showAlert("USB locked", 1500);
+        return true;
+      }
+      _dfu_pending = true;
+      return true;
+    }
+    if (_dfu == DfuChoice::Closed) return false;
+    if (key == KEY_NEXT || key == KEY_RIGHT) {
+      _dfu = _dfu == DfuChoice::Ble ? DfuChoice::Usb : DfuChoice::Ble;
+    } else {
+      showFirstPage();
+    }
+    return true;
+  }
+
+  void pollDfu() {
+    // Holding USER across reset can override a USB request with BLE.
+    const bool held = _task->isButtonPressed();
+    if (held != _dfu_holding) {
+      _dfu_holding = held;
+      _task->gotoHomeScreen();
+    }
+    if (!_dfu_pending || held) return;
+    _dfu_pending = false;
+    if (_dfu == DfuChoice::Closed) {
+      _dfu = DfuChoice::Ble;
+      _task->gotoHomeScreen();  // Redraw immediately on release.
+      return;
+    }
+    const bool usb = _dfu == DfuChoice::Usb;
+    _dfu = DfuChoice::Closed;
+    if ((usb && mesh::usbDataLocked()) || !the_mesh.prepareForUserShutdown() ||
+        !(usb ? board.rebootToUf2Bootloader() : board.rebootToBleBootloader())) {
+      _task->showAlert("DFU cancelled", 1500);
+    }
+  }
+#endif
   bool _pairing_pin_visible = false;
 #if UI_WIFI_SETUP_HOME_PAGE == 1
   bool _wifi_setup_was_active;
   bool _wifi_was_connected;
 #endif
-  uint32_t _uptime_last_millis;
-  uint64_t _uptime_millis;
   uint32_t _radio_profile_page_started_at = 0;
   uint8_t _radio_status_page = 0;
   bool _dual_radio_enabled_seen = false;
@@ -571,16 +666,10 @@ class HomeScreen : public UIScreen {
     int iconY = 0;
     display.setColor(UIColor::title_txt);
 
-    // Track uptime across the 32-bit millis() rollover and show the two most
-    // useful units beside the battery icon.
-    uint32_t now = millis();
-    _uptime_millis += (uint32_t)(now - _uptime_last_millis);
-    _uptime_last_millis = now;
-
-    uint64_t uptime_minutes = _uptime_millis / 60000ULL;
-    unsigned long days = (unsigned long)(uptime_minutes / 1440ULL);
-    unsigned long hours = (unsigned long)((uptime_minutes % 1440ULL) / 60ULL);
-    unsigned long minutes = (unsigned long)(uptime_minutes % 60ULL);
+    const uint32_t uptime_minutes = the_mesh.getUptimeMillis() / 60000ULL;
+    const unsigned long days = uptime_minutes / 1440;
+    const unsigned long hours = uptime_minutes / 60 % 24;
+    const unsigned long minutes = uptime_minutes % 60;
     char uptime[16];
     if (days > 0) {
       snprintf(uptime, sizeof(uptime), "%lud %luh", days, hours);
@@ -806,9 +895,6 @@ class HomeScreen : public UIScreen {
     using namespace mesh::ui::pocket;
     const auto& settings = _task->pocketSettings();
     Frame frame;
-    const uint32_t uptime_now = millis();
-    _uptime_millis += uint32_t(uptime_now - _uptime_last_millis);
-    _uptime_last_millis = uptime_now;
     frame.now = _rtc->getCurrentTime(); frame.heard_millis = companionMessageNowMillis();
     frame.tz_offset = _node_prefs->tz_offset;
     frame.battery_percent = (int(_task->getBattMilliVolts()) - BATT_MIN_MILLIVOLTS)
@@ -853,7 +939,7 @@ class HomeScreen : public UIScreen {
       if (_page == HomePage::STATUS) {
         _pocket.header("Status", (_radio_status_page & 1) ? "2 / 2" : "1 / 2");
         if ((_radio_status_page & 1) == 0) {
-          snprintf(text, sizeof(text), "Uptime %lu min  battery %u mV", (unsigned long)(_uptime_millis / 60000), _task->getBattMilliVolts()); row(text);
+          snprintf(text, sizeof(text), "Uptime %lu min  battery %u mV", (unsigned long)(the_mesh.getUptimeMillis() / 60000), _task->getBattMilliVolts()); row(text);
           snprintf(text, sizeof(text), "RX %lu flood / %lu direct", (unsigned long)the_mesh.getNumRecvFlood(), (unsigned long)the_mesh.getNumRecvDirect()); row(text);
           snprintf(text, sizeof(text), "TX %lu flood / %lu direct", (unsigned long)the_mesh.getNumSentFlood(), (unsigned long)the_mesh.getNumSentDirect()); row(text);
           snprintf(text, sizeof(text), "Inbox %d / %d  errors %04X", _task->getMsgCount(), the_mesh.getOfflineQueueCapacity(), the_mesh.getErrFlags()); row(text);
@@ -969,6 +1055,10 @@ class HomeScreen : public UIScreen {
       } else if (_page == HomePage::SHUTDOWN) {
         _pocket.header("Power"); row("Hold to shut down");
 #endif
+#if defined(NRF52_PLATFORM)
+      } else if (_page == HomePage::DFU) {
+        _pocket.header(dfuTitle()); row(dfuHint()); row(dfuNext()); row(dfuExit());
+#endif
       } else _pocket.header(_node_prefs->node_name);
       _pocket.footer();
     }
@@ -1000,7 +1090,7 @@ public:
 #if UI_WIFI_SETUP_HOME_PAGE == 1
        _wifi_setup_was_active(false), _wifi_was_connected(false),
 #endif
-       _uptime_last_millis(millis()), _uptime_millis(0), sensors_lpp(200) {
+       sensors_lpp(200) {
 #if UI_WIFI_SETUP_HOME_PAGE == 1
     _wifi_setup_was_active = WebConfigServer::getSetupInfo(
         nullptr, 0, nullptr, 0);
@@ -1010,6 +1100,10 @@ public:
   }
 
   void showFirstPage() {
+#if defined(NRF52_PLATFORM)
+    _dfu = DfuChoice::Closed;
+    _dfu_pending = _dfu_holding = false;
+#endif
 #if UI_POCKET_GUI
     flushPocketSettings();
     if (_page != HomePage::FIRST) displayForceClean();
@@ -1053,6 +1147,9 @@ public:
 #endif
 
   void poll() override {
+#if defined(NRF52_PLATFORM)
+    if (_page == HomePage::DFU) pollDfu();
+#endif
 #if UI_POCKET_GUI
     const uint32_t pocket_now = millis();
     if (_pocket_dirty && _pocket_save_retry && int32_t(pocket_now - _pocket_save_retry) >= 0)
@@ -1741,6 +1838,26 @@ public:
         display.drawTextCentered(display.width() / 2, y, "discover: " PRESS_LABEL);
       }
 #endif
+#if defined(NRF52_PLATFORM)
+    } else if (_page == HomePage::DFU) {
+      const int center = display.width() / 2;
+      const int top = header_height + 3;
+      const char* title = dfuTitle();
+      display.setTextSize(2);
+      if (display.getTextWidth(title) > display.width() ||
+          top + display.textLineHeight() + 3 * row_height + 2 > display.height()) {
+        display.setTextSize(1);
+      }
+      display.setColor(_dfu_pending ? UIColor::warning_txt : UIColor::primary_txt);
+      display.drawTextCentered(center, top, title);
+      const int text_y = top + display.textLineHeight() + 2;
+      display.setTextSize(1);
+      display.setColor(UIColor::primary_txt);
+      display.drawTextCentered(center, text_y, dfuHint());
+      display.setColor(UIColor::secondary_txt);
+      display.drawTextCentered(center, text_y + row_height, dfuNext());
+      display.drawTextCentered(center, text_y + 2 * row_height, dfuExit());
+#endif
 #ifndef UI_NO_HIBERNATE
     } else if (_page == HomePage::SHUTDOWN) {
       display.setColor(UIColor::corp_blue);
@@ -1772,6 +1889,9 @@ public:
   bool handleInput(char c) override {
     // Navigation codes exceed 0x7f; keep them valid with signed char too.
     const uint8_t key = static_cast<uint8_t>(c);
+#if defined(NRF52_PLATFORM)
+    if (_page == HomePage::DFU && handleDfuInput(key)) return true;
+#endif
 #if UI_POCKET_GUI
     _pocket_last_input = millis();
     auto& settings = _task->pocketSettings();

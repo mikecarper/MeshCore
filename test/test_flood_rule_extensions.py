@@ -313,6 +313,19 @@ static void storage() {
     ByteReader corrupt{bytes}; corrupt.bytes[change.first] = change.second;
     assert(!readFields(corrupt, loaded));
   }
+  for (uint8_t owner = 1; owner <= 4; ++owner) {
+    Fields tagged = source;
+    tagged.fleet_owner = owner;
+    assert(hasFields(tagged) && !sameFields(source, tagged));
+    bytes.clear();
+    assert(writeFields(writer, tagged));
+    ByteReader saved{bytes};
+    assert(readFields(saved, loaded) && sameFields(tagged, loaded));
+    for (uint8_t invalid : {0xA1, 0xAA, 0xFF}) {
+      ByteReader corrupt{bytes}; corrupt.bytes[8] = invalid;
+      assert(!readFields(corrupt, loaded));
+    }
+  }
   unsigned successfulCalls = 0;
   auto counter = [&successfulCalls](const void*, size_t) { ++successfulCalls; return true; };
   assert(writeFields(counter, source));

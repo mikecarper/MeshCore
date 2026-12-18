@@ -9,12 +9,28 @@ requested = os.environ.get("MESHCORE_NRF52_EMBED_BOOTLOADER")
 legacy = os.environ.get("MESHCORE_NRF52_LEGACY_BOOTLOADER")
 if legacy and not requested:
     raise RuntimeError("legacy bootloader pin requires MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.12")
-if requested:
+
+
+def configure():
     project = Path(env["PROJECT_DIR"])
     sys.path.insert(0, str(project / "scripts"))
-    from nrf52_embedded_bootloader import catalog_settings, emit_resource
+    from nrf52_embedded_bootloader import catalog_settings, emit_resource, is_ota_receiver
+    from nrf52_embedded_bootloader import STABLE_2_4_18, load_manifest, select_profile
+    if not requested:
+        from nrf52_flash_trim import flag_defines
+        flags = flag_defines(env.get("BUILD_FLAGS", ()), env.get("CPPDEFINES", ()))
+        if (not is_ota_receiver(flags)
+                or str(env.BoardConfig().get("build.mcu", "")).lower() != "nrf52840"):
+            return
+        catalog = load_manifest(project, STABLE_2_4_18)
+        try:
+            select_profile(catalog, env["PIOENV"])
+        except ValueError:
+            # Unqualified hardware has no paired installer.
+            return
+    version = requested or STABLE_2_4_18
     try:
-        catalog_settings(requested)
+        catalog_settings(version)
     except ValueError as error:
         raise RuntimeError("only pinned OTAFIX embedded bootloader releases are supported") from error
     board = env.BoardConfig()
@@ -29,8 +45,16 @@ if requested:
         flags=env.get("BUILD_FLAGS", ()), cppdefines=env.get("CPPDEFINES", ()),
         src_filter=src_filter,
         linker=board.get("build.ldscript", "") or board.get("build.arduino.ldscript", ""),
-        legacy_path=legacy, cache_dir=cache, version=requested)
+        legacy_path=legacy, cache_dir=cache, version=version, ordinary=not requested)
+    if version == STABLE_2_4_18:
+        mode = "combined" if requested else "ordinary"
+        env["MESHCORE_INSTALLER_MODE"] = mode
+        env["MESHCORE_INSTALLER_PROFILE"] = metadata["profile"]
     env.AppendUnique(CPPDEFINES=[("OTA_BOOTLOADER_MIGRATION", 1)], CPPPATH=[str(generated)])
     env.BuildSources(str(generated / "objects"), str(generated), src_filter=["+<*.cpp>"])
-    print(f"Embedded OTAFIX {metadata['release']}: {metadata['profile']}; 40960 bytes; "
+    print(f"OTAFIX resource {metadata['release']}: {metadata['profile']}; 40960 bytes; "
           f"SHA256 {metadata['candidate_sha256']}")
+
+
+if requested or os.environ.get("MESHCORE_NRF52_INSTALLER_APP") == "1":
+    configure()

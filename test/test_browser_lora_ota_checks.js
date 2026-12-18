@@ -64,3 +64,26 @@ for (const detail of ['', 'failed 0/0 id=12345678', 'failed (none) 0/0 id=123456
   'failed (storage errorish) 0/0 id=12345678', 'not failed (storage error)',
   'failed:unknown 0/0 id=12345678']) assert.equal(checks.failureAdvice(detail), '');
 console.log('Browser OTA safety checks passed');
+
+// Measured RAK3401 geometry. 124 KiB flash, minus two rewrite pages,
+// plus 64 KiB retained RAM and an *estimated* 20 KiB of free settings pages.
+{
+  const ram=proof+' spill=20480';
+  const self='self body=686080 image=686136 base_hash=BD573C38CD0BE6E4 | maxblk:2048 abi=3 codecs=0x5 | internal store:188K | bootloader: delta apply OK';
+  const plan={...hybridPlan,memorySize:0xaa000};
+  const check=(length,reply,workspace=plan.memorySize)=>checks.validateInternalPlan(
+    {...plan,memorySize:workspace},{blob:new Uint8Array(length),imageSize:686136},
+    'bl:internal',self,internal,null,reply);
+  assert.equal(checks.internalStage('bl:internal',self,internal,proof),0xD4000);
+  assert.equal(checks.internalStage('bl:internal',self,internal,ram),0xED000);
+  assert.equal(checks.internalStage('bl:internal',self+' stage=D4000',internal,ram),0xD4000);
+  check(180*1024,proof+' spill=0');
+  check(208*1024,proof+' spill=28672');
+  check(212*1024,proof+' spill=32768');
+  check(200*1024,ram);
+  assert.throws(()=>check(200*1024+1,ram),/space/);
+  assert.throws(()=>check(200*1024,proof+' spill=16384'),/space/);
+  assert.throws(()=>check(184*1024,ram,plan.memorySize+4096),/space/);
+  for(const bad of ['-1','1','001','4097','36864','4096 spill=4096','4096x'])
+    assert.throws(()=>checks.confirmHybridRam(proof+' spill='+bad),/RAM capability/);
+}

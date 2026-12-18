@@ -410,6 +410,9 @@ static void diagnosticTruthAndTimingFallback() {
     assert(!radio.startReceivePowerSaving());
     radio.stop_error = -705;
     radio.stopReceiveDutyCycle();
+    radio.stop_error = -708;
+    radio.stopReceiveDutyCycle();
+    assert(radio.stop_calls == 1);
     const auto status = radio.getRxPowerSavingStatus();
     assert(!status.armed && status.last_error == -705);
     assert(!status.effective_rx_us && !status.effective_sleep_us);

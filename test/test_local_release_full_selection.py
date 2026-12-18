@@ -791,9 +791,16 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                         release=boot_version, profile=profile["id"],
                         manifest_sha256=release.catalog_settings(boot_version)[2],
                         asset_sha256=profile["files"]["zip"]["sha256"])
-                receipt = release.validate_embedded_bootloader_records(
-                    ordinary, embedded[1:], firmware_version=version)
-                self.assertEqual(receipt["release"], "2.4.17" if version == release.CASCADE_11902 else "2.4.13")
+                # These selection fixtures have filenames only. The package
+                # tests cover the binary comparison with real ZIP/UF2 pairs.
+                with mock.patch.object(release, "verify_installer_pair") as compare:
+                    receipt = release.validate_embedded_bootloader_records(
+                        ordinary, embedded[1:], firmware_version=version)
+                    if version == release.CASCADE_11902:
+                        compare.assert_called_once_with(ordinary[1], embedded[1], profile["id"])
+                    else:
+                        compare.assert_not_called()
+                self.assertEqual(receipt["release"], "2.4.18" if version == release.CASCADE_11902 else "2.4.13")
                 self.assertNotIn("preview_release", receipt)
                 self.assertEqual(receipt["targets"], [target])
                 self.assertEqual(receipt["firmware_count"], 1)
@@ -826,7 +833,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                 self.assertEqual({(item["target"], item["status"]) for item in exclusions},
                                  {(pending, "source-pending"), (meshpocket, "source-pending")})
                 self.assertEqual(release.bootloader_version_for_target(target, version),
-                                 "2.4.17" if version == release.CASCADE_11902 else "2.4.13")
+                                 "2.4.18" if version == release.CASCADE_11902 else "2.4.13")
                 preview.assert_not_called()
 
     def test_11803_keeps_meshpocket_v2_firmware_without_an_exact_bootloader(self):
@@ -922,7 +929,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             self.assertEqual([item[1][3] for item in calls], ["a_room_server", "z_repeater"])
             for _, command, log, _ in calls:
                 self.assertEqual(command, ["bash", "build_legacy.sh", "build-firmware", command[3],
-                    "--with-bootloader", "2.4.17", "--firmware-version", release.DEFAULT_VERSION,
+                    "--with-bootloader", "2.4.18", "--firmware-version", release.DEFAULT_VERSION,
                     "--radio-preset", "usa-cascade-fixed", "--profile", "cascade",
                     "--require-ota", "--resume"])
                 self.assertEqual(log.parent, root / "embedded/build-logs")

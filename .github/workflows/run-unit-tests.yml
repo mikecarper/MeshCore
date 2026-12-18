@@ -650,6 +650,7 @@ jobs:
         run: |
           python3 -B test/test_nrf52_embedded_variant.py -v
           python3 -B test/test_nrf52_embedded_bootloader.py -v
+          python3 -B test/test_nrf52_installer.py -v
           python3 -B test/test_nrf52_legacy_bootloaders.py -v
           python3 -B test/test_nrf52_fork_bootloaders.py -v
           python3 -B test/test_embedded_bootloader_stock_qualification.py -v
@@ -1155,6 +1156,7 @@ jobs:
           python3 -B test/test_power_saving_diagnostics_buckets.py -v
           python3 -B test/test_power_saving_role_diagnostics.py -v
           python3 -B test/test_companion_power_diagnostics.py -v
+          python3 -B test/test_companion_uptime.py -v
           python3 -B test/test_companion_rtc_queue.py -v
           python3 -B test/test_companion_rtc_terminal_input.py -v
           python3 -B test/test_esp32_cpu_clock.py -v
