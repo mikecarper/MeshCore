@@ -1270,7 +1270,10 @@ int main(int argc, char** argv) {
     assert(node.queued == 3 && node.sent_policy == 2);
   } else if (scenario == "clock_controls") {
     uint8_t recipient[32]; memset(recipient, 0x42, sizeof(recipient));
-    for (const char* clock_command : {"clock", "clock sync", "time 1800000000"}) {
+    for (const char* clock_command : {"clock", "clock sync", "time 1800000000",
+        "get clock.sync", "get clock.sync.mesh", "get clock.sync.mesh.edge",
+        "get clock.sync.status", "get clock.sync.internet", "get clock.sync.drift",
+        "get clock.sync.samples"}) {
       const std::string command = "fleet send 1 all " + std::string(clock_command);
       rejected(node, command.c_str(), 1);
       const unsigned before = node.queued;
@@ -1283,6 +1286,7 @@ int main(int argc, char** argv) {
       ++node.clock.now;
     }
     for (const char* clock_command : {"get clock", "set clock", "clock synctime",
+        "set clock.sync.mesh off", "get clock.sync.unknown", "clock.sync.mesh now",
         "clock sync extra", "time", "time -1", "time +1800000000", "time NaN",
         "time 4294967296", "time 1735689599", "time 1800000000 extra"})
       rejected(node, ("fleet send 1 all " + std::string(clock_command)).c_str());

@@ -76,7 +76,9 @@ public:
   };
 
   // Stable on-disk values. Never infer local permissions from the sender.
-  enum class Mode : uint8_t { Off, Full, Filters, TempRadio, Ota, Status, Clock, Count };
+  enum class Mode : uint8_t {
+    Off = 0, Full = 1, Filters = 2, TempRadio = 3, Status = 5, Clock = 6, Count
+  };
   static const char* modeName(Mode mode);
   // Applied only after decode has authenticated and validated the entire command.
   static bool permits(Mode mode, const Decoded& decoded, uint8_t& filter_row);

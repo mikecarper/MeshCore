@@ -976,7 +976,7 @@ static int modesScenario(){
  for(auto c:{"set fr.12 type=grp_txt hops=6+ drop","get flood.rule.12 sender",
              "del flood.filter.12","@Heltec_v3/r set fr.12 off"}){
   assert(permits(Mode::Filters,c,12));
-  assert(!permits(Mode::TempRadio,c)&&!permits(Mode::Ota,c));
+  assert(!permits(Mode::TempRadio,c)&&!permits(Mode::Status,c));
  }
  for(auto c:{"set fr any drop","del fr all","del fr.12 all","get fr","set fb.12 any",
              "get guests","set guest on","set flood.max 2","set radio2 off","time 1800000000"}){
@@ -987,7 +987,7 @@ static int modesScenario(){
              "set tempradioat2 910.5,500,8,5,rx,1800000000,1800007200,auto",
              "@Heltec_v3/r set tempradio2 910.5,500,8,5,rxtx,120",
              "get tempradioat2 1"}){
-  assert(permits(Mode::TempRadio,c)&&permits(Mode::Ota,c));
+  assert(permits(Mode::TempRadio,c)&&permits(Mode::Full,c));
   assert(!permits(Mode::Status,c)&&!permits(Mode::Clock,c));
  }
  for(auto c:{"set tempradioat 910.5,500,8,5,+1,+122",
@@ -995,15 +995,28 @@ static int modesScenario(){
              "set tempradioat2 910.5,500,8,5,rxtx,1800000000,1800007201",
              "set tempradioat 910.5,500,8,5,+1,1800007201",
              "set tempradio2 910.5,500,8,5,rx,121","set tempradio2 off","del tempradioat all",
-             "set radioat 910.5,500,8,5,+1","set radio2 off","get guests","clock sync"}){
-  assert(!permits(Mode::TempRadio,c)&&!permits(Mode::Ota,c)&&!permits(Mode::Status,c));
+             "set radioat 910.5,500,8,5,+1","set radio2 off","get guests"}){
+  assert(!permits(Mode::Status,c)&&!permits(Mode::TempRadio,c));
  }
- const char* pull="@Heltec_v3/r ota pull A1B2C3D4 flash";
- assert(permits(Mode::Ota,pull)&&!permits(Mode::TempRadio,pull)&&!permits(Mode::Status,pull));
+ for(auto c:{"@Heltec_v3/r ota pull A1B2C3D4 flash","@RAK4631/s ota pull A1B2C3D4 flash",
+             "ota status","ota stats","ota self","@Heltec_v3/r ota status"}){
+  assert(permits(Mode::Full,c));
+  for(auto mode:{Mode::Off,Mode::Filters,Mode::TempRadio,Mode::Status,Mode::Clock})
+   assert(!permits(mode,c));
+ }
  assert(!FleetCommand::commandAllowed("ota pull A1B2C3D4 flash"));
  assert(!FleetCommand::commandAllowed("ota install"));
- assert(permits(Mode::Status,"ota status")&&permits(Mode::Status,"get hardware"));
- assert(permits(Mode::Clock,"clock sync")&&permits(Mode::Clock,"time 1800000000"));
+ assert(permits(Mode::Status,"get hardware"));
+ for(auto c:{"clock","clock sync","time 1800000000","get clock.sync","get clock.sync.status",
+             "get clock.sync.mesh","get clock.sync.mesh.edge","get clock.sync.internet",
+             "get clock.sync.samples","@Heltec_v3/r get clock.sync.drift"}){
+  assert(permits(Mode::Clock,c)&&permits(Mode::TempRadio,c)&&permits(Mode::Full,c));
+  assert(!permits(Mode::Filters,c));
+  assert(permits(Mode::Status,c)==!strcmp(c,"clock"));
+ }
+ for(auto c:{"set clock.sync.mesh off","clock.sync.mesh now","get clock.sync.foo",
+             "get clock.sync.status.1","get clock.sync.status extra","get clock.sync.mesh off"})
+  assert(!FleetCommand::commandAllowed(c));
  assert(!permits(Mode::Clock,"get radio2.status")&&permits(Mode::Status,"get radio2.status"));
  return 0;
 }
@@ -1061,7 +1074,13 @@ static int subscriptionsScenario(){
  assert(config(multi,"set fleet.mode.2 off").find("OK")==0);
  assert(config(multi,"set fleet.mode.2 filters").find("OK")==0);
  assert(config(multi,"set fleet.mode.3 tempradio").find("OK")==0);
- assert(config(multi,"set fleet.mode.4 ota").find("OK")==0);
+ assert(config(multi,"set fleet.mode.4 ota")=="Err - use off|full|filters|tempradio|status|clock");
+ assert(config(multi,"get fleet.mode.4")=="> off");
+ assert(config(multi,"set fleet.mode.4 status").find("OK")==0);
+ assert(disk.files.at(Path)[3*64+5]==5);
+ assert(config(multi,"set fleet.mode.4 clock").find("OK")==0);
+ assert(disk.files.at(Path)[3*64+5]==6);
+ assert(config(multi,"set fleet.mode.4 full").find("OK")==0);
  const char* relay_key="37373737373737373737373737373737";
  const char* ota_key="48484848484848484848484848484848";
  assert(config(multi,"set fleet.controller.3 "+publicHex(main)).find("OK")==0);
@@ -1070,7 +1089,7 @@ static int subscriptionsScenario(){
  assert(config(multi,std::string("set fleet.channel.4 ")+ota_key).find("OK")==0);
  FleetChannel reboot(&disk,&hooks);
  assert(config(reboot,"get fleet.mode.2")=="> filters"&&config(reboot,"get fleet.mode.3")=="> tempradio");
- assert(config(reboot,"get fleet.mode.4")=="> ota"&&config(reboot,"get fleet.mode")=="> full");
+ assert(config(reboot,"get fleet.mode.4")=="> full"&&config(reboot,"get fleet.mode")=="> full");
  feed(reboot,first,-1);feed(reboot,rule,-1);
  auto two=envelope(filters,seq+2,longRule());Packet a=part(two,0),b=part(two,1);
  feed(reboot,a,-1);

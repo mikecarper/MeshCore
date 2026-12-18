@@ -269,6 +269,7 @@ struct FleetChannel {
   explicit FleetChannel(void*, void* = nullptr, RegionMap* regions = nullptr) {
     assert(regions); enrolled_regions = regions; ++allocations;
   }
+  bool handleClock(const char*, char*, size_t) { return false; }
   bool handleConfig(const char*, char* reply, size_t capacity) {
     assert(capacity == 160); ++configurations; strcpy(reply, "OK"); return true;
   }

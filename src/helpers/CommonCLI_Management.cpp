@@ -308,6 +308,7 @@ void CommonCLI::beginManagement(mesh::Mesh& mesh, FILESYSTEM* fs) {
 
 #if MESH_ENABLE_FLEET_CONTROL
 bool CommonCLI::handleFleetCommand(const char* command, char* reply) {
+  if (_fleet_channel && _fleet_channel->handleClock(command, reply, 160)) return true;
   const bool fleet_command = !strncmp(command, "get fleet.", 10)
       || !strncmp(command, "set fleet.", 10);
   if (!fleet_command) return false;

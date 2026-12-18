@@ -105,11 +105,10 @@ mode gets no reply. Check `get fleet.stats.2` for rejected commands.
 | --- | --- |
 | `off` | Pause this subscription while keeping its keys and replay history. |
 | `filters` | Read, set or delete individual numbered `fr.N`, `flood.rule.N` or `flood.filter.N` rows that are free or owned by this slot. |
-| `tempradio` | Schedule a temporary primary or secondary radio window, start a temporary secondary profile, and check the clock, second profile and temporary schedules. Use this on relays. |
-| `ota` | Use the same temporary radio controls, check hardware and OTA status, and request a board- and role-specific OTA download. Use this on update targets. |
-| `status` | Read `clock`, `get hardware`, `get radio2`, `get radio2.status`, `get radio2.timing`, `get tempradio2`, `ota status`, `ota stats` and `ota self`. |
-| `clock` | Read `clock` and advance UTC with `clock sync` or `time <epoch-seconds>`. |
-| `full` | Use the existing [supported fleet commands](#supported-controls), subject to role and hardware support. This includes editing local filters and permanent schedules. |
+| `tempradio` | Use all `clock` commands, schedule temporary primary or secondary radio windows and start a temporary second profile. Use this on relays. |
+| `status` | Read `clock`, `get hardware`, `get radio2`, `get radio2.status`, `get radio2.timing` and `get tempradio2`. |
+| `clock` | Read UTC and clock sync settings. Correct the clock in either direction with `clock sync` or `time <epoch-seconds>`. |
+| `full` | Use the existing [supported fleet commands](#supported-controls), subject to role and hardware support. This includes OTA queries and guarded downloads, editing local filters and changing permanent schedules. |
 
 ### Subscribe to a filter channel
 
@@ -142,8 +141,9 @@ delete any rule. Replacing a row locally returns it to local control.
 
 ### Pass LoRa updates through a relay
 
-On a repeater, enroll the update channel in slot 3. Give relays
-`tempradio` and give only intended download targets `ota` on the same channel.
+On a relay, enroll the update channel in slot 3 with `tempradio`.
+Send firmware requests to update targets through a trusted `full` channel.
+A `full` publisher can also modify filters and permanent radio schedules.
 
 ```text
 set fleet.mode.3 tempradio
@@ -152,25 +152,37 @@ set fleet.channel.3 <update-channel-key-32-hex>
 get fleet.mode.3
 ```
 
-If that channel is at index 5 on the publishing Companion, schedule a switch
-one minute from receipt and return after 15 minutes on the update profile.
+If that channel is at index 5 on the publishing Companion, check the relay
+clock and sync status first. If a correction is needed, send `clock sync`
+and wait for the reply before sending a schedule.
+
+```text
+fleet send 5 clock
+fleet send 5 get clock.sync.status
+fleet send 5 clock sync
+```
+
+For example, schedule a switch one minute from receipt and return after
+15 minutes on the update profile. Choose the primary or secondary profile.
 
 ```text
 fleet send 5 set tempradioat 910.5,500,8,5,+1,+16
+fleet send 5 set tempradioat2 910.5,500,8,5,rxtx,+1,+16
 ```
 
 Use your network's radio parameters and UTC endpoints for synchronized
 switching. The primary command uses the repeater scheduler so acknowledgements
-can leave on the original profile. Both restricted modes allow windows of
+can leave on the original profile. The `tempradio` mode allows windows of
 1 to 120 minutes with relative endpoints, or up to 7200 seconds with absolute
 UTC endpoints. The same cap applies to `set tempradioat2` and immediate
-`set tempradio2`. These modes cannot save permanent profiles, cancel schedules
+`set tempradio2`. This mode cannot save permanent profiles, cancel schedules
 or change OTA policy. The relay still needs a working forwarding path and the
 source and target must use the same radio settings during the window.
 See [LoRa OTA relay setup](lora_ota_automation.md#6-add-intermediate-relays)
 for hop limits and forwarding requirements.
 
-Only `ota` and `full` accept a [guarded OTA download](#hardware-and-role-conditions).
+Only `full` accepts fleet OTA commands, including `ota status`, `ota stats`,
+`ota self` and [guarded OTA downloads](#hardware-and-role-conditions).
 The usual compatibility and signer checks apply. A target with local
 autoinstall enabled can install a successfully staged image.
 
@@ -485,7 +497,7 @@ The following commands describe `full` mode. The receiver applies its
 | Temporary second profile | `get tempradio2`, `set tempradio2 <tuple|off>` |
 | Scheduled primary profile | `get/set/del radioat`, `get/set/del tempradioat` |
 | Scheduled second profile | `get/set/del radioat2`, `get/set/del tempradioat2` |
-| UTC clock | `clock`, `clock sync`, `time <epoch-seconds>` |
+| UTC clock | `clock`, `clock sync`, `time <epoch-seconds>` and [sync settings](#schedule-radio-changes-and-set-clocks) |
 | Hardware identity | `get hardware` |
 | OTA download | `@board/r ota pull <manifest-id-8-hex> flash` (`/s` for rooms) |
 | OTA progress | `ota status`, `ota stats`, `ota self` |
@@ -562,11 +574,24 @@ nodes. An optional final preamble value or `auto` uses the existing radio syntax
 Schedule capacity, radio-range validation, and overlap checks remain unchanged;
 pending schedules still do not survive reboot.
 
-`clock sync` advances a receiver to the publishing Companion's signed timestamp
-plus one second. `time <epoch-seconds>` sets an explicit UTC timestamp. Both use
-the existing forward-only clock rule. Initial setup or a clock far out of sync
-still requires local or individually authenticated clock correction: fleet clock
-commands retain the signature, expiry, replay, and maximum-clock-lead checks.
+The `clock`, `tempradio` and `full` modes can read `clock`, `get clock.sync`,
+`get clock.sync.status`, `get clock.sync.mesh`, `get clock.sync.mesh.edge`,
+`get clock.sync.internet`, `get clock.sync.drift` and `get clock.sync.samples`
+where supported. Sync settings remain read-only over fleet.
+
+A signed `clock sync` sets UTC to the publishing Companion's signed timestamp
+plus one second. A signed `time <epoch-seconds>` sets the specified UTC time.
+Both can correct a fast or slow clock within the LoRa clock sync range, from
+the firmware build timestamp through ten calendar years later. These explicit
+corrections can fix small errors below the automatic drift threshold. An
+actual change suppresses automatic mesh clock correction until reboot, as
+with a manual clock adjustment. Ordinary CLI setters remain forward-only.
+
+The command itself must still pass signature, expiry, replay and clock-lead
+checks. A correction never lowers a channel's last accepted sequence.
+If the node cannot accept fresh signed commands, use trusted local time
+recovery first. Moving UTC backwards can cause peers to reject older
+timestamps until the corrected clock catches up.
 
 Radio mutations and schedule edits keep the old state until their exact acknowledgement
 packets drain, with at least one successful physical transmission. Queue failure,

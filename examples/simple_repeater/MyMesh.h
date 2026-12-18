@@ -1212,6 +1212,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   void recordPublicChannelClockSample(const mesh::Packet* packet);
   bool estimateMeshClock(uint32_t& estimate, uint8_t& fresh_count,
                          uint8_t& agreeing_count, uint8_t& required_count) const;
+  void adjustClock(uint32_t old_now, uint32_t estimate);
   bool applyClockEstimate(uint32_t estimate, uint8_t source, uint8_t sample_count);
   void checkClockSync();
   void formatClockSyncStatus(const char* args, char* reply, size_t reply_len) const;
@@ -1456,6 +1457,7 @@ public:
   bool supportsFleetControl() const override { return true; }
 #if MESH_ENABLE_FLEET_CONTROL
   bool getFleetLocation(int32_t& latitude_e6, int32_t& longitude_e6) const override;
+  bool setFleetClock(uint32_t epoch) override;
   void beginFleetCommand() override { fleet_command_ = true; }
   uint8_t fleet_filter_owner_ = 0;
 #if MESH_ENABLE_FLOOD_RULE_ENGINE

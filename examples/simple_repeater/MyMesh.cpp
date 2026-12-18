@@ -11975,12 +11975,6 @@ bool MyMesh::estimateMeshClock(uint32_t& estimate, uint8_t& fresh_count,
   return result.consensus;
 }
 
-static uint32_t rebaseClockTimestamp(uint32_t timestamp, uint32_t old_now, uint32_t new_now) {
-  if (timestamp == 0) return 0;
-  uint32_t age = old_now >= timestamp ? old_now - timestamp : 0;
-  return new_now > age ? new_now - age : 1;
-}
-
 bool MyMesh::applyClockEstimate(uint32_t estimate, uint8_t source, uint8_t sample_count) {
   if (!clockSyncEpochIsValid(estimate)) return false;
 #ifdef WITH_MQTT_BRIDGE
@@ -12010,24 +12004,9 @@ bool MyMesh::applyClockEstimate(uint32_t estimate, uint8_t source, uint8_t sampl
     return true;
   }
 
-  getRTCClock()->setCurrentTime(estimate);
-  getRTCClock()->resetUniqueTime(estimate);
+  adjustClock(old_now, estimate);
   clock_sync_last_result = delta > 0
       ? CLOCK_SYNC_RESULT_CORRECTED_FORWARD : CLOCK_SYNC_RESULT_CORRECTED_BACKWARD;
-
-#if MAX_NEIGHBOURS
-  for (int i = 0; i < MAX_NEIGHBOURS; i++) {
-    neighbours[i].heard_timestamp = rebaseClockTimestamp(neighbours[i].heard_timestamp,
-                                                         old_now, estimate);
-  }
-#endif
-  for (int i = 0; i < acl.getNumClients(); i++) {
-    ClientInfo* client = acl.getClientByIdx(i);
-    client->last_activity = rebaseClockTimestamp(client->last_activity, old_now, estimate);
-  }
-  discover_limiter.reset();
-  anon_limiter.reset();
-  refreshScheduledRadioState();
 
   MESH_DEBUG_PRINTLN("Clock sync: corrected %s by %lu seconds (source=%u samples=%u)",
                      delta > 0 ? "forward" : "backward",
@@ -12318,6 +12297,42 @@ void MyMesh::onManualClockSet() {
   replay_reset_nonce.clear();
 }
 
+#endif
+
+static uint32_t rebaseClockTimestamp(uint32_t timestamp, uint32_t old_now, uint32_t new_now) {
+  if (timestamp == 0) return 0;
+  uint32_t age = old_now >= timestamp ? old_now - timestamp : 0;
+  return new_now > age ? new_now - age : 1;
+}
+
+void MyMesh::adjustClock(uint32_t old_now, uint32_t estimate) {
+  getRTCClock()->setCurrentTime(estimate);
+  getRTCClock()->resetUniqueTime(estimate);
+#if MAX_NEIGHBOURS
+  for (int i = 0; i < MAX_NEIGHBOURS; i++) {
+    neighbours[i].heard_timestamp = rebaseClockTimestamp(neighbours[i].heard_timestamp,
+                                                         old_now, estimate);
+  }
+#endif
+  for (int i = 0; i < acl.getNumClients(); i++) {
+    ClientInfo* client = acl.getClientByIdx(i);
+    client->last_activity = rebaseClockTimestamp(client->last_activity, old_now, estimate);
+  }
+  discover_limiter.reset();
+  anon_limiter.reset();
+  refreshScheduledRadioState();
+}
+
+#if MESH_ENABLE_FLEET_CONTROL
+bool MyMesh::setFleetClock(uint32_t epoch) {
+  if (!clockSyncEpochIsValid(epoch)) return false;
+  const uint32_t now = getRTCClock()->getCurrentTime();
+  if (epoch != now) {
+    adjustClock(now, epoch);
+    onManualClockSet();
+  }
+  return true;
+}
 #endif
 
 void MyMesh::formatStatsReply(char *reply) {

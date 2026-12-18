@@ -4,6 +4,7 @@
 #include "PersistentStoreFormat.h"
 #include <Arduino.h>
 #include <stdio.h>
+#include <stdlib.h>
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
 #include "AtomicFileWriter.h"
 #else
@@ -37,7 +38,8 @@ bool FleetChannel::load() {
     uint8_t image[ImageSize];
     if (file.read(image, ImageSize) != ImageSize
         || memcmp(image, legacy ? "FCS1" : "FCS2", 4) || image[4] > 1
-        || image[6] != i || image[7] || (legacy ? image[5] != 0 : image[5] >= uint8_t(Mode::Count))
+        || image[6] != i || image[7]
+        || (legacy ? image[5] != 0 : !*FleetCommand::modeName(Mode(image[5])))
         || storage::readLE32(image + 60) != storage::updateCRC32(0xffffffff, image, 60)
         || (image[4] ? !FleetCommand::privateKeyAllowed(image + 8) : !zero(image + 8, 16))) {
       file.close(); return false;
@@ -112,6 +114,24 @@ bool FleetChannel::save(uint8_t index, const Slot& candidate) {
 #endif
 }
 
+// Called after the role's hardware guard and only active during a verified
+// command. The signed sequence is reserved before dispatch and never rebased.
+bool FleetChannel::handleClock(const char* command, char* reply, size_t capacity) {
+  if (!dispatch_sequence_) return false;
+  uint32_t epoch;
+  if (!strcmp(command, "clock sync")) {
+    epoch = dispatch_sequence_ == UINT32_MAX ? 0 : dispatch_sequence_ + 1;
+  } else if (!strncmp(command, "time ", 5)) {
+    // FleetCommand already requires an exact unsigned decimal uint32_t.
+    epoch = uint32_t(strtoul(command + 5, nullptr, 10));
+  } else return false;
+  if (epoch && hooks_ && hooks_->setFleetClock(epoch))
+    snprintf(reply, capacity, "OK - clock set: %lu UTC", (unsigned long)epoch);
+  else
+    snprintf(reply, capacity, "Err - clock outside sync range");
+  return true;
+}
+
 bool FleetChannel::handleConfig(const char* command, char* reply, size_t capacity) {
   const bool set = !strncmp(command, "set fleet.", 10);
   if (!set && strncmp(command, "get fleet.", 10)) return false;
@@ -160,7 +180,7 @@ bool FleetChannel::handleConfig(const char* command, char* reply, size_t capacit
     uint8_t m = 0;
     while (m < uint8_t(Mode::Count) && strcmp(value, FleetCommand::modeName(Mode(m)))) ++m;
     if (m == uint8_t(Mode::Count)) {
-      snprintf(reply, capacity, "Err - use off|full|filters|tempradio|ota|status|clock"); return true;
+      snprintf(reply, capacity, "Err - use off|full|filters|tempradio|status|clock"); return true;
     }
     candidate.mode = Mode(m);
   } else if (channel) {

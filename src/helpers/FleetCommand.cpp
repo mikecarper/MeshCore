@@ -428,22 +428,26 @@ bool radioTuple(const char* arguments, bool temporary) {
 } // namespace
 
 const char* FleetCommand::modeName(Mode mode) {
-  static const char* const names[] = {"off", "full", "filters", "tempradio", "ota", "status", "clock"};
+  static const char* const names[] = {"off", "full", "filters", "tempradio", "", "status", "clock"};
   static_assert(sizeof(names) / sizeof(*names) == unsigned(Mode::Count), "fleet modes");
-  return mode < Mode::Count ? names[unsigned(mode)] : "invalid";
+  return mode < Mode::Count ? names[unsigned(mode)] : "";
 }
 
 bool FleetCommand::permits(Mode mode, const Decoded& decoded, uint8_t& filter_row) {
   filter_row = 0;
   if (mode == Mode::Full) return true;
-  if (mode == Mode::Off || mode >= Mode::Count) return false;
+  if (mode == Mode::Off || !*modeName(mode)) return false;
   const char* cmd = decoded.command;
   hardwareCommand::Selector guard;
   const auto parsed = hardwareCommand::parse(cmd, guard);
   if (parsed == hardwareCommand::Parse::Invalid) return false;
   if (parsed == hardwareCommand::Parse::Valid) cmd = guard.command;
-  if (mode == Mode::Clock)
-    return !strcmp(cmd, "clock") || !strcmp(cmd, "clock sync") || !strncmp(cmd, "time ", 5);
+  // decode() already checked each complete command, including sync readbacks.
+  if (mode == Mode::Clock || mode == Mode::TempRadio) {
+    if (!strcmp(cmd, "clock") || !strcmp(cmd, "clock sync") || !strncmp(cmd, "time ", 5)
+        || !strncmp(cmd, "get clock.sync", 14)) return true;
+    if (mode == Mode::Clock) return false;
+  }
   if (mode == Mode::Filters) {
     if (strncmp(cmd, "get ", 4) && strncmp(cmd, "set ", 4) && strncmp(cmd, "del ", 4)) return false;
     const char* key = cmd + 4;
@@ -457,14 +461,10 @@ bool FleetCommand::permits(Mode mode, const Decoded& decoded, uint8_t& filter_ro
     filter_row = uint8_t(row);
     return true;
   }
-  if (mode == Mode::Status || mode == Mode::Ota) {
-    if (!strcmp(cmd, "ota status") || !strcmp(cmd, "ota stats") || !strcmp(cmd, "ota self")
-        || !strcmp(cmd, "get hardware")) return true;
-    if (mode == Mode::Ota && !strncmp(cmd, "ota pull ", 9)) return true;
-  }
+  if (mode == Mode::Status && !strcmp(cmd, "get hardware")) return true;
   if (!strcmp(cmd, "clock") || !strcmp(cmd, "get radio2") || !strcmp(cmd, "get radio2.status")
       || !strcmp(cmd, "get radio2.timing") || !strcmp(cmd, "get tempradio2")) return true;
-  if (mode == Mode::Status) return false;
+  if (mode != Mode::TempRadio) return false;
   // Pass-through relays can take a finite temporary lease. They cannot
   // cancel local schedules or change saved profiles. The normal scheduler
   // also checks timing, conflicts and support before the ACK handoff.
@@ -645,6 +645,12 @@ bool FleetCommand::commandAllowed(const char* command) {
   if (!strcmp(command, "ota status") || !strcmp(command, "ota stats")
       || !strcmp(command, "ota self")) return true;
   if (!strcmp(command, "clock") || !strcmp(command, "clock sync")) return true;
+  if (!strncmp(command, "get clock.sync", 14)) {
+    const char* field = command + 14;
+    return !*field || !strcmp(field, ".status") || !strcmp(field, ".mesh")
+        || !strcmp(field, ".mesh.edge") || !strcmp(field, ".internet")
+        || !strcmp(field, ".drift") || !strcmp(field, ".samples");
+  }
   if (!strncmp(command, "time ", 5)) {
     uint32_t value;
     return boundedIntegerToken(command + 5, length - 5, UINT32_MAX, value)

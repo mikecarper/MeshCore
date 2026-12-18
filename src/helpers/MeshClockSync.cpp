@@ -537,6 +537,26 @@ bool MeshClockSync::estimate(uint32_t& epoch, uint8_t& fresh_count,
   return result.consensus;
 }
 
+void MeshClockSync::adjustClock(uint32_t old_now, uint32_t epoch) {
+  _rtc->setCurrentTime(epoch);
+  _rtc->resetUniqueTime(epoch);
+  for (int i = 0; i < _acl->getNumClients(); i++) {
+    ClientInfo* client = _acl->getClientByIdx(i);
+    client->last_activity = rebaseTimestamp(client->last_activity, old_now, epoch);
+  }
+  if (_callbacks != nullptr) _callbacks->onMeshClockAdjusted(old_now, epoch);
+}
+
+bool MeshClockSync::setFleetClock(uint32_t epoch) {
+  if (!validEpoch(epoch)) return false;
+  const uint32_t now = _rtc->getCurrentTime();
+  if (epoch != now) {
+    adjustClock(now, epoch);
+    onManualClockSet();
+  }
+  return true;
+}
+
 bool MeshClockSync::applyEstimate(uint32_t epoch, uint8_t sample_count) {
   if (!validEpoch(epoch)) return false;
   if (_callbacks != nullptr && _callbacks->hasAuthoritativeClock()) {
@@ -560,15 +580,8 @@ bool MeshClockSync::applyEstimate(uint32_t epoch, uint8_t sample_count) {
     return true;
   }
 
-  _rtc->setCurrentTime(epoch);
-  _rtc->resetUniqueTime(epoch);
+  adjustClock(old_now, epoch);
   _last_result = delta > 0 ? RESULT_CORRECTED_FORWARD : RESULT_CORRECTED_BACKWARD;
-  for (int i = 0; i < _acl->getNumClients(); i++) {
-    ClientInfo* client = _acl->getClientByIdx(i);
-    client->last_activity = rebaseTimestamp(client->last_activity, old_now, epoch);
-  }
-  if (_callbacks != nullptr) _callbacks->onMeshClockAdjusted(old_now, epoch);
-
   MESH_DEBUG_PRINTLN("Clock sync: corrected %s by %lu seconds (source=mesh samples=%u)",
                      delta > 0 ? "forward" : "backward",
                      (unsigned long)_last_abs_drift,

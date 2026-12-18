@@ -16,6 +16,7 @@ namespace mesh {
 struct FleetReplyHooks {
   // Only a role with a persistent, owner-aware rule table may opt in.
   virtual bool prepareFleetFilter(uint8_t, uint8_t) { return false; }
+  virtual bool setFleetClock(uint32_t) { return false; }
   virtual void beginFleetCommand() {}
   virtual void endFleetCommand() {}
   virtual bool hasFleetReplyMutation() const { return false; }
@@ -102,6 +103,7 @@ class FleetChannel {
   // cover every subscription. Channel hashes can collide.
   uint8_t selected_ = 0;
   bool matches(uint8_t index, uint8_t hash) const;
+  uint32_t dispatch_sequence_ = 0;
   uint32_t ack_deadline_ = 0;
   uint32_t ack_profile_generation_ = 0;
   uint32_t verify_window_ = 0;
@@ -151,6 +153,7 @@ class FleetChannel {
     healthy_ = load();
   }
   bool handleConfig(const char* command, char* reply, size_t capacity);
+  bool handleClock(const char* command, char* reply, size_t capacity);
   void receive(Packet* packet, Mesh& mesh, const TransportKey* scope = nullptr);
   void complete(Packet* packet, RadioProfileCLI& profiles);
   void fail(Packet* packet, RadioProfileCLI& profiles);
@@ -194,7 +197,10 @@ class FleetChannel {
     if (filter_row && (!hooks_ || !hooks_->prepareFleetFilter(filter_row, selected_ + 1))) {
       strcpy(reply, "Err - filter slot unavailable");
     } else {
+      // Only the synchronous signed dispatch may request a clock correction.
+      dispatch_sequence_ = command.sequence;
       handle(command.sequence, command.command, reply);
+      dispatch_sequence_ = 0;
     }
     profiles.endReplyCommand();
     if (hooks_) hooks_->endFleetCommand();
