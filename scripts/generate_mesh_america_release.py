@@ -10,8 +10,11 @@ import json
 from pathlib import Path
 import re
 import subprocess
+from collections import defaultdict
 from urllib.parse import quote
 from package_cascade_release import embedded_bootloader_variant, source_allowed, supplemental_sources
+from package_esp32_partition_migration import BOARDS
+from ordinary_release_profiles import V4_TXSYNC_LAB, select_ordinary_full_records
 from consolidated_profiles import SPECS as CONSOLIDATION_SPECS, proven as consolidation_proven
 
 
@@ -213,7 +216,44 @@ def read_stage(stage):
     return plan, family, records
 
 
+def catalog_records(records):
+    """Separate the ordinary flasher menu from the verified migration inventory."""
+    # A supplemental build from a different source or an incomplete install
+    # pair must never displace an existing catalog choice.
+    by_source = defaultdict(list)
+    hidden = set()
+    for index, (row, _, files) in enumerate(records):
+        if row["platform"] != "ESP32_PLATFORM":
+            continue
+        if row["target"].lower() == V4_TXSYNC_LAB:
+            hidden.add(index)
+            continue
+        if (row["build_profile"] == "full" and row.get("verified") is True
+                and any(p.name.endswith("-merged.bin") for p in files)
+                and any(p.suffix == ".bin" and not p.name.endswith("-merged.bin") for p in files)):
+            by_source[row.get("source_commit")].append({"manifest": row, "files": files, "index": index})
+
+    migration_targets = {spec["target"] for spec in BOARDS.values()}
+    # The builder always excludes the old Station logging recipes. Preserve
+    # them in historical catalogs that lack their ordinary replacement.
+    logging_successors = {
+        "Station_G2_logging_repeater": "Station_G2_repeater_observer_mqtt",
+        "Station_G3_ESP32_logging_repeater": "Station_G3_ESP32_repeater",
+    }
+    for group in by_source.values():
+        ordinary = {r["manifest"]["target"] for r in select_ordinary_full_records(group)}
+        for record in group:
+            target = record["manifest"]["target"]
+            if target not in migration_targets or target in ordinary:
+                continue
+            if target in logging_successors and logging_successors[target] not in ordinary:
+                continue
+            hidden.add(record["index"])
+    return [record for index, record in enumerate(records) if index not in hidden]
+
+
 def generate(catalog, plan, family, records, profiles, repo):
+    records = catalog_records(records)
     result = copy.deepcopy(catalog)
     by_identity, by_hardware, existing_roles = {}, {}, {}
     for index, device in enumerate(catalog["device"]):
@@ -354,8 +394,10 @@ def main():
                    for file in version["files"])
     result = generate(catalog, plan, family, records, target_profiles(targets), args.repo)
     args.output.write_text(json.dumps(result, ensure_ascii=True, indent=2) + "\n", encoding="ascii")
-    print(json.dumps({"profiles": len(records), "hardware_cards": len(result["device"]),
-                      "firmware_entries": sum(len(d["firmware"]) for d in result["device"])}))
+    entries = [entry for device in result["device"] for entry in device["firmware"]]
+    published = {identity(file["name"]) for entry in entries for file in entry["version"][family]["files"]}
+    print(json.dumps({"profiles": len(published),
+                      "hardware_cards": len(result["device"]), "firmware_entries": len(entries)}))
 
 
 if __name__ == "__main__":

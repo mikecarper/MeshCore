@@ -107,6 +107,88 @@ class ReleasePublicationTest(unittest.TestCase):
                         self.assertIn("/download/" + expected + "/", file["url"])
             self.assertEqual(template, self.template(), "input catalog was mutated")
 
+    def test_g2_repeater_catalog_keeps_one_full_build_for_both_install_modes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "full-profiles"
+            canonical = "Station_G2_repeater_observer_mqtt"
+            targets = [("Station_G2_logging_repeater", "-full-logging-ota"),
+                       ("Station_G2_repeater", "-full-usb-wifi-ota"),
+                       (canonical, "-full-usb-wifi-ota")]
+            records = []
+            for target, suffix in targets:
+                row, files = self.record(directory, target, publication_target=target + suffix,
+                                         build_profile="full")
+                row["publication_target"] = target + suffix
+                records.append((row, "full-profiles-" + FAMILY, files[:2]))
+            profiles = catalogs.target_profiles({target + suffix for target, suffix in targets} |
+                {"Station_G2_companion_radio_full", "Station_G2_repeater", "RAK_4631_repeater"})
+            plan = {"source": SOURCE, "version": "1.17.1.9", "groups": []}
+
+            def generate(rows):
+                return catalogs.generate(self.template(), plan, FAMILY, rows, profiles, "mikecarper/MeshCore")
+
+            result = generate(records)
+            entries = result["device"][0]["firmware"]
+            self.assertEqual(len(entries), 1)
+            self.assertIn("1 qualified firmware profile", result["description"])
+            self.assertEqual(entries[0]["role"], "repeater")
+            release = entries[0]["version"][FAMILY]
+            self.assertIn("EXACT TARGET - " + canonical + ".", release["notes"])
+            stem = canonical + "-full-usb-wifi-ota-" + FAMILY
+            self.assertEqual({f["type"]: f["name"] for f in release["files"]}, {
+                "flash-update": stem + ".bin", "flash-wipe": stem + "-merged.bin"})
+            # The stage still has all migration payloads. Historical releases
+            # without the unified target must keep their original options.
+            self.assertEqual(len(records), 3)
+            self.assertTrue(all(path.is_file() for _, _, files in records for path in files))
+            self.assertEqual(len(generate(records[:2])["device"][0]["firmware"]), 2)
+            row, tag, files = records[-1]
+            for single_file in files:
+                partial = generate(records[:2] + [(row, tag, [single_file])])
+                self.assertEqual(len(partial["device"][0]["firmware"]), 3)
+
+    def test_catalog_separates_migration_and_lab_images_from_hardware_options(self):
+        def full(target, capability=None, marker=None, source=SOURCE):
+            row = dict(target=target, platform="ESP32_PLATFORM", build_profile="full",
+                       source_commit=source, verified=True)
+            if capability:
+                row["capabilities"] = [capability]
+                row["verification"] = [dict(capability=capability, present=True,
+                    source="packaged application", evidence="meshcore.capability." + (marker or capability) + ".v1")]
+            return row, FAMILY, [Path(target + suffix) for suffix in (".bin", "-merged.bin")]
+
+        for primary, legacy, proof in [
+            ("Station_G2_room_server_observer_mqtt", "Station_G2_room_server", ()),
+            ("Station_G3_ESP32_repeater", "Station_G3_ESP32_logging_repeater", ()),
+            ("Waveshare_S3_LR1121_repeater", "Waveshare_S3_LR1121_repeater_observer_mqtt", ()),
+            ("Waveshare_S3_LR1121_room_server", "Waveshare_S3_LR1121_room_server_observer_mqtt", ()),
+            ("Generic_E22_repeater", "Generic_E22_sx1262_repeater", ("radio.autodetect.sx1262_sx1268",)),
+            ("Tenstar_C3_repeater", "Tenstar_C3_sx1268_repeater", ("radio.autodetect.sx1262_sx1268",)),
+            ("LilyGo_T3S3_repeater", "LilyGo_T3S3_sx1262_repeater", ("radio.autodetect.sx126x_sx127x",)),
+            ("LilyGo_T3S3_room_server", "LilyGo_T3S3_sx1276_room_server", ("radio.autodetect.sx126x_sx127x",)),
+            ("heltec_rc32_room_server", "heltec_rc32_without_display_room_server",
+             ("display.autodetect", "display.autodetect.rc32")),
+            ("heltec_v4_repeater", "heltec_v4_expansionkit_repeater", ("display.heltec_v4.unified",)),
+            ("heltec_v4_sensor", "heltec_v4_tft_sensor", ("display.heltec_v4.unified",)),
+        ]:
+            with self.subTest(target=legacy):
+                old, new = full(legacy), full(primary, *proof)
+                self.assertEqual(catalogs.catalog_records([old, new]), [new])
+                self.assertEqual(catalogs.catalog_records([new, old]), [new])
+                self.assertEqual(catalogs.catalog_records([old]), [old])
+                different = full(primary, *proof, source="b" * 40)
+                self.assertEqual(catalogs.catalog_records([old, different]), [old, different])
+                if proof:
+                    new[0]["verification"] = []
+                    self.assertEqual(catalogs.catalog_records([old, new]), [old, new])
+
+        options = [full("Generic_E22_repeater", "radio.autodetect.sx1262_sx1268"),
+                   full("Generic_E22_m33s_repeater"), full("heltec_v4_repeater"),
+                   full("heltec_v4_r8_repeater"), full("heltec_v4_r8_tft_repeater"),
+                   full("heltec_tracker_v2_repeater"), full("heltec_tracker_v2_repeater_bridge_rs232")]
+        lab = full("heltec_v4_repeater_espnow_txsync_lab")
+        self.assertEqual(catalogs.catalog_records(options + [lab]), options)
+
     def test_catalog_rejects_corrupt_assets_and_cross_family_tags(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
