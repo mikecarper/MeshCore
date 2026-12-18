@@ -56,6 +56,7 @@ extern "C" {
 extern uint8_t __regulator_recovery_start__[] __attribute__((weak));
 extern uint8_t __regulator_recovery_end__[] __attribute__((weak));
 extern volatile uint32_t __otafix_health__ __attribute__((weak));
+void meshPrepareDfuScratch() __attribute__((weak));
 }
 
 void mesh::ota::confirmBootHealth() {
@@ -205,6 +206,7 @@ bool NRF52Board::rebootToBootloader(uint8_t entry) {
     NRF_POWER->GPREGRET = entry;
   }
 
+  if (meshPrepareDfuScratch) meshPrepareDfuScratch();
   reboot();
   return true;
 }

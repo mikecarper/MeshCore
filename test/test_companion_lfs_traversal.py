@@ -33,9 +33,10 @@ struct FILESYSTEM {
   unsigned locks=0, unlocks=0;
   bool armed=false, entered=false, released=false, fail_reads=false, null_raw=false;
   std::vector<uint8_t> bytes;
-  FILESYSTEM():bytes(4096*32,0xFF) {
+  FILESYSTEM(bool extra=false):bytes(4096*32,0xFF) {
     cfg.context=this;cfg.read=read;cfg.prog=prog;cfg.erase=erase;cfg.sync=sync;
     cfg.read_size=16;cfg.prog_size=16;cfg.block_size=4096;cfg.block_count=32;
+    if(extra) { cfg.block_size=128; cfg.block_count=800; }
     cfg.lookahead=32;
     _lockFS();assert(lfs_format(&fs,&cfg)==0);assert(lfs_mount(&fs,&cfg)==0);_unlockFS();
   }
@@ -87,8 +88,143 @@ struct FILESYSTEM {
     assert(lfs_file_close(&fs,&file)==0);_unlockFS();
   }
 };
+#define NRF52_PLATFORM
+#define EXTRAFS
+struct ResilientInternalExtraFS: FILESYSTEM {
+  ResilientInternalExtraFS(): FILESYSTEM(true) {}
+  static constexpr unsigned PAGE_SIZE=4096, PAGE_COUNT=25, INVALID_PAGE=~0u;
+  unsigned _flash_addr=0xd4000, _flash_total_size=0x19000, _block_size=128, _cached_page=0;
+  unsigned erases=0, bad=0;
+  bool flush_ok=true, erase_ok=true, _dirty=false, _io_failed=false;
+  struct FlashLock {};
+  bool pageMapReady() { return true; }
+  unsigned badPages() { return bad; }
+  unsigned pendingPages() { return 0; }
+  bool ioFailed() { return false; }
+  bool recoveryPending() { return false; }
+  bool mesh_flash_nrf5x_flush_checked() { return flush_ok; }
+  void feedInheritedWatchdog() {}
+  bool rawPageEquals(unsigned addr, unsigned value) {
+    assert(locked && addr>=0xd5000 && addr<0xed000 && addr%PAGE_SIZE==0);
+    for(unsigned i=0;i<PAGE_SIZE;i++) if(bytes[addr-_flash_addr+i]!=value) return false;
+    return true;
+  }
+  bool flash_nrf5x_erase(unsigned addr) {
+    assert(locked && _cached_page==INVALID_PAGE && !rawPageEquals(addr,0xff));
+    ++erases;
+    if(erase_ok) memset(bytes.data()+(addr-_flash_addr),0xff,PAGE_SIZE);
+    return true; // Emulate a silent failure if erase_ok is false.
+  }
+  bool prepareDfuScratch(uint32_t live, bool background);
+} ExtraFS;
+struct DataStore {
+  FILESYSTEM* getSecondaryFS() { return &ExtraFS; }
+  bool trialStorageReady() { return true; }
+  bool prepareDfuScratch(bool background);
+} store;
+uint32_t now;
+bool idle=true, trial=false;
+uint32_t millis() { return now; }
+bool usbLoggingRecoverySafe(void*) { return idle; }
+namespace mesh { namespace ota { bool ota_nrf52_trial_pending() { return trial; } } }
 @METHODS@
 int main() {
+  // Exercise both ends of the usable area and every alignment. With 14 or
+  // more consecutive erased pages, never erase anything else.
+  constexpr uint32_t all=(1u<<25)-1;
+  for(unsigned n=13;n<=24;++n) {
+    for(unsigned start=1;start+n<=25;++start) {
+      uint32_t blank=((1u<<n)-1)<<start;
+      uint32_t clear=dfuScratchErases(1,all^blank,true);
+      if(n>=14) assert(!clear);
+      else assert(__builtin_popcount(clear)==1 && !(clear & (blank|1)));
+    }
+  }
+  // A fragmented volume may only fit the loader itself. Never use a
+  // shorter run, cross live pages, or clear 14 on an explicit DFU request.
+  assert(!dfuScratchErases(1|(1u<<9)|(1u<<18),all,true));
+  assert(dfuScratchErases(1|(1u<<11)|(1u<<19),all,true)==(0x3ffu<<1));
+  assert(dfuScratchErases(1,all,false)==(0x3ffu<<15));
+  assert(!dfuScratchErases(1,all^(0x3ffu<<7),false));
+
+  // Put stale bytes in every wholly unused physical page in real LittleFS.
+  auto& extra=ExtraFS;
+  extra.write(88);
+  extra._lockFS();
+  LfsTraversalState map={0,800,0};
+  assert(!lfs_traverse(&extra.fs,_countLfsBlock,&map));
+  for(unsigned page=1;page<25;++page) {
+    if(!(map.pages & (1u<<page))) memset(extra.bytes.data()+page*4096,0x51,4096);
+  }
+  assert(!lfs_unmount(&extra.fs) && !lfs_mount(&extra.fs,&extra.cfg));
+  extra._unlockFS();
+  auto original=extra.bytes;
+  extra.bad=1;
+  assert(!store.prepareDfuScratch(true));
+  extra.bad=0;
+  extra._dirty=true;
+  assert(!store.prepareDfuScratch(true));
+  extra._dirty=false;
+  extra.flush_ok=false;
+  meshPrepareDfuScratch();
+  extra.flush_ok=true;
+  extra.fail_reads=true;
+  assert(!store.prepareDfuScratch(true));
+  extra.fail_reads=false;
+  extra.null_raw=true;
+  assert(!store.prepareDfuScratch(true));
+  extra.null_raw=false;
+  assert(!extra.erases && !extra.locked && extra.bytes==original);
+  extra.erase_ok=false;
+  meshPrepareDfuScratch();
+  assert(extra.erases==1 && !extra.locked && extra.bytes==original);
+  extra.erase_ok=true;
+  extra.erases=0;
+  uint32_t wanted=dfuScratchErases(map.pages,all,true);
+  assert(__builtin_popcount(wanted)==14);
+  // Exercise the application's actual scheduling and busy guards. Neither
+  // a busy radio nor a pending trial may start an erase or a traversal.
+  const auto locks=extra.locks;
+  now=59999; serviceDfuScratch(false);
+  now=60000; serviceDfuScratch(true);
+  idle=false; now+=5000; serviceDfuScratch(false);
+  idle=true; trial=true; now+=5000; serviceDfuScratch(false);
+  trial=false;
+  assert(extra.locks==locks && extra.erases==0);
+  for(unsigned i=1;i<=14;i++) {
+    now+=4999; serviceDfuScratch(false);
+    assert(extra.erases==i-1);
+    ++now; serviceDfuScratch(false);
+    assert(extra.erases==i && !extra.locked);
+  }
+  const auto done=extra.locks;
+  // Daily checks also work when the 32-bit millisecond counter wraps.
+  for(unsigned day=0;day<51;++day) {
+    now+=86400000-1; serviceDfuScratch(false);
+    assert(extra.locks==done+day);
+    ++now; serviceDfuScratch(false);
+    assert(extra.locks==done+day+1 && !extra.locked);
+  }
+  meshPrepareDfuScratch();
+  for(unsigned page=1;page<25;++page) {
+    if(wanted&(1u<<page)) memset(original.data()+page*4096,0xff,4096);
+  }
+  assert(extra.erases==14 && extra.bytes==original);
+  extra._lockFS();
+  assert(!lfs_unmount(&extra.fs) && !lfs_mount(&extra.fs,&extra.cfg));
+  extra._unlockFS();
+  extra.verify(88);
+
+  // An explicit handoff can finish a partially prepared slot without
+  // waiting for the next idle interval.
+  for(unsigned page=1;page<25;++page) {
+    if(wanted&(1u<<page)) memset(extra.bytes.data()+page*4096,0x51,4096);
+  }
+  extra.erases=0;
+  assert(store.prepareDfuScratch(true) && extra.erases==1);
+  meshPrepareDfuScratch();
+  assert(extra.erases==10);
+  extra.verify(88);
   assert(_getLfsUsedBlockCount(nullptr)==-1&&!validateLfsFilesystem(nullptr));
   FILESYSTEM fs;assert(validateLfsFilesystem(&fs));fs.write(7);
   assert(_getLfsUsedBlockCount(&fs)>0&&fs.locks==fs.unlocks&&!fs.locked);
@@ -160,9 +296,15 @@ class CompanionLfsTraversalTest(unittest.TestCase):
         source = (ROOT / "examples/companion_radio/DataStore.cpp").read_text()
         methods = extract_braced(source, "struct LfsTraversalState") + ";\n"
         methods += "\n".join(extract_braced(source, signature) for signature in (
-            "int _countLfsBlock(", "lfs_ssize_t _getLfsUsedBlockCount(",
+            "int _countLfsBlock(", "lfs_ssize_t _getLfsUsedBlockCount(", "bool DataStore::prepareDfuScratch(",
+            'extern "C" void meshPrepareDfuScratch(',
             "static bool validateLfsFilesystem(FILESYSTEM* fs) {",
         ))
+        flash = (ROOT / "examples/companion_radio/ResilientInternalExtraFS.cpp").read_text()
+        methods += "\n" + extract_braced(flash, "static uint32_t dfuScratchErases(")
+        methods += "\n" + extract_braced(flash, "bool ResilientInternalExtraFS::prepareDfuScratch(")
+        main = (ROOT / "examples/companion_radio/main.cpp").read_text()
+        methods += "\n" + extract_braced(main, "static void serviceDfuScratch(")
         with tempfile.TemporaryDirectory(prefix="mesh-lfs-traversal-") as temp:
             work = Path(temp)
             path = work / "test.cpp"

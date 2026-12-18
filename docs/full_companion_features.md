@@ -265,6 +265,45 @@ running chip's identity. The separate
 [two-stage RF partition migration](esp32_wifi_partition_migration.md) applies
 to qualified receivers with a board- and role-specific bridge package.
 
+On nRF52 Companions with the **Updates** page, you can switch to the
+bootloader without pressing RESET. On the T096, wake the screen first.
+
+1. Double-tap USER from the first home page, or tap through the pages until
+   **Hold to Select DFU Mode** appears.
+2. Hold USER through **Keep holding USER**. Let go when **Release USER** appears.
+   This opens the selector with **BLE DFU** highlighted. The radio stays in MeshCore.
+3. Tap USER once to switch between **USB DFU** and **BLE DFU**.
+   Double-tap USER to return home without starting an update.
+4. Hold USER and release when prompted to start the displayed mode.
+   For USB, first connect a USB data cable to a computer.
+
+If you see **USB locked**, tap once to switch back to BLE.
+On radios with other controls, use the on-screen select and next actions.
+The local Companion CLI also accepts `start ota` for BLE and `uf2reset`
+for USB on supported builds.
+
+On nRF52840 radios with internal ExtraFS, Companion keeps up to **14
+consecutive 4 KiB pages** blank for DFU, including entry by double reset.
+It starts checking during idle time after the first minute. With 14 or
+more blank pages in a row it does nothing. Otherwise it asks LittleFS
+which pages are free, chooses the span needing the fewest erases, and
+clears at most one stale page every five seconds. If 14 pages cannot fit,
+it targets the longest available run of at least 10 pages. Live files
+are never moved. Normal writes can use the space again.
+
+Once finished, Companion checks again after 24 hours of uptime. A reboot
+restarts the one-minute delay. It skips unhealthy
+or remapped filesystems and defers maintenance during transfers and trial
+boots. Requesting DFU from Companion also checks for the 10 pages (40 KiB)
+needed immediately before reboot. A hardware reset uses what is already
+blank.
+
+The OTAFIX 2.4.18 test bootloader can borrow these pages for a bootloader
+update over Nordic BLE or USB serial and erase them after verifying the
+copy. Keep power connected until restart. If space runs out, Nordic DFU
+can still use the application area. Have a backup and the matching
+Companion firmware ready in case you need to reinstall it.
+
 nRF52 Full exposes Bluetooth DFU to paired clients. Use the matching
 application DFU `.zip` with a compatible Nordic/Adafruit Legacy DFU client
 and the board's matching BLE-DFU-capable bootloader/SoftDevice. USB remains

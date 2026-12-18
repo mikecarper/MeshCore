@@ -489,12 +489,14 @@ int ResilientInternalExtraFS::syncCallback(const struct lfs_config* config) {
   return fs->commitPage();
 }
 
-bool ResilientInternalExtraFS::rawPageEquals(uint32_t address,
-                                              uint8_t value) const {
-  const volatile uint8_t* raw =
-      reinterpret_cast<const volatile uint8_t*>(address);
-  for (uint32_t offset = 0; offset < PAGE_SIZE; offset++) {
-    if (raw[offset] != value) return false;
+// All calls read an aligned physical page. Share the readback loop with
+// the health scan and check four bytes at a time on the background pass.
+__attribute__((noinline))
+bool ResilientInternalExtraFS::rawPageEquals(uint32_t address, uint8_t value) const {
+  const auto* raw = reinterpret_cast<const volatile uint32_t*>(address);
+  const uint32_t expected = value * 0x01010101UL;
+  for (unsigned i = 0; i < PAGE_SIZE / sizeof(*raw); ++i) {
+    if (raw[i] != expected) return false;
   }
   return true;
 }
@@ -517,6 +519,49 @@ bool ResilientInternalExtraFS::testPhysicalPage(uint32_t physical_page) {
       return true;
     }
   }
+  return false;
+}
+
+// Page zero contains the superblock. Prefer the longest usable span up
+// to the target, then the fewest erases. An already blank span needs no
+// maintenance, even if stale bytes remain elsewhere in the filesystem.
+static uint32_t dfuScratchErases(uint32_t live, uint32_t dirty, bool background) {
+  constexpr uint32_t end = 1UL << ResilientInternalExtraFS::PAGE_COUNT;
+  constexpr uint32_t loader = (1UL << 10) - 1;  // 40 KiB
+  constexpr uint32_t reserve = (1UL << 14) - 1;
+  for (uint32_t run = background ? reserve : loader; run >= loader; run >>= 1) {
+    uint32_t best = UINT32_MAX;
+    for (uint32_t mask = run << 1; mask < end; mask <<= 1) {
+      const uint32_t stale = mask & dirty;
+      if (!stale) return 0;
+      // Break ties at the high end, where DFU looks first.
+      if (!(mask & live) && __builtin_popcount(stale) <= __builtin_popcount(best)) best = stale;
+    }
+    if (best != UINT32_MAX) return best;
+  }
+  return 0;
+}
+
+bool ResilientInternalExtraFS::prepareDfuScratch(uint32_t live, bool background) {
+  FlashLock lock;
+  if (_flash_addr != 0xd4000UL || _flash_total_size != 0x19000UL || _block_size != 128 ||
+      _dirty || _io_failed) return false;
+  uint32_t dirty = 0;
+  for (unsigned page = 1; page < PAGE_COUNT; ++page) {
+    if (!rawPageEquals(_flash_addr + page * PAGE_SIZE, 0xff)) dirty |= 1UL << page;
+  }
+  uint32_t erase = dfuScratchErases(live, dirty, background);
+  if (!erase || !mesh_flash_nrf5x_flush_checked()) return false;
+  _cached_page = INVALID_PAGE;
+  do {
+    const uint32_t address = _flash_addr + __builtin_ctz(erase) * PAGE_SIZE;
+    feedInheritedWatchdog();
+    if (!flash_nrf5x_erase(address) || !rawPageEquals(address, 0xff)) return false;
+    erase &= erase - 1;
+    // Yield to the radio after one erase. Never reuse a stale allocation
+    // snapshot next time. An explicit reboot finishes the 10-page slot now.
+    if (background) return erase != 0;
+  } while (erase);
   return false;
 }
 

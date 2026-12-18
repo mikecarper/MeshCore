@@ -333,6 +333,9 @@ void DataStore::begin() {
 struct LfsTraversalState {
   lfs_size_t visited;
   lfs_size_t block_count;
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
+  uint32_t pages;
+#endif
 };
 
 int _countLfsBlock(void *p, lfs_block_t block){
@@ -344,6 +347,10 @@ int _countLfsBlock(void *p, lfs_block_t block){
                        (unsigned long)block);
     return LFS_ERR_CORRUPT;
   }
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
+  // 32 LittleFS blocks per physical page, at most 25 ExtraFS pages.
+  if (block < 800) state->pages |= 1UL << (block / 32);
+#endif
   state->visited++;
   return 0;
 }
@@ -359,7 +366,8 @@ lfs_ssize_t _getLfsUsedBlockCount(FILESYSTEM* fs) {
     fs->_unlockFS();
     return -1;
   }
-  LfsTraversalState state = {0, raw_fs->cfg->block_count};
+  LfsTraversalState state = {};
+  state.block_count = raw_fs->cfg->block_count;
   int err = lfs_traverse(raw_fs, _countLfsBlock, &state);
   fs->_unlockFS();
   if (err) {
@@ -368,6 +376,33 @@ lfs_ssize_t _getLfsUsedBlockCount(FILESYSTEM* fs) {
   }
   return state.visited;
 }
+
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)
+// Take a fresh allocation snapshot for every pass. Hold the same lock as
+// LittleFS writers until the last physical erase has been verified.
+bool DataStore::prepareDfuScratch(bool background) {
+  extern ResilientInternalExtraFS ExtraFS;
+  if (getSecondaryFS() != &ExtraFS || !trialStorageReady()) return false;
+  ExtraFS._lockFS();
+  bool more = false;
+  lfs_t* fs = ExtraFS._getFS();
+  if (ExtraFS.pageMapReady() && !ExtraFS.badPages() && !ExtraFS.pendingPages() &&
+      !ExtraFS.ioFailed() && !ExtraFS.recoveryPending() && fs && fs->cfg &&
+      fs->cfg->block_size == 128 && fs->cfg->block_count == 800) {
+    LfsTraversalState state = {0, 800, 0};
+    if (!lfs_traverse(fs, _countLfsBlock, &state) && (state.pages & 1)) {
+      more = ExtraFS.prepareDfuScratch(state.pages, background);
+    }
+  }
+  ExtraFS._unlockFS();
+  return more;
+}
+
+extern "C" void meshPrepareDfuScratch() {
+  extern DataStore store;
+  store.prepareDfuScratch(false);
+}
+#endif
 
 static bool validateLfsFilesystem(FILESYSTEM* fs) {
   return fs != nullptr && _getLfsUsedBlockCount(fs) >= 0;
