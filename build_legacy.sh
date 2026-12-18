@@ -6951,7 +6951,7 @@ is_redundant_bulk_build_target() {
   # source use exact recipes, not the ordinary release/OTA receiver matrix.
   case "${1,,}" in
     profile_switch_*|profile_fixed_*|profile_four_tx_v4_rx|*partition_migrator*|*partition_expander*|*_partition_legacy_seed|\
-    *_legacy_partition_test|*_sim|rak_4631_repeater_rak15002_sd_seeder_only)
+    *_legacy_partition_test|*_sim|heltec_v4_repeater_espnow_txsync_lab|rak_4631_repeater_rak15002_sd_seeder_only)
       return 0
       ;;
   esac
