@@ -26,19 +26,19 @@
           "name": "update-gat562_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-gat562_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "1f5e88a666834a83bcdc063cce800d5cb81e3e532bdae9232f4744c84c046306"
+          "sha256": "39fa2db564264c8b89dca25a75ff45aa60451ba6b3c41df4abb5aa798811e5a9"
         },
         "zip": {
           "name": "gat562_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/gat562_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "3f50eb053417d4d186b64f6fcf5a172c92b2d9450d932af5753ca476f6f6c983"
+          "sha256": "f9d5a8726c0f92dbdf22be273f16c0df500437cfcd79ae478b6d6948c243838d"
         },
         "hex": {
           "name": "gat562_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/gat562_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535780,
-          "sha256": "24ec8be9504c538e2519fa9699269bc970efe1761cb3bb3c374441e5d35ac8fd"
+          "size": 535784,
+          "sha256": "f4b90caef422ac75140860566e45755d43e8e00e9fe8077e62e5409b565dfaf5"
         }
       }
     },
@@ -59,19 +59,19 @@
           "name": "update-heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "9fdd4ede3f5bf8c8c98a4f509a08b5c0428a5d0ab85656deed5bda954e9578da"
+          "sha256": "920c38519e52bad7a90b63058bdf17fcfde4f3ab3560ae6a298c119e69680607"
         },
         "zip": {
           "name": "heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192833,
-          "sha256": "7f343ec291feb071ce796d64a6e05e6a96f5be6b00496e1d359ef1ce720fb606"
+          "size": 192834,
+          "sha256": "eef6a2f81e1e6ff9449780c544cd4c2e4e5b309796f95512589df863cbff2c2d"
         },
         "hex": {
           "name": "heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_mesh_pocket_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535782,
-          "sha256": "1260a6982ef9d9e72f87bee7ae282734cf9c1cce9f3c6bd3798ad651b008428f"
+          "size": 535778,
+          "sha256": "ba9ccaa8ce5cd2e36bbc82cd67954f3125f7937aeb7dcb5b35dfdf593dfbdf88"
         }
       }
     },
@@ -88,19 +88,19 @@
           "name": "update-heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "2e8db82dc781d75b763d2cdbc542a5c28f01154d05b7b06da8544f05db7bbb4d"
+          "sha256": "b60b8389963ddc1a7e68a0162b603861ccf5805b09aa5bdb680765bfe0962921"
         },
         "zip": {
           "name": "heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "6da497b0ecc02d690aacb26fb2708b4d1aed8dd01ad49b6ea3da1e2959642154"
+          "sha256": "c58197a9e38ca1334ff9910bef79ec63fffd7b56443b3948d33d1048e84bb5c5"
         },
         "hex": {
           "name": "heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_mesh_tower_v2_sdcard_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535808,
-          "sha256": "b7ce6e1ac13022c54283cdd7ec77b0456c18693f398ef8010aaf906e51aed954"
+          "size": 535796,
+          "sha256": "9c863e91ae7cf3a8e23730113391ccedfe31aabd0a05eaaaadb19e98531e59f2"
         }
       }
     },
@@ -117,19 +117,19 @@
           "name": "update-heltec_t096_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-heltec_t096_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "2bb5365e99e569164cc628bb62f4615da02dd4037be8040c65fbbe6f24789353"
+          "sha256": "1451d2e7616b3596545e8034a29f3e7d8282112ac8a9b75692291bac9dfe060c"
         },
         "zip": {
           "name": "heltec_t096_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_t096_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192833,
-          "sha256": "fa14d39c11fa09846d522aba4fc6405afda65cfdce93021269aeb5fb1df90c49"
+          "size": 192834,
+          "sha256": "76dc47b74f557ba7e6eb2732caee38fe6b3b9a04087b9ad1e4f19bbacc350e90"
         },
         "hex": {
           "name": "heltec_t096_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_t096_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "size": 535796,
-          "sha256": "6b235565615d94abff4f5e5cec87b9a649f2f8959ecd3d275aee6060ee08f868"
+          "sha256": "99502bd23857491d0aae0ef1cf4417634a60433db299551d282b6ce532b80c37"
         }
       }
     },
@@ -146,19 +146,19 @@
           "name": "update-heltec_t1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-heltec_t1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "4aff51d82d9769add2aed911b0f9bfc2968c5190a281623df8eef5d0b52df685"
+          "sha256": "f56ba0da8f4f9264c1053008be52e89038f7d2d4929fecec7898b1dafa440978"
         },
         "zip": {
           "name": "heltec_t1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_t1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "e2104444cb285e0e346704cf8172f167f7efc53092e4658e6d1a688b06876df0"
+          "sha256": "aebd358add222048f7e85a9fe2f55e0405356441ee8590efc692b78b9b6a991d"
         },
         "hex": {
           "name": "heltec_t1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_t1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "size": 535798,
-          "sha256": "24961d43046b612f7af3e159b30afea6046fcdaa3f66fa0b806b0a190f2f78ac"
+          "sha256": "3c03e94bb764f550620cb5e6e4f5946a257fd7466ad605a1950750e47af24720"
         }
       }
     },
@@ -184,19 +184,19 @@
           "name": "update-heltec_t114_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-heltec_t114_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "51e8a56ca79a76ba26cf26ff1a49c48700e929a48f9c6a9e12e043d4d1dc73c3"
+          "sha256": "5d999a239a84269ef4afbdd9c6deb0813210acd53e380a410d9afa6dccc6c3f4"
         },
         "zip": {
           "name": "heltec_t114_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_t114_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192834,
-          "sha256": "ebec74051d437b34d220bdef846b5473032570daa3c6d29f3e6694fcee0c06a0"
+          "size": 192833,
+          "sha256": "6728e59e86c92174328b84487d6d9abfed23d9885c5606af6e2256a194e79fc7"
         },
         "hex": {
           "name": "heltec_t114_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/heltec_t114_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535794,
-          "sha256": "7386182832c17a6fe3d74a2e274f389bd1daf439b29655c88bd442af418a81d4"
+          "size": 535796,
+          "sha256": "62df911a5169e1f4af7f1206d36d87f0f36374fa634bd44de797ef29dd7a100c"
         }
       }
     },
@@ -213,19 +213,19 @@
           "name": "update-keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "7c2eda5e682b68e9d995d0a319a49ae3fc3cc53ca489cdbf4e584f798987172e"
+          "sha256": "acae824c2075ac6e3b7bae329d0b0d2ffb277050600f6b935ec4c402e969641a"
         },
         "zip": {
           "name": "keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "dfca3f128da6ce405ba5cac14297783403e96a073c556d0ee4445bde88de56cd"
+          "sha256": "63dc1f660e219c85afaf158b22852866db0f39809369fb92824a2a2041198b79"
         },
         "hex": {
           "name": "keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/keepteen_lt1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535780,
-          "sha256": "f6004847c94a6a83f87cc3923db1c06563c340d98682b8d74a95b8921e82f97b"
+          "size": 535784,
+          "sha256": "729fda5f1e97a30f88f4518746f297574d859de3b6cc0dae9320e49a9f057725"
         }
       }
     },
@@ -248,19 +248,19 @@
           "name": "update-lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "004f62e6715fbc6792a1150416232b0ca396d3a7dfbebd654d3985b1d45e944c"
+          "sha256": "3f56a0c17bcbab7b8c9fc598ca85739160261fb47bdb08f5d6f7f8a70ce7e7e2"
         },
         "zip": {
           "name": "lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192834,
-          "sha256": "05159318de09336544e7d56cabdbbdefa32dd9ae7de828867cf412c9d1774b9f"
+          "size": 192833,
+          "sha256": "d216b891985d459ae2a7f25e87afddda17504cb2d2b801c17ec5a926fb14341c"
         },
         "hex": {
           "name": "lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/lilygo_techo_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535780,
-          "sha256": "8279efd3f67a5556bc35578cf3f3a69ac0e77cf3a5b596efac4815a8e5ce0c15"
+          "size": 535792,
+          "sha256": "adc3b1feb7151a1aa71ef4fa640a2fab14cfdd58fdda0e86d73aafa05f12842d"
         }
       }
     },
@@ -285,19 +285,19 @@
           "name": "update-lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "9a4a78648e2acd6a0a9c11210e0de44b3039f3a00e57c43abae7ba5412b31277"
+          "sha256": "5cd73e4b3b56b387470766a2c26390b98e2248349b097477fe89dfa0bd8a7f6a"
         },
         "zip": {
           "name": "lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192833,
-          "sha256": "3c5ed6fa88c1834a2f60d09332e92b69e9f6391ec9bd9fc4cf56ebd3cdab9735"
+          "size": 192834,
+          "sha256": "592d1d752795e7330fa47cf9aa7e3d9f5f059558e0a6e4e1a57840c2878989ed"
         },
         "hex": {
           "name": "lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/lilygo_techo_lite_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535784,
-          "sha256": "1746bb407acce6a5ecf934d1b936fbd24f8c1f060797ec6f4fbc747ff8eeb9d2"
+          "size": 535778,
+          "sha256": "6eb5b07c972dda7185f1e0a237bec7c395347a3a51abe4f527441b37f91df298"
         }
       }
     },
@@ -314,19 +314,19 @@
           "name": "update-meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "ad06c6fd9ddc3df221e64371938a0bbca9edc1ff95b9eddb899cdc4e4b07b99f"
+          "sha256": "b94ff082ff836d1d0176556ec6ed1046d0490e08237aff5e624a565e02632219"
         },
         "zip": {
           "name": "meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
-          "size": 194546,
-          "sha256": "a55332f12181b91ba5f3e7f0369a9215a53f594d55f491662fe3f98156493c4b"
+          "size": 194545,
+          "sha256": "e9c5cbd28eb7f76ea8c16f6b8e395a9cff7594b9985f6c4eec41d1de2c900718"
         },
         "hex": {
           "name": "meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/meshtracker_x1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
-          "size": 540486,
-          "sha256": "d0dc51e8c5d73f9e663bfb3bd22e5a6b962984a95d2d38dd8de66e48b6b36dff"
+          "size": 540498,
+          "sha256": "acc6e3d85ced8a214beed3be7334d5c12979ea84b2c89b639857a442ef017c33"
         }
       }
     },
@@ -348,19 +348,19 @@
           "name": "update-minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "a6a6740a04a1e0504dfb260409be2882c163b14b64544ed8080d2fcca48cec0c"
+          "sha256": "27e3374f589c64981430820b4b4e091ba954725c2adfee1c0d257f91b1440cf0"
         },
         "zip": {
           "name": "minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "size": 194546,
-          "sha256": "f0abf2ab3a0f7a8d8be52bcced05ccfb3ea50350323a79241d81eaeaae079d61"
+          "sha256": "c106675b5eb24a0176983471fbd1f5bd6dd778ff4594364d0d8b5a33cbb78ce3"
         },
         "hex": {
           "name": "minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/minewsemi_mx25le01_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
-          "size": 540486,
-          "sha256": "f929f6c273b8d49883b81dbcaa3e6ed83d204a1742fc5bfcc7abaca68c27b18c"
+          "size": 540502,
+          "sha256": "6261e66b786c461795099aee53ad9a8c278750794ca7aa77cddecfb38e7bfb44"
         }
       }
     },
@@ -377,19 +377,19 @@
           "name": "update-pca10056_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-pca10056_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "ff9a5408bc6a1f9cf7eb68a71c744640d4bc87c774621d999bc5e4de916743c7"
+          "sha256": "ef2a7df636f63d79062735539b9d3d75153e964b27bea17275fa1b9bbb289555"
         },
         "zip": {
           "name": "pca10056_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/pca10056_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192834,
-          "sha256": "aa5517605b548d77fe6a747212f83de0a1ab27495e76808d0ebcb1a26450889d"
+          "size": 192833,
+          "sha256": "91063d6873424012f9cfa9b3f5cd846fbb58c57826c0659e2c4b99056021aa25"
         },
         "hex": {
           "name": "pca10056_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/pca10056_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535794,
-          "sha256": "dd665bf09b175f114deca1dc8ee3febb82570ebd7bc66e1f464f009815568c5a"
+          "size": 535782,
+          "sha256": "eded6f4d150d6121ce759c14e6335ff3441f28c7470e668600c5c20fcb6661d1"
         }
       }
     },
@@ -406,19 +406,19 @@
           "name": "update-promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "8df16cd68e72c3b1a652aac6ae7e30912d5a4f3cb180dbc889a66cc8bf2555e8"
+          "sha256": "5593550684b99164d6341832f0d395f7a52e00dc27132e95099bfc3fefb6de7e"
         },
         "zip": {
           "name": "promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192834,
-          "sha256": "dee0c1d9f1737c1688386672da21eb4762220b5679217ed0afef6b4f1576bf30"
+          "size": 192832,
+          "sha256": "7eab99a8b1941259785c4996ab1d0bc28ab4c8f9ac580ed1efce16f7bce6aa71"
         },
         "hex": {
           "name": "promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/promicro_nrf52840_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535782,
-          "sha256": "0977d6c43ade6ff4d202d6c3581f421606f3a9d8a4ebd0985519d22661408c92"
+          "size": 535778,
+          "sha256": "c034e61af807e88e7f41ec8c1e95fffeb623abe7372d7017a14134b0db4baa97"
         }
       }
     },
@@ -439,19 +439,19 @@
           "name": "update-sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "6de172c466167fecf8c3373d6b55ed25b4254d035c69ab13ae7915fe25deee5f"
+          "sha256": "826452a46902325512a3dfdda703be6c2a9db6889192493e2f56944d7baaff8a"
         },
         "zip": {
           "name": "sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "size": 194546,
-          "sha256": "68d841e1dfb911acdae5b4c4b119016455696549584eed4156f0f25533eac07a"
+          "sha256": "0f97b34489476fb99036c8351171a2dd282a12e1f4ccaafa515c208b5d5bc58e"
         },
         "hex": {
           "name": "sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/sensecap_solar_p1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "size": 540492,
-          "sha256": "6c5b358ce863c4fa2d53a6bbedd44827283303638b02b849c8742218eafb72ce"
+          "sha256": "a0f102ca9039a3e6389604ce040cd7204f02af15392a3df2ab21806c750bba02"
         }
       }
     },
@@ -468,19 +468,19 @@
           "name": "update-t1000_e_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-t1000_e_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "c99742cf577d7a45acf19715ad1ec1a16de47ca9b786b99ce6b1c07c9f6b427e"
+          "sha256": "da23e28609bfe7e940f7ecaf1ec62e56b9cc0c99c109df358bb30a5b92b7e797"
         },
         "zip": {
           "name": "t1000_e_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/t1000_e_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "size": 194545,
-          "sha256": "24d57277c8da561321d4a48fc68a0395a3ed5306c250c54c83b2653a224c882a"
+          "sha256": "194f8cfb2640b955d617839a9d780f0283eb7daf2d6951672ffe0945f2dc1c54"
         },
         "hex": {
           "name": "t1000_e_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/t1000_e_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
-          "size": 540488,
-          "sha256": "2c0686f1822442068d798c5f1f111c92ae39d18a5140c7a0200cf837d2bfa6f0"
+          "size": 540516,
+          "sha256": "e18497b0be1114edf24e0f8154d008b24bd890ed9e1c78f0e133f16c0fd8265a"
         }
       }
     },
@@ -497,19 +497,19 @@
           "name": "update-thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "78332696f1184ba9722c2e539b31092a2c436bf4093bceb1a28ac8649950626c"
+          "sha256": "4d8b773a8c934ae6de4f3fe377c6226a9f5197d53d5ad2796af23d7e7af0e340"
         },
         "zip": {
           "name": "thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "ccf80127a8f74e3172d325b03f22f8e69f920a8bc45d5efcf5bb439484317d78"
+          "sha256": "ebe341a41bb42da72a00c3745b01fc57e3a20e9e4b0d370509b8842c3863428a"
         },
         "hex": {
           "name": "thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/thinknode_m1_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535782,
-          "sha256": "334aa25bf2483051818e166112e126cc4461143e3ebdb9d7235f7d6daf4d5453"
+          "size": 535794,
+          "sha256": "1c4581b236ddd2b3fa5767776e4e9548bcef57a30de5bfe03721e33907a25dd2"
         }
       }
     },
@@ -526,19 +526,19 @@
           "name": "update-thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "33a03c6e8285b441afd93ee33fb094833a24f3a621c90ad0534675e7c1a025a6"
+          "sha256": "0b223026cc1271e2083ba915ae3b6d18838b1307d81ed5f58a46eb3e05e36a32"
         },
         "zip": {
           "name": "thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192834,
-          "sha256": "199593212da78d1ebba23de35cb8c4ba9ec03d16986606b092b3fa5b88e13dca"
+          "size": 192832,
+          "sha256": "f2a1dfe143e2ec9d67e0e5692b17191841e5fa997f3b6a82544e92ad3f512fd9"
         },
         "hex": {
           "name": "thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/thinknode_m3_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535782,
-          "sha256": "6ac4b99ecf2f1f8a4b6b272a0096d9a04ecfdd75387330930c3fde20f85070f0"
+          "size": 535778,
+          "sha256": "d5aee68e51aa505d425f6fc78ce579eb1105e392e5f8b2a406cf5700169d9a25"
         }
       }
     },
@@ -555,19 +555,19 @@
           "name": "update-thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "f36df7b274e18cb64154914e9ae0197276697bf7bdcbe4b7ff1901edb766109b"
+          "sha256": "124b0d4a9f61627efc9c686dd670405a12207cdcf3230561f2494ac8f3163353"
         },
         "zip": {
           "name": "thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
-          "size": 192833,
-          "sha256": "978882184c5df53ec7ea53574796d0cae39e45964ab21b974951fa5064b11445"
+          "size": 192834,
+          "sha256": "3988bfb99f8caf3e8f72048e00f48fbc80a240282535c80b886765042df21b62"
         },
         "hex": {
           "name": "thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/thinknode_m6_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535782,
-          "sha256": "00f98238112d530da7207708c6b6a80d2fe4a71351d3ca00e23b26ca39147c97"
+          "size": 535794,
+          "sha256": "e366160daf7bed749d7f97e0da086d62289d21cbbd2b6b06ba960838886dd92b"
         }
       }
     },
@@ -598,19 +598,19 @@
           "name": "update-wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "8e3b92a90aa1196d9b53915df9b43dbf836f0a03f949d5c6635e6ff067e292ae"
+          "sha256": "4969cd50cc32e88d7a83fac0937dc6acc2016e39c7cc1f0dec674abda96b7840"
         },
         "zip": {
           "name": "wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "size": 194546,
-          "sha256": "099883b11bb3cdc356610d85376e1f1fee61b86ba360996fc25506bf6fd60b8d"
+          "sha256": "cc842671b3e455e6295a173caaa6cc370ca8683c5951e98ad62d6138cdd0520e"
         },
         "hex": {
           "name": "wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wio_tracker_l1_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "size": 540492,
-          "sha256": "21b4a5a40eee9772e90d61a48c8b7227da002734f636f6677c2ee10e96d3b64f"
+          "sha256": "523640724f50a27ea16cee7a80758fbce8263876943a440ec27e1bddfb67fab7"
         }
       }
     },
@@ -631,19 +631,19 @@
           "name": "update-wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "e0ac387144ebb818ce0b09a1d56a102fc7c045ebc0262964ae57332cbf89acf2"
+          "sha256": "7358764c926eeb7cfc4a26fa3fe8250fec94c01e50f4820d145b37ead3859ca1"
         },
         "zip": {
           "name": "wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "dd010b483ab7d03a589d0c16871b8d286787259135df6346f209f10fe642e9cf"
+          "sha256": "50d5ce496d2084c1260318bc055f856b73dfd3487325126d3aa83b85a5d0b722"
         },
         "hex": {
           "name": "wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535794,
-          "sha256": "2650f3d8e96c45da0909b38de342c89047a09ed6f6796984c3715878e8f61cb8"
+          "size": 535798,
+          "sha256": "e7355623a002048ad81f1cf1da2ada49a1af66fa4f081436b9895f2c9f4b18f5"
         }
       }
     },
@@ -667,19 +667,19 @@
           "name": "update-wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "a749b4bc32d8bfd0d896e8b9748b058986b9fa7962420f1f8a4ea57b01c71c26"
+          "sha256": "a1dd003cf5e320810a45f9f2baf7ba7d8e32ae692bf4a2f6273a45dd9bdba1c5"
         },
         "zip": {
           "name": "wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "9c64bad1a1530d10d4e49eb0f575f7edc605d2186d4dc8278637cde33611c4ba"
+          "sha256": "4479de29933bf8312b7481969efe94a15c339a0a17d09654263a8e52163b476f"
         },
         "hex": {
           "name": "wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wiscore_rak4631_auto_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535796,
-          "sha256": "8956a0a8bc5415ac80e55363a83ad1e4afb6f46f5fb8983aa850d90a3823bd11"
+          "size": 535800,
+          "sha256": "8f96b39097a50175f497575ef8e53bef2b2736d4eadd109b920816f6cf0ab49e"
         }
       }
     },
@@ -696,19 +696,19 @@
           "name": "update-wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "7fad43dbaabb42d2a5fb4babc35f667632d9bc230dd92b0925fa2f6700cd5cb0"
+          "sha256": "c5100c55264bb477e1848698b4b13ab7a900266e21a5d671275f0726e5b29bfb"
         },
         "zip": {
           "name": "wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.zip",
           "size": 192834,
-          "sha256": "cbdb8b04fac03e40780f37c2eab329e64ebba8ba8de82c5d11d9e47721affcde"
+          "sha256": "a4bd554d4a89b5eb785c70d85b2afacc9f120f78f88e36d6f4399fa97bae1f03"
         },
         "hex": {
           "name": "wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/wismesh_tag_bootloader-v0.11.0-OTAFIX2.4.18_s140_6.1.1.hex",
-          "size": 535780,
-          "sha256": "33a88e08605166e0961a45e26daef9c48fa2da2df05bfe73c23fe743614dbda1"
+          "size": 535784,
+          "sha256": "f869e84196450aaa1ba46a37b52d840a69829d4874111e208003822fff059f1c"
         }
       }
     },
@@ -736,19 +736,19 @@
           "name": "update-xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/update-xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.18_mbr.uf2",
           "size": 88064,
-          "sha256": "20da26c7d21ec2f0a61225e2b710bd1861f40712baa77c0992df3f6e180bef6a"
+          "sha256": "b50df0b5bfda50ef75e1e75722f4bfd6195fda71f46cb3934a7df8743243622f"
         },
         "zip": {
           "name": "xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.zip",
-          "size": 194546,
-          "sha256": "ccdcf2ef1ffad6430f3660f51681e088ce4f2c0006ca34fc1b10ad80286a4413"
+          "size": 194545,
+          "sha256": "8a999238561ff328e6fade214a8afb796aa1bc9bc48d2820538fcd49b16e1c91"
         },
         "hex": {
           "name": "xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
           "url": "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/download/v0.11.0-OTAFIX2.4.18/xiao_nrf52840_ble_bootloader-v0.11.0-OTAFIX2.4.18_s140_7.3.0.hex",
-          "size": 540490,
-          "sha256": "5c1dcc7fc3999e1a8b063d1f3c1e71585d27b24e63f60b8e6690c98c0dd5add0"
+          "size": 540502,
+          "sha256": "fd607a3c564387a9b7657e905b0d6c7c2b06349e61a0eb5fecdcff1c48380e40"
         }
       }
     }

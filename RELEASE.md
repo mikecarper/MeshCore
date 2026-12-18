@@ -8,9 +8,9 @@ python3 scripts/build_local_release.py \
   --firmware-version v1.19.0.2-halo-keymind-cascade-dev --pio-jobs 8 --resume
 ```
 
-The 2.4.18 candidate catalog uses the board definitions from OTAFIX
-`39b26294de89fb659e86ce7b6f912b7b4c44975a` and the SHA-256 digests of
-the standard draft assets. Before publishing MeshCore, compare the public
+The 2.4.18 catalog pins the standard OTAFIX release at
+`4eef07dfa9d08db3310a320ffd109700c8a92b4b` and the SHA-256 digests of
+its published assets. Before publishing MeshCore, compare the public
 catalog to the pin. If it differs, review the changed assets and repeat
 qualification before publication.
 
