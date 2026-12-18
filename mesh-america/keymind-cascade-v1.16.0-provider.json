@@ -1,5 +1,5 @@
 {
-  "description": "Keymind Cascade MeshCore 1.19.0.1 USA Cascade. 910.525 MHz / BW62.5 / SF7 / CR5. 731 qualified firmware profiles across 6 GitHub release pages. See each exact image's capability and memory reports.",
+  "description": "Keymind Cascade MeshCore 1.19.0.1 USA Cascade. 910.525 MHz / BW62.5 / SF7 / CR5. 729 qualified firmware profiles across 6 GitHub release pages. See each exact image's capability and memory reports.",
   "maker": {
     "ebyte": {
       "name": "Ebyte"
@@ -14328,54 +14328,6 @@
                   "name": "Station_G2_companion_radio_full-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
                   "title": "App update (matching partition layout only)",
                   "url": "https://github.com/mikecarper/MeshCore/releases/download/v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_companion_radio_full-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Station_G2_logging_repeater-full-logging-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Station_G2_logging_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Station_G2\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Station_G2_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Station_G2_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_logging_repeater-full-logging-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "role": "repeater",
-          "title": "Repeater",
-          "subTitle": "Station_G2_repeater-full-usb-wifi-ota - Full profile",
-          "version": {
-            "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": {
-              "notes": "Keymind Cascade MeshCore 1.19.0.1. USA Cascade: 910.525 MHz / BW62.5 / SF7 / CR5. Saved radio settings take precedence.\n\nEXACT TARGET - Station_G2_repeater. Match the exact board, radio, screen, and storage hardware.\n\nPROFILE - Full profile. See the qualified capabilities and memory reports for this image.\n\nSELF-UPDATE - Verified methods: wifi, lora.\n\nINSTALL - The merged .bin installs the bootloader, partitions and application over USB. An app-only .bin requires a compatible existing partition layout. Use the exact board and role migration ZIP from the utility release when expanding partitions over Wi-Fi or LoRa; follow its README and install its supplied Full application.\n\nOUTPUT - Select saved output with set logging.output off|usb|wifi|both. USB-connected MQTT uses the serial packet log. Direct Wi-Fi MQTT uses the saved broker configuration.\n\nSETUP - https://mikecarper.github.io/MeshCore/firmware_picker/?hardware=Station_G2\n\nCAPABILITIES - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.capabilities.json\n\nMEMORY - https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.memory.json\n\nSOURCE - https://github.com/mikecarper/MeshCore/tree/d63a64a0e78b73d9cebd18dea7265203cf554960\n\nRELEASE - https://github.com/mikecarper/MeshCore/releases/tag/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
-              "files": [
-                {
-                  "type": "flash-wipe",
-                  "name": "Station_G2_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin",
-                  "title": "USB full install (bootloader + partitions + app)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0-merged.bin"
-                },
-                {
-                  "type": "flash-update",
-                  "name": "Station_G2_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin",
-                  "title": "App update (matching partition layout only)",
-                  "url": "https://github.com/mikecarper/MeshCore/releases/download/full-profiles-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0/Station_G2_repeater-full-usb-wifi-ota-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0.bin"
                 }
               ]
             }

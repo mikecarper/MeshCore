@@ -107,6 +107,46 @@ class ReleasePublicationTest(unittest.TestCase):
                         self.assertIn("/download/" + expected + "/", file["url"])
             self.assertEqual(template, self.template(), "input catalog was mutated")
 
+    def test_g2_repeater_catalog_keeps_one_full_build_for_both_install_modes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp) / "full-profiles"
+            canonical = "Station_G2_repeater_observer_mqtt"
+            targets = [("Station_G2_logging_repeater", "-full-logging-ota"),
+                       ("Station_G2_repeater", "-full-usb-wifi-ota"),
+                       (canonical, "-full-usb-wifi-ota")]
+            records = []
+            for target, suffix in targets:
+                row, files = self.record(directory, target, publication_target=target + suffix,
+                                         build_profile="full")
+                row["publication_target"] = target + suffix
+                records.append((row, "full-profiles-" + FAMILY, files[:2]))
+            profiles = catalogs.target_profiles({target + suffix for target, suffix in targets} |
+                {"Station_G2_companion_radio_full", "Station_G2_repeater", "RAK_4631_repeater"})
+            plan = {"source": SOURCE, "version": "1.17.1.9", "groups": []}
+
+            def generate(rows):
+                return catalogs.generate(self.template(), plan, FAMILY, rows, profiles, "mikecarper/MeshCore")
+
+            result = generate(records)
+            entries = result["device"][0]["firmware"]
+            self.assertEqual(len(entries), 1)
+            self.assertIn("1 qualified firmware profile", result["description"])
+            self.assertEqual(entries[0]["role"], "repeater")
+            release = entries[0]["version"][FAMILY]
+            self.assertIn("EXACT TARGET - " + canonical + ".", release["notes"])
+            stem = canonical + "-full-usb-wifi-ota-" + FAMILY
+            self.assertEqual({f["type"]: f["name"] for f in release["files"]}, {
+                "flash-update": stem + ".bin", "flash-wipe": stem + "-merged.bin"})
+            # The stage still has all migration payloads. Historical releases
+            # without the unified target must keep their original options.
+            self.assertEqual(len(records), 3)
+            self.assertTrue(all(path.is_file() for _, _, files in records for path in files))
+            self.assertEqual(len(generate(records[:2])["device"][0]["firmware"]), 2)
+            row, tag, files = records[-1]
+            for single_file in files:
+                partial = generate(records[:2] + [(row, tag, [single_file])])
+                self.assertEqual(len(partial["device"][0]["firmware"]), 3)
+
     def test_catalog_rejects_corrupt_assets_and_cross_family_tags(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
