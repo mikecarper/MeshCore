@@ -159,9 +159,12 @@ int main(int argc, char** argv) {
     // The signed request sequence, rather than the requested clock value,
     // remains the durable anti-replay identity.
     assert(storage::readLE32(f.disk.files.at(Path).data() + 56) == initial);
-  } else if (scenario == "backward_sync" || scenario == "backward_time") {
-    const bool sync = scenario == "backward_sync";
-    assert(config(f.fleet, sync ? "set fleet.mode tempradio" : "set fleet.mode clock").find("OK") == 0);
+  } else if (scenario == "backward_sync" || scenario == "backward_time"
+             || scenario == "filter_sync" || scenario == "filter_time") {
+    const bool sync = scenario == "backward_sync" || scenario == "filter_sync";
+    const bool filters = scenario == "filter_sync" || scenario == "filter_time";
+    const char* mode = filters ? "filters" : (sync ? "tempradio" : "clock");
+    assert(config(f.fleet, std::string("set fleet.mode ") + mode).find("OK") == 0);
     const uint32_t sequence = sync ? initial - 45 : initial;
     const uint32_t requested = sync ? sequence + 1 : initial - 40;
     const std::string text = sync ? "clock sync" : "time " + std::to_string(requested);
@@ -374,6 +377,10 @@ class SHA256 : public SHA256Base {{ public:
 
     def test_signed_explicit_time_can_move_clock_back_and_preserve_replay(self):
         self.scenario("backward_time")
+
+    def test_filter_publisher_can_correct_fast_clock_and_preserve_replay(self):
+        self.scenario("filter_sync")
+        self.scenario("filter_time")
 
     def test_signed_clock_rejects_invalid_target_and_skips_equal_time(self):
         self.scenario("bounds")

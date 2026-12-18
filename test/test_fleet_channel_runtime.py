@@ -979,7 +979,7 @@ static int modesScenario(){
   assert(!permits(Mode::TempRadio,c)&&!permits(Mode::Status,c));
  }
  for(auto c:{"set fr any drop","del fr all","del fr.12 all","get fr","set fb.12 any",
-             "get guests","set guest on","set flood.max 2","set radio2 off","time 1800000000"}){
+             "get guests","set guest on","set flood.max 2","set radio2 off","get radio2.status"}){
   assert(!permits(Mode::Filters,c));
   assert(!permits(Mode::Off,c)&&permits(Mode::Full,c));
  }
@@ -988,7 +988,7 @@ static int modesScenario(){
              "@Heltec_v3/r set tempradio2 910.5,500,8,5,rxtx,120",
              "get tempradioat2 1"}){
   assert(permits(Mode::TempRadio,c)&&permits(Mode::Full,c));
-  assert(!permits(Mode::Status,c)&&!permits(Mode::Clock,c));
+  assert(!permits(Mode::Status,c)&&!permits(Mode::Clock,c)&&!permits(Mode::Filters,c));
  }
  for(auto c:{"set tempradioat 910.5,500,8,5,+1,+122",
              "set tempradioat 910.5,500,8,5,+2,+1",
@@ -1011,7 +1011,7 @@ static int modesScenario(){
              "get clock.sync.mesh","get clock.sync.mesh.edge","get clock.sync.internet",
              "get clock.sync.samples","@Heltec_v3/r get clock.sync.drift"}){
   assert(permits(Mode::Clock,c)&&permits(Mode::TempRadio,c)&&permits(Mode::Full,c));
-  assert(!permits(Mode::Filters,c));
+  assert(permits(Mode::Filters,c)&&!permits(Mode::Off,c));
   assert(permits(Mode::Status,c)==!strcmp(c,"clock"));
  }
  for(auto c:{"set clock.sync.mesh off","clock.sync.mesh now","get clock.sync.foo",
@@ -1100,8 +1100,12 @@ static int subscriptionsScenario(){
  feed(reboot,part(one,1),0);
  assert(Utils::fromHex(channel_key,16,second));
  feed(reboot,b,2,1);
+ // Clock commands do not claim a filter row or bypass its owner check.
+ feed(reboot,command(filters,seq+3,"clock sync"),0);
+ feed(reboot,command(filters,seq+4,"del fr.3"),-1,0,true);
+ feed(reboot,command(filters,seq+5,"get fr.1"),2,1);
  assert(config(reboot,"set fleet.controller.2 off").find("OK")==0);
- feed(reboot,command(filters,seq+3,"del fr.1"),-1);
+ feed(reboot,command(filters,seq+6,"del fr.1"),-1);
  // The same Companion can coordinate relays and targets with separate keys.
  const char* pull="@Heltec_v3/r ota pull A1B2C3D4 flash";
  assert(Utils::fromHex(channel_key,16,relay_key));

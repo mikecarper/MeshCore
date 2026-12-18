@@ -443,7 +443,7 @@ bool FleetCommand::permits(Mode mode, const Decoded& decoded, uint8_t& filter_ro
   if (parsed == hardwareCommand::Parse::Invalid) return false;
   if (parsed == hardwareCommand::Parse::Valid) cmd = guard.command;
   // decode() already checked each complete command, including sync readbacks.
-  if (mode == Mode::Clock || mode == Mode::TempRadio) {
+  if (mode == Mode::Clock || mode == Mode::TempRadio || mode == Mode::Filters) {
     if (!strcmp(cmd, "clock") || !strcmp(cmd, "clock sync") || !strncmp(cmd, "time ", 5)
         || !strncmp(cmd, "get clock.sync", 14)) return true;
     if (mode == Mode::Clock) return false;

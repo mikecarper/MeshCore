@@ -104,7 +104,7 @@ mode gets no reply. Check `get fleet.stats.2` for rejected commands.
 | Mode | What the publisher can do |
 | --- | --- |
 | `off` | Pause this subscription while keeping its keys and replay history. |
-| `filters` | Read, set or delete individual numbered `fr.N`, `flood.rule.N` or `flood.filter.N` rows that are free or owned by this slot. |
+| `filters` | Use all `clock` commands and read, set or delete individual numbered `fr.N`, `flood.rule.N` or `flood.filter.N` rows that are free or owned by this slot. |
 | `tempradio` | Use all `clock` commands, schedule temporary primary or secondary radio windows and start a temporary second profile. Use this on relays. |
 | `status` | Read `clock`, `get hardware`, `get radio2`, `get radio2.status`, `get radio2.timing` and `get tempradio2`. |
 | `clock` | Read UTC and clock sync settings. Correct the clock in either direction with `clock sync` or `time <epoch-seconds>`. |
@@ -127,6 +127,8 @@ it can send the following commands. The publisher's channel index and the
 receiver's slot number are independent.
 
 ```text
+fleet send 3 clock
+fleet send 3 clock sync
 fleet send 3 set fr.12 type=grp_txt hops=6+ drop
 fleet send 3 get fr.12
 fleet send 3 del fr.12
@@ -134,10 +136,13 @@ fleet send 3 del fr.12
 
 Rule numbers refer to the node's actual table. Agree on a range of free rows
 with the publisher. A local rule or another subscription's rule at row 12
-blocks the operation, even when disabled. A filter publisher cannot clear the
-table, change global limits, or edit other settings. Its rules still affect
-forwarding, so choose publishers you trust. A local admin can replace or
+blocks the operation, even when disabled. A local admin can replace or
 delete any rule. Replacing a row locally returns it to local control.
+
+Choose a publisher you trust to manage forwarding rules and correct UTC in
+either direction. Existing `filters` subscriptions gain these clock permissions
+when the receiver is updated. The publisher cannot clear the table, change
+global limits or edit sync settings.
 
 ### Pass LoRa updates through a relay
 
@@ -574,7 +579,7 @@ nodes. An optional final preamble value or `auto` uses the existing radio syntax
 Schedule capacity, radio-range validation, and overlap checks remain unchanged;
 pending schedules still do not survive reboot.
 
-The `clock`, `tempradio` and `full` modes can read `clock`, `get clock.sync`,
+The `clock`, `filters`, `tempradio` and `full` modes can read `clock`, `get clock.sync`,
 `get clock.sync.status`, `get clock.sync.mesh`, `get clock.sync.mesh.edge`,
 `get clock.sync.internet`, `get clock.sync.drift` and `get clock.sync.samples`
 where supported. Sync settings remain read-only over fleet.
