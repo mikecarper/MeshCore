@@ -22,6 +22,9 @@ TARGETS = {
     'Tiny_Relay_companion_radio_usb': 'stm32wle5ccu',
 }
 NRF52_DISPLAY_PROFILES = {
+    'Heltec_t1_companion_radio_usb': ('HELTEC_T1', 'Heltec_t1_companion_radio_full'),
+    'Heltec_t096_companion_radio_usb_femon': ('HELTEC_T096', 'Heltec_t096_companion_radio_full_femon'),
+    'Heltec_t096_companion_radio_usb_femoff': ('HELTEC_T096', 'Heltec_t096_companion_radio_full_femoff'),
     'Heltec_t114_companion_radio_usb': ('HELTEC_T114', 'Heltec_t114_companion_radio_full'),
     'Mesh_pocket_companion_radio_usb': ('HELTEC_MESH_POCKET', 'Mesh_pocket_companion_radio_full'),
     'WioTrackerL1_companion_radio_ble': ('WIO_TRACKER_L1', 'WioTrackerL1_companion_radio_full'),

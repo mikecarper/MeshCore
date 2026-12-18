@@ -4004,7 +4004,7 @@ apply_esp32_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
       fi
       ;;
-    lilygo_tlora_c6_repeater_|xiao_c6_repeater_|m5stack_unit_c6l_repeater)
+    lilygo_tlora_c6_repeater_|xiao_c6_repeater_|meshimi_repeater_|m5stack_unit_c6l_repeater)
       # Keep the complete Full C6 images inside its existing 4 MiB OTA layout.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
@@ -4855,6 +4855,7 @@ apply_companion_radio_full_profile() {
       if [[ "${env_name,,}" == mesh_pocket_companion_radio_full ||
             "${env_name,,}" == wiotrackerl1_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
+            "${env_name,,}" == heltec_t1_companion_radio_full ||
             "${env_name,,}" == heltec_t096_companion_radio_full_fem* ]]; then
         # Retain the board UI, Reader and both transports in the 696 KiB slot.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1"
@@ -4863,6 +4864,7 @@ apply_companion_radio_full_profile() {
     # Store the existing Companion reply text compressed, leaving the OTA
     # application windows, UI, packet logging and decoder intact.
     case "$env_name" in
+      Heltec_t1_companion_radio_full|Heltec_t096_companion_radio_full_femon|Heltec_t096_companion_radio_full_femoff|\
       Heltec_t114_companion_radio_full|Mesh_pocket_companion_radio_full|WioTrackerL1_companion_radio_full)
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_NRF52_COMPANION_CLI_PACKING=1"
         ;;

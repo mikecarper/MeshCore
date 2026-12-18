@@ -226,6 +226,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
 
     def test_nrf52_full_seeder_compresses_all_names_and_preserves_capabilities(self):
         for target in ("RAK_4631_companion_radio_full", "t1000e_companion_radio_full",
+                       "Heltec_t1_companion_radio_full", "Heltec_t096_companion_radio_full_femon",
+                       "Heltec_t096_companion_radio_full_femoff",
                        "WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full",
                        "Mesh_pocket_companion_radio_full"):
             with self.subTest(target=target):
@@ -235,7 +237,9 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
                 if target == "WioTrackerL1_companion_radio_full":
                     self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
-                if target.startswith(("WioTrackerL1_", "Heltec_t114_", "Mesh_pocket_")):
+                if target.startswith(("Heltec_t1_", "Heltec_t096_")):
+                    self.assertIn("-DED25519_COMPACT_FIELD=1", flags)
+                if target.startswith(("WioTrackerL1_", "Heltec_t114_", "Heltec_t1_", "Heltec_t096_", "Mesh_pocket_")):
                     self.assertIn("-DMESH_NRF52_COMPANION_CLI_PACKING=1", flags)
                     self.assertIn("-DMESH_DEBUG=1", flags)
                     self.assertNotIn("-UMESH_DEBUG", flags)

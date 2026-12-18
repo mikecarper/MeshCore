@@ -39,6 +39,7 @@ struct FleetChannel {
   static inline unsigned live = 0;
   FleetChannel(FILESYSTEM*, Callbacks*, RegionMap*) { ++live; }
   ~FleetChannel() { --live; }
+  bool handleClock(const char*, char*, size_t) { return false; }
   bool handleConfig(const char*, char* reply, size_t size) {
     snprintf(reply, size, "fleet remains available"); return true;
   }
