@@ -226,7 +226,9 @@ def install(build_env):
         spec.loader.exec_module(pack)
     extra_sources = {}
     extra_records = []
-    if pack_repeater_ota and (beam or env_name == 'RAK_4631_repeater_unified_lora_ota'):
+    # The auto sensor matrix uses the base PIO environment for both passes.
+    # Only the Full pass opts into OTA reply packing.
+    if pack_repeater_ota and (beam or env_name in ('RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota')):
         reviewed = TBEAM_FULL_REPLIES if beam else FULL_REPEATER_REPLIES
         for relative in reviewed:
             source = (root / relative).read_text(encoding='utf-8')

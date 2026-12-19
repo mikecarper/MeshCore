@@ -93,7 +93,7 @@ class UiStartupWindowsTest(unittest.TestCase):
                     compiler, '-std=c++17', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                     *sanitize, '-DTEST_SENSOR=' + str(int(role == 'simple_sensor')),
                     '-DTEST_REPEATER=' + str(int(role == 'simple_repeater')),
-                    '-I' + str(work), str(cpp), '-o', str(binary)],
+                    '-I' + str(work), '-I' + str(ROOT / 'src'), str(cpp), '-o', str(binary)],
                     capture_output=True, text=True, timeout=60)
                 if built.returncode:
                     raise AssertionError(built.stdout + built.stderr)

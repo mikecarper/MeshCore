@@ -35,6 +35,25 @@ constexpr unsigned seconds_per_slot = TelemetryHistory::SAMPLE_INTERVAL_SECONDS;
 constexpr double meters_per_degree = 111320.0;
 constexpr double degrees_to_radians = 0.017453292519943295;
 
+double gpsLatitudeCosine(double latitude) {
+  const double radians = latitude * degrees_to_radians;
+#if defined(HELTEC_MESH_POCKET) && COMPANION_RADIO_FULL
+  // Avoid linking the general double-precision trig library for one call.
+  // A signed E7 origin plus 23 signed 14-bit steps of 10 m bounds even a
+  // malformed page to +/-232 degrees. Thus |pi/2 - |radians|| < 2.5.
+  static_assert(TelemetryHistory::GPS_SAMPLES_PER_PAGE <= 24, "Review GPS latitude bounds");
+  // Split pi/2 so subtraction retains precision close to the poles.
+  const double x = (1.5707963267948966 - fabs(radians)) + 6.123233995736766e-17;
+  // sin(x) through x^27. The next term is below 4e-20 on this interval.
+  const double square = x * x;
+  double factor = 1.0;
+  for (int n = 27; n >= 3; n -= 2) factor = 1.0 - square * factor / (n * (n - 1));
+  return x * factor;
+#else
+  return cos(radians);
+#endif
+}
+
 unsigned bits(const uint8_t* bytes, size_t offset, unsigned width) {
   unsigned value = 0;
   for (unsigned i = 0; i < width; ++i, ++offset) {
@@ -349,7 +368,7 @@ void CompanionTelemetryTerminal::formatGps(const char* timestamp) {
     else if (north == 0 && east == 0) status = "Unchanged or no fix";
     else {
       _latitude += north * 10.0 / meters_per_degree;
-      const double scale = meters_per_degree * cos(_latitude * degrees_to_radians);
+      const double scale = meters_per_degree * gpsLatitudeCosine(_latitude);
       if (fabs(scale) > 0.001) _longitude += east * 10.0 / scale;
       const bool clipped = (_payload[16] & 1) &&
           (north == -8192 || north == 8191 || east == -8192 || east == 8191);

@@ -1,6 +1,8 @@
 """Exercise Companion app table delivery with the production decoder and route logic."""
 
+import base64
 from pathlib import Path
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -176,6 +178,59 @@ int main() {
 
 
 class CompanionTelemetryPagesTest(unittest.TestCase):
+    def test_mesh_pocket_full_gps_matches_standard_decoder(self):
+        # Cover both poles, a typical track, clipped steps and the limits of
+        # signed E7 input. Use the real 24-row wire layout and table renderer.
+        pages = []
+        for lat, north, east in (
+            (475800000, 1, -2), (0, -8192, 8191), (899990000, 0, 1),
+            (-899990000, 0, -1), (900000000, 0, 1), (-900000000, 0, -1),
+            (2147483647, 8191, 1), (-2147483648, -8192, -1),
+        ):
+            header = struct.pack("<BIBBiiBB", 0x13, 1700000000, 30, 24, lat, 0, 0, 1)
+            step = ((north & 0x3fff) << 14) | (east & 0x3fff)
+            bits = 0
+            for _ in range(23):
+                bits = (bits << 28) | step
+            pages.append(base64.b64encode(header + bits.to_bytes(84, "big")).decode())
+        source = r'''
+#include <cassert>
+#include "CompanionTelemetryTerminal.cpp"
+int main(int argc, char** argv) {
+  for (int i = -232000; i <= 232000; ++i) {
+    const double degrees = i / 1000.0;
+    const double reference = cos(degrees * mesh::degrees_to_radians);
+    assert(fabs(mesh::gpsLatitudeCosine(degrees) - reference) < 2e-15);
+  }
+  for (int i = 1; i < argc; ++i) {
+    mesh::CompanionTelemetryTerminal decoder;
+    assert(decoder.start(argv[i], 0));
+    while (decoder.active()) {
+      char page[156];
+      const size_t n = decoder.writeTablePage(page, sizeof(page));
+      assert(n > 0);
+      fwrite(page, 1, n, stdout);
+    }
+  }
+}
+'''
+        with tempfile.TemporaryDirectory(prefix="pocket-gps-") as temp:
+            harness = Path(temp) / "gps.cpp"
+            harness.write_text(source)
+            binary = Path(temp) / "gps"
+            def render(*flags):
+                subprocess.run([
+                    "c++", "-std=c++17", "-O2", "-Werror", *flags,
+                    "-I", str(ROOT / "test/mocks"), "-I", str(ROOT / "src"), "-I", str(ROLE),
+                    str(harness), "-o", str(binary),
+                ], check=True, timeout=35)
+                return subprocess.check_output([str(binary), *pages], timeout=10)
+            reference = render()
+            self.assertIn(b"Clipped fix", reference)
+            self.assertIn(b"Out of range", reference)
+            self.assertEqual(render("-DHELTEC_MESH_POCKET=1", "-DCOMPANION_RADIO_FULL=1",
+                                    "-DBLE_PIN_CODE=123456", "-DENABLE_OTA=1"), reference)
+
     def test_raw_frame_then_complete_table_on_original_route(self):
         header = (ROLE / "MyMesh.h").read_text()
         source = (ROLE / "MyMesh.cpp").read_text()

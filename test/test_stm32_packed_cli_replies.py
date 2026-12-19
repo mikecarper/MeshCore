@@ -427,7 +427,7 @@ int main() {
         self.assertNotIn('image_hash MISMATCH after decode', [r['texts'][0] for r in records])
         self.assertNotEqual(patched, original)
 
-    def test_rak4631_unified_full_extra_replies(self):
+    def test_rak4631_auto_and_unified_full_extra_replies(self):
         trim = load_script('rak_full_prefix', 'nrf52_cli_prefix_trim.py')
         target = 'RAK_4631_repeater_unified_lora_ota'
         flags = ['-DRAK_4631=1', '-DENABLE_OTA=1', '-DMESH_CLI_SHARE_REPLY_COPIES=1',
@@ -441,11 +441,16 @@ int main() {
 
             # Reduced and the older storage-specific profile keep their own dictionaries.
             for name, options in ((target, flags[:-1]),
+                                  ('RAK_4631_repeater', flags[:-1]),
                                   ('RAK_4631_repeater_lora_ota_no_external_sensors', flags)):
                 _, hooks = install(name, options)
                 self.assertNotIn('*OtaApply.cpp', hooks)
 
+            auto, auto_hooks = install('RAK_4631_repeater', flags)
+            auto_header = (Path(auto['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_bytes()
             env, hooks = install(target, flags)
+            self.assertEqual(set(auto_hooks), set(hooks))
+            self.assertEqual(auto_header, (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_bytes())
             records = []
             for relative in trim.FULL_REPEATER_REPLIES:
                 path = ROOT / relative

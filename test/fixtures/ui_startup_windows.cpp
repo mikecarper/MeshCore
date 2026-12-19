@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <helpers/ui/ServerPowerStatus.h>
 
 static uint32_t now_ms = 0;
 static uint32_t millis() { return now_ms; }
@@ -17,6 +18,7 @@ struct RadioProfiles {
   const Params& params(int) const { static Params value; return value; }
 };
 struct MainBoard {
+  uint16_t getBattMilliVolts() const { return 3870; }
   bool isExternalPowered() const { return true; }
   bool isUsbHostConnected() const { return true; }
 };
@@ -43,9 +45,14 @@ struct DisplayDriver {
   void setTextSize(float) {}
   void setCursor(int, int) {}
   int width() const { return 128; }
+  int height() const { return 64; }
   unsigned getTextWidth(const char* text) const { return std::strlen(text) * 6; }
   void drawXbm(int, int, const uint8_t*, int, int) { ++logos; }
-  void print(const char* text) { if (!std::strcmp(text, "normal-node")) ++homes; }
+  unsigned power_rows = 0;
+  void print(const char* text) {
+    if (!std::strcmp(text, "normal-node")) ++homes;
+    if (!std::strcmp(text, "BAT: 3.87V PS: ON")) ++power_rows;
+  }
 };
 namespace mesh { namespace ui {
 [[maybe_unused]] static void drawRadioProfileSystemStatusPage(
@@ -63,6 +70,7 @@ struct SensorMesh {
 [[maybe_unused]] static SensorMesh& activeSensorMesh() { return sensor_mesh; }
 static SensorMesh& the_mesh = sensor_mesh;
 struct NodePrefs {
+  bool powersaving_enabled = true;
   char node_name[32] = "normal-node";
   float freq = 915, bw = 125;
   uint8_t sf = 7, cr = 5;
@@ -110,11 +118,11 @@ int main(int argc, char** argv) {
     now_ms = 3999;
     display.changed = true;
     ui.loop();
-    CHECK(display.logos == 2 && display.homes == 0);
+    CHECK(display.logos == 2 && display.homes == 0 && display.power_rows == 0);
     now_ms = 4000;
     display.changed = true;
     ui.loop();
-    CHECK(display.logos == 2 && display.homes == 1);
+    CHECK(display.logos == 2 && display.homes == 1 && display.power_rows == 1);
   } else if (late || upper || maximum) {
     // Re-entering the low boot clock range must not undo begin's late cutoff.
     now_ms = 0;
