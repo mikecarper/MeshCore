@@ -4968,7 +4968,8 @@ apply_companion_radio_full_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMOTA_CUSTOM_LFS_SLOTS=1"
     fi
     case "$env_name" in
-      GAT562_30S_Mesh_Kit_companion_radio_full|RAK_WisMesh_Tag_companion_radio_full)
+      GAT562_30S_Mesh_Kit_companion_radio_full|RAK_WisMesh_Tag_companion_radio_full|\
+      Heltec_t096_companion_radio_full_femon|Heltec_t096_companion_radio_full_femoff)
         # Leave room for the power status and DFU code in the 696 KiB slot.
         apply_nrf52_slot_size_flags
         ;;

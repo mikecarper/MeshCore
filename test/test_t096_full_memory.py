@@ -64,6 +64,8 @@ class T096FullMemoryTest(unittest.TestCase):
         for suffix in ("femon", "femoff"):
             with self.subTest(suffix=suffix):
                 flags = full_flags("Heltec_t096_companion_radio_full_" + suffix)
+                self.assertIn("-fno-tree-pre", flags)
+                self.assertIn("-fno-code-hoisting", flags)
                 self.assertIn("-DOFFLINE_QUEUE_SIZE=256", flags.splitlines()[0])
                 self.assertNotIn("-DOFFLINE_QUEUE_SIZE=128", flags.splitlines()[0])
                 self.assertIn("-DOTA_SHARED_COMPANION_QUEUE=1", flags)
