@@ -102,15 +102,17 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
 
-    def test_only_unified_rak_full_uses_shared_assertion_handler(self):
+    def test_rak_full_slot_profiles_share_the_assertion_handler(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_unified_lora_ota",
-                       "RAK_4631_repeater_lora_ota_no_external_sensors"):
+                       "RAK_4631_repeater_lora_ota_no_external_sensors", "RAK_4631_repeater_gps_power",
+                       "RAK_4631_repeater_ethernet"):
             for profile in ("full", "reduced"):
                 for embedded in ("", "2.4.19"):
                     with self.subTest(target=target, profile=profile, embedded=embedded):
                         flags = recipe(target, embedded=embedded, sensor_profile=profile)["flags"]
-                        self.assertEqual("-DMESH_NRF52_COMPACT_ASSERT=1" in flags,
-                                         profile == "full" and "_unified_" in target)
+                        compact = profile == "full" and not target.endswith("_ethernet")
+                        for option in ("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"):
+                            self.assertEqual(option in shlex.split(flags), compact)
 
     def test_rak_full_images_share_size_flags_and_sensor_selection(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power",
@@ -125,8 +127,9 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     previous = recipe(target, embedded=version, sensor_profile="full")
                     added = {"-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1"}
                     if raw:
-                        added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1",
-                                      "-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
+                        added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1"))
+                    if raw or target == "RAK_4631_repeater_gps_power":
+                        added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
                     self.assertEqual(set(shlex.split(embedded["flags"])),
                                      set(shlex.split(previous["flags"])) | added)
                 flags = set(shlex.split(embedded["flags"]))

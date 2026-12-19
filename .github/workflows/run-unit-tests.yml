@@ -246,10 +246,12 @@ jobs:
           bash build.sh build-firmware RAK_4631_repeater
           --build-profile auto --firmware-version v1.18.0.1-halo-keymind-cascade-dev
           --radio-preset usa-cascade-fixed --profile cascade --require-ota
-      - name: Check both sensor profiles in the Unified RAK repeater release slots
+      - name: Check space-constrained RAK release images including both repeater sensor profiles
         run: |
-          for board in RAK_3401 RAK_4631; do
-            bash build.sh build-firmware "${board}_repeater_unified_lora_ota" \
+          for target in RAK_3401_repeater_unified_lora_ota RAK_4631_repeater_unified_lora_ota \
+                        RAK_4631_repeater_gps_power RAK_4631_repeater_lora_ota_no_external_sensors \
+                        RAK_WisMesh_Tag_companion_radio_full; do
+            bash build.sh build-firmware "$target" \
               --build-profile auto --firmware-version v1.19.0.2-halo-keymind-cascade-dev \
               --radio-preset usa-cascade-fixed --profile cascade --require-ota
           done
