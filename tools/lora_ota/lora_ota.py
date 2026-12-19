@@ -164,7 +164,7 @@ MIN_MESHCLI_VERSION = (1, 6, 0)
 # Tested format-3 inspect/verify/serve support. Keep automatic repairs pinned;
 # neither a package nor a moving branch may choose code to install on the host.
 MOTATOOL_REPAIR_REPOSITORY = "https://github.com/mikecarper/motatool.git"
-MOTATOOL_REPAIR_REVISION = "fd81c160a012fe7f91bbed2655f088ca8ed413eb"
+MOTATOOL_REPAIR_REVISION = "b3d377ee2b93f5ae8cba5b6fdf703af54691f76a"
 MOTATOOL_REPAIR_TIMEOUT_SECONDS = 60 * 60
 # The pinned lockfile, not motatool's older package-level rust-version: zeroize
 # needs edition 2024 (1.85), and idna_adapter/ICU 2.2 require Rust 1.86.
@@ -1493,6 +1493,30 @@ def verify_with_motatool(
     print(result.stdout.strip())
 
 
+def adaptive_rak_qspi_kib(
+    target: TargetInfo, base: EndFInfo, new: EndFInfo,
+) -> int | None:
+    """Only use the actual external store selected by this receiver."""
+    if not target.nrf_qspi or target.nrf_sd or target.platform != "nrf52":
+        return None
+    if (target.target_id, target.hw_id) not in {
+        (0x05F5FFAE, "RAK4631"), (0xAF0B81DD, "RAK_3401"),
+    }:
+        return None
+    for identity in (base, new):
+        if (identity.target_id, identity.hw_id) != (target.target_id, target.hw_id):
+            return None
+        # Preserve legacy handling. motatool validates both complete records.
+        layout = identity.image[-ENDF_SIZE - 24:-ENDF_SIZE]
+        if not layout.startswith(b"mOTALay1\x01") or not layout[9] & 0x20:
+            return None
+    stores = re.findall(r"\bQSPI store:([1-9][0-9]{0,4})K\b", target.self_status)
+    if (len(stores) != 1 or "bootloader: QSPI apply OK" not in target.self_status
+            or target.self_status.count("QSPI store:") != 1):
+        return None
+    return int(stores[0])
+
+
 def build_mota_checked(
     command: list[str], timeout: float, read_ram: Callable[[], str] | None,
 ) -> subprocess.CompletedProcess[str]:
@@ -1608,6 +1632,9 @@ def prepare_package(
             # Let motatool size the workspace from both authenticated layout
             # records and validate the application/staging bounds. Images
             # without those records retain motatool's conservative fallback.
+            qspi_kib = adaptive_rak_qspi_kib(target, base, new_identity)
+            if qspi_kib is not None:
+                command.extend(["--rak-qspi-kib", str(qspi_kib)])
             if args.inplace_memory is not None:
                 command.extend(["--inplace-memory", args.inplace_memory])
             if getattr(args, "settings_spill", 0):
@@ -1616,7 +1643,9 @@ def prepare_package(
                 command.extend(["--settings-spill", str(args.settings_spill)])
         if args.sign_key:
             command.extend(["--sign", str(args.sign_key.resolve())])
-        result = build_mota_checked(command, args.package_build_timeout, read_ram)
+        result = build_mota_checked(
+            command, args.package_build_timeout, None if target.nrf_external else read_ram,
+        )
         print(result.stdout.strip())
         selected = parse_mota(
             read_bounded_file(output, MAX_ARCHIVE_MEMBER_SIZE, "mOTA file"), output

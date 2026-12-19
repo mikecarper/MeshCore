@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -8201,6 +8202,45 @@ class MotatoolIntegrationTests(unittest.TestCase):
             self.assertEqual(package.base_hash, ota.parse_endf(base_image).body_hash)
             self.assertEqual(expected, ota.parse_endf(new_image).body_hash)
             return package, run.call_args_list
+
+    def test_unified_rak_delta_uses_live_qspi_capacity_only(self) -> None:
+        layout = struct.pack("<8sBBHIII", b"mOTALay1", 1, 0x30, 24, 0x26000, 0xED000, 0xED000)
+        hw, tid = "RAK4631", 0x05F5FFAE
+        old = firmware(b"A" * 8192 + layout, VERSION_OLD, tid, hw)
+        new = firmware(b"B" * 8192 + layout, VERSION_NEW, tid, hw)
+        base, dest = ota.parse_endf(old), ota.parse_endf(new)
+        live = dataclasses.replace(
+            target(platform="nrf52", nrf_qspi=True, base_hash=base.body_hash,
+                   boot_codecs=1 << ota.MOTA_CODEC_IN_PLACE),
+            target_id=tid, hw_id=hw,
+            self_status="self | QSPI store:2048K | bootloader: QSPI apply OK",
+        )
+        for modified in (
+            dict(nrf_qspi=False), dict(nrf_sd=True), dict(target_id=TARGET),
+            dict(self_status="bl:QSPI"), dict(self_status="QSPI store:2048K"),
+            dict(self_status="QSPI store:ERR 0K | bootloader: QSPI apply OK"),
+            dict(self_status="QSPI store:2048K | bootloader: NO QSPI apply"),
+            dict(self_status=live.self_status + " | QSPI store:4096K"),
+        ):
+            self.assertIsNone(ota.adaptive_rak_qspi_kib(
+                dataclasses.replace(live, **modified), base, dest))
+        legacy = ota.parse_endf(firmware(b"A" * 8192, VERSION_OLD, tid, hw))
+        self.assertIsNone(ota.adaptive_rak_qspi_kib(live, legacy, dest))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            running = root / "running.bin"
+            running.write_bytes(old)
+            archive = root / "update.zip"
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("firmware.bin", new)
+            read_ram = mock.Mock(side_effect=AssertionError("unexpected spill probe"))
+            with mock.patch.object(ota, "run_checked", wraps=ota.run_checked) as run:
+                ota.prepare_package(prepare_args(archive, self.motatool, running),
+                                    live, root, read_ram)
+            cmd = next(c.args[0] for c in run.call_args_list if c.kwargs["label"] == "build mOTA")
+            self.assertEqual(cmd[cmd.index("--rak-qspi-kib") + 1], "2048")
+            self.assertNotIn("--settings-spill", cmd)
+            read_ram.assert_not_called()
 
     def test_authenticated_internal_layout_selects_large_workspace(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as output:

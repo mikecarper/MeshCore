@@ -542,6 +542,18 @@ These paths can recover or bypass a transient flash-save failure. Application
 firmware cannot add retries to the old bootloader's Bluetooth flash handler
 after control has passed to that bootloader.
 
+## Building a Unified RAK delta with external flash
+
+The [LoRa OTA helper](lora_ota_automation.md) checks the live `ota self`
+reply for a positive QSPI capacity and `QSPI apply OK` before using that
+space for an in-place delta. For example, `QSPI store:2048K` selects
+`--rak-qspi-kib 2048` in [motatool](https://github.com/mikecarper/motatool).
+Use the value reported by that radio. Both images must be for the same
+Unified RAK4631 or RAK3401 and contain adaptive storage layout records.
+The tool reserves an internal journal page and space in external flash for
+the running image. Internal-only receivers keep the normal flash and RAM
+checks. Use the [pinned tool](lora_ota_automation.md) for this option.
+
 ## Automatic rollback on canonical RAK4631 receivers
 
 The combined RAK4631 OTAFIX bootloader with rollback support lets the receiver
