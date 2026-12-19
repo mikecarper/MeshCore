@@ -895,7 +895,7 @@ static void shared_request_tail_keeps_payload_routes_and_timeouts() {
           } else {
             const bool flood = path_len == OUT_PATH_UNKNOWN;
             assert(result == (flood ? MSG_SEND_SENT_FLOOD : MSG_SEND_SENT_DIRECT));
-            assert(timeout == (flood ? 40u : 20u * (path_len + 1u)));
+            assert(timeout == (kind == 0 ? 10000u : flood ? 40u : 20u * (path_len + 1u)));
             assert(mesh.queued == queued + 1 && mesh.released == released);
             if (!flood) {
               assert(mesh.packet.getRouteType() == ROUTE_TYPE_DIRECT);

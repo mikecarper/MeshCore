@@ -1380,7 +1380,7 @@ int main() {
     if(kind==Tracker::Login) { uint32_t expected;memcpy(&expected,f.mesh.recipient.id.pub_key,4);assert(tag==expected); }
     reply(f,kind,nullptr,kind==Tracker::Login ? 0x11223344U : tag);f.drain();
     assertSentBeforeFinal(f.wire(),kind,tag);const Bytes sent=frameWith(f.wire(),RESP_CODE_SENT);
-    uint32_t timeout;memcpy(&timeout,sent.data()+6,4);assert(timeout==5000);
+    uint32_t timeout;memcpy(&timeout,sent.data()+6,4);assert(timeout==(kind==Tracker::Login ? 10000U : 5000U));
     assert(sent[1]==uint8_t(kind!=Tracker::Trace && (flood || kind==Tracker::Discovery)));++checks;
   }
   for(unsigned format=0;format<3;++format) {
@@ -1524,15 +1524,28 @@ int main() {
     f.otherRequest(); reply(f, Tracker::Binary); reply(f, Tracker::Binary, nullptr, 18); f.drain();
     assert(f.other_stream.output.empty()); ++checks;
   }
+  // A direct login can arrive after two flash writes on a busy repeater.
+  for (uint32_t start : {100U, 0xfffffff0U}) for (uint32_t estimate : {2340U, 18000U}) {
+    Fixture f; g_mock_millis = start; f.mesh.direct_timeout = estimate;
+    f.command(Tracker::Login); f.drain();
+    const Bytes sent = frameWith(f.wire(), RESP_CODE_SENT);
+    const uint32_t tag = slot(f, Tracker::Login).tag;
+    assert(sent.size() >= 10);
+    uint32_t advertised; memcpy(&advertised, sent.data() + 6, 4);
+    assert(advertised == std::max(10000U, estimate));
+    g_mock_millis = start + 8500U;
+    reply(f, Tracker::Login, nullptr, 0x11223344); f.drain();
+    assertSentBeforeFinal(f.wire(), Tracker::Login, tag);
+  }
 #if COMPANION_FEATURE_TEXT_TERMINAL
   // Terminal login keeps the arm-time +20% deadline printed to the operator.
   for (uint32_t start : {100U, 0xfffffff0U}) {
     Fixture f; g_mock_millis = start; f.mesh.direct_timeout = 2000;
     f.mesh.sendTerminalLogin(f.mesh.recipient, "x");
-    assert(f.mesh._terminal_login_expires_at == start + 2400U);
-    assert(slot(f, Tracker::Login).radio_deadline == start + 2400U);
+    assert(f.mesh._terminal_login_expires_at == start + 12000U);
+    assert(slot(f, Tracker::Login).radio_deadline == start + 12000U);
     assert(!slot(f, Tracker::Login).sent_pending);
-    g_mock_millis = start + 2400U; reply(f, Tracker::Login);
+    g_mock_millis = start + 12000U; reply(f, Tracker::Login);
     assert(!f.mesh._terminal_login_pending && !f.mesh.hasPendingReqs());
     f.drain(); assert(f.wire().empty()); ++checks;
   }

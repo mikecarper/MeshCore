@@ -1029,7 +1029,11 @@ int BaseChatMesh::sendLogin(const ContactInfo& recipient, const char* password, 
 
     pkt = createAnonDatagram(PAYLOAD_TYPE_ANON_REQ, self_id, recipient.id, recipient.getSharedSecret(self_id), temp, tlen);
   }
-  return sendContactPacket(recipient, pkt, est_timeout);
+  const int result = sendContactPacket(recipient, pkt, est_timeout);
+  // A pending ACL save and the login timestamp write can take over 8 s
+  // on SPIFFS, even on a zero-hop link. Keep longer radio estimates.
+  if (result != MSG_SEND_FAILED && est_timeout < 10000U) est_timeout = 10000U;
+  return result;
 }
 
 bool BaseChatMesh::allocateRequestTag(uint32_t& tag) {
