@@ -87,7 +87,10 @@ class UniversalRadioLtoTests(unittest.TestCase):
             with self.subTest(target=target):
                 options = dict(mcu="esp32", board="ttgo-lora32-v1", target=target)
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
-                    self.assertTrue(POLICY.install(Environment(**options)))
+                    env = Environment(**options)
+                    self.assertTrue(POLICY.install(env))
+                    self.assertNotIn("-mfix-esp32-psram-cache-issue", env["LINKFLAGS"])
+                    self.assertIn("-flto", env["LINKFLAGS"])
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
                     self.assertFalse(POLICY.install(Environment(**options)))
 
@@ -139,6 +142,12 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                                        ("1", "LilyGo_T3S3_room_server", False),
                                        ("0", "LilyGo_T3S3_room_server", False),
                                        ("1", "Meshimi_repeater_", True),
+                                       ("1", "LilyGo_Tlora_C6_repeater_", True),
+                                       ("0", "LilyGo_Tlora_C6_repeater_", False),
+                                       ("1", "Xiao_C6_repeater_", True),
+                                       ("1", "Waveshare_S3_LR1121_repeater", True),
+                                       ("1", "Waveshare_S3_LR1121_repeater_observer_mqtt", True),
+                                       ("1", "Waveshare_S3_LR1121_room_server_observer_mqtt", True),
                                        ("1", "LilyGo_Tlora_C6_room_server_", True),
                                        ("0", "LilyGo_Tlora_C6_room_server_", False),
                                        ("0", "Meshimi_repeater_", False),
@@ -169,7 +178,12 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                                         capture_output=True, text=True, check=True)
                 self.assertEqual("-DMESH_UNIVERSAL_LTO=1" in result.stdout, expected)
                 self.assertEqual("post:scripts/esp32_universal_radio_lto.py" in result.stdout, expected)
+                indexed = full == "1" and target in (
+                    "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
+                self.assertEqual("-DOTA_TARGET_NAME_FINGERPRINTS=1" in result.stdout, indexed)
                 compact_ota = full == "1" and target in (
+                    "LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_",
+                    "Waveshare_S3_LR1121_repeater", "Waveshare_S3_LR1121_repeater_observer_mqtt",
                     "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt",
                     "Ebyte_EoRa-S3_room_server", "Ebyte_EoRa-S3_room_server_observer_mqtt",
                     "LilyGo_T3S3_repeater", "LilyGo_T3S3_room_server",

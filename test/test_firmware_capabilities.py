@@ -218,6 +218,36 @@ class FirmwareCapabilityCheckerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("ota_1", manifest["ota_update_evidence"])
 
+    def test_esp32_full_lora_stages_metadata_in_the_smaller_slot(self):
+        # Near 2 MiB the manifest extends into a second 4 KiB sector.
+        slot_size = 0x1f0000
+        identity = mota.FwIdent(1, 2, "ESP32")
+        for smaller in (0, 1):
+            for extra in (0, 1):
+                with self.subTest(smaller=smaller, extra=extra):
+                    table = self.ota_artifacts()["partitions"][:32]
+                    for i in range(2):
+                        size = slot_size if i == smaller else slot_size + 0x10000
+                        table += struct.pack("<HBBII16sI", 0x50AA, 0, 16 + i,
+                                             0x10000 + i * 0x200000, size, b"test", 0)
+                    body = b"x" * (slot_size - 8192 + extra - mota.ENDF_LEN)
+                    app = body + mota.build_endf(body, identity)
+                    result, manifest = self.run_checker(
+                        b"receiver", "--build-profile", "full", "--require-ota",
+                        "--expect", "ota.update.lora=receiver",
+                        artifacts={"firmware-bin": app, "partitions": table})
+                    self.assertEqual(result.returncode, extra, result.stderr)
+                    self.assertEqual(manifest["ota_update_verified"], extra == 0)
+                    if extra:
+                        self.assertIn("8192 aligned metadata bytes", result.stderr)
+
+    def test_esp32_full_lora_requires_a_valid_trailer(self):
+        result, manifest = self.run_checker(
+            b"receiver", "--build-profile", "full", "--require-ota",
+            "--expect", "ota.update.lora=receiver", artifacts=self.ota_artifacts())
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("EndF", manifest["ota_update_evidence"])
+
     def test_wifi_update_must_fit_both_slots(self):
         result, manifest = self.run_checker(
             b"uploader", "--require-ota", "--expect", "ota.update.wifi=uploader",

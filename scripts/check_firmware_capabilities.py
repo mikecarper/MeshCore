@@ -25,7 +25,7 @@ from package_cardputer_license import (cardputer_evidence,
     notice_bytes as cardputer_notice_bytes, notice_record as cardputer_notice_record)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mota"))
-from motalib import parse_nrf52_layout
+from motalib import parse_endf_ident, parse_nrf52_layout
 
 OTAFIX_RELEASE = "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.11"
 
@@ -178,6 +178,16 @@ def verify_ota_artifacts(args, methods):
                 return False, "ESP32 OTA application slots overlap"
             if image_size <= 0 or any(image_size > size for _, size in ordered):
                 return False, "ESP32 firmware does not fit both OTA application slots"
+            if args.build_profile == "full" and "lora" in methods:
+                # Full LoRa installs also stage the manifest and block hashes
+                # in aligned sectors at the end of the inactive slot.
+                from package_esp32_partition_migration import check_esp32_stage, mota_full
+                image = args.firmware_bin.read_bytes()
+                identity = parse_endf_ident(image)
+                if identity is None:
+                    return False, "ESP32 Full LoRa OTA requires a valid EndF trailer"
+                check_esp32_stage(mota_full(image, identity, 2048), image,
+                                  min(size for _, size in ordered))
             return True, "firmware fits both OTA application slots; otadata present"
         if args.platform == "NRF52_PLATFORM" and set(methods) <= {"bluetooth", "lora"}:
             if args.dfu_package is None:

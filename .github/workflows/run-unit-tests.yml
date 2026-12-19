@@ -446,6 +446,15 @@ jobs:
         run: |
           python test/check_radio_retune_ram.py --controller .pio/build/Xiao_rp2040_companion_radio_usb/firmware.elf
           python test/check_radio_retune_ram.py .pio/build/LilyGo_Tlora_C6_room_server_/firmware.elf
+      - name: Verify both OTA slots and Full LoRa staging on 4 MiB boards
+        run: |
+          for target in LilyGo_Tlora_C6_repeater_ Xiao_C6_repeater_ \
+                        LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_ \
+                        Ebyte_EoRa-S3_Repeater Waveshare_S3_LR1121_repeater_observer_mqtt; do
+            bash build.sh build-firmware "$target" --full-exact --require-ota \
+              --firmware-version v1.19.0.2-halo-keymind-cascade-dev \
+              --radio-preset usa-cascade-fixed --profile cascade
+          done
 
   cardputer-smoke:
     runs-on: ubuntu-26.04

@@ -3976,9 +3976,13 @@ apply_esp32_full_size_profile() {
     return 0
   fi
 
-  # The 4 MiB universal images need both OTA slots. Replace only the
-  # embedded upload page, keeping authentication and the upload endpoints.
+  # On 4 MiB boards, leave space in each slot for the packaged image and
+  # sector-aligned mOTA metadata. Preserve authentication and upload APIs.
   case "${env_name,,}" in
+    ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
+    ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\
+    lilygo_tlora_c6_repeater_|xiao_c6_repeater_|\
+    waveshare_s3_lr1121_repeater|waveshare_s3_lr1121_repeater_observer_mqtt|\
     lilygo_t3s3_sx1262_repeater|lilygo_t3s3_sx1262_room_server|\
     lilygo_t3s3_sx1276_repeater|lilygo_t3s3_sx1276_room_server|\
     lilygo_t3s3_repeater|lilygo_t3s3_room_server|\
@@ -4020,14 +4024,10 @@ apply_esp32_full_size_profile() {
       # their own OTA identities. Keep space for staged LoRa update metadata.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
-      case "${env_name,,}" in
-        ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
-        ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt)
-          # Leave room for the full mOTA payload and its sector-aligned metadata.
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_ELEGANT_OTA=1"
-          record_build_reduction "WiFi OTA uses the compact upload page; authenticated upload protocol retained"
-          ;;
-      esac
+      if [[ "${env_name,,}" == ebyte_eora-s3_repeater* ]]; then
+        # Reconstruct every target name and verify its full ID on lookup.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
+      fi
       ;;
     heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt)
       # Keep the browser terminal and grow scrollback on demand, using less

@@ -11,6 +11,8 @@ from test_replay_reset_integration import extract_braced
 import test_wifi_ota_start as wifi_start
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "mota"))
+import motalib as mota
 
 
 class SensorWebConfigCapabilityTest(unittest.TestCase):
@@ -91,7 +93,8 @@ for value in "${BUILD_APPLICATION_EXPECTATIONS[@]}"; do printf 'A:%s\0' "$value"
             # Generic CLI text must not qualify a portal without callbacks.
             markers = [value.split("=", 1)[1] for value in contract["E"] + contract["A"]]
             image.write_bytes("\0".join(["start webconfig", *markers]).encode())
-            application.write_bytes(image.read_bytes())
+            body = image.read_bytes()
+            application.write_bytes(body + mota.build_endf(body, mota.FwIdent(1, 2, "Heltec V3")))
             def entry(kind, subtype, address, size):
                 return struct.pack("<HBBII16sI", 0x50AA, kind, subtype, address, size, b"test", 0)
             partitions.write_bytes(entry(1, 0, 0xe000, 0x2000)

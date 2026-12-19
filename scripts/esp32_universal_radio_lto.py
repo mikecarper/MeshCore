@@ -50,9 +50,11 @@ def install(build_env):
     # SDK's cross-file call policy. RISC-V needs neither Xtensa flag.
     flags = list(COMMON_LINK_FLAGS if mcu == "esp32c6" else LINK_FLAGS)
     if mcu == "esp32":
-        # The T-Beam's PSRAM cache workaround must also affect LTO codegen.
-        flags.extend(("-mfix-esp32-psram-cache-issue", "-fno-tree-loop-im", "-fno-partial-inlining",
-                      "-mno-target-align"))
+        # The T-LoRa V2.1 has no PSRAM. The T-Beam workaround would also
+        # select the larger PSRAM multilib for both T-LoRa Observer images.
+        if build_env.get("BOARD") != "ttgo-lora32-v1":
+            flags.append("-mfix-esp32-psram-cache-issue")
+        flags.extend(("-fno-tree-loop-im", "-fno-partial-inlining", "-mno-target-align"))
         if build_env.get("BOARD") == "ttgo-t-beam":
             flags[flags.index("-flto-partition=one")] = "-flto-partition=1to1"
             # Match both observer recipes at the final LTO pass.
