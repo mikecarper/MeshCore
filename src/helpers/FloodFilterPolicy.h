@@ -607,28 +607,49 @@ inline bool rateLimitReached(bool window_active, uint32_t now,
   return effective_count >= rate_per_minute;
 }
 
-// REQ, PATH and TXT_MSG start with [destination, source], even at zero hops.
-// GRP_TXT starts with a channel hash instead and has no sender byte.
-// Each keyed rule has 256 four-bit counts and one window.
+// Peer packets start with [destination, source]. For ANON_REQ the source
+// byte is the first byte of the transmitted public key. Groups start with a
+// channel hash instead. Single-byte rules have 256 four-bit counts per window.
 // The first pair occupies the unused shared count. The other 127 pairs fit
 // after the NULs in the two mutually exclusive, empty pattern strings.
 // Comparisons, CLI output and FPF8 writes see only empty strings.
 template<typename Fields>
-inline auto addressRatePair(Fields& fields, unsigned pair) -> decltype((fields.sender[0])) {
+inline auto packedRateCounts(Fields& fields, unsigned pair) -> decltype((fields.sender[0])) {
   static_assert(sizeof(fields.sender) == 64 && sizeof(fields.text) == 65,
                 "Review the 127 address counter pairs");
   return pair < 64 ? fields.sender[pair] : fields.text[pair - 63];
+}
+
+// A pair rule uses the same storage for two banks of 21 [dst, src, count]
+// records. A zero count marks the first free slot, leaving 00->00 usable.
+// Once full, additional pairs share rate_window_count until the next window.
+// Never evict a live pair or allocate a slot for a rejected packet.
+template<typename Fields>
+inline auto findRatePair(Fields& fields, const mesh::Packet* packet) -> decltype(&fields.sender[0]) {
+  for (unsigned bank = 0; bank < 2; ++bank) {
+    auto records = bank ? fields.text : fields.sender;
+    for (unsigned offset = 1; offset + 2 < sizeof(fields.sender); offset += 3) {
+      auto record = records + offset;
+      if (!record[2] || (uint8_t(record[0]) == packet->payload[0]
+          && uint8_t(record[1]) == packet->payload[1])) return record;
+    }
+  }
+  return nullptr;
 }
 
 template<typename Entry>
 inline bool rateLimitReached(const Entry& entry, const mesh::Packet* packet, uint32_t now) {
   if (!entry.rate_limit_enabled) return false;
   uint16_t count = entry.rate_window_count;
-  if (entry.extra.rate_key) {
-    if (!packet || packet->payload_len < 2) return false;
-    const uint8_t id = packet->payload[entry.extra.rate_key == FloodRuleExtensions::Source ? 1 : 0];
+  const uint8_t key = entry.extra.rate_key;
+  if (key && !FloodRuleExtensions::hasRateKey(key, packet)) return false;
+  if (key == FloodRuleExtensions::AddressPair) {
+    const auto record = findRatePair(entry.extra, packet);
+    if (record) count = uint8_t(record[2]);
+  } else if (key) {
+    const uint8_t id = packet->payload[key == FloodRuleExtensions::Source ? 1 : 0];
     const unsigned pair = id >> 1;
-    if (pair) count = uint8_t(addressRatePair(entry.extra, pair));
+    if (pair) count = uint8_t(packedRateCounts(entry.extra, pair));
     count = (count >> ((id & 1) * 4)) & 15;
   }
   return rateLimitReached(entry.rate_window_active, now, entry.rate_window_started,
@@ -637,28 +658,33 @@ inline bool rateLimitReached(const Entry& entry, const mesh::Packet* packet, uin
 
 template<typename Entry>
 inline void commitRate(Entry& entry, const mesh::Packet* packet, uint32_t now) {
-  const bool keyed = entry.extra.rate_key != 0;
-  if (!entry.rate_limit_enabled || (keyed && (!packet || packet->payload_len < 2))) return;
+  const uint8_t key = entry.extra.rate_key;
+  if (!entry.rate_limit_enabled || (key && !FloodRuleExtensions::hasRateKey(key, packet))) return;
   if (!entry.rate_window_active || now - entry.rate_window_started >= 60000UL) {
     entry.rate_window_active = true;
     entry.rate_window_started = now;
     entry.rate_window_count = 0;
-    if (keyed) {
+    if (key) {
       memset(entry.extra.sender, 0, sizeof(entry.extra.sender));
       memset(entry.extra.text, 0, sizeof(entry.extra.text));
     }
   }
-  if (!keyed) {
-    if (entry.rate_window_count < UINT16_MAX) ++entry.rate_window_count;
+  if (!key || key == FloodRuleExtensions::AddressPair) {
+    auto record = key ? findRatePair(entry.extra, packet) : nullptr;
+    if (record) {
+      record[0] = char(packet->payload[0]);
+      record[1] = char(packet->payload[1]);
+      if (record[2] < FloodRuleExtensions::MAX_BYTE_RATE) ++record[2];
+    } else if (entry.rate_window_count < UINT16_MAX) ++entry.rate_window_count;
     return;
   }
-  const uint8_t id = packet->payload[entry.extra.rate_key == FloodRuleExtensions::Source ? 1 : 0];
+  const uint8_t id = packet->payload[key == FloodRuleExtensions::Source ? 1 : 0];
   const unsigned pair = id >> 1;
   const unsigned shift = (id & 1) * 4;
-  uint8_t value = pair ? uint8_t(addressRatePair(entry.extra, pair)) : entry.rate_window_count;
+  uint8_t value = pair ? uint8_t(packedRateCounts(entry.extra, pair)) : entry.rate_window_count;
   if (((value >> shift) & 15) == 15) return;
   value += 1U << shift;
-  if (pair) addressRatePair(entry.extra, pair) = char(value);
+  if (pair) packedRateCounts(entry.extra, pair) = char(value);
   else entry.rate_window_count = value;
 }
 

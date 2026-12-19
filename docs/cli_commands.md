@@ -6143,7 +6143,7 @@ worked moderation examples, see [Flood Filtering and Moderation](flood_filtering
 - `get fr[.<n>]` (numbered form returns a complete short setter for copying)
 - `set fr[.<n>] <type> [h=<range>] [m=r|b|c|bc] [c=<channel>] [pb=any|1|2|2+|3] <d|s=<scope>|r=<region>|q=<N>|r|s> [...]`
 - `del fr.<n>` or `del fr all`
-- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [by=src|dst] [priority=<0-255>] [tx=slow] [suspend=tempradio]`
+- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [by=src|dst|pair|channel] [priority=<0-255>] [tx=slow] [suspend=tempradio]`
 - `del flood.rule.<n>`
 - `del flood.rule all`
 - `get flood.filter`
@@ -6172,8 +6172,8 @@ for remote changes. It does not have the repeater's passive path blacklist, so
 ordered `prefix=` match on an ESP32 room server.
 
 Capacity depends on the image. Upcoming T096 and T1 repeater LoRa-OTA builds
-provide 32 slots in both Full and reduced sensor profiles (7 factory defaults
-plus 25 additional rows on a fresh table), up from the previous 4-slot limit.
+provide 32 slots in both Full and reduced sensor profiles (8 factory defaults
+plus 24 additional rows on a fresh table), up from the previous 4-slot limit.
 Other current nRF52 repeater recipes use 47 or 63 slots. The increase preserves
 the saved format and existing row numbers; no erase or filter reset is needed.
 The read-only `get flood.filter.0` intentionally returns the installed image's
@@ -6278,13 +6278,18 @@ permitted slot range; numbered getters show rows without compact-list truncation
   the only action or accompany `scope=`/`region=`. Counters are charged only
   for packets that pass all forwarding gates.
 - `by=src` or `by=dst` gives each sender or destination byte its own
-  counter in a `req`, `path` or `txt_msg` rate rule. The per-byte range is 0 to 15.
+  counter in a `req`, `anon_req`, `response`, `path` or `txt_msg` rate rule.
+  All `by=` options accept 0 through 15 forwards per minute.
   For example, `set fr.6 req q=10 by=dst` replaces slot 6 with a ten-request
   allowance for each destination across all senders. Without `by=`, the
   entire row shares one allowance. Nodes with the same byte share a counter.
   To limit only flooded one-to-one text, use `set fr txt rt=f q=10 by=src`.
   Direct routes and group text (`grp_txt`) bypass that rule.
-  See [per-byte examples](flood_filtering.md#per-byte-limits-for-requests-paths-and-peer-text).
+- `by=pair` tracks the first 42 sender and destination byte pairs in each
+  window separately. Further pairs share one more allowance until reset.
+- `by=channel` tracks the visible one-byte channel hash. Use `grp_txt`,
+  `grp_data`, or `any` to count both group types together. Other packet
+  types bypass this option. See [examples](flood_filtering.md#rate-limits-by-address-pair-or-channel).
 - `retry`, `retry=on`, `retry=allow`, or `action=retry`: Allow a matching
   received flood packet to enter the configured flood-retry sequence. With no
   active `retry` rows, retry eligibility remains backward compatible and is
@@ -6478,9 +6483,9 @@ the first empty slot instead of replacing slot 1.
 Generalized repeaters also seed slot 2 with the authenticated `#wardriving`
 radio hop limit and slot 3 with the bridge/crossover block. Slots 4 and 5
 stop unscoped request and group-data floods received with at least 10 hops.
-Slots 6 and 7 separately allow six REQ and six PATH flood forwards per
-sender byte each minute. A busy server can reach the PATH limit while
-answering several login requests.
+Slots 6, 7 and 8 each allow six forwards per sender byte per minute for
+REQ, PATH and ANON_REQ respectively. A busy server can reach the PATH
+limit while answering several login requests.
 
 ```text
 set flood.rule.2 type=any channel=#wardriving hops=3+ drop
@@ -6489,17 +6494,18 @@ set flood.rule.4 type=req hops=10+ in=none drop
 set flood.rule.5 type=group_data hops=10+ in=none drop
 set flood.rule.6 type=req rate=6/min by=src
 set flood.rule.7 type=path rate=6/min by=src
+set flood.rule.8 type=anon_req rate=6/min by=src
 ```
 
 These numbered commands replace those slots. On upgrade, the repeater adds
-each new pair only to an unchanged factory table with sufficient space.
+each new default only to an unchanged factory table with sufficient space.
 Deleting the new rows is persistent. The `#wardriving` radio limit allows a packet
 received with up to two path hops to transmit once more with three path hops.
 A one-time upgrade changes only the exact unchanged previous `hops=5+`
 factory radio row to `hops=3+`; modified, disabled, or deleted rows and the
 rest of the table are preserved. A later explicit `hops=5+` choice is retained
 across reboots. Use an unnumbered command to add a missing rule without
-replacing an occupied slot. See [restoring the seven defaults](flood_filtering.md#restore-the-factory-seeded-rows).
+replacing an occupied slot. See [restoring the eight defaults](flood_filtering.md#restore-the-factory-seeded-rows).
 
 **Remote-admin lockout warning:** There are no hidden payload-type or short-hop
 exceptions. FPF7 drop and rate rows may block `req`, `response`, `txt_msg`,

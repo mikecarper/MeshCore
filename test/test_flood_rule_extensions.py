@@ -351,17 +351,18 @@ static void storage() {
       assert(!readFields(corrupt, loaded));
     }
   }
-  for (const char* key : {"by=src", "by=dst"}) {
+  for (const char* key : {"by=src", "by=dst", "by=channel", "by=pair"}) {
     Fields keyed = parse(key);
     keyed.fleet_owner = 4;
     keyed.disabled = 1;
     assert(hasFields(keyed) && !contentRequested(keyed));
     bytes.clear();
     assert(writeFields(writer, keyed));
-    assert(bytes[7] == (keyed.rate_key == Source ? 0x21 : 0x41));
+    assert(bytes[7] == (keyed.rate_key == Source ? 0x21 : keyed.rate_key == Destination ? 0x41
+        : keyed.rate_key == PerChannel ? 0x11 : 0x31));
     ByteReader saved{bytes};
     assert(readFields(saved, loaded) && sameFields(keyed, loaded));
-    for (uint8_t invalid : {0x61, 0x81 | bytes[7], 0x03 | bytes[7]}) {
+    for (uint8_t invalid : {0x51, 0x61, 0x71, 0x81 | bytes[7], 0x03 | bytes[7]}) {
       ByteReader corrupt{bytes};
       corrupt.bytes[7] = invalid;
       assert(!readFields(corrupt, loaded));

@@ -17,9 +17,11 @@ namespace FloodRuleExtensions {
 
 enum Route : uint8_t { LegacyRoute, FloodRoute, DirectRoute, AnyRoute };
 enum PathPosition : uint8_t { Prefix, Anywhere, Suffix, Exact };
-enum RateKey : uint8_t { Shared, Source, Destination };
+// Values occupy FPF8 flag bits 6:4. Preserve existing src=0x20 and dst=0x40.
+enum RateKey : uint8_t { Shared = 0, PerChannel = 1, Source = 2, AddressPair = 3, Destination = 4 };
 static constexpr uint8_t MAX_BYTE_RATE = 15;
-static constexpr char RATE_KEY_ERROR[] = "Err - by=src|dst needs req, path or txt_msg with rate=0-15/min";
+static constexpr char RATE_KEY_ERROR[] =
+    "Err - rate=0-15/min, by=src|dst|pair for req/anon_req/response/path/txt_msg or by=channel for groups";
 
 // Zero initialization retains every FPF7 default. Keep the old path's first
 // nine bytes in its established field; only a fourth 3-byte ID needs a tail.
@@ -30,12 +32,12 @@ struct Fields {
   uint8_t max_payload;
   uint8_t route;
   uint8_t probability;
-  uint8_t path_position;
+  uint8_t path_position : 5;
+  uint8_t rate_key : 3;
   uint8_t disabled : 1;
   uint8_t advert : 1;
   uint8_t payload_set : 1;
   uint8_t fleet_owner : 3;  // 0 = local, 1..4 = numbered filter subscription
-  uint8_t rate_key : 2;
   uint8_t path_tail[3];
   // Mutually exclusive with group content. Advert rows store the name and
   // uppercase origin key here, with space for a complete 32-byte key in hex.
@@ -138,9 +140,12 @@ inline bool validFields(const Fields& fields) {
 template<typename Entry>
 inline bool validRateKey(const Entry& entry) {
   if (!entry.extra.rate_key) return true;
-  return entry.rate_limit_enabled && entry.rate_per_minute <= MAX_BYTE_RATE
-      && (entry.payload_type == PAYLOAD_TYPE_REQ || entry.payload_type == PAYLOAD_TYPE_PATH
-          || entry.payload_type == PAYLOAD_TYPE_TXT_MSG);
+  if (!entry.rate_limit_enabled || entry.rate_per_minute > MAX_BYTE_RATE) return false;
+  const uint8_t type = entry.payload_type;
+  if (entry.extra.rate_key == PerChannel)
+    return type == PAYLOAD_TYPE_GRP_TXT || type == PAYLOAD_TYPE_GRP_DATA || type == 0xff;
+  return type == PAYLOAD_TYPE_REQ || type == PAYLOAD_TYPE_ANON_REQ || type == PAYLOAD_TYPE_RESPONSE
+      || type == PAYLOAD_TYPE_PATH || type == PAYLOAD_TYPE_TXT_MSG;
 }
 
 template<typename Entry>
@@ -217,13 +222,15 @@ inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* re
   const char* value = strchr(token, '=');
   if (!value) return 0;
   const size_t length = size_t(value++ - token);
-  // Both spellings are nonzero, so the value itself detects a duplicate.
+  // Every explicit key is nonzero, so the value itself detects a duplicate.
   if (length == 2 && !strncmp(token, "by", 2)) {
-    if (fields.rate_key || (strcmp(value, "src") && strcmp(value, "dst"))) {
-      strcpy(reply, "Err - use by=src or by=dst once");
+    const RateKey key = !strcmp(value, "src") ? Source : !strcmp(value, "dst") ? Destination
+        : !strcmp(value, "pair") ? AddressPair : !strcmp(value, "channel") ? PerChannel : Shared;
+    if (fields.rate_key || !key) {
+      strcpy(reply, "Err - use by=src|dst|pair|channel once");
       return -1;
     }
-    fields.rate_key = !strcmp(value, "src") ? Source : Destination;
+    fields.rate_key = key;
     return 1;
   }
   unsigned bit;
@@ -315,9 +322,20 @@ inline bool routeMatches(const Fields& fields, const mesh::Packet* packet, uint8
   return fields.route == AnyRoute || (fields.route == FloodRoute ? packet->isRouteFlood() : packet->isRouteDirect());
 }
 
+inline bool hasRateKey(uint8_t key, const mesh::Packet* packet) {
+  if (!packet) return false;
+  const uint8_t type = packet->getPayloadType();
+  // Even "any by=channel" must never treat a peer address as a channel hash.
+  if (key == PerChannel)
+    return (type == PAYLOAD_TYPE_GRP_TXT || type == PAYLOAD_TYPE_GRP_DATA)
+        && packet->payload_len >= 1 + CIPHER_MAC_SIZE + CIPHER_BLOCK_SIZE;
+  // ANON_REQ carries the whole sender key after the destination byte.
+  return packet->payload_len >= (type == PAYLOAD_TYPE_ANON_REQ ? 1 + PUB_KEY_SIZE : 2);
+}
+
 inline bool matchesEnvelope(const Fields& fields, const mesh::Packet* packet, uint8_t context) {
   return packet && !fields.disabled && routeMatches(fields, packet, context)
-      && (!fields.rate_key || packet->payload_len >= 2)
+      && (!fields.rate_key || hasRateKey(fields.rate_key, packet))
       && (!fields.payload_set || (packet->payload_len >= fields.min_payload
           && packet->payload_len <= fields.max_payload));
 }
@@ -489,16 +507,17 @@ bool readFields(File& file, Fields& fields) {
       || minimum > MAX_PACKET_PAYLOAD || maximum > MAX_PACKET_PAYLOAD) return false;
   fields.min_payload = uint8_t(minimum);
   fields.max_payload = uint8_t(maximum);
-  // FPF8 flags: bit 7 tags adverts, bits 6:5 select the rate key, bit 0
+  // FPF8 flags: bit 7 tags adverts, bits 6:4 select the rate key, bit 0
   // disables a row. Old shared-rate rows retain their exact encoding.
-  uint8_t payload_flag = 0, flags = 0;
+  uint8_t payload_flag = 0, flags = 0, position = 0;
   uint8_t sender_size = 0, text_size = 0;
   if (!read(&fields.route, 1) || !read(&fields.probability, 1)
-      || !read(&fields.path_position, 1) || !read(&flags, 1) || (flags & 0x1E)
+      || !read(&position, 1) || position > Exact || !read(&flags, 1) || (flags & 0x0E)
       || !read(&payload_flag, 1)) return false;
+  fields.path_position = position;
   fields.disabled = flags & 1;
   fields.advert = flags >> 7;
-  fields.rate_key = (flags >> 5) & 3;
+  fields.rate_key = (flags >> 4) & 7;
   if (payload_flag > 1) {
     if (payload_flag < 0xA2 || payload_flag > 0xA9) return false;
     fields.fleet_owner = (payload_flag - 0xA0) >> 1;
@@ -514,13 +533,14 @@ bool readFields(File& file, Fields& fields) {
 template <typename Writer>
 bool writeFields(Writer& write, const Fields& fields) {
   const uint16_t minimum = fields.min_payload, maximum = fields.max_payload;
-  const uint8_t flags = fields.disabled | (fields.rate_key << 5) | (fields.advert << 7);
+  const uint8_t position = fields.path_position;
+  const uint8_t flags = fields.disabled | (fields.rate_key << 4) | (fields.advert << 7);
   const uint8_t payload_flag = fields.payload_set | (fields.fleet_owner ? 0xA0 | (fields.fleet_owner << 1) : 0);
   uint8_t sender_size = uint8_t(strlen(fields.sender));
   uint8_t text_size = uint8_t(strlen(fields.text));
   return write(&minimum, 2) && write(&maximum, 2)
       && write(&fields.route, 1) && write(&fields.probability, 1)
-      && write(&fields.path_position, 1) && write(&flags, 1)
+      && write(&position, 1) && write(&flags, 1)
       && write(&payload_flag, 1)
       && write(fields.path_tail, 3)
       && write(&sender_size, 1) && write(fields.sender, sender_size)
@@ -539,7 +559,8 @@ void appendQuoted(Writer& writer, const char* key, const char* value) {
 
 template <typename Writer>
 void appendFields(Writer& writer, const Fields& fields, bool compact) {
-  if (fields.rate_key) writer.append(fields.rate_key == Source ? " by=src" : " by=dst");
+  if (fields.rate_key) writer.append(" by=%s", fields.rate_key == Source ? "src"
+      : fields.rate_key == Destination ? "dst" : fields.rate_key == AddressPair ? "pair" : "channel");
   if (fields.advert) {
     if (fields.sender[0]) appendQuoted(writer, "name", fields.sender);
     if (fields.text[0]) writer.append(" pubkey=%s", fields.text);

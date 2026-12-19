@@ -316,14 +316,14 @@ void verifyUnscopedDrops(const MyMesh& node) {
 }
 void originalTable(MyMesh& node) {
   node.seedDefaultFloodPacketFilters();
-  node.storage[5] = node.storage[6] = {}; // Prior factory table.
+  node.storage[5] = node.storage[6] = node.storage[7] = {};
   node.storage[3] = node.storage[4] = {};
 }
 void verifySenderLimits(const MyMesh& node) {
-  for (unsigned i = 5; i <= 6; ++i) {
+  for (unsigned i = 5; i <= 7 && i < node.storage.size(); ++i) {
     Entry expected{};
     expected.active = true;
-    expected.payload_type = i == 5 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_PATH;
+    expected.payload_type = i == 5 ? PAYLOAD_TYPE_REQ : i == 6 ? PAYLOAD_TYPE_PATH : PAYLOAD_TYPE_ANON_REQ;
     expected.max_hops = 63;
     expected.rate_limit_enabled = true;
     expected.rate_per_minute = 6;
@@ -336,7 +336,7 @@ void senderDefaults() {
   for (int variant = 0; variant < 5; ++variant) {
     MemoryFS fs; MyMesh node(fs, 12); node.seedDefaultFloodPacketFilters();
     verifySenderLimits(node);
-    node.storage[5] = node.storage[6] = {};
+    node.storage[5] = node.storage[6] = node.storage[7] = {};
     fs.put(FLOOD_UNSCOPED_DEFAULTS_FILE, {});
     if (variant == 1) node.storage[3].min_hops = 9;
     if (variant == 2) node.storage[4].extra.disabled = true;
@@ -352,11 +352,11 @@ void senderDefaults() {
       continue;
     }
     verifySenderLimits(boot);
-    boot.storage[5] = boot.storage[6] = {};
+    boot.storage[5] = boot.storage[6] = boot.storage[7] = {};
     assert(boot.saveFloodPacketFilters());
     MyMesh cleared(fs,12); assert(cleared.loadFloodPacketFilters());
     assert(cleared.migrateDefaultFloodLimits());
-    assert(!cleared.storage[5].active && !cleared.storage[6].active);
+    assert(!cleared.storage[5].active && !cleared.storage[6].active && !cleared.storage[7].active);
   }
   for (const char* fault : {"open:w:/flood_filter.tmp", "rename:/flood_filter.tmp:/flood_filter",
                             "open:w:" FLOOD_BYTE_DEFAULTS_FILE}) {
@@ -374,6 +374,35 @@ void senderDefaults() {
   MemoryFS fs; MyMesh small(fs,6); small.seedDefaultFloodPacketFilters();
   assert(small.saveFloodPacketFilters() && small.migrateDefaultFloodLimits());
   assert(!small.storage[5].active && !fs.exists(FLOOD_BYTE_DEFAULTS_FILE));
+}
+void anonymousDefaults() {
+  for (unsigned variant=0;variant<6;++variant) {
+    MemoryFS fs; MyMesh node(fs,8); node.seedDefaultFloodPacketFilters();
+    node.storage[7]={};
+    fs.put(FLOOD_UNSCOPED_DEFAULTS_FILE,{});
+    fs.put(FLOOD_BYTE_DEFAULTS_FILE,{});
+    if (variant==1) node.storage[5].rate_per_minute=9;
+    if (variant==2) node.storage[7]=node.storage[2];
+    if (variant==3) node.storage[6].extra.disabled=1;
+    assert(node.saveFloodPacketFilters());
+    if (variant==4) fs.faults.insert("open:w:/flood_filter.tmp");
+    if (variant==5) fs.faults.insert("open:w:" FLOOD_ANON_DEFAULTS_FILE);
+    assert(node.migrateDefaultFloodLimits()==(variant<4));
+    assert(fs.exists(FLOOD_ANON_DEFAULTS_FILE)==(variant<4));
+    if (variant==4) assert(!node.storage[7].active);
+    fs.faults.clear();
+    MyMesh boot(fs,8); assert(boot.loadFloodPacketFilters());
+    assert(boot.migrateDefaultFloodLimits() && fs.exists(FLOOD_ANON_DEFAULTS_FILE));
+    if (variant>=1 && variant<=3) {
+      checkOthers(boot,node,255);
+      continue;
+    }
+    verifySenderLimits(boot);
+    boot.storage[7]={};
+    assert(boot.saveFloodPacketFilters());
+    MyMesh reboot(fs,8); assert(reboot.loadFloodPacketFilters());
+    assert(reboot.migrateDefaultFloodLimits() && !reboot.storage[7].active);
+  }
 }
 void unscopedDefaults() {
   for (bool upgrade : {false, true}) {
@@ -460,6 +489,7 @@ void unscopedDefaults() {
 int main() {
   unscopedDefaults();
   senderDefaults();
+  anonymousDefaults();
   MemoryFS fs; MyMesh fresh(fs, 12); fresh.seedDefaultFloodPacketFilters();
   assert(fresh.storage[1].active && fresh.storage[1].min_hops == DEFAULT_WARDRIVING_MAX_HOPS + 1);
   assert(fresh.storage[2].min_hops == 0);

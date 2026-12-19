@@ -355,12 +355,16 @@ static void byteLimits() {
   for (auto invalid : {"req by=src", "req drop by=src", "any q=1 by=dst",
                        "req q=1 by=dst by=src", "req q=1 by=", "req rate=16/min by=src",
                        "grp_txt q=1 by=src", "grp_txt c=#weather q=1 by=dst",
-                       "anon_req q=1 by=src", "path q=1 by=sender", "response q=2 by=dst"})
+                       "req q=1 by=channel", "grp_data q=1 by=pair", "any q=1 by=pair",
+                       "grp_txt c=#weather n=Bob q=1 by=channel", "ack q=1 by=src",
+                       "path q=1 by=sender", "response q=2 by=pair by=channel"})
     set(mesh, (std::string(".1 ") + invalid).c_str(), false);
   assert(!mesh.saves);
   set(mesh, ".6 type=req rate=6/min by=src");
   set(mesh, ".7 path by=src q=6");
   set(mesh, ".8 type=txt_msg rate=6/min by=src");
+  set(mesh, ".9 type=anon_req rate=6/min by=src");
+  set(mesh, ".10 type=response rate=6/min by=src");
   auto original = mesh.rows[5];
   mesh::Packet packet{};
   packet.payload_len = 20;
@@ -378,8 +382,11 @@ static void byteLimits() {
   mesh.clock.now=start;
   for (unsigned id=0;id<256;++id) {
     packet.payload[1]=id;
-    for (auto type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_PATH, PAYLOAD_TYPE_TXT_MSG}) {
-      const uint64_t mask=type==PAYLOAD_TYPE_REQ ? 32 : type==PAYLOAD_TYPE_PATH ? 64 : 128;
+    unsigned slot=6;
+    for (auto type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_PATH, PAYLOAD_TYPE_TXT_MSG,
+                      PAYLOAD_TYPE_ANON_REQ, PAYLOAD_TYPE_RESPONSE}) {
+      const uint64_t mask=1ULL<<(slot++-1);
+      packet.payload_len=type==PAYLOAD_TYPE_ANON_REQ ? 51 : 20;
       packet.header=ROUTE_TYPE_FLOOD|(type<<PH_TYPE_SHIFT);
       for (unsigned n=0;n<7;++n) assert(!attempt(mask,false)); // rejected by a later gate
       for (unsigned n=0;n<6;++n) assert(!attempt(mask));
@@ -419,7 +426,14 @@ static void byteLimits() {
   packet.header=ROUTE_TYPE_DIRECT|(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT);
   assert(!attempt(0));
   packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_ANON_REQ<<PH_TYPE_SHIFT);
-  assert(!attempt(0));
+  assert(!attempt(0)); // truncated sender key
+  packet.payload_len=51;
+  assert(attempt(256));
+  set(mesh,".9 anon_req q=1 by=dst");
+  assert(!attempt(256));
+  ++packet.payload[1]; assert(attempt(256));
+  ++packet.payload[0]; assert(!attempt(256));
+  packet.payload_len=20;
   packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT);
   mesh.clock.now=start+60000;
   for (unsigned id=0;id<256;++id) { packet.payload[1]=id; assert(!attempt(32)); }
@@ -444,6 +458,64 @@ static void byteLimits() {
   ++packet.payload[0]; ++packet.payload[1]; assert(attempt(32));
   set(mesh,".6 req q=65534");
   assert(!attempt(32));
+
+  // An any-type channel limit covers only group packets. Text and data
+  // share the same hash counter unless separate rules are requested.
+  set(mesh,".1 any q=1 by=channel");
+  assert(!attempt(32));
+  packet.payload_len=19;
+  for (unsigned id=0;id<256;++id) {
+    packet.payload[0]=id;
+    packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_GRP_TXT<<PH_TYPE_SHIFT);
+    assert(!attempt(1));
+    packet.header=ROUTE_TYPE_TRANSPORT_FLOOD|(PAYLOAD_TYPE_GRP_DATA<<PH_TYPE_SHIFT);
+    ++packet.payload[1]; assert(attempt(1));
+  }
+  packet.payload_len=1;assert(!attempt(0));
+  packet.payload_len=19;
+  set(mesh,".1 grp_txt q=1 by=channel");
+  set(mesh,".2 grp_data q=1 by=channel");
+  assert(!attempt(2));assert(attempt(2));
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_GRP_TXT<<PH_TYPE_SHIFT);
+  assert(!attempt(1));assert(attempt(1));
+  // A named channel verifies its key even when a hash-only rule also applies.
+  set(mesh,".3 grp_txt c=#bot q=1");
+  packet.payload[0]=0x12;
+  plain("Alice: test");
+  authentic=false;assert(!attempt(1,false));
+  authentic=true;assert(!attempt(5));
+  // Ordinary direct traces bypass an optional shared flood limit.
+  set(mesh,".4 trace route=flood rate=1/min");
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_TRACE<<PH_TYPE_SHIFT);
+  assert(!attempt(8));assert(attempt(8));
+  packet.header=ROUTE_TYPE_DIRECT|(PAYLOAD_TYPE_TRACE<<PH_TYPE_SHIFT);
+  assert(!attempt(0));
+
+  set(mesh,".10 response q=1 by=pair");
+  original=mesh.rows[9];
+  packet.payload_len=20;
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_RESPONSE<<PH_TYPE_SHIFT);
+  // Rejected packets must not allocate any of the 42 ordered pair records.
+  packet.payload[0]=0xff;
+  for (unsigned id=0;id<70;++id) {packet.payload[1]=id;assert(!attempt(512,false));}
+  for (unsigned id=0;id<42;++id) {
+    packet.payload[0]=id%2;
+    packet.payload[1]=id/2;
+    assert(!attempt(512));assert(attempt(512));
+  }
+  packet.payload[0]=0xff;packet.payload[1]=0xff;
+  assert(!attempt(512)); // first pair using the shared overflow allowance
+  --packet.payload[1];assert(attempt(512));
+  packet.payload[0]=packet.payload[1]=0;assert(attempt(512));
+  assert(FloodFilterPolicy::sameRuleConfiguration(original,mesh.rows[9]));
+  assert(FloodRuleCLI::formatCompact(compact,sizeof(compact),10,mesh.rows[9]));
+  assert(!strcmp(compact,"set fr.10 1 by=pair q=1"));
+  mesh.clock.now+=60000;
+  assert(!attempt(512));
+  packet.payload[0]=0xff;packet.payload[1]=0xfe;
+  assert(!attempt(512));assert(attempt(512));
+  packet.header=ROUTE_TYPE_DIRECT|(PAYLOAD_TYPE_RESPONSE<<PH_TYPE_SHIFT);
+  assert(!attempt(0));
 }
 static void dailyRuleActivity() {
   MyMesh mesh;

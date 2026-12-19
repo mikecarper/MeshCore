@@ -255,6 +255,7 @@ static_assert(mesh::HostCliBridge::REMOTE_REPLY_MAX
 #define FLOOD_WARDRIVING_DEFAULTS_FILE  "/flood_wd2"
 #define FLOOD_UNSCOPED_DEFAULTS_FILE   "/flood_h10"
 #define FLOOD_BYTE_DEFAULTS_FILE       "/flood_by"
+#define FLOOD_ANON_DEFAULTS_FILE       "/flood_anon"
 #define FLOOD_PACKET_FILTER_BLACKLIST_FILE "/flood_filter_bl"
 #define FLOOD_CHANNEL_SCOPE_FILE      "/flood_ch_scope"
 #define FLOOD_CHANNEL_SCOPE_TEMP_FILE "/flood_ch_scope.tmp"
@@ -7196,7 +7197,8 @@ static void seedDefaultFloodLimit(Entry& entry, uint8_t slot) {
     entry.incoming_scope_kind = FloodFilterPolicy::RULE_IN_NONE;
     entry.drop_on_match = true;
   } else {
-    entry.payload_type = slot == 6 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_PATH;
+    entry.payload_type = slot == 6 ? PAYLOAD_TYPE_REQ
+        : slot == 7 ? PAYLOAD_TYPE_PATH : PAYLOAD_TYPE_ANON_REQ;
     entry.rate_limit_enabled = true;
     entry.rate_per_minute = 6;
     entry.extra.rate_key = FloodRuleExtensions::Source;
@@ -7242,7 +7244,7 @@ void MyMesh::seedDefaultFloodPacketFilters() {
       || _fs->exists(FLOOD_PACKET_FILTER_BLACKLIST_FILE)
       || _fs->exists(FLOOD_CHANNEL_SCOPE_FILE)
       || _fs->exists(FLOOD_CHANNEL_SCOPE_TEMP_FILE))) return;
-  const uint8_t last = flood_packet_filter_slots >= 7 ? 7 : 5;
+  const uint8_t last = flood_packet_filter_slots >= 8 ? 8 : flood_packet_filter_slots >= 7 ? 7 : 5;
   for (uint8_t slot = 4; slot <= last; ++slot)
     seedDefaultFloodLimit(flood_packet_filters[slot - 1], slot);
 #endif
@@ -7331,16 +7333,26 @@ bool MyMesh::migrateDefaultFloodLimits() {
     return true;
   };
 
-  // Each pair has a one-time marker, including on custom policies. A later
+  // Each upgrade has a one-time marker, including on custom policies. A later
   // deletion must survive reboot. Write the marker only after a valid save.
-  for (uint8_t count = 3; count <= 5 && count + 2 <= flood_packet_filter_slots; count += 2) {
-    const char* path = count == 3 ? FLOOD_UNSCOPED_DEFAULTS_FILE : FLOOD_BYTE_DEFAULTS_FILE;
+  static const struct {
+    uint8_t previous, total;
+    const char* marker;
+  } upgrades[] = {
+    {3, 5, FLOOD_UNSCOPED_DEFAULTS_FILE},
+    {5, 7, FLOOD_BYTE_DEFAULTS_FILE},
+    {7, 8, FLOOD_ANON_DEFAULTS_FILE},
+  };
+  for (const auto& upgrade : upgrades) {
+    if (upgrade.total > flood_packet_filter_slots) break;
+    const char* path = upgrade.marker;
     if (_fs->exists(path)) continue;
-    if (original_defaults(count)) {
-      for (uint8_t i = count; i < count + 2; ++i)
+    if (original_defaults(upgrade.previous)) {
+      for (uint8_t i = upgrade.previous; i < upgrade.total; ++i)
         seedDefaultFloodLimit(flood_packet_filters[i], i + 1);
       if (!saveFloodPacketFilters()) {
-        memset(flood_packet_filters + count, 0, 2 * sizeof(FloodPacketFilterEntry));
+        memset(flood_packet_filters + upgrade.previous, 0,
+               (upgrade.total - upgrade.previous) * sizeof(FloodPacketFilterEntry));
         return false;
       }
     }

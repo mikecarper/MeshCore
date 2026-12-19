@@ -326,6 +326,29 @@ int main() {
   assert(!blocked(packet,9));
   packet.header=(PAYLOAD_TYPE_GRP_TXT<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
   assert(!blocked(packet,10));
+  command("set fr.4 any by=channel q=1");
+  command("set fr.5 response by=pair q=1");
+  command("set fr.6 anon_req by=src q=1");
+  reboot();
+  command("get fr.4");assert(strstr(reply,"by=channel"));
+  command("get fr.5");assert(strstr(reply,"by=pair"));
+  saved=*disk.files.at("/flood_filter");
+  packet.payload[0]=240;
+  packet.payload_len=19;
+  assert(!blocked(packet,11,true));
+  packet.header=(PAYLOAD_TYPE_GRP_DATA<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
+  assert(blocked(packet,12));
+  ++packet.payload[0];assert(!blocked(packet,13,true));
+  packet.header=(PAYLOAD_TYPE_RESPONSE<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
+  packet.payload_len=20;
+  assert(!blocked(packet,14,true));assert(blocked(packet,15));
+  ++packet.payload[1];assert(!blocked(packet,16,true));
+  packet.header=(PAYLOAD_TYPE_ANON_REQ<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
+  packet.payload_len=51;
+  assert(!blocked(packet,17,true));assert(blocked(packet,18));
+  command("set fr.5 off");command("set fr.5 on");
+  assert(saved==*disk.files.at("/flood_filter"));
+  reboot();assert(!blocked(packet,19));
   puts("FULL-room filter parser, persistence, route, path, probability and rollback passed");
 }
 '''

@@ -174,7 +174,7 @@ generalized repeater table starts with `ota all suspend=tempradio` in slot 1 and
 authenticated `#wardriving hops=3+` radio drop in slot 2, and an authenticated
 `#wardriving hops=all mode=bridge,cross` drop in slot 3. Slots 4 and 5 stop
 unscoped request and group-data floods received with 10 or more hops.
-Slots 6 and 7 [limit REQ and PATH floods by sender](#per-byte-limits-for-requests-paths-and-peer-text).
+Slots 6 through 8 [limit REQ, PATH and ANON_REQ floods by sender](#rate-limits-by-address-pair-or-channel).
 ESP32 room servers seed
 only the OTA row; their generalized engine also accepts transport-mode rules. `flood.moderation` starts empty. A row can opt into
 `suspend=tempradio`;
@@ -184,7 +184,7 @@ silently enable blocking.
 
 Forward-rule capacity is build-dependent. Upcoming T096 and T1 repeater LoRa-OTA
 images increase the table from 4 to 32 slots in both Full and reduced sensor
-profiles. A fresh table has 7 factory rows and room for 25 additional rules.
+profiles. A fresh table has 8 factory rows and room for 24 additional rules.
 This capacity increase does not change the saved format, clear filters, or
 renumber existing rows; no erase or filter reset is needed. The published
 October 24, 2026 images still have 4 slots until replaced with the new build.
@@ -502,7 +502,7 @@ OTA or reboot. Existing `flood.filter` commands remain compatible. FPF6,
 FPF7, and FPF8 files are accepted; FPF1-FPF5 files are rejected and filtering
 fails open. Advert name/key, sender/text, payload-length, route, probability, enabled-state
 or extended-path fields and per-byte rate limits use FPF8. Remove rows with
-`by=src` or `by=dst` before downgrading to firmware without these options,
+an unsupported `by=` option before downgrading to firmware without that option,
 including earlier FPF8 builds. They can reject the whole table, even if the
 rows are disabled. Tables using only older fields
 retain FPF7. Firmware without FPF8 support cannot load an FPF8 table; remove
@@ -543,7 +543,7 @@ set flood.rule[.<slot>] type=<type> [mode=radio|bridge|cross|bridge,cross]
     [prefix=<ID[,ID...]>|path=[^]ID>ID...[$]] [in=<input-scope>]
     [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>]
     [sender=<pattern>] [text=<pattern>] [len=<range>] [route=flood|direct|any]
-    [prob=<1-100>] [enabled=on|off] <action> [rate=<N>/min] [by=src|dst]
+    [prob=<1-100>] [enabled=on|off] <action> [rate=<N>/min] [by=src|dst|pair|channel]
     [priority=<0-255>] [stop] [tx=fast|slow] [suspend=tempradio]
 get flood.rule
 get flood.rule.<slot>
@@ -661,10 +661,10 @@ Actions:
 - `rate=N/min` is a per-node, per-row fixed one-minute forwarding limit. It can
   stand alone or accompany a scope/region rewrite. Quota is charged only after
   every other forwarding gate, including moderation, accepts the packet.
-  Matching packets share the allowance unless the row specifies `by=src` or
-  `by=dst`. Use `flood.moderation` for group text by exact display name.
-- `by=src` or `by=dst` gives each sender or destination byte a separate
-  allowance for `req`, `path` or `txt_msg`. See [examples](#per-byte-limits-for-requests-paths-and-peer-text).
+  Matching packets share the allowance unless the row specifies `by=`.
+- Use `by=src`, `by=dst` or `by=pair` with `req`, `anon_req`, `response`,
+  `path` or `txt_msg`. For group text and data, use `by=channel`.
+  See [examples](#rate-limits-by-address-pair-or-channel).
 - `retry` allows a matching received flood to start the configured retry
   sequence. `retry=on`, `retry=allow`, and `action=retry` are aliases. If the
   table has no active `retry` rows, global retry behavior is unchanged. If it
@@ -952,7 +952,8 @@ set fr.3 any c=#wardriving m=bc d
 | `drop` | `d` | Drop matching traffic. |
 | `scope=name`, `region=name` | `s=name`, `r=name` | Rewrite to a public scope or configured region. |
 | `rate=N/min` | `q=N` | Per-row forwarding allowance. |
-| `by=src`, `by=dst` | Same | Count `req`, `path` or `txt_msg` by sender or destination byte. |
+| `by=src`, `by=dst`, `by=pair` | Same | Count addressed packets by sender, destination or ordered pair. |
+| `by=channel` | Same | Count group packets by the visible channel hash. |
 | `priority=N` | `pri=N` | Higher values run first. |
 | `stop`, `retry` | `s`, `r` | Stop later rules or allow the configured flood retry. |
 | `allow`, `forward` | `a` | Same action as `stop`; other forwarding gates still apply. |
@@ -1167,8 +1168,8 @@ get flood.filter
 | `path 9+` | 9 or more path entries |
 | `control 1+` | 1 or more path entries |
 
-On a new generalized repeater table, the seven factory rules occupy slots
-1 through 7, so these unnumbered commands normally fill slots 8 through 13.
+On a new generalized repeater table, the eight factory rules occupy slots
+1 through 8, so these unnumbered commands normally fill slots 9 through 14.
 ESP32 room servers and compact tables seed only OTA and use slots 2 through 7.
 Existing tables may choose different
 free slots. All six rules take effect at the thresholds shown; there are no
@@ -1478,15 +1479,15 @@ set flood.rule type=req hops=10+ in=none drop
 set flood.rule type=group_data hops=10+ in=none drop
 ```
 
-### Per-byte limits for requests, paths and peer text
+### Rate limits by address, pair or channel
 
-On generalized repeaters with at least seven slots, the defaults allow six
-REQ floods per sender byte in slot 6 and six PATH floods per sender byte
-in slot 7. A seventh REQ from `A7`
-cannot use any of its PATH allowance or the REQ allowance for `B2`.
-The two rules cover scoped and unscoped radio floods at all hop counts.
-They leave anonymous requests, direct routes, local delivery, bridge traffic
-and crossover traffic alone. Other rules, including the ten-hop drop, still apply.
+Generalized repeaters allow six REQ floods per sender byte in slot 6,
+six PATH floods in slot 7 and six ANON_REQ floods in slot 8. A seventh
+REQ from `A7` cannot use its PATH or ANON_REQ allowance or the REQ
+allowance for `B2`. These defaults cover scoped and unscoped radio floods
+at all hop counts. Direct routes, local delivery, bridge traffic and
+crossover traffic are unaffected. Other rules, including the ten-hop drop,
+still apply.
 
 Each rule starts a fixed 60-second window with its first accepted forward.
 All counters in that row reset together. A dropped packet consumes no quota.
@@ -1498,8 +1499,14 @@ Each node keeps its own counters in RAM. Rebooting clears them.
 | `type=req rate=10/min by=src` | Ten per sender byte across all destinations. |
 | `type=req rate=10/min by=dst` | Ten per destination byte across all senders. |
 | `type=path rate=6/min by=src` | Six PATH packets per replying node's sender byte. |
+| `type=anon_req rate=6/min by=src` | Six anonymous requests per sender key prefix, including login attempts. |
+| `type=response rate=10/min by=pair` | Ten standalone replies per tracked sender and destination pair. |
 | `type=txt_msg route=flood rate=10/min by=src` | Ten flooded peer messages per sender byte. |
 | `type=txt_msg route=flood rate=10/min by=dst` | Ten flooded peer messages per destination byte. |
+| `type=grp_txt rate=10/min by=channel` | Ten group texts per channel hash. |
+| `type=grp_data rate=5/min by=channel` | Five group data packets per channel hash. |
+| `type=any rate=10/min by=channel` | Ten group texts and data packets combined per hash. Other types bypass the rule. |
+| `type=trace route=flood rate=5/min` | Five flood traces in total. Ordinary direct traceroute is unaffected. |
 
 Peer text limits are optional. The following command adds a rule for
 one-to-one texts sent by flood, including scoped floods. It leaves direct
@@ -1510,18 +1517,25 @@ and replies carried in encrypted `txt_msg` packets.
 set flood.rule type=txt_msg route=flood rate=10/min by=src
 ```
 
-Group text (`grp_txt`) carries a channel hash in place of the two peer
-addresses. Use `flood.moderation` to limit a sender by display name on
-a channel.
+All `by=` options accept 0 through 15 per minute. Shared rules without
+`by=` accept 0 through 65534. Single-byte rules track all 256 values.
+Different nodes can share a byte. For ANON_REQ the sender byte is the first
+byte of the supplied public key. A busy node can exhaust its PATH allowance
+answering several users, including logins. A response embedded in a PATH
+packet counts only as PATH.
 
-Per-byte rules for `req`, `path` and `txt_msg` support 0 through 15 per
-minute for all 256 byte values. The shared rate range stays 0 through
-65534. Source and destination come from the packet's two address bytes, so
-the path length and hop hash width do not affect the key. Different nodes
-can share a byte. A PATH reply uses the replying node as its source, so a
-busy node can exhaust its allowance answering several users, including logins.
+`by=pair` distinguishes `A7` sending to `B2` from `B2` sending to `A7`.
+Each rule tracks the first 42 distinct pairs forwarded in the window. All
+additional pairs share one extra allowance at the same rate. A rejected
+packet never reserves a slot. The next window starts with an empty table.
 
-Run `get fr.6` and `get fr.7` to inspect the slots. For example, if slot 6
+`by=channel` uses the visible one-byte hash, so colliding channels share
+an allowance. A named rule such as `set fr grp_txt c=#bot q=10` still
+checks the channel key. Use `flood.moderation` for a sender's display name
+on a specific channel. The `by=` options cannot be combined with sender
+or message text patterns.
+
+Run `get fr.6`, `get fr.7` and `get fr.8` to inspect the slots. If slot 6
 is still the factory REQ limit, replace it to allow ten per destination.
 Adding a second rule with an unnumbered command would leave both limits active.
 
@@ -1530,14 +1544,16 @@ set fr.6 req q=10 by=dst
 get fr.stats.6
 ```
 
-Upgrades add the two rows only to an unchanged factory table with at least
-seven slots. Edited, deleted, or disabled rules are preserved. To add the
+Upgrades add slots 6 and 7 to an unchanged factory table with at least
+seven slots, then slot 8 where available. Edited, deleted or disabled
+rules are preserved. To add the
 defaults manually to a custom table without replacing occupied slots, use
-`set fr req q=6 by=src` and `set fr path q=6 by=src`. ESP32 room servers
+`set fr req q=6 by=src`, `set fr path q=6 by=src` and
+`set fr anon_req q=6 by=src`. ESP32 room servers
 with the generalized engine support the same syntax and keep their OTA-only
 factory table.
 
-### Restore all seven repeater rules
+### Restore all eight repeater rules
 
 The repeater's factory-seeded forwarding rows can be restored through the CLI:
 
@@ -1549,6 +1565,7 @@ set flood.rule.4 type=req hops=10+ in=none drop
 set flood.rule.5 type=group_data hops=10+ in=none drop
 set flood.rule.6 type=req rate=6/min by=src
 set flood.rule.7 type=path rate=6/min by=src
+set flood.rule.8 type=anon_req rate=6/min by=src
 ```
 
 Or use the equivalent short forms:
@@ -1561,9 +1578,10 @@ set fr.4 req 10+ i=n d
 set fr.5 grp_data 10+ i=n d
 set fr.6 req q=6 by=src
 set fr.7 path q=6 by=src
+set fr.8 anon_req q=6 by=src
 ```
 
-These commands explicitly replace the seven seeded generalized-repeater slots.
+These commands explicitly replace the eight seeded generalized-repeater slots.
 Inspect them first if they may now contain other rules. Compact FPF6 builds use
 only the first command's `flood.filter.1 0x0C all suspend=tempradio` form.
 
