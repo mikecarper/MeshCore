@@ -102,6 +102,16 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
 
+    def test_only_unified_rak_full_uses_shared_assertion_handler(self):
+        for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_unified_lora_ota",
+                       "RAK_4631_repeater_lora_ota_no_external_sensors"):
+            for profile in ("full", "reduced"):
+                for embedded in ("", "2.4.19"):
+                    with self.subTest(target=target, profile=profile, embedded=embedded):
+                        flags = recipe(target, embedded=embedded, sensor_profile=profile)["flags"]
+                        self.assertEqual("-DMESH_NRF52_COMPACT_ASSERT=1" in flags,
+                                         profile == "full" and "_unified_" in target)
+
     def test_rak_full_images_share_size_flags_and_sensor_selection(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power",
                        "RAK_4631_repeater_ethernet",
@@ -115,7 +125,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                     previous = recipe(target, embedded=version, sensor_profile="full")
                     added = {"-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1"}
                     if raw:
-                        added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1"))
+                        added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1",
+                                      "-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
                     self.assertEqual(set(shlex.split(embedded["flags"])),
                                      set(shlex.split(previous["flags"])) | added)
                 flags = set(shlex.split(embedded["flags"]))
@@ -346,6 +357,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                                       "-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", "-DED25519_COMPACT_FIELD=1",
                                       "-DMESH_CLI_SHARE_ERROR_PREFIXES=1", "-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1",
                                       "-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1",
+                                      "-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort",
                                       "-fno-caller-saves", "-fno-tree-dominator-opts",
                                       "-fno-reorder-blocks", "-fno-tree-loop-im", "-fno-tree-pre",
                                       "-fno-tree-slsr", "-fno-code-hoisting"))

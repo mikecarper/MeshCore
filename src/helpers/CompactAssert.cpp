@@ -1,7 +1,8 @@
 // newlib-nano's default assertion handler pulls in a second printf engine for
-// FILE streams. These small STM32 builds use a fixed stderr descriptor, including
-// on allocation failure. Keep its full diagnostic without allocating memory.
-#if defined(STM32_PLATFORM) && defined(MESH_STM32_COMPACT_ASSERT) && MESH_STM32_COMPACT_ASSERT
+// FILE streams. Write directly to stderr, preserving the complete diagnostic
+// and abort behavior even when an allocation has failed.
+#if (defined(STM32_PLATFORM) && defined(MESH_STM32_COMPACT_ASSERT) && MESH_STM32_COMPACT_ASSERT) || \
+    (defined(NRF52_PLATFORM) && defined(MESH_NRF52_COMPACT_ASSERT) && MESH_NRF52_COMPACT_ASSERT)
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>

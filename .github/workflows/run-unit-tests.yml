@@ -246,6 +246,13 @@ jobs:
           bash build.sh build-firmware RAK_4631_repeater
           --build-profile auto --firmware-version v1.18.0.1-halo-keymind-cascade-dev
           --radio-preset usa-cascade-fixed --profile cascade --require-ota
+      - name: Check both sensor profiles in the Unified RAK repeater release slots
+        run: |
+          for board in RAK_3401 RAK_4631; do
+            bash build.sh build-firmware "${board}_repeater_unified_lora_ota" \
+              --build-profile auto --firmware-version v1.19.0.2-halo-keymind-cascade-dev \
+              --radio-preset usa-cascade-fixed --profile cascade --require-ota
+          done
       - name: Qualify both RAK3401 Room Server sensor and LoRa OTA profiles
         run: >-
           bash build.sh build-firmware RAK_3401_room_server

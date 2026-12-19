@@ -4496,6 +4496,16 @@ apply_rak_full_size_profile() {
     return 0
   fi
   [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ] || return 0
+  # Unified Full must fit the protected OTA slot with both storage paths.
+  # Keep the complete newlib diagnostic without its second printf engine.
+  case "${1,,}" in
+    rak_3401_repeater_unified_lora_ota|rak_4631_repeater_unified_lora_ota)
+      if uses_nrf52_installer_format; then
+        # Pull abort in before LTO can discard the weak signal stubs.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_NRF52_COMPACT_ASSERT=1 -Wl,--undefined=abort"
+      fi
+      ;;
+  esac
   case "${1,,}" in
     rak_3401_repeater_rak13302_w25q16_lora_ota|rak_4631_repeater_w25q16_lora_ota|\
     rak_4631_repeater_rak15001_slot_c_lora_ota)

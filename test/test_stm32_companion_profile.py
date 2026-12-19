@@ -37,16 +37,18 @@ int main(int argc, char** argv) {
 """
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "assertion"
-            subprocess.run(["c++", "-std=c++11", "-DSTM32_PLATFORM=1", "-DMESH_STM32_COMPACT_ASSERT=1",
-                            str(ROOT / "src/helpers/stm32/CompanionAssert.cpp"), "-x", "c++",
-                            "-", "-o", str(binary)], input=fixture, text=True, check=True)
-            filename = "device/" + "long-path/" * 100 + "source.c"
-            for args in ([], ["allocate"]):
-                with self.subTest(function=args):
-                    run = subprocess.run([str(binary), filename, *args], capture_output=True, text=True)
-                    suffix = ", function: allocate" if args else ""
-                    self.assertEqual(run.stderr, f'assertion "ptr != 0" failed: file "{filename}", line 12345{suffix}\n')
-                    self.assertEqual(run.returncode, -signal.SIGABRT)
+            for platform in ("STM32", "NRF52"):
+                subprocess.run(["c++", "-std=c++11", f"-D{platform}_PLATFORM=1",
+                                f"-DMESH_{platform}_COMPACT_ASSERT=1",
+                                str(ROOT / "src/helpers/CompactAssert.cpp"), "-x", "c++",
+                                "-", "-o", str(binary)], input=fixture, text=True, check=True)
+                filename = "device/" + "long-path/" * 100 + "source.c"
+                for args in ([], ["allocate"]):
+                    with self.subTest(platform=platform, function=args):
+                        run = subprocess.run([str(binary), filename, *args], capture_output=True, text=True)
+                        suffix = ", function: allocate" if args else ""
+                        self.assertEqual(run.stderr, f'assertion "ptr != 0" failed: file "{filename}", line 12345{suffix}\n')
+                        self.assertEqual(run.returncode, -signal.SIGABRT)
 
 
 class CompactRxDelayTest(unittest.TestCase):
