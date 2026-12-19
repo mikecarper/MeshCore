@@ -74,14 +74,16 @@ mesh::FloodAdvertLimiter::Entry* repeaterRtcAdvertSlowBank() {
 #if MESH_ENABLE_FLEET_CONTROL
 #include <helpers/FleetLocation.h>
 #endif
-#if MESH_ENABLE_TELEMETRY_HISTORY
+#if MESH_ENABLE_TELEMETRY_HISTORY || defined(ESP32_PLATFORM)
 #include <helpers/FilePresence.h>
-#include <helpers/TelemetryDailyExtremaCLI.h>
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
 #include <helpers/AtomicFileWriter.h>
 #else
 #include <helpers/ContactFileTransaction.h>
 #endif
+#endif
+#if MESH_ENABLE_TELEMETRY_HISTORY
+#include <helpers/TelemetryDailyExtremaCLI.h>
 #endif
 #include <helpers/radiolib/RadioPowerLimits.h>
 #include <helpers/radiolib/RxBoostedGainDefaults.h>
@@ -7209,6 +7211,7 @@ static void seedDefaultFloodLimit(Entry& entry, uint8_t slot) {
 bool MyMesh::hasSeparateFloodFilters() const {
   return _fs && (_fs->exists(FLOOD_CHANNEL_SCOPE_REQUIRE_FILE)
       || _fs->exists(FLOOD_CHANNEL_SCOPE_REQUIRE_TEMP_FILE)
+      || _fs->exists(FLOOD_CHANNEL_SCOPE_REQUIRE_FILE ".bak")
       || _fs->exists(FLOOD_GROUP_MODERATION_FILE)
       || _fs->exists(FLOOD_GROUP_MODERATION_TEMP_FILE)
       || _fs->exists(FLOOD_GROUP_MODERATION_BACKUP_FILE));
@@ -10175,10 +10178,19 @@ bool MyMesh::saveFloodChannelScopes(bool empty_table) {
 void MyMesh::loadFloodChannelScopeRequirements() {
   memset(floodChannelScopeRequirements(), 0,
          sizeof(floodChannelScopeRequirements()));
-  if (_fs == NULL || !_fs->exists(FLOOD_CHANNEL_SCOPE_REQUIRE_FILE)) return;
+  if (_fs == NULL) return;
+  const char* path = FLOOD_CHANNEL_SCOPE_REQUIRE_FILE;
+#if defined(ESP32_PLATFORM)
+  // A reset between SPIFFS renames leaves the last committed list in .bak.
+  // Use it in place if the filesystem cannot restore its name yet.
+  if (!mesh::ContactFileTransaction::recover(_fs, path, mesh::filePresence<FILESYSTEM>)
+      && !_fs->exists(path)) {
+    path = FLOOD_CHANNEL_SCOPE_REQUIRE_FILE ".bak";
+  }
+#endif
+  if (!_fs->exists(path)) return;
 
-  File file =
-      openFloodSettingsRead(_fs, FLOOD_CHANNEL_SCOPE_REQUIRE_FILE);
+  File file = openFloodSettingsRead(_fs, path);
   if (!file) return;
 
   uint8_t magic[4];
@@ -10190,9 +10202,10 @@ void MyMesh::loadFloodChannelScopeRequirements() {
       ? count : FLOOD_CHANNEL_SCOPE_REQUIRE_SLOTS;
   size_t retained_bytes =
       (size_t)retained * sizeof(FloodChannelScopeRequireEntry);
-  success = success
-      && file.read((uint8_t*)floodChannelScopeRequirements(), retained_bytes)
-          == retained_bytes;
+  if (success && retained_bytes) {
+    success = file.read((uint8_t*)floodChannelScopeRequirements(), retained_bytes)
+        == retained_bytes;
+  }
   FloodChannelScopeRequireEntry discarded;
   for (int i = retained; success && i < count; i++) {
     success = file.read((uint8_t*)&discarded, sizeof(discarded))
@@ -10224,27 +10237,30 @@ void MyMesh::loadFloodChannelScopeRequirements() {
 
 bool MyMesh::saveFloodChannelScopeRequirements(bool empty_table) {
   if (_fs == NULL) return false;
+#if defined(ESP32_PLATFORM)
+  // SPIFFS cannot rename over a live file. Verify the staged list and keep
+  // the previous one recoverable until the new file has its final name.
+  mesh::ContactFileTransaction file(
+      _fs, FLOOD_CHANNEL_SCOPE_REQUIRE_FILE, mesh::filePresence<FILESYSTEM>);
+#else
   File file = openFloodSettingsWrite(
       _fs, FLOOD_CHANNEL_SCOPE_REQUIRE_TEMP_FILE);
+#endif
   if (!file) return false;
 
-  const uint8_t magic[4] = {'F', 'C', 'R', '1'};
-  uint8_t count = FLOOD_CHANNEL_SCOPE_REQUIRE_SLOTS;
-  bool success = file.write(magic, sizeof(magic)) == sizeof(magic)
-      && file.write(&count, sizeof(count)) == sizeof(count);
-  if (success && empty_table) {
-    FloodChannelScopeRequireEntry empty;
-    memset(&empty, 0, sizeof(empty));
-    for (int i = 0; success && i < FLOOD_CHANNEL_SCOPE_REQUIRE_SLOTS; i++) {
-      success = file.write((const uint8_t*)&empty, sizeof(empty))
-          == sizeof(empty);
-    }
-  } else if (success) {
-    success = file.write(
-        (const uint8_t*)floodChannelScopeRequirements(),
-        sizeof(floodChannelScopeRequirements()))
-        == sizeof(floodChannelScopeRequirements());
+  // Keep FCR1 slot numbers, including holes, but omit unused trailing slots.
+  const auto& rows = floodChannelScopeRequirements();
+  uint8_t count = empty_table ? 0 : FLOOD_CHANNEL_SCOPE_REQUIRE_SLOTS;
+  while (count && rows[count - 1].key_len == 0) --count;
+  const uint8_t header[] = {'F', 'C', 'R', '1', count};
+  const size_t bytes = count * sizeof(rows[0]);
+  bool success = file.write(header, sizeof(header)) == sizeof(header);
+  if (success && bytes) {
+    success = file.write((const uint8_t*)rows, bytes) == bytes;
   }
+#if defined(ESP32_PLATFORM)
+  return file.commit(success);
+#else
   file.close();
   if (!success || !_fs->rename(FLOOD_CHANNEL_SCOPE_REQUIRE_TEMP_FILE,
                                FLOOD_CHANNEL_SCOPE_REQUIRE_FILE)) {
@@ -10252,6 +10268,7 @@ bool MyMesh::saveFloodChannelScopeRequirements(bool empty_table) {
     return false;
   }
   return true;
+#endif
 }
 
 bool MyMesh::findFloodChannelScopeRequirementMatch(

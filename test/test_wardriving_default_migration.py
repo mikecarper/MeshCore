@@ -426,7 +426,7 @@ void unscopedDefaults() {
     assert(cleared.migrateDefaultFloodLimits() && writes == fs.write_opens);
     assert(!cleared.storage[3].active && !cleared.storage[4].active);
   }
-  for (unsigned mode = 0; mode < 10; ++mode) {
+  for (unsigned mode = 0; mode < 11; ++mode) {
     MemoryFS fs; MyMesh writer(fs, 12); originalTable(writer);
     switch (mode) {
       case 0: writer.storage[0].priority = 7; break;
@@ -443,6 +443,7 @@ void unscopedDefaults() {
               writer.flood_channel_scopes[0].selector =
                   FloodFilterPolicy::encodeChannelScopeTargetSelector(0, true);
               std::strcpy(writer.flood_channel_direct_scopes[0], "#Local"); break;
+      case 10: fs.put(FLOOD_CHANNEL_SCOPE_REQUIRE_FILE ".bak", {42}); break;
     }
     assert(writer.saveFloodPacketFilters());
     auto before = fs.get(FLOOD_PACKET_FILTER_FILE);

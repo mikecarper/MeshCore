@@ -2,6 +2,7 @@
 from pathlib import Path
 import os
 import resource
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -25,10 +26,15 @@ PRELUDE = r'''
 #include <map>
 #include <string>
 #include <vector>
+#include <SHA256.h>
+#include <helpers/TxtDataHelpers.h>
 #include <esp_heap_caps.h>
 #include <helpers/RepeaterPsramStorage.h>
 #include <helpers/FloodFilterPolicy.h>
-#define CHECK(value) do { if (!(value)) std::abort(); } while (0)
+#define CHECK(value) do { if (!(value)) { std::fprintf(stderr, "%s failed\n", #value); std::abort(); } } while (0)
+#define FLOOD_CHANNEL_KEY_PREFIX_LEN 4
+#define FLOOD_GROUP_MODERATION_NAME_LEN 32
+static const uint8_t FLOOD_PUBLIC_CHANNEL_SECRET[PUB_KEY_SIZE] = {};
 #define FLOOD_CHANNEL_SCOPE_SLOTS 255
 #define FLOOD_CHANNEL_DIRECT_SCOPE_SLOTS 32
 #define FLOOD_CHANNEL_SCOPE_REQUIRE_SLOTS 255
@@ -43,10 +49,19 @@ PRELUDE = r'''
 struct RegionMap {
   static bool is_name_char(uint8_t c) { return std::isalnum(c) || c == '_' || c == '-'; }
 };
+void StrHelper::strncpy(char* dest, const char* src, size_t size) {
+  std::snprintf(dest, size, "%s", src);
+}
 namespace mesh { struct Utils {
-  static void sha256(void* out, size_t size, const uint8_t*, size_t length) {
-    CHECK(size == 1 && (length == 16 || length == 32));
-    std::memset(out, 0, size);
+  static void sha256(uint8_t* out, size_t size, const uint8_t* data, size_t length) {
+    SHA256 sha;
+    sha.update(data, length);
+    sha.finalize(out, size);
+  }
+  static bool isHexChar(char ch) { return std::isxdigit(ch); }
+  static bool fromHex(uint8_t*, size_t, const char*) { std::abort(); }
+  static void toHex(char* out, const uint8_t* data, size_t size) {
+    for (size_t i = 0; i < size; ++i) std::snprintf(out + 2*i, 3, "%02X", data[i]);
   }
 }; }
 static unsigned external_io = 0;
@@ -69,18 +84,36 @@ struct File {
   explicit operator bool() const { return valid; }
   size_t read(uint8_t*, size_t);
   size_t write(const uint8_t*, size_t);
+  size_t size() const;
+  bool setBufferSize(size_t bytes) { return valid && bytes; }
+  void flush() {}
   void close() { valid = false; }
 };
 struct MemoryFS {
   std::map<std::string, std::vector<uint8_t>> files;
   bool fail_rename = false, short_write = false;
+  bool replace_existing = true, fail_publish = false;
   bool exists(const char* path) { return files.count(path); }
   bool remove(const char* path) { return files.erase(path); }
   bool rename(const char* from, const char* to) {
-    if (fail_rename || !files.count(from)) return false;
+    if (fail_rename || !files.count(from) || (!replace_existing && exists(to))
+        || (fail_publish && !std::strcmp(from, "/require.tmp"))) return false;
     files[to] = files[from]; files.erase(from); return true;
   }
+  File open(const char* path, const char* mode, bool = false) {
+    if (*mode == 'w') files[path].clear();
+    return File{this, path, 0, exists(path)};
+  }
 };
+size_t File::size() const { return fs->files.at(path).size(); }
+#define FILESYSTEM MemoryFS
+namespace mesh {
+template <typename FS> bool filePresence(FS* fs, const char* path, bool& present) {
+  present = fs->exists(path);
+  return true;
+}
+}
+#include "ContactFileTransaction.h"
 size_t File::read(uint8_t* out, size_t size) {
   if (!valid) return 0;
   const auto& bytes = fs->files[path];
@@ -126,7 +159,65 @@ static void populate(MyMesh& mesh) {
     auto& requirement = mesh.floodChannelScopeRequirements()[i];
     requirement.key_len = 32;
     std::memset(requirement.secret, uint8_t(i + 1), sizeof(requirement.secret));
+    mesh::Utils::sha256(&requirement.channel_hash, 1, requirement.secret, requirement.key_len);
   }
+}
+static void checkScopeCommands(MyMesh& node, MemoryFS& disk) {
+#if defined(ESP32_PLATFORM)
+  // SPIFFS refuses a rename over an existing file.
+  disk.replace_existing = false;
+#endif
+  char reply[160];
+  node.setFloodChannelScopeRequirement("#bot", reply);
+  CHECK(!std::strcmp(reply, "> 1 match=CA589AAD key=128 require=scope"));
+  CHECK(disk.files.at("/require").size() == 5 + 34);
+  // Earlier firmware stored all 255 rows even when only one was active.
+  auto& legacy = disk.files.at("/require");
+  legacy[4] = 255;
+  legacy.resize(5 + 255*34, 0);
+  node.loadFloodChannelScopeRequirements();
+  node.setFloodChannelScopeRequirement("#wardriving", reply);
+  CHECK(std::string(reply).find("> 2 match=") == 0);
+  CHECK(disk.files.at("/require").size() == 5 + 2*34);
+  node.setFloodChannelScopeRequirement("#war", reply);
+  CHECK(std::string(reply).find("> 3 match=") == 0);
+  node.setFloodChannelScopeRequirement("#bot", reply);
+  CHECK(std::string(reply).find("> 1 match=") == 0);
+  node.loadFloodChannelScopeRequirements();
+  node.formatFloodChannelScopeRequirements("", reply);
+  CHECK(std::string(reply).find("> 3/255 active") == 0);
+  const auto before = snapshot(node);
+  const auto saved = disk.files;
+  disk.fail_publish = true;
+  node.setFloodChannelScopeRequirement("#weather", reply);
+  CHECK(!std::strcmp(reply, "Err - save failed"));
+  CHECK(snapshot(node) == before && disk.files == saved);
+  disk.fail_publish = false;
+#if defined(ESP32_PLATFORM)
+  // Reset between moving the previous file aside and publishing the next one.
+  CHECK(disk.rename("/require", "/require.bak"));
+  disk.files["/require.tmp"] = {0};
+  disk.fail_rename = true;
+  node.loadFloodChannelScopeRequirements();
+  CHECK(snapshot(node) == before && disk.exists("/require.bak"));
+  disk.fail_rename = false;
+  node.loadFloodChannelScopeRequirements();
+  CHECK(snapshot(node) == before && disk.exists("/require"));
+#endif
+  node.deleteFloodChannelScopeRequirement(".2", reply);
+  CHECK(!std::strcmp(reply, "OK"));
+  node.setFloodChannelScopeRequirement(".255 #wx", reply);
+  CHECK(std::string(reply).find("> 255 match=") == 0);
+  const auto sparse = snapshot(node);
+  node.loadFloodChannelScopeRequirements();
+  CHECK(snapshot(node) == sparse);
+  node.setFloodChannelScopeRequirement("#weather", reply);
+  CHECK(std::string(reply).find("> 2 match=") == 0);
+  node.deleteFloodChannelScopeRequirement("all", reply);
+  CHECK(!std::strcmp(reply, "OK") && disk.files.at("/require").size() == 5);
+  node.loadFloodChannelScopeRequirements();
+  CHECK(snapshot(node) == std::vector<uint8_t>(18874, 0));
+  disk.replace_existing = true;
 }
 static void exercise(const char* mode) {
   MemoryFS disk;
@@ -155,6 +246,7 @@ static void exercise(const char* mode) {
     (void)mode;
 #endif
     CHECK(snapshot(writer) == std::vector<uint8_t>(18874, 0));
+    checkScopeCommands(writer, disk);
     const void* scopes = writer.floodChannelScopes();
     const void* direct = writer.floodChannelDirectScopes();
     const void* require = writer.floodChannelScopeRequirements();
@@ -276,6 +368,9 @@ def production_program():
         "bool MyMesh::loadFloodChannelScopes(", "bool MyMesh::saveFloodChannelScopes(",
         "void MyMesh::loadFloodChannelScopeRequirements(",
         "bool MyMesh::saveFloodChannelScopeRequirements(",
+        "void MyMesh::formatFloodChannelScopeRequirementDetail(",
+        "void MyMesh::formatFloodChannelScopeRequirements(",
+        "void MyMesh::setFloodChannelScopeRequirement(",
         "void MyMesh::deleteFloodChannelScope(",
         "void MyMesh::deleteFloodChannelScopeRequirement(",
     ]
@@ -284,6 +379,8 @@ def production_program():
         "static bool parseFloodFilterUnsigned(", "static bool parseFloodChannelScopeIndex(",
         "static bool isValidStoredFloodFilterScopeName(",
         "static bool isExactFloodChannelScopeSelector(",
+        "static int takeFloodModerationToken(",
+        "static bool parseFloodModerationChannel(const char* text,",
     ]
     owner = ("class MyMesh {\npublic:\nMemoryFS* _fs;\n"
              "struct Limiter { bool begin() { return true; } } flood_advert_limiter;\n")
@@ -297,6 +394,9 @@ def production_program():
               "bool saveFloodChannelScopes(bool empty_table=false);\n"
               "void loadFloodChannelScopeRequirements();\n"
               "bool saveFloodChannelScopeRequirements(bool empty_table=false);\n"
+              "void formatFloodChannelScopeRequirementDetail(int, char*, size_t) const;\n"
+              "void formatFloodChannelScopeRequirements(const char*, char*);\n"
+              "void setFloodChannelScopeRequirement(const char*, char*);\n"
               "void deleteFloodChannelScope(const char*, char*);\n"
               "void deleteFloodChannelScopeRequirement(const char*, char*);\n};\n")
     return "\n".join([PRELUDE, owner] + [body(source, item) for item in helpers + methods] + [SCENARIOS])
@@ -309,6 +409,10 @@ class RepeaterScopePsramTests(unittest.TestCase):
         cls.work = Path(cls.temporary.name)
         (cls.work / "esp_heap_caps.h").write_text(HEAP, encoding="ascii")
         (cls.work / "sdkconfig.h").write_text(SDK, encoding="ascii")
+        # Use the production transaction with the in-memory filesystem above.
+        for name in ("ContactFileTransaction.h", "PersistentStoreFormat.h"):
+            shutil.copyfile(ROOT / "src/helpers" / name, cls.work / name)
+        (cls.work / "IdentityStore.h").touch()
         (cls.work / "scope.cpp").write_text(production_program(), encoding="ascii")
         cls.compiler = [os.environ.get("CXX", "g++")]
         cls.binaries = {}
@@ -317,21 +421,30 @@ class RepeaterScopePsramTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
-    def build(self, enabled):
-        if enabled not in self.binaries:
-            binary = self.work / ("scope-%d" % enabled)
+    def build(self, enabled, esp32=True):
+        key = (enabled, esp32)
+        if key not in self.binaries:
+            binary = self.work / ("scope-%d-%d" % key)
             command = self.compiler + ["-std=c++17", "-O1", "-g", "-DNDEBUG",
                 "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-fno-pie", "-no-pie", "-I", str(self.work),
                 "-isystem", str(ROOT / "src"), "-isystem", str(ROOT / "test/mocks")]
-            command += ["-D" + define for define in DEFINES]
+            if esp32:
+                command += ["-D" + define for define in DEFINES]
             command += ["-DMESH_REPEATER_PSRAM_TABLES=%d" % enabled,
                         str(self.work / "scope.cpp"), "-o", str(binary)]
             result = subprocess.run(command, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.binaries[enabled] = binary
-        return self.binaries[enabled]
+            self.binaries[key] = binary
+        return self.binaries[key]
+
+    def test_scope_commands_match_on_replacing_and_nonreplacing_filesystems(self):
+        spiffs = subprocess.run([self.build(0)], capture_output=True, timeout=20)
+        littlefs = subprocess.run([self.build(0, esp32=False)], capture_output=True, timeout=20)
+        for result in (spiffs, littlefs):
+            self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(spiffs.stdout, littlefs.stdout)
 
     def test_full_table_file_bytes_loads_resets_lifetime_and_rollback_match(self):
         baseline = subprocess.run([str(self.build(0))], capture_output=True, timeout=20)

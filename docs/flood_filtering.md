@@ -449,16 +449,19 @@ the packet must also pass MAC validation/decryption with the configured key.
 Without `.slot`, setting an existing key updates its row and a new key uses the
 first empty row. Numbered `set` replaces that slot. Detail output displays only
 the first four derived hash bytes and key size, never the secret. The table has
-the same build-dependent slot count as `flood.channel.scope`; each row consumes
-34 bytes of RAM and storage, plus a five-byte file header. ACL permission `4`
-can manage it.
+the same build-dependent slot count as `flood.channel.scope`. Each slot uses
+34 bytes of RAM. The saved file has a five-byte header and 34 bytes per slot
+through the highest occupied slot, so deleting a row keeps later slot numbers
+intact. ACL permission `4` can manage it.
 
-For example, this requires an allowed incoming scope on `#bot`, while every
-other group channel bypasses region enforcement:
+On an empty list, these commands require an allowed incoming scope on both
+`#bot` and `#wardriving`. Other group channels bypass region enforcement.
 
 ```text
 set flood.channel.scope.require #bot
+set flood.channel.scope.require #wardriving
 get flood.channel.scope.require
+get flood.channel.scope.require.2
 ```
 
 ### Interaction with duplicate detection
