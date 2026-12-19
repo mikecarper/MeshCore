@@ -30,7 +30,7 @@ inline int value(const uint8_t *data, unsigned offset) {
   return int16_t(word(data + offset));
 }
 
-inline const char *tempText(char (&out)[10], int tenths) {
+inline const char *tempText(char (&out)[10], int16_t tenths) {
   const int mag = tenths < 0 ? -tenths : tenths;
   snprintf(out, sizeof(out), "%s%d.%d", tenths < 0 ? "-" : "", mag / 10, mag % 10);
   return out;

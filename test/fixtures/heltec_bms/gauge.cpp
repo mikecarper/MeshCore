@@ -5,6 +5,11 @@ SoftwareWire SoftWire;
 
 int main() {
   using namespace mesh::power;
+  char temperature[10];
+  assert(std::string(solar::tempText(temperature, INT16_MIN)) == "-3276.8");
+  assert(std::string(solar::tempText(temperature, -1)) == "-0.1");
+  assert(std::string(solar::tempText(temperature, 0)) == "0.0");
+  assert(std::string(solar::tempText(temperature, INT16_MAX)) == "3276.7");
   auto &g = SoftWire;
   assert(cmd("get bms").find("ERR") == 0);
   beginSolarBms();

@@ -35,6 +35,7 @@ SENSOR_BOUNDARY = r'''
 #include <vector>
 #include <cassert>
 #include <cmath>
+#include <helpers/BatteryCutoff.h>
 #include <helpers/sensors/LPPDataHelpers.h>
 struct CayenneLPP {
   std::vector<uint8_t> data;size_t capacity;

@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "b8d35a81a12b5bf93b4c8c2e337c853b54565b1edfcff5df652c0bf93cec3e04",
-      "output_sha": "78f5228f4f69ce252947849e1bc14ecc982f01966514287213b2ed9f45c432c4",
+      "input_sha": "80995e34a2a308fa88092354805c69a66a4a7e4ef0d0e2e13f2307ba1a045b3d",
+      "output_sha": "fd3e921fdad35ed54f32be11119dfb1768b87d8d197115a4a28a5032ac4d86b6",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -819,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "2293b7693ec80b6ec3ada20b22c14cdbe453685e6b119396b13a4531b75f1cbe",
+        "output_sha": "a50058780a80d47938b704a0b3327fcd65287d821e2a29ab1d383432d06d7c6c",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -1646,8 +1646,8 @@
     "array_count": 596,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "d48838799792b257480ea144a7b6ce94ca7bf9268bb5200e30c275d5060c0f10",
-        "output_sha": "c17eb63fcdc9ec11ae5f4949a8a0211fb478d40a8f7b6b16d378ab63ac781155",
+        "input_sha": "0ecc2e2a6d68497ff82193626c1d08a3afd2d7ff210e35a5bfbbae640a2f0591",
+        "output_sha": "13918a85405f4c2dcad9b3b9008985f8ae7c536540b091296175284a95c5fc5d",
         "call_count": 306,
         "function_counts": {
           "strcpy": 197,
@@ -1658,8 +1658,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "af90a34bd477e298e53ad681080a79babd7cb81d49c02c5d469ff61bb37e8f7d",
-        "output_sha": "657475680ffd874da3d00676d0e53f0a55410936e816073f55be2d558f23abb7",
+        "input_sha": "6fb54e4997077b9e4c193b0e073b1d0735313bac8220bb26ec5a93f088a82219",
+        "output_sha": "54c6107a39e6ce0bc872565c6e21b67521214c08258952a70dd949ea0ea7690e",
         "call_count": 307,
         "function_counts": {
           "strcpy": 126,
