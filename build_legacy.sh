@@ -4007,7 +4007,8 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
       if [[ "${env_name,,}" == *observer_mqtt ]]; then
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
+        # Leave space for the aligned full LoRa manifest in both OTA slots.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1 -DOTA_TARGET_NAME_FINGERPRINTS=1"
       fi
       ;;
     lilygo_tlora_c6_repeater_|lilygo_tlora_c6_room_server_|xiao_c6_repeater_|meshimi_repeater_|m5stack_unit_c6l_repeater)

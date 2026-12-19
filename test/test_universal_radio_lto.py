@@ -179,6 +179,7 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 self.assertEqual("-DMESH_UNIVERSAL_LTO=1" in result.stdout, expected)
                 self.assertEqual("post:scripts/esp32_universal_radio_lto.py" in result.stdout, expected)
                 indexed = full == "1" and target in (
+                    "LilyGo_T3S3_repeater_observer_mqtt", "LilyGo_T3S3_room_server_observer_mqtt",
                     "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
                 self.assertEqual("-DOTA_TARGET_NAME_FINGERPRINTS=1" in result.stdout, indexed)
                 compact_ota = full == "1" and target in (
