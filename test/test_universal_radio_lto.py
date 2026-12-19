@@ -70,8 +70,8 @@ class UniversalRadioLtoTests(unittest.TestCase):
                 self.assertFalse(POLICY.install(Environment(mcu="esp32", board="esp32doit-devkit-v1",
                                                             target=target.replace("_ble", "_usb"))))
 
-    def test_c6_full_repeaters_use_riscv_lto_link_flags(self):
-        for target in ("LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_", "Meshimi_repeater_", "M5Stack_Unit_C6L_repeater"):
+    def test_c6_full_infrastructure_use_riscv_lto_link_flags(self):
+        for target in ("LilyGo_Tlora_C6_repeater_", "LilyGo_Tlora_C6_room_server_", "Xiao_C6_repeater_", "Meshimi_repeater_", "M5Stack_Unit_C6L_repeater"):
             with self.subTest(target=target):
                 options = dict(mcu="esp32c6", board="esp32-c6-devkitm-1", target=target)
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "1"}):
@@ -139,6 +139,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                                        ("1", "LilyGo_T3S3_room_server", False),
                                        ("0", "LilyGo_T3S3_room_server", False),
                                        ("1", "Meshimi_repeater_", True),
+                                       ("1", "LilyGo_Tlora_C6_room_server_", True),
+                                       ("0", "LilyGo_Tlora_C6_room_server_", False),
                                        ("0", "Meshimi_repeater_", False),
                                        ("1", "M5Stack_Unit_C6L_repeater", True),
                                        ("0", "M5Stack_Unit_C6L_repeater", False),
@@ -239,13 +241,15 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
             scripts = recipes.option(target, "extra_scripts").split()
             flags = recipes.option(target, "build_flags")
             with self.subTest(target=target):
-                pack = target == "env:Tbeam_repeater_observer_mqtt"
+                pack = target in selected
                 self.assertEqual(scripts.count(cli_hook), int(pack))
+                for prefix in ("$PROJECT_PACKAGES_DIR/framework-arduinoespressif32", "$BUILD_DIR"):
+                    self.assertEqual(f"-fmacro-prefix-map={prefix}/=" in flags, target in selected)
                 self.assertEqual("-D MESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, pack)
                 if target in selected:
                     legacy = target.replace("env:Tbeam_", "env:Tbeam_SX1262_", 1)
                     original = recipes.option(legacy, "extra_scripts").split()
-                    self.assertEqual(scripts, original + ([cli_hook] if pack else []) + [hook])
+                    self.assertEqual(scripts, original + [cli_hook, hook])
                     self.assertEqual(scripts.count(hook), 1)
                     self.assertIn("pre:scripts/generate_cert_bundle.py", scripts)
                     env = Environment(mcu="esp32", board="ttgo-t-beam", target=target[4:])

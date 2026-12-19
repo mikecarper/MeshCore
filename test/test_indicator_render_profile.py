@@ -195,7 +195,8 @@ int main() {
         self.assertIn(
             "#if UI_WIFI_SETUP_HOME_PAGE == 1\n    WIFI_SETUP,\n    WIFI_SETUP_OPEN,\n#endif\n"
             "#if !(defined(UI_NO_DISCOVER_SCREEN) && (UI_NO_DISCOVER_SCREEN + 0 != 0))\n"
-            "    DISCOVERY,\n#endif\n    Count",
+            "    DISCOVERY,\n#endif\n"
+            "#if defined(NRF52_PLATFORM)\n    DFU,\n#endif\n    Count",
             enum,
         )
         self.assertIn("_page == HomePage::WIFI_SETUP", ui)

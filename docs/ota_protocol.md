@@ -1133,7 +1133,7 @@ retains its `.part` file; it does not erase the unrelated manual-install store.
   GPREGRET2 handoff value as `0xD4000`, and accepts a flash-only container only at the bottom-aligned position
   for the selected ceiling.
 - **Optional settings pages.** `MOTAFS01` follows `MOTARAMA` and any adjacent
-  `MOTASTOR` record. OTAFIX 2.4.18 lacks this extension. For a package with
+  `MOTASTOR` record. OTAFIX 2.4.19 adds this extension. OTAFIX 2.4.18 lacks it. For a package with
   overflow, bytes 14-15 of `MOTAHYB1` are a little-endian bit mask of the
   selected free InternalFS pages (bits 1-6 only, ascending order). The
   suffix consists of up to 65536 bytes of retained RAM, then up to 8192

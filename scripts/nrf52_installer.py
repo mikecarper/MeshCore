@@ -1,4 +1,5 @@
-"""OTAFIX 2.4.18 combined installers. Keep the permanent application byte-identical."""
+"""OTAFIX combined installers. Keep the permanent application byte-identical."""
+from functools import lru_cache
 from pathlib import Path
 import hashlib
 import io
@@ -6,31 +7,45 @@ import json
 import sys
 import zipfile
 
+from nrf52_embedded_bootloader import INSTALLER_VERSION, REPOSITORY, STABLE_2_4_18, STABLE_2_4_19
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/mota"))
 import motalib as ml
 
-BUNDLE = "OTAFIX-2.4.18-bootloader-mota.zip"
-BUNDLE_SHA256 = "c8f3716997d192e19005e2b833832c569fb3d2e0335f4c4fd64957bcc9392a8e"
-BUNDLE_URL = ("https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/"
-              "releases/download/v0.11.0-OTAFIX2.4.18/" + BUNDLE)
-BUNDLE_ASSET = {"name": BUNDLE, "size": 906284, "sha256": BUNDLE_SHA256, "url": BUNDLE_URL}
-# Independent pins let ordinary builds compile completely offline. The optional
-# download contains the already signed packages for all 23 boards.
-PINS = json.loads(Path(__file__).with_name("otafix_2_4_18_hashes.json").read_text())
+BUNDLES = {
+    STABLE_2_4_18: (906284, "c8f3716997d192e19005e2b833832c569fb3d2e0335f4c4fd64957bcc9392a8e"),
+    STABLE_2_4_19: (909063, "b50f148f4fc5b837adc44bfbf4d77bf9f653bd6fa6f80b16006a0dbf5249af5a"),
+}
 PAD = b"\xff" * 3
 PACKAGE_HEADER = 365
 
 
-def package_for(profile, data):
+def bundle_asset(version):
+    size, digest = BUNDLES[version]
+    name = f"OTAFIX-{version}-bootloader-mota.zip"
+    url = f"https://github.com/{REPOSITORY}/releases/download/v0.11.0-OTAFIX{version}/{name}"
+    return {"name": name, "size": size, "sha256": digest, "url": url}
+
+
+@lru_cache(maxsize=None)
+def pins_for(version):
+    # Ordinary builds must compile offline using the same pins as their installer.
+    if version not in BUNDLES:
+        raise ValueError("unsupported OTAFIX installer version")
+    name = "otafix_" + version.replace(".", "_") + "_hashes.json"
+    return json.loads(Path(__file__).with_name(name).read_text(encoding="ascii"))
+
+
+def package_for(profile, data, version):
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        package = z.read(f"mota/update-{profile}_bootloader-v0.11.0-OTAFIX2.4.18.mota")
-    check_package(package, profile)
+        package = z.read(f"mota/update-{profile}_bootloader-v0.11.0-OTAFIX{version}.mota")
+    check_package(package, profile, version)
     return package
 
 
-def check_package(package, profile):
-    pin = PINS[profile]
+def check_package(package, profile, version):
+    pin = pins_for(version)[profile]
     if (len(package) != ml.INSTALLER_PACKAGE_LEN
             or hashlib.sha256(package).hexdigest() != pin["package"]
             or hashlib.sha256(package[PACKAGE_HEADER:-5]).hexdigest() != pin["image"]):
@@ -51,9 +66,9 @@ def stamp(code, layout, ident, package=None):
     return combined + ml.build_endf(combined, ident)
 
 
-def verify(image, profile):
+def verify(image, profile, version=INSTALLER_VERSION):
     app = ml.permanent_application(image)
     if len(app) == len(image):
         raise ValueError("missing OTAFIX installer tail")
-    check_package(image[len(app)+3:len(app)+3+ml.INSTALLER_PACKAGE_LEN], profile)
+    check_package(image[len(app)+3:len(app)+3+ml.INSTALLER_PACKAGE_LEN], profile, version)
     return app

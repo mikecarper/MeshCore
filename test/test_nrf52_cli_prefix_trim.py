@@ -84,8 +84,16 @@ class Nrf52CliPrefixTrimTest(unittest.TestCase):
                 self.assertIn('MESH_REPEATER_CLI_PACKING', ota['CPPDEFINES'])
                 self.assertIn('*RadioProfileCLI.cpp', [pattern for _, pattern in ota['hooks']])
             self.assertEqual([pattern for _, pattern in exact_beam['hooks']],
-                             [pattern for _, pattern in exact_mini['hooks']])
+                             [pattern for _, pattern in exact_mini['hooks']] +
+                             ['*' + Path(path).name for path in TRIM.TBEAM_FULL_REPLIES])
             self.assertTrue((Path(exact_beam['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').is_file())
+            room = dict(beam, PIOENV='Tbeam_room_server_observer_mqtt',
+                        SRC_FILTER=['+<../examples/simple_room_server>'], CPPDEFINES=[])
+            exact_room = Environment(**room, test_build=directory)
+            TRIM.install(exact_room)
+            self.assertIn('MESH_REPEATER_CLI_PACKING', exact_room['CPPDEFINES'])
+            self.assertEqual([pattern for _, pattern in exact_room['hooks']],
+                             [pattern for _, pattern in exact_beam['hooks']])
             for changed in ({'BOARD': 'other'}, {'PIOENV': 'Tbeam_room_server_observer_mqtt'},
                             {'BUILD_FLAGS': beam['BUILD_FLAGS'][1:]},
                             {'SRC_FILTER': ['+<../examples/simple_sensor>']}):

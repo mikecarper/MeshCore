@@ -400,6 +400,33 @@ int main() {
             header = generated.read_text(encoding='ascii')
         self.check_ota_wrappers(original, records, header, 'MESH_REPEATER_CLI_PACKING')
 
+    def test_tbeam_observer_replies_preserve_bytes_and_buffer_limits(self):
+        trim = load_script('tbeam_observer_prefix', 'nrf52_cli_prefix_trim.py')
+        relative = 'src/helpers/CommonCLI_Observer.cpp'
+        original = (ROOT / relative).read_text(encoding='utf-8')
+        patched, records = trim.full_repeater_replies(self.pack, relative, original, esp32=True)
+        self.assertNotIn(relative, trim.FULL_REPEATER_REPLIES)
+        self.assertEqual(len(records), 156)
+        self.assertNotEqual(original, patched)
+        with tempfile.TemporaryDirectory() as directory:
+            env = PackingEnvironment(test_build=directory, test_mcu='esp32', BOARD='ttgo-t-beam',
+                PIOENV='Tbeam_repeater_observer_mqtt', SRC_FILTER=['+<../examples/simple_repeater>'],
+                BUILD_FLAGS=['-DESP32_PLATFORM=1', '-DMESH_UNIVERSAL_LTO=1', '-DWITH_MQTT_BRIDGE=1',
+                             '-DMESH_CLI_SHARE_REPLY_COPIES=1', '-DMESH_CLI_SHARE_ERROR_PREFIXES=1'],
+                CPPDEFINES=[], CPPPATH=[])
+            trim.install(env)
+            header = (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_text(encoding='ascii')
+        self.check_ota_wrappers(original, records, header, 'MESH_REPEATER_CLI_PACKING')
+
+    def test_tbeam_ota_keeps_both_slot_verification_errors_visible(self):
+        trim = load_script('tbeam_full_prefix', 'nrf52_cli_prefix_trim.py')
+        relative = 'src/helpers/ota/OtaApply.cpp'
+        original = (ROOT / relative).read_text(encoding='utf-8')
+        patched, records = trim.full_repeater_replies(self.pack, relative, original, esp32=True)
+        self.assertEqual(patched.count('strcpy(msg, "image_hash MISMATCH after decode")'), 2)
+        self.assertNotIn('image_hash MISMATCH after decode', [r['texts'][0] for r in records])
+        self.assertNotEqual(patched, original)
+
     def test_rak4631_unified_full_extra_replies(self):
         trim = load_script('rak_full_prefix', 'nrf52_cli_prefix_trim.py')
         target = 'RAK_4631_repeater_unified_lora_ota'
@@ -420,16 +447,16 @@ int main() {
 
             env, hooks = install(target, flags)
             records = []
-            for relative in trim.RAK4631_FULL_REPLIES:
+            for relative in trim.FULL_REPEATER_REPLIES:
                 path = ROOT / relative
                 source = path.read_text(encoding='utf-8')
-                expected, calls = trim.rak4631_full_replies(self.pack, relative, source)
+                expected, calls = trim.full_repeater_replies(self.pack, relative, source)
                 hooks['*' + path.name](env, PackingNode(path))
                 copy = Path(directory) / 'nrf52-cli-prefix' / relative
                 self.assertEqual(copy.read_text(encoding='utf-8'), expected)
                 self.assertEqual(source, path.read_text(encoding='utf-8'))
                 with self.assertRaisesRegex(ValueError, 'unreviewed'):
-                    trim.rak4631_full_replies(self.pack, relative,
+                    trim.full_repeater_replies(self.pack, relative,
                                             source + '\nsnprintf(reply, 64, "new unreviewed message");')
                 records.extend(calls)
             self.assertEqual(len(records), 312)

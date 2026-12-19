@@ -1249,7 +1249,6 @@
       "Err - expected channel, sender, and action",
       "Err - expired/used replay token or clock changed; request a new reset",
       "Err - extra flood filter args",
-      "Err - field: sender/n|text/x",
       "Err - filter params too long",
       "Err - filter save unconfirmed; reboot may differ",
       "Err - filter slot: 1-%d",
@@ -1644,14 +1643,14 @@
       "usage set usb.logging on|off",
       "use set cad on|off"
     ],
-    "array_count": 598,
+    "array_count": 596,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "990a673fe6b39f718a6d51347d7bd0745f66a0e5fc08f662f6d9aa4209a8e8cd",
-        "output_sha": "9c6eebabeb352543156909653ab228a637f12b04711780cfacfb39b646758e03",
-        "call_count": 307,
+        "input_sha": "7fca38899df5379e2d95d37ee5c44611b544591c636750702b8ceb5316ec735a",
+        "output_sha": "1a7b4ed9c4a7a7a0f2ef88db45d070881e2f316307439d557ff60b1feebc56d0",
+        "call_count": 306,
         "function_counts": {
-          "strcpy": 198,
+          "strcpy": 197,
           "sprintf": 12,
           "snprintf": 97,
           "formatError": 0,

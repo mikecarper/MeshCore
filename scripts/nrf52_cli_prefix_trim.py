@@ -13,8 +13,8 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'eb1570bb0567f0e40a3a3bfad08248d98df36ae6b40b71c150821f69dfd0e0d7',
-        '990a673fe6b39f718a6d51347d7bd0745f66a0e5fc08f662f6d9aa4209a8e8cd'),
+        '30fa29aaa1d45025dda3dcd30b99e0105bcf3faffde955b595bcecfd8225afc7',
+        '7fca38899df5379e2d95d37ee5c44611b544591c636750702b8ceb5316ec735a'),
     'src/helpers/CommonCLI.cpp': (
         '737d9c5c89db62e1f2b7483b18a2c0326da91a86c225f99aa516d7b40058bf31',
         'af90a34bd477e298e53ad681080a79babd7cb81d49c02c5d469ff61bb37e8f7d'),
@@ -31,7 +31,7 @@ ENABLED = ('(defined(MESH_CLI_SHARE_ERROR_PREFIXES) && MESH_CLI_SHARE_ERROR_PREF
 CASES = {
     'examples/simple_repeater/MyMesh.cpp': (
         '/* ------------------------------ Config -------------------------------- */',
-        (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 146),
+        (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 147),
          ('OK - ', 'MESH_SHARED_OK', 'copyOkDash', 19),
          ('Error: ', 'MESH_SHARED_ERROR_COLON', 'copyErrorColon', 10),
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 3))),
@@ -49,7 +49,7 @@ CASES = {
 # Only pairs whose full and compact forms have the same reviewed prefix are
 # eligible. The suffix keeps the original MESH_CLI_REPLY_TEXT selection.
 PAIRED_COUNTS = {
-    'examples/simple_repeater/MyMesh.cpp': {'Err - ': 60, 'OK - ': 1, 'Error: ': 8},
+    'examples/simple_repeater/MyMesh.cpp': {'Err - ': 59, 'OK - ': 1, 'Error: ': 8},
     'src/helpers/CommonCLI.cpp': {'OK - ': 4, 'Error, ': 44, 'ERR: ': 2},
 }
 
@@ -126,10 +126,10 @@ def mini_compact_dispatch(source):
     return source
 
 
-# RAK4631 Unified Full reuses the existing packed reply dictionary in
-# additional modules. Pin the actual calls, including destinations, arguments
+# RAK4631 Unified Full and both T-Beam MQTT roles reuse the packed reply
+# dictionary in additional modules. Pin destinations, arguments
 # and capacities. Edits outside the selected calls need no manifest update.
-RAK4631_FULL_REPLIES = {
+FULL_REPEATER_REPLIES = {
     'src/helpers/ota/OtaApply.cpp': '12db7519b4bd7b281f5d6cfe2b4bc23ef926c657d5c27d4a236ed05f9767ad29',
     'src/helpers/CommonCLI_Emergency.cpp': '88ecac1a4902cb9d0e6cde534e4fd07d23cb6d47e3cd1bad2e39e00fd49afcf5',
     'src/helpers/BridgeIngressSettings.cpp': '83dda58c557230e12a99a6769d8db08515a0f1845ce288d3038e6a1f0c8dd174',
@@ -149,13 +149,25 @@ RAK4631_FULL_REPLIES = {
 }
 
 
-def rak4631_full_replies(pack, relative, source):
+# Both MQTT observers use this handler. Keep the RAK dictionary unchanged.
+TBEAM_FULL_REPLIES = {
+    **FULL_REPEATER_REPLIES,
+    'src/helpers/CommonCLI_Observer.cpp': '4c615ce1ad3e5e26b2cff1da7000ae42bbbab29ca319ea47b795d70f96fe8096',
+}
+
+
+def full_repeater_replies(pack, relative, source, *, esp32=False):
     # The firmware capability checker must find this marker in the image.
     records = [r for r in pack.source_records(source, extra_replies=True)
                if r['texts'][0] != 'invalid in-place patch geometry']
     calls = [source[r['begin']:r['end']] for r in records]
-    if not calls or pack.digest('\0'.join(calls)) != RAK4631_FULL_REPLIES.get(relative):
-        raise ValueError('unreviewed RAK4631 Full CLI calls: ' + relative)
+    reviewed = TBEAM_FULL_REPLIES if esp32 else FULL_REPEATER_REPLIES
+    if not calls or pack.digest('\0'.join(calls)) != reviewed.get(relative):
+        raise ValueError('unreviewed Full repeater CLI calls: ' + relative)
+    # Keep the ESP32 slot verification error visible to the OTA capability
+    # checker without changing the existing RAK dictionary.
+    if esp32:
+        records = [r for r in records if r['texts'][0] != 'image_hash MISMATCH after decode']
     return pack._raw_patched_source(source, records), records
 
 
@@ -187,21 +199,26 @@ def install(build_env):
             and module.source_selected(sources, module.ROLE_SOURCES[0])
             and not any(module.source_selected(sources, source)
                         for source in module.ROLE_SOURCES[1:] + module.COMPANION_SOURCES))
-    beam = (env_name == 'Tbeam_repeater_observer_mqtt' and mcu == 'esp32'
+    beam_role = {
+        'Tbeam_repeater_observer_mqtt': module.ROLE_SOURCES[0],
+        'Tbeam_room_server_observer_mqtt': module.ROLE_SOURCES[1],
+    }.get(env_name)
+    beam = (beam_role is not None and mcu == 'esp32'
             and build_env.get('BOARD') == 'ttgo-t-beam'
             and all(module._enabled(flags.get(name)) for name in
                     ('ESP32_PLATFORM', 'MESH_UNIVERSAL_LTO', 'WITH_MQTT_BRIDGE'))
-            and module.source_selected(sources, module.ROLE_SOURCES[0])
+            and module.source_selected(sources, beam_role)
             and not any(module.source_selected(sources, source)
-                        for source in module.ROLE_SOURCES[1:] + module.COMPANION_SOURCES))
+                        for source in module.ROLE_SOURCES + module.COMPANION_SOURCES
+                        if source != beam_role))
     packed_repeater = mini or beam or (rak and module._enabled(flags.get('ENABLE_OTA')))
     if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or packed_repeater or companion):
         raise ValueError('CLI prefix trim requires a qualified role and shared reply copies')
 
     pack_rak_ota = (companion and rak4631_full
                     and module._enabled(flags.get('MESH_NRF52_COMPANION_CLI_PACKING')))
-    pack_repeater_ota = (rak and packed_repeater
-                         and module._enabled(flags.get('MESH_RAK_REPEATER_OTA_CLI_PACKING')))
+    pack_repeater_ota = beam or (
+        rak and packed_repeater and module._enabled(flags.get('MESH_RAK_REPEATER_OTA_CLI_PACKING')))
     if packed_repeater or pack_rak_ota:
         spec = importlib.util.spec_from_file_location(
             'mesh_prefix_cli_pack', root / 'scripts/stm32_companion_packed_cli.py')
@@ -209,10 +226,12 @@ def install(build_env):
         spec.loader.exec_module(pack)
     extra_sources = {}
     extra_records = []
-    if pack_repeater_ota and env_name == 'RAK_4631_repeater_unified_lora_ota':
-        for relative in RAK4631_FULL_REPLIES:
+    if pack_repeater_ota and (beam or env_name == 'RAK_4631_repeater_unified_lora_ota'):
+        reviewed = TBEAM_FULL_REPLIES if beam else FULL_REPEATER_REPLIES
+        for relative in reviewed:
             source = (root / relative).read_text(encoding='utf-8')
-            extra_sources[relative], records = rak4631_full_replies(pack, relative, source)
+            extra_sources[relative], records = full_repeater_replies(
+                pack, relative, source, esp32=beam)
             extra_records.extend(records)
     if packed_repeater:
         pack.generate_repeater_header(build_env, patched_source, mini=mini,

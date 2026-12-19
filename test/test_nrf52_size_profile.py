@@ -109,7 +109,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                        "RAK_4631_room_server_ethernet_lora_ota_no_external_sensors"):
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")
-                embedded = recipe(target, embedded="2.4.18", sensor_profile="full")
+                embedded = recipe(target, embedded="2.4.19", sensor_profile="full")
                 raw = target == "RAK_3401_repeater_unified_lora_ota"
                 for version in ("2.4.14", "2.4.15", "2.4.16"):
                     previous = recipe(target, embedded=version, sensor_profile="full")
@@ -136,7 +136,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertEqual("-D ENV_INCLUDE_BME680_BSEC=1" in original["unflags"], raw)
                 self.assertEqual(original["unflags"], embedded["unflags"])
                 for version, profile in (("", "reduced"), ("2.4.13", "full"), ("2.4.14", "reduced"),
-                                         ("2.4.15", "reduced"), ("2.4.16", "reduced"), ("2.4.18", "reduced")):
+                                         ("2.4.15", "reduced"), ("2.4.16", "reduced"), ("2.4.18", "reduced"),
+                                         ("2.4.19", "reduced")):
                     other = recipe(target, embedded=version, sensor_profile=profile)
                     self.assertNotIn("-DED25519_COMPACT_FIELD=1", shlex.split(other["flags"]))
                     self.assertEqual(other["uf2_args"], "")
@@ -145,7 +146,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
         for target in ("RAK_3401_repeater_rak13302_w25q16_lora_ota",
                        "RAK_4631_repeater_w25q16_lora_ota", "RAK_4631_repeater_rak15001_slot_c_lora_ota"):
             ordinary = recipe(target, sensor_profile="full")
-            combined = recipe(target, embedded="2.4.18", sensor_profile="full")
+            combined = recipe(target, embedded="2.4.19", sensor_profile="full")
             self.assertEqual(ordinary["flags"], combined["flags"])
             self.assertIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", ordinary["flags"])
             self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", ordinary["flags"])
@@ -184,7 +185,7 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
                 ordinary = recipe(target, sensor_profile="reduced")
-                combined = recipe(target, embedded="2.4.18", sensor_profile="reduced")
+                combined = recipe(target, embedded="2.4.19", sensor_profile="reduced")
                 self.assertEqual(ordinary["flags"], combined["flags"])
                 self.assertEqual(combined["uf2_args"], "")
                 if target == "RAK_4631_repeater_unified_lora_ota":
@@ -265,9 +266,9 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 flags = shlex.split(result["flags"])
                 self.assertEqual(result["full"], "1")
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
-                if target == "WioTrackerL1_companion_radio_full":
+                if target in ("WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full"):
                     self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
-                if target.startswith(("Heltec_t1_", "Heltec_t096_")):
+                if target.startswith(("Heltec_t1_", "Heltec_t096_", "Heltec_t114_")):
                     self.assertIn("-DED25519_COMPACT_FIELD=1", flags)
                 if target.startswith(("WioTrackerL1_", "Heltec_t114_", "Heltec_t1_", "Heltec_t096_", "Mesh_pocket_")):
                     self.assertIn("-DMESH_NRF52_COMPANION_CLI_PACKING=1", flags)

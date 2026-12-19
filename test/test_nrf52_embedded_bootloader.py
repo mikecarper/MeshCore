@@ -27,7 +27,7 @@ import motalib
 
 
 def boot_image(*, v7=False, name=None, board_id=None, storage=None,
-               boot_version=EMBED.BOOT_VERSION, app_base=None):
+               boot_version=EMBED.BOOT_VERSION, app_base=None, spill=False):
     """Build the real on-flash envelope, not a mocked identity object."""
     name = name or ("XIAO_DFU" if v7 else "4631_DFU")
     board_id = board_id or (0x28860044 if v7 else 0x239A0029)
@@ -39,6 +39,8 @@ def boot_image(*, v7=False, name=None, board_id=None, storage=None,
     if name == "4631_DFU":
         image[0x200:0x220] = (b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536)
                               + b"MOTASTOR" + struct.pack("<HHBBBB", 1, 16, 0x14, 0, 0, 0))
+        if spill:
+            image[0x220:0x228] = b"MOTAFS01"
     elif name in ("X1INT_DFU", "SOLARINT_DFU"):
         image[0x200:0x210] = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536)
     offset = EMBED.BOOT_SIZE - 76
@@ -127,6 +129,20 @@ class EmbeddedBootloaderTest(unittest.TestCase):
                        linker="nrf52840_s140_v7.ld" if v7 else "nrf52840_s140_v6.ld")
         options.update(kwargs)
         return EMBED.emit_resource(self.project, target, self.project / "generated", **options)
+
+    def test_rak_2419_requires_settings_spill_after_the_storage_marker(self):
+        for version, spill in (("2.4.18", False), ("2.4.19", False), ("2.4.19", True)):
+            with self.subTest(version=version, spill=spill):
+                catalog = EMBED.load_manifest(version=version)
+                item = next(p for p in catalog["profiles"] if p["id"] == "wiscore_rak4631_auto")
+                image = boot_image(boot_version=EMBED.catalog_settings(version)[1], spill=spill)
+                archive = candidate(image)
+                item["files"]["zip"].update(size=len(archive), sha256=hashlib.sha256(archive).hexdigest())
+                if version == "2.4.19" and not spill:
+                    with self.assertRaisesRegex(ValueError, "settings overflow"):
+                        EMBED.validate_candidate_zip(archive, item, version=version)
+                else:
+                    self.assertEqual(EMBED.validate_candidate_zip(archive, item, version=version)[0], image)
 
     def test_preview_catalog_binds_each_board_identity_and_version(self):
         manifest = EMBED.load_manifest(ROOT, EMBED.PREVIEW_VERSION)

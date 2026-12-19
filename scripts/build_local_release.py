@@ -28,7 +28,7 @@ from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       MANIFEST_SHA256 as BOOTLOADER_MANIFEST_SHA256,
                                       STABLE_2_4_13,
-                                      STABLE_2_4_18, STABLE_X1_CATALOGS,
+                                      INSTALLER_VERSION, INSTALLER_VERSIONS, STABLE_X1_CATALOGS,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
                                       PREVIEW_PROFILE_IDENTITIES,
@@ -254,7 +254,7 @@ def preview_bootloader_catalog() -> dict:
 
 def release_bootloader_version(firmware_version: str | None) -> str:
     if firmware_version == CASCADE_11902:
-        return STABLE_2_4_18
+        return INSTALLER_VERSION
     if firmware_version in (CASCADE_11803, CASCADE_11901):
         return STABLE_2_4_13
     return BOOTLOADER_VERSION
@@ -386,7 +386,7 @@ def build_embedded_bootloader_artifacts(ordinary_work: Path, work: Path,
         ], work / "build-logs" / f"embedded-{target}.log", target_environment)
 
 
-def verify_installer_pair(ordinary, embedded, profile):
+def verify_installer_pair(ordinary, embedded, profile, version=INSTALLER_VERSION):
     """Compare the actual ZIP and UF2 payloads, not their metadata or short IDs."""
     import zipfile
     from check_nrf52_uf2 import check_application_pair
@@ -400,7 +400,7 @@ def verify_installer_pair(ordinary, embedded, profile):
             entry = json.loads(package.read("manifest.json"))["manifest"]["application"]
             return package.read(entry["bin_file"])
 
-    if verify(application(embedded), profile) != application(ordinary):
+    if verify(application(embedded), profile, version) != application(ordinary):
         raise ValueError(f"{profile}: embedded installer changes the permanent OTA application")
 
 
@@ -457,8 +457,8 @@ def validate_embedded_bootloader_records(ordinary: list[dict], embedded: list[di
                 or metadata.get("asset_sha256") != profile["files"]["zip"]["sha256"]
                 or metadata.get("legacy_sha256") is not None):
             raise ValueError(f"{artifact_target}: embedded bootloader qualification differs from its ordinary target/catalog")
-        if boot_version == STABLE_2_4_18:
-            verify_installer_pair(original, record, profile["id"])
+        if boot_version in INSTALLER_VERSIONS:
+            verify_installer_pair(original, record, profile["id"], boot_version)
         observed.add(artifact_target)
     if observed != set(expected):
         raise ValueError("missing embedded bootloader variants: " + ", ".join(sorted(set(expected) - observed)))

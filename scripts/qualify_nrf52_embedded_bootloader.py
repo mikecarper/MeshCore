@@ -7,7 +7,7 @@ from pathlib import Path
 import sys
 import zipfile
 
-from nrf52_embedded_bootloader import (ROOT, BOOT_SIZE, VERSION, catalog_settings,
+from nrf52_embedded_bootloader import (ROOT, BOOT_SIZE, VERSION, INSTALLER_VERSIONS, catalog_settings,
     LEGACY_SHA256, BOOTLOADER_HARDWARE, load_manifest, select_profile, download_zip, validate_candidate_zip)
 from nrf52_legacy_bootloaders import legacy_bootloaders_for
 
@@ -46,9 +46,9 @@ def qualify(directory, manifest_path):
     with zipfile.ZipFile(directory / "firmware.zip") as package:
         entry = json.loads(package.read("manifest.json"))["manifest"]["application"]
         application = package.read(entry["bin_file"])
-    if version == "2.4.18":
+    if version in INSTALLER_VERSIONS:
         from nrf52_installer import verify
-        verify(application, profile["id"])
+        verify(application, profile["id"], version)
     body, _ = parse_endf(application)
     app_identity = parse_endf_ident(application)
     layout = parse_nrf52_layout(application)

@@ -37,6 +37,23 @@ def uf2(candidate, *, omitted=()):
 
 
 class StandaloneBootloaderCatalogTest(unittest.TestCase):
+    def test_2419_keeps_the_2418_hardware_mapping_with_new_assets(self):
+        embedded = package.embedded
+        tag, packed, _, _, preview = embedded.catalog_settings(embedded.INSTALLER_VERSION)
+        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.19", 0x020413FF, False))
+        current = embedded.load_manifest(version="2.4.19")
+        previous = embedded.load_manifest(version="2.4.18")
+        old = {p["id"]: p for p in package._validate_catalog(previous)}
+        profiles = package._validate_catalog(current)
+        self.assertEqual({p["id"] for p in profiles}, set(old))
+        for profile in profiles:
+            before = old[profile["id"]]
+            for key in ("deviceName", "storage", "meshcoreHardware"):
+                self.assertEqual(profile[key], before[key])
+            for kind, asset in profile["files"].items():
+                self.assertIn(tag, asset["name"])
+                self.assertNotEqual(asset["sha256"], before["files"][kind]["sha256"])
+
     def test_2418_keeps_2416_board_layouts_and_lists_meshpocket_v2_as_pending(self):
         embedded = package.embedded
         tag, packed, _, _, preview = embedded.catalog_settings(embedded.STABLE_2_4_18)

@@ -46,7 +46,7 @@ class RadioReceiveRetryTests(unittest.TestCase):
         names = [('int16_t', 'performChannelScanWithTimeout'), ('int16_t', 'runChannelScan'),
                  ('bool', 'isPacketPendingOrReceiving'), ('bool', 'isChannelActive'),
                  ('bool', 'isReceivingPassive'), ('bool', 'setRxPowerSaving'),
-                 ('bool', 'setRxBoostedGainMode'), ('void', 'startRecv'),
+                 ('bool', 'setRxBoostedGainMode'), ('void', 'stopReceiveDutyCycle'), ('void', 'startRecv'),
                  ('mesh::RadioParamApplyResult', 'trySetRxPowerSaving'),
                  ('mesh::RadioParamApplyResult', 'trySetRxBoostedGainMode'),
                  ('void', 'checkReceiveMode'), ('void', 'loop'),

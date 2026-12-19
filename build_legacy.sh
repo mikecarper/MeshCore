@@ -151,7 +151,7 @@ Options:
                  Default for Option 3; Companion USB updates remain supported.
                  Cable-only infrastructure platforms are reported and omitted.
   --allow-no-ota: Include cable-only development targets instead.
-  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
+  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
   --background: Run the selected build as a persistent detached job. Its log
                 and status live outside OUTPUT_DIR so --clean cannot erase them.
@@ -3903,6 +3903,8 @@ apply_esp32_lora_ota_size_profile() {
       # name and the exact Ed25519 key/signature format; fixed-base signing
       # trades more CPU time and stack for the 30 KiB precomputed flash table.
       # Full and ordinary standard images retain their normal implementations.
+      # C6 inherits the flash table. A portable build selects only the RAM-built table.
+      append_platformio_build_unflags "-DED25519_SMALL_BASE=1"
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
     fi
   else
@@ -4004,7 +4006,7 @@ apply_esp32_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1"
       fi
       ;;
-    lilygo_tlora_c6_repeater_|xiao_c6_repeater_|meshimi_repeater_|m5stack_unit_c6l_repeater)
+    lilygo_tlora_c6_repeater_|lilygo_tlora_c6_room_server_|xiao_c6_repeater_|meshimi_repeater_|m5stack_unit_c6l_repeater)
       # Keep the complete Full C6 images inside its existing 4 MiB OTA layout.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
@@ -4459,7 +4461,10 @@ apply_nrf52_slot_size_flags() {
 
 uses_nrf52_installer_format() {
   if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
-    [ "$MESHCORE_NRF52_EMBED_BOOTLOADER" = 2.4.18 ]
+    case "$MESHCORE_NRF52_EMBED_BOOTLOADER" in
+      2.4.18|2.4.19) return 0 ;;
+      *) return 1 ;;
+    esac
   else
     # The earlier Cascade releases still pair with the inline 2.4.13 images.
     case "${firmware_version:-${FIRMWARE_VERSION:-}}" in
@@ -4508,7 +4513,7 @@ apply_rak_full_size_profile() {
     rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
       # Use the same size flags for both halves of each installer pair.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
-        ""|2.4.14|2.4.15|2.4.16|2.4.18) ;;
+        ""|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19) ;;
         *) return 0 ;;
       esac
       if [[ "${1,,}" == rak_4631_repeater_ethernet && -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]] \
@@ -4898,6 +4903,7 @@ apply_companion_radio_full_profile() {
       record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
       record_build_reduction "RAK3401: verbose mesh debug output omitted; runtime USB packet logging retained"
     elif [[ "${env_name,,}" == heltec_t096_companion_radio_full_fem* ||
+            "${env_name,,}" == heltec_t114_companion_radio_full ||
             "${env_name,,}" == gat562_30s_mesh_kit_companion_radio_full ||
             "${env_name,,}" == wiotrackerl1_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
@@ -4910,6 +4916,7 @@ apply_companion_radio_full_profile() {
             "${env_name,,}" == wiotrackerl1_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
             "${env_name,,}" == heltec_t1_companion_radio_full ||
+            "${env_name,,}" == heltec_t114_companion_radio_full ||
             "${env_name,,}" == heltec_t096_companion_radio_full_fem* ]]; then
         # Retain the board UI, Reader and both transports in the 696 KiB slot.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1"
@@ -5815,7 +5822,7 @@ collect_build_artifacts() {
 
 is_pinned_embedded_bootloader_release() {
   case "$1" in
-    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.13-preview.1) return 0 ;;
+    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.13-preview.1) return 0 ;;
     *) return 1 ;;
   esac
 }

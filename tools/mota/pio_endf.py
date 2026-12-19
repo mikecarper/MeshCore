@@ -373,7 +373,7 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
             name = env.subst("$BUILD_DIR/bootloader-migration-resource/installer.mota")
             with open(name, "rb") as source_file:
                 package = source_file.read()
-            installer.check_package(package, env["MESHCORE_INSTALLER_PROFILE"])
+            installer.check_package(package, env["MESHCORE_INSTALLER_PROFILE"], env["MESHCORE_INSTALLER_VERSION"])
         out = installer.stamp(code, layout, ident, package)
         body, h8 = ml.parse_endf(ml.permanent_application(out))
     else:

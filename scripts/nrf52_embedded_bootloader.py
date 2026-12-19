@@ -34,8 +34,12 @@ STABLE_2_4_16 = "2.4.16"
 STABLE_2_4_16_MANIFEST_SHA256 = "5ca49b0e4bd4f40f554a95d8ae86b6e54e604a580041cc03f09a2e5ca885624b"
 STABLE_2_4_18 = "2.4.18"
 STABLE_2_4_18_MANIFEST_SHA256 = "c0d2f397800fbfa77b73aa7a240046a24c3d65ed56d3e310ae80fbffae970f1b"
+STABLE_2_4_19 = "2.4.19"
+STABLE_2_4_19_MANIFEST_SHA256 = "63910ca160eb94445616b1866c17707cffc94ca47a6a0a22ab685103a838c7ea"
+INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19)
+INSTALLER_VERSION = STABLE_2_4_19
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
-STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, STABLE_2_4_18)
+STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, *INSTALLER_VERSIONS)
 PREVIEW_VERSION = "2.4.13-preview.1"
 PREVIEW_TAG = "v0.11.0-OTAFIX" + PREVIEW_VERSION
 PREVIEW_BOOT_VERSION = 0x02040D01
@@ -74,6 +78,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_18:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_18, 0x020412FF,
                 STABLE_2_4_18_MANIFEST_SHA256, "bootloader_2_4_18_manifest.json", False)
+    if version == STABLE_2_4_19:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_19, 0x020413FF,
+                STABLE_2_4_19_MANIFEST_SHA256, "bootloader_2_4_19_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -303,7 +310,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
     identities = {VERSION: PROFILE_IDENTITIES,
                   **dict.fromkeys(STABLE_X1_CATALOGS, STABLE_2_4_13_PROFILE_IDENTITIES),
                   STABLE_2_4_16: STABLE_2_4_16_PROFILE_IDENTITIES,
-                  STABLE_2_4_18: STABLE_2_4_16_PROFILE_IDENTITIES,
+                  **dict.fromkeys(INSTALLER_VERSIONS, STABLE_2_4_16_PROFILE_IDENTITIES),
                   PREVIEW_VERSION: PREVIEW_PROFILE_IDENTITIES}[version]
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:
@@ -324,6 +331,10 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
             raise ValueError("internal bootloader lacks its 64 KiB hybrid RAM arena")
     if profile["storage"] == "adaptive" and ml.bootloader_optional_app_storage(image) != 0x14:
         raise ValueError("adaptive candidate lacks its exact optional storage contract")
+    if version == STABLE_2_4_19 and profile["storage"] == "adaptive":
+        # The firmware looks for the spill marker directly after the RAK storage record.
+        if not image.startswith(b"MOTAFS01", image.index(b"MOTASTOR") + 16):
+            raise ValueError("adaptive candidate lacks the settings overflow capability")
     # The pinned asset is authoritative for newly published hardware. Keep the
     # existing signed-MOTA inventory strict; do not expand it for embedding.
     if ml.bootloader_qualified_storage_profiles(identity.board_id, identity.device_name) is not None:
@@ -410,12 +421,12 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
                         or profile["id"] != "wiscore_rak4631_auto"):
         raise ValueError("the qualified legacy bridge is restricted to RAK4631")
     project_cache = Path(project) / ".pio/otafix-cache"
-    tail = version == STABLE_2_4_18
+    tail = version in INSTALLER_VERSIONS
     if ordinary and not tail:
-        raise ValueError("ordinary firmware only supports the OTAFIX 2.4.18 tail")
+        raise ValueError("ordinary firmware requires a pinned OTAFIX installer tail")
     if tail:
-        from nrf52_installer import BUNDLE_ASSET, PACKAGE_HEADER, PINS, package_for
-        pin = PINS[profile["id"]]
+        from nrf52_installer import PACKAGE_HEADER, bundle_asset, package_for, pins_for
+        pin = pins_for(version)[profile["id"]]
     if ordinary:
         # The ordinary app has the same installer checks, but no loader bytes
         # and no network dependency. Derive its constants from the reviewed pins.
@@ -431,9 +442,9 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
         image, identity = validate_candidate_zip(archive, profile, project, version)
         digest = hashlib.sha256(image).digest()
         if tail:
-            bundle = cached_asset(BUNDLE_ASSET, cache_dir or project_cache,
+            bundle = cached_asset(bundle_asset(version), cache_dir or project_cache,
                                   previous_cache=project_cache if cache_dir else None)
-            package = package_for(profile["id"], bundle)
+            package = package_for(profile["id"], bundle, version)
             if image != package[PACKAGE_HEADER:PACKAGE_HEADER+BOOT_SIZE]:
                 raise ValueError("signed OTAFIX package differs from the exact DFU image")
     linked_base = application_base(project, linker)

@@ -47,6 +47,17 @@ class InstallerTest(unittest.TestCase):
         self.app = installer.stamp(self.code, LAYOUT, IDENT)
         self.combined = installer.stamp(self.code, LAYOUT, IDENT, PACKAGE)
 
+    def test_exact_version_and_profile_are_required(self):
+        self.assertEqual(set(installer.BUNDLES), set(resources.INSTALLER_VERSIONS))
+        for version in resources.INSTALLER_VERSIONS:
+            manifest = resources.load_manifest(version=version)
+            self.assertEqual(set(installer.pins_for(version)), {p["id"] for p in manifest["profiles"]})
+            self.assertIn(manifest["tag"], installer.bundle_asset(version)["url"])
+        with mock.patch.dict(installer.pins_for("2.4.18"), {"gat562": PIN}):
+            self.assertEqual(installer.verify(self.combined, "gat562", "2.4.18"), self.app)
+            with self.assertRaisesRegex(ValueError, "wrong or damaged"):
+                installer.verify(self.combined, "gat562", "2.4.19")
+
     def test_room_receiver_undoes_disable_without_downloading_loader(self):
         flags = "-DNRF52_PLATFORM -UENABLE_OTA -DDISABLE_LORA_OTA=1 -UDISABLE_LORA_OTA -DENABLE_OTA=1"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
@@ -54,15 +65,15 @@ class InstallerTest(unittest.TestCase):
             out = Path(tmp)
             metadata = resources.emit_resource(
                 ROOT, "RAK_4631_room_server", out, flags=flags, ordinary=True,
-                src_filter="+<../examples/simple_room_server>", version="2.4.18")
+                src_filter="+<../examples/simple_room_server>", version="2.4.19")
             self.assertEqual(metadata["profile"], "wiscore_rak4631_auto")
             self.assertFalse((out / "installer.mota").exists())
             self.assertIn("migration_package_sha256", (out / "BootloaderMigrationResource.h").read_text())
             with self.assertRaisesRegex(ValueError, "OTA receiver"):
                 resources.emit_resource(ROOT, "RAK_4631_room_server", out, flags=flags + " -UENABLE_OTA",
-                                        ordinary=True, version="2.4.18")
+                                        ordinary=True, version="2.4.19")
 
-    @mock.patch.dict(installer.PINS, {"test": PIN})
+    @mock.patch.dict(installer.pins_for("2.4.19"), {"test": PIN})
     def test_release_checks_both_dfu_and_uf2(self):
         self.assertEqual(len(self.combined) % 256, 0)
         self.assertEqual(installer.verify(self.combined, "test"), self.app)
@@ -85,7 +96,7 @@ class InstallerTest(unittest.TestCase):
                 release.verify_installer_pair(ordinary, {"files": [combined["files"][0],
                                                                   ordinary["files"][1]]}, "test")
 
-    @mock.patch.dict(installer.PINS, {"test": PIN})
+    @mock.patch.dict(installer.pins_for("2.4.19"), {"test": PIN})
     def test_corruption_and_wrong_board_are_rejected(self):
         with self.assertRaises(ValueError):
             installer.verify(self.app, "test")

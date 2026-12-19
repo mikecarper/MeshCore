@@ -120,9 +120,14 @@ def install(build_env, process_environment=None):
     source_filter = build_env.get("SRC_FILTER")
     if source_filter is None:
         source_filter = build_env.GetProjectOption("build_src_filter", "")
+    # Direct TLora C6 Room builds use min_spiffs. The default size estimate
+    # omits .eh_frame, which still occupies space in the flashed image.
+    c6_room = (build_env.get("PIOENV") == "LilyGo_Tlora_C6_room_server_"
+               and board.get("build.mcu") == "esp32c6"
+               and SOURCE_POLICY.source_selected(source_filter, ROLES[1]))
     if not infrastructure_policy(
         build_env.PioPlatform().name, board.get("build.mcu", ""), source_filter,
-        full=settings.get("MESHCORE_ESP32_FULL_BUILD") == "1",
+        full=c6_room or settings.get("MESHCORE_ESP32_FULL_BUILD") == "1",
         companion=settings.get("MESHCORE_COMPANION_RADIO_FULL") == "1",
     ):
         return False

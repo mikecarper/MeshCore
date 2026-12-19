@@ -45,10 +45,42 @@ class FakeEnvironment(dict):
 
 
 class FullEsp32SizeTests(unittest.TestCase):
+    def test_direct_tlora_c6_room_omits_unwind_tables_only_for_this_target(self):
+        room = "LilyGo_Tlora_C6_room_server_"
+        for target, mcu, role, selected in (
+            (room, "esp32c6", "simple_room_server", True),
+            (room, "esp32s3", "simple_room_server", False),
+            (room, "esp32c6", "simple_repeater", False),
+            ("Other_room_server", "esp32c6", "simple_room_server", False),
+        ):
+            with self.subTest(target=target, mcu=mcu, role=role):
+                env = FakeEnvironment(mcu=mcu, role=role)
+                env["PIOENV"] = target
+                self.assertEqual(POLICY.install(env, {}), selected)
+                self.assertEqual("-fno-unwind-tables" in env["LINKFLAGS"], selected)
+
+    def test_portable_c6_room_replaces_inherited_flash_table(self):
+        script = r'''
+set -eu
+source build.sh
+target=LilyGo_Tlora_C6_room_server_lora_ota_no_external_sensors
+BUILD_PROFILE_FOR_TARGET=standard
+PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
+PIO_ENV_OTA_BY_NAME[$target]=1
+PLATFORMIO_BUILD_FLAGS=""
+PLATFORMIO_BUILD_UNFLAGS=""
+apply_esp32_lora_ota_size_profile "$target"
+printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
+'''
+        flags = subprocess.check_output(["bash", "-c", script], cwd=ROOT, text=True)
+        self.assertIn("-DED25519_COMPACT_BASE=1", flags.splitlines()[0])
+        self.assertIn("-D ED25519_SMALL_BASE=1", flags.splitlines()[1:])
+
     def test_constrained_boards_preserve_cli_text_with_shared_copies(self):
         config = configparser.ConfigParser(interpolation=None)
         config.read([ROOT / 'variants/ebyte_eora_s3/platformio.ini', ROOT / 'variants/xiao_c6/platformio.ini', ROOT / 'variants/lilygo_tlora_c6/platformio.ini'])
-        sections = {'env:Ebyte_EoRa-S3_repeater_observer_mqtt', 'env:Xiao_C6_repeater_', 'env:LilyGo_Tlora_C6_repeater_'}
+        sections = {'env:Ebyte_EoRa-S3_repeater_observer_mqtt', 'env:Xiao_C6_repeater_', 'env:LilyGo_Tlora_C6_repeater_',
+                    'env:LilyGo_Tlora_C6_room_server_'}
         for name in config.sections():
             flags = config[name].get('build_flags', '')
             if name in sections:

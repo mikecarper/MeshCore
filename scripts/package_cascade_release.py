@@ -98,9 +98,10 @@ def validate_embedded_bootloader_application(manifest, application):
     embedded = manifest.get("embedded_bootloader")
     if not embedded:
         return
-    if embedded["release"] == "2.4.18":
+    from nrf52_embedded_bootloader import INSTALLER_VERSIONS
+    if embedded["release"] in INSTALLER_VERSIONS:
         from nrf52_installer import verify
-        verify(application, embedded["profile"])
+        verify(application, embedded["profile"], embedded["release"])
     body, _ = parse_endf(application)
     offset, size = embedded["app_offset"], embedded["image_bytes"]
     candidate = body[offset:offset + size]
@@ -445,7 +446,7 @@ def nrf52_upgrade_notes(records, *, stable):
         alternative = portable.get((identity, sensor)) or portable.get((identity, "reduced"))
         if not alternative and stable:
             raise ValueError(f"{name}: missing same-target application for protected ExtraFS")
-        note = ("This image needs an expanded application area. OTAFIX 2.4.15 through 2.4.18 can reject "
+        note = ("This image needs an expanded application area. OTAFIX 2.4.15 through 2.4.19 can reject "
                 "its UF2 or DFU ZIP to protect saved data. ")
         if alternative:
             note += f"If unsure, choose the ordinary application {alternative} instead. "
@@ -1035,7 +1036,7 @@ def main():
                 f"SF{radio['sf']}, CR{radio['cr']}**. Saved radio settings take precedence.\n\n"
                 f"Firmware identifier: `{base_tag}`. Base source: `{args.commit}`.\n" + source_note)
         if any("nrf52_upgrade_note" in row for row in summaries):
-            body += ("\n**OTAFIX 2.4.15 through 2.4.18 upgrades**\n\nSome applications on this page need more "
+            body += ("\n**OTAFIX 2.4.15 through 2.4.19 upgrades**\n\nSome applications on this page need more "
                      "space than the bootloader can safely write on an existing installation. "
                      "Check the firmware picker for the smaller application for your board. "
                      "Keep your saved data. Do not erase the device.\n")

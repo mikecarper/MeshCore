@@ -68,15 +68,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Verify the mirror against the pinned OTAFIX release.
-          version=2.4.18
-          digest=c8f3716997d192e19005e2b833832c569fb3d2e0335f4c4fd64957bcc9392a8e
-          case "$(jq -er .version docs/_data/bootloader_manifest.json)" in
+          version=$(jq -er .version docs/_data/bootloader_manifest.json)
+          case "$version" in
             2.4.16|2.4.17)
               version=2.4.16
               digest=83f7ad236b9b34dadd693cbad3226119cd235283595144ec42347787bcf228c4
               ;;
-            2.4.18)
-              cmp docs/_data/bootloader_manifest.json docs/_data/bootloader_2_4_18_manifest.json
+            2.4.18|2.4.19)
+              cmp docs/_data/bootloader_manifest.json "docs/_data/bootloader_${version//./_}_manifest.json"
+              digest=$(PYTHONPATH=scripts python -c 'import sys, nrf52_installer as i; print(i.bundle_asset(sys.argv[1])["sha256"])' "$version")
+              ;;
+            *)
+              echo "Unreviewed OTAFIX version $version" >&2
+              exit 1
               ;;
           esac
           gh release download "v0.11.0-OTAFIX$version" --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \

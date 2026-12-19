@@ -259,7 +259,8 @@ class Nrf52EndfHexTests(unittest.TestCase):
                 package = Path(directory) / "installer.mota"
                 package.write_bytes(b"P" * ml.INSTALLER_PACKAGE_LEN)
                 env = BuildEnvironment(app_base)
-                env.update(MESHCORE_INSTALLER_MODE="ordinary", MESHCORE_INSTALLER_PROFILE="test")
+                env.update(MESHCORE_INSTALLER_MODE="ordinary", MESHCORE_INSTALLER_PROFILE="test",
+                           MESHCORE_INSTALLER_VERSION="2.4.19")
                 env.AlwaysBuild = mock.Mock()
                 env.subst = lambda _: str(package)
                 load_post_script(env)
@@ -274,7 +275,7 @@ class Nrf52EndfHexTests(unittest.TestCase):
                 env["MESHCORE_INSTALLER_MODE"] = "combined"
                 with mock.patch.object(installer, "check_package") as check:
                     stamp(action, path, env)
-                    check.assert_called_once_with(package.read_bytes(), "test")
+                    check.assert_called_once_with(package.read_bytes(), "test", "2.4.19")
                 combined = read_application(path)
                 self.assertEqual(len(combined), len(ordinary) + ml.INSTALLER_TAIL_LEN)
                 self.assertEqual(ml.permanent_application(combined), ordinary)
