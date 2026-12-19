@@ -228,6 +228,18 @@ int main() {
   command("set fr.4 off");assert(!blocked(packet,2,true));
   command("set fr.4 on");assert(blocked(packet,3));
   assert(!blocked(packet,60000));
+  command("del fr all");
+  command("set flood.rule.4 type=advert name=^MDJ.$ pubkey=8f0e drop");
+  reboot();
+  command("get flood.rule.4 name");assert(!strcmp(reply,"> ^MDJ.$"));
+  command("get flood.rule.4 pubkey");assert(!strcmp(reply,"> 8F0E"));
+  command("get flood.rule.4");assert(strstr(reply,"name=")&&strstr(reply,"pubkey=8F0E"));
+  command("set flood.rule.4 type=any name=MDJR drop",false);
+  command("set flood.rule.4 type=advert pubkey=123 drop",false);
+  packet.payload_len=105;packet.payload[0]=0x8F;packet.payload[1]=0x0E;
+  packet.payload[100]=ADV_NAME_MASK|ADV_TYPE_CHAT;memcpy(packet.payload+101,"MDJR",4);
+  assert(blocked(packet));packet.payload[0]=0;assert(!blocked(packet));
+  packet.payload[0]=0x8F;packet.payload[101]='X';assert(!blocked(packet));
   command("del fr all");command("set fr.4 any l=0 d");
   packet.payload_len=0;assert(blocked(packet));packet.payload_len=1;assert(!blocked(packet));
   command("del fr all");command("set fr.4 any i=!r:RDU,SEA d");

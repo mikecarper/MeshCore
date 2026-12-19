@@ -148,6 +148,10 @@ same six rules.
         <span>High-traffic mesh</span>
         <code>when type=control hops=1+ do drop<br>when type=req hops=3+ do drop; same for type=grp_data<br>when type=response hops=9+ do drop; same for type=anon_req and type=path</code>
       </button>
+      <button type="button" data-example="advert_drop">
+        <span>Drop adverts named MDJ plus one character</span>
+        <code>when type=advert name=^MDJ.$ do drop</code>
+      </button>
       <button type="button" data-example="sender_drop">
         <span>Drop Public messages from “Noisy User”</span>
         <code>when type=grp_txt channel=public sender="Noisy User" do drop</code>
@@ -271,6 +275,14 @@ same six rules.
           <input data-field="sender" maxlength="31" placeholder="Noisy User">
         </label>
         <label>
+          Advert name or pattern
+          <input data-field="advert-name" maxlength="63" placeholder="MDJR or ^MDJ.$">
+        </label>
+        <label>
+          Advert public key or prefix
+          <input data-field="pubkey" maxlength="64" placeholder="8F0E8036">
+        </label>
+        <label>
           Traffic path (firmware mode)
           <select data-field="via">
             <option value="radio">Normal radio forwarding</option>
@@ -289,6 +301,13 @@ same six rules.
         </label>
       </div>
 
+      <p class="filter-field-help">
+        For ADVERT, use <code>MDJR</code> for one exact name, <code>^MDJ.$</code>
+        for one ASCII character after MDJ, or <code>^MDJ.*</code> for every MDJ prefix.
+        The preview also supports simple lists like <code>^MDJ[012BR]$</code>.
+        A public key narrows the match to that origin or key prefix.
+        See <a href="../flood_filtering/#advert-names-and-public-keys">firmware commands and patterns</a>.
+      </p>
       <p class="filter-field-help">
         The preview's sender condition matches an exact name, ignoring case.
         To stop repeating that name's Public channel messages on a repeater,
@@ -602,6 +621,14 @@ same six rules.
       <label>
         Decrypted sender
         <input data-packet="sender" placeholder="Noisy User">
+      </label>
+      <label>
+        Advert name
+        <input data-packet="advert-name" maxlength="31" placeholder="MDJR">
+      </label>
+      <label>
+        Advert public key
+        <input data-packet="pubkey" maxlength="64" placeholder="64 hex digits">
       </label>
       <label>
         Passive blacklist result

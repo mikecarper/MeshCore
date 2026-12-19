@@ -159,6 +159,58 @@ static void parserAndRollback(){
   set(mesh,".3 any route=direct drop");assert(mesh.rows[2].extra.route==FloodRuleExtensions::DirectRoute);
   set(mesh,".4 any",true,false);assert(mesh.rows[3].drop_on_match);
 }
+static void advertSelectors(){
+  MyMesh mesh;
+  mesh::Packet packet;
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_ADVERT<<PH_TYPE_SHIFT);
+  packet.payload[100]=ADV_NAME_MASK|ADV_TYPE_CHAT;
+  auto matches=[&](const char* name){
+    packet.payload_len=101+strlen(name);
+    memcpy(packet.payload+101,name,strlen(name));
+    return mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0);
+  };
+  set(mesh,R"( type=advert name="^MDJ.$" drop)");
+  assert(mesh.rows[0].drop_on_match);
+  for(const char* name:{"MDJR","MDJ1","MDJ2","MDJ0","MDJB"}){
+    ++packet.payload[0];
+    assert(matches(name)==1);
+  }
+  for(const char* name:{"MDJ","MDJ12","mdj1","XMDJR"})assert(!matches(name));
+  assert(matches("MDJX"));
+  packet.header=ROUTE_TYPE_TRANSPORT_FLOOD|(PAYLOAD_TYPE_ADVERT<<PH_TYPE_SHIFT);
+  assert(matches("MDJR"));
+  packet.header=ROUTE_TYPE_DIRECT|(PAYLOAD_TYPE_ADVERT<<PH_TYPE_SHIFT);
+  assert(!matches("MDJR"));
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_ADVERT<<PH_TYPE_SHIFT);
+  set(mesh,R"(.1 type=advert name="^MDJ[012BR]$" drop)");
+  for(const char* name:{"MDJR","MDJ1","MDJ2","MDJ0","MDJB"})assert(matches(name));
+  assert(!matches("MDJX")&&!matches("MDJ12"));
+  set(mesh,R"(.1 type=advert name="^MDJ.*" drop)");
+  assert(matches("MDJ")&&matches("MDJ12")&&!matches("XMDJR"));
+  set(mesh,R"(.1 type=advert name="(?i)^MDJ[012BR]$" drop)");
+  assert(matches("mdjr")&&!matches("MDJ3"));
+  set(mesh,R"(.1 type=advert name="MDJ. 1" drop)");
+  assert(matches("MDJ. 1")&&!matches("MDJx 1")&&!matches("MDJ. 12"));
+  set(mesh,".1 type=advert pubkey=00ab drop");
+  packet.payload[0]=0;packet.payload[1]=0xAB;
+  assert(matches("Renamed"));
+  packet.payload[1]=0xAC;
+  assert(!matches("Renamed"));
+  for(const char* invalid:{".2 type=any name=MDJ drop",".2 type=req pubkey=00 drop",
+      ".2 type=advert name= drop",".2 type=advert name=^[ drop",
+      ".2 type=advert name=(?i) drop",
+      ".2 type=advert name=12345678901234567890123456789012 drop",
+      ".2 type=advert name=A name=B drop",".2 type=advert pubkey=AB pubkey=00 drop",
+      ".2 type=advert sender=X name=Y drop",".2 type=advert pubkey=ab text=Y drop",
+      ".2 type=advert name=MDJ channel=public drop",".2 type=advert pubkey= drop",
+      ".2 type=advert pubkey=ABC drop",".2 type=advert pubkey=ZZ drop",
+      ".2 type=advert pubkey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef01 drop"})
+    set(mesh,invalid,false);
+  set(mesh,".2 type=advert name=MDJR mode=bridge,cross drop");
+  assert(!matches("MDJR"));
+  for(uint8_t context:{FloodFilterPolicy::RULE_MODE_BRIDGE,FloodFilterPolicy::RULE_MODE_CROSS})
+    assert(mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,context)==2);
+}
 static void allowAndDirect(){
   MyMesh mesh;
   set(mesh,".1 grp_txt c=#weather n=^Alice$ a pri=2 rt=a");
@@ -341,6 +393,7 @@ static void dailyRuleActivity() {
 int main() {
   subscriptionOwnership();
   parserAndRollback();
+  advertSelectors();
   allowAndDirect();
   budgetExhaustion();
   caseInsensitiveSenders();

@@ -261,6 +261,31 @@ static void content() {
   row = {}; decrypts = 0;
   assert(matchesContent(row, static_cast<const mesh::Packet*>(nullptr), nullptr, 0) && decrypts == 0);
 }
+static void adverts() {
+  mesh::Packet p;
+  p.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_ADVERT<<PH_TYPE_SHIFT);
+  p.payload[0]=0x8F; p.payload[1]=0x0E;
+  const auto both=parse(R"(name="^MDJ.$" pubkey=8f0e)");
+  const auto key=parse("pubkey=8F0E");
+  auto matches=[&](const Fields& row){return matchesContent(row,&p,nullptr,0);};
+  assert(!contentRequested(both) && !strcmp(both.text,"8F0E"));
+  decrypts=0;
+  p.payload_len=99; assert(!matches(key));
+  p.payload_len=100; assert(matches(key) && !matches(both));
+  p.payload[100]=ADV_TYPE_REPEATER|ADV_NAME_MASK|ADV_LATLON_MASK|ADV_FEAT1_MASK|ADV_FEAT2_MASK;
+  p.payload_len=112; assert(!matches(key) && !matches(both));
+  p.payload_len=113; assert(matches(key) && !matches(both));
+  memcpy(p.payload+113,"MDJR",5);
+  p.payload_len=118; assert(matches(both));
+  uint32_t work=0; bool exceeded=false;
+  assert(!matchesContent(both,&p,nullptr,0,&work,false,&exceeded) && exceeded);
+  p.payload[0]=0; assert(!matches(both));
+  p.payload[0]=0x8F; p.payload[113]='X'; assert(matches(key) && !matches(both));
+  p.payload[113]='M'; p.payload[100]&=~ADV_NAME_MASK; assert(!matches(both));
+  p.payload_len=133; assert(!matches(key));
+  p.payload_len=118; p.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_GRP_TXT<<PH_TYPE_SHIFT);
+  assert(!matches(key) && !matches(both) && !decrypts);
+}
 struct ByteReader {
   std::vector<uint8_t> bytes; size_t position = 0;
   size_t read(uint8_t* out, size_t size) {
@@ -346,8 +371,31 @@ static void storage() {
   const char* sample = "gHiSlAiNe mAxWeLl";
   assert(mesh::flood::matchTextPattern(loaded.sender, strlen(loaded.sender),
       reinterpret_cast<const uint8_t*>(sample), strlen(sample)) == mesh::flood::PatternMatchResult::Match);
+  source = parse("name=^MDJ.$ pubkey=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef enabled=off");
+  source.fleet_owner=4;
+  bytes.clear();
+  assert(writeFields(writer,source) && bytes[7]==0x81);
+  ByteReader advert{bytes};
+  assert(readFields(advert,loaded) && sameFields(source,loaded));
+  assert(loaded.advert && loaded.disabled && loaded.fleet_owner==4 && strlen(loaded.text)==64);
+  mesh::Packet packet;
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_ADVERT<<PH_TYPE_SHIFT);
+  packet.payload_len=105;packet.payload[100]=ADV_NAME_MASK;
+  memcpy(packet.payload+101,"MDJ2",4);
+  for(int i=0;i<32;++i)packet.payload[i]=(i%8)*0x22+1;
+  assert(matchesContent(loaded,&packet,nullptr,0));
+  ++packet.payload[31];assert(!matchesContent(loaded,&packet,nullptr,0));
+  loaded.fleet_owner=0;
+  for(bool compact:{false,true}){
+    StringWriter out;appendFields(out,loaded,compact);
+    assert(sameFields(loaded,parse(out.text.c_str())));
+  }
+  for(uint8_t bad:{0,90}){
+    ByteReader corrupt{bytes};corrupt.bytes.back()=bad;
+    assert(!readFields(corrupt,loaded));
+  }
 }
-int main() { parsing(); envelopesAndProbability(); paths(); content(); storage(); }
+int main() { parsing(); envelopesAndProbability(); paths(); content(); adverts(); storage(); }
 '''
 
 

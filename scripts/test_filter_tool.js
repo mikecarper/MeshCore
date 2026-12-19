@@ -246,6 +246,46 @@ test("enforces ACL 5 filter-manager boundaries", () => {
   assert.strictEqual(rule.targetKind, "scope");
 });
 
+test("distinguishes exact, one-byte, listed, and unrestricted advert names", () => {
+  const select = name => tool.parseDefinition('policy set test when type=advert name="' + name + '" do drop');
+  const matches = (rule, advertName) => tool.matchRule(rule, { type: "advert", hops: 0, advertName }).matched;
+  const single = select("^MDJ.$");
+  for (const name of ["MDJR", "MDJ1", "MDJ2", "MDJ0", "MDJB", "MDJX"]) assert(matches(single, name));
+  for (const name of ["MDJ", "MDJ12", "XMDJR", "mdjr", "MDJé", ""]) assert(!matches(single, name));
+  assert(matches(select("^MDJ.*"), "MDJ"));
+  assert(matches(select("^MDJ.*"), "MDJ12"));
+  assert(!matches(select("^MDJ.*"), "XMDJ"));
+  assert(matches(select("(?i)^MDJ[012BR]$"), "mdjb"));
+  assert(!matches(select("^MDJ[012BR]$"), "MDJX"));
+  const exact = select("MDJ. 1");
+  assert(matches(exact, "MDJ. 1") && !matches(exact, "MDJX 1"));
+  assert.deepStrictEqual(tool.parseDefinition(tool.buildDefinition(exact)), exact);
+  assertToolError(() => select("^(A+)+$"), /Preview supports/);
+  assertToolError(() => select("é".repeat(16)), /31 bytes/);
+  for (const option of ["name=", "pubkey=FFF", "pubkey=GG", "name=A name=B", "pubkey=" + "AB".repeat(33)]) {
+    assertToolError(() => tool.parseDefinition("policy set bad when type=advert " + option + " do drop"), /advert/i);
+  }
+  assertToolError(() => tool.parseDefinition("policy set bad when type=any name=A do drop"), /type=advert/);
+});
+
+test("decodes advert metadata and checks both the name and origin key", () => {
+  const pubkey = "8F0E8036" + "01".repeat(28);
+  const header = "1100" + pubkey + "00".repeat(68);
+  const decoded = tool.decodeRawPacketHex(header + "F1" + "00".repeat(12) + "4D444A5200");
+  assert.strictEqual(decoded.advertName, "MDJR");
+  assert.strictEqual(decoded.pubkey, pubkey);
+  const rule = tool.parseDefinition("policy set test when type=advert pubkey=8f0e name=^MDJ.$ do drop");
+  assert.strictEqual(rule.pubkey, "8F0E");
+  assert.deepStrictEqual(tool.parseDefinition(tool.buildDefinition(rule)), rule);
+  const facts = { type: "advert", hops: 3, pubkey, advertName: decoded.advertName };
+  assert(tool.simulatePolicy([rule], facts).decision.drop);
+  assert(!tool.matchRule(rule, { ...facts, pubkey: "AB".repeat(32) }).matched);
+  assert(!tool.matchRule(rule, { ...facts, advertName: "NEW" }).matched);
+  assert.strictEqual(tool.decodeRawPacketHex(header).pubkey, pubkey);
+  assert.strictEqual(tool.decodeRawPacketHex(header + "F1").pubkey, "");
+  assert.strictEqual(tool.decodeRawPacketHex(header + "00".repeat(33)).pubkey, "");
+});
+
 test("limits decrypted sender matching to the content phase", () => {
   assertToolError(
     () => tool.parseDefinition('policy set early-sender phase=forward owner=filter priority=1 when route=flood type=grp_txt hops=all sender="Noisy User" do drop'),

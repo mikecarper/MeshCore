@@ -6143,7 +6143,7 @@ worked moderation examples, see [Flood Filtering and Moderation](flood_filtering
 - `get fr[.<n>]` (numbered form returns a complete short setter for copying)
 - `set fr[.<n>] <type> [h=<range>] [m=r|b|c|bc] [c=<channel>] [pb=any|1|2|2+|3] <d|s=<scope>|r=<region>|q=<N>|r|s> [...]`
 - `del fr.<n>` or `del fr all`
-- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [priority=<0-255>] [tx=slow] [suspend=tempradio]`
+- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [priority=<0-255>] [tx=slow] [suspend=tempradio]`
 - `del flood.rule.<n>`
 - `del flood.rule all`
 - `get flood.filter`
@@ -6159,7 +6159,7 @@ worked moderation examples, see [Flood Filtering and Moderation](flood_filtering
 - `del flood.filter.<n>`
 - `del flood.filter all`
 
-Generalized rows also accept `sender=`, `text=`, `len=`, `route=`, `prob=`,
+Generalized rows also accept `name=`, `pubkey=`, `sender=`, `text=`, `len=`, `route=`, `prob=`,
 `enabled=`, and anchored `path=` chains. These use the same table and ordering;
 see the parameters and short forms below.
 
@@ -6228,6 +6228,12 @@ permitted slot range; numbered getters show rows without compact-list truncation
   recent; both require exactly the chain. Commas may replace `>`.
   Each ID must use the packet's complete hash width. Direct paths and TRACE
   SNR bytes never match. `path=blacklist` remains the separate unordered table.
+- `name=` and `pubkey=` require `type=advert`. Use
+  `set flood.rule type=advert name="^MDJ.$" drop` for MDJ plus one ASCII
+  character or `set flood.rule type=advert name="^MDJ.*" drop` for every
+  name beginning with MDJ. A plain name matches exactly. The public key
+  accepts 1–32 whole bytes in hex. Both conditions must match when combined.
+  See [advert names and public keys](flood_filtering.md#advert-names-and-public-keys).
 - `sender=<pattern>` (`n=`), `text=<pattern>` (`x=`): Patterns on the decrypted
   sender name and message body. Matching is case-sensitive by default; a
   leading `(?i)` ignores ASCII letter case in literals and character classes.
@@ -6388,9 +6394,10 @@ The packet is still received and can still be logged. Rules are persistent
 data and can be changed over serial or authenticated remote CLI without an OTA
 or reboot. `flood.rule` and `flood.filter` address the same table on extended
 builds; FPF6 files are migrated in memory and the next save writes FPF7.
-New sender/text, length, route, probability, enabled-state, or extended-path
-fields use FPF8 instead. Old firmware without FPF8 support cannot load that
-table; remove the new fields before downgrading and keep a copy of the rules.
+Advert name/key, sender/text, length, route, probability, enabled-state and
+extended-path fields use FPF8. Keep a copy of the rules before downgrading.
+Remove any selectors the older firmware lacks, including advert names and
+keys on earlier FPF8 builds, or it may reject the entire filter table.
 FPF1-FPF5 files are rejected and filtering fails open. FPF7/FPF8 store canonical
 region names rather than transient numeric region
 IDs. Removing, reordering, or reusing a region ID therefore cannot silently

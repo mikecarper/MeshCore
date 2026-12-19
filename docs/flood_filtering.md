@@ -499,7 +499,7 @@ table. The evaluator is fixed firmware, but every row is data, so an
 authenticated operator can add, replace, inspect, or delete a row without an
 OTA or reboot. Existing `flood.filter` commands remain compatible. FPF6,
 FPF7, and FPF8 files are accepted; FPF1-FPF5 files are rejected and filtering
-fails open. New sender/text, payload-length, route, probability, enabled-state,
+fails open. Advert name/key, sender/text, payload-length, route, probability, enabled-state
 or extended-path fields are stored in FPF8. Tables using only older fields
 retain FPF7. Firmware without FPF8 support cannot load an FPF8 table; remove
 the new fields before downgrading and keep a copy of the rules.
@@ -537,6 +537,7 @@ The extended form is:
 set flood.rule[.<slot>] type=<type> [mode=radio|bridge|cross|bridge,cross]
     [hops=<range>] [channel=<channel>] [hashbytes=any|1|2|2+|3]
     [prefix=<ID[,ID...]>|path=[^]ID>ID...[$]] [in=<input-scope>]
+    [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>]
     [sender=<pattern>] [text=<pattern>] [len=<range>] [route=flood|direct|any]
     [prob=<1-100>] [enabled=on|off] <action> [rate=<N>/min]
     [priority=<0-255>] [stop] [tx=fast|slow] [suspend=tempradio]
@@ -610,6 +611,7 @@ Match fields:
     Saved older prefix rules keep their start-anchored meaning. When retyping an
     older `path=A1,B2` command, use `prefix=A1,B2` or `pa=^A1>B2` to retain it.
 
+- [`name=` and `pubkey=`](#advert-names-and-public-keys) select the origin of a `type=advert` packet.
 - `sender=` (`n=`) and `text=` (`x=`) match decrypted group text. An explicit
   authenticated channel (`public`, `#name`, or a channel key) is required;
   a raw channel hash is insufficient. See [content patterns](#content-patterns).
@@ -692,6 +694,38 @@ more received hops and no incoming transport scope. `in=none` checks the
 original packet before any scope rewrite. With a scope present, even one the
 repeater cannot resolve to a configured region, the repeater applies its usual
 forwarding policy.
+
+### Advert names and public keys
+
+Choose **one** rule for the names you want to stop forwarding.
+
+| Match | Command |
+|---|---|
+| Only MDJR | `set flood.rule type=advert name="MDJR" drop` |
+| Just MDJ0, MDJ1, MDJ2, MDJB and MDJR | `set flood.rule type=advert name="^MDJ[012BR]$" drop` |
+| MDJ plus exactly one ASCII character | `set flood.rule type=advert name="^MDJ.$" drop` |
+| Any name starting with MDJ, including MDJ and MDJ12 | `set flood.rule type=advert name="^MDJ.*" drop` |
+| Any name from an origin whose public key starts with 8F0E8036 | `set flood.rule type=advert pubkey=8F0E8036 drop` |
+
+Plain names match the entire name, including spaces and punctuation. Matching
+is case-sensitive. A leading `^` or `(?i)` selects the [pattern syntax](#content-patterns).
+For example, `name="(?i)^MDJ.$"` also matches mdjr. A dot consumes one byte,
+so a multibyte UTF-8 character takes more than one dot. A literal name can be
+up to 31 bytes and a pattern up to 63. Unnamed adverts never match a name.
+
+Use the full 64 hex digits of the originating public key to select one node
+even if it changes its name. Shorter prefixes can match multiple nodes.
+Use complete byte pairs without separators or `0x`. With both selectors in
+one rule, the name **and** key must match. Read individual selectors with
+`get flood.rule.1 name` or `get flood.rule.1 pubkey` for slot 1.
+
+These rules affect this node's forwarding. They leave Discover history,
+local reception, other repeaters and other packet types alone. To also block
+bridge and radio crossover traffic, add a separate rule such as
+`set flood.rule type=advert name="^MDJ.$" mode=bridge,cross drop`.
+
+Remove rules containing these selectors before downgrading. Older firmware
+can reject the entire FPF8 filter table if it contains an advert selector.
 
 ### Content patterns
 

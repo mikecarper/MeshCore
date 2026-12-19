@@ -1202,12 +1202,9 @@ void FloodRuleEngine::format(const char* args, char* reply, bool compact) const 
       field = skipSpaces(field);
       if (!parseUnsigned(slot_text, RULE_SLOTS, slot) || !slot || !_entries[slot - 1].active) {
         copyString(reply, "Err - empty or invalid filter slot", 160);
-      } else if (asciiEqual(field, "n") || asciiEqual(field, "sender")) {
-        snprintf(reply, 160, "> %s", _entries[slot - 1].extra.sender);
-      } else if (asciiEqual(field, "x") || asciiEqual(field, "text")) {
-        snprintf(reply, 160, "> %s", _entries[slot - 1].extra.text);
       } else {
-        copyString(reply, "Err - field is sender/n or text/x", 160);
+        FloodRuleExtensions::formatSelector(_entries[slot - 1].extra, field,
+                                            asciiEqual, reply, 160);
       }
       return;
     }
@@ -1785,6 +1782,10 @@ void FloodRuleEngine::set(const char* args, char* reply,
   candidate.transport_modes = transport_modes;
   candidate.extra = extra;
   candidate.extra.fleet_owner = _fleet_owner;
+  if (extra.advert && payload_type != PAYLOAD_TYPE_ADVERT) {
+    strcpy(reply, "Err - name/pubkey requires type=advert");
+    return;
+  }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {
     copyString(reply, "Err - invalid rule fields or flood-only action on a direct route", 160);
     return;

@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <Packet.h>
+#include "AdvertDataLayout.h"
+#include "AdvertSignature.h"
 #include "FloodRuleTargets.h"
 #include "TxtDataHelpers.h"
 #include "FloodTextPattern.h"
@@ -26,12 +28,15 @@ struct Fields {
   uint8_t route;
   uint8_t probability;
   uint8_t path_position;
-  uint8_t disabled;
-  uint8_t payload_set : 4;
+  uint8_t disabled : 1;
+  uint8_t advert : 1;
+  uint8_t payload_set : 2;
   uint8_t fleet_owner : 4;  // 0 = local, 1..4 = numbered filter subscription
   uint8_t path_tail[3];
+  // Mutually exclusive with group content. Advert rows store the name and
+  // uppercase origin key here, with space for a complete 32-byte key in hex.
   char sender[64];
-  char text[64];
+  char text[2 * PUB_KEY_SIZE + 1];
 };
 static_assert(MAX_PACKET_PAYLOAD <= UINT8_MAX, "Extended rule payload bounds need one byte");
 static_assert(sizeof(Fields) == 138, "Update the extended filter RAM budget");
@@ -54,7 +59,7 @@ inline bool sameFields(const Fields& left, const Fields& right) {
   return left.fleet_owner == right.fleet_owner && left.min_payload == right.min_payload && left.max_payload == right.max_payload
       && left.route == right.route && left.probability == right.probability
       && left.path_position == right.path_position && left.disabled == right.disabled
-      && left.payload_set == right.payload_set
+      && left.payload_set == right.payload_set && left.advert == right.advert
       && !memcmp(left.path_tail, right.path_tail, sizeof(left.path_tail))
       && !strcmp(left.sender, right.sender) && !strcmp(left.text, right.text);
 }
@@ -67,24 +72,68 @@ inline bool tableUsesExtensions(const Entry* entries, unsigned count) {
 }
 
 inline bool contentRequested(const Fields& fields) {
-  return fields.sender[0] || fields.text[0];
+  return !fields.advert && (fields.sender[0] || fields.text[0]);
+}
+
+template <typename Equal>
+inline void formatSelector(const Fields& fields, const char* field, Equal equal,
+                           char* reply, size_t size) {
+  const char* value = nullptr;
+  if (fields.advert) {
+    if (equal(field, "name")) value = fields.sender;
+    else if (equal(field, "pubkey")) value = fields.text;
+  } else {
+    if (equal(field, "n") || equal(field, "sender")) value = fields.sender;
+    else if (equal(field, "x") || equal(field, "text")) value = fields.text;
+  }
+  if (value) snprintf(reply, size, "> %s", value);
+  else snprintf(reply, size, "Err - field: %s", fields.advert ? "name|pubkey" : "sender/n|text/x");
+}
+
+inline int hexValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+inline bool advertPattern(const char* name) {
+  return name[0] == '^' || !strncmp(name, "(?i)", 4);
+}
+
+inline bool validAdvertName(const char* name) {
+  const size_t len = strlen(name);
+  return advertPattern(name) ? strcmp(name, "(?i)") && mesh::flood::textPatternValid(name, len)
+                             : len < MAX_ADVERT_DATA_SIZE;
+}
+
+inline bool validAdvertKey(const char* key) {
+  const size_t len = strlen(key);
+  if (!len || len > 2 * PUB_KEY_SIZE || (len & 1)) return false;
+  for (size_t i = 0; i < len; ++i)
+    if (hexValue(key[i]) < 0) return false;
+  return true;
 }
 
 inline bool validFields(const Fields& fields) {
-  return fields.fleet_owner <= 4 && fields.route <= AnyRoute && fields.probability <= 100
-      && fields.path_position <= Exact && fields.disabled <= 1 && fields.payload_set <= 1
+  if (!memchr(fields.sender, 0, sizeof(fields.sender))
+      || !memchr(fields.text, 0, sizeof(fields.text))) return false;
+  const bool selectors = fields.advert
+      ? (fields.sender[0] || fields.text[0]) && validAdvertName(fields.sender)
+          && (!fields.text[0] || validAdvertKey(fields.text))
+      : mesh::flood::textPatternValid(fields.sender, strlen(fields.sender))
+          && mesh::flood::textPatternValid(fields.text, strlen(fields.text));
+  return selectors && fields.fleet_owner <= 4 && fields.route <= AnyRoute && fields.probability <= 100
+      && fields.path_position <= Exact && fields.payload_set <= 1
       && fields.min_payload <= MAX_PACKET_PAYLOAD
       && fields.max_payload <= MAX_PACKET_PAYLOAD
-      && (!fields.payload_set || fields.min_payload <= fields.max_payload)
-      && memchr(fields.sender, 0, sizeof(fields.sender))
-      && memchr(fields.text, 0, sizeof(fields.text))
-      && mesh::flood::textPatternValid(fields.sender, strlen(fields.sender))
-      && mesh::flood::textPatternValid(fields.text, strlen(fields.text));
+      && (!fields.payload_set || fields.min_payload <= fields.max_payload);
 }
 
 template<typename Entry>
 inline bool validRuleFields(const Entry& entry) {
   if (!validFields(entry.extra)) return false;
+  if (entry.extra.advert && (entry.payload_type != PAYLOAD_TYPE_ADVERT || entry.channel_key_len)) return false;
   const bool path_valid = entry.path_hops == 0
       ? entry.path_hash_size <= 3 || entry.path_hash_size == 0x82
       : entry.path_hash_size >= 1 && entry.path_hash_size <= 3
@@ -162,7 +211,13 @@ inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* re
   else if ((length == 5 && !strncmp(token, "route", 5)) || (length == 2 && !strncmp(token, "rt", 2))) bit = 3;
   else if ((length == 4 && !strncmp(token, "prob", 4)) || (length == 2 && !strncmp(token, "pr", 2))) bit = 4;
   else if ((length == 7 && !strncmp(token, "enabled", 7)) || (length == 1 && *token == 'e')) bit = 5;
+  else if (length == 4 && !strncmp(token, "name", 4)) bit = 6;
+  else if (length == 6 && !strncmp(token, "pubkey", 6)) bit = 7;
   else return 0;
+  if ((bit >= 6 && (seen & 3)) || (bit <= 1 && fields.advert)) {
+    strcpy(reply, "Err - name/pubkey cannot mix with sender/text");
+    return -1;
+  }
   if (seen & (1U << bit)) {
     strcpy(reply, "Err - duplicate rule parameter");
     return -1;
@@ -209,9 +264,25 @@ inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* re
     valid = unsignedValue(value, 100, probability) && probability != 0;
     if (valid) fields.probability = probability == 100 ? 0 : uint8_t(probability);
     else strcpy(reply, "Err - prob must be 1-100");
+  } else if (bit == 5) {
+    uint8_t disabled;
+    valid = enabledValue(value, disabled);
+    if (valid) fields.disabled = disabled;
+    else strcpy(reply, "Err - enabled is on or off");
+  } else if (bit == 6) {
+    valid = *value && validAdvertName(value);
+    if (valid) {
+      fields.advert = 1;
+      strcpy(fields.sender, value);
+    } else strcpy(reply, "Err - invalid advert name or pattern");
   } else {
-    valid = enabledValue(value, fields.disabled);
-    if (!valid) strcpy(reply, "Err - enabled is on or off");
+    valid = validAdvertKey(value);
+    if (valid) {
+      fields.advert = 1;
+      size_t i = 0;
+      for (; value[i]; ++i) fields.text[i] = "0123456789ABCDEF"[hexValue(value[i])];
+      fields.text[i] = 0;
+    } else strcpy(reply, "Err - pubkey needs 1-32 hex bytes");
   }
   return valid ? 1 : -1;
 }
@@ -255,13 +326,6 @@ inline uint32_t probabilityRoll(const PacketType* packet, uint32_t seed,
   hash ^= hash >> 13;
   hash *= 0xc2b2ae35UL;
   return hash ^ (hash >> 16);
-}
-
-inline int hexValue(char c) {
-  if (c >= '0' && c <= '9') return c - '0';
-  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-  return -1;
 }
 
 inline bool parsePath(const char* value, uint8_t& width, uint8_t& hops,
@@ -320,12 +384,47 @@ inline bool pathMatches(const Fields& fields, const mesh::Packet* packet,
   return false;
 }
 
+// Match only origin metadata, never the relay path or signature bytes.
+// Normal mesh admission remains responsible for signature verification.
+template <typename PacketType>
+inline bool matchesAdvert(const Fields& fields, const PacketType* packet, uint32_t* work,
+                          bool conservative, bool* budget_exceeded) {
+  if (!packet || packet->getPayloadType() != PAYLOAD_TYPE_ADVERT
+      || packet->payload_len < AdvertSignature::kHeaderLen
+      || packet->payload_len > AdvertSignature::kHeaderLen + MAX_ADVERT_DATA_SIZE) return false;
+  const uint8_t* app = packet->payload + AdvertSignature::kHeaderLen;
+  const size_t size = packet->payload_len - AdvertSignature::kHeaderLen;
+  if (!AdvertDataLayout::hasCompletePrefix(app, size)) return false;
+  for (size_t i = 0; fields.text[i]; i += 2) {
+    if (packet->payload[i / 2] != hexValue(fields.text[i]) * 16 + hexValue(fields.text[i + 1]))
+      return false;
+  }
+  if (!fields.sender[0]) return true;
+  if (!size || !(app[0] & ADV_NAME_MASK)) return false;
+  const size_t offset = AdvertDataLayout::prefixLength(app[0]);
+  const uint8_t* name = app + offset;
+  // AdvertDataParser exposes a C string, including for zero-padded names.
+  size_t len = 0;
+  while (len < size - offset && name[len]) ++len;
+  if (!len) return false;
+  if (!advertPattern(fields.sender))
+    return len == strlen(fields.sender) && !memcmp(name, fields.sender, len);
+  const auto result = mesh::flood::matchTextPattern(fields.sender, strlen(fields.sender),
+      name, len, false, work);
+  if (result == mesh::flood::PatternMatchResult::BudgetExceeded) {
+    if (budget_exceeded) *budget_exceeded = true;
+    return conservative;
+  }
+  return result == mesh::flood::PatternMatchResult::Match;
+}
+
 template <typename PacketType, typename Crypto = mesh::Utils>
 inline bool matchesContent(const Fields& fields, const PacketType* packet,
                            const uint8_t* secret, uint8_t key_len,
                            uint32_t* work = nullptr, bool conservative = false,
                            bool* budget_exceeded = nullptr) {
   if (budget_exceeded) *budget_exceeded = false;
+  if (fields.advert) return matchesAdvert(fields, packet, work, conservative, budget_exceeded);
   if (!contentRequested(fields)) return true;
   if (!packet || !secret || (key_len != 16 && key_len != 32)
       || packet->getPayloadType() != PAYLOAD_TYPE_GRP_TXT
@@ -367,13 +466,15 @@ bool readFields(File& file, Fields& fields) {
       || minimum > MAX_PACKET_PAYLOAD || maximum > MAX_PACKET_PAYLOAD) return false;
   fields.min_payload = uint8_t(minimum);
   fields.max_payload = uint8_t(maximum);
-  // Ordinary rows retain the original 0/1 flag. A tagged value binds a
-  // subscription to this row in the same atomic save as the rule itself.
-  uint8_t payload_flag = 0;
+  // Bit 7 of the disabled byte tags advert selectors. The separate payload
+  // byte retains the subscription tag. Both default to the legacy 0/1 values.
+  uint8_t payload_flag = 0, flags = 0;
   uint8_t sender_size = 0, text_size = 0;
   if (!read(&fields.route, 1) || !read(&fields.probability, 1)
-      || !read(&fields.path_position, 1) || !read(&fields.disabled, 1)
+      || !read(&fields.path_position, 1) || !read(&flags, 1) || (flags & 0x7E)
       || !read(&payload_flag, 1)) return false;
+  fields.disabled = flags & 1;
+  fields.advert = flags >> 7;
   if (payload_flag > 1) {
     if (payload_flag < 0xA2 || payload_flag > 0xA9) return false;
     fields.fleet_owner = (payload_flag - 0xA0) >> 1;
@@ -381,20 +482,21 @@ bool readFields(File& file, Fields& fields) {
   fields.payload_set = payload_flag & 1;
   return read(fields.path_tail, 3)
       && read(&sender_size, 1) && sender_size < sizeof(fields.sender)
-      && read(fields.sender, sender_size)
+      && read(fields.sender, sender_size) && !memchr(fields.sender, 0, sender_size)
       && read(&text_size, 1) && text_size < sizeof(fields.text)
-      && read(fields.text, text_size) && validFields(fields);
+      && read(fields.text, text_size) && !memchr(fields.text, 0, text_size) && validFields(fields);
 }
 
 template <typename Writer>
 bool writeFields(Writer& write, const Fields& fields) {
   const uint16_t minimum = fields.min_payload, maximum = fields.max_payload;
+  const uint8_t flags = fields.disabled | (fields.advert << 7);
   const uint8_t payload_flag = fields.payload_set | (fields.fleet_owner ? 0xA0 | (fields.fleet_owner << 1) : 0);
   uint8_t sender_size = uint8_t(strlen(fields.sender));
   uint8_t text_size = uint8_t(strlen(fields.text));
   return write(&minimum, 2) && write(&maximum, 2)
       && write(&fields.route, 1) && write(&fields.probability, 1)
-      && write(&fields.path_position, 1) && write(&fields.disabled, 1)
+      && write(&fields.path_position, 1) && write(&flags, 1)
       && write(&payload_flag, 1)
       && write(fields.path_tail, 3)
       && write(&sender_size, 1) && write(fields.sender, sender_size)
@@ -413,8 +515,13 @@ void appendQuoted(Writer& writer, const char* key, const char* value) {
 
 template <typename Writer>
 void appendFields(Writer& writer, const Fields& fields, bool compact) {
-  if (fields.sender[0]) appendQuoted(writer, compact ? "n" : "sender", fields.sender);
-  if (fields.text[0]) appendQuoted(writer, compact ? "x" : "text", fields.text);
+  if (fields.advert) {
+    if (fields.sender[0]) appendQuoted(writer, "name", fields.sender);
+    if (fields.text[0]) writer.append(" pubkey=%s", fields.text);
+  } else {
+    if (fields.sender[0]) appendQuoted(writer, compact ? "n" : "sender", fields.sender);
+    if (fields.text[0]) appendQuoted(writer, compact ? "x" : "text", fields.text);
+  }
   if (fields.payload_set) {
     const char* key = compact ? "l" : "len";
     if (fields.max_payload == fields.min_payload) writer.append(" %s=%u", key, unsigned(fields.min_payload));

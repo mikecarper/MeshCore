@@ -114,6 +114,58 @@
     throw new FilterToolError("Packet payload type must be one exact known type.");
   }
 
+  function advertKey(value, packet = false) {
+    const key = clean(value).toUpperCase();
+    if (key && !/^(?:[0-9A-F]{2}){1,32}$/.test(key)) {
+      throw new FilterToolError("Advert public key needs 1–32 complete hex bytes.");
+    }
+    if (packet && key && key.length !== 64) throw new FilterToolError("Enter the complete 64-digit advert public key.");
+    return key;
+  }
+
+  function nameBytes(value, limit) {
+    const bytes = new TextEncoder().encode(value);
+    if (bytes.length > limit || value.includes("\0")) throw new FilterToolError("Invalid advert name or pattern. Maximum " + limit + " bytes.");
+    return String.fromCharCode(...bytes);
+  }
+
+  // Preview a bounded subset of FloodTextPattern. Never run an imported
+  // expression through the browser's backtracking regexp engine.
+  function advertNameMatches(selector, name) {
+    const fold = selector.startsWith("(?i)");
+    if (!fold && !selector.startsWith("^")) {
+      return nameBytes(selector, 31) === nameBytes(name, 31);
+    }
+    const ascii = text => fold ? text.replace(/[A-Z]/g, c => c.toLowerCase()) : text;
+    const pattern = ascii(nameBytes(selector, 63)).slice(fold ? 4 : 0);
+    const bytes = ascii(nameBytes(name, 31));
+    const unsupported = () => {
+      throw new FilterToolError("Preview supports exact names and ^ patterns with dots, simple lists like [012BR], a final .* or .+, and optional $. Use the CLI for other patterns.");
+    };
+    if (!pattern.startsWith("^")) unsupported();
+    const end = pattern.endsWith("$");
+    const body = pattern.slice(1, end ? -1 : undefined);
+    const tail = body.endsWith(".*") || body.endsWith(".+");
+    const fixed = tail ? body.slice(0, -2) : body;
+    let matches = Boolean(bytes);
+    let pos = 0;
+    for (let i = 0; i < fixed.length; i++, pos++) {
+      const c = fixed[i];
+      if (c === "[") {
+        const close = fixed.indexOf("]", i + 1);
+        const choices = fixed.slice(i + 1, close);
+        if (close < 0 || !/^[a-zA-Z0-9]+$/.test(choices)) unsupported();
+        if (!choices.includes(bytes[pos])) matches = false;
+        i = close;
+      } else {
+        if ("^$\\*+?()|".includes(c)) unsupported();
+        if (c !== "." && c !== bytes[pos]) matches = false;
+      }
+    }
+    if (body.endsWith(".+")) pos++;
+    return matches && (end && !tail ? bytes.length === pos : bytes.length >= pos);
+  }
+
   function normalizeHops(value) {
     const hops = clean(value).toLowerCase() || "all";
     if (hops === "all" || hops === "0+") return "all";
@@ -214,6 +266,8 @@
       pathKind: "none",
       pathPrefix: "",
       sender: "",
+      advertName: "",
+      pubkey: "",
       tempRadio: "any",
       via: "radio",
       verdict: "continue",
@@ -262,6 +316,8 @@
       pathKind: enumValue(input.pathKind, PATH_KINDS, "Path matcher", "none"),
       pathPrefix: "",
       sender: clean(input.sender),
+      advertName: String(input.advertName ?? ""),
+      pubkey: advertKey(input.pubkey),
       via: enumValue(input.via === "cross,bridge" ? "bridge,cross" : input.via,
         ["radio", "bridge", "cross", "bridge,cross"], "Traffic path", "radio"),
       tempRadio: enumValue(input.tempRadio, ["any", "active", "inactive"], "Temporary-radio matcher", "any"),
@@ -285,6 +341,10 @@
         : rule.pathPrefix.split(",")[0].length / 2 !== rule.hashBytes)) {
       throw new FilterToolError("Path hash bytes conflicts with prefix width.");
     }
+    if ((rule.advertName || rule.pubkey) && rule.type !== "advert") {
+      throw new FilterToolError("Advert name and public key require type=advert.");
+    }
+    if (rule.advertName) advertNameMatches(rule.advertName, "");
     if (rule.sender) {
       rule.sender = requiredText(rule.sender, "Sender", 31);
       if (rule.sender.includes(":")) throw new FilterToolError("Sender matcher cannot contain a colon.");
@@ -381,6 +441,8 @@
     if (rule.pathKind === "prefix") matches.push(`path=prefix:${rule.pathPrefix}`);
     else if (rule.pathKind !== "none") matches.push(`path=${rule.pathKind}`);
     if (rule.sender) matches.push(`sender=${quoteDsl(rule.sender)}`);
+    if (rule.advertName) matches.push("name=" + quoteDsl(rule.advertName));
+    if (rule.pubkey) matches.push("pubkey=" + rule.pubkey);
     if (rule.via !== "radio") matches.push(`via=${rule.via}`);
     if (rule.tempRadio !== "any") matches.push(`tempradio=${rule.tempRadio}`);
     const actions = [];
@@ -497,6 +559,11 @@
           rule.pathPrefix = value.slice(7);
         } else rule.pathKind = value;
       } else if (name === "sender") rule.sender = value;
+      else if (name === "name" || name === "pubkey") {
+        const field = name === "name" ? "advertName" : "pubkey";
+        if (!clean(value) || rule[field]) throw new FilterToolError("Empty or duplicate advert selector.");
+        rule[field] = value;
+      }
       else if (name === "via") rule.via = value;
       else if (name === "tempradio") rule.tempRadio = value;
       else throw new FilterToolError(`Unsupported receive-time matcher: ${token}`);
@@ -603,6 +670,8 @@
       ? "2- or 3-byte encoded path hashes, including zero hops"
       : `${rule.hashBytes}-byte encoded path hashes, including zero hops`);
     if (rule.sender) conditions.push(`decrypted sender "${rule.sender}"`);
+    if (rule.advertName) conditions.push("advert name matching " + quoteDsl(rule.advertName));
+    if (rule.pubkey) conditions.push("advert origin key starting with " + rule.pubkey);
     conditions.push(`traffic path ${rule.via}`);
     if (rule.tempRadio !== "any") conditions.push(`temporary radio ${rule.tempRadio}`);
     const mode = rule.mode === "shadow"
@@ -644,6 +713,7 @@
     if (rule.channel && rule.type === "any") warnings.push("A channel condition narrows type=any to group text/data packets on that channel.");
     if (rule.channel.startsWith("hash:")) warnings.push("A one-byte channel hash is unauthenticated, collision-prone, and sender-selectable; it is never promoted to a known channel identity (hash:11 is not Public). A name or key checks the channel MAC but does not authenticate an individual sender.");
     if (rule.sender) warnings.push("Displayed sender names are spoofable and are moderation signals, not identities.");
+    if (rule.advertName) warnings.push("Multiple nodes can advertise the same name. Use the full public key to select one origin.");
     if (rule.pathKind !== "none") warnings.push("Pbyte and path-table matches use truncated routing hints, not authenticated identities.");
     if (rule.pathKind.startsWith("bucket:")) warnings.push("The selected bucket must exist on the target node; the policy stores a reference, not its IDs.");
     if (rule.stop === "policy") warnings.push("stop=policy skips every later configurable phase when this rule matches, but not mandatory protocol/radio safety.");
@@ -662,6 +732,8 @@
     if (rule.pathKind === "prefix") bytes += 4 + rule.pathPrefix.replace(/,/g, "").length / 2;
     else if (rule.pathKind !== "none") bytes += 3;
     if (rule.sender) bytes += 3 + rule.sender.length;
+    if (rule.advertName) bytes += 3 + new TextEncoder().encode(rule.advertName).length;
+    if (rule.pubkey) bytes += 3 + rule.pubkey.length;
     if (rule.tempRadio !== "any") bytes += 3;
     if (rule.verdict === "drop") bytes += 2;
     if (rule.scopeGate !== "unchanged") bytes += 3;
@@ -941,6 +1013,22 @@
     const type = TYPE_NAMES[typeCode];
     const envelope = decodePayloadEnvelope(type, payload);
     const notes = envelope.warnings.slice();
+    let advertName = "", pubkey = "";
+    if (type === "advert" && payload.length >= 100) {
+      const flags = payload[100] || 0;
+      const offset = 101 + ((flags & 16) ? 8 : 0) + ((flags & 32) ? 2 : 0) + ((flags & 64) ? 2 : 0);
+      if (payload.length > 132 || (payload.length > 100 && payload.length < offset)) {
+        notes.push("Invalid advert metadata length. Origin and name are unavailable for matching.");
+      } else {
+        pubkey = bytesToHex(payload, 0, 32);
+        if (flags & 128) {
+          const end = payload.indexOf(0, offset);
+          advertName = new TextDecoder().decode(Uint8Array.from(payload.slice(offset, end < 0 ? undefined : end)));
+          envelope.fields.push({ label: "Advert name", value: advertName });
+        }
+        notes.push("The simulator reads advert fields without verifying the signature.");
+      }
+    }
     if (!route.flood) {
       notes.push("Direct packets can be decoded here but remain outside the flood-policy simulator.");
     }
@@ -983,6 +1071,8 @@
       payloadLength: payload.length,
       payloadHex: bytesToHex(payload),
       channelHash,
+      advertName,
+      pubkey,
       payloadFields: envelope.fields,
       notes,
     };
@@ -993,6 +1083,10 @@
     const type = normalizePacketType(input.type);
     const channel = clean(input.channel) ? normalizeChannel(input.channel, false) : "";
     const sender = clean(input.sender);
+    const advertName = String(input.advertName ?? "");
+    const pubkey = advertKey(input.pubkey, true);
+    if ((advertName || pubkey) && type !== "advert") throw new FilterToolError("Only adverts include an advert name or origin key.");
+    if (advertName) nameBytes(advertName, 31);
     if (channel && !GROUP_TYPES.includes(type)) {
       throw new FilterToolError("Only group text/data packet facts can include a channel.");
     }
@@ -1020,6 +1114,8 @@
       scopeName: clean(input.scopeName).replace(/^#/, ""),
       regionName: clean(input.regionName),
       sender,
+      advertName,
+      pubkey,
       tempRadio: Boolean(input.tempRadio),
       via: enumValue(input.via, ["radio", "bridge", "cross"], "Packet traffic path", "radio"),
       blacklist: Boolean(input.blacklist),
@@ -1076,6 +1172,8 @@
       if (packet.loopLevel < required) misses.push(`${rule.pathKind} threshold was not reached`);
     }
     if (rule.sender && rule.sender.toLowerCase() !== packet.sender.toLowerCase()) misses.push("decrypted sender differs or is unavailable");
+    if (rule.advertName && !advertNameMatches(rule.advertName, packet.advertName)) misses.push("advert name differs or is unavailable");
+    if (rule.pubkey && !packet.pubkey.startsWith(rule.pubkey)) misses.push("advert public key differs or is unavailable");
     if (rule.tempRadio === "active" && !packet.tempRadio) misses.push("temporary radio is inactive");
     if (rule.tempRadio === "inactive" && packet.tempRadio) misses.push("temporary radio is active");
     return { matched: misses.length === 0, misses };
@@ -1238,6 +1336,9 @@
       documentedDropRule("limit-path", "path", "9+"),
       documentedDropRule("limit-control", "control", "1+"),
     ]),
+    advert_drop: Object.freeze([
+      { ...documentedDropRule("drop-advert-name", "advert", "all"), advertName: "^MDJ.$" },
+    ]),
     sender_drop: Object.freeze([
       {
         ...documentedDropRule("drop-public-sender", "grp_txt", "all"),
@@ -1387,6 +1488,8 @@
         pathKind: field("path-kind").value,
         pathPrefix: field("path-prefix").value,
         sender: field("sender").value,
+        advertName: field("advert-name").value,
+        pubkey: field("pubkey").value,
         tempRadio: field("temp-radio").value,
         via: field("via").value,
         verdict: field("verdict").value,
@@ -1422,6 +1525,8 @@
         "path-kind": rule.pathKind,
         "path-prefix": rule.pathPrefix,
         sender: rule.sender,
+        "advert-name": rule.advertName,
+        pubkey: rule.pubkey,
         "temp-radio": rule.tempRadio,
         via: rule.via,
         verdict: rule.verdict,
@@ -1446,6 +1551,7 @@
     }
 
     function updateFieldStates() {
+      field("advert-name").disabled = field("pubkey").disabled = field("type").value !== "advert";
       field("path-prefix").disabled = field("path-kind").value !== "prefix";
       field("target").disabled = field("target-kind").value === "none";
       field("burst").disabled = clean(field("rate").value) === "";
@@ -1454,6 +1560,16 @@
 
     function suggestCompatibleExecution(element) {
       const name = element.getAttribute("data-field");
+      if (name === "type") {
+        if (field("type").value === "advert") {
+          setValue("channel", "");
+          setValue("sender", "");
+          if (field("phase").value === "content") setValue("phase", "forward");
+        } else {
+          setValue("advert-name", "");
+          setValue("pubkey", "");
+        }
+      }
       if (name === "scope-gate" && field("scope-gate").value !== "unchanged") {
         setValue("phase", "scope_gate");
         setValue("owner", "scope");
@@ -1655,6 +1771,8 @@
         scopeName: packetField("scope-name").value,
         regionName: packetField("region-name").value,
         sender: packetField("sender").value,
+        advertName: packetField("advert-name").value,
+        pubkey: packetField("pubkey").value,
         tempRadio: packetField("temp-radio").checked,
         via: packetField("via").value,
         blacklist: packetField("blacklist").value === "yes",
@@ -1675,6 +1793,8 @@
       packetField("scope-name").value = "";
       packetField("region-name").value = "";
       packetField("sender").value = "";
+      packetField("advert-name").value = decoded.advertName;
+      packetField("pubkey").value = decoded.pubkey;
       packetField("blacklist").value = "no";
       packetField("buckets").value = "";
       packetField("loop-level").value = "0";
@@ -1865,6 +1985,13 @@
       }
     });
     root.querySelector("[data-role='decode-packet']").addEventListener("click", decodePacketInput);
+    packetField("type").addEventListener("change", () => {
+      if (packetField("type").value === "advert") {
+        packetField("channel").value = packetField("sender").value = "";
+      } else {
+        packetField("advert-name").value = packetField("pubkey").value = "";
+      }
+    });
     root.querySelector("[data-role='reset-packet']").addEventListener("click", () => {
       rawPacketInput.value = rawPacketInput.defaultValue;
       packetField("route").value = "unscoped_flood";
@@ -1876,6 +2003,7 @@
       packetField("scope-name").value = "";
       packetField("region-name").value = "";
       packetField("sender").value = "";
+      packetField("advert-name").value = packetField("pubkey").value = "";
       packetField("blacklist").value = "no";
       packetField("buckets").value = "";
       packetField("loop-level").value = "0";

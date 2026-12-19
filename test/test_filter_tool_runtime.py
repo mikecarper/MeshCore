@@ -51,6 +51,26 @@ window.addEventListener("load", () => {
     document.querySelector('[data-example="moderation"]').click();
     change("phase", "forward");
     check(save.disabled, "reject an incompatible manual phase");
+    document.querySelector('[data-example="advert_drop"]').click();
+    check(!save.disabled && !field("advert-name").disabled && field("advert-name").value === "^MDJ.$", "advert preset");
+    change("pubkey", "8f0");
+    check(save.disabled, "reject partial hex byte");
+    change("pubkey", "8f0e");
+    check(!save.disabled && role("live-command").textContent.includes("pubkey=8F0E"), "add advert key");
+    change("advert-name", "^MDJ.*");
+    save.click();
+    const adverts = JSON.parse(role("export-json").value).rules;
+    check(adverts.length === 1 && adverts[0].advertName === "^MDJ.*" && adverts[0].pubkey === "8F0E", "save advert selectors");
+    const simulateAdvert = prefix => {
+      role("raw-packet-input").value = "1100" + prefix + "00".repeat(98) + "814D444A3132";
+      role("decode-packet").click();
+      check(role("packet-decode-result").textContent.includes("MDJ12"), "decode advert name");
+      role("simulate").click();
+      check(!role("simulation-result").hidden, "simulate decoded advert");
+      return role("simulation-result").querySelector("h3").textContent;
+    };
+    check(simulateAdvert("8F0E").endsWith("DROP") && simulateAdvert("8F0F").includes("eligible"),
+      "match the displayed name and public key together");
     document.body.textContent = "PASS";
   } catch (error) {
     document.body.textContent = String(error);

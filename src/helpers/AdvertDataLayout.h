@@ -21,15 +21,15 @@ namespace AdvertDataLayout {
 // selected by its flags must fit before a parser can read any of those fields.
 // The caller owns its overall size bound; types, values and name bytes remain
 // opaque here so existing and future metadata retain their wire semantics.
-static inline bool hasCompletePrefix(const uint8_t* app_data, size_t app_data_len) {
-  if (app_data_len == 0) return true;
-  if (app_data == nullptr) return false;
-  const uint8_t flags = app_data[0];
-  const size_t prefix_len = 1
+static inline size_t prefixLength(uint8_t flags) {
+  return 1
       + ((flags & ADV_LATLON_MASK) ? 2 * sizeof(int32_t) : 0)
       + ((flags & ADV_FEAT1_MASK) ? sizeof(uint16_t) : 0)
       + ((flags & ADV_FEAT2_MASK) ? sizeof(uint16_t) : 0);
-  return app_data_len >= prefix_len;
+}
+
+static inline bool hasCompletePrefix(const uint8_t* app_data, size_t app_data_len) {
+  return !app_data_len || (app_data && app_data_len >= prefixLength(app_data[0]));
 }
 
 }  // namespace AdvertDataLayout

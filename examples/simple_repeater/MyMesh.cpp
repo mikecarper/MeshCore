@@ -9021,12 +9021,9 @@ void MyMesh::formatFloodPacketFilters(const char* args, char* reply, bool compac
       if (!parseFloodFilterUnsigned(slot_text, flood_packet_filter_slots, slot)
           || !slot || !flood_packet_filters[slot - 1].active) {
         strcpy(reply, MESH_CLI_REPLY_TEXT("Err - rule slot is empty", "Err - empty rule slot"));
-      } else if (floodFilterAsciiEqual(field, "n") || floodFilterAsciiEqual(field, "sender")) {
-        snprintf(reply, 160, "> %s", flood_packet_filters[slot - 1].extra.sender);
-      } else if (floodFilterAsciiEqual(field, "x") || floodFilterAsciiEqual(field, "text")) {
-        snprintf(reply, 160, "> %s", flood_packet_filters[slot - 1].extra.text);
       } else {
-        strcpy(reply, MESH_CLI_REPLY_TEXT("Err - field is sender/n or text/x", "Err - field: sender/n|text/x"));
+        FloodRuleExtensions::formatSelector(flood_packet_filters[slot - 1].extra, field,
+                                            floodFilterAsciiEqual, reply, 160);
       }
       return;
     }
@@ -9616,6 +9613,10 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
 #if MESH_ENABLE_FLEET_CONTROL
   candidate.extra.fleet_owner = fleet_filter_owner_;
 #endif
+  if (extra.advert && payload_type != PAYLOAD_TYPE_ADVERT) {
+    strcpy(reply, "Err - name/pubkey requires type=advert");
+    return;
+  }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {
     strcpy(reply, MESH_CLI_REPLY_TEXT("Err - content needs a keyed group-text channel; scope/retry needs flood route", "Err - content needs keyed group-text channel; flood scope/retry only"));
     return;
