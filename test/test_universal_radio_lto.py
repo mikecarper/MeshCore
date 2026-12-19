@@ -243,6 +243,7 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
             with self.subTest(target=target):
                 pack = target in selected
                 self.assertEqual(scripts.count(cli_hook), int(pack))
+                self.assertEqual(flags.split().count("-Wl,--size-opt"), int(pack))
                 for prefix in ("$PROJECT_PACKAGES_DIR/framework-arduinoespressif32", "$BUILD_DIR"):
                     self.assertEqual(f"-fmacro-prefix-map={prefix}/=" in flags, target in selected)
                 self.assertEqual("-D MESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, pack)
