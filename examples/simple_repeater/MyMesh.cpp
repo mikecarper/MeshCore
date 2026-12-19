@@ -254,6 +254,7 @@ static_assert(mesh::HostCliBridge::REMOTE_REPLY_MAX
 #define FLOOD_PACKET_FILTER_BACKUP_FILE "/flood_filter.bak"
 #define FLOOD_WARDRIVING_DEFAULTS_FILE  "/flood_wd2"
 #define FLOOD_UNSCOPED_DEFAULTS_FILE   "/flood_h10"
+#define FLOOD_BYTE_DEFAULTS_FILE       "/flood_by"
 #define FLOOD_PACKET_FILTER_BLACKLIST_FILE "/flood_filter_bl"
 #define FLOOD_CHANNEL_SCOPE_FILE      "/flood_ch_scope"
 #define FLOOD_CHANNEL_SCOPE_TEMP_FILE "/flood_ch_scope.tmp"
@@ -4448,7 +4449,7 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
   bool flood_filters_loaded = loadFloodPacketFilters();
   if (flood_filters_loaded && importLegacyFloodPolicySections()) {
-    if (migrateDefaultWardrivingFilter()) migrateDefaultUnscopedDrops();
+    if (migrateDefaultWardrivingFilter()) migrateDefaultFloodLimits();
   }
 #else
   loadFloodPacketFilterBlacklist();
@@ -7185,16 +7186,20 @@ static void seedOtaFloodPacketFilter(Entry& entry) {
 
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
 template<typename Entry>
-static void seedUnscopedFloodDrops(Entry* entries) {
-  for (unsigned i = 0; i < 2; ++i) {
-    auto& entry = entries[i];
-    memset(&entry, 0, sizeof(entry));
-    entry.active = true;
-    entry.payload_type = i == 0 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_GRP_DATA;
+static void seedDefaultFloodLimit(Entry& entry, uint8_t slot) {
+  memset(&entry, 0, sizeof(entry));
+  entry.active = true;
+  entry.max_hops = FLOOD_PACKET_FILTER_MAX_HOPS;
+  if (slot <= 5) {
+    entry.payload_type = slot == 4 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_GRP_DATA;
     entry.min_hops = 10;
-    entry.max_hops = FLOOD_PACKET_FILTER_MAX_HOPS;
     entry.incoming_scope_kind = FloodFilterPolicy::RULE_IN_NONE;
     entry.drop_on_match = true;
+  } else {
+    entry.payload_type = slot == 6 ? PAYLOAD_TYPE_REQ : PAYLOAD_TYPE_PATH;
+    entry.rate_limit_enabled = true;
+    entry.rate_per_minute = 6;
+    entry.extra.rate_key = FloodRuleExtensions::Source;
   }
 }
 
@@ -7229,7 +7234,7 @@ void MyMesh::seedDefaultFloodPacketFilters() {
       | FloodFilterPolicy::RULE_MODE_CROSS;
 
   // Leave room for legacy settings until they have been imported. A fresh
-  // install can commit all five defaults in its first policy write.
+  // install can commit all defaults in its first policy write.
   if (flood_packet_filter_slots < 5 || hasSeparateFloodFilters()) return;
   if (_fs && (!_prefs.flood_channel_data_enabled
       || _prefs.flood_channel_data_max_hops != FLOOD_CHANNEL_HOPS_ALL
@@ -7237,7 +7242,9 @@ void MyMesh::seedDefaultFloodPacketFilters() {
       || _fs->exists(FLOOD_PACKET_FILTER_BLACKLIST_FILE)
       || _fs->exists(FLOOD_CHANNEL_SCOPE_FILE)
       || _fs->exists(FLOOD_CHANNEL_SCOPE_TEMP_FILE))) return;
-  seedUnscopedFloodDrops(flood_packet_filters + 3);
+  const uint8_t last = flood_packet_filter_slots >= 7 ? 7 : 5;
+  for (uint8_t slot = 4; slot <= last; ++slot)
+    seedDefaultFloodLimit(flood_packet_filters[slot - 1], slot);
 #endif
 }
 
@@ -7293,14 +7300,14 @@ bool MyMesh::migrateDefaultWardrivingFilter() {
   return true;
 }
 
-bool MyMesh::migrateDefaultUnscopedDrops() {
+bool MyMesh::migrateDefaultFloodLimits() {
   if (!_fs || !flood_policy_has_embedded_sections || flood_policy_capacity_limited
-      || flood_packet_filter_slots < 5 || _fs->exists(FLOOD_UNSCOPED_DEFAULTS_FILE)) return true;
+      || flood_packet_filter_slots < 5) return true;
 
-  // Only the exact three-row factory policy qualifies. Disabled rows still
-  // occupy their slots. Compare one entry at a time to bound stack usage.
-  auto original_defaults = [this]() {
-    for (uint8_t i = 3; i < flood_packet_filter_slots; ++i) {
+  // Upgrade only an exact factory table. Even disabled rows occupy slots.
+  // Compare one entry at a time to bound stack usage.
+  auto original_defaults = [this](uint8_t count) {
+    for (uint8_t i = count; i < flood_packet_filter_slots; ++i) {
       if (flood_packet_filters[i].active) return false;
     }
     if (flood_packet_filter_blacklist_count || flood_channel_data_rule_slot != 0xff
@@ -7316,21 +7323,33 @@ bool MyMesh::migrateDefaultUnscopedDrops() {
     if (!FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[1], expected)) return false;
     expected.min_hops = 0;
     expected.transport_modes = FloodFilterPolicy::RULE_MODE_BRIDGE | FloodFilterPolicy::RULE_MODE_CROSS;
-    return FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[2], expected);
-  };
-  if (original_defaults()) {
-    seedUnscopedFloodDrops(flood_packet_filters + 3);
-    if (!saveFloodPacketFilters()) {
-      memset(flood_packet_filters + 3, 0, 2 * sizeof(FloodPacketFilterEntry));
-      return false;
+    if (!FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[2], expected)) return false;
+    for (uint8_t slot = 4; slot <= count; ++slot) {
+      seedDefaultFloodLimit(expected, slot);
+      if (!FloodFilterPolicy::sameRuleConfiguration(flood_packet_filters[slot - 1], expected)) return false;
     }
-  }
+    return true;
+  };
 
-  // Mark even a customized table so deleting rules later never re-seeds it.
-  File marker = openFloodSettingsWrite(_fs, FLOOD_UNSCOPED_DEFAULTS_FILE);
-  if (!marker) return false;
-  marker.close();
-  return _fs->exists(FLOOD_UNSCOPED_DEFAULTS_FILE);
+  // Each pair has a one-time marker, including on custom policies. A later
+  // deletion must survive reboot. Write the marker only after a valid save.
+  for (uint8_t count = 3; count <= 5 && count + 2 <= flood_packet_filter_slots; count += 2) {
+    const char* path = count == 3 ? FLOOD_UNSCOPED_DEFAULTS_FILE : FLOOD_BYTE_DEFAULTS_FILE;
+    if (_fs->exists(path)) continue;
+    if (original_defaults(count)) {
+      for (uint8_t i = count; i < count + 2; ++i)
+        seedDefaultFloodLimit(flood_packet_filters[i], i + 1);
+      if (!saveFloodPacketFilters()) {
+        memset(flood_packet_filters + count, 0, 2 * sizeof(FloodPacketFilterEntry));
+        return false;
+      }
+    }
+    File marker = openFloodSettingsWrite(_fs, path);
+    if (!marker) return false;
+    marker.close();
+    if (!_fs->exists(path)) return false;
+  }
+  return true;
 }
 
 bool MyMesh::loadFloodPacketFilters() {
@@ -8752,16 +8771,8 @@ bool MyMesh::shouldBlockFloodPacketForward(const mesh::Packet* packet,
     if (i < 0) break;
     visited |= (uint64_t)1U << i;
     const auto& entry = flood_packet_filters[i];
-    bool blocked = entry.drop_on_match;
-    if (entry.rate_limit_enabled) {
-      uint32_t now = _ms->getMillis();
-      if (FloodFilterPolicy::rateLimitReached(
-              entry.rate_window_active, now, entry.rate_window_started,
-              entry.rate_window_count, entry.rate_per_minute)) {
-        blocked = true;
-      }
-    }
-    if (blocked) {
+    if (entry.drop_on_match
+        || (entry.rate_limit_enabled && FloodFilterPolicy::rateLimitReached(entry, packet, _ms->getMillis()))) {
       mesh::flood_activity::mark(actions, i);
       MESH_DEBUG_PRINTLN("allowPacketForward: flood.filter matched slot=%d type=%d hops=%d",
                          i + 1, type, hops);
@@ -8777,17 +8788,8 @@ void MyMesh::commitFloodPacketFilterRates(const mesh::Packet* packet,
   uint32_t now = _ms->getMillis();
   for (int i = 0; i < flood_packet_filter_slots; i++) {
     auto& entry = flood_packet_filters[i];
-    if ((match_mask & ((uint64_t)1U << i)) == 0
-        || !entry.rate_limit_enabled) {
-      continue;
-    }
-    if (!entry.rate_window_active
-        || now - entry.rate_window_started >= 60000UL) {
-      entry.rate_window_active = true;
-      entry.rate_window_started = now;
-      entry.rate_window_count = 0;
-    }
-    if (entry.rate_window_count < 0xFFFF) entry.rate_window_count++;
+    if (match_mask & (uint64_t(1) << i))
+      FloodFilterPolicy::commitRate(entry, packet, now);
   }
 }
 #else
@@ -9615,6 +9617,10 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
 #endif
   if (extra.advert && payload_type != PAYLOAD_TYPE_ADVERT) {
     strcpy(reply, "Err - name/pubkey requires type=advert");
+    return;
+  }
+  if (!FloodRuleExtensions::validRateKey(candidate)) {
+    strcpy(reply, "Err - by=src|dst needs req or path with rate=0-15/min");
     return;
   }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {

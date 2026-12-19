@@ -294,6 +294,27 @@ int main() {
   command("set fr.1 any rate=2/min");
   command("get fr.stats.1");
   assert(strstr(reply,"Mon 2 0 0.00%"));
+  command("del fr all");
+  command("set fr.1 req by=dst",false);
+  command("set fr.1 req by=dst q=16",false);
+  command("set fr.1 req by=dst q=1");
+  command("set fr.2 type=req rate=1/min by=src");
+  reboot();
+  command("get fr.1");assert(!strcmp(reply,"set fr.1 0 by=dst q=1"));
+  command("get fr.2");assert(!strcmp(reply,"set fr.2 0 by=src q=1"));
+  auto saved=*disk.files.at("/flood_filter");
+  packet.header=(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
+  packet.payload_len=20;
+  packet.payload[0]=255; packet.payload[1]=1;
+  assert(!blocked(packet,0,true));
+  packet.payload[0]=128;assert(blocked(packet,1,true));  // source spent
+  packet.payload[1]=127;assert(!blocked(packet,2,true)); // prior rejection spent no destination
+  packet.payload[1]=2;assert(blocked(packet,3,true));   // destination spent
+  packet.payload[0]=0;assert(!blocked(packet,4,true));  // prior rejection spent no source
+  command("set fr.1 off");command("set fr.1 on");
+  assert(saved==*disk.files.at("/flood_filter")); // live counters have no serialized bytes
+  assert(blocked(packet,5));
+  reboot();assert(!blocked(packet,6));
   puts("FULL-room filter parser, persistence, route, path, probability and rollback passed");
 }
 '''

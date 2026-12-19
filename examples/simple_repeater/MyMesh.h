@@ -1108,7 +1108,7 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
   bool migrateDefaultWardrivingFilter();
   bool hasSeparateFloodFilters() const;
-  bool migrateDefaultUnscopedDrops();
+  bool migrateDefaultFloodLimits();
   bool migrateLegacyFloodChannelBlocks();
   bool migrateLegacyFloodChannelData();
   bool importLegacyFloodPolicySections();

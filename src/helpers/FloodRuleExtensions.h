@@ -17,6 +17,8 @@ namespace FloodRuleExtensions {
 
 enum Route : uint8_t { LegacyRoute, FloodRoute, DirectRoute, AnyRoute };
 enum PathPosition : uint8_t { Prefix, Anywhere, Suffix, Exact };
+enum RateKey : uint8_t { Shared, Source, Destination };
+static constexpr uint8_t MAX_BYTE_RATE = 15;
 
 // Zero initialization retains every FPF7 default. Keep the old path's first
 // nine bytes in its established field; only a fourth 3-byte ID needs a tail.
@@ -30,8 +32,9 @@ struct Fields {
   uint8_t path_position;
   uint8_t disabled : 1;
   uint8_t advert : 1;
-  uint8_t payload_set : 2;
-  uint8_t fleet_owner : 4;  // 0 = local, 1..4 = numbered filter subscription
+  uint8_t payload_set : 1;
+  uint8_t fleet_owner : 3;  // 0 = local, 1..4 = numbered filter subscription
+  uint8_t rate_key : 2;
   uint8_t path_tail[3];
   // Mutually exclusive with group content. Advert rows store the name and
   // uppercase origin key here, with space for a complete 32-byte key in hex.
@@ -50,7 +53,7 @@ inline bool allowFleetRow(const Entry* entries, unsigned count, uint8_t row, uin
 
 inline bool hasFields(const Fields& fields) {
   return fields.fleet_owner || fields.min_payload || fields.max_payload || fields.route
-      || fields.probability || fields.path_position || fields.disabled || fields.payload_set
+      || fields.probability || fields.path_position || fields.disabled || fields.payload_set || fields.rate_key
       || fields.path_tail[0] || fields.path_tail[1] || fields.path_tail[2]
       || fields.sender[0] || fields.text[0];
 }
@@ -59,7 +62,7 @@ inline bool sameFields(const Fields& left, const Fields& right) {
   return left.fleet_owner == right.fleet_owner && left.min_payload == right.min_payload && left.max_payload == right.max_payload
       && left.route == right.route && left.probability == right.probability
       && left.path_position == right.path_position && left.disabled == right.disabled
-      && left.payload_set == right.payload_set && left.advert == right.advert
+      && left.payload_set == right.payload_set && left.advert == right.advert && left.rate_key == right.rate_key
       && !memcmp(left.path_tail, right.path_tail, sizeof(left.path_tail))
       && !strcmp(left.sender, right.sender) && !strcmp(left.text, right.text);
 }
@@ -124,15 +127,23 @@ inline bool validFields(const Fields& fields) {
       : mesh::flood::textPatternValid(fields.sender, strlen(fields.sender))
           && mesh::flood::textPatternValid(fields.text, strlen(fields.text));
   return selectors && fields.fleet_owner <= 4 && fields.route <= AnyRoute && fields.probability <= 100
-      && fields.path_position <= Exact && fields.payload_set <= 1
+      && fields.path_position <= Exact && fields.rate_key <= Destination
+      && (!fields.rate_key || (!fields.advert && !fields.sender[0] && !fields.text[0]))
       && fields.min_payload <= MAX_PACKET_PAYLOAD
       && fields.max_payload <= MAX_PACKET_PAYLOAD
       && (!fields.payload_set || fields.min_payload <= fields.max_payload);
 }
 
 template<typename Entry>
+inline bool validRateKey(const Entry& entry) {
+  if (!entry.extra.rate_key) return true;
+  return entry.rate_limit_enabled && entry.rate_per_minute <= MAX_BYTE_RATE
+      && (entry.payload_type == PAYLOAD_TYPE_REQ || entry.payload_type == PAYLOAD_TYPE_PATH);
+}
+
+template<typename Entry>
 inline bool validRuleFields(const Entry& entry) {
-  if (!validFields(entry.extra)) return false;
+  if (!validFields(entry.extra) || !validRateKey(entry)) return false;
   if (entry.extra.advert && (entry.payload_type != PAYLOAD_TYPE_ADVERT || entry.channel_key_len)) return false;
   const bool path_valid = entry.path_hops == 0
       ? entry.path_hash_size <= 3 || entry.path_hash_size == 0x82
@@ -204,6 +215,15 @@ inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* re
   const char* value = strchr(token, '=');
   if (!value) return 0;
   const size_t length = size_t(value++ - token);
+  // Both spellings are nonzero, so the value itself detects a duplicate.
+  if (length == 2 && !strncmp(token, "by", 2)) {
+    if (fields.rate_key || (strcmp(value, "src") && strcmp(value, "dst"))) {
+      strcpy(reply, "Err - use by=src or by=dst once");
+      return -1;
+    }
+    fields.rate_key = !strcmp(value, "src") ? Source : Destination;
+    return 1;
+  }
   unsigned bit;
   if ((length == 6 && !strncmp(token, "sender", 6)) || (length == 1 && *token == 'n')) bit = 0;
   else if ((length == 4 && !strncmp(token, "text", 4)) || (length == 1 && *token == 'x')) bit = 1;
@@ -295,6 +315,7 @@ inline bool routeMatches(const Fields& fields, const mesh::Packet* packet, uint8
 
 inline bool matchesEnvelope(const Fields& fields, const mesh::Packet* packet, uint8_t context) {
   return packet && !fields.disabled && routeMatches(fields, packet, context)
+      && (!fields.rate_key || packet->payload_len >= 2)
       && (!fields.payload_set || (packet->payload_len >= fields.min_payload
           && packet->payload_len <= fields.max_payload));
 }
@@ -466,15 +487,16 @@ bool readFields(File& file, Fields& fields) {
       || minimum > MAX_PACKET_PAYLOAD || maximum > MAX_PACKET_PAYLOAD) return false;
   fields.min_payload = uint8_t(minimum);
   fields.max_payload = uint8_t(maximum);
-  // Bit 7 of the disabled byte tags advert selectors. The separate payload
-  // byte retains the subscription tag. Both default to the legacy 0/1 values.
+  // FPF8 flags: bit 7 tags adverts, bits 6:5 select the rate key, bit 0
+  // disables a row. Old shared-rate rows retain their exact encoding.
   uint8_t payload_flag = 0, flags = 0;
   uint8_t sender_size = 0, text_size = 0;
   if (!read(&fields.route, 1) || !read(&fields.probability, 1)
-      || !read(&fields.path_position, 1) || !read(&flags, 1) || (flags & 0x7E)
+      || !read(&fields.path_position, 1) || !read(&flags, 1) || (flags & 0x1E)
       || !read(&payload_flag, 1)) return false;
   fields.disabled = flags & 1;
   fields.advert = flags >> 7;
+  fields.rate_key = (flags >> 5) & 3;
   if (payload_flag > 1) {
     if (payload_flag < 0xA2 || payload_flag > 0xA9) return false;
     fields.fleet_owner = (payload_flag - 0xA0) >> 1;
@@ -490,7 +512,7 @@ bool readFields(File& file, Fields& fields) {
 template <typename Writer>
 bool writeFields(Writer& write, const Fields& fields) {
   const uint16_t minimum = fields.min_payload, maximum = fields.max_payload;
-  const uint8_t flags = fields.disabled | (fields.advert << 7);
+  const uint8_t flags = fields.disabled | (fields.rate_key << 5) | (fields.advert << 7);
   const uint8_t payload_flag = fields.payload_set | (fields.fleet_owner ? 0xA0 | (fields.fleet_owner << 1) : 0);
   uint8_t sender_size = uint8_t(strlen(fields.sender));
   uint8_t text_size = uint8_t(strlen(fields.text));
@@ -515,6 +537,7 @@ void appendQuoted(Writer& writer, const char* key, const char* value) {
 
 template <typename Writer>
 void appendFields(Writer& writer, const Fields& fields, bool compact) {
+  if (fields.rate_key) writer.append(fields.rate_key == Source ? " by=src" : " by=dst");
   if (fields.advert) {
     if (fields.sender[0]) appendQuoted(writer, "name", fields.sender);
     if (fields.text[0]) writer.append(" pubkey=%s", fields.text);

@@ -1049,15 +1049,8 @@ bool FloodRuleEngine::shouldBlock(const mesh::Packet* packet,
     if (i < 0) break;
     visited |= (uint32_t)1U << i;
     const Entry& entry = _entries[i];
-    bool blocked = entry.drop_on_match;
-    if (entry.rate_limit_enabled
-        && FloodFilterPolicy::rateLimitReached(
-            entry.rate_window_active, now_millis,
-            entry.rate_window_started, entry.rate_window_count,
-            entry.rate_per_minute)) {
-      blocked = true;
-    }
-    if (blocked) {
+    if (entry.drop_on_match
+        || FloodFilterPolicy::rateLimitReached(entry, packet, now_millis)) {
       mesh::flood_activity::mark(actions, i);
       MESH_DEBUG_PRINTLN(
           "allowPacketForward: flood.rule matched slot=%d type=%d hops=%d",
@@ -1074,17 +1067,8 @@ void FloodRuleEngine::commitRates(const mesh::Packet* packet,
   if (packet == NULL) return;
   for (int i = 0; i < RULE_SLOTS; i++) {
     Entry& entry = _entries[i];
-    if ((match_mask & ((uint32_t)1U << i)) == 0
-        || !entry.rate_limit_enabled) {
-      continue;
-    }
-    if (!entry.rate_window_active
-        || now_millis - entry.rate_window_started >= 60000UL) {
-      entry.rate_window_active = true;
-      entry.rate_window_started = now_millis;
-      entry.rate_window_count = 0;
-    }
-    if (entry.rate_window_count < 0xFFFF) entry.rate_window_count++;
+    if (match_mask & (uint32_t(1) << i))
+      FloodFilterPolicy::commitRate(entry, packet, now_millis);
   }
 }
 
@@ -1784,6 +1768,10 @@ void FloodRuleEngine::set(const char* args, char* reply,
   candidate.extra.fleet_owner = _fleet_owner;
   if (extra.advert && payload_type != PAYLOAD_TYPE_ADVERT) {
     strcpy(reply, "Err - name/pubkey requires type=advert");
+    return;
+  }
+  if (!FloodRuleExtensions::validRateKey(candidate)) {
+    strcpy(reply, "Err - by=src|dst needs req or path with rate=0-15/min");
     return;
   }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {

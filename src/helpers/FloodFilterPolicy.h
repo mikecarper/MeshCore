@@ -607,6 +607,60 @@ inline bool rateLimitReached(bool window_active, uint32_t now,
   return effective_count >= rate_per_minute;
 }
 
+// REQ and PATH have [destination, source] before the encrypted body, even
+// with no path hops. Each keyed rule has 256 four-bit counts and one window.
+// The first pair occupies the unused shared count. The other 127 pairs fit
+// after the NULs in the two mutually exclusive, empty pattern strings.
+// Comparisons, CLI output and FPF8 writes see only empty strings.
+template<typename Fields>
+inline auto addressRatePair(Fields& fields, unsigned pair) -> decltype((fields.sender[0])) {
+  static_assert(sizeof(fields.sender) == 64 && sizeof(fields.text) == 65,
+                "Review the 127 address counter pairs");
+  return pair < 64 ? fields.sender[pair] : fields.text[pair - 63];
+}
+
+template<typename Entry>
+inline bool rateLimitReached(const Entry& entry, const mesh::Packet* packet, uint32_t now) {
+  if (!entry.rate_limit_enabled) return false;
+  uint16_t count = entry.rate_window_count;
+  if (entry.extra.rate_key) {
+    if (!packet || packet->payload_len < 2) return false;
+    const uint8_t id = packet->payload[entry.extra.rate_key == FloodRuleExtensions::Source ? 1 : 0];
+    const unsigned pair = id >> 1;
+    if (pair) count = uint8_t(addressRatePair(entry.extra, pair));
+    count = (count >> ((id & 1) * 4)) & 15;
+  }
+  return rateLimitReached(entry.rate_window_active, now, entry.rate_window_started,
+                          count, entry.rate_per_minute);
+}
+
+template<typename Entry>
+inline void commitRate(Entry& entry, const mesh::Packet* packet, uint32_t now) {
+  const bool keyed = entry.extra.rate_key != 0;
+  if (!entry.rate_limit_enabled || (keyed && (!packet || packet->payload_len < 2))) return;
+  if (!entry.rate_window_active || now - entry.rate_window_started >= 60000UL) {
+    entry.rate_window_active = true;
+    entry.rate_window_started = now;
+    entry.rate_window_count = 0;
+    if (keyed) {
+      memset(entry.extra.sender, 0, sizeof(entry.extra.sender));
+      memset(entry.extra.text, 0, sizeof(entry.extra.text));
+    }
+  }
+  if (!keyed) {
+    if (entry.rate_window_count < UINT16_MAX) ++entry.rate_window_count;
+    return;
+  }
+  const uint8_t id = packet->payload[entry.extra.rate_key == FloodRuleExtensions::Source ? 1 : 0];
+  const unsigned pair = id >> 1;
+  const unsigned shift = (id & 1) * 4;
+  uint8_t value = pair ? uint8_t(addressRatePair(entry.extra, pair)) : entry.rate_window_count;
+  if (((value >> shift) & 15) == 15) return;
+  value += 1U << shift;
+  if (pair) addressRatePair(entry.extra, pair) = char(value);
+  else entry.rate_window_count = value;
+}
+
 inline bool sameChannelKey(uint8_t left_len, const uint8_t left[],
                            uint8_t right_len, const uint8_t right[]) {
   return left != NULL && right != NULL && left_len != 0

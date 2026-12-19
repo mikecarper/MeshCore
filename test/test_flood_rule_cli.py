@@ -31,6 +31,8 @@ PRELUDE = r'''
 #define FLOOD_PACKET_FILTER_SLOTS 63
 #define FLOOD_GROUP_MODERATION_RATE_UNLIMITED 65535
 #define REGION_DENY_FLOOD 1
+#undef MESH_DEBUG_PRINTLN
+#define MESH_DEBUG_PRINTLN(...) do { if (false) printf(__VA_ARGS__); } while (0)
 static const char FLOOD_PACKET_FILTER_USAGE[]="Err - usage";
 static const char FLOOD_PACKET_FILTER_DUPLICATE[]="Err - duplicate";
 mesh::Packet::Packet() : header(0), payload_len(0), path_len(0), transport_codes{}, path{}, payload{},
@@ -79,6 +81,7 @@ public:
   FloodPacketFilterEntry* flood_packet_filters=rows;
   uint8_t flood_packet_filter_slots=63,flood_channel_data_rule_slot=255;
   uint32_t flood_filter_probability_seed=0x12345678;
+  struct Clock { uint32_t now=0; uint32_t getMillis() const { return now; } } clock, *_ms=&clock;
   mesh::flood_activity::Week<63, uint64_t> flood_rule_activity;
   RegionMap region_map;
   bool save_ok=true;
@@ -93,6 +96,9 @@ public:
   bool resolveFloodPacketFilterTargetRegion(const char*,TransportKey&,const char*&){return false;}
   uint64_t applyFloodPacketFilterStop(uint64_t,uint64_t*);
   uint64_t evaluateFloodPacketFilterMatches(const mesh::Packet*,bool,const RegionEntry*,uint8_t,uint64_t* = nullptr);
+  int nextFloodPacketFilterMatch(uint64_t,uint64_t) const;
+  bool shouldBlockFloodPacketForward(const mesh::Packet*,uint64_t,uint64_t*) const;
+  void commitFloodPacketFilterRates(const mesh::Packet*,uint64_t);
 };
 '''
 SCENARIOS = r'''
@@ -344,6 +350,81 @@ static void unscopedTenHopDrops() {
     }
   }
 }
+static void byteLimits() {
+  MyMesh mesh;
+  for (auto invalid : {"req by=src", "req drop by=src", "any q=1 by=dst",
+                       "req q=1 by=dst by=src", "req q=1 by=", "req rate=16/min by=src",
+                       "anon_req q=1 by=src", "path q=1 by=sender", "response q=2 by=dst"})
+    set(mesh, (std::string(".1 ") + invalid).c_str(), false);
+  assert(!mesh.saves);
+  set(mesh, ".6 type=req rate=6/min by=src");
+  set(mesh, ".7 path by=src q=6");
+  auto original = mesh.rows[5];
+  mesh::Packet packet{};
+  packet.payload_len = 20;
+  packet.payload[0] = 0x55;
+  auto attempt = [&](uint64_t expected, bool commit=true) {
+    uint64_t actions=0;
+    auto mask=mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0,&actions);
+    assert(mask==expected);
+    bool blocked=mesh.shouldBlockFloodPacketForward(&packet,mask,&actions);
+    if (!blocked && commit) mesh.commitFloodPacketFilterRates(&packet,mask);
+    assert(actions==(blocked ? expected : 0));
+    return blocked;
+  };
+  const uint32_t start=UINT32_MAX-32000;
+  mesh.clock.now=start;
+  for (unsigned id=0;id<256;++id) {
+    packet.payload[1]=id;
+    for (auto type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_PATH}) {
+      const uint64_t mask=type==PAYLOAD_TYPE_REQ ? 32 : 64;
+      packet.header=ROUTE_TYPE_FLOOD|(type<<PH_TYPE_SHIFT);
+      for (unsigned n=0;n<7;++n) assert(!attempt(mask,false)); // rejected by a later gate
+      for (unsigned n=0;n<6;++n) assert(!attempt(mask));
+      packet.header=ROUTE_TYPE_TRANSPORT_FLOOD|(type<<PH_TYPE_SHIFT);
+      packet.path_len=0x82;
+      ++packet.payload[0];
+      assert(attempt(mask)); // same sender, other destination, scope and path
+    }
+  }
+  assert(FloodFilterPolicy::sameRuleConfiguration(original,mesh.rows[5]));
+  char compact[157];
+  assert(FloodRuleCLI::formatCompact(compact,sizeof(compact),6,mesh.rows[5]));
+  assert(!strcmp(compact,"set fr.6 0 by=src q=6"));
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT);
+  mesh.clock.now=start+59999;
+  for (unsigned id=0;id<256;++id) { packet.payload[1]=id; assert(attempt(32)); }
+  packet.payload_len=1; assert(!attempt(0));
+  packet.payload_len=20;
+  packet.header=ROUTE_TYPE_DIRECT|(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT);
+  assert(!attempt(0));
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_ANON_REQ<<PH_TYPE_SHIFT);
+  assert(!attempt(0));
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT);
+  mesh.clock.now=start+60000;
+  for (unsigned id=0;id<256;++id) { packet.payload[1]=id; assert(!attempt(32)); }
+  set(mesh,".6 type=req rate=10/min by=dst");
+  for (int n=0;n<10;++n) {packet.payload[1]=n; assert(!attempt(32));}
+  assert(attempt(32));
+  ++packet.payload[0]; assert(!attempt(32));
+  set(mesh,".6 req by=src q=15");
+  original=mesh.rows[5];
+  for (unsigned id=0;id<256;++id) {
+    packet.payload[1]=id;
+    for (unsigned n=0;n<15;++n) assert(!attempt(32));
+    assert(attempt(32));
+  }
+  assert(FloodFilterPolicy::sameRuleConfiguration(original,mesh.rows[5]));
+  assert(FloodRuleCLI::formatCompact(compact,sizeof(compact),6,mesh.rows[5]));
+  assert(!strcmp(compact,"set fr.6 0 by=src q=15"));
+  set(mesh,".6 req by=dst q=0");
+  assert(attempt(32));
+  set(mesh,".6 req q=1");
+  assert(!attempt(32));
+  ++packet.payload[0]; ++packet.payload[1]; assert(attempt(32));
+  set(mesh,".6 req q=65534");
+  assert(!attempt(32));
+}
 static void dailyRuleActivity() {
   MyMesh mesh;
   set(mesh, ".1 grp_txt c=#weather n=^Alice$ a pri=2");
@@ -400,6 +481,7 @@ int main() {
   incomingRegionLists();
   unscopedBotFloods();
   unscopedTenHopDrops();
+  byteLimits();
   dailyRuleActivity();
 }
 '''
@@ -453,7 +535,10 @@ int main() {
         parts.append(extract_braced(source[source.rindex(marker):], marker))
         for marker in ("void MyMesh::setFloodPacketFilter(", "bool MyMesh::floodPacketFilterFieldsMatch(",
                        "bool MyMesh::authenticateFloodPacketFilterChannel(", "uint64_t MyMesh::applyFloodPacketFilterStop(",
-                       "uint64_t MyMesh::evaluateFloodPacketFilterMatches("):
+                       "uint64_t MyMesh::evaluateFloodPacketFilterMatches(",
+                       "int MyMesh::nextFloodPacketFilterMatch(",
+                       "bool MyMesh::shouldBlockFloodPacketForward(",
+                       "void MyMesh::commitFloodPacketFilterRates("):
             parts.append(extract_braced(source, marker))
         parts.append(SCENARIOS)
         with tempfile.TemporaryDirectory(prefix="flood-rule-cli-") as folder:

@@ -496,7 +496,7 @@ IngressRoute ingressRoute(const IngressSource*) { return {IngressProfile::Radio,
         self.assertIn('RULE_MODE_BRIDGE', defaults)
         self.assertIn('RULE_MODE_CROSS', defaults)
         self.assertIn('flood_packet_filter_slots < 5', defaults)
-        self.assertIn('seedUnscopedFloodDrops(flood_packet_filters + 3)', defaults)
+        self.assertIn('seedDefaultFloodLimit(flood_packet_filters[slot - 1], slot)', defaults)
 
 if __name__ == '__main__':
     unittest.main()
