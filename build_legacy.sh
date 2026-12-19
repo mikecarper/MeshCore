@@ -5885,6 +5885,13 @@ pio_transient_for_url() {
   return 1
 }
 
+pio_package_download_timed_out() {
+  # A timeout before the HTTP response has no status code. Require the
+  # PlatformIO downloader in the traceback so a test timeout isn't retried.
+  grep -Eq 'requests\.exceptions\.(Connect|Read)Timeout:' "$1" &&
+    grep -Fq 'platformio/package/download.py"' "$1"
+}
+
 run_pio_with_size_detection() {
   local build_output_log
   local build_status
@@ -5926,7 +5933,10 @@ run_pio_with_size_detection() {
     fi
     # Retry only PlatformIO's explicit transient download failures. Compiler,
     # checksum, missing-package and all other failures remain immediate.
-    if ! grep -Eiq "$transient_pattern" "$build_output_log"; then break; fi
+    if ! grep -Eiq "$transient_pattern" "$build_output_log" &&
+        ! pio_package_download_timed_out "$build_output_log"; then
+      break
+    fi
     if [ "$attempt" -eq 4 ]; then
       MESHCORE_PIO_TRANSIENT_EXHAUSTED=1
       if pio_transient_for_url "$build_output_log" "$transient_pattern" "$arduino3311_libs_url"; then

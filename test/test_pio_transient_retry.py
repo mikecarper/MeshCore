@@ -23,6 +23,18 @@ pio() {
   case "$scenario:$count" in
     recovery:1|exhaust:*) echo "PackageException: Got the unrecognized status code '504' when downloaded https://example.invalid/archive.zip"; return 1 ;;
     http*:1) echo "PackageException: Got the unrecognized status code '${scenario#http}' when downloaded https://example.invalid/archive.zip"; return 1 ;;
+    ReadTimeout:1|ConnectTimeout:1|timeout-exhaust:*|test-timeout:*)
+      if [ "$scenario" != test-timeout ]; then
+        echo '  File "/opt/lib/python3.13/site-packages/platformio/package/download.py", line 33, in __init__'
+      fi
+      if [ "$scenario" = ConnectTimeout ]; then
+        echo 'requests.exceptions.ConnectTimeout: HTTPSConnectionPool(host="github.com", port=443): Max retries exceeded'
+      else
+        echo 'requests.exceptions.ReadTimeout: HTTPSConnectionPool(host="github.com", port=443): Read timed out. (read timeout=10)'
+      fi
+      return 1 ;;
+    tls:*) echo '  File "/opt/platformio/package/download.py", line 33, in __init__'
+           echo 'requests.exceptions.SSLError: certificate verify failed'; return 1 ;;
     compile:*) echo 'error: compilation failed (HTTP 504 in source)'; return 7 ;;
     checksum:*) echo 'PackageException: checksum mismatch'; return 5 ;;
     size:*) echo 'region FLASH overflowed by 123 bytes'; return 1 ;;
@@ -75,8 +87,17 @@ exit "$status"
                 self.assertEqual(attempts, 1 if status == 404 else 2)
                 self.assertEqual(result.returncode, 1 if status == 404 else 0)
 
+    def test_wrapper_retries_only_package_download_timeouts(self):
+        for scenario in ('ReadTimeout', 'ConnectTimeout', 'test-timeout', 'tls'):
+            with self.subTest(scenario=scenario):
+                result, attempts = self.run_scenario(scenario, wrapper=True, command='test')
+                retry = scenario in ('ReadTimeout', 'ConnectTimeout')
+                self.assertEqual(attempts, 2 if retry else 1)
+                self.assertEqual(result.returncode, 0 if retry else 1, result.stdout + result.stderr)
+
     def test_retries_are_bounded_and_other_failures_are_not_retried(self):
         for scenario, status, attempts, sleeps in [
+            ('timeout-exhaust', 1, 4, 3),
             ('exhaust', 1, 4, 3), ('compile', 7, 1, 0),
             ('checksum', 5, 1, 0), ('size', 42, 1, 0),
         ]:
