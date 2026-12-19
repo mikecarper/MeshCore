@@ -19,6 +19,7 @@ enum Route : uint8_t { LegacyRoute, FloodRoute, DirectRoute, AnyRoute };
 enum PathPosition : uint8_t { Prefix, Anywhere, Suffix, Exact };
 enum RateKey : uint8_t { Shared, Source, Destination };
 static constexpr uint8_t MAX_BYTE_RATE = 15;
+static constexpr char RATE_KEY_ERROR[] = "Err - by=src|dst needs req, path or txt_msg with rate=0-15/min";
 
 // Zero initialization retains every FPF7 default. Keep the old path's first
 // nine bytes in its established field; only a fourth 3-byte ID needs a tail.
@@ -138,7 +139,8 @@ template<typename Entry>
 inline bool validRateKey(const Entry& entry) {
   if (!entry.extra.rate_key) return true;
   return entry.rate_limit_enabled && entry.rate_per_minute <= MAX_BYTE_RATE
-      && (entry.payload_type == PAYLOAD_TYPE_REQ || entry.payload_type == PAYLOAD_TYPE_PATH);
+      && (entry.payload_type == PAYLOAD_TYPE_REQ || entry.payload_type == PAYLOAD_TYPE_PATH
+          || entry.payload_type == PAYLOAD_TYPE_TXT_MSG);
 }
 
 template<typename Entry>

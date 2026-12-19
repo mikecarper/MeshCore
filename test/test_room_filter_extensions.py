@@ -315,6 +315,17 @@ int main() {
   assert(saved==*disk.files.at("/flood_filter")); // live counters have no serialized bytes
   assert(blocked(packet,5));
   reboot();assert(!blocked(packet,6));
+  command("set fr.3 grp_txt q=1 by=src",false);
+  command("set fr.3 type=txt_msg route=flood rate=1/min by=dst");
+  reboot();
+  command("get fr.3");assert(strstr(reply,"set fr.3 2 ") && strstr(reply,"by=dst"));
+  packet.header=(PAYLOAD_TYPE_TXT_MSG<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
+  assert(!blocked(packet,7,true));
+  ++packet.payload[1];assert(blocked(packet,8));
+  packet.header=(PAYLOAD_TYPE_TXT_MSG<<PH_TYPE_SHIFT)|ROUTE_TYPE_DIRECT;
+  assert(!blocked(packet,9));
+  packet.header=(PAYLOAD_TYPE_GRP_TXT<<PH_TYPE_SHIFT)|ROUTE_TYPE_FLOOD;
+  assert(!blocked(packet,10));
   puts("FULL-room filter parser, persistence, route, path, probability and rollback passed");
 }
 '''

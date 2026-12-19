@@ -174,7 +174,7 @@ generalized repeater table starts with `ota all suspend=tempradio` in slot 1 and
 authenticated `#wardriving hops=3+` radio drop in slot 2, and an authenticated
 `#wardriving hops=all mode=bridge,cross` drop in slot 3. Slots 4 and 5 stop
 unscoped request and group-data floods received with 10 or more hops.
-Slots 6 and 7 [limit REQ and PATH floods by sender](#per-byte-request-and-path-limits).
+Slots 6 and 7 [limit REQ and PATH floods by sender](#per-byte-limits-for-requests-paths-and-peer-text).
 ESP32 room servers seed
 only the OTA row; their generalized engine also accepts transport-mode rules. `flood.moderation` starts empty. A row can opt into
 `suspend=tempradio`;
@@ -664,7 +664,7 @@ Actions:
   Matching packets share the allowance unless the row specifies `by=src` or
   `by=dst`. Use `flood.moderation` for group text by exact display name.
 - `by=src` or `by=dst` gives each sender or destination byte a separate
-  allowance in a REQ or PATH rate rule. See [examples](#per-byte-request-and-path-limits).
+  allowance for `req`, `path` or `txt_msg`. See [examples](#per-byte-limits-for-requests-paths-and-peer-text).
 - `retry` allows a matching received flood to start the configured retry
   sequence. `retry=on`, `retry=allow`, and `action=retry` are aliases. If the
   table has no active `retry` rows, global retry behavior is unchanged. If it
@@ -952,7 +952,7 @@ set fr.3 any c=#wardriving m=bc d
 | `drop` | `d` | Drop matching traffic. |
 | `scope=name`, `region=name` | `s=name`, `r=name` | Rewrite to a public scope or configured region. |
 | `rate=N/min` | `q=N` | Per-row forwarding allowance. |
-| `by=src`, `by=dst` | Same | Group a REQ or PATH rate by sender or destination byte. |
+| `by=src`, `by=dst` | Same | Count `req`, `path` or `txt_msg` by sender or destination byte. |
 | `priority=N` | `pri=N` | Higher values run first. |
 | `stop`, `retry` | `s`, `r` | Stop later rules or allow the configured flood retry. |
 | `allow`, `forward` | `a` | Same action as `stop`; other forwarding gates still apply. |
@@ -1478,7 +1478,7 @@ set flood.rule type=req hops=10+ in=none drop
 set flood.rule type=group_data hops=10+ in=none drop
 ```
 
-### Per-byte request and path limits
+### Per-byte limits for requests, paths and peer text
 
 On generalized repeaters with at least seven slots, the defaults allow six
 REQ floods per sender byte in slot 6 and six PATH floods per sender byte
@@ -1497,9 +1497,25 @@ Each node keeps its own counters in RAM. Rebooting clears them.
 | `type=req rate=10/min` | Ten matching requests in total. |
 | `type=req rate=10/min by=src` | Ten per sender byte across all destinations. |
 | `type=req rate=10/min by=dst` | Ten per destination byte across all senders. |
+| `type=path rate=6/min by=src` | Six PATH packets per replying node's sender byte. |
+| `type=txt_msg route=flood rate=10/min by=src` | Ten flooded peer messages per sender byte. |
+| `type=txt_msg route=flood rate=10/min by=dst` | Ten flooded peer messages per destination byte. |
 
-The same options work with `type=path`. Each keyed row supports 0 through
-15 per minute for all 256 byte values. The shared rate range stays 0 through
+Peer text limits are optional. The following command adds a rule for
+one-to-one texts sent by flood, including scoped floods. It leaves direct
+routes and group messages alone. The rule can also count remote commands
+and replies carried in encrypted `txt_msg` packets.
+
+```text
+set flood.rule type=txt_msg route=flood rate=10/min by=src
+```
+
+Group text (`grp_txt`) carries a channel hash in place of the two peer
+addresses. Use `flood.moderation` to limit a sender by display name on
+a channel.
+
+Per-byte rules for `req`, `path` and `txt_msg` support 0 through 15 per
+minute for all 256 byte values. The shared rate range stays 0 through
 65534. Source and destination come from the packet's two address bytes, so
 the path length and hop hash width do not affect the key. Different nodes
 can share a byte. A PATH reply uses the replying node as its source, so a

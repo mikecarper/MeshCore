@@ -1771,7 +1771,7 @@ void FloodRuleEngine::set(const char* args, char* reply,
     return;
   }
   if (!FloodRuleExtensions::validRateKey(candidate)) {
-    strcpy(reply, "Err - by=src|dst needs req or path with rate=0-15/min");
+    strcpy(reply, FloodRuleExtensions::RATE_KEY_ERROR);
     return;
   }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {

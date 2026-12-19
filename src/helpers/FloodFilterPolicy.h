@@ -607,8 +607,9 @@ inline bool rateLimitReached(bool window_active, uint32_t now,
   return effective_count >= rate_per_minute;
 }
 
-// REQ and PATH have [destination, source] before the encrypted body, even
-// with no path hops. Each keyed rule has 256 four-bit counts and one window.
+// REQ, PATH and TXT_MSG start with [destination, source], even at zero hops.
+// GRP_TXT starts with a channel hash instead and has no sender byte.
+// Each keyed rule has 256 four-bit counts and one window.
 // The first pair occupies the unused shared count. The other 127 pairs fit
 // after the NULs in the two mutually exclusive, empty pattern strings.
 // Comparisons, CLI output and FPF8 writes see only empty strings.

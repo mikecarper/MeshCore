@@ -6278,11 +6278,13 @@ permitted slot range; numbered getters show rows without compact-list truncation
   the only action or accompany `scope=`/`region=`. Counters are charged only
   for packets that pass all forwarding gates.
 - `by=src` or `by=dst` gives each sender or destination byte its own
-  counter in a REQ or PATH rate rule. The per-byte range is 0 to 15.
+  counter in a `req`, `path` or `txt_msg` rate rule. The per-byte range is 0 to 15.
   For example, `set fr.6 req q=10 by=dst` replaces slot 6 with a ten-request
   allowance for each destination across all senders. Without `by=`, the
   entire row shares one allowance. Nodes with the same byte share a counter.
-  See [per-byte examples](flood_filtering.md#per-byte-request-and-path-limits).
+  To limit only flooded one-to-one text, use `set fr txt rt=f q=10 by=src`.
+  Direct routes and group text (`grp_txt`) bypass that rule.
+  See [per-byte examples](flood_filtering.md#per-byte-limits-for-requests-paths-and-peer-text).
 - `retry`, `retry=on`, `retry=allow`, or `action=retry`: Allow a matching
   received flood packet to enter the configured flood-retry sequence. With no
   active `retry` rows, retry eligibility remains backward compatible and is

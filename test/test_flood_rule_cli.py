@@ -354,11 +354,13 @@ static void byteLimits() {
   MyMesh mesh;
   for (auto invalid : {"req by=src", "req drop by=src", "any q=1 by=dst",
                        "req q=1 by=dst by=src", "req q=1 by=", "req rate=16/min by=src",
+                       "grp_txt q=1 by=src", "grp_txt c=#weather q=1 by=dst",
                        "anon_req q=1 by=src", "path q=1 by=sender", "response q=2 by=dst"})
     set(mesh, (std::string(".1 ") + invalid).c_str(), false);
   assert(!mesh.saves);
   set(mesh, ".6 type=req rate=6/min by=src");
   set(mesh, ".7 path by=src q=6");
+  set(mesh, ".8 type=txt_msg rate=6/min by=src");
   auto original = mesh.rows[5];
   mesh::Packet packet{};
   packet.payload_len = 20;
@@ -376,8 +378,8 @@ static void byteLimits() {
   mesh.clock.now=start;
   for (unsigned id=0;id<256;++id) {
     packet.payload[1]=id;
-    for (auto type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_PATH}) {
-      const uint64_t mask=type==PAYLOAD_TYPE_REQ ? 32 : 64;
+    for (auto type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_PATH, PAYLOAD_TYPE_TXT_MSG}) {
+      const uint64_t mask=type==PAYLOAD_TYPE_REQ ? 32 : type==PAYLOAD_TYPE_PATH ? 64 : 128;
       packet.header=ROUTE_TYPE_FLOOD|(type<<PH_TYPE_SHIFT);
       for (unsigned n=0;n<7;++n) assert(!attempt(mask,false)); // rejected by a later gate
       for (unsigned n=0;n<6;++n) assert(!attempt(mask));
@@ -391,6 +393,24 @@ static void byteLimits() {
   char compact[157];
   assert(FloodRuleCLI::formatCompact(compact,sizeof(compact),6,mesh.rows[5]));
   assert(!strcmp(compact,"set fr.6 0 by=src q=6"));
+  assert(FloodRuleCLI::formatCompact(compact,sizeof(compact),8,mesh.rows[7]));
+  assert(!strcmp(compact,"set fr.8 2 by=src q=6"));
+  // A flooded peer message uses address bytes. Direct messages and channel
+  // messages with the same leading bytes must bypass this rule.
+  for (auto route : {ROUTE_TYPE_DIRECT, ROUTE_TYPE_TRANSPORT_DIRECT}) {
+    packet.header=route|(PAYLOAD_TYPE_TXT_MSG<<PH_TYPE_SHIFT);
+    assert(!attempt(0));
+  }
+  for (auto route : {ROUTE_TYPE_FLOOD, ROUTE_TYPE_TRANSPORT_FLOOD}) {
+    packet.header=route|(PAYLOAD_TYPE_GRP_TXT<<PH_TYPE_SHIFT);
+    assert(!attempt(0));
+  }
+  set(mesh,".8 txt rt=f q=1 by=dst");
+  packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_TXT_MSG<<PH_TYPE_SHIFT);
+  packet.path_len=0;
+  assert(!attempt(128));
+  ++packet.payload[1]; assert(attempt(128));
+  ++packet.payload[0]; assert(!attempt(128));
   packet.header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_REQ<<PH_TYPE_SHIFT);
   mesh.clock.now=start+59999;
   for (unsigned id=0;id<256;++id) { packet.payload[1]=id; assert(attempt(32)); }
