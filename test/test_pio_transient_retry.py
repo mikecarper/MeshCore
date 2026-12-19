@@ -33,6 +33,17 @@ pio() {
         echo 'requests.exceptions.ReadTimeout: HTTPSConnectionPool(host="github.com", port=443): Read timed out. (read timeout=10)'
       fi
       return 1 ;;
+    reset:1|reset-exhaust:*|short-read:1|connect-reset:1|test-reset:*|bad-chunk:*)
+      if [ "$scenario" != test-reset ]; then
+        echo '  File "/opt/platformio/package/download.py", line 91, in start'
+      fi
+      case "$scenario" in
+        short-read) echo 'requests.exceptions.ChunkedEncodingError: IncompleteRead(1024 bytes read)' ;;
+        connect-reset) echo 'requests.exceptions.ConnectionError: Connection reset by peer' ;;
+        bad-chunk) echo 'requests.exceptions.ChunkedEncodingError: InvalidChunkLength' ;;
+        *) echo 'requests.exceptions.ChunkedEncodingError: ("Connection broken: ConnectionResetError(104, Connection reset by peer)", ConnectionResetError(104))' ;;
+      esac
+      return 1 ;;
     tls:*) echo '  File "/opt/platformio/package/download.py", line 33, in __init__'
            echo 'requests.exceptions.SSLError: certificate verify failed'; return 1 ;;
     compile:*) echo 'error: compilation failed (HTTP 504 in source)'; return 7 ;;
@@ -87,17 +98,18 @@ exit "$status"
                 self.assertEqual(attempts, 1 if status == 404 else 2)
                 self.assertEqual(result.returncode, 1 if status == 404 else 0)
 
-    def test_wrapper_retries_only_package_download_timeouts(self):
-        for scenario in ('ReadTimeout', 'ConnectTimeout', 'test-timeout', 'tls'):
+    def test_wrapper_retries_only_interrupted_package_downloads(self):
+        transient = ('ReadTimeout', 'ConnectTimeout', 'reset', 'short-read', 'connect-reset')
+        for scenario in transient + ('test-timeout', 'test-reset', 'bad-chunk', 'tls'):
             with self.subTest(scenario=scenario):
                 result, attempts = self.run_scenario(scenario, wrapper=True, command='test')
-                retry = scenario in ('ReadTimeout', 'ConnectTimeout')
+                retry = scenario in transient
                 self.assertEqual(attempts, 2 if retry else 1)
                 self.assertEqual(result.returncode, 0 if retry else 1, result.stdout + result.stderr)
 
     def test_retries_are_bounded_and_other_failures_are_not_retried(self):
         for scenario, status, attempts, sleeps in [
-            ('timeout-exhaust', 1, 4, 3),
+            ('timeout-exhaust', 1, 4, 3), ('reset-exhaust', 1, 4, 3),
             ('exhaust', 1, 4, 3), ('compile', 7, 1, 0),
             ('checksum', 5, 1, 0), ('size', 42, 1, 0),
         ]:

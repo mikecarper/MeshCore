@@ -5885,11 +5885,11 @@ pio_transient_for_url() {
   return 1
 }
 
-pio_package_download_timed_out() {
-  # A timeout before the HTTP response has no status code. Require the
-  # PlatformIO downloader in the traceback so a test timeout isn't retried.
-  grep -Eq 'requests\.exceptions\.(Connect|Read)Timeout:' "$1" &&
-    grep -Fq 'platformio/package/download.py"' "$1"
+pio_package_download_interrupted() {
+  # A timeout or a reset while streaming a package may have no HTTP status.
+  # Require the downloader frame so network failures in tests stay visible.
+  grep -Fq 'platformio/package/download.py"' "$1" &&
+    grep -Eq 'requests\.exceptions\.((Connect|Read)Timeout:|(ChunkedEncodingError|ConnectionError):.*(ConnectionResetError|Connection reset by peer|IncompleteRead))' "$1"
 }
 
 run_pio_with_size_detection() {
@@ -5934,7 +5934,7 @@ run_pio_with_size_detection() {
     # Retry only PlatformIO's explicit transient download failures. Compiler,
     # checksum, missing-package and all other failures remain immediate.
     if ! grep -Eiq "$transient_pattern" "$build_output_log" &&
-        ! pio_package_download_timed_out "$build_output_log"; then
+        ! pio_package_download_interrupted "$build_output_log"; then
       break
     fi
     if [ "$attempt" -eq 4 ]; then
