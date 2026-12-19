@@ -130,15 +130,16 @@ class EmbeddedBootloaderTest(unittest.TestCase):
         options.update(kwargs)
         return EMBED.emit_resource(self.project, target, self.project / "generated", **options)
 
-    def test_rak_2419_requires_settings_spill_after_the_storage_marker(self):
-        for version, spill in (("2.4.18", False), ("2.4.19", False), ("2.4.19", True)):
+    def test_rak_2419_and_2420_require_settings_spill_after_the_storage_marker(self):
+        for version, spill in (("2.4.18", False), ("2.4.19", False), ("2.4.19", True),
+                               ("2.4.20", False), ("2.4.20", True)):
             with self.subTest(version=version, spill=spill):
                 catalog = EMBED.load_manifest(version=version)
                 item = next(p for p in catalog["profiles"] if p["id"] == "wiscore_rak4631_auto")
                 image = boot_image(boot_version=EMBED.catalog_settings(version)[1], spill=spill)
                 archive = candidate(image)
                 item["files"]["zip"].update(size=len(archive), sha256=hashlib.sha256(archive).hexdigest())
-                if version == "2.4.19" and not spill:
+                if version in ("2.4.19", "2.4.20") and not spill:
                     with self.assertRaisesRegex(ValueError, "settings overflow"):
                         EMBED.validate_candidate_zip(archive, item, version=version)
                 else:

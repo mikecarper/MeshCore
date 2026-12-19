@@ -7,20 +7,26 @@
 For a standalone bootloader update, choose your exact board and storage
 layout in the [firmware picker](firmware_picker.md).
 
-The [MeshCore 1.19.0.2 candidate](releases/1.19.0.2.md) uses OTAFIX 2.4.19
+The [MeshCore 1.19.0.2 candidate](releases/1.19.0.2.md) uses OTAFIX 2.4.20
 for supported embedded updates. Ordinary firmware leaves your bootloader
 in place. For the standard and Unified RAK4631 Repeater with Full sensors,
 use the separate `wiscore_rak4631_auto` bootloader if an update is needed.
 Both targets offer an embedded update with Reduced sensors.
 
-OTAFIX 2.4.19 adds support for staging the end of a large LoRa update
+The installer uses the [replacement 2.4.20 build](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/ede79d8ddc1d235b57b0dc7403fb94d222d67da0/docs/release-2.4.20.md)
+with the oversized UF2 retry fix. Both 2.4.20 downloads have the same
+version number. If you installed the earlier download, the embedded
+updater treats it as current. Use the replacement standalone bootloader
+for your board and storage profile to get that fix.
+
+OTAFIX 2.4.19 added support for staging the end of a large LoRa update
 in free settings pages on compatible RAK boards. The radio checks the
 installed bootloader for this capability. A radio still running 2.4.18
 uses the smaller staging limit even after an ordinary application update.
 
 ## Which image to use for the next LoRa update
 
-For paired builds with OTAFIX 2.4.18 or 2.4.19, `ota self`
+For paired builds with OTAFIX 2.4.18, 2.4.19 or 2.4.20, `ota self`
 reports the same application hash after either installation. Match the
 board, role, storage layout, sensor profile and exact firmware build.
 Full and Reduced still have different hashes.
@@ -35,6 +41,12 @@ Older images with a bootloader linked into the application keep their
 original hash. Use that exact image for the first delta to a paired build.
 
 ## Application size on an existing installation
+
+**Back up your identity, settings, contacts and channels first.** On
+single-bank nRF52840 devices already running OTAFIX 2.4.20, a large UF2
+or Nordic DFU application can overwrite saved data up to the bootloader
+boundary at `0xF4000`. The currently installed bootloader controls the
+first write, even when the file contains a newer bootloader.
 
 OTAFIX 2.4.15 through 2.4.19 can reserve flash above `0xD4000` for stored data, even if
 you have never used the board as a Companion. A larger application can
@@ -53,14 +65,14 @@ Repeater, GPS Power Repeater and both Room Server targets. Check for the
 `no_external_sensors`. The build checks the padded UF2 against `0xD4000`.
 
 For **RAK3401 Unified Repeater**, both ordinary images fit with protected
-ExtraFS. Both 2.4.19 installers need an expanded application area. For
+ExtraFS. Both 2.4.20 installers need an expanded application area. For
 **RAK4631 Standard Repeater**, choose ordinary Full on a protected radio.
 Reduced includes the installer checks and needs an expanded application
 area even without the bootloader attached. If you need to update the
 bootloader separately, choose the exact board's standalone package.
 
 For the merged RAK4631 Room Server, both ordinary images fit. The **Full**
-package that also carries OTAFIX 2.4.19 needs an expanded application area.
+package that also carries OTAFIX 2.4.20 needs an expanded application area.
 On a protected installation, use the ordinary Full image or the **Reduced**
 package if you also need the embedded bootloader update.
 
@@ -102,7 +114,7 @@ bootloader at the same or newer version. Reviewed stock bootloaders are checked 
 than their names. Recovery and unrecognized bootloaders are excluded from
 automatic installation. Ordinary firmware has no automatic bootloader update.
 
-**XIAO and Sense** share one 2.4.19 catalog image (`0x28860044`).
+**XIAO and Sense** share one 2.4.20 catalog image (`0x28860044`).
 The installed identity must still match. An older Sense loader with ID
 `0x28860045` and the distinct factory Sense image are not automatically
 replaced by the base image. Check the installed loader before a local update.
@@ -142,19 +154,19 @@ From the repository root, replace `TARGET` with the exact OTA-enabled nRF52840
 Repeater or Room Server target:
 
 ```sh
-bash build.sh build-firmware TARGET --with-bootloader 2.4.19 \
+bash build.sh build-firmware TARGET --with-bootloader 2.4.20 \
   --firmware-version v1.19.0.2-halo-keymind-cascade-dev
 ```
 
 For direct PlatformIO builds, the equivalent opt-in is:
 
 ```sh
-MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.19 pio run -e TARGET
+MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.20 pio run -e TARGET
 ```
 
 The generator matches the board and storage to the selected catalog and verifies
 the release asset before embedding its 40 KiB bootloader region. Host
-validation covers 23 OTAFIX 2.4.19 profiles across 41 hardware names, including SenseCAP Solar P1.
+validation covers 23 OTAFIX 2.4.20 profiles across 41 hardware names, including SenseCAP Solar P1.
 P1 uses its exact `SCAP_DFU` identity and S140 v7 layout; XIAO's `XIAO_DFU`
 identity remains separate despite the shared USB board ID.
 Unsupported profiles are refused. The usual application,
@@ -162,7 +174,7 @@ capacity and memory checks still apply: the resource adds 40 KiB plus update
 code, so some profiles will not fit. The build does not remove features or
 shrink the filesystem to make room.
 
-Opt-in 2.4.19 outputs include `-with-bootloader-2.4.19` in their names. Ordinary builds
+Opt-in 2.4.20 outputs include `-with-bootloader-2.4.20` in their names. Ordinary builds
 and their output names stay unchanged. The embedded image remains an
 application UF2/DFU package, not a combined SoftDevice/bootloader DFU package.
 

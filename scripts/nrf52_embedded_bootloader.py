@@ -36,8 +36,10 @@ STABLE_2_4_18 = "2.4.18"
 STABLE_2_4_18_MANIFEST_SHA256 = "c0d2f397800fbfa77b73aa7a240046a24c3d65ed56d3e310ae80fbffae970f1b"
 STABLE_2_4_19 = "2.4.19"
 STABLE_2_4_19_MANIFEST_SHA256 = "63910ca160eb94445616b1866c17707cffc94ca47a6a0a22ab685103a838c7ea"
-INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19)
-INSTALLER_VERSION = STABLE_2_4_19
+STABLE_2_4_20 = "2.4.20"
+STABLE_2_4_20_MANIFEST_SHA256 = "3fdee06c9a230d18bafa4b6bda631b5e7035181912efc5369c04eab1e9fc1fde"
+INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20)
+INSTALLER_VERSION = STABLE_2_4_20
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
 STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, *INSTALLER_VERSIONS)
 PREVIEW_VERSION = "2.4.13-preview.1"
@@ -81,6 +83,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_19:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_19, 0x020413FF,
                 STABLE_2_4_19_MANIFEST_SHA256, "bootloader_2_4_19_manifest.json", False)
+    if version == STABLE_2_4_20:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_20, 0x020414FF,
+                STABLE_2_4_20_MANIFEST_SHA256, "bootloader_2_4_20_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -331,7 +336,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
             raise ValueError("internal bootloader lacks its 64 KiB hybrid RAM arena")
     if profile["storage"] == "adaptive" and ml.bootloader_optional_app_storage(image) != 0x14:
         raise ValueError("adaptive candidate lacks its exact optional storage contract")
-    if version == STABLE_2_4_19 and profile["storage"] == "adaptive":
+    if version in (STABLE_2_4_19, STABLE_2_4_20) and profile["storage"] == "adaptive":
         # The firmware looks for the spill marker directly after the RAK storage record.
         if not image.startswith(b"MOTAFS01", image.index(b"MOTASTOR") + 16):
             raise ValueError("adaptive candidate lacks the settings overflow capability")

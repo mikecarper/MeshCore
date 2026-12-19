@@ -447,7 +447,8 @@ def nrf52_upgrade_notes(records, *, stable):
         if not alternative and stable:
             raise ValueError(f"{name}: missing same-target application for protected ExtraFS")
         note = ("This image needs an expanded application area. OTAFIX 2.4.15 through 2.4.19 can reject "
-                "its UF2 or DFU ZIP to protect saved data. ")
+                "its UF2 or DFU ZIP to protect saved data. On single-bank nRF52840 boards running "
+                "2.4.20 a large application can overwrite saved data. Back up your node first. ")
         if alternative:
             note += f"If unsure, choose the ordinary application {alternative} instead. "
         note += "Keep the installed bootloader and do not erase the device."
@@ -1038,6 +1039,8 @@ def main():
         if any("nrf52_upgrade_note" in row for row in summaries):
             body += ("\n**OTAFIX 2.4.15 through 2.4.19 upgrades**\n\nSome applications on this page need more "
                      "space than the bootloader can safely write on an existing installation. "
+                     "On single-bank nRF52840 devices running OTAFIX 2.4.20, large UF2 and DFU installs "
+                     "can overwrite saved data. Back up your identity, settings, contacts and channels first. "
                      "Check the firmware picker for the smaller application for your board. "
                      "Keep your saved data. Do not erase the device.\n")
         (args.output / (group["key"] + "-notes.md")).write_text(body)

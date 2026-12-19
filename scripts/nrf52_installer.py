@@ -7,7 +7,8 @@ import json
 import sys
 import zipfile
 
-from nrf52_embedded_bootloader import INSTALLER_VERSION, REPOSITORY, STABLE_2_4_18, STABLE_2_4_19
+from nrf52_embedded_bootloader import (INSTALLER_VERSION, REPOSITORY,
+                                        STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/mota"))
@@ -16,6 +17,7 @@ import motalib as ml
 BUNDLES = {
     STABLE_2_4_18: (906284, "c8f3716997d192e19005e2b833832c569fb3d2e0335f4c4fd64957bcc9392a8e"),
     STABLE_2_4_19: (909063, "b50f148f4fc5b837adc44bfbf4d77bf9f653bd6fa6f80b16006a0dbf5249af5a"),
+    STABLE_2_4_20: (908601, "99535e970ce67f00b7f1e51096e6eb4ac2c8b5a7678862fb5942149083a8ea58"),
 }
 PAD = b"\xff" * 3
 PACKAGE_HEADER = 365
