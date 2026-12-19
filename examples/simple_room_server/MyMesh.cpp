@@ -4553,7 +4553,13 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
   else if (_clock_sync.handleCommand(command, reply)) {
     // handled by the role-independent mesh clock synchronizer
   } else {
+#if defined(HELTEC_MESH_SOLAR)
+    const ClientInfo* sender = gpio_client_index >= 0 && gpio_client_index < acl.getNumClients()
+        ? acl.getClientByIdx(gpio_client_index) : nullptr;
+    _cli.handleCommand(sender_timestamp, command, reply, sender);
+#else
     _cli.handleCommand(sender_timestamp, command, reply);
+#endif
 #if defined(WITH_WEBCONFIG) || defined(ETHERNET_ENABLED)
     if (_command_output && _local_cli_output.owns(*_command_output)) reply[0] = 0;
 #endif

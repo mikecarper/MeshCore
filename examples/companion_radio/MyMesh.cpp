@@ -45,6 +45,7 @@
 #include <helpers/ui/OLEDControllerSettings.h>
 #endif
 #include <helpers/BatteryChargeCLI.h>
+#include <helpers/HeltecBms.h>
 #include <helpers/BatteryCalibrationStore.h>
 #include <helpers/MorseCLI.h>
 #include <helpers/MorseLoopPolicy.h>
@@ -12897,6 +12898,11 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp,
 #endif
 #if MESH_ENABLE_HOST_KISS
   if (mesh::hostkiss::handleCommand(command, reply, reply_capacity, sender_timestamp == 0)) return true;
+#endif
+#if defined(HELTEC_MESH_SOLAR)
+  // Remote CLI permission on a Companion is independent of a server admin login.
+  if (mesh::power::handleHeltecBmsCommand(board, command, reply, reply_capacity,
+                                          mesh::power::bmsAccess(sender_timestamp))) return true;
 #endif
   if (mesh::power::handleRegulatorCommand(command, reply, reply_capacity)) return true;
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)

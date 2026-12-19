@@ -4,9 +4,7 @@
 #include <Arduino.h>
 #include <helpers/NRF52Board.h>
 
-#ifdef HELTEC_MESH_SOLAR
-#include "meshSolarApp.h"
-#endif
+#include <helpers/HeltecBms.h>
 
 // LoRa radio module pins for Heltec T114
 #define  P_LORA_DIO_1     20
@@ -26,7 +24,7 @@ public:
   void begin();
 
   uint16_t getBattMilliVolts() override {
-    return meshSolarGetBattVoltage();
+    return mesh::power::solarBatteryMv();
   }
 
   const char* getBatteryChargeTargetUnsupportedReason() const override {

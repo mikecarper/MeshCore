@@ -72,6 +72,8 @@ bool SolarSensorManager::begin() {
 
 bool SolarSensorManager::querySensors(uint8_t requester_permissions, CayenneLPP& telemetry) {
   queryGpsTelemetry(requester_permissions, telemetry);
+  if (requester_permissions & TELEM_PERM_ENVIRONMENT)
+    mesh::power::addSolarBmsTelemetry(telemetry);
   return true;
 }
 

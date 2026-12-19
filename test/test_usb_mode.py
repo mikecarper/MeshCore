@@ -138,7 +138,7 @@ class UsbModeTests(unittest.TestCase):
         companion = method(companion_source, "bool MyMesh::handleCommand(")
         control = method(companion_source, "bool MyMesh::handleLocalControlCommand(")
         self.assertNotIn("handleUsbModeCommand", common)
-        self.assertNotIn("handleUsbModeCommand", companion)
+        self.assertIn("handleUsbModeCommand(command, reply, reply_capacity, Serial)", companion)
         self.assertIn("handleUsbModeCommand", getter)
         self.assertIn("handleUsbModeCommand", control)
         # Execute each actual entry and getter registration, retaining the V14
@@ -146,13 +146,19 @@ class UsbModeTests(unittest.TestCase):
         common = common.split("#if MESH_ENABLE_HOST_KISS", 1)[0] + method(
             common, 'if (memcmp(command, "get ", 4) == 0)') + "\n}"
         getter = getter[:getter.index("  const char* config")] + "\n}"
-        control = control[:control.index("#if defined(ESP32_PLATFORM)")] + "return false;\n}"
-        companion = companion[:companion.index("#if defined(ESP32_PLATFORM)")]
+        control = control[:control.index("#if defined(ESP32_PLATFORM) && defined(WIFI_SSID)")] + "return false;\n}"
+        companion = companion[:companion.index("#if MESH_ENABLE_FLEET_CONTROL")]
         companion += "  return handleLocalControlCommand(command, reply, reply_capacity);\n}"
-        common = common.replace("{", "{ (void)sender_timestamp;", 1)
+        common = common.replace("{", "{ (void)sender_timestamp; (void)remote_client;", 1)
         getter = getter.replace("{", "{ (void)sender_timestamp;", 1)
         companion = companion.replace("{", "{ (void)sender_timestamp;", 1)
         dispatch = r'''
+#include <helpers/CLIReplyText.h>
+#include <helpers/CLICommandUtils.h>
+namespace mesh {
+bool handleUsbDataLockCommand(const char*, char*, size_t) { return false; }
+}
+struct ClientInfo {};
 struct PrefsSaveReplyGuard {
   PrefsSaveReplyGuard(unsigned&, char*) {}
 };
@@ -166,7 +172,7 @@ struct CommonCLI {
   unsigned _prefs_save_failures = 0;
   Callbacks callbacks;
   Callbacks* _callbacks = &callbacks;
-  void handleCommand(uint32_t, char*, char*);
+  void handleCommand(uint32_t, char*, char*, const ClientInfo* = nullptr);
   void handleGetCmd(uint32_t, char*, char*);
 };
 struct MyMesh {
@@ -182,6 +188,11 @@ struct MyMesh {
   char command[] = "get usb.mode";
   common.handleCommand(0, command, reply);
   assert(!strcmp(reply, expected) && common._prefs_save_failures == 0);
+  ClientInfo remote;
+  common.handleCommand(123, command, reply, &remote);
+  assert(!strcmp(reply, expected));
+  assert(companion.handleLocalControlCommand(command, reply, sizeof(reply)));
+  assert(!strcmp(reply, expected));
   assert(companion.handleCommand(command, 0, reply));
   assert(!strcmp(reply, expected));
   assert(companion.handleCommand("xy|get usb.mode", 0, reply));

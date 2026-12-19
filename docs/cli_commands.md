@@ -9265,6 +9265,18 @@ Heltec Mesh Solar's CN3795 charge voltage is set by its Li-ion or LiFePO4 hardwa
 version, so these commands report that limitation without changing BMS settings.
 See [charge-voltage behavior and supported targets](charge_voltage.md).
 
+#### Check MeshTower battery management
+
+Use `get bms.support` and `get bms` first. On the original Mesh Solar,
+`get bms.temp`, `get bms.current`, `get bms.voltage` and `get bms.status`
+read the BQ4050. For a winter shutdown, check `get bms.limit utd` (cold
+discharge) separately from `get bms.limit utc` (cold charging).
+
+On V1, `set bms.limit FIELD INTEGER confirm` accepts local commands or a
+logged-in Repeater or Room Server admin over LoRa. The gauge must already
+allow writes. Check the [supported trip settings and read-back procedure](charge_voltage.md#change-a-bq4050-trip-point)
+before making a change.
+
 #### Configure ESP32 battery sleep and recovery
 
 On ESP32 boards with an onboard battery ADC, run `get pwrmgt.monitor` to see

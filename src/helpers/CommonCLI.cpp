@@ -67,6 +67,7 @@
 #include <helpers/ui/DisplayRotationSettings.h>
 #endif
 #include <helpers/BatteryChargeCLI.h>
+#include <helpers/HeltecBms.h>
 #include <helpers/BatteryCalibration.h>
 #if MESH_ENABLE_CARRIER_TOOLS || MESH_ENABLE_MORSE_RX
 #include <helpers/MorseCLI.h>
@@ -4104,7 +4105,8 @@ bool CommonCLI::handleVoltageHistoryIntervalCommand(const char* command, char* r
 }
 #endif
 
-void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* reply) {
+void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* reply,
+                              const ClientInfo* remote_client) {
     PrefsSaveReplyGuard save_reply(_prefs_save_failures, reply);
     mesh::cli::normalizeCommandVerb(command);
     // Classify before any handler can access the radio or board. The shared
@@ -4191,6 +4193,10 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #endif
 #if MESH_BATTERY_CHARGE_CONTROL
     if (mesh::power::handleBatteryChargeCommand(*_board, command, reply, 160)) return;
+#endif
+#if defined(HELTEC_MESH_SOLAR)
+    if (mesh::power::handleHeltecBmsCommand(*_board, command, reply, 157,
+                                            mesh::power::bmsAccess(sender_timestamp, remote_client))) return;
 #endif
     if (mesh::power::handleRegulatorCommand(command, reply, 157)) return;
 #if defined(MESH_SOLARXIAO_POWER) && MESH_SOLARXIAO_POWER

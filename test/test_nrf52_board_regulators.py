@@ -70,7 +70,9 @@ void requireDeferredDcdc() {
 void pinMode(int, int) { requireDeferredDcdc(); }
 void digitalWrite(int, int) { requireDeferredDcdc(); }
 void delay(unsigned) {}
-void meshSolarStart() { requireDeferredDcdc(); }
+namespace mesh { namespace power {
+void beginSolarBms() { requireDeferredDcdc(); }
+} }
 struct Bus {
   void setPins(int, int) { requireDeferredDcdc(); }
   void begin() { requireDeferredDcdc(); }

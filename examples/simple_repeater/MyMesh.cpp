@@ -14246,7 +14246,7 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     strcpy(reply, "Err - neighbors not enabled in this build");
 #endif
   } else{
-    _cli.handleCommand(sender_timestamp, command, reply);
+    _cli.handleCommand(sender_timestamp, command, reply, sender);
 #if defined(WITH_WEBCONFIG) || defined(ETHERNET_ENABLED)
     if (_command_output && _local_cli_output.owns(*_command_output)) reply[0] = 0;
 #endif

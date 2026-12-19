@@ -1272,7 +1272,8 @@ public:
   }
   bool primaryRadioApplyReady(bool reply_idle = true);
   void servicePendingRxSettings();
-  void handleCommand(uint32_t sender_timestamp, char* command, char* reply);
+  void handleCommand(uint32_t sender_timestamp, char* command, char* reply,
+                     const ClientInfo* remote_client = nullptr);
   mesh::MainBoard* getBoard() { return _board; }
   uint8_t buildAdvertData(uint8_t node_type, uint8_t* app_data);
 #ifdef WITH_MQTT_BRIDGE

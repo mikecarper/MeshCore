@@ -173,6 +173,7 @@ int main() {
 #include "MeshSolarBoard.h"
 #include <cassert>
 #include <string>
+uint16_t mesh::power::solarBatteryMv() { return 7400; }
 int main() {
   MeshSolarBoard board;
   char reply[160];
@@ -189,9 +190,8 @@ int main() {
             path = Path(temp)
             (path / "helpers").mkdir()
             (path / "Arduino.h").write_text(
-                "#pragma once\n#include <stdint.h>\ninline uint16_t meshSolarGetBattVoltage() {return 7400;}\n",
+                "#pragma once\n#include <stdint.h>\n",
                 encoding="ascii")
-            (path / "meshSolarApp.h").write_text('#include "Arduino.h"\n', encoding="ascii")
             (path / "helpers/NRF52Board.h").write_text(r'''
 #pragma once
 #include <MeshCore.h>
