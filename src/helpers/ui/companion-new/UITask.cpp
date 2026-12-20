@@ -871,6 +871,9 @@ class HomeScreen : public UIScreen {
           snprintf(text, sizeof(text), "FEM %s / RX boost %s", status.fem_enabled ? "on" : "off", status.rx_boosted_gain ? "on" : "off"); row(text);
           snprintf(text, sizeof(text), "RX power saving %s / CAD %s", status.rx_powersaving_enabled ? "on" : "off", status.cad_enabled ? "on" : "off"); row(text);
           mesh::ui::formatRadioProfileNoiseFloor(text, sizeof(text), "Radio 1 noise", status.noise_floor_1, status.noise_floor_1_seconds); row(text);
+#if defined(NRF52_PLATFORM)
+          mesh::ui::formatVdd(text, sizeof(text)); row(text);
+#endif
         }
       } else if (_page == HomePage::RECENT) {
         _pocket.header("Recently heard");
