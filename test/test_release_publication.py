@@ -747,7 +747,16 @@ class ReleasePublicationTest(unittest.TestCase):
                     patch("build_esp32_partition_migration.verify_archive"):
                 records, extras, _ = package.collect_local_release(directory, VERSION, SOURCE)
                 self.assertEqual(len(records), 1)
-                self.assertEqual(extras, [archive, bundle] + [migrations / name for name in direct])
+                self.assertEqual(extras, [archive] + [migrations / name for name in direct])
+                self.assertNotIn(bundle, extras)
+                original_bundle = bundle.read_bytes()
+                with zipfile.ZipFile(bundle, "w") as z:
+                    z.writestr("release-manifest.json", "{}")
+                    z.writestr(archive.name, b"stale migration package")
+                write_checksums()
+                with self.assertRaisesRegex(ValueError, "migration bundle differs"):
+                    package.collect_local_release(directory, VERSION, SOURCE)
+                bundle.write_bytes(original_bundle)
                 direct_path = migrations / next(iter(direct))
                 direct_path.write_bytes(b"wrong image")
                 write_checksums()

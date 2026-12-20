@@ -884,7 +884,7 @@ def collect_local_release(directory, version, source, *, historical_bootloader_i
         for path in extras:
             if hashlib.sha256(archive.read(path.name)).hexdigest() != sha256(path):
                 raise ValueError("migration bundle differs from individual packages")
-    extras.extend(bundles)
+    # Keep the verified collection local. Each board ZIP is already in extras.
     extras.extend(standalone)
     bootloader_directory = directory / "nrf52-bootloaders"
     if (manifest.get("nrf52_bootloader_variants") is not None

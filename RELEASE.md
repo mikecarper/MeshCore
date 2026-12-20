@@ -125,6 +125,9 @@ ending above `0xD4000` needs an upgrade note and a smaller ordinary
 application for the same target and SoftDevice base before stable publication.
 Verify the alternatives in the picker and both provider catalogs. The
 migration ZIPs include the Full image for their board and role.
+The packager checks the combined ESP32 migration archive against every
+individual ZIP and keeps it in the local build. GitHub receives the
+individual ZIPs and standalone migration files.
 
 Each release part ships one copy of each byte-identical notice for a given
 component. When redistributing a target, include the notice files listed in
