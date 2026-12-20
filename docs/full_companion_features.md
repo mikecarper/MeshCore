@@ -298,7 +298,7 @@ boots. Requesting DFU from Companion also checks for the 10 pages (40 KiB)
 needed immediately before reboot. A hardware reset uses what is already
 blank.
 
-OTAFIX 2.4.18 through 2.4.21 can borrow these pages for a bootloader
+OTAFIX 2.4.18 through 2.4.22 can borrow these pages for a bootloader
 update over Nordic BLE or USB serial and erase them after verifying the
 copy. Keep power connected until restart. If space runs out, Nordic DFU
 can still use the application area. Have a backup and the matching

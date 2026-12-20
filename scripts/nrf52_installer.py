@@ -8,7 +8,7 @@ import sys
 import zipfile
 
 from nrf52_embedded_bootloader import (INSTALLER_VERSION, REPOSITORY,
-                                        STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21)
+                                        STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/mota"))
@@ -19,6 +19,7 @@ BUNDLES = {
     STABLE_2_4_19: (909063, "b50f148f4fc5b837adc44bfbf4d77bf9f653bd6fa6f80b16006a0dbf5249af5a"),
     STABLE_2_4_20: (908601, "99535e970ce67f00b7f1e51096e6eb4ac2c8b5a7678862fb5942149083a8ea58"),
     STABLE_2_4_21: (912985, "40bbfaaa08c00e93b0550f119eeabec0abf93f4706203be0d66695b27ff7a74a"),
+    STABLE_2_4_22: (913213, "963f1c95163ec1e076af64989339ba3db7a4e52eec7b56c85f94ff156b2e5f7e"),
 }
 PAD = b"\xff" * 3
 PACKAGE_HEADER = 365

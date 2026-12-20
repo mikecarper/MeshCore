@@ -37,12 +37,12 @@ def uf2(candidate, *, omitted=()):
 
 
 class StandaloneBootloaderCatalogTest(unittest.TestCase):
-    def test_2421_keeps_the_2420_hardware_mapping_with_new_assets(self):
+    def test_2422_keeps_the_2421_hardware_mapping_with_new_assets(self):
         embedded = package.embedded
         tag, packed, _, _, preview = embedded.catalog_settings(embedded.INSTALLER_VERSION)
-        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.21", 0x020415FF, False))
-        current = embedded.load_manifest(version="2.4.21")
-        previous = embedded.load_manifest(version="2.4.20")
+        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.22", 0x020416FF, False))
+        current = embedded.load_manifest(version="2.4.22")
+        previous = embedded.load_manifest(version="2.4.21")
         old = {p["id"]: p for p in package._validate_catalog(previous)}
         profiles = package._validate_catalog(current)
         self.assertEqual({p["id"] for p in profiles}, set(old))

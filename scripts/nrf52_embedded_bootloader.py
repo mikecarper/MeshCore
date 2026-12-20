@@ -40,8 +40,10 @@ STABLE_2_4_20 = "2.4.20"
 STABLE_2_4_20_MANIFEST_SHA256 = "3fdee06c9a230d18bafa4b6bda631b5e7035181912efc5369c04eab1e9fc1fde"
 STABLE_2_4_21 = "2.4.21"
 STABLE_2_4_21_MANIFEST_SHA256 = "2d36106166b5a879142cbcc77c270acae042f1cc2990b12ee40a5d1996ae9498"
-INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21)
-INSTALLER_VERSION = STABLE_2_4_21
+STABLE_2_4_22 = "2.4.22"
+STABLE_2_4_22_MANIFEST_SHA256 = "7fc1bac0bfe2f15b7eb0d9d599b87f439d83d390899d19d0854570382c1239f5"
+INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22)
+INSTALLER_VERSION = STABLE_2_4_22
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
 STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, *INSTALLER_VERSIONS)
 PREVIEW_VERSION = "2.4.13-preview.1"
@@ -91,6 +93,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_21:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_21, 0x020415FF,
                 STABLE_2_4_21_MANIFEST_SHA256, "bootloader_2_4_21_manifest.json", False)
+    if version == STABLE_2_4_22:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_22, 0x020416FF,
+                STABLE_2_4_22_MANIFEST_SHA256, "bootloader_2_4_22_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -341,7 +346,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
             raise ValueError("internal bootloader lacks its 64 KiB hybrid RAM arena")
     if profile["storage"] == "adaptive" and ml.bootloader_optional_app_storage(image) != 0x14:
         raise ValueError("adaptive candidate lacks its exact optional storage contract")
-    if version in (STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21) and profile["storage"] == "adaptive":
+    if version in (STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22) and profile["storage"] == "adaptive":
         # The firmware looks for the spill marker directly after the RAK storage record.
         if not image.startswith(b"MOTAFS01", image.index(b"MOTASTOR") + 16):
             raise ValueError("adaptive candidate lacks the settings overflow capability")
@@ -396,10 +401,12 @@ def compact_source_hashes(profile, version=INSTALLER_VERSION):
     older = _json(Path(__file__).with_name("otafix_compact_sources.json").read_bytes())
     hashes = [older[v][profile] for v in ("2.4.15", "2.4.16", "2.4.17")]
     hashes += [pins_for(v)[profile]["image"] for v in (STABLE_2_4_18, STABLE_2_4_19)]
-    if version == STABLE_2_4_21:
+    if version in (STABLE_2_4_21, STABLE_2_4_22):
         # Both public 2.4.20 builds omit the label. Only the replacement
         # is an install target, but either exact image can be upgraded.
         hashes += [older["2.4.20-original"][profile], pins_for(STABLE_2_4_20)[profile]["image"]]
+    if version == STABLE_2_4_22:
+        hashes.append(pins_for(STABLE_2_4_21)[profile]["image"])
     if any(not re.fullmatch(r"[0-9a-f]{64}", h) or h == "0" * 64 for h in hashes):
         raise ValueError("invalid compact bootloader source digest")
     return [bytes.fromhex(h) for h in hashes]
@@ -501,7 +508,7 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     # non-standard zero-length array. The count, not the sentinel, authorizes it.
     stock_hashes = [bytes.fromhex(item["image_sha256"]) for item in stock_legacy]
     tables = {"migration_stock_sha256": stock_hashes or [bytes(32)]}
-    if version in (STABLE_2_4_20, STABLE_2_4_21):
+    if version in (STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22):
         header += "#define OTA_BOOTLOADER_COMPACT_SOURCES 1\n"
         tables["migration_compact_sha256"] = compact_source_hashes(profile["id"], version)
     for name, hashes in tables.items():

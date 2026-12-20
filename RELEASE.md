@@ -53,9 +53,9 @@ caches and retain installed libraries by job and dependency configuration.
 
 ### Bootloader and packaging checks
 
-The 2.4.21 catalog pins the standard OTAFIX tag at
-`1593e1455afc0d2d7121960e77a66eeead47b4ea`. The candidate uses the
-[signed build](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/actions/runs/50615064877)
+The 2.4.22 catalog pins the standard OTAFIX tag at
+`a8c49264787f5f5e931251775e3f790eceee8be5`. The candidate uses the
+[signed build](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/actions/runs/50655979159)
 from that tag. The public download URLs require a published OTAFIX release.
 
 For an unpublished build, seed the local cache once from the signed run.
@@ -67,12 +67,12 @@ file against its pinned size and digest before use.
   set -eu
   assets=$(mktemp -d)
   trap 'rm -r -- "$assets"' EXIT
-  gh run download 50615064877 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
+  gh run download 50655979159 --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
     --pattern 'bootloader-*' --dir "$assets"
   mkdir -p .pio/otafix-cache
   for file in "$assets"/bootloader-*/*_s140_*.{hex,zip} \
               "$assets"/bootloader-*/update-*_mbr.uf2 \
-              "$assets"/bootloader-mota-release/OTAFIX-2.4.21-bootloader-mota.zip
+              "$assets"/bootloader-mota-release/OTAFIX-2.4.22-bootloader-mota.zip
   do
     digest=$(sha256sum "$file" | cut -d' ' -f1)
     cp -n "$file" ".pio/otafix-cache/$digest-${file##*/}"
@@ -85,13 +85,13 @@ bundle to the pins. If either differs, review the changed files and repeat
 qualification before publication.
 
 ```bash
-gh release download v0.11.0-OTAFIX2.4.21 \
+gh release download v0.11.0-OTAFIX2.4.22 \
   --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
-  --pattern bootloader-manifest.json --output - | cmp - docs/_data/bootloader_2_4_21_manifest.json
-digest=$(PYTHONPATH=scripts python3 -c 'import nrf52_installer as i; print(i.bundle_asset("2.4.21")["sha256"])')
-gh release download v0.11.0-OTAFIX2.4.21 \
+  --pattern bootloader-manifest.json --output - | cmp - docs/_data/bootloader_2_4_22_manifest.json
+digest=$(PYTHONPATH=scripts python3 -c 'import nrf52_installer as i; print(i.bundle_asset("2.4.22")["sha256"])')
+gh release download v0.11.0-OTAFIX2.4.22 \
   --repo mikecarper/Adafruit_nRF52_Bootloader_OTAFIX \
-  --pattern OTAFIX-2.4.21-bootloader-mota.zip --output - | sha256sum -c <(echo "$digest  -")
+  --pattern OTAFIX-2.4.22-bootloader-mota.zip --output - | sha256sum -c <(echo "$digest  -")
 ```
 
 Package its completed directory for stable publication:
@@ -104,7 +104,7 @@ python3 scripts/package_cascade_release.py \
 ```
 
 The packager rechecks the local checksum inventory, qualified firmware,
-Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.21 embedded variants,
+Full/Reduced nRF52 pairs, separate exact-board OTAFIX 2.4.22 embedded variants,
 standalone bootloader files, and every exact ESP32 migration package.
 It compares each nRF52 application ZIP against the UF2 payload. An image
 ending above `0xD4000` needs an upgrade note and a smaller ordinary
@@ -211,7 +211,7 @@ Label split pages "part 1 of 3" and explain that they contain the same version,
 not different feature levels. The picker should find the exact board for users.
 
 Keep required bootloader guidance linked to the exact board/storage
-[OTAFIX tag](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/tree/v0.11.0-OTAFIX2.4.21).
+[OTAFIX tag](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/tree/v0.11.0-OTAFIX2.4.22).
 A notes-only correction may update public titles, bodies and documentation.
 Preserve published tags, binaries, attached build notes and checksum files;
 verify release status, Latest and the asset inventory remain unchanged.
