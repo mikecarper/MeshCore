@@ -2989,13 +2989,15 @@
     const status = root.querySelector('[data-role="status"]');
     const releaseSetStatus = root.querySelector('[data-role="release-set"]');
     const releaseSelector = root.querySelector('[data-role="release-version"]');
-    const currentRelease = "1.19.0.1";
+    const currentRelease = "1.19.0.2";
     const releaseFamilies = {
+      "1.19.0.2": "v1.19.0.2-halo-keymind-cascade-dev-86ece2b4",
       "1.19.0.1": "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0",
       "1.18.0.2": "v1.18.0.2-halo-keymind-cascade-dev-a723af94",
       "1.18.0.1": "v1.18.0.1-halo-keymind-cascade-dev-03214a16",
     };
     const releaseSources = {
+      "1.19.0.2": "86ece2b45326f9d4ad4e8ab76c5afd35473b3c37",
       "1.19.0.1": "d63a64a0e78b73d9cebd18dea7265203cf554960",
       "1.18.0.2": "a723af94ed7d8036329fb1f57637e6a009864752",
       "1.18.0.1": "03214a16df2bd09d3272dfb001d2d322c6740f60",
@@ -3650,6 +3652,7 @@
       if (embedded) return Promise.resolve(embedded.controls);
       if (!controlsRequests[version]) {
         const historicalControls = {
+          "1.19.0.1": "data-cascade-11901-controls-url",
           "1.18.0.2": "data-previous-controls-url",
           "1.18.0.1": "data-legacy-controls-url",
         };

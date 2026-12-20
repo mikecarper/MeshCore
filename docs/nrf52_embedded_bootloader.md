@@ -7,7 +7,7 @@
 For a standalone bootloader update, choose your exact board and storage
 layout in the [firmware picker](firmware_picker.md).
 
-The [MeshCore 1.19.0.2 candidate](releases/1.19.0.2.md) uses OTAFIX 2.4.22
+The [MeshCore 1.19.0.2 release](releases/1.19.0.2.md) uses OTAFIX 2.4.22
 for supported embedded updates. Ordinary firmware leaves your bootloader
 in place. For the standard and Unified RAK4631 Repeater with Full sensors,
 use the separate `wiscore_rak4631_auto` bootloader if an update is needed.
@@ -76,8 +76,8 @@ Reduced includes the installer checks and needs an expanded application
 area even without the bootloader attached. If you need to update the
 bootloader separately, choose the exact board's standalone package.
 
-For the merged RAK4631 Room Server, both ordinary images fit. The **Full**
-package that also carries OTAFIX 2.4.22 needs an expanded application area.
+For RAK3401 and RAK4631 Room Servers, both ordinary images fit. The **Full**
+installers that carry OTAFIX 2.4.22 need an expanded application area.
 On a protected installation, use the ordinary Full image or the **Reduced**
 package if you also need the embedded bootloader update.
 
@@ -93,14 +93,10 @@ W25Q16 Repeaters, RAK4631 RAK15001 Slot C Repeater and both RAK4631 Room
 Servers also show only the local OTA target name. Other targets are identified
 by numeric ID. Command syntax and saved settings migration are unchanged.
 
-For earlier 1.19.0.2 candidates that flag Unified Full as too large,
-these two alternatives were verified on a RAK3401 with 2.4.15 and
-internal flash.
-
-| Application | Verified route | Filename prefix |
-| --- | --- | --- |
-| Unified Reduced | Serial DFU ZIP | `RAK_3401_repeater_unified_lora_ota-reduced-ota-` |
-| Internal flash Full | UF2 | `RAK_3401_repeater_lora_ota_no_external_sensors-full-ota-` |
+For protected **RAK3401 internal-flash** and **SolarXiao 30S and 33S**
+repeaters, use ordinary Reduced. Full exceeds the protected boundary on
+these three targets. A previous test of internal-flash Full used an
+earlier build with different sizes.
 
 ## Earlier releases and embedded update behavior
 

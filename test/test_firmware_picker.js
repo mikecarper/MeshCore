@@ -1285,10 +1285,10 @@ const stableControls = require('../docs/_data/firmware_controls.json');
   assert.deepStrictEqual(rows.map(row => row.name).sort(), assets.map(file => file.name).sort());
   console.log('RAK Full and Reduced menus preserve saved hardware links and exact downloads');
 }
-assert(stableControls.familyTag.startsWith('v1.19.0.1-'));
+assert(stableControls.familyTag.startsWith('v1.19.0.2-'));
 const stableEmbedded = Object.values(stableControls.profiles).filter(info => info.embeddedBootloader);
 assert.strictEqual(stableEmbedded.length, 200);
-assert(stableEmbedded.every(info => info.embeddedBootloader.release === '2.4.13'));
+assert(stableEmbedded.every(info => info.embeddedBootloader.release === '2.4.22'));
 function publishedAssetTag(target) {
   const source = publishedControls.profiles[target]?.embeddedBootloaderSource;
   return source ? publishedControls.familyTag.replace(/-[0-9a-f]{8}$/, '-' + source.slice(0, 8))

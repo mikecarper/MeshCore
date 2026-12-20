@@ -7,7 +7,7 @@
 For current Repeater builds, use **Update bootloader** in the
 [Browser LoRa updater](browser_lora_ota.md) with a compatible Bluetooth
 Companion. Check the installed and proposed versions in the confirmation
-dialog. The [1.19.0.2 candidate](releases/1.19.0.2.md) targets OTAFIX 2.4.22.
+dialog. The [1.19.0.2 release](releases/1.19.0.2.md) targets OTAFIX 2.4.22.
 The updater offers the published bootloader. A source tag alone does
 not make a new version available in the browser.
 

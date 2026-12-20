@@ -4,11 +4,12 @@
 
 # Firmware picker
 
-<div class="firmware-picker" data-firmware-picker data-release-repo="mikecarper/MeshCore" data-snapshot-url="../_data/firmware_releases.json?v=1.19.0.1-d63a64a0" data-inventory-url="../_data/firmware_release_inventory.json?v=1.19.0.1-d63a64a0" data-controls-url="../_data/firmware_controls.json?v=1.19.0.1-d63a64a0" data-previous-controls-url="../_data/firmware_controls_1.18.0.2.json?v=a723af94-9d961a19" data-legacy-controls-url="../_data/firmware_controls_1.18.0.1.json?v=03214a16" data-bootloaders-url="../_data/bootloader_manifest.json?v=otafix-2.4.22" data-share-url="https://mikecarper.github.io/MeshCore/p/">
+<div class="firmware-picker" data-firmware-picker data-release-repo="mikecarper/MeshCore" data-snapshot-url="../_data/firmware_releases.json?v=1.19.0.2-86ece2b4" data-inventory-url="../_data/firmware_release_inventory.json?v=1.19.0.2-86ece2b4" data-controls-url="../_data/firmware_controls.json?v=1.19.0.2-86ece2b4" data-cascade-11901-controls-url="../_data/firmware_controls_1.19.0.1.json?v=1.19.0.1-d63a64a0" data-previous-controls-url="../_data/firmware_controls_1.18.0.2.json?v=a723af94-9d961a19" data-legacy-controls-url="../_data/firmware_controls_1.18.0.1.json?v=03214a16" data-bootloaders-url="../_data/bootloader_manifest.json?v=otafix-2.4.22" data-share-url="https://mikecarper.github.io/MeshCore/p/">
   <div class="firmware-picker-control firmware-picker-select-control" data-role="release-control">
     <label for="firmware-picker-release">Firmware version</label>
     <select id="firmware-picker-release" data-role="release-version" disabled>
-      <option value="1.19.0.1">1.19.0.1 (latest)</option>
+      <option value="1.19.0.2">1.19.0.2 (latest)</option>
+      <option value="1.19.0.1">1.19.0.1</option>
       <option value="1.18.0.2">1.18.0.2</option>
       <option value="1.18.0.1">1.18.0.1</option>
     </select>
@@ -155,8 +156,8 @@
 
 ## What the choices mean
 
-Choose **Firmware version** first. The default is 1.19.0.1. Versions 1.18.0.2
-and 1.18.0.1 remain available. The picker uses the firmware details and update
+Choose **Firmware version** first. The default is 1.19.0.2. Versions
+1.19.0.1, 1.18.0.2 and 1.18.0.1 remain available. The picker uses the firmware details and update
 instructions for the selected release.
 
 New **Heltec T114** images detect the optional screen automatically, so the
@@ -578,9 +579,8 @@ Board mappings and file names, URLs, sizes and SHA-256 hashes come from
 [OTAFIX release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/latest).
 Ordinary application UF2 and DFU files preserve the installed bootloader.
 Separate **bootloader included** Repeater and Room Server choices carry their
-exact-board OTAFIX bootloader inside the application. Some additional choices
-include [OTAFIX 2.4.13-preview.1](nrf52_bootloader_previews.md), which has not
-been physically tested on those boards. Leave that application
+exact-board OTAFIX bootloader inside the application. The 1.19.0.2
+installers carry OTAFIX 2.4.22. Leave the application
 running for at least 70 seconds after startup; it checks once when radio and OTA
 activity are idle, updates a recognized compatible older bootloader, and skips
 a matching current or newer version. Check `get bootloader.ver` after reboot.
@@ -601,7 +601,7 @@ pin map, and other physical differences without crowding the Hardware dropdown.
 that need a different image or wiring, such as serial port or external storage.
 The picker skips this step when all available profile choices lead to the
 same firmware file.
-The 1.19.0.1 nRF52 repeater, room-server and sensor releases publish two separately
+The 1.19.0.2 nRF52 repeater, room-server and sensor releases publish two separately
 qualified choices: **Reduced sensors + LoRa OTA** and
 **Full supported sensors + LoRa OTA**, with `-reduced-ota` and `-full-ota` artifact suffixes. Each keeps
 its exact board/role OTA identity and storage layout; the suffix is not a new

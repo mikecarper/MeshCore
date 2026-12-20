@@ -219,7 +219,7 @@ window.addEventListener('DOMContentLoaded',()=>{
         controls = {}
         releases = []
         for filename in ('firmware_controls_1.18.0.1.json', 'firmware_controls_1.18.0.2.json',
-                         'firmware_controls.json'):
+                         'firmware_controls_1.19.0.1.json', 'firmware_controls.json'):
             data = json.loads((ROOT/'docs/_data'/filename).read_text())
             family = data['familyTag']
             version = family.split('-', 1)[0].removeprefix('v')
@@ -244,6 +244,7 @@ window.fetch=async function(url) {
     if(legacyAttempts===1) return {ok:false,status:503};
     return {ok:true,json:async()=>snapshots['1.18.0.1']};
   }
+  if(path.includes('firmware_controls_1.19.0.1.json')) return {ok:true,json:async()=>snapshots['1.19.0.1']};
   if(path.includes('firmware_controls_1.18.0.2.json')) return {ok:true,json:async()=>snapshots['1.18.0.2']};
   if(path.includes('firmware_controls.json')) return {ok:true,json:async()=>snapshots[stable]};
   return {ok:false,status:404,json:async()=>null};
@@ -255,7 +256,10 @@ window.addEventListener('DOMContentLoaded',()=>{
   const status=root && root.querySelector('[data-role="release-set"]').textContent;
   const select=root && root.querySelector('[data-role="release-version"]');
   if(phase===0 && status.includes('Version '+stable)) {
-   prior=select.value; select.value='1.18.0.2'; select.dispatchEvent(new Event('change')); phase=6;
+   prior=select.value; select.value='1.19.0.1'; select.dispatchEvent(new Event('change')); phase=7;
+  } else if(phase===7 && status.includes('Version 1.19.0.1')) {
+   if (select.value!=='1.19.0.1') errors.push('Wrong 1.19.0.1 selection');
+   select.value='1.18.0.2'; select.dispatchEvent(new Event('change')); phase=6;
   } else if(phase===6 && status.includes('Version 1.18.0.2')) {
    previous=select.value; select.value='1.18.0.1'; select.dispatchEvent(new Event('change')); phase=1;
   } else if(phase===1 && status.includes('1.18.0.1 is unavailable')) {

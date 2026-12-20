@@ -57,6 +57,25 @@
         "utility-v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": 468,
         "v1.19.0.1-halo-keymind-cascade-dev-d63a64a0": 610
       }
+    },
+    "v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": {
+      "source": "86ece2b45326f9d4ad4e8ab76c5afd35473b3c37",
+      "releaseTags": [
+        "full-profiles-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4",
+        "lora-ota-2-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4",
+        "lora-ota-3-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4",
+        "lora-ota-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4",
+        "utility-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4",
+        "v1.19.0.2-halo-keymind-cascade-dev-86ece2b4"
+      ],
+      "assetCounts": {
+        "full-profiles-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": 540,
+        "lora-ota-2-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": 904,
+        "lora-ota-3-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": 112,
+        "lora-ota-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": 904,
+        "utility-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": 464,
+        "v1.19.0.2-halo-keymind-cascade-dev-86ece2b4": 494
+      }
     }
   }
 }
