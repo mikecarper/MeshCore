@@ -442,7 +442,12 @@ def nrf52_upgrade_notes(records, *, stable):
     notes = {}
     for m, identity, sensor in expanded:
         name = m["artifact_target"]
-        alternative = portable.get((identity, sensor)) or portable.get((identity, "reduced"))
+        # The RAK4631 Standard Full image fits without the installer checks
+        # in Reduced. Prefer an exact profile, then its qualified sibling.
+        alternative = portable.get((identity, sensor))
+        if not alternative and sensor:
+            sibling = "full" if sensor == "reduced" else "reduced"
+            alternative = portable.get((identity, sibling))
         if not alternative and stable:
             raise ValueError(f"{name}: missing same-target application for protected ExtraFS")
         note = ("This image needs an expanded application area. OTAFIX 2.4.15 through 2.4.19 can reject "

@@ -85,6 +85,26 @@ class Nrf52Uf2SlotTest(unittest.TestCase):
         self.assertEqual(list(notes), ["unified-full"])
         self.assertIn("unified-reduced", notes["unified-full"])
 
+    def test_rak4631_reduced_can_use_portable_ordinary_full(self):
+        target = "RAK_4631_repeater_lora_ota_no_external_sensors"
+        start = 0x26000
+        limit = PORTABLE_APP_END - start
+        reduced = self.pair("reduced", start, limit + 6144, target=target, profile="reduced")
+        combo = self.pair("combo", start, limit + 47616, target=target, profile="reduced", embedded=True)
+        full = self.pair("full", start, limit - 2304, target=target)
+        wrong = [self.pair("other-base", 0x27000, limit - 8192, target=target),
+                 self.pair("other-target", start, limit - 2304),
+                 self.pair("installer", start, limit - 2304, target=target, embedded=True)]
+        with self.assertRaisesRegex(ValueError, "missing same-target"):
+            nrf52_upgrade_notes([reduced, *wrong], stable=True)
+        notes = nrf52_upgrade_notes([reduced, combo, full, *wrong], stable=True)
+        self.assertEqual(set(notes), {"reduced", "combo"})
+        for note in notes.values():
+            self.assertIn("application full instead", note)
+        small = self.pair("small-reduced", start, limit, target=target, profile="reduced")
+        notes = nrf52_upgrade_notes([combo, full, small], stable=True)
+        self.assertIn("application small-reduced instead", notes["combo"])
+
     def test_mismatched_dfu_cannot_be_a_fallback(self):
         bad = self.pair("mismatch", 0x26000, 499, mismatch=True)
         with self.assertRaisesRegex(ValueError, "differs from UF2"):
