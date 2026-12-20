@@ -15,7 +15,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_uf2  # noqa: E402
-from package_cascade_release import nrf52_upgrade_notes  # noqa: E402
+from package_cascade_release import nrf52_upgrade_notes, picker_downloads  # noqa: E402
 
 
 def uf2(start: int, count: int, family: int = 0xADA52840) -> bytes:
@@ -104,6 +104,14 @@ class Nrf52Uf2SlotTest(unittest.TestCase):
         small = self.pair("small-reduced", start, limit, target=target, profile="reduced")
         notes = nrf52_upgrade_notes([combo, full, small], stable=True)
         self.assertIn("application small-reduced instead", notes["combo"])
+
+    def test_local_picker_warns_before_the_affected_links_only(self):
+        links = ['<a href="radio.uf2">uf2</a>', '<a href="radio.zip">zip</a>']
+        self.assertEqual(picker_downloads(links), " | ".join(links))
+        downloads = picker_downloads(links, "Use <ordinary-full> on protected layouts.")
+        self.assertIn("&lt;ordinary-full&gt;", downloads)
+        self.assertLess(downloads.index("ordinary-full"), downloads.index(links[0]))
+        self.assertTrue(downloads.endswith(" | ".join(links)))
 
     def test_mismatched_dfu_cannot_be_a_fallback(self):
         bad = self.pair("mismatch", 0x26000, 499, mismatch=True)

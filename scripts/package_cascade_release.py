@@ -283,6 +283,14 @@ def release_profile_label(manifest):
     return label
 
 
+def picker_downloads(file_links, upgrade_note=None):
+    """Keep the protected-layout alternative beside the affected downloads."""
+    links = " | ".join(file_links)
+    if not upgrade_note:
+        return links
+    return f"<p><strong>Check flash space</strong><br>{html.escape(upgrade_note)}</p>{links}"
+
+
 def validate_nrf52_sensor_pairs(records, *, firmware_version=None):
     """Require each release's exact sensor profiles and matching package identities.
 
@@ -1005,7 +1013,10 @@ def main():
                               "sensor_profile": nrf52_sensor_profile(manifest)})
             if manifest["artifact_target"] in upgrade_notes:
                 summaries[-1]["nrf52_upgrade_note"] = upgrade_notes[manifest["artifact_target"]]
-            rows.append(f"<tr><td>{html.escape(manifest['artifact_target'])}</td><td>{html.escape(release_profile_label(manifest))}</td><td>{html.escape(methods)}</td><td>{' | '.join(file_links)}</td></tr>")
+            downloads = picker_downloads(file_links, summaries[-1].get("nrf52_upgrade_note"))
+            rows.append(f"<tr><td>{html.escape(manifest['artifact_target'])}</td>"
+                        f"<td>{html.escape(release_profile_label(manifest))}</td>"
+                        f"<td>{html.escape(methods)}</td><td>{downloads}</td></tr>")
         if group['key'] == 'utility':
             for path in extras:
                 if (destination / path.name).exists():
