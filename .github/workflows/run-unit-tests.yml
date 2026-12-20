@@ -153,6 +153,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: nrf52-companion-smoke
       - name: Qualify RAK4631 Full Companion with linked Meshtext support
         run: >-
           bash build.sh build-firmware RAK_4631_companion_radio_full
@@ -235,6 +237,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: nrf52-sensor-smoke
       - name: Verify nRF52 HEX packaging with installed build dependencies
         run: |
           python3 -B test/test_nrf52_endf_hex.py -v
@@ -275,6 +279,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: optional-display-smoke
       - name: Qualify RC32 Full Companion with optional T108 detection
         run: >-
           bash build.sh build-firmware heltec_rc32_companion_radio_full
@@ -306,6 +312,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: esp32-sensor-smoke
       - name: Compile GPS-capable Sensor tracker on ESP32-S3
         run: bash tools/ci/pio_retry.sh run -e heltec_v4_sensor
       - name: Compile Station G3 shared-slot repeater and buffered KISS modem
@@ -337,6 +345,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: esp32-partition-expander-smoke
       - name: Build and measure representative partition expanders
         run: |
           python3 - <<'PY'
@@ -383,6 +393,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: esp32-ethernet-companion-smoke
       - name: Qualify ESP32 Full Companion with radio2 Ethernet and existing Meshtext
         run: >-
           bash build.sh build-firmware heltec_v4_r8_companion_radio_full
@@ -395,6 +407,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: esp32-classic-companion-smoke
       - name: Qualify Heltec V2 BLE with retained contacts and RAM reserves
         run: >-
           bash build.sh build-firmware Heltec_v2_companion_radio_ble
@@ -413,6 +427,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: esp32-constrained-companion-smoke
       - name: Qualify C3 Full Companion with all transports and Meshtext
         run: >-
           bash build.sh build-firmware Xiao_C3_companion_radio_full
@@ -443,6 +459,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: cross-platform-smoke
       - name: Compile RP2040 contacts, ESP32-C6 rooms and ESP-NOW Companion
         # One process: PlatformIO environments share this checkout's build tree.
         run: >-
@@ -468,6 +486,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: cardputer-smoke
       - name: Compile Cardputer-Adv roles and shared T-Deck Companion
         # One process: PlatformIO environments share the checkout build tree.
         run: >-
@@ -508,6 +528,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: universal-lora-builds-${{ matrix.shard }}
       # Each matrix cell has its own checkout; builds remain sequential inside it.
       - name: Qualify board family and remaining role interfaces
         run: bash tools/ci/run_universal_lora_smoke.sh "${{ matrix.shard }}"
@@ -548,6 +570,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: headless-kiss-smoke
       - name: Verify optional-display KISS wiring and consolidation evidence
         run: |
           python3 -B test/test_headless_kiss_builds.py -v
@@ -591,6 +615,8 @@ jobs:
 
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: stm32-companion-smoke
 
       - name: Verify compact STM32 signature arithmetic
         run: |
@@ -633,6 +659,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Setup Build Environment
         uses: ./.github/actions/setup-build-environment
+        with:
+          firmware-cache: stm32-mini-repeater-smoke
       - name: Verify constrained Mini Repeater feature boundaries
         run: |
           python3 -B test/test_stm32_mini_repeater_profile.py -v

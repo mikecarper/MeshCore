@@ -1,5 +1,10 @@
 name: Setup Build Environment
 description: Set up Python, PlatformIO, and version metadata for firmware builds.
+inputs:
+  firmware-cache:
+    description: Stable firmware job or matrix cell name. Leave empty for host tests.
+    required: false
+    default: ''
 runs:
   using: "composite"
   steps:
@@ -21,6 +26,31 @@ runs:
       shell: bash
       run: |
         pip install --upgrade platformio -r requirements-build.txt
+
+    # One reusable snapshot per firmware job and dependency configuration.
+    # Keep generated firmware, source checkouts and toolchain installs out.
+    - name: Restore firmware compiler and library cache
+      if: inputs.firmware-cache != ''
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.cache/meshcore/ccache
+          .pio/libdeps
+        key: firmware-v1-${{ runner.os }}-${{ runner.arch }}-${{ inputs.firmware-cache }}-${{ hashFiles('platformio.ini', 'variants/*/platformio.ini', 'requirements-build.txt', 'arch/esp32/AsyncElegantOTA/**', 'arch/stm32/Adafruit_LittleFS_stm32/**', 'scripts/firmware_ccache.py') }}
+
+    - name: Enable bounded firmware compiler cache
+      if: inputs.firmware-cache != ''
+      shell: bash
+      run: |
+        if ! command -v ccache >/dev/null; then
+          sudo apt-get install -y --no-install-recommends ccache || \
+            (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ccache) || {
+            echo "::warning::ccache unavailable, compiling firmware directly"
+            exit 0
+          }
+        fi
+        echo "CCACHE_DIR=$HOME/.cache/meshcore/ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=128MiB" >> "$GITHUB_ENV"
 
     # Keep the complete version suffix. For example:
     # - room-server-v1.2.3 -> v1.2.3

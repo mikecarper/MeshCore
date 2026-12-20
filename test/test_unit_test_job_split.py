@@ -15,6 +15,24 @@ WORKFLOW = ROOT / ".github/workflows/run-unit-tests.yml"
 
 
 class UnitTestJobSplit(unittest.TestCase):
+    def test_firmware_caches_are_scoped_to_build_jobs_and_exclude_outputs(self):
+        source = WORKFLOW.read_text()
+        keys = re.findall(r"^          firmware-cache: (.+)$", source, re.MULTILINE)
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("nrf52-companion-smoke", keys)
+        self.assertIn("esp32-sensor-smoke", keys)
+        self.assertIn("universal-lora-builds-${{ matrix.shard }}", keys)
+        self.assertNotIn("firmware-cache:", self.job(source, "test-core"))
+        setup = (ROOT / ".github/actions/setup-build-environment/action.yml").read_text()
+        restoration = setup.split("name: Restore firmware compiler", 1)[1].split("    - name:", 1)[0]
+        self.assertIn("inputs.firmware-cache != ''", restoration)
+        self.assertIn("hashFiles(", restoration)
+        self.assertIn(".pio/libdeps", restoration)
+        self.assertIn("~/.cache/meshcore/ccache", restoration)
+        self.assertNotIn(".pio/build", restoration)
+        self.assertNotIn(".releases", restoration)
+        self.assertIn("CCACHE_MAXSIZE=128MiB", setup)
+
     @staticmethod
     def job(source, name):
         match = re.search(r"^  " + re.escape(name) + r":\s*$([\s\S]*?)(?=^  [a-zA-Z0-9_-]+:\s*$|\Z)",

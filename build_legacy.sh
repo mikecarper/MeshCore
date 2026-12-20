@@ -58,6 +58,7 @@ PIO_BUILD_JOBS_OVERRIDE=""
 PIO_BUILD_DIR_OVERRIDE=""
 RESOLVED_BUILD_TARGETS=()
 RELEASE_SHARD_ALL_TARGETS=()
+RELEASE_SHARD_CLASSES=()
 RESUME_BUILD_OUTPUT="${RESUME_BUILD_OUTPUT:-0}"
 REQUIRE_OTA_UPDATES="${REQUIRE_OTA_UPDATES:-}"
 OTA_EXCLUDED_TARGETS=()
@@ -5907,6 +5908,14 @@ pio_package_download_interrupted() {
 }
 
 run_pio_with_size_detection() {
+  # Only wrap actual compiler invocations. Keep the cache out of the
+  # firmware recipe, including the PlatformIO configuration used by --resume.
+  local PLATFORMIO_EXTRA_SCRIPTS="${PLATFORMIO_EXTRA_SCRIPTS-}"
+  if [ "${1:-}" = run ] && [ -z "${CCACHE_DISABLE:-}" ] \
+      && command -v ccache >/dev/null && [ -f scripts/firmware_ccache.py ] \
+      && [[ "$PLATFORMIO_EXTRA_SCRIPTS" != *scripts/firmware_ccache.py* ]]; then
+    append_platformio_extra_script "pre:scripts/firmware_ccache.py"
+  fi
   local build_output_log
   local build_status
   local attempt delay fallback_kind kind url recovered_pinned_assets=' '
@@ -7256,17 +7265,48 @@ validate_release_build_shard() {
 
 apply_release_build_shard() {
   local command_name=${1:-}
-  local target position=0
+  local target position=0 assignments owner
   local selected=()
+  local -A full=()
 
   RELEASE_SHARD_ALL_TARGETS=()
+  RELEASE_SHARD_CLASSES=()
   validate_release_build_shard "$command_name" || return $?
   if [ -z "${MESHCORE_RELEASE_SHARD_INDEX+x}" ]; then
     return 0
   fi
   RELEASE_SHARD_ALL_TARGETS=("${RESOLVED_BUILD_TARGETS[@]}")
+  # Aliases consume no compile time. Count the same winning Full input as
+  # the serial pass, without reordering its priority/tie-breaking list.
+  if [ "${REQUIRE_OTA_UPDATES:-0}" = 1 ]; then
+    while IFS= read -r owner; do
+      full[$owner]=1
+    done < <(select_ordinary_full_targets --owners "${RELEASE_SHARD_ALL_TARGETS[@]}")
+  fi
   for target in "${RELEASE_SHARD_ALL_TARGETS[@]}"; do
-    if [ "$((position % MESHCORE_RELEASE_SHARD_COUNT))" -eq "$MESHCORE_RELEASE_SHARD_INDEX" ]; then
+    if [ "${REQUIRE_OTA_UPDATES:-0}" != 1 ]; then
+      RELEASE_SHARD_CLASSES+=(single)
+    elif is_nrf52_sensor_ota_pair_target "$target"; then
+      RELEASE_SHARD_CLASSES+=(pair)
+    elif [ "${PIO_ENV_PLATFORM_BY_NAME[$target]:-}" = ESP32_PLATFORM ]; then
+      if is_companion_radio_full_target "$target"; then
+        RELEASE_SHARD_CLASSES+=(companion)
+      elif [ -n "${full[$target]+x}" ]; then
+        RELEASE_SHARD_CLASSES+=(full)
+      else
+        RELEASE_SHARD_CLASSES+=(alias)
+      fi
+    else
+      RELEASE_SHARD_CLASSES+=(single)
+    fi
+  done
+  assignments=$(python3 -B scripts/parallel_release_workers.py "$MESHCORE_RELEASE_SHARD_COUNT" \
+    "${RELEASE_SHARD_CLASSES[@]}") || return $?
+  local -a slots
+  read -r -a slots <<< "$assignments"
+  [ "${#slots[@]}" -eq "${#RELEASE_SHARD_ALL_TARGETS[@]}" ] || return 1
+  for target in "${RELEASE_SHARD_ALL_TARGETS[@]}"; do
+    if [ "${slots[$position]}" -eq "$MESHCORE_RELEASE_SHARD_INDEX" ]; then
       selected+=("$target")
     fi
     position=$((position + 1))
@@ -7284,6 +7324,7 @@ write_release_build_shard_ledgers() {
     return 0
   fi
   local stem="release-shard-${MESHCORE_RELEASE_SHARD_INDEX}-of-${MESHCORE_RELEASE_SHARD_COUNT}"
+  printf '%s\n' "${RELEASE_SHARD_CLASSES[@]}" > "${OUTPUT_DIR}/${stem}-classes.txt" || return $?
   printf '%s\n' "${RESOLVED_BUILD_TARGETS[@]}" > "${OUTPUT_DIR}/${stem}-targets.txt" || return $?
   printf '%s\n' "${RELEASE_SHARD_ALL_TARGETS[@]}" > "${OUTPUT_DIR}/${stem}-all-targets.txt"
 }
@@ -7998,6 +8039,8 @@ get_ordinary_full_priority() {
 
 select_ordinary_full_targets() {
   local target candidate key priority
+  local show_owners=0
+  if [ "${1:-}" = --owners ]; then show_owners=1; shift; fi
   local -a keys=()
   local -A choice=() best_priority=() owner=() assigned=()
   # A board's plain, MQTT and bridge recipes may be on different workers.
@@ -8024,7 +8067,11 @@ select_ordinary_full_targets() {
     if [ ${#RELEASE_SHARD_ALL_TARGETS[@]} -gt 0 ] && [ -z "${assigned[${owner[$key]}]+x}" ]; then
       continue
     fi
-    printf '%s\n' "${choice[$key]}"
+    if [ "$show_owners" = 1 ]; then
+      printf '%s\n' "${owner[$key]}"
+    else
+      printf '%s\n' "${choice[$key]}"
+    fi
   done
 }
 
@@ -8809,6 +8856,7 @@ launch_background_build() {
     PLATFORMIO_CORE_DIR PLATFORMIO_BUILD_DIR PLATFORMIO_BUILD_FLAGS
     PLATFORMIO_BUILD_UNFLAGS PLATFORMIO_BUILD_SRC_FILTER
     PLATFORMIO_EXTRA_SCRIPTS DISABLE_DEBUG OPTION3_PIO_JOBS OUTPUT_DIR
+    CCACHE_DIR CCACHE_MAXSIZE CCACHE_DISABLE
     MESHCORE_RELEASE_SHARD_INDEX MESHCORE_RELEASE_SHARD_COUNT
     FIRMWARE_VERSION FIRMWARE_BUILD_NUMBER BUILD_PROFILE_OVERRIDE
     BUILD_PROFILE_EXPLICIT SINGLE_TARGET_FULL_BUILD EXACT_IDENTITY_FULL_BUILD FIRMWARE_PROFILE_OVERRIDE

@@ -8,6 +8,34 @@ python3 scripts/build_local_release.py \
   --firmware-version v1.19.0.2-halo-keymind-cascade-dev --pio-jobs 8 --resume
 ```
 
+For eight available CPUs, use `--workers 2 --pio-jobs 4` in place of
+`--pio-jobs 8` to run two isolated checkouts. Each runs one PlatformIO
+process. The scheduler divides sensor pairs, Full images and Companions
+between workers after accounting for aliases. Each worker reuses installed
+libraries across commits under `.releases/.platformio-workers-*`. Changes to
+the resolved dependencies or local library files retire the affected copies.
+Firmware outputs and resume checks remain specific to each checkout.
+
+### Faster repeat builds
+
+Install `ccache` on each build machine and make it available on PATH. On
+Debian or Ubuntu use `sudo apt install ccache`. On macOS with Homebrew use
+`brew install ccache`. Run the usual build command. It works without ccache
+and automatically uses it when present. The first build fills the cache
+and can take longer. Only C and C++ compilation is cached. Linking, packaging
+and firmware qualification still run on rebuilt targets.
+
+The default cache is `$XDG_CACHE_HOME/meshcore/ccache` (normally
+`~/.cache/meshcore/ccache`) with a 4 GiB size limit. Set `CCACHE_DIR` to
+change its location, `CCACHE_MAXSIZE=1GiB` to reduce its size, or
+`CCACHE_DISABLE=1` to bypass it. Local builds skip caching with less than
+20 GiB free. To inspect the default cache, run
+`CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/meshcore/ccache" CCACHE_MAXSIZE=4GiB ccache -s`.
+The firmware smoke jobs in GitHub Actions use separate 128 MiB compiler
+caches and retain installed libraries by job and dependency configuration.
+
+### Bootloader and packaging checks
+
 The 2.4.20 catalog pins the standard OTAFIX tag at
 `ede79d8ddc1d235b57b0dc7403fb94d222d67da0`. The candidate uses the
 [signed build](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/actions/runs/50542885861)

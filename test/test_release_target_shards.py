@@ -67,14 +67,20 @@ select_ordinary_full_targets "${RESOLVED_BUILD_TARGETS[@]}"
         self.assertEqual(serial, ["Ebyte_EoRa-S3_Repeater", "Tbeam_repeater_observer_mqtt",
                                   "Ebyte_EoRa-S3_room_server", "LilyGo_TLoRa_V2_1_1_6_repeater",
                                   "LilyGo_TLoRa_V2_1_1_6_repeater_observer_mqtt"])
-        for count in (1, 2, 3):
-            with self.subTest(workers=count):
-                combined = []
-                for index in range(count):
-                    result = shell(body, {"MESHCORE_RELEASE_SHARD_INDEX": str(index),
-                                          "MESHCORE_RELEASE_SHARD_COUNT": str(count)})
-                    combined.extend(result.stdout.splitlines())
-                self.assertCountEqual(combined, serial)
+        for ota in ("0", "1"):
+            for count in (1, 2, 3):
+                with self.subTest(workers=count, ota=ota):
+                    combined = []
+                    sizes = []
+                    for index in range(count):
+                        result = shell(body, {"MESHCORE_RELEASE_SHARD_INDEX": str(index),
+                                              "MESHCORE_RELEASE_SHARD_COUNT": str(count),
+                                              "REQUIRE_OTA_UPDATES": ota})
+                        combined.extend(result.stdout.splitlines())
+                        sizes.append(len(result.stdout.splitlines()))
+                    self.assertCountEqual(combined, serial)
+                    if ota == "1":
+                        self.assertLessEqual(max(sizes) - min(sizes), 1)
 
     def test_unsharded_and_one_worker_keep_every_target(self):
         self.assertEqual(self.selected(), TARGETS)

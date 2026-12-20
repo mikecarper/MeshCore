@@ -21,6 +21,17 @@ import time
 MINIMUM_FREE_BYTES = 20 * 1024 ** 3
 
 
+def shard_assignments(classes: list[str], workers: int) -> list[int]:
+    """Stripe comparable work together, carrying the odd job into the next group."""
+    order = ("pair", "full", "companion", "single", "alias")
+    if workers < 1 or not set(classes).issubset(order):
+        raise ValueError("invalid worker count or release target class")
+    slots = [0] * len(classes)
+    for position, index in enumerate(sorted(range(len(classes)), key=lambda i: order.index(classes[i]))):
+        slots[index] = position % workers
+    return slots
+
+
 def _digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -153,6 +164,59 @@ def _core_pool(root: Path, seed: Path) -> Path:
     return root / ".releases" / f".platformio-workers-{seed_id}"
 
 
+def _library_inputs(checkout: Path, config: list) -> dict[str, str]:
+    """Fingerprint resolved dependencies, including copied file:// library contents."""
+    keys = ("platform", "platform_packages", "framework", "board", "lib_deps",
+            "lib_ignore", "lib_compat_mode", "lib_ldf_mode")
+    local = {}
+    result = {}
+    for section, pairs in config:
+        if not section.startswith("env:"):
+            continue
+        options = dict(pairs)
+        inputs = {key: options.get(key) for key in keys}
+        for spec in options.get("lib_deps", []):
+            match = re.search(r"(?:file|symlink)://(.+)", spec)
+            if not match:
+                continue
+            if spec not in local:
+                source = checkout / match.group(1)
+                files = [source] if source.is_file() else sorted(source.rglob("*"))
+                local[spec] = [(str(p.relative_to(source)), _digest(p))
+                               for p in files if p.is_file()]
+            inputs[spec] = local[spec]
+        encoded = json.dumps(inputs, sort_keys=True).encode()
+        result[section[4:]] = hashlib.sha256(encoded).hexdigest()
+    return result
+
+
+def _prepare_libraries(checkout: Path, libdeps: Path, environment: dict[str, str]) -> None:
+    # Run before launching the workers, under the shared package pool lock.
+    # PlatformIO still checks its own integrity.dat and resolves missing packages.
+    config = subprocess.check_output(["pio", "project", "config", "--json-output"],
+                                     cwd=checkout, env=environment)
+    current = _library_inputs(checkout, json.loads(config))
+    if not current:
+        raise ValueError("no PlatformIO environments in worker configuration")
+    libdeps.mkdir(exist_ok=True)
+    receipt = libdeps / ".meshcore-inputs.json"
+    if receipt.is_symlink():
+        raise ValueError("worker library receipt is a symlink")
+    if not receipt.exists() and any(libdeps.iterdir()):
+        raise ValueError("worker library directory lacks its input receipt")
+    previous = json.loads(receipt.read_text()) if receipt.exists() else {}
+    for folder in libdeps.iterdir():
+        if folder.is_symlink():
+            raise ValueError("worker library environment is a symlink")
+        if folder.is_dir() and (folder.name not in current or
+                                previous.get(folder.name) != current[folder.name]):
+            print(f"Expiring changed or retired worker libraries: {folder.name}", flush=True)
+            shutil.rmtree(folder)
+    with tempfile.NamedTemporaryFile(dir=libdeps, mode="w", delete=False) as stream:
+        json.dump(current, stream, sort_keys=True)
+    Path(stream.name).replace(receipt)
+
+
 def _prepare_workers(root: Path, version: str, source: str, workers: int,
                      jobs: int, environment: dict[str, str]) -> list[dict]:
     _validate_source(root, source)
@@ -176,10 +240,10 @@ def _prepare_workers(root: Path, version: str, source: str, workers: int,
         if checkout.is_symlink():
             raise ValueError("worker checkout is a symlink")
         _validate_source(checkout, source)
-        # Reuse installs across releases. Each checkout has its own build
-        # directory, libraries, outputs and resume fingerprints.
+        # Each worker owns its mutable installs across commits. Build objects,
+        # outputs and resume fingerprints remain private to a single checkout.
         core, build = core_pool / f"core-{index}", pool / f"build-{index}"
-        libdeps, output = pool / f"libdeps-{index}", pool / f"output-{index}"
+        libdeps, output = core_pool / f"libdeps-{index}", pool / f"output-{index}"
         for path in (core, build, libdeps, output):
             if path.is_symlink():
                 raise ValueError("worker directory is a symlink")
@@ -207,6 +271,7 @@ def _prepare_workers(root: Path, version: str, source: str, workers: int,
                          "PLATFORMIO_LIBDEPS_DIR": str(libdeps), "OUTPUT_DIR": str(output),
                          "OPTION3_PIO_JOBS": str(jobs),
                          "PATH": str(bin_dir) + os.pathsep + environment.get("PATH", os.defpath)})
+        _prepare_libraries(checkout, libdeps, selected)
         output.mkdir(exist_ok=True)
         result.append({"index": index, "checkout": checkout, "environment": selected,
                        "output": output, "embedded": pool / f"embedded-{index}"})
@@ -290,6 +355,7 @@ def _run_workers(specifications: list[dict], command_for, phase: str, *, locks: 
 
 def _validate_shards(specifications: list[dict]) -> None:
     expected = None
+    expected_classes = None
     combined = set()
     count = len(specifications)
     for spec in specifications:
@@ -297,12 +363,18 @@ def _validate_shards(specifications: list[dict]) -> None:
         prefix = spec["output"] / f"release-shard-{index}-of-{count}"
         all_targets = Path(str(prefix) + "-all-targets.txt").read_text().splitlines()
         targets = Path(str(prefix) + "-targets.txt").read_text().splitlines()
+        classes = Path(str(prefix) + "-classes.txt").read_text().splitlines()
         if (not all_targets or len(set(all_targets)) != len(all_targets)
                 or any(not re.fullmatch(r"[A-Za-z0-9_.+-]+", value) for value in all_targets)):
             raise ValueError("invalid canonical release target ledger")
         if expected is None:
             expected = all_targets
-        if all_targets != expected or targets != all_targets[index::count]:
+            expected_classes = classes
+        if classes != expected_classes or len(classes) != len(all_targets):
+            raise ValueError("parallel workers used different target classes")
+        slots = shard_assignments(classes, count)
+        assigned = [name for name, slot in zip(all_targets, slots) if slot == index]
+        if all_targets != expected or targets != assigned:
             raise ValueError("parallel workers used different target selection")
         if combined.intersection(targets):
             raise ValueError("parallel release target shards overlap")
@@ -395,3 +467,7 @@ def build_parallel_embedded(root: Path, version: str, source: str, workers: int,
             spec["embedded"].mkdir(exist_ok=True)
         merge_worker_outputs([spec["embedded"] for spec in specs], embedded_work)
     return embedded_work
+
+
+if __name__ == "__main__":
+    print(*shard_assignments(sys.argv[2:], int(sys.argv[1])))

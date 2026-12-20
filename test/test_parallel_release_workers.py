@@ -2,6 +2,7 @@
 """Exercise release worker isolation and merge admission without PlatformIO."""
 
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -12,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import parallel_release_workers as workers
+import firmware_ccache
 
 
 VERSION = "v1.18.0.2-halo-keymind-cascade-dev"
@@ -40,6 +42,7 @@ class ParallelReleaseTests(unittest.TestCase):
         for spec in specs:
             prefix = spec["output"] / f"release-shard-{spec['index']}-of-2"
             Path(str(prefix) + "-all-targets.txt").write_text("\n".join(all_targets) + "\n")
+            Path(str(prefix) + "-classes.txt").write_text("single\n" * len(all_targets))
             Path(str(prefix) + "-targets.txt").write_text("\n".join(all_targets[spec['index']::2]) + "\n")
 
     def test_each_worker_has_independent_source_core_build_dependencies_and_output(self):
@@ -49,6 +52,7 @@ class ParallelReleaseTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
         with mock.patch.object(workers, "_validate_source"), \
                 mock.patch.object(workers, "_seed_core") as seed, \
+                mock.patch.object(workers, "_prepare_libraries"), \
                 mock.patch.object(workers.subprocess, "run", side_effect=add_checkout), \
                 mock.patch.object(workers.shutil, "which", return_value="/usr/bin/pio"):
             specs = workers._prepare_workers(self.root, VERSION, SOURCE, 2, 2,
@@ -104,6 +108,7 @@ class ParallelReleaseTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0)
 
         with mock.patch.object(workers, "_validate_source"), \
+                mock.patch.object(workers, "_prepare_libraries"), \
                 mock.patch.object(workers, "_active_platformio", return_value=False) as active, \
                 mock.patch.object(workers.subprocess, "run", side_effect=add_checkout), \
                 mock.patch.object(workers.shutil, "which", return_value="/usr/bin/pio"):
@@ -114,8 +119,64 @@ class ParallelReleaseTests(unittest.TestCase):
         self.assertEqual(first["environment"]["PLATFORMIO_CORE_DIR"],
                          next_release["environment"]["PLATFORMIO_CORE_DIR"])
         self.assertNotEqual(first["checkout"], next_release["checkout"])
-        for name in ("PLATFORMIO_BUILD_DIR", "PLATFORMIO_LIBDEPS_DIR", "OUTPUT_DIR"):
+        self.assertEqual(first["environment"]["PLATFORMIO_LIBDEPS_DIR"],
+                         next_release["environment"]["PLATFORMIO_LIBDEPS_DIR"])
+        for name in ("PLATFORMIO_BUILD_DIR", "OUTPUT_DIR"):
             self.assertNotEqual(first["environment"][name], next_release["environment"][name])
+
+    def test_worker_libraries_follow_resolved_dependencies_and_local_sources(self):
+        cache = self.root / "worker-libraries"
+        checkout = self.root / "first"
+        checkout.mkdir()
+        config = [["env:one", [["lib_deps", ["file://local"]]]],
+                  ["env:two", [["lib_deps", ["vendor/remote@1.0"]]]],
+                  ["env:three", [["platform", "espressif32"]]]]
+        def prepare():
+            with mock.patch.object(workers.subprocess, "check_output", return_value=json.dumps(config)):
+                workers._prepare_libraries(checkout, cache, {})
+        (checkout / "local").mkdir()
+        (checkout / "local/header.h").write_text("a")
+        prepare()
+        for name in ("one", "two", "three"):
+            (cache / name).mkdir()
+            (cache / name / "installed").touch()
+        checkout = checkout.rename(self.root / "next")
+        (checkout / "main.cpp").write_text("new application")
+        prepare()
+        self.assertEqual(len(list(cache.glob("*/installed"))), 3)
+        (checkout / "local/header.h").write_text("b")
+        config[1][1][0][1][0] = "vendor/remote@1.1"
+        prepare()
+        self.assertEqual(list(cache.glob("*/installed")), [cache / "three/installed"])
+        config.pop()
+        prepare()
+        self.assertFalse((cache / "three").exists())
+
+    def test_library_cache_refuses_unowned_or_linked_directories(self):
+        cache = self.root / "worker-libraries"
+        (cache / "untouched").mkdir(parents=True)
+        with mock.patch.object(workers.subprocess, "check_output", return_value='[["env:one", []]]'):
+            with self.assertRaisesRegex(ValueError, "receipt"):
+                workers._prepare_libraries(self.root, cache, {})
+            self.assertTrue((cache / "untouched").is_dir())
+            (cache / ".meshcore-inputs.json").write_text("{}")
+            (cache / "untouched").rmdir()
+            (cache / "linked").symlink_to(self.root, target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                workers._prepare_libraries(self.root, cache, {})
+
+    def test_balance_ignores_aliases_and_splits_each_kind_of_work(self):
+        classes = (["alias", "full"] * 55 + ["single"] * 66 + ["full"] * 60
+                   + ["companion"] * 55 + ["pair"] * 137)
+        for workers_count in (2, 3):
+            slots = workers.shard_assignments(classes, workers_count)
+            self.assertEqual(slots, workers.shard_assignments(classes, workers_count))
+            for group in [set(classes) - {"alias"}] + [{label} for label in set(classes)]:
+                counts = [sum(i == slot and name in group for slot, name in zip(slots, classes))
+                          for i in range(workers_count)]
+                self.assertLessEqual(max(counts) - min(counts), 1)
+        with self.assertRaises(ValueError):
+            workers.shard_assignments(["unknown"], 2)
 
     def test_different_release_cannot_start_while_its_core_pool_is_locked(self):
         environment = {"PLATFORMIO_CORE_DIR": str(self.root / "seed")}
@@ -130,6 +191,11 @@ class ParallelReleaseTests(unittest.TestCase):
         specs = self.specifications()
         self.ledgers(specs)
         workers._validate_shards(specs)
+        classes = specs[1]["output"] / "release-shard-1-of-2-classes.txt"
+        classes.write_text("pair\n" * 4)
+        with self.assertRaisesRegex(ValueError, "classes"):
+            workers._validate_shards(specs)
+        self.ledgers(specs)
         path = specs[1]["output"] / "release-shard-1-of-2-targets.txt"
         path.write_text("a\nc\n")
         with self.assertRaisesRegex(ValueError, "selection"):
@@ -246,6 +312,38 @@ class ParallelReleaseTests(unittest.TestCase):
         self.assertTrue((build / "active").is_dir())
         self.assertTrue((libdeps / "active").is_dir())
         self.assertTrue((build / "linked").is_symlink())
+
+    def test_compiler_cache_wraps_only_compilation_and_bounds_storage(self):
+        env = {"ENV": {}, "CCCOM": "$CC -c", "CXXCOM": "$CXX -c",
+               "LINKCOM": "$LINK", "ASCOM": "$AS", "ARCOM": "$AR"}
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.root)}, clear=True), \
+                mock.patch.object(firmware_ccache.shutil, "which", return_value="/usr/bin/ccache"), \
+                mock.patch.object(firmware_ccache.shutil, "disk_usage", return_value=mock.Mock(free=30 << 30)):
+            firmware_ccache.enable_ccache(env)
+            firmware_ccache.enable_ccache(env)
+        self.assertEqual(env["CCCOM"], "ccache $CC -c")
+        self.assertEqual(env["CXXCOM"], "ccache $CXX -c")
+        self.assertEqual([env[k] for k in ("LINKCOM", "ASCOM", "ARCOM")], ["$LINK", "$AS", "$AR"])
+        self.assertEqual(env["ENV"]["CCACHE_DIR"], str(self.root / "meshcore/ccache"))
+        self.assertEqual(env["ENV"]["CCACHE_MAXSIZE"], "4GiB")
+        self.assertEqual(env["ENV"]["CCACHE_NODIRECT"], "1")
+
+    def test_compiler_cache_is_optional_and_obeys_space_and_runner_settings(self):
+        for installed, disabled, free, runner, enabled in (
+                (False, "", 30, False, False), (True, "1", 30, False, False),
+                (True, "", 10, False, False), (True, "", 10, True, True),
+                (True, "", 1, True, False)):
+            child = {"ENV": {}, "CCCOM": "$CC"}
+            settings = {"CCACHE_DIR": str(self.root), "CCACHE_DISABLE": disabled,
+                        "CCACHE_MAXSIZE": "128MiB", "GITHUB_ACTIONS": str(runner).lower()}
+            with mock.patch.dict(os.environ, settings, clear=True), \
+                    mock.patch.object(firmware_ccache.shutil, "which", return_value=installed), \
+                    mock.patch.object(firmware_ccache.shutil, "disk_usage", return_value=mock.Mock(free=free << 30)):
+                firmware_ccache.enable_ccache(child)
+            self.assertEqual(child["CCCOM"], "ccache $CC" if enabled else "$CC")
+            if enabled:
+                self.assertEqual(child["ENV"]["CCACHE_MAXSIZE"], "128MiB")
+                self.assertEqual(child["ENV"]["CCACHE_DIR"], str(self.root))
 
 
 if __name__ == "__main__":
