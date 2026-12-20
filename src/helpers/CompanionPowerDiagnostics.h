@@ -15,7 +15,18 @@ bool handlePowerDiagnosticsCommand(Board& board, const char* command,
                                    char* reply, size_t capacity) {
   if (!command || !reply || !capacity) return false;
   if (strcmp(command, "power") == 0) {
-    mesh::power::formatPowerStatus(board, reply, capacity);
+    const char* usb = board.hasUsbPowerDetect()
+        ? (board.isUsbPowered() ? "yes" : "no") : "n/a";
+    const char* solar = board.hasSolarChargerDetect()
+        ? (board.isSolarChargerActive() ? "yes" : "no") : "n/a";
+    snprintf(reply, capacity,
+        "batt:%u mV usb:%s solar_chg:%s ext:%s charger:%s",
+        (unsigned)board.getBattMilliVolts(), usb, solar,
+        board.isExternalPowered() ? "yes" : "no",
+        board.isChargerActive() ? "yes" : "no");
+#if defined(NRF52_PLATFORM)
+    mesh::power::appendVdd(reply, capacity);
+#endif
     return true;
   }
   if (strcmp(command, "get pwrmgt.support") == 0) {
