@@ -38,6 +38,35 @@ Use `set gps off` if you don’t need GPS, or `set gps ps` for periodic position
 Keep forwarding and remote access on. Test a remote login and a weak route
 on battery.
 
+### Forwarding limits and overnight sleep
+
+Choose the settings you need for the repeater. The flood, private-text, and
+timed-sleep controls are available on supported KeyMind Cascade 1.19.0.1
+repeater builds. Relay-only daylight schedules start with the 1.19.0.2
+relay-power previews.
+
+| Goal | CLI command | Effect |
+| --- | --- | --- |
+| Stop relaying floods | `set radio.flood off` and `set radio2.flood off` if Radio2 is enabled | Blocks scoped and unscoped flood relays on those profiles. Direct-route relaying stays available. |
+| Stop relaying private text (DMs) | `set flood.rule type=txt_msg route=any drop` | Drops private text relays on both flood and direct routes. This also drops relayed admin commands that use the same packet type. Messages addressed to the repeater itself can still be received. |
+| Stop ordinary relaying | `set repeat off` | The repeater can still send its own traffic and answer admin requests addressed to it. Use `set repeat.trace off` to turn off the routed-trace exception on supported builds. |
+| Pause relaying at sunset and keep admin access overnight | `set repeat.daylight 0,0` | Relaying resumes at sunrise. Use `set flood.daylight 0,0` for a schedule limited to floods. |
+| Sleep at sunset and wake at sunrise | `set power.daylight on` | The node sleeps outside daylight. Use `set power.hours off` to clear a previously configured fixed-hours window. |
+
+For a fixed site, save its latitude and longitude with `set lat <degrees>`
+and `set lon <degrees>`, then check that the node's clock is set to UTC.
+Use `get power.schedule` to verify the sleep schedule or `get repeat.daylight`
+to verify the relay schedule. `set power.schedule off` clears the daylight
+sleep and fixed-hours filters. Use `set repeat.daylight off` to clear the
+relay schedule.
+
+Use `get flood.rule` to find the private-text rule's slot if you want to undo
+it. Then use `del flood.rule.<slot>` for that rule.
+
+- [Per-radio flood controls](cli_commands.md#control-flood-forwarding-by-radio-repeater-and-esp32-room-server)
+- [Forwarding filters](flood_filtering.md)
+- [Operating hours and daylight](cli_commands.md#operating-hours-and-daylight)
+
 <a id="set-up-the-companion"></a>
 <a id="check-the-screen-button-and-phone"></a>
 
