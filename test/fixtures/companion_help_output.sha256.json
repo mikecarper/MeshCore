@@ -30,12 +30,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4735,
-        4727
+        4773,
+        4765
       ],
       "output_sha256": [
-        "d5cc0ae39705671f74b18ee6799735b2294799a864d331dfa4d429187a18ac4d",
-        "b5c44a72ab57dfb1769e16a8c792a8c3a521ae5f4e8dcab6f0253c4f6827410d"
+        "065c6baca5c5f4267eb817fd2a6fd2bdbb97c34727999fd79d72bbe4a802ecb2",
+        "f2ec525fd5f793b93bc89dd48bd46fb06fa30ac29ffd5683b4aed0c5841d5bb7"
       ]
     },
     "all-options-native0-lost1": {
@@ -68,12 +68,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4770,
-        4762
+        4808,
+        4800
       ],
       "output_sha256": [
-        "2cbaac572f049ebed63419e4428d950858bca3c43f460adfd5f8f8ac45e0349a",
-        "1086d08a6c375c2e200ecbdea38c3bdb70614921a098990447b9e75520e86b64"
+        "808cb29aafc00110a249b65dc6c529fb03ca23771492ff680aee89c8264af0cb",
+        "0c66a3962a8b9ac997ef372141071ed439239aef6c103bedeeb55d647a773d5d"
       ]
     },
     "all-options-native1-lost0": {
@@ -106,12 +106,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4813,
-        4805
+        4851,
+        4843
       ],
       "output_sha256": [
-        "3f9d191caf860df8e62e5213fcaf42c43344cef3181c38db89235de7fe25b65d",
-        "c749875fe8de761b05664ab3fb7a5312a1c98fe46b190487f8947f2125cc0bd5"
+        "7a358382034306dc465b3d60cab4a97f01ef7071acd0dc61bbc2f9f7543ef194",
+        "d1494d74d1a09c0cffcbdd06eba650bc3132f1f0723b1d1712ad75834048ad2a"
       ]
     },
     "all-options-native1-lost1": {
@@ -144,12 +144,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4848,
-        4840
+        4886,
+        4878
       ],
       "output_sha256": [
-        "9967908d826840addd202e5dd564f1008bcd77c90d33a4befedbd0b28d962cb8",
-        "0625527dba11bedb30638f10d1dbdfeacb11c41955604c837587f3b677168e97"
+        "1f05fc60df13d54ee758c5e0f022865ddaa2bccf339e07ab1e24a892196bf391",
+        "28b5c83ba4bb4137d6fc13d7ed3fd16b9a7a4d784856d85627001821d7d8442c"
       ]
     },
     "full-native0-lost0": {
@@ -173,12 +173,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        3607,
-        3599
+        3645,
+        3637
       ],
       "output_sha256": [
-        "c8b2701608214421034e54807d246d2ff6e9c48d5739b08b73553d8a0e50b7eb",
-        "6e2ffb44d709ccfa4ee3f83cbab81c8a6fe7a1b8432f110fc69f45a8d4ab7304"
+        "28d605efee344fbf78c473d7e56ee3c25e9f1ae0b00dee9bc842252ff652ba17",
+        "037aa9e7d75c42389ec776f6432496fa144663f772e9c6f06991e1d48cdac66d"
       ]
     },
     "full-native0-lost1": {
@@ -202,12 +202,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        3642,
-        3634
+        3680,
+        3672
       ],
       "output_sha256": [
-        "d199dfbacc033be150af4662f05d328bce5cf18bf4cbf740a9176b57b1488e01",
-        "7e544af53cffb3350dc879535ef9bac7fa75b4f5aedf03cac44873ab0295557d"
+        "2026b7b700dee0fa26414e52faeb575168bfc4b512cee3afc8b922e5fae12fe3",
+        "df1f43d67ab25ea68b16f56fd663d2cd51838c69dc46c14c497564e5043b967c"
       ]
     },
     "full-native1-lost0": {
@@ -231,12 +231,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        3685,
-        3677
+        3723,
+        3715
       ],
       "output_sha256": [
-        "b0580eedd85590f8fe22a6d2fa174314ace9ff028276000030149d69417106df",
-        "859989067fe97d3a8ccbd80c5ae5c90a6924c4b07247ace3946fd4e9213c5b46"
+        "f1a14a43071d42e5810abc587adc99cab2e0309cb523d5f032954156067e8efb",
+        "16c0d041f3e344a143bf6224b2d88da3eedb9818904a1ba611af76292e4d26e8"
       ]
     },
     "full-native1-lost1": {
@@ -260,12 +260,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        3720,
-        3712
+        3758,
+        3750
       ],
       "output_sha256": [
-        "ed95d23ffe1ec62c34d8d6b3b7b57316f0eb99fa9c8bc86a16fdfa98adb84d20",
-        "4074cbdb11b2bf462dfc95197ffddf356bb9c86d201ce3ef4cbdd563cb6375f9"
+        "be610174266b5f325844036229e57a6a853fcb0319bc22392cad2611427a0937",
+        "03be08172cb6347aa522136988855b2e7c493af8493cc5546fc3976e941a518d"
       ]
     },
     "minimal-native0-lost0": {
@@ -359,12 +359,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4630,
-        4622
+        4668,
+        4660
       ],
       "output_sha256": [
-        "52365b88df8b46d4dbdffa7a0e7568a9c0662af71580f628c5955dcead3ca5f2",
-        "00311f92ca3377f01e5b1a2eab9dbe03e8860cd9cf8ab7fc0a7bc050c310494b"
+        "2d4c2704c8ce93081a7e1bafee148bdfd28292184f55e19099607b1c0165f807",
+        "82c2d31a0df3d9065a7037e01f20b12489692f2192df58996f974adcc601c907"
       ]
     },
     "qspi-native0-lost1": {
@@ -398,12 +398,12 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4665,
-        4657
+        4703,
+        4695
       ],
       "output_sha256": [
-        "e072986d1a72328e3afaa554db6323e136d2da44988a716de1f03eaee8198f00",
-        "e58d2d1d88e0824a646f645caa69ba2b9cf098941dea56468b03928a16ce3fae"
+        "d92bcf50d0ce364f3a76c93992f0df912f640a5ea8817fb93e31d2423fe8ea1b",
+        "cfb2992f8320f897088e739f6752a5fd50f50e35c44111fc93ad8e4ad2900362"
       ]
     },
     "qspi-native1-lost0": {
@@ -437,12 +437,12 @@
         "MESH_ENABLE_LOST_REPLY=0"
       ],
       "output_bytes": [
-        4708,
-        4700
+        4746,
+        4738
       ],
       "output_sha256": [
-        "6a2db88818174fa0407c2546087ca6316384075452a3e0f9e81e39ece0758dee",
-        "ecfa3e6c6472e227adf9f96fa594d091b7d26723ab39477d9d932bb06339dd9e"
+        "924e7ea76650f3a2fe3d22a8270f8e4b8ba62a8f01f3b0a5d0e10db65da07d29",
+        "e8528cbd116193d20f4d1100fb77919c5ce5a9981a839191b5e56d53ec68d16c"
       ]
     },
     "qspi-native1-lost1": {
@@ -476,19 +476,19 @@
         "MESH_ENABLE_LOST_REPLY=1"
       ],
       "output_bytes": [
-        4743,
-        4735
+        4781,
+        4773
       ],
       "output_sha256": [
-        "06ea81d3e00fb9c7d6e58c348e643a3e2cf819eb0a57b76426a70b244da5b1f1",
-        "e82693d93e2f7e5231d4b76432afd6e04e17775fe9dd8d1ade8edec79df9af52"
+        "f08ea423d66f6e23aaca54f332a61e37878a06769f0d1309cedfeaf078a70e04",
+        "e718226acae73c99a15392c0465e0d404a02957c746a6838fc3990d38cd9ffb8"
       ]
     }
   },
   "schema": 1,
   "scope": "Exact current shared help bytes for all 16 logging/feature profiles; network then USB terminal mode",
-  "source_commit": "526b849f248fe69717d3bddeb0e1df8762953ab7",
-  "source_file_sha256": "3857c627021b5a47e47214ad5ef3715ebc8adf1b9a003f256ee2ba808c6d66b3",
+  "source_commit": "866e33afd7b63059380c2e7aec3512644967466d",
+  "source_file_sha256": "a6cd42bb8abfe7d9c137649a200e2919242770794f9147227bcef5d5a64fb6aa",
   "source_fragment_file": "examples/companion_radio/CompanionHelp.inc",
-  "source_fragment_sha256": "6889746cf660a2ab5edfc7f4833d555e3f673d13480a3704c39bab0d1b168679"
+  "source_fragment_sha256": "e213f84942d9745df2cfc840292ce55746c1763848de2093df4803506c6254db"
 }
