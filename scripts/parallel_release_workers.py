@@ -262,6 +262,9 @@ def _prepare_workers(root: Path, version: str, source: str, workers: int,
         for key in ("MESHCORE_RELEASE_SHARD_INDEX", "MESHCORE_RELEASE_SHARD_COUNT"):
             selected.pop(key, None)
         selected.pop("PLATFORMIO_BUILD_CACHE_DIR", None)
+        # Each revision has a different absolute checkout path. Make forced
+        # includes inside it relative for ccache, without rewriting SDK paths.
+        selected.setdefault("CCACHE_BASEDIR", str(checkout))
         selected.update({"PLATFORMIO_CORE_DIR": str(core), "PLATFORMIO_BUILD_DIR": str(build),
                          "PLATFORMIO_PACKAGES_DIR": str(core / "packages"),
                          "PLATFORMIO_PLATFORMS_DIR": str(core / "platforms"),

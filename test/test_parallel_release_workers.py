@@ -121,6 +121,8 @@ class ParallelReleaseTests(unittest.TestCase):
         self.assertNotEqual(first["checkout"], next_release["checkout"])
         self.assertEqual(first["environment"]["PLATFORMIO_LIBDEPS_DIR"],
                          next_release["environment"]["PLATFORMIO_LIBDEPS_DIR"])
+        for spec in (first, next_release):
+            self.assertEqual(spec["environment"]["CCACHE_BASEDIR"], str(spec["checkout"]))
         for name in ("PLATFORMIO_BUILD_DIR", "OUTPUT_DIR"):
             self.assertNotEqual(first["environment"][name], next_release["environment"][name])
 
