@@ -117,6 +117,8 @@ BOOTLOADER_HARDWARE = {
     "ikoka_handheld_nrf_e22_400m33s_096": "Xiao_nrf52",
     "ikoka_nano_nrf_400m33s": "Xiao_nrf52",
     "ikoka_stick_nrf_400m33s": "Xiao_nrf52",
+    "solarxiao_30S": "Xiao_nrf52",
+    "solarxiao_33S": "Xiao_nrf52",
     "solarxiao_400M33S": "Xiao_nrf52",
 }
 

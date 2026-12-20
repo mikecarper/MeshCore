@@ -235,6 +235,19 @@ int main() {
         with self.assertRaisesRegex(ValueError, "release identity"):
             EMBED.load_manifest(self.project)
 
+    def test_solarxiao_uses_reviewed_xiao_loaders_and_retains_its_radio_identity(self):
+        expected = legacy_bootloaders_for("xiao_nrf52840_ble", "Xiao_nrf52", 0x27000, 0x123)
+        self.assertTrue(expected)
+        self.assertFalse(any("Plus" in row["name"] or "Sense" in row["name"] for row in expected))
+        for hardware in ("solarxiao_30S", "solarxiao_33S", "solarxiao_400M33S"):
+            with self.subTest(hardware=hardware):
+                result = EMBED.emit_resource(
+                    self.project, hardware + "_repeater", self.project / "generated",
+                    flags="-DNRF52_PLATFORM -DENABLE_OTA=1",
+                    src_filter="+<../examples/simple_repeater>", linker="nrf52840_s140_v7.ld")
+                self.assertEqual(result["hardware"], hardware)
+                self.assertEqual(result["stock_legacy"], expected)
+
     def test_no_reviewed_stock_image_emits_an_inert_zero_count_resource(self):
         with patch.object(EMBED, "legacy_bootloaders_for", return_value=[]):
             result = self.emit()
