@@ -22,7 +22,7 @@ def enable_ccache(build_env):
         print(f"Skipping compiler cache with less than {reserve} GiB free")
         return
     child["CCACHE_DIR"] = str(cache.resolve())
-    child["CCACHE_MAXSIZE"] = os.environ.get("CCACHE_MAXSIZE", "4GiB")
+    child["CCACHE_MAXSIZE"] = os.environ.get("CCACHE_MAXSIZE", "16GiB")
     # Compare preprocessed code so per-target version/time defines can differ
     # when unused. This also checks generated and newly available headers.
     child["CCACHE_NODIRECT"] = "1"

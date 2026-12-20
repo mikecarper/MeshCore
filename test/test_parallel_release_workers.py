@@ -327,7 +327,7 @@ class ParallelReleaseTests(unittest.TestCase):
         self.assertEqual(env["CXXCOM"], "ccache $CXX -c")
         self.assertEqual([env[k] for k in ("LINKCOM", "ASCOM", "ARCOM")], ["$LINK", "$AS", "$AR"])
         self.assertEqual(env["ENV"]["CCACHE_DIR"], str(self.root / "meshcore/ccache"))
-        self.assertEqual(env["ENV"]["CCACHE_MAXSIZE"], "4GiB")
+        self.assertEqual(env["ENV"]["CCACHE_MAXSIZE"], "16GiB")
         self.assertEqual(env["ENV"]["CCACHE_NODIRECT"], "1")
 
     def test_compiler_cache_is_optional_and_obeys_space_and_runner_settings(self):

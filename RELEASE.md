@@ -37,7 +37,7 @@ compilation is cached. Linking, packaging and firmware qualification still
 run on rebuilt targets.
 
 The default cache is `$XDG_CACHE_HOME/meshcore/ccache` (normally
-`~/.cache/meshcore/ccache`) with a 4 GiB size limit. Set `CCACHE_DIR` to
+`~/.cache/meshcore/ccache`) with a 16 GiB size limit. Set `CCACHE_DIR` to
 change its location, `CCACHE_MAXSIZE=1GiB` to reduce its size, or
 `CCACHE_DISABLE=1` to bypass it. Local builds skip caching with less than
 20 GiB free. To inspect the default cache, run the command below. For a
@@ -45,7 +45,7 @@ private installation, replace `ccache` with the full path to the executable
 under `meshcore/tools`.
 
 ```bash
-CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/meshcore/ccache" CCACHE_MAXSIZE=4GiB ccache -s
+CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/meshcore/ccache" CCACHE_MAXSIZE=16GiB ccache -s
 ```
 
 The firmware smoke jobs in GitHub Actions use separate 128 MiB compiler
