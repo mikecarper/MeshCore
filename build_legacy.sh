@@ -5912,8 +5912,11 @@ run_pio_with_size_detection() {
   # firmware recipe, including the PlatformIO configuration used by --resume.
   local PLATFORMIO_EXTRA_SCRIPTS="${PLATFORMIO_EXTRA_SCRIPTS-}"
   if [ "${1:-}" = run ] && [ -z "${CCACHE_DISABLE:-}" ] \
-      && command -v ccache >/dev/null && [ -f scripts/firmware_ccache.py ] \
+      && [ -f scripts/firmware_ccache.py ] \
       && [[ "$PLATFORMIO_EXTRA_SCRIPTS" != *scripts/firmware_ccache.py* ]]; then
+    if ! command -v ccache >/dev/null; then
+      append_platformio_extra_script "pre:scripts/install_ccache.py"
+    fi
     append_platformio_extra_script "pre:scripts/firmware_ccache.py"
   fi
   local build_output_log
@@ -8856,7 +8859,7 @@ launch_background_build() {
     PLATFORMIO_CORE_DIR PLATFORMIO_BUILD_DIR PLATFORMIO_BUILD_FLAGS
     PLATFORMIO_BUILD_UNFLAGS PLATFORMIO_BUILD_SRC_FILTER
     PLATFORMIO_EXTRA_SCRIPTS DISABLE_DEBUG OPTION3_PIO_JOBS OUTPUT_DIR
-    CCACHE_DIR CCACHE_MAXSIZE CCACHE_DISABLE
+    CCACHE_DIR CCACHE_MAXSIZE CCACHE_DISABLE MESHCORE_CCACHE_AUTO_INSTALL
     MESHCORE_RELEASE_SHARD_INDEX MESHCORE_RELEASE_SHARD_COUNT
     FIRMWARE_VERSION FIRMWARE_BUILD_NUMBER BUILD_PROFILE_OVERRIDE
     BUILD_PROFILE_EXPLICIT SINGLE_TARGET_FULL_BUILD EXACT_IDENTITY_FULL_BUILD FIRMWARE_PROFILE_OVERRIDE

@@ -18,19 +18,36 @@ Firmware outputs and resume checks remain specific to each checkout.
 
 ### Faster repeat builds
 
-Install `ccache` on each build machine and make it available on PATH. On
-Debian or Ubuntu use `sudo apt install ccache`. On macOS with Homebrew use
-`brew install ccache`. Run the usual build command. It works without ccache
-and automatically uses it when present. The first build fills the cache
-and can take longer. Only C and C++ compilation is cached. Linking, packaging
-and firmware qualification still run on rebuilt targets.
+Run the usual build command. MeshCore uses `ccache` from PATH when available.
+Otherwise the first firmware compile downloads the matching
+[official ccache 4.14.4 binary](https://github.com/ccache/ccache/releases/tag/v4.14.4)
+on Linux (x86_64, aarch64, riscv64, s390x), macOS (Intel or Apple silicon),
+or Windows (x86_64). The installer checks the archive SHA-256 against the
+repository pin and checks the program version before activating it.
+
+The private copy lives under `$XDG_CACHE_HOME/meshcore/tools` (normally
+`~/.cache/meshcore/tools`). It is available to the build without admin
+rights or shell configuration changes. Set `MESHCORE_CCACHE_AUTO_INSTALL=0`
+to use existing installations only. On unsupported hosts or a failed download
+the build continues without caching. A failed attempt delays automatic
+retries for 24 hours across all targets and workers.
+
+The first build fills the cache and can take longer. Only C and C++
+compilation is cached. Linking, packaging and firmware qualification still
+run on rebuilt targets.
 
 The default cache is `$XDG_CACHE_HOME/meshcore/ccache` (normally
 `~/.cache/meshcore/ccache`) with a 4 GiB size limit. Set `CCACHE_DIR` to
 change its location, `CCACHE_MAXSIZE=1GiB` to reduce its size, or
 `CCACHE_DISABLE=1` to bypass it. Local builds skip caching with less than
-20 GiB free. To inspect the default cache, run
-`CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/meshcore/ccache" CCACHE_MAXSIZE=4GiB ccache -s`.
+20 GiB free. To inspect the default cache, run the command below. For a
+private installation, replace `ccache` with the full path to the executable
+under `meshcore/tools`.
+
+```bash
+CCACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/meshcore/ccache" CCACHE_MAXSIZE=4GiB ccache -s
+```
+
 The firmware smoke jobs in GitHub Actions use separate 128 MiB compiler
 caches and retain installed libraries by job and dependency configuration.
 

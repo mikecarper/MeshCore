@@ -527,8 +527,9 @@ def build_migration_artifacts(work: Path, version: str, short_source: str,
     # finished and released this lock before any utility build starts.
     # Utilities invoke pio directly, outside the ordinary build.sh hook.
     extras = environment.get("PLATFORMIO_EXTRA_SCRIPTS", "")
-    if (not environment.get("CCACHE_DISABLE") and "scripts/firmware_ccache.py" not in extras
-            and shutil.which("ccache", path=environment.get("PATH"))):
+    if not environment.get("CCACHE_DISABLE") and "scripts/firmware_ccache.py" not in extras:
+        if not shutil.which("ccache", path=environment.get("PATH")):
+            extras += "\npre:scripts/install_ccache.py"
         environment["PLATFORMIO_EXTRA_SCRIPTS"] = (extras + "\npre:scripts/firmware_ccache.py").lstrip()
     lock_path = ROOT / ".pio" / "build-sh.lock"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
