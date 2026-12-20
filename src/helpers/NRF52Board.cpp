@@ -1,6 +1,7 @@
 #if defined(NRF52_PLATFORM)
 #include "NRF52Board.h"
 #include "PowerManagementUtils.h"
+#include "PowerDiagnostics.h"
 #include "BatteryCutoff.h"
 #include "NRF52VoltagePolicy.h"
 #include "Nrf52BootloaderVersion.h"
@@ -349,6 +350,16 @@ void NRF52Board::loop() {
   shutdownPeripherals();
   waitForVoltageRecovery(SHUTDOWN_REASON_LOW_VOLTAGE, defaultBootlock(0));
 #endif
+}
+
+uint16_t mesh::power::readVddMilliVolts() {
+  // Battery inputs can use a lower ADC range. VDD needs the full 3.6 V
+  // range (internal 0.6 V reference, 1/6 gain) and no external divider.
+  analogReference(AR_DEFAULT);
+  analogReadResolution(12);
+  const uint32_t raw = analogReadVDD();
+  analogReadResolution(10);  // Adafruit core default
+  return raw <= 4095 ? (raw * 3600u + 2048u) / 4096u : 0;
 }
 
 uint32_t NRF52Board::readBatteryAdcAverage(uint32_t pin, uint8_t count, unsigned intervalUs) {

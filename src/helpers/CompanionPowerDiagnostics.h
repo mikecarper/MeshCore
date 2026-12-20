@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <helpers/CLICommandUtils.h>
+#include <helpers/PowerDiagnostics.h>
 
 namespace mesh { namespace companion {
 
@@ -14,15 +15,7 @@ bool handlePowerDiagnosticsCommand(Board& board, const char* command,
                                    char* reply, size_t capacity) {
   if (!command || !reply || !capacity) return false;
   if (strcmp(command, "power") == 0) {
-    const char* usb = board.hasUsbPowerDetect()
-        ? (board.isUsbPowered() ? "yes" : "no") : "n/a";
-    const char* solar = board.hasSolarChargerDetect()
-        ? (board.isSolarChargerActive() ? "yes" : "no") : "n/a";
-    snprintf(reply, capacity,
-        "batt:%u mV usb:%s solar_chg:%s ext:%s charger:%s",
-        (unsigned)board.getBattMilliVolts(), usb, solar,
-        board.isExternalPowered() ? "yes" : "no",
-        board.isChargerActive() ? "yes" : "no");
+    mesh::power::formatPowerStatus(board, reply, capacity);
     return true;
   }
   if (strcmp(command, "get pwrmgt.support") == 0) {

@@ -49,6 +49,10 @@ struct Board {
     running=watchdog_running; return watchdog_supported;
   }
 };
+#ifdef NRF52_PLATFORM
+unsigned millivolts = 3300;
+uint16_t mesh::power::readVddMilliVolts() { return millivolts; }
+#endif
 void commonPower(Board& board, char* reply) {
   auto* _board=&board;
   @COMMON@
@@ -82,6 +86,17 @@ int main() {
     commonPower(board,expected);
     assert(strcmp(actual,expected)==0);
   }
+  const char* base="batt:4102 mV usb:yes solar_chg:yes ext:yes charger:yes";
+#ifdef NRF52_PLATFORM
+  char power[160];
+  snprintf(power, sizeof(power), "%s vdd:3300 mV", base);
+  expect(board,"power",power);
+  millivolts=0;
+  snprintf(power, sizeof(power), "%s vdd:n/a", base);
+  expect(board,"power",power);
+#else
+  expect(board,"power",base);
+#endif
   board.watchdog_supported=true;board.watchdog_running=false;
   expect(board,"get system.watchdog","> off");
   board.watchdog_running=true;expect(board,"get system.watchdog","> on");
@@ -95,6 +110,37 @@ int main() {
 '''.replace("@COMMON@", common)
         fixture = "#include <initializer_list>\n" + fixture
         self.compile(fixture)
+        self.compile(fixture, ("NRF52_PLATFORM",))
+
+    def test_nrf52_vdd_uses_internal_reference_and_no_battery_scaling(self):
+        source = (ROOT / "src/helpers/NRF52Board.cpp").read_text()
+        reader = body(source, "uint16_t mesh::power::readVddMilliVolts()")
+        fixture = r'''
+#include <helpers/PowerDiagnostics.h>
+#include <cassert>
+enum {AR_DEFAULT=0, AR_INTERNAL_3_0=1};
+static int reference=AR_INTERNAL_3_0, resolution=10;
+static unsigned sample;
+void analogReference(int mode) { reference=mode; }
+void analogReadResolution(int bits) { resolution=bits; }
+uint32_t analogReadVDD() {
+  assert(reference==AR_DEFAULT && resolution==12);
+  return sample;
+}
+@READER@
+int main() {
+  using mesh::power::readVddMilliVolts;
+  sample=3755;
+  assert(readVddMilliVolts()==3300 && resolution==10);
+  sample=2048;
+  assert(readVddMilliVolts()==1800);
+  sample=0;
+  assert(!readVddMilliVolts());
+  sample=UINT32_MAX;
+  assert(!readVddMilliVolts());
+}
+'''.replace("@READER@", reader)
+        self.compile(fixture, ("NRF52_PLATFORM",))
 
     def test_actual_nrf_reader_reports_hardware_even_with_feeding_disabled(self):
         source = (ROOT / "src/helpers/NRF52Board.cpp").read_text()
@@ -164,12 +210,20 @@ struct Board {
   bool isSolarChargerActive(){return true;}
   bool isExternalPowered(){return true;}
   bool isChargerActive(){return true;}
-  unsigned getBattMilliVolts(){return 12345;}
+  unsigned getBattMilliVolts(){return 200;}
   unsigned getBootVoltage(){return 54321;}
   bool getSystemWatchdogRunning(bool& v)const{v=true;return true;}
 };
+#if defined(NRF52_PLATFORM)
+uint16_t mesh::power::readVddMilliVolts() { return 3291; }
+#endif
 int main() {
   Board board;
+#if defined(NRF52_PLATFORM)
+  char power[160];
+  assert(mesh::companion::handlePowerDiagnosticsCommand(board,"power",power,sizeof(power)));
+  assert(strstr(power,"batt:200 mV ") && strstr(power," vdd:3291 mV"));
+#endif
   for(const char* command:{"power","get pwrmgt.support","get pwrmgt.source","get pwrmgt.bootmv","get system.watchdog","set system.watchdog off"}) {
     for(unsigned length=1;length<160;++length) {
       char data[162];memset(data,'z',sizeof(data));
@@ -189,6 +243,7 @@ int main() {
 }
 '''
         self.compile(fixture)
+        self.compile(fixture, ("NRF52_PLATFORM",))
 
 
 if __name__ == "__main__":unittest.main()

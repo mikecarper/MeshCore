@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include <RadioProfiles.h>
+#include <helpers/PowerDiagnostics.h>
 #include <helpers/ui/DisplayDriver.h>
 #include <helpers/ui/RadioProfileDisplayPage.h>
 
@@ -36,8 +37,11 @@ inline uint8_t radioProfileSystemStatusRowCount(bool dual_radio_enabled,
   // ID, PS/GPS, FEM/RXB, RXPS/CAD, N1, plus R2 mode, cross, and N2.
   // Narrow panels cannot fit a state pair on one line, so each switch gets
   // its own row instead of clipping the right-hand state.
-  if (narrow) return dual_radio_enabled ? 11 : 8;
-  return dual_radio_enabled ? 8 : 5;
+  uint8_t rows = (narrow ? 8 : 5) + (dual_radio_enabled ? 3 : 0);
+#if defined(NRF52_PLATFORM)
+  ++rows;  // VDD
+#endif
+  return rows;
 }
 
 inline uint8_t radioProfileSystemStatusRowsPerPage(
@@ -94,6 +98,14 @@ inline void formatRadioProfileNoiseFloor(char* buffer, size_t size,
   }
 }
 
+#if defined(NRF52_PLATFORM)
+inline void formatVdd(char* text, size_t size) {
+  const unsigned vdd = mesh::power::readVddMilliVolts();
+  if (vdd) snprintf(text, size, "VDD %umV", vdd);
+  else snprintf(text, size, "VDD n/a");
+}
+#endif
+
 inline void drawRadioProfileSystemStatusPage(
     DisplayDriver& display, const RadioProfileSystemStatus& status,
     uint8_t page_index, int top = 0) {
@@ -111,6 +123,17 @@ inline void drawRadioProfileSystemStatusPage(
   for (uint8_t row = first_row; row < row_count
       && row < first_row + rows_per_page; ++row) {
     const int y = top + (row - first_row) * row_height;
+#if defined(NRF52_PLATFORM)
+    if (row + 1 == row_count) {
+      // Sample only when this row is visible, never while counting pages.
+      char text[16];
+      formatVdd(text, sizeof(text));
+      display.setColor(UIColor::primary_txt);
+      display.setCursor(0, y);
+      display.print(text);
+      continue;
+    }
+#endif
     if (narrow) {
       if (row == 0) {
         char identity[10] = "ID:------";
