@@ -471,7 +471,8 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     legacy = load_legacy(legacy_path) if legacy_path else None
     stock_hardware = BOOTLOADER_HARDWARE.get(parsed["sourceHardware"], parsed["sourceHardware"])
     stock_legacy = legacy_bootloaders_for(profile["id"], stock_hardware,
-                                         identity.app_base, identity.softdevice_fwid)
+                                         identity.app_base, identity.softdevice_fwid,
+                                         profile_hardware=profile.get("meshcoreHardware", ()))
     if len(stock_legacy) > 32:
         raise ValueError("too many reviewed stock bootloader identities")
     output = Path(output)

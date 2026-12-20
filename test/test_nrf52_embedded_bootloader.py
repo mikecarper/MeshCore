@@ -238,7 +238,8 @@ int main() {
     def test_solarxiao_uses_reviewed_xiao_loaders_and_retains_its_radio_identity(self):
         expected = legacy_bootloaders_for("xiao_nrf52840_ble", "Xiao_nrf52", 0x27000, 0x123)
         self.assertTrue(expected)
-        self.assertFalse(any("Plus" in row["name"] or "Sense" in row["name"] for row in expected))
+        self.assertTrue(any("Plus" in row["name"] for row in expected))
+        self.assertFalse(any("Sense" in row["name"] for row in expected))
         for hardware in ("solarxiao_30S", "solarxiao_33S", "solarxiao_400M33S"):
             with self.subTest(hardware=hardware):
                 result = EMBED.emit_resource(
@@ -247,6 +248,27 @@ int main() {
                     src_filter="+<../examples/simple_repeater>", linker="nrf52840_s140_v7.ld")
                 self.assertEqual(result["hardware"], hardware)
                 self.assertEqual(result["stock_legacy"], expected)
+
+    def test_solarxiao_plus_factory_sources_follow_the_pinned_replacement(self):
+        from package_cascade_release import embedded_stock_legacy_records
+        plus = "caf05e859193001ef745d21ae71b218f2f23a0ed995a4adc69debcdb31e35ba8"
+        sense_plus = "b19bd74a743a8311b12a07ae5cc17f28966d6e61b66f93f2afb2ceb52c5240d2"
+        for version, shared in (("2.4.15", False), ("2.4.16", True), ("2.4.20", True)):
+            with self.subTest(version=version):
+                manifest = EMBED.load_manifest(ROOT, version)
+                profile, parsed = EMBED.select_profile(manifest, "solarxiao_30S_repeater")
+                records = embedded_stock_legacy_records(profile, parsed)
+                hashes = {r["image_sha256"] for r in records}
+                self.assertIn(plus, hashes)
+                self.assertEqual(sense_plus in hashes, shared)
+                self.assertEqual(len(records), len(hashes))
+                self.assertFalse(legacy_bootloaders_for(
+                    profile["id"], "Xiao_nrf52", 0x26000, 0xB6,
+                    profile_hardware=profile["meshcoreHardware"]))
+                if version == "2.4.20":
+                    other, target = EMBED.select_profile(manifest, "SenseCap_Solar_repeater")
+                    self.assertTrue({plus, sense_plus}.isdisjoint(
+                        r["image_sha256"] for r in embedded_stock_legacy_records(other, target)))
 
     def test_no_reviewed_stock_image_emits_an_inert_zero_count_resource(self):
         with patch.object(EMBED, "legacy_bootloaders_for", return_value=[]):

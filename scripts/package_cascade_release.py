@@ -45,7 +45,8 @@ def embedded_stock_legacy_records(profile, parsed):
     if match is None or match[1] not in geometry:
         raise ValueError("unrecognized pinned embedded bootloader S140 geometry")
     hardware = BOOTLOADER_HARDWARE.get(parsed["sourceHardware"], parsed["sourceHardware"])
-    return legacy_bootloaders_for(profile["id"], hardware, *geometry[match[1]])
+    return legacy_bootloaders_for(profile["id"], hardware, *geometry[match[1]],
+                                  profile_hardware=profile.get("meshcoreHardware", ()))
 
 
 def validate_embedded_stock_metadata(metadata, profile, parsed):

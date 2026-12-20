@@ -170,7 +170,10 @@ class LegacyBootloaderTests(unittest.TestCase):
                       {item["image_sha256"] for item in base})
         self.assertIn("894f2e6df7663fcc5c398e210db7f2e7f21d3da53036e0a11576909c849f78fb",
                       {item["image_sha256"] for item in sense})
-        self.assertTrue(all("Plus" not in item["name"] for item in base + sense))
+        self.assertIn("caf05e859193001ef745d21ae71b218f2f23a0ed995a4adc69debcdb31e35ba8",
+                      {item["image_sha256"] for item in base})
+        self.assertIn("b19bd74a743a8311b12a07ae5cc17f28966d6e61b66f93f2afb2ceb52c5240d2",
+                      {item["image_sha256"] for item in sense})
         self.assertTrue({item["image_sha256"] for item in base}.isdisjoint(
             item["image_sha256"] for item in sense))
         self.assertEqual(legacy_bootloaders_for("xiao_nrf52840_ble", "Xiao_nrf52_Sense", 0x27000, 0x123), [])

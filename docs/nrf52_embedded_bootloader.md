@@ -190,10 +190,32 @@ to stock-loader rules. Current all-in-one Repeater and Room Server builds also
 include a small, exact-byte stock inventory automatically; no environment variable
 or separate legacy file is needed for those images. The initial reviewed inventory
 covers reviewed stock images for RAK4631, RAK3401, R1 Neo, T114, T-Echo/Lite,
-T1000-E, Wio Tracker L1 and matching XIAO product images. XIAO Plus stock
-bootloaders are not admitted until their replacement compatibility is verified. See
+T1000-E, Wio Tracker L1 and matching XIAO product images. See
 [`nrf52_legacy_bootloaders.py`](https://github.com/mikecarper/MeshCore/blob/keymindCascade/scripts/nrf52_legacy_bootloaders.py)
 for exact source URLs, file and padded-image hashes, hardware and layout mappings.
+
+### SolarXiao and factory XIAO Plus
+
+Choose the 30S or 33S application that matches the radio. The USB name alone
+cannot identify the power amplifier. New SolarXiao installer builds recognize
+the exact Seeed XIAO Plus factory loader. The shared XIAO replacement in OTAFIX
+2.4.16 and later also accepts the factory Sense Plus image. The factory USB DFU
+IDs are `2886:0064` and `2886:0065`. Both become `2886:0044` after installing
+the shared OTAFIX loader. Older split targets retain their own identities.
+
+The two factory HEX files have the same S140 7.3.0 and MBR bytes as the
+original XIAO, with application base `0x27000`, bootloader at `0xF4000` and
+MBR parameters at `0xFE000`. Seeed's [Plus](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino/blob/667f05fdaafd01a05d8027d7dbbf1f4e0b137047/variants/Seeed_XIAO_nRF52840_Plus/variant.cpp)
+and [Sense Plus](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino/blob/667f05fdaafd01a05d8027d7dbbf1f4e0b137047/variants/Seeed_XIAO_nRF52840_Sense_Plus/variant.cpp)
+pin maps match OTAFIX for the LEDs, D1 and all six QSPI signals. This path
+has been checked against the images and source and still needs a physical
+Plus board test. The existing flash protection and recovery checks apply.
+
+After flashing the installer, leave the radio powered and idle for at least
+90 seconds. Run `get bootloader.ver` to check the installed version and
+`ota bootloader embedded status` for the installer result.
+
+### Stock bootloader checks
 
 Each entry binds the entire 40 KiB bootloader region, the physical build target,
 the replacement profile and the S140/application layout. A different byte, shared

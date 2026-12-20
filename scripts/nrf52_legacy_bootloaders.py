@@ -47,13 +47,10 @@ _PHYSICAL_PROFILES = {
     "Xiao_nrf52_Sense": "xiao_nrf52840_ble_sense",
 }
 
-# Plus factory bootloaders are documented separately, but compatibility with
-# the non-Plus OTAFIX successors has not been qualified. Keep them in the
-# provenance inventory while refusing to authorize automatic replacement.
-_UNQUALIFIED_XIAO_PLUS_IMAGES = frozenset({
-    "caf05e859193001ef745d21ae71b218f2f23a0ed995a4adc69debcdb31e35ba8",
-    "b19bd74a743a8311b12a07ae5cc17f28966d6e61b66f93f2afb2ceb52c5240d2",
-})
+# Seeed Plus and Sense Plus use the same S140 7.3.0, UICR layout and QSPI
+# pins as their respective original boards. Only the unified XIAO catalog
+# (2.4.16 onward) maps the factory Sense Plus to the base replacement.
+_SENSE_PLUS_FACTORY = "b19bd74a743a8311b12a07ae5cc17f28966d6e61b66f93f2afb2ceb52c5240d2"
 
 _RECORDS = [
     {
@@ -347,13 +344,18 @@ _RECORDS = [
 ]
 
 
-def legacy_bootloaders_for(profile_id, source_hardware, app_base, softdevice_fwid):
+def legacy_bootloaders_for(profile_id, source_hardware, app_base, softdevice_fwid, *,
+                           profile_hardware=()):
     """Return fresh provenance records for this exact build and running layout."""
     if _PHYSICAL_PROFILES.get(source_hardware) != profile_id:
         return []
+    unified_xiao = (profile_id == "xiao_nrf52840_ble" and source_hardware == "Xiao_nrf52"
+                    and {"Xiao_nrf52", "Xiao_nrf52_Sense"}.issubset(profile_hardware))
     result = []
     seen = set()
     for record in _RECORDS + reviewed_fork_bootloaders():
+        if unified_xiao and record["image_sha256"] == _SENSE_PLUS_FACTORY:
+            record = {**record, "profiles": [profile_id], "hardware": [source_hardware]}
         if (profile_id not in record["profiles"]
                 or source_hardware not in record["hardware"]
                 or app_base != record["app_base"]
@@ -366,8 +368,6 @@ def legacy_bootloaders_for(profile_id, source_hardware, app_base, softdevice_fwi
                 or digest in seen):
             raise ValueError("invalid or duplicate reviewed stock bootloader")
         seen.add(digest)
-        if digest in _UNQUALIFIED_XIAO_PLUS_IMAGES:
-            continue
         result.append({**record, "profiles": list(record["profiles"]),
                        "hardware": list(record["hardware"])})
     if len(result) > 32:

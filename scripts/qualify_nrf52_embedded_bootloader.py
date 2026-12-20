@@ -29,7 +29,8 @@ def qualify(directory, manifest_path):
         download_zip(profile, ROOT / ".pio/otafix-cache", version), profile, version=version)
     hardware = BOOTLOADER_HARDWARE.get(parsed["sourceHardware"], parsed["sourceHardware"])
     stock_legacy = legacy_bootloaders_for(profile["id"], hardware,
-                                         identity.app_base, identity.softdevice_fwid)
+                                         identity.app_base, identity.softdevice_fwid,
+                                         profile_hardware=profile.get("meshcoreHardware", ()))
     if (metadata.get("profile") != profile["id"] or metadata.get("release") != version
             or metadata.get("manifest_sha256") != manifest_sha256
             or metadata.get("asset_sha256") != profile["files"]["zip"]["sha256"]
