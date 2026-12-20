@@ -391,9 +391,8 @@ def install(build_env):
         build_env.AppendUnique(CPPDEFINES=[("MESH_NRF52_NO_PROGRAM_EXIT", 1)])
         print("nRF52 reviewed firmware lifetime: omit unreachable process-exit registrations")
     if infrastructure and values.get("ST7789") is not None:
-        # Keep the font license with this qualified display build, including
-        # cached DFU packages. The hook independently checks the effective
-        # font override and excludes every Companion transport/profile.
+        # Explicit Noto builds still need the OFL notice, including cached
+        # DFU packages. The default M+ build needs no additional ZIP entry.
         hook_path = build_env.subst("$PROJECT_DIR/scripts/package_nrf52_font_license.py")
         hook_spec = importlib.util.spec_from_file_location("mesh_nrf52_font_license", hook_path)
         font_license = importlib.util.module_from_spec(hook_spec)

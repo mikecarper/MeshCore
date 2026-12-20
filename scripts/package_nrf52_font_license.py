@@ -1,4 +1,4 @@
-"""Carry the production bitmap-font OFL notice alongside affected firmware.
+"""Carry the optional Noto bitmap-font OFL notice alongside affected firmware.
 
 Only the qualified nRF52 infrastructure/ST7789 font mode 9 installs this hook.
 The DFU manifest and all application/init-packet entries stay byte-identical;
@@ -74,7 +74,7 @@ def qualifies(build_env):
     if mode is None:
         mode = values.get("MESH_NRF52_FONT_MODE")
     if mode is None:
-        mode = "9"
+        return False  # The default M+ 063 font has no notice requirement.
     try:
         return int(str(mode).strip("\"'() "), 0) == 9
     except ValueError:

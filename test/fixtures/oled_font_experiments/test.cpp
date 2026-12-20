@@ -49,10 +49,10 @@ static void fillPattern(TestDisplay &display, unsigned seed) {
     display.buffer[i] = static_cast<uint8_t>(seed + 31 * i);
 }
 
-// Independent pixel-at-a-time reference for the uncompressed family trials.
+// Independent pixel-at-a-time reference for the raw and compressed families.
 // This does not reuse drawInternal's byte/shift implementation.
-static void assertRawFamilyGlyph(TestDisplay &display, const uint8_t *font,
-                                 unsigned code, unsigned font_index) {
+static void assertFamilyGlyph(TestDisplay &display, const uint8_t *font,
+                              unsigned code, unsigned font_index) {
   const unsigned line_height = font[HEIGHT_POS];
   const unsigned count = font[CHAR_NUM_POS];
   assert(font[FIRST_CHAR_POS] == 32 && count == 224);
@@ -62,6 +62,8 @@ static void assertRawFamilyGlyph(TestDisplay &display, const uint8_t *font,
   const unsigned length = font[table_index + 2], advance = font[table_index + 3];
   char text[] = {static_cast<char>(code), 0};
   assert(display.getStringWidth(text, 1, false) == advance);
+  if (EXPECT_MODE == 10 && code >= '0' && code <= '9')
+    assert(advance == (font_index == 0 ? 8 : 11));
   uint8_t expected[96 * 64 / 8] = {};
   int top = 255, bottom = -1;
   const unsigned stride = (line_height + 7) / 8;
@@ -69,7 +71,14 @@ static void assertRawFamilyGlyph(TestDisplay &display, const uint8_t *font,
     assert(length == 0);
   } else {
     assert(length && advance);
+#if MESHCORE_FONT_COMPRESSED
+    uint8_t scratch[512];
+    const auto decoded = mesh::ui::active_compact_font::glyph(font, code, scratch, sizeof(scratch));
+    assert(decoded.valid && decoded.drawable && decoded.width == advance && decoded.length == length);
+    const auto *bitmap = decoded.data;
+#else
     const auto *bitmap = font + 4 + 4 * count + offset;
+#endif
     assert(length <= advance * stride);
     for (unsigned byte = 0; byte < length; ++byte)
       for (unsigned bit = 0; bit < 8; ++bit)
@@ -107,8 +116,8 @@ int main() {
       display.setColor(WHITE);
       glyphs.number(display.getStringWidth(text, 1, false));
       glyphs.number(display.drawRaw(0, 0, text, 1));
-      if (EXPECT_MODE >= 4 && EXPECT_MODE <= 8)
-        assertRawFamilyGlyph(display, font, code, font_index);
+      if (EXPECT_MODE >= 4)
+        assertFamilyGlyph(display, font, code, font_index);
       glyphs.framebuffer(display);
     }
     if (EXPECT_MODE >= 4) {

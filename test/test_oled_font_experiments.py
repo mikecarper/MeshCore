@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,9 +84,9 @@ class OledFontExperimentsTest(unittest.TestCase):
 
     def test_tinf_is_enabled_only_for_effective_zopfli_font_or_existing_features(self):
         qualified = ("-DNRF52_PLATFORM=1", "-DMESH_NRF52_FLASH_TRIM=1", "-DST7789=1")
-        cases = [(*qualified, f"-DMESH_ARIAL_EXPERIMENT={mode}") for mode in range(10)]
-        expected = [mode in (3, 9) for mode in range(10)]
-        cases.append(qualified)  # No override: production compressed Noto font.
+        cases = [(*qualified, f"-DMESH_ARIAL_EXPERIMENT={mode}") for mode in range(11)]
+        expected = [mode in (3, 9, 10) for mode in range(11)]
+        cases.append(qualified)  # Default compressed M+ font.
         expected.append(True)
         cases.extend([
             (*qualified, "-DMESH_NRF52_FONT_MODE=0"),
@@ -150,14 +151,22 @@ class OledFontExperimentsTest(unittest.TestCase):
                 families.append(unsigned[1])
         self.assertEqual(len(set(families)), 5, "family trials unexpectedly contain the same pixels")
 
-    def test_production_compressed_noto_default_matches_raw_family_exactly(self):
+    def test_explicit_compressed_noto_matches_raw_family_exactly(self):
         raw_noto = self.run_renderer(7)
         compressed = self.run_renderer(9)
         self.assertEqual(compressed, raw_noto)
-        self.assertEqual(self.run_renderer(9, explicit=False), raw_noto)
         self.assertEqual(self.run_renderer(9, signed_char=True), raw_noto)
         self.assertEqual(self.run_renderer(9, signed_char=True, sanitized=True), raw_noto)
-        self.assertEqual(self.run_renderer(9, signed_char=True, sanitized=True, explicit=False), raw_noto)
+
+    def test_default_mplus_pixels_and_metrics_with_signed_and_unsigned_char(self):
+        default = self.run_renderer(10, explicit=False)
+        self.assertEqual(default[0], "initial 19")
+        self.assertTrue(default[1].startswith("glyphs 448 "))
+        self.assertTrue(default[2].startswith("clipping 960 "))
+        self.assertNotEqual(default[1], self.run_renderer(9)[1])
+        self.assertEqual(self.run_renderer(10), default)
+        self.assertEqual(self.run_renderer(10, signed_char=True), default)
+        self.assertEqual(self.run_renderer(10, signed_char=True, sanitized=True, explicit=False), default)
 
     def test_production_font_optout_restores_original_renderer(self):
         qualified = ("-DNRF52_PLATFORM=1", "-DMESH_NRF52_FLASH_TRIM=1", "-DST7789=1")
@@ -177,19 +186,55 @@ class OledFontExperimentsTest(unittest.TestCase):
             ("-DMESH_NRF52_FLASH_TRIM=1", "-DST7789=1"),  # not nRF52
             ("-DNRF52_PLATFORM=1", "-DMESH_NRF52_FLASH_TRIM=1"),  # another display
         )
-        for mode in (3, 8, 9):
+        for mode in (3, 8, 9, 10):
             for flags in excluded:
                 with self.subTest(mode=mode, flags=flags):
                     self.assertEqual(self.run_renderer(mode, flags), baseline)
         for flags in excluded:
             with self.subTest(default=True, flags=flags):
-                self.assertEqual(self.run_renderer(9, flags, explicit=False), baseline)
+                self.assertEqual(self.run_renderer(10, flags, explicit=False), baseline)
             with self.subTest(override=True, flags=flags):
                 self.assertEqual(self.run_renderer(
                     9, (*flags, "-DMESH_NRF52_FONT_MODE=9"), explicit=False), baseline)
 
 
 class FontTrialSourceAuditTest(unittest.TestCase):
+    def test_mplus_matches_approved_bitmaps_without_host_fonts(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        from generate_font_family_trials import Glyph, make_font
+        from generate_compact_mplus import OUTPUT, compact_header, METADATA, NOTICE
+
+        header = OUTPUT.read_text(encoding="utf-8")
+        expected = ("e03055e0fa262fa92c94fc6c821364c474642d8147eb6d72a340a64fa0028599",
+                    "b5aa235348b08b7168927b294eb69413ea9cfd46c2d4f50baa2aa6d24f33ffbc")
+        fonts = []
+        size = 0
+        for index, digest in enumerate(expected, 1):
+            def values(name):
+                body = re.search(rf"FONT_{index}_{name}\[\] = \{{(.*?)\}};", header, re.S)[1]
+                return [int(v, 0) for v in body.split(",") if v.strip()]
+
+            packed = bytes(values("DATA"))
+            descriptor = bytes(values("DESCRIPTOR"))
+            offsets, lengths = values("OFFSETS"), values("LENGTHS")
+            size += len(packed) + len(descriptor) + 2 * (len(offsets) + len(lengths))
+            chunks = [zlib.decompress(packed[lo:hi], -15) for lo, hi in zip(offsets, offsets[1:])]
+            self.assertEqual([len(chunk) for chunk in chunks], lengths)
+            self.assertLessEqual(max(lengths), 512)
+            glyphs = []
+            for slot in range(224):
+                hi, lo, length, width = descriptor[4 + slot * 4:8 + slot * 4]
+                location = hi * 256 + lo
+                group, offset = divmod(location, 512)
+                bitmap = chunks[group][offset:offset + length] if length else b""
+                glyphs.append(Glyph(width, bitmap))
+            font = make_font(f"Mplus_{descriptor[0]}", descriptor[:4], glyphs)
+            self.assertEqual(hashlib.sha256(font.original).hexdigest(), digest)
+            self.assertEqual(len({glyphs[ord(c) - 32].bitmap for c in "Il1O0"}), 5)
+            fonts.append(font)
+        self.assertEqual(size, 6690)
+        self.assertEqual(header, compact_header(tuple(fonts), "mplus", METADATA, NOTICE))
+
     def test_pinned_source_glyphs_keep_all_ink_pixels_when_sources_are_available(self):
         # Normal firmware builds/CI need no TrueType files or rasterizer. The
         # optional regeneration audit runs on the host that owns pinned fonts.

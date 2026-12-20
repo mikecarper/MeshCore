@@ -89,9 +89,12 @@ class Nrf52FontLicenseTest(unittest.TestCase):
             self.assertIn(item, generated)
         self.assertNotIn(b"\r", font_license.notice_bytes())
 
-    def test_only_effective_production_mode_installs_for_qualified_infrastructure(self):
+    def test_only_explicit_noto_installs_for_qualified_infrastructure(self):
         for role in ("repeater", "room_server", "sensor", "kiss"):
-            self.assertTrue(font_license.qualifies(BuildEnvironment(PIOENV="custom_" + role)))
+            env = BuildEnvironment(PIOENV="custom_" + role)
+            self.assertFalse(font_license.qualifies(env))
+            env["BUILD_FLAGS"] = "-DMESH_NRF52_FONT_MODE=9"
+            self.assertTrue(font_license.qualifies(env))
         self.assertTrue(font_license.qualifies(BuildEnvironment(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=9")))
         self.assertTrue(font_license.qualifies(BuildEnvironment(
             BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=0 -DMESH_ARIAL_EXPERIMENT=9")))
@@ -105,13 +108,15 @@ class Nrf52FontLicenseTest(unittest.TestCase):
             dict(BUILD_FLAGS="-DMESH_NRF52_FLASH_TRIM=0"),
             dict(BUILD_FLAGS="-UST7789"), dict(BUILD_FLAGS="-UNRF52_PLATFORM"),
             dict(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=0"),
+            dict(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=10"),
+            dict(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=9 -DMESH_ARIAL_EXPERIMENT=10"),
             dict(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=9 -DMESH_ARIAL_EXPERIMENT=7"),
             dict(BUILD_FLAGS="-DMESH_ARIAL_EXPERIMENT=unknown"),
             dict(CPPDEFINES=["NRF52_PLATFORM", ("MESH_NRF52_FLASH_TRIM", 1)]),
         )
         for changes in exclusions:
             with self.subTest(changes=changes):
-                env = BuildEnvironment(**changes)
+                env = BuildEnvironment(**{"BUILD_FLAGS": "-DMESH_NRF52_FONT_MODE=9", **changes})
                 before = dict(env)
                 self.assertFalse(font_license.install(env))
                 self.assertEqual(env, before)
@@ -122,7 +127,7 @@ class Nrf52FontLicenseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
             self.dfu(directory / "firmware.zip")
-            env = BuildEnvironment(BUILD_DIR=directory)
+            env = BuildEnvironment(BUILD_DIR=directory, BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=9")
             self.assertTrue(font_license.install(env))
             self.assertFalse(font_license.install(env))
             self.assertEqual([target for target, _action in env.actions],
@@ -140,17 +145,21 @@ class Nrf52FontLicenseTest(unittest.TestCase):
     def test_trim_install_integrates_notice_for_display_infrastructure_only(self):
         for role in ("simple_repeater", "simple_room_server", "simple_sensor", "kiss_modem"):
             env = BuildEnvironment(MESH_NRF52_FLASH_TRIM_ACTIVE=False,
+                                   BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=9",
                                    CPPDEFINES=["NRF52_PLATFORM", "ST7789"],
                                    SRC_FILTER=["+<../examples/" + role + ">"])
             trim.install(env)
             self.assertTrue(env["MESH_NRF52_FONT_LICENSE_INSTALLED"])
             self.assertEqual(len(env.actions), 2)
         for changes in (
+                dict(BUILD_FLAGS=[]),
+                dict(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=10"),
                 dict(CPPDEFINES=["NRF52_PLATFORM"]),
                 dict(PIOENV="Heltec_t114_companion_radio_usb"),
                 dict(SRC_FILTER=["+<../examples/companion_radio>"]),
                 dict(BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=0")):
             env = BuildEnvironment(MESH_NRF52_FLASH_TRIM_ACTIVE=False,
+                                   BUILD_FLAGS="-DMESH_NRF52_FONT_MODE=9",
                                    SRC_FILTER=["+<../examples/simple_repeater>"])
             env.update(changes)
             trim.install(env)
