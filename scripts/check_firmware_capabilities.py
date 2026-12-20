@@ -240,9 +240,10 @@ def main() -> int:
         print(f"capability check: cannot qualify linked Meshtext code: {error}", file=sys.stderr)
         malformed = True
     try:
-        if pocket_gui_evidence(args.image):
+        pocket = pocket_gui_evidence(args.image)
+        if pocket:
             stem = args.output.name.removesuffix(".capabilities.json")
-            third_party_notices.append(pocket_gui_notice_record(stem, pocket_gui_notice_bytes()))
+            third_party_notices.append(pocket_gui_notice_record(stem, pocket_gui_notice_bytes(pocket)))
     except (OSError, ValueError) as error:
         print(f"capability check: cannot qualify linked MeshPocket GUI/fonts: {error}", file=sys.stderr)
         malformed = True

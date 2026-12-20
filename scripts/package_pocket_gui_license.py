@@ -13,28 +13,40 @@ from firmware_notices import valid_notice_reference
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTICE_PATH = ROOT / "tools/meshpocket_map/PocketGui-NOTICE.txt"
+HELVETICA_PATH = NOTICE_PATH.with_name("LegacyHelvetica-NOTICE.txt")
 SIDECAR_SUFFIX = ".pocket-gui-license.txt"
 COMPONENT = "meshpocket-gui-and-fonts"
-LICENSE = "MIT AND BSD-2-Clause AND LicenseRef-Adobe-X11"
-FONTS = {"u8g2_font_helvR08_tf", "u8g2_font_helvB08_tf",
-         "u8g2_font_helvR10_tf", "u8g2_font_helvB10_tf"}
+LICENSE = "MIT AND BSD-2-Clause"
+LEGACY_LICENSE = LICENSE + " AND LicenseRef-Adobe-X11"
+HELVETICA = {"u8g2_font_helvR08_tf", "u8g2_font_helvB08_tf",
+             "u8g2_font_helvR10_tf", "u8g2_font_helvB10_tf"}
+MPLUS = {f"kPocketMplus{weight}{size}" for weight in ("Regular", "Bold") for size in (8, 11)}
+ADOBE = b"Copyright 1984-1989, 1994 Adobe Systems Incorporated."
 
 
-def valid_notice(data):
-    return (0 < len(data) <= 262144 and all(text in data for text in (
+def valid_notice(data, license_id=LICENSE):
+    required = (
         b"jackywashere/MeshCore-Mesh-Pocket-MessageBoard",
         b"Copyright (c) 2025 Scott Powell", b"Permission is hereby granted, free of charge",
         b"copies or substantial portions of the Software", b'THE SOFTWARE IS PROVIDED "AS IS"',
         b"Copyright (c) 2018, olikraus", b"Redistribution and use in source and binary forms",
-        b"Copyright 1984-1989, 1994 Adobe Systems Incorporated.",
-        b"Copyright 1988, 1994 Digital Equipment Corporation.",
-        b"Permission to use, copy, modify, distribute and sell this software",
-        b"without express or implied warranty.")))
+        b"Redistributions in binary form must reproduce the above copyright notice",
+        b"EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.")
+    if license_id == LEGACY_LICENSE:
+        required += (ADOBE, b"Copyright 1988, 1994 Digital Equipment Corporation.",
+                     b"Permission to use, copy, modify, distribute and sell this software",
+                     b"without express or implied warranty.")
+    elif license_id != LICENSE or ADOBE in data:
+        return False
+    return 0 < len(data) <= 262144 and all(text in data for text in required)
 
 
-def notice_bytes():
+def notice_bytes(evidence=()):
     data = NOTICE_PATH.read_bytes()
-    if not valid_notice(data):
+    legacy = not HELVETICA.isdisjoint(evidence)
+    if legacy:
+        data += b"\n" + HELVETICA_PATH.read_bytes()
+    if not valid_notice(data, LEGACY_LICENSE if legacy else LICENSE):
         raise ValueError("MeshPocket GUI/font source notice is incomplete")
     return data
 
@@ -53,7 +65,10 @@ def pocket_gui_evidence(path):
             continue
         gui = (section[2] & 4 and name.startswith((
             "_ZN4mesh2ui6pocket9PocketGui", "_ZNK4mesh2ui6pocket9PocketGui")))
-        if gui or name in FONTS:
+        # The four inline font tables also identify builds where LTO has
+        # inlined the GUI methods. M+ itself needs no separate notice.
+        table = name.startswith("_ZZN4mesh2ui6pocket11messageFontEbbE") and name.endswith(tuple(MPLUS))
+        if gui or name in HELVETICA or name in MPLUS or table:
             evidence.append(name)
     return sorted(evidence)
 
@@ -64,7 +79,7 @@ def sidecar(stem):
 
 
 def notice_record(stem, data):
-    return {"component": COMPONENT, "license": LICENSE,
+    return {"component": COMPONENT, "license": LEGACY_LICENSE if ADOBE in data else LICENSE,
             "file": sidecar(stem).name, "sha256": hashlib.sha256(data).hexdigest()}
 
 
@@ -78,7 +93,8 @@ def manifest_record(stem):
     if not records:
         return None
     record = records[0]
-    if record.get("license") != LICENSE or not valid_notice_reference(stem, SIDECAR_SUFFIX, record):
+    if (record.get("license") not in (LICENSE, LEGACY_LICENSE)
+            or not valid_notice_reference(stem, SIDECAR_SUFFIX, record)):
         raise ValueError(f"{stem}: invalid MeshPocket GUI/font notice declaration")
     return record
 
@@ -94,7 +110,7 @@ def validate_artifact_notice(stem):
     if not output.is_file():
         raise ValueError(f"{output}: missing MeshPocket GUI/font notice")
     data = output.read_bytes()
-    if not valid_notice(data) or hashlib.sha256(data).hexdigest() != record["sha256"]:
+    if not valid_notice(data, record["license"]) or hashlib.sha256(data).hexdigest() != record["sha256"]:
         raise ValueError(f"{output}: incomplete or mismatched MeshPocket GUI/font notice")
     return output
 
@@ -106,7 +122,7 @@ def collect_build_notice(directory, stem):
         raise ValueError("MeshPocket GUI/font notice declaration does not match the linked ELF")
     if not evidence:
         return validate_artifact_notice(stem)
-    data = notice_bytes()
+    data = notice_bytes(evidence)
     if record != notice_record(stem, data):
         raise ValueError("MeshPocket GUI/font notice declaration does not match the source notice")
     output = sidecar(stem)

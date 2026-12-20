@@ -6,13 +6,14 @@
 
 #include <helpers/ui/GxEPDDisplay.h>
 #include <helpers/ui/DisplayTextLayout.h>
+#include <helpers/ui/PocketMessageFonts.generated.h>
 #include <U8g2_for_Adafruit_GFX.h>
 
 namespace mesh {
 namespace ui {
 namespace pocket {
 
-// Reader pagination and drawing share the Pocket UI's small Helvetica font.
+// Reader pagination and drawing share the Pocket UI's small M+ font.
 // Keep this adapter persistent: the Reader already decodes on the loop stack.
 class PocketReaderDisplay : public DisplayDriver {
   GxEPDDisplay& _display;
@@ -24,7 +25,7 @@ public:
   explicit PocketReaderDisplay(GxEPDDisplay& display)
       : DisplayDriver(display.width(), display.height()), _display(display) {
     _font.begin(display.gfx());
-    _font.setFont(u8g2_font_helvR08_tf);
+    _font.setFont(messageFont());
     _font.setFontMode(1);
     _font.setFontDirection(0);
   }
@@ -55,8 +56,7 @@ public:
   }
   void setCursor(int x, int y) override { _x = x; _y = y; }
   uint16_t getTextWidth(const char* text) override {
-    // Helvetica's j can extend one pixel before its cursor. Reserve that
-    // bearing in both wrapping and drawing so a new row never clips it.
+    // Count the one-pixel Reader inset when measuring lines for wrapping.
     return text && *text ? _font.getUTF8Width(text) + 1 : 0;
   }
   void print(const char* text) override {

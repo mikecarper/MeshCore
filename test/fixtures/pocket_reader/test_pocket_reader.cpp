@@ -2,6 +2,7 @@
 #include <helpers/bible/Reader.h>
 #include <helpers/ui/UIScreen.h>
 #include <examples/companion_radio/ui-new/PocketReaderDisplay.h>
+#include <algorithm>
 #include <cassert>
 #include <string>
 #include <vector>
@@ -57,13 +58,47 @@ static std::vector<Line> expectedLines(int width, U8G2_FOR_ADAFRUIT_GFX& font) {
   return lines;
 }
 
+// Decode the checked-in tables through the actual Adafruit GFX adapter.
+// Each face must retain the old Latin-1 range and fit the panel's line box.
+static void checkPocketFonts() {
+  Adafruit_GFX canvas;
+  U8G2_FOR_ADAFRUIT_GFX font;
+  font.begin(canvas);
+  font.setFontMode(1);
+  font.setFontDirection(0);
+  font.setForegroundColor(0);
+  font.setBackgroundColor(1);
+  for (bool large : {false, true}) {
+    const int baseline = large ? 13 : 10;
+    canvas.resize(20, baseline + (large ? 3 : 2));
+    for (bool bold : {false, true}) {
+      font.setFont(mesh::ui::pocket::messageFont(bold, large));
+      assert(font.getFontAscent() == (large ? 11 : 8));
+      assert(font.getFontDescent() == (large ? -3 : -2));
+      auto draw = [&](unsigned code) {
+        canvas.fillScreen(1);
+        const int advance = font.drawGlyph(0, baseline, code);
+        assert(advance > 0 && canvas.clipped == 0);
+        const bool space = code == 32 || code == 160;
+        assert((std::count(canvas.pixels.begin(), canvas.pixels.end(), 0) == 0) == space);
+        return canvas.pixels;
+      };
+      for (unsigned code = 32; code <= 255; ++code)
+        if (code < 127 || code >= 160) draw(code);
+      assert(draw('0') != draw('O'));
+      assert(draw('I') != draw('l'));
+    }
+  }
+}
+
 int main() {
+  checkPocketFonts();
   GxEPDDisplay display;
   mesh::ui::pocket::PocketReaderDisplay reader_display(display);
   UITask task;
   Adafruit_GFX expected;
   U8G2_FOR_ADAFRUIT_GFX font;
-  font.begin(expected); font.setFont(u8g2_font_helvR08_tf);
+  font.begin(expected); font.setFont(mesh::ui::pocket::messageFont());
   font.setFontMode(1); font.setFontDirection(0);
   font.setForegroundColor(0); font.setBackgroundColor(1);
   assert(font.getFontAscent() == 8 && font.getFontDescent() == -2);
@@ -131,5 +166,5 @@ int main() {
   display.startFrame(); reader_display.setColor(0); reader_display.setCursor(0, 0);
   reader_display.printWordWrap("A long line of words to wrap within the narrow reader viewport.", 50);
   assert(display.gfx().clipped == 0);
-  std::puts("Pocket Reader: real Helvetica 08, all 879 subsections, pagination, resume, rotation and CRC passed");
+  std::puts("Pocket Reader passed with M+ in all 879 subsections, pagination, resume, rotation and CRC");
 }

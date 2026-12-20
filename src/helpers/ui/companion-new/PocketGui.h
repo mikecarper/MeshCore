@@ -10,6 +10,7 @@
 
 #include <helpers/ui/GxEPDDisplay.h>
 #include <helpers/ui/PocketGuiSettings.h>
+#include <helpers/ui/PocketMessageFonts.generated.h>
 #include <U8g2_for_Adafruit_GFX.h>
 #include <stdio.h>
 
@@ -56,8 +57,7 @@ class PocketGui {
   void font(bool bold = false, bool large = false) {
     const uint8_t key = (bold ? 1 : 0) | (large ? 2 : 0);
     hash(&key, 1);
-    _font.setFont(large ? (bold ? u8g2_font_helvB10_tf : u8g2_font_helvR10_tf)
-                        : (bold ? u8g2_font_helvB08_tf : u8g2_font_helvR08_tf));
+    _font.setFont(messageFont(bold, large));
   }
   int textWidth(const char* value) { return _font.getUTF8Width(value); }
   void fitText(char* value, int maximum_width) {

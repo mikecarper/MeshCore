@@ -17,7 +17,7 @@ import firmware_build_recipe as recipe
 import package_cascade_release as release
 
 GUI = "_ZN4mesh2ui6pocket9PocketGui6headerEPKcS5_"
-FONT = "u8g2_font_helvR08_tf"
+FONT = "kPocketMplusRegular8"
 
 
 def elf32(path, symbols=(GUI, FONT), flags=6, section_type=1, undefined=(), zero=()):
@@ -60,7 +60,7 @@ namespace mesh { namespace ui { namespace pocket {
 class PocketGui { public: void header(const char*, const char*); };
 void PocketGui::header(const char*, const char*) { asm volatile(\"\"); }
 }}}
-extern const unsigned char u8g2_font_helvR08_tf[] = {1, 2, 3, 4};
+extern const unsigned char kPocketMplusRegular8[] = {1, 2, 3, 4};
 extern \"C\" void _start() {}
 """
         with tempfile.TemporaryDirectory() as directory:
@@ -84,9 +84,12 @@ extern \"C\" void _start() {}
             path = Path(directory) / "firmware.elf"
             elf32(path)
             self.assertEqual(notice.pocket_gui_evidence(path), sorted((GUI, FONT)))
-            # A partially linked font still needs its font license.
+            # A linked font table still identifies the UI after inlining.
             elf32(path, symbols=(FONT,), flags=2)
             self.assertEqual(notice.pocket_gui_evidence(path), [FONT])
+            tables = tuple(f"_ZZN4mesh2ui6pocket11messageFontEbbE{len(name)}{name}" for name in notice.MPLUS)
+            elf32(path, symbols=tables + ("unrelated_kPocketMplusRegular8",), flags=2)
+            self.assertEqual(notice.pocket_gui_evidence(path), sorted(tables))
             for kwargs in ({"flags": 0}, {"flags": 4}, {"section_type": 8},
                            {"symbols": (GUI,), "flags": 2},
                            {"symbols": (FONT, "other"), "undefined": (FONT,)},
@@ -96,6 +99,20 @@ extern \"C\" void _start() {}
                     self.assertEqual(notice.pocket_gui_evidence(path), [])
             path.write_bytes((GUI + " " + FONT).encode())
             self.assertEqual(notice.pocket_gui_evidence(path), [])
+
+    def test_adobe_notice_only_for_legacy_helvetica(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for index, symbols in enumerate(((GUI, FONT), (GUI,), *[(font,) for font in notice.HELVETICA])):
+                elf32(root / "firmware.elf", symbols=symbols)
+                stem = root / f"board-{index}"
+                record, = self.qualify(root, stem)["third_party_notices"]
+                data = notice.collect_build_notice(root, stem).read_bytes()
+                legacy = index >= 2
+                self.assertEqual(record["license"], notice.LEGACY_LICENSE if legacy else notice.LICENSE)
+                self.assertEqual(notice.ADOBE in data, legacy)
+                self.assertTrue(notice.valid_notice(data, record["license"]))
+                self.assertFalse(notice.valid_notice(data, notice.LICENSE if legacy else notice.LEGACY_LICENSE))
 
     def test_target_name_alone_never_creates_notice_and_stale_notice_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

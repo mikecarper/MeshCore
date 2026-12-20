@@ -50,9 +50,15 @@ coastline detail stays coarse at close zooms. It contains no streets, terrain,
 regional downloads or ocean tiles. See the [map data notes](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/README.md)
 for resolution, storage and reproducible generation.
 
+The board and Reader use M+ TESTFLIGHT 063 with regular and bold faces,
+8- and 11-pixel capitals, and 191 Latin-1 characters per face. The Reader
+shares the smaller regular face. Normal builds use the checked-in bitmaps.
+See the [font generator](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/generate_message_fonts.py) for regeneration instructions.
+
 The UI is adapted from [MeshCore-Mesh-Pocket-MessageBoard](https://github.com/jackywashere/MeshCore-Mesh-Pocket-MessageBoard).
 Include [PocketGui-NOTICE.txt](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/PocketGui-NOTICE.txt) alongside
-distributed firmware for the UI and font notices. The application DFU ZIP keeps
+distributed firmware for the UI and U8g2 notices. Older Helvetica builds
+also need the Adobe and Digital notice included in their release. The application DFU ZIP keeps
 its required manifest, binary and metadata entries; the notice is a sidecar.
 
 Build with `Mesh_pocket_companion_radio_full`. Defining `UI_POCKET_GUI=0`

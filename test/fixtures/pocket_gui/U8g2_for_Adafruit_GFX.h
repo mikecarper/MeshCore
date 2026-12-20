@@ -1,11 +1,7 @@
 #pragma once
 #include <helpers/ui/GxEPDDisplay.h>
+#include <helpers/ui/PocketMessageFonts.generated.h>
 #include <cstring>
-
-inline constexpr uint8_t u8g2_font_helvR08_tf[] = {0};
-inline constexpr uint8_t u8g2_font_helvB08_tf[] = {1};
-inline constexpr uint8_t u8g2_font_helvR10_tf[] = {2};
-inline constexpr uint8_t u8g2_font_helvB10_tf[] = {3};
 
 class U8G2_FOR_ADAFRUIT_GFX {
   Adafruit_GFX* _gfx = nullptr;
@@ -15,10 +11,15 @@ public:
   void begin(Adafruit_GFX& gfx) { _gfx = &gfx; }
   void setForegroundColor(uint16_t color) { _foreground = color; }
   void setBackgroundColor(uint16_t color) { _background = color; }
-  void setFont(const uint8_t* font) { _font = *font; }
+  void setFont(const uint8_t* font) {
+    using mesh::ui::pocket::messageFont;
+    _font = font == messageFont() ? 0 : font == messageFont(true) ? 1
+            : font == messageFont(false, true) ? 2 : 3;
+    assert(font == messageFont(_font & 1, _font >= 2));
+  }
   void setFontMode(int) {}
   void setFontDirection(int) {}
-  // Helvetica 08/10 ascent/descent from the selected u8g2 font metadata.
+  // M+ ascent/descent from the selected U8g2 font metadata.
   int getFontAscent() const { return _font >= 2 ? 11 : 8; }
   int getFontDescent() const { return _font >= 2 ? -3 : -2; }
   int getUTF8Width(const char* text) const {
