@@ -56,22 +56,25 @@ class InstallerTest(unittest.TestCase):
         with mock.patch.dict(installer.pins_for("2.4.19"), {"gat562": PIN}):
             self.assertEqual(installer.verify(self.combined, "gat562", "2.4.19"), self.app)
             with self.assertRaisesRegex(ValueError, "wrong or damaged"):
-                installer.verify(self.combined, "gat562", "2.4.20")
+                installer.verify(self.combined, "gat562", "2.4.21")
 
     def test_compact_sources_are_exact_and_scoped_to_each_board(self):
         # Reviewed 40 KiB normal images from the signed 2.4.15 through
-        # 2.4.17 OTAFIX bundles. Newer releases use the installer pins.
+        # 2.4.17 and the original 2.4.20 bundle. Other builds use installer pins.
         inventory = ROOT / "scripts/otafix_compact_sources.json"
         self.assertEqual(hashlib.sha256(inventory.read_bytes()).hexdigest(),
-                         "4b10ef616b615d030a07ec8bfaa32aab2948ddf3df6a080e23373324d855155d")
+                         "1ee3633d5d3c29bb3ae5b3838d1b911f930633d5c29748391476a98cde2f79d7")
         seen = set()
-        for profile in installer.pins_for("2.4.20"):
+        for profile in installer.pins_for("2.4.21"):
             with self.subTest(profile=profile):
                 hashes = resources.compact_source_hashes(profile)
-                self.assertEqual(len(set(hashes)), 5)
+                self.assertEqual(len(set(hashes)), 7)
+                self.assertEqual(hashes[:5], resources.compact_source_hashes(profile, "2.4.20"))
+                self.assertEqual(hashes[-1].hex(), installer.pins_for("2.4.20")[profile]["image"])
+                self.assertNotIn(installer.pins_for("2.4.21")[profile]["image"], (h.hex() for h in hashes))
                 self.assertTrue(seen.isdisjoint(hashes))
                 seen.update(hashes)
-                self.assertEqual([h.hex() for h in hashes[-2:]],
+                self.assertEqual([h.hex() for h in hashes[3:5]],
                                  [installer.pins_for(v)[profile]["image"] for v in ("2.4.18", "2.4.19")])
 
     def test_room_receiver_undoes_disable_without_downloading_loader(self):
@@ -81,7 +84,7 @@ class InstallerTest(unittest.TestCase):
             out = Path(tmp)
             metadata = resources.emit_resource(
                 ROOT, "RAK_4631_room_server", out, flags=flags, ordinary=True,
-                src_filter="+<../examples/simple_room_server>", version="2.4.20")
+                src_filter="+<../examples/simple_room_server>", version="2.4.21")
             self.assertEqual(metadata["profile"], "wiscore_rak4631_auto")
             self.assertFalse((out / "installer.mota").exists())
             self.assertIn("migration_package_sha256", (out / "BootloaderMigrationResource.h").read_text())
@@ -90,9 +93,9 @@ class InstallerTest(unittest.TestCase):
                 self.assertIn(", ".join(f"0x{b:02X}" for b in digest), source)
             with self.assertRaisesRegex(ValueError, "OTA receiver"):
                 resources.emit_resource(ROOT, "RAK_4631_room_server", out, flags=flags + " -UENABLE_OTA",
-                                        ordinary=True, version="2.4.20")
+                                        ordinary=True, version="2.4.21")
 
-    @mock.patch.dict(installer.pins_for("2.4.20"), {"test": PIN})
+    @mock.patch.dict(installer.pins_for("2.4.21"), {"test": PIN})
     def test_release_checks_both_dfu_and_uf2(self):
         self.assertEqual(len(self.combined) % 256, 0)
         self.assertEqual(installer.verify(self.combined, "test"), self.app)
@@ -115,7 +118,7 @@ class InstallerTest(unittest.TestCase):
                 release.verify_installer_pair(ordinary, {"files": [combined["files"][0],
                                                                   ordinary["files"][1]]}, "test")
 
-    @mock.patch.dict(installer.pins_for("2.4.20"), {"test": PIN})
+    @mock.patch.dict(installer.pins_for("2.4.21"), {"test": PIN})
     def test_corruption_and_wrong_board_are_rejected(self):
         with self.assertRaises(ValueError):
             installer.verify(self.app, "test")

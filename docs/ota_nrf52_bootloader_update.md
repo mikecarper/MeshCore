@@ -7,7 +7,7 @@
 For current Repeater builds, use **Update bootloader** in the
 [Browser LoRa updater](browser_lora_ota.md) with a compatible Bluetooth
 Companion. Check the installed and proposed versions in the confirmation
-dialog. The [1.19.0.2 candidate](releases/1.19.0.2.md) targets OTAFIX 2.4.20.
+dialog. The [1.19.0.2 candidate](releases/1.19.0.2.md) targets OTAFIX 2.4.21.
 The updater offers the published bootloader. A source tag alone does
 not make a new version available in the browser.
 
@@ -23,7 +23,7 @@ Firmware and bootloader versions are separate. See the
 
 For an application image that carries its own board-matched 2.4.12 replacement,
 see [embedded nRF52 bootloader updates](nrf52_embedded_bootloader.md). A separate
-`with-bootloader-2.4.20` image checks once after 70 seconds of startup and updates
+`with-bootloader-2.4.21` image checks once after 70 seconds of startup and updates
 a recognized compatible older bootloader when radio and OTA activity are idle.
 The authenticated admin activation command remains available for manual retry.
 

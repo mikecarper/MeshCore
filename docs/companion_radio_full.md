@@ -77,7 +77,7 @@ storage repair retries automatically; the command reports an unconfirmed save.
 
 ### Free space for nRF52840 bootloader updates
 
-On Companions with the 100 KiB internal ExtraFS, OTAFIX 2.4.18 through 2.4.20 can keep the
+On Companions with the 100 KiB internal ExtraFS, OTAFIX 2.4.18 through 2.4.21 can keep the
 application installed during a Bluetooth bootloader update when it finds ten
 consecutive erased pages (40 KiB). The Companion checks for this space before
 a software-requested DFU reboot. Entering DFU directly with RESET bypasses
