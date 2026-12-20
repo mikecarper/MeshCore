@@ -7999,21 +7999,31 @@ get_ordinary_full_priority() {
 select_ordinary_full_targets() {
   local target candidate key priority
   local -a keys=()
-  local -A choice=() best_priority=()
+  local -A choice=() best_priority=() owner=() assigned=()
+  # A board's plain, MQTT and bridge recipes may be on different workers.
+  # Choose against the same complete list as a serial build. Only the worker
+  # assigned the winning input emits it, even when an alias maps to a base.
+  if [ ${#RELEASE_SHARD_ALL_TARGETS[@]} -gt 0 ]; then
+    for target in "$@"; do assigned[$target]=1; done
+    set -- "${RELEASE_SHARD_ALL_TARGETS[@]}"
+  fi
   for target in "$@"; do
     candidate=$(get_esp32_full_profile_target "$target")
     key=$(get_ordinary_full_group_key "$candidate") || continue
     priority=$(get_ordinary_full_priority "$candidate")
     if [ -z "${choice[$key]+x}" ]; then
       keys+=("$key")
-      choice[$key]=$candidate
-      best_priority[$key]=$priority
-    elif [ "$priority" -gt "${best_priority[$key]}" ]; then
-      choice[$key]=$candidate
-      best_priority[$key]=$priority
+    elif [ "$priority" -le "${best_priority[$key]}" ]; then
+      continue
     fi
+    choice[$key]=$candidate
+    best_priority[$key]=$priority
+    owner[$key]=$target
   done
   for key in "${keys[@]}"; do
+    if [ ${#RELEASE_SHARD_ALL_TARGETS[@]} -gt 0 ] && [ -z "${assigned[${owner[$key]}]+x}" ]; then
+      continue
+    fi
     printf '%s\n' "${choice[$key]}"
   done
 }

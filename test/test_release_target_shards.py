@@ -48,6 +48,34 @@ class ReleaseTargetShardsTest(unittest.TestCase):
         self.assertEqual(set(first) | set(second), set(TARGETS))
         self.assertEqual(first, self.selected(0, 2))
 
+    def test_full_profiles_use_the_serial_winner_when_aliases_cross_shards(self):
+        body = r'''
+set -eu
+RESOLVED_BUILD_TARGETS=(Ebyte_EoRa-S3_Repeater Ebyte_EoRa-S3_repeater_observer_mqtt
+                        Tbeam_repeater Tbeam_repeater_observer_mqtt
+                        Ebyte_EoRa-S3_room_server_observer_mqtt Ebyte_EoRa-S3_room_server
+                        LilyGo_TLoRa_V2_1_1_6_repeater LilyGo_TLoRa_V2_1_1_6_repeater_observer_mqtt)
+for target in "${RESOLVED_BUILD_TARGETS[@]}"; do
+  PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
+  PIO_ENV_BOARD_BY_NAME[$target]=${target%%_*}
+  PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
+done
+apply_release_build_shard build-firmwares-logging-matrix >/dev/null
+select_ordinary_full_targets "${RESOLVED_BUILD_TARGETS[@]}"
+'''
+        serial = shell(body).stdout.splitlines()
+        self.assertEqual(serial, ["Ebyte_EoRa-S3_Repeater", "Tbeam_repeater_observer_mqtt",
+                                  "Ebyte_EoRa-S3_room_server", "LilyGo_TLoRa_V2_1_1_6_repeater",
+                                  "LilyGo_TLoRa_V2_1_1_6_repeater_observer_mqtt"])
+        for count in (1, 2, 3):
+            with self.subTest(workers=count):
+                combined = []
+                for index in range(count):
+                    result = shell(body, {"MESHCORE_RELEASE_SHARD_INDEX": str(index),
+                                          "MESHCORE_RELEASE_SHARD_COUNT": str(count)})
+                    combined.extend(result.stdout.splitlines())
+                self.assertCountEqual(combined, serial)
+
     def test_unsharded_and_one_worker_keep_every_target(self):
         self.assertEqual(self.selected(), TARGETS)
         self.assertEqual(self.selected(0, 1), TARGETS)
