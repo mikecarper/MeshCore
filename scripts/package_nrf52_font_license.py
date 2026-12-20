@@ -3,11 +3,12 @@
 Only the qualified nRF52 infrastructure/ST7789 font mode 9 installs this hook.
 The DFU manifest and all application/init-packet entries stay byte-identical;
 the extra text entry is not selected by Nordic/Adafruit DFU loaders. UF2 files
-are unchanged and travel with an identically named .font-license.txt sidecar.
+are unchanged and travel with a per-target or shared .font-license.txt notice.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import shlex
@@ -148,7 +149,16 @@ def validate_artifact_notice(stem):
         if sidecar.exists():
             raise ValueError(f"{stem}: font sidecar without a licensed DFU package")
         return None
-    if not sidecar.is_file() or sidecar.read_bytes() != data:
+    if not sidecar.exists():
+        # The ZIP supplies the exact notice bytes. Only a published inventory
+        # can replace the per-target copy with a shared file.
+        from firmware_notices import shared_notice_name
+        report = stem.parent / (stem.name + ".memory.json")
+        digest = hashlib.sha256(data).hexdigest()
+        name = shared_notice_name(SIDECAR_SUFFIX, digest)
+        if report.is_file() and json.loads(report.read_text()).get("files", {}).get(name) == digest:
+            sidecar = stem.parent / name
+    if sidecar.is_symlink() or not sidecar.is_file() or sidecar.read_bytes() != data:
         raise ValueError(f"{stem}: missing or mismatched font-license sidecar")
     return sidecar
 

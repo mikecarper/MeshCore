@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 
 from firmware_elf import FirmwareElf
+from firmware_notices import valid_notice_reference
 
 ROOT = Path(__file__).resolve().parents[1]
 UI_NOTICE_PATH = ROOT / "variants/m5stack_cardputer_adv/LICENSE.MultiMote"
@@ -100,8 +101,7 @@ def manifest_record(stem):
     if not records:
         return None
     record = records[0]
-    if (record.get("file") != sidecar(stem).name or record.get("license") != LICENSE
-            or not re.fullmatch(r"[0-9a-f]{64}", str(record.get("sha256", "")))):
+    if record.get("license") != LICENSE or not valid_notice_reference(stem, SIDECAR_SUFFIX, record):
         raise ValueError(f"{stem}: invalid Cardputer UI/font notice declaration")
     return record
 
@@ -113,6 +113,7 @@ def validate_artifact_notice(stem):
         if output.exists():
             raise ValueError(f"{output}: stale notice for unaffected firmware")
         return None
+    output = output.with_name(record["file"])
     if not output.is_file():
         raise ValueError(f"{output}: missing Cardputer UI/font notice")
     data = output.read_bytes()

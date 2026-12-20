@@ -463,6 +463,123 @@ class ReleaseQualificationTest(unittest.TestCase):
                 '--input', str(directory / 'input'), '--output', str(directory / 'stage'),
                 '--build-status', str(status), '--commit', commit]
 
+    def test_staging_shares_exact_notices_per_page_and_preserves_qualification(self):
+        import package_meshtext_license as meshtext
+        import package_pocket_gui_license as pocket
+        import package_cardputer_license as cardputer
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            inputs = directory / 'input'
+            inputs.mkdir()
+            version = 'v1.17.1.5-halo-keymind-cascade-dev-deadbeef'
+            for role in ('companion', 'repeater'):
+                for index in range(3):
+                    target = f'test_{role}_{index}'
+                    stem = inputs / (target + '-' + version)
+                    notices = []
+                    files = []
+                    for module in (meshtext, pocket, cardputer):
+                        data = module.notice_bytes()
+                        if module == meshtext and index == 2:
+                            data += b'\nAdditional copyright credit.\n'
+                        notices.append(module.notice_record(stem, data))
+                        path = module.sidecar(stem)
+                        path.write_bytes(data)
+                        files.append(path)
+                    manifest = self.manifest(target, artifact_target=target, build_profile='standard',
+                                             third_party_notices=notices, capabilities=[meshtext.CAPABILITY])
+                    for suffix, data in (('.bin', b'app'), ('-merged.bin', b'merged'),
+                                         ('.capabilities.json', json.dumps(manifest).encode())):
+                        path = inputs / (stem.name + suffix)
+                        path.write_bytes(data)
+                        files.append(path)
+                    proof = dict(schema_version=1, passed=True, available_internal_bytes=100000,
+                                 required_heap_bytes=10000, largest_internal_region_bytes=100000,
+                                 required_contiguous_bytes=5120, elf_sha256='a' * 64,
+                                 files={p.name: package.sha256(p) for p in files})
+                    (inputs / (stem.name + '.memory.json')).write_text(json.dumps(proof))
+            original = {p.name: p.read_bytes() for p in inputs.iterdir()}
+            records = package.collect_artifacts(inputs, version)
+            # Two seven-file targets with three common notices fit exactly.
+            self.assertEqual([len(c) for c in package.release_chunks(records, limit=11)], [2, 1, 2, 1])
+            result = subprocess.run(self.matrix_package_command(directory), capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(original, {p.name: p.read_bytes() for p in inputs.iterdir()})
+            for key in ('companion', 'repeater-room'):
+                page = directory / 'stage' / key
+                self.assertEqual(len(list(page.glob('*-license.txt'))), 4)
+                rows = json.loads((page / 'TARGET-MANIFEST.json').read_text())
+                sums = (page / 'SHA256SUMS.txt').read_text().splitlines()
+                tsv = (page / 'TARGET-MANIFEST.tsv').read_text()
+                for row in rows:
+                    stem = page / (row['target'] + '-' + version)
+                    proof = package.validate_package(stem)
+                    caps = json.loads((page / (stem.name + '.capabilities.json')).read_text())
+                    self.assertEqual(row['third_party_notices'], caps['third_party_notices'])
+                    self.assertNotIn('runtime_ram', caps)
+                    self.assertEqual((page / (stem.name + '.bin')).read_bytes(), b'app')
+                    for notice in caps['third_party_notices']:
+                        name = notice['file']
+                        self.assertIn(name, row['files'])
+                        self.assertIn(name, tsv)
+                        self.assertIn(name, (page / 'BUILD-NOTES.txt').read_text())
+                        self.assertEqual(proof['files'][name], notice['sha256'])
+                        self.assertEqual(sums.count(notice['sha256'] + '  ' + name), 1)
+                first, second, different = [row['third_party_notices'][0]['file'] for row in rows]
+                self.assertEqual(first, second)
+                self.assertNotEqual(first, different)
+                self.assertIn('_2-', different)
+                stem = page / (rows[0]['target'] + '-' + version)
+                # Neither another target's declaration nor a leftover local
+                # copy can stand in for the shared, hash-bound notice.
+                caps_path = page / (stem.name + '.capabilities.json')
+                original_caps = caps_path.read_bytes()
+                changed = json.loads(original_caps)
+                changed['third_party_notices'][0]['file'] = different
+                caps_path.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(ValueError, 'invalid Meshtext license declaration'):
+                    package.validate_package(stem)
+                caps_path.write_bytes(original_caps)
+                meshtext.sidecar(stem).write_bytes(meshtext.notice_bytes())
+                with self.assertRaisesRegex(ValueError, 'invalid Meshtext license declaration'):
+                    package.validate_package(stem)
+                meshtext.sidecar(stem).unlink()
+                (page / first).write_bytes(b'tampered')
+                with self.assertRaisesRegex(ValueError, 'mismatched'):
+                    package.validate_package(stem)
+                (page / first).unlink()
+                with self.assertRaisesRegex(ValueError, 'missing'):
+                    package.validate_package(stem)
+
+    def test_shared_font_preserves_both_dfu_zips_and_uf2_files(self):
+        import package_nrf52_font_license as font
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            inputs = directory / 'input'
+            inputs.mkdir()
+            for sensor in ('full', 'reduced'):
+                self.sensor_package_fixture(inputs, 'test_repeater', sensor)
+            for path in inputs.glob('*.zip'):
+                notice = font.package_font_license(path)
+                report = path.with_suffix('.memory.json')
+                proof = json.loads(report.read_text())
+                proof['files'].update({p.name: package.sha256(p) for p in (path, notice)})
+                report.write_text(json.dumps(proof))
+            result = subprocess.run(self.matrix_package_command(directory), capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            page = directory / 'stage/lora-ota'
+            shared, = page.glob('*.font-license.txt')
+            self.assertEqual(shared.read_bytes(), font.notice_bytes())
+            for path in page.glob('*.zip'):
+                for suffix in ('.zip', '.uf2', '.capabilities.json'):
+                    file = path.with_suffix(suffix)
+                    self.assertEqual(file.read_bytes(), (inputs / file.name).read_bytes())
+                proof = package.validate_package(path.with_suffix(''))
+                self.assertIn(shared.name, proof['files'])
+            shared.unlink()
+            with self.assertRaisesRegex(ValueError, 'missing'):
+                package.validate_package(path.with_suffix(''))
+
     def test_direct_matrix_packaging_omits_resumed_onboard_qspi_alternatives(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
@@ -618,9 +735,8 @@ class ReleaseQualificationTest(unittest.TestCase):
             (directory / (stem + '.uf2')).write_bytes(b'validated fixture UF2')
             (directory / (stem + '.capabilities.json')).write_text(json.dumps(record['manifest']))
             memory = dict(passed=True, available_internal_bytes=100000,
-                          required_heap_bytes=10000, elf_sha256='a' * 64)
-            with patch.object(package, 'check_uf2'), patch.object(package, 'validate_package', return_value=memory), \
-                 patch.object(package, 'validate_artifact_notice', return_value=None):
+                          required_heap_bytes=10000, elf_sha256='a' * 64, files={})
+            with patch.object(package, 'check_uf2'), patch.object(package, 'validate_package', return_value=memory):
                 with self.assertRaisesRegex(ValueError, 'exactly one full'):
                     package.collect_artifacts(directory, 'v1.17.1.7-dev-deadbeef')
                 reduced = self.sensor_record(directory, 'reduced')

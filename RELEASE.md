@@ -93,8 +93,14 @@ It compares each nRF52 application ZIP against the UF2 payload. An image
 ending above `0xD4000` needs an upgrade note and a smaller ordinary
 application for the same target and SoftDevice base before stable publication.
 Verify the alternatives in the picker and both provider catalogs. The
-migration ZIPs include the Full image for their board and role. Review
-`release-plan.json` before uploading, generate the picker controls
+migration ZIPs include the Full image for their board and role.
+
+Each release part ships one copy of each byte-identical notice for a given
+component. When redistributing a target, include the notice files listed in
+its `TARGET-MANIFEST.json` entry. Staging updates the published filenames and
+hashes while leaving build outputs and notices inside ZIPs intact.
+
+Review `release-plan.json` before uploading, generate the picker controls
 as described in [the picker guide](docs/firmware_picker.md), and generate
 both Mesh America catalogs from the same staged asset manifests:
 

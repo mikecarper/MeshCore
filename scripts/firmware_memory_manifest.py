@@ -9,10 +9,13 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from package_nrf52_font_license import validate_artifact_notice
-from package_meshtext_license import validate_artifact_notice as validate_meshtext_notice
-from package_pocket_gui_license import validate_artifact_notice as validate_pocket_gui_notice
-from package_cardputer_license import validate_artifact_notice as validate_cardputer_notice
+import package_nrf52_font_license
+import package_meshtext_license
+import package_pocket_gui_license
+import package_cardputer_license
+
+NOTICE_VALIDATORS = {module.SIDECAR_SUFFIX: module.validate_artifact_notice for module in (
+    package_nrf52_font_license, package_meshtext_license, package_pocket_gui_license, package_cardputer_license)}
 
 
 def digest(path):
@@ -44,21 +47,18 @@ def validate_build(directory):
 def artifact_files(stem):
     stem = Path(stem)
     candidates = [stem.parent / (stem.name + suffix)
-                  for suffix in (".bin", "-merged.bin", ".uf2", ".zip", ".hex", ".capabilities.json",
-                                 ".font-license.txt")]
-    candidates.append(stem.parent / (stem.name + ".meshtext-license.txt"))
-    candidates.append(stem.parent / (stem.name + ".pocket-gui-license.txt"))
-    candidates.append(stem.parent / (stem.name + ".cardputer-license.txt"))
-    return [p for p in candidates if p.is_file()]
+                  for suffix in (".bin", "-merged.bin", ".uf2", ".zip", ".hex", ".capabilities.json")]
+    files = [p for p in candidates if p.is_file()]
+    for validate in NOTICE_VALIDATORS.values():
+        notice = validate(stem)
+        if notice is not None:
+            files.append(notice)
+    return files
 
 
 def package_report(directory, stem):
     stem = Path(stem)
     report = validate_build(directory)
-    validate_artifact_notice(stem)
-    validate_meshtext_notice(stem)
-    validate_pocket_gui_notice(stem)
-    validate_cardputer_notice(stem)
     files = artifact_files(stem)
     if len(files) < 2 or not any(p.suffix in (".bin", ".uf2", ".zip", ".hex") for p in files):
         raise ValueError("cannot qualify an empty firmware package")
@@ -72,12 +72,8 @@ def package_report(directory, stem):
 
 def validate_package(stem):
     stem = Path(stem)
-    validate_artifact_notice(stem)
-    validate_meshtext_notice(stem)
-    validate_pocket_gui_notice(stem)
-    validate_cardputer_notice(stem)
-    report = passing_report(stem.parent / (stem.name + ".memory.json"))
     actual = {p.name: digest(p) for p in artifact_files(stem)}
+    report = passing_report(stem.parent / (stem.name + ".memory.json"))
     if len(actual) < 2 or actual != report.get("files"):
         raise ValueError("firmware package changed after its runtime RAM check")
     return report

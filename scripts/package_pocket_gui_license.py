@@ -7,9 +7,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 
 from firmware_elf import FirmwareElf
+from firmware_notices import valid_notice_reference
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTICE_PATH = ROOT / "tools/meshpocket_map/PocketGui-NOTICE.txt"
@@ -78,8 +78,7 @@ def manifest_record(stem):
     if not records:
         return None
     record = records[0]
-    if (record.get("file") != sidecar(stem).name or record.get("license") != LICENSE
-            or not re.fullmatch(r"[0-9a-f]{64}", str(record.get("sha256", "")))):
+    if record.get("license") != LICENSE or not valid_notice_reference(stem, SIDECAR_SUFFIX, record):
         raise ValueError(f"{stem}: invalid MeshPocket GUI/font notice declaration")
     return record
 
@@ -91,6 +90,7 @@ def validate_artifact_notice(stem):
         if output.exists():
             raise ValueError(f"{output}: stale notice for unaffected firmware")
         return None
+    output = output.with_name(record["file"])
     if not output.is_file():
         raise ValueError(f"{output}: missing MeshPocket GUI/font notice")
     data = output.read_bytes()

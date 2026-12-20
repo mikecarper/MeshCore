@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import html
 import json
@@ -15,12 +16,9 @@ from urllib.parse import quote, urljoin
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from firmware_memory_manifest import validate_package
+from firmware_memory_manifest import NOTICE_VALIDATORS, validate_package
+from firmware_notices import shared_notice_name
 from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_uf2
-from package_nrf52_font_license import validate_artifact_notice
-from package_meshtext_license import validate_artifact_notice as validate_meshtext_notice
-from package_pocket_gui_license import validate_artifact_notice as validate_pocket_gui_notice
-from package_cardputer_license import validate_artifact_notice as validate_cardputer_notice
 from nrf52_bootloader_exceptions import embedded_sensor_profiles, render_bootloader_exceptions
 
 
@@ -30,6 +28,12 @@ from motalib import parse_endf, parse_endf_ident, parse_nrf52_layout, target_id_
 
 FIRMWARE_SUFFIXES = {".bin", ".uf2", ".hex", ".zip"}
 MAX_RELEASE_ASSETS = 1000
+NOTICE_LABELS = {
+    ".meshtext-license.txt": "Meshtext",
+    ".pocket-gui-license.txt": "MeshPocket GUI and fonts",
+    ".cardputer-license.txt": "Cardputer UI and fonts",
+    ".font-license.txt": "Noto font",
+}
 
 
 def is_companion(target):
@@ -397,22 +401,17 @@ def collect_artifacts(directory, version):
         if any(item.stat().st_size == 0 for item in files):
             raise ValueError(f"{stem}: empty firmware artifact")
         memory = validate_package(directory / stem)
-        font_notice = validate_artifact_notice(directory / stem)
-        if font_notice is not None:
-            files.append(font_notice)
-        meshtext_notice = validate_meshtext_notice(directory / stem)
-        if meshtext_notice is not None:
-            files.append(meshtext_notice)
-        pocket_gui_notice = validate_pocket_gui_notice(directory / stem)
-        if pocket_gui_notice is not None:
-            files.append(pocket_gui_notice)
-        cardputer_notice = validate_cardputer_notice(directory / stem)
-        if cardputer_notice is not None:
-            files.append(cardputer_notice)
+        # validate_package checked each notice against its component and the
+        # complete inventory. Use those verified hashes when planning releases.
+        notices = {name: shared_notice_name(suffix, digest)
+                   for name, digest in memory["files"].items()
+                   for suffix in NOTICE_VALIDATORS if name.endswith(suffix)}
+        files.extend(directory / name for name in notices)
         manifest["runtime_ram"] = {key: memory[key] for key in (
             "passed", "available_internal_bytes", "required_heap_bytes", "elf_sha256")}
         accounted.update(files)
-        records.append({"manifest": manifest, "files": sorted(files) + [path, directory / (stem + ".memory.json")]})
+        records.append({"manifest": manifest, "notices": notices,
+                        "files": sorted(files) + [path, directory / (stem + ".memory.json")]})
     unaccounted = {path for path in directory.iterdir() if path.suffix in FIRMWARE_SUFFIXES} - accounted
     if unaccounted:
         raise ValueError("firmware without qualification: " + ", ".join(sorted(p.name for p in unaccounted)))
@@ -538,6 +537,68 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def release_chunks(records, limit=900):
+    """Count a notice once per independently downloadable release part."""
+    chunks = []
+    current = []
+    seen = set()
+    count = 0
+    for record in records:
+        notices = set(record.get("notices", {}).values())
+        size = len(record["files"])
+        if current and count + size - len(seen & notices) > limit:
+            chunks.append(current)
+            current, count = [], 0
+            seen.clear()
+        current.append(record)
+        count += size - len(seen & notices)
+        seen.update(notices)
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def stage_target(record, destination, shared):
+    """Remap only duplicate sidecars and their references in the staged copy."""
+    names = {old: new for old, new in record.get("notices", {}).items() if new in shared}
+    files = []
+    for path in record["files"]:
+        name = names.get(path.name, path.name)
+        target = destination / name
+        if not target.exists():
+            shutil.copy2(path, target)
+        elif name not in shared or target.read_bytes() != path.read_bytes():
+            raise ValueError(f"conflicting release asset: {name}")
+        files.append(name)
+
+    manifest = record["manifest"]
+    if names:
+        caps, = (destination / name for name in files if name.endswith(".capabilities.json"))
+        stem = caps.name.removesuffix(".capabilities.json")
+        memory = destination / (stem + ".memory.json")
+        report = json.loads(memory.read_text())
+        hashes = report["files"]
+        if sha256(caps) != hashes[caps.name]:
+            raise ValueError(f"{stem}: capabilities changed after qualification")
+        for old, new in names.items():
+            hashes[new] = hashes.pop(old)
+        # The raw capabilities omit the runtime RAM summary added to picker
+        # records. Keep those formats separate and leave font-only caps intact.
+        raw = json.loads(caps.read_text())
+        changed = False
+        for notice in raw.get("third_party_notices", []):
+            if notice.get("file") in names:
+                notice["file"] = names[notice["file"]]
+                changed = True
+        if changed:
+            caps.write_text(json.dumps(raw, indent=2) + "\n")
+            hashes[caps.name] = sha256(caps)
+            manifest = {**manifest, "third_party_notices": raw["third_party_notices"]}
+        memory.write_text(json.dumps(report, indent=2) + "\n")
+        validate_package(destination / stem)
+    return {**manifest, "files": files}
 
 
 def completed_matrix_failures(status, allow_partial=False):
@@ -892,17 +953,7 @@ def main():
     groups = []
     descriptions = {}
     for name in ("companion", "repeater-room", "utility", "logging", "lora-ota", "full-profiles"):
-        current = []
-        count = 0
-        chunks = []
-        for record in (r for r in records if category(r) == name):
-            if count + len(record["files"]) > 900:
-                chunks.append(current)
-                current, count = [], 0
-            current.append(record)
-            count += len(record["files"])
-        if current:
-            chunks.append(current)
+        chunks = release_chunks(r for r in records if category(r) == name)
         for index, chunk in enumerate(chunks):
             key = name + (f"-{index + 1}" if index else "")
             tag = base_tag if key == "companion" else f"{key}-{base_tag}"
@@ -930,24 +981,23 @@ def main():
         destination = args.output / group["key"]
         destination.mkdir(parents=True)
         summaries = []
+        uses = Counter(name for record in group["records"] for name in record.get("notices", {}).values())
+        shared = {name for name, count in uses.items() if count > 1}
         for record in group["records"]:
             manifest = record["manifest"]
             record_source = manifest.get("source_commit", args.commit)
             if not source_allowed(manifest, source_receipts, args.commit):
                 raise ValueError("qualified firmware belongs to another source")
+            summary = stage_target(record, destination, shared)
             file_links = []
             for path in record["files"]:
-                shutil.copy2(path, destination / path.name)
                 if path.suffix in FIRMWARE_SUFFIXES:
                     url = f"https://github.com/{args.repo}/releases/download/{group['tag']}/{quote(path.name)}"
                     label = "merged.bin (USB)" if path.name.endswith("-merged.bin") else path.suffix[1:]
                     file_links.append(f'<a href="{html.escape(url)}">{html.escape(label)}</a>')
             methods = ", ".join(manifest.get("ota_update_methods", [])) or "USB"
-            # Older capability manifests inherit source provenance from the
-            # validated completed release inventory. Preserve their raw bytes.
-            summaries.append({**manifest, "source_commit": record_source,
-                              "sensor_profile": nrf52_sensor_profile(manifest),
-                              "files": [path.name for path in record["files"]]})
+            summaries.append({**summary, "source_commit": record_source,
+                              "sensor_profile": nrf52_sensor_profile(manifest)})
             if manifest["artifact_target"] in upgrade_notes:
                 summaries[-1]["nrf52_upgrade_note"] = upgrade_notes[manifest["artifact_target"]]
             rows.append(f"<tr><td>{html.escape(manifest['artifact_target'])}</td><td>{html.escape(release_profile_label(manifest))}</td><td>{html.escape(methods)}</td><td>{' | '.join(file_links)}</td></tr>")
@@ -1043,6 +1093,15 @@ def main():
                      "can overwrite saved data. Back up your identity, settings, contacts and channels first. "
                      "Check the firmware picker for the smaller application for your board. "
                      "Keep your saved data. Do not erase the device.\n")
+        notice_files = {name for row in summaries for name in row["files"] if name.endswith(tuple(NOTICE_LABELS))}
+        if notice_files:
+            body += "\n<details><summary>Third-party notices</summary>\n\n"
+            for suffix, label in NOTICE_LABELS.items():
+                names = sorted(name for name in notice_files if name.endswith(suffix))
+                for name in names:
+                    title = label if len(names) == 1 else name
+                    body += f"- [{title}](https://github.com/{args.repo}/releases/download/{group['tag']}/{quote(name)})\n"
+            body += "\n</details>\n"
         (args.output / (group["key"] + "-notes.md")).write_text(body)
         (destination / "BUILD-NOTES.txt").write_text(body)
     picker = ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
