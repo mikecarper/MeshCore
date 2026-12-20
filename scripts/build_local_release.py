@@ -17,7 +17,7 @@ import tempfile
 
 from build_esp32_partition_migration import bundle_release, verify_archive
 from esp32_migration_assets import standalone_assets
-from esp32_migration_expanders import build_expander_candidates, verify_esp32_chip_flash
+from esp32_migration_expanders import MigrationCheckpoints, build_expander_candidates, verify_esp32_chip_flash
 from package_esp32_partition_migration import (
     BOARDS, check_esp32_stage, hardware_id_for_env, mota_full, pack_version,
     parse_endf_ident, published_full_image, resolve_pio_build_dir, target_id_for_env,
@@ -367,6 +367,11 @@ def build_embedded_bootloader_artifacts(ordinary_work: Path, work: Path,
         sensor = " Full sensors" if exclusion.get("sensor_profile") == "full" else ""
         print(f"No embedded bootloader variant for {exclusion['target']}{sensor}: "
               f"{exclusion['profile']} ({exclusion['status']}); {exclusion['reason']}", flush=True)
+    stable = release_bootloader_version(version)
+    if stable in INSTALLER_VERSIONS:
+        from package_nrf52_installers import package_installers
+        package_installers(records, targets, reduced_only, work, stable)
+        return
     environment = ordinary_build_environment(environment)
     environment["OUTPUT_DIR"] = str(work)
     work.mkdir(parents=True, exist_ok=True)
@@ -497,7 +502,13 @@ def validate_published_lora_migration_staging(records: list[dict]) -> None:
 def build_migration_artifacts(work: Path, version: str, short_source: str,
                               jobs: int, environment: dict[str, str],
                               pio_build_dir: Path | None = None,
-                              release_build_dir: Path | None = None) -> None:
+                              release_build_dir: Path | None = None,
+                              source: str | None = None, resume: bool = False,
+                              index: int = 0, workers: int = 1) -> None:
+    if not 0 <= index < workers or (workers > 1 and not source):
+        raise ValueError("invalid migration worker")
+    work = work.resolve()
+    (work / "build-logs").mkdir(parents=True, exist_ok=True)
     utility_build_dir = resolve_pio_build_dir(
         pio_build_dir, environment=environment, project_dir=ROOT)
     environment = ordinary_build_environment(environment)
@@ -505,16 +516,12 @@ def build_migration_artifacts(work: Path, version: str, short_source: str,
     publication = (select_ordinary_full_records(collect_artifacts(
         release_build_dir, f"{version}-{short_source}"))
         if release_build_dir is not None else [])
-    for target in migration_targets():
-        if published_full_image(publication, target) is not None:
-            # Rebuilding would change timestamps/ELF hashes while retaining
-            # the same source/version filename. Package the already-qualified
-            # ordinary app instead; only legacy-only identities need a build.
-            continue
-        matches = list(work.glob(full_image_pattern(target, version, short_source)))
-        if len(matches) == 1:
-            continue
-        if matches:
+    environment["OUTPUT_DIR"] = str(work)
+    # Split only the legacy-only targets. Shared published Full images stay
+    # unchanged, and aliases of one exact target belong to a single worker.
+    legacy = [t for t in migration_targets() if published_full_image(publication, t) is None]
+    for target in legacy[index::workers]:
+        if len(list(work.glob(full_image_pattern(target, version, short_source)))) > 1:
             raise ValueError(f"{target}: multiple Full images in {work}")
         run_logged([
             "bash", "build_legacy.sh", "build-firmware", target,
@@ -535,17 +542,50 @@ def build_migration_artifacts(work: Path, version: str, short_source: str,
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for bridge in migration_bridges():
-            log = work / "build-logs" / f"migration-bridge-{bridge}.log"
-            print(f"Building migration utility {bridge}; log: {log}", flush=True)
-            with log.open("w", encoding="utf-8") as output:
-                result = subprocess.run(["pio", "run", "-e", bridge, "-j", str(jobs)],
-                                        cwd=ROOT, env=environment,
-                                        stdout=output, stderr=subprocess.STDOUT)
-            if result.returncode:
-                raise RuntimeError(f"migration utility {bridge} failed; see {log}")
-        build_expander_candidates(list(BOARDS), version, jobs, ROOT, utility_build_dir,
-                                  environment, work / "expander-evaluations")
+        checkpoints = None
+        if source:
+            from firmware_build_recipe import source_digest, canonical_digest
+            from parallel_release_workers import _validate_source
+            _validate_source(ROOT, source)
+            snapshot = source_digest(ROOT, work, expected_commit=source)
+            inputs = {k: v for k, v in environment.items()
+                      if k.startswith(("PLATFORMIO_", "MESHCORE_")) or k in ("SOURCE_DATE_EPOCH", "PATH")}
+            recipe = canonical_digest([snapshot, version, inputs, index, workers])
+            def check_inputs():
+                _validate_source(ROOT, source)
+                if source_digest(ROOT, work, expected_commit=source) != snapshot:
+                    raise ValueError("migration build inputs changed")
+
+            checkpoints = MigrationCheckpoints(work.with_name(work.name + "-checkpoints"),
+                                               recipe, resume, check_inputs)
+        for bridge in migration_bridges()[index::workers]:
+            raw = checkpoints.load(bridge) if checkpoints and workers > 1 else None
+            if raw is None:
+                log = work / "build-logs" / f"migration-bridge-{bridge}.log"
+                print(f"Building migration utility {bridge}; log: {log}", flush=True)
+                with log.open("w", encoding="utf-8") as output:
+                    result = subprocess.run(["pio", "run", "-e", bridge, "-j", str(jobs)],
+                                            cwd=ROOT, env=environment,
+                                            stdout=output, stderr=subprocess.STDOUT)
+                if result.returncode:
+                    raise RuntimeError(f"migration utility {bridge} failed; see {log}")
+                if workers > 1:
+                    image = utility_build_dir / bridge / "firmware.bin"
+                    if image.is_symlink() or not image.is_file() or not image.stat().st_size:
+                        raise ValueError(f"{bridge}: migration utility image unavailable")
+                    raw = image.read_bytes()
+                    checkpoints.save(bridge, raw)
+            if workers > 1:
+                published = work / "utilities" / bridge / "firmware.bin"
+                published.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=published.parent, delete=False) as f:
+                    f.write(raw)
+                os.replace(f.name, published)
+        options = {"checkpoints": checkpoints} if checkpoints else {}
+        build_expander_candidates(list(BOARDS)[index::workers], version, jobs, ROOT, utility_build_dir,
+                                  environment, work / "expander-evaluations", **options)
+        if source:
+            check_inputs()
 
 
 def migration_only_full_records(records: list[dict], work: Path, version: str,
@@ -822,7 +862,7 @@ def main() -> None:
         collect_artifacts(work, label)))
     # Embedding is an application variant, not a replacement bootloader/SD
     # package. Keep its recipe and resume artifacts outside the ordinary pass.
-    if args.workers > 1:
+    if args.workers > 1 and release_bootloader_version(args.firmware_version) not in INSTALLER_VERSIONS:
         from parallel_release_workers import build_parallel_embedded
         build_parallel_embedded(ROOT, args.firmware_version, source, args.workers,
                                 args.pio_jobs, environment, work, embedded_work)
@@ -836,8 +876,15 @@ def main() -> None:
     migration_work = work_root / f".migration-build-{label}"
     migration_environment = environment.copy()
     migration_environment["OUTPUT_DIR"] = str(migration_work)
-    build_migration_artifacts(migration_work, args.firmware_version, short_source,
-                              args.pio_jobs, migration_environment, utility_build_dir, work)
+    if args.workers > 1:
+        from parallel_release_workers import build_parallel_migrations
+        utility_build_dir = build_parallel_migrations(
+            ROOT, args.firmware_version, source, args.workers, args.pio_jobs,
+            migration_environment, work, migration_work, args.resume)
+    else:
+        build_migration_artifacts(migration_work, args.firmware_version, short_source,
+                                  args.pio_jobs, migration_environment, utility_build_dir,
+                                  work, source, args.resume)
     stage_release(work, migration_work, destination, args.firmware_version, source,
                   utility_build_dir, embedded_work=embedded_work)
 

@@ -139,6 +139,40 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             installer.verify(body + ml.build_endf(body, other), "test")
 
+    @mock.patch.dict(installer.pins_for("2.4.22"), {"test": PIN})
+    def test_packaging_preserves_the_application_and_checks_both_compiled_pins(self):
+        import package_nrf52_installers as fast
+        pins = b"".join(bytes.fromhex(v) for v in PIN.values())
+        code = self.code + pins
+        app = installer.stamp(code, LAYOUT, IDENT)
+        pair = fast.combine(app, PACKAGE, "test", "2.4.22")
+        self.assertEqual(pair, installer.stamp(code, LAYOUT, IDENT, PACKAGE))
+        for other in (self.app, pair, installer.stamp(code[:-1], LAYOUT, IDENT)):
+            with self.assertRaises(ValueError):
+                fast.combine(other, PACKAGE, "test", "2.4.22")
+        with self.assertRaisesRegex(ValueError, "damaged"):
+            fast.combine(app, PACKAGE[:-1] + b"x", "test", "2.4.22")
+
+    def test_fast_dfu_rebuild_is_repeatable_and_checks_softdevice_and_crc(self):
+        import package_nrf52_installers as fast
+        packet = struct.pack("<HHIHHH", 0x52, 65535, 0xffffffff, 1, 182, 0)
+        init = dict(device_type=82, device_revision=65535, application_version=0xffffffff,
+                    softdevice_req=[182])
+        entry = dict(bin_file="firmware.bin", dat_file="firmware.dat", init_packet_data=init)
+        manifest = {"manifest": {"application": entry, "dfu_version": 0.5}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "app.zip"
+            fast.write_application(path, self.combined, manifest, packet, LAYOUT.app_base)
+            contents = path.read_bytes()
+            fast.write_application(path, self.combined, manifest, packet, LAYOUT.app_base)
+            self.assertEqual(path.read_bytes(), contents)
+            self.assertEqual(fast.read_application(path, 182)[0], self.combined)
+            with self.assertRaisesRegex(ValueError, "SoftDevice"):
+                fast.read_application(path, 291)
+            fast.write_application(path, self.combined, manifest, b"x" + packet[1:], LAYOUT.app_base)
+            with self.assertRaisesRegex(ValueError, "metadata"):
+                fast.read_application(path, 182)
+
     def test_actual_firmware_scanner_and_installer_guards(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)

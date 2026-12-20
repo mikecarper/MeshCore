@@ -198,6 +198,15 @@ def _prepare_libraries(checkout: Path, libdeps: Path, environment: dict[str, str
     current = _library_inputs(checkout, json.loads(config))
     if not current:
         raise ValueError("no PlatformIO environments in worker configuration")
+    # The exact-role expander environments are added by a temporary project
+    # overlay. Keep their installed libraries across ordinary builds, expiring
+    # them if the overlay or any resolved library input changes.
+    from esp32_migration_expanders import expander_environment, overlay_section
+    from package_esp32_partition_migration import BOARDS
+    basis = hashlib.sha256(json.dumps(current, sort_keys=True).encode()).digest()
+    for board, spec in BOARDS.items():
+        name = expander_environment(board, spec["target"])
+        current[name] = hashlib.sha256(basis + overlay_section(board, spec).encode()).hexdigest()
     libdeps.mkdir(exist_ok=True)
     receipt = libdeps / ".meshcore-inputs.json"
     if receipt.is_symlink():
@@ -407,6 +416,10 @@ def merge_worker_outputs(outputs: list[Path], destination: Path) -> None:
             target = destination / relative
             if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):
                 raise ValueError("merged output path traverses a symlink")
+            # A resume changes progress logs, never the qualified artifacts.
+            if relative.parts[0] == "build-logs" and target.is_file():
+                planned[target] = path
+                continue
             previous = planned.get(target, target if target.exists() else None)
             if previous is not None:
                 if not previous.is_file() or _digest(previous) != _digest(path):
@@ -470,6 +483,40 @@ def build_parallel_embedded(root: Path, version: str, source: str, workers: int,
             spec["embedded"].mkdir(exist_ok=True)
         merge_worker_outputs([spec["embedded"] for spec in specs], embedded_work)
     return embedded_work
+
+
+def build_parallel_migrations(root: Path, version: str, source: str, workers: int, jobs: int,
+                              environment: dict[str, str], ordinary: Path, work: Path,
+                              resume: bool) -> Path:
+    """Build disjoint Full, utility and expander sets in the existing isolated checkouts."""
+    from build_local_release import BOARDS, migration_bridges
+    root = root.resolve()
+    pool = _pool(root, version, source, workers)
+    program = ("import os, sys; from pathlib import Path; sys.path.insert(0, 'scripts'); "
+               "from build_local_release import build_migration_artifacts; "
+               "work, version, source, jobs, ordinary, resume, index, workers = sys.argv[1:]; "
+               "build_migration_artifacts(Path(work), version, source[:8], int(jobs), dict(os.environ), "
+               "Path(os.environ['PLATFORMIO_BUILD_DIR']), Path(ordinary), source, resume == '1', "
+               "int(index), int(workers))")
+    with _pool_lock(pool) as release_lock, _pool_lock(_core_pool(root, _core_seed(environment))) as core_lock:
+        specs = _prepare_workers(root, version, source, workers, jobs, environment)
+        _validate_shards(specs)
+        outputs = [pool / f"migration-{i}" for i in range(workers)]
+        _run_workers(specs, lambda spec: [
+            sys.executable, "-B", "-c", program, str(outputs[spec["index"]]), version, source,
+            str(jobs), str(ordinary.resolve()), str(int(resume)), str(spec["index"]), str(workers)
+        ], "migration", locks=(release_lock, core_lock))
+        _validate_source(root, source)
+        for index, output in enumerate(outputs):
+            actual = {p.name for p in (output / "expander-evaluations").glob("*")}
+            expected = {board + ext for board in list(BOARDS)[index::workers] for ext in (".bin", ".json")}
+            if actual != expected:
+                raise ValueError("incomplete or unexpected expander evaluation set")
+            utilities = {p.parent.name for p in (output / "utilities").glob("*/firmware.bin")}
+            if utilities != set(migration_bridges()[index::workers]):
+                raise ValueError("incomplete or unexpected migration utility set")
+        merge_worker_outputs(outputs, work)
+    return work / "utilities"
 
 
 if __name__ == "__main__":

@@ -218,6 +218,51 @@ cp "$MESH_TEST_IMAGE" "$PLATFORMIO_BUILD_DIR/$env_name/firmware.bin"
             self.assertEqual("combined", json.loads(
                 (output / (self.board + ".json")).read_text())["decision"])
 
+    def test_checkpoint_survives_interruption_and_is_revalidated(self):
+        from esp32_migration_expanders import MigrationCheckpoints
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "platformio.ini").write_text("[platformio]\n")
+            proof = root / "proof"
+            boards = [self.board, "heltec-v4-room-server"]
+            envs = {expander_environment(b, BOARDS[b]["target"]): BOARDS[b]["target"] for b in boards}
+            calls = []
+
+            def compile_one(command, cwd, env, check):
+                name = command[command.index("-e") + 1]
+                calls.append(name)
+                if len(calls) == 2:
+                    raise subprocess.CalledProcessError(1, command)
+                path = Path(env["PLATFORMIO_BUILD_DIR"]) / name / "firmware.bin"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(image_for(envs[name]))
+
+            def build(recipe, resume):
+                checkpoints = MigrationCheckpoints(root / "cache", recipe, resume)
+                with mock.patch("subprocess.run", side_effect=compile_one):
+                    build_expander_candidates(boards, self.version, 1, root, root / "build",
+                                              {}, proof, checkpoints=checkpoints)
+
+            with self.assertRaises(subprocess.CalledProcessError):
+                build("first", False)
+            self.assertFalse(list(proof.iterdir()))
+            build("first", True)
+            self.assertEqual(calls, [*envs, list(envs)[1]])
+            self.assertEqual(len(list(proof.iterdir())), 4)
+            build("first", True)
+            self.assertEqual(len(calls), 3)
+            key = next(iter(envs))
+            (root / "cache" / (key + ".cache")).write_bytes(b"damaged")
+            build("first", True)
+            self.assertEqual(len(calls), 4)
+            build("second", True)
+            self.assertEqual(len(calls), 6)
+            build("second", False)
+            self.assertEqual(len(calls), 8)
+            MigrationCheckpoints(root / "cache", "second", True).save(key, image_for("wrong"))
+            with self.assertRaisesRegex(ValueError, "target"):
+                build("second", True)
+
     def test_build_refuses_symlinked_output_before_unlink_or_pio(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

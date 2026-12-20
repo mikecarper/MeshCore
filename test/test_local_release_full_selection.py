@@ -903,8 +903,22 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     release.embedded_bootloader_selection(records)
 
-    def test_embedded_builds_are_sequential_resumable_and_in_separate_scrubbed_output(self):
-        self.assertEqual(release.DEFAULT_VERSION, release.CASCADE_11902)
+    def test_paired_release_packages_only_qualified_targets_without_platformio(self):
+        import package_nrf52_installers as fast
+        target = "RAK_4631_repeater_unified_lora_ota"
+        ordinary = sensor_pair(target)
+        with tempfile.TemporaryDirectory() as temp, self.catalog(), \
+                mock.patch.object(release, "collect_artifacts", return_value=ordinary), \
+                mock.patch.object(release, "run_logged") as build, \
+                mock.patch.object(fast, "package_installers") as pack:
+            root = Path(temp)
+            release.build_embedded_bootloader_artifacts(
+                root / "ordinary", root / "embedded", release.CASCADE_11902, "deadbeef", {})
+            build.assert_not_called()
+            pack.assert_called_once_with(ordinary, [target], {target}, root / "embedded", "2.4.22")
+
+    def test_legacy_embedded_builds_are_sequential_resumable_and_in_separate_scrubbed_output(self):
+        version = release.CASCADE_11901
         ordinary = sensor_pair("z_repeater") + sensor_pair("a_room_server")
         environment = {"OUTPUT_DIR": "old", "OTHER": "keep", "PLATFORMIO_BUILD_DIR": "/pinned",
                        "MESHCORE_NRF52_EMBED_BOOTLOADER": "wrong",
@@ -924,12 +938,12 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             with self.catalog(), mock.patch.object(release, "collect_artifacts", return_value=ordinary) as collect, \
                     mock.patch.object(release, "run_logged", side_effect=run):
                 release.build_embedded_bootloader_artifacts(root / "ordinary", root / "embedded",
-                    release.DEFAULT_VERSION, "deadbeef", environment)
-            collect.assert_called_once_with(root / "ordinary", release.DEFAULT_VERSION + "-deadbeef")
+                    version, "deadbeef", environment)
+            collect.assert_called_once_with(root / "ordinary", version + "-deadbeef")
             self.assertEqual([item[1][3] for item in calls], ["a_room_server", "z_repeater"])
             for _, command, log, _ in calls:
                 self.assertEqual(command, ["bash", "build_legacy.sh", "build-firmware", command[3],
-                    "--with-bootloader", "2.4.22", "--firmware-version", release.DEFAULT_VERSION,
+                    "--with-bootloader", "2.4.13", "--firmware-version", version,
                     "--radio-preset", "usa-cascade-fixed", "--profile", "cascade",
                     "--require-ota", "--resume"])
                 self.assertEqual(log.parent, root / "embedded/build-logs")
@@ -1042,7 +1056,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                 self.assertEqual(stage.call_args.kwargs, {"embedded_work": embedded})
                 self.assertEqual(environment["MESHCORE_NRF52_EMBED_BOOTLOADER"], "2.4.11")
 
-    def test_two_workers_join_before_one_migration_and_staging_pass(self):
+    def test_two_workers_join_for_packaging_then_share_migrations_before_staging(self):
         import parallel_release_workers as workers
         with tempfile.TemporaryDirectory() as temp:
             root, source = Path(temp), "deadbeef" + "a" * 32
@@ -1053,18 +1067,20 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                     mock.patch.object(workers, "build_parallel_matrix", side_effect=lambda *args: phases.append("matrix")) as matrix, \
                     mock.patch.object(release, "collect_artifacts", return_value=[]), \
                     mock.patch.object(release, "validate_published_lora_migration_staging", side_effect=lambda _: phases.append("preflight")), \
-                    mock.patch.object(workers, "build_parallel_embedded", side_effect=lambda *args: phases.append("embedded")) as embedded, \
+                    mock.patch.object(workers, "build_parallel_embedded") as rebuild, \
                     mock.patch.object(release, "run_logged") as serial, \
-                    mock.patch.object(release, "build_embedded_bootloader_artifacts") as serial_embed, \
-                    mock.patch.object(release, "build_migration_artifacts", side_effect=lambda *args: phases.append("migration")) as migration, \
+                    mock.patch.object(release, "build_embedded_bootloader_artifacts", side_effect=lambda *args: phases.append("embedded")) as embedded, \
+                    mock.patch.object(workers, "build_parallel_migrations", side_effect=lambda *args: phases.append("migration") or root / "utilities") as migration, \
                     mock.patch.object(release, "stage_release", side_effect=lambda *args, **kwargs: phases.append("stage")) as stage, \
                     mock.patch.object(sys, "argv", ["release", "--workers", "2", "--pio-jobs", "2"]), redirect_stdout(io.StringIO()):
                 release.main()
             self.assertEqual(phases, ["matrix", "preflight", "embedded", "migration", "stage"])
             self.assertEqual(matrix.call_args.args[:5], (root, release.DEFAULT_VERSION, source, 2, 2))
-            self.assertEqual(embedded.call_args.args[:5], (root, release.DEFAULT_VERSION, source, 2, 2))
+            self.assertEqual(migration.call_args.args[:5], (root, release.DEFAULT_VERSION, source, 2, 2))
+            self.assertEqual(stage.call_args.args[5], root / "utilities")
+            embedded.assert_called_once()
             serial.assert_not_called()
-            serial_embed.assert_not_called()
+            rebuild.assert_not_called()
             migration.assert_called_once()
             stage.assert_called_once()
 

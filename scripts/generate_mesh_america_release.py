@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -115,7 +116,25 @@ def identity(name):
     return match[1]
 
 
+@lru_cache(maxsize=1)
+def _picker_cache(path, inode, mtime_ns):
+    return {}
+
+
 def target_profiles(targets):
+    # The release validates each role repeatedly. Resolve new names together
+    # and keep independent copies so catalog edits cannot alter qualification.
+    picker = ROOT / "docs/_javascript/firmware_picker.js"
+    info = picker.stat()
+    cache = _picker_cache(picker, info.st_ino, info.st_mtime_ns)
+    names = sorted(set(targets))
+    missing = [t for t in names if t not in cache]
+    if missing:
+        cache.update(_parse_profiles(picker, missing))
+    return {t: copy.deepcopy(cache[t]) for t in names}
+
+
+def _parse_profiles(picker, targets):
     # Use the same exact hardware/role parser as the online firmware picker.
     program = """const fs = require('fs');
 const picker = require(process.argv[1]);
@@ -124,7 +143,7 @@ process.stdout.write(JSON.stringify(Object.fromEntries(
   targets.map(t => [t, picker.parseTargetProfile(t)]))));
 """
     return json.loads(subprocess.check_output(
-        ["node", "-e", program, str(ROOT / "docs/_javascript/firmware_picker.js")],
+        ["node", "-e", program, str(picker)],
         input=json.dumps(sorted(targets)), text=True))
 
 

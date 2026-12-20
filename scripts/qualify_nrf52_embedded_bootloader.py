@@ -46,6 +46,16 @@ def qualify(directory, manifest_path):
     with zipfile.ZipFile(directory / "firmware.zip") as package:
         entry = json.loads(package.read("manifest.json"))["manifest"]["application"]
         application = package.read(entry["bin_file"])
+    manifest["embedded_bootloader"] = qualify_application(
+        manifest["target"], application, version, profile, candidate, identity, stock_legacy,
+        metadata.get("legacy_sha256"))
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    return manifest["embedded_bootloader"]
+
+
+def qualify_application(target, application, version, profile, candidate, identity,
+                        stock_legacy, legacy_sha256=None):
+    """Check the actual packaged bytes for both direct and paired builds."""
     if version in INSTALLER_VERSIONS:
         from nrf52_installer import verify
         verify(application, profile["id"], version)
@@ -53,7 +63,7 @@ def qualify(directory, manifest_path):
     app_identity = parse_endf_ident(application)
     layout = parse_nrf52_layout(application)
     offset = body.find(candidate)
-    if (not app_identity or app_identity.target_id != target_id_for_env(manifest["target"])
+    if (not app_identity or app_identity.target_id != target_id_for_env(target)
             or not layout or layout.app_base != identity.app_base
             or len(application) > layout.linked_app_end - layout.app_base
             or offset < 0 or offset % 4 or body.find(candidate, offset + 1) >= 0
@@ -70,21 +80,20 @@ def qualify(directory, manifest_path):
             or not (stock_offset + len(stock_hashes) <= offset
                     or stock_offset >= offset + BOOT_SIZE)):
         raise ValueError("packaged application lacks its exact reviewed stock bootloader hash table")
-    manifest["embedded_bootloader"] = {
+    result = {
         "release": version, "profile": profile["id"],
         "candidate_sha256": hashlib.sha256(candidate).hexdigest(),
         "asset_sha256": profile["files"]["zip"]["sha256"],
-        "manifest_sha256": manifest_sha256,
-        "legacy_sha256": metadata.get("legacy_sha256"),
+        "manifest_sha256": catalog_settings(version)[2],
+        "legacy_sha256": legacy_sha256,
         "stock_legacy": stock_legacy, "stock_legacy_offset": stock_offset,
         "app_offset": offset, "image_bytes": BOOT_SIZE,
         "activation": "ota bootloader update",
         "automatic_delay_seconds": 70,
     }
     if version != VERSION:
-        manifest["embedded_bootloader"]["hardware_tested"] = False
-    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
-    return manifest["embedded_bootloader"]
+        result["hardware_tested"] = False
+    return result
 
 
 if __name__ == "__main__":

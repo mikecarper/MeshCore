@@ -16,6 +16,20 @@ libraries across commits under `.releases/.platformio-workers-*`. Changes to
 the resolved dependencies or local library files retire the affected copies.
 Firmware outputs and resume checks remain specific to each checkout.
 
+For 1.19.0.2, the local release builder creates supported OTAFIX installers
+from the qualified ordinary applications. It checks the exact board, signed
+package, flash layout, DFU metadata, UF2 contents and permanent application
+bytes before carrying forward the linked application's RAM report. The
+standalone `--with-bootloader` command still supports direct builds.
+
+The same two isolated workers split the migration-only Full applications,
+utilities and exact-role ESP32 expander tests. If interrupted, rerun the same
+command with `--resume` from the same clean commit. Completed expander builds
+and parallel utility builds have per-worker checkpoints. Reuse requires
+matching source inputs, build settings and file digests. Each expander goes
+through the identity, capacity and staging checks again before packaging.
+Only complete worker sets are merged.
+
 ### Faster repeat builds
 
 Run the usual build command. MeshCore uses `ccache` from PATH when available.

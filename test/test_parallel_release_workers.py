@@ -265,6 +265,44 @@ class ParallelReleaseTests(unittest.TestCase):
             workers.build_parallel_embedded(self.root, VERSION, SOURCE, 2, 2, {},
                                             self.root / "merged", self.root / "embedded")
 
+    def test_migration_workers_must_cover_every_utility_and_role_before_merge(self):
+        import build_local_release as release
+        specs = self.specifications()
+        self.ledgers(specs)
+        skip_one = True
+
+        def run(selected, command, phase, *, locks):
+            self.assertEqual(phase, "migration")
+            self.assertEqual(len(locks), 2)
+            for i, spec in enumerate(selected):
+                args = command(spec)
+                self.assertEqual(args[-3:], ["1", str(i), "2"])
+                output = Path(args[-8])
+                for name in release.migration_bridges()[i::2]:
+                    path = output / "utilities" / name / "firmware.bin"
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"firmware")
+                evidence = output / "expander-evaluations"
+                evidence.mkdir(exist_ok=True)
+                for board in list(release.BOARDS)[i::2]:
+                    (evidence / (board + ".json")).touch()
+                    if not skip_one or board != next(iter(release.BOARDS)):
+                        (evidence / (board + ".bin")).touch()
+
+        work = self.root / "merged"
+        def build():
+            return workers.build_parallel_migrations(self.root, VERSION, SOURCE, 2, 4, {},
+                                                     self.root / "ordinary", work, True)
+        with mock.patch.object(workers, "_prepare_workers", return_value=specs), \
+                mock.patch.object(workers, "_validate_source"), \
+                mock.patch.object(workers, "_run_workers", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                build()
+            self.assertFalse(work.exists())
+            skip_one = False
+            self.assertEqual(build(), work / "utilities")
+            self.assertEqual(len(list((work / "expander-evaluations").glob("*.bin"))), len(release.BOARDS))
+
     def test_worker_failure_stops_and_reaps_siblings(self):
         specs = self.specifications()
         first = mock.Mock(returncode=None)

@@ -206,9 +206,51 @@ def evaluate_candidate(board: str, spec: dict, image: bytes, version: str) -> di
     }
 
 
+class MigrationCheckpoints:
+    """Keep completed images outside the publishable set until the shard passes."""
+
+    def __init__(self, directory: Path, recipe: str, resume: bool, check_source=None):
+        self.directory = directory
+        if directory.is_symlink():
+            raise ValueError("migration checkpoint directory is a symlink")
+        directory.mkdir(parents=True, exist_ok=True)
+        self.recipe = recipe
+        self.resume = resume
+        self.check_source = check_source
+
+    def _path(self, name):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+            raise ValueError("invalid migration checkpoint name")
+        return self.directory / (name + ".cache")
+
+    def _digest(self, name, image):
+        return hashlib.sha256((self.recipe + "/" + name).encode() + image).digest()
+
+    def load(self, name):
+        path = self._path(name)
+        if path.is_symlink():
+            raise ValueError("migration checkpoint is a symlink")
+        if self.resume and path.is_file():
+            data = path.read_bytes()
+            if len(data) > 32 and data[:32] == self._digest(name, data[32:]):
+                print("Reusing verified migration build:", name, flush=True)
+                return data[32:]
+        return None
+
+    def save(self, name, image):
+        if self.check_source:
+            self.check_source()
+        path = self._path(name)
+        with tempfile.NamedTemporaryFile(dir=self.directory, delete=False) as output:
+            output.write(self._digest(name, image))
+            output.write(image)
+        os.replace(output.name, path)
+
+
 def build_expander_candidates(boards: list[str], version: str, jobs: int,
                               root: Path, utility_build_dir: Path,
-                              environment: dict, output_dir: Path) -> Path:
+                              environment: dict, output_dir: Path, *,
+                              checkpoints: MigrationCheckpoints | None = None) -> Path:
     """Build serially, then publish validated candidate/evaluation pairs.
 
     A PIO failure is always fatal, including a compiler, linker, RAM, or
@@ -226,7 +268,8 @@ def build_expander_candidates(boards: list[str], version: str, jobs: int,
     if not boards or any(board not in BOARDS for board in boards):
         raise ValueError("unknown or missing expander board")
     output_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="mesh-expander-plan-", dir=output_dir) as temporary:
+    scratch = checkpoints.directory if checkpoints else output_dir
+    with tempfile.TemporaryDirectory(prefix="mesh-expander-plan-", dir=scratch) as temporary:
         temp = Path(temporary)
         # PIO can clean its whole build tree when --project-conf changes.
         # Isolate temporary candidates from the already-built fallback/USB
@@ -247,22 +290,25 @@ def build_expander_candidates(boards: list[str], version: str, jobs: int,
             if (pio_env_dir.is_symlink() or pio_env_dir.resolve().parent != candidate_build_dir
                     or image_path.is_symlink()):
                 raise ValueError(f"{board}: unsafe expander build output path")
-            # An interrupted prior build must not masquerade as this result.
-            image_path.unlink(missing_ok=True)
-            build_environment = dict(environment)
-            build_environment["PLATFORMIO_BUILD_DIR"] = str(candidate_build_dir)
-            # Use the same bounded, hash-pinned package recovery as the main
-            # release build. The wrapper still fails closed on any compiler,
-            # linker, RAM or slot error, and each board runs sequentially.
-            command = ["bash", str(root / "tools/ci/pio_retry.sh"),
-                       "run", "--project-conf", str(project),
-                       "-e", pio_env, "-j", str(jobs)]
-            print("Building exact-target partition expander:", board, flush=True)
-            subprocess.run(command, cwd=root, env=build_environment, check=True)
-            if (pio_env_dir.is_symlink() or pio_env_dir.resolve().parent != candidate_build_dir
-                    or image_path.is_symlink() or not image_path.is_file()):
-                raise ValueError(f"{board}: successful build did not produce firmware.bin")
-            raw = image_path.read_bytes()
+            raw = checkpoints.load(pio_env) if checkpoints else None
+            cached = raw is not None
+            if not cached:
+                # An interrupted prior build must not masquerade as this result.
+                image_path.unlink(missing_ok=True)
+                build_environment = dict(environment)
+                build_environment["PLATFORMIO_BUILD_DIR"] = str(candidate_build_dir)
+                # Use the same bounded, hash-pinned package recovery as the main
+                # release build. The wrapper still fails closed on any compiler,
+                # linker, RAM or slot error, and each board runs sequentially.
+                command = ["bash", str(root / "tools/ci/pio_retry.sh"),
+                           "run", "--project-conf", str(project),
+                           "-e", pio_env, "-j", str(jobs)]
+                print("Building exact-target partition expander:", board, flush=True)
+                subprocess.run(command, cwd=root, env=build_environment, check=True)
+                if (pio_env_dir.is_symlink() or pio_env_dir.resolve().parent != candidate_build_dir
+                        or image_path.is_symlink() or not image_path.is_file()):
+                    raise ValueError(f"{board}: successful build did not produce firmware.bin")
+                raw = image_path.read_bytes()
             verify_compiled_target(raw, target)
             identity = FwIdent(pack_version(version.split("-", 1)[0]),
                                target_id_for_env(target), hardware_id_for_env(target))
@@ -270,13 +316,18 @@ def build_expander_candidates(boards: list[str], version: str, jobs: int,
             # identity; both browser and LoRa files target the original role.
             candidate = bridge_with_successor_endf(raw, identity)
             evaluation = evaluate_candidate(board, spec, candidate, version)
+            # Store only successful builds. Repeat identity, flash and staging
+            # checks even on a cache hit and regenerate the evidence JSON.
+            if checkpoints and not cached:
+                checkpoints.save(pio_env, raw)
             candidate_path = temp / (board + ".bin")
             evaluation_path = temp / (board + ".json")
             candidate_path.write_bytes(candidate)
             evaluation_path.write_text(json.dumps(evaluation, indent=2) + "\n", encoding="utf-8")
             built.extend((candidate_path, evaluation_path))
             # Keep the peak build-space demand to one candidate at a time.
-            shutil.rmtree(pio_env_dir)
+            if not cached:
+                shutil.rmtree(pio_env_dir)
 
         for source in built:
             destination = output_dir / source.name
