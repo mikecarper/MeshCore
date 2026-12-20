@@ -12622,9 +12622,12 @@ bool MyMesh::handleChannelTextDedupCommand(const char* command, char* reply, siz
 
 bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_size) {
 #if defined(NRF52_PLATFORM)
-  if (strcmp(command, "start ota") == 0 || strcmp(command, "start ota legacy") == 0) {
-    const bool legacy = command[9] != 0;
-    if (legacy && !board.supportsLegacyBleDfuEntry()) {
+  if (strcmp(command, "start ota") == 0 || strcmp(command, "start ota legacy") == 0 ||
+      strcmp(command, "start ota secure") == 0) {
+    // Older loaders only understand the original Bluetooth entry request.
+    const bool force_legacy = strcmp(command, "start ota legacy") == 0;
+    const bool legacy = (force_legacy || !command[9]) && board.supportsLegacyBleDfuEntry();
+    if (force_legacy && !legacy) {
       snprintf(reply, reply_size, "ERR: requires OTAFIX 2.4.21+");
       return true;
     }

@@ -43,12 +43,14 @@ assert 'strcmp(command, "start ota") == 0' in ota
 assert ota.index("prepareForUiShutdown()") < ota.index("_scheduled_ble_dfu = true")
 assert ota.index("futureMillis(1000)") < ota.index("OK - Bluetooth DFU scheduled")
 assert 'strcmp(command, "start ota legacy") == 0' in ota and 'strcmp(command, "start ota legacy") == 0' in common
+assert 'strcmp(command, "start ota secure") == 0' in ota and 'strcmp(command, "start ota secure") == 0' in common
+assert 'const bool legacy = strcmp(command, "start ota secure") != 0;' in common
 assert ota.index("supportsLegacyBleDfuEntry()") < ota.index("_scheduled_ble_dfu = true")
 assert "if (!prepareForUiShutdown() || !board.rebootToBleBootloader(legacy))" in companion
 assert "DFU_MAGIC_OTA_LEGACY = 0x72" in nrf_board_cpp
 assert "identity.boot_version >= 0x02041501u" in nrf_board_cpp
 assert "supportsLegacyBleDfuEntry() && rebootToBootloader(DFU_MAGIC_OTA_LEGACY)" in nrf_board_cpp
-assert "_board->rebootToBleBootloader(true)" in common
+assert "_board->rebootToBleBootloader(legacy)" in common
 help_start = companion.index('  } else if (strcmp(command, "help") == 0) {')
 help_end = companion.index('  } else if (handleCommand(command, 0, local_reply))', help_start)
 help_body = companion[help_start:help_end]
@@ -64,7 +66,7 @@ packed_help = (ROOT / "examples/companion_radio/CompanionHelpPacked.cpp").read_t
 assert '#include "CompanionHelp.inc"' in packed_help
 assert re.search(
     r"#if defined\(NRF52_PLATFORM\)\s+"
-    r'MESH_COMPANION_HELP_LINE_BEGIN\s+"  start ota \[legacy\] \(Bluetooth DFU\)"\s+'
+    r'MESH_COMPANION_HELP_LINE_BEGIN\s+"  start ota \[secure\] \(Bluetooth DFU\)"\s+'
     r'MESH_COMPANION_HELP_LINE_END\s+'
     r'MESH_COMPANION_HELP_LINE_BEGIN\s+"  uf2reset"\s+'
     r"MESH_COMPANION_HELP_LINE_END\s+#endif",

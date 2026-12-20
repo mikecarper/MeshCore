@@ -289,6 +289,7 @@ static void legacy_dfu_checks() {
   MyMesh node;
   char reply[160] = {};
   assert(!node.otaCommand("start ota legacy extra", reply, sizeof(reply)));
+  assert(!node.otaCommand("start ota secure extra", reply, sizeof(reply)));
   board.legacy_supported = false;
   assert(node.otaCommand("start ota legacy", reply, sizeof(reply)));
   assert(strstr(reply, "requires OTAFIX") && !node._scheduled_reboot_at);
@@ -304,9 +305,20 @@ static void legacy_dfu_checks() {
   node.service();
   assert(board.dfu_attempts == 1 && board.legacy_attempted && !node._legacy_ble_dfu);
   assert(node.otaCommand("start ota", reply, sizeof(reply)));
+  assert(node._legacy_ble_dfu);
   now_ms = node._scheduled_reboot_at;
   node.service();
-  assert(board.dfu_attempts == 2 && !board.legacy_attempted);
+  assert(board.dfu_attempts == 2 && board.legacy_attempted);
+  assert(node.otaCommand("start ota secure", reply, sizeof(reply)));
+  assert(!strcmp(reply, "OK - Bluetooth DFU scheduled") && !node._legacy_ble_dfu);
+  now_ms = node._scheduled_reboot_at;
+  node.service();
+  assert(board.dfu_attempts == 3 && !board.legacy_attempted);
+  board.legacy_supported = false;
+  assert(node.otaCommand("start ota", reply, sizeof(reply)));
+  now_ms = node._scheduled_reboot_at;
+  node.service();
+  assert(board.dfu_attempts == 4 && !board.legacy_attempted);
 }
 static void dfu_failure_checks() {
   reset(100);

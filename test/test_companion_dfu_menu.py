@@ -57,7 +57,8 @@ struct {
 struct {
   int usb = 0, ble = 0;
   bool rebootToUf2Bootloader() { ++usb; return true; }
-  bool rebootToBleBootloader() { ++ble; return true; }
+  bool supportsLegacyBleDfuEntry() const { return true; }
+  bool rebootToBleBootloader(bool legacy) { assert(legacy); ++ble; return true; }
 } board;
 struct Home {
   decltype(task)* _task = &task;

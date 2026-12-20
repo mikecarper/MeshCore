@@ -272,18 +272,21 @@ See the [OTA guide](ota_user_guide.md#adjust-lora-ota-speed).
 
 ```text
 start ota
+start ota secure
 start ota legacy
 start ota ap
 stop ota
 ```
 
-On nRF52, `start ota` invokes Bluetooth DFU with the matching bootloader and
-application DFU ZIP. On nRF52 builds with OTAFIX 2.4.21 or later,
-`start ota legacy` reboots into Legacy Bluetooth DFU for one session. Use
-this for a Legacy application ZIP when the phone would otherwise pick Secure
-DFU. A normal reboot restores the usual services. Older bootloaders report
-an error and stay in the application. The WiFi/AP instructions below apply
-to ESP32.
+On nRF52 with standard OTAFIX 2.4.21 or later, `start ota` opens Legacy
+Bluetooth DFU for one session. Use the Legacy ZIP in Nordic's phone app.
+Run `start ota secure` for a Secure DFU ZIP or the web flasher. This enables
+both services, so the Nordic Android app can select Secure DFU. The reboot
+may disconnect the CLI before a reply arrives.
+
+On older bootloaders, `start ota` keeps the previous update path.
+`start ota legacy` explicitly requires the Legacy-only mode and reports an
+error if unavailable. Secure DFU requires a bootloader that implements it.
 
 On ESP32, `start ota` enables WiFi as needed and serves the web upload page on
 the station IP when connected to WiFi; otherwise it raises the `MeshCore-OTA`

@@ -340,7 +340,7 @@ MESH_COMPANION_HELP_BEGIN
 MESH_COMPANION_HELP_END
 #if defined(NRF52_PLATFORM)
 MESH_COMPANION_HELP_LINE_BEGIN
-    "  start ota [legacy] (Bluetooth DFU)"
+    "  start ota [secure] (Bluetooth DFU)"
 MESH_COMPANION_HELP_LINE_END
 MESH_COMPANION_HELP_LINE_BEGIN
     "  uf2reset"

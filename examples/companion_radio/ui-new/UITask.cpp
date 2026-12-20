@@ -604,7 +604,7 @@ class HomeScreen : public UIScreen {
     const bool usb = _dfu == DfuChoice::Usb;
     _dfu = DfuChoice::Closed;
     if ((usb && mesh::usbDataLocked()) || !the_mesh.prepareForUserShutdown() ||
-        !(usb ? board.rebootToUf2Bootloader() : board.rebootToBleBootloader())) {
+        !(usb ? board.rebootToUf2Bootloader() : board.rebootToBleBootloader(board.supportsLegacyBleDfuEntry()))) {
       _task->showAlert("DFU cancelled", 1500);
     }
   }

@@ -37,11 +37,11 @@ PROFILES = {
 }
 # Complete text and print/println order, including the dynamic TERM-STOP suffix.
 GOLDEN = {
-    'rak_full': {'text': 'f9552445f67e67fa01eb22841d1f2f05b6bf367323e0a1921e2931c6994819ae'},
-    'nrf_full': {'text': '8a7429cbcd3c7b9464441aab612d6b4d2eb9e2221e36691538cd7905455d722f',
-                 'calls': '004833701290c0f50a3d1a0384ac7401b627cc8d62725c7caa634e7472f2f7a8'},
-    'nrf_minimal': {'text': 'd1281950f2371f3fbc605648f3e8a97d1cbcd9b81eee0bd71a629315fd4c0fe4',
-                    'calls': 'ff483465f6ea1f2bd346a29b0e8bc6e79cd0c36b75e427dd49ca131ef81e4d02'},
+    'rak_full': {'text': '7c95676cb4e3d34a4ca289558461b034adebc2ea46b9a9206dd08e6c326e6780'},
+    'nrf_full': {'text': 'd8cd38b58ba85e5220c67896620465d220f8bc21cad40326c6faffb6c10d984c',
+                 'calls': 'b8f74ae3ff19e8dc9bde4d89e11ab23e138a872d4efcda52de8497e452df7de2'},
+    'nrf_minimal': {'text': '1bc3e4862b9447f0ab126ae2f7ed86d49fe53b4859cb9c0f6eb3d8bd2d8023e4',
+                    'calls': '55fe1d4405ab1670685a122a8201030d921283c67f24beb9c9755f4e12674f37'},
     'esp_full': {'text': 'd3d02b8e5203b9635a4d664ab27da3c85e06449b5c336e85ae3bc656d6181545',
                  'calls': 'eb32529655427f64de25383368e14acf99b1bd9b53fbe41ffb39233acfef9449'},
     'stm32_wl_usb': {'text': 'ea38ed43ce9be8784395d12330024dd6a98dc45f16540d9e632cc443aebd0dbd'},
@@ -49,9 +49,9 @@ GOLDEN = {
 # Snapshots taken before shortening the English descriptions. These bind every
 # command, alias, argument and option independently of the wording around them.
 COMMAND_INVENTORY = {
-    'rak_full': '31e028c3489e3fbee38f69ad8879b0d0298e97f28b0e0192b0a7bbbf2cd2af36',
-    'nrf_full': '2ec0f699e11de87abff1b3f2fbaa928a55d18df3e278400d977864fb2a2ad634',
-    'nrf_minimal': 'e342e2f06f78a0814e0424ea8fed5482cf172530bf6407e9ae9236d01fa1d2cc',
+    'rak_full': '66cb4c2f75ac4126e35bc72b9d0414f74d740e814f302b4b8586fb46d807cb2a',
+    'nrf_full': '2818c4fbfbf7d81844a49f396666a5116e0073c27b4bb7af333d925ed98db084',
+    'nrf_minimal': '1a2ab30ebba6e3de95c9046469fdbcc82fbd282ac1b6c6cbe06ce550ca1410b3',
     'stm32_wl_usb': 'a4d30d5969c7311b3539d68625ae0d4bd843cdb0ec976a11abeda7fb48398d24',
     'esp_full': '6f4c40d993e9088a99bbab7e4067199d62d1af56db8b4d7ef24a41e08d846995',
 }
@@ -252,7 +252,7 @@ class CompanionHelpWriterTests(unittest.TestCase):
                                  1 if name == 'esp_full' else 0)
                 for wifi_tx_command in (b'  get wifi.tx\r\n', b'  set wifi.tx <auto|max|2..21>\r\n'):
                     self.assertEqual(result.stdout.count(wifi_tx_command), 1 if name == 'esp_full' else 0)
-                self.assertEqual(result.stdout.count(b'  start ota [legacy] (Bluetooth DFU)\r\n'),
+                self.assertEqual(result.stdout.count(b'  start ota [secure] (Bluetooth DFU)\r\n'),
                                  int('NRF52_PLATFORM' in defines))
                 self.assertEqual(hashlib.sha256(command_inventory(result.stdout)).hexdigest(),
                                  COMMAND_INVENTORY[name])
