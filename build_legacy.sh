@@ -4926,6 +4926,7 @@ apply_companion_radio_full_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1 -DOTA_TARGET_NAME_FINGERPRINTS=1 --param=max-crossjump-edges=1000 -fno-inline-functions"
       if [[ "${env_name,,}" == mesh_pocket_companion_radio_full ||
             "${env_name,,}" == wiotrackerl1_companion_radio_full ||
+            "${env_name,,}" == rak_wismesh_tag_companion_radio_full ||
             "${env_name,,}" == r1neo_companion_radio_full ||
             "${env_name,,}" == heltec_t1_companion_radio_full ||
             "${env_name,,}" == heltec_t114_companion_radio_full ||
@@ -4980,7 +4981,7 @@ apply_companion_radio_full_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_X1_LFS_SLOTS=1 -DMOTA_CUSTOM_LFS_SLOTS=1"
     fi
     case "$env_name" in
-      GAT562_30S_Mesh_Kit_companion_radio_full|RAK_WisMesh_Tag_companion_radio_full|\
+      GAT562_30S_Mesh_Kit_companion_radio_full|RAK_WisMesh_Tag_companion_radio_full|Heltec_t1_companion_radio_full|\
       Heltec_t096_companion_radio_full_femon|Heltec_t096_companion_radio_full_femoff)
         # Leave room for the power status and DFU code in the 696 KiB slot.
         apply_nrf52_slot_size_flags

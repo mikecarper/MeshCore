@@ -243,10 +243,13 @@ class Nrf52SizeProfileTest(unittest.TestCase):
         self.assert_preserved_policy(result)
 
     def test_small_slot_companions_keep_debug_and_ota_transports(self):
-        for target in ("GAT562_30S_Mesh_Kit_companion_radio_full", "RAK_WisMesh_Tag_companion_radio_full"):
+        for target in ("GAT562_30S_Mesh_Kit_companion_radio_full", "RAK_WisMesh_Tag_companion_radio_full",
+                       "Heltec_t1_companion_radio_full"):
             with self.subTest(target=target):
                 flags = shlex.split(recipe(target, full=True)["flags"])
                 self.assertIn("-fno-tree-pre", flags)
+                if target.startswith("RAK_WisMesh_Tag_"):
+                    self.assertIn("-DED25519_COMPACT_FIELD=1", flags)
                 self.assertIn("-DMESH_CLI_SHARE_REPLY_COPIES=1", flags)
                 self.assertIn("-DMESH_CLI_SHARE_MEMORY_OPERATIONS=1", flags)
                 self.assertIn("-DMESH_DEBUG=1", flags)
