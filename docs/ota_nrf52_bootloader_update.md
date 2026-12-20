@@ -23,7 +23,7 @@ Firmware and bootloader versions are separate. See the
 
 For an application image that carries its own board-matched 2.4.12 replacement,
 see [embedded nRF52 bootloader updates](nrf52_embedded_bootloader.md). A separate
-`with-bootloader-2.4.12` image checks once after 70 seconds of startup and updates
+`with-bootloader-2.4.20` image checks once after 70 seconds of startup and updates
 a recognized compatible older bootloader when radio and OTA activity are idle.
 The authenticated admin activation command remains available for manual retry.
 

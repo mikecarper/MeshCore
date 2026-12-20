@@ -385,6 +385,17 @@ def is_ota_receiver(definitions):
             and definitions.get("OTA_SEEDER_ONLY") is None)
 
 
+def compact_source_hashes(profile):
+    """Exact normal 40 KiB images whose USB volume omits INFO_UF2.TXT."""
+    from nrf52_installer import pins_for
+    older = _json(Path(__file__).with_name("otafix_compact_sources.json").read_bytes())
+    hashes = [older[v][profile] for v in ("2.4.15", "2.4.16", "2.4.17")]
+    hashes += [pins_for(v)[profile]["image"] for v in (STABLE_2_4_18, STABLE_2_4_19)]
+    if any(not re.fullmatch(r"[0-9a-f]{64}", h) or h == "0" * 64 for h in hashes):
+        raise ValueError("invalid compact bootloader source digest")
+    return [bytes.fromhex(h) for h in hashes]
+
+
 def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filter=(),
                   linker=None, legacy_path=None, cache_dir=None, version=VERSION, ordinary=False):
     from nrf52_flash_trim import flag_defines, source_selected
@@ -480,10 +491,15 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     # A zero-count resource retains one inert row so C++ never needs a
     # non-standard zero-length array. The count, not the sentinel, authorizes it.
     stock_hashes = [bytes.fromhex(item["image_sha256"]) for item in stock_legacy]
-    header += f"extern const uint8_t migration_stock_sha256[{max(1, len(stock_hashes))}][32];\n"
-    source += f"alignas(4) const uint8_t migration_stock_sha256[{max(1, len(stock_hashes))}][32] = {{\n"
-    source += "".join("  {" + ", ".join(f"0x{value:02X}" for value in digest) + "},\n"
-                      for digest in (stock_hashes or [bytes(32)])) + "};\n"
+    tables = {"migration_stock_sha256": stock_hashes or [bytes(32)]}
+    if version == STABLE_2_4_20:
+        header += "#define OTA_BOOTLOADER_COMPACT_SOURCES 1\n"
+        tables["migration_compact_sha256"] = compact_source_hashes(profile["id"])
+    for name, hashes in tables.items():
+        header += f"extern const uint8_t {name}[{len(hashes)}][32];\n"
+        source += f"alignas(4) const uint8_t {name}[{len(hashes)}][32] = {{\n"
+        source += "".join("  {" + ", ".join(f"0x{value:02X}" for value in row) + "},\n"
+                          for row in hashes) + "};\n"
     values = {"migration_has_legacy": ("bool", "true" if legacy else "false"),
               "migration_stock_count": ("uint32_t", str(len(stock_hashes))),
               "migration_app_base": ("uint32_t", hex(identity.app_base)),

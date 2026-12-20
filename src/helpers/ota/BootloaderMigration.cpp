@@ -115,15 +115,33 @@ bool qualified_legacy_hash(const uint8_t digest[32]) {
          (migration_has_legacy && memcmp(digest, migration_legacy_sha256, 32) == 0);
 }
 
+// Some normal OTAFIX releases omit INFO_UF2.TXT just like some recovery
+// builds. Only an exact, board-specific release digest can fill that gap.
+// The caller still checks the modern manifest, CRC, identity and layout.
+migration::InstalledVariant reviewed_variant(const uint8_t *boot,
+                                              const OtaBootloaderIdentity &installed,
+                                              const uint8_t digest[32]) {
+  auto variant = migration::installed_variant(boot, migration::BOOT_SIZE, installed.boot_version);
+#ifdef OTA_BOOTLOADER_COMPACT_SOURCES
+  if (variant == migration::InstalledVariant::Unknown && installed.present && installed.crc_ok &&
+      (memcmp(digest, migration_candidate_sha256, 32) == 0 ||
+       migration::legacy_digest_allowed(digest, migration_compact_sha256,
+          sizeof(migration_compact_sha256) / sizeof(migration_compact_sha256[0]))))
+    return migration::InstalledVariant::Normal;
+#else
+  (void)digest;
+#endif
+  return variant;
+}
+
 bool installed_allows_update() {
   const uint8_t *boot = reinterpret_cast<const uint8_t *>(migration::BOOT_BASE);
   OtaBootloaderIdentity installed;
   const bool valid = ota_bootloader_identity_from_image(boot, migration::BOOT_SIZE, installed);
-  automatic_variant = migration::installed_variant(boot, migration::BOOT_SIZE,
-                                                    valid ? installed.boot_version : 0);
   if (!valid) installed = OtaBootloaderIdentity();
-  uint8_t digest[32] = {};
-  if (!installed.present) hash_region(migration::BOOT_BASE, migration::BOOT_SIZE, digest);
+  uint8_t digest[32];
+  hash_region(migration::BOOT_BASE, migration::BOOT_SIZE, digest);
+  automatic_variant = reviewed_variant(boot, installed, digest);
   return migration::installed_source_allowed(installed, automatic_variant,
       !installed.present && qualified_legacy_hash(digest), migration_board_id,
       migration_device_name, mota_nrf52_app_base(), migration_softdevice_fwid);
@@ -261,8 +279,7 @@ void install() {
   if (!valid_identity) installed = OtaBootloaderIdentity();
   const bool legacy_matches = qualified_legacy_hash(digest);
   if (!migration::installed_source_allowed(installed,
-          migration::installed_variant(boot, migration::BOOT_SIZE,
-                                       valid_identity ? installed.boot_version : 0),
+          reviewed_variant(boot, installed, digest),
           legacy_matches, migration_board_id, migration_device_name,
           snapshot.app_base, snapshot.softdevice_fwid) ||
       !migration::installed_can_migrate(installed, candidate, true, legacy_matches,

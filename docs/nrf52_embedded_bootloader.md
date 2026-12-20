@@ -178,6 +178,12 @@ Opt-in 2.4.20 outputs include `-with-bootloader-2.4.20` in their names. Ordinary
 and their output names stay unchanged. The embedded image remains an
 application UF2/DFU package, not a combined SoftDevice/bootloader DFU package.
 
+OTAFIX 2.4.15 through 2.4.19 can omit the normal USB version label.
+The 2.4.20 installer recognizes those releases by the SHA-256 of the
+entire 40 KiB bootloader for the selected board. The hashes come from the
+normal, signed OTAFIX packages. Unknown images without a label and recovery
+images remain excluded.
+
 An installed bootloader with valid compatible identity metadata must match the
 candidate's board and runtime layout. Modern identity mismatches never fall back
 to stock-loader rules. Current all-in-one Repeater and Room Server builds also
@@ -205,7 +211,7 @@ the RAK4631 image does not authorize a RAK3401 or R1 Neo transition. Future,
 modified or differently padded images remain unrecognized until reviewed.
 
 To use this route with an older application, first deliver a matching
-`with-bootloader-2.4.12` application image using an update method that the
+`with-bootloader-2.4.20` application image using an update method that the
 installed firmware and bootloader already support. A normal application image
 does not contain the embedded updater or this inventory. A legacy internal-only
 LoRa receiver may require a compatible delta from its exact installed image;
@@ -213,12 +219,13 @@ if it cannot receive the larger application, use its supported local update
 route. After the application starts, the usual 70-second check or authenticated
 admin command described below applies. A recognized hash alone does not guarantee an
 update: flash protection, MBR geometry, persistence and space must still pass.
-The full fork-to-2.4.12 transitions have not been qualified on every board.
+The full transitions from these forks have not been qualified on every board.
 
-The mikecarper OTAFIX 2.4 releases protect the bootloader and its settings from
-application writes. The embedded MBR route therefore stops at its protection
-check when that protection is active; identifying the old image cannot unlock
-it. Use the installed bootloader's own update capability when available. That
+Some older OTAFIX releases protect the bootloader from application writes.
+The embedded MBR route stops when that protection is active. OTAFIX 2.4.15
+through 2.4.20 allow Nordic MBR bootloader replacement while protecting
+the activation settings. On protected loaders, use the installed bootloader's
+own update capability when available. That
 capability depends on both release and board: for example, the published P1
 2.4.6 loader can apply application updates from QSPI but cannot replace itself,
 while some other 2.4.6 loaders include a bootloader-update handler. Inspect
@@ -248,8 +255,8 @@ separate from the automatic reviewed-stock inventory.
 A P1 already running a XIAO bootloader needs a deliberate identity migration;
 the embedded installer does not change one board identity into another. Use
 the documented temporary recovery bridge for the installed identity, followed
-by the normal P1 bootloader. The all-in-one P1 variant embeds the normal 2.4.12
-P1 image, not a recovery image.
+by the normal P1 bootloader. The all-in-one P1 variant embeds the normal 2.4.20
+P1 image.
 
 ## Install and activate
 
@@ -268,7 +275,7 @@ P1 image, not a recovery image.
     ```
 
     The command checks the installed bootloader and skips the update if a valid,
-    matching bootloader is already 2.4.12 or newer. Repeating the command while
+    matching bootloader is at the embedded version or newer. Repeating the command while
     it is armed is harmless. An `armed` reply means the update is queued until
     the CLI reply and queued/in-flight radio transmissions drain.
 
@@ -283,8 +290,7 @@ Automatic installation is limited to one attempt per firmware image. A saved
 40-byte record in `/bl_auto` contains the full SHA-256 of the running image,
 including its version trailer. It survives reboots and power cycles. Flashing
 a different firmware image permits a new check; recovery bootloaders remain
-excluded. Older recovery images without a recognizable normal bootloader label
-also skip automatic installation.
+excluded. A missing USB version label requires an exact reviewed image hash.
 
 The record is committed before inspecting the bootloader, so an interrupted or
 failed check also requires manual retry or different firmware. Missing persistent

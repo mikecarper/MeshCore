@@ -35,6 +35,7 @@ unsigned retained_reads = 0;
 unsigned retained_clears = 0;
 unsigned retained_sets = 0;
 bool candidate_installed = false;
+bool compact_installed = false;
 bool stock_installed = false;
 bool stock_hash_damaged = false;
 bool interrupt_hash = false;
@@ -93,6 +94,7 @@ InstalledVariant installed_variant_for_runtime(const uint8_t *image, size_t size
 const uint8_t migration_candidate[40960] = {};
 const uint8_t migration_candidate_sha256[32] = { 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF };
 const uint8_t migration_legacy_sha256[32] = {};
+const uint8_t migration_compact_sha256[1][32] = {{0x52, 0x19, 0x71}};
 // The real registry's stock RAK 0.4.3 image identity; the SHA stub below
 // controls whether that digest is observed, not the cryptographic primitive.
 const uint8_t migration_stock_sha256[1][32] = {{
@@ -178,6 +180,8 @@ void SHA256::finalize(void *out, size_t size) {
     std::memcpy(out, migration_test::application_hash, size);
   else if (migration_test::candidate_installed)
     std::memcpy(out, migration_candidate_sha256, size);
+  else if (migration_test::compact_installed)
+    std::memcpy(out, migration_compact_sha256[0], size);
   else if (migration_test::stock_installed) {
     std::memcpy(out, migration_stock_sha256[0], size);
     if (migration_test::stock_hash_damaged) static_cast<uint8_t *>(out)[31] ^= 1;
@@ -352,7 +356,28 @@ int main(int argc, char **argv) {
   seal_manifest(installed_manifest(0x02040BFF));
   begin_application();
   const char *scenario = argv[1];
-  if (std::strcmp(scenario, "automatic-recovery-prefix") == 0 ||
+  if (std::strncmp(scenario, "compact-", 8) == 0) {
+    compact_installed = true;
+    replace_boot_label("v0.11.0-OTAFIX2.4.11 s140 6.1.1");
+    const bool automatic = !std::strcmp(scenario, "compact-automatic");
+    const bool manual = !std::strcmp(scenario, "compact-manual");
+    auto *p = reinterpret_cast<uint8_t *>(migration::BOOT_BASE) + OTA_BOOT_CANDIDATE_MANIFEST_OFFSET;
+    if (!std::strcmp(scenario, "compact-recovery")) replace_boot_label("UF2 Bootloader R_0x02040BFF\r\n");
+    else if (!std::strcmp(scenario, "compact-foreign")) {
+      wr32(p + 20, migration_board_id ^ 1);
+      seal_manifest(p);
+    } else if (!std::strcmp(scenario, "compact-damaged")) p[40] ^= 1;
+    else if (!std::strcmp(scenario, "compact-unreviewed")) compact_installed = false;
+    else assert(automatic || manual);
+    if (manual) arm();
+    else {
+      now = 70000;
+      bootloader_migration_tick(true, true);
+      if (!automatic) assert(!bootloader_migration_request(nullptr, reply, sizeof(reply)));
+    }
+    assert(bootloader_migration_pending() == (automatic || manual));
+    assert(durable_lock_present && store_writes == 1);
+  } else if (std::strcmp(scenario, "automatic-recovery-prefix") == 0 ||
       std::strcmp(scenario, "automatic-recovery-suffix") == 0 ||
       std::strcmp(scenario, "automatic-unlabelled-loader") == 0 ||
       std::strcmp(scenario, "automatic-ambiguous-loader") == 0 ||

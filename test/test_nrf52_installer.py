@@ -58,6 +58,22 @@ class InstallerTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong or damaged"):
                 installer.verify(self.combined, "gat562", "2.4.20")
 
+    def test_compact_sources_are_exact_and_scoped_to_each_board(self):
+        # Reviewed 40 KiB normal images from the signed 2.4.15 through
+        # 2.4.17 OTAFIX bundles. Newer releases use the installer pins.
+        inventory = ROOT / "scripts/otafix_compact_sources.json"
+        self.assertEqual(hashlib.sha256(inventory.read_bytes()).hexdigest(),
+                         "4b10ef616b615d030a07ec8bfaa32aab2948ddf3df6a080e23373324d855155d")
+        seen = set()
+        for profile in installer.pins_for("2.4.20"):
+            with self.subTest(profile=profile):
+                hashes = resources.compact_source_hashes(profile)
+                self.assertEqual(len(set(hashes)), 5)
+                self.assertTrue(seen.isdisjoint(hashes))
+                seen.update(hashes)
+                self.assertEqual([h.hex() for h in hashes[-2:]],
+                                 [installer.pins_for(v)[profile]["image"] for v in ("2.4.18", "2.4.19")])
+
     def test_room_receiver_undoes_disable_without_downloading_loader(self):
         flags = "-DNRF52_PLATFORM -UENABLE_OTA -DDISABLE_LORA_OTA=1 -UDISABLE_LORA_OTA -DENABLE_OTA=1"
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
@@ -69,6 +85,9 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(metadata["profile"], "wiscore_rak4631_auto")
             self.assertFalse((out / "installer.mota").exists())
             self.assertIn("migration_package_sha256", (out / "BootloaderMigrationResource.h").read_text())
+            source = (out / "BootloaderMigrationResource.cpp").read_text()
+            for digest in resources.compact_source_hashes(metadata["profile"]):
+                self.assertIn(", ".join(f"0x{b:02X}" for b in digest), source)
             with self.assertRaisesRegex(ValueError, "OTA receiver"):
                 resources.emit_resource(ROOT, "RAK_4631_room_server", out, flags=flags + " -UENABLE_OTA",
                                         ordinary=True, version="2.4.20")

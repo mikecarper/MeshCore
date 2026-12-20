@@ -49,6 +49,11 @@ class MigrationRuntimeTests(unittest.TestCase):
             with self.subTest(scenario=scenario):
                 self.run_scenario(scenario)
 
+    def test_compact_loader_requires_normal_image_digest_and_valid_identity(self):
+        for case in ('automatic', 'manual', 'recovery', 'foreign', 'damaged', 'unreviewed'):
+            with self.subTest(case=case):
+                self.run_scenario('compact-' + case)
+
     def test_reviewed_stock_loader_arms_manually_or_at_70_seconds_without_legacy_file(self):
         for scenario in ('stock-automatic', 'stock-manual'):
             with self.subTest(scenario=scenario):
