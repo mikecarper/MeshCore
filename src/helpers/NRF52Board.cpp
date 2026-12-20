@@ -149,6 +149,8 @@ ResetKind platformResetKind() {
 #ifndef DFU_MAGIC_OTA_RESET
 #define DFU_MAGIC_OTA_RESET 0xA8
 #endif
+// One-session Legacy Bluetooth request consumed by OTAFIX 2.4.21+.
+static constexpr uint8_t DFU_MAGIC_OTA_LEGACY = 0x72;
 
 #if NRF52_WATCHDOG_TIMEOUT_SECONDS > 131071UL
 #error "NRF52_WATCHDOG_TIMEOUT_SECONDS exceeds the nRF52 WDT counter range"
@@ -189,7 +191,23 @@ bool NRF52Board::rebootToUf2Bootloader() {
   return rebootToBootloader(DFU_MAGIC_UF2_RESET);
 }
 
-bool NRF52Board::rebootToBleBootloader() {
+bool NRF52Board::supportsLegacyBleDfuEntry() const {
+  mesh::Nrf52BootloaderRegion region;
+  const uint32_t mbr_start = *(const volatile uint32_t*)(uintptr_t)0xFF8u;
+  if (!mesh::nrf52BootloaderRegion(NRF_FICR->CODEPAGESIZE, NRF_FICR->CODESIZE,
+                                  mbr_start, NRF_UICR->NRFFW[0], region)) return false;
+  mesh::ota::OtaBootloaderIdentity identity;
+  return region.start == mesh::ota::OTA_BOOT_IMAGE_START &&
+      region.end - region.start == mesh::ota::OTA_BOOT_IMAGE_SIZE &&
+      mesh::ota::ota_bootloader_identity_from_image(
+          (const uint8_t*)(uintptr_t)region.start, region.end - region.start, identity) &&
+      identity.continuity_present && identity.boot_version >= 0x02041501u;
+}
+
+bool NRF52Board::rebootToBleBootloader(bool legacy_only) {
+  if (legacy_only) {
+    return supportsLegacyBleDfuEntry() && rebootToBootloader(DFU_MAGIC_OTA_LEGACY);
+  }
   return rebootToBootloader(DFU_MAGIC_OTA_RESET);
 }
 

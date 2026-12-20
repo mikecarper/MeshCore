@@ -861,6 +861,14 @@ Allow user access on your USB port:
 ### 7.1. Q: How to update nRF (RAK, T114, Seeed XIAO) companion, repeater and room server firmware over the air using the new simpler DFU app?
 **A:** The steps below work on both Android and iOS as nRF has made both apps' user interface the same on both platforms:
 
+If the Nordic app reports `INVALID OBJECT` with a Legacy application ZIP,
+use a Nordic Secure DFU ZIP for the same board on standard OTAFIX 2.4.13
+or later. With updated MeshCore and OTAFIX 2.4.21 or later, you can also
+keep the Legacy ZIP and run `start ota legacy` in step 4. This reboots
+directly into Legacy Bluetooth DFU for one session. Select the radio in
+the Nordic app after it restarts. The reboot may disconnect the CLI
+before a reply arrives.
+
 1. Download nRF's DFU app from iOS App Store or Android's Play Store, you can find the app by searching for `nrf dfu`, the app's full name is `nRF Device Firmware Update`
 2. On <https://flasher.meshcore.io>, download the **ZIP** version of the firmware for your nRF device (e.g. RAK or Heltec T114 or Seeed Studio's Xiao)
 3. From the MeshCore app, log in remotely to the repeater you want to update with admin privileges

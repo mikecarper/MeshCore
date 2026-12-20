@@ -89,7 +89,8 @@ public:
   bool applyMcuRegulator(mesh::power::RegulatorMode mode) override;
   mesh::power::RegulatorMode activeMcuRegulatorMode() const override;
   bool rebootToUf2Bootloader() override;
-  bool rebootToBleBootloader();
+  bool supportsLegacyBleDfuEntry() const override;
+  bool rebootToBleBootloader(bool legacy_only = false) override;
   virtual void shutdownPeripherals();
   virtual void powerOff() override;
   virtual void enterDeepSleep(uint32_t secs) override;

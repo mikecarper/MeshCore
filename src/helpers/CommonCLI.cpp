@@ -4481,6 +4481,14 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       if (!_board->getOTAIdentity(reply, 160) && !reply[0])
         strcpy(reply, "ERR: bound WiFi OTA identity unavailable");
 #endif
+#if defined(NRF52_PLATFORM)
+    } else if (strcmp(command, "start ota legacy") == 0) {
+      if (!_board->supportsLegacyBleDfuEntry()) {
+        strcpy(reply, "ERR: requires OTAFIX 2.4.21+");
+      } else if (!_board->rebootToBleBootloader(true)) {
+        strcpy(reply, "ERR: reboot unavailable");
+      }
+#endif
     } else if (memcmp(command, "start ota", 9) == 0 && (command[9] == 0 || command[9] == ' ')) {
       // Manual OTA: bring up the board's browser server for a hand-uploaded binary.
       const bool force_ap = command[9] == ' ' && strcmp(&command[10], "ap") == 0;

@@ -1162,6 +1162,7 @@ private:
   unsigned long _scheduled_reboot_at;
 #if defined(NRF52_PLATFORM)
   bool _scheduled_ble_dfu = false;
+  bool _legacy_ble_dfu = false;
 #endif
 #if COMPANION_FEATURE_TEMP_RADIO
   unsigned long _temp_radio_set_at;

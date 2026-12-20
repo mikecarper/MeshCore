@@ -28,7 +28,7 @@ def production_methods(source):
         "#if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)\n", "")
     logging = extract_braced(source, 'if (strncmp(command, "set usb.logging", 15) == 0')
     direct = extract_braced(source, "bool MyMesh::handleDirectCommand(")
-    ota = extract_braced(direct, 'if (strcmp(command, "start ota") == 0)')
+    ota = extract_braced(direct, 'if (strcmp(command, "start ota") == 0 ||')
     service = extract_braced(source,
         "if (!mesh::morseTimingActive(_radio) && _scheduled_reboot_at != 0")
     methods = "void MyMesh::terminalCommand(const char* command) {\n" + terminal + "\n}\n"

@@ -17,7 +17,10 @@ struct Board {
   unsigned reboots = 0, dfu_attempts = 0;
   bool dfu_ok = true;
   void reboot() { ++reboots; }
-  bool rebootToBleBootloader() {
+  bool legacy_supported = true, legacy_attempted = false;
+  bool supportsLegacyBleDfuEntry() const { return legacy_supported; }
+  bool rebootToBleBootloader(bool legacy = false) {
+    legacy_attempted = legacy;
     ++dfu_attempts;
     if (dfu_ok) reboot();
     return dfu_ok;
@@ -66,6 +69,7 @@ struct MyMesh {
   // Match the MCU's 32-bit unsigned-long deadline on native 64-bit hosts.
   uint32_t _scheduled_reboot_at = 0;
   bool _scheduled_ble_dfu = false;
+  bool _legacy_ble_dfu = false;
   Stream output;
   Store store;
   Store* _store = &store;
@@ -280,6 +284,30 @@ static void rejected_command_checks(Arm command) {
   }
   assert(board.reboots == 0 && node.store.contact_flushes == 0);
 }
+static void legacy_dfu_checks() {
+  reset(100);
+  MyMesh node;
+  char reply[160] = {};
+  assert(!node.otaCommand("start ota legacy extra", reply, sizeof(reply)));
+  board.legacy_supported = false;
+  assert(node.otaCommand("start ota legacy", reply, sizeof(reply)));
+  assert(strstr(reply, "requires OTAFIX") && !node._scheduled_reboot_at);
+  board.legacy_supported = true;
+  assert(node.otaCommand("start ota legacy", reply, sizeof(reply)));
+  assert(strstr(reply, "Legacy Bluetooth DFU scheduled") && node._legacy_ble_dfu);
+  assert(node.otaCommand("start ota", reply, sizeof(reply)));
+  assert(strstr(reply, "reboot unavailable") && node._legacy_ble_dfu);
+  now_ms = 1099;
+  node.service();
+  assert(!board.dfu_attempts);
+  now_ms = 1100;
+  node.service();
+  assert(board.dfu_attempts == 1 && board.legacy_attempted && !node._legacy_ble_dfu);
+  assert(node.otaCommand("start ota", reply, sizeof(reply)));
+  now_ms = node._scheduled_reboot_at;
+  node.service();
+  assert(board.dfu_attempts == 2 && !board.legacy_attempted);
+}
 static void dfu_failure_checks() {
   reset(100);
   MyMesh node;
@@ -306,6 +334,6 @@ int main(int argc, char** argv) {
   service_gate_checks(command);
   rejected_command_checks(command);
   if (command == Arm::Repair) repair_rebuild_checks();
-  if (command == Arm::Dfu) dfu_failure_checks();
+  if (command == Arm::Dfu) { dfu_failure_checks(); legacy_dfu_checks(); }
   std::printf("PASS: scheduled Companion reboot (%s)\n", argv[1]);
 }

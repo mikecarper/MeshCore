@@ -197,6 +197,10 @@ public:
   // retained reset request. Returns false only when unsupported or rejected;
   // a successful implementation resets and does not return.
   virtual bool rebootToUf2Bootloader() { return false; }
+#if defined(NRF52_PLATFORM)
+  virtual bool supportsLegacyBleDfuEntry() const { return false; }
+  virtual bool rebootToBleBootloader(bool legacy_only = false) { return false; }
+#endif
   virtual void powerOff() { /* no op */ }
   // Reload an already-running system watchdog without enabling one. Long,
   // internally bounded operations can use this while retaining their own

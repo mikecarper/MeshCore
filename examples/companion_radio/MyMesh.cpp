@@ -12622,15 +12622,22 @@ bool MyMesh::handleChannelTextDedupCommand(const char* command, char* reply, siz
 
 bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_size) {
 #if defined(NRF52_PLATFORM)
-  if (strcmp(command, "start ota") == 0) {
+  if (strcmp(command, "start ota") == 0 || strcmp(command, "start ota legacy") == 0) {
+    const bool legacy = command[9] != 0;
+    if (legacy && !board.supportsLegacyBleDfuEntry()) {
+      snprintf(reply, reply_size, "ERR: requires OTAFIX 2.4.21+");
+      return true;
+    }
     if (_scheduled_reboot_at != 0 || !prepareForUiShutdown()) {
       snprintf(reply, reply_size, "ERR: reboot unavailable");
       return true;
     }
     _scheduled_ble_dfu = true;
+    _legacy_ble_dfu = legacy;
     _scheduled_reboot_at = futureMillis(1000);
     if (_scheduled_reboot_at == 0) _scheduled_reboot_at = 1;
-    snprintf(reply, reply_size, "OK - Bluetooth DFU scheduled");
+    snprintf(reply, reply_size, "%s", legacy ? "OK - Legacy Bluetooth DFU scheduled"
+                                            : "OK - Bluetooth DFU scheduled");
     return true;
   }
 #endif
@@ -13710,7 +13717,9 @@ void MyMesh::loop() {
 #if defined(NRF52_PLATFORM)
     if (_scheduled_ble_dfu) {
       _scheduled_ble_dfu = false;
-      if (!prepareForUiShutdown() || !board.rebootToBleBootloader()) {
+      const bool legacy = _legacy_ble_dfu;
+      _legacy_ble_dfu = false;
+      if (!prepareForUiShutdown() || !board.rebootToBleBootloader(legacy)) {
         MESH_DEBUG_PRINTLN("Bluetooth DFU reboot cancelled");
       }
       return;
