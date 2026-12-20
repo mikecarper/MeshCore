@@ -217,6 +217,14 @@ class Esp32MigrationRecipeTest(unittest.TestCase):
             self.assertIn("pio run -e heltec_v4_partition_migrator", result.stdout)
             self.assertFalse(output_root.exists())
 
+    def test_legacy_partition_expanders_fit_with_the_compact_table(self):
+        for variant in ("heltec_v4", "xiao_s3_wio"):
+            with self.subTest(variant=variant):
+                config = (ROOT / "variants" / variant / "platformio.ini").read_text()
+                expander = config.split("partition_expander]", 1)[1].split("\n[env:", 1)[0]
+                self.assertIn("board_upload.maximum_size = 1310720", expander)
+                self.assertIn("-D ED25519_SMALL_BASE=1", expander)
+
     def test_partition_expanders_use_adaptive_four_block_transfer_window(self):
         for variant in ("heltec_v4", "xiao_s3_wio"):
             config = (ROOT / "variants" / variant / "platformio.ini").read_text()
