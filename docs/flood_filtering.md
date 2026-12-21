@@ -546,7 +546,8 @@ set flood.rule[.<slot>] type=<type> [mode=radio|bridge|cross|bridge,cross]
     [prefix=<ID[,ID...]>|path=[^]ID>ID...[$]] [in=<input-scope>]
     [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>]
     [sender=<pattern>] [text=<pattern>] [len=<range>] [route=flood|direct|any]
-    [prob=<1-100>] [enabled=on|off] <action> [rate=<N>/min] [by=src|dst|pair|channel]
+    [battery=<percent-range>] [prob=<1-100>] [enabled=on|off]
+    <action> [rate=<N>/min] [by=src|dst|pair|channel]
     [priority=<0-255>] [stop] [tx=fast|slow] [suspend=tempradio]
 get flood.rule
 get flood.rule.<slot>
@@ -624,6 +625,13 @@ Match fields:
   a raw channel hash is insufficient. See [content patterns](#content-patterns).
 - `len=` (`l=`) matches payload bytes, using `N`, `N+`, or inclusive `N-M`.
   It excludes the route/path envelope; encrypted padding is part of the payload.
+- `battery=` matches the local node's battery percentage (0 to 100), using
+  `N`, `N+`, or inclusive `N-M`. An unavailable reading skips the row.
+  For example, `set flood.rule type=advert battery=0-49 drop` drops relayed
+  adverts while battery is below 50%. See
+  [daylight controls](cli_commands.md#schedule-forwarding-around-sunrise-and-sunset)
+  for a battery-dependent schedule that begins at sunset. Remove battery
+  conditions before downgrading to firmware that cannot read them.
 - `route=` (`rt=`) selects `flood`, `direct`, or `any`; `f`, `d`, and `a` are
   short values. Omitted radio rules remain flood-only. Direct/any rows may
   drop, rate-limit, or stop; scope/region rewriting, retry, and TX timing

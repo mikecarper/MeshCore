@@ -456,7 +456,7 @@ bool SensorMesh::getCADEnabled() const {
 }
 
 bool SensorMesh::allowPacketForward(const mesh::Packet* packet) {
-  if (!packet || !_cli.batteryAllowsForward(packet->isRouteFlood(), packet->getPathHashCount())) return false;
+  if (!_cli.batteryAllowsForward(packet)) return false;
   if (isTrackerModeEnabled()) return false;
   if (_prefs.disable_fwd) return false;
   if (packet->isRouteFlood() && packet->getPathHashCount() >= _prefs.flood_max) return false;

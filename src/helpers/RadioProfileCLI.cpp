@@ -716,7 +716,10 @@ void RadioProfileCLI::publish() {
     if (secondary_protocol_ == RadioProfileProtocol::Meshtext) config.params.preamble = 16;
   }
 #endif
-  profiles->setSecondary(config, temp_active_);
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  if (!secondary_daylight_allowed_) config.mode = RadioProfileMode::Off;
+#endif
+  profiles->setSecondary(config, temp_active_ && config.mode != RadioProfileMode::Off);
 #if MESH_ENABLE_MESHTEXT_RX || MESH_ENABLE_ETHERNET_TUNNEL || MESH_ENABLE_HOST_KISS
   owns_secondary_runtime_ = auto_secondary_requested_ || secondary_protocol_overlay_;
   if (owns_secondary_runtime_) {
@@ -725,6 +728,18 @@ void RadioProfileCLI::publish() {
   }
 #endif
 }
+
+#if MESH_ENABLE_RELAY_DAYLIGHT
+void RadioProfileCLI::setSecondaryDaylightAllowed(bool allowed) {
+  if (allowed == secondary_daylight_allowed_) return;
+  secondary_daylight_allowed_ = allowed;
+  publish();
+}
+
+void RadioProfileCLI::deferSecondaryDaylightForReply() {
+  if (remote_command_) stageRemoteMutation(RemoteMutation::Daylight);
+}
+#endif
 
 #if MESH_ENABLE_MESHTEXT_RX || MESH_ENABLE_ETHERNET_TUNNEL || MESH_ENABLE_HOST_KISS
 bool RadioProfileCLI::runtimeSecondaryUnchanged() const {
@@ -977,6 +992,9 @@ bool RadioProfileCLI::applyReplyMutation() {
   remote_mutation_ = RemoteMutation::None;
   remote_delivered_ = false;
   if (kind == RemoteMutation::None) return true;
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  if (kind == RemoteMutation::Daylight) return true;
+#endif
   if (kind == RemoteMutation::Crossing) {
     cross_ = remote_cross_;
     return true;

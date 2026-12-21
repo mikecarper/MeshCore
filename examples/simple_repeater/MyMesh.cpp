@@ -1258,7 +1258,7 @@ bool MyMesh::floodChannelDataHopApplies(const mesh::Packet* packet) const {
 
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
   if (!packet || batt_fwd_suspended) return false;
-  if (!_cli.batteryAllowsForward(packet->isRouteFlood(), packet->getPathHashCount())) return false;
+  if (!_cli.batteryAllowsForward(packet)) return false;
   if (_prefs.disable_fwd && !(_prefs.trace_when_repeat_off == 1 && packet
       && packet->isRouteDirect() && packet->getPayloadType() == PAYLOAD_TYPE_TRACE)) return false;
 #if MESH_ENABLE_FLOOD_PROFILE_POLICY
@@ -8688,6 +8688,8 @@ uint64_t MyMesh::evaluateFloodPacketFilterMatches(
             incoming_region_allowed, incoming_region, context)) {
       continue;
     }
+    if (entry.extra.battery_max_plus_one
+        && !FloodRuleExtensions::matchesBattery(entry.extra, _cli.forwardingBatteryPercent())) continue;
     bool authenticated = true;
     if (FloodFilterPolicy::channelRequiresAuthentication(
             entry.channel_key_len)) {

@@ -42,8 +42,8 @@ on battery.
 
 Choose the settings you need for the repeater. The flood, private-text, and
 timed-sleep controls are available on supported KeyMind Cascade 1.19.0.1
-repeater builds. Relay-only daylight schedules start with the 1.19.0.2
-relay-power previews.
+repeater builds. Global repeat and flood daylight schedules start with the
+1.19.0.2 relay-power previews.
 
 | Goal | CLI command | Effect |
 | --- | --- | --- |
@@ -56,14 +56,49 @@ relay-power previews.
 For a fixed site, save its latitude and longitude with `set lat <degrees>`
 and `set lon <degrees>`, then check that the node's clock is set to UTC.
 Use `get power.schedule` to verify the sleep schedule or `get repeat.daylight`
-to verify the relay schedule. `set power.schedule off` clears the daylight
+to verify the relay schedule. `set power.schedule off` clears the whole-node
 sleep and fixed-hours filters. Use `set repeat.daylight off` to clear the
 relay schedule.
 
 Use `get flood.rule` to find the private-text rule's slot if you want to undo
 it. Then use `del flood.rule.<slot>` for that rule.
 
+### Battery thresholds after sunset
+
+**Requires a 1.19.0.3 development build with daylight controls.** Set the
+node's UTC clock and location first. Run either command or use both together.
+
+```text
+set radio2.daylight 0,0 below=60
+set flood.daylight +60,0 below=50
+```
+
+- **Below 60% after sunset**, Radio2 stops receiving and transmitting.
+  The primary radio stays available and can use its configured RX power saving.
+- **Below 50% starting one hour after sunset**, the repeater pauses flood
+  relays. Direct-route relays stay available.
+
+Each restriction lifts at sunrise or when the battery reaches its threshold,
+whichever comes first. The two offsets are minutes from sunset and sunrise,
+in that order. Other forwarding limits still apply.
+
+Check each schedule's `state` and `blocked` values and the current Radio2 mode.
+
+```text
+get radio2.daylight
+get flood.daylight
+get radio2.status
+```
+
+Use `set radio2.daylight off` or `set flood.daylight off` to disable that
+schedule. Use `set flood.daylight on below=off` to keep its time window
+regardless of battery level.
+
+For a battery-only filter, `set flood.rule type=advert battery=0-49 drop`
+blocks flood relays of adverts below 50% at any time of day.
+
 - [Per-radio flood controls](cli_commands.md#control-flood-forwarding-by-radio-repeater-and-esp32-room-server)
+- [Daylight controls by forwarding mode](cli_commands.md#schedule-forwarding-around-sunrise-and-sunset)
 - [Forwarding filters](flood_filtering.md)
 - [Operating hours and daylight](cli_commands.md#operating-hours-and-daylight)
 

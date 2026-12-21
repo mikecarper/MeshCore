@@ -107,7 +107,7 @@ bool MyMesh::meshtextRelayActive() const {
 
 bool MyMesh::meshtextRelayAllowed() const {
   return mt_relay_store_ready_ && meshtextRelayActive() && !isForwardDisabled()
-      && _cli.batteryAllowsForward(true) && !waitingToRepeatAfterColdBoot()
+      && _cli.batteryAllowsForward(true, UINT8_MAX, UINT8_MAX, 1) && !waitingToRepeatAfterColdBoot()
       && !isAnyTempRadioActive() && !hasPendingOtaApply();
 }
 
@@ -213,7 +213,7 @@ void MyMesh::onForeignRadioSendComplete(bool success) {
 
 void MyMesh::serviceMeshtextRelay() {
   const bool enabled = mt_relay_store_ready_ && mt_relay_region_ != Region::Unset
-      && !isForwardDisabled() && _cli.batteryAllowsForward(true);
+      && !isForwardDisabled() && _cli.batteryAllowsForward(true, UINT8_MAX, UINT8_MAX, 1);
   auto& radio_profiles = _cli.radioProfiles();
   if ((!enabled || mt_relay_release_) && !mt_relay_queued_) {
     if (mt_relay_release_ || radio_profiles.autoSecondaryActive()) radio_profiles.clearAutoSecondary();

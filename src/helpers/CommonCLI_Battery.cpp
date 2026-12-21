@@ -132,16 +132,21 @@ bool CommonCLI::batteryAllowsTransmit(const mesh::Packet* packet) const {
   // Explicit relay ownership survives path stripping and retry clones. Own
   // replies and OTA session traffic are not inferred from radio routing flags.
   return !packet || !packet->forwarded
-      || batteryAllowsForward(packet->isRouteFlood(), packet->relay_received_hops);
+      || batteryAllowsForward(packet->isRouteFlood(), packet->relay_received_hops,
+                              packet->getPayloadType(), packet->radio_profile, packet->radio_origin);
 }
 
-bool CommonCLI::batteryAllowsForward(bool flood, uint8_t incomingFloodHops) const {
+bool CommonCLI::batteryAllowsForward(bool flood, uint8_t incomingFloodHops,
+                                    uint8_t payloadType, uint8_t profile, uint8_t origin) const {
   const bool repeatException = flood
       && mesh::batteryforward::matchesHopException(_forward_hops.repeat, incomingFloodHops);
   const bool floodException = flood
       && mesh::batteryforward::matchesHopException(_forward_hops.flood, incomingFloodHops);
 #if MESH_ENABLE_RELAY_DAYLIGHT
-  if (!relayDaylightAllowsForward(flood, repeatException, floodException)) return false;
+  if (!relayDaylightAllowsForward(flood, repeatException, floodException, payloadType, profile, origin))
+    return false;
+#else
+  (void)payloadType; (void)profile; (void)origin;
 #endif
   // Receive/transmit admission can run before CommonCLI::loop(), including
   // the first packet after boot or a long MCU sleep. Never use a stale gate.
@@ -150,8 +155,8 @@ bool CommonCLI::batteryAllowsForward(bool flood, uint8_t incomingFloodHops) cons
       && (!flood || floodException || !_battery_forward_state.floodBlocked);
 }
 
-void CommonCLI::loopBatteryForwarding(bool force) const {
-  if (!force && !_battery_forward_settings.enabled) return;
+void CommonCLI::loopBatteryForwarding(bool force, bool sampleWhenOff) const {
+  if (!force && !sampleWhenOff && !_battery_forward_settings.enabled) return;
   const uint32_t now = millis();
   if (!force && !_battery_forward_state.due(now)) return;
   const uint16_t mv = _board->getBattMilliVolts();

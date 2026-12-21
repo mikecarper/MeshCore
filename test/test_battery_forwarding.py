@@ -167,7 +167,9 @@ namespace mesh {
 struct Packet {
   bool forwarded = false, flood = false;
   uint8_t relay_received_hops = UINT8_MAX;
+  uint8_t radio_profile = 0, radio_origin = 0;
   bool isRouteFlood() const { return flood; }
+  uint8_t getPayloadType() const { return UINT8_MAX; }
 };
 namespace power {
 static uint16_t configuredEmptyMv = 6000, configuredFullMv = 8400;
@@ -210,8 +212,9 @@ struct CommonCLI {
   uint16_t batteryFullMv() const;
   uint8_t batteryPercent(uint16_t mv) const;
   bool batteryAllowsTransmit(const mesh::Packet* packet) const;
-  bool batteryAllowsForward(bool flood, uint8_t incomingFloodHops = UINT8_MAX) const;
-  void loopBatteryForwarding(bool force = false) const;
+  bool batteryAllowsForward(bool flood, uint8_t incomingFloodHops = UINT8_MAX,
+                            uint8_t = UINT8_MAX, uint8_t = UINT8_MAX, uint8_t = UINT8_MAX) const;
+  void loopBatteryForwarding(bool force = false, bool sampleWhenOff = false) const;
   bool handleBatteryForwardingCommand(const char* command, char* reply);
   EXTRA_MEMBERS
 };
@@ -237,7 +240,14 @@ struct CommonCLI {
 #include <cassert>
 #include <cstring>
 #include <initializer_list>
-namespace mesh { struct Packet; }
+namespace mesh {
+struct Packet {
+  uint8_t radio_profile = 0, radio_origin = 0;
+  bool isRouteFlood() const { return true; }
+  uint8_t getPathHashCount() const { return 0; }
+  uint8_t getPayloadType() const { return 0; }
+};
+}
 struct FILESYSTEM;
 class CommonCLI {
 public:

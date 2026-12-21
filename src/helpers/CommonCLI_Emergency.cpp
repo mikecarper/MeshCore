@@ -22,11 +22,17 @@ struct RelayDaylightCommand {
   const char* set;
   const char* path;
   const char* backup;
-  uint8_t blockedBit;
 };
 constexpr RelayDaylightCommand RELAY_DAYLIGHT_COMMANDS[schedule::RelayDaylightScopeCount] = {
-    {"get repeat.daylight", "set repeat.daylight", "/repeat_daylight", "/repeat_daylight.bak", 1},
-    {"get flood.daylight", "set flood.daylight", "/flood_daylight", "/flood_daylight.bak", 2},
+    {"get repeat.daylight", "set repeat.daylight", "/repeat_daylight", "/repeat_daylight.bak"},
+    {"get flood.daylight", "set flood.daylight", "/flood_daylight", "/flood_daylight.bak"},
+    {"get direct.daylight", "set direct.daylight", "/direct_day", "/direct_day.bak"},
+    {"get dm.daylight", "set dm.daylight", "/dm_day", "/dm_day.bak"},
+    {"get radio.repeat.daylight", "set radio.repeat.daylight", "/r1_repeat_day", "/r1_repeat_day.bak"},
+    {"get radio2.repeat.daylight", "set radio2.repeat.daylight", "/r2_repeat_day", "/r2_repeat_day.bak"},
+    {"get radio.flood.daylight", "set radio.flood.daylight", "/r1_flood_day", "/r1_flood_day.bak"},
+    {"get radio2.flood.daylight", "set radio2.flood.daylight", "/r2_flood_day", "/r2_flood_day.bak"},
+    {"get radio2.daylight", "set radio2.daylight", "/radio2_day", "/radio2_day.bak"},
 };
 #endif
 
@@ -142,9 +148,6 @@ void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   _emergency_power.begin(loaded, millis());
   _emergency_radio_sleeping = false;
   loadPowerSchedule(fs);
-#if MESH_ENABLE_BATTERY_FORWARDING
-  loadRelayDaylight(fs);
-#endif
 }
 
 bool CommonCLI::saveEmergencyPower(const mesh::emergencypower::Settings& settings) {
@@ -276,7 +279,7 @@ void CommonCLI::loadRelayDaylight(FILESYSTEM* fs) {
     const auto& entry = RELAY_DAYLIGHT_COMMANDS[scope];
 #if defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM)
     if (!mesh::ContactFileTransaction::recover(fs, entry.path)) {
-      _relay_daylight_blocked |= entry.blockedBit;
+      _relay_daylight_blocked |= schedule::daylightBit(scope);
       continue;
     }
 #endif
@@ -286,6 +289,7 @@ void CommonCLI::loadRelayDaylight(FILESYSTEM* fs) {
           && schedule::decode(bytes, sizeof(bytes), _relay_daylight.settings[scope]);
     };
     if (!read(entry.path)) read(entry.backup);
+    if (_relay_daylight.settings[scope].enabled) _relay_daylight.enabled |= schedule::daylightBit(scope);
   }
 }
 
@@ -296,27 +300,67 @@ void CommonCLI::updateRelayDaylight(bool force) const {
   daylight.sampled = true;
   daylight.sampledAt = now;
 
-  const bool enabled = daylight.settings[schedule::RepeatDaylight].enabled
-      || daylight.settings[schedule::FloodDaylight].enabled;
-  const uint32_t utc = enabled ? _rtc->getCurrentTime() : 0;
+  const uint32_t utc = daylight.enabled ? _rtc->getCurrentTime() : 0;
   int32_t latitude = 0, longitude = 0;
   const bool known = mesh::emergencypower::State::usesRtc(utc)
       && mesh::readFleetLocation(*_prefs, *_sensors, latitude, longitude);
+  const bool reuse = !force && utc >= daylight.utc
+      && latitude == daylight.latitude && longitude == daylight.longitude;
+  daylight.utc = utc;
+  daylight.latitude = latitude;
+  daylight.longitude = longitude;
+  daylight.night = 0;
   for (unsigned scope = 0; scope < schedule::RelayDaylightScopeCount; ++scope) {
     const auto& settings = daylight.settings[scope];
-    daylight.states[scope] = known && settings.enabled
-        ? mesh::solar::evaluate(utc, latitude, longitude, settings.sunriseOffset, settings.sunsetOffset).state
-        : mesh::solar::State::Unknown;
+    auto& window = daylight.windows[scope];
+    if (!known || !settings.enabled) window = {};
+    else if (!reuse || utc >= window.nextChangeUtc) {
+      // Refresh only when a window ends, the location changes or UTC moves back.
+      window = mesh::solar::evaluate(utc, latitude, longitude, settings.sunriseOffset, settings.sunsetOffset);
+    }
+    if (window.state == mesh::solar::State::Night) daylight.night |= schedule::daylightBit(scope);
   }
 }
 
-bool CommonCLI::relayDaylightAllowsForward(bool flood, bool repeatException, bool floodException) const {
-  const auto& daylight = _relay_daylight;
-  if (!daylight.settings[schedule::RepeatDaylight].enabled
-      && (!flood || !daylight.settings[schedule::FloodDaylight].enabled)) return true;
+bool CommonCLI::relayDaylightBlocks(uint16_t scopes) const {
+  if (!(_relay_daylight.enabled & scopes)) return false;
   updateRelayDaylight();
-  return (repeatException || daylight.states[schedule::RepeatDaylight] != mesh::solar::State::Night)
-      && (!flood || floodException || daylight.states[schedule::FloodDaylight] != mesh::solar::State::Night);
+  const uint16_t night = _relay_daylight.night & scopes;
+  if (!night) return false;
+  uint8_t battery = UINT8_MAX;
+  bool sampled = false;
+  for (unsigned scope = 0; scope < schedule::RelayDaylightScopeCount; ++scope) {
+    if (!(night & schedule::daylightBit(scope))) continue;
+    const uint8_t below = _relay_daylight.settings[scope].batteryBelow;
+    if (!below) return true;
+    if (!sampled) { battery = forwardingBatteryPercent(); sampled = true; }
+    if (battery < below) return true;
+  }
+  return false;
+}
+
+void CommonCLI::serviceRadio2Daylight() {
+  _radio_profiles.setSecondaryDaylightAllowed(
+      !relayDaylightBlocks(schedule::daylightBit(schedule::Radio2Daylight)));
+}
+
+bool CommonCLI::relayDaylightAllowsForward(bool flood, bool repeatException, bool floodException,
+                                          uint8_t payloadType, uint8_t profile, uint8_t origin) const {
+  using namespace schedule;
+  if (!_relay_daylight.enabled) return true;
+  uint16_t gates = repeatException ? 0 : daylightBit(RepeatDaylight);
+  if (flood && !floodException) gates |= daylightBit(FloodDaylight);
+  if (!flood) gates |= daylightBit(DirectDaylight);
+  if (payloadType == PAYLOAD_TYPE_TXT_MSG) gates |= daylightBit(PrivateTextDaylight);
+  if (profile == 0 || origin == 0) {
+    gates |= daylightBit(PrimaryRepeatDaylight);
+    if (flood) gates |= daylightBit(PrimaryFloodDaylight);
+  }
+  if (profile == 1 || origin == 1) {
+    gates |= daylightBit(SecondaryRepeatDaylight);
+    if (flood) gates |= daylightBit(SecondaryFloodDaylight);
+  }
+  return !relayDaylightBlocks(gates);
 }
 
 bool CommonCLI::handleRelayDaylightCommand(const char* command, char* reply) {
@@ -332,35 +376,67 @@ bool CommonCLI::handleRelayDaylightCommand(const char* command, char* reply) {
       else {
         updateRelayDaylight(true);
         snprintf(reply, 157, "> %s sunset=%+dm sunrise=%+dm state=%s", active.enabled ? "on" : "off",
-            int(active.sunsetOffset), int(active.sunriseOffset), daylightLabel(_relay_daylight.states[scope]));
+            int(active.sunsetOffset), int(active.sunriseOffset), daylightLabel(_relay_daylight.windows[scope].state));
+        if (active.batteryBelow) {
+          const size_t len = strlen(reply);
+          snprintf(reply + len, 157 - len, " below=%u%% blocked=%s", unsigned(active.batteryBelow),
+              relayDaylightBlocks(schedule::daylightBit(scope)) ? "yes" : "no");
+        }
       }
       return true;
     }
 
     auto candidate = active;
-    if (emergencyValue(value, "off")) candidate.enabled = false;
-    else if (emergencyValue(value, "on")) candidate.enabled = true;
+    const char* qualifier;
+    if (emergencyCommand(value, "off", qualifier)) candidate.enabled = false;
+    else if (emergencyCommand(value, "on", qualifier)) candidate.enabled = true;
     else {
       constexpr unsigned limit = schedule::MaxRelayDaylightOffset;
-      if (!parseMinuteOffset(value, candidate.sunsetOffset, limit) || *value != ','
-          || !parseMinuteOffset(++value, candidate.sunriseOffset, limit) || *value) {
-        snprintf(reply, 157, "Error: use %s on|off|sunset,sunrise (-720..720 min)", entry.set);
+      qualifier = value;
+      if (!parseMinuteOffset(qualifier, candidate.sunsetOffset, limit) || *qualifier != ','
+          || !parseMinuteOffset(++qualifier, candidate.sunriseOffset, limit)
+          || (*qualifier && qualifier[-1] != ' ' && qualifier[-1] != '\t')) {
+        snprintf(reply, 157, "Error: use %s on|off|sunset,sunrise [below=1-100|off]", entry.set);
         return true;
       }
       candidate.enabled = true;
     }
+    if (*qualifier) {
+      int16_t below = 0;
+      if (strncmp(qualifier, "below=", 6)) {
+        snprintf(reply, 157, "Error: use below=1-100 or below=off");
+        return true;
+      }
+      qualifier += 6;
+      if (!emergencyValue(qualifier, "off")
+          && (!parseMinuteOffset(qualifier, below, 100) || below < 1 || *qualifier)) {
+        snprintf(reply, 157, "Error: use below=1-100 or below=off");
+        return true;
+      }
+      candidate.batteryBelow = uint8_t(below);
+    }
 
     if (candidate.enabled != active.enabled || candidate.sunsetOffset != active.sunsetOffset
-        || candidate.sunriseOffset != active.sunriseOffset) {
+        || candidate.sunriseOffset != active.sunriseOffset || candidate.batteryBelow != active.batteryBelow) {
+      if (scope == schedule::Radio2Daylight && _radio_profiles.hasReplyMutation()) {
+        snprintf(reply, 157, "Error: radio2 change pending");
+        return true;
+      }
+      const auto bit = schedule::daylightBit(scope);
       uint8_t bytes[schedule::RelayDaylightRecordSize];
       schedule::encode(bytes, candidate);
-      if ((_relay_daylight_blocked & entry.blockedBit)
+      if ((_relay_daylight_blocked & bit)
           || !writePowerSettings(_relay_daylight_fs, entry.path, bytes, sizeof(bytes))) {
         snprintf(reply, 157, "Error: %s save unconfirmed; active policy unchanged", entry.set + 4);
         return true;
       }
       active = candidate;
+      if (active.enabled) _relay_daylight.enabled |= bit;
+      else _relay_daylight.enabled &= ~bit;
+      _relay_daylight.windows[scope] = {};
+      _relay_daylight.night &= ~bit;
       _relay_daylight.sampled = false;
+      if (scope == schedule::Radio2Daylight) _radio_profiles.deferSecondaryDaylightForReply();
     }
     snprintf(reply, 157, "OK");
     return true;
@@ -390,9 +466,6 @@ uint32_t CommonCLI::emergencySleepMilliseconds() {
 
 bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {
   if (!command || !reply) return false;
-#if MESH_ENABLE_BATTERY_FORWARDING
-  if (handleRelayDaylightCommand(command, reply)) return true;
-#endif
   if (handlePowerScheduleCommand(command, reply)) return true;
   const char* value;
   if (emergencyCommand(command, "get power.emergency", value)) {

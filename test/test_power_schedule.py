@@ -272,6 +272,73 @@ class PowerScheduleTests(unittest.TestCase):
   check(reboot, true, true);
 ''', platform="NRF52_PLATFORM")
 
+    def test_daylight_and_battery_conditions_for_radio2_and_forwarding(self):
+        self.cli(r'''
+  Board board; Clock clock; FILESYSTEM fs; Prefs prefs; Sensors sensors;
+  prefs.node_lat = 47.6; prefs.node_lon = -122.3;
+  const uint32_t night = 1782000000 + 8 * 3600;
+  const uint32_t dawn = mesh::solar::evaluate(night, 47600000, -122300000).nextChangeUtc;
+  const uint32_t dusk = mesh::solar::evaluate(dawn, 47600000, -122300000).nextChangeUtc;
+  CommonCLI cli(board, clock, prefs, sensors);
+  cli.loadPowerSettingsForTest(&fs);
+  cli._battery_forward_settings.enabled = 0;
+  char reply[160];
+  auto command = [&](CommonCLI& target, const char* text, const char* expected) {
+    assert(target.dispatchPowerSettingsForTest(text, reply));
+    assert(strncmp(reply, expected, strlen(expected)) == 0);
+  };
+  auto at = [&](uint32_t utc, uint16_t mv) {
+    clock.time = utc; board.mv = mv; nowMs += mesh::batteryforward::SampleIntervalMs;
+    cli.serviceRadio2Daylight();
+  };
+  const auto allowFlood = [&] { return cli.batteryAllowsForward(true, 0, UINT8_MAX, 0); };
+  at(dusk - 1, 3540); // 45%
+  command(cli, "set radio2.daylight 0,0 below=60", "OK");
+  command(cli, "set flood.daylight +60,0 below=50", "OK");
+  command(cli, "set radio2.daylight on below=101", "Error:");
+  cli.serviceRadio2Daylight();
+  assert(cli._radio_profiles.allowed && allowFlood());
+  at(dusk, 3720); // 60% exactly
+  assert(cli._radio_profiles.allowed && allowFlood());
+  at(dusk + 3599, 3540);
+  assert(!cli._radio_profiles.allowed && allowFlood());
+  at(dusk + 3600, 3540);
+  assert(!cli._radio_profiles.allowed && !allowFlood());
+  at(dusk + 3610, 3600); // 50% exactly
+  assert(!cli._radio_profiles.allowed && allowFlood());
+  command(cli, "get radio2.daylight", "> on sunset=+0m sunrise=+0m state=night below=60% blocked=yes");
+  CommonCLI reboot(board, clock, prefs, sensors);
+  reboot.loadPowerSettingsForTest(&fs);
+  reboot.serviceRadio2Daylight();
+  assert(!reboot._radio_profiles.allowed);
+  command(reboot, "set radio2.daylight off", "OK");
+  reboot.serviceRadio2Daylight();
+  assert(reboot._radio_profiles.allowed);
+  command(reboot, "set radio2.daylight on below=off", "OK");
+  reboot.serviceRadio2Daylight();
+  assert(!reboot._radio_profiles.allowed);
+  at(dusk + 3620, 0); // unavailable
+  assert(cli._radio_profiles.allowed && allowFlood());
+  at(mesh::solar::evaluate(clock.time, 47600000, -122300000).nextChangeUtc, 3540);
+  assert(cli._radio_profiles.allowed && allowFlood());
+
+  at(dusk + 5, 3900);
+  command(cli, "set direct.daylight on", "OK");
+  command(cli, "set dm.daylight on", "OK");
+  command(cli, "set radio2.flood.daylight on", "OK");
+  command(cli, "set radio.repeat.daylight off", "OK");
+  assert(!cli.batteryAllowsForward(false, 0, UINT8_MAX, 0));
+  assert(!cli.batteryAllowsForward(true, 0, PAYLOAD_TYPE_TXT_MSG, 0));
+  assert(allowFlood());
+  mesh::Packet crossed{true,true};
+  crossed.radio_profile = 0; crossed.radio_origin = 1;
+  assert(!cli.batteryAllowsTransmit(&crossed));
+  crossed.radio_profile = 1; crossed.radio_origin = 0;
+  assert(!cli.batteryAllowsTransmit(&crossed));
+  crossed.forwarded = false;
+  assert(cli.batteryAllowsTransmit(&crossed));
+''')
+
     def test_daylight_controls_work_without_a_radio_sleep_backend(self):
         body = r'''
   Board board; Clock clock; FILESYSTEM fs; Prefs prefs; Sensors sensors;

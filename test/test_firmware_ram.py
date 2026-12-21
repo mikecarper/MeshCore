@@ -126,7 +126,7 @@ class FirmwareRamTest(unittest.TestCase):
         disabled = ram.requirements("ESP32_PLATFORM", {
             "MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE": 0,
         }, target)
-        self.assertEqual(active["components"][component], 31 * 328 + 16)
+        self.assertEqual(active["components"][component], 31 * 332 + 16)
         self.assertNotIn(component, disabled["components"])
         self.assertNotIn(component, ram.requirements(
             "NRF52_PLATFORM", {}, "RAK_4631_room_server")["components"])
@@ -623,9 +623,9 @@ int main() {
                 larger = ram.requirements("NRF52_PLATFORM", {
                     **selected, "FLOOD_PACKET_FILTER_SLOTS": 32,
                 }, target)
-                self.assertEqual(larger["components"]["flood_filter_table"], 32 * 296 + 16)
+                self.assertEqual(larger["components"]["flood_filter_table"], 32 * 300 + 16)
                 self.assertEqual(larger["components"]["flood_rule_activity"], 7 * (32 + 2) * 4 + 16)
-                self.assertEqual(larger["required_heap_bytes"] - original["required_heap_bytes"], 28 * (296 + 7 * 4))
+                self.assertEqual(larger["required_heap_bytes"] - original["required_heap_bytes"], 28 * (300 + 7 * 4))
                 for name, value in original["components"].items():
                     if name not in ("flood_filter_table", "flood_rule_activity"):
                         self.assertEqual(larger["components"][name], value)
@@ -637,7 +637,7 @@ int main() {
                 self.assertEqual(larger["components"]["ota_generic_source_buffers"], 1536 + 2048 + 32)
                 self.assertEqual(larger["components"]["allocation_and_transient_margin"], 4096)
                 self.assertEqual(larger["components"].get("host_kiss_codec", 0), 2048 if full else 0)
-                self.assertEqual(larger["required_heap_bytes"], 78985 if full else 76937)
+                self.assertEqual(larger["required_heap_bytes"], 79113 if full else 77065)
                 self.assertEqual(larger["required_contiguous_bytes"], 13825)
 
     def test_t096_canvas_configuration_does_not_reduce_companion_capacities(self):
@@ -704,7 +704,7 @@ int main() {
             "ENABLE_OTA": 1, "OTA_HEAP_CONTEXT": 1,
         }, "GEPRC_Linkflow_900_repeater")
         self.assertEqual(policy["components"]["client_table"], 32 * 320 + 16)
-        self.assertEqual(policy["components"]["flood_filter_table"], 63 * 296 + 16)
+        self.assertEqual(policy["components"]["flood_filter_table"], 63 * 300 + 16)
         self.assertEqual(policy["components"]["ota_context"], 16384 + 16)
         self.assertGreaterEqual(policy["required_contiguous_bytes"], 16384 + 16)
         reduced = ram.requirements("STM32_PLATFORM", {
@@ -1377,7 +1377,7 @@ int main() {
         self.assertEqual(components["display_pixels_and_driver"], 2048)
         self.assertEqual(combined["required_heap_bytes"] - legacy["required_heap_bytes"], 3072)
         self.assertEqual(components["loop_and_callback_stacks"], 8192 + 3072)
-        self.assertEqual(components["flood_filter_table"], 63 * 296 + 16)
+        self.assertEqual(components["flood_filter_table"], 63 * 300 + 16)
         # An alternate port selects the same bridge instead of allocating two.
         alternate = ram.requirements("NRF52_PLATFORM", {
             **defines, "RAK4631_COMBINED_ETHERNET": 1,
@@ -1488,7 +1488,7 @@ int main() {
         alias = ram.requirements("ESP32_PLATFORM", {"MESH_CLIENT_REPEATER_ONLY": 1},
                                  "custom_companion_alias")
         self.assertEqual(alias["components"]["client_table"], 32 * 284 + 16)
-        self.assertEqual(alias["components"]["flood_filter_table"], 63 * 296 + 16)
+        self.assertEqual(alias["components"]["flood_filter_table"], 63 * 300 + 16)
         self.assertEqual(alias["components"]["neighbor_history"], 2048 * 9 + 16)
         self.assertEqual(alias["components"]["radio_packet_pool"], 10240)
 
@@ -1581,7 +1581,7 @@ int main() {
             "sd_fat_volume_and_files": 2048,
             "radio_packet_pool": 10240,
             "client_table": 9104,
-            "flood_filter_table": 63 * 296 + 16,
+            "flood_filter_table": 63 * 300 + 16,
             "flood_rule_activity": 7 * (63 + 2) * 4 + 16,
             "ota_generic_source_buffers": 3616,
             "ota_encoder_workspace": 1040,
@@ -1590,15 +1590,14 @@ int main() {
             "screen_objects_and_history": 2048,
             "allocation_and_transient_margin": 4096,
         })
-        self.assertEqual(selected["required_heap_bytes"], 82420)
-        self.assertEqual(selected["required_contiguous_bytes"], 63 * 296 + 16)
-        # Rule compaction and same-driver OLED accounting retain the other
-        # reserves. Payload-bound narrowing saves another four bytes per row.
+        self.assertEqual(selected["required_heap_bytes"], 82672)
+        self.assertEqual(selected["required_contiguous_bytes"], 63 * 300 + 16)
+        # Rule storage and same-driver OLED accounting retain the other reserves.
         # Neither a one-byte deficit nor the old failed capacity can bypass
         # the existing real-ELF gate.
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "firmware.elf"
-            for available, expected in ((81668, False), (82419, False), (82420, True)):
+            for available, expected in ((81668, False), (82671, False), (82672, True)):
                 with self.subTest(available=available):
                     elf32(path, {"__HeapBase": (0x20010000, 0),
                                  "__HeapLimit": (0x20010000 + available, 0)})
@@ -1692,13 +1691,13 @@ int main() {
         }
         full = ram.requirements("ESP32_PLATFORM", defines, "Heltec_v3_repeater_observer_mqtt")
         parts = full["components"]
-        self.assertEqual(full["required_heap_bytes"], 203268)
+        self.assertEqual(full["required_heap_bytes"], 203520)
         self.assertEqual(parts["display_pixels_and_driver"], 2048)
         self.assertEqual(parts["uart_bridge_and_driver"], 3072 + 4096)
         self.assertEqual(parts["wireless_stacks"], 49152)
         self.assertEqual(parts["mqtt_startup_allowance"], 24576)
         self.assertEqual(parts["allocation_and_transient_margin"], 16384)
-        self.assertEqual(full["required_contiguous_bytes"], 63 * 296 + 16)
+        self.assertEqual(full["required_contiguous_bytes"], 63 * 300 + 16)
         for driver, expected in (("SH1106Display", 2048), ("SH1107Display", 4096),
                                  ("ST7735Display", 25602)):
             with self.subTest(driver=driver):
@@ -1709,7 +1708,7 @@ int main() {
                 self.assertEqual(other["components"], {
                     **parts, "display_pixels_and_driver": expected,
                 })
-                self.assertEqual(other["required_contiguous_bytes"], max(63 * 296 + 16, expected))
+                self.assertEqual(other["required_contiguous_bytes"], max(63 * 300 + 16, expected))
 
     def test_sh1106_full_mqtt_release_profile_is_linked_in_ci(self):
         workflow = (ROOT / ".github/workflows/run-unit-tests.yml").read_text()

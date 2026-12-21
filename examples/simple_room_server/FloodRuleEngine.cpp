@@ -374,9 +374,12 @@ FloodRuleEngine::FloodRuleEngine()
   memset(_entries, 0, sizeof(Entry) * RULE_SLOTS);
 }
 
-void FloodRuleEngine::begin(FILESYSTEM* fs, RegionMap* regions, mesh::RNG* rng) {
+void FloodRuleEngine::begin(FILESYSTEM* fs, RegionMap* regions, mesh::RNG* rng,
+                           BatteryReader read_battery, const void* battery_context) {
   _fs = fs;
   _regions = regions;
+  _read_battery = read_battery;
+  _battery_context = battery_context;
   if (rng) rng->random(reinterpret_cast<uint8_t*>(&_probability_seed), sizeof(_probability_seed));
   load();
 }
@@ -938,6 +941,9 @@ uint32_t FloodRuleEngine::evaluate(
                      incoming_region, context)) {
       continue;
     }
+    if (entry.extra.battery_max_plus_one
+        && !FloodRuleExtensions::matchesBattery(entry.extra,
+            _read_battery ? _read_battery(_battery_context) : UINT8_MAX)) continue;
     bool authenticated = true;
     if (FloodFilterPolicy::channelRequiresAuthentication(
             entry.channel_key_len)) {

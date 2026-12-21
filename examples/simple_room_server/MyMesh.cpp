@@ -1858,7 +1858,7 @@ void MyMesh::onRetryConfigChanged() {
 }
 
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
-  if (!packet || !_cli.batteryAllowsForward(packet->isRouteFlood(), packet->getPathHashCount())) return false;
+  if (!_cli.batteryAllowsForward(packet)) return false;
 #if defined(ESP32_PLATFORM)
   if (_prefs.disable_fwd && !(_prefs.trace_when_repeat_off == 1
       && packet->isRouteDirect() && packet->getPayloadType() == PAYLOAD_TYPE_TRACE)) return false;
@@ -3114,7 +3114,8 @@ void MyMesh::begin(FILESYSTEM *fs) {
     MESH_DEBUG_PRINTLN("Room topic unavailable; stored image preserved");
   }
 #if MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
-  flood_rules.begin(_fs, &region_map, getRNG());
+  flood_rules.begin(_fs, &region_map, getRNG(),
+      [](const void* context) { return static_cast<const CommonCLI*>(context)->forwardingBatteryPercent(); }, &_cli);
 #endif
 
   // establish default-scope

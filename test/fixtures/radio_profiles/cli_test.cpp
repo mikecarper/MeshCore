@@ -1294,6 +1294,36 @@ static void regionalMediaMeshPresets() {
 }
 
 int main(int argc, char** argv) {
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  {
+    Fixture f(true);
+    f.cmd("set radio2 911.5,62.5,7,6,rxtx");
+    f.advance(2000);
+    const auto generation = f.radio.p.generation[1];
+    assert(f.radio.p.enabled() && f.radio.p.canTransmit(1));
+    f.cli.beginReplyCommand();
+    f.cli.deferSecondaryDaylightForReply();
+    f.cli.endReplyCommand();
+    f.cli.setSecondaryDaylightAllowed(false);
+    f.advance(2000);
+    assert(f.radio.p.canTransmit(1) && f.radio.p.generation[1] == generation);
+    assert(f.cli.finishReplyMutation(true));
+    f.advance(1);
+    assert(!f.radio.p.enabled() && !f.radio.p.canTransmit(1, true) && f.radio.p.canTransmit(0));
+    assert(f.radio.p.generation[1] != generation);
+    assert(f.cli.savedSecondaryConfig().mode == mesh::RadioProfileMode::RxTx);
+    f.cmd("set tempradio2 912.5,62.5,7,6,rx,1");
+    f.advance(2000);
+    assert(!f.radio.p.enabled());
+    f.advance(60000);
+    f.cli.setSecondaryDaylightAllowed(true);
+    assert(f.radio.p.canTransmit(1) && f.radio.p.secondary.params.freq == 911.5f);
+    f.cli.setSecondaryDaylightAllowed(false);
+    f.cmd("set radio2 off");
+    f.cli.setSecondaryDaylightAllowed(true);
+    assert(!f.radio.p.enabled());
+  }
+#endif
   {
     Fixture f;
     f.cmd("set radio2.only on 0123456789abcdef", false);

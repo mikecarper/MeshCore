@@ -1946,7 +1946,7 @@ CLI omit repeater filters. The available settings depend on the build.
 
 | Group | Values and how to read them |
 | --- | --- |
-| Repeating and flooding | `repeat.battery` and `flood.battery` give enabled state, pause percentage and resume percentage. A resume value of `0` selects the default margin. The daylight fields give enabled state, then minutes relative to sunset and sunrise. A hop exception of `0` allows zero hops. `off` disables the exception. |
+| Repeating and flooding | `repeat.battery` and `flood.battery` give enabled state, pause percentage and resume percentage. A resume value of `0` selects the default margin. Daylight fields give enabled state, minutes relative to sunset and sunrise, and an optional `below=N` battery condition. A hop exception of `0` allows zero hops. `off` disables the exception. |
 | Second radio | `radio2`, `radio2.cross` and `radio2.advert`. The live `radio2.timing` report comes last. |
 | Retries | Preset, direct retry parameters, flood retry limits, prefixes, ignored prefixes and numbered bridge buckets. |
 | Power and GPS | Selected CPU MHz or `auto`, GPS mode, GPS clock interval in hours or `default`, and the observer's radio watchdog interval where supported. |
@@ -4184,21 +4184,35 @@ set flood.battery off
 
 #### Schedule forwarding around sunrise and sunset
 
+| Setting | What pauses outside the window |
+| --- | --- |
+| `repeat.daylight` | All relays |
+| `flood.daylight` | Flood-route relays |
+| `direct.daylight` | Direct-route relays |
+| `dm.daylight` | Private text relays on either route, including relayed admin text |
+| `radio.repeat.daylight`, `radio2.repeat.daylight` | All relays using the selected profile |
+| `radio.flood.daylight`, `radio2.flood.daylight` | Flood-route relays using the selected profile |
+| `radio2.daylight` | All Radio2 receive and transmit activity |
+
+Use `get <setting>` or `set <setting> <on|off|sunset_offset,sunrise_offset> [below=N|off]`.
+Each schedule starts disabled and with zero offsets. The first offset is
+relative to sunset and the second to sunrise, each in minutes from -720 to
++720. An offset pair enables the schedule. `off` keeps the offsets and battery
+condition for the next `on`. If the adjusted sunrise falls at or after the
+adjusted sunset, that day's window is closed.
+
 ```text
-get repeat.daylight
-set repeat.daylight <on|off|sunset_offset,sunrise_offset>
-get flood.daylight
-set flood.daylight <on|off|sunset_offset,sunrise_offset>
+set radio2.daylight 0,0 below=60
+set flood.daylight +60,0 below=50
+set dm.daylight -30,+15
 ```
 
-`set flood.daylight -30,+15` pauses flood relaying 30 minutes before sunset
-and resumes it 15 minutes after sunrise. Use `set repeat.daylight -30,+15`
-to apply the same window to all relaying. The two schedules are saved
-independently. The offsets are in minutes and each can range from -720 to +720.
-An offset pair enables the corresponding schedule. `off` keeps the offsets
-for the next `on`. Both offsets start at zero. If the adjusted sunrise falls
-at or after the adjusted sunset for a day, that day's forwarding window is
-closed.
+`below=N` requires both the night window and a local battery reading strictly
+below N percent (1 to 100). At exactly N percent the schedule permits the
+mode. A missing battery reading leaves the mode available. The battery
+percentage uses the node's configured empty and full voltages and is sampled
+at most once every 30 seconds during ordinary evaluation. Use
+`set flood.daylight on below=off` to remove just the battery condition.
 
 The repeater uses its UTC clock and saved coordinates, or a fresh cached GPS
 fix when the coordinates are unset. It evaluates the schedule onboard. Without
@@ -4206,11 +4220,18 @@ valid time or position the schedule leaves forwarding available. During polar
 day or night, the continuous daylight state applies until solar crossings
 return.
 
-The schedules apply to queued relays as well as incoming relay traffic. When
-both schedules are enabled, a flood must be inside both windows. Direct relays
-use the `repeat.daylight` window. The node's own transmissions, admin replies,
-and bridge exports remain available. The battery cutoffs and existing forwarding
-rules still apply. Each getter reports `day` or `night` for its adjusted window.
+Relay schedules apply to queued relays as well as incoming relay traffic.
+Every applicable schedule must allow the relay. Cross-profile relays must pass
+the relevant schedules on both profiles. Relay schedules leave the node's own
+transmissions, admin replies, and bridge exports available. The battery cutoffs
+and existing forwarding rules still apply. Hop exceptions apply to the global
+`repeat.daylight` and `flood.daylight` settings.
+
+`radio2.daylight` stops scanning and transmitting on Radio2. The primary
+remains available and can use its configured RX power saving and idle sleep.
+When the block lifts, Radio2 resumes its saved mode and frequency. Temporary
+profiles still expire on schedule. Each getter reports `day`, `night`, or
+`unknown`. A battery-qualified schedule also reports whether it is blocking.
 These commands are available on ESP32, nRF52, RP2040, and STM32 infrastructure
 builds with battery forwarding. This includes the standard RAK3401 repeater.
 The flash-constrained Wio-E5 Mini repeater build omits battery and daylight

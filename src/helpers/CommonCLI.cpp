@@ -291,6 +291,9 @@ void CommonCLI::loop() {
     recoverMediaMeshRegions();
     servicePendingTxPower();
     servicePendingRxSettings();
+#if MESH_ENABLE_RELAY_DAYLIGHT
+    serviceRadio2Daylight();
+#endif
     _radio_profiles.loop();
 #if MESH_ENABLE_RADIO_PRESETS
     _radio_presets.loop(millis());
@@ -1526,6 +1529,9 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
   _prefs->freq = radio_frequency;
 #endif
   _radio_profiles.adoptPrimaryPreamble(_prefs->primary_radio_preamble);
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  serviceRadio2Daylight();
+#endif
   _radio_profiles.stagePrimary(_prefs->primary_radio_preamble, false);
 #if MESH_ENABLE_RADIO_PRESETS
   // After prefs are final. A preset left pending by a reboot is reverted here
@@ -7003,8 +7009,9 @@ bool CommonCLI::appendConfigSettings(uint32_t sender_timestamp, mesh::config::Pa
     page.add(flood ? cfg::FloodBattery : cfg::RepeatBattery, value);
 #if MESH_ENABLE_RELAY_DAYLIGHT
     const auto& window = _relay_daylight.settings[flood];
-    sprintf(value, "%s,%d,%d", window.enabled ? "on" : "off",
+    const int len = sprintf(value, "%s,%d,%d", window.enabled ? "on" : "off",
             int(window.sunsetOffset), int(window.sunriseOffset));
+    if (window.batteryBelow) sprintf(value + len, ",below=%u", unsigned(window.batteryBelow));
     page.add(flood ? cfg::FloodDay : cfg::RepeatDay, value);
 #endif
     const auto hops = flood ? _forward_hops.flood : _forward_hops.repeat;
@@ -7107,7 +7114,21 @@ bool CommonCLI::appendConfigSettings(uint32_t sender_timestamp, mesh::config::Pa
   page.add(cfg::Eth, "preferred,dhcp");
   if (!read(cfg::Link)) return false;
 #endif
-  return read(cfg::Timing);
+  if (!read(cfg::Timing)) return false;
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  namespace schedule = mesh::powerschedule;
+  static_assert(cfg::Radio2Day - cfg::DirectDay == schedule::Radio2Daylight - schedule::DirectDaylight,
+                "Daylight config fields must match the scope order");
+  for (unsigned scope = schedule::DirectDaylight; scope <= schedule::Radio2Daylight && !page.done(); ++scope) {
+    const auto& window = _relay_daylight.settings[scope];
+    if (!window.enabled && !window.sunsetOffset && !window.sunriseOffset && !window.batteryBelow) continue;
+    const int len = sprintf(value, "%s,%d,%d", window.enabled ? "on" : "off",
+            int(window.sunsetOffset), int(window.sunriseOffset));
+    if (window.batteryBelow) sprintf(value + len, ",below=%u", unsigned(window.batteryBelow));
+    page.add(cfg::DirectDay + scope - schedule::DirectDaylight, value);
+  }
+#endif
+  return true;
 }
 
 void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* reply) {

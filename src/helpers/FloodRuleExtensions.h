@@ -43,9 +43,11 @@ struct Fields {
   // uppercase origin key here, with space for a complete 32-byte key in hex.
   char sender[64];
   char text[2 * PUB_KEY_SIZE + 1];
+  uint8_t battery_min;
+  uint8_t battery_max_plus_one;  // Zero means no condition, including for legacy rows.
 };
 static_assert(MAX_PACKET_PAYLOAD <= UINT8_MAX, "Extended rule payload bounds need one byte");
-static_assert(sizeof(Fields) == 138, "Update the extended filter RAM budget");
+static_assert(sizeof(Fields) == 140, "Update the extended filter RAM budget");
 
 template<typename Entry>
 inline bool allowFleetRow(const Entry* entries, unsigned count, uint8_t row, uint8_t owner) {
@@ -58,7 +60,7 @@ inline bool hasFields(const Fields& fields) {
   return fields.fleet_owner || fields.min_payload || fields.max_payload || fields.route
       || fields.probability || fields.path_position || fields.disabled || fields.payload_set || fields.rate_key
       || fields.path_tail[0] || fields.path_tail[1] || fields.path_tail[2]
-      || fields.sender[0] || fields.text[0];
+      || fields.sender[0] || fields.text[0] || fields.battery_max_plus_one;
 }
 
 inline bool sameFields(const Fields& left, const Fields& right) {
@@ -66,6 +68,7 @@ inline bool sameFields(const Fields& left, const Fields& right) {
       && left.route == right.route && left.probability == right.probability
       && left.path_position == right.path_position && left.disabled == right.disabled
       && left.payload_set == right.payload_set && left.advert == right.advert && left.rate_key == right.rate_key
+      && left.battery_min == right.battery_min && left.battery_max_plus_one == right.battery_max_plus_one
       && !memcmp(left.path_tail, right.path_tail, sizeof(left.path_tail))
       && !strcmp(left.sender, right.sender) && !strcmp(left.text, right.text);
 }
@@ -132,6 +135,8 @@ inline bool validFields(const Fields& fields) {
   return selectors && fields.fleet_owner <= 4 && fields.route <= AnyRoute && fields.probability <= 100
       && fields.path_position <= Exact && fields.rate_key <= Destination
       && (!fields.rate_key || (!fields.advert && !fields.sender[0] && !fields.text[0]))
+      && fields.battery_max_plus_one <= 101
+      && (fields.battery_max_plus_one ? fields.battery_min < fields.battery_max_plus_one : !fields.battery_min)
       && fields.min_payload <= MAX_PACKET_PAYLOAD
       && fields.max_payload <= MAX_PACKET_PAYLOAD
       && (!fields.payload_set || fields.min_payload <= fields.max_payload);
@@ -217,11 +222,35 @@ inline bool enabledValue(const char* value, uint8_t& disabled) {
   return true;
 }
 
+inline bool parseRange(const char* value, uint16_t limit, uint16_t& minimum, uint16_t& maximum) {
+  char range[20];
+  if (strlen(value) >= sizeof(range)) return false;
+  strcpy(range, value);
+  char* separator = strchr(range, '-');
+  char* plus = strchr(range, '+');
+  if (separator) *separator++ = 0;
+  if (plus) *plus = 0;
+  if (!unsignedValue(range, limit, minimum)) return false;
+  if (separator) return !plus && unsignedValue(separator, limit, maximum) && minimum <= maximum;
+  maximum = plus ? limit : minimum;
+  return !plus || !plus[1];
+}
+
 // Return 0 for an existing-parser token, 1 when handled, -1 on invalid input.
 inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* reply) {
   const char* value = strchr(token, '=');
   if (!value) return 0;
   const size_t length = size_t(value++ - token);
+  if (length == 7 && !strncmp(token, "battery", 7)) {
+    uint16_t minimum, maximum;
+    if (fields.battery_max_plus_one || !parseRange(value, 100, minimum, maximum)) {
+      strcpy(reply, "Err - use battery=N, N+, or N-M (0-100 percent) once");
+      return -1;
+    }
+    fields.battery_min = uint8_t(minimum);
+    fields.battery_max_plus_one = uint8_t(maximum + 1);
+    return 1;
+  }
   // Every explicit key is nonzero, so the value itself detects a duplicate.
   if (length == 2 && !strncmp(token, "by", 2)) {
     const RateKey key = !strcmp(value, "src") ? Source : !strcmp(value, "dst") ? Destination
@@ -259,29 +288,13 @@ inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* re
     if (valid) strcpy(bit == 0 ? fields.sender : fields.text, value);
     else strcpy(reply, "Err - invalid pattern (maximum 63 bytes)");
   } else if (bit == 2) {
-    char range[20];
-    valid = strlen(value) < sizeof(range);
+    uint16_t minimum, maximum;
+    valid = parseRange(value, MAX_PACKET_PAYLOAD, minimum, maximum);
     if (valid) {
-      strcpy(range, value);
-      char* separator = strchr(range, '-');
-      char* plus = strchr(range, '+');
-      if (separator) *separator++ = 0;
-      if (plus) *plus = 0;
-      uint16_t minimum = 0, maximum = 0;
-      valid = unsignedValue(range, MAX_PACKET_PAYLOAD, minimum);
-      if (valid && separator) valid = !plus
-          && unsignedValue(separator, MAX_PACKET_PAYLOAD, maximum)
-          && minimum <= maximum;
-      else if (valid) {
-        valid = !plus || plus[1] == 0;
-        maximum = plus ? MAX_PACKET_PAYLOAD : minimum;
-      }
-      if (valid) {
-        fields.min_payload = uint8_t(minimum);
-        fields.max_payload = uint8_t(maximum);
-      }
+      fields.min_payload = uint8_t(minimum);
+      fields.max_payload = uint8_t(maximum);
+      fields.payload_set = 1;
     }
-    if (valid) fields.payload_set = 1;
     if (!valid) strcpy(reply, "Err - len is N, N+, or N-M payload bytes");
   } else if (bit == 3) {
     if (!strcmp(value, "flood") || !strcmp(value, "f")) fields.route = FloodRoute;
@@ -343,6 +356,11 @@ inline bool matchesEnvelope(const Fields& fields, const mesh::Packet* packet, ui
 inline bool matchesProbability(const Fields& fields, uint32_t roll) {
   return fields.probability == 0 || fields.probability == 100
       || roll % 100U < fields.probability;
+}
+
+inline bool matchesBattery(const Fields& fields, uint8_t percentage) {
+  return !fields.battery_max_plus_one
+      || (percentage >= fields.battery_min && percentage < fields.battery_max_plus_one);
 }
 
 // A received packet can be evaluated during both timing and forwarding.
@@ -507,12 +525,12 @@ bool readFields(File& file, Fields& fields) {
       || minimum > MAX_PACKET_PAYLOAD || maximum > MAX_PACKET_PAYLOAD) return false;
   fields.min_payload = uint8_t(minimum);
   fields.max_payload = uint8_t(maximum);
-  // FPF8 flags: bit 7 tags adverts, bits 6:4 select the rate key, bit 0
-  // disables a row. Old shared-rate rows retain their exact encoding.
+  // FPF8 flags: bit 7 tags adverts, bits 6:4 select the rate key, bit 1
+  // adds battery bounds and bit 0 disables a row.
   uint8_t payload_flag = 0, flags = 0, position = 0;
   uint8_t sender_size = 0, text_size = 0;
   if (!read(&fields.route, 1) || !read(&fields.probability, 1)
-      || !read(&position, 1) || position > Exact || !read(&flags, 1) || (flags & 0x0E)
+      || !read(&position, 1) || position > Exact || !read(&flags, 1) || (flags & 0x0C)
       || !read(&payload_flag, 1)) return false;
   fields.path_position = position;
   fields.disabled = flags & 1;
@@ -527,14 +545,18 @@ bool readFields(File& file, Fields& fields) {
       && read(&sender_size, 1) && sender_size < sizeof(fields.sender)
       && read(fields.sender, sender_size) && !memchr(fields.sender, 0, sender_size)
       && read(&text_size, 1) && text_size < sizeof(fields.text)
-      && read(fields.text, text_size) && !memchr(fields.text, 0, text_size) && validFields(fields);
+      && read(fields.text, text_size) && !memchr(fields.text, 0, text_size)
+      && (!(flags & 2) || (read(&fields.battery_min, 1) && read(&fields.battery_max_plus_one, 1)
+                           && fields.battery_max_plus_one))
+      && validFields(fields);
 }
 
 template <typename Writer>
 bool writeFields(Writer& write, const Fields& fields) {
   const uint16_t minimum = fields.min_payload, maximum = fields.max_payload;
   const uint8_t position = fields.path_position;
-  const uint8_t flags = fields.disabled | (fields.rate_key << 4) | (fields.advert << 7);
+  const uint8_t flags = fields.disabled | (fields.battery_max_plus_one ? 2 : 0)
+      | (fields.rate_key << 4) | (fields.advert << 7);
   const uint8_t payload_flag = fields.payload_set | (fields.fleet_owner ? 0xA0 | (fields.fleet_owner << 1) : 0);
   uint8_t sender_size = uint8_t(strlen(fields.sender));
   uint8_t text_size = uint8_t(strlen(fields.text));
@@ -544,7 +566,8 @@ bool writeFields(Writer& write, const Fields& fields) {
       && write(&payload_flag, 1)
       && write(fields.path_tail, 3)
       && write(&sender_size, 1) && write(fields.sender, sender_size)
-      && write(&text_size, 1) && write(fields.text, text_size);
+      && write(&text_size, 1) && write(fields.text, text_size)
+      && (!(flags & 2) || (write(&fields.battery_min, 1) && write(&fields.battery_max_plus_one, 1)));
 }
 
 template <typename Writer>
@@ -579,6 +602,8 @@ void appendFields(Writer& writer, const Fields& fields, bool compact) {
       : fields.route == DirectRoute ? (compact ? "d" : "direct") : (compact ? "a" : "any"));
   if (fields.probability)
     writer.append(" %s=%u", compact ? "pr" : "prob", unsigned(fields.probability));
+  if (fields.battery_max_plus_one)
+    writer.append(" battery=%u-%u", unsigned(fields.battery_min), unsigned(fields.battery_max_plus_one - 1));
   if (fields.disabled) writer.append(" %s=off", compact ? "e" : "enabled");
 }
 

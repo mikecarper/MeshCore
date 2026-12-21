@@ -84,6 +84,10 @@ public:
   struct Clock { uint32_t now=0; uint32_t getMillis() const { return now; } } clock, *_ms=&clock;
   mesh::flood_activity::Week<63, uint64_t> flood_rule_activity;
   RegionMap region_map;
+  struct {
+    uint8_t percentage = UINT8_MAX;
+    uint8_t forwardingBatteryPercent() const { return percentage; }
+  } _cli;
   bool save_ok=true;
   unsigned saves=0;
   void setFloodPacketFilter(const char*,char*,bool require_explicit_action=false);
@@ -106,6 +110,8 @@ static void set(MyMesh& mesh,const char* args,bool expected=true,bool strict=tru
   struct Reply {uint8_t before[8];char text[160];uint8_t after[8];} reply;
   memset(&reply,0xa5,sizeof(reply));
   mesh.setFloodPacketFilter(args,reply.text,strict);
+  if (strncmp(reply.text,expected?"OK":"Err",expected?2:3))
+    fprintf(stderr, "%s -> %s\n", args, reply.text);
   assert(!strncmp(reply.text,expected?"OK":"Err",expected?2:3));
   for(uint8_t byte:reply.before)assert(byte==0xa5);
   for(uint8_t byte:reply.after)assert(byte==0xa5);
@@ -563,6 +569,20 @@ static void dailyRuleActivity() {
   assert(counts.handleGet("get fr.stats.2", reply, sizeof(reply), monday + 7 * day, 63, true, active));
   assert(strstr(reply, "Mon 1 1 100.00%"));
 }
+static void batteryConditions() {
+  MyMesh repeater;
+  set(repeater, ".1 type=advert battery=0-49 drop");
+  mesh::Packet packet;
+  packet.header = uint8_t(PAYLOAD_TYPE_ADVERT << 2) | ROUTE_TYPE_FLOOD;
+  packet.payload_len = 40;
+  for (const uint8_t level : {0, 49, 50, 100, 255}) {
+    repeater._cli.percentage = level;
+    const auto matches = repeater.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0);
+    assert(repeater.shouldBlockFloodPacketForward(&packet, matches, nullptr) == (level < 50));
+  }
+  set(repeater, ".2 type=advert battery=50-10 drop", false);
+  set(repeater, ".2 type=advert battery=49 battery=50 drop", false);
+}
 int main() {
   subscriptionOwnership();
   parserAndRollback();
@@ -575,6 +595,7 @@ int main() {
   unscopedTenHopDrops();
   byteLimits();
   dailyRuleActivity();
+  batteryConditions();
 }
 '''
 

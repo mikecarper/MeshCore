@@ -993,7 +993,7 @@ class CommonCLI {
   void loadBatteryForwarding(FILESYSTEM* fs);
   bool saveBatteryForwarding(const mesh::batteryforward::Settings& settings);
   bool saveForwardingHops(const mesh::batteryforward::HopExceptions& limits);
-  void loopBatteryForwarding(bool force = false) const;
+  void loopBatteryForwarding(bool force = false, bool sampleWhenOff = false) const;
   bool handleBatteryForwardingCommand(const char* command, char* reply);
 #else
   void loadBatteryForwarding(FILESYSTEM*) {}
@@ -1016,11 +1016,14 @@ class CommonCLI {
 #if MESH_ENABLE_RELAY_DAYLIGHT
   mutable mesh::powerschedule::RelayDaylightState _relay_daylight;
   FILESYSTEM* _relay_daylight_fs = nullptr;
-  uint8_t _relay_daylight_blocked = 0;
+  uint16_t _relay_daylight_blocked = 0;
   void loadRelayDaylight(FILESYSTEM* fs);
   bool handleRelayDaylightCommand(const char* command, char* reply);
   void updateRelayDaylight(bool force = false) const;
-  bool relayDaylightAllowsForward(bool flood, bool repeatException, bool floodException) const;
+  bool relayDaylightBlocks(uint16_t scopes) const;
+  void serviceRadio2Daylight();
+  bool relayDaylightAllowsForward(bool flood, bool repeatException, bool floodException,
+                                 uint8_t payloadType, uint8_t profile, uint8_t origin) const;
 #endif
   uint16_t batteryEmptyMv() const;
   uint16_t batteryFullMv() const;
@@ -1247,12 +1250,24 @@ public:
       PrefsSaveRouting::Scope scope = PrefsSaveRouting::Scope::Both);
   void loop();
 #if MESH_ENABLE_BATTERY_FORWARDING
-  bool batteryAllowsForward(bool flood, uint8_t incomingFloodHops = UINT8_MAX) const;
+  bool batteryAllowsForward(bool flood, uint8_t incomingFloodHops = UINT8_MAX,
+                            uint8_t payloadType = UINT8_MAX, uint8_t profile = UINT8_MAX,
+                            uint8_t origin = UINT8_MAX) const;
   bool batteryAllowsTransmit(const mesh::Packet* packet) const;
+  uint8_t forwardingBatteryPercent() const {
+    loopBatteryForwarding(false, true);
+    return _battery_forward_state.valid ? _battery_forward_state.percentage : UINT8_MAX;
+  }
 #else
-  bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const { return true; }
+  bool batteryAllowsForward(bool, uint8_t = UINT8_MAX, uint8_t = UINT8_MAX,
+                            uint8_t = UINT8_MAX, uint8_t = UINT8_MAX) const { return true; }
   bool batteryAllowsTransmit(const mesh::Packet*) const { return true; }
+  uint8_t forwardingBatteryPercent() const { return UINT8_MAX; }
 #endif
+  bool batteryAllowsForward(const mesh::Packet* packet) const {
+    return packet && batteryAllowsForward(packet->isRouteFlood(), packet->getPathHashCount(),
+        packet->getPayloadType(), packet->radio_profile, packet->radio_origin);
+  }
 #if MESH_ENABLE_EMERGENCY_POWER
   uint32_t emergencySleepMilliseconds();
   bool emergencyActive() const { return _emergency_power.active(); }

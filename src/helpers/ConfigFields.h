@@ -13,7 +13,9 @@ enum : uint8_t {
   RetryAdvert, Prefixes, Ignore, BridgeRetry, Bucket, Cpu, Gps, Sync, Watchdog, Bridge, Enabled,
   Delay, Source, Rs232, Baud, Uart, Channel, Ingress, Route, Profile, Empty, Full, Cutoff, Boot,
   Alert, Low, Critical, AlertRegion, Mqtt, Iata, MqttTx, MqttRx, Raw, Interval, Slot, Ssid,
-  PowerSave, Tx, WifiCli, Eth, Link, Timing, FieldCount
+  PowerSave, Tx, WifiCli, Eth, Link, Timing,
+  DirectDay, DmDay, RadioRepeatDay, Radio2RepeatDay, RadioFloodDay, Radio2FloodDay, Radio2Day,
+  FieldCount
 };
 static constexpr const char* fields[] = {
   "name", "lat", "lon", "ver", "board", "radio", "tx", "radio.rxgain",
@@ -34,7 +36,9 @@ static constexpr const char* fields[] = {
   "pwrmgt.bootlock", "battery.alert", "battery.alert.low", "battery.alert.critical",
   "battery.alert.region", "mqtt.enabled", "mqtt.iata", "mqtt.tx", "mqtt.rx", "mqtt.raw",
   "mqtt.interval", "mqtt.slot", "wifi.ssid", "wifi.powersave", "wifi.tx", "wifi.cli",
-  "eth.mode", "link.status", "radio2.timing"
+  "eth.mode", "link.status", "radio2.timing",
+  "direct.daylight", "dm.daylight", "radio.repeat.daylight", "radio2.repeat.daylight",
+  "radio.flood.daylight", "radio2.flood.daylight", "radio2.daylight"
 };
 static_assert(sizeof(fields) / sizeof(*fields) == FieldCount && FieldCount < 100, "C2 schema changed");
 

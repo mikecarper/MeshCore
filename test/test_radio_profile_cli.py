@@ -157,6 +157,7 @@ int main() {
                 subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra',
                     f'-DMESH_ENABLE_FLEET_CONTROL={int(fleet_enabled)}',
                     f'-DMESH_ENABLE_CARRIER_TOOLS={int(carrier_enabled)}',
+                    '-DMESH_ENABLE_RELAY_DAYLIGHT=1',
                     '-I', str(ROOT/'test/fixtures/radio_profiles/mocks'),
                     '-I', str(ROOT/'test/mocks'), '-I', str(ROOT/'src'),
                     str(ROOT/'src/helpers/RadioProfileCLI.cpp'),

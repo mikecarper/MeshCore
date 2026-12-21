@@ -19,6 +19,8 @@ HARNESS = r'''
 #define MESH_ENABLE_EMERGENCY_POWER 1
 #define MESH_ENABLE_BATTERY_FORWARDING 1
 #include <helpers/BatteryForwarding.h>
+#include <helpers/EmergencyPowerConfig.h>
+#include <helpers/OperatingSchedule.h>
 #include <helpers/GpsPowerPolicy.h>
 #include <helpers/ConfigRules.h>
 #include "CompanionTelemetryTerminal.h"
@@ -95,9 +97,11 @@ struct CommonCLI {
   bool getLocationProvider() { return true; }
   bool supportsAdvancedRetryConfig() { return true; }
   const char* getRole() { return "repeater"; }
-  struct Daylight {
-    struct {bool enabled; int sunsetOffset, sunriseOffset;} settings[2]={{false,0,0},{true,-5,10}};
-  } _relay_daylight;
+  mesh::powerschedule::RelayDaylightState _relay_daylight;
+  CommonCLI() {
+    _relay_daylight.settings[mesh::powerschedule::FloodDaylight] = {-5,10,true};
+    _relay_daylight.settings[mesh::powerschedule::Radio2Daylight] = {0,0,true,60};
+  }
   mesh::batteryforward::Settings _battery_forward_settings;
   mesh::batteryforward::HopExceptions _forward_hops;
   unsigned batteryEmptyMv() { return 3000; }
@@ -317,6 +321,7 @@ int main() {
     assert(text.find("repeat.hops=0")!=std::string::npos);
     assert(text.find("flood.hops=off")!=std::string::npos);
     assert(text.find("flood.daylight=on,-5,10")!=std::string::npos);
+    assert(text.find("radio2.daylight=on,0,0,below=60")!=std::string::npos);
     assert(text.find("radio2.cross=off")!=std::string::npos);
     assert(text.find("flood.retry.bucket=6 abcdef")!=std::string::npos);
     assert(text.find("cpu.freq=10")!=std::string::npos && text.find("gps=clock")!=std::string::npos);

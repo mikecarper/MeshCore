@@ -141,13 +141,29 @@ bool blocked(mesh::Packet& packet,uint32_t now=0,bool commit=false) {
   if(!result&&commit)rules.commitRates(&packet,matches,now);
   return result;
 }
-void reboot() {rules.begin(&disk,&regions,&rng);}
+uint8_t battery_percentage = UINT8_MAX;
+void reboot() {
+  rules.begin(&disk, &regions, &rng,
+      [](const void* context) { return *static_cast<const uint8_t*>(context); }, &battery_percentage);
+}
 uint32_t seedFor(const mesh::Packet& packet,unsigned slot,unsigned wanted) {
   for(uint32_t seed=0;;++seed)
     if(FloodRuleExtensions::probabilityRoll(&packet,seed,slot,0)%100==wanted)return seed;
 }
 int main() {
   reboot();command("del fr all");
+  command("set fr.1 type=advert battery=0-49 drop");
+  reboot();
+  mesh::Packet battery_packet;
+  battery_packet.header = uint8_t(PAYLOAD_TYPE_ADVERT << 2) | ROUTE_TYPE_FLOOD;
+  battery_packet.payload_len = 40;
+  for (const uint8_t level : {0, 49, 50, 100, 255}) {
+    battery_percentage = level;
+    assert(blocked(battery_packet) == (level < 50));
+  }
+  command("get fr.1");
+  assert(strstr(reply, "battery=0-49"));
+  command("del fr all");
   command("set fr.1 any drop");
   assert(!rules.prepareFleetFilter(1,2));
   assert(rules.prepareFleetFilter(2,2));

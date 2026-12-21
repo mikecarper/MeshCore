@@ -27,7 +27,9 @@ public:
 
   FloodRuleEngine();
 
-  void begin(FILESYSTEM* fs, RegionMap* regions, mesh::RNG* rng = nullptr);
+  using BatteryReader = uint8_t (*)(const void*);
+  void begin(FILESYSTEM* fs, RegionMap* regions, mesh::RNG* rng = nullptr,
+             BatteryReader read_battery = nullptr, const void* battery_context = nullptr);
 
   uint32_t evaluate(const mesh::Packet* packet, bool temp_radio_active,
                     bool incoming_region_allowed,
@@ -93,11 +95,13 @@ private:
   // a small static DRAM window and more internal heap at this point in boot.
   // Allocation is deliberately all-or-nothing.  A node must never fall back
   // to silently running without its configured flood rules.
-  static_assert(sizeof(Entry) <= 328,
+  static_assert(sizeof(Entry) <= 332,
                 "Update the flood-rule runtime RAM budget in check_firmware_ram.py");
   FILESYSTEM* _fs;
   RegionMap* _regions;
   Entry* _entries;
+  BatteryReader _read_battery = nullptr;
+  const void* _battery_context = nullptr;
   uint8_t _fleet_owner = 0;
   uint32_t _probability_seed;
   mesh::flood_activity::Week<RULE_SLOTS, uint32_t> _activity;

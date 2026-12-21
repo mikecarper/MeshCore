@@ -3,6 +3,7 @@
 #include <Dispatcher.h>
 #include <helpers/IdentityStore.h>
 #include <helpers/CLICommandUtils.h>
+#include <helpers/EmergencyPowerConfig.h>
 #include <helpers/FleetControlConfig.h>
 #include <helpers/MeshtextConfig.h>
 
@@ -68,6 +69,9 @@ class RadioProfileCLI {
   // readable backup. Read/I/O failures and an intact backup remain read-only.
   bool recoverable_corrupt_store_ = false;
   bool publish_pending_ = false;
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  bool secondary_daylight_allowed_ = true;
+#endif
 #if !defined(COMPANION_RADIO_FULL) && !MESH_ROLE_COMPANION
   MediaMeshScopeHandler media_scope_handler_ = nullptr;
   void* media_scope_context_ = nullptr;
@@ -93,6 +97,9 @@ class RadioProfileCLI {
   enum class ImageReadResult : uint8_t { Missing, Valid, Invalid, Unreadable };
   enum class RemoteMutation : uint8_t {
     None, Saved, Temporary, Off, TempOff, DeleteTemp, Crossing, OnlyOn, OnlyOff
+#if MESH_ENABLE_RELAY_DAYLIGHT
+    , Daylight
+#endif
 #if MESH_ENABLE_FLEET_CONTROL
     , DeleteSavedSchedule, AddSavedSchedule, AddTemporarySchedule
 #endif
@@ -192,6 +199,10 @@ class RadioProfileCLI {
   bool hasReplyMutation() const { return remote_mutation_ != RemoteMutation::None; }
   uint32_t replyMutationGeneration() const { return remote_generation_; }
   bool finishReplyMutation(bool delivered);
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  void setSecondaryDaylightAllowed(bool allowed);
+  void deferSecondaryDaylightForReply();
+#endif
   // Reconcile existing isolated setups on boot. Failed writes keep the old
   // state intact and retry from loop(); already-Off settings do not write.
   bool ensureCrossingOff();

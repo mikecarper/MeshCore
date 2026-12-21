@@ -1571,6 +1571,12 @@ The scan uses **normal receive**, following the
 channel, followed by the remaining fast-channel visit. It does not use CAD for scanning.
 The separate CAD check before an initial transmission still follows `cad`.
 
+On supported infrastructure builds, `set radio2.daylight 0,0 below=60`
+suspends Radio2 RX and TX when it is after sunset and the battery is below
+60%. Primary returns to its single-profile power settings. Radio2 resumes at
+sunrise or at 60% battery using the saved profile. See
+[daylight controls](cli_commands.md#schedule-forwarding-around-sunrise-and-sunset).
+
 SX1262 dual-profile mode keeps the oscillator running in XOSC standby between
 visits, so each retune does not need to restart the TCXO. It restores the prior
 standby policy when returning to one profile, together with the saved RXPS

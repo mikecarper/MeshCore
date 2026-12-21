@@ -211,7 +211,9 @@ struct Packet {
   bool forwarded;
   bool flood;
   uint8_t relay_received_hops = UINT8_MAX;
+  uint8_t radio_profile = 0, radio_origin = 0, payload_type = UINT8_MAX;
   bool isRouteFlood() const { return flood; }
+  uint8_t getPayloadType() const { return payload_type; }
 };
 class AtomicFileWriter {
   FILESYSTEM* fs;
@@ -281,6 +283,15 @@ static Prefs defaultPrefs;
 static Sensors defaultSensors;
 class CommonCLI {
 public:
+#define PAYLOAD_TYPE_TXT_MSG 0x02
+#if MESH_ENABLE_RELAY_DAYLIGHT
+  struct {
+    bool allowed = true;
+    bool hasReplyMutation() const { return false; }
+    void deferSecondaryDaylightForReply() {}
+    void setSecondaryDaylightAllowed(bool newAllowed) { allowed = newAllowed; }
+  } _radio_profiles;
+#endif
   Board* _board;
   Clock* _rtc;
   Prefs* _prefs;
@@ -293,8 +304,13 @@ public:
   uint16_t batteryFullMv() const;
   uint8_t batteryPercent(uint16_t) const;
   bool batteryAllowsTransmit(const mesh::Packet*) const;
-  bool batteryAllowsForward(bool, uint8_t = UINT8_MAX) const;
-  void loopBatteryForwarding(bool force = false) const;
+  bool batteryAllowsForward(bool, uint8_t = UINT8_MAX, uint8_t = UINT8_MAX,
+                            uint8_t = UINT8_MAX, uint8_t = UINT8_MAX) const;
+  void loopBatteryForwarding(bool force = false, bool sampleWhenOff = false) const;
+  uint8_t forwardingBatteryPercent() const {
+    loopBatteryForwarding(false, true);
+    return _battery_forward_state.valid ? _battery_forward_state.percentage : UINT8_MAX;
+  }
   bool handleBatteryForwardingCommand(const char*, char*);
   bool saveBatteryForwarding(const mesh::batteryforward::Settings&) { return false; }
   bool saveForwardingHops(const mesh::batteryforward::HopExceptions&) { return true; }
