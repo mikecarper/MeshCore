@@ -216,6 +216,54 @@ class FleetLocationTests(unittest.TestCase):
     def test_configured_position_preferred_and_independent_of_public_advertisement_policy(self):
         self.scenario("configured")
 
+    def test_compact_gps_math_matches_standard_radius_and_telemetry(self):
+        source = r'''
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+#include <helpers/FleetCommand.h>
+#include <helpers/TelemetryHistory.h>
+int main() {
+  for (int i = -232000; i <= 232000; ++i) {
+    const double angle = i * 0.001 * 0.017453292519943295;
+    assert(fabs(mesh::gpsmath::latitudeCosine(angle) - cos(angle)) < 2e-15);
+    if (abs(i) <= 180000)
+      assert(fabs(mesh::gpsmath::halfDeltaSine(angle) - sin(angle)) < 2e-15);
+  }
+  using Fleet = mesh::FleetCommand;
+  assert(Fleet::withinRadius(0, 179999999, 1, 0, -179999999));
+  assert(Fleet::withinRadius(90000000, 0, 1, 90000000, 180000000));
+  assert(!Fleet::withinRadius(0, 0, 111195, 0, 1000000));
+  assert(Fleet::withinRadius(0, 0, 111196, 0, 1000000));
+  for (int lat = -90; lat <= 90; ++lat) {
+    mesh::TelemetryHistory history;
+    for (int i = 0; i < 24; ++i) {
+      const int north = (lat > 0 ? -1 : 1) * i * 1234;
+      history.record(1700000000 + 1800 * i, 0, false, 0, lat * 10000000 + north,
+                     1799900000 + i * 1234, true);
+    }
+    char reply[157];
+    assert(history.formatPageReply(mesh::TelemetryHistory::SERIES_GPS, "1", reply, sizeof(reply)));
+    puts(reply);
+  }
+}
+'''
+        path = Path(self.work.name)
+        cpp = path / "gps-math.cpp"
+        cpp.write_text(source)
+        binary = path / "gps-math"
+
+        def render(compact):
+            subprocess.run([
+                shutil.which("g++") or "clang++", "-std=c++17", "-O2",
+                "-ffunction-sections", "-Wl,--gc-sections", f"-DMESH_COMPACT_GPS_MATH={compact}",
+                "-I", str(ROOT / "src"), "-I", str(ROOT / "test/mocks"),
+                str(cpp), str(ROOT / "src/helpers/FleetCommand.cpp"), "-o", str(binary),
+            ], check=True, timeout=40)
+            return subprocess.check_output([str(binary)], timeout=10)
+
+        self.assertEqual(render(1), render(0))
+
     def test_invalid_configured_position_fails_closed_without_gps_fallback(self):
         self.scenario("invalid_configured")
 

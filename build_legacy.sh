@@ -4544,6 +4544,9 @@ apply_rak_full_size_profile() {
           # This target already omitted the catalog. Keep both variants
           # below the protected limit with the standard BME680 driver.
           use_rak_raw_bme680
+        elif [[ "${1,,}" == rak_4631_repeater_gps_power ]]; then
+          # Retain BSEC and the GPS rail controls in both full images.
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1"
         fi
       fi
       if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota || "${1,,}" == rak_4631_room_server_* ]]; then
@@ -4564,6 +4567,8 @@ apply_rak_full_size_profile() {
         # Select the standard BME680 driver and share float altitude math.
         use_rak_raw_bme680
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+        # Reuse bounded GPS math to keep the full sensor image inside OTAFIX.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1"
         apply_nrf52_slot_size_flags
       fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1"

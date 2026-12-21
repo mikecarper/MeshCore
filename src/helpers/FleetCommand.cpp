@@ -1,4 +1,5 @@
 #include "FleetCommand.h"
+#include "GpsMath.h"
 #include "UnscopedFloodLimits.h"
 #include "RadioProfilePresets.h"
 #include "HardwareCommand.h"
@@ -604,9 +605,11 @@ bool FleetCommand::withinRadius(int32_t center_latitude_e6, int32_t center_longi
   const double local_latitude = double(local_latitude_e6) * radians_per_e6_degree;
   const double latitude_half = (double(local_latitude_e6) - center_latitude_e6) * radians_per_e6_degree / 2;
   const double longitude_half = (double(local_longitude_e6) - center_longitude_e6) * radians_per_e6_degree / 2;
-  const double latitude_sine = sin(latitude_half), longitude_sine = sin(longitude_half);
+  const double latitude_sine = gpsmath::halfDeltaSine(latitude_half);
+  const double longitude_sine = gpsmath::halfDeltaSine(longitude_half);
   double haversine = latitude_sine * latitude_sine
-      + cos(center_latitude) * cos(local_latitude) * longitude_sine * longitude_sine;
+      + gpsmath::latitudeCosine(center_latitude) * gpsmath::latitudeCosine(local_latitude)
+          * longitude_sine * longitude_sine;
   if (haversine < 0) haversine = 0;
   else if (haversine > 1) haversine = 1;
   const double distance = 2 * 6371008.8 * atan2(sqrt(haversine), sqrt(1 - haversine));

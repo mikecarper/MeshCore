@@ -1,5 +1,6 @@
 #pragma once
 
+#include "GpsMath.h"
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -726,6 +727,11 @@ private:
     static constexpr size_t DATA_SIZE = (GPS_SAMPLES_PER_PAGE * 28U) / 8U;
     static constexpr double METERS_PER_DEGREE = 111320.0;
     static constexpr double DEGREES_TO_RADIANS = 0.017453292519943295;
+#if MESH_COMPACT_GPS_MATH
+    // A signed E7 origin plus 23 signed 14-bit steps of 10 m stays within
+    // +/-232 degrees, so even a clipped page fits the bounded cosine.
+    static_assert(GPS_SAMPLES_PER_PAGE <= 24, "Review GPS latitude bounds");
+#endif
     uint8_t payload[HEADER_SIZE + DATA_SIZE];
     memset(payload, 0, sizeof(payload));
 
@@ -772,13 +778,13 @@ private:
         const double mean_latitude = (latitude + reference_lat) * 0.5;
         const double north_m = (latitude - reference_lat) * METERS_PER_DEGREE;
         const double east_m = (longitude - reference_lon) * METERS_PER_DEGREE
-            * cos(mean_latitude * DEGREES_TO_RADIANS);
+            * gpsmath::latitudeCosine(mean_latitude * DEGREES_TO_RADIANS);
         north_units = clampGpsDelta(lround(north_m / 10.0), clipped);
         east_units = clampGpsDelta(lround(east_m / 10.0), clipped);
 
         reference_lat += (double)north_units * 10.0 / METERS_PER_DEGREE;
         const double longitude_scale = METERS_PER_DEGREE
-            * cos(reference_lat * DEGREES_TO_RADIANS);
+            * gpsmath::latitudeCosine(reference_lat * DEGREES_TO_RADIANS);
         if (fabs(longitude_scale) > 0.001) {
           reference_lon += (double)east_units * 10.0 / longitude_scale;
         }

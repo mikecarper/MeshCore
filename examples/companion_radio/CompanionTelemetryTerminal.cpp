@@ -5,6 +5,7 @@
 #include <helpers/Base64Decode.h>
 #include <helpers/CompanionTimezonePrefs.h>
 #include <helpers/ExternalVoltageHistory.h>
+#include <helpers/GpsMath.h>
 #include <helpers/NoiseFloorHistory.h>
 #include <helpers/PersistentStoreFormat.h>
 #include <helpers/TelemetryDailyExtrema.h>
@@ -42,13 +43,7 @@ double gpsLatitudeCosine(double latitude) {
   // A signed E7 origin plus 23 signed 14-bit steps of 10 m bounds even a
   // malformed page to +/-232 degrees. Thus |pi/2 - |radians|| < 2.5.
   static_assert(TelemetryHistory::GPS_SAMPLES_PER_PAGE <= 24, "Review GPS latitude bounds");
-  // Split pi/2 so subtraction retains precision close to the poles.
-  const double x = (1.5707963267948966 - fabs(radians)) + 6.123233995736766e-17;
-  // sin(x) through x^27. The next term is below 4e-20 on this interval.
-  const double square = x * x;
-  double factor = 1.0;
-  for (int n = 27; n >= 3; n -= 2) factor = 1.0 - square * factor / (n * (n - 1));
-  return x * factor;
+  return gpsmath::boundedLatitudeCosine(radians);
 #else
   return cos(radians);
 #endif

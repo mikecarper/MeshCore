@@ -130,6 +130,8 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                         added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1"))
                     if raw or target == "RAK_4631_repeater_gps_power":
                         added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
+                    if target == "RAK_4631_repeater_gps_power":
+                        added.add("-DMESH_COMPACT_GPS_MATH=1")
                     self.assertEqual(set(shlex.split(embedded["flags"])),
                                      set(shlex.split(previous["flags"])) | added)
                 flags = set(shlex.split(embedded["flags"]))
@@ -194,11 +196,14 @@ class Nrf52SizeProfileTest(unittest.TestCase):
                 self.assertIn("-D ENV_INCLUDE_BME680_BSEC=1", app_only["unflags"])
                 self.assertIn("-DMESH_RAK_COMPACT_SENSORS=1", app_flags)
                 self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", app_flags)
+                self.assertIn("-DMESH_COMPACT_GPS_MATH=1", app_flags)
+                self.assertNotIn("-DMESH_COMPACT_GPS_MATH=1", flags)
                 self.assertIn("Bosch BSEC", app_only["reductions"])
                 self.assertEqual(app_only["uf2_args"], "--portable")
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
                 ordinary = recipe(target, sensor_profile="reduced")
+                self.assertNotIn("-DMESH_COMPACT_GPS_MATH=1", ordinary["flags"])
                 combined = recipe(target, embedded="2.4.22", sensor_profile="reduced")
                 self.assertEqual(ordinary["flags"], combined["flags"])
                 self.assertEqual(combined["uf2_args"], "")
