@@ -1976,9 +1976,9 @@
     }
   ],
   "noncompact_tokens_sha256": {
-    "src/helpers/CommonCLI.cpp": "10768b0137c8c766b0743cb5c9ab0892a618191ee2de103e29fa60fe4a96c457",
-    "examples/simple_repeater/MyMesh.cpp": "e6405d150d8f6abd1fe28dbc0bf89953cd26634d0667b2431ac1646e2d9d1308",
-    "src/helpers/RadioProfileCLI.cpp": "ff816306c178b1c692a1b7c33d60a0ba4fdbd4529c670be94dd6382cd1317bf2",
+    "src/helpers/CommonCLI.cpp": "e82ea3cbb258a8653c67bfba2a9bc834ec66be144236ee81c90a2a59a9c891fc",
+    "examples/simple_repeater/MyMesh.cpp": "656575112d934ba2a0f089854b0875d9d70d220c1b240cad5ffec305c5b46dad",
+    "src/helpers/RadioProfileCLI.cpp": "643d8925ce76589fe7b5db550646b767484fefabd99f7d1d9b3bf40a8fa59dfa",
     "src/helpers/WirelessControl.h": "9535fdfc72c0b7ab6c6fdfb5a0780195436d2d195030598206bf0ac2a4c5f19c",
     "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",

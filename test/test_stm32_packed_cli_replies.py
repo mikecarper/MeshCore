@@ -464,7 +464,7 @@ int main() {
                     trim.full_repeater_replies(self.pack, relative,
                                             source + '\nsnprintf(reply, 64, "new unreviewed message");')
                 records.extend(calls)
-            self.assertEqual(len(records), 312)
+            self.assertEqual(len(records), 316)
             header = (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_text(encoding='ascii')
         self.check_ota_wrappers('', records, header, 'MESH_REPEATER_CLI_PACKING')
 

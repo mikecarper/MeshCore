@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'ccd3cbeef8636ff2efb9f68c68b21d52c1e7bf1ea7179882c4cac5df7d6c295c',
-        '0ecc2e2a6d68497ff82193626c1d08a3afd2d7ff210e35a5bfbbae640a2f0591'),
+        'aba42e548a54da7e43445c39b4ea3dfb4e36f64773013c5a092e5213c8f603a3',
+        '9dc5bf246fd9ea1b32ad487ab1525040c0a8ba5915c07766d645cd008f3ac4f8'),
     'src/helpers/CommonCLI.cpp': (
-        'adafdbfa11e4d2991dd184753edaa398fd62ab9266364d9019806a6af7a590c4',
-        '2e994a2427670204555bdbe4892d696f5afda5b1fc9405f27c4b6573e02f90d8'),
+        '6e00c2bdb915a64c2d2d13171373e2a7f127832eafe25ec5c92662a2203a4f29',
+        '0871b489fa30cdc93876be0a64c30103dbf4e0b835b5a356444815e41f466c54'),
     'src/helpers/ota/OtaCli.cpp': (
         '0321bcfe68da1a06fe7324e55ada69dbeb20bebeeb936a8dbc1fa1e772c3ba51',
         '0095f4e41fe475af2f7cfdc87cdc6cdb3fa15a13c3b4e9170f1736767a0e95e6'),
@@ -131,7 +131,7 @@ def mini_compact_dispatch(source):
 # and capacities. Edits outside the selected calls need no manifest update.
 FULL_REPEATER_REPLIES = {
     'src/helpers/ota/OtaApply.cpp': '12db7519b4bd7b281f5d6cfe2b4bc23ef926c657d5c27d4a236ed05f9767ad29',
-    'src/helpers/CommonCLI_Emergency.cpp': '88ecac1a4902cb9d0e6cde534e4fd07d23cb6d47e3cd1bad2e39e00fd49afcf5',
+    'src/helpers/CommonCLI_Emergency.cpp': '2e47db48005c86e6957b67c8947c1db04702b887edbd1fd86180795dda35e2ab',
     'src/helpers/BridgeIngressSettings.cpp': '83dda58c557230e12a99a6769d8db08515a0f1845ce288d3038e6a1f0c8dd174',
     'src/helpers/bridges/RS232Bridge.cpp': '48f8ac19fec4051e9ecfc953bc629fa54bc4c088c6fec5daf36586e23b6c3554',
     'src/helpers/BeaconManager.cpp': '07d0890a986ba0b9aebda44d0637dcd0fedd248e124aaad0677d4f897e18d64e',
