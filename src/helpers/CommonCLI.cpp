@@ -1152,7 +1152,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #if defined(WITH_ESPNOW_BRIDGE)
   mesh::bridge::loadEspNowPeerSettings(fs);
 #endif
-#if MESH_ENABLE_RADIO_DIRECTION
+#if MESH_ENABLE_RADIO_DIRECTION && !defined(NRF52_PLATFORM)
   mesh::radioDirection::loadDirectionSettings(fs);
 #endif
 #if MESH_ENABLE_BRIDGE_INGRESS
@@ -4511,6 +4511,14 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
         return;
       }
 #endif
+#ifdef WITH_BLE_BRIDGE
+      // Release the radio and host resources before the uploader starts.
+      // The mesh loop will resume BLE if startup fails or OTA stops.
+      if (!_callbacks->pauseBleBridgeForOTA()) {
+        strcpy(reply, "ERR: could not pause BLE bridge for OTA");
+        return;
+      }
+#endif
 #if defined(WITH_ESPNOW_BRIDGE) || defined(WITH_UDP_BRIDGE)
       const bool ota_was_running = _board->isOTAUpdateRunning();
       // Keep an outstanding pause if an earlier resume failed. Only a
@@ -6639,6 +6647,8 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
 #endif
 #endif
     }
+#endif
+#if defined(WITH_BRIDGE) || defined(WITH_BLE_BRIDGE)
   } else if (memcmp(config, "bridge.delay ", 13) == 0) {
     int32_t bridge_delay = 0;
     if (mesh::cli::parseIntegerStrict(&config[13], bridge_delay)
@@ -7652,11 +7662,16 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
             "espnow"
 #elif WITH_MQTT_BRIDGE
             "mqtt"
+#elif defined(WITH_BLE_BRIDGE)
+            "ble"
 #else
             "none"
 #endif
 #if defined(WITH_UDP_BRIDGE) && (defined(WITH_MQTT_BRIDGE) || defined(WITH_RS232_BRIDGE) || defined(WITH_ESPNOW_BRIDGE))
             "+udp"
+#endif
+#if defined(WITH_BLE_BRIDGE) && (defined(WITH_BRIDGE) || defined(WITH_UDP_BRIDGE))
+            "+ble"
 #endif
     );
 #ifdef WITH_BRIDGE
@@ -7686,6 +7701,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if (configKeyEquals(config, "espnow.running")) {
     sprintf(reply, "> %s", _callbacks->isEspNowBridgeRunning() ? "on" : "off");
 #endif
+#endif
+#if defined(WITH_BRIDGE) || defined(WITH_BLE_BRIDGE)
   } else if (configKeyEquals(config, "bridge.delay")) {
     sprintf(reply, "> %d", (uint32_t)_prefs->bridge_delay);
   } else if (configKeyEquals(config, "bridge.source")) {

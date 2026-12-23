@@ -91,6 +91,7 @@ nav:
           - fleet_management.md
           - room_services.md
           - carrier_wave.md
+          - ble_bridge_setup.md
           - espnow_bridge_setup.md
           - split_radio_repeater.md
           - rs232_bridge_setup.md

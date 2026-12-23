@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 #ifndef MESH_ENABLE_RADIO_DIRECTION
-#if defined(ESP32_PLATFORM)
+#if defined(ESP32_PLATFORM) || (defined(NRF52_PLATFORM) && defined(WITH_BLE_BRIDGE))
 #define MESH_ENABLE_RADIO_DIRECTION 1
 #else
 #define MESH_ENABLE_RADIO_DIRECTION 0

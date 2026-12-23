@@ -314,7 +314,7 @@ def requirements(platform, defines, target):
                 and integer(defines, "OTA_TARGET_NAME_FRONT_CODED", 0)
                 and integer(defines, "OTA_TARGET_NAME_FINGERPRINTS", 0)):
             parts["ota_target_name_lookup"] = 4096 + 16
-        if "BLE_PIN_CODE" in defines:
+        if "BLE_PIN_CODE" in defines or "WITH_BLE_BRIDGE" in defines:
             parts["bluetooth_worker_stacks"] = 5920
         if cooperative_rak_ethernet and "WITH_RS232_BRIDGE" in defines:
             # The bridge owns a packet/ACK duplicate table, RX/TX frames and
@@ -334,7 +334,7 @@ def requirements(platform, defines, target):
         # or OTA seeder. Count its mandatory WiFi stack once with other WiFi uses.
         wifi = 49152 if any(name in defines for name in (
             "WIFI_SSID", "WIFI_OTA_SEEDER", "WITH_MQTT_BRIDGE", "WITH_UDP_BRIDGE")) else 0
-        ble = 32768 if "BLE_PIN_CODE" in defines else 0
+        ble = 32768 if "BLE_PIN_CODE" in defines or "WITH_BLE_BRIDGE" in defines else 0
         parts["wireless_stacks"] = max(wifi, ble) if "COMPANION_EXCLUSIVE_WIFI_BLE" in defines else wifi + ble
         if "NETWORK_PREFER_ETHERNET" in defines:
             # In addition to STA. Allow the IDF MAC RX task (2 KiB), frame

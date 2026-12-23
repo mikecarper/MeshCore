@@ -2,7 +2,11 @@
 
 #if MESH_ENABLE_RADIO_DIRECTION
 #include "CheckedSettingsFile.h"
+#if defined(NRF52_PLATFORM)
+#include "AtomicFileWriter.h"
+#else
 #include "ContactFileTransaction.h"
+#endif
 #include "FilePresence.h"
 #include <stdio.h>
 #include <string.h>
@@ -56,8 +60,12 @@ bool saveSetting(Mode value) {
   if (!settings_fs || !writable) return false;
   uint8_t image[ImageSize];
   encode(image, value);
+#if defined(NRF52_PLATFORM)
+  AtomicFileWriter file(settings_fs, Path);
+#else
   ContactFileTransaction file(settings_fs, Path, filePresence<FILESYSTEM>);
-  using Outcome = ContactFileTransaction::Outcome;
+#endif
+  using Outcome = decltype(file.outcome());
   if (!file || file.write(image, sizeof(image)) != sizeof(image)) {
     if (file.outcome() == Outcome::Indeterminate) quarantine();
     return false;
@@ -95,7 +103,10 @@ Mode mode() { return selected; }
 void loadDirectionSettings(FILESYSTEM* fs) {
   settings_fs = fs;
   quarantine();
-  if (!fs || !ContactFileTransaction::recover(fs, Path, filePresence<FILESYSTEM>)) return;
+  if (!fs) return;
+#if !defined(NRF52_PLATFORM)
+  if (!ContactFileTransaction::recover(fs, Path, filePresence<FILESYSTEM>)) return;
+#endif
   bool present = false;
   if (!filePresence(fs, Path, present)) return;
   if (!present) {

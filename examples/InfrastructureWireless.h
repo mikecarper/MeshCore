@@ -5,7 +5,7 @@
 #if defined(NETWORK_PREFER_ETHERNET)
 #include <helpers/NetworkLink.h>
 #endif
-#if defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || (defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW)
+#if defined(WITH_BLE_BRIDGE) || defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || (defined(MESH_PRIMARY_ESPNOW) && MESH_PRIMARY_ESPNOW)
 #define MESH_INFRASTRUCTURE_WIRELESS_POLICY 1
 #include <helpers/WirelessPolicyBackend.h>
 #endif
@@ -64,8 +64,16 @@ public:
 #endif
   }
 #endif
+#ifdef WITH_BLE_BRIDGE
+  bool hasBluetoothPreference() const override { return true; }
+  bool bluetoothPreference() const override { return the_mesh.bleBridge().enabled(); }
+  bool saveBluetoothPreference(bool on) override { return the_mesh.bleBridge().saveEnabled(on); }
+#endif
   uint8_t available() const override {
     uint8_t mask = 0;
+#ifdef WITH_BLE_BRIDGE
+    mask |= mesh::wireless::Bluetooth;
+#endif
 #if defined(ESP32) && (defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE))
     mask |= mesh::wireless::WiFi;
 #endif
@@ -76,6 +84,9 @@ public:
   }
   uint8_t enabled() const override {
     uint8_t mask = 0;
+#ifdef WITH_BLE_BRIDGE
+    if (the_mesh.bleBridge().isRunning()) mask |= mesh::wireless::Bluetooth;
+#endif
 #ifdef ESP32
     if (board.isOTAUpdateRunning()) mask |= mesh::wireless::WiFi;
 #endif
@@ -125,6 +136,10 @@ public:
   }
   mesh::wireless::Result set(uint8_t service, bool on) override {
     using mesh::wireless::Result;
+#ifdef WITH_BLE_BRIDGE
+    if (service == mesh::wireless::Bluetooth)
+      return the_mesh.bleBridge().setRadio(on) ? Result::Done : Result::Failed;
+#endif
 #if defined(ESP32) && (defined(WITH_WEBCONFIG) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE))
     if (service == mesh::wireless::WiFi) {
       if (!on) {

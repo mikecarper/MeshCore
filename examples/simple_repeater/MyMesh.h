@@ -76,6 +76,10 @@
   using File = fs::File;
 #endif
 
+#ifdef WITH_BLE_BRIDGE
+#include "helpers/bridges/BleBridge.h"
+#endif
+
 #ifdef WITH_RS232_BRIDGE
 #include "helpers/bridges/RS232Bridge.h"
 #define WITH_BRIDGE
@@ -805,6 +809,9 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   bool sendUDPBridgeTest(uint8_t peer_index, uint32_t nonce) override;
   bool resetUDPBridgeStats() override;
 #endif
+#ifdef WITH_BLE_BRIDGE
+  BleBridge ble_bridge;
+#endif
 #ifdef WITH_BRIDGE
   AbstractBridge* activeBridge() {
 #ifdef WITH_MQTT_BRIDGE
@@ -1353,6 +1360,13 @@ public:
   bool isUDPBridgeConfigured() const { return udp_bridge_settings.prefs().enabled != 0; }
   bool isUDPBridgeRunning() const { return udp_bridge && udp_bridge->isRunning(); }
 #endif
+#ifdef WITH_BLE_BRIDGE
+  BleBridge& bleBridge() { return ble_bridge; }
+  bool pauseBleBridgeForOTA() override { return ble_bridge.pauseForOta(); }
+#ifndef WITH_BRIDGE
+  bool isBridgeRunning() const override { return ble_bridge.isRunning(); }
+#endif
+#endif
   MyMesh(mesh::MainBoard& board, mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc, mesh::MeshTables& tables);
   ~MyMesh() {
 #if MESH_ENABLE_FLOOD_PROFILE_POLICY
@@ -1631,8 +1645,7 @@ public:
   uint32_t getPowerSaveSleepSeconds(uint32_t max_secs) const;
   uint32_t getPowerSaveSleepMilliseconds(uint32_t max_ms, bool allow_rs232_cpu_idle = false) const;
 
-#if defined(WITH_BRIDGE)
-
+#if defined(WITH_BRIDGE) || defined(WITH_BLE_BRIDGE)
   void configureBridgeFilter(AbstractBridge* active_bridge) {
     active_bridge->setIngressProfiles(_radio->profiles());
 #if MESH_ENABLE_FLOOD_RULE_ENGINE
@@ -1644,6 +1657,9 @@ public:
 #endif
   }
 
+#endif
+
+#if defined(WITH_BRIDGE)
 #ifdef WITH_RS232_BRIDGE
   RS232Bridge* createRS232Bridge() {
     RS232Bridge* created;

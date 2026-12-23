@@ -274,7 +274,7 @@ int main() {
 
     def test_every_application_bluefruit_attempt_invalidates_before_call(self):
         for filename, signature, call in (
-            ("src/helpers/NRF52Board.cpp", "bool NRF52Board::startOTAUpdate(",
+            ("src/helpers/NRF52Board.cpp", "bool meshBeginRepeaterBluetooth(",
              "if (!Bluefruit.begin(1, 0))"),
             ("src/helpers/nrf52/SerialBLEInterface.cpp", "bool SerialBLEInterface::begin(",
              "if (!Bluefruit.begin())"),

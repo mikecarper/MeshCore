@@ -7,7 +7,7 @@
 // WITH_BRIDGE is also synthesized by CommonCLI.h. This feature must not
 // depend on that header having been included first in a translation unit.
 #ifndef MESH_ENABLE_BRIDGE_INGRESS
-#if defined(WITH_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || \
+#if defined(WITH_BRIDGE) || defined(WITH_BLE_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || \
     defined(WITH_RS232_BRIDGE) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE)
 #define MESH_ENABLE_BRIDGE_INGRESS 1
 #else

@@ -145,6 +145,8 @@ inline const char* terminalPasswordInput(const char* line) {
     return nullptr;
   }
   if (parseTerminalArgumentCommand(setting, "wifi.pwd", password)
+      == TerminalArgumentCommandMatch::Valid ||
+      parseTerminalArgumentCommand(setting, "blebridge.secret", password)
       == TerminalArgumentCommandMatch::Valid) {
     return password;
   }

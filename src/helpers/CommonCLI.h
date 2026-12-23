@@ -718,6 +718,9 @@ public:
   };
 
   virtual bool isBridgeRunning() const { return false; }
+#ifdef WITH_BLE_BRIDGE
+  virtual bool pauseBleBridgeForOTA() { return true; }
+#endif
 
   // Most roles have one bridge, so the transport-specific methods retain the
   // legacy bridge behavior by default. Combined bridge roles override

@@ -24,7 +24,7 @@
 #else
 #define MESH_WIRELESS_BUILD_ESPNOW 0
 #endif
-#if defined(BLE_PIN_CODE)
+#if defined(BLE_PIN_CODE) || defined(WITH_BLE_BRIDGE)
 #define MESH_WIRELESS_BUILD_BLUETOOTH 1
 #else
 #define MESH_WIRELESS_BUILD_BLUETOOTH 0

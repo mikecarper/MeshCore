@@ -917,6 +917,7 @@ jobs:
           python3 -B test/test_bridge_recovery.py -v
           python3 -B test/test_bridge_ingress.py -v
           python3 -B test/test_bridge_ingress_settings.py -v
+          python3 -B test/test_ble_bridge.py -v
           python3 -B test/test_bridge_source_routes.py -v
           python3 -B test/test_radio_direction_settings.py -v
 

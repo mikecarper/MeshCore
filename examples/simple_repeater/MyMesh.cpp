@@ -1462,6 +1462,9 @@ void MyMesh::logRxRaw(float snr, float rssi, const uint8_t raw[], int len) {
 }
 
 void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
+#ifdef WITH_BLE_BRIDGE
+  if (_prefs.bridge_pkt_src == 1) ble_bridge.sendPacket(pkt);
+#endif
 #ifdef WITH_UDP_BRIDGE
   if (_prefs.bridge_pkt_src == 1 && isUDPBridgeRunning()) udp_bridge->sendPacket(pkt);
 #endif
@@ -1522,6 +1525,9 @@ void MyMesh::logRx(mesh::Packet *pkt, int len, float score) {
 void MyMesh::logTx(mesh::Packet *pkt, int len) {
 #if MESH_ENABLE_TELEMETRY_HISTORY
   recordTelemetryHistoryTx(pkt);
+#endif
+#ifdef WITH_BLE_BRIDGE
+  if (_prefs.bridge_pkt_src == 0) ble_bridge.sendPacket(pkt);
 #endif
 #ifdef WITH_UDP_BRIDGE
   if (_prefs.bridge_pkt_src == 0 && isUDPBridgeRunning()) udp_bridge->sendPacket(pkt);
@@ -4105,6 +4111,9 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
       , bridge(&_prefs, _mgr, &rtc)
       , shared_espnow_retry_at(0)
 #endif
+#ifdef WITH_BLE_BRIDGE
+      , ble_bridge(&_prefs, _mgr, &rtc, board)
+#endif
 {
   // Global constructors run before setup(), while the heap is still
   // unfragmented. A failed allocation leaves flood_packet_filter_slots at 0:
@@ -4403,6 +4412,10 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
   // load persisted prefs
   mesh::hilStartupTrace("mesh_prefs_begin");
   _cli.loadPrefs(_fs);
+#ifdef WITH_BLE_BRIDGE
+  ble_bridge.load(durable ? _fs : nullptr);
+  configureBridgeFilter(&ble_bridge);
+#endif
   scheduled_radio_store.begin(durable ? _fs : nullptr, scheduled_radio_settings);
   refreshScheduledRadioState();
   _cli.radioProfiles().beginRepeaterFloodPolicy();
@@ -13764,6 +13777,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
       return;
     }
   }
+#ifdef WITH_BLE_BRIDGE
+  if (ble_bridge.command(command, reply, usb_origin && !sender && !sender_timestamp)) return;
+#endif
   if (handleDiscoveryResponseCommand(command, reply, 157)
       || handleGuestCommand(command, reply, 157)
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)
@@ -13788,6 +13804,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     }
   }
 
+#ifdef WITH_BLE_BRIDGE
+  if (ble_bridge.command(command, reply, usb_origin && !sender && !sender_timestamp)) return;
+#endif
   if (handleDiscoveryResponseCommand(command, reply, 157)
       || handleGuestCommand(command, reply, 157)
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)
@@ -14882,6 +14901,9 @@ void MyMesh::sampleTelemetryHistory(bool emergency_only) {
 #endif
 
 void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
+#ifdef WITH_BLE_BRIDGE
+  ble_bridge.loop();
+#endif
   if (mesh::morseTimingActive(_radio)) {
     // RS232 heartbeat/wake servicing remains live; only optional periodic,
     // sensor, filesystem and UI/network background work is deferred.
@@ -15998,6 +16020,9 @@ bool MyMesh::hasV4RepeaterWorkDue() const {
   if (hasOutbound() || hasQueuedWorkDue() || hasRetryWorkDue()
       || pending_self_advert || deferred_cli_command.pending
       || _cli.hasPendingRadioSettings() || hasPendingOtaApply()) return true;
+#ifdef WITH_BLE_BRIDGE
+  if (ble_bridge.isRunning()) return true;
+#endif
 #if defined(WITH_BRIDGE) || defined(WITH_UDP_BRIDGE)
   if (isBridgeRunning()) return true;
 #endif
@@ -16015,6 +16040,9 @@ mesh::powerdiag::Mask MyMesh::pendingWorkReason(bool allow_rs232_cpu_idle) const
   // probe additional hardware or change which work keeps the MCU awake.
   if (!canIdleDualRadio()) return mask(Reason::DualRadio);
   if (hasPendingOtaApply()) return mask(Reason::Ota);
+#ifdef WITH_BLE_BRIDGE
+  if (ble_bridge.isRunning()) return mask(Reason::Bridge);
+#endif
 #ifdef WITH_UDP_BRIDGE
   if (isUDPBridgeRunning()) return mask(Reason::Bridge);
 #endif

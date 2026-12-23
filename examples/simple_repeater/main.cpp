@@ -7,9 +7,7 @@
 #include <helpers/sensors/SolarXiaoPower.h>
 #include <helpers/LedSettings.h>
 #include <Arduino.h>   // needed for PlatformIO
-#if defined(ESP32_PLATFORM)
 #include <helpers/RadioDirectionSettings.h>
-#endif
 #include <Mesh.h>
 #include <helpers/IdentityGeneration.h>
 #include <helpers/ui/StartupScreen.h>
@@ -82,7 +80,9 @@
 #endif
 #endif
 
-#if defined(ESP32) && defined(CONFIG_BT_ENABLED) && !defined(BLE_PIN_CODE)
+#if defined(ESP32) && defined(CONFIG_BT_ENABLED) && defined(WITH_BLE_BRIDGE)
+extern "C" bool btInUse() { return true; }
+#elif defined(ESP32) && defined(CONFIG_BT_ENABLED) && !defined(BLE_PIN_CODE)
 // A repeater has no Bluetooth transport, but the Arduino SDK is built with the
 // BT controller enabled, so its memory stays reserved unless the application
 // says otherwise. initArduino() calls esp_bt_controller_mem_release() when
@@ -304,13 +304,13 @@ void setup() {
 #else
   #error "need to define filesystem"
 #endif
-#if defined(ESP32_PLATFORM)
-  // Load direction before initializing the radio, including its first RX arm.
-  mesh::radioDirection::loadDirectionSettings(fs);
-#endif
   FILESYSTEM* regulator_prefs_fs = fs;
 #if defined(NRF52_PLATFORM)
   if (volatile_primary_fs) regulator_prefs_fs = nullptr;
+#endif
+#if MESH_ENABLE_RADIO_DIRECTION
+  // Load direction before first RX. A RAM fallback cannot prove TX is allowed.
+  mesh::radioDirection::loadDirectionSettings(regulator_prefs_fs);
 #endif
 #if defined(MESH_SOLARXIAO_POWER) && MESH_SOLARXIAO_POWER
   // Apply the charge cutoff as soon as I2C and saved policy are available.

@@ -4,6 +4,10 @@
 
 # Split radio repeater
 
+For two or more receivers on the same LoRa channel feeding one transmitter,
+see [receive diversity with the BLE bridge](ble_bridge_setup.md#two-or-more-listeners-feeding-one-transmitter).
+This setup supports a mix of ESP32-S3 and nRF52840 repeaters.
+
 Install the matching **Full Repeater** image on each Heltec V4. Configure
 each board over USB or its WiFi CLI. Choose the [two-V4 layout with MediaMesh
 on the outer radio](#two-v4s-with-mediamesh-on-the-outer-radio) or the

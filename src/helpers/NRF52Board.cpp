@@ -20,6 +20,9 @@
 #include "PowerSavingDiagnostics.h"
 #include "Nrf52RegulatorPlatform.h"
 
+#ifdef WITH_BLE_BRIDGE
+#include "bridges/BleBridgeRadio.h"
+#endif
 #include <bluefruit.h>
 #include "ble_gap.h"
 #include "ble_hci.h"
@@ -1167,15 +1170,13 @@ bool NRF52Board::getBootloaderVersion(char* out, size_t max_len) {
                                     bootloaderVersion, out, max_len);
 }
 
-bool NRF52Board::startOTAUpdate(const char *id, char reply[], bool force_ap) {
-  (void)id;
-  (void)force_ap;
+#ifdef WITH_BLE_BRIDGE
+bool meshRepeaterDfuActive() { return ota_active; }
+#endif
 
-  if (ota_active) {
-    format_ota_reply(reply);
-    return true;
-  }
-
+// The bridge and buttonless DFU share one SoftDevice, event pump and GATT database.
+bool meshBeginRepeaterBluetooth() {
+  static bool serviceReady = false;
   if (!ota_ble_started) {
     // The application only needs the buttonless DFU control connection; the
     // bootloader handles firmware data. Large ATT and queue reservations can
@@ -1191,12 +1192,28 @@ bool NRF52Board::startOTAUpdate(const char *id, char reply[], bool force_ap) {
     if (!Bluefruit.begin(1, 0)) {
       return false;
     }
-    ota_ble_started = true;
     mesh_nrf52::bluetoothLedStarted();
 
     // To be consistent OTA DFU should be added first if it exists
-    bledfu.begin();
+    ota_ble_started = true;
+    serviceReady = bledfu.begin() == NRF_SUCCESS;
   }
+  return serviceReady;
+}
+
+bool NRF52Board::startOTAUpdate(const char *id, char reply[], bool force_ap) {
+  (void)id;
+  (void)force_ap;
+
+  if (ota_active) {
+    format_ota_reply(reply);
+    return true;
+  }
+
+#ifdef WITH_BLE_BRIDGE
+  if (!mesh::blebridge::radio::stop()) return false;
+#endif
+  if (!meshBeginRepeaterBluetooth()) return false;
 
   // Set max power. Accepted values are: -40, -30, -20, -16, -12, -8, -4, 0, 4
   Bluefruit.setTxPower(4);

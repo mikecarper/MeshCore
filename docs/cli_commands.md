@@ -2411,7 +2411,8 @@ set radio.mode tx
 set radio.mode off
 ```
 
-Supported ESP32 infrastructure images save this setting across reboot. The
+Supported ESP32 infrastructure images and the [nRF52 BLE bridge builds](ble_bridge_setup.md)
+save this setting across reboot. The
 default is `both`. `rx` permits LoRa reception and blocks all LoRa transmission,
 including forwarding, adverts and replies. `tx` accepts no LoRa packets while
 allowing bridge-fed and locally generated transmissions. Queued packets require a clear
@@ -8370,6 +8371,25 @@ For a two-repeater setup and diagnostic flow, see the
 [ESP-NOW bridge setup guide](espnow_bridge_setup.md) or
 [RS-232/UART bridge guide](rs232_bridge_setup.md). For an existing WiFi network,
 see the [eight-peer UDP bridge guide](udp_bridge_setup.md).
+
+#### BLE bridge
+
+For pairing-free ESP32-S3 and nRF52840 links, see the [BLE setup and
+multi-receiver guide](ble_bridge_setup.md). On supported repeaters, set the
+same random secret over USB and use the same PHY on every board.
+
+```text
+set blebridge.secret <16-64 random characters>
+set blebridge.phy 1m
+set blebridge.enabled on
+get blebridge.status
+blebridge.test
+get blebridge.stats
+```
+
+Use `longrange` for coded PHY. `blebridge.test` sends a BLE-only probe.
+The saved bridge preference defaults to off. The 2.4 GHz master switch
+must allow Bluetooth.
 
 #### WiFi UDP bridge
 
