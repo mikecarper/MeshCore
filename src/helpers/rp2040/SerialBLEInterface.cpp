@@ -2,10 +2,40 @@
 #ifdef PIO_FRAMEWORK_ARDUINO_ENABLE_BLUETOOTH
 #include "SerialBLEInterface.h"
 #include <helpers/CompanionBleTiming.h>
+#include <helpers/BlePinBackoff.h>
 #include "../CompanionFrameQueue.h"
 #include <BluetoothLock.h>
 #include <stdio.h>
 #include <string.h>
+
+namespace {
+btstack_packet_callback_registration_t pairing_events{};
+bool pairing_paused = false;
+
+// Called under BluetoothLock or from BTstack. Changing the permitted
+// pairing methods does not prevent re-encryption using an existing bond.
+void updatePairingGate() {
+  const bool paused = mesh::ble::pinBackoff().blocked(millis());
+  if (paused == pairing_paused) return;
+  pairing_paused = paused;
+  constexpr uint8_t normal = SM_STK_GENERATION_METHOD_JUST_WORKS
+      | SM_STK_GENERATION_METHOD_OOB | SM_STK_GENERATION_METHOD_PASSKEY
+      | SM_STK_GENERATION_METHOD_NUMERIC_COMPARISON;
+  sm_set_accepted_stk_generation_methods(paused ? 0 : normal);
+}
+
+void onPairingEvent(uint8_t type, uint16_t, uint8_t* packet, uint16_t size) {
+  if (type != HCI_EVENT_PACKET || size < 13 || packet[0] != SM_EVENT_PAIRING_COMPLETE) return;
+  if (sm_event_pairing_complete_get_status(packet) == ERROR_CODE_SUCCESS) {
+    mesh::ble::pinBackoff().paired();
+  } else {
+    mesh::ble::pinBackoff().rejected(sm_event_pairing_complete_get_reason(packet), millis());
+    if (mesh::ble::pinBackoff().blocked(millis()))
+      gap_disconnect(sm_event_pairing_complete_get_handle(packet));
+  }
+  updatePairingGate();
+}
+}  // namespace
 
 // Nordic UART 6E4000xx-B5A3-F393-E0A9-E50E24DCCA9E, as raw bytes: the core lib's string
 // parser uses sscanf("%llx"), which newlib-nano on the RP2040 doesn't support (yields all zeros)
@@ -80,6 +110,11 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name, uint32_t pi
   sm_set_io_capabilities(IO_CAPABILITY_DISPLAY_ONLY);
   sm_set_authentication_requirements(SM_AUTHREQ_MITM_PROTECTION | SM_AUTHREQ_BONDING);
   sm_use_fixed_passkey_in_display_role(pin_code);
+  if (!pairing_events.callback) {
+    pairing_events.callback = onPairingEvent;
+    sm_add_event_handler(&pairing_events);
+  }
+  updatePairingGate();
 
   size_t n = strlen(dev_name);
   if (n > sizeof(_scan_rsp) - 2) n = sizeof(_scan_rsp) - 2;
@@ -109,6 +144,7 @@ void SerialBLEInterface::clearBuffers() {
 }
 
 void SerialBLEInterface::onConnect(BLEServer* s) {
+  if (pairing_paused) updatePairingGate();
   BLE_DEBUG_PRINTLN("connected handle=0x%04X", _tx.conHandle());
   _device_connected = true;
   _timing_requested = false;
@@ -341,6 +377,7 @@ size_t SerialBLEInterface::writeFrame(const uint8_t src[], size_t len) {
 
 size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
   BluetoothLock lock;
+  if (pairing_paused) updatePairingGate();
   if (dest == nullptr || !isConnected() || recv_queue_len == 0
       || !hasRequiredReplyCapacity()) return 0;
 

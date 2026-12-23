@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 #include <helpers/BleTxStallWatchdog.h>
+#include <helpers/BlePinBackoff.h>
 #include <helpers/nrf52/SecuritySessionTimer.h>
 
 static unsigned critical_depth = 0;
@@ -65,6 +66,8 @@ enum {
   BLE_GAP_EVT_CONNECTED = 1, BLE_GAP_EVT_DISCONNECTED,
   BLE_GAP_EVT_CONN_SEC_UPDATE, BLE_GATTS_EVT_WRITE,
   BLE_GATTS_EVT_SYS_ATTR_MISSING, BLE_GAP_EVT_CONN_PARAM_UPDATE_REQUEST,
+  BLE_GAP_EVT_AUTH_STATUS, BLE_GAP_SEC_STATUS_SUCCESS = 0,
+  BLE_GAP_SEC_STATUS_CONFIRM_VALUE = 0x84, BLE_GAP_SEC_STATUS_DHKEY_FAILURE = 0x8b,
   BLE_GAP_ROLE_PERIPH = 1, BLE_UUID_TYPE_BLE = 1,
   BLE_UUID_DESCRIPTOR_CLIENT_CHAR_CONFIG = 0x2902,
   BLE_HCI_AUTHENTICATION_FAILURE = 5,
@@ -92,6 +95,7 @@ struct ble_evt_t {
       uint16_t conn_handle = 7;
       struct {
         ble_gap_evt_connected_t connected;
+        struct { uint8_t auth_status = 0; bool bonded = false; } auth_status;
         ble_gap_evt_disconnected_t disconnected;
       } params;
     } gap_evt;
@@ -122,7 +126,8 @@ static uint32_t sd_ble_gap_disconnect(uint16_t handle, uint8_t reason) {
   return NRF_SUCCESS;
 }
 static uint32_t sd_ble_gap_conn_param_update(uint16_t, const void*) { return NRF_SUCCESS; }
-static uint32_t millis() { return 100; }
+static uint32_t uptime = 100;
+static uint32_t millis() { return uptime; }
 
 struct SerialBLEInterface {
   struct Frame {
@@ -547,6 +552,41 @@ static void late_connect_after_disable_is_disconnected() {
   assert(link._conn_handle == BLE_CONN_HANDLE_INVALID);
 }
 
+static void stealth_pin_gate_allows_bonded_reconnect() {
+  SerialBLEInterface link;
+  instance = &link;
+  link.recv_queue.setEnabled(true);
+  link._bonded_only = true;
+  ble_evt_t event;
+  event.header.evt_id = BLE_GAP_EVT_CONNECTED;
+  SerialBLEInterface::onBLEEvent(&event);
+  event.header.evt_id = BLE_GAP_EVT_AUTH_STATUS;
+  auto& status = event.evt.gap_evt.params.auth_status;
+  status.auth_status = BLE_GAP_SEC_STATUS_CONFIRM_VALUE;
+  for (int i = 0; i < 20; ++i) SerialBLEInterface::onBLEEvent(&event);
+  assert(!meshBlePairingBlocked());
+  status.auth_status = BLE_GAP_SEC_STATUS_DHKEY_FAILURE;
+  SerialBLEInterface::onBLEEvent(&event);
+  assert(meshBlePairingBlocked());
+  event.header.evt_id = BLE_GAP_EVT_CONN_SEC_UPDATE;
+  test_link_secured = true;
+  const auto prior = disconnect_requests.size();
+  SerialBLEInterface::onBLEEvent(&event);
+  assert(disconnect_requests.size() == prior && meshBlePairingBlocked());
+  assert(link._bonded_only && link.removed_bonds == 0 && !link.bonded_recoveries);
+  event.header.evt_id = BLE_GAP_EVT_AUTH_STATUS;
+  event.evt.gap_evt.conn_handle = 8;
+  status.auth_status = BLE_GAP_SEC_STATUS_SUCCESS;
+  status.bonded = true;
+  SerialBLEInterface::onBLEEvent(&event);
+  assert(meshBlePairingBlocked()); // Unrelated handle cannot clear the gate.
+  uptime += 2000;
+  assert(!meshBlePairingBlocked());
+  event.evt.gap_evt.conn_handle = 7;
+  SerialBLEInterface::onBLEEvent(&event);
+  assert(!mesh::ble::pinBackoff().failures());
+}
+
 int main() {
   ring_order_capacity_and_interleaved_copy();
   session_reset_and_stale_handles();
@@ -555,4 +595,5 @@ int main() {
   stale_disconnect_cannot_clear_a_new_peer();
   failed_security_update_preserves_bond_and_stealth();
   late_connect_after_disable_is_disconnected();
+  stealth_pin_gate_allows_bonded_reconnect();
 }

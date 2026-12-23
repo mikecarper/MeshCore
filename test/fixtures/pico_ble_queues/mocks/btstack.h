@@ -14,6 +14,22 @@ struct btstack_context_callback_registration_t {
   void* context;
 };
 constexpr uint8_t ERROR_CODE_SUCCESS = 0;
+constexpr uint8_t HCI_EVENT_PACKET = 4, SM_EVENT_PAIRING_COMPLETE = 0xd5;
+constexpr uint8_t SM_STK_GENERATION_METHOD_JUST_WORKS = 1, SM_STK_GENERATION_METHOD_OOB = 2,
+    SM_STK_GENERATION_METHOD_PASSKEY = 4, SM_STK_GENERATION_METHOD_NUMERIC_COMPARISON = 8;
+struct btstack_packet_callback_registration_t {
+  void (*callback)(uint8_t, uint16_t, uint8_t*, uint16_t);
+};
+inline btstack_packet_callback_registration_t* pairing_registration = nullptr;
+inline uint8_t accepted_methods = 15;
+inline void sm_add_event_handler(btstack_packet_callback_registration_t* event) {
+  assert(!pairing_registration);
+  pairing_registration = event;
+}
+inline void sm_set_accepted_stk_generation_methods(uint8_t methods) { accepted_methods = methods; }
+inline uint16_t sm_event_pairing_complete_get_handle(uint8_t* packet) { return packet[2]; }
+inline uint8_t sm_event_pairing_complete_get_status(uint8_t* packet) { return packet[11]; }
+inline uint8_t sm_event_pairing_complete_get_reason(uint8_t* packet) { return packet[12]; }
 constexpr uint8_t ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER = 2;
 constexpr uint8_t ERROR_CODE_COMMAND_DISALLOWED = 0x0c;
 constexpr uint8_t BTSTACK_ACL_BUFFERS_FULL = 0x57;

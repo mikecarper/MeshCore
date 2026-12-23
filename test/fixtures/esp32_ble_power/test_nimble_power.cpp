@@ -1,4 +1,5 @@
 #include <helpers/esp32/SerialBLEInterface.h>
+#include <helpers/BlePinBackoff.h>
 #include <helpers/BluetoothTxPower.h>
 #include <algorithm>
 #include <cassert>
@@ -172,6 +173,8 @@ static void startup_failures_remain_off_and_recover() {
 }
 static void stealth_and_recovery_never_reopen_general_advertising() {
   reset(); SerialBLEInterface a;
+  auto& gate = mesh::ble::pinBackoff();
+  gate.restore(79, test_millis);
   BluetoothPeerIdentity peer; peer.type = mesh::companion::BLUETOOTH_PEER_ADDRESS_PUBLIC;
   const uint8_t known[] = {1, 2, 3, 4, 5, 6}; memcpy(peer.address, known, 6);
   assert(a.begin("MeshCore-", "fixed", 246810, custom, false, false, &peer));
@@ -180,6 +183,12 @@ static void stealth_and_recovery_never_reopen_general_advertising() {
     assert(adv.active && adv.name.empty() && adv.service.empty());
     assert(adv.scan_filter && adv.connect_filter && !adv.scan_response);
     for (unsigned j=0; j<6; ++j) assert(allowlisted.val[j] == known[5-j]);
+    NimBLEConnInfo info;
+    connect(a, info);
+    assert(gate.blocked(test_millis) && gate.failures() == 79);
+    assert(!a.takeBondedOnlyRecovery() && bond_deletions == 0);
+    NimBLEDevice::server->connected = false;
+    NimBLEDevice::server->callbacks->onDisconnect(NimBLEDevice::server.get(), info, 0);
     stop(a);
   }
   // A missing stored bond must remain suppressed, including after the
@@ -189,6 +198,8 @@ static void stealth_and_recovery_never_reopen_general_advertising() {
   assert(!NimBLEDevice::server->advertising.active); stop(a);
   persisted = true; a.enable();
   assert(!NimBLEDevice::server->advertising.active); stop(a); ++suites;
+  assert(gate.blocked(test_millis));
+  gate.paired();
 }
 int main() {
   initial_saved_off(); repeated_cycles_preserve_identity_bonds_and_gatt();

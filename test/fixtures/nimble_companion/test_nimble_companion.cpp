@@ -1,4 +1,5 @@
 #include <helpers/esp32/SerialBLEInterface.h>
+#include <helpers/BlePinBackoff.h>
 #include <host/ble_store.h>
 #include <algorithm>
 #include <array>
@@ -7,6 +8,9 @@
 
 using mesh::companion::BluetoothPeerIdentity;
 using namespace fake_nimble;
+
+extern "C" int mesh_ble_pairing_blocked();
+extern "C" void mesh_ble_pin_rejected(uint8_t);
 
 static void reset() {
   NimBLEDevice::deinit(true);
@@ -109,11 +113,18 @@ static void test_live_pin_updates_without_losing_connection_or_bonds() {
   assert(interface.begin("MeshCore-", "pin", 123456));
   interface.enable();
   NimBLEConnInfo info;
+  for (int i = 0; i < 21; ++i) mesh_ble_pin_rejected(0x0b);
+  assert(mesh_ble_pairing_blocked());
   authenticate(interface, info);
+  assert(interface.isConnected() && mesh_ble_pairing_blocked());
+  test_millis += 2000;
+  assert(!mesh_ble_pairing_blocked());
   auto* server = NimBLEDevice::server.get();
   const auto previous_deletions = bond_deletions;
   const auto previous_disconnects = disconnects;
   assert(server->displayPairingPasskey() == 123456);
+  server->callbacks->onAuthenticationComplete(info);
+  assert(mesh::ble::pinBackoff().failures() == 0);
   assert(interface.setPin(246810));
   assert(server->displayPairingPasskey() == 246810);
   assert(pin == 123456);  // NimBLE sentinel remains callback-driven.
@@ -186,7 +197,34 @@ static void test_authentication_and_bond_lifecycle() {
   // Check an identity address, not a temporary over-the-air private address.
   info.identity.type = BLE_ADDR_RANDOM;
   info.identity.val[5] = 0xd6;
-  authenticate(interface, info);
+  // First pairing in stealth: a mismatch must neither select a peer nor
+  // suppress general advertising permanently. The owner can pair on expiry.
+  auto* server = NimBLEDevice::server.get();
+  mesh::ble::pinBackoff().restore(20, test_millis);
+  server->advertising.active = false;
+  server->connected = true;
+  server->callbacks->onConnect(server, info);
+  assert(server->displayPairingPasskey() == 123456);
+  mesh_ble_pin_rejected(4);
+  info.authenticated = false;
+  server->callbacks->onAuthenticationComplete(info);
+  assert(!interface.takeSuccessfulConnection() && !interface.takeBondedOnlyRecovery());
+  server->connected = false;
+  server->callbacks->onDisconnect(server, info, 0);
+  uint8_t poll[MAX_FRAME_SIZE]{};
+  interface.checkRecvFrame(poll);
+  test_millis += 1999;
+  interface.checkRecvFrame(poll);
+  assert(mesh_ble_pairing_blocked() && server->advertising.active);
+  assert(!server->advertising.connect_filter && !server->advertising.name.empty());
+  ++test_millis;
+  assert(!mesh_ble_pairing_blocked());
+  info.authenticated = true;
+  server->connected = true;
+  server->callbacks->onConnect(server, info);
+  assert(server->displayPairingPasskey() == 123456);
+  server->callbacks->onAuthenticationComplete(info);
+  assert(mesh::ble::pinBackoff().failures() == 0);
   assert(interface.isConnected());
   BluetoothPeerIdentity peer;
   persisted = false;
@@ -199,7 +237,6 @@ static void test_authentication_and_bond_lifecycle() {
   assert(interface.enableBondedOnlyAdvertising(peer));
   assert(allowlisted.type == BLE_ADDR_RANDOM);
   assert(memcmp(allowlisted.val, info.identity.val, 6) == 0);
-  auto* server = NimBLEDevice::server.get();
   assert(server->advertising.scan_filter && server->advertising.connect_filter);
   assert(!server->advertising.scan_response && server->advertising.name.empty());
   assert(interface.isConnected());

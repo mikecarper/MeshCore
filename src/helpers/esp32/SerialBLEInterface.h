@@ -125,6 +125,7 @@ class SerialBLEInterface : public BaseSerialInterface,
   // Pairing callbacks run on the Bluetooth host task while the Companion task
   // can change the PIN. Publish the new value without racing those callbacks.
   std::atomic<uint32_t> _pin_code{0};
+  std::atomic<bool> _pinExchange{false};
   uint32_t _last_write;
   uint32_t _adv_restart_started;
   bool _adv_restart_pending;

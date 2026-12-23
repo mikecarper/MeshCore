@@ -1,4 +1,5 @@
 #include <helpers/rp2040/SerialBLEInterface.h>
+#include <helpers/BlePinBackoff.h>
 #include <helpers/MultiSerialInterface.h>
 #include <cassert>
 #include <cstdio>
@@ -107,6 +108,28 @@ int main(int argc, char** argv) {
       assert(connection_requests == 1);
       f.query();
       assert(connection_requests == 2);
+    } else if (scenario == "pin-backoff") {
+      assert(pairing_registration);
+      uint8_t packet[13] = {SM_EVENT_PAIRING_COMPLETE};
+      packet[11] = 5;
+      packet[12] = 4;
+      ++fake_pico::callback_depth;
+      for (unsigned i = 0; i < 21; ++i)
+        pairing_registration->callback(HCI_EVENT_PACKET, 0, packet, sizeof(packet));
+      --fake_pico::callback_depth;
+      assert(accepted_methods == 0 && fake_pico::disconnects == 1);
+      BLE.server()->disconnectEvent();
+      BLE.server()->connect(2); f.tx->setNotify(true);
+      uint8_t input[MAX_FRAME_SIZE]{};
+      f.tick(1999);
+      f.receive(input);
+      assert(accepted_methods == 0 && f.node.isConnected());
+      f.tick(1);
+      f.receive(input);
+      assert(accepted_methods == 15);
+      packet[11] = packet[12] = 0;
+      pairing_registration->callback(HCI_EVENT_PACKET, 0, packet, sizeof(packet));
+      assert(!mesh::ble::pinBackoff().failures());
     } else if (scenario == "set-pin") {
       assert(fake_pico::passkey == 123456 && fake_pico::passkey_updates == 1);
       assert(f.node.setPin(42));

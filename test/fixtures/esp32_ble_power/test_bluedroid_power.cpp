@@ -1,4 +1,5 @@
 #include <helpers/esp32/SerialBLEInterface.h>
+#include <helpers/BlePinBackoff.h>
 #include <cassert>
 #include <new>
 using namespace fake_bt;
@@ -60,11 +61,27 @@ static void live_pin() {
   auto* original=server; original->connected=true;
   esp_ble_gatts_cb_param_t connection;
   original->callbacks->onConnect(original,&connection);
+  auto& gate = mesh::ble::pinBackoff();
+  gate.restore(20, test_millis);
+  esp_ble_auth_cmpl_t bad;
+  bad.success = false;
+  bad.fail_reason = 0x51; // ESP-IDF BTA_DM_AUTH_SMP_CONFIRM_VALUE_FAIL
+  BLEDevice::security->onAuthenticationComplete(bad);
+  assert(gate.failures() == 21 && !BLEDevice::security->onSecurityRequest());
+  assert(bond_deletions == deletions);
+  original->connected = true;
+  original->callbacks->onConnect(original,&connection);
   BLEDevice::security->onAuthenticationComplete(esp_ble_auth_cmpl_t{});
+  assert(a.isConnected() && !BLEDevice::security->onSecurityRequest());
+  test_millis += 2000;
+  assert(BLEDevice::security->onSecurityRequest());
+  BLEDevice::security->onPassKeyNotify(246810);
+  BLEDevice::security->onAuthenticationComplete(esp_ble_auth_cmpl_t{});
+  assert(gate.failures() == 0);
   assert(a.isConnected());
   assert(a.setPin(135790));
   assert(pin==135790 && BLEDevice::security->onPassKeyRequest()==135790);
-  assert(a.isConnected() && disconnects==disconnect_count && bond_deletions==deletions);
+  assert(a.isConnected() && disconnects==disconnect_count+1 && bond_deletions==deletions);
   failure="pin-update";
   assert(!a.setPin(246801));
   assert(pin==135790 && BLEDevice::security->onPassKeyRequest()==135790);
@@ -80,6 +97,44 @@ static void live_pin() {
   assert(pin==864209 && BLEDevice::security->onPassKeyRequest()==864209);
   assert(bond_deletions==deletions);
   stopped(a); retire_global(); ++suites;
+}
+static void stealth_cooldown() {
+  mesh::companion::BluetoothPeerIdentity peer;
+  peer.type = mesh::companion::BLUETOOTH_PEER_ADDRESS_PUBLIC;
+  const uint8_t known[] = {1,2,3,4,5,6};
+  memcpy(peer.address, known, 6);
+  SerialBLEInterface a;
+  assert(a.begin("MeshCore-", "fixed", 246810, custom, false, false, &peer));
+  a.enable();
+  auto& gate = mesh::ble::pinBackoff();
+  const auto deletions = bond_deletions;
+  esp_ble_gatts_cb_param_t connection;
+  server->connected = true;
+  server->callbacks->onConnect(server, &connection);
+  esp_ble_auth_cmpl_t bad;
+  bad.success = false;
+  bad.fail_reason = 0x58; // DHKey check failed
+  BLEDevice::security->onAuthenticationComplete(bad);
+  assert(gate.failures() == 1 && !a.takeBondedOnlyRecovery());
+  assert(bond_deletions == deletions && server->getAdvertising()->filtered);
+  server->connected = false;
+  server->callbacks->onDisconnect(server);
+  gate.restore(79, test_millis);
+  for (unsigned i = 0; i < 2; ++i) {
+    stopped(a);
+    a.enable();
+    assert(server->getAdvertising()->filtered && !BLEDevice::security->onSecurityRequest());
+    server->connected = true;
+    server->callbacks->onConnect(server, &connection);
+    BLEDevice::security->onAuthenticationComplete(esp_ble_auth_cmpl_t{});
+    assert(a.isConnected() && gate.blocked(test_millis));
+    assert(!a.takeBondedOnlyRecovery() && bond_deletions == deletions);
+    server->connected = false;
+    server->callbacks->onDisconnect(server);
+  }
+  gate.paired();
+  stopped(a);
+  retire_global();
 }
 static void repeated_cycles() {
   SerialBLEInterface a; assert(a.begin("MeshCore-","legacy",246810,custom));
@@ -311,6 +366,7 @@ static void cache_api_and_async_failures_are_bounded() {
 #endif
 int main() {
   live_pin();
+  stealth_cooldown();
 #if MESH_BLE_AUTO_CACHE_REFRESH
   cache_async_migration_and_real_nus_proof();
   cache_disconnect_pending_timeout_and_teardown();

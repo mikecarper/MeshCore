@@ -87,7 +87,13 @@ inline int esp_ble_gap_set_security_param(int type, void* value, uint8_t length)
   memcpy(&fake_bt::pin, value, sizeof(fake_bt::pin));
   return ESP_OK;
 }
-inline int esp_ble_get_bond_device_list(int*, esp_ble_bond_dev_t* dest) { *dest=esp_ble_bond_dev_t{}; return ESP_OK; }
+inline int esp_ble_get_bond_device_list(int*, esp_ble_bond_dev_t* dest) {
+  // Bluedroid only fills the keys present. This saved peer has no PID.
+  assert(dest->bond_key.key_mask == 0);
+  const uint8_t address[] = {1,2,3,4,5,6};
+  memcpy(dest->bd_addr, address, sizeof(address));
+  return ESP_OK;
+}
 inline int esp_ble_remove_bond_device(uint8_t*) { ++fake_bt::bond_deletions; return ESP_OK; }
 inline int esp_ble_gap_clear_whitelist() { return ESP_OK; }
 inline int esp_ble_gap_update_whitelist(bool, esp_bd_addr_t, esp_ble_wl_addr_type_t) { return ESP_OK; }

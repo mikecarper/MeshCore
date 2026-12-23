@@ -30,8 +30,9 @@
 #include <Mesh.h>
 #include <helpers/BluetoothMac.h>
 #include <helpers/BluetoothTxPower.h>
-#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
-#include <helpers/CheckedSettingsFile.h>
+#if defined(BLE_PIN_CODE)
+#include <helpers/BlePinBackoffSettings.h>
+static mesh::ble::PinBackoffSettings ble_pin_settings;
 #endif
 #if defined(ESP32_PLATFORM)
 #include <helpers/esp32/ManualWiFiSetupPolicy.h>
@@ -4089,6 +4090,9 @@ void setup() {
   if (!mesh::storage::internalPrimaryFilesystemReady(primary_fs_boot)
       || store.isVolatilePrimaryFS()) regulator_prefs_fs = nullptr;
 #endif
+#if defined(BLE_PIN_CODE)
+  ble_pin_settings.begin(regulator_prefs_fs, millis());
+#endif
 #if MESH_CUSTOM_PERIPHERALS && defined(ESP32_PLATFORM)
   mesh::expander::setAddressConflictCheck([](uint8_t address) {
     return sensors.isPrimaryI2cAddressReserved(address);
@@ -5447,6 +5451,7 @@ void loop() {
 #endif
   serviceCompanionBluetoothIdentity();
   serviceCompanionBluetoothControl();
+  ble_pin_settings.service(millis());
 #if defined(ESP32_PLATFORM)
   // A logical off request must finish physical host/controller teardown even
   // while this interface is disabled and no longer polled for frames.

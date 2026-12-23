@@ -1,4 +1,5 @@
 #include <helpers/esp32/SerialBLEInterface.h>
+#include <helpers/BlePinBackoff.h>
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -8,6 +9,7 @@ using namespace fake_bt;
 static unsigned staging_resets;
 extern "C" void mesh_bl_narrow_reset_staging(void) { ++staging_resets; }
 extern "C" void mesh_bl_narrow_sdk_guard(void) {}
+extern "C" void mesh_bl_narrow_failure(void);
 
 static unsigned cache_changes() {
   return cache_creates + cache_starts + cache_deletes;
@@ -239,6 +241,34 @@ static void disconnect_starts_a_fresh_grace() {
   cleanup(adapter);
 }
 
+static void pin_failure_during_host_recovery() {
+  SerialBLEInterface adapter;
+  assert(adapter.begin("MeshCore-", "recovery", 246810));
+  adapter.enable();
+  auto& gate = mesh::ble::pinBackoff();
+  gate.restore(20, test_millis);
+  connect(adapter);
+  // The production Bluedroid patch signals recovery before dispatching
+  // the failed authentication callback to the application.
+  mesh_bl_narrow_failure();
+  esp_ble_auth_cmpl_t failure{};
+  failure.success = false;
+  failure.bd_addr[5] = 6;
+  failure.fail_reason = 0x51;
+  BLEDevice::security->onAuthenticationComplete(failure);
+  assert(!adapter.isConnected() && gate.failures() == 21);
+  assert(gate.blocked(test_millis) && !adapter.takeBondedOnlyRecovery());
+  disconnect_and_rebuild(adapter);
+  assert(gate.blocked(test_millis) && gate.failures() == 21);
+  connect(adapter);
+  mesh_bl_narrow_failure();
+  failure.fail_reason = 0x08;  // HCI timeout
+  BLEDevice::security->onAuthenticationComplete(failure);
+  assert(!adapter.isConnected() && gate.failures() == 21);
+  cleanup(adapter);
+  gate.paired();
+}
+
 int main() {
   normal_handshake_precedes_cache_recovery();
   unproven_peer_keeps_cache_recovery(false);
@@ -247,5 +277,6 @@ int main() {
   fixed_authenticated_grace_deadline(false);
   fixed_authenticated_grace_deadline(true);
   disconnect_starts_a_fresh_grace();
-  puts("7 lifecycle suites passed: combined bond recovery and GATT cache policy");
+  pin_failure_during_host_recovery();
+  puts("8 lifecycle suites passed: combined bond recovery and GATT cache policy");
 }

@@ -1,6 +1,7 @@
 #include "../BluetoothTxPower.h"
 #include "SerialBLEInterface.h"
 #include <helpers/CompanionBleTiming.h>
+#include <helpers/BlePinBackoff.h>
 #include "../BluetoothMac.h"
 #include "../CompanionFrameQueue.h"
 #include "SoftDeviceState.h"
@@ -12,6 +13,12 @@
 #include "ble_gap.h"
 #include "ble_hci.h"
 #include <utility/bonding.h>
+
+// Called synchronously at SEC_PARAMS_REQUEST, before Bluefruit accepts a
+// pairing. A phone using its existing bond goes through SEC_INFO_REQUEST.
+bool meshBlePairingBlocked() {
+  return mesh::ble::pinBackoff().blocked(millis());
+}
 
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
 extern "C" {
@@ -667,6 +674,18 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
       BLE_DEBUG_PRINTLN("CCCD RAM connect: cached=%u",
                         (unsigned)cccd_ram_cache.valid.load(std::memory_order_relaxed));
 #endif
+    }
+  } else if (evt->header.evt_id == BLE_GAP_EVT_AUTH_STATUS) {
+    // Count the synchronous result once, even if the phone disconnects
+    // before the deferred pairing callback. Re-encryption uses SEC_UPDATE.
+    if (evt->evt.gap_evt.conn_handle != instance->_peer_connection_handle) return;
+    const auto& auth = evt->evt.gap_evt.params.auth_status;
+    if (auth.auth_status == BLE_GAP_SEC_STATUS_SUCCESS && auth.bonded) {
+      mesh::ble::pinBackoff().paired();
+    } else if (auth.auth_status == BLE_GAP_SEC_STATUS_CONFIRM_VALUE
+               || auth.auth_status == BLE_GAP_SEC_STATUS_DHKEY_FAILURE) {
+      // SoftDevice encodes SMP failures with bit 7 set.
+      mesh::ble::pinBackoff().rejected(auth.auth_status & 0x7f, millis());
     }
   } else if (evt->header.evt_id == BLE_GAP_EVT_CONN_SEC_UPDATE) {
     uint16_t conn_handle = evt->evt.gap_evt.conn_handle;

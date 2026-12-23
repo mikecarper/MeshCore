@@ -227,6 +227,30 @@ Production IMA headers cannot be selected as its output. The decoder's Sun
 provenance, attributed FFmpeg MIX interpolation and LGPL license are retained
 in `src/helpers/ui/g726`; no claim of independent ITU conformance is made.
 
+### Bluetooth PIN retry limits
+
+All Bluetooth companions share one failed PIN count across phones. Phones
+with a valid bond on both sides can reconnect during the wait. A phone that
+has forgotten its bond needs a new pairing and must wait. In stealth mode,
+the existing bonded-only advertising policy stays in effect.
+
+| Consecutive failed PIN checks | Extra wait before the next pairing |
+| --- | --- |
+| 0–20 | None |
+| 21–50 | 2 seconds at 21, then 2 more seconds per failure up to 60 seconds |
+| 51–78 | 2 minutes at 51, then 1 more minute per failure |
+| 79 and above | 30 minutes |
+
+The Bluetooth stack can impose its own delays. A successful new PIN pairing
+clears the count. Reconnecting with a saved bond, toggling Bluetooth, or
+trying again during a wait leaves the count unchanged. LoRa and USB keep
+working during the wait.
+
+After a reboot the radio starts the full wait for the last saved count.
+Time without power does not count. The main loop saves changes to the
+count, so a sudden power cut can lose an unsaved change. A radio running
+without writable settings storage can enforce the limit only in RAM.
+
 ### nRF52 Bluetooth reconnect qualification
 
 Full Companions persist the paired client's notification subscriptions (CCCDs)

@@ -1,10 +1,22 @@
 #include "SerialBLEInterface.h"
 #include <helpers/CompanionBleTiming.h>
+#include <helpers/BlePinBackoff.h>
 #include "../BluetoothMac.h"
 #include "../BluetoothTxPower.h"
 #include "../CompanionFrameQueue.h"
 #include "esp_mac.h"
 #include "esp_bt.h"
+
+#if defined(MESH_USE_NIMBLE_ARDUINO)
+// NimBLE's public completion callback only supplies connection state. The
+// private host build reports the original SMP reason before that callback.
+extern "C" int mesh_ble_pairing_blocked() {
+  return mesh::ble::pinBackoff().blocked(millis());
+}
+extern "C" void mesh_ble_pin_rejected(uint8_t reason) {
+  mesh::ble::pinBackoff().rejected(reason, millis());
+}
+#endif
 #if defined(MESH_BLUEDROID_BOND_PROTECTION) && MESH_BLUEDROID_BOND_PROTECTION
 #if !defined(CONFIG_BLUEDROID_ENABLED) || defined(MESH_USE_NIMBLE_ARDUINO) || defined(CONFIG_NIMBLE_ENABLED)
 #error "Bluedroid bond protection requires the patched Bluedroid stack"
@@ -229,6 +241,8 @@ void SerialBLEInterface::serviceGattCacheRefresh(uint32_t now) {
   if (!_cacheConnected.load(std::memory_order_acquire)
       || _cacheConnection.load(std::memory_order_acquire) != connection) return;
   if (_cacheEncryptedConnection != connection) {
+    if (!_cacheAuthenticated.load(std::memory_order_acquire)
+        && mesh::ble::pinBackoff().blocked(now)) return;
     _cacheLastAttempt = now;
     // A stale cached handle can fail before its security permissions are
     // consulted. Request the same existing MITM security independently of NUS.
@@ -371,7 +385,7 @@ static void clearStoredBluetoothBonds() {
   if (count <= 0) return;
 
   esp_ble_bond_dev_t* devices = static_cast<esp_ble_bond_dev_t*>(
-      malloc(sizeof(esp_ble_bond_dev_t) * count));
+      calloc(count, sizeof(esp_ble_bond_dev_t)));
   if (devices == NULL) {
     BLE_DEBUG_PRINTLN("Could not allocate Bluetooth bond list");
     return;
@@ -485,8 +499,11 @@ static bool findBluedroidBondedPeer(
   int count = esp_ble_get_bond_device_num();
   if (count <= 0) return false;
 
+  // ESP-IDF 4.4 ORs key bits into the caller's buffer. A stale PID bit
+  // selects a nonexistent identity instead of the saved device address
+  // and makes stealth mode discard a valid peer after a host restart.
   esp_ble_bond_dev_t* devices = static_cast<esp_ble_bond_dev_t*>(
-      malloc(sizeof(esp_ble_bond_dev_t) * count));
+      calloc(count, sizeof(esp_ble_bond_dev_t)));
   if (devices == NULL) return false;
   if (esp_ble_get_bond_device_list(&count, devices) != ESP_OK) {
     free(devices);
@@ -959,6 +976,7 @@ bool SerialBLEInterface::startBluetoothStack(bool clear_bonds) {
 #if MESH_BLE_AUTO_CACHE_REFRESH
   installCacheGattHandler();
 #endif
+  _pinExchange = false;
   _callbacksEnabled.store(true, std::memory_order_release);
   return true;
 }
@@ -968,6 +986,11 @@ bool SerialBLEInterface::startBluetoothStack(bool clear_bonds) {
 #if defined(MESH_USE_NIMBLE_ARDUINO)
 uint32_t SerialBLEInterface::onPassKeyDisplay() {
   if (!_callbacksEnabled.load(std::memory_order_acquire)) return _pin_code;
+  if (mesh::ble::pinBackoff().blocked(millis())) {
+    if (pServer) pServer->disconnect(last_conn_id);
+    return UINT32_MAX;
+  }
+  _pinExchange = true;
   _pairingRequestPending.store(true, std::memory_order_release);
   return _pin_code;
 }
@@ -977,12 +1000,14 @@ void SerialBLEInterface::onAuthenticationComplete(NimBLEConnInfo& info) {
   if (pServer == NULL || pServer->getConnectedCount() == 0
       || info.getConnHandle() != last_conn_id) return;
   if (info.isEncrypted() && info.isAuthenticated() && info.isBonded()) {
+    if (_pinExchange.exchange(false)) mesh::ble::pinBackoff().paired();
     deviceConnected = true;
     mesh::companion::BluetoothPeerIdentity peer;
     bluetoothPeerFromNimbleAddress(*info.getIdAddress().getBase(), peer);
     noteSuccessfulConnection(peer);
   } else {
     // An unsuccessful exchange may be transient; retain the saved bond.
+    _pinExchange = false;
     deviceConnected = false;
     pServer->disconnect(info.getConnHandle());
     if (advertisingAllowed()) scheduleAdvertisingRestart((uint32_t)millis());
@@ -991,6 +1016,11 @@ void SerialBLEInterface::onAuthenticationComplete(NimBLEConnInfo& info) {
 #else
 uint32_t SerialBLEInterface::onPassKeyRequest() {
   if (!_callbacksEnabled.load(std::memory_order_acquire)) return _pin_code;
+  if (mesh::ble::pinBackoff().blocked(millis())) {
+    if (pServer) pServer->disconnect(last_conn_id);
+    return UINT32_MAX;
+  }
+  _pinExchange = true;
   BLE_DEBUG_PRINTLN("onPassKeyRequest()");
   _pairingRequestPending.store(true, std::memory_order_release);
   return _pin_code;
@@ -998,12 +1028,17 @@ uint32_t SerialBLEInterface::onPassKeyRequest() {
 
 void SerialBLEInterface::onPassKeyNotify(uint32_t pass_key) {
   if (!_callbacksEnabled.load(std::memory_order_acquire)) return;
+  if (mesh::ble::pinBackoff().blocked(millis())) {
+    if (pServer) pServer->disconnect(last_conn_id);
+    return;
+  }
+  _pinExchange = true;
   BLE_DEBUG_PRINTLN("onPassKeyNotify(%u)", pass_key);
   _pairingRequestPending.store(true, std::memory_order_release);
 }
 
 bool SerialBLEInterface::onConfirmPIN(uint32_t pass_key) {
-  if (!_callbacksEnabled.load(std::memory_order_acquire)) return false;
+  if (!_callbacksEnabled.load(std::memory_order_acquire) || mesh::ble::pinBackoff().blocked(millis())) return false;
   BLE_DEBUG_PRINTLN("onConfirmPIN(%u)", pass_key);
   _pairingRequestPending.store(true, std::memory_order_release);
   return true;
@@ -1011,7 +1046,7 @@ bool SerialBLEInterface::onConfirmPIN(uint32_t pass_key) {
 
 bool SerialBLEInterface::onSecurityRequest() {
   BLE_DEBUG_PRINTLN("onSecurityRequest()");
-  return _callbacksEnabled.load(std::memory_order_acquire);
+  return _callbacksEnabled.load(std::memory_order_acquire) && !mesh::ble::pinBackoff().blocked(millis());
 }
 
 #if MESH_BLE_USES_NIMBLE
@@ -1020,7 +1055,12 @@ void SerialBLEInterface::onAuthenticationComplete(ble_gap_conn_desc* desc) {
   const bool success = desc != NULL && desc->sec_state.encrypted &&
                        desc->sec_state.authenticated
                        && desc->sec_state.bonded;
-  if (success && desc->conn_handle != last_conn_id) return;
+  if (desc && desc->conn_handle != last_conn_id) return;
+  if (_pinExchange.exchange(false)) {
+    if (success) mesh::ble::pinBackoff().paired();
+    // The bundled NimBLE callback only supplies connection state.
+    else if (desc != nullptr) mesh::ble::pinBackoff().failedExchange(millis());
+  }
   if (success) {
     BLE_DEBUG_PRINTLN(" - SecurityCallback - Authentication Success");
     deviceConnected = true;
@@ -1042,6 +1082,14 @@ void SerialBLEInterface::onAuthenticationComplete(ble_gap_conn_desc* desc) {
 }
 #else
 void SerialBLEInterface::onAuthenticationComplete(esp_ble_auth_cmpl_t cmpl) {
+  // The protected Bluedroid host requests a rebuild before delivering a
+  // failed authentication. Record the radio-wide PIN result even if that
+  // session is already closing, without accepting traffic from the peer.
+  // ESP-IDF encodes SMP failures as BTA_DM_AUTH_FAIL_BASE + SMP reason.
+  constexpr uint8_t smp_base = 0x43 + 10;  // HCI_ERR_MAX_ERR + 10
+  const bool wrong_pin = !cmpl.success && cmpl.fail_reason >= smp_base
+      && mesh::ble::PinBackoff::pinMismatch(cmpl.fail_reason - smp_base);
+  if (wrong_pin) mesh::ble::pinBackoff().failedExchange(millis());
   if (!_callbacksEnabled.load(std::memory_order_acquire)) return;
 #if defined(MESH_BLUEDROID_BOND_PROTECTION) && MESH_BLUEDROID_BOND_PROTECTION
   // The recovery host is single-session. Never associate an authentication
@@ -1061,7 +1109,9 @@ void SerialBLEInterface::onAuthenticationComplete(esp_ble_auth_cmpl_t cmpl) {
   if (current_peer && connection == _cacheConnection.load(std::memory_order_acquire))
     _cacheAuthenticated.store(cmpl.success, std::memory_order_release);
 #endif
+  const bool pin_exchange = _pinExchange.exchange(false);
   if (cmpl.success) {
+    if (pin_exchange) mesh::ble::pinBackoff().paired();
     // Bluedroid authenticates an address, not a connection handle. A late
     // callback for the previous peer must not tune a replacement session.
     const uint32_t generation = _sessionGeneration.load(std::memory_order_acquire);
@@ -1079,7 +1129,6 @@ void SerialBLEInterface::onAuthenticationComplete(esp_ble_auth_cmpl_t cmpl) {
     noteSuccessfulConnection(peer);
   } else {
     BLE_DEBUG_PRINTLN(" - SecurityCallback - Authentication Failure, reason=%u", (unsigned)cmpl.fail_reason);
-
 #if defined(MESH_BLUEDROID_BOND_PROTECTION) && MESH_BLUEDROID_BOND_PROTECTION
     // The patched host preserves saved keys; reload its live records after a
     // failed exchange. Do not weaken the saved bonded-only policy.
@@ -1090,17 +1139,19 @@ void SerialBLEInterface::onAuthenticationComplete(esp_ble_auth_cmpl_t cmpl) {
     // either side has forgotten or replaced its key, retaining the local key
     // makes every reconnect fail until the device is fully erased. Remove only
     // the peer whose authentication just failed; successful bonds are kept.
-    esp_err_t remove_result = esp_ble_remove_bond_device(cmpl.bd_addr);
-    if (remove_result == ESP_OK) {
-      BLE_DEBUG_PRINTLN(" - SecurityCallback - Cleared failed peer bond");
-    } else {
-      BLE_DEBUG_PRINTLN(" - SecurityCallback - No peer bond cleared, err=%d", (int)remove_result);
+    // A rejected new pairing does not invalidate a previously saved phone.
+    if (!wrong_pin && !pin_exchange && !mesh::ble::pinBackoff().blocked(millis())) {
+      esp_err_t remove_result = esp_ble_remove_bond_device(cmpl.bd_addr);
+      if (remove_result == ESP_OK) {
+        BLE_DEBUG_PRINTLN(" - SecurityCallback - Cleared failed peer bond");
+      } else {
+        BLE_DEBUG_PRINTLN(" - SecurityCallback - No peer bond cleared, err=%d", (int)remove_result);
+      }
+      if (_bonded_only) {
+        requestBondedOnlyRecovery("bond authentication failed");
+      }
     }
-
     deviceConnected = false;
-    if (_bonded_only) {
-      requestBondedOnlyRecovery("bond authentication failed");
-    }
 #endif
 #if defined(MESH_BLUEDROID_BOND_PROTECTION) && MESH_BLUEDROID_BOND_PROTECTION
     pServer->disconnect(last_conn_id);
@@ -1261,6 +1312,7 @@ void SerialBLEInterface::onDisconnect(BLEServer* pServer) {
 #endif
   if (!_callbacksEnabled.load(std::memory_order_acquire)) return;
   BLE_DEBUG_PRINTLN("onDisconnect()");
+  _pinExchange = false;
   deviceConnected = false;
   _sessionGeneration.fetch_add(1, std::memory_order_acq_rel);
   notifySucceeded = false;
