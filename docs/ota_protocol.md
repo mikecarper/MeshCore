@@ -1052,7 +1052,9 @@ without confirmed support reports `OTA RAM: hybrid=0`. Firmware predating the
 diagnostic may report an unknown command. An updater must not infer support
 from the firmware version or from a missing or malformed reply.
 
-An expanded internal receiver with a compatible bootloader may append
+The shared nRF52 hybrid linker enables settings spill on every qualified
+internal receiver. An installed bootloader with the `MOTAFS01` marker
+and the expanded `0xED000` staging layout lets the receiver append
 `spill=28672` to the supported reply. This is a point-in-time estimate in
 bytes, from zero to 32768 in 4096-byte steps. Omission gives no extra space.
 The ordinary capacity shown by `ota self` is unchanged.

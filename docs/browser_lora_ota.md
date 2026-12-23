@@ -414,7 +414,11 @@ exact published GAT562 OTAFIX 2.4.12 identity and CRC remains a fallback when
 the older version reader cannot identify it. A larger version in another
 OTAFIX lineage is not assumed compatible.
 
-Some internal receivers report an optional `spill=` byte count in `ota ram`.
+New nRF52 builds that use internal flash and retained RAM for LoRa updates
+check the installed bootloader for settings spill support. Run `ota ram` on
+the receiver to check for `spill=`. This count includes up to 8 KiB of work
+pages and 24 KiB of free settings pages. If the field is absent, the
+browser uses the ordinary staging limit.
 The browser can use this estimate for a differential that exceeds normal
 flash and RAM space. It rechecks the live value before starting. Preparing
 a package leaves settings writable. The radio first reuses two temporary

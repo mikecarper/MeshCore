@@ -24,10 +24,16 @@ bootloader UF2 can use application flash if no separate 40 KiB slot fits.
 Back up settings first and have the matching application ready to reinstall.
 This fallback does not apply to a board still running 2.4.21.
 
-OTAFIX 2.4.19 added support for staging the end of a large LoRa update
-in free settings pages on compatible RAK boards. The radio checks the
-installed bootloader for this capability. A radio still running 2.4.18
-uses the smaller staging limit even after an ordinary application update.
+OTAFIX 2.4.19 added support for using temporary work pages and unused
+settings pages for large LoRa deltas. In MeshCore 1.19.0.2, only the
+RAK3401 and RAK4631 Unified repeaters enable this. New builds enable it
+on all nRF52 receivers that stage updates in internal flash and retained
+RAM, including the T096. Older bootloaders keep their existing limits.
+
+Run `ota ram` on the receiving radio. A `spill=` value gives the estimated
+extra bytes available for an application delta. If it is missing, plan
+the update without extra space. The firmware already running on the radio
+must support this feature before you can use it for a larger update.
 
 ## Which image to use for the next LoRa update
 

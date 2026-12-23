@@ -49,9 +49,9 @@ static const uint32_t MOTA_NRF52_STAGE_CEILING_EXPANDED = MOTA_NRF52_APP_END;
 // explicit ceiling so it cannot accidentally cross an Internal ExtraFS.
 static const uint32_t MOTA_NRF52_FS_START   = MOTA_NRF52_EXTRAFS_START;
 static const uint32_t MOTA_NRF52_FLASH_PAGE = 4096u;
-// A receiver must qualify the larger firmware image as well as the bootloader.
-// Keep the existing slot size and settings behavior for other build profiles.
-#if defined(OTA_HYBRID_RAM_STORE) && (defined(OTA_SETTINGS_SPILL) || defined(MOTA_TEST_SETTINGS_RESERVATION))
+// The hybrid linker enables spill support. A live bootloader capability
+// check is still required before reserving any pages.
+#if defined(OTA_HYBRID_RAM_STORE) && defined(OTA_SETTINGS_SPILL)
 #define MOTA_SETTINGS_ENABLED 1
 #else
 #define MOTA_SETTINGS_ENABLED 0

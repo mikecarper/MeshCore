@@ -3,7 +3,7 @@
 The bootloader package uses the ordinary bottom-aligned internal OTA store
 below 0xED000. Qualified internal-only targets also use a dedicated linker that
 reserves the top 64 KiB of SRAM for hybrid flash-prefix/RAM-suffix staging.
-This pre-script binds both features to the exact release inventory and fails
+This pre-script binds these features to the exact release inventory and fails
 closed if a target does not use the normal S140 v6/v7 1 MiB application layout.
 """
 
@@ -125,9 +125,12 @@ if requested:
             raise RuntimeError("missing mOTA hybrid linker: %s" % mota_linker)
 
         # Direct PIO and build.sh aliases must select the same feature/map pair.
+        # Only hybrid receivers can borrow work and free InternalFS pages.
+        # The running firmware still requires the loader's MOTAFS01 marker.
         env.AppendUnique(CPPDEFINES=[
             "OTA_INTERNAL_BOOTLOADER_UPDATE",
             "OTA_HYBRID_RAM_STORE",
+            "OTA_SETTINGS_SPILL",
         ])
         # The framework normally resolves LDSCRIPT_PATH from BoardConfig. Set
         # both so ordering relative to that framework step cannot change it.

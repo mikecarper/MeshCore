@@ -446,9 +446,18 @@ static void settings_spill_lifecycle() {
   auto* const fs = reinterpret_cast<uint8_t*>(MOTA_NRF52_APP_END);
   auto* const marker = reinterpret_cast<uint8_t*>(MOTA_NRF52_BL_START + 48);
   char reply[100];
+  // Pre-spill loaders can still receive a normal flash + RAM delta.
+  CHECK(plan(normal));
   CHECK(!plan(normal + 5 * page));
   ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
   CHECK(!std::strstr(reply, "spill="));
+  // Internal-only loaders (including T096) put MOTAFS01 directly after
+  // MOTARAMA. Adaptive loaders insert a storage record between the two.
+  std::memcpy(marker, "MOTAFS01", 8);
+  ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
+  CHECK(std::strstr(reply, "spill=28672"));
+  CHECK(plan(normal + 5 * page));
+  CHECK(!ota_settings().owner && !InternalFS.locked && !g_flash_writes);
   std::memcpy(marker, "MOTASTOR", 8);
   std::memcpy(marker + 16, "MOTAFS01", 8);
   ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());

@@ -35,7 +35,7 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
                     "-DNRF52_PLATFORM=1",
                     "-DOTA_FLASH_STORE=1",
                     "-DOTA_HYBRID_RAM_STORE=1",
-                    "-DMOTA_TEST_SETTINGS_RESERVATION=1",
+                    "-DOTA_SETTINGS_SPILL=1",
                     "-DMOTA_NRF52_TEST_APP_BASE=0x00026000u",
                     "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0x000ED000u",
                     f"-I{FIXTURE / 'mocks'}",

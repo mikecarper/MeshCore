@@ -236,7 +236,24 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
                     run_selector(pioenv=V6_TARGET, legacy_flash="1",
                                  board_values={"build.mcu": mcu, "build.ldscript": linker})
 
-    def test_direct_v6_target_selects_hybrid_linker_and_both_features(self):
+    def test_settings_spill_follows_the_entire_internal_receiver_inventory(self):
+        inventory = ROOT / "tools/mota/nrf52_internal_bootloader_targets.txt"
+        targets = {line.strip() for line in inventory.read_text(encoding="utf-8").splitlines()
+                   if line.strip() and not line.lstrip().startswith("#")}
+        self.assertTrue({"Heltec_t096_repeater_lora_ota_no_external_sensors",
+                         "RAK_3401_repeater_unified_lora_ota",
+                         "RAK_4631_repeater_unified_lora_ota"} <= targets)
+        for target in sorted(targets):
+            with self.subTest(target=target):
+                environment, _ = run_selector(
+                    pioenv=target,
+                    board_values={"build.mcu": "nrf52840",
+                                  "build.ldscript": "nrf52840_s140_v6.ld"},
+                )
+                self.assertIn("OTA_HYBRID_RAM_STORE", environment.cppdefines)
+                self.assertIn("OTA_SETTINGS_SPILL", environment.cppdefines)
+
+    def test_direct_v6_target_selects_hybrid_linker_and_features(self):
         environment, output = run_selector(
             pioenv=V6_TARGET,
             board_values={
@@ -247,7 +264,7 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
         expected = str(ROOT / "boards" / "nrf52840_s140_v6_mota64.ld")
         self.assertEqual(
             environment.cppdefines,
-            ["OTA_INTERNAL_BOOTLOADER_UPDATE", "OTA_HYBRID_RAM_STORE"],
+            ["OTA_INTERNAL_BOOTLOADER_UPDATE", "OTA_HYBRID_RAM_STORE", "OTA_SETTINGS_SPILL"],
         )
         self.assertEqual(environment.board.values["build.ldscript"], expected)
         self.assertEqual(environment.replacements, {"LDSCRIPT_PATH": expected})
@@ -276,6 +293,7 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
             },
         )
         self.assertIn("OTA_HYBRID_RAM_STORE", environment.cppdefines)
+        self.assertIn("OTA_SETTINGS_SPILL", environment.cppdefines)
         self.assertTrue(environment.replacements["LDSCRIPT_PATH"].endswith("_v6_mota64.ld"))
 
     @unittest.skipUnless(shutil.which("bash"), "bash is required to exercise build aliases")
@@ -391,6 +409,7 @@ done
                 )
                 self.assertIn("OTA_INTERNAL_BOOTLOADER_UPDATE", environment.cppdefines)
                 self.assertIn("OTA_HYBRID_RAM_STORE", environment.cppdefines)
+                self.assertIn("OTA_SETTINGS_SPILL", environment.cppdefines)
                 self.assertTrue(environment.replacements["LDSCRIPT_PATH"].endswith(f"_{version}_mota64.ld"))
 
     def test_unselected_nrf52_environment_is_untouched(self):

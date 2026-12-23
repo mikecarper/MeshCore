@@ -78,13 +78,6 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
-    def test_settings_overflow_enabled_on_both_unified_rak_repeaters(self):
-        for board in ("3401", "4631"):
-            config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
-            config.read(ROOT / f"variants/rak{board}/platformio.ini")
-            target = f"env:RAK_{board}_repeater_unified_lora_ota"
-            self.assertIn("-D OTA_SETTINGS_SPILL=1", config[target]["build_flags"].splitlines())
-
     def test_only_full_sensor_profiles_with_tight_ram_limit_ota_flights(self):
         targets = {
             "Heltec_t114_repeater_lora_ota_no_external_sensors": 1,
