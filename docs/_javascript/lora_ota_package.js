@@ -66,7 +66,23 @@
     if (!expectedSigner || expectedSigner.length !== 32) throw Error('A trusted OTAFIX signer is required');
     return parsePackage(input, {expectedSigner}, true);
   }
-  async function parsePackage(input, options, bootloader) {
+  // Stack images have no application EndF. Keep this separate from the
+  // application importer, and require a board-matched trusted signer.
+  async function parseResidentMota(input, dest, expectedSigner) {
+    const hw = dest?.targetId === 0x5A340110 && dest.hwId === 'RAK_3401' ? 'RESIDENT_RAK3401' :
+      dest?.targetId === 0x5A009610 && dest.hwId === 'Heltec_t096' ? 'RESIDENT_T096' : null;
+    if (!hw || expectedSigner?.length !== 32) throw Error('A paired GP37 board and trusted signing key are required');
+    const info = await parsePackage(input, {expectedSigner}, false, true);
+    const kind = info.targetId === dest.targetId+2 ? 's140' : info.targetId === dest.targetId+1 ? 'zephyr' : null;
+    if (!kind || info.hwId !== hw || info.flags !== 3 || info.fwVersion !== 1 || info.blockSize !== 1024 ||
+        info.baseHash.some(Boolean) || info.payloadSize !== (kind === 's140' ? 151552 : 53248))
+      throw Error('The signed Bluetooth package does not match the selected board or layout');
+    if (kind === 's140' && Array.from(info.imageHash, b => b.toString(16).padStart(2,'0')).join('') !==
+        '2e31ca4bcb7d24368e9ccc1c26b6d0f40b7aea268961fe8836f93a70be576695')
+      throw Error('Expected the original Nordic S140 6.1.1 image');
+    return {...info, residentKind:kind};
+  }
+  async function parsePackage(input, options, bootloader, resident=false) {
     // Copy to avoid changes to the caller's input buffer during validation.
     const blob = new Uint8Array(input instanceof ArrayBuffer ? input : input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength)).slice();
     if (blob.length < 210 || blob.length > MAX_SIZE) throw new Error('mOTA file size is invalid');
@@ -117,7 +133,7 @@
     }
     if (full) {
       if (payloadSize !== imageSize || !equal(await sha256(payload), imageHash)) throw new Error('Full image size or hash is invalid');
-      if (!bootloader) {
+      if (!bootloader && !resident) {
         const endf = await parseEndF(payload);
         if ((endf.targetId && endf.targetId !== targetId) || (endf.fwVersion && endf.fwVersion !== fwVersion) || (endf.hwId && hwId && endf.hwId !== hwId))
           throw new Error('Firmware EndF identity differs from mOTA manifest');
@@ -230,5 +246,5 @@
     return {blob:await buildFullMota(image, {blockSize}), blockSize, recovered:false,
       reason:large && options.nativeFolder === true && !proven ? 'unconfirmed' : blockSize === 2048 ? 'source-compatible' : 'default'};
   }
-  return {parseMota, parseBootloaderMota, parseEndF, parseBase, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
+  return {parseMota, parseBootloaderMota, parseResidentMota, parseEndF, parseBase, buildFullMota, buildFullForSource, matchesRecovery, deriveSigningKey, signMota};
 });

@@ -11,9 +11,9 @@ self.onmessage = async event => {
     if (!['sequential','in-place'].includes(mode)) throw new Error('Unsupported delta type');
     const build = mode === 'in-place' ? self.MeshCoreLoraDelta.buildInPlaceDelta : self.MeshCoreLoraDelta.buildSequentialDelta;
     const result = await build(new Uint8Array(base), new Uint8Array(target), {blockSize, allowSameVersion, runtimeStageCeiling, runtimeStorage, runtimeQspiApply, runtimeStorageBytes,runtimeHybridRam,searchWorkspaces,memorySize,
-      progress:state=>self.postMessage({id,...state})});
+      willSign:event.data.willSign===true,progress:state=>self.postMessage({id,...state})});
     self.postMessage({id, phase:'complete', package:result.blob.buffer, payloadBytes:result.payload.length,
-      baseHash:result.baseHash, targetHash:result.targetHash, memorySize:result.memorySize}, [result.blob.buffer]);
+      baseHash:result.baseHash, targetHash:result.targetHash, memorySize:result.memorySize,capacityBytes:result.capacityBytes}, [result.blob.buffer]);
   } catch (error) { self.postMessage({id, phase:'error', error:String(error?.message || error),
     ...(error?.code==='OTA_DELTA_SPACE'?{code:error.code,space:error.space}:{})}); }
 };

@@ -280,6 +280,27 @@
     const value = values[0];
     return Number.isInteger(value) && value >= 1 && value <= 2048 && !(value & (value - 1)) ? value : null;
   }
+  // An estimate describes a same-size update. It cannot attest the stage
+  // ceiling, RAM support, spill pages or a different image's workspace.
+  function stagingEstimateKiB(self) {
+    const text = bare(self), labels = text.match(/\best:/gi);
+    if (!labels) return null;
+    const match = /(?:internal store:[1-9]\d*K \| bootloader: delta apply OK|store:internal \| bootloader:apply OK|bootloader: apply OK \(abi=\d+ codecs=0x[0-9A-Fa-f]+ stage=[Ee][Dd]000\)) \| est:([1-9]\d{1,2})K$/.exec(text);
+    if (labels.length !== 1 || !match || +match[1] % 4 || +match[1] < 68 || +match[1] > 976)
+      throw Error('Invalid internal staging estimate in ota self');
+    return +match[1];
+  }
+  // A layout marker alone cannot grant access to the SoftDevice region.
+  function gpProfile(targetId, hwId) {
+    const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;
+    const gp37 = targetId === 0x5A340110 || targetId === 0x5A009610;
+    if (!gp24 && !gp37) return null;
+    const rak = targetId === 0x5A340100 || targetId === 0x5A340110;
+    if (hwId !== (rak ? 'RAK_3401' : 'Heltec_t096'))
+      throw Error('GP24/GP37 target does not match the hardware');
+    return gp37 ? {name:'GP37',marker:'MCRFSD37',preapp:151552} :
+                  {name:'GP24',marker:'MCRFSD24',preapp:98304};
+  }
   function destination(status, self, ver) {
     const target = /\btarget:([0-9a-f]{8})\b/i.exec(status), hw = /\bhw=([^ |]+)/i.exec(status), body = /\bbase_hash=([0-9a-f]{16})\b/i.exec(self);
     if (!target || !hw || !body) throw Error('Target identity or installed firmware hash unavailable');
@@ -292,7 +313,10 @@
     if (maxBlock > 2048 || maxBlock < 1 || (maxBlock & (maxBlock - 1))) throw Error('Unsupported target block limit');
     const caps = /abi=(\d+)\s+codecs=0x([0-9a-f]+)/i.exec(combined);
     if (nrf && (!caps || Number(caps[1]) < 3)) throw Error('Target did not confirm its supported bootloader codecs');
-    return { targetId: parseInt(target[1], 16), hwId: hw[1], baseHash: body[1].toLowerCase(), version: version(ver), nrf, maxBlock, codecs: nrf ? parseInt(caps[2], 16) : 7, external: /(?:QSPI|SD) apply OK/i.test(combined), sd: /SD apply OK|\bbl:SD\b/i.test(combined) };
+    const estimate = stagingEstimateKiB(self);
+    if (estimate !== null && (!nrf || /(?:QSPI|SD) apply OK|\bbl:(?:QSPI|SD)\b/i.test(combined)))
+      throw Error('Internal staging estimate conflicts with target storage');
+    return { targetId: parseInt(target[1], 16), hwId: hw[1], baseHash: body[1].toLowerCase(), version: version(ver), nrf, maxBlock, codecs: nrf ? parseInt(caps[2], 16) : 7, external: /(?:QSPI|SD) apply OK/i.test(combined), sd: /SD apply OK|\bbl:SD\b/i.test(combined), estimatedCapacityKiB:estimate };
   }
   // Only an explicit command rejection proves that the receiver is absent.
   // Missing replies, access errors and incomplete metadata remain unknown.
@@ -313,8 +337,9 @@
     if (self === undefined)
       return {state:'unknown', message:'Checking whether this target can receive LoRa updates…'};
     try {
-      destination(reply, String(self || ''), '0.0.0');
-      return {state:'supported', message:'LoRa OTA receiver detected. Firmware compatibility and radio settings still need to pass their checks.'};
+      const {estimatedCapacityKiB} = destination(reply, String(self || ''), '0.0.0');
+      const estimate = estimatedCapacityKiB === null ? '' : ' Estimated same-size delta capacity is '+estimatedCapacityKiB+' KiB including package metadata.';
+      return {state:'supported', message:'LoRa OTA receiver detected.'+estimate+' Firmware compatibility and radio settings still need to pass their checks.'};
     } catch (error) {
       if (/bootloader codecs/.test(error.message))
         return {state:'unknown', message:'LoRa update support could not be confirmed: the target has not reported its supported OTA bootloader codecs. Check the bootloader diagnostics before updating.'};
@@ -373,7 +398,9 @@
         nextStatus.split(' | ').filter(part => part === 'no download').length !== 1 || /\bdownload:/i.test(nextStatus))
       throw Error('Target firmware or update state changed while checking storage');
     let backend;
-    if (/^internal store:[1-9]\d*K \| bootloader: delta apply OK$/.test(after[7])) backend = 'internal';
+    const estimate = stagingEstimateKiB(after[7]);
+    const tail = estimate === null ? after[7] : after[7].slice(0, after[7].lastIndexOf(' | '));
+    if (/^internal store:[1-9]\d*K \| bootloader: delta apply OK$/.test(tail)) backend = 'internal';
     else if (/^QSPI store:[1-9]\d*K \| bootloader: QSPI apply OK$/.test(after[7])) backend = 'QSPI';
     else if (identity.hw === 'RAK4631' && after[7] === 'SD store | bootloader: authenticated SD apply OK') backend = 'SD';
     if (!backend || stores[0][1] !== backend) throw Error('Target update storage is not ready');
@@ -398,6 +425,9 @@
     if (info.isBootloader) throw Error('Bootloader updates are not supported by this updater');
     if (info.signed && !verifiedSigner) throw Error('A signed package requires its full trusted signing key');
     if (info.targetId !== dest.targetId || info.hwId !== dest.hwId) throw Error('Package hardware or target does not match');
+    if (gpProfile(dest.targetId, dest.hwId) &&
+        (!dest.nrf || dest.external || !info.signed || !verifiedSigner || info.codecId !== 2 || info.isFull || info.imageSize > 696*1024))
+      throw Error('GP24/GP37 requires a signed internal in-place delta up to 696 KiB including EndF');
     if (info.fwVersion < dest.version || (info.fwVersion === dest.version &&
         !(options.allowSameVersion === true && !info.isFull && info.codecId === 2)))
       throw Error('Package is not newer than the installed firmware');
@@ -447,8 +477,9 @@
     const match = /\bstage=([0-9a-f]{5,8})\b/i.exec(self);
     // Adaptive receivers omit stage= in ota self. Only the expanded layout
     // publishes a spill estimate (even zero). Never override an explicit limit.
-    if (!match && /\binternal store:\d+K \| bootloader: delta apply OK\b/i.test(self) &&
-        hybridRamReply && settingsEstimate(hybridRamReply) !== null) return 0xED000;
+    const adaptive = /\binternal store:[1-9]\d*K \| bootloader: delta apply OK\b/i.test(self) ||
+      (dest.hwId === 'Heltec_tower_v2' && /\bstore:internal \| bootloader:apply OK\b/.test(self));
+    if (!match && adaptive && hybridRamReply && ramEstimate(hybridRamReply).spill !== null) return 0xED000;
     const ceiling = match ? parseInt(match[1], 16) : 0xD4000;
     if (ceiling !== 0xD4000 && ceiling !== 0xED000) throw Error('Unsupported nRF52 staging ceiling');
     return ceiling;
@@ -466,10 +497,15 @@
   function needsHybridRam(plan, info) {
     return !!plan && plan.storage !== 'qspi' && !!(plan.layoutFlags & 16) && info?.blob?.length > 4096;
   }
-  function confirmHybridRam(reply) {
-    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4}))?$/i.exec(reply.trim());
-    if (!match || (match[1] !== undefined && (+match[1] > 32768 || +match[1] % 4096)))
+  function ramEstimate(reply) {
+    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(98304|151552))?)?$/i.exec(reply.trim());
+    if (!match || (match[1] !== undefined && (+match[1] > 32768 || +match[1] % 4096)) ||
+        (match[2] && +match[1] < 8192))
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
+    return {spill:match[1] === undefined ? null : +match[1], preapp:Number(match[2] || 0)};
+  }
+  function confirmHybridRam(reply) {
+    ramEstimate(reply);
     return reply.trim();
   }
   function legacyHybridRam(status, version) {
@@ -517,9 +553,15 @@
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
     });
   }
-  function settingsEstimate(reply) {
-    const match = /\bspill=(\d+)$/i.exec(confirmHybridRam(reply));
-    return match ? Number(match[1]) : null;
+  function stagingCapacity(flags, ceiling, reply, geometry) {
+    const {minimum, workspace, available} = geometry;
+    if (!Number.isSafeInteger(available) || available < 4096 || available % 4096) return 0;
+    if (!(flags & 16) || reply == null) return available;
+    const {spill, preapp} = ramEstimate(reply);
+    if (ceiling !== 0xED000) throw Error('Hybrid staging requires the expanded nRF52 flash layout');
+    if (preapp && (geometry.gp?.preapp !== preapp || flags !== 16))
+      throw Error('Pre-application storage requires a matching signed GP24/GP37 profile');
+    return available + 65536 + (workspace === minimum ? (spill || 0) + preapp : 0);
   }
   function stagedFlashBytes(size, flags, ceiling, hybridRamReply, geometry) {
     if(!Number.isSafeInteger(size)||size<=0)throw Error('Invalid staged package size');
@@ -531,17 +573,26 @@
       const prefix = Math.max(4096,Math.ceil((size-65536)/4096)*4096);
       // Only the minimum rewrite workspace can use the extra pages. The
       // receiver derives the same split from the two images before writing.
-      if (geometry && geometry.workspace === geometry.minimum &&
-          Number.isSafeInteger(geometry.available) && geometry.available >= 4096 &&
-          geometry.available % 4096 === 0 && prefix > geometry.available &&
-          prefix - geometry.available <= (settingsEstimate(hybridRamReply) || 0))
-        return geometry.available;
+      const capacity = geometry && stagingCapacity(flags,ceiling,hybridRamReply,geometry);
+      if (geometry && prefix > geometry.available) {
+        if (size <= capacity) return geometry.available;
+        // Report the actual flash shortfall after all eligible tail pages.
+        if (capacity) return geometry.available + Math.ceil((size-capacity)/4096)*4096;
+      }
       return prefix;
     }
     return Math.ceil(size/4096)*4096;
   }
-  function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply) {
-    if (!plan) return;
+  function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply, residentReply) {
+    let gp = gpProfile(dest.targetId, dest.hwId);
+    if (gp?.name === 'GP37' &&
+        /^resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3$/.test(bare(residentReply || '')))
+      gp = {...gp,preapp:98304};
+    if (gp && (!plan || plan.storage === 'qspi'))
+      throw Error(gp.name + ' requires a verified internal in-place plan');
+    if (!plan) {
+      return;
+    }
     if (plan.storage === 'qspi') {
       const capacity = qspiCapacity(status, self, qspiDiagnostics || '', dest);
       if (!Number.isInteger(plan.app) || !Number.isInteger(plan.layoutEnd) || !Number.isInteger(plan.memorySize) ||
@@ -554,11 +605,17 @@
     const align = n => Math.ceil(n / 4096) * 4096;
     const minimum = base && Number.isSafeInteger(info.imageSize) && info.imageSize > 0
       ? Math.max(align(Number(base[1])) + 8192, align(info.imageSize)) : null;
-    const geometry = {minimum, workspace:plan.memorySize, available:ceiling-plan.app-plan.memorySize};
+    if (gp && !(info.signed === true && info.targetId === dest.targetId && info.hwId === dest.hwId &&
+        plan.app === 0x26000 && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
+        base && Number(base[1]) === plan.fromSize && plan.fromSize <= 696*1024 &&
+        minimum && info.imageSize <= 696*1024))
+      throw Error(gp.name + ' patch does not match the running image geometry');
+    const geometry = {minimum, workspace:plan.memorySize, available:ceiling-plan.app-plan.memorySize, gp};
     if (needsHybridRam(plan, info)) confirmHybridRam(hybridRamReply);
     if (!Number.isInteger(plan.app) || !Number.isInteger(plan.memorySize) || !Number.isInteger(plan.layoutCeiling) ||
+        plan.memorySize <= 0 || plan.memorySize % 4096 || (minimum && plan.memorySize < minimum) ||
         plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
-  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
+  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
 });
