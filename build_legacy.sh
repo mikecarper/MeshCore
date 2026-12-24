@@ -3793,7 +3793,7 @@ declare_build_capability_contract() {
     record_build_expectation "companion.usb_logging" "get usb.logging"
     record_build_expectation "companion.usb_mota_source" "ota folder on"
     record_build_expectation "companion.mota_sender" \
-      "_ZN4mesh3ota16SerialMotaSource4read"
+      "_ZN4mesh3ota16StreamMotaSource4read"
     if has_nrf52_dedicated_usb_logging "$env_name"; then
       record_build_expectation "companion.dedicated_usb_logging" \
         "get usb.logging"

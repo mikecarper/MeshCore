@@ -102,7 +102,11 @@ int main() {
         code = usb.HARNESS.replace('@FUNCTIONS@', functions).replace('@SOURCE_ACCESSOR@', accessor)
         code = code.replace('@TERMINAL_LINE_DECL@', declaration('usb_terminal_line'))
         code = PREFIX + usb.bind_production_input_constants(code)
-        binary = self.build(code, extra=('-DESP32_PLATFORM=1', ROOT / 'src/helpers/ArduinoSerialInterface.cpp',
+        # The Full profile selects bounded OTA proofs and changes the virtual
+        # source interface. Match the USB harness's single-owner console too.
+        flags = [f'-D{flag}' for flag in DEFINES] + ['-DMESH_ENABLE_HOST_KISS=0']
+        binary = self.build(code, extra=(*flags,
+                                        ROOT / 'src/helpers/ArduinoSerialInterface.cpp',
                                         ROOT / 'src/helpers/ota/MotaSourceSerial.cpp'))
         subprocess.run([str(binary)], check=True, timeout=20)
 
