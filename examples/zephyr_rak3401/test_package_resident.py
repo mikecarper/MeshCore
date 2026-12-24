@@ -51,7 +51,10 @@ class TestResident(unittest.TestCase):
         self.bins = {name: vectors + name.encode("ascii") for name in pkg.BOARDS}
         boards = {name: replace(board, zephyr_sha256=sha256(self.bins[name]).hexdigest())
                   for name, board in pkg.BOARDS.items()}
+        gp37 = {name: replace(board, tag=board.tag + 0x10, pages=37)
+                for name, board in boards.items()}
         for p in (patch.object(pkg, "BOARDS", boards),
+                  patch.object(pkg, "GP37_BOARDS", gp37),
                   patch.object(pkg, "S140_SHA256", sha256(self.sd).hexdigest())):
             p.start()
             self.addCleanup(p.stop)
@@ -160,6 +163,31 @@ class TestResident(unittest.TestCase):
                 self.check_digest(header, "S140", self.sd)
                 self.check_digest(header, "S140_FILE", raw[:201] + bytes(4) + raw[205:])
 
+    def test_gp37_optional_zephyr_both_boards(self):
+        self.args.gp37 = True
+        pub = ml.ed25519_public_bytes(pkg.signing_key(self.args.key))
+        for name, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
+            board = pkg.GP37_BOARDS[name]
+            self.args.board = name
+            self.args.zephyr.write_bytes(self.bins[name])
+            app = app_image(board, marker=b"MCRFSD37")
+            write_hex(self.args.app, pkg.APP_BASE, app)
+            self.args.out = self.args.out.parent / name
+            with redirect_stdout(StringIO()):
+                pkg.package(self.args)
+            header = (self.args.out / "resident.h").read_text(encoding="ascii").splitlines()
+            self.assertIn("#define MOTA_RESIDENT_PREAPP_PAGES 37u", header)
+            self.check_digest(header, "APP", app)
+            for stem, target, image in (("zephyr", tag + 1, self.bins[name].ljust(53248, b"\xff")),
+                                        ("s140", tag + 2, self.sd)):
+                raw = (self.args.out / (stem + ".mota")).read_bytes()
+                parsed = ml.parse_container(raw)
+                self.assertEqual(ml.verify(parsed, expect_pub=pub), [])
+                self.assertEqual(parsed.manifest.target_id, target)
+                self.assertEqual(parsed.payload, image)
+                self.check_digest(header, stem.upper(), image)
+                self.check_digest(header, stem.upper() + "_FILE", raw[:201] + bytes(4) + raw[205:])
+
     def test_gp37_rejects_mixed_boards_profiles_and_stale_residents(self):
         board = pkg.GP37_BOARDS["rak3401"]
         good = app_image(board, marker=b"MCRFSD37")
@@ -167,7 +195,8 @@ class TestResident(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong board/target"):
             pkg.package(self.args)
         self.args.gp37 = True
-        with self.assertRaisesRegex(ValueError, "--zephyr"):
+        self.args.zephyr.write_bytes(self.bins["t096"])
+        with self.assertRaisesRegex(ValueError, "Zephyr"):
             pkg.package(self.args)
         self.args.zephyr = None
         for invalid in (self.app, app_image(board), app_image(board, marker=b"MCRFSD37MCRFSD24"),

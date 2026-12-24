@@ -3,7 +3,8 @@
 
 No device is queried. Free pages and resident describe the test setup.
 Use loan for the 37 pages above the MBR on GP37, zephyr for the 24 pages
-above Zephyr on GP24, or s140 to leave the entire S140 region untouched.
+above Zephyr on GP24 or GP37 with Zephyr pins, or s140 to leave the
+entire S140 region untouched.
 Without --key a fresh signing key is generated in memory and discarded.
 """
 import argparse
@@ -50,7 +51,7 @@ def apps(path, resident):
         boards = (*pkg.BOARDS.values(), *pkg.GP37_BOARDS.values())
         board = next((b for b in boards if b.tag == ident.target_id), None)
         require(board and pkg.application(path, board) == image, "unrecognized GP24 or GP37 input")
-        require(resident == "s140" or SPILL[resident] == board.pages * PAGE,
+        require(SPILL[resident] <= board.pages * PAGE,
                 f"resident {resident} is incompatible with GP{board.pages}")
     prefix = body.ljust(SIZE - trailer - 4, b"\xff")
 

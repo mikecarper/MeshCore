@@ -56,19 +56,18 @@ class CapacityTests(unittest.TestCase):
                 self.assertEqual(plan(total)[1], 92 * 1024)
                 self.assertIsNone(plan(total + 1))
 
-    def test_gp37_can_retain_s140_or_lend_37_pages_with_the_same_apps(self):
+    def test_gp37_supports_all_three_levels_with_the_same_apps(self):
         for board, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
             source = self.source(board, tag=tag, marker=b"MCRFSD37")
             pair = c.apps(source, "loan")
             self.assertEqual(pair, c.apps(source, "s140"))
+            self.assertEqual(pair, c.apps(source, "zephyr"))
             ident, old, new = pair
             self.assertEqual(ident.target_id, tag)
-            for mode, kib in (("s140", 180), ("loan", 328)):
+            for mode, kib in (("s140", 180), ("zephyr", 276), ("loan", 328)):
                 blob, _ = c.delta(ident, new, old, c.capacity(mode, 4), self.key)
                 self.assertEqual(len(blob), kib * 1024)
                 self.assertEqual(ml.parse_container(blob).manifest.target_id, tag)
-            with self.assertRaises(ValueError):
-                c.apps(source, "zephyr")
 
     def test_both_t096_profiles_and_directions(self):
         for mode, kwargs in (("s140", dict(tag=c.ORDINARY, marker=b"ordinary")), ("zephyr", {})):

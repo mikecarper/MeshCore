@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Package lab-only nRF52840 resident images. Never flash them as apps.
 
-GP24 packages Zephyr and S140. GP37 starts at the MBR and only needs the S140 return.
+GP24 packages Zephyr and S140. GP37 always packages S140 and can also
+pin the same board's compact Zephyr resident with --zephyr.
 Use a temporary Ed25519 seed outside the checkout, e.g. motatool keygen --out.
 The lab receiver must independently trust the corresponding public key.
 """
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 import struct
@@ -47,8 +48,8 @@ BOARDS = {
                   "952b7254ffb05bc084c0634771d45998d9ae1fca10c7d134540d304d87b4226f"),
 }
 GP37_BOARDS = {
-    "rak3401": Board(0x5A340110, "RAK_3401", "", LOAN_PAGES),
-    "t096": Board(0x5A009610, "Heltec_t096", "", LOAN_PAGES),
+    name: replace(board, tag=board.tag + 0x10, pages=LOAN_PAGES)
+    for name, board in BOARDS.items()
 }
 
 
@@ -89,14 +90,14 @@ def application(path, board):
 
 def resident_images(args, board):
     zephyr_path = getattr(args, "zephyr", None)
-    require((zephyr_path is None) == (board.pages == LOAN_PAGES),
-            "specify either --gp37 or --zephyr for GP24")
+    require(zephyr_path is not None or board.pages == LOAN_PAGES,
+            "GP24 requires --zephyr")
     ihex = read_hex(args.s140)
     require(ihex.minaddr() in (0, MBR_END) and ihex.maxaddr() < APP_BASE,
             "expected Nordic SoftDevice HEX without an app or bootloader")
     s140 = ihex.tobinstr(start=MBR_END, end=APP_BASE - 1)
     require(sha256(s140).hexdigest() == S140_SHA256, "wrong Nordic S140 6.1.1 image")
-    if board.pages == LOAN_PAGES:
+    if zephyr_path is None:
         return None, s140
     zephyr = zephyr_path.read_bytes()
     require(8 < len(zephyr) <= ZEPHYR_SIZE and sha256(zephyr).hexdigest() == board.zephyr_sha256,
@@ -192,9 +193,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--board", choices=BOARDS, required=True)
     parser.add_argument("--app2", type=Path, help="also pin this exact application after a signed LoRa delta")
-    profile = parser.add_mutually_exclusive_group(required=True)
-    profile.add_argument("--gp37", action="store_true", help="direct MBR receiver, S140 return only")
-    profile.add_argument("--zephyr", type=Path, help="packed GP24 resident.bin")
+    parser.add_argument("--gp37", action="store_true", help="direct MBR receiver with optional Zephyr")
+    parser.add_argument("--zephyr", type=Path, help="packed resident.bin, required for GP24")
     for name, help_text in (("s140", "Nordic 6.1.1 HEX"),
                             ("app", "receiver firmware.hex, up to 696 KiB including EndF"),
                             ("key", "temporary lab seed"),
