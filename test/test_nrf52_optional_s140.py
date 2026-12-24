@@ -1,5 +1,6 @@
-"""Run the optional ARM SVC path with and without the S140 v6.1.1 header."""
+"""Exercise the GP24 and GP37 ARM SVC and flash paths under Unicorn."""
 
+from hashlib import sha256
 import importlib.util
 import os
 from pathlib import Path
@@ -22,11 +23,24 @@ ENTRY program(uint32_t *dst, uint32_t *src, uint32_t n) { return sd_flash_write(
 ENTRY wait_event() { return sd_app_evt_wait(); }
 ENTRY probe(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { return four_args(a,b,c,d); }
 ENTRY allowed(uint32_t address) { return mesh_nvmc_address_allowed(address); }
+#if MOTA_PREAPP_PAGES == 37
+// The hybrid store fixture covers the full digest and loan policy. Supply
+// both outcomes here to exercise the real SVC wrappers and NVMC writer.
+static volatile bool available;
+extern "C" bool mota_s140_storage_available(void) { return available; }
+ENTRY permit(uint32_t value) { available = value; return available; }
+#endif
 """
 
 
 class OptionalS140Test(unittest.TestCase):
     def test_optional_supervisor_calls(self):
+        self.run_profile(24)
+
+    def test_gp37_direct_mbr(self):
+        self.run_profile(37)
+
+    def run_profile(self, pages):
         try:
             from unicorn import UC_HOOK_INTR, UC_HOOK_MEM_WRITE
             from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
@@ -52,7 +66,7 @@ class OptionalS140Test(unittest.TestCase):
             subprocess.run([
                 compiler, "-mcpu=cortex-m4", "-mthumb", "-Os", "-flto", "-nostdlib",
                 "-ffreestanding", "-DNRF52_PLATFORM", "-DNRF52840_XXAA",
-                "-DMESH_NRF52_OPTIONAL_S140=1", "-DMOTA_PREAPP_PAGES=24",
+                "-DMESH_NRF52_OPTIONAL_S140=1", f"-DMOTA_PREAPP_PAGES={pages}",
                 "-DMESH_NRF52_RESIDENT_UPDATE=1",
                 "-I", HELPERS, "-I", nordic / "nrfx/mdk", "-I", sdk, "-I", cmsis,
                 "-include", HELPERS / "SoftDeviceSvcCompat.h",
@@ -91,10 +105,7 @@ class OptionalS140Test(unittest.TestCase):
         self.assertEqual(app.call("enabled", ram), 0)
         self.assertEqual(app.word(ram), 0x12345600)
         self.assertNotEqual(app.call("wait_event"), 0)
-        self.assertEqual(app.call("allowed", 0xDFFF), 0)
-        self.assertEqual(app.call("allowed", 0xE000), 1)
-        # Only the dedicated GP24 writer may touch [0xE000, 0x26000).
-        # Its 40 KiB loader scan and full-page verification need more than
+        # The 40 KiB loader scan and full-page verification need more than
         # the 20,000 instructions allowed by ArmImage.call().
         def preapp(address, size=4):
             cpu.reg_write(UC_ARM_REG_SP, 0x2003ff00)
@@ -106,6 +117,13 @@ class OptionalS140Test(unittest.TestCase):
             return struct.unpack("<i", struct.pack("<I", app.arg(0)))[0]
 
         marker = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536) + b"MOTAFS01"
+        if pages == 37:
+            self.check_gp37(app, preapp, marker, ram, svcs, erases)
+            return
+
+        # Only the dedicated GP24 writer may touch [0xE000, 0x26000).
+        self.assertEqual(app.call("allowed", 0xDFFF), 0)
+        self.assertEqual(app.call("allowed", 0xE000), 1)
         for invalid in (b"MOTAGP16MOTASD01", b"MOTAGP24" + b"\xff" * 8):
             cpu.mem_write(0xF4000, marker + invalid)
             self.assertEqual(preapp(0xE000), -1)
@@ -159,6 +177,96 @@ class OptionalS140Test(unittest.TestCase):
         self.assertEqual([number for number, _ in svcs], [0x12, 0x29, 0x80])
         self.assertEqual(svcs[1][1][:3], [0xED000, ram, 1])
         self.assertEqual(svcs[2][1], [1, 2, 3, 4])
+
+    def check_gp37(self, app, preapp, marker, ram, svcs, erases):
+        try:
+            from intelhex import IntelHex
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        boot = PACKAGES / "framework-arduinoadafruitnrf52/bootloader"
+        images = sorted(boot.glob("*/*_s140_6.1.1.hex"))
+        if not images:
+            self.skipTest("requires the SDK's bundled S140 v6.1.1 image")
+        # Copy only the dormant SoftDevice, excluding the MBR and bootloader.
+        s140 = IntelHex(str(images[0])).tobinstr(start=0x1000, end=0x25FFF)
+        self.assertEqual(sha256(s140).hexdigest(),
+                         "2e31ca4bcb7d24368e9ccc1c26b6d0f40b7aea268961fe8836f93a70be576695")
+        cpu = app.cpu
+        cpu.mem_write(0x1000, s140)
+        valid = marker + b"MOTAGP37MOTASD02"
+        cpu.mem_write(0xF4000, valid)
+        mbr = cpu.mem_read(0, 4096)
+        code = cpu.mem_read(0x26000, 4096)
+
+        def direct_mbr():
+            app.put_word(ram, 0x12345678)
+            self.assertEqual(app.call("enabled", ram), 0)
+            self.assertEqual(app.word(ram), 0x12345600)
+            self.assertNotEqual(app.call("wait_event"), 0)
+            self.assertNotEqual(app.call("probe", 1, 2, 3, 4), 0)
+            self.assertEqual(app.call("erase", 0xED), 0)
+            self.assertEqual(app.word(0xED000), 0xFFFFFFFF)
+            self.assertEqual(app.call("program", 0xED000, ram, 1), 0)
+            self.assertEqual(app.word(0xED000), app.word(ram))
+            self.assertEqual(svcs, [])
+
+        # Even an exact S140 image never owns SDK services on GP37.
+        direct_mbr()
+        for address in (0x1000, 0x3004, 0xE000, 0x25FFC):
+            self.assertEqual(app.call("allowed", address), 0)
+            self.assertEqual(preapp(address), -1)
+        self.assertEqual(cpu.mem_read(0x1000, len(s140)), s140)
+        self.assertEqual(app.call("permit", 1), 1)
+        for invalid in (b"MOTAGP24MOTASD01", b"MOTAGP24MOTASD02", b"MOTAGP37MOTASD01",
+                        b"MOTAGP37MOTASD0\xff"):
+            cpu.mem_write(0xF4000, marker + invalid)
+            self.assertEqual(preapp(0x1000), -1)
+        cpu.mem_write(0xF4000, valid)
+        app.put_word(0xE000ED08, 0x1000)  # VTOR no longer points to the app
+        self.assertEqual(preapp(0x1000), -1)
+        self.assertNotEqual(app.call("erase", 0xED), 0)
+        self.assertNotEqual(app.call("program", 0xED000, ram, 1), 0)
+        app.put_word(0xE000ED08, 0x26000)
+        for address in (0, 0xFFC, 0x26000, 0xF4000):
+            self.assertEqual(preapp(address), -1)
+        self.assertEqual(preapp(0x1FFC, 8), -1)
+        self.assertEqual(preapp(0x25FFC, 8), -1)
+        # The ordinary SDK API must still refuse every low page during a loan.
+        for address in (*range(0, 0x26000, 4096), 0xF4000):
+            self.assertNotEqual(app.call("erase", address // 4096), 0)
+            self.assertNotEqual(app.call("program", address, ram, 1), 0)
+        self.assertEqual(cpu.mem_read(0x1000, len(s140)), s140)
+        self.assertEqual(erases, [0xED000])
+
+        # Replacing just the first page leaves a convincing S140 header.
+        # Then test torn header fields and an entire 37-page transfer.
+        cpu.mem_write(ram, b"\xA5" * 1024)
+        self.assertEqual(preapp(0x1000, 1024), 1024)
+        self.assertEqual(cpu.mem_read(0x1000, len(s140)), b"\xA5" * 1024 + s140[1024:])
+        direct_mbr()
+        for magic, size in ((0x51B1E5DB, 0), (0, 0x26000), (0, 0x27000)):
+            cpu.mem_write(0x3004, struct.pack("<II", magic, size))
+            direct_mbr()
+            self.assertEqual(preapp(0x3004), 4)
+        erases.clear()
+        expected = bytearray()
+        for index in range(37 * 4):
+            address = 0x1000 + index * 1024
+            block = bytes([index + 1]) * 1024
+            expected.extend(block)
+            cpu.mem_write(ram, block)
+            self.assertEqual(preapp(address, 1024), 1024)
+            before = len(erases)
+            self.assertEqual(preapp(address, 1024), 1024)
+            self.assertEqual(len(erases), before)  # duplicate radio block
+        self.assertEqual(cpu.mem_read(0x1000, len(s140)), expected)
+        self.assertEqual(app.call("permit", 0), 0)
+        self.assertEqual(preapp(0x1000), -1)
+        direct_mbr()
+        self.assertEqual(app.word(0x4001E504), 0)
+        self.assertEqual(cpu.mem_read(0, 4096), mbr)
+        self.assertEqual(cpu.mem_read(0x26000, 4096), code)
+        self.assertEqual(cpu.mem_read(0xF4000, len(valid)), valid)
 
 
 if __name__ == "__main__":
