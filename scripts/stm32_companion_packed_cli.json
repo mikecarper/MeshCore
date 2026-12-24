@@ -855,8 +855,8 @@
     "array_count": 344
   },
   "rak4631_ota": {
-    "input_sha": "5710018fffa55fdd3a6984d5b933dd8a0bc103d040c61fce1c4c80eaff7f0a05",
-    "output_sha": "e05cef60703127b9d665cd0da3b25b1d1fa81555cdcddf384e4ba1db2e9abe27",
+    "input_sha": "ed7f1cfb539b899bd0db0c36fc3723022faaf5aaebe5bdd686559470850af959",
+    "output_sha": "d9716117accc1294a97181430b297d435a7452d1752279f1cc5475a706c9ddd1",
     "call_count": 68,
     "function_counts": {
       "strcpy": 36,
@@ -1139,7 +1139,7 @@
     "wait for next clock second before fleet send"
   ],
   "rak_repeater_ota": {
-    "output_sha": "94aef0eed7570b61d1e02b4a1dddfcc825e5351f105a4d826e2addb91723f32f",
+    "output_sha": "fc10e74940fc97efab97615eba2408472ed2ef5a5722ff95069fe4788c88cc64",
     "call_count": 100,
     "function_counts": {
       "strcpy": 44,

@@ -13,11 +13,17 @@ extern "C" uint32_t __flash_arduino_start[];
 
 extern "C" __attribute__((used, externally_visible, noipa))
 bool mesh_nrf52_has_s140() {
+#if MOTA_PREAPP_PAGES == 37
+  // GP37 dispatches directly through the MBR. S140, even if intact, is
+  // reserved for bootloader BLE recovery and owns no app services.
+  return false;
+#else
   // Use the v6.1.1 identity, not whether Bluetooth was enabled this boot.
   // The dormant SoftDevice still owns flash SVCs on a normal repeater.
   const auto *info = reinterpret_cast<const volatile uint32_t *>(0x3004u);
   return info[0] == 0x51B1E5DBu && info[1] == 0x26000u &&
          uint16_t(info[2]) == 0xB6u && info[3] == 140 && info[4] == 6001001u;
+#endif
 }
 
 extern "C" __attribute__((used, externally_visible, noipa))
@@ -31,9 +37,12 @@ uint32_t mesh_nrf52_no_s140(uint32_t arg, uint32_t source, uint32_t count, uint3
     return NRF_ERROR_SOFTDEVICE_NOT_ENABLED;
 
   // Never substitute raw writes on a wrong or partially erased S140.
+  if (SCB->VTOR != 0x26000u) return NRF_ERROR_FORBIDDEN;
+#if MOTA_PREAPP_PAGES != 37
   const auto *info = reinterpret_cast<const volatile uint32_t *>(0x3004u);
-  if (info[0] == 0x51B1E5DBu || info[1] == 0x26000u || info[1] == 0x27000u ||
-      SCB->VTOR != 0x26000u) return NRF_ERROR_FORBIDDEN;
+  if (info[0] == 0x51B1E5DBu || info[1] == 0x26000u || info[1] == 0x27000u)
+    return NRF_ERROR_FORBIDDEN;
+#endif
   if (call == SD_FLASH_PAGE_ERASE) {
     if (arg < 0x26u || arg >= 0xF4u) return NRF_ERROR_INVALID_ADDR;
     return mesh_nvmc_erase(arg * 4096u) ? NRF_SUCCESS : NRF_ERROR_INTERNAL;

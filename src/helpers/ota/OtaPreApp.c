@@ -30,7 +30,7 @@ bool mota_preapp_loader_present(void) {
   if (!match || match > end - 16) return false;
   if (!memcmp(match, "MOTASTOR", 8)) match += 16;
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-  return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER "MOTASD01", 24);
+  return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER MOTA_RESIDENT_MARKER, 24);
 #else
   return match <= end - 16 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16);
 #endif

@@ -94,7 +94,7 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
                   !memcmp(bytes + next + 8u, MOTA_PREAPP_MARKER, 8);
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
   result.preapp = result.preapp && len - next >= 24u &&
-                  !memcmp(bytes + next + 16u, "MOTASD01", 8);
+                  !memcmp(bytes + next + 16u, MOTA_RESIDENT_MARKER, 8);
 #endif
 #endif
 #endif

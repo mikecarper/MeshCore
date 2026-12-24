@@ -122,21 +122,88 @@ static bool parse_hex_exact(const char* text, uint8_t* out, size_t bytes) {
 }
 
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
+static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expected) {
+  auto& store = c.fetch_store;
+  uint8_t manifest[MOTA_MFL];
+  MotaManifest m;
+  if (c.fetch_to_folder || c.manager.fetchState() != OtaManager::COMPLETE || store.is_hybrid() ||
+      !store.read(8, manifest, sizeof(manifest)) ||
+      !mota_parse_manifest(manifest, sizeof(manifest), m) || !resident_manifest(m, target) ||
+      store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
+      store.write_start() != RESIDENT_STAGE) return false;
+  const auto check = ota_verify(store, c.allow, manifest);
+  if (!check.auto_appliable() || !check.container_hash_ok ||
+      (expected && memcmp(check.container_hash, expected, 32)) ||
+      !store.approve_for_application(check.container_hash)) return false;
+  ota_arm_resident_reboot(RESIDENT_APPLY);
+  c.bootloader_apply_pending = false;
+  c.apply_pending = true;
+  return true;
+}
+
+#if MOTA_PREAPP_PAGES == 37
+// Only the known 6.1.1 image can be restored. The MID is discovery, not trust.
+// Verify the signed image against S140_SHA256 here and the whole signed file
+// against the loader's provisioning pin at reset. One attempt per boot leaves
+// cancellation and manual recovery available when the source is offline.
+enum class S140Recovery : uint8_t { Pending, Fetching, Done };
+static S140Recovery recovery = S140Recovery::Pending;
+void ota_s140_recovery_tick(OtaContext& c) {
+  if (recovery == S140Recovery::Done || c.installHandoffPending()) return;
+  const auto state = c.manager.fetchState();
+  if (recovery == S140Recovery::Fetching) {
+    if (state == OtaManager::COMPLETE) {
+      recovery = S140Recovery::Done;
+      approve_resident(c, RESIDENT_S140, nullptr);
+    } else if (state == OtaManager::FAILED || state == OtaManager::IDLE) {
+      recovery = S140Recovery::Done;
+    }
+    return;
+  }
+  recovery = S140Recovery::Done;
+  if (state != OtaManager::IDLE || ota_s140_loan || ota_s140_intact() ||
+      !mota_preapp_loader_present() || !c.allow.count() || c.fetch_to_folder) return;
+  c.manager.set_fetch_store(&c.fetch_store);
+  const auto r = c.manager.pull_archive(S140_MID, RESIDENT_S140);
+  if (r == OtaManager::PULL_STARTED || r == OtaManager::PULL_RESUMED)
+    recovery = S140Recovery::Fetching;
+}
+#endif
+
 static void handle_resident(const char* args, char* reply, OtaContext& c) {
   const uint32_t target = resident_destination();
-  if (!target || !mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
+  if (!mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
       ota_nrf52_effective_stage_ceiling() != MOTA_NRF52_STAGE_CEILING_EXPANDED) {
     strcpy(reply, "ERR incompatible resident layout");
     return;
   }
   const auto state = c.manager.fetchState();
   const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
+#if MOTA_PREAPP_PAGES == 37
+  if (!*args || !strcmp(args, "status")) {
+    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu restore=0A058357 MCRFSD37",
+             ota_s140_intact() ? "s140" : "absent", ota_s140_loan ? "on" : "off",
+             (unsigned long)ota_preapp_capacity(ota_bootloader_ram_caps()));
+    return;
+  }
+  if (idle && !c.installHandoffPending() &&
+      (!strcmp(args, "loan on") || !strcmp(args, "loan off"))) {
+    ota_s140_loan = !strcmp(args, "loan on");
+    strcpy(reply, ota_s140_loan ? "OK S140 space available if needed until reset" : "OK loan off");
+    return;
+  }
+#else
+  if (!target) {
+    strcpy(reply, "ERR incompatible resident layout");
+    return;
+  }
   if (!*args || !strcmp(args, "status")) {
     snprintf(reply, 160, "resident=%s preapp=%lu next=%08lX MCRFSD24",
              target == RESIDENT_ZEPHYR ? "s140" : "zephyr",
              (unsigned long)ota_preapp_capacity(ota_bootloader_ram_caps()), (unsigned long)target);
     return;
   }
+#endif
   if (c.installHandoffPending()) {
     strcpy(reply, "ERR OTA reboot pending");
     return;
@@ -147,45 +214,43 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
       strcpy(reply, "ERR OTA busy; use ota cancel first");
       return;
     }
+#if MOTA_PREAPP_PAGES == 37
+    if (!target || memcmp(expected, S140_MID, 4)) {
+      strcpy(reply, "ERR need absent S140 and matching restore MID");
+      return;
+    }
+    recovery = S140Recovery::Done;
+#endif
     c.manager.reset_session();
     c.fetch_to_folder = false;
     c.manager.set_fetch_store(&c.fetch_store);
-    // Use the capture transport, with an explicit board-specific target.
-    // The normal application receiver remains delta-only.
     const auto result = c.manager.pull_archive(expected, target);
     strcpy(reply, result == OtaManager::PULL_STARTED || result == OtaManager::PULL_RESUMED
                     ? "OK resident pull" : "ERR resident pull refused");
     return;
   }
+#if MOTA_PREAPP_PAGES == 24
   if (!strcmp(args, "probe") && target == RESIDENT_S140 && idle) {
     ota_arm_resident_reboot(RESIDENT_PROBE);
+    c.bootloader_apply_pending = false;
+    c.apply_pending = true;
     strcpy(reply, "OK starting Zephyr Bluetooth probe");
-  } else if (!strncmp(args, "install ", 8) && parse_hex_exact(args + 8, expected, 32)) {
-    auto& store = c.fetch_store;
-    uint8_t manifest[MOTA_MFL];
-    MotaManifest m;
-    if (c.fetch_to_folder || state != OtaManager::COMPLETE || store.is_hybrid() ||
-        !store.read(8, manifest, sizeof(manifest)) ||
-        !mota_parse_manifest(manifest, sizeof(manifest), m) || !resident_manifest(m, target) ||
-        store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
-        store.write_start() != RESIDENT_STAGE) {
-      strcpy(reply, "ERR no complete compatible resident image");
-      return;
-    }
-    const auto check = ota_verify(store, c.allow, manifest);
-    if (!check.auto_appliable() || !check.container_hash_ok ||
-        memcmp(check.container_hash, expected, 32) || !store.approve_for_application(expected)) {
+    return;
+  }
+#endif
+  if (!strncmp(args, "install ", 8) && parse_hex_exact(args + 8, expected, 32)) {
+    if (!approve_resident(c, target, expected)) {
       strcpy(reply, "ERR resident signature, hash or approval failed");
       return;
     }
-    ota_arm_resident_reboot(RESIDENT_APPLY);
     strcpy(reply, "OK verified resident image; rebooting for loader checks");
-  } else {
-    strcpy(reply, "ERR ota resident [pull MID8 | install SHA256 | probe]");
     return;
   }
-  c.bootloader_apply_pending = false;
-  c.apply_pending = true;
+#if MOTA_PREAPP_PAGES == 37
+  strcpy(reply, "ERR ota resident [loan on|off | pull MID8 | install SHA256]");
+#else
+  strcpy(reply, "ERR ota resident [pull MID8 | install SHA256 | probe]");
+#endif
 }
 #endif
 

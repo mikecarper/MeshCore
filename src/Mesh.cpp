@@ -641,6 +641,11 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
     }
 #endif
     ota::ota_ctx().manager.loop();         // re-request still-missing OTA blocks + fire scheduled queries
+#if MOTA_PREAPP_PAGES == 37
+    // This path is gated by the existing TempRadio window. Never request
+    // recovery traffic on the public channel after a reset.
+    ota::ota_s140_recovery_tick(ota::ota_ctx());
+#endif
 #if defined(NRF52_PLATFORM) && defined(OTA_SD_STORE)
     ota::ota_ctx().serviceSdCache(_ms->getMillis());  // archive unseen mOTAs only while the receive slot is idle
 #endif
