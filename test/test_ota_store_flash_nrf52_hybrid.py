@@ -20,12 +20,18 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
         self.run_fixture(15, "-DMOTA_PREAPP_PAGES=16", "-DMOTA_TEST_SD_INFO=0x00010000u")
 
     def test_gp24_split_s140_lifecycle(self):
-        for board, target in (("RAK_3401", "0x5A340100u"), ("HELTEC_T096", "0x5A009600u")):
+        self.run_resident_fixture(24, 0x5A340100, 0x5A009600)
+
+    def test_gp37_s140_loan_lifecycle(self):
+        self.run_resident_fixture(37, 0x5A340110, 0x5A009610)
+
+    def run_resident_fixture(self, pages, rak, t096):
+        for board, target in (("RAK_3401", rak), ("HELTEC_T096", t096)):
             with self.subTest(board=board):
-                self.run_fixture(15, "-DMOTA_PREAPP_PAGES=24", "-DMOTA_TEST_SD_INFO=0x00010000u",
+                self.run_fixture(15, f"-DMOTA_PREAPP_PAGES={pages}", "-DMOTA_TEST_SD_INFO=0x00010000u",
                                  "-DMESH_NRF52_OPTIONAL_S140=1", "-DMESH_NRF52_RESIDENT_UPDATE=1",
                                  "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1", f"-D{board}=1",
-                                 f"-DMOTA_TARGET_ID={target}")
+                                 f"-DMOTA_TARGET_ID=0x{target:08X}u")
 
     def run_fixture(self, checks, *defines):
         compiler = shutil.which("g++") or shutil.which("clang++")
