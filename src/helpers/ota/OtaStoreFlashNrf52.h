@@ -57,6 +57,13 @@ class OtaStoreFlashNrf52 : public OtaStore {
   static constexpr uint8_t _spill_mask = 0;
   static constexpr uint32_t _planned_image = 0;
 #endif
+#if defined(MOTA_PREAPP_PAGES)
+  uint8_t _planned_preapp_pages = 0;
+  uint8_t _preapp_pages = 0;
+  bool preapp_layout_matches() const;
+#else
+  static constexpr uint8_t _preapp_pages = 0;
+#endif
   uint32_t _planned_total = 0;
   uint32_t _planned_start = 0;
   uint32_t _planned_flash_len = 0;
@@ -132,6 +139,7 @@ public:
   uint32_t flash_len() const { return _flash_len; }
   uint32_t ram_len() const { return _ram_len; }
   bool is_hybrid() const { return _hybrid; }
+  uint32_t preapp_bytes() const { return _preapp_pages * PG; }
   uint32_t spill_bytes() const {
     return MOTA_SETTINGS_ENABLED && _ram_len > MOTA_NRF52_HYBRID_RAM_SIZE ? _ram_len - MOTA_NRF52_HYBRID_RAM_SIZE : 0;
   }

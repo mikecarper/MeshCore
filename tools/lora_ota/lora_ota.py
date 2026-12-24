@@ -1517,25 +1517,49 @@ def adaptive_rak_qspi_kib(
     return int(stores[0])
 
 
+def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> bool:
+    """Layout alone cannot identify whether S140 still occupies these pages."""
+    if (target.platform != "nrf52" or target.nrf_external or not target.target_id or
+            base.body_hash != target.base_hash or
+            target.hw_id not in ("RAK_3401", "Heltec_t096")):
+        return False
+    library = bootloader_library()
+    for identity in (base, new):
+        if (identity.target_id, identity.hw_id) != (target.target_id, target.hw_id):
+            return False
+        layout = library.parse_nrf52_layout(identity.image)
+        if not layout or not layout.hybrid_ram or layout.app_base != 0x26000:
+            return False
+    return True
+
+
 def build_mota_checked(
     command: list[str], timeout: float, read_ram: Callable[[], str] | None,
+    *, preapp_eligible: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Ask for a live estimate only if the ordinary hybrid package cannot fit."""
     try:
         return run_checked(command, label="build mOTA", timeout=timeout)
     except OtaError as exc:
-        if (read_ram is None or "--settings-spill" in command or
+        if (read_ram is None or "--settings-spill" in command or "--preapp-spill" in command or
                 "exceeds authenticated hybrid flash/RAM staging" not in str(exc)):
             raise
         reply = read_ram().strip()
         match = re.fullmatch(
             r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
-            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})", reply, re.IGNORECASE,
+            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})(?:[ \t]+preapp=(45056))?",
+            reply, re.IGNORECASE | re.ASCII,
         )
         if not match or int(match[1]) not in range(4096, 32769, 4096):
             raise
-        print(f"[destination] estimated additional internal staging: {match[1]} bytes")
-        return run_checked(command + ["--settings-spill", match[1]],
+        extra = ["--settings-spill", match[1]]
+        if match[2]:
+            if not preapp_eligible or int(match[1]) < 8192:
+                raise
+            extra.extend(["--preapp-spill", match[2]])
+        total = int(match[1]) + int(match[2] or 0)
+        print(f"[destination] estimated additional internal staging: {total} bytes")
+        return run_checked(command + extra,
                            label="build mOTA with live settings estimate", timeout=timeout)
 
 
@@ -1584,6 +1608,13 @@ def prepare_package(
     else:
         raise OtaError("PACKAGE must be a .mota or .zip file")
 
+    preapp_spill = getattr(args, "preapp_spill", 0)
+    if preapp_spill and (
+        selected is not None or target.platform != "nrf52" or target.nrf_external or
+        preapp_spill != 45056 or getattr(args, "settings_spill", 0) not in range(8192, 32769, 4096)
+    ):
+        raise OtaError("--preapp-spill 45056 requires an internal nRF52 delta build and "
+                       "--settings-spill of 8192 to 32768 bytes in whole pages")
     if selected is not None:
         if selected.is_bootloader != (package_kind == "bootloader"):
             raise OtaError("package type changed after preflight; restart with the intended input")
@@ -1612,6 +1643,7 @@ def prepare_package(
             "--out",
             str(output),
         ]
+        preapp_eligible = False
         if target.platform == "nrf52" and (
             not target.nrf_external or args.base is not None
         ):
@@ -1621,6 +1653,10 @@ def prepare_package(
                     "provide the exact running image with --base"
                 )
             base = load_base_image(args.base.resolve(), target)
+            preapp_eligible = preapp_spill_eligible(target, base, new_identity)
+            if preapp_spill and not preapp_eligible:
+                raise OtaError("preapp spill requires matching RAK3401 or T096 "
+                               "internal hybrid images at 0x26000")
             base_image = work_dir / "base-firmware.bin"
             base_image.write_bytes(base.image)
             command.extend([
@@ -1641,10 +1677,13 @@ def prepare_package(
                 if target.nrf_external:
                     raise OtaError("settings spill applies only to internal staging")
                 command.extend(["--settings-spill", str(args.settings_spill)])
+            if preapp_spill:
+                command.extend(["--preapp-spill", str(preapp_spill)])
         if args.sign_key:
             command.extend(["--sign", str(args.sign_key.resolve())])
         result = build_mota_checked(
             command, args.package_build_timeout, None if target.nrf_external else read_ram,
+            preapp_eligible=preapp_eligible,
         )
         print(result.stdout.strip())
         selected = parse_mota(
@@ -8421,6 +8460,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--settings-spill", type=int, choices=range(0, 32769, 4096), default=0,
         help="free bytes reported as spill= by the target's live ota ram command",
+    )
+    parser.add_argument(
+        "--preapp-spill", type=int, choices=(45056,), default=0,
+        help="with --settings-spill, only for RAK3401 or T096 reporting preapp=45056 in ota ram",
     )
     parser.add_argument(
         "--inplace-memory",

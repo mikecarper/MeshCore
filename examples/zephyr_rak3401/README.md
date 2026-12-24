@@ -1,14 +1,17 @@
-# RAK3401 Zephyr Bluetooth sizing experiment
+# RAK3401 and T096 Zephyr Bluetooth experiments
 
-**Build and emulate only. Do not flash.** These programs measure the cost of
-replacing the S140 Bluetooth host and controller on the RAK3401 Unified repeater.
-They omit the MeshCore application and the OTAFIX update engine. They generate
-ELFs for analysis. The release build and bootloader are unchanged.
+See [Mercerwood results and wired tests](HARDWARE.md) for the two native
+board definitions, S140-free boot and 44 KiB of extra LoRa OTA staging.
+The [storage inventory](STORAGE.md) identifies other boards to consider.
 
-## What to try first
+**The default size probes are for building and emulation only.** They
+omit the application and OTAFIX update engine and only produce ELFs.
+The explicit BENCH profiles are lab firmware. They do not run a MeshCore
+repeater or Companion.
 
-Start with a single Bluetooth stack in a recovery image that can still run
-when the application has been erased. On OTAFIX 2.4.22 the Unified repeater
+## Stock recovery requirements
+
+On OTAFIX 2.4.22 the Unified repeater
 already reboots into the bootloader for `start ota`, `start ota legacy` and
 `start ota secure` (see [CommonCLI](../../src/helpers/CommonCLI.cpp) and
 [NRF52Board](../../src/helpers/NRF52Board.cpp)). The separate
@@ -23,7 +26,7 @@ and [LoRa OTA layout](../../src/helpers/ota/OtaFlashLayout_nrf52.h) assume
 S140 application addresses. An ordinary delta or application UF2 cannot
 install a new layout. Keep these checks in place.
 
-## Scope
+## Link-only scope
 
 - `kernel` links a minimal Zephyr kernel with no Bluetooth.
 - `buttonless` adds a single unpaired peripheral with a 23-byte ATT MTU.
@@ -108,7 +111,7 @@ existing images. Comparing flash above the kernel helps estimate the
 incremental cost inside an existing Zephyr application. Porting the current
 Arduino/FreeRTOS repeater changes that baseline.
 
-## What remains
+## What remains for a field repeater
 
 1. Size an independent recovery image including the real protocol engines,
    image validation, flash writes, USB UF2 and LoRa delta apply. OTAFIX 2.4.22
@@ -116,8 +119,8 @@ Arduino/FreeRTOS repeater changes that baseline.
    execution area in RAM. The full compact probe alone exceeds that RAM area.
    Account for any code that must remain executable during an interrupted
    application update.
-2. Prototype the board port, including power and clock management, USB and
-   flash events, the shared radio power rail and the RAK3401 SPI layout.
+2. Complete the board port, including power management, USB and flash
+   events, LoRa radio operation and the RAK3401 SPI layout.
    Compare the complete packaged repeater to the current 34 whole staging
    pages (136 KiB) for Unified Full at MeshCore f7c64ee86. Preserve the
    settings pages and 64 KiB OTA arena.

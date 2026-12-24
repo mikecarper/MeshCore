@@ -1,0 +1,6 @@
+board:
+  name: mesh_rak3401
+  full_name: RAK3401 with RAK13302 (MeshCore probe)
+  vendor: rakwireless
+  socs:
+    - name: nrf52840

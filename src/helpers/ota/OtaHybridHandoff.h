@@ -70,20 +70,28 @@ inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
                                              uint32_t flash_start,
                                              uint32_t flash_len,
                                              uint32_t ram_len, uint16_t spill_mask = 0) {
-  if (total < MOTA_NRF52_CONTAINER_MIN_SIZE ||
+  // Low byte selects borrowed FS pages. Only the matched split profile
+  // may use the high byte, a contiguous count from MOTA_PREAPP_BEGIN.
+  const unsigned pages = spill_mask >> 8;
+  const unsigned fs = spill_mask & 0xffu;
+  if (pages > MOTA_NRF52_PREAPP_SPILL / MOTA_NRF52_FLASH_PAGE ||
+      (pages && (flash_start < MOTA_PREAPP_END + MOTA_NRF52_WORK_SPILL ||
+                 (fs && pages * MOTA_NRF52_FLASH_PAGE != MOTA_NRF52_PREAPP_SPILL))) ||
+      total < MOTA_NRF52_CONTAINER_MIN_SIZE ||
       flash_len < MOTA_NRF52_FLASH_PAGE ||
       (flash_start & (MOTA_NRF52_FLASH_PAGE - 1u)) != 0u ||
       (flash_len & (MOTA_NRF52_FLASH_PAGE - 1u)) != 0u ||
       flash_start > UINT32_MAX - flash_len ||
       (uint64_t)flash_len + ram_len != total || ram_len == 0u ||
-      (spill_mask & ~0x7eu)) {
+      (fs & ~0x7eu)) {
     return false;
   }
   if (ram_len > MOTA_NRF52_HYBRID_RAM_SIZE) {
     if (!MOTA_SETTINGS_ENABLED || flash_start < MOTA_NRF52_WORK_SPILL ||
         flash_start + flash_len != MOTA_NRF52_STAGE_CEILING_EXPANDED) return false;
     uint32_t capacity = MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL;
-    for (unsigned m = spill_mask; m; m &= m - 1u) capacity += MOTA_NRF52_FLASH_PAGE;
+    capacity += pages * MOTA_NRF52_FLASH_PAGE;
+    for (unsigned m = fs; m; m &= m - 1u) capacity += MOTA_NRF52_FLASH_PAGE;
     return ram_len <= capacity && (!spill_mask || ram_len > capacity - MOTA_NRF52_FLASH_PAGE);
   }
   if (spill_mask) return false;

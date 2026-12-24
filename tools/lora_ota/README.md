@@ -24,6 +24,15 @@ wire format.
 
 ## Companion runner capability checks
 
+If an internal nRF52 delta exceeds normal hybrid staging capacity,
+`lora_ota.py` reads `ota ram` once and retries with the reported estimate.
+The experimental RAK3401 and Heltec T096 profiles may return
+`spill=20480 preapp=45056`. This adds 11 pages below the application to
+the ordinary spill estimate. Both images must use the same target and an
+internal hybrid layout at `0x26000`. With a matching motatool, the equivalent
+explicit options for that reply are `--settings-spill 20480 --preapp-spill 45056`.
+Use the actual receiver values. Stock S140 occupies those pages.
+
 Some deployed adaptive RAK3401, RAK4631 and MeshTower receiver images omit the
 bootloader ABI and codec mask from `ota self`. For application updates,
 `lora_ota.py` can verify these known diagnostic formats with an additional

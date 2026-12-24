@@ -47,6 +47,9 @@ struct OtaRamCaps {
 #else
   static constexpr bool settings_spill = false;
 #endif
+#if defined(MOTA_PREAPP_PAGES)
+  bool preapp = false;
+#endif
 };
 
 inline bool ota_ram_caps_exact(const uint8_t raw[16]) {
@@ -86,6 +89,10 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
   size_t next = (found - bytes) + 16u;
   if (len - next >= 16u && !memcmp(bytes + next, "MOTASTOR", 8)) next += 16u;
   result.settings_spill = len - next >= 8u && !memcmp(bytes + next, "MOTAFS01", 8);
+#if defined(MOTA_PREAPP_PAGES)
+  result.preapp = result.settings_spill && len - next >= 16u &&
+                  !memcmp(bytes + next + 8u, "MOTAGP11", 8);
+#endif
 #endif
   return result;
 }
@@ -100,6 +107,18 @@ inline bool ota_bootloader_supports_hybrid(const OtaRamCaps& caps) {
 inline uint32_t ota_nrf52_effective_stage_ceiling();
 #endif
 
+inline uint32_t ota_preapp_capacity(const OtaRamCaps& caps) {
+#if defined(MOTA_PREAPP_PAGES) && defined(NRF52_PLATFORM)
+  if (caps.preapp && caps.settings_spill && ota_bootloader_supports_hybrid(caps) &&
+      mota_nrf52_app_base() == MOTA_PREAPP_END &&
+      ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED &&
+      mota_preapp_no_softdevice()) return MOTA_NRF52_PREAPP_SPILL;
+#else
+  (void)caps;
+#endif
+  return 0;
+}
+
 // A separate read-only reply lets an authenticated updater distinguish an
 // actually scanned bootloader capability from a version or board-name guess.
 inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& caps) {
@@ -113,6 +132,12 @@ inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& c
     if (caps.settings_spill && ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
       const size_t n = strlen(reply);
       snprintf(reply + n, capacity - n, " spill=%lu", (unsigned long)(MOTA_NRF52_WORK_SPILL + ota_settings().inspect().bytes()));
+#if defined(MOTA_PREAPP_PAGES)
+      if (const uint32_t bytes = ota_preapp_capacity(caps)) {
+        const size_t used = strlen(reply);
+        snprintf(reply + used, capacity - used, " preapp=%lu", (unsigned long)bytes);
+      }
+#endif
     }
 #endif
   } else {

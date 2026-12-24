@@ -1,0 +1,58 @@
+/* The split-layout nRF52840 has no SoftDevice flash services. Keep this
+ * writer separate from the normal app and filesystem flash drivers. The
+ * caller owns staging exclusively and serializes flash operations.
+ */
+#include "OtaPreApp.h"
+
+#if defined(MOTA_PREAPP_PAGES)
+#include <string.h>
+#include <nrf.h>
+#ifdef __ZEPHYR__
+#include <zephyr/device.h>
+#include <zephyr/drivers/flash.h>
+#else
+#include <nrfx_nvmc.h>
+#endif
+
+static uint32_t page[4096 / sizeof(uint32_t)];
+
+bool mota_preapp_loader_present(void) {
+  // Fixed, aligned MOTARAMA ABI 1 followed by MOTAFS01 and MOTAGP11.
+  const uint8_t* match = NULL;
+  const uint8_t* const end = (const uint8_t*)0xfe000u;
+  for (const uint8_t* p = (const uint8_t*)0xf4000u; p <= end - 16; p += 4) {
+    if (memcmp(p, "MOTARAMA\x01\x00\x48\x00\x00\x00\x01\x00", 16)) continue;
+    if (match) return false;
+    match = p + 16;
+  }
+  if (!match || match > end - 16) return false;
+  if (!memcmp(match, "MOTASTOR", 8)) match += 16;
+  return match <= end - 16 && !memcmp(match, "MOTAFS01MOTAGP11", 16);
+}
+
+int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len) {
+  if (!data || !mota_preapp_span(address, len) || SCB->VTOR != MOTA_PREAPP_END ||
+      NRF_FICR->INFO.PART != 0x52840 || NRF_FICR->CODEPAGESIZE != sizeof(page) ||
+      NRF_UICR->NRFFW[0] != 0xf4000u ||
+      !mota_preapp_no_softdevice() || !mota_preapp_loader_present()) return -1;
+
+  const uint32_t base = address & ~4095u;
+  const volatile uint32_t* const flash = (const volatile uint32_t*)base;
+  for (unsigned i = 0; i < 1024; ++i) page[i] = flash[i];
+  uint8_t* const dst = (uint8_t*)page + (address - base);
+  if (!memcmp(dst, data, len)) return (int)len;
+  memcpy(dst, data, len);
+#ifdef __ZEPHYR__
+  const struct device* dev = DEVICE_DT_GET(DT_NODELABEL(flash_controller));
+  if (!device_is_ready(dev) || flash_erase(dev, base, sizeof(page)) ||
+      flash_write(dev, base, page, sizeof(page))) return -1;
+#else
+  if (nrfx_nvmc_page_erase(base) != NRFX_SUCCESS) return -1;
+  nrfx_nvmc_words_write(base, page, 1024);
+#endif
+  for (unsigned i = 0; i < 1024; ++i) {
+    if (flash[i] != page[i]) return -1;
+  }
+  return (int)len;
+}
+#endif

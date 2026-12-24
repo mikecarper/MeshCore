@@ -74,6 +74,8 @@ NRF52_BOOT_CONTAINER_SIZE = 41330
 NRF52_SHARED_BOOT_STAGE_START = 0x000E2000
 NRF52_FLASH_PAGE = 4096
 NRF52_HYBRID_RAM_SIZE = 65536
+# Only the matched experimental loader can lend [0x1B000, 0x26000).
+NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0x1B000
 
 # A validated nRF52 firmware carries this record immediately before EndF. It lets an offline packager
 # derive the actual app base and staging ceiling from the built artifact, without a board-name allowlist.
@@ -352,7 +354,8 @@ def nrf52_stage_ceiling_for_layout(linked_app_end: int, uses_internal_extrafs: b
 
 def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                             stage_ceiling: int, *, image_size: int = 0,
-                            settings_spill: int = 0) -> Optional[Tuple[int, int, int]]:
+                            settings_spill: int = 0,
+                            preapp_spill: int = 0) -> Optional[Tuple[int, int, int]]:
     """Return (flash_start, flash_len, suffix_len), including any spill, or None.
 
     Keep this byte-for-byte equivalent to
@@ -365,6 +368,10 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                              NRF52_APP_BASE_S140_V7) or
             not (app_base <= app_end <= stage_ceiling) or
             total_size < 8 + 197 + 5 or total_size > 0xFFFFFFFF):
+        return None
+    if preapp_spill and (preapp_spill != NRF52_PREAPP_SPILL or
+                         app_base != NRF52_APP_BASE_S140_V6 or
+                         settings_spill < 2 * NRF52_FLASH_PAGE):
         return None
     flash_needed = max(NRF52_FLASH_PAGE,
                        max(0, total_size - NRF52_HYBRID_RAM_SIZE))
@@ -383,7 +390,7 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
     if flash_len >= total_size or flash_len > stage_ceiling - app_end:
         return None
     ram_len = total_size - flash_len
-    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE + settings_spill):
+    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE + settings_spill + preapp_spill):
         return None
     return stage_ceiling - flash_len, flash_len, ram_len
 

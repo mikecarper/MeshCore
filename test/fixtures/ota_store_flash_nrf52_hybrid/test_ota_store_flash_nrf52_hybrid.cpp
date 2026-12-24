@@ -10,16 +10,24 @@
 #include <sys/mman.h>
 #endif
 
+#if MOTA_PREAPP_PAGES == 11
+#include "../../../src/helpers/ota/OtaPreApp.h"
+#endif
+
 // Exercise the production nRF52 store, including its fixed-address flash and
 // reset-retained SRAM bridge, with process-local mappings at the target
 // addresses. Compile-time test overrides model the application linker bounds
 // without relying on platform-specific absolute linker symbols.
 
+#define CHECK(condition) do { if (!(condition)) { \
+  std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); \
+  std::exit(1); \
+} } while (0)
+
 static bool g_fail_next_flash_write = false;
 static uint32_t g_flash_writes = 0;
 
-extern "C" int flash_nrf5x_write(uint32_t address, const void* data,
-                                  uint32_t length) {
+static int write_mapped_flash(uint32_t address, const void* data, uint32_t length) {
   ++g_flash_writes;
   if (g_fail_next_flash_write) {
     g_fail_next_flash_write = false;
@@ -29,6 +37,22 @@ extern "C" int flash_nrf5x_write(uint32_t address, const void* data,
               length);
   return static_cast<int>(length);
 }
+
+extern "C" int flash_nrf5x_write(uint32_t address, const void* data,
+                                  uint32_t length) {
+  // No ordinary store write may touch the MBR, reserved pages or live app.
+  CHECK(address >= 0xA6000u && uint64_t(address) + length <= 0xF4000u);
+  return write_mapped_flash(address, data, length);
+}
+
+#if MOTA_PREAPP_PAGES == 11
+extern "C" int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data,
+                                              uint32_t length) {
+  CHECK(address >= 0x1B000u && uint64_t(address) + length <= 0x26000u);
+  CHECK(mota_preapp_span(address, length));
+  return write_mapped_flash(address, data, length);
+}
+#endif
 
 extern "C" void flash_nrf5x_flush(void) {}
 
@@ -47,13 +71,14 @@ bool ota_self_firmware(SelfFwInfo& out) {
 }  // namespace ota
 }  // namespace mesh
 
-#define CHECK(condition) do { if (!(condition)) { \
-  std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); \
-  std::exit(1); \
-} } while (0)
-
+#if MOTA_PREAPP_PAGES == 11
+// Leave the host's protected low addresses alone. The two SD header words
+// are relocated into a page below the actual pre-application mapping.
+static constexpr uintptr_t FLASH_MAP_START = MOTA_TEST_SD_INFO;
+#else
 static constexpr uintptr_t FLASH_MAP_START = 0x00020000u;
-static constexpr size_t FLASH_MAP_SIZE = 0x000E0000u;
+#endif
+static constexpr size_t FLASH_MAP_SIZE = 0x00100000u - FLASH_MAP_START;
 static constexpr uintptr_t RAM_MAP_START = 0x20000000u;
 static constexpr size_t RAM_MAP_SIZE = 0x00040000u;
 
@@ -454,8 +479,13 @@ static void settings_spill_lifecycle() {
   // Internal-only loaders (including T096) put MOTAFS01 directly after
   // MOTARAMA. Adaptive loaders insert a storage record between the two.
   std::memcpy(marker, "MOTAFS01", 8);
+#if !MOTA_PREAPP_PAGES
+  // A new loader alone does not opt the running firmware into this layout.
+  std::memcpy(marker + 8, "MOTAGP11", 8);
+#endif
   ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
   CHECK(std::strstr(reply, "spill=28672"));
+  CHECK(!std::strstr(reply, "preapp="));
   CHECK(plan(normal + 5 * page));
   CHECK(!ota_settings().owner && !InternalFS.locked && !g_flash_writes);
   std::memcpy(marker, "MOTASTOR", 8);
@@ -538,6 +568,207 @@ static void settings_spill_lifecycle() {
   }
 }
 
+#if MOTA_PREAPP_PAGES == 11
+namespace preapp {
+using namespace mesh::ota;
+
+// Independently derive logical offsets for the 0x80000-byte running app.
+constexpr uint32_t page = 4096;
+constexpr uint32_t work = 2 * page;
+constexpr uint32_t prefix = 0xED000 - (0x26000 + 0x80000 + work);
+constexpr uint32_t normal = prefix + 65536;
+constexpr uint32_t first = normal + work;
+constexpr uint32_t capacity = 0x26000 - 0x1B000;
+auto* const marker = reinterpret_cast<uint8_t*>(MOTA_NRF52_BL_START + 48);
+auto* const gap = reinterpret_cast<uint8_t*>(0x1B000u);
+
+static bool plan(OtaStoreFlashNrf52& store, uint32_t size) {
+  return store.plan_layout(false, 0x81000, 205, size - 210, false);
+}
+
+static void check_capabilities() {
+  reset_target_memory();
+  CHECK(!mota_preapp_span(0, page));
+  CHECK(!mota_preapp_span(0x1AFFF, 2));
+  CHECK(!mota_preapp_span(0x1B000, 0));
+  CHECK(mota_preapp_span(0x1B000, page));
+  CHECK(!mota_preapp_span(0x1BFFF, 2));
+  CHECK(mota_preapp_span(0x25FFF, 1));
+  CHECK(!mota_preapp_span(0x25FFF, 2));
+  CHECK(!mota_preapp_span(0x26000, 1));
+  CHECK(!mota_preapp_span(0x1B000, UINT32_MAX));
+  auto* const sd = reinterpret_cast<uint32_t*>(MOTA_TEST_SD_INFO);
+  OtaStoreFlashNrf52 store;
+  InternalFS.used = 0x7F; // Never let a settings page hide a missing capability.
+  auto check = [&](bool available) {
+    char reply[160];
+    ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
+    if (available) CHECK(std::strstr(reply, " preapp=45056"));
+    else CHECK(!std::strstr(reply, " preapp="));
+    CHECK(!plan(store, first + capacity + 1));
+    CHECK(plan(store, first + 1) == available);
+    CHECK(plan(store, first + capacity) == available);
+    CHECK(!ota_settings().owner && !InternalFS.locked && !g_flash_writes);
+  };
+
+  std::memcpy(marker, "MOTAGP11", 8);
+  check(false);
+  std::memcpy(marker, "MOTAFS01MOTAGP10MOTAGP11", 24);
+  check(false); // A misplaced marker is not authorization.
+  CHECK(plan(store, first));
+  std::memcpy(marker + 8, "MOTAGP11", 8);
+  std::memset(marker + 16, 0xFF, 8);
+  check(true);
+  marker[15] = '0';
+  CHECK(!store.begin(first + capacity)); // Lost capability after planning.
+  marker[15] = '1';
+  // One byte could fit in a settings page. A disappearing capability
+  // must not silently redirect a planned pre-app write there.
+  InternalFS.used = 1;
+  CHECK(plan(store, first + 1));
+  marker[15] = '0';
+  CHECK(!store.begin(first + 1));
+  marker[15] = '1';
+  InternalFS.used = 0x7F;
+  sd[0] = 0x51B1E5DB;
+  check(false);
+  sd[0] = UINT32_MAX;
+  for (uint32_t size : {0x26000u, 0x27000u}) {
+    sd[1] = size;
+    check(false);
+  }
+  sd[1] = UINT32_MAX;
+  std::memcpy(marker, "MOTASTOR", 8);
+  std::memcpy(marker + 16, "MOTAFS01MOTAGP11", 16);
+  check(true);
+  InternalFS.used = 1;
+  CHECK(plan(store, first + capacity + 6 * page));
+  CHECK(!plan(store, first + capacity + 6 * page + 1));
+  CHECK(plan(store, first + capacity) && store.begin(first + capacity));
+  sd[1] = 0x26000; // Recheck the live device before the first actual write.
+  const uint8_t byte = 0;
+  CHECK(!store.write(first, &byte, 1));
+  CHECK(!g_flash_writes && !ota_settings().owner);
+}
+
+static void lifecycle() {
+  reset_target_memory();
+  std::memcpy(marker, "MOTAFS01MOTAGP11", 16);
+  auto* const fs = reinterpret_cast<uint8_t*>(MOTA_NRF52_APP_END);
+  auto* const auth = reinterpret_cast<uint8_t*>(MOTA_HYBRID_AUTH_ADDR);
+  std::memset(gap - page, 0xA7, page);
+  std::memset(gap + capacity, 0x58, page);
+  InternalFS.used = 0x7F;
+  // An interruption leaves dirty, explicitly reserved pages. They must
+  // remain usable by a fresh transfer but cannot authorize the old one.
+  {
+    OtaStoreFlashNrf52 interrupted;
+    std::vector<uint8_t> stale(capacity, 0xA6);
+    CHECK(plan(interrupted, first + capacity) && interrupted.begin(first + capacity));
+    CHECK(interrupted.write(first, stale.data(), capacity - 5));
+    CHECK(!std::memcmp(gap, stale.data(), capacity - 5));
+    g_fail_next_flash_write = true;
+    CHECK(!interrupted.write(first, stale.data(), 1));
+    CHECK(!interrupted.finalize() && !interrupted.publish_hybrid_handoff());
+    CHECK(!mota_hybrid_auth_valid(auth) && !ota_settings().owner);
+  }
+  OtaStoreFlashNrf52 store;
+  CHECK(!store.reopen());
+  // Exercise every count, including split trailers at both noncontiguous
+  // boundaries, then spill into nonconsecutive free settings pages.
+  std::vector<unsigned> sizes = {capacity, 0, 1, 5, 6, page + 2, capacity - 1,
+                                 capacity + 1, capacity + 5, capacity + 6,
+                                 capacity + page + 2, capacity + 4 * page,
+                                 capacity + 6 * page};
+  for (unsigned n = 1; n < 11; ++n) sizes.push_back(n * page);
+  for (unsigned extra : sizes) {
+    const uint32_t total = first + extra;
+    const unsigned used = extra < capacity ? extra : capacity;
+    const unsigned count = (used + page - 1) / page;
+    // Usually leave pages 2, 3, 5 and 6 free, even for pre-app-only transfers.
+    InternalFS.used = extra == capacity ? 0x7F : extra > capacity + 4 * page ? 1 : 0x13;
+    std::memset(fs, 0xA5, 7 * page);
+    auto data = patterned_container(total);
+    // The fixture pattern repeats every 256 bytes. Distinguish physical pages.
+    for (unsigned i = normal; i < total; ++i) data[i] ^= 1 + (i - normal) / page;
+    std::vector<uint8_t> bytes(total);
+    CHECK(plan(store, total) && store.begin(total));
+    CHECK(store.flash_len() == prefix && store.spill_bytes() == work + extra);
+    CHECK(store.write(total - 5, data.data() + total - 5, 5));
+    CHECK(store.write(0, data.data(), first - 8));
+    CHECK(!ota_settings().owner);
+    const unsigned end = total - 5;
+    const unsigned boundary = first + capacity;
+    const unsigned split = end < boundary ? end : boundary;
+    CHECK(store.write(first - 8, data.data() + first - 8, split - (first - 8)));
+    CHECK(!ota_settings().owner);
+    if (end > split) CHECK(store.write(split, data.data() + split, end - split));
+    CHECK((ota_settings().owner == &store) == (extra > capacity + 5));
+    CHECK(store.read(0, bytes.data(), total) && bytes == data);
+    CHECK(store.finalize());
+    CHECK((ota_settings().owner == &store) == (extra > capacity));
+    CHECK(!InternalFS.locked);
+    CHECK(!std::memcmp(reinterpret_cast<void*>(MOTA_NRF52_HYBRID_RAM_START),
+                       data.data() + prefix, 65536));
+    CHECK(!std::memcmp(reinterpret_cast<void*>(uintptr_t(store.write_start() - work)),
+                       data.data() + normal, work));
+    CHECK(!std::memcmp(gap, data.data() + first, used));
+    unsigned mask = 0, pos = first + used;
+    for (unsigned i = 0; i < 7; ++i) {
+      if (!(InternalFS.used & (1u << i)) && pos < total) {
+        const unsigned n = total - pos < page ? total - pos : page;
+        CHECK(!std::memcmp(fs + i * page, data.data() + pos, n));
+        mask |= 1u << i;
+        pos += n;
+      } else {
+        for (unsigned j = 0; j < page; ++j) CHECK(fs[i * page + j] == 0xA5);
+      }
+    }
+    CHECK(pos == total);
+    uint8_t hash[32] = {0x31};
+    CHECK(store.approve_for_application(hash));
+    if (extra == capacity) {
+      marker[15] = '0';
+      CHECK(!store.publish_hybrid_handoff() && !mota_hybrid_auth_valid(auth));
+      marker[15] = '1';
+    }
+    CHECK(store.publish_hybrid_handoff());
+    CHECK(mota_hybrid_auth_valid(auth));
+    CHECK(auth[14] == mask && auth[15] == count);
+    store.clear();
+    CHECK(!ota_settings().owner && InternalFS.fs.cfg == &InternalFS.original);
+    for (unsigned i = 0; i < page; ++i) {
+      CHECK((gap - page)[i] == 0xA7);
+      CHECK(gap[capacity + i] == 0x58);
+    }
+  }
+  InternalFS.used = 3;
+}
+
+static void reject_invalid_handoffs() {
+  auto valid = [](uint32_t extra, uint16_t mask) {
+    const uint32_t total = first + extra;
+    return mota_hybrid_auth_geometry_valid(total, 0xED000 - prefix, prefix,
+                                           total - prefix, mask);
+  };
+  CHECK(valid(1, 0x0100));
+  CHECK(!valid(0, 0x0100));
+  CHECK(!valid(1, 0x0200));
+  CHECK(!valid(page + 1, 0x0100));
+  CHECK(!valid(page + 1, 0x0102)); // Settings before exhausting the gap.
+  CHECK(!valid(capacity + 1, 0x0C00));
+  CHECK(!valid(capacity + 1, 0x0B01)); // Settings superblock.
+  CHECK(!valid(capacity + 1, 0x0B80)); // Invalid settings page.
+  CHECK(!valid(capacity + 6 * page + 1, 0x0B7E));
+  // A forged workspace below 0x28000 would overlap the reserved pages.
+  constexpr uint32_t bad_prefix = 0xED000 - 0x27000;
+  constexpr uint32_t tail = 65536 + work + 1;
+  CHECK(!mota_hybrid_auth_geometry_valid(bad_prefix + tail, 0x27000,
+                                        bad_prefix, tail, 0x0100));
+}
+}  // namespace preapp
+#endif
+
 int main() {
   map_target_region(FLASH_MAP_START, FLASH_MAP_SIZE);
   map_target_region(RAM_MAP_START, RAM_MAP_SIZE);
@@ -565,6 +796,16 @@ int main() {
   std::puts("PASS: stale headers require unique explicit MID and target selection");
   settings_spill_lifecycle();
   std::puts("PASS: conditional settings overflow and cancellation");
+#if MOTA_PREAPP_PAGES == 11
+  preapp::check_capabilities();
+  std::puts("PASS: pre-app staging requires a matching live layout");
+  preapp::lifecycle();
+  std::puts("PASS: pre-app page ordering, interrupted reuse and settings boundary");
+  preapp::reject_invalid_handoffs();
+  std::puts("PASS: invalid pre-app handoff geometry is rejected");
+  std::puts("15 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+#else
   std::puts("12 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+#endif
   return 0;
 }

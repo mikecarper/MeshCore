@@ -865,7 +865,8 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
   }
   if (store.is_hybrid()) {
     const OtaRamCaps caps = ota_bootloader_ram_caps();
-    if (!ota_bootloader_supports_hybrid(caps) || (store.spill_bytes() && !caps.settings_spill)) {
+    if (!ota_bootloader_supports_hybrid(caps) || (store.spill_bytes() && !caps.settings_spill) ||
+        store.preapp_bytes() > ota_preapp_capacity(caps)) {
       strcpy(msg, "bootloader lacks hybrid RAM staging support");
       return false;
     }
@@ -933,7 +934,7 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
             total, app_base, app_base + fi.image_len,
             MOTA_NRF52_STAGE_CEILING_EXPANDED,
             planned_start, planned_flash, planned_ram, m.image_size,
-            store.spill_bytes() ? MOTA_NRF52_MAX_SETTINGS_SPILL : 0u) ||
+            store.spill_bytes() ? MOTA_NRF52_MAX_SETTINGS_SPILL + store.preapp_bytes() : 0u) ||
         planned_start != store.write_start() ||
         planned_flash != store.flash_len() ||
         planned_ram != store.ram_len()) {

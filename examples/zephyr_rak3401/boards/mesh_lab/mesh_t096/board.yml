@@ -1,0 +1,6 @@
+board:
+  name: mesh_t096
+  full_name: Heltec T096 (MeshCore probe)
+  vendor: heltec
+  socs:
+    - name: nrf52840

@@ -1,0 +1,47 @@
+/dts-v1/;
+#include "../mesh_nrf52840.dtsi"
+
+/ {
+	model = "RAK3401 with RAK13302";
+	compatible = "rakwireless,rak3401";
+
+	leds {
+		compatible = "gpio-leds";
+		status_led: led-0 {
+			gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;
+			label = "Green LED";
+		};
+		blue_led: led-1 {
+			gpios = <&gpio1 4 GPIO_ACTIVE_HIGH>;
+			label = "Blue LED";
+		};
+	};
+
+	aliases {
+		led1 = &blue_led;
+	};
+};
+
+&gpio0 {
+	/* WB_IO3 drives the tied CSD and CPS inputs of the SKY66122. */
+	fem-disable {
+		gpio-hog;
+		gpios = <21 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	lora-deselect {
+		gpio-hog;
+		gpios = <26 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+&gpio1 {
+	/* WB_IO2 switches the shared 3V3_S supply, not just the radio. */
+	shared-rail {
+		gpio-hog;
+		gpios = <2 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};

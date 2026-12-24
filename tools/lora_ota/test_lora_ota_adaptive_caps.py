@@ -28,6 +28,38 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
                     ota.build_mota_checked(command, 60, lambda: "OTA RAM: hybrid=1 abi=1 record=72 arena=65536" + suffix)
             self.assertEqual(run.call_count, 5)
 
+    def test_preapp_retry_requires_exact_live_profile_and_two_separate_estimates(self):
+        command = ["motatool", "build"]
+        error = ota.OtaError("exceeds authenticated hybrid flash/RAM staging")
+        prefix = "> OTA RAM: hybrid=1 abi=1 record=72 arena=65536 "
+        valid = prefix + "spill=8192 preapp=45056"
+        with mock.patch.object(ota, "run_checked", side_effect=[error, "rebuilt"]) as run:
+            read = mock.Mock(return_value=valid)
+            self.assertEqual(ota.build_mota_checked(
+                command, 60, read, preapp_eligible=True), "rebuilt")
+            self.assertEqual(run.call_args.args[0], command + [
+                "--settings-spill", "8192", "--preapp-spill", "45056"])
+            read.assert_called_once()
+        for reply, eligible in [
+            (valid, False),
+            (valid.replace("abi=1", "abi=2"), True),
+            (valid.replace("8192", "4096"), True),
+            (valid.replace("8192", "32769"), True),
+            (prefix + "preapp=45056", True),
+            (prefix + "preapp=45056 spill=8192", True),
+            (valid + " preapp=45056", True),
+            (valid + "\nspill=8192", True),
+            (valid.replace("45056", "045056"), True),
+            (valid.replace("45056", "45055"), True),
+            (valid.replace("45056", "49152"), True),
+        ]:
+            with self.subTest(reply=reply, eligible=eligible), mock.patch.object(
+                ota, "run_checked", side_effect=error
+            ) as run:
+                with self.assertRaises(ota.OtaError):
+                    ota.build_mota_checked(command, 60, lambda: reply, preapp_eligible=eligible)
+                run.assert_called_once()
+
     def fixture(self, hw="RAK_3401", storage="internal", auto=False, **overrides):
         if hw == "Heltec_tower_v2":
             board, name, caps = 0x239A0071, "TOWER_V2_OTA", 0x09

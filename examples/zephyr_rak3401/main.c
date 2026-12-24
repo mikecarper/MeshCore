@@ -1,4 +1,4 @@
-/* Link and size experiment only. No flash operations, reset or DFU handoff. */
+/* Link-only unless BENCH_TEST explicitly enables a timed hardware test. */
 #include <zephyr/kernel.h>
 
 #ifdef CONFIG_BT
@@ -8,6 +8,15 @@
 
 #if !defined(CONFIG_BT_LL_SW_SPLIT) || defined(CONFIG_BT_LL_SOFTDEVICE)
 #error "Use the Zephyr controller"
+#endif
+
+#ifdef BENCH_TEST
+#include "bench.h"
+#define REVISION_TEXT bench_status
+#else
+#define MODEL "RAK3401"
+#define ADV_NAME CONFIG_BT_DEVICE_NAME
+#define REVISION_TEXT "size probe"
 #endif
 
 #define LEGACY_UUID(id) BT_UUID_128_ENCODE(id, 0x1212, 0xefde, 0x1523, 0x785feabcd123)
@@ -100,9 +109,9 @@ static struct bt_gatt_attr device_info[] = {
     BT_GATT_CHARACTERISTIC(BT_UUID_DIS_MANUFACTURER_NAME, BT_GATT_CHRC_READ,
                            BT_GATT_PERM_READ, read_string, NULL, "MeshCore"),
     BT_GATT_CHARACTERISTIC(BT_UUID_DIS_MODEL_NUMBER, BT_GATT_CHRC_READ,
-                           BT_GATT_PERM_READ, read_string, NULL, "RAK3401"),
+                           BT_GATT_PERM_READ, read_string, NULL, MODEL),
     BT_GATT_CHARACTERISTIC(BT_UUID_DIS_FIRMWARE_REVISION, BT_GATT_CHRC_READ,
-                           BT_GATT_PERM_READ, read_string, NULL, "size probe"),
+                           BT_GATT_PERM_READ, read_string, NULL, REVISION_TEXT),
 };
 
 static struct bt_gatt_attr secure_dfu[] = {
@@ -124,7 +133,7 @@ static struct bt_gatt_service services[] = {
 #endif
 };
 
-#define NAME BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME, sizeof(CONFIG_BT_DEVICE_NAME) - 1)
+#define NAME BT_DATA(BT_DATA_NAME_COMPLETE, ADV_NAME, sizeof(ADV_NAME) - 1)
 static const struct bt_data advertising[] = {
     BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
 #ifdef RECOVERY_PROBE
@@ -156,6 +165,9 @@ int main(void)
             return rc;
         }
     }
+#ifdef BENCH_TEST
+    return bench_start(advertising, ARRAY_SIZE(advertising), scan_response, ARRAY_SIZE(scan_response));
+#else
     int err = bt_enable(NULL);
     if (err) {
         return err;
@@ -163,6 +175,7 @@ int main(void)
     return bt_le_adv_start(BT_LE_ADV_PARAM(BT_LE_ADV_OPT_CONN, INTERVAL, INTERVAL, NULL),
                            advertising, ARRAY_SIZE(advertising),
                            scan_response, ARRAY_SIZE(scan_response));
+#endif
 #else
     return 0;
 #endif

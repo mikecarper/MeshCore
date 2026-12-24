@@ -1,0 +1,75 @@
+/dts-v1/;
+#include "../mesh_nrf52840.dtsi"
+
+/ {
+	model = "Heltec T096";
+	compatible = "heltec,t096";
+
+	leds {
+		compatible = "gpio-leds";
+		status_led: led-0 {
+			gpios = <&gpio0 28 GPIO_ACTIVE_HIGH>;
+			label = "Status LED";
+		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+		user_button: button-0 {
+			gpios = <&gpio1 10 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	aliases {
+		sw0 = &user_button;
+	};
+};
+
+/* Hold the KCT8103L supply and both control inputs low. */
+&gpio0 {
+	vfem-disable {
+		gpio-hog;
+		gpios = <30 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	pa-csd {
+		gpio-hog;
+		gpios = <12 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	lora-deselect {
+		gpio-hog;
+		gpios = <5 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+
+	/* The GPS enable input is active low. */
+	gnss-disable {
+		gpio-hog;
+		gpios = <6 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+
+	vext-disable {
+		gpio-hog;
+		gpios = <26 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};
+
+&gpio1 {
+	pa-ctx {
+		gpio-hog;
+		gpios = <9 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+
+	battery-divider-disable {
+		gpio-hog;
+		gpios = <15 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};

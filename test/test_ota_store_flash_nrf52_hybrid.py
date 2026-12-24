@@ -14,6 +14,12 @@ FIXTURE = ROOT / "test/fixtures/ota_store_flash_nrf52_hybrid"
 
 class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
     def test_real_store_hybrid_lifecycle(self):
+        self.run_fixture(12)
+
+    def test_preapp_hybrid_lifecycle(self):
+        self.run_fixture(15, "-DMOTA_PREAPP_PAGES=11", "-DMOTA_TEST_SD_INFO=0x00010000u")
+
+    def run_fixture(self, checks, *defines):
         compiler = shutil.which("g++") or shutil.which("clang++")
         if compiler is None:
             self.skipTest("a host C++17 compiler is required")
@@ -38,6 +44,7 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
                     "-DOTA_SETTINGS_SPILL=1",
                     "-DMOTA_NRF52_TEST_APP_BASE=0x00026000u",
                     "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0x000ED000u",
+                    *defines,
                     f"-I{FIXTURE / 'mocks'}",
                     f"-I{ROOT / 'src'}",
                     f"-I{ROOT / 'test/mocks'}",
@@ -58,10 +65,10 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
             )
             self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
             self.assertIn(
-                "12 OtaStoreFlashNrf52 hybrid lifecycle checks passed",
+                f"{checks} OtaStoreFlashNrf52 hybrid lifecycle checks passed",
                 checked.stdout,
             )
-            self.assertEqual(checked.stdout.count("PASS:"), 12)
+            self.assertEqual(checked.stdout.count("PASS:"), checks)
 
 
 if __name__ == "__main__":
