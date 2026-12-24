@@ -15,11 +15,15 @@
 namespace mesh {
 namespace ota {
 
-class SerialMotaSource : public MotaSource {
+// Dedicated streams (including TCP) never retain console input. Keep the
+// line buffer in the serial subclass so it costs nothing on a second link.
+class StreamMotaSource : public MotaSource {
 public:
-  explicit SerialMotaSource(Stream& io, MotaStreamWritePolicy write_policy,
+  explicit StreamMotaSource(Stream& io, MotaStreamWritePolicy write_policy,
                             uint32_t timeout_ms = 400)
       : _io(io), _to(timeout_ms), _write_policy(write_policy) {}
+  StreamMotaSource(const StreamMotaSource&) = delete;
+  StreamMotaSource& operator=(const StreamMotaSource&) = delete;
 
   uint8_t count() override;
   bool    describe(uint8_t idx, MotaDesc& out) override;
@@ -31,9 +35,6 @@ public:
   bool    read_deflated_block(uint8_t idx, uint16_t block, uint8_t* buf,
                               uint16_t cap, uint16_t* len) override;
 
-  // Only shared USB text/control ownership opts into retained boundaries.
-  // Dedicated UART/BLE/TCP keep their legacy retry and stale-drain behavior.
-  void enableSharedTextControl() { _shared_text_control = true; }
   // A shared USB owner consumes only out-of-response control bytes. One call
   // reads at most one underlying byte; RESPONSE_BYTE means binary was consumed.
   static constexpr int RESPONSE_BYTE = -2;
@@ -48,6 +49,13 @@ public:
   void resetSessionState();
 
 protected:
+#if defined(ESP32_PLATFORM)
+  static constexpr uint16_t CONTROL_CAPACITY = 384;
+#else
+  static constexpr uint16_t CONTROL_CAPACITY = 64;
+#endif
+  void bindControlQueue(uint8_t (&queue)[CONTROL_CAPACITY]) { _control_queue = queue; }
+
   // Full framed response capacity, including magic/op/status/checksum. The
   // default preserves USB/UART/TCP geometry. A BLE source can override this
   // using its current ATT MTU without storing another buffer or callback.
@@ -68,28 +76,30 @@ private:
     SYNC_FIRST, SYNC_SECOND, RESPONSE_OP, RESPONSE_STATUS,
     RESPONSE_PAYLOAD, RESPONSE_CHECKSUM,
   };
-  bool _shared_text_control = false;
-  bool _response_pending = false;
-  ResponseStage _response_stage = SYNC_FIRST;
+  uint8_t* _control_queue = nullptr;
   uint32_t _response_payload_len = 0;
   uint32_t _response_remaining = 0;
-  // A repeater's USB admin command can include a full key and remote CLI text.
-  // Retain that whole bounded line when a synchronous source read encounters
-  // it. Constrained nRF52 Companions retain their existing short-control size.
-#if defined(ESP32_PLATFORM)
-  uint8_t _control_queue[384] = {};
-#else
-  uint8_t _control_queue[64] = {};
-#endif
   uint16_t _control_offset = 0;
   uint16_t _control_len = 0;
+  ResponseStage _response_stage = SYNC_FIRST;
+  bool _response_pending = false;
   bool _control_discard_line = false;
   bool _control_in_line = false;
-  bool _last_control_byte = false;
 
   Stream&  _io;
   uint32_t _to;
   MotaStreamWritePolicy _write_policy;
+  bool _last_control_byte = false;
+};
+
+class SerialMotaSource : public StreamMotaSource {
+  // USB admin commands can include a full key and remote CLI text. Retain
+  // the complete bounded line even during synchronous binary reads.
+  uint8_t _storage[CONTROL_CAPACITY] = {};
+
+public:
+  using StreamMotaSource::StreamMotaSource;
+  void enableSharedTextControl() { bindControlQueue(_storage); }
 };
 
 } // namespace ota

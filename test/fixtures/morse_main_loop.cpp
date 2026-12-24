@@ -83,6 +83,10 @@ struct Task {
   bool hasPendingIO() const { return false; }
 } sensors,ui_task,rtc_clock,interface_manager,external_watchdog;
 #if ROLE_COMPANION
+struct PinBackoffSettings {
+  unsigned services = 0;
+  void service(uint32_t) { ++services; }
+} ble_pin_settings;
 struct Bluetooth {
   unsigned interval_services = 0;
   void servicePreferredInterval(bool, bool) { ++interval_services; }
@@ -203,6 +207,7 @@ int main() {
 #if ROLE_COMPANION
   assert(interface_manager.calls==6 && transport_services==30 && board.calls==6);
   assert(bluetooth_interface.interval_services == 6);
+  assert(ble_pin_settings.services == 6);
 #elif ROLE_REPEATER
   assert(command_services==6 && transport_services==6);
 #elif ROLE_ROOM

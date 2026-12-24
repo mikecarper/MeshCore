@@ -54,22 +54,11 @@ class CompanionOtaIncludeTest(unittest.TestCase):
             (directory / "MyMesh.h").write_text(
                 '#pragma once\n#include "CompanionFeatures.h"\n'
             )
-            # Host KISS declares its filesystem boundary in Full images. Keep
-            # that SDK type visible without pulling a board filesystem into
-            # this include-only test of the real OTA headers.
+            # Host KISS and persistent BLE pairing backoff share the board
+            # filesystem. Exercise both APIs without providing any OTA types.
             identity = directory / "helpers/IdentityStore.h"
-            identity.write_text(
-                "#pragma once\nclass IncludeTestFilesystem;\n"
-                "#define FILESYSTEM IncludeTestFilesystem\n"
-                "#include <stddef.h>\n#include <stdint.h>\n"
-                "constexpr uint8_t FILE_O_READ = 0;\n"
-                "class File {\npublic:\n"
-                "  explicit File(IncludeTestFilesystem&);\n"
-                "  bool open(const char*, uint8_t);\n"
-                "  size_t size() const;\n"
-                "  size_t read(uint8_t*, size_t);\n"
-                "  void close();\n};\n"
-            )
+            mock = ROOT / "test/fixtures/radio_profiles/mocks/helpers/IdentityStore.h"
+            identity.write_bytes(mock.read_bytes())
             if not (usb or ble):
                 # Prove that small/non-OTA images do not gain these dependencies.
                 for header in ("MotaSourceSerial.h", "OtaContext.h"):

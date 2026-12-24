@@ -127,6 +127,19 @@ int main(){
   dedicated.next_response=frame({46});mesh::kiss_owned=true;
   assert(separate.read(0,0,&value,1)&&value==46);
   mesh::kiss_owned=false;
+
+  // A TCP client never owns the USB console queue. Resetting or reading it
+  // must leave a full line already retained by the shared source intact.
+  const std::string line=std::string(383,'Z')+"\r";
+  wire.push(line);
+  wire.next_response=frame({47});
+  assert(source.read(0,0,&value,1)&&value==47);
+  Wire tcp;StreamMotaSource network(tcp,MotaStreamWritePolicy::NoFlush,5);
+  network.resetSessionState();
+  tcp.next_response=frame({48});mesh::kiss_owned=true;
+  assert(network.read(0,0,&value,1)&&value==48);
+  mesh::kiss_owned=false;
+  assert(controls(source)==line);
 }
 '''
 

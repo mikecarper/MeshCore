@@ -27,8 +27,9 @@ WiFiClient seeder_client;
 // WiFiClient::flush() clears received bytes rather than flushing TX. Disabling
 // the serial-only flush prevents a fast host reply from being discarded and
 // turning every block read into a three-second timeout/retry.
-SerialMotaSource seeder_source(seeder_client,
+StreamMotaSource seeder_source(seeder_client,
                                MotaStreamWritePolicy::NoFlush, 3000);
+static_assert(sizeof(seeder_source) <= 64, "TCP seeder must not reserve a USB console queue");
 FolderMotaStore folder_store(seeder_client,
                              MotaStreamWritePolicy::NoFlush, 3000);
 bool listener_active = false;

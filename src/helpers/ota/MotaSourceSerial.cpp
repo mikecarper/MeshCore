@@ -11,7 +11,7 @@
 namespace mesh {
 namespace ota {
 
-void SerialMotaSource::resetSessionState() {
+void StreamMotaSource::resetSessionState() {
   _response_pending = false;
   _response_stage = SYNC_FIRST;
   _response_payload_len = _response_remaining = 0;
@@ -20,7 +20,7 @@ void SerialMotaSource::resetSessionState() {
   _control_in_line = _last_control_byte = false;
 }
 
-void SerialMotaSource::queueControlByte(uint8_t b) {
+void StreamMotaSource::queueControlByte(uint8_t b) {
   const bool newline = b == '\r' || b == '\n';
   _last_control_byte = true;
   _control_in_line = !newline;
@@ -28,7 +28,7 @@ void SerialMotaSource::queueControlByte(uint8_t b) {
     if (!newline) return;
     _control_discard_line = false;
   }
-  if (_control_len == sizeof(_control_queue)) {
+  if (_control_len == CONTROL_CAPACITY) {
     // Invalidate any prefix already handed to the ASCII owner, then discard
     // through the real line ending. Never expose an overlong line's suffix.
     _control_offset = 0;
@@ -37,23 +37,23 @@ void SerialMotaSource::queueControlByte(uint8_t b) {
     _control_discard_line = !newline;
     if (!newline) return;
   }
-  _control_queue[(_control_offset + _control_len) % sizeof(_control_queue)] = b;
+  _control_queue[(_control_offset + _control_len) % CONTROL_CAPACITY] = b;
   ++_control_len;
 }
 
-int SerialMotaSource::takeControlByte() {
+int StreamMotaSource::takeControlByte() {
   if (_control_len == 0) return -1;
   const uint8_t value = _control_queue[_control_offset];
-  _control_offset = (_control_offset + 1) % sizeof(_control_queue);
+  _control_offset = (_control_offset + 1) % CONTROL_CAPACITY;
   --_control_len;
   return value;
 }
 
-int SerialMotaSource::readTrackedByte() {
+int StreamMotaSource::readTrackedByte() {
   _last_control_byte = false;
   const int value = _io.read();
   if (value < 0) return value;
-  if (!_shared_text_control) return value;
+  if (!_control_queue) return value;
   const uint8_t b = (uint8_t)value;
   if (!_response_pending) {
     queueControlByte(b);
@@ -97,20 +97,20 @@ int SerialMotaSource::readTrackedByte() {
   return value;
 }
 
-int SerialMotaSource::availableControlBytes() {
+int StreamMotaSource::availableControlBytes() {
   const int available = _io.available();
   if (available <= 0) return _control_len;
   return available > INT_MAX - _control_len ? INT_MAX : available + _control_len;
 }
 
-int SerialMotaSource::readControlByte() {
-  if (!_shared_text_control) return _io.read();
+int StreamMotaSource::readControlByte() {
+  if (!_control_queue) return _io.read();
   if (_control_len != 0) return takeControlByte();
   if (readTrackedByte() < 0) return -1;
   return _control_len ? takeControlByte() : RESPONSE_BYTE;
 }
 
-bool SerialMotaSource::readByteT(uint8_t& b, uint32_t started) {
+bool StreamMotaSource::readByteT(uint8_t& b, uint32_t started) {
   while ((uint32_t)(millis() - started) < _to) {
     int c = readTrackedByte();
     if (c >= 0) {
@@ -124,19 +124,19 @@ bool SerialMotaSource::readByteT(uint8_t& b, uint32_t started) {
   return false;
 }
 
-bool SerialMotaSource::readExact(uint8_t* b, uint32_t n, uint32_t started) {
+bool StreamMotaSource::readExact(uint8_t* b, uint32_t n, uint32_t started) {
   for (uint32_t i = 0; i < n; i++) if (!readByteT(b[i], started)) return false;
   return true;
 }
 
 // One request/response transaction. Resync-safe: drains stale input, frames the request with an XOR
 // checksum, then scans for the response magic and validates op+status+checksum before delivering payload.
-bool SerialMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
+bool StreamMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
                            uint8_t* payload, uint32_t payload_len) {
 #if MESH_ENABLE_HOST_KISS
   // An attached USB folder may outlive a temporary KISS session. Keep its
   // catalog intact, but never drain or write the other owner's byte stream.
-  if (_shared_text_control && mesh::isUsbBinaryStreamOwned()) return false;
+  if (_control_queue && mesh::isUsbBinaryStreamOwned()) return false;
 #endif
   // Drop the currently queued stale/partial input only. A continuously writing
   // host cannot keep the primary mesh loop trapped before the request.
@@ -156,7 +156,7 @@ bool SerialMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
   if (arglen) { memcpy(frame + frame_len, args, arglen); frame_len += arglen; }
   frame[frame_len++] = xs;
   if (_io.write(frame, frame_len) != frame_len) return false;
-  if (_shared_text_control) {
+  if (_control_queue) {
     _response_pending = true;
     _response_stage = SYNC_FIRST;
     _response_payload_len = payload_len;
@@ -170,7 +170,7 @@ bool SerialMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
   while ((millis() - t0) < _to) {
     int c = readTrackedByte();
     if (c < 0) { delay(1); continue; }
-    if (_shared_text_control && _last_control_byte) { prev = 0; continue; }
+    if (_control_queue && _last_control_byte) { prev = 0; continue; }
     if (prev == MOTA_SEEDER_RSP_MAGIC0 && (uint8_t)c == MOTA_SEEDER_RSP_MAGIC1) { got = true; break; }
     prev = (uint8_t)c;
   }
@@ -191,13 +191,13 @@ bool SerialMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
   return ok;
 }
 
-uint8_t SerialMotaSource::count() {
+uint8_t StreamMotaSource::count() {
   uint8_t n = 0;
   if (!txn(MS_OP_COUNT, nullptr, 0, &n, 1)) return 0;
   return n;
 }
 
-bool SerialMotaSource::describe(uint8_t idx, MotaDesc& out) {
+bool StreamMotaSource::describe(uint8_t idx, MotaDesc& out) {
   uint8_t args[1] = { idx };
   uint8_t w[MOTA_DESC_WIRE];
   if (!txn(MS_OP_DESCRIBE, args, 1, w, MOTA_DESC_WIRE)) return false;
@@ -217,7 +217,7 @@ bool SerialMotaSource::describe(uint8_t idx, MotaDesc& out) {
   return true;
 }
 
-uint16_t SerialMotaSource::responsePayloadCapacity() const {
+uint16_t StreamMotaSource::responsePayloadCapacity() const {
   uint16_t frame = responseFrameCapacity();
   if (frame < 8) return 0;  // even a nonempty DEFLATE response must fit
   if (frame > MOTA_SEEDER_READ_MAX + 5u) frame = MOTA_SEEDER_READ_MAX + 5u;
@@ -225,7 +225,7 @@ uint16_t SerialMotaSource::responsePayloadCapacity() const {
 }
 
 #if OTA_BOUNDED_SOURCE_PROOFS
-bool SerialMotaSource::read_metadata(uint8_t idx, uint32_t off, uint8_t* buf, uint32_t len) {
+bool StreamMotaSource::read_metadata(uint8_t idx, uint32_t off, uint8_t* buf, uint32_t len) {
   if (!buf || !len || len > responsePayloadCapacity() || len > UINT32_MAX - off) return false;
   uint8_t args[7];
   args[0] = idx; wr_u32le(args + 1, off);
@@ -234,7 +234,7 @@ bool SerialMotaSource::read_metadata(uint8_t idx, uint32_t off, uint8_t* buf, ui
 }
 #endif
 
-bool SerialMotaSource::read(uint8_t idx, uint32_t off, uint8_t* buf, uint32_t len) {
+bool StreamMotaSource::read(uint8_t idx, uint32_t off, uint8_t* buf, uint32_t len) {
   if (!buf && len != 0) return false;
   if (len > UINT32_MAX - off) return false;
   uint32_t done = 0;
@@ -252,7 +252,7 @@ bool SerialMotaSource::read(uint8_t idx, uint32_t off, uint8_t* buf, uint32_t le
   return true;
 }
 
-bool SerialMotaSource::read_deflated_block(uint8_t idx, uint16_t block, uint8_t* buf,
+bool StreamMotaSource::read_deflated_block(uint8_t idx, uint16_t block, uint8_t* buf,
                                            uint16_t cap, uint16_t* len) {
   if (!buf || !len || cap == 0) return false;
   *len = 0;
