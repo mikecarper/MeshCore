@@ -123,12 +123,12 @@ def validate_package(package: Package, destination: Destination) -> None:
             raise ota.OtaError("The application package needs its expected post-install body hash.")
         if info.target_id != destination.target_id or info.hw_id != destination.hw_id:
             raise ota.OtaError("The firmware package is for a different board or role.")
-        if info.target_id in ota.GP24_TARGET_IDS and (
-            (info.target_id, info.hw_id) not in ota.GP24_TARGETS or not package.signer
+        if info.target_id in ota.GP_TARGET_IDS and (
+            (info.target_id, info.hw_id) not in ota.GP_PROFILES or not package.signer
             or destination.platform != "nrf52" or destination.external_storage
             or info.is_full or info.codec_id != ota.MOTA_CODEC_IN_PLACE or info.image_size > 696 * 1024
         ):
-            raise ota.OtaError("GP24 requires a matching trusted signed in-place delta up to 696 KiB.")
+            raise ota.OtaError("GP24/GP37 requires a matching trusted signed in-place delta up to 696 KiB.")
         if info.fw_version <= destination.version:
             raise ota.OtaError("Choose firmware newer than the running version.")
         if not info.is_full and info.base_hash != destination.base_hash:
@@ -677,6 +677,9 @@ class DirectSession:
             if self.source_radio == "radio" and not self._state.get("source_window_active", True):
                 await self._open_window("source")
         await self._require_idle_download()
+        required = ota.gp37_spill_required(info)
+        if required:
+            ota.check_gp37_spill(required, await self.remote("ota ram", retries=0))
         self.save("preparing package", package_mid=info.manifest_id, package_hash=info.image_hash.hex(),
                   package_kind=info.kind, package_bootloader=info.is_bootloader,
                   package_version=info.fw_version, package_target=info.target_id, package_hw=info.hw_id,

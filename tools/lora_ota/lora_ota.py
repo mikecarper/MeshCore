@@ -57,9 +57,15 @@ MOTA_KNOWN_FLAGS = MOTA_FLAG_FULL | MOTA_FLAG_SIGNED | MOTA_FLAG_BOOTLOADER
 MOTA_CODEC_FULL = 0
 MOTA_CODEC_SEQUENTIAL = 1
 MOTA_CODEC_IN_PLACE = 2
-NRF52_PREAPP_SPILL = 0x26000 - 0xE000  # MOTAGP24, separate from retained SRAM
+NRF52_PREAPP_SPILL = 24 * 4096
+NRF52_GP37_PREAPP_SPILL = 37 * 4096
 GP24_TARGETS = {(0x5A340100, "RAK_3401"), (0x5A009600, "Heltec_t096")}
-GP24_TARGET_IDS = {tid for tid, _ in GP24_TARGETS}
+GP37_TARGETS = {(0x5A340110, "RAK_3401"), (0x5A009610, "Heltec_t096")}
+GP_PROFILES = {
+    **{key: (b"MCRFSD24", NRF52_PREAPP_SPILL) for key in GP24_TARGETS},
+    **{key: (b"MCRFSD37", NRF52_GP37_PREAPP_SPILL) for key in GP37_TARGETS},
+}
+GP_TARGET_IDS = {tid for tid, _ in GP_PROFILES}
 HYBRID_CAPACITY_ERROR = "exceeds authenticated hybrid flash/RAM staging"
 ENDF_MAGIC = b"EndF"
 ENDF_SIZE = 56
@@ -1154,13 +1160,13 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
         return True, ""
     if info.target_id != target.target_id:
         return False, f"target {info.target_id:08X}, need {target.target_id:08X}"
-    if info.target_id in GP24_TARGET_IDS and (
-        (info.target_id, info.hw_id) not in GP24_TARGETS or info.hw_id != target.hw_id
+    if info.target_id in GP_TARGET_IDS and (
+        (info.target_id, info.hw_id) not in GP_PROFILES or info.hw_id != target.hw_id
         or target.platform != "nrf52" or target.nrf_external
         or info.is_full or info.codec_id != MOTA_CODEC_IN_PLACE
         or not (info.flags & MOTA_FLAG_SIGNED) or info.image_size > 696 * 1024
     ):
-        return False, "GP24 requires a matching signed internal in-place delta up to 696 KiB including EndF"
+        return False, "GP24/GP37 requires a matching signed internal in-place delta up to 696 KiB including EndF"
     if info.hw_id and target.hw_id and info.hw_id != target.hw_id:
         return False, f"hardware {info.hw_id!r}, destination is {target.hw_id!r}"
     if info.block_size > target.max_block_size:
@@ -1529,41 +1535,90 @@ def adaptive_rak_qspi_kib(
 
 
 def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> bool:
-    """Layout alone cannot identify whether S140 still occupies these pages."""
+    """The dedicated image pair identifies the profile. Availability still requires live proof."""
+    profile = GP_PROFILES.get((target.target_id, target.hw_id))
     if (target.platform != "nrf52" or target.nrf_external or
-            base.body_hash != target.base_hash or
-            (target.target_id, target.hw_id) not in GP24_TARGETS):
+            base.body_hash != target.base_hash or profile is None):
         return False
     library = bootloader_library()
     expected = library.Nrf52Layout(0x26000, 0xED000, 0xED000, library.NRF52_LAYOUT_FLAG_HYBRID_RAM)
     for identity in (base, new):
         if (identity.target_id, identity.hw_id) != (target.target_id, target.hw_id):
             return False
-        if (len(identity.image) > library.NRF52_GP24_APP_LIMIT or
+        if (len(identity.image) > library.NRF52_GP_APP_LIMIT or
                 library.parse_nrf52_layout(identity.image) != expected or
-                b"MCRFSD24" not in identity.image[:-ENDF_SIZE - library.NRF52_LAYOUT_LEN]):
+                profile[0] not in identity.image[:-ENDF_SIZE - library.NRF52_LAYOUT_LEN]):
             return False
     return True
 
 
-def live_staging_spill(reply: str, *, preapp_eligible: bool = False) -> tuple[int, int] | None:
+def live_staging_spill(reply: str, *, allowed_preapp: int = 0) -> tuple[int, int] | None:
     """Return only exact, supported nonzero estimates for a retry."""
     match = re.fullmatch(
         r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
         r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})"
-        rf"(?:[ \t]+preapp=({NRF52_PREAPP_SPILL}))?",
+        rf"(?:[ \t]+preapp=({NRF52_PREAPP_SPILL}|{NRF52_GP37_PREAPP_SPILL}))?",
         reply.strip(), re.IGNORECASE | re.ASCII,
     )
     if not match or int(match[1]) not in range(4096, 32769, 4096):
         return None
-    if match[2] and (not preapp_eligible or int(match[1]) < 8192):
+    if match[2] and (int(match[2]) != allowed_preapp or int(match[1]) < 8192):
         return None
     return int(match[1]), int(match[2] or 0)
 
 
+def gp37_spill_required(info: MotaInfo) -> int:
+    """Read the signed detools header of an already built GP37 delta.
+
+    The workspace, including both rewrite pages, is part of the patch.
+    A same-size estimate in ota self cannot prove this package fits.
+    """
+    if (info.target_id, info.hw_id) not in GP37_TARGETS:
+        return 0
+    header = iter(info.blob[info.payload_offset:info.payload_offset + min(16, info.payload_size)])
+    if (not info.flags & MOTA_FLAG_SIGNED or info.is_full or info.codec_id != MOTA_CODEC_IN_PLACE
+            or info.payload_offset > 4096 or next(header, None) != 0x12):
+        raise OtaError("GP37 requires a signed in-place delta with one metadata page")
+
+    def size() -> int:
+        # detools uses six value bits and a sign bit in the first byte.
+        # Every positive size in this profile fits in three bytes.
+        byte = next(header, -1)
+        if byte & 0x40:
+            raise OtaError("Invalid GP37 patch size")
+        value = byte & 0x3F
+        for shift in (6, 13):
+            if not byte & 0x80:
+                return value
+            byte = next(header, -1)
+            value |= (byte & 0x7F) << shift
+        if byte & 0x80:
+            raise OtaError("Invalid GP37 patch size")
+        return value
+
+    memory, segment, shift, old, new = (size() for _ in range(5))
+    minimum = (max(old + 8192, new) + 4095) & ~4095
+    available = 0xED000 - 0x26000 - memory
+    if (segment != 4096 or memory % 4096 or shift < 8192 or shift % 4096
+            or not 0 < old <= min(696 * 1024, memory - shift)
+            or not 0 < new <= min(696 * 1024, memory) or new != info.image_size
+            or available < 4096):
+        raise OtaError("Invalid GP37 in-place geometry")
+    required = max(0, len(info.blob) - available - 65536)
+    if required and memory != minimum:
+        raise OtaError("GP37 spill requires the minimum in-place workspace")
+    return required
+
+
+def check_gp37_spill(required: int, reply: str) -> None:
+    estimate = live_staging_spill(reply, allowed_preapp=NRF52_GP37_PREAPP_SPILL)
+    if not estimate or required > sum(estimate):
+        raise OtaError("GP37 package exceeds the staging space confirmed by live ota ram")
+
+
 def build_mota_checked(
     command: list[str], timeout: float, read_ram: Callable[[], str] | None,
-    *, preapp_eligible: bool = False,
+    *, allowed_preapp: int = 0,
 ) -> subprocess.CompletedProcess[str]:
     """Ask for a live estimate only if the ordinary hybrid package cannot fit."""
     try:
@@ -1572,11 +1627,20 @@ def build_mota_checked(
         if (read_ram is None or "--settings-spill" in command or "--preapp-spill" in command or
                 HYBRID_CAPACITY_ERROR not in str(exc)):
             raise
-        estimate = live_staging_spill(read_ram(), preapp_eligible=preapp_eligible)
+        estimate = live_staging_spill(read_ram(), allowed_preapp=allowed_preapp)
         if not estimate:
             raise
         spill, preapp = estimate
         extra = ["--settings-spill", str(spill)]
+        # GP37 may still have S140 installed. Prefer the ordinary settings
+        # spill when sufficient, even if the receiver permits lending.
+        if preapp == NRF52_GP37_PREAPP_SPILL:
+            try:
+                return run_checked(command + extra,
+                                   label="build mOTA with live settings estimate", timeout=timeout)
+            except OtaError as retry_error:
+                if HYBRID_CAPACITY_ERROR not in str(retry_error):
+                    raise
         if preapp:
             extra.extend(["--preapp-spill", str(preapp)])
         total = spill + preapp
@@ -1631,11 +1695,13 @@ def prepare_package(
         raise OtaError("PACKAGE must be a .mota or .zip file")
 
     preapp_spill = getattr(args, "preapp_spill", 0)
+    profile = GP_PROFILES.get((target.target_id, target.hw_id))
     if preapp_spill and (
         selected is not None or target.platform != "nrf52" or target.nrf_external or
-        preapp_spill != NRF52_PREAPP_SPILL or getattr(args, "settings_spill", 0) not in range(8192, 32769, 4096)
+        not profile or preapp_spill != profile[1] or
+        getattr(args, "settings_spill", 0) not in range(8192, 32769, 4096)
     ):
-        raise OtaError(f"--preapp-spill {NRF52_PREAPP_SPILL} requires an internal nRF52 delta build and "
+        raise OtaError("--preapp-spill requires a matching GP24/GP37 internal nRF52 delta build and "
                        "--settings-spill of 8192 to 32768 bytes in whole pages")
     if selected is not None:
         if selected.is_bootloader != (package_kind == "bootloader"):
@@ -1644,6 +1710,9 @@ def prepare_package(
         good, reason = compatible_mota(selected, target)
         if not good:
             raise OtaError(f"package is not installable on {target.name}: {reason}")
+        required = gp37_spill_required(selected)
+        if required:
+            check_gp37_spill(required, read_ram() if read_ram else "")
         output = served_dir / f"{selected.manifest_id.lower()}.mota"
         output.write_bytes(selected_blob if selected_blob is not None else selected.blob)
         selected = parse_mota(
@@ -1665,7 +1734,7 @@ def prepare_package(
             "--out",
             str(output),
         ]
-        preapp_eligible = False
+        allowed_preapp = 0
         if target.platform == "nrf52" and (
             not target.nrf_external or args.base is not None
         ):
@@ -1675,10 +1744,16 @@ def prepare_package(
                     "provide the exact running image with --base"
                 )
             base = load_base_image(args.base.resolve(), target)
-            preapp_eligible = bool(args.sign_key) and preapp_spill_eligible(target, base, new_identity)
-            if (preapp_spill or (target.target_id, target.hw_id) in GP24_TARGETS) and not preapp_eligible:
-                raise OtaError("GP24 requires --sign-key and matching RAK3401 or T096 "
-                               "GP24 internal hybrid images at 0x26000, up to 696 KiB each including EndF")
+            if target.target_id in GP_TARGET_IDS:
+                if not profile or not args.sign_key or not preapp_spill_eligible(target, base, new_identity):
+                    raise OtaError("GP24/GP37 requires --sign-key and matching RAK3401 or T096 "
+                                   "internal hybrid images at 0x26000, up to 696 KiB each including EndF")
+                allowed_preapp = profile[1]
+                if preapp_spill == NRF52_GP37_PREAPP_SPILL and (
+                    read_ram is None or live_staging_spill(read_ram(), allowed_preapp=allowed_preapp)
+                    != (args.settings_spill, preapp_spill)
+                ):
+                    raise OtaError("GP37 requires matching spill and preapp values from live ota ram")
             base_image = work_dir / "base-firmware.bin"
             base_image.write_bytes(base.image)
             command.extend([
@@ -1705,7 +1780,7 @@ def prepare_package(
             command.extend(["--sign", str(args.sign_key.resolve())])
         result = build_mota_checked(
             command, args.package_build_timeout, None if target.nrf_external else read_ram,
-            preapp_eligible=preapp_eligible,
+            allowed_preapp=allowed_preapp,
         )
         print(result.stdout.strip())
         selected = parse_mota(
@@ -8513,8 +8588,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="free bytes reported as spill= by the target's live ota ram command",
     )
     parser.add_argument(
-        "--preapp-spill", type=int, choices=(NRF52_PREAPP_SPILL,), default=0,
-        help=f"with --settings-spill and --sign-key, only for GP24 RAK3401 or T096 reporting preapp={NRF52_PREAPP_SPILL} in ota ram",
+        "--preapp-spill", type=int, choices=(NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL), default=0,
+        help="with --settings-spill and --sign-key, only for matching GP24/GP37 live ota ram estimates",
     )
     parser.add_argument(
         "--inplace-memory",
@@ -9722,7 +9797,8 @@ def main(
             )
             print(f"[controller] recovery settings: {recovery_path}")
         if (controller is not None and target.platform == "nrf52" and
-                not target.nrf_external and args.base is not None):
+                not target.nrf_external and
+                (args.base is not None or (target.target_id, target.hw_id) in GP37_TARGETS)):
             package_path, package, expected_body_hash = prepare_package(
                 args, target, work_dir,
                 read_ram=lambda: controller.remote_command(args.target, "ota ram", retry=False),

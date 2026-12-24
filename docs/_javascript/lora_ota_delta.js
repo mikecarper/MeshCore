@@ -172,36 +172,37 @@
     if(r.position!==raw.length) throw new Error('Trailing delta data');
     return mem.slice(0,toSize);
   }
-  function checkGp24Image(image) {
+  function checkGpImage(image, gp) {
     const layout = nrfLayout(image);
     if (layout.app !== 0x26000 || layout.flags !== 16 || image.length > 696*1024)
-      throw Error('GP24 requires the internal 0x26000 hybrid layout up to 696 KiB including EndF');
-    const marker = new TextEncoder().encode('MCRFSD24');
+      throw Error(gp.name + ' requires the internal 0x26000 hybrid layout up to 696 KiB including EndF');
+    const marker = new TextEncoder().encode(gp.marker);
     for (let i=0; i+marker.length<=image.length-56-24; i++)
       if (image[i] === marker[0] && marker.every((byte,j) => image[i+j] === byte)) return layout;
-    throw Error('GP24 firmware marker is missing');
+    throw Error(gp.name + ' firmware marker is missing');
   }
   // Re-read the signed patch header even on resume or import. The target
   // image and live base hash are verified separately before transmission.
-  function gp24Plan(info, image) {
-    if (!info.signed || info.codecId !== 2 || !checks.gp24Target(info.targetId,info.hwId))
-      throw Error('GP24 requires a signed internal in-place delta');
-    const layout = checkGp24Image(image);
+  function gpPlan(info, image) {
+    const gp = checks.gpProfile(info.targetId,info.hwId);
+    if (!info.signed || info.codecId !== 2 || !gp)
+      throw Error('GP24/GP37 requires a signed internal in-place delta');
+    const layout = checkGpImage(image,gp);
     const {memorySize, fromSize, toSize} = inPlaceHeader(info.payload);
     if (fromSize > 696*1024 || toSize !== image.length || info.payloadOffset > PAGE)
-      throw Error('Invalid GP24 in-place geometry');
+      throw Error('Invalid '+gp.name+' in-place geometry');
     return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize};
   }
   async function buildInPlaceDelta(baseBytes, targetBytes, options={}) {
     const [base,target]=await verifiedPair(baseBytes,targetBytes,options), a=nrfLayout(base.image), b=nrfLayout(target.image);
     if(a.app!==b.app||a.end!==b.end||a.ceiling!==b.ceiling||a.flags!==b.flags) throw new Error('nRF52 flash layouts differ');
     const qspi=options.runtimeStorage==='qspi';
-    const gp24=checks.gp24Target(base.targetId,base.hwId);
-    if (gp24) {
+    const gp=checks.gpProfile(base.targetId,base.hwId);
+    if (gp) {
       if (options.willSign !== true || options.runtimeStorage !== 'internal')
-        throw Error('Select a signing key for a GP24 internal update');
-      checkGp24Image(base.image);
-      checkGp24Image(target.image);
+        throw Error('Select a signing key for a '+gp.name+' internal update');
+      checkGpImage(base.image,gp);
+      checkGpImage(target.image,gp);
     }
     if((a.flags & 32) && !['internal','qspi'].includes(options.runtimeStorage))
       throw new Error('Adaptive nRF52 storage must be confirmed internal or QSPI before preparing this delta');
@@ -249,7 +250,7 @@
       if(!same(applyInPlace(base.image,payload),target.image)) throw new Error('Generated in-place delta did not reconstruct target');
       const result=await assemble(base,target,payload,2,options);
       if(205+Math.ceil(payload.length/result.blockSize)*4>PAGE) throw new Error('Delta metadata exceeds the first staging page');
-      const geometry={minimum,workspace:memorySize,available:usableCeiling-a.app-memorySize,gp24};
+      const geometry={minimum,workspace:memorySize,available:usableCeiling-a.app-memorySize,gp};
       const ram = result.blob.length <= PAGE && usableCeiling !== 0xED000 ? null : options.runtimeHybridRam;
       const capacityBytes=qspi ? options.runtimeStorageBytes :
         checks.stagingCapacity(a.flags,usableCeiling,ram,geometry);
@@ -312,5 +313,5 @@
       catch (error) { fail(error); }
     });
   }
-  return {sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gp24Plan, buildInPlaceDelta, buildInWorker};
+  return {sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gpPlan, buildInPlaceDelta, buildInWorker};
 });

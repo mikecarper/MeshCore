@@ -81,35 +81,38 @@ test('an oversized in-place delta needs a live estimate and uses only the necess
   assert.deepEqual(Buffer.from(delta.applyInPlace(base,result.payload)),target);
 });
 
-test('signed GP24 generation uses only live preapp pages and rechecks signed geometry on import',async()=>{
+for (const [targetId,marker,preapp] of [[0x5A340100,'MCRFSD24',98304],[0x5A340110,'MCRFSD37',151552]])
+test('signed '+marker+' generation uses only live preapp pages and rechecks signed geometry on import',async()=>{
   const mota=require('../docs/_javascript/lora_ota_package.js');
   const checks=require('../docs/_javascript/lora_ota_checks.js');
-  const targetId=0x5A340100, hwId='RAK_3401';
+  const hwId='RAK_3401';
   const image=(version,body)=>nrfImage(version,16,0x26000,hwId,body,targetId);
-  const base=image(0x01130002,Buffer.from('MCRFSD24'+'A'.repeat(128)));
+  const base=image(0x01130002,Buffer.from(marker+'A'.repeat(128)));
   const body=Buffer.alloc(712704-80,0x42);
-  body.write('MCRFSD24');
-  crypto.createHash('shake256',{outputLength:264*1024}).update('next').digest().copy(body,8);
+  body.write(marker);
+  crypto.createHash('shake256',{outputLength:168*1024+preapp}).update('next').digest().copy(body,8);
   const target=image(0x01130003,body);
   const ram='OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192';
   const options={runtimeStageCeiling:0xED000,runtimeStorage:'internal',blockSize:2048,
-    runtimeHybridRam:ram+' preapp=98304',willSign:true};
+    runtimeHybridRam:ram+' preapp='+preapp,willSign:true};
   await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,willSign:false}),/signing key/);
   await assert.rejects(delta.buildInPlaceDelta(image(0x01130002,Buffer.from('MCRFSD23')),target,options),/marker/);
   await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,runtimeHybridRam:ram}),/172 KiB/);
+  const mismatch=ram+' preapp='+(preapp===151552?98304:151552);
+  await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,runtimeHybridRam:mismatch}),/GP24|GP37/);
   const built=await delta.buildInPlaceDelta(base,target,options);
-  assert.equal(built.capacityBytes,268*1024);
-  assert.ok(built.blob.length>264*1024 && built.blob.length<=built.capacityBytes);
+  assert.equal(built.capacityBytes,172*1024+preapp);
+  assert.ok(built.blob.length>168*1024+preapp && built.blob.length<=built.capacityBytes);
   assert.deepEqual(Buffer.from(delta.applyInPlace(base,built.payload)),target);
   const unsigned=await mota.parseMota(built.blob);
-  assert.throws(()=>delta.gp24Plan(unsigned,target),/signed/);
+  assert.throws(()=>delta.gpPlan(unsigned,target),/signed/);
   const subtle=crypto.webcrypto.subtle, key=await subtle.generateKey('Ed25519',false,['sign','verify']);
   const signed=await mota.signMota(unsigned,{privateKey:key.privateKey,
     publicKey:new Uint8Array(await subtle.exportKey('raw',key.publicKey))});
-  const plan=delta.gp24Plan(signed,target);
+  const plan=delta.gpPlan(signed,target);
   assert.equal(plan.fromSize,base.length);
   assert.equal(plan.memorySize,712704);
-  const status='OTA | hw=RAK_3401 | target:5A340100 | bl:apply';
+  const status='OTA | hw=RAK_3401 | target:'+targetId.toString(16)+' | bl:apply';
   const self='self body=160 image='+base.length+' base_hash='+checks.hex(signed.baseHash)+
     ' | maxblk:2048 | bootloader: apply OK (abi=3 codecs=0x5 stage=ED000) | est:500K';
   const dest=checks.destination(status,self,'1.19.0.2');
@@ -118,5 +121,5 @@ test('signed GP24 generation uses only live preapp pages and rechecks signed geo
   assert.equal(checks.validate(signed,dest,true),true);
   checks.validateInternalPlan(plan,signed,status,self,dest,null,options.runtimeHybridRam);
   assert.throws(()=>checks.validateInternalPlan(plan,signed,status,self,dest,null,ram),/space/);
-  assert.throws(()=>checks.validateInternalPlan({...plan,fromSize:100},signed,status,self,dest,null,options.runtimeHybridRam),/GP24/);
+  assert.throws(()=>checks.validateInternalPlan({...plan,fromSize:100},signed,status,self,dest,null,options.runtimeHybridRam),/GP24|GP37/);
 });

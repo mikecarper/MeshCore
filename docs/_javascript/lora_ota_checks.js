@@ -290,11 +290,16 @@
       throw Error('Invalid internal staging estimate in ota self');
     return +match[1];
   }
-  function gp24Target(targetId, hwId) {
-    if (targetId !== 0x5A340100 && targetId !== 0x5A009600) return false;
-    if (hwId !== (targetId === 0x5A340100 ? 'RAK_3401' : 'Heltec_t096'))
-      throw Error('GP24 target does not match the hardware');
-    return true;
+  // A layout marker alone cannot grant access to the SoftDevice region.
+  function gpProfile(targetId, hwId) {
+    const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;
+    const gp37 = targetId === 0x5A340110 || targetId === 0x5A009610;
+    if (!gp24 && !gp37) return null;
+    const rak = targetId === 0x5A340100 || targetId === 0x5A340110;
+    if (hwId !== (rak ? 'RAK_3401' : 'Heltec_t096'))
+      throw Error('GP24/GP37 target does not match the hardware');
+    return gp37 ? {name:'GP37',marker:'MCRFSD37',preapp:151552} :
+                  {name:'GP24',marker:'MCRFSD24',preapp:98304};
   }
   function destination(status, self, ver) {
     const target = /\btarget:([0-9a-f]{8})\b/i.exec(status), hw = /\bhw=([^ |]+)/i.exec(status), body = /\bbase_hash=([0-9a-f]{16})\b/i.exec(self);
@@ -420,9 +425,9 @@
     if (info.isBootloader) throw Error('Bootloader updates are not supported by this updater');
     if (info.signed && !verifiedSigner) throw Error('A signed package requires its full trusted signing key');
     if (info.targetId !== dest.targetId || info.hwId !== dest.hwId) throw Error('Package hardware or target does not match');
-    if (gp24Target(dest.targetId, dest.hwId) &&
+    if (gpProfile(dest.targetId, dest.hwId) &&
         (!dest.nrf || dest.external || !info.signed || !verifiedSigner || info.codecId !== 2 || info.isFull || info.imageSize > 696*1024))
-      throw Error('GP24 requires a signed internal in-place delta up to 696 KiB including EndF');
+      throw Error('GP24/GP37 requires a signed internal in-place delta up to 696 KiB including EndF');
     if (info.fwVersion < dest.version || (info.fwVersion === dest.version &&
         !(options.allowSameVersion === true && !info.isFull && info.codecId === 2)))
       throw Error('Package is not newer than the installed firmware');
@@ -493,7 +498,7 @@
     return !!plan && plan.storage !== 'qspi' && !!(plan.layoutFlags & 16) && info?.blob?.length > 4096;
   }
   function ramEstimate(reply) {
-    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(98304))?)?$/i.exec(reply.trim());
+    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(98304|151552))?)?$/i.exec(reply.trim());
     if (!match || (match[1] !== undefined && (+match[1] > 32768 || +match[1] % 4096)) ||
         (match[2] && +match[1] < 8192))
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
@@ -554,8 +559,8 @@
     if (!(flags & 16) || reply == null) return available;
     const {spill, preapp} = ramEstimate(reply);
     if (ceiling !== 0xED000) throw Error('Hybrid staging requires the expanded nRF52 flash layout');
-    if (preapp && (!geometry.gp24 || flags !== 16))
-      throw Error('Pre-application storage requires a matching signed GP24 profile');
+    if (preapp && (geometry.gp?.preapp !== preapp || flags !== 16))
+      throw Error('Pre-application storage requires a matching signed GP24/GP37 profile');
     return available + 65536 + (workspace === minimum ? (spill || 0) + preapp : 0);
   }
   function stagedFlashBytes(size, flags, ceiling, hybridRamReply, geometry) {
@@ -568,8 +573,8 @@
       const prefix = Math.max(4096,Math.ceil((size-65536)/4096)*4096);
       // Only the minimum rewrite workspace can use the extra pages. The
       // receiver derives the same split from the two images before writing.
+      const capacity = geometry && stagingCapacity(flags,ceiling,hybridRamReply,geometry);
       if (geometry && prefix > geometry.available) {
-        const capacity = stagingCapacity(flags,ceiling,hybridRamReply,geometry);
         if (size <= capacity) return geometry.available;
         // Report the actual flash shortfall after all eligible tail pages.
         if (capacity) return geometry.available + Math.ceil((size-capacity)/4096)*4096;
@@ -579,8 +584,10 @@
     return Math.ceil(size/4096)*4096;
   }
   function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply) {
+    const gp = gpProfile(dest.targetId, dest.hwId);
+    if (gp && (!plan || plan.storage === 'qspi'))
+      throw Error(gp.name + ' requires a verified internal in-place plan');
     if (!plan) {
-      if (gp24Target(dest.targetId,dest.hwId)) throw Error('GP24 requires a verified in-place plan');
       return;
     }
     if (plan.storage === 'qspi') {
@@ -595,18 +602,17 @@
     const align = n => Math.ceil(n / 4096) * 4096;
     const minimum = base && Number.isSafeInteger(info.imageSize) && info.imageSize > 0
       ? Math.max(align(Number(base[1])) + 8192, align(info.imageSize)) : null;
-    const gp24 = gp24Target(dest.targetId, dest.hwId) && info.signed === true &&
-      info.targetId === dest.targetId && info.hwId === dest.hwId &&
-      plan.app === 0x26000 && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
-      base && Number(base[1]) <= 696*1024 && info.imageSize <= 696*1024;
-    const geometry = {minimum, workspace:plan.memorySize, available:ceiling-plan.app-plan.memorySize, gp24};
-    if (gp24Target(dest.targetId,dest.hwId) && (!gp24 || Number(base[1]) !== plan.fromSize))
-      throw Error('GP24 patch does not match the running image geometry');
+    if (gp && !(info.signed === true && info.targetId === dest.targetId && info.hwId === dest.hwId &&
+        plan.app === 0x26000 && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
+        base && Number(base[1]) === plan.fromSize && plan.fromSize <= 696*1024 &&
+        minimum && info.imageSize <= 696*1024))
+      throw Error(gp.name + ' patch does not match the running image geometry');
+    const geometry = {minimum, workspace:plan.memorySize, available:ceiling-plan.app-plan.memorySize, gp};
     if (needsHybridRam(plan, info)) confirmHybridRam(hybridRamReply);
     if (!Number.isInteger(plan.app) || !Number.isInteger(plan.memorySize) || !Number.isInteger(plan.layoutCeiling) ||
         plan.memorySize <= 0 || plan.memorySize % 4096 || (minimum && plan.memorySize < minimum) ||
         plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
-  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gp24Target, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
+  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
 });

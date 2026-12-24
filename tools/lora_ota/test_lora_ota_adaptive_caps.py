@@ -36,7 +36,7 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
         with mock.patch.object(ota, "run_checked", side_effect=[error, "rebuilt"]) as run:
             read = mock.Mock(return_value=valid)
             self.assertEqual(ota.build_mota_checked(
-                command, 60, read, preapp_eligible=True), "rebuilt")
+                command, 60, read, allowed_preapp=98304), "rebuilt")
             self.assertEqual(run.call_args.args[0], command + [
                 "--settings-spill", "8192", "--preapp-spill", "98304"])
             read.assert_called_once()
@@ -60,8 +60,29 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
                 ota, "run_checked", side_effect=error
             ) as run:
                 with self.assertRaises(ota.OtaError):
-                    ota.build_mota_checked(command, 60, lambda: reply, preapp_eligible=eligible)
+                    ota.build_mota_checked(command, 60, lambda: reply, allowed_preapp=98304 if eligible else 0)
                 run.assert_called_once()
+
+    def test_gp37_uses_only_live_capacity_and_exhausts_settings_first(self):
+        command = ["motatool", "build"]
+        error = ota.OtaError(ota.HYBRID_CAPACITY_ERROR)
+        live = "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=24576 preapp=151552"
+        settings = command + ["--settings-spill", "24576"]
+        for results, expected in ((["fit"], command), ([error, "fit"], settings),
+                                  ([error, error, "fit"], settings + ["--preapp-spill", "151552"])):
+            read = mock.Mock(return_value=live)
+            with mock.patch.object(ota, "run_checked", side_effect=results) as run:
+                self.assertEqual(ota.build_mota_checked(command, 60, read, allowed_preapp=151552), "fit")
+                self.assertEqual(run.call_args.args[0], expected)
+                self.assertEqual(read.call_count, int(len(results) > 1))
+        for bad in ("98304", "151551", "151553", "0151552", "151552 preapp=151552"):
+            self.assertIsNone(ota.live_staging_spill(live.replace("151552", bad), allowed_preapp=151552))
+        for profile in (0, 98304):
+            self.assertIsNone(ota.live_staging_spill(live, allowed_preapp=profile))
+        with mock.patch.object(ota, "run_checked", side_effect=error) as run:
+            with self.assertRaises(ota.OtaError):
+                ota.build_mota_checked(command, 60, lambda: live.split(" preapp=")[0], allowed_preapp=151552)
+            self.assertEqual(run.call_args.args[0], settings)
 
     def fixture(self, hw="RAK_3401", storage="internal", auto=False, **overrides):
         if hw == "Heltec_tower_v2":

@@ -125,8 +125,8 @@ class HybridCapacityError(ota.OtaError):
 def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Path,
                         *, base: Path | None = None, builder: str | None = None,
                         full: bool = False, progress=print, settings_spill: int = 0) -> Package:
-    if destination.target_id in ota.GP24_TARGET_IDS:
-        raise ota.OtaError("For GP24, select a signed in-place bundle or use lora_ota.py with --sign-key.")
+    if destination.target_id in ota.GP_TARGET_IDS:
+        raise ota.OtaError("For GP24/GP37, select a signed in-place bundle or use lora_ota.py with --sign-key.")
     internal = destination.platform == "nrf52" and not destination.external_storage
     if settings_spill and (not internal or settings_spill not in range(4096, 32769, 4096)):
         raise ota.OtaError("Invalid live settings spill estimate.")

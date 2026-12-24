@@ -2185,8 +2185,8 @@ class CompatibilityTests(unittest.TestCase):
         self.new_image = firmware(b"new" * 2100, VERSION_NEW)
         self.base_hash = ota.parse_endf(self.base_image).body_hash
 
-    def test_gp24_targets_accept_only_matched_signed_internal_deltas(self) -> None:
-        for tid, hw in ota.GP24_TARGETS:
+    def test_gp_targets_accept_only_matched_signed_internal_deltas(self) -> None:
+        for tid, hw in ota.GP_PROFILES:
             radio = dataclasses.replace(
                 target(platform="nrf52", base_hash=self.base_hash, boot_codecs=1 << 2),
                 target_id=tid, hw_id=hw)
@@ -8156,11 +8156,12 @@ class Rak3401KnownUnsafeReleaseTests(unittest.TestCase):
 
 class PreappSpillTests(unittest.TestCase):
     def test_only_matched_internal_hybrid_images_are_eligible(self):
-        def image(hw, tid, *, base=0x26000, flags=0x10, marker=b"MCRFSD24", size=1024):
+        def image(hw, tid, *, base=0x26000, flags=0x10, marker=None, size=1024):
+            marker = marker or ota.GP_PROFILES.get((tid, hw), (b"MCRFSD24",))[0]
             layout = struct.pack("<8sBBHIII", b"mOTALay1", 1, flags, 24, base, 0xED000, 0xED000)
             return ota.parse_endf(firmware(marker.ljust(size - 80, b"A") + layout, VERSION_OLD, tid, hw))
 
-        for hw, tid in (("Heltec_t096", 0x5A009600), ("RAK_3401", 0x5A340100)):
+        for (tid, hw), (marker, _) in ota.GP_PROFILES.items():
             good = image(hw, tid)
             receiver = dataclasses.replace(target(platform="nrf52", base_hash=good.body_hash),
                                            target_id=tid, hw_id=hw)
@@ -8175,8 +8176,9 @@ class PreappSpillTests(unittest.TestCase):
             for bad in (
                 image(hw, tid, base=0x27000), image(hw, tid, flags=0), image(hw, tid, flags=0x14),
                 image(hw, tid, flags=0x30), image(hw, tid, marker=b"MCRFSD23"),
+                image(hw, tid, marker=b"MCRFSD37" if marker == b"MCRFSD24" else b"MCRFSD24"),
                 image(hw, tid, size=712705), image(hw, TARGET), image("RAK4631", tid),
-                image(hw, 0x5A009600 if tid == 0x5A340100 else 0x5A340100),
+                image(hw, 0x5A009600 if hw == "RAK_3401" else 0x5A340100),
                 ota.parse_endf(firmware(b"A" * 128, VERSION_OLD, tid, hw)),
             ):
                 self.assertFalse(ota.preapp_spill_eligible(receiver, good, bad))
@@ -8254,21 +8256,26 @@ class MotatoolIntegrationTests(unittest.TestCase):
 
     def test_live_preapp_capacity_enables_an_otherwise_oversized_delta(self):
         help_text = subprocess.check_output([self.motatool, "build", "--help"], text=True)
-        if "preapp=98304" not in help_text:
-            self.skipTest("motatool predates GP24 staging support")
+        for (tid, hw), (marker, spill) in ota.GP_PROFILES.items():
+            if hw == "RAK_3401":
+                with self.subTest(tid=tid):
+                    if f"preapp={spill}" not in help_text:
+                        self.skipTest("motatool predates this staging profile")
+                    self.prepare_preapp_delta(hw, tid, marker, spill)
+
+    def prepare_preapp_delta(self, hw, tid, marker, spill):
         layout = struct.pack("<8sBBHIII", b"mOTALay1", 1, 0x10, 24, 0x26000, 0xED000, 0xED000)
-        hw, tid = "RAK_3401", 0x5A340100
-        old = firmware(b"MCRFSD24" + b"A" * 128 + layout, VERSION_OLD, tid, hw)
+        old = firmware(marker + b"A" * 128 + layout, VERSION_OLD, tid, hw)
         # Size the workspace with a compressible tail and the delta with a
         # deterministic high-entropy prefix. A small base keeps encoding fast.
-        body = b"MCRFSD24" + hashlib.shake_256(b"next").digest(264 * 1024)
+        body = marker + hashlib.shake_256(b"next").digest(168 * 1024 + spill)
         new = firmware(body.ljust(712704 - 80, b"B") + layout, VERSION_NEW, tid, hw)
         live = dataclasses.replace(
             target(platform="nrf52", base_hash=ota.parse_endf(old).body_hash,
                    boot_codecs=1 << ota.MOTA_CODEC_IN_PLACE), target_id=tid, hw_id=hw,
         )
         read_ram = mock.Mock(return_value=(
-            "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192 preapp=98304"))
+            f"OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192 preapp={spill}"))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             running = root / "running.bin"
@@ -8283,19 +8290,38 @@ class MotatoolIntegrationTests(unittest.TestCase):
             read_ram.assert_called_once()
             self.assertEqual(expected, ota.parse_endf(new).body_hash)
             self.assertTrue(package.flags & ota.MOTA_FLAG_SIGNED)
-            # The maximum GP24 target leaves 25 pages above this small base.
+            # The maximum target leaves 25 pages above this small base.
             normal_limit = 25 * 4096 + 65536 + 8192
-            self.assertGreater(len(package.blob), normal_limit + 23 * 4096)
-            self.assertLessEqual(len(package.blob), normal_limit + 24 * 4096)
+            self.assertGreater(len(package.blob), normal_limit + spill - 4096)
+            self.assertLessEqual(len(package.blob), normal_limit + spill)
             explicit = prepare_args(archive, self.motatool, running)
             explicit.sign_key = args.sign_key
-            explicit.preapp_spill = 98304
+            explicit.preapp_spill = spill
             explicit.settings_spill = 8192
             manual = root / "manual"
             manual.mkdir()
             _, repeated, _ = ota.prepare_package(explicit, live, manual, read_ram)
             self.assertEqual(repeated.blob, package.blob)
-            read_ram.assert_called_once()
+            self.assertEqual(read_ram.call_count, 2 if spill == 151552 else 1)
+            if spill == 151552:
+                for index, read in enumerate((None, lambda: read_ram.return_value.split(" preapp=")[0],
+                                               lambda: read_ram.return_value.replace("8192", "16384"))):
+                    with self.assertRaisesRegex(ota.OtaError, "live ota ram"):
+                        ota.prepare_package(explicit, live, root / f"failed{index}", read)
+                self.assertEqual(ota.gp37_spill_required(package), len(package.blob) - 164 * 1024)
+                for changes in (dict(payload_size=1), dict(payload_offset=4097),
+                                dict(image_size=712705), dict(flags=0)):
+                    with self.assertRaises(ota.OtaError):
+                        ota.gp37_spill_required(dataclasses.replace(package, **changes))
+                source = root / "import.mota"
+                source.write_bytes(package.blob)
+                imported = prepare_args(source, self.motatool)
+                for index, read in enumerate((None, lambda: read_ram.return_value.split(" preapp=")[0],
+                                               lambda: read_ram.return_value.replace("151552", "98304"))):
+                    with self.assertRaisesRegex(ota.OtaError, "live ota ram"):
+                        ota.prepare_package(imported, live, root / f"reject{index}", read)
+                _, accepted, _ = ota.prepare_package(imported, live, root / "accepted", read_ram)
+                self.assertEqual(accepted.blob, package.blob)
 
     def test_unified_rak_delta_uses_live_qspi_capacity_only(self) -> None:
         layout = struct.pack("<8sBBHIII", b"mOTALay1", 1, 0x30, 24, 0x26000, 0xED000, 0xED000)

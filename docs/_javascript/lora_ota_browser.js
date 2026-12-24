@@ -1886,7 +1886,7 @@
     for(const name of ['transfer','resume','install'])$(name).disabled=true;
   }
   async function prepareAutomatic(base,input,destination,target,password,file,signal,diagnostics,packageSigner){
-    if(!destination.nrf||destination.external||destination.sd||LoraOtaChecks.gp24Target(destination.targetId,destination.hwId)){
+    if(!destination.nrf||destination.external||destination.sd||LoraOtaChecks.gpProfile(destination.targetId,destination.hwId)){
       diagnostics.search.result='Not applicable to this target storage';return false;
     }
     diagnostics.search.result='Loading the published intermediate catalog';
@@ -2203,8 +2203,8 @@
           base:null,image:info.isFull?null:new File([expectedImage],'new-firmware.bin'),inplacePlan:info.isFull?null:inplacePlan};
       }
       checkConnected();
-      if (LoraOtaChecks.gp24Target(info.targetId,info.hwId))
-        inplacePlan=MeshCoreLoraDelta.gp24Plan(info,expectedImage);
+      if (LoraOtaChecks.gpProfile(info.targetId,info.hwId))
+        inplacePlan=MeshCoreLoraDelta.gpPlan(info,expectedImage);
       if(resumeInputs?.kind==='single' && !await MeshCoreMotaPackage.matchesRecovery(info.blob,{sourceKey:link.sourceKey,targetKey,recovery:readJournal()}))
         throw Error('The saved firmware does not match the interrupted update. Nothing was replaced.');
       const Session = link.relays?.length ? LoraOtaRoutedSession.RoutedSession : LoraOtaSession.DirectSession;

@@ -441,6 +441,13 @@ after replacing S140. Only their dedicated signed updates can use those
 24 pages. The same example then allows 272 KiB. Use the single-update
 controls with a signing key or a signed delta and its matching new image.
 
+Dedicated GP37 builds can report `preapp=151552` if lending is already
+enabled or S140 is absent. The browser never enables lending. With two
+696 KiB images and `spill=24576`, the limit is 180 KiB without those pages
+and 328 KiB with them. If S140 is intact, the receiver preserves it whenever
+the package fits without borrowing its pages. These signed updates require
+matching GP37 firmware on both ends of the delta.
+
 Preparation failures include the installed and selected filenames, versions,
 full firmware hashes, retained-RAM check, search result and flash budget in
 the diagnostic log. Passwords and local file paths are omitted.

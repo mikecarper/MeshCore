@@ -44,6 +44,15 @@ Both images must carry `MCRFSD24` and match the same GP24 receiver, either
 internal hybrid layout at `0x26000` and fit within 696 KiB including EndF.
 This leaves 100 KiB above the app for staging and the rewrite workspace.
 
+GP37 uses `MCRFSD37` and dedicated targets `RAK_3401` (`0x5A340110`) and
+`Heltec_t096` (`0x5A009610`). The signature, layout and image size rules
+are the same. The updater tries ordinary settings spill before using the
+37 pages occupied by S140. It never enables lending. Only a live `ota ram`
+reply can confirm that lending is enabled or S140 is absent. For example,
+`spill=24576 preapp=151552` allows 328 KiB for two 696 KiB images, compared
+with 180 KiB using the same settings alone. Even explicit GP37 spill options
+must match the live reply. The wizard accepts trusted signed GP37 bundles.
+
 Some deployed adaptive RAK3401, RAK4631 and MeshTower receiver images omit the
 bootloader ABI and codec mask from `ota self`. For application updates,
 `lora_ota.py` can verify these known diagnostic formats with an additional

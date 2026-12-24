@@ -113,22 +113,31 @@ console.log('Browser OTA safety checks passed');
   const geometry={minimum:704*1024,workspace:704*1024,available:92*1024};
   assert.equal(checks.stagingCapacity(16,0xED000,ram,geometry),176*1024);
   assert.equal(checks.stagedFlashBytes(176*1024+1,16,0xED000,ram,geometry),96*1024);
-  assert.throws(()=>checks.gp24Target(0x5A340100,'RAK4631'),/hardware/);
+  assert.throws(()=>checks.gpProfile(0x5A340100,'RAK4631'),/hardware/);
   assert.equal(checks.stagingCapacity(16,0xED000,proof,geometry),156*1024);
   assert.equal(checks.stagingCapacity(16,0xED000,null,geometry),92*1024);
   assert.equal(checks.stagingCapacity(16,0xED000,ram,{...geometry,available:0}),0);
   for (const bad of [' preapp=98304',' spill=4096 preapp=98304',' spill=8192 preapp=98304 preapp=98304',
                      ' spill=8192 preapp=098304',' spill=8192 preapp=94208',' spill=8192 preapp=98305'])
     assert.throws(()=>checks.confirmHybridRam(proof+bad),/RAM capability/);
-  for (const [targetId,hwId] of [[0x5A340100,'RAK_3401'],[0x5A009600,'Heltec_t096']]) {
-    const gp24={...internal,targetId,hwId}, reply=ram+' preapp=98304';
-    const self=prefix+'bootloader: apply OK (abi=3 codecs=0x5 stage=ED000) | est:272K';
+  for (const [targetId,hwId,preapp] of [
+      [0x5A340100,'RAK_3401',98304],[0x5A009600,'Heltec_t096',98304],
+      [0x5A340110,'RAK_3401',151552],[0x5A009610,'Heltec_t096',151552]]) {
+    const gp={...internal,targetId,hwId};
+    const ordinary=proof+' spill=24576', reply=ordinary+' preapp='+preapp;
+    const capacity=180*1024+preapp;
+    const self=prefix+'bootloader: apply OK (abi=3 codecs=0x5 stage=ED000) | est:'+(capacity/1024)+'K';
     const plan={...hybridPlan,memorySize:704*1024,fromSize:712704};
     const check=(size,proof=reply,signed=true)=>checks.validateInternalPlan(plan,
-      {targetId,hwId,signed,imageSize:712704,blob:new Uint8Array(size)},'bl:internal',self,gp24,null,proof);
-    check(272*1024);
-    assert.throws(()=>check(272*1024+1),/space/);
-    assert.throws(()=>check(272*1024,ram),/space/);
-    assert.throws(()=>check(272*1024,reply,false),/GP24/);
+      {targetId,hwId,signed,imageSize:712704,blob:new Uint8Array(size)},'bl:internal',self,gp,null,proof);
+    assert.equal(checks.gpProfile(targetId,hwId).preapp,preapp);
+    assert.throws(()=>checks.gpProfile(targetId,'RAK4631'),/hardware/);
+    check(180*1024,ordinary);
+    assert.throws(()=>check(180*1024+1,ordinary),/space/);
+    check(capacity);
+    assert.throws(()=>check(capacity+1),/space/);
+    assert.throws(()=>check(capacity,ordinary),/space/);
+    assert.throws(()=>check(capacity,reply,false),/GP24|GP37/);
+    assert.throws(()=>check(8192,ordinary+' preapp='+(preapp===151552?98304:151552)),/GP24|GP37/);
   }
 }
