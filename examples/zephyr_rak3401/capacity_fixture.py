@@ -2,6 +2,8 @@
 """Offline lab only. Make two same-version 696 KiB apps and exact-size signed deltas.
 
 No device is queried. Free pages and resident describe the test setup.
+Use loan for the 37 pages above the MBR on GP37, zephyr for the 24 pages
+above Zephyr on GP24, or s140 to leave the entire S140 region untouched.
 Without --key a fresh signing key is generated in memory and discarded.
 """
 import argparse
@@ -20,9 +22,11 @@ else:
 ml, require = pkg.ml, pkg.require
 BASE, SIZE, PAGE = pkg.APP_BASE, pkg.APP_LIMIT, ml.NRF52_FLASH_PAGE
 ORDINARY = ml.target_id_for_env("Heltec_t096_repeater_lora_ota_no_external_sensors")
+SPILL = {"s140": 0, "zephyr": ml.NRF52_PREAPP_SPILL, "loan": ml.NRF52_GP37_PREAPP_SPILL}
 
 
 def apps(path, resident):
+    require(resident in SPILL, "unknown resident")
     data = pkg.read_hex(path)
     require(data.minaddr() == BASE and data.maxaddr() < BASE + SIZE - 4,
             "need app-only HEX at 0x26000 with room for a four-byte test tag")
@@ -32,7 +36,8 @@ def apps(path, resident):
     trailer = ml.NRF52_LAYOUT_LEN + ml.ENDF_LEN
     body, layout = image[:-trailer], image[-trailer:-ml.ENDF_LEN]
     if ident.target_id == ORDINARY:
-        require(resident == "s140" and ident.hw_id == "Heltec_t096" and pkg.APP_MARKER not in body,
+        require(resident == "s140" and ident.hw_id == "Heltec_t096" and
+                pkg.APP_MARKER not in body and pkg.LOAN_MARKER not in body,
                 "ordinary T096 requires S140 and the original identity")
         require(ml.parse_nrf52_layout(image) == ml.Nrf52Layout(
             BASE, ml.NRF52_APP_END, ml.NRF52_APP_END, ml.NRF52_LAYOUT_FLAG_HYBRID_RAM),
@@ -42,8 +47,11 @@ def apps(path, resident):
         require(0x20000000 < sp <= 0x20030000 and not sp % 8 and pc & 1 and
                 BASE + 8 <= pc < BASE + len(body), "invalid vectors")
     else:
-        board = next((b for b in pkg.BOARDS.values() if b.tag == ident.target_id), None)
-        require(board and pkg.application(path, board) == image, "unrecognized GP24 input")
+        boards = (*pkg.BOARDS.values(), *pkg.GP37_BOARDS.values())
+        board = next((b for b in boards if b.tag == ident.target_id), None)
+        require(board and pkg.application(path, board) == image, "unrecognized GP24 or GP37 input")
+        require(resident == "s140" or SPILL[resident] == board.pages * PAGE,
+                f"resident {resident} is incompatible with GP{board.pages}")
     prefix = body.ljust(SIZE - trailer - 4, b"\xff")
 
     def pad(index):
@@ -54,12 +62,13 @@ def apps(path, resident):
 
 
 def capacity(resident, free_pages):
-    require(resident in ("s140", "zephyr") and free_pages in range(7),
-            "choose s140 or zephyr and 0-6 free settings pages")
-    return ml.nrf52_hybrid_stage_capacity(
+    require(resident in SPILL and free_pages in range(7),
+            "choose s140, zephyr or loan and 0-6 free settings pages")
+    total = ml.nrf52_hybrid_stage_capacity(
         BASE, BASE + SIZE, ml.NRF52_APP_END, image_size=SIZE,
-        settings_spill=(2 + free_pages) * PAGE,
-        preapp_spill=ml.NRF52_PREAPP_SPILL if resident == "zephyr" else 0)
+        settings_spill=(2 + free_pages) * PAGE, preapp_spill=SPILL[resident])
+    require(total > 0, "unsupported staging geometry")
+    return total
 
 
 def patch(old, new, size):
@@ -129,7 +138,7 @@ def generate(path, resident, free_pages, out, key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
-    parser.add_argument("--resident", choices=("s140", "zephyr"), required=True)
+    parser.add_argument("--resident", choices=SPILL, required=True)
     parser.add_argument("--free-pages", type=int, required=True, help="free settings pages (0-6)")
     parser.add_argument("--out", type=Path, required=True, help="new lab directory")
     parser.add_argument("--key", type=Path, help="optional external temporary lab seed")

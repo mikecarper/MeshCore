@@ -1,4 +1,4 @@
-"""Offline GP24 packaging tests. No SDK, signer or board required."""
+"""Offline GP24 and GP37 packaging tests. No SDK, signer or board required."""
 
 from argparse import Namespace
 from contextlib import redirect_stdout
@@ -120,6 +120,75 @@ class TestResident(unittest.TestCase):
                     corrupt = bytearray(raw)
                     corrupt[offset] ^= 1
                     self.assertTrue(ml.verify(ml.parse_container(bytes(corrupt)), expect_pub=pub))
+
+    def test_gp37_only_emits_s140_return_and_preserves_the_second_target_slot(self):
+        self.args.gp37 = True
+        self.args.zephyr = None
+        pub = ml.ed25519_public_bytes(pkg.signing_key(self.args.key))
+        for name, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
+            board = pkg.GP37_BOARDS[name]
+            self.args.board = name
+            first = app_image(board, marker=b"MCRFSD37")
+            second = app_image(board, marker=b"MCRFSD37-next")
+            write_hex(self.args.app, pkg.APP_BASE, first)
+            for paired in (False, True):
+                out = self.args.out.parent / f"{name}-{paired}"
+                self.args.out = out
+                self.args.app2 = self.args.app.with_name("app2.hex") if paired else None
+                if paired:
+                    write_hex(self.args.app2, pkg.APP_BASE, second)
+                with redirect_stdout(StringIO()):
+                    pkg.package(self.args)
+                header = (out / "resident.h").read_text(encoding="ascii").splitlines()
+                self.assertIn(f"#define MOTA_RESIDENT_BOARD 0x{tag:08X}u", header)
+                self.assertIn("#define MOTA_RESIDENT_PREAPP_PAGES 37u", header)
+                self.assertFalse(any("ZEPHYR" in line for line in header))
+                self.assertFalse((out / "zephyr.mota").exists())
+                self.check_digest(header, "APP", first)
+                self.assertEqual((out / "app2.bin").exists(), paired)
+                if paired:
+                    self.check_digest(header, "APP2", second)
+                raw = (out / "s140.mota").read_bytes()
+                self.assertEqual(raw[797:], self.sd + ml.TRAILER)
+                parsed = ml.parse_container(raw)
+                self.assertEqual(ml.verify(parsed, expect_pub=pub), [])
+                m = parsed.manifest
+                self.assertEqual((m.target_id, m.hw_id, m.fw_version),
+                                 (tag + 2, ml.hw_id_bytes("RESIDENT_" + name.upper()), 1))
+                self.assertEqual((m.format_ver, m.flags, m.hash_algo, m.codec_id, m.block_size),
+                                 (2, 3, 0x12, 0, 1024))
+                self.check_digest(header, "S140", self.sd)
+                self.check_digest(header, "S140_FILE", raw[:201] + bytes(4) + raw[205:])
+
+    def test_gp37_rejects_mixed_boards_profiles_and_stale_residents(self):
+        board = pkg.GP37_BOARDS["rak3401"]
+        good = app_image(board, marker=b"MCRFSD37")
+        write_hex(self.args.app, pkg.APP_BASE, good)
+        with self.assertRaisesRegex(ValueError, "wrong board/target"):
+            pkg.package(self.args)
+        self.args.gp37 = True
+        with self.assertRaisesRegex(ValueError, "--zephyr"):
+            pkg.package(self.args)
+        self.args.zephyr = None
+        for invalid in (self.app, app_image(board), app_image(board, marker=b"MCRFSD37MCRFSD24"),
+                        app_image(pkg.GP37_BOARDS["t096"], marker=b"MCRFSD37")):
+            write_hex(self.args.app, pkg.APP_BASE, invalid)
+            with self.assertRaises(ValueError):
+                pkg.package(self.args)
+        write_hex(self.args.app, pkg.APP_BASE, good)
+        self.args.app2 = self.args.app.with_name("wrong.hex")
+        write_hex(self.args.app2, pkg.APP_BASE, self.app)
+        with self.assertRaisesRegex(ValueError, "wrong board/target"):
+            pkg.package(self.args)
+        self.args.app2 = None
+        self.args.out.mkdir()
+        (self.args.out / "zephyr.mota").write_bytes(b"old")
+        with self.assertRaisesRegex(ValueError, "already exist"):
+            pkg.package(self.args)
+        self.assertFalse((self.args.out / "s140.mota").exists())
+        write_hex(self.args.s140, 0x1000, b"bad")
+        with self.assertRaisesRegex(ValueError, "S140"):
+            pkg.package(self.args)
 
     def check_digest(self, header, label, data):
         initializer = ",".join(f"0x{b:02X}" for b in sha256(data).digest())

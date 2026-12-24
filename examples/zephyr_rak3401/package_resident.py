@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Package the two lab-only GP24 nRF52840 resident images. Never flash them as apps.
+"""Package lab-only nRF52840 resident images. Never flash them as apps.
 
+GP24 packages Zephyr and S140. GP37 starts at the MBR and only needs the S140 return.
 Use a temporary Ed25519 seed outside the checkout, e.g. motatool keygen --out.
 The lab receiver must independently trust the corresponding public key.
 """
@@ -24,15 +25,18 @@ APP_BASE = 0x26000
 APP_LIMIT = 0xD4000 - APP_BASE  # 696 KiB incl. layout and EndF. Retain 100 KiB to 0xED000.
 PREAPP_PAGES = 24
 APP_MARKER = b"MCRFSD24"
+LOAN_PAGES = 37
+LOAN_MARKER = b"MCRFSD37"
 ZEPHYR_SIZE = APP_BASE - MBR_END - PREAPP_PAGES * 4096
 S140_SHA256 = "2e31ca4bcb7d24368e9ccc1c26b6d0f40b7aea268961fe8836f93a70be576695"
 
 
 @dataclass(frozen=True)
 class Board:
-    tag: int  # GP24 receiver target. Its two resident packages use tag + 1 and tag + 2.
+    tag: int  # Application target. Zephyr uses tag + 1, S140 always uses tag + 2.
     app_hw: str
     zephyr_sha256: str
+    pages: int = PREAPP_PAGES
 
 
 # Exact packed GP24 images, before erased-page padding.
@@ -41,6 +45,10 @@ BOARDS = {
                      "375502f41d4e0ffd44c74740ba4ff988c9b2ba9e9df7375bd3be94665d16496c"),
     "t096": Board(0x5A009600, "Heltec_t096",
                   "952b7254ffb05bc084c0634771d45998d9ae1fca10c7d134540d304d87b4226f"),
+}
+GP37_BOARDS = {
+    "rak3401": Board(0x5A340110, "RAK_3401", "", LOAN_PAGES),
+    "t096": Board(0x5A009610, "Heltec_t096", "", LOAN_PAGES),
 }
 
 
@@ -63,12 +71,15 @@ def application(path, board):
     image = ihex.tobinstr()
     ident = ml.parse_endf_ident(image)
     require(ident and (ident.target_id, ident.hw_id) == (board.tag, board.app_hw),
-            "invalid EndF or wrong board/target for the GP24 OTA receiver")
+            f"invalid EndF or wrong board/target for the GP{board.pages} OTA receiver")
     expected = ml.Nrf52Layout(APP_BASE, ml.NRF52_APP_END, ml.NRF52_APP_END,
                               ml.NRF52_LAYOUT_FLAG_HYBRID_RAM)
     require(ml.parse_nrf52_layout(image) == expected, "wrong application flash layout")
     body_len = len(image) - ml.ENDF_LEN - ml.NRF52_LAYOUT_LEN
-    require(APP_MARKER in image[:body_len], "expected GP24 resident receiver marker MCRFSD24")
+    marker, other = ((LOAN_MARKER, APP_MARKER) if board.pages == LOAN_PAGES
+                     else (APP_MARKER, LOAN_MARKER))
+    require(marker in image[:body_len] and other not in image[:body_len],
+            f"expected only GP{board.pages} resident receiver marker {marker.decode('ascii')}")
     stack, reset = struct.unpack_from("<II", image)
     require(0x20000000 < stack <= 0x20030000 and stack % 8 == 0 and reset & 1 and
             APP_BASE <= reset < APP_BASE + body_len,
@@ -77,12 +88,17 @@ def application(path, board):
 
 
 def resident_images(args, board):
+    zephyr_path = getattr(args, "zephyr", None)
+    require((zephyr_path is None) == (board.pages == LOAN_PAGES),
+            "specify either --gp37 or --zephyr for GP24")
     ihex = read_hex(args.s140)
     require(ihex.minaddr() in (0, MBR_END) and ihex.maxaddr() < APP_BASE,
             "expected Nordic SoftDevice HEX without an app or bootloader")
     s140 = ihex.tobinstr(start=MBR_END, end=APP_BASE - 1)
     require(sha256(s140).hexdigest() == S140_SHA256, "wrong Nordic S140 6.1.1 image")
-    zephyr = args.zephyr.read_bytes()
+    if board.pages == LOAN_PAGES:
+        return None, s140
+    zephyr = zephyr_path.read_bytes()
     require(8 < len(zephyr) <= ZEPHYR_SIZE and sha256(zephyr).hexdigest() == board.zephyr_sha256,
             "unrecognized packed GP24 Zephyr image for this board")
     stack, reset = struct.unpack_from("<II", zephyr)
@@ -130,14 +146,14 @@ def initializer(digest):
 
 
 def package(args):
-    board = BOARDS[args.board]
+    board = (GP37_BOARDS if getattr(args, "gp37", False) else BOARDS)[args.board]
     app = application(args.app, board)
     zephyr, s140 = resident_images(args, board)
     key = signing_key(args.key)
     hw = "RESIDENT_" + args.board.upper()
     app_hash = sha256(app).digest()
     header = ["#pragma once", f"#define MOTA_RESIDENT_BOARD 0x{board.tag:08X}u",
-              f"#define MOTA_RESIDENT_PREAPP_PAGES {PREAPP_PAGES}u",
+              f"#define MOTA_RESIDENT_PREAPP_PAGES {board.pages}u",
               f"#define MOTA_RESIDENT_APP_SIZE {len(app)}u",
               f"#define MOTA_RESIDENT_APP_SHA {initializer(app_hash)}"]
     outputs = {"app.bin": app}
@@ -151,6 +167,8 @@ def package(args):
         outputs["app2.bin"] = app2
         report.append(f"app2.bin {board.app_hw} target={board.tag:08X} bytes={len(app2)} sha256={digest.hex()}")
     for index, (name, image) in enumerate((("zephyr", zephyr), ("s140", s140)), 1):
+        if image is None:
+            continue
         target = board.tag + index
         blob, digest, mid = signed_container(image, target, hw, key)
         offset = len(blob) - len(image) - len(ml.TRAILER)
@@ -162,7 +180,7 @@ def package(args):
                       f"payload={len(image)} offset={offset} normalized_sha256={digest.hex()}")
     outputs["resident.h"] = ("\n".join(header) + "\n").encode("ascii")
     args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require(not any((args.out / name).exists() for name in set(outputs) | {"app2.bin"}),
+    require(not any((args.out / name).exists() for name in set(outputs) | {"app2.bin", "zephyr.mota"}),
             "output files already exist")
     for name, data in outputs.items():
         with (args.out / name).open("xb") as stream:
@@ -174,10 +192,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--board", choices=BOARDS, required=True)
     parser.add_argument("--app2", type=Path, help="also pin this exact application after a signed LoRa delta")
-    for name, help_text in (("s140", "Nordic 6.1.1 HEX"), ("zephyr", "packed GP24 resident.bin"),
-                            ("app", "GP24 receiver firmware.hex, up to 696 KiB including EndF"),
+    profile = parser.add_mutually_exclusive_group(required=True)
+    profile.add_argument("--gp37", action="store_true", help="direct MBR receiver, S140 return only")
+    profile.add_argument("--zephyr", type=Path, help="packed GP24 resident.bin")
+    for name, help_text in (("s140", "Nordic 6.1.1 HEX"),
+                            ("app", "receiver firmware.hex, up to 696 KiB including EndF"),
                             ("key", "temporary lab seed"),
-                            ("out", "directory for app.bin, both .mota files and resident.h")):
+                            ("out", "directory for app.bin, resident .mota files and resident.h")):
         parser.add_argument("--" + name, type=Path, required=True, help=help_text)
     try:
         package(parser.parse_args())

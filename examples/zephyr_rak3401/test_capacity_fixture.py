@@ -40,8 +40,9 @@ class CapacityTests(unittest.TestCase):
         return path
 
     def test_every_free_page_count(self):
-        ident, old, new = c.apps(self.source(), "zephyr")
-        for mode, kib in (("s140", 164), ("zephyr", 260)):
+        for mode, kib, preapp in (("s140", 164, 0), ("zephyr", 260, 98304), ("loan", 312, 151552)):
+            kwargs = dict(tag=0x5A340110, marker=b"MCRFSD37") if mode == "loan" else {}
+            ident, old, new = c.apps(self.source(**kwargs), mode)
             for pages in range(7):
                 total = c.capacity(mode, pages)
                 self.assertEqual(total, (kib + pages * 4) * 1024)
@@ -49,11 +50,25 @@ class CapacityTests(unittest.TestCase):
                 self.assertEqual(len(blob), total)
                 self.assertEqual(args.split()[2], ml.mh32(blob[:201] + bytes(4) + blob[205:]).hex())
                 limits = dict(image_size=c.SIZE, settings_spill=(2 + pages) * 4096,
-                              preapp_spill=98304 if mode == "zephyr" else 0)
+                              preapp_spill=preapp)
                 def plan(size):
                     return ml.nrf52_hybrid_stage_plan(size, c.BASE, c.BASE + c.SIZE, 0xED000, **limits)
                 self.assertEqual(plan(total)[1], 92 * 1024)
                 self.assertIsNone(plan(total + 1))
+
+    def test_gp37_can_retain_s140_or_lend_37_pages_with_the_same_apps(self):
+        for board, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
+            source = self.source(board, tag=tag, marker=b"MCRFSD37")
+            pair = c.apps(source, "loan")
+            self.assertEqual(pair, c.apps(source, "s140"))
+            ident, old, new = pair
+            self.assertEqual(ident.target_id, tag)
+            for mode, kib in (("s140", 180), ("loan", 328)):
+                blob, _ = c.delta(ident, new, old, c.capacity(mode, 4), self.key)
+                self.assertEqual(len(blob), kib * 1024)
+                self.assertEqual(ml.parse_container(blob).manifest.target_id, tag)
+            with self.assertRaises(ValueError):
+                c.apps(source, "zephyr")
 
     def test_both_t096_profiles_and_directions(self):
         for mode, kwargs in (("s140", dict(tag=c.ORDINARY, marker=b"ordinary")), ("zephyr", {})):
@@ -82,6 +97,12 @@ class CapacityTests(unittest.TestCase):
                 c.apps(self.source(**kwargs), "zephyr")
         with self.assertRaises(ValueError):
             c.apps(self.source("t096", tag=c.ORDINARY, marker=b"ordinary"), "zephyr")
+        for src in ({}, dict(tag=0x5A340110), dict(marker=b"MCRFSD37"),
+                    dict(tag=0x5A009610, marker=b"MCRFSD37")):
+            with self.assertRaises(ValueError):
+                c.apps(self.source(**src), "loan")
+        with self.assertRaises(ValueError):
+            c.apps(self.source("t096", tag=c.ORDINARY, marker=b"MCRFSD37"), "s140")
         for n in (-1, 7):
             with self.assertRaises(ValueError):
                 c.capacity("s140", n)
