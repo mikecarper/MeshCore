@@ -159,6 +159,7 @@ test('a stack swap needs the matched, signed packages, including the exact origi
   assert.equal(plan({...o,residentFiles:{s140}}).selected.id,'gp37');
   assert.equal(plan({...o,residentFiles:{zephyr}}).selected,null);
   assert.equal(plan({...sample(160*K),residentFiles:{}}).selected.id,'normal');
+  assert.equal(plan({...sample(160*K),override:'gp37',residentFiles:{}}).selected,null);
 });
 
 // Cross-check the estimator against real browser-source frames on a clean

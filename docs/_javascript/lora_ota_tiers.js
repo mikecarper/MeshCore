@@ -114,7 +114,10 @@
       else if (id === 'gp37' && override === 'auto' && gfsk !== false && state.stack === 's140')
         reason = 'Automatic Bluetooth stack loan disabled with active or unconfirmed GFSK';
       else if (requiresSwap && !residentMatches('zephyr', residentFiles.zephyr, info)) reason = 'Matching signed Zephyr package required';
-      else if (requiresRestore && !residentMatches('s140', residentFiles.s140, info)) reason = 'Matching signed S140 return package required';
+      // An explicit full loan still needs a recovery file, even if this
+      // particular delta is small enough to leave S140 untouched.
+      else if ((requiresRestore || id === 'gp37') && !residentMatches('s140', residentFiles.s140, info))
+        reason = 'Matching signed S140 return package required';
       const available = !reason, transfers = [];
       if (available) {
         if (requiresSwap) transfers.push(transfer('zephyr', residentFiles.zephyr, options));
