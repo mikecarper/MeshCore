@@ -583,8 +583,11 @@
     }
     return Math.ceil(size/4096)*4096;
   }
-  function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply) {
-    const gp = gpProfile(dest.targetId, dest.hwId);
+  function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply, residentReply) {
+    let gp = gpProfile(dest.targetId, dest.hwId);
+    if (gp?.name === 'GP37' &&
+        /^resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3$/.test(bare(residentReply || '')))
+      gp = {...gp,preapp:98304};
     if (gp && (!plan || plan.storage === 'qspi'))
       throw Error(gp.name + ' requires a verified internal in-place plan');
     if (!plan) {

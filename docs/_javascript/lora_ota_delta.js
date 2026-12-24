@@ -143,12 +143,24 @@
   }
   function inPlaceHeader(patch) {
     if (!(patch instanceof Uint8Array) || patch[0] !== 0x12) throw new Error('Invalid in-place delta');
-    const h = new pack.ByteReader(patch,1), memorySize=pack.unpackSize(h), segment=pack.unpackSize(h), shift=pack.unpackSize(h),
-      fromSize=pack.unpackSize(h), toSize=pack.unpackSize(h);
+    // Imports run on the main thread without the worker's detools runtime.
+    // All five sizes are positive and fit the first 6+7+7 payload bits.
+    let position=1;
+    function size(){
+      let byte=patch[position++], n=byte&63;
+      if(byte===undefined || (byte&64))throw Error('Invalid in-place geometry');
+      for(let shift=6;byte&128;shift+=7){
+        if(shift>13 || position===patch.length)throw Error('Invalid in-place geometry');
+        byte=patch[position++];
+        n|=(byte&127)<<shift;
+      }
+      return n;
+    }
+    const memorySize=size(),segment=size(),shift=size(),fromSize=size(),toSize=size();
     if (![memorySize,segment,shift,fromSize,toSize].every(Number.isSafeInteger) || segment !== PAGE || memorySize <= 0 ||
         memorySize > 0xC7000 || memorySize % PAGE || shift < 2*PAGE || shift % PAGE || fromSize <= 0 ||
         fromSize > memorySize-shift || toSize <= 0 || toSize > memorySize) throw new Error('Invalid in-place geometry');
-    return {memorySize, shift, fromSize, toSize, position:h.position};
+    return {memorySize, shift, fromSize, toSize, position};
   }
   function applyInPlace(base, patch) {
     const {memorySize, shift, fromSize, toSize, position} = inPlaceHeader(patch);

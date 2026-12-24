@@ -1,0 +1,108 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const resident = require('../docs/_javascript/lora_ota_resident.js');
+const packages = require('../docs/_javascript/lora_ota_package.js');
+const checks = require('../docs/_javascript/lora_ota_checks.js');
+const dest = {targetId:0x5a340110, hwId:'RAK_3401', baseHash:'12345678abcdef00'};
+const digest = bytes=>crypto.createHash('sha256').update(bytes).digest();
+const noWait = async()=>{};
+
+// A synthetic signed full stack has no application EndF. A signature alone
+// does not qualify it for transfer without the independent loader pin.
+function signedStack(){
+  const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519');
+  const signer=publicKey.export({type:'spki',format:'der'}).subarray(-32);
+  const payload=Buffer.alloc(53248,19),blob=Buffer.alloc(53666);
+  blob.write('mOTA');blob.writeUInt32LE(blob.length,4);
+  blob.set([2,3,18],8);blob.writeUInt32LE(dest.targetId+1,11);
+  blob.writeUInt32LE(1,15);blob.writeUInt32LE(payload.length,19);
+  blob.writeUInt32LE(payload.length,23);blob[27]=10;
+  blob.set(digest(payload),32);blob.write('RESIDENT_RAK3401',65);
+  blob.set(signer,105);blob.fill(255,201,205);
+  blob.set(payload,413);blob.write('vk496',blob.length-5);
+  let level=Array.from({length:52},(_,i)=>digest(payload.subarray(i*1024,(i+1)*1024)).subarray(0,4));
+  blob.set(Buffer.concat(level),205);
+  while(level.length>1){
+    const next=[];
+    for(let i=0;i<level.length;i+=2)next.push(i+1===level.length?level[i]:
+      digest(Buffer.concat(level.slice(i,i+2))).subarray(0,4));
+    level=next;
+  }
+  blob.set(level[0],28);blob.set(crypto.sign(null,blob.subarray(8,137),privateKey),137);
+  return {signer,blob};
+}
+test('resident parser checks signature and board, leaving app imports strict',async()=>{
+  const {blob,signer}=signedStack();
+  await assert.rejects(packages.parseMota(blob),/EndF/);
+  const info=await packages.parseResidentMota(blob,dest,signer);
+  assert.equal(info.residentKind,'zephyr');
+  await assert.rejects(packages.parseResidentMota(blob,{hwId:'Heltec_t096',targetId:0x5a009610},signer),/does not match/);
+  await assert.rejects(packages.parseResidentMota(blob,dest,Buffer.alloc(32)),/signer/);
+  const file=new Blob([blob]);
+  const files=await resident.files([file],dest,signer);
+  await assert.rejects(resident.files([file,file],dest,signer),/one file/);
+  const pins=hash=>({remote:async c=>{assert.equal(c,'ota resident pins');return 's140='+'0'.repeat(64)+' zephyr='+hash;}});
+  await resident.checkPins(pins(files.zephyr.digest.toUpperCase()),files);
+  await assert.rejects(resident.checkPins(pins('f'.repeat(64)),files),/hash/);
+  blob[201]=0;await assert.rejects(packages.parseResidentMota(blob,dest,signer),/approval/);
+  blob[201]=255;blob[502]^=1;
+  await assert.rejects(packages.parseResidentMota(blob,dest,signer),/hash/);
+});
+function transfer(kind,states){
+  const mid=kind==='s140'?'0a058357':'210f7d49';
+  const info={residentKind:kind,merkleRoot:Buffer.from(mid,'hex'),blob:new Uint8Array(100),digest:'a'.repeat(64)};
+  const log=[];
+  const job={info:dest,requireActive(){},link:{
+    serve:async f=>{assert.equal(info,f);log.push('serve');},stopServing:async()=>log.push('stop'),
+    resetRemoteSession:async()=>log.push('reset')},
+    planRebootChannel:async()=>({change:true}),reconnectChannel:async()=>log.push('reconnect'),
+    readDownload:async()=>{
+      const state=states.shift();
+      if(state==='timeout')throw Error('reply timed out');
+      if(!state)throw Error('unexpected read');
+      return {state,id:state==='other'?'44445555':mid};
+    },
+    remote:async command=>{
+      log.push(command);
+      if(command==='ota status')return 'OTA | this fw 12345678 (696K) hw=RAK_3401 | target:5A340110 | maxblk:2048 | bl:apply blrc:B8 | no download | serving:off (0) | keys:1 | env:?';
+      if(command==='ota self')return 'self body=712648 image=712704 base_hash='+dest.baseHash+' | maxblk:2048 | bootloader: apply OK (abi=3 codecs=0x4 stage=ED000) | est:176K';
+      if(command==='ver')return 'v1.19.0 (Build: 3 Dec 2026)';
+      if(command==='ota resident')return 'resident='+kind+' loan=off preapp='+(kind==='s140'?0:98304)+' restore=0A058357 MCRFSD37 tiers=3';
+      if(command==='ota ram')return 'OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=20480'+(kind==='s140'?'':' preapp=98304');
+      if(command.startsWith('ota resident install '))throw Error('reply timed out');
+      return 'OK';
+    }};
+  return {log,run:()=>resident.transferStack(job,info,dest.baseHash,()=>{},noWait)};
+}
+test('Zephyr transfer approves the full normalized hash once, even if the install reply is lost',async()=>{
+  const {log,run}=transfer('zephyr',['idle','idle','active','ready','ready']);
+  await run();
+  assert.deepEqual(log.slice(0,5),['serve','ota resident pull 210f7d49','stop','ota resident install '+'a'.repeat(64),'reconnect']);
+  assert.equal(log.filter(x=>x.startsWith('ota resident install')).length,1);
+  assert.equal(log.at(-1),'ota ram');
+});
+test('auto return serves an existing receiver request and verifies S140 after reboot',async()=>{
+  const {log,run}=transfer('s140',['active','active','timeout']);
+  await run();
+  assert.deepEqual(log.slice(0,4),['serve','stop','reconnect','reset']);
+  assert.ok(log.includes('ota resident'));
+  assert.equal(log.filter(c=>c.startsWith('ota resident ')).length,0);
+});
+test('a different update is never replaced by the stack workflow',async()=>{
+  const {log,run}=transfer('s140',['idle','other']);
+  await assert.rejects(run(),/different update/);
+  assert.deepEqual(log,['serve','stop']);
+});
+test('a short-lived Zephyr report requires the three-tier marker for 24-page GP37 space',()=>{
+  const plan={app:0x26000,layoutFlags:16,layoutCeiling:0xED000,memorySize:704*1024,fromSize:696*1024};
+  const info={...dest,imageSize:696*1024,signed:true,blob:Buffer.alloc(272*1024)};
+  const status='hw=RAK_3401 target:5A340110 bl:apply';
+  const self='self body=712648 image=712704 base_hash='+dest.baseHash+' | maxblk:2048 | bootloader: apply OK (abi=3 codecs=0x4 stage=ED000) | est:272K';
+  const validate=text=>checks.validateInternalPlan(plan,info,status,self,{...dest,nrf:true,codecs:4},null,
+    'OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=20480 preapp=98304',text);
+  const reply='resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37';
+  assert.throws(()=>validate(reply),/GP24/);
+  validate(reply+' tiers=3');
+});

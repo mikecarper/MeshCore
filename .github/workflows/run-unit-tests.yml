@@ -43,6 +43,7 @@ jobs:
         run: |
           python3 -m pip install detools==0.53.0
           node test/test_browser_lora_ota_checks.js
+          node --test test/test_browser_lora_ota_tiers.js test/test_browser_lora_ota_resident.js
           node test/test_browser_lora_ota_wifi_port.js
           node test/test_browser_lora_ota_wifi_scan.js
           node --test test/test_browser_lora_ota_error_context.js test/test_browser_lora_ota_error_ui.js

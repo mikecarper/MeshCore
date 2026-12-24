@@ -143,6 +143,20 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
     <p data-role="quiet-forwarding-status" role="status" hidden></p>
     <button type="button" data-role="restore-forwarding" class="lora-ota-secondary" hidden>Restore forwarding</button>
     <details class="lora-ota-advanced"><summary>Update path options</summary>
+      <label>Repeater delta storage
+        <select data-role="storage-tier">
+          <option value="auto" selected>Auto - fewest estimated packets</option>
+          <option value="normal">Keep the current stack</option>
+          <option value="gp24">Use Zephyr - up to 96 KiB extra</option>
+          <option value="gp37">Borrow all S140 pages - up to 148 KiB extra</option>
+        </select>
+      </label>
+      <p>Extra storage requires a paired RAK3401 or T096 lab loader. Auto includes stack transfers in its estimate and keeps a Bluetooth stack on working GFSK links. Choosing all S140 pages overrides that preference. Nordic Bluetooth recovery is unavailable until S140 returns.</p>
+      <label>Signed Bluetooth packages for this loader (.mota)
+        <input data-role="resident-files" type="file" accept=".mota" multiple>
+      </label>
+      <p>Select the original S140 return package and, for the middle option, the matching Zephyr package. Zephyr is a Bluetooth probe and cannot install firmware. Prepare update checks the files and live capacity before any stack change.</p>
+      <output data-role="storage-estimate" aria-live="polite" style="white-space: pre-line"></output>
       <label>Transfer compression<select data-role="compression"><option value="zopfli" selected>Zopfli (1,000 iterations; slower preparation)</option><option value="native">Fast browser compression</option></select></label>
       <p>On first use, a two-second local test chooses a suitable default and saves it in this browser. You can change the choice at any time.</p>
       <p>Zopfli prepares every block before the transfer and may take a long time for large updates, especially on older phones. It is used when the target supports compressed blocks. Path estimates use fast compression and are approximate.</p>
@@ -441,12 +455,35 @@ after replacing S140. Only their dedicated signed updates can use those
 24 pages. The same example then allows 272 KiB. Use the single-update
 controls with a signing key or a signed delta and its matching new image.
 
-Dedicated GP37 builds can report `preapp=151552` if lending is already
-enabled or S140 is absent. The browser never enables lending. With two
-696 KiB images and `spill=24576`, the limit is 180 KiB without those pages
-and 328 KiB with them. If S140 is intact, the receiver preserves it whenever
-the package fits without borrowing its pages. These signed updates require
-matching GP37 firmware on both ends of the delta.
+### Automatic storage selection for paired repeaters
+
+Open **Update path options** and supply the signed Bluetooth packages
+that came with the paired GP37 loader. The three-level profile reports
+`tiers=3` in `ota resident`. It checks the application and Bluetooth
+package hashes against the loader. Stock radios cannot gain this storage
+by selecting an option here.
+
+For two 696 KiB applications with four spare settings pages, the limits
+include the signed container and its metadata.
+
+| Storage option | Example capacity | Extra radio transfers |
+| --- | ---: | --- |
+| Keep the current stack | 180 KiB | None with S140 installed |
+| Use Zephyr | 276 KiB | Install the 52 KiB probe, then restore S140 |
+| Borrow all S140 pages | 328 KiB | Restore S140 if the delta displaced it |
+
+With three spare settings pages those limits become 176, 272 and 324 KiB.
+Prepare update reads the current values. Auto chooses the fitting option
+with the fewest estimated radio transmissions, counting the stack files.
+Retries and admin commands are excluded. A working GFSK connection
+keeps the full loan out of Auto. You can explicitly select it on GFSK.
+An override still needs compatible files and enough space.
+
+Use **Update remote firmware** on a direct connection. Keep the page
+open for the reboots and S140 verification. Full borrowing starts during
+the download without a preliminary reboot. If interrupted, the paired
+repeater can still run over LoRa. Retain the original signed S140 file
+for recovery. The Zephyr probe does not implement Nordic Bluetooth DFU.
 
 Preparation failures include the installed and selected filenames, versions,
 full firmware hashes, retained-RAM check, search result and flash budget in
@@ -706,19 +743,19 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=stage-capacity-1"></script>
-<script src="../_javascript/lora_ota_package.js?v=otafix-tail-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_package.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
-<script src="../_javascript/lora_ota_delta.js?v=stage-capacity-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
 <script src="../_javascript/lora_ota_wifi_scan.js?v=direct-wifi-1"></script>
-<script src="../_javascript/lora_ota_serial.js?v=gfsk-probe-1"></script>
+<script src="../_javascript/lora_ota_serial.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
-<script src="../_javascript/lora_ota_companion.js?v=gfsk-probe-1"></script>
+<script src="../_javascript/lora_ota_companion.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
-<script src="../_javascript/lora_ota_session.js?v=otafix-tail-1"></script>
+<script src="../_javascript/lora_ota_session.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
 <script src="../_javascript/lora_ota_repeat.js"></script>
 <script src="../_javascript/lora_ota_quiet.js?v=workflow-first-1"></script>
@@ -743,4 +780,6 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_browser.js?v=stage-capacity-1"></script>
+<script src="../_javascript/lora_ota_tiers.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_resident.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=resident-1"></script>

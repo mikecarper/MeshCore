@@ -552,10 +552,18 @@
           return {...dest, download:'installed'};
         }
       }
-      checks.validate(this.info, dest, this.signerVerified, {allowSameVersion:this.allowSameVersion});
-      const hybridRamReply = await checks.readHybridRam(this.inplacePlan, this.info, () => this.remote('ota ram'),
+      const paired = checks.gpProfile(dest.targetId,dest.hwId);
+      const resident = paired && await this.remote('ota resident');
+      let pinned = false;
+      if (paired?.name === 'GP37' && / MCRFSD37 tiers=3$/.test(resident)) {
+        const pins = /^app=([a-f0-9]{64}) app2=([a-f0-9]{64})$/i.exec(await this.remote('ota resident apps'));
+        pinned = !!pins && pins.slice(1).some(pin=>!/^0+$/.test(pin) && pin.toLowerCase()===checks.hex(this.info.imageHash));
+        if (!pinned) throw Error('This firmware is not one of the two images pinned in the paired loader.');
+      }
+      checks.validate(this.info, dest, this.signerVerified, {allowSameVersion:this.allowSameVersion||pinned});
+      let hybridRamReply = await checks.readHybridRam(this.inplacePlan, this.info, () => this.remote('ota ram'),
         ()=>this.remote('ota bootloader status'),()=>this.remote('get bootloader.ver'));
-      checks.validateInternalPlan(this.inplacePlan, this.info, status, self, dest,
+      if (!paired) checks.validateInternalPlan(this.inplacePlan, this.info, status, self, dest,
         this.inplacePlan?.storage === 'qspi' ? await this.remote('ota qspi') : null, hybridRamReply);
       if (!this.info.isFull && this.info.codecId === 1)
         await checks.ensureSequentialTarget(status, self, () => this.link.remoteCommand(this.key, this.password, 'get bootloader.ver'));
@@ -567,6 +575,15 @@
       const checkSourceOta = !this.link.browserRawSource || this.link.otaSupported === true || this.link.usesUsbFolderFallback === true;
       await this.requireInstallHash(dest);
       await this.inspectRadios();
+      if (paired) {
+        const ramReply = hybridRamReply || await this.remote('ota ram');
+        const residentReply = resident;
+        // A projected layout is allowed only in the read-only preparation
+        // step. Both startTransfer and install re-read the actual layout.
+        const preview = options.previewStorage && await options.previewStorage({dest,ramReply,residentReply});
+        checks.validateInternalPlan(this.inplacePlan,this.info,status,self,dest,null,
+          preview?.ramReply || ramReply,preview?.residentReply || residentReply);
+      }
       this.restorePausedSecondaryRecord(prior);
       const state = await this.readDownload();
       const disposition = this.downloadDisposition(state, options);
