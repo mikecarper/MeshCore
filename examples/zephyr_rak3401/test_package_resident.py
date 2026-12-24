@@ -64,6 +64,23 @@ class TestResident(unittest.TestCase):
         self.app = app_image(self.board)
         write_hex(self.args.app, 0x26000, self.app)
 
+    def test_second_application_is_separately_pinned(self):
+        self.args.app2 = self.args.app.with_name("app2.hex")
+        for invalid in (self.app, app_image(pkg.BOARDS["t096"]),
+                        app_image(self.board, total=pkg.APP_LIMIT + 1)):
+            write_hex(self.args.app2, pkg.APP_BASE, invalid)
+            with self.assertRaises(ValueError):
+                pkg.package(self.args)
+        second = app_image(self.board, marker=b"MCRFSD24-next")
+        write_hex(self.args.app2, pkg.APP_BASE, second)
+        with redirect_stdout(StringIO()):
+            pkg.package(self.args)
+        header = (self.args.out / "resident.h").read_text().splitlines()
+        self.assertIn("#define MOTA_RESIDENT_APP2_SIZE 1024u", header)
+        self.check_digest(header, "APP", self.app)
+        self.check_digest(header, "APP2", second)
+        self.assertEqual((self.args.out / "app2.bin").read_bytes(), second)
+
     def test_both_boards(self):
         for name, tag in (("rak3401", 0x5A340100), ("t096", 0x5A009600)):
             with self.subTest(name=name):

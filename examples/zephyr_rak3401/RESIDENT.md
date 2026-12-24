@@ -14,12 +14,12 @@ transport or field migration from stock firmware in this experiment.
 
 ## Flash budget
 
-The existing [RAK release check](../../build_legacy.sh) selects
-[`--portable`](../../scripts/check_nrf52_uf2.py) for specific ordinary
-Full images, including the RAK3401 Unified repeater, to preserve
-[compatibility with protected ExtraFS](../../docs/nrf52_embedded_bootloader.md).
-GP24 uses that same end address for both application images. It also
-requires an expanded staging ceiling and no internal ExtraFS.
+The [release build](../../build_legacy.sh) and [artifact check](../../scripts/check_nrf52_uf2.py)
+enforce the permanent end address 0xD4000 for nRF52840 OTA repeaters
+using internal storage, including boards with an internal fallback.
+Only verified temporary [installer tails](../../docs/nrf52_embedded_bootloader.md)
+may extend beyond it. GP24 uses that same end address for both images
+and requires an expanded staging ceiling and no internal ExtraFS.
 
 | Range, end exclusive | KiB | Use |
 | --- | ---: | --- |
@@ -43,8 +43,10 @@ applying a patch. They are already included in the 100 KiB above.
 | Flash outside settings | 100 KiB | 196 KiB |
 | With retained SRAM | 164 KiB | 260 KiB |
 | Also using three spare settings pages | 176 KiB | 272 KiB |
+| Instead using four spare settings pages | 180 KiB | 276 KiB |
 
-Use `ota ram` on the running device. For example, `spill=20480` includes
+Read `ota self` for a same-size estimate such as `est:180K`. Check
+`ota ram` on the running device. For example, `spill=20480` includes
 the 8 KiB of rewrite pages and 12 KiB of spare settings pages.
 `preapp=98304` adds 24 pages and is only available with the paired
 loader and Zephyr. The store reserves settings only on a write beyond
@@ -54,7 +56,7 @@ workspace and package metadata affect what actually fits. See the
 
 ## Building a pair
 
-Use the GP24 branches of OTAFIX (`61bec1b`) and motatool (`7a142e8`).
+Use the GP24 branches of OTAFIX (`bf23968`) and motatool (`1de89cf`).
 
 1. Build the [packed probe](packed/README.md) for the chosen board.
 2. Build the repeater from the MeshCore root. Run PlatformIO for only
@@ -84,6 +86,11 @@ python3 examples/zephyr_rak3401/package_resident.py --board rak3401 \
   --zephyr "$RESIDENT_BIN" --app "$APP_HEX" --key "$lab/bench.key" --out "$lab/pair"
 (cd "$OTAFIX" && python3 test/resident_bridge_test.py --board rak3401 --pack "$lab/pair")
 ```
+
+   To test an application update between resident swaps, also pass
+   `--app2 "$SECOND_APP_HEX"` to the packager before building the loader.
+   Use a different application for the same board and layout. Keep both
+   complete images for generating signed application deltas.
 
 4. Follow the two-way migration section of OTAFIX's test/README.md
    with `BOARD=wiscore_rak3401` or `BOARD=heltec_t096`,
@@ -125,9 +132,11 @@ Repeat a pull interrupted before approval. A cancellation clears the
 stored header and approval. After the loader commits its activation
 record, a restart rechecks the source and resumes the copy. The journal
 holds 32 transitions. Corrupt source data may require SWD recovery.
-The paired loader pins the complete application including EndF. If an
-application delta changes it, restore the pinned application or provision
-a new paired loader before another swap.
+The paired loader pins one or two complete applications including EndF.
+Use `ota pull <MID8> flash` and `ota installhash <normalized_sha256>`
+for a signed application delta between those images. Confirm the new
+base hash in `ota self` before continuing. Both images can run with
+either resident. A third application requires a new paired loader.
 
 ## Mercerwood results
 

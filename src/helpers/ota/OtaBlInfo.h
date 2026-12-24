@@ -92,6 +92,10 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
 #if defined(MOTA_PREAPP_PAGES)
   result.preapp = result.settings_spill && len - next >= 16u &&
                   !memcmp(bytes + next + 8u, MOTA_PREAPP_MARKER, 8);
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  result.preapp = result.preapp && len - next >= 24u &&
+                  !memcmp(bytes + next + 16u, "MOTASD01", 8);
+#endif
 #endif
 #endif
   return result;
@@ -455,6 +459,20 @@ inline uint32_t ota_nrf52_effective_stage_ceiling(const OtaBlCaps& c) {
 inline uint32_t ota_nrf52_effective_stage_ceiling() {
   return ota_nrf52_effective_stage_ceiling(ota_bootloader_app_caps());
 }
+
+#if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE)
+// Estimate a same-size application delta, including its container. Internal
+// capacity already counts the two rewrite pages, RAM and any qualified gap.
+// Older loaders cannot lend those two pages back while patching. A larger
+// target still needs the packager's size-specific plan.
+inline uint32_t ota_delta_estimate(uint32_t capacity, const OtaRamCaps& caps) {
+  if (!ota_bootloader_supports_hybrid(caps) ||
+      capacity < MOTA_NRF52_HYBRID_RAM_SIZE + ota_preapp_capacity(caps) +
+                 MOTA_NRF52_WORK_SPILL + MOTA_NRF52_FLASH_PAGE) return 0;
+  return caps.settings_spill ? capacity + ota_settings().inspect().bytes()
+                             : capacity - MOTA_NRF52_WORK_SPILL;
+}
+#endif
 #endif
 
 } // namespace ota

@@ -505,6 +505,7 @@ static void settings_spill_lifecycle() {
   auto* const marker = reinterpret_cast<uint8_t*>(MOTA_NRF52_BL_START + 48);
   char reply[100];
   // Pre-spill loaders can still receive a normal flash + RAM delta.
+  CHECK(ota_delta_estimate(store.capacity(), ota_bootloader_ram_caps()) == normal);
   CHECK(plan(normal));
   CHECK(!plan(normal + 5 * page));
   ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
@@ -526,6 +527,7 @@ static void settings_spill_lifecycle() {
   ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
   constexpr unsigned work = 2 * page;
   CHECK(std::strstr(reply, "spill=28672"));
+  CHECK(ota_delta_estimate(store.capacity(), ota_bootloader_ram_caps()) == normal + work + 5 * page);
   CHECK(!ota_settings().owner && !InternalFS.locked && !g_flash_writes);
   CHECK(!plan(normal + work + 5 * page + 1));
   InternalFS.used = 0x13; // pages 2, 3, 5, 6 are free
@@ -822,7 +824,7 @@ static bool plan(OtaStoreFlashNrf52& store) {
 static void maximum_app_delta_budget() {
   g_app_size = 696 * 1024;
   for (bool nordic : {false, true}) {
-    for (unsigned spare : {0u, 3u}) {
+    for (unsigned spare : {0u, 3u, 4u, 6u}) {
       reset_target_memory();
       std::memcpy(marker, "MOTAFS01MOTAGP24MOTASD01", 24);
       if (nordic) {
@@ -831,10 +833,12 @@ static void maximum_app_delta_budget() {
         sd[1] = 0x26000;
       }
       std::memset(g_tail, 0xA6, sizeof(g_tail));
-      InternalFS.used = spare ? 0x0F : 0x7F;
+      InternalFS.used = (1u << (7 - spare)) - 1;
       // There are 25 upper pages. Two of them are rewrite pages, counted once.
       const unsigned budget = (nordic ? 164u : 260u) * 1024 + spare * 4096;
       OtaStoreFlashNrf52 store;
+      CHECK(ota_delta_estimate(store.capacity(), ota_bootloader_ram_caps()) == budget);
+      CHECK(!ota_settings().owner && !InternalFS.locked && !g_flash_writes);
       auto fits = [&](unsigned size) {
         const unsigned offset = 205 + 4 * ((size - 210 + 1027) / 1028);
         return store.plan_layout(false, g_app_size, offset, size - offset - 5, false);
@@ -876,6 +880,7 @@ static void reject_incompatible_layout() {
   CHECK(plan(store) && !store.begin(total - 1));
   CHECK(plan(store));
   marker[23] = '0';
+  CHECK(!ota_bootloader_ram_caps().preapp);
   CHECK(!store.begin(total));
   marker[23] = '1';
   auto* sd = reinterpret_cast<uint32_t*>(MOTA_TEST_SD_INFO);
@@ -1012,7 +1017,7 @@ int main() {
   std::puts("15 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #elif MOTA_PREAPP_PAGES == 24
   resident::maximum_app_delta_budget();
-  std::puts("PASS: 696 KiB application staging with both residents and zero or three spare settings pages");
+  std::puts("PASS: 696 KiB application staging with both residents and variable free settings pages");
   resident::reject_incompatible_layout();
   std::puts("PASS: GP24 rejects incompatible S140 staging before writes");
   resident::split_s140_lifecycle();

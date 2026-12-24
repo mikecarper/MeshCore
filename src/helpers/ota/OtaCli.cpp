@@ -1543,6 +1543,18 @@ static __attribute__((noinline)) bool handle_control_command(
     }
     else            snprintf(reply + n, 160 - n, " | bootloader: NO mota-apply support (delta install will refuse)");
 #endif
+#if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE) && !defined(OTA_SEEDER_ONLY)
+    if (bl.present && (bl.codec_mask & (1u << CODEC_DETOOLS_INPLACE)) &&
+#if defined(OTA_RAK_AUTO_STORE) || defined(OTA_TOWER_AUTO_STORE)
+        c.fetch_store.usesInternal() &&
+#endif
+        ota_nrf52_effective_stage_ceiling(bl) == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
+      const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps());
+      const size_t used = strlen(reply);
+      if (estimate && used + sizeof(" | est:999K") <= 160)
+        snprintf(reply + used, 160 - used, " | est:%luK", (unsigned long)(estimate / 1024u));
+    }
+#endif
 #endif
 
   } else if (is_cmd(a, "rescue", &rest)) {

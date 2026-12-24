@@ -1057,7 +1057,22 @@ internal receiver. An installed bootloader with the `MOTAFS01` marker
 and the expanded `0xED000` staging layout lets the receiver append
 `spill=28672` to the supported reply. This is a point-in-time estimate in
 bytes, from zero to 32768 in 4096-byte steps. Omission gives no extra space.
-The ordinary capacity shown by `ota self` is unchanged.
+On an internal hybrid receiver with the expanded layout and a compatible
+in-place decoder, `ota self` can append `| est:180K`. This is the estimated
+maximum **whole container** in KiB for a delta to another image of the
+same size. It includes RAM, any confirmed pre-app space, reusable workspace
+and currently free settings pages. The existing store size fields keep
+their original meaning. Reading the estimate neither locks nor writes
+settings. Use live `ota ram` capabilities and the actual target size for
+package planning. Never add `spill` or `preapp` to `est` again.
+
+Permanent internal-storage nRF52840 repeater images, including EndF, must
+end by 0xD4000 (696 KiB from 0x26000 or 692 KiB from 0x27000). With
+0xED000 as the staging ceiling this leaves at least 100 KiB above the
+application. The experimental [paired GP24 loader](../examples/zephyr_rak3401/RESIDENT.md)
+can also report `preapp=98304` in `ota ram` after switching to the packed
+Zephyr resident. S140 uses those pages and adds zero bytes. Do not infer
+free space from an application address, erased bytes or a loader version.
 
 Only internal application deltas can use this space. Round both image sizes
 up to 4096 bytes. The minimum rewrite workspace is the larger of the target

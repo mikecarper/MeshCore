@@ -142,6 +142,14 @@ def package(args):
               f"#define MOTA_RESIDENT_APP_SHA {initializer(app_hash)}"]
     outputs = {"app.bin": app}
     report = [f"app.bin {board.app_hw} target={board.tag:08X} bytes={len(app)} sha256={app_hash.hex()}"]
+    if getattr(args, "app2", None) is not None:
+        app2 = application(args.app2, board)
+        require(app != app2, "second application must be different")
+        digest = sha256(app2).digest()
+        header.extend([f"#define MOTA_RESIDENT_APP2_SIZE {len(app2)}u",
+                       f"#define MOTA_RESIDENT_APP2_SHA {initializer(digest)}"])
+        outputs["app2.bin"] = app2
+        report.append(f"app2.bin {board.app_hw} target={board.tag:08X} bytes={len(app2)} sha256={digest.hex()}")
     for index, (name, image) in enumerate((("zephyr", zephyr), ("s140", s140)), 1):
         target = board.tag + index
         blob, digest, mid = signed_container(image, target, hw, key)
@@ -154,7 +162,8 @@ def package(args):
                       f"payload={len(image)} offset={offset} normalized_sha256={digest.hex()}")
     outputs["resident.h"] = ("\n".join(header) + "\n").encode("ascii")
     args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require(not any((args.out / name).exists() for name in outputs), "output files already exist")
+    require(not any((args.out / name).exists() for name in set(outputs) | {"app2.bin"}),
+            "output files already exist")
     for name, data in outputs.items():
         with (args.out / name).open("xb") as stream:
             stream.write(data)
@@ -164,6 +173,7 @@ def package(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--board", choices=BOARDS, required=True)
+    parser.add_argument("--app2", type=Path, help="also pin this exact application after a signed LoRa delta")
     for name, help_text in (("s140", "Nordic 6.1.1 HEX"), ("zephyr", "packed GP24 resident.bin"),
                             ("app", "GP24 receiver firmware.hex, up to 696 KiB including EndF"),
                             ("key", "temporary lab seed"),
