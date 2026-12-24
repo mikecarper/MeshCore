@@ -34,6 +34,7 @@ struct {
     return available ? &connection : nullptr;
   }
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 struct SerialBLEInterface {
   bool ready = true;
   uint16_t _conn_handle = 77;

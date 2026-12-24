@@ -53,7 +53,15 @@ def writes_control(code):
 def check_firmware(path):
     elf = FirmwareElf(path)
     callbacks = [name for name in elf.symbols
-                 if "bledfu_control_wr_authorize_cb" in name]
+                 if "bledfu_control_wr_authorize_cb" in name or name == "mesh_nrf52_direct_dfu_handoff"]
+    if "mesh_nrf52_direct_dfu_handoff" in callbacks:
+        for symbol in ("sd_ble_gatts_service_add", "sd_ble_gatts_characteristic_add",
+                       "sd_ble_gatts_rw_authorize_reply", "sd_ble_gap_adv_start",
+                       "sd_ble_evt_get", "SWI2_EGU2_IRQHandler"):
+            if not any(name == symbol or name.startswith(symbol + ".") for name in elf.symbols):
+                raise ValueError("Incomplete direct Bluetooth DFU service: missing " + symbol)
+        if "Bluefruit" in elf.symbols or any("_ZN6BLEDfu5begin" in s for s in elf.symbols):
+            raise ValueError("Two Bluetooth owners linked in direct DFU build")
     if not callbacks and HELPER_NAME not in elf.symbols:
         return False  # A firmware without the DFU service has no handoff to gate.
     if HELPER_NAME not in elf.symbols:

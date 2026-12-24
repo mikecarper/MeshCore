@@ -14,12 +14,10 @@ spec.loader.exec_module(module)
 
 class Nrf52BleCccdFixTest(unittest.TestCase):
     def test_bridge_and_dfu_share_the_single_advertising_set(self):
-        line = "  VERIFY_STATUS( sd_ble_gap_adv_set_configure(&_hdl, &gap_adv, &adv_para), false );"
-        patched = module.shared_adv_handle(line)
-        self.assertLess(patched.index("_hdl = meshBleAdvHandle;"), patched.index(line))
-        self.assertGreater(patched.index("meshBleAdvHandle = _hdl;"), patched.index(line))
-        with self.assertRaises(RuntimeError):
-            module.shared_adv_handle("unexpected framework layout")
+        for name in ("BleBridgeRadio.cpp", "nrf52/SoftDeviceDfu.h"):
+            source = (ROOT / "src/helpers" / name).read_text()
+            self.assertIn("sd_ble_gap_adv_set_configure(&meshBleAdvHandle,", source)
+            self.assertNotIn("Bluefruit.", source)
 
     def test_full_companions_also_persist_subscriptions(self):
         patched = module.patched_source("before\n" + module.OLD_SAVE + "after\n")

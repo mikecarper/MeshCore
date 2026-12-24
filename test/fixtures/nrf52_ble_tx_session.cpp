@@ -62,6 +62,7 @@ static struct {
   }
   unsigned connected() const { assert(!critical_depth); return 1; }
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 
 struct SerialBLEInterface;
 static SerialBLEInterface* instance;

@@ -115,6 +115,7 @@ struct {
   BLEConnection connection;
   BLEConnection* Connection(uint16_t) { return &connection; }
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 static bool cccd_written_this_connection = false;
 static struct { std::atomic<bool> valid{false}; } cccd_ram_cache;
 static void captureCccdDeferred(uint16_t, ble_gap_addr_t*) {}

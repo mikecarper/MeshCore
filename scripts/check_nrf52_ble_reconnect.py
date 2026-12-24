@@ -9,6 +9,7 @@ current PIN before running. Only the selected BLE address is accessed.
 import argparse
 import asyncio
 import json
+import re
 import sys
 import time
 
@@ -95,13 +96,24 @@ async def check_commands(client, args):
     if board != args.board:
         raise RuntimeError("Wrong board: " + board)
     report("device_identity", board=board, address=args.address, protocol=info[1])
-    for cmd in ("ver", "get tx", "get radio", "get name"):
+    commands = ["ver", "get tx", "get radio", "get name"]
+    if args.expected_base_hash:
+        commands.append("ota self")
+    if args.expect_stealth_bonded:
+        commands.append("get bluetooth.stealth")
+    for cmd in commands:
         data = await request(b"\x42B1|" + cmd.encode("ascii") + b"\0", b"\x1dB1|")
         reply = data[4:].decode("ascii")
         if cmd == "ver" and args.version not in reply:
             raise RuntimeError("Unexpected firmware: " + reply)
         if "Unknown command" in reply or "Not Supported" in reply:
             raise RuntimeError(reply)
+        if cmd == "ota self":
+            match = re.search(r"\bbase_hash=([0-9a-fA-F]{16})\b", reply)
+            if not match or match[1].lower() != args.expected_base_hash.lower():
+                raise RuntimeError("Unexpected application image: " + reply)
+        if cmd == "get bluetooth.stealth" and reply.strip() != "> on (bonded-peer-only advertising)":
+            raise RuntimeError("Stealth did not retain its bonded peer: " + reply)
         if cmd == "get radio":
             fields = reply.removeprefix("> ").split(",")
             if len(fields) != 4:
@@ -114,6 +126,12 @@ async def check_commands(client, args):
 async def run(args):
     async with await paired_client(args.address) as client:
         await prepare(client)
+        if args.expect_existing_subscription:
+            # A subscription write here would mask a broken bond migration.
+            value = await read_cccd(client)
+            report("initial_subscription_before_any_write", cccd=value)
+            if value != 1:
+                raise RuntimeError("Expected an existing UART subscription from the previous build")
         await check_commands(client, args)
         value = await read_cccd(client)
         if value != 1:
@@ -158,9 +176,17 @@ def main():
     parser.add_argument("--address", required=True)
     parser.add_argument("--board", required=True, help="Exact DeviceInfo model")
     parser.add_argument("--version", required=True, help="Expected CLI version substring")
+    parser.add_argument("--expected-base-hash", help="16 hex digits from the expected image's EndF body hash")
+    parser.add_argument("--expect-existing-subscription", action="store_true",
+                        help="Check the previous build's saved UART CCCD before subscribing")
+    parser.add_argument("--expect-stealth-bonded", action="store_true",
+                        help="Require bonded-peer-only mode before and after reboot")
     parser.add_argument("--reboot", action="store_true", required=True,
                         help="Acknowledge that the selected test node will reboot")
-    asyncio.run(run(parser.parse_args()))
+    args = parser.parse_args()
+    if args.expected_base_hash and not re.fullmatch(r"[0-9a-fA-F]{16}", args.expected_base_hash):
+        parser.error("--expected-base-hash must be 16 hex digits")
+    asyncio.run(run(args))
 
 
 if __name__ == "__main__":

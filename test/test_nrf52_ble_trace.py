@@ -131,6 +131,7 @@ static uint32_t address_result, name_result;
 static uint16_t actual_length;
 struct Data { uint8_t count() { return 255; } };
 static struct { Data Advertising, ScanResponse; } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 static uint32_t sd_ble_gap_addr_get(ble_gap_addr_t* address) {
   assert(initialized); ++calls;
   *address = {1, {0xc6, 0xbb, 0xcd, 0x86, 0xa0, 0xd1}};
@@ -197,6 +198,7 @@ struct BLEAdvertisingData {
   uint8_t* getData() { return bytes; }
 };
 static struct { BLEAdvertisingData Advertising, ScanResponse; } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 @IMPLEMENTATION@
 int main() {
   char reply[172];
@@ -281,6 +283,7 @@ static uint32_t softdeviceIsEnabled(uint8_t& value) {
 static struct {
   struct { bool running; bool isRunning() { return running; } } Advertising;
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 static uint32_t sd_ble_gap_adv_addr_get(uint8_t handle, ble_gap_addr_t* address) {
   // In particular, never probe the sentinel 255 or wrap the handle loop.
   assert(handle < BLE_GAP_ADV_SET_HANDLE_NOT_SET);

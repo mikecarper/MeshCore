@@ -7,12 +7,16 @@
 #include "SoftDeviceState.h"
 #include "SleepCycleState.h"
 #include "BleDebugTrace.h"
+#if !MESH_NRF52_DIRECT_COMPANION
 #include "BluetoothLed.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "ble_gap.h"
 #include "ble_hci.h"
+#if !MESH_NRF52_DIRECT_COMPANION
 #include <utility/bonding.h>
+#endif
 
 // Called synchronously at SEC_PARAMS_REQUEST, before Bluefruit accepts a
 // pairing. A phone using its existing bond goes through SEC_INFO_REQUEST.
@@ -40,6 +44,19 @@ __attribute__((used, externally_visible)) MeshBleTraceBuffer mesh_ble_trace;
 #define BLE_ADV_INTERVAL_MIN       32     // 20ms (units: 0.625ms)
 #define BLE_ADV_INTERVAL_MAX       244    // 152.5ms (units: 0.625ms)
 #define BLE_ADV_FAST_TIMEOUT       30     // seconds
+
+#if MESH_NRF52_DIRECT_COMPANION
+#include "CompanionPeripheral.h"
+using mesh_nrf52::peripheral;
+using bond_keys_t = mesh_nrf52::bonds::Keys;
+using BLEAdvertisingData = mesh_nrf52::Payload;
+static auto& blePeripheral = peripheral;
+static bool bond_load_keys(uint8_t, const ble_gap_addr_t* peer, bond_keys_t* keys) {
+  return mesh_nrf52::bonds::load(*peer, *keys);
+}
+#else
+static auto& blePeripheral = Bluefruit;
+#endif
 
 static SerialBLEInterface* instance = nullptr;
 
@@ -100,7 +117,7 @@ void SerialBLEInterface::formatConnectionTiming(char* reply, size_t capacity) co
   unsigned live = 0, latency = 0, timeout = 0;
   // Bluefruit can delete this connection in its event task on disconnect.
   taskENTER_CRITICAL();
-  auto* conn = Bluefruit.Connection(_conn_handle);
+  auto* conn = blePeripheral.Connection(_conn_handle);
   if (conn && conn->connected()) {
     live = conn->getConnectionInterval();
     latency = conn->getSlaveLatency();
@@ -119,8 +136,8 @@ void SerialBLEInterface::formatDebugState(char* reply, size_t capacity) {
   snprintf(reply, capacity,
       "> enabled=%u,ready=%u,handle=%u,secured=%u,adv=%u,conn=%u,data=%u,txq=%u,rxq=%u,recovery=%u,notify=%u,mtu=%u",
       (unsigned)_isEnabled, (unsigned)_begin_ready, (unsigned)_conn_handle,
-      (unsigned)_isDeviceConnected, (unsigned)Bluefruit.Advertising.isRunning(),
-      (unsigned)Bluefruit.connected(),
+      (unsigned)_isDeviceConnected, (unsigned)blePeripheral.Advertising.isRunning(),
+      (unsigned)blePeripheral.connected(),
       (unsigned)_companionDataSeen.load(std::memory_order_acquire),
       (unsigned)send_queue_len, (unsigned)recv_queue.size(),
       (unsigned)_tx_disconnect_recovery.pending(),
@@ -170,8 +187,8 @@ void meshBleTraceIdentity(char* reply, size_t capacity) {
       (unsigned long)address_status,
       address_status == NRF_SUCCESS ? (unsigned)address.addr_type : 255u,
       address_hex, (unsigned long)name_status, (unsigned)name_length,
-      name_hex, (unsigned)Bluefruit.Advertising.count(),
-      (unsigned)Bluefruit.ScanResponse.count());
+      name_hex, (unsigned)blePeripheral.Advertising.count(),
+      (unsigned)blePeripheral.ScanResponse.count());
 }
 
 void meshBleTraceStack(char* reply, size_t capacity) {
@@ -231,7 +248,7 @@ void meshBleTraceAdvertiser(char* reply, size_t capacity) {
   __asm__ __volatile__("" ::: "memory");
   snprintf(reply, capacity,
       "> cached=%u,active=%u,idle=%u,invalid=%u,error=%lu,h=%u,t=%u,mac=%02x%02x%02x%02x%02x%02x,privacy_status=%lu,privacy=%u,cycle=%u",
-      (unsigned)Bluefruit.Advertising.isRunning(), active, idle, invalid,
+      (unsigned)blePeripheral.Advertising.isRunning(), active, idle, invalid,
       (unsigned long)unexpected, first_handle, (unsigned)first_address.addr_type,
       first_address.addr[5], first_address.addr[4], first_address.addr[3],
       first_address.addr[2], first_address.addr[1], first_address.addr[0],
@@ -261,8 +278,8 @@ void meshBleTraceAdvertising(char* reply, size_t capacity) {
     return count;
   };
   char advertising_hex[63], scan_hex[63];
-  const unsigned advertising_length = encode(Bluefruit.Advertising, advertising_hex);
-  const unsigned scan_length = encode(Bluefruit.ScanResponse, scan_hex);
+  const unsigned advertising_length = encode(blePeripheral.Advertising, advertising_hex);
+  const unsigned scan_length = encode(blePeripheral.ScanResponse, scan_hex);
   snprintf(reply, capacity, "> adv_len=%u,adv_hex=%s,scan_len=%u,scan_hex=%s",
       advertising_length, advertising_hex, scan_length, scan_hex);
 }
@@ -374,9 +391,11 @@ static void captureCccdInRam(uint16_t handle, const ble_gap_addr_t& peer) {
   BLE_DEBUG_PRINTLN("CCCD RAM captured: len=%u", (unsigned)length);
 }
 
+#if !MESH_NRF52_DIRECT_COMPANION
 static void captureCccdDeferred(uint16_t handle, ble_gap_addr_t* peer) {
   if (peer) captureCccdInRam(handle, *peer);
 }
+#endif
 #endif
 
 static bool isBondAuthenticationFailure(uint8_t reason) {
@@ -451,9 +470,15 @@ void SerialBLEInterface::onDisconnect(uint16_t connection_handle, uint8_t reason
 
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
 void SerialBLEInterface::onMotaResponse(
-    uint16_t conn_handle, BLECharacteristic* characteristic,
+    uint16_t conn_handle,
+#if !MESH_NRF52_DIRECT_COMPANION
+    BLECharacteristic* characteristic,
+#endif
     uint8_t* data, uint16_t length) {
-  if (!instance || characteristic != &instance->_mota_response
+  if (!instance
+#if !MESH_NRF52_DIRECT_COMPANION
+      || characteristic != &instance->_mota_response
+#endif
       || instance->_conn_handle != conn_handle || !instance->isConnected()
       || !instance->_mota_stream.isActive()) {
     return;
@@ -480,8 +505,12 @@ size_t SerialBLEInterface::sendMotaRequest(void* context,
       || !self->isMotaChannelReady() || !self->_mota_stream.isActive()) {
     return 0;
   }
+#if MESH_NRF52_DIRECT_COMPANION
+  return self->_mota_request.write(self->_conn_handle, data, length);
+#else
   return self->_mota_request.notify(self->_conn_handle, data, length)
              ? length : 0;
+#endif
 }
 #endif
 
@@ -498,7 +527,7 @@ void SerialBLEInterface::onSecured(uint16_t connection_handle) {
       return;
     }
     if (instance->isValidConnection(connection_handle, true)) {
-      BLEConnection* conn = Bluefruit.Connection(connection_handle);
+      auto* conn = blePeripheral.Connection(connection_handle);
       if (conn == nullptr || !conn->secured()) {
         BLE_DEBUG_PRINTLN("SerialBLEInterface: security update did not secure the link");
         instance->_isDeviceConnected = false;
@@ -564,7 +593,7 @@ void SerialBLEInterface::onPairingComplete(uint16_t connection_handle, uint8_t a
     if (instance->isValidConnection(connection_handle)) {
       if (auth_status == BLE_GAP_SEC_STATUS_SUCCESS) {
         BLE_DEBUG_PRINTLN("SerialBLEInterface: pairing successful");
-        BLEConnection* conn = Bluefruit.Connection(connection_handle);
+        auto* conn = blePeripheral.Connection(connection_handle);
         if (conn != nullptr && conn->secured()) {
           // Bluefruit may invoke onSecured before it marks a newly paired
           // connection as bonded. Record the completed pairing here as well;
@@ -652,7 +681,7 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
   if (evt->header.evt_id == BLE_GAP_EVT_CONNECTED
       || evt->header.evt_id == BLE_GATTS_EVT_EXCHANGE_MTU_REQUEST) {
-    BLEConnection* conn = Bluefruit.Connection(evt->evt.common_evt.conn_handle);
+    auto* conn = blePeripheral.Connection(evt->evt.common_evt.conn_handle);
     instance->_debug_mtu.store(conn ? conn->getMtu() : 0);
   } else if (evt->header.evt_id == BLE_GAP_EVT_DISCONNECTED) {
     instance->_debug_mtu.store(0);
@@ -689,7 +718,7 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
     }
   } else if (evt->header.evt_id == BLE_GAP_EVT_CONN_SEC_UPDATE) {
     uint16_t conn_handle = evt->evt.gap_evt.conn_handle;
-    BLEConnection* conn = Bluefruit.Connection(conn_handle);
+    auto* conn = blePeripheral.Connection(conn_handle);
     if (conn_handle == instance->_peer_connection_handle &&
         conn != nullptr && conn->connected() && !conn->secured()) {
       BLE_DEBUG_PRINTLN("CONN_SEC_UPDATE: link is not secured, bonded=%d", conn->bonded());
@@ -711,12 +740,16 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
       // Reading during the BLE event is too early: sys_attr_get succeeds but
       // returns the pre-write CCCD even though notifyEnabled() is already on.
       cccd_ram_cache.valid.store(false, std::memory_order_release);
+#if MESH_NRF52_DIRECT_COMPANION
+      captureCccdInRam(evt->evt.gatts_evt.conn_handle, instance->_peer_address);
+#else
       if (!ada_callback(&instance->_peer_address,
                         sizeof(instance->_peer_address), captureCccdDeferred,
                         evt->evt.gatts_evt.conn_handle,
                         &instance->_peer_address)) {
         BLE_DEBUG_PRINTLN("CCCD RAM capture could not be queued");
       }
+#endif
     }
 #endif
   } else if (evt->header.evt_id == BLE_GATTS_EVT_SYS_ATTR_MISSING) {
@@ -759,7 +792,7 @@ void SerialBLEInterface::noteSuccessfulConnection(
     const ble_gap_addr_t& peer_address) {
   if (_stealth_pair_once) {
     _advertisingSuppressed.store(true, std::memory_order_release);
-    Bluefruit.Advertising.restartOnDisconnect(false);
+    blePeripheral.Advertising.restartOnDisconnect(false);
   }
 
   if (!_successfulConnectionPending.load(std::memory_order_acquire)) {
@@ -820,7 +853,7 @@ bool SerialBLEInterface::configureBondedOnlyAdvertising(
     return false;
   }
 
-  if (isAdvertising() && !Bluefruit.Advertising.stop()) {
+  if (isAdvertising() && !blePeripheral.Advertising.stop()) {
     requestBondedOnlyRecovery("general advertising could not stop");
     return false;
   }
@@ -842,12 +875,12 @@ bool SerialBLEInterface::configureBondedOnlyAdvertising(
   // Legacy directed advertisements do not carry an advertising or scan
   // response payload. Leaving the normal name/service payload configured can
   // make the SoftDevice reject the directed advertising parameters.
-  Bluefruit.Advertising.clearData();
-  Bluefruit.ScanResponse.clearData();
-  Bluefruit.Advertising.setType(
+  blePeripheral.Advertising.clearData();
+  blePeripheral.ScanResponse.clearData();
+  blePeripheral.Advertising.setType(
       BLE_GAP_ADV_TYPE_CONNECTABLE_NONSCANNABLE_DIRECTED);
-  Bluefruit.Advertising.setPeerAddress(native_peer);
-  Bluefruit.Advertising.restartOnDisconnect(_isEnabled);
+  blePeripheral.Advertising.setPeerAddress(native_peer);
+  blePeripheral.Advertising.restartOnDisconnect(_isEnabled);
   _bonded_only = true;
   _stealth_pair_once = false;
   _advertisingSuppressed.store(false, std::memory_order_release);
@@ -866,8 +899,8 @@ void SerialBLEInterface::requestBondedOnlyRecovery(const char* cause) {
   _stealth_pair_once = false;
   _advertisingSuppressed.store(true, std::memory_order_release);
   _bondedOnlyRecoveryPending.store(true, std::memory_order_release);
-  Bluefruit.Advertising.restartOnDisconnect(false);
-  if (isAdvertising()) Bluefruit.Advertising.stop();
+  blePeripheral.Advertising.restartOnDisconnect(false);
+  if (isAdvertising()) blePeripheral.Advertising.stop();
 }
 
 bool SerialBLEInterface::advertisingAllowed() const {
@@ -878,8 +911,8 @@ bool SerialBLEInterface::advertisingAllowed() const {
 
 bool SerialBLEInterface::startAdvertising(const char* failure_cause) {
   if (!advertisingAllowed()) return false;
-  const bool started = Bluefruit.Advertising.start(0);
-  mesh::bletx::advertisingPower().store(started ? Bluefruit.getTxPower() : mesh::bletx::AdvertisingPowerUnknown);
+  const bool started = blePeripheral.Advertising.start(0);
+  mesh::bletx::advertisingPower().store(started ? blePeripheral.getTxPower() : mesh::bletx::AdvertisingPowerUnknown);
   meshBleTrace(0xf012, 0xffff, started, _bonded_only);
   if (started) return true;
   if (_bonded_only) requestBondedOnlyRecovery(failure_cause);
@@ -887,17 +920,25 @@ bool SerialBLEInterface::startAdvertising(const char* failure_cause) {
 }
 
 void SerialBLEInterface::configureAdvertisingData() {
-  Bluefruit.Advertising.clearData();
-  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addTxPower();
-  Bluefruit.Advertising.addService(bleuart);
+  blePeripheral.Advertising.clearData();
+#if MESH_NRF52_DIRECT_COMPANION
+  peripheral.Advertising.uart(peripheral.power);
+#else
+  blePeripheral.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
+  blePeripheral.Advertising.addTxPower();
+  blePeripheral.Advertising.addService(bleuart);
+#endif
 }
 
 bool SerialBLEInterface::setPin(uint32_t pin_code) {
   if (!_begin_ready || pin_code > 999999) return false;
   char pin[7];
   snprintf(pin, sizeof(pin), "%06lu", (unsigned long)pin_code);
+#if MESH_NRF52_DIRECT_COMPANION
+  return mesh_nrf52::gatt::setPin(pin);
+#else
   return Bluefruit.Security.setPIN(pin);
+#endif
 }
 
 bool SerialBLEInterface::begin(const char* prefix, const char* name,
@@ -906,7 +947,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
                                bool clear_bonds, bool stealth_pair_once,
                                const mesh::companion::BluetoothPeerIdentity*
                                    bonded_only_peer) {
-  // Bluefruit cannot safely reinitialize a partly started SoftDevice: doing
+  // We cannot safely reinitialize a partly started SoftDevice: doing
   // so leaks worker tasks, FIFOs and GATT registrations on every retry. Keep
   // USB/UI usable after a failed start; recovery requires a corrected build
   // or configuration and a reboot.
@@ -929,6 +970,14 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   char charpin[7];
   snprintf(charpin, sizeof(charpin), "%06lu", (unsigned long)pin_code);
   
+#if MESH_NRF52_DIRECT_COMPANION
+  if (pin_code > 999999 || !peripheral.begin(runBle) ||
+      !mesh_nrf52::bonds::begin(clear_bonds) || !mesh_nrf52::gatt::setPin(charpin)) {
+    strcpy(_begin_failure, "Bluetooth stack, bond store or passkey unavailable");
+    instance = nullptr;
+    return false;
+  }
+#else
   mesh_nrf52::applyBluetoothLedPolicy();
   // Configure individual connection values rather than the all-or-nothing
   // Bluefruit preset. Defaults are identical to BANDWIDTH_MAX; constrained
@@ -967,6 +1016,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   mesh_nrf52::bluetoothLedStarted();
   if (clear_bonds) Bluefruit.Periph.clearBonds();
 
+#endif
   if (custom_address != nullptr) {
     if (!mesh::companion::isValidBluetoothMac(custom_address)) {
       strncpy(_begin_failure, "custom Bluetooth MAC is invalid",
@@ -1017,10 +1067,21 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
     BLE_DEBUG_PRINTLN("Failed to set PPCP: %lu", err_code);
   }
   
-  Bluefruit.setTxPower(mesh::bletx::configured(mesh::bletx::preference()));
+  blePeripheral.setTxPower(mesh::bletx::configured(mesh::bletx::preference()));
+#if MESH_NRF52_DIRECT_COMPANION
+  if (!peripheral.setName(dev_name)) {
+    strcpy(_begin_failure, "Bluetooth device name rejected");
+    instance = nullptr;
+    return false;
+  }
+#else
   Bluefruit.setName(dev_name);
+#endif
   memcpy(_active_name, dev_name, strlen(dev_name) + 1);
 
+#if MESH_NRF52_DIRECT_COMPANION
+  const bool uartReady = mesh_nrf52::gatt::uart(bleuart, uartInput, COMPANION_BLE_PRPH_MTU);
+#else
   Bluefruit.Security.setMITM(true);
   Bluefruit.Security.setPIN(charpin);
   Bluefruit.Security.setIOCaps(true, false, false);
@@ -1034,7 +1095,9 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   Bluefruit.setEventCallback(onBLEEvent);
 
   bleuart.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_ENC_WITH_MITM);
-  if (bleuart.begin() != ERROR_NONE) {
+  const bool uartReady = bleuart.begin() == ERROR_NONE;
+#endif
+  if (!uartReady) {
     strncpy(_begin_failure, "Bluetooth UART service registration failed",
             sizeof(_begin_failure) - 1);
     _begin_failure[sizeof(_begin_failure) - 1] = 0;
@@ -1042,10 +1105,12 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
     BLE_DEBUG_PRINTLN("Bluetooth UART service begin failed");
     return false;
   }
+#if !MESH_NRF52_DIRECT_COMPANION
   bleuart.setRxCallback(onBleUartRX);
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
   bleuart.setNotifyCallback(onBleUartNotify);
   bleuart.setRxOverflowCallback(onBleUartOverflow);
+#endif
 #endif
 
   // Register the legacy DFU service before the optional mOTA service. A
@@ -1055,8 +1120,20 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   // registration failure because Bluefruit cannot remove attributes that did
   // fit from its active table.
 #if COMPANION_FEATURE_BLE_DFU
+#if MESH_NRF52_DIRECT_COMPANION
+  mesh::Nrf52BootloaderRegion region;
+  if (mesh::nrf52BootloaderRegion(NRF_FICR->CODEPAGESIZE, NRF_FICR->CODESIZE,
+                                  *reinterpret_cast<volatile uint32_t*>(0xff8u),
+                                  NRF_UICR->NRFFW[0], region) &&
+      mesh::nrf52BootloaderVectorsValid(reinterpret_cast<const uint8_t*>(region.start),
+                                       region.end - region.start, region.start) &&
+      peripheral.dfuService.install(true)) peripheral.boot = region.start;
+  const bool dfuReady = peripheral.boot != 0;
+#else
   bledfu.setPermission(SECMODE_ENC_WITH_MITM, SECMODE_ENC_WITH_MITM);
-  if (bledfu.begin() != ERROR_NONE) {
+  const bool dfuReady = bledfu.begin() == ERROR_NONE;
+#endif
+  if (!dfuReady) {
     mesh::usbLoggingPort().println(
         "Bluetooth DFU service unavailable; normal Companion Bluetooth continues");
   }
@@ -1067,6 +1144,9 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   _mota_stream.setActive(false);
   _mota_available = false;
 
+#if MESH_NRF52_DIRECT_COMPANION
+  _mota_available = mesh_nrf52::gatt::mota(_mota_request, _mota_response);
+#else
   _mota_service.setPermission(SECMODE_ENC_WITH_MITM,
                               SECMODE_ENC_WITH_MITM);
   if (_mota_service.begin() == ERROR_NONE) {
@@ -1085,6 +1165,7 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
       _mota_available = _mota_response.begin() == ERROR_NONE;
     }
   }
+#endif
   if (!_mota_available) {
     // GATT attributes cannot be removed after Bluefruit starts, so do not
     // retry here.  Continuing with the already-registered UART service keeps
@@ -1095,16 +1176,18 @@ bool SerialBLEInterface::begin(const char* prefix, const char* name,
   }
 #endif
 
-  Bluefruit.Advertising.setType(
+  blePeripheral.Advertising.setType(
       BLE_GAP_ADV_TYPE_CONNECTABLE_SCANNABLE_UNDIRECTED);
   configureAdvertisingData();
 
-  Bluefruit.ScanResponse.addName();
+  blePeripheral.ScanResponse.addName();
 
-  Bluefruit.Advertising.setInterval(BLE_ADV_INTERVAL_MIN, BLE_ADV_INTERVAL_MAX);
-  Bluefruit.Advertising.setFastTimeout(BLE_ADV_FAST_TIMEOUT);
+#if !MESH_NRF52_DIRECT_COMPANION
+  blePeripheral.Advertising.setInterval(BLE_ADV_INTERVAL_MIN, BLE_ADV_INTERVAL_MAX);
+  blePeripheral.Advertising.setFastTimeout(BLE_ADV_FAST_TIMEOUT);
+#endif
 
-  Bluefruit.Advertising.restartOnDisconnect(_isEnabled);
+  blePeripheral.Advertising.restartOnDisconnect(_isEnabled);
 
   if (bonded_only_peer != nullptr) {
     configureBondedOnlyAdvertising(*bonded_only_peer, true);
@@ -1122,11 +1205,11 @@ bool SerialBLEInterface::refreshName(const char* prefix, const char* name) {
   if (strcmp(desired, _active_name) == 0) return true;
 
   const bool was_advertising = isAdvertising();
-  if (was_advertising && !Bluefruit.Advertising.stop()) return false;
+  if (was_advertising && !blePeripheral.Advertising.stop()) return false;
 
-  Bluefruit.setName(desired);
+  blePeripheral.setName(desired);
   char actual[sizeof(_active_name)];
-  const size_t actual_len = Bluefruit.getName(actual, sizeof(actual));
+  const size_t actual_len = blePeripheral.getName(actual, sizeof(actual));
   if (actual_len != strlen(desired)
       || memcmp(actual, desired, actual_len) != 0) {
     if (was_advertising) startAdvertising("advertising failed after name refresh");
@@ -1135,8 +1218,8 @@ bool SerialBLEInterface::refreshName(const char* prefix, const char* name) {
 
   // Directed bonded-only advertisements have no payload to refresh.
   if (!_bonded_only) {
-    Bluefruit.ScanResponse.clearData();
-    Bluefruit.ScanResponse.addName();
+    blePeripheral.ScanResponse.clearData();
+    blePeripheral.ScanResponse.addName();
   }
   memcpy(_active_name, desired, strlen(desired) + 1);
   if (was_advertising) startAdvertising("advertising failed after name refresh");
@@ -1149,7 +1232,7 @@ bool SerialBLEInterface::takeSuccessfulConnection(
     return false;
   }
   if (peer != nullptr && !resolveSuccessfulPeer(*peer)) {
-    // Bond persistence is deferred by Bluefruit. Leave the event pending and
+    // Bond persistence can be deferred by the framework. Leave the event pending and
     // let the main loop retry after that callback has written the keys. If the
     // deferred write failed, reopen pairing instead of remaining hidden until
     // somebody manually power-cycles the node.
@@ -1184,7 +1267,7 @@ bool SerialBLEInterface::enableBondedOnlyAdvertising(
     _bonded_only = true;
     _stealth_pair_once = false;
     _advertisingSuppressed.store(true, std::memory_order_release);
-    Bluefruit.Advertising.restartOnDisconnect(false);
+    blePeripheral.Advertising.restartOnDisconnect(false);
     return true;
   }
   return configureBondedOnlyAdvertising(peer, false);
@@ -1205,9 +1288,9 @@ void SerialBLEInterface::cancelStealthPairingTransition() {
   if (!_stealth_pair_once) return;
   _stealth_pair_once = false;
   _advertisingSuppressed.store(false, std::memory_order_release);
-  Bluefruit.Advertising.setType(
+  blePeripheral.Advertising.setType(
       BLE_GAP_ADV_TYPE_CONNECTABLE_SCANNABLE_UNDIRECTED);
-  Bluefruit.Advertising.restartOnDisconnect(_isEnabled);
+  blePeripheral.Advertising.restartOnDisconnect(_isEnabled);
   if (_isEnabled && _conn_handle == BLE_CONN_HANDLE_INVALID
       && !isAdvertising()) {
     startAdvertising("advertising failed after stealth cancellation");
@@ -1216,7 +1299,11 @@ void SerialBLEInterface::cancelStealthPairingTransition() {
 
 void SerialBLEInterface::clearBuffers() {
   _tx_reset_pending.store(true, std::memory_order_release);
+#if MESH_NRF52_DIRECT_COMPANION
+  recv_queue.reset([]() {});
+#else
   recv_queue.reset([this]() { bleuart.flush(); });
+#endif
 }
 
 void SerialBLEInterface::resetTxState() {
@@ -1248,7 +1335,7 @@ size_t SerialBLEInterface::writeBleUartFrame(const Frame& frame) {
   uint32_t generation;
   if (!recv_queue.snapshot(handle, generation)
       || generation != _send_queue_generation) return 0;
-  BLEConnection* conn = Bluefruit.Connection(handle);
+  auto* conn = blePeripheral.Connection(handle);
   if (conn == nullptr || !conn->connected() ||
       !bleuart.notifyEnabled(handle)) {
     return 0;
@@ -1279,7 +1366,23 @@ size_t SerialBLEInterface::writeBleUartFrame(const Frame& frame) {
         // when SoftDevice reuses the same numeric handle after a reconnect.
         // FIFO/SDK calls remain outside the RX metadata critical section.
         if (!recv_queue.current(handle, generation)) return 0;
+#if MESH_NRF52_DIRECT_COMPANION
+        // Wait only for a rejected chunk. A frame may exceed the controller's
+        // entire notification queue at MTU 23. Recheck the session after
+        // every wake, including a disconnect with a reused numeric handle.
+        const uint32_t started = millis();
+        size_t written;
+        for (;;) {
+          bool full = false;
+          written = bleuart.write(handle, data, len, &full);
+          if (!full) break;
+          const uint32_t elapsed = millis() - started;
+          if (elapsed >= 100 || !xSemaphoreTake(peripheral.notificationSlot, pdMS_TO_TICKS(100 - elapsed))
+              || !recv_queue.current(handle, generation)) return 0;
+        }
+#else
         const size_t written = bleuart.write(handle, data, len);
+#endif
         return recv_queue.current(handle, generation) ? written : 0;
       });
   // The caller advances one logical queue entry. A partial marker must stay
@@ -1298,7 +1401,7 @@ void SerialBLEInterface::serviceTxRecovery(uint32_t now) {
     return;
   }
 
-  BLEConnection* conn = Bluefruit.Connection(handle);
+  auto* conn = blePeripheral.Connection(handle);
   if (conn == nullptr || !conn->connected()) {
     BLE_DEBUG_PRINTLN("SerialBLEInterface: stalled TX link is already closed");
     {
@@ -1375,7 +1478,7 @@ bool SerialBLEInterface::isValidConnection(uint16_t handle, bool requireWaitingF
   if (!_isEnabled || _conn_handle != handle || !recv_queue.hasConnection(handle)) {
     return false;
   }
-  BLEConnection* conn = Bluefruit.Connection(handle);
+  auto* conn = blePeripheral.Connection(handle);
   if (conn == nullptr || !conn->connected()) {
     return false;
   }
@@ -1386,14 +1489,14 @@ bool SerialBLEInterface::isValidConnection(uint16_t handle, bool requireWaitingF
 }
 
 bool SerialBLEInterface::isAdvertising() const {
-  return Bluefruit.Advertising.isRunning();
+  return blePeripheral.Advertising.isRunning();
 }
 
 void SerialBLEInterface::enable() {
   if (_isEnabled) return;
 
   const int8_t dbm = mesh::bletx::configured(mesh::bletx::preference());
-  if (dbm != Bluefruit.getTxPower() && Bluefruit.setTxPower(dbm) && !_bonded_only) {
+  if (dbm != blePeripheral.getTxPower() && blePeripheral.setTxPower(dbm) && !_bonded_only) {
     configureAdvertisingData();
   }
   recv_queue.setEnabled(true);
@@ -1404,7 +1507,7 @@ void SerialBLEInterface::enable() {
   _last_health_check = millis();
 
   if (advertisingAllowed()) {
-    Bluefruit.Advertising.restartOnDisconnect(true);
+    blePeripheral.Advertising.restartOnDisconnect(true);
     startAdvertising("advertising failed while enabling Bluetooth");
   }
 }
@@ -1425,8 +1528,8 @@ void SerialBLEInterface::disable() {
   _pairingRequestPending.store(false, std::memory_order_release);
   BLE_DEBUG_PRINTLN("SerialBLEInterface: disable");
 
-  Bluefruit.Advertising.restartOnDisconnect(false);
-  Bluefruit.Advertising.stop();
+  blePeripheral.Advertising.restartOnDisconnect(false);
+  blePeripheral.Advertising.stop();
   mesh::bletx::advertisingPower().store(mesh::bletx::AdvertisingPowerUnknown);
   disconnect();
   _security_timer.cancel();
@@ -1496,7 +1599,7 @@ void SerialBLEInterface::loop() {
     // disconnect finishes, after enable() was too early to start it.
     if (mesh::bletx::advertisingPower().load() == mesh::bletx::AdvertisingPowerUnknown
         && isAdvertising()) {
-      mesh::bletx::advertisingPower().store(Bluefruit.getTxPower());
+      mesh::bletx::advertisingPower().store(blePeripheral.getTxPower());
     }
     if (now - _last_health_check >= BLE_HEALTH_CHECK_INTERVAL) {
       _last_health_check = now;
@@ -1676,16 +1779,31 @@ size_t SerialBLEInterface::checkRecvFrame(uint8_t dest[]) {
   return 0;
 }
 
-void SerialBLEInterface::onBleUartRX(uint16_t conn_handle) {
+void SerialBLEInterface::onBleUartRX(uint16_t conn_handle
+#if MESH_NRF52_DIRECT_COMPANION
+    , const uint8_t* data, uint16_t length
+#endif
+    ) {
   SerialBLEInterface* self = instance;
   if (!self) return;
 
   uint32_t generation;
   if (!self->recv_queue.snapshot(conn_handle, generation)
       || !self->isConnected()) return;
+#if MESH_NRF52_DIRECT_COMPANION
+  // A write event already contains exactly one frame, borrowed until the
+  // next sd_ble_evt_get(). Copy it once, directly into the session queue.
+  meshBleTrace(0xf030, conn_handle, length, true);
+  if (!length || length > MAX_FRAME_SIZE) return;
+#else
   meshBleTrace(0xf030, conn_handle, self->bleuart.available(), true);
-
+#endif
   while (self->recv_queue.current(conn_handle, generation)) {
+#if MESH_NRF52_DIRECT_COMPANION
+    Frame frame{};
+    memcpy(frame.buf, data, length);
+    frame.len = length;
+#else
     const int avail = self->bleuart.available();
     if (avail <= 0) return;
     if (avail > MAX_FRAME_SIZE) {
@@ -1701,6 +1819,7 @@ void SerialBLEInterface::onBleUartRX(uint16_t conn_handle) {
     const int read_len = self->bleuart.read(frame.buf, avail);
     if (read_len != avail) return;
     frame.len = read_len;
+#endif
     RxQueue::PushResult result;
     {
       RxQueueGuard guard;
@@ -1712,13 +1831,18 @@ void SerialBLEInterface::onBleUartRX(uint16_t conn_handle) {
     }
     if (result == RxQueue::PushResult::Stale) return;
     if (result == RxQueue::PushResult::Full) {
+#if !MESH_NRF52_DIRECT_COMPANION
       self->bleuart.flush();
+#endif
       meshBleTrace(0xf034, conn_handle, FRAME_QUEUE_SIZE);
       BLE_DEBUG_PRINTLN("onBleUartRX: recv queue full, dropping data");
       return;
     }
 #if defined(MESH_NRF52_BLE_TRACE) && MESH_NRF52_BLE_TRACE
     mesh_ble_trace.rx.fetch_add(1);
+#endif
+#if MESH_NRF52_DIRECT_COMPANION
+    return;
 #endif
   }
 }
@@ -1737,7 +1861,7 @@ bool SerialBLEInterface::isConnected() const {
   return _isEnabled && (_tx_reset_pending.load(std::memory_order_acquire)
                        || !_tx_disconnect_recovery.pending()) && _isDeviceConnected &&
          recv_queue.snapshot(_conn_handle, generation) &&
-         Bluefruit.connected() > 0;
+         blePeripheral.connected() > 0;
 }
 
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
@@ -1749,7 +1873,7 @@ bool SerialBLEInterface::isMotaChannelReady() {
 
 uint16_t SerialBLEInterface::motaResponseCapacity() {
   if (!isMotaChannelReady() || !_mota_stream.isActive()) return 0;
-  BLEConnection* connection = Bluefruit.Connection(_conn_handle);
+  auto* connection = blePeripheral.Connection(_conn_handle);
   if (!connection || !connection->connected()) return 0;
   const uint16_t mtu = connection->getMtu();
   if (mtu < 23) return 0;
@@ -1772,3 +1896,192 @@ bool SerialBLEInterface::hasPendingIO() const {
   return recv_queue.size() > 0
       || (!_tx_reset_pending.load(std::memory_order_acquire) && send_queue_len > 0);
 }
+
+#if MESH_NRF52_DIRECT_COMPANION
+extern "C" bool meshPrepareDfuScratch() __attribute__((weak));
+
+void SerialBLEInterface::runBle(void*) {
+  TickType_t timeout = portMAX_DELAY;
+  alignas(4) uint8_t buffer[BLE_EVT_LEN_MAX(COMPANION_BLE_PRPH_MTU)];
+  for (;;) {
+    ulTaskNotifyTake(pdTRUE, timeout);
+    if (!peripheral.ready) continue;
+    for (;;) {
+      uint16_t length = sizeof(buffer);
+      if (sd_ble_evt_get(buffer, &length) != NRF_SUCCESS) break;
+      if (instance) instance->dispatchBle(reinterpret_cast<ble_evt_t*>(buffer));
+    }
+    timeout = mesh_nrf52::serviceConnectionLed();
+  }
+}
+
+void SerialBLEInterface::dispatchBle(ble_evt_t* event) {
+  using namespace mesh_nrf52;
+  const auto id = event->header.evt_id;
+  const auto handle = event->evt.common_evt.conn_handle;
+  auto& gap = event->evt.gap_evt.params;
+  auto& gatts = event->evt.gatts_evt.params;
+  auto& adv = peripheral.Advertising;
+  auto& link = peripheral.link;
+  const auto closeLink = [handle]() {
+    sd_ble_gap_disconnect(handle, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+  };
+
+  if (id == BLE_GAP_EVT_ADV_SET_TERMINATED) {
+    if (adv.running && gap.adv_set_terminated.adv_handle == adv.id &&
+        gap.adv_set_terminated.reason == BLE_GAP_EVT_ADV_SET_TERMINATED_REASON_TIMEOUT) {
+      adv.running = false;
+      if (adv.resume && advertisingAllowed()) adv.start(true);
+    }
+    onBLEEvent(event);
+    return;
+  }
+  if (id == BLE_GAP_EVT_CONNECTED) {
+    adv.running = false;
+    if (gap.connected.role != BLE_GAP_ROLE_PERIPH || link.connected() || peripheral.stopped) {
+      closeLink();
+      return;
+    }
+    link.address = gap.connected.peer_addr;
+    link.params = gap.connected.conn_params;
+    link.mtu = BLE_GATT_ATT_MTU_DEFAULT;
+    link.encrypted = link.saved = link.subscribed = false;
+    link.keys = {};
+    link.handle = handle;
+    sd_ble_gap_tx_power_set(BLE_GAP_TX_POWER_ROLE_CONN, handle, peripheral.power);
+    onBLEEvent(event); // Open the RX generation before serial callbacks.
+    onConnect(handle);
+    return;
+  }
+  if (!peripheral.Connection(handle)) return;
+  switch (id) {
+    case BLE_GAP_EVT_DISCONNECTED:
+      link.handle = BLE_CONN_HANDLE_INVALID;
+      link.encrypted = link.saved = false;
+      link.keys = {};
+      onBLEEvent(event);
+      xSemaphoreGive(peripheral.notificationSlot);
+      onDisconnect(handle, gap.disconnected.reason);
+      if (adv.resume && advertisingAllowed()) startAdvertising("BLE restart after disconnect failed");
+      return;
+    case BLE_GAP_EVT_CONN_PARAM_UPDATE:
+      link.params = gap.conn_param_update.conn_params;
+      break;
+    case BLE_GAP_EVT_SEC_PARAMS_REQUEST:
+      // Backoff applies to new pairings only. A previously bonded phone uses
+      // SEC_INFO_REQUEST independently, even while new pairings are blocked.
+      if (!_isEnabled || peripheral.stopped || !gatt::pair(handle, meshBlePairingBlocked(), link.keys))
+        closeLink();
+      break;
+    case BLE_GAP_EVT_PASSKEY_DISPLAY:
+      if (gap.passkey_display.match_request) {
+        sd_ble_gap_auth_key_reply(handle, BLE_GAP_AUTH_KEY_TYPE_NONE, nullptr);
+      } else {
+        onPairingPasskey(handle, gap.passkey_display.passkey, false);
+      }
+      break;
+    case BLE_GAP_EVT_SEC_INFO_REQUEST: {
+      const auto& req = gap.sec_info_request;
+      link.saved = bonds::load(req.peer_addr, link.keys) &&
+                   link.keys.own_enc.master_id.ediv == req.master_id.ediv &&
+                   !memcmp(link.keys.own_enc.master_id.rand, req.master_id.rand, sizeof(req.master_id.rand));
+      if (sd_ble_gap_sec_info_reply(handle, link.saved ? &link.keys.own_enc.enc_info : nullptr,
+                                    link.saved ? &link.keys.peer_id.id_info : nullptr, nullptr) != NRF_SUCCESS)
+        closeLink();
+      break;
+    }
+    case BLE_GAP_EVT_AUTH_STATUS: {
+      const auto& result = gap.auth_status;
+      if (result.auth_status == BLE_GAP_SEC_STATUS_SUCCESS && result.bonded) {
+        if (!result.kdist_peer.id) link.keys.peer_id.id_addr_info = link.address;
+        link.saved = bonds::save(link.keys);
+        if (link.saved && link.subscribed) bonds::attributes(handle, link.keys, true);
+      }
+      onBLEEvent(event);
+      onPairingComplete(handle, result.auth_status);
+      return;
+    }
+    case BLE_GAP_EVT_CONN_SEC_UPDATE: {
+      link.encrypted = gatt::authenticated(gap.conn_sec_update.conn_sec);
+      if (link.encrypted && !link.subscribed) {
+        bool restored = false;
+#if defined(COMPANION_RADIO_FULL) && COMPANION_RADIO_FULL
+        if (link.saved) restored = mesh_nrf52_restore_ram_cccd(handle, &link.address);
+#endif
+        if (!restored && link.saved) restored = bonds::attributes(handle, link.keys, false);
+        if (!restored) sd_ble_gatts_sys_attr_set(handle, nullptr, 0, 0);
+      }
+      onBLEEvent(event);
+      if (link.encrypted) onSecured(handle);
+      return;
+    }
+    case BLE_GATTS_EVT_HVN_TX_COMPLETE:
+      xSemaphoreGive(peripheral.notificationSlot);
+      break;
+    case BLE_GATTS_EVT_SYS_ATTR_MISSING:
+      sd_ble_gatts_sys_attr_set(handle, nullptr, 0, 0);
+      break;
+    case BLE_GATTS_EVT_EXCHANGE_MTU_REQUEST: {
+      const uint16_t requested = gatts.exchange_mtu_request.client_rx_mtu;
+      if (sd_ble_gatts_exchange_mtu_reply(handle, COMPANION_BLE_PRPH_MTU) == NRF_SUCCESS)
+        link.mtu = requested < COMPANION_BLE_PRPH_MTU ? requested : COMPANION_BLE_PRPH_MTU;
+      break;
+    }
+    case BLE_GAP_EVT_PHY_UPDATE_REQUEST: {
+      const ble_gap_phys_t phys{BLE_GAP_PHY_AUTO, BLE_GAP_PHY_AUTO};
+      sd_ble_gap_phy_update(handle, &phys);
+      break;
+    }
+    case BLE_GAP_EVT_DATA_LENGTH_UPDATE_REQUEST:
+      sd_ble_gap_data_length_update(handle, nullptr, nullptr);
+      break;
+    case BLE_EVT_USER_MEM_REQUEST:
+      sd_ble_user_mem_reply(handle, nullptr);
+      break;
+    case BLE_GATTS_EVT_TIMEOUT:
+    case BLE_GATTC_EVT_TIMEOUT:
+      closeLink();
+      break;
+    case BLE_GATTS_EVT_WRITE: {
+      if (!link.encrypted || !_isEnabled || peripheral.stopped) return;
+      auto& w = gatts.write;
+      if (w.offset || (w.op != BLE_GATTS_OP_WRITE_REQ && w.op != BLE_GATTS_OP_WRITE_CMD)) return;
+      if (w.uuid.type == BLE_UUID_TYPE_BLE && w.uuid.uuid == BLE_UUID_DESCRIPTOR_CLIENT_CHAR_CONFIG) {
+        link.subscribed = true;
+        if (link.saved) bonds::attributes(handle, link.keys, true);
+      } else if (w.handle == uartInput.value_handle) {
+        onBleUartRX(handle, w.data, w.len);
+#if COMPANION_FEATURE_BLE_MOTA_SOURCE
+      } else if (_mota_available && w.handle == _mota_response.value_handle) {
+        onMotaResponse(handle, w.data, w.len);
+#endif
+      }
+      break;
+    }
+#if COMPANION_FEATURE_BLE_DFU
+    case BLE_GATTS_EVT_RW_AUTHORIZE_REQUEST: {
+      const auto& req = gatts.authorize_request;
+      const bool allowed = peripheral.boot && link.encrypted && isConnected() && !peripheral.stopped;
+      if (!peripheral.dfuService.authorize(handle, req, allowed)) break;
+      if (meshPrepareDfuScratch && !meshPrepareDfuScratch()) {
+        NVIC_SystemReset();
+        return;
+      }
+      dfu::Peer peer{};
+      peer.address = link.getPeerAddr();
+      if (link.saved) {
+        peer.irk = link.keys.peer_id.id_info;
+        peer.key = link.keys.own_enc;
+      }
+      uint16_t n = sizeof(peer.attributes);
+      sd_ble_gatts_sys_attr_get(handle, peer.attributes, &n, BLE_GATTS_SYS_ATTR_FLAG_SYS_SRVCS);
+      peer.finish();
+      delay((link.getConnectionInterval() * 5u + 1u) / 2u + 1u);
+      dfu::mesh_nrf52_direct_dfu_handoff(handle, &peer, peripheral.boot);
+      break;
+    }
+#endif
+  }
+  onBLEEvent(event);
+}
+#endif

@@ -462,10 +462,184 @@ For size comparisons, set `-DMESH_CLI_PACKING=0` to disable the shared reply
 compressor or `-DMESH_TFT_FONT_TRIM=0` to restore the library font settings.
 Compare linked flash sizes for the same environment and compiler flags.
 
-### RAK3401 repeater measurements
+### nRF52 in-app Bluetooth DFU
 
-These are direct PlatformIO builds of `RAK_3401_repeater` with the same
-toolchain and sensor selection. Sizes are in bytes.
+Builds without `BLE_PIN_CODE` use the installed SoftDevice for the
+buttonless DFU service. MeshCore still runs until the phone requests the
+bootloader. The BLE bridge and DFU share one advertising handle and one
+event task. USB power and flash events continue after `stop ota`.
+BLE Companion builds use Bluefruit by default. The optional direct peripheral is described below.
+
+These paired PlatformIO measurements use the same board, options and
+GCC 14.2.1 toolchain on each side. The baseline is `6d6ba0f4d`.
+All sizes are in bytes. Static RAM excludes task stacks and heap.
+
+| Target | Previous flash | Direct DFU flash | Flash saved | Static RAM saved |
+| --- | ---: | ---: | ---: | ---: |
+| `RAK_3401_repeater` with BLE bridge | 649,520 | 629,508 | 20,012 | 1,976 |
+| `RAK_4631_repeater_lora_ota_no_external_sensors` | 706,684 | 686,856 | 19,828 | 1,960 |
+
+Both repeater ELFs passed the compiled handoff check and contained no
+Bluefruit symbols. Host tests use the S140 event layouts and simulated
+SoftDevice calls. These measurements cover the application binary and
+exclude the installed bootloader and SoftDevice.
+
+### Paired nRF52 Companion using SoftDevice directly
+
+To try the experimental backend on a BLE or Full Companion, add
+`-DMESH_NRF52_DIRECT_COMPANION=1` to the build flags. For example, run
+the following from the repository root in Bash.
+
+```bash
+PLATFORMIO_BUILD_FLAGS="-DMESH_NRF52_DIRECT_COMPANION=1" bash build.sh build-firmware t1000e_companion_radio_full
+```
+
+The firmware uses the installed S140 stack for fixed-passkey pairing,
+encryption and GATT. The serial port, buttonless DFU and optional mOTA
+service require an authenticated link. The failed-PIN timer applies to new
+pairings. Existing bonds use the separate re-encryption path. The
+peripheral keeps the Adafruit bond file layout, service order and
+notification subscriptions. Flash and USB events have a separate worker
+so waiting for a bond write cannot block its completion.
+
+These are local GCC 14.2.1 application builds with matching options. Flash
+and static RAM are in bytes. The two targets have different feature sets.
+The Full profile includes BLE mOTA. Static RAM excludes dynamic task stacks.
+
+| Target | Bluefruit flash | Direct flash | Flash saved | Static RAM saved |
+| --- | ---: | ---: | ---: | ---: |
+| `t1000e_companion_radio_full` | 689,588 | 660,084 | 29,504 | 2,396 |
+| `RAK_4631_companion_radio_ble` | 602,592 | 583,968 | 18,624 | 2,192 |
+
+For a hardware check, pair the selected board, subscribe to Nordic UART
+and run `scripts/check_nrf52_ble_reconnect.py` with the exact board and
+version. The check reboots the device and reads the saved subscription
+before requesting a new one. On the T1000-E, physically disconnect USB
+and run on battery for this check.
+
+#### Mercerwood T1000-E test, December 23, 2026
+
+The Pi paired with the T1000-E on battery and the bond survived the
+application-only update to the corrected build. The initial prototype
+restored subscriptions from RAM but lost them on reboot. The pinned
+LittleFS wrapper requires an explicit file close to commit changes.
+
+The corrected Full build restored the UART notification descriptor to
+`0x0001` after an application reboot, before the host subscribed again.
+A secured idle connection closed after 14.48 seconds. The next session
+returned device info, version, TX power, radio settings and node name.
+Three additional connections each passed 20 device-info queries and
+read DFU revision `01 00`. The host checked the T1000-E board name and
+protocol 14 on all 60 replies.
+
+The first Pi test used a fresh pairing because the original connection
+already failed with USB attached. Software USB detachment did not
+reproduce reliable battery operation.
+
+For a separate migration test, the Pi paired with the Bluefruit Full
+build and verified that the subscription survived a reboot. An LG L51AL
+running Android 5.1.1 and MeshCore Open 9.5.5 also connected to that
+build. Both clients reconnected after the Bluetooth update to direct
+SoftDevice without a new PIN. The Pi established an encrypted connection
+and read UART CCCD `0x0001` before subscribing. Android negotiated MTU
+185, subscribed to UART and mOTA and displayed live radio statistics.
+
+Both builds reported `v1.19.0-dev-6d6ba0f4`. We used `ota self` to
+distinguish the running applications and compared each base hash with
+the first eight SHA-256 bytes of the corresponding image body.
+
+| T1000-E Full application | DFU image bytes | Expected base hash |
+| --- | ---: | --- |
+| Bluefruit reference | 689,652 | `EA94B4B2147650E8` |
+| Direct SoftDevice | 660,164 | `667C145DA9F596B7` |
+
+The DFU byte counts include the image trailers. The Bluefruit reference
+was packaged before the final comparison build in the size table.
+The Pi used the bonded Nordic buttonless control point and the installed
+OTAFIX 2.4.18 bootloader. The bootloader kept the application address for
+this handoff. The first scan for the next address found nothing and
+wrote nothing. The client checked the actual address, `T1KE_DFU` name,
+`T1000-E` model and application ZIP digest before uploading at MTU 247.
+
+| Legacy DFU from the Pi | Time through activation | Running image check |
+| --- | ---: | --- |
+| Bluefruit to direct | 110.3 s | `667C145DA9F596B7` |
+| Direct to Bluefruit | 115.4 s | `EA94B4B2147650E8` |
+| Bluefruit to direct again | 110.2 s | `667C145DA9F596B7` |
+
+The times start with the successful client invocation and end when the
+bootloader disconnects. They exclude the application reboot and hash check.
+
+**Stealth on the direct build.** Enabling stealth and rebooting cleared
+the test radio's old bonds. The Pi completed a fresh PIN pairing and
+read `on (bonded-peer-only advertising)`. The unpaired LG timed out on
+the known address. A scan on the LG found four other MeshCore radios and
+omitted the T1000-E. The Pi reconnected after a reboot, read the saved
+UART subscription, recovered from a 14.37-second idle disconnect and
+read the same bonded-only status. These checks cover connection behavior.
+We did not independently capture a directed advertising packet.
+
+The immediate binary reboot write returned GATT error 14 on the two
+mode changes. Both settings had already returned `OK` and took effect.
+We verified them after reconnecting instead of repeating the write.
+With stealth off again, the LG completed a fresh Android PIN pairing
+and the app displayed the T1000-E's battery level.
+
+For a repeat run with a bonded Pi, use the expected hash from the
+specific build being tested. The first flag requires an enabled UART
+subscription from a previous session. Omit the stealth flag when
+checking an ordinary bond migration.
+
+```bash
+python3 scripts/check_nrf52_ble_reconnect.py --expect-existing-subscription \
+  --address "$T1000_ADDRESS" --board 'Seeed Tracker T1000-E' --version 6d6ba0f4 \
+  --expected-base-hash 667C145DA9F596B7 --expect-stealth-bonded --reboot
+```
+
+**Android updater.** MeshCore Open entered the bootloader over the bonded
+buttonless service. Its Nordic library selected Secure DFU on OTAFIX
+2.4.18. The Legacy application ZIP failed with `INVALID OBJECT` when
+executing its 14-byte init packet, before any application data transfer.
+BlueZ still displayed the cached application name. The live advertisement
+contained the Secure DFU service (`0xFE59`).
+
+About 12 minutes after rejection the board returned to the same direct
+application without intervention. The Pi read back `667C145DA9F596B7`.
+MeshCore Open twice reported `MeshCore UART service not found` on the LG.
+Forgetting this radio on the phone and pairing it again restored access.
+
+Using the OTAFIX 2.4.18 package generator for `t1000_e` produced Secure
+DFU ZIPs with 62-byte init packets and identical application bytes to
+the Legacy ZIPs. Every cumulative CRC32 reported at an object boundary
+matched the corresponding prefix of the application binary.
+
+| Secure DFU from the LG | Objects checked | Final CRC32 | Running image check |
+| --- | ---: | --- | --- |
+| Direct to Bluefruit | 169/169 | `BDC54EB3` | `EA94B4B2147650E8` |
+| Bluefruit to direct | 162/162 | `14D2B50E` | `667C145DA9F596B7` |
+
+Both transfers required recovery. On the return trip the LG reported
+error 133 connecting to the bootloader. Tapping **Retry bootloader** once
+started the transfer. In both directions, Android reported error 19
+during object 24 after confirming 94,208 bytes. Both transfers resumed
+automatically. The disconnect trigger remains unknown.
+
+After each successful update the Nordic updater logged
+`Bond information removed`. The LG had to pair again. The Pi retained
+its existing bond and read UART CCCD `0x0001` after both updates.
+After the final pairing on the direct build, an ordinary application
+reboot preserved both bonds. The LG automatically reconnected at MTU
+185 and displayed the battery reading without a new PIN. The Pi checked
+the saved subscription before resubscribing, then verified the image hash.
+The test ended with stealth off and OTAFIX 2.4.18 unchanged.
+
+iPhone interoperability remains untested. The RAK4631 was build-tested
+only. The direct backend remains opt-in.
+
+### RAK3401 baseline before direct DFU
+
+These earlier measurements at `6d6ba0f4d` isolate the bridge and CLI
+packing costs on `RAK_3401_repeater`.
 
 | BLE bridge | CLI packing | Application flash | Static RAM |
 | --- | --- | ---: | ---: |
@@ -473,15 +647,10 @@ toolchain and sensor selection. Sizes are in bytes.
 | Included | On | 649,520 | 78,460 |
 | Included | Off | 653,604 | 78,460 |
 
-The bridge adds 15,732 bytes of flash and 6,240 bytes of static RAM.
-The runtime check also budgets 5,920 bytes for Bluetooth worker stacks.
-CLI packing saves 4,084 bytes of flash with the bridge included.
-
-The bridge calls S140 directly for scanning and extended advertising. It
-shares Bluefruit startup, event handling and the advertising handle with
-buttonless DFU. MeshCore handles framing, authentication, reassembly and
-forwarding. The LoRa OTA profiles reserve 64 KiB of RAM for staging and
-omit the bridge on this board.
+The bridge added 15,732 bytes of flash and 6,240 bytes of static RAM.
+CLI packing saved 4,084 bytes of flash with the bridge included.
+The LoRa OTA profiles reserve 64 KiB of RAM for staging and omit the
+bridge on this board.
 
 ## nRF52 Companion flash savings
 

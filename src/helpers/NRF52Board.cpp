@@ -8,7 +8,15 @@
 #include "nrf52/SoftDeviceState.h"
 #include "nrf52/SleepCycleState.h"
 #include "nrf52/ShutdownLeds.h"
+#if defined(BLE_PIN_CODE) && MESH_NRF52_DIRECT_COMPANION
+#define MESH_DIRECT_SERIAL
+namespace mesh_nrf52 { void applyBluetoothLedPolicy(); void shutdownCompanionBle(); }
+#elif defined(BLE_PIN_CODE)
 #include "nrf52/BluetoothLed.h"
+#else
+// Only a BLE Companion needs the Bluefruit serial service and bond database.
+#define MESH_DIRECT_DFU
+#endif
 #include "nrf52/WatchdogReload.h"
 #include "ota/OtaRollback.h"
 #include "nrf52/BootHealth.h"
@@ -23,7 +31,7 @@
 #ifdef WITH_BLE_BRIDGE
 #include "bridges/BleBridgeRadio.h"
 #endif
-#include <bluefruit.h>
+#include <ble.h>
 #include "ble_gap.h"
 #include "ble_hci.h"
 #include <nrf.h>
@@ -37,15 +45,21 @@
 #include <Adafruit_nRFCrypto.h>
 #endif
 
+#if !defined(MESH_DIRECT_DFU) && !defined(MESH_DIRECT_SERIAL)
 static BLEDfu bledfu;
 static uint16_t ota_conn_handle = BLE_CONN_HANDLE_INVALID;
 static bool ota_active = false;
 static bool ota_ble_started = false;
+#endif
 
 // Intentional reboot paths share the recovery policy's clean-reset marker.
 // Keep this optional for standalone board/library builds without the policy.
 extern "C" void meshRegulatorCleanReset() __attribute__((weak));
 extern "C" void meshRegulatorResumeRecovery() __attribute__((weak));
+
+#ifdef MESH_DIRECT_DFU
+#include "nrf52/SoftDeviceDfu.h"
+#endif
 
 namespace {
 volatile mesh::power::RecoveryRecord regulator_recovery_record
@@ -160,13 +174,24 @@ static constexpr uint8_t DFU_MAGIC_OTA_LEGACY = 0x72;
 #error "NRF52_WATCHDOG_TIMEOUT_SECONDS exceeds the nRF52 WDT counter range"
 #endif
 
+#ifndef MESH_DIRECT_SERIAL
 static void format_ota_reply(char reply[]) {
   uint8_t mac_addr[6];
   memset(mac_addr, 0, sizeof(mac_addr));
+#ifdef MESH_DIRECT_DFU
+  ble_gap_addr_t address{};
+  if (sd_ble_gap_addr_get(&address) != NRF_SUCCESS) {
+    strcpy(reply, "ERR: BLE address unavailable");
+    return;
+  }
+  memcpy(mac_addr, address.addr, sizeof(mac_addr));
+#else
   Bluefruit.getAddr(mac_addr);
+#endif
   sprintf(reply, "OK - mac: %02X:%02X:%02X:%02X:%02X:%02X", mac_addr[5], mac_addr[4], mac_addr[3],
           mac_addr[2], mac_addr[1], mac_addr[0]);
 }
+#endif
 
 bool NRF52Board::isUserGpioAvailable(uint8_t pin) const {
   return isPeripheralOutputAvailable(pin)
@@ -237,6 +262,7 @@ bool NRF52Board::rebootToBootloader(uint8_t entry) {
   return true;
 }
 
+#if !defined(MESH_DIRECT_DFU) && !defined(MESH_DIRECT_SERIAL)
 static void connect_callback(uint16_t conn_handle) {
   ota_conn_handle = conn_handle;
   MESH_DEBUG_PRINTLN("BLE client connected");
@@ -250,6 +276,8 @@ static void disconnect_callback(uint16_t conn_handle, uint8_t reason) {
 
   MESH_DEBUG_PRINTLN("BLE client disconnected");
 }
+
+#endif
 
 void NRF52Board::begin() {
   startup_reason = BD_STARTUP_NORMAL;
@@ -301,7 +329,11 @@ bool NRF52Board::applyMcuRegulator(mesh::power::RegulatorMode mode) {
 }
 
 void NRF52Board::applyLedPolicy() {
+#ifdef MESH_DIRECT_DFU
+  mesh_nrf52::dfu::refreshLed();
+#else
   mesh_nrf52::applyBluetoothLedPolicy();
+#endif
 }
 
 void NRF52Board::loop() {
@@ -574,9 +606,14 @@ void NRF52Board::initiateShutdown(uint8_t reason) {
 #endif
 
 static uint8_t prepareVoltageShutdown(uint8_t reason) {
-  // This path can run before BLE begin() during boot voltage protection.
-  // autoConnLed(false) is safe then too and stops future automatic LED writes.
+  // This path can also run before any BLE startup.
+#ifdef MESH_DIRECT_DFU
+  mesh_nrf52::dfu::shutdown();
+#elif defined(MESH_DIRECT_SERIAL)
+  mesh_nrf52::shutdownCompanionBle();
+#else
   Bluefruit.autoConnLed(false);
+#endif
 
   // Record shutdown reason in GPREGRET2
   uint8_t sd_enabled = 0;
@@ -598,6 +635,9 @@ static uint8_t prepareVoltageShutdown(uint8_t reason) {
 void NRF52Board::waitForVoltageRecovery(uint8_t reason, uint16_t boardBootlock) {
   // SYSTEMOFF stops the RTC. On boards with a high-current divider driver
   // leave it off and let the RTOS idle between hourly groups of readings.
+#if defined(MESH_DIRECT_DFU) || defined(MESH_DIRECT_SERIAL)
+  prepareVoltageShutdown(reason);
+#else
   if (prepareVoltageShutdown(reason)) {
     Bluefruit.Advertising.restartOnDisconnect(false);
     Bluefruit.Advertising.stop();
@@ -606,6 +646,7 @@ void NRF52Board::waitForVoltageRecovery(uint8_t reason, uint16_t boardBootlock) 
     for (uint8_t i = 0; i < count; ++i)
       sd_ble_gap_disconnect(handles[i], BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
   }
+#endif
   mesh_nrf52::sleepCycleState().invalidate();
   uint16_t resume = boardBootlock;
 #ifdef NRF52_POWER_MANAGEMENT
@@ -1020,10 +1061,14 @@ void NRF52Board::shutdownPeripherals() {
 #endif
   mesh::peripherals::shutdown();
 #endif
-  // Stop Bluefruit's LED owner before setting a final OFF latch. Its timer
-  // stop is queued, so allow the existing shutdown delay to drain a pending
-  // blinky callback before the final write below (also safe before BLE begin).
+  // Release the BLE LED before setting the final OFF latch below.
+#ifdef MESH_DIRECT_DFU
+  mesh_nrf52::dfu::shutdown();
+#elif defined(MESH_DIRECT_SERIAL)
+  mesh_nrf52::shutdownCompanionBle();
+#else
   Bluefruit.autoConnLed(false);
+#endif
 
   // Power off the display if any
 #ifdef DISPLAY_CLASS
@@ -1170,11 +1215,48 @@ bool NRF52Board::getBootloaderVersion(char* out, size_t max_len) {
                                     bootloaderVersion, out, max_len);
 }
 
+#ifdef MESH_DIRECT_DFU
 #ifdef WITH_BLE_BRIDGE
-bool meshRepeaterDfuActive() { return ota_active; }
+bool meshRepeaterDfuActive() { return mesh_nrf52::dfu::busy(); }
+bool meshStartBridgeBluetooth() {
+  return mesh_nrf52::dfu::begin() && !mesh_nrf52::dfu::busy();
+}
 #endif
 
-// The bridge and buttonless DFU share one SoftDevice, event pump and GATT database.
+bool NRF52Board::startOTAUpdate(const char*, char reply[], bool) {
+  mesh::Nrf52BootloaderRegion region;
+  if (!mesh::nrf52BootloaderRegion(NRF_FICR->CODEPAGESIZE, NRF_FICR->CODESIZE,
+                                   *reinterpret_cast<volatile uint32_t*>(0xff8u),
+                                   NRF_UICR->NRFFW[0], region) ||
+      !mesh::nrf52BootloaderVectorsValid(reinterpret_cast<const uint8_t*>(region.start),
+                                        region.end - region.start, region.start)) return false;
+  if (!mesh_nrf52::dfu::busy()) {
+    if (meshPrepareDfuScratch && !meshPrepareDfuScratch()) {
+      reboot();
+      return false;
+    }
+#ifdef WITH_BLE_BRIDGE
+    if (!mesh::blebridge::radio::stop()) return false;
+#endif
+  }
+  if (!mesh_nrf52::dfu::start(ota_name, region.start)) return false;
+  format_ota_reply(reply);
+  return true;
+}
+
+bool NRF52Board::stopOTAUpdate(char reply[]) {
+  const bool active = mesh_nrf52::dfu::busy();
+  if (active && !mesh_nrf52::dfu::stop()) return false;
+  strcpy(reply, active ? "OK - OTA stopped" : "OK - OTA not running");
+  return true;
+}
+#elif defined(MESH_DIRECT_SERIAL)
+// The Companion CLI schedules bootloader entry via rebootToBleBootloader().
+// Never start a second, unauthenticated GATT service on a paired radio.
+bool NRF52Board::startOTAUpdate(const char*, char[], bool) { return false; }
+bool NRF52Board::stopOTAUpdate(char[]) { return false; }
+#else
+// Companions retain their existing BLE owner and secured DFU service.
 bool meshBeginRepeaterBluetooth() {
   static bool serviceReady = false;
   if (!ota_ble_started) {
@@ -1210,9 +1292,6 @@ bool NRF52Board::startOTAUpdate(const char *id, char reply[], bool force_ap) {
     return true;
   }
 
-#ifdef WITH_BLE_BRIDGE
-  if (!mesh::blebridge::radio::stop()) return false;
-#endif
   if (!meshBeginRepeaterBluetooth()) return false;
 
   // Set max power. Accepted values are: -40, -30, -20, -16, -12, -8, -4, 0, 4
@@ -1276,4 +1355,5 @@ bool NRF52Board::stopOTAUpdate(char reply[]) {
   strcpy(reply, "OK - OTA stopped");
   return true;
 }
+#endif
 #endif

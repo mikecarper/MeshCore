@@ -27,7 +27,7 @@ On the RAK3401, RAK4631 and T096, build the listed target directly with Platform
 
 On the T114, use the serial bridge target listed above with BLE support. Run `set bridge.enabled off` if its UART is unused. The standard T114 image reserves RAM for LoRa OTA and does not include BLE bridging.
 
-The bridge uses BLE 5 extended advertising on the application side. The nRF52840 builds use S140. No bootloader update or phone connection is required. Classic ESP32 boards lack the required extended advertising support. Scanning keeps the repeater awake and increases power draw.
+The bridge uses BLE 5 extended advertising on the application side. The nRF52840 bridge and the in-app Bluetooth DFU service share one S140 advertising set and one event task. The bridge pauses while DFU uses the radio. No bootloader update or phone connection is required. Classic ESP32 boards lack the required extended advertising support. Scanning keeps the repeater awake and increases power draw.
 
 ## Set up the group
 

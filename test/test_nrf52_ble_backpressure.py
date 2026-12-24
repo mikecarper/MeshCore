@@ -41,6 +41,7 @@ static struct {
   BLEConnection connection;
   BLEConnection* Connection(uint16_t) { return &connection; }
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 
 struct SerialBLEInterface {
   using Frame = mesh::CompanionTxFrame;

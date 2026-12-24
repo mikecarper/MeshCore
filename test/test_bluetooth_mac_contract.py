@@ -155,8 +155,8 @@ class BluetoothMacContractTests(unittest.TestCase):
             "BLE_GAP_ADV_TYPE_CONNECTABLE_NONSCANNABLE_DIRECTED",
             self.nrf_source,
         )
-        self.assertIn("Bluefruit.Advertising.clearData()", self.nrf_source)
-        self.assertIn("Bluefruit.ScanResponse.clearData()", self.nrf_source)
+        self.assertIn("blePeripheral.Advertising.clearData()", self.nrf_source)
+        self.assertIn("blePeripheral.ScanResponse.clearData()", self.nrf_source)
         self.assertIn("setPeerAddress(native_peer)", self.nrf_source)
         self.assertIn("sd_ble_gap_device_identities_set(", self.nrf_source)
         self.assertIn("serviceBondedOnlyTransition()", self.nrf_source)

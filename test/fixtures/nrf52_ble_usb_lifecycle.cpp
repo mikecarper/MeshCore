@@ -59,6 +59,7 @@ struct {
  BLEConnection* Connection(uint16_t handle){return physical_link&&handle==7?&connection:nullptr;}
  unsigned connected()const{return physical_link?1:0;}
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 uint32_t sd_ble_gap_disconnect(uint16_t handle,uint8_t){++disconnect_requests;last_disconnect_handle=handle;return physical_link?NRF_SUCCESS:NRF_ERROR_INVALID_STATE;}
 uint32_t sd_ble_gap_conn_param_update(uint16_t handle,const ble_gap_conn_params_t* params){
  requested_connection_handle=handle;

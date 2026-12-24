@@ -6,11 +6,10 @@
 #if defined(BLE_PIN_CODE)
 #error "The advertising bridge owns the repeater's BLE radio"
 #elif defined(NRF52_PLATFORM)
-#include <bluefruit.h>
-// SoftDevice has one advertising set. The private Bluefruit build shares
-// this handle with the original buttonless DFU service.
-uint8_t meshBleAdvHandle = BLE_GAP_ADV_SET_HANDLE_NOT_SET;
-extern bool meshBeginRepeaterBluetooth();
+#include <ble.h>
+// The DFU service and the bridge take turns owning the one S140 advertising set.
+extern uint8_t meshBleAdvHandle;
+extern bool meshStartBridgeBluetooth();
 extern bool meshRepeaterDfuActive();
 #elif defined(ESP32_PLATFORM)
 #include <esp_bt.h>
@@ -162,6 +161,10 @@ bool busy() {
   if (transmitting && millis() - started > 1000) failed = true;
   return transmitting;
 }
+#if defined(NRF52_PLATFORM)
+void onSoftDeviceEvent(ble_evt_t* e) { event(e); }
+#endif
+
 bool otaActive() {
 #if defined(NRF52_PLATFORM)
   return meshRepeaterDfuActive();
@@ -176,9 +179,8 @@ bool start(bool coded) {
   tail = head.load();
 #if defined(NRF52_PLATFORM)
   if (!scanLock) scanLock = xSemaphoreCreateMutex();
-  if (!scanLock || !meshBeginRepeaterBluetooth() || Bluefruit.connected()) return false;
+  if (!scanLock || !meshStartBridgeBluetooth()) return false;
   codedPhy = coded;
-  Bluefruit.setEventCallback(event);
   ble_gap_scan_params_t p{};
   p.extended = 1;
   p.scan_phys = coded ? BLE_GAP_PHY_CODED : BLE_GAP_PHY_1MBPS;

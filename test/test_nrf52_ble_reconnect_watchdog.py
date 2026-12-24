@@ -27,6 +27,7 @@ HARNESS = r'''
 #include <helpers/BluetoothTxPower.h>
 
 struct { int8_t getTxPower() const { return 4; } } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 
 static uint32_t current_millis;
 uint32_t millis() { return current_millis; }

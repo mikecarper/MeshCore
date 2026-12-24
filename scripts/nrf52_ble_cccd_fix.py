@@ -198,32 +198,12 @@ def patched_led_source(source):
         include, include + policy_include)
 
 
-def shared_adv_handle(source):
-    # S140 permits one configured set, even when it is stopped. Reuse the
-    # same handle across extended bridge broadcasts and legacy DFU adverts.
-    configure = "  VERIFY_STATUS( sd_ble_gap_adv_set_configure(&_hdl, &gap_adv, &adv_para), false );"
-    if source.count(configure) != 1:
-        raise RuntimeError("nRF52 BLE bridge: review Bluefruit advertising setup")
-    return source.replace(configure, """#if defined(WITH_BLE_BRIDGE)
-  extern uint8_t meshBleAdvHandle;
-  _hdl = meshBleAdvHandle;
-#endif
-""" + configure + """
-#if defined(WITH_BLE_BRIDGE)
-  meshBleAdvHandle = _hdl;
-#endif""")
-
-
 def replace_framework_source(build_env, node):
     source = Path(node.srcnode().get_abspath())
-    if source.name not in ("BLEGatt.cpp", "BLEConnection.cpp", "bluefruit.cpp", "BLEAdvertising.cpp") or source.parent.name != "src":
+    if source.name not in ("BLEGatt.cpp", "BLEConnection.cpp", "bluefruit.cpp") or source.parent.name != "src":
         return node
     original = source.read_text(encoding="utf-8")
-    if source.name == "BLEAdvertising.cpp":
-        if "WITH_BLE_BRIDGE" not in str(build_env.get("CPPDEFINES", [])):
-            return node
-        patched = shared_adv_handle(original)
-    elif source.name == "BLEGatt.cpp":
+    if source.name == "BLEGatt.cpp":
         patched = patched_source(original)
     elif source.name == "BLEConnection.cpp":
         patched = patched_connection_source(original)
@@ -248,4 +228,3 @@ if "Import" in globals():
     env.AddBuildMiddleware(replace_framework_source, "*BLEGatt.cpp")
     env.AddBuildMiddleware(replace_framework_source, "*BLEConnection.cpp")
     env.AddBuildMiddleware(replace_framework_source, "*bluefruit.cpp")
-    env.AddBuildMiddleware(replace_framework_source, "*BLEAdvertising.cpp")

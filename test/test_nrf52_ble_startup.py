@@ -174,6 +174,7 @@ struct BluefruitStub {
   unsigned connected() const { return 0; }
   template<class T> void setEventCallback(T) {}
 } Bluefruit;
+static auto& blePeripheral = Bluefruit;
 #include <helpers/nrf52/BluetoothLed.h>
 struct Service {
   int id;

@@ -3682,8 +3682,8 @@ declare_build_capability_contract() {
       record_application_expectation "display.autodetect" \
         "meshcore.capability.display.autodetect.t114.v1"
     fi
-    # Prove the real DFU service is linked, not merely a generic OTA CLI stub.
-    record_build_expectation "ota.update.bluetooth" "_ZN6BLEDfu5beginEv"
+    # Both BLE services must reach this compiled, post-link verified handoff.
+    record_build_expectation "ota.update.bluetooth" "mesh_nrf52_dfu_jump"
     if { is_lora_ota_build "$env_name" \
           || is_xiao_qspi_canonical_repeater_build "$env_name"; } \
         && ! is_companion_build "$env_name"; then

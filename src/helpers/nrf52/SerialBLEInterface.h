@@ -7,7 +7,13 @@
 #include "../UsbLogging.h"
 #include "SecuritySessionTimer.h"
 #include "BleRxFrameQueue.h"
+#if MESH_NRF52_DIRECT_COMPANION
+#include <ble.h>
+#include <FreeRTOS.h>
+#include <task.h>
+#else
 #include <bluefruit.h>
+#endif
 #include <atomic>
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
 #include "../BleMotaProtocol.h"
@@ -43,17 +49,33 @@
 #define COMPANION_FEATURE_BLE_DFU 1
 #endif
 
+#if MESH_NRF52_DIRECT_COMPANION
+#include "CompanionGatt.h"
+#endif
+
 class SerialBLEInterface : public BaseSerialInterface {
+#if MESH_NRF52_DIRECT_COMPANION
+  mesh_nrf52::gatt::Notify bleuart;
+  ble_gatts_char_handles_t uartInput{};
+  static void runBle(void*);
+  void dispatchBle(ble_evt_t* event);
+#else
 #if COMPANION_FEATURE_BLE_DFU
   BLEDfu bledfu;
 #endif
   BLEUart bleuart;
+#endif
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
+#if MESH_NRF52_DIRECT_COMPANION
+  mesh_nrf52::gatt::Notify _mota_request;
+  ble_gatts_char_handles_t _mota_response{};
+#else
   BLEService _mota_service = BLEService(mesh::ota::BLE_MOTA_SERVICE_UUID);
   BLECharacteristic _mota_request =
       BLECharacteristic(mesh::ota::BLE_MOTA_REQUEST_UUID);
   BLECharacteristic _mota_response =
       BLECharacteristic(mesh::ota::BLE_MOTA_RESPONSE_UUID);
+#endif
   mesh::ota::BleMotaStream _mota_stream;
   // The normal Nordic UART service is the Companion transport.  mOTA is an
   // optional Full-Companion extension and must never take that transport down
@@ -154,10 +176,16 @@ class SerialBLEInterface : public BaseSerialInterface {
   static bool onPairingPasskey(uint16_t connection_handle, uint8_t const passkey[6], bool match_request);
   static void onPairingComplete(uint16_t connection_handle, uint8_t auth_status);
   static void onBLEEvent(ble_evt_t* evt);
+#if MESH_NRF52_DIRECT_COMPANION
+  static void onBleUartRX(uint16_t conn_handle, const uint8_t* data, uint16_t length);
+#else
   static void onBleUartRX(uint16_t conn_handle);
+#endif
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
   static void onMotaResponse(uint16_t conn_handle,
+#if !MESH_NRF52_DIRECT_COMPANION
                              BLECharacteristic* characteristic,
+#endif
                              uint8_t* data, uint16_t length);
   static size_t sendMotaRequest(void* context, const uint8_t* data,
                                 size_t length);

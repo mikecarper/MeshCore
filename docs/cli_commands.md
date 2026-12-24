@@ -284,7 +284,12 @@ Run `start ota secure` for a Secure DFU ZIP or the web flasher. This enables
 both services, so the Nordic Android app can select Secure DFU. The reboot
 may disconnect the CLI before a reply arrives.
 
-On older bootloaders, `start ota` keeps the previous update path.
+On older bootloaders, `start ota` advertises the buttonless DFU service
+while MeshCore is still running. The phone requests the switch to the
+bootloader before transferring the firmware. Use `stop ota` before the
+switch to cancel advertising and resume an enabled BLE bridge.
+Builds without a Companion BLE PIN run this service directly on the
+installed SoftDevice. Paired Companions retain their existing BLE service.
 `start ota legacy` explicitly requires the Legacy-only mode and reports an
 error if unavailable. Secure DFU requires a bootloader that implements it.
 
