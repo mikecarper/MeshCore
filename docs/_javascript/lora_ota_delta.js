@@ -141,15 +141,20 @@
     return join([Uint8Array.of(0x12), pack.packSize(memorySize), pack.packSize(PAGE), pack.packSize(shift),
       pack.packSize(base.length), pack.packSize(target.length), crle.compress(join(parts))]);
   }
-  function applyInPlace(base, patch) {
-    if (!(base instanceof Uint8Array) || !(patch instanceof Uint8Array) || patch[0] !== 0x12) throw new Error('Invalid in-place delta');
+  function inPlaceHeader(patch) {
+    if (!(patch instanceof Uint8Array) || patch[0] !== 0x12) throw new Error('Invalid in-place delta');
     const h = new pack.ByteReader(patch,1), memorySize=pack.unpackSize(h), segment=pack.unpackSize(h), shift=pack.unpackSize(h),
       fromSize=pack.unpackSize(h), toSize=pack.unpackSize(h);
     if (![memorySize,segment,shift,fromSize,toSize].every(Number.isSafeInteger) || segment !== PAGE || memorySize <= 0 ||
-        memorySize > 0xC7000 || memorySize % PAGE || shift < 2*PAGE || shift % PAGE || fromSize !== base.length ||
+        memorySize > 0xC7000 || memorySize % PAGE || shift < 2*PAGE || shift % PAGE || fromSize <= 0 ||
         fromSize > memorySize-shift || toSize <= 0 || toSize > memorySize) throw new Error('Invalid in-place geometry');
+    return {memorySize, shift, fromSize, toSize, position:h.position};
+  }
+  function applyInPlace(base, patch) {
+    const {memorySize, shift, fromSize, toSize, position} = inPlaceHeader(patch);
+    if (!(base instanceof Uint8Array) || fromSize !== base.length) throw new Error('Invalid in-place geometry');
     const mem = new Uint8Array(memorySize); mem.fill(255); mem.set(base); mem.set(base.subarray(0, memorySize-shift),shift);
-    const raw = crle.decompress(patch.subarray(h.position)), r = new pack.ByteReader(raw);
+    const raw = crle.decompress(patch.subarray(position)), r = new pack.ByteReader(raw);
     const size = () => { const n=pack.unpackSize(r); if(!Number.isSafeInteger(n)) throw new Error('Invalid delta integer'); return n; };
     for (let off=0;off<toSize;off+=PAGE) {
       const end=Math.min(off+PAGE,toSize); let out=off, from=Math.max(off+PAGE,shift);
@@ -167,10 +172,37 @@
     if(r.position!==raw.length) throw new Error('Trailing delta data');
     return mem.slice(0,toSize);
   }
+  function checkGp24Image(image) {
+    const layout = nrfLayout(image);
+    if (layout.app !== 0x26000 || layout.flags !== 16 || image.length > 696*1024)
+      throw Error('GP24 requires the internal 0x26000 hybrid layout up to 696 KiB including EndF');
+    const marker = new TextEncoder().encode('MCRFSD24');
+    for (let i=0; i+marker.length<=image.length-56-24; i++)
+      if (image[i] === marker[0] && marker.every((byte,j) => image[i+j] === byte)) return layout;
+    throw Error('GP24 firmware marker is missing');
+  }
+  // Re-read the signed patch header even on resume or import. The target
+  // image and live base hash are verified separately before transmission.
+  function gp24Plan(info, image) {
+    if (!info.signed || info.codecId !== 2 || !checks.gp24Target(info.targetId,info.hwId))
+      throw Error('GP24 requires a signed internal in-place delta');
+    const layout = checkGp24Image(image);
+    const {memorySize, fromSize, toSize} = inPlaceHeader(info.payload);
+    if (fromSize > 696*1024 || toSize !== image.length || info.payloadOffset > PAGE)
+      throw Error('Invalid GP24 in-place geometry');
+    return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize};
+  }
   async function buildInPlaceDelta(baseBytes, targetBytes, options={}) {
     const [base,target]=await verifiedPair(baseBytes,targetBytes,options), a=nrfLayout(base.image), b=nrfLayout(target.image);
     if(a.app!==b.app||a.end!==b.end||a.ceiling!==b.ceiling||a.flags!==b.flags) throw new Error('nRF52 flash layouts differ');
     const qspi=options.runtimeStorage==='qspi';
+    const gp24=checks.gp24Target(base.targetId,base.hwId);
+    if (gp24) {
+      if (options.willSign !== true || options.runtimeStorage !== 'internal')
+        throw Error('Select a signing key for a GP24 internal update');
+      checkGp24Image(base.image);
+      checkGp24Image(target.image);
+    }
     if((a.flags & 32) && !['internal','qspi'].includes(options.runtimeStorage))
       throw new Error('Adaptive nRF52 storage must be confirmed internal or QSPI before preparing this delta');
     if((a.flags & 4) && !qspi) throw new Error('This nRF52 layout requires confirmed QSPI storage');
@@ -194,12 +226,12 @@
     }
     const align=n=>Math.ceil(n/PAGE)*PAGE;
     const minimum=Math.max(align(base.imageSize)+2*PAGE,align(target.imageSize));
-    const spaceError = (workspace, staged) => {
+    const spaceError = (workspace, staged, capacity=0) => {
       const available=usableCeiling-a.app, required=workspace+staged;
       const kb=n=>(n/1024).toFixed(1).replace(/\.0$/,'')+' KiB';
       return Object.assign(new Error('This update needs '+kb(required)+' of flash, but '+kb(available)+
         ' is available ('+kb(workspace)+' rewrite workspace + '+kb(staged)+' staged package in flash). '+
-        'No firmware was uploaded. An intermediate update is needed.'),
+        'Estimated container capacity is '+kb(capacity)+'. No firmware was uploaded. An intermediate update is needed.'),
       {code:'OTA_DELTA_SPACE',otaEndpoint:'Browser',otaStep:'Build differential package in this browser',
         otaLocalCheck:true,space:{workspace,staged,required,available}});
     };
@@ -217,17 +249,20 @@
       if(!same(applyInPlace(base.image,payload),target.image)) throw new Error('Generated in-place delta did not reconstruct target');
       const result=await assemble(base,target,payload,2,options);
       if(205+Math.ceil(payload.length/result.blockSize)*4>PAGE) throw new Error('Delta metadata exceeds the first staging page');
-      const stagedFlash=qspi||options.runtimeHybridRam==null ? align(result.blob.length) :
-        checks.stagedFlashBytes(result.blob.length,a.flags,usableCeiling,options.runtimeHybridRam,
-          {minimum,workspace:memorySize,available:usableCeiling-a.app-memorySize});
+      const geometry={minimum,workspace:memorySize,available:usableCeiling-a.app-memorySize,gp24};
+      const ram = result.blob.length <= PAGE && usableCeiling !== 0xED000 ? null : options.runtimeHybridRam;
+      const capacityBytes=qspi ? options.runtimeStorageBytes :
+        checks.stagingCapacity(a.flags,usableCeiling,ram,geometry);
+      const stagedFlash=qspi ? align(result.blob.length) :
+        checks.stagedFlashBytes(result.blob.length,a.flags,usableCeiling,options.runtimeHybridRam,geometry);
       if(qspi){
         if(result.blob.length>options.runtimeStorageBytes){failure=Error('Delta exceeds the confirmed QSPI storage capacity');continue;}
       }else if(memorySize+stagedFlash>usableCeiling-a.app){
-        const error=spaceError(memorySize,stagedFlash);if(!failure||error.space.required<failure.space.required)failure=error;continue;
+        const error=spaceError(memorySize,stagedFlash,capacityBytes);if(!failure||error.space.required<failure.space.required)failure=error;continue;
       }
       const spillBytes=Math.max(0,result.blob.length-stagedFlash-65536);
       if(!best||spillBytes<best.spillBytes||(spillBytes===best.spillBytes&&result.blob.length<best.blob.length))
-        best={...result,memorySize,layout:a,stagedFlashBytes:stagedFlash,spillBytes};
+        best={...result,memorySize,layout:a,stagedFlashBytes:stagedFlash,spillBytes,capacityBytes};
       if(!best.spillBytes&&!['data','deep'].includes(options.searchWorkspaces))break;
     }
     if(!best)throw failure||spaceError(minimum,PAGE);
@@ -267,15 +302,15 @@
           return fail(error);
         }
         if (!done) { done = true; cleanup(); resolve({blob:new Uint8Array(result.package), payloadBytes:result.payloadBytes,
-          baseHash:new Uint8Array(result.baseHash), targetHash:new Uint8Array(result.targetHash), memorySize:result.memorySize}); }
+          baseHash:new Uint8Array(result.baseHash), targetHash:new Uint8Array(result.targetHash), memorySize:result.memorySize,capacityBytes:result.capacityBytes}); }
       };
       const a = Uint8Array.from(base).buffer, b = Uint8Array.from(target).buffer;
       try { worker.postMessage({id, base:a, target:b, blockSize:options.blockSize, mode:options.mode || 'sequential',allowSameVersion:options.allowSameVersion===true,
-        searchWorkspaces:options.searchWorkspaces,memorySize:options.memorySize,
+        searchWorkspaces:options.searchWorkspaces,memorySize:options.memorySize,willSign:options.willSign===true,
         runtimeStageCeiling:options.runtimeStageCeiling, runtimeStorage:options.runtimeStorage,
         runtimeQspiApply:options.runtimeQspiApply, runtimeStorageBytes:options.runtimeStorageBytes,runtimeHybridRam:options.runtimeHybridRam}, [a,b]); }
       catch (error) { fail(error); }
     });
   }
-  return {sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, buildInPlaceDelta, buildInWorker};
+  return {sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gp24Plan, buildInPlaceDelta, buildInWorker};
 });

@@ -145,6 +145,34 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
                 self.assertEqual(result.bootloader_codecs, 5)
                 self.assertEqual(result.nrf_sd, storage == "SD")
 
+    def test_internal_estimate_is_display_only_and_preserves_legacy_proof(self):
+        for hw, tail, lookups in [
+            ("RAK_3401", "internal store:164K | bootloader: delta apply OK", 1),
+            ("Heltec_tower_v2", "store:internal | bootloader:apply OK", 1),
+            ("RAK4631", "bootloader: apply OK (abi=3 codecs=0x5 stage=ED000)", 0),
+        ]:
+            for suffix in ("", " | est:176K", " | est:272K"):
+                reply = self.prefix + tail + suffix
+                controller = self.fixture(hw, **{"ota self": reply})
+                target, log = self.query(controller)
+                self.assertEqual(target.self_status, reply)
+                self.assertEqual(target.bootloader_codecs, 5)
+                self.assertEqual(sum(c.args[1] == "ota bootloader status"
+                                     for c in controller.remote_command.call_args_list), lookups)
+                self.assertEqual("same-size delta container capacity" in log, bool(suffix))
+                self.assertNotIn("ota ram", [c.args[1] for c in controller.remote_command.call_args_list])
+
+    def test_estimate_requires_a_known_internal_tail_and_whole_pages(self):
+        tail = "internal store:164K | bootloader: delta apply OK"
+        for bad in ("0", "0176", "+176", "175", "64", "980", "1234", "176K | est:176", "176 K"):
+            with self.subTest(bad=bad), self.assertRaises(ota.OtaError):
+                self.query(self.fixture(**{"ota self": self.prefix + tail + f" | est:{bad}K"}))
+        for external in ("QSPI store:2048K | bootloader: QSPI apply OK",
+                         "store:SD | bootloader:apply OK",
+                         "bootloader: apply OK (abi=3 codecs=0x5 stage=D4000)"):
+            with self.assertRaises(ota.OtaError):
+                ota.staging_estimate_kib(self.prefix + external + " | est:176K")
+
     def test_direct_fields_remain_authoritative_without_fallback(self):
         controller = self.fixture(**{
             "ota self": self.prefix + "bootloader: apply OK (abi=2 codecs=0x4)",

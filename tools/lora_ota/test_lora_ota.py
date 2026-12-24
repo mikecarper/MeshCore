@@ -2185,6 +2185,23 @@ class CompatibilityTests(unittest.TestCase):
         self.new_image = firmware(b"new" * 2100, VERSION_NEW)
         self.base_hash = ota.parse_endf(self.base_image).body_hash
 
+    def test_gp24_targets_accept_only_matched_signed_internal_deltas(self) -> None:
+        for tid, hw in ota.GP24_TARGETS:
+            radio = dataclasses.replace(
+                target(platform="nrf52", base_hash=self.base_hash, boot_codecs=1 << 2),
+                target_id=tid, hw_id=hw)
+            delta = dataclasses.replace(ota.parse_mota(mota_blob(
+                self.new_image, full=False, base_hash=self.base_hash, codec=ota.MOTA_CODEC_IN_PLACE,
+            )), target_id=tid, hw_id=hw)
+            self.assertFalse(ota.compatible_mota(delta, radio)[0])
+            signed = dataclasses.replace(delta, flags=ota.MOTA_FLAG_SIGNED)
+            self.assertTrue(ota.compatible_mota(signed, radio)[0])
+            self.assertFalse(ota.compatible_mota(signed, dataclasses.replace(radio, nrf_qspi=True))[0])
+            for bad in (dataclasses.replace(signed, image_size=712705),
+                        dataclasses.replace(signed, hw_id="RAK4631"),
+                        dataclasses.replace(signed, codec_id=ota.MOTA_CODEC_SEQUENTIAL)):
+                self.assertFalse(ota.compatible_mota(bad, radio)[0])
+
     def test_internal_nrf52_requires_matching_in_place_delta(self) -> None:
         full = ota.parse_mota(mota_blob(self.new_image))
         nrf = target(platform="nrf52", base_hash=self.base_hash, boot_codecs=1 << 2)

@@ -59,6 +59,8 @@ MOTA_CODEC_SEQUENTIAL = 1
 MOTA_CODEC_IN_PLACE = 2
 NRF52_PREAPP_SPILL = 0x26000 - 0xE000  # MOTAGP24, separate from retained SRAM
 GP24_TARGETS = {(0x5A340100, "RAK_3401"), (0x5A009600, "Heltec_t096")}
+GP24_TARGET_IDS = {tid for tid, _ in GP24_TARGETS}
+HYBRID_CAPACITY_ERROR = "exceeds authenticated hybrid flash/RAM staging"
 ENDF_MAGIC = b"EndF"
 ENDF_SIZE = 56
 MAX_ARCHIVE_MEMBER_SIZE = 64 * 1024 * 1024
@@ -1152,6 +1154,13 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
         return True, ""
     if info.target_id != target.target_id:
         return False, f"target {info.target_id:08X}, need {target.target_id:08X}"
+    if info.target_id in GP24_TARGET_IDS and (
+        (info.target_id, info.hw_id) not in GP24_TARGETS or info.hw_id != target.hw_id
+        or target.platform != "nrf52" or target.nrf_external
+        or info.is_full or info.codec_id != MOTA_CODEC_IN_PLACE
+        or not (info.flags & MOTA_FLAG_SIGNED) or info.image_size > 696 * 1024
+    ):
+        return False, "GP24 requires a matching signed internal in-place delta up to 696 KiB including EndF"
     if info.hw_id and target.hw_id and info.hw_id != target.hw_id:
         return False, f"hardware {info.hw_id!r}, destination is {target.hw_id!r}"
     if info.block_size > target.max_block_size:
@@ -1537,6 +1546,21 @@ def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> 
     return True
 
 
+def live_staging_spill(reply: str, *, preapp_eligible: bool = False) -> tuple[int, int] | None:
+    """Return only exact, supported nonzero estimates for a retry."""
+    match = re.fullmatch(
+        r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
+        r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})"
+        rf"(?:[ \t]+preapp=({NRF52_PREAPP_SPILL}))?",
+        reply.strip(), re.IGNORECASE | re.ASCII,
+    )
+    if not match or int(match[1]) not in range(4096, 32769, 4096):
+        return None
+    if match[2] and (not preapp_eligible or int(match[1]) < 8192):
+        return None
+    return int(match[1]), int(match[2] or 0)
+
+
 def build_mota_checked(
     command: list[str], timeout: float, read_ram: Callable[[], str] | None,
     *, preapp_eligible: bool = False,
@@ -1546,23 +1570,16 @@ def build_mota_checked(
         return run_checked(command, label="build mOTA", timeout=timeout)
     except OtaError as exc:
         if (read_ram is None or "--settings-spill" in command or "--preapp-spill" in command or
-                "exceeds authenticated hybrid flash/RAM staging" not in str(exc)):
+                HYBRID_CAPACITY_ERROR not in str(exc)):
             raise
-        reply = read_ram().strip()
-        match = re.fullmatch(
-            r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
-            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})"
-            rf"(?:[ \t]+preapp=({NRF52_PREAPP_SPILL}))?",
-            reply, re.IGNORECASE | re.ASCII,
-        )
-        if not match or int(match[1]) not in range(4096, 32769, 4096):
+        estimate = live_staging_spill(read_ram(), preapp_eligible=preapp_eligible)
+        if not estimate:
             raise
-        extra = ["--settings-spill", match[1]]
-        if match[2]:
-            if not preapp_eligible or int(match[1]) < 8192:
-                raise
-            extra.extend(["--preapp-spill", match[2]])
-        total = int(match[1]) + int(match[2] or 0)
+        spill, preapp = estimate
+        extra = ["--settings-spill", str(spill)]
+        if preapp:
+            extra.extend(["--preapp-spill", str(preapp)])
+        total = spill + preapp
         print(f"[destination] estimated additional internal staging: {total} bytes")
         return run_checked(command + extra,
                            label="build mOTA with live settings estimate", timeout=timeout)
@@ -1659,8 +1676,8 @@ def prepare_package(
                 )
             base = load_base_image(args.base.resolve(), target)
             preapp_eligible = bool(args.sign_key) and preapp_spill_eligible(target, base, new_identity)
-            if preapp_spill and not preapp_eligible:
-                raise OtaError("preapp spill requires --sign-key and matching RAK3401 or T096 "
+            if (preapp_spill or (target.target_id, target.hw_id) in GP24_TARGETS) and not preapp_eligible:
+                raise OtaError("GP24 requires --sign-key and matching RAK3401 or T096 "
                                "GP24 internal hybrid images at 0x26000, up to 696 KiB each including EndF")
             base_image = work_dir / "base-firmware.bin"
             base_image.write_bytes(base.image)
@@ -2995,6 +3012,29 @@ def validate_adaptive_bootloader_status(live: BootloaderStatus, hw_id: str) -> N
         raise OtaError("adaptive destination bootloader identity, ABI or storage profile is unverified")
 
 
+def staging_estimate_kib(self_status: str) -> int | None:
+    """Informational same-size delta estimate. Never use it as a capability."""
+    if not re.search(r"\best:", self_status, re.IGNORECASE):
+        return None
+    match = re.search(
+        r"(?:internal store:[1-9][0-9]*K \| bootloader: delta apply OK"
+        r"|store:internal \| bootloader:apply OK"
+        r"|bootloader: apply OK \(abi=[0-9]+ codecs=0x[0-9A-Fa-f]+ stage=[Ee][Dd]000\))"
+        r" \| est:([1-9][0-9]{1,2})K\Z",
+        self_status.strip(),
+    )
+    if (not match or len(re.findall(r"\best:", self_status, re.IGNORECASE)) != 1
+            or int(match[1]) % 4 or not 68 <= int(match[1]) <= 976):
+        raise OtaError("invalid internal staging estimate in ota self")
+    return int(match[1])
+
+
+def without_staging_estimate(reply: str) -> str:
+    """Remove only the exact optional internal suffix for legacy full matches."""
+    text = reply.strip()
+    return text.rsplit(" | ", 1)[0] if staging_estimate_kib(text) is not None else text
+
+
 def prepare_cold_rak_application_storage(
     controller: Controller, target_name: str, status: str, self_status: str,
 ) -> tuple[str, str, BootloaderStatus | None]:
@@ -3055,7 +3095,7 @@ def prepare_cold_rak_application_storage(
         int(before.group(5)) != live.apply_abi or int(before.group(6), 16) & 0x5 != 0x5
     ):
         raise OtaError("cold RAK destination reports inconsistent or unsupported application capabilities")
-    tail = after.group(7)
+    tail = without_staging_estimate(after.group(7))
     if re.fullmatch(r"internal store:[1-9][0-9]*K \| bootloader: delta apply OK", tail):
         backend = "internal"
     elif re.fullmatch(r"QSPI store:[1-9][0-9]*K \| bootloader: QSPI apply OK", tail):
@@ -3088,6 +3128,7 @@ def query_adaptive_bootloader_caps(
         r"base_hash=[0-9A-Fa-f]{16} \| maxblk:(?:1024|2048) \| "
     )
     storage = None
+    self_status = without_staging_estimate(self_status)
     if hw_id in ("RAK_3401", "RAK4631"):
         if re.fullmatch(
             prefix + r"internal store:[1-9][0-9]*K \| bootloader: delta apply OK",
@@ -3257,6 +3298,11 @@ def query_target(
         and "storage unsafe:" in self_status
     ):
         raise OtaError("destination reports unsafe application OTA storage")
+    estimate = staging_estimate_kib(self_status)
+    if estimate is not None:
+        if platform != "nrf52" or nrf_sd or nrf_qspi:
+            raise OtaError("internal staging estimate conflicts with destination storage")
+        print(f"[destination] estimated same-size delta container capacity: {estimate} KiB")
     current_version = None
     current_version_source = None
     try:

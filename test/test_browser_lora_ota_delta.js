@@ -4,12 +4,12 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const delta = require('../docs/_javascript/lora_ota_delta.js');
 
-function nrfImage(version, flags=0, app=0x26000, hwId="board", body=Buffer.alloc(16000,0xA4)) {
+function nrfImage(version, flags=0, app=0x26000, hwId="board", body=Buffer.alloc(16000,0xA4), targetId=0x12345678) {
   const record=Buffer.alloc(24), end=Buffer.alloc(56);
   record.write('mOTALay1');record[8]=1;record[9]=flags;record.writeUInt16LE(24,10);record.writeUInt32LE(app,12);
   record.writeUInt32LE(flags===2?0xD4000:flags===12?0xE0000:0xED000,16);record.writeUInt32LE(flags===2?0xD4000:0xED000,20);
   const b=Buffer.concat([body,record]);end.write('EndF');end.writeUInt32LE(b.length,4);
-  crypto.createHash('sha256').update(b).digest().copy(end,8,0,8);end.writeUInt32LE(version,16);end.writeUInt32LE(0x12345678,20);end.write(hwId,24);
+  crypto.createHash('sha256').update(b).digest().copy(end,8,0,8);end.writeUInt32LE(version,16);end.writeUInt32LE(targetId,20);end.write(hwId,24);
   return Buffer.concat([b,end]);
 }
 
@@ -74,8 +74,49 @@ test('an oversized in-place delta needs a live estimate and uses only the necess
   const result=await delta.buildInPlaceDelta(base,target,
     {...opts,runtimeHybridRam:opts.runtimeHybridRam+' spill=20480'});
   assert.equal(result.memorySize,0xaa000);
+  assert.equal(result.capacityBytes,200*1024);
   assert.equal(result.stagedFlashBytes,116*1024);
   assert.equal(result.spillBytes,result.blob.length-180*1024);
   assert.ok(result.spillBytes>0 && result.spillBytes<=20480);
   assert.deepEqual(Buffer.from(delta.applyInPlace(base,result.payload)),target);
+});
+
+test('signed GP24 generation uses only live preapp pages and rechecks signed geometry on import',async()=>{
+  const mota=require('../docs/_javascript/lora_ota_package.js');
+  const checks=require('../docs/_javascript/lora_ota_checks.js');
+  const targetId=0x5A340100, hwId='RAK_3401';
+  const image=(version,body)=>nrfImage(version,16,0x26000,hwId,body,targetId);
+  const base=image(0x01130002,Buffer.from('MCRFSD24'+'A'.repeat(128)));
+  const body=Buffer.alloc(712704-80,0x42);
+  body.write('MCRFSD24');
+  crypto.createHash('shake256',{outputLength:264*1024}).update('next').digest().copy(body,8);
+  const target=image(0x01130003,body);
+  const ram='OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192';
+  const options={runtimeStageCeiling:0xED000,runtimeStorage:'internal',blockSize:2048,
+    runtimeHybridRam:ram+' preapp=98304',willSign:true};
+  await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,willSign:false}),/signing key/);
+  await assert.rejects(delta.buildInPlaceDelta(image(0x01130002,Buffer.from('MCRFSD23')),target,options),/marker/);
+  await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,runtimeHybridRam:ram}),/172 KiB/);
+  const built=await delta.buildInPlaceDelta(base,target,options);
+  assert.equal(built.capacityBytes,268*1024);
+  assert.ok(built.blob.length>264*1024 && built.blob.length<=built.capacityBytes);
+  assert.deepEqual(Buffer.from(delta.applyInPlace(base,built.payload)),target);
+  const unsigned=await mota.parseMota(built.blob);
+  assert.throws(()=>delta.gp24Plan(unsigned,target),/signed/);
+  const subtle=crypto.webcrypto.subtle, key=await subtle.generateKey('Ed25519',false,['sign','verify']);
+  const signed=await mota.signMota(unsigned,{privateKey:key.privateKey,
+    publicKey:new Uint8Array(await subtle.exportKey('raw',key.publicKey))});
+  const plan=delta.gp24Plan(signed,target);
+  assert.equal(plan.fromSize,base.length);
+  assert.equal(plan.memorySize,712704);
+  const status='OTA | hw=RAK_3401 | target:5A340100 | bl:apply';
+  const self='self body=160 image='+base.length+' base_hash='+checks.hex(signed.baseHash)+
+    ' | maxblk:2048 | bootloader: apply OK (abi=3 codecs=0x5 stage=ED000) | est:500K';
+  const dest=checks.destination(status,self,'1.19.0.2');
+  assert.throws(()=>checks.validate(unsigned,dest,false),/signed/);
+  assert.throws(()=>checks.validate(signed,dest,false),/trusted/);
+  assert.equal(checks.validate(signed,dest,true),true);
+  checks.validateInternalPlan(plan,signed,status,self,dest,null,options.runtimeHybridRam);
+  assert.throws(()=>checks.validateInternalPlan(plan,signed,status,self,dest,null,ram),/space/);
+  assert.throws(()=>checks.validateInternalPlan({...plan,fromSize:100},signed,status,self,dest,null,options.runtimeHybridRam),/GP24/);
 });

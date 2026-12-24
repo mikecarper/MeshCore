@@ -81,6 +81,19 @@ class ColdRakStorageTests(unittest.TestCase):
     def commands(controller):
         return [call.args[1] for call in controller.remote_command.call_args_list]
 
+    def test_prepared_internal_rak_keeps_optional_staging_estimate(self):
+        for direct in (False, True):
+            controller = self.fixture(storage="internal", direct=direct,
+                                      changes={"after_self": lambda text: text + " | est:176K"})
+            target, log = self.query(controller)
+            self.assertTrue(target.self_status.endswith(" | est:176K"))
+            self.assertIn("same-size delta container capacity: 176 KiB", log)
+            self.assertEqual(self.commands(controller).count("ota bootloader status"), 1)
+        for backend in ("QSPI", "SD"):
+            with self.assertRaises(ota.OtaError):
+                self.query(self.fixture(storage=backend, direct=True,
+                                        changes={"after_self": lambda text: text + " | est:176K"}))
+
     def test_old_and_complete_formats_prepare_all_known_rak_backends_once(self):
         for direct in (False, True):
             for hw in ("RAK_3401", "RAK4631"):

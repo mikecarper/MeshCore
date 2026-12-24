@@ -87,3 +87,48 @@ console.log('Browser OTA safety checks passed');
   for(const bad of ['-1','1','001','4097','36864','4096 spill=4096','4096x'])
     assert.throws(()=>checks.confirmHybridRam(proof+' spill='+bad),/RAM capability/);
 }
+
+{
+  const status='OTA | hw=Heltec_tower_v2 | target:12345678 | bl:internal';
+  const prefix='self body=712648 image=712704 base_hash=0011223344556677 | maxblk:2048 abi=3 codecs=0x5 | ';
+  const ram=proof+' spill=20480';
+  for (const tail of ['store:internal | bootloader:apply OK','internal store:164K | bootloader: delta apply OK',
+                      'bootloader: apply OK (abi=3 codecs=0x5 stage=ED000)']) {
+    const self=prefix+tail;
+    assert.equal(checks.destination(status,self,'1.2.3').estimatedCapacityKiB,null);
+    const live=self+' | est:176K', dest=checks.destination(status,live,'1.2.3');
+    assert.equal(dest.estimatedCapacityKiB,176);
+    assert.equal(checks.internalStage(status,live,dest,ram),0xED000);
+    if (!tail.includes('stage=')) assert.equal(checks.internalStage(status,live,dest,proof),0xD4000);
+    for (const bad of ['0','0176','+176','175','64','980','1234','176K | est:176','176 K'])
+      assert.throws(()=>checks.destination(status,self+' | est:'+bad+'K','1.2.3'),/estimate/);
+    const plan={...hybridPlan,memorySize:704*1024};
+    const verify=(size,reply)=>checks.validateInternalPlan(plan,{blob:new Uint8Array(size),imageSize:712704},
+      status,live,dest,null,reply);
+    verify(176*1024,ram);
+    assert.throws(()=>verify(176*1024+1,ram),/space/);
+    assert.throws(()=>verify(176*1024,proof+' spill=8192'),/space/);
+    assert.throws(()=>verify(176*1024,ram+' preapp=98304'),/GP24/);
+  }
+  const geometry={minimum:704*1024,workspace:704*1024,available:92*1024};
+  assert.equal(checks.stagingCapacity(16,0xED000,ram,geometry),176*1024);
+  assert.equal(checks.stagedFlashBytes(176*1024+1,16,0xED000,ram,geometry),96*1024);
+  assert.throws(()=>checks.gp24Target(0x5A340100,'RAK4631'),/hardware/);
+  assert.equal(checks.stagingCapacity(16,0xED000,proof,geometry),156*1024);
+  assert.equal(checks.stagingCapacity(16,0xED000,null,geometry),92*1024);
+  assert.equal(checks.stagingCapacity(16,0xED000,ram,{...geometry,available:0}),0);
+  for (const bad of [' preapp=98304',' spill=4096 preapp=98304',' spill=8192 preapp=98304 preapp=98304',
+                     ' spill=8192 preapp=098304',' spill=8192 preapp=94208',' spill=8192 preapp=98305'])
+    assert.throws(()=>checks.confirmHybridRam(proof+bad),/RAM capability/);
+  for (const [targetId,hwId] of [[0x5A340100,'RAK_3401'],[0x5A009600,'Heltec_t096']]) {
+    const gp24={...internal,targetId,hwId}, reply=ram+' preapp=98304';
+    const self=prefix+'bootloader: apply OK (abi=3 codecs=0x5 stage=ED000) | est:272K';
+    const plan={...hybridPlan,memorySize:704*1024,fromSize:712704};
+    const check=(size,proof=reply,signed=true)=>checks.validateInternalPlan(plan,
+      {targetId,hwId,signed,imageSize:712704,blob:new Uint8Array(size)},'bl:internal',self,gp24,null,proof);
+    check(272*1024);
+    assert.throws(()=>check(272*1024+1),/space/);
+    assert.throws(()=>check(272*1024,ram),/space/);
+    assert.throws(()=>check(272*1024,reply,false),/GP24/);
+  }
+}

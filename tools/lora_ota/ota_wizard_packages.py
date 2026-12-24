@@ -118,9 +118,18 @@ def find_running_image(destination: Destination, cache: Path, catalog: GitHubCat
     return None
 
 
+class HybridCapacityError(ota.OtaError):
+    """The live wizard may retry a minimum-workspace build with verified spill."""
+
+
 def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Path,
                         *, base: Path | None = None, builder: str | None = None,
-                        full: bool = False, progress=print) -> Package:
+                        full: bool = False, progress=print, settings_spill: int = 0) -> Package:
+    if destination.target_id in ota.GP24_TARGET_IDS:
+        raise ota.OtaError("For GP24, select a signed in-place bundle or use lora_ota.py with --sign-key.")
+    internal = destination.platform == "nrf52" and not destination.external_storage
+    if settings_spill and (not internal or settings_spill not in range(4096, 32769, 4096)):
+        raise ota.OtaError("Invalid live settings spill estimate.")
     block = min(2048, destination.max_block_size)
     result = full_package(image, block)
     if base and builder and not full:
@@ -136,11 +145,16 @@ def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Pa
         command = [builder, "build", "--base", str(base_path), "--fw", str(new_path),
                    "--patch-type", "in-place" if destination.platform == "nrf52" else "sequential",
                    "--block-size", str(block), "--out", str(output)]
+        if settings_spill:
+            command += ["--settings-spill", str(settings_spill)]
         progress("Preparing a differential update from the exact running image…")
         # Never accept a previous invocation's output after a failed build.
         output.unlink(missing_ok=True)
         try:
             completed = subprocess.run(command, capture_output=True, text=True, timeout=3600)
+            error = getattr(completed, "stderr", "") or ""
+            if internal and completed.returncode and ota.HYBRID_CAPACITY_ERROR in error:
+                raise HybridCapacityError(error.strip())
             if not completed.returncode and output.is_file():
                 blob = ota.read_bounded_file(output, 64 * 1024 * 1024, "differential package")
                 differential = Package(blob, ota.parse_base_image(image.image).body_hash)
@@ -152,6 +166,12 @@ def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Pa
                     raise ota.OtaError("The differential builder returned a different new image.")
                 if len(blob) < len(result.blob) or not destination.external_storage and destination.platform == "nrf52":
                     result = differential
+                    if internal:
+                        for line in (getattr(completed, "stdout", "") or "").splitlines():
+                            if line.strip().startswith("estimated internal container capacity="):
+                                progress(line.strip())
+        except HybridCapacityError:
+            raise
         except (ota.OtaError, OSError, ValueError, subprocess.TimeoutExpired):
             # Full images are the portable fallback. validate_package below
             # refuses it on internal-flash nRF52, where a delta is mandatory.

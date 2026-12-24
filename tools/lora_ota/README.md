@@ -24,12 +24,20 @@ wire format.
 
 ## Companion runner capability checks
 
+On compatible internal nRF52 receivers, `ota self` appends an estimate such as
+`est:176K` for a complete delta container targeting an app the same size as
+the running one. The CLI and wizard display this value. Only a live
+`ota ram` reply or explicit builder options can add spill pages to the plan.
+The final capacity depends on both images and the rewrite workspace.
+
 If an internal nRF52 delta exceeds normal hybrid staging capacity,
-`lora_ota.py` reads `ota ram` once and retries with the reported estimate.
+`lora_ota.py` and the connected wizard read `ota ram` once and retry with the
+reported estimate. Offline wizard requests do not reserve or reuse spill.
 Experimental GP24 receivers may report `spill=20480 preapp=98304`. The extra
 24 pages at `[0xE000, 0x26000)` are available only after replacing S140.
 For this reply the explicit options are `--settings-spill 20480 --preapp-spill 98304`.
-Use the actual live values and supply `--sign-key` for a signed delta.
+Use the actual live values and supply `--sign-key` for every GP24 delta.
+The wizard can install a trusted signed GP24 bundle.
 
 Both images must carry `MCRFSD24` and match the same GP24 receiver, either
 `RAK_3401` (`0x5A340100`) or `Heltec_t096` (`0x5A009600`). Each must use the

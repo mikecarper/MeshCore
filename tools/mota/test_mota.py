@@ -1505,6 +1505,24 @@ def test_nrf52_settings_estimate_only_beyond_normal_delta_budget():
         assert plan(200 * 1024, invalid) is None
 
 
+def test_nrf52_container_capacity_includes_workspace_and_only_eligible_spill():
+    def capacity(*, old=712704, image=712704, base=0x26000, settings=20480, preapp=0):
+        return ml.nrf52_hybrid_stage_capacity(
+            base, base + old, 0xED000, image_size=image,
+            settings_spill=settings, preapp_spill=preapp)
+    assert capacity(settings=0) == 156 * 1024
+    assert capacity() == 176 * 1024
+    assert capacity(base=0x27000) == 172 * 1024
+    assert capacity(preapp=98304) == 272 * 1024
+    assert capacity(old=686136, image=686136) == 200 * 1024
+    assert capacity(old=686136, image=712704) == 184 * 1024
+    assert capacity(old=0xC5000) == 0
+    assert capacity(image=0xC7000) == 0
+    assert capacity(image=712705, preapp=98304) == 0
+    assert capacity(preapp=98304, base=0x27000) == 0
+    assert capacity(settings=0, preapp=98304) == 0
+
+
 def test_nrf52_preapp_spill_only_adds_24_pages_to_the_hybrid_tail():
     def plan(total, *, base=0x26000, settings=20480, preapp=98304, image=686136, old=686136):
         return ml.nrf52_hybrid_stage_plan(

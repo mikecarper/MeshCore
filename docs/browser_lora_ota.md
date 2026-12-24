@@ -428,6 +428,19 @@ even when they are scattered. Apply within 15
 minutes of completion or cancel the transfer to release the pages early.
 The settings files stay on the radio.
 
+On compatible internal-storage receivers, `ota self` can end in `est:176K`.
+This estimates the complete delta package for an update the same size as
+the running application, including metadata. For example, a 696 KiB app at
+`0x26000` leaves 100 KiB above the app. Subtract 8 KiB for rewriting, add
+64 KiB of retained RAM and a live `spill=20480` estimate to get 176 KiB.
+The browser recalculates the limit for the selected images. A larger image
+or workspace can reduce it. Older receivers can omit the estimate.
+
+Experimental GP24 builds on RAK3401 and T096 can report `preapp=98304`
+after replacing S140. Only their dedicated signed updates can use those
+24 pages. The same example then allows 272 KiB. Use the single-update
+controls with a signing key or a signed delta and its matching new image.
+
 Preparation failures include the installed and selected filenames, versions,
 full firmware hashes, retained-RAM check, search result and flash budget in
 the diagnostic log. Passwords and local file paths are omitted.
@@ -686,10 +699,10 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=settings-space-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=stage-capacity-1"></script>
 <script src="../_javascript/lora_ota_package.js?v=otafix-tail-1"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
-<script src="../_javascript/lora_ota_delta.js?v=settings-space-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=stage-capacity-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
@@ -723,4 +736,4 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_browser.js?v=settings-space-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=stage-capacity-1"></script>

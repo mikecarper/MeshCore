@@ -353,6 +353,33 @@ def nrf52_stage_ceiling_for_layout(linked_app_end: int, uses_internal_extrafs: b
     return NRF52_EXTRAFS_START
 
 
+def nrf52_hybrid_stage_capacity(app_base: int, app_end: int, stage_ceiling: int,
+                                *, image_size: int, settings_spill: int = 0,
+                                preapp_spill: int = 0) -> int:
+    """Maximum complete delta for a verified minimum-workspace hybrid profile.
+
+    Image lengths include EndF. The receiver's spill count already includes
+    any reusable rewrite pages. No tail is usable without a flash header page.
+    """
+    page = NRF52_FLASH_PAGE
+    if (stage_ceiling != NRF52_APP_END or
+            app_base not in (NRF52_APP_BASE_S140_V6, NRF52_APP_BASE_S140_V7) or
+            not app_base < app_end <= stage_ceiling or
+            not 0 < image_size <= stage_ceiling - app_base or
+            not 0 <= settings_spill <= 8 * page or settings_spill % page):
+        return 0
+    if preapp_spill and (preapp_spill != NRF52_PREAPP_SPILL or
+                         app_base != NRF52_APP_BASE_S140_V6 or
+                         app_end - app_base > NRF52_GP24_APP_LIMIT or
+                         image_size > NRF52_GP24_APP_LIMIT or
+                         settings_spill < 2 * page):
+        return 0
+    floor = max(app_end + 2 * page, app_base + image_size)
+    flash = stage_ceiling - (floor + page - 1) // page * page
+    return (flash + NRF52_HYBRID_RAM_SIZE + settings_spill + preapp_spill
+            if flash >= page else 0)
+
+
 def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                             stage_ceiling: int, *, image_size: int = 0,
                             settings_spill: int = 0,
@@ -370,26 +397,18 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
             not (app_base <= app_end <= stage_ceiling) or
             total_size < 8 + 197 + 5 or total_size > 0xFFFFFFFF):
         return None
-    if preapp_spill and (preapp_spill != NRF52_PREAPP_SPILL or
-                         app_base != NRF52_APP_BASE_S140_V6 or
-                         app_end - app_base > NRF52_GP24_APP_LIMIT or
-                         image_size > NRF52_GP24_APP_LIMIT or
-                         settings_spill < 2 * NRF52_FLASH_PAGE):
-        return None
     flash_needed = max(NRF52_FLASH_PAGE,
                        max(0, total_size - NRF52_HYBRID_RAM_SIZE))
     flash_len = ((flash_needed + NRF52_FLASH_PAGE - 1) //
                  NRF52_FLASH_PAGE) * NRF52_FLASH_PAGE
-    if settings_spill:
-        page = NRF52_FLASH_PAGE
-        if (not 0 < settings_spill <= 8 * page or settings_spill % page or
-                not 0 < image_size <= stage_ceiling - app_base):
+    if settings_spill or preapp_spill or image_size:
+        capacity = nrf52_hybrid_stage_capacity(
+            app_base, app_end, stage_ceiling, image_size=image_size,
+            settings_spill=settings_spill, preapp_spill=preapp_spill)
+        if total_size > capacity:
             return None
-        floor = max(app_end + 2 * page, app_base + image_size)
-        floor = ((floor + page - 1) // page) * page
-        if floor >= stage_ceiling:
-            return None
-        flash_len = min(flash_len, stage_ceiling - floor)
+        flash_len = min(flash_len, capacity - NRF52_HYBRID_RAM_SIZE -
+                        settings_spill - preapp_spill)
     if flash_len >= total_size or flash_len > stage_ceiling - app_end:
         return None
     ram_len = total_size - flash_len

@@ -188,6 +188,20 @@ test('cold preparation does not hide real errors or touch other boards', async (
   assert.equal(checks.coldRakStatus(fixture.beforeStatus.replace('no download','download: active')),null);
 });
 
+test('an internal estimate survives cold RAK preparation and is never a storage proof', async () => {
+  const fixture=coldRakFixture({hw:'RAK_3401',backend:'internal',auto:true}), calls=[];
+  fixture.afterSelf+=' | est:176K';
+  const {status,self}=await checks.readReceiver(coldReader(fixture,calls));
+  assert.equal(self,fixture.afterSelf);
+  assert.match(checks.availability(status,self).message,/176 KiB/);
+  assert.equal(calls.filter(x=>x==='ota bootloader status').length,1);
+  for (const backend of ['QSPI','SD']) {
+    const bad=coldRakFixture({hw:'RAK4631',backend,auto:true});
+    bad.afterSelf+=' | est:176K';
+    await assert.rejects(checks.readReceiver(coldReader(bad,[])),/estimate/);
+  }
+});
+
 test('cold preparation requires matching bootloader, image, and storage evidence', async () => {
   for(const mutate of [
     f=>f.boot=f.boot.replace('2D0DF000','23818A80'),

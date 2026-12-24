@@ -123,6 +123,12 @@ def validate_package(package: Package, destination: Destination) -> None:
             raise ota.OtaError("The application package needs its expected post-install body hash.")
         if info.target_id != destination.target_id or info.hw_id != destination.hw_id:
             raise ota.OtaError("The firmware package is for a different board or role.")
+        if info.target_id in ota.GP24_TARGET_IDS and (
+            (info.target_id, info.hw_id) not in ota.GP24_TARGETS or not package.signer
+            or destination.platform != "nrf52" or destination.external_storage
+            or info.is_full or info.codec_id != ota.MOTA_CODEC_IN_PLACE or info.image_size > 696 * 1024
+        ):
+            raise ota.OtaError("GP24 requires a matching trusted signed in-place delta up to 696 KiB.")
         if info.fw_version <= destination.version:
             raise ota.OtaError("Choose firmware newer than the running version.")
         if not info.is_full and info.base_hash != destination.base_hash:
@@ -247,6 +253,11 @@ class DirectSession:
         external = bool(re.search(r"(?:QSPI|SD) apply OK|\bbl:(?:QSPI|SD)\b", combined))
         if re.search(r"(?:QSPI|SD) store:ERR|storage unsafe:|NO .*apply|bl:NONE", combined):
             raise ota.OtaError("The destination's storage or bootloader is not ready for LoRa updates.")
+        estimate = ota.staging_estimate_kib(self_status)
+        if estimate is not None:
+            if not nrf or external:
+                raise ota.OtaError("Internal staging estimate conflicts with destination storage.")
+            self.progress(f"Estimated same-size delta container capacity: {estimate} KiB")
         boot, boot_version, codecs = None, None, 0x7 if not nrf else 0
         if nrf:
             try:
