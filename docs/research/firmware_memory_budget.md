@@ -633,6 +633,38 @@ reboot preserved both bonds. The LG automatically reconnected at MTU
 the saved subscription before resubscribing, then verified the image hash.
 The test ended with stealth off and OTAFIX 2.4.18 unchanged.
 
+#### Mercerwood follow-up with OTAFIX 2.4.22
+
+The T1000-E accepted the 40,960-byte bootloader over Secure Bluetooth
+DFU from the Pi. The package came from the standard
+[OTAFIX 2.4.22 release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.22).
+The receiver reported 40,960 bytes of separate staging space. After the
+update, `get bootloader.ver` returned `OTAFIX2.4.22`, `ota self` still
+returned `667C145DA9F596B7` and both clients reconnected without pairing.
+
+MeshCore Open 9.5.5 on the LG again selected Secure DFU for the Legacy
+ZIP and received `INVALID OBJECT`. This time the bootloader switched
+to Legacy-only advertising at the next Bluetooth address. The LG's
+**Retry bootloader** action tried the original address three times for
+30 seconds each. The Pi observed the Legacy service at the next address
+during those attempts. An updater needs to rediscover the bootloader
+and verify its identity before retrying. The Pi selected the verified
+`T1KE_DFU` device at the new address, sent the very same Legacy ZIP and
+read back `EA94B4B2147650E8` after activation.
+
+For this Android updater and OTAFIX 2.4.22, choose the **Secure DFU
+application ZIP** for the exact board. The LG installed the direct build
+from Bluefruit, then reinstalled the same image from the direct build.
+Each 660,164-byte transfer took 176.8 seconds, excluding bootloader entry
+and final reboot. Both passed object 24 without a disconnect and finished
+without a retry. All 324 cumulative CRC checks matched. Both runs returned
+`667C145DA9F596B7` after reboot.
+
+The updater still removed the LG bond after each update. The Pi retained
+its pairing and saved UART notification subscription. After pairing again,
+the LG reconnected without a PIN across an ordinary application reboot.
+The final configuration was direct SoftDevice with stealth off.
+
 iPhone interoperability remains untested. The RAK4631 was build-tested
 only. The direct backend remains opt-in.
 
