@@ -55,7 +55,8 @@ inline bool readOnly(const char* text) {
     "ota qspi", "ota stats", "ota ls", "get radio2", "get tempradio2", "get radio2.cross", "get radio2.only",
     "get radio2.status", "get radioat", "get tempradioat", "get radioat2",
     "get tempradioat2", "get repeat", "get radio.flood", "get radio2.flood",
-    "get ota.direct", "get ota.direct.capabilities", "get ota.direct.radio", "ota folder"
+    "get ota.direct", "get ota.direct.capabilities", "get ota.direct.radio", "ota folder",
+    "get ota.gfsk", "get ota.gfsk 433", "get ota.gfsk 864", "get ota.gfsk 915"
   };
   for (auto item : allowed) if (!strcmp(text, item)) return true;
   if (!strncmp(text, "ota ls ", 7)) {
@@ -101,6 +102,13 @@ inline bool command(const uint8_t* data, size_t len, bool remote) {
   if (remote && len == 23 && !memcmp(text, "ota pull ", 9) &&
       hexadecimal(text + 9, 8) && !memcmp(text + 17, " flash", 6)) return true;
   if (remote && len == 80 && !memcmp(text, "ota installhash ", 16) && hexadecimal(text + 16, 64)) return true;
+  if (remote && !strncmp(text, "ota resident", 12)) {
+    const char* args = text + 12;
+    return !*args || !strcmp(args, " pins") || !strcmp(args, " apps") ||
+        !strcmp(args, " loan on") || !strcmp(args, " loan off") ||
+        (len == 26 && !memcmp(args, " pull ", 6) && hexadecimal(args + 6, 8)) ||
+        (len == 85 && !memcmp(args, " install ", 9) && hexadecimal(args + 9, 64));
+  }
   return false;
 }
 

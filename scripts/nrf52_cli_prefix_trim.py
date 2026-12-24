@@ -19,8 +19,8 @@ SOURCES = {
         '32c7ae957847805d3790fe64d570b2f994486041c0fce1d1aac1988fa229084e',
         '4c95ba4214a3b9e8f7f4181ddfe7ac42c302758d43916d805b8bb1a7c014458c'),
     'src/helpers/ota/OtaCli.cpp': (
-        '415966e9208ce9ab77e72fc53edf5389e773cf22a5a7d881ab4357d32fba30d8',
-        'ed7f1cfb539b899bd0db0c36fc3723022faaf5aaebe5bdd686559470850af959'),
+        '5a89522de924d58c05bbed5a4e62ae8c2b7a43fd164507aa11c247413d409594',
+        '12891ebdfade7aff3cf74719e0477999c64deb154785e9ebad8658a0e01492e1'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
@@ -43,7 +43,7 @@ CASES = {
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 6),
          ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 13))),
     'src/helpers/ota/OtaCli.cpp': (
-        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 92),)),
+        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 94),)),
 }
 
 # Only pairs whose full and compact forms have the same reviewed prefix are

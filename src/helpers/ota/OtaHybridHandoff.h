@@ -71,12 +71,17 @@ inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
                                              uint32_t flash_len,
                                              uint32_t ram_len, uint16_t spill_mask = 0) {
   // Low byte selects borrowed FS pages. Only the matched split profile
-  // may use the high byte, a contiguous count from MOTA_PREAPP_BEGIN.
+  // may use the high byte, a contiguous count from the active storage floor.
   const unsigned pages = spill_mask >> 8;
   const unsigned fs = spill_mask & 0xffu;
-  if (pages > MOTA_NRF52_PREAPP_SPILL / MOTA_NRF52_FLASH_PAGE ||
+#if MOTA_PREAPP_PAGES == 37
+  const uint32_t available = pages ? MOTA_PREAPP_END - mota_gp37_storage_begin() : 0;
+#else
+  constexpr uint32_t available = MOTA_NRF52_PREAPP_SPILL;
+#endif
+  if (pages > available / MOTA_NRF52_FLASH_PAGE ||
       (pages && (flash_start < MOTA_PREAPP_END + MOTA_NRF52_WORK_SPILL ||
-                 (fs && pages * MOTA_NRF52_FLASH_PAGE != MOTA_NRF52_PREAPP_SPILL))) ||
+                 (fs && pages * MOTA_NRF52_FLASH_PAGE != available))) ||
       total < MOTA_NRF52_CONTAINER_MIN_SIZE ||
       flash_len < MOTA_NRF52_FLASH_PAGE ||
       (flash_start & (MOTA_NRF52_FLASH_PAGE - 1u)) != 0u ||

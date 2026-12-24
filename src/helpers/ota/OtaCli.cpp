@@ -132,6 +132,11 @@ static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expe
       store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
       store.write_start() != RESIDENT_STAGE) return false;
   const auto check = ota_verify(store, c.allow, manifest);
+#if MOTA_PREAPP_PAGES == 37
+  const auto* pins = ota_resident_pins();
+  if (pins && memcmp(check.container_hash, pins + (target == RESIDENT_S140 ? 0 : 32), 32))
+    return false;
+#endif
   if (!check.auto_appliable() || !check.container_hash_ok ||
       (expected && memcmp(check.container_hash, expected, 32)) ||
       !store.approve_for_application(check.container_hash)) return false;
@@ -161,7 +166,7 @@ void ota_s140_recovery_tick(OtaContext& c) {
     return;
   }
   recovery = S140Recovery::Done;
-  if (state != OtaManager::IDLE || ota_s140_loan || ota_s140_intact() ||
+  if (state != OtaManager::IDLE || !resident_restore_needed(ota_bootloader_last_rc()) ||
       !mota_preapp_loader_present() || !c.allow.count() || c.fetch_to_folder) return;
   c.manager.set_fetch_store(&c.fetch_store);
   const auto r = c.manager.pull_archive(S140_MID, RESIDENT_S140);
@@ -181,14 +186,35 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
 #if MOTA_PREAPP_PAGES == 37
   if (!*args || !strcmp(args, "status")) {
-    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu restore=0A058357 MCRFSD37",
-             ota_s140_intact() ? "s140" : "absent", ota_s140_loan ? "on" : "off",
-             (unsigned long)ota_preapp_capacity(ota_bootloader_ram_caps()));
+    const auto caps = ota_bootloader_ram_caps();
+    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu restore=0A058357 MCRFSD37%s",
+             ota_s140_intact() ? "s140" : ota_zephyr_intact() ? "zephyr" : "absent",
+             ota_s140_loan ? "on" : "off", (unsigned long)ota_preapp_capacity(caps),
+             caps.resident_pins ? " tiers=3" : "");
+    return;
+  }
+  if (!strcmp(args, "pins") || !strcmp(args, "apps")) {
+    const auto* pins = ota_resident_pins();
+    if (!pins) {
+      strcpy(reply, "ERR resident pins unavailable");
+      return;
+    }
+    const bool apps = !strcmp(args, "apps");
+    if (apps) pins += 64;
+    char first[65], second[65];
+    mesh::Utils::toHex(first, pins, 32);
+    mesh::Utils::toHex(second, pins + 32, 32);
+    snprintf(reply, 160, apps ? "app=%s app2=%s" : "s140=%s zephyr=%s", first, second);
     return;
   }
   if (idle && !c.installHandoffPending() &&
       (!strcmp(args, "loan on") || !strcmp(args, "loan off"))) {
-    ota_s140_loan = !strcmp(args, "loan on");
+    const bool enable = !strcmp(args, "loan on");
+    if (enable && ota_zephyr_intact()) {
+      strcpy(reply, "ERR restore S140 before enabling full loan");
+      return;
+    }
+    ota_s140_loan = enable;
     strcpy(reply, ota_s140_loan ? "OK S140 space available if needed until reset" : "OK loan off");
     return;
   }
@@ -215,8 +241,8 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
       return;
     }
 #if MOTA_PREAPP_PAGES == 37
-    if (!target || memcmp(expected, S140_MID, 4)) {
-      strcpy(reply, "ERR need absent S140 and matching restore MID");
+    if (!target || memcmp(expected, target == RESIDENT_S140 ? S140_MID : ZEPHYR_MID, 4)) {
+      strcpy(reply, "ERR resident MID or direction mismatch");
       return;
     }
     recovery = S140Recovery::Done;
@@ -231,13 +257,15 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   }
 #if MOTA_PREAPP_PAGES == 24
   if (!strcmp(args, "probe") && target == RESIDENT_S140 && idle) {
+#elif MOTA_PREAPP_PAGES == 37
+  if (!strcmp(args, "probe") && ota_resident_pins() && ota_zephyr_intact() && idle) {
+#endif
     ota_arm_resident_reboot(RESIDENT_PROBE);
     c.bootloader_apply_pending = false;
     c.apply_pending = true;
     strcpy(reply, "OK starting Zephyr Bluetooth probe");
     return;
   }
-#endif
   if (!strncmp(args, "install ", 8) && parse_hex_exact(args + 8, expected, 32)) {
     if (!approve_resident(c, target, expected)) {
       strcpy(reply, "ERR resident signature, hash or approval failed");

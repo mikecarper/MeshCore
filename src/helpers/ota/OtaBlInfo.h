@@ -50,6 +50,9 @@ struct OtaRamCaps {
 #if defined(MOTA_PREAPP_PAGES)
   bool preapp = false;
 #endif
+#if MOTA_PREAPP_PAGES == 37
+  const uint8_t* resident_pins = nullptr;
+#endif
 };
 
 inline bool ota_ram_caps_exact(const uint8_t raw[16]) {
@@ -92,7 +95,11 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
 #if defined(MOTA_PREAPP_PAGES)
   result.preapp = result.settings_spill && len - next >= 16u &&
                   !memcmp(bytes + next + 8u, MOTA_PREAPP_MARKER, 8);
-#if defined(MESH_NRF52_RESIDENT_UPDATE)
+#if MOTA_PREAPP_PAGES == 37
+  if (result.preapp) result.resident_pins = mota_gp37_pins(bytes + next + 16u, len - next - 16u);
+  result.preapp = result.preapp && (result.resident_pins ||
+      (len - next >= 24u && !memcmp(bytes + next + 16u, MOTA_RESIDENT_MARKER, 8)));
+#elif defined(MESH_NRF52_RESIDENT_UPDATE)
   result.preapp = result.preapp && len - next >= 24u &&
                   !memcmp(bytes + next + 16u, MOTA_RESIDENT_MARKER, 8);
 #endif
@@ -116,7 +123,13 @@ inline uint32_t ota_preapp_capacity(const OtaRamCaps& caps) {
   if (caps.preapp && caps.settings_spill && ota_bootloader_supports_hybrid(caps) &&
       mota_nrf52_app_base() == MOTA_PREAPP_END &&
       ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED &&
-      mota_preapp_no_softdevice()) return MOTA_NRF52_PREAPP_SPILL;
+      mota_preapp_no_softdevice()) {
+#if MOTA_PREAPP_PAGES == 37
+    if (mota_gp37_storage_begin() == MOTA_GP37_ZEPHYR_BEGIN)
+      return caps.resident_pins ? MOTA_PREAPP_END - MOTA_GP37_ZEPHYR_BEGIN : 0;
+#endif
+    return MOTA_NRF52_PREAPP_SPILL;
+  }
 #else
   (void)caps;
 #endif

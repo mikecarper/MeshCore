@@ -26,9 +26,9 @@ ENTRY allowed(uint32_t address) { return mesh_nvmc_address_allowed(address); }
 #if MOTA_PREAPP_PAGES == 37
 // The hybrid store fixture covers the full digest and loan policy. Supply
 // both outcomes here to exercise the real SVC wrappers and NVMC writer.
-static volatile bool available;
-extern "C" bool mota_s140_storage_available(void) { return available; }
-ENTRY permit(uint32_t value) { available = value; return available; }
+static volatile uint32_t floor_address = 0x26000;
+extern "C" uint32_t mota_gp37_storage_begin(void) { return floor_address; }
+ENTRY permit(uint32_t value) { floor_address = value; return floor_address; }
 #endif
 """
 
@@ -216,7 +216,7 @@ class OptionalS140Test(unittest.TestCase):
             self.assertEqual(app.call("allowed", address), 0)
             self.assertEqual(preapp(address), -1)
         self.assertEqual(cpu.mem_read(0x1000, len(s140)), s140)
-        self.assertEqual(app.call("permit", 1), 1)
+        self.assertEqual(app.call("permit", 0x1000), 0x1000)
         for invalid in (b"MOTAGP24MOTASD01", b"MOTAGP24MOTASD02", b"MOTAGP37MOTASD01",
                         b"MOTAGP37MOTASD0\xff"):
             cpu.mem_write(0xF4000, marker + invalid)
@@ -260,13 +260,24 @@ class OptionalS140Test(unittest.TestCase):
             self.assertEqual(preapp(address, 1024), 1024)
             self.assertEqual(len(erases), before)  # duplicate radio block
         self.assertEqual(cpu.mem_read(0x1000, len(s140)), expected)
-        self.assertEqual(app.call("permit", 0), 0)
+        self.assertEqual(app.call("permit", 0x26000), 0x26000)
         self.assertEqual(preapp(0x1000), -1)
         direct_mbr()
         self.assertEqual(app.word(0x4001E504), 0)
         self.assertEqual(cpu.mem_read(0, 4096), mbr)
         self.assertEqual(cpu.mem_read(0x26000, 4096), code)
         self.assertEqual(cpu.mem_read(0xF4000, len(valid)), valid)
+        # Only the pinned three-tier loader may use the Zephyr tail.
+        sd03 = marker + b"MOTAGP37MOTASD03"
+        cpu.mem_write(0xF4000, sd03)
+        self.assertEqual(app.call("permit", 0xE000), 0xE000)
+        self.assertEqual(preapp(0xE000), -1)
+        cpu.mem_write(0xF4000, sd03 + bytes(range(128)))
+        self.assertEqual(app.call("allowed", 0xDFFF), 0)
+        self.assertEqual(preapp(0xDFFC), -1)
+        self.assertEqual(preapp(0xE000), 4)
+        self.assertEqual(preapp(0x25FFC), 4)
+        self.assertEqual(cpu.mem_read(0x1000, 13 * 4096), expected[:13 * 4096])
 
 
 if __name__ == "__main__":

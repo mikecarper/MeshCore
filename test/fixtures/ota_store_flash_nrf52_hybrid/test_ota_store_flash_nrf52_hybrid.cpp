@@ -49,6 +49,10 @@ static uint8_t* tail_view(uint32_t address) {
 #define MOTA_TEST_PREAPP_VIEW(address) tail_view(address)
 
 extern "C" bool mota_preapp_loader_present(void) {
+#if MOTA_PREAPP_PAGES == 37
+  auto* const p = reinterpret_cast<uint8_t*>(0xF4000u + 48);
+  if (!std::memcmp(p, loader_markers, 16) && mota_gp37_pins(p + 16, 136)) return true;
+#endif
   return !std::memcmp(reinterpret_cast<void*>(0xF4000u + 48), loader_markers, 24);
 }
 
@@ -110,12 +114,14 @@ bool ota_self_firmware(SelfFwInfo& out) {
 }  // namespace ota
 }  // namespace mesh
 
-#if defined(MOTA_PREAPP_PAGES)
 // Leave the host's protected low addresses alone. The two SD header words
 // are relocated into a page separate from the pre-application storage.
-static constexpr uintptr_t FLASH_MAP_START = MOTA_TEST_SD_INFO;
+// The dev-resume fixture shares the mappings starting at this declaration.
+static constexpr uintptr_t FLASH_MAP_START =
+#if defined(MOTA_PREAPP_PAGES)
+    MOTA_TEST_SD_INFO;
 #else
-static constexpr uintptr_t FLASH_MAP_START = 0x00020000u;
+    0x00020000u;
 #endif
 static constexpr size_t FLASH_MAP_SIZE = 0x00100000u - FLASH_MAP_START;
 static constexpr uintptr_t RAM_MAP_START = 0x20000000u;
@@ -189,6 +195,7 @@ static void reset_target_memory() {
   std::memset(g_tail, 0xFF, sizeof(g_tail));
   mesh::ota::ota_s140_loan = false;
   mesh::ota::s140_intact = -1;
+  mesh::ota::zephyr_intact = -1;
 #endif
   std::memset(reinterpret_cast<void*>(FLASH_MAP_START), 0xFF, FLASH_MAP_SIZE);
   std::memset(reinterpret_cast<void*>(RAM_MAP_START), 0, RAM_MAP_SIZE);
@@ -1056,6 +1063,92 @@ static void loan_lifecycle() {
   InternalFS.used = 3;
   g_app_size = 0x80000u;
 }
+
+static void tiered_loader() {
+  prepare_loan();
+  OtaStoreFlashNrf52 store;
+  auto probe = [&]() { return store.plan_layout(true, 53248, 413, 53248, false); };
+  CHECK(!probe() && !ota_resident_pins()); // SD02 has no Zephyr target.
+  marker[23] = '3';
+  CHECK(!probe() && !ota_bootloader_ram_caps().preapp);
+  auto* pins = marker + 24;
+  for (unsigned i = 0; i < 128; ++i) pins[i] = i;
+  CHECK(!ota_ram_caps_scan_aligned(marker - 16, 16 + 24 + 127).preapp);
+  CHECK(ota_ram_caps_scan_aligned(marker - 16, 16 + 24 + 128).resident_pins == pins);
+  CHECK(ota_resident_pins() == pins && resident_destination() == RESIDENT_ZEPHYR);
+  CHECK(resident_app_pinned(pins + 64) && resident_app_pinned(pins + 96));
+  CHECK(!resident_app_pinned(pins));
+  std::memset(pins + 96, 0, 32); // single application pair
+  CHECK(ota_resident_pins() == pins && !resident_app_pinned(pins + 96));
+  CHECK(!resident_restore_needed(0xB8));
+  CHECK(probe());
+  marker[23] = '2';
+  CHECK(!store.begin(53666));
+  marker[23] = '3';
+  ota_s140_loan = true;
+  CHECK(!probe() && plan_delta(store, limit));
+  ota_s140_loan = false;
+  CHECK(probe() && store.begin(53666));
+  CHECK(!store.is_hybrid() && store.write_start() == 0xDF000);
+  auto data = patterned_container(53666);
+  auto* mf = data.data() + 8;
+  mf[1] = MFLAG_SIGNED | MFLAG_FULL;
+  wr_u32le(mf + 3, RESIDENT_ZEPHYR);
+  wr_u32le(mf + 7, 1);
+  wr_u32le(mf + 11, 53248);
+  mf[56] = CODEC_FULL;
+  std::memcpy(mf + 57, RESIDENT_HW, 32);
+  MotaManifest manifest;
+  CHECK(mota_parse_manifest(mf, MOTA_MFL, manifest));
+  // Test the admission metadata separately from payload verification.
+  CHECK(!resident_manifest(manifest, RESIDENT_ZEPHYR));
+  manifest.image_hash = ZEPHYR_SHA256;
+  manifest.merkle_root = ZEPHYR_MID;
+  CHECK(resident_manifest(manifest, RESIDENT_ZEPHYR));
+  CHECK(!resident_manifest(manifest, RESIDENT_S140));
+  CHECK(store.write(0, data.data(), data.size()) && store.finalize());
+  CHECK(!std::memcmp(stage, data.data(), data.size()));
+  for (auto b : g_tail) CHECK(b == 0xA6);
+  store.clear();
+
+  // Model a verified Zephyr boot. An immediate S140 restore would undo
+  // the swap before the delta can start. A successful delta enables it.
+  s140_intact = 0;
+  zephyr_intact = 1;
+  CHECK(!resident_restore_needed(0) && !resident_restore_needed(0xA9));
+  CHECK(!resident_restore_needed(0xB9) && resident_restore_needed(0xB8));
+  CHECK(resident_destination() == RESIDENT_S140 && plan(store) && !probe());
+  CHECK(mota_gp37_storage_begin() == 0xE000);
+  char reply[120];
+  ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
+  CHECK(std::strstr(reply, "spill=24576 preapp=98304"));
+  constexpr uint32_t size = 276 * 1024;
+  CHECK(ota_delta_estimate(store.capacity(), ota_bootloader_ram_caps()) == size);
+  CHECK(!plan_delta(store, size + 1));
+  CHECK(plan_delta(store, size) && store.begin(size));
+  CHECK(store.preapp_bytes() == 24 * 4096);
+  data = patterned_container(size);
+  for (unsigned i = first; i < size; ++i) data[i] ^= 1 + (i - first) / 4096;
+  CHECK(store.write(0, data.data(), first + 24 * 4096));
+  CHECK(!ota_settings().owner);
+  for (unsigned i = 0; i < 13 * 4096; ++i) CHECK(g_tail[i] == 0xA6);
+  CHECK(!std::memcmp(tail_view(0xE000), data.data() + first, 24 * 4096));
+  CHECK(store.write(size - 16384, data.data() + size - 16384, 16384));
+  CHECK(store.finalize() && ota_settings().owner == &store);
+  std::vector<uint8_t> copy(size);
+  CHECK(store.read(0, copy.data(), size) && copy == data);
+  uint8_t hash[32] = {2};
+  CHECK(store.approve_for_application(hash) && store.publish_hybrid_handoff());
+  auto* auth = reinterpret_cast<uint8_t*>(MOTA_HYBRID_AUTH_ADDR);
+  CHECK(mota_hybrid_auth_valid(auth) && auth[14] == 0x6C && auth[15] == 24);
+  marker[23] = '2';
+  CHECK(!store.publish_hybrid_handoff()); // A loader without this layout is ineligible.
+  store.clear();
+  zephyr_intact = 0;
+  CHECK(resident_restore_needed(0)); // No resident after a failed full loan.
+  InternalFS.used = 3;
+  g_app_size = 0x80000u;
+}
 #endif
 
 static void split_s140_lifecycle() {
@@ -1218,9 +1311,11 @@ int main() {
   std::puts("PASS: GP37 loader, permission and capacity gates");
   resident::loan_lifecycle();
   std::puts("PASS: GP37 preserves S140 for small deltas and borrows all 37 pages when needed");
+  resident::tiered_loader();
+  std::puts("PASS: GP37 SD03 pins, Zephyr swap, protected 24-page staging and recovery");
   resident::split_s140_lifecycle();
   std::puts("PASS: GP37 S140 pins, in-place 24-page tail and cold cancellation");
-  std::puts("15 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  std::puts("16 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #else
   std::puts("12 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #endif

@@ -99,9 +99,15 @@ static const uint32_t MOTA_NRF52_HYBRID_RAM_SIZE  = 0x00010000u;
 #if defined(MOTA_PREAPP_PAGES)
 inline uint8_t mota_nrf52_preapp_pages(uint32_t ram_len, uint32_t available) {
   const uint32_t start = MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL;
-  if (available != MOTA_PREAPP_BYTES || ram_len <= start) return 0;
+  if (ram_len <= start) return 0;
+#if MOTA_PREAPP_PAGES == 37
+  if (available != MOTA_PREAPP_BYTES && available != MOTA_PREAPP_END - MOTA_GP37_ZEPHYR_BEGIN)
+    return 0;
+#else
+  if (available != MOTA_PREAPP_BYTES) return 0;
+#endif
   const uint32_t extra = ram_len - start;
-  return extra >= available ? MOTA_PREAPP_PAGES : 1u + (extra - 1u) / MOTA_NRF52_FLASH_PAGE;
+  return extra >= available ? available / MOTA_NRF52_FLASH_PAGE : 1u + (extra - 1u) / MOTA_NRF52_FLASH_PAGE;
 }
 #endif
 

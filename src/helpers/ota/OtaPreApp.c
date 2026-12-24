@@ -29,7 +29,11 @@ bool mota_preapp_loader_present(void) {
   }
   if (!match || match > end - 16) return false;
   if (!memcmp(match, "MOTASTOR", 8)) match += 16;
-#if defined(MESH_NRF52_RESIDENT_UPDATE)
+#if MOTA_PREAPP_PAGES == 37
+  return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16) &&
+         (!memcmp(match + 16, MOTA_RESIDENT_MARKER, 8) ||
+          mota_gp37_pins(match + 16, end - (match + 16)));
+#elif defined(MESH_NRF52_RESIDENT_UPDATE)
   return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER MOTA_RESIDENT_MARKER, 24);
 #else
   return match <= end - 16 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16);
@@ -37,6 +41,9 @@ bool mota_preapp_loader_present(void) {
 }
 
 int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len) {
+#if MOTA_PREAPP_PAGES == 37
+  if (address < mota_gp37_storage_begin()) return -1;
+#endif
   if (!data || !mota_preapp_span(address, len) || SCB->VTOR != MOTA_PREAPP_END ||
       NRF_FICR->INFO.PART != 0x52840 || NRF_FICR->CODEPAGESIZE != sizeof(page) ||
       NRF_UICR->NRFFW[0] != 0xf4000u ||

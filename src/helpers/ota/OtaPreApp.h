@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#define MOTA_PREAPP_END   0x26000u
+
 // Only the dedicated split layout reserves these pages. The MBR and
 // resident image (including any erased padding) always stay below them.
 // Never search firmware for 0xff or infer ownership from a missing SD.
@@ -13,10 +15,32 @@
 #define MOTA_PREAPP_BEGIN 0x01000u
 #define MOTA_PREAPP_MARKER "MOTAGP37"
 #define MOTA_RESIDENT_MARKER "MOTASD02"
+#define MOTA_GP37_ZEPHYR_BEGIN 0x0E000u
+#include <string.h>
+
+// SD03 keeps normalized S140 and Zephyr package digests followed by
+// two application digests (including EndF). Only app2 can be absent.
+static inline const uint8_t* mota_gp37_pins(const uint8_t* marker, size_t length) {
+  if (length < 136 || memcmp(marker, "MOTASD03", 8)) return NULL;
+  const uint8_t* pins = marker + 8;
+  if (!memcmp(pins, pins + 32, 32) || !memcmp(pins + 64, pins + 96, 32)) return NULL;
+  for (unsigned i = 0; i < 128; i += 32) {
+    uint8_t any = 0, all = 0xff;
+    for (unsigned j = i; j < i + 32; ++j) {
+      any |= pins[j];
+      all &= pins[j];
+    }
+    if ((!any && i != 96) || all == 0xff) return NULL;
+  }
+  return pins;
+}
 #ifdef __cplusplus
 extern "C"
 #endif
-bool mota_s140_storage_available(void);
+uint32_t mota_gp37_storage_begin(void);
+static inline bool mota_s140_storage_available(void) {
+  return mota_gp37_storage_begin() < MOTA_PREAPP_END;
+}
 #elif defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES == 24
 #define MOTA_PREAPP_BEGIN 0x0E000u
 #define MOTA_PREAPP_MARKER "MOTAGP24"
@@ -28,7 +52,6 @@ bool mota_s140_storage_available(void);
 #else
 #error "Unknown pre-application staging layout"
 #endif
-#define MOTA_PREAPP_END   0x26000u
 #define MOTA_PREAPP_BYTES (MOTA_PREAPP_END - MOTA_PREAPP_BEGIN)
 
 #if defined(MOTA_PREAPP_PAGES)

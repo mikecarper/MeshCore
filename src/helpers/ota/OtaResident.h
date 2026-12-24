@@ -64,17 +64,47 @@ constexpr uint8_t S140_SHA256[32] = {
   0x0b,0x7a,0xea,0x26,0x89,0x61,0xfe,0x88,0x36,0xf9,0x3a,0x70,0xbe,0x57,0x66,0x95
 };
 constexpr uint8_t S140_MID[4] = {0x0A,0x05,0x83,0x57};
+// Packed GP24 probe binaries, padded to 13 pages. SD03 authorizes a new
+// signed file for this board's GP37 target, never a GP24 container.
+#if defined(RAK_3401)
+constexpr uint8_t ZEPHYR_SHA256[32] = {
+  0x59,0x18,0xcf,0x06,0x08,0x02,0xbf,0x97,0x9a,0xbd,0x21,0x59,0xa0,0x2f,0x72,0xf1,
+  0x34,0xca,0x4b,0xab,0x01,0xbb,0x79,0x3c,0xfa,0xe0,0x08,0x1d,0xa0,0xc0,0x67,0xb4
+};
+constexpr uint8_t ZEPHYR_MID[4] = {0x21,0x0F,0x7D,0x49};
+#else
+constexpr uint8_t ZEPHYR_SHA256[32] = {
+  0xee,0xe0,0x8c,0x32,0x3e,0x08,0xf7,0xaf,0x38,0x87,0xef,0xc6,0x57,0xa9,0x50,0x3b,
+  0x51,0x31,0xca,0x07,0xcc,0x3c,0x11,0xb0,0x56,0xf7,0xa7,0x33,0x7b,0xde,0x04,0xcd
+};
+constexpr uint8_t ZEPHYR_MID[4] = {0x36,0x0D,0x99,0x7C};
+#endif
 bool ota_s140_intact();
+bool ota_zephyr_intact();
+const uint8_t* ota_resident_pins();
 extern bool ota_s140_loan;
 struct OtaContext;
 void ota_s140_recovery_tick(OtaContext& c);
+inline bool resident_app_pinned(const uint8_t* image_hash) {
+  const auto* pins = ota_resident_pins();
+  if (!pins) return mota_preapp_loader_present();  // SD02 verifies its own pins on reboot.
+  static constexpr uint8_t zero[32] = {};
+  return !memcmp(image_hash, pins + 64, 32) ||
+         (memcmp(pins + 96, zero, 32) && !memcmp(image_hash, pins + 96, 32));
+}
+inline bool resident_restore_needed(uint8_t last_rc) {
+  // SD03 reports 0xA9 for resident activation. Only an actual delta success
+  // requests automatic restoration while the Zephyr probe is still intact.
+  return !ota_s140_loan && !ota_s140_intact() && (!ota_zephyr_intact() || last_rc == 0xB8);
+}
 #endif
 
 // The loader authenticates the complete current stack before booting.
 // The application independently rules out a torn or wrong-size S140 header.
 inline uint32_t resident_destination() {
 #if MOTA_PREAPP_PAGES == 37
-  return ota_s140_intact() ? 0 : RESIDENT_S140;
+  if (!ota_s140_intact()) return RESIDENT_S140;
+  return ota_resident_pins() && !ota_s140_loan ? RESIDENT_ZEPHYR : 0;
 #else
   if (mesh_nrf52_has_s140()) return RESIDENT_ZEPHYR;
   return mota_preapp_no_softdevice() ? RESIDENT_S140 : 0;
@@ -83,20 +113,19 @@ inline uint32_t resident_destination() {
 
 inline bool resident_geometry(uint32_t target, uint32_t size, uint32_t offset) {
 #if MOTA_PREAPP_PAGES == 37
-  return target == RESIDENT_S140 && size == RESIDENT_S140_SIZE && offset == RESIDENT_S140_OFFSET;
-#else
+  if (target == RESIDENT_ZEPHYR && !ota_resident_pins()) return false;
+#endif
   return ((target == RESIDENT_ZEPHYR && size == RESIDENT_ZEPHYR_SIZE) ||
           (target == RESIDENT_S140 && size == RESIDENT_S140_SIZE)) &&
          offset == 8 + MOTA_MFL + 4 * (size / 1024);
-#endif
 }
 
 inline bool resident_manifest(const MotaManifest& m, uint32_t target) {
   static const uint8_t zero[8] = {};
   return m.format_ver == MOTA_APP_FORMAT_VER && m.flags == (MFLAG_FULL | MFLAG_SIGNED) &&
 #if MOTA_PREAPP_PAGES == 37
-      !memcmp(m.image_hash, S140_SHA256, sizeof(S140_SHA256)) &&
-      !memcmp(m.merkle_root, S140_MID, sizeof(S140_MID)) &&
+      !memcmp(m.image_hash, target == RESIDENT_S140 ? S140_SHA256 : ZEPHYR_SHA256, 32) &&
+      !memcmp(m.merkle_root, target == RESIDENT_S140 ? S140_MID : ZEPHYR_MID, 4) &&
 #endif
       m.hash_algo == HASH_ALGO_SHA256 && m.codec_id == CODEC_FULL &&
       m.target_id == target && m.fw_version == 1 && m.block_size_log2 == 10 &&

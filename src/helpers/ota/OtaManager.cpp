@@ -2006,14 +2006,14 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
   // A GP37 transfer can displace BLE recovery before install. Authenticate
   // even manual pulls before handing the first byte to the flash store.
   if (_archive_fetch) {
-    if (_fexpected_target != RESIDENT_S140) {
+    if (_fexpected_target != RESIDENT_S140 && _fexpected_target != RESIDENT_ZEPHYR) {
       failFetch(FETCH_ERROR_MANIFEST); return;
     }
   } else {
     SelfFwInfo base;
     if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||
         parsed.codec_id != CODEC_DETOOLS_INPLACE || !parsed.image_size ||
-        parsed.image_size > RESIDENT_APP_LIMIT || !_admit_manifest ||
+        parsed.image_size > RESIDENT_APP_LIMIT || !resident_app_pinned(parsed.image_hash) || !_admit_manifest ||
         !_admit_manifest(_admit_manifest_ctx, parsed) ||
         !ota_self_firmware(base) || !base.valid || base.target_id != RESIDENT_BOARD ||
         memcmp(base.body_hash, parsed.base_hash, 8) || memcmp(base.hw_id, parsed.hw_id, 32) ||

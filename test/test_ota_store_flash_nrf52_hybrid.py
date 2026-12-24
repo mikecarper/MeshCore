@@ -28,7 +28,8 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
     def run_resident_fixture(self, pages, rak, t096):
         for board, target in (("RAK_3401", rak), ("HELTEC_T096", t096)):
             with self.subTest(board=board):
-                self.run_fixture(15, f"-DMOTA_PREAPP_PAGES={pages}", "-DMOTA_TEST_SD_INFO=0x00010000u",
+                self.run_fixture(16 if pages == 37 else 15, f"-DMOTA_PREAPP_PAGES={pages}",
+                                 "-DMOTA_TEST_SD_INFO=0x00010000u",
                                  "-DMESH_NRF52_OPTIONAL_S140=1", "-DMESH_NRF52_RESIDENT_UPDATE=1",
                                  "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1", f"-D{board}=1",
                                  f"-DMOTA_TARGET_ID=0x{target:08X}u")
