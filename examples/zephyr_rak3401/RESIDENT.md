@@ -1,9 +1,9 @@
 # Swapping S140 and a packed Zephyr probe over LoRa
 
-This is a wired lab experiment for nRF52840 RAK3401 and Heltec T096
+This is a lab experiment for nRF52840 RAK3401 and Heltec T096
 repeaters with internal OTA storage. One MeshCore binary runs with either
-Nordic S140 6.1.1 or a packed Zephyr BLE probe below it. Only the stack
-area changes during the transfer. Keep a full flash and UICR backup and
+Nordic S140 6.1.1 or a packed Zephyr BLE probe below it. The application
+stays unchanged during a resident swap. Keep a full flash and UICR backup and
 an attached SWD probe. Initial provisioning requires a paired experimental
 OTAFIX build. Stock OTAFIX 2.4.22 alone cannot perform this operation.
 
@@ -43,7 +43,7 @@ applying a patch. They are already included in the 100 KiB above.
 | Flash outside settings | 100 KiB | 196 KiB |
 | With retained SRAM | 164 KiB | 260 KiB |
 | Also using three spare settings pages | 176 KiB | 272 KiB |
-| Instead using four spare settings pages | 180 KiB | 276 KiB |
+| With four spare settings pages | 180 KiB | 276 KiB |
 
 Read `ota self` for a same-size estimate such as `est:180K`. Check
 `ota ram` on the running device. For example, `spill=20480` includes
@@ -138,27 +138,77 @@ for a signed application delta between those images. Confirm the new
 base hash in `ota self` before continuing. Both images can run with
 either resident. A third application requires a new paired loader.
 
+## Test at the maximum size
+
+Use [capacity_fixture.py](capacity_fixture.py) only on the bench. It pads
+two application images to 696 KiB with different four-byte test tags,
+preserves the layout, updates EndF and changes how many bytes of the
+detools CRLE stream are literal to reach the exact container size.
+This deliberately inflates the patch. It does not measure normal delta
+sizes or change the production generator. The tool checks signatures
+and reconstruction offline. It needs detools 0.53.0 in addition to the
+packager dependencies.
+
+For example, with four spare settings pages use the same temporary key
+as the resident packager. Pass the resulting app1.hex and app2.hex to
+the packager before building the paired loader. Use a fresh directory
+for each run.
+
+```sh
+for mode in s140 zephyr; do
+  python3 examples/zephyr_rak3401/capacity_fixture.py --app "$APP_HEX" \
+    --resident "$mode" --free-pages 4 --key "$lab/bench.key" --out "$lab/$mode"
+done
+```
+
+Use `(spill - 8192) / 4096` from the live `ota ram` response for the number
+of spare settings pages. Confirm the requested resident and capacity
+before each transfer. If the free count changes, regenerate the package
+for the new count with the same application input and key. Each .args
+file lists the MID, block count, normalized digest and expected target
+hash. Serve only the intended .mota for each step. Ordinary Heltec T096
+internal repeater HEX files can also exercise the S140 case with a
+compatible settings-spill loader.
+
 ## Mercerwood results
 
 A T096 Companion served 52 Zephyr blocks and 148 Nordic blocks to the
 RAK3401 over LoRa. SWD verified the 96 KiB erased gap, original S140 on
 return, unchanged app and EndF, loader, MBR, MBR parameters, active bank
 and UICR. Two BLE connections echoed 40 frames totaling 8,722 bytes.
-The T096 receiver build passed host checks. Its S140 removal still
+The T096 GP24 receiver build passed host checks. Its S140 removal still
 requires a separate physical test with SWD attached.
 
-The final RAK3401 lab application occupies 634,360 bytes, or 620 KiB
+The unpadded RAK3401 lab application occupies 634,360 bytes, or 620 KiB
 after page rounding. The comparable baseline used 629,872 bytes, or
 616 KiB. The net flash gain for this build is 92 KiB. With the same
 size target and the observed three spare settings pages, the estimated
-package ceiling is 348 KiB with Zephyr. The 696 KiB boundary was
-exercised in host tests with synthetic images. On both board profiles
-the real store accepted the four budgets above with zero or three free
-settings pages and rejected one more byte in each case.
+package ceiling is 348 KiB with Zephyr. The host store tests covered the
+696 KiB boundary with zero, three, four and six spare settings pages on
+both profiles. Each case rejected an additional byte.
+
+On a second RAK3401 run with four spare pages, both images were padded to
+exactly 712,704 bytes. The radio applied a signed 184,320-byte container
+over LoRa with S140, switched to Zephyr over LoRa and applied a signed
+282,624-byte reverse delta. Both reported the expected EndF hash and
+`blrc:B8`. The final 148-block S140 transfer also succeeded over LoRa.
+An independent SWD read verified the original S140 bytes, application
+through EndF, active bank size and CRC, loader, MBR, parameters and UICR.
+The estimate fell from 276 KiB to 180 KiB as soon as S140 returned.
+
+With the RAK3401 serving and the T096 receiving, the T096 ran an ordinary
+696 KiB test repeater with S140 and OTAFIX 2.4.19. Two spare settings
+pages gave `spill=16384` and `est:172K`. All 172 blocks of the signed
+176,128-byte delta arrived over LoRa. After reboot the expected EndF
+hash and `blrc:B8` confirmed installation. On both boards the browser
+accepted the exact container and rejected one extra byte using the
+captured radio replies. The Python planner matched each limit and the
+Rust tool independently verified the signatures.
 
 ```sh
 python3 -m pytest -q test/test_ota_store_flash_nrf52_hybrid.py \
-  test/test_nrf52_uf2_slot.py examples/zephyr_rak3401/test_package_resident.py
+  test/test_nrf52_uf2_slot.py examples/zephyr_rak3401/test_package_resident.py \
+  examples/zephyr_rak3401/test_capacity_fixture.py
 python3 -m unittest -v test.test_nrf52_optional_s140
 ```
 

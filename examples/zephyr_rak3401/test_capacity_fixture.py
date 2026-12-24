@@ -1,0 +1,91 @@
+"""Offline signed capacity tests. No supplied firmware, keys or hardware."""
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+try:
+    import detools
+except ModuleNotFoundError as exc:
+    if exc.name != "detools":
+        raise
+    raise unittest.SkipTest("capacity fixture requires detools") from exc
+
+if __package__:
+    from . import capacity_fixture as c
+else:
+    import capacity_fixture as c
+
+ml = c.ml
+
+
+class CapacityTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.key = c.pkg.Ed25519PrivateKey.generate()
+
+    def source(self, board="rak3401", *, tag=None, marker=None, flags=16, reset=c.BASE + 9):
+        profile = c.pkg.BOARDS[board]
+        ident = ml.FwIdent(0x01130002, tag or profile.tag, profile.app_hw)
+        layout = ml.Nrf52Layout(c.BASE, ml.NRF52_APP_END, ml.NRF52_APP_END, flags)
+        body = struct.pack("<II", 0x20030000, reset)
+        body += (c.pkg.APP_MARKER if marker is None else marker).ljust(64, b"\xff")
+        body += ml.build_nrf52_layout(layout)
+        path = self.root / "input.hex"
+        data = c.IntelHex()
+        data.puts(c.BASE, body + ml.build_endf(body, ident))
+        data.write_hex_file(str(path))
+        return path
+
+    def test_every_free_page_count(self):
+        ident, old, new = c.apps(self.source(), "zephyr")
+        for mode, kib in (("s140", 164), ("zephyr", 260)):
+            for pages in range(7):
+                total = c.capacity(mode, pages)
+                self.assertEqual(total, (kib + pages * 4) * 1024)
+                blob, args = c.delta(ident, old, new, total, self.key)
+                self.assertEqual(len(blob), total)
+                self.assertEqual(args.split()[2], ml.mh32(blob[:201] + bytes(4) + blob[205:]).hex())
+                limits = dict(image_size=c.SIZE, settings_spill=(2 + pages) * 4096,
+                              preapp_spill=98304 if mode == "zephyr" else 0)
+                def plan(size):
+                    return ml.nrf52_hybrid_stage_plan(size, c.BASE, c.BASE + c.SIZE, 0xED000, **limits)
+                self.assertEqual(plan(total)[1], 92 * 1024)
+                self.assertIsNone(plan(total + 1))
+
+    def test_both_t096_profiles_and_directions(self):
+        for mode, kwargs in (("s140", dict(tag=c.ORDINARY, marker=b"ordinary")), ("zephyr", {})):
+            src, out = self.source("t096", **kwargs), self.root / mode
+            c.generate(src, mode, 3, out, self.key)
+            with self.assertRaises(FileExistsError):
+                c.generate(src, mode, 3, out, self.key)
+            ident, first, second = c.apps(src, mode)
+            self.assertNotEqual(first, second)
+            for index, data in enumerate((first, second), 1):
+                self.assertEqual(len(data), 712704)
+                self.assertEqual(ml.parse_endf_ident(data), ident)
+                self.assertEqual(c.pkg.read_hex(out / f"app{index}.hex").tobinstr(), data)
+                self.assertEqual((out / f"app{index}.bin").read_bytes(), data)
+            for name, a, b in (("forward", first, second), ("reverse", second, first)):
+                blob = (out / (name + ".mota")).read_bytes()
+                parsed = ml.parse_container(blob)
+                self.assertEqual(parsed.manifest.base_hash, ml.parse_endf(a)[1])
+                self.assertEqual(ml._apply_detools_delta(parsed.manifest.codec_id, parsed.payload, a), b)
+                self.assertEqual(blob, c.delta(ident, a, b, len(blob), self.key)[0])
+
+    def test_incompatible_inputs(self):
+        for kwargs in (dict(tag=1), dict(tag=c.ORDINARY), dict(marker=b"wrong"),
+                       dict(flags=0), dict(reset=c.BASE + 8)):
+            with self.assertRaises(ValueError):
+                c.apps(self.source(**kwargs), "zephyr")
+        with self.assertRaises(ValueError):
+            c.apps(self.source("t096", tag=c.ORDINARY, marker=b"ordinary"), "zephyr")
+        for n in (-1, 7):
+            with self.assertRaises(ValueError):
+                c.capacity("s140", n)
+
+
+if __name__ == "__main__":
+    unittest.main()
