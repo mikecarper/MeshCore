@@ -1,5 +1,8 @@
 # Swapping S140 and a packed Zephyr probe over LoRa
 
+For temporary use of the whole S140 region without a Zephyr probe, see
+[the separate GP37 layout](S140_LOAN.md). The loaders are incompatible.
+
 This is a lab experiment for nRF52840 RAK3401 and Heltec T096
 repeaters with internal OTA storage. One MeshCore binary runs with either
 Nordic S140 6.1.1 or a packed Zephyr BLE probe below it. The application

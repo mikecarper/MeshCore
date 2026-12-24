@@ -1074,6 +1074,15 @@ can also report `preapp=98304` in `ota ram` after switching to the packed
 Zephyr resident. S140 uses those pages and adds zero bytes. Do not infer
 free space from an application address, erased bytes or a loader version.
 
+The separate [GP37 paired profile](../examples/zephyr_rak3401/S140_LOAN.md)
+can stage up to 151552 bytes below the app without first rebooting.
+SD03 exposes three levels using the same application and loader.
+`ota resident apps` reports the accepted app SHA-256 values and
+`ota resident pins` reports both normalized signed stack file hashes.
+On these profiles `ota ram` counts pages already held by the current
+transfer so pre-install checks can verify the same layout. A second
+store cannot borrow that reservation.
+
 Only internal application deltas can use this space. Round both image sizes
 up to 4096 bytes. The minimum rewrite workspace is the larger of the target
 size and the base size plus two pages. Leave at least one page above it for

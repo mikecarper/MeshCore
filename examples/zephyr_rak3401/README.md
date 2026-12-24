@@ -1,5 +1,10 @@
 # RAK3401 and T096 Zephyr Bluetooth experiments
 
+The [GP37 experiment](S140_LOAN.md) borrows up to all 37 S140 pages
+(148 KiB) for an oversized signed LoRa delta, without a preparatory
+reboot. The repeater can fetch the original S140 over LoRa afterwards.
+It needs its own paired loader and runs independently of either BLE stack.
+
 The [GP24 experiment](RESIDENT.md) switches between Nordic S140 and a
 packed Zephyr Bluetooth probe over LoRa. A single MeshCore repeater app
 boots on either layout. The RAK3401 reclaimed 24 pages (96 KiB) below
