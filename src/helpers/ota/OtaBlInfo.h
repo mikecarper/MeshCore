@@ -136,19 +136,23 @@ inline uint32_t ota_preapp_capacity(const OtaRamCaps& caps) {
   return 0;
 }
 
+class OtaStoreFlashNrf52;
+
 // A separate read-only reply lets an authenticated updater distinguish an
 // actually scanned bootloader capability from a version or board-name guess.
-inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& caps) {
+inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& caps,
+                               const OtaStoreFlashNrf52* fetch_store = nullptr) {
   if (!reply || capacity == 0) return;
   if (ota_bootloader_supports_hybrid(caps)) {
     snprintf(reply, capacity, "OTA RAM: hybrid=1 abi=%u record=%u arena=%lu",
              (unsigned)caps.abi, (unsigned)caps.record_len, (unsigned long)caps.arena_size);
 #if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE)
-    // Only internal staging clients can use this estimate. No reservation
-    // is made during probing, even when the radio is low on space.
+    // Paired receivers recheck capacity before installation. Inspect with
+    // zero need to count only free pages or this transfer's own reservation.
     if (caps.settings_spill && ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
       const size_t n = strlen(reply);
-      snprintf(reply + n, capacity - n, " spill=%lu", (unsigned long)(MOTA_NRF52_WORK_SPILL + ota_settings().inspect().bytes()));
+      const auto pages = ota_settings().inspect(fetch_store);
+      snprintf(reply + n, capacity - n, " spill=%lu", (unsigned long)(MOTA_NRF52_WORK_SPILL + pages.bytes()));
 #if defined(MOTA_PREAPP_PAGES)
       if (const uint32_t bytes = ota_preapp_capacity(caps)) {
         const size_t used = strlen(reply);
@@ -156,6 +160,8 @@ inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& c
       }
 #endif
     }
+#else
+    (void)fetch_store;
 #endif
   } else {
     snprintf(reply, capacity, "OTA RAM: hybrid=0");
@@ -478,11 +484,12 @@ inline uint32_t ota_nrf52_effective_stage_ceiling() {
 // capacity already counts the two rewrite pages, RAM and any qualified gap.
 // Older loaders cannot lend those two pages back while patching. A larger
 // target still needs the packager's size-specific plan.
-inline uint32_t ota_delta_estimate(uint32_t capacity, const OtaRamCaps& caps) {
+inline uint32_t ota_delta_estimate(uint32_t capacity, const OtaRamCaps& caps,
+                                   const OtaStoreFlashNrf52* fetch_store = nullptr) {
   if (!ota_bootloader_supports_hybrid(caps) ||
       capacity < MOTA_NRF52_HYBRID_RAM_SIZE + ota_preapp_capacity(caps) +
                  MOTA_NRF52_WORK_SPILL + MOTA_NRF52_FLASH_PAGE) return 0;
-  return caps.settings_spill ? capacity + ota_settings().inspect().bytes()
+  return caps.settings_spill ? capacity + ota_settings().inspect(fetch_store).bytes()
                              : capacity - MOTA_NRF52_WORK_SPILL;
 }
 #endif

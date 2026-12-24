@@ -4,12 +4,34 @@
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "test/fixtures/ota_store_flash_nrf52_hybrid"
+sys.path.insert(0, str(ROOT / "tools/mota"))
+import motalib as ml
+
+
+def signed_package(board, target, total):
+    # Exercise the authenticated container geometry. The store treats patch
+    # bytes as opaque, so no detools encoding or application is needed here.
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    key = Ed25519PrivateKey.generate()
+    blocks = (total - 210 + 1027) // 1028
+    payload = bytes(i % 251 for i in range(total - 210 - 4 * blocks))
+    manifest = ml.build_manifest(
+        target_id=target, hw_id="RAK_3401" if board == "RAK_3401" else "Heltec_t096",
+        fw_version=1, image_size=696 * 1024, image_hash=ml.mh32(b"target"),
+        base_hash=ml.mh32(b"base")[:8], payload=payload, block_size=1024,
+        codec_id=ml.CODEC_DETOOLS_INPLACE, is_full=False, sign_priv=key)
+    blob = ml.build_container(manifest, payload)
+    problems = ml.verify(ml.parse_container(blob), expect_pub=ml.ed25519_public_bytes(key))
+    if len(blob) != total or problems:
+        raise AssertionError(f"Invalid capacity fixture ({len(blob)} bytes): {problems}")
+    return blob
 
 
 class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
@@ -28,13 +50,13 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
     def run_resident_fixture(self, pages, rak, t096):
         for board, target in (("RAK_3401", rak), ("HELTEC_T096", t096)):
             with self.subTest(board=board):
-                self.run_fixture(16 if pages == 37 else 15, f"-DMOTA_PREAPP_PAGES={pages}",
+                self.run_fixture(17 if pages == 37 else 16, f"-DMOTA_PREAPP_PAGES={pages}",
                                  "-DMOTA_TEST_SD_INFO=0x00010000u",
                                  "-DMESH_NRF52_OPTIONAL_S140=1", "-DMESH_NRF52_RESIDENT_UPDATE=1",
                                  "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1", f"-D{board}=1",
-                                 f"-DMOTA_TARGET_ID=0x{target:08X}u")
+                                 f"-DMOTA_TARGET_ID=0x{target:08X}u", resident=(board, target, pages))
 
-    def run_fixture(self, checks, *defines):
+    def run_fixture(self, checks, *defines, resident=None):
         compiler = shutil.which("g++") or shutil.which("clang++")
         if compiler is None:
             self.skipTest("a host C++17 compiler is required")
@@ -75,9 +97,14 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            checked = subprocess.run(
-                [str(binary)], capture_output=True, text=True, timeout=10
-            )
+            command = [binary]
+            if resident:
+                board, target, pages = resident
+                for kib in ([276, 328] if pages == 37 else [276]):
+                    path = Path(directory) / f"delta-{kib}.mota"
+                    path.write_bytes(signed_package(board, target, kib * 1024))
+                    command.append(path)
+            checked = subprocess.run(command, capture_output=True, text=True, timeout=10)
             self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
             self.assertIn(
                 f"{checks} OtaStoreFlashNrf52 hybrid lifecycle checks passed",

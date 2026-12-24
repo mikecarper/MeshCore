@@ -1505,7 +1505,9 @@ static __attribute__((noinline)) bool handle_control_command(
     if (*rest) {
       strcpy(reply, "ERR usage: ota ram");
     } else {
-#if defined(NRF52_PLATFORM)
+#if defined(NRF52_PLATFORM) && defined(MESH_NRF52_RESIDENT_UPDATE)
+      ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps(), &c.fetch_store);
+#elif defined(NRF52_PLATFORM)
       ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps());
 #else
       strcpy(reply, "OTA RAM: hybrid=0");
@@ -1642,7 +1644,11 @@ static __attribute__((noinline)) bool handle_control_command(
         c.fetch_store.usesInternal() &&
 #endif
         ota_nrf52_effective_stage_ceiling(bl) == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+      const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps(), &c.fetch_store);
+#else
       const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps());
+#endif
       const size_t used = strlen(reply);
       if (estimate && used + sizeof(" | est:999K") <= 160)
         snprintf(reply + used, 160 - used, " | est:%luK", (unsigned long)(estimate / 1024u));

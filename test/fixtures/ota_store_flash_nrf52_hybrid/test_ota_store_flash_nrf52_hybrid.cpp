@@ -842,6 +842,67 @@ static bool plan(OtaStoreFlashNrf52& store) {
   return store.plan_layout(true, payload, header, payload, false);
 }
 
+// The browser asks for the same staging budget before the pull and before
+// installation. At full capacity four settings pages are held by this store.
+static void capacity_through_handoff(const char* path, unsigned pages) {
+  reset_target_memory();
+  g_app_size = 696 * 1024;
+  InternalFS.used = 0x13;
+  std::memcpy(marker, loader_markers, 24);
+  const unsigned budget = (180 + 4 * pages) * 1024;
+  std::vector<uint8_t> bytes(budget), copy(budget);
+  FILE* file = std::fopen(path, "rb");
+  CHECK(file && std::fread(bytes.data(), 1, budget, file) == budget);
+  CHECK(std::fgetc(file) == EOF && !std::fclose(file));
+  MotaManifest manifest;
+  CHECK(mota_parse_manifest(bytes.data() + 8, MOTA_MFL, manifest));
+  CHECK(manifest.flags == MFLAG_SIGNED && manifest.codec_id == CODEC_DETOOLS_INPLACE);
+  CHECK(manifest.target_id == RESIDENT_BOARD && manifest.image_size == g_app_size);
+#if MOTA_PREAPP_PAGES == 37
+  marker[23] = '3';
+  for (unsigned i = 0; i < 128; ++i) marker[24 + i] = i;
+  std::memcpy(marker + 24 + 64, manifest.image_hash, 32);
+  s140_intact = ota_s140_loan = pages == 37;
+  zephyr_intact = pages == 24;
+#endif
+  OtaStoreFlashNrf52 store, other;
+  auto check_budget = [&](bool held) {
+    const auto caps = ota_bootloader_ram_caps();
+    const auto writes = g_flash_writes;
+    char reply[120];
+    ota_ram_caps_reply(reply, sizeof(reply), caps, &store);
+    CHECK(std::strstr(reply, pages == 37 ? " spill=24576 preapp=151552" : " spill=24576 preapp=98304"));
+    CHECK(ota_delta_estimate(store.capacity(), caps, &store) == budget);
+    if (held) {
+      ota_ram_caps_reply(reply, sizeof(reply), caps, &other);
+      CHECK(std::strstr(reply, " spill=8192 "));
+      CHECK(ota_delta_estimate(other.capacity(), caps, &other) == budget - 16384);
+      CHECK(ota_settings().owner == &store && ota_settings().held.mask == 0x6C);
+    } else CHECK(!ota_settings().owner && InternalFS.fs.cfg == &InternalFS.original);
+    CHECK(!InternalFS.locked && g_flash_writes == writes);
+  };
+  check_budget(false);
+  CHECK(store.plan_layout(false, g_app_size, 205 + 4 * manifest.block_count, manifest.payload_size, false));
+  CHECK(store.begin(budget) && store.preapp_bytes() == pages * 4096);
+  CHECK(store.write(0, bytes.data(), budget - 16384));
+  check_budget(false);
+  CHECK(store.write(budget - 16384, bytes.data() + budget - 16384, 16384));
+  check_budget(true);
+  CHECK(store.finalize() && store.read(0, copy.data(), budget) && copy == bytes);
+  check_budget(true);
+  uint8_t hash[32];
+  std::memset(copy.data() + 8 + MOTA_OFF_APPROVAL, 0, 4);
+  mh32(hash, copy.data(), budget);
+  CHECK(store.approve_for_application(hash));
+  check_budget(true);
+  CHECK(store.publish_hybrid_handoff());
+  check_budget(true);
+  store.clear();
+  check_budget(false);
+  g_app_size = 0x80000u;
+  InternalFS.used = 3;
+}
+
 #if MOTA_PREAPP_PAGES == 24
 static void maximum_app_delta_budget() {
   g_app_size = 696 * 1024;
@@ -1263,7 +1324,7 @@ static void split_s140_lifecycle() {
 }  // namespace resident
 #endif
 
-int main() {
+int main(int argc, char** argv) {
   map_target_region(FLASH_MAP_START, FLASH_MAP_SIZE);
   map_target_region(RAM_MAP_START, RAM_MAP_SIZE);
   full_hybrid_lifecycle_crosses_the_backing_boundary();
@@ -1299,14 +1360,21 @@ int main() {
   std::puts("PASS: invalid pre-app handoff geometry is rejected");
   std::puts("15 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #elif MOTA_PREAPP_PAGES == 24
+  CHECK(argc == 2);
+  resident::capacity_through_handoff(argv[1], 24);
+  std::puts("PASS: GP24 signed 276 KiB delta budget survives through handoff");
   resident::maximum_app_delta_budget();
   std::puts("PASS: 696 KiB application staging with both residents and variable free settings pages");
   resident::reject_incompatible_layout();
   std::puts("PASS: GP24 rejects incompatible S140 staging before writes");
   resident::split_s140_lifecycle();
   std::puts("PASS: GP24 in-place S140 tail, approval and cold cancellation");
-  std::puts("15 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  std::puts("16 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #elif MOTA_PREAPP_PAGES == 37
+  CHECK(argc == 3);
+  resident::capacity_through_handoff(argv[1], 24);
+  resident::capacity_through_handoff(argv[2], 37);
+  std::puts("PASS: GP37 signed 276 and 328 KiB delta budgets survive through handoff");
   resident::loan_gates();
   std::puts("PASS: GP37 loader, permission and capacity gates");
   resident::loan_lifecycle();
@@ -1315,7 +1383,7 @@ int main() {
   std::puts("PASS: GP37 SD03 pins, Zephyr swap, protected 24-page staging and recovery");
   resident::split_s140_lifecycle();
   std::puts("PASS: GP37 S140 pins, in-place 24-page tail and cold cancellation");
-  std::puts("16 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  std::puts("17 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #else
   std::puts("12 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
 #endif
