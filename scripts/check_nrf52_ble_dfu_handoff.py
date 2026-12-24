@@ -50,10 +50,16 @@ def writes_control(code):
     return False
 
 
-def check_firmware(path):
+def check_firmware(path, *, require_direct_companion=False):
     elf = FirmwareElf(path)
     callbacks = [name for name in elf.symbols
                  if "bledfu_control_wr_authorize_cb" in name or name == "mesh_nrf52_direct_dfu_handoff"]
+    if require_direct_companion:
+        # SerialBLEInterface::runBle(void*) is the paired peripheral task.
+        # The standalone DFU service also has the handoff, but lacks this task.
+        if "mesh_nrf52_direct_dfu_handoff" not in callbacks or not any(
+                name.startswith("_ZN18SerialBLEInterface6runBleEPv") for name in elf.symbols):
+            raise ValueError("Expected direct SoftDevice Companion with buttonless DFU")
     if "mesh_nrf52_direct_dfu_handoff" in callbacks:
         for symbol in ("sd_ble_gatts_service_add", "sd_ble_gatts_characteristic_add",
                        "sd_ble_gatts_rw_authorize_reply", "sd_ble_gap_adv_start",
@@ -106,10 +112,12 @@ def register_platformio(env):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-direct-companion", action="store_true",
+                        help="Require the paired SoftDevice worker and direct DFU service")
     parser.add_argument("elf", type=Path)
     args = parser.parse_args()
     try:
-        enabled = check_firmware(args.elf)
+        enabled = check_firmware(args.elf, require_direct_companion=args.require_direct_companion)
     except (OSError, ValueError, KeyError, struct.error) as error:
         parser.exit(1, f"nRF52 Bluetooth DFU qualification failed: {error}\n")
     print("nRF52 Bluetooth DFU: " + ("safe compiled handoff PASS" if enabled

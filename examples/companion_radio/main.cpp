@@ -3069,7 +3069,7 @@ static bool saveCompanionWiFiPreference(bool enabled) {
   static uint32_t companion_bluetooth_start_at = 0;
   static constexpr uint32_t COMPANION_BLUETOOTH_RETRY_MS = 5000UL;
 #ifndef COMPANION_BLUETOOTH_BOOT_DELAY_MS
-  // Most boards can start Bluefruit as soon as the Companion store and radio
+  // Most boards can start Bluetooth as soon as the Companion store and radio
   // are ready. A board profile may defer only its first start while a shared
   // USB/radio power domain settles; retries continue to use the normal delay.
   #define COMPANION_BLUETOOTH_BOOT_DELAY_MS 0UL
@@ -3246,7 +3246,7 @@ static bool saveCompanionWiFiPreference(bool enabled) {
 #endif
       interface_manager.removeInterface(&bluetooth_interface);
 #if defined(NRF52_PLATFORM)
-      // A partly initialized Bluefruit stack cannot be started again safely.
+      // A partly initialized nRF52 BLE stack cannot be started again safely.
       // Leave the interface unregistered so the UI cannot advertise a PIN
       // for it, and avoid consuming more heap every five seconds.
       mesh::usbLoggingPort().println("Bluetooth init failed. Reboot.");
@@ -3997,8 +3997,8 @@ void setup() {
   mesh::prepareUsbLoggingPort();
 #endif
   // On nRF52 TinyUSB, bring the primary CDC transport up before any board or
-  // wireless preparation.  Bluefruit preserves USB power state while it
-  // enables the SoftDevice; a late first Serial.begin() can leave that enable
+  // wireless preparation. The BLE stack takes over USB power events when
+  // it enables the SoftDevice. A late first Serial.begin() can leave that
   // path in an invalid state on native-USB boards such as the T1000-E.
   if (!mesh::usbDataLocked()) Serial.begin(115200);
 #if !MESH_ESP32_HWCDC_SESSION_GUARD

@@ -468,7 +468,7 @@ Builds without `BLE_PIN_CODE` use the installed SoftDevice for the
 buttonless DFU service. MeshCore still runs until the phone requests the
 bootloader. The BLE bridge and DFU share one advertising handle and one
 event task. USB power and flash events continue after `stop ota`.
-BLE Companion builds use Bluefruit by default. The optional direct peripheral is described below.
+BLE and Full Companion builds use their paired SoftDevice peripheral for DFU.
 
 These paired PlatformIO measurements use the same board, options and
 GCC 14.2.1 toolchain on each side. The baseline is `6d6ba0f4d`.
@@ -486,13 +486,18 @@ exclude the installed bootloader and SoftDevice.
 
 ### Paired nRF52 Companion using SoftDevice directly
 
-To try the experimental backend on a BLE or Full Companion, add
-`-DMESH_NRF52_DIRECT_COMPANION=1` to the build flags. For example, run
-the following from the repository root in Bash.
+All nRF52 BLE and Full Companion builds use direct SoftDevice calls by
+default. No board-specific flags or bootloader changes are needed to
+select this implementation. To build and verify the T1000-E Full image,
+run the following from the repository root.
 
 ```bash
-PLATFORMIO_BUILD_FLAGS="-DMESH_NRF52_DIRECT_COMPANION=1" bash build.sh build-firmware t1000e_companion_radio_full
+bash build.sh build-firmware t1000e_companion_radio_full
+python3 scripts/check_nrf52_ble_dfu_handoff.py --require-direct-companion .pio/build/t1000e_companion_radio_usb/firmware.elf
 ```
+
+For comparison, set `-DMESH_NRF52_DIRECT_COMPANION=0` in the build flags
+to use Bluefruit. The direct Companion check rejects that reference build.
 
 The firmware uses the installed S140 stack for fixed-passkey pairing,
 encryption and GATT. The serial port, buttonless DFU and optional mOTA
@@ -666,7 +671,7 @@ the LG reconnected without a PIN across an ordinary application reboot.
 The final configuration was direct SoftDevice with stealth off.
 
 iPhone interoperability remains untested. The RAK4631 was build-tested
-only. The direct backend remains opt-in.
+only.
 
 ### RAK3401 baseline before direct DFU
 

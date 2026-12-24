@@ -268,6 +268,12 @@ class DfuCompiledHandoffTest(unittest.TestCase):
                     address, size, _ = elf.symbols["bledfu_control_wr_authorize_cb_fixture"]
                     self.assertTrue(writes_control(elf.read(address & ~1, size)))
 
+    def test_companion_gate_rejects_legacy_handoff_even_with_safe_helper(self):
+        path = self.images[("-Oz", True, True)]
+        self.assertTrue(check_firmware(path))
+        with self.assertRaisesRegex(ValueError, "direct SoftDevice Companion"):
+            check_firmware(path, require_direct_companion=True)
+
     def test_machine_gate_rejects_helper_prologue_or_modified_instruction(self):
         path = self.images[("-Oz", True, True)]
         original = path.read_bytes()

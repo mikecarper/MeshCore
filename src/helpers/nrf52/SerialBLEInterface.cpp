@@ -18,7 +18,7 @@
 #include <utility/bonding.h>
 #endif
 
-// Called synchronously at SEC_PARAMS_REQUEST, before Bluefruit accepts a
+// Called synchronously at SEC_PARAMS_REQUEST, before accepting a
 // pairing. A phone using its existing bond goes through SEC_INFO_REQUEST.
 bool meshBlePairingBlocked() {
   return mesh::ble::pinBackoff().blocked(millis());
@@ -115,7 +115,7 @@ void SerialBLEInterface::formatConnectionTiming(char* reply, size_t capacity) co
   const unsigned requested = _preferred_interval.load(std::memory_order_relaxed);
   const unsigned wanted = requested ? requested : mesh::ble::maxInterval;
   unsigned live = 0, latency = 0, timeout = 0;
-  // Bluefruit can delete this connection in its event task on disconnect.
+  // The BLE event task can invalidate this connection on disconnect.
   taskENTER_CRITICAL();
   auto* conn = blePeripheral.Connection(_conn_handle);
   if (conn && conn->connected()) {
@@ -217,7 +217,7 @@ void meshBleTraceAdvertiser(char* reply, size_t capacity) {
     snprintf(reply, capacity, "> Bluetooth not initialized");
     return;
   }
-  // Query the SoftDevice rather than Bluefruit's cached running flag. Its
+  // Query the SoftDevice directly to check the cached running flag. Its
   // advertising handle is private; bounded read-only enumeration avoids
   // assuming its value or depending on the framework's object layout.
   unsigned active = 0, idle = 0, invalid = 0;
@@ -308,9 +308,9 @@ static bool formatDeviceName(char* dest, size_t capacity,
 
 #if defined(COMPANION_RADIO_FULL) && COMPANION_RADIO_FULL
 // Cache the small SoftDevice system-attribute image for warm reconnects.
-// Bluefruit also persists it in the peer's bond record for cold boot; losing
-// that record leaves clients that retain their subscription unable to receive
-// replies after reboot. SoftDeviceSvcCompat.h protects its SDK queries under LTO.
+// Both backends also save it in the peer's bond record for cold boot.
+// Clients that retain their subscription need it to receive replies after
+// reboot. SoftDeviceSvcCompat.h protects the SDK queries under LTO.
 static constexpr uint16_t CCCD_RAM_CACHE_MAX = 128;
 static constexpr uint32_t CCCD_SYS_ATTR_FLAGS =
     BLE_GATTS_SYS_ATTR_FLAG_SYS_SRVCS | BLE_GATTS_SYS_ATTR_FLAG_USR_SRVCS;

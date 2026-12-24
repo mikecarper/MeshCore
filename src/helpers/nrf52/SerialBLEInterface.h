@@ -1,5 +1,6 @@
 #pragma once
 
+#include "CompanionBleConfig.h"
 #include "../BaseSerialInterface.h"
 #include "../BluetoothMac.h"
 #include "../BleTxStallWatchdog.h"

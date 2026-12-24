@@ -5,6 +5,7 @@
 #include "BatteryCutoff.h"
 #include "NRF52VoltagePolicy.h"
 #include "Nrf52BootloaderVersion.h"
+#include "nrf52/CompanionBleConfig.h"
 #include "nrf52/SoftDeviceState.h"
 #include "nrf52/SleepCycleState.h"
 #include "nrf52/ShutdownLeds.h"
@@ -14,7 +15,7 @@ namespace mesh_nrf52 { void applyBluetoothLedPolicy(); void shutdownCompanionBle
 #elif defined(BLE_PIN_CODE)
 #include "nrf52/BluetoothLed.h"
 #else
-// Only a BLE Companion needs the Bluefruit serial service and bond database.
+// Other roles use the standalone buttonless DFU service.
 #define MESH_DIRECT_DFU
 #endif
 #include "nrf52/WatchdogReload.h"

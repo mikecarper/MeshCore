@@ -2,8 +2,6 @@
 #include "ThinkNodeM3Board.h"
 #include <Wire.h>
 
-#include <bluefruit.h>
-
 void ThinkNodeM3Board::begin() {
   NRF52Board::begin();
 
