@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.20.0)
+
+# Size probes only. Never produce an OTA, UF2 or standalone binary.
+set(PROBE "buttonless" CACHE STRING "kernel, buttonless or recovery")
+set(CONF_FILE prj.conf)
+if(PROBE STREQUAL "buttonless" OR PROBE STREQUAL "recovery")
+  list(APPEND CONF_FILE ble.conf)
+  if(PROBE STREQUAL "recovery")
+    list(APPEND CONF_FILE recovery.conf)
+  endif()
+elseif(NOT PROBE STREQUAL "kernel")
+  message(FATAL_ERROR "Unknown PROBE: ${PROBE}")
+endif()
+
+find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
+project(rak3401_ble_probe)
+target_sources(app PRIVATE main.c)
+if(PROBE STREQUAL "recovery")
+  target_compile_definitions(app PRIVATE RECOVERY_PROBE=1)
+endif()
