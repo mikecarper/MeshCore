@@ -36,6 +36,10 @@ class BuildEnvironment(dict):
         self.source_filter = "+<examples/simple_sensor>"
         self.linker = ""
         self.post_actions = {}
+        self.dependencies = {}
+
+    def Depends(self, target, files):
+        self.dependencies[target] = files
 
     def AddPostAction(self, target, action):
         self.post_actions[target] = action
@@ -74,6 +78,33 @@ def stamp(action, path, env):
 
 
 class Nrf52EndfHexTests(unittest.TestCase):
+    def test_rechecks_oversized_ota_repeater_hex_even_when_endf_already_present(self):
+        for base in (0x26000, 0x27000):
+            for role, seeder, reject in (
+                ("simple_repeater", False, True), ("simple_repeater", True, False),
+                ("simple_sensor", False, False), ("simple_room_server", False, False),
+                ("companion_radio", False, False),
+            ):
+                with self.subTest(base=base, role=role, seeder=seeder), mock.patch("intelhex.IntelHex") as hexfile:
+                    env = BuildEnvironment(base)
+                    env.source_filter = f"+<../examples/{role}>"
+                    env["CPPDEFINES"].append("OTA_FLASH_STORE")
+                    if seeder:
+                        env["CPPDEFINES"].append("OTA_SEEDER_ONLY")
+                    script = load_post_script(env)
+                    self.assertEqual(bool(env.dependencies), reject)
+                    layout = ml.Nrf52Layout(base, 0xED000, 0xED000)
+                    code = bytes(0xD4000 - base - ml.NRF52_LAYOUT_LEN - ml.ENDF_LEN + 1)
+                    app = ml.ensure_endf(ml.ensure_nrf52_layout(code, layout), script._firmware_ident())[0]
+                    hexfile.return_value.segments.return_value = [(base, base + len(app))]
+                    hexfile.return_value.tobinarray.return_value = app
+                    if reject:
+                        with self.assertRaisesRegex(RuntimeError, "0xD4000"):
+                            stamp(script._append_endf_hex, "firmware.hex", env)
+                    else:
+                        stamp(script._append_endf_hex, "firmware.hex", env)
+                    hexfile.return_value.write_hex_file.assert_not_called()
+
     def test_board_qspi_bootloader_profiles_require_exact_board_and_scratch(self):
         cases = (
             ("OTA_QSPI_BOOT_WIO_L1", "seeed-wio-tracker-l1", ml.NRF52_APP_BASE_S140_V7,

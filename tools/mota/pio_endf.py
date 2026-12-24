@@ -187,6 +187,19 @@ def _builds_companion_radio() -> bool:
     return "examples/companion_radio" in _source_filter_text().replace("\\", "/")
 
 
+def _builds_ota_repeater() -> bool:
+    if (_cppdef("OTA_SEEDER_ONLY") is not None or
+            str(env.BoardConfig().get("build.mcu", "nrf52840")).lower() != "nrf52840"):
+        return False
+    # Historical inline migration images have no separate permanent EndF.
+    if not env.get("MESHCORE_INSTALLER_MODE") and os.environ.get("MESHCORE_NRF52_EMBED_BOOTLOADER"):
+        return False
+    sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "scripts"))
+    from nrf52_flash_trim import source_selected
+    filters = _source_filter_text().replace("\\", "/").replace("<examples/", "<../examples/")
+    return source_selected(filters, "../examples/simple_repeater/main.cpp")
+
+
 def _version_from_headers():
     """FIRMWARE_VERSION is a header ``#define`` in the example (upstream MeshCore convention), not a -D, so
     _cppdef() can't see it and the EndF version would otherwise default to 0. Read it from the source WITHOUT
@@ -407,6 +420,13 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     if image_limit is not None and len(out) > image_limit:
         raise RuntimeError(f"nRF52 OTA image is {len(out)} bytes; {limit_name} limit is "
                            f"{image_limit} bytes")
+    if _builds_ota_repeater():
+        from check_nrf52_uf2 import check_repeater_size
+        try:
+            check_repeater_size(out, target=env["PIOENV"],
+                                tower_auto=_cppdef("OTA_TOWER_AUTO_STORE") is not None)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
     new_app_end = app_start + len(out)
     if len(segs) > 1 and new_app_end >= segs[1][0]:
         # Even exact adjacency would merge the next segment into the app on
@@ -438,6 +458,12 @@ if _ota_enabled():
             # when switching variants without recompiling any object.
             env.AlwaysBuild("$BUILD_DIR/${PROGNAME}.hex")
             env.AlwaysBuild("$BUILD_DIR/${PROGNAME}.zip")
+        elif _builds_ota_repeater():
+            # Revalidate an existing ordinary HEX when the size policy changes.
+            env.Depends("$BUILD_DIR/${PROGNAME}.hex", [
+                os.path.join(env["PROJECT_DIR"], name) for name in
+                ("tools/mota/pio_endf.py", "tools/mota/motalib.py", "scripts/check_nrf52_uf2.py")
+            ])
         env.AddPostAction("$BUILD_DIR/${PROGNAME}.hex", _append_endf_hex)  # noqa: F821
     else:
         env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", _append_endf)      # noqa: F821
