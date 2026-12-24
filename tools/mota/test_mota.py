@@ -1547,6 +1547,23 @@ def test_nrf52_preapp_spill_only_adds_24_pages_to_the_hybrid_tail():
         assert plan(180 * 1024, settings=invalid) is None
 
 
+def test_nrf52_gp37_lends_exactly_37_pages_only_with_live_capacity():
+    def plan(size, *, base=0x26000, old=712704, image=712704, settings=24576, preapp=151552):
+        return ml.nrf52_hybrid_stage_plan(
+            size, base, base + old, 0xED000, image_size=image,
+            settings_spill=settings, preapp_spill=preapp)
+
+    assert ml.NRF52_GP37_PREAPP_SPILL == 37 * 4096
+    assert plan(180 * 1024) == plan(180 * 1024, preapp=0)
+    assert plan(180 * 1024 + 1, preapp=0) is None
+    assert plan(328 * 1024) == (0xD6000, 92 * 1024, 65536 + 24576 + 151552)
+    assert plan(328 * 1024 + 1) is None
+    for changes in (dict(base=0x27000), dict(old=712705), dict(image=712705),
+                    dict(settings=4096), dict(settings=8193), dict(preapp=151551),
+                    dict(preapp=151553), dict(preapp=36 * 4096), dict(preapp=38 * 4096)):
+        assert plan(181 * 1024, **changes) is None
+
+
 def _write_boot_continuity(image, offset, *, version=0x0117010D,
                            family=ml.BOOT_CONTINUITY_FAMILY_S140,
                            fwid=None, app_base=ml.NRF52_APP_BASE_S140_V7,
