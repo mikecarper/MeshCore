@@ -46,6 +46,107 @@ def nrf_harness(*, mismatch=False, no_codec=False):
     return harness
 
 
+def sd03_harness(folder=None):
+    # Use the UI's import path for a real same-version, browser-signed GP37
+    # delta. Only the serial source and its remote replies are simulated.
+    harness = nrf_harness()
+    harness = one_replace(harness, "const radio='910.525,62.5,7,5,120';", """
+  let radio='915.000,187.2,0,0,32';
+  const ram='OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=24576';
+  let appPins='';""")
+    harness = one_replace(harness, "hw=board | target:12345678", "hw=RAK_3401 | target:5A340110")
+    harness = one_replace(harness, "self body=44 image=100", "self body=712648 image=712704")
+    harness = one_replace(harness, "codecs=0x4)", "codecs=0x5 stage=ED000) | est:180K")
+    harness = one_replace(harness, "if(cmd==='ver') return installed?'v1.18.0.1':'v1.17.1.9';", """
+      if(cmd==='ver')return 'v1.18.0.1';
+      if(cmd==='ota resident')return '> resident=s140 loan=off preapp=0 restore=0A058357 MCRFSD37 tiers=3';
+      if(cmd==='ota resident apps')return '> '+appPins;
+      if(cmd==='ota ram')return ram;
+      if(cmd==='ota key list')return el('signer').value.slice(0,16);""")
+    harness = one_replace(harness, "new Uint8Array(100), v=new DataView(image.buffer), at=44",
+                          "new Uint8Array(696*1024), v=new DataView(image.buffer), at=image.length-56")
+    harness = one_replace(harness, "v.setUint8(layout+9,0);", """
+      v.setUint8(layout+9,16);
+      // Distinct suffixes keep the worker fast on the full 696 KiB images.
+      for(let i=0,x=3;i<layout;i++){x=Math.imul(x,1664525)+1013904223;image[i]=x>>>24;}
+      image.set(enc.encode('MCRFSD37'),8);""")
+    harness = one_replace(harness, "0x12345678,true);image.set(enc.encode('board')",
+                          "0x5A340110,true);image.set(enc.encode('RAK_3401')")
+    start = harness.index("new DataView(base.buffer).setUint32(at+16")
+    end = harness.index("    } catch(e){await report(", start)
+    harness = harness[:start] + """
+      const delta=await MeshCoreLoraDelta.buildInWorker(base,image,{mode:'in-place',runtimeStorage:'internal',
+        runtimeStageCeiling:0xED000,runtimeHybridRam:ram,willSign:true,allowSameVersion:true});
+      const key=await crypto.subtle.generateKey('Ed25519',false,['sign','verify']);
+      const publicKey=new Uint8Array(await crypto.subtle.exportKey('raw',key.publicKey));
+      const info=await MeshCoreMotaPackage.signMota(await MeshCoreMotaPackage.parseMota(delta.blob),
+        {publicKey,privateKey:key.privateKey});
+      const load=(field,data,name)=>{
+        const dt=new DataTransfer();dt.items.add(new File([data],name));el(field).files=dt.files;
+      };
+      load('file',info.blob,'signed.mota');load('image',image,'new.bin');
+      el('signer').value=hex(publicKey);el('key').value=target;
+      el('connect').click();await wait(()=>!el('inspect').disabled);
+      const goal=hex(new Uint8Array(await crypto.subtle.digest('SHA-256',image))).toUpperCase();
+      const other='C'.repeat(64), none='0'.repeat(64);
+      async function prepare(mode,first,second){
+        appPins='app='+first+' app2='+second;
+        const select=el('storage-tier');
+        select.value=mode;select.dispatchEvent(new Event('change'));
+        if(!el('update').disabled)throw Error('Changing tier retained a previous plan');
+        const offset=el('status').textContent.length;
+        el('inspect').click();await wait(()=>!el('inspect').disabled);
+        return {status:el('status').textContent.slice(offset),estimate:el('storage-estimate').textContent,
+          summary:el('update-summary').textContent,update:!el('update').disabled,transfer:!el('transfer').disabled};
+      }
+      const rejected=await prepare('auto',other,none);
+      const auto=await prepare('auto',other,goal);
+      const paired=el('resident-files').files.length>0;
+      const forced=paired ? await prepare('gp37',other,goal) : await prepare('gp37',goal,none);
+      radio='910.525,62.5,7,5,120';
+      const lora=paired && await prepare('auto',other,goal);
+      await report({rejected,auto,forced,lora,cmds,frames:port.frames,folder,workerCount});
+""" + harness[end:]
+    if folder is None:
+        return harness
+
+    # Optional local replay of the two-image SD03 lab bundle, without any
+    # private keys. Read all four pins from the actual loader's marker.
+    from base64 import b64encode
+    from hashlib import sha256
+
+    def file_data(name):
+        encoded = b64encode((folder / name).read_bytes()).decode('ascii')
+        return "Uint8Array.from(atob('" + encoded + "'),c=>c.charCodeAt(0))"
+
+    marker = b'MOTAFS01MOTAGP37MOTASD03'
+    loader = (folder / 'loader.bin').read_bytes()
+    offset = loader.index(marker) + len(marker)
+    s140, zephyr, current, goal = [loader[offset+n:offset+n+32].hex() for n in range(0, 128, 32)]
+    app = (folder / 'app.bin').read_bytes()
+    if current != sha256(app).hexdigest() or goal != sha256((folder / 'app2.bin').read_bytes()).hexdigest():
+        raise AssertionError('Application images do not match the SD03 loader')
+    board = {0x5A340110: 'RAK_3401', 0x5A009610: 'Heltec_t096'}[int.from_bytes(app[-36:-32], 'little')]
+    version = '.'.join(str(b) for b in reversed(app[-40:-36]))
+    harness = one_replace(harness, "hw=RAK_3401 | target:5A340110",
+                          f"hw={board} | target:{app[-36:-32][::-1].hex()}")
+    harness = one_replace(harness, "if(cmd==='ver')return 'v1.18.0.1';", f"""
+      if(cmd==='ver')return 'v{version}';
+      if(cmd==='ota resident pins')return '> s140={s140} zephyr={zephyr}';""")
+    start = harness.index('const image=new Uint8Array(')
+    end = harness.index('const load=(field,', start)
+    harness = harness[:start] + f"""
+      baseHash='{app[-48:-40].hex()}';
+      const image={file_data('app2.bin')};
+      const info=await MeshCoreMotaPackage.parseMota({file_data('delta.mota')}),publicKey=info.signer;
+      const files=new DataTransfer();
+      files.items.add(new File([{file_data('s140.mota')}],'s140.mota'));
+      files.items.add(new File([{file_data('zephyr.mota')}],'zephyr.mota'));
+      el('resident-files').files=files.files;
+""" + harness[end:]
+    return one_replace(harness, "const other='C'.repeat(64)", f"const other='{current}'")
+
+
 def qspi_harness(*, bad_capacity=False, capacity_changes=False):
     harness = nrf_harness()
     harness = one_replace(harness, "maxblk:1024 | bl:apply |", "maxblk:1024 | bl:QSPI |");
@@ -178,6 +279,48 @@ class BrowserLoraOtaNrfRuntimeTest(unittest.TestCase):
             if os.environ.get('MESHCORE_REQUIRE_OTA_BROWSER') == '1':
                 self.fail('A Chromium-family browser is required')
             self.skipTest('Chromium-family browser unavailable')
+
+    def test_sd03_signed_same_version_preflight_and_gfsk_override_are_read_only(self):
+        result = run_harness(sd03_harness())
+        self.check_sd03_reads(result, 3)
+        auto, forced = result['auto'], result['forced']
+        self.assertTrue(auto['update'] and auto['transfer'], auto)
+        self.assertIn('Selected - Keep the current stack (180 KiB)', auto['estimate'])
+        self.assertIn('Use Zephyr (276 KiB)', auto['estimate'])
+        self.assertIn('GFSK', auto['estimate'])
+        # A full-loan override bypasses the GFSK preference, but the operator
+        # must still provide a matching signed recovery package.
+        self.assertFalse(forced['update'] or forced['transfer'])
+        self.assertIn('Matching signed S140 return package required', forced['status'])
+        self.assertEqual(result['workerCount'], 1)
+
+        # Set MESHCORE_SD03_FIXTURE to a paired 696 KiB lab build with a
+        # 181-276 KiB signed delta and both resident files to verify all modes.
+        if folder := os.getenv('MESHCORE_SD03_FIXTURE'):
+            result = run_harness(sd03_harness(Path(folder)))
+            self.check_sd03_reads(result, 4)
+            self.assertIn('Selected - Use Zephyr (276 KiB)', result['auto']['estimate'])
+            for mode in ('forced', 'lora'):
+                self.assertIn('Selected - Borrow all S140 pages (328 KiB)', result[mode]['estimate'])
+            for mode in ('auto', 'forced', 'lora'):
+                self.assertTrue(result[mode]['update'])
+                self.assertFalse(result[mode]['transfer'])
+                self.assertIn('S140 recovery', result[mode]['summary'])
+
+    def check_sd03_reads(self, result, attempts):
+        self.assertNotIn('error', result, result)
+        rejected = result['rejected']
+        self.assertIn('pinned', rejected['status'])
+        self.assertFalse(rejected['update'] or rejected['transfer'])
+        self.assertFalse(result['frames'] or result['folder'])
+        self.assertFalse(any(re.match(r'local (?:ota folder (?:on|off)|set |tempradio )', cmd)
+                             for cmd in result['cmds']))
+        remote = [cmd[7:] for cmd in result['cmds'] if cmd.startswith('remote ')]
+        self.assertEqual(remote.count('ota resident apps'), attempts)
+        self.assertEqual(remote.count('ota key list'), attempts - 1)
+        self.assertTrue(set(remote) <= {'ver', 'ota status', 'ota self', 'ota resident',
+                        'ota resident apps', 'ota resident pins', 'ota config', 'ota ram', 'ota key list',
+                        'ota installhash', 'get tempradio'}, remote)
 
     def test_in_place_delta_with_legacy_stage_fallback(self):
         result = run_harness(nrf_harness())
