@@ -208,6 +208,23 @@ test("canonicalizes and matches one-byte channel hash selectors", () => {
   assert.ok(tool.ruleWarnings(rule).some((warning) => /unauthenticated/.test(warning)));
 });
 
+test("limits an application ID to authenticated group data", () => {
+  const parse = fields => tool.parseDefinition("policy set mapping when " + fields + " do drop");
+  const rule = parse("type=grp_data channel=meshmapper appid=464 hops=3+");
+  assert.match(tool.buildDefinition(rule), /appid=0x01D0/);
+  const matches = changes => tool.matchRule(rule, packet({ channel: "meshmapper", appId: "0x1d0", ...changes })).matched;
+  assert(matches({}) && matches({ channel: "301bb0cf9a1450c2e81c43cc66a75f93", appId: 464 }));
+  for (const change of [{ channel: "hash:1A" }, { channel: "#wardriving" }, { channel: "#meshmapper" },
+    { hops: 2 }, { appId: "" }, { appId: "0xD001" }]) assert(!matches(change));
+  for (const value of ["-1", "65536", "0x10000", "0xG", "1 appid=2"]) {
+    assertToolError(() => parse("type=grp_data channel=public appid=" + value), /application ID/i);
+  }
+  for (const invalid of ["type=grp_data", "type=grp_data channel=hash:1A", "type=grp_txt channel=public"]) {
+    assertToolError(() => parse(invalid + " appid=464"), /authenticated channel/);
+  }
+  assert.strictEqual(parse("type=grp_data channel=public appid=0").appId, "0x0000");
+});
+
 test("extracts a visible group channel hash from raw packets", () => {
   const decoded = tool.decodeRawPacketHex("15 00 A7 00 00");
   assert.strictEqual(decoded.type, "grp_txt");

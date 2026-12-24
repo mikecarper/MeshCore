@@ -22,6 +22,7 @@ enum RateKey : uint8_t { Shared = 0, PerChannel = 1, Source = 2, AddressPair = 3
 static constexpr uint8_t MAX_BYTE_RATE = 15;
 static constexpr char RATE_KEY_ERROR[] =
     "Err - rate=0-15/min, by=src|dst|pair for req/anon_req/response/path/txt_msg or by=channel for groups";
+static constexpr char APP_ID_ERROR[] = "Err - appid needs type=grp_data and a channel key";
 
 // Zero initialization retains every FPF7 default. Keep the old path's first
 // nine bytes in its established field; only a fourth 3-byte ID needs a tail.
@@ -38,6 +39,7 @@ struct Fields {
   uint8_t advert : 1;
   uint8_t payload_set : 1;
   uint8_t fleet_owner : 3;  // 0 = local, 1..4 = numbered filter subscription
+  uint8_t app_id_set : 1;  // Zero is a valid application ID.
   uint8_t path_tail[3];
   // Mutually exclusive with group content. Advert rows store the name and
   // uppercase origin key here, with space for a complete 32-byte key in hex.
@@ -45,9 +47,10 @@ struct Fields {
   char text[2 * PUB_KEY_SIZE + 1];
   uint8_t battery_min;
   uint8_t battery_max_plus_one;  // Zero means no condition, including for legacy rows.
+  uint16_t app_id;
 };
 static_assert(MAX_PACKET_PAYLOAD <= UINT8_MAX, "Extended rule payload bounds need one byte");
-static_assert(sizeof(Fields) == 140, "Update the extended filter RAM budget");
+static_assert(sizeof(Fields) == 142, "Update the extended filter RAM budget");
 
 template<typename Entry>
 inline bool allowFleetRow(const Entry* entries, unsigned count, uint8_t row, uint8_t owner) {
@@ -60,7 +63,7 @@ inline bool hasFields(const Fields& fields) {
   return fields.fleet_owner || fields.min_payload || fields.max_payload || fields.route
       || fields.probability || fields.path_position || fields.disabled || fields.payload_set || fields.rate_key
       || fields.path_tail[0] || fields.path_tail[1] || fields.path_tail[2]
-      || fields.sender[0] || fields.text[0] || fields.battery_max_plus_one;
+      || fields.sender[0] || fields.text[0] || fields.battery_max_plus_one || fields.app_id_set;
 }
 
 inline bool sameFields(const Fields& left, const Fields& right) {
@@ -69,6 +72,7 @@ inline bool sameFields(const Fields& left, const Fields& right) {
       && left.path_position == right.path_position && left.disabled == right.disabled
       && left.payload_set == right.payload_set && left.advert == right.advert && left.rate_key == right.rate_key
       && left.battery_min == right.battery_min && left.battery_max_plus_one == right.battery_max_plus_one
+      && left.app_id_set == right.app_id_set && left.app_id == right.app_id
       && !memcmp(left.path_tail, right.path_tail, sizeof(left.path_tail))
       && !strcmp(left.sender, right.sender) && !strcmp(left.text, right.text);
 }
@@ -87,6 +91,10 @@ inline bool contentRequested(const Fields& fields) {
 template <typename Equal>
 inline void formatSelector(const Fields& fields, const char* field, Equal equal,
                            char* reply, size_t size) {
+  if (fields.app_id_set && equal(field, "appid")) {
+    snprintf(reply, size, "> 0x%04X", unsigned(fields.app_id));
+    return;
+  }
   const char* value = nullptr;
   if (fields.advert) {
     if (equal(field, "name")) value = fields.sender;
@@ -134,6 +142,7 @@ inline bool validFields(const Fields& fields) {
           && mesh::flood::textPatternValid(fields.text, strlen(fields.text));
   return selectors && fields.fleet_owner <= 4 && fields.route <= AnyRoute && fields.probability <= 100
       && fields.path_position <= Exact && fields.rate_key <= Destination
+      && (fields.app_id_set ? !fields.advert && !contentRequested(fields) : !fields.app_id)
       && (!fields.rate_key || (!fields.advert && !fields.sender[0] && !fields.text[0]))
       && fields.battery_max_plus_one <= 101
       && (fields.battery_max_plus_one ? fields.battery_min < fields.battery_max_plus_one : !fields.battery_min)
@@ -154,8 +163,15 @@ inline bool validRateKey(const Entry& entry) {
 }
 
 template<typename Entry>
+inline bool validAppId(const Entry& entry) {
+  return !entry.extra.app_id_set
+      || (entry.payload_type == PAYLOAD_TYPE_GRP_DATA
+          && (entry.channel_key_len == 16 || entry.channel_key_len == 32));
+}
+
+template<typename Entry>
 inline bool validRuleFields(const Entry& entry) {
-  if (!validFields(entry.extra) || !validRateKey(entry)) return false;
+  if (!validFields(entry.extra) || !validRateKey(entry) || !validAppId(entry)) return false;
   if (entry.extra.advert && (entry.payload_type != PAYLOAD_TYPE_ADVERT || entry.channel_key_len)) return false;
   const bool path_valid = entry.path_hops == 0
       ? entry.path_hash_size <= 3 || entry.path_hash_size == 0x82
@@ -236,11 +252,34 @@ inline bool parseRange(const char* value, uint16_t limit, uint16_t& minimum, uin
   return !plus || !plus[1];
 }
 
+inline bool parseAppId(const char* value, uint16_t& id) {
+  if (value[0] != '0' || (value[1] != 'x' && value[1] != 'X'))
+    return unsignedValue(value, UINT16_MAX, id);
+  value += 2;
+  if (!*value || strlen(value) > 4) return false;
+  uint16_t parsed = 0;
+  while (*value) {
+    const int digit = hexValue(*value++);
+    if (digit < 0) return false;
+    parsed = uint16_t((parsed << 4) | digit);
+  }
+  id = parsed;
+  return true;
+}
+
 // Return 0 for an existing-parser token, 1 when handled, -1 on invalid input.
 inline int parseToken(const char* token, Fields& fields, uint8_t& seen, char* reply) {
   const char* value = strchr(token, '=');
   if (!value) return 0;
   const size_t length = size_t(value++ - token);
+  if (length == 5 && !strncmp(token, "appid", 5)) {
+    if (fields.app_id_set || !parseAppId(value, fields.app_id)) {
+      strcpy(reply, "Err - use appid=0-65535 or 0x0000-0xFFFF once");
+      return -1;
+    }
+    fields.app_id_set = 1;
+    return 1;
+  }
   if (length == 7 && !strncmp(token, "battery", 7)) {
     uint16_t minimum, maximum;
     if (fields.battery_max_plus_one || !parseRange(value, 100, minimum, maximum)) {
@@ -525,15 +564,16 @@ bool readFields(File& file, Fields& fields) {
       || minimum > MAX_PACKET_PAYLOAD || maximum > MAX_PACKET_PAYLOAD) return false;
   fields.min_payload = uint8_t(minimum);
   fields.max_payload = uint8_t(maximum);
-  // FPF8 flags: bit 7 tags adverts, bits 6:4 select the rate key, bit 1
-  // adds battery bounds and bit 0 disables a row.
+  // FPF8 flags: bit 7 tags adverts, bits 6:4 select the rate key, bit 2
+  // adds an application ID, bit 1 adds battery bounds and bit 0 disables a row.
   uint8_t payload_flag = 0, flags = 0, position = 0;
   uint8_t sender_size = 0, text_size = 0;
   if (!read(&fields.route, 1) || !read(&fields.probability, 1)
-      || !read(&position, 1) || position > Exact || !read(&flags, 1) || (flags & 0x0C)
+      || !read(&position, 1) || position > Exact || !read(&flags, 1) || (flags & 0x08)
       || !read(&payload_flag, 1)) return false;
   fields.path_position = position;
   fields.disabled = flags & 1;
+  fields.app_id_set = (flags >> 2) & 1;
   fields.advert = flags >> 7;
   fields.rate_key = (flags >> 4) & 7;
   if (payload_flag > 1) {
@@ -548,6 +588,7 @@ bool readFields(File& file, Fields& fields) {
       && read(fields.text, text_size) && !memchr(fields.text, 0, text_size)
       && (!(flags & 2) || (read(&fields.battery_min, 1) && read(&fields.battery_max_plus_one, 1)
                            && fields.battery_max_plus_one))
+      && (!fields.app_id_set || read(&fields.app_id, 2))
       && validFields(fields);
 }
 
@@ -556,7 +597,7 @@ bool writeFields(Writer& write, const Fields& fields) {
   const uint16_t minimum = fields.min_payload, maximum = fields.max_payload;
   const uint8_t position = fields.path_position;
   const uint8_t flags = fields.disabled | (fields.battery_max_plus_one ? 2 : 0)
-      | (fields.rate_key << 4) | (fields.advert << 7);
+      | (fields.app_id_set << 2) | (fields.rate_key << 4) | (fields.advert << 7);
   const uint8_t payload_flag = fields.payload_set | (fields.fleet_owner ? 0xA0 | (fields.fleet_owner << 1) : 0);
   uint8_t sender_size = uint8_t(strlen(fields.sender));
   uint8_t text_size = uint8_t(strlen(fields.text));
@@ -567,7 +608,8 @@ bool writeFields(Writer& write, const Fields& fields) {
       && write(fields.path_tail, 3)
       && write(&sender_size, 1) && write(fields.sender, sender_size)
       && write(&text_size, 1) && write(fields.text, text_size)
-      && (!(flags & 2) || (write(&fields.battery_min, 1) && write(&fields.battery_max_plus_one, 1)));
+      && (!(flags & 2) || (write(&fields.battery_min, 1) && write(&fields.battery_max_plus_one, 1)))
+      && (!fields.app_id_set || write(&fields.app_id, 2));
 }
 
 template <typename Writer>
@@ -582,6 +624,7 @@ void appendQuoted(Writer& writer, const char* key, const char* value) {
 
 template <typename Writer>
 void appendFields(Writer& writer, const Fields& fields, bool compact) {
+  if (fields.app_id_set) writer.append(" appid=0x%04X", unsigned(fields.app_id));
   if (fields.rate_key) writer.append(" by=%s", fields.rate_key == Source ? "src"
       : fields.rate_key == Destination ? "dst" : fields.rate_key == AddressPair ? "pair" : "channel");
   if (fields.advert) {

@@ -114,8 +114,6 @@ private:
                    uint16_t incoming_transport_code,
                    bool incoming_region_allowed,
                    const RegionEntry* incoming_region, uint8_t context) const;
-  bool authenticateChannel(const Entry& entry,
-                           const mesh::Packet* packet) const;
   int nextMatch(uint32_t match_mask, uint32_t visited_mask) const;
   bool resolveTargetRegion(const char* name, TransportKey& scope,
                            const char*& canonical_name);

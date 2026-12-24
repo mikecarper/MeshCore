@@ -1230,7 +1230,7 @@
       "Err - bridge/cross: drop|rate=|priority=|stop only",
       "Err - channel must be public, #channel, or 128/256-bit hex key",
       "Err - channel needs type=any|grp_txt|grp_data",
-      "Err - channel: *|public|#channel|hash:XX|key",
+      "Err - channel: *|public|meshmapper|#channel|hash:XX|key",
       "Err - channel: public|#name|128/256-bit key",
       "Err - choose a narrowest region",
       "Err - command needs remote client context",
@@ -1646,8 +1646,8 @@
     "array_count": 596,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "7ae88fd89e9a17715144c0e073482a67a6a551b3d0e7cd3e6d9e283a2866c3c7",
-        "output_sha": "dd8a409b3cd124551684046d00db864ac4c45774cfb481660e3d3833a54b00b9",
+        "input_sha": "81c78eba9a216f63e4d40c12577a5a66bcfd8e8c3c98e5e0d377d66658ca088f",
+        "output_sha": "356af441df0635874908c09760e88b373c9594150cc242e55d52bb033aeda131",
         "call_count": 306,
         "function_counts": {
           "strcpy": 197,

@@ -33,8 +33,7 @@ struct Utils {
     for(size_t i=0;i<size;++i) {out[i*2]=digits[bytes[i]>>4];out[i*2+1]=digits[bytes[i]&15];}
     out[size*2]=0;
   }
-  // Explicit crypto boundary: only the budget test supplies authenticated
-  // plaintext. These tests do not claim to verify ciphertext authentication.
+  // Explicit crypto boundary. Tests supply the authenticated plaintext.
   static int MACThenDecrypt(const uint8_t*,uint8_t* out,const uint8_t*,int) {
     if(!test_decrypt_ok)return 0;
     memcpy(out,test_plaintext.data(),test_plaintext.size());return int(test_plaintext.size());
@@ -152,6 +151,36 @@ uint32_t seedFor(const mesh::Packet& packet,unsigned slot,unsigned wanted) {
 }
 int main() {
   reboot();command("del fr all");
+  command("set fr.1 type=grp_data appid=0x01D0 channel=meshmapper hops=3+ drop");
+  command("set fr.2 grp_data c=meshmapper appid=0xD001 d");
+  command("set fr.3 grp_data c=hash:1A appid=464 d",false);
+  command("set fr.3 grp_txt c=meshmapper appid=464 d",false);
+  reboot();
+  command("get fr.1 appid");
+  assert(!strcmp(reply,"> 0x01D0"));
+  command("get fr.1");
+  assert(strstr(reply,"c=meshmapper") && strstr(reply,"appid=0x01D0"));
+  std::string restored=reply;
+  command("del fr.1");
+  command(restored.c_str());
+  mesh::Packet data;
+  data.header = (PAYLOAD_TYPE_GRP_DATA << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD;
+  data.payload_len = 35;
+  mesh::test_plaintext = {0xd0,0x01,0x10,0x01};
+  mesh::test_plaintext.resize(32);
+  mesh::test_decrypt_ok=true;
+  data.setPathHashSizeAndCount(1,2);
+  assert(!blocked(data));
+  data.setPathHashSizeAndCount(1,3);
+  assert(rules.evaluate(&data,false,true,nullptr)==1);
+  assert(blocked(data));
+  command("set fr.1 grp_data c=meshmapper appid=464 rate=1/min by=channel");
+  reboot();
+  assert(!blocked(data,0,true) && blocked(data,1));
+  mesh::test_plaintext[0]=0xd1;
+  assert(!blocked(data,2));
+  mesh::test_decrypt_ok=false;
+  command("del fr all");
   command("set fr.1 type=advert battery=0-49 drop");
   reboot();
   mesh::Packet battery_packet;
@@ -370,11 +399,64 @@ int main() {
 '''
 
 
+MESH_MAPPER = PROGRAM.split("int main() {", 1)[0] + r'''
+#include <helpers/FloodFilterPolicy.h>
+int main() {
+  reboot();
+  command("del fr all");
+  command("set fr.1 any c=#wardriving d");
+  command("set fr.2 grp_data c=meshmapper appid=0xD001 d");
+  command("set fr.3 type=grp_data appid=0x01D0 channel=meshmapper hops=3+ drop");
+  reboot();
+  // E54D6EC4620BB2EB, original unscoped MeshMapper group payload.
+  mesh::Packet p;
+  p.header = (PAYLOAD_TYPE_GRP_DATA << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD;
+  p.payload_len = 35;
+  assert(mesh::Utils::fromHex(p.payload, p.payload_len,
+      "1A9654BA6DF1C5B44D67AB57A6ECC0A7AD9F95D5FCCBF8FB9F4163DBC58EE1DFC87E5E"));
+  assert(!blocked(p));
+  p.setPathHashSizeAndCount(1,2);
+  assert(!blocked(p));
+  p.setPathHashSizeAndCount(1,3);
+  assert(rules.evaluate(&p,false,true,nullptr)==4 && blocked(p));
+  p.payload[1] ^= 1;
+  assert(!blocked(p));
+  p.payload[1] ^= 1;
+  p.header = (PAYLOAD_TYPE_GRP_TXT << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD;
+  assert(!blocked(p));
+  p.header = (PAYLOAD_TYPE_GRP_DATA << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD;
+  p.setPathHashSizeAndCount(1,0);
+  command("set fr.4 grp_data c=301bb0cf9a1450c2e81c43cc66a75f93 appid=464 d");
+  assert(rules.evaluate(&p,false,true,nullptr)==8);
+  command("set fr.5 grp_data c=meshmapper appid=464 m=bc d");
+  assert(rules.evaluate(&p,false,true,nullptr,FloodFilterPolicy::RULE_MODE_BRIDGE)==16);
+  assert(rules.evaluate(&p,false,true,nullptr,FloodFilterPolicy::RULE_MODE_CROSS)==16);
+}
+'''
+
+
 class RoomFilterExtensionTests(unittest.TestCase):
     def test_complete_production_engine(self):
+        self.run_engine(PROGRAM)
+
+    def test_meshmapper_packet_with_firmware_crypto(self):
+        # Use the same library as the radios without downloading a board toolchain.
+        library = next((p.parent for p in (ROOT / ".pio/libdeps").glob("*/Crypto/AES128.cpp")
+                        if (p.parent / "AESCommon.cpp").is_file()), None)
+        if not library:
+            self.skipTest("rweather/Crypto is not cached in .pio/libdeps")
+        self.run_engine(MESH_MAPPER, library)
+
+    def run_engine(self, program, crypto=None):
         with tempfile.TemporaryDirectory(prefix="room-filter-extensions-") as directory:
             work = Path(directory)
-            (work / "Utils.h").write_text(UTILS)
+            extra = []
+            if crypto:
+                extra = ["-I", str(crypto), str(ROOT / "src/Utils.cpp")]
+                extra.extend(str(crypto / (name + ".cpp")) for name in
+                             ("AESCommon", "AES128", "BlockCipher", "Cipher", "SHA256", "Hash", "Crypto"))
+            else:
+                (work / "Utils.h").write_text(UTILS)
             (work / "boundaries.h").write_text(BOUNDARIES)
             (work / "RoomServerFeatures.h").write_text("#define MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE 1\n")
             header = (ROOT / "examples/simple_room_server/FloodRuleEngine.h").read_text()
@@ -383,13 +465,13 @@ class RoomFilterExtensionTests(unittest.TestCase):
             (work / "FloodRuleEngine.h").write_text('#include "boundaries.h"\n' + header)
             (work / "FloodRuleEngine.cpp").write_text(
                 (ROOT / "examples/simple_room_server/FloodRuleEngine.cpp").read_text())
-            (work / "test.cpp").write_text(PROGRAM)
+            (work / "test.cpp").write_text(program)
             executable = work / ("test.exe" if os.name == "nt" else "test")
             sanitizer = [] if os.name == "nt" else [
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
             built = subprocess.run(["g++", "-std=c++17", "-O1", "-g", "-Wall", "-Wextra",
                 "-Wno-unused-variable", *sanitizer, "-I", str(work), "-I", str(ROOT / "src"),
-                "-I", str(ROOT / "test/mocks"),
+                *extra, "-I", str(ROOT / "test/mocks"),
                 str(work / "test.cpp"), str(work / "FloodRuleEngine.cpp"), "-o", str(executable)],
                 capture_output=True, text=True, timeout=90)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)

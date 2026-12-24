@@ -503,10 +503,10 @@ table. The evaluator is fixed firmware, but every row is data, so an
 authenticated operator can add, replace, inspect, or delete a row without an
 OTA or reboot. Existing `flood.filter` commands remain compatible. FPF6,
 FPF7, and FPF8 files are accepted; FPF1-FPF5 files are rejected and filtering
-fails open. Advert name/key, sender/text, payload-length, route, probability, enabled-state
-or extended-path fields and per-byte rate limits use FPF8. Remove rows with
-an unsupported `by=` option before downgrading to firmware without that option,
-including earlier FPF8 builds. They can reject the whole table, even if the
+fails open. Advert name/key, sender/text, application ID, payload-length, route,
+probability, enabled-state or extended-path fields and per-byte rate limits use
+FPF8. Before downgrading, remove rows with an `appid=` or `by=` option the
+older build does not support. Earlier FPF8 builds can reject the whole table even if the
 rows are disabled. Tables using only older fields
 retain FPF7. Firmware without FPF8 support cannot load an FPF8 table; remove
 the new fields before downgrading and keep a copy of the rules.
@@ -542,7 +542,7 @@ The extended form is:
 
 ```text
 set flood.rule[.<slot>] type=<type> [mode=radio|bridge|cross|bridge,cross]
-    [hops=<range>] [channel=<channel>] [hashbytes=any|1|2|2+|3]
+    [hops=<range>] [channel=<channel>] [appid=<id>] [hashbytes=any|1|2|2+|3]
     [prefix=<ID[,ID...]>|path=[^]ID>ID...[$]] [in=<input-scope>]
     [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>]
     [sender=<pattern>] [text=<pattern>] [len=<range>] [route=flood|direct|any]
@@ -583,10 +583,10 @@ Match fields:
   accepted. Received hops over 3 are written as `hops=4+`.
 - `mode=radio|bridge|cross|bridge,cross` selects the admission phase; omitted
   means `radio`. See [bridge and crossover filtering](#filter-bridge-and-radio-crossover-traffic).
-- `channel=*|public|#name|hash:XX|128-bit-key|256-bit-key` optionally narrows by
+- `channel=*|public|meshmapper|#name|hash:XX|128-bit-key|256-bit-key` optionally narrows by
   channel. `channel=*` is an unconstrained wildcard: it performs no channel
   authentication and matches every payload selected by `type=`. Thus
-  `type=any channel=*` means every flood payload type. `public`, `#name`, and
+  `type=any channel=*` means every flood payload type. `public`, `meshmapper`, `#name`, and
   raw keys authenticate one channel and narrow the row to `GRP_TXT` or
   `GRP_DATA`. `hash:XX` compares only the visible one-byte group-channel hash.
   `short:XX` and a bare two-digit byte are aliases; saved output uses
@@ -596,6 +596,8 @@ Match fields:
   collision, while `public` verifies and decrypts with the Public key. This is
   channel authentication, not sender authentication: the group MAC is two
   bytes and the Public key is shared.
+- `appid=` selects one [group data application ID](#group-data-application-ids).
+  It requires `type=grp_data` and an authenticated channel.
 - `hashbytes=any|1|2|2+|3` matches the encoded width of each path hash, independent
   of its value or the hop count. Omitted or `any` means any width; `*` is an
   alias for `any`. It includes zero-hop packets carrying the selected width.
@@ -711,6 +713,31 @@ more received hops and no incoming transport scope. `in=none` checks the
 original packet before any scope rewrite. With a scope present, even one the
 repeater cannot resolve to a configured region, the repeater applies its usual
 forwarding policy.
+
+### Group data application IDs
+
+To stop forwarding MeshMapper mapping data received at three or more hops,
+add this rule on a repeater or Room Server with the extended rule engine.
+
+```text
+set fr type=grp_data channel=meshmapper appid=0x01D0 hops=3+ drop
+```
+
+Omit `hops=3+` to match every received hop count. For a rate limit instead,
+replace `drop` with `rate=6/min`. To filter bridge and crossover traffic at
+all hop counts, add `set fr grp_data c=meshmapper appid=464 m=bc d`.
+
+`channel=meshmapper` uses the first 16 bytes of SHA256("MeshMapper/GRP_DATA/v1").
+The public key is `301bb0cf9a1450c2e81c43cc66a75f93`. Both `#meshmapper` and
+`#wardriving` derive different keys. The default `type=any channel=#wardriving`
+rules cover group text and group data sent on the `#wardriving` channel only.
+
+Use decimal 0 through 65535 or `0x` followed by one to four hex digits.
+The engine authenticates the channel, then reads the first two decrypted
+bytes as a little-endian ID. For example, `D0 01` gives `0x01D0` (464).
+A short header or a declared length larger than the remaining plaintext
+cannot match. Wildcard and hash-only channels lack a key and cannot be
+used with `appid=`. Read the saved ID for slot 1 with `get fr.1 appid`.
 
 ### Advert names and public keys
 

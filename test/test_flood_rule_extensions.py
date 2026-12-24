@@ -351,6 +351,22 @@ static void storage() {
       assert(!readFields(corrupt, loaded));
     }
   }
+  for (const char* input : {"appid=0", "appid=0X01d0", "appid=65535 battery=0-49 by=channel"}) {
+    Fields app = parse(input);
+    assert(app.app_id_set && hasFields(app) && !sameFields(app, Fields{}));
+    bytes.clear();
+    assert(writeFields(writer, app));
+    assert((bytes[7] & 4) && bytes[bytes.size()-2] == uint8_t(app.app_id)
+        && bytes.back() == uint8_t(app.app_id >> 8));
+    ByteReader saved{bytes};
+    assert(readFields(saved, loaded) && saved.position == bytes.size() && sameFields(app, loaded));
+    ByteReader corrupt{bytes};
+    corrupt.bytes[7] |= 8;
+    assert(!readFields(corrupt, loaded));
+    bytes.pop_back();
+    ByteReader truncated{bytes};
+    assert(!readFields(truncated, loaded));
+  }
   for (const char* key : {"by=src", "by=dst", "by=channel", "by=pair"}) {
     Fields keyed = parse(key);
     keyed.fleet_owner = 4;

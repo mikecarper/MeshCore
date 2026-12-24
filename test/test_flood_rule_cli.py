@@ -39,7 +39,9 @@ mesh::Packet::Packet() : header(0), payload_len(0), path_len(0), transport_codes
     _rssi(0), _snr(0), tx_cr(0), flood_retry_policy(0) {}
 static std::vector<uint8_t> decrypted;
 static bool authentic = true;
+static unsigned decrypts;
 int mesh::Utils::MACThenDecrypt(const uint8_t* secret, uint8_t* out, const uint8_t*, int) {
+  ++decrypts;
   if (!authentic || secret[0]!=0x42)return 0;
   assert(decrypted.size()<=MAX_PACKET_PAYLOAD);
   memcpy(out,decrypted.data(),decrypted.size());return int(decrypted.size());
@@ -96,7 +98,6 @@ public:
   bool isAnyTempRadioActive()const{return false;}
   bool floodPacketFilterBlacklistMatches(const mesh::Packet*)const{return false;}
   bool floodPacketFilterFieldsMatch(const FloodPacketFilterEntry&,const mesh::Packet*,bool,uint16_t,bool,const RegionEntry*,uint8_t)const;
-  bool authenticateFloodPacketFilterChannel(const FloodPacketFilterEntry&,const mesh::Packet*)const;
   bool resolveFloodPacketFilterTargetRegion(const char*,TransportKey&,const char*&){return false;}
   uint64_t applyFloodPacketFilterStop(uint64_t,uint64_t*);
   uint64_t evaluateFloodPacketFilterMatches(const mesh::Packet*,bool,const RegionEntry*,uint8_t,uint64_t* = nullptr);
@@ -118,6 +119,47 @@ static void set(MyMesh& mesh,const char* args,bool expected=true,bool strict=tru
 }
 static void plain(const std::string& text){
   decrypted.assign(5,0);decrypted.insert(decrypted.end(),text.begin(),text.end());decrypted.push_back(0);
+}
+static void groupApplicationIds(){
+  MyMesh mesh;
+  for (const char* bad : {
+      ".1 grp_data appid=464 drop", ".1 grp_data c=* appid=464 d",
+      ".1 grp_data c=hash:1A appid=464 d", ".1 any c=public appid=464 d",
+      ".1 grp_txt c=public appid=464 d", ".1 grp_data c=public appid=464 sender=Alice d",
+      ".1 grp_data c=public appid=0 appid=464 d", ".1 grp_data c=public appid= d",
+      ".1 grp_data c=public appid=-1 d", ".1 grp_data c=public appid=65536 d",
+      ".1 grp_data c=public appid=0x d", ".1 grp_data c=public appid=0x10000 d",
+      ".1 grp_data c=public appid=0x1g d", ".1 grp_data c=public appid=464x d"})
+    set(mesh,bad,false);
+  assert(!mesh.saves);
+  set(mesh," type=grp_data channel=public appid=0xD001 drop");
+  set(mesh," type=grp_data channel=public appid=464 drop");
+  set(mesh," type=grp_data channel=public appid=0x01d0 drop"); // same row
+  set(mesh," type=grp_data channel=public drop");
+  set(mesh," type=grp_data channel=public appid=0 drop");
+  assert(!mesh.rows[4].active);
+  mesh::Packet packet;
+  packet.header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_GRP_DATA << PH_TYPE_SHIFT);
+  packet.payload_len = 35;
+  auto matches = [&]() {
+    decrypts = 0;
+    auto mask = mesh.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0);
+    assert(decrypts == 1);
+    return mask;
+  };
+  decrypted = {0xd0, 0x01, 1, 1};
+  assert(matches() == (2 | 4)); // first ID mismatch must not poison the cache
+  decrypted = {1, 0xd0, 0};
+  assert(matches() == (1 | 4));
+  decrypted = {0, 0, 0};
+  assert(matches() == (4 | 8));
+  decrypted = {0xd0, 1}; // short header
+  assert(matches() == 4);
+  decrypted = {0xd0, 1, 2, 1}; // length exceeds available data
+  assert(matches() == 4);
+  authentic = false;
+  assert(matches() == 0);
+  authentic = true;
 }
 static void subscriptionOwnership(){
   MyMesh mesh;
@@ -584,6 +626,7 @@ static void batteryConditions() {
   set(repeater, ".2 type=advert battery=49 battery=50 drop", false);
 }
 int main() {
+  groupApplicationIds();
   subscriptionOwnership();
   parserAndRollback();
   advertSelectors();
@@ -647,7 +690,7 @@ int main() {
         marker = "static bool parseFloodModerationUnsigned("
         parts.append(extract_braced(source[source.rindex(marker):], marker))
         for marker in ("void MyMesh::setFloodPacketFilter(", "bool MyMesh::floodPacketFilterFieldsMatch(",
-                       "bool MyMesh::authenticateFloodPacketFilterChannel(", "uint64_t MyMesh::applyFloodPacketFilterStop(",
+                       "uint64_t MyMesh::applyFloodPacketFilterStop(",
                        "uint64_t MyMesh::evaluateFloodPacketFilterMatches(",
                        "int MyMesh::nextFloodPacketFilterMatch(",
                        "bool MyMesh::shouldBlockFloodPacketForward(",

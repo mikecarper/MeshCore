@@ -165,6 +165,12 @@ inline bool channelRequiresAuthentication(uint8_t key_len) {
       || key_len == CHANNEL_KEY_256_LEN;
 }
 
+// First 16 bytes of SHA256("MeshMapper/GRP_DATA/v1"). This is a separate
+// public channel from either #meshmapper or #wardriving.
+static constexpr uint8_t MESH_MAPPER_KEY[] = {
+    0x30, 0x1b, 0xb0, 0xcf, 0x9a, 0x14, 0x50, 0xc2,
+    0xe8, 0x1c, 0x43, 0xcc, 0x66, 0xa7, 0x5f, 0x93};
+
 // Numeric rule priority remains the primary ordering control. At an equal
 // priority, prefer a narrower channel identity so an authenticated exception
 // can stop a colliding raw-hash rule regardless of their slot order.
@@ -692,6 +698,45 @@ inline bool sameChannelKey(uint8_t left_len, const uint8_t left[],
                            uint8_t right_len, const uint8_t right[]) {
   return left != NULL && right != NULL && left_len != 0
       && left_len == right_len && memcmp(left, right, left_len) == 0;
+}
+
+// Per packet and key, cache the decoded ID, never a particular rule's verdict.
+// Keep the two wire bytes separate to use only three bytes per slot.
+struct ChannelAuth {
+  enum State : uint8_t { Unchecked, Failed, Authenticated, GroupData } state;
+  uint8_t low, high;
+
+  bool matches(const FloodRuleExtensions::Fields& fields) const {
+    if (!fields.app_id_set) return state >= Authenticated;
+    return state == GroupData && fields.app_id == (low | (uint16_t(high) << 8));
+  }
+};
+
+// Called after the cheap packet type, hash, length and alignment checks.
+template<typename Entry, typename Crypto = mesh::Utils>
+inline bool matchesChannel(const Entry* entries, unsigned i, const mesh::Packet* packet,
+                           ChannelAuth cache[]) {
+  const auto& entry = entries[i];
+  if (!channelRequiresAuthentication(entry.channel_key_len)) return !entry.extra.app_id_set;
+  for (unsigned j = 0; j < i; ++j) {
+    if (cache[j].state != ChannelAuth::Unchecked && sameChannelKey(
+            entries[j].channel_key_len, entries[j].channel_secret,
+            entry.channel_key_len, entry.channel_secret))
+      return cache[j].matches(entry.extra);
+  }
+  if (packet->payload_len > MAX_PACKET_PAYLOAD) return false;
+  uint8_t data[MAX_PACKET_PAYLOAD];
+  const int len = Crypto::MACThenDecrypt(entry.channel_secret, data,
+      packet->payload + PATH_HASH_SIZE, packet->payload_len - PATH_HASH_SIZE);
+  auto& auth = cache[i];
+  auth.state = len > 0 ? ChannelAuth::Authenticated : ChannelAuth::Failed;
+  // Same header and length validation as BaseChatMesh::onGroupDataRecv.
+  if (packet->getPayloadType() == PAYLOAD_TYPE_GRP_DATA && len >= 3 && data[2] <= len - 3) {
+    auth.state = ChannelAuth::GroupData;
+    auth.low = data[0];
+    auth.high = data[1];
+  }
+  return auth.matches(entry.extra);
 }
 
 template<typename RuleMask>

@@ -187,6 +187,15 @@
     return [Number(hops), Number(hops)];
   }
 
+  function normalizeAppId(value) {
+    const text = clean(value);
+    if (!text) return "";
+    if (!/^(?:0x[0-9a-f]{1,4}|[0-9]+)$/i.test(text) || Number(text) > 65535) {
+      throw new FilterToolError("Application ID must be 0-65535 or 0x0000-0xFFFF.");
+    }
+    return "0x" + Number(text).toString(16).toUpperCase().padStart(4, "0");
+  }
+
   function normalizeChannel(value, optional) {
     const channel = clean(value);
     if (!channel) {
@@ -195,6 +204,7 @@
     }
     if (channel === "*") return "";
     if (channel.toLowerCase() === "public") return "public";
+    if (["meshmapper", "301bb0cf9a1450c2e81c43cc66a75f93"].includes(channel.toLowerCase())) return "meshmapper";
     const hashMatch = channel.match(/^(?:(?:hash|short):)?([0-9a-fA-F]{2})$/i);
     if (hashMatch) return `hash:${hashMatch[1].toUpperCase()}`;
     if (channel[0] === "#") {
@@ -204,7 +214,7 @@
       return channel;
     }
     if (/^(?:[0-9a-fA-F]{32}|[0-9a-fA-F]{64})$/.test(channel)) return channel.toUpperCase();
-    throw new FilterToolError("Channel must be *, public, #channel, hash:XX, or a 128/256-bit hexadecimal key.");
+    throw new FilterToolError("Channel must be *, public, meshmapper, #channel, hash:XX, or a 128/256-bit hexadecimal key.");
   }
 
   function normalizeScopeName(value) {
@@ -261,6 +271,7 @@
       type: "grp_data",
       hops: "all",
       channel: "#rgdata",
+      appId: "",
       incoming: "none",
       hashBytes: 0,
       pathKind: "none",
@@ -309,6 +320,7 @@
       type: normalizeType(input.type),
       hops: normalizeHops(input.hops),
       channel: normalizeChannel(input.channel, true),
+      appId: normalizeAppId(input.appId),
       incoming: normalizeIncoming(input.incoming),
       hashBytes: ["", "0", "any", "*"].includes(clean(input.hashBytes).toLowerCase())
         ? 0 : clean(input.hashBytes) === "2+" ? "2+"
@@ -340,6 +352,9 @@
       && (rule.hashBytes === "2+" ? rule.pathPrefix.split(",")[0].length / 2 < 2
         : rule.pathPrefix.split(",")[0].length / 2 !== rule.hashBytes)) {
       throw new FilterToolError("Path hash bytes conflicts with prefix width.");
+    }
+    if (rule.appId && (rule.type !== "grp_data" || !rule.channel || rule.channel.startsWith("hash:"))) {
+      throw new FilterToolError("Application ID requires type=grp_data and an authenticated channel.");
     }
     if ((rule.advertName || rule.pubkey) && rule.type !== "advert") {
       throw new FilterToolError("Advert name and public key require type=advert.");
@@ -436,6 +451,7 @@
     if (rule.type !== "any") matches.push(`type=${rule.type}`);
     if (rule.hops !== "all") matches.push(`hops=${rule.hops}`);
     if (rule.channel) matches.push(`channel=${quoteDsl(rule.channel)}`);
+    if (rule.appId) matches.push(`appid=${rule.appId}`);
     if (rule.incoming !== "any") matches.push(`rx.scope=${quoteDsl(rule.incoming)}`);
     if (rule.hashBytes) matches.push(`hashbytes=${rule.hashBytes}`);
     if (rule.pathKind === "prefix") matches.push(`path=prefix:${rule.pathPrefix}`);
@@ -551,6 +567,10 @@
       else if (name === "type") rule.type = value;
       else if (name === "hops") rule.hops = value;
       else if (name === "channel") rule.channel = value;
+      else if (name === "appid") {
+        if (!clean(value) || rule.appId) throw new FilterToolError("Empty or duplicate application ID.");
+        rule.appId = value;
+      }
       else if (name === "rx.scope") rule.incoming = value;
       else if (name === "hashbytes") rule.hashBytes = value;
       else if (name === "path") {
@@ -630,6 +650,7 @@
 
   function channelDescription(channel) {
     if (channel === "public") return "the Public channel";
+    if (channel === "meshmapper") return "the MeshMapper data channel";
     if (channel.startsWith("#")) return `the ${channel} channel`;
     if (channel.startsWith("hash:")) return `unauthenticated channel hash ${channel.slice(5)}`;
     return `channel key ${channel.slice(0, 8)}...`;
@@ -656,6 +677,7 @@
     const rule = normalizeRule(input);
     const conditions = [routeDescription(rule.route), typeDescription(rule.type), hopsDescription(rule.hops)];
     if (rule.channel) conditions.push(channelDescription(rule.channel));
+    if (rule.appId) conditions.push(`application ID ${rule.appId}`);
     if (rule.incoming === "none") conditions.push("an originally unscoped packet");
     else if (rule.incoming === "scoped") conditions.push("an originally scoped packet");
     else if (rule.incoming === "allowed") conditions.push("an original scope allowed by the region map");
@@ -734,6 +756,7 @@
     if (rule.sender) bytes += 3 + rule.sender.length;
     if (rule.advertName) bytes += 3 + new TextEncoder().encode(rule.advertName).length;
     if (rule.pubkey) bytes += 3 + rule.pubkey.length;
+    if (rule.appId) bytes += 3 + 2;
     if (rule.tempRadio !== "any") bytes += 3;
     if (rule.verdict === "drop") bytes += 2;
     if (rule.scopeGate !== "unchanged") bytes += 3;
@@ -777,7 +800,8 @@
       activeRewrites.slice(index + 1).forEach((other) => {
         if (rule.phase === other.phase && rule.priority === other.priority
             && rule.route === other.route && rule.type === other.type
-            && rule.hops === other.hops && rule.channel === other.channel) {
+            && rule.hops === other.hops && rule.channel === other.channel
+            && (!rule.appId || !other.appId || rule.appId === other.appId)) {
           warnings.push(`Rewrite rules ${rule.id} and ${other.id} have overlapping core matches at the same priority; stable ID decides the winner.`);
         }
       });
@@ -1082,6 +1106,8 @@
     const scopeStatus = enumValue(input.scopeStatus, ["none", "allowed", "unknown"], "Packet scope status", "none");
     const type = normalizePacketType(input.type);
     const channel = clean(input.channel) ? normalizeChannel(input.channel, false) : "";
+    const appId = normalizeAppId(input.appId);
+    if (appId && type !== "grp_data") throw new FilterToolError("Only group data packets have an application ID.");
     const sender = clean(input.sender);
     const advertName = String(input.advertName ?? "");
     const pubkey = advertKey(input.pubkey, true);
@@ -1108,6 +1134,7 @@
       type,
       hops: requiredInteger(input.hops, 0, 63, "Packet hops"),
       channel,
+      appId,
       path,
       hashBytes,
       scopeStatus,
@@ -1157,6 +1184,7 @@
     const [minimum, maximum] = hopBounds(rule.hops);
     if (packet.hops < minimum || packet.hops > maximum) misses.push(`hop ${packet.hops} is outside ${rule.hops}`);
     if (rule.channel && rule.channel !== packet.channel) misses.push("channel differs or is unavailable");
+    if (rule.appId && rule.appId !== packet.appId) misses.push("application ID differs or is unavailable");
     if (!incomingMatches(rule.incoming, packet)) misses.push(`original scope does not satisfy ${rule.incoming}`);
     if (rule.hashBytes && (rule.hashBytes === "2+" ? packet.hashBytes < 2
       : rule.hashBytes !== packet.hashBytes)) misses.push(`path hash width is ${packet.hashBytes} bytes`);
@@ -1289,6 +1317,9 @@
     ]),
     hash_width_two_plus: Object.freeze([
       { ...documentedDropRule("drop-two-plus-byte-paths", "any", "all"), hashBytes: "2+" },
+    ]),
+    meshmapper: Object.freeze([
+      { ...documentedDropRule("meshmapper-data", "grp_data", "3+"), channel: "meshmapper", appId: "0x01D0" },
     ]),
     channel_scope: Object.freeze([
       {
@@ -1483,6 +1514,7 @@
         type: field("type").value,
         hops: field("hops").value,
         channel: field("channel").value,
+        appId: field("appid").value,
         incoming: field("incoming").value,
         hashBytes: field("hash-bytes").value,
         pathKind: field("path-kind").value,
@@ -1520,6 +1552,7 @@
         type: rule.type,
         hops: rule.hops,
         channel: rule.channel,
+        appid: rule.appId,
         incoming: rule.incoming,
         "hash-bytes": rule.hashBytes,
         "path-kind": rule.pathKind,
@@ -1551,6 +1584,7 @@
     }
 
     function updateFieldStates() {
+      field("appid").disabled = field("type").value !== "grp_data";
       field("advert-name").disabled = field("pubkey").disabled = field("type").value !== "advert";
       field("path-prefix").disabled = field("path-kind").value !== "prefix";
       field("target").disabled = field("target-kind").value === "none";
@@ -1561,6 +1595,7 @@
     function suggestCompatibleExecution(element) {
       const name = element.getAttribute("data-field");
       if (name === "type") {
+        if (field("type").value !== "grp_data") setValue("appid", "");
         if (field("type").value === "advert") {
           setValue("channel", "");
           setValue("sender", "");
@@ -1765,6 +1800,7 @@
         type: packetField("type").value,
         hops: packetField("hops").value,
         channel: packetField("channel").value,
+        appId: packetField("appid").value,
         path: packetField("path").value,
         hashBytes: packetField("hash-bytes").value,
         scopeStatus: packetField("scope-status").value,
@@ -1789,6 +1825,8 @@
       packetField("path").value = decoded.pathIds.join(",");
       packetField("hash-bytes").value = String(decoded.pathHashBytes);
       packetField("channel").value = decoded.channelHash;
+      packetField("appid").value = "";
+      packetField("appid").disabled = decoded.type !== "grp_data";
       packetField("scope-status").value = decoded.routeCode === 0 ? "unknown" : "none";
       packetField("scope-name").value = "";
       packetField("region-name").value = "";
@@ -1986,6 +2024,8 @@
     });
     root.querySelector("[data-role='decode-packet']").addEventListener("click", decodePacketInput);
     packetField("type").addEventListener("change", () => {
+      packetField("appid").disabled = packetField("type").value !== "grp_data";
+      if (packetField("appid").disabled) packetField("appid").value = "";
       if (packetField("type").value === "advert") {
         packetField("channel").value = packetField("sender").value = "";
       } else {
@@ -1998,7 +2038,10 @@
       packetField("type").value = "grp_data";
       packetField("hops").value = "4";
       packetField("channel").value = "#rgdata";
+      packetField("appid").value = "";
+      packetField("appid").disabled = false;
       packetField("path").value = "860C,12A4";
+      packetField("hash-bytes").value = "auto";
       packetField("scope-status").value = "none";
       packetField("scope-name").value = "";
       packetField("region-name").value = "";

@@ -28,6 +28,12 @@ Start with an example or build a rule, then test the draft against packet facts
 in the simulator below. The examples draw from
 [Flood Filtering and Moderation](flood_filtering.md).
 
+For MeshMapper, select the three-hop example and enter `meshmapper` and
+`0x01D0` in the simulator's channel and app ID fields. Raw packet decoding
+only supplies the visible channel hash. Enter the decrypted ID separately.
+The [firmware rule](flood_filtering.md#group-data-application-ids) is
+`set fr type=grp_data channel=meshmapper appid=0x01D0 hops=3+ drop`.
+
 To match every 1-byte path, select **Path hash width → 1 byte**, **type → ANY**,
 all hops, no channel/input-scope restriction, and no prefix condition (or use
 the 1-byte example below). This also matches zero-hop packets. The firmware command is
@@ -103,6 +109,7 @@ same six rules.
           <tbody>
             <tr><td><code>hops=</code></td><td>Received hop count: <code>all</code>, <code>3+</code>, <code>2-6</code>, or <code>3</code></td></tr>
             <tr><td><code>channel=</code></td><td><code>*</code> means no channel condition; a name or key authenticates one group channel; <code>hash:XX</code> is an unauthenticated one-byte fallback</td></tr>
+            <tr><td><code>appid=</code></td><td>Match a 16-bit application ID on an authenticated <code>grp_data</code> channel. Enter decimal or hexadecimal, such as <code>464</code> or <code>0x01D0</code>.</td></tr>
             <tr><td><code>rx.scope=</code></td><td>Original incoming transport scope</td></tr>
             <tr><td><code>path=</code></td><td>Path prefix, blacklist, bucket, or loop match</td></tr>
             <tr><td><code>hashbytes=</code></td><td>Encoded path-hash width: 1, 2, 3, or 2+ (2 and 3 bytes), including zero-hop packets</td></tr>
@@ -127,6 +134,10 @@ same six rules.
       <button type="button" data-example="hash_width_two_plus">
         <span>Drop all floods with 2- or 3-byte path hashes (including zero hops)</span>
         <code>when hashbytes=2+ do drop</code>
+      </button>
+      <button type="button" data-example="meshmapper">
+        <span>Drop MeshMapper data at three or more hops</span>
+        <code>when type=grp_data hops=3+ channel=meshmapper appid=0x01D0 do drop</code>
       </button>
       <button type="button" data-example="channel_scope">
         <span>Set #BlackHole86 scope on all #rgdata group traffic</span>
@@ -224,7 +235,11 @@ same six rules.
         </label>
         <label>
           Channel (optional)
-          <input data-field="channel" placeholder="*, #rgdata, public, hash:A7, or key">
+          <input data-field="channel" placeholder="*, #name, public, meshmapper, hash:A7, or key">
+        </label>
+        <label>
+          Group data app ID (optional)
+          <input data-field="appid" placeholder="464 or 0x01D0">
         </label>
         <label>
           Original incoming scope
@@ -587,7 +602,11 @@ same six rules.
       </label>
       <label>
         Channel
-        <input data-packet="channel" value="#rgdata" placeholder="#name, public, hash:A7, key, or blank">
+        <input data-packet="channel" value="#rgdata" placeholder="#name, public, meshmapper, hash:A7, or key">
+      </label>
+      <label>
+        Decrypted group data app ID
+        <input data-packet="appid" placeholder="Leave blank if unknown">
       </label>
       <label>
         Encoded path hash width

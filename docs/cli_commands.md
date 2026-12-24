@@ -6174,7 +6174,7 @@ worked moderation examples, see [Flood Filtering and Moderation](flood_filtering
 - `get fr[.<n>]` (numbered form returns a complete short setter for copying)
 - `set fr[.<n>] <type> [h=<range>] [m=r|b|c|bc] [c=<channel>] [pb=any|1|2|2+|3] <d|s=<scope>|r=<region>|q=<N>|r|s> [...]`
 - `del fr.<n>` or `del fr all`
-- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [by=src|dst|pair|channel] [priority=<0-255>] [tx=slow] [suspend=tempradio]`
+- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [appid=<id>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [by=src|dst|pair|channel] [priority=<0-255>] [tx=slow] [suspend=tempradio]`
 - `del flood.rule.<n>`
 - `del flood.rule all`
 - `get flood.filter`
@@ -6228,10 +6228,10 @@ permitted slot range; numbered getters show rows without compact-list truncation
     - `all`: Match every received hop count (`0-63`).
     - `0+`, `all`, and an omitted hop expression are equivalent. The CLI displays
       the saved range as `all`.
-- `channel=*|public|#name|hash:XX|128-bit-key|256-bit-key`: Optional channel match.
+- `channel=*|public|meshmapper|#name|hash:XX|128-bit-key|256-bit-key`: Optional channel match.
   `channel=*` means no channel condition at all, so the row matches everything
   selected by `type=` (including all flood payload types with `type=any`). It
-  does not authenticate a packet. `public`, `#name`, and raw keys authenticate
+  does not authenticate a packet. `public`, `meshmapper`, `#name`, and raw keys authenticate
   one channel and therefore narrow the row to `GRP_TXT`/`GRP_DATA`.
   `hash:XX` matches only the visible one-byte group-channel hash; `short:XX`
   and a bare two-digit byte are accepted aliases and are displayed as
@@ -6243,6 +6243,12 @@ permitted slot range; numbered getters show rows without compact-list truncation
   MAC/decrypt check with the Public channel key. That distinguishes an ordinary
   `0x11` collision, but it is channel authentication rather than sender
   authentication: the group MAC is two bytes and the Public key is shared.
+- `appid=` matches the 16-bit application ID in authenticated group data.
+  Use `type=grp_data` and a channel key, public alias, or hashtag. Decimal
+  `464` and hex `0x01D0` select the same ID. For example,
+  `set fr type=grp_data channel=meshmapper appid=0x01D0 hops=3+ drop`
+  stops forwarding MeshMapper mapping packets received at three or more hops.
+  See [group data application IDs](flood_filtering.md#group-data-application-ids).
 - `hashbytes=any|1|2|2+|3`: Optional encoded path-hash width, independent of hop
   count and hash value. Omitted, `any`, or `*` matches every supported width.
   Width-specific rules also match zero-hop packets. Four-byte hashes are
@@ -6438,10 +6444,10 @@ The packet is still received and can still be logged. Rules are persistent
 data and can be changed over serial or authenticated remote CLI without an OTA
 or reboot. `flood.rule` and `flood.filter` address the same table on extended
 builds; FPF6 files are migrated in memory and the next save writes FPF7.
-Advert name/key, sender/text, length, route, probability, enabled-state and
-extended-path fields use FPF8. Keep a copy of the rules before downgrading.
-Remove unsupported rows before downgrading, including per-byte rate limits
-and advert selectors on earlier FPF8 builds. Otherwise the older firmware
+Advert name/key, sender/text, application ID, length, route, probability,
+enabled-state and extended-path fields use FPF8. Keep a copy of the rules before downgrading.
+Remove unsupported rows before downgrading, including `appid=`, per-byte rate
+limits and advert selectors on earlier FPF8 builds. Otherwise the older firmware
 may reject the entire filter table.
 FPF1-FPF5 files are rejected and filtering fails open. FPF7/FPF8 store canonical
 region names rather than transient numeric region

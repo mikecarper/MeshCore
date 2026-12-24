@@ -71,6 +71,23 @@ window.addEventListener("load", () => {
     };
     check(simulateAdvert("8F0E").endsWith("DROP") && simulateAdvert("8F0F").includes("eligible"),
       "match the displayed name and public key together");
+    document.querySelector('[data-example="meshmapper"]').click();
+    check(!field("appid").disabled && field("appid").value === "0x01D0", "MeshMapper preset");
+    change("channel", "hash:1A");
+    check(save.disabled, "reject hash-only app ID rule");
+    change("channel", "meshmapper");
+    change("appid", "464");
+    check(!save.disabled && role("live-command").textContent.includes("appid=0x01D0"), "decimal app ID");
+    save.click();
+    role("reset-packet").click();
+    const packet = name => document.querySelector('[data-packet="' + name + '"]');
+    packet("channel").value = "meshmapper";
+    packet("appid").value = "0x01D0";
+    role("simulate").click();
+    check(role("simulation-result").querySelector("h3").textContent.endsWith("DROP"), "simulate MeshMapper");
+    role("raw-packet-input").value = "19001A9654BA6DF1C5B44D67AB57A6ECC0A7AD9F95D5FCCBF8FB9F4163DBC58EE1DFC87E5E";
+    role("decode-packet").click();
+    check(!packet("appid").value && packet("channel").value === "hash:1A", "clear ID for encrypted packets");
     document.body.textContent = "PASS";
   } catch (error) {
     document.body.textContent = String(error);

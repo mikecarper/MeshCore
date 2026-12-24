@@ -1256,8 +1256,8 @@
     },
     {
       "file": "examples/simple_repeater/MyMesh.cpp",
-      "verbose": "Err - channel must be *, public, #channel, hash:XX, or a key",
-      "concise": "Err - channel: *|public|#channel|hash:XX|key"
+      "verbose": "Err - channel must be *, public, meshmapper, #channel, hash:XX, or a key",
+      "concise": "Err - channel: *|public|meshmapper|#channel|hash:XX|key"
     },
     {
       "file": "examples/simple_repeater/MyMesh.cpp",
@@ -1977,7 +1977,7 @@
   ],
   "noncompact_tokens_sha256": {
     "src/helpers/CommonCLI.cpp": "0ac8d6a8528991e6d67059ee08f866bea8e286f86d109ae8122ab507ebaccafe",
-    "examples/simple_repeater/MyMesh.cpp": "5690583b12b83ef42a44942d342ce4a3ad56b62c832ec9507fc259db669487aa",
+    "examples/simple_repeater/MyMesh.cpp": "e6c08511659aed047b904fff8a614b48dfdb52dfdc8b8a77163aef8d1a89ca6c",
     "src/helpers/RadioProfileCLI.cpp": "643d8925ce76589fe7b5db550646b767484fefabd99f7d1d9b3bf40a8fa59dfa",
     "src/helpers/WirelessControl.h": "10d9cc08aaa46d17b286aeee77f265145f8635afc64b659e8ae54177a768bea7",
     "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",

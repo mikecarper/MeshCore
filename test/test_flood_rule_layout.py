@@ -143,7 +143,7 @@ template<class Entry> void exerciseConfigurationEquality() {
     assert(!FloodFilterPolicy::sameRuleConfiguration(original, changed));
     assert(!FloodFilterPolicy::sameRuleConfiguration(changed, original));
   }
-  for (unsigned field = 0; field < 11; ++field) {
+  for (unsigned field = 0; field < 13; ++field) {
     Entry changed = original;
     switch (field) {
       case 0: changed.extra.min_payload = 1; break;
@@ -157,6 +157,8 @@ template<class Entry> void exerciseConfigurationEquality() {
       case 8: std::strcpy(changed.extra.sender, "Alice"); break;
       case 9: std::strcpy(changed.extra.text, "weather"); break;
       case 10: changed.extra.path_tail[0] = 1; break;
+      case 11: changed.extra.app_id_set = 1; break;
+      case 12: changed.extra.app_id = 0x01D0; break;
     }
     assert(!FloodFilterPolicy::sameRuleConfiguration(original, changed));
     assert(!FloodFilterPolicy::sameRuleConfiguration(changed, original));

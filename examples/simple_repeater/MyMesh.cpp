@@ -8591,21 +8591,6 @@ bool MyMesh::floodPacketFilterFieldsMatch(
   return true;
 }
 
-bool MyMesh::authenticateFloodPacketFilterChannel(
-    const FloodPacketFilterEntry& entry,
-    const mesh::Packet* packet) const {
-  if (entry.channel_key_len == 0
-      || FloodFilterPolicy::channelHashOnly(entry.channel_key_len)) {
-    return true;
-  }
-  if (!FloodFilterPolicy::channelRequiresAuthentication(
-          entry.channel_key_len)) return false;
-  uint8_t data[MAX_PACKET_PAYLOAD];
-  return mesh::Utils::MACThenDecrypt(
-      entry.channel_secret, data, &packet->payload[PATH_HASH_SIZE],
-      packet->payload_len - PATH_HASH_SIZE) > 0;
-}
-
 bool MyMesh::hasFloodPacketFilterRetryRules() const {
   for (int i = 0; i < flood_packet_filter_slots; i++) {
     if (flood_packet_filters[i].active && !flood_packet_filters[i].extra.disabled
@@ -8690,8 +8675,7 @@ uint64_t MyMesh::evaluateFloodPacketFilterMatches(
       || packet->getRouteType() == ROUTE_TYPE_TRANSPORT_DIRECT;
   uint16_t incoming_transport_code = incoming_is_scoped
       ? packet->transport_codes[0] : 0;
-  bool channel_auth_checked[FLOOD_PACKET_FILTER_SLOTS] = { false };
-  bool channel_auth_valid[FLOOD_PACKET_FILTER_SLOTS] = { false };
+  FloodFilterPolicy::ChannelAuth channel_auth[FLOOD_PACKET_FILTER_SLOTS] = {};
   uint32_t pattern_work = 131072;
   uint64_t matches = 0;
   for (int i = 0; i < flood_packet_filter_slots; i++) {
@@ -8703,31 +8687,11 @@ uint64_t MyMesh::evaluateFloodPacketFilterMatches(
     }
     if (entry.extra.battery_max_plus_one
         && !FloodRuleExtensions::matchesBattery(entry.extra, _cli.forwardingBatteryPercent())) continue;
-    bool authenticated = true;
-    if (FloodFilterPolicy::channelRequiresAuthentication(
-            entry.channel_key_len)) {
-      int cached = -1;
-      for (int j = 0; j < i; j++) {
-        if (channel_auth_checked[j]
-            && FloodFilterPolicy::sameChannelKey(
-                flood_packet_filters[j].channel_key_len,
-                flood_packet_filters[j].channel_secret,
-                entry.channel_key_len, entry.channel_secret)) {
-          cached = j;
-          break;
-        }
-      }
-      authenticated = cached >= 0
-          ? channel_auth_valid[cached]
-          : authenticateFloodPacketFilterChannel(entry, packet);
-      channel_auth_checked[i] = true;
-      channel_auth_valid[i] = authenticated;
-    }
+    if (!FloodFilterPolicy::matchesChannel(flood_packet_filters, i, packet, channel_auth)) continue;
     bool budget_exceeded = false;
-    const bool content_matched = authenticated
-        && FloodRuleExtensions::matchesContent(entry.extra,
-            packet, entry.channel_secret, entry.channel_key_len, &pattern_work,
-            false, &budget_exceeded);
+    const bool content_matched = FloodRuleExtensions::matchesContent(
+        entry.extra, packet, entry.channel_secret, entry.channel_key_len,
+        &pattern_work, false, &budget_exceeded);
     if (budget_exceeded) return uint64_t(1) << 63;
     if (content_matched
         && (entry.extra.probability == 0 || entry.extra.probability == 100
@@ -9515,7 +9479,7 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
         if (!parseFloodRuleChannel(
                 value, channel_secret, channel_key_len, hash_prefix,
                 channel_name, sizeof(channel_name))) {
-          strcpy(reply, MESH_CLI_REPLY_TEXT("Err - channel must be *, public, #channel, hash:XX, or a key", "Err - channel: *|public|#channel|hash:XX|key"));
+          strcpy(reply, MESH_CLI_REPLY_TEXT("Err - channel must be *, public, meshmapper, #channel, hash:XX, or a key", "Err - channel: *|public|meshmapper|#channel|hash:XX|key"));
           return;
         }
         channel_hash = hash_prefix[0];
@@ -9651,6 +9615,10 @@ void MyMesh::setFloodPacketFilter(const char* args, char* reply,
   }
   if (!FloodRuleExtensions::validRateKey(candidate)) {
     strcpy(reply, FloodRuleExtensions::RATE_KEY_ERROR);
+    return;
+  }
+  if (!FloodRuleExtensions::validAppId(candidate)) {
+    strcpy(reply, FloodRuleExtensions::APP_ID_ERROR);
     return;
   }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {
@@ -10552,6 +10520,14 @@ static bool parseFloodRuleChannel(
     const char* text, uint8_t secret[PUB_KEY_SIZE], uint8_t& key_len,
     uint8_t hash_prefix[FLOOD_CHANNEL_KEY_PREFIX_LEN], char* name,
     size_t name_len) {
+  if (text && floodFilterAsciiEqual(text, "meshmapper")) {
+    memset(secret, 0, PUB_KEY_SIZE);
+    key_len = sizeof(FloodFilterPolicy::MESH_MAPPER_KEY);
+    memcpy(secret, FloodFilterPolicy::MESH_MAPPER_KEY, key_len);
+    mesh::Utils::sha256(hash_prefix, FLOOD_CHANNEL_KEY_PREFIX_LEN, secret, key_len);
+    StrHelper::strncpy(name, "meshmapper", name_len);
+    return true;
+  }
   uint8_t channel_hash = 0;
   if (!FloodFilterPolicy::parseChannelHashMatcher(text, channel_hash)) {
     return parseFloodModerationChannel(

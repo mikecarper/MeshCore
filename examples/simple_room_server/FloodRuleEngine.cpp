@@ -266,6 +266,10 @@ static bool parseChannel(const char* text, uint8_t secret[PUB_KEY_SIZE],
     secret[0] = channel_hash;
     int written = snprintf(name, name_len, "hash:%02X", channel_hash);
     return written >= 0 && (size_t)written < name_len;
+  } else if (asciiEqual(text, "meshmapper")) {
+    key_len = sizeof(FloodFilterPolicy::MESH_MAPPER_KEY);
+    memcpy(secret, FloodFilterPolicy::MESH_MAPPER_KEY, key_len);
+    copyString(name, "meshmapper", name_len);
   } else if (asciiEqual(text, "public")) {
     key_len = CIPHER_KEY_SIZE;
     memcpy(secret, PUBLIC_CHANNEL_SECRET, sizeof(PUBLIC_CHANNEL_SECRET));
@@ -852,20 +856,6 @@ bool FloodRuleEngine::fieldsMatch(
   return true;
 }
 
-bool FloodRuleEngine::authenticateChannel(
-    const Entry& entry, const mesh::Packet* packet) const {
-  if (entry.channel_key_len == 0
-      || FloodFilterPolicy::channelHashOnly(entry.channel_key_len)) {
-    return true;
-  }
-  if (!FloodFilterPolicy::channelRequiresAuthentication(
-          entry.channel_key_len)) return false;
-  uint8_t data[MAX_PACKET_PAYLOAD];
-  return mesh::Utils::MACThenDecrypt(
-      entry.channel_secret, data, &packet->payload[PATH_HASH_SIZE],
-      packet->payload_len - PATH_HASH_SIZE) > 0;
-}
-
 int FloodRuleEngine::nextMatch(uint32_t match_mask,
                                uint32_t visited_mask) const {
   uint8_t priorities[RULE_SLOTS];
@@ -930,8 +920,7 @@ uint32_t FloodRuleEngine::evaluate(
       || packet->getRouteType() == ROUTE_TYPE_TRANSPORT_DIRECT;
   uint16_t incoming_transport_code = incoming_is_scoped
       ? packet->transport_codes[0] : 0;
-  bool channel_auth_checked[RULE_SLOTS] = { false };
-  bool channel_auth_valid[RULE_SLOTS] = { false };
+  FloodFilterPolicy::ChannelAuth channel_auth[RULE_SLOTS] = {};
   uint32_t result = 0;
   uint32_t pattern_work = 131072;
   for (int i = 0; i < RULE_SLOTS; i++) {
@@ -944,27 +933,9 @@ uint32_t FloodRuleEngine::evaluate(
     if (entry.extra.battery_max_plus_one
         && !FloodRuleExtensions::matchesBattery(entry.extra,
             _read_battery ? _read_battery(_battery_context) : UINT8_MAX)) continue;
-    bool authenticated = true;
-    if (FloodFilterPolicy::channelRequiresAuthentication(
-            entry.channel_key_len)) {
-      int cached = -1;
-      for (int j = 0; j < i; j++) {
-        if (channel_auth_checked[j]
-            && FloodFilterPolicy::sameChannelKey(
-                _entries[j].channel_key_len, _entries[j].channel_secret,
-                entry.channel_key_len, entry.channel_secret)) {
-          cached = j;
-          break;
-        }
-      }
-      authenticated = cached >= 0
-          ? channel_auth_valid[cached]
-          : authenticateChannel(entry, packet);
-      channel_auth_checked[i] = true;
-      channel_auth_valid[i] = authenticated;
-    }
+    if (!FloodFilterPolicy::matchesChannel(_entries, i, packet, channel_auth)) continue;
     bool budget_exceeded = false;
-    const bool content_matches = authenticated && FloodRuleExtensions::matchesContent(
+    const bool content_matches = FloodRuleExtensions::matchesContent(
         entry.extra, packet, entry.channel_secret, entry.channel_key_len,
         &pattern_work, false, &budget_exceeded);
     if (budget_exceeded) return uint32_t(1) << 31;
@@ -1637,7 +1608,7 @@ void FloodRuleEngine::set(const char* args, char* reply,
                           channel_hash, channel_name,
                           sizeof(channel_name))) {
           copyString(reply,
-                     "Err - channel must be *, public, #channel, hash:XX, or a key",
+                     "Err - channel must be *, public, meshmapper, #channel, hash:XX, or a key",
                      160);
           return;
         }
@@ -1778,6 +1749,10 @@ void FloodRuleEngine::set(const char* args, char* reply,
   }
   if (!FloodRuleExtensions::validRateKey(candidate)) {
     strcpy(reply, FloodRuleExtensions::RATE_KEY_ERROR);
+    return;
+  }
+  if (!FloodRuleExtensions::validAppId(candidate)) {
+    strcpy(reply, FloodRuleExtensions::APP_ID_ERROR);
     return;
   }
   if (!FloodRuleExtensions::validRuleFields(candidate)) {

@@ -1136,9 +1136,6 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
                                     uint16_t incoming_transport_code,
                                     bool incoming_region_allowed,
                                     const RegionEntry* incoming_region, uint8_t context = 0) const;
-  bool authenticateFloodPacketFilterChannel(
-      const FloodPacketFilterEntry& entry,
-      const mesh::Packet* packet) const;
   bool hasFloodPacketFilterRetryRules() const;
   bool floodPacketFilterAllowsRetry(uint64_t match_mask, uint64_t* actions) const;
   int nextFloodPacketFilterMatch(uint64_t match_mask,
