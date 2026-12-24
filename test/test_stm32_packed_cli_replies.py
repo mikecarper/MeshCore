@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Qualify STM32 reply packing without changing CLI bytes or buffer contracts."""
+"""Qualify firmware reply packing without changing CLI bytes or buffer contracts."""
+import configparser
 import importlib.util
 import json
 import os
@@ -641,6 +642,132 @@ class PackingNode:
 
     def get_abspath(self):
         return self.path
+
+
+class DirectReplyTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.pack = load_script('direct_pack', 'stm32_companion_packed_cli.py')
+        cls.trim = load_script('direct_trim', 'firmware_compression.py')
+
+    def test_shared_hook_in_every_hardware_base(self):
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(ROOT / 'platformio.ini', encoding='utf-8')
+        hook = 'pre:scripts/firmware_compression.py'
+        for section in ('nrf52_base', 'esp32_base', 'rp2040_base', 'stm32_base'):
+            with self.subTest(section=section):
+                scripts = config[section]['extra_scripts'].split()
+                self.assertEqual(scripts.count(hook), 1)
+                if section == 'nrf52_base':
+                    self.assertLess(scripts.index(hook), scripts.index('pre:scripts/nrf52_flash_trim.py'))
+
+    def test_only_direct_writes_are_packed(self):
+        source = r'''
+strcpy(reply, "OK - saved; reboot to apply");
+cli::formatError(reply, capacity, MESH_CLI_REPLY_TEXT("radio setting unavailable", "radio unavailable"));
+snprintf(reply, cap, "Error: unrecognized command");
+snprintf(reply, cap, "the duty cycle is 100%%");
+snprintf(reply, cap, "the duty cycle is %u percent", percent);
+strcpy(reply, status);
+strcpy(command, "set radio.configuration.value");
+strcpy(reply, "OTA: status | stats | get <id> flash | install");
+strcpy(reply, "ERR usage: ota installhash <64-hex-container-sha256>");
+strcpy(reply, "Error: use set kiss on|off");
+// strcpy(reply, "old unused diagnostic string");
+'''
+        records = self.pack.source_records(source, direct_replies=True)
+        self.assertEqual([r['function'] for r in records], ['strcpy', 'formatError', 'snprintf'])
+        changed = self.pack._raw_patched_source(source, records)
+        self.assertIn('copyPacked(reply, ', changed)
+        self.assertIn('errorPacked(reply, capacity, MESH_CLI_REPLY_TEXT(', changed)
+        self.assertIn('writePacked(reply, cap, ', changed)
+        self.assertTrue(changed.endswith(source[records[-1]['end']:]))
+
+    def test_release_capability_markers_survive_direct_packing(self):
+        # Both ELF and packaged-image checks search for literal strings.
+        script = (ROOT / 'build_legacy.sh').read_text(encoding='utf-8').replace('\\\n', ' ')
+        markers = set(re.findall(
+            r'record_(?:build|application)_expectation\s+"[^"]+"\s+"([^"]+)"', script))
+        self.assertIn('use set rs232.enabled on|off', markers)
+        for name in self.trim.REPLY_SOURCES:
+            source = (ROOT / 'src' / name).read_text(encoding='utf-8')
+            for call in self.pack.source_records(source, direct_replies=True):
+                for text in call['texts']:
+                    if call['function'] == 'formatError':
+                        text = 'Error: ' + text
+                    self.assertFalse([m for m in markers if m in text], (name, text))
+
+    def test_role_filters_and_existing_recipes(self):
+        select = self.trim.direct_reply_sources
+        filters = '+<helpers> +<../examples/simple_repeater> -<helpers/ota>'
+        files = select(filters, {})
+        self.assertIn('examples/simple_repeater/MyMesh.cpp', files)
+        self.assertNotIn('examples/companion_radio/MyMesh.cpp', files)
+        self.assertNotIn('src/helpers/ota/OtaCli.cpp', files)
+        self.assertFalse(select(filters + ' -<helpers/Stm32PackedCliReplies.cpp>', {}))
+        for name in ('MESH_NRF52_CLI_PACKING', 'MESH_CLI_PACKING'):
+            self.assertFalse(select(filters, {name: '0'}))
+        for name in self.trim.DEDICATED:
+            for value in ('1', '0'):
+                self.assertFalse(select(filters, {name: value}))
+
+    def test_display_filter_tracks_the_renderer_and_runs_once(self):
+        for renderer, optout, expected in [('ST7735Display', '', True), ('OLEDDisplay', '', False),
+                                          ('ST7735Display', '-DMESH_TFT_FONT_TRIM=0', False)]:
+            env = PackingEnvironment(SRC_FILTER='+<helpers/ui/ST7735Display.cpp>',
+                                     BUILD_FLAGS=['-DDISPLAY_CLASS=' + renderer, optout])
+            self.trim.install(env)
+            self.trim.install(env)
+            self.assertEqual(len(env.get('hooks', [])), int(expected))
+            self.assertEqual(('MESH_TFT_GLCD_ONLY', 1) in env.get('CPPDEFINES', ()), expected)
+
+    def test_actual_replies_and_all_truncation_boundaries(self):
+        for role in ('simple_repeater', 'companion_radio', 'simple_room_server', 'simple_sensor'):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as folder:
+                directory = Path(folder)
+                env = PackingEnvironment(test_build=folder)
+                files = self.trim.direct_reply_sources('+<helpers> +<../examples/' + role + '>', {})
+                self.assertTrue(self.pack.install_direct_replies(env, files))
+                rows = []
+                for name in files:
+                    source = (ROOT / name).read_text(encoding='utf-8')
+                    for record in self.pack.source_records(source, direct_replies=True):
+                        for text in record['texts']:
+                            rows.append('  {' + self.pack.literal_name(text) + ', ' + json.dumps(text) + '},')
+                self.assertGreater(len(rows), 100)
+                harness = r'''
+#include <helpers/Stm32PackedCliReplies.h>
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+using namespace mesh::cli::outputpack;
+struct Sample { const uint8_t* packed; const char* plain; };
+static const Sample samples[] = {
+@SAMPLES@
+};
+int main() {
+  for (const auto& s : samples) {
+    char out[512], want[512];
+    size_t length = strlen(s.plain);
+    assert(length + 10 < sizeof(out));
+    assert(copyPacked(out, s.packed) == out && !strcmp(out, s.plain));
+    assert(writePacked(nullptr, 0, s.packed) == int(length));
+    for (size_t n = 0; n <= length + 9; ++n) {
+      memset(out, 0x55, sizeof(out));
+      memset(want, 0x55, sizeof(want));
+      assert(writePacked(out, n, s.packed) == snprintf(want, n, "%s", s.plain));
+      assert(!memcmp(out, want, sizeof(out)));
+      errorPacked(out, n, s.packed);
+      snprintf(want, n, "Error: %s", s.plain);
+      assert(!memcmp(out, want, sizeof(out)));
+    }
+  }
+}
+'''.replace('@SAMPLES@', '\n'.join(rows))
+                binary = compile_native(harness, directory, [
+                    '-DMESH_CLI_DIRECT_REPLIES=1',
+                    '-I' + str(ROOT / 'src'), '-I' + env['CPPPATH'][0], str(IMPLEMENTATION)])
+                subprocess.run([str(binary)], check=True, timeout=30)
 
 
 class Stm32PackedReplyPolicyTest(unittest.TestCase):

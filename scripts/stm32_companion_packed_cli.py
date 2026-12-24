@@ -1,8 +1,8 @@
-"""Pack immutable CLI literals in reviewed space-constrained Companions.
+"""Pack immutable CLI literals in space-constrained firmware.
 
 Only private build copies change. Commands, text selection, format arguments,
-reply bytes and capacities remain intact. Reviewed source/output hashes and
-call counts reject source drift instead of guessing at new C++ constructs.
+reply bytes and capacities remain intact. Dedicated profiles pin the exact
+sources and calls. Ordinary firmware builds pack only literal reply writes.
 """
 import hashlib
 import importlib.util
@@ -68,6 +68,16 @@ FUNCTIONS = {'strcpy': 'copyPacked', 'sprintf': 'printfPacked',
              'snprintf': 'snprintfPacked', 'formatError': 'errorPacked',
              'appendReply': 'appendPacked'}
 NAMESPACE = '::mesh::cli::outputpack::'
+
+# Firmware capability checks and the browser flasher find these in the
+# installed bytes, before the CLI runs. Keep the entire matching call plain.
+FLASH_MARKERS = ('OTA: status', 'get <id> flash | install', 'ota installhash',
+                 'invalid in-place patch geometry', 'image_hash MISMATCH after decode',
+                 'use set kiss', 'USB: send KISS FEND to start', 'station TCP 5004',
+                 'use set rs232.enabled on|off', 'udp.enabled', 'set eth on', 'set eth off',
+                 'wifi.enabled', 'WiFi setting could not be saved', 'OK - WiFi SSID saved',
+                 'OK - WiFi password saved', 'start webconfig', 'tempradio', 'flood.rule',
+                 'ota folder', 'Bluetooth mOTA source')
 
 
 def digest(source):
@@ -231,7 +241,7 @@ def parse_literal_expression(expression):
     return (''.join(output),) if output and index == len(expression) else None
 
 
-def source_records(source, eligible=None, *, ota=False, extra_replies=False):
+def source_records(source, eligible=None, *, ota=False, extra_replies=False, direct_replies=False):
     eligible = set(STM32_TEXTS) if eligible is None else set(eligible)
     masked = _mask(source)
     records = []
@@ -260,7 +270,17 @@ def source_records(source, eligible=None, *, ota=False, extra_replies=False):
             continue
         if texts and prefix is not None:
             texts = tuple(prefix + text for text in texts)
-        if extra_replies:
+        if direct_replies:
+            # Only the CLI destination and complete literal messages. In
+            # particular, never route a format string through the plain writer.
+            if (prefix or not texts or args[0] != 'reply'
+                    or function not in ('strcpy', 'snprintf', 'formatError')
+                    or len(args) != ordinal + 1 or max(map(len, texts)) < 20
+                    or any(marker in text for text in texts for marker in FLASH_MARKERS)
+                    or (function == 'snprintf' and any('%' in text for text in texts))
+                    or (function == 'formatError' and '::' not in match['name'])):
+                continue
+        elif extra_replies:
             # Only ordinary, single-literal calls in the reviewed RAK sources.
             # Keep the existing format buffer and leave short literals alone.
             if (prefix or function not in ('strcpy', 'sprintf', 'snprintf') or not texts
@@ -270,6 +290,8 @@ def source_records(source, eligible=None, *, ota=False, extra_replies=False):
             continue
         records.append({'function': function, 'expression': expression,
                         'texts': texts, 'args': args, 'begin': match.start(), 'end': end})
+        if direct_replies and function == 'snprintf':
+            records[-1]['writer'] = 'writePacked'
     return records
 
 
@@ -287,7 +309,8 @@ def _raw_patched_source(source, records=None):
         args = list(record['args'])
         packed = [NAMESPACE + literal_name(text) for text in record['texts']]
         args[ORDINAL[record['function']]] = packed[0] if len(packed) == 1 else 'MESH_CLI_REPLY_TEXT(' + ', '.join(packed) + ')'
-        replacement = NAMESPACE + FUNCTIONS[record['function']] + '(' + ', '.join(args) + ')'
+        writer = record.get('writer', FUNCTIONS[record['function']])
+        replacement = NAMESPACE + writer + '(' + ', '.join(args) + ')'
         source = source[:record['begin']] + replacement + source[record['end']:]
         occupied = record['begin']
     return '#include <helpers/Stm32PackedCliReplies.h>\n' + source
@@ -418,6 +441,57 @@ def generated_implementation():
     return (ROOT / 'src/helpers/Stm32PackedCliReplies.cpp').read_text(encoding='utf-8')
 
 
+def _private_object(env, original, destination, content, shared_copies=False):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if not destination.exists() or destination.read_text(encoding='utf-8') != content:
+        destination.write_text(content, encoding='utf-8')
+    # Keep the object's include search and flags when PlatformIO collects it
+    # through the parent environment. Quoted headers live beside the original.
+    includes = [str(original.parent), *env.get('CPPPATH', ())]
+    local = env.Clone(CPPPATH=includes)
+    options = dict(CPPPATH=includes)
+    if shared_copies and original.name == 'CommonCLI.cpp':
+        local.AppendUnique(CCFLAGS=['-fno-builtin-strcpy'])
+        options['CCFLAGS'] = local.get('CCFLAGS')
+    return local.Object(local.File(str(destination)), **options)[0]
+
+
+def install_direct_replies(build_env, files, shared_copies=False):
+    """Reuse the CLI codec on ordinary firmware builds without a format buffer."""
+    arrays = {}
+    copies = {}
+    for relative in files:
+        path = ROOT / relative
+        source = path.read_text(encoding='utf-8')
+        records = source_records(source, direct_replies=True)
+        for record in records:
+            for text in record['texts']:
+                if arrays.setdefault(literal_name(text), text) != text:
+                    raise ValueError('packed CLI literal name collision')
+        if records:
+            copies[path] = _raw_patched_source(source, records)
+    if not copies:
+        return False
+
+    # One deterministic dictionary per source selection. The firmware only
+    # needs 256 bytes of pairs and the literals that survive link-time GC.
+    codec = CODEC_MODULE.train(sorted(arrays.values()))
+    directory = _install_header(build_env, 'cli-replies', _render_header(arrays, codec))
+    build_env.AppendUnique(CPPDEFINES=[('MESH_CLI_DIRECT_REPLIES', 1)])
+
+    def replace(env, node):
+        original = Path(node.srcnode().get_abspath()).resolve()
+        if original not in copies:
+            return node
+        return _private_object(env, original, directory / original.relative_to(ROOT),
+                               copies[original], shared_copies)
+
+    for name in sorted({path.name for path in copies}):
+        build_env.AddBuildMiddleware(replace, '*' + name)
+    print('CLI: packing literal replies directly into caller buffers')
+    return True
+
+
 def install(build_env):
     role = _load('mesh_stm32_packed_role', SCRIPT_DIR / 'nrf52_flash_trim.py')
     flags = role.flag_defines(build_env.get('BUILD_FLAGS', ()), build_env.get('CPPDEFINES', ()))
@@ -470,13 +544,7 @@ def install(build_env):
         if relative not in SOURCES:
             return node
         content = patched_source(relative, original.read_text(encoding='utf-8'), nrf52=nrf52)
-        destination = directory / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists() or destination.read_text(encoding='utf-8') != content:
-            destination.write_text(content, encoding='utf-8')
-        includes = [str(original.parent), *env.get('CPPPATH', ())]
-        local = env.Clone(CPPPATH=includes)
-        return local.Object(local.File(str(destination)), CPPPATH=includes)[0]
+        return _private_object(env, original, directory / relative, content)
 
     for name in ('MyMesh.cpp', 'RadioProfileCLI.cpp', 'CommonRadioPrefs.cpp'):
         build_env.AddBuildMiddleware(replace, '*' + name)

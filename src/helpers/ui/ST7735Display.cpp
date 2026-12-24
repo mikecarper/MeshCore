@@ -1,9 +1,7 @@
 #include "ST7735Display.h"
 #include "ColorTheme.h"
 #include "../UsbLogging.h"
-#if defined(NRF52_PLATFORM) && defined(MESH_NRF52_FLASH_TRIM) && MESH_NRF52_FLASH_TRIM
-  #include "Nrf52TftFontTrim.h"
-#endif
+#include "Nrf52TftFontTrim.h"
 #include <TFT_eSPI.h>
 
 #ifdef MESHCORE_TRACKER_DISPLAY_AUTODETECT

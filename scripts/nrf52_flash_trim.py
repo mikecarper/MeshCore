@@ -9,7 +9,7 @@ RAK3401/RAK4631 repeaters also share CLI reply copies and use compact scalar
 arithmetic and the reviewed GNSS version parser without changing protocols.
 Fast field arithmetic is retained to avoid long radio-service stalls.
 Companion uses a 960-byte Ed25519 flash table to keep signing stack bounded,
-and retains all UI fonts and the Reader. The nRF52 base keeps an 8 KiB loop
+and retains all active UI fonts and the Reader. The nRF52 base keeps an 8 KiB loop
 stack for crypto and the existing OTA path.
 """
 
@@ -59,7 +59,7 @@ NRF52_MAIN_NO_EXIT_SHA256 = "25c3a05b2631a6daff58048a517b8f86c33e97aa978d8b365f0
 CC310_ARCHIVE_SHA256 = "97dc648d44520e47252f62c402a71f976e36d7b3aef99235bbdc4de79a928577"
 CC310_ARCHIVE = "src/cortex-m4/fpv4-sp-d16-hard/libnrf_cc310_0.9.13-no-interrupts.a"
 
-# Companion retains all UI fonts and uses a small Ed25519 flash table instead
+# Companion retains the UI fonts it displays and uses a small Ed25519 flash table instead
 # of the infrastructure implementation's extra 1.8 KiB of signing stack.
 # These options remove library code/data that its application never uses;
 # CDC, DFU, BLE pairing, USB host and UBX navigation remain available.
@@ -361,8 +361,9 @@ def install(build_env):
         hook = importlib.util.module_from_spec(hook_spec)
         hook_spec.loader.exec_module(hook)
         hook.install(build_env)
-    if rak_repeater and _enabled(values.get("MESH_CLI_SHARE_REPLIES",
-                                            definitions.get("MESH_CLI_SHARE_REPLIES"))):
+    shared_copies = rak_repeater and _enabled(values.get("MESH_CLI_SHARE_REPLIES",
+                                                          definitions.get("MESH_CLI_SHARE_REPLIES")))
+    if shared_copies and not build_env.get("MESH_DIRECT_REPLIES_ACTIVE"):
         build_env.AddBuildMiddleware(compile_shared_cli_replies, "*CommonCLI.cpp")
     if not infrastructure:
         env_name = build_env["PIOENV"]
@@ -378,7 +379,7 @@ def install(build_env):
                  else "compact OTA target names")
         print("nRF52 infrastructure flash trim: compact crypto, unused USB device classes/GPS cache/vendor splash, " + names)
     else:
-        print("nRF52 Companion flash trim: small crypto table, unused USB device classes/GPS cache/vendor splash; fonts and Reader retained")
+        print("nRF52 Companion flash trim: small crypto table, unused USB device classes/GPS cache/vendor splash; active fonts and Reader retained")
     if (not infrastructure or rak_repeater) and _enabled(
             values.get("MESH_NRF52_GNSS_VERSION_TRIM", "1")):
         hook_path = build_env.subst("$PROJECT_DIR/scripts/nrf52_gnss_version_trim.py")
@@ -398,9 +399,6 @@ def install(build_env):
         font_license = importlib.util.module_from_spec(hook_spec)
         hook_spec.loader.exec_module(font_license)
         font_license.install(build_env)
-    if (infrastructure and values.get("DISPLAY_CLASS") == "ST7735Display"
-            and source_selected(build_env.get("SRC_FILTER", ()), "helpers/ui/ST7735Display.cpp")):
-        build_env.AddBuildMiddleware(trim_tft_library, "*TFT_eSPI*/*.cpp")
     if framework and supported_cc310(framework, mcu, values):
         build_env.AppendUnique(LINKFLAGS=["-Wl,--wrap=CRYS_ECPKI_GetEcDomain"])
         build_env.AppendUnique(CPPPATH=[str(Path(framework) / "libraries/Adafruit_nRFCrypto/src/nrf_cc310/include")])

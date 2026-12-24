@@ -446,6 +446,43 @@ refuses the loan; sync messages with an app first. USB/TCP source detach or
 disconnect returns all 256 slots and releases the ESP32 proof/leaf scratch
 buffers. The display and simultaneous USB, Bluetooth and WiFi remain enabled.
 
+## CLI and display flash savings
+
+The nRF52, ESP32, RP2040 and STM32 builds select compression from the source
+files each firmware uses. The build packs long, fixed CLI replies with a
+shared dictionary. The decoder writes directly into the caller's buffer.
+Formatted messages and strings used to identify firmware capabilities stay
+readable in the image. Profiles with dedicated packing rules keep those rules.
+
+`ST7735Display` uses the built-in GLCD font at different scales. Its builds
+omit unused numbered and smooth TFT_eSPI fonts. Other renderers keep their own
+font settings.
+
+For size comparisons, set `-DMESH_CLI_PACKING=0` to disable the shared reply
+compressor or `-DMESH_TFT_FONT_TRIM=0` to restore the library font settings.
+Compare linked flash sizes for the same environment and compiler flags.
+
+### RAK3401 repeater measurements
+
+These are direct PlatformIO builds of `RAK_3401_repeater` with the same
+toolchain and sensor selection. Sizes are in bytes.
+
+| BLE bridge | CLI packing | Application flash | Static RAM |
+| --- | --- | ---: | ---: |
+| Off at build time | On | 633,788 | 72,220 |
+| Included | On | 649,520 | 78,460 |
+| Included | Off | 653,604 | 78,460 |
+
+The bridge adds 15,732 bytes of flash and 6,240 bytes of static RAM.
+The runtime check also budgets 5,920 bytes for Bluetooth worker stacks.
+CLI packing saves 4,084 bytes of flash with the bridge included.
+
+The bridge calls S140 directly for scanning and extended advertising. It
+shares Bluefruit startup, event handling and the advertising handle with
+buttonless DFU. MeshCore handles framing, authentication, reassembly and
+forwarding. The LoRa OTA profiles reserve 64 KiB of RAM for staging and
+omit the bridge on this board.
+
 ## nRF52 Companion flash savings
 
 The common nRF52 Companion policy now retains a 960-byte Ed25519 fixed-base
@@ -459,7 +496,7 @@ The policy also omits unused USB device MSC/HID/MIDI/vendor/video classes,
 SparkFun's unused automatic NMEA cache and the invisible SSD1306 vendor splash.
 For the exact hash-qualified CC310 archive, the domain wrapper retains P-256
 for BLE Secure Connections and removes unused legacy curves. CDC, DFU, USB host,
-GPS navigation, all Companion fonts, Meshtext, contacts, channels, the Reader
+GPS navigation, all displayed Companion fonts, Meshtext, contacts, channels, the Reader
 corpus and the 8 KiB loop stack remain available. Explicit board/user overrides
 and `MESH_NRF52_COMPANION_TRIM=0` retain their requested values. Other platforms
 do not receive this Companion policy.

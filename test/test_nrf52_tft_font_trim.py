@@ -15,7 +15,9 @@ class Nrf52TftFontTrimTest(unittest.TestCase):
             (["-DNRF52_PLATFORM=1"], False),
             (["-DMESH_NRF52_FLASH_TRIM=1"], False),
             (["-DNRF52_PLATFORM=1", "-DMESH_NRF52_FLASH_TRIM=0"], False),
-            (["-DNRF52_PLATFORM=1", "-DMESH_NRF52_FLASH_TRIM=1"], True),
+            (["-DNRF52_PLATFORM", "-DMESH_TFT_GLCD_ONLY=1"], True),
+            (["-DESP32_PLATFORM", "-DMESH_TFT_GLCD_ONLY=1"], True),
+            (["-DESP32_PLATFORM", "-DMESH_TFT_GLCD_ONLY=0"], False),
         )
         with tempfile.TemporaryDirectory() as temp_dir:
             for flags, trimmed in cases:

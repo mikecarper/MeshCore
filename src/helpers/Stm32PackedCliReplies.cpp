@@ -14,6 +14,12 @@ char* copyPacked(char* output, const uint8_t* packed) {
   return output;
 }
 
+// Literal-only snprintf calls can expand directly into the existing buffer.
+// unpack returns the full length even when the output is truncated.
+int writePacked(char* output, size_t capacity, const uint8_t* packed) {
+  return static_cast<int>(unpack(output, capacity, packed));
+}
+
 int printfPacked(char* output, const uint8_t* packed, ...) {
   char format[FormatCapacity];
   unpack(format, sizeof(format), packed);

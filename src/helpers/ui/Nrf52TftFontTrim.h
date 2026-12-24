@@ -1,9 +1,9 @@
 #pragma once
 
-// Only the non-Companion nRF52 ST7735 renderer includes this configuration.
+// All ST7735Display variants use the same GLCD-only renderer.
 // Load the selected library setup first so its driver, bus and pin settings
 // remain unchanged, then prevent TFT_eSPI from loading those settings again.
-#if defined(NRF52_PLATFORM) && defined(MESH_NRF52_FLASH_TRIM) && MESH_NRF52_FLASH_TRIM
+#if defined(MESH_TFT_GLCD_ONLY) && MESH_TFT_GLCD_ONLY
 #include <User_Setup_Select.h>
 #ifndef USER_SETUP_LOADED
 #define USER_SETUP_LOADED
