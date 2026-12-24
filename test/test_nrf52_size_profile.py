@@ -2,6 +2,7 @@
 """Exercise the sourced nRF52 recipe helper without invoking PlatformIO."""
 
 import configparser
+import json
 import os
 from pathlib import Path
 import re
@@ -78,6 +79,37 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
+    def test_ota_alias_preserves_declared_bridge_and_staging(self):
+        script = r'''
+set -euo pipefail
+source ./build.sh
+PIO_CONFIG_JSON=$1
+PIO_ENV_PLATFORM_BY_NAME[$2]=$3
+PLATFORMIO_BUILD_FLAGS=-DKEEP=1
+PLATFORMIO_BUILD_UNFLAGS=-DOLD=1
+apply_logical_ota_tuning_flags "$2" base
+printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
+'''
+        bridge = "-D WITH_BLE_BRIDGE=1"
+        for target, platform, features, strip in (
+            ("ota", "NRF52_PLATFORM", [], True),
+            ("ota", "NRF52_PLATFORM", [bridge, "-UWITH_BLE_BRIDGE"], True),
+            ("ota", "NRF52_PLATFORM", [bridge], False),
+            ("base", "NRF52_PLATFORM", [], False),
+            ("ota", "ESP32_PLATFORM", [], False),
+        ):
+            with self.subTest(target=target, platform=platform, features=features):
+                config = json.dumps([
+                    ["env:base", [["build_flags", [bridge]]]],
+                    ["env:ota", [["build_flags", ["-D OTA_FLASH_STORE=1", *features]]]],
+                ])
+                lines = subprocess.check_output(
+                    ["bash", "-c", script, "test", config, target, platform],
+                    cwd=ROOT, text=True,
+                ).splitlines()
+                flags = "-DKEEP=1" + (" -D OTA_FLASH_STORE=1" if target == "ota" else "")
+                self.assertEqual(lines, [flags, "-DOLD=1"] + ([bridge] if strip else []))
+
     def test_only_full_sensor_profiles_with_tight_ram_limit_ota_flights(self):
         targets = {
             "Heltec_t114_repeater_lora_ota_no_external_sensors": 1,

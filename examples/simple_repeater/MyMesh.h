@@ -1363,9 +1363,6 @@ public:
 #ifdef WITH_BLE_BRIDGE
   BleBridge& bleBridge() { return ble_bridge; }
   bool pauseBleBridgeForOTA() override { return ble_bridge.pauseForOta(); }
-#ifndef WITH_BRIDGE
-  bool isBridgeRunning() const override { return ble_bridge.isRunning(); }
-#endif
 #endif
   MyMesh(mesh::MainBoard& board, mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc, mesh::MeshTables& tables);
   ~MyMesh() {
@@ -2299,6 +2296,8 @@ public:
     return false;
 #endif
   }
+#elif defined(WITH_BLE_BRIDGE)
+  bool isBridgeRunning() const override { return ble_bridge.isRunning(); }
 #endif
 
 #ifdef WITH_WEBCONFIG

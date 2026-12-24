@@ -13777,13 +13777,13 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
       return;
     }
   }
-#ifdef WITH_BLE_BRIDGE
-  if (ble_bridge.command(command, reply, usb_origin && !sender && !sender_timestamp)) return;
-#endif
   if (handleDiscoveryResponseCommand(command, reply, 157)
       || handleGuestCommand(command, reply, 157)
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)
       || mesh::cli::handleLoginsGet(login_history, command, reply, 157)) return;
+#ifdef WITH_BLE_BRIDGE
+  if (ble_bridge.command(command, reply, usb_origin && !sender && !sender_timestamp)) return;
+#endif
   _cli.handleCommand(sender_timestamp, command, reply);
 #if defined(WITH_WEBCONFIG) || defined(ETHERNET_ENABLED)
   if (_command_output && _local_cli_output.owns(*_command_output)) reply[0] = 0;
@@ -13804,13 +13804,13 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     }
   }
 
-#ifdef WITH_BLE_BRIDGE
-  if (ble_bridge.command(command, reply, usb_origin && !sender && !sender_timestamp)) return;
-#endif
   if (handleDiscoveryResponseCommand(command, reply, 157)
       || handleGuestCommand(command, reply, 157)
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)
       || mesh::cli::handleLoginsGet(login_history, command, reply, 157)) return;
+#ifdef WITH_BLE_BRIDGE
+  if (ble_bridge.command(command, reply, usb_origin && !sender && !sender_timestamp)) return;
+#endif
 
 #if MESH_ENABLE_MESHTEXT_REPEATER
   if (handleMeshtextRelayCommand(command, reply)) return;

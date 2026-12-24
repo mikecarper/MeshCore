@@ -23,6 +23,8 @@ Use these PlatformIO repeater targets with `WITH_BLE_BRIDGE`.
 | Heltec T114 | `Heltec_t114_repeater_bridge_rs232` |
 | XIAO nRF52 | `Xiao_nrf52_repeater` |
 
+On the RAK3401, RAK4631 and T096, build the listed target directly with PlatformIO, for example `pio run -e RAK_3401_repeater`. The release builder can map the same name to a LoRa OTA profile. Those profiles reserve 64 KiB of RAM for the update and omit the BLE bridge. Bluetooth DFU remains available.
+
 On the T114, use the serial bridge target listed above with BLE support. Run `set bridge.enabled off` if its UART is unused. The standard T114 image reserves RAM for LoRa OTA and does not include BLE bridging.
 
 The bridge uses BLE 5 extended advertising on the application side. The nRF52840 builds use S140. No bootloader update or phone connection is required. Classic ESP32 boards lack the required extended advertising support. Scanning keeps the repeater awake and increases power draw.

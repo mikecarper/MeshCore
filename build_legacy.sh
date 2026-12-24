@@ -4839,6 +4839,16 @@ apply_logical_ota_tuning_flags() {
     return 0
   fi
 
+  # A sensor OTA alias can reuse a non-OTA repeater for its sensor drivers.
+  # Keep the alias's BLE selection. Internal nRF52 OTA reserves 64 KiB
+  # across reset, which the ordinary bridge build can use for its buffers.
+  if [ "${PIO_ENV_PLATFORM_BY_NAME[$logical_env_name]:-}" = "NRF52_PLATFORM" ] \
+      && pio_env_has_effective_define "$pio_env_name" WITH_BLE_BRIDGE \
+      && ! pio_env_has_effective_define "$logical_env_name" WITH_BLE_BRIDGE; then
+    append_platformio_build_unflags "-DWITH_BLE_BRIDGE=1"
+    record_build_reduction "BLE bridge available in the non-OTA PlatformIO target $pio_env_name"
+  fi
+
   ota_flags=$(python3 -c '
 import json
 import sys

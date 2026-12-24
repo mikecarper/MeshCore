@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'aba42e548a54da7e43445c39b4ea3dfb4e36f64773013c5a092e5213c8f603a3',
-        '9dc5bf246fd9ea1b32ad487ab1525040c0a8ba5915c07766d645cd008f3ac4f8'),
+        'c6e12b41f4b1c20519b0c735892c44d0127a654b5dc9fe909947f87d6f7aa832',
+        '7ae88fd89e9a17715144c0e073482a67a6a551b3d0e7cd3e6d9e283a2866c3c7'),
     'src/helpers/CommonCLI.cpp': (
-        '6e00c2bdb915a64c2d2d13171373e2a7f127832eafe25ec5c92662a2203a4f29',
-        '0871b489fa30cdc93876be0a64c30103dbf4e0b835b5a356444815e41f466c54'),
+        '32c7ae957847805d3790fe64d570b2f994486041c0fce1d1aac1988fa229084e',
+        '4c95ba4214a3b9e8f7f4181ddfe7ac42c302758d43916d805b8bb1a7c014458c'),
     'src/helpers/ota/OtaCli.cpp': (
         '0321bcfe68da1a06fe7324e55ada69dbeb20bebeeb936a8dbc1fa1e772c3ba51',
         '0095f4e41fe475af2f7cfdc87cdc6cdb3fa15a13c3b4e9170f1736767a0e95e6'),
@@ -41,7 +41,7 @@ CASES = {
          ('OK - ', 'MESH_SHARED_OK', 'copyOkDash', 13),
          ('Error: ', 'MESH_SHARED_ERROR_COLON', 'copyErrorColon', 4),
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 6),
-         ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 12))),
+         ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 13))),
     'src/helpers/ota/OtaCli.cpp': (
         'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 84),)),
 }
