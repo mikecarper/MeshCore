@@ -1,4 +1,4 @@
-"""Offline GP16 packaging tests. No SDK, signer or board required."""
+"""Offline GP24 packaging tests. No SDK, signer or board required."""
 
 from argparse import Namespace
 from contextlib import redirect_stdout
@@ -28,10 +28,10 @@ def write_hex(path, address, data):
     ihex.write_hex_file(str(path))
 
 
-def app_image(board, total=1024, flags=0x10, reset=0x26009):
+def app_image(board, total=1024, flags=0x10, reset=0x26009, marker=b"MCRFSD24"):
     layout = ml.Nrf52Layout(0x26000, 0xED000, 0xED000, flags)
-    ident = ml.FwIdent(1, board.app_target, board.app_hw)
-    body = struct.pack("<II", 0x20030000, reset).ljust(total - 80, b"\xff")
+    ident = ml.FwIdent(1, board.tag, board.app_hw)
+    body = (struct.pack("<II", 0x20030000, reset) + marker).ljust(total - 80, b"\xff")
     body += ml.build_nrf52_layout(layout)
     return body + ml.build_endf(body, ident)
 
@@ -47,7 +47,8 @@ class TestResident(unittest.TestCase):
         self.sd = b"test-S140".ljust(151552, b"\xff")
         write_hex(self.args.s140, 0, b"MBR".ljust(4096, b"\xff") + b"test-S140")
         # Only synthetic inputs use substitute pins. Each board has a distinct fixture.
-        self.bins = {name: name.encode("ascii") for name in pkg.BOARDS}
+        vectors = struct.pack("<II", 0x20018000, 0x1009)
+        self.bins = {name: vectors + name.encode("ascii") for name in pkg.BOARDS}
         boards = {name: replace(board, zephyr_sha256=sha256(self.bins[name]).hexdigest())
                   for name, board in pkg.BOARDS.items()}
         for p in (patch.object(pkg, "BOARDS", boards),
@@ -75,12 +76,13 @@ class TestResident(unittest.TestCase):
                 pub = ml.ed25519_public_bytes(pkg.signing_key(self.args.key))
                 header = (self.args.out / "resident.h").read_text(encoding="ascii").splitlines()
                 self.assertIn(f"#define MOTA_RESIDENT_BOARD 0x{tag:08X}u", header)
+                self.assertIn("#define MOTA_RESIDENT_PREAPP_PAGES 24u", header)
                 self.assertIn("#define MOTA_RESIDENT_APP_SIZE 1024u", header)
+                self.assertEqual((self.args.out / "app.bin").read_bytes(), self.app)
                 self.check_digest(header, "APP", self.app)
-                env = self.board.app_hw + "_repeater_lora_ota_no_external_sensors"
-                self.assertEqual(self.board.app_target, ml.target_id_for_env(env))
-                zephyr = self.bins[name].ljust(86016, b"\xff")
-                for stem, target, offset, image in (("zephyr", tag + 1, 541, zephyr),
+                self.assertEqual(ml.parse_endf_ident(self.app).target_id, tag)
+                zephyr = self.bins[name].ljust(53248, b"\xff")
+                for stem, target, offset, image in (("zephyr", tag + 1, 413, zephyr),
                                                     ("s140", tag + 2, 797, self.sd)):
                     raw = (self.args.out / (stem + ".mota")).read_bytes()
                     self.assertEqual(raw[offset:], image + b"vk496")
@@ -110,6 +112,9 @@ class TestResident(unittest.TestCase):
         for msg, image in (("wrong board", app_image(pkg.BOARDS["t096"])),
                            ("invalid EndF", self.app[:-56]),
                            ("invalid EndF", self.app[:8] + b"x" + self.app[9:]),
+                           ("MCRFSD24", app_image(self.board, marker=b"")),
+                           ("MCRFSD24", app_image(self.board, marker=b"MCRFSD16")),
+                           ("MCRFSD24", app_image(self.board, marker=b"MCRFSD23")),
                            ("flash layout", app_image(self.board, flags=0)),
                            ("vectors", app_image(self.board, reset=0x1001)),
                            ("vectors", app_image(self.board, reset=0x26008))):
@@ -118,18 +123,28 @@ class TestResident(unittest.TestCase):
                 pkg.package(self.args)
         self.assertFalse(self.args.out.exists())
 
+    def test_reject_ordinary_targets_even_with_marker(self):
+        for name, board in pkg.BOARDS.items():
+            env = board.app_hw + "_repeater_lora_ota_no_external_sensors"
+            ordinary = replace(board, tag=ml.target_id_for_env(env))
+            self.select(name)
+            write_hex(self.args.app, 0x26000, app_image(ordinary))
+            with self.subTest(board=name), self.assertRaisesRegex(ValueError, "wrong board/target"):
+                pkg.package(self.args)
+        self.assertFalse(self.args.out.exists())
+
     def test_app_limit_includes_endf(self):
-        for size in (659456, 659457):
+        for size in (712704, 712705):
             # Represent the erased gap sparsely to keep this test small.
             image = app_image(self.board, total=size)
             ihex = IntelHex()
-            ihex.puts(0x26000, image[:8])
+            ihex.puts(0x26000, image[:16])
             ihex.puts(0x26000 + size - 80, image[-80:])
             ihex.write_hex_file(str(self.args.app))
-            if size == 659456:
+            if size == 712704:
                 self.assertEqual(pkg.application(self.args.app, self.board), image)
             else:
-                with self.assertRaisesRegex(ValueError, "659456"):
+                with self.assertRaisesRegex(ValueError, "712704"):
                     pkg.package(self.args)
 
     def test_rejects_other_board_and_modified_softdevice(self):
@@ -142,6 +157,21 @@ class TestResident(unittest.TestCase):
             pkg.package(self.args)
         self.assertFalse(self.args.out.exists())
 
+    def test_pins_must_still_obey_resident_layout(self):
+        good = self.bins["rak3401"].ljust(53248, b"\xff")
+        for error, offset, value in (("vectors", 0, 0x20030000),
+                                     ("vectors", 4, 0x1008),
+                                     ("vectors", 4, 0xe001),
+                                     ("SoftDevice", 0x2004, 0x51B1E5DB),
+                                     ("SoftDevice", 0x2008, 0x26000),
+                                     ("SoftDevice", 0x2008, 0x27000),
+                                     ("Zephyr", 53248, 0)):
+            image = good[:offset] + struct.pack("<I", value) + good[offset + 4:]
+            self.args.zephyr.write_bytes(image)
+            board = replace(self.board, zephyr_sha256=sha256(image).hexdigest())
+            with self.subTest(offset=offset, value=value), self.assertRaisesRegex(ValueError, error):
+                pkg.resident_images(self.args, board)
+
     def test_seed_and_output_guards(self):
         with self.assertRaisesRegex(ValueError, "outside the checkout"):
             pkg.signing_key(Path(__file__))
@@ -152,6 +182,7 @@ class TestResident(unittest.TestCase):
             pkg.package(self.args)
         self.assertEqual(header.read_bytes(), b"old")
         self.assertFalse((self.args.out / "zephyr.mota").exists())
+        self.assertFalse((self.args.out / "app.bin").exists())
 
 
 if __name__ == "__main__":

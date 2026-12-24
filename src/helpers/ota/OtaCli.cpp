@@ -132,7 +132,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   const auto state = c.manager.fetchState();
   const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
   if (!*args || !strcmp(args, "status")) {
-    snprintf(reply, 160, "resident=%s preapp=%lu next=%08lX",
+    snprintf(reply, 160, "resident=%s preapp=%lu next=%08lX MCRFSD24",
              target == RESIDENT_ZEPHYR ? "s140" : "zephyr",
              (unsigned long)ota_preapp_capacity(ota_bootloader_ram_caps()), (unsigned long)target);
     return;
@@ -168,7 +168,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
         !store.read(8, manifest, sizeof(manifest)) ||
         !mota_parse_manifest(manifest, sizeof(manifest), m) || !resident_manifest(m, target) ||
         store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
-        store.write_start() != ((MOTA_NRF52_APP_END - store.staged_size()) & ~4095u)) {
+        store.write_start() != RESIDENT_STAGE) {
       strcpy(reply, "ERR no complete compatible resident image");
       return;
     }

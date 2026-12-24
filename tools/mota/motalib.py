@@ -74,8 +74,9 @@ NRF52_BOOT_CONTAINER_SIZE = 41330
 NRF52_SHARED_BOOT_STAGE_START = 0x000E2000
 NRF52_FLASH_PAGE = 4096
 NRF52_HYBRID_RAM_SIZE = 65536
-# Only the matched experimental loader can lend [0x16000, 0x26000).
-NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0x16000
+# The GP24 profile lends [0xE000, 0x26000) and retains 100 KiB above the app.
+NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0xE000
+NRF52_GP24_APP_LIMIT = 0xD4000 - NRF52_APP_BASE_S140_V6
 
 # A validated nRF52 firmware carries this record immediately before EndF. It lets an offline packager
 # derive the actual app base and staging ceiling from the built artifact, without a board-name allowlist.
@@ -371,6 +372,8 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
         return None
     if preapp_spill and (preapp_spill != NRF52_PREAPP_SPILL or
                          app_base != NRF52_APP_BASE_S140_V6 or
+                         app_end - app_base > NRF52_GP24_APP_LIMIT or
+                         image_size > NRF52_GP24_APP_LIMIT or
                          settings_spill < 2 * NRF52_FLASH_PAGE):
         return None
     flash_needed = max(NRF52_FLASH_PAGE,

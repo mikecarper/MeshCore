@@ -57,7 +57,8 @@ MOTA_KNOWN_FLAGS = MOTA_FLAG_FULL | MOTA_FLAG_SIGNED | MOTA_FLAG_BOOTLOADER
 MOTA_CODEC_FULL = 0
 MOTA_CODEC_SEQUENTIAL = 1
 MOTA_CODEC_IN_PLACE = 2
-NRF52_PREAPP_SPILL = 0x26000 - 0x16000  # MOTAGP16, separate from retained SRAM
+NRF52_PREAPP_SPILL = 0x26000 - 0xE000  # MOTAGP24, separate from retained SRAM
+GP24_TARGETS = {(0x5A340100, "RAK_3401"), (0x5A009600, "Heltec_t096")}
 ENDF_MAGIC = b"EndF"
 ENDF_SIZE = 56
 MAX_ARCHIVE_MEMBER_SIZE = 64 * 1024 * 1024
@@ -1520,16 +1521,18 @@ def adaptive_rak_qspi_kib(
 
 def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> bool:
     """Layout alone cannot identify whether S140 still occupies these pages."""
-    if (target.platform != "nrf52" or target.nrf_external or not target.target_id or
+    if (target.platform != "nrf52" or target.nrf_external or
             base.body_hash != target.base_hash or
-            target.hw_id not in ("RAK_3401", "Heltec_t096")):
+            (target.target_id, target.hw_id) not in GP24_TARGETS):
         return False
     library = bootloader_library()
+    expected = library.Nrf52Layout(0x26000, 0xED000, 0xED000, library.NRF52_LAYOUT_FLAG_HYBRID_RAM)
     for identity in (base, new):
         if (identity.target_id, identity.hw_id) != (target.target_id, target.hw_id):
             return False
-        layout = library.parse_nrf52_layout(identity.image)
-        if not layout or not layout.hybrid_ram or layout.app_base != 0x26000:
+        if (len(identity.image) > library.NRF52_GP24_APP_LIMIT or
+                library.parse_nrf52_layout(identity.image) != expected or
+                b"MCRFSD24" not in identity.image[:-ENDF_SIZE - library.NRF52_LAYOUT_LEN]):
             return False
     return True
 
@@ -1655,10 +1658,10 @@ def prepare_package(
                     "provide the exact running image with --base"
                 )
             base = load_base_image(args.base.resolve(), target)
-            preapp_eligible = preapp_spill_eligible(target, base, new_identity)
+            preapp_eligible = bool(args.sign_key) and preapp_spill_eligible(target, base, new_identity)
             if preapp_spill and not preapp_eligible:
-                raise OtaError("preapp spill requires matching RAK3401 or T096 "
-                               "internal hybrid images at 0x26000")
+                raise OtaError("preapp spill requires --sign-key and matching RAK3401 or T096 "
+                               "GP24 internal hybrid images at 0x26000, up to 696 KiB each including EndF")
             base_image = work_dir / "base-firmware.bin"
             base_image.write_bytes(base.image)
             command.extend([
@@ -8465,7 +8468,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--preapp-spill", type=int, choices=(NRF52_PREAPP_SPILL,), default=0,
-        help=f"with --settings-spill, only for RAK3401 or T096 reporting preapp={NRF52_PREAPP_SPILL} in ota ram",
+        help=f"with --settings-spill and --sign-key, only for GP24 RAK3401 or T096 reporting preapp={NRF52_PREAPP_SPILL} in ota ram",
     )
     parser.add_argument(
         "--inplace-memory",

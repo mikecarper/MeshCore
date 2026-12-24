@@ -100,7 +100,7 @@ async def verify(board, layout, uid):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("board", choices=NAMES)
-    parser.add_argument("layout", choices=("app", "mbr", "gap", "run"))
+    parser.add_argument("layout", choices=("app", "mbr", "gap", "run", "ram"))
     parser.add_argument("uid", help="16 hex digits from the USB serial number")
     args = parser.parse_args()
     if not re.fullmatch("[0-9A-Fa-f]{16}", args.uid):

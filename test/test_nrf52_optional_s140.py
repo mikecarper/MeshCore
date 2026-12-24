@@ -29,7 +29,8 @@ class OptionalS140Test(unittest.TestCase):
     def test_optional_supervisor_calls(self):
         try:
             from unicorn import UC_HOOK_INTR, UC_HOOK_MEM_WRITE
-            from unicorn.arm_const import UC_ARM_REG_PC, UC_ARM_REG_PRIMASK, UC_ARM_REG_R0
+            from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
+                                           UC_ARM_REG_R0, UC_ARM_REG_SP)
             spec = importlib.util.spec_from_file_location(
                 "arm_image", ROOT / "examples/rak_location/tests/arm_image.py")
             images = importlib.util.module_from_spec(spec)
@@ -51,14 +52,21 @@ class OptionalS140Test(unittest.TestCase):
             subprocess.run([
                 compiler, "-mcpu=cortex-m4", "-mthumb", "-Os", "-flto", "-nostdlib",
                 "-ffreestanding", "-DNRF52_PLATFORM", "-DNRF52840_XXAA",
-                "-DMESH_NRF52_OPTIONAL_S140=1", "-DMOTA_PREAPP_PAGES=16",
+                "-DMESH_NRF52_OPTIONAL_S140=1", "-DMOTA_PREAPP_PAGES=24",
+                "-DMESH_NRF52_RESIDENT_UPDATE=1",
                 "-I", HELPERS, "-I", nordic / "nrfx/mdk", "-I", sdk, "-I", cmsis,
                 "-include", HELPERS / "SoftDeviceSvcCompat.h",
-                "-Wl,-Ttext=0x26000", "-Wl,-e,enabled", source, "-o", elf,
+                "-Wl,-Ttext=0x26000", "-Wl,-Tdata=0x20001000", "-Wl,-e,enabled",
+                "-Wl,-u,mesh_flash_nrf5x_write_preapp", source, "-x", "c",
+                HELPERS.parent / "ota/OtaPreApp.c", "-lc", "-lgcc", "-o", elf,
             ], check=True, timeout=30)
             app = images.ArmImage(elf)
 
         cpu = app.cpu
+        cpu.mem_map(0x10000000, 8192)  # FICR and UICR
+        app.put_word(0x10000010, 4096)
+        app.put_word(0x10000100, 0x52840)
+        app.put_word(0x10001014, 0xF4000)
         cpu.mem_map(0x4001E000, 4096)
         cpu.mem_map(0xE000E000, 4096)
         app.put_word(0x4001E400, 1)  # NVMC READY
@@ -70,7 +78,10 @@ class OptionalS140Test(unittest.TestCase):
             svcs.append((cpu.mem_read(pc - 2, 1)[0], [app.arg(i) for i in range(4)]))
             cpu.reg_write(UC_ARM_REG_R0, 0x123)
 
+        erases = []
+
         def erase_page(cpu, access, address, size, value, context):
+            erases.append(value)
             cpu.mem_write(value, b"\xff" * 4096)
 
         cpu.hook_add(UC_HOOK_INTR, svc)
@@ -80,11 +91,48 @@ class OptionalS140Test(unittest.TestCase):
         self.assertEqual(app.call("enabled", ram), 0)
         self.assertEqual(app.word(ram), 0x12345600)
         self.assertNotEqual(app.call("wait_event"), 0)
-        self.assertEqual(app.call("allowed", 0x15FFF), 0)
-        self.assertEqual(app.call("allowed", 0x16000), 1)
-        # Even in the 16-page profile the normal flash driver cannot touch
-        # reserved staging, the resident, the MBR or the loader.
-        for address in (0, 0x1000, 0x16000, 0x25000, 0xF4000, 0xFF000):
+        self.assertEqual(app.call("allowed", 0xDFFF), 0)
+        self.assertEqual(app.call("allowed", 0xE000), 1)
+        # Only the dedicated GP24 writer may touch [0xE000, 0x26000).
+        # Its 40 KiB loader scan and full-page verification need more than
+        # the 20,000 instructions allowed by ArmImage.call().
+        def preapp(address, size=4):
+            cpu.reg_write(UC_ARM_REG_SP, 0x2003ff00)
+            cpu.reg_write(UC_ARM_REG_LR, app.stop | 1)
+            for reg, value in zip(images.REGS, (address, ram, size)):
+                cpu.reg_write(reg, value)
+            cpu.emu_start(app.symbols["mesh_flash_nrf5x_write_preapp"] | 1, app.stop, count=500000)
+            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), app.stop)
+            return struct.unpack("<i", struct.pack("<I", app.arg(0)))[0]
+
+        marker = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536) + b"MOTAFS01"
+        for invalid in (b"MOTAGP16MOTASD01", b"MOTAGP24" + b"\xff" * 8):
+            cpu.mem_write(0xF4000, marker + invalid)
+            self.assertEqual(preapp(0xE000), -1)
+        cpu.mem_write(0xF4000, marker + b"MOTAGP24MOTASD01")
+        for address in (0, 0x1000, 0xDFFC, 0x26000, 0xF4000):
+            self.assertEqual(preapp(address), -1)
+        self.assertEqual(preapp(0x25FFC, 8), -1)
+        app.put_word(0xE004, 0xCAFEBABE)
+        for address in (0xE000, 0x25FFC):
+            self.assertEqual(preapp(address), 4)
+            self.assertEqual(app.word(address), app.word(ram))
+        self.assertEqual(app.word(0xE004), 0xCAFEBABE)
+        # S140 arrives in 1 KiB blocks. Avoid four erases of a fresh page,
+        # but preserve the other three blocks when replacing one of them.
+        cpu.mem_write(0xF000, b"\xff" * 4096)
+        erases.clear()
+        for i in range(4):
+            cpu.mem_write(ram, bytes([i]) * 1024)
+            self.assertEqual(preapp(0xF000 + i * 1024, 1024), 1024)
+        self.assertEqual(erases, [])
+        cpu.mem_write(ram, b"\xaa" * 1024)
+        for _ in range(2):
+            self.assertEqual(preapp(0xF400, 1024), 1024)
+        self.assertEqual(erases, [0xF000])
+        self.assertEqual(cpu.mem_read(0xF000, 4096),
+                         b"\x00" * 1024 + b"\xaa" * 1024 + b"\x02" * 1024 + b"\x03" * 1024)
+        for address in (0, 0x1000, 0xD000, *range(0xE000, 0x26000, 4096), 0xF4000, 0xFF000):
             self.assertNotEqual(app.call("erase", address // 4096), 0)
             self.assertNotEqual(app.call("program", address, ram, 1), 0)
         self.assertNotEqual(app.call("program", 0xEDFFC, ram, 2), 0)
@@ -100,9 +148,11 @@ class OptionalS140Test(unittest.TestCase):
         for magic, size in ((0x51B1E5DB, 0), (0, 0x26000), (0, 0x27000)):
             cpu.mem_write(0x3004, struct.pack("<II", magic, size))
             self.assertNotEqual(app.call("erase", 0xED), 0)
+            self.assertEqual(preapp(0xE000), -1)
         self.assertEqual(svcs, [])
 
         cpu.mem_write(0x3004, struct.pack("<IIIII", 0x51B1E5DB, 0x26000, 0xFFFF00B6, 140, 6001001))
+        self.assertEqual(preapp(0xE000), -1)
         self.assertEqual(app.call("enabled", ram), 0x123)
         self.assertEqual(app.call("program", 0xED000, ram, 1), 0x123)
         self.assertEqual(app.call("probe", 1, 2, 3, 4), 0x123)

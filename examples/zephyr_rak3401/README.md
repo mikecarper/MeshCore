@@ -1,7 +1,11 @@
 # RAK3401 and T096 Zephyr Bluetooth experiments
 
-See [Mercerwood results and wired tests](HARDWARE.md) for the two native
-board definitions, S140-free boot and 44 KiB of extra LoRa OTA staging.
+The [GP24 experiment](RESIDENT.md) switches between Nordic S140 and a
+packed Zephyr Bluetooth probe over LoRa. A single MeshCore repeater app
+boots on either layout. The RAK3401 reclaimed 24 pages (96 KiB) below
+the app with Zephyr installed. Initial setup and recovery require SWD.
+See [Mercerwood results and wired tests](HARDWARE.md) for the earlier
+probes and the boards tested.
 The [storage inventory](STORAGE.md) identifies other boards to consider.
 
 **The default size probes are for building and emulation only.** They
@@ -103,13 +107,10 @@ a writable, executable vector section (`rom_start`) in flash. The checks
 confirm its address, but do not establish target protection or interrupt
 behavior. Resolve this before using these builds on hardware.
 
-The compact recovery probe leaves 17 pages (68 KiB) in a hypothetical
-37-page S140 budget. This is a comparison of allocations. No free space
-has been demonstrated on an installed repeater. Two independent compact
-images would take 40 pages before accounting for code removed from the
-existing images. Comparing flash above the kernel helps estimate the
-incremental cost inside an existing Zephyr application. Porting the current
-Arduino/FreeRTOS repeater changes that baseline.
+The uncompressed compact recovery probe would leave 17 pages (68 KiB)
+in a 37-page S140 budget. The [separate packed build](packed/README.md)
+includes a flash stub and runs the probe in RAM. That version leaves 24
+pages for staging and returns to the Arduino/FreeRTOS repeater on reset.
 
 ## What remains for a field repeater
 

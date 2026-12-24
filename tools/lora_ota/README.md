@@ -26,12 +26,15 @@ wire format.
 
 If an internal nRF52 delta exceeds normal hybrid staging capacity,
 `lora_ota.py` reads `ota ram` once and retries with the reported estimate.
-The experimental RAK3401 and Heltec T096 profiles may return
-`spill=20480 preapp=65536`. This adds 16 pages below the application to
-the ordinary spill estimate. Both images must use the same target and an
-internal hybrid layout at `0x26000`. With a matching motatool, the equivalent
-explicit options for that reply are `--settings-spill 20480 --preapp-spill 65536`.
-Use the actual receiver values. Stock S140 occupies those pages.
+Experimental GP24 receivers may report `spill=20480 preapp=98304`. The extra
+24 pages at `[0xE000, 0x26000)` are available only after replacing S140.
+For this reply the explicit options are `--settings-spill 20480 --preapp-spill 98304`.
+Use the actual live values and supply `--sign-key` for a signed delta.
+
+Both images must carry `MCRFSD24` and match the same GP24 receiver, either
+`RAK_3401` (`0x5A340100`) or `Heltec_t096` (`0x5A009600`). Each must use the
+internal hybrid layout at `0x26000` and fit within 696 KiB including EndF.
+This leaves 100 KiB above the app for staging and the rewrite workspace.
 
 Some deployed adaptive RAK3401, RAK4631 and MeshTower receiver images omit the
 bootloader ABI and codec mask from `ota self`. For application updates,

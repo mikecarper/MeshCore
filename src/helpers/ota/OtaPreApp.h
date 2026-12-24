@@ -6,11 +6,16 @@
 // Only the dedicated split layout reserves these pages. The MBR and
 // resident image (including any erased padding) always stay below them.
 // Never search firmware for 0xff or infer ownership from a missing SD.
-#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES != 16
-#error "The compact layout reserves exactly 16 pages"
-#endif
+#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES == 24
+#define MOTA_PREAPP_BEGIN 0x0E000u
+#define MOTA_PREAPP_MARKER "MOTAGP24"
+#elif !defined(MOTA_PREAPP_PAGES) || MOTA_PREAPP_PAGES == 16
+// Standalone, uncompressed Zephyr storage probe.
 #define MOTA_PREAPP_BEGIN 0x16000u
 #define MOTA_PREAPP_MARKER "MOTAGP16"
+#else
+#error "Unknown pre-application staging layout"
+#endif
 #define MOTA_PREAPP_END   0x26000u
 #define MOTA_PREAPP_BYTES (MOTA_PREAPP_END - MOTA_PREAPP_BEGIN)
 

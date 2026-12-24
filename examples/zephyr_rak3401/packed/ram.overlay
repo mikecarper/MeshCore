@@ -1,0 +1,15 @@
+/* The packed resident takes over from the loader after a dedicated
+ * software reset. The top 64 KiB must no longer contain a live update.
+ */
+&sram0 {
+    packed_ram: memory@20000 {
+        compatible = "mmio-sram";
+        reg = <0x20000 0x20000>;
+    };
+};
+
+/ {
+    chosen {
+        zephyr,sram = &packed_ram;
+    };
+};

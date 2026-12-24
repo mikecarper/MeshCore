@@ -53,7 +53,18 @@ int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t l
   if (!device_is_ready(dev) || flash_erase(dev, base, sizeof(page)) ||
       flash_write(dev, base, page, sizeof(page))) return -1;
 #elif defined(MESH_NRF52_OPTIONAL_S140)
-  if (!mesh_nvmc_erase(base) || !mesh_nvmc_write(base, page, 1024)) return -1;
+  // A fresh gap is already erased. Program each new word once, even when
+  // the radio supplies a page in four blocks. A changed, programmed word
+  // still requires erase and restoration of its neighbors. The NVMC
+  // writer skips unchanged words and verifies each result.
+  for (unsigned i = (address - base) / 4; i < (address - base + len + 3) / 4; ++i) {
+    const uint32_t old = flash[i];
+    if (old != UINT32_MAX && old != page[i]) {
+      if (!mesh_nvmc_erase(base)) return -1;
+      break;
+    }
+  }
+  if (!mesh_nvmc_write(base, page, 1024)) return -1;
 #else
   if (nrfx_nvmc_page_erase(base) != NRFX_SUCCESS) return -1;
   nrfx_nvmc_words_write(base, page, 1024);

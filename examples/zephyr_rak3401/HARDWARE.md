@@ -1,5 +1,8 @@
 # S140 replacement and LoRa OTA staging on nRF52840
 
+The [current two-way LoRa trial](RESIDENT.md) uses **96 KiB** below
+the app. Earlier layouts on this page had different staging limits.
+
 The lab images use Zephyr's Bluetooth host and split software controller.
 No LoRa amplifier is enabled. The BLE services test handle compatibility and
 two-way data. Legacy and secure DFU control points explicitly report
@@ -13,6 +16,7 @@ unsupported. No Bluetooth packet can install firmware through these probes.
 | mbr | 0x1000 | Removed | Passed | Build only |
 | storage | 0x26000 | Removed, split loader | Passed | Build only |
 | split | 0x26000 | Removed, split loader | Passed after delta | Not run |
+| GP24 | 0x26000 | Swapped over LoRa | Passed both ways | Built, served packages only |
 
 Each hardware pass checked the board identity, interrupt vector base,
 advertisement, GATT handles, revision and unsupported DFU responses.
@@ -57,14 +61,11 @@ stores the exact dedicated page count in byte 15 and the existing
 InternalFS mask in byte 14. The loader checks the page count, geometry
 and normalized container hash before changing application flash.
 
-The [LoRa runner](../../tools/lora_ota/README.md) reads the live
-`ota ram` response after a capacity failure. The separate
-`preapp=45056` field leaves the old `spill=` units and limits intact.
-The matched motatool accepts `--preapp-spill 45056` with the live
-`--settings-spill` value for eligible RAK3401 and T096 internal deltas.
-This is an application-only staging extension.
+The historical trial reported `preapp=45056`. The current
+[LoRa runner](../../tools/lora_ota/README.md) and motatool use the
+GP24 layout for this extension. These packages are layout-specific.
 
-## Physical delta test
+## Physical delta test on the original eleven pages
 
 A temporary bench key signed an in-place format-2 update between runnable
 Zephyr images padded to exercise the flash limit. The host ran the real
@@ -111,7 +112,7 @@ cmake --build "$out"
 Use only a spare with a checked recovery path. The mbr and split layouts
 need SWD and a full backup. Never install them using an ordinary app ZIP,
 UF2 or LoRa delta. See the bootloader repository's test/README.md for the
-dedicated split build. The storage profile rewrites the eleven pages on
+dedicated split build. The current storage profile rewrites 16 pages on
 each boot. The split profile only reads the loader marker. Neither offers
 BLE recovery. Returning to existing S140-based firmware requires restoring
 the correct stack and original layout.
@@ -128,7 +129,7 @@ A watchdog inherited from a prior application can cause an earlier restart.
 A watchdog reset alone did not reliably return to USB in testing. The
 regular exit uses a timed system reset. Keep SWD available for recovery.
 
-## Two-way resident trial
+## Earlier two-way resident trial before compression
 
 The compact profile uses an 84 KiB resident and 64 KiB of staging. The
 dedicated OTAFIX bridge checks two signed packages and the exact repeater
@@ -140,7 +141,9 @@ On Mercerwood the RAK3401 received all 84 Zephyr blocks over LoRa from a
 T096 Companion. The running 634044-byte repeater and bootloader matched
 their originals after activation. The new stack freed 16 pages, with
 one extra app page compared to the 629872-byte baseline. The Bluetooth
-probe successfully reconnected and returned to MeshCore.
+probe successfully reconnected and returned to MeshCore. The same
+Companion then sent all 148 S140 blocks back over LoRa. SWD confirmed
+the original S140 contents and unchanged application.
 
 This is an SWD-provisioned experiment, with no field migration from a
 stock loader. The Zephyr service is separate from the repeater. BLE

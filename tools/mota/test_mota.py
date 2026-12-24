@@ -1505,19 +1505,25 @@ def test_nrf52_settings_estimate_only_beyond_normal_delta_budget():
         assert plan(200 * 1024, invalid) is None
 
 
-def test_nrf52_preapp_spill_only_adds_sixteen_pages_to_the_hybrid_tail():
-    def plan(total, *, base=0x26000, settings=20480, preapp=65536, image=686136):
+def test_nrf52_preapp_spill_only_adds_24_pages_to_the_hybrid_tail():
+    def plan(total, *, base=0x26000, settings=20480, preapp=98304, image=686136, old=686136):
         return ml.nrf52_hybrid_stage_plan(
-            total, base, base + 686136, 0xED000, image_size=image,
+            total, base, base + old, 0xED000, image_size=image,
             settings_spill=settings, preapp_spill=preapp)
 
     assert plan(180 * 1024) == plan(180 * 1024, preapp=0)
     assert plan(200 * 1024 + 1, preapp=0) is None
-    assert plan(264 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480 + 65536)
-    assert plan(264 * 1024 + 1) is None
-    assert plan(264 * 1024, image=0xAB000) is None
+    assert plan(296 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480 + 98304)
+    assert plan(296 * 1024 + 1) is None
+    assert plan(296 * 1024, image=0xAB000) is None
+    # A full GP24 app leaves 100 KiB, including two pages for detools.
+    assert plan(272 * 1024, old=712704, image=712704) == (
+        0xD6000, 92 * 1024, 65536 + 20480 + 98304)
+    assert plan(272 * 1024 + 1, old=712704, image=712704) is None
+    assert plan(180 * 1024, image=712705) is None
+    assert plan(180 * 1024, old=712705) is None
     assert plan(180 * 1024, base=0x27000) is None
-    for invalid in (-4096, 1, 40960, 45056, 65535, 65537, 69632):
+    for invalid in (-4096, 1, 40960, 45056, 65536, 94208, 98303, 98305):
         assert plan(180 * 1024, preapp=invalid) is None
     for invalid in (0, 4096, 8193, 36864):
         assert plan(180 * 1024, settings=invalid) is None

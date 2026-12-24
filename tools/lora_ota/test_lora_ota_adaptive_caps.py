@@ -32,27 +32,29 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
         command = ["motatool", "build"]
         error = ota.OtaError("exceeds authenticated hybrid flash/RAM staging")
         prefix = "> OTA RAM: hybrid=1 abi=1 record=72 arena=65536 "
-        valid = prefix + "spill=8192 preapp=65536"
+        valid = prefix + "spill=8192 preapp=98304"
         with mock.patch.object(ota, "run_checked", side_effect=[error, "rebuilt"]) as run:
             read = mock.Mock(return_value=valid)
             self.assertEqual(ota.build_mota_checked(
                 command, 60, read, preapp_eligible=True), "rebuilt")
             self.assertEqual(run.call_args.args[0], command + [
-                "--settings-spill", "8192", "--preapp-spill", "65536"])
+                "--settings-spill", "8192", "--preapp-spill", "98304"])
             read.assert_called_once()
         for reply, eligible in [
             (valid, False),
             (valid.replace("abi=1", "abi=2"), True),
             (valid.replace("8192", "4096"), True),
             (valid.replace("8192", "32769"), True),
-            (prefix + "preapp=65536", True),
-            (prefix + "preapp=65536 spill=8192", True),
-            (valid + " preapp=65536", True),
+            (prefix + "preapp=98304", True),
+            (prefix + "preapp=98304 spill=8192", True),
+            (valid + " preapp=98304", True),
             (valid + "\nspill=8192", True),
-            (prefix + "spill=8192 preapp=065536", True),
+            (prefix + "spill=8192 preapp=098304", True),
             (prefix + "spill=8192 preapp=45056", True),
-            (prefix + "spill=8192 preapp=65535", True),
-            (prefix + "spill=8192 preapp=65537", True),
+            (prefix + "spill=8192 preapp=65536", True),
+            (prefix + "spill=8192 preapp=94208", True),
+            (prefix + "spill=8192 preapp=98303", True),
+            (prefix + "spill=8192 preapp=98305", True),
         ]:
             with self.subTest(reply=reply, eligible=eligible), mock.patch.object(
                 ota, "run_checked", side_effect=error

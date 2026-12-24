@@ -8,8 +8,16 @@
 #include <nrf.h>
 #include "bench.h"
 
+#if defined(CONFIG_XIP)
 BUILD_ASSERT(CONFIG_FLASH_LOAD_OFFSET == 0x26000 || CONFIG_FLASH_LOAD_OFFSET == 0x1000);
 BUILD_ASSERT(CONFIG_FLASH_LOAD_SIZE == 0x25000);
+#define BENCH_RETURN 0x57
+#else
+BUILD_ASSERT(CONFIG_SRAM_BASE_ADDRESS == 0x20020000 && CONFIG_SRAM_SIZE == 128);
+BUILD_ASSERT(IS_ENABLED(CONFIG_ARM_MPU) && IS_ENABLED(CONFIG_MPU_STACK_GUARD));
+BUILD_ASSERT(IS_ENABLED(CONFIG_GPIO_HOGS) && !IS_ENABLED(CONFIG_FLASH));
+#define BENCH_RETURN 0x6D
+#endif
 BUILD_ASSERT(!IS_ENABLED(CONFIG_BT_SETTINGS));
 #if !defined(MOTA_PREAPP_PAGES)
 BUILD_ASSERT(!IS_ENABLED(CONFIG_FLASH));
@@ -20,7 +28,7 @@ BUILD_ASSERT(!IS_ENABLED(CONFIG_FLASH));
  */
 static int arm_return(void)
 {
-    NRF_POWER->GPREGRET = 0x57;
+    NRF_POWER->GPREGRET = BENCH_RETURN;
     NRF_WDT->CONFIG = WDT_CONFIG_SLEEP_Msk;
     NRF_WDT->CRV = 100 * 32768;
     NRF_WDT->RREN = 1;
@@ -29,12 +37,12 @@ static int arm_return(void)
 }
 SYS_INIT(arm_return, PRE_KERNEL_1, 0);
 
-static void return_to_usb(struct k_timer *timer)
+static void return_from_probe(struct k_timer *timer)
 {
-    NRF_POWER->GPREGRET = 0x57;
+    NRF_POWER->GPREGRET = BENCH_RETURN;
     NVIC_SystemReset();
 }
-static K_TIMER_DEFINE(usb_timer, return_to_usb, NULL);
+static K_TIMER_DEFINE(return_timer, return_from_probe, NULL);
 
 char bench_status[32];
 
@@ -84,11 +92,14 @@ BT_CONN_CB_DEFINE(bench_connections) = {
 
 int bench_start(const struct bt_data *ad, size_t ad_len, const struct bt_data *sd, size_t sd_len)
 {
-    k_timer_start(&usb_timer, K_SECONDS(75), K_NO_WAIT);
+    k_timer_start(&return_timer, K_SECONDS(75), K_NO_WAIT);
     const bool app = CONFIG_FLASH_LOAD_OFFSET == 0x26000;
     const bool has_sd = *(volatile uint32_t *)0x3004 == 0x51b1e5db &&
                         *(volatile uint32_t *)0x3008 == 0x26000;
-#if defined(MOTA_PREAPP_PAGES)
+#if !defined(CONFIG_XIP)
+    const char *layout = "ram";
+    if (has_sd || SCB->VTOR != CONFIG_SRAM_BASE_ADDRESS) {
+#elif defined(MOTA_PREAPP_PAGES)
 #ifdef SPLIT_READ_ONLY
     extern bool mota_preapp_loader_present(void);
     const char *layout = "run";

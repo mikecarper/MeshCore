@@ -44,6 +44,12 @@ class OtaStoreFlashNrf52 : public OtaStore {
   uint32_t _flash_len = 0;          // logical prefix backed by internal flash
   uint32_t _ram_len = 0;            // suffix length, including any overflow beyond SRAM
   uint32_t _total = 0;              // staged container size (0 = none)
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  bool _planned_s140 = false;
+  bool _s140 = false;
+#else
+  static constexpr bool _s140 = false;
+#endif
   bool     _hybrid = false;          // flash prefix + reset-retained SRAM suffix
   bool     _preserve_payload_pages = false; // reopened pages can contain committed blocks around later holes
   bool     _flushed = false;        // finalize() committed everything to flash
@@ -132,7 +138,7 @@ public:
   // Contiguous view (flash is memory-mapped). VALID ONLY AFTER finalize() - before that, page 0 and the
   // tail are still in RAM. OtaManager/OtaCli/verify use this only once the transfer is COMPLETE.
   const uint8_t* data() const {
-    return (_flushed && _io_ok && !_hybrid)
+    return (_flushed && _io_ok && !_hybrid && !_s140)
         ? (const uint8_t*)(uintptr_t)_write_start : nullptr;
   }
   uint32_t write_start() const { return _write_start; }

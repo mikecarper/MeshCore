@@ -16,7 +16,7 @@
 #include <string.h>
 #include "nrf.h"
 #include "flash/flash_nrf5x.h"   // Adafruit core internal-flash driver (SoftDevice-safe; LittleFS path)
-#if defined(MESHCORE_RAW_BOOT_STAGE_ENABLED) && defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
+#if defined(MESH_NRF52_RESIDENT_UPDATE) || (defined(MESHCORE_RAW_BOOT_STAGE_ENABLED) && defined(OTA_INTERNAL_BOOTLOADER_UPDATE))
 #include "OtaBootloaderUpdate.h"
 #endif
 
@@ -84,6 +84,9 @@ void OtaStoreFlashNrf52::reset_session() {
   _flash_len = 0;
   _ram_len = 0;
   _total = 0;
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  _s140 = _planned_s140 = false;
+#endif
   _hybrid = false;
   _preserve_payload_pages = false;
   _pay_idx = 0;
@@ -112,7 +115,7 @@ static bool protected_app_end(uint32_t app_base, uint32_t stage_ceiling, uint32_
                                             reinterpret_cast<const volatile uint32_t *>(installer::SETTINGS));
   }
 #endif
-#if defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
+#if defined(OTA_INTERNAL_BOOTLOADER_UPDATE) || defined(MESH_NRF52_RESIDENT_UPDATE)
   const bool refuse_without_endf = true;
 #else
   const bool refuse_without_endf = false;
@@ -131,6 +134,9 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
   _planned_start = 0;
   _planned_flash_len = 0;
   _planned_ram_len = 0;
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  _planned_s140 = false;
+#endif
 #if defined(MOTA_PREAPP_PAGES)
   _planned_preapp_pages = 0;
 #endif
@@ -147,15 +153,19 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
     if (!protected_app_end(app_base, stage_ceiling, app_end)) return false;
     uint32_t flash_len = 0, ram_len = 0;
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-    // The resident copy must survive a cold reset. Never spill any part of
-    // its source into RAM, the filesystem or the stack being replaced.
+    if (app_base != MOTA_PREAPP_END || app_end > RESIDENT_APP_END ||
+        stage_ceiling != MOTA_NRF52_APP_END || image_size > RESIDENT_APP_LIMIT) return false;
+    // This copy must survive loss of power. Neither direction may use
+    // retained RAM, settings, or the currently running resident.
     if (is_full) {
-      return image_size == payload_size && app_base == MOTA_PREAPP_END &&
-             stage_ceiling == MOTA_NRF52_STAGE_CEILING_EXPANDED &&
-             mota_preapp_loader_present() &&
-             resident_geometry(resident_destination(), image_size, payload_off) &&
-             mota_nrf52_stage_plan(total, app_base, app_end, stage_ceiling, start) &&
-             ota_bootloader_live_bank_preserves_scratch(app_base, app_end - app_base, start);
+      const uint32_t target = resident_destination();
+      if (image_size != payload_size || !mota_preapp_loader_present() ||
+          !resident_geometry(target, image_size, payload_off) ||
+          !ota_bootloader_live_bank_preserves_scratch(app_base, app_end - app_base, RESIDENT_STAGE))
+        return false;
+      _planned_s140 = target == RESIDENT_S140;
+      _planned_total = total;
+      return true;
     }
 #endif
     const OtaRamCaps ram_caps = ota_bootloader_ram_caps();
@@ -234,11 +244,17 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
 #endif
 }
 
-// Write one whole 4 KB page from `buf` to flash (erase + program, ~85 ms). `buf` is PG bytes, 0xFF-padded
-// past the container, so the program is clean. The selected ceiling and _write_start are page-aligned,
-// and the container ends below the ceiling, so a full-page write never reaches protected storage.
+static inline const uint8_t* flash_view(uint32_t address) {
+#if defined(MOTA_TEST_PREAPP_VIEW)
+  // Some host kernels prohibit mapping the first two GP24 pages.
+  if (address >= MOTA_PREAPP_BEGIN && address < MOTA_PREAPP_END)
+    return MOTA_TEST_PREAPP_VIEW(address);
+#endif
+  return (const uint8_t*)(uintptr_t)address;
+}
+
 static bool flash_matches(uint32_t addr, const uint8_t* expected, uint32_t n) {
-  const volatile uint8_t* actual = (const volatile uint8_t*)(uintptr_t)addr;
+  const volatile uint8_t* actual = flash_view(addr);
   for (uint32_t i = 0; i < n; i++) if (actual[i] != expected[i]) return false;
   return true;
 }
@@ -248,6 +264,15 @@ bool OtaStoreFlashNrf52::read_staged_header(
   const uint8_t* header = (const uint8_t*)(uintptr_t)address;
   if (memcmp(header, MOTA_MAGIC, sizeof(MOTA_MAGIC)) != 0) return false;
   total_size = rd_u32le(header + sizeof(MOTA_MAGIC));
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  // Discard checks the physical span against the current flash ceiling.
+  // A staged S140 includes 24 pages stored below the app in its wire size.
+  if (address == RESIDENT_STAGE && total_size == RESIDENT_TAIL + MOTA_PREAPP_BYTES + 5u) {
+    MotaManifest m;
+    if (mota_parse_manifest(header + 8, MOTA_MFL, m) && resident_manifest(m, RESIDENT_S140))
+      total_size -= MOTA_PREAPP_BYTES;
+  }
+#endif
   return true;
 }
 
@@ -342,6 +367,16 @@ uint32_t OtaStoreFlashNrf52::run(uint32_t pos, uint32_t remain) const {
   uint32_t trailer = _total - 5;                        // container is always >= 13 bytes (begin checks)
   if (pos >= trailer) return remain;                    // tail: caller bounds remain to <= 5 already
   uint32_t end = pos + remain;
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  if (_s140) {
+    if (pos >= RESIDENT_TAIL) {
+      uint32_t n = PG - (pos - RESIDENT_TAIL) % PG;
+      if (n > trailer - pos) n = trailer - pos;
+      return n < remain ? n : remain;
+    }
+    if (end > RESIDENT_TAIL) end = RESIDENT_TAIL;
+  }
+#endif
   if (!_hybrid || pos < _flash_len) {
     uint32_t page_end = (pos / PG + 1) * PG;
     if (end > page_end) end = page_end;                 // a run stays within one flash page,
@@ -359,9 +394,12 @@ uint32_t OtaStoreFlashNrf52::run(uint32_t pos, uint32_t remain) const {
 
 const uint8_t* OtaStoreFlashNrf52::read_slot(uint32_t pos) const {
   if (pos >= _total - 5)     return _trailer + (pos - (_total - 5));   // trailer tail (RAM until finalize)
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  if (_s140 && pos >= RESIDENT_TAIL)
+    return flash_view(MOTA_PREAPP_BEGIN + pos - RESIDENT_TAIL);
+#endif
   if (MOTA_SETTINGS_ENABLED && _hybrid && pos >= _flash_len + MOTA_NRF52_HYBRID_RAM_SIZE)
-    return (const uint8_t*)(uintptr_t)spill_address(
-        pos - _flash_len - MOTA_NRF52_HYBRID_RAM_SIZE);
+    return flash_view(spill_address(pos - _flash_len - MOTA_NRF52_HYBRID_RAM_SIZE));
   if (_hybrid && pos >= _flash_len)
     return (const uint8_t*)(uintptr_t)(MOTA_NRF52_HYBRID_RAM_START +
                                        pos - _flash_len);
@@ -394,6 +432,9 @@ uint8_t* OtaStoreFlashNrf52::write_slot(uint32_t pos) {
 }
 
 bool OtaStoreFlashNrf52::begin(uint32_t total_size) {
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  const bool s140 = _planned_s140;
+#endif
   const bool planned_bootloader = _planned_bootloader;
   const bool planned_hybrid = _planned_hybrid;
 #if defined(OTA_HYBRID_RAM_STORE)
@@ -467,8 +508,19 @@ bool OtaStoreFlashNrf52::begin(uint32_t total_size) {
     return false;
 #endif
   } else {
+    uint32_t span = total_size;
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+    if (s140) {
+      if (total_size != planned_total || total_size != RESIDENT_TAIL + MOTA_PREAPP_BYTES + 5 ||
+          app_base != MOTA_PREAPP_END || app_end > RESIDENT_APP_END ||
+          stage_ceiling != MOTA_NRF52_APP_END || !mota_preapp_loader_present() ||
+          resident_destination() != RESIDENT_S140) return false;
+      span -= MOTA_PREAPP_BYTES;
+      _s140 = true;
+    }
+#endif
     if (!mota_nrf52_stage_plan(
-            total_size, app_base, app_end, stage_ceiling, start)) {
+            span, app_base, app_end, stage_ceiling, start)) {
       return false;
     }
     if (planned_bootloader && start != planned_start) return false;
@@ -552,6 +604,14 @@ bool OtaStoreFlashNrf52::write(uint32_t offset, const uint8_t* d, uint32_t len) 
   if ((uint64_t)offset + len > _total || !_io_ok) return false;
   for (uint32_t pos = offset, end = offset + len; pos < end; ) {
     uint32_t n = run(pos, end - pos);
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+    if (_s140 && pos >= RESIDENT_TAIL && pos < _total - sizeof(_trailer)) {
+      const uint32_t addr = MOTA_PREAPP_BEGIN + pos - RESIDENT_TAIL;
+      if (mesh_flash_nrf5x_write_preapp(addr, d, n) != (int)n) return fail_io();
+      pos += n; d += n;
+      continue;
+    }
+#endif
     const uint32_t boundary = _flash_len + MOTA_NRF52_HYBRID_RAM_SIZE;
     if (MOTA_SETTINGS_ENABLED && pos >= boundary && pos < _total - sizeof(_trailer)) {
       if (!write_spill(pos - boundary, d, n)) {
@@ -582,7 +642,7 @@ bool OtaStoreFlashNrf52::read(uint32_t offset, uint8_t* buf, uint32_t len) const
   if ((uint64_t)offset + len > _total || !_io_ok) return false;
   for (uint32_t pos = offset, end = offset + len; pos < end; ) {
     uint32_t n = run(pos, end - pos);
-    if (MOTA_SETTINGS_ENABLED && pos >= _flash_len + MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL + preapp_bytes() &&
+    if (MOTA_SETTINGS_ENABLED && _hybrid && pos >= _flash_len + MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL + preapp_bytes() &&
         pos < _total - sizeof(_trailer) && ota_settings().owner != this) return false;
     memcpy(buf, read_slot(pos), n);
     pos += n; buf += n;
@@ -603,7 +663,7 @@ bool OtaStoreFlashNrf52::finalize() {
     if (flash_bytes > sizeof(_trailer)) flash_bytes = sizeof(_trailer);
   }
   if (flash_bytes != 0u) {
-    const uint32_t trailer_addr = _write_start + trailer_off;
+    const uint32_t trailer_addr = _write_start + trailer_off - (_s140 ? MOTA_PREAPP_BYTES : 0u);
     if (flash_nrf5x_write(trailer_addr, _trailer, flash_bytes) < 0) {
       return fail_io();
     }
@@ -781,6 +841,11 @@ bool OtaStoreFlashNrf52::reopenFor(const uint8_t* want_mid, uint32_t expected_ta
     uint32_t want;   // must be valid + placed exactly where begin() would have staged it (same bounds fn)
     MotaManifest manifest;
     if (!mota_parse_manifest(p + 8u, MOTA_MFL, manifest)) continue;
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+    // A new resident pull must repeat direction and signer checks before
+    // the first write. Only the loader resumes an approved activation.
+    if (manifest.target_id == RESIDENT_S140 || manifest.target_id == RESIDENT_ZEPHYR) continue;
+#endif
     const uint64_t payload_off = 8u + (uint64_t)MOTA_MFL + (uint64_t)manifest.block_count * 4u;
     if (payload_off > PG || payload_off + manifest.payload_size + 5u != total) continue;
     const bool bootloader = manifest.is_bootloader();
