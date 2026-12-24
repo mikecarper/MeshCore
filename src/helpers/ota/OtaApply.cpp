@@ -1,4 +1,5 @@
 #include "OtaApply.h"
+#include "OtaResident.h"
 #include "OtaFormat.h"
 #include "MotaContainer.h"
 #include "OtaBootloaderTrust.h"
@@ -561,11 +562,25 @@ static bool ota_nrf52_clear_reset_reasons() {
 static bool dual_boot_armed;
 #endif
 
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+static uint8_t resident_request;
+void ota_arm_resident_reboot(uint8_t request) {
+  resident_request = request;
+}
+#endif
+
 void ota_reboot_to_apply() {                   // public: set the apply magic + reset (does not return)
   if (meshRegulatorCleanReset) meshRegulatorCleanReset();
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   if (dual_boot_armed) {
     ota_nrf52_set_reset_handoff(0u, 0u);
+    NVIC_SystemReset();
+    return;
+  }
+#endif
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  if (resident_request == RESIDENT_APPLY || resident_request == RESIDENT_PROBE) {
+    ota_nrf52_set_reset_handoff(ota_nrf52_clear_reset_reasons() ? resident_request : 0u, 0u);
     NVIC_SystemReset();
     return;
   }

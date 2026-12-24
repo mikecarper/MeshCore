@@ -17,7 +17,7 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
         self.run_fixture(12)
 
     def test_preapp_hybrid_lifecycle(self):
-        self.run_fixture(15, "-DMOTA_PREAPP_PAGES=11", "-DMOTA_TEST_SD_INFO=0x00010000u")
+        self.run_fixture(15, "-DMOTA_PREAPP_PAGES=16", "-DMOTA_TEST_SD_INFO=0x00010000u")
 
     def run_fixture(self, checks, *defines):
         compiler = shutil.which("g++") or shutil.which("clang++")

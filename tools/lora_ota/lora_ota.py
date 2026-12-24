@@ -57,6 +57,7 @@ MOTA_KNOWN_FLAGS = MOTA_FLAG_FULL | MOTA_FLAG_SIGNED | MOTA_FLAG_BOOTLOADER
 MOTA_CODEC_FULL = 0
 MOTA_CODEC_SEQUENTIAL = 1
 MOTA_CODEC_IN_PLACE = 2
+NRF52_PREAPP_SPILL = 0x26000 - 0x16000  # MOTAGP16, separate from retained SRAM
 ENDF_MAGIC = b"EndF"
 ENDF_SIZE = 56
 MAX_ARCHIVE_MEMBER_SIZE = 64 * 1024 * 1024
@@ -1547,7 +1548,8 @@ def build_mota_checked(
         reply = read_ram().strip()
         match = re.fullmatch(
             r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
-            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})(?:[ \t]+preapp=(45056))?",
+            r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})"
+            rf"(?:[ \t]+preapp=({NRF52_PREAPP_SPILL}))?",
             reply, re.IGNORECASE | re.ASCII,
         )
         if not match or int(match[1]) not in range(4096, 32769, 4096):
@@ -1611,9 +1613,9 @@ def prepare_package(
     preapp_spill = getattr(args, "preapp_spill", 0)
     if preapp_spill and (
         selected is not None or target.platform != "nrf52" or target.nrf_external or
-        preapp_spill != 45056 or getattr(args, "settings_spill", 0) not in range(8192, 32769, 4096)
+        preapp_spill != NRF52_PREAPP_SPILL or getattr(args, "settings_spill", 0) not in range(8192, 32769, 4096)
     ):
-        raise OtaError("--preapp-spill 45056 requires an internal nRF52 delta build and "
+        raise OtaError(f"--preapp-spill {NRF52_PREAPP_SPILL} requires an internal nRF52 delta build and "
                        "--settings-spill of 8192 to 32768 bytes in whole pages")
     if selected is not None:
         if selected.is_bootloader != (package_kind == "bootloader"):
@@ -8462,8 +8464,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="free bytes reported as spill= by the target's live ota ram command",
     )
     parser.add_argument(
-        "--preapp-spill", type=int, choices=(45056,), default=0,
-        help="with --settings-spill, only for RAK3401 or T096 reporting preapp=45056 in ota ram",
+        "--preapp-spill", type=int, choices=(NRF52_PREAPP_SPILL,), default=0,
+        help=f"with --settings-spill, only for RAK3401 or T096 reporting preapp={NRF52_PREAPP_SPILL} in ota ram",
     )
     parser.add_argument(
         "--inplace-memory",

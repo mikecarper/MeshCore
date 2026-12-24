@@ -6,11 +6,11 @@
 // Only the dedicated split layout reserves these pages. The MBR and
 // resident image (including any erased padding) always stay below them.
 // Never search firmware for 0xff or infer ownership from a missing SD.
-#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES != 11
-#error "The MOTAGP11 layout reserves exactly 11 pages"
+#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES != 16
+#error "The compact layout reserves exactly 16 pages"
 #endif
-
-#define MOTA_PREAPP_BEGIN 0x1B000u
+#define MOTA_PREAPP_BEGIN 0x16000u
+#define MOTA_PREAPP_MARKER "MOTAGP16"
 #define MOTA_PREAPP_END   0x26000u
 #define MOTA_PREAPP_BYTES (MOTA_PREAPP_END - MOTA_PREAPP_BEGIN)
 

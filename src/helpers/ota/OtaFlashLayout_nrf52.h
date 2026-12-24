@@ -65,7 +65,7 @@ static const uint32_t MOTA_NRF52_MAX_SETTINGS_SPILL =
     MOTA_NRF52_WORK_SPILL + 6u * MOTA_NRF52_FLASH_PAGE;
 #if defined(MOTA_PREAPP_PAGES)
 #if !MOTA_SETTINGS_ENABLED
-#error "MOTAGP11 requires hybrid staging and settings spill"
+#error "Pre-application storage requires hybrid staging and settings spill"
 #endif
 static_assert(MOTA_PREAPP_END == MOTA_NRF52_APP_BASE_S140_V6 &&
               MOTA_PREAPP_BYTES == MOTA_PREAPP_PAGES * MOTA_NRF52_FLASH_PAGE,

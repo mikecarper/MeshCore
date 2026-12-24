@@ -24,7 +24,7 @@ loader for the split tests. Both original firmwares were restored.
 RAK3401 flash and UICR matched their backups byte for byte. The T096
 retained its identity, radio settings, bootloader, contacts and 40 channels.
 
-## The dedicated split layout
+## Original split layout (historical 11-page trial)
 
 | Range, end exclusive | Size | Owner |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ preserved. It is not a recovery service or a shared Bluetooth ABI. The
 running app contains its own controller. A production port must account
 for its full code size.
 
-Both ends must opt into MOTA_PREAPP_PAGES=11. The receiver requires the
+That trial used MOTA_PREAPP_PAGES=11. The receiver required the
 expanded internal layout, a matching MOTARAMA record with MOTAFS01 followed
 immediately by MOTAGP11, and no S140 magic or v6/v7 size word. Erased
 bytes alone never imply ownership. The writer checks each span, the
@@ -128,10 +128,20 @@ A watchdog inherited from a prior application can cause an earlier restart.
 A watchdog reset alone did not reliably return to USB in testing. The
 regular exit uses a timed system reset. Keep SWD available for recovery.
 
-## Release boundary
+## Two-way resident trial
 
-Stock Arduino firmware still depends on S140. Current signed bootloader
-updates require SoftDevice and layout continuity. Neither S140 migration
-over LoRa nor production BLE recovery is implemented here. A deployment
-needs a complete S140-free MeshCore application, a distinct firmware
-identity, recovery after power loss, and an over-the-air radio test.
+The compact profile uses an 84 KiB resident and 64 KiB of staging. The
+dedicated OTAFIX bridge checks two signed packages and the exact repeater
+app before moving a resident. The receiver stages the entire source in
+normal OTA flash. A restart during copying uses the same verified bytes.
+The loader never writes the MBR. See the bridge test in the OTAFIX tree.
+
+On Mercerwood the RAK3401 received all 84 Zephyr blocks over LoRa from a
+T096 Companion. The running 634044-byte repeater and bootloader matched
+their originals after activation. The new stack freed 16 pages, with
+one extra app page compared to the 629872-byte baseline. The Bluetooth
+probe successfully reconnected and returned to MeshCore.
+
+This is an SWD-provisioned experiment, with no field migration from a
+stock loader. The Zephyr service is separate from the repeater. BLE
+firmware installation is not supported while running this probe.

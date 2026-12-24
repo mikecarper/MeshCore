@@ -1505,19 +1505,19 @@ def test_nrf52_settings_estimate_only_beyond_normal_delta_budget():
         assert plan(200 * 1024, invalid) is None
 
 
-def test_nrf52_preapp_spill_only_adds_eleven_pages_to_the_hybrid_tail():
-    def plan(total, *, base=0x26000, settings=20480, preapp=45056, image=686136):
+def test_nrf52_preapp_spill_only_adds_sixteen_pages_to_the_hybrid_tail():
+    def plan(total, *, base=0x26000, settings=20480, preapp=65536, image=686136):
         return ml.nrf52_hybrid_stage_plan(
             total, base, base + 686136, 0xED000, image_size=image,
             settings_spill=settings, preapp_spill=preapp)
 
     assert plan(180 * 1024) == plan(180 * 1024, preapp=0)
     assert plan(200 * 1024 + 1, preapp=0) is None
-    assert plan(244 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480 + 45056)
-    assert plan(244 * 1024 + 1) is None
-    assert plan(244 * 1024, image=0xAB000) is None
+    assert plan(264 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480 + 65536)
+    assert plan(264 * 1024 + 1) is None
+    assert plan(264 * 1024, image=0xAB000) is None
     assert plan(180 * 1024, base=0x27000) is None
-    for invalid in (-4096, 1, 40960, 45055, 45057, 49152):
+    for invalid in (-4096, 1, 40960, 45056, 65535, 65537, 69632):
         assert plan(180 * 1024, preapp=invalid) is None
     for invalid in (0, 4096, 8193, 36864):
         assert plan(180 * 1024, settings=invalid) is None

@@ -91,7 +91,7 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
   result.settings_spill = len - next >= 8u && !memcmp(bytes + next, "MOTAFS01", 8);
 #if defined(MOTA_PREAPP_PAGES)
   result.preapp = result.settings_spill && len - next >= 16u &&
-                  !memcmp(bytes + next + 8u, "MOTAGP11", 8);
+                  !memcmp(bytes + next + 8u, MOTA_PREAPP_MARKER, 8);
 #endif
 #endif
   return result;

@@ -74,8 +74,8 @@ NRF52_BOOT_CONTAINER_SIZE = 41330
 NRF52_SHARED_BOOT_STAGE_START = 0x000E2000
 NRF52_FLASH_PAGE = 4096
 NRF52_HYBRID_RAM_SIZE = 65536
-# Only the matched experimental loader can lend [0x1B000, 0x26000).
-NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0x1B000
+# Only the matched experimental loader can lend [0x16000, 0x26000).
+NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0x16000
 
 # A validated nRF52 firmware carries this record immediately before EndF. It lets an offline packager
 # derive the actual app base and staging ceiling from the built artifact, without a board-name allowlist.

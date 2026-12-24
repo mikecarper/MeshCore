@@ -1,4 +1,5 @@
 #include "OtaCli.h"
+#include "OtaResident.h"
 #include "OtaContext.h"
 #include "OtaSpeedConfig.h"
 #include "FolderMotaStore.h"   // `ota pull <id> folder` destination (set_mid on the connected folder store)
@@ -119,6 +120,74 @@ static bool parse_hex_exact(const char* text, uint8_t* out, size_t bytes) {
   }
   return mesh::Utils::fromHex(out, bytes, text);
 }
+
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+static void handle_resident(const char* args, char* reply, OtaContext& c) {
+  const uint32_t target = resident_destination();
+  if (!target || !mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
+      ota_nrf52_effective_stage_ceiling() != MOTA_NRF52_STAGE_CEILING_EXPANDED) {
+    strcpy(reply, "ERR incompatible resident layout");
+    return;
+  }
+  const auto state = c.manager.fetchState();
+  const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
+  if (!*args || !strcmp(args, "status")) {
+    snprintf(reply, 160, "resident=%s preapp=%lu next=%08lX",
+             target == RESIDENT_ZEPHYR ? "s140" : "zephyr",
+             (unsigned long)ota_preapp_capacity(ota_bootloader_ram_caps()), (unsigned long)target);
+    return;
+  }
+  if (c.installHandoffPending()) {
+    strcpy(reply, "ERR OTA reboot pending");
+    return;
+  }
+  uint8_t expected[32];
+  if (!strncmp(args, "pull ", 5) && parse_hex_exact(args + 5, expected, 4)) {
+    if (!idle) {
+      strcpy(reply, "ERR OTA busy; use ota cancel first");
+      return;
+    }
+    c.manager.reset_session();
+    c.fetch_to_folder = false;
+    c.manager.set_fetch_store(&c.fetch_store);
+    // Use the capture transport, with an explicit board-specific target.
+    // The normal application receiver remains delta-only.
+    const auto result = c.manager.pull_archive(expected, target);
+    strcpy(reply, result == OtaManager::PULL_STARTED || result == OtaManager::PULL_RESUMED
+                    ? "OK resident pull" : "ERR resident pull refused");
+    return;
+  }
+  if (!strcmp(args, "probe") && target == RESIDENT_S140 && idle) {
+    ota_arm_resident_reboot(RESIDENT_PROBE);
+    strcpy(reply, "OK starting Zephyr Bluetooth probe");
+  } else if (!strncmp(args, "install ", 8) && parse_hex_exact(args + 8, expected, 32)) {
+    auto& store = c.fetch_store;
+    uint8_t manifest[MOTA_MFL];
+    MotaManifest m;
+    if (c.fetch_to_folder || state != OtaManager::COMPLETE || store.is_hybrid() ||
+        !store.read(8, manifest, sizeof(manifest)) ||
+        !mota_parse_manifest(manifest, sizeof(manifest), m) || !resident_manifest(m, target) ||
+        store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
+        store.write_start() != ((MOTA_NRF52_APP_END - store.staged_size()) & ~4095u)) {
+      strcpy(reply, "ERR no complete compatible resident image");
+      return;
+    }
+    const auto check = ota_verify(store, c.allow, manifest);
+    if (!check.auto_appliable() || !check.container_hash_ok ||
+        memcmp(check.container_hash, expected, 32) || !store.approve_for_application(expected)) {
+      strcpy(reply, "ERR resident signature, hash or approval failed");
+      return;
+    }
+    ota_arm_resident_reboot(RESIDENT_APPLY);
+    strcpy(reply, "OK verified resident image; rebooting for loader checks");
+  } else {
+    strcpy(reply, "ERR ota resident [pull MID8 | install SHA256 | probe]");
+    return;
+  }
+  c.bootloader_apply_pending = false;
+  c.apply_pending = true;
+}
+#endif
 
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 // Commands run on the device's main loop. Preserve a failed full verification
@@ -852,6 +921,13 @@ bool handle_ota_command(const char* command, char* reply, mesh::MainBoard& board
 static __attribute__((noinline)) bool handle_control_command(
     const char* a, char* reply, mesh::MainBoard& board, OtaContext& c) {
   const char* rest = a;
+
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  if (is_cmd(a, "resident", &rest)) {
+    handle_resident(rest, reply, c);
+    return true;
+  }
+#endif
 
   // ---- raw / internal primitives, tucked under `ota dev ...` ----
   if (is_cmd(a, "dev", &rest)) {

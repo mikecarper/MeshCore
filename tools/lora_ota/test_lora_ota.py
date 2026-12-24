@@ -8238,14 +8238,14 @@ class MotatoolIntegrationTests(unittest.TestCase):
         old = firmware(b"A" * 128 + layout, VERSION_OLD, tid, hw)
         # Size the workspace with a compressible tail and the delta with a
         # deterministic high-entropy prefix. A small base keeps encoding fast.
-        new = firmware(hashlib.shake_256(b"next").digest(176 * 1024) +
-                       b"B" * (536 * 1024) + layout, VERSION_NEW, tid, hw)
+        new = firmware(hashlib.shake_256(b"next").digest(208 * 1024) +
+                       b"B" * (504 * 1024) + layout, VERSION_NEW, tid, hw)
         live = dataclasses.replace(
             target(platform="nrf52", base_hash=ota.parse_endf(old).body_hash,
                    boot_codecs=1 << ota.MOTA_CODEC_IN_PLACE), target_id=tid, hw_id=hw,
         )
         read_ram = mock.Mock(return_value=(
-            "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192 preapp=45056"))
+            "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192 preapp=65536"))
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             running = root / "running.bin"
@@ -8259,10 +8259,10 @@ class MotatoolIntegrationTests(unittest.TestCase):
             self.assertEqual(expected, ota.parse_endf(new).body_hash)
             # The page-rounded 179-page target leaves 20 internal pages.
             normal_limit = 20 * 4096 + 65536 + 8192
-            self.assertGreater(len(package.blob), normal_limit)
-            self.assertLessEqual(len(package.blob), normal_limit + 45056)
+            self.assertGreater(len(package.blob), normal_limit + 45056)
+            self.assertLessEqual(len(package.blob), normal_limit + 65536)
             explicit = prepare_args(archive, self.motatool, running)
-            explicit.preapp_spill = 45056
+            explicit.preapp_spill = 65536
             explicit.settings_spill = 8192
             manual = root / "manual"
             manual.mkdir()

@@ -1,4 +1,5 @@
 #include "OtaStoreFlashNrf52.h"
+#include "OtaResident.h"
 
 #if defined(NRF52_PLATFORM) && defined(OTA_FLASH_STORE)
 
@@ -145,6 +146,18 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
     uint32_t start = 0;
     if (!protected_app_end(app_base, stage_ceiling, app_end)) return false;
     uint32_t flash_len = 0, ram_len = 0;
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+    // The resident copy must survive a cold reset. Never spill any part of
+    // its source into RAM, the filesystem or the stack being replaced.
+    if (is_full) {
+      return image_size == payload_size && app_base == MOTA_PREAPP_END &&
+             stage_ceiling == MOTA_NRF52_STAGE_CEILING_EXPANDED &&
+             mota_preapp_loader_present() &&
+             resident_geometry(resident_destination(), image_size, payload_off) &&
+             mota_nrf52_stage_plan(total, app_base, app_end, stage_ceiling, start) &&
+             ota_bootloader_live_bank_preserves_scratch(app_base, app_end - app_base, start);
+    }
+#endif
     const OtaRamCaps ram_caps = ota_bootloader_ram_caps();
     // The layout record tells the offline packager to size detools' workspace
     // against this exact split. Use it deterministically for every application
@@ -626,7 +639,7 @@ bool OtaStoreFlashNrf52::preapp_layout_matches() const {
   // needed dedicated pages first, even if settings alone would suffice.
   const OtaRamCaps caps = ota_bootloader_ram_caps();
   if (spill_bytes() <= MOTA_NRF52_WORK_SPILL) return !_preapp_pages;
-  return caps.settings_spill && caps.preapp == (_preapp_pages != 0) &&
+  return caps.settings_spill && (ota_preapp_capacity(caps) != 0) == (_preapp_pages != 0) &&
          _preapp_pages == mota_nrf52_preapp_pages(_ram_len, ota_preapp_capacity(caps));
 }
 #endif

@@ -1,4 +1,5 @@
 #include "OtaManager.h"
+#include "OtaResident.h"
 #if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
 #include "OtaSettingsSpill.h"
 #endif
@@ -1997,6 +1998,15 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
        !_admit_manifest(_admit_manifest_ctx, parsed))) {
     failFetch(FETCH_ERROR_MANIFEST); return;
   }
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  // A dedicated capture can request full images on an otherwise delta-only
+  // receiver. Authenticate its exact board, direction and signer before erase.
+  if (_archive_fetch && (_fexpected_target == RESIDENT_ZEPHYR || _fexpected_target == RESIDENT_S140) &&
+      (!resident_manifest(parsed, resident_destination()) || !_admit_manifest ||
+       !_admit_manifest(_admit_manifest_ctx, parsed))) {
+    failFetch(FETCH_ERROR_MANIFEST); return;
+  }
+#endif
   if (parsed.hash_algo != HASH_ALGO_SHA256) { failFetch(FETCH_ERROR_HASH_ALGO); return; }
   if (!_archive_fetch &&
       !fetchCodecOk(parsed.codec_id, parsed.is_bootloader(), _have_desired_mid)) {

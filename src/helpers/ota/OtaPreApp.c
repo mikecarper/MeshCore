@@ -10,6 +10,8 @@
 #ifdef __ZEPHYR__
 #include <zephyr/device.h>
 #include <zephyr/drivers/flash.h>
+#elif defined(MESH_NRF52_OPTIONAL_S140)
+#include "../nrf52/OptionalNvmc.h"
 #else
 #include <nrfx_nvmc.h>
 #endif
@@ -17,7 +19,7 @@
 static uint32_t page[4096 / sizeof(uint32_t)];
 
 bool mota_preapp_loader_present(void) {
-  // Fixed, aligned MOTARAMA ABI 1 followed by MOTAFS01 and MOTAGP11.
+  // Fixed, aligned MOTARAMA ABI 1 followed by the matching storage markers.
   const uint8_t* match = NULL;
   const uint8_t* const end = (const uint8_t*)0xfe000u;
   for (const uint8_t* p = (const uint8_t*)0xf4000u; p <= end - 16; p += 4) {
@@ -27,7 +29,11 @@ bool mota_preapp_loader_present(void) {
   }
   if (!match || match > end - 16) return false;
   if (!memcmp(match, "MOTASTOR", 8)) match += 16;
-  return match <= end - 16 && !memcmp(match, "MOTAFS01MOTAGP11", 16);
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER "MOTASD01", 24);
+#else
+  return match <= end - 16 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16);
+#endif
 }
 
 int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len) {
@@ -46,6 +52,8 @@ int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t l
   const struct device* dev = DEVICE_DT_GET(DT_NODELABEL(flash_controller));
   if (!device_is_ready(dev) || flash_erase(dev, base, sizeof(page)) ||
       flash_write(dev, base, page, sizeof(page))) return -1;
+#elif defined(MESH_NRF52_OPTIONAL_S140)
+  if (!mesh_nvmc_erase(base) || !mesh_nvmc_write(base, page, 1024)) return -1;
 #else
   if (nrfx_nvmc_page_erase(base) != NRFX_SUCCESS) return -1;
   nrfx_nvmc_words_write(base, page, 1024);

@@ -353,6 +353,12 @@ struct OtaContext {
         if (!fetch_store.read(8, mb, sizeof(mb)) || !mota_parse_manifest(mb, sizeof(mb), mm)) {
           strncpy(msg, "refused: invalid staged manifest", 96); msg[95] = 0; return false;
         }
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+        if (mm.is_full() && !mm.is_bootloader()) {
+          strncpy(msg, "full resident images require ota resident install", 96);
+          return false;
+        }
+#endif
         if (mm.is_bootloader()) {
           strncpy(msg, "refused: use ota bootloader install <MID8> <HASH16>", 96);
           msg[95] = 0; return false;

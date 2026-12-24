@@ -1,4 +1,4 @@
-/* Destructive ONLY within the eleven dedicated scratch pages on the
+/* Destructive ONLY within the dedicated scratch pages on the
  * selected lab board. Run before starting the controller. A successful
  * advertisement certifies the writes and on-device readback completed.
  */
