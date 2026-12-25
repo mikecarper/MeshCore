@@ -38,9 +38,13 @@ assert "sender_timestamp == 0" in common
 assert "sender_timestamp == 0 && mesh::cli::isUf2ResetCommand(command)" in companion
 assert "board.rebootToUf2Bootloader()" in companion
 assert "sender_timestamp == 0 && handleDirectCommand(command, reply, reply_capacity)" in companion
-ota = companion.split("bool MyMesh::handleDirectCommand", 1)[1].split("#endif", 1)[0]
+direct = companion.split("bool MyMesh::handleDirectCommand", 1)[1]
+# Native Zephyr handles recovery separately from the Arduino scheduler.
+ota = direct.split("#if defined(NRF52_PLATFORM)", 1)[1].split("  }\n#endif", 1)[0]
+native, arduino = ota.split("#else", 1)
+assert "return mesh_recovery_command(command, reply, reply_size);" in native
 assert 'strcmp(command, "start ota") == 0' in ota
-assert ota.index("prepareForUiShutdown()") < ota.index("_scheduled_ble_dfu = true")
+assert arduino.index("prepareForUiShutdown()") < arduino.index("_scheduled_ble_dfu = true")
 assert ota.index("futureMillis(1000)") < ota.index("OK - Bluetooth DFU scheduled")
 assert 'strcmp(command, "start ota legacy") == 0' in ota and 'strcmp(command, "start ota legacy") == 0' in common
 assert 'strcmp(command, "start ota secure") == 0' in ota and 'strcmp(command, "start ota secure") == 0' in common

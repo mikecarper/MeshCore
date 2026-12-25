@@ -319,6 +319,7 @@ namespace mesh { struct Utils {
             'ota.direct',                            # Direct USB OTA session diagnostics
             'ota.direct.capabilities',               # Read-only direct OTA guard capabilities
             'ota.browser', 'ota.identity',           # Prepared WiFi OTA session identity
+            'ota.recovery',                          # Native Zephyr recovery status
             'password', 'prv.key',                   # Local secret/identity reads
             'public.key',                            # Read-only public identity
             'pwrmgt.bootreason', 'role',             # Boot/build facts
@@ -326,6 +327,7 @@ namespace mesh { struct Utils {
             'radio.chip',                            # Detected LoRa transceiver identity
             'radio.preamble',                        # Written through the fifth set radio field
             'radio.rxps.config',                     # Detail view of radio.rxps
+            'radio.scan',                            # Native Zephyr radio scan diagnostics
             'telemetry.',                            # Read-only telemetry history query prefix
             'tx.status',                             # HIL-only applied-power verification
             'wifi.status', 'wifi.ip',                # Live WiFi link state

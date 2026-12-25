@@ -2,6 +2,8 @@
 import importlib.util
 from pathlib import Path
 import re
+import time
+import urllib.error
 import urllib.request
 import unittest
 
@@ -12,6 +14,20 @@ ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location("async_web_fix", ROOT/"scripts/esp32_async_web_fix.py")
 fix=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fix)
+
+
+def pinned_source(path, url):
+    if path.is_file():
+        return path.read_text()
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                return response.read().decode("ascii")
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                raise
+            error.close()
+            time.sleep(2 ** attempt)
 
 
 class AsyncWebLifecycleTest(unittest.TestCase):
@@ -29,12 +45,10 @@ static std::atomic<bool> ota_upload_busy{false};"""
         cache=ROOT/".pio/libdeps/Station_G2_repeater_observer_mqtt"
         web_file=cache/"ESPAsyncWebServer/src/WebServer.cpp"
         tcp_file=cache/"AsyncTCP/src/AsyncTCP.cpp"
-        web=web_file.read_text() if web_file.exists() else urllib.request.urlopen(
-            "https://raw.githubusercontent.com/ESP32Async/ESPAsyncWebServer/v3.12.0/src/WebServer.cpp",
-            timeout=30).read().decode("ascii")
-        tcp=tcp_file.read_text() if tcp_file.exists() else urllib.request.urlopen(
-            "https://raw.githubusercontent.com/ESP32Async/AsyncTCP/v3.5.0/src/AsyncTCP.cpp",
-            timeout=30).read().decode("ascii")
+        web=pinned_source(web_file,
+            "https://raw.githubusercontent.com/ESP32Async/ESPAsyncWebServer/v3.12.0/src/WebServer.cpp")
+        tcp=pinned_source(tcp_file,
+            "https://raw.githubusercontent.com/ESP32Async/AsyncTCP/v3.5.0/src/AsyncTCP.cpp")
         # Exercise the pinned listener's actual default and AsyncTCP's close
         # condition while running the production multipart upload callbacks.
         accept=re.search(r"c->setRxTimeout\(\d+\);",web).group(0)

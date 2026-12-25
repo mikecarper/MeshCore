@@ -1984,11 +1984,11 @@
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
     "src/helpers/LedSettings.cpp": "df0681234ca1337148ad59caa935857bc692f98bf18603ca6d099c0382028400",
     "src/helpers/StorageLayout.cpp": "5dd1c8bcbe2902e1f22d14f9ab425465bdc38926fae23989987d850b484cbb18",
-    "examples/companion_radio/MyMesh.cpp": "d41841b9f203f86599d3be2b6f3259aed149f4b05ca6700e46802073c1efbb51",
-    "src/helpers/CommonRadioPrefs.cpp": "31bf24fd88f1657eee7d1ee013f414dd175e781383165baf9cd71e3e329b8cbc",
+    "examples/companion_radio/MyMesh.cpp": "d5247023951bd907b320b8ec9de8f7dba52f64bc35566666332fcfc67b13e18e",
+    "src/helpers/CommonRadioPrefs.cpp": "5bb8577048d9cfa0c00be5be3d9df7c4d42086d7c8016effd25c490ce6b7be21",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",
-    "src/helpers/ota/OtaCli.cpp": "3a750e8197709ebb3896552c7eb6458a7bbfe551070eae95c6d26c725bccefe3",
+    "src/helpers/ota/OtaCli.cpp": "db8a62afde9a57d6ad61f7fb6aed860bfbc280f343742b699625f01924b24f4f",
     "src/helpers/MorseCLI.h": "fd6888f30dace1c4dbe929cc44ff1d5fa4a49b6938e26546fb21233ca7e5dbbb",
     "src/helpers/CarrierWaveCLI.h": "2b071fc64a2d3a6b70eb001d77e228a19ef1be3b7bec2916eb133c5ee12d8978"
   }
