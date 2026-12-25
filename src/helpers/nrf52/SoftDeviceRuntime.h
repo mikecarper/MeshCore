@@ -31,6 +31,10 @@ static void drainSystemEvents() {
 }
 
 static bool enable() {
+#if MESH_NRF52_OPTIONAL_S140
+  // Leave USB and power events with nrfx when there is no Bluetooth stack.
+  if (!mesh_nrf52_has_s140()) return false;
+#endif
   sleepCycleState().invalidate();
 #ifdef USE_TINYUSB
   nrfx_power_usbevt_disable();

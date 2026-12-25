@@ -5,16 +5,25 @@
 // The running app occupies [APP_BASE, app_end]. Internal ExtraFS, when actually used, starts at
 // 0xD4000; primary InternalFS starts at 0xED000. MeshCore derives the safe staging ceiling from the
 // linked application region and secondary-storage type, bottom-aligns the `.mota` below it, and passes
-// the choice to a capable bootloader in GPREGRET2. APP_BASE is obtained from the linker so S140 v6
-// (0x26000) and v7 (0x27000) both work. The bootloader independently uses DFU_BANK_0_REGION_START.
+// the choice to a capable bootloader in GPREGRET2. APP_BASE is linked for the selected S113 or S140.
+// The bootloader independently uses DFU_BANK_0_REGION_START.
 
 #include <stdint.h>
+#include "OtaPreApp.h"
 
 namespace mesh {
 namespace ota {
 
+static const uint32_t MOTA_NRF52_APP_BASE_S113_V7 = 0x0001C000u;
 static const uint32_t MOTA_NRF52_APP_BASE_S140_V6 = 0x00026000u;
 static const uint32_t MOTA_NRF52_APP_BASE_S140_V7 = 0x00027000u;
+inline bool mota_nrf52_supported_app_base(uint32_t base) {
+#if defined(MESH_NRF52_S113)
+  return base == MOTA_NRF52_APP_BASE_S113_V7;
+#else
+  return base == MOTA_NRF52_APP_BASE_S140_V6 || base == MOTA_NRF52_APP_BASE_S140_V7;
+#endif
+}
 #if defined(MOTA_NRF52_TEST_APP_BASE)
 inline uint32_t mota_nrf52_app_base() { return MOTA_NRF52_TEST_APP_BASE; }
 #elif defined(NRF52_PLATFORM)
@@ -24,8 +33,9 @@ extern "C" const uint8_t g_meshcore_internal_extrafs __attribute__((weak));
 inline uint32_t mota_nrf52_app_base() {
   return (uint32_t)(uintptr_t)__flash_arduino_start;
 }
+#elif defined(MESH_NRF52_S113)
+inline uint32_t mota_nrf52_app_base() { return MOTA_NRF52_APP_BASE_S113_V7; }
 #else
-// Native geometry tests have no linker script; default their runtime helper to the v6 layout.
 inline uint32_t mota_nrf52_app_base() { return MOTA_NRF52_APP_BASE_S140_V6; }
 #endif
 static const uint32_t MOTA_NRF52_EXTRAFS_START = 0x000D4000u;
@@ -62,6 +72,21 @@ static const uint32_t MOTA_NRF52_FLASH_PAGE = 4096u;
 static const uint32_t MOTA_NRF52_WORK_SPILL = 2u * MOTA_NRF52_FLASH_PAGE;
 static const uint32_t MOTA_NRF52_MAX_SETTINGS_SPILL =
     MOTA_NRF52_WORK_SPILL + 6u * MOTA_NRF52_FLASH_PAGE;
+#if defined(MOTA_PREAPP_PAGES)
+#if !MOTA_SETTINGS_ENABLED
+#error "Pre-application storage requires hybrid staging and settings spill"
+#endif
+static_assert(MOTA_PREAPP_END == MOTA_NRF52_APP_BASE_S140_V6 &&
+              MOTA_PREAPP_BYTES == MOTA_PREAPP_PAGES * MOTA_NRF52_FLASH_PAGE,
+              "fixed split layout changed");
+#if defined(MESH_GP37_LOCAL_PACK)
+static constexpr uint32_t MOTA_NRF52_PREAPP_SPILL = MOTA_PACKED_SPILL;
+#else
+static constexpr uint32_t MOTA_NRF52_PREAPP_SPILL = MOTA_PREAPP_BYTES + MOTA_LOW_RAM_BYTES;
+#endif
+#else
+static constexpr uint32_t MOTA_NRF52_PREAPP_SPILL = 0;
+#endif
 static const uint32_t MOTA_NRF52_CONTAINER_MIN_SIZE = 8u + 197u + 5u;
 static const uint8_t  GPREGRET_OTA_APPLY    = 0x6Au;        // distinct from DFU magics 0x57/0x4E/0xA8
 static const uint8_t  GPREGRET_OTA_BOOTLOADER_UPDATE = 0x6Bu;
@@ -83,6 +108,24 @@ static const uint8_t  GPREGRET2_OTA_STAGE_HYBRID   = 0xA6u;
 // reset-retained suffix at this address.
 static const uint32_t MOTA_NRF52_HYBRID_RAM_START = 0x20030000u;
 static const uint32_t MOTA_NRF52_HYBRID_RAM_SIZE  = 0x00010000u;
+
+#if defined(MOTA_PREAPP_PAGES)
+inline uint8_t mota_nrf52_preapp_pages(uint32_t ram_len, uint32_t available) {
+  const uint32_t start = MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL;
+  if (ram_len <= start) return 0;
+#if defined(MESH_GP37_LOCAL_PACK)
+  if (available != MOTA_PACKED_SPILL) return 0;
+#elif MOTA_PREAPP_PAGES == 37
+  if (available != MOTA_NRF52_PREAPP_SPILL &&
+      available != MOTA_PREAPP_END - MOTA_GP37_ZEPHYR_BEGIN + MOTA_LOW_RAM_BYTES)
+    return 0;
+#else
+  if (available != MOTA_PREAPP_BYTES) return 0;
+#endif
+  const uint32_t extra = ram_len - start;
+  return extra >= available ? available / MOTA_NRF52_FLASH_PAGE : 1u + (extra - 1u) / MOTA_NRF52_FLASH_PAGE;
+}
+#endif
 
 inline uint8_t mota_nrf52_flash_stage_handoff(uint32_t effective_stage_ceiling) {
   if (effective_stage_ceiling == MOTA_NRF52_STAGE_CEILING_EXPANDED)
@@ -318,8 +361,7 @@ inline bool mota_nrf52_hybrid_stage_plan(uint32_t total_size,
                                           uint32_t& out_ram_len,
                                           uint32_t image_size = 0, uint32_t spill_limit = 0) {
   if (stage_ceiling != MOTA_NRF52_STAGE_CEILING_EXPANDED ||
-      (app_base != MOTA_NRF52_APP_BASE_S140_V6 &&
-       app_base != MOTA_NRF52_APP_BASE_S140_V7) ||
+      !mota_nrf52_supported_app_base(app_base) ||
       !mota_nrf52_layout_valid(app_base, stage_ceiling) ||
       app_end < app_base || app_end > stage_ceiling ||
       total_size < MOTA_NRF52_CONTAINER_MIN_SIZE) {
@@ -340,7 +382,9 @@ inline bool mota_nrf52_hybrid_stage_plan(uint32_t total_size,
   // The radio and packager derive this boundary from the same two images.
   if (spill_limit) {
     const uint32_t pg = MOTA_NRF52_FLASH_PAGE;
-    if (spill_limit > MOTA_NRF52_MAX_SETTINGS_SPILL || spill_limit % pg || !image_size ||
+    if (spill_limit > MOTA_NRF52_MAX_SETTINGS_SPILL + MOTA_NRF52_PREAPP_SPILL ||
+        (spill_limit > MOTA_NRF52_MAX_SETTINGS_SPILL && app_base != MOTA_PREAPP_END) ||
+        spill_limit % pg || !image_size ||
         image_size > stage_ceiling - app_base) return false;
     uint32_t floor = app_end + 2u * pg;
     if (floor < app_base + image_size) floor = app_base + image_size;

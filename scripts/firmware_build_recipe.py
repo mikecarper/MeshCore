@@ -185,6 +185,11 @@ def recipe_digest(args, options):
                                       if name.startswith(("PLATFORMIO_", "MESHCORE_"))}
     names.discard("MESHCORE_RECIPE_ORIGINAL_FLAGS")
     environment = {name: os.environ.get(name) for name in names}
+    if os.environ.get("MESHCORE_NRF52_SOFTDEVICE", "s140").lower() == "s113":
+        environment["MESHCORE_NRF52_SOFTDEVICE"] = "s113"
+        include = Path(os.environ["MESHCORE_S113_DIR"]) / "s113_nrf52_7.2.0_API/include"
+        environment["MESHCORE_S113_HEADERS"] = {
+            str(h.relative_to(include)): file_digest(h) for h in include.rglob("*.h")}
     # A legacy bridge binds the supplied bytes, not just their external path.
     legacy = os.environ.get("MESHCORE_NRF52_LEGACY_BOOTLOADER")
     if legacy:

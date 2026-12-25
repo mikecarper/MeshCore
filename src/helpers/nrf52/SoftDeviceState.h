@@ -2,6 +2,10 @@
 
 #include <nrf_sdm.h>
 
+#if MESH_NRF52_OPTIONAL_S140
+extern "C" bool mesh_nrf52_has_s140();
+#endif
+
 namespace mesh_nrf52 {
 
 // sd_softdevice_is_enabled is an SVC wrapper. With LTO, its assembly body

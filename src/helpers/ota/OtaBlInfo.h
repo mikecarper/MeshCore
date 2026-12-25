@@ -47,6 +47,12 @@ struct OtaRamCaps {
 #else
   static constexpr bool settings_spill = false;
 #endif
+#if defined(MOTA_PREAPP_PAGES)
+  bool preapp = false;
+#endif
+#if MOTA_PREAPP_PAGES == 37
+  const uint8_t* resident_pins = nullptr;
+#endif
 };
 
 inline bool ota_ram_caps_exact(const uint8_t raw[16]) {
@@ -85,7 +91,23 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
   // The optional storage record stays in its deployed position on RAK and Tower.
   size_t next = (found - bytes) + 16u;
   if (len - next >= 16u && !memcmp(bytes + next, "MOTASTOR", 8)) next += 16u;
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && !defined(MESH_GP37_LOCAL_PACK)
+  if (len - next < 8u || memcmp(bytes + next, "MOTALR20", 8)) return result;
+  next += 8u;
+#endif
   result.settings_spill = len - next >= 8u && !memcmp(bytes + next, "MOTAFS01", 8);
+#if defined(MOTA_PREAPP_PAGES)
+  result.preapp = result.settings_spill && len - next >= 16u &&
+                  !memcmp(bytes + next + 8u, MOTA_PREAPP_MARKER, 8);
+#if MOTA_PREAPP_PAGES == 37
+  if (result.preapp) result.resident_pins = mota_gp37_pins(bytes + next + 16u, len - next - 16u);
+  result.preapp = result.preapp && (result.resident_pins ||
+      (len - next >= 24u && !memcmp(bytes + next + 16u, MOTA_RESIDENT_MARKER, 8)));
+#elif defined(MESH_NRF52_RESIDENT_UPDATE)
+  result.preapp = result.preapp && len - next >= 24u &&
+                  !memcmp(bytes + next + 16u, MOTA_RESIDENT_MARKER, 8);
+#endif
+#endif
 #endif
   return result;
 }
@@ -100,20 +122,60 @@ inline bool ota_bootloader_supports_hybrid(const OtaRamCaps& caps) {
 inline uint32_t ota_nrf52_effective_stage_ceiling();
 #endif
 
+inline uint32_t ota_preapp_capacity(const OtaRamCaps& caps) {
+#if defined(MOTA_PREAPP_PAGES) && defined(NRF52_PLATFORM)
+  if (caps.preapp && caps.settings_spill && ota_bootloader_supports_hybrid(caps) &&
+      mota_nrf52_app_base() == MOTA_PREAPP_END &&
+      ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED &&
+      mota_preapp_no_softdevice()) {
+#if defined(MESH_GP37_LOCAL_PACK)
+    return caps.resident_pins ? MOTA_PACKED_SPILL : 0;
+#elif MOTA_PREAPP_PAGES == 37
+    if (mota_gp37_storage_begin() == MOTA_GP37_ZEPHYR_BEGIN)
+      return caps.resident_pins ? MOTA_PREAPP_END - MOTA_GP37_ZEPHYR_BEGIN + MOTA_LOW_RAM_BYTES : 0;
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+    if (!caps.resident_pins) return 0;
+#endif
+#endif
+    return MOTA_NRF52_PREAPP_SPILL;
+  }
+#else
+  (void)caps;
+#endif
+  return 0;
+}
+
+class OtaStoreFlashNrf52;
+
 // A separate read-only reply lets an authenticated updater distinguish an
 // actually scanned bootloader capability from a version or board-name guess.
-inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& caps) {
+inline void ota_ram_caps_reply(char* reply, size_t capacity, const OtaRamCaps& caps,
+                               const OtaStoreFlashNrf52* fetch_store = nullptr) {
   if (!reply || capacity == 0) return;
   if (ota_bootloader_supports_hybrid(caps)) {
     snprintf(reply, capacity, "OTA RAM: hybrid=1 abi=%u record=%u arena=%lu",
              (unsigned)caps.abi, (unsigned)caps.record_len, (unsigned long)caps.arena_size);
 #if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE)
-    // Only internal staging clients can use this estimate. No reservation
-    // is made during probing, even when the radio is low on space.
+    // Paired receivers recheck capacity before installation. Inspect with
+    // zero need to count only free pages or this transfer's own reservation.
     if (caps.settings_spill && ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
       const size_t n = strlen(reply);
-      snprintf(reply + n, capacity - n, " spill=%lu", (unsigned long)(MOTA_NRF52_WORK_SPILL + ota_settings().inspect().bytes()));
+      const auto pages = ota_settings().inspect(fetch_store);
+      snprintf(reply + n, capacity - n, " spill=%lu", (unsigned long)(MOTA_NRF52_WORK_SPILL + pages.bytes()));
+#if defined(MOTA_PREAPP_PAGES)
+      if (const uint32_t bytes = ota_preapp_capacity(caps)) {
+        const size_t used = strlen(reply);
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+        snprintf(reply + used, capacity - used, " preapp=%lu lowram=%lu",
+                 (unsigned long)(bytes - MOTA_LOW_RAM_BYTES), (unsigned long)MOTA_LOW_RAM_BYTES);
+#else
+        snprintf(reply + used, capacity - used, " preapp=%lu", (unsigned long)bytes);
+#endif
+      }
+#endif
     }
+#else
+    (void)fetch_store;
 #endif
   } else {
     snprintf(reply, capacity, "OTA RAM: hybrid=0");
@@ -357,7 +419,18 @@ inline OtaBlCaps ota_bootloader_app_caps() {
 #if defined(NRF52_PLATFORM)
   const uint8_t* lo = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_START;
   const uint8_t* hi = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_END;
+#if MOTA_PREAPP_PAGES == 37 && defined(HELTEC_TOWER_V2)
+  // Tower's SD loader keeps 0x09 for privileged packages. Internal
+  // application staging also requires its separate MOTASTOR 0x02 record.
+  OtaBlCaps caps = ota_bl_update_caps_scan_aligned(lo, (size_t)(hi - lo), OTA_BL_PROFILE_SD_BOOT_UPDATE);
+  if (caps.optional_app_storage != OTA_BL_STORAGE_STAGE_CEILING) return OtaBlCaps();
+  caps.storage_flags |= caps.optional_app_storage;
+  return caps;
+#elif MOTA_PREAPP_PAGES == 37 && defined(GAT562_30S_MESH_KIT)
+  return ota_bl_update_caps_scan_aligned(lo, (size_t)(hi - lo), OTA_BL_PROFILE_INTERNAL_BOOT_UPDATE);
+#else
   return ota_bl_app_caps_scan(lo, (size_t)(hi - lo));
+#endif
 #else
   return OtaBlCaps();
 #endif
@@ -367,7 +440,11 @@ inline OtaRamCaps ota_bootloader_ram_caps() {
 #if defined(NRF52_PLATFORM) && defined(OTA_HYBRID_RAM_STORE)
   const uint8_t* lo = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_START;
   const uint8_t* hi = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_END;
-  return ota_ram_caps_scan_aligned(lo, (size_t)(hi - lo));
+  const auto caps = ota_ram_caps_scan_aligned(lo, (size_t)(hi - lo));
+#if MOTA_PREAPP_PAGES == 37 && (defined(HELTEC_TOWER_V2) || defined(GAT562_30S_MESH_KIT))
+  if (!caps.resident_pins || !ota_bootloader_app_caps().present) return OtaRamCaps();
+#endif
+  return caps;
 #else
   return OtaRamCaps();
 #endif
@@ -430,6 +507,21 @@ inline uint32_t ota_nrf52_effective_stage_ceiling(const OtaBlCaps& c) {
 inline uint32_t ota_nrf52_effective_stage_ceiling() {
   return ota_nrf52_effective_stage_ceiling(ota_bootloader_app_caps());
 }
+
+#if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE)
+// Estimate a same-size application delta, including its container. Internal
+// capacity already counts the two rewrite pages, RAM and any qualified gap.
+// Older loaders cannot lend those two pages back while patching. A larger
+// target still needs the packager's size-specific plan.
+inline uint32_t ota_delta_estimate(uint32_t capacity, const OtaRamCaps& caps,
+                                   const OtaStoreFlashNrf52* fetch_store = nullptr) {
+  if (!ota_bootloader_supports_hybrid(caps) ||
+      capacity < MOTA_NRF52_HYBRID_RAM_SIZE + ota_preapp_capacity(caps) +
+                 MOTA_NRF52_WORK_SPILL + MOTA_NRF52_FLASH_PAGE) return 0;
+  return caps.settings_spill ? capacity + ota_settings().inspect(fetch_store).bytes()
+                             : capacity - MOTA_NRF52_WORK_SPILL;
+}
+#endif
 #endif
 
 } // namespace ota

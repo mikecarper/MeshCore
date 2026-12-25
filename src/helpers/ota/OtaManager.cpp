@@ -1,4 +1,8 @@
 #include "OtaManager.h"
+#include "OtaResident.h"
+#if MOTA_PREAPP_PAGES == 37
+#include "OtaSelf.h"
+#endif
 #if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
 #include "OtaSettingsSpill.h"
 #endif
@@ -1997,6 +2001,43 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
        !_admit_manifest(_admit_manifest_ctx, parsed))) {
     failFetch(FETCH_ERROR_MANIFEST); return;
   }
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+#if MOTA_PREAPP_PAGES == 37
+  // A GP37 transfer can displace BLE recovery before install. Authenticate
+  // even manual pulls before handing the first byte to the flash store.
+  if (_archive_fetch) {
+    if (_fexpected_target != RESIDENT_S140 && _fexpected_target != RESIDENT_ZEPHYR) {
+      failFetch(FETCH_ERROR_MANIFEST); return;
+    }
+  } else if (parsed.is_bootloader()) {
+    // A signed v3 loader uses the ordinary internal boot slot. Never
+    // replace the recovery path while its Bluetooth image is on loan.
+    // The catalog/CLI and install checks bind the exact board and MID.
+    if (!_have_desired_mid || !_accept_bootloader || !ota_s140_intact() ||
+        ota_s140_loan || !_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed)) {
+      failFetch(FETCH_ERROR_MANIFEST); return;
+    }
+  } else {
+    SelfFwInfo base;
+    if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||
+        parsed.codec_id != CODEC_DETOOLS_INPLACE || !parsed.image_size ||
+        parsed.image_size > RESIDENT_APP_LIMIT || !resident_app_pinned(parsed.image_hash) || !_admit_manifest ||
+        !_admit_manifest(_admit_manifest_ctx, parsed) ||
+        !ota_self_firmware(base) || !base.valid || base.target_id != RESIDENT_BOARD ||
+        memcmp(base.body_hash, parsed.base_hash, 8) || memcmp(base.hw_id, parsed.hw_id, 32) ||
+        (mota_s140_storage_available() && !_have_desired_mid)) {
+      failFetch(FETCH_ERROR_MANIFEST); return;
+    }
+  }
+#endif
+  // A dedicated capture can request full images on an otherwise delta-only
+  // receiver. Authenticate its exact board, direction and signer before erase.
+  if (_archive_fetch && (_fexpected_target == RESIDENT_ZEPHYR || _fexpected_target == RESIDENT_S140) &&
+      (!resident_manifest(parsed, resident_destination()) || !_admit_manifest ||
+       !_admit_manifest(_admit_manifest_ctx, parsed))) {
+    failFetch(FETCH_ERROR_MANIFEST); return;
+  }
+#endif
   if (parsed.hash_algo != HASH_ALGO_SHA256) { failFetch(FETCH_ERROR_HASH_ALGO); return; }
   if (!_archive_fetch &&
       !fetchCodecOk(parsed.codec_id, parsed.is_bootloader(), _have_desired_mid)) {

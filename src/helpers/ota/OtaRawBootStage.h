@@ -45,8 +45,7 @@ constexpr uint32_t ota_raw_boot_start(OtaRawBootLayout layout) {
 inline bool ota_raw_boot_layout_fits(OtaRawBootLayout layout, uint32_t app_base,
                                     uint32_t app_size, uint32_t stage_ceiling) {
   const uint32_t start = ota_raw_boot_start(layout);
-  return start && (app_base == MOTA_NRF52_APP_BASE_S140_V6 ||
-                   app_base == MOTA_NRF52_APP_BASE_S140_V7) && app_size &&
+  return start && mota_nrf52_supported_app_base(app_base) && app_size &&
          app_base < start && app_size <= start - app_base &&
          stage_ceiling == MOTA_NRF52_APP_END &&
          start + RAW_BOOT_IMAGE_SIZE + MOTA_NRF52_FLASH_PAGE <= stage_ceiling;

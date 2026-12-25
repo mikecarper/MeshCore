@@ -28,6 +28,88 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
                     ota.build_mota_checked(command, 60, lambda: "OTA RAM: hybrid=1 abi=1 record=72 arena=65536" + suffix)
             self.assertEqual(run.call_count, 5)
 
+    def test_preapp_retry_requires_exact_live_profile_and_two_separate_estimates(self):
+        command = ["motatool", "build"]
+        error = ota.OtaError("exceeds authenticated hybrid flash/RAM staging")
+        prefix = "> OTA RAM: hybrid=1 abi=1 record=72 arena=65536 "
+        valid = prefix + "spill=8192 preapp=98304"
+        with mock.patch.object(ota, "run_checked", side_effect=[error, "rebuilt"]) as run:
+            read = mock.Mock(return_value=valid)
+            self.assertEqual(ota.build_mota_checked(
+                command, 60, read, allowed_preapp=98304), "rebuilt")
+            self.assertEqual(run.call_args.args[0], command + [
+                "--settings-spill", "8192", "--preapp-spill", "98304"])
+            read.assert_called_once()
+        for reply, eligible in [
+            (valid, False),
+            (valid.replace("abi=1", "abi=2"), True),
+            (valid.replace("8192", "4096"), True),
+            (valid.replace("8192", "32769"), True),
+            (prefix + "preapp=98304", True),
+            (prefix + "preapp=98304 spill=8192", True),
+            (valid + " preapp=98304", True),
+            (valid + "\nspill=8192", True),
+            (prefix + "spill=8192 preapp=098304", True),
+            (prefix + "spill=8192 preapp=45056", True),
+            (prefix + "spill=8192 preapp=65536", True),
+            (prefix + "spill=8192 preapp=94208", True),
+            (prefix + "spill=8192 preapp=98303", True),
+            (prefix + "spill=8192 preapp=98305", True),
+        ]:
+            with self.subTest(reply=reply, eligible=eligible), mock.patch.object(
+                ota, "run_checked", side_effect=error
+            ) as run:
+                with self.assertRaises(ota.OtaError):
+                    ota.build_mota_checked(command, 60, lambda: reply, allowed_preapp=98304 if eligible else 0)
+                run.assert_called_once()
+
+    def test_gp37_uses_only_live_capacity_and_exhausts_settings_first(self):
+        command = ["motatool", "build"]
+        error = ota.OtaError(ota.HYBRID_CAPACITY_ERROR)
+        live = "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=24576 preapp=151552"
+        settings = command + ["--settings-spill", "24576"]
+        for results, expected in ((["fit"], command), ([error, "fit"], settings),
+                                  ([error, error, "fit"], settings + ["--preapp-spill", "151552"])):
+            read = mock.Mock(return_value=live)
+            with mock.patch.object(ota, "run_checked", side_effect=results) as run:
+                self.assertEqual(ota.build_mota_checked(command, 60, read, allowed_preapp=151552), "fit")
+                self.assertEqual(run.call_args.args[0], expected)
+                self.assertEqual(read.call_count, int(len(results) > 1))
+        for bad in ("98304", "151551", "151553", "0151552", "151552 preapp=151552"):
+            self.assertIsNone(ota.live_staging_spill(live.replace("151552", bad), allowed_preapp=151552))
+        for profile in (0, 98304):
+            self.assertIsNone(ota.live_staging_spill(live, allowed_preapp=profile))
+        with mock.patch.object(ota, "run_checked", side_effect=error) as run:
+            with self.assertRaises(ota.OtaError):
+                ota.build_mota_checked(command, 60, lambda: live.split(" preapp=")[0], allowed_preapp=151552)
+            self.assertEqual(run.call_args.args[0], settings)
+
+    def test_gp37_low_ram_requires_live_suffix_and_matching_pair(self):
+        prefix = "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=24576 "
+        error = ota.OtaError(ota.HYBRID_CAPACITY_ERROR)
+        for marker, flash in [(b"MCRFPK04", 49152), (b"MCRFPK05", 49152),
+                              (b"MCRFLR20", 98304), (b"MCRFLR20", 151552)]:
+            suffix = "" if marker == b"MCRFPK04" else " lowram=20480"
+            total = flash + (20480 if suffix else 0)
+            live = prefix + f"preapp={flash}" + suffix
+            allowed = ota.gp37_image_spills(marker)
+            with mock.patch.object(ota, "run_checked", side_effect=[error, error, "fit"]) as run:
+                self.assertEqual(ota.build_mota_checked(
+                    ["build"], 60, lambda: live, allowed_preapp=allowed), "fit")
+                self.assertEqual(run.call_args.args[0],
+                                 ["build", "--settings-spill", "24576", "--preapp-spill", str(total)])
+            ota.check_gp37_spill(24576 + total, live)
+            with self.assertRaises(ota.OtaError):
+                ota.check_gp37_spill(24577 + total, live)
+            for invalid in (live + " lowram=20480", prefix + "lowram=20480",
+                            prefix + f"preapp={flash} lowram=20481",
+                            prefix + f"preapp={total} lowram=20480"):
+                self.assertIsNone(ota.live_staging_spill(invalid, allowed_preapp=allowed))
+            if suffix:
+                self.assertIsNone(ota.live_staging_spill(live.split(" lowram=")[0], allowed_preapp=allowed))
+                self.assertIsNone(ota.live_staging_spill(live, allowed_preapp=ota.GP37_RECOVERY_SPILLS))
+        self.assertFalse(ota.gp37_image_spills(b"MCRFPK05 MCRFLR20"))
+
     def fixture(self, hw="RAK_3401", storage="internal", auto=False, **overrides):
         if hw == "Heltec_tower_v2":
             board, name, caps = 0x239A0071, "TOWER_V2_OTA", 0x09
@@ -109,6 +191,34 @@ class AdaptiveBootloaderCapsTests(unittest.TestCase):
                 self.assertEqual(result.bootloader_abi, 3)
                 self.assertEqual(result.bootloader_codecs, 5)
                 self.assertEqual(result.nrf_sd, storage == "SD")
+
+    def test_internal_estimate_is_display_only_and_preserves_legacy_proof(self):
+        for hw, tail, lookups in [
+            ("RAK_3401", "internal store:164K | bootloader: delta apply OK", 1),
+            ("Heltec_tower_v2", "store:internal | bootloader:apply OK", 1),
+            ("RAK4631", "bootloader: apply OK (abi=3 codecs=0x5 stage=ED000)", 0),
+        ]:
+            for suffix in ("", " | est:176K", " | est:272K"):
+                reply = self.prefix + tail + suffix
+                controller = self.fixture(hw, **{"ota self": reply})
+                target, log = self.query(controller)
+                self.assertEqual(target.self_status, reply)
+                self.assertEqual(target.bootloader_codecs, 5)
+                self.assertEqual(sum(c.args[1] == "ota bootloader status"
+                                     for c in controller.remote_command.call_args_list), lookups)
+                self.assertEqual("same-size delta container capacity" in log, bool(suffix))
+                self.assertNotIn("ota ram", [c.args[1] for c in controller.remote_command.call_args_list])
+
+    def test_estimate_requires_a_known_internal_tail_and_whole_pages(self):
+        tail = "internal store:164K | bootloader: delta apply OK"
+        for bad in ("0", "0176", "+176", "175", "64", "980", "1234", "176K | est:176", "176 K"):
+            with self.subTest(bad=bad), self.assertRaises(ota.OtaError):
+                self.query(self.fixture(**{"ota self": self.prefix + tail + f" | est:{bad}K"}))
+        for external in ("QSPI store:2048K | bootloader: QSPI apply OK",
+                         "store:SD | bootloader:apply OK",
+                         "bootloader: apply OK (abi=3 codecs=0x5 stage=D4000)"):
+            with self.assertRaises(ota.OtaError):
+                ota.staging_estimate_kib(self.prefix + external + " | est:176K")
 
     def test_direct_fields_remain_authoritative_without_fallback(self):
         controller = self.fixture(**{

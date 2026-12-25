@@ -713,12 +713,18 @@ jobs:
 
       - name: Install host identity test dependencies
         run: |
-          python3 -m pip install cryptography detools
+          python3 -m pip install cryptography detools intelhex
           sudo apt-get update
           sudo apt-get install -y libssl-dev
 
       - name: Verify MOTA containers and build profile contracts
         run: python3 -B tools/mota/test_mota.py
+
+      - name: Verify paired nRF52 recovery, signed package limits and retained RAM
+        run: |
+          python3 -B -m unittest discover -s examples/zephyr_rak3401 -p test_capacity_fixture.py -v
+          python3 -B -m unittest discover -s examples/zephyr_rak3401 -p test_package_resident.py -v
+          python3 -B test/test_gp37_recovery.py -v
 
       - name: Verify embedded bootloader variant and guarded activation
         run: |

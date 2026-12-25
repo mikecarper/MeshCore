@@ -152,7 +152,7 @@ installation.** Noninteractive runs stop and print a copyable manual installatio
 command plus the `--motatool` argument to use afterward.
 
 The motatool repair builds the [mikecarper/motatool](https://github.com/mikecarper/motatool)
-fork at pinned revision `b3d377ee2b93f5ae8cba5b6fdf703af54691f76a`, with Cargo's
+fork at pinned revision `51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef`, with Cargo's
 `--locked` dependencies, in a separate per-user cache directory. It needs
 matching stable Cargo and rustc **1.86.0 or newer** and a native linker already
 installed; otherwise it points to
@@ -316,6 +316,15 @@ supported [`mikecarper/motatool`](https://github.com/mikecarper/motatool) fork.
 The commands below use the same pinned revision as the runner's repair path.
 Building it requires stable Cargo and rustc **1.86.0 or newer**.
 
+For paired GP37 builds the runner reads `ota ram` if the normal delta
+does not fit. It tries the reported settings space first. With matching
+applications it can then use the reported `preapp` and `lowram` bytes.
+For example, `spill=24576 preapp=98304 lowram=20480` corresponds to
+`--settings-spill 24576 --preapp-spill 118784`. The runner never
+adds 20 KiB when the receiver omits `lowram`. See the
+[paired storage limits](https://github.com/mikecarper/MeshCore/blob/keymindCascade/examples/zephyr_rak3401/S140_LOAN.md#what-fits)
+for the required loader and application profiles.
+
 For signed bootloader staging, see the automatic `cryptography` and
 bootloader-capable `motatool` repairs above. Pip is needed only when installing
 the missing Python dependency; Rust/Cargo and a native linker are needed only
@@ -334,7 +343,7 @@ python3 -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git \
-  --rev b3d377ee2b93f5ae8cba5b6fdf703af54691f76a --locked --bin motatool
+  --rev 51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef --locked --bin motatool
 
 meshcli -v
 motatool --version
@@ -348,7 +357,7 @@ py -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git `
-  --rev b3d377ee2b93f5ae8cba5b6fdf703af54691f76a --locked --bin motatool
+  --rev 51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef --locked --bin motatool
 
 meshcli -v
 motatool --version

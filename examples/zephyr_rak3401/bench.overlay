@@ -1,0 +1,35 @@
+/* The MBR owns page zero. Keep all application data above the low
+ * handoff words and below the retained 64 KiB LoRa OTA arena.
+ */
+&sram0 {
+    bench_ram: memory@8000 {
+        compatible = "mmio-sram";
+        reg = <0x8000 0x28000>;
+    };
+};
+
+&flash0 {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+#ifdef BENCH_MBR
+        /* Only use the 37 S140 pages. Leave the existing app intact. */
+        bench: partition@1000 {
+            reg = <0x1000 0x25000>;
+#else
+        /* Also fit below the settings of a Companion (0xd4000). */
+        bench: partition@26000 {
+            reg = <0x26000 0x25000>;
+#endif
+            label = "bench";
+        };
+    };
+};
+
+/ {
+    chosen {
+        zephyr,sram = &bench_ram;
+        zephyr,code-partition = &bench;
+    };
+};

@@ -117,16 +117,16 @@ int main(){
 #if defined(NRF52_PLATFORM)
  FILESYSTEM settings;
  bluetooth_interface.preferred_interval=800;
- loadCompanionBluetoothInterval(nullptr);
+ bluetooth_interval.load(nullptr, bluetooth_interface);
  assert(bluetooth_interface.preferred_interval==0); // No saved setting selects Auto on every board.
  settings.interval=2401;
- loadCompanionBluetoothInterval(&settings);
+ bluetooth_interval.load(&settings, bluetooth_interface);
  assert(bluetooth_interface.preferred_interval==0); // Invalid preference also uses Auto.
  assert(!command("get bluetooth.interval.extra"));
  assert(command("set bluetooth.interval 1000")&&strcmp(reply,"OK")==0);
  assert(settings.interval==800 && bluetooth_interface.preferred_interval==800);
  bluetooth_interface.preferred_interval=0;
- loadCompanionBluetoothInterval(&settings);
+ bluetooth_interval.load(&settings, bluetooth_interface);
  assert(command("get bluetooth.interval")&&strcmp(reply,"800")==0);
  for (const char* input : {"", "-1", "7", "3001", "1000 extra", "9999999999"}) {
    char text[64];
@@ -141,7 +141,7 @@ int main(){
  assert(command("set bluetooth.interval auto")&&strcmp(reply,"OK")==0);
  assert(settings.interval==0 && bluetooth_interface.preferred_interval==0);
  bluetooth_interface.preferred_interval=800;
- loadCompanionBluetoothInterval(&settings);
+ bluetooth_interval.load(&settings, bluetooth_interface);
  assert(bluetooth_interface.preferred_interval==0);
 #else
  assert(!command("get bluetooth.interval"));
@@ -289,9 +289,10 @@ int main(){
 
 
 def interval_methods():
-    start = MAIN.index('  static constexpr char companion_ble_interval_path')
-    end = MAIN.index('\n#endif', start)
-    return '#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)\n' + MAIN[start:end] + '\n#endif\n'
+    code = (ROOT / 'examples/companion_radio/CompanionBluetoothInterval.h').read_text()
+    return ('#if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)\n'
+            + code[code.index('class CompanionBluetoothInterval {'):]
+            + 'static CompanionBluetoothInterval bluetooth_interval;\n#endif\n')
 
 
 class BluetoothControlTests(unittest.TestCase):
@@ -299,8 +300,9 @@ class BluetoothControlTests(unittest.TestCase):
         mesh_source = (ROOT / 'examples/companion_radio/MyMesh.cpp').read_text()
         start = mesh_source.index('#if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM)',
                                   mesh_source.index('bool MyMesh::handleLocalControlCommand('))
-        end = mesh_source.index('\n#endif', start)
-        setter = mesh_source[start:end] + '\n#endif'
+        # The controller-specific branches have their own #endif lines.
+        end = mesh_source.index('\n#if MESH_CUSTOM_PERIPHERALS', start)
+        setter = mesh_source[start:end]
         service = '\n'.join(method(MAIN, signature) for signature in (
             'static bool hasCompanionNonBluetoothClient(',
             'static void disableCompanionBluetoothForCli(',
@@ -324,6 +326,12 @@ int main() {
  advertisingPower().store(configured(0));
  const unsigned initialEnables=bluetooth_interface.enables;
  char reply[160];
+#if defined(MESH_ZEPHYR_NATIVE) && !defined(CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL)
+ assert(txCommand("get bluetooth.tx",reply,sizeof(reply)) && strstr(reply,"4 dBm"));
+ assert(txCommand("set ble.tx 6",reply,sizeof(reply)) && strstr(reply,"Error:"));
+ assert(!restartAt() && preference()==0 && !_prefs.bluetooth_tx);
+ return 0;
+#endif
  the_mesh.storage_accepts=false;
  assert(txCommand("set bluetooth.tx 6",reply,sizeof(reply)));
  assert(!restartAt() && preference()==0 && strstr(reply,"could not be saved"));
@@ -362,13 +370,18 @@ int main() {
             source = folder/'bluetooth.cpp'
             source.write_text(HARNESS.split('@METHODS@')[0] + service + '\n'
                               + scenario.replace('@SETTER@', setter))
-            for platform in ('NRF52_PLATFORM', 'ESP32_PLATFORM'):
+            for platform in ('NRF52_PLATFORM', 'ESP32_PLATFORM', 'MESH_ZEPHYR_NATIVE',
+                             'CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL'):
                 with self.subTest(platform=platform):
                     binary = folder/platform
+                    extra = (['-DNRF52_PLATFORM', '-DCONFIG_BT_CTLR_TX_PWR_DBM=4']
+                             if platform == 'MESH_ZEPHYR_NATIVE' else
+                             ['-DNRF52_PLATFORM', '-DMESH_ZEPHYR_NATIVE']
+                             if platform == 'CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL' else [])
                     built = subprocess.run([
                         os.environ.get('CXX', 'g++'), '-std=c++17', '-Wall', '-Wextra',
                         '-I'+str(folder), '-I'+str(ROOT), '-I'+str(ROOT/'src'),
-                        '-DBLE_PIN_CODE=123456', '-D'+platform, str(source), '-o', str(binary),
+                        '-DBLE_PIN_CODE=123456', '-D'+platform, *extra, str(source), '-o', str(binary),
                     ], capture_output=True, text=True)
                     self.assertEqual(built.returncode, 0, built.stderr)
                     ran = subprocess.run([str(binary)], capture_output=True, text=True)
@@ -384,6 +397,7 @@ int main() {
         configurations = {
             'no_ble': [],
             'nrf52': ['BLE_PIN_CODE=123456', 'NRF52_PLATFORM=1'],
+            'nrf52_gnu11': ['BLE_PIN_CODE=123456', 'NRF52_PLATFORM=1'],
             'esp32_tinyusb': ['BLE_PIN_CODE=123456', 'ESP32=1',
                              'ARDUINO_USB_CDC_ON_BOOT=1', 'ARDUINO_USB_MODE=0'],
             'esp32_hwcdc': ['BLE_PIN_CODE=123456', 'ESP32=1',
@@ -399,8 +413,9 @@ int main() {
             for name, defines in configurations.items():
                 with self.subTest(platform=name):
                     binary = folder/name
+                    standard = '-std=gnu++11' if name == 'nrf52_gnu11' else '-std=c++17'
                     built = subprocess.run([
-                        os.environ.get('CXX','g++'), '-std=c++17', '-Wall', '-Wextra',
+                        os.environ.get('CXX','g++'), standard, '-Wall', '-Wextra',
                         '-I',str(folder),'-I',str(ROOT),'-I',str(ROOT/'src'),
                         '-DENABLE_USB_INTERFACE=1', '-DCOMPANION_FEATURE_TEXT_TERMINAL=1',
                         '-DCOMPANION_FEATURE_NETWORK_TERMINAL=1',

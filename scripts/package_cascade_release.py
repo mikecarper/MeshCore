@@ -18,7 +18,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firmware_memory_manifest import NOTICE_VALIDATORS, validate_package
 from firmware_notices import shared_notice_name
-from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_uf2
+from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_repeater_size, check_uf2
 from nrf52_bootloader_exceptions import embedded_sensor_profiles, render_bootloader_exceptions
 
 
@@ -339,6 +339,10 @@ def validate_nrf52_sensor_pairs(records, *, firmware_version=None):
         embedded = manifest.get("embedded_bootloader")
         if embedded:
             validate_embedded_bootloader_application(manifest, application)
+        if re.search(r"repeater|repeatr", manifest["target"], re.I):
+            from nrf52_embedded_bootloader import INSTALLER_VERSIONS
+            if not bootloader or bootloader in INSTALLER_VERSIONS:
+                check_repeater_size(application, target=manifest["target"])
         proof = (identity.target_id, identity.hw_id, identity.fw_version,
                  layout.app_base, layout.linked_app_end, layout.stage_ceiling, layout.flags,
                  manifest.get("ota_update_requirements", {}), manifest.get("source_commit"),

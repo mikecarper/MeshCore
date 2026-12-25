@@ -248,6 +248,23 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((destination.platform, destination.external_storage, destination.codecs), ("nrf52", True, 5))
         self.assertEqual((destination.bootloader.storage_flags, destination.boot_version), (14, BOOT_OLD))
 
+    async def test_inspect_reports_internal_estimate_without_reserving_space(self):
+        original = self.link.remote_command
+        async def internal(key, password, text):
+            reply = await original(key, password, text)
+            if text == "ota status":
+                return reply.replace("bl:QSPI", "bl:apply")
+            if text == "ota self":
+                return reply.replace("QSPI apply", "apply").replace("0x5)", "0x5 stage=ED000) | est:176K")
+            return reply
+        self.link.remote_command = internal
+        log = []
+        self.session.progress = log.append
+        destination = await self.session.inspect()
+        self.assertFalse(destination.external_storage)
+        self.assertIn("176 KiB", " ".join(log))
+        self.assertNotIn(("target", "ota ram"), self.link.calls)
+
     async def test_rejects_wrong_target_identity_before_mutations(self):
         original = self.link.remote_command
         async def wrong(key, password, text):

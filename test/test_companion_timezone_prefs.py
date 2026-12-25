@@ -15,6 +15,9 @@ from test_radio_receive_contract import method
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORMS = (
     "STM32_PLATFORM", "NRF52_PLATFORM", "NRF52_PLATFORM,RAK_4631",
+    "NRF52_PLATFORM,MESH_ZEPHYR_NATIVE,RAK_3401,GPS_RAIL_POWER_CONTROL",
+    # GAT562 30S stock Companion writes the RAK peripheral mode footer.
+    "NRF52_PLATFORM,MESH_ZEPHYR_NATIVE,CONFIG_BOARD_MESH_GAT562_30S,RAK_4631",
     "ESP32_PLATFORM", "ESP32_PLATFORM,TBEAM_1W", "RP2040_PLATFORM",
     "RP2040_PLATFORM,ENABLE_WIFI_INTERFACE",
 )
@@ -82,7 +85,7 @@ def literal_legacy_image(platform):
         tail += 97
     prefix[tail:tail + 10] = bytes((4, 3, 2, 0, 1, 0, 0x50, 1, 1, 2))
     assert tail + 10 == len(prefix)
-    if "RAK_4631" in platform:
+    if "RAK_4631" in platform or "RAK_3401" in platform:
         prefix += checked_footer(b"PMO\x01\x01\x00")
     prefix += checked_footer(b"TXR\x01\xa2\xa4")
     return bytes(prefix)
@@ -144,7 +147,7 @@ static void expectLiteralSettings(const CompanionNodePrefs& prefs) {
   assert(!strcmp(prefs.wifi_ssid, "literal-network"));
   assert(!strcmp(prefs.wifi_pwd, "literal-password"));
 #endif
-#if defined(RAK_4631)
+#if defined(RAK_4631) || defined(RAK_3401)
   assert(prefs.peripherals_shared == 1);
 #endif
 }

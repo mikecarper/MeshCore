@@ -64,8 +64,10 @@ BOOTLOADER_BLOCK_SIZE = 1024
 # OtaFlashLayout_nrf52.h and motatool's format.rs.
 NRF52_INPLACE_MEMORY = 0x00098000
 
+NRF52_APP_BASE_S113_V7 = 0x0001C000
 NRF52_APP_BASE_S140_V6 = 0x00026000
 NRF52_APP_BASE_S140_V7 = 0x00027000
+NRF52_APP_BASES = (NRF52_APP_BASE_S113_V7, NRF52_APP_BASE_S140_V6, NRF52_APP_BASE_S140_V7)
 NRF52_EXTRAFS_START = 0x000D4000
 NRF52_BOOT_SCRATCH_START = 0x000E0000
 NRF52_BOOT_SCRATCH_END = 0x000EA000
@@ -74,6 +76,15 @@ NRF52_BOOT_CONTAINER_SIZE = 41330
 NRF52_SHARED_BOOT_STAGE_START = 0x000E2000
 NRF52_FLASH_PAGE = 4096
 NRF52_HYBRID_RAM_SIZE = 65536
+# Only the dedicated GP37 profile can lend the complete region above the MBR.
+# Both profiles retain at least 100 KiB above the application.
+NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0xE000
+NRF52_GP37_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0x1000
+NRF52_PACKED_S140_SPILL = 0xD000 - 0x1000  # 25 pages hold the local backup.
+NRF52_LOW_RAM_SPILL = 5 * 4096  # Only on paired SD05/06, S140 inactive
+NRF52_PACKED_RAM_SPILL = NRF52_PACKED_S140_SPILL + NRF52_LOW_RAM_SPILL
+NRF52_GP_APP_LIMIT = NRF52_EXTRAFS_START - NRF52_APP_BASE_S140_V6
+NRF52_GP24_APP_LIMIT = NRF52_GP_APP_LIMIT
 
 # A validated nRF52 firmware carries this record immediately before EndF. It lets an offline packager
 # derive the actual app base and staging ceiling from the built artifact, without a board-name allowlist.
@@ -350,9 +361,40 @@ def nrf52_stage_ceiling_for_layout(linked_app_end: int, uses_internal_extrafs: b
     return NRF52_EXTRAFS_START
 
 
+def nrf52_hybrid_stage_capacity(app_base: int, app_end: int, stage_ceiling: int,
+                                *, image_size: int, settings_spill: int = 0,
+                                preapp_spill: int = 0) -> int:
+    """Maximum complete delta for a verified minimum-workspace hybrid profile.
+
+    Image lengths include EndF. The receiver's spill count already includes
+    any reusable rewrite pages. No tail is usable without a flash header page.
+    """
+    page = NRF52_FLASH_PAGE
+    if (stage_ceiling != NRF52_APP_END or
+            app_base not in NRF52_APP_BASES or
+            not app_base < app_end <= stage_ceiling or
+            not 0 < image_size <= stage_ceiling - app_base or
+            not 0 <= settings_spill <= 8 * page or settings_spill % page):
+        return 0
+    if preapp_spill and (preapp_spill not in (NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL,
+                                              NRF52_PACKED_S140_SPILL, NRF52_PACKED_RAM_SPILL,
+                                              NRF52_PREAPP_SPILL + NRF52_LOW_RAM_SPILL,
+                                              NRF52_GP37_PREAPP_SPILL + NRF52_LOW_RAM_SPILL) or
+                         app_base != NRF52_APP_BASE_S140_V6 or
+                         app_end - app_base > NRF52_GP_APP_LIMIT or
+                         image_size > NRF52_GP_APP_LIMIT or
+                         settings_spill < 2 * page):
+        return 0
+    floor = max(app_end + 2 * page, app_base + image_size)
+    flash = stage_ceiling - (floor + page - 1) // page * page
+    return (flash + NRF52_HYBRID_RAM_SIZE + settings_spill + preapp_spill
+            if flash >= page else 0)
+
+
 def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                             stage_ceiling: int, *, image_size: int = 0,
-                            settings_spill: int = 0) -> Optional[Tuple[int, int, int]]:
+                            settings_spill: int = 0,
+                            preapp_spill: int = 0) -> Optional[Tuple[int, int, int]]:
     """Return (flash_start, flash_len, suffix_len), including any spill, or None.
 
     Keep this byte-for-byte equivalent to
@@ -361,8 +403,7 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
     header, manifest, leaves, and APRV word.
     """
     if (stage_ceiling != NRF52_APP_END or
-            app_base not in (NRF52_APP_BASE_S140_V6,
-                             NRF52_APP_BASE_S140_V7) or
+            app_base not in NRF52_APP_BASES or
             not (app_base <= app_end <= stage_ceiling) or
             total_size < 8 + 197 + 5 or total_size > 0xFFFFFFFF):
         return None
@@ -370,26 +411,24 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
                        max(0, total_size - NRF52_HYBRID_RAM_SIZE))
     flash_len = ((flash_needed + NRF52_FLASH_PAGE - 1) //
                  NRF52_FLASH_PAGE) * NRF52_FLASH_PAGE
-    if settings_spill:
-        page = NRF52_FLASH_PAGE
-        if (not 0 < settings_spill <= 8 * page or settings_spill % page or
-                not 0 < image_size <= stage_ceiling - app_base):
+    if settings_spill or preapp_spill or image_size:
+        capacity = nrf52_hybrid_stage_capacity(
+            app_base, app_end, stage_ceiling, image_size=image_size,
+            settings_spill=settings_spill, preapp_spill=preapp_spill)
+        if total_size > capacity:
             return None
-        floor = max(app_end + 2 * page, app_base + image_size)
-        floor = ((floor + page - 1) // page) * page
-        if floor >= stage_ceiling:
-            return None
-        flash_len = min(flash_len, stage_ceiling - floor)
+        flash_len = min(flash_len, capacity - NRF52_HYBRID_RAM_SIZE -
+                        settings_spill - preapp_spill)
     if flash_len >= total_size or flash_len > stage_ceiling - app_end:
         return None
     ram_len = total_size - flash_len
-    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE + settings_spill):
+    if not (0 < ram_len <= NRF52_HYBRID_RAM_SIZE + settings_spill + preapp_spill):
         return None
     return stage_ceiling - flash_len, flash_len, ram_len
 
 
 def build_nrf52_layout(layout: Nrf52Layout) -> bytes:
-    if layout.app_base not in (NRF52_APP_BASE_S140_V6, NRF52_APP_BASE_S140_V7):
+    if layout.app_base not in NRF52_APP_BASES:
         raise ValueError(f"unsupported nRF52 app base 0x{layout.app_base:X}")
     if layout.linked_app_end not in (NRF52_EXTRAFS_START,
                                      NRF52_BOOT_SCRATCH_START, NRF52_APP_END):

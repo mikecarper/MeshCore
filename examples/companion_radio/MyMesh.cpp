@@ -1,4 +1,7 @@
 #include <helpers/UsbDataLock.h>
+#if defined(MESH_ZEPHYR_NATIVE)
+#include <recovery.h>
+#endif
 #if MESH_STM32_COMPACT_RX_DELAY
 #include <helpers/stm32/CompanionRxDelay.h>
 #endif
@@ -4894,13 +4897,20 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #endif
 #if defined(BLE_PIN_CODE) && (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM))
   if (strcmp(command, "get bluetooth.tx") == 0 || strcmp(command, "get ble.tx") == 0) {
+#if defined(MESH_ZEPHYR_NATIVE) && !defined(CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL)
+    snprintf(reply, reply_size, "%d dBm (fixed)", CONFIG_BT_CTLR_TX_PWR_DBM);
+#else
     mesh::bletx::formatStatus(reply, reply_size, _prefs.bluetooth_tx);
+#endif
     return true;
   }
   const char* ble_power = nullptr;
   if (strncmp(command, "set bluetooth.tx ", 17) == 0) ble_power = command + 17;
   if (strncmp(command, "set ble.tx ", 11) == 0) ble_power = command + 11;
   if (ble_power) {
+#if defined(MESH_ZEPHYR_NATIVE) && !defined(CONFIG_BT_CTLR_TX_PWR_DYNAMIC_CONTROL)
+    snprintf(reply, reply_size, "Error: fixed at %d dBm on this build", CONFIG_BT_CTLR_TX_PWR_DBM);
+#else
     while (*ble_power == ' ' || *ble_power == '\t') ++ble_power;
     uint8_t encoded = 0;
     if (strcmp(ble_power, "auto") != 0) {
@@ -4921,6 +4931,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
     const uint32_t deadline = millis() + 250;
     mesh::bletx::restartAt() = deadline ? deadline : 1;
     snprintf(reply, reply_size, "OK - saved");
+#endif
     return true;
   }
 #endif
@@ -10663,7 +10674,7 @@ bool MyMesh::applyAndSaveBluetoothMac(const char* value, char* reply,
 
 #if defined(RP2040_PLATFORM)
   if (mode != mesh::companion::BLUETOOTH_MAC_DEFAULT) {
-    mesh::cli::formatError(reply, reply_size, "Bluetooth address overrides are not supported on Pico W");
+    mesh::cli::formatError(reply, reply_size, "Bluetooth address overrides are unavailable on this build");
     return false;
   }
 #endif
@@ -10741,7 +10752,7 @@ bool MyMesh::applyAndSaveBluetoothStealth(const char* value, char* reply,
 
 #if defined(RP2040_PLATFORM)
   if (strcmp(value, "on") == 0) {
-    mesh::cli::formatError(reply, reply_size, "Bluetooth stealth is not supported on Pico W");
+    mesh::cli::formatError(reply, reply_size, "Bluetooth stealth is unavailable on this build");
     return false;
   }
 #endif
@@ -12621,9 +12632,35 @@ bool MyMesh::handleChannelTextDedupCommand(const char* command, char* reply, siz
 #endif
 
 bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_size) {
+#if defined(MESH_ZEPHYR_NATIVE) && defined(CONFIG_BOARD_MESH_T096)
+  if (nativePeripheralCommand(command, reply, reply_size)) return true;
+#endif
+#if defined(MESH_ZEPHYR_NATIVE)
+  if (strcmp(command, "get radio.scan") == 0) {
+    const auto& scan = *radio_driver.profiles();
+    snprintf(reply, reply_size, "scan=%s samples=%u/%u max_us=%lu/%lu ready=%u err=%d",
+             scan.enabled() ? "on" : "off",
+             scan.switch_test_samples[0], scan.switch_test_samples[1],
+             (unsigned long)scan.switch_test_max_us[0], (unsigned long)scan.switch_test_max_us[1],
+             scan.switchTestReady(), radio_driver.lastError());
+    return true;
+  }
+  if (strcmp(command, "get ota.recovery") == 0) {
+    return mesh_recovery_command(command, reply, reply_size);
+  }
+#endif
 #if defined(NRF52_PLATFORM)
   if (strcmp(command, "start ota") == 0 || strcmp(command, "start ota legacy") == 0 ||
       strcmp(command, "start ota secure") == 0) {
+#if defined(MESH_ZEPHYR_NATIVE)
+    // The Zephyr transport owns the delayed reset. Only acknowledge a mode
+    // that the installed loader and intact recovery stack can actually use.
+    if (_scheduled_reboot_at != 0 || !prepareForUiShutdown()) {
+      snprintf(reply, reply_size, "ERR: reboot unavailable");
+      return true;
+    }
+    return mesh_recovery_command(command, reply, reply_size);
+#else
     // Older loaders only understand the original Bluetooth entry request.
     const bool force_legacy = strcmp(command, "start ota legacy") == 0;
     const bool legacy = (force_legacy || !command[9]) && board.supportsLegacyBleDfuEntry();
@@ -12642,6 +12679,7 @@ bool MyMesh::handleDirectCommand(const char* command, char* reply, size_t reply_
     snprintf(reply, reply_size, "%s", legacy ? "OK - Legacy Bluetooth DFU scheduled"
                                             : "OK - Bluetooth DFU scheduled");
     return true;
+#endif
   }
 #endif
   if (mesh::cli::deferForRadioMaintenance(_radio && _radio->isAGCMaintenancePending(),

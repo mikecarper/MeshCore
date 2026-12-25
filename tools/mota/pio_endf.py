@@ -21,6 +21,7 @@ app's last byte (so the downstream .uf2 / DFU .zip carry it). Both feed the same
 Import("env")  # noqa: F821  (injected by PlatformIO/SCons)
 
 import os
+from pathlib import Path
 import sys
 
 sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "tools", "mota"))  # noqa: F821
@@ -120,6 +121,22 @@ def _validate_nrf52_hybrid_profile(app_start, linked_app_end,
     if not hybrid_ram:
         return
 
+    if app_start == ml.NRF52_APP_BASE_S113_V7:
+        # S113 uses the same retained RAM handoff. Require the entire
+        # generated linker to match the canonical hybrid map, including
+        # every reservation. A name or the flash bounds alone are insufficient.
+        active = _normalized_linker_path(active_linker, project_dir)
+        configured = _normalized_linker_path(configured_linker, project_dir)
+        if (linked_app_end != ml.NRF52_APP_END or active != configured
+                or not os.path.isfile(active)):
+            raise RuntimeError("S113 hybrid RAM linker mismatch")
+        templates = Path(project_dir) / "boards"
+        if not any(Path(active).read_text() == (
+                templates / f"nrf52840_s140_v{version}_mota64.ld"
+        ).read_text().replace(f"0x2{version}000", "0x1c000") for version in (6, 7)):
+            raise RuntimeError("S113 requires the exact hybrid RAM layout")
+        return
+
     suffix_by_base = {
         ml.NRF52_APP_BASE_S140_V6: "v6",
         ml.NRF52_APP_BASE_S140_V7: "v7",
@@ -185,6 +202,19 @@ def _source_filter_text():
 
 def _builds_companion_radio() -> bool:
     return "examples/companion_radio" in _source_filter_text().replace("\\", "/")
+
+
+def _builds_ota_repeater() -> bool:
+    if (_cppdef("OTA_SEEDER_ONLY") is not None or
+            str(env.BoardConfig().get("build.mcu", "nrf52840")).lower() != "nrf52840"):
+        return False
+    # Historical inline migration images have no separate permanent EndF.
+    if not env.get("MESHCORE_INSTALLER_MODE") and os.environ.get("MESHCORE_NRF52_EMBED_BOOTLOADER"):
+        return False
+    sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "scripts"))
+    from nrf52_flash_trim import source_selected
+    filters = _source_filter_text().replace("\\", "/").replace("<examples/", "<../examples/")
+    return source_selected(filters, "../examples/simple_repeater/main.cpp")
 
 
 def _version_from_headers():
@@ -271,6 +301,8 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     if not segs:
         print("EndF: empty .hex, skipping"); return
     app_start, app_end = segs[0]                  # first (lowest) segment = the application image
+    if (app_start == ml.NRF52_APP_BASE_S113_V7) != (_cppdef("MESH_NRF52_S113") is not None):
+        raise RuntimeError("nRF52 linked application does not match selected SoftDevice")
     raw_body = bytes(ih.tobinarray(start=app_start, size=app_end - app_start))
     # A valid trailer can still carry a previous build's identity/layout. Strip
     # it in memory, but retain the original segment bounds for replacement.
@@ -407,6 +439,13 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     if image_limit is not None and len(out) > image_limit:
         raise RuntimeError(f"nRF52 OTA image is {len(out)} bytes; {limit_name} limit is "
                            f"{image_limit} bytes")
+    if _builds_ota_repeater():
+        from check_nrf52_uf2 import check_repeater_size
+        try:
+            check_repeater_size(out, target=env["PIOENV"],
+                                tower_auto=_cppdef("OTA_TOWER_AUTO_STORE") is not None)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
     new_app_end = app_start + len(out)
     if len(segs) > 1 and new_app_end >= segs[1][0]:
         # Even exact adjacency would merge the next segment into the app on
@@ -438,6 +477,12 @@ if _ota_enabled():
             # when switching variants without recompiling any object.
             env.AlwaysBuild("$BUILD_DIR/${PROGNAME}.hex")
             env.AlwaysBuild("$BUILD_DIR/${PROGNAME}.zip")
+        elif _builds_ota_repeater():
+            # Revalidate an existing ordinary HEX when the size policy changes.
+            env.Depends("$BUILD_DIR/${PROGNAME}.hex", [
+                os.path.join(env["PROJECT_DIR"], name) for name in
+                ("tools/mota/pio_endf.py", "tools/mota/motalib.py", "scripts/check_nrf52_uf2.py")
+            ])
         env.AddPostAction("$BUILD_DIR/${PROGNAME}.hex", _append_endf_hex)  # noqa: F821
     else:
         env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", _append_endf)      # noqa: F821

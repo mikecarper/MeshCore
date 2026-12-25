@@ -3004,58 +3004,8 @@ static bool saveCompanionWiFiPreference(bool enabled) {
 #if defined(BLE_PIN_CODE)
   static bool companion_bluetooth_initialized = false;
 #if defined(NRF52_PLATFORM) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
-  static constexpr char companion_ble_interval_path[] = "/ble_interval_v1";
-  static FILESYSTEM* companion_ble_interval_fs = nullptr;
-
-  static void loadCompanionBluetoothInterval(FILESYSTEM* fs) {
-    companion_ble_interval_fs = fs;
-    uint16_t units = 0;
-    const bool saved = mesh::storage::readFixedSettingsFile(fs, companion_ble_interval_path,
-            reinterpret_cast<uint8_t*>(&units), sizeof(units))
-        && (units == 0 || (units >= 6 && units <= 2400));
-    // Zero keeps the normal 15-30 ms range, including when idle.
-    bluetooth_interface.setPreferredInterval(saved ? units : 0);
-  }
-
-  __attribute__((noinline))
-  static bool handleCompanionBluetoothInterval(const char* command, char* reply,
-                                               size_t reply_size) {
-    const bool set = *command == 's';
-    constexpr char suffix[] = "et bluetooth.interval";
-    if ((!set && *command != 'g') || strncmp(command + 1, suffix, sizeof(suffix) - 1)) {
-      return false;
-    }
-    const char* tail = command + sizeof(suffix);
-    const char* value = skipBluetoothCommandSpace(tail);
-    if (*value && value == tail) return false;
-    if (!set) {
-      if (*value) return false;
-      bluetooth_interface.formatConnectionTiming(reply, reply_size);
-      return true;
-    }
-
-    uint16_t units = 0;
-    if (!bluetoothCommandWord(value, "auto")) {
-      unsigned ms = 0;
-      while (*value >= '0' && *value <= '9' && ms <= 3000) {
-        ms = ms * 10 + (*value++ - '0');
-      }
-      if (ms < 8 || ms > 3000 || *skipBluetoothCommandSpace(value)) {
-        snprintf(reply, reply_size, "Error: 8-3000 or auto");
-        return true;
-      }
-      units = (ms * 4 + 2) / 5;
-    }
-    if (mesh::storage::writeCheckedSettingsFile(companion_ble_interval_fs,
-            companion_ble_interval_path, reinterpret_cast<const uint8_t*>(&units),
-            sizeof(units)) != mesh::AtomicFileWriter::Outcome::Committed) {
-      snprintf(reply, reply_size, "Error: save failed");
-      return true;
-    }
-    bluetooth_interface.setPreferredInterval(units);
-    snprintf(reply, reply_size, "OK");
-    return true;
-  }
+  #include "CompanionBluetoothInterval.h"
+  static CompanionBluetoothInterval bluetooth_interval;
 #endif
   // When Bluetooth has not started yet, startCompanionBluetooth() will use
   // the active PIN from MyMesh. An initialized stack can update it in place.
@@ -3501,7 +3451,7 @@ bool handleCompanionBluetoothCommand(const char* command, char* reply,
                                      CompanionBluetoothCommandSource source) {
   if (!command || !reply || reply_size == 0) return false;
 #if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
-  if (handleCompanionBluetoothInterval(command, reply, reply_size)) return true;
+  if (bluetooth_interval.handle(bluetooth_interface, command, reply, reply_size)) return true;
 #endif
   const auto action = parseCompanionBluetoothCommand(command);
   if (action == CompanionBluetoothCommand::None) return false;
@@ -4191,7 +4141,7 @@ void setup() {
 #endif
 
 #if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE) && !defined(MESH_NRF52_FIXED_BLE_INTERVAL)
-  loadCompanionBluetoothInterval(regulator_prefs_fs);
+  bluetooth_interval.load(regulator_prefs_fs, bluetooth_interface);
 #endif
 
   int radioinit_attempts = 0;

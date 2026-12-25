@@ -4,6 +4,7 @@
 #include <stdlib.h>         // malloc/free (lazy ESP32 manual-stage buffer)
 #include <string.h>         // strncmp/strncpy (hw_id)
 #include "OtaManager.h"
+#include "OtaResident.h"
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 #include "OtaDualBoot.h"
 #endif
@@ -353,6 +354,16 @@ struct OtaContext {
         if (!fetch_store.read(8, mb, sizeof(mb)) || !mota_parse_manifest(mb, sizeof(mb), mm)) {
           strncpy(msg, "refused: invalid staged manifest", 96); msg[95] = 0; return false;
         }
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+        if (!mm.is_signed() || mm.target_id != manager.target() || mm.image_size > RESIDENT_APP_LIMIT) {
+          strncpy(msg, "signed dual-stack app required; use ota resident for stacks", 96);
+          return false;
+        }
+        if (mm.is_full() && !mm.is_bootloader()) {
+          strncpy(msg, "full resident images require ota resident install", 96);
+          return false;
+        }
+#endif
         if (mm.is_bootloader()) {
           strncpy(msg, "refused: use ota bootloader install <MID8> <HASH16>", 96);
           msg[95] = 0; return false;

@@ -91,7 +91,7 @@ public:
     _has_received_frame = false;
     resetReceiveState();
     resetTransmitState();
-  #ifdef RAK_4631
+  #if defined(RAK_4631) && !defined(MESH_ZEPHYR_NATIVE)
     pinMode(WB_IO2, OUTPUT);
   #endif
   }

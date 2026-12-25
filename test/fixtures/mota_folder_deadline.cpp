@@ -46,6 +46,26 @@ struct HostStream : Stream {
 };
 int main() {
   uint8_t mid[4]={1,2,3,4}, data[32]={}, output[32]={};
+#if defined(MESH_ZEPHYR_NATIVE)
+  HostStream usb;
+  SerialMotaSource source(usb, MotaStreamWritePolicy::NoFlush, 100);
+  source.enableSharedTextControl();
+  FolderMotaStore capture(source);
+  capture.set_mid(mid);
+  uint8_t block[MOTA_SEEDER_WRITE_MAX] = {};
+  assert(capture.begin(sizeof(block)));
+  assert(capture.write(0, block, sizeof(block)));
+  assert(capture.read(0, block, sizeof(block)));
+  for (size_t i = 0; i < sizeof(block); ++i) assert(block[i] == uint8_t(i));
+  assert(capture.finalize() && !source.hasPendingResponse());
+  usb.stalled = true;
+  assert(!capture.read(0, block, sizeof(block)) && source.hasPendingResponse());
+  usb.stalled = false;
+  while (source.availableControlBytes()) {
+    assert(source.readControlByte() == SerialMotaSource::RESPONSE_BYTE);
+  }
+  assert(source.canReleaseControlInput());
+#endif
   for(uint32_t initial : {0u,UINT32_MAX-10u}) {
     HostStream slow; slow.byte_delay=7; g_mock_millis=initial;
     FolderMotaStore store(slow,MotaStreamWritePolicy::NoFlush,20); store.set_mid(mid);

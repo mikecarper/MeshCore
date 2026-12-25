@@ -14,7 +14,9 @@ import zipfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_uf2  # noqa: E402
+from check_nrf52_uf2 import PORTABLE_APP_END, check_application_pair, check_repeater_size, check_uf2  # noqa: E402
+import motalib as ml  # noqa: E402
+import nrf52_installer  # noqa: E402
 from package_cascade_release import nrf52_upgrade_notes, picker_downloads  # noqa: E402
 
 
@@ -29,6 +31,65 @@ def uf2(start: int, count: int, family: int = 0xADA52840) -> bytes:
 
 
 class Nrf52Uf2SlotTest(unittest.TestCase):
+    def test_ota_repeater_limit_includes_layout_and_endf_on_both_softdevices(self):
+        for base, size in ((0x1C000, 696 * 1024), (0x26000, 696 * 1024), (0x27000, 692 * 1024)):
+            for flags in (0, ml.NRF52_LAYOUT_FLAG_HYBRID_RAM,
+                          ml.NRF52_LAYOUT_FLAG_AUTO_STORE | ml.NRF52_LAYOUT_FLAG_HYBRID_RAM):
+                with self.subTest(base=base, flags=flags):
+                    layout = ml.Nrf52Layout(base, 0xED000, 0xED000, flags)
+                    code = bytes(size - ml.NRF52_LAYOUT_LEN - ml.ENDF_LEN)
+                    app = ml.ensure_endf(ml.ensure_nrf52_layout(code, layout))[0]
+                    self.assertEqual(check_repeater_size(app, target="test_repeater"), layout)
+                    over = ml.ensure_endf(ml.ensure_nrf52_layout(code + b"x", layout))[0]
+                    with self.assertRaisesRegex(ValueError, f"0x{base + size:X}.*by 1 B"):
+                        check_repeater_size(over, target="test_repeater")
+                    with self.assertRaisesRegex(ValueError, "layout and EndF"):
+                        check_repeater_size(app[:-1], target="test_repeater")
+
+    def test_external_only_exemption_does_not_cover_meshtower_sd_fallback(self):
+        for flags in (ml.NRF52_LAYOUT_FLAG_SD, ml.NRF52_LAYOUT_FLAG_QSPI):
+            layout = ml.Nrf52Layout(0x26000, 0xED000, 0xED000, flags)
+            app = ml.ensure_endf(ml.ensure_nrf52_layout(bytes(696 * 1024), layout))[0]
+            check_repeater_size(app, target="external_repeater")
+            if flags == ml.NRF52_LAYOUT_FLAG_SD:
+                with self.assertRaisesRegex(ValueError, "0xD4000"):
+                    check_repeater_size(app, target="custom_repeater", tower_auto=True)
+                with self.assertRaisesRegex(ValueError, "0xD4000"):
+                    check_repeater_size(app, target="Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors")
+
+    def test_ota_repeater_release_and_resume_check_permanent_installer_prefix(self):
+        checker = Path(__file__).resolve().parents[1] / "scripts/check_nrf52_uf2.py"
+        layout = ml.Nrf52Layout(0x26000, 0xED000, 0xED000, ml.NRF52_LAYOUT_FLAG_AUTO_STORE)
+        with tempfile.TemporaryDirectory() as directory:
+            uf2_path = Path(directory) / "firmware.uf2"
+            zip_path = uf2_path.with_suffix(".zip")
+            command = [sys.executable, str(checker), "--ota-repeater", "test_repeater", str(uf2_path)]
+            for combined in (False, True):
+                for fit in (True, False):
+                    code = bytes(696 * 1024 - (512 if fit else 0))
+                    app = nrf52_installer.stamp(code, layout, ml.FwIdent(),
+                                                 bytes(ml.INSTALLER_PACKAGE_LEN) if combined else None)
+                    self.assertEqual(len(ml.permanent_application(app)) <= 696 * 1024, fit)
+                    if combined:
+                        self.assertGreater(len(app), 696 * 1024)
+                    with zipfile.ZipFile(zip_path, "w") as archive:
+                        archive.writestr("manifest.json", json.dumps({"manifest": {
+                            "application": {"bin_file": "firmware.bin"}}}))
+                        archive.writestr("firmware.bin", app)
+                    data = bytearray(uf2(0x26000, (len(app) + 255) // 256))
+                    for i in range(0, len(app), 256):
+                        payload = app[i:i+256]
+                        data[2*i+32:2*i+32+len(payload)] = payload
+                    uf2_path.write_bytes(data)
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, fit, result.stderr)
+                    if not fit:
+                        self.assertIn("0xD4000", result.stderr)
+            data[32] ^= 1
+            uf2_path.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "differs from UF2"):
+                check_application_pair(uf2_path, zip_path, repeater_target="test_repeater")
+
     def test_portable_build_checks_last_padded_block(self):
         checker = Path(__file__).resolve().parents[1] / "scripts/check_nrf52_uf2.py"
         with tempfile.TemporaryDirectory() as directory:

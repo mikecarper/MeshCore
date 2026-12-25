@@ -38,6 +38,40 @@ class PreparationRegressionTests(unittest.TestCase):
     def options(self, *extra, cache="cache"):
         return wizard.arguments(["--cache", str(self.root / cache), "--base", str(self.base), *extra])
 
+    def test_only_a_live_internal_capacity_failure_can_enable_one_spill_retry(self):
+        live = replace(self.live, external_storage=False)
+        reply = "OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=20480"
+        connection = mock.Mock(remote=mock.AsyncMock(return_value=reply))
+        commands = []
+
+        def build(command, **kwargs):
+            commands.append(command)
+            if "--settings-spill" not in command:
+                return SimpleNamespace(returncode=1, stderr=ota.HYBRID_CAPACITY_ERROR)
+            output = Path(command[command.index("--out") + 1])
+            output.write_bytes(mota_blob(self.new.image, full=False,
+                version=self.new.fw_version, target=self.new.target_id, hw=self.new.hw_id,
+                base_hash=self.current.body_hash, codec=ota.MOTA_CODEC_IN_PLACE, payload=b"patch"))
+            return SimpleNamespace(returncode=0, stdout="  estimated internal container capacity=180224B")
+
+        with mock.patch.object(wizard, "find_builder", return_value="fake-builder"), \
+                mock.patch.object(packages.subprocess, "run", side_effect=build), \
+                redirect_stdout(io.StringIO()) as log:
+            def prepare(session):
+                return asyncio.run(wizard.prepare_selected_firmware(
+                    self.options(), live, self.firmware, None, session=session))
+            _, delta = prepare(connection)
+            self.assertFalse(delta.info.is_full)
+            self.assertIn("capacity=180224B", log.getvalue())
+            self.assertEqual(commands[1], commands[0] + ["--settings-spill", "20480"])
+            connection.remote.assert_awaited_once_with("ota ram", retries=0)
+            with self.assertRaises(packages.HybridCapacityError):
+                prepare(None)
+            connection.remote.return_value = reply + " preapp=98304"
+            with self.assertRaises(packages.HybridCapacityError):
+                prepare(connection)
+            self.assertEqual(len(commands), 4)
+
     def test_automatic_full_container_can_become_a_smaller_delta_for_external_and_internal_nrf(self):
         for external in (True, False):
             with self.subTest(external_storage=external):

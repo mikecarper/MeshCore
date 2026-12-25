@@ -1,4 +1,5 @@
 #include "OtaCli.h"
+#include "OtaResident.h"
 #include "OtaContext.h"
 #include "OtaSpeedConfig.h"
 #include "FolderMotaStore.h"   // `ota pull <id> folder` destination (set_mid on the connected folder store)
@@ -119,6 +120,235 @@ static bool parse_hex_exact(const char* text, uint8_t* out, size_t bytes) {
   }
   return mesh::Utils::fromHex(out, bytes, text);
 }
+
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expected) {
+  auto& store = c.fetch_store;
+  uint8_t manifest[MOTA_MFL];
+  MotaManifest m;
+  if (c.fetch_to_folder || c.manager.fetchState() != OtaManager::COMPLETE || store.is_hybrid() ||
+      !store.read(8, manifest, sizeof(manifest)) ||
+      !mota_parse_manifest(manifest, sizeof(manifest), m) || !resident_manifest(m, target) ||
+      store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
+      store.write_start() != RESIDENT_STAGE) return false;
+  const auto check = ota_verify(store, c.allow, manifest);
+#if MOTA_PREAPP_PAGES == 37
+  const auto* pins = ota_resident_pins();
+  if (pins && memcmp(check.container_hash, pins + (target == RESIDENT_S140 ? 0 : 32), 32))
+    return false;
+#endif
+  if (!check.auto_appliable() || !check.container_hash_ok ||
+      (expected && memcmp(check.container_hash, expected, 32)) ||
+      !store.approve_for_application(check.container_hash)) return false;
+  ota_arm_resident_reboot(RESIDENT_APPLY);
+  c.bootloader_apply_pending = false;
+  c.apply_pending = true;
+  return true;
+}
+
+#if MOTA_PREAPP_PAGES == 37
+// Only the known 6.1.1 image can be restored. The MID is discovery, not trust.
+// Verify the signed image against S140_SHA256 here and the whole signed file
+// against the loader's provisioning pin at reset. One attempt per boot leaves
+// cancellation and manual recovery available when the source is offline.
+enum class S140Recovery : uint8_t { Pending, Fetching, Done };
+static S140Recovery recovery = S140Recovery::Pending;
+void ota_s140_recovery_tick(OtaContext& c) {
+  if (recovery == S140Recovery::Done || c.installHandoffPending()) return;
+  const auto state = c.manager.fetchState();
+  if (recovery == S140Recovery::Fetching) {
+    if (state == OtaManager::COMPLETE) {
+      recovery = S140Recovery::Done;
+      approve_resident(c, RESIDENT_S140, nullptr);
+    } else if (state == OtaManager::FAILED || state == OtaManager::IDLE) {
+      recovery = S140Recovery::Done;
+    }
+    return;
+  }
+  recovery = S140Recovery::Done;
+  if (state != OtaManager::IDLE || !resident_restore_needed(ota_bootloader_last_rc()) ||
+      !mota_preapp_loader_present() || !c.allow.count() || c.fetch_to_folder) return;
+  c.manager.set_fetch_store(&c.fetch_store);
+  const auto r = c.manager.pull_archive(S140_MID, RESIDENT_S140);
+  if (r == OtaManager::PULL_STARTED || r == OtaManager::PULL_RESUMED)
+    recovery = S140Recovery::Fetching;
+}
+#endif
+
+static void handle_resident(const char* args, char* reply, OtaContext& c) {
+#if !defined(MESH_GP37_LOCAL_PACK)
+  const uint32_t target = resident_destination();
+#endif
+  if (!mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
+      ota_nrf52_effective_stage_ceiling() != MOTA_NRF52_STAGE_CEILING_EXPANDED) {
+    strcpy(reply, "ERR incompatible resident layout");
+    return;
+  }
+  const auto state = c.manager.fetchState();
+  const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
+#if defined(MESH_GP37_LOCAL_PACK)
+  const auto caps = ota_bootloader_ram_caps();
+  if (!*args || !strcmp(args, "status")) {
+    const uint32_t extra = ota_preapp_capacity(caps);
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu lowram=%lu restore=local MCRFSD37 MCRFPK05",
+             ota_s140_intact() ? "s140" : extra ? "packed" : "invalid",
+             ota_s140_loan ? "on" : "off", (unsigned long)(extra ? MOTA_PACKED_FLASH : 0),
+             (unsigned long)(extra ? MOTA_LOW_RAM_BYTES : 0));
+#else
+    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu restore=local MCRFSD37 MCRFPK04",
+             ota_s140_intact() ? "s140" : extra ? "packed" : "invalid",
+             ota_s140_loan ? "on" : "off", (unsigned long)extra);
+#endif
+    return;
+  }
+  const bool pack = !strcmp(args, "pack on");
+  if (!pack && strcmp(args, "pack off")) {
+    strcpy(reply, "ERR ota resident [pack on|off]");
+    return;
+  }
+  if (!idle || c.installHandoffPending() || !caps.resident_pins ||
+      (pack && (!ota_s140_intact() || !mesh_nrf52_has_s140()))) {
+    strcpy(reply, "ERR busy or stack unavailable");
+    return;
+  }
+  if (pack == ota_s140_loan) {
+    strcpy(reply, "OK unchanged");
+    return;
+  }
+  ota_arm_resident_reboot(pack ? GP37_LOAN_REQUEST : GP37_RELEASE_REQUEST);
+  c.bootloader_apply_pending = false;
+  c.apply_pending = true;
+  strcpy(reply, "OK rebooting to switch local S140 storage");
+#else
+#if MOTA_PREAPP_PAGES == 37
+  if (!*args || !strcmp(args, "status")) {
+    const auto caps = ota_bootloader_ram_caps();
+    const uint32_t extra = ota_preapp_capacity(caps);
+    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu restore=0A058357 MCRFSD37%s",
+             ota_s140_intact() ? "s140" : ota_zephyr_intact() ? "zephyr" : "absent",
+             ota_s140_loan ? "on" : "off", (unsigned long)(extra ? extra - MOTA_LOW_RAM_BYTES : 0),
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+             caps.resident_pins ? " tiers=3 dfu=1 MCRFLR20" : "");
+#elif defined(MESH_GP37_BLE_RECOVERY)
+             caps.resident_pins ? " tiers=3 dfu=1" : "");
+#else
+             caps.resident_pins ? " tiers=3" : "");
+#endif
+    return;
+  }
+  if (!strcmp(args, "pins") || !strcmp(args, "apps")) {
+    const auto* pins = ota_resident_pins();
+    if (!pins) {
+      strcpy(reply, "ERR resident pins unavailable");
+      return;
+    }
+    const bool apps = !strcmp(args, "apps");
+    if (apps) pins += 64;
+    char first[65], second[65];
+    mesh::Utils::toHex(first, pins, 32);
+    mesh::Utils::toHex(second, pins + 32, 32);
+    snprintf(reply, 160, apps ? "app=%s app2=%s" : "s140=%s zephyr=%s", first, second);
+    return;
+  }
+  if (idle && !c.installHandoffPending() &&
+      (!strcmp(args, "loan on") || !strcmp(args, "loan off"))) {
+    const bool enable = !strcmp(args, "loan on");
+    if (enable && ota_zephyr_intact()) {
+      strcpy(reply, "ERR restore S140 before enabling full loan");
+      return;
+    }
+#if defined(MESH_GP37_BLE_RECOVERY)
+    if (ota_s140_intact() && enable != ota_s140_loan) {
+      // Only the paired loader can switch IRQ ownership. Never lend a
+      // running stack to the flash writer, even when the bridge is idle.
+      if (!ota_resident_pins()) {
+        strcpy(reply, "ERR missing paired loader");
+        return;
+      }
+      ota_arm_resident_reboot(enable ? GP37_LOAN_REQUEST : GP37_RELEASE_REQUEST);
+      c.bootloader_apply_pending = false;
+      c.apply_pending = true;
+      strcpy(reply, "OK rebooting to switch S140 loan");
+      return;
+    }
+#endif
+    ota_s140_loan = enable;
+    strcpy(reply, ota_s140_loan ? "OK S140 space available if needed until reset" : "OK loan off");
+    return;
+  }
+#else
+  if (!target) {
+    strcpy(reply, "ERR incompatible resident layout");
+    return;
+  }
+  if (!*args || !strcmp(args, "status")) {
+    snprintf(reply, 160, "resident=%s preapp=%lu next=%08lX MCRFSD24",
+             target == RESIDENT_ZEPHYR ? "s140" : "zephyr",
+             (unsigned long)ota_preapp_capacity(ota_bootloader_ram_caps()), (unsigned long)target);
+    return;
+  }
+#endif
+  if (c.installHandoffPending()) {
+    strcpy(reply, "ERR OTA reboot pending");
+    return;
+  }
+  uint8_t expected[32];
+  if (!strncmp(args, "pull ", 5) && parse_hex_exact(args + 5, expected, 4)) {
+    if (!idle) {
+      strcpy(reply, "ERR OTA busy; use ota cancel first");
+      return;
+    }
+#if MOTA_PREAPP_PAGES == 37
+    if (!target || memcmp(expected, target == RESIDENT_S140 ? S140_MID : ZEPHYR_MID, 4)) {
+      strcpy(reply, "ERR resident MID or direction mismatch");
+      return;
+    }
+    recovery = S140Recovery::Done;
+#endif
+    c.manager.reset_session();
+    c.fetch_to_folder = false;
+    c.manager.set_fetch_store(&c.fetch_store);
+    const auto result = c.manager.pull_archive(expected, target);
+    strcpy(reply, result == OtaManager::PULL_STARTED || result == OtaManager::PULL_RESUMED
+                    ? "OK resident pull" : "ERR resident pull refused");
+    return;
+  }
+#if defined(MESH_GP37_BLE_RECOVERY)
+  if (!strcmp(args, "dfu") && ota_resident_pins() && ota_zephyr_intact() && idle) {
+#elif MOTA_PREAPP_PAGES == 24
+  if (!strcmp(args, "probe") && target == RESIDENT_S140 && idle) {
+#elif MOTA_PREAPP_PAGES == 37
+  if (!strcmp(args, "probe") && ota_resident_pins() && ota_zephyr_intact() && idle) {
+#endif
+    ota_arm_resident_reboot(RESIDENT_PROBE);
+    c.bootloader_apply_pending = false;
+    c.apply_pending = true;
+#if defined(MESH_GP37_BLE_RECOVERY)
+    strcpy(reply, "OK starting Zephyr BLE recovery MCRFDFU1");
+#else
+    strcpy(reply, "OK starting Zephyr Bluetooth probe");
+#endif
+    return;
+  }
+  if (!strncmp(args, "install ", 8) && parse_hex_exact(args + 8, expected, 32)) {
+    if (!approve_resident(c, target, expected)) {
+      strcpy(reply, "ERR resident signature, hash or approval failed");
+      return;
+    }
+    strcpy(reply, "OK verified resident image; rebooting for loader checks");
+    return;
+  }
+#if defined(MESH_GP37_BLE_RECOVERY)
+  strcpy(reply, "ERR ota resident [dfu | loan on|off | pull MID8 | install SHA256]");
+#elif MOTA_PREAPP_PAGES == 37
+  strcpy(reply, "ERR ota resident [loan on|off | pull MID8 | install SHA256]");
+#else
+  strcpy(reply, "ERR ota resident [pull MID8 | install SHA256 | probe]");
+#endif
+#endif // MESH_GP37_LOCAL_PACK
+}
+#endif
 
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 // Commands run on the device's main loop. Preserve a failed full verification
@@ -853,6 +1083,13 @@ static __attribute__((noinline)) bool handle_control_command(
     const char* a, char* reply, mesh::MainBoard& board, OtaContext& c) {
   const char* rest = a;
 
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+  if (is_cmd(a, "resident", &rest)) {
+    handle_resident(rest, reply, c);
+    return true;
+  }
+#endif
+
   // ---- raw / internal primitives, tucked under `ota dev ...` ----
   if (is_cmd(a, "dev", &rest)) {
     return handle_dev(rest, reply, c);
@@ -1336,7 +1573,9 @@ static __attribute__((noinline)) bool handle_control_command(
     if (*rest) {
       strcpy(reply, "ERR usage: ota ram");
     } else {
-#if defined(NRF52_PLATFORM)
+#if defined(NRF52_PLATFORM) && defined(MESH_NRF52_RESIDENT_UPDATE)
+      ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps(), &c.fetch_store);
+#elif defined(NRF52_PLATFORM)
       ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps());
 #else
       strcpy(reply, "OTA RAM: hybrid=0");
@@ -1467,6 +1706,22 @@ static __attribute__((noinline)) bool handle_control_command(
     }
     else            snprintf(reply + n, 160 - n, " | bootloader: NO mota-apply support (delta install will refuse)");
 #endif
+#if MOTA_SETTINGS_ENABLED && defined(OTA_FLASH_STORE) && !defined(OTA_SEEDER_ONLY)
+    if (bl.present && (bl.codec_mask & (1u << CODEC_DETOOLS_INPLACE)) &&
+#if defined(OTA_RAK_AUTO_STORE) || defined(OTA_TOWER_AUTO_STORE)
+        c.fetch_store.usesInternal() &&
+#endif
+        ota_nrf52_effective_stage_ceiling(bl) == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+      const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps(), &c.fetch_store);
+#else
+      const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps());
+#endif
+      const size_t used = strlen(reply);
+      if (estimate && used + sizeof(" | est:999K") <= 160)
+        snprintf(reply + used, 160 - used, " | est:%luK", (unsigned long)(estimate / 1024u));
+    }
+#endif
 #endif
 
   } else if (is_cmd(a, "rescue", &rest)) {
@@ -1581,6 +1836,12 @@ static __attribute__((noinline)) bool handle_control_command(
       strcpy(reply, "ERR MID must be 8 hex and HASH must be 16 hex characters"); return true;
     }
     if (c.apply_pending) { strcpy(reply, "ERR another update is already armed"); return true; }
+#if MOTA_PREAPP_PAGES == 37
+    if (!ota_s140_intact() || ota_s140_loan) {
+      strcpy(reply, "ERR restore S140 and disable the loan before updating the bootloader");
+      return true;
+    }
+#endif
     if (c.fetch_to_folder || c.manager.fetchState() != OtaManager::COMPLETE ||
         c.fetch_store.staged_size() == 0 || !c.manager.fetched_is_bootloader()) {
       strcpy(reply, "ERR no complete bootloader package in local install storage"); return true;

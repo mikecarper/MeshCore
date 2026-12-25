@@ -57,6 +57,16 @@ int main() {
     assert(remote(text)); assert(!remote(text, false));
   }
   assert(remote("ota installhash " + std::string(64, 'a')));
+  for (const char* text : {"get ota.gfsk", "get ota.gfsk 433", "get ota.gfsk 864", "get ota.gfsk 915"})
+    assert(local(text) && remote(text) && !remote(text, false));
+  for (const char* text : {"ota resident", "ota resident pins", "ota resident apps", "ota resident loan on",
+                           "ota resident loan off", "ota resident pull 0A058357"})
+    assert(remote(text) && !remote(text, false) && !local(text));
+  const std::string install = "ota resident install " + std::string(64, 'a');
+  assert(remote(install) && !remote(install, false) && !local(install) && !remote(install + "a"));
+  for (const char* text : {"get ota.gfsk 123", "ota resident probe", "ota resident loan on;reboot",
+                           "ota resident pull 0A05835G", "ota resident install 12345678", "ota resident pins extra"})
+    assert(!local(text) && !remote(text));
   for (const char* text : {"reboot", "erase", "set password hacked", "get private.key",
       "ota pull 12345678 flash;reboot", "ota pull 1234567z flash", "ota installhash 1234",
       "ota config hops 7", "tempradio 908.5,500,5,5,120,128\nreboot"}) assert(!remote(text));

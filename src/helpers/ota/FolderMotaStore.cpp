@@ -28,6 +28,11 @@ bool FolderMotaStore::readExact(uint8_t* b, uint16_t n, uint32_t started) const 
 // XOR checksum, scan for the response magic, validate op+status+checksum, deliver payload.
 bool FolderMotaStore::txn(uint8_t op, const uint8_t* args, uint16_t arglen,
                           uint8_t* payload, uint16_t payload_len) const {
+#if defined(MESH_ZEPHYR_NATIVE)
+  // On shared CDC the reader also tracks late replies and the text stop
+  // command. Never consume those bytes with an independent parser.
+  if (_source) return _source->txn(op, args, arglen, payload, payload_len);
+#endif
   // Snapshot the currently queued stale bytes. A continuously sending TCP
   // client must not trap the mesh loop before a request has even been sent.
   int pending = _io.available();

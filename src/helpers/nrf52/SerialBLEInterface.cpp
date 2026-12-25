@@ -766,6 +766,8 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
 #endif
     instance->_peer_address_valid = false;
     instance->_peer_connection_handle = BLE_CONN_HANDLE_INVALID;
+#if !defined(MESH_NRF52_S113)
+  // Only a central receives this request. S113 supports peripheral links.
   } else if (evt->header.evt_id == BLE_GAP_EVT_CONN_PARAM_UPDATE_REQUEST) {
     uint16_t conn_handle = evt->evt.gap_evt.conn_handle;
     if (instance->isValidConnection(conn_handle)) {
@@ -785,6 +787,7 @@ void SerialBLEInterface::onBLEEvent(ble_evt_t* evt) {
     } else {
       BLE_DEBUG_PRINTLN("CONN_PARAM_UPDATE_REQUEST: ignoring stale callback for handle=0x%04X", conn_handle);
     }
+#endif
   }
 }
 

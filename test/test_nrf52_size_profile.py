@@ -61,6 +61,8 @@ if [ "$6" = 1 ]; then
 fi
 printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
   "$repeater" "$full" "$lora_ota" "$ota_only" "${BUILD_REDUCTIONS[*]}" "${NRF52_UF2_CHECK_ARGS[*]}"
+apply_nrf52_ota_repeater_check "$target"
+printf '%s\0' "${NRF52_UF2_CHECK_ARGS[*]}"
 '''
     environment = dict(os.environ)
     for name in ("PLATFORMIO_BUILD_FLAGS", "PLATFORMIO_BUILD_UNFLAGS"):
@@ -72,13 +74,28 @@ printf '%s\0' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS" \
         capture_output=True, check=True,
     )
     fields = completed.stdout.decode().split("\0")
-    if len(fields) != 9 or fields[-1]:
+    if len(fields) != 10 or fields[-1]:
         raise AssertionError("Unexpected sourced recipe output: %r" % completed.stdout)
     return dict(zip(("flags", "unflags", "repeater", "full", "ota", "ota_only",
-                     "reductions", "uf2_args"), fields[:-1]))
+                     "reductions", "uf2_args", "release_args"), fields[:-1]))
 
 
 class Nrf52SizeProfileTest(unittest.TestCase):
+    def test_permanent_size_check_applies_to_ota_repeater_artifacts_only(self):
+        for target in ("Heltec_t096_repeater_lora_ota_no_external_sensors",
+                       "RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_unified_lora_ota"):
+            for profile in ("full", "reduced"):
+                for version in ("", "2.4.22"):
+                    result = recipe(target, sensor_profile=profile, embedded=version)
+                    self.assertTrue(result["release_args"].endswith("--ota-repeater " + target))
+            legacy = recipe(target, sensor_profile="full", embedded="2.4.13")
+            self.assertNotIn("--ota-repeater", legacy["release_args"])
+        for target in ("RAK_4631_repeater_rak15002_sd_seeder_only", "Heltec_t096_room_server",
+                       "Heltec_t096_sensor", "Heltec_t096_companion_radio_full"):
+            self.assertNotIn("--ota-repeater", recipe(target)["release_args"])
+        self.assertEqual(recipe("Heltec_v4_repeater", platform="ESP32_PLATFORM")["release_args"], "")
+        self.assertEqual(recipe("custom_repeater", ota=False)["release_args"], "")
+
     def test_ota_alias_preserves_declared_bridge_and_staging(self):
         script = r'''
 set -euo pipefail
@@ -232,13 +249,10 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 combined = recipe(target, embedded="2.4.22", sensor_profile="reduced")
                 self.assertEqual(ordinary["flags"], combined["flags"])
                 self.assertEqual(combined["uf2_args"], "")
-                if target == "RAK_4631_repeater_unified_lora_ota":
-                    self.assertEqual(ordinary["uf2_args"], "--portable")
-                    self.assertTrue(full_flags <= set(shlex.split(ordinary["flags"])))
-                    self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", ordinary["flags"])
-                    self.assertNotIn("-DOTA_FETCH_PIPELINE=1", ordinary["flags"])
-                else:
-                    self.assertEqual(ordinary["uf2_args"], "")
+                self.assertEqual(ordinary["uf2_args"], "--portable")
+                self.assertTrue(full_flags <= set(shlex.split(ordinary["flags"])))
+                self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", ordinary["flags"])
+                self.assertNotIn("-DOTA_FETCH_PIPELINE=1", ordinary["flags"])
         other = recipe("RAK_3401_repeater_unified_lora_ota", embedded="2.4.12",
                        sensor_profile="full")
         self.assertFalse((full_flags | compact_flags) & set(shlex.split(other["flags"])))
@@ -419,6 +433,12 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
         full = recipe(target, sensor_profile="full")
         self.assertIn("-DFLOOD_PACKET_FILTER_SLOTS=59", shlex.split(full["flags"]))
         self.assertIn("FLOOD_PACKET_FILTER_SLOTS=63", full["unflags"])
+        self.assertIn("-DMESH_CLI_SHARE_ERROR_PREFIXES=1", full["flags"])
+        self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", full["flags"])
+        self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", full["flags"])
+        combined = recipe(target, embedded="2.4.22", sensor_profile="full")
+        self.assertEqual(full["flags"], combined["flags"])
+        self.assertEqual(full["unflags"], combined["unflags"])
         reduced = recipe(target, sensor_profile="reduced")
         self.assertEqual(reduced["flags"], SEED_FLAGS)
 

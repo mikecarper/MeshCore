@@ -1505,6 +1505,65 @@ def test_nrf52_settings_estimate_only_beyond_normal_delta_budget():
         assert plan(200 * 1024, invalid) is None
 
 
+def test_nrf52_container_capacity_includes_workspace_and_only_eligible_spill():
+    def capacity(*, old=712704, image=712704, base=0x26000, settings=20480, preapp=0):
+        return ml.nrf52_hybrid_stage_capacity(
+            base, base + old, 0xED000, image_size=image,
+            settings_spill=settings, preapp_spill=preapp)
+    assert capacity(settings=0) == 156 * 1024
+    assert capacity() == 176 * 1024
+    assert capacity(base=0x27000) == 172 * 1024
+    assert capacity(preapp=98304) == 272 * 1024
+    assert capacity(old=686136, image=686136) == 200 * 1024
+    assert capacity(old=686136, image=712704) == 184 * 1024
+    assert capacity(old=0xC5000) == 0
+    assert capacity(image=0xC7000) == 0
+    assert capacity(image=712705, preapp=98304) == 0
+    assert capacity(preapp=98304, base=0x27000) == 0
+    assert capacity(settings=0, preapp=98304) == 0
+
+
+def test_nrf52_preapp_spill_only_adds_24_pages_to_the_hybrid_tail():
+    def plan(total, *, base=0x26000, settings=20480, preapp=98304, image=686136, old=686136):
+        return ml.nrf52_hybrid_stage_plan(
+            total, base, base + old, 0xED000, image_size=image,
+            settings_spill=settings, preapp_spill=preapp)
+
+    assert plan(180 * 1024) == plan(180 * 1024, preapp=0)
+    assert plan(200 * 1024 + 1, preapp=0) is None
+    assert plan(296 * 1024) == (0xD0000, 116 * 1024, 65536 + 20480 + 98304)
+    assert plan(296 * 1024 + 1) is None
+    assert plan(296 * 1024, image=0xAB000) is None
+    # A full GP24 app leaves 100 KiB, including two pages for detools.
+    assert plan(272 * 1024, old=712704, image=712704) == (
+        0xD6000, 92 * 1024, 65536 + 20480 + 98304)
+    assert plan(272 * 1024 + 1, old=712704, image=712704) is None
+    assert plan(180 * 1024, image=712705) is None
+    assert plan(180 * 1024, old=712705) is None
+    assert plan(180 * 1024, base=0x27000) is None
+    for invalid in (-4096, 1, 40960, 45056, 65536, 94208, 98303, 98305):
+        assert plan(180 * 1024, preapp=invalid) is None
+    for invalid in (0, 4096, 8193, 36864):
+        assert plan(180 * 1024, settings=invalid) is None
+
+
+def test_nrf52_gp37_lends_exactly_37_pages_only_with_live_capacity():
+    def plan(size, *, base=0x26000, old=712704, image=712704, settings=24576, preapp=151552):
+        return ml.nrf52_hybrid_stage_plan(
+            size, base, base + old, 0xED000, image_size=image,
+            settings_spill=settings, preapp_spill=preapp)
+
+    assert ml.NRF52_GP37_PREAPP_SPILL == 37 * 4096
+    assert plan(180 * 1024) == plan(180 * 1024, preapp=0)
+    assert plan(180 * 1024 + 1, preapp=0) is None
+    assert plan(328 * 1024) == (0xD6000, 92 * 1024, 65536 + 24576 + 151552)
+    assert plan(328 * 1024 + 1) is None
+    for changes in (dict(base=0x27000), dict(old=712705), dict(image=712705),
+                    dict(settings=4096), dict(settings=8193), dict(preapp=151551),
+                    dict(preapp=151553), dict(preapp=36 * 4096), dict(preapp=38 * 4096)):
+        assert plan(181 * 1024, **changes) is None
+
+
 def _write_boot_continuity(image, offset, *, version=0x0117010D,
                            family=ml.BOOT_CONTINUITY_FAMILY_S140,
                            fwid=None, app_base=ml.NRF52_APP_BASE_S140_V7,

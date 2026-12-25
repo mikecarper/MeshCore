@@ -131,7 +131,7 @@ bool StreamMotaSource::readExact(uint8_t* b, uint32_t n, uint32_t started) {
 
 // One request/response transaction. Resync-safe: drains stale input, frames the request with an XOR
 // checksum, then scans for the response magic and validates op+status+checksum before delivering payload.
-bool StreamMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
+bool StreamMotaSource::txn(uint8_t op, const uint8_t* args, uint16_t arglen,
                            uint8_t* payload, uint32_t payload_len) {
 #if MESH_ENABLE_HOST_KISS
   // An attached USB folder may outlive a temporary KISS session. Keep its
@@ -145,11 +145,16 @@ bool StreamMotaSource::txn(uint8_t op, const uint8_t* args, uint8_t arglen,
   // Shared text ownership must never overwrite an incomplete old response's
   // body length. The wire has no request ID or response payload length.
   if (_response_pending) return false;
-  if (arglen > 7) return false;                    // largest source request is READ(idx,off,len)
+#if defined(MESH_ZEPHYR_NATIVE)
+  constexpr uint16_t max_args = 10 + MOTA_SEEDER_WRITE_MAX;  // shared USB folder capture
+#else
+  constexpr uint16_t max_args = 7;  // largest source request is READ(idx,off,len)
+#endif
+  if (arglen > max_args) return false;
   uint8_t xs = op;
-  for (uint8_t i = 0; i < arglen; i++) xs ^= args[i];
-  uint8_t frame[11];
-  uint8_t frame_len = 0;
+  for (uint16_t i = 0; i < arglen; i++) xs ^= args[i];
+  uint8_t frame[4 + max_args];
+  uint16_t frame_len = 0;
   frame[frame_len++] = MOTA_SEEDER_REQ_MAGIC0;
   frame[frame_len++] = MOTA_SEEDER_REQ_MAGIC1;
   frame[frame_len++] = op;

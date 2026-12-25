@@ -122,7 +122,8 @@ console.log('Browser OTA safety checks passed');
     assert.throws(()=>checks.confirmHybridRam(proof+bad),/RAM capability/);
   for (const [targetId,hwId,preapp] of [
       [0x5A340100,'RAK_3401',98304],[0x5A009600,'Heltec_t096',98304],
-      [0x5A340110,'RAK_3401',151552],[0x5A009610,'Heltec_t096',151552]]) {
+      [0x5A340110,'RAK_3401',151552],[0x5A009610,'Heltec_t096',151552],
+      [0x5A056210,'GAT562_30S_Mesh_Kit',151552],[0x5A000210,'Heltec_tower_v2',151552]]) {
     const gp={...internal,targetId,hwId};
     const ordinary=proof+' spill=24576', reply=ordinary+' preapp='+preapp;
     const capacity=180*1024+preapp;

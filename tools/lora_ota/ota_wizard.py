@@ -20,7 +20,7 @@ import venv
 
 import lora_ota as ota
 from ota_wizard_catalog import GitHubCatalog, ImageCache, download_asset, load_application
-from ota_wizard_packages import (find_builder, find_running_image, install_builder,
+from ota_wizard_packages import (HybridCapacityError, find_builder, find_running_image, install_builder,
                                  prepare_application, prepare_bootloader, small_host)
 from ota_wizard_session import DirectSession, validate_package
 from ota_wizard_bundle import (load_bundle, load_ready_application, load_request,
@@ -582,7 +582,7 @@ async def choose_missing_base(args, destination, catalog):
             print(str(exc))
 
 
-async def prepare_selected_firmware(args, destination, firmware, catalog):
+async def prepare_selected_firmware(args, destination, firmware, catalog, *, session=None):
     prepared = await asyncio.to_thread(load_bundle, firmware, destination)
     if prepared:
         image, application = prepared
@@ -623,8 +623,19 @@ async def prepare_selected_firmware(args, destination, firmware, catalog):
             "This radio needs an exact-base differential update. On a computer, choose "
             "Prepare an update bundle and select its saved preparation request. "
             "A compatible differential builder must be available; its path can be set under Settings.")
-    application = await asyncio.to_thread(prepare_application, image, destination, args.cache,
-                                          base=base, builder=builder, full=args.full)
+    async def build(spill=0):
+        return await asyncio.to_thread(prepare_application, image, destination, args.cache,
+                                       base=base, builder=builder, full=args.full, settings_spill=spill)
+    try:
+        application = await build()
+    except HybridCapacityError:
+        # Offline preparation requests carry no live allocation authority.
+        if session is None:
+            raise
+        estimate = ota.live_staging_spill(await session.remote("ota ram", retries=0))
+        if not estimate:
+            raise
+        application = await build(estimate[0])
     return image, application
 
 
@@ -917,7 +928,7 @@ async def run(args) -> int:
         await session.snapshot()
         catalog = GitHubCatalog()
         firmware, choice = await choose_firmware(args, destination, catalog, None, remembered)
-        image, application = await prepare_selected_firmware(args, destination, firmware, catalog)
+        image, application = await prepare_selected_firmware(args, destination, firmware, catalog, session=session)
         bootloader = None
         if not args.no_bootloader and destination.platform == "nrf52":
             print("Checking the exact-board bootloader update…")

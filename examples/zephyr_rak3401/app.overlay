@@ -1,0 +1,39 @@
+/* Use only the RAK4631's nRF52840. The RAK3401 radio wiring differs. */
+&uart0 { status = "disabled"; };
+&uart1 { status = "disabled"; };
+&spi1 { status = "disabled"; };
+&lora { status = "disabled"; };
+&i2c0 { status = "disabled"; };
+&qspi { status = "disabled"; };
+&usbd { status = "disabled"; };
+&uicr {
+    /delete-property/ gpio-as-nreset;
+    /delete-property/ nfct-pins-as-gpios;
+};
+
+/* Keep the installed MBR, S140, settings, OTAFIX and control pages intact.
+ * Leave low RAM for retained state and high RAM for the LoRa OTA arena. */
+&sram0 {
+    probe_ram: memory@8000 {
+        compatible = "mmio-sram";
+        reg = <0x8000 0x28000>;
+    };
+};
+&flash0 {
+    /delete-node/ partitions;
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+        probe: partition@26000 {
+            label = "probe";
+            reg = <0x26000 0xc7000>;
+        };
+    };
+};
+/ {
+    chosen {
+        zephyr,sram = &probe_ram;
+        zephyr,code-partition = &probe;
+    };
+};

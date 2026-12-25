@@ -570,6 +570,22 @@ int main() {
         self.assertIn("size > CAPACITY - _count", stream)
         self.assertIn("data[PRINTF_SCRATCH_SIZE - 1] == '\\0'", stream)
 
+    def test_nrf52_terminal_must_fit_the_cli_reply_reserve(self):
+        usb = (ROOT / "src/helpers/UsbLogging.cpp").read_text()
+        start = usb.index("static constexpr size_t nrf52_usb_functional_reserve")
+        end = usb.index("class Nrf52BufferedLoggingStream", start)
+        guard = "#include <stddef.h>\n" + usb[start:end]
+        compiler = shutil.which(os.environ.get("CXX", "g++"))
+        self.assertIsNotNone(compiler, "a host C++17 compiler is required")
+        # An empty 2 KiB queue on the RAK3401 never let the CLI read input.
+        for capacity, usable in ((2048, False), (3072, True), (4096, True)):
+            with self.subTest(capacity=capacity):
+                built = subprocess.run([
+                    compiler, "-std=c++17", "-fsyntax-only", "-x", "c++",
+                    f"-DMESH_NRF52_USB_TERMINAL_BUFFER_SIZE={capacity}", "-",
+                ], input=guard, capture_output=True, text=True, timeout=10)
+                self.assertEqual(built.returncode == 0, usable, built.stderr)
+
     def test_nrf52_serial_mota_uses_one_attempt_and_never_flushes(self):
         context = (ROOT / "src/helpers/ota/OtaContext.h").read_text()
         stream = (ROOT / "src/helpers/NonBlockingWriteStream.h").read_text()

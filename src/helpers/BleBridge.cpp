@@ -9,6 +9,9 @@
 #include <esp_system.h>
 #else
 #include <nrf_soc.h>
+#if defined(MESH_GP37_BLE_RECOVERY)
+#include "nrf52/SoftDeviceState.h"
+#endif
 #endif
 
 using namespace mesh::blebridge;
@@ -78,6 +81,9 @@ bool BleBridge::saveEnabled(bool on) {
 }
 
 bool BleBridge::eligible() const {
+#if defined(MESH_GP37_BLE_RECOVERY)
+  if (!mesh_nrf52_has_s140()) return false;
+#endif
   const auto& control = mesh::wireless::control();
   return config.enabled && !paused && !board.isOTAUpdateRunning() && !radio::otaActive()
       && !control.backgroundBlocked(mesh::wireless::Bluetooth)

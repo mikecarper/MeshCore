@@ -7,6 +7,12 @@
 #include "Nrf52BootloaderVersion.h"
 #include "nrf52/CompanionBleConfig.h"
 #include "nrf52/SoftDeviceState.h"
+#if MESH_NRF52_OPTIONAL_S140
+#include "nrf52/OptionalS140.h"
+#if MOTA_PREAPP_PAGES == 37
+#include "ota/OtaResident.h"
+#endif
+#endif
 #include "nrf52/SleepCycleState.h"
 #include "nrf52/ShutdownLeds.h"
 #if defined(BLE_PIN_CODE) && MESH_NRF52_DIRECT_COMPANION
@@ -94,6 +100,19 @@ void mesh::ota::confirmBootHealth() {
 // before power management clears GPREGRET2. This also runs on boards without
 // NRF52_POWER_MANAGEMENT; the recovery policy never writes either GPREGRET.
 static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
+#if defined(MESH_GP37_BLE_RECOVERY)
+  const uint32_t entry = NRF_POWER->GPREGRET;
+  mesh::ota::ota_s140_loan = gp37_capture_route(entry);
+  if (entry == GP37_SD_ACTIVE || entry == GP37_LOAN_ACTIVE) NRF_POWER->GPREGRET = 0;
+#endif
+#if MESH_NRF52_OPTIONAL_S140
+  if (!mesh_nrf52_has_s140()) {
+    // The scheduler's first SVC, USB and radio IRQs belong to this app.
+    SCB->VTOR = reinterpret_cast<uintptr_t>(__flash_arduino_start);
+    __DSB();
+    __ISB();
+  }
+#endif
   regulator_reset_reason = NRF_POWER->RESETREAS;
   regulator_shutdown_reason = NRF_POWER->GPREGRET2;
 }
@@ -222,6 +241,13 @@ bool NRF52Board::rebootToUf2Bootloader() {
 }
 
 bool NRF52Board::supportsLegacyBleDfuEntry() const {
+#if MOTA_PREAPP_PAGES == 37
+  // The loader may start Nordic Legacy DFU only with the verified S140
+  // outside a loan, independently of the current app's SVC route.
+  if (!mesh::ota::ota_s140_intact() || mesh::ota::ota_s140_loan) return false;
+#elif MESH_NRF52_OPTIONAL_S140
+  if (!mesh_nrf52_has_s140()) return false;
+#endif
   mesh::Nrf52BootloaderRegion region;
   const uint32_t mbr_start = *(const volatile uint32_t*)(uintptr_t)0xFF8u;
   if (!mesh::nrf52BootloaderRegion(NRF_FICR->CODEPAGESIZE, NRF_FICR->CODESIZE,
@@ -235,6 +261,11 @@ bool NRF52Board::supportsLegacyBleDfuEntry() const {
 }
 
 bool NRF52Board::rebootToBleBootloader(bool legacy_only) {
+#if MOTA_PREAPP_PAGES == 37
+  if (!legacy_only) return false;
+#elif MESH_NRF52_OPTIONAL_S140
+  if (!mesh_nrf52_has_s140()) return false;
+#endif
   if (legacy_only) {
     return supportsLegacyBleDfuEntry() && rebootToBootloader(DFU_MAGIC_OTA_LEGACY);
   }
@@ -1225,6 +1256,12 @@ bool meshStartBridgeBluetooth() {
 #endif
 
 bool NRF52Board::startOTAUpdate(const char*, char reply[], bool) {
+#if MESH_NRF52_OPTIONAL_S140
+  if (!mesh_nrf52_has_s140()) {
+    strcpy(reply, "ERR: BLE OTA requires S140");
+    return false;
+  }
+#endif
   mesh::Nrf52BootloaderRegion region;
   if (!mesh::nrf52BootloaderRegion(NRF_FICR->CODEPAGESIZE, NRF_FICR->CODESIZE,
                                    *reinterpret_cast<volatile uint32_t*>(0xff8u),

@@ -1,0 +1,6 @@
+board:
+  name: mesh_tower_v2
+  full_name: Heltec MeshTower V2 (MeshCore probe)
+  vendor: heltec
+  socs:
+    - name: nrf52840

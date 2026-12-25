@@ -33,6 +33,20 @@ class BluetoothMacContractTests(unittest.TestCase):
         self.assertIn("clear_bonds, stealth_pair_once,", self.main)
         self.assertIn("bonded_only_peer_ptr))", self.main)
 
+    def test_native_zephyr_restricts_stealth_to_authenticated_bond(self):
+        base = "examples/zephyr_rak3401/"
+        native = source(base + "native/main.cpp")
+        ble = source(base + "companion/mc_ble.c")
+        identity = source(base + "companion/identity.inc")
+        self.assertIn("prepareBluetoothMacForBoot", native)
+        self.assertIn("bt_id_create(&local", ble)
+        self.assertIn("bt_unpair(BT_ID_DEFAULT, BT_ADDR_LE_ANY)", identity)
+        self.assertIn("BT_LE_ADV_OPT_FILTER_CONN | BT_LE_ADV_OPT_FILTER_SCAN_REQ", ble)
+        self.assertIn("ready && subscribed(conn)", ble)
+        self.assertIn("bt_le_bond_exists(BT_ID_DEFAULT, peer)", identity)
+        self.assertLess(identity.index("bt_le_bond_exists"), identity.index("bt_le_filter_accept_list_add"))
+        self.assertLess(native.index("mc_ble_claim_peer"), native.index("saveBluetoothStealthPeer"))
+
     def test_nrf52_uses_random_static_softdevice_address(self):
         self.assertIn("BLE_GAP_ADDR_TYPE_RANDOM_STATIC", self.nrf_source)
         self.assertIn("sd_ble_gap_addr_set(&address)", self.nrf_source)
@@ -57,6 +71,8 @@ class BluetoothMacContractTests(unittest.TestCase):
         self.assertLess(stealth.index("#if defined(RP2040_PLATFORM)"),
                         stealth.index("setCompanionBluetoothStealth(_prefs,"))
         self.assertIn('if (strcmp(value, "on") == 0)', stealth)
+        for setter in (mac, stealth):
+            self.assertNotIn("defined(MESH_ZEPHYR_NATIVE)", setter)
 
     def test_esp32_supports_nimble_and_bluedroid(self):
         self.assertIn("BLEDevice::setOwnAddr(native_address)", self.esp_source)

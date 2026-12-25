@@ -187,7 +187,7 @@ void CommonRadioPrefs::formatRxPowerSavingStatus(char* reply, size_t reply_size)
   float bw = getBandwidth();
   uint16_t wire_preamble = 0;
   RxPowerSavingStatus status;
-#ifdef WRAPPER_CLASS
+#if defined(WRAPPER_CLASS) || defined(MESH_ZEPHYR_NATIVE)
   // The primary profile includes an active tempradio lease. A status read
   // must describe that hardware timing without modifying saved settings.
   const auto* profiles = radio_driver.profiles();

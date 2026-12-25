@@ -55,10 +55,14 @@
     if((choice.requiresLoan||choice.requiresSwap)&&!state.threeTiers)
       throw Error('Automatic stack changes require a paired three-level loader with readable return hashes.');
     const projected={};
+    const suffix=state.lowRam?' lowram=20480':'';
     if(choice.requiresSwap){
-      projected.ramReply=state.normalRamReply+' preapp=98304';
-      projected.residentReply='resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3';
-    }else if(choice.requiresLoan)projected.ramReply=state.normalRamReply+' preapp=151552';
+      projected.ramReply=state.normalRamReply+' preapp=98304'+suffix;
+      projected.residentReply='resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3'+(state.recovery?' dfu=1':'')+(state.lowRam?' MCRFLR20':'');
+    }else if(choice.requiresLoan){
+      projected.ramReply=state.normalRamReply+' preapp=151552'+suffix;
+      if(state.lowRam)projected.residentReply='resident=s140 loan=on preapp=151552 restore=0A058357 MCRFSD37 tiers=3 dfu=1 MCRFLR20';
+    }
     else if(choice.requiresLoanOff)projected.ramReply=state.normalRamReply;
     const changes=choice.requiresRestore||choice.requiresSwap||choice.requiresLoan||choice.requiresLoanOff;
     return {choice,state,live,override,residentFiles,projected,changes,summary:labels[choice.id]+
@@ -70,7 +74,7 @@
     const ramReply=await job.remote('ota ram');
     return {residentReply,ramReply,dest};
   }
-  async function confirmStack(job,stack,hash,channel,wait){
+  async function confirmStack(job,stack,hash,channel,wait,loan){
     if(channel.change)await job.reconnectChannel(channel);
     const limit=Date.now()+300000;
     do {
@@ -85,7 +89,8 @@
       }catch(error){job.requireActive();if(job.link.failure)throw error;continue;}
       if(live.dest.baseHash!==hash||live.dest.targetId!==job.info.targetId||live.dest.hwId!==job.info.hwId)
         throw Error('The running application changed during Bluetooth stack installation.');
-      if(tiers.profile(live).stack===stack)return;
+      const state=tiers.profile(live);
+      if(state.stack===stack && (loan===undefined || (state.recovery && state.loan===loan)))return;
     }while(Date.now()<limit);
     throw Error('Could not verify '+stack+' after restart. Check ota resident before retrying.');
   }
@@ -149,6 +154,19 @@
     report('Checking '+stack+' after reboot...');
     await confirmStack(job,stack,hash,channel,wait);
   }
+  async function changeLoan(job,live,state,enable,setup,report,wait=pause){
+    const reboot=state.recovery && state.stack==='s140';
+    const channel=reboot && await job.planRebootChannel();
+    let reply;
+    try{reply=await job.remote('ota resident loan '+(enable?'on':'off'));}
+    catch(error){if(!reboot||!uncertain(error))throw error;}
+    if(reply!==undefined && !/^OK\b/i.test(reply))throw Error('The repeater declined the Bluetooth storage mode.');
+    if(reboot){
+      report('Verifying Bluetooth storage mode after reboot...');
+      await confirmStack(job,'s140',live.dest.baseHash,channel,wait,enable);
+      await setup();
+    }
+  }
   async function before(job,context,setup,report){
     const {live,state,choice,override,residentFiles}=context;
     job.requireActive();
@@ -164,15 +182,14 @@
     if(!context.changes)return;
     if((await job.readDownload()).state!=='idle')throw Error('Changing the Bluetooth layout needs an idle repeater.');
     if(choice.requiresLoanOff||choice.requiresLoan){
-      const reply=await job.remote('ota resident loan '+(choice.requiresLoan?'on':'off'));
-      if(!/^OK\b/i.test(reply))throw Error('The repeater did not confirm the requested Bluetooth storage mode.');
+      await changeLoan(job,live,state,choice.requiresLoan,setup,report);
     }
     if(choice.requiresSwap){
       await transferStack(job,residentFiles.zephyr,live.dest.baseHash,report);
       await setup();
     }
     const actual=tiers.profile(await current(job,live.dest));
-    if(choice.requiresLoan&&(!actual.loan||actual.preapp!==151552)||
+    if(actual.lowRam!==state.lowRam||choice.requiresLoan&&(!actual.loan||actual.preapp!==151552)||
        choice.requiresSwap&&actual.stack!=='zephyr'||choice.requiresLoanOff&&actual.loan)
       throw Error('The receiver did not confirm the selected staging layout.');
   }
@@ -185,5 +202,5 @@
     await job.inspectRadios();
     await transferStack(job,context.residentFiles.s140,result.baseHash,report);
   }
-  return {prepare,before,after,describe,files,checkPins,transferStack};
+  return {prepare,before,after,describe,files,checkPins,transferStack,changeLoan};
 });

@@ -679,6 +679,25 @@ class ReleaseQualificationTest(unittest.TestCase):
             self.assertFalse((directory / 'stage').exists())
             self.assertEqual({p.name: p.read_bytes() for p in inputs.iterdir()}, before)
 
+    def test_sensor_pair_packaging_enforces_internal_repeater_limit_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            for target, flags, rejected in (
+                ("test_repeater", 0x10, True),
+                ("RAK_4631_repeater_unified_lora_ota", 0x30, True),
+                ("test_repeater_external", 0x04, False),
+                ("test_room_server", 0x10, False),
+                ("test_sensor", 0x10, False),
+            ):
+                with self.subTest(target=target):
+                    records = [self.sensor_record(Path(temp), sensor, target=target, flags=flags,
+                                                  extra_application=bytes(696 * 1024))
+                               for sensor in ("full", "reduced")]
+                    if rejected:
+                        with self.assertRaisesRegex(ValueError, "0xD4000"):
+                            package.validate_nrf52_sensor_pairs(records)
+                    else:
+                        package.validate_nrf52_sensor_pairs(records)
+
     def test_sensor_pair_requires_one_of_each_with_matching_packaged_identity_and_layout(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)

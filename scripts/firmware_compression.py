@@ -63,7 +63,8 @@ def install(env):
         shared = policy.is_rak_repeater(env.BoardConfig().get('build.mcu', ''), sources, values)
         shared = shared and policy._enabled(values.get('MESH_CLI_SHARE_REPLIES', '1'))
         codec = _load('stm32_companion_packed_cli')
-        env['MESH_DIRECT_REPLIES_ACTIVE'] = codec.install_direct_replies(env, files, shared)
+        formats = policy._enabled(values.get('MESH_CLI_PACK_FORMATS', '0'))
+        env['MESH_DIRECT_REPLIES_ACTIVE'] = codec.install_direct_replies(env, files, shared, pack_formats=formats)
 
 
 if 'Import' in globals():
