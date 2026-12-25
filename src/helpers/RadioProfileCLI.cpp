@@ -1418,6 +1418,18 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
   const bool health = kind == Health;
   if (!radio_ || !radio_->profiles()) { cli::formatError(reply, capacity, MESH_CLI_REPLY_TEXT("radio profiles unsupported", "unsupported")); return true; }
   if (command == text && *args && verb == Get && (temporary || base)) verb = Set;
+#if MESH_ENABLE_FHSS
+  if (radio_->profiles()->hoppingActive()) {
+    if (status && verb == Get && !*args) {
+      snprintf(reply, capacity, "> off (FHSS active)");
+      return true;
+    }
+    if (verb != Get && (base || temporary || scheduled)) {
+      cli::formatError(reply, capacity, "use set fhss off before changing radio2");
+      return true;
+    }
+  }
+#endif
 #if defined(MESH_W12_MULTISF_EXPERIMENT) && MESH_W12_MULTISF_EXPERIMENT
   if (radio_->w12MultiSfEnabled() && (base || temporary || scheduled) && verb != Get
       && radio_->trySetW12MultiSf(false, 5, 8) != RadioParamApplyResult::APPLIED) {

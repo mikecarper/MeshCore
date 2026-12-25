@@ -80,6 +80,9 @@ extern "C" caddr_t _sbrk(int increment);
 #undef RADIO_INTERRUPT_INTERNAL_
 #undef RADIO_INTERRUPT_INTERNAL_CustomSTM32WLx
 static RadioInterruptEvents radio_interrupt_events[RADIO_INTERRUPT_SLOT_COUNT];
+#if MESH_ENABLE_FHSS
+static volatile uint32_t hop_irq_ms[RADIO_INTERRUPT_SLOT_COUNT];
+#endif
 static RadioLibWrapper* radio_interrupt_owners[RADIO_INTERRUPT_SLOT_COUNT] = {};
 
 
@@ -146,6 +149,9 @@ static
   ICACHE_RAM_ATTR
 #endif
 void setFlag0() {
+#if MESH_ENABLE_FHSS
+  hop_irq_ms[0] = millis();
+#endif
   radio_interrupt_events[0].record();
 #if defined(ESP32_PLATFORM)
   mesh::esp32::signalPeripheralIdleRadioEvent();
@@ -161,6 +167,9 @@ static
   ICACHE_RAM_ATTR
 #endif
 void setFlag1() {
+#if MESH_ENABLE_FHSS
+  hop_irq_ms[1] = millis();
+#endif
   radio_interrupt_events[1].record();
 #if defined(ESP32_PLATFORM)
   mesh::esp32::signalPeripheralIdleRadioEvent();
@@ -995,9 +1004,16 @@ MC_RADIO_SWITCH_CONTROL(tune_profile) mesh::RadioParamApplyResult RadioLibWrappe
     return mesh::RadioParamApplyResult::BUSY;
   if (clock_changed) _profiles.resetSwitchTest();
 #endif
+#if MESH_ENABLE_FHSS
+  const auto p = _profiles.physicalParams(profile);
+#else
   const auto& p = _profiles.params(profile);
+#endif
   const uint16_t preamble = profilePreamble(profile);
   if (!_profile_refresh_required && !_profile_repair_required && _active_profile == profile && _profile_generation == _profiles.generation[profile]
+#if MESH_ENABLE_FHSS
+      && _cur_freq == p.freq && _cur_bw == p.bw && _cur_sf == p.sf && _cur_cr == p.cr
+#endif
       && _physical_preamble == preamble) return mesh::RadioParamApplyResult::APPLIED;
   if (!validateProfile(p)) return mesh::RadioParamApplyResult::FAILED;
   const bool dual_profile = _profiles.enabled();
@@ -1242,6 +1258,7 @@ void RadioLibWrapper::cacheBeaconRestoreParams() {
 mesh::RadioParamApplyResult RadioLibWrapper::prepareBeaconTransmit(
     const mesh::RadioProfileParams& p, int8_t power) {
   using Result = mesh::RadioParamApplyResult;
+  if (_profiles.hoppingActive()) return Result::FAILED;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (supportsOtaGfsk() && mesh::ota::gfsk::trackedBand(p.freq, p.bw)) return Result::FAILED;
 #endif
@@ -1387,7 +1404,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::prepareTransmitProfile(uint8_t prof
   if (_beacon_owned) return mesh::RadioParamApplyResult::BUSY;
 #endif
   if (!_profiles.canTransmit(profile, reply_rx_override)) return mesh::RadioParamApplyResult::FAILED;
-  if (_profiles.enabled() && (isChipBusy() || isPacketPendingOrReceiving())) {
+  if ((_profiles.enabled() || _profiles.hoppingActive()) && (isChipBusy() || isPacketPendingOrReceiving())) {
     return mesh::RadioParamApplyResult::BUSY;
   }
   return tuneProfile(profile);
@@ -1490,7 +1507,14 @@ void RadioLibWrapper::serviceProfileScan() {
     if (tuneProfile(0) == mesh::RadioParamApplyResult::FAILED && _active_profile == 1
         && !_profiles.primaryRecoveryPending()) ++_profiles.primary_return_failures;
   };
-  if (_profiles.enabled() && !_profile_rxps_suspended) {
+#if MESH_ENABLE_FHSS
+  const uint32_t hop_now = millis();
+  // A peer may have started while our startup timer was running. Wait for
+  // the FIFO and let the dispatcher decode that sample before originating.
+  _profiles.hopping.tick(hop_now, !_profiles.hopping.startDue(hop_now)
+      || (state == STATE_RX && !isChipBusy() && !isPacketPendingOrReceiving()));
+#endif
+  if ((_profiles.enabled() || _profiles.hoppingActive()) && !_profile_rxps_suspended) {
     const uint8_t resume = beginReconfigure();
     if (resume > 1) return;
     _profile_saved_rxps = _rx_ps_enabled;
@@ -1609,7 +1633,7 @@ void RadioLibWrapper::serviceProfileScan() {
     _profile_retry_at = millis() + 1000;
     if (!_profiles.secondaryOnly()) returnToPrimary();
   }
-  if (!_profiles.enabled() && _profile_rxps_suspended && _active_profile == 0
+  if (!_profiles.enabled() && !_profiles.hoppingActive() && _profile_rxps_suspended && _active_profile == 0
       && result == mesh::RadioParamApplyResult::APPLIED) {
     const uint8_t resume = beginReconfigure();
     if (resume > 1) return;
@@ -1787,7 +1811,7 @@ uint32_t RadioLibWrapper::getProfileAirtime(uint8_t profile, int len, uint8_t cr
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return profile == 0 ? mesh::ota::gfsk::airtimeMs(len, *_ota_gfsk_speed) : 0;
 #endif
-  if (!_profiles.enabled() && profile == 0 && cr == 0) return getEstAirtimeFor(len);
+  if (!_profiles.enabled() && profile == 0 && (cr == 0 || _profiles.hoppingActive())) return getEstAirtimeFor(len);
   const auto& p = _profiles.params(profile);
   if (!validateProfile(p)) return 0;
   const double symbol = mesh::RadioProfiles::symbolUs(p);
@@ -1967,7 +1991,11 @@ bool RadioLibWrapper::reserveGfskAirtime(uint8_t profile, int len, uint8_t cr, b
   using namespace mesh::ota::gfsk;
   if (!supportsOtaGfsk()) return true;
   if (profile > 1 || len <= 0 || len > MAX_TRANS_UNIT || _ota_gfsk_restore_pending) return false;
+#if MESH_ENABLE_FHSS
+  const auto p = _profiles.physicalParams(profile);
+#else
   const auto& p = _profiles.params(profile);
+#endif
 #if MESH_ENABLE_TX_BEACONS
   if (_beacon_owned) return !trackedBand(_cur_freq, _cur_bw);
 #endif
@@ -1996,6 +2024,7 @@ bool RadioLibWrapper::reserveGfskAirtime(uint8_t profile, int len, uint8_t cr, b
 
 mesh::RadioParamApplyResult RadioLibWrapper::trySetPrimaryParams(const mesh::RadioProfileParams& p,
     bool temporary, const uint32_t* timings) {
+  if (_profiles.hoppingActive()) return mesh::RadioParamApplyResult::FAILED;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (temporary) {
     const auto* profile = mesh::ota::gfsk::findProfile(p.freq, p.bw, p.sf, p.cr);
@@ -2731,6 +2760,7 @@ uint32_t RadioLibWrapper::carrierWaveRemainingMillis() const {
 
 mesh::RadioParamApplyResult RadioLibWrapper::setCarrierWave(uint8_t profile, uint32_t duration_ms) {
   using Result = mesh::RadioParamApplyResult;
+  if (duration_ms && _profiles.hoppingActive()) return Result::FAILED;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (duration_ms && profile < 2 && supportsOtaGfsk()
       && mesh::ota::gfsk::trackedBand(_profiles.params(profile).freq, 0)) return Result::FAILED;
@@ -2819,6 +2849,7 @@ bool RadioLibWrapper::supportsMorseTx() const {
 mesh::MorseTxResult RadioLibWrapper::startMorseTx(float frequency_mhz,
                                                 uint8_t wpm, const char* text) {
   using Result = mesh::MorseTxResult;
+  if (_profiles.hoppingActive()) return Result::Busy;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (supportsOtaGfsk() && mesh::ota::gfsk::trackedBand(frequency_mhz, 0)) return Result::InvalidFrequency;
 #endif
@@ -2979,6 +3010,7 @@ bool RadioLibWrapper::canAllocateMorseReceiver() const {
 mesh::MorseRxResult RadioLibWrapper::startMorseRx(float frequency_mhz,
                                                 uint8_t wpm, uint32_t duration_ms) {
   using Result = mesh::MorseRxResult;
+  if (_profiles.hoppingActive()) return Result::Busy;
   if (_profiles.secondaryOnly()) return Result::Busy;
 #if MESH_ENABLE_RADIO_DIRECTION
   if (!mesh::radioDirection::radioReceiveAllowed()) return Result::Failed;
@@ -3913,6 +3945,10 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
   #endif
   if (claimRadioInterrupt()) {
     last_radio_interrupt_millis = millis();   // ISR fired -> radio hardware is alive
+#if MESH_ENABLE_FHSS
+    const uint32_t rx_done_ms = _interrupt_slot < RADIO_INTERRUPT_SLOT_COUNT
+        ? hop_irq_ms[_interrupt_slot] : last_radio_interrupt_millis;
+#endif
     const bool packet_ready = isPacketReady();
     if (packet_ready) {
       _profiles.scan_health.hold(mesh::RadioProfileScanHealth::Receive);
@@ -3962,6 +3998,11 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
         //  Serial.print("  readData() -> "); Serial.println(len);
           n_recv++;
           last_recv_millis = millis();
+#if MESH_ENABLE_FHSS
+          if (_profiles.hoppingActive() && _active_profile == 0) {
+            _profiles.hopping.capture(_cur_freq, rx_done_ms, getEstAirtimeFor(len));
+          }
+#endif
           _rx_retry_pending = false;
           _rx_retry_delay_ms = 0;
         }
@@ -4154,6 +4195,21 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
     mesh::radiotrace::trace().context(_radio, _active_profile, _profile_generation);
     mesh::radiotrace::trace().transmitPrepare(_radio, mesh::radiotrace::nowUs(),
         mesh::radiotrace::fingerprint(bytes, len), static_cast<uint16_t>(len), _radio->getTimeOnAir(len));
+  }
+#endif
+#if MESH_ENABLE_FHSS
+  if (_profiles.hoppingActive()) {
+    const auto p = _profiles.physicalParams(0);
+    const uint32_t airtime = getEstAirtimeFor(len);
+    if (!_profile_rxps_suspended || _active_profile || !_params_valid
+        || _profile_refresh_required || _profile_repair_required
+        || _cur_freq != p.freq || _cur_bw != p.bw || _cur_sf != p.sf || _cur_cr != p.cr
+        || _physical_preamble != p.preamble || !airtime
+        || !_profiles.hopping.canStart(millis())) {
+      _board->onAfterTransmit();
+      return false;
+    }
+    _profiles.hopping.sent();
   }
 #endif
   int err = _radio->startTransmit((uint8_t *) bytes, len);

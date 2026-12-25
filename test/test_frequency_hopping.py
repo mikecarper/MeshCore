@@ -1,0 +1,317 @@
+"""Test FHSS on host. Set MESH_TEST_RADIOLIB_SRC to a RadioLib src directory for the SX1262 test."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+MOCK_RADIO = r"""
+#pragma once
+#include <RadioProfiles.h>
+inline unsigned long millis() { return 100; }
+namespace mesh {
+struct Radio {
+  RadioProfiles data;
+  RadioProfiles* profiles() { return &data; }
+  bool isCarrierWaveActive() const { return false; }
+  bool isMorseTxActive() const { return false; }
+  bool isMorseRxActive() const { return false; }
+  bool validateProfile(const RadioProfileParams& p) const {
+    return RadioProfiles::valid(p, false) && p.freq <= 960;
+  }
+};
+}
+"""
+
+HARNESS = r"""
+#include <cassert>
+#include <set>
+#define ATOMIC_FILE_WRITER_IMPLEMENTATION
+#include "FrequencyHoppingCLI.h"
+using namespace mesh;
+using Mode = FrequencyHopping::Mode;
+int main() {
+  Radio radio;
+  MemoryFS fs;
+#ifdef NRF52_PLATFORM
+  fs.rename_replaces = true;
+#endif
+  char reply[157];
+  auto run = [&](const char* cmd) {
+    assert(fhss::handle(radio, &fs, cmd, reply, sizeof reply));
+    return !strncmp(reply, "OK", 2);
+  };
+  auto& r = radio.data;
+  auto& h = r.hopping;
+  r.primary = {910.525f,62.5f,32,7,6};
+  r.secondary = {{912.5f,62.5f,32,7,5},RadioProfileMode::RxTx};
+  const auto saved = r.secondary;
+  r.cross = RadioCrossMode::On;
+  assert(fhss::load(radio,&fs,100) && !h.active() && r.enabled());
+  assert(run("set fhss default") && h.plan.count == 64);
+  assert(!r.enabled() && !r.canTransmit(1,true) && !r.canCross() && r.transmitMask(0)==1);
+  assert(r.secondary.params == saved.params && r.secondary.mode == saved.mode);
+  assert(run("set fhss 50,,902,928,125,7,5"));
+  const auto before=r.generation[0];
+  const uint32_t expected[] = {924100000,912140000,918380000,927740000,923580000,904340000};
+  for (unsigned i=0;i<6;i++) assert(h.frequencyHz(i)==expected[i]);
+  assert(run("set fhss 50,default,902,928,125,7,5"));
+  assert(before==r.generation[0]);
+  for (unsigned i=0;i<6;i++) assert(h.frequencyHz(i)==expected[i]);
+  assert(run("set fhss 50,0,902,928,125,7,5"));
+  assert(h.plan.seed==0 && h.frequencyHz(0)!=expected[0]);
+  assert(run("set fhss 64,,902,928,125,12,5"));
+  assert(h.plan.sf==12 && h.active());
+  assert(run("set fhss 64,4294967295,902.125,927.875,62.5,7,6"));
+  assert(h.plan.seed==UINT32_MAX && h.plan.bw_hz==62500);
+  assert(r.physicalParams(0).freq==h.targetMHz() && r.physicalParams(0).cr==6);
+  run("get fhss");
+  assert(strstr(reply,"64,4294967295,902.125,927.875,62.500,7,6 auto search"));
+  auto good=fs.files.at("/fhss");
+  Radio reboot;
+  assert(fhss::load(reboot,&fs,12) && reboot.data.hopping.mode==Mode::Auto);
+  for (uint8_t i=0;i<64;i++) assert(h.frequencyHz(i)==reboot.data.hopping.frequencyHz(i));
+  const auto generation=r.generation[0];
+  for (const char* bad: {"1,,902,928,125,7,5","129,,902,928,125,7,5","64,4294967296,902,928,125,7,5",
+      "64,-1,902,928,125,7,5","64,,928,902,125,7,5","64,,902,903,125,7,5",
+      "64,,902,928,7,125,5","64,,902,928,125,7,5,","64,,902,928,125,7,5garbage",
+      "64,,902,928,125,13,5","64,,902,928,100,7,5","64,,942,988,125,7,5",
+      "64,,902.0001,928,125,7,5","64,,902,928,125,7,9","64,,902,928,125,7"}) {
+    assert(!run((std::string("set fhss ")+bad).c_str()));
+    assert(fs.files.at("/fhss")==good && r.generation[0]==generation);
+  }
+  fs.fail_write=true;
+  assert(!run("set fhss off") && h.active() && fs.files.at("/fhss")==good);
+  fs.fail_write=false;
+  fs.files.at("/fhss")[4]^=1;
+  Radio corrupt;
+  assert(!fhss::load(corrupt,&fs,1) && !corrupt.data.hopping.active());
+  assert(run("set fhss off") && r.enabled() && r.canTransmit(1,true) && r.canCross());
+  assert(r.physicalParams(0)==r.primary && r.secondary.params==saved.params);
+  assert(fhss::load(reboot,&fs,12) && !reboot.data.hopping.active());
+  assert(run("set fhss on") && h.plan.seed==UINT32_MAX);
+
+  HopPlan p;
+  for (unsigned count=2;count<=HopPlan::MaxChannels;count++) {
+    p.count=count;
+    const uint32_t start=UINT32_MAX-112;
+    h.start(p,Mode::Leader,start);
+    std::set<uint32_t> frequencies;
+    for (unsigned i=0;i<count;i++) {
+      uint32_t t=start+400*i;
+      h.tick(t);
+      assert(h.slot()==i && h.frequencyHz(i)>902000000 && h.frequencyHz(i)<928000000);
+      frequencies.insert(h.frequencyHz(i));
+      assert(!h.canStart(t+9) && h.canStart(t+10) && h.canStart(t+19) && !h.canStart(t+20));
+      h.sent();
+      assert(!h.canStart(t+15));
+    }
+    assert(frequencies.size()==count);
+    h.tick(start+400*count*3);
+    assert(h.slot()==0);
+  }
+
+  // Originating traffic, passive discovery and independent uptime clocks.
+  p=HopPlan{};
+  h.start(p,Mode::Auto,123);
+  h.requestStart(200,120);
+  h.tick(369); assert(!h.canStart(369));
+  h.tick(370); assert(h.canStart(380) && h.slot()==0);
+  FrequencyHopping peer;
+  peer.start(p,Mode::Auto,0);
+  peer.requestStart(5000,300);
+  peer.capture(h.targetMHz(), 5115,100);
+  peer.acceptSample(5116);
+  peer.tick(5410); h.tick(780);
+  assert(peer.canStart(5410) && peer.targetMHz()==h.targetMHz());
+  peer.tick(95116); assert(peer.needsStart() && !peer.canStart(95126));
+
+  // A busy originator does not restart at slot zero after 90 seconds.
+  for (unsigned i=1;i<500;i++) {
+    h.tick(370+i*400);
+    assert(h.slot()==i%64 && h.canStart(380+i*400));
+    h.sent();
+  }
+  h.tick(300000);
+  assert(h.needsStart());
+  h.requestStart(300000,0);
+  h.tick(300050);
+  assert(h.slot()==500%64);
+
+  // Strict followers require a second distinct, in-phase slot.
+  peer.start(p,Mode::Follow,0);
+  peer.tick(10); assert(peer.slot()==1);
+  peer.capture(800.f,115,100); peer.acceptSample(116);
+  assert(!strcmp(peer.status(),"search"));
+  peer.capture(peer.targetMHz(),115,100); peer.acceptSample(116);
+  peer.capture(peer.targetMHz(),115,100); peer.acceptSample(117);
+  assert(!strcmp(peer.status(),"tentative"));
+  peer.tick(410); assert(!peer.canStart(410));
+  peer.capture(peer.targetMHz(),565,100); peer.acceptSample(566);
+  assert(!strcmp(peer.status(),"tentative"));
+  peer.tick(801);
+  peer.capture(peer.targetMHz(),919,100); peer.acceptSample(921);
+  assert(!strcmp(peer.status(),"locked"));
+  peer.tick(1211); assert(peer.canStart(1211));
+  peer.tick(91000); assert(!peer.canStart(91010) && !strcmp(peer.status(),"search"));
+
+  // Measure freshness from RX_DONE. A packet can span several hops, an
+  // entire permutation, and the 32-bit millisecond rollover.
+  for (uint32_t air : {371U, 400U, 401U, 1030U, 26300U}) {
+    const uint32_t start = UINT32_MAX - 200;
+    h.start(p, Mode::Leader, start);
+    peer.start(p, Mode::Follow, start);
+    const uint32_t done = start + 15 + air;
+    peer.capture(h.targetMHz(), done, air);
+    peer.acceptSample(done + 1);
+    h.tick(done + 1);
+    assert(!strcmp(peer.status(),"tentative") && peer.slot()==h.slot());
+    peer.capture(h.frequencyHz(0)/1000000.0f, done, air);
+    peer.acceptSample(done + 2);
+    assert(!strcmp(peer.status(),"tentative"));
+    const uint32_t next = start + ((air + 16)/400 + 1)*400;
+    h.tick(next);
+    const float tx = h.targetMHz();
+    const uint32_t end = next + 15 + air;
+    peer.tick(end);
+    peer.capture(tx, end, air);
+    peer.acceptSample(end + 1);
+    h.tick(end + 1);
+    assert(!strcmp(peer.status(),"locked") && peer.targetMHz()==h.targetMHz());
+  }
+  peer.start(p,Mode::Auto,0);
+  peer.capture(peer.targetMHz(),1250,1200);
+  peer.acceptSample(1650);
+  assert(!strcmp(peer.status(),"search"));
+}
+"""
+
+DISPATCHER = r"""
+struct Parser : Dispatcher {
+  using Dispatcher::Dispatcher;
+  using mesh::Dispatcher::tryParsePacket;
+};
+int main() {
+  {
+    Fixture longFrame;
+    longFrame.r.expose_profiles=true;
+    auto& clock=longFrame.r.profiles_data.hopping;
+    mesh::HopPlan p;
+    assert(mesh::HopPlan::parse("50,,902,928,125,12,5",p));
+    clock.start(p,mesh::FrequencyHopping::Mode::Leader,100);
+    longFrame.r.outcomes={Radio::Success};
+    longFrame.r.packet_airtime=9806; // 254 bytes, SF12/BW125, CR5, 32 symbols
+    auto* packet=longFrame.d.obtainNewPacket();
+    assert(packet);
+    packet->header=ROUTE_TYPE_TRANSPORT_DIRECT | (PAYLOAD_TYPE_RAW_CUSTOM << 2);
+    packet->setPathHashSizeAndCount(2,32);
+    memset(packet->path,0x55,sizeof packet->path);
+    packet->payload_len=MAX_PACKET_PAYLOAD;
+    memset(packet->payload,0xAB,sizeof packet->payload);
+    assert(packet->getRawLength()==254);
+    Parser parser(longFrame.r,longFrame.c,longFrame.m);
+    mesh::Packet received;
+    uint8_t raw[MAX_TRANS_UNIT]={packet->header};
+    raw[5]=packet->path_len;
+    assert(parser.tryParsePacket(&received,raw,254) && received.payload_len==184);
+    assert(!parser.tryParsePacket(&received,raw,255)); // 185 payload bytes
+    assert(longFrame.d.sendPacket(packet,1));
+    longFrame.loop(110);
+    assert(longFrame.r.calls==1 && longFrame.r.sending);
+    clock.sent();
+    longFrame.r.sending=false; // withhold simulated TxDone
+    for (uint32_t t=500;t<9916;t+=400) {
+      clock.tick(t);
+      longFrame.loop(t);
+      assert(!longFrame.d.failed && !longFrame.d.complete && longFrame.r.calls==1);
+    }
+    longFrame.r.sending=true;
+    longFrame.loop(9916);
+    assert(longFrame.d.complete==1 && !longFrame.d.failed && clock.slot()==24);
+  }
+  Fixture f;
+  f.r.expose_profiles = true;
+  auto& hop = f.r.profiles_data.hopping;
+  hop.start({}, mesh::FrequencyHopping::Mode::Leader,100);
+  f.r.outcomes={Radio::Success,Radio::Success};
+  f.queue(10,1); f.queue(20,1);
+  f.loop(101); f.loop(109);
+  assert(!f.r.calls && f.m.getOutboundTotal()==2);
+  f.loop(110); assert(f.r.calls==1); hop.sent(); f.loop(111); f.loop(115);
+  f.loop(400); assert(f.r.calls==1 && f.m.getOutboundTotal()==1);
+  hop.tick(500); f.loop(521); assert(f.r.calls==1);
+  hop.tick(900); f.loop(913); assert(f.r.calls==2);
+  f.loop(914); assert(f.d.complete==2 && !f.d.failed);
+  hop.start({},mesh::FrequencyHopping::Mode::Follow,1000);
+  f.queue(30,1);
+  for (unsigned i=0;i<150;i++) { hop.tick(1012+i*400); f.loop(1012+i*400); }
+  assert(f.r.calls==2 && f.m.getOutboundTotal()==1);
+}
+"""
+
+
+class FrequencyHoppingTests(unittest.TestCase):
+    def build_run(self, work, source, flags):
+        (work / "test.cpp").write_text(source)
+        exe = work / ("test.exe" if os.name == "nt" else "test")
+        args = [os.environ.get("CXX", "g++"), "-std=c++17", "-DMESH_ENABLE_FHSS=1"]
+        if os.name != "nt":
+            args += ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
+        subprocess.run(args + flags + ["-Isrc", str(work / "test.cpp"), "-o", str(exe)],
+                       cwd=ROOT, check=True, timeout=90)
+        subprocess.run([str(exe)], check=True, timeout=15, env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"))
+
+    def test_commands_storage_and_timing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            (work / "Dispatcher.h").write_text(MOCK_RADIO)
+            (work / "helpers").mkdir()
+            transaction = (ROOT / "src/helpers/ContactFileTransaction.h").read_text()
+            transaction = transaction.replace('#include "IdentityStore.h"', '#include <helpers/IdentityStore.h>')
+            (work / "helpers/ContactFileTransaction.h").write_text(transaction)
+            for platform in ("ESP32_PLATFORM", "NRF52_PLATFORM"):
+                with self.subTest(platform=platform):
+                    self.build_run(work, HARNESS, ["-D" + platform, "-I" + str(work),
+                        "-Itest/fixtures/radio_profiles/mocks", "-Isrc/helpers", "-Iexamples/simple_repeater"])
+
+    def test_dispatcher_queue(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = (ROOT / "test/fixtures/pre_tx_retry/main.cpp").read_text().split("int main()")[0]
+            self.build_run(Path(temp), fixture + DISPATCHER, ["-DMESH_W12_PRAM_SEQ_TX_LAB=1",
+                "-Itest/mocks", "src/Dispatcher.cpp", "src/Packet.cpp", "src/helpers/StaticPoolPacketManager.cpp"])
+
+    def test_sx1262_raw_255(self):
+        src = os.environ.get("MESH_TEST_RADIOLIB_SRC")
+        if not src:
+            self.skipTest("Set MESH_TEST_RADIOLIB_SRC to the RadioLib src directory")
+        if __package__:
+            from .cpp_source import body
+        else:
+            from cpp_source import body
+        lib = Path(src).resolve()
+        wrapper = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
+        methods = "\n".join(body(wrapper, sig) for sig in (
+            "uint32_t RadioLibWrapper::getEstAirtimeFor(",
+            "bool RadioLibWrapper::startSendRaw(",
+            "bool RadioLibWrapper::isSendComplete("))
+        fixture = (ROOT / "test/fixtures/fhss_sx1262/main.cpp").read_text()
+        sources = ["Hal.cpp", "protocols/PhysicalLayer/PhysicalLayer.cpp",
+                   "utils/Utils.cpp", "utils/CRC.cpp", "utils/ConvCode.cpp"]
+        sources += ["modules/SX126x/" + name + ".cpp" for name in
+                    ("SX1262", "SX126x", "SX126x_commands", "SX126x_config", "SX126x_LR_FHSS")]
+        with tempfile.TemporaryDirectory() as temp:
+            flags = ["-std=c++20", "-DRADIOLIB_STATIC_ONLY=1", "-I" + str(lib)]
+            # RadioLib 7.8.1 standby issues an empty NOP via memcpy(dst, NULL, 0).
+            # Limit the nonnull exception to the upstream SPI translation unit.
+            module = Path(temp) / "Module.o"
+            checks = [] if os.name == "nt" else ["-fno-pie", "-fsanitize=address,undefined",
+                                                 "-fno-sanitize=nonnull-attribute", "-fno-sanitize-recover=all"]
+            subprocess.run([os.environ.get("CXX", "g++"), *flags, *checks, "-c", str(lib / "Module.cpp"),
+                            "-o", str(module)], check=True, timeout=60)
+            self.build_run(Path(temp), fixture.replace("@METHODS@", methods),
+                           [*flags, str(module), *[str(lib / name) for name in sources]])
+
+
+if __name__ == "__main__":
+    unittest.main()

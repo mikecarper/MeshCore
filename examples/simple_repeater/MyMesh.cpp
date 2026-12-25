@@ -1,6 +1,9 @@
 #include <helpers/FloodProfilePolicy.h>
 #include <helpers/CLIReplyText.h>
 #include "MyMesh.h"
+#if MESH_ENABLE_FHSS
+#include "FrequencyHoppingCLI.h"
+#endif
 #if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
 #include <helpers/esp32/ObserverHostname.h>
 #endif
@@ -4657,6 +4660,9 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
   }
   board.setLoRaFemPaGainEnabled(_prefs.radio_fem_txgain);
   setRxPowerSaving(_prefs.rx_powersaving_enabled, _prefs.rx_ps_rx_us, _prefs.rx_ps_sleep_us);
+#if MESH_ENABLE_FHSS
+  if (!saved_radio_apply_pending) refreshHoppingParams();
+#endif
   mesh::hilStartupTrace("mesh_radio_ready");
 
   board.attachDynamicPrefs(_prefs.getCustom());
@@ -5038,6 +5044,40 @@ bool MyMesh::applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint
   active_cr = cr;
   return true;
 }
+
+#if MESH_ENABLE_FHSS
+void MyMesh::refreshHoppingParams() {
+  if (hop_load_pending) {
+    hop_load_pending = false;
+    if (!mesh::fhss::load(*_radio, _fs, millis()))
+      MESH_DEBUG_PRINTLN("Invalid FHSS settings, keeping fixed radio");
+  }
+  auto* profiles = _radio->profiles();
+  if (!profiles) return;
+  const auto p = profiles->physicalParams(0);
+  active_bw = p.bw;
+  active_sf = p.sf;
+  active_cr = p.cr;
+}
+
+bool MyMesh::handleHoppingCommand(const char* command, char* reply) {
+  auto* profiles = _radio->profiles();
+  if (profiles && profiles->hoppingActive() && (!strncmp(command, "set radio ", 10)
+      || !strncmp(command, "set tempradio ", 14) || !strcmp(command, "set radio.mode tx"))) {
+    strcpy(reply, "Err - use set fhss off before changing radio");
+    return true;
+  }
+  if (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off")
+      && (hop_load_pending || saved_radio_apply_pending || _cli.hasPendingRadioSettings()
+          || _cli.radioProfiles().hasReplyMutation())) {
+    strcpy(reply, "Err - radio change pending");
+    return true;
+  }
+  if (!mesh::fhss::handle(*_radio, _fs, command, reply, 157)) return false;
+  if (!strncmp(reply, "OK", 2)) refreshHoppingParams();
+  return true;
+}
+#endif
 
 bool MyMesh::applySavedRadioParams() {
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
@@ -5876,6 +5916,9 @@ void MyMesh::processScheduledRadioSettings(bool tx_gap) {
       && !scheduled_temp_radio_started && !apply_failed) {
     if (applySavedRadioParams()) {
       saved_radio_apply_pending = false;
+#if MESH_ENABLE_FHSS
+      if (hop_load_pending) refreshHoppingParams();
+#endif
       temp_radio_applied = false;
       if (radio_timing.isTemporary()) setTempRadioTiming(0);
     } else {
@@ -5951,6 +5994,9 @@ uint32_t MyMesh::getPowerSaveSleepSeconds(uint32_t max_secs) const {
 }
 
 uint32_t MyMesh::getPowerSaveSleepMilliseconds(uint32_t max_ms, bool allow_rs232_cpu_idle) const {
+#if MESH_ENABLE_FHSS
+  if (_radio->profiles() && _radio->profiles()->hoppingActive()) return 0;
+#endif
   using mesh::powerdiag::mask;
   using mesh::powerdiag::Reason;
   const mesh::powerdiag::Mask pending = max_ms ? pendingWorkReason(allow_rs232_cpu_idle) : mask(Reason::NoWake);
@@ -13753,6 +13799,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
       return;
     }
   }
+#if MESH_ENABLE_FHSS
+  if (handleHoppingCommand(command, reply)) return;
+#endif
   if (handleDiscoveryResponseCommand(command, reply, 157)
       || handleGuestCommand(command, reply, 157)
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)
@@ -13780,6 +13829,9 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     }
   }
 
+#if MESH_ENABLE_FHSS
+  if (handleHoppingCommand(command, reply)) return;
+#endif
   if (handleDiscoveryResponseCommand(command, reply, 157)
       || handleGuestCommand(command, reply, 157)
       || mesh::cli::handleGuestsGet(acl, command, reply, 157)

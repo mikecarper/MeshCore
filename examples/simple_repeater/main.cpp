@@ -907,6 +907,9 @@ void loop() {
   const bool pace_radio2 = radio_driver.canPaceRadioProfiles();
   // A complete 300 kbps GFSK frame can arrive during the normal idle yield.
   if (!gfsk_ota_active && radio_driver.isInRecvMode() && !radio_driver.hasPendingRadioInterrupt()
+#if MESH_ENABLE_FHSS
+      && !(radio_driver.profiles() && radio_driver.profiles()->hoppingActive())
+#endif
       && (!dual_radio || pace_radio2) && !radio_driver.isRxPowerSavingEnabled()
       && (pace_radio2 || !the_mesh.getNodePrefs()->powersaving_enabled || board.isUsbDataConnected()
           || board.isUsbSleepHeld()
@@ -1139,7 +1142,11 @@ void loop() {
 
 #if defined(ESP32_PLATFORM)
 #if defined(HELTEC_LORA_V4)
-  if (gfsk_ota_active) {
+  if (gfsk_ota_active
+#if MESH_ENABLE_FHSS
+      || (radio_driver.profiles() && radio_driver.profiles()->hoppingActive())
+#endif
+      ) {
     if (!radio_driver.hasPendingRadioInterrupt()) delay(1);
   } else if (!morse_timing && single_radio_wait_ms < V4IdleYieldMs
 #if defined(WITH_RS232_BRIDGE)

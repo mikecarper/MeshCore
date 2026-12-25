@@ -267,6 +267,9 @@ bool Dispatcher::startOutboundTransmit() {
   uint8_t default_cr = getDefaultTxCodingRate();
   if (_radio->profiles()) default_cr = _radio->profiles()->params(outbound->radio_profile).cr;
   if (
+#if MESH_ENABLE_FHSS
+      (!_radio->profiles() || !_radio->profiles()->hoppingActive()) &&
+#endif
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
       !_radio->isOtaGfskActive() &&
 #endif
@@ -1232,6 +1235,12 @@ void Dispatcher::loop() {
         return;
       }
       if (!millisHasNowPassed(outbound_radio_retry_at)) return;
+#if MESH_ENABLE_FHSS
+      if (auto* profiles = _radio->profiles()) {
+        if (profiles->hopping.needsStart()) profiles->hopping.requestStart(_ms->getMillis(), getCADFailRetryDelay());
+        if (!profiles->hopping.canStart(_ms->getMillis(), getCADEnabled())) return;
+      }
+#endif
       if (!restoreOutboundTxOverrides()) {
         // Release a failed retained retry; restoration itself remains pending
         // while normal RX/watchdog service and future queued work continue.
@@ -1282,6 +1291,9 @@ void Dispatcher::loop() {
       } else {
         uint32_t retry_delay;
         const auto channel = checkTransmitChannel(outbound, retry_delay);
+#if MESH_ENABLE_FHSS
+        if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
+#endif
         if (channel == ChannelAdmission::Wait) {
           outbound_radio_retry_at = futureMillis(retry_delay);
           return;
@@ -1753,6 +1765,10 @@ void Dispatcher::checkRecv() {
             pkt->lr2021_frequency = packet_frequency;
 #endif
             last_meshcore_recv_millis = _ms->getMillis();
+#if MESH_ENABLE_FHSS
+            if (profile == 0 && profiles && profiles->hoppingActive())
+              _radio->profiles()->hopping.acceptSample(last_meshcore_recv_millis);
+#endif
             if (auto* p = _radio->profiles()) ++p->rx_packets[pkt->radio_profile];
             pkt->_snr = snr * 4.0f;
             pkt->_rssi = (int16_t)rssi;
@@ -1990,6 +2006,12 @@ void Dispatcher::checkSend() {
     }
   }
   if (!millisHasNowPassed(next_tx_time)) return;
+#if MESH_ENABLE_FHSS
+  if (auto* profiles = _radio->profiles()) {
+    if (profiles->hopping.needsStart()) profiles->hopping.requestStart(now, getCADFailRetryDelay());
+    if (!profiles->hopping.canStart(now, getCADEnabled())) return;
+  }
+#endif
   updateTxBudget();
 
   uint32_t est_airtime = validRadioAirtime(pending && _radio->profiles()
@@ -2060,6 +2082,10 @@ void Dispatcher::checkSend() {
 
   uint32_t retry_delay;
   const auto channel = checkTransmitChannel(pending, retry_delay);
+#if MESH_ENABLE_FHSS
+  // A slow CAD or retune can miss this boundary. Keep the queued packet.
+  if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
+#endif
   if (channel == ChannelAdmission::Wait) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
     bridge::yieldEspNowTx(_ms->getMillis());

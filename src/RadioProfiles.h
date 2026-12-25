@@ -6,6 +6,9 @@
 #include <string.h>
 #include "RadioTxPolicy.h"
 #include "helpers/RadioProfileScanHealth.h"
+#if MESH_ENABLE_FHSS
+#include "FrequencyHopping.h"
+#endif
 
 namespace mesh {
 
@@ -72,6 +75,29 @@ class RadioProfiles {
 
   RadioProfileParams primary;
   RadioProfileConfig secondary;
+#if MESH_ENABLE_FHSS
+  FrequencyHopping hopping;
+  static RadioProfileParams hopParams(const HopPlan& plan, float frequency) {
+    RadioProfileParams p;
+    p.freq = frequency;
+    p.bw = plan.bandwidth();
+    p.preamble = HopPlan::Preamble;
+    p.sf = plan.sf;
+    p.cr = plan.cr;
+    return p;
+  }
+  RadioProfileParams physicalParams(uint8_t profile) const {
+    if (profile || !hopping.active()) return params(profile);
+    return hopParams(hopping.plan, hopping.targetMHz());
+  }
+#endif
+  bool hoppingActive() const {
+#if MESH_ENABLE_FHSS
+    return hopping.active();
+#else
+    return false;
+#endif
+  }
   bool primary_temporary = false;
   bool secondary_temporary = false;
   RadioCrossMode cross = RadioCrossMode::Off;
@@ -101,7 +127,7 @@ class RadioProfiles {
   char secondary_only_owner[17] = {};
   uint32_t secondary_only_generation = 0;
   bool secondaryOnly() const {
-    return secondary_only_owner[0] && secondary_temporary && !primary_temporary
+    return !hoppingActive() && secondary_only_owner[0] && secondary_temporary && !primary_temporary
         && secondary.mode == RadioProfileMode::RxTx
         && secondary.params.protocol == RadioProfileProtocol::MeshCore
         && secondary_only_generation == generation[1];
@@ -164,14 +190,15 @@ class RadioProfiles {
     return guarded > UINT32_MAX ? UINT32_MAX : uint32_t(guarded);
   }
 
-  bool enabled() const { return secondary.mode != RadioProfileMode::Off; }
+  bool enabled() const { return !hoppingActive() && secondary.mode != RadioProfileMode::Off; }
   bool canTransmit(uint8_t profile, bool reply_rx_override = false) const {
+    if (hoppingActive()) return profile == 0;
     return (profile == 0 && !secondaryOnly()) || (profile == 1
         && (!primaryRecoveryPending() || secondaryOnly()) && (secondary.mode == RadioProfileMode::RxTx
         || (reply_rx_override && secondary.mode == RadioProfileMode::Rx)));
   }
   bool canCross() const {
-    return !secondaryOnly() && primary.protocol == secondary.params.protocol
+    return !hoppingActive() && !secondaryOnly() && primary.protocol == secondary.params.protocol
         && (cross == RadioCrossMode::On || (cross == RadioCrossMode::Auto
         && primary_temporary == secondary_temporary));
   }

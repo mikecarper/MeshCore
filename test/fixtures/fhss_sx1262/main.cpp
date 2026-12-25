@@ -1,0 +1,120 @@
+// Real RadioLib SX1262 with the SPI bus replaced by a register/FIFO recorder.
+#include <modules/SX126x/SX1262.h>
+#include <RadioProfiles.h>
+#include <helpers/radiolib/RadioAirtime.h>
+#include <helpers/ota/OtaDirectWire.h>
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+
+struct Bus : RadioLibHal {
+  uint8_t registers[65536] = {}, fifo[255] = {}, modulation[4] = {};
+  unsigned starts = 0, length = 0;
+  uint32_t us = 0;
+  bool done = false;
+  Bus() : RadioLibHal(0,1,0,1,1,0) {
+    memcpy(registers + RADIOLIB_SX126X_REG_VERSION_STRING, RADIOLIB_SX1262_CHIP_TYPE, 6);
+  }
+  void pinMode(uint32_t, uint32_t) override {}
+  void digitalWrite(uint32_t, uint32_t) override {}
+  uint32_t digitalRead(uint32_t) override { return 0; }
+  void attachInterrupt(uint32_t, void (*)(), uint32_t) override {}
+  void detachInterrupt(uint32_t) override {}
+  void delay(RadioLibTime_t t) override { us += t * 1000; }
+  void delayMicroseconds(RadioLibTime_t t) override { us += t; }
+  RadioLibTime_t millis() override { return us / 1000; }
+  RadioLibTime_t micros() override { return us; }
+  long pulseIn(uint32_t,uint32_t,RadioLibTime_t) override { return 0; }
+  void spiBegin() override {}
+  void spiBeginTransaction() override {}
+  void spiEndTransaction() override {}
+  void spiEnd() override {}
+  void spiTransfer(uint8_t* out, size_t n, uint8_t* in) override {
+    memset(in, 0, n);
+    if (n > 1) in[1] = 0x24;
+    switch (out[0]) {
+      case RADIOLIB_SX126X_CMD_GET_PACKET_TYPE: in[2] = RADIOLIB_SX126X_PACKET_TYPE_LORA; break;
+      case RADIOLIB_SX126X_CMD_GET_IRQ_STATUS: in[3] = done ? RADIOLIB_SX126X_IRQ_TX_DONE : 0; break;
+      case RADIOLIB_SX126X_CMD_READ_REGISTER:
+        memcpy(in + 4, registers + (out[1] << 8) + out[2], n - 4); break;
+      case RADIOLIB_SX126X_CMD_WRITE_REGISTER:
+        memcpy(registers + (out[1] << 8) + out[2], out + 3, n - 3); break;
+      case RADIOLIB_SX126X_CMD_SET_MODULATION_PARAMS:
+        memcpy(modulation, out + 1, sizeof modulation); break;
+      case RADIOLIB_SX126X_CMD_SET_PACKET_PARAMS:
+        length = out[4]; break;
+      case RADIOLIB_SX126X_CMD_WRITE_BUFFER:
+        assert(out[1] == 0 && n == length + 2 && length <= sizeof fifo);
+        memcpy(fifo, out + 2, length); break;
+      case RADIOLIB_SX126X_CMD_SET_TX:
+        assert(n == 4 && !out[1] && !out[2] && !out[3]);
+        ++starts; break;
+    }
+  }
+};
+
+static uint32_t now;
+uint32_t millis() { return now; }
+struct Board { void onBeforeTransmit() {} void onAfterTransmit() {} };
+enum { STATE_IDLE, STATE_TX_WAIT };
+#define MESH_DEBUG_PRINTLN(...) ((void)0)
+struct RadioLibWrapper {
+  SX1262* _radio;
+  Bus* bus;
+  Board board, *_board = &board;
+  mesh::RadioProfiles _profiles;
+  bool _cw_active=false, _rx_hold_continuous=false, _profile_rxps_suspended=true;
+  bool _params_valid=true, _profile_refresh_required=false, _profile_repair_required=false;
+  bool _loop_event_pending=false;
+  int _active_profile=0, _irq_probe_failures=0, state=STATE_IDLE, n_sent=0;
+  float _cur_freq=0, _cur_bw=125;
+  int _cur_sf=12, _cur_cr=5, _physical_preamble=32;
+  bool hasPendingRadioInterrupt() const { return bus->done; }
+  bool claimRadioInterrupt() const { return bus->done; }
+  void stopReceiveDutyCycle() {}
+  void idle() { state = STATE_IDLE; }
+  void recoverRadio(bool) { assert(false); }
+  uint32_t getEstAirtimeFor(int);
+  bool startSendRaw(const uint8_t*,int);
+  bool isSendComplete();
+};
+@METHODS@
+
+int main() {
+  Bus bus;
+  Module module(&bus,1,2,3,4);
+  SX1262 radio(&module);
+  RadioLibWrapper w{&radio, &bus};
+  mesh::HopPlan plan;
+  assert(mesh::HopPlan::parse("50,,902,928,125,12,5", plan));
+  auto& h = w._profiles.hopping;
+  h.start(plan, mesh::FrequencyHopping::Mode::Leader, 0);
+  w._cur_freq = h.targetMHz();
+  assert(radio.begin(w._cur_freq, 125, 12, 5, 0x12, 10, 32, 0) == RADIOLIB_ERR_NONE);
+  assert(bus.modulation[0]==12 && bus.modulation[1]==RADIOLIB_SX126X_LORA_BW_125_0);
+  assert(bus.modulation[2]==1 && bus.modulation[3]==1); // CR4/5, LDRO enabled
+  uint8_t message[253] = {mesh::ota::OTA_DATA}, frame[255];
+  for (unsigned i=1; i<sizeof message; ++i) message[i]=uint8_t(i);
+  assert(mesh::ota::ota_direct_wire_encode(frame,sizeof frame,message,sizeof message)==255);
+  assert(radio.getTimeOnAir(255)==9805824 && w.getEstAirtimeFor(255)==9806);
+  assert(radio.getTimeOnAir(254)==radio.getTimeOnAir(255));
+  const float initial = w._cur_freq;
+  now = 15;
+  assert(w.startSendRaw(frame,sizeof frame));
+  assert(bus.starts==1 && bus.length==255 && !memcmp(bus.fifo,frame,255));
+  for (now=400; now<=9600; now+=400) {
+    h.tick(now);
+    assert(!w.isSendComplete() && w.state==STATE_TX_WAIT && bus.starts==1);
+  }
+  now=9821;
+  bus.done=true;
+  assert(w.isSendComplete() && w.n_sent==1 && h.slot()==24);
+  mesh::FrequencyHopping peer;
+  peer.start(plan,mesh::FrequencyHopping::Mode::Auto,0);
+  peer.capture(initial,now,9806);
+  peer.acceptSample(now);
+  assert(peer.slot()==24 && peer.targetMHz()==h.targetMHz() && !peer.canStart(now));
+  h.tick(10010); peer.tick(10010);
+  assert(peer.slot()==25 && peer.canStart(10010) && peer.targetMHz()==h.targetMHz());
+  puts("SX1262 SF12 BW125 CR5 LDRO 32-symbol preamble, 255 bytes, 9805824 us, 24 boundaries, next TX slot 25");
+}

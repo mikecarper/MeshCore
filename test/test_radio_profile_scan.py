@@ -144,6 +144,66 @@ struct RadioLibWrapper {
 @METHODS@
 int main() {
   using Result=mesh::RadioParamApplyResult;
+#if MESH_ENABLE_FHSS
+  {
+    RadioLibWrapper w;
+    auto& p = w._profiles;
+    using Mode = mesh::FrequencyHopping::Mode;
+    const auto saved = p.primary;
+    p.hopping.start({}, Mode::Leader, millis());
+    ++p.generation[0];
+    w.serviceProfileScan();
+    assert(w._profile_rxps_suspended && !w._rx_ps_enabled && !w._rx_ps_armed);
+    assert(w._cur_freq == p.hopping.targetMHz() && w._cur_bw == 125);
+    const auto first = w._cur_freq;
+    const auto gen = w._profile_generation;
+    w.packet = true;
+    elapsed_us += 400000;
+    w.serviceProfileScan();
+    assert(w._cur_freq == first && first != p.hopping.targetMHz());
+    assert(w.prepareTransmitProfile(0) == Result::BUSY);
+    w.packet = false;
+    w.serviceProfileScan();
+    assert(w._cur_freq == p.hopping.targetMHz() && w._profile_generation == gen);
+    const auto tx_frequency = w._cur_freq;
+    w.state = STATE_TX_WAIT;
+    for (unsigned i = 0; i < 3; ++i) {
+      elapsed_us += 400000;
+      w.serviceProfileScan();
+      assert(w._cur_freq == tx_frequency && w.state == STATE_TX_WAIT);
+    }
+    w.state = STATE_RX;
+    w.serviceProfileScan();
+    assert(p.hopping.slot() == 4 && w._cur_freq == p.hopping.targetMHz());
+    assert(w._profile_generation == gen);
+    assert(p.primary == saved);
+    p.hopping.start({}, Mode::Off, millis());
+    ++p.generation[0];
+    w.serviceProfileScan();
+    assert(w._cur_freq == saved.freq && w._cur_bw == saved.bw && w._rx_ps_enabled);
+    w.enable();
+    assert(p.enabled());
+    p.hopping.start({}, Mode::Auto, millis());
+    ++p.generation[0];
+    w.serviceProfileScan();
+    assert(!p.enabled() && w._active_profile == 0 && w._cur_freq == p.hopping.targetMHz());
+    assert(w.prepareTransmitProfile(1, true) == Result::FAILED);
+    p.hopping.requestStart(millis(), 0);
+    w.packet = true;
+    elapsed_us += 100000;
+    w.serviceProfileScan();
+    assert(p.hopping.startDue(millis()) && !p.hopping.canStart(millis()+10));
+    p.hopping.capture(w._cur_freq, millis(), 80);
+    p.hopping.acceptSample(millis());
+    w.packet = false;
+    assert(!p.hopping.startDue(millis()) && !strcmp(p.hopping.status(),"locked"));
+    p.hopping.start({}, Mode::Off, millis());
+    ++p.generation[0];
+    w.serviceProfileScan();
+    assert(p.enabled() && p.secondary.params.freq == 910.5f);
+    assert(w.prepareTransmitProfile(1) == Result::APPLIED && w._cur_freq == 910.5f);
+  }
+#endif
 #ifdef TEST_PRIMARY_PROFILE_RECOVERY
   for (bool hard_reset : {false, true}) {
     RadioLibWrapper w;
@@ -551,12 +611,14 @@ class ProfileScanTest(unittest.TestCase):
             cpp=Path(folder)/'test.cpp'; exe=Path(folder)/'test.exe'
             (Path(folder)/'Arduino.h').write_text('#pragma once\n#include <cstdint>\n#include <cmath>\n')
             cpp.write_text(HARNESS.replace('@METHODS@',methods))
-            result=subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-Wall','-Wextra',
-                '-DTEST_PRIMARY_PROFILE_RECOVERY=1',
-                '-I',folder,'-I',str(ROOT/'src'),'-I',str(ROOT/'src'),str(cpp),'-o',str(exe)],capture_output=True,text=True)
-            self.assertEqual(result.returncode,0,result.stderr)
-            result=subprocess.run([str(exe)],capture_output=True,text=True)
-            self.assertEqual(result.returncode,0,result.stderr)
+            for fhss in (0, 1):
+                with self.subTest(fhss=fhss):
+                    result=subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-Wall','-Wextra',
+                        '-DTEST_PRIMARY_PROFILE_RECOVERY=1', f'-DMESH_ENABLE_FHSS={fhss}',
+                        '-I',folder,'-I',str(ROOT/'src'),str(cpp),'-o',str(exe)],capture_output=True,text=True)
+                    self.assertEqual(result.returncode,0,result.stderr)
+                    result=subprocess.run([str(exe)],capture_output=True,text=True)
+                    self.assertEqual(result.returncode,0,result.stderr)
 
     def test_warm_oscillator_is_not_used_before_tcxo_reinitialization(self):
         source=(ROOT/'src/helpers/radiolib/CustomSX1262.h').read_text()

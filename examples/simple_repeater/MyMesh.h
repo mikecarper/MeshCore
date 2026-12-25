@@ -1101,6 +1101,11 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   void handleBatteryCmd(const char* args, char* reply);
   bool applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint16_t preamble = 0, bool temporary = false);
   bool applySavedRadioParams();
+#if MESH_ENABLE_FHSS
+  bool hop_load_pending = true;
+  void refreshHoppingParams();
+  bool handleHoppingCommand(const char* command, char* reply);
+#endif
   void queueSavedRadioApply();
   void refreshScheduledRadioState();
   bool saveScheduledRadioSettings(int replacement_slot = -1,
