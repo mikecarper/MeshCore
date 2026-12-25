@@ -4,6 +4,15 @@
 
 # LoRa frequency hopping (FHSS)
 
+**860–930 MHz** is the amplifier range on the Heltec T096 and high-power
+WiFi LoRa 32 V4.2 and V4.3. Heltec rates the complete boards for **863–928 MHz**.
+The Mercerwood test covered **902–928 MHz**. Output and receive sensitivity
+at the outer edges of the amplifier range remain unverified.
+
+Check [boards above 22 dBm](#boards-above-22-dbm) before choosing a range.
+Use the overlap of the fitted modules, filters and antennas at both ends.
+The [radio chip](#frequency-ranges-by-chip) can often tune much farther.
+
 ## Quick start
 
 Use the same command on each participating radio, including the Companion.
@@ -32,6 +41,7 @@ A fixed-frequency Companion cannot follow the network.
 | Goal | Command |
 | --- | --- |
 | No seeds, 50 channels | `set fhss 50,902,928,125,7,5` |
+| 860–930 MHz front-end range, shielded bench test | `set fhss 50,860,930,125,7,5` |
 | Original blank order seed | `set fhss 50,,902,928,125,7,5` |
 | Change only the order | `set fhss 50,123,902,928,125,7,5` |
 | Change only the spacing | `set fhss 50,,42,902,928,125,7,5` |
@@ -71,6 +81,7 @@ center stays fixed for both seeds. It is half a channel above the lower edge.
 | --- | ---: | ---: | ---: | ---: |
 | 902–928 MHz | 50 | 520 kHz | 902.260 MHz | 20 s |
 | 902–928 MHz | 64 | 406.25 kHz | 902.203125 MHz | 25.6 s |
+| 860–930 MHz | 50 | 1400 kHz | 860.700 MHz | 20 s |
 
 A nonzero spacing seed shifts each remaining center by a deterministic
 whole number of kHz. At 50 channels with 125 kHz bandwidth the largest
@@ -191,3 +202,101 @@ The tag covers both seeds, the range, bandwidth, count, SF and CR.
 
 Choose an operating plan appropriate for the radio and local rules.
 A 400 ms slot does not limit packet airtime or establish regulatory compliance.
+
+## Boards above 22 dBm
+
+Match the model and revision first. The **front end** column gives the wider
+component range where available. The **board or module** column includes the
+manufacturer’s limits for the assembled hardware. A dash means no separate
+range was found. Output is a published hardware figure in dBm. It can vary
+with frequency and supply voltage. On amplified boards, `set tx` may control
+the power going **into** the amplifier.
+
+| Board or fitted module | Output (dBm) | RF front end (MHz) | Board or module (MHz) |
+| --- | --- | --- | --- |
+| Heltec [Mesh Node T096](https://resource.heltec.cn/download/Mesh_Node_T096/Schematic/Mesh_Node_T096_V0.2.pdf) | 28 ±1 | [KCT8103L][kct] **860–930** | [863–928](https://heltec.org/project/t096) |
+| Heltec [WiFi LoRa 32 V4.2](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/Schematic/WiFi_LoRa_32_V4.2.pdf) high power | 28 ±1 | [GC1109][gc] **860–930** | [863–928][v4] |
+| Heltec WiFi LoRa 32 [V4.3](https://resource.heltec.cn/download/WiFi_LoRa_32_V4/Schematic/HTIT-WB32LAF_V4.3.pdf) and [R8 V4.3.2](https://resource.heltec.cn/download/WiFi_LoRa_32_V4-R8/Schematic/HTIT-WBR8H_V4.3.2.pdf) high power | 28 | [KCT8103L][kct] **860–930** | [863–928][v4] |
+| Heltec [Wireless Tracker V2.3](https://resource.heltec.cn/download/Wireless_Tracker_V2/Schematic/HTIT-Tracker-FEM_V2.3.pdf) high power | 28 ±1 | [KCT8103L][kct] **860–930** | [863–928](https://resource.heltec.cn/download/Wireless_Tracker_V2/Wireless_Tracker_v2_Datasheet/Wireless%20Tracker%20v2.pdf#page=11) |
+| Heltec MeshTower **V2H** | 30 | — | [863–928](https://resource.heltec.cn/download/MeshTower-V2/datasheet/MeshTower-V2.pdf#page=4) |
+| BQ Station G2 | 36.5 US / 37 EU peak | — | [815–940](https://wiki.bqvoy.com/en/meshtastic/station-g2#characteristics) |
+| BQ Station G3 ESP32 with BQ35LORA900V1M | 35 nominal | — | [850–930](https://wiki.bqvoy.com/en/devkits/station-g3#order-option-esp32s3-bq35lora900v1m) |
+| RAK3401 with [RAK13302][rak-pa] | 30 | [SKY66122 series][sky] 863–928 | [863–870 or 902–928][rak-pa] by variant |
+| Seeed Wio Tracker L1 1W | 30 | [SKY66122-11][sky] 863–928 | [902–928](https://www.seeedstudio.com/Wio-Tracker-L1-1W-p-7057.html) |
+| LILYGO T-Beam 1W SX1262, XY16P35 | 32 | [HM06S006P](https://raw.githubusercontent.com/Xinyuan-LilyGO/LilyGo-LoRa-Series/master/docs/datasheet/HM06S006P_V2.0.pdf) — | [830–950][tbeam-rf] module |
+| LILYGO T-Beam 1W SX1262, XY16P354 | 32 | [HE0008](https://raw.githubusercontent.com/Xinyuan-LilyGO/LilyGo-LoRa-Series/master/docs/datasheet/HE0008_V02.pdf) — | [400–520][tbeam-rf] module |
+| [Meshnology W12][w12], 868/915 path | 30 ±1 | [GC1109][gc] **860–930** | — |
+| [Meshnology W12][w12], 2.4 GHz path | 24 ±1 | [RFX2402E](https://www.skyworksinc.com/-/media/88D73C5DC8FE450D81AB74F427654022.pdf#page=4) 2400–2500 | — |
+| Ebyte [E22-900M30S](https://www.cdebyte.com/products/E22-900M30S/1) | 30 | [YP2233W](https://datasheet.lcsc.com/datasheet/pdf/061542fa7de5506587d335a6fbc90ebd.pdf?productCode=C52043242) 700–2700 chip only | 850–930 |
+| Ebyte [E22-900M33S](https://www.cdebyte.com/products/E22-900M33S/1) | 33 | — | 850–930 |
+| Ebyte [E22-400M30S](https://www.cdebyte.com/products/E22-400M30S/1) / [E22-400M33S](https://www.cdebyte.com/products/E22-400M33S/1) | 30 / 33 | — | 410–493 |
+| GAT562-30S [Kit / Pod](https://shop.mtoolstec.com/product/gat562-30s-kit-30dbm-mesh-device/) and [Solar](https://shop.mtoolstec.com/product/gat562-30s-mesh-solar-repeater/) | 30 | — | EU868 / US915 labels only |
+| [GEPRC LINKFLOW 900](https://geprc.com/product/geprc-linkflow-915m-tx-module/) 2 W | ≈33, [Keymind limit 30](https://github.com/mikecarper/MeshCore/blob/keymindCascade/variants/geprc_linkflow_900/platformio.ini#L75-L81) | — | 868 / 915 labels only |
+
+- The standard **MeshTower V2** is rated at 22 dBm. Keymind uses
+  [KCT8103L control pins](https://github.com/mikecarper/MeshCore/blob/keymindCascade/variants/heltec_tower_v2/variant.h#L81-L86),
+  but the V2H data sheet does not identify the fitted amplifier.
+- The **Station G2** has an [800–950 MHz receive amplifier](https://wiki.bqvoy.com/en/meshtastic/station-g2#ultra-low-noise-figure-lna-for-lora).
+  BQ specifies 815–940 MHz for operation and quotes peak output only for US915 and EU868.
+- Check which **RAK13302** you have. The [US data sheet](https://docs.rakwireless.com/product-categories/wisblock/rak13302/datasheet/)
+  covers 902–928 MHz. RAK names the SKY66122 family. The front-end range
+  above comes from the -11 data sheet.
+- [LILYGO’s **T-Beam 1W** summary](https://wiki.lilygo.cc/products/t-beam-series/t-beam-1w/)
+  ends at 945 MHz. Treat 945–950 MHz as unverified on the complete board.
+- The **W12** has [two amplifiers](https://github.com/mikecarper/MeshCore/blob/keymindCascade/variants/meshnology_w12/platformio.ini#L27-L34)
+  for separate bands. Keep the entire hop plan on one path.
+- The **E22-900M30S** uses [only the last stage of the YP2233W](https://github.com/mikecarper/MeshCore/blob/keymindCascade/variants/generic-e22/variant.h#L22).
+  Use 850–930 MHz for the fitted module. For SolarXiao, Ikoka, ProMicro,
+  XIAO, Generic E22 and Meshadventurer, match the [drive profile](e22_amplified_modules.md)
+  to the M30S or M33S marking.
+
+## Frequency ranges by chip
+
+All frequencies are in **MHz**. Each comma separates a distinct band.
+Choose one band for the whole plan. The hardware column gives the chip
+manufacturer’s published ranges before any board or antenna restrictions.
+
+Keymind [checks every channel center](https://github.com/mikecarper/MeshCore/blob/keymindCascade/src/helpers/FrequencyHoppingCLI.h)
+against the selected [radio profile](https://github.com/mikecarper/MeshCore/blob/keymindCascade/src/helpers/radiolib/RadioLibWrappers.cpp).
+The last column shows the frequency check only. A value accepted by the
+firmware can still exceed the hardware rating. A dash means there is no
+dedicated Keymind profile for that chip.
+
+| LoRa chip | Published hardware range (MHz) | Keymind FHSS center frequencies (MHz) |
+| --- | --- | --- |
+| [SX1261][connect] | 150–960 | — |
+| [SX1262][connect] | 150–960 | 150–960 |
+| [SX1268][connect] | 410–810 | 410–810 |
+| [LLCC68][connect] | 150–960 | 150–960 |
+| [SX1272][sx1272] | 860–1020 | 860–1020 |
+| [SX1273][sx1272] | 860–1020 | — |
+| [SX1276][sx1276] | 137–1020 | 137–1020 |
+| [SX1277][sx1276] | 137–1020 | — |
+| [SX1278][sx1276] | 137–525 | — |
+| [SX1279][sx1276] | 137–960 | — |
+| [SX1280][connect] | 2400–2500 | — |
+| [SX1281][connect] | 2400–2500 | — |
+| [LR1110][edge] | 150–960 | 150–960 |
+| [LR1120][lr1120] | 150–960, 1900–2200, 2400–2500 | — |
+| [LR1121][connect] | 150–960, 1525–1660, 1900–2100, 2400–2500 | 150–960, 1900–2200, 2400–2500 |
+| [LR2012][plus] | 150–960 | — |
+| [LR2021][plus] | 150–960, 1600–2500 | 150–1090, 1900–2200, 2400–2500 |
+| [LR2022][plus] | 150–960, 1600–2500 | — |
+| [STM32WLE5][wle5] | 150–960 | 150–960 |
+| [STM32WL55][wl55] | 150–960 | 150–960 |
+
+[kct]: https://www.kxcomtech.com/en/application/info/1774
+[gc]: https://www.geochipinc.com/uploads/23940615_1756826539.pdf#page=4
+[v4]: https://heltec.org/project/wifi-lora-32-v4
+[rak-pa]: https://store.rakwireless.com/products/rak13302-meshtastic-1w-lora-module
+[sky]: https://www.skyworksinc.com/-/media/SkyWorks/Documents/Products/2901-3000/SKY66122-11_204782G.pdf#page=1
+[tbeam-rf]: https://github.com/Xinyuan-LilyGO/LilyGo-LoRa-Series/blob/master/docs/en/t_beam_1w_sx1262/t_beam_1w_sx1262.md
+[w12]: https://wiki.meshnology.com/W12/W12_LR2021_Ultra_Long_Range_LoRa_Device/
+[connect]: https://www.semtech.com/products/wireless-rf/lora-connect
+[edge]: https://www.semtech.com/products/wireless-rf/lora-edge
+[plus]: https://www.semtech.com/products/wireless-rf/lora-plus
+[sx1272]: https://media.digikey.com/pdf/Data%20Sheets/Semtech%20PDFs/SX1272-73_DS_Rev2.PDF#page=11
+[sx1276]: https://cdn.sparkfun.com/assets/7/7/3/2/2/SX1276_Datasheet.pdf#page=10
+[lr1120]: https://www.hy-line-group.com/products/hcp/datasheet/semtech/lr1120_datasheet.pdf#page=22
+[wle5]: https://www.st.com/resource/en/datasheet/stm32wle5j8.pdf#page=72
+[wl55]: https://www.st.com/resource/en/datasheet/stm32wl55jc.pdf#page=74
