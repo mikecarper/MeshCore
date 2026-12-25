@@ -41,7 +41,9 @@ struct Base { mesh::RadioParamApplyResult beacon_result=mesh::RadioParamApplyRes
  mesh::RadioParamApplyResult prepareBeaconTransmit(const mesh::RadioProfileParams&,int8_t) {
   if (beacon_result==mesh::RadioParamApplyResult::APPLIED) beacon_owned=true; return beacon_result;
  } };
-struct Profiles { uint32_t generation[2]={1,1}; bool dual=false; bool enabled() const { return dual; }
+struct Profiles { uint32_t generation[2]={1,1}; bool dual=false, hopping=false;
+ bool hoppingActive() const { return hopping; }
+ bool enabled() const { return dual && !hopping; }
  bool canTransmit(uint8_t,bool) const { return true; } };
 struct Fake : Base {
  Profiles _profiles;
@@ -88,12 +90,23 @@ struct Fake : Base {
 };
 int main() {
  Fake f; f.tick(); assert(f._multi_sf_enabled);
+ // A pending RX can delay release. Hopping must not restart the side
+ // detectors on the next retry or change the saved multi-SF preference.
+ f._profiles.hopping=true; ++f._profiles.generation[0]; f.blocked=true; f.tick();
+ assert(f._multi_sf_enabled);
+ f.blocked=false; f.tick(); assert(!f._multi_sf_enabled);
+ f.tick(); assert(!f._multi_sf_enabled && !f._lab_seq_requested && mesh::lr2021::cfg.enabled);
+ f._profiles.hopping=false; ++f._profiles.generation[0]; f.tick(); assert(f._multi_sf_enabled);
  mesh::lr2021::safe=true; f.blocked=true; f.tick(); assert(f._multi_sf_enabled);
  f.blocked=false; f.tick(); assert(!f._multi_sf_enabled);
  mesh::lr2021::safe=false; f.tick(); assert(f._multi_sf_enabled);
  f._profiles.dual=true; ++f._profiles.generation[1]; f.blocked=true; f.tick();
  assert(f._multi_sf_enabled && !f._lab_seq_requested);
  f.blocked=false; f.tick(); assert(!f._multi_sf_enabled && f._lab_seq_requested && f.automatic);
+ f._profiles.hopping=true; ++f._profiles.generation[0]; f.tick();
+ assert(!f._lab_seq_requested && !f._multi_sf_enabled);
+ f._profiles.hopping=false; ++f._profiles.generation[0]; f.tick();
+ assert(f._lab_seq_requested && !f._multi_sf_enabled);
  // The real TX handoff is BUSY while the requested scanner has not started.
  assert(f.prepareTransmitProfile(0,false)==mesh::RadioParamApplyResult::BUSY);
  // Once scanner startup is blocked, the service relinquishes sequential

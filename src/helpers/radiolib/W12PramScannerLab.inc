@@ -1061,7 +1061,10 @@ public:
   bool _multi_failed=false;
   void serviceMultiSf(bool rx_allowed, bool radio_owned) {
     const auto& cfg=mesh::lr2021::multiSfSettings();
-    const bool wanted=mesh::lr2021::multiSfSettingsValid() && cfg.enabled && !mesh::lr2021::safeMode();
+    // FHSS also reports radio2 disabled. It owns a single SF and its short
+    // preamble window, so release side detectors until fixed-channel RX resumes.
+    const bool wanted=mesh::lr2021::multiSfSettingsValid() && cfg.enabled
+        && !mesh::lr2021::safeMode() && !_profiles.hoppingActive();
     const uint8_t flags=uint8_t(wanted) | (uint8_t(_profiles.enabled())<<1) | (uint8_t(rx_allowed)<<2);
     if (_multi_gen0!=_profiles.generation[0] || _multi_gen1!=_profiles.generation[1]
         || _multi_key_first!=cfg.first || _multi_key_last!=cfg.last

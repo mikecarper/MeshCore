@@ -175,6 +175,8 @@ public:
     if (mesh::lr2021::safeMode()) status=(_multi_sf_enabled || _lab_scan_active) ? "safe mode stopping" : "safe mode";
     else if (!mesh::lr2021::multiSfSettingsValid()) status="fallback: settings unavailable";
     else if (!cfg.enabled) status=(_multi_sf_enabled || _lab_seq_requested) ? "stopping" : "off";
+    else if (_profiles.hoppingActive()) status=(_multi_sf_enabled || _lab_seq_requested)
+        ? "stopping for FHSS" : "suspended: FHSS active";
     else if (!_profiles.enabled() && cfg.profile==1) status="fallback: radio2 off";
     else if (_profiles.enabled() && _lab_user_auto_off) status="fallback: PRAM off for this boot";
     else if (_multi_sf_enabled) status=(cfg.profile==0 && !_profiles.enabled()

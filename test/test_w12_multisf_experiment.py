@@ -21,7 +21,8 @@ class W12MultiSfExperiment(unittest.TestCase):
 
     def test_driver_restores_tx_and_uses_logical_airtime(self):
         source = (ROOT / "src/helpers/radiolib/CustomLR2021Wrapper.h").read_text()
-        send = method(source, "bool startSendRaw(")
+        # The GFSK early return bypasses LoRa detector setup.
+        send = method(method(source, "bool startSendRaw("), "if (_multi_sf_enabled)")
         self.assertLess(send.index("beginReconfigure()"), send.index("setSideDetector(nullptr"))
         self.assertLess(send.index("setSpreadingFactor(plan.tx_sf)"), send.index("RadioLibWrapper::startSendRaw(bytes, len)"))
         self.assertIn("restoreAfterDeepInit()", send)

@@ -24,7 +24,8 @@ bool safeMode() { return safe; }
 }}
 struct Fake {
  struct { struct { mesh::RadioProfileProtocol protocol=mesh::RadioProfileProtocol::MeshCore; } primary;
-   bool dual=false; bool enabled() const { return dual; } } _profiles;
+   bool dual=false, hopping=false; bool hoppingActive() const { return hopping; }
+   bool enabled() const { return dual && !hopping; } } _profiles;
  struct { bool value=false; bool blocked() const { return value; } } _lab_auto;
  bool _multi_sf_enabled=false,_lab_seq_requested=false,_lab_scan_active=false,_multi_failed=false,_params_valid=true;
  bool _lab_user_auto_off=false;
@@ -38,6 +39,9 @@ int main() {
  f.formatW12MultiSf(out,sizeof(out)); assert(!strcmp(out,"pending"));
  f._cur_sf=9; f.formatW12MultiSf(out,sizeof(out)); assert(strstr(out,"TX SF outside"));
  f._cur_sf=7; f._multi_sf_enabled=true; f.formatW12MultiSf(out,sizeof(out)); assert(strstr(out,"single active"));
+ f._profiles.hopping=true; f.formatW12MultiSf(out,sizeof(out)); assert(!strcmp(out,"stopping for FHSS"));
+ f._multi_sf_enabled=false; f.formatW12MultiSf(out,sizeof(out)); assert(!strcmp(out,"suspended: FHSS active"));
+ f._profiles.hopping=false; f._multi_sf_enabled=true;
  mesh::lr2021::safe=true; f.formatW12MultiSf(out,sizeof(out)); assert(strstr(out,"safe mode stopping"));
  mesh::lr2021::safe=false; mesh::lr2021::cfg.last=9; f.formatW12MultiSf(out,sizeof(out)); assert(strstr(out,"changing"));
  f._multi_sf_enabled=false; mesh::lr2021::cfg.profile=1;
