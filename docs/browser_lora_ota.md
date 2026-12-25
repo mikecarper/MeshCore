@@ -147,24 +147,29 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
         <select data-role="storage-tier">
           <option value="auto" selected>Auto - fewest estimated packets</option>
           <option value="normal">Keep the current stack</option>
-          <option value="gp24">Use Zephyr - up to 96 KiB extra</option>
-          <option value="gp37">Borrow all S140 pages - up to 148 KiB extra</option>
+          <option value="packed">Compress S140 locally - up to 68 KiB extra</option>
+          <option value="gp24">Use Zephyr - up to 116 KiB extra</option>
+          <option value="gp37">Borrow all S140 pages - up to 168 KiB extra</option>
         </select>
       </label>
-      <p>Extra storage requires a paired GP37 loader and repeater app. Auto includes stack transfers in its estimate and keeps a Bluetooth stack on working GFSK links. Choosing all S140 pages overrides that preference. Nordic Bluetooth recovery is unavailable until S140 returns.</p>
+      <p>Auto counts all firmware transfers, including the return of S140. A paired loader supports either local compression or Zephyr and full borrowing. Compression restores S140 on the radio. Auto avoids full borrowing on GFSK. A manual selection overrides that preference. Bluetooth is unavailable during compression and full borrowing.</p>
       <label>Signed Bluetooth packages for this loader (.mota)
         <input data-role="resident-files" type="file" accept=".mota" multiple>
       </label>
       <p>Select the original S140 return package and, for the middle option, the matching Zephyr package. On repeaters reporting dfu=1, Zephyr provides temporary BLE app recovery. The older UART probe cannot install firmware. After the update, S140 returns so an enabled BLE bridge can resume. Prepare update checks the files and live capacity before any stack change.</p>
-      <output data-role="storage-estimate" aria-live="polite" style="white-space: pre-line"></output>
       <label>Transfer compression<select data-role="compression"><option value="zopfli" selected>Zopfli (1,000 iterations; slower preparation)</option><option value="native">Fast browser compression</option></select></label>
       <p>On first use, a two-second local test chooses a suitable default and saves it in this browser. You can change the choice at any time.</p>
-      <p>Zopfli prepares every block before the transfer and may take a long time for large updates, especially on older phones. It is used when the target supports compressed blocks. Path estimates use fast compression and are approximate.</p>
+      <p>Zopfli prepares every block before transfer when the target supports compression. This can take time on older phones. Packet estimates use uncompressed blocks when compressed sizes are unknown.</p>
       <label><input type="checkbox" data-role="auto-search" checked> Compare compatible intermediate updates automatically</label>
-      <label>Prefer<select data-role="auto-objective"><option value="steps">Fewest installs, then least data</option><option value="data">Least radio data, then fewest installs</option></select></label>
+      <label>Optional tested intermediate firmware (.bin or .zip)<input type="file" data-role="auto-bridge" accept=".bin,.zip"></label>
+      <label><input type="checkbox" data-role="auto-attest"> I tested this intermediate on this hardware and confirmed LoRa OTA works.</label>
+      <p>Choose the installed and final firmware images to compare a two-stage path. Each stage must fit and boot. A loader restricted to the current and final app cannot boot a third image.</p>
+      <label>Prefer<select data-role="auto-objective"><option value="packets" selected>Fewest packets, then fewest installs</option><option value="steps">Fewest installs, then least data</option><option value="data">Least radio data, then fewest installs</option></select></label>
       <label>Search<select data-role="auto-depth"><option value="standard">Automatic</option><option value="deep">Deep search (takes longer)</option></select></label>
       <p>Deep search compares every page-aligned rewrite workspace and published bridge candidate for these exact images. Every patch must fit and reconstruct its complete firmware. Estimates exclude retries.</p>
     </details>
+    <output data-role="storage-estimate" aria-live="polite" style="display: block; white-space: pre-line"></output>
+    <output data-role="path-estimate" aria-live="polite" style="display: block; white-space: pre-line"></output>
     <p class="lora-ota-actions"><button type="button" data-role="inspect" disabled>Prepare update</button> <button type="button" data-role="prepare-stop" class="lora-ota-secondary" hidden>Stop preparing</button></p>
   </section>
   <section class="lora-ota-step">
@@ -371,11 +376,17 @@ continuing. The update is not automatically restarted or installed again.
 
 ### Automatic intermediate updates
 
-Prepare update compares compatible published application bridges automatically.
-Update remote firmware transfers, installs and verifies each selected step,
-then prepares the next radio window. Progress shows the current step. After an
-interruption, use Prepare update and Continue firmware update; the exact plan
-and completed steps are saved in this browser.
+For ordinary nRF52 internal storage, **Prepare update** compares the direct
+patch with paths through compatible intermediate firmware. To supply a
+tested intermediate, select the installed and final images, open **Update
+path options**, choose your intermediate BIN or ZIP and confirm your test.
+This works even when the catalog has no matching intermediate.
+
+Each stage uses a complete, bootable application. The browser checks the
+image, version, flash layout and OTA support, builds a separate delta for
+each step and verifies the radio after each reboot. A signed update uses
+the same trusted signer throughout. **Continue firmware update** resumes
+the saved plan in this browser.
 
 A connection failure before step 1 creates its transfer record can still be
 recovered. The browser rechecks the exact starting image and package, confirms
@@ -388,17 +399,16 @@ If an explicitly requested replacement was cancelled before a connection
 failure, the same saved step can continue once fresh checks prove the original
 firmware and an idle target. Cancellation is not sent again to guess its result.
 
-Under Update path options, choose fewer installs or less radio data. Deep search
-also checks every page-aligned workspace that could fit. It takes longer and
-can be stopped before uploading firmware. Estimates exclude retries and other
-mesh traffic. The comparison covers the published candidates for the two exact
-images; it does not guarantee the best possible route through all firmware ever
-built.
+By default the browser adds up the estimated packets across all steps,
+including requests, manifests, data, proofs and relay transmissions.
+Ties favor fewer installs. Estimates exclude retries, radio setup and
+other traffic. Older radios without confirmed wire capabilities use the
+legacy packet estimate. You can also favor fewer installs or fewer bytes.
+Deep search checks every page-aligned workspace that could fit.
 
-The initial published bridge bank covers the GAT562 30S Mesh Kit repeater from
-the original 1.18.0.1 Full image to 1.18.0.2 Full. Its hybrid staging requires
-confirmed retained-RAM support. These are application updates; the bootloader
-and saved settings are retained.
+Paired GP37 loaders currently approve at most two application hashes.
+When those are the installed and final images there is no slot for a
+third image. The browser compares the available storage modes instead.
 
 ### Bootloader RAM staging cutoff
 
@@ -457,8 +467,8 @@ controls with a signing key or a signed delta and its matching new image.
 
 ### Automatic storage selection for paired repeaters
 
-Open **Update path options** and supply the signed Bluetooth packages
-that came with the paired GP37 loader. The three-level profile reports
+For Zephyr or full borrowing, open **Update path options** and supply the
+signed Bluetooth packages that came with the paired GP37 loader. The three-level profile reports
 `tiers=3` in `ota resident`. It checks the application and Bluetooth
 package hashes against the loader. Stock radios cannot gain this storage
 by selecting an option here.
@@ -469,9 +479,10 @@ with the original S140 present.
 For two 696 KiB applications with four spare settings pages, the limits
 include the signed container and its metadata.
 
-| Storage option | Original profile | With MCRFLR20 | Extra radio transfers |
+| Storage option | Original profile | Extended storage | Extra radio transfers |
 | --- | ---: | ---: | --- |
 | Keep S140 | 180 KiB | 180 KiB | None |
+| Compress S140 locally | 228 KiB | 248 KiB | None |
 | Use Zephyr | 276 KiB | 296 KiB | Install the 52 KiB receiver or probe, then restore S140 |
 | Borrow all S140 pages | 328 KiB | 348 KiB | Restore S140 if the delta displaced it |
 
@@ -481,8 +492,13 @@ Standard firmware keeps its existing storage limits. The `MCRFLR20`
 flag in `ota resident` identifies a matched app and loader
 that can borrow five additional RAM pages while S140 is inactive.
 The live staging check requires `lowram=20480` in `ota ram` after the
-change. The separate local compression build uses the CLI and can hold
-248 KiB with four spare settings pages.
+change. The separate local compression profile on RAK3401 and T096
+reports `MCRFPK04` or `MCRFPK05`. It needs a repeater that supports
+`ota resident apps`. Older local builds can use the
+[paired CLI procedure](https://github.com/mikecarper/MeshCore/blob/keymindCascade/examples/zephyr_rak3401/S140_PACK.md#operation).
+Compression and restoration happen on the device. Bluetooth pauses until
+the reboot restores S140.
+
 Prepare update reads the current values. Auto chooses the fitting option
 with the fewest estimated radio transmissions, counting the stack files.
 Retries and admin commands are excluded. A working GFSK connection
@@ -754,10 +770,10 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=resident-2"></script>
+<script src="../_javascript/lora_ota_checks.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_package.js?v=resident-2"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
-<script src="../_javascript/lora_ota_delta.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
@@ -766,7 +782,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
 <script src="../_javascript/lora_ota_companion.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
-<script src="../_javascript/lora_ota_session.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_session.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
 <script src="../_javascript/lora_ota_repeat.js"></script>
 <script src="../_javascript/lora_ota_quiet.js?v=workflow-first-1"></script>
@@ -778,19 +794,19 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_sim.js"></script>
 <script src="../_javascript/lora_ota_chain.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_chain_ui.js?v=settings-space-1"></script>
-<script src="../_javascript/lora_ota_auto_chain.js?v=otafix-tail-1"></script>
+<script src="../_javascript/lora_ota_auto_chain.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
 <script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-probe-2"></script>
 <script src="../_javascript/lora_ota_recovery.js?v=usb-retry-1"></script>
 <script src="../_javascript/lora_ota_secondary_only.js?v=1"></script>
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
 <script src="../_javascript/lora_ota_catalog.js?v=otafix-tail-1"></script>
-<script src="../_javascript/lora_ota_preferences.js?v=zopfli-1"></script>
+<script src="../_javascript/lora_ota_preferences.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_resume_store.js?v=signing-1"></script>
 <script src="../_javascript/lora_ota_zopfli.js?v=1"></script>
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_tiers.js?v=resident-2"></script>
-<script src="../_javascript/lora_ota_resident.js?v=resident-1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_tiers.js?v=path-packets-1"></script>
+<script src="../_javascript/lora_ota_resident.js?v=path-packets-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=path-packets-1"></script>

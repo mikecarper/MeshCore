@@ -151,3 +151,38 @@ test('switching bridge ownership waits for a verified reboot, including a lost r
     assert.equal(log.filter(x=>x==='reconnect').length,1);
   }
 });
+
+test('local packing confirms the new layout, then checks S140 without sending a stack file',async()=>{
+  const {job,log}=transfer('s140',[]);
+  const read=job.remote;
+  let packed=false;
+  const base='OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=20480';
+  const reply=()=> (packed?'resident=packed loan=on preapp=49152 lowram=20480':
+    'resident=s140 loan=off preapp=0 lowram=0')+' restore=local MCRFSD37 MCRFPK05';
+  job.remote=async cmd=>{
+    if(cmd==='ota resident pack on'){packed=true;log.push('pack');throw Error('reply timed out');}
+    if(cmd==='ota resident')return reply();
+    if(cmd==='ota ram')return base+(packed?' preapp=49152 lowram=20480':'');
+    return read(cmd);
+  };
+  const target={...dest,nrf:true,maxBlock:2048},K=1024;
+  job.inplacePlan={storage:'internal',app:0x26000,fromSize:696*K,memorySize:704*K,layoutFlags:16,
+    layoutCeiling:0xED000,packMarker:'MCRFPK05'};
+  job.info={...target,signed:true,signer:Buffer.alloc(32),imageSize:696*K,flags:2,codecId:2,
+    payloadSize:220*K,blockSize:1024,blob:Buffer.alloc(220*K+210+220*4)};
+  const context=await resident.prepare(job,{dest:target,residentReply:reply(),ramReply:base},
+    {inputs:[],override:'auto',render:s=>assert.match(s,/Selected - Compress S140 locally/)});
+  assert.equal(packed,false);
+  assert.equal(context.choice.requiresPack,true);
+  assert.equal(context.projected.ramReply,base+' preapp=49152 lowram=20480');
+  await resident.changeLoan(job,{dest:target},context.state,true,async()=>log.push('setup'),()=>{},noWait);
+  assert.equal(context.projected.residentReply,reply());
+  assert.equal(log.filter(s=>s==='pack').length,1);
+  assert.equal(log.at(-1),'setup');
+  const after=()=>resident.after(job,context,target,()=>{},s=>log.push(s));
+  await assert.rejects(after(),/not confirmed/);
+  packed=false;
+  await after();
+  assert.equal(log.at(-1),'Local S140 restoration verified.');
+  assert.equal(log.includes('serve'),false);
+});

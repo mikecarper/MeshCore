@@ -282,6 +282,19 @@ class BrowserLoraOtaNrfRuntimeTest(unittest.TestCase):
                 self.fail('A Chromium-family browser is required')
             self.skipTest('Chromium-family browser unavailable')
 
+    def test_sd05_estimates_local_restore_without_changing_radio_during_prepare(self):
+        harness=one_replace(sd03_harness(),'restore=0A058357 MCRFSD37 tiers=3',
+                            'lowram=0 restore=local MCRFSD37 MCRFPK05')
+        harness=one_replace(harness,"enc.encode('MCRFSD37')","enc.encode('MCRFSD37 MCRFPK05')")
+        harness=one_replace(harness,"await prepare('gp37',goal,none)","await prepare('packed',goal,none)")
+        result=run_harness(harness)
+        self.check_sd03_reads(result,3)
+        self.assertIn('Selected - Keep the current stack',result['auto']['estimate'])
+        self.assertIn('Selected - Compress S140 locally (248 KiB)',result['forced']['estimate'])
+        self.assertNotIn('Use Zephyr',result['auto']['estimate'])
+        self.assertTrue(result['forced']['update'])
+        self.assertFalse(result['forced']['transfer'])
+
     def test_sd03_signed_same_version_preflight_and_gfsk_override_are_read_only(self):
         result = run_harness(sd03_harness())
         self.check_sd03_reads(result, 3)

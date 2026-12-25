@@ -58,11 +58,44 @@ test('unknown paths, bad image digests, changed identity and cancellation cannot
   await assert.rejects(auto.prepare(f.base,f.goal,f.caps,{...f.options,signal:controller.signal}),/stopped/);
 });
 
+test('packet ranking counts both legs and prefers a single install on a tie',()=>{
+  const nodes=['a','b','c'].map(id=>({id}));
+  const edges=[{from:'a',to:'b',radioDataBytes:100,rfTransmissions:1088},
+    {from:'a',to:'c',radioDataBytes:198,rfTransmissions:3220},
+    {from:'b',to:'c',radioDataBytes:100,rfTransmissions:1088}];
+  const rank=()=>auto.rankPaths(nodes,edges);
+  assert.equal(rank().fewestPackets.packets,2176);
+  assert.equal(rank().fewestPackets.steps.length,2);
+  assert.equal(rank().smaller.steps.length,1);
+  assert.equal(rank().fewer.steps.length,1);
+  for(const n of [2176,2100]){
+    edges[1].rfTransmissions=n;
+    assert.equal(rank().fewestPackets.steps.length,1);
+    assert.equal(rank().via.packets,2176);
+  }
+});
+
+test('local intermediates require distinct firmware with verified install and radio rearm',async()=>{
+  const f=await fixture(),options={...f.options,index:{schemaVersion:1,routes:[]},intermediate:f.mid};
+  await assert.rejects(auto.prepare(f.base,f.goal,f.caps,options),/verified install/);
+  await assert.rejects(auto.prepare(f.base,f.goal,f.caps,{...options,intermediate:f.goal}),/distinct/);
+  const mid=Buffer.from(f.mid),end=mid.length-56;
+  mid.write('ota installhash <64-hex-container-sha256> tempradio.ifidle ',112);
+  crypto.createHash('sha256').update(mid.subarray(0,end)).digest().copy(mid,end+8,0,8);
+  const plan=await auto.prepare(f.base,f.goal,f.caps,{...options,intermediate:mid,relays:1});
+  assert.equal(plan.steps.length,2);
+  assert.equal(plan.objective,'packets');
+  assert.equal(plan.alternatives.direct,undefined);
+  assert.equal(plan.route.totals.rfTransmissions,plan.steps.reduce((sum,s)=>
+    sum+2*auto.estimate(s.package.info,f.caps).rfTransmissions,0));
+  assert.equal(plan.alternatives.via.packets,plan.route.totals.rfTransmissions);
+});
+
 test('deep search exposes the tradeoff between fewer installs and less data',()=>{
   const nodes=['a','b','c','d'].map(id=>({id}));
   const edges=[{from:'a',to:'b',radioDataBytes:100},{from:'a',to:'d',radioDataBytes:1000},
     {from:'b',to:'c',radioDataBytes:100},{from:'b',to:'d',radioDataBytes:500},{from:'c',to:'d',radioDataBytes:100}];
-  const paths=auto.rankPaths(nodes,edges);
+  const paths=auto.rankPaths(nodes,edges.map(e=>({...e,rfTransmissions:1})));
   assert.equal(paths.fewer.steps.length,1);assert.equal(paths.fewer.bytes,1000);
   assert.equal(paths.smaller.steps.length,3);assert.equal(paths.smaller.bytes,300);
 });

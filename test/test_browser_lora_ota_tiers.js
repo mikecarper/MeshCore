@@ -248,6 +248,50 @@ test('GP37 lends five RAM pages only with matching recovery and live spill statu
   assert.throws(()=>profile({...z,ramReply:ram+' preapp=98304 lowram=24576'}),/RAM/);
 });
 
+test('a 296 KiB GP37 update includes the return trip and both intermediate transfers',()=>{
+  const o=sample(296*K);
+  o.residentReply+=' dfu=1 MCRFLR20';
+  Object.assign(o.residentFiles.zephyr,{
+    merkleRoot:Buffer.from('7a822467','hex'),
+    imageHash:Buffer.from('642775d05f59b164cca602606515c9327c4ae57672104c773eeef321a77f6986','hex')
+  });
+  const direct=plan(o);
+  assert.equal(direct.selected.rfTransmissions,3220);
+  assert.equal(direct.tiers.find(t=>t.id==='gp24').rfTransmissions,3602);
+  const via=plan({...o,steps:[sample(150*K),sample(150*K)]}).selected;
+  assert.equal(via.id,'normal');
+  assert.equal(via.rfTransmissions,2176);
+  assert.equal(plan({...o,steps:[sample(150*K),sample(181*K)]}).selected.id,'gp37');
+});
+
+test('SD04 and SD05 only offer matching local packing, without radio stack transfers',()=>{
+  for(const extended of [false,true]){
+    const size=extended?248:228;
+    const o=sample(size*K);
+    o.residentFiles={};
+    o.plan.packMarker=extended?'MCRFPK05':'MCRFPK04';
+    o.residentReply='resident=s140 loan=off preapp=0'+(extended?' lowram=0':'')+
+      ' restore=local MCRFSD37 '+o.plan.packMarker;
+    const result=plan(o);
+    assert.deepEqual(result.tiers.map(t=>t.id),['normal','packed']);
+    assert.equal(result.selected.capacityBytes,size*K);
+    assert.equal(result.selected.requiresPack,true);
+    assert.equal(result.selected.requiresRestore,false);
+    assert.deepEqual(result.selected.transfers.map(t=>t.kind),['app']);
+    assert.equal(plan({...o,info:sample(size*K+1).info}).selected,null);
+    assert.equal(plan({...o,info:sample(180*K).info}).selected.id,'normal');
+    for(const override of ['normal','gp24','gp37'])assert.equal(plan({...o,override}).selected,null);
+    assert.throws(()=>plan({...o,plan:{...o.plan,packMarker:undefined}}),/matching local/);
+    const packed={...o,ramReply:ram+' preapp=49152'+(extended?' lowram=20480':''),
+      residentReply:o.residentReply.replace('s140 loan=off preapp=0','packed loan=on preapp=49152')
+        .replace('lowram=0','lowram=20480')};
+    assert.equal(plan(packed).selected.requiresPack,false);
+    assert.throws(()=>plan({...packed,ramReply:ram}),/disagrees/);
+    assert.throws(()=>plan({...packed,residentReply:packed.residentReply.replace('loan=on','loan=off')}),/Invalid local/);
+    assert.throws(()=>profile({...packed,dest:{...o.dest,targetId:0x5a056210,hwId:'GAT562_30S_Mesh_Kit'}}),/Invalid local/);
+  }
+});
+
 test('GP37 requires a matching DFU receiver and restores S140 after the app', () => {
   const o = sample(276*K);
   o.residentReply += ' dfu=1';

@@ -159,11 +159,11 @@ def automatic_harness(*, equal_version=False, bad_resource=False, interrupt=Fals
       if(SEARCH_DISABLED)el('auto-search').checked=false;
       el('connect').click();await wait(()=>!el('inspect').disabled);
       el('inspect').click();await wait(()=>!el('update').disabled||el('workflow-status').dataset.state==='error');
-      const preparationLog=el('status').textContent;
+      const preparationLog=el('status').textContent,estimate=el('path-estimate').textContent;
       if(EXPECT_ERROR){await report({status:el('status').textContent,details:el('error-details').textContent,
         cmds,actualApplications,bridgeReads,disabled:el('update').disabled});return;}
       if(PREPARE_ONLY){await report({status:el('status').textContent,cmds,actualApplications,
-        disabled:el('update').disabled,summary:el('update-summary').textContent});return;}
+        disabled:el('update').disabled,summary:el('update-summary').textContent,estimate});return;}
       if(el('update').disabled)throw Error(el('status').textContent);
       const prepared=el('update-summary').textContent;
       let interrupted=false;
@@ -186,7 +186,7 @@ def automatic_harness(*, equal_version=False, bad_resource=False, interrupt=Fals
         el('update').click();await wait(()=>el('workflow-status').dataset.state==='complete'||el('workflow-status').dataset.state==='error');
       }
       await report({status:el('status').textContent,notice:el('workflow-status').textContent,summary:el('update-summary').textContent,
-        prepared,recovered,cmds,stageIndex,folder,actualApplications,totals,bridgeReads,preparationLog});
+        prepared,recovered,cmds,stageIndex,folder,actualApplications,totals,bridgeReads,preparationLog,estimate});
 '''
     replacement = replacement.replace('BAD_RESOURCE', 'true' if bad_resource else 'false').replace('INTERRUPT', 'true' if interrupt else 'false')
     replacement = replacement.replace('SEARCH_DISABLED', 'true' if search_disabled else 'false')
@@ -287,6 +287,22 @@ class BrowserLoraOtaChainRuntimeTest(unittest.TestCase):
         self.assertFalse(any(c.startswith('remote ota pull ') for c in result['cmds']))
         self.assertNotIn('remote ota install',result['cmds'])
 
+    def test_tested_local_intermediate_runs_both_steps_without_published_bridges(self):
+        script=one_replace(automatic_harness(), 'JSON.stringify(index)', 'JSON.stringify({schemaVersion:1,routes:[]})')
+        script=one_replace(script,"el('chain-attest').checked=false;", """
+          el('auto-bridge').files=put('intermediate',stages[1]);
+          el('auto-attest').checked=true;
+          if(el('auto-objective').value!=='packets')throw Error('Wrong default objective');
+        """)
+        result=run_harness(script,timeout=120)
+        self.assertNotIn('error',result,result)
+        self.assertIn('Direct - does not fit',result['estimate'])
+        self.assertIn('Via intermediate - 2 stages',result['estimate'])
+        self.assertIn(' + ',result['estimate'])
+        self.assertEqual(result['bridgeReads'],0)
+        self.assertEqual(result['actualApplications'],2)
+        self.assertIn('Update complete',result['notice'])
+
     def test_ordinary_buttons_automatically_load_and_install_two_complete_images(self):
         result = run_harness(automatic_harness(equal_version=True), timeout=120)
         self.assertNotIn('error', result, result)
@@ -332,7 +348,9 @@ class BrowserLoraOtaChainRuntimeTest(unittest.TestCase):
         result = run_harness(automatic_harness(version_fallback=True), timeout=120)
         self.assertNotIn('error', result, result)
         self.assertFalse(result['disabled'])
-        self.assertIn('automatic update steps', result['summary'])
+        self.assertIn('1 automatic update step', result['summary'])
+        self.assertIn('Via intermediate - 2 stages',result['estimate'])
+        self.assertIn('packets',result['estimate'])
         self.assertIn('remote ota ram', result['cmds'])
         self.assertIn('remote get bootloader.ver', result['cmds'])
         self.assertIn('remote ota bootloader status', result['cmds'])

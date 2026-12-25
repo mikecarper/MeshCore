@@ -41,6 +41,13 @@
       return result;
     }
     const text = String(residentReply || '').trim().replace(/^>\s*/, '');
+    const pack=checks.localPack(dest,text);
+    if(pack){
+      if(preapp!==(pack.active?49152:0)||retained!==(pack.active&&pack.extended))
+        throw Error('Local S140 storage disagrees with ota ram');
+      return {...result,stack:pack.active?'packed':'s140',loan:pack.active,packMarker:pack.marker,
+        lowRam:pack.extended?5*PAGE:0};
+    }
     const old = /^resident=(s140|zephyr) preapp=(0|98304) next=([0-9a-fA-F]{8}) MCRFSD24$/.exec(text);
     const current = /^resident=(s140|zephyr|absent) loan=(on|off) preapp=(0|98304|151552) restore=0A058357 MCRFSD37( tiers=3( dfu=1( MCRFLR20)?)?)?$/.exec(text);
     if (gp.name === 'GP24' && !retained && old && +old[2] === preapp &&
@@ -76,6 +83,11 @@
     const spill = Number(/\bspill=(\d+)$/i.exec(state.normalRamReply)?.[1] || 0);
     const extra = state.profile && normal > 0 && memorySize === minimum && spill >= 2 * PAGE;
     const inactive = normal + (state.lowRam || 0);
+    if(state.packMarker){
+      if(layout.packMarker!==state.packMarker)throw Error('Expected a matching local S140 application');
+      return {normal,packed:extra?inactive+12*PAGE:0};
+    }
+    if(layout.packMarker)throw Error('The installed loader does not support this local S140 application');
     return {normal, gp24:extra ? inactive + GAP : 0, gp37:extra ? inactive + STACK : 0};
   }
 
@@ -108,7 +120,7 @@
   // All counts assume a clean transfer, excluding administration and retries.
   function plan(options) {
     const {dest, plan:layout, info, residentFiles = {}, gfsk, override = 'auto', steps} = options;
-    if (!['auto','normal','gp24','gp37'].includes(override)) throw Error('Unknown OTA tier');
+    if (!['auto','normal','gp24','gp37','packed'].includes(override)) throw Error('Unknown OTA tier');
     const state = profile(options);
     const capacities = capacity(dest, layout, info, state);
     const app = transfer('app', info, options);
@@ -117,10 +129,12 @@
       const capacityBytes = capacities[id];
       const requiresSwap = id === 'gp24' && state.stack === 's140';
       const requiresLoan = id === 'gp37' && state.preapp !== STACK;
-      const requiresLoanOff = state.loan && id !== 'gp37';
+      const requiresLoanOff = !state.packMarker && state.loan && id !== 'gp37';
+      const requiresPack = id==='packed' && !state.loan;
+      const requiresUnpack = !!state.packMarker && state.loan && id==='normal';
       // Zephyr covers app failures during the delta. Count the signed
       // S140 return transfer so a configured bridge can resume afterwards.
-      const requiresRestore = requiresSwap || (state.profile === 'GP37' &&
+      const requiresRestore = requiresSwap || (!state.packMarker && state.profile === 'GP37' &&
         (state.stack !== 's140' || (id === 'gp37' && info.blob.length > capacities.normal)));
       let reason = '';
       if (!capacityBytes) reason = 'No extra space for this workspace or live RAM layout';
@@ -138,7 +152,8 @@
         if (requiresRestore) transfers.push(transfer('s140', residentFiles.s140, options));
       }
       const sum = key => available ? transfers.reduce((n,t) => n + t.estimate[key], 0) : null;
-      return {id, capacityBytes, fits:!!fits, available, requiresLoan, requiresLoanOff, requiresSwap, requiresRestore, transfers,
+      return {id, capacityBytes, fits:!!fits, available, requiresLoan, requiresLoanOff, requiresSwap, requiresRestore,
+        requiresPack,requiresUnpack,transfers,
         reason:reason || (fits ? '' : 'Delta exceeds available staging space'),
         logicalPackets:sum('logicalPackets'), rfTransmissions:sum('rfTransmissions'), radioDataBytes:sum('transmittedMeshBytes')};
     }
@@ -151,7 +166,8 @@
     }
     tiers.push(normal);
     if (state.stack === 'zephyr' || (state.threeTiers && state.stack === 's140')) tiers.push(direct('gp24'));
-    if (state.profile === 'GP37' && state.stack !== 'zephyr') tiers.push(direct('gp37'));
+    if(state.packMarker)tiers.push(direct('packed'));
+    else if (state.profile === 'GP37' && state.stack !== 'zephyr') tiers.push(direct('gp37'));
     // Stable ties keep the less disruptive route. A blocked explicit choice
     // never falls back silently, even if another option is safe.
     const eligible = tiers.filter(t => t.available && t.fits && (override === 'auto' || t.id === override));

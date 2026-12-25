@@ -62,8 +62,12 @@ metadata and live settings reduce that ceiling.
    bridge should return when S140 and the paired app are running.
 
 SD04 and SD05 require their own matching loader and app. Both use the
-same compressed image. Neither offers the 37-page full loan or browser
-auto-selection. Never select a full loan for a packed receiver.
+same compressed image. Neither offers the 37-page full loan. The
+[browser updater](https://mikecarper.github.io/MeshCore/browser_lora_ota/)
+can select local packing when the repeater reports its approved hashes
+through `ota resident apps`. It checks the selected app, confirms the
+packed layout after reboot and verifies local restoration after installation.
+Use the CLI procedure above on older builds without the hash query.
 
 ## How a reset is handled
 

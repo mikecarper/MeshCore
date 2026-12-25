@@ -526,7 +526,7 @@
   const readChainJournal = () => { try { return JSON.parse(localStorage.getItem('meshcore-browser-lora-ota-chain')); } catch (_) { return null; } };
   const readChainMeta = () => { try { return JSON.parse(localStorage.getItem('meshcore-browser-lora-ota-chain-meta')); } catch (_) { return null; } };
   const editable = ['source', 'key', 'acl', 'relays', 'candidates', 'snr', 'age', 'password', 'file', 'base', 'full-rebuild', 'image', 'signer',
-    'storage-tier','resident-files','chain-files', 'chain-attest', 'chain-objective', 'chain-preamble', 'chain-minutes','auto-search','auto-objective','auto-depth','compression'];
+    'storage-tier','resident-files','chain-files', 'chain-attest', 'chain-objective', 'chain-preamble', 'chain-minutes','auto-search','auto-bridge','auto-attest','auto-objective','auto-depth','compression'];
   const radioFields=['radio-frequency','radio-bandwidth','radio-sf','radio-cr','radio-preamble','radio2-preamble','radio-minutes'];
   const radioDefaults=Object.fromEntries([...radioFields,'radio-region'].map(name=>[name,$(name).value]));
   for(const profile of LoraOtaRadioSetup.regions||[]){
@@ -932,7 +932,7 @@
       finally { busy(false); }
     }
   }
-  function invalidate() { storagePlan=null; $('storage-estimate').textContent=''; preparedDownload=preparedReplacement=null; $('update').disabled=true;
+  function invalidate() { storagePlan=null; $('storage-estimate').textContent=''; $('path-estimate').textContent=''; preparedDownload=preparedReplacement=null; $('update').disabled=true;
     autoChain=null;autoStep='';
     $('update-progress').hidden=true;
     $('update-summary').textContent='Prepare the firmware first. The update will transfer, install and verify the running firmware.';
@@ -1062,6 +1062,7 @@
     ui.dispatchEvent(new CustomEvent('lora-ota-investigation-clear'));
   }
   for (const name of editable) $(name).addEventListener('change', invalidate);
+  $('auto-bridge').addEventListener('change',()=>{$('auto-attest').checked=false;});
   function updateContactButtons() {
     for(const button of $('contact').querySelectorAll('button')) {
       button.disabled=$('contact-search').disabled;
@@ -1844,6 +1845,16 @@
       allowSameVersion:step.edge.allowSameVersion===true,compress:transferCompression(),compressionMode:$('compression').value,progress:log,onStage:sessionStage,
       journal:state=>autoWrite(key,'step',state),readJournal:()=>autoRead(key,'step')});
   }
+  function showPaths(prepared){
+    const a=prepared.alternatives;
+    if(!a?.packets)return;
+    const total=prepared.route.totals.rfTransmissions;
+    const count=n=>Number.isFinite(n)?n.toLocaleString()+' packets':'does not fit';
+    const via=a.via?a.via.installs+' stages, '+count(a.via.packets):'no fitting intermediate';
+    $('path-estimate').textContent='Direct - '+count(a.direct)+'\nVia intermediate - '+via+
+      '\nSelected - '+prepared.steps.map(s=>s.rfTransmissions.toLocaleString()).join(' + ')+
+      (prepared.steps.length>1?' = '+count(total):' packets')+' estimated, excluding retries and setup.';
+  }
   async function readyAutomatic(prepared,target,password,key,file,cached=false){
     LoraOtaChecks.assertPreparedAllowed(prepared);
     if(cached&&expectedSigner) {
@@ -1872,9 +1883,10 @@
         {otaLocalCheck:true,otaLocalStateCheck:true,otaEndpoint:'Browser',otaStep:'Check initial update-step recovery state'});
     if(disposition.download!=='installed')await pauseQuietForwarding(target,password,session.verifiedRadio);
     autoChain={prepared,target,key,resume,replacement:disposition.download==='replace'?disposition.existingDownload:null};
+    showPaths(prepared);
     preparedDownload='chain';
     const totals=prepared.route.totals,estimate=Math.ceil(totals.radioDataBytes/1024);
-    $('update-summary').textContent=file.name+': '+prepared.steps.length+' automatic update steps'+
+    $('update-summary').textContent=file.name+' - '+prepared.steps.length+' automatic update step'+(prepared.steps.length===1?'':'s')+
       (Number.isFinite(estimate)?', about '+estimate+' KiB of radio data':'')+'. The browser handles each transfer, reboot and verification.';
     const a=prepared.alternatives;
     if(a&&a.data.installs!==a.steps.installs)log('Path comparison: fewest steps = '+a.steps.installs+' installs / '+
@@ -1886,25 +1898,48 @@
     // owns the whole sequence, including reboots and saved recovery journals.
     for(const name of ['transfer','resume','install'])$(name).disabled=true;
   }
-  async function prepareAutomatic(base,input,destination,target,password,file,signal,diagnostics,packageSigner){
-    if(!destination.nrf||destination.external||destination.sd||LoraOtaChecks.gpProfile(destination.targetId,destination.hwId)){
+  async function prepareAutomatic(base,input,destination,target,password,file,signal,diagnostics,packageSigner,direct){
+    if(!destination.nrf||destination.external||destination.sd){
       diagnostics.search.result='Not applicable to this target storage';return false;
     }
+    if(LoraOtaChecks.gpProfile(destination.targetId,destination.hwId)){
+      // The paired ABI approves at most the installed app and one replacement.
+      // A third hash cannot be used, even for a signed intermediate.
+      diagnostics.search.result='Intermediate unavailable on this two-image loader';
+      $('path-estimate').textContent='Two-stage update unavailable. This loader only approves the paired applications.';
+      return false;
+    }
+    const local=$('auto-bridge').files?.[0];
+    if(local&&!$('auto-attest').checked)throw Error('Confirm LoRa OTA was tested on the intermediate before comparing it.');
+    const intermediate=local?await firmwareBytes(local,1024*1024):null;
     diagnostics.search.result='Loading the published intermediate catalog';
     status('Looking for a smaller update path...');
-    const index=await LoraOtaAutoChain.lookup(base,input,{signal});
-    if(!index){
-      diagnostics.search.result='No published intermediates for these exact installed and selected image hashes';
-      diagnostics.search.candidates=0;return false;
+    let index;
+    try{index=await LoraOtaAutoChain.lookup(base,input,{signal});}
+    catch(error){
+      if(!intermediate||signal.aborted||!['TypeError','TimeoutError'].includes(error.name))throw error;
+      log('Published intermediates unavailable. Checking the local intermediate only.');
     }
-    const route=index.routes.find(r=>r.from===diagnostics.installed.imageHash&&r.to===diagnostics.selected.imageHash);
-    diagnostics.search.candidates=route?.images.length;
+    if(!index&&!intermediate){
+      diagnostics.search.result='No published intermediates for these exact installed and selected image hashes';
+      diagnostics.search.candidates=0;
+      if(direct){
+        const parsed=await MeshCoreMotaPackage.parseMota(direct.blob);
+        const cost=LoraOtaAutoChain.estimate(parsed,{},link.relays?.length||0);
+        $('path-estimate').textContent='Direct - '+cost.rfTransmissions.toLocaleString()+
+          ' estimated packets. No matching intermediate was found.';
+      }
+      return false;
+    }
+    const route=index?.routes.find(r=>r.from===diagnostics.installed.imageHash&&r.to===diagnostics.selected.imageHash);
+    diagnostics.search.candidates=(route?.images.length||0)+(intermediate?1:0);
     const caps=await LoraOtaChainUi.readLive(link,target,password);
     diagnostics.ram={...caps.runtimeHybridRamDiagnostics,confirmed:!!caps.runtimeHybridRam,reason:caps.runtimeHybridRam?
       'Confirmed by the live target RAM or pinned bootloader check':caps.runtimeHybridRamError||'Retained RAM support was not confirmed'};
-    diagnostics.search.result='Comparing published intermediate images';
+    diagnostics.search.result='Comparing compatible intermediate images';
     const prepared=await LoraOtaAutoChain.prepare(base,input,caps,{signal,objective:$('auto-objective').value,deep:$('auto-depth').value==='deep',
-      index,relays:link.relays?.length||0,progress:message=>{status(message);log(message);}});
+      index:index||{schemaVersion:1,routes:[]},intermediate,direct:direct||null,
+      relays:link.relays?.length||0,progress:message=>{status(message);log(message);}});
     if(!prepared)return false;
     if(packageSigner) {
       prepared.packages.clear();
@@ -1975,6 +2010,7 @@
   async function inspect() {
     storagePlan=null;
     $('storage-estimate').textContent='';
+    $('path-estimate').textContent='';
     const override=$('storage-tier').value||'auto';
     const inputs=Array.from($('resident-files').files||[]);
     const generation=disconnectGeneration;
@@ -2137,8 +2173,10 @@
                   if(LoraOtaChecks.gpProfile(destination.targetId,destination.hwId)?.name==='GP37'){
                     const residentReply=await remote('ota resident');
                     const p=LoraOtaTiers.profile({dest:destination,ramReply:deltaOptions.runtimeHybridRam,residentReply});
-                    deltaOptions.allowSameVersion=p.threeTiers;
-                    if(p.threeTiers && override!=='normal'){
+                    deltaOptions.allowSameVersion=p.threeTiers||!!p.packMarker;
+                    if(p.packMarker && override!=='normal'){
+                      deltaOptions.runtimeHybridRam=p.normalRamReply+' preapp=49152'+(p.lowRam?' lowram=20480':'');
+                    }else if(p.threeTiers && override!=='normal'){
                       deltaOptions.runtimeHybridRam=p.normalRamReply+' preapp=151552'+(p.lowRam?' lowram=20480':'');
                     }else if(override==='normal')deltaOptions.runtimeHybridRam=p.normalRamReply;
                   }
@@ -2159,7 +2197,7 @@
           let delta,sizingFailure=null;
           try{
             delta = await MeshCoreLoraDelta.buildInWorker(base, input, {...deltaOptions,
-              searchWorkspaces:$('auto-search').checked?($('auto-depth').value==='deep'?'deep':$('auto-objective').value==='data'?'data':'fit'):undefined,
+              searchWorkspaces:$('auto-search').checked?($('auto-depth').value==='deep'?'deep':$('auto-objective').value==='steps'?'fit':'data'):undefined,
               progress:state=>{if(state?.phase==='workspace')status('Preparing differential: workspace '+state.index+' of '+state.total+'...');},signal:preparing.signal});
           }catch(error){
             if(error?.code!=='OTA_DELTA_SPACE'||!$('auto-search').checked)throw error;
@@ -2167,11 +2205,13 @@
             log('The direct update exceeds available flash. Searching intermediate updates automatically...');
             status('The direct update does not fit. Looking for an intermediate update path...');
           }
-          if($('auto-search').checked){
-            try{if(await prepareAutomatic(base,input,destination,targetKey,password,file,preparing.signal,diagnostics,packageSigner))return;}
+          if($('auto-search').checked&&['auto','normal'].includes(override)){
+            try{if(await prepareAutomatic(base,input,destination,targetKey,password,file,preparing.signal,diagnostics,packageSigner,delta))return;}
             catch(error){
               diagnostics.search.result='Search stopped: '+(error?.message||String(error));
-              checkConnected();if(!delta)throw error;log('Could not compare intermediate paths: '+error.message+'. Keeping the verified direct package.');
+              checkConnected();if(!delta||$('auto-bridge').files?.length||preparing.signal.aborted)throw error;
+              $('path-estimate').textContent='Intermediate search unavailable. Only the direct package was checked.';
+              log('Could not compare intermediate paths: '+error.message+'. Keeping the verified direct package.');
             }
           }
           if(!delta){
@@ -2229,9 +2269,11 @@
       });
       // Reject a wrong/corrupt image before changing either radio. A completed
       // installation can also be verified without reopening an update channel.
-      if(['gp24','gp37'].includes(override)&&!LoraOtaChecks.gpProfile(info.targetId,info.hwId))
+      if(['packed','gp24','gp37'].includes(override)&&!LoraOtaChecks.gpProfile(info.targetId,info.hwId))
         throw Error('The selected extra storage requires a paired lab application and loader.');
       const previewStorage=async live=>{
+        if(override==='auto'&&$('auto-search').checked&&LoraOtaChecks.gpProfile(info.targetId,info.hwId)?.name==='GP37')
+          $('path-estimate').textContent='Two-stage update unavailable. This loader only approves the paired applications.';
         storagePlan=await LoraOtaResident.prepare(session,live,{override,inputs,
           render:text=>{$('storage-estimate').textContent=text;}});
         checkConnected();
@@ -2316,7 +2358,7 @@
       if(storagePlan && download==='idle'){
         updatePhase='storage';
         await LoraOtaResident.before(job,storagePlan,setup,report);
-      }else if(storagePlan?.choice.requiresSwap||storagePlan?.choice.requiresLoan)
+      }else if(storagePlan?.choice.requiresSwap||storagePlan?.choice.requiresLoan||storagePlan?.choice.requiresPack||storagePlan?.choice.requiresUnpack)
         throw Error('A Bluetooth storage change requires an idle receiver. Check the staged update first.');
       if(download!=='ready') {
         updatePhase='transfer';
@@ -2332,7 +2374,7 @@
       operationErrorStep='Install firmware and verify the remote device after reboot';
       status('Installing on the remote device, then checking it after reboot...');
       const result=await job.install();
-      if(storagePlan?.choice.requiresRestore){
+      if(storagePlan?.choice.requiresRestore||storagePlan?.choice.id==='packed'){
         updatePhase='storage';
         operationErrorStep='Restore and verify Bluetooth after the application update';
         await LoraOtaResident.after(job,storagePlan,result,setup,report);

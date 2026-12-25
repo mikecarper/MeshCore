@@ -311,6 +311,17 @@
     return gp37 ? {name:'GP37',marker:'MCRFSD37',preapp:151552} :
                   {name:'GP24',marker:'MCRFSD24',preapp:98304};
   }
+  function localPack(dest,reply) {
+    const text=bare(reply||'');
+    if(!/restore=local|MCRFPK/.test(text))return null;
+    const match=/^resident=(s140|packed) loan=(on|off) preapp=(0|49152)(?: lowram=(0|20480))? restore=local MCRFSD37 MCRFPK0([45])$/.exec(text);
+    const active=match?.[1]==='packed',extended=match?.[5]==='5';
+    if(!match||![0x5A340110,0x5A009610].includes(dest.targetId)||!gp37ResidentId(dest.targetId,dest.hwId)||
+       active!==(match[2]==='on')||+match[3]!== (active?49152:0)||
+       (extended?+match[4]!== (active?20480:0):match[4]!==undefined))
+      throw Error('Invalid local S140 compression profile or storage state');
+    return {active,extended,marker:extended?'MCRFPK05':'MCRFPK04'};
+  }
   function destination(status, self, ver) {
     const target = /\btarget:([0-9a-f]{8})\b/i.exec(status), hw = /\bhw=([^ |]+)/i.exec(status), body = /\bbase_hash=([0-9a-f]{16})\b/i.exec(self);
     if (!target || !hw || !body) throw Error('Target identity or installed firmware hash unavailable');
@@ -508,7 +519,7 @@
     return !!plan && plan.storage !== 'qspi' && !!(plan.layoutFlags & 16) && info?.blob?.length > 4096;
   }
   function ramEstimate(reply) {
-    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(98304|151552)(?:[ \t]+lowram=(20480))?)?)?$/i.exec(reply.trim());
+    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(49152|98304|151552)(?:[ \t]+lowram=(20480))?)?)?$/i.exec(reply.trim());
     if (!match || (match[1] !== undefined && (+match[1] > 32768 || +match[1] % 4096)) ||
         (match[2] && +match[1] < 8192))
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
@@ -570,6 +581,7 @@
     const {spill, preapp, lowRam} = ramEstimate(reply);
     if (ceiling !== 0xED000) throw Error('Hybrid staging requires the expanded nRF52 flash layout');
     if (preapp && (geometry.gp?.preapp !== preapp || flags !== 16 ||
+        preapp===49152 && (!geometry.gp.packed || !!lowRam!==!!geometry.gp.retained) ||
         lowRam && (geometry.gp.name !== "GP37" || !geometry.gp.retained)))
       throw Error('Pre-application storage requires a matching signed GP24/GP37 profile');
     return available + 65536 + (workspace === minimum ? (spill || 0) + preapp + lowRam : 0);
@@ -598,11 +610,16 @@
     let gp = gpProfile(dest.targetId, dest.hwId);
     if (gp?.name === 'GP37') {
       const r = bare(residentReply || '');
+      const pack=localPack(dest,r);
       // The first flash write changes the stack from s140 to absent
       // while the current boot still reports loan=on.
       const retained = /^resident=(?:zephyr loan=off preapp=98304|s140 loan=on preapp=151552|absent loan=(?:on|off) preapp=151552) restore=0A058357 MCRFSD37 tiers=3 dfu=1 MCRFLR20$/.test(r);
       const zephyr = /^resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3(?: dfu=1(?: MCRFLR20)?)?$/.test(r);
-      gp = {...gp,preapp:zephyr ? 98304 : gp.preapp,retained};
+      if(pack && (plan?.packMarker!==pack.marker || ramEstimate(hybridRamReply).preapp!==(pack.active?49152:0)))
+        throw Error('The local S140 storage mode does not match the signed firmware or live RAM reply');
+      if(!pack && plan?.packMarker)throw Error('This firmware requires a matching local S140 loader');
+      gp = pack ? {...gp,preapp:pack.active?49152:0,packed:true,retained:pack.extended} :
+        {...gp,preapp:zephyr ? 98304 : gp.preapp,retained};
     }
     if (gp && (!plan || plan.storage === 'qspi'))
       throw Error(gp.name + ' requires a verified internal in-place plan');
@@ -633,5 +650,5 @@
         plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
-  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, gp37ResidentId, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
+  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, gp37ResidentId, localPack, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
 });

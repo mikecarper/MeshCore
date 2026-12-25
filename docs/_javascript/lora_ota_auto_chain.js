@@ -62,18 +62,25 @@
     return routeFor(index,base,goal)?index:null;
   }
   function rankPaths(nodes,edges){
-    const best=objective=>{
-      const paths=new Map([[nodes[0].id,{steps:[],bytes:0}]]);
+    const best=(objective,via=false)=>{
+      const paths=new Map([[nodes[0].id,{steps:[],bytes:0,packets:0}]]);
       for(const edge of edges){
+        if(via && edge.from===nodes[0].id && edge.to===nodes.at(-1).id)continue;
         const prior=paths.get(edge.from);if(!prior)continue;
-        const next={steps:[...prior.steps,edge],bytes:prior.bytes+edge.radioDataBytes},old=paths.get(edge.to);
-        const score=x=>objective==='data'?[x.bytes,x.steps.length]:[x.steps.length,x.bytes];
+        const next={steps:[...prior.steps,edge],bytes:prior.bytes+edge.radioDataBytes,
+          packets:prior.packets+edge.rfTransmissions},old=paths.get(edge.to);
+        const score=x=>objective==='packets'?[x.packets,x.steps.length]:
+          objective==='data'?[x.bytes,x.steps.length]:[x.steps.length,x.bytes];
         const a=score(next),b=old&&score(old);
         if(!b||a[0]<b[0]||a[0]===b[0]&&a[1]<b[1])paths.set(edge.to,next);
       }
       return paths.get(nodes[nodes.length-1].id);
     };
-    return {fewer:best('steps'),smaller:best('data')};
+    return {fewer:best('steps'),smaller:best('data'),fewestPackets:best('packets'),via:best('packets',true)};
+  }
+  function estimate(info,caps,relays=0){
+    const wire=caps.wireConfirmed ? caps : {wireProfile:'legacy',proactiveProof:true};
+    return planner.estimateEdge({payloadSize:info.payloadSize,blockSize:info.blockSize},wire,{relays});
   }
   async function prepare(baseBytes,goalBytes,caps,options={}){
     if(!caps?.nrf || caps.external || caps.sd || caps.runtimeStorage!=='internal' || !caps.otaConfirmed)
@@ -84,9 +91,9 @@
       throw Error('The automatic update path does not match the installed and selected firmware');
     const index=options.index || JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await read('index.json',512*1024,options)));
     const route=routeFor(index,base,goal);
-    if(!route)return null;
+    if(!route&&!options.intermediate)return null;
     const progress=options.progress||(()=>{}), images=[base];
-    for(let i=0;i<route.images.length;i++){
+    for(let i=0;i<(route?.images.length||0);i++){
       cancelled(options.signal);const entry=route.images[i];progress('Loading intermediate '+(i+1)+' of '+route.images.length+'...');
       const bytes=await (options.loadImage||((e)=>loadImage(e,options)))(entry);
       if(!(bytes instanceof Uint8Array)||bytes.length!==entry.size||await sha(bytes)!==entry.sha256)
@@ -99,6 +106,20 @@
       chainUi.evidence(image.image,caps,base.image,false);
       images.push(image);
     }
+    if(options.intermediate){
+      const bytes=options.intermediate;
+      if(!(bytes instanceof Uint8Array)||bytes.length>MAX_IMAGE)throw Error('Invalid intermediate firmware size');
+      const local=await mota.parseEndF(bytes);
+      checks.assertApplicationAllowed(local.imageHash);
+      if(local.targetId!==base.targetId||local.hwId!==base.hwId||local.fwVersion<base.fwVersion||
+          local.fwVersion>goal.fwVersion||[base,goal].some(f=>hex(f.imageHash)===hex(local.imageHash)))
+        throw Error('Choose a distinct intermediate for this hardware and firmware version range');
+      chainUi.evidence(local.image,caps,base.image,true);
+      if(!images.some(f=>hex(f.imageHash)===hex(local.imageHash))){
+        images.push(local);
+        images.sort((a,b)=>a.fwVersion-b.fwVersion);
+      }
+    }
     chainUi.evidence(goal.image,caps,base.image,false);images.push(goal);
     const nodes=images.map((f,i)=>({id:'image-'+i,version:f.fwVersion,targetId:f.targetId,hwId:f.hwId,
       bodyHash:hex(f.bodyHash),imageHash:hex(f.imageHash),validated:true,capabilities:{...caps}}));
@@ -108,7 +129,9 @@
       cancelled(options.signal);progress('Comparing update paths: '+(++checked)+' of '+pairCount+' patches...');
       const a=images[i],b=images[j], allowSameVersion=a.fwVersion===b.fwVersion;
       let built;
-      try{built=await build(a.image,b.image,{mode:'in-place',runtimeStorage:'internal',runtimeStageCeiling:caps.runtimeStageCeiling,
+      const direct=i===0&&j===images.length-1;
+      if(direct&&options.direct===null)continue;
+      try{built=direct&&options.direct?options.direct:await build(a.image,b.image,{mode:'in-place',runtimeStorage:'internal',runtimeStageCeiling:caps.runtimeStageCeiling,
         runtimeHybridRam:caps.runtimeHybridRam,allowSameVersion,searchWorkspaces:options.deep?'deep':'data',blockSize:1024,signal:options.signal,
         progress:state=>{if(state?.phase==='workspace')progress('Comparing patch '+checked+' of '+pairCount+', workspace '+state.index+' of '+state.total+'...');}});}
       catch(error){cancelled(options.signal);if(error?.code==='OTA_DELTA_SPACE')continue;throw error;}
@@ -124,20 +147,23 @@
       const geometry={runtimeStorage:'internal',runtimeStageCeiling:caps.runtimeStageCeiling,memorySize:built.memorySize};
       const edge={allowSameVersion,nrfGeometry:geometry,inplacePlan:{storage:'internal',app:layout.app,
         layoutCeiling:layout.ceiling,layoutFlags:layout.flags,memorySize:built.memorySize}};
-      const estimate=planner.estimateEdge({payloadSize:info.payloadSize,blockSize:1024},
-        {wireProfile:'legacy',proactiveProof:true},{relays:options.relays||0});
+      const cost=estimate(info,caps,options.relays||0);
       edges.push({from:nodes[i].id,to:nodes[j].id,kind:'delta',packageHash,package:pkg,edge,
-        sourceImage:a.image,targetImage:b.image,radioDataBytes:estimate.transmittedMeshBytes});
+        sourceImage:a.image,targetImage:b.image,radioDataBytes:cost.transmittedMeshBytes,rfTransmissions:cost.rfTransmissions});
     }
-    const {fewer,smaller}=rankPaths(nodes,edges);
+    const {fewer,smaller,fewestPackets,via}=rankPaths(nodes,edges);
     if(!fewer)throw Object.assign(Error('No fitting intermediate update path is available for these exact images. '+
       'No firmware was uploaded. Use USB/Bluetooth DFU, or choose another compatible release.'),
       {code:'OTA_DELTA_SPACE',otaEndpoint:'Browser',otaLocalCheck:true,otaStep:'Find a fitting update path'});
-    const chosen=options.objective==='data'?smaller:fewer,steps=chosen.steps;
+    const objective=['data','steps'].includes(options.objective)?options.objective:'packets';
+    const chosen=objective==='data'?smaller:objective==='steps'?fewer:fewestPackets,steps=chosen.steps;
+    const direct=edges.find(e=>e.from===nodes[0].id&&e.to===nodes.at(-1).id);
+    const stats=path=>path&&{installs:path.steps.length,bytes:path.bytes,packets:path.packets};
     const used=new Set(steps.map(step=>step.packageHash));for(const key of packages.keys())if(!used.has(key))packages.delete(key);
-    return {steps,nodes,packages,complete:true,automatic:true,goalHash:hex(goal.imageHash),objective:options.objective==='data'?'data':'steps',
-      alternatives:{steps:{installs:fewer.steps.length,bytes:fewer.bytes},data:{installs:smaller.steps.length,bytes:smaller.bytes}},
-      route:{steps,totals:{installs:steps.length,radioDataBytes:chosen.bytes}},warnings:[]};
+    return {steps,nodes,packages,complete:true,automatic:true,goalHash:hex(goal.imageHash),objective,
+      alternatives:{steps:stats(fewer),data:stats(smaller),packets:stats(fewestPackets),
+        direct:direct?.rfTransmissions,via:stats(via)},
+      route:{steps,totals:{installs:steps.length,radioDataBytes:chosen.bytes,rfTransmissions:chosen.packets}},warnings:[]};
   }
   // Retain the exact images and prepared packages locally so a page reload or
   // USB reconnect needs no file picking and can resume the same hash-bound step.
@@ -155,5 +181,5 @@
       transaction.oncomplete=()=>resolve(result);transaction.onerror=transaction.onabort=()=>reject(Error('Could not save browser update recovery state'));
     });}finally{db.close();}
   }
-  return {prepare,lookup,routeFor,rankPaths,cache,MAX_STEPS};
+  return {prepare,lookup,routeFor,rankPaths,estimate,cache,MAX_STEPS};
 });

@@ -188,10 +188,20 @@
     const layout = nrfLayout(image);
     if (layout.app !== 0x26000 || layout.flags !== 16 || image.length > 696*1024)
       throw Error(gp.name + ' requires the internal 0x26000 hybrid layout up to 696 KiB including EndF');
-    const marker = new TextEncoder().encode(gp.marker);
-    for (let i=0; i+marker.length<=image.length-56-24; i++)
-      if (image[i] === marker[0] && marker.every((byte,j) => image[i+j] === byte)) return layout;
-    throw Error(gp.name + ' firmware marker is missing');
+    const body=image.subarray(0,image.length-56-24);
+    const has=text=>{
+      const marker=new TextEncoder().encode(text);
+      for(let i=body.indexOf(marker[0]);i>=0;i=body.indexOf(marker[0],i+1))
+        if(marker.every((byte,j)=>body[i+j]===byte))return true;
+      return false;
+    };
+    if(!has(gp.marker))throw Error(gp.name + ' firmware marker is missing');
+    if(gp.name==='GP37'){
+      const packed=['MCRFPK04','MCRFPK05'].filter(has);
+      if(packed.length>1||packed.length&&has('MCRFLR20'))throw Error('Conflicting GP37 storage markers');
+      if(packed.length)return {...layout,packMarker:packed[0]};
+    }
+    return layout;
   }
   // Re-read the signed patch header even on resume or import. The target
   // image and live base hash are verified separately before transmission.
@@ -203,7 +213,8 @@
     const {memorySize, fromSize, toSize} = inPlaceHeader(info.payload);
     if (fromSize > 696*1024 || toSize !== image.length || info.payloadOffset > PAGE)
       throw Error('Invalid '+gp.name+' in-place geometry');
-    return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize};
+    return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize,
+      ...(layout.packMarker?{packMarker:layout.packMarker}:{})};
   }
   async function buildInPlaceDelta(baseBytes, targetBytes, options={}) {
     const [base,target]=await verifiedPair(baseBytes,targetBytes,options), a=nrfLayout(base.image), b=nrfLayout(target.image);
@@ -213,9 +224,13 @@
     if (gp) {
       if (options.willSign !== true || options.runtimeStorage !== 'internal')
         throw Error('Select a signing key for a '+gp.name+' internal update');
-      checkGpImage(base.image,gp);
-      checkGpImage(target.image,gp);
-      if (gp.name === 'GP37' && / lowram=20480$/.test(options.runtimeHybridRam || '')) {
+      const pack=checkGpImage(base.image,gp).packMarker;
+      if(pack!==checkGpImage(target.image,gp).packMarker)
+        throw Error('The images use different GP37 storage profiles');
+      if(pack){
+        if(![0x5A340110,0x5A009610].includes(base.targetId))throw Error('Local compression is not supported on this board');
+        Object.assign(gp,{packed:true,preapp:49152,retained:pack==='MCRFPK05'});
+      }else if (gp.name === 'GP37' && / lowram=20480$/.test(options.runtimeHybridRam || '')) {
         const split = {...gp,marker:'MCRFLR20'};
         checkGpImage(base.image,split);
         checkGpImage(target.image,split);
