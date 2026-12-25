@@ -21,6 +21,9 @@ class Radio:public mesh::Radio {
  @COMPACT_RXPS_CAPABILITY@
 #endif
  void begin()override{}
+ mesh::RadioProfiles* config=nullptr;
+ mesh::RadioProfiles* profiles()override{return config;}
+ const mesh::RadioProfiles* profiles()const override{return config;}
  int recvRaw(uint8_t*,int)override{return 0;}
  uint32_t getEstAirtimeFor(int)override{return 1;}
  float packetScore(float,int)override{return 0;}
@@ -76,6 +79,40 @@ int main(int argc,char**argv){assert(argc==2);const char*s=argv[1];
  if(!strcmp(s,"default_range")){Radio r;assert(r.supportsOldAGC()&&r.getOldAGCInterval()==mesh::AGC_OLD_AUTO);assert(r.setOldAGCInterval(86400));assert(r.getOldAGCInterval()==86400);assert(!r.setOldAGCInterval(86401));assert(r.getOldAGCInterval()==86400);assert(r.setOldAGCInterval(0));assert(r.getOldAGCInterval()==0);assert(r.setOldAGCInterval(mesh::AGC_OLD_AUTO));assert(mesh::oldAGCIntervalMillis(r.getOldAGCInterval())==0);Radio fresh;assert(fresh.getOldAGCInterval()==mesh::AGC_OLD_AUTO);}
  else if(!strcmp(s,"old_only_wake")){Fixture f;assert(f.r.setOldAGCInterval(4));f.begin(100);uint32_t delta=0;assert(f.d.getNextQueueWakeDelay(delta)&&delta==4000);f.loop(4099);assert(f.r.old_resets==0);f.loop(4100);assert(f.r.old_resets==1&&f.r.primary_resets==0);f.loop(4100);assert(f.r.old_resets==1);}
  else if(!strcmp(s,"disabled")){Fixture f;f.begin();f.loop(999999);assert(!f.r.old_resets&&!f.r.checked_old);uint32_t delta=99;assert(!f.d.getNextQueueWakeDelay(delta));}
+ else if(!strcmp(s,"single_auto")){
+  Fixture f;f.d.primary_ms=16000;f.begin();
+  // Primary backoff must neither postpone nor accelerate the old timer.
+  for(uint32_t t:{16000U,32000U,64000U,96000U,156000U,216000U})f.loop(t);
+  assert(f.r.primary_resets+f.r.old_resets==6);
+  uint32_t delay=0;assert(f.d.getNextQueueWakeDelay(delay)&&delay==24000);
+  const auto previous=f.r.old_resets;
+  f.loop(239999);assert(f.r.old_resets==previous);
+  f.loop(240000);assert(f.r.old_resets==previous+1);
+  assert(f.d.getNextQueueWakeDelay(delay)&&delay==36000);
+  assert(f.r.getOldAGCInterval()==mesh::AGC_OLD_AUTO);
+ }
+ else if(!strcmp(s,"radio2_auto")){
+  mesh::RadioProfiles profiles;Fixture f;f.r.config=&profiles;f.d.primary_ms=600000;f.begin();
+  f.loop(240000);assert(f.r.old_resets==1);
+  f.r.admit=false;f.loop(480000);assert(f.r.checked_old==2);
+  profiles.secondary.mode=mesh::RadioProfileMode::Rx;f.loop(480250);
+  f.r.admit=true;f.loop(480500);assert(f.r.checked_old==2);
+  profiles.secondary.mode=mesh::RadioProfileMode::RxTx;f.loop(481000);
+  profiles.secondary.mode=mesh::RadioProfileMode::Off;f.loop(482000);
+  f.loop(600000);const auto previous=f.r.old_resets;
+  f.loop(721999);assert(f.r.old_resets==previous);
+  f.loop(722000);assert(f.r.old_resets==previous+1);
+  assert(f.r.getOldAGCInterval()==mesh::AGC_OLD_AUTO);
+ }
+ else if(!strcmp(s,"radio2_explicit")){
+  mesh::RadioProfiles profiles;Fixture f;f.r.config=&profiles;f.d.primary_ms=600000;
+  assert(f.r.setOldAGCInterval(0));f.begin();f.loop(240000);assert(!f.r.checked_old);
+  assert(f.r.setOldAGCInterval(10));f.loop(241000);
+  profiles.secondary.mode=mesh::RadioProfileMode::RxTx;f.loop(246000);
+  f.loop(251000);assert(f.r.old_resets==1);
+  profiles.secondary.mode=mesh::RadioProfileMode::Off;f.loop(255000);
+  f.loop(261000);assert(f.r.old_resets==2&&f.r.getOldAGCInterval()==10);
+ }
  else if(!strcmp(s,"deferred")){Fixture f;f.r.setOldAGCInterval(2);f.r.admit=false;f.begin();f.loop(2000);assert(f.r.checked_old==1&&!f.r.old_resets);f.loop(2249);assert(f.r.checked_old==1);f.r.admit=true;f.loop(2250);assert(f.r.checked_old==2&&f.r.old_resets==1);f.loop(4249);assert(f.r.old_resets==1);f.loop(4250);assert(f.r.old_resets==2);}
  else if(!strcmp(s,"both_due")){
   Fixture f;f.d.primary_ms=8000;f.r.setOldAGCInterval(8);f.begin();
@@ -106,7 +143,16 @@ int main(int argc,char**argv){assert(argc==2);const char*s=argv[1];
  }
  else if(!strcmp(s,"unsupported")){Unsupported r;assert(!r.supportsOldAGC()&&!r.setOldAGCInterval(600)&&r.getOldAGCInterval()==0);assert(r.periodicOldAGCMaintenance()==mesh::AGCMaintenanceResult::Deferred&&!r.checked_old);}
 #endif
- else if(!strcmp(s,"rxps_suspends_primary_only")){Fixture f;f.d.primary_ms=16000;f.r.rxps=true;f.begin();f.loop(50000);assert(!f.r.primary_resets);uint32_t delay=0;assert(!f.d.getNextQueueWakeDelay(delay));assert(f.d.primary_ms==16000);f.r.setOldAGCInterval(2);f.loop(50001);f.loop(52001);assert(f.r.old_resets==1&&!f.r.primary_resets);f.r.setOldAGCInterval(0);f.r.rxps=false;f.loop(52002);f.loop(68001);assert(!f.r.primary_resets);f.loop(68003);assert(f.r.primary_resets==1&&f.d.primary_ms==16000);}
+ else if(!strcmp(s,"rxps_suspends_primary_only")){
+  Fixture f;f.d.primary_ms=16000;f.r.rxps=true;f.begin();f.loop(50000);
+  assert(!f.r.primary_resets);uint32_t delay=0;
+  assert(f.d.getNextQueueWakeDelay(delay)&&delay==190000);
+  f.loop(240000);assert(f.r.old_resets==1&&!f.r.primary_resets);
+  assert(f.d.primary_ms==16000);f.r.setOldAGCInterval(2);f.loop(240001);f.loop(242001);
+  assert(f.r.old_resets==2&&!f.r.primary_resets);
+  f.r.setOldAGCInterval(0);f.r.rxps=false;f.loop(242002);f.loop(258001);
+  assert(!f.r.primary_resets);f.loop(258003);assert(f.r.primary_resets==1&&f.d.primary_ms==16000);
+ }
  else if(!strcmp(s,"cadence_units")){Fixture f;f.d.primary_ms=16000;f.begin();
 #if MESH_WARM_RX_REFRESH && !MESH_COMPACT_STM32_RADIO
  assert(f.r.configured_cadence_ms==16000);f.r.rxps=true;f.loop(1);assert(f.r.configured_cadence_ms==0);f.r.rxps=false;f.loop(2);assert(f.r.configured_cadence_ms==16000);
@@ -168,6 +214,9 @@ class OldAGCAllRadios(unittest.TestCase):
  def test_default_range_and_reboot_off(self):self.scenario('default_range')
  def test_old_only_wakes_without_primary(self):self.scenario('old_only_wake')
  def test_disabled(self):self.scenario('disabled')
+ def test_single_auto_with_adaptive_primary(self):self.scenario('single_auto')
+ def test_radio2_cancels_deferred_auto_and_restarts_on_disable(self):self.scenario('radio2_auto')
+ def test_radio2_leaves_explicit_settings_alone(self):self.scenario('radio2_explicit')
  def test_ownership_defer_and_exact_long_cadence(self):self.scenario('deferred')
  def test_checked_failure_uses_normal_cadence_while_busy_retries_and_success_advances(self):self.scenario('checked_failure')
  def test_both_due_never_reset_twice_in_one_loop(self):self.scenario('both_due')

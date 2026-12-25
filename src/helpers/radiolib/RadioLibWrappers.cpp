@@ -2343,11 +2343,10 @@ mesh::AGCMaintenanceResult RadioLibWrapper::periodicAGCMaintenance(bool adaptive
     return resetAGCIfIdle() ? Result::Applied : Result::Deferred;
   }
 #if MESH_ENABLE_OLD_AGC
-  // At four minutes or longer, finish the witnessed refresh with the existing
-  // full-reset method. Never repeat the pulse while its legacy half waits for
-  // an idle primary visit. RXPS/interval changes clear this retained completion.
-  // Unsupported backends (notably LR2021) still complete the refresh normally.
-  const bool full_reset=_rxps_pulse.fullResetDue() && supportsOldAGC()
+  // Only dual-profile operation couples a long refresh to the full reset.
+  // In single-profile operation Dispatcher already schedules it separately.
+  // Keep the completed pulse while waiting for an idle primary visit.
+  const bool full_reset=_profiles.enabled() && _rxps_pulse.fullResetDue() && supportsOldAGC()
       && getOldAGCInterval()==mesh::AGC_OLD_AUTO;
 #else
   constexpr bool full_reset=false;

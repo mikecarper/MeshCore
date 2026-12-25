@@ -5514,28 +5514,30 @@ the short alias uses that same parser and saved setting.
 **Default:** `16` seconds for new configurations on every board and role.
 Existing saved values, including `0` (disabled), are retained.
 
-With the saved default `agc.old auto`, receive-refresh primary intervals
-**below 240 seconds** use only
-the new sleep/wake method. At **240 seconds or longer**, a successfully witnessed
-refresh is followed by the old full receiver reset when that implementation is
-available. For example, `set agc 236` uses only the new method and `set agc 240`
-uses both on Heltec V4. The cutoff uses the configured interval, not delays
-caused by busy traffic or packet ownership.
+With the default `agc.old auto` and a positive `agc` interval, supported boards
+also perform full receiver calibration.
 
-The old half waits for an idle primary visit without repeating the completed
-pulse. Changing or disabling the interval discards the outstanding completion.
-The scheduler advances after both halves complete; legacy completion still
-means admission, not checked success of every calibration command. Failed or
-unconfirmed pulses do not trigger this automatic full reset. Builds with
-`MESH_ENABLE_OLD_AGC=0` retain only the new method; other drivers without
-receive-refresh support retain their existing behavior.
+- **Radio2 off** — An independent timer requests calibration every **240 seconds**
+  when idle. The primary interval can change without moving that deadline.
+- **Radio2 on** — The independent timer stops. A successful primary refresh
+  triggers calibration only at configured intervals of **240 seconds or longer**.
+  Busy traffic cannot raise a short interval past that threshold. Disabling
+  Radio2 starts a fresh four-minute timer.
+
+With Radio2 on, calibration waits for an idle primary visit without repeating
+the completed pulse. Changing or disabling the interval discards the pending
+calibration. The scheduler advances after both steps complete. Most legacy
+drivers report when they accept the calibration request without checking
+each command. Failed or unconfirmed pulses do not trigger calibration.
+Builds with `MESH_ENABLE_OLD_AGC=0` keep their existing primary method.
 
 Active duty-cycle RXPS automatically suspends the primary AGC timer on every
 board. Continuous RX fallback still runs the configured maintenance because
 that mode does not sleep/wake the frontend. The saved RXPS preference and AGC
 interval remain unchanged; successful duty-cycle recovery suspends maintenance
 again, and returning to continuous RX starts a fresh interval.
-An explicitly configured positive `agc.old` interval remains independent of RXPS.
+The automatic four-minute timer and explicit positive `agc.old` intervals keep
+running during RXPS.
 
 On builds using the `CustomSX1262`, `CustomSX1268`, `CustomLLCC68`,
 `CustomSTM32WLx`, `CustomLR1110`, `CustomLR1121` or `CustomLR2021` driver,
@@ -5544,8 +5546,8 @@ a separate, checked host-timed sleep/wake sequence. This includes the supported
 backends of startup-detected radio builds. The existing
 value, four-second rounding and adaptive
 scheduling are retained. The pulse itself does not retune, calibrate, change gain
-or reset the noise-floor cache. The automatic old half at intervals of 240 seconds
-or longer also performs the driver's legacy reset and requests fresh samples.
+or reset the noise-floor cache. Full calibration uses the driver's legacy
+reset and requests fresh samples.
 Completing the hardware sleep/wake sequence is not proof
 of an analog AGC reset or a sensitivity improvement. The build setting
 `MESH_WARM_RX_REFRESH=0` explicitly retains the previous primary method.
@@ -5599,12 +5601,11 @@ An independent full-reset timer remains available through the Repeater, Room
 Server, Sensor and Companion text parsers:
 
 - `get agc.old`: returns `auto` or the saved interval in seconds (`0` means off).
-- `set agc.old auto`: default; include the old half after primary refresh at
-  intervals of 240 seconds or longer, without an independent old timer.
+- `set agc.old auto` restores the default behavior for the current Radio2 mode.
 - `set agc.old off` / `set agc.old 0`: disable both the independent timer and
   the automatic old half, even past 240 seconds.
-- `set agc.old <seconds>`: `1-86400` enables an independent old timer instead
-  of the automatic old half. For example, `600` means every ten minutes.
+- `set agc.old <seconds>` selects a fixed interval of 1–86400 seconds in either
+  Radio2 mode. For example, `600` means every ten minutes.
 - `set agc 0` followed by `set agc.old 4`: old reset only, every four seconds.
 
 All these settings persist across reboot. The old policy has a separate checked
@@ -5679,8 +5680,9 @@ Starting intervals of 60 seconds or more stay at the configured value.
 `get agc` and `get agc.reset.interval` report the saved starting interval.
 Radio recovery, reboot or a changed interval restarts the schedule at that value.
 Changing the device power-saving mode preserves the current backoff.
-`set agc 0` disables the primary timer. Active RXPS duty cycling suspends it
-until continuous reception resumes. The independent `agc.old` timer stays fixed.
+`set agc 0` disables primary maintenance and automatic full calibration.
+An explicit positive `agc.old` interval keeps running. Active RXPS duty cycling
+suspends only the primary timer until continuous reception resumes.
 
 For the existing reset method on other builds, adaptive scheduling does not
 treat a quiet mesh, strong packets, a stable

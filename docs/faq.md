@@ -306,8 +306,10 @@ and interference conditions. Configure it with:
 
 The unit is seconds, rounded down to a multiple of four. On receive-refresh
 builds, including Heltec V4, this schedules a checked sleep/wake cycle. With
-`agc.old auto`, intervals of 240 seconds or longer also run the old full-reset
-method afterward. Neither establishes a measured improvement in sensitivity.
+`agc.old auto` and AGC enabled, supported boards also run full receiver
+calibration every four minutes when Radio2 is off. With Radio2 on, calibration
+follows a successful refresh only at configured intervals of 240 seconds or
+longer. Neither method establishes a measured improvement in sensitivity.
 
 `set agc.old 600` instead selects an independent old reset every ten minutes;
 `set agc.old off` disables old periodic resets, including the automatic half.

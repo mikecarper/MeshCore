@@ -1137,7 +1137,7 @@ void Dispatcher::loop() {
   // and independent old timer. A successful RXPS retry suppresses it again.
   const bool primary_agc_allowed=receive_allowed
       && (!_radio->isRxPowerSavingEnabled() || _radio->isRxPowerSavingContinuousFallback());
-  int agc_interval = primary_agc_allowed ? getAGCResetInterval() : 0;
+  int configured_agc_interval = receive_allowed ? getAGCResetInterval() : 0;
   bool adaptive = receive_allowed && useAdaptiveAGC();
 #if MESH_WARM_RX_LAB_TIMER
   const uint32_t lab_revision=_radio->warmRxLabTimerRevision();
@@ -1148,15 +1148,22 @@ void Dispatcher::loop() {
   }
   uint32_t lab_interval_ms=0;
   if(_radio->supportsWarmRxRefresh() && _radio->getWarmRxLabInterval(lab_interval_ms)) {
-    agc_interval=primary_agc_allowed?static_cast<int>(lab_interval_ms):0;
+    configured_agc_interval=static_cast<int>(lab_interval_ms);
     adaptive=false; // The lab override requests a fixed millisecond cadence.
   }
 #endif
+  const int agc_interval = primary_agc_allowed ? configured_agc_interval : 0;
   agc_reset.configure(now, agc_interval > 0 ? agc_interval : 0,
                       adaptive, adaptive ? _radio->getRecoveryCount() : 0);
 #if MESH_ENABLE_OLD_AGC
-  old_agc_reset.configure(now,receive_allowed && _radio->supportsOldAGC()
-      ? oldAGCIntervalMillis(_radio->getOldAGCInterval()) : 0,false,0);
+  // RXPS suspends the primary pulse, but the full calibration still has
+  // its own deadline. Respect an explicit "agc 0" in automatic mode.
+  const uint32_t old_setting = receive_allowed && _radio->supportsOldAGC()
+      ? _radio->getOldAGCInterval() : 0;
+  const uint32_t old_interval = old_setting == AGC_OLD_AUTO
+      ? (configured_agc_interval > 0 && !isDualRadioActive() ? AGC_OLD_AUTO_SINGLE_MS : 0)
+      : oldAGCIntervalMillis(old_setting);
+  old_agc_reset.configure(now, old_interval, false, 0);
 #endif
   if (!radio_nonrx_timer_armed) {
     // Application setup can outlast the watchdog after begin() leaves the

@@ -17,7 +17,7 @@ adjustment or an MCU reboot.
 | Calibration | Recalibrates the radio's internal blocks, including ADC, PLL and image rejection. Restores configured RF-switch/gain settings and applicable register patch. | Does not request full or image calibration or change the configured frequency or gain. |
 | Noise-floor estimate | The independent legacy reset requests fresh samples, retaining the previously valid estimate while collecting. | Keeps the estimate and collection state; applies the normal RSSI settling delay after RX reentry. |
 | Execution | Synchronous command sequence, including a 5 ms delay and bounded BUSY polling. The legacy helper continues after command errors. | Asynchronous: the main loop advances the operation, checks results and preserves packet ownership. Failed or unconfirmed cycles receive no success credit. |
-| Current control | Saved `agc.old auto`: included after a successful primary refresh at intervals of 240 seconds or longer, where supported. `off`: disabled. A positive value: independent timer instead. | Primary saved `agc` / `agc.reset.interval` timer on supported builds. |
+| Current control | With `agc.old auto` and AGC enabled, full calibration runs every four minutes with Radio2 off. With Radio2 on, it follows a successful primary refresh at intervals of 240 seconds or longer. | Primary saved `agc` / `agc.reset.interval` timer on supported builds. |
 
 The sleep/wake cycle affects the radio's receiver circuitry and oscillator;
 it is more than restarting only the crystal. **Receive refresh** describes
@@ -103,19 +103,21 @@ the same clock if you need to keep the LNA enabled. See
 
 ## Automatic selection
 
-With the saved default `agc.old auto`, the primary interval selects the method
-on receive-refresh builds:
+The default is `agc.old auto`. On supported boards with AGC enabled, the
+full receiver calibration depends on Radio2.
 
-- **0:** primary maintenance off.
-- **Below 240 seconds:** new primary receive refresh, without the scheduled
-  old-reset half.
-- **240 seconds (4 minutes) or longer:** new receive refresh, followed by the old
-  full receiver reset when that implementation is available in the build.
+- **Radio2 off** — By default the primary refresh starts at 16 seconds and backs off to
+  32 and then 60 seconds. A separate timer requests full calibration every
+  **four minutes** and waits for the radio to be idle. Even a longer primary
+  interval uses this same timer, with no extra calibration after the pulse.
+- **Radio2 on** — Enabling either secondary receive mode cancels the separate
+  timer. Full calibration follows a successful primary refresh only when
+  the configured interval is at least 240 seconds. A delay caused by traffic
+  does not count toward that threshold. Turning Radio2 off starts a fresh
+  four-minute timer.
 
-For example, `set agc 236` uses the new method; `set agc 240` uses both on V4.
-The cutoff uses the configured interval, not time spent waiting for an idle
-radio. A late or deferred short-interval refresh does not enable that scheduled
-old half.
+`set agc 0` disables both automatic operations. An explicit `agc.old` interval
+or `off` takes precedence in either Radio2 mode.
 
 The cutoff controls the optional old-reset policy, not calibration needed for
 recovery. Restoring an LR2021 PRAM scanner after a primary sleep/wake may require
@@ -125,7 +127,7 @@ automatic old half at 240 seconds or longer. W12 hardware testing verified
 three short primary refreshes and both halves of a real 240-second cycle,
 including a separate old-helper increment after primary cold restoration.
 
-The combined operation first requires a witnessed refresh and checked RX
+The combined Radio2 operation first requires a witnessed refresh and checked RX
 reentry. Its old-reset half then waits for an idle primary visit, without
 repeating the pulse or interrupting a packet. Changing or disabling the interval
 discards an outstanding completion. The next interval starts after both halves
@@ -166,7 +168,7 @@ concurrent-traffic scanner handoff limitation remains unresolved; these tests
 do not establish sensitivity, RF downtime or lossless traffic handling.
 Builds that omit legacy support with `MESH_ENABLE_OLD_AGC=0`, including the
 default compact STM32 builds, retain the new method alone. Drivers without
-receive-refresh support keep their existing method.
+receive-refresh support keep their existing primary method.
 
 ## Settings
 
@@ -195,8 +197,7 @@ set agc.old 16
 Both settings survive reboot. Restore the recorded values after a comparison.
 `agc.old` accepts these saved policies:
 
-- `set agc.old auto`: default; add the old reset after a successful primary
-  refresh when `agc` is at least 240 seconds. No independent old timer.
+- `set agc.old auto` restores [automatic selection](#automatic-selection).
 - `set agc.old off` or `set agc.old 0`: disable the old timer **and** the automatic
   old half, including when `agc` is 240 seconds or longer. Recovery watchdogs
   remain independent of these periodic-maintenance controls.
@@ -237,8 +238,9 @@ runtime setting; it does not claim the setting survived reboot.
 
 Active duty-cycle `radio.rxps` suspends the primary timer because the radio is
 already sleeping and waking. Continuous-RX fallback still permits maintenance.
-This suspension includes the automatic combined operation.
-The independent old timer is not automatically suspended. With radio2 enabled,
+This suspension includes the combined operation. The four-minute timer with
+Radio2 off and explicit positive `agc.old` intervals keep running during RXPS.
+With Radio2 enabled,
 the new method waits for an idle primary visit and temporarily extends that
 visit; packets on the secondary profile can be missed during that time.
 
