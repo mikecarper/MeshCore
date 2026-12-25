@@ -102,12 +102,13 @@ size. The baseline is 23 upper flash pages, two workspace pages and 16
 units of RAM. Each eligible settings page adds one unit.
 
 These numbers include the new five-page retained RAM segment whenever
-S140 is inactive. Use a matched build with `MESH_GP37_RETAIN_LOW_RAM=1`.
+S140 is inactive. Paired GP37 recovery builds enable it by default.
+Ordinary firmware and the original probe profile stay unchanged.
 The [SD05 local compression build](S140_PACK.md) supports the first two
 columns on RAK3401 and T096. The
 [Zephyr recovery build](REPEATER_DFU.md) supports keeping S140, installing
 Zephyr or borrowing all 37 flash pages. The options are mutually
-exclusive. An older build without the flag has the same S140 limit
+exclusive. The legacy layout (`MESH_GP37_RETAIN_LOW_RAM=0`) has the same S140 limit
 and 20 KiB less capacity in each supported inactive mode.
 
 | Spare settings pages | S140 protected | S140 packed locally | Zephyr installed | Full loan |

@@ -49,14 +49,18 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
     def test_gp37_s140_loan_lifecycle(self):
         self.run_resident_fixture(37, 0x5A340110, 0x5A009610)
 
-    def test_gp37_ble_recovery_preserves_shared_staging(self):
+    def test_gp37_ble_recovery_legacy_layout(self):
+        self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1",
+                                  "-DMESH_GP37_RETAIN_LOW_RAM=0")
+
+    def test_gp37_packed_defaults_to_extended_storage(self):
+        self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1",
+                                  "-DMESH_GP37_LOCAL_PACK=1")
+
+    def test_gp37_zephyr_and_loan_default_to_extended_storage(self):
         self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1")
 
-    def test_gp37_packed_low_ram(self):
-        self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1",
-                                  "-DMESH_GP37_LOCAL_PACK=1", "-DMESH_GP37_RETAIN_LOW_RAM=1")
-
-    def test_gp37_zephyr_and_loan_low_ram(self):
+    def test_gp37_explicit_low_ram(self):
         self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1",
                                   "-DMESH_GP37_RETAIN_LOW_RAM=1")
 
@@ -68,7 +72,8 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
         elif pages == 37:
             boards += [("GAT562_30S_MESH_KIT", 0x5A056210, 3), ("HELTEC_TOWER_V2", 0x5A000210, 3)]
         for board, target, checks in boards:
-            if "-DMESH_GP37_RETAIN_LOW_RAM=1" in profile and "-DMESH_GP37_LOCAL_PACK=1" not in profile:
+            if ("-DMESH_GP37_BLE_RECOVERY=1" in profile and "-DMESH_GP37_RETAIN_LOW_RAM=0" not in profile
+                    and "-DMESH_GP37_LOCAL_PACK=1" not in profile):
                 checks = 2
             with self.subTest(board=board):
                 self.run_fixture(checks, *profile, f"-DMOTA_PREAPP_PAGES={pages}",
@@ -122,7 +127,7 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
             if resident:
                 board, target, pages = resident
                 sizes = [276, 328] if pages == 37 else [276]
-                if "-DMESH_GP37_RETAIN_LOW_RAM=1" in defines:
+                if "-DMESH_GP37_BLE_RECOVERY=1" in defines and "-DMESH_GP37_RETAIN_LOW_RAM=0" not in defines:
                     sizes = [248] if "-DMESH_GP37_LOCAL_PACK=1" in defines else [296, 348]
                 for kib in sizes:
                     path = Path(directory) / f"delta-{kib}.mota"

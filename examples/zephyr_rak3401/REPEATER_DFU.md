@@ -74,18 +74,25 @@ in [packed](packed/README.md) lacks the DFU installer.
 
 For a 696 KiB app the 44 KiB bootloader staging area at 0xE2000..0xECFFF
 already overlaps the 100 KiB OTA reserve. The signed delta can use all
-11 pages. Count them once. With 64 KiB retained RAM and 96 KiB below the
-app, the middle option fits 260 KiB plus available settings pages, or
-276 KiB with four spare pages. The Companion's 0xC7000 staging address
+11 pages. Count them once. Paired GP37 recovery builds default to 84 KiB
+of retained RAM while S140 is inactive. With 96 KiB below the app,
+the middle option fits 280 KiB plus available settings pages, or
+296 KiB with four spare pages. The Companion's 0xC7000 staging address
 falls inside the repeater app.
 
-With `-DMESH_GP37_RETAIN_LOW_RAM=1`, the matching loader includes the
+The package builder detects the extended layout in the app and checks
+the second app for the same layout. The generated `resident.h` selects
+the GP37 field loader. The matching loader includes the
 `MOTALR20` prefix immediately before its original SD03 descriptor. The
 Zephyr receiver can still find its exact app pins. The live repeater
 reports `MCRFLR20` and adds `lowram=20480` to `ota ram` when the 24 or
 37 low flash pages are available. It fills those flash pages before
-the five low RAM pages. S140 remains excluded while active. For an
-older build omit this flag and select `--resident zephyr` below.
+the five low RAM pages. S140 keeps its reservation while active.
+Standard repeater builds keep their original layout.
+
+To reproduce the older 64 KiB layout, set `-DMESH_GP37_RETAIN_LOW_RAM=0`,
+use `--resident zephyr`, pass `--gp37 --ble-recovery` to the packager
+and pass `MOTA_PREAPP_PAGES=37 MOTA_GP37_FIELD=1` to Make.
 
 ## Build and test a matched set
 
@@ -109,18 +116,17 @@ id=0x5A340110
 profile=RAK_3401_repeater_lora_ota_no_external_sensors
 flags="-DMESH_NRF52_OPTIONAL_S140=1 -DMESH_NRF52_RESIDENT_UPDATE=1 -DMOTA_PREAPP_PAGES=37"
 flags="$flags -DMOTA_TARGET_ID=$id -DMESH_GP37_BLE_RECOVERY=1 -DWITH_BLE_BRIDGE=1"
-flags="$flags -DMESH_GP37_RETAIN_LOW_RAM=1"
 flags="$flags -DOTA_LOCAL_TARGET_ID=$id -DOTA_TARGET_NAME_TABLE=0 -DFLOOD_PACKET_FILTER_SLOTS=32"
 env PLATFORMIO_BUILD_FLAGS="$flags -DMAX_RECENT_REPEATERS=256" pio run -e "$profile"
 motatool keygen --out "$lab/bench.key"
 python3 "$z/capacity_fixture.py" --app ".pio/build/$profile/firmware.hex" \
   --resident zephyr-ram --free-pages 4 --key "$lab/bench.key" --out "$lab/delta"
-python3 "$z/package_resident.py" --gp37 --ble-recovery --board rak3401 \
+python3 "$z/package_resident.py" --board rak3401 \
   --app "$lab/delta/app1.hex" --app2 "$lab/delta/app2.hex" \
   --s140 "$OTAFIX/lib/softdevice/s140_nrf52_6.1.1/s140_nrf52_6.1.1_softdevice.hex" \
   --zephyr "$lab/z/zephyr/resident.bin" --key "$lab/bench.key" --out "$lab/pair"
 make -C "$OTAFIX" BOARD=wiscore_rak3401_auto BUILD="$lab/loader" \
-  MOTA_PREAPP_PAGES=37 MOTA_GP37_FIELD=1 MOTA_BOOTLOADER_TEST_BUILD=1 \
+  MOTA_BOOTLOADER_TEST_BUILD=1 \
   MOTA_BOOTLOADER_VERSION_TEST_OVERRIDE=0x02041709 MOTA_RESIDENT_CONFIG="$lab/pair/resident.h" all
 python3 "$z/zdfu/test_repeater.py" rak3401 "$lab/loader"/*_mbr.hex "$lab/pair"/app*-recovery.zip
 (cd "$OTAFIX" && python3 test/resident_bridge_test.py --board rak3401 --pages 37 \

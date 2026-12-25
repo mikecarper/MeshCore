@@ -89,10 +89,13 @@ pages and the SHA-256 of the original 37 pages are pinned in the loader.
 Use the [GP37 build environment](REPEATER_DFU.md) with a fresh output
 directory and lab key for each pair. Keep the 4096-byte USB buffer and
 the board-specific filter and recent-repeater limits. Add
-`-DMESH_GP37_LOCAL_PACK=1 -DMESH_GP37_RETAIN_LOW_RAM=1` to the GP37 BLE
+`-DMESH_GP37_LOCAL_PACK=1` to the GP37 BLE
 recovery flags, including `-DMESH_GP37_BLE_RECOVERY=1`. Build one
-PlatformIO environment at a time. For SD04 omit the retained low RAM
-flag and use `--resident packed` below.
+PlatformIO environment at a time. SD05 is the default for this pair.
+The packager detects SD05 and generates the matching loader configuration.
+For SD04 set `-DMESH_GP37_RETAIN_LOW_RAM=0`, use `--resident packed`,
+pass `--gp37 --local-pack` to the packager and pass
+`MOTA_PREAPP_PAGES=37 MOTA_GP37_FIELD=1` to Make.
 
 After building the RAK3401 app, set `z=examples/zephyr_rak3401`,
 `profile=RAK_3401_repeater_lora_ota_no_external_sensors`, the directory
@@ -102,12 +105,12 @@ After building the RAK3401 app, set `z=examples/zephyr_rak3401`,
 set -eu
 python3 "$z/capacity_fixture.py" --app ".pio/build/$profile/firmware.hex" \
   --resident packed-ram --free-pages 4 --key "$lab/bench.key" --out "$lab/delta"
-python3 "$z/package_resident.py" --gp37 --local-pack --board rak3401 \
+python3 "$z/package_resident.py" --board rak3401 \
   --app "$lab/delta/app1.hex" --app2 "$lab/delta/app2.hex" \
   --s140 "$OTAFIX/lib/softdevice/s140_nrf52_6.1.1/s140_nrf52_6.1.1_softdevice.hex" \
   --out "$lab/pair"
 make -C "$OTAFIX" BOARD=wiscore_rak3401_auto BUILD="$lab/loader" \
-  MOTA_PREAPP_PAGES=37 MOTA_GP37_FIELD=1 MOTA_BOOTLOADER_TEST_BUILD=1 \
+  MOTA_BOOTLOADER_TEST_BUILD=1 \
   MOTA_BOOTLOADER_VERSION_TEST_OVERRIDE=0x02041709 MOTA_RESIDENT_CONFIG="$lab/pair/resident.h" all
 python3 "$OTAFIX/test/s140_pack_test.py" --board rak3401 \
   --pack "$lab/pair" --delta "$lab/delta/forward.mota"

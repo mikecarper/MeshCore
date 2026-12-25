@@ -4,6 +4,19 @@
 #include <stdbool.h>
 
 #define MOTA_PREAPP_END   0x26000u
+
+// Default only paired GP37 recovery apps to the extended layout. Normalize
+// the legacy opt-out for presence checks in both C and C++ staging code.
+#if !defined(MESH_GP37_RETAIN_LOW_RAM)
+#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES == 37 && defined(MESH_GP37_BLE_RECOVERY)
+#define MESH_GP37_RETAIN_LOW_RAM 1
+#endif
+#elif MESH_GP37_RETAIN_LOW_RAM == 0
+#undef MESH_GP37_RETAIN_LOW_RAM
+#elif MESH_GP37_RETAIN_LOW_RAM != 1
+#error "MESH_GP37_RETAIN_LOW_RAM must be 0 or 1"
+#endif
+
 #if defined(MESH_GP37_RETAIN_LOW_RAM)
 #if !defined(MESH_GP37_BLE_RECOVERY) || MOTA_PREAPP_PAGES != 37
 #error "Low RAM staging requires the paired GP37 recovery profile"

@@ -52,6 +52,9 @@ class GP37Recovery(unittest.TestCase):
     def test_ble_recovery_then_restore_s140(self):
         self.run_recovery("-DMESH_GP37_BLE_RECOVERY=1")
 
+    def test_ble_recovery_legacy_layout(self):
+        self.run_recovery("-DMESH_GP37_BLE_RECOVERY=1", "-DMESH_GP37_RETAIN_LOW_RAM=0")
+
     def test_signed_policy_recovery_and_cancellation(self):
         self.run_recovery()
 

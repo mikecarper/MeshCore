@@ -81,11 +81,18 @@ def read_hex(path):
     return IntelHex(str(path))
 
 
-def application(path, board):
+def read_application(path):
     ihex = read_hex(path)
     require(ihex.minaddr() == APP_BASE and ihex.maxaddr() < APP_BASE + APP_LIMIT,
             f"expected app-only HEX at 0x26000, at most 696 KiB ({APP_LIMIT} bytes) including EndF")
-    image = ihex.tobinstr()
+    return ihex.tobinstr()
+
+
+def application(path, board):
+    return validate_application(read_application(path), board)
+
+
+def validate_application(image, board):
     ident = ml.parse_endf_ident(image)
     require(ident and (ident.target_id, ident.hw_id) == (board.tag, board.app_hw),
             f"invalid EndF or wrong board/target for the GP{board.pages} OTA receiver")
@@ -165,6 +172,21 @@ def initializer(digest):
 
 
 def package(args):
+    app = read_application(args.app)
+    # Extended images identify their handoff explicitly. Keep old GP24 and
+    # probe selection unchanged. Both images still have to pass the board,
+    # EndF, vector, layout, digest and matching marker checks below.
+    body = app[:-ml.ENDF_LEN - ml.NRF52_LAYOUT_LEN]
+    retained = b"MCRFLR20" in body
+    packed = b"MCRFPK05" in body
+    if LOAN_MARKER in body and (retained or packed):
+        require(not (retained and packed), "conflicting GP37 storage markers")
+        args = argparse.Namespace(**vars(args))
+        args.gp37 = True
+        if packed:
+            args.local_pack = True
+        else:
+            args.ble_recovery = True
     profiles = GP37_BOARDS if getattr(args, "gp37", False) else BOARDS
     require(args.board in profiles, f"{args.board} requires --gp37")
     board = profiles[args.board]
@@ -175,7 +197,7 @@ def package(args):
             "local S140 compression requires GP37 on RAK3401 or T096 without Zephyr")
     require(not recovery or (board.pages == LOAN_PAGES and args.zephyr),
             "BLE recovery requires --gp37 and --zephyr")
-    app = application(args.app, board)
+    validate_application(app, board)
     zephyr, s140 = resident_images(args, board)
     if not local_pack:
         require(args.key, "a signing key is required for stack transfers")
@@ -254,11 +276,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--board", choices=GP37_BOARDS, required=True)
     parser.add_argument("--local-pack", action="store_true",
-                        help="SD04 field loader with local S140 compression and restoration")
+                        help="local S140 compression and restoration (automatic for SD05)")
     parser.add_argument("--ble-recovery", action="store_true",
-                        help="GP37 field loader with automatic BLE app recovery and matching DFU ZIPs")
+                        help="GP37 BLE recovery and matching DFU ZIPs (automatic for MCRFLR20)")
     parser.add_argument("--app2", type=Path, help="also pin this exact application after a signed LoRa delta")
-    parser.add_argument("--gp37", action="store_true", help="direct MBR receiver with optional Zephyr")
+    parser.add_argument("--gp37", action="store_true", help="GP37 receiver (automatic for extended images)")
     parser.add_argument("--zephyr", type=Path, help="packed resident.bin, required for GP24")
     for name, help_text in (("s140", "Nordic 6.1.1 HEX"),
                             ("app", "receiver firmware.hex, up to 696 KiB including EndF"),

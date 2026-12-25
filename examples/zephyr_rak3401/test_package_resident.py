@@ -69,6 +69,42 @@ class TestResident(unittest.TestCase):
         self.app = app_image(self.board)
         write_hex(self.args.app, 0x26000, self.app)
 
+    def test_extended_recovery_pair_selects_field_header_without_switches(self):
+        board = pkg.GP37_BOARDS["rak3401"]
+        zephyr = struct.pack("<II", 0x20030000, 0x1009) + b"recovery"
+        self.args.zephyr.write_bytes(zephyr)
+        pin = sha256(zephyr.ljust(pkg.ZEPHYR_SIZE, b"\xff")).digest()
+        marker = b"MCRFSD37 MCRFDFU1 MCRFLR20 " + pin
+        write_hex(self.args.app, pkg.APP_BASE, app_image(board, marker=marker))
+        self.args.app2 = self.args.app.with_name("second.hex")
+        with patch.dict(pkg.RECOVERY, rak3401=sha256(zephyr).hexdigest()):
+            write_hex(self.args.app2, pkg.APP_BASE, app_image(board, marker=marker.replace(b"MCRFLR20", b"")))
+            with self.assertRaisesRegex(ValueError, "matching GP37 recovery"):
+                pkg.package(self.args)
+            write_hex(self.args.app2, pkg.APP_BASE, app_image(board, marker=marker + b"second"))
+            with redirect_stdout(StringIO()):
+                pkg.package(self.args)
+        header = (self.args.out / "resident.h").read_text()
+        self.assertIn("#define MOTA_GP37_RETAIN_LOW_RAM 1", header)
+        self.assertIn("#define MOTA_GP37_RECOVERY 1", header)
+        self.assertNotIn("MOTA_GP37_LOCAL_PACK", header)
+        for name in ("app-recovery.zip", "app2-recovery.zip", "zephyr.mota", "s140.mota"):
+            self.assertTrue((self.args.out / name).is_file())
+
+    def test_extended_pack_selects_local_storage_without_switches(self):
+        self.args.zephyr = self.args.key = None
+        board = pkg.GP37_BOARDS["rak3401"]
+        write_hex(self.args.app, pkg.APP_BASE, app_image(board, marker=b"MCRFSD37 MCRFPK05 MCRFLR20"))
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            pkg.package(self.args)
+        write_hex(self.args.app, pkg.APP_BASE, app_image(board, marker=b"MCRFSD37 MCRFPK05"))
+        with redirect_stdout(StringIO()):
+            pkg.package(self.args)
+        header = (self.args.out / "resident.h").read_text()
+        self.assertIn("#define MOTA_GP37_RETAIN_LOW_RAM 1", header)
+        self.assertIn("#define MOTA_GP37_LOCAL_PACK 1", header)
+        self.assertEqual({p.name for p in self.args.out.iterdir()}, {"app.bin", "resident.h"})
+
     def test_local_pack_needs_matching_firmware_and_no_radio_stack_files(self):
         self.args.gp37 = True
         self.args.local_pack = True

@@ -31,7 +31,10 @@ static uint8_t ota_bootloader_last_rc() { return last_rc; }
 static uint32_t ota_nrf52_effective_stage_ceiling() { return MOTA_NRF52_STAGE_CEILING_EXPANDED; }
 struct Caps { const uint8_t* resident_pins; };
 static Caps ota_bootloader_ram_caps() { return {ota_resident_pins()}; }
-static uint32_t ota_preapp_capacity(Caps) { return MOTA_PREAPP_END - mota_gp37_storage_begin(); }
+static uint32_t ota_preapp_capacity(Caps) {
+  const uint32_t flash = MOTA_PREAPP_END - mota_gp37_storage_begin();
+  return flash ? flash + MOTA_LOW_RAM_BYTES : 0;
+}
 
 VerifyResult ota_verify(const OtaStore&, const SignerAllowlist&, const uint8_t*) {
   VerifyResult r;
@@ -279,7 +282,9 @@ static void recovery_gate() {
   }
 }
 
-#if defined(MESH_GP37_BLE_RECOVERY)
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+#define GP37_TIERS " tiers=3 dfu=1 MCRFLR20"
+#elif defined(MESH_GP37_BLE_RECOVERY)
 #define GP37_TIERS " tiers=3 dfu=1"
 #else
 #define GP37_TIERS " tiers=3"

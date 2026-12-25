@@ -475,8 +475,10 @@ include the signed container and its metadata.
 | Use Zephyr | 276 KiB | 296 KiB | Install the 52 KiB receiver or probe, then restore S140 |
 | Borrow all S140 pages | 328 KiB | 348 KiB | Restore S140 if the delta displaced it |
 
-With three spare settings pages subtract 4 KiB from each value. The
-`MCRFLR20` flag in `ota resident` identifies a matched app and loader
+With three spare settings pages subtract 4 KiB from each value.
+New paired GP37 recovery builds enable extended storage by default.
+Standard firmware keeps its existing storage limits. The `MCRFLR20`
+flag in `ota resident` identifies a matched app and loader
 that can borrow five additional RAM pages while S140 is inactive.
 The live staging check requires `lowram=20480` in `ota ram` after the
 change. The separate local compression build uses the CLI and can hold
