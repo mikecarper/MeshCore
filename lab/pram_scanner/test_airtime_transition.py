@@ -24,13 +24,16 @@ program = r'''
 #include <cmath>
 #include <cstdint>
 #define MAX_TRANS_UNIT 255
+#define MESH_ENABLE_FHSS 1
 namespace mesh {
 struct Profile { float freq=910.525f; uint8_t sf=7, cr=5; };
 struct RadioProfiles {
-  bool on=false; Profile profiles[2];
+  bool on=false, hopping=false; Profile profiles[2], hop;
   bool enabled() const { return on; }
+  bool hoppingActive() const { return hopping; }
   const Profile& params(uint8_t i) const { return profiles[i]; }
-  static double symbolUs(const Profile&) { return 2048.0; }
+  const Profile& physicalParams(uint8_t i) const { return !i && hoppingActive() ? hop : params(i); }
+  static double symbolUs(const Profile& p) { return p.sf == 7 ? 2048.0 : 4096.0; }
 };
 }
 class RadioLibWrapper {
@@ -55,7 +58,13 @@ int main() {
   // Radio2 is already off but the PRAM handoff has not released ownership.
   // A packet from primary was just received, so virtual dispatch is active.
   w._lab_scan_active=true; w._lab_last_profile=0; w._profiles.on=false;
-  assert(w.getEstAirtimeFor(20)>0 && w.profile_calls==1 && w.driver_calls==0);
+  const auto fixed=w.getEstAirtimeFor(20);
+  assert(fixed>0 && w.profile_calls==1 && w.driver_calls==0);
+  // A hop plan can take over before the scanner releases the primary path.
+  // Use the hop tuple without calling the virtual estimator again.
+  w.profile_calls=0; w._profiles.hopping=true; w._profiles.hop.sf=8;
+  assert(w.getEstAirtimeFor(20)>fixed && w.profile_calls==1 && w.driver_calls==0);
+  w._profiles.hopping=false;
   // Secondary attribution and ordinary active dual-profile use also work.
   w.profile_calls=0; w._lab_last_profile=1;
   assert(w.getEstAirtimeFor(20)>0 && w.profile_calls==1);

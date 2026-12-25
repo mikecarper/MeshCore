@@ -13,14 +13,14 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'c1bb856d6433e6d314e23ad1e41b85c3ad3c705063424100e99d4b6d1dd6c1c8',
-        '81c78eba9a216f63e4d40c12577a5a66bcfd8e8c3c98e5e0d377d66658ca088f'),
+        'e816534f9d1bdc6fec31142fac99247f4a629478e95badc124da942164d2ca87',
+        '930974d51b63417c7605943c42d02f021fd8810a5836494d8e6d432b9ea7847a'),
     'src/helpers/CommonCLI.cpp': (
         '32c7ae957847805d3790fe64d570b2f994486041c0fce1d1aac1988fa229084e',
         '4c95ba4214a3b9e8f7f4181ddfe7ac42c302758d43916d805b8bb1a7c014458c'),
     'src/helpers/ota/OtaCli.cpp': (
-        'dfa31ee04f8bf518d7afd355c978d08e4896a61d410034633cca180062533b41',
-        'bd0283f13a955ac23b2517be70e871cd8a5f095200d0adcacbeda638e0a72d8a'),
+        '02a3bcd30afe2dcd6594578ba09ae3faa3832ea06e7f6ad1cb49413800dbe37f',
+        'f5134b9d8316c77337ff310aab25fbd3bfa113873d8038bc2857ed0d0646306a'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
@@ -31,7 +31,7 @@ ENABLED = ('(defined(MESH_CLI_SHARE_ERROR_PREFIXES) && MESH_CLI_SHARE_ERROR_PREF
 CASES = {
     'examples/simple_repeater/MyMesh.cpp': (
         '/* ------------------------------ Config -------------------------------- */',
-        (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 147),
+        (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 149),
          ('OK - ', 'MESH_SHARED_OK', 'copyOkDash', 19),
          ('Error: ', 'MESH_SHARED_ERROR_COLON', 'copyErrorColon', 10),
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 3))),

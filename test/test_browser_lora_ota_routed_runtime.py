@@ -78,7 +78,8 @@ class BrowserLoraOtaRoutedRuntimeTest(unittest.TestCase):
                 path = urlsplit(self.path).path
                 if path in ('/', '/browser_lora_ota/'):
                     body = page.encode('utf-8')
-                elif re.fullmatch(r'/_javascript/lora_ota_[a-z_]+\.js', path):
+                elif (re.fullmatch(r'/_javascript/lora_ota_[a-z_]+\.js', path) or
+                      re.fullmatch(r'/_javascript/vendor/detools-js/[a-z-]+\.js', path)):
                     body = (ROOT / 'docs' / path.lstrip('/')).read_bytes()
                 else:
                     if path.startswith('/_javascript/') and path.endswith('.js'):

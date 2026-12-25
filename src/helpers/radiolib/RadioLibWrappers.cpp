@@ -1811,8 +1811,14 @@ uint32_t RadioLibWrapper::getProfileAirtime(uint8_t profile, int len, uint8_t cr
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk) return profile == 0 ? mesh::ota::gfsk::airtimeMs(len, *_ota_gfsk_speed) : 0;
 #endif
-  if (!_profiles.enabled() && profile == 0 && (cr == 0 || _profiles.hoppingActive())) return getEstAirtimeFor(len);
+  // W12 scanner handoff and RXPS call back here with an explicit coding rate.
+  // Keep those estimates off SPI and avoid re-entering the virtual estimator.
+  if (!_profiles.enabled() && profile == 0 && cr == 0) return getEstAirtimeFor(len);
+#if MESH_ENABLE_FHSS
+  const auto p = _profiles.physicalParams(profile);
+#else
   const auto& p = _profiles.params(profile);
+#endif
   if (!validateProfile(p)) return 0;
   const double symbol = mesh::RadioProfiles::symbolUs(p);
   if (symbol <= 0 || len < 0) return 0;

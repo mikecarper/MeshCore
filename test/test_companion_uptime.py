@@ -14,7 +14,9 @@ class CompanionUptimeTest(unittest.TestCase):
     def test_sleeping_display_and_stats_share_uptime(self):
         source = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
         header = (ROOT / "examples/companion_radio/MyMesh.h").read_text()
-        loop = source.split("void MyMesh::loop() {", 1)[1].split("#if", 1)[0]
+        # Include startup work before the clock sample, including optional FHSS restore.
+        loop = source.split("void MyMesh::loop() {", 1)[1]
+        loop = loop[:loop.index(";", loop.index("_uptime_millis +=")) + 1]
         getter = extract_braced(header, "uint64_t getUptimeMillis() const")
         code = r'''
 #include <cassert>

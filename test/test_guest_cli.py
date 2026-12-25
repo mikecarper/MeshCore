@@ -20,15 +20,16 @@ def guest_dispatch(source):
     zero_guard = re.search(r"if \([^\n]+sender_timestamp == 0\) sender_timestamp = 1;", body).group()
     prefix = extract_braced(body, "if (strlen(command) > 4 && command[2] == '|')")
     dispatches = list(re.finditer(
+        r"#if MESH_ENABLE_FHSS\s+if \(handleHoppingCommand\(command, reply\)\) return;\s+#endif\s+"
         r"if \(handleDiscoveryResponseCommand\(command, reply, 157\)\s*"
         r"\|\| handleGuestCommand\(command, reply, 157\)\s*"
         r"\|\| mesh::cli::handleGuestsGet\(acl, command, reply, 157\)\s*"
         r"\|\| mesh::cli::handleLoginsGet\(login_history, command, reply, 157\)\) return;", body))
-    if not dispatches:
+    if not dispatches or len(dispatches) != body.count("|| handleGuestCommand("):
         raise AssertionError("guest/login command dispatch is absent")
     generated = '#include <helpers/FloodCommandAliases.h>\n'
-    # Keep the real guarded dispatch chain. Discovery settings have their own
-    # production-handler tests and do not handle these guest/login queries.
+    # Keep both handlers behind the real permission guard. Neither handles guest queries.
+    generated += 'static bool handleHoppingCommand(const char*, char*) { return false; }\n'
     generated += 'static bool handleDiscoveryResponseCommand(const char*, char*, size_t) { return false; }\n'
     for signature in (
         "static bool commandFamilyMatches(", "static bool commandListMatches(",
@@ -90,6 +91,7 @@ namespace mesh { class Utils { public:
                         result = subprocess.run([
                             compiler, "-std=c++17", "-Wall", "-Wextra", *sanitizers,
                             "-DESP32=1", "-DESP32_PLATFORM=1",
+                            "-DMESH_ENABLE_FHSS=1",
                             "-DMESH_ENABLE_FLOOD_RULE_ENGINE=1",
                             f"-DMAX_CLIENTS={clients}", f"-DMESH_CLIENT_REPEATER_ONLY={repeater_only}",
                             f"-I{work}", f"-I{MOCKS}", f"-I{ROOT / 'src'}",
