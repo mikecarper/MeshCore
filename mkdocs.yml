@@ -86,6 +86,7 @@ nav:
           - Power-saving guide: power_saving.md
           - Battery recovery by board: battery_monitoring.md
           - radio_profiles.md
+          - LoRa frequency hopping (FHSS): fhss.md
           - radio_presets.md
           - radio_agc.md
           - fleet_management.md

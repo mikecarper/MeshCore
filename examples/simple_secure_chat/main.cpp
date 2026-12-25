@@ -413,6 +413,9 @@ public:
   #endif
 
     _radio_profiles.begin(_fs, _radio, getRTCClock());
+#if MESH_ENABLE_FHSS
+    _radio_profiles.restoreHopping();
+#endif
 
     // load persisted prefs
 #if defined(MESH_RADIO_AUTO_SX1268) && MESH_RADIO_AUTO_SX1268

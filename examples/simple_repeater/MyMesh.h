@@ -1103,6 +1103,10 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   bool applySavedRadioParams();
 #if MESH_ENABLE_FHSS
   bool hop_load_pending = true;
+  using HopClock = mesh::FrequencyHopping::Clock;
+  HopClock hop_clock = HopClock::None;
+  bool hop_ntp_seen = false;
+  HopClock hoppingClock() const override { return hop_clock; }
   void refreshHoppingParams();
   bool handleHoppingCommand(const char* command, char* reply);
 #endif

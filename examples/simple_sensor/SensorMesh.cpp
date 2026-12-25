@@ -1707,6 +1707,9 @@ bool  SensorMesh::getGPS(uint8_t channel, float& lat, float& lon, float& alt) {
 }
 
 void SensorMesh::loop() {
+#if MESH_ENABLE_FHSS
+  if (!saved_radio_apply_pending) _cli.radioProfiles().restoreHopping();
+#endif
 #if MESH_WARM_RX_REFRESH
   if (_radio && _radio->serviceAGCMaintenanceFastLane()) return;
 #endif

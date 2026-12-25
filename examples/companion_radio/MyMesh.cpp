@@ -13684,6 +13684,10 @@ void MyMesh::checkSerialInterface() {
 }
 
 void MyMesh::loop() {
+#if MESH_ENABLE_FHSS
+  if (_radio_available && !saved_radio_apply_pending && !_primary_radio_blocked)
+    _radio_profiles.restoreHopping();
+#endif
   // The low word holds the previous clock sample, including across rollover.
   // Keep counting while the display is off or a different page is visible.
   _uptime_millis += uint32_t(_ms->getMillis() - uint32_t(_uptime_millis));

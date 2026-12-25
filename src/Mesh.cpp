@@ -394,6 +394,16 @@ void Mesh::begin(bool cold_boot) {
 }
 
 void Mesh::loop() {
+#if MESH_ENABLE_FHSS
+  if (auto* profiles = _radio->profiles()) {
+    auto& hop = profiles->hopping;
+    if (hop.active()) {
+      const uint32_t now = _ms->getMillis();
+      if (!hop.syncEnabled()) hop.beginSync(now, _rng->nextInt(0, 65536));
+      if (hop.clockDue(now)) hop.setClock(hoppingClock(), _rtc->getCurrentTime(), now);
+    }
+  }
+#endif
   // Clear once, even on a quiet mesh, so millis() wrapping cannot rearm it.
   if (_cold_boot_repeat_hold && _ms->getMillis() >= REPEAT_STARTUP_MS) _cold_boot_repeat_hold = false;
   const auto* p = _radio->profiles();

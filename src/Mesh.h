@@ -697,6 +697,10 @@ public:
 
   RNG* getRNG() const { return _rng; }
   RTCClock* getRTCClock() const { return _rtc; }
+#if MESH_ENABLE_FHSS
+  // Only infrastructure with a confirmed time source gets early replies.
+  virtual FrequencyHopping::Clock hoppingClock() const { return FrequencyHopping::Clock::Local; }
+#endif
   bool isAnyTempRadioActive() const {
     return isTempRadioActive() || (_radio->profiles() && _radio->profiles()->secondary_temporary);
   }

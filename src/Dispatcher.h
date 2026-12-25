@@ -1002,6 +1002,9 @@ public:
   Radio* getProfileRadio() { return _radio; }
   bool isDualRadioActive() const { return _radio->profiles() && _radio->profiles()->enabled(); }
   bool canIdleDualRadio() const {
+#if MESH_ENABLE_FHSS
+    if (_radio->profiles() && _radio->profiles()->hoppingActive()) return false;
+#endif
     if (!isDualRadioActive()) return true;
     uint32_t delay_millis = 0;
     return radio_available && _radio->getProfileIdleDelay(delay_millis)
@@ -1093,6 +1096,9 @@ private:
   void checkRxDegradation(uint32_t now, bool maintenance);
 #endif
   void checkSend();
+#if MESH_ENABLE_FHSS
+  void sendHoppingControl(RadioProfiles& profiles);
+#endif
 };
 
 #if MESH_PACKET_LOGGING && !MESH_PACKET_LOGGING_COMPACT

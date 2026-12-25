@@ -54,13 +54,38 @@ int main() {
   assert(r.secondary.params == saved.params && r.secondary.mode == saved.mode);
   assert(run("set fhss 50,,902,928,125,7,5"));
   const auto before=r.generation[0];
-  const uint32_t expected[] = {924100000,912140000,918380000,927740000,923580000,904340000};
+  const uint32_t expected[] = {902260000,912140000,918380000,927740000,923580000,904340000};
   for (unsigned i=0;i<6;i++) assert(h.frequencyHz(i)==expected[i]);
   assert(run("set fhss 50,default,902,928,125,7,5"));
   assert(before==r.generation[0]);
   for (unsigned i=0;i<6;i++) assert(h.frequencyHz(i)==expected[i]);
+  for (const char* same : {"50,902,928,125,7,5","50,,,902,928,125,7,5","50,1,0,902,928,125,7,5",
+                           "50,default,default,902,928,125,7,5"}) {
+    assert(run((std::string("set fhss ")+same).c_str()));
+    assert(before==r.generation[0]);
+    for (unsigned i=0;i<50;i++) assert(h.plan.centerHz(i)==902260000+i*520000);
+  }
+  assert(run("set fhss 50,,42,902,928,125,7,5"));
+  const auto spaced = h.plan;
+  const uint32_t centers[] = {902260000,902722000,903389000,903884000,904235000,904682000};
+  for (unsigned i=0;i<6;i++) {
+    assert(spaced.centerHz(i)==centers[i]);
+    assert(h.frequencyHz(i)==spaced.centerHz((expected[i]-902260000)/520000));
+  }
+  run("get fhss"); assert(strstr(reply, "50,1,42,902.000,928.000,125.000,7,5"));
+  assert(run("set fhss 50,2,42,902,928,125,7,5"));
+  for (unsigned i=0;i<50;i++) assert(h.plan.centerHz(i)==spaced.centerHz(i));
+  assert(run("set fhss 50,902,928,125,7,5"));
+  assert(h.plan.seed==1 && !h.plan.spacing_seed && h.frequencyHz(1)==expected[1]);
+  assert(run("set fhss 64,902.125,927.875,62.5,12,6"));
+  assert(h.plan.seed==1 && !h.plan.spacing_seed && h.plan.bw_hz==62500 && h.plan.low_khz==902125);
+  assert(run("set fhss 50,4294967295,4294967295,902,928,125,7,5"));
+  Radio seeded;
+  assert(fhss::load(seeded,&fs,200) && seeded.data.hopping.plan==h.plan);
+  run("get fhss.sync"); assert(strstr(reply,"hz=902260000 cycle=20000ms"));
+  assert(run("fhss.sync") && run("fhss.sync") && strstr(reply,"already pending"));
   assert(run("set fhss 50,0,902,928,125,7,5"));
-  assert(h.plan.seed==0 && h.frequencyHz(0)!=expected[0]);
+  assert(h.plan.seed==0 && h.frequencyHz(0)==expected[0] && h.frequencyHz(1)!=expected[1]);
   assert(run("set fhss 64,,902,928,125,12,5"));
   assert(h.plan.sf==12 && h.active());
   assert(run("set fhss 64,4294967295,902.125,927.875,62.5,7,6"));
@@ -77,7 +102,8 @@ int main() {
       "64,-1,902,928,125,7,5","64,,928,902,125,7,5","64,,902,903,125,7,5",
       "64,,902,928,7,125,5","64,,902,928,125,7,5,","64,,902,928,125,7,5garbage",
       "64,,902,928,125,13,5","64,,902,928,100,7,5","64,,942,988,125,7,5",
-      "64,,902.0001,928,125,7,5","64,,902,928,125,7,9","64,,902,928,125,7"}) {
+      "64,,902.0001,928,125,7,5","64,,902,928,125,7,9","64,,902,928,125,7",
+      "50,,4294967296,902,928,125,7,5","50,,bad,902,928,125,7,5","50,,3,902,908.25,125,7,5"}) {
     assert(!run((std::string("set fhss ")+bad).c_str()));
     assert(fs.files.at("/fhss")==good && r.generation[0]==generation);
   }
@@ -95,6 +121,15 @@ int main() {
   HopPlan p;
   for (unsigned count=2;count<=HopPlan::MaxChannels;count++) {
     p.count=count;
+    for (unsigned seed : {0U,1U,42U,UINT32_MAX}) {
+      p.spacing_seed=seed;
+      h.start(p,Mode::Leader,0);
+      assert(h.frequencyHz(0)==p.centerHz(0));
+      assert(p.centerHz(0)>=902000000+p.bw_hz/2);
+      for (unsigned i=1;i<count;i++) assert(p.centerHz(i)>=p.centerHz(i-1)+p.bw_hz);
+      assert(p.centerHz(count-1)<=928000000-p.bw_hz/2);
+    }
+    p.spacing_seed=0;
     const uint32_t start=UINT32_MAX-112;
     h.start(p,Mode::Leader,start);
     std::set<uint32_t> frequencies;
@@ -184,6 +219,104 @@ int main() {
   peer.capture(peer.targetMHz(),1250,1200);
   peer.acceptSample(1650);
   assert(!strcmp(peer.status(),"search"));
+
+  using Time = FrequencyHopping::Clock;
+  const uint32_t utc = 1798000000;
+  for (unsigned count : {2U,50U,64U,128U}) {
+    p.count = count;
+    const uint32_t base = UINT32_MAX - 250;
+    const uint32_t cycle = count*400;
+    for (auto source : {Time::GPS, Time::USB, Time::MQTT}) {
+      FrequencyHopping asker, repeater, companion;
+      for (auto* device : {&asker, &repeater, &companion}) {
+        device->start(p,Mode::Auto,base);
+        device->beginSync(base,0);
+        device->setClock(Time::Local,utc,base);
+      }
+      repeater.setClock(source,utc+20,base);
+      uint8_t request[14], response[14];
+      assert(!asker.controlDue(base+49) && asker.writeControl(request,base+50)==8);
+      asker.controlSent(base+50,100);
+      const float low = asker.targetMHz();
+      auto deliver = [&](FrequencyHopping& device,const uint8_t* frame,unsigned len,uint32_t end,unsigned air=100) {
+        device.capture(low,end,air);
+        device.receiveControl(frame,len,end+1);
+      };
+      deliver(repeater,request,8,base+150);
+      deliver(companion,request,8,base+150);
+      assert(!companion.controlDue(base+150+cycle-1));
+      assert(!repeater.controlDue(base+164));
+      assert(repeater.writeControl(response,base+165)==14);
+      repeater.controlSent(base+165,100);
+      deliver(companion,response,14,base+265);
+      deliver(asker,response,14,base+265);
+      for (auto* device : {&asker,&companion}) {
+        assert(device->lastSource()==source && device->lastEpoch()==utc+20);
+        assert(!strcmp(device->status(),"locked") && !strcmp(device->syncStatus(),"idle"));
+        device->tick(base+560);
+        assert(device->slot()==1 && device->canStart(base+560));
+        device->tick(base+cycle+350);
+        assert(!device->controlDue(base+cycle+350));
+      }
+      // Repeat requests within one cycle cannot cause repeated answers.
+      deliver(repeater,request,8,base+300);
+      assert(!strcmp(repeater.syncStatus(),"idle"));
+    }
+    // A peer without trusted time waits one complete cycle from RX_DONE.
+    FrequencyHopping a,b;
+    a.start(p,Mode::Auto,base); a.beginSync(base,0); a.setClock(Time::None,0,base);
+    b.start(p,Mode::Auto,base); b.beginSync(base,0); b.setClock(Time::Local,utc,base);
+    uint8_t data[14];
+    assert(a.writeControl(data,base+50)==8); a.controlSent(base+50,100);
+    b.capture(a.targetMHz(),base+150,100); b.receiveControl(data,8,base+150);
+    b.capture(a.targetMHz(),base+250,100); b.receiveControl(data,8,base+250);
+    assert(!b.controlDue(base+149+cycle));
+    assert(b.writeControl(data,base+180+cycle)==14);
+    b.controlSent(base+180+cycle,1500);
+    const uint32_t done = base+1680+cycle;
+    a.tick(done,false); // do not originate while receiving a multi-slot reply
+    a.capture(b.targetMHz(),done,1500); a.receiveControl(data,14,done);
+    b.tick(done);
+    assert(a.lastSource()==Time::Local && a.slot()==b.slot() && a.slot()==3%count);
+    // A bad tag, invalid time, wrong RF channel and stale interrupt cannot cancel fallback.
+    FrequencyHopping c;
+    c.start(p,Mode::Auto,base); c.beginSync(base,0); c.setClock(Time::Local,utc,base);
+    c.controlSent(base+50,100);
+    data[4]^=1; c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+300); data[4]^=1;
+    c.capture(c.frequencyHz(1)/1000000.f,base+300,100); c.receiveControl(data,14,base+300);
+    c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+700);
+    memset(data+8,0,4); c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+300);
+    assert(c.lastSource()==Time::None && c.controlDue(base+180+cycle));
+    c.start(p,Mode::Off,base); assert(!c.controlDue(base+180+cycle));
+  }
+  p=HopPlan{};
+  h.start(p,Mode::Leader,1000); h.beginSync(1000,0); h.setClock(Time::GPS,utc,1000);
+  assert(!h.canStart(1010)); // slot zero is reserved
+  h.tick(1410); assert(h.canStart(1410) && h.targetHz()!=h.frequencyHz(0));
+  h.tick(1500); assert(h.slot()==1 && h.targetHz()==h.frequencyHz(0));
+  peer.start(p,Mode::Auto,0); peer.beginSync(0,0);
+  uint8_t req[14]; assert(peer.writeControl(req,50)==8);
+  h.capture(h.targetMHz(),1600,100); h.receiveControl(req,8,1600);
+  assert(!h.controlDue(1700)); // off-slot request, reply at the next slot zero
+  h.tick(26610); assert(h.writeControl(req,26610)==14);
+  assert(req[12]==10 && req[13]==0);
+  peer.capture(h.targetMHz(),1234,100); peer.receiveControl(req,14,1234);
+  peer.tick(1534); assert(peer.slot()==1 && peer.canStart(1534));
+  h.start(p,Mode::Follow,0); h.beginSync(0,0);
+  assert(!h.requestTime(10) && !h.controlDue(999));
+  // Same RF rendezvous channel, different spacing seed. A valid frame on
+  // that other plan must neither change the clock nor start a reply.
+  p.spacing_seed=99;
+  h.start(p,Mode::Auto,0); h.beginSync(0,0); h.setClock(Time::Local,utc,0);
+  h.capture(h.targetMHz(),1234,100); h.receiveControl(req,14,1234);
+  assert(h.lastSource()==Time::None && !strcmp(h.syncStatus(),"request"));
+  h.setClock(Time::Local,0,1234);
+  assert(h.source()==Time::None && h.writeControl(req,1234)==8);
+  h.controlSent(1234,100);
+  h.tick(1334+25600+420);
+  assert(!h.controlDue(1334+25600+420) && !h.canStart(1334+25600+420));
+  h.tick(1334+25600+430);
+  assert(!strcmp(h.status(),"originating") && !h.controlDue(1334+25600+430));
 }
 """
 
@@ -192,7 +325,84 @@ struct Parser : Dispatcher {
   using Dispatcher::Dispatcher;
   using mesh::Dispatcher::tryParsePacket;
 };
+struct Link : Radio {
+  std::vector<uint8_t> rx,tx;
+  uint32_t now=0;
+  bool busy=false;
+  bool isTransmitChannelBusy() override { return busy; }
+  int recvRaw(uint8_t* buf,int size) override {
+    if (rx.empty()) return 0;
+    int len=rx.size(); assert(len<=size);
+    memcpy(buf,rx.data(),len); rx.clear();
+    auto& hop=profiles_data.hopping;
+    hop.capture(hop.targetMHz(),now,packet_airtime);
+    return len;
+  }
+  bool startSendRaw(const uint8_t* raw,int len) override {
+    auto& hop=profiles_data.hopping;
+    assert(hop.canStart(now));
+    if (!Radio::startSendRaw(raw,len)) return false;
+    hop.sent();
+    tx.assign(raw,raw+len);
+    return true;
+  }
+};
+struct Station {
+  Clock c; Link r; StaticPoolPacketManager m{5}; Dispatcher d{r,c,m};
+  mesh::FrequencyHopping& hop=r.profiles_data.hopping;
+  Station(mesh::FrequencyHopping::Clock source,uint32_t jitter) {
+    r.expose_profiles=true;
+    r.packet_airtime=100;
+    r.outcomes={Radio::Success,Radio::Success};
+    d.begin();
+    hop.start({},mesh::FrequencyHopping::Mode::Auto,100);
+    hop.beginSync(100,jitter);
+    hop.setClock(source,1798000000,100);
+  }
+  void loop(uint32_t t) { r.now=c.now=t; hop.tick(t); d.loop(); }
+};
 int main() {
+  {
+    using Time=mesh::FrequencyHopping::Clock;
+    Station join(Time::Local,0), gps(Time::GPS,200);
+    auto* packet=join.d.obtainNewPacket();
+    packet->header=ROUTE_TYPE_DIRECT; packet->payload_len=1; packet->payload[0]=88;
+    assert(join.d.sendPacket(packet,1));
+    join.loop(101); join.loop(149);
+    assert(join.r.calls==0 && join.m.getOutboundTotal()==1 && !join.d.canIdleDualRadio());
+    join.loop(150);
+    assert(join.r.tx.size()==10 && join.r.tx[0]==0x2e && !join.r.tx[1] && !join.r.tx[5]);
+    join.loop(250);
+    gps.r.rx=join.r.tx; gps.loop(250);
+    assert(!gps.r.calls && gps.m.getFreeCount()==5);
+    gps.loop(354); assert(!gps.r.calls);
+    gps.loop(355); assert(gps.r.calls==1 && gps.r.tx.size()==16 && gps.r.tx[5]==1);
+    gps.loop(455);
+    join.r.rx=gps.r.tx; join.loop(455);
+    assert(join.hop.lastSource()==Time::GPS && join.m.getOutboundTotal()==1);
+    join.loop(750); assert(join.r.calls==2 && join.r.ids[1]==88);
+    join.loop(850);
+    assert(join.d.complete==2 && gps.d.complete==1 && join.m.getFreeCount()==5);
+    join.loop(26000); assert(join.r.calls==2); // fallback was cancelled
+    Station blocked(Time::Local,0);
+    blocked.r.busy=true; blocked.loop(150);
+    assert(!blocked.r.calls && blocked.m.getFreeCount()==5);
+    blocked.r.busy=false; blocked.loop(1500);
+    assert(blocked.r.calls==1 && blocked.r.tx.size()==10);
+    blocked.loop(1600); blocked.loop(27199);
+    assert(blocked.r.calls==1);
+    blocked.loop(27230);
+    assert(blocked.r.calls==2 && blocked.r.tx.size()==16 && blocked.r.tx[5]==4);
+    Station full(Time::Local,0);
+    for (unsigned i=0;i<5;i++) {
+      auto* candidate=full.d.obtainNewPacket();
+      candidate->header=ROUTE_TYPE_DIRECT; candidate->payload_len=1; candidate->payload[0]=i;
+      assert(full.d.sendPacket(candidate,1)==(i<4));
+    }
+    assert(full.m.getFreeCount()==1);
+    full.loop(150); assert(full.r.tx.size()==10);
+    full.loop(250); assert(full.m.getOutboundTotal()==4 && full.m.getFreeCount()==1);
+  }
   {
     Fixture longFrame;
     longFrame.r.expose_profiles=true;

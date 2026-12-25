@@ -86,9 +86,12 @@ int main() {
   SX1262 radio(&module);
   RadioLibWrapper w{&radio, &bus};
   mesh::HopPlan plan;
-  assert(mesh::HopPlan::parse("50,,902,928,125,12,5", plan));
+  assert(mesh::HopPlan::parse("50,902,928,125,12,5", plan));
   auto& h = w._profiles.hopping;
-  h.start(plan, mesh::FrequencyHopping::Mode::Leader, 0);
+  h.start(plan, mesh::FrequencyHopping::Mode::Leader, uint32_t(0)-400);
+  h.beginSync(0,0);
+  h.tick(0);
+  assert(h.slot()==1);
   w._cur_freq = h.targetMHz();
   assert(radio.begin(w._cur_freq, 125, 12, 5, 0x12, 10, 32, 0) == RADIOLIB_ERR_NONE);
   assert(bus.modulation[0]==12 && bus.modulation[1]==RADIOLIB_SX126X_LORA_BW_125_0);
@@ -108,13 +111,14 @@ int main() {
   }
   now=9821;
   bus.done=true;
-  assert(w.isSendComplete() && w.n_sent==1 && h.slot()==24);
+  assert(w.isSendComplete() && w.n_sent==1 && h.slot()==25);
   mesh::FrequencyHopping peer;
   peer.start(plan,mesh::FrequencyHopping::Mode::Auto,0);
+  peer.beginSync(0,0);
   peer.capture(initial,now,9806);
   peer.acceptSample(now);
-  assert(peer.slot()==24 && peer.targetMHz()==h.targetMHz() && !peer.canStart(now));
+  assert(peer.slot()==25 && peer.targetMHz()==h.targetMHz() && !peer.canStart(now));
   h.tick(10010); peer.tick(10010);
-  assert(peer.slot()==25 && peer.canStart(10010) && peer.targetMHz()==h.targetMHz());
-  puts("SX1262 SF12 BW125 CR5 LDRO 32-symbol preamble, 255 bytes, 9805824 us, 24 boundaries, next TX slot 25");
+  assert(peer.slot()==26 && peer.canStart(10010) && peer.targetMHz()==h.targetMHz());
+  puts("SX1262 SF12 BW125 CR5 LDRO 32-symbol preamble, 255 bytes, 9805824 us, 24 boundaries, next TX slot 26");
 }

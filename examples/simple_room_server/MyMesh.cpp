@@ -4577,6 +4577,9 @@ bool MyMesh::saveFilter(ClientInfo* client) {
 }
 
 void MyMesh::loop() {
+#if MESH_ENABLE_FHSS
+  if (!saved_radio_apply_pending) _cli.radioProfiles().restoreHopping();
+#endif
 #if defined(NETWORK_PREFER_ETHERNET)
   serviceInfrastructureLan();
 #endif

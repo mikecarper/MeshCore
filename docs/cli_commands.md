@@ -2555,73 +2555,44 @@ minimum and return to it exactly when it is safe.
 
 ---
 
-#### Experimental frequency hopping for repeaters
+#### Experimental frequency hopping (FHSS)
 
-Use the same command on each hopping repeater. The first command below
-selects 50 channels and the shared seed. The second shows the saved plan,
-mode, timing state, slot and target frequency. Use the last command to return
-to your fixed radio settings.
+Repeaters, Companions, room servers, sensors, trackers and terminal chat
+share the [FHSS setup and timing guide](fhss.md). FHSS requires a build
+with `-DMESH_ENABLE_FHSS=1` and starts off. Use the same plan on every
+radio. Use a local console because changing plans can lose a remote reply.
 
 ```text
-set fhss 50,,902,928,125,7,5
+set fhss 50,902,928,125,7,5
 get fhss
+get fhss.sync
+fhss.sync
 set fhss off
 ```
 
-Hopping starts **off** and requires a repeater built with
-`-DMESH_ENABLE_FHSS=1`. Use a local console for changes. Switching plans
-takes effect immediately and can lose the reply over the old channel.
-An ordinary fixed-frequency Companion cannot follow a hopping network.
-
 | Command | Effect |
 | --- | --- |
-| `set fhss default` | Start automatic mode with 64 channels, seed 1, 902–928 MHz, 125 kHz, SF7, CR5. |
-| `set fhss 50,default,902,928,125,7,5` | Same as the blank-seed example. The cycle lasts 20 seconds. |
-| `set fhss 50,12345,902,928,125,7,5` | Use a different repeatable order on the same frequencies. |
-| `set fhss on` or `set fhss auto` | Start automatic mode with the last saved plan. |
-| `set fhss leader` | Start a local slot clock immediately. Use one leader for controlled tests. |
-| `set fhss follow` | Listen for two timing samples in different slots before transmitting. |
-| `get radio2.status` | Show that Radio2 is suspended while hopping. |
+| `set fhss 50,902,928,125,7,5` | Default order, uniform 520 kHz spacing, 20-second cycle. |
+| `set fhss 50,,902,928,125,7,5` | Equivalent original blank-seed syntax. |
+| `set fhss 50,123,902,928,125,7,5` | Custom hop order with uniform spacing. |
+| `set fhss 50,123,42,902,928,125,7,5` | Order seed 123 and spacing seed 42. |
+| `set fhss default` | 64 channels, 902–928 MHz, 125 kHz, SF7, CR5, 25.6-second cycle. |
+| `set fhss on` or `set fhss auto` | Use the last plan and synchronize automatically. |
+| `set fhss leader` | Start immediately and keep the local phase. |
+| `set fhss follow` | Listen for two consistent timing samples before data TX. |
+| `get fhss.sync` | Show the sync channel, clock source and last accepted timestamp. |
+| `fhss.sync` | Request time again. |
+| `set fhss off` | Restore the saved fixed radio settings. |
 
-The fields are `count,seed,lowMHz,highMHz,bwKHz,sf,cr`. Use 2–128 channels
-and an unsigned decimal seed from 0 to 4294967295. A blank seed and
-`default` both mean 1. The seed is public and provides no encryption.
-The two frequency limits are band edges. The firmware divides the range
-equally and tunes to each bin's center. The 50-channel example has 520 kHz
-spacing and centers from 902.260 through 927.740 MHz. Choose settings that
-fit the radio hardware and the operating rules for your location. The preset
-does not establish regulatory compliance.
+The last five fields are always `lowMHz,highMHz,bwKHz,sf,cr`. After the
+count, supply zero, one or two seeds in the order `orderSeed,spacingSeed`.
+Blank and `default` select order 1 and spacing 0. Slot 0 uses the lowest
+channel center. Repeaters with GPS, USB or fresh MQTT NTP time answer
+first. Companions and other roles can answer after a full unanswered cycle.
 
-The mode and plan survive reboot. Hopping suspends Radio2, receive duty
-cycling and normal repeater idle sleep. It uses a 32-symbol preamble and
-keeps the selected coding rate for all packets. `get radio` and `get radio2`
-still show the fixed settings. Turn hopping off before changing them.
-
-**Automatic synchronization** uses ordinary MeshCore traffic. A searching
-node listens for the start of the sequence and, when the preamble allows,
-alternates with a second candidate on the same receiver. A received frame's
-channel and estimated start time give the slot and phase. With traffic waiting
-and no timing sample, a node can start its own schedule after a short randomized
-wait. It sends no dedicated synchronization packets. Sparse traffic, several
-nodes starting independently or unrelated MeshCore traffic on a matching
-channel can delay or disrupt synchronization. A node that loses the timing
-reference returns to search after 90 seconds.
-
-Each slot lasts **400 ms**. The radio can start one transmission 10–19 ms
-into the slot. A missed window keeps the packet queued. Longer packets
-stay on their starting frequency until transmission or reception finishes,
-even across multiple slots. The radio then skips missed hops and rejoins
-the current slot. The slot length does not enforce a regulatory dwell limit.
-The 64-channel cycle takes 25.6 seconds. Test reception and timing on your
-hardware before relying on this mode remotely.
-
-To build a test repeater in PowerShell, set the flag for the build process.
-
-```powershell
-$env:PLATFORMIO_BUILD_FLAGS = "-DMESH_ENABLE_FHSS=1"
-pio run -e Heltec_t096_repeater
-Remove-Item Env:PLATFORMIO_BUILD_FLAGS
-```
+Hopping suspends Radio2, RX duty cycling and idle sleep. The 400 ms slots
+allow long packets to finish on their starting frequency. See the
+[FHSS guide](fhss.md) for timing, examples and troubleshooting.
 
 ---
 

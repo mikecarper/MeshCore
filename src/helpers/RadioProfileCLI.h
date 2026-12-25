@@ -24,6 +24,9 @@ class RadioProfileCLI {
   };
  private:
   FILESYSTEM* fs_ = nullptr;
+#if MESH_ENABLE_FHSS
+  bool hop_load_pending_ = true;
+#endif
 #if !defined(COMPANION_RADIO_FULL) && !MESH_ROLE_COMPANION && MESH_ENABLE_FLOOD_PROFILE_POLICY
   bool repeater_flood_policy_ = false, flood_policy_hold_ = false;
   uint8_t flood_profile_mask_ = 3;
@@ -180,6 +183,9 @@ class RadioProfileCLI {
   void setMediaMeshScopeHandler(MediaMeshScopeHandler, void*) {}
 #endif
   void servicePendingTuning();
+#if MESH_ENABLE_FHSS
+  void restoreHopping();
+#endif
   bool hasPendingTuning() const {
 #if MESH_RADIO_SWITCH_TUNING
     return fast_pending_ || primary_preamble_dirty_;

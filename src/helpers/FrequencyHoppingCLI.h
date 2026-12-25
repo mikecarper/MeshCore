@@ -42,13 +42,15 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   uint8_t bytes[RecordSize];
   HopPlan p;
   if (!storage::readFixedSettingsFile(fs, Path, bytes, sizeof bytes)
-      || memcmp(bytes, "FHS1", 4) || bytes[4] > uint8_t(Mode::Leader)
+      || (memcmp(bytes, "FHS1", 4) && memcmp(bytes, "FHS2", 4)) || bytes[4] > uint8_t(Mode::Leader)
       || bytes[RecordSize - 5] != 0
       || storage::readLE32(bytes + RecordSize - 4)
           != storage::updateCRC32(0xffffffffUL, bytes, RecordSize - 4)
-      || !HopPlan::parse(reinterpret_cast<const char*>(bytes + 5), p)
-      || (bytes[4] != uint8_t(Mode::Off) && (!valid(radio, p)
-          || radio.profiles()->primary.protocol != RadioProfileProtocol::MeshCore))) return false;
+      || !HopPlan::parse(reinterpret_cast<const char*>(bytes + (bytes[3] == '2' ? 9 : 5)), p)) return false;
+  if (bytes[3] == '2') p.spacing_seed = storage::readLE32(bytes + 5);
+  if (p.spacing_seed && !p.maxOffsetKHz()) return false;
+  if (bytes[4] != uint8_t(Mode::Off) && (!valid(radio, p)
+          || radio.profiles()->primary.protocol != RadioProfileProtocol::MeshCore)) return false;
   apply(*radio.profiles(), p, Mode(bytes[4]), now);
   return true;
 }
@@ -56,7 +58,14 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
 inline bool save(FILESYSTEM* fs, const HopPlan& p, Mode mode) {
   if (!fs) return false;
   uint8_t bytes[RecordSize] = {'F', 'H', 'S', '1', uint8_t(mode)};
-  p.format(reinterpret_cast<char*>(bytes + 5), RecordSize - 9);
+  // Keep the original record size and CRC. FHS2 stores the extra 32 bits
+  // separately so maximum-length decimal plans still fit without truncation.
+  if (p.spacing_seed) {
+    bytes[3] = '2';
+    storage::writeLE32(bytes + 5, p.spacing_seed);
+  }
+  const unsigned offset = p.spacing_seed ? 9 : 5;
+  p.format(reinterpret_cast<char*>(bytes + offset), RecordSize - offset - 4, false);
   storage::writeLE32(bytes + RecordSize - 4, storage::updateCRC32(0xffffffffUL, bytes, RecordSize - 4));
   uint8_t verified[RecordSize];
   if (storage::readFixedSettingsFile(fs, Path, verified, sizeof verified)
@@ -77,19 +86,34 @@ inline const char* modeName(Mode m) {
 
 inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* reply, size_t size) {
   const bool get = !strcmp(command, "get fhss");
-  if (!get && strncmp(command, "set fhss ", 9)) return false;
+  const bool sync = !strcmp(command, "fhss.sync");
+  const bool status = !strcmp(command, "get fhss.sync");
+  if (!get && !sync && !status && strncmp(command, "set fhss ", 9)) return false;
   auto* profiles = radio.profiles();
   if (!profiles) {
     snprintf(reply, size, "Err - FHSS unsupported");
     return true;
   }
   auto& hop = profiles->hopping;
+  if (status) {
+    snprintf(reply, size, "> %s hz=%lu cycle=%lums clock=%s last=%s utc=%lu",
+        hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.frequencyHz(0),
+        (unsigned long)hop.cycleMs(), hop.clockName(hop.source()),
+        hop.clockName(hop.lastSource()), (unsigned long)hop.lastEpoch());
+    return true;
+  }
+  if (sync) {
+    snprintf(reply, size, "%s", !hop.active() ? "Err - FHSS off" :
+        hop.mode == Mode::Follow ? "Err - passive follower" :
+        hop.requestTime(millis()) ? "OK - FHSS time request pending" : "OK - already pending");
+    return true;
+  }
   if (get) {
-    char plan[56];
+    char plan[64];
     hop.plan.format(plan, sizeof plan);
     if (hop.active()) {
       snprintf(reply, size, "> %s %s %s slot=%u hz=%lu radio2=off", plan, modeName(hop.mode),
-          hop.status(), unsigned(hop.slot()), (unsigned long)hop.frequencyHz(hop.slot()));
+          hop.status(), unsigned(hop.slot()), (unsigned long)hop.targetHz());
     } else snprintf(reply, size, "> %s off", plan);
     return true;
   }
@@ -101,7 +125,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
   else if (!strcmp(value, "follow")) mode = Mode::Follow;
   else if (!strcmp(value, "default")) p = HopPlan{};
   else if (strcmp(value, "on") && strcmp(value, "auto") && !HopPlan::parse(value, p)) {
-    snprintf(reply, size, "Err - set fhss count,seed,lowMHz,highMHz,bwKHz,sf,cr or default|auto|leader|follow|off");
+    snprintf(reply, size, "Err - set fhss count,[orderSeed,[spacingSeed,]]lowMHz,highMHz,bwKHz,sf,cr or default|auto|leader|follow|off");
     return true;
   }
   if (mode != Mode::Off && (profiles->primary_temporary || profiles->secondary_temporary

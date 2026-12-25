@@ -2,7 +2,7 @@
 #include <helpers/CLIReplyText.h>
 #include "MyMesh.h"
 #if MESH_ENABLE_FHSS
-#include "FrequencyHoppingCLI.h"
+#include <helpers/FrequencyHoppingCLI.h>
 #endif
 #if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
 #include <helpers/esp32/ObserverHostname.h>
@@ -5049,8 +5049,7 @@ bool MyMesh::applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint
 void MyMesh::refreshHoppingParams() {
   if (hop_load_pending) {
     hop_load_pending = false;
-    if (!mesh::fhss::load(*_radio, _fs, millis()))
-      MESH_DEBUG_PRINTLN("Invalid FHSS settings, keeping fixed radio");
+    _cli.radioProfiles().restoreHopping();
   }
   auto* profiles = _radio->profiles();
   if (!profiles) return;
@@ -11823,6 +11822,9 @@ void MyMesh::suppressMeshClockSyncForBoot(uint8_t source) {
 }
 
 void MyMesh::onManualClockSet() {
+#if MESH_ENABLE_FHSS
+  hop_clock = _wireless_usb_command ? HopClock::USB : HopClock::None;
+#endif
   replay_clock_set = true;
   replay_reset_nonce.clear();
   suppressMeshClockSyncForBoot(CLOCK_SYNC_MESH_SUPPRESS_CLI);
@@ -11831,6 +11833,9 @@ void MyMesh::onManualClockSet() {
 void MyMesh::checkGpsClockSyncOverride() {
   LocationProvider* location = sensors.getLocationProvider();
   if (location != NULL && location->consumeTimeSyncApplied()) {
+#if MESH_ENABLE_FHSS
+    hop_clock = HopClock::GPS;
+#endif
     suppressMeshClockSyncForBoot(CLOCK_SYNC_MESH_SUPPRESS_GPS);
   }
 }
@@ -12366,6 +12371,9 @@ static const char* clockSyncMeshSuppressionName(uint8_t source) {
 }
 
 void MyMesh::onManualClockSet() {
+#if MESH_ENABLE_FHSS
+  hop_clock = _wireless_usb_command ? HopClock::USB : HopClock::None;
+#endif
   replay_clock_set = true;
   replay_reset_nonce.clear();
 }
@@ -12403,6 +12411,9 @@ bool MyMesh::setFleetClock(uint32_t epoch) {
   if (epoch != now) {
     adjustClock(now, epoch);
     onManualClockSet();
+#if MESH_ENABLE_FHSS
+    hop_clock = HopClock::None;  // Fleet time is not a physical USB time set.
+#endif
   }
   return true;
 }
@@ -14430,6 +14441,12 @@ void MyMesh::loop() {
 #endif
 #ifdef WITH_MQTT_BRIDGE
   if (mqtt_bridge) mqtt_bridge->servicePendingClockCorrection();
+#if MESH_ENABLE_FHSS
+  if (!hop_ntp_seen && managementNtpSynced()) {
+    hop_ntp_seen = true;
+    hop_clock = HopClock::MQTT;
+  }
+#endif
 #endif
   // Check radio FIRST to ensure we don't miss incoming packets
   // MQTT processing runs in a separate FreeRTOS task on Core 0, so we don't call bridge.loop() here
@@ -15136,6 +15153,10 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
 #if !defined(PORTABLE_MQTT_OBSERVER) && MESH_ENABLE_CLOCK_SYNC
   checkGpsClockSyncOverride();
   checkClockSync();
+#elif MESH_ENABLE_FHSS
+  if (auto* gps = sensors.getLocationProvider()) {
+    if (gps->consumeTimeSyncApplied()) hop_clock = HopClock::GPS;
+  }
 #endif
 
 #ifdef WITH_MQTT_BRIDGE

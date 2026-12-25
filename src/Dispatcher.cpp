@@ -1245,6 +1245,9 @@ void Dispatcher::loop() {
 #if MESH_ENABLE_FHSS
       if (auto* profiles = _radio->profiles()) {
         if (profiles->hopping.needsStart()) profiles->hopping.requestStart(_ms->getMillis(), getCADFailRetryDelay());
+        // A retained radio retry owns the transmitter. If the schedule
+        // expired, release that failed attempt so a new request can start.
+        if (profiles->hopping.acquiring()) { failOutboundTransmit(); return; }
         if (!profiles->hopping.canStart(_ms->getMillis(), getCADEnabled())) return;
       }
 #endif
@@ -1772,10 +1775,6 @@ void Dispatcher::checkRecv() {
             pkt->lr2021_frequency = packet_frequency;
 #endif
             last_meshcore_recv_millis = _ms->getMillis();
-#if MESH_ENABLE_FHSS
-            if (profile == 0 && profiles && profiles->hoppingActive())
-              _radio->profiles()->hopping.acceptSample(last_meshcore_recv_millis);
-#endif
             if (auto* p = _radio->profiles()) ++p->rx_packets[pkt->radio_profile];
             pkt->_snr = snr * 4.0f;
             pkt->_rssi = (int16_t)rssi;
@@ -1786,6 +1785,20 @@ void Dispatcher::checkRecv() {
             air_time = _radio->getEstAirtimeFor(len);
 #endif
             rx_air_time += air_time;
+#if MESH_ENABLE_FHSS
+            if (profile == 0 && profiles && profiles->hoppingActive()) {
+              auto& hop = _radio->profiles()->hopping;
+              if (pkt->getPayloadType() == PAYLOAD_TYPE_CONTROL &&
+                  FrequencyHopping::isSync(pkt->payload, pkt->payload_len)) {
+                // Requests have no phase. Never pass them to passive acquisition,
+                // discovery handlers, bridges or the forwarding queue.
+                if (pkt->getRouteType() == ROUTE_TYPE_DIRECT && !pkt->path_len)
+                  hop.receiveControl(pkt->payload, pkt->payload_len, last_meshcore_recv_millis);
+                releasePacket(pkt);
+                pkt = nullptr;
+              } else hop.acceptSample(last_meshcore_recv_millis);
+            }
+#endif
           } else {
             _mgr->free(pkt);  // put back into pool
             pkt = NULL;
@@ -1961,12 +1974,70 @@ uint32_t Dispatcher::otaQuietRemaining(uint8_t profile, uint32_t generation,
 }
 #endif
 
+#if MESH_ENABLE_FHSS
+// Build only when due. An unsynchronised data queue cannot block the request,
+// and a delayed ordinary retry must never transmit an expired time response.
+void Dispatcher::sendHoppingControl(RadioProfiles& profiles) {
+  auto& hop = profiles.hopping;
+  if (!millisHasNowPassed(next_tx_time) || !radioDirection::radioTransmitAllowed()
+      || !profiles.canTransmit(0, false) || !_mgr->getFreeCount()) return;
+  const uint32_t airtime = validRadioAirtime(_radio->getProfileAirtime(0, 2 + hop.controlSize()));
+  if (!airtime) return;
+  updateTxBudget();
+  if (txBudgetDelay(airtime / MIN_TX_BUDGET_AIRTIME_DIV)
+      || _radio->prepareTransmitProfile(0, false) != RadioParamApplyResult::APPLIED) return;
+  Packet* packet = obtainNewPacket();
+  if (!packet) return;
+  packet->header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_CONTROL << PH_TYPE_SHIFT);
+  packet->radio_bound = true;
+  packet->radio_generation = packet->radio_origin_generation = profiles.generation[0];
+  packet->payload_len = hop.writeControl(packet->payload, _ms->getMillis());
+  uint32_t delay = 0;
+  if (!packet->payload_len || !allowPacketTransmit(packet)
+      || checkTransmitChannel(packet, delay) != ChannelAdmission::Ready) {
+    releasePacket(packet);
+    hop.deferControl(_ms->getMillis(), delay);
+    return;
+  }
+  // Stamp after CAD, which can consume a significant part of a slot.
+  const uint32_t now = _ms->getMillis();
+  packet->payload_len = hop.writeControl(packet->payload, now);
+  if (!packet->payload_len) { releasePacket(packet); return; }
+#if defined(MESH_ESPNOW_TXSYNC_LAB)
+  if (!bridge::permitEspNowTx(now, airtime) || !bridge::acquireEspNowTx(now, airtime)) {
+    releasePacket(packet);
+    return;
+  }
+#endif
+  outbound = packet;
+  outbound_radio_retry_pending = false;
+  outbound_radio_retry_used = true;
+  outbound_cancellation = OutboundCancellation::None;
+  hop.sendingControl(true);
+  const bool started = startOutboundTransmit();
+  hop.sendingControl(false);
+  if (started) hop.controlSent(now, airtime);
+  else {
+    hop.deferControl(now, getCADFailRetryDelay());
+    failOutboundTransmit();
+  }
+}
+#endif
+
 void Dispatcher::checkSend() {
   if (_radio->isCarrierWaveActive()) return;
   // Keep queued packets intact while recovering a failed per-packet CR
   // override. RX processing and ordinary watchdogs continue in loop().
   if (!restoreOutboundTxOverrides()) return;
   const uint32_t now = _ms->getMillis();
+#if MESH_ENABLE_FHSS
+  if (auto* profiles = _radio->profiles()) {
+    if (profiles->hopping.controlDue(now)) {
+      sendHoppingControl(*profiles);
+      return;
+    }
+  }
+#endif
   uint32_t next_outbound;
   if (_mgr->getNextOutboundTime(now, next_outbound)) {
     if ((int32_t)(next_outbound - now) > 0) {
@@ -2224,6 +2295,11 @@ void Dispatcher::releasePacket(Packet* packet) {
 }
 
 bool Dispatcher::queueTransmitCandidate(Packet* packet, uint8_t priority, uint32_t scheduled_for) {
+#if MESH_ENABLE_FHSS
+  // While acquiring, normal traffic cannot drain until the control exchange
+  // runs. Keep one buffer available for receiving or sending it.
+  if (_radio->profiles() && _radio->profiles()->hoppingActive() && !_mgr->getFreeCount()) return false;
+#endif
   if ((packet->radio_profile == 1 || packet->radio_origin == 1)
       && _mgr->getFreeCount() < PRIMARY_RADIO_PACKET_RESERVE) {
     const auto* profiles = _radio->profiles();

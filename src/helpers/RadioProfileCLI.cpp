@@ -1,5 +1,8 @@
 #include "CLIReplyText.h"
 #include "RadioProfileCLI.h"
+#if MESH_ENABLE_FHSS
+#include "FrequencyHoppingCLI.h"
+#endif
 #include "CarrierTools.h"
 #if MESH_ENABLE_CARRIER_TOOLS
 #include "CarrierWaveCLI.h"
@@ -1353,7 +1356,30 @@ __attribute__((noinline)) bool RadioProfileCLI::handleSecondaryOnly(
 // Keep one-use helpers separate in the qualified small Companion parser.
 __attribute__((optimize("no-inline-functions-called-once")))
 #endif
+#if MESH_ENABLE_FHSS
+void RadioProfileCLI::restoreHopping() {
+  if (!hop_load_pending_ || !radio_ || !radio_->profiles()) return;
+  hop_load_pending_ = false;
+  if (!fhss::load(*radio_, fs_, millis())) MESH_DEBUG_PRINTLN("Invalid FHSS settings, keeping fixed radio");
+}
+#endif
+
 bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, bool remote_origin, const float* primary_frequency) {
+#if MESH_ENABLE_FHSS
+  if (radio_ && radio_->profiles()) {
+    if (radio_->profiles()->hoppingActive() && (!strncmp(command, "set radio ", 10)
+        || !strncmp(command, "set tempradio ", 14) || !strcmp(command, "set radio.mode tx"))) {
+      snprintf(reply, capacity, "Err - use set fhss off before changing radio");
+      return true;
+    }
+    if (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off")
+        && (hop_load_pending_ || hasReplyMutation())) {
+      snprintf(reply, capacity, "Err - radio change pending");
+      return true;
+    }
+    if (fhss::handle(*radio_, fs_, command, reply, capacity)) return true;
+  }
+#endif
 #if defined(MESH_HIL_TX_FREQ_MHZ)
   if (handleHilTxFrequencyCommand(command, reply, capacity)) return true;
 #endif
