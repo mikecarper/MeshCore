@@ -1304,6 +1304,7 @@ jobs:
           python3 -B test/test_radio_profile_cli.py
           python3 -B test/test_radio_profile_spiffs_missing.py -v
           python3 -B test/test_radio_reply_mutation.py
+          python3 -B test/test_frequency_hopping.py -v
           python3 -B test/test_radio_profile_scan.py
           python3 -B test/test_radio_profile_health.py -v
           RADIO2_LOAD_SANITIZE=1 python3 -B test/test_radio_profile_load.py -v

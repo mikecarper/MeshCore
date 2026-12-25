@@ -325,6 +325,130 @@ int main() {
   h.capture(low,730,100); h.receiveControl(req,14,731);
   h.tick(1030); assert(h.slot()==1 && h.canStart(1030));
   run("get fhss.sync"); assert(!strstr(reply,"peer_phase_ms"));
+
+  // Start with a real tagged slot-zero response. Move millis rollover
+  // into the split listening window, after the radio has been quiet.
+  const uint32_t base = UINT32_MAX - 12000;
+  auto acquire = [&](Mode mode) {
+    h.start(p,mode,base); h.beginSync(base,0);
+    h.capture(low,base+110,100); h.receiveControl(req,14,base+111);
+    h.tick(base+415);
+    h.capture(h.targetMHz(),base+515,100);
+    assert(h.acceptSample(base+516) && !strcmp(h.status(),"locked"));
+    assert(!h.recoveries());
+  };
+  acquire(Mode::Auto);
+  h.tick(base+1000); assert(h.targetMHz()==low); // normal idle rendezvous
+  const uint32_t split = base+30*400;
+  h.tick(split+10); assert(h.canStart(split+10));
+  h.tick(split+199); assert(h.targetHz()==h.frequencyHz(30));
+  h.tick(split+200); assert(h.slot()==30 && h.targetHz()==h.frequencyHz(31));
+  assert(!h.canStart(split+200,true));
+  h.tick(split+410); assert(h.slot()==31 && h.canStart(split+410));
+  h.tick(split+630); assert(h.targetHz()==h.frequencyHz(31)); // late edge
+  h.tick(split+650); assert(h.targetMHz()==low);
+  h.tick(base+h.cycleMs()+210); assert(h.targetMHz()==low); // reserved slot
+  assert(h.requestTime(base+h.cycleMs()+220));
+  h.tick(base+h.cycleMs()+610); assert(h.targetMHz()==low); // pending request
+
+  // Only inject when actually tuned to the peer at preamble start.
+  // The FIFO can finish after the scheduled hop has advanced.
+  for (auto mode : {Mode::Auto,Mode::Follow}) {
+    for (int skew=-200;skew<=200;++skew) {
+      if (skew>=-16 && skew<=16) continue;
+      acquire(mode);
+      unsigned matched=0;
+      for (unsigned slot=28;slot<40;++slot) {
+        const uint32_t tx = base+400*slot+skew+15;
+        h.tick(tx);
+        if (h.targetHz()!=h.frequencyHz(slot)) continue;
+        const float freq = h.targetMHz();
+        const uint32_t air = matched ? 1030 : 90;
+        const uint32_t done = tx+air;
+        h.tick(done);
+        h.capture(freq,done,air);
+        if (!matched++) {
+          assert(!h.acceptSample(done+1) && !h.recoveries());
+          h.capture(freq,done,air);
+          assert(!h.acceptSample(done+2) && !h.recoveries()); // same FIFO
+          continue;
+        }
+        assert(h.acceptSample(done+1) && h.recoveries()==1);
+        assert(h.lastAdjustmentMs()==skew && h.slot()==slot+2);
+        const uint32_t next = tx+3*400-15;
+        h.tick(next+9); assert(!h.canStart(next+9));
+        h.tick(next+10); assert(h.canStart(next+10) && h.slot()==slot+3);
+        assert(h.targetHz()==h.frequencyHz(slot+3));
+        break;
+      }
+      assert(matched==2);
+    }
+  }
+  run("get fhss.sync"); assert(strstr(reply,"recoveries=1 adjust_ms=200"));
+  acquire(Mode::Auto);
+  auto inject = [&](unsigned slot,int skew) {
+    const uint32_t end = base+400*slot+skew+115;
+    h.capture(h.frequencyHz(slot%p.count)/1000000.f,end,100);
+    return h.acceptSample(end+1);
+  };
+  assert(!inject(2,40) && !inject(3,40)); // recent healthy timing
+  assert(!inject(28,201) && !inject(29,201)); // outside the split
+  assert(!inject(30,100) && !inject(31,60)); // inconsistent
+  assert(inject(32,0) && !h.recoveries()); // good timing cancels the candidate
+  assert(!inject(62,60) && !h.recoveries());
+  assert(inject(63,64) && h.recoveries()==1);
+  h.tick(base+h.cycleMs()+64+10);
+  assert(h.slot()==0 && h.targetMHz()==low && !h.canStart(base+h.cycleMs()+74));
+  // A lone outlier cannot extend lock. Leaders record peer phase only.
+  acquire(Mode::Auto);
+  assert(!inject(62,-125));
+  h.tick(base+516+h.HoldMs);
+  assert(!strcmp(h.status(),"search") && !h.recoveries());
+  h.start(p,Mode::Leader,base); h.beginSync(base,0);
+  assert(!inject(30,100) && !inject(31,100) && !h.recoveries());
+  h.tick(base+32*400+10); assert(h.canStart(base+32*400+10));
+  // A valid time reply can also corroborate a shifted data sample.
+  acquire(Mode::Auto);
+  assert(!inject(62,125));
+  const uint32_t shifted = base+h.cycleMs()+125;
+  h.capture(low,shifted+110,100); h.receiveControl(req,14,shifted+111);
+  assert(h.recoveries()==1 && h.lastAdjustmentMs()==125);
+  assert(h.lastEpoch()==utc && !h.controlDue(shifted+115));
+
+  // One packet per cycle on a fixed data hop. Repeating the same idle
+  // window there every visit would systematically miss one drift direction.
+  HopPlan sparse;
+  sparse.count=50; sparse.seed=122525;
+  for (int skew : {-200,200}) {
+    for (unsigned first=28;first<77;++first) {
+      if (first%sparse.count<2) continue; // slot zero and its protected tail
+      h.start(sparse,Mode::Follow,base); h.beginSync(base,0);
+      for (unsigned i : {1U,2U}) {
+        const uint32_t end=base+400*i+115;
+        h.capture(h.frequencyHz(i)/1000000.f,end,100);
+        assert(h.acceptSample(end));
+      }
+      for (unsigned slot=first;slot<225 && !h.recoveries();slot+=sparse.count) {
+        const uint32_t tx=base+400*slot+skew+15;
+        h.tick(tx);
+        if (h.targetHz()!=h.frequencyHz(slot%sparse.count)) continue;
+        h.capture(h.targetMHz(),tx+100,100);
+        h.acceptSample(tx+101);
+      }
+      assert(h.recoveries()==1 && h.lastAdjustmentMs()==skew);
+    }
+  }
+  // The normal SF12/BW125 preamble guard is longer than half a slot.
+  sparse.sf=12;
+  h.start(sparse,Mode::Follow,base); h.beginSync(base,0);
+  for (unsigned i : {1U,6U}) {
+    const uint32_t end=base+400*i+1515;
+    h.capture(h.frequencyHz(i)/1000000.f,end,1500);
+    assert(h.acceptSample(end));
+  }
+  h.tick(base+40*400+250);
+  assert(h.targetHz()==h.frequencyHz(40));
+
   h.start(p,Mode::Follow,0); h.beginSync(0,0);
   assert(!h.requestTime(10) && !h.controlDue(999));
   // Same RF rendezvous channel, different spacing seed. A valid frame on

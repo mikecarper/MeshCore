@@ -100,9 +100,12 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
         hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.frequencyHz(0),
         (unsigned long)hop.cycleMs(), hop.clockName(hop.source()),
         hop.clockName(hop.lastSource()), (unsigned long)hop.lastEpoch());
-    if (hop.mode == Mode::Leader && hop.lastSource() != FrequencyHopping::Clock::None
-        && used >= 0 && size_t(used) < size) {
-      snprintf(reply + used, size - used, " peer_phase_ms=%d", int(hop.lastPeerPhaseMs()));
+    if (used >= 0 && size_t(used) < size) {
+      if (hop.mode == Mode::Leader && hop.lastSource() != FrequencyHopping::Clock::None)
+        snprintf(reply + used, size - used, " peer_phase_ms=%d", int(hop.lastPeerPhaseMs()));
+      else if (hop.recoveries())
+        snprintf(reply + used, size - used, " recoveries=%lu adjust_ms=%d",
+            (unsigned long)hop.recoveries(), int(hop.lastAdjustmentMs()));
     }
     return true;
   }

@@ -197,6 +197,27 @@ int main() {
     p.hopping.acceptSample(millis());
     w.packet = false;
     assert(!p.hopping.startDue(millis()) && !strcmp(p.hopping.status(),"locked"));
+    // An in-progress packet owns the RF channel over the 200 ms split.
+    // Use a passive receiver so no pending sync exchange masks the split.
+    const uint32_t base = millis();
+    p.hopping.start({},Mode::Follow,base);
+    p.hopping.beginSync(base,0);
+    for (uint32_t slot=1;slot<=2;++slot) {
+      uint32_t done=base+slot*400+95;
+      p.hopping.capture(p.hopping.frequencyHz(slot)/1000000.f,done,80);
+      assert(p.hopping.acceptSample(done));
+    }
+    elapsed_us = (base + 30*400 + 185)*1000ULL;
+    w.serviceProfileScan();
+    const float late = w._cur_freq;
+    assert(late==p.hopping.frequencyHz(30)/1000000.f);
+    w.packet = true;
+    elapsed_us += 20000;
+    w.serviceProfileScan();
+    assert(w._cur_freq==late && p.hopping.targetMHz()!=late);
+    w.packet = false;
+    w.serviceProfileScan();
+    assert(w._cur_freq==p.hopping.frequencyHz(31)/1000000.f);
     p.hopping.start({}, Mode::Off, millis());
     ++p.generation[0];
     w.serviceProfileScan();

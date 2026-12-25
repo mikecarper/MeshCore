@@ -120,6 +120,8 @@ class FrequencyHopping {
   static constexpr uint32_t SlotMs = 400;
   static constexpr uint32_t TxOpen = 10, TxClose = 20, TxMid = (TxOpen + TxClose) / 2;
   static constexpr uint32_t HoldMs = 90000;
+  static constexpr uint32_t RecoveryMs = 10000;
+  static constexpr int32_t HalfSlot = SlotMs / 2, TrackMs = 16;
   HopPlan plan;
   Mode mode = Mode::Off;
 
@@ -133,7 +135,7 @@ class FrequencyHopping {
   uint8_t slot() const { return index_; }
   uint32_t frequencyHz(uint8_t index) const { return plan.centerHz(order_[index]); }
   uint32_t cycleMs() const { return SlotMs * plan.count; }
-  uint32_t targetHz() const { return frequencyHz(watch_low_ ? 0 : index_); }
+  uint32_t targetHz() const { return frequencyHz(watch_ == Scheduled ? index_ : watch_); }
   float targetMHz() const { return targetHz() / 1000000.0f; }
   void start(const HopPlan& p, Mode m, uint32_t now) {
     plan = p;
@@ -153,15 +155,17 @@ class FrequencyHopping {
       if (order_[i] == 0) { order_[i] = order_[0]; order_[0] = 0; break; }
     }
     sync_ = Sync{};
-    watch_low_ = false;
+    watch_ = Scheduled;
+    candidate_ms_ = last_adjust_ms_ = 0;
+    recoveries_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
     index_ = pair_ = resume_index_ = 0;
-    boundary_ = visit_ = last_sync_ = now;
+    boundary_ = visit_ = last_sync_ = last_sample_boundary_ = now;
     // Alternate two acquisition frequencies when the 32-symbol preamble
     // leaves time for two five-symbol visits and switching overhead.
     const uint32_t symbol_us = ((1000000ULL << p.sf) + p.bw_hz - 1) / p.bw_hz;
-    listen_until_ = TxClose + 16U + (12U * symbol_us + 999) / 1000;
+    listen_until_ = TxClose + TrackMs + (12U * symbol_us + 999) / 1000;
     dwell_ = (5U * symbol_us + 999) / 1000 + 1;
     if ((2 * dwell_ + 4) * 1000U > symbol_us * 24) dwell_ = 0;
   }
@@ -181,9 +185,11 @@ class FrequencyHopping {
   }
   void tick(uint32_t now, bool mayOriginate = true) {
     if (!active()) return;
-    watch_low_ = false;
+    watch_ = Scheduled;
+    if (candidate_ms_ && now - candidate_at_ >= HoldMs) candidate_ms_ = 0;
     if (tracking_ && mode != Mode::Leader && now - last_sync_ >= HoldMs) {
       tracking_ = locked_ = originating_ = false;
+      candidate_ms_ = 0;
       pair_ = index_ = 0;
       boundary_ = visit_ = now;
     }
@@ -230,17 +236,32 @@ class FrequencyHopping {
       sent_ = heard_ = false;
     }
     if (sync_.enabled) {
-      // After the last possible data preamble has been checked, listen for
-      // unslotted joiners. The driver always defers retunes during live RX/TX.
-      watch_low_ = index_ && now - boundary_ >= listen_until_;
       if (sync_.pending && !sync_.ask && sync_.source == Clock::None && due(now, sync_.fallback))
         sync_.pending = false;
+      // Never cut the normal preamble window or shorten slot zero. The
+      // driver defers a change of target while RX/TX owns the modem.
+      const uint32_t offset = now - boundary_;
+      if (index_ && offset >= listen_until_) {
+        if (sync_.pending || !recovering(now) || listen_until_ >= HalfSlot) {
+          watch_ = 0;
+        } else if (preferLate(now)) {
+          // A peer 200 ms late still starts 10-19 ms AFTER the split.
+          // Periodically cover that edge, then listen for unslotted joins.
+          if (offset >= HalfSlot + listen_until_) watch_ = 0;
+        } else if (offset >= HalfSlot) {
+          // Hear late starts on this hop and early starts on the next.
+          watch_ = (index_ + 1U) % plan.count;
+        } else if (candidate_ms_ < 0 && favorCandidate(now)) {
+          // Expect an early peer. Leave room for joins before the split.
+          watch_ = 0;
+        }
+      }
     }
   }
   bool canStart(uint32_t now, bool preparingCad = false) const {
     if (!active()) return true;
     if (sync_.sending) return controlDue(now);
-    if (sync_.enabled && !index_) return false;
+    if (sync_.enabled && (!index_ || watch_ != Scheduled)) return false;
     // Slow CAD can start early. Only the final check permits actual TX.
     return locked_ && !sent_ && !heard_ && (preparingCad || now - boundary_ >= TxOpen)
         && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < HoldMs);
@@ -278,26 +299,28 @@ class FrequencyHopping {
     if (now - sample_done_ >= SlotMs) return false;
     tick(now, false);
     uint32_t elapsed_slots;
-    if (!tracking_) {
+    const int32_t error = tracking_ ? samplePhaseMs() : 0;
+    if (tracking_ && !originating_ &&
+        int32_t(sample_boundary_ - last_sample_boundary_) <= TrackMs) return false;
+    const bool correcting = error < -TrackMs || error > TrackMs;
+    if (correcting && !confirmDrift(now, error)) return false;
+    if (!tracking_ || correcting) {
       tracking_ = true;
-      locked_ = mode == Mode::Auto;
+      locked_ = correcting || mode == Mode::Auto;
       requested_ = false;
       elapsed_slots = (now - sample_boundary_) / SlotMs;
       index_ = (sample_index_ + elapsed_slots) % plan.count;
       boundary_ = sample_boundary_ + elapsed_slots * SlotMs;
-      sent_ = false;
+      watch_ = Scheduled;
+      sent_ = correcting; // Wait for a fresh slot before resuming TX.
     } else {
-      // The modem stayed on the start frequency while the schedule ran on.
-      // Compare against the closest local slot, including near a boundary.
-      const int32_t age = int32_t(boundary_ - sample_boundary_);
-      if (age < -16 || (!originating_ && int32_t(sample_boundary_ - last_sample_boundary_) <= 16)) return false;
-      elapsed_slots = (uint32_t(age) + 16U) / SlotMs;
-      const int32_t error = int32_t(sample_boundary_ + elapsed_slots * SlotMs - boundary_);
-      if (index_ != (sample_index_ + elapsed_slots) % plan.count || error < -16 || error > 16) return false;
+      // The modem may have stayed on the start frequency for many slots.
+      elapsed_slots = (boundary_ + error - sample_boundary_) / SlotMs;
       locked_ = true;
       // Never move the current boundary into the future on a late RX.
       if (error <= 0 || uint32_t(error / 4) <= now - boundary_) boundary_ += error / 4;
     }
+    candidate_ms_ = 0;
     originating_ = false;
     last_sample_boundary_ = sample_boundary_;
     last_sync_ = now;
@@ -323,6 +346,8 @@ class FrequencyHopping {
   Clock lastSource() const { return sync_.peer; }
   uint32_t lastEpoch() const { return sync_.peer_epoch; }
   int16_t lastPeerPhaseMs() const { return sync_.peer_phase_ms; }
+  uint32_t recoveries() const { return recoveries_; }
+  int16_t lastAdjustmentMs() const { return last_adjust_ms_; }
   bool syncEnabled() const { return sync_.enabled; }
   const char* syncStatus() const {
     return !sync_.pending ? "idle" : sync_.ask ? "request" : "waiting";
@@ -413,13 +438,7 @@ class FrequencyHopping {
     if (mode == Mode::Leader) {
       // A fixed leader can still hear slot-zero replies long after it stops
       // hearing data. Compare slot starts, never the peers' wall clocks.
-      const uint32_t local_zero = boundary_ - index_ * SlotMs;
-      const int32_t cycle = int32_t(cycleMs());
-      int32_t phase = int32_t(sample_boundary_ - local_zero) % cycle;
-      if (phase > cycle / 2) phase -= cycle;
-      if (phase < -cycle / 2) phase += cycle;
-      // Half the longest cycle is 25,600 ms.
-      sync_.peer_phase_ms = int16_t(phase);
+      sync_.peer_phase_ms = samplePhaseMs();
     } else {
       sample_valid_ = true;
       if (!acceptSample(now, true)) return;
@@ -430,6 +449,45 @@ class FrequencyHopping {
   }
 
  private:
+  bool recovering(uint32_t now) const {
+    return sync_.enabled && mode != Mode::Leader && locked_
+        && (originating_ || now - last_sync_ >= RecoveryMs);
+  }
+  bool favorCandidate(uint32_t now) const {
+    return candidate_ms_ && now - candidate_at_ < cycleMs() + SlotMs;
+  }
+  bool preferLate(uint32_t now) const {
+    // A periodic sender can hit the same hop every cycle. Alternate the
+    // window on successive visits, then favor a candidate for one cycle.
+    if (favorCandidate(now)) return candidate_ms_ > 0;
+    return (index_ + (boundary_ - last_sample_boundary_) / cycleMs()) & 1U;
+  }
+  bool confirmDrift(uint32_t now, int32_t error) {
+    if (!recovering(now) || error < -HalfSlot || error > HalfSlot) return false;
+    // Require two distinct slots on the same shifted schedule. A
+    // duplicate or isolated outlier must not move or renew our lock.
+    const int32_t delta = error - candidate_ms_;
+    if (!candidate_ms_ || delta < -TrackMs || delta > TrackMs) {
+      candidate_ms_ = int16_t(error);
+      candidate_at_ = sample_boundary_;
+      return false;
+    }
+    if (int32_t(sample_boundary_ - candidate_at_) < int32_t(SlotMs) - TrackMs) return false;
+    last_adjust_ms_ = int16_t(error);
+    ++recoveries_;
+    return true;
+  }
+  int16_t samplePhaseMs() const {
+    // Compare the same position in the shuffled sequence, even when RX
+    // began on the next hop early or finished after millis() wrapped.
+    const uint32_t local_zero = boundary_ - index_ * SlotMs;
+    const uint32_t peer_zero = sample_boundary_ - sample_index_ * SlotMs;
+    const int32_t cycle = int32_t(cycleMs());
+    int32_t phase = int32_t(peer_zero - local_zero) % cycle;
+    if (phase > cycle / 2) phase -= cycle;
+    if (phase < -cycle / 2) phase += cycle;
+    return int16_t(phase); // Half the longest cycle is 25,600 ms.
+  }
   struct Sync {
     uint32_t jitter = 0, epoch = 0, peer_epoch = 0, earliest = 0, fallback = 0, answer_at = 0;
     uint32_t sampled_at = 0;
@@ -457,10 +515,13 @@ class FrequencyHopping {
     sync_.pending = requested_ = sent_ = heard_ = false;
     tracking_ = locked_ = originating_ = true;
     index_ = 0;
-    boundary_ = last_sync_ = now;
+    boundary_ = last_sync_ = last_sample_boundary_ = now;
   }
   uint32_t listen_until_ = 0;
-  bool watch_low_ = false;
+  static constexpr uint8_t Scheduled = HopPlan::MaxChannels;
+  uint8_t watch_ = Scheduled;
+  uint32_t candidate_at_ = 0, recoveries_ = 0;
+  int16_t candidate_ms_ = 0, last_adjust_ms_ = 0;
   uint8_t order_[HopPlan::MaxChannels] = {};
   uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0;
   uint32_t boundary_ = 0, visit_ = 0, last_sync_ = 0, dwell_ = 0, sample_boundary_ = 0;

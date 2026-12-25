@@ -167,6 +167,33 @@ the rendezvous channel while missing data on other frequencies. If the
 offset consistently exceeds 16 ms in either direction, check the plan
 and use `set fhss auto` to reacquire timing.
 
+## Recovering from drift
+
+In `auto` and `follow`, a locked radio normally tracks errors up to 16 ms.
+After 10 seconds without an accepted timing sample it also looks for
+peers up to **200 ms early or late**. An automatic node that started its
+own schedule can look immediately. No extra packets are sent.
+
+On a recovery slot the receiver listens to the current hop for a late
+packet, then at **200 ms** tunes to the next hop in the shuffled order
+for an early packet. It listens to one frequency at a time. On alternate
+visits it stays on the current hop a little longer, then checks the sync
+channel. This covers late packets whose preambles start just after the
+midpoint. The first timing sample favors that direction for the next
+cycle. Active packets finish on their original frequency.
+
+Two samples from distinct slots must agree within 16 ms before the radio
+moves its schedule. A normal in-phase sample cancels a pending correction.
+After a correction, `get fhss.sync` shows the count and last signed change,
+for example `recoveries=2 adjust_ms=-85` for a shift 85 ms earlier. This
+changes only hop timing. Fixed leaders keep their own phase.
+
+Slot zero and pending sync exchanges take priority. An early packet for
+the first data slot can fall in reserved slot zero. Slow plans needing
+at least 200 ms for the normal listening window skip the split. With
+sparse traffic the 90-second lock can expire before a second sample
+arrives. The radio then returns to normal acquisition.
+
 ## Timing and troubleshooting
 
 Each slot lasts **400 ms**. Ordinary packets can start 10–19 ms into a
