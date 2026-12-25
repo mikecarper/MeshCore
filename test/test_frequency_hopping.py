@@ -491,6 +491,52 @@ class FrequencyHoppingTests(unittest.TestCase):
             self.build_run(Path(temp), fixture + DISPATCHER, ["-DMESH_W12_PRAM_SEQ_TX_LAB=1",
                 "-Itest/mocks", "src/Dispatcher.cpp", "src/Packet.cpp", "src/helpers/StaticPoolPacketManager.cpp"])
 
+    def test_lr11xx_short_frame_phase(self):
+        if __package__:
+            from .cpp_source import body
+        else:
+            from cpp_source import body
+        lib = ROOT / "src/helpers/radiolib"
+        capture = body((lib / "RadioLibWrappers.cpp").read_text(),
+                       "if (_profiles.hoppingActive() && _active_profile == 0)")
+        fixture = r"""
+#include <FrequencyHopping.h>
+#include <cassert>
+struct RadioLibWrapper {
+  virtual uint32_t getEstAirtimeFor(int) { return 75; }
+  bool usesLR1121Policy() const { return true; }
+  struct {
+    mesh::FrequencyHopping hopping;
+    bool hoppingActive() const { return hopping.active(); }
+  } _profiles;
+  void receive(int len, uint32_t rx_done_ms) {
+    const int _active_profile = 0;
+    const float _cur_freq = _profiles.hopping.targetMHz();
+    CAPTURE
+  }
+};
+struct Device : RadioLibWrapper { ESTIMATE };
+int main() {
+  Device radio;
+  auto& hop = radio._profiles.hopping;
+  hop.start({}, mesh::FrequencyHopping::Mode::Auto, 1000);
+  assert(radio.getEstAirtimeFor(16) == 200);
+  radio.receive(16, 1000 + hop.TxMid + 75);
+  assert(hop.acceptSample(1091));
+  hop.tick(1399); assert(hop.slot() == 0);
+  hop.tick(1400); assert(hop.slot() == 1);
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            for chip, flag in ((1110, "MESH_RADIO_PROFILE_CHIP=1110"),
+                               (1121, "MESH_RADIO_PROFILE_CHIP=1121"),
+                               (1121, "MESH_RADIO_AUTO_LR1121=1")):
+                with self.subTest(flag=flag):
+                    wrapper = (lib / f"CustomLR{chip}Wrapper.h").read_text()
+                    estimate = body(wrapper, "uint32_t getEstAirtimeFor(int len_bytes) override")
+                    self.build_run(Path(temp), fixture.replace("CAPTURE", capture).replace("ESTIMATE", estimate),
+                                   ["-D" + flag])
+
     def test_sx1262_raw_255(self):
         src = os.environ.get("MESH_TEST_RADIOLIB_SRC")
         if not src:

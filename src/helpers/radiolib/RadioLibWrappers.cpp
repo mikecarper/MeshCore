@@ -4005,7 +4005,17 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
           last_recv_millis = millis();
 #if MESH_ENABLE_FHSS
           if (_profiles.hoppingActive() && _active_profile == 0) {
-            _profiles.hopping.capture(_cur_freq, rx_done_ms, getEstAirtimeFor(len));
+            // LR11xx pads the scheduler estimate to at least 200 ms. Backdate
+            // RX done by the actual frame duration or short frames shift the slot.
+#if MESH_RADIO_PROFILE_CHIP == 1110 || MESH_RADIO_PROFILE_CHIP == 1121
+            const uint32_t airtime = RadioLibWrapper::getEstAirtimeFor(len);
+#elif defined(MESH_RADIO_AUTO_LR1121) && MESH_RADIO_AUTO_LR1121
+            const uint32_t airtime = usesLR1121Policy()
+                ? RadioLibWrapper::getEstAirtimeFor(len) : getEstAirtimeFor(len);
+#else
+            const uint32_t airtime = getEstAirtimeFor(len);
+#endif
+            _profiles.hopping.capture(_cur_freq, rx_done_ms, airtime);
           }
 #endif
           _rx_retry_pending = false;
