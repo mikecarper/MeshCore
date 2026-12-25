@@ -22,17 +22,18 @@ class PowerMonitorBackportTests(unittest.TestCase):
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 using std::isfinite;
 #include <helpers/sensors/I2CAddressClaimPolicy.h>
 struct TwoWire {
-  uint8_t addr=0, count=2, index=0;
-  uint16_t manufacturer=0;
+  uint8_t addr=0, count=2, index=0, reg=0;
+  uint16_t manufacturer=0, config=0x399f;
   void beginTransmission(uint8_t a){addr=a; index=0;}
-  int write(uint8_t reg){assert(reg==0xfe);return 1;}
+  int write(uint8_t r){assert(r==0xfe || r==0x00);reg=r;return 1;}
   uint8_t endTransmission(bool stop){assert(!stop);return 0;}
   int requestFrom(uint8_t a,uint8_t size){assert(a==addr && size==2);return count;}
-  int read(){assert(index<2);return index++==0 ? manufacturer>>8 : manufacturer&255;}
+  int read(){assert(index<2);const uint16_t v=reg==0xfe?manufacturer:config;return index++==0 ? v>>8 : v&255;}
 };
 enum { VEML_LUX_AUTO=1 };
 struct FakeVeml {
@@ -44,15 +45,16 @@ struct FakeVeml {
 #define TELEM_INA228_MAX_AMP 10.0
 #define TELEM_INA228_SHUNT_VALUE 0.015
 struct Fake219 {
-  bool works=true; float volts; int attempts=0; bool begin(TwoWire*) { ++attempts; return works; }
+  inline static bool works=true; inline static int attempts=0; uint8_t addr; float volts;
+  Fake219(uint8_t a):addr(a),volts(a==0x40?12:13){}
+  bool begin(TwoWire*) { ++attempts; return works; }
   float getBusVoltage_V(){return volts;}
   float getCurrent_mA(){return 2000;}
   float getPower_mW(){return 10000;}
   bool success(){return works;}
 };
 using Adafruit_INA219 = Fake219;
-Fake219 INA219{true,12},INA219_ALT{true,13};
-Fake219* active_ina219=&INA219;
+Fake219 INA219(TELEM_INA219_ADDRESS);
 struct Fake228 {
   bool connected=true; unsigned manufacturer=0x5449,id=0x0228;
   int calibration=0,error=0; float volts=24;
@@ -83,11 +85,19 @@ int main(){
  VEML7700.lux=-1; query_veml7700(5,0,lpp); assert(lpp.lux==0);
  VEML7700.lux=23.9f; query_veml7700(5,0,lpp); assert(lpp.lux==23);
  VEML7700.lux=70000; query_veml7700(5,0,lpp); assert(lpp.lux==65535);
- // Neither candidate may be initialized on a positively identified TI monitor.
- wire.manufacturer=0x5449;
- assert(init_ina219(&wire,0x40)==0 && wire.addr==0x40);
- assert(init_ina219(&wire,0x41)==0 && wire.addr==0x41);
- assert(INA219.attempts==0 && INA219_ALT.attempts==0 && active_ina219==&INA219);
+ // Never initialize a positively identified TI monitor or SQ52201.
+ for(uint16_t id:{0x5449,0x190f}) {
+  wire.manufacturer=id;
+  assert(init_ina219(&wire,0x40)==0 && wire.addr==0x40);
+  assert(init_ina219(&wire,0x41)==0 && wire.addr==0x41);
+ }
+ assert(Fake219::attempts==0 && INA219.addr==0x40);
+ // Past 0x41 the config register has to look like an INA219.
+ wire.manufacturer=0;wire.config=0x1234;
+ assert(init_ina219(&wire,0x45)==0 && Fake219::attempts==0);
+ for(uint16_t config:{0x399f,0x219f,0x019f}) {
+  wire.config=config;assert(init_ina219(&wire,0x45)==1 && INA219.addr==0x45);
+ }
  // A real INA219 lacks a manufacturer register. A short read is not an ID.
  wire.count=0;
  assert(init_ina219(&wire,0x41)==1);
@@ -95,10 +105,9 @@ int main(){
  wire.manufacturer=0;
  query_ina219(2,0,lpp); assert(lpp.v==13 && lpp.a==2 && lpp.w==10);
  assert(query_ina219_voltage(0,volts) && volts==13);
- INA219.works=false;
- assert(init_ina219(&wire,0x40)==0 && active_ina219==&INA219_ALT);
- assert(query_ina219_voltage(0,volts) && volts==13);
- INA219.works=true;assert(init_ina219(&wire,0x40)==1);
+ Fake219::works=false;
+ assert(init_ina219(&wire,0x40)==0 && !query_ina219_voltage(0,volts));
+ Fake219::works=true;assert(init_ina219(&wire,0x40)==1);
  assert(query_ina219_voltage(0,volts) && volts==12);
  INA219.volts=std::numeric_limits<float>::quiet_NaN();assert(!query_ina219_voltage(0,volts));
  assert(init_ina228(&wire,0x45)==1);

@@ -54,9 +54,12 @@ WIRE = r'''
 #include <Arduino.h>
 #include <vector>
 struct TwoWire {
- unsigned transactions=0,fail_at=0;uint8_t address=0;
+ unsigned transactions=0,fail_at=0;uint8_t address=0,reg=0,index=0;
  void beginTransmission(uint8_t addr){address=addr;++transactions;}
- size_t write(uint8_t){return 1;}
+ size_t write(uint8_t value){reg=value;index=0;return 1;}
+ // Every address ACKs, but only 0x41 answers with the INA260 IDs.
+ int requestFrom(uint8_t addr,uint8_t size){address=addr;return size;}
+ int read(){const uint16_t id=address!=0x41?0:reg==0xfe?0x5449:0x2270;return index++==0?id>>8:id&255;}
  uint8_t endTransmission(bool=true){return fail_at==transactions?2:0;}
  void begin(int=0,int=0,unsigned=100000){}
  void setPins(uint8_t,uint8_t){}

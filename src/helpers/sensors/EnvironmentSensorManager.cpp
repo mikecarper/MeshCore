@@ -152,12 +152,21 @@ bool EnvironmentSensorManager::i2c_probe(TwoWire& wire, uint8_t addr) {
 
 // ============================================================
 // Sensor library includes and static driver instances
+//
+// Sensors with a TELEM_*_LAST_ADDRESS are looked for at every
+// address from TELEM_*_ADDRESS up to it. Setting
+// TELEM_*_ADDRESS in the build flags limits the search to that
+// one address.
 // ============================================================
 
-#if ENV_INCLUDE_BME680_BSEC
-#ifndef TELEM_BME680_ADDRESS
-#define TELEM_BME680_ADDRESS 0x76
+#ifdef TELEM_BME680_ADDRESS
+#define TELEM_BME680_LAST_ADDRESS TELEM_BME680_ADDRESS
+#else
+#define TELEM_BME680_ADDRESS      0x76      // BME680 environmental sensor I2C address
+#define TELEM_BME680_LAST_ADDRESS 0x77
 #endif
+
+#if ENV_INCLUDE_BME680_BSEC
 #define TELEM_BME680_SEALEVELPRESSURE_HPA (1013.25)
 #include <bsec.h>
 #include <Adafruit_LittleFS.h>
@@ -180,9 +189,6 @@ static uint32_t bsec_last_save_ms    = 0;
 #endif
 
 #ifdef ENV_INCLUDE_BME680
-#ifndef TELEM_BME680_ADDRESS
-#define TELEM_BME680_ADDRESS 0x76
-#endif
 #define TELEM_BME680_SEALEVELPRESSURE_HPA (1013.25)
 #include <Adafruit_BME680.h>
 static Adafruit_BME680 BME680(TELEM_WIRE);
@@ -203,8 +209,11 @@ static Adafruit_AHTX0 AHTX0;
 #endif
 
 #if ENV_INCLUDE_BME280
-#ifndef TELEM_BME280_ADDRESS
-#define TELEM_BME280_ADDRESS    0x76      // BME280 environmental sensor I2C address
+#ifdef TELEM_BME280_ADDRESS
+#define TELEM_BME280_LAST_ADDRESS TELEM_BME280_ADDRESS
+#else
+#define TELEM_BME280_ADDRESS      0x76      // BME280 environmental sensor I2C address
+#define TELEM_BME280_LAST_ADDRESS 0x77
 #endif
 #define TELEM_BME280_SEALEVELPRESSURE_HPA (1013.25)    // Atmospheric pressure at sea level
 #include <Adafruit_BME280.h>
@@ -212,8 +221,11 @@ static Adafruit_BME280 BME280;
 #endif
 
 #if ENV_INCLUDE_BMP280
-#ifndef TELEM_BMP280_ADDRESS
-#define TELEM_BMP280_ADDRESS    0x76      // BMP280 environmental sensor I2C address
+#ifdef TELEM_BMP280_ADDRESS
+#define TELEM_BMP280_LAST_ADDRESS TELEM_BMP280_ADDRESS
+#else
+#define TELEM_BMP280_ADDRESS      0x76      // BMP280 environmental sensor I2C address
+#define TELEM_BMP280_LAST_ADDRESS 0x77
 #endif
 #define TELEM_BMP280_SEALEVELPRESSURE_HPA (1013.25)    // Atmospheric pressure at sea level
 #include <Adafruit_BMP280.h>
@@ -226,8 +238,11 @@ static Adafruit_SHTC3 SHTC3;
 #endif
 
 #if ENV_INCLUDE_SHT4X
-#ifndef TELEM_SHT4X_ADDRESS
-#define TELEM_SHT4X_ADDRESS 0x44
+#ifdef TELEM_SHT4X_ADDRESS
+#define TELEM_SHT4X_LAST_ADDRESS TELEM_SHT4X_ADDRESS
+#else
+#define TELEM_SHT4X_ADDRESS      0x44      // SHT4x I2C address, depends on the part number
+#define TELEM_SHT4X_LAST_ADDRESS 0x46
 #endif
 #include <SensirionI2cSht4x.h>
 static SensirionI2cSht4x SHT4X;
@@ -239,8 +254,11 @@ LPS22HBClass LPS22HB(*TELEM_WIRE);
 #endif
 
 #if ENV_INCLUDE_INA3221
-#ifndef TELEM_INA3221_ADDRESS
-#define TELEM_INA3221_ADDRESS     0x42    // INA3221 3 channel current sensor I2C address
+#ifdef TELEM_INA3221_ADDRESS
+#define TELEM_INA3221_LAST_ADDRESS TELEM_INA3221_ADDRESS
+#else
+#define TELEM_INA3221_ADDRESS      0x40      // INA3221 3 channel current sensor I2C address
+#define TELEM_INA3221_LAST_ADDRESS 0x43
 #endif
 #ifndef TELEM_INA3221_SHUNT_VALUE
 #define TELEM_INA3221_SHUNT_VALUE 0.100 // most variants will have a 0.1 ohm shunts
@@ -258,24 +276,33 @@ static Adafruit_VEML7700 VEML7700;
 #endif
 
 #if ENV_INCLUDE_INA219
-#ifndef TELEM_INA219_ADDRESS
-#define TELEM_INA219_ADDRESS    0x40      // INA219 single channel current sensor I2C address
+#ifdef TELEM_INA219_ADDRESS
+#define TELEM_INA219_LAST_ADDRESS TELEM_INA219_ADDRESS
+#else
+#define TELEM_INA219_ADDRESS      0x40      // INA219 single channel current sensor I2C address
+#define TELEM_INA219_LAST_ADDRESS 0x4F
 #endif
 #include <Adafruit_INA219.h>
 static Adafruit_INA219 INA219(TELEM_INA219_ADDRESS);
 #endif
 
 #if ENV_INCLUDE_INA260
-#ifndef TELEM_INA260_ADDRESS
-#define TELEM_INA260_ADDRESS    0x41      // INA260 single channel current sensor I2C address
+#ifdef TELEM_INA260_ADDRESS
+#define TELEM_INA260_LAST_ADDRESS TELEM_INA260_ADDRESS
+#else
+#define TELEM_INA260_ADDRESS      0x40      // INA260 single channel current sensor I2C address
+#define TELEM_INA260_LAST_ADDRESS 0x4F
 #endif
 #include <Adafruit_INA260.h>
 static Adafruit_INA260 INA260;
 #endif
 
 #if ENV_INCLUDE_INA226
-#ifndef TELEM_INA226_ADDRESS
-#define TELEM_INA226_ADDRESS     0x44
+#ifdef TELEM_INA226_ADDRESS
+#define TELEM_INA226_LAST_ADDRESS TELEM_INA226_ADDRESS
+#else
+#define TELEM_INA226_ADDRESS      0x40      // INA226 single channel current sensor I2C address
+#define TELEM_INA226_LAST_ADDRESS 0x4F
 #endif
 #define TELEM_INA226_SHUNT_VALUE 0.100
 #define TELEM_INA226_MAX_AMP     0.8
@@ -325,7 +352,7 @@ static RAK12035_SoilMoisture RAK12035;
 #define RAK_WISBLOCK_GPS
 #endif
 
-#if ENV_INCLUDE_INA219 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221)
+#if ENV_INCLUDE_INA219 || ENV_INCLUDE_INA226 || ENV_INCLUDE_INA260 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221)
 static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
                                                        uint8_t address,
                                                        uint8_t reg,
@@ -736,32 +763,46 @@ static bool query_ina3221_voltage(uint8_t sub_ch, float& voltage) {
 #endif
 
 #if ENV_INCLUDE_INA219
-static Adafruit_INA219 INA219_ALT((TELEM_INA219_ADDRESS == 0x40) ? 0x41 : 0x40);
-static Adafruit_INA219* active_ina219 = &INA219;
 static uint8_t init_ina219(TwoWire* wire, uint8_t addr) {
   // INA219 has no manufacturer ID. Its begin() writes calibration even on
-  // other chips that ACK the address, so leave identified TI monitors alone.
+  // other chips that ACK the address, so leave identified TI monitors and the
+  // SQ52201 (an INA226 clone) alone.
   uint16_t manufacturer = 0;
   if (readI2cRegister16(wire, addr, 0xFE, manufacturer) == mesh::I2cRegisterProbeStatus::Success
-      && manufacturer == 0x5449) return 0;
-  Adafruit_INA219* candidate = addr == TELEM_INA219_ADDRESS ? &INA219 : &INA219_ALT;
-  if (!candidate->begin(wire)) return 0;
-  active_ina219 = candidate;
-  return 1;
+      && (manufacturer == 0x5449 || manufacturer == 0x190F)) return 0;
+  // Past the usual 0x40 and 0x41, only accept a device whose config register has
+  // the power-on ADC and mode bits. begin() leaves those as they are. The range
+  // and gain bits (0x3800) are ignored, other firmware may have changed them.
+  if (addr > 0x41 && addr != TELEM_INA219_ADDRESS) {
+    uint16_t config = 0;
+    if (readI2cRegister16(wire, addr, 0x00, config) != mesh::I2cRegisterProbeStatus::Success
+        || (config & ~0x3800) != 0x019F) return 0;
+  }
+  INA219 = Adafruit_INA219(addr);  // the address can only be set at construction
+  return INA219.begin(wire) ? 1 : 0;
 }
 static void query_ina219(uint8_t ch, uint8_t, CayenneLPP& lpp) {
-  lpp.addVoltage(ch, active_ina219->getBusVoltage_V());
-  lpp.addCurrent(ch, active_ina219->getCurrent_mA() / 1000.0f);
-  lpp.addPower(ch, active_ina219->getPower_mW() / 1000.0f);
+  lpp.addVoltage(ch, INA219.getBusVoltage_V());
+  lpp.addCurrent(ch, INA219.getCurrent_mA() / 1000.0f);
+  lpp.addPower(ch, INA219.getPower_mW() / 1000.0f);
 }
 static bool query_ina219_voltage(uint8_t, float& voltage) {
-  voltage = active_ina219->getBusVoltage_V();
-  return active_ina219->success() && isfinite(voltage);
+  voltage = INA219.getBusVoltage_V();
+  return INA219.success() && isfinite(voltage);
 }
 #endif
 
 #if ENV_INCLUDE_INA260
 static uint8_t init_ina260(TwoWire* wire, uint8_t addr) {
+  // Adafruit_INA260::begin() also checks the ID, but on a mismatch it calls
+  // Wire.end() on everything except ESP32, which kills the bus for the other
+  // devices. Only call it on an actual INA260 (die ID 0x227x).
+  uint16_t manufacturer = 0;
+  uint16_t die = 0;
+  if (readI2cRegister16(wire, addr, 0xFE, manufacturer) != mesh::I2cRegisterProbeStatus::Success
+      || manufacturer != 0x5449) return 0;
+  if (readI2cRegister16(wire, addr, 0xFF, die) != mesh::I2cRegisterProbeStatus::Success
+      || (die >> 4) != 0x227) return 0;
   return INA260.begin(addr, wire) ? 1 : 0;
 }
 static void query_ina260(uint8_t ch, uint8_t, CayenneLPP& lpp) {
@@ -776,8 +817,17 @@ static bool query_ina260_voltage(uint8_t, float& voltage) {
 #endif
 
 #if ENV_INCLUDE_INA226
-static uint8_t init_ina226(TwoWire*, uint8_t) {
-  // INA226 static instance was constructed with address and wire.
+static uint8_t init_ina226(TwoWire* wire, uint8_t addr) {
+  // INA226::begin() accepts any device that ACKs, so check the ID first. The
+  // SQ52201 is register compatible, but has its own manufacturer and die ID.
+  uint16_t manufacturer = 0;
+  uint16_t die = 0;
+  if (readI2cRegister16(wire, addr, 0xFE, manufacturer) != mesh::I2cRegisterProbeStatus::Success
+      || readI2cRegister16(wire, addr, 0xFF, die) != mesh::I2cRegisterProbeStatus::Success) return 0;
+  const bool is_ina226 = manufacturer == 0x5449 && (die >> 4) == 0x226;
+  const bool is_sq52201 = manufacturer == 0x190F && die == 0x0000;
+  if (!is_ina226 && !is_sq52201) return 0;
+  INA226 = decltype(INA226)(addr, wire);  // the address can only be set at construction
   if (!INA226.begin()) return 0;
   INA226.setMaxCurrentShunt(TELEM_INA226_MAX_AMP, TELEM_INA226_SHUNT_VALUE);
   return 1;
@@ -943,7 +993,8 @@ static void query_bme680_bsec(uint8_t ch, uint8_t, CayenneLPP& lpp) {
 // are compiled in. The sentinel at the end keeps the array
 // non-empty regardless of which sensors are enabled.
 //
-// Bosch BMP/BME SDO selects 0x76 or 0x77; probe both.
+// Entries with a last_address try every address from address up
+// to it, so their init must reject any other chip found there.
 //
 // Ordering here determines channel assignment at runtime:
 // the first detected+initialized sensor gets channel 2, the
@@ -956,10 +1007,8 @@ struct SensorDef {
   uint8_t   (*init)(TwoWire* wire, uint8_t address);
   void      (*query)(uint8_t channel, uint8_t sub_channel, CayenneLPP& telemetry);
   bool      (*query_voltage)(uint8_t sub_channel, float& voltage);
+  uint32_t    last_address;  // omit if the sensor only has one address
 };
-
-#define TELEM_BOSCH_ALT_ADDR(addr) \
-  ((addr) == 0x76 ? 0x77U : ((addr) == 0x77 ? 0x76U : (addr)))
 
 #if ENV_INCLUDE_INA228
 static uint8_t init_ina228(TwoWire*, uint8_t) {
@@ -984,49 +1033,43 @@ static const SensorDef SENSOR_TABLE[] = {
   { TELEM_AHTX_ADDRESS,    "AHT10/AHT20", init_ahtx0,    query_ahtx0,    NULL },
 #endif
 #ifdef ENV_INCLUDE_BME680
-  { TELEM_BME680_ADDRESS,                       "BME680",       init_bme680,      query_bme680,      NULL },
-  { TELEM_BOSCH_ALT_ADDR(TELEM_BME680_ADDRESS), "BME680",       init_bme680,      query_bme680,      NULL },
+  { TELEM_BME680_ADDRESS,  "BME680",       init_bme680,   query_bme680,   NULL, TELEM_BME680_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_BME680_BSEC
-  { TELEM_BME680_ADDRESS,                       "BME680+BSEC",  init_bme680_bsec, query_bme680_bsec, NULL },
-  { TELEM_BOSCH_ALT_ADDR(TELEM_BME680_ADDRESS), "BME680+BSEC",  init_bme680_bsec, query_bme680_bsec, NULL },
+  { TELEM_BME680_ADDRESS,  "BME680+BSEC",  init_bme680_bsec, query_bme680_bsec, NULL, TELEM_BME680_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_BME280
-  { TELEM_BME280_ADDRESS,                       "BME280",       init_bme280,      query_bme280,      NULL },
-  { TELEM_BOSCH_ALT_ADDR(TELEM_BME280_ADDRESS), "BME280",       init_bme280,      query_bme280,      NULL },
+  { TELEM_BME280_ADDRESS,  "BME280",       init_bme280,   query_bme280,   NULL, TELEM_BME280_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_BMP280
-  { TELEM_BMP280_ADDRESS,                       "BMP280",       init_bmp280,      query_bmp280,      NULL },
-  { TELEM_BOSCH_ALT_ADDR(TELEM_BMP280_ADDRESS), "BMP280",       init_bmp280,      query_bmp280,      NULL },
+  { TELEM_BMP280_ADDRESS,  "BMP280",       init_bmp280,   query_bmp280,   NULL, TELEM_BMP280_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_SHTC3
   { 0x70,                  "SHTC3",        init_shtc3,    query_shtc3,    NULL },
 #endif
 #if ENV_INCLUDE_SHT4X
-  { TELEM_SHT4X_ADDRESS,   "SHT4X",        init_sht4x,    query_sht4x,    NULL },
+  { TELEM_SHT4X_ADDRESS,   "SHT4X",        init_sht4x,    query_sht4x,    NULL, TELEM_SHT4X_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_LPS22HB
   { 0x5C,                  "LPS22HB",      init_lps22hb,  query_lps22hb,  NULL },
 #endif
 #if ENV_INCLUDE_INA3221
   { TELEM_INA3221_ADDRESS, "INA3221",      init_ina3221,  query_ina3221,
-    query_ina3221_voltage },
+    query_ina3221_voltage, TELEM_INA3221_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_INA260
   // INA260 verifies its device ID before configuring the chip. Give it first
   // claim when it shares 0x40 with INA219, whose driver has no identity check.
   { TELEM_INA260_ADDRESS,  "INA260",       init_ina260,   query_ina260,
-    query_ina260_voltage },
+    query_ina260_voltage, TELEM_INA260_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_INA219
   { TELEM_INA219_ADDRESS,  "INA219",       init_ina219,   query_ina219,
-    query_ina219_voltage },
-  { (TELEM_INA219_ADDRESS == 0x40) ? 0x41 : 0x40, "INA219", init_ina219, query_ina219,
-    query_ina219_voltage },
+    query_ina219_voltage, TELEM_INA219_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_INA226
   { TELEM_INA226_ADDRESS,  "INA226",       init_ina226,   query_ina226,
-    query_ina226_voltage },
+    query_ina226_voltage, TELEM_INA226_LAST_ADDRESS },
 #endif
 #if ENV_INCLUDE_INA228
   { TELEM_INA228_ADDRESS, "INA228", init_ina228, query_ina228, query_ina228_voltage },
@@ -1046,10 +1089,8 @@ static const SensorDef SENSOR_TABLE[] = {
 #if ENV_INCLUDE_VEML7700
   { VEML7700_I2CADDR_DEFAULT, "VEML7700", init_veml7700, query_veml7700, nullptr },
 #endif
-  { 0, nullptr, nullptr, nullptr, nullptr }  // sentinel keeps array non-empty
+  { 0, nullptr, nullptr, nullptr, nullptr, 0 }  // sentinel keeps array non-empty
 };
-
-#undef TELEM_BOSCH_ALT_ADDR
 
 static const size_t SENSOR_TABLE_SIZE = (sizeof(SENSOR_TABLE) / sizeof(SENSOR_TABLE[0])) - 1;
 #if MESH_SENSOR_DESCRIPTOR_INDEX
@@ -1072,7 +1113,8 @@ bool EnvironmentSensorManager::isPrimaryI2cAddressReserved(uint8_t address) cons
   return false;
 #else
   for (size_t i = 0; i < SENSOR_TABLE_SIZE; ++i)
-    if (SENSOR_TABLE[i].address == address) return true;
+    if (SENSOR_TABLE[i].address == address ||
+        (address > SENSOR_TABLE[i].address && address <= SENSOR_TABLE[i].last_address)) return true;
   return false;
 #endif
 }
@@ -1130,69 +1172,70 @@ bool EnvironmentSensorManager::begin() {
   bool detected[128] = {};
   bool probed[128] = {};
   for (size_t i = 0; i < SENSOR_TABLE_SIZE; i++) {
-    const uint32_t configured_address = SENSOR_TABLE[i].address;
-    if (!mesh::isValidI2cPeripheralAddress(configured_address)) {
-      MESH_DEBUG_PRINTLN("Skipping invalid I2C sensor address %lX",
-                         (unsigned long)configured_address);
-      continue;
-    }
-    const uint8_t address = static_cast<uint8_t>(configured_address);
+    const SensorDef& def = SENSOR_TABLE[i];
+    for (uint32_t configured_address = def.address;
+         configured_address == def.address || configured_address <= def.last_address;
+         configured_address++) {
+      if (!mesh::isValidI2cPeripheralAddress(configured_address)) {
+        MESH_DEBUG_PRINTLN("Skipping invalid I2C sensor address %lX",
+                           (unsigned long)configured_address);
+        continue;
+      }
+      const uint8_t address = static_cast<uint8_t>(configured_address);
 #if MESH_CUSTOM_PERIPHERALS && defined(ESP32_PLATFORM) && !ENV_HAS_SECONDARY_I2C
-    if (mesh::expander::ownsAddress(address)) continue;
+      if (mesh::expander::ownsAddress(address)) continue;
 #endif
 #if defined(MESH_SOLARXIAO_POWER) && MESH_SOLARXIAO_POWER
-    // Native carrier drivers own these addresses in Full and Reduced builds.
-    // In particular, never allow an INA219 initializer to configure the INA260.
-    if (TELEM_WIRE == &Wire && (address == 0x40 || address == 0x68)) continue;
+      // Native carrier drivers own these addresses in Full and Reduced builds.
+      // In particular, never allow an INA219 initializer to configure the INA260.
+      if (TELEM_WIRE == &Wire && (address == 0x40 || address == 0x68)) continue;
 #endif
-    if (!probed[address]) {
-      probed[address] = true;
-      detected[address] = i2c_probe(*TELEM_WIRE, address);
+      if (!probed[address]) {
+        probed[address] = true;
+        detected[address] = i2c_probe(*TELEM_WIRE, address);
+      }
     }
   }
 
   // Walk the sensor table and initialize only detected devices.
   for (size_t i = 0; i < SENSOR_TABLE_SIZE && _active_sensor_count < MAX_ACTIVE_SENSORS; i++) {
     const SensorDef& def = SENSOR_TABLE[i];
-    if (!mesh::isValidI2cPeripheralAddress(def.address)) continue;
-    const uint8_t address = static_cast<uint8_t>(def.address);
+    // One static driver instance per type, so stop at the first address it accepts.
+    uint8_t n = 0;
+    for (uint32_t configured_address = def.address;
+         n == 0 && (configured_address == def.address || configured_address <= def.last_address);
+         configured_address++) {
+      if (!mesh::isValidI2cPeripheralAddress(configured_address)) continue;
+      const uint8_t address = static_cast<uint8_t>(configured_address);
 #if MESH_CUSTOM_PERIPHERALS && defined(ESP32_PLATFORM) && !ENV_HAS_SECONDARY_I2C
-    if (mesh::expander::ownsAddress(address)) continue;
+      if (mesh::expander::ownsAddress(address)) continue;
 #endif
 #if defined(MESH_SOLARXIAO_POWER) && MESH_SOLARXIAO_POWER
-    if (TELEM_WIRE == &Wire && (address == 0x40 || address == 0x68)) continue;
+      if (TELEM_WIRE == &Wire && (address == 0x40 || address == 0x68)) continue;
 #endif
 #ifdef RAK_WISBLOCK_GPS
-    if (mesh::shouldSkipSensorAtClaimedGpsAddress(
-            i2cGPSFlag, TELEM_WIRE == &Wire,
-            address, TELEM_RAK12500_ADDRESS)) {
-      MESH_DEBUG_PRINTLN(
-          "Skipping %s at I2C address %02X: address is claimed by RAK12500 GPS",
-          def.name, address);
-      continue;
-    }
+      if (mesh::shouldSkipSensorAtClaimedGpsAddress(
+              i2cGPSFlag, TELEM_WIRE == &Wire,
+              address, TELEM_RAK12500_ADDRESS)) {
+        MESH_DEBUG_PRINTLN(
+            "Skipping %s at I2C address %02X: address is claimed by RAK12500 GPS",
+            def.name, address);
+        continue;
+      }
 #endif
-    // One static driver instance per type: an alternate address is a fallback, not a second device.
-    bool already_active = false;
-    for (int j = 0; j < _active_sensor_count; j++) {
-#if MESH_SENSOR_DESCRIPTOR_INDEX
-      if (SENSOR_TABLE[_active_sensors[j].descriptor_index].query == def.query) { already_active = true; break; }
-#else
-      if (_active_sensors[j].query == def.query) { already_active = true; break; }
-#endif
+      if (!detected[address]) continue;
+      n = def.init(TELEM_WIRE, address);
+      if (n == 0) {
+        MESH_DEBUG_PRINTLN("%s did not accept the device at %02X", def.name, address);
+        continue;
+      }
+      MESH_DEBUG_PRINTLN("Found %s at address: %02X", def.name, address);
+      detected[address] = false;  // consumed; later entries must not re-claim this device
     }
-    if (already_active) continue;
-    if (!detected[address]) {
-      MESH_DEBUG_PRINTLN("%s not detected at I2C address %02X", def.name, address);
-      continue;
-    }
-    uint8_t n = def.init(TELEM_WIRE, address);
     if (n == 0) {
-      MESH_DEBUG_PRINTLN("%s found at %02X but failed to initialize", def.name, address);
+      MESH_DEBUG_PRINTLN("%s not detected", def.name);
       continue;
     }
-    MESH_DEBUG_PRINTLN("Found %s at address: %02X", def.name, address);
-    detected[address] = false;  // consumed; later entries must not re-claim this device
     for (uint8_t sub = 0; sub < n && _active_sensor_count < MAX_ACTIVE_SENSORS; sub++) {
       _active_sensors[_active_sensor_count++] = {
 #if MESH_SENSOR_DESCRIPTOR_INDEX

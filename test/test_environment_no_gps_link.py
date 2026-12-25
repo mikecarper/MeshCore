@@ -53,6 +53,7 @@ struct SensorDef {
   uint8_t (*init)(TwoWire*, uint8_t);
   void (*query)(uint8_t, uint8_t, CayenneLPP&);
   bool (*query_voltage)(uint8_t, float&);
+  uint32_t last_address;
 };
 static const SensorDef SENSOR_TABLE[1] = {};
 static const size_t SENSOR_TABLE_SIZE = 0;
