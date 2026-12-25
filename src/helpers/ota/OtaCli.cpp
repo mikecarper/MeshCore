@@ -186,6 +186,28 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   }
   const auto state = c.manager.fetchState();
   const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
+#if MOTA_PREAPP_PAGES == 37
+  // All paired profiles expose the approved applications. Local compression
+  // has no Bluetooth stack files to authorize.
+  if (!strcmp(args, "apps")
+#if !defined(MESH_GP37_LOCAL_PACK)
+      || !strcmp(args, "pins")
+#endif
+  ) {
+    const auto* pins = ota_resident_pins();
+    if (!pins) {
+      strcpy(reply, "ERR resident pins unavailable");
+      return;
+    }
+    const bool apps = !strcmp(args, "apps");
+    if (apps) pins += 64;
+    char first[65], second[65];
+    mesh::Utils::toHex(first, pins, 32);
+    mesh::Utils::toHex(second, pins + 32, 32);
+    snprintf(reply, 160, apps ? "app=%s app2=%s" : "s140=%s zephyr=%s", first, second);
+    return;
+  }
+#endif
 #if defined(MESH_GP37_LOCAL_PACK)
   const auto caps = ota_bootloader_ram_caps();
   if (!*args || !strcmp(args, "status")) {
@@ -235,20 +257,6 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
 #else
              caps.resident_pins ? " tiers=3" : "");
 #endif
-    return;
-  }
-  if (!strcmp(args, "pins") || !strcmp(args, "apps")) {
-    const auto* pins = ota_resident_pins();
-    if (!pins) {
-      strcpy(reply, "ERR resident pins unavailable");
-      return;
-    }
-    const bool apps = !strcmp(args, "apps");
-    if (apps) pins += 64;
-    char first[65], second[65];
-    mesh::Utils::toHex(first, pins, 32);
-    mesh::Utils::toHex(second, pins + 32, 32);
-    snprintf(reply, 160, apps ? "app=%s app2=%s" : "s140=%s zephyr=%s", first, second);
     return;
   }
   if (idle && !c.installHandoffPending() &&

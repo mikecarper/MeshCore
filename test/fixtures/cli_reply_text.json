@@ -1988,7 +1988,7 @@
     "src/helpers/CommonRadioPrefs.cpp": "5bb8577048d9cfa0c00be5be3d9df7c4d42086d7c8016effd25c490ce6b7be21",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",
-    "src/helpers/ota/OtaCli.cpp": "db8a62afde9a57d6ad61f7fb6aed860bfbc280f343742b699625f01924b24f4f",
+    "src/helpers/ota/OtaCli.cpp": "59b31b8d2bd8fcab9bebbfb3f1f34964995badf813b2c760d7a3f6d3bfeec00b",
     "src/helpers/MorseCLI.h": "fd6888f30dace1c4dbe929cc44ff1d5fa4a49b6938e26546fb21233ca7e5dbbb",
     "src/helpers/CarrierWaveCLI.h": "2b071fc64a2d3a6b70eb001d77e228a19ef1be3b7bec2916eb133c5ee12d8978"
   }
