@@ -819,6 +819,11 @@
     finally { busy(false);$('inspect').disabled=!link || updatesBlocked(); }
   }
   function busy(active) {
+    if ($('rak-migration')) {
+      const available=!!link && connectionKind()==='usb' && sourceKind()==='companion' && link.otaSupported && !link.failure;
+      for (const mode of ['start','resume','verify']) $('rak-'+mode).disabled=active || !available;
+      $('rak-file').disabled=active;
+    }
     if(active)stopAdvertScan('Advertisement path checks stopped.');
     if(link && sourceKind()==='companion' && (link.guard || link.authenticated || link.investigationEnabled || link.investigationAuthenticated || link.serving))targetLocked=true;
     uiBusy=active;updateButton();
@@ -1246,6 +1251,7 @@
     disconnecting=true;
     try{
     disconnectGeneration++;
+    rakController?.abort();
     if (connectController) connectController.abort();
     if (session) session.stop();
     if (investigationActive) link?.cancelInvestigation?.();
@@ -1585,6 +1591,14 @@
         }
         checkStopped();replies[command] = reply;
         const normalized = reply.replace(/^>\s*/, '');
+        if (command==='ver' && globalThis.LoraOtaRak3401 && $('rak-migration') &&
+            sourceKind()==='companion' && connectionKind()==='usb') {
+          try {
+            const version=LoraOtaRak3401.identify(replies['ota self'],replies['ota status'],normalized);
+            $('rak-migration').open=true;
+            $('rak-progress').textContent='Detected '+version+'. Use Start migration here for 1.19.0.2 Reduced.';
+          } catch (_) { /* Other releases use the ordinary catalog. */ }
+        }
         if (command === 'ota installhash') {
           catalogInstallSupported=normalized === 'ERR usage: ota installhash <64-hex-container-sha256>';
           add(label + ': ' + (catalogInstallSupported
@@ -2431,6 +2445,43 @@
       finally { if(activeTask===task){activeTask=null;operationErrorStep='LoRa update';}finish(); }
     })();
     return task;
+  }
+  let rakController;
+  $('rak-pause')?.addEventListener('click',()=>rakController?.abort());
+  for (const mode of ['start','resume','verify']) {
+    $('rak-'+mode)?.addEventListener('click',()=>run(async()=>{
+      if (!link || sourceKind()!=='companion' || connectionKind()!=='usb' || link.failure || link.serving)
+        throw Error('Connect a USB Companion before using the RAK3401 migration.');
+      if (mode!=='verify' && (signingKey || $('signer').value.trim() || $('signing-passphrase')?.value))
+        throw Error('The legacy migration cannot use a signing key.');
+      const key=selectTarget(), password=$('acl').checked?'':$('password').value;
+      const file=$('rak-file').files[0];
+      const report=message=>{ $('rak-progress').textContent=message; status(message); };
+      invalidate();
+      busy(true);
+      rakController=new AbortController();
+      $('rak-pause').hidden=mode==='verify';
+      try {
+        report('Checking RAK3401 migration');
+        const ok=await LoraOtaRak3401.migrate({
+          link,key,password,mode,signal:rakController.signal,log:report,
+          local:file && mode!=='verify' ? await firmwareBytes(file,1024*1024) : null,
+          confirm:action=>window.confirm(action+' for '+key.slice(0,12)+'?\n\n'+
+            'Use only with a RAK13302, S140 v6, reliable power and local USB recovery access. '+
+            'Confirm you can use 909.950 MHz / 500 kHz / SF5. Repeating and normal admin access stop until the last reboot. '+
+            'The original installer uses unsigned packages. Keep the tab open and do not power off.')
+        });
+        const message=ok ? 'Verified 1.19.0.2 Reduced and firmware hash B68553935BB1F91C. Restore your watchdog and RX settings.' : 'Migration cancelled.';
+        report(message); log(message); status(message,'ready');
+      } catch(error) {
+        $('rak-progress').textContent=failureMessage(error);
+        throw error;
+      } finally {
+        rakController=null;
+        $('rak-pause').hidden=true;
+        busy(false);
+      }
+    },'RAK3401 migration'));
   }
   function clearSigningKey() {
     if(signingKey)$('signer').value='';

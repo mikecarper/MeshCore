@@ -346,5 +346,6 @@
       catch (error) { fail(error); }
     });
   }
-  return {sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gpPlan, buildInPlaceDelta, buildInWorker};
+  return {assembleInPlace: (base, target, payload) => assemble(base, target, payload, 2, {}),
+    sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gpPlan, buildInPlaceDelta, buildInWorker};
 });

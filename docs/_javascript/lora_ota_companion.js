@@ -90,7 +90,7 @@
   }
   const READ_ONLY=new Set(['get public.key','ota status','ota self','ota ram','ota resident','ota resident pins','ota resident apps','ver','board','get bootloader.ver','get usb.raw.max',
     'ota bootloader status','ota config','ota key list','get tempradio','get ota.gfsk','get ota.gfsk 433','get ota.gfsk 864','get ota.gfsk 915',
-    'get radio','get radio.rxps','ota installhash','ota qspi','ota stats','ota ls',
+    'get radio','get radio.rxps','get system.watchdog','ota installhash','ota qspi','ota stats','ota ls',
     'get radio2','get tempradio2','get radio2.cross','get radio2.status','get radioat','get tempradioat','get radioat2','get tempradioat2',
     'get repeat','get radio.flood','get radio2.flood','get radio2.only','get radio2.only']);
   function isReadOnly(text) {
@@ -1365,7 +1365,15 @@
       if(this.localCliSupported)await this.localCommand('get radio');
       this.sourceSavedRadio=await this.savedSourceRadio();
       await this.checkSourceRadio();
-      this.seeder=await globalThis.LoraOtaCompanionSource.Source.create(info,this.sourceKey,{compress});this.serving=true;
+      const migration=options.migration===true;
+      if(migration && (!this.otaSupported || this.otaRadioProfile || this.usbRawFrameMax<188 ||
+        Math.abs(t.radio[0]-909.95)>=0.001 || t.radio[1]!==500 || t.radio[2]!==5 ||
+        t.radio[3]!==5 || t.preamble!==128))
+        throw Error('Migration requires the dedicated RAK3401 direct channel');
+      this.seeder=migration && options.migrationSource ? options.migrationSource :
+        await globalThis.LoraOtaCompanionSource.Source.create(info,this.sourceKey,{compress});
+      this.migrationBurst=migration;
+      this.serving=true;
       this.folderAdmission=null;
       if(this.usbRawFrameMax<188){
         const Folder=serialFolder()?.CompanionFolderSource;
@@ -1430,7 +1438,14 @@
         // API. Transfer packets are always assembled by its native folder
         // implementation, never submitted as oversized command 65 frames.
         if(this.usbFolderSource&&(this.usbFolderAttached||packet[2]!==2))continue;
-        const requests=await this.seeder.replies(packet);for(const r of requests){if(!this.serving)break;await this.sendRadio(r);}
+        const requests=await this.seeder.replies(packet);
+        for(const r of requests){
+          if(!this.serving)break;
+          // The legacy receiver explicitly requests its proof after DATA. An
+          // unsolicited proof can collide with the next request on a fast link.
+          if(this.migrationBurst && packet[2]===6 && r[2]===9)continue;
+          await this.sendRadio(r);
+        }
       }}catch(e){this.failure=e;}finally{this.radioRunning=false;}}
     sendRadio(raw){
       if(!(raw instanceof Uint8Array)||raw.length<3||raw.length>186||raw[0]!==0x32||raw[1]!==0)throw Error('Invalid zero-hop OTA frame');
@@ -1447,7 +1462,7 @@
       this.rawPacketSupport='accepted'; // queued by the Companion, not proof of RF transmission
       const [,bw,sf,cr]=this.sourceTempRadio?.radio||this.radio,symbol=2**sf/(bw*1000),de=symbol>=.016?1:0;
       const airtime=(this.preamble+4.25+8+Math.max(0,Math.ceil((8*raw.length-4*sf+44)/(4*(sf-2*de))))*cr)*symbol;
-      this.nextTx=Date.now()+Math.ceil(Math.max(.25,2*airtime+.1)*1000);
+      this.nextTx=Date.now()+Math.ceil((this.migrationBurst ? Math.max(.080,2*airtime+.015) : Math.max(.25,2*airtime+.1))*1000);
     }
     stopServing(){
       if(this.stopServingOperation)return this.stopServingOperation;
@@ -1456,7 +1471,7 @@
       return run;
     }
     async stopServingInner(){
-      this.serving=false;clearTimeout(this.advertTimer);this.radioQueue=[];
+      this.serving=false;this.migrationBurst=false;clearTimeout(this.advertTimer);this.radioQueue=[];
       this.usbFolderSource?.interruptWait();
       while(this.radioRunning)await sleep(10);await this.txQueue;
       await this.folderQueue;

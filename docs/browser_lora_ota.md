@@ -91,6 +91,24 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
       <p>Keep other apps disconnected while using this Companion.</p>
     </section>
     <p class="lora-ota-actions"><button type="button" data-role="investigate" disabled>Find matching firmware</button></p>
+    <details class="lora-ota-advanced" data-role="rak-migration">
+      <summary>RAK3401 repeater from 1.16.07 - 1.16.09 to 1.19.0.2 Reduced</summary>
+      <p>Experimental direct LoRa migration for the original Keymind Cascade no-external-sensors repeater, RAK13302, S140 v6 and OTAFIX with in-place updates. Select the target above. The browser finds its exact release and checks six installs. The bootloader and S140 stay installed.</p>
+      <p>Hardware tested from 1.16.07 with OTAFIX 2.4.21 in about 15 minutes. The 1.16.08 and 1.16.09 starting images and original OTAFIX 2.4 have simulator coverage only.</p>
+      <p>Use a current USB Companion within direct range. Both radios need matching saved 902-928 MHz settings and RX power saving off. Use this only where you can operate on 909.950 MHz at 500 kHz bandwidth, SF5, CR 4/5. The short-range receiver cannot use relays, Bluetooth or the CLI.</p>
+      <p>Before starting, confirm manual OTA with hops 0 and no trusted signing keys. This route uses the original unsigned installer. Run <code>set system.watchdog off</code> on the repeater and wait at least 90 seconds for its reset. Use reliable power and keep physical USB recovery access. Repeating stops during migration. Interrupting a flash write can require local recovery.</p>
+      <p>Keep this tab open. If interrupted before the first install, use Start again. Once the receiver is running, use Resume with the same target. After the last reboot use Verify on the original channel if needed. Restore the watchdog and RX power saving to their previous settings after verification.</p>
+      <label>Optional original <a href="https://github.com/mikecarper/MeshCore/releases/download/lora-ota-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4/RAK_3401_repeater_lora_ota_no_external_sensors-reduced-ota-v1.19.0.2-halo-keymind-cascade-dev-86ece2b4.zip">Reduced OTA ZIP</a> if the mirror is unavailable
+        <input type="file" data-role="rak-file" accept=".zip,.bin">
+      </label>
+      <p class="lora-ota-actions">
+        <button type="button" data-role="rak-start" disabled>Start migration</button>
+        <button type="button" data-role="rak-resume" disabled>Resume receiver</button>
+        <button type="button" data-role="rak-verify" disabled>Verify 1.19.0.2</button>
+        <button type="button" data-role="rak-pause" hidden>Pause sender</button>
+      </p>
+      <p data-role="rak-progress" role="status" aria-live="polite"></p>
+    </details>
     <section data-role="bootloader-update" hidden>
       <p class="lora-ota-actions">
         <button type="button" data-role="bootloader-install" disabled>Update bootloader</button>
@@ -773,14 +791,16 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_checks.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_package.js?v=resident-2"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
-<script src="../_javascript/lora_ota_delta.js?v=path-packets-1"></script>
+<script src="../_javascript/vendor/detools-js/pack-size.js"></script>
+<script src="../_javascript/vendor/detools-js/crle.js"></script>
+<script src="../_javascript/lora_ota_delta.js?v=rak3401-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
 <script src="../_javascript/lora_ota_wifi_scan.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_serial.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
-<script src="../_javascript/lora_ota_companion.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_companion.js?v=rak3401-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
 <script src="../_javascript/lora_ota_session.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
@@ -809,4 +829,5 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
 <script src="../_javascript/lora_ota_tiers.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_resident.js?v=path-packets-1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=path-packets-1"></script>
+<script src="../_javascript/lora_ota_rak_legacy.js?v=1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=rak3401-1"></script>
