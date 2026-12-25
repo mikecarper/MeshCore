@@ -302,6 +302,29 @@ int main() {
   assert(req[12]==10 && req[13]==0);
   peer.capture(h.targetMHz(),1234,100); peer.receiveControl(req,14,1234);
   peer.tick(1534); assert(peer.slot()==1 && peer.canStart(1534));
+  // A split schedule: rendezvous replies are audible, but the
+  // leader keeps its own schedule. Test both signs across millis rollover.
+  const uint32_t start = UINT32_MAX - 300;
+  h.start(p,Mode::Leader,start); h.beginSync(start,0);
+  run("get fhss.sync"); assert(!strstr(reply,"peer_phase_ms"));
+  const float low = h.frequencyHz(0)/1000000.0f;
+  for (int skew : {620, -620, 0}) {
+    const uint32_t slot_zero = start + h.cycleMs() + skew;
+    const uint32_t end = slot_zero + req[12] + 100;
+    h.start(p,Mode::Leader,start); h.beginSync(start,0); h.tick(end);
+    const auto slot = h.slot();
+    h.capture(low,end,100); h.receiveControl(req,14,end+1);
+    assert(h.lastSource()==Time::GPS && h.lastPeerPhaseMs()==skew && h.slot()==slot);
+    run("get fhss.sync");
+    assert(strstr(reply,("peer_phase_ms="+std::to_string(skew)).c_str()));
+    h.tick(start+2*h.cycleMs()+410);
+    assert(h.slot()==1 && h.canStart(start+2*h.cycleMs()+410));
+  }
+  assert(run("set fhss auto"));
+  h.beginSync(100,0);
+  h.capture(low,730,100); h.receiveControl(req,14,731);
+  h.tick(1030); assert(h.slot()==1 && h.canStart(1030));
+  run("get fhss.sync"); assert(!strstr(reply,"peer_phase_ms"));
   h.start(p,Mode::Follow,0); h.beginSync(0,0);
   assert(!h.requestTime(10) && !h.controlDue(999));
   // Same RF rendezvous channel, different spacing seed. A valid frame on

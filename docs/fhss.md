@@ -31,6 +31,11 @@ is automatic. Allow at least **20 seconds** for a fallback answer. If you
 want to ask again, run `fhss.sync`. Run `set fhss off` to return to the
 saved fixed radio settings.
 
+For a continuously running mesh, leave the radios in automatic mode.
+A repeater with a good time source can answer sync requests in this mode.
+Use `set fhss auto` to return a forced leader to the existing network
+without changing its plan.
+
 FHSS is experimental, off by default and available in builds compiled with
 `-DMESH_ENABLE_FHSS=1`. It uses a single LoRa transceiver. Every participant
 needs compatible firmware, including the slot-zero sync convention.
@@ -152,6 +157,16 @@ Here `idle` means the request finished. The Companion still has its local
 clock, and the last peer supplied GPS time. Use `get fhss` to check whether
 the hop schedule is currently locked.
 
+In `leader` mode, `get fhss.sync` also reports `peer_phase_ms` after a
+valid time reply. This is the estimated start of the peer's slot zero
+relative to the nearest local slot zero. Positive values mean the peer
+started later. The measurement belongs to the last reply and uses packet
+timing, independent of UTC clock accuracy. A leader holds its own schedule
+even when the two schedules drift apart. It can keep hearing replies on
+the rendezvous channel while missing data on other frequencies. If the
+offset consistently exceeds 16 ms in either direction, check the plan
+and use `set fhss auto` to reacquire timing.
+
 ## Timing and troubleshooting
 
 Each slot lasts **400 ms**. Ordinary packets can start 10–19 ms into a
@@ -175,6 +190,12 @@ available to an application.
   ordinary idle sleep to keep up with slot timing. Switch FHSS off before
   changing the fixed radio configuration. `get radio` and `get radio2`
   continue to show the saved settings.
+- **LR2021 multi-SF reception** - On W12 and X1, FHSS uses the spreading
+  factor in the hop plan. If multi-SF is enabled, `get radio.multisf`
+  reports `suspended: FHSS active` once the side detectors stop. The
+  saved range is available again after `set fhss off`. On earlier builds
+  showing `single active` while hopping, use `set radio.multisf off` and
+  restore the previous setting when you return to fixed frequencies.
 - **Older builds** — The seven-field command and existing saved plans
   remain readable. Earlier experimental builds shuffled slot 0 too.
   Update all participating radios together.

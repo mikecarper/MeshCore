@@ -96,10 +96,14 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
   }
   auto& hop = profiles->hopping;
   if (status) {
-    snprintf(reply, size, "> %s hz=%lu cycle=%lums clock=%s last=%s utc=%lu",
+    const int used = snprintf(reply, size, "> %s hz=%lu cycle=%lums clock=%s last=%s utc=%lu",
         hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.frequencyHz(0),
         (unsigned long)hop.cycleMs(), hop.clockName(hop.source()),
         hop.clockName(hop.lastSource()), (unsigned long)hop.lastEpoch());
+    if (hop.mode == Mode::Leader && hop.lastSource() != FrequencyHopping::Clock::None
+        && used >= 0 && size_t(used) < size) {
+      snprintf(reply + used, size - used, " peer_phase_ms=%d", int(hop.lastPeerPhaseMs()));
+    }
     return true;
   }
   if (sync) {

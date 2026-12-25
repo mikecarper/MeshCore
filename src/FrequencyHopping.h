@@ -322,6 +322,7 @@ class FrequencyHopping {
   Clock source() const { return sync_.source; }
   Clock lastSource() const { return sync_.peer; }
   uint32_t lastEpoch() const { return sync_.peer_epoch; }
+  int16_t lastPeerPhaseMs() const { return sync_.peer_phase_ms; }
   bool syncEnabled() const { return sync_.enabled; }
   const char* syncStatus() const {
     return !sync_.pending ? "idle" : sync_.ask ? "request" : "waiting";
@@ -409,7 +410,17 @@ class FrequencyHopping {
     const uint16_t offset = uint16_t(data[12]) | (uint16_t(data[13]) << 8);
     if (offset >= SlotMs) return;
     sample_boundary_ += TxMid - offset;
-    if (mode != Mode::Leader) {
+    if (mode == Mode::Leader) {
+      // A fixed leader can still hear slot-zero replies long after it stops
+      // hearing data. Compare slot starts, never the peers' wall clocks.
+      const uint32_t local_zero = boundary_ - index_ * SlotMs;
+      const int32_t cycle = int32_t(cycleMs());
+      int32_t phase = int32_t(sample_boundary_ - local_zero) % cycle;
+      if (phase > cycle / 2) phase -= cycle;
+      if (phase < -cycle / 2) phase += cycle;
+      // Half the longest cycle is 25,600 ms.
+      sync_.peer_phase_ms = int16_t(phase);
+    } else {
       sample_valid_ = true;
       if (!acceptSample(now, true)) return;
     }
@@ -422,6 +433,7 @@ class FrequencyHopping {
   struct Sync {
     uint32_t jitter = 0, epoch = 0, peer_epoch = 0, earliest = 0, fallback = 0, answer_at = 0;
     uint32_t sampled_at = 0;
+    int16_t peer_phase_ms = 0;
     Clock source = Clock::None, peer = Clock::None;
     bool enabled = false, pending = false, ask = false, received = false;
     bool sending = false, answered = false, sampled = false;
