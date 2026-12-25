@@ -23,7 +23,9 @@ def signed_package(board, target, total):
     blocks = (total - 210 + 1027) // 1028
     payload = bytes(i % 251 for i in range(total - 210 - 4 * blocks))
     manifest = ml.build_manifest(
-        target_id=target, hw_id="RAK_3401" if board == "RAK_3401" else "Heltec_t096",
+        target_id=target, hw_id={"RAK_3401": "RAK_3401", "HELTEC_T096": "Heltec_t096",
+                                 "HELTEC_TOWER_V2": "Heltec_tower_v2",
+                                 "GAT562_30S_MESH_KIT": "GAT562_30S_Mesh_Kit"}[board],
         fw_version=1, image_size=696 * 1024, image_hash=ml.mh32(b"target"),
         base_hash=ml.mh32(b"base")[:8], payload=payload, block_size=1024,
         codec_id=ml.CODEC_DETOOLS_INPLACE, is_full=False, sign_priv=key)
@@ -47,10 +49,29 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
     def test_gp37_s140_loan_lifecycle(self):
         self.run_resident_fixture(37, 0x5A340110, 0x5A009610)
 
-    def run_resident_fixture(self, pages, rak, t096):
-        for board, target in (("RAK_3401", rak), ("HELTEC_T096", t096)):
+    def test_gp37_ble_recovery_preserves_shared_staging(self):
+        self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1")
+
+    def test_gp37_packed_low_ram(self):
+        self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1",
+                                  "-DMESH_GP37_LOCAL_PACK=1", "-DMESH_GP37_RETAIN_LOW_RAM=1")
+
+    def test_gp37_zephyr_and_loan_low_ram(self):
+        self.run_resident_fixture(37, 0x5A340110, 0x5A009610, "-DMESH_GP37_BLE_RECOVERY=1",
+                                  "-DMESH_GP37_RETAIN_LOW_RAM=1")
+
+    def run_resident_fixture(self, pages, rak, t096, *profile):
+        boards = [("RAK_3401", rak, 17 if pages == 37 else 16),
+                  ("HELTEC_T096", t096, 17 if pages == 37 else 16)]
+        if "-DMESH_GP37_LOCAL_PACK=1" in profile:
+            boards = [(board, tag, 1) for board, tag, _ in boards]
+        elif pages == 37:
+            boards += [("GAT562_30S_MESH_KIT", 0x5A056210, 3), ("HELTEC_TOWER_V2", 0x5A000210, 3)]
+        for board, target, checks in boards:
+            if "-DMESH_GP37_RETAIN_LOW_RAM=1" in profile and "-DMESH_GP37_LOCAL_PACK=1" not in profile:
+                checks = 2
             with self.subTest(board=board):
-                self.run_fixture(17 if pages == 37 else 16, f"-DMOTA_PREAPP_PAGES={pages}",
+                self.run_fixture(checks, *profile, f"-DMOTA_PREAPP_PAGES={pages}",
                                  "-DMOTA_TEST_SD_INFO=0x00010000u",
                                  "-DMESH_NRF52_OPTIONAL_S140=1", "-DMESH_NRF52_RESIDENT_UPDATE=1",
                                  "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1", f"-D{board}=1",
@@ -100,7 +121,10 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
             command = [binary]
             if resident:
                 board, target, pages = resident
-                for kib in ([276, 328] if pages == 37 else [276]):
+                sizes = [276, 328] if pages == 37 else [276]
+                if "-DMESH_GP37_RETAIN_LOW_RAM=1" in defines:
+                    sizes = [248] if "-DMESH_GP37_LOCAL_PACK=1" in defines else [296, 348]
+                for kib in sizes:
                     path = Path(directory) / f"delta-{kib}.mota"
                     path.write_bytes(signed_package(board, target, kib * 1024))
                     command.append(path)

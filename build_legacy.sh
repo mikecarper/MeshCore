@@ -6128,6 +6128,7 @@ build_firmware_one_profile() {
   local platformio_package_lock_fd=""
   local -a pio_run_args=()
   local -a NRF52_UF2_CHECK_ARGS=()
+  local sd_profile=${MESHCORE_NRF52_SOFTDEVICE:-s140}
   local -a BUILD_CAPABILITIES=()
   local -a BUILD_REDUCTIONS=()
   local -a BUILD_EXPECTATIONS=()
@@ -6343,6 +6344,14 @@ build_firmware_one_profile() {
   apply_lora_ota_no_external_sensors_profile "$env_name"
   apply_rak_full_size_profile "$env_name"
   apply_nrf52_ota_repeater_check "$env_name"
+  if [[ "$env_platform" == NRF52_PLATFORM && "${sd_profile,,}" == s113 ]]; then
+    # All package validators inspect firmware.* in a single build directory.
+    # Keep the experimental app and its reports separate from S140.
+    local PIO_BUILD_DIR_OVERRIDE="${PIO_BUILD_DIR_OVERRIDE:-${PLATFORMIO_BUILD_DIR:-.pio/build}}/s113"
+    local -x PLATFORMIO_BUILD_DIR="$PIO_BUILD_DIR_OVERRIDE"
+    firmware_filename+="-s113"
+    NRF52_UF2_CHECK_ARGS+=(--s113)
+  fi
   apply_rak4631_rak15002_sd_store_profile "$env_name"
   apply_radio_overrides "$env_name"
   apply_firmware_profile_overrides "$pio_env_name"
@@ -6422,7 +6431,7 @@ build_firmware_one_profile() {
   # Installer-capable infrastructure pairs must compile the same application.
   # The two standalone-only Full profiles have no corresponding installer.
   local -x MESHCORE_NRF52_INSTALLER_APP=0
-  if [ "$env_platform" = NRF52_PLATFORM ] \
+  if [ "$env_platform" = NRF52_PLATFORM ] && [ "${sd_profile,,}" = s140 ] \
       && uses_nrf52_installer_format \
       && { is_repeater_role_target "$env_name" || is_room_server_role_target "$env_name"; }; then
     case "${env_name}:${NRF52_OTA_SENSOR_PROFILE:-}" in

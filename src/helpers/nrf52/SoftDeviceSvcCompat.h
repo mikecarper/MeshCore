@@ -46,3 +46,21 @@
   }                                                                 \
   _Pragma("GCC diagnostic pop")
 #endif
+
+#if defined(MESH_NRF52_S113)
+#if MESH_NRF52_OPTIONAL_S140 || MOTA_PREAPP_PAGES || MESH_NRF52_RESIDENT_UPDATE || defined(S140)
+#error "S113 requires its own installed SoftDevice and a matched loader"
+#endif
+#include <nrf_sdm.h>
+#if SD_VARIANT_ID != 113 || SD_VERSION != 7002000 || SD_FLASH_SIZE != 0x1B000
+#error "MeshCore S113 requires Nordic S113 7.2.0 headers"
+#endif
+#ifdef __cplusplus
+// Bluefruit declares both members unconditionally. No scanner or central
+// methods are available on S113. Calls to either must fail at compile time.
+#define BLECENTRAL_H_
+#define BLESCANNER_H_
+class BLECentral {};
+class BLEScanner {};
+#endif
+#endif

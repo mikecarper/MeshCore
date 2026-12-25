@@ -683,6 +683,58 @@ strcpy(reply, "Error: use set kiss on|off");
         self.assertIn('writePacked(reply, cap, ', changed)
         self.assertTrue(changed.endswith(source[records[-1]['end']:]))
 
+    def test_optional_reply_formats_decode_before_printf(self):
+        source = r'''
+snprintf(reply, cap, "channel %s: %u packets (%.1f%%)", name, count, ratio);
+sprintf(reply, "total size %08lX", size);
+snprintf(reply, cap, dynamic_format, count);
+snprintf(reply, cap, "get tempradio %u", count);
+snprintf(reply, cap, "resident=%s MCRFPK04", name);
+snprintf(other, cap, "channel %s: %u packets", name, count);
+snprintf(reply, cap, "the duty cycle is 100%%");
+''' + 'snprintf(reply, cap, "' + 'x' * 95 + '%u", count);'
+        self.assertFalse(self.pack.source_records(source, direct_replies=True))
+        records = self.pack.source_records(source, direct_replies=True, pack_formats=True)
+        self.assertEqual([r['function'] for r in records], ['snprintf', 'sprintf'])
+        patched = self.pack._raw_patched_source(source, records)
+        self.assertIn('snprintfPacked(reply, cap, ', patched)
+        self.assertIn('printfPacked(reply, ', patched)
+        self.assertTrue(patched.endswith(source[records[-1]['end']:]))
+        arrays = {self.pack.literal_name(r['texts'][0]): r['texts'][0] for r in records}
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            header = self.pack._render_header(arrays, BPE.train(sorted(arrays.values())))
+            (directory / 'Stm32PackedCliRepliesGenerated.h').write_text(header, encoding='ascii')
+            harness = r'''
+#include <helpers/Stm32PackedCliReplies.h>
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+int main() {
+  const char *name = "Public";
+  unsigned count = 123;
+  unsigned long size = 123456;
+  double ratio = 23.25;
+  char reply[64], want[64];
+  for (size_t cap = 0; cap <= sizeof(reply); ++cap) {
+    memset(reply, 0x55, sizeof(reply));
+    memset(want, 0x55, sizeof(want));
+    int actual = @BOUNDED@
+    assert(actual == snprintf(want, cap, "channel %s: %u packets (%.1f%%)", name, count, ratio));
+    assert(!memcmp(reply, want, sizeof(reply)));
+  }
+  int actual = @FULL@
+  assert(actual == sprintf(want, "total size %08lX", size));
+  assert(!strcmp(reply, want));
+}
+'''
+            calls = [line for line in patched.splitlines() if line.startswith(self.pack.NAMESPACE)]
+            harness = harness.replace('@BOUNDED@', calls[0]).replace('@FULL@', calls[1])
+            binary = compile_native(harness, directory, [
+                '-DMESH_CLI_DIRECT_REPLIES=1', '-I' + str(ROOT / 'src'),
+                '-I' + folder, str(IMPLEMENTATION)])
+            subprocess.run([str(binary)], check=True, timeout=30)
+
     def test_release_capability_markers_survive_direct_packing(self):
         # Both ELF and packaged-image checks search for literal strings.
         script = (ROOT / 'build_legacy.sh').read_text(encoding='utf-8').replace('\\\n', ' ')
@@ -691,7 +743,7 @@ strcpy(reply, "Error: use set kiss on|off");
         self.assertIn('use set rs232.enabled on|off', markers)
         for name in self.trim.REPLY_SOURCES:
             source = (ROOT / 'src' / name).read_text(encoding='utf-8')
-            for call in self.pack.source_records(source, direct_replies=True):
+            for call in self.pack.source_records(source, direct_replies=True, pack_formats=True):
                 for text in call['texts']:
                     if call['function'] == 'formatError':
                         text = 'Error: ' + text

@@ -29,6 +29,14 @@ APP_MARKER = b"MCRFSD24"
 LOAN_PAGES = 37
 LOAN_MARKER = b"MCRFSD37"
 ZEPHYR_SIZE = APP_BASE - MBR_END - PREAPP_PAGES * 4096
+# Unpadded, emulated GP37 Secure DFU receivers. These are separate from
+# the GP24 UART probes, which must never be selected on app failure.
+RECOVERY = {
+    "rak3401": "1a9e10a3f30a3a50ee1b9d24cd890cb401c60d49f31d9bc6c4f7fe583f35dedf",
+    "t096": "d1700bd273a6f7461dc3b666886550a4d27ffe96746e1bfe313aa32bb8f314e2",
+    "gat562_30s": "da85ee76b9a99598787b5fbefe1add0800658e039024d341b6cb188d38e43ef1",
+    "tower_v2": "389190a358fd6bb5d7bdbb1ce500437f6b5921b0c197072b2878a894291d9cd0",
+}
 S140_SHA256 = "2e31ca4bcb7d24368e9ccc1c26b6d0f40b7aea268961fe8836f93a70be576695"
 
 
@@ -51,6 +59,14 @@ GP37_BOARDS = {
     name: replace(board, tag=board.tag + 0x10, pages=LOAN_PAGES)
     for name, board in BOARDS.items()
 }
+# These boards only use the field layout. Never infer a GP24 target by
+# subtracting the profile offset or by sharing a vendor's USB VID/PID.
+GP37_BOARDS.update({
+    "gat562_30s": Board(0x5A056210, "GAT562_30S_Mesh_Kit",
+                        "27891c9b53bd18572becb205e72e31521c578aa917ddf4e14f37549c1c26d4d2", LOAN_PAGES),
+    "tower_v2": Board(0x5A000210, "Heltec_tower_v2",
+                      "9e1172deb1527e20c1a01e10e9131c1427371f34e7a26f7e419934fecbe368d2", LOAN_PAGES),
+})
 
 
 def require(condition, message):
@@ -100,11 +116,13 @@ def resident_images(args, board):
     if zephyr_path is None:
         return None, s140
     zephyr = zephyr_path.read_bytes()
-    require(8 < len(zephyr) <= ZEPHYR_SIZE and sha256(zephyr).hexdigest() == board.zephyr_sha256,
-            "unrecognized packed GP24 Zephyr image for this board")
+    recovery = getattr(args, "ble_recovery", False)
+    expected = RECOVERY[args.board] if recovery else board.zephyr_sha256
+    require(8 < len(zephyr) <= ZEPHYR_SIZE and sha256(zephyr).hexdigest() == expected,
+            "unrecognized packed Zephyr image for this board and profile")
     stack, reset = struct.unpack_from("<II", zephyr)
-    require(stack == 0x20018000 and reset & 1 and MBR_END + 8 <= reset < MBR_END + len(zephyr),
-            "invalid GP24 resident vectors")
+    require(stack == (0x20030000 if recovery else 0x20018000) and reset & 1 and MBR_END + 8 <= reset < MBR_END + len(zephyr),
+            "invalid resident vectors")
     zephyr = zephyr.ljust(ZEPHYR_SIZE, b"\xff")
     # Same fixed addresses checked by the receiver and bootloader before lending flash.
     magic, end = struct.unpack_from("<II", zephyr, 0x3004 - MBR_END)
@@ -147,10 +165,21 @@ def initializer(digest):
 
 
 def package(args):
-    board = (GP37_BOARDS if getattr(args, "gp37", False) else BOARDS)[args.board]
+    profiles = GP37_BOARDS if getattr(args, "gp37", False) else BOARDS
+    require(args.board in profiles, f"{args.board} requires --gp37")
+    board = profiles[args.board]
+    recovery = getattr(args, "ble_recovery", False)
+    local_pack = getattr(args, "local_pack", False)
+    require(not local_pack or (board.pages == LOAN_PAGES and args.board in ("rak3401", "t096")
+                               and not recovery and not args.zephyr),
+            "local S140 compression requires GP37 on RAK3401 or T096 without Zephyr")
+    require(not recovery or (board.pages == LOAN_PAGES and args.zephyr),
+            "BLE recovery requires --gp37 and --zephyr")
     app = application(args.app, board)
     zephyr, s140 = resident_images(args, board)
-    key = signing_key(args.key)
+    if not local_pack:
+        require(args.key, "a signing key is required for stack transfers")
+        key = signing_key(args.key)
     hw = "RESIDENT_" + args.board.upper()
     app_hash = sha256(app).digest()
     header = ["#pragma once", f"#define MOTA_RESIDENT_BOARD 0x{board.tag:08X}u",
@@ -167,8 +196,37 @@ def package(args):
                        f"#define MOTA_RESIDENT_APP2_SHA {initializer(digest)}"])
         outputs["app2.bin"] = app2
         report.append(f"app2.bin {board.app_hw} target={board.tag:08X} bytes={len(app2)} sha256={digest.hex()}")
+    low_ram = local_pack and b"MCRFPK05" in app
+    require(all((b"MCRFPK04" in image) == (local_pack and not low_ram) and
+                (b"MCRFPK05" in image) == low_ram for image in outputs.values()),
+            "local S140 compression requires matching apps and --local-pack")
+    tier_ram = recovery and b"MCRFLR20" in app
+    require(all((b"MCRFLR20" in image) == tier_ram for image in outputs.values()),
+            "split RAM requires matching GP37 recovery apps")
+    if low_ram or tier_ram:
+        header.append("#define MOTA_GP37_RETAIN_LOW_RAM 1")
+    if local_pack:
+        header.extend(["#define MOTA_GP37_RECOVERY 1", "#define MOTA_GP37_LOCAL_PACK 1",
+                       f"#define MOTA_RESIDENT_S140_SHA {initializer(sha256(s140).digest())}",
+                       "#define MOTA_RESIDENT_S140_FILE_SHA {0}"])
+    elif not recovery:
+        require(all(b"MCRFDFU1" not in image for image in outputs.values()),
+                "GP37 recovery apps require --ble-recovery and matching loader")
+    if recovery:
+        if __package__:
+            from .zdfu import secure_client
+        else:
+            from zdfu import secure_client
+        header.append("#define MOTA_GP37_RECOVERY 1")
+        recovery_files = {}
+        padded_hash = sha256(zephyr).digest()
+        for name, image in outputs.items():
+            require(b"MCRFDFU1" in image and padded_hash in image,
+                    "repeater app missing matching GP37 BLE recovery pins")
+            recovery_files[name[:-4] + "-recovery.zip"] = (image, secure_client.command(
+                image, sha256(image).hexdigest(), board.tag, repeater=True))
     for index, (name, image) in enumerate((("zephyr", zephyr), ("s140", s140)), 1):
-        if image is None:
+        if image is None or local_pack:
             continue
         target = board.tag + index
         blob, digest, mid = signed_container(image, target, hw, key)
@@ -181,17 +239,24 @@ def package(args):
                       f"payload={len(image)} offset={offset} normalized_sha256={digest.hex()}")
     outputs["resident.h"] = ("\n".join(header) + "\n").encode("ascii")
     args.out.mkdir(mode=0o700, parents=True, exist_ok=True)
-    require(not any((args.out / name).exists() for name in set(outputs) | {"app2.bin", "zephyr.mota"}),
+    require(not any((args.out / name).exists() for name in set(outputs) | {"app2.bin", "zephyr.mota", "app-recovery.zip", "app2-recovery.zip"}),
             "output files already exist")
     for name, data in outputs.items():
         with (args.out / name).open("xb") as stream:
             stream.write(data)
+    if recovery:
+        for name, (image, dat) in recovery_files.items():
+            secure_client.write_package(args.out / name, image, dat, False)
     print(*report, sep="\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--board", choices=BOARDS, required=True)
+    parser.add_argument("--board", choices=GP37_BOARDS, required=True)
+    parser.add_argument("--local-pack", action="store_true",
+                        help="SD04 field loader with local S140 compression and restoration")
+    parser.add_argument("--ble-recovery", action="store_true",
+                        help="GP37 field loader with automatic BLE app recovery and matching DFU ZIPs")
     parser.add_argument("--app2", type=Path, help="also pin this exact application after a signed LoRa delta")
     parser.add_argument("--gp37", action="store_true", help="direct MBR receiver with optional Zephyr")
     parser.add_argument("--zephyr", type=Path, help="packed resident.bin, required for GP24")
@@ -199,7 +264,7 @@ def main():
                             ("app", "receiver firmware.hex, up to 696 KiB including EndF"),
                             ("key", "temporary lab seed"),
                             ("out", "directory for app.bin, resident .mota files and resident.h")):
-        parser.add_argument("--" + name, type=Path, required=True, help=help_text)
+        parser.add_argument("--" + name, type=Path, required=name != "key", help=help_text)
     try:
         package(parser.parse_args())
     except (ValueError, OSError, IntelHexError) as exc:

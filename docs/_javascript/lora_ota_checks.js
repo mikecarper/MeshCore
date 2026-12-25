@@ -291,12 +291,22 @@
     return +match[1];
   }
   // A layout marker alone cannot grant access to the SoftDevice region.
+  const gp37Boards = new Map([
+    [0x5A340110, ['RAK_3401', 'RESIDENT_RAK3401']],
+    [0x5A009610, ['Heltec_t096', 'RESIDENT_T096']],
+    [0x5A056210, ['GAT562_30S_Mesh_Kit', 'RESIDENT_GAT562_30S']],
+    [0x5A000210, ['Heltec_tower_v2', 'RESIDENT_TOWER_V2']]
+  ]);
+  function gp37ResidentId(targetId, hwId) {
+    const board = gp37Boards.get(targetId);
+    return board && board[0] === hwId ? board[1] : null;
+  }
   function gpProfile(targetId, hwId) {
     const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;
-    const gp37 = targetId === 0x5A340110 || targetId === 0x5A009610;
+    const gp37 = gp37Boards.has(targetId);
     if (!gp24 && !gp37) return null;
-    const rak = targetId === 0x5A340100 || targetId === 0x5A340110;
-    if (hwId !== (rak ? 'RAK_3401' : 'Heltec_t096'))
+    if (gp37 ? !gp37ResidentId(targetId, hwId) :
+        hwId !== (targetId === 0x5A340100 ? 'RAK_3401' : 'Heltec_t096'))
       throw Error('GP24/GP37 target does not match the hardware');
     return gp37 ? {name:'GP37',marker:'MCRFSD37',preapp:151552} :
                   {name:'GP24',marker:'MCRFSD24',preapp:98304};
@@ -498,11 +508,11 @@
     return !!plan && plan.storage !== 'qspi' && !!(plan.layoutFlags & 16) && info?.blob?.length > 4096;
   }
   function ramEstimate(reply) {
-    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(98304|151552))?)?$/i.exec(reply.trim());
+    const match = typeof reply === 'string' && /^(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72[ \t]+arena=65536(?:[ \t]+spill=(0|[1-9]\d{0,4})(?:[ \t]+preapp=(98304|151552)(?:[ \t]+lowram=(20480))?)?)?$/i.exec(reply.trim());
     if (!match || (match[1] !== undefined && (+match[1] > 32768 || +match[1] % 4096)) ||
         (match[2] && +match[1] < 8192))
       throw Error('This hybrid nRF52 package requires bootloader RAM capability that cannot be confirmed here');
-    return {spill:match[1] === undefined ? null : +match[1], preapp:Number(match[2] || 0)};
+    return {spill:match[1] === undefined ? null : +match[1], preapp:Number(match[2] || 0), lowRam:Number(match[3] || 0)};
   }
   function confirmHybridRam(reply) {
     ramEstimate(reply);
@@ -557,11 +567,12 @@
     const {minimum, workspace, available} = geometry;
     if (!Number.isSafeInteger(available) || available < 4096 || available % 4096) return 0;
     if (!(flags & 16) || reply == null) return available;
-    const {spill, preapp} = ramEstimate(reply);
+    const {spill, preapp, lowRam} = ramEstimate(reply);
     if (ceiling !== 0xED000) throw Error('Hybrid staging requires the expanded nRF52 flash layout');
-    if (preapp && (geometry.gp?.preapp !== preapp || flags !== 16))
+    if (preapp && (geometry.gp?.preapp !== preapp || flags !== 16 ||
+        lowRam && (geometry.gp.name !== "GP37" || !geometry.gp.retained)))
       throw Error('Pre-application storage requires a matching signed GP24/GP37 profile');
-    return available + 65536 + (workspace === minimum ? (spill || 0) + preapp : 0);
+    return available + 65536 + (workspace === minimum ? (spill || 0) + preapp + lowRam : 0);
   }
   function stagedFlashBytes(size, flags, ceiling, hybridRamReply, geometry) {
     if(!Number.isSafeInteger(size)||size<=0)throw Error('Invalid staged package size');
@@ -585,9 +596,14 @@
   }
   function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply, residentReply) {
     let gp = gpProfile(dest.targetId, dest.hwId);
-    if (gp?.name === 'GP37' &&
-        /^resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3$/.test(bare(residentReply || '')))
-      gp = {...gp,preapp:98304};
+    if (gp?.name === 'GP37') {
+      const r = bare(residentReply || '');
+      // The first flash write changes the stack from s140 to absent
+      // while the current boot still reports loan=on.
+      const retained = /^resident=(?:zephyr loan=off preapp=98304|s140 loan=on preapp=151552|absent loan=(?:on|off) preapp=151552) restore=0A058357 MCRFSD37 tiers=3 dfu=1 MCRFLR20$/.test(r);
+      const zephyr = /^resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3(?: dfu=1(?: MCRFLR20)?)?$/.test(r);
+      gp = {...gp,preapp:zephyr ? 98304 : gp.preapp,retained};
+    }
     if (gp && (!plan || plan.storage === 'qspi'))
       throw Error(gp.name + ' requires a verified internal in-place plan');
     if (!plan) {
@@ -617,5 +633,5 @@
         plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
-  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
+  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, gp37ResidentId, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
 });

@@ -1,9 +1,31 @@
-# RAK3401 and T096 Zephyr Bluetooth experiments
+# nRF52840 Zephyr Bluetooth experiments
+
+The [native Companion](native/README.md) builds the MeshCore application
+with Zephyr Bluetooth and an SX1262 driver for the T096, RAK3401,
+GAT562 30S and MeshTower V2 SD. Hardware coverage varies by board.
+It can retain S140 for bootloader recovery or use the
+[standalone Zephyr receiver](zdfu/README.md) with a matched OTAFIX loader.
+The original receiver pins one specific loader upgrade.
+The [signed receiver](zdfu/README-signed.md) accepts subsequent compatible
+signed apps and newer signed loaders, plus a signed return to Nordic S140.
+Use a recoverable test board. The GP37 profiles below are separate repeater tests.
+
+The [Secure DFU shim](dfu_shim/README.md) exercises OTAFIX's actual
+parser behind Zephyr GATT callbacks in ARM emulation. It has no flash
+backend. Neither the Companion nor the GP37 loader uses this fixture.
 
 The [GP37 experiment](S140_LOAN.md) borrows up to all 37 S140 pages
-(148 KiB) for an oversized signed LoRa delta, without a preparatory
-reboot. The repeater can fetch the original S140 over LoRa afterwards.
+(148 KiB) for an oversized signed LoRa delta. The
+[BLE recovery build](REPEATER_DFU.md) can keep a Zephyr receiver and
+lend 96 KiB. Lending all 148 KiB on this build requires a preparatory
+reboot and gives up Bluetooth recovery until S140 returns over LoRa.
+The separate [local compression build](S140_PACK.md) lends 48 KiB on the
+RAK3401 and T096 and restores S140 at boot without a radio transfer.
 It needs its own paired loader and runs independently of either BLE stack.
+The [field installation guide](S140_LOAN.md#install-on-an-existing-radio)
+covers upgrading from OTAFIX 2.4.22 over MeshCore LoRa, Legacy BLE or USB
+without a hardware programmer. It lists the RAK3401, T096, MeshTower
+V2 SD and GAT562 30S profiles and their qualification status.
 
 The [GP24 experiment](RESIDENT.md) switches between Nordic S140 and a
 packed Zephyr Bluetooth probe over LoRa. A single MeshCore repeater app

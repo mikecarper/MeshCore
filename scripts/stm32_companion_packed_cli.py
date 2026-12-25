@@ -77,7 +77,8 @@ FLASH_MARKERS = ('OTA: status', 'get <id> flash | install', 'ota installhash',
                  'use set rs232.enabled on|off', 'udp.enabled', 'set eth on', 'set eth off',
                  'wifi.enabled', 'WiFi setting could not be saved', 'OK - WiFi SSID saved',
                  'OK - WiFi password saved', 'start webconfig', 'tempradio', 'flood.rule',
-                 'ota folder', 'Bluetooth mOTA source')
+                 'ota folder', 'Bluetooth mOTA source', 'OK - USB logging %s (saved)',
+                 'OK - logging.output %s (saved)', 'MCRF', 'MOTA')
 
 
 def digest(source):
@@ -241,7 +242,8 @@ def parse_literal_expression(expression):
     return (''.join(output),) if output and index == len(expression) else None
 
 
-def source_records(source, eligible=None, *, ota=False, extra_replies=False, direct_replies=False):
+def source_records(source, eligible=None, *, ota=False, extra_replies=False, direct_replies=False,
+                   pack_formats=False):
     eligible = set(STM32_TEXTS) if eligible is None else set(eligible)
     masked = _mask(source)
     records = []
@@ -268,15 +270,24 @@ def source_records(source, eligible=None, *, ota=False, extra_replies=False, dir
             texts = parse_literal_expression(expression)
         except UnsupportedLiteral:
             continue
-        if texts and prefix is not None:
+        if not texts:
+            continue
+        if prefix is not None:
             texts = tuple(prefix + text for text in texts)
+        formatted = len(args) > ordinal + 1
         if direct_replies:
-            # Only the CLI destination and complete literal messages. In
-            # particular, never route a format string through the plain writer.
-            if (prefix or not texts or args[0] != 'reply'
-                    or function not in ('strcpy', 'snprintf', 'formatError')
-                    or len(args) != ordinal + 1 or max(map(len, texts)) < 20
-                    or any(marker in text for text in texts for marker in FLASH_MARKERS)
+            if (prefix or args[0] != 'reply'
+                    or any(marker in text for text in texts for marker in FLASH_MARKERS)):
+                continue
+            if formatted:
+                # The format is decoded into a bounded stack buffer before
+                # forwarding the original arguments to vs[n]printf.
+                if (not pack_formats or function not in ('sprintf', 'snprintf')
+                        or len(texts) != 1 or '%' not in texts[0]
+                        or not 12 <= len(texts[0]) < MANIFEST['format_capacity']):
+                    continue
+            elif (function not in ('strcpy', 'snprintf', 'formatError')
+                    or max(map(len, texts)) < 20
                     or (function == 'snprintf' and any('%' in text for text in texts))
                     or (function == 'formatError' and '::' not in match['name'])):
                 continue
@@ -286,11 +297,11 @@ def source_records(source, eligible=None, *, ota=False, extra_replies=False, dir
             if (prefix or function not in ('strcpy', 'sprintf', 'snprintf') or not texts
                     or len(texts) != 1 or not 12 <= len(texts[0]) < MANIFEST['format_capacity']):
                 continue
-        elif not texts or texts[-1] not in eligible:
+        elif texts[-1] not in eligible:
             continue
         records.append({'function': function, 'expression': expression,
                         'texts': texts, 'args': args, 'begin': match.start(), 'end': end})
-        if direct_replies and function == 'snprintf':
+        if direct_replies and not formatted and function == 'snprintf':
             records[-1]['writer'] = 'writePacked'
     return records
 
@@ -456,14 +467,14 @@ def _private_object(env, original, destination, content, shared_copies=False):
     return local.Object(local.File(str(destination)), **options)[0]
 
 
-def install_direct_replies(build_env, files, shared_copies=False):
-    """Reuse the CLI codec on ordinary firmware builds without a format buffer."""
+def install_direct_replies(build_env, files, shared_copies=False, *, pack_formats=False):
+    """Pack literal outputs directly and optionally use bounded format decoding."""
     arrays = {}
     copies = {}
     for relative in files:
         path = ROOT / relative
         source = path.read_text(encoding='utf-8')
-        records = source_records(source, direct_replies=True)
+        records = source_records(source, direct_replies=True, pack_formats=pack_formats)
         for record in records:
             for text in record['texts']:
                 if arrays.setdefault(literal_name(text), text) != text:

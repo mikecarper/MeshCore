@@ -1038,6 +1038,10 @@ static uint32_t primary_usb_terminal_taken_reset_generation = 0;
 // so their unwritten suffixes cannot overtake each other. Diagnostics leave
 // most capacity available for stats/configuration replies.
 static constexpr size_t nrf52_usb_functional_reserve = 3072;
+// The cooperative CLI waits for this much space before reading input.
+// A smaller queue would permanently block even a single "ver" command.
+static_assert(MESH_NRF52_USB_TERMINAL_BUFFER_SIZE >= nrf52_usb_functional_reserve,
+              "nRF52 USB terminal buffer must fit the CLI reply reserve");
 class Nrf52BufferedLoggingStream : public Stream {
  public:
   int available() override { return 0; }

@@ -151,11 +151,11 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
           <option value="gp37">Borrow all S140 pages - up to 148 KiB extra</option>
         </select>
       </label>
-      <p>Extra storage requires a paired RAK3401 or T096 lab loader. Auto includes stack transfers in its estimate and keeps a Bluetooth stack on working GFSK links. Choosing all S140 pages overrides that preference. Nordic Bluetooth recovery is unavailable until S140 returns.</p>
+      <p>Extra storage requires a paired GP37 loader and repeater app. Auto includes stack transfers in its estimate and keeps a Bluetooth stack on working GFSK links. Choosing all S140 pages overrides that preference. Nordic Bluetooth recovery is unavailable until S140 returns.</p>
       <label>Signed Bluetooth packages for this loader (.mota)
         <input data-role="resident-files" type="file" accept=".mota" multiple>
       </label>
-      <p>Select the original S140 return package and, for the middle option, the matching Zephyr package. Zephyr is a Bluetooth probe and cannot install firmware. Prepare update checks the files and live capacity before any stack change.</p>
+      <p>Select the original S140 return package and, for the middle option, the matching Zephyr package. On repeaters reporting dfu=1, Zephyr provides temporary BLE app recovery. The older UART probe cannot install firmware. After the update, S140 returns so an enabled BLE bridge can resume. Prepare update checks the files and live capacity before any stack change.</p>
       <output data-role="storage-estimate" aria-live="polite" style="white-space: pre-line"></output>
       <label>Transfer compression<select data-role="compression"><option value="zopfli" selected>Zopfli (1,000 iterations; slower preparation)</option><option value="native">Fast browser compression</option></select></label>
       <p>On first use, a two-second local test chooses a suitable default and saves it in this browser. You can change the choice at any time.</p>
@@ -462,17 +462,25 @@ that came with the paired GP37 loader. The three-level profile reports
 `tiers=3` in `ota resident`. It checks the application and Bluetooth
 package hashes against the loader. Stock radios cannot gain this storage
 by selecting an option here.
+For RAK3401, T096, MeshTower V2 SD and GAT562 30S, the [experimental GP37 installation guide](https://github.com/mikecarper/MeshCore/blob/codex/zephyr-softdevice/examples/zephyr_rak3401/S140_LOAN.md#install-on-an-existing-radio)
+covers the required loader and matching repeater app. Install them first
+with the original S140 present.
 
 For two 696 KiB applications with four spare settings pages, the limits
 include the signed container and its metadata.
 
-| Storage option | Example capacity | Extra radio transfers |
-| --- | ---: | --- |
-| Keep the current stack | 180 KiB | None with S140 installed |
-| Use Zephyr | 276 KiB | Install the 52 KiB probe, then restore S140 |
-| Borrow all S140 pages | 328 KiB | Restore S140 if the delta displaced it |
+| Storage option | Original profile | With MCRFLR20 | Extra radio transfers |
+| --- | ---: | ---: | --- |
+| Keep S140 | 180 KiB | 180 KiB | None |
+| Use Zephyr | 276 KiB | 296 KiB | Install the 52 KiB receiver or probe, then restore S140 |
+| Borrow all S140 pages | 328 KiB | 348 KiB | Restore S140 if the delta displaced it |
 
-With three spare settings pages those limits become 176, 272 and 324 KiB.
+With three spare settings pages subtract 4 KiB from each value. The
+`MCRFLR20` flag in `ota resident` identifies a matched app and loader
+that can borrow five additional RAM pages while S140 is inactive.
+The live staging check requires `lowram=20480` in `ota ram` after the
+change. The separate local compression build uses the CLI and can hold
+248 KiB with four spare settings pages.
 Prepare update reads the current values. Auto chooses the fitting option
 with the fewest estimated radio transmissions, counting the stack files.
 Retries and admin commands are excluded. A working GFSK connection
@@ -480,10 +488,11 @@ keeps the full loan out of Auto. You can explicitly select it on GFSK.
 An override still needs compatible files and enough space.
 
 Use **Update remote firmware** on a direct connection. Keep the page
-open for the reboots and S140 verification. Full borrowing starts during
-the download without a preliminary reboot. If interrupted, the paired
-repeater can still run over LoRa. Retain the original signed S140 file
-for recovery. The Zephyr probe does not implement Nordic Bluetooth DFU.
+open for the reboots and S140 verification. When `ota resident` includes
+`dfu=1`, the middle option keeps a [BLE app recovery receiver](https://github.com/mikecarper/MeshCore/blob/codex/zephyr-softdevice/examples/zephyr_rak3401/REPEATER_DFU.md)
+during the delta. The BLE bridge pauses until S140 returns. A full loan
+on these builds reboots to release S140 and can leave no BLE recovery.
+Retain the signed S140 return file for the paired repeater.
 
 Preparation failures include the installed and selected filenames, versions,
 full firmware hashes, retained-RAM check, search result and flash budget in
@@ -743,8 +752,8 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=resident-1"></script>
-<script src="../_javascript/lora_ota_package.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=resident-2"></script>
+<script src="../_javascript/lora_ota_package.js?v=resident-2"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
 <script src="../_javascript/lora_ota_delta.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
@@ -780,6 +789,6 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_tiers.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_tiers.js?v=resident-2"></script>
 <script src="../_javascript/lora_ota_resident.js?v=resident-1"></script>
 <script src="../_javascript/lora_ota_browser.js?v=resident-1"></script>

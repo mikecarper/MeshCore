@@ -11,9 +11,21 @@
 
 extern "C" uint32_t __flash_arduino_start[];
 
+#if defined(MESH_GP37_BLE_RECOVERY)
+// The loader verifies the entire S140 and selects IRQ routing. Latch this
+// once before core startup. Never infer a live SD from bytes in a delta.
+static bool gp37_sd_active;
+static bool gp37_capture_route(uint32_t entry) {
+  gp37_sd_active = entry == GP37_SD_ACTIVE;
+  return entry == GP37_LOAN_ACTIVE;
+}
+#endif
+
 extern "C" __attribute__((used, externally_visible, noipa))
 bool mesh_nrf52_has_s140() {
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_BLE_RECOVERY)
+  return gp37_sd_active;
+#elif MOTA_PREAPP_PAGES == 37
   // GP37 dispatches directly through the MBR. S140, even if intact, is
   // reserved for bootloader BLE recovery and owns no app services.
   return false;

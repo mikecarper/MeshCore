@@ -123,7 +123,7 @@
     const validQspi = (flags === 4 && [0xD4000,0xED000].includes(end) && ceiling === 0xED000) ||
       (flags === 12 && end === 0xE0000 && ceiling === 0xED000);
     if (v.getUint8(8) !== 1 || v.getUint16(10,true) !== 24 || !(validInternal || validQspi) ||
-        ![0x26000,0x27000].includes(app) || image.length > Math.min(end,ceiling)-app)
+        ![0x1C000,0x26000,0x27000].includes(app) || image.length > Math.min(end,ceiling)-app)
       throw new Error('Unsupported nRF52 flash layout');
     return {app, end, ceiling, flags};
   }
@@ -215,6 +215,12 @@
         throw Error('Select a signing key for a '+gp.name+' internal update');
       checkGpImage(base.image,gp);
       checkGpImage(target.image,gp);
+      if (gp.name === 'GP37' && / lowram=20480$/.test(options.runtimeHybridRam || '')) {
+        const split = {...gp,marker:'MCRFLR20'};
+        checkGpImage(base.image,split);
+        checkGpImage(target.image,split);
+        gp.retained = true;
+      }
     }
     if((a.flags & 32) && !['internal','qspi'].includes(options.runtimeStorage))
       throw new Error('Adaptive nRF52 storage must be confirmed internal or QSPI before preparing this delta');

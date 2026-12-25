@@ -126,7 +126,9 @@ def sd03_harness(folder=None):
     app = (folder / 'app.bin').read_bytes()
     if current != sha256(app).hexdigest() or goal != sha256((folder / 'app2.bin').read_bytes()).hexdigest():
         raise AssertionError('Application images do not match the SD03 loader')
-    board = {0x5A340110: 'RAK_3401', 0x5A009610: 'Heltec_t096'}[int.from_bytes(app[-36:-32], 'little')]
+    board = {0x5A340110: 'RAK_3401', 0x5A009610: 'Heltec_t096',
+             0x5A056210: 'GAT562_30S_Mesh_Kit',
+             0x5A000210: 'Heltec_tower_v2'}[int.from_bytes(app[-36:-32], 'little')]
     version = '.'.join(str(b) for b in reversed(app[-40:-36]))
     harness = one_replace(harness, "hw=RAK_3401 | target:5A340110",
                           f"hw={board} | target:{app[-36:-32][::-1].hex()}")

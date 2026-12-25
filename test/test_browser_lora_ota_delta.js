@@ -102,6 +102,15 @@ test('signed '+marker+' generation uses only live preapp pages and rechecks sign
   await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,runtimeHybridRam:mismatch}),/GP24|GP37/);
   const built=await delta.buildInPlaceDelta(base,target,options);
   assert.equal(built.capacityBytes,172*1024+preapp);
+  if (targetId === 0x5A340110) {
+    const extra={...options,runtimeHybridRam:options.runtimeHybridRam+' lowram=20480'};
+    await assert.rejects(delta.buildInPlaceDelta(base,target,extra),/marker/);
+    const next=Buffer.from(body);
+    next.write('MCRFLR20',32);
+    const more=await delta.buildInPlaceDelta(image(0x01130002,Buffer.from(marker+' MCRFLR20')),
+      image(0x01130003,next),extra);
+    assert.equal(more.capacityBytes,built.capacityBytes+20480);
+  }
   assert.ok(built.blob.length>168*1024+preapp && built.blob.length<=built.capacityBytes);
   assert.deepEqual(Buffer.from(delta.applyInPlace(base,built.payload)),target);
   const unsigned=await mota.parseMota(built.blob);
@@ -122,4 +131,16 @@ test('signed '+marker+' generation uses only live preapp pages and rechecks sign
   checks.validateInternalPlan(plan,signed,status,self,dest,null,options.runtimeHybridRam);
   assert.throws(()=>checks.validateInternalPlan(plan,signed,status,self,dest,null,ram),/space/);
   assert.throws(()=>checks.validateInternalPlan({...plan,fromSize:100},signed,status,self,dest,null,options.runtimeHybridRam),/GP24|GP37/);
+});
+
+test('S113 deltas require S113 on both sides of the update', async () => {
+  const base = nrfImage(0x01120001, 16, 0x1C000);
+  const target = nrfImage(0x01120002, 16, 0x1C000);
+  const options = {runtimeStageCeiling: 0xED000};
+  const result = await delta.buildInPlaceDelta(base, target, options);
+  assert.deepEqual(Buffer.from(delta.applyInPlace(base, result.payload)), target);
+  for (const start of [0x26000, 0x27000]) {
+    await assert.rejects(delta.buildInPlaceDelta(base, nrfImage(0x01120002, 16, start), options), /layouts differ/);
+    await assert.rejects(delta.buildInPlaceDelta(nrfImage(0x01120001, 16, start), target, options), /layouts differ/);
+  }
 });

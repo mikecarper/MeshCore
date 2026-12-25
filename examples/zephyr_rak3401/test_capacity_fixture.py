@@ -27,7 +27,7 @@ class CapacityTests(unittest.TestCase):
         self.key = c.pkg.Ed25519PrivateKey.generate()
 
     def source(self, board="rak3401", *, tag=None, marker=None, flags=16, reset=c.BASE + 9):
-        profile = c.pkg.BOARDS[board]
+        profile = c.pkg.BOARDS.get(board, c.pkg.GP37_BOARDS[board])
         ident = ml.FwIdent(0x01130002, tag or profile.tag, profile.app_hw)
         layout = ml.Nrf52Layout(c.BASE, ml.NRF52_APP_END, ml.NRF52_APP_END, flags)
         body = struct.pack("<II", 0x20030000, reset)
@@ -40,8 +40,17 @@ class CapacityTests(unittest.TestCase):
         return path
 
     def test_every_free_page_count(self):
-        for mode, kib, preapp in (("s140", 164, 0), ("zephyr", 260, 98304), ("loan", 312, 151552)):
+        for mode, kib, preapp in (("s140", 164, 0), ("packed", 212, 49152),
+                                  ("packed-ram", 232, 69632),
+                                  ("zephyr-ram", 280, 118784), ("loan-ram", 332, 172032),
+                                  ("zephyr", 260, 98304), ("loan", 312, 151552)):
             kwargs = dict(tag=0x5A340110, marker=b"MCRFSD37") if mode == "loan" else {}
+            if mode == "packed":
+                kwargs = dict(tag=0x5A340110, marker=b"MCRFSD37 MCRFPK04")
+            if mode == "packed-ram":
+                kwargs = dict(tag=0x5A340110, marker=b"MCRFSD37 MCRFPK05")
+            if mode in ("zephyr-ram", "loan-ram"):
+                kwargs = dict(tag=0x5A340110, marker=b"MCRFSD37 MCRFDFU1 MCRFLR20")
             ident, old, new = c.apps(self.source(**kwargs), mode)
             for pages in range(7):
                 total = c.capacity(mode, pages)
@@ -56,8 +65,35 @@ class CapacityTests(unittest.TestCase):
                 self.assertEqual(plan(total)[1], 92 * 1024)
                 self.assertIsNone(plan(total + 1))
 
-    def test_gp37_supports_all_three_levels_with_the_same_apps(self):
+    def test_local_pack_rejects_a_full_loan_or_zephyr_delta(self):
         for board, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
+            source = self.source(board, tag=tag, marker=b"MCRFSD37 MCRFPK04")
+            self.assertEqual(c.apps(source, "packed"), c.apps(source, "s140"))
+            for mode in ("zephyr", "loan", "packed-ram"):
+                with self.assertRaises(ValueError):
+                    c.apps(source, mode)
+            source = self.source(board, tag=tag, marker=b"MCRFSD37 MCRFPK05")
+            self.assertEqual(c.apps(source, "packed-ram"), c.apps(source, "s140"))
+            for mode in ("zephyr", "loan", "packed"):
+                with self.assertRaises(ValueError):
+                    c.apps(source, mode)
+            with self.assertRaises(ValueError):
+                c.apps(self.source(board, tag=tag, marker=b"MCRFSD37"), "packed")
+
+    def test_tier_ram_requires_matching_receiver(self):
+        plain = self.source(tag=0x5A340110, marker=b"MCRFSD37 MCRFDFU1")
+        for mode in ("zephyr-ram", "loan-ram"):
+            with self.assertRaises(ValueError):
+                c.apps(plain, mode)
+        split = self.source(tag=0x5A340110, marker=b"MCRFSD37 MCRFDFU1 MCRFLR20")
+        self.assertEqual(c.apps(split, "zephyr-ram"), c.apps(split, "loan-ram"))
+        for mode in ("zephyr", "loan", "packed-ram"):
+            with self.assertRaises(ValueError):
+                c.apps(split, mode)
+
+    def test_gp37_supports_all_three_levels_with_the_same_apps(self):
+        for board, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610),
+                           ("gat562_30s", 0x5A056210), ("tower_v2", 0x5A000210)):
             source = self.source(board, tag=tag, marker=b"MCRFSD37")
             pair = c.apps(source, "loan")
             self.assertEqual(pair, c.apps(source, "s140"))

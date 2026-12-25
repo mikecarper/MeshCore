@@ -1,0 +1,6 @@
+board:
+  name: mesh_gat562_30s
+  full_name: GAT562 30S (MeshCore probe)
+  vendor: mtools
+  socs:
+    - name: nrf52840

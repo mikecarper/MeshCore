@@ -4,6 +4,16 @@
 #include <stdbool.h>
 
 #define MOTA_PREAPP_END   0x26000u
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+#if !defined(MESH_GP37_BLE_RECOVERY) || MOTA_PREAPP_PAGES != 37
+#error "Low RAM staging requires the paired GP37 recovery profile"
+#endif
+// Only while the loader has dispatched the app without S140.
+#define MOTA_LOW_RAM_START 0x20001000u
+#define MOTA_LOW_RAM_BYTES (0x20006000u - MOTA_LOW_RAM_START)
+#else
+#define MOTA_LOW_RAM_BYTES 0u
+#endif
 
 // Only the dedicated split layout reserves these pages. The MBR and
 // resident image (including any erased padding) always stay below them.
@@ -16,12 +26,36 @@
 #define MOTA_PREAPP_MARKER "MOTAGP37"
 #define MOTA_RESIDENT_MARKER "MOTASD02"
 #define MOTA_GP37_ZEPHYR_BEGIN 0x0E000u
+#if defined(MESH_GP37_LOCAL_PACK)
+#if !defined(MESH_GP37_BLE_RECOVERY) || (!defined(RAK_3401) && !defined(HELTEC_T096))
+#error "Local compression requires the optional S140 BLE repeater on RAK3401 or T096"
+#endif
+#define MOTA_PACKED_BEGIN 0x0D000u
+#define MOTA_PACKED_FLASH (MOTA_PACKED_BEGIN - MOTA_PREAPP_BEGIN)
+#if defined(MESH_GP37_RETAIN_LOW_RAM)
+#define MOTA_PACKED_MARKER "MOTASD05"
+#else
+#define MOTA_PACKED_MARKER "MOTASD04"
+#endif
+#define MOTA_PACKED_SPILL (MOTA_PACKED_FLASH + MOTA_LOW_RAM_BYTES)
+#endif
+#if defined(MESH_GP37_BLE_RECOVERY)
+// GPREGRET. Requests and loader-confirmed dispatch modes are distinct.
+#define GP37_RELEASE_REQUEST 0x64u
+#define GP37_LOAN_ACTIVE     0x65u
+#define GP37_SD_ACTIVE       0x66u
+#define GP37_LOAN_REQUEST    0x67u
+#endif
 #include <string.h>
 
 // SD03 keeps normalized S140 and Zephyr package digests followed by
 // two application digests (including EndF). Only app2 can be absent.
 static inline const uint8_t* mota_gp37_pins(const uint8_t* marker, size_t length) {
+#if defined(MESH_GP37_LOCAL_PACK)
+  if (length < 136 || memcmp(marker, MOTA_PACKED_MARKER, 8)) return NULL;
+#else
   if (length < 136 || memcmp(marker, "MOTASD03", 8)) return NULL;
+#endif
   const uint8_t* pins = marker + 8;
   if (!memcmp(pins, pins + 32, 32) || !memcmp(pins + 64, pins + 96, 32)) return NULL;
   for (unsigned i = 0; i < 128; i += 32) {
@@ -57,8 +91,7 @@ static inline bool mota_s140_storage_available(void) {
 #if defined(MOTA_PREAPP_PAGES)
 static inline bool mota_preapp_no_softdevice(void) {
 #if MOTA_PREAPP_PAGES == 37
-  // This loader never routes the application through S140. Storage is
-  // independent of random words in the middle of a received delta.
+  // Storage admission includes the current dispatch mode and verified stack.
   return mota_s140_storage_available();
 #else
 #ifdef MOTA_TEST_SD_INFO
@@ -73,6 +106,9 @@ static inline bool mota_preapp_no_softdevice(void) {
 }
 
 static inline bool mota_preapp_span(uint32_t address, uint32_t size) {
+#if defined(MESH_GP37_LOCAL_PACK)
+  if (address >= MOTA_PACKED_BEGIN || size > MOTA_PACKED_BEGIN - address) return false;
+#endif
   return address >= MOTA_PREAPP_BEGIN && address < MOTA_PREAPP_END &&
          size && size <= MOTA_PREAPP_END - address &&
          size <= 4096u - (address & 4095u);

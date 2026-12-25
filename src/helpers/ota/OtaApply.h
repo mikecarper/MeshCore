@@ -146,6 +146,9 @@ bool ota_installed_bootloader_identity(OtaBootloaderIdentity& out);
 
 inline uint8_t ota_nrf52_boot_result_or_zero(uint8_t value) {
   return ((value >= 0x90u && value <= 0x9Fu) ||
+#if defined(MESH_GP37_BLE_RECOVERY)
+          value == 0xA7u || // GP37 return from BLE recovery
+#endif
           value == 0xACu || value == 0xADu || // external rollback restored / failed
           // B0..BC are the ordinary apply progress/failure/success results;
           // Retained-source OTAFIX paths use BD for authorization/handoff failure.

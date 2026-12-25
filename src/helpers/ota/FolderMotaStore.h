@@ -3,6 +3,9 @@
 #include <Arduino.h>
 #include "MotaStreamWritePolicy.h"
 #include "OtaStore.h"
+#if defined(MESH_ZEPHYR_NATIVE)
+#include "MotaSourceSerial.h"
+#endif
 
 // An OtaStore that captures an in-transit `.mota` onto a HOST folder over the mota-seeder link (the WRITE
 // half of MotaSeederProto: OP_STAT/BEGIN/WRITE/SREAD/FIN). This is the destination for `ota pull <id> folder`:
@@ -25,6 +28,10 @@ namespace ota {
 
 class FolderMotaStore : public OtaStore {
 public:
+#if defined(MESH_ZEPHYR_NATIVE)
+  explicit FolderMotaStore(SerialMotaSource& source)
+      : _io(source._io), _to(source._to), _write_policy(source._write_policy), _source(&source) {}
+#endif
   explicit FolderMotaStore(Stream& io, MotaStreamWritePolicy write_policy,
                            uint32_t timeout_ms = 3000)
       : _io(io), _to(timeout_ms), _write_policy(write_policy) {}
@@ -57,6 +64,9 @@ private:
   Stream&  _io;
   uint32_t _to;
   MotaStreamWritePolicy _write_policy;
+#if defined(MESH_ZEPHYR_NATIVE)
+  SerialMotaSource* _source = nullptr;
+#endif
   uint8_t  _mid[4] = {0, 0, 0, 0};
   uint32_t _total = 0;
   bool _reopen_io_error = false;

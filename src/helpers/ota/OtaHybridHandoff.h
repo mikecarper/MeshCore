@@ -71,11 +71,17 @@ inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
                                              uint32_t flash_len,
                                              uint32_t ram_len, uint16_t spill_mask = 0) {
   // Low byte selects borrowed FS pages. Only the matched split profile
-  // may use the high byte, a contiguous count from the active storage floor.
+  // may use the high byte. SD05 counts up to five low RAM pages first,
+  // then the flash pages below the compressed stack. The Zephyr build counts the
+  // borrowed flash first and uses low RAM only after that space is full.
   const unsigned pages = spill_mask >> 8;
   const unsigned fs = spill_mask & 0xffu;
-#if MOTA_PREAPP_PAGES == 37
-  const uint32_t available = pages ? MOTA_PREAPP_END - mota_gp37_storage_begin() : 0;
+#if defined(MESH_GP37_LOCAL_PACK)
+  const uint32_t available = pages && mota_gp37_storage_begin() == MOTA_PREAPP_BEGIN
+                               ? MOTA_PACKED_SPILL : 0;
+#elif MOTA_PREAPP_PAGES == 37
+  const uint32_t floor = pages ? mota_gp37_storage_begin() : MOTA_PREAPP_END;
+  const uint32_t available = floor < MOTA_PREAPP_END ? MOTA_PREAPP_END - floor + MOTA_LOW_RAM_BYTES : 0;
 #else
   constexpr uint32_t available = MOTA_NRF52_PREAPP_SPILL;
 #endif

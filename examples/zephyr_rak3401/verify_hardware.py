@@ -9,7 +9,12 @@ from bleak import BleakClient, BleakScanner
 from bleak.backends import BleakBackend
 
 
-NAMES = {"rak3401": "MC-Z-Rak", "t096": "MC-Z-T096"}
+BOARDS = {
+    "rak3401": ("MC-Z-Rak", "RAK3401"),
+    "t096": ("MC-Z-T096", "T096"),
+    "gat562_30s": ("MC-Z-GAT", "GAT562"),
+    "tower_v2": ("MC-Z-TWR", "Tower"),
+}
 LEGACY = "0000153{}-1212-efde-1523-785feabcd123"
 SECURE = "8ec9000{}-f315-4f60-9fb8-838830daea50"
 NUS = "6e40000{}-b5a3-f393-e0a9-e50e24dcca9e"
@@ -47,7 +52,7 @@ async def verify_identity(client, board, layout, uid):
     # Subscribing writes the CCCD. Complete all checks before starting notifications.
     check_handles(client)
     for uuid, expected in (
-        ("2a24", board.upper().encode("ascii")),
+        ("2a24", BOARDS[board][1].encode("ascii")),
         ("2a26", f"ZEPHYR {layout} {uid}".encode("ascii")),
         ("2a29", b"MeshCore"),
         (LEGACY.format(4), b"\x08\x00"),
@@ -73,7 +78,7 @@ async def exchange(client, write_uuid, notify_uuid, frames):
 
 
 async def verify(board, layout, uid):
-    name = NAMES[board]
+    name, model = BOARDS[board]
     for cycle in (1, 2):
         report("scan", name=name, cycle=cycle)
         device = await BleakScanner.find_device_by_name(name, timeout=15)
@@ -81,7 +86,7 @@ async def verify(board, layout, uid):
             raise TimeoutError(f"no advertisement for {name}")
         async with BleakClient(device, timeout=12) as client:
             await verify_identity(client, board, layout, uid)
-            report("verified", model=board.upper(), layout=layout, uid=uid, revision=8)
+            report("verified", model=model, layout=layout, uid=uid, revision=8)
             for control, unsupported in ((LEGACY.format(1), b"\x10\x01\x03"),
                                          (SECURE.format(1), b"\x60\x01\x02")):
                 await exchange(client, control, control, [(b"\x01", unsupported)])
@@ -99,7 +104,7 @@ async def verify(board, layout, uid):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("board", choices=NAMES)
+    parser.add_argument("board", choices=BOARDS)
     parser.add_argument("layout", choices=("app", "mbr", "gap", "run", "ram"))
     parser.add_argument("uid", help="16 hex digits from the USB serial number")
     args = parser.parse_args()

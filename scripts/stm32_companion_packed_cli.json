@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "5eb3fcb1e90094d92728b7961c5840b51056cfbab6e00a126963bb4b285d9103",
-      "output_sha": "fc076b9959a51c2dcb7749f7c15cbc7a8471b2a127a707f896af0811ce434cb5",
+      "input_sha": "e09726f52f0c84d4b74adf41c37604a4a7b5e48ffcc2b203286f68069cb4003f",
+      "output_sha": "aa41d693bc75e2804a8774e924195958276321670a7aa5420f90fca3b05f593d",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -694,8 +694,8 @@
       }
     },
     "src/helpers/CommonRadioPrefs.cpp": {
-      "input_sha": "94c0d1a040bfe84de2d4fef6b493a08fcb136118aa551388e016cddb32db18d4",
-      "output_sha": "87178a38ca0b2b8a071eef350c4f02d7bc89c2048f34d2ef0658155bf3e41ece",
+      "input_sha": "2fa9ceb454729bca214a5c856d587c81c28c5efac7d9a92fa2d3e423bdcd64ed",
+      "output_sha": "60641978d02cb95578af6d113df9e92a96e009d31f96a08ed11c498716222feb",
       "call_count": 43,
       "function_counts": {
         "strcpy": 27,
@@ -819,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "0b924662a0382bf96466fd95d33cb42fd244605557ec1bf7d5326a2f9c54adaf",
+        "output_sha": "89ee3cd2e8d172f022c5f32c2e6f7e97f08335eabbcfe17b5fca111ec645cb1b",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -841,7 +841,7 @@
         }
       },
       "src/helpers/CommonRadioPrefs.cpp": {
-        "output_sha": "4a9f18dc76645e3942d2f047401c800c2f0ad523a042c13caca39e6634a9e706",
+        "output_sha": "335b5183a136581aaa79c6b251dc8d6879d2227bd4dc32a547c89db420962dbe",
         "call_count": 41,
         "function_counts": {
           "strcpy": 25,
@@ -855,8 +855,8 @@
     "array_count": 344
   },
   "rak4631_ota": {
-    "input_sha": "58f8da7d75cbe11adb8fbe870e1f2653f71480ce452a27cf7b0ed48f5c709c91",
-    "output_sha": "dbccef8666a58dbf6bfb30f3c860e7026eb172c19d36ac0552ae822ebdfb86e1",
+    "input_sha": "bd0283f13a955ac23b2517be70e871cd8a5f095200d0adcacbeda638e0a72d8a",
+    "output_sha": "b560b0bc521b267af10595b59d5b4cf9b74f6fc2044d32abecc3a6f48e0846fc",
     "call_count": 68,
     "function_counts": {
       "strcpy": 36,
@@ -961,8 +961,8 @@
     "> random-every-boot (pair after each reboot)",
     "> saved %u, active %u; reboot required",
     "Bluetooth MAC save failed",
-    "Bluetooth address overrides are not supported on Pico W",
-    "Bluetooth stealth is not supported on Pico W",
+    "Bluetooth address overrides are unavailable on this build",
+    "Bluetooth stealth is unavailable on this build",
     "Bluetooth stealth save failed",
     "DM setting not saved",
     "ERR OTA settings save failed; settings unchanged",
@@ -1139,7 +1139,7 @@
     "wait for next clock second before fleet send"
   ],
   "rak_repeater_ota": {
-    "output_sha": "fb7547b98a9f4b0139d5b4e1e1079fc5e75087a1cd430c64a4aa78fe053bfca5",
+    "output_sha": "77fa20cedeebaa63fcc1681e507227b21e212233ac033bc8285bf1a624f305b3",
     "call_count": 100,
     "function_counts": {
       "strcpy": 44,

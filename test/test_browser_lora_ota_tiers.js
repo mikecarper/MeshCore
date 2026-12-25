@@ -34,6 +34,29 @@ function sample(bytes = 200*K, rak = true) {
     residentFiles:{s140,zephyr}, gfsk:false};
 }
 
+test('GAT562 30S and Tower V2 keep distinct Zephyr pins and require internal staging', () => {
+  for (const [targetId,hwId,resident,mid,hash] of [
+      [0x5A056210,'GAT562_30S_Mesh_Kit','RESIDENT_GAT562_30S','c6908727',
+       'f6f818944756b5f5e532dd954df2be353e654d2ecbe852f47fcf4418c786197f'],
+      [0x5A000210,'Heltec_tower_v2','RESIDENT_TOWER_V2','76e75024',
+       '291a8262351e10ecd2abdbb5c1606f6f00069a8d5f1f15948e7155e377e9c053']]) {
+    const o = sample(276*K);
+    Object.assign(o.dest,{targetId,hwId});
+    Object.assign(o.info,{targetId,hwId});
+    const {zephyr,s140} = o.residentFiles;
+    Object.assign(s140,{targetId:targetId+2,hwId:resident});
+    Object.assign(zephyr,{targetId:targetId+1,hwId:resident});
+    assert.equal(plan({...o,override:'gp24'}).selected,null);
+    Object.assign(zephyr,{merkleRoot:Buffer.from(mid,'hex'),imageHash:Buffer.from(hash,'hex')});
+    assert.equal(plan({...o,override:'gp24'}).selected.id,'gp24');
+    assert.equal(plan({...o,override:'gp37'}).selected.id,'gp37');
+    assert.throws(()=>plan({...o,dest:{...o.dest,sd:true}}),/internal/);
+    assert.throws(()=>plan({...o,dest:{...o.dest,external:true}}),/internal/);
+    s140.hwId='RESIDENT_T096';
+    assert.equal(plan(o).selected,null);
+  }
+});
+
 test('live spill includes the two rewrite pages once, using actual patch geometry for every tier', () => {
   for (const [spill, expected] of [[8192,164],[20480,176],[24576,180],[32768,188]]) {
     const result = plan({...sample(), ramReply:ram.replace('24576',spill)});
@@ -199,4 +222,54 @@ test('wire totals match the Companion source for odd blocks, 2 KiB fragments, ma
   compressed.info.encodedBlockSizes = [171,170];
   const result = plan({...compressed,caps:{wireProfile:'v2',pipeline:4,deflate:true}});
   assert.equal(result.selected.transfers[0].estimate.counts.data,2);
+});
+
+test('GP37 lends five RAM pages only with matching recovery and live spill status', () => {
+  const o = sample(296*K);
+  o.residentReply += ' dfu=1 MCRFLR20';
+  Object.assign(o.residentFiles.zephyr, {
+    merkleRoot:Buffer.from('7a822467','hex'),
+    imageHash:Buffer.from('642775d05f59b164cca602606515c9327c4ae57672104c773eeef321a77f6986','hex')
+  });
+  assert.deepEqual(plan(o).tiers.map(t=>t.capacityBytes/K),[180,296,348]);
+  assert.equal(plan({...o,override:'gp24'}).selected.id,'gp24');
+  for (const [id, limit] of [['normal',180],['gp24',296],['gp37',348]]) {
+    const choice = n => plan({...o,info:sample(n).info,override:id}).selected;
+    assert.equal(choice(limit*K).id,id);
+    assert.equal(choice(limit*K+1),null);
+  }
+  assert.equal(plan({...o,info:sample(348*K).info,gfsk:true}).selected,null);
+  const z = {...o,ramReply:ram+' preapp=98304 lowram=20480',
+    residentReply:o.residentReply.replace('s140 loan=off preapp=0','zephyr loan=off preapp=98304')};
+  assert.equal(profile(z).normalRamReply,ram);
+  assert.equal(plan(z).selected.id,'gp24');
+  assert.throws(()=>profile({...z,ramReply:ram+' preapp=98304'}),/ota resident/);
+  assert.throws(()=>profile({...z,residentReply:z.residentReply.replace(' MCRFLR20','')}),/ota resident/);
+  assert.throws(()=>profile({...z,ramReply:ram+' preapp=98304 lowram=24576'}),/RAM/);
+});
+
+test('GP37 requires a matching DFU receiver and restores S140 after the app', () => {
+  const o = sample(276*K);
+  o.residentReply += ' dfu=1';
+  o.override = 'gp24';
+  const s140 = o.residentFiles.s140;
+  assert.equal(plan(o).selected, null); // A UART probe has no DFU service.
+  Object.assign(o.residentFiles.zephyr, {
+    merkleRoot:Buffer.from('7a822467','hex'),
+    imageHash:Buffer.from('642775d05f59b164cca602606515c9327c4ae57672104c773eeef321a77f6986','hex')
+  });
+  const swap = plan(o).selected;
+  assert.deepEqual(swap.transfers.map(t => t.kind), ['zephyr','app','s140']);
+  assert.equal(swap.requiresRestore,true);
+  delete o.residentFiles.s140;
+  assert.equal(plan(o).selected,null);
+  assert.equal(plan({...o,residentReply:status}).selected,null);
+  assert.equal(plan({...o,override:'gp37'}).selected,null); // Full loan still needs S140.
+  o.residentReply = o.residentReply.replace('s140','zephyr').replace('preapp=0','preapp=98304');
+  o.ramReply += ' preapp=98304';
+  o.residentFiles = {};
+  assert.equal(plan(o).selected,null);
+  o.residentFiles = {s140};
+  assert.deepEqual(plan(o).selected.transfers.map(t => t.kind), ['app','s140']);
+  assert.throws(()=>profile({...o,residentReply:o.residentReply.replace(' tiers=3','')}),/matching/);
 });

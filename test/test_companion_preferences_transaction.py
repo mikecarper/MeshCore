@@ -26,7 +26,7 @@ HARNESS = r'''
 #include <helpers/RecentChannelText.h>
 #include "examples/companion_radio/NodePrefs.h"
 #include "examples/companion_radio/PrefsStorageLayout.h"
-#if defined(RAK_4631)
+#if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
 #include <helpers/PeripheralModePrefs.h>
 #endif
 #define MESH_DEBUG_PRINTLN(...) ((void)0)

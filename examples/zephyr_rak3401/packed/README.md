@@ -1,4 +1,6 @@
-# GP24 RAM resident for the wired lab
+# Packed Zephyr Bluetooth probe
+
+For the GP37 app installer, see [temporary BLE recovery](../REPEATER_DFU.md).
 
 This builds the Zephyr BLE probe as a resident for a matching, pinned
 OTAFIX lab loader. It runs separately from the repeater. The control
@@ -24,7 +26,7 @@ Run from examples/zephyr_rak3401 with ZEPHYR_BASE pointing at Zephyr v4.3.0.
 set -eu
 out=$(mktemp -d)
 hal=$(dirname "$ZEPHYR_BASE")/modules/hal
-for board in rak3401 t096; do
+for board in rak3401 t096 gat562_30s tower_v2; do
   dir="$out/$board"
   cmake -GNinja -S . -B "$dir" -DBOARD="mesh_$board/nrf52840" \
     -DPROBE=recovery -DBENCH=mbr -DEXTRA_DTC_OVERLAY_FILE=packed/ram.overlay \
@@ -65,4 +67,27 @@ independent fallback. Keep wired recovery available throughout the test.
 The build uses OTAFIX's packer, CRC, Thumb filter, watchdog and Upkr decoder
 directly from the loader checkout. Include its MIT LICENSE with any copy
 of the resulting image. Its decoder is based on exoticorn/upkr (Unlicense).
+
+## Twelve-page size experiment
+
+For a size measurement, append `;packed/size12.conf` to the list in
+`EXTRA_CONF_FILE` above and use a fresh build directory. This retains the
+247-byte ATT MTU and 251-byte data length. It limits the link to the 1M
+PHY, disables automatic local connection parameter requests and removes
+unused vendor diagnostics and dynamic connection callbacks. It also uses
+32-bit timeouts, a smaller formatter, size-oriented compiler flags and no
+timeslicing. The probe runs for 75 seconds and uses static callbacks.
+
+| Model | Packed bytes including stub | Spare bytes in 12 pages |
+| --- | ---: | ---: |
+| RAK3401 | 48,952 | 200 |
+| T096 | 48,972 | 180 |
+| GAT562 30S | 48,916 | 236 |
+| MeshTower V2 SD | 48,968 | 184 |
+
+All four images passed the Cortex-M unpacker and corrupt-stream reset
+checks. This experiment has no physical BLE qualification. The signed
+SD03 profile continues to verify the original 13-page image. Reclaiming
+the extra 4 KiB requires matching changes to the package, loader, receiver
+and sender layout. Do not use a size experiment image as a stack update.
 Keep the applicable Zephyr, Nordic, CMSIS and toolchain notices with it.

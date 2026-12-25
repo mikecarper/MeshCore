@@ -79,7 +79,7 @@ DataStore::~DataStore() {
 #endif
 }
 
-#if defined(EXTRAFS) || defined(QSPIFLASH)
+#if defined(EXTRAFS) || defined(QSPIFLASH) || defined(MESH_ZEPHYR_NATIVE)
 DataStore::DataStore(FILESYSTEM& fs, FILESYSTEM& fsExtra, mesh::RTCClock& clock) : _fs(&fs), _fsExtra(&fsExtra),
     _configuredFsExtra(&fsExtra), _clock(&clock),
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -199,6 +199,11 @@ void DataStore::begin() {
       primary_ready = validateLfsFilesystem(_fs);
     }
     if (!primary_ready) {
+#if defined(MESH_ZEPHYR_NATIVE)
+      // An alternate filesystem driver must never repair the original store.
+      markPrimaryFSUnavailable();
+      return;
+#else
       if (mesh::ota::ota_nrf52_trial_pending()) {
         markPrimaryFSUnavailable();
         return;
@@ -231,6 +236,7 @@ void DataStore::begin() {
         }
 #endif
       }
+#endif
     }
   }
 
@@ -253,6 +259,10 @@ void DataStore::begin() {
       markPrimaryFSUnavailable();
       return;
     }
+#if defined(MESH_ZEPHYR_NATIVE)
+    markPrimaryFSUnavailable();
+    return;
+#endif
     const char* preserved_path = "/_main.unreadable";
     bool primary_present = false, preserved_present = false;
     _identity_creation_blocked = true;

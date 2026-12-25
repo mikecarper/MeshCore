@@ -1,9 +1,10 @@
 /* Validate application mOTA files before serving them over a radio. */
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
+  const node = typeof module === 'object' && module.exports;
+  const api = factory(node ? require('./lora_ota_checks.js') : root.LoraOtaChecks);
+  if (node) module.exports = api;
   else root.MeshCoreMotaPackage = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (checks) {
   'use strict';
   const MAX_SIZE = 64 * 1024 * 1024;
   const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -69,8 +70,7 @@
   // Stack images have no application EndF. Keep this separate from the
   // application importer, and require a board-matched trusted signer.
   async function parseResidentMota(input, dest, expectedSigner) {
-    const hw = dest?.targetId === 0x5A340110 && dest.hwId === 'RAK_3401' ? 'RESIDENT_RAK3401' :
-      dest?.targetId === 0x5A009610 && dest.hwId === 'Heltec_t096' ? 'RESIDENT_T096' : null;
+    const hw = checks.gp37ResidentId(dest?.targetId, dest?.hwId);
     if (!hw || expectedSigner?.length !== 32) throw Error('A paired GP37 board and trusted signing key are required');
     const info = await parsePackage(input, {expectedSigner}, false, true);
     const kind = info.targetId === dest.targetId+2 ? 's140' : info.targetId === dest.targetId+1 ? 'zephyr' : null;

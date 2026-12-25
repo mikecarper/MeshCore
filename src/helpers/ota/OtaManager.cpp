@@ -2009,6 +2009,14 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
     if (_fexpected_target != RESIDENT_S140 && _fexpected_target != RESIDENT_ZEPHYR) {
       failFetch(FETCH_ERROR_MANIFEST); return;
     }
+  } else if (parsed.is_bootloader()) {
+    // A signed v3 loader uses the ordinary internal boot slot. Never
+    // replace the recovery path while its Bluetooth image is on loan.
+    // The catalog/CLI and install checks bind the exact board and MID.
+    if (!_have_desired_mid || !_accept_bootloader || !ota_s140_intact() ||
+        ota_s140_loan || !_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed)) {
+      failFetch(FETCH_ERROR_MANIFEST); return;
+    }
   } else {
     SelfFwInfo base;
     if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||

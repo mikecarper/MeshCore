@@ -2139,7 +2139,7 @@
                     const p=LoraOtaTiers.profile({dest:destination,ramReply:deltaOptions.runtimeHybridRam,residentReply});
                     deltaOptions.allowSameVersion=p.threeTiers;
                     if(p.threeTiers && override!=='normal'){
-                      deltaOptions.runtimeHybridRam=p.normalRamReply+' preapp=151552';
+                      deltaOptions.runtimeHybridRam=p.normalRamReply+' preapp=151552'+(p.lowRam?' lowram=20480':'');
                     }else if(override==='normal')deltaOptions.runtimeHybridRam=p.normalRamReply;
                   }
                   diagnostics.ram={...diagnostics.ram,confirmed:true,reason:'Confirmed by the live target RAM, bootloader version or pinned identity check'};

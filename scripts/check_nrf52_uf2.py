@@ -27,7 +27,7 @@ MAGIC_END = 0x0AB16F30
 FAMILY_FLAG = 0x2000
 
 
-def check_uf2(path: Path, app_end: int = SAFE_APP_END) -> tuple[int, int, int]:
+def check_uf2(path: Path, app_end: int = SAFE_APP_END, *, s113: bool = False) -> tuple[int, int, int]:
     data = path.read_bytes()
     if not data or len(data) % SECTOR_BYTES:
         raise ValueError(f"{path}: incomplete UF2 sectors")
@@ -51,7 +51,8 @@ def check_uf2(path: Path, app_end: int = SAFE_APP_END) -> tuple[int, int, int]:
             raise ValueError(f"{path}: noncontiguous UF2 application")
     assert start is not None
     end = start + count * PAYLOAD_BYTES
-    if start not in (0x26000, 0x27000):
+    expected = (ml.NRF52_APP_BASE_S113_V7,) if s113 else (ml.NRF52_APP_BASE_S140_V6, ml.NRF52_APP_BASE_S140_V7)
+    if start not in expected:
         raise ValueError(f"{path}: unexpected nRF52840 application base 0x{start:X}")
     if end > app_end:
         raise ValueError(
@@ -76,26 +77,31 @@ def check_repeater_size(application: bytes, *, target: str, tower_auto: bool = F
     internal_fallback = layout.sd_backed and (tower_auto or target.lower() == TOWER_AUTO_TARGET)
     if layout.external_backed and not internal_fallback:
         return layout
-    limit = PORTABLE_APP_END - layout.app_base
+    # Keep the smaller S113 stack's ten additional pages for the delta.
+    # The protected S140 v6 image budget remains the upper bound.
+    limit = PORTABLE_APP_END - max(layout.app_base, ml.NRF52_APP_BASE_S140_V6)
     if len(permanent) > limit:
         raise ValueError(
             f"{target}: permanent repeater application including layout and EndF is "
             f"{len(permanent)} bytes, exceeding the {limit}-byte portable limit "
-            f"(0x{layout.app_base:X}..0x{PORTABLE_APP_END:X}) by {len(permanent) - limit} B"
+            f"(0x{layout.app_base:X}..0x{layout.app_base + limit:X}) by {len(permanent) - limit} B"
         )
     return layout
 
 
 def check_application_pair(uf2: Path, dfu: Path | None, *, repeater_target: str | None = None,
-                           app_end: int = SAFE_APP_END) -> tuple[int, int]:
+                           app_end: int = SAFE_APP_END, s113: bool = False) -> tuple[int, int]:
     """Measure the padded end and verify that a ZIP installs the same app."""
-    start, end, _ = check_uf2(uf2, app_end)
+    start, end, _ = check_uf2(uf2, app_end, s113=s113)
     if dfu is not None:
         with zipfile.ZipFile(dfu) as package:
             images = json.loads(package.read("manifest.json"))["manifest"]
             if set(images) - {"dfu_version"} != {"application"}:
                 raise ValueError(f"{dfu}: expected application-only DFU")
             application = package.read(images["application"]["bin_file"])
+        if s113:
+            from nrf52_softdevice import verify_application
+            verify_application(dfu, start, application, app_end - start)
         data = uf2.read_bytes()
         payload = b"".join(data[i+32:i+32+PAYLOAD_BYTES]
                            for i in range(0, len(data), SECTOR_BYTES))
@@ -105,13 +111,15 @@ def check_application_pair(uf2: Path, dfu: Path | None, *, repeater_target: str 
             layout = check_repeater_size(application, target=repeater_target)
             if layout.app_base != start:
                 raise ValueError(f"{dfu}: application base differs from UF2")
-    elif repeater_target:
-        raise ValueError(f"{uf2}: OTA repeater requires the matching DFU application")
+    elif repeater_target or s113:
+        raise ValueError(f"{uf2}: this profile requires the matching DFU application")
     return start, end
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--s113", action="store_true",
+                        help="Require a matched S113 7.2 application and Legacy DFU ZIP")
     parser.add_argument("--portable", action="store_true",
                         help="Require the image to fit with protected ExtraFS on OTAFIX 2.4.15 through 2.4.19")
     parser.add_argument("--ota-repeater", metavar="TARGET",
@@ -120,9 +128,9 @@ def main() -> None:
     args = parser.parse_args()
     try:
         limit = PORTABLE_APP_END if args.portable else SAFE_APP_END
-        if args.ota_repeater:
+        if args.ota_repeater or args.s113:
             start, end = check_application_pair(args.uf2, args.uf2.with_suffix(".zip"),
-                                                repeater_target=args.ota_repeater, app_end=limit)
+                                                repeater_target=args.ota_repeater, app_end=limit, s113=args.s113)
             blocks = (end - start) // PAYLOAD_BYTES
         else:
             start, end, blocks = check_uf2(args.uf2, limit)

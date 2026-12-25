@@ -50,15 +50,26 @@ static uint8_t* tail_view(uint32_t address) {
 
 extern "C" bool mota_preapp_loader_present(void) {
 #if MOTA_PREAPP_PAGES == 37
-  auto* const p = reinterpret_cast<uint8_t*>(0xF4000u + 48);
+  auto* p = reinterpret_cast<uint8_t*>(0xF4000u + 48);
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && !defined(MESH_GP37_LOCAL_PACK)
+  if (std::memcmp(p, "MOTALR20", 8)) return false;
+  p += 8;
+#endif
   if (!std::memcmp(p, loader_markers, 16) && mota_gp37_pins(p + 16, 136)) return true;
 #endif
   return !std::memcmp(reinterpret_cast<void*>(0xF4000u + 48), loader_markers, 24);
 }
 
+#if defined(MESH_GP37_BLE_RECOVERY)
+static bool sd_forwarding;
+#endif
 extern "C" bool mesh_nrf52_has_s140(void) {
+#if defined(MESH_GP37_BLE_RECOVERY)
+  return sd_forwarding;
+#else
   auto* sd = reinterpret_cast<uint32_t*>(MOTA_TEST_SD_INFO);
   return sd[0] == 0x51B1E5DB && sd[1] == 0x26000;
+#endif
 }
 #endif
 
@@ -156,7 +167,18 @@ static void install_bootloader_capabilities() {
   bootloader[10] = 1u << 2;
   bootloader[12] = OTA_BL_STORAGE_STAGE_CEILING;
 
+#if defined(HELTEC_TOWER_V2)
+  bootloader[10] = 5;
+  bootloader[12] = 0x09; // SD bootloader updates, internal application fallback only
+  uint8_t* const ram_cap = bootloader + 16;
+  std::memcpy(ram_cap + 16, "MOTASTOR\x01\x00\x10\x00\x02\x00\x00\x00", 16);
+#else
+#if defined(GAT562_30S_MESH_KIT)
+  bootloader[10] = 5;
+  bootloader[12] = 0x0A;
+#endif
   uint8_t* const ram_cap = bootloader + 32;
+#endif
   std::memcpy(ram_cap, MOTA_RAM_CAP_MAGIC, sizeof(MOTA_RAM_CAP_MAGIC));
   mota_hybrid_wr16(ram_cap + 8, MOTA_RAM_CAP_ABI);
   mota_hybrid_wr16(ram_cap + 10, MOTA_HYBRID_AUTH_LEN);
@@ -848,6 +870,12 @@ static void capacity_through_handoff(const char* path, unsigned pages) {
   reset_target_memory();
   g_app_size = 696 * 1024;
   InternalFS.used = 0x13;
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && !defined(MESH_GP37_LOCAL_PACK)
+  auto* const marker = resident::marker + 8;
+  std::memcpy(resident::marker, loader_markers, 24);
+  CHECK(!ota_bootloader_ram_caps().settings_spill);
+  std::memcpy(resident::marker, "MOTALR20", 8);
+#endif
   std::memcpy(marker, loader_markers, 24);
   const unsigned budget = (180 + 4 * pages) * 1024;
   std::vector<uint8_t> bytes(budget), copy(budget);
@@ -862,8 +890,32 @@ static void capacity_through_handoff(const char* path, unsigned pages) {
   marker[23] = '3';
   for (unsigned i = 0; i < 128; ++i) marker[24 + i] = i;
   std::memcpy(marker + 24 + 64, manifest.image_hash, 32);
+  mh32(marker + 24 + 96, reinterpret_cast<const uint8_t*>(MOTA_PREAPP_END), g_app_size);
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && defined(MESH_GP37_LOCAL_PACK)
+  CHECK(!ota_bootloader_ram_caps().resident_pins);
+  marker[23] = '4';
+  CHECK(!ota_bootloader_ram_caps().resident_pins);
+  marker[23] = '5';
+  mh32(marker + 24 + 32, tail_view(0xd000), 25 * 4096);
+  CHECK(ota_bootloader_ram_caps().resident_pins == marker + 24);
+  CHECK(!ota_preapp_capacity(ota_bootloader_ram_caps()));
+  sd_forwarding = true;
+  ota_s140_loan = true;
+  CHECK(!ota_preapp_capacity(ota_bootloader_ram_caps()));
+  sd_forwarding = false;
+  CHECK(ota_preapp_capacity(ota_bootloader_ram_caps()) == 17 * 4096);
+  CHECK(!mota_preapp_span(0xd000, 1));
+#elif defined(MESH_GP37_RETAIN_LOW_RAM)
+  s140_intact = 0;
+  zephyr_intact = pages == 29;
+  sd_forwarding = true;
+  CHECK(!ota_preapp_capacity(ota_bootloader_ram_caps()));
+  sd_forwarding = false;
+  CHECK(ota_preapp_capacity(ota_bootloader_ram_caps()) == pages * 4096);
+#else
   s140_intact = ota_s140_loan = pages == 37;
   zephyr_intact = pages == 24;
+#endif
 #endif
   OtaStoreFlashNrf52 store, other;
   auto check_budget = [&](bool held) {
@@ -871,7 +923,14 @@ static void capacity_through_handoff(const char* path, unsigned pages) {
     const auto writes = g_flash_writes;
     char reply[120];
     ota_ram_caps_reply(reply, sizeof(reply), caps, &store);
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && defined(MESH_GP37_LOCAL_PACK)
+    CHECK(std::strstr(reply, " spill=24576 preapp=49152 lowram=20480"));
+#elif defined(MESH_GP37_RETAIN_LOW_RAM)
+    CHECK(std::strstr(reply, pages == 29 ? " spill=24576 preapp=98304 lowram=20480" :
+                                           " spill=24576 preapp=151552 lowram=20480"));
+#else
     CHECK(std::strstr(reply, pages == 37 ? " spill=24576 preapp=151552" : " spill=24576 preapp=98304"));
+#endif
     CHECK(ota_delta_estimate(store.capacity(), caps, &store) == budget);
     if (held) {
       ota_ram_caps_reply(reply, sizeof(reply), caps, &other);
@@ -885,6 +944,18 @@ static void capacity_through_handoff(const char* path, unsigned pages) {
   CHECK(store.plan_layout(false, g_app_size, 205 + 4 * manifest.block_count, manifest.payload_size, false));
   CHECK(store.begin(budget) && store.preapp_bytes() == pages * 4096);
   CHECK(store.write(0, bytes.data(), budget - 16384));
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && defined(MESH_GP37_LOCAL_PACK)
+  CHECK(!std::memcmp(reinterpret_cast<void*>(0x20001000u), bytes.data() + 164 * 1024, 20 * 1024));
+  CHECK(!*reinterpret_cast<uint8_t*>(0x20000fffu) && !*reinterpret_cast<uint8_t*>(0x20006000u));
+  CHECK(!std::memcmp(g_tail, bytes.data() + 184 * 1024, 48 * 1024));
+  for (unsigned i = 48 * 1024; i < sizeof g_tail; ++i) CHECK(g_tail[i] == 0xff);
+#elif defined(MESH_GP37_RETAIN_LOW_RAM)
+  const unsigned physical = (pages - 5) * 4096;
+  CHECK(!std::memcmp(reinterpret_cast<void*>(0x20001000u), bytes.data() + 164 * 1024 + physical, 20 * 1024));
+  CHECK(!*reinterpret_cast<uint8_t*>(0x20000fffu) && !*reinterpret_cast<uint8_t*>(0x20006000u));
+  CHECK(!std::memcmp(tail_view(0x26000 - physical), bytes.data() + 164 * 1024, physical));
+  for (unsigned i = 0; i < sizeof g_tail - physical; ++i) CHECK(g_tail[i] == 0xff);
+#endif
   check_budget(false);
   CHECK(store.write(budget - 16384, bytes.data() + budget - 16384, 16384));
   check_budget(true);
@@ -1008,6 +1079,11 @@ static void loan_gates() {
   CHECK(ota_delta_estimate(store.capacity(), ota_bootloader_ram_caps()) == normal);
   CHECK(plan_delta(store, normal) && !plan_delta(store, normal + 1));
   ota_s140_loan = true;
+#if defined(MESH_GP37_BLE_RECOVERY)
+  sd_forwarding = true;
+  CHECK(!mota_preapp_no_softdevice() && !plan_delta(store, normal + 1));
+  sd_forwarding = false;
+#endif
   CHECK(!resident_destination() && !plan(store));
   CHECK(!ota_ram_caps_scan_aligned(marker - 16, 16 + 23).preapp);
   CHECK(ota_ram_caps_scan_aligned(marker - 16, 16 + 24).preapp);
@@ -1105,7 +1181,11 @@ static void loan_lifecycle() {
   ota_s140_loan = false;
   s140_intact = -1;
   OtaStoreFlashNrf52 cold;
+#if defined(MESH_GP37_BLE_RECOVERY)
+  CHECK(!mesh_nrf52_has_s140() && !ota_s140_intact());
+#else
   CHECK(mesh_nrf52_has_s140() && !ota_s140_intact());
+#endif
   CHECK(!cold.reopen() && !mota_hybrid_auth_valid(auth));
   auto* const staged = reinterpret_cast<uint8_t*>(0xD6000);
   CHECK(!std::memcmp(staged, MOTA_MAGIC, 4));
@@ -1142,6 +1222,8 @@ static void tiered_loader() {
   std::memset(pins + 96, 0, 32); // single application pair
   CHECK(ota_resident_pins() == pins && !resident_app_pinned(pins + 96));
   CHECK(!resident_restore_needed(0xB8));
+  CHECK(!probe()); // Valid loader, but this running app is not enrolled.
+  mh32(pins + 64, reinterpret_cast<const uint8_t*>(MOTA_PREAPP_END), g_app_size);
   CHECK(probe());
   marker[23] = '2';
   CHECK(!store.begin(53666));
@@ -1178,6 +1260,9 @@ static void tiered_loader() {
   zephyr_intact = 1;
   CHECK(!resident_restore_needed(0) && !resident_restore_needed(0xA9));
   CHECK(!resident_restore_needed(0xB9) && resident_restore_needed(0xB8));
+#if defined(MESH_GP37_BLE_RECOVERY)
+  CHECK(resident_restore_needed(0xA7));
+#endif
   CHECK(resident_destination() == RESIDENT_S140 && plan(store) && !probe());
   CHECK(mota_gp37_storage_begin() == 0xE000);
   char reply[120];
@@ -1196,6 +1281,13 @@ static void tiered_loader() {
   CHECK(!std::memcmp(tail_view(0xE000), data.data() + first, 24 * 4096));
   CHECK(store.write(size - 16384, data.data() + size - 16384, 16384));
   CHECK(store.finalize() && ota_settings().owner == &store);
+  // The full-size app leaves the delta prefix at 0xD6000. Its last 11
+  // pages are also the internal bootloader package slot. Verify the
+  // physical bytes, not just the advertised capacity or logical reads.
+  constexpr uint32_t shared = MOTA_NRF52_SHARED_BOOT_STAGE_START;
+  static_assert(MOTA_NRF52_APP_END - shared == 44u * 1024u);
+  CHECK(!std::memcmp(reinterpret_cast<const void*>(shared),
+                     data.data() + (shared - 0xD6000u), 44u * 1024u));
   std::vector<uint8_t> copy(size);
   CHECK(store.read(0, copy.data(), size) && copy == data);
   uint8_t hash[32] = {2};
@@ -1327,6 +1419,58 @@ static void split_s140_lifecycle() {
 int main(int argc, char** argv) {
   map_target_region(FLASH_MAP_START, FLASH_MAP_SIZE);
   map_target_region(RAM_MAP_START, RAM_MAP_SIZE);
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && defined(MESH_GP37_LOCAL_PACK)
+  CHECK(argc == 2);
+  resident::capacity_through_handoff(argv[1], 17);
+  std::puts("PASS: SD05 signed delta crosses low RAM, protected flash and settings");
+  std::puts("1 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  return 0;
+#elif defined(MESH_GP37_RETAIN_LOW_RAM)
+  CHECK(argc == 3);
+  resident::capacity_through_handoff(argv[1], 29);
+  std::puts("PASS: Zephyr recovery with five retained pages");
+  resident::capacity_through_handoff(argv[2], 42);
+  std::puts("PASS: full flash loan with five retained pages");
+  std::puts("2 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  return 0;
+#endif
+#if MOTA_PREAPP_PAGES == 37 && (defined(HELTEC_TOWER_V2) || defined(GAT562_30S_MESH_KIT))
+  // These field loaders have no older SD02 lab layout. Exercise only the
+  // SD03 flows with the actual board's capability record sequence.
+  using namespace mesh::ota;
+  CHECK(argc == 3);
+  reset_target_memory();
+  auto* bl = reinterpret_cast<uint8_t*>(MOTA_NRF52_BL_START);
+  auto* marker = resident::marker;
+  std::memcpy(marker, loader_markers, 24);
+  CHECK(!ota_bootloader_ram_caps().present);
+  marker[23] = '3';
+  for (unsigned i = 0; i < 128; ++i) marker[24 + i] = i;
+  CHECK(ota_bootloader_ram_caps().resident_pins == marker + 24);
+  CHECK(ota_nrf52_effective_stage_ceiling() == 0xED000);
+#if defined(HELTEC_TOWER_V2)
+  CHECK(!ota_bootloader_update_caps().present);
+  for (auto flag : {0, 1, 0x14}) {
+    bl[44] = flag;
+    CHECK(!ota_bootloader_ram_caps().present && !ota_bootloader_app_caps().present);
+    CHECK(ota_nrf52_effective_stage_ceiling() == 0xD4000);
+  }
+  bl[44] = 2;
+  bl[12] = 0x0A;
+#else
+  CHECK(ota_bootloader_update_caps().present);
+  bl[12] = 0x09;
+#endif
+  CHECK(!ota_bootloader_app_caps().present && !ota_bootloader_ram_caps().present);
+  CHECK(ota_nrf52_effective_stage_ceiling() == 0xD4000 && !g_flash_writes);
+  std::puts("PASS: GP37 exact field loader capabilities");
+  resident::capacity_through_handoff(argv[1], 24);
+  std::puts("PASS: GP37 signed 276 KiB Zephyr delta");
+  resident::capacity_through_handoff(argv[2], 37);
+  std::puts("PASS: GP37 signed 328 KiB S140 loan delta");
+  std::puts("3 OtaStoreFlashNrf52 hybrid lifecycle checks passed");
+  return 0;
+#endif
   full_hybrid_lifecycle_crosses_the_backing_boundary();
   std::puts("PASS: hybrid boundary lifecycle");
   split_trailer_is_committed_to_flash_and_ram();

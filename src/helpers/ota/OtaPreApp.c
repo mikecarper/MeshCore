@@ -28,11 +28,28 @@ bool mota_preapp_loader_present(void) {
     match = p + 16;
   }
   if (!match || match > end - 16) return false;
+#if MOTA_PREAPP_PAGES == 37 && defined(HELTEC_TOWER_V2)
+  if (memcmp(match, "MOTASTOR\x01\x00\x10\x00\x02\x00\x00\x00", 16)) return false;
+#endif
   if (!memcmp(match, "MOTASTOR", 8)) match += 16;
+#if defined(MESH_GP37_RETAIN_LOW_RAM) && !defined(MESH_GP37_LOCAL_PACK)
+  if (match > end - 8 || memcmp(match, "MOTALR20", 8)) return false;
+  match += 8;
+#endif
 #if MOTA_PREAPP_PAGES == 37
-  return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16) &&
-         (!memcmp(match + 16, MOTA_RESIDENT_MARKER, 8) ||
-          mota_gp37_pins(match + 16, end - (match + 16)));
+  if (match > end - 24 || memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16)) return false;
+#if defined(MESH_GP37_BLE_RECOVERY)
+  // The paired profiles bind the board and app lengths in this extension.
+  // Never grant a loan to a probe or an older direct-MBR SD02 loader.
+  uint32_t extension[3];
+  if ((size_t)(end - match) < 152 + sizeof(extension)) return false;
+  memcpy(extension, match + 152, sizeof(extension));
+  if (extension[0] != MOTA_TARGET_ID || !extension[1] ||
+      extension[1] > 696u * 1024u || extension[2] > 696u * 1024u) return false;
+#elif !defined(HELTEC_TOWER_V2) && !defined(GAT562_30S_MESH_KIT)
+  if (!memcmp(match + 16, MOTA_RESIDENT_MARKER, 8)) return true;
+#endif
+  return mota_gp37_pins(match + 16, end - (match + 16)) != NULL;
 #elif defined(MESH_NRF52_RESIDENT_UPDATE)
   return match <= end - 24 && !memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER MOTA_RESIDENT_MARKER, 24);
 #else

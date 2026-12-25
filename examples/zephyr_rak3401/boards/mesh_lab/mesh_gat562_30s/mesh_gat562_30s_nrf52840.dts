@@ -1,0 +1,40 @@
+/dts-v1/;
+#include "../mesh_nrf52840.dtsi"
+
+/ {
+	model = "GAT562 30S";
+	compatible = "mtools,gat562_30s";
+
+	leds {
+		compatible = "gpio-leds";
+		status_led: led-0 {
+			gpios = <&gpio1 3 GPIO_ACTIVE_HIGH>;
+			label = "Status LED";
+		};
+	};
+
+	buttons {
+		compatible = "gpio-keys";
+		user_button: button-0 {
+			gpios = <&gpio0 9 (GPIO_PULL_UP | GPIO_ACTIVE_LOW)>;
+			zephyr,code = <INPUT_KEY_0>;
+		};
+	};
+
+	aliases {
+		sw0 = &user_button;
+	};
+};
+
+&gpio1 {
+	lora-power-off {
+		gpio-hog;
+		gpios = <5 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+	buzzer-off {
+		gpio-hog;
+		gpios = <2 GPIO_ACTIVE_HIGH>;
+		output-low;
+	};
+};

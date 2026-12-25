@@ -579,7 +579,11 @@ void ota_reboot_to_apply() {                   // public: set the apply magic + 
   }
 #endif
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-  if (resident_request == RESIDENT_APPLY || resident_request == RESIDENT_PROBE) {
+  if (resident_request == RESIDENT_APPLY || resident_request == RESIDENT_PROBE
+#if defined(MESH_GP37_BLE_RECOVERY)
+      || resident_request == GP37_LOAN_REQUEST || resident_request == GP37_RELEASE_REQUEST
+#endif
+  ) {
     ota_nrf52_set_reset_handoff(ota_nrf52_clear_reset_reasons() ? resident_request : 0u, 0u);
     NVIC_SystemReset();
     return;
@@ -1709,7 +1713,7 @@ static bool ota_apply_mota_nrf52_external(Store& store, const SignerAllowlist& a
 #if defined(OTA_SD_BOOTLOADER_UPDATE) || defined(OTA_QSPI_BOOTLOADER_UPDATE) || \
     defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
 static uint16_t ota_runtime_softdevice_fwid() {
-  // Nordic's S140 information structure lives at MBR(0x1000) + 0x2000;
+  // Nordic's SoftDevice information structure lives at MBR(0x1000) + 0x2000;
   // FWID is the little-endian uint16 at +0x0C.
   return *(const volatile uint16_t*)(uintptr_t)0x0000300Cu;
 }
@@ -1868,7 +1872,7 @@ static bool ota_prepare_bootloader_update_external(Store& store,
   }
 #endif
   const OtaBootloaderContinuityGate continuity = ota_bootloader_continuity_gate(
-      installed, candidate, m.fw_version, OTA_BOOT_CONTINUITY_FAMILY_S140,
+      installed, candidate, m.fw_version, OTA_BOOT_CONTINUITY_FAMILY,
       ota_runtime_softdevice_fwid(), mota_nrf52_app_base(),
       OTA_BOOT_CONTINUITY_LAYOUT_ABI);
   if (continuity != OTA_BOOT_CONTINUITY_OK) {
@@ -1931,7 +1935,7 @@ bool ota_apply_mota_nrf52(OtaStoreSdNrf52& store, const SignerAllowlist& allow,
   OtaBootloaderIdentity installed;
   if (!ota_installed_bootloader_identity(installed) ||
       !ota_bootloader_sd_retained_auth_ready(
-          installed, OTA_BOOT_CONTINUITY_FAMILY_S140,
+          installed, OTA_BOOT_CONTINUITY_FAMILY,
           ota_runtime_softdevice_fwid(), mota_nrf52_app_base(),
           OTA_BOOT_CONTINUITY_LAYOUT_ABI)) {
     st = ApplyState();
@@ -1960,7 +1964,7 @@ bool ota_prepare_bootloader_update_nrf52(OtaStoreSdNrf52& store,
   g_nrf52_apply_store = nullptr;
 #endif
   if (!ota_bootloader_sd_retained_auth_ready(
-          installed, OTA_BOOT_CONTINUITY_FAMILY_S140,
+          installed, OTA_BOOT_CONTINUITY_FAMILY,
           ota_runtime_softdevice_fwid(), mota_nrf52_app_base(),
           OTA_BOOT_CONTINUITY_LAYOUT_ABI)) {
     st = ApplyState();
@@ -2116,7 +2120,7 @@ bool ota_prepare_bootloader_update_nrf52(OtaStoreFlashNrf52& store,
 #endif
 #endif
   const OtaBootloaderContinuityGate continuity = ota_bootloader_continuity_gate(
-      installed, candidate, m.fw_version, OTA_BOOT_CONTINUITY_FAMILY_S140,
+      installed, candidate, m.fw_version, OTA_BOOT_CONTINUITY_FAMILY,
       ota_runtime_softdevice_fwid(), mota_nrf52_app_base(),
       OTA_BOOT_CONTINUITY_LAYOUT_ABI);
   if (continuity != OTA_BOOT_CONTINUITY_OK) {

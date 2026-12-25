@@ -22,6 +22,9 @@ ENTRY erase(uint32_t page) { return sd_flash_page_erase(page); }
 ENTRY program(uint32_t *dst, uint32_t *src, uint32_t n) { return sd_flash_write(dst, src, n); }
 ENTRY wait_event() { return sd_app_evt_wait(); }
 ENTRY probe(uint32_t a, uint32_t b, uint32_t c, uint32_t d) { return four_args(a,b,c,d); }
+#if defined(MESH_GP37_BLE_RECOVERY)
+ENTRY route(uint32_t magic) { return gp37_capture_route(magic); }
+#endif
 ENTRY allowed(uint32_t address) { return mesh_nvmc_address_allowed(address); }
 #if MOTA_PREAPP_PAGES == 37
 // The hybrid store fixture covers the full digest and loan policy. Supply
@@ -38,9 +41,14 @@ class OptionalS140Test(unittest.TestCase):
         self.run_profile(24)
 
     def test_gp37_direct_mbr(self):
-        self.run_profile(37)
+        for board in (None, "HELTEC_TOWER_V2", "GAT562_30S_MESH_KIT"):
+            with self.subTest(board=board):
+                self.run_profile(37, board)
 
-    def run_profile(self, pages):
+    def test_gp37_recovery_routing(self):
+        self.run_profile(37, "HELTEC_T096", recovery=True)
+
+    def run_profile(self, pages, board=None, recovery=False):
         try:
             from unicorn import UC_HOOK_INTR, UC_HOOK_MEM_WRITE
             from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
@@ -68,6 +76,8 @@ class OptionalS140Test(unittest.TestCase):
                 "-ffreestanding", "-DNRF52_PLATFORM", "-DNRF52840_XXAA",
                 "-DMESH_NRF52_OPTIONAL_S140=1", f"-DMOTA_PREAPP_PAGES={pages}",
                 "-DMESH_NRF52_RESIDENT_UPDATE=1",
+                *([f"-D{board}=1"] if board else []),
+                *(["-DMESH_GP37_BLE_RECOVERY=1", "-DMOTA_TARGET_ID=0x5A009610"] if recovery else []),
                 "-I", HELPERS, "-I", nordic / "nrfx/mdk", "-I", sdk, "-I", cmsis,
                 "-include", HELPERS / "SoftDeviceSvcCompat.h",
                 "-Wl,-Ttext=0x26000", "-Wl,-Tdata=0x20001000", "-Wl,-e,enabled",
@@ -118,7 +128,16 @@ class OptionalS140Test(unittest.TestCase):
 
         marker = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536) + b"MOTAFS01"
         if pages == 37:
-            self.check_gp37(app, preapp, marker, ram, svcs, erases)
+            if recovery:
+                # Only a loader-confirmed SD boot may issue Nordic SVCs.
+                self.assertEqual(app.call("route", 0x66), 0)
+                self.assertEqual(app.call("probe", 1, 2, 3, 4), 0x123)
+                self.assertEqual(svcs.pop(), (0x80, [1, 2, 3, 4]))
+                for magic in (0x67, 0x64, 0, 0x65):
+                    self.assertEqual(app.call("route", magic), int(magic == 0x65))
+                    self.assertEqual(app.call("enabled", ram), 0)
+                    self.assertFalse(svcs)
+            self.check_gp37(app, preapp, marker, ram, svcs, erases, board)
             return
 
         # Only the dedicated GP24 writer may touch [0xE000, 0x26000).
@@ -178,7 +197,7 @@ class OptionalS140Test(unittest.TestCase):
         self.assertEqual(svcs[1][1][:3], [0xED000, ram, 1])
         self.assertEqual(svcs[2][1], [1, 2, 3, 4])
 
-    def check_gp37(self, app, preapp, marker, ram, svcs, erases):
+    def check_gp37(self, app, preapp, marker, ram, svcs, erases, board):
         try:
             from intelhex import IntelHex
         except ImportError as exc:
@@ -193,7 +212,11 @@ class OptionalS140Test(unittest.TestCase):
                          "2e31ca4bcb7d24368e9ccc1c26b6d0f40b7aea268961fe8836f93a70be576695")
         cpu = app.cpu
         cpu.mem_write(0x1000, s140)
-        valid = marker + b"MOTAGP37MOTASD02"
+        if board == "HELTEC_TOWER_V2":
+            marker = marker[:16] + b"MOTASTOR" + struct.pack("<HHI", 1, 16, 2) + marker[16:]
+        valid = marker + (b"MOTAGP37MOTASD03" + bytes(range(128)) if board else b"MOTAGP37MOTASD02")
+        if board == "HELTEC_T096":
+            valid += struct.pack("<III", 0x5A009610, 696 * 1024, 0)
         cpu.mem_write(0xF4000, valid)
         mbr = cpu.mem_read(0, 4096)
         code = cpu.mem_read(0x26000, 4096)
@@ -210,13 +233,25 @@ class OptionalS140Test(unittest.TestCase):
             self.assertEqual(app.word(0xED000), app.word(ram))
             self.assertEqual(svcs, [])
 
-        # Even an exact S140 image never owns SDK services on GP37.
+        # A loan uses direct MBR dispatch even with an exact S140 stored.
         direct_mbr()
         for address in (0x1000, 0x3004, 0xE000, 0x25FFC):
             self.assertEqual(app.call("allowed", address), 0)
             self.assertEqual(preapp(address), -1)
         self.assertEqual(cpu.mem_read(0x1000, len(s140)), s140)
         self.assertEqual(app.call("permit", 0x1000), 0x1000)
+        if board:
+            cpu.mem_write(0xF4000, marker + b"MOTAGP37MOTASD02")
+            self.assertEqual(preapp(0x1000), -1)
+        if board == "HELTEC_T096":
+            for extension in (bytes(12), struct.pack("<III", 0x5A340110, 696 * 1024, 0)):
+                cpu.mem_write(0xF4000, valid[:-12] + extension)
+                self.assertEqual(preapp(0x1000), -1)
+        if board == "HELTEC_TOWER_V2":
+            cpu.mem_write(0xF4000, valid[:16] + valid[32:])
+            self.assertEqual(preapp(0x1000), -1)
+            cpu.mem_write(0xF4000, valid[:28] + b"\x14" + valid[29:])
+            self.assertEqual(preapp(0x1000), -1)
         for invalid in (b"MOTAGP24MOTASD01", b"MOTAGP24MOTASD02", b"MOTAGP37MOTASD01",
                         b"MOTAGP37MOTASD0\xff"):
             cpu.mem_write(0xF4000, marker + invalid)
@@ -269,7 +304,7 @@ class OptionalS140Test(unittest.TestCase):
         self.assertEqual(cpu.mem_read(0xF4000, len(valid)), valid)
         # Only the pinned three-tier loader may use the Zephyr tail.
         sd03 = marker + b"MOTAGP37MOTASD03"
-        cpu.mem_write(0xF4000, sd03)
+        cpu.mem_write(0xF4000, sd03 + bytes(128))
         self.assertEqual(app.call("permit", 0xE000), 0xE000)
         self.assertEqual(preapp(0xE000), -1)
         cpu.mem_write(0xF4000, sd03 + bytes(range(128)))

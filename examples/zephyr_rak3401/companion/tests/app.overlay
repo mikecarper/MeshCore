@@ -1,0 +1,11 @@
+/* Link-only fixture. Never write to a deployed Companion's app slot. */
+#include "../../bench.overlay"
+&bench { reg = <0x26000 0x40000>; };
+&flash0 {
+    partitions {
+        storage_partition: partition@d2000 {
+            reg = <0xd2000 0x2000>;
+            label = "storage";
+        };
+    };
+};

@@ -20,6 +20,8 @@ else:
     import package_resident as pkg
 
 ml = pkg.ml
+GP37_TARGETS = (("rak3401", 0x5A340110), ("t096", 0x5A009610),
+                ("gat562_30s", 0x5A056210), ("tower_v2", 0x5A000210))
 
 
 def write_hex(path, address, data):
@@ -48,11 +50,11 @@ class TestResident(unittest.TestCase):
         write_hex(self.args.s140, 0, b"MBR".ljust(4096, b"\xff") + b"test-S140")
         # Only synthetic inputs use substitute pins. Each board has a distinct fixture.
         vectors = struct.pack("<II", 0x20018000, 0x1009)
-        self.bins = {name: vectors + name.encode("ascii") for name in pkg.BOARDS}
+        self.bins = {name: vectors + name.encode("ascii") for name in pkg.GP37_BOARDS}
         boards = {name: replace(board, zephyr_sha256=sha256(self.bins[name]).hexdigest())
                   for name, board in pkg.BOARDS.items()}
-        gp37 = {name: replace(board, tag=board.tag + 0x10, pages=37)
-                for name, board in boards.items()}
+        gp37 = {name: replace(board, zephyr_sha256=sha256(self.bins[name]).hexdigest())
+                for name, board in pkg.GP37_BOARDS.items()}
         for p in (patch.object(pkg, "BOARDS", boards),
                   patch.object(pkg, "GP37_BOARDS", gp37),
                   patch.object(pkg, "S140_SHA256", sha256(self.sd).hexdigest())):
@@ -66,6 +68,41 @@ class TestResident(unittest.TestCase):
         self.board = pkg.BOARDS[name]
         self.app = app_image(self.board)
         write_hex(self.args.app, 0x26000, self.app)
+
+    def test_local_pack_needs_matching_firmware_and_no_radio_stack_files(self):
+        self.args.gp37 = True
+        self.args.local_pack = True
+        self.args.key = None
+        app = app_image(pkg.GP37_BOARDS["rak3401"], marker=b"MCRFSD37 MCRFPK04")
+        write_hex(self.args.app, pkg.APP_BASE, app)
+        with self.assertRaises(ValueError):
+            pkg.package(self.args)
+        self.args.zephyr = None
+        self.args.app2 = self.args.app.with_name("app2.hex")
+        write_hex(self.args.app2, pkg.APP_BASE, app_image(pkg.GP37_BOARDS["rak3401"], marker=b"MCRFSD37"))
+        with self.assertRaises(ValueError):
+            pkg.package(self.args)
+        self.args.app2 = None
+        with redirect_stdout(StringIO()):
+            pkg.package(self.args)
+        self.assertEqual({p.name for p in self.args.out.iterdir()}, {"app.bin", "resident.h"})
+        self.assertIn("#define MOTA_GP37_LOCAL_PACK 1", (self.args.out / "resident.h").read_text())
+        self.assertNotIn("MOTA_GP37_RETAIN_LOW_RAM", (self.args.out / "resident.h").read_text())
+
+    def test_low_ram_needs_a_matched_pair(self):
+        self.args.gp37 = self.args.local_pack = True
+        self.args.key = self.args.zephyr = None
+        self.args.app2 = self.args.app.with_name("app2.hex")
+        board = pkg.GP37_BOARDS["rak3401"]
+        write_hex(self.args.app, pkg.APP_BASE, app_image(board, marker=b"MCRFSD37 MCRFPK05"))
+        for suffix in (b"04", b"04 MCRFPK05"):
+            write_hex(self.args.app2, pkg.APP_BASE, app_image(board, marker=b"MCRFSD37 MCRFPK" + suffix))
+            with self.assertRaises(ValueError):
+                pkg.package(self.args)
+        write_hex(self.args.app2, pkg.APP_BASE, app_image(board, marker=b"MCRFSD37 MCRFPK05 second"))
+        with redirect_stdout(StringIO()):
+            pkg.package(self.args)
+        self.assertIn("#define MOTA_GP37_RETAIN_LOW_RAM 1", (self.args.out / "resident.h").read_text())
 
     def test_second_application_is_separately_pinned(self):
         self.args.app2 = self.args.app.with_name("app2.hex")
@@ -124,11 +161,29 @@ class TestResident(unittest.TestCase):
                     corrupt[offset] ^= 1
                     self.assertTrue(ml.verify(ml.parse_container(bytes(corrupt)), expect_pub=pub))
 
+    def test_field_only_profiles_require_gp37_and_the_exact_hardware(self):
+        for name, hw in (("gat562_30s", "GAT562_30S_Mesh_Kit"), ("tower_v2", "Heltec_tower_v2")):
+            self.args.board = name
+            self.args.gp37 = False
+            with self.assertRaisesRegex(ValueError, "requires --gp37"):
+                pkg.package(self.args)
+            self.args.gp37 = True
+            board = pkg.GP37_BOARDS[name]
+            self.assertEqual(board.app_hw, hw)
+            wrong = replace(board, app_hw="Heltec_t096")
+            write_hex(self.args.app, pkg.APP_BASE, app_image(wrong, marker=b"MCRFSD37"))
+            with self.assertRaisesRegex(ValueError, "wrong board"):
+                pkg.package(self.args)
+            write_hex(self.args.app, pkg.APP_BASE, app_image(board, marker=b"MCRFSD37"))
+            self.args.zephyr.write_bytes(self.bins["t096"])
+            with self.assertRaisesRegex(ValueError, "unrecognized packed"):
+                pkg.package(self.args)
+
     def test_gp37_only_emits_s140_return_and_preserves_the_second_target_slot(self):
         self.args.gp37 = True
         self.args.zephyr = None
         pub = ml.ed25519_public_bytes(pkg.signing_key(self.args.key))
-        for name, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
+        for name, tag in GP37_TARGETS:
             board = pkg.GP37_BOARDS[name]
             self.args.board = name
             first = app_image(board, marker=b"MCRFSD37")
@@ -163,10 +218,10 @@ class TestResident(unittest.TestCase):
                 self.check_digest(header, "S140", self.sd)
                 self.check_digest(header, "S140_FILE", raw[:201] + bytes(4) + raw[205:])
 
-    def test_gp37_optional_zephyr_both_boards(self):
+    def test_gp37_optional_zephyr_all_boards(self):
         self.args.gp37 = True
         pub = ml.ed25519_public_bytes(pkg.signing_key(self.args.key))
-        for name, tag in (("rak3401", 0x5A340110), ("t096", 0x5A009610)):
+        for name, tag in GP37_TARGETS:
             board = pkg.GP37_BOARDS[name]
             self.args.board = name
             self.args.zephyr.write_bytes(self.bins[name])

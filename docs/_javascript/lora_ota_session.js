@@ -555,7 +555,7 @@
       const paired = checks.gpProfile(dest.targetId,dest.hwId);
       const resident = paired && await this.remote('ota resident');
       let pinned = false;
-      if (paired?.name === 'GP37' && / MCRFSD37 tiers=3$/.test(resident)) {
+      if (paired?.name === 'GP37' && / MCRFSD37 tiers=3(?: dfu=1(?: MCRFLR20)?)?$/.test(resident)) {
         const pins = /^app=([a-f0-9]{64}) app2=([a-f0-9]{64})$/i.exec(await this.remote('ota resident apps'));
         pinned = !!pins && pins.slice(1).some(pin=>!/^0+$/.test(pin) && pin.toLowerCase()===checks.hex(this.info.imageHash));
         if (!pinned) throw Error('This firmware is not one of the two images pinned in the paired loader.');

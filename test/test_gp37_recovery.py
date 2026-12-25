@@ -49,20 +49,29 @@ class GP37Recovery(unittest.TestCase):
         self.assertEqual(source.count(call), 1)
         self.assertLess(tick.index("ota::ota_ctx().manager.loop();"), tick.index(call))
 
+    def test_ble_recovery_then_restore_s140(self):
+        self.run_recovery("-DMESH_GP37_BLE_RECOVERY=1")
+
     def test_signed_policy_recovery_and_cancellation(self):
+        self.run_recovery()
+
+    def run_recovery(self, *profile):
         with tempfile.TemporaryDirectory(prefix="mc-gp37-") as tmp:
             directory = Path(tmp)
             (directory / "recovery.inc").write_text(cli_fixture())
             flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
             self.run_checked(["gcc", *flags, "-DENABLE_OTA=1", "-c", OTA / "OtaTinf.c", "-o", directory / "tinf.o"])
-            for board, target in (("RAK_3401", "0x5A340110"), ("HELTEC_T096", "0x5A009610")):
+            for board, target, hw in (("RAK_3401", "0x5A340110", "RAK_3401"),
+                                      ("HELTEC_T096", "0x5A009610", "Heltec_t096"),
+                                      ("GAT562_30S_MESH_KIT", "0x5A056210", "GAT562_30S_Mesh_Kit"),
+                                      ("HELTEC_TOWER_V2", "0x5A000210", "Heltec_tower_v2")):
                 with self.subTest(board=board):
                     self.run_checked([
-                        "g++", "-std=c++17", *flags, "-I", "src", "-I", "test/mocks", "-I", directory,
+                        "g++", "-std=c++17", *flags, *profile, "-I", "src", "-I", "test/mocks", "-I", directory,
                         "-DENABLE_OTA=1", "-DMESH_NRF52_RESIDENT_UPDATE=1", "-DMESH_NRF52_OPTIONAL_S140=1",
                         "-DMOTA_PREAPP_PAGES=37", "-DOTA_FLASH_STORE=1", "-DOTA_HYBRID_RAM_STORE=1",
                         "-DOTA_SETTINGS_SPILL=1",
-                        f"-D{board}=1", f"-DMOTA_TARGET_ID={target}",
+                        f"-D{board}=1", f"-DMOTA_TARGET_ID={target}", f'-DMOTA_HW_ID="{hw}"',
                         "test/fixtures/gp37_recovery/test.cpp", "test/fixtures/ota_security/identity_verify.cpp",
                         "src/Utils.cpp", OTA / "OtaManager.cpp", OTA / "OtaProtocol.cpp",
                         OTA / "MotaContainer.cpp", OTA / "MerkleTree.cpp", OTA / "OtaDeflate.cpp",

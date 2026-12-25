@@ -8,6 +8,9 @@
 #include "nrf52/SoftDeviceState.h"
 #if MESH_NRF52_OPTIONAL_S140
 #include "nrf52/OptionalS140.h"
+#if MOTA_PREAPP_PAGES == 37
+#include "ota/OtaResident.h"
+#endif
 #endif
 #include "nrf52/SleepCycleState.h"
 #include "nrf52/ShutdownLeds.h"
@@ -96,6 +99,11 @@ void mesh::ota::confirmBootHealth() {
 // before power management clears GPREGRET2. This also runs on boards without
 // NRF52_POWER_MANAGEMENT; the recovery policy never writes either GPREGRET.
 static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
+#if defined(MESH_GP37_BLE_RECOVERY)
+  const uint32_t entry = NRF_POWER->GPREGRET;
+  mesh::ota::ota_s140_loan = gp37_capture_route(entry);
+  if (entry == GP37_SD_ACTIVE || entry == GP37_LOAN_ACTIVE) NRF_POWER->GPREGRET = 0;
+#endif
 #if MESH_NRF52_OPTIONAL_S140
   if (!mesh_nrf52_has_s140()) {
     // The scheduler's first SVC, USB and radio IRQs belong to this app.
@@ -232,7 +240,11 @@ bool NRF52Board::rebootToUf2Bootloader() {
 }
 
 bool NRF52Board::supportsLegacyBleDfuEntry() const {
-#if MESH_NRF52_OPTIONAL_S140
+#if MOTA_PREAPP_PAGES == 37
+  // The loader may start Nordic Legacy DFU only with the verified S140
+  // outside a loan, independently of the current app's SVC route.
+  if (!mesh::ota::ota_s140_intact() || mesh::ota::ota_s140_loan) return false;
+#elif MESH_NRF52_OPTIONAL_S140
   if (!mesh_nrf52_has_s140()) return false;
 #endif
   mesh::Nrf52BootloaderRegion region;
@@ -248,7 +260,9 @@ bool NRF52Board::supportsLegacyBleDfuEntry() const {
 }
 
 bool NRF52Board::rebootToBleBootloader(bool legacy_only) {
-#if MESH_NRF52_OPTIONAL_S140
+#if MOTA_PREAPP_PAGES == 37
+  if (!legacy_only) return false;
+#elif MESH_NRF52_OPTIONAL_S140
   if (!mesh_nrf52_has_s140()) return false;
 #endif
   if (legacy_only) {

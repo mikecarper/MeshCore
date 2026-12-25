@@ -32,7 +32,7 @@ def uf2(start: int, count: int, family: int = 0xADA52840) -> bytes:
 
 class Nrf52Uf2SlotTest(unittest.TestCase):
     def test_ota_repeater_limit_includes_layout_and_endf_on_both_softdevices(self):
-        for base, size in ((0x26000, 696 * 1024), (0x27000, 692 * 1024)):
+        for base, size in ((0x1C000, 696 * 1024), (0x26000, 696 * 1024), (0x27000, 692 * 1024)):
             for flags in (0, ml.NRF52_LAYOUT_FLAG_HYBRID_RAM,
                           ml.NRF52_LAYOUT_FLAG_AUTO_STORE | ml.NRF52_LAYOUT_FLAG_HYBRID_RAM):
                 with self.subTest(base=base, flags=flags):
@@ -41,7 +41,7 @@ class Nrf52Uf2SlotTest(unittest.TestCase):
                     app = ml.ensure_endf(ml.ensure_nrf52_layout(code, layout))[0]
                     self.assertEqual(check_repeater_size(app, target="test_repeater"), layout)
                     over = ml.ensure_endf(ml.ensure_nrf52_layout(code + b"x", layout))[0]
-                    with self.assertRaisesRegex(ValueError, "0xD4000.*by 1 B"):
+                    with self.assertRaisesRegex(ValueError, f"0x{base + size:X}.*by 1 B"):
                         check_repeater_size(over, target="test_repeater")
                     with self.assertRaisesRegex(ValueError, "layout and EndF"):
                         check_repeater_size(app[:-1], target="test_repeater")

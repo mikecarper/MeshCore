@@ -54,10 +54,11 @@ protected:
   virtual uint16_t responseFrameCapacity() const { return 197; }
 
 private:
+  friend class FolderMotaStore;
   uint16_t responsePayloadCapacity() const;
   // Send a request (op+args) and read its response header; on OK, `payload` (if non-null) receives
   // `payload_len` bytes. Returns true iff a well-formed OK response for `op` arrived in time.
-  bool txn(uint8_t op, const uint8_t* args, uint8_t arglen, uint8_t* payload, uint32_t payload_len);
+  bool txn(uint8_t op, const uint8_t* args, uint16_t arglen, uint8_t* payload, uint32_t payload_len);
   bool readByteT(uint8_t& b, uint32_t started); // within the shared response deadline
   bool readExact(uint8_t* b, uint32_t n, uint32_t started);
   int readTrackedByte();

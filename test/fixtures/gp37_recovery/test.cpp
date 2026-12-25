@@ -90,7 +90,7 @@ OtaContext::OtaContext() {
   running = {};
   running.valid = true;
   running.target_id = RESIDENT_BOARD;
-  strcpy(running.hw_id, RESIDENT_BOARD == 0x5A340110 ? "RAK_3401" : "Heltec_t096");
+  strcpy(running.hw_id, MOTA_HW_ID);
   memset(running.body_hash, 0xA5, 8);
   allow.add(public_key);
   manager.begin(RESIDENT_BOARD, [](void* ctx, const uint8_t*, uint16_t, bool) {
@@ -162,6 +162,39 @@ static void deliver(OtaContext& c, Manifest m, bool accept, bool corrupt = false
     assert(c.manager.fetchState() == OtaManager::FAILED);
     assert(c.manager.fetchError() == OtaManager::FETCH_ERROR_MANIFEST);
     assert(!store.plans && !store.begins && !store.writes && !store.approvals && !reboot);
+  }
+}
+
+static void bootloader_admission() {
+  enum Case { Good, Loan, NoS140, NoPolicy, Untrusted, BadSignature };
+  for (int test = Good; test <= BadSignature; ++test) {
+    OtaContext c;
+    intact = test != NoS140;
+    ota_s140_loan = test == Loan;
+    c.manager.set_accept_bootloader(true);
+    if (test == NoPolicy) c.manager.set_manifest_admission(nullptr, nullptr);
+    if (test == Untrusted) c.allow.clear();
+#if defined(GAT562_30S_MESH_KIT)
+    const uint32_t target = 0xD50D2D44u;
+    const char* hw = "NRF_BL_239A0029_GAT562_DFU";
+#elif defined(HELTEC_TOWER_V2)
+    const uint32_t target = 0x1150F50Eu;
+    const char* hw = "NRF_BL_239A0071_TOWER_V2_OTA";
+#else
+    const bool rak = RESIDENT_BOARD == 0x5A340110;
+    const uint32_t target = rak ? 0x23818A80u : 0x42354C85u;
+    const char* hw = rak ? "NRF_BL_239A0029_3401_DFU" : "NRF_BL_239A0071_T096_DFU";
+#endif
+    Manifest m = manifest(target);
+    m[0] = MOTA_BOOT_FORMAT_VER;
+    m[1] = MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTLOADER;
+    wr_u32le(m.data() + 7, 0x02041701);
+    wr_u32le(m.data() + 11, 40960);
+    wr_u32le(m.data() + 15, 40960);
+    memset(m.data() + 57, 0, 32);
+    strcpy(reinterpret_cast<char*>(m.data() + 57), hw);
+    assert(c.manager.pull(m.data() + 20, target) == OtaManager::PULL_STARTED);
+    deliver(c, m, test == Good, test == BadSignature);
   }
 }
 
@@ -246,8 +279,13 @@ static void recovery_gate() {
   }
 }
 
+#if defined(MESH_GP37_BLE_RECOVERY)
+#define GP37_TIERS " tiers=3 dfu=1"
+#else
+#define GP37_TIERS " tiers=3"
+#endif
 static void recovery_completion() {
-  enum Case { Absent, AfterDelta, Legacy, PinMismatch, BadVerification };
+  enum Case { Absent, AfterDelta, Legacy, GoodReturn, PinMismatch, BadVerification };
   for (int test = Absent; test <= BadVerification; ++test) {
     OtaContext c;
     c.apply_pending = true;
@@ -255,6 +293,9 @@ static void recovery_completion() {
     assert(recovery == S140Recovery::Pending && !c.sent);
     c.apply_pending = false;
     if (test == AfterDelta) { zephyr = true; last_rc = 0xB8; }
+#if defined(MESH_GP37_BLE_RECOVERY)
+    if (test == PinMismatch || test == GoodReturn) { zephyr = true; last_rc = 0xA7; }
+#endif
     if (test == Legacy) sd03 = false;
     ota_s140_recovery_tick(c);
     deliver(c, manifest(RESIDENT_S140), true);
@@ -293,16 +334,29 @@ static void cancellation() {
 static void resident_cli() {
   OtaContext c;
   intact = true;
-  assert(command(c, "") == "resident=s140 loan=off preapp=0 restore=0A058357 MCRFSD37 tiers=3");
+  assert(command(c, "") == "resident=s140 loan=off preapp=0 restore=0A058357 MCRFSD37" GP37_TIERS);
   assert(command(c, "pins") == "s140=" + std::string(64,'1') + " zephyr=" + std::string(64,'2'));
   assert(command(c, "apps") == "app=" + std::string(64,'3') + " app2=" + std::string(64,'4'));
   assert(command(c, "loan on").find("OK") == 0);
-  assert(command(c, "status") == "resident=s140 loan=on preapp=151552 restore=0A058357 MCRFSD37 tiers=3");
+#if defined(MESH_GP37_BLE_RECOVERY)
+  assert(reboot == GP37_LOAN_REQUEST && !ota_s140_loan && c.apply_pending);
+  assert(command(c, "loan on").find("ERR") == 0);
+  c.apply_pending = false;
+  reboot = 0;
+  ota_s140_loan = true; // New boot with confirmed direct MBR routing.
+#endif
+  assert(command(c, "status") == "resident=s140 loan=on preapp=151552 restore=0A058357 MCRFSD37" GP37_TIERS);
   char mid[9];
   mesh::Utils::toHex(mid, ZEPHYR_MID, 4);
   const auto pull = std::string("pull ") + mid;
   assert(command(c, pull).find("ERR") == 0);
   assert(command(c, "loan off").find("OK") == 0);
+#if defined(MESH_GP37_BLE_RECOVERY)
+  assert(reboot == GP37_RELEASE_REQUEST && ota_s140_loan && c.apply_pending);
+  c.apply_pending = false;
+  reboot = 0;
+  ota_s140_loan = false;
+#endif
   assert(command(c, "pull 0A058357").find("ERR") == 0);
   assert(command(c, pull) == "OK resident pull");
   assert(command(c, "loan on").find("ERR") == 0 && !ota_s140_loan);
@@ -316,9 +370,14 @@ static void resident_cli() {
 static void zephyr_cli() {
   OtaContext c;
   zephyr = true;
-  assert(command(c, "") == "resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3");
+  assert(command(c, "") == "resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37" GP37_TIERS);
   assert(command(c, "loan on").find("ERR") == 0 && !ota_s140_loan);
+#if defined(MESH_GP37_BLE_RECOVERY)
+  assert(command(c, "probe").find("ERR") == 0 && !reboot);
+  assert(command(c, "dfu").find("OK") == 0 && reboot == RESIDENT_PROBE);
+#else
   assert(command(c, "probe").find("OK") == 0 && reboot == RESIDENT_PROBE);
+#endif
 }
 
 } // namespace mesh::ota
@@ -337,6 +396,7 @@ int main() {
   size_t len = sizeof(public_key);
   assert(EVP_PKEY_get_raw_public_key(key, public_key, &len) == 1);
   app_admission();
+  bootloader_admission();
   recovery_admission();
   recovery_gate();
   recovery_completion();

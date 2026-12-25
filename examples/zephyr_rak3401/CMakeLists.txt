@@ -15,7 +15,7 @@ elseif(NOT PROBE STREQUAL "kernel")
 endif()
 
 if(BENCH)
-  if(NOT PROBE STREQUAL "recovery" OR NOT BOARD MATCHES "^mesh_(rak3401|t096)/nrf52840$")
+  if(NOT PROBE STREQUAL "recovery" OR NOT BOARD MATCHES "^mesh_(rak3401|t096|gat562_30s|tower_v2)/nrf52840$")
     message(FATAL_ERROR "BENCH requires a MeshCore board and PROBE=recovery")
   endif()
   if(BENCH STREQUAL "app")

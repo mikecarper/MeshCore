@@ -11,15 +11,15 @@ const noWait = async()=>{};
 
 // A synthetic signed full stack has no application EndF. A signature alone
 // does not qualify it for transfer without the independent loader pin.
-function signedStack(){
+function signedStack(target=dest.targetId, residentId='RESIDENT_RAK3401'){
   const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519');
   const signer=publicKey.export({type:'spki',format:'der'}).subarray(-32);
   const payload=Buffer.alloc(53248,19),blob=Buffer.alloc(53666);
   blob.write('mOTA');blob.writeUInt32LE(blob.length,4);
-  blob.set([2,3,18],8);blob.writeUInt32LE(dest.targetId+1,11);
+  blob.set([2,3,18],8);blob.writeUInt32LE(target+1,11);
   blob.writeUInt32LE(1,15);blob.writeUInt32LE(payload.length,19);
   blob.writeUInt32LE(payload.length,23);blob[27]=10;
-  blob.set(digest(payload),32);blob.write('RESIDENT_RAK3401',65);
+  blob.set(digest(payload),32);blob.write(residentId,65);
   blob.set(signer,105);blob.fill(255,201,205);
   blob.set(payload,413);blob.write('vk496',blob.length-5);
   let level=Array.from({length:52},(_,i)=>digest(payload.subarray(i*1024,(i+1)*1024)).subarray(0,4));
@@ -33,6 +33,18 @@ function signedStack(){
   blob.set(level[0],28);blob.set(crypto.sign(null,blob.subarray(8,137),privateKey),137);
   return {signer,blob};
 }
+test('field-only stack imports require exact hardware, target and resident ID',async()=>{
+  for(const [targetId,hwId,id] of [[0x5A056210,'GAT562_30S_Mesh_Kit','RESIDENT_GAT562_30S'],
+                                  [0x5A000210,'Heltec_tower_v2','RESIDENT_TOWER_V2']]){
+    const board={targetId,hwId};
+    const {blob,signer}=signedStack(targetId,id);
+    assert.equal((await packages.parseResidentMota(blob,board,signer)).hwId,id);
+    for(const other of [{targetId,hwId:'Heltec_t096'},{targetId:targetId-16,hwId}])
+      await assert.rejects(packages.parseResidentMota(blob,other,signer),/paired GP37/);
+    const wrong=signedStack(targetId,'RESIDENT_T096');
+    await assert.rejects(packages.parseResidentMota(wrong.blob,board,wrong.signer),/does not match/);
+  }
+});
 test('resident parser checks signature and board, leaving app imports strict',async()=>{
   const {blob,signer}=signedStack();
   await assert.rejects(packages.parseMota(blob),/EndF/);
@@ -74,7 +86,7 @@ function transfer(kind,states){
       if(command.startsWith('ota resident install '))throw Error('reply timed out');
       return 'OK';
     }};
-  return {log,run:()=>resident.transferStack(job,info,dest.baseHash,()=>{},noWait)};
+  return {job,log,run:()=>resident.transferStack(job,info,dest.baseHash,()=>{},noWait)};
 }
 test('Zephyr transfer approves the full normalized hash once, even if the install reply is lost',async()=>{
   const {log,run}=transfer('zephyr',['idle','idle','active','ready','ready']);
@@ -105,4 +117,37 @@ test('a short-lived Zephyr report requires the three-tier marker for 24-page GP3
   const reply='resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37';
   assert.throws(()=>validate(reply),/GP24/);
   validate(reply+' tiers=3');
+  const wide=reply+' tiers=3 dfu=1 MCRFLR20';
+  const check=(bytes,text)=>checks.validateInternalPlan(plan,{...info,blob:Buffer.alloc(bytes)},status,self,
+    {...dest,nrf:true,codecs:4},null,'OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=20480 preapp=98304 lowram=20480',text);
+  check(292*1024,wide);
+  assert.throws(()=>check(292*1024+1,wide));
+  assert.throws(()=>check(292*1024,reply+' tiers=3 dfu=1'),/GP24|GP37/);
+  const full='OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=20480 preapp=151552 lowram=20480';
+  for(const current of ['s140 loan=on','absent loan=on','absent loan=off']) {
+    const state='resident='+current+' preapp=151552 restore=0A058357 MCRFSD37 tiers=3 dfu=1 MCRFLR20';
+    checks.validateInternalPlan(plan,{...info,blob:Buffer.alloc(344*1024)},status,self,
+      {...dest,nrf:true,codecs:4},null,full,state);
+  }
+});
+
+test('switching bridge ownership waits for a verified reboot, including a lost reply',async()=>{
+  for(const enable of [true,false]){
+    const {job,log}=transfer('s140',[]);
+    const base=job.remote;
+    let reads=0;
+    job.remote=async cmd=>{
+      if(cmd==='ota resident loan '+(enable?'on':'off'))throw Error('reply timed out');
+      const reply=await base(cmd);
+      if(cmd==='ota resident')reads++;
+      const active=reads===1?!enable:enable;
+      if(cmd==='ota resident')return (active?reply.replace('loan=off preapp=0','loan=on preapp=151552'):reply)+' dfu=1';
+      if(cmd==='ota ram'&&active)return reply+' preapp=151552';
+      return reply;
+    };
+    await resident.changeLoan(job,{dest},{recovery:true,stack:'s140'},enable,async()=>log.push('setup'),()=>{},noWait);
+    assert.equal(reads,2);
+    assert.equal(log.at(-1),'setup');
+    assert.equal(log.filter(x=>x==='reconnect').length,1);
+  }
 });

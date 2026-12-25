@@ -64,8 +64,10 @@ BOOTLOADER_BLOCK_SIZE = 1024
 # OtaFlashLayout_nrf52.h and motatool's format.rs.
 NRF52_INPLACE_MEMORY = 0x00098000
 
+NRF52_APP_BASE_S113_V7 = 0x0001C000
 NRF52_APP_BASE_S140_V6 = 0x00026000
 NRF52_APP_BASE_S140_V7 = 0x00027000
+NRF52_APP_BASES = (NRF52_APP_BASE_S113_V7, NRF52_APP_BASE_S140_V6, NRF52_APP_BASE_S140_V7)
 NRF52_EXTRAFS_START = 0x000D4000
 NRF52_BOOT_SCRATCH_START = 0x000E0000
 NRF52_BOOT_SCRATCH_END = 0x000EA000
@@ -78,6 +80,9 @@ NRF52_HYBRID_RAM_SIZE = 65536
 # Both profiles retain at least 100 KiB above the application.
 NRF52_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0xE000
 NRF52_GP37_PREAPP_SPILL = NRF52_APP_BASE_S140_V6 - 0x1000
+NRF52_PACKED_S140_SPILL = 0xD000 - 0x1000  # 25 pages hold the local backup.
+NRF52_LOW_RAM_SPILL = 5 * 4096  # Only on paired SD05/06, S140 inactive
+NRF52_PACKED_RAM_SPILL = NRF52_PACKED_S140_SPILL + NRF52_LOW_RAM_SPILL
 NRF52_GP_APP_LIMIT = NRF52_EXTRAFS_START - NRF52_APP_BASE_S140_V6
 NRF52_GP24_APP_LIMIT = NRF52_GP_APP_LIMIT
 
@@ -366,12 +371,15 @@ def nrf52_hybrid_stage_capacity(app_base: int, app_end: int, stage_ceiling: int,
     """
     page = NRF52_FLASH_PAGE
     if (stage_ceiling != NRF52_APP_END or
-            app_base not in (NRF52_APP_BASE_S140_V6, NRF52_APP_BASE_S140_V7) or
+            app_base not in NRF52_APP_BASES or
             not app_base < app_end <= stage_ceiling or
             not 0 < image_size <= stage_ceiling - app_base or
             not 0 <= settings_spill <= 8 * page or settings_spill % page):
         return 0
-    if preapp_spill and (preapp_spill not in (NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL) or
+    if preapp_spill and (preapp_spill not in (NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL,
+                                              NRF52_PACKED_S140_SPILL, NRF52_PACKED_RAM_SPILL,
+                                              NRF52_PREAPP_SPILL + NRF52_LOW_RAM_SPILL,
+                                              NRF52_GP37_PREAPP_SPILL + NRF52_LOW_RAM_SPILL) or
                          app_base != NRF52_APP_BASE_S140_V6 or
                          app_end - app_base > NRF52_GP_APP_LIMIT or
                          image_size > NRF52_GP_APP_LIMIT or
@@ -395,8 +403,7 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
     header, manifest, leaves, and APRV word.
     """
     if (stage_ceiling != NRF52_APP_END or
-            app_base not in (NRF52_APP_BASE_S140_V6,
-                             NRF52_APP_BASE_S140_V7) or
+            app_base not in NRF52_APP_BASES or
             not (app_base <= app_end <= stage_ceiling) or
             total_size < 8 + 197 + 5 or total_size > 0xFFFFFFFF):
         return None
@@ -421,7 +428,7 @@ def nrf52_hybrid_stage_plan(total_size: int, app_base: int, app_end: int,
 
 
 def build_nrf52_layout(layout: Nrf52Layout) -> bytes:
-    if layout.app_base not in (NRF52_APP_BASE_S140_V6, NRF52_APP_BASE_S140_V7):
+    if layout.app_base not in NRF52_APP_BASES:
         raise ValueError(f"unsupported nRF52 app base 0x{layout.app_base:X}")
     if layout.linked_app_end not in (NRF52_EXTRAFS_START,
                                      NRF52_BOOT_SCRATCH_START, NRF52_APP_END):

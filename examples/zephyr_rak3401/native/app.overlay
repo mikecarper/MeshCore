@@ -1,0 +1,35 @@
+/* Boot as an application. Keep the SoftDevice, handoff words and
+ * Companion ExtraFS, preferences and loader intact. */
+&sram0 {
+    native_ram: memory@8000 {
+        compatible = "mmio-sram";
+        reg = <0x8000 0x38000>;
+    };
+};
+&flash0 {
+    partitions {
+        compatible = "fixed-partitions";
+        #address-cells = <1>;
+        #size-cells = <1>;
+#ifdef MESH_NATIVE_S113
+        companion: partition@1c000 {
+            label = "companion";
+            reg = <0x1c000 0xb6000>;
+#else
+        companion: partition@26000 {
+            label = "companion";
+            reg = <0x26000 0xac000>;
+#endif
+        };
+        storage_partition: partition@d2000 {
+            label = "storage";
+            reg = <0xd2000 0x2000>;
+        };
+    };
+};
+/ {
+    chosen {
+        zephyr,sram = &native_ram;
+        zephyr,code-partition = &companion;
+    };
+};

@@ -24,6 +24,12 @@ constexpr char RESIDENT_HW[32] = "RESIDENT_RAK3401";
 #elif defined(HELTEC_T096)
 constexpr uint32_t RESIDENT_BOARD = 0x5A009600u + RESIDENT_PROFILE;
 constexpr char RESIDENT_HW[32] = "RESIDENT_T096";
+#elif MOTA_PREAPP_PAGES == 37 && defined(GAT562_30S_MESH_KIT)
+constexpr uint32_t RESIDENT_BOARD = 0x5A056210u;
+constexpr char RESIDENT_HW[32] = "RESIDENT_GAT562_30S";
+#elif MOTA_PREAPP_PAGES == 37 && defined(HELTEC_TOWER_V2)
+constexpr uint32_t RESIDENT_BOARD = 0x5A000210u;
+constexpr char RESIDENT_HW[32] = "RESIDENT_TOWER_V2";
 #else
 #error "No qualified resident profile for this board"
 #endif
@@ -64,6 +70,9 @@ constexpr uint8_t S140_SHA256[32] = {
   0x0b,0x7a,0xea,0x26,0x89,0x61,0xfe,0x88,0x36,0xf9,0x3a,0x70,0xbe,0x57,0x66,0x95
 };
 constexpr uint8_t S140_MID[4] = {0x0A,0x05,0x83,0x57};
+#if defined(MESH_GP37_BLE_RECOVERY)
+#include "OtaGp37Recovery.h"
+#else
 // Packed GP24 probe binaries, padded to 13 pages. SD03 authorizes a new
 // signed file for this board's GP37 target, never a GP24 container.
 #if defined(RAK_3401)
@@ -72,12 +81,27 @@ constexpr uint8_t ZEPHYR_SHA256[32] = {
   0x34,0xca,0x4b,0xab,0x01,0xbb,0x79,0x3c,0xfa,0xe0,0x08,0x1d,0xa0,0xc0,0x67,0xb4
 };
 constexpr uint8_t ZEPHYR_MID[4] = {0x21,0x0F,0x7D,0x49};
-#else
+#elif defined(HELTEC_T096)
 constexpr uint8_t ZEPHYR_SHA256[32] = {
   0xee,0xe0,0x8c,0x32,0x3e,0x08,0xf7,0xaf,0x38,0x87,0xef,0xc6,0x57,0xa9,0x50,0x3b,
   0x51,0x31,0xca,0x07,0xcc,0x3c,0x11,0xb0,0x56,0xf7,0xa7,0x33,0x7b,0xde,0x04,0xcd
 };
 constexpr uint8_t ZEPHYR_MID[4] = {0x36,0x0D,0x99,0x7C};
+#elif defined(GAT562_30S_MESH_KIT)
+constexpr uint8_t ZEPHYR_SHA256[32] = {
+  0xF6,0xF8,0x18,0x94,0x47,0x56,0xB5,0xF5,0xE5,0x32,0xDD,0x95,0x4D,0xF2,0xBE,0x35,
+  0x3E,0x65,0x4D,0x2E,0xCB,0xE8,0x52,0xF4,0x7F,0xCF,0x44,0x18,0xC7,0x86,0x19,0x7F
+};
+constexpr uint8_t ZEPHYR_MID[4] = {0xC6,0x90,0x87,0x27};
+#elif defined(HELTEC_TOWER_V2)
+constexpr uint8_t ZEPHYR_SHA256[32] = {
+  0x29,0x1A,0x82,0x62,0x35,0x1E,0x10,0xEC,0xD2,0xAB,0xDB,0xB5,0xC1,0x60,0x6F,0x6F,
+  0x00,0x06,0x9A,0x8D,0x5F,0x1F,0x15,0x94,0x8E,0x71,0x55,0xE3,0x77,0xE9,0xC0,0x53
+};
+constexpr uint8_t ZEPHYR_MID[4] = {0x76,0xE7,0x50,0x24};
+#else
+#error "Missing board-specific Zephyr pin"
+#endif
 #endif
 bool ota_s140_intact();
 bool ota_zephyr_intact();
@@ -93,16 +117,26 @@ inline bool resident_app_pinned(const uint8_t* image_hash) {
          (memcmp(pins + 96, zero, 32) && !memcmp(image_hash, pins + 96, 32));
 }
 inline bool resident_restore_needed(uint8_t last_rc) {
-  // SD03 reports 0xA9 for resident activation. Only an actual delta success
-  // requests automatic restoration while the Zephyr probe is still intact.
-  return !ota_s140_loan && !ota_s140_intact() && (!ota_zephyr_intact() || last_rc == 0xB8);
+#if defined(MESH_GP37_LOCAL_PACK)
+  (void)last_rc;
+  return false; // The loader owns local restore, including with an invalid app.
+#endif
+  // SD03 reports 0xA9 for the initial swap. Leave Zephyr in place until
+  // the delta succeeds or the recovery session returns to a valid app.
+  return !ota_s140_loan && !ota_s140_intact() && (!ota_zephyr_intact() || last_rc == 0xB8
+#if defined(MESH_GP37_BLE_RECOVERY)
+      || last_rc == 0xA7 // A valid app returned from the Zephyr recovery window.
+#endif
+  );
 }
 #endif
 
 // The loader authenticates the complete current stack before booting.
 // The application independently rules out a torn or wrong-size S140 header.
 inline uint32_t resident_destination() {
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_LOCAL_PACK)
+  return 0; // SD04 has no stack transfers.
+#elif MOTA_PREAPP_PAGES == 37
   if (!ota_s140_intact()) return RESIDENT_S140;
   return ota_resident_pins() && !ota_s140_loan ? RESIDENT_ZEPHYR : 0;
 #else

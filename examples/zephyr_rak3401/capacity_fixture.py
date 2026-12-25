@@ -23,7 +23,10 @@ else:
 ml, require = pkg.ml, pkg.require
 BASE, SIZE, PAGE = pkg.APP_BASE, pkg.APP_LIMIT, ml.NRF52_FLASH_PAGE
 ORDINARY = ml.target_id_for_env("Heltec_t096_repeater_lora_ota_no_external_sensors")
-SPILL = {"s140": 0, "zephyr": ml.NRF52_PREAPP_SPILL, "loan": ml.NRF52_GP37_PREAPP_SPILL}
+SPILL = {"s140": 0, "zephyr": ml.NRF52_PREAPP_SPILL, "loan": ml.NRF52_GP37_PREAPP_SPILL,
+         "zephyr-ram": ml.NRF52_PREAPP_SPILL + ml.NRF52_LOW_RAM_SPILL,
+         "loan-ram": ml.NRF52_GP37_PREAPP_SPILL + ml.NRF52_LOW_RAM_SPILL,
+         "packed": ml.NRF52_PACKED_S140_SPILL, "packed-ram": ml.NRF52_PACKED_RAM_SPILL}
 
 
 def apps(path, resident):
@@ -51,7 +54,14 @@ def apps(path, resident):
         boards = (*pkg.BOARDS.values(), *pkg.GP37_BOARDS.values())
         board = next((b for b in boards if b.tag == ident.target_id), None)
         require(board and pkg.application(path, board) == image, "unrecognized GP24 or GP37 input")
-        require(SPILL[resident] <= board.pages * PAGE,
+        if resident != "s140":
+            require((resident == "packed") == (b"MCRFPK04" in body) and
+                    (resident == "packed-ram") == (b"MCRFPK05" in body),
+                    "choose the matching local S140 compression profile")
+            require((resident in ("zephyr-ram", "loan-ram")) == (b"MCRFLR20" in body),
+                    "choose the matching GP37 retained RAM profile")
+        low = ml.NRF52_LOW_RAM_SPILL if resident.endswith("-ram") else 0
+        require((not low or board.pages == 37) and SPILL[resident] <= board.pages * PAGE + low,
                 f"resident {resident} is incompatible with GP{board.pages}")
     prefix = body.ljust(SIZE - trailer - 4, b"\xff")
 
@@ -64,7 +74,7 @@ def apps(path, resident):
 
 def capacity(resident, free_pages):
     require(resident in SPILL and free_pages in range(7),
-            "choose s140, zephyr or loan and 0-6 free settings pages")
+            "choose a supported resident profile and 0-6 free settings pages")
     total = ml.nrf52_hybrid_stage_capacity(
         BASE, BASE + SIZE, ml.NRF52_APP_END, image_size=SIZE,
         settings_spill=(2 + free_pages) * PAGE, preapp_spill=SPILL[resident])

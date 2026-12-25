@@ -451,8 +451,20 @@ buffers. The display and simultaneous USB, Bluetooth and WiFi remain enabled.
 The nRF52, ESP32, RP2040 and STM32 builds select compression from the source
 files each firmware uses. The build packs long, fixed CLI replies with a
 shared dictionary. The decoder writes directly into the caller's buffer.
-Formatted messages and strings used to identify firmware capabilities stay
-readable in the image. Profiles with dedicated packing rules keep those rules.
+Formatted messages stay readable by default. Profiles with dedicated
+packing rules keep those rules.
+
+On the shared reply path, `-DMESH_CLI_PACK_FORMATS=1` also packs selected
+ASCII `sprintf` and `snprintf` formats written to `reply`. The decoder
+expands each format into a 97-byte stack buffer before formatting.
+Only single literals with 12 through 96 bytes qualify. Capability markers,
+dynamic formats and longer strings stay plain. Check stack margin and
+compare linked images before enabling the option on a new target.
+
+The SD04 lab builds on 2026-12-24 shrank by 2104 bytes on the RAK3401
+and 2160 bytes on the T096. The RAK3401 crossed one flash page boundary.
+The T096 retained the same page count. These figures precede padding
+for the full-capacity OTA test fixtures.
 
 `ST7735Display` uses the built-in GLCD font at different scales. Its builds
 omit unused numbered and smooth TFT_eSPI fonts. Other renderers keep their own
