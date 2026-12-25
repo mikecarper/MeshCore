@@ -280,10 +280,10 @@ class Nrf52VariantContractsTest(unittest.TestCase):
         ).read_text()
 
         gps_address = hex_define(sensors, "TELEM_RAK12500_ADDRESS")
-        ina3221_address = hex_define(sensors, "TELEM_INA3221_ADDRESS")
+        first = hex_define(sensors, "TELEM_INA3221_ADDRESS")
+        last = hex_define(sensors, "TELEM_INA3221_LAST_ADDRESS")
         self.assertEqual(gps_address, 0x42)
-        self.assertEqual(ina3221_address, 0x42)
-        self.assertEqual(gps_address, ina3221_address)
+        self.assertEqual((first, last), (0x40, 0x43))
         self.assertIn(
             "RAK12500 and the configured INA3221 both use I2C address 0x42",
             recipe,

@@ -49,17 +49,17 @@ struct SensorDef {
   uint8_t (*init)(TwoWire*,uint8_t);
   void (*query)(uint8_t,uint8_t,CayenneLPP&);
   bool (*query_voltage)(uint8_t,float&);
+  uint32_t last_address;
 };
 static const SensorDef SENSOR_TABLE[]={
-  {0x100,"invalid",init,query<0>,nullptr},
-  {0x76,"Bosch",init,query<1>,nullptr},
-  {0x77,"Bosch alternate",init,query<1>,nullptr},
-  {0x50,"absent",init,query<2>,nullptr},
-  {0x51,"failed init",init,query<3>,nullptr},
-  {0x40,"three voltages",init,query<4>,voltage},
+  {0x100,"invalid",init,query<0>,nullptr,0},
+  {0x76,"Bosch",init,query<1>,nullptr,0x77},
+  {0x50,"absent",init,query<2>,nullptr,0},
+  {0x51,"failed init",init,query<3>,nullptr,0},
+  {0x40,"three voltages",init,query<4>,voltage,0},
   @EXTRA_ROWS@
-  {0x30,"beyond active capacity",init,query<17>,nullptr},
-  {0,nullptr,nullptr,nullptr,nullptr}
+  {0x30,"beyond active capacity",init,query<17>,nullptr,0},
+  {0,nullptr,nullptr,nullptr,nullptr,0}
 };
 static const size_t SENSOR_TABLE_SIZE=sizeof(SENSOR_TABLE)/sizeof(SENSOR_TABLE[0])-1;
 @TABLE_BOUND@
@@ -133,7 +133,7 @@ class EnvironmentSensorReferencesTest(unittest.TestCase):
         methods = "\n".join(body(preprocessed, signature) for signature in no_gps.SIGNATURES)
         bound = next((line for line in preprocessed.splitlines()
                       if "Sensor descriptor index must cover" in line), "")
-        extra = "\n".join('{0x%02X,"extra",init,query<%d>,nullptr},' % (0x20+i, 5+i)
+        extra = "\n".join('{0x%02X,"extra",init,query<%d>,nullptr,0},' % (0x20+i, 5+i)
                           for i in range(12))
         return FIXTURE.replace("@METHODS@", methods).replace("@TABLE_BOUND@", bound).replace("@EXTRA_ROWS@", extra)
 
