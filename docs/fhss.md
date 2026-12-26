@@ -157,6 +157,15 @@ Here `idle` means the request finished. The Companion still has its local
 clock, and the last peer supplied GPS time. Use `get fhss` to check whether
 the hop schedule is currently locked.
 
+The `slot` field is the current position in the hop sequence. A queued
+packet may have to wait for a later slot. After the first data transmission
+starts, `get fhss` includes `tx_slot` and `tx_starts`. To check a single
+probe, read these before and after sending. If `tx_starts` increased by
+one, `tx_slot` identifies the hop where the driver accepted the data
+transmission. Sync traffic and rejected starts do not count. Use a
+second receiver to verify delivery. The counters reset with the schedule
+on reboot or a change of plan or mode.
+
 In `leader` mode, `get fhss.sync` also reports `peer_phase_ms` after a
 valid time reply. This is the estimated start of the peer's slot zero
 relative to the nearest local slot zero. Positive values mean the peer
@@ -188,6 +197,9 @@ cycle. Active packets finish on their original frequency.
 
 Two samples from distinct slots must agree within 16 ms before the radio
 moves its schedule. A normal in-phase sample cancels a pending correction.
+At the 200 ms limit, the receiver accounts for the 10-19 ms range of
+possible data start times. It never shifts the schedule by more than
+200 ms. Sync replies carry the actual start offset and use the exact limit.
 A valid time reply within the recovery range ends the sync exchange, so
 the radio can listen for a confirming data packet on the next hop.
 After a correction, `get fhss.sync` shows the count and last signed change,

@@ -80,10 +80,19 @@ struct RadioLibWrapper {
 };
 @METHODS@
 
+struct TestSX1262 : SX1262 {
+  using SX1262::SX1262;
+  bool reject = true;
+  int16_t startTransmit(const uint8_t* data, size_t len, uint8_t addr) override {
+    if (reject) return RADIOLIB_ERR_PACKET_TOO_LONG;
+    return SX1262::startTransmit(data, len, addr);
+  }
+};
+
 int main() {
   Bus bus;
   Module module(&bus,1,2,3,4);
-  SX1262 radio(&module);
+  TestSX1262 radio(&module);
   RadioLibWrapper w{&radio, &bus};
   mesh::HopPlan plan;
   assert(mesh::HopPlan::parse("50,902,928,125,12,5", plan));
@@ -103,7 +112,11 @@ int main() {
   assert(radio.getTimeOnAir(254)==radio.getTimeOnAir(255));
   const float initial = w._cur_freq;
   now = 15;
+  assert(!w.startSendRaw(frame,sizeof frame));
+  assert(bus.starts==0 && h.dataStarts()==0 && h.canStart(now));
+  radio.reject=false;
   assert(w.startSendRaw(frame,sizeof frame));
+  assert(h.dataStarts()==1 && h.lastTxSlot()==1 && !h.canStart(now));
   assert(bus.starts==1 && bus.length==255 && !memcmp(bus.fifo,frame,255));
   for (now=400; now<=9600; now+=400) {
     h.tick(now);
@@ -112,6 +125,7 @@ int main() {
   now=9821;
   bus.done=true;
   assert(w.isSendComplete() && w.n_sent==1 && h.slot()==25);
+  assert(h.lastTxSlot()==1 && h.dataStarts()==1);
   mesh::FrequencyHopping peer;
   peer.start(plan,mesh::FrequencyHopping::Mode::Auto,0);
   peer.beginSync(0,0);

@@ -133,6 +133,8 @@ class FrequencyHopping {
     return !tracking_ ? "search" : locked_ ? "locked" : "tentative";
   }
   uint8_t slot() const { return index_; }
+  uint8_t lastTxSlot() const { return last_tx_slot_; }
+  uint32_t dataStarts() const { return data_starts_; }
   uint32_t frequencyHz(uint8_t index) const { return plan.centerHz(order_[index]); }
   uint32_t cycleMs() const { return SlotMs * plan.count; }
   uint32_t targetHz() const { return frequencyHz(watch_ == Scheduled ? index_ : watch_); }
@@ -157,7 +159,8 @@ class FrequencyHopping {
     sync_ = Sync{};
     watch_ = Scheduled;
     candidate_ms_ = last_adjust_ms_ = 0;
-    recoveries_ = 0;
+    recoveries_ = data_starts_ = 0;
+    last_tx_slot_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
     index_ = pair_ = resume_index_ = 0;
@@ -274,6 +277,8 @@ class FrequencyHopping {
   void sent() {
     if (sync_.sending) return; // Dispatcher commits the control only after TX starts.
     sent_ = true;
+    last_tx_slot_ = index_;
+    ++data_starts_;
     // A one-way sender must keep running through full permutations. After
     // a long silence resume at the next position, not always channel zero.
     if (originating_) last_sync_ = boundary_;
@@ -468,7 +473,13 @@ class FrequencyHopping {
     return (index_ + (boundary_ - last_sample_boundary_) / cycleMs()) & 1U;
   }
   bool confirmDrift(uint32_t now, int32_t error, bool timestamp) {
-    if (!recovering(now) || error < -HalfSlot || error > HalfSlot) return false;
+    if (!recovering(now)) return false;
+    // A data frame only narrows the peer's TX start to [TxOpen, TxClose).
+    // Its midpoint estimate can be 5 ms early or 4 ms late at the split.
+    // Time replies carry their exact offset, so give them no extra margin.
+    const int32_t early = timestamp ? 0 : TxMid - TxOpen;
+    const int32_t late = timestamp ? 0 : TxClose - 1 - TxMid;
+    if (error < -HalfSlot - early || error > HalfSlot + late) return false;
     // A validated time reply settles the exchange even if its phase
     // still needs confirmation. Waiting for our own fallback would park
     // the receiver on slot zero during the next peer's data preamble.
@@ -482,7 +493,11 @@ class FrequencyHopping {
       return false;
     }
     if (int32_t(sample_boundary_ - candidate_at_) < int32_t(SlotMs) - TrackMs) return false;
-    last_adjust_ms_ = int16_t(error);
+    // Compare unmodified samples above. Bound the actual phase change,
+    // including the boundary used for the next TX window.
+    const int32_t adjust = error < -HalfSlot ? -HalfSlot : error > HalfSlot ? HalfSlot : error;
+    sample_boundary_ += adjust - error;
+    last_adjust_ms_ = int16_t(adjust);
     ++recoveries_;
     return true;
   }
@@ -528,8 +543,8 @@ class FrequencyHopping {
   }
   uint32_t listen_until_ = 0;
   static constexpr uint8_t Scheduled = HopPlan::MaxChannels;
-  uint8_t watch_ = Scheduled;
-  uint32_t candidate_at_ = 0, recoveries_ = 0;
+  uint8_t watch_ = Scheduled, last_tx_slot_ = 0;
+  uint32_t candidate_at_ = 0, recoveries_ = 0, data_starts_ = 0;
   int16_t candidate_ms_ = 0, last_adjust_ms_ = 0;
   uint8_t order_[HopPlan::MaxChannels] = {};
   uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0;

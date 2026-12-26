@@ -4224,11 +4224,13 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
       _board->onAfterTransmit();
       return false;
     }
-    _profiles.hopping.sent();
   }
 #endif
   int err = _radio->startTransmit((uint8_t *) bytes, len);
   if (err == RADIOLIB_ERR_NONE) {
+#if MESH_ENABLE_FHSS
+    if (_profiles.hoppingActive()) _profiles.hopping.sent();
+#endif
     state = STATE_TX_WAIT;
     _profiles.scan_health.hold(mesh::RadioProfileScanHealth::Transmit);
     return true;

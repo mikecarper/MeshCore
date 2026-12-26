@@ -425,6 +425,27 @@ int main() {
     }
   }
   run("get fhss.sync"); assert(strstr(reply,"recoveries=1 adjust_ms=200"));
+  // A data sender may use any millisecond in its TX window. The
+  // midpoint estimate can lie outside the half-slot at either edge.
+  for (int skew : {-200,200}) {
+    for (int offset=10;offset<20;++offset) {
+      acquire(Mode::Auto);
+      unsigned slot=28;
+      for (;slot<40 && !h.recoveries();++slot) {
+        const uint32_t tx=base+slot*400+skew+offset;
+        h.tick(tx);
+        if (h.targetHz()!=h.frequencyHz(slot)) continue;
+        h.capture(h.targetMHz(),tx+100,100);
+        h.acceptSample(tx+101);
+      }
+      const int estimate=skew+offset-15;
+      const int expected=estimate>200 ? 200 : estimate < -200 ? -200 : estimate;
+      assert(h.recoveries()==1 && h.lastAdjustmentMs()==expected);
+      const uint32_t next=base+slot*400+expected;
+      h.tick(next+9); assert(!h.canStart(next+9));
+      h.tick(next+10); assert(h.canStart(next+10) && h.slot()==slot);
+    }
+  }
   acquire(Mode::Auto);
   auto inject = [&](unsigned slot,int skew) {
     const uint32_t end = base+400*slot+skew+115;
@@ -432,7 +453,12 @@ int main() {
     return h.acceptSample(end+1);
   };
   assert(!inject(2,40) && !inject(3,40)); // recent healthy timing
-  assert(!inject(28,201) && !inject(29,201)); // outside the split
+  // Reject even after accounting for the earliest and latest TX starts.
+  assert(!inject(28,-206) && !inject(29,-206));
+  acquire(Mode::Auto);
+  assert(!inject(28,204) && !inject(29,185)); // compare before limiting the shift
+  acquire(Mode::Auto);
+  assert(!inject(28,205) && !inject(29,205));
   assert(!inject(30,100) && !inject(31,60)); // inconsistent
   assert(inject(32,0) && !h.recoveries()); // good timing cancels the candidate
   assert(!inject(62,60) && !h.recoveries());
@@ -447,8 +473,15 @@ int main() {
   h.start(p,Mode::Leader,base); h.beginSync(base,0);
   assert(!inject(30,100) && !inject(31,100) && !h.recoveries());
   h.tick(base+32*400+10); assert(h.canStart(base+32*400+10));
+  run("get fhss"); assert(!strstr(reply,"tx_slot="));
+  h.sent();
+  h.tick(base+34*400+90);
+  run("get fhss"); assert(strstr(reply,"slot=34 ") && strstr(reply,"tx_slot=32 tx_starts=1"));
+  h.sendingControl(true); h.sent(); h.sendingControl(false);
+  assert(h.dataStarts()==1 && h.lastTxSlot()==32);
   // A valid time reply can also corroborate a shifted data sample.
   acquire(Mode::Auto);
+  run("get fhss"); assert(!strstr(reply,"tx_slot="));
   assert(!inject(62,125));
   const uint32_t shifted = base+h.cycleMs()+125;
   h.capture(low,shifted+110,100); h.receiveControl(req,14,shifted+111);
