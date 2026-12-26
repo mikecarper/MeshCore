@@ -47,7 +47,7 @@ bool radio_init() {
     // The TFT releases its shared SPI transaction before yielding. Service
     // only the radio here: recursively entering the mesh/UI loop is unsafe.
     display.setRenderYieldCallback([]() {
-      if (radio_driver.profiles()->enabled()) radio_driver.loop();
+      if (radio_driver.profiles()->needsScanService()) radio_driver.loop();
     });
   }
 #endif

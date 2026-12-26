@@ -191,6 +191,9 @@ class RadioProfiles {
   }
 
   bool enabled() const { return !hoppingActive() && secondary.mode != RadioProfileMode::Off; }
+  // Both scanners need time between display transfers. FHSS owns the
+  // primary profile and deliberately disables dual-profile operation.
+  bool needsScanService() const { return hoppingActive() || enabled(); }
   bool canTransmit(uint8_t profile, bool reply_rx_override = false) const {
     if (hoppingActive()) return profile == 0;
     return (profile == 0 && !secondaryOnly()) || (profile == 1

@@ -964,6 +964,46 @@ class FrequencyHoppingTests(unittest.TestCase):
             self.build_run(Path(temp), fixture + DISPATCHER, ["-DMESH_W12_PRAM_SEQ_TX_LAB=1",
                 "-Itest/mocks", "src/Dispatcher.cpp", "src/Packet.cpp", "src/helpers/StaticPoolPacketManager.cpp"])
 
+    def test_display_yields_service_both_scanners(self):
+        if __package__:
+            from .cpp_source import body
+        else:
+            from cpp_source import body
+        fixture = r"""
+#include <RadioProfiles.h>
+#include <cassert>
+struct Driver {
+  mesh::RadioProfiles data;
+  int calls = 0;
+  mesh::RadioProfiles* profiles() { return &data; }
+  void loop() { ++calls; }
+} radio_driver;
+struct Display {
+  void (*renderYield)();
+  void setRenderYieldCallback(void (*cb)()) { renderYield = cb; }
+} display;
+int main() {
+  CALLBACK);
+  auto& r = radio_driver.data;
+  display.renderYield();
+  assert(radio_driver.calls == 0);
+  r.secondary.mode = mesh::RadioProfileMode::Rx;
+  display.renderYield();
+  assert(radio_driver.calls == 1);
+  r.secondary.mode = mesh::RadioProfileMode::Off;
+  r.hopping.start({}, mesh::FrequencyHopping::Mode::Follow, 0);
+  assert(r.hoppingActive() && !r.enabled());
+  display.renderYield();
+  assert(radio_driver.calls == 2);
+}
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            for board in ("lilygo_tdeck", "lilygo_tlora_pager", "thinknode_m9"):
+                with self.subTest(board=board):
+                    target = (ROOT / "variants" / board / "target.cpp").read_text()
+                    callback = body(target, "display.setRenderYieldCallback(")
+                    self.build_run(Path(temp), fixture.replace("CALLBACK", callback), [])
+
     def test_lr11xx_short_frame_phase(self):
         if __package__:
             from .cpp_source import body
