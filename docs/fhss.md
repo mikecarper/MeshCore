@@ -39,7 +39,7 @@ without changing its plan.
 
 FHSS is experimental, off by default and available in builds compiled with
 `-DMESH_ENABLE_FHSS=1`. It uses a single LoRa transceiver. Every participant
-needs compatible firmware, including the slot-zero sync convention.
+needs compatible firmware and the same sync channel and overlap settings.
 A fixed-frequency Companion cannot follow the network.
 
 ## Pick a plan
@@ -53,14 +53,18 @@ A fixed-frequency Companion cannot follow the network.
 | Change only the spacing | `set fhss 50,,42,902,928,125,7,5` |
 | Choose both seeds | `set fhss 50,123,42,902,928,125,7,5` |
 | Keep order 123 and restore equal spacing | `set fhss 50,123,0,902,928,125,7,5` |
+| Move time requests and replies to channel 7 | `set fhss 50,122525,0,7,902,928,125,7,5` |
+| Permit overlapping frequencies on a narrow plan | `set fhss 50,122525,0,7,1,902,906,125,7,5` |
 | Use the factory 64-channel plan | `set fhss default` |
 
-The three accepted forms put both optional seeds together after the count.
+The last five fields always describe the radio settings. Add optional fields after the count, in order.
 
 ```text
 set fhss count,lowMHz,highMHz,bwKHz,sf,cr
 set fhss count,orderSeed,lowMHz,highMHz,bwKHz,sf,cr
 set fhss count,orderSeed,spacingSeed,lowMHz,highMHz,bwKHz,sf,cr
+set fhss count,orderSeed,spacingSeed,syncChannel,lowMHz,highMHz,bwKHz,sf,cr
+set fhss count,orderSeed,spacingSeed,syncChannel,overlap,lowMHz,highMHz,bwKHz,sf,cr
 ```
 
 - **Order seed** controls the repeating shuffle. Omitted, blank and
@@ -70,18 +74,29 @@ set fhss count,orderSeed,spacingSeed,lowMHz,highMHz,bwKHz,sf,cr
   preserves the order of the channel numbers.
 - Both seeds accept integers from 0 through 4294967295. They are public.
   They provide no encryption or access control.
+- **Sync channel** selects a frequency by its number in ascending order,
+  from 0 through count minus one. Channel 0 is the default. Both time
+  requests and replies use the chosen frequency. Its existing position
+  in the shuffle becomes the sync slot. For example, on the 50-channel
+  plan with order seed 122525 and uniform spacing from 902 to 928 MHz,
+  channel 39 is 922.540 MHz in slot 1. Choosing it frees slot 0 for data.
+- **Overlap** defaults to `0`. Use `1` to permit centers closer together
+  than the LoRa bandwidth. This can increase interference between channels.
+  Slot duration, transmit windows and the request policy stay the same.
 - The count is 2–128. The two limits are band edges in MHz. Bandwidth is in
   kHz, SF is 5–12 and the coding-rate field is 4–8, subject to radio support.
   The firmware checks all frequencies and the 32-symbol preamble against
   the selected radio.
 - The plan and mode survive reboot. A complete new command uses defaults
-  for omitted seeds, even if an earlier plan used custom seeds. `get fhss`
-  prints the effective order seed and omits a zero spacing seed.
+  for omitted, blank or `default` options. `get fhss` includes both new
+  fields when either is nonzero. With both at zero it keeps the older
+  format. Changing mode or scan duration preserves the saved plan.
 
 ## Where the channels land
 
-Uniform spacing equals the range divided by the channel count. The lowest
-center stays fixed for both seeds. It is half a channel above the lower edge.
+When all channels fit side by side, uniform spacing equals the range
+divided by the channel count. The lowest center stays fixed for both seeds.
+It is half a channel above the lower edge.
 
 | Range | Count | Uniform spacing | Slot 0 center | Cycle |
 | --- | ---: | ---: | ---: | ---: |
@@ -89,12 +104,21 @@ center stays fixed for both seeds. It is half a channel above the lower edge.
 | 902–928 MHz | 64 | 406.25 kHz | 902.203125 MHz | 25.6 s |
 | 860–930 MHz | 50 | 1400 kHz | 860.700 MHz | 20 s |
 
-A nonzero spacing seed shifts each remaining center by a deterministic
+With overlap off, a nonzero spacing seed shifts each remaining center by a deterministic
 whole number of kHz. At 50 channels with 125 kHz bandwidth the largest
 shift is ±197 kHz. The algorithm keeps the nominal bandwidth inside each
 bin and reserves 1 kHz between neighboring bandwidths for rounding.
 It rejects a nonzero spacing seed when there is no room to shift by 1 kHz.
 Actual receiver selectivity and interference still matter.
+
+With overlap on, a plan too narrow for separate channels uses the space
+between the two band edges minus one bandwidth. Without a spacing seed,
+the first and last centers sit half a bandwidth inside the edges and the
+intermediate centers are evenly spaced. For example, 50 channels from
+902 to 906 MHz at 125 kHz span 902.0625 to 905.9375 MHz, about 79.08 kHz
+apart. With a spacing seed the offsets can use more of each interval,
+keeping centers ordered and the outer channels inside the band.
+All centers must remain distinct and supported by the radio.
 
 The first few centers in ascending order illustrate the difference. The
 order seed then determines the sequence of visits after slot 0.
@@ -110,29 +134,29 @@ order seed then determines the sequence of visits after slot 0.
 ## Who answers a time request
 
 1. A searching radio scans the data frequencies in hop order, returning
-   to the lowest center between visits. It uses Radio2's minimum listen
+   to the sync channel between visits. It uses Radio2's minimum listen
    time for the modulation and starts the visit after tuning. A packet in
    progress holds the radio on its channel. The receiver uses the channel
    and airtime of a decoded MeshCore packet to estimate the hop position.
-   If it hears a matching request, it listens for the answer on slot 0.
+   If it hears a matching request, it listens for the answer there.
    The request alone supplies no timing. A passive follower waits through
    the next rendezvous and resumes scanning if no answer arrives.
    An automatic radio still searching at the end of its scan sends a
    zero-hop request after a short randomized delay. The scan starts again
    after loss of lock. There is no periodic request while locked.
-   An established radio reserves slot 0 for sync.
-   During the idle part of other slots it can also listen on the lowest
-   center once the data preamble window has passed.
+   An established radio reserves the selected channel's slot for sync.
+   It can also listen there during the idle part of other slots once
+   the data preamble window has passed.
 2. **Repeaters answer first** after a GPS time update, a successful physical
    USB `time <epoch>` command or fresh NTP from the MQTT bridge this boot.
    Simply connecting USB or MQTT does not qualify. An established repeater
-   answers in slot 0. A searching repeater can establish the phase with
+   answers in the sync slot. A searching repeater can establish the phase with
    its reply.
 3. **Companions and other participating roles** can answer with a plausible
    local clock after a full cycle without an answer. The requester can
    also provide its own eligible time. The wait starts at the end of the
    request and lasts `count × 400 ms` plus a small randomized delay. A
-   synchronized node waits for an eligible slot 0. A valid answer cancels
+   synchronized node waits for the next eligible sync slot. A valid answer cancels
    competing replies. Busy radios and long packets can extend the wait.
 4. A radio without a usable time source sends no invented timestamp. In
    automatic mode it can still start a local data schedule after waiting.
@@ -143,12 +167,12 @@ time and estimated packet airtime to align its hops. The UTC seconds are
 shown for diagnostics. These frames are unauthenticated, so the receiver
 leaves its system clock, GPS, admin timestamps and replay checks alone.
 The request and response stay local to the radio link. Matching a plan
-tag helps separate networks using the same lowest frequency.
+tag helps separate networks using the same sync frequency.
 
 | Command | What to expect |
 | --- | --- |
-| `get fhss` | Plan, mode, lock state, current slot, target frequency in Hz and Radio2 status. The target can return to the lowest frequency between data windows. |
-| `get fhss.sync` | Exchange state, lowest frequency, cycle length, local source and last accepted peer source and UTC seconds. `last=none utc=0` means no peer timestamp has been accepted for this session. |
+| `get fhss` | Plan, mode, lock state, current slot, target frequency in Hz and Radio2 status. The target can return to the sync frequency between data windows. |
+| `get fhss.sync` | Exchange state, sync frequency, cycle length, sync channel and slot, local source and last accepted peer source and UTC seconds. `last=none utc=0` means no peer timestamp has been accepted for this session. |
 | `fhss.sync` | Request a fresh time exchange. An already pending exchange continues. |
 | `get fhss.scan` | Read the saved automatic scan duration in seconds. |
 | `set fhss.scan 120` | Listen for up to two minutes before asking. Accepts 0-3600 whole seconds. Zero asks immediately with normal jitter. |
@@ -163,14 +187,15 @@ after hearing a GPS repeater.
 
 ```text
 get fhss.sync
-> idle hz=902260000 cycle=20000ms clock=local last=gps utc=1798000000
+> idle hz=902260000 cycle=20000ms channel=0 slot=0 clock=local last=gps utc=1798000000
 ```
 
 Here `idle` means the request finished. The Companion still has its local
 clock, and the last peer supplied GPS time. Use `get fhss` to check whether
 the hop schedule is currently locked.
 
-The `slot` field is the current position in the hop sequence. A queued
+In `get fhss.sync`, `slot` is the reserved sync position. In `get fhss`,
+`slot` is the current position in the hop sequence. A queued
 packet may have to wait for a later slot. After the first data transmission
 starts, `get fhss` includes `tx_slot` and `tx_starts`. To check a single
 probe, read these before and after sending. If `tx_starts` increased by
@@ -180,8 +205,8 @@ second receiver to verify delivery. The counters reset with the schedule
 on reboot or a change of plan or mode.
 
 In `leader` mode, `get fhss.sync` also reports `peer_phase_ms` after a
-valid time reply. This is the estimated start of the peer's slot zero
-relative to the nearest local slot zero. Positive values mean the peer
+valid time reply. This is the estimated start of the peer's sync slot
+relative to the nearest local sync slot. Positive values mean the peer
 started later. The measurement belongs to the last reply and uses packet
 timing, independent of UTC clock accuracy. A leader holds its own schedule
 even when the two schedules drift apart. It can keep hearing replies on
@@ -219,8 +244,10 @@ After a correction, `get fhss.sync` shows the count and last signed change,
 for example `recoveries=2 adjust_ms=-85` for a shift 85 ms earlier. This
 changes only hop timing. Fixed leaders keep their own phase.
 
-Slot zero and pending sync exchanges take priority. An early packet for
-the first data slot can fall in reserved slot zero. Slow plans needing
+An idle radio can tune to the first data channel 16 ms before the end of
+the sync slot too. This gives it time to receive an early preamble. Data
+transmission still waits for the next slot. Pending time exchanges,
+active packets and long preamble windows take priority. Slow plans needing
 at least 200 ms for the normal listening window skip the split. With
 sparse traffic the 90-second lock can expire before a second sample
 arrives. The radio then returns to normal acquisition.
@@ -236,7 +263,7 @@ with a 32-symbol preamble took 9.806 seconds and crossed 24 boundaries.
 That is a raw-radio test. MeshCore headers and paths reduce the space
 available to an application.
 
-- **Searching** — Verify the count, both seeds and all five radio fields.
+- **Searching** - Verify both seeds, sync channel, overlap, count and radio settings.
   A quiet network can return to search after 90 seconds. Try `fhss.sync`.
   A slow modulation, simultaneous replies, heavy traffic or a long packet
   can hide a request. There is no guarantee of a reply within one cycle.
@@ -254,8 +281,9 @@ available to an application.
   saved range is available again after `set fhss off`. On earlier builds
   showing `single active` while hopping, use `set radio.multisf off` and
   restore the previous setting when you return to fixed frequencies.
-- **Older builds** — The seven-field command and existing saved plans
-  remain readable. Earlier experimental builds shuffled slot 0 too.
+- **Older builds** - Existing plans still load with channel 0 and overlap off.
+  Update all peers before using either new field. Older builds cannot
+  read a saved plan with non-default sync or overlap settings.
   Update all participating radios together.
 
 ## Firmware and wire format
@@ -275,9 +303,12 @@ Remove-Item Env:PLATFORMIO_BUILD_FLAGS
 Sync packets use a MeshCore direct CONTROL header and an empty path.
 Integers are little-endian. Both payloads start with `F7 48 01`, a source
 byte and a 32-bit plan tag. A request uses source 0 and ends there. A reply
-adds 32-bit Unix seconds and a 16-bit millisecond offset within slot 0.
+adds 32-bit Unix seconds and a 16-bit millisecond offset within the sync slot.
 Source values 1, 2, 3 and 4 mean GPS, USB, MQTT NTP and local time.
 The tag covers both seeds, the range, bandwidth, count, SF and CR.
+With a non-default sync channel or overlap, the tag also includes one
+byte with the channel in bits 0-6 and overlap in bit 7. Default plans
+retain their original tags. Packet lengths stay the same.
 For example, `50,122525,902,928,125,7,5` uses the 10-byte request
 `2E 00 F7 48 01 00 72 D4 3C D0` at 902.260 MHz. The 16-byte reply
 uses the same DIRECT CONTROL header. Neither consumes a REQ flood allowance.

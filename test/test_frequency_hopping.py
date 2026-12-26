@@ -131,6 +131,86 @@ int main() {
   assert(fhss::load(reboot,&fs,12) && !reboot.data.hopping.active());
   assert(run("set fhss on") && h.plan.seed==UINT32_MAX);
 
+  // Retain the seed permutation. Reserve the selected RF channel's slot
+  // and release slot 0 for ordinary data on non-default plans.
+  {
+    assert(run("set fhss 50,122525,902,928,125,7,5"));
+    auto legacy=h.plan;
+    assert(legacy.tag()==0xd03cd472 && h.frequencyHz(1)==922540000);
+    assert(fs.files.at("/fhss")[3]=='1');
+    assert(run("set fhss 50,122525,0,39,902,928,125,7,5"));
+    assert(h.plan.sync_channel==39 && h.syncSlot()==1 && h.plan.tag()!=legacy.tag());
+    assert(h.frequencyHz(0)==902260000 && h.targetHz()==922540000);
+    const auto customTag=h.plan.tag();
+    run("get fhss.sync"); assert(strstr(reply,"hz=922540000 cycle=20000ms channel=39 slot=1"));
+    run("get fhss"); assert(strstr(reply,"50,122525,0,39,0,902.000,928.000,125.000,7,5"));
+    const auto changed=r.generation[0];
+    assert(run("set fhss 50,122525,,39,0,902,928,125,7,5") && changed==r.generation[0]);
+    assert(run("set fhss 50,122525,0,39,1,902,928,125,7,5"));
+    assert(changed!=r.generation[0] && h.plan.overlap && h.plan.tag()!=customTag);
+    assert(run("set fhss 50,122525,0,7,1,902,906,125,7,5"));
+    assert(h.plan.centerHz(0)==902062500 && h.plan.centerHz(49)==905937500);
+    for(unsigned j=1;j<50;j++) {
+      const auto gap=h.plan.centerHz(j)-h.plan.centerHz(j-1);
+      assert(gap>0 && gap<125000);
+    }
+    assert(run("set fhss.scan 17") && run("set fhss follow"));
+    const auto dense=fs.files.at("/fhss");
+    assert(dense.size()==64 && dense[3]=='3' && uint8_t(dense[59])==135);
+    assert(fhss::load(reboot,&fs,100));
+    const auto& copy=reboot.data.hopping;
+    assert(copy.plan==h.plan && copy.scan_seconds==17 && copy.mode==Mode::Follow);
+    assert(copy.targetHz()==h.plan.centerHz(7));
+    for(auto bad : {"50,1,0,50,902,928,125,7,5","50,1,0,256,902,928,125,7,5",
+                    "50,1,0,-1,902,928,125,7,5","50,1,0,1,2,902,928,125,7,5",
+                    "50,1,0,0,1.0,902,928,125,7,5","50,1,0,7,0,902,906,125,7,5",
+                    "50,1,0,7,1,902,902.125,125,7,5","50,1,0,7,1,902,902.1,125,7,5"}) {
+      assert(!run((std::string("set fhss ")+bad).c_str()));
+      assert(fs.files.at("/fhss")==dense && copy.plan==h.plan);
+    }
+    fs.fail_write=true;
+    assert(!run("set fhss default") && h.plan==copy.plan);
+    fs.fail_write=false;
+    assert(run("set fhss 128,4294967295,4294967295,127,1,902,908,125,7,5"));
+    assert(fhss::load(reboot,&fs,200) && copy.plan==h.plan && copy.plan.options()==255);
+    assert(copy.targetHz()==copy.plan.centerHz(127));
+    char csv[64];
+    h.plan.format(csv,sizeof csv);
+    HopPlan parsed;
+    assert(HopPlan::parse(csv,parsed) && parsed==h.plan);
+    assert(run("set fhss off") && run("set fhss on") && copy.plan==h.plan);
+    assert(run("set fhss 50,122525,42,902,928,125,7,5"));
+    assert(!h.plan.options() && fs.files.at("/fhss")[3]=='2');
+    assert(run("set fhss.scan default"));
+    assert(run("set fhss 50,122525,0,default,default,902,928,125,7,5"));
+    assert(h.plan==legacy && fs.files.at("/fhss")[3]=='1');
+  }
+
+  // Slot zero now carries ordinary packets. Reject a control on the wrong
+  // RF channel and one with a mismatched overlap setting on the right channel.
+  {
+    HopPlan plan;
+    assert(HopPlan::parse("50,122525,0,39,902,928,125,7,5",plan));
+    FrequencyHopping sender,listener;
+    sender.start(plan,Mode::Auto,0); sender.beginSync(0,0);
+    assert(sender.requestTime(0));
+    uint8_t req[8];
+    assert(sender.writeControl(req,50)==8);
+    listener.start(plan,Mode::Follow,0); listener.beginSync(0,0);
+    // Use the same Hz-to-MHz conversion as the driver cache.
+    const float dataMHz=listener.frequencyHz(0)/1000000.0f;
+    const float syncMHz=listener.targetMHz();
+    listener.capture(dataMHz,150,100); listener.receiveControl(req,sizeof req,150);
+    assert(listener.scanning());
+    listener.capture(syncMHz,150,100); assert(!listener.acceptSample(150));
+    listener.capture(dataMHz,200,100); assert(listener.acceptSample(200));
+    assert(listener.slot()==0 && !strcmp(listener.status(),"tentative"));
+    plan.overlap=true;
+    listener.start(plan,Mode::Follow,0); listener.beginSync(0,0);
+    listener.capture(syncMHz,150,100); listener.receiveControl(req,sizeof req,150);
+    assert(listener.scanning());
+  }
+
   HopPlan p;
   for (unsigned count=2;count<=HopPlan::MaxChannels;count++) {
     p.count=count;
@@ -306,6 +386,66 @@ int main() {
   }
   using Time = FrequencyHopping::Clock;
   const uint32_t utc = 1798000000;
+  // The sync channel is an RF bin. Exercise every possible reserved
+  // slot, including the wrap from the last slot to data in slot 0.
+  for (unsigned count : {2U,50U,128U}) {
+    HopPlan plan;
+    plan.seed=122525; plan.count=count;
+    const uint32_t base=UINT32_MAX-210;
+    for(unsigned ch=0;ch<count;++ch) {
+      plan.sync_channel=ch;
+      FrequencyHopping a,b;
+      a.start(plan,Mode::Auto,base); a.beginSync(base,0);
+      b.start(plan,Mode::Follow,base); b.beginSync(base,0);
+      const auto sync=a.syncSlot();
+      const auto next=(sync+1)%count;
+      assert(a.slot()==sync && b.targetHz()==plan.centerHz(ch));
+      std::set<unsigned> seen;
+      for(unsigned j=0;j<count-1;++j) {
+        a.tick(base+40*j+20);
+        assert(a.slot()!=sync && seen.insert(a.slot()).second);
+        a.tick(base+40*j+40); assert(a.slot()==sync);
+      }
+      const auto t=base+count*40;
+      a.tick(t+20);
+      assert(a.slot()==next && a.requestTime(t+20));
+      uint8_t request[8];
+      assert(a.slot()==sync && a.writeControl(request,t+70)==8);
+      b.capture(b.targetMHz(),t+130,60); b.receiveControl(request,sizeof request,t+130);
+      assert(!strcmp(b.syncStatus(),"listening") && b.slot()==sync);
+      b.start(plan,Mode::Leader,t); b.beginSync(t,0);
+      b.setClock(Time::USB,utc,t);
+      b.capture(b.targetMHz(),t+130,60); b.receiveControl(request,sizeof request,t+130);
+      uint8_t response[14];
+      assert(b.writeControl(response,t+150)==14);
+      a.controlSent(t+70,60);
+      a.capture(a.targetMHz(),t+230,80); a.receiveControl(response,sizeof response,t+230);
+      assert(a.lastEpoch()==utc && a.slot()==sync && !strcmp(a.status(),"locked"));
+      assert(!a.canStart(t+230,true));
+      a.tick(t+383); assert(a.targetHz()==plan.centerHz(ch));
+      a.tick(t+384); assert(a.targetHz()==a.frequencyHz(next) && a.slot()==sync);
+      assert(!a.canStart(t+394,true));
+      a.tick(t+410); assert(a.slot()==next && a.canStart(t+410));
+      a.sent(); assert(a.lastTxSlot()==next);
+      a.tick(t+410+FrequencyHopping::HoldMs);
+      assert(a.scanning() && a.slot()==sync);
+    }
+  }
+  // Keep the selected band edges and strict frequency ordering even with
+  // overlaps, randomized offsets, and the maximum allowed channel count.
+  for(unsigned count=2;count<=128;++count) {
+    HopPlan plan;
+    plan.count=count; plan.overlap=true; plan.high_khz=plan.low_khz+count*80;
+    for (unsigned seed : {0U,42U,UINT32_MAX}) {
+      plan.spacing_seed=seed;
+      assert(plan.validSpacing() && plan.needsOverlap());
+      for (unsigned j=0;j<count;++j) {
+        const uint32_t f=plan.centerHz(j);
+        assert(f>=plan.low_khz*1000+62500 && f<=plan.high_khz*1000-62500);
+        if(j) assert(f>plan.centerHz(j-1));
+      }
+    }
+  }
   for (unsigned count : {2U,50U,64U,128U}) {
     p.count = count;
     const uint32_t base = UINT32_MAX - 250;
@@ -483,7 +623,14 @@ int main() {
   assert(!h.canStart(base+790,true));
   h.tick(base+794); assert(h.targetHz()==h.frequencyHz(2));
   h.tick(base+810); assert(h.slot()==2 && h.canStart(base+810));
-  h.tick(zero+399); assert(h.slot()==0 && h.targetMHz()==low);
+  h.tick(zero+383); assert(h.slot()==0 && h.targetMHz()==low);
+  h.tick(zero+384); assert(h.slot()==0 && h.targetHz()==h.frequencyHz(1));
+  h.tick(zero+399); assert(h.slot()==0 && !h.canStart(zero+399,true));
+  // A pending request retains the sync frequency through the control TX gate.
+  acquire(Mode::Auto);
+  assert(h.requestTime(zero-100));
+  h.tick(zero+384); assert(h.targetMHz()==low && h.controlDue(zero+384));
+  h.tick(zero+399); assert(h.targetMHz()==low && !h.controlDue(zero+399));
 
   // Only inject when actually tuned to the peer at preamble start.
   // The FIFO can finish after the scheduled hop has advanced.

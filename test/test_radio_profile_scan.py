@@ -145,6 +145,49 @@ struct RadioLibWrapper {
 int main() {
   using Result=mesh::RadioParamApplyResult;
 #if MESH_ENABLE_FHSS
+  // Reproduce the X1 boundary with both frequency orders and a nonzero
+  // sync channel. An early data preamble starts 6 ms before local rollover.
+  for (unsigned seed : {122525U,123624U}) for (unsigned channel : {0U,7U,39U}) {
+    RadioLibWrapper w;
+    auto& h=w._profiles.hopping;
+    mesh::HopPlan plan;
+    plan.count=50; plan.seed=seed; plan.sync_channel=channel;
+    unsigned base=millis();
+    h.start(plan,mesh::FrequencyHopping::Mode::Follow,base);
+    h.beginSync(base,0);
+    const auto first=(h.syncSlot()+1)%plan.count;
+    for(unsigned i=1;i<=2;++i) {
+      const uint32_t end=base+400*i+95;
+      h.capture(h.frequencyHz((h.syncSlot()+i)%plan.count)/1000000.f,end,80);
+      assert(h.acceptSample(end));
+    }
+    const unsigned edge=base+h.cycleMs()+400;
+    ++w._profiles.generation[0];
+    w.switch_apply_us=8000;
+    elapsed_us=(edge-50)*1000ULL;
+    w.serviceProfileScan();
+    const auto sync=w._cur_freq;
+    assert(sync==plan.centerHz(channel)/1000000.f);
+    elapsed_us=(edge-16)*1000ULL;
+    w.serviceProfileScan();
+    const auto next=w._cur_freq;
+    assert(next==h.frequencyHz(first)/1000000.f && millis()<edge-6);
+    assert(h.slot()==h.syncSlot() && !h.canStart(millis(),true));
+    elapsed_us=(edge+10)*1000ULL;
+    w.serviceProfileScan();
+    assert(w._cur_freq==next && h.slot()==first && h.canStart(millis()));
+    // Another visit with a packet still in flight must leave the FIFO alone.
+    elapsed_us=(edge+h.cycleMs()-50)*1000ULL;
+    w.serviceProfileScan();
+    assert(w._cur_freq==sync);
+    w.packet=true;
+    elapsed_us=(edge+h.cycleMs()-16)*1000ULL;
+    w.serviceProfileScan();
+    assert(w._cur_freq==sync && h.targetMHz()==next);
+    w.packet=false;
+    w.serviceProfileScan();
+    assert(w._cur_freq==next);
+  }
   {
     RadioLibWrapper w;
     auto& p = w._profiles;

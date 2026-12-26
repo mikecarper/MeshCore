@@ -6,8 +6,7 @@
 
 namespace mesh {
 
-// Each equal-width bin contains one frequency. Order and within-bin
-// placement are independent so changing one seed never changes the other.
+// Channel placement and hop order use independent seeds.
 // Keep parsing and channel arithmetic independent of libc float conversion.
 struct HopPlan {
   static constexpr uint8_t MaxChannels = 128;
@@ -16,16 +15,36 @@ struct HopPlan {
   uint32_t spacing_seed = 0;
   uint32_t low_khz = 902000, high_khz = 928000;
   uint32_t bw_hz = 125000;
-  uint8_t count = 64, sf = 7, cr = 5;
+  uint8_t count = 64, sf = 7, cr = 5, sync_channel = 0;
+  bool overlap = false;
+
+  uint8_t options() const { return sync_channel | (overlap ? 0x80 : 0); }
+  uint32_t spanHz() const { return (high_khz - low_khz) * 1000U; }
+  bool needsOverlap() const { return uint64_t(bw_hz) * count > spanHz(); }
+  bool validSpacing() const {
+    if (needsOverlap() && (!overlap || spanHz() <= bw_hz
+        || spanHz() - bw_hz - (bw_hz & 1U) < count - 1U)) return false;
+    return !spacing_seed || maxOffsetKHz();
+  }
 
   uint32_t maxOffsetKHz() const {
-    const uint32_t width = (high_khz - low_khz) * 1000U / count;
+    const uint32_t width = needsOverlap() ? (spanHz() - bw_hz - (bw_hz & 1U)) / (count - 1U) : spanHz() / count;
     // Use whole kHz offsets and leave at least 1 kHz for tuning quantization.
-    return width > bw_hz + 1000U ? (width - bw_hz - 1000U) / 2000U : 0;
+    const uint32_t guard = overlap ? 1000U : bw_hz + 1000U;
+    return width > guard ? (width - guard) / 2000U : 0;
   }
   uint32_t centerHz(uint8_t channel) const {
-    const uint32_t center = low_khz * 1000U + uint32_t((uint64_t(high_khz - low_khz) * 500U
-        * (2U * channel + 1U) + count / 2U) / count);
+    // On a dense grid, put the outer centers half a bandwidth inside
+    // the selected edges. Keep legacy bin centers on all wider grids.
+    uint32_t center;
+    if (needsOverlap()) {
+      const uint32_t steps = count - 1U;
+      const uint32_t margin = (bw_hz + 1U) / 2U;
+      center = low_khz * 1000U + margin
+          + uint32_t((uint64_t(spanHz() - 2U * margin) * channel + steps / 2U) / steps);
+    } else {
+      center = low_khz * 1000U + uint32_t((uint64_t(spanHz()) * (2U * channel + 1U) + count) / (2U * count));
+    }
     if (!spacing_seed || !channel) return center;
     // Deterministic per-channel integer mixing, with no state shared with
     // Fisher-Yates. Lookup stays constant time even for a late RX interrupt.
@@ -34,19 +53,23 @@ struct HopPlan {
     v = (v ^ (v >> 13)) * 0xc2b2ae35U;
     v ^= v >> 16;
     const uint32_t limit = maxOffsetKHz();
-    return center - limit * 1000U + (v % (2U * limit + 1U)) * 1000U;
+    const uint32_t shifted = center - limit * 1000U + (v % (2U * limit + 1U)) * 1000U;
+    const uint32_t upper = high_khz * 1000U - (bw_hz + 1U) / 2U;
+    return overlap && shifted > upper ? upper : shifted;
   }
   float bandwidth() const { return bw_hz / 1000.0f; }
   bool operator==(const HopPlan& other) const {
     return count == other.count && seed == other.seed && spacing_seed == other.spacing_seed && low_khz == other.low_khz
-        && high_khz == other.high_khz && bw_hz == other.bw_hz && sf == other.sf && cr == other.cr;
+        && high_khz == other.high_khz && bw_hz == other.bw_hz && sf == other.sf && cr == other.cr
+        && options() == other.options();
   }
   // Stable across machines. This is a network discriminator, not authentication.
   uint32_t tag() const {
     uint32_t h = 2166136261U;
     const uint32_t fields[] = {seed, spacing_seed, low_khz, high_khz, bw_hz, count, sf, cr};
     for (uint32_t value : fields) h = (h ^ value) * 16777619U;
-    return h;
+    // Preserve the deployed plan tag and packet size on default plans.
+    return options() ? (h ^ options()) * 16777619U : h;
   }
   static bool number(const char*& s, uint32_t& out, bool decimal, char end) {
     if (*s < '0' || *s > '9') return false;
@@ -72,40 +95,52 @@ struct HopPlan {
     out = uint32_t(value);
     return true;
   }
-  static bool parse(const char* s, HopPlan& out) {
+  static bool parse(const char* s, HopPlan& out, uint8_t saved_options = 0) {
     HopPlan p;
+    p.sync_channel = saved_options & 0x7f;
+    p.overlap = saved_options & 0x80;
     uint32_t n, spreading, coding;
     if (!number(s, n, false, ',') || n < 2 || n > MaxChannels) return false;
     // The last five fields are always low, high, bandwidth, SF, CR.
     // Count delimiters so a frequency can never be mistaken for a seed.
     unsigned commas = 0;
     for (const char* q = s; *q; ++q) if (*q == ',') ++commas;
-    if (commas < 4 || commas > 6) return false;
+    if (commas < 4 || commas > 8) return false;
     for (unsigned i = 0; i < commas - 4; ++i) {
       if (*s == ',') ++s;
       else if (!strncmp(s, "default,", 8)) s += 8;
-      else if (!number(s, i == 0 ? p.seed : p.spacing_seed, false, ',')) return false;
+      else {
+        uint32_t value;
+        if (!number(s, value, false, ',')) return false;
+        if (i == 0) p.seed = value;
+        else if (i == 1) p.spacing_seed = value;
+        else if (i == 2 && value < n) p.sync_channel = uint8_t(value);
+        else if (i == 3 && value <= 1) p.overlap = value;
+        else return false;
+      }
     }
     if (!number(s, p.low_khz, true, ',') || !number(s, p.high_khz, true, ',')
         || !number(s, p.bw_hz, true, ',')
         || !number(s, spreading, false, ',') || spreading < 5 || spreading > 12
         || !number(s, coding, false, 0) || coding < 4 || coding > 8
         || p.low_khz < 137000 || p.high_khz > 2500000 || p.high_khz <= p.low_khz
-        || !p.bw_hz || uint64_t(p.bw_hz) * n > (p.high_khz - p.low_khz) * 1000U)
+        || !p.bw_hz)
       return false;
     p.count = uint8_t(n);
     p.sf = uint8_t(spreading);
     p.cr = uint8_t(coding);
-    if (p.spacing_seed && !p.maxOffsetKHz()) return false;
+    if (p.sync_channel >= p.count || !p.validSpacing()) return false;
     out = p;
     return true;
   }
-  void format(char* out, size_t capacity, bool include_spacing = true) const {
-    char spacing[12] = {};
-    if (include_spacing && spacing_seed)
-      snprintf(spacing, sizeof spacing, "%lu,", (unsigned long)spacing_seed);
+  void format(char* out, size_t capacity, bool include_options = true) const {
+    char extra[18] = {};
+    if (include_options && options())
+      snprintf(extra, sizeof extra, "%lu,%u,%u,", (unsigned long)spacing_seed, unsigned(sync_channel), unsigned(overlap));
+    else if (include_options && spacing_seed)
+      snprintf(extra, sizeof extra, "%lu,", (unsigned long)spacing_seed);
     snprintf(out, capacity, "%u,%lu,%s%lu.%03lu,%lu.%03lu,%lu.%03lu,%u,%u",
-        unsigned(count), (unsigned long)seed, spacing,
+        unsigned(count), (unsigned long)seed, extra,
         (unsigned long)(low_khz / 1000), (unsigned long)(low_khz % 1000),
         (unsigned long)(high_khz / 1000), (unsigned long)(high_khz % 1000),
         (unsigned long)(bw_hz / 1000), (unsigned long)(bw_hz % 1000), unsigned(sf), unsigned(cr));
@@ -136,6 +171,7 @@ class FrequencyHopping {
     return !tracking_ ? "search" : locked_ ? "locked" : "tentative";
   }
   uint8_t slot() const { return index_; }
+  uint8_t syncSlot() const { return sync_slot_; }
   uint8_t lastTxSlot() const { return last_tx_slot_; }
   uint32_t dataStarts() const { return data_starts_; }
   uint32_t frequencyHz(uint8_t index) const { return plan.centerHz(order_[index]); }
@@ -160,9 +196,13 @@ class FrequencyHopping {
       order_[i] = order_[j];
       order_[j] = tmp;
     }
-    // Pin the rendezvous channel without changing the other shuffled positions.
+    // Keep the legacy permutation even when another channel carries sync.
     for (uint8_t i = 1; i < p.count; ++i) {
       if (order_[i] == 0) { order_[i] = order_[0]; order_[0] = 0; break; }
+    }
+    sync_slot_ = 0;
+    for (uint8_t i = 1; i < p.count; ++i) {
+      if (order_[i] == p.sync_channel) { sync_slot_ = i; break; }
     }
     sync_ = Sync{};
     watch_ = Scheduled;
@@ -171,7 +211,7 @@ class FrequencyHopping {
     last_tx_slot_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
-    index_ = pair_ = resume_index_ = 0;
+    index_ = pair_ = resume_index_ = sync_slot_;
     boundary_ = visit_ = last_sync_ = last_sample_boundary_ = now;
     const uint32_t symbol_us = ((1000000ULL << p.sf) + p.bw_hz - 1) / p.bw_hz;
     listen_until_ = TxClose + TrackMs + (12U * symbol_us + 999) / 1000;
@@ -198,7 +238,7 @@ class FrequencyHopping {
     if (tracking_ && mode != Mode::Leader && now - last_sync_ >= HoldMs) {
       tracking_ = locked_ = originating_ = false;
       candidate_ms_ = 0;
-      pair_ = index_ = 0;
+      pair_ = index_ = sync_slot_;
       boundary_ = visit_ = now;
     }
     if (!tracking_) {
@@ -206,12 +246,12 @@ class FrequencyHopping {
       if (mayOriginate && acquiring() && !sync_.pending && now - boundary_ >= 1000UL * scan_seconds)
         requestTime(now);
       if (sync_.listening) {
-        if (!due(now, sync_.fallback)) { index_ = 0; return; }
+        if (!due(now, sync_.fallback)) { index_ = sync_slot_; return; }
         sync_.listening = false;
       }
       if (sync_.pending) {
         // Stay on the rendezvous channel through the entire reply window.
-        index_ = 0;
+        index_ = sync_slot_;
         if (startDue(now) && mayOriginate) {
           // A node without a usable clock may start data, never invent UTC.
           originate(now);
@@ -225,14 +265,16 @@ class FrequencyHopping {
         boundary_ = last_sync_ = now;
         return;
       }
-      // Return to slot zero between data channels. Give the modem time to
+      // Return to sync between data channels. Give the modem time to
       // retune and detect a preamble. Advance by visits, even on a slow loop.
-      const uint32_t dwell = sync_.enabled && !index_ && dwell_ < TxClose ? TxClose : dwell_;
+      const uint32_t dwell = sync_.enabled && index_ == sync_slot_ && dwell_ < TxClose ? TxClose : dwell_;
       if (onChannel && now - visit_ >= dwell) {
-        if (!index_) {
-          index_ = ++pair_;
-          if (pair_ == plan.count - 1U) pair_ = 0;
-        } else index_ = 0;
+        if (index_ == sync_slot_) {
+          do {
+            if (++pair_ == plan.count) pair_ = 0;
+          } while (pair_ == sync_slot_);
+          index_ = pair_;
+        } else index_ = sync_slot_;
         visit_ = now;
       }
       return;
@@ -246,27 +288,30 @@ class FrequencyHopping {
     if (sync_.enabled) {
       if (sync_.pending && !sync_.ask && sync_.source == Clock::None && due(now, sync_.fallback))
         sync_.pending = false;
-      // Never cut the normal preamble window or shorten slot zero. The
-      // driver defers a change of target while RX/TX owns the modem.
+      // Give the first data hop the same tuning lead as later hops.
+      // A pending exchange owns the sync slot through its end. The driver
+      // also defers retuning on preamble, pending RX or active TX.
       const uint32_t offset = now - boundary_;
-      if (index_ && offset >= listen_until_) {
+      if (offset >= listen_until_ && (index_ != sync_slot_ || !sync_.pending)) {
         if (offset >= SlotMs - TrackMs) {
           // A peer up to TrackMs ahead can start before our boundary.
           // Tune early so it still has TxOpen ms for the RF switch.
           // Keep the logical slot (and both TX gates) on local time.
           watch_ = (index_ + 1U) % plan.count;
+        } else if (index_ == sync_slot_) {
+          return; // No half-slot drift search during the sync window.
         } else if (sync_.pending || !recovering(now) || listen_until_ >= HalfSlot) {
-          watch_ = 0;
+          watch_ = sync_slot_;
         } else if (preferLate(now)) {
           // A peer 200 ms late still starts 10-19 ms AFTER the split.
           // Periodically cover that edge, then listen for unslotted joins.
-          if (offset >= HalfSlot + listen_until_) watch_ = 0;
+          if (offset >= HalfSlot + listen_until_) watch_ = sync_slot_;
         } else if (offset >= HalfSlot) {
           // Hear late starts on this hop and early starts on the next.
           watch_ = (index_ + 1U) % plan.count;
         } else if (candidate_ms_ < 0 && favorCandidate(now)) {
           // Expect an early peer. Leave room for joins before the split.
-          watch_ = 0;
+          watch_ = sync_slot_;
         }
       }
     }
@@ -274,7 +319,7 @@ class FrequencyHopping {
   bool canStart(uint32_t now, bool preparingCad = false) const {
     if (!active()) return true;
     if (sync_.sending) return controlDue(now);
-    if (sync_.enabled && (!index_ || watch_ != Scheduled)) return false;
+    if (sync_.enabled && (index_ == sync_slot_ || watch_ != Scheduled)) return false;
     // Slow CAD can start early. Only the final check permits actual TX.
     return locked_ && !sent_ && !heard_ && (preparingCad || now - boundary_ >= TxOpen)
         && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < HoldMs);
@@ -309,7 +354,7 @@ class FrequencyHopping {
   bool acceptSample(uint32_t now, bool timestamp = false) {
     if (!sample_valid_ || mode == Mode::Leader) return false;
     sample_valid_ = false;
-    if (sync_.enabled && !sample_index_ && !timestamp) return false;
+    if (sync_.enabled && sample_index_ == sync_slot_ && !timestamp) return false;
     // Bound processing latency, not the time spent receiving the packet.
     if (now - sample_done_ >= SlotMs) return false;
     tick(now, false);
@@ -394,17 +439,16 @@ class FrequencyHopping {
   }
   bool requestTime(uint32_t now) {
     if (!active() || mode == Mode::Follow || sync_.pending) return false;
-    if (!tracking_) index_ = 0;
+    if (!tracking_) index_ = sync_slot_;
     sync_.pending = sync_.ask = true;
     sync_.earliest = now + 50 + sync_.jitter % 300;
     return true;
   }
   bool controlDue(uint32_t now) const {
     if (!active() || !sync_.enabled || !sync_.pending || mode == Mode::Follow
-        || index_ || !due(now, sync_.earliest)) return false;
+        || index_ != sync_slot_ || watch_ != Scheduled || !due(now, sync_.earliest)) return false;
     if (tracking_) {
-      // Requests heard during an idle data slot converge on the next slot
-      // zero. Stagger answers there too, even if the initial delay elapsed.
+      // Stagger replies in the next sync slot even if the initial delay elapsed.
       const uint32_t open = sync_.ask ? TxOpen :
           (sync_.source == Clock::Local ? 140U : TxOpen) + sync_.jitter % 100;
       if (!locked_ || sent_ || now - boundary_ < open || now - boundary_ >= SlotMs - 10) return false;
@@ -443,7 +487,7 @@ class FrequencyHopping {
     sent_ = true;
   }
   void receiveControl(const uint8_t* data, size_t len, uint32_t now) {
-    const bool fresh = sample_valid_ && !sample_index_ && now - sample_done_ < SlotMs;
+    const bool fresh = sample_valid_ && sample_index_ == sync_slot_ && now - sample_done_ < SlotMs;
     sample_valid_ = false;
     if (!fresh || !sync_.enabled || !isSync(data, len) || len < RequestBytes
         || get32(data + 4) != plan.tag()) return;
@@ -455,7 +499,7 @@ class FrequencyHopping {
         if (!tracking_ && !sync_.listening) {
           sync_.listening = true;
           sync_.fallback = sample_done_ + cycleMs() + SlotMs;
-          index_ = 0;
+          index_ = sync_slot_;
         }
         return;
       }
@@ -470,7 +514,7 @@ class FrequencyHopping {
     if (offset >= SlotMs) return;
     sample_boundary_ += TxMid - offset;
     if (mode == Mode::Leader) {
-      // A fixed leader can still hear slot-zero replies long after it stops
+      // A fixed leader can still hear sync replies long after it stops
       // hearing data. Compare slot starts, never the peers' wall clocks.
       sync_.peer_phase_ms = samplePhaseMs();
     } else {
@@ -506,7 +550,7 @@ class FrequencyHopping {
     if (error < -HalfSlot - early || error > HalfSlot + late) return false;
     // A validated time reply settles the exchange even if its phase
     // still needs confirmation. Waiting for our own fallback would park
-    // the receiver on slot zero during the next peer's data preamble.
+    // the receiver on the sync channel during the next peer's data preamble.
     if (timestamp) sync_.pending = false;
     // Require two distinct slots on the same shifted schedule. A
     // duplicate or isolated outlier must not move or renew our lock.
@@ -562,7 +606,7 @@ class FrequencyHopping {
   void originate(uint32_t now) {
     sync_.pending = requested_ = sent_ = heard_ = false;
     tracking_ = locked_ = originating_ = true;
-    index_ = 0;
+    index_ = sync_slot_;
     boundary_ = last_sync_ = last_sample_boundary_ = now;
   }
   uint32_t listen_until_ = 0;
@@ -571,7 +615,7 @@ class FrequencyHopping {
   uint32_t candidate_at_ = 0, recoveries_ = 0, data_starts_ = 0;
   int16_t candidate_ms_ = 0, last_adjust_ms_ = 0;
   uint8_t order_[HopPlan::MaxChannels] = {};
-  uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0;
+  uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0, sync_slot_ = 0;
   uint32_t boundary_ = 0, visit_ = 0, last_sync_ = 0, dwell_ = 0, sample_boundary_ = 0;
   uint32_t sample_done_ = 0, last_sample_boundary_ = 0;
   uint32_t start_at_ = 0;

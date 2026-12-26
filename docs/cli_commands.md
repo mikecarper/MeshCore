@@ -2576,6 +2576,8 @@ set fhss off
 | `set fhss 50,,902,928,125,7,5` | Equivalent original blank-seed syntax. |
 | `set fhss 50,123,902,928,125,7,5` | Custom hop order with uniform spacing. |
 | `set fhss 50,123,42,902,928,125,7,5` | Order seed 123 and spacing seed 42. |
+| `set fhss 50,122525,0,7,902,928,125,7,5` | Reserve channel 7 for time requests and replies. |
+| `set fhss 50,122525,0,7,1,902,906,125,7,5` | Permit overlapping frequencies within 902-906 MHz. |
 | `set fhss default` | 64 channels, 902–928 MHz, 125 kHz, SF7, CR5, 25.6-second cycle. |
 | `set fhss on` or `set fhss auto` | Use the last plan and synchronize automatically. |
 | `set fhss leader` | Start immediately and keep the local phase. |
@@ -2585,9 +2587,11 @@ set fhss off
 | `set fhss off` | Restore the saved fixed radio settings. |
 
 The last five fields are always `lowMHz,highMHz,bwKHz,sf,cr`. After the
-count, supply zero, one or two seeds in the order `orderSeed,spacingSeed`.
-Blank and `default` select order 1 and spacing 0. Slot 0 uses the lowest
-channel center. Repeaters with GPS, USB or fresh MQTT NTP time answer
+count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.
+Blank and `default` use `1,0,0,0` respectively. The sync channel is a frequency
+number from 0 to count minus one. Check its shuffled slot with `get fhss.sync`.
+An overlap bit of 1 permits closer spacing than the LoRa bandwidth. Use
+the same options on all radios. Repeaters with GPS, USB or fresh MQTT NTP time answer
 first. Companions and other roles can answer after a full unanswered cycle.
 
 Hopping suspends Radio2, RX duty cycling and idle sleep. The 400 ms slots
