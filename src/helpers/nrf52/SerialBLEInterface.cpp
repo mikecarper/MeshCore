@@ -1,3 +1,6 @@
+// Some USB-only profiles include every nrf52 source. Without a BLE
+// companion, NRF52Board.cpp owns the DFU handoff and SoftDevice IRQ.
+#if defined(BLE_PIN_CODE)
 #include "../BluetoothTxPower.h"
 #include "SerialBLEInterface.h"
 #include <helpers/CompanionBleTiming.h>
@@ -2088,3 +2091,4 @@ void SerialBLEInterface::dispatchBle(ble_evt_t* event) {
   onBLEEvent(event);
 }
 #endif
+#endif // BLE_PIN_CODE

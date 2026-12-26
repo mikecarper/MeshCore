@@ -11,6 +11,22 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class NrfBleUsbLifecycleTests(unittest.TestCase):
+    def test_usb_only_build_leaves_dfu_and_interrupt_to_board(self):
+        # The Tower and other USB profiles include helpers/nrf52/*.cpp.
+        # Link the real transport file with the board-owned entry points.
+        owner = r'''
+extern "C" void mesh_nrf52_dfu_jump() {}
+extern "C" void mesh_nrf52_direct_dfu_handoff() {}
+extern "C" void SWI2_EGU2_IRQHandler() {}
+int main() { return 0; }
+'''
+        with tempfile.TemporaryDirectory() as temp:
+            board = Path(temp) / 'board.cpp'
+            board.write_text(owner)
+            subprocess.run(['c++', '-std=c++17', '-DNRF52_PLATFORM=1', '-DENABLE_USB_INTERFACE=1',
+                            str(board), str(ROOT / 'src/helpers/nrf52/SerialBLEInterface.cpp'),
+                            '-o', str(Path(temp) / 'usb')], check=True, timeout=30)
+
     def test_actual_lifecycle_rejects_invalid_epochs_and_recovers_without_new_state(self):
         source=(ROOT/'src/helpers/nrf52/SerialBLEInterface.cpp').read_text()
         signatures=('ble_gap_conn_params_t SerialBLEInterface::connectionParams(',
