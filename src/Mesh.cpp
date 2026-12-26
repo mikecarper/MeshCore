@@ -573,6 +573,14 @@ void __attribute__((noinline)) Mesh::serviceLoopMaintenance() {
     }
   }
 #endif
+#if defined(OTA_RAK15002_SD_STORE) && !defined(OTA_SEEDER_ONLY)
+  // Finish NOR selection after startup, even when no temporary radio window
+  // opens. Keep removable media discovery on the explicit OTA path.
+  if (ota::ota_ctx().fetch_store.bootNorPending() && !hasPendingRadioWork() &&
+      !hasPendingOtaApply() && !ota::ota_rak15002_sd_card_present()) {
+    ota::ota_ctx().prepareRakStorage();
+  }
+#endif
   const bool ota_active = isAnyTempRadioActive();
   if (!ota_active) {
     if (_ota_temp_was_active) {

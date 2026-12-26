@@ -177,8 +177,13 @@ extern "C" void meshRegulatorCleanReset() __attribute__((weak));
 #include <cassert>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
+#define OTA_QSPI_EXPECTED_SIZE 2097152UL
 namespace mesh { namespace ota {
+struct OtaStoreQspiNrf52 {
+  static uint32_t detectedJedecId() { return 0xEF4015; }
+};
 struct Store {
   int medium = -1;
   const char* selectionReason() const { return medium < 0 ? "not probed" : "selected"; }
@@ -214,6 +219,7 @@ int main() {
     context.fetch_store.medium = medium;
     status(reply);
     assert(strstr(reply, medium == 0 ? "medium=internal" : medium == 1 ? "medium=qspi" : "medium=sd"));
+    assert((strstr(reply, "qspi=2048K id=EF4015") != nullptr) == (medium == 1));
   }
 #endif
 }
@@ -377,9 +383,14 @@ int main() {
         header = (ROOT / "src/helpers/ota/OtaStoreAdaptiveNrf52.h").read_text()
         body = header[header.index("class OtaStoreAdaptiveNrf52"):
                       header.index("} // namespace ota")]
+        mesh = (ROOT / "src/Mesh.cpp").read_text()
+        maintenance = method(mesh, "void __attribute__((noinline)) Mesh::serviceLoopMaintenance()")
+        idle = method(maintenance, "if (ota::ota_ctx().fetch_store.bootNorPending()")
+        self.assertLess(maintenance.index(idle), maintenance.index("if (!ota_active)"))
         source = r'''
 #include <cassert>
 #include <cstring>
+#include <initializer_list>
 #include <new>
 #include "src/helpers/ota/OtaStore.h"
 #include "src/helpers/ota/OtaSlotDeflate.h"
@@ -432,7 +443,8 @@ public:
   OtaStoreQspiNrf52() { ++nor_live; assert(internal_live == 0); }
   ~OtaStoreQspiNrf52() { --nor_live; }
   static uint8_t autoDetect() { assert(!card && !rak4631_ethernet_owns_spi()); ++probes; return detected; }
-  static bool headerW25Detected() { return false; }
+  static uint32_t detectedJedecId() { return detected == 2 ? 0xef4015 : detected == 1 ? 0xc84015 : 0; }
+  static bool headerW25Detected() { return detected == 2; }
   uint32_t jedec_id() const { return 0xef4015; }
   uint8_t status1() const { return 0; }
   const char* last_stage() const { return "idle"; }
@@ -448,8 +460,52 @@ public:
 #define ota_bootloader_app_caps appCaps
 #define ota_bootloader_update_caps bootCaps
 ''' + body + r'''
+struct Context {
+  OtaStoreAdaptiveNrf52 fetch_store;
+  unsigned prepares = 0;
+  void prepareRakStorage() { ++prepares; fetch_store.selectStorage(); }
+};
+static Context* active;
+Context& ota_ctx() { return *active; }
 } }
+namespace mesh {
+void maintenance(bool radio_busy = false, bool applying = false) {
+  auto hasPendingRadioWork = [=]() { return radio_busy; };
+  auto hasPendingOtaApply = [=]() { return applying; };
+''' + idle + r'''
+}
+}
 int main() {
+  for (uint8_t chip : {0, 1, 2, 3}) {
+    Context context;
+    active = &context;
+    detected = chip;
+    // No SD mount, including a card inserted after early GPS discovery.
+    card = true;
+    mesh::maintenance();
+    card = false;
+    mesh::maintenance(true);
+    mesh::maintenance(false, true);
+    for (auto owner : {RakSharedSpiOwner::Ethernet, RakSharedSpiOwner::Sd, RakSharedSpiOwner::Nor}) {
+      assert(rak4631_try_acquire_spi(owner));
+      mesh::maintenance();
+      rak4631_release_spi(owner);
+    }
+    assert(!context.prepares && !sd_probes && !probes);
+    mesh::maintenance();
+    mesh::maintenance();
+    const bool matched = chip == 1 || chip == 2;
+    assert(context.prepares == unsigned(matched) && probes == unsigned(matched));
+    assert(!sd_probes && context.fetch_store.usesQspi() == matched);
+    if (matched) {
+      assert(!strcmp(context.fetch_store.selectionReason(), chip == 2 ? "W25Q16 header" : "RAK15001 C"));
+      assert(context.fetch_store.begin(123));
+      mesh::maintenance();
+      assert(context.prepares == 1 && context.fetch_store.staged_size() == 123);
+    }
+    probes = card_checks = 0;
+  }
+  detected = 2; card = true;
   {
     OtaStoreAdaptiveNrf52 store;
     auto* stable_sd = &store.sdStore();

@@ -94,6 +94,12 @@ void formatStorageLayout(MainBoard& board, char* reply, size_t reply_size) {
                         store.usesSd() ? "sd" : store.usesQspi() ? "qspi" :
                         store.usesInternal() ? "internal" : "not-prepared",
                         (unsigned long)store.staged_size());
+    // Use the matched physical NOR size. capacity() would wake the flash.
+    if (store.usesQspi()) {
+      appendStorageLayout(reply, reply_size, " qspi=%luK id=%06lX",
+                          (unsigned long)(OTA_QSPI_EXPECTED_SIZE / 1024UL),
+                          (unsigned long)mesh::ota::OtaStoreQspiNrf52::detectedJedecId());
+    }
 #endif
   }
 #elif defined(ENABLE_OTA) && defined(OTA_RAK_AUTO_STORE)

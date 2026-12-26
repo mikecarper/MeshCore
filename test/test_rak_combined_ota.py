@@ -468,6 +468,7 @@ uint32_t probe_nor(uint8_t cs) {
 class OtaStoreQspiNrf52 {
 public:
   static uint8_t autoDetect();
+  static uint32_t detectedJedecId();
   static bool headerW25Detected();
   static void autoProbeIds(uint32_t&, uint32_t&);
 };
@@ -476,6 +477,8 @@ public:
 } }
 int main() {
   uint32_t rak, w25;
+  assert(OtaStoreQspiNrf52::detectedJedecId() == 0);
+  assert(gpio_calls == 0 && nor_calls == 0);
   rak4631_set_ethernet_spi_owner(true);
   assert(OtaStoreQspiNrf52::autoDetect() == 0);
   OtaStoreQspiNrf52::autoProbeIds(rak, w25);
@@ -489,6 +492,7 @@ int main() {
   assert(OtaStoreQspiNrf52::autoDetect() == 0);
   OtaStoreQspiNrf52::autoProbeIds(rak, w25);
   assert(rak == 0 && w25 == 0xef4015); // diagnostics retain physical discovery
+  assert(OtaStoreQspiNrf52::detectedJedecId() == 0xef4015);
   assert(gpio_calls == gpio_after_discovery && nor_calls == 2);
   rak4631_set_ethernet_spi_owner(false);
   assert(OtaStoreQspiNrf52::autoDetect() == 2 && nor_calls == 2);
@@ -498,6 +502,7 @@ int main() {
   const unsigned after_header_probe = nor_calls;
   rak4631_set_ethernet_spi_owner(true);
   assert(OtaStoreQspiNrf52::headerW25Detected()); // GPS still reserves header UART1
+  assert(OtaStoreQspiNrf52::detectedJedecId() == header_id);
   assert(nor_calls == after_header_probe);
 }
 '''

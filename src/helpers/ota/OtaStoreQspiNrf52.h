@@ -200,6 +200,8 @@ public:
   // Probe exact supported NOR parts before activating the nRF QSPI block.
   // 0 = absent/unsupported, 1 = RAK15001 C, 2 = W25Q16, 3 = ambiguous.
   static uint8_t autoDetect();
+  // Exact, unambiguous match from early WisBlock pin discovery. Never probe here.
+  static uint32_t detectedJedecId();
   static bool headerW25Detected();
   // Raw read-only JEDEC results from the cached startup probe. Useful when a
   // connected breakout is not one of the exact supported parts.

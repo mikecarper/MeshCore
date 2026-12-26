@@ -365,6 +365,10 @@ uint8_t OtaStoreQspiNrf52::autoDetect() {
   return auto_detection;
 }
 
+uint32_t OtaStoreQspiNrf52::detectedJedecId() {
+  return auto_jedec_id;
+}
+
 bool OtaStoreQspiNrf52::headerW25Detected() {
   autoDetect();
   return auto_header_w25;

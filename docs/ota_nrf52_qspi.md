@@ -223,6 +223,14 @@ and shared sensor/radio power rail. Do not substitute `SCL` for flash clock or
 use `SWCLK`, which is the debug clock. The older dedicated W25Q16 images above
 expect the WisBlock SPI connector wiring and do not use this header mapping.
 
+Unified RAK4631 receivers use the flash ID found during pin discovery to
+select OTA storage on an idle pass after startup. With a compatible loader,
+`get storage.layout` shows the selected medium, physical size and ID, for
+example `ota=W25Q16 header medium=qspi staged=0 qspi=2048K id=EF4015`.
+Run `ota storage` for a live read and `ota self` to check loader support.
+Automatic NOR selection leaves an inserted RAK15002 card, an occupied SPI
+bus and an existing OTA transfer alone.
+
 ## One-time prerequisite
 
 For a new 1.18.0.1 installation, install the exact normal OTAFIX 2.4.12 profile

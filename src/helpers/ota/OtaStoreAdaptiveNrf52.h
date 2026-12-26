@@ -216,6 +216,16 @@ class OtaStoreAdaptiveNrf52 : public OtaStore {
   }
 
 public:
+#if defined(OTA_RAK15002_SD_STORE)
+  // GPS and rail discovery already identified fitted NOR before UART1 could
+  // claim its pins. Only adopt a positive match, never latch an empty slot or
+  // disturb a selected application/bootloader store during idle maintenance.
+  bool bootNorPending() const {
+    return _mode == UNSELECTED && OtaStoreQspiNrf52::detectedJedecId() != 0 &&
+           rak4631_spi_owner() == RakSharedSpiOwner::None;
+  }
+#endif
+
   bool selectStorage() {
 #if defined(OTA_RAK15002_SD_STORE)
     // A cancelled/cleared privileged fetch may return to its application
