@@ -13,6 +13,10 @@ namespace mesh { namespace fhss {
 using Mode = FrequencyHopping::Mode;
 constexpr const char* Path = "/fhss";
 constexpr size_t RecordSize = 64;
+// FHS1 and FHS2 left bytes 57-58 zero-filled after the NUL-terminated
+// plan. Keep byte 59 zero for older readers. Zero means the default,
+// other values store seconds + 1 so immediate acquisition can be saved.
+constexpr size_t ScanOffset = RecordSize - 7;
 
 inline bool valid(Radio& radio, const HopPlan& p) {
   // Reject even if the endpoints pass but a channel falls in a chip's band gap.
@@ -26,7 +30,7 @@ inline bool valid(Radio& radio, const HopPlan& p) {
 
 inline void apply(RadioProfiles& profiles, const HopPlan& p, Mode mode, uint32_t now) {
   if (profiles.hopping.mode == mode && profiles.hopping.plan == p) return;
-  profiles.hopping.start(p, mode, now);
+  profiles.hopping.start(p, mode, now, RadioProfiles::minimumListenUs(RadioProfiles::hopParams(p, 0)));
   // Invalidate queued traffic once at a network change, never on each hop.
   ++profiles.generation[0];
   // Leave secondary generation intact for automatic profile ownership.
@@ -43,7 +47,7 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   HopPlan p;
   if (!storage::readFixedSettingsFile(fs, Path, bytes, sizeof bytes)
       || (memcmp(bytes, "FHS1", 4) && memcmp(bytes, "FHS2", 4)) || bytes[4] > uint8_t(Mode::Leader)
-      || bytes[RecordSize - 5] != 0
+      || bytes[RecordSize - 5] != 0 || bytes[ScanOffset - 1] != 0
       || storage::readLE32(bytes + RecordSize - 4)
           != storage::updateCRC32(0xffffffffUL, bytes, RecordSize - 4)
       || !HopPlan::parse(reinterpret_cast<const char*>(bytes + (bytes[3] == '2' ? 9 : 5)), p)) return false;
@@ -51,11 +55,14 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   if (p.spacing_seed && !p.maxOffsetKHz()) return false;
   if (bytes[4] != uint8_t(Mode::Off) && (!valid(radio, p)
           || radio.profiles()->primary.protocol != RadioProfileProtocol::MeshCore)) return false;
+  const uint16_t scan = storage::readLE16(bytes + ScanOffset);
+  if (scan > FrequencyHopping::MaxScanSeconds + 1) return false;
+  radio.profiles()->hopping.scan_seconds = scan ? scan - 1 : FrequencyHopping::DefaultScanSeconds;
   apply(*radio.profiles(), p, Mode(bytes[4]), now);
   return true;
 }
 
-inline bool save(FILESYSTEM* fs, const HopPlan& p, Mode mode) {
+inline bool save(FILESYSTEM* fs, const HopPlan& p, Mode mode, uint16_t scan_seconds) {
   if (!fs) return false;
   uint8_t bytes[RecordSize] = {'F', 'H', 'S', '1', uint8_t(mode)};
   // Keep the original record size and CRC. FHS2 stores the extra 32 bits
@@ -65,7 +72,9 @@ inline bool save(FILESYSTEM* fs, const HopPlan& p, Mode mode) {
     storage::writeLE32(bytes + 5, p.spacing_seed);
   }
   const unsigned offset = p.spacing_seed ? 9 : 5;
-  p.format(reinterpret_cast<char*>(bytes + offset), RecordSize - offset - 4, false);
+  p.format(reinterpret_cast<char*>(bytes + offset), ScanOffset - offset, false);
+  if (scan_seconds != FrequencyHopping::DefaultScanSeconds)
+    storage::writeLE16(bytes + ScanOffset, scan_seconds + 1);
   storage::writeLE32(bytes + RecordSize - 4, storage::updateCRC32(0xffffffffUL, bytes, RecordSize - 4));
   uint8_t verified[RecordSize];
   if (storage::readFixedSettingsFile(fs, Path, verified, sizeof verified)
@@ -88,13 +97,33 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
   const bool get = !strcmp(command, "get fhss");
   const bool sync = !strcmp(command, "fhss.sync");
   const bool status = !strcmp(command, "get fhss.sync");
-  if (!get && !sync && !status && strncmp(command, "set fhss ", 9)) return false;
+  const bool get_scan = !strcmp(command, "get fhss.scan");
+  const bool set_scan = !strncmp(command, "set fhss.scan ", 14);
+  if (!get && !sync && !status && !get_scan && !set_scan && strncmp(command, "set fhss ", 9)) return false;
   auto* profiles = radio.profiles();
   if (!profiles) {
     snprintf(reply, size, "Err - FHSS unsupported");
     return true;
   }
   auto& hop = profiles->hopping;
+  if (get_scan) {
+    snprintf(reply, size, "> %u", unsigned(hop.scan_seconds));
+    return true;
+  }
+  if (set_scan) {
+    const char* value = command + 14;
+    uint32_t seconds = FrequencyHopping::DefaultScanSeconds;
+    if (strcmp(value, "default") && (!HopPlan::number(value, seconds, false, 0)
+        || seconds > FrequencyHopping::MaxScanSeconds)) {
+      snprintf(reply, size, "Err - set fhss.scan 0-%u seconds or default", unsigned(FrequencyHopping::MaxScanSeconds));
+    } else if (!save(fs, hop.plan, hop.mode, uint16_t(seconds))) {
+      snprintf(reply, size, "Err - FHSS save unconfirmed");
+    } else {
+      hop.scan_seconds = uint16_t(seconds);
+      snprintf(reply, size, "OK - FHSS scan %u s", unsigned(seconds));
+    }
+    return true;
+  }
   if (status) {
     const int used = snprintf(reply, size, "> %s hz=%lu cycle=%lums clock=%s last=%s utc=%lu",
         hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.frequencyHz(0),
@@ -158,7 +187,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     snprintf(reply, size, "Err - unsupported radio plan");
     return true;
   }
-  if (!save(fs, p, mode)) {
+  if (!save(fs, p, mode, hop.scan_seconds)) {
     snprintf(reply, size, "Err - FHSS save unconfirmed");
     return true;
   }

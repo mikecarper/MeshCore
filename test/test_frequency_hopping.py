@@ -81,6 +81,18 @@ int main() {
   assert(h.plan.seed==1 && !h.plan.spacing_seed && h.plan.bw_hz==62500 && h.plan.low_khz==902125);
   assert(run("set fhss 50,4294967295,4294967295,902,928,125,7,5"));
   Radio seeded;
+  run("get fhss.scan"); assert(!strcmp(reply,"> 60"));
+  const auto scan_gen = r.generation[0];
+  const auto scan_tag = h.plan.tag();
+  for (auto val : {"", "-1", "3601", "0.1", "12s", "4294967296"})
+    assert(!run((std::string("set fhss.scan ")+val).c_str()));
+  for (unsigned seconds : {0U, 1U, 3600U}) {
+    assert(run((std::string("set fhss.scan ")+std::to_string(seconds)).c_str()));
+    assert(h.scan_seconds==seconds && h.plan.tag()==scan_tag && r.generation[0]==scan_gen);
+    assert(fhss::load(seeded,&fs,200) && seeded.data.hopping.scan_seconds==seconds);
+    assert(seeded.data.hopping.plan==h.plan);
+  }
+  assert(run("set fhss.scan default") && h.scan_seconds==60);
   assert(fhss::load(seeded,&fs,200) && seeded.data.hopping.plan==h.plan);
   run("get fhss.sync"); assert(strstr(reply,"hz=902260000 cycle=20000ms"));
   assert(run("fhss.sync") && run("fhss.sync") && strstr(reply,"already pending"));
@@ -108,6 +120,7 @@ int main() {
     assert(fs.files.at("/fhss")==good && r.generation[0]==generation);
   }
   fs.fail_write=true;
+  assert(!run("set fhss.scan 45") && h.scan_seconds==60 && fs.files.at("/fhss")==good);
   assert(!run("set fhss off") && h.active() && fs.files.at("/fhss")==good);
   fs.fail_write=false;
   fs.files.at("/fhss")[4]^=1;
@@ -220,6 +233,52 @@ int main() {
   peer.acceptSample(1650);
   assert(!strcmp(peer.status(),"search"));
 
+  // Listen across the entire plan, including uint32_t clock rollover.
+  {
+    FrequencyHopping scanner;
+    const uint32_t at=UINT32_MAX-23000;
+    p.count=50;
+    scanner.start(p,Mode::Auto,at);
+    scanner.beginSync(at,123);
+    std::set<uint32_t> visited;
+    for (uint32_t ms=0; ms<60000; ++ms) {
+      scanner.tick(at+ms);
+      scanner.requestStart(at+ms,0);
+      assert(!scanner.controlDue(at+ms) && !scanner.canStart(at+ms));
+      visited.insert(scanner.targetHz());
+    }
+    assert(visited.size()==p.count && !strcmp(scanner.syncStatus(),"scanning"));
+    scanner.tick(at+60000);
+    assert(!strcmp(scanner.syncStatus(),"request") && scanner.slot()==0);
+    assert(!scanner.controlDue(at+60172) && scanner.controlDue(at+60173));
+    scanner.scan_seconds=4;
+    scanner.start(p,Mode::Auto,at); scanner.beginSync(at,0);
+    scanner.tick(at+3999); assert(!scanner.controlDue(at+4100));
+    scanner.tick(at+4000); assert(scanner.controlDue(at+4050));
+    // An ordinary packet heard before (or during) the request jitter wins.
+    for (unsigned when : {500U,4000U}) {
+      scanner.start(p,Mode::Auto,at); scanner.beginSync(at,0);
+      scanner.tick(at+when);
+      scanner.capture(scanner.frequencyHz(8)/1000000.f,at+when,100);
+      assert(scanner.acceptSample(at+when));
+      scanner.tick(at+when+20000);
+      assert(!strcmp(scanner.status(),"locked") && !strcmp(scanner.syncStatus(),"idle"));
+      scanner.tick(at+when+90000);
+      assert(scanner.scanning());
+      scanner.tick(at+when+93999); assert(scanner.scanning());
+      scanner.tick(at+when+94000); assert(!scanner.scanning() && scanner.controlDue(at+when+94050));
+    }
+    scanner.start(p,Mode::Auto,at); scanner.beginSync(at,0); scanner.tick(at+200);
+    assert(scanner.requestTime(at+200) && scanner.slot()==0 && scanner.controlDue(at+250));
+    uint8_t ask[8];assert(scanner.writeControl(ask,at+250)==8);
+    scanner.start(p,Mode::Follow,at); scanner.beginSync(at,0);
+    for (auto ms : {100U,1000U}) {
+      scanner.capture(scanner.frequencyHz(0)/1000000.f,at+ms,50);
+      scanner.receiveControl(ask,8,at+ms);
+    }
+    scanner.tick(at+20499); assert(scanner.slot()==0 && !scanner.controlDue(at+20499));
+    scanner.tick(at+20500); assert(scanner.scanning() && !scanner.canStart(at+20510));
+  }
   using Time = FrequencyHopping::Clock;
   const uint32_t utc = 1798000000;
   for (unsigned count : {2U,50U,64U,128U}) {
@@ -235,6 +294,7 @@ int main() {
       }
       repeater.setClock(source,utc+20,base);
       uint8_t request[14], response[14];
+      assert(asker.requestTime(base));
       assert(!asker.controlDue(base+49) && asker.writeControl(request,base+50)==8);
       asker.controlSent(base+50,100);
       const float low = asker.targetMHz();
@@ -242,12 +302,21 @@ int main() {
         device.capture(low,end,air);
         device.receiveControl(frame,len,end+1);
       };
+      FrequencyHopping passive;
+      passive.start(p,Mode::Follow,base); passive.beginSync(base,0);
+      deliver(passive,request,8,base+150);
+      passive.tick(base+163);
+      assert(passive.slot()==0 && !passive.controlDue(base+163));
+      assert(!strcmp(passive.syncStatus(),"listening") && !strcmp(passive.status(),"search"));
       deliver(repeater,request,8,base+150);
       deliver(companion,request,8,base+150);
       assert(!companion.controlDue(base+150+cycle-1));
       assert(!repeater.controlDue(base+164));
       assert(repeater.writeControl(response,base+165)==14);
       repeater.controlSent(base+165,100);
+      deliver(passive,response,14,base+265);
+      assert(passive.lastEpoch()==utc+20 && !strcmp(passive.status(),"tentative"));
+      assert(!strcmp(passive.syncStatus(),"idle"));
       deliver(companion,response,14,base+265);
       deliver(asker,response,14,base+265);
       for (auto* device : {&asker,&companion}) {
@@ -267,7 +336,7 @@ int main() {
     a.start(p,Mode::Auto,base); a.beginSync(base,0); a.setClock(Time::None,0,base);
     b.start(p,Mode::Auto,base); b.beginSync(base,0); b.setClock(Time::Local,utc,base);
     uint8_t data[14];
-    assert(a.writeControl(data,base+50)==8); a.controlSent(base+50,100);
+    assert(a.requestTime(base) && a.writeControl(data,base+50)==8); a.controlSent(base+50,100);
     b.capture(a.targetMHz(),base+150,100); b.receiveControl(data,8,base+150);
     b.capture(a.targetMHz(),base+250,100); b.receiveControl(data,8,base+250);
     assert(!b.controlDue(base+149+cycle));
@@ -281,7 +350,7 @@ int main() {
     // A bad tag, invalid time, wrong RF channel and stale interrupt cannot cancel fallback.
     FrequencyHopping c;
     c.start(p,Mode::Auto,base); c.beginSync(base,0); c.setClock(Time::Local,utc,base);
-    c.controlSent(base+50,100);
+    assert(c.requestTime(base)); c.controlSent(base+50,100);
     data[4]^=1; c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+300); data[4]^=1;
     c.capture(c.frequencyHz(1)/1000000.f,base+300,100); c.receiveControl(data,14,base+300);
     c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+700);
@@ -295,7 +364,7 @@ int main() {
   h.tick(1410); assert(h.canStart(1410) && h.targetHz()!=h.frequencyHz(0));
   h.tick(1500); assert(h.slot()==1 && h.targetHz()==h.frequencyHz(0));
   peer.start(p,Mode::Auto,0); peer.beginSync(0,0);
-  uint8_t req[14]; assert(peer.writeControl(req,50)==8);
+  uint8_t req[14]; assert(peer.requestTime(0) && peer.writeControl(req,50)==8);
   h.capture(h.targetMHz(),1600,100); h.receiveControl(req,8,1600);
   assert(!h.controlDue(1700)); // off-slot request, reply at the next slot zero
   h.tick(26610); assert(h.writeControl(req,26610)==14);
@@ -528,6 +597,7 @@ int main() {
   // that other plan must neither change the clock nor start a reply.
   p.spacing_seed=99;
   h.start(p,Mode::Auto,0); h.beginSync(0,0); h.setClock(Time::Local,utc,0);
+  assert(h.requestTime(0));
   h.capture(h.targetMHz(),1234,100); h.receiveControl(req,14,1234);
   assert(h.lastSource()==Time::None && !strcmp(h.syncStatus(),"request"));
   h.setClock(Time::Local,0,1234);
@@ -570,12 +640,13 @@ struct Link : Radio {
 struct Station {
   Clock c; Link r; StaticPoolPacketManager m{5}; Dispatcher d{r,c,m};
   mesh::FrequencyHopping& hop=r.profiles_data.hopping;
-  Station(mesh::FrequencyHopping::Clock source,uint32_t jitter) {
+  Station(mesh::FrequencyHopping::Clock source,uint32_t jitter,uint16_t scan=0) {
     r.expose_profiles=true;
     r.packet_airtime=100;
     r.outcomes={Radio::Success,Radio::Success};
     d.begin();
     hop.start({},mesh::FrequencyHopping::Mode::Auto,100);
+    hop.scan_seconds=scan;
     hop.beginSync(100,jitter);
     hop.setClock(source,1798000000,100);
   }
@@ -584,6 +655,16 @@ struct Station {
 int main() {
   {
     using Time=mesh::FrequencyHopping::Clock;
+    Station quiet(Time::Local,0,mesh::FrequencyHopping::DefaultScanSeconds);
+    auto* waiting=quiet.d.obtainNewPacket();
+    waiting->header=ROUTE_TYPE_DIRECT; waiting->payload_len=1; waiting->payload[0]=87;
+    assert(quiet.d.sendPacket(waiting,1));
+    for (unsigned t : {101U,150U,35000U,60099U,60100U,60149U}) {
+      quiet.loop(t);
+      assert(!quiet.r.calls && quiet.m.getOutboundTotal()==1);
+    }
+    quiet.loop(60150);
+    assert(quiet.r.calls==1 && quiet.r.tx.size()==10 && quiet.r.tx[0]==0x2e);
     Station join(Time::Local,0), gps(Time::GPS,200);
     auto* packet=join.d.obtainNewPacket();
     packet->header=ROUTE_TYPE_DIRECT; packet->payload_len=1; packet->payload[0]=88;

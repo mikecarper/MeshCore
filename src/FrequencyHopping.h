@@ -122,6 +122,9 @@ class FrequencyHopping {
   static constexpr uint32_t HoldMs = 90000;
   static constexpr uint32_t RecoveryMs = 10000;
   static constexpr int32_t HalfSlot = SlotMs / 2, TrackMs = 16;
+  static constexpr uint16_t DefaultScanSeconds = 60, MaxScanSeconds = 3600;
+  // Local acquisition policy. Never include this in the on-air plan tag.
+  uint16_t scan_seconds = DefaultScanSeconds;
   HopPlan plan;
   Mode mode = Mode::Off;
 
@@ -139,7 +142,12 @@ class FrequencyHopping {
   uint32_t cycleMs() const { return SlotMs * plan.count; }
   uint32_t targetHz() const { return frequencyHz(watch_ == Scheduled ? index_ : watch_); }
   float targetMHz() const { return targetHz() / 1000000.0f; }
-  void start(const HopPlan& p, Mode m, uint32_t now) {
+  bool scanning() const {
+    return sync_.enabled && !tracking_ && !sync_.pending && !sync_.listening;
+  }
+  // As in Radio2, start the RX visit after a successful hardware retune.
+  void tuned(uint32_t now) { if (scanning()) visit_ = now; }
+  void start(const HopPlan& p, Mode m, uint32_t now, uint32_t minimum_listen_us = 0) {
     plan = p;
     mode = m;
     // Fisher-Yates using an explicitly sized local PRNG. Seed zero is valid.
@@ -165,19 +173,16 @@ class FrequencyHopping {
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
     index_ = pair_ = resume_index_ = 0;
     boundary_ = visit_ = last_sync_ = last_sample_boundary_ = now;
-    // Alternate two acquisition frequencies when the 32-symbol preamble
-    // leaves time for two five-symbol visits and switching overhead.
     const uint32_t symbol_us = ((1000000ULL << p.sf) + p.bw_hz - 1) / p.bw_hz;
     listen_until_ = TxClose + TrackMs + (12U * symbol_us + 999) / 1000;
-    dwell_ = (5U * symbol_us + 999) / 1000 + 1;
-    if ((2 * dwell_ + 4) * 1000U > symbol_us * 24) dwell_ = 0;
+    // Leave one extra millisecond for the resolution of millis().
+    dwell_ = ((minimum_listen_us ? minimum_listen_us : 5U * symbol_us) + 999) / 1000 + 1;
   }
 
-  bool needsStart() const { return mode == Mode::Auto && !tracking_ && !requested_ && !sync_.pending; }
+  bool needsStart() const { return !sync_.enabled && mode == Mode::Auto && !tracking_ && !requested_; }
   bool acquiring() const { return sync_.enabled && mode == Mode::Auto && !tracking_; }
   void requestStart(uint32_t now, uint32_t jitter) {
     if (!needsStart()) return;
-    if (sync_.enabled) { requestTime(now); return; }
     requested_ = true;
     start_at_ = now + 50U + jitter % SlotMs;
   }
@@ -186,7 +191,7 @@ class FrequencyHopping {
         (!tracking_ && sync_.pending && !sync_.ask && sync_.source == Clock::None
          && due(now, sync_.fallback + SlotMs));
   }
-  void tick(uint32_t now, bool mayOriginate = true) {
+  void tick(uint32_t now, bool mayOriginate = true, bool onChannel = true) {
     if (!active()) return;
     watch_ = Scheduled;
     if (candidate_ms_ && now - candidate_at_ >= HoldMs) candidate_ms_ = 0;
@@ -197,6 +202,13 @@ class FrequencyHopping {
       boundary_ = visit_ = now;
     }
     if (!tracking_) {
+      // Start a fresh scan after loss of lock. Queued data cannot skip it.
+      if (mayOriginate && acquiring() && !sync_.pending && now - boundary_ >= 1000UL * scan_seconds)
+        requestTime(now);
+      if (sync_.listening) {
+        if (!due(now, sync_.fallback)) { index_ = 0; return; }
+        sync_.listening = false;
+      }
       if (sync_.pending) {
         // Stay on the rendezvous channel through the entire reply window.
         index_ = 0;
@@ -213,21 +225,14 @@ class FrequencyHopping {
         boundary_ = last_sync_ = now;
         return;
       }
-      // Keep slot zero available to hear new networks even after a long
-      // idle. Rotate the second candidate once per permutation.
-      const uint32_t cycle = SlotMs * plan.count;
-      const uint32_t cycles = (now - boundary_) / cycle;
-      if (cycles) {
-        boundary_ += cycles * cycle;
-        if (dwell_) {
-          pair_ = (pair_ + cycles) % (plan.count - 1U);
-          index_ = 0;
-        } else {
-          index_ = (index_ + cycles) % plan.count;
-        }
-        visit_ = now;
-      } else if (dwell_ && now - visit_ >= dwell_) {
-        index_ = index_ == 0 ? pair_ + 1U : 0;
+      // Return to slot zero between data channels. Give the modem time to
+      // retune and detect a preamble. Advance by visits, even on a slow loop.
+      const uint32_t dwell = sync_.enabled && !index_ && dwell_ < TxClose ? TxClose : dwell_;
+      if (onChannel && now - visit_ >= dwell) {
+        if (!index_) {
+          index_ = ++pair_;
+          if (pair_ == plan.count - 1U) pair_ = 0;
+        } else index_ = 0;
         visit_ = now;
       }
       return;
@@ -315,6 +320,8 @@ class FrequencyHopping {
     const bool correcting = error < -TrackMs || error > TrackMs;
     if (correcting && !confirmDrift(now, error, timestamp)) return false;
     if (!tracking_ || correcting) {
+      if (!tracking_ && sync_.ask) sync_.pending = false;
+      sync_.listening = false;
       tracking_ = true;
       locked_ = correcting || mode == Mode::Auto;
       requested_ = false;
@@ -360,13 +367,19 @@ class FrequencyHopping {
   int16_t lastAdjustmentMs() const { return last_adjust_ms_; }
   bool syncEnabled() const { return sync_.enabled; }
   const char* syncStatus() const {
+    if (sync_.listening) return "listening";
+    if (acquiring() && !sync_.pending) return "scanning";
     return !sync_.pending ? "idle" : sync_.ask ? "request" : "waiting";
   }
   void beginSync(uint32_t now, uint32_t random) {
     if (!active() || sync_.enabled) return;
     sync_.enabled = true;
     sync_.jitter = random;
-    if (mode == Mode::Auto) requestTime(now);
+    if (!tracking_) {
+      boundary_ = visit_ = now;
+      requested_ = false;
+      if (mode == Mode::Auto && !scan_seconds) requestTime(now);
+    }
   }
   bool clockDue(uint32_t now) const {
     // Some boards read the RTC over I2C. Keep that out of the hot RX path.
@@ -381,6 +394,7 @@ class FrequencyHopping {
   }
   bool requestTime(uint32_t now) {
     if (!active() || mode == Mode::Follow || sync_.pending) return false;
+    if (!tracking_) index_ = 0;
     sync_.pending = sync_.ask = true;
     sync_.earliest = now + 50 + sync_.jitter % 300;
     return true;
@@ -434,8 +448,18 @@ class FrequencyHopping {
     if (!fresh || !sync_.enabled || !isSync(data, len) || len < RequestBytes
         || get32(data + 4) != plan.tag()) return;
     if (data[3] == 0) {
-      if (len != RequestBytes || mode == Mode::Follow ||
-          (sync_.answered && now - sync_.answer_at < cycleMs())) return;
+      if (len != RequestBytes) return;
+      if (mode == Mode::Follow) {
+        // A request carries no phase. Listen through the next rendezvous
+        // without originating a schedule or extending the wait on repeats.
+        if (!tracking_ && !sync_.listening) {
+          sync_.listening = true;
+          sync_.fallback = sample_done_ + cycleMs() + SlotMs;
+          index_ = 0;
+        }
+        return;
+      }
+      if (sync_.answered && now - sync_.answer_at < cycleMs()) return;
       // Coalesce requests. Repeated joins must never keep moving the deadline.
       if (!sync_.pending || sync_.ask) waitForReply(sample_done_, true);
       else sync_.received = true;
@@ -518,7 +542,7 @@ class FrequencyHopping {
     int16_t peer_phase_ms = 0;
     Clock source = Clock::None, peer = Clock::None;
     bool enabled = false, pending = false, ask = false, received = false;
-    bool sending = false, answered = false, sampled = false;
+    bool sending = false, answered = false, sampled = false, listening = false;
   } sync_;
   static bool validEpoch(uint32_t t) { return t >= 1704067200U && t < 4102444800U; }
   static bool due(uint32_t now, uint32_t deadline) { return int32_t(now - deadline) >= 0; }

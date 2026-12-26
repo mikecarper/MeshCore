@@ -26,10 +26,11 @@ get fhss.sync
 ```
 
 This selects **50 channels, 902–928 MHz, 125 kHz bandwidth, SF7 and CR 4/5**.
-It uses the shared order and evenly spaced channels. The first sync request
-is automatic. Allow at least **20 seconds** for a fallback answer. If you
-want to ask again, run `fhss.sync`. Run `set fhss off` to return to the
-saved fixed radio settings.
+It uses the shared order and evenly spaced channels. In automatic mode,
+the radio listens for **60 seconds** before asking for time. A packet
+that establishes the schedule can save the entire exchange. On a quiet
+network, allow another **20 seconds** for a fallback answer on this plan.
+Use `fhss.sync` to skip the wait or `set fhss off` to return to fixed tuning.
 
 For a continuously running mesh, leave the radios in automatic mode.
 A repeater with a good time source can answer sync requests in this mode.
@@ -108,9 +109,18 @@ order seed then determines the sequence of visits after slot 0.
 
 ## Who answers a time request
 
-1. An automatic node listens on the lowest center, waits a short randomized
-   interval and sends a zero-hop request. Hearing another request first lets
-   it share that exchange. An established radio reserves slot 0 for sync.
+1. A searching radio scans the data frequencies in hop order, returning
+   to the lowest center between visits. It uses Radio2's minimum listen
+   time for the modulation and starts the visit after tuning. A packet in
+   progress holds the radio on its channel. The receiver uses the channel
+   and airtime of a decoded MeshCore packet to estimate the hop position.
+   If it hears a matching request, it listens for the answer on slot 0.
+   The request alone supplies no timing. A passive follower waits through
+   the next rendezvous and resumes scanning if no answer arrives.
+   An automatic radio still searching at the end of its scan sends a
+   zero-hop request after a short randomized delay. The scan starts again
+   after loss of lock. There is no periodic request while locked.
+   An established radio reserves slot 0 for sync.
    During the idle part of other slots it can also listen on the lowest
    center once the data preamble window has passed.
 2. **Repeaters answer first** after a GPS time update, a successful physical
@@ -140,6 +150,9 @@ tag helps separate networks using the same lowest frequency.
 | `get fhss` | Plan, mode, lock state, current slot, target frequency in Hz and Radio2 status. The target can return to the lowest frequency between data windows. |
 | `get fhss.sync` | Exchange state, lowest frequency, cycle length, local source and last accepted peer source and UTC seconds. `last=none utc=0` means no peer timestamp has been accepted for this session. |
 | `fhss.sync` | Request a fresh time exchange. An already pending exchange continues. |
+| `get fhss.scan` | Read the saved automatic scan duration in seconds. |
+| `set fhss.scan 120` | Listen for up to two minutes before asking. Accepts 0-3600 whole seconds. Zero asks immediately with normal jitter. |
+| `set fhss.scan default` | Restore 60 seconds. Changing the duration preserves the current lock, hop order and plan tag. |
 | `set fhss on` or `set fhss auto` | Use the last plan, acquire timing automatically and allow a local schedule. |
 | `set fhss leader` | Start the schedule immediately and keep the local phase. Use one leader for a controlled test. |
 | `set fhss follow` | Require two consistent timing samples before data TX. This mode listens passively and sends no sync requests or answers. |
@@ -265,6 +278,9 @@ byte and a 32-bit plan tag. A request uses source 0 and ends there. A reply
 adds 32-bit Unix seconds and a 16-bit millisecond offset within slot 0.
 Source values 1, 2, 3 and 4 mean GPS, USB, MQTT NTP and local time.
 The tag covers both seeds, the range, bandwidth, count, SF and CR.
+For example, `50,122525,902,928,125,7,5` uses the 10-byte request
+`2E 00 F7 48 01 00 72 D4 3C D0` at 902.260 MHz. The 16-byte reply
+uses the same DIRECT CONTROL header. Neither consumes a REQ flood allowance.
 
 Choose an operating plan appropriate for the radio and local rules.
 A 400 ms slot does not limit packet airtime or establish regulatory compliance.

@@ -1372,7 +1372,7 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
       snprintf(reply, capacity, "Err - use set fhss off before changing radio");
       return true;
     }
-    if (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off")
+    if ((!strncmp(command, "set fhss.scan ", 14) || (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off")))
         && (hop_load_pending_ || hasReplyMutation())) {
       snprintf(reply, capacity, "Err - radio change pending");
       return true;

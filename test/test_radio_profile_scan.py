@@ -231,6 +231,38 @@ int main() {
     w.packet = false;
     w.serviceProfileScan();
     assert(w._cur_freq==p.hopping.frequencyHz(31)/1000000.f);
+    // The acquisition sweep uses the same pending-packet guard and
+    // listening minimum as Radio2. A slow switch cannot consume the dwell.
+    const auto min_us = mesh::RadioProfiles::minimumListenUs(
+        mesh::RadioProfiles::hopParams({}, 0));
+    p.hopping.start({}, Mode::Auto, millis(), min_us);
+    p.hopping.beginSync(millis(),0);
+    ++p.generation[0];
+    w.switch_apply_us=12000;
+    w.serviceProfileScan();
+    const auto zero=p.hopping.frequencyHz(0)/1000000.f;
+    assert(w._cur_freq==zero);
+    w.packet=true;
+    elapsed_us+=24000;
+    w.serviceProfileScan();
+    elapsed_us+=50000;
+    w.serviceProfileScan();
+    assert(w._cur_freq==zero && p.hopping.slot()==1);
+    w.packet=false;
+    w.serviceProfileScan();
+    const auto candidate=w._cur_freq;
+    assert(candidate==p.hopping.frequencyHz(1)/1000000.f);
+    elapsed_us+=min_us-1;
+    w.serviceProfileScan();
+    assert(w._cur_freq==candidate);
+    w.packet=true;
+    elapsed_us+=80000;
+    w.serviceProfileScan();
+    assert(w._cur_freq==candidate && p.hopping.targetMHz()==zero);
+    p.hopping.capture(w._cur_freq,millis(),80);
+    assert(p.hopping.acceptSample(millis()) && !p.hopping.scanning());
+    assert(!strcmp(p.hopping.status(),"locked") && !p.hopping.controlDue(millis()));
+    w.packet=false;
     p.hopping.start({}, Mode::Off, millis());
     ++p.generation[0];
     w.serviceProfileScan();

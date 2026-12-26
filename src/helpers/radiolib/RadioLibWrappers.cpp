@@ -1511,8 +1511,10 @@ void RadioLibWrapper::serviceProfileScan() {
   const uint32_t hop_now = millis();
   // A peer may have started while our startup timer was running. Wait for
   // the FIFO and let the dispatcher decode that sample before originating.
+  const bool on_channel = !_profiles.hopping.scanning()
+      || (_cur_freq == _profiles.hopping.targetMHz() && state == STATE_RX);
   _profiles.hopping.tick(hop_now, !_profiles.hopping.startDue(hop_now)
-      || (state == STATE_RX && !isChipBusy() && !isPacketPendingOrReceiving()));
+      || (state == STATE_RX && !isChipBusy() && !isPacketPendingOrReceiving()), on_channel);
 #endif
   if ((_profiles.enabled() || _profiles.hoppingActive()) && !_profile_rxps_suspended) {
     const uint8_t resume = beginReconfigure();
@@ -1615,7 +1617,13 @@ void RadioLibWrapper::serviceProfileScan() {
     if (health_visit_us >= visit_us) target ^= 1;
 #endif
   }
+#if MESH_ENABLE_FHSS
+  const bool scan_retune = _profiles.hopping.scanning() && _cur_freq != _profiles.hopping.targetMHz();
+#endif
   const auto result = tuneProfile(target);
+#if MESH_ENABLE_FHSS
+  if (scan_retune && result == mesh::RadioParamApplyResult::APPLIED) _profiles.hopping.tuned(millis());
+#endif
   if (result == mesh::RadioParamApplyResult::APPLIED && _active_profile != health_profile)
     health.finishVisit(health_profile, health_visit_us, visit_us);
   if (restart_scan && result == mesh::RadioParamApplyResult::APPLIED) {

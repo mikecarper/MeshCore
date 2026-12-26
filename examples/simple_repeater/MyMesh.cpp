@@ -5066,7 +5066,7 @@ bool MyMesh::handleHoppingCommand(const char* command, char* reply) {
     strcpy(reply, "Err - use set fhss off before changing radio");
     return true;
   }
-  if (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off")
+  if ((!strncmp(command, "set fhss.scan ", 14) || (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off")))
       && (hop_load_pending || saved_radio_apply_pending || _cli.hasPendingRadioSettings()
           || _cli.radioProfiles().hasReplyMutation())) {
     strcpy(reply, "Err - radio change pending");
