@@ -352,11 +352,12 @@ static RAK12035_SoilMoisture RAK12035;
 #define RAK_WISBLOCK_GPS
 #endif
 
-#if ENV_INCLUDE_INA219 || ENV_INCLUDE_INA226 || ENV_INCLUDE_INA260 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221)
-static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
-                                                       uint8_t address,
-                                                       uint8_t reg,
-                                                       uint16_t& value) {
+#if ENV_INCLUDE_INA219 || ENV_INCLUDE_INA226 || ENV_INCLUDE_INA260 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221) \
+    || defined(ENV_INCLUDE_BME680) || ENV_INCLUDE_BME680_BSEC || ENV_INCLUDE_MLX90614 \
+    || ENV_INCLUDE_VL53L0X || ENV_INCLUDE_VEML7700
+// Check identity before calling drivers that reset or configure a device on ACK.
+static mesh::I2cRegisterProbeStatus readSensorRegister(TwoWire* wire, uint8_t address,
+                                                       uint8_t reg, uint8_t* bytes, uint8_t size) {
   wire->beginTransmission(address);
   if (wire->write(reg) != 1) {
     return mesh::I2cRegisterProbeStatus::Inconclusive;
@@ -364,12 +365,51 @@ static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
   const uint8_t error = wire->endTransmission(false);
   if (error == 2) return mesh::I2cRegisterProbeStatus::NoResponse;
   if (error != 0) return mesh::I2cRegisterProbeStatus::Inconclusive;
-  if (wire->requestFrom(address, static_cast<uint8_t>(2)) != 2) {
+  if (wire->requestFrom(address, size) != size) {
     return mesh::I2cRegisterProbeStatus::Inconclusive;
   }
-  value = static_cast<uint16_t>(wire->read()) << 8;
-  value |= static_cast<uint8_t>(wire->read());
+  for (uint8_t i = 0; i < size; ++i) {
+    const int value = wire->read();
+    if (value < 0) return mesh::I2cRegisterProbeStatus::Inconclusive;
+    bytes[i] = static_cast<uint8_t>(value);
+  }
   return mesh::I2cRegisterProbeStatus::Success;
+}
+#endif
+
+#if ENV_INCLUDE_INA219 || ENV_INCLUDE_INA226 || ENV_INCLUDE_INA260 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221)
+static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire, uint8_t address,
+                                                     uint8_t reg, uint16_t& value) {
+  uint8_t bytes[2];
+  const auto result = readSensorRegister(wire, address, reg, bytes, sizeof(bytes));
+  if (result == mesh::I2cRegisterProbeStatus::Success)
+    value = (static_cast<uint16_t>(bytes[0]) << 8) | bytes[1];
+  return result;
+}
+#endif
+
+#if ENV_INCLUDE_INA219 || (defined(RAK_WISBLOCK_GPS) && ENV_INCLUDE_INA3221)
+static bool matchesIna219Config(TwoWire* wire, uint8_t addr) {
+  // No chip ID. Require the reset/Adafruit 12-bit ADC settings even at 0x40,
+  // 0x41 and pinned addresses. Ignore range, gain and mode (including sleep).
+  uint16_t config = 0;
+  return readI2cRegister16(wire, addr, 0x00, config) == mesh::I2cRegisterProbeStatus::Success
+      && (config & ~0x3807) == 0x0198;
+}
+
+static bool hasIna22xManufacturer(TwoWire* wire, uint8_t addr) {
+  // INA228, INA237 and INA238 use 0x3E instead of 0xFE.
+  uint16_t manufacturer = 0;
+  return readI2cRegister16(wire, addr, 0x3E, manufacturer) == mesh::I2cRegisterProbeStatus::Success
+      && manufacturer == 0x5449;
+}
+#endif
+
+#if defined(ENV_INCLUDE_BME680) || ENV_INCLUDE_BME680_BSEC || ENV_INCLUDE_VL53L0X
+static bool matchesSensorId(TwoWire* wire, uint8_t addr, uint8_t reg, uint8_t expected) {
+  uint8_t id = 0;
+  return readSensorRegister(wire, addr, reg, &id, 1) == mesh::I2cRegisterProbeStatus::Success
+      && id == expected;
 }
 #endif
 
@@ -470,10 +510,17 @@ static mesh::I2cIdentityProbeResult probeIna3221Identity(TwoWire* wire,
     uint16_t repeated_manufacturer = 0;
     const mesh::I2cRegisterProbeStatus repeated_result = readI2cRegister16(
         wire, address, INA3221_REG_MANUFACTURER_ID, repeated_manufacturer);
-    return mesh::classifyIna3221Identity(
+    const auto result = mesh::classifyIna3221Identity(
         manufacturer_result, manufacturer,
         repeated_result, repeated_manufacturer,
         INA3221_MANUFACTURER_ID, INA3221_DIE_ID);
+    if (result != mesh::I2cIdentityProbeResult::NotMatch) return result;
+    // The GPS address also falls within the single-channel monitor range.
+    // Keep u-blox configuration traffic away from those monitors.
+    if (manufacturer == 0x190F || repeated_manufacturer == 0x190F
+        || hasIna22xManufacturer(wire, address) || matchesIna219Config(wire, address))
+      return mesh::I2cIdentityProbeResult::Inconclusive;
+    return result;
   }
 
   uint16_t die = 0;
@@ -611,7 +658,17 @@ static RAK12500LocationProvider RAK12500_provider;
 
 #if ENV_INCLUDE_AHTX0
 static uint8_t init_ahtx0(TwoWire* wire, uint8_t addr) {
-  return AHTX0.begin(wire, 0, addr) ? 1 : 0;
+  // No ID register. A PCF8574A at 0x38 can read back 0xFF. Avoid sending
+  // reset/calibration commands or entering the driver's unbounded busy wait
+  // when a passive status read never shows an idle device.
+  for (uint8_t attempt = 0; attempt < 6; ++attempt) {
+    delay(20);
+    if (wire->requestFrom(addr, static_cast<uint8_t>(1)) != 1) continue;
+    const int status = wire->read();
+    if (status >= 0 && !(status & AHTX0_STATUS_BUSY))
+      return AHTX0.begin(wire, 0, addr) ? 1 : 0;
+  }
+  return 0;
 }
 static void query_ahtx0(uint8_t ch, uint8_t, CayenneLPP& lpp) {
   sensors_event_t humidity, temp;
@@ -622,7 +679,9 @@ static void query_ahtx0(uint8_t ch, uint8_t, CayenneLPP& lpp) {
 #endif
 
 #ifdef ENV_INCLUDE_BME680
-static uint8_t init_bme680(TwoWire*, uint8_t addr) {
+static uint8_t init_bme680(TwoWire* wire, uint8_t addr) {
+  // The Bosch driver sends a soft reset before checking the chip ID.
+  if (!matchesSensorId(wire, addr, 0xD0, 0x61)) return 0;
   // Wire was set in the static constructor; begin() takes address only.
   return BME680.begin(addr) ? 1 : 0;
 }
@@ -770,17 +829,7 @@ static uint8_t init_ina219(TwoWire* wire, uint8_t addr) {
   uint16_t manufacturer = 0;
   if (readI2cRegister16(wire, addr, 0xFE, manufacturer) == mesh::I2cRegisterProbeStatus::Success
       && (manufacturer == 0x5449 || manufacturer == 0x190F)) return 0;
-  // The INA228, INA237 and INA238 have the TI manufacturer ID at 0x3E instead.
-  if (readI2cRegister16(wire, addr, 0x3E, manufacturer) == mesh::I2cRegisterProbeStatus::Success
-      && manufacturer == 0x5449) return 0;
-  // Past the usual 0x40 and 0x41, only accept a device whose config register has
-  // the power-on ADC and mode bits. begin() leaves those as they are. The range
-  // and gain bits (0x3800) are ignored, other firmware may have changed them.
-  if (addr > 0x41 && addr != TELEM_INA219_ADDRESS) {
-    uint16_t config = 0;
-    if (readI2cRegister16(wire, addr, 0x00, config) != mesh::I2cRegisterProbeStatus::Success
-        || (config & ~0x3800) != 0x019F) return 0;
-  }
+  if (hasIna22xManufacturer(wire, addr) || !matchesIna219Config(wire, addr)) return 0;
   INA219 = Adafruit_INA219(addr);  // the address can only be set at construction
   return INA219.begin(wire) ? 1 : 0;
 }
@@ -848,6 +897,20 @@ static bool query_ina226_voltage(uint8_t, float& voltage) {
 
 #if ENV_INCLUDE_MLX90614
 static uint8_t init_mlx90614(TwoWire* wire, uint8_t addr) {
+  // begin() only checks for an ACK. Verify the stored SMBus address and the
+  // packet error code (CRC-8 over both address bytes, command and data).
+  uint8_t word[3];
+  if (readSensorRegister(wire, addr, MLX90614_ADDR, word, sizeof(word)) != mesh::I2cRegisterProbeStatus::Success
+      || word[0] != addr) return 0;
+  const uint8_t frame[] = {static_cast<uint8_t>(addr << 1), MLX90614_ADDR,
+                           static_cast<uint8_t>((addr << 1) | 1), word[0], word[1]};
+  uint8_t pec = 0;
+  for (uint8_t byte : frame) {
+    pec ^= byte;
+    for (uint8_t bit = 0; bit < 8; ++bit)
+      pec = (pec << 1) ^ ((pec & 0x80) ? 0x07 : 0);
+  }
+  if (pec != word[2]) return 0;
   return MLX90614.begin(addr, wire) ? 2 : 0;  // 2 channels: object temp, ambient temp
 }
 static void query_mlx90614(uint8_t ch, uint8_t sub_ch, CayenneLPP& lpp) {
@@ -860,6 +923,8 @@ static void query_mlx90614(uint8_t ch, uint8_t sub_ch, CayenneLPP& lpp) {
 
 #if ENV_INCLUDE_VL53L0X
 static uint8_t init_vl53l0x(TwoWire* wire, uint8_t addr) {
+  // The driver performs DataInit and sets an address before checking the model.
+  if (!matchesSensorId(wire, addr, 0xC0, 0xEE)) return 0;
   return VL53L0X.begin(addr, false, wire) ? 1 : 0;
 }
 static void query_vl53l0x(uint8_t ch, uint8_t, CayenneLPP& lpp) {
@@ -915,7 +980,12 @@ static void query_rak12035(uint8_t ch, uint8_t sub_ch, CayenneLPP& lpp) {
 #endif
 
 #if ENV_INCLUDE_VEML7700
-static uint8_t init_veml7700(TwoWire* wire, uint8_t) {
+static uint8_t init_veml7700(TwoWire* wire, uint8_t addr) {
+  // The Adafruit driver writes configuration after an address ACK. The ID
+  // word at register 7 is little-endian, with option 0xC4 for address 0x10.
+  uint8_t id[2];
+  if (readSensorRegister(wire, addr, 0x07, id, sizeof(id)) != mesh::I2cRegisterProbeStatus::Success
+      || id[0] != 0x81 || id[1] != 0xC4) return 0;
   return VEML7700.begin(wire) ? 1 : 0;
 }
 static void query_veml7700(uint8_t ch, uint8_t, CayenneLPP& lpp) {
@@ -950,6 +1020,7 @@ static void bsec_save_state() {
 }
 
 static uint8_t init_bme680_bsec(TwoWire* wire, uint8_t addr) {
+  if (!matchesSensorId(wire, addr, 0xD0, 0x61)) return 0;
   bsec_iaq.begin(addr, *wire);
   // bsec_init() is a pure software init and reports BSEC_OK even when nothing
   // answers on the bus. Only bme68xStatus tells us a BME68x replied, so without

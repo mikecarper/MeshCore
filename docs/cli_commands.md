@@ -8368,8 +8368,26 @@ still overrides the first-boot default after an update.
 
 ### Sensors (When sensor support is compiled in)
 
-INA219 detection supports both 0x40 and 0x41, including RAK16000 modules.
-INA228 support is optional: add `${ina228_sensor.build_flags}` and
+#### How the firmware identifies I2C power monitors
+
+| Monitor | Default addresses searched | Identification |
+| --- | --- | --- |
+| INA219, including RAK16000 | `0x40`–`0x4F` | Checks the configuration register and excludes known monitor IDs before writing calibration. |
+| INA226, SQ52201 and INA260 | `0x40`–`0x4F` | Checks manufacturer and device IDs. |
+| INA3221 | `0x40`–`0x43` | Checks manufacturer and device IDs. |
+| INA228 (optional) | `0x45` | Checks manufacturer and device IDs at the configured address. |
+
+The first matching address for each driver wins. A `TELEM_INA*_ADDRESS`
+build override limits that driver to one address. Give each device on the
+same bus a unique address, including a WisBlock GPS at `0x42`.
+
+The INA219 has no chip ID. Detection expects its default 12-bit, single-sample
+ADC settings and accepts different gain, voltage range and operating modes.
+If a previous application changed ADC averaging, power-cycle the monitor to
+restore its defaults. An INA228 at another address is skipped by the INA219
+driver even in firmware without INA228 support.
+
+To enable INA228 support, add `${ina228_sensor.build_flags}` and
 `${ina228_sensor.lib_deps}` to a recipe that includes
 `EnvironmentSensorManager.cpp`. It defaults to address 0x45, a 0.015-ohm shunt
 and a 10 A calibration range; override `TELEM_INA228_ADDRESS`,

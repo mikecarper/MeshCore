@@ -94,10 +94,10 @@ bool RAK12035_SoilMoisture::begin(uint8_t addr)
         return false;
 }
 
-    uint16_t _dry_cal = 200;
-    uint16_t _wet_cal = 600;
-    uint8_t _version = 0;
-    uint8_t _addr;                   // The I2C address to be used (passed in parameter)
+    // An expander at 0x20 can also return a plausible version byte. Confirm
+    // the sensor's own address on the selected bus before any calibration.
+    _addr = addr;
+    if (!query_sensor() || get_I2C_address() != addr) return false;
 
 /*------------------------------------------------------------------------------------------
  * Set Calibration values -  This is done with custom a firmware version
@@ -142,20 +142,7 @@ bool RAK12035_SoilMoisture::begin(uint8_t addr)
    set_humidity_zero(_dry);
 #endif
 
- /*--------------------------------------------------------------------------------
-  *
-  *   Check if a sensor is present and return true if found, false if not present
-  *
-  *--------------------------------------------------------------------------------
-  */
-       if (query_sensor()) {
-             MESH_DEBUG_PRINTLN("begin() - Sensor responded with valid version");
-             return true;
-    }
-    else {
-        MESH_DEBUG_PRINTLN("begin() - Sensor version FAIL");
-        return false;
-    }
+    return true;
 }
 
 /*---------------------------------------------------------------------------------
@@ -207,8 +194,8 @@ uint8_t RAK12035_SoilMoisture::get_sensor_version()                 // Command 0
 
     read_rak12035(SOILMOISTURESENSOR_GET_VERSION, &v, 1);
     if (!read_rak12035(SOILMOISTURESENSOR_GET_VERSION, &v, 1)) {
-    MESH_DEBUG_PRINTLN("Function 4: get_sensor_version() FAIL: Bad data returned = %02X", v);
-        return v;
+        MESH_DEBUG_PRINTLN("Function 4: get_sensor_version() FAIL: Bad data returned = %02X", v);
+        return 0;
     }
     MESH_DEBUG_PRINTLN("Function 4: get_sensor_version() SUCCESS: Version = %02X", v);
     return v;
