@@ -15,7 +15,8 @@ class PowerMonitorBackportTests(unittest.TestCase):
         methods = '\n'.join(body(source, signature) for signature in (
             'static mesh::I2cRegisterProbeStatus readSensorRegister(',
             'static mesh::I2cRegisterProbeStatus readI2cRegister16(',
-            'static bool matchesIna219Config(', 'static bool hasIna22xManufacturer(',
+            'static bool readInaRegister(', 'static bool matchesIna219Config(',
+            'static bool hasInaManufacturerAt3E(',
             'static mesh::I2cIdentityProbeResult probeIna3221Identity(',
             'static uint8_t init_veml7700(', 'static void query_veml7700(',
             'static uint8_t init_ina260(', 'static uint8_t init_ina226(',
@@ -33,12 +34,20 @@ using std::isfinite;
 struct TwoWire {
   uint8_t addr=0, count=2, id_count=2, index=0, reg=0;
   uint16_t manufacturer=0, ina228_manufacturer=0, config=0x399f, die=0, light=0;
-  void beginTransmission(uint8_t a){addr=a; index=0;}
+  int fault_reg=-1, failures=0, zeros=0, begins=0;
+  bool active=true;
+  void begin(){++begins;active=true;}
+  void beginTransmission(uint8_t a){assert(active);addr=a;index=0;}
   int write(uint8_t r){assert(r==0xfe || r==0x3e || r==0x00 || r==0xff || (r==7 && addr==0x10));reg=r;return 1;}
   uint8_t endTransmission(bool stop){assert(!stop);return 0;}
-  int requestFrom(uint8_t a,uint8_t size){assert(a==addr && size==2);return reg==0?count:id_count;}
+  int requestFrom(uint8_t a,uint8_t size){
+    assert(a==addr && size==2);
+    if(reg==fault_reg && failures>0){--failures;return 0;}
+    return reg==0?count:id_count;
+  }
   int read(){
     assert(index<2);
+    if(reg==fault_reg && zeros>0){if(++index==2) --zeros;return 0;}
     const uint16_t v=reg==0xfe?manufacturer:reg==0x3e?ina228_manufacturer:reg==0xff?die:reg==7?light:config;
     return index++==0 ? v>>8 : v&255;
   }
@@ -47,17 +56,34 @@ struct TwoWire {
 #define INA3221_REG_DIE_ID 0xff
 #define INA3221_MANUFACTURER_ID 0x5449
 #define INA3221_DIE_ID 0x3220
+#ifdef TELEM_INA226_ADDRESS
+#define TELEM_INA226_LAST_ADDRESS TELEM_INA226_ADDRESS
+#else
+#define TELEM_INA226_ADDRESS 0x40
+#define TELEM_INA226_LAST_ADDRESS 0x4f
+#endif
 #define TELEM_INA226_MAX_AMP 10.0
 #define TELEM_INA226_SHUNT_VALUE 0.1
 struct Fake226 {
   inline static int attempts=0;
-  Fake226(uint8_t,TwoWire*){}
+  uint8_t addr;
+  Fake226(uint8_t a,TwoWire*):addr(a){}
   bool begin(){++attempts;return true;}
   void setMaxCurrentShunt(double,double){}
 } INA226(0x40,nullptr);
 struct Fake260 {
   int attempts=0;
-  bool begin(uint8_t,TwoWire*){++attempts;return true;}
+  bool works=true;
+  bool begin(uint8_t,TwoWire* wire){
+    ++attempts;
+    if(!works && !is_esp32) wire->active=false;
+    return works;
+  }
+#ifdef ARDUINO_ARCH_ESP32
+  static constexpr bool is_esp32=true;
+#else
+  static constexpr bool is_esp32=false;
+#endif
 } INA260;
 enum { VEML_LUX_AUTO=1 };
 struct FakeVeml {
@@ -150,7 +176,7 @@ int main(){
  // A different peripheral at an early address must not consume the driver
  // or receive the calibration writes intended for the real monitor.
  for(uint8_t address=0x40;address<=0x4f;++address) {
-  for(uint16_t config:{0x1111,0x1234,0x4127,0x0000,0xffff}) {
+  for(uint16_t config:{0x1111,0x1234,0x4127,0x6127,0x7127,0x0000,0xffff}) {
    wire.config=config;assert(init_ina219(&wire,address)==0);
   }
  }
@@ -175,6 +201,42 @@ int main(){
  wire.id_count=0;
  assert(init_ina219(&wire,0x41)==1);
  wire.id_count=2;
+ // Recover from up to two failed or zeroed register reads, then stop.
+ wire.config=0x399f;wire.fault_reg=0;wire.failures=2;
+ assert(init_ina219(&wire,0x41)==1 && !wire.failures);
+ wire.zeros=2;assert(init_ina219(&wire,0x41)==1 && !wire.zeros);
+ wire.failures=4;assert(!init_ina219(&wire,0x40) && wire.failures==1);
+ wire.failures=0;
+ const int before=Fake219::attempts;
+ wire.manufacturer=0x5449;wire.fault_reg=0xfe;wire.zeros=2;
+ assert(!init_ina219(&wire,0x40));
+ wire.manufacturer=0;wire.ina228_manufacturer=0x5449;wire.fault_reg=0x3e;wire.failures=2;
+ assert(!init_ina219(&wire,0x41) && Fake219::attempts==before);
+ wire.ina228_manufacturer=0;wire.manufacturer=0x5449;wire.die=0x2260;wire.config=0x4127;
+ for(int reg:{0xfe,0xff}) {
+  wire.fault_reg=reg;wire.failures=2;
+  assert(init_ina226(&wire,0x40) && INA226.addr==0x40 && !wire.failures);
+ }
+ // A failed read of the die register is not the SQ52201's real zero ID.
+ wire.manufacturer=0x190f;wire.die=0;wire.failures=3;
+ assert(!init_ina226(&wire,0x44) && !wire.failures);
+ assert(init_ina226(&wire,0x44));
+ // A compatible clone may claim 0x44 or the explicitly pinned address.
+ wire.manufacturer=0x1234;wire.die=0x5678;
+ assert(!init_ina226(&wire,0x40));
+ assert(init_ina226(&wire,0x44) && INA226.addr==0x44);
+ assert(init_ina226(&wire,0x46)==(TELEM_INA226_LAST_ADDRESS==0x46));
+ wire.config=0;assert(!init_ina226(&wire,0x44));
+ wire.config=0x4127;wire.ina228_manufacturer=0x5449;
+ assert(!init_ina226(&wire,0x44) && !init_ina226(&wire,0x46));
+ wire.ina228_manufacturer=0;wire.manufacturer=0x5449;wire.die=0x2270;
+ assert(!init_ina226(&wire,0x44) && !init_ina226(&wire,0x46));
+ // A failed driver begin may disable the bus. The next device must be usable.
+ wire.failures=2;assert(init_ina260(&wire,0x40) && !wire.begins && !wire.failures);
+ INA260.works=false;
+ assert(!init_ina260(&wire,0x40) && wire.begins==(Fake260::is_esp32?0:1));
+ wire.die=0x2261;assert(init_ina226(&wire,0x44));
+ wire.config=0x399f;wire.die=0;
  wire.manufacturer=0;
  query_ina219(2,0,lpp); assert(lpp.v==13 && lpp.a==2 && lpp.w==10);
  assert(query_ina219_voltage(0,volts) && volts==13);
@@ -194,6 +256,7 @@ int main(){
 }
 '''.replace('@METHODS@', methods)
         self.run_fixture(code)
+        self.run_fixture(code, '-DTELEM_INA226_ADDRESS=0x46', '-DARDUINO_ARCH_ESP32')
 
     def test_shared_addresses_require_sensor_identity_before_begin(self):
         source = (ROOT / 'src/helpers/sensors/EnvironmentSensorManager.cpp').read_text()
@@ -320,11 +383,11 @@ int main(){
 }
 '''.replace('@METHODS@', methods))
 
-    def run_fixture(self, code):
+    def run_fixture(self, code, *defines):
         with tempfile.TemporaryDirectory() as temporary:
             cpp, binary = Path(temporary)/'test.cpp', Path(temporary)/'test'
             cpp.write_text(code)
-            compiled = subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
+            compiled = subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror', *defines,
                             '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
                             '-I', str(ROOT/'src'), str(cpp), '-o', str(binary)], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
