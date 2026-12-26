@@ -14,6 +14,8 @@ class PowerMonitorBackportTests(unittest.TestCase):
         source = (ROOT / 'src/helpers/sensors/EnvironmentSensorManager.cpp').read_text()
         methods = '\n'.join(body(source, signature) for signature in (
             'static mesh::I2cRegisterProbeStatus readI2cRegister16(',
+            'static uint16_t readInaRegister(', 'static uint8_t init_ina226(',
+            'static uint8_t init_ina260(',
             'static uint8_t init_veml7700(', 'static void query_veml7700(',
             'static uint8_t init_ina219(', 'static void query_ina219(',
             'static bool query_ina219_voltage(', 'static uint8_t init_ina228(',
@@ -27,13 +29,15 @@ class PowerMonitorBackportTests(unittest.TestCase):
 using std::isfinite;
 #include <helpers/sensors/I2CAddressClaimPolicy.h>
 struct TwoWire {
-  uint8_t addr=0, count=2, index=0, reg=0;
-  uint16_t manufacturer=0, ina228_manufacturer=0, config=0x399f;
+  uint8_t addr=0, id_count=2, index=0, reg=0;
+  int failures=0, begins=0;
+  uint16_t manufacturer=0, die=0, ina228_manufacturer=0, config=0x399f;
+  void begin(){++begins;}
   void beginTransmission(uint8_t a){addr=a; index=0;}
-  int write(uint8_t r){assert(r==0xfe || r==0x3e || r==0x00);reg=r;return 1;}
+  int write(uint8_t r){assert(r==0xfe || r==0xff || r==0x3e || r==0x00);reg=r;return 1;}
   uint8_t endTransmission(bool stop){assert(!stop);return 0;}
-  int requestFrom(uint8_t a,uint8_t size){assert(a==addr && size==2);return count;}
-  int read(){assert(index<2);const uint16_t v=reg==0xfe?manufacturer:reg==0x3e?ina228_manufacturer:config;return index++==0 ? v>>8 : v&255;}
+  int requestFrom(uint8_t a,uint8_t size){assert(a==addr && size==2);if(failures>0){--failures;return 0;}return reg==0x00?2:id_count;}
+  int read(){assert(index<2);const uint16_t v=reg==0xfe?manufacturer:reg==0xff?die:reg==0x3e?ina228_manufacturer:config;return index++==0 ? v>>8 : v&255;}
 };
 enum { VEML_LUX_AUTO=1 };
 struct FakeVeml {
@@ -55,6 +59,20 @@ struct Fake219 {
 };
 using Adafruit_INA219 = Fake219;
 Fake219 INA219(TELEM_INA219_ADDRESS);
+#define TELEM_INA226_ADDRESS 0x40
+#define TELEM_INA226_LAST_ADDRESS 0x4f
+#define TELEM_INA226_MAX_AMP 0.8
+#define TELEM_INA226_SHUNT_VALUE 0.1
+struct Fake226 {
+  uint8_t addr;
+  Fake226(uint8_t a,TwoWire*):addr(a){}
+  bool begin(){return true;}
+  int setMaxCurrentShunt(double,double){return 0;}
+} INA226(TELEM_INA226_ADDRESS,nullptr);
+struct Fake260 {
+  bool works=true;
+  bool begin(uint8_t,TwoWire*){return works;}
+} INA260;
 struct Fake228 {
   bool connected=true; unsigned manufacturer=0x5449,id=0x0228;
   int calibration=0,error=0; float volts=24;
@@ -104,9 +122,29 @@ int main(){
   wire.config=config;assert(init_ina219(&wire,0x45)==1 && INA219.addr==0x45);
  }
  // A real INA219 lacks a manufacturer register. A short read is not an ID.
- wire.count=0;
+ wire.id_count=0;
  assert(init_ina219(&wire,0x41)==1);
- wire.count=2;
+ wire.id_count=2;
+ // A phantom ACK reads as zeros. Other monitors have bit 14 of config set, so
+ // they are left alone even if their ID can't be read.
+ const int attempts=Fake219::attempts;
+ for(uint16_t config:{0x0000,0x4127,0x6127,0x7127}) {
+  wire.config=config;assert(init_ina219(&wire,0x40)==0 && init_ina219(&wire,0x41)==0);
+ }
+ assert(Fake219::attempts==attempts);
+ // Two failed reads in a row don't hide a sensor or change what it is.
+ wire.config=0x399f;wire.failures=2;assert(init_ina219(&wire,0x41)==1);
+ wire.config=0x4127;wire.manufacturer=0x5449;wire.die=0x2260;
+ wire.failures=2;assert(init_ina226(&wire,0x40)==1 && INA226.addr==0x40);
+ // INA226 clones with another ID keep working at 0x44, but nothing else does.
+ wire.manufacturer=0x1234;wire.die=0x5678;
+ assert(init_ina226(&wire,0x40)==0 && init_ina226(&wire,0x44)==1 && INA226.addr==0x44);
+ wire.config=0;assert(init_ina226(&wire,0x44)==0);
+ // The INA260 driver can turn the bus off when its begin() fails.
+ wire.manufacturer=0x5449;wire.die=0x2270;
+ assert(init_ina260(&wire,0x40)==1 && wire.begins==0);
+ INA260.works=false;assert(init_ina260(&wire,0x40)==0 && wire.begins==1);
+ wire.manufacturer=0;wire.die=0;wire.config=0x399f;
  wire.manufacturer=0;
  query_ina219(2,0,lpp); assert(lpp.v==13 && lpp.a==2 && lpp.w==10);
  assert(query_ina219_voltage(0,volts) && volts==13);

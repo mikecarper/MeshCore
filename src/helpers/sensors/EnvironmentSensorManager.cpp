@@ -373,6 +373,19 @@ static mesh::I2cRegisterProbeStatus readI2cRegister16(TwoWire* wire,
 }
 #endif
 
+#if ENV_INCLUDE_INA219 || ENV_INCLUDE_INA226 || ENV_INCLUDE_INA260
+// Returns 0 if the read fails. A bad read can also come back as 0, so try up to
+// 3 times before giving up on a sensor.
+static uint16_t readInaRegister(TwoWire* wire, uint8_t address, uint8_t reg) {
+  for (uint8_t attempt = 0; attempt < 3; attempt++) {
+    uint16_t value = 0;
+    if (readI2cRegister16(wire, address, reg, value) == mesh::I2cRegisterProbeStatus::Success
+        && value != 0) return value;
+  }
+  return 0;
+}
+#endif
+
 #ifdef RAK_WISBLOCK_GPS
 // Release capability manifests scan the linked firmware image rather than
 // trusting build flags. Give the actual WisBlock provider a unique marker and
@@ -764,23 +777,21 @@ static bool query_ina3221_voltage(uint8_t sub_ch, float& voltage) {
 
 #if ENV_INCLUDE_INA219
 static uint8_t init_ina219(TwoWire* wire, uint8_t addr) {
-  // INA219 has no manufacturer ID. Its begin() writes calibration even on
-  // other chips that ACK the address, so leave identified TI monitors and the
-  // SQ52201 (an INA226 clone) alone.
-  uint16_t manufacturer = 0;
-  if (readI2cRegister16(wire, addr, 0xFE, manufacturer) == mesh::I2cRegisterProbeStatus::Success
-      && (manufacturer == 0x5449 || manufacturer == 0x190F)) return 0;
+  // INA219 has no manufacturer ID, and its begin() writes calibration even on
+  // other chips that ACK the address. A config of 0 is a failed read, or nothing
+  // is really there. Bit 14 is unused on the INA219, but set by default on the
+  // INA226, INA260 and INA3221.
+  const uint16_t config = readInaRegister(wire, addr, 0x00);
+  if (config == 0 || (config & 0x4000)) return 0;
+  // Leave the other TI monitors and the SQ52201 (an INA226 clone) alone.
+  const uint16_t manufacturer = readInaRegister(wire, addr, 0xFE);
+  if (manufacturer == 0x5449 || manufacturer == 0x190F) return 0;
   // The INA228, INA237 and INA238 have the TI manufacturer ID at 0x3E instead.
-  if (readI2cRegister16(wire, addr, 0x3E, manufacturer) == mesh::I2cRegisterProbeStatus::Success
-      && manufacturer == 0x5449) return 0;
+  if (readInaRegister(wire, addr, 0x3E) == 0x5449) return 0;
   // Past the usual 0x40 and 0x41, only accept a device whose config register has
   // the power-on ADC and mode bits. begin() leaves those as they are. The range
   // and gain bits (0x3800) are ignored, other firmware may have changed them.
-  if (addr > 0x41 && addr != TELEM_INA219_ADDRESS) {
-    uint16_t config = 0;
-    if (readI2cRegister16(wire, addr, 0x00, config) != mesh::I2cRegisterProbeStatus::Success
-        || (config & ~0x3800) != 0x019F) return 0;
-  }
+  if (addr > 0x41 && addr != TELEM_INA219_ADDRESS && (config & ~0x3800) != 0x019F) return 0;
   INA219 = Adafruit_INA219(addr);  // the address can only be set at construction
   return INA219.begin(wire) ? 1 : 0;
 }
@@ -800,13 +811,11 @@ static uint8_t init_ina260(TwoWire* wire, uint8_t addr) {
   // Adafruit_INA260::begin() also checks the ID, but on a mismatch it calls
   // Wire.end() on everything except ESP32, which kills the bus for the other
   // devices. Only call it on an actual INA260 (die ID 0x227x).
-  uint16_t manufacturer = 0;
-  uint16_t die = 0;
-  if (readI2cRegister16(wire, addr, 0xFE, manufacturer) != mesh::I2cRegisterProbeStatus::Success
-      || manufacturer != 0x5449) return 0;
-  if (readI2cRegister16(wire, addr, 0xFF, die) != mesh::I2cRegisterProbeStatus::Success
-      || (die >> 4) != 0x227) return 0;
-  return INA260.begin(addr, wire) ? 1 : 0;
+  if (readInaRegister(wire, addr, 0xFE) != 0x5449) return 0;
+  if ((readInaRegister(wire, addr, 0xFF) >> 4) != 0x227) return 0;
+  if (INA260.begin(addr, wire)) return 1;
+  wire->begin();  // the bus may be off now, see above
+  return 0;
 }
 static void query_ina260(uint8_t ch, uint8_t, CayenneLPP& lpp) {
   lpp.addVoltage(ch, INA260.readBusVoltage() / 1000.0f);
@@ -823,13 +832,15 @@ static bool query_ina260_voltage(uint8_t, float& voltage) {
 static uint8_t init_ina226(TwoWire* wire, uint8_t addr) {
   // INA226::begin() accepts any device that ACKs, so check the ID first. The
   // SQ52201 is register compatible, but has its own manufacturer and die ID.
-  uint16_t manufacturer = 0;
-  uint16_t die = 0;
-  if (readI2cRegister16(wire, addr, 0xFE, manufacturer) != mesh::I2cRegisterProbeStatus::Success
-      || readI2cRegister16(wire, addr, 0xFF, die) != mesh::I2cRegisterProbeStatus::Success) return 0;
+  const uint16_t manufacturer = readInaRegister(wire, addr, 0xFE);
+  const uint16_t die = readInaRegister(wire, addr, 0xFF);
   const bool is_ina226 = manufacturer == 0x5449 && (die >> 4) == 0x226;
   const bool is_sq52201 = manufacturer == 0x190F && die == 0x0000;
-  if (!is_ina226 && !is_sq52201) return 0;
+  // Clones with another ID always worked at 0x44 or with TELEM_INA226_ADDRESS set.
+  // Keep accepting those if the top bits of the config register match an INA226.
+  const bool any_id = addr == 0x44 || TELEM_INA226_ADDRESS == TELEM_INA226_LAST_ADDRESS;
+  const bool is_clone = any_id && (readInaRegister(wire, addr, 0x00) & 0xF000) == 0x4000;
+  if (!is_ina226 && !is_sq52201 && !is_clone) return 0;
   INA226 = decltype(INA226)(addr, wire);  // the address can only be set at construction
   if (!INA226.begin()) return 0;
   INA226.setMaxCurrentShunt(TELEM_INA226_MAX_AMP, TELEM_INA226_SHUNT_VALUE);
