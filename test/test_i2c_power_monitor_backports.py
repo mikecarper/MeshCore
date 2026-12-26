@@ -28,12 +28,12 @@ using std::isfinite;
 #include <helpers/sensors/I2CAddressClaimPolicy.h>
 struct TwoWire {
   uint8_t addr=0, count=2, index=0, reg=0;
-  uint16_t manufacturer=0, config=0x399f;
+  uint16_t manufacturer=0, ina228_manufacturer=0, config=0x399f;
   void beginTransmission(uint8_t a){addr=a; index=0;}
-  int write(uint8_t r){assert(r==0xfe || r==0x00);reg=r;return 1;}
+  int write(uint8_t r){assert(r==0xfe || r==0x3e || r==0x00);reg=r;return 1;}
   uint8_t endTransmission(bool stop){assert(!stop);return 0;}
   int requestFrom(uint8_t a,uint8_t size){assert(a==addr && size==2);return count;}
-  int read(){assert(index<2);const uint16_t v=reg==0xfe?manufacturer:config;return index++==0 ? v>>8 : v&255;}
+  int read(){assert(index<2);const uint16_t v=reg==0xfe?manufacturer:reg==0x3e?ina228_manufacturer:config;return index++==0 ? v>>8 : v&255;}
 };
 enum { VEML_LUX_AUTO=1 };
 struct FakeVeml {
@@ -92,8 +92,13 @@ int main(){
   assert(init_ina219(&wire,0x41)==0 && wire.addr==0x41);
  }
  assert(Fake219::attempts==0 && INA219.addr==0x40);
+ // The INA228 has its manufacturer ID at another register.
+ wire.manufacturer=0;wire.ina228_manufacturer=0x5449;
+ for(uint8_t address:{0x40,0x41,0x45}) assert(init_ina219(&wire,address)==0);
+ assert(Fake219::attempts==0 && INA219.addr==0x40);
+ wire.ina228_manufacturer=0;
  // Past 0x41 the config register has to look like an INA219.
- wire.manufacturer=0;wire.config=0x1234;
+ wire.config=0x1234;
  assert(init_ina219(&wire,0x45)==0 && Fake219::attempts==0);
  for(uint16_t config:{0x399f,0x219f,0x019f}) {
   wire.config=config;assert(init_ina219(&wire,0x45)==1 && INA219.addr==0x45);
