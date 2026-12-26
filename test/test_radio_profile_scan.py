@@ -207,6 +207,19 @@ int main() {
       p.hopping.capture(p.hopping.frequencyHz(slot)/1000000.f,done,80);
       assert(p.hopping.acceptSample(done));
     }
+    // A healthy lock can be 16 ms behind. Give the RF switch time
+    // before the earliest peer starts, without retuning again at rollover.
+    elapsed_us = (base + 3*400 - 20)*1000ULL;
+    w.serviceProfileScan();
+    assert(w._cur_freq==p.hopping.frequencyHz(0)/1000000.f);
+    elapsed_us = (base + 3*400 - 16)*1000ULL;
+    w.serviceProfileScan();
+    assert(millis()<base+3*400-6 && p.hopping.slot()==2);
+    assert(w._cur_freq==p.hopping.frequencyHz(3)/1000000.f);
+    const unsigned tuned = w.applies;
+    elapsed_us = (base + 3*400 + 10)*1000ULL;
+    w.serviceProfileScan();
+    assert(w.applies==tuned && p.hopping.canStart(millis()));
     elapsed_us = (base + 30*400 + 185)*1000ULL;
     w.serviceProfileScan();
     const float late = w._cur_freq;

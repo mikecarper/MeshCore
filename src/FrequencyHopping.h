@@ -242,7 +242,12 @@ class FrequencyHopping {
       // driver defers a change of target while RX/TX owns the modem.
       const uint32_t offset = now - boundary_;
       if (index_ && offset >= listen_until_) {
-        if (sync_.pending || !recovering(now) || listen_until_ >= HalfSlot) {
+        if (offset >= SlotMs - TrackMs) {
+          // A peer up to TrackMs ahead can start before our boundary.
+          // Tune early so it still has TxOpen ms for the RF switch.
+          // Keep the logical slot (and both TX gates) on local time.
+          watch_ = (index_ + 1U) % plan.count;
+        } else if (sync_.pending || !recovering(now) || listen_until_ >= HalfSlot) {
           watch_ = 0;
         } else if (preferLate(now)) {
           // A peer 200 ms late still starts 10-19 ms AFTER the split.
@@ -303,7 +308,7 @@ class FrequencyHopping {
     if (tracking_ && !originating_ &&
         int32_t(sample_boundary_ - last_sample_boundary_) <= TrackMs) return false;
     const bool correcting = error < -TrackMs || error > TrackMs;
-    if (correcting && !confirmDrift(now, error)) return false;
+    if (correcting && !confirmDrift(now, error, timestamp)) return false;
     if (!tracking_ || correcting) {
       tracking_ = true;
       locked_ = correcting || mode == Mode::Auto;
@@ -462,8 +467,12 @@ class FrequencyHopping {
     if (favorCandidate(now)) return candidate_ms_ > 0;
     return (index_ + (boundary_ - last_sample_boundary_) / cycleMs()) & 1U;
   }
-  bool confirmDrift(uint32_t now, int32_t error) {
+  bool confirmDrift(uint32_t now, int32_t error, bool timestamp) {
     if (!recovering(now) || error < -HalfSlot || error > HalfSlot) return false;
+    // A validated time reply settles the exchange even if its phase
+    // still needs confirmation. Waiting for our own fallback would park
+    // the receiver on slot zero during the next peer's data preamble.
+    if (timestamp) sync_.pending = false;
     // Require two distinct slots on the same shifted schedule. A
     // duplicate or isolated outlier must not move or renew our lock.
     const int32_t delta = error - candidate_ms_;

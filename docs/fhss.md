@@ -170,6 +170,10 @@ and use `set fhss auto` to reacquire timing.
 ## Recovering from drift
 
 In `auto` and `follow`, a locked radio normally tracks errors up to 16 ms.
+An idle receiver can tune to the next hop 16 ms before a data slot ends.
+This gives it time to catch a peer whose preamble starts just before
+the local boundary. The transmit window stays at 10-19 ms.
+
 After 10 seconds without an accepted timing sample it also looks for
 peers up to **200 ms early or late**. An automatic node that started its
 own schedule can look immediately. No extra packets are sent.
@@ -184,6 +188,8 @@ cycle. Active packets finish on their original frequency.
 
 Two samples from distinct slots must agree within 16 ms before the radio
 moves its schedule. A normal in-phase sample cancels a pending correction.
+A valid time reply within the recovery range ends the sync exchange, so
+the radio can listen for a confirming data packet on the next hop.
 After a correction, `get fhss.sync` shows the count and last signed change,
 for example `recoveries=2 adjust_ms=-85` for a shift 85 ms earlier. This
 changes only hop timing. Fixed leaders keep their own phase.

@@ -351,6 +351,46 @@ int main() {
   assert(h.requestTime(base+h.cycleMs()+220));
   h.tick(base+h.cycleMs()+610); assert(h.targetMHz()==low); // pending request
 
+  // A shifted slot-zero reply is only one timing sample. If it leaves
+  // the fallback pending, the radio misses the corroborating data frame.
+  acquire(Mode::Auto);
+  const uint32_t zero = base+h.cycleMs();
+  h.setClock(Time::Local,utc,zero-600);
+  assert(h.requestTime(zero-600));
+  h.tick(zero+10); assert(h.controlDue(zero+10));
+  h.controlSent(zero+10,70);
+  req[4]^=1;
+  h.capture(low,zero+235,100); h.receiveControl(req,14,zero+236);
+  req[4]^=1;
+  assert(!strcmp(h.syncStatus(),"waiting"));
+  h.capture(low,zero+235,100); h.receiveControl(req,14,zero+236);
+  assert(!h.recoveries() && !strcmp(h.syncStatus(),"idle"));
+  h.tick(zero+540); assert(h.targetHz()==h.frequencyHz(1));
+  h.capture(h.targetMHz(),zero+640,100);
+  assert(h.acceptSample(zero+641) && h.lastAdjustmentMs()==125);
+  const uint32_t fallback=zero+2*h.cycleMs()+125+200;
+  h.tick(fallback);
+  assert(h.slot()==0 && !h.controlDue(fallback));
+  // A reply outside the recovery range must leave the fallback intact.
+  acquire(Mode::Auto);
+  h.setClock(Time::Local,utc,zero-600);
+  assert(h.requestTime(zero-600));
+  h.tick(zero+10); h.controlSent(zero+10,70);
+  h.capture(low,zero+311,100); h.receiveControl(req,14,zero+312);
+  assert(!strcmp(h.syncStatus(),"waiting") && !h.recoveries());
+  h.tick(fallback);
+  assert(h.slot()==0 && h.controlDue(fallback));
+
+  // The earliest in-tolerance TX starts 6 ms before our boundary.
+  // The previous idle window must have already tuned to its frequency.
+  acquire(Mode::Auto);
+  h.tick(base+780); assert(h.targetMHz()==low);
+  h.tick(base+790); assert(h.slot()==1 && h.targetHz()==h.frequencyHz(2));
+  assert(!h.canStart(base+790,true));
+  h.tick(base+794); assert(h.targetHz()==h.frequencyHz(2));
+  h.tick(base+810); assert(h.slot()==2 && h.canStart(base+810));
+  h.tick(zero+399); assert(h.slot()==0 && h.targetMHz()==low);
+
   // Only inject when actually tuned to the peer at preamble start.
   // The FIFO can finish after the scheduled hop has advanced.
   for (auto mode : {Mode::Auto,Mode::Follow}) {
