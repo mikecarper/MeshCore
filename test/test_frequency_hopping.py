@@ -251,6 +251,31 @@ int main() {
     scanner.tick(at+60000);
     assert(!strcmp(scanner.syncStatus(),"request") && scanner.slot()==0);
     assert(!scanner.controlDue(at+60172) && scanner.controlDue(at+60173));
+    // Inject an ordinary frame on each data frequency only once the sweep
+    // actually visits it. Acquisition must follow the next hop without a request.
+    HopPlan bench=p;
+    bench.seed=122525;
+    const auto listen=RadioProfiles::minimumListenUs(RadioProfiles::hopParams(bench,0));
+    for (uint32_t delay : {0U,3U,6U,9U,12U}) {
+      for (unsigned channel=1; channel<bench.count; ++channel) {
+        scanner.start(bench,Mode::Auto,at,listen);
+        scanner.beginSync(at,123);
+        uint32_t now=at;
+        while (scanner.slot()!=channel) {
+          auto previous=scanner.targetHz();
+          scanner.tick(++now);
+          if (previous!=scanner.targetHz()) { now+=delay; scanner.tuned(now); }
+          assert(now-at<60000 && !scanner.controlDue(now));
+        }
+        assert(scanner.targetHz()==scanner.frequencyHz(channel));
+        scanner.capture(scanner.targetMHz(),now+109,109);
+        assert(scanner.acceptSample(now+109) && !strcmp(scanner.status(),"locked"));
+        scanner.tick(now+400);
+        assert(scanner.slot()==(channel+1)%bench.count);
+        scanner.tick(at+61000);
+        assert(!scanner.controlDue(at+62000) && !strcmp(scanner.syncStatus(),"idle"));
+      }
+    }
     scanner.scan_seconds=4;
     scanner.start(p,Mode::Auto,at); scanner.beginSync(at,0);
     scanner.tick(at+3999); assert(!scanner.controlDue(at+4100));
