@@ -4331,7 +4331,12 @@ apply_esp32_fhss_size_profile() {
   # Only the expanded observer images combine WiFi, MQTT and these radios.
   if [ "$ESP32_FULL_BUILD" = 1 ]; then
     case "$target" in
-      tbeam_repeater_observer_mqtt|tbeam_room_server_observer_mqtt|\
+      tbeam_repeater_observer_mqtt|tbeam_room_server_observer_mqtt)
+        # Share the Arduino timestamp and omit repeated log source locations.
+        # Both radio profiles and the full aligned LoRa OTA manifest still fit.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -include variants/lilygo_tbeam_universal/CompactArduinoLog.h"
+        record_build_reduction "Arduino C++ logs omit source locations and function names"
+        ;;
       ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
       ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\
       lilygo_t3s3_repeater|lilygo_t3s3_repeater_observer_mqtt|\

@@ -552,9 +552,15 @@ The Heltec V3 Full Companion keeps 256 frames and stores pending direct
 messages in compact form. Selected classic ESP32 Full builds keep packet
 history in separate word-accessible memory for the radio and each bridge.
 
-**Tight 4 MiB ESP32 images.** Expanded Full repeater and room server
-builds for the classic T-Beam Observer, Ebyte EoRa-S3 and universal
-LilyGo T3S3 use the compact profile. They keep FHSS, the fixed primary
+**T-Beam Observer.** The universal 4 MiB Full repeater and room server
+include both FHSS and Radio2. Hopping suspends Radio2. Use `set fhss off`
+to return to the saved fixed radio settings. To fit both OTA slots, Arduino
+C++ logs keep the timestamp, severity and message but omit the source
+file, line and function. MeshCore CLI replies are unchanged.
+
+**Other tight 4 MiB ESP32 images.** Expanded Full repeater and room server
+builds for the Ebyte EoRa-S3 and universal LilyGo T3S3 use the compact
+profile. They keep FHSS, the fixed primary
 frequency and space for OTA metadata. Radio2 and cross-profile forwarding
 are unavailable on these images. Check the per-image capabilities report
 for the `FHSS replaces Radio2` entry before updating a dual-profile node.

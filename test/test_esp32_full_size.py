@@ -45,6 +45,61 @@ class FakeEnvironment(dict):
 
 
 class FullEsp32SizeTests(unittest.TestCase):
+    def test_tbeam_full_observers_keep_radio2_and_compact_only_their_logs(self):
+        script = r'''
+source build.sh
+ESP32_FULL_BUILD=$1
+PLATFORMIO_BUILD_FLAGS="-DEXISTING=1"
+record_build_reduction() { printf '%s\n' "$1"; }
+apply_esp32_fhss_size_profile "$2"
+printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
+'''
+        for full, target, compact in (
+            ("1", "Tbeam_repeater_observer_mqtt", True),
+            ("1", "Tbeam_room_server_observer_mqtt", True),
+            ("0", "Tbeam_repeater_observer_mqtt", False),
+            ("1", "Tbeam_SX1262_repeater_observer_mqtt", False),
+            ("1", "Tbeam_companion_radio_full", False),
+            ("1", "LilyGo_T3S3_room_server", False),
+        ):
+            with self.subTest(target=target, full=full):
+                flags = subprocess.check_output(["bash", "-c", script, "test", full, target],
+                                                cwd=ROOT, text=True)
+                self.assertIn("-DEXISTING=1", flags)
+                self.assertEqual("-include variants/lilygo_tbeam_universal/CompactArduinoLog.h" in flags, compact)
+                if compact:
+                    self.assertIn("-DMESH_FHSS_COOPERATIVE_STORAGE=1", flags)
+                    self.assertNotIn("MESH_FHSS_ONLY", flags)
+                    self.assertNotIn("FHSS replaces Radio2", flags)
+
+    def test_tbeam_compact_log_preserves_prefix_arguments_and_line_ending(self):
+        header = ROOT / "variants/lilygo_tbeam_universal/CompactArduinoLog.h"
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            (tmp / "esp32-hal-log.h").write_text(r'''
+#define ARDUHAL_LOG_COLOR_E "<E>"
+#define ARDUHAL_LOG_RESET_COLOR "</E>"
+#define ARDUHAL_LOG_FORMAT(letter, format) "original"
+#define log_e(format, ...) snprintf(out, sizeof(out), ARDUHAL_LOG_FORMAT(E, format), ##__VA_ARGS__)
+''')
+            source = tmp / "log.cpp"
+            source.write_text(r'''
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+extern "C" unsigned long millis() { return 123; }
+int main() {
+    char out[100];
+    log_e("empty");
+    assert(!strcmp(out, "<E>[   123][E] empty</E>\r\n"));
+    log_e("x=%d %s %%", 7, "done");
+    assert(!strcmp(out, "<E>[   123][E] x=7 done %</E>\r\n"));
+}
+''')
+            subprocess.run(["g++", "-std=gnu++17", "-Werror", "-Wformat", "-I", tmp,
+                            "-include", header, source, "-o", tmp / "log"], check=True)
+            subprocess.run([tmp / "log"], check=True)
+
     def test_direct_tlora_c6_room_omits_unwind_tables_only_for_this_target(self):
         room = "LilyGo_Tlora_C6_room_server_"
         for target, mcu, role, selected in (
