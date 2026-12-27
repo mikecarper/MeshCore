@@ -112,5 +112,5 @@ void RAK4631Board::begin() {
   checkBootVoltage(&power_config);
 #endif
   digitalWrite(SX126X_POWER_EN, HIGH);
-  delay(10);   // give sx1262 some time to power up
+  delay(10);   // Let the RF switch supply settle. P1.05 does not switch VBAT_SX.
 }

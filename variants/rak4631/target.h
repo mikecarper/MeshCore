@@ -1,6 +1,8 @@
 #pragma once
 
 #define RADIOLIB_STATIC_ONLY 1
+// A failed radio probe can recover while the MCU and USB stay up.
+#define RADIO_INIT_RETRY_IN_PLACE 1
 #include <RadioLib.h>
 #include <helpers/radiolib/RadioLibWrappers.h>
 #include <RAK4631Board.h>

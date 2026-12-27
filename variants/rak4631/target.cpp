@@ -50,7 +50,34 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
 bool radio_init() {
   rtc_clock.begin(Wire);
-  return radio.std_init(&SPI);
+  if (radio.std_init(&SPI)) return true;
+
+  // The board owns SPI. RadioLib leaves it started on failure, and Adafruit
+  // SPI.begin() ignores new pins while started. Force the next attempt to
+  // bind the private radio bus again. Leave WisBlock power and flash alone.
+  digitalWrite(P_LORA_NSS, HIGH);
+  SPI.end();
+  digitalWrite(P_LORA_SCLK, LOW);
+  digitalWrite(P_LORA_MOSI, LOW);
+  digitalWrite(P_LORA_RESET, LOW);
+  pinMode(P_LORA_RESET, OUTPUT);
+  delay(50);
+  pinMode(P_LORA_RESET, INPUT_PULLUP);
+
+  // A short BUSY pulse can be missed. Report what we saw, but only a full
+  // RadioLib initialization on the next attempt can declare the radio ready.
+  bool busy_seen = false;
+  const uint32_t started = micros();
+  while (micros() - started < 12000UL) {
+    if (digitalRead(P_LORA_BUSY)) busy_seen = true;
+  }
+  pinMode(P_LORA_MISO, INPUT_PULLUP);
+  delay(1);
+  const int miso = digitalRead(P_LORA_MISO);
+  pinMode(P_LORA_MISO, INPUT);
+  mesh::usbLoggingPort().printf("SX1262 reset=%d busy_seen=%d busy=%d miso_pullup=%d\r\n",
+      digitalRead(P_LORA_RESET), busy_seen, digitalRead(P_LORA_BUSY), miso);
+  return false;
 }
 
 mesh::LocalIdentity radio_new_identity() {

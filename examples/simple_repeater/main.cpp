@@ -373,11 +373,8 @@ void setup() {
     ++radioinit_attempts;
     MESH_DEBUG_PRINTLN("Radio init failed! (attempt %d)", radioinit_attempts);
     if (radioinit_attempts >= 3) {
-#ifdef RECOVERABLE_EXTERNAL_RADIO
-      // A remote external-radio node must not churn USB or require a physical
-      // power cut merely because its radio is temporarily unavailable. Keep
-      // the MCU alive and retry in place; target radio_init() performs the
-      // board-specific regulator/reset/wake recovery on each attempt.
+#if defined(RECOVERABLE_EXTERNAL_RADIO) || defined(RADIO_INIT_RETRY_IN_PLACE)
+      // Keep USB up while the target's radio_init() handles hardware recovery.
       mesh::usbConsolePort().println("Radio unavailable; retrying in 60 seconds");
       radioinit_attempts = 0;
       const uint32_t retry_started = millis();

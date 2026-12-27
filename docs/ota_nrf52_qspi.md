@@ -231,6 +231,21 @@ Run `ota storage` for a live read and `ota self` to check loader support.
 Automatic NOR selection leaves an inserted RAK15002 card, an occupied SPI
 bus and an existing OTA transfer alone.
 
+#### RAK4631 radio startup
+
+The SX1262 uses a private SPI bus. If initialization fails, the RAK4631
+releases that controller and pulses the radio reset line for 50 ms. After
+three failures the repeater keeps USB up and waits 60 seconds before retrying.
+The normal CLI starts only after radio initialization succeeds.
+
+On the USB log, `SX1262 reset=1 busy_seen=0 busy=0 miso_pullup=0` means
+reset read high, no BUSY pulse was observed in the first 12 ms, and MISO
+read low with chip select high and a weak pull-up enabled. A short BUSY
+pulse can be missed. If this pattern persists, check the core connector
+and radio supply. The [RAK4631 schematic and pinout](https://docs.rakwireless.com/product-categories/wisblock/rak4631/datasheet/)
+identify P1.05 as antenna switch power. The reset leaves the radio supply
+and the WisBlock peripheral rail on.
+
 ## One-time prerequisite
 
 For a new 1.18.0.1 installation, install the exact normal OTAFIX 2.4.12 profile

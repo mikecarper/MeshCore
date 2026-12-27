@@ -1398,6 +1398,7 @@ jobs:
           python3 -B test/test_gps_sync_preferences.py -v
           python3 -B test/test_rak_gps_power.py -v
           python3 -B test/test_rak_shutdown_power.py -v
+          python3 -B test/test_rak4631_radio_recovery.py -v
           python3 -B test/test_rak3401_onboard_radio.py -v
           python3 -B test/test_rak3401_buffered_radio_hal.py -v
           python3 -B test/test_sx126x_buffered_radio_hal.py -v
