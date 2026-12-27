@@ -85,6 +85,8 @@ struct RadioLibWrapper {
     _profile_visit_stamp=profileTimestamp(_profiles.enabled());
   }
   bool isChipBusy() { return busy; }
+  unsigned signal_reads=0;
+  float getCurrentRSSI() { ++signal_reads; return -110; }
   bool isInRecvMode() const { return state == STATE_RX; }
   void beginProfileRetune(bool) {}
   void endProfileRetune(bool) {}
@@ -360,6 +362,20 @@ int main() {
     // listening minimum as Radio2. A slow switch cannot consume the dwell.
     const auto min_us = mesh::RadioProfiles::minimumListenUs(
         mesh::RadioProfiles::hopParams({}, 0));
+    p.hopping.start({}, Mode::Follow, millis(), min_us);
+    p.hopping.beginSync(millis(),0);
+    ++p.generation[0];
+    w.serviceProfileScan();
+    elapsed_us+=20000;
+    w.serviceProfileScan();
+    assert(p.hopping.slot()==1 && !w.signal_reads); // never sample sync
+    elapsed_us+=6000;
+    w.serviceProfileScan();
+    assert(p.hopping.slot()==1 && !w.signal_reads); // not yet settled
+    elapsed_us+=1000;
+    w.serviceProfileScan();
+    assert(p.hopping.slot()==0 && w.signal_reads==1 && p.hopping.scanSamples()==1);
+    assert(p.hopping.scanHints()==0); // first visit establishes a baseline
     p.hopping.start({}, Mode::Auto, millis(), min_us);
     p.hopping.beginSync(millis(),0);
     ++p.generation[0];
@@ -387,6 +403,7 @@ int main() {
     elapsed_us+=80000;
     w.serviceProfileScan();
     assert(w._cur_freq==candidate && p.hopping.targetMHz()==zero);
+    assert(w.signal_reads==1 && !p.hopping.scanSamples()); // packet owns the radio
     p.hopping.capture(w._cur_freq,millis(),80);
     assert(p.hopping.acceptSample(millis()) && !p.hopping.scanning());
     assert(!strcmp(p.hopping.status(),"locked") && !p.hopping.controlDue(millis()));

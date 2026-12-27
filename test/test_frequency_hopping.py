@@ -333,6 +333,115 @@ int main() {
   peer.acceptSample(1650);
   assert(!strcmp(peer.status(),"search"));
 
+  // Late payload energy can guide RX only. Simulate an 8 dB rise on
+  // the second visit to slot 1, just before the millisecond rollover.
+  {
+    FrequencyHopping rx;
+    HopPlan bench;
+    bench.count=50; bench.seed=122525;
+    const uint32_t start=UINT32_MAX-1450;
+    rx.start(bench,Mode::Follow,start,4711);
+    rx.beginSync(start,0);
+    uint32_t now=start;
+    auto step=[&](uint32_t ms) {
+      now+=ms;
+      rx.tick(now);
+      rx.tuned(now,7);
+    };
+    for (int slot=1;slot<50;slot++) {
+      assert(rx.slot()==0 && !rx.scanSampleDue(now+20,7));
+      step(20);
+      assert(rx.slot()==slot && !rx.scanSampleDue(now+6,7));
+      assert(rx.scanSampleDue(now+7,7));
+      rx.scanSignal(now+7,-112);
+      step(7);
+    }
+    assert(!rx.scanHints());
+    step(20);
+    assert(rx.slot()==1);
+    auto weak=rx;
+    weak.scanSignal(now+7,0);
+    assert(weak.scanSamples()==49);
+    weak.scanSignal(now+7,-105);
+    assert(!weak.scanHints());
+    rx.scanSignal(now+7,-104);
+    step(7);
+    assert(rx.scanHints()==1 && rx.slot()==0);
+    FrequencyHopping noise=rx;
+    // 164 ms after a missed start, the next preamble is 236 ms away.
+    // The ordinary scan would already have advanced to slot 10.
+    for(int i=0; i<=8; i++) {
+      assert(rx.slot()==0);
+      step(20);
+      assert(rx.slot()==(i%2 ? 2+i/2 : 2));
+      assert(!rx.canStart(now) && !rx.controlDue(now));
+      if (i!=8) step(7);
+    }
+    assert(!strcmp(rx.status(),"search") && !rx.lastEpoch() && !rx.lockHoldMs());
+    rx.capture(rx.targetMHz(),now+80,80);
+    assert(rx.acceptSample(now+80) && !strcmp(rx.status(),"tentative"));
+    rx.tick(now+400);
+    assert(rx.slot()==3 && !rx.scanSampleDue(now+400,7));
+    rx.capture(rx.targetMHz(),now+480,80);
+    assert(rx.acceptSample(now+480) && !strcmp(rx.status(),"locked"));
+    // No decoded packet. A constant interferer cannot extend the hint,
+    // starve the ordinary sweep or make a passive follower transmit.
+    const auto burst=now-236;
+    std::set<uint8_t> visited;
+    uint8_t previous=0, lastData=0;
+    const auto expiry=noise.cycleMs()+3*noise.SlotMs;
+    for (uint32_t t=0;t<expiry+2000;t++) {
+      if (noise.scanSampleDue(burst+t,7))
+        noise.scanSignal(burst+t,noise.slot()==1 ? -97 : -112);
+      noise.tick(burst+t);
+      if (noise.slot()!=previous) {
+        assert(!previous || !noise.slot());
+        noise.tuned(burst+t,7);
+        if (t>=expiry && noise.slot()) {
+          if (lastData) assert(noise.slot()==(lastData%49)+1);
+          lastData=noise.slot();
+          visited.insert(noise.slot());
+        }
+        previous=noise.slot();
+      }
+      assert(!noise.canStart(burst+t) && !noise.controlDue(burst+t));
+    }
+    assert(visited.size()==49 && noise.scanHints()==1 && noise.scanning());
+    noise.start(bench,Mode::Auto,now);
+    assert(noise.scanHints()==0 && noise.scanSamples()==0);
+  }
+  // The same channel recurs after the configured cycle, even with a
+  // nonzero sync channel, an uneven shuffle and a millis() wrap.
+  for (uint8_t count : {50,64,128}) {
+    HopPlan plan;
+    plan.count=count; plan.seed=122525; plan.sync_channel=7;
+    FrequencyHopping rx;
+    uint32_t now=UINT32_MAX-10000;
+    rx.start(plan,Mode::Follow,now,4711);
+    rx.beginSync(now,0);
+    const auto sync=rx.syncSlot();
+    const auto slot=(sync+1)%count;
+    for (int i=0;i<count;i++) {
+      assert(rx.slot()==sync);
+      rx.tick(now+=20);
+      assert(rx.slot()!=sync);
+      rx.scanSignal(now+6,i==count-1 ? -79 : -112);
+      rx.tick(now+=6);
+    }
+    assert(rx.scanHints()==1);
+    const uint32_t burst=now;
+    int matches=0;
+    for(uint32_t t=1;t<rx.cycleMs();t++) {
+      auto prev=rx.slot();
+      rx.tick(burst+t);
+      if (prev!=rx.slot() && rx.slot()!=sync && t>rx.cycleMs()-350 && rx.slot()==slot)
+        matches++;
+    }
+    // More than a single chance visit from the ordinary sweep.
+    assert(matches>=4 && rx.scanning() && !rx.lastEpoch());
+    assert(!rx.canStart(burst+rx.cycleMs()+10));
+    assert(!rx.requestTime(burst+rx.cycleMs()));
+  }
   // Listen across the entire plan, including uint32_t clock rollover.
   {
     FrequencyHopping scanner;

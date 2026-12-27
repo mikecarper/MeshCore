@@ -166,6 +166,9 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
         hop.clockName(hop.lastSource()), (unsigned long)hop.lastEpoch(), hop.usingDataPhase() ? " phase=data" : "");
     if (hop.lockHoldMs() && used >= 0 && size_t(used) < size)
       used += snprintf(reply + used, size - used, " hold_s=%lu", (unsigned long)(hop.lockHoldMs() / 1000));
+    if (hop.scanning() && hop.scanSamples() && used >= 0 && size_t(used) < size)
+      used += snprintf(reply + used, size - used, " samples=%lu hints=%lu",
+          (unsigned long)hop.scanSamples(), (unsigned long)hop.scanHints());
     if (used >= 0 && size_t(used) < size) {
       if (hop.mode == Mode::Leader && hop.lastSource() != FrequencyHopping::Clock::None)
         snprintf(reply + used, size - used, " peer_phase_ms=%d", int(hop.lastPeerPhaseMs()));

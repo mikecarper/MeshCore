@@ -190,7 +190,34 @@ class FrequencyHopping {
     return sync_.enabled && !tracking_ && !sync_.pending && !sync_.listening;
   }
   // As in Radio2, start the RX visit after a successful hardware retune.
-  void tuned(uint32_t now) { if (scanning()) visit_ = now; }
+  void tuned(uint32_t now, uint32_t settle_ms = 0) {
+    if (!scanning()) return;
+    visit_ = now;
+    // Allow one extra millisecond for a settled RSSI sample (6 -> 7 ms
+    // on SX126x at SF7/BW125). Never stretch a fast sweep to a long settle.
+    if (settle_ms == dwell_ + 1) dwell_ = settle_ms;
+  }
+  bool scanSampleDue(uint32_t now, uint32_t settle_ms) const {
+    return scanning() && index_ != sync_slot_ && now - visit_ >= dwell_
+        && now - visit_ >= settle_ms;
+  }
+  // A late arrival may see energy without a decodable preamble. Compare
+  // the same frequency between visits so a steady carrier cannot pin RX.
+  // The hint only changes which data frequency to try after visiting sync.
+  void scanSignal(uint32_t now, float dbm) {
+    if (!scanSampleDue(now, 0) || !(dbm >= -155 && dbm <= -1)) return;
+    ++scan_samples_;
+    const uint8_t previous = scan_rssi_[index_];
+    const uint8_t current = uint8_t(-dbm);
+    scan_rssi_[index_] = current;
+    if (previous < current + HintRiseDb || hintActive(now)) return;
+    hint_slot_ = index_;
+    hint_at_ = now;
+    try_hint_ = true;
+    ++hints_;
+  }
+  uint32_t scanHints() const { return hints_; }
+  uint32_t scanSamples() const { return scan_samples_; }
   void start(const HopPlan& p, Mode m, uint32_t now, uint32_t minimum_listen_us = 0) {
     plan = p;
     mode = m;
@@ -213,6 +240,9 @@ class FrequencyHopping {
       if (order_[i] == p.sync_channel) { sync_slot_ = i; break; }
     }
     sync_ = Sync{};
+    memset(scan_rssi_, 0, sizeof scan_rssi_);
+    hint_slot_ = Scheduled;
+    scan_samples_ = hints_ = 0;
     noteActivity(now);
     watch_ = Scheduled;
     candidate_ms_ = last_adjust_ms_ = 0;
@@ -247,6 +277,8 @@ class FrequencyHopping {
     watch_ = Scheduled;
     if (candidate_ms_ && now - candidate_at_ >= AcquisitionMs) candidate_ms_ = 0;
     if (tracking_ && mode != Mode::Leader && now - last_sync_ >= hold_ms_) {
+      hint_slot_ = Scheduled;
+      memset(scan_rssi_, 0, sizeof scan_rssi_);
       tracking_ = locked_ = originating_ = false;
       hold_ms_ = AcquisitionMs;
       sync_.data_phase = false;
@@ -283,10 +315,7 @@ class FrequencyHopping {
       const uint32_t dwell = sync_.enabled && index_ == sync_slot_ && dwell_ < TxClose ? TxClose : dwell_;
       if (onChannel && now - visit_ >= dwell) {
         if (index_ == sync_slot_) {
-          do {
-            if (++pair_ == plan.count) pair_ = 0;
-          } while (pair_ == sync_slot_);
-          index_ = pair_;
+          index_ = nextScanSlot(now);
         } else index_ = sync_slot_;
         visit_ = now;
       }
@@ -582,6 +611,32 @@ class FrequencyHopping {
   }
 
  private:
+  static constexpr uint8_t HintRiseDb = 8;
+  bool hintActive(uint32_t now) const {
+    // Cover a sparse sender returning one permutation later, then
+    // discard the estimate even if this frequency is still busy.
+    return hint_slot_ != Scheduled && now - hint_at_ < cycleMs() + 3 * SlotMs;
+  }
+  uint8_t nextScanSlot(uint32_t now) {
+    // If the burst started in this slot, the next start is somewhere
+    // in the following 400 ms. Advance by elapsed slots, not scan visits.
+    // hint_slot_ is already a position in the configured permutation.
+    if (!hintActive(now)) hint_slot_ = Scheduled;
+    if (hint_slot_ != Scheduled && try_hint_) {
+      const uint8_t next = (hint_slot_ + 1 + (now - hint_at_) / SlotMs) % plan.count;
+      if (next != sync_slot_) {
+        try_hint_ = false;
+        return next;
+      }
+    }
+    // Keep every sync visit and at least half the data visits for
+    // acquisition even when unrelated traffic repeatedly triggers hints.
+    try_hint_ = true;
+    do {
+      if (++pair_ == plan.count) pair_ = 0;
+    } while (pair_ == sync_slot_);
+    return pair_;
+  }
   void noteActivity(uint32_t now, bool pulse = false) {
     sync_.activity = now;
     sync_.last_was_pulse = pulse;
@@ -675,6 +730,10 @@ class FrequencyHopping {
   }
   uint32_t listen_until_ = 0;
   static constexpr uint8_t Scheduled = HopPlan::MaxChannels;
+  uint8_t scan_rssi_[HopPlan::MaxChannels] = {};
+  uint32_t hint_at_ = 0, hints_ = 0, scan_samples_ = 0;
+  uint8_t hint_slot_ = Scheduled;
+  bool try_hint_ = false;
   uint8_t watch_ = Scheduled, last_tx_slot_ = 0;
   uint32_t candidate_at_ = 0, recoveries_ = 0, data_starts_ = 0, tune_failures_ = 0;
   int16_t candidate_ms_ = 0, last_adjust_ms_ = 0;

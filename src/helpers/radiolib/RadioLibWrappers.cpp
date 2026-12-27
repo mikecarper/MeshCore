@@ -1528,6 +1528,12 @@ void RadioLibWrapper::serviceProfileScan() {
   // the FIFO and let the dispatcher decode that sample before originating.
   const bool on_channel = !_profiles.hopping.scanning()
       || (_cur_freq == _profiles.hopping.targetMHz() && state == STATE_RX);
+  // Sample once at the end of a settled data visit. Never poll the
+  // modem for a hint while a preamble, header or unread frame owns it.
+  if (on_channel && _profiles.hopping.scanSampleDue(hop_now, NoiseFloorSettleMillis)
+      && !isChipBusy() && !isPacketPendingOrReceiving()) {
+    _profiles.hopping.scanSignal(hop_now, getCurrentRSSI());
+  }
   _profiles.hopping.tick(hop_now, !_profiles.hopping.startDue(hop_now)
       || (state == STATE_RX && !isChipBusy() && !isPacketPendingOrReceiving()), on_channel);
 #endif
@@ -1648,10 +1654,10 @@ void RadioLibWrapper::serviceProfileScan() {
     hop.tick(finished, false, false);
     if (retry == mesh::RadioParamApplyResult::APPLIED) {
       result = retry;
-      hop.tuned(finished);
+      hop.tuned(finished, NoiseFloorSettleMillis);
     }
   } else if (scan_retune && result == mesh::RadioParamApplyResult::APPLIED) {
-    _profiles.hopping.tuned(millis());
+    _profiles.hopping.tuned(millis(), NoiseFloorSettleMillis);
   }
 #endif
   if (result == mesh::RadioParamApplyResult::APPLIED && _active_profile != health_profile)

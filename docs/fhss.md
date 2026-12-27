@@ -279,6 +279,32 @@ storage task before borrowing the queue. It uses the usual save path until
 OTA returns the queue. The usual path also handles low-memory conditions
 when the storage task cannot start.
 
+### What if the scanner misses the preamble?
+
+A burst on a data frequency gives the scanner a clue about where to listen
+next. It knows that frequency's position in the hop sequence. It does not
+know exactly when the burst started, or even whether it came from this mesh.
+Only a decoded packet can supply timing.
+
+During search, the radio compares settled signal strength readings on the
+same frequency. A rise of at least 8 dB gives the predicted hop up to half
+of the data visits. The ordinary sweep continues and the radio still checks
+the sync channel between visits. Short visits that end before the receiver
+can give a reliable reading are skipped for this measurement.
+
+The prediction advances every 400 ms in the configured hop order. For
+example, a burst on hop 48 of 50 suggests trying hop 49, then hop 0, then
+hop 1. The sync channel always keeps its normal role. A full cycle takes
+20 seconds for 50 channels or 25.6 seconds for 64. The hint expires after
+one cycle plus three slots, so a sparse sender has another chance to be
+heard on its next pass. Long packets can span multiple slots and make
+the prediction inaccurate.
+
+While searching, `get fhss.sync` shows `samples` and `hints` once the first
+signal reading is available. These count signal readings and predictions,
+not decoded packets. Hints do not change the clock, extend a lock, delay a
+time request or authorize a transmission.
+
 ### Who answers a time request
 
 1. **Listen first.** A searching radio scans data frequencies in hop order,
