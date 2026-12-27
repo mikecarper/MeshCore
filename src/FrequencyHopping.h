@@ -159,8 +159,10 @@ class FrequencyHopping {
   static constexpr uint32_t RecoveryMs = 10000;
   static constexpr int32_t HalfSlot = SlotMs / 2, TrackMs = 16;
   static constexpr uint16_t DefaultScanSeconds = 60, MaxScanSeconds = 3600;
-  // Local acquisition policy. Never include this in the on-air plan tag.
+  static constexpr uint16_t DefaultPulseSeconds = 60, MaxPulseSeconds = 3600;
+  // Local timing policies. Never include these in the on-air plan tag.
   uint16_t scan_seconds = DefaultScanSeconds;
+  uint16_t pulse_seconds = DefaultPulseSeconds;
   HopPlan plan;
   Mode mode = Mode::Off;
 
@@ -209,6 +211,7 @@ class FrequencyHopping {
       if (order_[i] == p.sync_channel) { sync_slot_ = i; break; }
     }
     sync_ = Sync{};
+    noteActivity(now);
     watch_ = Scheduled;
     candidate_ms_ = last_adjust_ms_ = 0;
     recoveries_ = data_starts_ = 0;
@@ -291,7 +294,7 @@ class FrequencyHopping {
     if (slots) {
       boundary_ += slots * SlotMs;
       index_ = (index_ + slots) % plan.count;
-      sent_ = heard_ = false;
+      sent_ = heard_ = sync_.skip_pulse = false;
     }
     if (sync_.enabled) {
       if (sync_.pending && !sync_.ask && sync_.source == Clock::None && due(now, sync_.fallback))
@@ -332,8 +335,9 @@ class FrequencyHopping {
     return locked_ && !sent_ && !heard_ && (preparingCad || now - boundary_ >= TxOpen)
         && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < hold_ms_);
   }
-  void sent() {
+  void sent(uint32_t now) {
     if (sync_.sending) return; // Dispatcher commits the control only after TX starts.
+    noteActivity(now);
     sent_ = true;
     last_tx_slot_ = index_;
     ++data_starts_;
@@ -360,6 +364,9 @@ class FrequencyHopping {
   }
   // Only a CRC-good frame that also parsed as MeshCore is a timing sample.
   bool acceptSample(uint32_t now, bool timestamp = false) {
+    // Decoded traffic anywhere in the plan breaks silence, including on
+    // a fixed leader or when the timing sample fails the drift checks.
+    if (!timestamp) noteActivity(now);
     if (!sample_valid_ || mode == Mode::Leader) return false;
     sample_valid_ = false;
     if (sync_.enabled && sample_index_ == sync_slot_ && !timestamp) return false;
@@ -403,7 +410,7 @@ class FrequencyHopping {
     if (locked_) {
       const uint32_t hold = stable ? hold_ms_ + (now - last_sync_) : MinHoldMs;
       hold_ms_ = hold < MaxHoldMs ? hold : MaxHoldMs;
-    }
+    } else if (timestamp) hold_ms_ = MinHoldMs; // Allow a second pulse on long cycles.
     candidate_ms_ = 0;
     originating_ = false;
     last_sample_boundary_ = sample_boundary_;
@@ -451,7 +458,7 @@ class FrequencyHopping {
   bool clockDue(uint32_t now) const {
     // Some boards read the RTC over I2C. Keep that out of the hot RX path.
     return !sync_.sampled || now - sync_.sampled_at >= 1000U ||
-        (!sync_.ask && controlDue(now) && now - sync_.sampled_at >= 100U);
+        (!asking() && controlDue(now) && now - sync_.sampled_at >= 100U);
   }
   void setClock(Clock source, uint32_t epoch, uint32_t now) {
     sync_.sampled = true;
@@ -467,8 +474,21 @@ class FrequencyHopping {
     return true;
   }
   bool controlDue(uint32_t now) const {
-    if (!active() || !sync_.enabled || !sync_.pending || mode == Mode::Follow
-        || index_ != sync_slot_ || watch_ != Scheduled || !due(now, sync_.earliest)) return false;
+    if (!active() || !sync_.enabled || mode == Mode::Follow
+        || index_ != sync_slot_ || watch_ != Scheduled) return false;
+    if (!sync_.pending) {
+      // A pulse is never queued. Recheck silence, source and slot after
+      // CAD, so a received packet or a real exchange always takes priority.
+      const uint32_t stagger = sync_.jitter % 250;
+      // Stagger both the first eligible slot and a quiet deadline that
+      // falls inside it. Never accumulate this delay on our own pulses.
+      const uint32_t quiet = 1000UL * pulse_seconds + (sync_.last_was_pulse ? 0U : stagger);
+      return pulse_seconds && locked_ && !sent_ && !sync_.skip_pulse
+          && trustedClock() && now - sync_.sampled_at < 1000U
+          && now - sync_.activity >= quiet
+          && now - boundary_ >= TxOpen + stagger && now - boundary_ < SlotMs - TrackMs;
+    }
+    if (!due(now, sync_.earliest)) return false;
     if (tracking_) {
       // Stagger replies in the next sync slot even if the initial delay elapsed.
       const uint32_t open = sync_.ask ? TxOpen :
@@ -479,13 +499,13 @@ class FrequencyHopping {
     if (sync_.source == Clock::None) return false;
     return (sync_.received && sync_.source != Clock::Local) || due(now, sync_.fallback);
   }
-  uint8_t controlSize() const { return sync_.ask ? RequestBytes : TimeBytes; }
+  uint8_t controlSize() const { return asking() ? RequestBytes : TimeBytes; }
   uint8_t writeControl(uint8_t* data, uint32_t now) const {
     if (!controlDue(now)) return 0;
     data[0] = 0xf7; data[1] = 'H'; data[2] = 1;
-    data[3] = sync_.ask ? 0 : uint8_t(sync_.source);
+    data[3] = asking() ? 0 : uint8_t(sync_.source);
     put32(data + 4, plan.tag());
-    if (!sync_.ask) {
+    if (!asking()) {
       put32(data + 8, sync_.epoch);
       const uint16_t offset = tracking_ ? uint16_t(now - boundary_) : TxMid;
       data[12] = uint8_t(offset); data[13] = uint8_t(offset >> 8);
@@ -494,15 +514,24 @@ class FrequencyHopping {
   }
   void sendingControl(bool value) { sync_.sending = value; }
   void deferControl(uint32_t now, uint32_t delay) {
+    if (!sync_.pending) { sync_.skip_pulse = true; return; }
     sync_.earliest = now + (delay ? delay : 25);
   }
   void controlSent(uint32_t now, uint32_t airtime) {
-    if (sync_.ask) {
+    noteActivity(now, !sync_.pending);
+    if (!sync_.pending) {
+      // Keep serving passive peers on the same schedule. A pulse earns
+      // no extra hold time and cannot count as a peer timing sample.
+      last_sync_ = now;
+    } else if (sync_.ask) {
       waitForReply(now + airtime, false);
     } else {
       sync_.pending = false;
       if (!tracking_) originate(now - TxMid);
-      if (originating_) last_sync_ = now;
+      if (originating_) {
+        last_sync_ = now;
+        if (trustedClock()) hold_ms_ = MinHoldMs;
+      }
       sync_.answered = true;
       sync_.answer_at = now;
     }
@@ -515,6 +544,7 @@ class FrequencyHopping {
         || get32(data + 4) != plan.tag()) return;
     if (data[3] == 0) {
       if (len != RequestBytes) return;
+      noteActivity(now);
       if (mode == Mode::Follow) {
         // A request carries no phase. Listen through the next rendezvous
         // without originating a schedule or extending the wait on repeats.
@@ -534,6 +564,7 @@ class FrequencyHopping {
     if (len != TimeBytes || data[3] > uint8_t(Clock::Local) || !validEpoch(get32(data + 8))) return;
     const uint16_t offset = uint16_t(data[12]) | (uint16_t(data[13]) << 8);
     if (offset >= SlotMs) return;
+    noteActivity(now);
     sample_boundary_ += TxMid - offset;
     if (mode == Mode::Leader) {
       // A fixed leader can still hear sync replies long after it stops
@@ -549,6 +580,14 @@ class FrequencyHopping {
   }
 
  private:
+  void noteActivity(uint32_t now, bool pulse = false) {
+    sync_.activity = now;
+    sync_.last_was_pulse = pulse;
+  }
+  bool asking() const { return sync_.pending && sync_.ask; }
+  bool trustedClock() const {
+    return sync_.source == Clock::GPS || sync_.source == Clock::USB || sync_.source == Clock::MQTT;
+  }
   bool recovering(uint32_t now) const {
     return sync_.enabled && mode != Mode::Leader && locked_
         && (originating_ || now - last_sync_ >= RecoveryMs);
@@ -604,12 +643,12 @@ class FrequencyHopping {
   }
   struct Sync {
     uint32_t jitter = 0, epoch = 0, peer_epoch = 0, earliest = 0, fallback = 0, answer_at = 0;
-    uint32_t sampled_at = 0;
+    uint32_t sampled_at = 0, activity = 0;
     int16_t peer_phase_ms = 0;
     Clock source = Clock::None, peer = Clock::None;
     bool enabled = false, pending = false, ask = false, received = false;
     bool sending = false, answered = false, sampled = false, listening = false;
-    bool data_phase = false;
+    bool data_phase = false, skip_pulse = false, last_was_pulse = false;
   } sync_;
   static bool validEpoch(uint32_t t) { return t >= 1704067200U && t < 4102444800U; }
   static bool due(uint32_t now, uint32_t deadline) { return int32_t(now - deadline) >= 0; }

@@ -34,6 +34,7 @@ Use `fhss.sync` to skip the wait or `set fhss off` to return to fixed tuning.
 
 For a continuously running mesh, leave the radios in automatic mode.
 A repeater with a good time source can answer sync requests in this mode.
+It can also send a time pulse after **60 seconds of silence**.
 Use `set fhss auto` to return a forced leader to the existing network
 without changing its plan.
 
@@ -169,6 +170,36 @@ leaves its system clock, GPS, admin timestamps and replay checks alone.
 The request and response stay local to the radio link. Matching a plan
 tag helps separate networks using the same sync frequency.
 
+### Time pulses on a quiet mesh
+
+An automatic radio with an established schedule or a fixed leader can
+send the usual 14-byte time reply without a request. It needs valid time
+from GPS, a physical USB time command or MQTT/NTP. Passive followers and
+radios using only a local clock never send pulses.
+
+The interval measures **local radio silence**. A data transmission or a
+decoded MeshCore packet on any hop restarts the timer, even if the packet
+cannot correct the receiver's timing. Matching requests and replies also
+restart it. USB diagnostics have no effect. Each radio knows only what it
+sends and hears. A hidden or distant sender may go unheard.
+
+After the interval, the radio waits for the configured sync slot. Senders
+stagger their attempts by up to 249 ms. Hearing another pulse restarts
+the timer, and a busy channel skips that opportunity. Normal airtime
+limits and time exchanges take priority. On a 50-channel plan the sync
+slot comes around every 20 seconds, so a 60-second interval can take
+about 80 seconds after traffic stops. A pulse needs no reply and can
+keep passive receivers aligned without their sending a request.
+
+The interval is local, persists across reboots and leaves the hop plan
+unchanged. Set it shorter than the receivers' lock timeout if you want
+continuous coverage, allowing an extra cycle for slot timing. If the
+lock expires first, normal acquisition resumes.
+
+A custom interval, including zero, uses the FHS4 settings format. Before
+downgrading to firmware that only reads FHS1–FHS3, run
+`set fhss.pulse default` to save the plan in its previous format.
+
 ### Timing from ordinary packets
 
 On a data channel, the receiver looks up the frequency in the shuffled
@@ -198,6 +229,10 @@ lock retains the drift checks below.
 | `get fhss.scan` | Read the saved automatic scan duration in seconds. |
 | `set fhss.scan 120` | Listen for up to two minutes before asking. Accepts 0-3600 whole seconds. Zero asks immediately with normal jitter. |
 | `set fhss.scan default` | Restore 60 seconds. Changing the duration preserves the current lock, hop order and plan tag. |
+| `get fhss.pulse` | Read the quiet interval in seconds. |
+| `set fhss.pulse 90` | Allow a time pulse after 90 seconds of silence. Accepts 1–3600 whole seconds. |
+| `set fhss.pulse 0` | Disable unsolicited pulses. Normal sync requests and replies still work. |
+| `set fhss.pulse default` | Restore the 60-second quiet interval. |
 | `set fhss on` or `set fhss auto` | Use the last plan, acquire timing automatically and allow a local schedule. |
 | `set fhss leader` | Start the schedule immediately and keep the local phase. Use one leader for a controlled test. |
 | `set fhss follow` | Require two consistent timing samples before data TX. This mode listens passively and sends no sync requests or answers. |
@@ -282,10 +317,13 @@ eight minutes of silence. The value stays fixed during silence.
 
 Ordinary data and valid time replies count. FHSS time requests, duplicates
 and rejected samples earn no extra time. A confirmed drift correction
-resets the timeout to three minutes. When the timeout expires, the radio
-stops data transmission and restarts acquisition. A tentative follower
-or a radio originating its own schedule still uses the 90-second timeout.
-Fixed leaders keep their schedule indefinitely.
+resets the timeout to three minutes. Successfully sending a pulse renews
+the sender's schedule without increasing the timeout. When the timeout
+expires, the radio stops data transmission and restarts acquisition.
+A follower with one timestamp or a radio starting a schedule from a
+trusted time reply allows three minutes for the next sample. A tentative
+data-only estimate or a schedule started without trusted time gets
+90 seconds. Fixed leaders keep their schedule indefinitely.
 
 ## Timing and troubleshooting
 

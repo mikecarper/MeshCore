@@ -93,6 +93,16 @@ int main() {
     assert(seeded.data.hopping.plan==h.plan);
   }
   assert(run("set fhss.scan default") && h.scan_seconds==60);
+  run("get fhss.pulse"); assert(!strcmp(reply,"> 60"));
+  for (auto val : {"", "-1", "3601", "0.1", "12s", "4294967296"})
+    assert(!run((std::string("set fhss.pulse ")+val).c_str()));
+  for (unsigned seconds : {0U,1U,3600U}) {
+    assert(run((std::string("set fhss.pulse ")+std::to_string(seconds)).c_str()));
+    assert(h.pulse_seconds==seconds && h.plan.tag()==scan_tag && r.generation[0]==scan_gen);
+    assert(fhss::load(seeded,&fs,200) && seeded.data.hopping.pulse_seconds==seconds);
+    assert(seeded.data.hopping.plan==h.plan && seeded.data.hopping.scan_seconds==60);
+  }
+  assert(run("set fhss.pulse default") && h.pulse_seconds==60);
   assert(fhss::load(seeded,&fs,200) && seeded.data.hopping.plan==h.plan);
   run("get fhss.sync"); assert(strstr(reply,"hz=902260000 cycle=20000ms"));
   assert(run("fhss.sync") && run("fhss.sync") && strstr(reply,"already pending"));
@@ -170,9 +180,18 @@ int main() {
     }
     fs.fail_write=true;
     assert(!run("set fhss default") && h.plan==copy.plan);
+    assert(!run("set fhss.pulse 0") && h.pulse_seconds==60);
     fs.fail_write=false;
+    assert(run("set fhss.pulse 75"));
     assert(run("set fhss 128,4294967295,4294967295,127,1,902,908,125,7,5"));
+    assert(fs.files.at("/fhss").size()==64 && fs.files.at("/fhss")[3]=='4');
     assert(fhss::load(reboot,&fs,200) && copy.plan==h.plan && copy.plan.options()==255);
+    assert(copy.pulse_seconds==75 && copy.scan_seconds==17);
+    assert(run("set fhss.scan 18") && fhss::load(reboot,&fs,200));
+    assert(copy.pulse_seconds==75 && copy.scan_seconds==18);
+    assert(run("set fhss.pulse default"));
+    assert(fs.files.at("/fhss")[3]=='3' && fhss::load(reboot,&fs,200));
+    assert(copy.pulse_seconds==60 && copy.plan==h.plan);
     assert(copy.targetHz()==copy.plan.centerHz(127));
     char csv[64];
     h.plan.format(csv,sizeof csv);
@@ -232,7 +251,7 @@ int main() {
       assert(h.slot()==i && h.frequencyHz(i)>902000000 && h.frequencyHz(i)<928000000);
       frequencies.insert(h.frequencyHz(i));
       assert(!h.canStart(t+9) && h.canStart(t+10) && h.canStart(t+19) && !h.canStart(t+20));
-      h.sent();
+      h.sent(t+10);
       assert(!h.canStart(t+15));
     }
     assert(frequencies.size()==count);
@@ -259,7 +278,7 @@ int main() {
   for (unsigned i=1;i<500;i++) {
     h.tick(370+i*400);
     assert(h.slot()==i%64 && h.canStart(380+i*400));
-    h.sent();
+    h.sent(380+i*400);
   }
   h.tick(300000);
   assert(h.needsStart());
@@ -388,6 +407,88 @@ int main() {
   }
   using Time = FrequencyHopping::Clock;
   const uint32_t utc = 1798000000;
+  // A quiet network needs only a normal time reply. Test a nonzero sync
+  // channel across millis() wrap with two senders and a passive listener.
+  {
+    HopPlan plan;
+    assert(HopPlan::parse("50,122525,0,39,902,928,125,7,5",plan));
+    const uint32_t at=UINT32_MAX-30000, first=at+60000;
+    FrequencyHopping leader,other,passive;
+    leader.start(plan,Mode::Leader,at); leader.beginSync(at,0);
+    other.start(plan,Mode::Leader,at); other.beginSync(at,200);
+    passive.start(plan,Mode::Follow,at); passive.beginSync(at,0);
+    uint8_t pulse[14];
+    leader.setClock(Time::GPS,utc,at);
+    leader.tick(at+40010); assert(!leader.controlDue(at+40010));
+    leader.tick(first+10);
+    assert(!leader.controlDue(first+10)); // stale clock sample
+    for (auto source : {Time::Local,Time::None}) {
+      leader.setClock(source,utc,first);
+      assert(!leader.controlDue(first+10));
+    }
+    leader.setClock(Time::GPS,0,first); assert(!leader.controlDue(first+10));
+    leader.setClock(Time::GPS,utc,first);
+    leader.pulse_seconds=0; assert(!leader.controlDue(first+10));
+    leader.pulse_seconds=60;
+    assert(!leader.controlDue(first+9) && leader.controlSize()==14);
+    other.setClock(Time::USB,utc,first); other.tick(first+10);
+    assert(!other.controlDue(first+10) && other.controlDue(first+210));
+    for (unsigned i=0;i<3;++i) {
+      const auto t=first+i*60000;
+      leader.tick(t+10); leader.setClock(Time::GPS,utc+i*60,t);
+      assert(leader.slot()==1 && leader.writeControl(pulse,t+10)==14);
+      assert(pulse[3]==1 && pulse[12]==10 && !pulse[13]);
+      leader.controlSent(t+10,80);
+      assert(!leader.dataStarts() && !leader.controlDue(t+200));
+      for (auto rx : {&passive,&other}) {
+        rx->capture(leader.targetMHz(),t+90,80);
+        rx->receiveControl(pulse,14,t+90);
+        assert(rx->lastEpoch()==utc+i*60);
+        rx->tick(t+210); rx->setClock(Time::USB,utc+i*60,t+210);
+        assert(!rx->controlDue(t+210));
+      }
+      assert(!strcmp(passive.status(),i ? "locked" : "tentative"));
+    }
+    // TX and RX on data hops both suppress the next otherwise due pulse.
+    for (bool transmit : {false,true}) {
+      leader.start(plan,Mode::Leader,at); leader.beginSync(at,0);
+      leader.tick(at+40410);
+      if (transmit) leader.sent(at+40410);
+      else {
+        leader.capture(leader.targetMHz(),at+40510,100);
+        assert(!leader.acceptSample(at+40510)); // fixed leader keeps its phase
+      }
+      for (unsigned ms : {60010U,80010U,100010U,120010U}) {
+        leader.tick(at+ms); leader.setClock(Time::MQTT,utc,at+ms);
+        assert(leader.controlDue(at+ms)==(ms==120010));
+      }
+    }
+    // An ordinary request for sync must still take priority over the pulse.
+    assert(leader.requestTime(at+120010));
+    assert(leader.writeControl(pulse,at+120060)==8 && !pulse[3]);
+  }
+  // The first two eligible sync slots may be 102.4 seconds apart.
+  // A follower can still lock, and an Auto radio that heard data during
+  // its request jitter sends a timestamp rather than a stale request.
+  {
+    HopPlan plan; plan.count=128;
+    FrequencyHopping tx,rx;
+    tx.start(plan,Mode::Auto,0); tx.beginSync(0,0);
+    assert(tx.requestTime(0));
+    tx.capture(tx.frequencyHz(1)/1000000.f,515,100);
+    assert(tx.acceptSample(515) && tx.controlSize()==14);
+    rx.start(plan,Mode::Follow,0); rx.beginSync(0,0);
+    for (unsigned i=1;i<=4;++i) {
+      const auto t=2*i*tx.cycleMs()+10;
+      tx.tick(t); tx.setClock(Time::USB,utc+i*102,t);
+      uint8_t pulse[14];
+      assert(tx.writeControl(pulse,t)==14 && pulse[3]==2);
+      tx.controlSent(t,80);
+      assert(!tx.lastEpoch() && tx.lockHoldMs()==180000);
+      rx.capture(tx.targetMHz(),t+80,80); rx.receiveControl(pulse,14,t+80);
+      assert(!strcmp(rx.status(),i==1 ? "tentative" : "locked"));
+    }
+  }
   // The sync channel is an RF bin. Exercise every possible reserved
   // slot, including the wrap from the last slot to data in slot 0.
   for (unsigned count : {2U,50U,128U}) {
@@ -428,7 +529,7 @@ int main() {
       a.tick(t+384); assert(a.targetHz()==a.frequencyHz(next) && a.slot()==sync);
       assert(!a.canStart(t+394,true));
       a.tick(t+410); assert(a.slot()==next && a.canStart(t+410));
-      a.sent(); assert(a.lastTxSlot()==next);
+      a.sent(t+410); assert(a.lastTxSlot()==next);
       a.tick(t+410+FrequencyHopping::MinHoldMs);
       assert(a.scanning() && a.slot()==sync);
     }
@@ -786,10 +887,10 @@ int main() {
   assert(!inject(30,100) && !inject(31,100) && !h.recoveries());
   h.tick(base+32*400+10); assert(h.canStart(base+32*400+10));
   run("get fhss"); assert(!strstr(reply,"tx_slot="));
-  h.sent();
+  h.sent(base+32*400+10);
   h.tick(base+34*400+90);
   run("get fhss"); assert(strstr(reply,"slot=34 ") && strstr(reply,"tx_slot=32 tx_starts=1"));
-  h.sendingControl(true); h.sent(); h.sendingControl(false);
+  h.sendingControl(true); h.sent(base+34*400+90); h.sendingControl(false);
   assert(h.dataStarts()==1 && h.lastTxSlot()==32);
   // A valid time reply can also corroborate a shifted data sample.
   acquire(Mode::Auto);
@@ -913,7 +1014,7 @@ struct Link : Radio {
     auto& hop=profiles_data.hopping;
     assert(hop.canStart(now));
     if (!Radio::startSendRaw(raw,len)) return false;
-    hop.sent();
+    hop.sent(now);
     tx.assign(raw,raw+len);
     return true;
   }
@@ -1001,6 +1102,29 @@ int main() {
     assert(full.m.getFreeCount()==1);
     full.loop(150); assert(full.r.tx.size()==10);
     full.loop(250); assert(full.m.getOutboundTotal()==4 && full.m.getFreeCount()==1);
+
+    // Exercise the dispatcher with an unsolicited pulse. A busy channel
+    // drops that opportunity, and stagger must not accumulate each cycle.
+    Station source(Time::USB,223);
+    mesh::HopPlan plan; plan.count=5;
+    source.hop.start(plan,mesh::FrequencyHopping::Mode::Leader,100);
+    source.hop.beginSync(100,223);
+    source.hop.pulse_seconds=2;
+    for (unsigned i=1;i<=3;++i) {
+      const auto t=100+2000*i+233;
+      source.hop.setClock(Time::USB,1798000000+i*2,t-10);
+      source.loop(t-1);
+      assert(source.r.calls==(i==3 ? 1 : 0));
+      source.r.busy=i==1;
+      source.loop(t);
+      source.r.busy=false;
+      source.loop(t+100);
+      assert(source.r.calls==i-1 && !source.hop.dataStarts());
+      assert(source.m.getFreeCount()==5 && !source.m.getOutboundTotal());
+      if (i==1) continue;
+      assert(source.r.tx.size()==16 && source.r.tx[0]==0x2e && !source.r.tx[1]);
+      assert(source.r.tx[5]==2 && source.r.tx[14]==233 && !source.r.tx[15]);
+    }
   }
   {
     Fixture longFrame;
@@ -1028,7 +1152,7 @@ int main() {
     assert(longFrame.d.sendPacket(packet,1));
     longFrame.loop(110);
     assert(longFrame.r.calls==1 && longFrame.r.sending);
-    clock.sent();
+    clock.sent(110);
     longFrame.r.sending=false; // withhold simulated TxDone
     for (uint32_t t=500;t<9916;t+=400) {
       clock.tick(t);
@@ -1047,7 +1171,7 @@ int main() {
   f.queue(10,1); f.queue(20,1);
   f.loop(101); f.loop(109);
   assert(!f.r.calls && f.m.getOutboundTotal()==2);
-  f.loop(110); assert(f.r.calls==1); hop.sent(); f.loop(111); f.loop(115);
+  f.loop(110); assert(f.r.calls==1); hop.sent(110); f.loop(111); f.loop(115);
   f.loop(400); assert(f.r.calls==1 && f.m.getOutboundTotal()==1);
   hop.tick(500); f.loop(521); assert(f.r.calls==1);
   hop.tick(900); f.loop(913); assert(f.r.calls==2);
