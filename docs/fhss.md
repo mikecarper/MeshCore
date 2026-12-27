@@ -169,6 +169,27 @@ leaves its system clock, GPS, admin timestamps and replay checks alone.
 The request and response stay local to the radio link. Matching a plan
 tag helps separate networks using the same sync frequency.
 
+### Timing from ordinary packets
+
+On a data channel, the receiver looks up the frequency in the shuffled
+hop sequence. It subtracts the packet airtime and the 15 ms midpoint of
+the transmit window from the local receive completion time. This estimates
+the slot boundary even if the packet spans several hops. An ACK, a normal
+MeshCore request or an encrypted message works without reading the payload.
+An advert's Unix time records when the advert was created. Queueing and
+forwarding can delay transmission.
+
+`get fhss.sync` shows `phase=data` while the schedule comes from data
+packets. A follower can therefore track the hops with `last=none utc=0`.
+An 8-byte FHSS time request supplies neither phase nor UTC. A matching
+14-byte reply carries the exact transmit offset. If the follower has only
+one data sample, it uses that offset immediately. Agreement within 16 ms
+confirms lock. A larger difference starts a fresh tentative schedule and
+requires another consistent sample before transmission. An established
+lock retains the drift checks below.
+
+## Commands
+
 | Command | What to expect |
 | --- | --- |
 | `get fhss` | Plan, mode, lock state, current slot, target frequency in Hz and Radio2 status. The target can return to the sync frequency between data windows. |

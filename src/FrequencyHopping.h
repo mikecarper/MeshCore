@@ -221,6 +221,7 @@ class FrequencyHopping {
 
   bool needsStart() const { return !sync_.enabled && mode == Mode::Auto && !tracking_ && !requested_; }
   bool acquiring() const { return sync_.enabled && mode == Mode::Auto && !tracking_; }
+  bool usingDataPhase() const { return tracking_ && sync_.data_phase; }
   void requestStart(uint32_t now, uint32_t jitter) {
     if (!needsStart()) return;
     requested_ = true;
@@ -237,6 +238,7 @@ class FrequencyHopping {
     if (candidate_ms_ && now - candidate_at_ >= HoldMs) candidate_ms_ = 0;
     if (tracking_ && mode != Mode::Leader && now - last_sync_ >= HoldMs) {
       tracking_ = locked_ = originating_ = false;
+      sync_.data_phase = false;
       candidate_ms_ = 0;
       pair_ = index_ = sync_slot_;
       boundary_ = visit_ = now;
@@ -363,12 +365,19 @@ class FrequencyHopping {
     if (tracking_ && !originating_ &&
         int32_t(sample_boundary_ - last_sample_boundary_) <= TrackMs) return false;
     const bool correcting = error < -TrackMs || error > TrackMs;
-    if (correcting && !confirmDrift(now, error, timestamp)) return false;
-    if (!tracking_ || correcting) {
+    // A follower listening from a single data frame has only a TX midpoint
+    // estimate. A tagged reply supplies the actual offset. If they disagree,
+    // start a fresh two-sample acquisition instead of rejecting the reply
+    // until the tentative schedule expires. Established locks still use
+    // the ordinary drift bounds and corroboration rules.
+    const bool refine = timestamp && !locked_ && usingDataPhase();
+    if (correcting && !refine && !confirmDrift(now, error, timestamp)) return false;
+    if (timestamp || !tracking_ || originating_) sync_.data_phase = !timestamp;
+    if (!tracking_ || correcting || refine) {
       if (!tracking_ && sync_.ask) sync_.pending = false;
       sync_.listening = false;
       tracking_ = true;
-      locked_ = correcting || mode == Mode::Auto;
+      locked_ = refine ? !correcting : (correcting || mode == Mode::Auto);
       requested_ = false;
       elapsed_slots = (now - sample_boundary_) / SlotMs;
       index_ = (sample_index_ + elapsed_slots) % plan.count;
@@ -587,6 +596,7 @@ class FrequencyHopping {
     Clock source = Clock::None, peer = Clock::None;
     bool enabled = false, pending = false, ask = false, received = false;
     bool sending = false, answered = false, sampled = false, listening = false;
+    bool data_phase = false;
   } sync_;
   static bool validEpoch(uint32_t t) { return t >= 1704067200U && t < 4102444800U; }
   static bool due(uint32_t now, uint32_t deadline) { return int32_t(now - deadline) >= 0; }

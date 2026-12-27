@@ -563,6 +563,35 @@ int main() {
   // Start with a real tagged slot-zero response. Move millis rollover
   // into the split listening window, after the radio has been quiet.
   const uint32_t base = UINT32_MAX - 12000;
+  // An ordinary frame gives us the data channel and RX time, even without
+  // a readable Unix timestamp. The first real reply refines that estimate.
+  for (int skew : {-125,-5,4,125}) {
+    const uint32_t zero = base + h.cycleMs();
+    const uint32_t data_end = zero - 400 + 115;
+    h.start(p,Mode::Follow,base); h.beginSync(base,0);
+    h.capture(h.frequencyHz(p.count-1)/1000000.f,data_end,100);
+    assert(h.acceptSample(data_end) && h.usingDataPhase());
+    run("get fhss.sync");
+    assert(strstr(reply,"last=none utc=0 phase=data"));
+    const uint32_t aligned = zero + skew;
+    const uint32_t done = aligned + 110;
+    req[4]^=1;
+    h.capture(low,done,100); h.receiveControl(req,14,done+1);
+    assert(h.usingDataPhase() && h.lastSource()==Time::None);
+    req[4]^=1;
+    h.capture(low,done,100); h.receiveControl(req,14,done+1);
+    assert(!h.usingDataPhase() && h.lastSource()==Time::GPS && h.lastEpoch()==utc);
+    run("get fhss.sync"); assert(!strstr(reply,"phase=data"));
+    const bool matches = skew>=-16 && skew<=16;
+    assert(!strcmp(h.status(),matches ? "locked" : "tentative"));
+    h.tick(aligned+399); assert(h.slot()==0);
+    h.tick(aligned+400); assert(h.slot()==1);
+    assert(h.canStart(aligned+410)==matches);
+    h.capture(h.frequencyHz(1)/1000000.f,aligned+515,100);
+    assert(h.acceptSample(aligned+515) && !strcmp(h.status(),"locked"));
+    h.tick(aligned+810);
+    assert(h.canStart(aligned+810) && !h.recoveries());
+  }
   auto acquire = [&](Mode mode) {
     h.start(p,mode,base); h.beginSync(base,0);
     h.capture(low,base+110,100); h.receiveControl(req,14,base+111);
@@ -837,6 +866,23 @@ int main() {
     }
     quiet.loop(60150);
     assert(quiet.r.calls==1 && quiet.r.tx.size()==10 && quiet.r.tx[0]==0x2e);
+    // Only FHSS control requests lack usable slot timing. Normal requests,
+    // encrypted traffic and ACKs all supply the same radio-level sample.
+    for (unsigned type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_ACK, PAYLOAD_TYPE_TXT_MSG,
+                          PAYLOAD_TYPE_GRP_TXT, PAYLOAD_TYPE_GRP_DATA, PAYLOAD_TYPE_ADVERT}) {
+      Station rx(Time::None,0,60);
+      rx.hop.start({},mesh::FrequencyHopping::Mode::Follow,100);
+      rx.hop.beginSync(100,0);
+      rx.r.rx=quiet.r.tx;
+      rx.loop(110);
+      assert(!rx.hop.usingDataPhase() && !strcmp(rx.hop.status(),"search"));
+      rx.r.rx.assign(type==PAYLOAD_TYPE_ADVERT ? 103 : type==PAYLOAD_TYPE_ACK ? 6 : 22,0x55);
+      rx.r.rx[0]=uint8_t(ROUTE_TYPE_DIRECT | (type<<2));
+      rx.r.rx[1]=0;
+      rx.loop(110+rx.hop.cycleMs()+401);
+      assert(rx.hop.usingDataPhase() && !strcmp(rx.hop.status(),"tentative"));
+      assert(rx.hop.lastEpoch()==0 && !rx.r.calls);
+    }
     Station join(Time::Local,0), gps(Time::GPS,200);
     auto* packet=join.d.obtainNewPacket();
     packet->header=ROUTE_TYPE_DIRECT; packet->payload_len=1; packet->payload[0]=88;

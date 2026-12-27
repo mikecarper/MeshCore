@@ -130,10 +130,10 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     return true;
   }
   if (status) {
-    const int used = snprintf(reply, size, "> %s hz=%lu cycle=%lums channel=%u slot=%u clock=%s last=%s utc=%lu",
+    const int used = snprintf(reply, size, "> %s hz=%lu cycle=%lums channel=%u slot=%u clock=%s last=%s utc=%lu%s",
         hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.plan.centerHz(hop.plan.sync_channel),
         (unsigned long)hop.cycleMs(), unsigned(hop.plan.sync_channel), unsigned(hop.syncSlot()), hop.clockName(hop.source()),
-        hop.clockName(hop.lastSource()), (unsigned long)hop.lastEpoch());
+        hop.clockName(hop.lastSource()), (unsigned long)hop.lastEpoch(), hop.usingDataPhase() ? " phase=data" : "");
     if (used >= 0 && size_t(used) < size) {
       if (hop.mode == Mode::Leader && hop.lastSource() != FrequencyHopping::Clock::None)
         snprintf(reply + used, size - used, " peer_phase_ms=%d", int(hop.lastPeerPhaseMs()));
