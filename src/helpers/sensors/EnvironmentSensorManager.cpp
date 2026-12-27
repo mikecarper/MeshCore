@@ -233,8 +233,20 @@ static void query_ahtx0(uint8_t ch, uint8_t, CayenneLPP& lpp) {
 }
 #endif
 
+#if defined(ENV_INCLUDE_BME680) || ENV_INCLUDE_BME680_BSEC
+// Both BME680 drivers can reset the device before checking its ID. A BME280
+// or BMP280 can be at either address and must be left for its own driver.
+static bool isBme680(TwoWire* wire, uint8_t addr) {
+  wire->beginTransmission(addr);
+  bool written = wire->write(0xD0) == 1;
+  if (wire->endTransmission() != 0 || !written) return false;
+  return wire->requestFrom(addr, (uint8_t)1) == 1 && wire->read() == 0x61;
+}
+#endif
+
 #ifdef ENV_INCLUDE_BME680
-static uint8_t init_bme680(TwoWire*, uint8_t addr) {
+static uint8_t init_bme680(TwoWire* wire, uint8_t addr) {
+  if (!isBme680(wire, addr)) return 0;
   // Wire was set in the static constructor; begin() takes address only.
   return BME680.begin(addr) ? 1 : 0;
 }
@@ -555,6 +567,7 @@ static void bsec_save_state() {
 }
 
 static uint8_t init_bme680_bsec(TwoWire* wire, uint8_t addr) {
+  if (!isBme680(wire, addr)) return 0;
   bsec_iaq.begin(addr, *wire);
   // bsec_init() is a pure software init and reports BSEC_OK even when nothing
   // answers on the bus. Only bme68xStatus tells us a BME68x replied, so without
