@@ -259,9 +259,11 @@ the sync frequency, so `hz` can show that frequency during a data slot.
 
 `tune_fail` counts failed frequency changes during hopping, once per
 immediate retry. It stays hidden at zero. A busy radio finishing a packet
-does not increment it. A successful retry lets hopping continue immediately.
-If both attempts fail, the radio waits one second before trying again.
-The slot clock keeps running during that wait.
+does not increment it. If a slow frequency change fails, the radio checks
+the schedule again and retries on the channel due now. A successful retry
+lets hopping continue immediately. If both attempts fail, the one-second
+wait starts when the second attempt finishes. The slot clock keeps running
+during that wait.
 
 ### ESP32 storage and timing
 

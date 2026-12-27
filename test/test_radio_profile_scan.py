@@ -192,6 +192,41 @@ int main() {
     assert(h.slot()==6 && w._cur_freq==h.targetMHz() && w.isInRecvMode());
     assert(!strcmp(h.status(),"locked") && !h.recoveries() && h.tuneFailures()==1);
   }
+  // A slow switch and rollback can outlive the hop they were trying to
+  // reach. Retry the live channel, and time any backoff from completion.
+  for (bool persistent : {false,true}) {
+    RadioLibWrapper w;
+    auto& h=w._profiles.hopping;
+    const uint32_t base=millis();
+    h.start({},mesh::FrequencyHopping::Mode::Leader,base);
+    ++w._profiles.generation[0];
+    w.serviceProfileScan();
+    elapsed_us=(base+410)*1000ULL;
+    w.fail=persistent;
+    if (!persistent) w.failRxStarts=1;
+    w.switch_apply_us=persistent ? 550000 : 212000;
+    w.serviceProfileScan();
+    assert(h.tuneFailures()==1);
+    if (!persistent) {
+      // 410 + 212 (attempt) + 212 (rollback) = 834 ms, in slot 2.
+      assert(h.slot()==2 && w._cur_freq==h.frequencyHz(2)/1000000.f);
+      assert(w.isInRecvMode() && !w._profile_retry_at);
+    } else {
+      // The second failure and rollback alone took over a second.
+      const auto attempts=w.applies;
+      assert(w._profiles.switch_failures==2);
+      assert(w._profile_retry_at==millis()+1000);
+      assert(h.slot()==(millis()-base)/400);
+      w.fail=false;
+      w.switch_apply_us=1200;
+      elapsed_us+=999000;
+      w.serviceProfileScan();
+      assert(w.applies==attempts && w.prepareTransmitProfile(0)==Result::BUSY);
+      elapsed_us+=1000;
+      w.serviceProfileScan();
+      assert(w.applies==attempts+1 && w._cur_freq==h.targetMHz());
+    }
+  }
   // Reproduce the X1 boundary with both frequency orders and a nonzero
   // sync channel. An early data preamble starts 6 ms before local rollover.
   for (unsigned seed : {122525U,123624U}) for (unsigned channel : {0U,7U,39U}) {

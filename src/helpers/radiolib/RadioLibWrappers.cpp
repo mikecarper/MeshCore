@@ -1635,9 +1635,24 @@ void RadioLibWrapper::serviceProfileScan() {
 #if MESH_ENABLE_FHSS
   const bool scan_retune = _profiles.hopping.scanning() && _cur_freq != _profiles.hopping.targetMHz();
 #endif
-  const auto result = tuneProfile(target);
+  auto result = tuneProfile(target);
 #if MESH_ENABLE_FHSS
-  if (scan_retune && result == mesh::RadioParamApplyResult::APPLIED) _profiles.hopping.tuned(millis());
+  if (result == mesh::RadioParamApplyResult::FAILED && _profiles.hoppingActive()) {
+    // Switching and rolling back can cross slot boundaries. Retry the live
+    // target once, without crediting off-channel time to an acquisition scan.
+    auto& hop = _profiles.hopping;
+    hop.noteTuneFailure();
+    hop.tick(millis(), false, false);
+    const auto retry = returnToPrimary();
+    const uint32_t finished = millis();
+    hop.tick(finished, false, false);
+    if (retry == mesh::RadioParamApplyResult::APPLIED) {
+      result = retry;
+      hop.tuned(finished);
+    }
+  } else if (scan_retune && result == mesh::RadioParamApplyResult::APPLIED) {
+    _profiles.hopping.tuned(millis());
+  }
 #endif
   if (result == mesh::RadioParamApplyResult::APPLIED && _active_profile != health_profile)
     health.finishVisit(health_profile, health_visit_us, visit_us);
@@ -1652,21 +1667,10 @@ void RadioLibWrapper::serviceProfileScan() {
 #endif
   }
   if (result == mesh::RadioParamApplyResult::FAILED) {
-    // Retry a rejected or failing profile at a bounded rate; retain primary RX.
+    // Start the backoff after any blocking FHSS retry and rollback.
     _profile_retry_at = millis() + 1000;
     if (!_profile_retry_at) _profile_retry_at = 1;
-#if MESH_ENABLE_FHSS
-    if (_profiles.hoppingActive()) {
-      // Profile 0 already targets the current hop. After a successful
-      // retry, waiting another second would skip up to three slot changes.
-      _profiles.hopping.noteTuneFailure();
-      if (returnToPrimary() == mesh::RadioParamApplyResult::APPLIED) {
-        _profile_retry_at = 0;
-        if (scan_retune) _profiles.hopping.tuned(millis());
-      }
-    } else
-#endif
-    if (!_profiles.secondaryOnly()) returnToPrimary();
+    if (!_profiles.hoppingActive() && !_profiles.secondaryOnly()) returnToPrimary();
   }
   if (!_profiles.enabled() && !_profiles.hoppingActive() && _profile_rxps_suspended && _active_profile == 0
       && result == mesh::RadioParamApplyResult::APPLIED) {
