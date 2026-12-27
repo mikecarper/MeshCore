@@ -197,7 +197,7 @@
     };
     if(!has(gp.marker))throw Error(gp.name + ' firmware marker is missing');
     if(gp.name==='GP37'){
-      const packed=['MCRFPK04','MCRFPK05'].filter(has);
+      const packed=['MCRFPK04','MCRFPK05','MCRFPK06'].filter(has);
       if(packed.length>1||packed.length&&has('MCRFLR20'))throw Error('Conflicting GP37 storage markers');
       if(packed.length)return {...layout,packMarker:packed[0]};
     }
@@ -227,9 +227,11 @@
       const pack=checkGpImage(base.image,gp).packMarker;
       if(pack!==checkGpImage(target.image,gp).packMarker)
         throw Error('The images use different GP37 storage profiles');
+      const standard=[0x5A340120,0x5A009620].includes(base.targetId);
+      if(standard!==(pack==='MCRFPK06'))throw Error('Wrong SD06 application target');
       if(pack){
-        if(![0x5A340110,0x5A009610].includes(base.targetId))throw Error('Local compression is not supported on this board');
-        Object.assign(gp,{packed:true,preapp:49152,retained:pack==='MCRFPK05'});
+        if(!standard&&![0x5A340110,0x5A009610].includes(base.targetId))throw Error('Local compression is not supported on this board');
+        Object.assign(gp,{packed:true,preapp:49152,retained:pack!=='MCRFPK04'});
       }else if (gp.name === 'GP37' && / lowram=20480$/.test(options.runtimeHybridRam || '')) {
         const split = {...gp,marker:'MCRFLR20'};
         checkGpImage(base.image,split);

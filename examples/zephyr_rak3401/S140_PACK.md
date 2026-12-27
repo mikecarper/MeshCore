@@ -1,12 +1,49 @@
 # Local S140 compression on nRF52840 repeaters
 
-This experimental profile pairs a MeshCore repeater and a 40 KiB OTAFIX
+This profile pairs a MeshCore repeater and a 40 KiB OTAFIX
 loader. It covers the RAK3401 and Heltec T096 with internal OTA staging
 and Nordic S140 6.1.1 at 0x01000..0x25fff. The MBR stays at 0x00000.
 Use this profile when 48 KiB of extra flash and up to 20 KiB of extra
 retained RAM can avoid sending a replacement
 stack and the return image over LoRa. The signed app delta still travels
-over the air. No computer compresses the stack for the radio.
+over the air. The radio compresses and restores the stack itself.
+
+## Standard OTAFIX loader (SD06)
+
+The standard RAK3401 and T096 loaders include `MOTASD06` alongside Legacy
+and Secure BLE DFU. Use the board's bootloader-only ZIP to update a loader
+that preserves S140. Check `ota resident` for `MCRFPK06` and
+`ota resident apps` for `policy=signed`. The same loader accepts subsequent
+signed deltas for that app target. The app checks its trusted signer list.
+The 696 KiB maximum includes the layout record and EndF.
+
+From the MeshCore root, select the board and build its receiver with the
+usual [build environment](REPEATER_DFU.md). Keep the board's RAM limits.
+
+```sh
+board=rak3401  # or t096
+case "$board" in
+  rak3401)
+    profile=RAK_3401_repeater_lora_ota_no_external_sensors
+    id=0x5A340120
+    limits="-DFLOOD_PACKET_FILTER_SLOTS=32 -DMAX_RECENT_REPEATERS=256"
+    ;;
+  t096)
+    profile=Heltec_t096_repeater_lora_ota_no_external_sensors
+    id=0x5A009620
+    limits="-DFLOOD_PACKET_FILTER_SLOTS=16 -DMAX_RECENT_REPEATERS=16"
+    ;;
+  *) exit 1 ;;
+esac
+flags="-DMESH_NRF52_OPTIONAL_S140=1 -DMESH_NRF52_RESIDENT_UPDATE=1 -DMOTA_PREAPP_PAGES=37"
+flags="$flags -DMESH_GP37_LOCAL_PACK=1 -DMESH_GP37_STANDARD_PACK=1 -DMESH_GP37_BLE_RECOVERY=1"
+flags="$flags -DMOTA_TARGET_ID=$id -DOTA_LOCAL_TARGET_ID=$id -DOTA_TARGET_NAME_TABLE=0"
+env PLATFORMIO_BUILD_FLAGS="$flags -DWITH_BLE_BRIDGE=1 $limits" pio run -e "$profile"
+```
+
+Install the matching receiver before attempting a packed update. Ordinary
+receivers keep their existing update behavior. SD04 and SD05 below are
+separate lab profiles with two enrolled application hashes.
 
 ## Capacity with a 696 KiB app
 
@@ -14,7 +51,7 @@ over the air. No computer compresses the stack for the radio.
 | --- | ---: | ---: | ---: | ---: |
 | Normal S140 | 0 | 0 | 180 KiB | 176 KiB |
 | Packed S140, SD04 | 12 | 49152 | 228 KiB | 224 KiB |
-| Packed S140, SD05 | 17 | 69632 | 248 KiB | 244 KiB |
+| Packed S140, SD05 or SD06 | 17 | 69632 | 248 KiB | 244 KiB |
 | [Zephyr recovery, SD03](REPEATER_DFU.md) without low RAM | 24 | 98304 | 276 KiB | 272 KiB |
 | Zephyr recovery with five RAM pages | 29 | 118784 | 296 KiB | 292 KiB |
 | [All 37 S140 pages](S140_LOAN.md#what-fits) with five RAM pages | 42 | 172032 | 348 KiB | 344 KiB |
@@ -22,7 +59,7 @@ over the air. No computer compresses the stack for the radio.
 The example budgets include 92 KiB of upper flash, 8 KiB of reusable
 workspace, 64 KiB of retained RAM, and four free settings pages on RAK3401
 or three on T096. Use the live estimate from `ota self`. The packed budget
-ranges from 212 to 236 KiB on SD04 and from 232 to 256 KiB on SD05
+ranges from 212 to 236 KiB on SD04 and from 232 to 256 KiB on SD05 and SD06
 with zero to six available settings pages.
 It includes the complete signed container. The 44 KiB bootloader staging
 area overlaps the upper flash budget. The stack storage cannot be counted
@@ -47,7 +84,7 @@ metadata and live settings reduce that ceiling.
    hash and `get blebridge.running` for the configured bridge state.
 2. Before sending a delta that needs this extra space, send
    `ota resident pack on` to an idle repeater. This reboots the radio.
-   Wait for `resident=packed loan=on preapp=49152`. SD05 also reports
+   Wait for `resident=packed loan=on preapp=49152`. SD05 and SD06 also report
    `lowram=20480` in both `ota resident` and `ota ram`. The bridge pauses.
    There is no live Bluetooth stack during this LoRa-only session.
 3. Use the paired signed internal-flash delta. A verified warm handoff
@@ -88,7 +125,7 @@ pages and the SHA-256 of the original 37 pages are pinned in the loader.
   can be retried on the next boot. If neither packed copy nor S140 verifies,
   the loader cannot provide Bluetooth and wired recovery is required.
 
-## Reproduce on the bench
+## Reproduce the SD04 and SD05 lab pairs
 
 Use the [GP37 build environment](REPEATER_DFU.md) with a fresh output
 directory and lab key for each pair. Keep the 4096-byte USB buffer and

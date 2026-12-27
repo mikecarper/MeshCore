@@ -38,7 +38,9 @@ bool mota_preapp_loader_present(void) {
 #endif
 #if MOTA_PREAPP_PAGES == 37
   if (match > end - 24 || memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16)) return false;
-#if defined(MESH_GP37_BLE_RECOVERY)
+#if defined(MESH_GP37_STANDARD_PACK)
+  // The SD06 check below includes the target and rejects all older records.
+#elif defined(MESH_GP37_BLE_RECOVERY)
   // The paired profiles bind the board and app lengths in this extension.
   // Never grant a loan to a probe or an older direct-MBR SD02 loader.
   uint32_t extension[3];

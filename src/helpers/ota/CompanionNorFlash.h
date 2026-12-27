@@ -28,7 +28,11 @@ const nrf_qspi_pins_t pins = {
 #else
 constexpr uint32_t capacity = t1000_slots::capacity;
 constexpr uint32_t jedec = t1000_slots::jedec;
+#if defined(MESH_TRACKER_X1)
+constexpr uint32_t powerPin = 15; // X1 P0.15, active high
+#else
 constexpr uint32_t powerPin = 45; // T1000-E P1.13, active high
+#endif
 const nrf_qspi_pins_t pins = {19, 20, 21, 22, 23, 32};
 #endif
 
@@ -79,7 +83,7 @@ public:
 #if defined(THINKNODE_M6)
     digitalWrite(QSPI_FLASH_EN, HIGH);
     delay(3);
-#elif defined(MOTA_T1000_MANUAL_SLOTS)
+#elif defined(MOTA_T1000_MANUAL_SLOTS) || defined(MESH_TRACKER_X1)
     nrf_gpio_pin_set(powerPin);
     nrf_gpio_cfg_output(powerPin);
     delay(3);
@@ -126,7 +130,7 @@ public:
     if (idle) {
 #if defined(THINKNODE_M6)
       digitalWrite(QSPI_FLASH_EN, LOW);
-#elif defined(MOTA_T1000_MANUAL_SLOTS)
+#elif defined(MOTA_T1000_MANUAL_SLOTS) || defined(MESH_TRACKER_X1)
       nrf_gpio_pin_clear(powerPin);
 #endif
       nrf_gpio_cfg_default(pins.csn_pin);
@@ -169,6 +173,11 @@ public:
   bool eraseBook(const book_nor::Region& region, uint32_t block) {
     uint32_t p;
     return region.address(block, 0, 4096, p) && eraseSector(p);
+  }
+#endif
+#if defined(MESH_TRACKER_X1) || defined(T1000_E)
+  bool eraseVolume(uint32_t p) {
+    return p < capacity && !(p % 4096u) && eraseSector(p);
   }
 #endif
 private:

@@ -94,7 +94,7 @@ overwritten internal package needs to be fetched again.
 
 ## MeshTracker X1
 
-The standard X1 Repeater and Room Server builds use internal OTA staging with
+The standard X1 Repeater and Room Server builds stage bootloader updates internally with
 the exact `X1INT_DFU` bootloader (board `28860057`, mOTA target `CDDA9FF9`,
 S140 `0x0123`, application base `0x27000`). Use an X1-aware `motatool` and run
 `ota bootloader` to confirm the installed identity before staging. T1000-E
@@ -103,9 +103,10 @@ shares the USB board ID but is not a compatible bootloader.
 Install the matching Repeater or Room application using local X1 DFU if the
 current firmware cannot receive `.mota`. The older X1 internal bootloader
 can install the first raw-capable replacement via the existing signed package
-path. Subsequent updates can use app-prepared staging. X1 application mOTA uses
-an exact-base delta, not a full application package. The X1 Companion and KISS
-builds do not use this installer.
+path. Subsequent updates can use app-prepared staging. Older loaders require
+an exact-base application delta. Matching new loaders support signed full
+images and deltas through [tracker LittleFS staging](ota_nrf52_qspi.md#tracker-lora-updates).
+The X1 Companion and KISS builds do not use this installer.
 
 ## SenseCAP Solar P1 (experimental)
 

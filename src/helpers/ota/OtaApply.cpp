@@ -845,7 +845,9 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
     strcpy(msg, "use explicit ota bootloader install");
     return false;
   }
-  if (m.is_full() || m.codec_id != CODEC_DETOOLS_INPLACE) {
+  const bool full = store.is_tracker() && m.is_full() && m.codec_id == CODEC_FULL &&
+                    m.payload_size == m.image_size;
+  if (!full && (m.is_full() || m.codec_id != CODEC_DETOOLS_INPLACE)) {
     strcpy(msg, "not an in-place delta");
     return false;
   }
@@ -909,7 +911,12 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
     strcpy(msg, "cannot read running firmware (no EndF)");
     return false;
   }
-  if (!m.base_hash || memcmp(m.base_hash, fi.body_hash, 8u) != 0) {
+  if (store.is_tracker() && (m.format_ver != 2 || !vr.is_signed || !vr.sig_ok || !vr.trusted ||
+      m.target_id != fi.target_id || !fi.hw_id[0] || memcmp(m.hw_id, fi.hw_id, 32))) {
+    strcpy(msg, "signed update for this tracker required");
+    return false;
+  }
+  if (!full && (!m.base_hash || memcmp(m.base_hash, fi.body_hash, 8u) != 0)) {
     strcpy(msg, "not built for the running firmware (base mismatch)");
     return false;
   }
@@ -925,28 +932,35 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
     }
   }
 
-  uint8_t patch_header[32];
-  const uint32_t patch_header_len =
-      m.payload_size < sizeof(patch_header)
-          ? m.payload_size : (uint32_t)sizeof(patch_header);
-  InplacePatchDims d;
-  if (!store.read(payload_off, patch_header, patch_header_len) ||
-      !parse_inplace_patch_dims(patch_header, patch_header_len, d)) {
-    strcpy(msg, "bad in-place patch header");
-    return false;
-  }
-  if (d.memory == 0u || d.segment != MOTA_NRF52_FLASH_PAGE ||
-      d.shift > d.memory || d.shift % d.segment != 0u ||
-      d.from > d.memory - d.shift || d.from != fi.image_len ||
-      d.to > d.memory || d.to != m.image_size ||
-      !mota_nrf52_internal_patch_workspace_valid(
-          d.memory, app_base, store.write_start(), m.image_size,
-          app_ceiling)) {
-    strcpy(msg, "invalid in-place patch geometry");
-    return false;
+  if (!full) {
+    uint8_t patch_header[32];
+    const uint32_t patch_header_len =
+        m.payload_size < sizeof(patch_header)
+            ? m.payload_size : (uint32_t)sizeof(patch_header);
+    InplacePatchDims d;
+    if (!store.read(payload_off, patch_header, patch_header_len) ||
+        !parse_inplace_patch_dims(patch_header, patch_header_len, d)) {
+      strcpy(msg, "bad in-place patch header");
+      return false;
+    }
+    if (d.memory == 0u || d.segment != MOTA_NRF52_FLASH_PAGE ||
+        d.shift > d.memory || d.shift % d.segment != 0u ||
+        d.from > d.memory - d.shift || d.from != fi.image_len ||
+        d.to > d.memory || d.to != m.image_size ||
+        !mota_nrf52_internal_patch_workspace_valid(
+            d.memory, app_base, store.write_start(), m.image_size,
+            app_ceiling)) {
+      strcpy(msg, "invalid in-place patch geometry");
+      return false;
+    }
   }
 
-  if (store.is_hybrid()) {
+  if (store.is_tracker()) {
+    if (store.ram_len() || store.flash_len() != total) {
+      strcpy(msg, "tracker file size mismatch");
+      return false;
+    }
+  } else if (store.is_hybrid()) {
     uint32_t planned_start = 0, planned_flash = 0, planned_ram = 0;
     if (fi.image_len > UINT32_MAX - app_base ||
         !mota_nrf52_hybrid_stage_plan(
@@ -973,7 +987,7 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
   snprintf(msg, CAP,
            "verified%s%s; rebooting into bootloader after this reply",
            vr.is_signed ? " (signer trusted)" : " (unsigned)",
-           store.is_hybrid() ? " in flash+RAM" : "");
+           store.is_tracker() ? " in LittleFS" : store.is_hybrid() ? " in flash+RAM" : "");
   return true;
 }
 #endif

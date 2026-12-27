@@ -17,7 +17,11 @@
 namespace mesh {
 namespace ota {
 
+#if defined(MESH_GP37_STANDARD_PACK)
+constexpr uint32_t RESIDENT_PROFILE = 0x20u;
+#else
 constexpr uint32_t RESIDENT_PROFILE = MOTA_PREAPP_PAGES == 37 ? 0x10u : 0u;
+#endif
 #if defined(RAK_3401)
 constexpr uint32_t RESIDENT_BOARD = 0x5A340100u + RESIDENT_PROFILE;
 constexpr char RESIDENT_HW[32] = "RESIDENT_RAK3401";
@@ -109,6 +113,7 @@ const uint8_t* ota_resident_pins();
 extern bool ota_s140_loan;
 struct OtaContext;
 void ota_s140_recovery_tick(OtaContext& c);
+#if !defined(MESH_GP37_STANDARD_PACK)
 inline bool resident_app_pinned(const uint8_t* image_hash) {
   const auto* pins = ota_resident_pins();
   if (!pins) return mota_preapp_loader_present();  // SD02 verifies its own pins on reboot.
@@ -116,6 +121,7 @@ inline bool resident_app_pinned(const uint8_t* image_hash) {
   return !memcmp(image_hash, pins + 64, 32) ||
          (memcmp(pins + 96, zero, 32) && !memcmp(image_hash, pins + 96, 32));
 }
+#endif
 inline bool resident_restore_needed(uint8_t last_rc) {
 #if defined(MESH_GP37_LOCAL_PACK)
   (void)last_rc;

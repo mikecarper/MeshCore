@@ -53,6 +53,25 @@ slots and more with smaller compressed slots, before filesystem overhead.
 Opening the library alone leaves the chip unchanged. A failed mount or
 unknown data never triggers an automatic reformat.
 
+## Tracker LoRa updates
+
+X1 Repeater and Room Server and the T1000-E LoRa Repeater, Room Server and
+Sensor builds automatically use external LittleFS v1 for signed application
+updates when the bootloader advertises `MCX1OTA1` or `MCT1OTA1` for the
+correct board. Check `ota qspi` for `QSPI LittleFS` and `ota self` for
+`QSPI store:1024K`. This is a per-file ceiling. Leave spare space for
+filesystem metadata and rewrites.
+
+On X1, `/.meshcore-update.mota` shares the existing volume. On T1000-E
+the file shares the Reader volume and stays below the three raw firmware
+extents. An erased T1000-E initializes with three 1 MiB extents. Unknown
+nonblank media is refused. Keep the update file reserved for the receiver.
+Older loaders use the internal delta path. Bootloader self-updates stay
+internal on both boards. Host tests cover both filesystems. Physical LoRa
+installation and recovery still need verification.
+
+## Saved image storage
+
 Both A and B can use fast DEFLATE on compatible bootloaders. Each 2 KiB block is compressed independently. Incompressible blocks stay raw. The radio verifies the original bytes on readback. Each build must still fit in internal flash at its original size to run.
 
 - On a mounted 2, 4 or 8 MiB CustomLFS volume, the filesystem allocates files under `/mc_fw_slots`. Setup requires space for two full reservations and metadata. A failed upload can reuse its own scratch file. It cannot replace either saved image before verification.

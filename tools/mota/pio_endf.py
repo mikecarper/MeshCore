@@ -385,12 +385,16 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
             raise RuntimeError("SD bootloader update requires the normal 0xED000 linker ceiling")
     stage_ceiling = (ml.NRF52_APP_END if (sd_backed or qspi_backed) else
                      ml.nrf52_stage_ceiling_for_layout(linked_app_end, internal_extrafs))
+    # Tracker applications keep the internal bootloader-update ABI. A
+    # matching OTAFIX marker selects a LittleFS file for application OTA.
+    tracker_store = (hybrid_ram and not seeder_only and _cppdef("OTA_FLASH_STORE") is not None and
+                     (_cppdef("MESH_TRACKER_X1") is not None or _cppdef("T1000_E") is not None))
     layout_flags = ((ml.NRF52_LAYOUT_FLAG_SD if sd_backed else 0) |
                     (ml.NRF52_LAYOUT_FLAG_QSPI if qspi_backed and not auto_store else 0) |
                     (ml.NRF52_LAYOUT_FLAG_INTERNAL_EXTRAFS if internal_extrafs else 0) |
                     (ml.NRF52_LAYOUT_FLAG_BOOTLOADER_SCRATCH if qspi_bootloader_update else 0) |
                     (ml.NRF52_LAYOUT_FLAG_HYBRID_RAM if hybrid_ram else 0) |
-                    (ml.NRF52_LAYOUT_FLAG_AUTO_STORE if auto_store else 0))
+                    (ml.NRF52_LAYOUT_FLAG_AUTO_STORE if auto_store or tracker_store else 0))
     layout = ml.Nrf52Layout(app_start, linked_app_end, stage_ceiling, layout_flags)
     body = ml.ensure_nrf52_layout(endf_free_body, layout)
     ident = _firmware_ident()

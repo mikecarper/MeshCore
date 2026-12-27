@@ -70,6 +70,12 @@ inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
                                              uint32_t flash_start,
                                              uint32_t flash_len,
                                              uint32_t ram_len, uint16_t spill_mask = 0) {
+#ifdef MOTA_TRACKER_STAGE
+  // The tracker file is entirely external. flash_start is its CTZ head.
+  if (spill_mask == MOTA_TRACKER_STAGE)
+    return total >= MOTA_NRF52_CONTAINER_MIN_SIZE && total <= 0x100000u &&
+           flash_len == total && !ram_len && flash_start >= 2 && flash_start < 2048;
+#endif
   // Low byte selects borrowed FS pages. Only the matched split profile
   // may use the high byte. SD05 counts up to five low RAM pages first,
   // then the flash pages below the compressed stack. The Zephyr build counts the

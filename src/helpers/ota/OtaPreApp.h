@@ -3,6 +3,11 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#if defined(MESH_GP37_STANDARD_PACK) && (!defined(MESH_GP37_LOCAL_PACK) || MOTA_PREAPP_PAGES != 37 || \
+    !defined(MESH_GP37_BLE_RECOVERY) || (defined(MESH_GP37_RETAIN_LOW_RAM) && !MESH_GP37_RETAIN_LOW_RAM))
+#error "SD06 needs the internal GP37 recovery layout with low RAM"
+#endif
+
 #define MOTA_PREAPP_END   0x26000u
 
 // Default only paired GP37 recovery apps to the extended layout. Normalize
@@ -45,7 +50,11 @@
 #endif
 #define MOTA_PACKED_BEGIN 0x0D000u
 #define MOTA_PACKED_FLASH (MOTA_PACKED_BEGIN - MOTA_PREAPP_BEGIN)
-#if defined(MESH_GP37_RETAIN_LOW_RAM)
+#if defined(MESH_GP37_STANDARD_PACK)
+#define MOTA_PACKED_MARKER "MOTASD06"
+#define MOTA_PACKED_STATUS "MCRFPK06"
+#elif defined(MESH_GP37_RETAIN_LOW_RAM)
+#define MOTA_PACKED_STATUS "MCRFPK05"
 #define MOTA_PACKED_MARKER "MOTASD05"
 #else
 #define MOTA_PACKED_MARKER "MOTASD04"
@@ -64,14 +73,27 @@
 // SD03 keeps normalized S140 and Zephyr package digests followed by
 // two application digests (including EndF). Only app2 can be absent.
 static inline const uint8_t* mota_gp37_pins(const uint8_t* marker, size_t length) {
-#if defined(MESH_GP37_LOCAL_PACK)
+#if defined(MESH_GP37_STANDARD_PACK)
+  // SD06 identifies the exact S140 and packed images followed by the
+  // board's signed-delta target. No app hash array follows this record.
+  uint32_t target;
+  if (length < 76 || memcmp(marker, MOTA_PACKED_MARKER, 8)) return NULL;
+  memcpy(&target, marker + 72, sizeof(target));
+  if (target != MOTA_TARGET_ID) return NULL;
+#elif defined(MESH_GP37_LOCAL_PACK)
   if (length < 136 || memcmp(marker, MOTA_PACKED_MARKER, 8)) return NULL;
 #else
   if (length < 136 || memcmp(marker, "MOTASD03", 8)) return NULL;
 #endif
   const uint8_t* pins = marker + 8;
-  if (!memcmp(pins, pins + 32, 32) || !memcmp(pins + 64, pins + 96, 32)) return NULL;
-  for (unsigned i = 0; i < 128; i += 32) {
+  if (!memcmp(pins, pins + 32, 32)) return NULL;
+#if defined(MESH_GP37_STANDARD_PACK)
+  const unsigned bytes = 64;
+#else
+  const unsigned bytes = 128;
+  if (!memcmp(pins + 64, pins + 96, 32)) return NULL;
+#endif
+  for (unsigned i = 0; i < bytes; i += 32) {
     uint8_t any = 0, all = 0xff;
     for (unsigned j = i; j < i + 32; ++j) {
       any |= pins[j];
