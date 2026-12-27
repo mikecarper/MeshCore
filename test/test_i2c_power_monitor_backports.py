@@ -58,9 +58,11 @@ struct TwoWire {
 #define INA3221_DIE_ID 0x3220
 #ifdef TELEM_INA226_ADDRESS
 #define TELEM_INA226_LAST_ADDRESS TELEM_INA226_ADDRESS
+constexpr uint8_t clone_addr=TELEM_INA226_ADDRESS;
 #else
 #define TELEM_INA226_ADDRESS 0x40
 #define TELEM_INA226_LAST_ADDRESS 0x4f
+constexpr uint8_t clone_addr=0x44;
 #endif
 #define TELEM_INA226_MAX_AMP 10.0
 #define TELEM_INA226_SHUNT_VALUE 0.1
@@ -217,20 +219,38 @@ int main(){
   wire.fault_reg=reg;wire.failures=2;
   assert(init_ina226(&wire,0x40) && INA226.addr==0x40 && !wire.failures);
  }
- // A failed read of the die register is not the SQ52201's real zero ID.
- wire.manufacturer=0x190f;wire.die=0;wire.failures=3;
- assert(!init_ina226(&wire,0x44) && !wire.failures);
- assert(init_ina226(&wire,0x44));
- // A compatible clone may claim 0x44 or the explicitly pinned address.
- wire.manufacturer=0x1234;wire.die=0x5678;
- assert(!init_ina226(&wire,0x40));
- assert(init_ina226(&wire,0x44) && INA226.addr==0x44);
- assert(init_ina226(&wire,0x46)==(TELEM_INA226_LAST_ADDRESS==0x46));
- wire.config=0;assert(!init_ina226(&wire,0x44));
- wire.config=0x4127;wire.ina228_manufacturer=0x5449;
- assert(!init_ina226(&wire,0x44) && !init_ina226(&wire,0x46));
- wire.ina228_manufacturer=0;wire.manufacturer=0x5449;wire.die=0x2270;
- assert(!init_ina226(&wire,0x44) && !init_ina226(&wire,0x46));
+ // A failed die read cannot qualify as an SQ52201 without a matching config.
+ wire.manufacturer=0x190f;wire.die=0;wire.failures=3;wire.config=0;
+ assert(!init_ina226(&wire,clone_addr) && !wire.failures);
+ assert(init_ina226(&wire,clone_addr));
+ // Only the selected address can accept a compatible clone with unknown or absent IDs.
+ wire.config=0x4127;wire.die=0x5678;
+ for(uint8_t addr=0x40;addr<=0x4f;++addr) {
+  for(uint16_t manufacturer:{0x1234,0x5449}) {
+   wire.manufacturer=manufacturer;
+   assert(init_ina226(&wire,addr)==(addr==clone_addr));
+  }
+  wire.id_count=0;
+  assert(init_ina226(&wire,addr)==(addr==clone_addr));
+  wire.id_count=2;
+ }
+ for(int reg:{0xfe,0xff}) {
+  wire.fault_reg=reg;wire.failures=3;
+  assert(init_ina226(&wire,clone_addr) && !wire.failures);
+ }
+ const int clone_attempts=Fake226::attempts;
+ wire.id_count=0;wire.config=0x399f;assert(!init_ina226(&wire,clone_addr));
+ wire.config=0x4127;wire.count=0;assert(!init_ina226(&wire,clone_addr));
+ wire.count=2;wire.id_count=2;wire.ina228_manufacturer=0x5449;
+ assert(!init_ina226(&wire,clone_addr));
+ wire.ina228_manufacturer=0;wire.manufacturer=0x5449;wire.fault_reg=0xfe;
+ // A known conflicting die still wins when its manufacturer read fails.
+ for(uint16_t die:{0x3220,0x1050,0x2271,0x2270}) {
+  wire.die=die;
+  assert(!init_ina226(&wire,clone_addr));
+  wire.failures=3;assert(!init_ina226(&wire,clone_addr) && !wire.failures);
+ }
+ assert(Fake226::attempts==clone_attempts);
  // A failed driver begin may disable the bus. The next device must be usable.
  wire.failures=2;assert(init_ina260(&wire,0x40) && !wire.begins && !wire.failures);
  INA260.works=false;
@@ -256,6 +276,7 @@ int main(){
 }
 '''.replace('@METHODS@', methods)
         self.run_fixture(code)
+        self.run_fixture(code, '-DTELEM_INA226_ADDRESS=0x40')
         self.run_fixture(code, '-DTELEM_INA226_ADDRESS=0x46', '-DARDUINO_ARCH_ESP32')
 
     def test_shared_addresses_require_sensor_identity_before_begin(self):

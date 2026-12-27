@@ -8390,10 +8390,10 @@ build override limits that driver to one address. Give each device on the
 same bus a unique address, including a WisBlock GPS at `0x42`.
 
 At startup, the INA219, INA226 and INA260 probes try each register up to
-three times if a read fails or returns zero. For an INA226 clone with an
-unrecognized ID, use `0x44` or set `TELEM_INA226_ADDRESS`. Both ID registers
-must be readable, the configuration must match, and a known conflicting
-ID rules out the clone.
+three times if a read fails or returns zero. For an INA226 clone with missing
+or unrecognized IDs, use `0x44` or set `TELEM_INA226_ADDRESS` to the clone's
+address at build time. The firmware accepts these clones only at the selected
+address, with a matching configuration and no known conflicting ID.
 
 The INA219 has no chip ID. Detection expects its default 12-bit, single-sample
 ADC settings and accepts different gain, voltage range and operating modes.

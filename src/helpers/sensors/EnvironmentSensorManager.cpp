@@ -889,19 +889,22 @@ static uint8_t init_ina226(TwoWire* wire, uint8_t addr) {
   // SQ52201 is register compatible, but has its own manufacturer and die ID.
   uint16_t manufacturer = 0;
   uint16_t die = 0;
-  if (!readInaRegister(wire, addr, 0xFE, manufacturer)
-      || !readInaRegister(wire, addr, 0xFF, die)) return 0;
-  const bool is_ina226 = manufacturer == 0x5449 && (die >> 4) == 0x226;
-  const bool is_sq52201 = manufacturer == 0x190F && die == 0x0000;
+  const bool has_manufacturer = readInaRegister(wire, addr, 0xFE, manufacturer);
+  const bool has_die = readInaRegister(wire, addr, 0xFF, die);
+  const bool is_ina226 = has_manufacturer && manufacturer == 0x5449 && has_die && (die >> 4) == 0x226;
+  const bool is_sq52201 = has_manufacturer && manufacturer == 0x190F && has_die && die == 0x0000;
   if (!is_ina226 && !is_sq52201) {
-    // Only try unidentified clones at the legacy address or an explicit
-    // override. A similar configuration must never overrule a conflicting ID.
-    const bool pinned = TELEM_INA226_ADDRESS == TELEM_INA226_LAST_ADDRESS
-                     && addr == TELEM_INA226_ADDRESS;
-    if ((!pinned && addr != 0x44) || manufacturer == 0x5449 || manufacturer == 0x190F
-        || hasInaManufacturerAt3E(wire, addr)) return 0;
+    // Clones may omit the ID registers or copy TI's manufacturer ID but
+    // use their own die ID. Only try them at 0x44 or the pinned address.
+    const uint8_t clone_addr = TELEM_INA226_ADDRESS == TELEM_INA226_LAST_ADDRESS
+                                   ? TELEM_INA226_ADDRESS : 0x44;
+    if (addr != clone_addr) return 0;
+    // Reject INA260, INA3221 and HDC1080 even if the manufacturer read failed.
+    if (has_die && (!has_manufacturer || manufacturer == 0x5449)
+        && ((die >> 4) == 0x227 || die == 0x3220 || die == 0x1050)) return 0;
     uint16_t config = 0;
     if (!readInaRegister(wire, addr, 0x00, config) || (config & 0xF000) != 0x4000) return 0;
+    if (hasInaManufacturerAt3E(wire, addr)) return 0;
   }
   INA226 = decltype(INA226)(addr, wire);  // the address can only be set at construction
   if (!INA226.begin()) return 0;
