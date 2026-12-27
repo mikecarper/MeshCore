@@ -2559,16 +2559,19 @@ minimum and return to it exactly when it is safe.
 
 Repeaters, Companions, room servers, sensors, trackers and terminal chat
 share the [FHSS setup and timing guide](fhss.md). FHSS requires a build
-with `-DMESH_ENABLE_FHSS=1` and starts off. Use the same plan on every
-radio. Use a local console because changing plans can lose a remote reply.
+with `-DMESH_ENABLE_FHSS=1` and starts off. Apply the same plan locally on
+each radio, including the Companion. A plan change can cut off remote
+access immediately. This example uses 902–928 MHz.
 
 ```text
 set fhss 50,902,928,125,7,5
 get fhss
 get fhss.sync
-fhss.sync
-set fhss off
 ```
+
+Look for `locked` in `get fhss`. One radio may show `originating` while
+the others join. In `get fhss.sync`, `idle` means there is no exchange in
+progress. See [how to read the status](fhss.md#read-the-status).
 
 | Command | Effect |
 | --- | --- |
@@ -2583,8 +2586,13 @@ set fhss off
 | `set fhss leader` | Start immediately and keep the local phase. |
 | `set fhss follow` | Listen for two consistent timing samples before data TX. |
 | `get fhss.sync` | Show the sync channel, clock source and last accepted timestamp. |
-| `fhss.sync` | Request time again. |
+| `fhss.sync` | Request timing now in `auto` or `leader` mode. |
+| `get fhss.scan` / `set fhss.scan 120` | Read or set how long an automatic radio listens before asking for timing. Zero asks immediately. |
+| `get fhss.pulse` / `set fhss.pulse 90` | Read or set the quiet interval before an eligible radio sends a time pulse. Zero disables pulses. |
 | `set fhss off` | Restore the saved fixed radio settings. |
+
+Both timers accept 0–3600 seconds or `default` (60 seconds). Each radio
+saves its own timers. Changing them preserves the current lock.
 
 The last five fields are always `lowMHz,highMHz,bwKHz,sf,cr`. After the
 count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.
