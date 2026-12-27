@@ -39,7 +39,7 @@
     }
     const [low, high, bw, spreading, coding] = fields.splice(-5);
     const lowKHz = scaled(low), highKHz = scaled(high), bwHz = scaled(bw);
-    check(lowKHz >= 137000 && highKHz <= 2500000 && lowKHz < highKHz, 'Use increasing band edges within 137–2500 MHz.');
+    check(lowKHz >= 137000 && highKHz <= 2500000 && lowKHz < highKHz, 'Use increasing band edges within 137-2500 MHz.');
     check(bandwidths.some(k => Math.abs(Math.fround(Math.fround(bwHz / 1000) - Math.fround(k))) < Math.fround(0.01)),
       'Unsupported LoRa bandwidth. Check the bandwidth and the order of the last fields.');
     const sf = integer(spreading, 5, 12, 'SF'), cr = integer(coding, 4, 8, 'CR');
@@ -115,7 +115,7 @@
     return (p.preamble + (p.sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
   }
 
-  // US 902–928 MHz FHSS only, 47 CFR 15.247(a)(1)(i).
+  // US 902-928 MHz FHSS only, 47 CFR 15.247(a)(1)(i).
   function screen(p, plan, measured, repeats, used) {
     if (p.lowKHz < 902000 || p.highKHz > 928000) return null;
     const width = measured === null ? p.bwHz : measured * 1000;
@@ -129,7 +129,7 @@
     if (p.count < minimum) flags.push('Too few hopping frequencies. This width requires at least ' + minimum + '.');
     if (plan.min < separation) flags.push('Minimum spacing is below the required ' + separation / 1000 + ' kHz.');
     if (plan.channels[0].hz - width / 2 < 902e6 || plan.channels.at(-1).hz + width / 2 > 928e6)
-      flags.push('Estimated signal extends outside 902–928 MHz.');
+      flags.push('Estimated signal extends outside 902-928 MHz.');
     let max = 255;
     while (max >= 2 && airtime(p, max) * repeats + used > 400) max--;
     if (max < 2) max = 0;
@@ -154,8 +154,8 @@
       <section>
         <div class="fh-head"><label for="fh-command">MeshCore command</label><button id="fh-copy">Copy command</button></div>
         <input id="fh-command" spellcheck="false" autocapitalize="none" autocomplete="off" value="set fhss ${presets[0]}">
-        <div class="fh-actions"><button data-example="0">Mercerwood · 50</button><button data-example="1">Default · 64</button>
-          <button data-example="2">Varied spacing · 48 symbols</button></div>
+        <div class="fh-actions"><button data-example="0">Mercerwood \u00b7 50</button><button data-example="1">Default \u00b7 64</button>
+          <button data-example="2">Varied spacing \u00b7 48 symbols</button></div>
         <div class="fh-note">After the channel count and any options, enter low MHz, high MHz, bandwidth kHz, SF, CR and optional preamble.</div>
         <div id="fh-error" role="alert"></div>
       </section>
@@ -164,13 +164,13 @@
         <section>
           <div class="fh-head"><strong>Hop order</strong><span class="fh-note" id="fh-cycle"></span></div>
           <div id="fh-chart"></div>
-          <div class="fh-head"><button id="fh-prev" aria-label="Previous slot">←</button><output id="fh-point"></output>
-            <button id="fh-next" aria-label="Next slot">→</button></div>
+          <div class="fh-head"><button id="fh-prev" aria-label="Previous slot">&larr;</button><output id="fh-point"></output>
+            <button id="fh-next" aria-label="Next slot">&rarr;</button></div>
           <input type="range" id="fh-slide" aria-label="Inspect slot" min="0" value="0">
           <div class="fh-note" id="fh-radio"></div>
         </section>
         <section>
-          <div class="fh-head"><strong>FCC screening</strong><a href="https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247">47 CFR §15.247</a></div>
+          <div class="fh-head"><strong>FCC screening</strong><a href="https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247">47 CFR &sect;15.247</a></div>
           <div id="fh-us">
             <div class="fh-inputs">
               <label>20 dB width (kHz)<input id="fh-width" type="number" min="0" step="any" placeholder="Use nominal"></label>
@@ -194,7 +194,7 @@
       </div>`;
     const command = $('#fh-command'), slider = $('#fh-slide'), chart = $('#fh-chart');
     const mhz = hz => (hz / 1e6).toFixed(6);
-    const khz = hz => hz == null ? '—' : String(hz / 1000);
+    const khz = hz => hz == null ? '-' : String(hz / 1000);
     const time = ms => (ms / 1000).toFixed(1);
     const ms = duration => Number(duration.toFixed(3)) + ' ms';
     const metric = (name, value) => `<div><small>${name}</small><strong>${value}</strong></div>`;
@@ -204,7 +204,7 @@
       const width = $('#fh-width');
       $('#fh-us').hidden = p.lowKHz < 902000 || p.highKHz > 928000;
       if ($('#fh-us').hidden) {
-        out.textContent = 'Outside the 902–928 MHz band. This planner does not evaluate FCC limits for this plan.';
+        out.textContent = 'Outside the 902-928 MHz band. This planner does not evaluate FCC limits for this plan.';
         return;
       }
       try {
@@ -222,7 +222,7 @@
             <span>400 ms per frequency in ${s.seconds} s</span>
           </div>
           <div class="fh-meter${total > 400 ? ' fh-over' : ''}"><div style="width:${Math.min(100, total / 4)}%"></div></div>
-          <div>${bytes} bytes take ${ms(duration)}. Total ${ms(total)} · <b>${total > 400 ? 'over budget' : ms(400 - total) + ' left'}</b></div>
+          <div>${bytes} bytes take ${ms(duration)}. Total ${ms(total)} \u00b7 <b>${total > 400 ? 'over budget' : ms(400 - total) + ' left'}</b></div>
           <div class="fh-note">Count the whole LoRa packet, including the 2-byte MeshCore header, path, any 4-byte scope and payload. The payload itself is capped at 184 bytes. A 10-byte sync request takes ${ms(airtime(p, 10))} and a 16-byte reply takes ${ms(airtime(p, 16))}.</div>
           <div>${measured === null ? 'Using nominal bandwidth as an estimate. Enter a measured 20 dB width to refine this check.' : 'Using the measured 20 dB width.'}</div>
           <div class="fh-checks">
@@ -238,7 +238,7 @@
     function select(slot) {
       const row = plan.slots[(slot + p.count) % p.count];
       slider.value = row.slot;
-      $('#fh-point').textContent = `Slot ${row.slot} · ${time(row.start)} s · Ch ${row.channel}${row.sync ? ' (sync)' : ''} · ${mhz(row.hz)} MHz`;
+      $('#fh-point').textContent = `Slot ${row.slot} \u00b7 ${time(row.start)} s \u00b7 Ch ${row.channel}${row.sync ? ' (sync)' : ''} \u00b7 ${mhz(row.hz)} MHz`;
       root.querySelectorAll('.fh-picked').forEach(node => node.classList.remove('fh-picked'));
       root.querySelectorAll(`[data-slot="${row.slot}"]`).forEach(node => node.classList.add('fh-picked'));
     }
@@ -252,7 +252,7 @@
         return `<line x1="84" y1="${y(hz)}" x2="700" y2="${y(hz)}"/>
           <text x="75" y="${y(hz) + 5}" text-anchor="end">${Number((hz / 1e6).toFixed(4))}</text>`;
       });
-      const points = plan.slots.map(r => `<circle data-slot="${r.slot}" class="${r.sync ? 'fh-sync' : ''}" cx="${x(r.slot)}" cy="${y(r.hz)}" r="${r.sync ? 6 : 3.3}"><title>Slot ${r.slot} · Ch ${r.channel} · ${mhz(r.hz)} MHz</title></circle>`);
+      const points = plan.slots.map(r => `<circle data-slot="${r.slot}" class="${r.sync ? 'fh-sync' : ''}" cx="${x(r.slot)}" cy="${y(r.hz)}" r="${r.sync ? 6 : 3.3}"><title>Slot ${r.slot} \u00b7 Ch ${r.channel} \u00b7 ${mhz(r.hz)} MHz</title></circle>`);
       chart.innerHTML = `<svg viewBox="0 0 720 244" role="img" aria-label="Center frequency in MHz by slot. Orange marks the sync slot.">
         ${ticks.join('')}<polyline points="${coords.join(' ')}"/>${points.join('')}
         <text x="84" y="230">Slot 0</text><text x="392" y="230" text-anchor="middle">400 ms / slot</text>
@@ -263,7 +263,7 @@
       $('tbody').innerHTML = plan[$('#fh-sort').value].map(row =>
         `<tr data-slot="${row.slot}" class="${row.sync ? 'fh-sync' : ''}">
           <td><button aria-label="Inspect slot ${row.slot}">${row.slot}</button></td><td>${time(row.start)}</td>
-          <td>${row.channel}${row.sync ? ' · Sync' : ''}</td><td>${mhz(row.hz)}</td>
+          <td>${row.channel}${row.sync ? ' \u00b7 Sync' : ''}</td><td>${mhz(row.hz)}</td>
           <td>${khz(row.step)}</td><td class="${row.gap < 0 ? 'fh-negative' : ''}">${khz(row.gap)}</td></tr>`).join('');
       select(+slider.value);
     }
@@ -274,12 +274,12 @@
       try {
         p = parsePlan(command.value);
         plan = schedule(p);
-        const range = plan.min === plan.max ? khz(plan.min) : khz(plan.min) + '–' + khz(plan.max);
+        const range = plan.min === plan.max ? khz(plan.min) : khz(plan.min) + '-' + khz(plan.max);
         const sync = plan.channels[p.sync];
-        $('#fh-stats').innerHTML = metric('Channels', p.count) + metric('Spacing · kHz', range)
-          + metric('Sync · MHz', mhz(sync.hz)) + metric('Preamble', p.preamble + ' symbols');
-        $('#fh-cycle').textContent = time(p.count * slotMs) + ' s cycle · Sync in slot ' + sync.slot;
-        $('#fh-radio').textContent = `${khz(p.bwHz)} kHz · SF${p.sf} · CR 4/${p.cr} · Order ${p.seed} · Spacing seed ${p.spacing} · Plan tag ${plan.tag.toString(16).padStart(8, '0').toUpperCase()}`;
+        $('#fh-stats').innerHTML = metric('Channels', p.count) + metric('Spacing \u00b7 kHz', range)
+          + metric('Sync \u00b7 MHz', mhz(sync.hz)) + metric('Preamble', p.preamble + ' symbols');
+        $('#fh-cycle').textContent = time(p.count * slotMs) + ' s cycle \u00b7 Sync in slot ' + sync.slot;
+        $('#fh-radio').textContent = `${khz(p.bwHz)} kHz \u00b7 SF${p.sf} \u00b7 CR 4/${p.cr} \u00b7 Order ${p.seed} \u00b7 Spacing seed ${p.spacing} \u00b7 Plan tag ${plan.tag.toString(16).padStart(8, '0').toUpperCase()}`;
         slider.max = p.count - 1;
         slider.value = sync.slot;
         graph();

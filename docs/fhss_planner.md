@@ -32,9 +32,9 @@ preamble. With one transmission per frequency and no other airtime used,
 the estimated limit changes from **239 to 229 bytes**. The limit counts
 the entire transmitted packet. Each relay's path bytes also take airtime.
 
-The US 902–928 MHz check counts every configured frequency, including sync.
+The US 902-928 MHz check counts every configured frequency, including sync.
 It estimates airtime using the plan's SF, bandwidth, coding rate and preamble
 with an explicit LoRa header and CRC. Use the measured 20 dB bandwidth for
 the regulatory thresholds. This screens selected requirements of
-[47 CFR §15.247](https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247).
+[47 CFR Sec. 15.247](https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247).
 It cannot certify a radio or evaluate actual traffic distribution.

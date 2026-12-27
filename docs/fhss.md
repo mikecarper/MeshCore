@@ -552,7 +552,7 @@ Multibyte integers are little-endian.
 The tag separates plans that share a sync frequency. It covers both
 seeds, range, bandwidth, count, SF and CR. With a non-default sync
 channel or overlap, the tag calculation includes one extra byte with
-the channel in bits 0–6 and overlap in bit 7. A custom preamble adds
+the channel in bits 0-6 and overlap in bit 7. A custom preamble adds
 `0x10000 | preamble` as the final input to the tag. Default plans retain
 their original tags. Packet lengths stay the same.
 
