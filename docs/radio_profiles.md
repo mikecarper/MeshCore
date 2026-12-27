@@ -1239,7 +1239,12 @@ set radio2 910.5,500,8,5,rxtx,88
 set tempradio2 910.5,500,7,5,rxtx,120,128
 set radio 909.5,62.5,7,5,32
 set tempradio 909.5,62.5,7,5,120,32
+set fhss 50,122525,902,928,125,7,5,48
 ```
+
+[FHSS](fhss.md#optional-settings) uses two band edges in place of a single
+frequency. Its own preamble defaults to 32 symbols. Changing it leaves the
+saved primary and secondary profiles alone.
 
 Existing primary `radio`, `tempradio`, `radioat` and `tempradioat` commands accept
 the optional trailing preamble where those primary commands are supported by

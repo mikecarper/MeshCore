@@ -203,6 +203,42 @@ int main() {
     assert(run("set fhss.scan default"));
     assert(run("set fhss 50,122525,0,default,default,902,928,125,7,5"));
     assert(h.plan==legacy && fs.files.at("/fhss")[3]=='1');
+    const auto primary = r.primary;
+    const auto generation = r.generation[0];
+    const auto record = fs.files.at("/fhss");
+    run("get fhss");
+    const std::string original_reply(reply);
+    for (const auto* suffix : {"32", "auto", "0", "default"}) {
+      assert(run((std::string("set fhss 50,122525,902,928,125,7,5,")+suffix).c_str()));
+      assert(h.plan==legacy && h.plan.tag()==legacy.tag() && fs.files.at("/fhss")==record);
+      run("get fhss");
+      assert(original_reply==reply && r.generation[0]==generation);
+    }
+    for (const char* cmd : {"get radio","get radio2","set radio 909.5,62.5,7,5,32","set radio2 910.5,500,8,5,rxtx,88"})
+      assert(!fhss::handle(radio,&fs,cmd,reply,sizeof reply));
+    assert(run("set fhss 50,122525,902,928,125,7,5,48"));
+    assert(h.plan.preamble==48 && r.physicalParams(0).preamble==48);
+    assert(h.plan.tag()!=legacy.tag() && fs.files.at("/fhss")[3]=='5');
+    run("get fhss"); assert(strstr(reply,"50,122525,902.000,928.000,125.000,7,5,48 "));
+    assert(fhss::load(reboot,&fs,200) && copy.plan==h.plan);
+    assert(run("set fhss off") && r.physicalParams(0)==primary && r.physicalParams(1)==saved.params);
+    assert(r.secondary.mode==saved.mode && run("set fhss on") && r.physicalParams(0).preamble==48);
+    for (auto* bad: {"1","7","65529","65536","9.5","-8","48,32",""}) {
+      assert(!run((std::string("set fhss 50,122525,902,928,125,7,5,")+bad).c_str()));
+      assert(h.plan.preamble==48);
+    }
+    assert(run("set fhss 50,902,928,125,7,8") && h.plan.cr==8 && h.plan.preamble==32);
+    assert(run("set fhss 50,902,928,125,7,8,8") && h.plan.preamble==8);
+    assert(run("set fhss.pulse 12") && run("set fhss.scan 42"));
+    assert(run("set fhss 128,4294967295,4294967295,127,1,902,908,125,7,5,65528"));
+    assert(run("set fhss follow") && fs.files.at("/fhss").size()==64);
+    assert(fhss::load(reboot,&fs,300) && copy.plan==h.plan && copy.plan.preamble==65528);
+    assert(copy.pulse_seconds==12 && copy.scan_seconds==42 && copy.mode==Mode::Follow);
+    char long_csv[74];
+    h.plan.format(long_csv,sizeof long_csv);
+    assert(HopPlan::parse(long_csv,parsed) && parsed==h.plan);
+    assert(run("set fhss.pulse default") && run("set fhss.scan default"));
+    assert(run("set fhss 50,122525,902,928,125,7,5") && h.plan==legacy);
   }
 
   // Slot zero now carries ordinary packets. Reject a control on the wrong

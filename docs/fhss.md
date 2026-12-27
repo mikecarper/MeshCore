@@ -8,6 +8,9 @@ With frequency-hopping spread spectrum (FHSS), MeshCore radios switch
 LoRa frequencies together. The **hop plan** tells each radio which
 frequencies to use and in what order. **Sync** tells it when to switch.
 
+Paste a command into the [FHSS channel planner](fhss_planner.md) to see
+the frequencies, spacing, sync channel and transmission order.
+
 FHSS is experimental and off by default. Every participating radio,
 including your Companion, needs [firmware with FHSS enabled](#firmware-and-wire-format).
 A radio on a fixed frequency cannot follow the mesh.
@@ -200,12 +203,12 @@ with the same modulation. Its cycle takes 25.6 seconds.
 
 ### Optional settings
 
-Insert optional fields **after the count**. The final five fields always
-stay together. Omitted fields, empty fields and `default` use the defaults
-below, even if your previous plan used different values.
+Put the seeds, sync channel and overlap flag **after the count**. Skip them,
+leave them blank or use `default` to select the defaults below. As with
+`set radio` and `set radio2`, an optional preamble goes **last**.
 
 ```text
-set fhss count,orderSeed,spacingSeed,syncChannel,overlap,lowMHz,highMHz,bwKHz,sf,cr
+set fhss count,orderSeed,spacingSeed,syncChannel,overlap,lowMHz,highMHz,bwKHz,sf,cr[,preamble]
 ```
 
 | Field | Default | What it changes |
@@ -214,6 +217,12 @@ set fhss count,orderSeed,spacingSeed,syncChannel,overlap,lowMHz,highMHz,bwKHz,sf
 | `spacingSeed` | 0 | Zero spaces frequencies evenly. Other values shift their centers while keeping the visit order. |
 | `syncChannel` | 0 | Frequency used for requests, replies and pulses. Number frequencies from lowest to highest, starting at 0. |
 | `overlap` | 0 | Set to 1 to allow centers closer together than one signal bandwidth. This can increase interference. Slot timing stays the same. |
+| `preamble` | 32 | LoRa symbols at the start of each packet. Omit it or use `0`, `auto` or `default` for 32. |
+
+A longer preamble gives a scanning receiver more time to hear the start
+of a packet. It also increases airtime. Try both lengths in the
+[channel planner](fhss_planner.md). The radio checks explicit values
+from 8 to 65528 against its airtime and hardware limits.
 
 Seeds are public integers from 0 to 4294967295. They provide no encryption
 or access control. The highest sync channel is `count − 1`.
@@ -227,6 +236,7 @@ or access control. The highest sync channel is `count − 1`.
 | Choose both seeds | `set fhss 50,123,42,902,928,125,7,5` |
 | Keep order 123 and restore equal spacing | `set fhss 50,123,0,902,928,125,7,5` |
 | Use the Mercerwood test plan | `set fhss 50,122525,902,928,125,7,5` |
+| Use the same order with a 48-symbol preamble | `set fhss 50,122525,902,928,125,7,5,48` |
 | Move sync to channel 7 on that plan | `set fhss 50,122525,0,7,902,928,125,7,5` |
 | Allow overlap in a narrower band | `set fhss 50,122525,0,7,1,902,906,125,7,5` |
 
@@ -505,10 +515,15 @@ Remove-Item Env:PLATFORMIO_BUILD_FLAGS
 ```
 
 **Saved plans and older firmware.** The firmware checks every channel
-center and the 32-symbol preamble against the radio profile. It saves
+center and the selected preamble against the radio profile. It saves
 the mode, plan and timers across reboots. With default sync and overlap
 settings, `get fhss` omits those two fields. If either changes, the
 output shows both and includes the spacing seed.
+
+Existing plans keep the 32-symbol preamble, command output and plan tag.
+A different preamble changes the tag and appears last in `get fhss`.
+Update all peers before using it. Only a custom preamble needs FHS5.
+Before downgrading, reissue the plan without the trailing preamble.
 
 Older plans load with sync channel 0 and overlap off. Update all peers
 before changing either field. Older firmware cannot read a saved plan
@@ -537,8 +552,9 @@ Multibyte integers are little-endian.
 The tag separates plans that share a sync frequency. It covers both
 seeds, range, bandwidth, count, SF and CR. With a non-default sync
 channel or overlap, the tag calculation includes one extra byte with
-the channel in bits 0–6 and overlap in bit 7. Default plans retain their
-original tags. Packet lengths stay the same.
+the channel in bits 0–6 and overlap in bit 7. A custom preamble adds
+`0x10000 | preamble` as the final input to the tag. Default plans retain
+their original tags. Packet lengths stay the same.
 
 For example, `50,122525,902,928,125,7,5` uses the 10-byte request
 `2E 00 F7 48 01 00 72 D4 3C D0` at 902.260 MHz. The 16-byte reply

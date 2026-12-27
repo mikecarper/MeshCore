@@ -22,6 +22,8 @@ constexpr size_t RecordSize = 64;
 constexpr size_t PulseOffset = 9;
 constexpr size_t OrderOffset = 11;
 constexpr size_t PulsePlanOffset = 15;
+// FHS5 adds the preamble after the two binary seeds and pulse interval.
+constexpr size_t PreamblePlanOffset = PulsePlanOffset + 2;
 constexpr size_t ScanOffset = RecordSize - 7;
 constexpr size_t OptionsOffset = RecordSize - 5;
 
@@ -34,7 +36,7 @@ inline bool valid(Radio& radio, const HopPlan& p) {
     params.freq = mhz;
     if (!radio.validateProfile(params)) return false;
   }
-  return RadioProfiles::safePreamble(params, HopPlan::Preamble);
+  return RadioProfiles::safePreamble(params, p.preamble);
 }
 
 inline void apply(RadioProfiles& profiles, const HopPlan& p, Mode mode, uint32_t now) {
@@ -55,15 +57,19 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   uint8_t bytes[RecordSize];
   HopPlan p;
   if (!storage::readFixedSettingsFile(fs, Path, bytes, sizeof bytes)
-      || memcmp(bytes, "FHS", 3) || bytes[3] < '1' || bytes[3] > '4' || bytes[4] > uint8_t(Mode::Leader)
+      || memcmp(bytes, "FHS", 3) || bytes[3] < '1' || bytes[3] > '5' || bytes[4] > uint8_t(Mode::Leader)
       || (bytes[3] < '3' && bytes[OptionsOffset]) || bytes[ScanOffset - 1] != 0
       || storage::readLE32(bytes + RecordSize - 4)
           != storage::updateCRC32(0xffffffffUL, bytes, RecordSize - 4)) return false;
-  const size_t offset = bytes[3] == '4' ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
-  if (!HopPlan::parse(reinterpret_cast<const char*>(bytes + offset), p, bytes[OptionsOffset])) return false;
+  const size_t offset = bytes[3] == '5' ? PreamblePlanOffset : bytes[3] == '4' ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
+  if (!HopPlan::parseFields(reinterpret_cast<const char*>(bytes + offset), p, bytes[OptionsOffset], false)) return false;
+  if (bytes[3] == '5') {
+    p.preamble = storage::readLE16(bytes + PulsePlanOffset);
+    if (p.preamble < 8 || p.preamble > RadioProfiles::MaxPreamble) return false;
+  }
   if (bytes[3] != '1') p.spacing_seed = storage::readLE32(bytes + 5);
   uint16_t pulse = FrequencyHopping::DefaultPulseSeconds;
-  if (bytes[3] == '4') {
+  if (bytes[3] >= '4') {
     p.seed = storage::readLE32(bytes + OrderOffset);
     pulse = storage::readLE16(bytes + PulseOffset);
     if (pulse > FrequencyHopping::MaxPulseSeconds) return false;
@@ -84,9 +90,10 @@ inline bool save(FILESYSTEM* fs, HopPlan p, Mode mode, uint16_t scan_seconds, ui
   uint8_t bytes[RecordSize] = {'F', 'H', 'S', '1', uint8_t(mode)};
   // Keep the original record size and CRC. FHS2 stores the extra 32 bits
   // separately so maximum-length decimal plans still fit without truncation.
-  const bool custom = pulse_seconds != FrequencyHopping::DefaultPulseSeconds;
+  const bool symbols = p.preamble != HopPlan::DefaultPreamble;
+  const bool custom = symbols || pulse_seconds != FrequencyHopping::DefaultPulseSeconds;
   if (custom || p.spacing_seed || p.options()) {
-    bytes[3] = custom ? '4' : p.options() ? '3' : '2';
+    bytes[3] = symbols ? '5' : custom ? '4' : p.options() ? '3' : '2';
     bytes[OptionsOffset] = p.options();
     storage::writeLE32(bytes + 5, p.spacing_seed);
   }
@@ -95,7 +102,8 @@ inline bool save(FILESYSTEM* fs, HopPlan p, Mode mode, uint16_t scan_seconds, ui
     storage::writeLE32(bytes + OrderOffset, p.seed);
     p.seed = 1;
   }
-  const size_t offset = custom ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
+  if (symbols) storage::writeLE16(bytes + PulsePlanOffset, p.preamble);
+  const size_t offset = symbols ? PreamblePlanOffset : custom ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
   p.format(reinterpret_cast<char*>(bytes + offset), ScanOffset - offset, false);
   if (scan_seconds != FrequencyHopping::DefaultScanSeconds)
     storage::writeLE16(bytes + ScanOffset, scan_seconds + 1);
@@ -185,7 +193,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     return true;
   }
   if (get) {
-    char plan[64];
+    char plan[74];
     hop.plan.format(plan, sizeof plan);
     if (hop.active()) {
       int used = snprintf(reply, size, "> %s %s %s slot=%u hz=%lu radio2=off", plan, modeName(hop.mode),
@@ -206,7 +214,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
   else if (!strcmp(value, "follow")) mode = Mode::Follow;
   else if (!strcmp(value, "default")) p = HopPlan{};
   else if (strcmp(value, "on") && strcmp(value, "auto") && !HopPlan::parse(value, p)) {
-    snprintf(reply, size, "Err - set fhss count,[orderSeed,[spacingSeed,[syncChannel,[overlap,]]]]lowMHz,highMHz,bwKHz,sf,cr or default|auto|leader|follow|off");
+    snprintf(reply, size, "Err - set fhss count,[orderSeed,[spacingSeed,[syncChannel,[overlap,]]]]lowMHz,highMHz,bwKHz,sf,cr[,preamble] or default|auto|leader|follow|off");
     return true;
   }
   if (mode != Mode::Off && (profiles->primary_temporary || profiles->secondary_temporary

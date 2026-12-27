@@ -2578,6 +2578,7 @@ progress. See [how to read the status](fhss.md#read-the-status).
 | `set fhss 50,902,928,125,7,5` | Default order, uniform 520 kHz spacing, 20-second cycle. |
 | `set fhss 50,,902,928,125,7,5` | Equivalent original blank-seed syntax. |
 | `set fhss 50,123,902,928,125,7,5` | Custom hop order with uniform spacing. |
+| `set fhss 50,123,902,928,125,7,5,48` | Same hop order with a 48-symbol preamble. |
 | `set fhss 50,123,42,902,928,125,7,5` | Order seed 123 and spacing seed 42. |
 | `set fhss 50,122525,0,7,902,928,125,7,5` | Reserve channel 7 for time requests and replies. |
 | `set fhss 50,122525,0,7,1,902,906,125,7,5` | Permit overlapping frequencies within 902-906 MHz. |
@@ -2594,7 +2595,9 @@ progress. See [how to read the status](fhss.md#read-the-status).
 Both timers accept 0–3600 seconds or `default` (60 seconds). Each radio
 saves its own timers. Changing them preserves the current lock.
 
-The last five fields are always `lowMHz,highMHz,bwKHz,sf,cr`. After the
+The radio fields are `lowMHz,highMHz,bwKHz,sf,cr[,preamble]`. The optional
+preamble goes last. Omit it or use `auto`, `0` or `default` for 32 symbols.
+Check the [FHSS channel planner](fhss_planner.md) for airtime and spacing. After the
 count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.
 Blank and `default` use `1,0,0,0` respectively. The sync channel is a frequency
 number from 0 to count minus one. Check its shuffled slot with `get fhss.sync`.

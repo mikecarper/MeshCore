@@ -87,6 +87,7 @@ nav:
           - Battery recovery by board: battery_monitoring.md
           - radio_profiles.md
           - LoRa frequency hopping (FHSS): fhss.md
+          - FHSS channel planner: fhss_planner.md
           - radio_presets.md
           - radio_agc.md
           - fleet_management.md
@@ -154,6 +155,7 @@ extra_css:
   - _stylesheets/telemetry_decoder.css?v=20261022-noise-history
   - _stylesheets/management_decoder.css
   - _stylesheets/filter_tool.css
+  - _stylesheets/fhss_planner.css
   - _stylesheets/preset_test.css?v=20260923-2
   - _stylesheets/esp32_partition_catalog.css?v=20261001-1
 
@@ -166,5 +168,6 @@ extra_javascript:
   - _javascript/telemetry_decoder.js?v=20261109-daily-minmax
   - _javascript/management_decoder.js
   - _javascript/filter_tool.js?v=20261214-sender-drop
+  - _javascript/fhss_planner.js
   - _javascript/preset_test.js?v=20260923-2
   - _javascript/esp32_partition_catalog.js?v=20261001-1

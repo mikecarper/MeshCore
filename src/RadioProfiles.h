@@ -81,7 +81,7 @@ class RadioProfiles {
     RadioProfileParams p;
     p.freq = frequency;
     p.bw = plan.bandwidth();
-    p.preamble = HopPlan::Preamble;
+    p.preamble = plan.preamble;
     p.sf = plan.sf;
     p.cr = plan.cr;
     return p;

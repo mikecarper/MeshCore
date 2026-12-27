@@ -10,13 +10,14 @@ namespace mesh {
 // Keep parsing and channel arithmetic independent of libc float conversion.
 struct HopPlan {
   static constexpr uint8_t MaxChannels = 128;
-  static constexpr uint16_t Preamble = 32;
+  static constexpr uint16_t DefaultPreamble = 32;
   uint32_t seed = 1;
   uint32_t spacing_seed = 0;
   uint32_t low_khz = 902000, high_khz = 928000;
   uint32_t bw_hz = 125000;
   uint8_t count = 64, sf = 7, cr = 5, sync_channel = 0;
   bool overlap = false;
+  uint16_t preamble = DefaultPreamble;
 
   uint8_t options() const { return sync_channel | (overlap ? 0x80 : 0); }
   uint32_t spanHz() const { return (high_khz - low_khz) * 1000U; }
@@ -61,7 +62,7 @@ struct HopPlan {
   bool operator==(const HopPlan& other) const {
     return count == other.count && seed == other.seed && spacing_seed == other.spacing_seed && low_khz == other.low_khz
         && high_khz == other.high_khz && bw_hz == other.bw_hz && sf == other.sf && cr == other.cr
-        && options() == other.options();
+        && options() == other.options() && preamble == other.preamble;
   }
   // Stable across machines. This is a network discriminator, not authentication.
   uint32_t tag() const {
@@ -69,7 +70,8 @@ struct HopPlan {
     const uint32_t fields[] = {seed, spacing_seed, low_khz, high_khz, bw_hz, count, sf, cr};
     for (uint32_t value : fields) h = (h ^ value) * 16777619U;
     // Preserve the deployed plan tag and packet size on default plans.
-    return options() ? (h ^ options()) * 16777619U : h;
+    if (options()) h = (h ^ options()) * 16777619U;
+    return preamble == DefaultPreamble ? h : (h ^ (0x10000U | preamble)) * 16777619U;
   }
   static bool number(const char*& s, uint32_t& out, bool decimal, char end) {
     if (*s < '0' || *s > '9') return false;
@@ -96,15 +98,22 @@ struct HopPlan {
     return true;
   }
   static bool parse(const char* s, HopPlan& out, uint8_t saved_options = 0) {
+    // A final 8 can be CR or preamble. The alternative would put the
+    // old bandwidth in the integer SF field. No supported BW is 5..12
+    // whole kHz, so the trailing form cannot consume a valid old plan.
+    return parseFields(s, out, saved_options, true) || parseFields(s, out, saved_options, false);
+  }
+  static bool parseFields(const char* s, HopPlan& out, uint8_t saved_options, bool trailing) {
     HopPlan p;
     p.sync_channel = saved_options & 0x7f;
     p.overlap = saved_options & 0x80;
     uint32_t n, spreading, coding;
     if (!number(s, n, false, ',') || n < 2 || n > MaxChannels) return false;
-    // The last five fields are always low, high, bandwidth, SF, CR.
+    // The radio tuple is low, high, bandwidth, SF, CR[, preamble].
     // Count delimiters so a frequency can never be mistaken for a seed.
     unsigned commas = 0;
     for (const char* q = s; *q; ++q) if (*q == ',') ++commas;
+    if (trailing && commas) --commas;
     if (commas < 4 || commas > 8) return false;
     for (unsigned i = 0; i < commas - 4; ++i) {
       if (*s == ',') ++s;
@@ -122,10 +131,15 @@ struct HopPlan {
     if (!number(s, p.low_khz, true, ',') || !number(s, p.high_khz, true, ',')
         || !number(s, p.bw_hz, true, ',')
         || !number(s, spreading, false, ',') || spreading < 5 || spreading > 12
-        || !number(s, coding, false, 0) || coding < 4 || coding > 8
+        || !number(s, coding, false, trailing ? ',' : 0) || coding < 4 || coding > 8
         || p.low_khz < 137000 || p.high_khz > 2500000 || p.high_khz <= p.low_khz
         || !p.bw_hz)
       return false;
+    if (trailing && strcmp(s, "default") && strcmp(s, "auto") && strcmp(s, "0")) {
+      uint32_t symbols;
+      if (!number(s, symbols, false, 0) || symbols < 8 || symbols > 65528) return false;
+      p.preamble = uint16_t(symbols);
+    }
     p.count = uint8_t(n);
     p.sf = uint8_t(spreading);
     p.cr = uint8_t(coding);
@@ -139,11 +153,13 @@ struct HopPlan {
       snprintf(extra, sizeof extra, "%lu,%u,%u,", (unsigned long)spacing_seed, unsigned(sync_channel), unsigned(overlap));
     else if (include_options && spacing_seed)
       snprintf(extra, sizeof extra, "%lu,", (unsigned long)spacing_seed);
-    snprintf(out, capacity, "%u,%lu,%s%lu.%03lu,%lu.%03lu,%lu.%03lu,%u,%u",
+    int used = snprintf(out, capacity, "%u,%lu,%s%lu.%03lu,%lu.%03lu,%lu.%03lu,%u,%u",
         unsigned(count), (unsigned long)seed, extra,
         (unsigned long)(low_khz / 1000), (unsigned long)(low_khz % 1000),
         (unsigned long)(high_khz / 1000), (unsigned long)(high_khz % 1000),
         (unsigned long)(bw_hz / 1000), (unsigned long)(bw_hz % 1000), unsigned(sf), unsigned(cr));
+    if (include_options && preamble != DefaultPreamble && used >= 0 && size_t(used) < capacity)
+      snprintf(out + used, capacity - used, ",%u", unsigned(preamble));
   }
 };
 

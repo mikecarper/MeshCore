@@ -721,7 +721,7 @@ public:
       bool temporary, const uint32_t* timings = nullptr) override;
   uint16_t profilePreamble(uint8_t profile) const override {
 #if MESH_ENABLE_FHSS
-    if (!profile && _profiles.hoppingActive()) return mesh::HopPlan::Preamble;
+    if (!profile && _profiles.hoppingActive()) return _profiles.hopping.plan.preamble;
 #endif
     const auto& p = _profiles.params(profile);
     return _profiles.preamble(profile, rxPowerSavingPreambleForParams(p.sf, p.bw));
