@@ -1,4 +1,7 @@
 #include "MyMesh.h"
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+#include <helpers/esp32/ScanWorker.h>
+#endif
 #if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
 #include <helpers/esp32/ObserverHostname.h>
 #endif
@@ -166,11 +169,18 @@ bool MyMesh::storePost(const mesh::Identity &author, const char *postData) {
   if (timestamp <= last_room_timestamp) timestamp = last_room_timestamp + 1;
   if (timestamp == 0) return false;
   if (room_history_enabled) {
-    if ((room_history_state.needs_repair
-          || room_history_state.total_records >= mesh::ROOM_HISTORY_JOURNAL_RECORDS)
-        && !snapshotRoomHistory()) return false;
-    if (!mesh::appendRoomHistory(_fs, room_history_state, author.pub_key,
-                                timestamp, postData)) return false;
+    auto persist = [&]() {
+      if ((room_history_state.needs_repair
+            || room_history_state.total_records >= mesh::ROOM_HISTORY_JOURNAL_RECORDS)
+          && !snapshotRoomHistory()) return false;
+      return mesh::appendRoomHistory(_fs, room_history_state, author.pub_key,
+                                     timestamp, postData);
+    };
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+    if (!mesh::esp32::saveWhileHopping(_radio, persist)) return false;
+#else
+    if (!persist()) return false;
+#endif
   }
   int idx = next_post_idx;
   // TODO: suggested postData format: <title>/<descrption>
@@ -4744,7 +4754,13 @@ void MyMesh::loop() {
 
   // is pending dirty contacts write needed?
   if (dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry)) {
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+    const bool saved = mesh::esp32::saveWhileHopping(_radio, [this]() {
+      return acl.save(_fs, MyMesh::saveFilter);
+    });
+#else
     const bool saved = acl.save(_fs, MyMesh::saveFilter);
+#endif
     if (saved) {
       mesh::resetLazyPersistenceAfterSuccess(
           dirty_contacts_expiry, contacts_save_failures);

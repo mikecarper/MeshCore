@@ -685,6 +685,9 @@ void MyMesh::removeHeldOneKeyDM(uint8_t index) {
 #if defined(OTA_SHARED_COMPANION_QUEUE)
 mesh::ota::OtaContext* MyMesh::acquireOfflineQueueForOta(void* owner) {
   MyMesh* mesh = static_cast<MyMesh*>(owner);
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+  mesh->_store->scanStorage().stop();
+#endif
   return mesh->offline_queue.acquire(mesh->offline_queue_len, mesh->offline_queue_head);
 }
 
@@ -13904,8 +13907,27 @@ void MyMesh::servicePersistence() {
   const bool advert_write_due = _store->isAdvertWriteDue(_ms->getMillis());
   const bool service_advert = advert_write_due
       && (!contact_write_due || _advert_write_next);
+#if MESH_ENABLE_FHSS
+  if (!contact_write_due && !advert_write_due) return;
+  auto& storage = _store->scanStorage();
+  if (!storage.poll()) return;
+  bool can_scan = _radio_available && !_primary_radio_blocked;
+#if defined(OTA_SHARED_COMPANION_QUEUE)
+  // The OTA scratch and the worker stack have mutually exclusive lifetimes.
+  can_scan = can_scan && offline_queue.capacity() == OFFLINE_QUEUE_SIZE;
+#endif
+  storage.setRadio(can_scan ? _radio : nullptr);
+#endif
   if (service_advert) {
-    _store->serviceAdvertWrites(_ms->getMillis());
+#if MESH_ENABLE_FHSS
+    if (storage.enabled()) {
+      const uint32_t now = _ms->getMillis();
+      storage.exclusive(_radio, [this, now]() { _store->serviceAdvertWrites(now); });
+    } else
+#endif
+    {
+      _store->serviceAdvertWrites(_ms->getMillis());
+    }
     _advert_write_next = false;
     return;
   }

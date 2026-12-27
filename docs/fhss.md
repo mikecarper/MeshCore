@@ -263,6 +263,20 @@ does not increment it. A successful retry lets hopping continue immediately.
 If both attempts fail, the radio waits one second before trying again.
 The slot clock keeps running during that wait.
 
+### ESP32 storage and timing
+
+While hopping, ESP32 radios give the radio loop priority over background
+flash writes. Dual-core boards run the storage task on the other core.
+Single-core boards such as the ESP32-C3 let the radio loop interrupt the
+storage task. An individual flash operation can still briefly pause both.
+
+This covers Companion contact and advert saves, Terminal Chat contact
+saves, scheduled access list saves on infrastructure nodes, and persistent
+room posts. A Companion that shares its offline queue with OTA releases the
+storage task before borrowing the queue. It uses the usual save path until
+OTA returns the queue. The usual path also handles low-memory conditions
+when the storage task cannot start.
+
 ### Who answers a time request
 
 1. **Listen first.** A searching radio scans data frequencies in hop order,

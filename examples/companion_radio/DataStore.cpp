@@ -3244,6 +3244,9 @@ bool DataStore::truncateLegacyContacts(uint16_t remaining_contacts) {
 #if defined(ESP32_PLATFORM)
 void DataStore::cancelContactWrite() {
   if (_contact_write == nullptr) return;
+#if MESH_ENABLE_FHSS
+  _scan_storage.cancel();
+#endif
   const bool uncertain = _contact_write->outcome()
       == mesh::ContactFileTransaction::Outcome::Indeterminate;
   if (uncertain) {
@@ -3284,6 +3287,14 @@ bool DataStore::serviceContactWrite(DataStoreHost* host,
     explicit ServiceGuard(bool& value) : active(value) { active = true; }
     ~ServiceGuard() { active = false; }
   } guard(_contact_write_servicing);
+#if MESH_ENABLE_FHSS
+  if (!_scan_storage.poll()) return true;
+  using Progress = mesh::ContactFileTransaction::CommitProgress;
+  if (_scan_storage.result() == Progress::Failed) {
+    cancelContactWrite();
+    return false;
+  }
+#endif
   if (hasIncompleteContactLoad()) {
     cancelContactWrite();
     return false;
@@ -3334,6 +3345,12 @@ bool DataStore::serviceContactWrite(DataStoreHost* host,
     // The revision/session guard above also applies to every setup step.
     // Keep initialization separate from serialization, including its final
     // buffer configuration, so transports are serviced between operations.
+#if MESH_ENABLE_FHSS
+    if (_scan_storage.enabled()) {
+      _scan_storage.setup(*_contact_write);
+      return true;
+    }
+#endif
     const auto progress = _contact_write->serviceBegin(true);
     if (progress == mesh::ContactFileTransaction::BeginProgress::Failed) {
       cancelContactWrite();
@@ -3357,9 +3374,14 @@ bool DataStore::serviceContactWrite(DataStoreHost* host,
 #endif
     if (contact != nullptr) {
       uint8_t record[mesh::storage::CONTACT_RECORD_SIZE];
-      if (serializeContactRecord(*contact, record)
-          && _contact_write->write(record, sizeof(record)) == sizeof(record)) {
-        return true;
+      if (serializeContactRecord(*contact, record)) {
+#if MESH_ENABLE_FHSS
+        if (_scan_storage.enabled()) {
+          _scan_storage.write(*_contact_write, record);
+          return true;
+        }
+#endif
+        if (_contact_write->write(record, sizeof(record)) == sizeof(record)) return true;
       }
       cancelContactWrite();
       return false;
@@ -3384,7 +3406,18 @@ bool DataStore::serviceContactWrite(DataStoreHost* host,
 #endif
   // Keep the 64-byte CRC scratch while verifying at most 512 bytes per
   // background pass; transports run between these bounded batches.
-  const auto progress = _contact_write->serviceCommit(true, 8, true);
+  const auto progress = [&]() {
+#if MESH_ENABLE_FHSS
+    // Keep cold-path publication and handle updates in the same foreground
+    // pass. With inline paths the revision guard preserves concurrent edits.
+    if (_scan_storage.result() != Progress::Pending) return _scan_storage.result();
+    if (_scan_storage.enabled()) {
+      return _scan_storage.commit(*_contact_write,
+          MESH_CONTACT_CACHE && _contact_write->readyToPublish());
+    }
+#endif
+    return _contact_write->serviceCommit(true, 8, true);
+  }();
   if (progress == mesh::ContactFileTransaction::CommitProgress::Pending) {
     return true;
   }
@@ -3403,6 +3436,9 @@ bool DataStore::serviceContactWrite(DataStoreHost* host,
     if (!filter || filter(*contact)) paths.publish(contact->path_ref.handle(), index++);
   }
   paths.endCommit(true);
+#endif
+#if MESH_ENABLE_FHSS
+  _scan_storage.cancel();
 #endif
   delete _contact_write;
   _contact_write = nullptr;

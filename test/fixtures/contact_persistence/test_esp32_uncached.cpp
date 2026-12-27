@@ -6,6 +6,10 @@
 #include <helpers/ContactFileTransaction.h>
 #include <helpers/FileRead.h>
 #include "packet_under_test.h"
+#if MESH_ENABLE_FHSS
+#include "ScanWorkerMocks.h"
+#include <helpers/esp32/ScanStorage.h>
+#endif
 
 static_assert(MESH_CONTACT_CACHE == 0,
               "This fixture must exercise PSRAM/explicit inline-path storage");
@@ -67,6 +71,9 @@ class DataStore {
 #include "contact_recovery_state_under_test.h"
 #include "contact_write_state_under_test.h"
 public:
+#if MESH_ENABLE_FHSS
+  mesh::esp32::ScanStorage _scan_storage;
+#endif
   explicit DataStore(FakeFilesystem& fs) : _fs(&fs) {}
   ~DataStore();
   FakeFilesystem* _getContactsChannelsFS() const { return _fs; }
@@ -773,9 +780,110 @@ void deferredCleanupThroughActualDataStore() {
   bootCheck(h);
 }
 
+#if MESH_ENABLE_FHSS
+void hoppingStorage() {
+  SPIFFS = FakeFilesystem();
+  Host h = table(350);
+  DataStore store(SPIFFS);
+  mesh::Radio radio;
+  auto& io = store._scan_storage;
+  io.setRadio(&radio);
+  assert(!io.enabled() && tasks == 0);
+  radio.active = true;
+  refuse_task = true;
+  io.setRadio(&radio);
+  assert(!io.enabled() && tasks == 0);
+  assert(store.markContactDirty(h.contacts[0]));
+  drain(store, h);
+  refuse_task = false;
+  io.setRadio(&radio);
+  assert(io.enabled() && tasks == 1);
+  auto step = [&]() { return store.serviceContactWrites(&h, nullptr); };
+  h.contacts[0] = contact(791);
+  assert(store.markContactDirty(h.contacts[0]));
+  assert(step()); // allocate a transaction
+  stall_ticks = 800;
+  assert(step()); // enqueue first metadata probe
+  const unsigned probes = SPIFFS.metadata_probes;
+  for (unsigned i = 0; i < 800; ++i) {
+    assert(step() && SPIFFS.metadata_probes == probes);
+    radio.loop();
+  }
+  // Modify the table during publication. The new revision must survive
+  // completion of the previous snapshot and be saved before going idle.
+  for (unsigned i = 0; i < 2000 && !store.readyToPublish(); ++i) {
+    assert(step());
+    io.finish();
+  }
+  assert(store.readyToPublish() && step());
+  h.contacts[3] = contact(892);
+  assert(store.markContactDirty(h.contacts[3]));
+  assert(step() && store.hasPendingContactWrites());
+  for (unsigned i = 0; i < 2000 && store.hasPendingContactWrites(); ++i) assert(step());
+  assert(!store.hasPendingContactWrites());
+  bootCheck(h);
+
+  // A failed worker must surface to the retry policy. A forced reboot flush
+  // waits for an outstanding operation before replacing its transaction.
+  SPIFFS.metadata_error = true;
+  assert(store.markContactDirty(h.contacts[5]));
+  assert(step() && step() && !step() && store.hasPendingContactWrites());
+  SPIFFS.metadata_error = false;
+  h.contacts[5] = contact(893);
+  assert(store.markContactDirty(h.contacts[5]));
+  assert(step() && step());
+  // A shared OTA queue takes over the memory only after an in-flight write
+  // has completed. Finish the transaction without a worker, then resume.
+  io.stop();
+  assert(!io.enabled());
+  drain(store, h);
+  assert(tasks == 1);
+  io.setRadio(&radio);
+  assert(io.enabled() && tasks == 2);
+  h.contacts[6] = contact(894);
+  assert(store.markContactDirty(h.contacts[6]));
+  assert(step() && step());
+  assert(store.flushContactWrites(&h, nullptr));
+  bootCheck(h);
+
+  stall_ticks = 1600;
+  unsigned calls = 0;
+  assert(!mesh::esp32::saveWhileHopping(&radio, [&]() {
+    assert(running);
+    ++calls;
+    return false;
+  }));
+  assert(calls == 1 && radio.polls == 2400);
+  // Cached paths must swap handles in the same pass as the final renames.
+  // The foreground can still service RF during that exclusive operation.
+  mesh::ContactFileTransaction txn(&SPIFFS, "/cached", companionPathPresence);
+  uint8_t record[mesh::storage::CONTACT_RECORD_SIZE];
+  assert(serializeContactRecord(h.contacts[0], record));
+  io.write(txn, record);
+  const auto expected = std::vector<uint8_t>(record, record + sizeof(record));
+  memset(record, 0, sizeof(record));  // the worker owns a copy
+  io.finish();
+  using Progress = mesh::ContactFileTransaction::CommitProgress;
+  for (unsigned i = 0; i < 12 && !txn.readyToPublish(); ++i) {
+    assert(io.commit(txn, false) == Progress::Pending);
+    io.finish();
+    assert(io.result() == Progress::Pending);
+  }
+  assert(txn.readyToPublish());
+  stall_ticks = 800;
+  assert(io.commit(txn, true) == Progress::Succeeded);
+  assert(radio.polls == 3200 && SPIFFS.files.at("/cached") == expected);
+  io.cancel();
+  radio.active = false;
+  assert(mesh::esp32::saveWhileHopping(&radio, []() { return !running; }));
+}
+#endif
+
 int main() {
 #if defined(CONTACT_BUFFER_BENCHMARK)
   bufferedAdmissionBenchmark();
+#elif MESH_ENABLE_FHSS
+  hoppingStorage();
 #else
   deferredCleanupThroughActualDataStore();
   boundedFullTableAndFirstSave();

@@ -222,7 +222,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
     def no_core_dump():
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 
-    def check_fifo(self, count, slow, chip, fast=32, board=None):
+    def check_fifo(self, count, slow, chip, fast=32, board=None, wifi=False):
         source = self.work / 'test.cpp'; source.write_text(self.fixture(), encoding='ascii')
         binary = self.work / 'test'
         sources = [ROOT / 'src/helpers/ota' / name for name in (
@@ -231,7 +231,8 @@ class CompanionRtcQueueTests(unittest.TestCase):
         result = subprocess.run(self.compiler + ['-std=c++17', '-Os', '-DNDEBUG',
             '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Wno-sign-compare',
             '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie',
-            '-DESP32_PLATFORM=1', '-DCOMPANION_RADIO_FULL=1', '-DENABLE_OTA=1',
+            '-DESP32_PLATFORM=1', '-DENABLE_OTA=1',
+            *(['-DENABLE_WIFI_INTERFACE=1', '-DMESH_CONTACT_CACHE=1'] if wifi else ['-DCOMPANION_RADIO_FULL=1']),
             *(['-D' + board + '=1'] if board else []),
             *(['-DMESH_NOTIFY_RTC_SETTINGS=1'] if board == 'MESHADVENTURER' else []),
             '-DCONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=1', '-DCONFIG_IDF_TARGET_' + chip + '=1',
@@ -256,6 +257,9 @@ class CompanionRtcQueueTests(unittest.TestCase):
 
     def test_xiao_c3_retains_all_216_frames_during_real_ota(self):
         self.check_fifo(216, 0, 'ESP32C3', fast=36, board='ARDUINO_XIAO_ESP32C3')
+
+    def test_xiao_c3_wifi_keeps_all_256_frames(self):
+        self.check_fifo(256, 0, 'ESP32C3', fast=32, board='ARDUINO_XIAO_ESP32C3', wifi=True)
 
     def test_s3_boards_retain_all_256_frames_during_real_ota(self):
         for frames in (32, 34):

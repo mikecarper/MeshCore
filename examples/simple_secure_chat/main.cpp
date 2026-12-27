@@ -4,6 +4,9 @@
 #include <helpers/BatteryCalibrationStore.h>
 #include <Arduino.h>   // needed for PlatformIO
 #include <Mesh.h>
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+#include <helpers/esp32/ScanWorker.h>
+#endif
 #if MESH_PACKET_LOGGING
   #include <helpers/SerialPacketLog.h>
 #endif
@@ -152,6 +155,14 @@ class MyMesh : public BaseChatMesh, ContactVisitor {
   }
 
   void saveContacts() {
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+    mesh::esp32::saveWhileHopping(_radio, [this]() { return writeContacts(); });
+#else
+    writeContacts();
+#endif
+  }
+
+  bool writeContacts() {
 #if defined(NRF52_PLATFORM)
     _fs->remove("/contacts");
     File file = _fs->open("/contacts", FILE_O_WRITE);
@@ -177,10 +188,15 @@ class MyMesh : public BaseChatMesh, ContactVisitor {
         success = success && (file.write((uint8_t *) &c.last_advert_timestamp, 4) == 4);
         success = success && (file.write(c.out_path, 64) == 64);
 
-        if (!success) break;  // write failed
+        if (!success) {
+          file.close();
+          return false;
+        }
       }
       file.close();
+      return true;
     }
+    return false;
   }
 
   void setClock(uint32_t timestamp) {

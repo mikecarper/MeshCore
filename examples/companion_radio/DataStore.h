@@ -16,6 +16,9 @@
 #endif
 #if defined(ESP32_PLATFORM)
 namespace mesh { class ContactFileTransaction; }
+#if MESH_ENABLE_FHSS
+#include <helpers/esp32/ScanStorage.h>
+#endif
 #endif
 #if COMPANION_FEATURE_READER
 #include <helpers/bible/Reader.h>
@@ -86,6 +89,9 @@ class DataStore
   bool prepareContactSave();
 #endif
 #if defined(ESP32_PLATFORM)
+#if MESH_ENABLE_FHSS
+  mesh::esp32::ScanStorage _scan_storage;
+#endif
   const char* _prefs_recovery_source = nullptr;
   const char* _channel_recovery_source = nullptr;
   mesh::ContactFileTransaction* _contact_write = nullptr;
@@ -292,6 +298,9 @@ public:
   bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len);
   bool deleteBlobByKey(const uint8_t key[], int key_len);
 #if defined(ESP32_PLATFORM)
+#if MESH_ENABLE_FHSS
+  mesh::esp32::ScanStorage& scanStorage() { return _scan_storage; }
+#endif
   bool queueAdvertByKey(const uint8_t key[], int key_len,
                         const uint8_t src_buf[], uint8_t len);
   bool serviceAdvertWrites(uint32_t now);

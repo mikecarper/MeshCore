@@ -1,4 +1,7 @@
 #include "SensorMesh.h"
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+#include <helpers/esp32/ScanWorker.h>
+#endif
 #include <helpers/BatteryCutoff.h>
 #include <helpers/HardwareCommand.h>
 #if defined(USE_LR2021) && defined(MESHNOLOGY_W12) && defined(MESH_ENABLE_LR2021_AUTO_XTRIM) && MESH_ENABLE_LR2021_AUTO_XTRIM
@@ -1851,7 +1854,13 @@ void SensorMesh::loop() {
 
   // pending dirty contacts write needed?
   if (dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry)) {
+#if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
+    const bool saved = mesh::esp32::saveWhileHopping(_radio, [this]() {
+      return acl.save(_fs);
+    });
+#else
     const bool saved = acl.save(_fs);
+#endif
     if (saved) {
       mesh::resetLazyPersistenceAfterSuccess(
           dirty_contacts_expiry, contacts_save_failures);

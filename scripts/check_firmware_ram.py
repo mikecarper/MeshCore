@@ -324,6 +324,13 @@ def requirements(platform, defines, target):
             parts["uart_bridge_and_driver"] = 3072
     elif platform == "ESP32_PLATFORM":
         parts["core_tasks_usb_filesystems"] = 24576
+        # The shared Companion joins and deletes ScanWorker before acquiring
+        # the OTA queue and won't restart it while borrowed. Only those builds
+        # can reuse the larger 8192-byte ota_source_scratch allowance below.
+        shares_ota = companion and "OTA_SHARED_COMPANION_QUEUE" in defines and "ENABLE_OTA" in defines
+        if integer(defines, "MESH_ENABLE_FHSS", 0) and not shares_ota:
+            # 5120-byte internal stack, TCB, semaphore and allocator overhead.
+            parts["fhss_storage_worker"] = 6144
         if integer(defines, "MESH_CONTACT_CACHE", 0):
             # The new explicit cache opt-in retains a contact-path reader:
             # allow 4096 bytes of stdio buffering plus 2048 for its File/VFS

@@ -35,7 +35,9 @@
 #else
 #define COMPANION_RTC_CLASSIC_OFFLINE_QUEUE 0
 #endif
-#if !defined(COMPANION_RADIO_FULL)
+#if !defined(COMPANION_RADIO_FULL) && !(defined(ARDUINO_XIAO_ESP32C3) && \
+    defined(CONFIG_IDF_TARGET_ESP32C3) && defined(ENABLE_WIFI_INTERFACE) && \
+    MESH_CONTACT_CACHE && OFFLINE_QUEUE_SIZE == 256 && COMPANION_RTC_FAST_OFFLINE_FRAMES == 32)
 #error "RTC offline frames require a qualified ESP32 Companion recipe"
 #endif
 #if !defined(CONFIG_IDF_TARGET_ESP32C3) && !defined(CONFIG_IDF_TARGET_ESP32S3) && \

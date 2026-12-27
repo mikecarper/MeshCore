@@ -5174,6 +5174,11 @@ apply_companion_radio_full_profile() {
     heltec_tracker_v2_companion_radio_full_*)
       append_platformio_build_unflags "-DMAX_CONTACTS=350 -DOFFLINE_QUEUE_SIZE=256"
       local offline_frame_count=224
+      if [[ "${env_name,,}" == xiao_c3_companion_radio_full ]]; then
+        # Replace the standalone WiFi recipe's cache and RTC overrides.
+        # Full selects its own cache policy and 36-frame RTC bank below.
+        append_platformio_build_unflags "-DMESH_CONTACT_CACHE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32"
+      fi
       if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
         offline_frame_count=216
       elif [[ "${env_name,,}" == heltec_tracker_v2_companion_radio_full_* ]]; then

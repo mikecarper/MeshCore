@@ -248,6 +248,19 @@ int main() { return 0; }
                                       str(probe)], text=True, capture_output=True, timeout=30)
             self.assertEqual(checked.returncode, 0, checked.stderr)
 
+    def test_fhss_storage_task_is_budgeted_only_on_esp32(self):
+        for platform in ("ESP32_PLATFORM", "NRF52_PLATFORM"):
+            for role in ("companion_radio_wifi", "repeater", "room_server", "sensor", "terminal_chat"):
+                target = "Xiao_C3_" + role
+                ordinary = ram.requirements(platform, {}, target)
+                hopping = ram.requirements(platform, {"MESH_ENABLE_FHSS": 1}, target)
+                self.assertEqual(hopping["required_heap_bytes"] - ordinary["required_heap_bytes"],
+                                 6144 if platform == "ESP32_PLATFORM" else 0)
+        shared = {"MESH_ENABLE_FHSS": 1, "ENABLE_OTA": 1, "OTA_SHARED_COMPANION_QUEUE": 1}
+        policy = ram.requirements("ESP32_PLATFORM", shared, "Xiao_C3_companion_radio_full")
+        self.assertNotIn("fhss_storage_worker", policy["components"])
+        self.assertEqual(policy["components"]["ota_source_scratch"], 8192)
+
     def test_explicit_esp32_contact_cache_adds_reader_allowance(self):
         flags = {"BLE_PIN_CODE": 123456, "DISPLAY_CLASS": "SSD1306Display",
                  "MAX_CONTACTS": 160, "MAX_GROUP_CHANNELS": 8,

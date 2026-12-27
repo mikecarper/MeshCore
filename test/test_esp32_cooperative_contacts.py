@@ -14,6 +14,12 @@ class UncachedESPContactsTest(unittest.TestCase):
     def test_actual_psram_cache_policy_and_cooperative_durability(self):
         self.run_fixture(["-DBOARD_HAS_PSRAM=1"])
 
+    def test_hopping_worker_during_contact_writes(self):
+        for unicore in (0, 1):
+            with self.subTest(unicore=unicore):
+                self.run_fixture(["-DBOARD_HAS_PSRAM=1", "-DMESH_ENABLE_FHSS=1",
+                                  f"-DCONFIG_FREERTOS_UNICORE={unicore}"])
+
     def test_explicit_uncached_qualification_configuration(self):
         self.run_fixture(["-DMESH_CONTACT_CACHE=0"])
 
@@ -149,6 +155,14 @@ class UncachedESPContactsTest(unittest.TestCase):
             fixture = (ROOT / "test/fixtures/contact_persistence/test_esp32_uncached.cpp").read_text()
             fixture = fixture.replace('#include <helpers/ContactFileTransaction.h>',
                                       '#include "transaction_under_test.h"')
+            if "-DMESH_ENABLE_FHSS=1" in policy:
+                (temp / "freertos").mkdir()
+                for name in ("freertos/FreeRTOS.h", "freertos/task.h", "freertos/semphr.h", "Dispatcher.h"):
+                    (temp / name).touch()
+                (temp / "helpers").mkdir()
+                (temp / "helpers/ContactFileTransaction.h").write_text('#include "transaction_under_test.h"')
+                (temp / "ScanWorkerMocks.h").write_text(
+                    (ROOT / "test/fixtures/contact_persistence/ScanWorkerMocks.h").read_text())
             (temp / "test.cpp").write_text(fixture)
             packet = (ROOT / "src/Packet.cpp").read_text()
             (temp / "packet_under_test.h").write_text("namespace mesh {\n" + "\n".join(
@@ -165,8 +179,7 @@ class UncachedESPContactsTest(unittest.TestCase):
                 "-DESP32_PLATFORM=1", "-DCOMPANION_RADIO_FULL=1", *policy, *benchmark_options,
                 "-I", str(ROOT / "test/fixtures/contact_cache/mocks"),
                 "-I", str(ROOT / "test/fixtures/contact_cache"),
-                "-I", str(ROOT / "lib/ed25519"), "-I", str(ROOT / "src"),
-                "-I", str(temp),
+                "-I", str(temp), "-I", str(ROOT / "lib/ed25519"), "-I", str(ROOT / "src"),
                 str(temp / "test.cpp"),
                 "-lcrypto", "-o", str(binary),
             ], capture_output=True, text=True)
