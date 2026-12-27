@@ -253,7 +253,7 @@ int main() {
   peer.acceptSample(5116);
   peer.tick(5410); h.tick(780);
   assert(peer.canStart(5410) && peer.targetMHz()==h.targetMHz());
-  peer.tick(95116); assert(peer.needsStart() && !peer.canStart(95126));
+  peer.tick(5116+peer.MinHoldMs); assert(peer.needsStart() && !peer.canStart(5126+peer.MinHoldMs));
 
   // A busy originator does not restart at slot zero after 90 seconds.
   for (unsigned i=1;i<500;i++) {
@@ -282,7 +282,8 @@ int main() {
   peer.capture(peer.targetMHz(),919,100); peer.acceptSample(921);
   assert(!strcmp(peer.status(),"locked"));
   peer.tick(1211); assert(peer.canStart(1211));
-  peer.tick(91000); assert(!peer.canStart(91010) && !strcmp(peer.status(),"search"));
+  peer.tick(921+peer.MinHoldMs);
+  assert(!peer.canStart(931+peer.MinHoldMs) && !strcmp(peer.status(),"search"));
 
   // Measure freshness from RX_DONE. A packet can span several hops, an
   // entire permutation, and the 32-bit millisecond rollover.
@@ -368,10 +369,11 @@ int main() {
       assert(scanner.acceptSample(at+when));
       scanner.tick(at+when+20000);
       assert(!strcmp(scanner.status(),"locked") && !strcmp(scanner.syncStatus(),"idle"));
-      scanner.tick(at+when+90000);
+      const auto expired=at+when+scanner.MinHoldMs;
+      scanner.tick(expired);
       assert(scanner.scanning());
-      scanner.tick(at+when+93999); assert(scanner.scanning());
-      scanner.tick(at+when+94000); assert(!scanner.scanning() && scanner.controlDue(at+when+94050));
+      scanner.tick(expired+3999); assert(scanner.scanning());
+      scanner.tick(expired+4000); assert(!scanner.scanning() && scanner.controlDue(expired+4050));
     }
     scanner.start(p,Mode::Auto,at); scanner.beginSync(at,0); scanner.tick(at+200);
     assert(scanner.requestTime(at+200) && scanner.slot()==0 && scanner.controlDue(at+250));
@@ -427,7 +429,7 @@ int main() {
       assert(!a.canStart(t+394,true));
       a.tick(t+410); assert(a.slot()==next && a.canStart(t+410));
       a.sent(); assert(a.lastTxSlot()==next);
-      a.tick(t+410+FrequencyHopping::HoldMs);
+      a.tick(t+410+FrequencyHopping::MinHoldMs);
       assert(a.scanning() && a.slot()==sync);
     }
   }
@@ -722,6 +724,46 @@ int main() {
     h.capture(h.frequencyHz(slot%p.count)/1000000.f,end,100);
     return h.acceptSample(end+1);
   };
+  // Each minute confirmed by a peer earns another minute of hold.
+  // Silence, duplicate frames, requests and single outliers earn nothing.
+  for (Mode mode : {Mode::Auto,Mode::Follow}) {
+    h.start(p,mode,base); h.beginSync(base,0);
+    if (mode==Mode::Follow) {
+      h.capture(low,base+110,100); h.receiveControl(req,14,base+111);
+      assert(!h.lockHoldMs());
+    }
+    assert(inject(1,0) && h.lockHoldMs()==180000);
+    for (unsigned minute=1;minute<=13;++minute) {
+      const unsigned slot=1+minute*150;
+      assert(inject(slot,0) && !inject(slot,0));
+      assert(h.lockHoldMs()==(minute<12 ? 180000+60000*minute : 900000));
+    }
+    run("get fhss.sync"); assert(strstr(reply," hold_s=900"));
+    const auto last=base+13*60000+516;
+    const auto expiry=last+900000;
+    assert(!inject(1+13*150+30,80));
+    uint8_t ask[8];
+    peer.start(p,Mode::Auto,last); peer.beginSync(last,0);
+    assert(peer.requestTime(last) && peer.writeControl(ask,last+50)==8);
+    h.capture(low,expiry-500,100); h.receiveControl(ask,8,expiry-500);
+    h.tick(expiry-1);
+    assert(!strcmp(h.status(),"locked"));
+    h.tick(expiry);
+    assert(!strcmp(h.status(),"search") && !h.lockHoldMs() && !h.canStart(expiry+10));
+    run("get fhss.sync"); assert(!strstr(reply," hold_s="));
+    const unsigned next=(expiry-base)/h.SlotMs+1;
+    assert(inject(next,0));
+    if (mode==Mode::Follow) {
+      assert(!strcmp(h.status(),"tentative") && !h.lockHoldMs());
+      assert(inject(next+1,0));
+    }
+    assert(h.lockHoldMs()==180000);
+  }
+  acquire(Mode::Auto);
+  assert(inject(151,0) && h.lockHoldMs()>240000);
+  assert(!inject(181,80) && inject(182,80));
+  assert(h.recoveries()==1 && h.lockHoldMs()==180000);
+  acquire(Mode::Auto);
   assert(!inject(2,40) && !inject(3,40)); // recent healthy timing
   // Reject even after accounting for the earliest and latest TX starts.
   assert(!inject(28,-206) && !inject(29,-206));
@@ -738,7 +780,7 @@ int main() {
   // A lone outlier cannot extend lock. Leaders record peer phase only.
   acquire(Mode::Auto);
   assert(!inject(62,-125));
-  h.tick(base+516+h.HoldMs);
+  h.tick(base+516+h.lockHoldMs());
   assert(!strcmp(h.status(),"search") && !h.recoveries());
   h.start(p,Mode::Leader,base); h.beginSync(base,0);
   assert(!inject(30,100) && !inject(31,100) && !h.recoveries());
@@ -762,6 +804,44 @@ int main() {
   // window there every visit would systematically miss one drift direction.
   HopPlan sparse;
   sparse.count=50; sparse.seed=122525;
+  // Mercerwood RAK4631: replay the gap between probe 283 (hop 14)
+  // and 288 (hop 18), including retune latency and millis() rollover.
+  for (unsigned delay : {0U,6U,12U}) {
+    const uint32_t start=UINT32_MAX-120000;
+    FrequencyHopping rx;
+    rx.start(sparse,Mode::Follow,start);
+    rx.beginSync(start,0);
+    for (unsigned slot : {16U,64U}) {
+      const auto done=start+slot*400+115;
+      rx.capture(rx.frequencyHz(slot%50)/1000000.f,done,100);
+      assert(rx.acceptSample(done));
+    }
+    assert(!strcmp(rx.status(),"locked"));
+    assert(rx.lockHoldMs()==180000);
+    unsigned ms=64*400+115+90000;
+    for (unsigned slot : {318U,373U}) {
+      const auto tx=slot*400+10;
+      for (;ms<=tx;++ms) {
+        const auto previous=rx.targetHz();
+        rx.tick(start+ms);
+        assert(!rx.scanning() && !rx.controlDue(start+ms));
+        if (rx.targetHz()!=previous) {
+          ms+=delay;
+          rx.tuned(start+ms);
+        }
+      }
+      assert(ms==tx+1 && rx.targetHz()==rx.frequencyHz(slot%50));
+      assert(rx.canStart(start+tx));
+      const auto done=start+tx+100;
+      rx.capture(rx.targetMHz(),done,100);
+      assert(rx.acceptSample(done));
+      ms=tx+101;
+    }
+    assert(!strcmp(rx.status(),"locked") && rx.usingDataPhase() && !rx.lastEpoch());
+    assert(rx.lockHoldMs()==180000+(373-64)*400-5);
+    rx.tick(start+374*400+10);
+    assert(rx.canStart(start+374*400+10));
+  }
   for (int skew : {-200,200}) {
     for (unsigned first=28;first<77;++first) {
       if (first%sparse.count<2) continue; // slot zero and its protected tail

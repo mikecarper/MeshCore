@@ -154,7 +154,8 @@ class FrequencyHopping {
   static constexpr uint8_t RequestBytes = 8, TimeBytes = 14;
   static constexpr uint32_t SlotMs = 400;
   static constexpr uint32_t TxOpen = 10, TxClose = 20, TxMid = (TxOpen + TxClose) / 2;
-  static constexpr uint32_t HoldMs = 90000;
+  static constexpr uint32_t AcquisitionMs = 90000;
+  static constexpr uint32_t MinHoldMs = 180000, MaxHoldMs = 900000;
   static constexpr uint32_t RecoveryMs = 10000;
   static constexpr int32_t HalfSlot = SlotMs / 2, TrackMs = 16;
   static constexpr uint16_t DefaultScanSeconds = 60, MaxScanSeconds = 3600;
@@ -174,6 +175,9 @@ class FrequencyHopping {
   uint8_t syncSlot() const { return sync_slot_; }
   uint8_t lastTxSlot() const { return last_tx_slot_; }
   uint32_t dataStarts() const { return data_starts_; }
+  uint32_t lockHoldMs() const {
+    return locked_ && !originating_ && mode != Mode::Leader ? hold_ms_ : 0;
+  }
   uint32_t frequencyHz(uint8_t index) const { return plan.centerHz(order_[index]); }
   uint32_t cycleMs() const { return SlotMs * plan.count; }
   uint32_t targetHz() const { return frequencyHz(watch_ == Scheduled ? index_ : watch_); }
@@ -213,6 +217,7 @@ class FrequencyHopping {
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
     index_ = pair_ = resume_index_ = sync_slot_;
     boundary_ = visit_ = last_sync_ = last_sample_boundary_ = now;
+    hold_ms_ = AcquisitionMs;
     const uint32_t symbol_us = ((1000000ULL << p.sf) + p.bw_hz - 1) / p.bw_hz;
     listen_until_ = TxClose + TrackMs + (12U * symbol_us + 999) / 1000;
     // Leave one extra millisecond for the resolution of millis().
@@ -235,9 +240,10 @@ class FrequencyHopping {
   void tick(uint32_t now, bool mayOriginate = true, bool onChannel = true) {
     if (!active()) return;
     watch_ = Scheduled;
-    if (candidate_ms_ && now - candidate_at_ >= HoldMs) candidate_ms_ = 0;
-    if (tracking_ && mode != Mode::Leader && now - last_sync_ >= HoldMs) {
+    if (candidate_ms_ && now - candidate_at_ >= AcquisitionMs) candidate_ms_ = 0;
+    if (tracking_ && mode != Mode::Leader && now - last_sync_ >= hold_ms_) {
       tracking_ = locked_ = originating_ = false;
+      hold_ms_ = AcquisitionMs;
       sync_.data_phase = false;
       candidate_ms_ = 0;
       pair_ = index_ = sync_slot_;
@@ -324,7 +330,7 @@ class FrequencyHopping {
     if (sync_.enabled && (index_ == sync_slot_ || watch_ != Scheduled)) return false;
     // Slow CAD can start early. Only the final check permits actual TX.
     return locked_ && !sent_ && !heard_ && (preparingCad || now - boundary_ >= TxOpen)
-        && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < HoldMs);
+        && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < hold_ms_);
   }
   void sent() {
     if (sync_.sending) return; // Dispatcher commits the control only after TX starts.
@@ -372,6 +378,7 @@ class FrequencyHopping {
     // the ordinary drift bounds and corroboration rules.
     const bool refine = timestamp && !locked_ && usingDataPhase();
     if (correcting && !refine && !confirmDrift(now, error, timestamp)) return false;
+    const bool stable = locked_ && !originating_ && !correcting;
     if (timestamp || !tracking_ || originating_) sync_.data_phase = !timestamp;
     if (!tracking_ || correcting || refine) {
       if (!tracking_ && sync_.ask) sync_.pending = false;
@@ -390,6 +397,12 @@ class FrequencyHopping {
       locked_ = true;
       // Never move the current boundary into the future on a late RX.
       if (error <= 0 || uint32_t(error / 4) <= now - boundary_) boundary_ += error / 4;
+    }
+    // Extend the silence budget only when another in-phase packet confirms
+    // the elapsed time. A new lock or a drift correction starts at the floor.
+    if (locked_) {
+      const uint32_t hold = stable ? hold_ms_ + (now - last_sync_) : MinHoldMs;
+      hold_ms_ = hold < MaxHoldMs ? hold : MaxHoldMs;
     }
     candidate_ms_ = 0;
     originating_ = false;
@@ -628,7 +641,7 @@ class FrequencyHopping {
   uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0, sync_slot_ = 0;
   uint32_t boundary_ = 0, visit_ = 0, last_sync_ = 0, dwell_ = 0, sample_boundary_ = 0;
   uint32_t sample_done_ = 0, last_sample_boundary_ = 0;
-  uint32_t start_at_ = 0;
+  uint32_t start_at_ = 0, hold_ms_ = AcquisitionMs;
   bool originating_ = false, requested_ = false;
   bool tracking_ = false, locked_ = false, sent_ = false, heard_ = false, sample_valid_ = false;
 };

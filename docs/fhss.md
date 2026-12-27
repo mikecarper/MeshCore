@@ -193,7 +193,7 @@ lock retains the drift checks below.
 | Command | What to expect |
 | --- | --- |
 | `get fhss` | Plan, mode, lock state, current slot, target frequency in Hz and Radio2 status. The target can return to the sync frequency between data windows. |
-| `get fhss.sync` | Exchange state, sync frequency, cycle length, sync channel and slot, local source and last accepted peer source and UTC seconds. `last=none utc=0` means no peer timestamp has been accepted for this session. |
+| `get fhss.sync` | Exchange state, sync frequency, cycle length, sync channel and slot, local source and last accepted peer source and UTC seconds. `last=none utc=0` means no peer timestamp has been accepted for this session. While locked to a peer, `hold_s` gives the current silence timeout in whole seconds. |
 | `fhss.sync` | Request a fresh time exchange. An already pending exchange continues. |
 | `get fhss.scan` | Read the saved automatic scan duration in seconds. |
 | `set fhss.scan 120` | Listen for up to two minutes before asking. Accepts 0-3600 whole seconds. Zero asks immediately with normal jitter. |
@@ -208,7 +208,7 @@ after hearing a GPS repeater.
 
 ```text
 get fhss.sync
-> idle hz=902260000 cycle=20000ms channel=0 slot=0 clock=local last=gps utc=1798000000
+> idle hz=902260000 cycle=20000ms channel=0 slot=0 clock=local last=gps utc=1798000000 hold_s=180
 ```
 
 Here `idle` means the request finished. The Companion still has its local
@@ -269,9 +269,23 @@ An idle radio can tune to the first data channel 16 ms before the end of
 the sync slot too. This gives it time to receive an early preamble. Data
 transmission still waits for the next slot. Pending time exchanges,
 active packets and long preamble windows take priority. Slow plans needing
-at least 200 ms for the normal listening window skip the split. With
-sparse traffic the 90-second lock can expire before a second sample
-arrives. The radio then returns to normal acquisition.
+at least 200 ms for the normal listening window skip the split.
+
+### How long a quiet radio stays locked
+
+In `auto` and `follow`, a new peer lock lasts **3 minutes** after the
+last accepted sample. Each further in-phase packet confirms the time
+since the previous sample and adds that interval to the timeout, up to
+**15 minutes**. For example, after five minutes of confirmed alignment,
+`get fhss.sync` shows `hold_s=480`. The radio can then stay locked for
+eight minutes of silence. The value stays fixed during silence.
+
+Ordinary data and valid time replies count. FHSS time requests, duplicates
+and rejected samples earn no extra time. A confirmed drift correction
+resets the timeout to three minutes. When the timeout expires, the radio
+stops data transmission and restarts acquisition. A tentative follower
+or a radio originating its own schedule still uses the 90-second timeout.
+Fixed leaders keep their schedule indefinitely.
 
 ## Timing and troubleshooting
 
@@ -285,7 +299,7 @@ That is a raw-radio test. MeshCore headers and paths reduce the space
 available to an application.
 
 - **Searching** - Verify both seeds, sync channel, overlap, count and radio settings.
-  A quiet network can return to search after 90 seconds. Try `fhss.sync`.
+  After a long silence, check the lock state and try `fhss.sync` in `auto`.
   A slow modulation, simultaneous replies, heavy traffic or a long packet
   can hide a request. There is no guarantee of a reply within one cycle.
 - **No early answer** — Check `clock=` on the repeater. `gps`, `usb` and
