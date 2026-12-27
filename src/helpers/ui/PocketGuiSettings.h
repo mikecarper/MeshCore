@@ -175,8 +175,43 @@ inline void truncateCharacters(char* text, unsigned count) {
   text[position] = 0;
 }
 
-// The M+ fonts cover printable Latin-1 and Latin Extended-A. The original
-// FreeSans screens need a single ASCII letter in place of an accented one.
+// The flasher can change the Unicode subset. Both sizes share a repertoire
+// and always include printable ASCII and Latin-1. Search the small font's
+// U8g2 index so custom characters also survive wrapping and truncation.
+inline bool hasMessageGlyph(uint16_t code) {
+  if (code < 256) return (code >= 32 && code < 127) || code >= 160;
+  const uint8_t* font = messageFont();
+  auto word = [font](size_t i) { return (font[i] << 8) | font[i + 1]; };
+  size_t index = 23 + word(21), offset = index;
+  for (; index + 4 <= smallFontCapacity; index += 4) {
+    offset += word(index);
+    if (offset >= smallFontCapacity) return false;
+    if (word(index + 2) >= code) break;
+  }
+  while (offset + 3 <= smallFontCapacity) {
+    const unsigned current = word(offset);
+    if (!current || current >= code) return current == code;
+    const unsigned length = font[offset + 2];
+    if (length < 3) break;
+    offset += length;
+  }
+  return false;
+}
+
+inline uint16_t composeAccent(uint16_t base, uint16_t mark) {
+  size_t first = 0, end = sizeof(accents) / sizeof(accents[0]);
+  while (first < end) {
+    const size_t mid = first + (end - first) / 2;
+    const auto& pair = accents[mid];
+    if (pair.base == base && pair.mark == mark) return pair.result;
+    if (pair.base < base || (pair.base == base && pair.mark < mark)) first = mid + 1;
+    else end = mid;
+  }
+  return 0;
+}
+
+// Keep only glyphs shared by both M+ sizes. The original FreeSans screens
+// need a single ASCII letter in place of an accented one.
 inline void sanitizeText(char* output, size_t capacity, const char* input, size_t length,
                          bool ascii_only = false) {
   if (output == nullptr || capacity == 0) return;
@@ -187,29 +222,39 @@ inline void sanitizeText(char* output, size_t capacity, const char* input, size_
     uint16_t code = '*';
     if (lead < 0x80) {
       code = lead < 0x20 || lead == 0x7F ? ' ' : lead;
-      // Compose an ASCII base plus a combining mark before measuring or wrapping.
-      if (length - next >= 2 && (uint8_t)input[next] == 0xCC
-          && ((uint8_t)input[next + 1] & 0xC0) == 0x80) {
-        const uint8_t mark = (uint8_t)input[next + 1] & 0x3F;
-        for (size_t i = 0; i < sizeof(latinMark); ++i) {
-          if (latinBase[i] == lead && latinMark[i] == mark) {
-            code = 0xC0 + i;
-            next += 2;
-            break;
-          }
-        }
-      }
-    } else if (next - source == 2 && lead <= 0xC5) {
+    } else if (next - source == 2) {
       code = ((lead & 0x1F) << 6) | ((uint8_t)input[source + 1] & 0x3F);
       if (code < 0xA0) code = ' ';
+    } else if (next - source == 3) {
+      code = ((lead & 0x0F) << 12) | ((input[source + 1] & 0x3F) << 6)
+          | (input[source + 2] & 0x3F);
+      if (code < 0x800) code = '*';  // Reject overlong encodings.
+    }
+    if (!ascii_only && code >= 0x80 && !hasMessageGlyph(code)) code = '*';
+    // Combine supported accents before measuring lines or truncating names.
+    while (length - next >= 2 && ((uint8_t)input[next] & 0xFE) == 0xCC
+           && ((uint8_t)input[next + 1] & 0xC0) == 0x80) {
+      const uint16_t mark = 0x300 + ((input[next] & 1) << 6) + (input[next + 1] & 0x3F);
+      const uint16_t combined = composeAccent(code, mark);
+      if (!combined || (!ascii_only && !hasMessageGlyph(combined))) break;
+      code = combined;
+      next += 2;
     }
     if (code < 0x80) {
       output[destination++] = (char)code;
     } else if (ascii_only) {
-      output[destination++] = code >= 0xC0 ? latinBase[code - 0xC0] : code == 0xA0 ? ' ' : '*';
-    } else {
+      char letter = code == 0xA0 ? ' ' : '*';
+      if (code >= 0xC0 && code <= 0x24F) letter = latinBase[code - 0xC0];
+      if (code >= 0x1E80 && code <= 0x1EF9) letter = latinExtra[code - 0x1E80];
+      output[destination++] = letter;
+    } else if (code < 0x800) {
       if (destination + 2 >= capacity) break;
       output[destination++] = (char)(0xC0 | (code >> 6));
+      output[destination++] = (char)(0x80 | (code & 0x3F));
+    } else {
+      if (destination + 3 >= capacity) break;
+      output[destination++] = (char)(0xE0 | (code >> 12));
+      output[destination++] = (char)(0x80 | ((code >> 6) & 0x3F));
       output[destination++] = (char)(0x80 | (code & 0x3F));
     }
     source = next;

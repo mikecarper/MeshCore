@@ -89,11 +89,13 @@ public:
   }
 
   void setCursor(int x, int y) override {
+    fontCursor(x, y);
     _cursorX = x;
     _cursorY = y;
   }
 
   void print(const char* str) override {
+    if (printDisplayFont(str)) return;
     _u8g2.drawStr(_cursorX, _cursorY, str);
   }
 
@@ -110,6 +112,7 @@ public:
   }
 
   uint16_t getTextWidth(const char* str) override {
+    if (hasDisplayFont()) return fontText(str, false);
     return _u8g2.getStrWidth(str);
   }
 

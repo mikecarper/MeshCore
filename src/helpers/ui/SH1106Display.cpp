@@ -87,12 +87,14 @@ void SH1106Display::startFrame(ColorVal bkg)
   display.clearDisplay(); // TODO: apply 'bkg'
   _color = SH110X_WHITE;
   display.setTextColor(_color);
+  fontScale(1);
   display.setTextSize(1);
   display.cp437(true); // Use full 256 char 'Code Page 437' font
 }
 
 void SH1106Display::setTextSize(int sz)
 {
+  fontScale(sz);
   display.setTextSize(sz);
 }
 
@@ -104,11 +106,13 @@ void SH1106Display::setColor(ColorVal c)
 
 void SH1106Display::setCursor(int x, int y)
 {
+  fontCursor(x, y);
   display.setCursor(x, y);
 }
 
 void SH1106Display::print(const char *str)
 {
+  if (printDisplayFont(str)) return;
   display.print(str);
 }
 
@@ -129,6 +133,7 @@ void SH1106Display::drawXbm(int x, int y, const uint8_t *bits, int w, int h)
 
 uint16_t SH1106Display::getTextWidth(const char *str)
 {
+  if (hasDisplayFont()) return fontText(str, false);
   int16_t x1, y1;
   uint16_t w, h;
   display.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);

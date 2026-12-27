@@ -29,6 +29,7 @@ static void channelBoard() {
   assert(display.gfx().contains("Alice"));
   assert(display.gfx().contains("Self"));
   assert(display.gfx().contains("outgoing"));
+  assert(display.gfx().occurrences(":") == 1);  // Only incoming names need a separator.
   assert(!display.gfx().contains("secret sender"));
   assert(!display.gfx().contains("direct hidden"));
   assert(display.gfx().contains("100%"));
@@ -95,6 +96,11 @@ static void czechBoard() {
     assert(display.gfx().contains(u8"# \u010cesko"));
     assert(display.gfx().contains(u8"Ale\u0161"));
     assert(display.gfx().contains(u8"P\u0159\u00edli\u0161 \u017elut\u00fd"));
+    for (const auto& label : display.gfx().labels) {
+      if (label.value == u8"Ale\u0161" || label.value == ":" ||
+          label.value == u8"P\u0159\u00edli\u0161 \u017elut\u00fd")
+        assert(label.ascent == (large ? 11 : 8));
+    }
     assert(std::strcmp(history.newest(0)->message, message) == 0);
   }
 }
@@ -168,23 +174,28 @@ static void measuredLabels() {
   GxEPDDisplay display;
   PocketGui gui;
   gui.begin(display, settings, frame);
-  gui.label(4, 30, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", true);
+  gui.label(4, 30, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW");
   assert(display.gfx().labels.size() == 1);
   const auto& broad = display.gfx().labels.front();
-  assert(broad.width <= 246 && broad.value.size() < 31 && broad.bold);
-  gui.text(4, 45, "Normal again");
-  assert(!display.gfx().labels.back().bold);
-  gui.label(240, 60, "\xc3\x89WWWWWWWWW", true);
+  assert(broad.width <= 246 && broad.value.size() < 31);
+  gui.label(240, 60, "\xc3\x89WWWWWWWWW");
   assert(display.gfx().labels.back().value == "\xc3\x89");
-  gui.text(4, 75, "Normal again");
-  assert(!display.gfx().labels.back().bold);
   const size_t previous = display.gfx().labels.size();
-  gui.label(-1, 90, "outside", true);
-  gui.label(250, 90, "outside", true);
-  gui.label(4, 90, nullptr, true);
+  gui.label(-1, 90, "outside");
+  gui.label(250, 90, "outside");
+  gui.label(4, 90, nullptr);
   assert(display.gfx().labels.size() == previous);
-  gui.text(4, 105, "Normal after invalid label");
-  assert(!display.gfx().labels.back().bold);
+  display.resetHash();
+  gui.begin(display, settings, frame);
+  gui.inboxLabel(30, "Inbox", true);
+  assert(display.gfx().markers == 1);
+  const int unread_x = display.gfx().labels.back().x;
+  const uint32_t unread_hash = display.hash;
+  display.resetHash();
+  gui.begin(display, settings, frame);
+  gui.inboxLabel(30, "Inbox", false);
+  assert(display.gfx().markers == 0 && display.gfx().labels.back().x == unread_x);
+  assert(display.hash != unread_hash);  // Changing only read state refreshes the e-paper.
   gui.begin(display, settings, frame);
   gui.renderMapChrome(20000);
   assert(display.gfx().contains("20000 km"));

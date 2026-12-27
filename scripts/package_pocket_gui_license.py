@@ -67,7 +67,8 @@ def pocket_gui_evidence(path):
             "_ZN4mesh2ui6pocket9PocketGui", "_ZNK4mesh2ui6pocket9PocketGui")))
         # The four inline font tables also identify builds where LTO has
         # inlined the GUI methods. M+ itself needs no separate notice.
-        table = name.startswith("_ZZN4mesh2ui6pocket11messageFontEbbE") and name.endswith(tuple(MPLUS))
+        table = name.startswith(("_ZZN4mesh2ui6pocket11messageFontEbE",
+                                 "_ZZN4mesh2ui6pocket11messageFontEbbE")) and name.endswith(tuple(MPLUS))
         if gui or name in HELVETICA or name in MPLUS or table:
             evidence.append(name)
     return sorted(evidence)

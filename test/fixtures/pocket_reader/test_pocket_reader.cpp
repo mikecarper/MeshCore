@@ -59,7 +59,7 @@ static std::vector<Line> expectedLines(int width, U8G2_FOR_ADAFRUIT_GFX& font) {
 }
 
 // Decode the checked-in tables through the actual Adafruit GFX adapter.
-// Every Latin-1 and Latin Extended-A glyph must fit the panel's line box.
+// The text filter and real renderer must agree on every supported glyph.
 static void checkPocketFonts() {
   Adafruit_GFX canvas;
   U8G2_FOR_ADAFRUIT_GFX font;
@@ -71,27 +71,35 @@ static void checkPocketFonts() {
   for (bool large : {false, true}) {
     const int baseline = large ? 13 : 10;
     canvas.resize(20, baseline + (large ? 3 : 2));
-    for (bool bold : {false, true}) {
-      font.setFont(mesh::ui::pocket::messageFont(bold, large));
-      assert(font.getFontAscent() == (large ? 11 : 8));
-      assert(font.getFontDescent() == (large ? -3 : -2));
-      auto draw = [&](unsigned code) {
-        canvas.fillScreen(1);
-        const int advance = font.drawGlyph(0, baseline, code);
-        assert(advance > 0 && canvas.clipped == 0);
-        const bool space = code == 32 || code == 160;
-        assert((std::count(canvas.pixels.begin(), canvas.pixels.end(), 0) == 0) == space);
-        return canvas.pixels;
-      };
-      for (unsigned code = 32; code <= 0x17f; ++code)
-        if (code < 127 || code >= 160) draw(code);
-      assert(draw(0x10c) != draw('C'));  // caron
-      assert(draw(0x159) != draw('r'));
-      assert(draw(0x16f) != draw('u'));  // ring
-      assert(draw(0x17e) != draw('z'));
-      assert(draw('0') != draw('O'));
-      assert(draw('I') != draw('l'));
+    font.setFont(mesh::ui::pocket::messageFont(large));
+    assert(font.getFontAscent() == (large ? 11 : 8));
+    assert(font.getFontDescent() == (large ? -3 : -2));
+    auto draw = [&](unsigned code) {
+      canvas.fillScreen(1);
+      const int advance = font.drawGlyph(0, baseline, code);
+      assert(advance > 0 && canvas.clipped == 0);
+      const bool space = code == 32 || code == 160;
+      assert((std::count(canvas.pixels.begin(), canvas.pixels.end(), 0) == 0) == space);
+      return canvas.pixels;
+    };
+    unsigned count = 0;
+    for (const auto& range : mesh::ui::pocket::messageRanges) {
+      for (unsigned code = range.first; code <= range.last; ++code) {
+        assert(mesh::ui::pocket::hasMessageGlyph(code));
+        draw(code);
+        ++count;
+      }
     }
+    assert(count == 718);
+    assert(draw(0x10c) != draw('C'));  // caron
+    assert(draw(0x159) != draw('r'));
+    assert(draw(0x16f) != draw('u'));  // ring
+    assert(draw(0x17e) != draw('z'));
+    assert(draw(0x3ac) != draw(0x3b1));  // Greek tonos
+    assert(draw(0x439) != draw(0x438));  // Cyrillic breve
+    assert(draw(0x1edb) != draw('o'));   // Vietnamese horn and acute
+    assert(draw('0') != draw('O'));
+    assert(draw('I') != draw('l'));
   }
 }
 
@@ -112,7 +120,7 @@ int main() {
 
   // The message view filters both names and bodies before measuring and drawing.
   DisplayDriver& preview = reader_display;
-  constexpr char message[] = u8"Ale\u0161: P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148";
+  constexpr char message[] = u8"Ale\u0161: \u0393\u03b5\u03b9\u03ac \u041a\u0438\u0457\u0432 Vi\u1ec7t";
   char filtered[sizeof(message)];
   preview.translateUTF8ToBlocks(filtered, message, sizeof(filtered));
   assert(std::string(filtered) == message);

@@ -2600,7 +2600,7 @@ void UITask::renderPocketInbox(mesh::ui::pocket::PocketGui& gui) const {
     char label[48];
     mesh::ui::CompanionMessageHistory<32, UI_MSG_PREVIEW_SIZE>::threadLabel(*entry, label, sizeof(label));
     mesh::ui::pocket::truncateCharacters(label, 32);
-    gui.label(4, y, label, entry->unread);
+    gui.inboxLabel(y, label, entry->unread);
     y += 15;
   }
   if (y == gui.bodyTop() + 10) gui.label(4, y, "No messages");

@@ -140,6 +140,7 @@ void SSD1306Display::startFrame(ColorVal bkg) {
 }
 
 void SSD1306Display::setTextSize(int sz) {
+  fontScale(sz);
   _text_size = sz > 0 ? sz : 1;
   display.setTextSize(_text_size);
 }
@@ -150,10 +151,12 @@ void SSD1306Display::setColor(ColorVal c) {
 }
 
 void SSD1306Display::setCursor(int x, int y) {
+  fontCursor(x, y);
   display.setCursor(x, y);
 }
 
 void SSD1306Display::print(const char* str) {
+  if (printDisplayFont(str)) return;
   display.print(str);
 }
 
@@ -170,6 +173,7 @@ void SSD1306Display::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
 }
 
 uint16_t SSD1306Display::getTextWidth(const char* str) {
+  if (hasDisplayFont()) return fontText(str, false);
   int16_t x1, y1;
   uint16_t w, h;
   display.getTextBounds(str, 0, 0, &x1, &y1, &w, &h);

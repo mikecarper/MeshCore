@@ -2,6 +2,88 @@
 #include "DisplayNightMode.h"
 #include <Arduino.h>
 
+#if MESH_NRF52_DISPLAY_FONT
+namespace {
+// Web flasher ABI v1. The flasher inserts sorted 11-byte records immediately
+// before mOTALay1 (or at EOF on plain DFU) and updates these fields. Relative
+// offsets keep the data independent of the SoftDevice's application base.
+struct FontDescriptor {
+  char magic[16];
+  uint32_t distance, count;
+};
+const FontDescriptor descriptor = {"MCDISPLAYFONT01", 0, 0};
+const volatile FontDescriptor& fontInfo = descriptor;
+constexpr unsigned recordBytes = 11;
+
+uint16_t fontCode(const uint8_t*& p) {
+  const unsigned lead = *p++;
+  if (lead < 0x80) return lead;
+  if (lead < 0xC2 || lead > 0xF4) return '?';
+  const unsigned tail = lead < 0xE0 ? 1 : lead < 0xF0 ? 2 : 3;
+  unsigned value = lead & (0x3F >> tail);
+  for (unsigned i = 0; i < tail; ++i) {
+    if ((*p & 0xC0) != 0x80) return '?';
+    value = (value << 6) | (*p++ & 63);
+  }
+  if (tail == 3 || (tail == 2 && value < 0x800) ||
+      (value >= 0xD800 && value <= 0xDFFF)) return '?';
+  return value;
+}
+}  // namespace
+
+bool DisplayDriver::hasDisplayFont() {
+  const uint32_t count = fontInfo.count;
+  if (count < 95 || count > 4096) return false;
+  const uintptr_t start = reinterpret_cast<uintptr_t>(&descriptor);
+  const uint32_t distance = fontInfo.distance;
+  return distance >= sizeof(descriptor) && distance < 0xED000 &&
+         start + distance + count * recordBytes <= 0xED000;
+}
+
+uint16_t DisplayDriver::fontText(const char* str, bool draw) {
+  const auto* table = reinterpret_cast<const uint8_t*>(
+      reinterpret_cast<uintptr_t>(&descriptor) + fontInfo.distance);
+  const auto* p = reinterpret_cast<const uint8_t*>(str);
+  const int scale = _font_scale;
+  int advance = 0;
+  while (p && *p) {
+    const unsigned code = fontCode(p);
+    if (code == '\n' || code == '\r') {
+      if (!draw) break;
+      _font_x = advance = 0;
+      if (code == '\n') _font_y += 8 * scale;
+      continue;
+    }
+    // Every installed table starts with all 95 printable ASCII characters.
+    const uint8_t* glyph = table + ('?' - 32) * recordBytes;
+    if (code >= 32 && code <= 126) {
+      glyph = table + (code - 32) * recordBytes;
+    } else {
+      unsigned lo = 95, hi = fontInfo.count;
+      while (lo < hi) {
+        const unsigned mid = (lo + hi) / 2;
+        const uint8_t* entry = table + mid * recordBytes;
+        const unsigned key = entry[0] | (entry[1] << 8);
+        if (key == code) { glyph = entry; break; }
+        if (key < code) lo = mid + 1;
+        else hi = mid;
+      }
+    }
+    if (draw) {
+      for (int y = 0; y < 8; ++y) {
+        const uint8_t row = glyph[3 + y];
+        for (int x = 0; x < 8; ++x)
+          if (row & (0x80 >> x))
+            fillRect(_font_x + advance + x * scale, _font_y + y * scale, scale, scale);
+      }
+    }
+    advance += glyph[2] * scale;
+  }
+  if (draw) _font_x += advance;
+  return advance;
+}
+#endif
+
 bool DisplayDriver::servicePower(bool usb_power, bool app_connected, bool pairing) {
   const auto& prefs = mesh::ui::displayPowerPrefs();
   const uint32_t now = millis();

@@ -6,6 +6,17 @@
 #include <stdint.h>
 #include <string.h>
 
+// Pocket Full uses its own two native U8g2 slots. Other nRF52 display
+// drivers can opt into one scalable bitmap table at flash time.
+#if defined(NRF52_PLATFORM) && defined(MESHCORE_HAS_REAL_DISPLAY)
+#if defined(HELTEC_MESH_POCKET)
+#include "PocketGuiConfig.h"
+#endif
+#if !UI_POCKET_GUI
+#define MESH_NRF52_DISPLAY_FONT 1
+#endif
+#endif
+
 using ColorVal = uint16_t;
 
 class UIColor {
@@ -22,6 +33,25 @@ class DisplayDriver {
   bool _night_seen = false;
 #endif
 protected:
+#if MESH_NRF52_DISPLAY_FONT
+  int16_t _font_x = 0, _font_y = 0;
+  uint8_t _font_scale = 1;
+  void fontCursor(int x, int y) { _font_x = x; _font_y = y; }
+  void fontScale(int size) { _font_scale = size > 0 && size <= 8 ? size : 1; }
+  static bool hasDisplayFont();
+  uint16_t fontText(const char* str, bool draw);
+  bool printDisplayFont(const char* str) {
+    if (!hasDisplayFont()) return false;
+    fontText(str, true);
+    return true;
+  }
+#else
+  void fontCursor(int, int) {}
+  void fontScale(int) {}
+  static constexpr bool hasDisplayFont() { return false; }
+  uint16_t fontText(const char*, bool) { return 0; }
+  bool printDisplayFont(const char*) { return false; }
+#endif
 #if MESH_EINK_BACKLIGHT_CONTROLS
   bool image_retained = false;
   virtual void turnOffAtTimeout() { turnOff(); }
@@ -42,8 +72,11 @@ public:
   int width() const { return _w; }
   int height() const { return _h; }
   // Dense 5/6px body fonts are only for sub-160px panels, in either rotation.
-  bool useSmallMessageFont() const { return _w < 160 && _h < 160; }
+  bool useSmallMessageFont() const { return _w < 160 && _h < 160 && !hasDisplayFont(); }
   virtual int textLineHeight() {
+#if MESH_NRF52_DISPLAY_FONT
+    if (hasDisplayFont()) return 8 * _font_scale;
+#endif
     const int glyph = getTextWidth("M");
     return glyph <= 6 ? 10 : glyph * 2;
   }
@@ -148,6 +181,19 @@ public:
   
   // convert UTF-8 characters to displayable block characters for compatibility
   virtual void translateUTF8ToBlocks(char* dest, const char* src, size_t dest_size) {
+    if (!dest_size) return;
+#if MESH_NRF52_DISPLAY_FONT
+    if (hasDisplayFont()) {
+      size_t n = strlen(src);
+      if (n >= dest_size) {
+        n = dest_size - 1;
+        while (n && ((uint8_t)src[n] & 0xC0) == 0x80) --n;
+      }
+      memmove(dest, src, n);
+      dest[n] = 0;
+      return;
+    }
+#endif
     size_t j = 0;
     for (size_t i = 0; src[i] != 0 && j < dest_size - 1; i++) {
       unsigned char c = (unsigned char)src[i];

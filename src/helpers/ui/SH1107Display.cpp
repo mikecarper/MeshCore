@@ -108,12 +108,14 @@ void SH1107Display::startFrame(ColorVal bkg)
   // display.SH110X_SETPRECHARGE(255);
   _color = SH110X_WHITE;
   display.setTextColor(_color);
+  fontScale(1);
   display.setTextSize(1);
   display.cp437(true); // Use full 256 char 'Code Page 437' font
 }
 
 void SH1107Display::setTextSize(int sz)
 {
+  fontScale(sz);
 #ifdef MESHCORE_MUZI_ACCESSORY_DETECTION
   if (!_isOn) return;
 #endif
@@ -131,6 +133,7 @@ void SH1107Display::setColor(ColorVal c)
 
 void SH1107Display::setCursor(int x, int y)
 {
+  fontCursor(x, y);
 #ifdef MESHCORE_MUZI_ACCESSORY_DETECTION
   if (!_isOn) return;
 #endif
@@ -142,6 +145,7 @@ void SH1107Display::print(const char *str)
 #ifdef MESHCORE_MUZI_ACCESSORY_DETECTION
   if (!_isOn) return;
 #endif
+  if (printDisplayFont(str)) return;
   display.print(str);
 }
 
@@ -171,6 +175,7 @@ void SH1107Display::drawXbm(int x, int y, const uint8_t *bits, int w, int h)
 
 uint16_t SH1107Display::getTextWidth(const char *str)
 {
+  if (hasDisplayFont()) return fontText(str, false);
 #ifdef MESHCORE_MUZI_ACCESSORY_DETECTION
   if (!_isOn) return 0;
 #endif
