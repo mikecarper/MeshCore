@@ -1404,6 +1404,11 @@ mesh::RadioParamApplyResult RadioLibWrapper::prepareTransmitProfile(uint8_t prof
   if (_beacon_owned) return mesh::RadioParamApplyResult::BUSY;
 #endif
   if (!_profiles.canTransmit(profile, reply_rx_override)) return mesh::RadioParamApplyResult::FAILED;
+#if MESH_ENABLE_FHSS
+  // Advancing the hop clock during repair must not let queued TX bypass the retry delay.
+  if (_profiles.hoppingActive() && _profile_retry_at && int32_t(millis() - _profile_retry_at) < 0)
+    return mesh::RadioParamApplyResult::BUSY;
+#endif
   if ((_profiles.enabled() || _profiles.hoppingActive()) && (isChipBusy() || isPacketPendingOrReceiving())) {
     return mesh::RadioParamApplyResult::BUSY;
   }
@@ -1501,11 +1506,21 @@ void RadioLibWrapper::serviceProfileScan() {
     if (state == STATE_TX_WAIT) health.hold(mesh::RadioProfileScanHealth::Transmit);
   } else health.pause();
   if (_cw_active) return;
-  if (!_params_valid || (_profile_retry_at && (int32_t)(millis() - _profile_retry_at) < 0)) return;
+  if (!_params_valid) return;
+  if (_profile_retry_at && int32_t(millis() - _profile_retry_at) < 0) {
+#if MESH_ENABLE_FHSS
+    // Keep the slot clock running without starting a schedule or crediting
+    // scan time on a channel the receiver could not tune.
+    if (_profiles.hoppingActive()) _profiles.hopping.tick(millis(), false, false);
+#endif
+    return;
+  }
   _profile_retry_at = 0;
   const auto returnToPrimary = [&]() {
-    if (tuneProfile(0) == mesh::RadioParamApplyResult::FAILED && _active_profile == 1
+    const auto restored = tuneProfile(0);
+    if (restored == mesh::RadioParamApplyResult::FAILED && _active_profile == 1
         && !_profiles.primaryRecoveryPending()) ++_profiles.primary_return_failures;
+    return restored;
   };
 #if MESH_ENABLE_FHSS
   const uint32_t hop_now = millis();
@@ -1639,6 +1654,18 @@ void RadioLibWrapper::serviceProfileScan() {
   if (result == mesh::RadioParamApplyResult::FAILED) {
     // Retry a rejected or failing profile at a bounded rate; retain primary RX.
     _profile_retry_at = millis() + 1000;
+    if (!_profile_retry_at) _profile_retry_at = 1;
+#if MESH_ENABLE_FHSS
+    if (_profiles.hoppingActive()) {
+      // Profile 0 already targets the current hop. After a successful
+      // retry, waiting another second would skip up to three slot changes.
+      _profiles.hopping.noteTuneFailure();
+      if (returnToPrimary() == mesh::RadioParamApplyResult::APPLIED) {
+        _profile_retry_at = 0;
+        if (scan_retune) _profiles.hopping.tuned(millis());
+      }
+    } else
+#endif
     if (!_profiles.secondaryOnly()) returnToPrimary();
   }
   if (!_profiles.enabled() && !_profiles.hoppingActive() && _profile_rxps_suspended && _active_profile == 0

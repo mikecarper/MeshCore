@@ -185,11 +185,13 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     char plan[64];
     hop.plan.format(plan, sizeof plan);
     if (hop.active()) {
-      const int used = snprintf(reply, size, "> %s %s %s slot=%u hz=%lu radio2=off", plan, modeName(hop.mode),
+      int used = snprintf(reply, size, "> %s %s %s slot=%u hz=%lu radio2=off", plan, modeName(hop.mode),
           hop.status(), unsigned(hop.slot()), (unsigned long)hop.targetHz());
       if (hop.dataStarts() && used >= 0 && size_t(used) < size)
-        snprintf(reply + used, size - used, " tx_slot=%u tx_starts=%lu",
+        used += snprintf(reply + used, size - used, " tx_slot=%u tx_starts=%lu",
             unsigned(hop.lastTxSlot()), (unsigned long)hop.dataStarts());
+      if (hop.tuneFailures() && used >= 0 && size_t(used) < size)
+        snprintf(reply + used, size - used, " tune_fail=%lu", (unsigned long)hop.tuneFailures());
     } else snprintf(reply, size, "> %s off", plan);
     return true;
   }

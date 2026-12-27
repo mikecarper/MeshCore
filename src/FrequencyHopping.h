@@ -177,6 +177,8 @@ class FrequencyHopping {
   uint8_t syncSlot() const { return sync_slot_; }
   uint8_t lastTxSlot() const { return last_tx_slot_; }
   uint32_t dataStarts() const { return data_starts_; }
+  uint32_t tuneFailures() const { return tune_failures_; }
+  void noteTuneFailure() { ++tune_failures_; }
   uint32_t lockHoldMs() const {
     return locked_ && !originating_ && mode != Mode::Leader ? hold_ms_ : 0;
   }
@@ -214,7 +216,7 @@ class FrequencyHopping {
     noteActivity(now);
     watch_ = Scheduled;
     candidate_ms_ = last_adjust_ms_ = 0;
-    recoveries_ = data_starts_ = 0;
+    recoveries_ = data_starts_ = tune_failures_ = 0;
     last_tx_slot_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
@@ -674,7 +676,7 @@ class FrequencyHopping {
   uint32_t listen_until_ = 0;
   static constexpr uint8_t Scheduled = HopPlan::MaxChannels;
   uint8_t watch_ = Scheduled, last_tx_slot_ = 0;
-  uint32_t candidate_at_ = 0, recoveries_ = 0, data_starts_ = 0;
+  uint32_t candidate_at_ = 0, recoveries_ = 0, data_starts_ = 0, tune_failures_ = 0;
   int16_t candidate_ms_ = 0, last_adjust_ms_ = 0;
   uint8_t order_[HopPlan::MaxChannels] = {};
   uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0, sync_slot_ = 0;

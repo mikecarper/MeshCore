@@ -145,6 +145,53 @@ struct RadioLibWrapper {
 int main() {
   using Result=mesh::RadioParamApplyResult;
 #if MESH_ENABLE_FHSS
+  // A receiver restart can fail once while tuning early for the next slot.
+  // The immediate retry already tunes that same hop. A stale one-second
+  // profile delay would then leave both get fhss and the radio behind.
+  for (bool persistent : {false,true}) {
+    RadioLibWrapper w;
+    auto& h=w._profiles.hopping;
+    mesh::HopPlan plan;
+    plan.count=50; plan.seed=122525;
+    const uint32_t base=millis();
+    h.start(plan,mesh::FrequencyHopping::Mode::Follow,base);
+    h.beginSync(base,0);
+    ++w._profiles.generation[0];
+    for (unsigned i=1;i<=2;++i) {
+      const uint32_t end=base+400*i+95;
+      h.capture(h.frequencyHz(i)/1000000.f,end,80);
+      assert(h.acceptSample(end));
+    }
+    elapsed_us=(base+1000)*1000ULL;
+    w.serviceProfileScan();
+    assert(w.isInRecvMode() && w._cur_freq==h.targetMHz());
+    w.fail=persistent;
+    if (!persistent) w.failRxStarts=1;
+    elapsed_us=(base+1200-16)*1000ULL;
+    w.serviceProfileScan();
+    assert(w._profiles.switch_failures==(persistent?2u:1u));
+    assert(h.tuneFailures()==1);
+    const unsigned attempts=w.applies;
+    assert(h.slot()==2 && h.targetHz()==h.frequencyHz(3));
+    if (!persistent) assert(w.isInRecvMode() && w._cur_freq==h.targetMHz());
+    w.fail=false;
+    // Three logical slot boundaries pass within the old retry delay.
+    for (unsigned i=3;i<=5;++i) {
+      elapsed_us=(base+400*i+10)*1000ULL;
+      w.serviceProfileScan();
+      assert(h.slot()==i && h.targetHz()==h.frequencyHz(i));
+      if (persistent) {
+        assert(w.prepareTransmitProfile(0)==Result::BUSY);
+        assert(w.applies==attempts);
+      } else {
+        assert(w._cur_freq==h.targetMHz() && w.isInRecvMode());
+      }
+    }
+    elapsed_us=(base+2410)*1000ULL;
+    w.serviceProfileScan();
+    assert(h.slot()==6 && w._cur_freq==h.targetMHz() && w.isInRecvMode());
+    assert(!strcmp(h.status(),"locked") && !h.recoveries() && h.tuneFailures()==1);
+  }
   // Reproduce the X1 boundary with both frequency orders and a nonzero
   // sync channel. An early data preamble starts 6 ms before local rollover.
   for (unsigned seed : {122525U,123624U}) for (unsigned channel : {0U,7U,39U}) {
@@ -291,8 +338,11 @@ int main() {
     elapsed_us+=50000;
     w.serviceProfileScan();
     assert(w._cur_freq==zero && p.hopping.slot()==1);
+    assert(!p.hopping.tuneFailures()); // Busy receiving is not a failed retune.
     w.packet=false;
+    w.failRxStarts=1; // Start the dwell after the successful retry.
     w.serviceProfileScan();
+    assert(p.hopping.tuneFailures()==1);
     const auto candidate=w._cur_freq;
     assert(candidate==p.hopping.frequencyHz(1)/1000000.f);
     elapsed_us+=min_us-1;

@@ -154,6 +154,7 @@ over USB has no effect.
 | `tentative` persists or `Err - passive follower` | Run `fhss.sync` on a nearby radio in `auto` mode or send a message from a locked peer. A follower needs two consistent samples. |
 | Both radios say `originating` | Check that the plans match and the radios can hear each other. Use `fhss.sync` on one radio and check for a reply. |
 | Locked but messages are missing | Compare `tx_starts` in `get fhss` before and after a test. An increase confirms the radio started sending. Check reception at the other end. |
+| `tune_fail` appears in `get fhss` | The radio had to retry a frequency change. Check whether the count increases when packets go missing. |
 | No early sync reply | Check `clock=` on the repeater. A USB cable alone does not set the time. See [who answers](#who-answers-a-time-request). |
 | A quiet mesh loses lock | Check `hold_s` and `get fhss.pulse`. Allow time for the next sync slot. A radio using only `clock=local` cannot send a pulse. |
 | `Err - requires normal MeshCore radio` | Return to the normal MeshCore profile, allow reception and finish any temporary radio mode or active radio test. |
@@ -255,6 +256,12 @@ the hop where the driver accepted that transmission. Sync traffic and
 rejected starts do not count. Rebooting or changing the plan or mode
 resets the counters. Between data windows the receiver may return to
 the sync frequency, so `hz` can show that frequency during a data slot.
+
+`tune_fail` counts failed frequency changes during hopping, once per
+immediate retry. It stays hidden at zero. A busy radio finishing a packet
+does not increment it. A successful retry lets hopping continue immediately.
+If both attempts fail, the radio waits one second before trying again.
+The slot clock keeps running during that wait.
 
 ### Who answers a time request
 

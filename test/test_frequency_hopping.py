@@ -890,11 +890,14 @@ int main() {
   h.sent(base+32*400+10);
   h.tick(base+34*400+90);
   run("get fhss"); assert(strstr(reply,"slot=34 ") && strstr(reply,"tx_slot=32 tx_starts=1"));
+  assert(!strstr(reply,"tune_fail="));
+  h.noteTuneFailure();
+  run("get fhss"); assert(strstr(reply,"tx_slot=32 tx_starts=1 tune_fail=1"));
   h.sendingControl(true); h.sent(base+34*400+90); h.sendingControl(false);
   assert(h.dataStarts()==1 && h.lastTxSlot()==32);
   // A valid time reply can also corroborate a shifted data sample.
   acquire(Mode::Auto);
-  run("get fhss"); assert(!strstr(reply,"tx_slot="));
+  run("get fhss"); assert(!strstr(reply,"tx_slot=") && !strstr(reply,"tune_fail="));
   assert(!inject(62,125));
   const uint32_t shifted = base+h.cycleMs()+125;
   h.capture(low,shifted+110,100); h.receiveControl(req,14,shifted+111);
