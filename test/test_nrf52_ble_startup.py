@@ -368,6 +368,16 @@ int main() {
 
 
 class Nrf52BleStartupTest(unittest.TestCase):
+    def test_usb_only_wildcard_leaves_softdevice_to_board(self):
+        # The T096 USB profile compiles helpers/nrf52/*.cpp. Without BLE_PIN_CODE
+        # the standalone DFU service already supplies the IRQ and handoff.
+        source = ROOT / "src/helpers/nrf52/SerialBLEInterface.cpp"
+        result = subprocess.run(
+            ["c++", "-std=c++17", "-E", "-P", "-DNRF52_PLATFORM", "-DENABLE_USB_INTERFACE", str(source)],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.stdout.strip(), "")
+
     def test_reported_startup_failures_are_not_reinitialized(self):
         serial_source = (ROOT / "src/helpers/nrf52/SerialBLEInterface.cpp").read_text()
         formatter = method(serial_source, "static bool formatDeviceName(")
