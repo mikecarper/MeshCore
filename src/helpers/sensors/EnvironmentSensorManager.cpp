@@ -437,18 +437,18 @@ static uint8_t init_ina226(TwoWire* wire, uint8_t addr) {
   // INA226::begin() accepts any device that ACKs, so check the ID first. The
   // SQ52201 is register compatible, but has its own manufacturer and die ID.
   int32_t manufacturer = read_reg16(wire, addr, 0xFE);
-  if (manufacturer < 0) return 0;
   int32_t die = read_reg16(wire, addr, 0xFF);
-  if (die < 0) return 0;
-  bool is_ina226 = manufacturer == 0x5449 && (die >> 4) == 0x226;
+  bool is_ina226 = manufacturer == 0x5449 && (die & 0xFFF0) == 0x2260;
   bool is_sq52201 = manufacturer == 0x190F && die == 0x0000;
   if (!is_ina226 && !is_sq52201) {
-    // Only try unknown clones at 0x44 or a pinned address. A similar config
-    // must not override a conflicting TI or SQ52201 ID.
+    // Clones may omit the ID registers or copy TI's manufacturer ID but
+    // use their own die ID. Only try them at 0x44 or the pinned address.
     const uint8_t clone_addr = TELEM_INA226_ADDRESS == TELEM_INA226_LAST_ADDRESS
                                    ? TELEM_INA226_ADDRESS : 0x44;
     if (addr != clone_addr) return 0;
-    if (manufacturer == 0x5449 || manufacturer == 0x190F) return 0;
+    // Reject INA260, INA3221 and HDC1080 even if the manufacturer read failed.
+    if ((manufacturer == 0x5449 || manufacturer < 0) &&
+        ((die & 0xFFF0) == 0x2270 || die == 0x3220 || die == 0x1050)) return 0;
     if ((read_reg16(wire, addr, 0x00) & 0xF000) != 0x4000) return 0;
     if (read_reg16(wire, addr, 0x3E) == 0x5449) return 0;
   }
