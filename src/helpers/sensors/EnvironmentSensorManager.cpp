@@ -357,22 +357,23 @@ static void query_ina3221(uint8_t ch, uint8_t sub_ch, CayenneLPP& lpp) {
 #endif
 
 #if ENV_INCLUDE_INA219 || ENV_INCLUDE_INA226 || ENV_INCLUDE_INA260
-// Returns 0 if the read fails. A bad read can also come back as 0, so try up to
-// 3 times before giving up on a sensor. INA226, INA260 and INA3221 share
-// addresses, but answer 0x5449 ("TI") at register 0xFE and their die ID at 0xFF.
-static uint16_t read_reg16(TwoWire* wire, uint8_t addr, uint8_t reg) {
+// Retry zero words, but distinguish a real zero (SQ52201 die ID) from a failed
+// read. Return -1 only if we never received a complete register.
+static int32_t read_reg16(TwoWire* wire, uint8_t addr, uint8_t reg) {
+  int32_t value = -1;
   for (uint8_t attempt = 0; attempt < 3; attempt++) {
     wire->beginTransmission(addr);
-    wire->write(reg);
-    if (wire->endTransmission() != 0) continue;
+    bool written = wire->write(reg) == 1;
+    if (wire->endTransmission() != 0 || !written) continue;
     if (wire->requestFrom(addr, (uint8_t)2) != 2) continue;
     // Separate statements: operand order of | is unspecified, the MSB comes first.
-    uint8_t hi = wire->read();
-    uint8_t lo = wire->read();
-    uint16_t value = ((uint16_t)hi << 8) | lo;
-    if (value != 0) return value;
+    int hi = wire->read();
+    int lo = wire->read();
+    if (hi < 0 || lo < 0) continue;
+    value = (hi << 8) | lo;
+    if (value != 0) break;
   }
-  return 0;
+  return value;
 }
 #endif
 
@@ -380,20 +381,15 @@ static uint16_t read_reg16(TwoWire* wire, uint8_t addr, uint8_t reg) {
 static uint8_t init_ina219(TwoWire* wire, uint8_t addr) {
   // INA219 has no ID register, so Adafruit_INA219::begin() accepts any device
   // that ACKs. Reject everything else before begin() writes INA219 config.
-  // A config of 0 is a failed read, or nothing is really there. Bit 14 is unused
-  // on the INA219, but set by default on the INA226, INA260 and INA3221.
-  uint16_t config = read_reg16(wire, addr, 0x00);
-  if (config == 0 || (config & 0x4000)) return 0;
+  // Require the default 12-bit ADC settings even at 0x40, 0x41 and pinned
+  // addresses. Ignore range, gain and mode so a sleeping INA219 still matches.
+  int32_t config = read_reg16(wire, addr, 0x00);
+  if ((config & ~0x3807) != 0x0198) return 0;
   // The other TI chips and the SQ52201 (an INA226 clone) also have an ID.
-  uint16_t manufacturer = read_reg16(wire, addr, 0xFE);
+  int32_t manufacturer = read_reg16(wire, addr, 0xFE);
   if (manufacturer == 0x5449 || manufacturer == 0x190F) return 0;
   // The INA228, INA237 and INA238 have the TI manufacturer ID at 0x3E instead.
   if (read_reg16(wire, addr, 0x3E) == 0x5449) return 0;
-  // Past the usual 0x40 and 0x41, only accept a device whose config register has
-  // the power-on ADC and mode bits. begin() leaves those as they are. The range
-  // and gain bits (0x3800) are ignored, other firmware may have changed them.
-  if (addr > 0x41 && addr != TELEM_INA219_ADDRESS &&
-      (config & ~0x3800) != 0x019F) return 0;
   INA219 = Adafruit_INA219(addr);  // the address can only be set at construction
   return INA219.begin(wire) ? 1 : 0;
 }
@@ -410,9 +406,11 @@ static uint8_t init_ina260(TwoWire* wire, uint8_t addr) {
   // Wire.end() on everything except ESP32, which kills the bus for the other
   // devices. Only call it on an actual INA260 (die ID 0x227x).
   if (read_reg16(wire, addr, 0xFE) != 0x5449) return 0;
-  if ((read_reg16(wire, addr, 0xFF) >> 4) != 0x227) return 0;
+  if ((read_reg16(wire, addr, 0xFF) & 0xFFF0) != 0x2270) return 0;
   if (INA260.begin(addr, wire)) return 1;
+#if !defined(ARDUINO_ARCH_ESP32)
   wire->begin();  // the bus may be off now, see above
+#endif
   return 0;
 }
 static void query_ina260(uint8_t ch, uint8_t, CayenneLPP& lpp) {
@@ -426,15 +424,22 @@ static void query_ina260(uint8_t ch, uint8_t, CayenneLPP& lpp) {
 static uint8_t init_ina226(TwoWire* wire, uint8_t addr) {
   // INA226::begin() accepts any device that ACKs, so check the ID first. The
   // SQ52201 is register compatible, but has its own manufacturer and die ID.
-  uint16_t manufacturer = read_reg16(wire, addr, 0xFE);
-  uint16_t die = read_reg16(wire, addr, 0xFF);
+  int32_t manufacturer = read_reg16(wire, addr, 0xFE);
+  if (manufacturer < 0) return 0;
+  int32_t die = read_reg16(wire, addr, 0xFF);
+  if (die < 0) return 0;
   bool is_ina226 = manufacturer == 0x5449 && (die >> 4) == 0x226;
   bool is_sq52201 = manufacturer == 0x190F && die == 0x0000;
-  // Clones with another ID always worked at 0x44 or with TELEM_INA226_ADDRESS set.
-  // Keep accepting those if the top bits of the config register match an INA226.
-  bool any_id = addr == 0x44 || TELEM_INA226_ADDRESS == TELEM_INA226_LAST_ADDRESS;
-  bool is_clone = any_id && (read_reg16(wire, addr, 0x00) & 0xF000) == 0x4000;
-  if (!is_ina226 && !is_sq52201 && !is_clone) return 0;
+  if (!is_ina226 && !is_sq52201) {
+    // Only try unknown clones at 0x44 or a pinned address. A similar config
+    // must not override a conflicting TI or SQ52201 ID.
+    const uint8_t clone_addr = TELEM_INA226_ADDRESS == TELEM_INA226_LAST_ADDRESS
+                                   ? TELEM_INA226_ADDRESS : 0x44;
+    if (addr != clone_addr) return 0;
+    if (manufacturer == 0x5449 || manufacturer == 0x190F) return 0;
+    if ((read_reg16(wire, addr, 0x00) & 0xF000) != 0x4000) return 0;
+    if (read_reg16(wire, addr, 0x3E) == 0x5449) return 0;
+  }
   INA226 = decltype(INA226)(addr, wire);  // the address can only be set at construction
   if (!INA226.begin()) return 0;
   INA226.setMaxCurrentShunt(TELEM_INA226_MAX_AMP, TELEM_INA226_SHUNT_VALUE);
