@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <helpers/ui/PocketMessageFonts.generated.h>
 
 namespace mesh {
 namespace ui {
@@ -174,28 +175,42 @@ inline void truncateCharacters(char* text, unsigned count) {
   text[position] = 0;
 }
 
-// The compact fonts include Latin-1. Replace unsupported code points without
-// splitting UTF-8 or reading beyond the supplied input length.
-inline void sanitizeText(char* output, size_t capacity, const char* input, size_t length) {
+// The M+ fonts cover printable Latin-1 and Latin Extended-A. The original
+// FreeSans screens need a single ASCII letter in place of an accented one.
+inline void sanitizeText(char* output, size_t capacity, const char* input, size_t length,
+                         bool ascii_only = false) {
   if (output == nullptr || capacity == 0) return;
   size_t source = 0, destination = 0;
-  if (input != nullptr) while (source < length && input[source] != 0) {
+  while (input && source < length && input[source] != 0 && destination + 1 < capacity) {
     const uint8_t lead = (uint8_t)input[source];
-    const size_t next = nextUtf8Character(input, source, length);
-    const size_t bytes = next - source;
+    size_t next = nextUtf8Character(input, source, length);
+    uint16_t code = '*';
     if (lead < 0x80) {
-      if (destination + 1 >= capacity) break;
-      output[destination++] = lead < 0x20 || lead == 0x7F ? ' ' : (char)lead;
-    } else if (bytes == 2 && lead == 0xC2 && (uint8_t)input[source + 1] < 0xA0) {
-      if (destination + 1 >= capacity) break;
-      output[destination++] = ' ';
-    } else if (bytes == 2 && (lead == 0xC2 || lead == 0xC3)) {
-      if (destination + 2 >= capacity) break;
-      output[destination++] = input[source];
-      output[destination++] = input[source + 1];
+      code = lead < 0x20 || lead == 0x7F ? ' ' : lead;
+      // Compose an ASCII base plus a combining mark before measuring or wrapping.
+      if (length - next >= 2 && (uint8_t)input[next] == 0xCC
+          && ((uint8_t)input[next + 1] & 0xC0) == 0x80) {
+        const uint8_t mark = (uint8_t)input[next + 1] & 0x3F;
+        for (size_t i = 0; i < sizeof(latinMark); ++i) {
+          if (latinBase[i] == lead && latinMark[i] == mark) {
+            code = 0xC0 + i;
+            next += 2;
+            break;
+          }
+        }
+      }
+    } else if (next - source == 2 && lead <= 0xC5) {
+      code = ((lead & 0x1F) << 6) | ((uint8_t)input[source + 1] & 0x3F);
+      if (code < 0xA0) code = ' ';
+    }
+    if (code < 0x80) {
+      output[destination++] = (char)code;
+    } else if (ascii_only) {
+      output[destination++] = code >= 0xC0 ? latinBase[code - 0xC0] : code == 0xA0 ? ' ' : '*';
     } else {
-      if (destination + 1 >= capacity) break;
-      output[destination++] = '*';
+      if (destination + 2 >= capacity) break;
+      output[destination++] = (char)(0xC0 | (code >> 6));
+      output[destination++] = (char)(0x80 | (code & 0x3F));
     }
     source = next;
   }

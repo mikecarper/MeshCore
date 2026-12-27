@@ -80,6 +80,25 @@ static void channelBoard() {
   assert(display.gfx().contains("1m"));
 }
 
+static void czechBoard() {
+  History history;
+  constexpr char message[] = u8"Ale\u0161: P\u0159\u00edli\u0161 \u017elut\u00fd";
+  history.add(100, 0, "Public", "Ch 0 Public [1h]:", message);
+  GxEPDDisplay display;
+  PocketGui gui;
+  Settings settings;
+  Frame frame;
+  for (bool large : {false, true}) {
+    settings.text_large = large;
+    gui.begin(display, settings, frame);
+    gui.renderBoard(history, u8"\u010cesko");
+    assert(display.gfx().contains(u8"# \u010cesko"));
+    assert(display.gfx().contains(u8"Ale\u0161"));
+    assert(display.gfx().contains(u8"P\u0159\u00edli\u0161 \u017elut\u00fd"));
+    assert(std::strcmp(history.newest(0)->message, message) == 0);
+  }
+}
+
 static void screenBounds() {
   History history;
   char body[161];
@@ -231,6 +250,7 @@ static void readOnlyVisibleEntries() {
 
 int main() {
   channelBoard();
+  czechBoard();
   screenBounds();
   measuredLabels();
   readOnlyVisibleEntries();

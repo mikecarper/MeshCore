@@ -50,9 +50,16 @@ coastline detail stays coarse at close zooms. It contains no streets, terrain,
 regional downloads or ocean tiles. See the [map data notes](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/README.md)
 for resolution, storage and reproducible generation.
 
-The board and Reader use M+ TESTFLIGHT 063 with regular and bold faces,
-8- and 11-pixel capitals, and 191 Latin-1 characters per face. The Reader
-shares the smaller regular face. Normal builds use the checked-in bitmaps.
+The message board, inbox and individual messages display Czech accents and
+other Latin-1 and Latin Extended-A letters. For example, `Aleš` and
+`Příliš žluťoučký kůň` keep their accents, including when the sender uses separate
+combining marks. The standard FreeSans message view uses ASCII equivalents
+such as `Ales` and `Prilis zlutoucky kun`. This affects only the display.
+Message history and messages delivered to the app keep the original text.
+
+The board uses M+ TESTFLIGHT 063 in regular and bold, with 8- and 11-pixel
+capitals and 319 characters per face. Individual messages and the Reader
+share the smaller regular face. Normal builds use the checked-in bitmaps.
 See the [font generator](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/generate_message_fonts.py) for regeneration instructions.
 
 The UI is adapted from [MeshCore-Mesh-Pocket-MessageBoard](https://github.com/jackywashere/MeshCore-Mesh-Pocket-MessageBoard).

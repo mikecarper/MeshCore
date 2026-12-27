@@ -30,6 +30,12 @@ int main(int argc, char** argv) {
   assert(argc == 2);
   const std::string scenario = argv[1];
   GxEPDDisplay display;
+  char ascii[64];
+  display.translateUTF8ToBlocks(ascii,
+      u8"P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148", sizeof(ascii));
+  assert(std::string(ascii) == "Prilis zlutoucky kun");
+  display.translateUTF8ToBlocks(ascii, u8"Ales\u030c", sizeof(ascii));
+  assert(std::string(ascii) == "Ales");
   if (scenario == "boot") {
     display.turnOff();
     assert(panel::calls.empty() && "an uninitialized display must not access hardware");

@@ -59,7 +59,7 @@ static std::vector<Line> expectedLines(int width, U8G2_FOR_ADAFRUIT_GFX& font) {
 }
 
 // Decode the checked-in tables through the actual Adafruit GFX adapter.
-// Each face must retain the old Latin-1 range and fit the panel's line box.
+// Every Latin-1 and Latin Extended-A glyph must fit the panel's line box.
 static void checkPocketFonts() {
   Adafruit_GFX canvas;
   U8G2_FOR_ADAFRUIT_GFX font;
@@ -83,8 +83,12 @@ static void checkPocketFonts() {
         assert((std::count(canvas.pixels.begin(), canvas.pixels.end(), 0) == 0) == space);
         return canvas.pixels;
       };
-      for (unsigned code = 32; code <= 255; ++code)
+      for (unsigned code = 32; code <= 0x17f; ++code)
         if (code < 127 || code >= 160) draw(code);
+      assert(draw(0x10c) != draw('C'));  // caron
+      assert(draw(0x159) != draw('r'));
+      assert(draw(0x16f) != draw('u'));  // ring
+      assert(draw(0x17e) != draw('z'));
       assert(draw('0') != draw('O'));
       assert(draw('I') != draw('l'));
     }
@@ -105,6 +109,20 @@ int main() {
   assert(reader_display.textLineHeight() == 13);
   assert(reader_display.getTextWidth("Willing") == font.getUTF8Width("Willing") + 1);
   assert(reader_display.getTextWidth("iiii") < reader_display.getTextWidth("WWWW"));
+
+  // The message view filters both names and bodies before measuring and drawing.
+  DisplayDriver& preview = reader_display;
+  constexpr char message[] = u8"Ale\u0161: P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148";
+  char filtered[sizeof(message)];
+  preview.translateUTF8ToBlocks(filtered, message, sizeof(filtered));
+  assert(std::string(filtered) == message);
+  preview.setColor(UIColor::primary_txt);
+  preview.setCursor(0, 12);
+  display.startFrame();
+  preview.print(filtered);
+  expected.fillScreen(1);
+  font.drawUTF8(1, 20, message);
+  assert(display.gfx().clipped == 0 && display.gfx().pixels == expected.pixels);
 
   for (const auto& dimensions : {std::pair<int, int>{250, 122}, {122, 250}}) {
     display.resize(dimensions.first, dimensions.second);

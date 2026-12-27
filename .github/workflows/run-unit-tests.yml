@@ -227,6 +227,12 @@ jobs:
           --firmware-version v1.19.0.1-halo-keymind-cascade-dev
           --radio-preset usa-cascade-fixed --profile cascade --standard --require-ota
 
+      - name: Render MeshPocket Latin glyphs with the firmware's U8g2 library
+        run: |
+          export U8G2_GFX_ROOT="$PWD/.pio/libdeps/Mesh_pocket_companion_radio_usb/U8g2_for_Adafruit_GFX"
+          test -f "$U8G2_GFX_ROOT/src/U8g2_for_Adafruit_GFX.cpp"
+          python3 -B test/test_pocket_reader.py -v
+
       - name: Verify compact field arithmetic in the linked Mesh Pocket image
         run: python3 -B scripts/check_nrf52_companion_crypto.py .pio/build/Mesh_pocket_companion_radio_usb/firmware.elf
 

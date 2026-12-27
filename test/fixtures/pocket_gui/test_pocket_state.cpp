@@ -238,6 +238,19 @@ static void messageNamesAndText() {
   assert(result.sender_length == 8 && result.text == long_message);
 
   char text[64];
+  constexpr char czech[] = u8"\u010c\u010d\u010e\u010f\u011a\u011b\u0147\u0148\u0158\u0159"
+                           u8"\u0160\u0161\u0164\u0165\u016e\u016f\u017d\u017e";
+  sanitizeText(text, sizeof(text), czech, sizeof(czech) - 1);
+  assert(std::strcmp(text, czech) == 0);
+  constexpr char decomposed[] = u8"Pr\u030ci\u0301lis\u030c z\u030clut\u030couc\u030cky\u0301 ku\u030an\u030c";
+  sanitizeText(text, sizeof(text), decomposed, sizeof(decomposed) - 1);
+  assert(std::strcmp(text, u8"P\u0159\u00edli\u0161 \u017elu\u0165ou\u010dk\u00fd k\u016f\u0148") == 0);
+  sanitizeText(text, 3, u8"a\u0161", 3);
+  assert(std::strcmp(text, "a") == 0);
+  sanitizeText(text, 3, u8"s\u030c", 3);
+  assert(std::strcmp(text, u8"\u0161") == 0);
+  sanitizeText(text, sizeof(text), u8"\u017f\u0180", 4);
+  assert(std::strcmp(text, u8"\u017f*") == 0);
   sanitizeText(text, sizeof(text), "caf\xc3\xa9\t\xf0\x9f\x93\xbb\n!", 13);
   assert(std::strcmp(text, "caf\xc3\xa9 * !") == 0);
   sanitizeText(text, sizeof(text), nullptr, 100);

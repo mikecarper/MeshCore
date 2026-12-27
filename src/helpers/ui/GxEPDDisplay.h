@@ -93,6 +93,9 @@ public:
   void setBacklight(bool on);
 #endif
   bool begin();
+#if defined(HELTEC_MESH_POCKET)
+  void translateUTF8ToBlocks(char* dest, const char* src, size_t capacity) override;
+#endif
 #if UI_POCKET_GUI
   Adafruit_GFX& gfx() { return display; }
   void crcAdd(const void* bytes, size_t length) {

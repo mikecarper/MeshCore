@@ -192,17 +192,18 @@ public:
     char title_text[48];
     sanitizeText(title_text, sizeof(title_text), title, strlen(title));
     fitText(title_text, _width / 2 - 4);
-    text(3, 10, title_text);
+    const int baseline = 11;  // One clear row above and below accented capitals.
+    text(3, baseline, title_text);
     const int title_end = 3 + textWidth(title_text);
     char status[16];
     const int battery = _frame.battery_percent < 0 ? 0 : _frame.battery_percent > 100 ? 100 : _frame.battery_percent;
     snprintf(status, sizeof(status), "%d%%", battery);
-    textRight(_width - 3, 10, status);
+    textRight(_width - 3, baseline, status);
     int right = _width - 8 - textWidth(status);
     if (_frame.connection != nullptr && _frame.connection[0] != 0) {
       const int connection_width = textWidth(_frame.connection);
       if (right - connection_width > title_end + 5) {
-        textRight(right, 10, _frame.connection);
+        textRight(right, baseline, _frame.connection);
         right -= connection_width + 5;
       }
     }
@@ -213,7 +214,7 @@ public:
       const int centre_width = textWidth(centre);
       int x = (_width - centre_width) / 2;
       if (x + centre_width > right) x = right - centre_width;
-      if (x > title_end + 5) text(x, 10, centre);
+      if (x > title_end + 5) text(x, baseline, centre);
     }
     normal();
   }
@@ -273,8 +274,9 @@ public:
 
     const bool large = _settings.text_large != 0;
     font(false, large);
-    const int ascent = _font.getFontAscent();
-    const int line_height = ascent - _font.getFontDescent() + (large ? 2 : 1);
+    // U8g2 reports the capital height. Carons and rings reach two rows higher.
+    const int ascent = _font.getFontAscent() + 2;
+    const int line_height = ascent - _font.getFontDescent() + 1;
     int y = bodyBottom();
     unsigned filtered_age = 0;
     for (size_t age = 0; age < history.count() && y >= bodyTop(); ++age) {

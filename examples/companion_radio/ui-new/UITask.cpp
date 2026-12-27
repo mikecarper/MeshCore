@@ -166,10 +166,15 @@ static mesh::ui::RadioProfileSystemStatus radioProfileSystemStatus(
 #elif COMPANION_FEATURE_READER
 #include "ReaderScreen.h"
 #endif
-#if COMPANION_FEATURE_READER || COMPANION_FEATURE_BOOKS
 #if UI_POCKET_GUI
 #include "PocketReaderDisplay.h"
+// Share a single U8g2 adapter for the panel, including builds without the Reader.
+static DisplayDriver& pocketTextDisplay(DisplayDriver& panel) {
+  static mesh::ui::pocket::PocketReaderDisplay text(static_cast<GxEPDDisplay&>(panel));
+  return text;
+}
 #endif
+#if COMPANION_FEATURE_READER || COMPANION_FEATURE_BOOKS
 #include <new>
 #endif
 
@@ -2691,9 +2696,7 @@ void UITask::showReader() {
   if (!_display || isPairingScreenActive()) return;
   if (!_display->isOn()) _display->wake(mesh::ui::DisplayWake::Button);
 #if UI_POCKET_GUI
-  static mesh::ui::pocket::PocketReaderDisplay reader_display(
-      *static_cast<GxEPDDisplay*>(_display));
-  if (!reader) reader = new (std::nothrow) ReaderScreen(this, &reader_display);
+  if (!reader) reader = new (std::nothrow) ReaderScreen(this, &pocketTextDisplay(*_display));
 #else
   if (!reader) reader = new (std::nothrow) ReaderScreen(this, _display);
 #endif
@@ -3379,7 +3382,11 @@ void UITask::loop() {
       if (curr != power_screen)
 #endif
       _display->startFrame();
+#if UI_POCKET_GUI
+      int delay_millis = curr->render(curr == msg_preview ? pocketTextDisplay(*_display) : *_display);
+#else
       int delay_millis = curr->render(*_display);
+#endif
       renderPairingBanner();
       if (_alert[0] && static_cast<int32_t>(millis() - _alert_expiry) < 0) {  // render alert popup
         _display->setTextSize(1);

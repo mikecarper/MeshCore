@@ -1,6 +1,15 @@
 
 #include "GxEPDDisplay.h"
 
+#if defined(HELTEC_MESH_POCKET)
+#include "PocketGuiSettings.h"
+
+// Standard Pocket screens use 7-bit FreeSans. Fold accents before measuring.
+void GxEPDDisplay::translateUTF8ToBlocks(char* dest, const char* src, size_t capacity) {
+  mesh::ui::pocket::sanitizeText(dest, capacity, src, src ? strlen(src) : 0, true);
+}
+#endif
+
 #if UI_POCKET_GUI && defined(COMPANION_RADIO_FULL) && COMPANION_RADIO_FULL
 #include "PocketDisplayFonts.generated.h"
 #include "../ota/tinf/tinf.h"

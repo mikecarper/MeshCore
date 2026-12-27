@@ -6,6 +6,7 @@
 
 #include <helpers/ui/GxEPDDisplay.h>
 #include <helpers/ui/DisplayTextLayout.h>
+#include <helpers/ui/PocketGuiSettings.h>
 #include <helpers/ui/PocketMessageFonts.generated.h>
 #include <U8g2_for_Adafruit_GFX.h>
 
@@ -13,7 +14,7 @@ namespace mesh {
 namespace ui {
 namespace pocket {
 
-// Reader pagination and drawing share the Pocket UI's small M+ font.
+// The Reader and individual messages share the Pocket UI's small M+ font.
 // Keep this adapter persistent: the Reader already decodes on the loop stack.
 class PocketReaderDisplay : public DisplayDriver {
   GxEPDDisplay& _display;
@@ -55,6 +56,9 @@ public:
     _font.setBackgroundColor(UIColor::window_bkg);
   }
   void setCursor(int x, int y) override { _x = x; _y = y; }
+  void translateUTF8ToBlocks(char* dest, const char* src, size_t capacity) override {
+    sanitizeText(dest, capacity, src, src ? strlen(src) : 0);
+  }
   uint16_t getTextWidth(const char* text) override {
     // Count the one-pixel Reader inset when measuring lines for wrapping.
     return text && *text ? _font.getUTF8Width(text) + 1 : 0;
