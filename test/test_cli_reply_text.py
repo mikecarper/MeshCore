@@ -118,16 +118,17 @@ class CliReplyTextTests(unittest.TestCase):
                 self.assertIn('sleep policy unchanged', old)
                 self.assertIn('sleep policy unchanged', new)
         for file, messages in expected.items():
-            source = (ROOT / file).read_text()
-            actual = {(json.loads(match.group(1)), json.loads(match.group(2)))
-                      for match in SELECTION.finditer(expand_shared_terminal_errors(source))}
-            self.assertEqual(actual, messages, file)
-            # Substituting each original literal recovers every original C++
-            # token, including command tests, branches, calls and arguments.
-            # Review unrelated behavior changes before refreshing a fixture
-            # hash; keep their tokens covered by this guard as well.
-            self.assertEqual(hashlib.sha256(original_tokens(source)).hexdigest(),
-                             fixture['noncompact_tokens_sha256'][file], file)
+            with self.subTest(file=file):
+                source = (ROOT / file).read_text()
+                actual = {(json.loads(match.group(1)), json.loads(match.group(2)))
+                          for match in SELECTION.finditer(expand_shared_terminal_errors(source))}
+                self.assertEqual(actual, messages)
+                # Substituting each original literal recovers every original C++
+                # token, including command tests, branches, calls and arguments.
+                # Review unrelated behavior changes before refreshing a fixture
+                # hash; keep their tokens covered by this guard as well.
+                self.assertEqual(hashlib.sha256(original_tokens(source)).hexdigest(),
+                                 fixture['noncompact_tokens_sha256'][file])
 
     def test_shared_terminal_error_prefix_keeps_every_output_byte(self):
         compiler = os.environ.get('CXX') or shutil.which('g++') or shutil.which('clang++')

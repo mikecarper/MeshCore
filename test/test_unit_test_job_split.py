@@ -73,7 +73,7 @@ class UnitTestJobSplit(unittest.TestCase):
         jobs = re.findall(r"^  (test-[a-z0-9-]+):\s*$", source, re.MULTILINE)
         self.assertGreaterEqual(len(jobs), 2)
         self.assertEqual(len(set(jobs)), len(jobs))
-        self.assert_gate(source, "test", [*jobs, "universal-lora-smoke"], "TEST_GROUP_RESULTS")
+        self.assert_gate(source, "test", [*jobs, "compact-cli", "universal-lora-smoke"], "TEST_GROUP_RESULTS")
         for name in jobs:
             body = self.job(source, name)
             self.assertIn("uses: actions/checkout@v6", body)
@@ -81,6 +81,19 @@ class UnitTestJobSplit(unittest.TestCase):
             # Only these metadata-only profile assertions need no native libraries.
             if name != "test-build-profiles":
                 self.assertIn("pkg install -e native", body)
+
+    def test_compact_cli_checks_precede_dependent_firmware_builds(self):
+        source = WORKFLOW.read_text()
+        checks = self.job(source, "compact-cli")
+        self.assertIn("test_cli_reply_text", checks)
+        self.assertIn("test_nrf52_cli_prefix_trim", checks)
+        self.assertIn("test_model_arrays_and_source_guards_match_reviewed_sources", checks)
+        self.assertNotIn("continue-on-error", checks)
+        for name in ("nrf52-companion-smoke", "nrf52-sensor-smoke", "cross-platform-smoke",
+                     "universal-lora-builds", "headless-kiss-smoke", "stm32-companion-smoke",
+                     "stm32-mini-repeater-smoke"):
+            with self.subTest(job=name):
+                self.assertIn("needs: compact-cli", self.job(source, name))
 
     def test_profile_assertions_are_split_and_cannot_run_the_full_serial_suite(self):
         source = WORKFLOW.read_text()
