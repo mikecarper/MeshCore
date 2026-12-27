@@ -17,6 +17,7 @@ from pathlib import Path
 import os
 import struct
 import sys
+import time
 import warnings
 import requests
 from io import open
@@ -52,39 +53,40 @@ warnings.filterwarnings(
 
 
 ca_bundle_bin_file = 'x509_crt_bundle.bin'
-mozilla_cacert_url = 'https://curl.se/ca/cacert.pem'
-adafruit_filtered_cacert_url = 'https://raw.githubusercontent.com/adafruit/certificates/main/data/roots-filtered.pem'
-adafruit_full_cacert_url = 'https://raw.githubusercontent.com/adafruit/certificates/main/data/roots-full.pem'
+adafruit_files = {'adafruit': 'roots-filtered.pem', 'adafruit-full': 'roots-full.pem'}
 certs_dir = Path("./ssl_certs")
 binary_dir = Path("./src/certs")
 
 quiet = False
 
-def download_cacert_file(source):
+def download_cacert_bundle(source):
+    # Keep the selected trust store. In particular, the small T-Beam images
+    # need Adafruit's filtered list even if raw.githubusercontent.com is down.
     if source == "mozilla":
-        response = requests.get(mozilla_cacert_url)
-    elif source == "adafruit":
-        response = requests.get(adafruit_filtered_cacert_url)
-    elif source == "adafruit-full":
-        response = requests.get(adafruit_full_cacert_url)
+        primary = 'https://curl.se/ca/cacert.pem'
+        alternate = primary
     else:
-        raise InputError('Invalid certificate source')
+        filename = adafruit_files[source]
+        primary = f'https://raw.githubusercontent.com/adafruit/certificates/main/data/{filename}'
+        alternate = f'https://api.github.com/repos/adafruit/certificates/contents/data/{filename}?ref=main'
 
-    if response.status_code == 200:
-
-        # Ensure the directory exists, create it if necessary
-        os.makedirs(certs_dir, exist_ok=True)
-
-        # Generate the full path to the output file
-        output_file = os.path.join(certs_dir, "cacert.pem")
-
-        # Write the certificate bundle to the output file with utf-8 encoding
-        with open(output_file, "w", encoding="utf-8") as f:
-            f.write(response.text)
-
-        status('Certificate bundle downloaded to: %s' % output_file)
-    else:
-        status('Failed to fetch the certificate bundle.')
+    # Parse each response in isolation. A partial download must never contribute
+    # roots to a retry or pick up ssl_certs/cacert.pem from another profile.
+    for attempt, url in enumerate((primary, alternate, primary), 1):
+        headers = {'Accept': 'application/vnd.github.raw+json'} if url != primary else {}
+        try:
+            response = requests.get(url, headers=headers, timeout=(5, 15))
+            if response.status_code != 200:
+                raise InputError(f'HTTP {response.status_code}')
+            bundle = CertificateBundle()
+            bundle.add_from_pem(response.content.decode('utf-8'))
+            status(f'Loaded {source} certificate bundle from {url}')
+            return bundle
+        except (requests.RequestException, InputError, ValueError) as exc:
+            status(f'Certificate download {attempt}/3 failed for {url} ({exc})')
+            if attempt == 3:
+                raise InputError(f'Could not load {source} certificate bundle after 3 attempts: {exc}') from exc
+            time.sleep(attempt)
 
 def status(msg):
     """ Print status message to stderr """
@@ -145,18 +147,20 @@ class CertificateBundle:
         count = 0
         start = False
 
-        for strg in crt_str.splitlines(True):
-            if strg == '-----BEGIN CERTIFICATE-----\n' and start is False:
+        for line in crt_str.splitlines():
+            if line == '-----BEGIN CERTIFICATE-----':
+                if start:
+                    raise InputError('Incomplete certificate')
                 crt = ''
                 start = True
-            elif strg == '-----END CERTIFICATE-----\n' and start is True:
-                crt += strg + '\n'
+            if start:
+                crt += line + '\n'
+            if line == '-----END CERTIFICATE-----' and start:
                 start = False
                 self.certificates.append(x509.load_pem_x509_certificate(crt.encode(), default_backend()))
                 count += 1
-            if start is True:
-                crt += strg
-
+        if start:
+            raise InputError('Incomplete certificate')
         if count == 0:
             raise InputError('No certificate found')
 
@@ -214,22 +218,21 @@ def main():
         status('Created portable-observer OTA certificate bundle')
         return
 
-    bundle = CertificateBundle()
-
     try:
         cert_source = env.GetProjectOption("board_ssl_cert_source")
-
-        if (cert_source == "mozilla" or cert_source == "adafruit" or cert_source == "adafruit-full"):
-            download_cacert_file(cert_source)
-            bundle.add_from_file(os.path.join(certs_dir, "cacert.pem"))
-        elif (cert_source == "folder"):
-            bundle.add_from_path(certs_dir)
     except ValueError:
         critical('Invalid configuration option: use \'board_ssl_cert_source\' parameter in platformio.ini' )
         raise InputError('Invalid certificate')
 
+    if cert_source == "mozilla" or cert_source in adafruit_files:
+        bundle = download_cacert_bundle(cert_source)
+    else:
+        bundle = CertificateBundle()
+        if cert_source == "folder":
+            bundle.add_from_path(certs_dir)
+
     # Also include any extra .pem/.der files in the certs directory (excluding
-    # the downloaded cacert.pem bundle).  This allows adding root CAs that have
+    # the legacy cacert.pem download).  This allows adding root CAs that have
     # been removed from upstream trust stores but are still needed by ESP-IDF's
     # cert bundle verification (e.g. GlobalSign Root CA R1 for GTS cross-signs).
     if os.path.isdir(certs_dir):

@@ -2025,6 +2025,7 @@ jobs:
           python3 -B test/test_station_g3_release_profiles.py -v
           node test/test_station_g3_picker.js
           python3 -B test/test_upstream_observer_recipes.py -v
+          python3 -B test/test_cert_bundle_warning_filter.py -v
           python3 -B test/test_station_g3_sensor_recipes.py -v
           python3 -B test/test_full_build_flag_dedup.py
           python3 -B test/test_full_logging_compile.py

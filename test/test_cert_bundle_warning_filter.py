@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression tests for serial-zero roots in the ESP32 CA bundle."""
+"""Regression tests for ESP32 CA bundle downloads and serial-zero roots."""
 
 import contextlib
 import io
@@ -9,8 +9,10 @@ import runpy
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import warnings
 
+import requests
 from cryptography.utils import CryptographyDeprecationWarning
 
 
@@ -52,6 +54,9 @@ LPAvTK33sefOT6jEm0pUBsV/fdUID+Ic/n4XuKxe9tQWskMJDE32p2u0mYRlynqI
 
 
 class FakeEnvironment:
+    def __init__(self, source="fixture-only"):
+        self.source = source
+
     def subst(self, value):
         if value != "$PIOENV":
             raise AssertionError(f"unexpected substitution: {value}")
@@ -60,12 +65,79 @@ class FakeEnvironment:
     def GetProjectOption(self, name):
         if name != "board_ssl_cert_source":
             raise AssertionError(f"unexpected project option: {name}")
-        # An unrecognized source skips the download path. The fixture is then
-        # loaded through the script's supported extra-certificate path.
-        return "fixture-only"
+        return self.source
 
     def Execute(self, _command):
         raise AssertionError("test requires cryptography to be preinstalled")
+
+
+class CertificateBundleDownloadTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(directory.name)
+        self.output = Path("src/certs/x509_crt_bundle.bin")
+        self.certs = Path("ssl_certs")
+        self.certs.mkdir()
+        self.log = io.StringIO()
+
+    @staticmethod
+    def response(status=200, body=SERIAL_ZERO_ROOT):
+        result = requests.Response()
+        result.status_code = status
+        result._content = body.encode()
+        return result
+
+    def generate(self, source, *responses):
+        with patch("requests.get", side_effect=responses) as get, patch("time.sleep"), \
+                warnings.catch_warnings(), contextlib.redirect_stderr(self.log), \
+                contextlib.redirect_stdout(self.log):
+            runpy.run_path(str(SCRIPT), init_globals={
+                "Import": lambda _name: None, "env": FakeEnvironment(source),
+            })
+        return get.call_args_list
+
+    def test_github_fallback_preserves_selected_bundle_and_extra_roots(self):
+        (self.certs / "extra.pem").write_bytes(
+            (ROOT / "ssl_certs/globalsign_root_ca_r1.pem").read_bytes())
+        for source, filename in (("adafruit", "roots-filtered.pem"), ("adafruit-full", "roots-full.pem")):
+            with self.subTest(source=source):
+                self.generate(source, self.response())
+                expected = self.output.read_bytes()
+                self.assertEqual(struct.unpack(">H", expected[:2])[0], 2)
+                self.output.unlink()
+                calls = self.generate(source, self.response(503), self.response())
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(calls[0].args[0],
+                                 f"https://raw.githubusercontent.com/adafruit/certificates/main/data/{filename}")
+                self.assertEqual(calls[1].args[0],
+                                 f"https://api.github.com/repos/adafruit/certificates/contents/data/{filename}?ref=main")
+                self.assertEqual(calls[1].kwargs["headers"]["Accept"], "application/vnd.github.raw+json")
+                for call in calls:
+                    self.assertTrue(call.kwargs["timeout"])
+                    self.assertTrue(call.kwargs.get("verify", True))
+                self.assertEqual(self.output.read_bytes(), expected)
+
+    def test_timeout_and_truncated_bundle_retry_without_partial_roots(self):
+        truncated = SERIAL_ZERO_ROOT + "-----BEGIN CERTIFICATE-----\n"
+        calls = self.generate("mozilla", requests.Timeout(), self.response(body=truncated),
+                              self.response(body=SERIAL_ZERO_ROOT.rstrip().replace("\n", "\r\n")))
+        self.assertEqual([call.args[0] for call in calls], ["https://curl.se/ca/cacert.pem"] * 3)
+        self.assertEqual(struct.unpack(">H", self.output.read_bytes()[:2])[0], 1)
+
+    def test_failed_download_never_uses_a_stale_bundle(self):
+        stale = self.certs / "cacert.pem"
+        stale.write_text(SERIAL_ZERO_ROOT)
+        with self.assertRaises(SystemExit) as failure:
+            self.generate("adafruit", self.response(503), self.response(body="<html>error</html>"),
+                          self.response(429))
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn("HTTP 503", self.log.getvalue())
+        self.assertIn("No certificate found", self.log.getvalue())
+        self.assertIn("after 3 attempts: HTTP 429", self.log.getvalue())
+        self.assertFalse(self.output.exists())
+        self.assertEqual(stale.read_text(), SERIAL_ZERO_ROOT)
 
 
 class CertificateBundleWarningFilterTest(unittest.TestCase):
