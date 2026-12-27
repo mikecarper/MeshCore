@@ -409,7 +409,7 @@ int main() {
     for(int i=0; i<=8; i++) {
       assert(rx.slot()==0);
       step(20);
-      assert(rx.slot()==(i%2 ? 2+i/2 : 2));
+      assert(rx.slot()==2);
       assert(!rx.canStart(now) && !rx.controlDue(now));
       if (i!=8) step(7);
     }
@@ -425,6 +425,7 @@ int main() {
     const auto burst=now-236;
     std::set<uint8_t> visited;
     uint8_t previous=0, lastData=0;
+    uint32_t visits=0, lastVisit=0, sweeps=0;
     const auto expiry=noise.cycleMs()+3*noise.SlotMs;
     for (uint32_t t=0;t<expiry+2000;t++) {
       if (noise.scanSampleDue(burst+t,7))
@@ -433,6 +434,15 @@ int main() {
       if (noise.slot()!=previous) {
         assert(!previous || !noise.slot());
         noise.tuned(burst+t,7);
+        if (noise.slot() && t<noise.SlotMs) {
+          // A 32-symbol SF7/BW125 preamble is 32.768 ms. The previous
+          // alternating scan left a full preamble between visits.
+          assert(noise.slot()==2 && t-lastVisit<33);
+          lastVisit=t;
+          ++visits;
+        } else if (noise.slot() && t>=noise.SlotMs && t<2*noise.SlotMs && noise.slot()!=3) {
+          ++sweeps;
+        }
         if (t>=expiry && noise.slot()) {
           if (lastData) assert(noise.slot()==(lastData%49)+1);
           lastData=noise.slot();
@@ -442,6 +452,7 @@ int main() {
       }
       assert(!noise.canStart(burst+t) && !noise.controlDue(burst+t));
     }
+    assert(visits>=14 && sweeps>=5);
     assert(visited.size()==49 && noise.scanHints()==1 && noise.scanning());
     noise.start(bench,Mode::Auto,now);
     assert(noise.scanHints()==0 && noise.scanSamples()==0);

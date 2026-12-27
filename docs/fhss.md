@@ -297,10 +297,11 @@ know exactly when the burst started, or even whether it came from this mesh.
 Only a decoded packet can supply timing.
 
 During search, the radio compares settled signal strength readings on the
-same frequency. A rise of at least 8 dB gives the predicted hop up to half
-of the data visits. The ordinary sweep continues and the radio still checks
-the sync channel between visits. Short visits that end before the receiver
-can give a reliable reading are skipped for this measurement.
+same frequency. After a rise of at least 8 dB the scanner tries the predicted
+next hop on every data visit for 400 ms. Then it alternates predictions
+with the ordinary sweep. The radio still checks the sync channel between
+visits. It skips the signal measurement on visits too short for a reliable
+reading.
 
 The prediction advances every 400 ms in the configured hop order. For
 example, a burst on hop 48 of 50 suggests trying hop 49, then hop 0, then
@@ -458,6 +459,28 @@ even when the two schedules drift apart. It can keep hearing replies on
 the rendezvous channel while missing data on other frequencies. If the
 offset consistently exceeds 16 ms in either direction, check the plan
 and use `set fhss auto` to reacquire timing.
+
+### How often should the scanner revisit a predicted frequency?
+
+At SF7 and 125 kHz, 32 preamble symbols take 32.768 ms. A receiver that
+returns every 60 ms can miss the entire preamble. The first 400 ms after
+a hint are the best chance to catch a packet in the very next slot.
+
+In a controlled Mercerwood test on December 27, 2026, a Tower V2 sent three
+direct packets in slots 41, 42 and 43. A MeshPocket in `follow` mode scanned
+the tail of the first transmission. Each trial used a fresh search on the
+50-channel plan with order seed 122525. USB diagnostics recorded retunes
+and verified the exact received payloads.
+
+| Scan during the first 400 ms | Time between visits to slot 42 | Result |
+| --- | --- | --- |
+| Every data visit | 27 ms | Decoded slots 42 and 43 in both trials |
+| Every other data visit | 54-70 ms | Missed both packets in one trial |
+
+The follower transmitted nothing. Both locks came from decoded data.
+These short trials demonstrate the timing issue on this pair. They do
+not measure the probability of acquiring a quiet mesh. Other signals can
+also trigger a hint.
 
 ### Where the channels land
 

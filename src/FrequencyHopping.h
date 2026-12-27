@@ -638,15 +638,18 @@ class FrequencyHopping {
     // in the following 400 ms. Advance by elapsed slots, not scan visits.
     // hint_slot_ is already a position in the configured permutation.
     if (!hintActive(now)) hint_slot_ = Scheduled;
-    if (hint_slot_ != Scheduled && try_hint_) {
+    // The next preamble can begin at any point in the first slot.
+    // Keep visiting sync, but try the prediction on every data visit
+    // until that first opportunity has passed.
+    if (hint_slot_ != Scheduled && (try_hint_ || now - hint_at_ < SlotMs)) {
       const uint8_t next = (hint_slot_ + 1 + (now - hint_at_) / SlotMs) % plan.count;
       if (next != sync_slot_) {
         try_hint_ = false;
         return next;
       }
     }
-    // Keep every sync visit and at least half the data visits for
-    // acquisition even when unrelated traffic repeatedly triggers hints.
+    // After the first slot, alternate with the normal sweep. A rise
+    // cannot renew the prediction until its original deadline expires.
     try_hint_ = true;
     do {
       if (++pair_ == plan.count) pair_ = 0;
