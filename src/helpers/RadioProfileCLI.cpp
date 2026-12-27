@@ -623,6 +623,8 @@ void RadioProfileCLI::begin(FILESYSTEM* fs, Radio* radio, RTCClock* rtc, bool in
     return;
   }
   stagePrimary(primary_preamble_, false);
+  // Preserve the saved Radio2 settings for a return to ordinary firmware.
+  if (!RadioProfiles::SupportsSecondary) return;
   if (isMediaMeshProfile(saved_)) ensureCrossingOff();
   publish();
 }
@@ -634,6 +636,7 @@ RadioCrossMode RadioProfileCLI::crossingAfterSavedRetune(const RadioProfileConfi
 }
 
 bool RadioProfileCLI::ensureCrossingOff() {
+  if (!RadioProfiles::SupportsSecondary) return true;
   if (!radio_ || !radio_->profiles()) return true;
   if (cross_ == RadioCrossMode::Off) {
     crossing_isolation_pending_ = false;
@@ -695,6 +698,7 @@ bool RadioProfileCLI::acceptsPrimary(float freq, float bw, uint8_t sf, uint8_t c
 }
 
 void RadioProfileCLI::publish() {
+  if (!RadioProfiles::SupportsSecondary) return;
   auto* profiles = radio_ ? radio_->profiles() : nullptr;
   if (!profiles) return;
   profiles->cross = cross_;
@@ -938,6 +942,7 @@ bool RadioProfileCLI::finishReplyMutation(bool delivered) {
 #if !MESH_CLIENT_REPEATER_ONLY
 // Companion channel joins use this transaction; repeaters use the CLI below.
 bool RadioProfileCLI::stageChannelPreset(const char* name, const float* primary_frequency) {
+  if (!RadioProfiles::SupportsSecondary) return false;
   if (!cli::isRadio2Preset(name) || remote_command_
       || !secondaryRuntimeAvailable()) return false;
   const auto& secondary = radio_->profiles()->secondary;
@@ -964,6 +969,7 @@ bool RadioProfileCLI::finishChannelPreset(bool commit) {
 }
 
 bool RadioProfileCLI::stageChannelIsolation() {
+  if (!RadioProfiles::SupportsSecondary) return false;
   if (remote_command_ || hasReplyMutation() || !radio_ || !radio_->profiles()
       || !prepareSavedImage(ReplyPath, saved_, primary_preamble_, RadioCrossMode::Off)) return false;
   if (!stageRemoteMutation(RemoteMutation::Crossing)) return false;
@@ -1097,6 +1103,7 @@ void RadioProfileCLI::servicePendingTuning() {
 void RadioProfileCLI::loop() {
   const uint32_t now = millis();
   servicePendingTuning();
+  if (!RadioProfiles::SupportsSecondary) return;
   retryMediaMeshScope();
   if (!radio_ || !radio_->profiles()) return;
   if (radio_->profiles()->secondaryOnly() && (int32_t)(now - secondary_only_deadline_ms_) >= 0)
@@ -1352,10 +1359,6 @@ __attribute__((noinline)) bool RadioProfileCLI::handleSecondaryOnly(
   return true;
 }
 
-#if defined(STM32_PLATFORM) && defined(MESH_STM32_COMPANION_CLI_PACKING) && MESH_STM32_COMPANION_CLI_PACKING
-// Keep one-use helpers separate in the qualified small Companion parser.
-__attribute__((optimize("no-inline-functions-called-once")))
-#endif
 #if MESH_ENABLE_FHSS
 void RadioProfileCLI::restoreHopping() {
   if (!hop_load_pending_ || !radio_ || !radio_->profiles()) return;
@@ -1364,6 +1367,10 @@ void RadioProfileCLI::restoreHopping() {
 }
 #endif
 
+#if defined(STM32_PLATFORM) && defined(MESH_STM32_COMPANION_CLI_PACKING) && MESH_STM32_COMPANION_CLI_PACKING
+// Keep one-use helpers separate in the qualified small Companion parser.
+__attribute__((optimize("no-inline-functions-called-once")))
+#endif
 bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, bool remote_origin, const float* primary_frequency) {
 #if MESH_ENABLE_FHSS
   if (radio_ && radio_->profiles()) {
@@ -1397,19 +1404,14 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
   memcpy(key, text, n); key[n] = 0;
   const char* args = text + n;
   while (*args == ' ' || *args == '\t') ++args;
-#if MESH_RADIO_SWITCH_TUNING
-  if (handleFastSettings(key, args, verb, remote_origin, reply, capacity)) return true;
-#endif
-  if (!strcmp(key, "radio2.only"))
-    return handleSecondaryOnly(args, verb, remote_origin, reply, capacity);
-
 #if !defined(COMPANION_RADIO_FULL) && !MESH_ROLE_COMPANION
 #if !MESH_ENABLE_FLOOD_PROFILE_POLICY
   if (!strcmp(key, "radio.flood") || !strcmp(key, "radio2.flood")) {
     cli::formatError(reply, capacity, "per-radio flood controls unsupported"); return true;
   }
 #else
-  if (repeater_flood_policy_ && (!strcmp(key, "radio.flood") || !strcmp(key, "radio2.flood"))) {
+  if (repeater_flood_policy_ && (!strcmp(key, "radio.flood") ||
+      (RadioProfiles::SupportsSecondary && !strcmp(key, "radio2.flood")))) {
     const uint8_t bit = !strcmp(key, "radio.flood") ? 1 : 2;
     if (verb == Get && !*args) snprintf(reply, capacity, "> %s", flood_profile_mask_ & bit ? "on" : "off");
     else if (verb == Set && (!strcmp(args, "on") || !strcmp(args, "off"))) {
@@ -1421,6 +1423,13 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
   }
 #endif
 #endif
+  if (!RadioProfiles::SupportsSecondary) return false;
+#if MESH_RADIO_SWITCH_TUNING
+  if (handleFastSettings(key, args, verb, remote_origin, reply, capacity)) return true;
+#endif
+  if (!strcmp(key, "radio2.only"))
+    return handleSecondaryOnly(args, verb, remote_origin, reply, capacity);
+
   enum { Base, Temporary, Scheduled, ScheduledTemporary, Crossing, Replies,
          Status, Scan, Timing, TimingAlias, Health, KeyCount };
   static const char keys[] = "radio2\0tempradio2\0radioat2\0tempradioat2\0radio2.cross\0"

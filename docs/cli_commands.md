@@ -2558,8 +2558,9 @@ minimum and return to it exactly when it is safe.
 #### Experimental frequency hopping (FHSS)
 
 Repeaters, Companions, room servers, sensors, trackers and terminal chat
-share the [FHSS setup and timing guide](fhss.md). FHSS requires a build
-with `-DMESH_ENABLE_FHSS=1` and starts off. Apply the same plan locally on
+share the [FHSS setup and timing guide](fhss.md). ESP32 and nRF52 builds include
+FHSS. Small STM32WL targets have an optional `--fhss-only` build. FHSS
+starts off. Apply the same plan locally on
 each radio, including the Companion. A plan change can cut off remote
 access immediately. This example uses 902–928 MHz.
 

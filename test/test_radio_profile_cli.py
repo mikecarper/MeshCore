@@ -4,6 +4,7 @@ import itertools
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -74,6 +75,46 @@ class RadioProfileCLITest(unittest.TestCase):
             symbols = subprocess.check_output(['nm', '-C', str(binary)], text=True)
             self.assertNotIn('RadioProfileCLI::stageChannelPreset(', symbols)
             self.assertNotIn('RadioProfileCLI::finishChannelPreset(', symbols)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires GNU ld --wrap")
+    def test_compact_esp32_repeater_keeps_primary_flood_control(self):
+        # Map the SPIFFS metadata probe to the same memory FS used by the CLI.
+        with tempfile.TemporaryDirectory(prefix='fhss-repeater-') as work:
+            source = Path(work) / 'compact.cpp'
+            fixture = (ROOT / 'test/fixtures/radio_profiles/cli_test.cpp').read_text()
+            source.write_text(fixture.split('int main(')[0] + r"""
+#include <cerrno>
+static MemoryFS* disk;
+extern "C" int __wrap_stat(const char* path, struct stat*) {
+  if (disk && !strncmp(path,"/spiffs/", 8) && disk->exists(path + 7)) return 0;
+  errno = ENOENT;
+  return -1;
+}
+int main() {
+  Fixture f(true);
+  disk = &f.fs;
+  f.cli.restoreHopping();
+  f.cli.beginRepeaterFloodPolicy();
+  assert(f.cli.floodProfileAllowed(0));
+  f.cmd("set radio.flood off");
+  assert(!f.cli.floodProfileAllowed(0));
+  assert(!f.cli.handle("set radio2 913,62.5,7,5,rx", f.reply, sizeof f.reply, false));
+  f.cmd("set fhss default");
+  assert(f.radio.p.hoppingActive() && !f.radio.p.enabled());
+  f.cmd("set radio.flood on");
+  assert(f.cli.floodProfileAllowed(0));
+}
+""")
+            binary = Path(work) / 'compact'
+            subprocess.run([shutil.which('g++') or 'clang++', '-std=c++17', '-Os', '-Wl,--wrap=stat',
+                '-DMESH_CLIENT_REPEATER_ONLY=1', '-DMESH_ENABLE_FLEET_CONTROL=0',
+                '-DMESH_ENABLE_CARRIER_TOOLS=0', '-DMESH_ENABLE_RADIO_DIRECTION=0',
+                '-DMESH_ENABLE_FHSS=1', '-DMESH_FHSS_ONLY=1', '-DESP32_PLATFORM=1',
+                '-include', 'Arduino.h', '-Itest/fixtures/radio_profiles', '-Itest/fixtures/radio_profiles/mocks',
+                '-Itest/mocks', '-Isrc', '-Isrc/helpers', '-Iexamples/simple_repeater',
+                'src/helpers/RadioProfileCLI.cpp', str(source), '-o', str(binary)],
+                cwd=ROOT, check=True, timeout=60)
+            subprocess.run([str(binary)], check=True, timeout=10)
 
     def test_channel_preset_preserves_secondary_owners(self):
         compiler = shutil.which('g++') or shutil.which('clang++')

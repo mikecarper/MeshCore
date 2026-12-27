@@ -266,6 +266,7 @@ class FrequencyHopping {
     last_tx_slot_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
+    last_sample_valid_ = false;
     index_ = pair_ = resume_index_ = sync_slot_;
     boundary_ = visit_ = last_sync_ = last_sample_boundary_ = now;
     hold_ms_ = AcquisitionMs;
@@ -296,6 +297,7 @@ class FrequencyHopping {
       hint_slot_ = Scheduled;
       memset(scan_rssi_, 0, sizeof scan_rssi_);
       tracking_ = locked_ = originating_ = false;
+      last_sample_valid_ = false;
       hold_ms_ = AcquisitionMs;
       sync_.data_phase = false;
       candidate_ms_ = 0;
@@ -422,15 +424,12 @@ class FrequencyHopping {
     tick(now, false);
     uint32_t elapsed_slots;
     const int32_t error = tracking_ ? samplePhaseMs() : 0;
-    if (tracking_ && !originating_ &&
-        int32_t(sample_boundary_ - last_sample_boundary_) <= TrackMs) return false;
+    if (last_sample_valid_ && int32_t(sample_boundary_ - last_sample_boundary_) <= TrackMs) return false;
     const bool correcting = error < -TrackMs || error > TrackMs;
-    // A follower listening from a single data frame has only a TX midpoint
-    // estimate. A tagged reply supplies the actual offset. If they disagree,
-    // start a fresh two-sample acquisition instead of rejecting the reply
-    // until the tentative schedule expires. Established locks still use
-    // the ordinary drift bounds and corroboration rules.
-    const bool refine = timestamp && !locked_ && usingDataPhase();
+    // A follower's first sample can be data or a reply from a peer still
+    // finding the schedule. A conflicting tagged reply replaces that sample
+    // but needs independent confirmation before the follower can transmit.
+    const bool refine = timestamp && tracking_ && !locked_;
     if (correcting && !refine && !confirmDrift(now, error, timestamp)) return false;
     const bool stable = locked_ && !originating_ && !correcting;
     if (timestamp || !tracking_ || originating_) sync_.data_phase = !timestamp;
@@ -461,6 +460,7 @@ class FrequencyHopping {
     candidate_ms_ = 0;
     originating_ = false;
     last_sample_boundary_ = sample_boundary_;
+    last_sample_valid_ = true;
     last_sync_ = now;
     heard_ = elapsed_slots == 0;
     return true;
@@ -539,12 +539,16 @@ class FrequencyHopping {
     if (tracking_) {
       // Stagger replies in the next sync slot even if the initial delay elapsed.
       const uint32_t open = sync_.ask ? TxOpen :
-          (sync_.source == Clock::Local ? 140U : TxOpen) + sync_.jitter % 100;
+          (sync_.source == Clock::Local ? LocalReplyDelay : TxOpen) + sync_.jitter % 100;
       if (!locked_ || sent_ || now - boundary_ < open || now - boundary_ >= SlotMs - 10) return false;
     }
     if (sync_.ask) return true;
     if (sync_.source == Clock::None) return false;
-    return (sync_.received && sync_.source != Clock::Local) || due(now, sync_.fallback);
+    // UTC alone says nothing about the hop phase. Let a scheduled responder
+    // (including one with a local clock) use its next sync slot first.
+    if (sync_.received && tracking_) return true;
+    const uint32_t extra = sync_.received && trustedClock() ? 0U : LocalReplyDelay;
+    return due(now, sync_.fallback + extra);
   }
   uint8_t controlSize() const { return asking() ? RequestBytes : TimeBytes; }
   uint8_t writeControl(uint8_t* data, uint32_t now) const {
@@ -570,6 +574,9 @@ class FrequencyHopping {
       // Keep serving passive peers on the same schedule. A pulse earns
       // no extra hold time and cannot count as a peer timing sample.
       last_sync_ = now;
+      // After a full quiet interval no old RX can still be pending. Pulses
+      // can keep a lock alive past the signed millis() half-range.
+      last_sample_valid_ = false;
     } else if (sync_.ask) {
       waitForReply(now + airtime, false);
     } else {
@@ -623,11 +630,16 @@ class FrequencyHopping {
     }
     sync_.peer = Clock(data[3]);
     sync_.peer_epoch = get32(data + 8);
+    // A reply on a different schedule must not silence the fixed leader
+    // when it owes a response to a joining radio.
+    if (mode == Mode::Leader && sync_.received && !sync_.ask &&
+        (sync_.peer_phase_ms < -TrackMs || sync_.peer_phase_ms > TrackMs)) return;
     sync_.pending = false;
   }
 
  private:
   static constexpr uint8_t HintRiseDb = 8;
+  static constexpr uint32_t LocalReplyDelay = 140;
   bool hintActive(uint32_t now) const {
     // Cover a sparse sender returning one permutation later, then
     // discard the estimate even if this frequency is still busy.
@@ -665,7 +677,9 @@ class FrequencyHopping {
     return sync_.source == Clock::GPS || sync_.source == Clock::USB || sync_.source == Clock::MQTT;
   }
   bool recovering(uint32_t now) const {
-    return sync_.enabled && mode != Mode::Leader && locked_
+    // A tentative follower can also recover from a bad first sample using
+    // two independent data hops, without waiting for another time reply.
+    return sync_.enabled && mode != Mode::Leader && tracking_
         && (originating_ || now - last_sync_ >= RecoveryMs);
   }
   bool favorCandidate(uint32_t now) const {
@@ -695,9 +709,13 @@ class FrequencyHopping {
     if (!candidate_ms_ || delta < -TrackMs || delta > TrackMs) {
       candidate_ms_ = int16_t(error);
       candidate_at_ = sample_boundary_;
+      candidate_index_ = sample_index_;
       return false;
     }
     if (int32_t(sample_boundary_ - candidate_at_) < int32_t(SlotMs) - TrackMs) return false;
+    // A fixed-frequency MeshCore sender can repeat on the same hop each
+    // cycle. Require another frequency or a plan-tagged sync reply.
+    if (!timestamp && sample_index_ == candidate_index_) return false;
     // Compare unmodified samples above. Bound the actual phase change,
     // including the boundary used for the next TX window.
     const int32_t adjust = error < -HalfSlot ? -HalfSlot : error > HalfSlot ? HalfSlot : error;
@@ -739,7 +757,9 @@ class FrequencyHopping {
     sync_.ask = false;
     sync_.received = received;
     sync_.earliest = end + 15 + sync_.jitter % 110;
-    sync_.fallback = end + cycleMs() + 30 + sync_.jitter % 180;
+    // Leave room for a later local-clock fallback inside the extra slot
+    // that passive followers spend listening after one complete cycle.
+    sync_.fallback = end + cycleMs() + 30 + sync_.jitter % 100;
   }
   void originate(uint32_t now) {
     sync_.pending = requested_ = sent_ = heard_ = false;
@@ -758,10 +778,11 @@ class FrequencyHopping {
   int16_t candidate_ms_ = 0, last_adjust_ms_ = 0;
   uint8_t order_[HopPlan::MaxChannels] = {};
   uint8_t index_ = 0, pair_ = 0, sample_index_ = 0, resume_index_ = 0, sync_slot_ = 0;
+  uint8_t candidate_index_ = 0;
   uint32_t boundary_ = 0, visit_ = 0, last_sync_ = 0, dwell_ = 0, sample_boundary_ = 0;
   uint32_t sample_done_ = 0, last_sample_boundary_ = 0;
   uint32_t start_at_ = 0, hold_ms_ = AcquisitionMs;
-  bool originating_ = false, requested_ = false;
+  bool originating_ = false, requested_ = false, last_sample_valid_ = false;
   bool tracking_ = false, locked_ = false, sent_ = false, heard_ = false, sample_valid_ = false;
 };
 } // namespace mesh

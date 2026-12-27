@@ -797,6 +797,15 @@ void hoppingStorage() {
   drain(store, h);
   refuse_task = false;
   io.setRadio(&radio);
+#if MESH_FHSS_COOPERATIVE_STORAGE
+  assert(!io.enabled() && tasks == 0);
+  h.contacts[0] = contact(791);
+  assert(store.markContactDirty(h.contacts[0]));
+  drain(store, h);
+  assert(mesh::esp32::saveWhileHopping(&radio, []() { return !running; }));
+  assert(tasks == 0);
+  return;
+#endif
   assert(io.enabled() && tasks == 1);
   auto step = [&]() { return store.serviceContactWrites(&h, nullptr); };
   h.contacts[0] = contact(791);

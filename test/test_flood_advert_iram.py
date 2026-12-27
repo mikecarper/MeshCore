@@ -107,6 +107,7 @@ class FloodAdvertIramTests(unittest.TestCase):
             ('Heltec_v2_repeater_observer_mqtt',True),
             ('Heltec_v2_room_server_observer_mqtt',True),
             ('Heltec_v2_companion_radio_wifi',False),
+            ('Tbeam_room_server_observer_mqtt',True),
             ('Tbeam_SX1262_repeater_observer_mqtt',True),
             ('Tbeam_SX1276_repeater_observer_mqtt',True),
             ('Tbeam_SX1262_room_server_observer_mqtt',True),
@@ -131,6 +132,10 @@ class FloodAdvertIramTests(unittest.TestCase):
                         expected='-DEXISTING=1'
                         if full=='1' and supported=='1' and qualified:
                             expected+=' -DFLOOD_ADVERT_IRAM_WORD_STORAGE=1'
+                            if target in ('LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_',
+                                          'LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_',
+                                          'Tbeam_room_server_observer_mqtt'):
+                                expected+=' -DMESH_PACKET_HISTORY_IRAM=1'
                         self.assertEqual(result.stdout,expected)
         body=text[text.index('build_firmware() {'):]
         self.assertEqual(body.count('apply_esp32_iram_advert_storage_profile "$env_name"'),1)

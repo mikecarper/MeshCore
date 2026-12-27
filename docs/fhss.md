@@ -158,7 +158,7 @@ over USB has no effect.
 | Both radios say `originating` | Check that the plans match and the radios can hear each other. Use `fhss.sync` on one radio and check for a reply. |
 | Locked but messages are missing | Compare `tx_starts` in `get fhss` before and after a test. An increase confirms the radio started sending. Check reception at the other end. |
 | `tune_fail` appears in `get fhss` | The radio had to retry a frequency change. Check whether the count increases when packets go missing. |
-| No early sync reply | Check `clock=` on the repeater. A USB cable alone does not set the time. See [who answers](#who-answers-a-time-request). |
+| No early sync reply | Check for a locked radio in `auto` mode or a leader with a usable clock. If everyone is searching, allow a full cycle after the request. See [who answers](#who-answers-a-time-request). |
 | A quiet mesh loses lock | Check `hold_s` and `get fhss.pulse`. Allow time for the next sync slot. A radio using only `clock=local` cannot send a pulse. |
 | `Err - requires normal MeshCore radio` | Return to the normal MeshCore profile, allow reception and finish any temporary radio mode or active radio test. |
 | `Err - unsupported radio plan` | Check the band and modulation on every board. Try fewer channels or a wider supported band. |
@@ -328,24 +328,27 @@ time request or authorize a transmission.
 2. **Ask if needed.** If the scan ends without a schedule, an automatic
    radio sends a zero-hop request after a short random delay. It starts a
    new scan after losing lock. It sends no periodic requests while locked.
-3. **Prefer a repeater with a time source.** A repeater can answer early
-   after GPS time, a successful physical USB `time <epoch>` command or fresh
-   NTP time from the MQTT bridge this boot. Connecting USB or MQTT alone
-   is insufficient. An established repeater answers in the sync slot.
-   A searching repeater can start a schedule with its reply.
-4. **Allow a fallback.** A Companion or another eligible radio, including
-   the requester, can answer from its local clock after a full cycle
-   (`count × 400 ms`) plus a small random delay from the end of the request.
-   An established radio waits for an eligible sync slot. Hearing a valid
-   answer cancels competing replies. Busy radios and long packets can
-   extend the wait.
+3. **Keep the existing schedule.** Radios already following a schedule in
+   `auto` or `leader` mode get the first chance to answer in the sync slot.
+   Radios with GPS, USB or MQTT/NTP time answer first. A radio with a local
+   clock can answer later in the same slot. A fixed leader still answers if
+   it hears a conflicting schedule more than 16 ms away.
+4. **Start a schedule if needed.** A searching radio waits a full cycle
+   (400 ms per channel) after the request ends, even with accurate UTC.
+   This gives it a chance to learn when the existing mesh changes channels.
+   If nobody answers, radios with GPS, USB or MQTT/NTP time can reply first.
+   Local clocks and the requester get a later chance. Radios stagger their
+   replies and cancel them when they accept an answer. Busy radios and long
+   packets can extend the wait.
 
 `get fhss.sync` shows `scanning` during the automatic scan, `request` when
 a request is queued, `waiting` during the reply window and `listening`
 when a searching follower is waiting for another radio’s reply. Running
 `fhss.sync` again leaves a pending exchange in place.
 
-The clock labels are `gps`, `usb`, `mqtt`, `local` and `none`. The firmware
+The clock labels are `gps`, `usb`, `mqtt`, `local` and `none`. USB time
+requires a successful `time <epoch>` command over the physical USB port.
+MQTT time requires fresh NTP time from the bridge since boot. The firmware
 accepts years 2024 through 2099 as plausible. That check cannot establish
 clock accuracy. A radio without a usable clock sends no timestamp. In
 automatic mode it can still start a local data schedule after waiting.
@@ -389,11 +392,12 @@ forwarding can delay transmission.
 `get fhss.sync` shows `phase=data` while the schedule comes from data
 packets. A follower can therefore track the hops with `last=none utc=0`.
 An 8-byte FHSS time request supplies neither phase nor UTC. A matching
-14-byte reply carries the exact transmit offset. If the follower has only
-one data sample, it uses that offset immediately. Agreement within 16 ms
-confirms lock. A larger difference starts a fresh tentative schedule and
-requires another consistent sample before transmission. An established
-lock retains the drift checks below.
+14-byte reply carries the exact transmit offset. If a follower has just
+one sample, from either data or a time reply, a new reply within 16 ms
+confirms lock. A larger difference replaces the tentative schedule. The
+follower needs one more consistent sample before it can transmit. If no
+more replies arrive, it can still recover from two different data hops
+using the drift checks below.
 
 ### How long a quiet radio stays locked
 
@@ -434,7 +438,12 @@ midpoint. The first timing sample favors that direction for the next
 cycle. Active packets finish on their original frequency.
 
 Two samples from distinct slots must agree within 16 ms before the radio
-moves its schedule. A normal in-phase sample cancels a pending correction.
+moves its schedule. **Ordinary packets must come from different hop
+frequencies.** This prevents a fixed-frequency sender repeating once per
+cycle from shifting the schedule. A matching time reply can confirm
+either a data packet or a reply from an earlier cycle. On a two-channel
+plan there is only one data frequency, so a large correction needs at
+least one time reply. An in-phase sample cancels a pending correction.
 At the 200 ms limit, the receiver accounts for the 10-19 ms range of
 possible data start times. It never shifts the schedule by more than
 200 ms. Sync replies carry the actual start offset and use the exact limit.
@@ -524,17 +533,41 @@ after slot 0.
 
 ### Firmware and wire format
 
-FHSS uses a single LoRa transceiver and requires `-DMESH_ENABLE_FHSS=1`.
-The shared MeshCore implementation covers repeaters and observers,
-Companions, room servers, sensors, trackers and terminal chat. Standalone
-raw KISS modems and bootloaders do not run the MeshCore hop scheduler.
-For example, build one target at a time in PowerShell.
+ESP32 and nRF52 MeshCore builds include FHSS. Fresh installs start on the
+fixed frequency until you configure a plan. The scheduler uses one LoRa
+transceiver. Standalone raw KISS modems and bootloaders do not run it.
+Some ESP32 builds with little internal RAM save settings cooperatively
+in the main loop to avoid allocating an extra task during hopping.
 
-```powershell
-$env:PLATFORMIO_BUILD_FLAGS = "-DMESH_ENABLE_FHSS=1"
-pio run -e Heltec_t096_repeater
-pio run -e heltec_v4_companion_radio_ble_femon
-Remove-Item Env:PLATFORMIO_BUILD_FLAGS
+**ESP32 memory checks.** In an image's `.memory.json` report, subtract
+`required_heap_bytes` from `available_internal_bytes` to see the margin
+above the build budget. The budget already includes a 16 KiB allowance for
+temporary allocations. Free heap on a running radio varies with traffic
+and active services.
+
+On the CT62 and XIAO C3 Full Companions, the OTA source buffers fit inside
+the existing queue workspace. Read pending messages before starting OTA.
+The normal queue holds 216 frames and retains the newest 128 during OTA.
+The Heltec V3 Full Companion keeps 256 frames and stores pending direct
+messages in compact form. Selected classic ESP32 Full builds keep packet
+history in separate word-accessible memory for the radio and each bridge.
+
+**Tight 4 MiB ESP32 images.** Expanded Full repeater and room server
+builds for the classic T-Beam Observer, Ebyte EoRa-S3 and universal
+LilyGo T3S3 use the compact profile. They keep FHSS, the fixed primary
+frequency and space for OTA metadata. Radio2 and cross-profile forwarding
+are unavailable on these images. Check the per-image capabilities report
+for the `FHSS replaces Radio2` entry before updating a dual-profile node.
+
+**Small STM32WL boards.** The regular firmware keeps Radio2. Build the
+`-fhss-` variant to use FHSS in its place. This works on the RAK 3x72,
+Tiny Relay, Wio-E5 and Wio-E5 Mini USB Companions and the Wio-E5 Mini
+repeater. Use `set fhss off` for fixed-frequency operation. The compact
+build keeps the same filesystem boundary.
+
+```sh
+bash build.sh build-firmware RAK_3x72_companion_radio_usb --fhss-only
+bash build.sh build-firmware wio-e5-mini_repeater --fhss-only --allow-no-ota
 ```
 
 **Saved plans and older firmware.** The firmware checks every channel

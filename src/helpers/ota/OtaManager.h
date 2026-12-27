@@ -850,6 +850,10 @@ private:
   static_assert(OTA_PROOFGEN_SCRATCH >= 4 && OTA_PROOFGEN_SCRATCH <= 16384 &&
                 sizeof(BoundedSourceProof) <= 1536,
                 "Update the bounded source workspace RAM budget in check_firmware_ram.py");
+#if OTA_QUEUE_SOURCE_BUFFERS
+  BoundedSourceProof _queue_proofs;
+  uint8_t _queue_block[OTA_MAX_BLOCK];
+#endif
   BoundedSourceProof* _source_proofs = nullptr;
   uint32_t _src_leaves_off = 0;
 #else
@@ -1014,6 +1018,7 @@ private:
   uint8_t* ensureSourceLeaves(uint32_t bytes);
 #endif
   uint8_t* ensureScratch();
+  void releaseSourceStorage();
   void releaseColdBuffers();
   void releaseIdleColdBuffers();
 

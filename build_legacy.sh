@@ -21,6 +21,7 @@ PACKET_LOGGING_OVERRIDE="${PACKET_LOGGING_OVERRIDE-}"
 MQTT_BRIDGE_OVERRIDE="${MQTT_BRIDGE_OVERRIDE-}"
 MQTT_DEBUG_OVERRIDE="${MQTT_DEBUG_OVERRIDE-}"
 FIRMWARE_FILENAME_INFIX=""
+STM32_FHSS_ONLY=0
 ESP32_FULL_BUILD=0
 SINGLE_TARGET_FULL_BUILD="${SINGLE_TARGET_FULL_BUILD:-0}"
 EXACT_IDENTITY_FULL_BUILD="${EXACT_IDENTITY_FULL_BUILD:-0}"
@@ -151,6 +152,7 @@ Options:
   --require-ota: Require a verified wireless self-update path for infrastructure.
                  Default for Option 3; Companion USB updates remain supported.
                  Cable-only infrastructure platforms are reported and omitted.
+  --fhss-only: Build a compact STM32WL image with FHSS in place of Radio2.
   --allow-no-ota: Include cable-only development targets instead.
   --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
@@ -1036,6 +1038,10 @@ parse_cli_options() {
       --full)
         BUILD_PROFILE_OVERRIDE="full"
         BUILD_PROFILE_EXPLICIT=1
+        shift
+        ;;
+      --fhss-only)
+        STM32_FHSS_ONLY=1
         shift
         ;;
       --full-exact)
@@ -3967,6 +3973,12 @@ apply_esp32_iram_advert_storage_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_IRAM_WORD_STORAGE=1"
       ;;
   esac
+  # Only these measured Full builds also move packet and ACK history to SRAM0.
+  case "${env_name,,}" in
+    lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_|tbeam_room_server_observer_mqtt)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_PACKET_HISTORY_IRAM=1"
+      ;;
+  esac
 }
 
 apply_esp32_full_size_profile() {
@@ -3982,6 +3994,7 @@ apply_esp32_full_size_profile() {
   case "${env_name,,}" in
     ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
     ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\
+    waveshare_s3_lr1121_room_server|waveshare_s3_lr1121_room_server_observer_mqtt|\
     lilygo_tlora_c6_repeater_|xiao_c6_repeater_|\
     waveshare_s3_lr1121_repeater|waveshare_s3_lr1121_repeater_observer_mqtt|\
     lilygo_t3s3_sx1262_repeater|lilygo_t3s3_sx1262_room_server|\
@@ -4143,6 +4156,9 @@ apply_esp32_full_size_profile() {
     heltec_t190_room_server_|heltec_t190_room_server_observer_mqtt|\
     lilygo_teth_elite_sx1262_room_server|lilygo_teth_elite_sx1262_room_server_observer_mqtt|\
     thinknode_m7_room_server|thinknode_m7_room_server_observer_mqtt|\
+    heltec_e213_room_server*|heltec_e290_room_server*|meshadventurer*_room_server*|\
+    rak_3112_room_server*|station_g2_room_server*|station_g3_esp32_room_server*|\
+    heltec_rc32_room_server*|heltec_v4_r8*_room_server*|meshnology_w12_room_server*|\
     heltec_v4_room_server|heltec_v4_room_server_observer_mqtt)
       # Preserve the complete Room post table and source geometry; compute
       # Merkle proofs from bounded groups instead of caching every leaf.
@@ -4203,7 +4219,11 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_FAST_SLOTS=32 -DFLOOD_ADVERT_RTC_SLOW_SLOTS=40"
       ;;
     xiao_s3_repeater|xiao_s3_repeater_observer_mqtt)
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_SLOW_SLOTS=8"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_FAST_SLOTS=40 -DFLOOD_ADVERT_RTC_SLOW_SLOTS=36"
+      ;;
+    lilygo_t3s3_repeater|lilygo_t3s3_repeater_observer_mqtt|\
+    ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|xiao_s3_wio_repeater|xiao_s3_wio_repeater_observer_mqtt)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_ADVERT_RTC_FAST_SLOTS=36 -DFLOOD_ADVERT_RTC_SLOW_SLOTS=36"
       ;;
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
     heltec_tracker_v2_repeater|heltec_tracker_v2_repeater_observer_mqtt)
@@ -4225,7 +4245,7 @@ apply_esp32_full_size_profile() {
     heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v2_repeater|heltec_v3_repeater|\
     heltec_wireless_paper_repeater|lilygo_teth_elite_sx1262_repeater|\
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|\
-    tenstar_c3_repeater|xiao_c3_repeater|xiao_s3_repeater|xiao_s3_wio_repeater)
+    tenstar_c3_repeater|xiao_c3_repeater|xiao_s3_repeater|xiao_s3_repeater_observer_mqtt|xiao_s3_wio_repeater)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FLOOD_RULE_ACTIVITY_RTC=1"
       ;;
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
@@ -4303,10 +4323,55 @@ apply_repeater_neighbor_capacity() {
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_NEIGHBOURS=${max_neighbours}"
 }
 
+# FHSS adds one scheduler per transceiver. On the smallest Full builds keep
+# the existing cooperative writer instead of allocating a second task.
+apply_esp32_fhss_size_profile() {
+  local target=${1,,}
+  # Leave room in each 4 MiB board's inactive slot for aligned mOTA metadata.
+  # Only the expanded observer images combine WiFi, MQTT and these radios.
+  if [ "$ESP32_FULL_BUILD" = 1 ]; then
+    case "$target" in
+      tbeam_repeater_observer_mqtt|tbeam_room_server_observer_mqtt|\
+      ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
+      ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\
+      lilygo_t3s3_repeater|lilygo_t3s3_repeater_observer_mqtt|\
+      lilygo_t3s3_room_server|lilygo_t3s3_room_server_observer_mqtt)
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FHSS_ONLY=1"
+        record_build_reduction "FHSS replaces Radio2. Fixed-frequency primary radio retained"
+        ;;
+    esac
+  fi
+  case "$target" in
+    heltec_v3_companion_radio_full|heltec_v2_companion_radio_full|heltec_wsl3_companion_radio_full|\
+    generic_espnow_companion_radio_full|mke_s3_companion_radio_full|\
+    lilygo_tlora_v2_1_1_6_*|meshadventurer*companion_radio_full|\
+    tbeam_repeater_observer_mqtt|tbeam_room_server_observer_mqtt|\
+    heltec_wireless_paper_repeater*|heltec_wireless_tracker_repeater*|heltec_wireless_tracker_room_server*|\
+    heltec_tracker_v1_1_repeater*|heltec_tracker_v2_repeater*|heltec_tracker_v2_room_server*|\
+    heltec_v2_repeater*|heltec_v2_room_server*|heltec_v3_repeater*|heltec_wsl3_repeater*|\
+    xiao_c3_repeater*|heltec_ct62_repeater*|tenstar_c3_repeater*|sensecapindicator-lora*repeater*|\
+    geprc_linkflow_900_repeater*|waveshare_s3_lr1121_repeater*)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FHSS_COOPERATIVE_STORAGE=1"
+      record_build_reduction "FHSS uses cooperative storage without a background task"
+      ;;
+  esac
+  case "$target" in
+    tbeam_room_server_observer_mqtt|heltec_wireless_paper_repeater*|heltec_v2_repeater*|\
+    heltec_tracker_v1_1_repeater*|heltec_wsl3_repeater*|heltec_v3_repeater*|xiao_c3_repeater*)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESHCORE_OTA_DEFLATE_HASH_BITS=7"
+      record_build_reduction "OTA encoder uses a 128-entry match table; 2 KiB blocks retained"
+      ;;
+  esac
+}
+
 apply_stm32_companion_size_profile() {
   local env_name=$1
 
   [ "${PIO_ENV_PLATFORM_BY_NAME[$env_name]:-}" = "STM32_PLATFORM" ] || return 0
+  if [ "$STM32_FHSS_ONLY" = 1 ]; then
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_ENABLE_FHSS=1 -DMESH_FHSS_ONLY=1"
+    record_build_reduction "FHSS replaces Radio2. Fixed-frequency primary radio retained"
+  fi
   case "$env_name" in
     Tiny_Relay_companion_radio_usb|wio-e5-mini_companion_radio_usb|wio-e5_companion_radio_usb)
       # GCC 14's switch tables put these 1.17.1.8 images 24-156 bytes over
@@ -5133,7 +5198,9 @@ apply_companion_radio_full_profile() {
   # measured-safe tables for FULL OTA without changing ordinary USB/BLE/WiFi
   # companion builds.
   case "${env_name,,}" in
-    tbeam_companion_radio_full|tbeam_sx1262_companion_radio_full|tbeam_sx1276_companion_radio_full)
+    tbeam_companion_radio_full|tbeam_sx1262_companion_radio_full|tbeam_sx1276_companion_radio_full|\
+    sensecapindicator-espnow_companion_radio_full|wio_tracker_l2_companion_radio_full|\
+    heltec_v4_2_v4_3_companion_radio_full_femon)
       # Keep the full queue and transports within internal RAM even with PSRAM
       # present. Generate the same Merkle proofs using a bounded workspace.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_BOUNDED_SOURCE_PROOFS=1"
@@ -5189,6 +5256,8 @@ apply_companion_radio_full_profile() {
       if [[ "${env_name,,}" != generic_espnow_companion_radio_full ]]; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DONE_KEY_DM_COMPACT_HELD=1"
         if [[ "${env_name,,}" == xiao_c3_companion_radio_full || "${env_name,,}" == heltec_ct62_companion_radio_full ]]; then
+          # Both temporary source buffers fit in the same 88-frame OTA loan.
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_QUEUE_SOURCE_BUFFERS=1"
           # These C3 targets retain 216 normal and 128 active-OTA frames.
           # The terminal grows its initial scrollback when heap permits.
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
@@ -5203,19 +5272,20 @@ apply_companion_radio_full_profile() {
         # Keep all 224 frames during OTA too; RTC FAST holds 34 existing
         # slots without borrowing the queue or shrinking held-DM storage.
         # The terminal can grow its initial scrollback when heap permits.
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512"
         record_build_reduction \
-          "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
+          "web.terminal initial scrollback 512 bytes; grows up to 32768 bytes when memory permits"
       fi
       record_build_reduction \
         "companion.capacity limited to 100 contacts for runtime RAM; ${offline_frame_count} queued frames and all Full transports retained"
       ;;
     heltec_v3_companion_radio_full)
+      # Keep authenticated held DMs in the compact form used on the C3.
       # Preserve 100 contacts, all 256 queue frames, Full transports and the
       # runtime heap margin. Each RTC bank holds 34 existing CPU-only slots,
       # and terminal scrollback grows on demand. OTA keeps its own workspace.
       append_platformio_build_unflags "-DMAX_CONTACTS=350"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=100 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DONE_KEY_DM_COMPACT_HELD=1 -DMAX_CONTACTS=100 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=34 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
       record_build_reduction \
         "companion.capacity limited to 100 contacts for runtime RAM; 256 queued frames and all Full transports retained"
       record_build_reduction \
@@ -5231,18 +5301,18 @@ apply_companion_radio_full_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMAX_CONTACTS=150"
       # Retain 256 frames normally and 128 while mOTA borrows the workspace.
       # Keep the RGB565 canvas and grow terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DOTA_PRESERVE_UNREAD_ON_BORROW=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_SHARED_COMPANION_QUEUE=1 -DOTA_PRESERVE_UNREAD_ON_BORROW=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=34 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=36 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512"
       record_build_reduction \
         "companion.capacity limited to 150 contacts for runtime RAM; 256 queued frames and all Full transports retained"
       record_build_reduction \
         "Companion Full: 256 offline frames normally; 128 while mOTA borrows queue storage; preserve unread on admission"
       record_build_reduction \
-        "web.terminal initial scrollback 1024 bytes; grows up to 32768 bytes when memory permits"
+        "web.terminal initial scrollback 512 bytes; grows up to 32768 bytes when memory permits"
       ;;
     nibble_zero_connect_companion_radio_full_)
       # Keep room for TinyUSB alongside WiFi and BLE by putting existing
       # queue slots in RTC RAM and growing terminal scrollback on demand.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=39 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512"
       ;;
     nibble_screen_connect_companion_radio_full_)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
@@ -5295,7 +5365,8 @@ apply_companion_radio_full_profile() {
   if [ "${env_name,,}" = lilygo_tlora_v2_1_1_6_companion_radio_full ]; then
     # Keep all 16 offline slots and the static DRAM reserve by moving fourteen
     # CPU-owned frames to RTC SLOW, separate from OTA and transport buffers.
-    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=14"
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=14 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
+    record_build_reduction "web.terminal initial scrollback 2048 bytes; grows up to 32768 bytes when memory permits"
   fi
   if [ "${env_name,,}" = tbeam_companion_radio_full ]; then
     # Pack the task-context code when both wireless stacks share IRAM.
@@ -6262,6 +6333,9 @@ build_firmware_one_profile() {
 
   firmware_version_string=$(get_firmware_version_string \
     "$env_name" "$firmware_version" "$commit_hash")
+  if [ "$STM32_FHSS_ONLY" = 1 ]; then
+    FIRMWARE_FILENAME_INFIX="fhss"
+  fi
   firmware_filename=$(get_firmware_filename \
     "${FIRMWARE_OUTPUT_ENV_NAME:-$env_name}" "$firmware_version_string")
 
@@ -6343,6 +6417,9 @@ build_firmware_one_profile() {
   apply_esp32_iram_advert_storage_profile "$env_name"
   apply_esp32_full_shared_bridge_profile "$pio_env_name" "$env_name"
   apply_esp32_full_async_tcp_profile "$env_name"
+  if [ "$env_platform" = ESP32_PLATFORM ]; then
+    apply_esp32_fhss_size_profile "$env_name"
+  fi
   apply_repeater_neighbor_capacity "$env_name"
   apply_stm32_companion_size_profile "$env_name"
   apply_nrf52_size_profile "$env_name"
@@ -9076,6 +9153,18 @@ main() {
     exit 1
   fi
   set -- "${PARSED_COMMAND_ARGS[@]}"
+  if [ "$STM32_FHSS_ONLY" = 1 ]; then
+    case "${1:-}:${2:-}" in
+      build-firmware:RAK_3x72_companion_radio_usb|build-firmware:Tiny_Relay_companion_radio_usb|\
+      build-firmware:wio-e5_companion_radio_usb|build-firmware:wio-e5-mini_companion_radio_usb|\
+      build-firmware:wio-e5-mini_repeater) ;;
+      *)
+        echo "--fhss-only supports STM32WL USB Companions and the Wio-E5 Mini repeater." >&2
+        exit 1
+        ;;
+    esac
+  fi
+
 
   case "${1:-}" in
     help|usage|-h|--help)

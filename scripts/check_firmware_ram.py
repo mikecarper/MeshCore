@@ -328,7 +328,8 @@ def requirements(platform, defines, target):
         # the OTA queue and won't restart it while borrowed. Only those builds
         # can reuse the larger 8192-byte ota_source_scratch allowance below.
         shares_ota = companion and "OTA_SHARED_COMPANION_QUEUE" in defines and "ENABLE_OTA" in defines
-        if integer(defines, "MESH_ENABLE_FHSS", 0) and not shares_ota:
+        if (integer(defines, "MESH_ENABLE_FHSS", 0) and not shares_ota
+                and not integer(defines, "MESH_FHSS_COOPERATIVE_STORAGE", 0)):
             # 5120-byte internal stack, TCB, semaphore and allocator overhead.
             parts["fhss_storage_worker"] = 6144
         if integer(defines, "MESH_CONTACT_CACHE", 0):
@@ -488,8 +489,8 @@ def requirements(platform, defines, target):
     if "ENABLE_OTA" in defines and "OTA_HEAP_CONTEXT" in defines:
         parts["ota_context"] = 16384 + 16
     if "ENABLE_OTA" in defines:
-        # These are lazy on every platform. Freeing static arrays increases
-        # linked heap capacity but cannot erase their active-operation cost.
+        # Charge active-operation buffers unless they live inside a
+        # statically verified queue loan already counted by the linker.
         # Legacy sources cache every leaf. Qualified sources instead retain a
         # bounded grouped-proof workspace (including getter fragments), with
         # sizeof enforced by the production SourceMerkleProof assertion.
@@ -509,7 +510,18 @@ def requirements(platform, defines, target):
                 raise ValueError("bounded source proofs require a 4..16384-byte leaf limit")
             leaf_limit = 1536
         block_size = integer(defines, "OTA_MAX_BLOCK", 2048)
-        parts["ota_generic_source_buffers"] = leaf_limit + block_size + 32
+        queue_buffers = integer(defines, "OTA_QUEUE_SOURCE_BUFFERS", 0)
+        if queue_buffers not in (0, 1):
+            raise ValueError("OTA_QUEUE_SOURCE_BUFFERS must be 0 or 1")
+        if queue_buffers:
+            if not (platform == "ESP32_PLATFORM" and companion and shares_ota and bounded
+                    and "COMPANION_RADIO_FULL" in defines and "OTA_SEEDER_ONLY" in defines):
+                raise ValueError("queue source buffers require a bounded Full Companion OTA loan")
+            # Both arrays are members of the queue's placement-constructed
+            # context. The whole union has already been charged in the ELF.
+            parts["ota_generic_source_buffers"] = 0
+        else:
+            parts["ota_generic_source_buffers"] = leaf_limit + block_size + 32
     # Match OtaDeflateConfig.h's compile eligibility and build-role override.
     # Adaptive RAK may qualify only at runtime; reserve its worst eligible case.
     # The shared role hook qualifies sources, not environment names. An

@@ -34,3 +34,17 @@
 #define OTA_SHARED_COMPANION_QUEUE 1
 #endif
 #endif
+
+// Source-only Full Companions can put both temporary source buffers in
+// the existing queue loan. BorrowableFrameBuffer checks the entire context
+// against the unused frames at compile time, including object padding.
+#ifndef OTA_QUEUE_SOURCE_BUFFERS
+#define OTA_QUEUE_SOURCE_BUFFERS 0
+#endif
+#if OTA_QUEUE_SOURCE_BUFFERS != 0 && OTA_QUEUE_SOURCE_BUFFERS != 1
+#error "OTA_QUEUE_SOURCE_BUFFERS must be 0 or 1"
+#endif
+#if OTA_QUEUE_SOURCE_BUFFERS && (!defined(ESP32_PLATFORM) || !defined(COMPANION_RADIO_FULL) || \
+    !defined(OTA_SEEDER_ONLY) || !defined(OTA_SHARED_COMPANION_QUEUE) || !OTA_BOUNDED_SOURCE_PROOFS)
+#error "Queue source buffers require a bounded ESP32 Full Companion OTA queue loan"
+#endif

@@ -41,13 +41,7 @@ void OtaManager::invalidateDirectTransport() {
 OtaManager::~OtaManager() {
   free(_catalog_heap);
   free(_leaves_buf);
-#if OTA_BOUNDED_SOURCE_PROOFS
-  if (_source_proofs) _source_proofs->~BoundedSourceProof();
-  free(_source_proofs);
-#else
-  free(_src_leaves);
-#endif
-  free(_scratch);
+  releaseSourceStorage();
 }
 
 void OtaManager::set_direct_transport_enabled(bool on) {
@@ -110,8 +104,12 @@ void OtaManager::releaseSmallCatalog() {
 #if OTA_BOUNDED_SOURCE_PROOFS
 OtaManager::BoundedSourceProof* OtaManager::ensureSourceProofs() {
   if (!_source_proofs) {
+#if OTA_QUEUE_SOURCE_BUFFERS
+    _source_proofs = &_queue_proofs;
+#else
     void* memory = malloc(sizeof(BoundedSourceProof));
     if (memory) _source_proofs = new (memory) BoundedSourceProof;
+#endif
   }
   return _source_proofs;
 }
@@ -133,7 +131,11 @@ uint8_t* OtaManager::ensureSourceLeaves(uint32_t bytes) {
 
 uint8_t* OtaManager::ensureScratch() {
   if (!_scratch) {
+#if OTA_QUEUE_SOURCE_BUFFERS
+    _scratch = _queue_block;
+#else
     _scratch = static_cast<uint8_t*>(malloc(OTA_MAX_BLOCK));
+#endif
   }
   return _scratch;
 }
@@ -153,6 +155,16 @@ void OtaManager::releaseColdBuffers() {
   _serve_block_loaded = false;
   _serve_wire_block = nullptr;
   _serve_wire_len = 0;
+  releaseSourceStorage();
+}
+
+void OtaManager::releaseSourceStorage() {
+#if OTA_QUEUE_SOURCE_BUFFERS
+  // Drop the old source binding even though the storage remains in the
+  // loan until the queue owner destroys this context.
+  _queue_proofs.reset();
+  _source_proofs = nullptr;
+#else
 #if OTA_BOUNDED_SOURCE_PROOFS
   if (_source_proofs) _source_proofs->~BoundedSourceProof();
   free(_source_proofs);
@@ -163,6 +175,7 @@ void OtaManager::releaseColdBuffers() {
   _src_leaves_capacity = 0;
 #endif
   free(_scratch);
+#endif
   _scratch = nullptr;
 }
 

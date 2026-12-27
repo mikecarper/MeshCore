@@ -185,6 +185,7 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 compact_ota = full == "1" and target in (
                     "LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_",
                     "Waveshare_S3_LR1121_repeater", "Waveshare_S3_LR1121_repeater_observer_mqtt",
+                    "Waveshare_S3_LR1121_room_server", "Waveshare_S3_LR1121_room_server_observer_mqtt",
                     "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt",
                     "Ebyte_EoRa-S3_room_server", "Ebyte_EoRa-S3_room_server_observer_mqtt",
                     "LilyGo_T3S3_repeater", "LilyGo_T3S3_room_server",

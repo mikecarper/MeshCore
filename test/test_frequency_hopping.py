@@ -34,7 +34,7 @@ using Mode = FrequencyHopping::Mode;
 int main() {
   Radio radio;
   MemoryFS fs;
-#ifdef NRF52_PLATFORM
+#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   fs.rename_replaces = true;
 #endif
   char reply[157];
@@ -48,6 +48,20 @@ int main() {
   r.secondary = {{912.5f,62.5f,32,7,5},RadioProfileMode::RxTx};
   const auto saved = r.secondary;
   r.cross = RadioCrossMode::On;
+#if MESH_FHSS_ONLY
+  static_assert(!RadioProfiles::SupportsSecondary);
+  assert(fhss::load(radio,&fs,100) && !h.active() && !r.needsScanService());
+  assert(!r.enabled() && !r.canTransmit(1,true) && !r.canCross());
+  assert(run("set fhss default") && h.active() && r.needsScanService());
+  assert(!strstr(reply,"radio2") && r.transmitMask(0)==1);
+  Radio compact_reboot;
+  compact_reboot.data.primary = r.primary;
+  assert(fhss::load(compact_reboot,&fs,200) && compact_reboot.data.hopping.active());
+  assert(run("set fhss off") && !r.needsScanService() && r.canTransmit(0));
+  assert(!r.enabled() && !r.canTransmit(1,true) && !r.canCross());
+  assert(r.secondary.params == saved.params && r.secondary.mode == saved.mode);
+  return 0;
+#endif
   assert(fhss::load(radio,&fs,100) && !h.active() && r.enabled());
   assert(run("set fhss default") && h.plan.count == 64);
   assert(!r.enabled() && !r.canTransmit(1,true) && !r.canCross() && r.transmitMask(0)==1);
@@ -734,25 +748,30 @@ int main() {
       assert(!strcmp(passive.syncStatus(),"listening") && !strcmp(passive.status(),"search"));
       deliver(repeater,request,8,base+150);
       deliver(companion,request,8,base+150);
-      assert(!companion.controlDue(base+150+cycle-1));
-      assert(!repeater.controlDue(base+164));
-      assert(repeater.writeControl(response,base+165)==14);
-      repeater.controlSent(base+165,100);
-      deliver(passive,response,14,base+265);
+      // Nobody has a schedule. Wait through the next rendezvous before
+      // bootstrapping, with trusted clocks ahead of local fallbacks.
+      const auto reply_at=base+150+cycle+30;
+      assert(!repeater.controlDue(base+165) && !repeater.controlDue(reply_at-1));
+      assert(!companion.controlDue(reply_at+100) && !asker.controlDue(reply_at+100));
+      assert(repeater.writeControl(response,reply_at)==14);
+      repeater.controlSent(reply_at,100);
+      passive.tick(reply_at);
+      assert(!strcmp(passive.syncStatus(),"listening"));
+      deliver(passive,response,14,reply_at+100);
       assert(passive.lastEpoch()==utc+20 && !strcmp(passive.status(),"tentative"));
       assert(!strcmp(passive.syncStatus(),"idle"));
-      deliver(companion,response,14,base+265);
-      deliver(asker,response,14,base+265);
+      deliver(companion,response,14,reply_at+100);
+      deliver(asker,response,14,reply_at+100);
       for (auto* device : {&asker,&companion}) {
         assert(device->lastSource()==source && device->lastEpoch()==utc+20);
         assert(!strcmp(device->status(),"locked") && !strcmp(device->syncStatus(),"idle"));
-        device->tick(base+560);
-        assert(device->slot()==1 && device->canStart(base+560));
-        device->tick(base+cycle+350);
-        assert(!device->controlDue(base+cycle+350));
+        device->tick(reply_at+395);
+        assert(device->slot()==1 && device->canStart(reply_at+395));
+        device->tick(reply_at+cycle+170);
+        assert(!device->controlDue(reply_at+cycle+170));
       }
       // Repeat requests within one cycle cannot cause repeated answers.
-      deliver(repeater,request,8,base+300);
+      deliver(repeater,request,8,reply_at+300);
       assert(!strcmp(repeater.syncStatus(),"idle"));
     }
     // A peer without trusted time waits one complete cycle from RX_DONE.
@@ -763,10 +782,11 @@ int main() {
     assert(a.requestTime(base) && a.writeControl(data,base+50)==8); a.controlSent(base+50,100);
     b.capture(a.targetMHz(),base+150,100); b.receiveControl(data,8,base+150);
     b.capture(a.targetMHz(),base+250,100); b.receiveControl(data,8,base+250);
-    assert(!b.controlDue(base+149+cycle));
-    assert(b.writeControl(data,base+180+cycle)==14);
-    b.controlSent(base+180+cycle,1500);
-    const uint32_t done = base+1680+cycle;
+    const auto fallback=base+150+cycle+170;
+    assert(!b.controlDue(fallback-1));
+    assert(b.writeControl(data,fallback)==14);
+    b.controlSent(fallback,1500);
+    const uint32_t done = fallback+1500;
     a.tick(done,false); // do not originate while receiving a multi-slot reply
     a.capture(b.targetMHz(),done,1500); a.receiveControl(data,14,done);
     b.tick(done);
@@ -779,8 +799,8 @@ int main() {
     c.capture(c.frequencyHz(1)/1000000.f,base+300,100); c.receiveControl(data,14,base+300);
     c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+700);
     memset(data+8,0,4); c.capture(c.targetMHz(),base+300,100); c.receiveControl(data,14,base+300);
-    assert(c.lastSource()==Time::None && c.controlDue(base+180+cycle));
-    c.start(p,Mode::Off,base); assert(!c.controlDue(base+180+cycle));
+    assert(c.lastSource()==Time::None && c.controlDue(fallback));
+    c.start(p,Mode::Off,base); assert(!c.controlDue(fallback));
   }
   p=HopPlan{};
   h.start(p,Mode::Leader,1000); h.beginSync(1000,0); h.setClock(Time::GPS,utc,1000);
@@ -822,6 +842,83 @@ int main() {
   // Start with a real tagged slot-zero response. Move millis rollover
   // into the split listening window, after the radio has been quiet.
   const uint32_t base = UINT32_MAX - 12000;
+  // An unaligned USB responder hears the same request as a scheduled
+  // radio in hop 5. Both the requester and USB responder must join the
+  // existing schedule, even if its only clock is local.
+  for (auto source : {Time::GPS,Time::Local}) {
+    FrequencyHopping scheduled,usb,join;
+    const auto tx=base+2100;
+    scheduled.start(p,source==Time::GPS ? Mode::Leader : Mode::Auto,base);
+    scheduled.beginSync(base,0);
+    if (source==Time::Local) {
+      scheduled.capture(scheduled.frequencyHz(1)/1000000.f,base+515,100);
+      assert(scheduled.acceptSample(base+515));
+    }
+    scheduled.setClock(source,utc,tx);
+    scheduled.tick(tx);
+    assert(scheduled.slot()==5 && scheduled.targetMHz()==low);
+    usb.start(p,Mode::Auto,tx); usb.beginSync(tx,0); usb.setClock(Time::USB,utc,tx);
+    join.start(p,Mode::Auto,tx-50); join.beginSync(tx-50,0);
+    uint8_t frame[14];
+    assert(join.requestTime(tx-50) && join.writeControl(frame,tx)==8);
+    join.controlSent(tx,80);
+    for (auto* rx : {&scheduled,&usb}) {
+      rx->capture(low,tx+80,80); rx->receiveControl(frame,8,tx+80);
+      rx->tick(tx+95);
+      assert(!rx->controlDue(tx+95));
+    }
+    if (source==Time::GPS) {
+      // A legacy peer's off-schedule reply must not silence a fixed leader.
+      scheduled.capture(low,tx+195,100); scheduled.receiveControl(req,14,tx+195);
+      assert(scheduled.lastPeerPhaseMs()==2185);
+    }
+    const auto next=base+scheduled.cycleMs();
+    const auto answer=next+(source==Time::GPS ? 10 : 140);
+    scheduled.tick(answer);
+    assert(scheduled.writeControl(frame,answer)==14);
+    scheduled.controlSent(answer,100);
+    for (auto* rx : {&join,&usb}) {
+      rx->tick(answer);
+      assert(rx->targetMHz()==low && !rx->controlDue(answer));
+      rx->capture(low,answer+100,100); rx->receiveControl(frame,14,answer+100);
+      assert(rx->lastSource()==source && !strcmp(rx->syncStatus(),"idle"));
+      rx->tick(next+410);
+      assert(rx->slot()==1 && rx->canStart(next+410));
+    }
+  }
+  // A wrong first timestamp cannot trap a follower for the full 180 s.
+  // At 16 ms a second sample suffices. Beyond it, require a third one.
+  for (int skew : {-106,-17,-16,16,17,106,125}) {
+    h.start(p,Mode::Follow,base); h.beginSync(base,0);
+    h.capture(low,base+110,100); h.receiveControl(req,14,base+110);
+    const auto second=base+h.cycleMs()+skew;
+    h.capture(low,second+110,100); h.receiveControl(req,14,second+110);
+    h.capture(low,second+110,100); h.receiveControl(req,14,second+111);
+    const bool matches=skew>=-16 && skew<=16;
+    assert(!strcmp(h.status(),matches ? "locked" : "tentative"));
+    if (!matches) {
+      h.tick(second+410); assert(!h.canStart(second+410));
+    }
+    const auto third=second+h.cycleMs();
+    h.capture(low,third+110,100); h.receiveControl(req,14,third+110);
+    assert(!strcmp(h.status(),"locked") && !h.recoveries());
+  }
+  // Local pulses can keep the schedule alive beyond the signed millis()
+  // half-range or a full rollover. Accept a returning peer exactly once.
+  for (uint32_t pulses : {28000U,56000U}) {
+    h.start(p,Mode::Auto,base); h.beginSync(base,0);
+    h.capture(low,base+110,100); h.receiveControl(req,14,base+110);
+    const auto period=3*h.cycleMs();
+    for (uint32_t i=1;i<=pulses;++i) {
+      const auto tx=base+i*period+10;
+      h.tick(tx); h.setClock(Time::USB,utc+uint32_t(uint64_t(i)*period/1000),tx);
+      assert(h.controlDue(tx)); h.controlSent(tx,100);
+    }
+    const auto done=base+pulses*period+515;
+    const auto mhz=h.frequencyHz(1)/1000000.f;
+    h.capture(mhz,done,100); assert(h.acceptSample(done));
+    h.capture(mhz,done,100); assert(!h.acceptSample(done+1));
+  }
   // An ordinary frame gives us the data channel and RX time, even without
   // a readable Unix timestamp. The first real reply refines that estimate.
   for (int skew : {-125,-5,4,125}) {
@@ -975,12 +1072,30 @@ int main() {
       h.tick(next+10); assert(h.canStart(next+10) && h.slot()==slot);
     }
   }
-  acquire(Mode::Auto);
   auto inject = [&](unsigned slot,int skew) {
     const uint32_t end = base+400*slot+skew+115;
     h.capture(h.frequencyHz(slot%p.count)/1000000.f,end,100);
     return h.acceptSample(end+1);
   };
+  // A tentative follower can recover even if no more time replies arrive.
+  // Same-frequency data alone must not move it onto a different schedule.
+  h.start(p,Mode::Follow,base); h.beginSync(base,0);
+  h.capture(low,base+110,100); h.receiveControl(req,14,base+110);
+  assert(!inject(28,106) && !inject(28+p.count,106));
+  assert(!strcmp(h.status(),"tentative") && !h.recoveries());
+  assert(inject(29+p.count,106) && !strcmp(h.status(),"locked"));
+  assert(h.lastAdjustmentMs()==106 && !h.controlDue(base+2*h.cycleMs()+116));
+
+  // Unlike ordinary packets, time replies carry a plan tag and an exact
+  // offset. Two different cycles on the reserved frequency are enough.
+  acquire(Mode::Auto);
+  for (unsigned i=1;i<=2;++i) {
+    const auto done=base+i*h.cycleMs()+110+125;
+    h.capture(low,done,100); h.receiveControl(req,14,done);
+    assert(h.recoveries()==i-1);
+  }
+  assert(h.lastAdjustmentMs()==125);
+
   // Each minute confirmed by a peer earns another minute of hold.
   // Silence, duplicate frames, requests and single outliers earn nothing.
   for (Mode mode : {Mode::Auto,Mode::Follow}) {
@@ -1102,7 +1217,7 @@ int main() {
     rx.tick(start+374*400+10);
     assert(rx.canStart(start+374*400+10));
   }
-  for (int skew : {-200,200}) {
+  for (int skew : {-200,140,200}) {
     for (unsigned first=28;first<77;++first) {
       if (first%sparse.count<2) continue; // slot zero and its protected tail
       h.start(sparse,Mode::Follow,base); h.beginSync(base,0);
@@ -1111,14 +1226,28 @@ int main() {
         h.capture(h.frequencyHz(i)/1000000.f,end,100);
         assert(h.acceptSample(end));
       }
-      for (unsigned slot=first;slot<225 && !h.recoveries();slot+=sparse.count) {
+      unsigned matches=0;
+      for (unsigned slot=first;slot<225;slot+=sparse.count) {
         const uint32_t tx=base+400*slot+skew+15;
         h.tick(tx);
         if (h.targetHz()!=h.frequencyHz(slot%sparse.count)) continue;
         h.capture(h.targetMHz(),tx+100,100);
-        h.acceptSample(tx+101);
+        assert(!h.acceptSample(tx+101) && !h.recoveries());
+        if (++matches<2) continue;
+        // Repeated packets on one fixed frequency are insufficient. A
+        // matching sample on a different hop must still recover the link.
+        for (unsigned i=slot+1;i<=slot+6;++i) {
+          if (i%sparse.count<2) continue;
+          const auto other=base+400*i+skew+15;
+          h.tick(other);
+          if (h.targetHz()!=h.frequencyHz(i%sparse.count)) continue;
+          h.capture(h.targetMHz(),other+100,100);
+          assert(h.acceptSample(other+101));
+          break;
+        }
+        break;
       }
-      assert(h.recoveries()==1 && h.lastAdjustmentMs()==skew);
+      assert(matches==2 && h.recoveries()==1 && h.lastAdjustmentMs()==skew);
     }
   }
   // The normal SF12/BW125 preamble guard is longer than half a slot.
@@ -1234,23 +1363,24 @@ int main() {
     join.loop(250);
     gps.r.rx=join.r.tx; gps.loop(250);
     assert(!gps.r.calls && gps.m.getFreeCount()==5);
-    gps.loop(354); assert(!gps.r.calls);
-    gps.loop(355); assert(gps.r.calls==1 && gps.r.tx.size()==16 && gps.r.tx[5]==1);
-    gps.loop(455);
-    join.r.rx=gps.r.tx; join.loop(455);
+    const auto response=250+gps.hop.cycleMs()+30;
+    gps.loop(355); gps.loop(response-1); assert(!gps.r.calls);
+    gps.loop(response); assert(gps.r.calls==1 && gps.r.tx.size()==16 && gps.r.tx[5]==1);
+    gps.loop(response+100);
+    join.r.rx=gps.r.tx; join.loop(response+100);
     assert(join.hop.lastSource()==Time::GPS && join.m.getOutboundTotal()==1);
-    join.loop(750); assert(join.r.calls==2 && join.r.ids[1]==88);
-    join.loop(850);
+    join.loop(response+395); assert(join.r.calls==2 && join.r.ids[1]==88);
+    join.loop(response+495);
     assert(join.d.complete==2 && gps.d.complete==1 && join.m.getFreeCount()==5);
-    join.loop(26000); assert(join.r.calls==2); // fallback was cancelled
+    join.loop(response+gps.hop.cycleMs()+150); assert(join.r.calls==2); // fallback was cancelled
     Station blocked(Time::Local,0);
     blocked.r.busy=true; blocked.loop(150);
     assert(!blocked.r.calls && blocked.m.getFreeCount()==5);
     blocked.r.busy=false; blocked.loop(1500);
     assert(blocked.r.calls==1 && blocked.r.tx.size()==10);
-    blocked.loop(1600); blocked.loop(27199);
+    blocked.loop(1600); blocked.loop(27369);
     assert(blocked.r.calls==1);
-    blocked.loop(27230);
+    blocked.loop(27370);
     assert(blocked.r.calls==2 && blocked.r.tx.size()==16 && blocked.r.tx[5]==4);
     Station full(Time::Local,0);
     for (unsigned i=0;i<5;i++) {
@@ -1362,9 +1492,10 @@ class FrequencyHoppingTests(unittest.TestCase):
             transaction = (ROOT / "src/helpers/ContactFileTransaction.h").read_text()
             transaction = transaction.replace('#include "IdentityStore.h"', '#include <helpers/IdentityStore.h>')
             (work / "helpers/ContactFileTransaction.h").write_text(transaction)
-            for platform in ("ESP32_PLATFORM", "NRF52_PLATFORM"):
+            for platform in ("ESP32_PLATFORM", "NRF52_PLATFORM", "STM32_PLATFORM"):
                 with self.subTest(platform=platform):
-                    self.build_run(work, HARNESS, ["-D" + platform, "-I" + str(work),
+                    flags = ["-DMESH_FHSS_ONLY=1"] if platform == "STM32_PLATFORM" else []
+                    self.build_run(work, HARNESS, flags + ["-D" + platform, "-I" + str(work),
                         "-Itest/fixtures/radio_profiles/mocks", "-Isrc/helpers", "-Iexamples/simple_repeater"])
 
     def test_dispatcher_queue(self):

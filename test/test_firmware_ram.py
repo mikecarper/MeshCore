@@ -256,6 +256,9 @@ int main() { return 0; }
                 hopping = ram.requirements(platform, {"MESH_ENABLE_FHSS": 1}, target)
                 self.assertEqual(hopping["required_heap_bytes"] - ordinary["required_heap_bytes"],
                                  6144 if platform == "ESP32_PLATFORM" else 0)
+                cooperative = ram.requirements(platform, {
+                    "MESH_ENABLE_FHSS": 1, "MESH_FHSS_COOPERATIVE_STORAGE": 1}, target)
+                self.assertEqual(cooperative["required_heap_bytes"], ordinary["required_heap_bytes"])
         shared = {"MESH_ENABLE_FHSS": 1, "ENABLE_OTA": 1, "OTA_SHARED_COMPANION_QUEUE": 1}
         policy = ram.requirements("ESP32_PLATFORM", shared, "Xiao_C3_companion_radio_full")
         self.assertNotIn("fhss_storage_worker", policy["components"])
@@ -2106,9 +2109,13 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                     self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", result.stdout)
                 else:
                     self.assertNotIn("-DOTA_SHARED_COMPANION_QUEUE", result.stdout)
-            if target in ("Heltec_v3_companion_radio_full", "generic_espnow_companion_radio_full"):
+            if target == "Heltec_v3_companion_radio_full":
+                self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", result.stdout)
+                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
+            if target == "generic_espnow_companion_radio_full":
                 self.assertNotIn("-DONE_KEY_DM_COMPACT_HELD", result.stdout)
-            if target in ("generic_espnow_companion_radio_full", "heltec_tracker_v2_companion_radio_full_femon",
+                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512", result.stdout)
+            if target in ("heltec_tracker_v2_companion_radio_full_femon",
                           "heltec_tracker_v2_companion_radio_full_femoff"):
                 self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
             if target == "Heltec_Wireless_Paper_companion_radio_full":
@@ -2116,9 +2123,26 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
             self.assertNotIn("-DOTA_PRESERVE_UNREAD_ON_BORROW=1", result.stdout)
             if target in ("Xiao_C3_companion_radio_full", "Heltec_ct62_companion_radio_full"):
                 self.assertIn("-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36", result.stdout)
+                self.assertIn("-DOTA_QUEUE_SOURCE_BUFFERS=1", result.stdout)
                 self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", result.stdout)
             self.assertIn("-DWIFI_OTA_SEEDER=1", result.stdout)
             self.assertIn("-DBLE_PIN_CODE=123456", result.stdout)
+
+    def test_queue_loan_charges_only_the_buffers_outside_static_storage(self):
+        target = "Heltec_ct62_companion_radio_full"
+        flags = dict(ENABLE_OTA=1, OTA_SHARED_COMPANION_QUEUE=1, COMPANION_RADIO_FULL=1,
+                     OTA_SEEDER_ONLY=1, OTA_QUEUE_SOURCE_BUFFERS=1)
+        original = ram.requirements("ESP32_PLATFORM", dict(flags, OTA_QUEUE_SOURCE_BUFFERS=0), target)
+        shared = ram.requirements("ESP32_PLATFORM", flags, target)
+        self.assertEqual(original["required_heap_bytes"] - shared["required_heap_bytes"], 3616)
+        self.assertEqual(shared["components"], dict(original["components"], ota_generic_source_buffers=0))
+        self.assertEqual(shared["components"]["allocation_and_transient_margin"], 16384)
+        for key in ("OTA_SHARED_COMPANION_QUEUE", "COMPANION_RADIO_FULL", "OTA_SEEDER_ONLY"):
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                ram.requirements("ESP32_PLATFORM", {k: v for k, v in flags.items() if k != key}, target)
+        for override in (dict(OTA_BOUNDED_SOURCE_PROOFS=0), dict(OTA_QUEUE_SOURCE_BUFFERS=2)):
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                ram.requirements("ESP32_PLATFORM", dict(flags, **override), target)
 
     def test_wsl3_full_moves_queue_to_rtc_without_reducing_capacity(self):
         result = subprocess.run(["bash", "-c", '''
@@ -2235,6 +2259,11 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
             self.assertIn("post:scripts/check_firmware_ram.py", options.get("extra_scripts", []), name)
             checked += 1
             sources = options.get("build_src_filter", options.get("src_filter", []))
+            roles = ("simple_repeater", "simple_room_server", "companion_radio", "simple_sensor",
+                     "simple_secure_chat")
+            if platforms[0] in ("ESP32_PLATFORM", "NRF52_PLATFORM") and any(
+                    source_selected(sources, f"../examples/{role}/main.cpp") for role in roles):
+                self.assertEqual(int(defines.get("MESH_ENABLE_FHSS", 0)), 1, name)
             if platforms[0] == "NRF52_PLATFORM" and all(source_selected(sources, path) for path in (
                     "../examples/simple_repeater/main.cpp", "../examples/simple_repeater/MyMesh.cpp")):
                 repeaters += 1

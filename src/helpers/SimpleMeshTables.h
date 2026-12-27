@@ -20,13 +20,8 @@
   #endif
 #endif
 
-#define MAX_PACKET_HASHES  (128+32)
-#ifndef MAX_PACKET_ACKS
-  #define MAX_PACKET_ACKS  64
-#endif
-#if MAX_PACKET_ACKS < 1
-  #error "MAX_PACKET_ACKS must be at least 1"
-#endif
+#include "PacketHistory.h"
+
 #define ACK_VALID_BYTES  ((MAX_PACKET_ACKS + 7) / 8)
 #define MAX_ROUTE_HASH_BYTES   3
 
@@ -125,9 +120,8 @@ public:
   }
 
 private:
-  uint8_t _hashes[MAX_PACKET_HASHES*MAX_HASH_SIZE];
+  mesh::PacketHistory _history;
   int _next_idx;
-  uint8_t _ack_hashes[MAX_PACKET_ACKS*MAX_HASH_SIZE];
   uint8_t _ack_valid[ACK_VALID_BYTES];
   int _next_ack_idx;
   uint32_t _direct_dups, _flood_dups;
@@ -136,9 +130,8 @@ private:
   int _recent_repeater_count;
 
   bool hasSeenHash(const uint8_t* hash) const {
-    const uint8_t* sp = _hashes;
-    for (int i = 0; i < MAX_PACKET_HASHES; i++, sp += MAX_HASH_SIZE) {
-      if (memcmp(hash, sp, MAX_HASH_SIZE) == 0) {
+    for (int i = 0; i < MAX_PACKET_HASHES; i++) {
+      if (_history.matches(i, hash)) {
         return true;
       }
     }
@@ -146,7 +139,7 @@ private:
   }
 
   void storeHash(const uint8_t* hash) {
-    memcpy(&_hashes[_next_idx*MAX_HASH_SIZE], hash, MAX_HASH_SIZE);
+    _history.put(_next_idx, hash);
     _next_idx = (_next_idx + 1) % MAX_PACKET_HASHES;
   }
 
@@ -175,7 +168,7 @@ private:
   bool hasSeenAckHash(const uint8_t* hash) const {
     for (int i = 0; i < MAX_PACKET_ACKS; i++) {
       if (isAckSlotValid(i)
-          && memcmp(&_ack_hashes[i*MAX_HASH_SIZE], hash, MAX_HASH_SIZE) == 0) {
+          && _history.matches(MAX_PACKET_HASHES + i, hash)) {
         return true;
       }
     }
@@ -184,7 +177,7 @@ private:
 
   void storeAckHash(const uint8_t* hash) {
     if (hasSeenAckHash(hash)) return;
-    memcpy(&_ack_hashes[_next_ack_idx*MAX_HASH_SIZE], hash, MAX_HASH_SIZE);
+    _history.put(MAX_PACKET_HASHES + _next_ack_idx, hash);
     setAckSlotValid(_next_ack_idx, true);
     _next_ack_idx = (_next_ack_idx + 1) % MAX_PACKET_ACKS;
   }
@@ -192,7 +185,7 @@ private:
   void clearAckHash(const uint8_t* hash) {
     for (int i = 0; i < MAX_PACKET_ACKS; i++) {
       if (isAckSlotValid(i)
-          && memcmp(&_ack_hashes[i*MAX_HASH_SIZE], hash, MAX_HASH_SIZE) == 0) {
+          && _history.matches(MAX_PACKET_HASHES + i, hash)) {
         setAckSlotValid(i, false);
         return;
       }
@@ -200,10 +193,10 @@ private:
   }
 
   void clearHash(const uint8_t* hash) {
-    uint8_t* sp = _hashes;
-    for (int i = 0; i < MAX_PACKET_HASHES; i++, sp += MAX_HASH_SIZE) {
-      if (memcmp(hash, sp, MAX_HASH_SIZE) == 0) {
-        memset(sp, 0, MAX_HASH_SIZE);
+    for (int i = 0; i < MAX_PACKET_HASHES; i++) {
+      if (_history.matches(i, hash)) {
+        const uint8_t empty[MAX_HASH_SIZE] = {};
+        _history.put(i, empty);
         break;
       }
     }
@@ -340,9 +333,7 @@ public:
         _max_recent_repeaters(recent_repeaters != NULL && max_recent_repeaters > 0
                                   ? max_recent_repeaters : 0),
         _recent_repeater_count(0) {
-    memset(_hashes, 0, sizeof(_hashes));
     _next_idx = 0;
-    memset(_ack_hashes, 0, sizeof(_ack_hashes));
     memset(_ack_valid, 0, sizeof(_ack_valid));
     _next_ack_idx = 0;
     _direct_dups = _flood_dups = 0;
@@ -351,10 +342,13 @@ public:
 
 #ifdef ESP32
   void restoreFrom(File f) {
-    f.read(_hashes, sizeof(_hashes));
-    f.read((uint8_t *) &_next_idx, sizeof(_next_idx));
+    if (!_history.readPackets(f)
+        || f.read((uint8_t *) &_next_idx, sizeof(_next_idx)) != sizeof(_next_idx)
+        || _next_idx < 0 || _next_idx >= MAX_PACKET_HASHES) {
+      _history.clear();
+      _next_idx = 0;
+    }
     // ACKs are short-lived transport state and are intentionally not persisted.
-    memset(_ack_hashes, 0, sizeof(_ack_hashes));
     memset(_ack_valid, 0, sizeof(_ack_valid));
     _next_ack_idx = 0;
     // Recent repeater entries are intentionally not restored across boots.
@@ -363,7 +357,7 @@ public:
     clearRecentRepeaters();
   }
   void saveTo(File f) {
-    f.write(_hashes, sizeof(_hashes));
+    if (!_history.writePackets(f)) return;
     f.write((const uint8_t *) &_next_idx, sizeof(_next_idx));
   }
 #endif

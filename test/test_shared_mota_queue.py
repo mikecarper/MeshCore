@@ -20,13 +20,16 @@ class SharedMotaQueueTest(unittest.TestCase):
     def test_c3_rtc_retained_queue_preserves_real_ota_and_wifi_transfers(self):
         self.run_transfer_test("ESP32_PLATFORM", rtc="ESP32C3")
 
+    def test_c3_source_buffers_fit_real_ota_and_wifi_transfers(self):
+        self.run_transfer_test("ESP32_PLATFORM", rtc="ESP32C3", queue_buffers=True)
+
     def test_s3_both_rtc_banks_preserve_real_ota_and_wifi_transfers(self):
         self.run_transfer_test("ESP32_PLATFORM", rtc="ESP32S3")
 
     def test_preserve_policy_refuses_full_queue_until_app_sync(self):
         self.run_transfer_test("ESP32_PLATFORM", preserve_unread=True)
 
-    def run_transfer_test(self, platform, rtc=None, preserve_unread=False):
+    def run_transfer_test(self, platform, rtc=None, preserve_unread=False, queue_buffers=False):
         with tempfile.TemporaryDirectory(prefix="meshcore-mota-queue-") as temp:
             binary = Path(temp) / "transfer"
             tinf = Path(temp) / "tinf.o"
@@ -55,12 +58,19 @@ class SharedMotaQueueTest(unittest.TestCase):
             if preserve_unread:
                 flags.append("-DOTA_PRESERVE_UNREAD_ON_BORROW=1")
             if platform == "ESP32_PLATFORM":
-                flags += ["-DHELTEC_WIRELESS_PAPER=1", "-DWIFI_OTA_SEEDER=1"]
+                flags.append("-DWIFI_OTA_SEEDER=1")
+                if queue_buffers:
+                    flags += ["-DHELTEC_HT_CT62=1", "-DOTA_QUEUE_SOURCE_BUFFERS=1"]
+                else:
+                    flags.append("-DHELTEC_WIRELESS_PAPER=1")
                 sources += ["src/helpers/esp32/WiFiOtaSeeder.cpp",
                             "src/helpers/ota/MotaSourceSerial.cpp",
                             "src/helpers/ota/FolderMotaStore.cpp"]
             if rtc:
                 capacity = 224 if rtc == "ESP32C3" else 256
+                fast = 32
+                if queue_buffers:
+                    capacity, fast = 216, 36
                 slow = 0 if rtc == "ESP32C3" else 32
                 fixture = ROOT / "test/fixtures/shared_mota_queue"
                 source = (fixture / "test_shared_mota_queue.cpp").read_text()
@@ -68,7 +78,7 @@ class SharedMotaQueueTest(unittest.TestCase):
                 source = source.replace("256", str(capacity))
                 source = source.replace("struct Queue {", (
                     "#include <helpers/CompanionRtcQueue.h>\n"
-                    "alignas(4) RTC_FAST_ATTR Frame rtc_frames[32];\n"
+                    f"alignas(4) RTC_FAST_ATTR Frame rtc_frames[{fast}];\n"
                     + ("alignas(4) RTC_SLOW_ATTR Frame rtc_slow_frames[32];\n" if slow else "")
                     + "struct Queue {"))
                 source = source.replace(
@@ -85,7 +95,7 @@ class SharedMotaQueueTest(unittest.TestCase):
                     '#pragma once\n#define RTC_FAST_ATTR __attribute__((section(".rtc.force_fast.test")))\n'
                     '#define RTC_SLOW_ATTR __attribute__((section(".rtc.force_slow.test")))\n')
                 sources[0] = str(Path(temp) / "test_shared_rtc.cpp")
-                flags += ["-DCOMPANION_RTC_FAST_OFFLINE_FRAMES=32",
+                flags += [f"-DCOMPANION_RTC_FAST_OFFLINE_FRAMES={fast}",
                           f"-DCOMPANION_RTC_SLOW_OFFLINE_FRAMES={slow}",
                           f"-DCONFIG_IDF_TARGET_{rtc}=1",
                           "-DCONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=1",

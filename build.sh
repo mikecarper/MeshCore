@@ -21,6 +21,8 @@ Usage:
 
 build-firmware builds one exact target, selecting its complete supported
 profile by default. The mature target options remain available for that build.
+Use --fhss-only for STM32WL USB Companions or the Wio-E5 Mini repeater
+to replace Radio2 with FHSS while retaining fixed-frequency operation.
 release-build builds the canonical firmware matrix, ESP32 partition migration
 images, supported nRF52 Repeater/Room variants with embedded OTAFIX,
 standalone exact-board bootloader files, and a verified local release bundle.

@@ -32,6 +32,11 @@ class ScanWorker {
   }
 
   bool begin() {
+#if MESH_FHSS_COOPERATIVE_STORAGE
+    // Constrained images always take the existing cooperative save path.
+    // Never try to allocate a task or semaphore from the radio's reserve.
+    return false;
+#else
     if (task_) return true;
     done_ = xSemaphoreCreateBinary();
     if (!done_) return false;
@@ -48,6 +53,7 @@ class ScanWorker {
     done_ = nullptr;
     task_ = nullptr;
     return false;
+#endif
   }
 
 protected:

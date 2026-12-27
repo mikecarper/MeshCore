@@ -20,6 +20,10 @@ class UncachedESPContactsTest(unittest.TestCase):
                 self.run_fixture(["-DBOARD_HAS_PSRAM=1", "-DMESH_ENABLE_FHSS=1",
                                   f"-DCONFIG_FREERTOS_UNICORE={unicore}"])
 
+    def test_hopping_cooperative_storage(self):
+        self.run_fixture(["-DBOARD_HAS_PSRAM=1", "-DMESH_ENABLE_FHSS=1",
+                          "-DMESH_FHSS_COOPERATIVE_STORAGE=1", "-DCONFIG_FREERTOS_UNICORE=1"])
+
     def test_explicit_uncached_qualification_configuration(self):
         self.run_fixture(["-DMESH_CONTACT_CACHE=0"])
 

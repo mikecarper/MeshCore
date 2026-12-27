@@ -242,7 +242,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     return true;
   }
   apply(*profiles, p, mode, millis());
-  snprintf(reply, size, "OK - FHSS %s%s", modeName(mode), hop.active() ? ", radio2 suspended" : "");
+  snprintf(reply, size, "OK - FHSS %s%s", modeName(mode), RadioProfiles::SupportsSecondary && hop.active() ? ", radio2 suspended" : "");
   return true;
 }
 } } // namespace mesh::fhss
