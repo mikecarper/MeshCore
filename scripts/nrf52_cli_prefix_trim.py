@@ -13,14 +13,14 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        '2186dbcbedc6ea7c0e14e9dfb8c5cb83ca5a359221723244504ab157edfd1c12',
-        'bb0781df6ad951ba233dfe5d0aeb06b0560dfe49ee4691e4c749635578c7b46a'),
+        'b369fa090e4904c3d2623bea3d1bcdc59d58d597c7b084a32b1f6f68d0b9be2f',
+        '969a4b9cae3772d6eed6e1b370346d09098b49031b116e433b2568e1e1f7469d'),
     'src/helpers/CommonCLI.cpp': (
         '32c7ae957847805d3790fe64d570b2f994486041c0fce1d1aac1988fa229084e',
         '4c95ba4214a3b9e8f7f4181ddfe7ac42c302758d43916d805b8bb1a7c014458c'),
     'src/helpers/ota/OtaCli.cpp': (
-        '3212f1f9051ef0df01de710eafa3cd42ef896d1dcd967c58ecc2bf9d2262ba85',
-        'b13ce9a67cb666ce43de97a077aaab62e26f8abd9fd0c5a22067c938e0f9ce5d'),
+        'b7d062aa3bd35f12bac118e6bd2c62372ff223bdd551b93321089de68df81518',
+        '67aafdf14ccacb51f6de85725446cfd657389d8608afd5ca793d5d6e1c25e03c'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
