@@ -1140,8 +1140,9 @@ def read_zip_member(archive: zipfile.ZipFile, member: zipfile.ZipInfo) -> bytes:
 
 
 def upkr_capable(target: TargetInfo) -> bool:
-    return (target.platform == "nrf52" and not target.nrf_external
-            and (target.target_id, target.hw_id) in SD06_TARGETS
+    return (target.platform == "nrf52" and bool(target.hw_id)
+            and (target.target_id not in GP_TARGET_IDS
+                 or (target.target_id, target.hw_id) in SD06_TARGETS)
             and (target.bootloader_abi or 0) >= MOTA_FORMAT_VERSION
             and bool((target.bootloader_codecs or 0) & (1 << MOTA_CODEC_IN_PLACE_UPKR)))
 
@@ -1157,7 +1158,7 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
             )
         if target.bootloader_abi is None or target.bootloader_abi < 3:
             return False, "bootloader self-update requires installed ABI 3 or newer"
-        if target.bootloader_codecs != 0x5:
+        if (target.bootloader_codecs or 0) & 0x5 != 0x5:
             return False, "bootloader self-update requires FULL|INPLACE codecs 0x5"
         adaptive_bootloader = target.boot_hw_id in (
             "NRF_BL_239A0029_3401_AUTO_DFU", "NRF_BL_239A0029_4631_AUTO_DFU",
@@ -1179,8 +1180,8 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
     if info.target_id != target.target_id:
         return False, f"target {info.target_id:08X}, need {target.target_id:08X}"
     upkr = info.codec_id == MOTA_CODEC_IN_PLACE_UPKR
-    if upkr and not upkr_capable(target):
-        return False, "Upkr requires an internal SD06 receiver advertising bootloader codec 3"
+    if upkr and (not upkr_capable(target) or info.flags != MOTA_FLAG_SIGNED or info.hw_id != target.hw_id):
+        return False, "Upkr requires a signed delta for a matching nRF52 receiver advertising codec 3"
     if info.target_id in GP_TARGET_IDS and (
         (info.target_id, info.hw_id) not in GP_PROFILES or info.hw_id != target.hw_id
         or target.platform != "nrf52" or target.nrf_external
@@ -1747,8 +1748,8 @@ def prepare_package(
         raise OtaError("PACKAGE must be a .mota or .zip file")
 
     upkr = getattr(args, "upkr", False)
-    if upkr and (selected is not None or not upkr_capable(target)):
-        raise OtaError("--upkr requires a raw firmware build for an SD06 receiver advertising codec 3")
+    if upkr and (selected is not None or not upkr_capable(target) or not args.base or not args.sign_key):
+        raise OtaError("--upkr requires raw firmware, --base, --sign-key and an nRF52 receiver advertising codec 3")
     preapp_spill = getattr(args, "preapp_spill", 0)
     profile = GP_PROFILES.get((target.target_id, target.hw_id))
     if preapp_spill and (
@@ -8650,7 +8651,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--upkr", action="store_true",
-        help="compress signed SD06 in-place deltas during packaging (requires codec 3 and nRF52 upkr)",
+        help="compress signed nRF52 in-place deltas during packaging (requires codec 3 and nRF52 upkr)",
     )
     parser.add_argument(
         "--inplace-memory",

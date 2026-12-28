@@ -191,7 +191,7 @@
       nrf:live.nrf,external:live.external,sd:live.sd,maxBlock:live.maxBlock,
       codecs:live.codecs.reduce((bits,v)=>bits | (1<<v),0)};
     checks.validate(info,dest,!!expectedSigner,{allowSameVersion:step.edge.allowSameVersion===true});
-    if (live.nrf && info.codecId === 2) {
+    if (live.nrf && checks.internalDelta(info)) {
       if (!step.edge.nrfGeometry || !step.edge.inplacePlan)
         throw Error('The prepared nRF52 storage geometry is missing');
       const expected=step.edge.nrfGeometry;

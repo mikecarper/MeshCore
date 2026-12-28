@@ -55,13 +55,10 @@ static const uint8_t  CODEC_DETOOLS_SEQUENTIAL   = 1;
 static const uint8_t  CODEC_DETOOLS_INPLACE      = 2;
 static const uint8_t  CODEC_DETOOLS_INPLACE_UPKR = 3;
 
-// SD06 leaves the detools geometry readable. Only the bootloader expands
-// the signed body. Fetch and apply also check its advertised codec mask.
-static inline bool mota_internal_delta_codec(uint8_t codec) {
-#if defined(MESH_GP37_STANDARD_PACK)
-  if (codec == CODEC_DETOOLS_INPLACE_UPKR) return true;
-#endif
-  return codec == CODEC_DETOOLS_INPLACE;
+// Both nRF52 delta codecs keep the detools geometry header readable.
+// Only loaders advertising bit 3 can expand the signed Upkr body.
+static inline bool mota_nrf52_delta_codec(uint8_t codec) {
+  return codec == CODEC_DETOOLS_INPLACE || codec == CODEC_DETOOLS_INPLACE_UPKR;
 }
 
 // ---- firmware version ------------------------------------------------------

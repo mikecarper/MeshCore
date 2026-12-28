@@ -2214,6 +2214,21 @@ class CompatibilityTests(unittest.TestCase):
                 self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, bootloader_codecs=mask))[0])
             self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0])
 
+    def test_upkr_on_internal_sd_and_qspi(self) -> None:
+        raw = ota.parse_mota(mota_blob(self.new_image, full=False,
+            base_hash=self.base_hash, codec=ota.MOTA_CODEC_IN_PLACE_UPKR))
+        delta = dataclasses.replace(raw, flags=ota.MOTA_FLAG_SIGNED, hw_id="RAK4631")
+        for sd, qspi in ((False, False), (True, False), (False, True)):
+            radio = dataclasses.replace(target(platform="nrf52", base_hash=self.base_hash,
+                boot_codecs=13), target_id=delta.target_id, hw_id=delta.hw_id, bootloader_abi=3,
+                nrf_sd=sd, nrf_qspi=qspi)
+            self.assertTrue(ota.compatible_mota(delta, radio)[0])
+            for mask in (None, 5):
+                self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, bootloader_codecs=mask))[0])
+            self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0])
+            self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, hw_id=""), radio)[0])
+            self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, platform="esp32"))[0])
+
     def test_internal_nrf52_requires_matching_in_place_delta(self) -> None:
         full = ota.parse_mota(mota_blob(self.new_image))
         nrf = target(platform="nrf52", base_hash=self.base_hash, boot_codecs=1 << 2)

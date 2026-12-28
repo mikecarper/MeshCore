@@ -305,7 +305,8 @@
   }
   function internalDelta(info) {
     return info.codecId === 2 || (info.codecId === 3 && info.signed === true &&
-      info.flags === 2 && [0x5A340120,0x5A009620].includes(info.targetId));
+      info.flags === 2 && (!gpProfile(info.targetId, info.hwId) ||
+      [0x5A340120,0x5A009620].includes(info.targetId)));
   }
   function gpProfile(targetId, hwId) {
     const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;

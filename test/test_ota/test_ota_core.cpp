@@ -5300,6 +5300,35 @@ TEST(OtaTransfer, RejectsIncompatibleCodec) {
   g_q.clear();
 }
 
+TEST(OtaTransfer, UpkrRequiresAnAdvertisedCodecAndSignedDelta) {
+  g_q.clear();
+  OtaManager client;
+  OtaStoreRam<4096> store;
+  SendTo to_server{&client};
+  client.begin(SIM_TARGET_ID, sim_send, &to_server);
+  client.set_fetch_store(&store);
+  client.set_autofetch(OtaManager::AUTOFETCH_ANY);
+  client.set_accept_full(true);  // external storage
+  client.set_apply_codec(CODEC_DETOOLS_INPLACE);
+  uint8_t b[64], mid[4] = {0, 1, 2, 3};
+  auto offer = [&](uint8_t flags) {
+    ++mid[0];
+    client.on_message(b, make_have1(b, sizeof(b), mid, SIM_TARGET_ID, 0x01000000,
+                                    CODEC_DETOOLS_INPLACE_UPKR, flags));
+  };
+  offer(MFLAG_SIGNED);
+  EXPECT_EQ(client.fetchState(), OtaManager::IDLE);
+  client.set_apply_codec2(CODEC_DETOOLS_INPLACE_UPKR);
+  offer(0);
+  offer(MFLAG_FULL | MFLAG_SIGNED);
+  EXPECT_EQ(client.fetchState(), OtaManager::IDLE);
+  EXPECT_TRUE(client.codecOk(CODEC_DETOOLS_INPLACE));
+  EXPECT_TRUE(client.codecOk(CODEC_FULL));
+  offer(MFLAG_SIGNED);
+  EXPECT_EQ(client.fetchState(), OtaManager::WANT_MANIFEST);
+  g_q.clear();
+}
+
 TEST(OtaTransfer, ManualPullReportsIncompatibleManifestInsteadOfGoingIdle) {
   g_q.clear();
   OtaManager server, client;

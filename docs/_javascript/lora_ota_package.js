@@ -108,8 +108,7 @@
         !/^(?:NRF_BL_[0-9A-F]{8}_[\w-]{1,16}|XIAO_BL_2886004[45])$/.test(hwId) ||
         baseHash.some(Boolean) || (fwVersion & 255) !== 255))
       throw Error('Invalid stable OTAFIX bootloader package');
-    const upkr = codecId === 3 && signed && ((targetId === 0x5A340120 && hwId === 'RAK_3401') ||
-      (targetId === 0x5A009620 && hwId === 'Heltec_t096'));
+    const upkr = codecId === 3 && flags === 2 && hwId.length > 0 && targetId !== 0;
     if (full ? codecId !== 0 : (codecId !== 1 && codecId !== 2 && !upkr)) throw new Error('Unsupported mOTA codec');
     if (!equal(slice(201, 205), Uint8Array.of(255, 255, 255, 255))) throw new Error('mOTA approval marker is not erased');
     const blockCount = Math.ceil(payloadSize / blockSize), payloadOffset = 205 + blockCount * 4;

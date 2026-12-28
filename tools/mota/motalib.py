@@ -50,8 +50,10 @@ FLAG_KNOWN = FLAG_FULL | FLAG_SIGNED | FLAG_BOOTLOADER
 CODEC_FULL = 0
 CODEC_DETOOLS_SEQUENTIAL = 1   # detools `sequential` patch (decoded on-device by vendored detools C)
 CODEC_DETOOLS_INPLACE = 2      # detools `in-place` patch (nRF52 bootloader-handoff path; TBD)
+CODEC_DETOOLS_INPLACE_UPKR = 3  # signed nRF52 in-place patch with framed Upkr body
 CODEC_NAMES = {CODEC_FULL: "full", CODEC_DETOOLS_SEQUENTIAL: "detools-sequential",
-               CODEC_DETOOLS_INPLACE: "detools-in-place"}
+               CODEC_DETOOLS_INPLACE: "detools-in-place",
+               CODEC_DETOOLS_INPLACE_UPKR: "detools-in-place-upkr"}
 
 APPROVAL_NOT = b"\xff\xff\xff\xff"   # erased = not approved
 APPROVAL_YES = b"APRV"               # 41 50 52 56 = approved
@@ -1187,6 +1189,8 @@ def verify(parsed: Parsed, *, expect_pub: Optional[bytes] = None,
     """Return a list of problem strings (empty == fully valid for what could be checked)."""
     problems: List[str] = []
     m, payload = parsed.manifest, parsed.payload
+    if m.codec_id == CODEC_DETOOLS_INPLACE_UPKR and (m.is_full or not m.is_signed):
+        problems.append("Upkr requires a signed application delta")
 
     if m.is_bootloader:
         try:

@@ -1076,14 +1076,14 @@ struct OtaContext {
     manager.set_accept_full(false);                       // single-slot bootloader applies deltas only
 #endif
     manager.set_apply_codec(CODEC_DETOOLS_INPLACE);
-#if defined(MESH_GP37_STANDARD_PACK)
-    if (ota_bootloader_can_apply(MOTA_APP_FORMAT_VER, CODEC_DETOOLS_INPLACE_UPKR))
-      manager.set_apply_codec2(CODEC_DETOOLS_INPLACE_UPKR);
-#endif
 #elif defined(ESP32_PLATFORM)
     manager.set_accept_full(true);
     manager.set_apply_codec(CODEC_DETOOLS_SEQUENTIAL);   // preferred (streams straight to the slot)
     manager.set_apply_codec2(CODEC_DETOOLS_INPLACE);     // also accepted -> a single in-place .mota fits both
+#endif
+#if defined(NRF52_PLATFORM) && !defined(OTA_SEEDER_ONLY)
+    if (ota_bootloader_can_apply(MOTA_APP_FORMAT_VER, CODEC_DETOOLS_INPLACE_UPKR))
+      manager.set_apply_codec2(CODEC_DETOOLS_INPLACE_UPKR);
 #endif
 #if defined(NRF52_PLATFORM) && \
     (defined(OTA_QSPI_BOOTLOADER_UPDATE) || defined(OTA_INTERNAL_BOOTLOADER_UPDATE) || \

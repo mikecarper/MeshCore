@@ -141,7 +141,7 @@ class MotaSource:
         self.manifest = self.parsed.manifest
         if (self.manifest.hash_algo != motalib.HASH_ALGO_SHA256 or
             self.manifest.codec_id not in (motalib.CODEC_FULL, motalib.CODEC_DETOOLS_SEQUENTIAL,
-                                           motalib.CODEC_DETOOLS_INPLACE) or
+                                           motalib.CODEC_DETOOLS_INPLACE, motalib.CODEC_DETOOLS_INPLACE_UPKR) or
             self.manifest.is_full != (self.manifest.codec_id == motalib.CODEC_FULL)):
             raise ValueError("Unsupported manifest hash/codec contract")
         if self.manifest.block_size not in (1024, 2048) or not 1 <= self.manifest.block_count <= 65535:

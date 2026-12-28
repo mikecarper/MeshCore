@@ -1493,8 +1493,7 @@ bool OtaManager::wantRow(const uint8_t* mid, uint32_t target, uint32_t fw_versio
       || _fstate == PAUSED) return false;  // busy
   if (_fstate == COMPLETE && memcmp(mid, _fid, 4) == 0) return false;             // already have it
   if (flags & ~MFLAG_KNOWN) return false;
-  const bool bootloader = (flags & MFLAG_BOOTLOADER) != 0;
-  if (!_archive_fetch && !fetchCodecOk(codec, bootloader, _have_desired_mid))
+  if (!_archive_fetch && !fetchCodecOk(codec, flags, _have_desired_mid))
     return false;                                                                 // can't or must not apply this class
   if (_have_desired_mid)                                                          // manual pull of a specific mid
     return memcmp(mid, _desired_mid, 4) == 0 && (_desired_target == 0 || target == _desired_target);
@@ -2033,7 +2032,7 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
   } else {
     SelfFwInfo base;
     if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||
-        !mota_internal_delta_codec(parsed.codec_id) || !parsed.image_size ||
+        !mota_nrf52_delta_codec(parsed.codec_id) || !parsed.image_size ||
         parsed.image_size > RESIDENT_APP_LIMIT ||
 #if defined(MESH_GP37_STANDARD_PACK)
         !mota_preapp_loader_present() ||
@@ -2059,7 +2058,7 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
 #endif
   if (parsed.hash_algo != HASH_ALGO_SHA256) { failFetch(FETCH_ERROR_HASH_ALGO); return; }
   if (!_archive_fetch &&
-      !fetchCodecOk(parsed.codec_id, parsed.is_bootloader(), _have_desired_mid)) {
+      !fetchCodecOk(parsed.codec_id, parsed.flags, _have_desired_mid)) {
     failFetch(FETCH_ERROR_CODEC); return;            // bootloader packages are manual-pull only
   }
   uint32_t payload_size = parsed.payload_size;
@@ -2261,7 +2260,7 @@ bool OtaManager::resumeStagedFor(const uint8_t* want_mid, bool automatic_resume)
   // A bootloader partial is resumed only as part of the same explicit MID pull.
   // Boot-time resumeStaged(nullptr) must not silently re-adopt privileged data.
   const bool manual = want_mid != nullptr && _have_desired_mid;
-  if (!_archive_fetch && !fetchCodecOk(m.codec_id, m.is_bootloader(), manual)) return false;
+  if (!_archive_fetch && !fetchCodecOk(m.codec_id, m.flags, manual)) return false;
   uint32_t mfl = (uint32_t)(m.approval - m.manifest_start) + 4;            // manifest-minus-leaves length
   uint32_t bs = m.block_size();
   if (bs == 0 || bs > OTA_MAX_BLOCK) return false;
