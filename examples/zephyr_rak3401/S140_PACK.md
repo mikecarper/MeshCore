@@ -10,7 +10,7 @@ over the air. The radio compresses and restores the stack itself.
 
 ## Standard OTAFIX loader (SD06)
 
-The standard RAK3401 and T096 loaders include `MOTASD06` alongside Legacy
+Use a RAK3401 or T096 loader that includes `MOTASD06` alongside Legacy
 and Secure BLE DFU. Use the board's bootloader-only ZIP to update a loader
 that preserves S140. Check `ota resident` for `MCRFPK06` and
 `ota resident apps` for `policy=signed`. The same loader accepts subsequent
@@ -18,7 +18,9 @@ signed deltas for that app target. The app checks its trusted signer list.
 The 696 KiB maximum includes the layout record and EndF.
 
 From the MeshCore root, select the board and build its receiver with the
-usual [build environment](REPEATER_DFU.md). Keep the board's RAM limits.
+usual [build environment](REPEATER_DFU.md). The SD06 builds keep radio
+profile programming in RAM and run the retune control code from flash
+to leave room for the OTA buffers.
 
 ```sh
 board=rak3401  # or t096
@@ -38,7 +40,7 @@ esac
 flags="-DMESH_NRF52_OPTIONAL_S140=1 -DMESH_NRF52_RESIDENT_UPDATE=1 -DMOTA_PREAPP_PAGES=37"
 flags="$flags -DMESH_GP37_LOCAL_PACK=1 -DMESH_GP37_STANDARD_PACK=1 -DMESH_GP37_BLE_RECOVERY=1"
 flags="$flags -DMOTA_TARGET_ID=$id -DOTA_LOCAL_TARGET_ID=$id -DOTA_TARGET_NAME_TABLE=0"
-env PLATFORMIO_BUILD_FLAGS="$flags -DWITH_BLE_BRIDGE=1 $limits" pio run -e "$profile"
+env PLATFORMIO_BUILD_FLAGS="$flags -DWITH_BLE_BRIDGE=1 -DMC_RADIO_RETUNE_PROGRAM_ONLY=1 $limits" pio run -e "$profile"
 ```
 
 Install the matching receiver before attempting a packed update. Ordinary
@@ -68,8 +70,8 @@ The last row suspends BLE recovery until S140 is reinstalled. The
 packed profile restores S140 locally. It cannot also borrow the flash
 occupied by the compressed copy.
 
-The unpadded test images measured 651472 bytes on RAK3401 and 653948
-bytes on T096. Both leave 14 complete pages (56 KiB) before the 696 KiB
+The SD06 test images including EndF measured 669376 bytes on RAK3401 and
+671228 bytes on T096. Both leave 10 complete pages (40 KiB) before the 696 KiB
 boundary. The normal staging calculation already accounts for that
 gap when the target also fits. Do not add it to the live estimate.
 The settings page scan also counts pages freed by compaction. Even if
