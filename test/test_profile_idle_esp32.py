@@ -241,6 +241,30 @@ int64_t esp_timer_get_time() { return static_cast<int64_t>(elapsed_us); }
     def test_late_integer_admission_boundaries_and_revocation(self):
         self.run_fixture(ADMISSION)
 
+    def test_failed_clock_request_only_blocks_timing_sensitive_scans(self):
+        self.run_fixture(r'''
+int main() {
+  using Result=mesh::RadioParamApplyResult;
+  RadioLibWrapper fixed;
+  fixed.board.clock_ready=false;
+  // Several failed five-second PM retries must not starve a fixed channel.
+  for (unsigned i=0; i<8; ++i) {
+    assert(fixed.prepareTransmitProfile(0)==Result::APPLIED);
+    elapsed_us+=5000000;
+  }
+  assert(fixed.prepareTransmitProfile(1)==Result::FAILED);
+  fixed._cw_active=true;
+  assert(fixed.prepareTransmitProfile(0)==Result::BUSY);
+  RadioLibWrapper scan; ready(scan);
+  elapsed_us=scan._esp32_profile_visit_started_us+10000;
+  assert(idle(scan,10));
+  scan.board.clock_ready=false;
+  assert(scan.prepareTransmitProfile(0)==Result::BUSY);
+  scan.board.clock_ready=true;
+  assert(scan.prepareTransmitProfile(0)==Result::APPLIED);
+}
+''')
+
     def test_real_scanner_clock_hops_and_failed_publication(self):
         self.run_fixture(SCANNER)
 

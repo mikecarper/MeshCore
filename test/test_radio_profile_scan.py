@@ -33,7 +33,8 @@ struct Chip { bool standbyXOSC=false; int standby() { return 0; } };
 using CustomSX1262 = Chip;
 #if defined(ESP32_PLATFORM)
 struct Board {
-  bool prepareRadioProfileCpuClock(bool, bool& changed) { changed=false;return true; }
+  bool clock_ready=true;
+  bool prepareRadioProfileCpuClock(bool, bool& changed) { changed=false;return clock_ready; }
 };
 #endif
 struct RadioLibWrapper {

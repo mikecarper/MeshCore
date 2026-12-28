@@ -1000,7 +1000,11 @@ MC_RADIO_SWITCH_CONTROL(tune_profile) mesh::RadioParamApplyResult RadioLibWrappe
   if (profile > 1 || (profile == 1 && !_profiles.enabled())) return mesh::RadioParamApplyResult::FAILED;
 #if defined(ESP32_PLATFORM) && !defined(SENSECAP_INDICATOR_LORA)
   bool clock_changed = false;
-  if (!_board->prepareRadioProfileCpuClock(_profiles.enabled(), clock_changed))
+  // Keep retrying the requested CPU clock, but only scanners depend on
+  // that timing. Otherwise a failed PM request can starve every queued TX
+  // on a fixed channel while RX continues normally.
+  if (!_board->prepareRadioProfileCpuClock(_profiles.enabled(), clock_changed)
+      && _profiles.needsScanService())
     return mesh::RadioParamApplyResult::BUSY;
   if (clock_changed) _profiles.resetSwitchTest();
 #endif
