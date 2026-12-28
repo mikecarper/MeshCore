@@ -38,7 +38,9 @@ DRIVER = r'''
 #include <cassert>
 #include <helpers/radiolib/SX1262TcxoSettings.h>
 #define RADIOLIB_ERR_NONE 0
-#define RADIOLIB_ERR_SPI_CMD_FAILED -1
+#define RADIOLIB_ERR_SPI_CMD_TIMEOUT -705
+#define RADIOLIB_ERR_SPI_CMD_INVALID -706
+#define RADIOLIB_ERR_SPI_CMD_FAILED -707
 #define RADIOLIB_SX126X_CMD_GET_DEVICE_ERRORS 23
 #define RADIOLIB_SX126X_XOSC_START_ERR 32
 #define RADIOLIB_SX126X_STANDBY_XOSC 1
@@ -51,10 +53,13 @@ using RadioLibIrqFlags_t = unsigned;
 void delay(unsigned) {}
 struct Module {
   enum { MODE_RX = 1 };
-  int errors = 0, read_rc = 0;
+  int errors = 0, read_rc = 0, once = -1, corrupt = -1;
   int SPIreadStream(int cmd, uint8_t* data, unsigned n) {
     assert(cmd==23 && n==2);
-    data[1]=errors;
+    const uint16_t flags = once >= 0 ? once : corrupt >= 0 ? corrupt : errors;
+    once = -1;
+    data[0]=uint8_t(flags >> 8);
+    data[1]=uint8_t(flags);
     return read_rc;
   }
   void setRfSwitchState(int) {}
@@ -62,24 +67,29 @@ struct Module {
 struct SX1262 {
   Module bus, *mod=&bus;
   int probes=0, last_delay=0, write_rc=0, armed_delay=0, arm_rc=0;
-  bool bad_start=false;
-  int16_t standby(uint8_t mode,bool=false) {
-    if (mode) { ++probes; if (bad_start) bus.errors |= 32; }
+  int probe_rc=0, arms=0;
+  bool bad_start=false, stuck_flag=false;
+  virtual int16_t standby(uint8_t mode) { return standby(mode,true); }
+  int16_t standby(uint8_t mode,bool) {
+    if (mode) { ++probes; if (bad_start) bus.errors |= 32; return probe_rc; }
     return 0;
   }
   float tcxoVoltage=1.8f;
   uint32_t tcxoDelay=5000;
   int16_t setTCXO(float v,uint32_t us) {
     assert(v>0);
+    (void)standby(0); // RadioLib calls the driver's virtual standby here.
     tcxoDelay=us;
     if (write_rc) return write_rc;
-    bus.errors=0;
+    // RadioLib clears *all* latched device errors when it sees XOSC_START_ERR.
+    if (!stuck_flag && (bus.errors & RADIOLIB_SX126X_XOSC_START_ERR)) bus.errors=0;
     last_delay=us;
     return 0;
   }
   int16_t calibrate(int) { return 0; }
   int16_t startReceiveDutyCycle(unsigned,unsigned,unsigned,unsigned) {
     assert(!mesh::tcxo::state().restore);
+    ++arms;
     armed_delay=last_delay;
     return arm_rc;
   }
@@ -88,7 +98,7 @@ struct Driver : SX1262 {
   struct { void invalidate(){} } _profileSwitch;
   bool _coldStandby=false,_rx_ps_rf_rx_disabled=false,_headerSeen=false;
   unsigned _activityAt=0;
-  int16_t standby(uint8_t mode) {
+  int16_t standby(uint8_t mode) override {
     int16_t rc=SX1262::standby(mode);
     return rc ? rc : finishDutyClock();
   }
@@ -99,8 +109,92 @@ struct Prefs {
   uint8_t rx_ps_level=8,sf=7,rx_ps_preamble=16;
   float bw=62.5;
 };
+static void checkClockFailures() {
+  using namespace mesh::tcxo;
+  auto& p=state();
+  // A failed SPI command or failed error read is not an oscillator diagnosis.
+  for (int fault : {0,1,2,3}) {
+    Driver d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay());
+    if (fault==0) d.write_rc=RADIOLIB_ERR_SPI_CMD_TIMEOUT;
+    if (fault==1) d.bus.read_rc=RADIOLIB_ERR_SPI_CMD_TIMEOUT;
+    if (fault==2) d.probe_rc=RADIOLIB_ERR_SPI_CMD_INVALID;
+    if (fault==3) d.probe_rc=RADIOLIB_ERR_SPI_CMD_FAILED;
+    assert(d.startReceiveDutyCycle(39657,15975)!=0 && !d.arms);
+    assert(!p.checked && !p.blocked && !p.faults);
+    d.write_rc=d.bus.read_rc=d.probe_rc=0;
+    assert(!d.standby(0) && d.last_delay==6000 && !p.restore);
+    assert(!d.startReceiveDutyCycle(39657,15975) && p.checked && d.armed_delay==1600);
+  }
+  // GetDeviceErrors returns two bytes. A valid SPI status cannot vouch for
+  // the payload. RFU bits make this sample invalid, even if bit 5 is high.
+  for (int invalid : {0xffff,0x8020,0x00a0}) {
+    Driver d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay());
+    d.bus.corrupt=invalid;
+    assert(d.startReceiveDutyCycle(39657,15975)!=0 && !d.arms);
+    assert(!p.checked && !p.blocked && !p.faults);
+    d.bus.corrupt=-1;
+    assert(!d.standby(0) && d.last_delay==6000);
+    assert(!d.startReceiveDutyCycle(39657,15975));
+    d.bus.corrupt=invalid;
+    assert(d.standby(0)!=0 && p.restore && !p.blocked && !p.faults);
+    d.bus.corrupt=-1;
+    assert(!d.standby(0) && d.last_delay==6000 && !p.restore);
+  }
+  // A single corrupt sample during duty exit cannot permanently block RXPS.
+  for (int transient : {0xffff,0x8020,0x20}) {
+    Driver d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay() && !d.startReceiveDutyCycle(39657,15975));
+    d.bus.once=transient;
+    if (d.standby(0)!=0) assert(p.restore && !d.standby(0));
+    assert(!p.blocked && !p.faults && !p.restore && d.last_delay==6000);
+  }
+  // A GAT562 can report XOSC after every native wake, even at 6000 us.
+  // Require a fresh probe on each rearm and count only confirmed failures.
+  for (int us : {1600,2400,6000}) {
+    Driver d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay());
+    p.admitted=us;
+    d.bus.errors=32; // stale before the first arm
+    for (int i=0;i<5;++i) {
+      assert(!d.startReceiveDutyCycle(39657,15975) && p.checked);
+      assert(d.armed_delay==us && d.probes==i+2);
+      d.bus.errors=32;
+      assert(!d.standby(0) && !p.checked && !p.blocked && !p.restore);
+      assert(!p.faults && p.wakeFlags==unsigned(i+1) && d.last_delay==6000);
+    }
+    d.stuck_flag=true; d.bus.errors=32;
+    assert(d.startReceiveDutyCycle(39657,15975)!=0 && d.arms==5 && d.probes==6);
+    assert(!p.checked && !p.blocked && !p.faults);
+    d.stuck_flag=false;
+    assert(!d.standby(0) && !d.startReceiveDutyCycle(39657,15975) && p.checked);
+  }
+  // A retry's initial standby must finish a pending restore and recheck the
+  // oscillator before arming. This time the controlled start really fails.
+  {
+    Driver d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay() && !d.startReceiveDutyCycle(39657,15975));
+    d.bus.read_rc=RADIOLIB_ERR_SPI_CMD_TIMEOUT;
+    assert(d.standby(0)!=0 && p.restore && !p.blocked);
+    d.bus.read_rc=0; d.bus.errors=32; d.bad_start=true;
+    assert(d.startReceiveDutyCycle(39657,15975)!=0 && d.arms==1);
+    assert(p.blocked && p.faults==1 && !p.checked && p.wakeFlags==1);
+    assert(!d.standby(0) && d.last_delay==6000 && !p.restore);
+  }
+  // XOSC + PLL lock or PA ramp is valid, unlike reserved-bit corruption.
+  // Calling setTCXO here would silently clear the other fault as well.
+  for (int mixed : {0x60,0x120}) {
+    Driver d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay() && !d.startReceiveDutyCycle(39657,15975));
+    d.bus.errors=mixed;
+    assert(d.standby(0)!=0 && p.restore && d.bus.errors==mixed);
+  }
+  p=Policy{};
+}
 int main() {
   using namespace mesh::tcxo;
+  checkClockFailures();
   auto& p=state();
   Driver d;
   FILESYSTEM fs;
@@ -112,7 +206,11 @@ int main() {
   assert(d.standby(0)==0 && d.last_delay==6000 && !p.restore);
   assert(arm()==0 && d.probes==2);
   d.bus.errors=32;
-  assert(d.standby(0)==0 && p.blocked && p.faults==1 && d.last_delay==6000);
+  assert(d.standby(0)==0 && !p.blocked && p.wakeFlags==1 && d.last_delay==6000);
+  d.bad_start=true;
+  assert(arm()!=0 && p.blocked && p.faults==1);
+  assert(d.standby(0)==0 && d.last_delay==6000 && !p.restore);
+  d.bad_start=false;
   assert(d.applyMeshCoreTcxoDelay()==0 && p.blocked);
   assert(arm()!=0);
   assert(d.standby(0)==0);
@@ -124,6 +222,7 @@ int main() {
   };
   assert(!command("get radio.rxps") && !command("set radio.rxps.tcxox 900"));
   assert(command("get radio.rxps.tcxo") && strstr(reply,"failed-continuous"));
+  assert(strstr(reply,"faults=1,") && strstr(reply,"wake_flags=1 "));
   for (auto bad : {"799","6001","-1","1.6","800foo","99999999999",""})
     assert(!parseDelay(bad));
   fs.fail=true;

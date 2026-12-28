@@ -15,6 +15,7 @@ struct Policy {
   uint16_t requested = defaultUs;
   uint16_t admitted = defaultUs;
   uint32_t faults = 0;
+  uint32_t wakeFlags = 0;
   bool identified = false;
   bool present = false;
   bool checked = false;

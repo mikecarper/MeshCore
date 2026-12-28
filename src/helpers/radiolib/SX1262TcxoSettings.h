@@ -76,11 +76,11 @@ bool handleCommand(const char* command, char* reply, size_t capacity, Prefs& pre
   if (!clock.present) {
     snprintf(reply, capacity, "ERR - SX1262 TCXO unavailable");
   } else if (get) {
-    snprintf(reply, capacity, "> normal=%u,rxps=%u,active=%u,check=%s,faults=%lu,pending=%u (us)",
+    snprintf(reply, capacity, "> normal=%u,rxps=%u,active=%u,check=%s,faults=%lu,pending=%u,wake_flags=%lu (us)",
         unsigned(normalUs), unsigned(clock.requested),
         unsigned(clock.restore ? clock.admitted : normalUs),
         clock.blocked ? "failed-continuous" : clock.checked ? "ok" : "untested",
-        (unsigned long)clock.faults, unsigned(clock.pending));
+        (unsigned long)clock.faults, unsigned(clock.pending), (unsigned long)clock.wakeFlags);
   } else {
     const char* value = command + sizeof(key)-1;
     while (*value == ' ') ++value;

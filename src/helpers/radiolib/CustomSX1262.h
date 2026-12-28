@@ -384,25 +384,42 @@ class CustomSX1262 : public SX1262 {
 
 #if MESH_SX1262_TCXO
     // RadioLib's getDeviceErrors() returns zero even on a failed SPI read.
-    // Check the transfer separately so a broken bus cannot pass a clock test.
+    // Only bits 8 and 6..0 are defined. The XOSC error is latched, so a
+    // changing sample in standby is a bus error, not a clock diagnosis.
     int16_t readClockErrors(uint16_t& errors) {
-      uint8_t data[2] = {};
-      const int16_t rc = this->mod->SPIreadStream(RADIOLIB_SX126X_CMD_GET_DEVICE_ERRORS, data, 2);
-      errors = (uint16_t(data[0]) << 8) | data[1];
-      return rc;
+      for (unsigned i = 0; i < 2; ++i) {
+        uint8_t data[2] = {};
+        const int16_t rc = this->mod->SPIreadStream(RADIOLIB_SX126X_CMD_GET_DEVICE_ERRORS, data, 2);
+        if (rc != RADIOLIB_ERR_NONE) return rc;
+        const uint16_t sample = (uint16_t(data[0]) << 8) | data[1];
+        if (sample & ~0x017F || (i && sample != errors)) return RADIOLIB_ERR_SPI_CMD_FAILED;
+        errors = sample;
+        if (!(errors & RADIOLIB_SX126X_XOSC_START_ERR)) break;
+        // setTCXO clears all flags if XOSC is set. Preserve other faults.
+        if (errors != RADIOLIB_SX126X_XOSC_START_ERR) return RADIOLIB_ERR_SPI_CMD_FAILED;
+      }
+      return RADIOLIB_ERR_NONE;
     }
 
     // Force an actual RC -> XOSC transition, then read the latched errors
     // back in standby. Never probe a live RX window or a warm profile hop.
-    int16_t testClockStart() {
+    int16_t testClockStart(bool duty = false) {
+      // setTCXO normally clears the wake flag. Verify that it did so before
+      // attributing any subsequent flag to this particular start.
+      uint16_t errors = 0;
+      int16_t rc = readClockErrors(errors);
+      if (rc != RADIOLIB_ERR_NONE) return rc;
+      if (errors & RADIOLIB_SX126X_XOSC_START_ERR) return RADIOLIB_ERR_SPI_CMD_FAILED;
       const int16_t start = SX1262::standby(RADIOLIB_SX126X_STANDBY_XOSC, false);
       const int16_t stop = SX1262::standby(RADIOLIB_SX126X_STANDBY_RC, false);
       if (stop != RADIOLIB_ERR_NONE) return stop;
-      uint16_t errors;
-      const int16_t rc = readClockErrors(errors);
+      rc = readClockErrors(errors);
       if (rc != RADIOLIB_ERR_NONE) return rc;
-      if (start != RADIOLIB_ERR_NONE) return start;
-      return (errors & RADIOLIB_SX126X_XOSC_START_ERR) ? RADIOLIB_ERR_SPI_CMD_FAILED : RADIOLIB_ERR_NONE;
+      if (errors & RADIOLIB_SX126X_XOSC_START_ERR) {
+        if (duty) mesh::tcxo::state().fault();
+        return RADIOLIB_ERR_SPI_CMD_FAILED;
+      }
+      return start;
     }
 
     int16_t prepareDutyClock() {
@@ -413,11 +430,14 @@ class CustomSX1262 : public SX1262 {
       // A failed write must also go through normal-clock restoration.
       int16_t rc = standby(RADIOLIB_SX126X_STANDBY_RC);
       if (rc != RADIOLIB_ERR_NONE) return rc;
-      if (clock.admitted != mesh::tcxo::normalUs)
+      if (!clock.checked || clock.admitted != mesh::tcxo::normalUs) {
+        uint16_t errors = 0;
+        rc = readClockErrors(errors);
+        if (rc != RADIOLIB_ERR_NONE) return rc;
         rc = SX1262::setTCXO(tcxoVoltage, clock.admitted);
-      if (rc == RADIOLIB_ERR_NONE && !clock.checked) rc = testClockStart();
-      if (rc == RADIOLIB_ERR_NONE) clock.checked = true;
-      else clock.fault();
+      }
+      if (rc == RADIOLIB_ERR_NONE && !clock.checked) rc = testClockStart(true);
+      clock.checked = rc == RADIOLIB_ERR_NONE;
       return rc;
     }
 
@@ -425,17 +445,20 @@ class CustomSX1262 : public SX1262 {
       auto& clock = mesh::tcxo::state();
       if (!clock.restore) return RADIOLIB_ERR_NONE;
       // Inspect the real duty-cycle wakeups before setTCXO clears XOSC_START_ERR.
-      uint16_t errors;
+      uint16_t errors = 0;
       int16_t rc = readClockErrors(errors);
       if (rc != RADIOLIB_ERR_NONE) return rc;
+      // The GAT562 can latch XOSC_START_ERR across native sleep even on
+      // successful packet reception at 6000 us. Restore normal timing now.
+      // Probe the selected delay at the next arm, outside the RX/TX path.
       if (errors & RADIOLIB_SX126X_XOSC_START_ERR) {
-        clock.fault();
-        if (errors & ~RADIOLIB_SX126X_XOSC_START_ERR) return RADIOLIB_ERR_SPI_CMD_FAILED;
+        if (clock.checked) ++clock.wakeFlags;
+        clock.checked = false;
       }
       clock.restore = false; // setTCXO itself invokes our standby(mode)
       // RadioLib caches the delay even on a failed SPI write. Keep issuing
       // the restore until the radio acknowledges it, regardless of that cache.
-      if (clock.admitted != mesh::tcxo::normalUs || clock.blocked) {
+      if (clock.admitted != mesh::tcxo::normalUs || !clock.checked) {
         rc = SX1262::setTCXO(tcxoVoltage, mesh::tcxo::normalUs);
         if (rc != RADIOLIB_ERR_NONE) clock.restore = true;
       }
