@@ -33,6 +33,10 @@ PRELUDE = r'''
 #include <RadioProfiles.h>
 #include <helpers/radiolib/RadioInterruptEvents.h>
 #include <helpers/radiolib/RadioProfileChip.h>
+#if MESH_WARM_RX_REFRESH
+#include <helpers/radiolib/RxpsPulse.h>
+#include <helpers/radiolib/WarmRxRefresh.h>
+#endif
 #define STATE_IDLE 0
 #define STATE_RX 1
 #define STATE_TX_WAIT 3
@@ -209,7 +213,19 @@ public:
  bool isPacketPendingOrReceiving(){return hasPendingRadioInterrupt();}
  bool recoverRadio(bool){return !hasPendingRadioInterrupt();}
  void stopReceiveDutyCycle(){_rx_ps_armed=false;chip.standby();}
+#if MESH_WARM_RX_REFRESH
+ RxpsPulse _rxps_pulse;
+ WarmRxRefresh _warm_refresh;
+ bool warmRxRefreshUsesFs(){return false;}
+ uint32_t micros(){return now_ms*1000u;}
+ void startRecv(){
+   assert(chip.startReceive()==0);
+   state=STATE_RX;gpio_levels[chip.module.irq]=false;
+   _rxps_pulse.receiveEntry(0,micros());
+ }
+#else
  void startRecv(){if(chip.startReceive()==0)state=STATE_RX;}
+#endif
 };
 @CALLBACKS@
 @METHODS@
@@ -707,7 +723,8 @@ static CustomSX1262Wrapper* staleEvent(){
 }
 int main(){
  uint8_t bytes[16]={};
- for(uint32_t activity:{uint32_t(4),uint32_t(16)}){
+ // Continuous RX may still report a previous HEADER_ERR beside HEADER_VALID.
+ for(uint32_t activity:{uint32_t(4),uint32_t(16),uint32_t(32|16|4)}){
    auto* w=staleEvent();w->chip.irq=activity;
    // A new packet has entered preamble/header during the bounded stale-IRQ
    // probes. Rearming here does standby/clear IRQ/SetRx on the pinned SX1262.
@@ -737,10 +754,9 @@ int main(){
    assert(w->recvRaw(bytes,sizeof(bytes))==0&&w->chip.arms==2);
    delete w;
  }
- // A current header error is failed activity, even when HEADER_VALID is
- // still latched. The activity probe clears it and recovery proceeds once.
+ // Without a valid header, recovery still consumes a header error once.
  {
-   auto* w=staleEvent();w->chip.irq=32|16|4;
+   auto* w=staleEvent();w->chip.irq=32|4;
    assert(w->recvRaw(bytes,sizeof(bytes))==0);
    assert(w->chip.arms==2&&w->chip.irq==0&&w->chip.irq_clears==1);
    assert(w->chip.reads==1&&w->n_recv==1&&!w->hasPendingRadioInterrupt());
@@ -774,6 +790,40 @@ int main(){
                 compile_run(self.source(sx126x=chip)+self.sx126x_late_irq_checks(),
                             ["-DESP32_PLATFORM=1", f"-DRADIO_CLASS={chip}"])
 
+    def test_esp32_sx1262_stopped_agc_handoff_rearms_after_empty_probes(self):
+        checks = r'''
+int main(){
+ constexpr uint32_t done=2,preamble=4,header=16,timeout=512;
+ uint8_t bytes[16]={};
+ struct Case {uint32_t flags;unsigned empty;};
+ for(auto [flags,empty]:{Case{preamble,2},Case{preamble|timeout,2},Case{header|timeout,2},
+                         Case{done|header,0},Case{done|header,2}}){
+   CustomSX1262Wrapper w;assert(w.registerInterruptAction());
+   w.chip.module.irq=48;
+   // The SX126x pulse has already entered standby when it hands a
+   // possible completion to recvRaw. The remaining flags cannot be new RX.
+   w._rxps_pulse.admitted(w.micros());
+   assert(w.chip.standby()==0);
+   w._rxps_pulse.packetOwned();
+   w.chip.irq=flags;w.chip.rx_status=0;w.chip.callback();
+   gpio_levels[48]=(flags&(done|timeout))!=0;
+   const bool ready=flags&done;
+   for(unsigned i=0;i<empty;++i){
+     assert(w.recvRaw(bytes,sizeof(bytes))==0);
+     assert(w.chip.stopped&&w.chip.arms==0&&w._rxps_pulse.pending);
+   }
+   w.chip.rx_status=ready;
+   assert(w.recvRaw(bytes,sizeof(bytes))==(ready?4:0));
+   assert(!w.chip.stopped&&w.chip.arms==1&&!w._rxps_pulse.pending);
+   assert(!w.hasPendingRadioInterrupt()&&w.chip.activity_probes==0);
+   assert(w.recvRaw(bytes,sizeof(bytes))==0);
+   assert(w.n_recv==unsigned(ready)&&w.chip.reads==unsigned(ready));
+ }
+}
+'''
+        compile_run(self.source(sx126x=True) + checks,
+                    ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomSX1262", "-DMESH_WARM_RX_REFRESH=1"])
+
     def test_sx1262_stale_irq_after_crc_failure_preserves_live_rxps(self):
         source = self.source(sx126x=True)
         # The common fake restarts continuous RX. Model successful duty-cycle
@@ -792,7 +842,7 @@ int main(){
  uint8_t bytes[16]={};
  // Include a multi-day run and a millis() wrap between the IRQ probes.
  for(uint32_t start:{100u,259200000u,0xfffffffdu})for(unsigned pin:{48u,2u}){
-  for(uint32_t flags:{preamble,preamble|header,preamble|header_err,preamble|timeout,
+  for(uint32_t flags:{preamble,preamble|header,preamble|header_err,header|header_err,preamble|timeout,
                       header|crc_err,done|header,0u}){
    CustomSX1262Wrapper w;now_ms=start;assert(w.registerInterruptAction());
    w.chip.module.irq=pin;w._rx_ps_armed=w._rx_ps_enabled=true;

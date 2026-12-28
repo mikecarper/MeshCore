@@ -209,7 +209,10 @@ static void normal() {
     const std::vector<uint8_t> expected={0x12,0x80,0x12,0x08,0x8F,0x02,0x11,0x1D,0x0D,0x8C,0x94,
       0x80,0x12,0x0D,0x1D,0x0D,0x08,0x8F,0x02,0x11,0x1D,0x0D,0x8C,0x82,0xC0};
     assert(opcodes(w.module)==expected);
+    // The timed pulse needs terminal errors on DIO1. On return to continuous
+    // RX, keep those status bits readable but wake the host only for RX_DONE.
     assert((w.module.calls[3].data==std::vector<uint8_t>{2,0x76,2,0x62,0,0,0,0}));
+    assert((w.module.calls[16].data==std::vector<uint8_t>{2,0x76,0,2,0,0,0,0}));
     assert((w.module.calls[23].data==std::vector<uint8_t>{0xFF,0xFF,0xFF}));
     assert(w.module.calls[24].status_width==Module::BITS_0 && !w.module.calls[24].wait);
     assert(w.module.spiConfig.widths[2]==Module::BITS_8);

@@ -4122,6 +4122,11 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
     // permits a new preamble/header, while an asserted DIO also signals
     // terminal RXPS errors and timeouts that still require rearming.
     if (!packet_ready && state == STATE_RX
+#if MESH_WARM_RX_REFRESH
+        // The AGC pulse already put the chip in standby before handing
+        // off its IRQ. Any remaining preamble/header belongs to that window.
+        && _rxps_pulse.phase != RxpsPulse::Phase::Packet
+#endif
 #if defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY
         // Select this workaround by chip family, independently of whether
         // its wrapper offers duty-cycle RX (SX1268 currently does not).

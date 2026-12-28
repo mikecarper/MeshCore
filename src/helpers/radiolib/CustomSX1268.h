@@ -153,9 +153,10 @@ class CustomSX1268 : public SX1268 {
       bool headerError = irq & RADIOLIB_SX126X_IRQ_HEADER_ERR;
       uint32_t now = millis();
 
-      if (headerError) {
+      // Continuous RX can latch a previous header error without RX_DONE.
+      // Match RadioLib's SX126x::readData and protect the newer valid header.
+      if (headerError && !header) {
         clearIrqFlags(RADIOLIB_SX126X_IRQ_PREAMBLE_DETECTED |
-                      RADIOLIB_SX126X_IRQ_HEADER_VALID |
                       RADIOLIB_SX126X_IRQ_HEADER_ERR |
                       RADIOLIB_SX126X_IRQ_SYNC_WORD_VALID);
         _activityAt = 0;
@@ -163,9 +164,9 @@ class CustomSX1268 : public SX1268 {
         return false;
       }
       if (!header && _headerSeen) {
+        // The next preamble may already be present in this same sample.
         _activityAt = 0;
         _headerSeen = false;
-        return false;
       }
       if (header) {
         if (!_headerSeen) {

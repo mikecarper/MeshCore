@@ -181,11 +181,15 @@ int main(){
  w->_profile_generation=w->_profiles.generation[0];
  // A due scan while packet A has a valid header defers and latches _headerSeen.
  w->chip.rx_status=0;w->chip.irq=ACTIVITY_HEADER;
+#if MESH_RADIO_PROFILE_CHIP != 1110 && MESH_RADIO_PROFILE_CHIP != 1121
+ // On SX126x a preceding bad header need not have raised RX_DONE.
+ w->chip.irq|=ACTIVITY_HEADER_ERROR|ACTIVITY_PREAMBLE;
+#endif
  w->_esp32_profile_visit_started_us=0;
  w->serviceProfileScan();assert(w->chip._headerSeen&&w->_active_profile==0);
  const unsigned start_arms=w->chip.arms;
  // Actual wrapper read/actual startRecv/actual selected chip startReceive.
- w->chip.rx_status=1;w->chip.irq=ACTIVITY_HEADER|1;gpio_levels[3]=true;w->chip.callback();
+ w->chip.rx_status=1;w->chip.irq|=1;gpio_levels[3]=true;w->chip.callback();
  assert(w->recvRaw(bytes,sizeof(bytes))==4&&w->n_recv==1&&w->chip.arms==start_arms+1);
  assert(w->chip.irq==0&&!w->hasPendingRadioInterrupt());
  const bool retired=!w->chip._headerSeen&&w->chip._activityAt==0;
@@ -221,12 +225,23 @@ int main(){
  now_ms+=chip._maxPayloadMillis;assert(chip.isReceiving());
  ++now_ms;assert(!chip.isReceiving()&&!chip._headerSeen);
  chip.irq=ACTIVITY_HEADER|ACTIVITY_HEADER_ERROR;
- assert(!chip.isReceiving()&&!chip._headerSeen&&chip._activityAt==0);
 #if MESH_RADIO_PROFILE_CHIP == 1110 || MESH_RADIO_PROFILE_CHIP == 1121
  // LR11x0 deliberately leaves its error IRQ for wrapper-owned recovery.
+ assert(!chip.isReceiving()&&!chip._headerSeen&&chip._activityAt==0);
  assert(chip.irq&ACTIVITY_HEADER_ERROR);
 #else
+ assert(chip.isReceiving()&&chip._headerSeen);
+ assert(chip.irq==(ACTIVITY_HEADER|ACTIVITY_HEADER_ERROR));
+ now_ms+=chip._maxPayloadMillis;assert(chip.isReceiving());
+ ++now_ms;assert(!chip.isReceiving()&&!chip._headerSeen&&chip.irq==0);
+ chip.irq=ACTIVITY_HEADER_ERROR;
+ assert(!chip.isReceiving()&&!chip._headerSeen&&chip._activityAt==0);
  assert(!(chip.irq&ACTIVITY_HEADER_ERROR));
+ // A fresh preamble may already be present when the old header disappears.
+ chip.irq=ACTIVITY_HEADER;assert(chip.isReceiving());
+ now_ms+=chip._preambleMillis+1;
+ chip.irq=ACTIVITY_PREAMBLE;assert(chip.isReceiving()&&!chip._headerSeen);
+ assert(chip._activityAt==now_ms);
 #endif
 }
 '''
@@ -340,13 +355,17 @@ class RadioRxActivityEpochTests(unittest.TestCase):
    with self.subTest(family=family):
     compile_run(build_source(family)+CHECKS,['-DESP32_PLATFORM=1','-DRADIO_CLASS='+family])
 
- def test_removed_epoch_reset_aborts_new_packet_in_actual_due_scan(self):
+ def test_removed_epoch_reset_leaves_old_activity_in_actual_due_scan(self):
   for family in FAMILIES:
    with self.subTest(family=family):
     with self.assertRaises(AssertionError)as failure:
      compile_run(build_source(family,remove_reset=True)+CHECKS,
                  ['-DESP32_PLATFORM=1','-DRADIO_CLASS='+family])
-    self.assertIn('new preamble must survive the actual due scanner',str(failure.exception))
+    # SX126x also recovers at the next preamble probe. The old latch must
+    # still be retired at RX entry, before that probe.
+    failure_text=('new preamble must survive the actual due scanner' if family.startswith('CustomLR')
+                  else 'RX entry must retire old activity latches')
+    self.assertIn(failure_text,str(failure.exception))
 
  def test_actual_normal_receive_success_failure_activity_ttl_and_header_error(self):
   for family in FAMILIES:

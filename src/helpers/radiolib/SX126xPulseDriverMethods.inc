@@ -9,11 +9,14 @@
     }
     void invalidatePulseReceiveState() { _activityAt=0;_headerSeen=false; }
     uint64_t pulsePacketBudgetUs() const { return (uint64_t(_preambleMillis)+_maxPayloadMillis)*1000ULL; }
-    int16_t stagePulseReceive() {
+    int16_t stagePulseReceive(bool continuousRx = false) {
       Module* mod=getMod();
       invalidatePulseReceiveState();
       const uint16_t flags=getIrqMapped(RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL<<RADIOLIB_IRQ_PREAMBLE_DETECTED));
-      const uint16_t mask=getIrqMapped((1UL<<RADIOLIB_IRQ_RX_DONE) | (1UL<<RADIOLIB_IRQ_TIMEOUT)
+      // Only the timed pulse needs error/timeout wakes. In continuous RX a
+      // bad header must not trigger a host rearm over the next packet.
+      const uint16_t mask=getIrqMapped(continuousRx ? RADIOLIB_IRQ_RX_DEFAULT_MASK
+          : (1UL<<RADIOLIB_IRQ_RX_DONE) | (1UL<<RADIOLIB_IRQ_TIMEOUT)
           | (1UL<<RADIOLIB_IRQ_CRC_ERR) | (1UL<<RADIOLIB_IRQ_HEADER_ERR));
       const uint8_t dio[]={uint8_t(flags>>8),uint8_t(flags),uint8_t(mask>>8),uint8_t(mask),0,0,0,0};
       int16_t rc=mod->SPIwriteStream(RADIOLIB_SX126X_CMD_SET_DIO_IRQ_PARAMS,dio,sizeof(dio),true,false);
@@ -53,7 +56,7 @@
     int16_t enterPulseContinuous() {
       // Called only from owned awake RC standby after checked RTC cleanup.
       Module* mod=getMod();
-      const int16_t rc=stagePulseReceive();
+      const int16_t rc=stagePulseReceive(true);
       if(rc) return rc;
       mod->setRfSwitchState(Module::MODE_RX);
       const uint8_t continuous[]={0xFF,0xFF,0xFF};
