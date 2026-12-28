@@ -45,6 +45,7 @@ struct RadioLibWrapper {
   bool _rx_ps_continuous_fallback = false, _nf_calib_active = false;
   bool _profile_rxps_suspended = false, _profile_refresh_required = false;
   bool _profile_repair_required = false;
+  bool _deep_init_pending = false;
   bool _profile_saved_rxps = false, _beacon_owned = false, _beacon_restoring = false;
   bool _cw_active = false, _rx_hold_continuous = false;
   bool _nf_refresh_requested = false, _nf_window_armed = false;
@@ -122,6 +123,7 @@ struct RadioLibWrapper {
   void serviceDirectionPolicy() {}
   void serviceProfileScan() {}
   bool servicePrimaryProfileRecovery() { return false; }
+  bool serviceDeepInitRetry() { return false; }
   void rxPsWatchdogCheck() {}
   void checkReceiveMode(uint32_t) {}
   void noiseFloorCalibCheck(unsigned long) {}
@@ -537,6 +539,62 @@ class RxPowerSavingRuntimeTests(unittest.TestCase):
 
     def test_actual_wrapper_rxps_retry_status_and_recovery(self):
         self.run_harness(production_source())
+
+    def test_reconfigure_stops_rxps_timer_and_preserves_late_fifo(self):
+        # Exercise the actual SX1262 RTC stop and LR11xx clock restoration.
+        for driver in ("CustomSX1262", "CustomLR1110", "CustomLR1121"):
+            with self.subTest(driver=driver):
+                source = production_source()
+                wrapper = (ROOT / f"src/helpers/radiolib/{driver}Wrapper.h").read_text()
+                stop = body(wrapper, "int16_t stopDutyCycleHardware()").replace(" override", "")
+                source = source.replace(body(source, "int16_t stopDutyCycleHardware()"), stop)
+                source = source.replace("  Physical* _radio", f"  using {driver} = Physical;\n  Physical* _radio")
+                source = source.replace("  } physical{this};", """
+    int16_t stopRTC() {
+      ++owner->stop_calls; owner->events += 'S';
+      return owner->stop_error;
+    }
+    int16_t restoreLfClock() { return stopRTC(); }
+  } physical{this};""")
+                self.run_harness(source.split("static uint32_t retryDelay(", 1)[0] + r"""
+int main() {
+  using Result = mesh::RadioParamApplyResult;
+  for (bool repair : {false, true}) {
+    RadioLibWrapper radio;
+    assert(!radio.startReceivePowerSaving() && radio._rx_ps_armed);
+    radio._profile_repair_required = repair;
+    assert(radio.trySetRxPowerSaving(false, 50000, 50000) == Result::APPLIED);
+    assert(radio.events == "ABSC" && !radio._rx_ps_armed && !radio._rx_ps_enabled);
+    assert(radio.standby_calls == 1 && radio.stop_calls == 1);
+  }
+  for (int16_t error : {0, -707}) {
+    RadioLibWrapper radio;
+    assert(!radio.startReceivePowerSaving());
+    radio.inject_irq_at_standby = true;
+    radio.stop_error = error;
+    assert(radio.trySetRxPowerSaving(false, 50000, 50000) == Result::BUSY);
+    assert(radio.events == "ABS" && radio.irq_pending && !radio._profile_repair_required);
+    assert(radio._rx_ps_armed == (error != 0));
+    assert(radio._rx_ps_enabled && !radio.start_calls);
+  }
+  {
+    RadioLibWrapper radio;
+    assert(!radio.startReceivePowerSaving());
+    radio.stop_error = -707;
+    assert(radio.trySetRxPowerSaving(false, 50000, 50000) == Result::FAILED);
+    assert(radio.events == "ABS" && radio._profile_repair_required && !radio.start_calls);
+    assert(radio._rx_ps_enabled && radio._rx_ps_armed);
+    radio.stop_error = 0;
+    assert(radio.beginReconfigure() == 1 && !radio._rx_ps_armed && radio.events == "ABSBS");
+  }
+  {
+    RadioLibWrapper radio;
+    assert(radio.trySetRxPowerSaving(false, 50000, 50000) == Result::APPLIED);
+    assert(radio.events == "BC" && radio.stop_calls == 0);
+  }
+  std::puts("PASS: RXPS reconfiguration retires the active hardware timer");
+}
+""")
 
     def test_pacing_service_admission_and_diagnostic_negative_controls(self):
         source = production_source()

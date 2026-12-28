@@ -111,6 +111,7 @@ struct RadioLibWrapper {
   bool claimRadioInterrupt() { return events.claim(); }
   bool _cw_active = false;
   bool _profile_repair_required = false;
+  bool _deep_init_pending = false;
   bool serviceCarrierWave() { return false; } // dedicated CW harness owns this path
   mesh::RadioProfiles _profiles;
   uint32_t _profile_visit_stamp = 0;
@@ -119,6 +120,7 @@ struct RadioLibWrapper {
   bool _profile_rxps_suspended = false, _profile_saved_rxps = false;
   void serviceProfileScan() {} // separate profile-scan harness exercises tuning
   bool servicePrimaryProfileRecovery() { return false; }
+  bool serviceDeepInitRetry() { return false; }
   Board board; Board* _board = &board;
   Radio radio{&events}; Radio* _radio = &radio;
   bool _rx_ps_enabled = false, _rx_ps_armed = false, _rx_ps_continuous_fallback = false;
@@ -171,8 +173,14 @@ struct RadioLibWrapper {
   void rxPsWatchdogCheck() {}
   unsigned long getEstAirtimeFor(int) { return 10; }
   void stopReceiveDutyCycle();
-  int16_t stopDutyCycleHardware() { ++stops; return RADIOLIB_ERR_NONE; }
-  void doResetAGC() { ++agc_resets; }
+  bool inject_stop_irq = false;
+  int16_t stop_error = RADIOLIB_ERR_NONE;
+  int16_t stopDutyCycleHardware() {
+    ++stops;
+    if (inject_stop_irq) events.record();
+    return stop_error;
+  }
+  void doResetAGC() { assert(!_rx_ps_armed); ++agc_resets; }
   bool applyRxBoostedGainMode(bool enabled) {
     ++gain_changes; physical_gain = enabled; return gain_apply_success;
   }
@@ -404,6 +412,23 @@ static void periodicRefreshContracts() {
 }
 
 static void agcAdmissionContracts() {
+  {
+    RadioLibWrapper w; selectMode(w, 1);
+    w._rx_ps_armed = true;
+    w.stop_error = -707;
+    assert(!w.tryResetAGC() && w._rx_ps_last_error == w.stop_error);
+    assert(w.stops == 1 && w._rx_ps_armed && w.state == STATE_IDLE);
+    assert(!w.agc_resets && !w.gain_changes && !w.arms);
+    w.stop_error = RADIOLIB_ERR_NONE;
+    assert(w.tryResetAGC() && w.stops == 2 && w.agc_resets == 1 && !w._rx_ps_armed);
+  }
+  {
+    RadioLibWrapper w; selectMode(w, 1);
+    w._rx_ps_armed = w.inject_stop_irq = true;
+    assert(!w.tryResetAGC());
+    assert(w.stops == 1 && !w._rx_ps_armed && w.hasPendingRadioInterrupt());
+    assert(!w.agc_resets && !w.gain_changes && !w.arms);
+  }
   {
     using Result = mesh::RadioParamApplyResult;
     RadioLibWrapper w;

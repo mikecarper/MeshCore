@@ -6,6 +6,8 @@
 
 #define RADIOLIB_ERR_NONE 0
 #define RADIOLIB_ERR_UNKNOWN -1
+#define RADIOLIB_ERR_SPI_CMD_FAILED -2
+#define RADIOLIB_SX126X_XOSC_START_ERR 32
 #define RADIOLIB_SX126X_CALIBRATE_ALL 0x7f
 #define RADIOLIB_SX126X_CMD_CALIBRATE 0x89
 #define RADIOLIB_SX126X_STANDBY_RC 0
@@ -52,14 +54,31 @@ struct SX126x {
     regs[0x02A0 + 2*n] = uint8_t(address >> 8); regs[0x02A1 + 2*n] = uint8_t(address);
     ++regs[0x029F];
   }
+  // Mirror the virtual and nonvirtual overloads in RadioLib 7.8.1.
+  unsigned rc_entries = 0, clock_restores = 0, unguarded_sleeps = 0;
+  float tcxoVoltage = 1.8f;
+  uint32_t tcxoDelay = 6000;
+  int16_t setTCXO(float voltage, uint32_t delay) {
+    assert(voltage == 1.8f && delay == 6000);
+    ++clock_restores;
+    return standby(0); // RadioLib calls virtual standby from setTCXO.
+  }
+  uint16_t getDeviceErrors() { return RADIOLIB_SX126X_XOSC_START_ERR; }
+  virtual int16_t sleep() { return sleep(true); }
   int16_t sleep(bool warm) {
+    if (!rc_entries) ++unguarded_sleeps;
     // Model the bench-observed loss of unretained receiver registers.
     if (!warm || !contains(0x08B5)) regs[0x08B5] = 4;
     if (!warm || !contains(0x08AC)) regs[0x08AC] = 0x94;
     if (!warm || !contains(0x0736)) regs[0x0736] = 0;
     return 0;
   }
-  int16_t standby(uint8_t, bool) { return 0; }
+  virtual int16_t standby(uint8_t mode) { return standby(mode, true); }
+  int16_t standby(uint8_t mode, bool) {
+    assert(mode == RADIOLIB_SX126X_STANDBY_RC);
+    ++rc_entries;
+    return 0;
+  }
   int16_t calibrateImage(float) { return 0; }
   int16_t setDio2AsRfSwitch(bool) { return 0; }
 };

@@ -194,6 +194,8 @@ struct RadioLibWrapper {
  uint32_t last_recv_millis=0,last_radio_interrupt_millis=0,_nf_sample_from=0;
  Board board;Board* _board=&board;
  Chip chip;Chip* _radio=&chip;
+ bool _deep_init_pending = false;
+ int16_t stopDutyCycleHardware() { return _radio->standby(); }
 protected:
  ~RadioLibWrapper()=default;
 public:

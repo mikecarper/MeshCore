@@ -56,6 +56,7 @@ struct Modem {
     uint16_t preamble = 32;
     mesh::RadioProfileProtocol protocol = mesh::RadioProfileProtocol::MeshCore;
     int8_t power = 20;
+    bool irq_installed = true, boosted = true;
     unsigned standbys = 0, clears = 0, finishes = 0;
     int standby() { ++standbys; return standby_fail ? -1 : 0; }
     int clearIrqFlags(uint32_t) { ++clears; return clear_fail ? -1 : 0; }
@@ -76,6 +77,7 @@ struct RadioLibWrapper {
     uint8_t state = STATE_RX, _active_profile = 0;
     uint32_t _profile_generation = 1, _profile_visit_stamp = 0;
     bool _profile_refresh_required = false, _profile_repair_required = false;
+    bool _deep_init_pending = false;
     uint16_t _physical_preamble = 32;
     mesh::RadioProfileProtocol _physical_protocol = mesh::RadioProfileProtocol::MeshCore;
     float _cur_freq = 906, _cur_bw = 62.5;
@@ -96,6 +98,7 @@ struct RadioLibWrapper {
     bool _rx_retry_pending = false;
     uint32_t _rx_ps_rx_us = 50000, _rx_ps_sleep_us = 50000;
     uint32_t _rx_ps_eff_rx_us = 50000, _rx_ps_eff_sleep_us = 50000;
+    int16_t _rx_ps_last_error = RADIOLIB_ERR_NONE;
     uint32_t _wd_last_transition = 0, _wd_stuck_thresh = 0, _wd_observe_ms = 0;
     uint32_t n_wd_soft = 0, n_wd_hard = 0;
     unsigned long _nf_sample_from = 0;
@@ -103,6 +106,7 @@ struct RadioLibWrapper {
     unsigned deep_calls = 0, resets = 0, recalibrations = 0;
     unsigned retune_begins = 0, retune_ends = 0, scans = 0;
     bool deep_ok = true, repair_on_deep = false, power_fail = false, protocol_fail = false;
+    bool irq_ok = true, gain_ok = true;
     RadioLibWrapper() {
         _profiles.primary.freq = 906; _profiles.primary.bw = 62.5;
         _profiles.primary.sf = 7; _profiles.primary.cr = 5;
@@ -144,18 +148,27 @@ struct RadioLibWrapper {
         return modem.scan_result;
     }
     void stopReceiveDutyCycle() { ++stops; _rx_ps_armed = false; }
+    int16_t stopDutyCycleHardware() { return _radio->standby(); }
     int startReceiveMode() {
         ++arms;
         if (modem.arm_fail) return -1;
         _rx_ps_armed = _rx_ps_enabled; return 0;
     }
     uint32_t getEstAirtimeFor(int) { return 100; }
-    bool registerInterruptAction() { return true; }
+    bool registerInterruptAction() { return modem.irq_installed = irq_ok; }
     void recalibrateNoiseFloor() { ++recalibrations; }
-    bool applyRxBoostedGainMode(bool) { return true; }
+    bool applyRxBoostedGainMode(bool enabled) {
+        if (!gain_ok) return false;
+        modem.boosted = enabled;
+        return true;
+    }
     bool supportsRadioDeepInit() const { return true; }
     bool radioDeepInit() {
         ++deep_calls;
+        // The reset itself can take effect before a subsequent SPI error.
+        modem.freq = 915; modem.power = 7;
+        modem.protocol = mesh::RadioProfileProtocol::MeshCore;
+        modem.irq_installed = modem.boosted = false;
         if (!deep_ok) return false;
         if (repair_on_deep) {
             busy = false; modem.standby_fail = modem.clear_fail = modem.param_fail = modem.arm_fail = false;
@@ -170,6 +183,7 @@ struct RadioLibWrapper {
     void idle() { modem.standby(); state = STATE_IDLE; }
     uint8_t beginReconfigure();
     bool restoreAfterDeepInit();
+    bool serviceDeepInitRetry();
     bool recoverRadio(bool hard);
     void startRecv();
     bool startSendRaw(const uint8_t*, int);
@@ -400,6 +414,7 @@ class BeaconRadioTest(unittest.TestCase):
         signatures = [
             "uint8_t RadioLibWrapper::beginReconfigure()",
             "bool RadioLibWrapper::restoreAfterDeepInit()",
+            "bool RadioLibWrapper::serviceDeepInitRetry()",
             "bool RadioLibWrapper::recoverRadio(bool hard)",
             "bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor)",
             "void RadioLibWrapper::resetAGC()",
@@ -441,6 +456,77 @@ class BeaconRadioTest(unittest.TestCase):
 
     def test_actual_radio_transaction(self):
         self.run_harness(self.source())
+
+    def test_incomplete_watchdog_reset_cannot_rearm_default_modem(self):
+        self.run_harness(self.source().split("int main() {", 1)[0] + r"""
+int main() {
+    for (bool rxps : {false, true}) for (unsigned fault = 0; fault < 6; ++fault) {
+        RadioLibWrapper w;
+        now_ms = UINT32_MAX - 500;
+        w._rx_ps_enabled = w._rx_ps_armed = rxps;
+        w._physical_protocol = w._profiles.primary.protocol = w.modem.protocol =
+            mesh::RadioProfileProtocol::Meshtext;
+        w._rx_hold_continuous = true;
+        w.deep_ok = fault != 0;
+        w.irq_ok = fault != 1;
+        w.modem.param_fail = fault == 2;
+        w.protocol_fail = fault == 3;
+        w.power_fail = fault == 4;
+        w.gain_ok = fault != 5;
+        assert(!w.recoverRadio(true) && w.deep_calls == 1);
+        w.startRecv();
+        assert(!w.isInRecvMode() && !w.arms && !w._rx_ps_armed);
+        assert(!w._rx_hold_continuous && w._rx_retry_pending);
+        assert(w._profile_repair_required && w._deep_init_pending);
+        assert(w.beginReconfigure() == 2 && !w.resetAGCIfIdle());
+        uint8_t payload[2] = {};
+        assert(!w.startSendRaw(payload, sizeof(payload)) && !w.board.before);
+        assert(w.prepareBeaconTransmit(beacon(), 10) == Result::BUSY);
+
+        now_ms += 999;
+        assert(w.serviceDeepInitRetry() && w.deep_calls == 1);
+        ++now_ms;
+        assert(w.serviceDeepInitRetry() && w.deep_calls == 2);
+        assert(w._deep_init_pending && !w.isInRecvMode() && !w.arms);
+        w.deep_ok = w.irq_ok = w.gain_ok = true;
+        w.modem.param_fail = w.protocol_fail = w.power_fail = false;
+        now_ms += 999;
+        assert(w.serviceDeepInitRetry() && w.deep_calls == 2);
+        ++now_ms;
+        assert(w.serviceDeepInitRetry() && w.deep_calls == 3);
+        assert(!w._deep_init_pending && !w._rx_retry_pending && !w.serviceDeepInitRetry());
+        if (!w.isInRecvMode()) w.startRecv();
+        assert(!w._profile_repair_required && w.isInRecvMode() && w._rx_ps_armed == rxps);
+        assert(w.modem.freq == 906 && w.modem.power == 20 && w.modem.irq_installed);
+        assert(w.modem.boosted && w.modem.protocol == mesh::RadioProfileProtocol::Meshtext);
+    }
+    std::puts("PASS: 12 hard recovery fault cases");
+}
+""")
+
+    def test_beacon_retry_finishes_interrupted_hard_restore(self):
+        self.run_harness(self.source().split("int main() {", 1)[0] + r"""
+int main() {
+    for (bool fail_irq : {false, true}) {
+        RadioLibWrapper w;
+        assert(w.prepareBeaconTransmit(beacon(true), 10) == Result::APPLIED);
+        w.busy = true;  // Only the hard reset can recover the normal profile.
+        w.irq_ok = !fail_irq;
+        w.gain_ok = fail_irq;
+        assert(w.restoreBeaconReceive() == Result::BUSY && w._beacon_owned);
+        assert(!w.isInRecvMode() && w.deep_calls == 1);
+        assert(!w.recoverRadio(true) && w.deep_calls == 1);
+        w.irq_ok = w.gain_ok = true;
+        w.busy = false;
+        now_ms += 2000;
+        assert(!w.serviceDeepInitRetry() && w.deep_calls == 1);
+        assert(w.restoreBeaconReceive() == Result::APPLIED && !w._beacon_owned);
+        assert(w.isInRecvMode() && w.modem.freq == 906 && w.modem.power == 20);
+        assert(w.modem.irq_installed && w.modem.boosted);
+    }
+    std::puts("PASS: beacon restoration retains recovery ownership");
+}
+""")
 
     def test_ownership_and_snapshot_negative_controls(self):
         source = self.source()

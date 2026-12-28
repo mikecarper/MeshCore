@@ -94,7 +94,6 @@ class AgessamanWrapperIntegrationTests(unittest.TestCase):
         harness = transition_harness(source).split("struct LegacyRadio {", 1)[0]
         harness = harness.replace("struct RadioLibWrapper {", "struct RadioLibWrapper {\n"
             + collector.group(0) + "\n"
-            + "  bool isInRecvMode() const { return state == STATE_RX; }\n"
             + method(header, "bool isCalibratingNoiseFloor() const").replace(" override", "") + "\n"
             + method(header, "float profileNoiseFloorSecondsRemaining(") + "\n"
             + "  const NoiseFloorEstimator& profileFloorEstimator(uint8_t p) const { return p == 1 ? _secondary_floor_estimator : _floor_estimator; }\n"

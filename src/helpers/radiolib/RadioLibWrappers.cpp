@@ -520,6 +520,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetTxPower(int8_t dbm) {
 }
 
 MC_RADIO_SWITCH_CONTROL(begin_reconfigure) uint8_t RadioLibWrapper::beginReconfigure() {
+  if (_deep_init_pending) return 2;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk || _ota_gfsk_restore_pending) return 2;
 #endif
@@ -560,6 +561,18 @@ MC_RADIO_SWITCH_CONTROL(begin_reconfigure) uint8_t RadioLibWrapper::beginReconfi
     return 2;
   }
 #endif
+  // Standby by itself can leave the SX1262 RTC armed or the LR11xx LF
+  // clock in its duty-cycle configuration. Retire the timer before changing
+  // the modem, including during repair. Keep ownership on a failed stop so
+  // the next repair retries the full cleanup.
+  const auto standby = [&]() -> int16_t {
+    const int16_t status = _rx_ps_armed ? stopDutyCycleHardware() : _radio->standby();
+#if MESH_HIL_PROFILE_TIMING
+    return profile_timing.standbyResult(status);
+#else
+    return status;
+#endif
+  };
   const uint8_t base_state = state;
   if (_profile_repair_required) {
     // The last transaction failed after changing the chip. Its old FIFO and
@@ -570,12 +583,7 @@ MC_RADIO_SWITCH_CONTROL(begin_reconfigure) uint8_t RadioLibWrapper::beginReconfi
 #if MESH_HIL_PROFILE_TIMING
     profile_timing.admissionComplete();
 #endif
-    const int16_t standby_status =
-#if MESH_HIL_PROFILE_TIMING
-        profile_timing.standbyResult(_radio->standby());
-#else
-        _radio->standby();
-#endif
+    const int16_t standby_status = standby();
     if (standby_status != RADIOLIB_ERR_NONE) {
 #if defined(USE_LR2021)
       noteReconfigureAdmission("standby", standby_status);
@@ -661,13 +669,14 @@ MC_RADIO_SWITCH_CONTROL(begin_reconfigure) uint8_t RadioLibWrapper::beginReconfi
       _warm_refresh.transition(static_cast<uint32_t>(micros()),warmRxRefreshUsesFs());
     }
 #endif
-    const int16_t standby_status =
-#if MESH_HIL_PROFILE_TIMING
-        profile_timing.standbyResult(_radio->standby());
-#else
-        _radio->standby();
-#endif
+    const int16_t standby_status = standby();
     if (standby_status != RADIOLIB_ERR_NONE) {
+      // No tuple change has occurred. Even if RTC cleanup failed after
+      // standby, recvRaw can still service a completion on the old tuple.
+      if (_rx_ps_armed && hasPendingRadioInterrupt()) {
+        _profiles.scan_health.hold(mesh::RadioProfileScanHealth::Receive);
+        return 2;
+      }
 #if defined(USE_LR2021)
       noteReconfigureAdmission("standby", standby_status);
 #endif
@@ -787,11 +796,20 @@ bool RadioLibWrapper::restoreAfterDeepInit() {
 #endif
   _dbm_applied = false;
   _rx_boosted_gain_applied = false;
-  if (!radioDeepInit()) return false;
-
+  if (!supportsRadioDeepInit()) return false;
+  // Even a failed reset may have put the chip back on its boot frequency.
+  // Retire the old RX window before touching hardware. Keep the cached
+  // parameters as the restore target, never as proof of what is on air.
   _rx_ps_armed = false;
+  _rx_hold_continuous = false;
   state = STATE_IDLE;
-  if (!registerInterruptAction()) return false;
+  const auto failed = [this]() {
+    _profile_repair_required = _deep_init_pending = true;
+    _rx_retry_at = millis() + 1000;
+    _rx_retry_pending = true;
+    return false;
+  };
+  if (!radioDeepInit() || !registerInterruptAction()) return failed();
 
   bool restored;
   if (_params_valid) {
@@ -811,9 +829,25 @@ bool RadioLibWrapper::restoreAfterDeepInit() {
     _rx_boosted_gain_applied = applyRxBoostedGainMode(_cur_rx_boosted_gain);
     restored = _rx_boosted_gain_applied && restored;
   }
+  if (!restored) return failed();
+  if (_deep_init_pending) _rx_retry_pending = false;
+  _profile_repair_required = _deep_init_pending = false;
   recalibrateNoiseFloor();
-  if (restored) _profile_repair_required = false;
-  return restored;
+  return true;
+}
+
+bool RadioLibWrapper::serviceDeepInitRetry() {
+  if (!_deep_init_pending || _cw_active) return false;
+#if MESH_ENABLE_TX_BEACONS
+  if (_beacon_owned) return false; // Its own restore deadline owns the modem.
+#endif
+  // Use the receive retry deadline so a power-saving board wakes for the
+  // repair. A failed attempt schedules from its finish, even across wrap.
+  if (static_cast<int32_t>(millis() - _rx_retry_at) >= 0) {
+    ++n_wd_hard;
+    restoreAfterDeepInit();
+  }
+  return true;
 }
 
 mesh::RadioParamApplyResult RadioLibWrapper::trySetParams(float freq, float bw, uint8_t sf, uint8_t cr,
@@ -1336,7 +1370,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::restoreBeaconReceive() {
   _beacon_restoring = true;
   cacheBeaconRestoreParams();
   const auto& p = _profiles.params(_active_profile);
-  bool restored = validateProfile(p) && !isChipBusy()
+  bool restored = !_deep_init_pending && validateProfile(p) && !isChipBusy()
       && _radio->standby() == RADIOLIB_ERR_NONE;
   beginProfileRetune(false);
   restored = restored && applyParams(p.freq, p.bw, p.sf, p.cr);
@@ -2218,8 +2252,15 @@ bool RadioLibWrapper::setTrackerSleep(bool sleeping) {
 #endif
   if (_cw_active || (state & 0x0f) == STATE_TX_WAIT) return false;
   if (sleeping && isPacketPendingOrReceiving()) return false;
-  if (_radio->standby() != RADIOLIB_ERR_NONE) return false;
-  _rx_ps_armed = false;
+  if (_rx_ps_armed) {
+    // A late duty timer must not stop RX on the next tracker wake. Leave
+    // failed cleanup for the normal RX retry, and preserve a racing FIFO.
+    const int16_t status = stopDutyCycleHardware();
+    state = STATE_IDLE;
+    if (status != RADIOLIB_ERR_NONE) return false;
+    _rx_ps_armed = false;
+    if (sleeping && hasPendingRadioInterrupt()) return false;
+  } else if (_radio->standby() != RADIOLIB_ERR_NONE) return false;
   _rx_hold_continuous = false;
   state = STATE_IDLE;
   // PhysicalLayer's no-argument sleep retains configuration on SX126x and
@@ -2520,6 +2561,7 @@ bool RadioLibWrapper::tryResetAGC() {
 }
 
 bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor) {
+  if (_deep_init_pending) return false;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (_ota_gfsk || _ota_gfsk_restore_pending) return false;
 #endif
@@ -2552,6 +2594,21 @@ bool RadioLibWrapper::resetAGCIfIdle(bool refresh_floor) {
     return false;
   }
 
+  if (_rx_ps_armed) {
+    // Legacy calibration can run during RXPS. Stop the sequencer before
+    // reading gain or sleeping. A completion racing standby owns the FIFO.
+    const int16_t status = stopDutyCycleHardware();
+    state = STATE_IDLE;
+    if (status == RADIOLIB_ERR_NONE) _rx_ps_armed = false;
+    else _rx_ps_last_error = status; // Keep cleanup due for the next RX entry.
+    if (status != RADIOLIB_ERR_NONE || hasPendingRadioInterrupt()) {
+#if defined(MESH_AGC_TIMING_DIAGNOSTICS) && MESH_AGC_TIMING_DIAGNOSTICS
+      _agc_timing.reject(status == RADIOLIB_ERR_NONE ? AGCTimingDiagnostics::Skip::Packet
+                                                    : AGCTimingDiagnostics::Skip::Busy);
+#endif
+      return false;
+    }
+  }
 #if defined(MESH_AGC_TIMING_DIAGNOSTICS) && MESH_AGC_TIMING_DIAGNOSTICS
   _agc_timing.admit(static_cast<uint32_t>(micros()));
 #endif
@@ -3277,7 +3334,7 @@ bool RadioLibWrapper::stopCarrierWave() {
 #else
   {
 #endif
-    restored = status == RADIOLIB_ERR_NONE || standby_status == RADIOLIB_ERR_NONE
+    restored = !_deep_init_pending && (status == RADIOLIB_ERR_NONE || standby_status == RADIOLIB_ERR_NONE)
         ? restoreCarrierWaveModem() : restoreAfterDeepInit();
   }
   _dbm_applied = restored && _dbm_valid;
@@ -3407,6 +3464,8 @@ void RadioLibWrapper::loop() {
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.pending) { serviceAGCPulse();if(_rxps_pulse.owns()) return; }
 #endif
+  // TX-only radios also need their frequency and power restored.
+  if (serviceDeepInitRetry()) return;
 #if MESH_ENABLE_RADIO_DIRECTION
   serviceDirectionPolicy();
   if (!mesh::radioDirection::radioReceiveAllowed()) {
@@ -4282,6 +4341,7 @@ bool RadioLibWrapper::hilPacketTransmitAllowed() const {
 #endif
 
 bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
+  if (_profile_repair_required) return false;
 #if MESH_WARM_RX_REFRESH
   if(_rxps_pulse.pending) return false;
 #endif

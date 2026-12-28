@@ -511,6 +511,10 @@ struct CustomSX1262: SX1262 {
 struct RadioLibWrapper {
   CustomSX1262 chip;CustomSX1262* _radio=&chip;
   bool _profile_repair_required=false;
+  bool _deep_init_pending=false,_rx_retry_pending=false,_rx_hold_continuous=false;
+  uint32_t _rx_retry_at=0;
+  uint32_t millis() const { return 100; }
+  bool supportsRadioDeepInit() const { return true; }
   bool supported=true;
   bool supportsMeshtext() const { return supported; }
   bool _rx_ps_armed=true,_params_valid=true,_dbm_valid=false,_dbm_applied=false,_rx_boosted_gain_valid=false;
@@ -547,6 +551,9 @@ int main() {
   w._physical_protocol=Protocol::MeshCore;assert(w.restoreAfterDeepInit());assert(w.chip.sync==0x12);
   w._rx_boosted_gain_valid=true;assert(w.restoreAfterDeepInit() && w._rx_boosted_gain_applied);
   w.gain_ok=false;assert(!w.restoreAfterDeepInit() && !w._rx_boosted_gain_applied);
+  assert(w._profile_repair_required && w._deep_init_pending);
+  w.gain_ok=true;assert(w.restoreAfterDeepInit() && w._rx_boosted_gain_applied);
+  assert(!w._profile_repair_required && !w._deep_init_pending);
   RadioLibWrapper disabled;disabled.supported=false;
   assert(disabled.applyProtocol(Protocol::MeshCore));
   assert(!disabled.applyProtocol(Protocol::Meshtext) && disabled.chip.step==0);

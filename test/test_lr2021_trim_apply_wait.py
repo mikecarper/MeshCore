@@ -132,6 +132,8 @@ class LR2021TrimApplyWaitTests(unittest.TestCase):
   bool pending=false,busy=false,activity_irq=false;
   bool _cw_active=false,_beacon_owned=false,_beacon_restoring=false;
   bool _rx_hold_continuous=false,_rx_ps_armed=false;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { return _radio->standby(); }
   uint8_t state=STATE_RX;
   bool hasPendingRadioInterrupt()const{return pending;}
   bool claimRadioInterrupt(){const bool had=pending;pending=false;return had;}

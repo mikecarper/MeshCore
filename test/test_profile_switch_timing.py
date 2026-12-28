@@ -160,6 +160,8 @@ struct RadioLibWrapper {
     }
   } chip{this};
   Chip* _radio=&chip;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { return _radio->standby(); }
   bool hasPendingRadioInterrupt() { now_us+=2;return pending; }
   bool isChipBusy() { now_us+=3;return busy; }
   bool isReceivingPacket() {

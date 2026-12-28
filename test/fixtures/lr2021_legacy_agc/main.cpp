@@ -52,6 +52,8 @@ struct Wrapper:Base {
  using PulseBase=Base;
  static constexpr uint8_t STATE_IDLE=0,STATE_RX=1,STATE_TX_WAIT=3;
  CustomLR2021 radio;CustomLR2021* _radio=&radio;
+ bool _deep_init_pending = false;
+ int16_t stopDutyCycleHardware() { return _radio->standby(); }
  bool _params_valid=true,_profile_refresh_required=false,_profile_repair_required=false;
  uint8_t state=STATE_RX,_active_profile=0;
  struct Profiles {

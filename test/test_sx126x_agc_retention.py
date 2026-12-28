@@ -24,7 +24,11 @@ class SX126xAGCRetentionTests(unittest.TestCase):
         patch = body(source, "int16_t applyAgcLockupFix()")
         wrapper = (ROOT / "src/helpers/radiolib/CustomSX1262Wrapper.h").read_text()
         reset = body(wrapper, "void doResetAGC() override")
+        sleep = "\n".join(body(source, signature) for signature in (
+            "int16_t sleep() override", "int16_t sleep(bool retainConfig)",
+            "int16_t standby(uint8_t mode) override", "int16_t restoreTcxoAfterSleep()"))
         main = ((FIXTURE / "main.cpp").read_text().replace("@GAIN_METHOD@", method)
+                .replace("@SLEEP_METHODS@", sleep)
                 .replace("@PATCH_METHOD@", patch).replace("@RESET_METHOD@", reset))
         (folder / "main.cpp").write_text(main)
         cls.binary = folder / "test"
@@ -47,6 +51,7 @@ class SX126xAGCRetentionTests(unittest.TestCase):
     def test_sleep_preserves_patch_gain_and_unrelated_entries(self): self.check("sleep")
     def test_real_gain_setter_preserves_retention_when_toggled(self): self.check("gain")
     def test_base_pointer_agc_reset_keeps_both_registers(self): self.check("reset")
+    def test_reset_enters_standby_and_restores_only_a_present_tcxo(self): self.check("clock")
     def test_full_malformed_and_insufficient_lists_never_overwrite_entries(self): self.check("capacity")
     def test_each_spi_failure_and_silent_write_failure_is_reported(self): self.check("failures")
     def test_patch_only_boards_do_not_enable_gain_retention(self): self.check("patch_only")

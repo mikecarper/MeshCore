@@ -126,6 +126,8 @@ struct RadioLibWrapper : mesh::Radio {
     chip.setPacketReceivedAction(setFlag); events.claim(); return true;
   }
   Chip chip; Chip* _radio=&chip;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { ++rtc_stops; return _radio->standby(); }
   Board board; Board* _board=&board;
   mesh::RadioProfiles _profiles;
   bool _cw_active=false, _cw_stopping=false, _cw_board_tx=false;
@@ -284,6 +286,7 @@ int main() {
     assert(w.frequency==(profile ? 911.5f : 909.5f));
     assert(w.chip.carrier && !w.chip.callback && w.board.before==1 && w.board.awake);
     assert(w.chip.standby_calls==2 && !w._rx_ps_armed && !w._nf_calib_active);
+    assert(w.rtc_stops==1);
     assert(w.beginReconfigure()==2);
     advance(1249); assert(w.serviceCarrierWave() && w.chip.carrier);
     advance(1); assert(w.serviceCarrierWave() && !w.chip.carrier);

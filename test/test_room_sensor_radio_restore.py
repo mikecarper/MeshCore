@@ -80,6 +80,8 @@ struct Driver {
   std::deque<bool> gain_results;
   std::deque<bool> side_results;
   Chip* _radio = &chip;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { return _radio->standby(); }
   bool hasPendingRadioInterrupt() { return pending_irq; }
   bool claimRadioInterrupt() { const bool pending = pending_irq; pending_irq = false; return pending; }
   bool isChipBusy() { return busy; }

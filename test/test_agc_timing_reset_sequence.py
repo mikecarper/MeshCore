@@ -39,6 +39,8 @@ struct Module {
 struct SX126x {
   Module storage; Module* mod = &storage; float freqMHz = 904.525f;
   uint8_t patch = 0x24, retention[9] = {1, 8, 0xAC};
+  virtual int16_t sleep() { return sleep(true); }
+  virtual int16_t standby(uint8_t mode) { return standby(mode, true); }
   int16_t sleep(bool) { calls += "sleep,"; ++clock_ms; return errors ? -1 : 0; }
   int16_t standby(uint8_t, bool) { calls += "standby,"; return errors ? -2 : 0; }
   int16_t calibrateImage(float) { calls += "image,"; return errors ? -4 : 0; }

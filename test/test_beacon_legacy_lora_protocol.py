@@ -78,6 +78,10 @@ struct RadioLibWrapper {
   bool _params_valid = true, _rx_ps_armed = true, _dbm_valid = false, _dbm_applied = false, _rx_boosted_gain_valid = false;
   bool _rx_boosted_gain_applied = true;
   bool _profile_repair_required = false;
+  bool _deep_init_pending = false, _rx_retry_pending = false, _rx_hold_continuous = false;
+  uint32_t _rx_retry_at = 0;
+  uint32_t millis() const { return 100; }
+  bool supportsRadioDeepInit() const { return true; }
   int state = 1;
   float _cur_freq = 906.875f, _cur_bw = 250;
   uint8_t _cur_sf = 11, _cur_cr = 5;
@@ -145,13 +149,12 @@ static void failures_and_recovery() {
     assert(chip.sync == 0x2b && chip.crc && chip.explicit_header && !chip.iq);
     assert(!wrapper._rx_ps_armed && wrapper.state == STATE_IDLE && !wrapper._rx_boosted_gain_applied);
     chip.fail_at = fail;
-    wrapper._profile_repair_required = true;
     assert(!wrapper.restoreAfterDeepInit());
-    assert(wrapper._profile_repair_required);
+    assert(wrapper._profile_repair_required && wrapper._deep_init_pending);
     chip.fail_at = 0;
     wrapper._physical_protocol = Protocol::MeshCore;
     assert(wrapper.restoreAfterDeepInit());
-    assert(!wrapper._profile_repair_required);
+    assert(!wrapper._profile_repair_required && !wrapper._deep_init_pending);
     assert(chip.sync == 0x12 && chip.crc && chip.explicit_header && !chip.iq);
   }
 }

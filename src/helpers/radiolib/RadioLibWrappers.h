@@ -208,6 +208,9 @@ protected:
   // A failed parameter transaction left the physical tuple untrusted. Unlike
   // an ordinary refresh, its FIFO and activity flags cannot identify a packet.
   bool _profile_repair_required = false;
+  // A failed hardware reset can also lose IRQ binding, power or gain.
+  // A profile-only repair must not release this receiver.
+  bool _deep_init_pending = false;
 #if defined(USE_LR2021)
   mesh::PrimaryRadioApplyWait _primary_apply_wait;
   bool _primary_receive_preempt = false;
@@ -541,6 +544,7 @@ protected:
   uint8_t beginReconfigure();
   void endReconfigure(bool resume_rx);
   bool restoreAfterDeepInit();
+  bool serviceDeepInitRetry();
   float packetScoreInt(float snr, int sf, int packet_len);
   virtual bool isReceivingPacket() =0;
   virtual bool lastRxHadCRC() { return true; }

@@ -46,6 +46,8 @@ struct RadioLibWrapper {
   struct { mesh::RadioProfileScanHealth scan_health; } _profiles;
   Chip chip;
   Chip* _radio = &chip;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { return _radio->standby(); }
   uint8_t state = STATE_RX;
   int8_t _cur_dbm = 17;
   float _cur_freq = 915;

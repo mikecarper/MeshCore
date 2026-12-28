@@ -28,8 +28,7 @@ class NoiseFloorSleepTests(unittest.TestCase):
         harness = harness.replace(getter, '', 1)
         harness = harness.replace('#include <cassert>', '#include <cassert>\n#include <cstring>')
         harness = harness.replace('  bool tryResetAGC();',
-            '  bool isInRecvMode() const { return state == STATE_RX; }\n'
-            + method(header, 'bool isCalibratingNoiseFloor() const').replace(' override', '')
+            method(header, 'bool isCalibratingNoiseFloor() const').replace(' override', '')
             + '\n  bool tryResetAGC();')
         harness = harness.replace('bool isChipBusy() { return busy; }',
             'unsigned busy_probes = 0, packet_probes = 0;\n'

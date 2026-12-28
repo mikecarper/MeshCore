@@ -47,6 +47,8 @@ struct RadioLibWrapper {
   bool claimRadioInterrupt() { return events.claim(); }
   bool _cw_active=false;
   Chip chip; Chip* _radio = &chip;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { return _radio->standby(); }
   mesh::RadioProfiles _profiles;
   bool _params_valid=true, packet=false, busy=false, fail=false;
   bool _profile_repair_required=false, _rx_hold_continuous=false;

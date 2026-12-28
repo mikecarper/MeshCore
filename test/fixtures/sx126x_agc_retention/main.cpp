@@ -5,6 +5,12 @@
 #include <iostream>
 
 struct Custom : SX1262 {
+  struct ProfileSwitch {
+    void invalidate() {}
+    void standbyResult(int16_t) {}
+  } _profileSwitch;
+  bool _coldStandby = false, _tcxoWakePending = false;
+@SLEEP_METHODS@
 @PATCH_METHOD@
 @GAIN_METHOD@
 };
@@ -52,6 +58,14 @@ int main(int argc, char** argv) {
       assert(radio.regs[0x08B5] == 5 && radio.regs[0x0736] == 0xAA);
       assert(radio.regs[0x08AC] == (i % 2 ? 0x96 : 0x94));
     }
+  } else if (scenario == "clock") {
+    Wrapper wrapper(&radio);
+    wrapper.doResetAGC();
+    assert(!radio.unguarded_sleeps && radio.rc_entries == 3);
+    assert(radio.clock_restores == 1 && !radio._tcxoWakePending);
+    radio.tcxoVoltage = 0;
+    wrapper.doResetAGC();
+    assert(radio.rc_entries == 5 && radio.clock_restores == 1);
   } else if (scenario == "capacity") {
     radio.retain(0x0736); radio.retain(0x08AC); radio.retain(0x08B5); radio.retain(0x0740);
     assert(sx126xApplyRetainedAgcPatch(&radio) == 0 && radio.regs[0x029F] == 4);

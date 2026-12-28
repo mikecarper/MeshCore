@@ -295,6 +295,16 @@ class RadioLibWrapper {
 public:
  PhysicalLayer layer;PhysicalLayer* _radio=&layer;
  bool _cw_active=false,pending=false,_rx_ps_armed=true,_rx_hold_continuous=true;
+ bool irq_at_stop=false;
+ int stop_error=0;
+ unsigned stops=0;
+ int16_t stopDutyCycleHardware(){
+   ++stops;
+   const auto rc=layer.standby();
+   if(irq_at_stop)pending=true;
+   return rc?rc:stop_error;
+ }
+ bool hasPendingRadioInterrupt(){return pending;}
  unsigned state=5;
  bool isPacketPendingOrReceiving(){return pending;}
  bool setTrackerSleep(bool sleeping);
@@ -320,11 +330,21 @@ int main(){
  r._cw_active=false;r.state=STATE_TX_WAIT;
  assert(!r.setTrackerSleep(true)&&r.layer.standbys==0);r.state=5;r.pending=true;
  assert(!r.setTrackerSleep(true)&&r.layer.standbys==0);r.pending=false;
+ assert(!r.stops);
  r.layer.standby_result=1;assert(!r.setTrackerSleep(true)&&r.layer.sleeps==0);
+ assert(r.stops==1&&r._rx_ps_armed);
  r.layer.standby_result=0;r.layer.sleep_result=1;assert(!r.setTrackerSleep(true));
+ assert(r.stops==2&&!r._rx_ps_armed);
  r.layer.sleep_result=0;assert(r.setTrackerSleep(true)&&r.state==STATE_IDLE);
  assert(!r._rx_ps_armed&&!r._rx_hold_continuous);
  unsigned sleeps=r.layer.sleeps;assert(r.setTrackerSleep(false)&&r.layer.sleeps==sleeps);
+ assert(r.stops==2);
+ RadioLibWrapper late;late.irq_at_stop=true;
+ assert(!late.setTrackerSleep(true)&&late.pending&&late.stops==1&&!late.layer.sleeps&&!late._rx_ps_armed);
+ RadioLibWrapper retry;retry.stop_error=-707;
+ assert(!retry.setTrackerSleep(true)&&!retry.layer.sleeps&&retry._rx_ps_armed);
+ retry.stop_error=0;
+ assert(retry.setTrackerSleep(true)&&retry.stops==2&&retry.layer.sleeps==1);
  Dispatcher d;now_ms=12345;d.setRadioAvailable(false);
  assert(!d.radio_available&&!d.radio_nonrx_timer_armed&&d.radio.begins==0);
  d.setRadioAvailable(true);assert(d.radio_available&&d.radio.begins==1&&d.prev_isrecv_mode);

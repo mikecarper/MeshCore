@@ -28,6 +28,8 @@ public:
   struct { mesh::RadioProfileScanHealth scan_health; } _profiles;
   CustomSX1262 physical;
   CustomSX1262* _radio=&physical;
+  bool _deep_init_pending = false;
+  int16_t stopDutyCycleHardware() { return _radio->standby(); }
   uint8_t state=STATE_RX;
   bool _profile_repair_required=false,_profile_refresh_required=false;
   bool _beacon_owned=false,_beacon_restoring=false,_cw_active=false;

@@ -27,8 +27,16 @@ inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain
 #else
 #define MESH_AGC_COMMAND(step, command) (void)(command)
 #endif
-  MESH_AGC_COMMAND(Sleep, radio->sleep(true));
-  MESH_AGC_COMMAND(Standby, radio->standby(RADIOLIB_SX126X_STANDBY_RC, true));
+  if (protect_sx1262) {
+    // The bool overloads are nonvirtual. Use the SX1262 overrides so RX
+    // enters RC standby before SetSleep, and wake restores the DIO3 TCXO
+    // and invalidates the pre-sleep fast retune state.
+    MESH_AGC_COMMAND(Sleep, radio->sleep());
+    MESH_AGC_COMMAND(Standby, radio->standby(RADIOLIB_SX126X_STANDBY_RC));
+  } else {
+    MESH_AGC_COMMAND(Sleep, radio->sleep(true));
+    MESH_AGC_COMMAND(Standby, radio->standby(RADIOLIB_SX126X_STANDBY_RC, true));
+  }
 
   uint8_t calData = RADIOLIB_SX126X_CALIBRATE_ALL;
   MESH_AGC_COMMAND(Calibrate, radio->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_CALIBRATE, &calData, 1, true, false));
