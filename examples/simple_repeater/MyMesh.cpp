@@ -5064,8 +5064,8 @@ void MyMesh::refreshHoppingParams() {
 
 bool MyMesh::handleHoppingCommand(const char* command, char* reply) {
   auto* profiles = _radio->profiles();
-  if (profiles && profiles->hoppingActive() && (!strncmp(command, "set radio ", 10)
-      || !strncmp(command, "set tempradio ", 14) || !strcmp(command, "set radio.mode tx"))) {
+  if (profiles && profiles->hoppingConfigured() && (!strncmp(command, "set radio ", 10)
+      || !strcmp(command, "set radio.mode tx"))) {
     strcpy(reply, "Err - use set fhss off before changing radio");
     return true;
   }
@@ -5919,7 +5919,8 @@ void MyMesh::processScheduledRadioSettings(bool tx_gap) {
     if (applySavedRadioParams()) {
       saved_radio_apply_pending = false;
 #if MESH_ENABLE_FHSS
-      if (hop_load_pending) refreshHoppingParams();
+      // A completed TempRadio can resume a hop plan with different BW/SF/CR.
+      refreshHoppingParams();
 #endif
       temp_radio_applied = false;
       if (radio_timing.isTemporary()) setTempRadioTiming(0);

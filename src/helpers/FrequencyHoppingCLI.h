@@ -40,7 +40,8 @@ inline bool valid(Radio& radio, const HopPlan& p) {
 }
 
 inline void apply(RadioProfiles& profiles, const HopPlan& p, Mode mode, uint32_t now) {
-  if (profiles.hopping.mode == mode && profiles.hopping.plan == p) return;
+  if (profiles.configuredHopMode() == mode && profiles.hopping.plan == p) return;
+  profiles.resume_mode = Mode::Off;
   profiles.hopping.start(p, mode, now, RadioProfiles::minimumListenUs(RadioProfiles::hopParams(p, 0)));
   // Invalidate queued traffic once at a network change, never on each hop.
   ++profiles.generation[0];
@@ -158,7 +159,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     if (strcmp(value, "default") && (!HopPlan::number(value, seconds, false, 0)
         || seconds > limit)) {
       snprintf(reply, size, "Err - set fhss.%s 0-%u seconds or default", name, limit);
-    } else if (!save(fs, hop.plan, hop.mode, set_scan ? seconds : hop.scan_seconds,
+    } else if (!save(fs, hop.plan, profiles->configuredHopMode(), set_scan ? seconds : hop.scan_seconds,
                      set_pulse ? seconds : hop.pulse_seconds)) {
       snprintf(reply, size, "Err - FHSS save unconfirmed");
     } else {
@@ -203,6 +204,8 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
             unsigned(hop.lastTxSlot()), (unsigned long)hop.dataStarts());
       if (hop.tuneFailures() && used >= 0 && size_t(used) < size)
         snprintf(reply + used, size - used, " tune_fail=%lu", (unsigned long)hop.tuneFailures());
+    } else if (profiles->hoppingPaused()) {
+      snprintf(reply, size, "> %s %s paused tempradio radio2=off", plan, modeName(profiles->resume_mode));
     } else snprintf(reply, size, "> %s off", plan);
     return true;
   }

@@ -68,6 +68,17 @@ A lock confirms timing. To check delivery, try one of these tests.
 The radio restores its saved settings. Use `set fhss auto` to rejoin with
 the last hop plan.
 
+**For a temporary fixed channel**, use `tempradio` on builds that support it.
+For example, `tempradio 909.5,500,7,5,10,96` selects one channel for ten
+minutes. The radio sends its command reply before switching. While the
+temporary channel is active, `get fhss` shows `paused tempradio radio2=off`.
+Hopping, sync traffic and Radio2 stay suspended. A second TempRadio command
+can change the channel or extend the timer.
+
+Run `normalradio` to return early. On return or expiry, the radio resumes
+the saved FHSS mode and reacquires timing. To stay on the saved fixed
+frequency after expiry, use `set fhss off` during the temporary session.
+
 ## Read the status
 
 `get fhss` shows what the radio is doing now. Here is a possible reply

@@ -85,6 +85,11 @@ class RadioProfiles {
   RadioProfileConfig secondary;
 #if MESH_ENABLE_FHSS
   FrequencyHopping hopping;
+  // A primary TempRadio lease parks FHSS in RAM. Keep Radio2 suspended
+  // until the lease ends, even when a secondary profile is saved.
+  FrequencyHopping::Mode resume_mode = FrequencyHopping::Mode::Off;
+  bool hoppingPaused() const { return resume_mode != FrequencyHopping::Mode::Off; }
+  FrequencyHopping::Mode configuredHopMode() const { return hoppingPaused() ? resume_mode : hopping.mode; }
   static RadioProfileParams hopParams(const HopPlan& plan, float frequency) {
     RadioProfileParams p;
     p.freq = frequency;
@@ -102,6 +107,13 @@ class RadioProfiles {
   bool hoppingActive() const {
 #if MESH_ENABLE_FHSS
     return hopping.active();
+#else
+    return false;
+#endif
+  }
+  bool hoppingConfigured() const {
+#if MESH_ENABLE_FHSS
+    return hoppingActive() || hoppingPaused();
 #else
     return false;
 #endif
@@ -135,7 +147,7 @@ class RadioProfiles {
   char secondary_only_owner[17] = {};
   uint32_t secondary_only_generation = 0;
   bool secondaryOnly() const {
-    return SupportsSecondary && !hoppingActive() && secondary_only_owner[0] && secondary_temporary && !primary_temporary
+    return SupportsSecondary && !hoppingConfigured() && secondary_only_owner[0] && secondary_temporary && !primary_temporary
         && secondary.mode == RadioProfileMode::RxTx
         && secondary.params.protocol == RadioProfileProtocol::MeshCore
         && secondary_only_generation == generation[1];
@@ -198,18 +210,18 @@ class RadioProfiles {
     return guarded > UINT32_MAX ? UINT32_MAX : uint32_t(guarded);
   }
 
-  bool enabled() const { return SupportsSecondary && !hoppingActive() && secondary.mode != RadioProfileMode::Off; }
+  bool enabled() const { return SupportsSecondary && !hoppingConfigured() && secondary.mode != RadioProfileMode::Off; }
   // Both scanners need time between display transfers. FHSS owns the
   // primary profile and deliberately disables dual-profile operation.
   bool needsScanService() const { return hoppingActive() || enabled(); }
   bool canTransmit(uint8_t profile, bool reply_rx_override = false) const {
-    if (!SupportsSecondary || hoppingActive()) return profile == 0;
+    if (!SupportsSecondary || hoppingConfigured()) return profile == 0;
     return (profile == 0 && !secondaryOnly()) || (profile == 1
         && (!primaryRecoveryPending() || secondaryOnly()) && (secondary.mode == RadioProfileMode::RxTx
         || (reply_rx_override && secondary.mode == RadioProfileMode::Rx)));
   }
   bool canCross() const {
-    return SupportsSecondary && !hoppingActive() && !secondaryOnly() && primary.protocol == secondary.params.protocol
+    return SupportsSecondary && !hoppingConfigured() && !secondaryOnly() && primary.protocol == secondary.params.protocol
         && (cross == RadioCrossMode::On || (cross == RadioCrossMode::Auto
         && primary_temporary == secondary_temporary));
   }

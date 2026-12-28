@@ -2075,7 +2075,45 @@ bool RadioLibWrapper::reserveGfskAirtime(uint8_t profile, int len, uint8_t cr, b
 
 mesh::RadioParamApplyResult RadioLibWrapper::trySetPrimaryParams(const mesh::RadioProfileParams& p,
     bool temporary, const uint32_t* timings) {
-  if (_profiles.hoppingActive()) return mesh::RadioParamApplyResult::FAILED;
+#if MESH_ENABLE_FHSS
+  using Mode = mesh::FrequencyHopping::Mode;
+  auto& hop = _profiles.hopping;
+  const bool entering = hop.active();
+  if (entering) {
+    if (!temporary) {
+      // normalradio can cancel a pending TempRadio before it ever tunes.
+      // The saved primary is already in place. Never retune a running hop.
+      return p == _profiles.primary ? mesh::RadioParamApplyResult::APPLIED
+                                    : mesh::RadioParamApplyResult::FAILED;
+    }
+    // Use the temporary preamble during the hardware change. Leave the
+    // running clock and pending packets intact if the driver must retry.
+    _profiles.resume_mode = hop.mode;
+    hop.mode = Mode::Off;
+  }
+  const auto result = applyFixedPrimary(p, temporary, timings);
+  if (result != mesh::RadioParamApplyResult::APPLIED) {
+    if (entering) {
+      hop.mode = _profiles.resume_mode;
+      _profiles.resume_mode = Mode::Off;
+    }
+  } else if (entering) {
+    // Discard any scheduled sync transmission during the single-channel lease.
+    hop.start(hop.plan, Mode::Off, millis());
+  } else if (!temporary && _profiles.hoppingPaused()) {
+    // A lease can span many slots. Acquire fresh timing on the saved plan.
+    hop.start(hop.plan, _profiles.resume_mode, millis(),
+        mesh::RadioProfiles::minimumListenUs(mesh::RadioProfiles::hopParams(hop.plan, 0)));
+    _profiles.resume_mode = Mode::Off;
+  }
+  return result;
+#else
+  return applyFixedPrimary(p, temporary, timings);
+#endif
+}
+
+mesh::RadioParamApplyResult RadioLibWrapper::applyFixedPrimary(const mesh::RadioProfileParams& p,
+    bool temporary, const uint32_t* timings) {
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   if (temporary) {
     const auto* profile = mesh::ota::gfsk::findProfile(p.freq, p.bw, p.sf, p.cr);

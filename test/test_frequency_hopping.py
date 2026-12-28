@@ -64,6 +64,17 @@ int main() {
 #endif
   assert(fhss::load(radio,&fs,100) && !h.active() && r.enabled());
   assert(run("set fhss default") && h.plan.count == 64);
+  r.resume_mode=h.mode;
+  h.start(h.plan,Mode::Off,100);
+  r.primary_temporary=true;
+  run("get fhss");
+  assert(strstr(reply,"auto paused tempradio radio2=off"));
+  assert(run("set fhss.scan 12"));
+  Radio rebooted;
+  assert(fhss::load(rebooted,&fs,200) && rebooted.data.hopping.mode==Mode::Auto);
+  assert(run("set fhss off") && !r.hoppingPaused() && !r.hoppingActive());
+  r.primary_temporary=false;
+  assert(run("set fhss.scan default") && run("set fhss default"));
   assert(!r.enabled() && !r.canTransmit(1,true) && !r.canCross() && r.transmitMask(0)==1);
   assert(r.secondary.params == saved.params && r.secondary.mode == saved.mode);
   assert(run("set fhss 50,,902,928,125,7,5"));

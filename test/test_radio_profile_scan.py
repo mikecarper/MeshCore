@@ -136,6 +136,7 @@ struct RadioLibWrapper {
   mesh::RadioParamApplyResult tryRestoreCodingRate(uint8_t);
   mesh::RadioParamApplyResult trySetParams(float,float,uint8_t,uint8_t,const uint32_t* = nullptr);
   mesh::RadioParamApplyResult trySetPrimaryParams(const mesh::RadioProfileParams&,bool,const uint32_t* = nullptr);
+  mesh::RadioParamApplyResult applyFixedPrimary(const mesh::RadioProfileParams&,bool,const uint32_t*);
   void enable() {
     mesh::RadioProfileConfig second;
     second.params=_profiles.primary;second.params.freq=910.5;second.params.bw=500;
@@ -147,6 +148,43 @@ struct RadioLibWrapper {
 int main() {
   using Result=mesh::RadioParamApplyResult;
 #if MESH_ENABLE_FHSS
+  using HopMode = mesh::FrequencyHopping::Mode;
+  for (auto mode : {HopMode::Auto, HopMode::Follow, HopMode::Leader}) {
+    RadioLibWrapper w;
+    auto& p=w._profiles;
+    auto primary=p.primary, temp=primary;
+    temp.freq=909.5f;temp.preamble=64;
+    p.secondary.mode=mesh::RadioProfileMode::RxTx;
+    p.hopping.start({},mode,millis());
+    p.hopping.beginSync(millis(),0);
+    const auto previous=p.hopping.targetHz();
+    w.packet=true;
+    assert(w.trySetPrimaryParams(temp,true)==Result::BUSY);
+    assert(p.hopping.mode==mode && p.hopping.targetHz()==previous && !p.hoppingPaused());
+    // Cancelling the queued command must finish without moving the radio.
+    assert(w.trySetPrimaryParams(primary,false)==Result::APPLIED);
+    assert(w.trySetPrimaryParams(temp,false)==Result::FAILED);
+    assert(p.hopping.mode==mode && p.hopping.targetHz()==previous && !w.applies);
+    w.packet=false;
+    w.failRxStarts=1;
+    assert(w.trySetPrimaryParams(temp,true)==Result::FAILED);
+    assert(p.hopping.mode==mode && !p.hoppingPaused() && p.primary==primary);
+    assert(w.trySetPrimaryParams(temp,true)==Result::APPLIED);
+    assert(!p.hoppingActive() && p.hoppingPaused() && !p.enabled() && !p.canTransmit(1,true));
+    elapsed_us+=3500000;
+    w.serviceProfileScan();
+    assert(w._cur_freq==temp.freq && p.physicalParams(0)==temp && p.canTransmit(0));
+    assert(!p.hopping.controlDue(millis()) && !p.hopping.acquiring());
+    temp.freq=910.5f;
+    assert(w.trySetPrimaryParams(temp,true)==Result::APPLIED && p.resume_mode==mode);
+    w.packet=true;
+    assert(w.trySetPrimaryParams(primary,false)==Result::BUSY && p.hoppingPaused());
+    w.packet=false;
+    assert(w.trySetPrimaryParams(primary,false)==Result::APPLIED);
+    assert(!p.hoppingPaused() && p.hopping.mode==mode && !p.enabled());
+    w.serviceProfileScan();
+    assert(w._cur_freq==p.hopping.targetMHz());
+  }
   // A receiver restart can fail once while tuning early for the next slot.
   // The immediate retry already tunes that same hop. A stale one-second
   // profile delay would then leave both get fhss and the radio behind.
@@ -801,9 +839,10 @@ int main() {
 '''
 
 # All scan fixtures use the same production profile programming.
-HARNESS = HARNESS.replace("@METHODS@", "inline " + method(
-    (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text(),
-    "bool RadioLibWrapper::programProfile(") + "\n@METHODS@")
+_wrapper = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
+for _signature in ("bool RadioLibWrapper::programProfile(",
+                   "mesh::RadioParamApplyResult RadioLibWrapper::applyFixedPrimary("):
+    HARNESS = HARNESS.replace("@METHODS@", "inline " + method(_wrapper, _signature) + "\n@METHODS@")
 
 class ProfileScanTest(unittest.TestCase):
     def test_production_scan_and_transitions(self):

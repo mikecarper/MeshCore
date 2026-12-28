@@ -13,14 +13,14 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'b81e6d2ec9ce792558b7b0d3c1d693804fa66b499a052caf9ed9ceed1cc86e79',
-        '66724fc5f13e16c765ed370e7e1c9498b14c7a97349b62a1cfc8ecbda79ac5ed'),
+        '2186dbcbedc6ea7c0e14e9dfb8c5cb83ca5a359221723244504ab157edfd1c12',
+        'bb0781df6ad951ba233dfe5d0aeb06b0560dfe49ee4691e4c749635578c7b46a'),
     'src/helpers/CommonCLI.cpp': (
         '32c7ae957847805d3790fe64d570b2f994486041c0fce1d1aac1988fa229084e',
         '4c95ba4214a3b9e8f7f4181ddfe7ac42c302758d43916d805b8bb1a7c014458c'),
     'src/helpers/ota/OtaCli.cpp': (
-        '02a3bcd30afe2dcd6594578ba09ae3faa3832ea06e7f6ad1cb49413800dbe37f',
-        'f5134b9d8316c77337ff310aab25fbd3bfa113873d8038bc2857ed0d0646306a'),
+        '3212f1f9051ef0df01de710eafa3cd42ef896d1dcd967c58ecc2bf9d2262ba85',
+        'b13ce9a67cb666ce43de97a077aaab62e26f8abd9fd0c5a22067c938e0f9ce5d'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
@@ -130,7 +130,7 @@ def mini_compact_dispatch(source):
 # dictionary in additional modules. Pin destinations, arguments
 # and capacities. Edits outside the selected calls need no manifest update.
 FULL_REPEATER_REPLIES = {
-    'src/helpers/ota/OtaApply.cpp': '12db7519b4bd7b281f5d6cfe2b4bc23ef926c657d5c27d4a236ed05f9767ad29',
+    'src/helpers/ota/OtaApply.cpp': '05a8a2a10a46b457b2e916d35c67b0a3237e720bad66e29f6d85504b9922c154',
     'src/helpers/CommonCLI_Emergency.cpp': '2e47db48005c86e6957b67c8947c1db04702b887edbd1fd86180795dda35e2ab',
     'src/helpers/BridgeIngressSettings.cpp': '83dda58c557230e12a99a6769d8db08515a0f1845ce288d3038e6a1f0c8dd174',
     'src/helpers/bridges/RS232Bridge.cpp': '48f8ac19fec4051e9ecfc953bc629fa54bc4c088c6fec5daf36586e23b6c3554',
