@@ -56,6 +56,7 @@ class SX126xAGCRetentionTests(unittest.TestCase):
     def test_each_spi_failure_and_silent_write_failure_is_reported(self): self.check("failures")
     def test_patch_only_boards_do_not_enable_gain_retention(self): self.check("patch_only")
     def test_other_chip_resets_do_not_apply_sx1262_patch(self): self.check("other_chips")
+    def test_failed_standby_blocks_unsafe_sleep_or_calibration(self): self.check("standby_error")
 
 
 if __name__ == "__main__":

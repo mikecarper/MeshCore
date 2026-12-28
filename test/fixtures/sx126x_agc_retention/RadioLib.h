@@ -56,6 +56,7 @@ struct SX126x {
   }
   // Mirror the virtual and nonvirtual overloads in RadioLib 7.8.1.
   unsigned rc_entries = 0, clock_restores = 0, unguarded_sleeps = 0;
+  unsigned fail_standby = 0, sleeps = 0, images = 0;
   float tcxoVoltage = 1.8f;
   uint32_t tcxoDelay = 6000;
   int16_t setTCXO(float voltage, uint32_t delay) {
@@ -66,6 +67,7 @@ struct SX126x {
   uint16_t getDeviceErrors() { return RADIOLIB_SX126X_XOSC_START_ERR; }
   virtual int16_t sleep() { return sleep(true); }
   int16_t sleep(bool warm) {
+    ++sleeps;
     if (!rc_entries) ++unguarded_sleeps;
     // Model the bench-observed loss of unretained receiver registers.
     if (!warm || !contains(0x08B5)) regs[0x08B5] = 4;
@@ -77,9 +79,9 @@ struct SX126x {
   int16_t standby(uint8_t mode, bool) {
     assert(mode == RADIOLIB_SX126X_STANDBY_RC);
     ++rc_entries;
-    return 0;
+    return rc_entries == fail_standby ? -77 : 0;
   }
-  int16_t calibrateImage(float) { return 0; }
+  int16_t calibrateImage(float) { ++images; return 0; }
   int16_t setDio2AsRfSwitch(bool) { return 0; }
 };
 using SX1262 = SX126x;

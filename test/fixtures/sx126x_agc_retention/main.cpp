@@ -100,8 +100,21 @@ int main(int argc, char** argv) {
     SX126x other;
     other.retain(0x0736); other.regs[0x0736] = 0xAA;
     sx126xResetAGC(&other, true);
+    assert(!other.unguarded_sleeps && other.rc_entries == 2 && other.sleeps == 1);
+    assert(other.images == 1 && other.clock_restores == 0);
     assert(other.writes == 0 && other.operations == 0);
     assert(other.regs[0x08B5] == 4 && other.regs[0x029F] == 1);
+  } else if (scenario == "standby_error") {
+    SX126x entry, wake;
+    entry.fail_standby = 1;
+    sx126xResetAGC(&entry, true);
+    assert(!entry.sleeps && !entry.images && !entry.writes);
+    wake.fail_standby = 2;
+    sx126xResetAGC(&wake, true);
+    assert(wake.sleeps == 1 && !wake.images && !wake.writes);
+    radio.fail_standby = 2;
+    sx126xResetAGC<true>(&radio, true);
+    assert(radio.sleeps == 1 && !radio.images && !radio.writes);
   } else { assert(false); }
   std::cout << "PASS " << scenario << '\n';
 }

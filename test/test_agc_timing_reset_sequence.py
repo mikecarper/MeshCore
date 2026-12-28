@@ -16,7 +16,7 @@ STUB = r'''
 #include <cstring>
 #include <string>
 extern uint32_t clock_ms;
-extern bool errors, stuck;
+extern bool errors, stuck, fail_wake;
 extern std::string calls;
 inline uint32_t millis() { return clock_ms; }
 #define RADIOLIB_SX126X_CALIBRATE_ALL 0x7f
@@ -42,11 +42,17 @@ struct SX126x {
   virtual int16_t sleep() { return sleep(true); }
   virtual int16_t standby(uint8_t mode) { return standby(mode, true); }
   int16_t sleep(bool) { calls += "sleep,"; ++clock_ms; return errors ? -1 : 0; }
-  int16_t standby(uint8_t, bool) { calls += "standby,"; return errors ? -2 : 0; }
+  int16_t standby(uint8_t, bool) { calls += "standby,"; return fail_wake ? -2 : 0; }
   int16_t calibrateImage(float) { calls += "image,"; return errors ? -4 : 0; }
   int16_t setDio2AsRfSwitch(bool) { calls += "dio2,"; return errors ? -5 : 0; }
-  int16_t setRxBoostedGainMode(bool, bool persist = true) {
-    assert(!persist); calls += "gain,"; return errors ? -6 : 0;
+  int16_t setRxBoostedGainMode(bool gain, bool persist = true) {
+    assert(gain);
+#ifdef USE_STM32WL
+    assert(persist);
+#else
+    assert(!persist);
+#endif
+    calls += "gain,"; return errors ? -6 : 0;
   }
   int16_t readRegister(int address, uint8_t* data, int length) {
     if (address == 0x029F) {
@@ -70,23 +76,27 @@ MAIN = r'''
 #include <iostream>
 #include <RadioLib.h>
 uint32_t clock_ms = 0;
-bool errors = false, stuck = false;
+bool errors = false, stuck = false, fail_wake = false;
 std::string calls;
 #include "helpers/radiolib/SX126xReset.h"
 int main(int argc, char** argv) {
   assert(argc == 2);
   errors = std::string(argv[1]) == "errors";
+  fail_wake = std::string(argv[1]) == "wake";
   stuck = std::string(argv[1]) == "timeout";
   SX126x radio;
-#if MESH_AGC_TIMING_DIAGNOSTICS
+#ifdef USE_STM32WL
+  sx126xResetAGC(&radio, false);
+#elif MESH_AGC_TIMING_DIAGNOSTICS
   AGCTimingDiagnostics diagnostic;
   diagnostic.sequenceRequest(); diagnostic.admit(0);
   sx126xResetAGC<true>(&radio, true, &diagnostic);
   diagnostic.helperFinished(clock_ms * 1000);
-  assert(diagnostic.command_failures == (errors ? 7U : 0U));
-  assert(diagnostic.failed_sequences == ((errors || stuck) ? 1U : 0U));
+  assert(diagnostic.command_failures == (errors ? 6U : fail_wake ? 1U : 0U));
+  assert(diagnostic.failed_sequences == ((errors || stuck || fail_wake) ? 1U : 0U));
   assert(diagnostic.poll_timeouts == (stuck ? 1U : 0U));
-  assert(diagnostic.last_error == (errors ? -1 : 0));
+  assert(diagnostic.last_error == (errors ? -1 : fail_wake ? -2 : 0));
+  if (fail_wake) assert(diagnostic.last_error_step == AGCTimingDiagnostics::Step::Standby);
   if (stuck) assert(diagnostic.last_error_step == AGCTimingDiagnostics::Step::Poll);
 #else
   sx126xResetAGC<true>(&radio, true);
@@ -108,18 +118,23 @@ class AGCTimingResetSequenceTests(unittest.TestCase):
         (folder / "RadioLib.h").write_text(STUB, encoding="ascii")
         (folder / "main.cpp").write_text(MAIN, encoding="ascii")
         cls.binaries = []
-        for flag in (0, 1):
+        for flag in (0, 1, "stm32"):
             binary = folder / ("sequence-" + str(flag))
+            flags = (["-DUSE_STM32WL", "-DRX_BOOSTED_GAIN=1"] if flag == "stm32"
+                     else ["-DMESH_AGC_TIMING_DIAGNOSTICS=" + str(flag),
+                           "-DSX126X_DIO2_AS_RF_SWITCH=1", "-DSX126X_RX_BOOSTED_GAIN=1"])
             result = subprocess.run([
                 compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
-                "-DMESH_AGC_TIMING_DIAGNOSTICS=" + str(flag),
-                "-DSX126X_DIO2_AS_RF_SWITCH=1", "-DSX126X_RX_BOOSTED_GAIN=1",
+                *flags,
                 "-I" + str(folder),
                 "-I" + str(ROOT / "src"), str(folder / "main.cpp"),
                 "-o", str(binary)], capture_output=True, text=True, timeout=60)
             if result.returncode:
                 raise AssertionError(result.stdout + result.stderr)
-            cls.binaries.append(binary)
+            if flag == "stm32":
+                cls.stm32 = binary
+            else:
+                cls.binaries.append(binary)
 
     def compare(self, scenario, elapsed):
         outputs = []
@@ -129,6 +144,9 @@ class AGCTimingResetSequenceTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             outputs.append(result.stdout)
         self.assertEqual(outputs[0], outputs[1])
+        if scenario == "wake":
+            self.assertEqual(outputs[0], "sleep,standby,1\n")
+            return
         expected = "sleep,standby,calibrate,image,dio2,gain,readpatch,"
         if scenario != "errors":
             expected += "readretention,writeretention,readretention,writepatch,readpatch,"
@@ -136,6 +154,15 @@ class AGCTimingResetSequenceTests(unittest.TestCase):
 
     def test_success_preserves_all_commands_and_delays(self):
         self.compare("success", 6)
+
+    def test_failed_wake_stops_calibration_and_register_writes(self):
+        self.compare("wake", 1)
+
+    def test_stm32_restores_fixed_board_gain_after_calibration(self):
+        result = subprocess.run([str(self.stm32), "success"], capture_output=True,
+                                text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "standby,sleep,standby,calibrate,image,gain,6\n")
 
     def test_failed_patch_read_is_observed_and_never_followed_by_a_write(self):
         self.compare("errors", 6)

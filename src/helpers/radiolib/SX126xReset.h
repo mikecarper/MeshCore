@@ -10,7 +10,6 @@
 // Warm sleep powers down analog, Calibrate(0x7F) refreshes ADC/PLL/image calibration,
 // then re-applies RX settings that calibration may reset.
 // Only CustomSX1262Wrapper opts into the SX1262-specific register workaround.
-// Other SX126x-family chips retain their existing reset behavior.
 template<bool protect_sx1262 = false>
 inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain
 #if defined(MESH_AGC_TIMING_DIAGNOSTICS) && MESH_AGC_TIMING_DIAGNOSTICS
@@ -27,16 +26,21 @@ inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain
 #else
 #define MESH_AGC_COMMAND(step, command) (void)(command)
 #endif
+  int16_t standby_status;
   if (protect_sx1262) {
     // The bool overloads are nonvirtual. Use the SX1262 overrides so RX
     // enters RC standby before SetSleep, and wake restores the DIO3 TCXO
     // and invalidates the pre-sleep fast retune state.
     MESH_AGC_COMMAND(Sleep, radio->sleep());
-    MESH_AGC_COMMAND(Standby, radio->standby(RADIOLIB_SX126X_STANDBY_RC));
   } else {
+    // SX1268, LLCC68 and STM32WLx use RadioLib's plain sleep command.
+    // Leave continuous RX before SetSleep, just as CustomSX1262 does.
+    MESH_AGC_COMMAND(Standby, (standby_status = radio->standby(RADIOLIB_SX126X_STANDBY_RC)));
+    if (standby_status != RADIOLIB_ERR_NONE) return;
     MESH_AGC_COMMAND(Sleep, radio->sleep(true));
-    MESH_AGC_COMMAND(Standby, radio->standby(RADIOLIB_SX126X_STANDBY_RC, true));
   }
+  MESH_AGC_COMMAND(Standby, (standby_status = radio->standby(RADIOLIB_SX126X_STANDBY_RC)));
+  if (standby_status != RADIOLIB_ERR_NONE) return;
 
   uint8_t calData = RADIOLIB_SX126X_CALIBRATE_ALL;
   MESH_AGC_COMMAND(Calibrate, radio->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_CALIBRATE, &calData, 1, true, false));
@@ -59,7 +63,12 @@ inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain
 #ifdef SX126X_DIO2_AS_RF_SWITCH
   MESH_AGC_COMMAND(Dio2, radio->setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH));
 #endif
-#ifdef SX126X_RX_BOOSTED_GAIN
+#if defined(USE_STM32WL) && defined(RX_BOOSTED_GAIN)
+  // The integrated radio uses a fixed board setting. Its wrapper has no
+  // runtime gain control, so the generic getter always returns false.
+  rx_boost_gain = RX_BOOSTED_GAIN;
+  constexpr bool restore_gain = true;
+#elif defined(SX126X_RX_BOOSTED_GAIN)
   constexpr bool restore_gain = true;
 #else
   constexpr bool restore_gain = protect_sx1262;
