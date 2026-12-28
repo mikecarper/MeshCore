@@ -719,7 +719,8 @@ bool Dispatcher::checkForeignRadioSend() {
       foreign_channel_busy_waiting = true;
     }
     if (radioDirection::mode() == radioDirection::Mode::Tx ||
-        now - foreign_channel_busy_since <= getCADFailMaxDuration()) {
+        now - foreign_channel_busy_since <= getCADFailMaxDuration() ||
+        _radio->hasProtectedReceive()) {
       foreign_radio_retry_at = now + getCADFailRetryDelay();
       return false;
     }
@@ -1925,7 +1926,10 @@ Dispatcher::ChannelAdmission Dispatcher::checkTransmitChannel(Packet* packet, ui
     }
     const uint32_t maximum = scaleCADDelayForQueue(
         getCADFailMaxDuration(), ready_count, MIN_CAD_FAIL_MAX_DURATION_MS);
-    if (radioDirection::mode() == radioDirection::Mode::Tx || now - busy_since <= maximum) {
+    // A full queue can shorten the CAD ceiling below one packet's airtime.
+    // Keep the original deadline so plain interference still times out.
+    if (radioDirection::mode() == radioDirection::Mode::Tx || now - busy_since <= maximum
+        || (!optional_retry && _radio->hasProtectedReceive())) {
       retry_delay = scaleCADDelayForQueue(
           getCADFailRetryDelay(), ready_count, MIN_CAD_FAIL_RETRY_DELAY_MS);
       return ChannelAdmission::Wait;

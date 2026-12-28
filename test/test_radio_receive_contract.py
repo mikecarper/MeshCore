@@ -203,6 +203,7 @@ struct RadioLibWrapper {
   bool isChannelActive(bool leave_standby_for_tx = false);
   bool isReceiving() { return isReceivingPacket() || isChannelActive(); }
   virtual bool isTransmitChannelBusy() { return isReceiving(); }
+  virtual bool hasProtectedReceive() { return false; }
   bool isReceivingPassive(int);
   bool setRxPowerSaving(bool, uint32_t, uint32_t);
   mesh::RadioParamApplyResult trySetRxPowerSaving(bool, uint32_t, uint32_t);
@@ -855,6 +856,7 @@ int main() {
 
     def test_sx1262_pretransmit_cad_is_two_symbols_on_one_profile(self):
         wrapper = (ROOT / 'src/helpers/radiolib/CustomSX1262Wrapper.h').read_text()
+        shared = (ROOT / 'src/helpers/radiolib/SX126xPulseWrapper.h').read_text()
         harness = transition_harness().split('struct LegacyRadio {', 1)[0]
         harness += r'''
 #define RADIOLIB_SX126X_CAD_ON_2_SYMB 0x01
@@ -863,10 +865,24 @@ int main() {
 #define RADIOLIB_IRQ_CAD_DEFAULT_FLAGS ((1U << 7) | (1U << 8))
 #define RADIOLIB_IRQ_CAD_DEFAULT_MASK RADIOLIB_IRQ_CAD_DEFAULT_FLAGS
 struct SX1262Wrapper : RadioLibWrapper {
+  bool isInRecvMode() const { return state == STATE_RX; }
   @PRETRANSMIT_CAD@
   @TRANSMIT_BUSY@
+  @PROTECTED_RECEIVE@
 };
 int main() {
+  // The final check must not run CAD, even if the RSSI threshold is exceeded.
+  SX1262Wrapper busy;
+  busy.state = STATE_RX;
+  busy._threshold = 1;
+  assert(busy.isTransmitChannelBusy() && !busy.hasProtectedReceive());
+  busy.packet = true;
+  assert(busy.hasProtectedReceive());
+  busy.packet = false;
+  busy.events.record();
+  assert(busy.hasProtectedReceive() && busy.hasPendingRadioInterrupt());
+  assert(busy.radio.scans == 0 && busy.arms == 0);
+
   SX1262Wrapper w;
   w._rx_ps_enabled = w._rx_ps_armed = true;
   assert(!w.isTransmitChannelBusy());
@@ -911,6 +927,7 @@ int main() {
         with tempfile.TemporaryDirectory() as folder:
             cpp, binary = Path(folder) / 'cad.cpp', Path(folder) / 'cad'
             cpp.write_text(harness.replace('@PRETRANSMIT_CAD@', method(wrapper, 'int16_t performChannelScan()'))
+                           .replace('@PROTECTED_RECEIVE@', method(shared, 'bool hasProtectedReceive()'))
                            .replace('@TRANSMIT_BUSY@', method(wrapper, 'bool isTransmitChannelBusy()')))
             subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-I', str(ROOT / 'src'),
                             str(cpp), '-o', str(binary)], check=True)

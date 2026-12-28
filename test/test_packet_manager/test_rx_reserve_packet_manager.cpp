@@ -1317,6 +1317,43 @@ TEST(Dispatcher, GrowingQueueShortensCADBusyCeiling) {
   EXPECT_TRUE(dispatcher.getErrFlags() & ERR_EVENT_CAD_TIMEOUT);
 }
 
+TEST(Dispatcher, ShortCADCeilingCannotCutOffAnIncomingPacket) {
+  struct ReceivingRadio : TestRadio {
+    bool packet = true;
+    bool hasProtectedReceive() override { return packet; }
+  } radio;
+  RxReservePacketManager manager(12, 1);
+  TestClock clock;
+  clock.now = 100;
+  TestDispatcher dispatcher(radio, clock, manager);
+  dispatcher.begin();
+  for (int i = 0; i < 8; ++i) {
+    auto* packet = dispatcher.obtainNewPacket();
+    ASSERT_NE(packet, nullptr);
+    packet->header = ROUTE_TYPE_DIRECT | (PAYLOAD_TYPE_RAW_CUSTOM << PH_TYPE_SHIFT);
+    packet->payload[0] = i;
+    packet->payload_len = 1;
+    ASSERT_TRUE(dispatcher.sendPacket(packet, 0));
+  }
+  radio.receiving = true;
+  clock.now = 101;
+  dispatcher.loop();
+  clock.now = 701;  // Eight packets reduce the busy allowance to 500 ms.
+  dispatcher.loop();
+  EXPECT_EQ(0, radio.send_starts);
+  EXPECT_EQ(8, manager.getOutboundCount(clock.now));
+  EXPECT_EQ(0, dispatcher.getErrFlags() & ERR_EVENT_CAD_TIMEOUT);
+
+  // Once the header expires, persistent interference still times out
+  // against the original deadline. The queued packet gets a single TX.
+  radio.packet = false;
+  clock.now = 901;
+  dispatcher.loop();
+  EXPECT_EQ(1, radio.send_starts);
+  EXPECT_EQ(7, manager.getOutboundCount(clock.now));
+  EXPECT_TRUE(dispatcher.getErrFlags() & ERR_EVENT_CAD_TIMEOUT);
+}
+
 TEST(Dispatcher, CancelledBusyQueueDoesNotAgeLaterChannelWait) {
   RxReservePacketManager manager(8, 1);
   TestClock clock;

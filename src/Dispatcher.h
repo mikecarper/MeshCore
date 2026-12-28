@@ -556,6 +556,10 @@ public:
   // the attempt is abandoned.
   virtual bool isTransmitChannelBusy() { return isReceiving(); }
 
+  // At the CAD deadline, only a pending packet or bounded receive activity
+  // can extend the wait. Do not run another CAD or use the RSSI threshold.
+  virtual bool hasProtectedReceive() { return false; }
+
   /**
    * \brief Non-invasive channel check for a queued retry.
    *
