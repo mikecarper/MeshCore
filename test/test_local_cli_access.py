@@ -29,6 +29,19 @@ PREAMBLE = r'''
 #include <helpers/CompanionLostReply.h>
 #include <helpers/CompanionTimezonePrefs.h>
 #include "companion_fleet_dispatch.h"
+#include <ctime>
+struct DateTime {
+  std::tm utc;
+  explicit DateTime(uint32_t timestamp) {
+    const std::time_t seconds = timestamp;
+    utc = *std::gmtime(&seconds);
+  }
+  int hour() const { return utc.tm_hour; }
+  int minute() const { return utc.tm_min; }
+  int day() const { return utc.tm_mday; }
+  int month() const { return utc.tm_mon + 1; }
+  int year() const { return utc.tm_year + 1900; }
+};
 #include "battery_calibration_cli_stub.h"
 #define ESP32 1
 #define WIFI_SSID "test"
@@ -421,6 +434,7 @@ int main() {
   assert(node.handleCommand("set tz.offset 5.75",0,reply) && !strcmp(reply,"OK"));
   assert(node._prefs.tz_offset==5.75f);
   assert(node.handleCommand("get tz.offset",0,reply) && !strcmp(reply,"> 5.75"));
+  assert(node.handleCommand("clock",0,reply) && !strcmp(reply,"05:45 - 1/1/1970 UTC+5.75"));
   node.save_ok=false;
   const int timezone_saves=node.saves;
   assert(node.handleCommand("set tz.offset -3.5",0,reply));
@@ -570,6 +584,7 @@ int main() {
     def test_real_companion_dispatch_local_binary_and_radio(self):
         source = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
         implementation = "\n".join(extract_braced(source, signature) for signature in (
+            "static void formatCompanionClock(",
             "static bool isCompanionRadioPrefsCommand(",
             "const char* MyMesh::radioSettingReply(",
             "MyMesh::RadioSettingResult MyMesh::applyAndSaveTxPower(",

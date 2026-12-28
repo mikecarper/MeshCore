@@ -23,10 +23,10 @@ public:
 
     // GPIO4 powers the SX1262 RF switch (ANT_SW); DIO2 only selects TX/RX.
     // It is held HIGH through deep sleep so the radio can still receive.
-    rtc_gpio_hold_dis((gpio_num_t)SX126X_POWER_EN);
+    mesh::esp32::releaseRtcGpioIfSupported((gpio_num_t)SX126X_POWER_EN);
     pinMode(SX126X_POWER_EN, OUTPUT);
     digitalWrite(SX126X_POWER_EN, HIGH);
-    rtc_gpio_hold_en((gpio_num_t)SX126X_POWER_EN);
+    mesh::esp32::holdRtcGpioIfSupported((gpio_num_t)SX126X_POWER_EN);
 
     periph_power.begin();
 

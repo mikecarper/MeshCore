@@ -76,15 +76,16 @@ UNCHANGED_COUNTS = {
     ("esp32-c6-devkitm-1", "hwcdc"): 16,
     ("esp32-s3-devkitc-1", "hwcdc"): 26,
     # Original OPI and N16R2 Indicator LoRa repeaters retain their UART backend.
-    ("esp32-s3-devkitc-1", "uart"): 57,
-    ("esp32-s3-zero", "hwcdc"): 23,
+    ("esp32-s3-devkitc-1", "uart"): 59,
+    ("esp32-s3-zero", "hwcdc"): 25,
     ("esp32-s3-zero-otg", "tinyusb"): 2,
     ("esp32dev", "classic_uart"): 5,
     # E22 and Meshadventurer roles, including M33S variants, retain classic UART.
     ("esp32doit-devkit-v1", "classic_uart"): 38,
     ("esp32s3box", "hwcdc"): 7,
     ("heltec-rc32", "hwcdc"): 22,
-    ("heltec_v4", "hwcdc"): 48,  # includes the ESP-NOW TX sync lab
+    ("heltec_rcc6", "hwcdc"): 11,
+    ("heltec_v4", "hwcdc"): 49,  # includes the ESP-NOW TX sync lab
     ("heltec_v4_migrator", "hwcdc"): 1,
     ("heltec_v4_migrator", "uart"): 4,
     ("heltec_v4_r8", "hwcdc"): 25,
@@ -92,7 +93,7 @@ UNCHANGED_COUNTS = {
     ("meshnology_w12", "hwcdc"): 12,
     ("m5stack-stamps3", "hwcdc"): 5,
     ("seeed_xiao_esp32c3", "hwcdc"): 7,
-    ("seeed_xiao_esp32s3", "hwcdc"): 26,
+    ("seeed_xiao_esp32s3", "hwcdc"): 28,
     ("seeed_xiao_esp32s3_migrator", "hwcdc"): 1,
     ("seeed_xiao_esp32s3_migrator", "uart"): 4,
     ("seeed_wio_tracker_l2", "hwcdc"): 5,
@@ -100,7 +101,7 @@ UNCHANGED_COUNTS = {
     # Ten shared SX126x/SX127x T3 S3 roles retain native HWCDC.
     ("t3_s3_v1_x", "hwcdc"): 29,
     ("t_beams3_supreme", "hwcdc"): 9,
-    ("thinknode_m7", "uart"): 10,
+    ("thinknode_m7", "uart"): 12,
     ("thinknode_m9", "uart"): 6,
     ("ttgo-lora32-v1", "classic_uart"): 12,
     # Eight shared SX126x/SX127x T-Beam roles retain classic UART.
@@ -297,7 +298,7 @@ class Esp32HwcdcRecipeTests(unittest.TestCase):
                 self.assertEqual(self.sdk["hwcdc_primary_enabled"](row["env"]),
                                  row["kind"] == "hwcdc")
                 self.assertEqual(self.sdk["native_primary_enabled"](row["env"]), uses_tinyusb)
-        expected = Counter({"hwcdc": 357, "tinyusb": 2, "uart": 128, "classic_uart": 90})
+        expected = Counter({"hwcdc": 373, "tinyusb": 2, "uart": 132, "classic_uart": 90})
         expected.update(kind for _, _, kind in USB_PARTITION_BRIDGES.values())
         self.assertEqual(counts, expected)
 

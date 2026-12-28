@@ -32,6 +32,7 @@ CONTEXT_SETUP = r'''
 #define MOTA_MIGRATION_TARGET_ID 0x77
 #define MESHCORE_OTA_DEVICE_DEFLATE 1
 #include "helpers/ota/OtaSelfServePolicy.h"
+#include "helpers/ota/OtaFormat.h"
 using namespace mesh::ota;
 using OtaSend = void (*)();
 struct MotaManifest { bool signature_valid = false; };
@@ -45,8 +46,11 @@ using OtaManifestAdmit = bool (*)(void*, const MotaManifest&);
 struct Context;
 using OtaContext = Context;
 using CodecFunction = void (*)();
-static constexpr uint8_t CODEC_DETOOLS_INPLACE = 2;
-static constexpr size_t MOTA_MFL = 197;
+static bool upkr_supported = true;
+static bool ota_bootloader_can_apply(uint8_t version, uint8_t codec) {
+  assert(version == MOTA_APP_FORMAT_VER && codec == CODEC_DETOOLS_INPLACE_UPKR);
+  return upkr_supported;
+}
 static void ota_transport_inflate() {}
 static void ota_transport_deflate() {}
 struct SelfFwInfo {
@@ -82,7 +86,7 @@ struct Cache {
 };
 struct Manager {
   bool full = true, bootloader = true, archive = false, enforce_version = false;
-  uint8_t codec = 0xFF;
+  uint8_t codec = 0xFF, codec2 = 0xFF;
   uint32_t target = 0, migration = 0, floor = 0;
   CodecFunction encoder = ota_transport_deflate, decoder = nullptr;
   TowerStore* destination = nullptr;
@@ -101,6 +105,7 @@ struct Manager {
   void set_accept_full(bool value) { full = value; }
   void set_accept_bootloader(bool value) { bootloader = value; }
   void set_apply_codec(uint8_t value) { codec = value; }
+  void set_apply_codec2(uint8_t value) { codec2 = value; }
   void set_fetch_store(TowerStore* value) { destination = value; }
   void set_archive_interest(bool value) { archive = value; }
   bool servingPrimaryManifest(const uint8_t* manifest) const { return primary == manifest; }
@@ -140,7 +145,8 @@ int main() {
   assert(sd.fetch_store.probes == 0 && sd.fetch_store.selection_calls == 0);
   assert(sd.caps_reads == 0 && !sd.manager.full && !sd.manager.bootloader);
   assert(!sd.self_serve_supported && sd.manager.encoder == nullptr);
-  assert(sd.manager.decoder == ota_transport_inflate && sd.manager.codec == 2);
+  assert(sd.manager.decoder == ota_transport_inflate && sd.manager.codec == CODEC_DETOOLS_INPLACE);
+  assert(sd.manager.codec2 == CODEC_DETOOLS_INPLACE_UPKR);
   assert(sd.manager.target == 0x1234 && sd.manager.floor == 0x01170109);
   assert(sd.manager.enforce_version && sd.manager.migration == 0x77);
   assert(!sd.fetch_to_folder && strcmp(sd.hw_id, "Heltec_tower_v2") == 0);
@@ -214,9 +220,11 @@ int main() {
   assert(!incompatible.self_serve_supported && incompatible.manager.encoder == nullptr);
 
   current = SelfFwInfo();
+  upkr_supported = false;
   Context legacy;
   legacy.begin(0x55, send, nullptr, "fallback");
   assert(legacy.manager.target == 0x55 && legacy.manager.floor == 0);
+  assert(legacy.manager.codec2 == 0xFF);
   assert(strcmp(legacy.hw_id, "fallback") == 0 && legacy.fetch_store.probes == 0);
 }
 '''

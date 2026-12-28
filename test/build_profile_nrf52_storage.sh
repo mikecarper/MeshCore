@@ -199,6 +199,10 @@ done
     || fail "merged XIAO bridge lacks linked driver and packaged runtime proof"
 )
 
+# T1000-E has a dedicated OTA recipe extending its sensor environment.
+grep -A1 -Fx '[env:t1000e_sensor_lora_ota_no_external_sensors]' variants/t1000-e/platformio.ini \
+  | grep -Fx 'extends = env:t1000e_sensor' >/dev/null \
+  || fail "T1000-E sensor OTA lost its sensor base"
 sensor_release_targets=$(resolve_sensor_firmwares)
 while IFS='|' read -r sensor_env sensor_ota_env; do
   is_supported_build_env "$sensor_ota_env" \
@@ -221,7 +225,7 @@ R1Neo_sensor|R1Neo_sensor_lora_ota_no_external_sensors
 RAK_3401_sensor|RAK_3401_sensor_lora_ota_no_external_sensors
 RAK_4631_sensor|RAK_4631_sensor_lora_ota_no_external_sensors
 RAK_WisMesh_Tag_sensor|RAK_WisMesh_Tag_sensor_lora_ota_no_external_sensors
-t1000e_sensor|t1000e_sensor_lora_ota_no_external_sensors
+t1000e_sensor_lora_ota_no_external_sensors|t1000e_sensor_lora_ota_no_external_sensors
 SENSOR_OTA_SPECS
 for solar_env in solarxiao_30S_room_server_lora_ota solarxiao_33S_room_server_lora_ota; do
   is_supported_build_env "$solar_env" \

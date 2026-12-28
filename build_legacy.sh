@@ -5228,9 +5228,11 @@ apply_companion_radio_full_profile() {
       # stays in ordinary DRAM and keeps 128 receive frames while active.
       # 36 FAST and 40 SLOW frames leave DRAM for the UI and game inbox.
       append_platformio_build_unflags "-DOFFLINE_QUEUE_SIZE=256"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512"
       record_build_reduction \
         "Cardputer Full: USB plus selected WiFi or Bluetooth; 254 offline frames normally, 128 during mOTA"
+      record_build_reduction \
+        "web.terminal initial scrollback 512 bytes; grows up to 32768 bytes when memory permits"
       ;;
     heltec_wireless_paper_companion_radio_full)
       # The cold mOTA workspace fits in half the offline queue. Keep the
@@ -7207,9 +7209,12 @@ is_redundant_bulk_build_target() {
       || is_qspi_hardware_qualification_target "$1"; then
     return 0
   fi
-  # Bench fixtures, migration utilities and the unqualified optional SD
-  # source use exact recipes, not the ordinary release/OTA receiver matrix.
+  # WebSocket Companions are opt-in builds, like the direct-only bench
+  # fixtures, migration utilities and optional SD source below.
   case "${1,,}" in
+    *_companion_radio_web|*_companion_observer_web)
+      return 0
+      ;;
     profile_switch_*|profile_fixed_*|profile_four_tx_v4_rx|*partition_migrator*|*partition_expander*|*_partition_legacy_seed|\
     *_legacy_partition_test|*_sim|heltec_v4_repeater_espnow_txsync_lab|rak_4631_repeater_rak15002_sd_seeder_only)
       return 0

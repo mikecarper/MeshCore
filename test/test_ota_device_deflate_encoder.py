@@ -130,6 +130,16 @@ int main() {
 
 
 MANAGER_RUNNER = r'''
+#ifdef NRF52_PLATFORM
+// Exercise the capability scan against a blank loader in host memory.
+#include <helpers/ota/OtaFlashLayout_nrf52.h>
+alignas(4) static const uint8_t loader[64] = {};
+#define MOTA_NRF52_BL_START loader
+#define MOTA_NRF52_BL_END (loader + sizeof(loader))
+#include <helpers/ota/OtaBlInfo.h>
+#undef MOTA_NRF52_BL_END
+#undef MOTA_NRF52_BL_START
+#endif
 #include <helpers/ota/OtaContext.h>
 #include <helpers/ota/OtaByteIO.h>
 #include <SHA256.h>

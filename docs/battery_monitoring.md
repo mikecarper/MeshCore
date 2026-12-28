@@ -182,6 +182,7 @@ Search for the name under `variants/`. Rows cover the build profiles, including 
 | `heltec_t114` | V2.1 · Comparator | 0.25 | [AIN2, gate 6](https://resource.heltec.cn/download/Mesh_Node_T114/schematic/MeshNode-T114_V2.1.pdf). Use only after the high-impedance check passes. Default startup 3350 mV. |
 | `heltec_t114` | V2.0 · Nordic hourly | over 60 held | [AIN2, gate 6](https://resource.heltec.cn/download/Mesh_Node_T114/MeshNode-T114_V2.0_SCH(2).pdf). Keep the 1 kΩ drive off. Also used for ambiguous readings. Default startup 3350 mV. |
 | `heltec_t1` | Nordic hourly | over 60 held | [AIN3, P0.11](https://resource.heltec.cn/download/Mesh_Node_T1/schematic/Mesh_Node_T1_V1.0.pdf). R7 is 1 kΩ. Companion startup 3100 mV. |
+| `heltec_rcc6` | On demand | Unmeasured | [GPIO6, gate GPIO5](../variants/heltec_rcc6/heltec_rcc6.cpp). Gate high during sampling, low between reads. |
 | `heltec_rc52` | Nordic hourly | over 60 held | [AIN7, P0.04](https://resource.heltec.cn/download/RadioCore/RC52/schematic/RC52-L62_V1.0.pdf). R15 is 1 kΩ. Default startup 3350 mV. |
 | `gat562_30s_mesh_kit` | Comparator | 0.06 | [30S kit](https://raw.githubusercontent.com/gat-iot/GAT562-family/HEAD/GAT562%2030S%20Mesh%20KIT%20V1.1%20SCH.pdf), AIN3, 1 + 1.5 MΩ. Companion startup 3300 mV. |
 | `gat562_mesh_evb_pro` | Comparator | 0.06 | [EVB Pro](https://raw.githubusercontent.com/gat-iot/GAT562-family/HEAD/GAT562%20Mesh%20EVB%20PRO%20V1.0%20SCH.pdf), AIN3, 1 + 1.5 MΩ. Companion startup 3300 mV. |

@@ -16,8 +16,8 @@ SOURCES = {
         '730021af6cab41ee55f64321d16a53c5e138161905410555532e0a39c8c686be',
         '766b5161cd82af7fd6c2d9a71a06fc2b0bfec16a3ebb77d8a5e14c5604c0ba95'),
     'src/helpers/CommonCLI.cpp': (
-        'a1904d43549db2f3d868aaeb12c754bcf78e1974d79f0b1ba7112d4056956a12',
-        '14e9b1fd4bb3771da5e85eabd79abfde6e3012625787611cd63dca08280f4a11'),
+        '8c39190f400bd2f348fc0ea5039a4a48beb228f286eecd4c37ecfbff2e226a30',
+        '38cc4eeffe9983674d7c3b42d2e4bb3829eeb4d676bce1dc18486b0956d2392f'),
     'src/helpers/ota/OtaCli.cpp': (
         'b7d062aa3bd35f12bac118e6bd2c62372ff223bdd551b93321089de68df81518',
         '67aafdf14ccacb51f6de85725446cfd657389d8608afd5ca793d5d6e1c25e03c'),

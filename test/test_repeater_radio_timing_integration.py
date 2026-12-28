@@ -40,6 +40,10 @@ HARNESS = r'''
 #define MAX_SCHEDULED_RADIO_SETTINGS_PER_TYPE 4
 #define SCHEDULED_RADIO_CLOCK_CHECKPOINT_SECS 60
 #define RADIO_APPLY_RETRY_INTERVAL_MILLIS 100
+#ifndef configTICK_RATE_HZ
+#define configTICK_RATE_HZ 1024
+#endif
+@UPTIME_DELTA@
 static uint32_t now_ms = 1;
 uint32_t millis() { return now_ms; }
 namespace mesh {
@@ -651,6 +655,8 @@ int main() {
 }
 '''
 HARNESS = HARNESS.replace("@SCHEDULED_SETTING@", SCHEDULED_SETTING)
+HARNESS = HARNESS.replace("@UPTIME_DELTA@", method(
+    (ROOT / "src/helpers/ArduinoHelpers.h").read_text(), "inline uint32_t uptimeDeltaMillis("))
 
 CLI_HARNESS = r'''
 #include <cassert>

@@ -6843,13 +6843,14 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if (memcmp(config, "bridge.channel ", 15) == 0) {
     uint8_t channel = 0;
 #ifdef WITH_NRF52_WIRELESS_BRIDGE
-    if (parseUint8Strict(config + 15, 1, NRF52RadioBridge::NUM_CHANNELS, channel)) {
+    const bool valid_channel = parseUint8Strict(config + 15, 1, NRF52RadioBridge::NUM_CHANNELS, channel);
 #else
     const uint8_t max_channel =
         mesh::bridge::espNowMaxChannel(_prefs->bridge_format);
-    if (mesh::bridge::parseEspNowBridgeChannel(
-            &config[15], _prefs->bridge_format, channel)) {
+    const bool valid_channel = mesh::bridge::parseEspNowBridgeChannel(
+        &config[15], _prefs->bridge_format, channel);
 #endif
+    if (valid_channel) {
       _prefs->bridge_channel = channel;
       const bool applied =
 #if defined(WITH_MQTT_BRIDGE) || defined(WITH_RS232_BRIDGE)

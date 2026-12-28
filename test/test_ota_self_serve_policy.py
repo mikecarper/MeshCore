@@ -209,6 +209,7 @@ int main() {
             source = path / "test.cpp"
             source.write_text(r'''
 #include <helpers/ota/OtaSelfServePolicy.h>
+#include <helpers/ota/OtaFormat.h>
 #include <cstdint>
 #include <cassert>
 #include <cstring>
@@ -221,7 +222,13 @@ struct MotaManifest {};
 static bool ota_manifest_trusted(const MotaManifest&, int) { return false; }
 struct Context;
 using OtaContext = Context;
-enum { CODEC_DETOOLS_INPLACE = 1, CODEC_DETOOLS_SEQUENTIAL = 2 };
+#ifdef NRF52_PLATFORM
+static bool upkr_supported = false;
+static bool ota_bootloader_can_apply(uint8_t version, uint8_t codec) {
+  assert(version == MOTA_APP_FORMAT_VER && codec == CODEC_DETOOLS_INPLACE_UPKR);
+  return upkr_supported;
+}
+#endif
 struct Store {
   bool external = false;
   unsigned probes = 0;
@@ -237,7 +244,8 @@ struct Manager {
   void set_accept_full(bool value) { accept_full = value; }
   void set_autofetch(uint8_t) {}
   void set_apply_codec(int) {}
-  void set_apply_codec2(int) {}
+  int codec2 = 0;
+  void set_apply_codec2(int value) { codec2 = value; }
   void set_accept_bootloader(bool) {}
   void set_fetch_store(Store*) {}
   void set_archive_interest(bool) {}
@@ -264,10 +272,17 @@ int main() {
   // The adaptive store switches to internal flash for bootloader packages.
   // Eligibility describes the application storage chosen at begin, not that
   // transient fetch destination; there must be no live backend re-probe here.
+#ifdef NRF52_PLATFORM
+  assert(c.manager.codec2 != CODEC_DETOOLS_INPLACE_UPKR);
+  upkr_supported = true;
+#endif
   c.fetch_store.external = true;
   assert(c.self_serve_supported == bool(EXPECT_INTERNAL));
   c.begin(123, send, nullptr, "test");
   assert(c.self_serve_supported == bool(EXPECT_EXTERNAL));
+#ifdef NRF52_PLATFORM
+  assert(c.manager.codec2 == CODEC_DETOOLS_INPLACE_UPKR);
+#endif
   unsigned probes = c.fetch_store.probes;
   c.fetch_store.external = false;
   assert(c.self_serve_supported == bool(EXPECT_EXTERNAL));

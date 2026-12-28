@@ -443,7 +443,7 @@ reject("wio-e5_repeater", "build_flags", "WITH_RS232_BRIDGE=")
 for env_name, rx, tx in (
     ("Heltec_v3_repeater_observer_mqtt", 5, 6),
     ("Heltec_WSL3_repeater_observer_mqtt", 5, 6),
-    ("RAK_3112_repeater_observer_mqtt", 5, 6),
+    ("RAK_3112_repeater_observer_mqtt", 38, 39),
 ):
     require(env_name, "build_flags", "WITH_MQTT_BRIDGE=1")
     require(env_name, "build_flags", "WITH_RS232_BRIDGE=Serial2")
@@ -634,7 +634,8 @@ fi
 
 for direct_env in Heltec_v3_repeater_lora_ota_no_external_sensors \
     Ebyte_EoRa-S3_Repeater_lora_ota_no_external_sensors \
-    Heltec_v3_companion_radio_usb heltec_v4_partition_migrator \
+    Heltec_v3_companion_radio_usb Heltec_v3_companion_radio_web \
+    Heltec_v3_companion_observer_web heltec_v4_partition_migrator \
     heltec_v4_partition_migrator_lora_repeater; do
   is_supported_build_env "$direct_env" \
     || fail "ordinary consolidation removed direct compatibility target $direct_env"

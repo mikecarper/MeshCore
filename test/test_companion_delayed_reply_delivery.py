@@ -155,6 +155,7 @@ class CompanionDelayedReplyDeliveryTests(unittest.TestCase):
                         compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
                         "-Wno-unused-parameter", "-Wno-sign-compare", "-Wno-class-memaccess", *SANITIZERS,
                         f"-DCOMPANION_FEATURE_TEXT_TERMINAL={terminal}", "-DMESH_ENABLE_ONE_KEY_DM=0",
+                        f"-I{ROOT / 'test/fixtures/serial_wifi_sessions'}",
                         f"-I{work}", f"-I{ROOT / 'test/mocks'}",
                         f"-I{ROOT / 'test/fixtures/serial_wifi_sessions/mocks'}", f"-I{ROOT / 'src'}",
                         str(FIXTURE), str(tracker),

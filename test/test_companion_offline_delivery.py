@@ -498,6 +498,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     compiled = subprocess.run([
                         "c++", "-std=c++17", "-g", "-Werror", "-fsanitize=address,undefined",
                         "-fno-sanitize-recover=all", "-fno-pie", "-no-pie", *flags,
+                        "-I", str(ROOT / "test/fixtures/serial_wifi_sessions"),
                         "-I", str(ROOT / "test/mocks"),
                         "-I", str(ROOT / "test/fixtures/serial_wifi_sessions/mocks"),
                         "-I", str(ROOT / "src"), str(path),

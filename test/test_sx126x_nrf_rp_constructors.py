@@ -29,6 +29,8 @@ struct Module {
 struct Radio {
   Module* mod;
   Radio(Module* value) : mod(value) {}
+  struct Board {};
+  Radio(Module* value, Board&) : mod(value) {}
   ~Radio() { delete mod; }
 };
 #define RADIO_CLASS Radio
@@ -77,7 +79,7 @@ def target_sources(architecture):
     sources=set()
     for config in sorted((ROOT/"variants").glob("*/platformio.ini")):
         text=config.read_text()
-        if not re.search(r"^\s*-D\s+RADIO_CLASS=CustomSX1262\s*$",text,re.MULTILINE):
+        if not re.search(r"^\s*-D\s+RADIO_CLASS=(?:CustomSX1262|WioTrackerL1Radio)\s*$",text,re.MULTILINE):
             continue
         base=re.search(r"^extends\s*=\s*(\S+)",text,re.MULTILINE)
         if not base or base.group(1) not in architecture:
@@ -179,8 +181,14 @@ void check() {{
             # fallback branch rather than requiring them to be adjacent.
             arguments=re.findall(r"^static TunableRadioHal radio_hal\(([^;]+)\);$",
                                  text,re.MULTILINE)
-            modules=re.findall(r"^RADIO_CLASS radio = new Module\(&radio_hal,[^;]+;",
-                               text,re.MULTILINE)
+            if source.parent.name == "wio-tracker-l1-1w":
+                # The 1W SX1262 subclass takes the board as a second argument.
+                modules=re.findall(r"^RADIO_CLASS radio\(new Module\(&radio_hal,[^;]+\), board\);",
+                                   text,re.MULTILINE)
+                modules=["Radio::Board board; " + module for module in modules]
+            else:
+                modules=re.findall(r"^RADIO_CLASS radio = new Module\(&radio_hal,[^;]+;",
+                                   text,re.MULTILINE)
             fallback=source.parent.name in {"heltec_t096","heltec_t1","heltec_t114"}
             self.assertEqual(len(arguments),2 if fallback else 1,str(source))
             self.assertEqual(len(modules),len(arguments),str(source))

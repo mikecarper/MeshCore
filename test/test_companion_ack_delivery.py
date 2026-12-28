@@ -70,6 +70,7 @@ class CompanionAckDeliveryTests(unittest.TestCase):
                         compiler, "-std=c++17", "-Werror", *SANITIZERS,
                         f"-DCOMPANION_FEATURE_TEXT_TERMINAL={terminal}",
                         f"-DMESH_ENABLE_ONE_KEY_DM={one_key}",
+                        f"-I{ROOT / 'test/fixtures/serial_wifi_sessions'}",
                         f"-I{work}", f"-I{ROOT / 'test/mocks'}",
                         f"-I{ROOT / 'test/fixtures/serial_wifi_sessions/mocks'}",
                         f"-I{ROOT / 'src'}", str(FIXTURE),

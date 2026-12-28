@@ -1976,19 +1976,19 @@
     }
   ],
   "noncompact_tokens_sha256": {
-    "src/helpers/CommonCLI.cpp": "0ac8d6a8528991e6d67059ee08f866bea8e286f86d109ae8122ab507ebaccafe",
-    "examples/simple_repeater/MyMesh.cpp": "b373a8f83f21518f125aabfff2e6d9b51b17d2ae4dc8e289c87a7f092c09ae39",
-    "src/helpers/RadioProfileCLI.cpp": "a1becf0df03a115b34f26c80af13c0be4f69db5ce6166b02f33eae7c0c0d47b2",
+    "src/helpers/CommonCLI.cpp": "eb22034cf47b772ea341cae79ad99d2e88b190c8081193c62c335d61ade16113",
+    "examples/simple_repeater/MyMesh.cpp": "b1072340a640355f5fceb58ad6bc0195b558caa8af6cd3ed2edf213cb18ac02d",
+    "src/helpers/RadioProfileCLI.cpp": "62a3721a8455f25d213b79823e5412b08c033b7778b6ac03930331b4fec5a910",
     "src/helpers/WirelessControl.h": "10d9cc08aaa46d17b286aeee77f265145f8635afc64b659e8ae54177a768bea7",
     "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
     "src/helpers/LedSettings.cpp": "df0681234ca1337148ad59caa935857bc692f98bf18603ca6d099c0382028400",
     "src/helpers/StorageLayout.cpp": "7dbfb566ac4e27e181e2ccdc837a70e91908e1e8bd5af9c3a39e015d41fcd74c",
-    "examples/companion_radio/MyMesh.cpp": "c1ca8ed985a673f392366f79183081687104977000defbd9c8adf4ae8a233446",
+    "examples/companion_radio/MyMesh.cpp": "3c3ec11e817e686033608ebed87b714ad4e6a485aaa99404991fe4615db150e6",
     "src/helpers/CommonRadioPrefs.cpp": "5bb8577048d9cfa0c00be5be3d9df7c4d42086d7c8016effd25c490ce6b7be21",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",
-    "src/helpers/ota/OtaCli.cpp": "59b31b8d2bd8fcab9bebbfb3f1f34964995badf813b2c760d7a3f6d3bfeec00b",
+    "src/helpers/ota/OtaCli.cpp": "ce439e8a6ee46b937205dd1114a20c85b1178bc6ccc3ca13301a151d91cabfc1",
     "src/helpers/MorseCLI.h": "fd6888f30dace1c4dbe929cc44ff1d5fa4a49b6938e26546fb21233ca7e5dbbb",
     "src/helpers/CarrierWaveCLI.h": "2b071fc64a2d3a6b70eb001d77e228a19ef1be3b7bec2916eb133c5ee12d8978"
   }

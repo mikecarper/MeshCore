@@ -17,8 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def companion_main_without_wifi_only_console():
     source = (ROOT / "examples/companion_radio/main.cpp").read_text()
-    start = source.index("// WiFi-only Companion images need a local path")
-    end = source.index("\n#endif", start) + len("\n#endif")
+    guard = source.index("// WiFi-only Companion images need a local path")
+    start = source.index("static void serviceWiFiRecoveryConsole()", guard)
+    assert "#if (defined(ESP32_PLATFORM) || defined(RP2040_PLATFORM))" in source[guard:start]
+    end = source.index("\n}\n#endif", start) + len("\n}")
     return source[:start] + source[end:]
 
 

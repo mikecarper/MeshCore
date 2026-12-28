@@ -241,7 +241,12 @@ class CompanionAlertDriversTests(unittest.TestCase):
                 with self.subTest(ui=ui, flags=flags):
                     self.build(UI.replace("@FLAGS@", flags).replace("@METHODS@", methods))
             loop = method(source, "void UITask::loop()")
-            self.assertRegex(loop, r"\{\s*syncAlertPreferences\(\);")
+            # An active OTA overlay owns rendering until it is dismissed.
+            self.assertRegex(loop, r"\{\s*(?:#if OTA_DISPLAY_FEEDBACK\s+"
+                             r"const auto overlay = OtaDisplay::service\(\);\s+"
+                             r"if \(overlay == OtaDisplay::Result::Showing\) return;\s+"
+                             r"if \(overlay == OtaDisplay::Result::Dismissed\) _next_refresh = millis\(\);\s+"
+                             r"#endif\s+)?syncAlertPreferences\(\);")
 
 
 if __name__ == "__main__":

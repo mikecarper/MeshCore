@@ -25,6 +25,7 @@ LIFECYCLE = r'''
 #include <cstdint>
 #include <vector>
 #include <helpers/TempRadioReplyBarrier.h>
+@UPTIME_DELTA@
 static uint32_t now_ms = 1000;
 uint32_t millis() { return now_ms; }
 namespace mesh {
@@ -167,6 +168,8 @@ int main() {
   assert(scenarios == 13);
 }
 '''
+LIFECYCLE = LIFECYCLE.replace("@UPTIME_DELTA@", method(
+    (ROOT / "src/helpers/ArduinoHelpers.h").read_text(), "inline uint32_t uptimeDeltaMillis("))
 
 
 LEASE_REPLY = r'''
