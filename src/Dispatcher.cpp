@@ -120,10 +120,10 @@ void Dispatcher::begin() {
   _radio->invalidateRxDegradation();
 #endif
   _err_flags = 0;
-  untracked_channel_busy_waiting = false;
-  if (outbound) outbound->channel_busy_waiting = false;
+  untracked_channel_busy_waiting = Packet::ChannelClear;
+  if (outbound) outbound->channel_busy_waiting = Packet::ChannelClear;
   for (int i = 0, count = _mgr->getOutboundTotal(); i < count; ++i) {
-    if (auto* pending = _mgr->getOutboundByIdx(i)) pending->channel_busy_waiting = false;
+    if (auto* pending = _mgr->getOutboundByIdx(i)) pending->channel_busy_waiting = Packet::ChannelClear;
   }
   outbound_radio_retry_at = 0;
   outbound_radio_prepare_deadline = 0;
@@ -1315,6 +1315,10 @@ void Dispatcher::loop() {
         uint32_t retry_delay;
         const auto channel = checkTransmitChannel(outbound, retry_delay);
 #if MESH_ENABLE_FHSS
+        if (channel == ChannelAdmission::DropSlowCad) {
+          failOutboundTransmit();
+          return;
+        }
         if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
 #endif
         if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
@@ -1912,18 +1916,16 @@ Dispatcher::ChannelAdmission Dispatcher::checkTransmitChannel(Packet* packet, ui
   }
 #endif
   const bool optional_retry = packet && usePassiveChannelCheck(packet);
-  const bool busy = optional_retry ? _radio->isReceivingPassive(getRetryInterferenceMargin())
-                                   : _radio->isTransmitChannelBusy();
   uint32_t& busy_since = packet ? packet->channel_busy_since : untracked_channel_busy_since;
-  bool& waiting = packet ? packet->channel_busy_waiting : untracked_channel_busy_waiting;
-  if (busy) {
+  auto& waiting = packet ? packet->channel_busy_waiting : untracked_channel_busy_waiting;
+  const auto waitWhileBusy = [&]() {
     const uint32_t now = _ms->getMillis();
     // A driver retry owns its packet outside the queue, but remains one of
     // the packets waiting for the channel's bounded busy allowance.
     const int ready_count = _mgr->getOutboundCount(now) + (packet && outbound == packet ? 1 : 0);
-    if (!waiting) {
+    if (waiting != Packet::ChannelBusy) {
       busy_since = now;
-      waiting = true;
+      waiting = Packet::ChannelBusy;
     }
     const uint32_t maximum = scaleCADDelayForQueue(
         getCADFailMaxDuration(), ready_count, MIN_CAD_FAIL_MAX_DURATION_MS);
@@ -1933,20 +1935,58 @@ Dispatcher::ChannelAdmission Dispatcher::checkTransmitChannel(Packet* packet, ui
         || (!optional_retry && _radio->hasProtectedReceive())) {
       retry_delay = scaleCADDelayForQueue(
           getCADFailRetryDelay(), ready_count, MIN_CAD_FAIL_RETRY_DELAY_MS);
-      return optional_retry ? ChannelAdmission::WaitPassive : ChannelAdmission::Wait;
+      return true;
     }
-    waiting = false;
-    // End the passive echo window with one ordinary channel check. Only a
-    // redundant mesh retry can be dropped here. An original ACK keeps its
-    // normal send path, including recovery when the radio reports stuck CAD.
+    return false;
+  };
+
+  if (optional_retry) {
+    if (!_radio->isReceivingPassive(getRetryInterferenceMargin())) {
+      waiting = Packet::ChannelClear;
+      return ChannelAdmission::Ready;
+    }
+    // After the passive echo window expires, keep checking for an echo,
+    // but do not restart that window if the final active scan ran long.
+    if (waiting != Packet::ChannelSlowCad && waitWhileBusy()) return ChannelAdmission::WaitPassive;
+  }
+
+#if MESH_ENABLE_FHSS
+  const uint32_t scan_start = _ms->getMillis();
+#endif
+  const bool busy = _radio->isTransmitChannelBusy();
+#if MESH_ENABLE_FHSS
+  // A data CAD that spans the entire TX window can never authorize TX.
+  // Short checks started late in a slot break the overrun streak.
+  // Sync requests and replies use a separate, wider timing window.
+  const uint32_t scan_end = _ms->getMillis();
+  if (scan_end - scan_start >= FrequencyHopping::TxClose
+      && getCADEnabled() && _radio->profiles() && _radio->profiles()->hoppingActive()
+      && _radio->profiles()->hopping.canStart(scan_start, true)
+      && !(busy && _radio->hasProtectedReceive())) {
+    if (waiting != Packet::ChannelSlowCad) {
+      busy_since = scan_start;
+      waiting = Packet::ChannelSlowCad;
+    } else if (scan_end - busy_since >= getCADFailMaxDuration()) {
+      waiting = Packet::ChannelClear;
+      _err_flags |= ERR_EVENT_CAD_TIMEOUT;
+      return ChannelAdmission::DropSlowCad;
+    }
+    retry_delay = 0;
+    return ChannelAdmission::Wait;
+  }
+#endif
+  if (busy) {
+    // An optional retry can be dropped on a busy final scan. An original
+    // ACK keeps the normal recovery path if the radio reports stuck CAD.
     if (optional_retry) {
-      return _radio->isTransmitChannelBusy() ? ChannelAdmission::DropRetry
-                                             : ChannelAdmission::Ready;
+      waiting = Packet::ChannelClear;
+      return ChannelAdmission::DropRetry;
     }
+    if (waitWhileBusy()) return ChannelAdmission::Wait;
     _err_flags |= ERR_EVENT_CAD_TIMEOUT;
     MESH_DEBUG_PRINTLN("%s Dispatcher: CAD busy max duration reached!", getLogDateTime());
   }
-  waiting = false;
+  waiting = Packet::ChannelClear;
   return ChannelAdmission::Ready;
 }
 
@@ -2057,13 +2097,13 @@ void Dispatcher::checkSend() {
   uint32_t next_outbound;
   if (_mgr->getNextOutboundTime(now, next_outbound)) {
     if ((int32_t)(next_outbound - now) > 0) {
-      untracked_channel_busy_waiting = false;
+      untracked_channel_busy_waiting = Packet::ChannelClear;
       return;
     }
   } else if (_mgr->getOutboundCount(now) == 0) {
     // Compatibility fallback for custom PacketManager implementations that do
     // not provide the optional O(1) deadline query.
-    untracked_channel_busy_waiting = false;
+    untracked_channel_busy_waiting = Packet::ChannelClear;
     return;
   }
   
@@ -2177,8 +2217,10 @@ void Dispatcher::checkSend() {
   uint32_t retry_delay;
   const auto channel = checkTransmitChannel(pending, retry_delay);
 #if MESH_ENABLE_FHSS
-  // A slow CAD or retune can miss this boundary. Keep the queued packet.
-  if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
+  // A single missed boundary keeps the packet queued. A terminal failure
+  // needs no TX window, but must still recheck ownership below.
+  if (channel != ChannelAdmission::DropSlowCad && _radio->profiles()
+      && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
 #endif
   if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
@@ -2203,7 +2245,7 @@ void Dispatcher::checkSend() {
 #endif
     return;
   }
-  if (channel == ChannelAdmission::DropRetry) {
+  if (channel == ChannelAdmission::DropRetry || channel == ChannelAdmission::DropSlowCad) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
     bridge::yieldEspNowTx(_ms->getMillis());
 #endif
@@ -2331,7 +2373,7 @@ bool Dispatcher::queueTransmitCandidate(Packet* packet, uint8_t priority, uint32
     }
   }
   packet->yielded_tx_budget = false;
-  packet->channel_busy_waiting = false;
+  packet->channel_busy_waiting = Packet::ChannelClear;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   packet->w12_pre_tx_deadline=0; packet->w12_post_tx_retry_used=false;
 #endif

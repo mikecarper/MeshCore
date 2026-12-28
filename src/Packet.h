@@ -79,7 +79,10 @@ public:
   bool forwarded = false;  // local relay ownership, copied into retries; never serialized
   bool received_in_sink_scope = false;  // captured before any receive-side scope rewrite
   bool yielded_tx_budget = false;  // one turn for the other profile per queued send
-  bool channel_busy_waiting = false;  // local transmit state, never serialized
+  // Share the per-packet deadline without carrying ordinary interference
+  // time into a fresh series of overlong FHSS scans (or vice versa).
+  enum ChannelWait : uint8_t { ChannelClear, ChannelBusy, ChannelSlowCad };
+  ChannelWait channel_busy_waiting = ChannelClear;  // local only, never serialized
   uint32_t channel_busy_since = 0;
   uint32_t radio_generation = 0;
   uint32_t radio_origin_generation = 0;

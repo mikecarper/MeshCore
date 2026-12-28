@@ -168,6 +168,7 @@ over USB has no effect.
 | `tentative` persists or `Err - passive follower` | Run `fhss.sync` on a nearby radio in `auto` mode or send a message from a locked peer. A follower needs two consistent samples. |
 | Both radios say `originating` | Check that the plans match and the radios can hear each other. Use `fhss.sync` on one radio and check for a reply. |
 | Locked but messages are missing | Compare `tx_starts` in `get fhss` before and after a test. An increase confirms the radio started sending. Check reception at the other end. |
+| Locked but `tx_starts` stays flat with CAD on | Check `get cad`. A hardware channel scan taking 20 ms or longer misses the data transmit window, even on a clear channel. Repeated overruns fail that send after the CAD timeout. Use a faster hop plan or restore the default with `set cad off`. |
 | `tune_fail` appears in `get fhss` | The radio had to retry a frequency change. Check whether the count increases when packets go missing. |
 | No early sync reply | Check for a locked radio in `auto` mode or a leader with a usable clock. If everyone is searching, allow a full cycle after the request. See [who answers](#who-answers-a-time-request). |
 | A quiet mesh loses lock | Check `hold_s` and `get fhss.pulse`. Allow time for the next sync slot. A radio using only `clock=local` cannot send a pulse. |

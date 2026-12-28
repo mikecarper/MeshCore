@@ -309,7 +309,7 @@ mesh::Packet* StaticPoolPacketManager::allocNew() {
 #endif
   if (packet) {
     packet->received_in_sink_scope = false;
-    packet->channel_busy_waiting = false;
+    packet->channel_busy_waiting = mesh::Packet::ChannelClear;
   }
   return packet;
 }

@@ -709,7 +709,7 @@ class Dispatcher {
 #endif
   // Compatibility for packet managers that do not implement peekNextOutbound.
   uint32_t untracked_channel_busy_since = 0;
-  bool untracked_channel_busy_waiting = false;
+  Packet::ChannelWait untracked_channel_busy_waiting = Packet::ChannelClear;
   unsigned long radio_nonrx_start;
   unsigned long next_floor_calib_time;
   bool  radio_nonrx_timer_armed;
@@ -764,7 +764,7 @@ class Dispatcher {
   void releaseDroppedOutbound();
   bool startOutboundTransmit();
   bool scheduleOutboundRadioRetry();
-  enum class ChannelAdmission : uint8_t { Ready, Wait, WaitPassive, DropRetry };
+  enum class ChannelAdmission : uint8_t { Ready, Wait, WaitPassive, DropRetry, DropSlowCad };
   ChannelAdmission checkTransmitChannel(Packet* packet, uint32_t& retry_delay);
   void failOutboundTransmit();
   bool restoreOutboundTxOverrides();

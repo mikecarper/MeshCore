@@ -1304,7 +1304,14 @@ struct Link : Radio {
   bool isInRecvMode() const override { return receiving; }
   bool recoverRadio(bool) override { ++recoveries; return true; }
   bool busy=false;
-  bool isTransmitChannelBusy() override { return busy; }
+  Clock* clock=nullptr;
+  uint32_t scan_ms=0;
+  bool isReceivingPassive(int) override { return true; }
+  bool isTransmitChannelBusy() override {
+    now+=scan_ms;
+    clock->now=now;
+    return busy;
+  }
   int recvRaw(uint8_t* buf,int size) override {
     if (rx.empty()) return 0;
     int len=rx.size(); assert(len<=size);
@@ -1323,9 +1330,16 @@ struct Link : Radio {
   }
 };
 struct Station {
-  Clock c; Link r; StaticPoolPacketManager m{5}; Dispatcher d{r,c,m};
+  struct Dispatch : Dispatcher {
+    using Dispatcher::Dispatcher;
+    bool cad=false, passive=false;
+    bool getCADEnabled() const override { return cad; }
+    bool usePassiveChannelCheck(const mesh::Packet*) const override { return passive; }
+  };
+  Clock c; Link r; StaticPoolPacketManager m{5}; Dispatch d{r,c,m};
   mesh::FrequencyHopping& hop=r.profiles_data.hopping;
   Station(mesh::FrequencyHopping::Clock source,uint32_t jitter,uint16_t scan=0) {
+    r.clock=&c;
     r.expose_profiles=true;
     r.packet_airtime=100;
     r.outcomes={Radio::Success,Radio::Success};
@@ -1429,6 +1443,66 @@ int main() {
       assert(source.r.tx.size()==16 && source.r.tx[0]==0x2e && !source.r.tx[1]);
       assert(source.r.tx[5]==2 && source.r.tx[14]==233 && !source.r.tx[15]);
     }
+  }
+  {
+    using Hop=mesh::FrequencyHopping;
+    auto queue=[](Station& s, uint8_t id) {
+      auto* p=s.d.obtainNewPacket();
+      p->header=ROUTE_TYPE_DIRECT; p->payload_len=1; p->payload[0]=id;
+      assert(s.d.sendPacket(p,1));
+    };
+    for (bool retained : {false,true}) {
+      Station s(Hop::Clock::None,0);
+      s.hop.start({},Hop::Mode::Leader,100); s.hop.beginSync(100,0);
+      s.d.cad=true;
+      queue(s,42);
+      if (retained) {
+        s.r.outcomes[0]=Radio::Unknown;
+        s.loop(510);
+        assert(s.r.calls==1 && s.m.getOutboundTotal()==0 && !s.d.failed);
+      }
+      queue(s,43);
+      // Even a clear CAD can consume the entire window. Repeated misses
+      // release only that packet, including an out-of-queue physical retry.
+      s.r.scan_ms=retained ? 66 : Hop::TxClose;
+      for (unsigned i=0; i<10; ++i) {
+        s.loop(900+i*Hop::SlotMs);
+        assert(!s.d.failed && !s.d.complete && s.r.calls==unsigned(retained));
+      }
+      s.loop(4900);
+      assert(s.d.failed==1 && (s.d.getErrFlags() & ERR_EVENT_CAD_TIMEOUT));
+      assert(s.m.getOutboundTotal()==1 && s.m.getFreeCount()==4);
+      s.r.scan_ms=Hop::TxClose-1;
+      s.loop(5300); s.loop(5420);
+      assert(s.d.complete==1 && s.d.failed==1 && s.r.ids.back()==43);
+    }
+    // A normal short scan that starts late breaks an overrun streak.
+    Station s(Hop::Clock::None,0);
+    s.hop.start({},Hop::Mode::Leader,100); s.hop.beginSync(100,0);
+    s.d.cad=true;
+    queue(s,44);
+    s.r.scan_ms=66; s.loop(500);
+    s.r.scan_ms=4; s.loop(4518);
+    s.r.scan_ms=66; s.loop(4900);
+    assert(!s.d.failed && !s.r.calls && s.m.getOutboundTotal()==1);
+    s.r.scan_ms=4; s.loop(5310); s.loop(5420);
+    assert(s.d.complete==1 && !s.d.failed);
+    // An optional retry reaches the same active scan after its passive
+    // window. Expire the two waits independently without cycling forever.
+    s.d.passive=true;
+    queue(s,45);
+    s.r.scan_ms=66;
+    s.loop(5710);
+    s.loop(10100);
+    assert(!s.d.failed && s.m.getOutboundTotal()==1);
+    s.loop(14100);
+    assert(s.d.failed==1 && (s.d.getErrFlags() & ERR_EVENT_CAD_TIMEOUT));
+    assert(s.m.getFreeCount()==5 && s.r.calls==1);
+    // Control frames have a wider window. A long CAD can still succeed.
+    Station join(Hop::Clock::USB,0);
+    join.d.cad=true; join.r.scan_ms=66;
+    join.loop(150);
+    assert(join.r.calls==1 && join.r.tx.size()==10);
   }
   {
     // A lost radio start just before lock expiry must not pin the failed
