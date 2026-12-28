@@ -33,11 +33,7 @@ VolatileRTCClock rtc_clock;
   #define LORA_CR      5
 #endif
 
-bool radio_init() {
-#ifndef WIO_E5_MINI_NO_EXTERNAL_SENSORS
-  Wire.begin();
-#endif
-
+static bool initRadioHardware() {
   radio.setRfSwitchTable(rfswitch_pins, rfswitch_table);
 
   int status = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, RADIOLIB_SX126X_SYNC_WORD_PRIVATE, LORA_TX_POWER, 16, 1.7, 0);
@@ -49,13 +45,19 @@ bool radio_init() {
   }
     
   #ifdef RX_BOOSTED_GAIN
-    radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+    if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
   #endif
  
-  radio.setCRC(1);
-  radio_driver.setDeepInitCallback(radio_init);
-  
-  return true;  // success
+  return radio.setCRC(1) == RADIOLIB_ERR_NONE;
+}
+
+bool radio_init() {
+#ifndef WIO_E5_MINI_NO_EXTERNAL_SENSORS
+  Wire.begin();
+#endif
+  if (!initRadioHardware()) return false;
+  radio_driver.setDeepInitCallback(initRadioHardware);
+  return true;
 }
 
 mesh::LocalIdentity radio_new_identity() {

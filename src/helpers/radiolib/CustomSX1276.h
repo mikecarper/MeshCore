@@ -222,7 +222,7 @@ class CustomSX1276 : public SX1276 {
         return false;  // fail
       }
   #ifdef SX127X_CURRENT_LIMIT
-      setCurrentLimit(SX127X_CURRENT_LIMIT);
+      if (setCurrentLimit(SX127X_CURRENT_LIMIT) != RADIOLIB_ERR_NONE) return false;
   #endif
 
   #if defined(SX127X_RXEN) || defined(SX127X_TXEN)
@@ -235,7 +235,7 @@ class CustomSX1276 : public SX1276 {
       setRfSwitchPins(SX127X_RXEN, SX127X_TXEN);
   #endif
 
-      setCRC(1);
+      if (setCRC(1) != RADIOLIB_ERR_NONE) return false;
 
       return true;  // success
     }

@@ -78,16 +78,16 @@ class CustomLLCC68 : public LLCC68 {
         return false;  // fail
       }
     
-      setCRC(1);
+      if (setCRC(1) != RADIOLIB_ERR_NONE) return false;
   
   #ifdef SX126X_CURRENT_LIMIT
-      setCurrentLimit(SX126X_CURRENT_LIMIT);
+      if (setCurrentLimit(SX126X_CURRENT_LIMIT) != RADIOLIB_ERR_NONE) return false;
   #endif
   #ifdef SX126X_DIO2_AS_RF_SWITCH
-      setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH);
+      if (setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH) != RADIOLIB_ERR_NONE) return false;
   #endif
   #ifdef SX126X_RX_BOOSTED_GAIN
-      setRxBoostedGainMode(SX126X_RX_BOOSTED_GAIN);
+      if (setRxBoostedGainMode(SX126X_RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
   #endif
   #if defined(SX126X_RXEN) || defined(SX126X_TXEN)
     #ifndef SX126X_RXEN

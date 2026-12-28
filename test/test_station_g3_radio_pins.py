@@ -91,7 +91,7 @@ struct Radio {
   uint32_t tcxoDelay=1600,_rxDutyCycleTransitionUs=0;
   unsigned patch_calls=0;
   int begin(float,float,int,uint8_t,int,int,int,float,bool){return 0;}
-  void setCRC(int){}
+  int setCRC(int) { return RADIOLIB_ERR_NONE; }
   int applyAgcLockupFix(){++patch_calls;return RADIOLIB_ERR_NONE;}
   @INIT@
 };

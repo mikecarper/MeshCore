@@ -85,7 +85,9 @@ bool radio_init() {
   if (!check_radio_status(status, "current limit")) return false;
   status = radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
   if (!check_radio_status(status, "RX gain")) return false;
-  return check_radio_status(radio.setCRC(1), "CRC");
+  if (!check_radio_status(radio.setCRC(1), "CRC")) return false;
+  radio_driver.setDeepInitCallback(radio_init);
+  return true;
 }
 
 mesh::LocalIdentity radio_new_identity() {

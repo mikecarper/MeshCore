@@ -694,9 +694,9 @@ struct Chip {
 #endif
     return RADIOLIB_ERR_NONE;
   }
-  void setCRC(int) {}
-  void setCurrentLimit(int) {}
-  void setDio2AsRfSwitch(bool) {}
+  int setCRC(int) { return RADIOLIB_ERR_NONE; }
+  int setCurrentLimit(int) { return RADIOLIB_ERR_NONE; }
+  int setDio2AsRfSwitch(bool) { return RADIOLIB_ERR_NONE; }
   int setRxBoostedGainMode(bool) { return RADIOLIB_ERR_NONE; }
   int applyAgcLockupFix() { ++patches; return RADIOLIB_ERR_NONE; }
   void setRfSwitchPins(int, int) {}

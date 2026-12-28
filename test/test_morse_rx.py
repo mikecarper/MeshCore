@@ -275,12 +275,15 @@ int main() {
         stm = (ROOT / "src/helpers/radiolib/CustomSTM32WLxWrapper.h").read_text(encoding="utf-8")
         self.assertIn("_deep_init != nullptr", method(stm, "bool supportsRadioDeepInit("))
         self.assertIn("_deep_init && _deep_init()", method(stm, "bool radioDeepInit("))
-        for board in ("rak3x72", "tiny_relay", "wio-e5-mini", "wio-e5-dev"):
+        for board in ("rak3x72", "tiny_relay", "wio-e5-mini", "wio-e5-dev",
+                      "nucleo_wl55jc", "lilygo_t3_stm32"):
             with self.subTest(board=board):
                 source = (ROOT / f"variants/{board}/target.cpp").read_text(encoding="utf-8")
                 initialize = method(source, "bool radio_init(")
-                self.assertIn("radio_driver.setDeepInitCallback(radio_init)", initialize)
-                self.assertLess(initialize.index("radio.begin("), initialize.index("setDeepInitCallback("))
+                callback = "initRadioHardware" if board == "wio-e5-mini" else "radio_init"
+                self.assertIn(f"radio_driver.setDeepInitCallback({callback})", initialize)
+                start = "initRadioHardware()" if board == "wio-e5-mini" else "radio.begin("
+                self.assertLess(initialize.index(start), initialize.index("setDeepInitCallback("))
 
     def test_actual_chip_rssi_reads_are_checked_and_never_restart_receiver(self):
         code = (ROOT / "test/fixtures/morse_rx_chip_rssi.cpp").read_text(encoding="ascii")

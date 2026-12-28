@@ -47,10 +47,10 @@ bool radio_init() {
   }
   
   #ifdef RX_BOOSTED_GAIN
-    radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+    if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
   #endif
 
-  radio.setCRC(1);
+  if (radio.setCRC(1) != RADIOLIB_ERR_NONE) return false;
   radio_driver.setDeepInitCallback(radio_init);
   
   return true;  // success

@@ -1018,7 +1018,7 @@ Log& usbLoggingPort(){static Log log;return log;}
 struct Driver {
  float initialized=0;
  int begin(float frequency,float,uint8_t,uint8_t,uint8_t,int8_t,uint16_t,float){initialized=frequency;return 0;}
- void setCRC(int){}
+ int setCRC(int) { return RADIOLIB_ERR_NONE; }
  @METHOD@
 };
 int main(){

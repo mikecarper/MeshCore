@@ -49,20 +49,20 @@ bool radio_init() {
     return false;  // fail
   }
   
-  radio.setCRC(1);
+  if (radio.setCRC(1) != RADIOLIB_ERR_NONE) return false;
   
 #if defined(SX126X_RXEN) && defined(SX126X_TXEN)
   radio.setRfSwitchPins(SX126X_RXEN, SX126X_TXEN);
 #endif
 
 #ifdef SX126X_CURRENT_LIMIT
-  radio.setCurrentLimit(SX126X_CURRENT_LIMIT);
+  if (radio.setCurrentLimit(SX126X_CURRENT_LIMIT) != RADIOLIB_ERR_NONE) return false;
 #endif
 #ifdef SX126X_DIO2_AS_RF_SWITCH
-  radio.setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH);
+  if (radio.setDio2AsRfSwitch(SX126X_DIO2_AS_RF_SWITCH) != RADIOLIB_ERR_NONE) return false;
 #endif
 #ifdef SX126X_RX_BOOSTED_GAIN
-  radio.setRxBoostedGainMode(SX126X_RX_BOOSTED_GAIN);
+  if (radio.setRxBoostedGainMode(SX126X_RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
 #endif
 
   // This board uses its own initializer instead of CustomSX1262::std_init().
