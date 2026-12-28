@@ -757,13 +757,11 @@ int main(){
    assert(w->chip.activity_probes==0);
    delete w;
  }
- // Keep duty-cycle and idle/error-mode recovery outside this continuous-RX
- // workaround. BUSY also prevents a second activity-status SPI probe.
- for(unsigned bypass=0;bypass<3;++bypass){
+ // Idle/error recovery and BUSY still bypass the activity-status SPI probe.
+ for(bool busy:{false,true}){
    auto* w=staleEvent();w->chip.irq=16;
-   if(bypass==0)w->_rx_ps_armed=true;
-   if(bypass==1)w->state=STATE_IDLE;
-   if(bypass==2)w->chip_busy=true;
+   if(busy)w->chip_busy=true;
+   else w->state=STATE_IDLE;
    assert(w->recvRaw(bytes,sizeof(bytes))==0&&w->chip.arms==2);
    assert(w->chip.activity_probes==0);delete w;
  }
@@ -776,9 +774,75 @@ int main(){
                 compile_run(self.source(sx126x=chip)+self.sx126x_late_irq_checks(),
                             ["-DESP32_PLATFORM=1", f"-DRADIO_CLASS={chip}"])
 
+    def test_sx1262_stale_irq_after_crc_failure_preserves_live_rxps(self):
+        source = self.source(sx126x=True)
+        # The common fake restarts continuous RX. Model successful duty-cycle
+        # rearm after a bad frame, including the resulting low DIO level.
+        start = "void startRecv(){if(chip.startReceive()==0)state=STATE_RX;}"
+        self.assertEqual(source.count(start), 1)
+        source = source.replace(start, r'''
+ void startRecv(){
+   assert(chip.startReceive()==0);
+   state=STATE_RX;_rx_ps_armed=_rx_ps_enabled;gpio_levels[chip.module.irq]=false;
+ }
+''')
+        checks = r'''
+int main(){
+ constexpr uint32_t done=2,preamble=4,header=16,header_err=32,crc_err=64,timeout=512;
+ uint8_t bytes[16]={};
+ // Include a multi-day run and a millis() wrap between the IRQ probes.
+ for(uint32_t start:{100u,259200000u,0xfffffffdu})for(unsigned pin:{48u,2u}){
+  for(uint32_t flags:{preamble,preamble|header,preamble|header_err,preamble|timeout,
+                      header|crc_err,done|header,0u}){
+   CustomSX1262Wrapper w;now_ms=start;assert(w.registerInterruptAction());
+   w.chip.module.irq=pin;w._rx_ps_armed=w._rx_ps_enabled=true;
+   // DIO wakes us on a CRC failure. Its edge ISR runs during the physical
+   // level read, just after the software claim, leaving one stale event.
+   w.chip.rx_status=1;w.chip.irq=done|crc_err;gpio_levels[pin]=true;
+   gpio_read_hook=w.chip.callback;w.chip.base_status=-7;
+   assert(w.recvRaw(bytes,sizeof(bytes))==0);
+   assert(w.n_recv_errors==1&&w.chip.reads==1&&w.chip.arms==1&&w._rx_ps_armed);
+   assert(!gpio_levels[pin]&&w.hasPendingRadioInterrupt());
+   w.chip.base_status=0;
+   for(unsigned probe=1;probe<=2;++probe){
+     ++now_ms;
+     assert(w.recvRaw(bytes,sizeof(bytes))==0&&w._irq_probe_failures==probe);
+   }
+   // Allow a scheduling gap before the last probe. At SF7/BW62.5 this
+   // gives the next signal about 10 symbols for preamble or 39 for header.
+   now_ms=start+(flags==preamble?20:80);
+   w.chip.irq=flags;
+   w.chip_busy=!flags; // The next RXPS sleep phase must not trigger an activity probe.
+   if(flags&(done|header_err|crc_err|timeout)){
+     gpio_levels[pin]=true;w.chip.callback();
+     w.chip.rx_status=(flags&done)?1:0;
+   }
+   if(flags&done){
+     assert(w.recvRaw(bytes,sizeof(bytes))==4&&w.n_recv==1&&w.chip.reads==2);
+     assert(w.chip.activity_probes==0);
+     continue;
+   }
+   assert(w.recvRaw(bytes,sizeof(bytes))==0);
+   if(!flags||(flags&(header_err|crc_err|timeout))){
+     assert(w.chip.arms==2&&w.chip.irq==0&&!w.hasPendingRadioInterrupt());
+     assert(w.chip.activity_probes==0);
+     continue;
+   }
+   assert(w.chip.arms==1&&w.chip.irq==flags&&w._rx_ps_armed);
+   assert(!w.hasPendingRadioInterrupt());
+   now_ms=start+200;
+   w.chip.irq|=done;w.chip.rx_status=1;gpio_levels[pin]=true;w.chip.callback();
+   assert(w.recvRaw(bytes,sizeof(bytes))==4&&w.n_recv==1&&w.chip.reads==2);
+   assert(w.recvRaw(bytes,sizeof(bytes))==0&&w.chip.reads==2);
+  }
+ }
+}
+'''
+        compile_run(source + checks, ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomSX1262"])
+
     def test_removed_sx126x_stale_irq_guard_aborts_new_receive(self):
         source = self.source(sx126x=True)
-        start = source.index("    if (!packet_ready && state == STATE_RX && !_rx_ps_armed\n")
+        start = source.index("    if (!packet_ready && state == STATE_RX\n")
         end = source.index(" return 0;\n", start) + len(" return 0;\n")
         guard = source[start:end]
         with self.assertRaises(AssertionError) as failure:

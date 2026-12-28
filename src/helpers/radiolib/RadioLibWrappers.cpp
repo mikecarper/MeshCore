@@ -4076,13 +4076,16 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
     // DIO may reveal RX_DONE before its edge ISR publishes. Servicing that
     // packet can leave a late software event for an already-cleared IRQ.
     // Its bounded empty probes must not restart RX over a newer packet.
-    // Keep the normal activity timeouts and inactive/error rearm behavior.
-    if (!packet_ready && state == STATE_RX && !_rx_ps_armed
+    // RXPS can already be rearmed after a CRC failure. A low DIO then
+    // permits a new preamble/header, while an asserted DIO also signals
+    // terminal RXPS errors and timeouts that still require rearming.
+    if (!packet_ready && state == STATE_RX
 #if defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY
         // Select this workaround by chip family, independently of whether
         // its wrapper offers duty-cycle RX (SX1268 currently does not).
         && preserveActiveReceiveOnLateIrq()
 #endif
+        && (!_rx_ps_armed || !hasAssertedRadioInterrupt())
         && !isChipBusy() && isReceivingPacket()) return 0;
     #endif
     #if defined(USE_LR2021)
