@@ -3317,6 +3317,10 @@ selected value and the effective clock in Hz. On Heltec V4 repeaters scanning
 both Radio2 profiles, a 250 kHz SF7 CR 4/5 profile enables RX Quiet for that
 profile and the 2 MHz clock applies across both scan visits.
 
+On Station G3, RX Quiet follows the physical socket shown as `active` by
+`get radio.slot`. Saving a different socket takes effect on the next boot.
+Check `get radio.rxquiet` for `armed=1` before interpreting the hold counters.
+
 On the original Heltec V4, quiet receive windows use ESP32 light sleep by
 default when device power saving is enabled. These commands configure device
 power saving, LoRa RXPS, and RX Quiet.

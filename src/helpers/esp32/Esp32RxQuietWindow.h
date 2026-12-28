@@ -15,6 +15,9 @@
 #include <soc/soc.h>
 #include <stdio.h>
 #include <string.h>
+#if defined(STATION_G3_ESP32)
+#include <StationG3RadioSlot.h>
+#endif
 
 namespace mesh::rxquiet {
 
@@ -38,6 +41,9 @@ constexpr int RxDonePin = -1;
 constexpr bool Supported = false;
 #else
 constexpr bool Supported = RxDonePin >= 0 && RxDonePin < GPIO_NUM_MAX;
+#endif
+#if defined(STATION_G3_ESP32)
+inline uint8_t activeRxDonePin = RxDonePin;
 #endif
 #if defined(CONFIG_FREERTOS_UNICORE) && CONFIG_FREERTOS_UNICORE
 constexpr bool SingleCore = true;
@@ -85,12 +91,18 @@ inline IRAM_ATTR uint32_t cpuCycles() {
 }
 
 inline IRAM_ATTR bool rxDone() {
-  if constexpr (RxDonePin < 0) return false;
-  else if constexpr (RxDonePin < 32) return REG_READ(GPIO_IN_REG) & (1U << RxDonePin);
-#if defined(GPIO_IN1_REG)
-  else if constexpr (RxDonePin < 64) return REG_READ(GPIO_IN1_REG) & (1U << (RxDonePin - 32));
+  if constexpr (!Supported) return false;
+#if defined(STATION_G3_ESP32)
+  const unsigned pin = activeRxDonePin;
+#else
+  constexpr unsigned pin = RxDonePin;
 #endif
-  else return gpio_get_level(static_cast<gpio_num_t>(RxDonePin)) != 0;
+  const uint32_t mask = 1U << (pin & 31U);
+  if (pin < 32) return REG_READ(GPIO_IN_REG) & mask;
+#if defined(GPIO_IN1_REG)
+  if (pin < 64) return REG_READ(GPIO_IN1_REG) & mask;
+#endif
+  return gpio_get_level(static_cast<gpio_num_t>(pin)) != 0;
 }
 
 // This is task-context polling through the ESP-IDF GPIO driver.
@@ -137,6 +149,11 @@ inline bool ensureWorker() {
 
 inline bool begin() {
   if (!loaded) {
+#if defined(STATION_G3_ESP32)
+    // Radio probing has selected this boot's socket. Cache its IRQ before
+    // starting the peer so neither core reads the pin table during a hold.
+    activeRxDonePin = station_g3::activePins().irq;
+#endif
     Preferences preferences;
     if (preferences.begin(PreferencesNamespace, true)) {
       enabled = preferences.getBool("enabled", enabled);
