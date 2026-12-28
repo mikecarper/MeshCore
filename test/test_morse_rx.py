@@ -309,6 +309,9 @@ int main() {
             if chip != "SX1276":
                 receiver = method(source, "int16_t beginMeshGfsk(") + "\n" + receiver
                 code = code.replace(f"@{chip}_REGULATOR@", regulator_members(source))
+            if chip in ("LR1110", "LR1121"):
+                receiver += "\n" + method(source, "int16_t setRfSwitchTable(")
+                receiver += "\n" + method(source, "int16_t restoreRfSwitchTable(")
             code = code.replace(f"@{chip}@", receiver)
             if chip == "LR2021":
                 code = code.replace("@LR2021_RESTORE@", method(source, "int16_t restoreRfSwitchTable("))

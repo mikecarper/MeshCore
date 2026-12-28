@@ -556,18 +556,86 @@ int main() {
             self.compile_and_run(source, ["-DUSE_LR1121", "-DEXPECT_TRANSITION=1000",
                                           "-DLR11X0_DIO3_TCXO_VOLTAGE=0.0"])
 
-    def test_boards_register_deep_init_after_restoring_rf_switch_and_gain(self):
-        for relative in ("variants/waveshare_esp32s3_lr1121/target.cpp",
-                         "variants/muzi_base/target.cpp"):
-            with self.subTest(board=relative):
-                initialization = body((ROOT / relative).read_text(), "bool radio_init()")
-                callback = initialization.index("radio_driver.setDeepInitCallback(radio_init)")
-                switch = initialization.index("radio.setRfSwitchTable(")
-                gain = initialization.index("radio.setRxBoostedGainMode(")
-                self.assertLess(initialization.index("radio.begin("), switch)
-                self.assertLess(switch, gain)
-                self.assertLess(gain, callback)
-                self.assertLess(callback, initialization.index("return true", callback))
+    def test_lr11xx_boards_retry_failed_rf_setup_via_registered_callback(self):
+        source = r'''
+#include <cassert>
+#include <cstdint>
+#include <string>
+#define USE_LR1121 1
+#define RF_SWITCH_TABLE 1
+#define END_OF_MODE_TABLE {0,{}}
+enum { RADIOLIB_ERR_NONE=0, LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, LORA_TX_POWER,
+       RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE, LR11X0_DIO3_TCXO_VOLTAGE,
+       P_LORA_SCLK, P_LORA_NSS, P_LORA_MISO, P_LORA_MOSI, Wire, LOW, HIGH,
+       RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6, RADIOLIB_NC };
+struct Module {
+  enum { RFSWITCH_MAX_PINS=5 };
+  struct RfSwitchMode_t { int mode, values[5]; };
+};
+struct LR11x0 { enum { MODE_STBY, MODE_RX, MODE_TX, MODE_TX_HP, MODE_TX_HF, MODE_GNSS, MODE_WIFI }; };
+struct Hardware {
+  unsigned starts=0;
+  void begin(...) { ++starts; } void setPins(...) {} void enableSensorPower(bool) { ++starts; }
+  bool peripheralsReady() { return true; }
+  void print(...) {} void println(...) {} void printf(...) {}
+} board, rtc_clock, fallback_clock, spi, SPI, Serial;
+namespace mesh { Hardware& usbLoggingPort() { return Serial; } }
+struct Driver {
+  bool (*retry)() = nullptr;
+  void setDeepInitCallback(bool (*callback)()) { retry=callback; }
+} radio_driver;
+struct Radio {
+  char fail = 0;
+  std::string calls;
+  int step(char op) { calls += op; return fail == op ? -705 : 0; }
+  int begin(...) { return step('B'); }
+  int setCRC(int) { return step('C'); }
+  int explicitHeader() { return step('H'); }
+  int setRfSwitchTable(...) { return step('S'); }
+  int setRxBoostedGainMode(bool) { return step('G'); }
+} radio;
+int rfswitch_dios, rfswitch_table;
+void exercise(bool (*init)(), const std::string& expected, unsigned startup_calls) {
+  for (char fail : expected) {
+    radio_driver.retry=nullptr;
+    radio.fail=fail;
+    radio.calls.clear();
+    assert(!init() && !radio_driver.retry && radio.calls==expected.substr(0,expected.find(fail)+1));
+    radio.fail=0;
+    radio.calls.clear();
+    rtc_clock.starts=fallback_clock.starts=board.starts=0;
+    assert(init() && radio_driver.retry && radio.calls==expected);
+    assert(startup_calls==rtc_clock.starts+fallback_clock.starts+board.starts);
+    radio.fail=fail;
+    radio.calls.clear();
+    assert(!radio_driver.retry() && radio.calls==expected.substr(0,expected.find(fail)+1));
+    radio.fail=0;
+    radio.calls.clear();
+    assert(radio_driver.retry() && radio.calls==expected);
+    // A modem reset must not re-seed the system clock or toggle sensor power.
+    assert(startup_calls==rtc_clock.starts+fallback_clock.starts+board.starts);
+  }
+}
+'''
+        calls = []
+        # B=begin, C=CRC, H=explicit header, S=RF switch, G=gain.
+        for board, expected, startup_calls in (
+                ("t1000-e", "BCHSG", 0), ("thinknode_m3", "BCHSG", 1),
+                ("thinknode_m4", "BCHSG", 1), ("thinknode_m7", "BCHSG", 1),
+                ("thinknode_m9", "BCHS", 1), ("wio_wm1110", "BCHSG", 1),
+                ("minewsemi_me25ls01", "BCSG", 0), ("waveshare_esp32s3_lr1121", "BCHSG", 2),
+                ("muzi_base", "BCHSG", 0), ("lilygo_tlora_pager", "BSHC", 1)):
+            target = (ROOT / f"variants/{board}/target.cpp").read_text()
+            recipe = body(target, "bool radio_init()")
+            if "static bool initRadioHardware()" in target:
+                recipe = body(target, "static bool initRadioHardware()") + "\n" + recipe
+            name = board.replace("-", "_")
+            if "G" in expected:
+                source += "#define RX_BOOSTED_GAIN true\n"
+            source += f"namespace {name} {{\n{recipe}\n}}\n"
+            source += "#undef RX_BOOSTED_GAIN\n"
+            calls.append(f'exercise({name}::radio_init, "{expected}", {startup_calls});')
+        self.compile_and_run(source + "int main() {\n" + "\n".join(calls) + "\n}")
 
 
 if __name__ == "__main__":

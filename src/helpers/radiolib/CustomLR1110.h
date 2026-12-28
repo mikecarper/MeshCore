@@ -49,10 +49,18 @@ class CustomLR1110 : public LR1110 {
     bool configureBootRegulator(mesh::power::RegulatorMode mode) { return _regulator.configureBoot(mode); }
     mesh::power::RegulatorMode activeRegulatorMode() const { return _regulator.activeMode(); }
 
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS],
-                          const Module::RfSwitchMode_t table[]) {
+    int16_t setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS],
+                             const Module::RfSwitchMode_t table[]) {
       _morse_rf_switch.capture(this->mod, pins, table);
-      LR1110::setRfSwitchTable(pins, table);
+      return restoreRfSwitchTable();
+    }
+
+    int16_t restoreRfSwitchTable() {
+      return _morse_rf_switch.restore(
+          [this](uint8_t enable, const uint8_t* modes) {
+            return setDioAsRfSwitch(enable, modes[0], modes[1], modes[2],
+                modes[3], modes[4], modes[5], modes[6]);
+          });
     }
 
     int16_t beginMeshGfsk(float frequency_mhz, float bitrate, float deviation, float bandwidth,
@@ -64,11 +72,7 @@ class CustomLR1110 : public LR1110 {
       if (status == RADIOLIB_ERR_NONE) status = applyMeshCoreTcxoDelay();
       if (status == RADIOLIB_ERR_NONE) status = regulator == mesh::power::RegulatorMode::Ldo
           ? setRegulatorLDO() : setRegulatorDCDC();
-      if (status == RADIOLIB_ERR_NONE) status = _morse_rf_switch.restore(
-          [this](uint8_t enable, const uint8_t* modes) {
-            return setDioAsRfSwitch(enable, modes[0], modes[1], modes[2],
-                modes[3], modes[4], modes[5], modes[6]);
-          });
+      if (status == RADIOLIB_ERR_NONE) status = restoreRfSwitchTable();
       if (status == RADIOLIB_ERR_NONE) status = LR1110::setRxBoostedGainMode(_rx_boosted);
       if (status == RADIOLIB_ERR_NONE) {
         if (envelopeOnly) {

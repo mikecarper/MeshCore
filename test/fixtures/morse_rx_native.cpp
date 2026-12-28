@@ -145,7 +145,7 @@ static const Module::RfSwitchMode_t table[]={
 template<typename T> static void lr_native() {
   for (int fault=0; fault<=5; ++fault) {
     T radio; radio.fail=fault;
-    radio._morse_rf_switch.capture(radio.mod,pins,table);
+    assert(radio.setRfSwitchTable(pins,table)==(fault==4 ? -705 : 0));
     assert(radio.beginMorseReceive(902.1f)==(fault ? -705 : 0));
     assert(radio.frequency==902.1f && radio.bitrate==mesh::MorseRx::ReceiverBitRateKbps && radio.deviation==0.6f);
     assert(radio.bandwidth==4.8f && radio.power==2 && radio.preamble==16 && !radio.tx);
@@ -162,7 +162,7 @@ int main() {
   // Every checked SPI setup failure prevents receive admission and no path TXs.
   for (int fault : {0,1,3,4,5}) {
     LR1121Probe radio; radio.fail=fault;
-    radio._morse_rf_switch.capture(radio.mod,pins,table);
+    assert(radio.setRfSwitchTable(pins,table)==(fault==4 ? -705 : 0));
     assert(radio.beginMorseReceive(902.1f)==(fault ? -705 : 0));
     assert(radio.bitrate==mesh::MorseRx::ReceiverBitRateKbps);
     assert(!radio.tx && !radio.receiving);

@@ -153,10 +153,8 @@ static bool muziInitLR1121(CustomLR1121& chip, SPIClass* spi) {
       LR11X0_DIO3_TCXO_VOLTAGE);
   if (status == RADIOLIB_ERR_NONE) status = chip.setCRC(2);
   if (status == RADIOLIB_ERR_NONE) status = chip.explicitHeader();
-  if (status == RADIOLIB_ERR_NONE) {
-    chip.setRfSwitchTable(rfswitch_dios, rfswitch_table);
-    status = chip.setRxBoostedGainMode(RX_BOOSTED_GAIN);
-  }
+  if (status == RADIOLIB_ERR_NONE) status = chip.setRfSwitchTable(rfswitch_dios, rfswitch_table);
+  if (status == RADIOLIB_ERR_NONE) status = chip.setRxBoostedGainMode(RX_BOOSTED_GAIN);
   return status == RADIOLIB_ERR_NONE;
 }
 
@@ -195,14 +193,14 @@ bool radio_init() {
     return false;  // fail
   }
 
-  radio.setCRC(2);
-  radio.explicitHeader();
+  if (radio.setCRC(2) != RADIOLIB_ERR_NONE) return false;
+  if (radio.explicitHeader() != RADIOLIB_ERR_NONE) return false;
 
   #ifdef RF_SWITCH_TABLE
-  radio.setRfSwitchTable(rfswitch_dios, rfswitch_table);
+  if (radio.setRfSwitchTable(rfswitch_dios, rfswitch_table) != RADIOLIB_ERR_NONE) return false;
   #endif
   #ifdef RX_BOOSTED_GAIN
-  radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+  if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
   #endif
 
   // Preserve this board's TCXO and DIO RF routing during full modem recovery.

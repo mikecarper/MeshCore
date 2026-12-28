@@ -41,10 +41,18 @@ class CustomLR1121 : public LR1121 {
       return status;
     }
 
-    void setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS],
-                          const Module::RfSwitchMode_t table[]) {
+    int16_t setRfSwitchTable(const uint32_t (&pins)[Module::RFSWITCH_MAX_PINS],
+                             const Module::RfSwitchMode_t table[]) {
       _morse_rf_switch.capture(this->mod, pins, table);
-      LR1121::setRfSwitchTable(pins, table);
+      return restoreRfSwitchTable();
+    }
+
+    int16_t restoreRfSwitchTable() {
+      return _morse_rf_switch.restore(
+          [this](uint8_t enable, const uint8_t* modes) {
+            return setDioAsRfSwitch(enable, modes[0], modes[1], modes[2],
+                modes[3], modes[4], modes[5], modes[6]);
+          });
     }
 
     int16_t beginMeshGfsk(float frequency_mhz, float bitrate, float deviation, float bandwidth,
@@ -53,11 +61,7 @@ class CustomLR1121 : public LR1121 {
       int16_t status = LR1121::beginGFSK(frequency_mhz, bitrate, deviation, bandwidth, 2, preamble, tcxoVoltage);
       if (status == RADIOLIB_ERR_NONE) status = regulator == mesh::power::RegulatorMode::Ldo
           ? setRegulatorLDO() : setRegulatorDCDC();
-      if (status == RADIOLIB_ERR_NONE) status = _morse_rf_switch.restore(
-          [this](uint8_t enable, const uint8_t* modes) {
-            return setDioAsRfSwitch(enable, modes[0], modes[1], modes[2],
-                modes[3], modes[4], modes[5], modes[6]);
-          });
+      if (status == RADIOLIB_ERR_NONE) status = restoreRfSwitchTable();
       if (status == RADIOLIB_ERR_NONE) status = LR1121::setRxBoostedGainMode(_rx_boosted);
       if (status == RADIOLIB_ERR_NONE) {
         if (envelopeOnly) {
@@ -136,7 +140,9 @@ class CustomLR1121 : public LR1121 {
     }
 
     int16_t setFrequency(float freq) override {
-      int16_t state = LR1121::setFrequency(freq);
+      // CalibImage targets the sub-GHz input only (LR1121 UM 2.1).
+      // RadioLib's two 4 MHz byte fields cannot represent either HF band.
+      int16_t state = LR1121::setFrequency(freq, freq > 1000.0f);
       // PA selection depends on the band, and set radio / tempradio don't call setTxPower
       if (state == RADIOLIB_ERR_NONE && _txPowerSet) state = setOutputPower(_txPower);
       return state;

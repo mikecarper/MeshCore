@@ -36,10 +36,7 @@ static const Module::RfSwitchMode_t rfswitch_table[] = {
   END_OF_MODE_TABLE,
 };
 
-bool radio_init() {
-  fallback_clock.begin();
-  rtc_clock.begin(Wire);
-
+static bool initRadioHardware() {
   spi.begin(P_LORA_SCLK, P_LORA_MISO, P_LORA_MOSI);
   int status = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR, RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE,
                            LORA_TX_POWER, 16, LR11X0_DIO3_TCXO_VOLTAGE);
@@ -49,15 +46,20 @@ bool radio_init() {
     return false;
   }
 
-  radio.setCRC(2);
-  radio.explicitHeader();
-  radio.setRfSwitchTable(rfswitch_dios, rfswitch_table);
+  if (radio.setCRC(2) != RADIOLIB_ERR_NONE) return false;
+  if (radio.explicitHeader() != RADIOLIB_ERR_NONE) return false;
+  if (radio.setRfSwitchTable(rfswitch_dios, rfswitch_table) != RADIOLIB_ERR_NONE) return false;
 #ifdef RX_BOOSTED_GAIN
-  radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+  if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
 #endif
+  return true;
+}
 
-  // Full RX recovery must restore this board's TCXO and DIO RF-switch table.
-  radio_driver.setDeepInitCallback(radio_init);
+bool radio_init() {
+  fallback_clock.begin();
+  rtc_clock.begin(Wire);
+  if (!initRadioHardware()) return false;
+  radio_driver.setDeepInitCallback(initRadioHardware);
   return true;
 }
 

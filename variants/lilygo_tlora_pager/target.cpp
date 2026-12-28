@@ -22,12 +22,10 @@ EnvironmentSensorManager sensors(gps);
 #define LORA_CR 5
 #endif
 
-bool radio_init() {
-  // The onboard PCF85063A shares an address with the incompatible PCF8563.
-  rtc_clock.begin();
+static bool initRadioHardware() {
   if (!board.peripheralsReady()) return false;
 #ifdef USE_SX1262
-  const bool ready = radio.std_init();
+  return radio.std_init();
 #else
   static const uint32_t pins[Module::RFSWITCH_MAX_PINS] = {
     RADIOLIB_LR11X0_DIO5, RADIOLIB_LR11X0_DIO6, RADIOLIB_NC, RADIOLIB_NC, RADIOLIB_NC
@@ -38,27 +36,29 @@ bool radio_init() {
     {LR11x0::MODE_TX_HF, {LOW, LOW}}, {LR11x0::MODE_GNSS, {LOW, LOW}},
     {LR11x0::MODE_WIFI, {LOW, LOW}}, END_OF_MODE_TABLE
   };
-  const bool ready = radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR,
-      RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE, LORA_TX_POWER, 16, 3.0f) == RADIOLIB_ERR_NONE;
-  if (ready) {
-    radio.setRfSwitchTable(pins, modes);
-    radio.explicitHeader();
-    radio.setCRC(2);
-  }
+  return radio.begin(LORA_FREQ, LORA_BW, LORA_SF, LORA_CR,
+      RADIOLIB_LR11X0_LORA_SYNC_WORD_PRIVATE, LORA_TX_POWER, 16, 3.0f) == RADIOLIB_ERR_NONE
+      && radio.setRfSwitchTable(pins, modes) == RADIOLIB_ERR_NONE
+      && radio.explicitHeader() == RADIOLIB_ERR_NONE
+      && radio.setCRC(2) == RADIOLIB_ERR_NONE;
 #endif
+}
+
+bool radio_init() {
+  // The onboard PCF85063A shares an address with the incompatible PCF8563.
+  rtc_clock.begin();
+  if (!initRadioHardware()) return false;
 #ifdef DISPLAY_CLASS
-  if (ready) {
-    // The TFT releases its shared SPI transaction before yielding. Service
-    // only the radio here: recursively entering the mesh/UI loop is unsafe.
-    display.setRenderYieldCallback([]() {
-      if (radio_driver.profiles()->needsScanService()) radio_driver.loop();
-    });
-  }
+  // The TFT releases its shared SPI transaction before yielding. Service
+  // only the radio here: recursively entering the mesh/UI loop is unsafe.
+  display.setRenderYieldCallback([]() {
+    if (radio_driver.profiles()->needsScanService()) radio_driver.loop();
+  });
 #endif
 #ifdef USE_LR1121
-  if (ready) radio_driver.setDeepInitCallback(radio_init);
+  radio_driver.setDeepInitCallback(initRadioHardware);
 #endif
-  return ready;
+  return true;
 }
 
 mesh::LocalIdentity radio_new_identity() {

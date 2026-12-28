@@ -63,7 +63,7 @@ struct CustomLR1121 {
  }
  int setCRC(int crc){assert(stage==1&&crc==2);return result();}
  int explicitHeader(){assert(stage==2);return result();}
- void setRfSwitchTable(const uint32_t (&pins)[3],const Module::RfSwitchMode_t* modes){
+ int setRfSwitchTable(const uint32_t (&pins)[3],const Module::RfSwitchMode_t* modes){
   assert(stage==3&&pins[0]==5&&pins[1]==6&&pins[2]==RADIOLIB_NC);
   assert(modes[0].mode==LR11x0::MODE_STBY&&modes[0].pins[0]==LOW&&modes[0].pins[1]==LOW);
   assert(modes[1].mode==LR11x0::MODE_RX&&modes[1].pins[0]==HIGH&&modes[1].pins[1]==LOW);
@@ -71,8 +71,9 @@ struct CustomLR1121 {
   assert(modes[3].mode==LR11x0::MODE_TX_HP&&modes[3].pins[0]==LOW&&modes[3].pins[1]==HIGH);
   assert(modes[4].mode==LR11x0::MODE_TX_HF&&modes[4].pins[0]==LOW&&modes[4].pins[1]==LOW);
   assert(modes[7].mode==0xff);
+  return result();
  }
- int setRxBoostedGainMode(bool on){assert(stage==3&&on);return result();}
+ int setRxBoostedGainMode(bool on){assert(stage==4&&on);return result();}
 };
 namespace mesh {
 struct PortableLoRaChipProbePins{unsigned nss,reset,busy;};
@@ -110,10 +111,10 @@ bool radio_init();
 @FUNCTIONS@
 int main(){
  using F=mesh::LoRaRadioFamily;
- for(unsigned failure=0;failure<=4;++failure){
+ for(unsigned failure=0;failure<=5;++failure){
   chip=CustomLR1121{};chip.fail=failure;
   assert(muziInitLR1121(chip,&SPI)==(failure==0));
-  assert(chip.stage==(failure?failure:4));
+  assert(chip.stage==(failure?failure:5));
  }
  for(auto found:{F::SX126x,F::LR1121}){
   radio_driver=Driver{};SPI=SPIClass{};mesh::probes=0;

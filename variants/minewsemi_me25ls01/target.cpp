@@ -69,13 +69,13 @@ bool radio_init() {
     return false;  // fail
   }
   
-  radio.setCRC(1);
+  if (radio.setCRC(1) != RADIOLIB_ERR_NONE) return false;
 
 #ifdef RF_SWITCH_TABLE
-  radio.setRfSwitchTable(rfswitch_dios, rfswitch_table);
+  if (radio.setRfSwitchTable(rfswitch_dios, rfswitch_table) != RADIOLIB_ERR_NONE) return false;
 #endif
 #ifdef RX_BOOSTED_GAIN
-  radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+  if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
 #endif
 
   radio_driver.setDeepInitCallback(radio_init);

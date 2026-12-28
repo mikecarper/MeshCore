@@ -53,9 +53,7 @@ static const Module::RfSwitchMode_t rfswitch_table[] = {
 };
 #endif
 
-bool radio_init() {
-  rtc_clock.begin(Wire);
-
+static bool initRadioHardware() {
 #ifdef LR11X0_DIO3_TCXO_VOLTAGE
   float tcxo = LR11X0_DIO3_TCXO_VOLTAGE;
 #else
@@ -70,19 +68,23 @@ bool radio_init() {
     return false;  // fail
   }
 
-  radio.setCRC(2);
-  radio.explicitHeader();
+  if (radio.setCRC(2) != RADIOLIB_ERR_NONE) return false;
+  if (radio.explicitHeader() != RADIOLIB_ERR_NONE) return false;
 
 #ifdef RF_SWITCH_TABLE
-  radio.setRfSwitchTable(rfswitch_dios, rfswitch_table);
+  if (radio.setRfSwitchTable(rfswitch_dios, rfswitch_table) != RADIOLIB_ERR_NONE) return false;
 #endif
 #ifdef RX_BOOSTED_GAIN
-  radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+  if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
 #endif
+  return true;
+}
 
-  radio_driver.setDeepInitCallback(radio_init);
-
-  return true;  // success
+bool radio_init() {
+  rtc_clock.begin(Wire);
+  if (!initRadioHardware()) return false;
+  radio_driver.setDeepInitCallback(initRadioHardware);
+  return true;
 }
 
 mesh::LocalIdentity radio_new_identity() {

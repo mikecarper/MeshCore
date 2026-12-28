@@ -68,14 +68,14 @@ bool radio_init() {
     return false;  // fail
   }
 
-  radio.setCRC(2);
-  radio.explicitHeader();
+  if (radio.setCRC(2) != RADIOLIB_ERR_NONE) return false;
+  if (radio.explicitHeader() != RADIOLIB_ERR_NONE) return false;
 
 #ifdef RF_SWITCH_TABLE
-  radio.setRfSwitchTable(rfswitch_dios, rfswitch_table);
+  if (radio.setRfSwitchTable(rfswitch_dios, rfswitch_table) != RADIOLIB_ERR_NONE) return false;
 #endif
 #ifdef RX_BOOSTED_GAIN
-  radio.setRxBoostedGainMode(RX_BOOSTED_GAIN);
+  if (radio.setRxBoostedGainMode(RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
 #endif
 
   // Reuse this board-specific reset and configuration sequence if a runtime
