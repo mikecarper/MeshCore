@@ -55,7 +55,9 @@
       // BUSY must stay asserted while asleep: releasing it hides the natural
       // sleep/wake witness and would permit another SPI owner to wake the chip.
 #if MC_LR_AGC_2021
-      int16_t rc=configLfClock(RADIOLIB_LR2021_LF_CLOCK_INTERNAL_RC);
+      // The owner has entered standby and checked for a late RX_DONE.
+      int16_t rc=clearRxFifo();
+      if(!rc) rc=configLfClock(RADIOLIB_LR2021_LF_CLOCK_INTERNAL_RC);
 #else
       _lfClockRestoreNeeded=true;
       int16_t rc=configLfClock(RADIOLIB_LR11X0_LF_CLK_RC | RADIOLIB_LR11X0_LF_BUSY_RELEASE_DISABLED);

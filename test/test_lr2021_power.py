@@ -196,7 +196,10 @@ int main() {
   assert(radio.tcxoVoltage==1.6f);
 #endif
   routed(radio);
-  for(int fault:{1,2,3,4,6,7}) {
+  for(int fault:{1,2,3,4,5,6,7}) {
+#ifndef LR2021_RX_BOOSTED_GAIN
+    if(fault==5) continue;
+#endif
     CustomLR2021 failed(&module);configure(failed);failed.fail=fault;
     if(fault==2 && !ExpectDcdc) {
       assert(failed.std_init() && !failed.regulator_on && failed.regulator_calls==0);

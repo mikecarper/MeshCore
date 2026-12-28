@@ -104,8 +104,10 @@ struct RadioModeConfig_t { struct { uint32_t timeout=0, irqFlags=0, irqMask=0; }
 struct Driver {
   uint32_t _activityAt=99; bool _headerSeen=true;
   int calls=0; uint8_t bytes[7]={};
-  int cad_calls=0;
-  int stageMode(int, RadioModeConfig_t*) { return 0; }
+  int cad_calls=0, clears=0, clear_error=0;
+  bool stale=true;
+  int clearRxFifo() { ++clears; if (!clear_error) stale=false; return clear_error; }
+  int stageMode(int, RadioModeConfig_t*) { assert(!stale); return 0; }
   int setLoRaCadParams(uint8_t symbols,bool preamble_only,uint8_t delta,uint8_t exit_mode,uint32_t timeout,uint8_t peak) {
     assert(symbols==2 && preamble_only && delta==0 && exit_mode==1 && timeout==3200000 && peak==56);
     ++cad_calls;
@@ -116,14 +118,18 @@ METHOD
 };
 int main() {
   Driver d;
-  assert(d.labStartRxDutyCycle(65625,6000,1,1)==-1 && d.calls==0);
-  assert(d.labStartRxDutyCycle(65625,60000,1,1)==0 && d.calls==1);
+  assert(d.labStartRxDutyCycle(65625,6000,1,1)==-1 && !d.calls && !d.clears);
+  d.clear_error=-91;
+  assert(d.labStartRxDutyCycle(65625,60000,1,1)==-91 && !d.calls && d.stale);
+  d.clear_error=0;
+  assert(d.labStartRxDutyCycle(65625,60000,1,1)==0 && d.calls==1 && d.clears==2);
   mesh::w12rxps::Timing expected;
   assert(mesh::w12rxps::encode(65625,60000,MESH_LR2021_RXPS_TRANSITION_US,expected));
   uint32_t cycle=(uint32_t(d.bytes[3])<<16)|(uint32_t(d.bytes[4])<<8)|d.bytes[5];
   assert(cycle==expected.cycle_ticks && d.bytes[6]==0 && d.cad_calls==0);
 #if MESH_LR2021_CAD_RXPS
-  assert(d.startCadRxDutyCycle(1,1)==0 && d.calls==2 && d.cad_calls==1);
+  d.stale=true;
+  assert(d.startCadRxDutyCycle(1,1)==0 && d.calls==2 && d.cad_calls==1 && d.clears==3);
   uint32_t rx=(uint32_t(d.bytes[0])<<16)|(uint32_t(d.bytes[1])<<8)|d.bytes[2];
   cycle=(uint32_t(d.bytes[3])<<16)|(uint32_t(d.bytes[4])<<8)|d.bytes[5];
   assert(rx==d.CAD_RX_TIMEOUT_TICKS && cycle==d.CAD_RX_CYCLE_TICKS);

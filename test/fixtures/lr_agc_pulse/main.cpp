@@ -49,11 +49,16 @@ struct Mod {
 };
 struct Chip {
  uint32_t tcxoDelay=1600,_maxPayloadMillis=100,_activityAt=0,irq=0;
- bool _headerSeen=false,_lfClockRestoreNeeded=false,busy=false,race=false;
+ bool _headerSeen=false,_lfClockRestoreNeeded=false,busy=false,race=false,missed_irq=false;
  int status_error=0,clock_error=0,arm_error=0,rx_error=0,mode=4,reentry_mode=4;
  unsigned spi=0,stages=0,resumes=0,standbys=0,standby_fail_at=0;Mod module{this};Mod* mod=&module;
  int16_t getStatus(uint8_t* a,uint8_t* b,uint32_t* c){assert(!busy);assert(mod->spiConfig.widths[RADIOLIB_MODULE_SPI_WIDTH_STATUS]==Module::BITS_0);++spi;*a=4;*b=uint8_t(0x60|(MC_LR_AGC_2021?mode:mode<<1));*c=irq;return status_error;}
  int16_t standby(int=0){++spi;++standbys;busy=false;mode=1;if(race)irq=MC_LR_AGC_2021?1UL<<18:8;return standbys==standby_fail_at?-92:0;}
+ unsigned clears=0;
+#if MC_LR_AGC_2021
+ int16_t clear_error=0;
+ int16_t clearRxFifo(){assert(mode==1&&!irq);++spi;++clears;return clear_error;}
+#endif
  int16_t configLfClock(int value){assert(value==0);++spi;return clock_error;}
  int16_t restoreLfClock(){int rc=configLfClock(0);if(!rc)_lfClockRestoreNeeded=false;return rc;}
  int16_t stageMode(int,RadioModeConfig_t*){assert(!busy);++spi;++stages;irq=0;return 0;}
@@ -92,7 +97,7 @@ struct RadioLibWrapper {
  uint32_t getAGCPulseSleep()const{return defaultAGCPulseSleepUs();}
  uint16_t currentPreambleLength()const{return preamble;}
  bool isChipBusy(){return _radio->busy;}
- bool hasPendingRadioInterrupt(){return _radio->irq&(_radio->agcPulsePacketDone(_radio->irq)?_radio->irq:0);}
+ bool hasPendingRadioInterrupt(){return !_radio->missed_irq&&_radio->agcPulsePacketDone(_radio->irq);}
  void admitAGCPulse(uint32_t t){_rxps_pulse.admitted(t);}
  void validateAGCScanLease(){}
  void finishAGCScanLease(){}
@@ -146,7 +151,12 @@ static void cycle(Radio& r,Chip& chip){
 }
 int main(){
  mesh::MainBoard board;
+#if MC_LR_AGC_2021
+ {Chip c;c.clear_error=-91;Radio r(c,board);r._rxps_pulse.request(micros());assert(r.startAGCPulse());
+  assert(c.clears==1&&!c.stages&&!c.module.writes&&r._rxps_pulse.failed_step==RxpsPulse::Step::Stage);}
+#endif
  {Chip c;Radio r(c,board);assert(r.defaultAGCPulseSleepUs()==3150);r._rxps_pulse.request(micros());assert(r.startAGCPulse());
+  assert(c.clears==MC_LR_AGC_2021);
   auto& bytes=c.module.bytes;assert(bytes.size()==7);assert(c.module.opcode==(MC_LR_AGC_2021?0x210:0x214));
   uint32_t rx=(bytes[0]<<16)|(bytes[1]<<8)|bytes[2];uint32_t period=(bytes[3]<<16)|(bytes[4]<<8)|bytes[5];
   assert(r._rxps_pulse.sleep_ticks==18);assert(period==(MC_LR_AGC_2021?rx+18:18));cycle(r,c);
@@ -156,7 +166,16 @@ int main(){
   assert(r._rxps_pulse.cycles==1&&!r._rxps_pulse.ok&&!r._rxps_pulse.verified
       &&r._rxps_pulse.error==RxpsPulse::ModeError&&r._rxps_pulse.failed_step==RxpsPulse::Step::SetRx);}
  {Chip c;c.irq=MC_LR_AGC_2021?32:16;Radio r(c,board);r._rxps_pulse.request(micros());assert(!r.startAGCPulse());assert(!c.module.writes&&r._rxps_pulse.defer==1);}
- {Chip c;c.race=true;Radio r(c,board);r._rxps_pulse.request(micros());r.startAGCPulse();assert(r._rxps_pulse.phase==RxpsPulse::Phase::Packet);assert(c.irq&&!c.stages&&!c.module.writes);}
+ {Chip c;c.race=true;Radio r(c,board);r._rxps_pulse.request(micros());r.startAGCPulse();assert(r._rxps_pulse.phase==RxpsPulse::Phase::Packet);assert(c.irq&&!c.clears&&!c.stages&&!c.module.writes);}
+ // A command failure after status captured RX_DONE cannot hide a packet
+ // from the reader even when no DIO edge made it to the host.
+ {Chip c;Radio r(c,board);auto& p=r._rxps_pulse;p.request(micros());assert(r.startAGCPulse());
+  c.clock_error=-91;c.missed_irq=true;c.irq=MC_LR_AGC_2021?1UL<<18:8;
+  cycle(r,c);for(int i=0;i<4;++i)r.serviceAGCPulse();
+  assert(p.phase==RxpsPulse::Phase::Packet&&c.irq&&!c.resumes&&!r._profile_repair_required);
+  assert(p.failed_step==RxpsPulse::Step::RtcStop&&p.error==-91&&!p.rtc);
+  c.irq=0;p.receiveEntry(0,micros());
+  assert(p.fail==1&&!p.ok&&!p.pending&&p.takeCompletion()==RxpsPulse::Result::Failed);}
  {Chip c;c.clock_error=-91;Radio r(c,board);r._rxps_pulse.request(micros());r.startAGCPulse();for(int i=0;i<4;++i)r.serviceAGCPulse();assert(r._rxps_pulse.fail==1&&!r._rxps_pulse.ok&&!r._rxps_pulse.pending);}
  {Chip c;c.clock_error=-91;Radio r(c,board);r._rxps_pulse.request(micros());r.startAGCPulse();for(int i=0;i<3;++i)r.serviceAGCPulse();
   c.irq=MC_LR_AGC_2021?1UL<<18:8;unsigned before=c.spi;r.serviceAGCPulse();

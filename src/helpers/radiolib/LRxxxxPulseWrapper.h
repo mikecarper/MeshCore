@@ -128,9 +128,12 @@ protected:
     uint32_t irq=0;uint8_t mode=0;rc=radio->agcPulseStatus(irq,mode);++_rxps_pulse.irq_reads;
     if(rc) { ++_rxps_pulse_retries;pulseError(rc,RxpsPulse::Step::Irq);return; }
     rc=radio->agcPulseStopClock();
-    if(rc) { ++_rxps_pulse_retries;pulseError(rc,RxpsPulse::Step::RtcStop);return; }
-    ++_rxps_pulse.rtc;
+    if(rc) { ++_rxps_pulse_retries;pulseError(rc,RxpsPulse::Step::RtcStop); }
+    else ++_rxps_pulse.rtc;
+    // Standby froze the FIFO and status already witnessed RX_DONE. Even if
+    // clock cleanup failed, keep this packet for recvRaw without needing an ISR.
     if(radio->agcPulsePacketDone(irq) || hasPendingRadioInterrupt()) { _rxps_pulse.packetOwned();state=1;return; }
+    if(rc) return;
     if(radio->agcPulseActivity(irq)) { ++_rxps_pulse.aborts;_rxps_pulse.cancelRequest(); }
     _rxps_pulse.rearming();rc=radio->startReceive();
     if(!rc) {

@@ -401,7 +401,7 @@ class CustomLR2021 : public LR2021 {
       if (status != RADIOLIB_ERR_NONE) return false;
 
     #ifdef LR2021_RX_BOOSTED_GAIN
-      setRxBoostedGainMode(LR2021_RX_BOOSTED_GAIN);
+      if (setRxBoostedGainMode(LR2021_RX_BOOSTED_GAIN) != RADIOLIB_ERR_NONE) return false;
     #endif
 
       // begin() resets the radio, including its DIO-controlled RF routing.
@@ -706,6 +706,10 @@ class CustomLR2021 : public LR2021 {
 
     int16_t launchRxDutyCycle(mesh::w12rxps::Timing t, RadioLibIrqFlags_t flags,
                               RadioLibIrqFlags_t mask, uint8_t mode) {
+      // As for continuous RX, discard bytes left by failed packet cleanup.
+      // stageMode clears IRQs but does not empty the LR2021 RX FIFO.
+      const int16_t cleared = clearRxFifo();
+      if (cleared != RADIOLIB_ERR_NONE) return cleared;
       RadioModeConfig_t cfg = {};
       cfg.receive.timeout = RADIOLIB_LR2021_RX_TIMEOUT_INF;
       cfg.receive.irqFlags = flags;
