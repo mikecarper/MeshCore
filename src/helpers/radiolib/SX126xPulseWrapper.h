@@ -12,13 +12,6 @@ class SX126xPulseWrapper : public RadioLibWrapper {
 public:
   SX126xPulseWrapper(Driver& radio, mesh::MainBoard& board)
       : RadioLibWrapper(radio, board) {}
-  bool hasProtectedReceive() override {
-#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
-    if (isOtaGfskActive()) return false;
-#endif
-    // LoRa preamble and header holds expire in the chip's isReceiving().
-    return isInRecvMode() && isPacketPendingOrReceiving();
-  }
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
   bool supportsOtaGfsk() const override { return supportsRadioDeepInit(); }
 

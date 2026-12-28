@@ -166,6 +166,9 @@ protected:
       }
       _rx_ps_armed = false;
       _rx_hold_continuous = false;
+      // Recovery entered standby. Residual flags cannot protect a live RX.
+      _irq_probe_failures = 0;
+      requestRestartRecv();
       n_recv_errors++;
       return false;
     }

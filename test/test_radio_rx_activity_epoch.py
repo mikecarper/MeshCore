@@ -237,12 +237,12 @@ int main(){
  chip.irq=ACTIVITY_HEADER_ERROR;
  assert(!chip.isReceiving()&&!chip._headerSeen&&chip._activityAt==0);
  assert(!(chip.irq&ACTIVITY_HEADER_ERROR));
+#endif
  // A fresh preamble may already be present when the old header disappears.
  chip.irq=ACTIVITY_HEADER;assert(chip.isReceiving());
  now_ms+=chip._preambleMillis+1;
  chip.irq=ACTIVITY_PREAMBLE;assert(chip.isReceiving()&&!chip._headerSeen);
  assert(chip._activityAt==now_ms);
-#endif
 }
 '''
 
@@ -361,11 +361,9 @@ class RadioRxActivityEpochTests(unittest.TestCase):
     with self.assertRaises(AssertionError)as failure:
      compile_run(build_source(family,remove_reset=True)+CHECKS,
                  ['-DESP32_PLATFORM=1','-DRADIO_CLASS='+family])
-    # SX126x also recovers at the next preamble probe. The old latch must
+    # The next preamble probe also recovers. The old latch must
     # still be retired at RX entry, before that probe.
-    failure_text=('new preamble must survive the actual due scanner' if family.startswith('CustomLR')
-                  else 'RX entry must retire old activity latches')
-    self.assertIn(failure_text,str(failure.exception))
+    self.assertIn('RX entry must retire old activity latches',str(failure.exception))
 
  def test_actual_normal_receive_success_failure_activity_ttl_and_header_error(self):
   for family in FAMILIES:

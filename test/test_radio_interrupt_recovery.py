@@ -183,8 +183,7 @@ struct RadioLibWrapper {
  bool _rx_ps_continuous_fallback=false, _nf_calib_active=false;
  bool rxps_hardware=true;
  bool supportsRxPowerSaving()const{return rxps_hardware;}
- bool sx126x_late_irq_guard=true;
- bool preserveActiveReceiveOnLateIrq()const{return sx126x_late_irq_guard;}
+ bool usesLR1121Policy()const{return true;}
  bool _primary_receive_preempt=false;
  uint32_t _rx_ps_eff_rx_us=0, _rx_ps_eff_sleep_us=0;
  float _last_snr=0, _last_rssi=0;
@@ -915,38 +914,63 @@ int main(){
                     ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=UniversalLoRaRadio",
                      "-DMESH_RADIO_AUTO_FAMILY=1", "-DMESH_RADIO_AUTO_SX1268=1"])
 
-    def universal_sx127x_late_irq_checks(self):
-        checks = self.sx126x_late_irq_checks().split("int main(){", 1)[0]
-        return checks + r'''
+    def test_late_irq_preserves_sx127x_and_lr11x0_receptions(self):
+        # Use the selected chip's real activity logic in both fixed and
+        # runtime-selected builds. Transport and the ISR are simulated.
+        start = self.sx126x_late_irq_checks().split("int main(){", 1)[0]
+        for chip in ("CustomSX1276", "CustomLR1110", "CustomLR1121"):
+            source = self.source(sx126x=chip)
+            if chip == "CustomSX1276":
+                driver = (ROOT / "src/helpers/radiolib/CustomSX1276.h").read_text()
+                defines = driver[driver.index("#define RH_RF95_MODEM_STATUS_CLEAR"):
+                                 driver.index("class CustomSX1276")]
+                model = '''
+ bool _active=false, _activityExpired=false;
+ uint8_t getModemStatus(){++activity_probes;return irq;}
+''' + method(driver, "void resetReceiveActivity()")
+                activity = "1u,2u,4u,8u"
+            else:
+                defines = '''
+#define RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED 16
+#define RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID 32
+#define RADIOLIB_LR11X0_IRQ_HEADER_ERR 64
+'''
+                model = "void clearIrqState(uint32_t flags){irq &= ~flags;}"
+                activity = "16u,32u"
+            source = defines + source.replace(" unsigned activity_probes=0;",
+                " unsigned activity_probes=0;\n" + model + "\n")
+            checks = start + r'''
 int main(){
  uint8_t bytes[16]={};
- auto* w=staleEvent();
- w->rxps_hardware=false; // The selected SX127x backend has no duty-cycle RX.
- w->sx126x_late_irq_guard=false;
- w->chip.irq=16;
- assert(w->recvRaw(bytes,sizeof(bytes))==0);
- assert(w->chip.arms==2&&"SX127x must retain its original IRQ rearm behavior");
- assert(w->chip.activity_probes==0&&w->chip.irq==0&&w->state==STATE_RX);
- delete w;
+ for(uint32_t flags:{@ACTIVITY@}){
+   auto* w=staleEvent();w->chip.irq=flags;
+   assert(w->recvRaw(bytes,sizeof(bytes))==0);
+   assert(w->chip.arms==1&&w->chip.irq==flags&&w->chip.reads==1);
+   w->chip.rx_status=1;gpio_levels[3]=true;w->chip.callback();
+   assert(w->recvRaw(bytes,sizeof(bytes))==4);
+   assert(w->chip.reads==2&&w->chip.arms==2&&!w->hasPendingRadioInterrupt());
+   delete w;
+ }
+#if @LR11X0@
+ // An asserted DIO can report a terminal error even in continuous RX.
+ auto* w=staleEvent();w->chip.irq=16;gpio_levels[3]=true;
+ assert(w->recvRaw(bytes,sizeof(bytes))==0&&w->chip.arms==2);
+ gpio_levels[3]=false;delete w;
+#endif
 }
 '''
+            checks = checks.replace("@ACTIVITY@", activity).replace(
+                "@LR11X0@", str(int(chip.startswith("CustomLR"))))
+            modes = [["-DRADIO_CLASS="+chip]]
+            if chip != "CustomLR1110":
+                modes.append(["-DRADIO_CLASS=UniversalLoRaRadio", "-DMESH_RADIO_AUTO_FAMILY=1",
+                              "-DMESH_RADIO_AUTO_LR1121=1" if chip == "CustomLR1121"
+                              else "-DMESH_RADIO_AUTO_SX127X=1"])
+            for mode in modes:
+                with self.subTest(chip=chip, mode=mode):
+                    compile_run(source+checks, ["-DESP32_PLATFORM=1", *mode])
 
-    def test_universal_sx127x_does_not_use_the_sx126x_late_irq_guard(self):
-        compile_run(self.source(sx126x=True)+self.universal_sx127x_late_irq_checks(),
-                    ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=UniversalLoRaRadio",
-                     "-DMESH_RADIO_AUTO_FAMILY=1"])
-
-    def test_removing_universal_runtime_family_gate_changes_sx127x_rearm(self):
-        source = self.source(sx126x=True)
-        self.assertEqual(source.count("        && preserveActiveReceiveOnLateIrq()\n"), 1)
-        source = source.replace("        && preserveActiveReceiveOnLateIrq()\n", "")
-        with self.assertRaises(AssertionError) as failure:
-            compile_run(source+self.universal_sx127x_late_irq_checks(),
-                        ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=UniversalLoRaRadio",
-                         "-DMESH_RADIO_AUTO_FAMILY=1"])
-        self.assertIn("SX127x must retain its original IRQ rearm behavior", str(failure.exception))
-
-    def test_stale_irq_guard_does_not_change_other_platforms_or_phys(self):
+    def test_stale_irq_guard_does_not_change_other_platforms(self):
         checks = r'''
 int main(){
  CustomSX1262Wrapper w;assert(w.registerInterruptAction());uint8_t bytes[16]={};
@@ -957,9 +981,7 @@ int main(){
  assert(w.chip.activity_probes==0);
 }
 '''
-        for defines in ([], ["-DNRF52_PLATFORM=1"], ["-DSTM32_PLATFORM=1"],
-                        ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomSX1276"],
-                        ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomLR1110"]):
+        for defines in ([], ["-DNRF52_PLATFORM=1"], ["-DSTM32_PLATFORM=1"]):
             with self.subTest(defines=defines):
                 compile_run(self.source(sx126x=True)+checks,defines)
 

@@ -252,15 +252,16 @@ class CustomLR1121 : public LR1121 {
         return false;
       }
       if (!header && _headerSeen) {
-        // something cleared the header flag, reset our state.
-        _activityAt = 0; _headerSeen = false;
-        return false;
+        // The next preamble may already be present in this same sample.
+        _activityAt = 0;
+        _headerSeen = false;
       }
       if (header) {
         if (!_headerSeen) { _headerSeen = true; _activityAt = now; };
         if (now - _activityAt > _maxPayloadMillis) {
           MESH_DEBUG_PRINTLN("Clearing header IRQ after %ums", _maxPayloadMillis);
-          clearIrqState(RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED | RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID | RADIOLIB_LR11X0_IRQ_HEADER_ERR);
+          // A header error arriving since the status read still needs recovery.
+          clearIrqState(RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED | RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID);
           _activityAt = 0; _headerSeen = false;
           return false;
         }

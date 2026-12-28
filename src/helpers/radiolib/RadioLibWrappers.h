@@ -115,7 +115,6 @@ protected:
   bool claimRadioInterrupt();
   PhysicalLayer* _radio;
 #if defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY
-  virtual bool preserveActiveReceiveOnLateIrq() const { return false; }
   virtual float initialProfileFrequency(float preferred) const { return preferred; }
 #endif
 #if defined(MESH_RADIO_AUTO_LR1121) && MESH_RADIO_AUTO_LR1121
@@ -764,6 +763,15 @@ public:
   }
   virtual bool isRxPowerSavingRfRxDisabled() const { return false; }
   bool isChannelActive(bool leave_standby_for_tx = false);
+
+  bool hasProtectedReceive() override {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+    if (isOtaGfskActive()) return false;
+#endif
+    // At the CAD deadline protect only an IRQ or the driver's bounded
+    // LoRa preamble/header hold. Do not run another scan or sample RSSI.
+    return isInRecvMode() && isPacketPendingOrReceiving();
+  }
 
   bool isReceiving() override {
     if (isReceivingPacket()) return true;

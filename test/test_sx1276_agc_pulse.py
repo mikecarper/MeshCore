@@ -81,7 +81,12 @@ struct Module {
   void packet() { pending=true;registers[0x12]|=0x40;fifo={1,2,3,4,5}; }
   void setRfSwitchState(int) { ++switch_writes; }
 };
-struct CustomSX1276 { Module* mod;explicit CustomSX1276(Module* m):mod(m){} Module* getMod(){return mod;} };
+struct CustomSX1276 {
+  Module* mod;unsigned activity_resets=0;
+  explicit CustomSX1276(Module* m):mod(m){}
+  Module* getMod(){return mod;}
+  void resetReceiveActivity(){++activity_resets;}
+};
 struct Wrapper {
   CustomSX1276* _radio;
   RxpsPulse _rxps_pulse;
@@ -118,6 +123,7 @@ static void normal() {
   const int waking_calls=m.calls;now_us+=999;w.serviceAGCPulse();assert(m.calls==waking_calls);
   ++now_us;w.serviceAGCPulse();assert((m.registers[1]&7)==5);
   w.drain();assert(!w._rxps_pulse.pending&&w._rxps_pulse.ok==1&&w._rxps_pulse.verified==1);
+  assert(r.activity_resets==1);
   assert(w._rxps_pulse.takeCompletion()==RxpsPulse::Result::Applied);
   assert(!w._rxps_pulse.low&&!w._rxps_pulse.high&&!w._rxps_pulse.wake&&!w._rxps_pulse.rtc&&!w._rxps_pulse.busy_high.n);
   assert(w.lease_admit==1&&w.lease_validate==1&&w.lease_finish==1);
@@ -147,6 +153,31 @@ static void activity() {
   assert(w.start());assert(!m.sleep_writes);w.drain();
   assert(!w._rxps_pulse.pending&&!w._rxps_pulse.ok&&w._rxps_pulse.cancel);
   assert(w._rxps_pulse.takeCompletion()==RxpsPulse::Result::Deferred);unchanged(m);
+}
+static void recovering_rx() {
+  for(uint8_t bit:std::vector<uint8_t>{1,2,4,8}){
+    Module m;CustomSX1276 r(&m);Wrapper w(r);
+    // An SPI error before standby leaves the modem listening. The next
+    // packet can start during the recovery delay, before RX_DONE is set.
+    m.fail_call=1;
+    assert(w.start()&&w._rxps_pulse.phase==RxpsPulse::Phase::Recovery);
+    m.registers[0x18]=bit;
+    now_us+=1000;w.serviceAGCPulse();
+    assert(!w._rxps_pulse.pending&&!w._rxps_pulse.packet);
+    assert(w.state==1&&!m.mode_writes&&!m.switch_writes&&!m.sleep_writes);
+    assert(!r.activity_resets);
+    assert(w._rxps_pulse.takeCompletion()==RxpsPulse::Result::Failed);
+    assert(w.lease_validate==1&&w.lease_finish==1);
+    assert(!w._profile_repair_required&&!w._rx_retry_pending);
+    m.packet();w.serviceAGCPulse();
+    assert(m.pending&&m.fifo.size()==5&&(m.registers[0x12]&0x40));unchanged(m);
+  }
+  // A complete packet already waiting in the FIFO needs normal handoff.
+  Module m;CustomSX1276 r(&m);Wrapper w(r);m.fail_call=1;
+  assert(w.start());m.packet();m.pending=false;m.registers[0x18]=8;
+  now_us+=1000;w.serviceAGCPulse();
+  assert(w._rxps_pulse.phase==RxpsPulse::Phase::Packet&&m.fifo.size()==5);
+  assert(!m.mode_writes&&!m.switch_writes);
 }
 static void faults() {
   Module baseline;CustomSX1276 b(&baseline);Wrapper normal_wrapper(b);assert(normal_wrapper.start());normal_wrapper.drain();
@@ -185,6 +216,7 @@ static void context() {
 int main(int argc,char** argv){
   assert(argc==2);std::string name=argv[1];
   if(name=="normal")normal();else if(name=="packets")packets();else if(name=="activity")activity();
+  else if(name=="recovering_rx")recovering_rx();
   else if(name=="faults")faults();else if(name=="bounded")bounded();else if(name=="context")context();else assert(false);
   std::cout<<"PASS "<<name<<"\n";
 }
@@ -210,6 +242,7 @@ class Tests(unittest.TestCase):
     def test_checked_sleep_host_timer_and_RX_restore_without_fake_busy_witness(self):self.case('normal')
     def test_packet_before_during_standby_and_after_RX_preserves_FIFO_IRQ(self):self.case('packets')
     def test_activity_defers_before_writes_and_partial_standby_cannot_claim_applied(self):self.case('activity')
+    def test_recovery_keeps_live_RX_out_of_stopped_packet_handoff(self):self.case('recovering_rx')
     def test_every_actual_SPI_failure_preserves_first_error_and_checked_recovery(self):self.case('faults')
     def test_persistent_read_write_or_PLL_failure_is_bounded_and_not_applied(self):self.case('bounded')
     def test_profile_cancellation_wrong_modem_CAD_and_timer_wrap_stay_honest(self):self.case('context')

@@ -30,8 +30,6 @@ class UniversalLoRaRadio : public mesh::Radio {
       return RX_POWERSAVING_CAPTURE_COST_SYMBOLS;
     }
 #endif
-   protected:
-    bool preserveActiveReceiveOnLateIrq() const override { return true; }
   };
 #if MESH_RADIO_AUTO_SX1268
   class SX1268Backend : public CustomSX1268Wrapper {
@@ -40,7 +38,6 @@ class UniversalLoRaRadio : public mesh::Radio {
         : CustomSX1268Wrapper(radio, board) {}
     bool validateProfile(const mesh::RadioProfileParams& params) const override;
    protected:
-    bool preserveActiveReceiveOnLateIrq() const override { return true; }
     float initialProfileFrequency(float preferred) const override {
       return mesh::autoLoRaInitialFrequency(mesh::LoRaRadioFamily::SX1268, preferred);
     }

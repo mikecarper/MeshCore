@@ -4119,9 +4119,7 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
     }
     // Retry a transient IRQ-status probe before rearming/clearing hardware.
     if (_loop_event_pending) return 0;
-    #if defined(ESP32_PLATFORM) && (MESH_RADIO_PROFILE_CHIP == 1262 \
-        || MESH_RADIO_PROFILE_CHIP == 1268 || MESH_RADIO_PROFILE_CHIP == 68 \
-        || (defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY))
+    #if defined(ESP32_PLATFORM)
     // DIO may reveal RX_DONE before its edge ISR publishes. Servicing that
     // packet can leave a late software event for an already-cleared IRQ.
     // Its bounded empty probes must not restart RX over a newer packet.
@@ -4132,12 +4130,17 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
         // The AGC pulse already put the chip in standby before handing
         // off its IRQ. Any remaining preamble/header belongs to that window.
         && !agc_handoff
-#if defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY
-        // Select this workaround by chip family, independently of whether
-        // its wrapper offers duty-cycle RX (SX1268 currently does not).
-        && preserveActiveReceiveOnLateIrq()
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+        && !_ota_gfsk
 #endif
+#if MESH_RADIO_PROFILE_CHIP == 1110 || MESH_RADIO_PROFILE_CHIP == 1121
+        // LR11x0 also maps header errors to DIO in continuous receive.
+        && !hasAssertedRadioInterrupt()
+#elif defined(MESH_RADIO_AUTO_LR1121) && MESH_RADIO_AUTO_LR1121
+        && ((!_rx_ps_armed && !usesLR1121Policy()) || !hasAssertedRadioInterrupt())
+#else
         && (!_rx_ps_armed || !hasAssertedRadioInterrupt())
+#endif
         && !isChipBusy() && isReceivingPacket()) return 0;
     #endif
     #if defined(USE_LR2021)

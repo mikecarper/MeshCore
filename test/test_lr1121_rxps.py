@@ -494,6 +494,7 @@ class LR1121RxpsTests(unittest.TestCase):
         base_methods = "\n".join(body(generic, signature).replace("RadioLibWrapper::", "")
                                  for signature in (
                                      "bool RadioLibWrapper::isPacketReady()",
+                                     "void RadioLibWrapper::requestRestartRecv()",
                                      "void RadioLibWrapper::finishReceiveProcessing()",
                                      "mesh::RadioParamApplyResult RadioLibWrapper::trySetRxPowerSaving(",
                                  ))

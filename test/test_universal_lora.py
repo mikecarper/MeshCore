@@ -478,14 +478,12 @@ class alignas(64) RadioLibWrapper : public mesh::Radio {
   PhysicalLayer* _radio;
   unsigned family_;
   mesh::RadioProfiles profile_;
-  virtual bool preserveActiveReceiveOnLateIrq() const { return false; }
   virtual bool usesLR1121Policy() const { return false; }
   virtual float initialProfileFrequency(float preferred) const { return preferred; }
   virtual bool checkBeaconOutputPower(float, int8_t power) const { return power >= -9 && power <= 22; }
   ~RadioLibWrapper() { --live_backends; selected=nullptr; }
  public:
   static RadioLibWrapper* selected;
-  bool lateIrqGuardForTest() const { return preserveActiveReceiveOnLateIrq(); }
   bool lr1121PolicyForTest() const { return usesLR1121Policy(); }
   virtual float rxPowerSavingCaptureCostSymbols() const { return rxPowerSavingDefaultCaptureCost(); }
   float profileInitialForTest(float preferred) const { return initialProfileFrequency(preferred); }
@@ -821,7 +819,6 @@ int main(int argc,char** argv) {
     assert(radio.family()==chosen);
     assert(std::strcmp(radio.familyName(),family==1121?"LR1121":family==1268?"SX1268":family==126?"SX126x":"SX127x")==0);
     assert(std::strcmp(radio.chipName(),radio.familyName())==0);
-    assert(RadioLibWrapper::selected->lateIrqGuardForTest()==(family!=127 && family!=1121));
     assert(RadioLibWrapper::selected->lr1121PolicyForTest()==(family==1121));
 #if MESH_RADIO_AUTO_LR1121
     assert(!radio.setLR1121Initializer(initializeLR,deepInitCallback));

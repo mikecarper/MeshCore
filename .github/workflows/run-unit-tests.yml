@@ -956,6 +956,9 @@ jobs:
           python3 -B test/test_meshtracker_x1_battery.py -v
           python3 -B test/test_drv2605_power.py -v
           python3 -B test/test_radio_interrupt_recovery.py -v
+          python3 -B test/test_lr11x0_rx_activity.py -v
+          python3 -B test/test_lr2021_late_irq.py -v
+          python3 -B test/test_sx1276_rx_activity.py -v
           python3 -B test/test_radio_rx_activity_epoch.py -v
           python3 -B test/test_esp32_radio_trace.py -v
           python3 -B test/test_esp32_radio_trace_cli.py -v

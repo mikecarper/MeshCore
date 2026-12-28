@@ -13,6 +13,9 @@
 #define RH_RF95_MODEM_STATUS_SIGNAL_DETECTED     0x01
 
 class CustomSX1276 : public SX1276 {
+    uint32_t _preambleMillis = 66, _maxPayloadMillis = 3934;
+    uint32_t _activityAt = 0;
+    bool _active = false, _headerSeen = false, _activityExpired = false;
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
     // Service the 64-byte FIFO in 32-byte bursts. The length and CRC are
     // handled by the packet engine, so the over-the-air format is unchanged.
@@ -45,15 +48,28 @@ class CustomSX1276 : public SX1276 {
     }
 
     void disableGfskFifo() { _gfsk_fifo = false; }
+#endif
+
+    void setReceiveLimits(uint32_t preamble, uint32_t payload) {
+      _preambleMillis = preamble;
+      _maxPayloadMillis = payload;
+    }
+
+    void resetReceiveActivity() { _active = false; }
 
     int16_t startReceive() override {
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
       if (_gfsk_fifo) {
         _gfsk_rx_len = _gfsk_rx_read = 0;
         _gfsk_rx_ready = false;
       }
-      return SX1276::startReceive();
+#endif
+      const int16_t result = SX1276::startReceive();
+      if (result == RADIOLIB_ERR_NONE) resetReceiveActivity();
+      return result;
     }
 
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
     int16_t startTransmit(const uint8_t* data, size_t len, uint8_t addr = 0) override {
       if (!_gfsk_fifo) return SX1276::startTransmit(data, len, addr);
       if (!len || len > sizeof(_gfsk_rx)) return RADIOLIB_ERR_PACKET_TOO_LONG;
@@ -225,10 +241,28 @@ class CustomSX1276 : public SX1276 {
     }
 
     bool isReceiving() {
-      return (getModemStatus() &
-         (RH_RF95_MODEM_STATUS_SIGNAL_DETECTED
-        | RH_RF95_MODEM_STATUS_SIGNAL_SYNCHRONIZED
-        | RH_RF95_MODEM_STATUS_HEADER_INFO_VALID)) != 0;
+      const uint8_t status = getModemStatus();
+      if (!(status & (RH_RF95_MODEM_STATUS_SIGNAL_DETECTED
+          | RH_RF95_MODEM_STATUS_SIGNAL_SYNCHRONIZED
+          | RH_RF95_MODEM_STATUS_RX_ONGOING
+          | RH_RF95_MODEM_STATUS_HEADER_INFO_VALID))) {
+        resetReceiveActivity();
+        return false;
+      }
+      // ModemStat is live. Keep an expired phase expired until the modem
+      // clears it, progresses to a header, or successfully enters RX again.
+      const bool header = status & RH_RF95_MODEM_STATUS_HEADER_INFO_VALID;
+      const uint32_t now = millis();
+      if (!_active || header != _headerSeen) {
+        _activityAt = now;
+        _active = true;
+        _headerSeen = header;
+        _activityExpired = false;
+      }
+      if (now - _activityAt > (header ? _maxPayloadMillis : _preambleMillis)) {
+        _activityExpired = true;
+      }
+      return !_activityExpired;
     }
 
     int tryScanChannel(unsigned long timeout_ms, mesh::MainBoard& board) {

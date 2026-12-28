@@ -178,9 +178,17 @@ protected:
       const int16_t rc=pulseSX127xSnapshot(mode,irq,activity);
       if(rc) { pulseSX127xFailure(rc,RxpsPulse::Step::Recovery);return; }
       _sx127x_pulse_mode_prefix=mode&0xF8;
-      if((irq&RADIOLIB_SX127X_CLEAR_IRQ_FLAG_RX_DONE) || hasPendingRadioInterrupt()
-          || ((mode&7)==RADIOLIB_SX127X_RXCONTINUOUS && activity)) {
+      if((irq&RADIOLIB_SX127X_CLEAR_IRQ_FLAG_RX_DONE) || hasPendingRadioInterrupt()) {
         _rxps_pulse.cancelRequest();_rxps_pulse.packetOwned();state=1;return;
+      }
+      if((mode&7)==RADIOLIB_SX127X_RXCONTINUOUS && activity) {
+        // A failed command can leave continuous RX running. The partial
+        // frame still needs its real RX_DONE. A stopped FIFO handoff here
+        // would restart the modem after three empty probes.
+        _rxps_pulse.cancelRequest();
+        validateAGCScanLease();_rxps_pulse.receiveEntry(RADIOLIB_ERR_NONE,now);
+        state=1;_startrx_fails=0;_rx_retry_pending=false;_rx_retry_delay_ms=0;
+        finishAGCScanLease();return;
       }
     }
     if(!_sx127x_pulse_resume_stage) {
@@ -201,6 +209,7 @@ protected:
       mod->setRfSwitchState(Module::MODE_RX);
       rc=pulseSX127xSetMode(RADIOLIB_SX127X_RXCONTINUOUS);
       if(rc) { pulseSX127xFailure(rc,RxpsPulse::Step::SetRx);return; }
+      static_cast<CustomSX1276*>(_radio)->resetReceiveActivity();
       _sx127x_pulse_resume_stage=2;_sx127x_pulse_wake_at=static_cast<uint32_t>(micros());
       _rxps_pulse.rearming();return;
     }
@@ -239,11 +248,15 @@ protected:
     return static_cast<CustomSX1276*>(_radio)->receiveDirect();
   }
   bool applyParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
-    return ((CustomSX1276 *)_radio)->setFrequency(freq) == RADIOLIB_ERR_NONE
-        && ((CustomSX1276 *)_radio)->setSpreadingFactor(sf) == RADIOLIB_ERR_NONE
-        && ((CustomSX1276 *)_radio)->setBandwidth(bw) == RADIOLIB_ERR_NONE
-        && ((CustomSX1276 *)_radio)->setCodingRate(cr) == RADIOLIB_ERR_NONE
-        && updatePreamble(sf, bw);
+    auto* radio = static_cast<CustomSX1276*>(_radio);
+    if (radio->setFrequency(freq) != RADIOLIB_ERR_NONE
+        || radio->setSpreadingFactor(sf) != RADIOLIB_ERR_NONE
+        || radio->setBandwidth(bw) != RADIOLIB_ERR_NONE
+        || radio->setCodingRate(cr) != RADIOLIB_ERR_NONE
+        || !updatePreamble(sf, bw)) return false;
+    const auto limits = calcMaxPacketMillis(sf, bw, cr, preambleLengthForParams(sf, bw));
+    radio->setReceiveLimits(limits.preambleMillis, limits.payloadMillis);
+    return true;
   }
 
 public:
