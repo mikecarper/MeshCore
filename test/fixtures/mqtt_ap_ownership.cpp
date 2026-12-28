@@ -46,8 +46,16 @@ struct WiFiEventInfo_t{
  struct{struct{struct{uint32_t addr=1;}ip;}ip_info;}got_ip;
  struct{uint8_t reason=1;}wifi_sta_disconnected;
 };
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2
+constexpr int STA_CONNECTED_BIT=1<<4,STA_HAS_IP_BIT=1<<5;
+#endif
 struct WiFiClass{
  int state=WL_CONNECTED;
+ std::function<void(WiFiEvent_t,WiFiEventInfo_t)> callback;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2
+ int bits=STA_CONNECTED_BIT|STA_HAS_IP_BIT;
+ int getStatusBits()const{return bits;}
+#endif
  // Match Arduino-ESP32 2.0.17 enableSTA's getMode snapshot plus mode call.
  // This is not an atomic SDK OR. An AP observed before the snapshot survives;
  // stable AP deferral must use the SDK guard even with a stale OFF facade.
@@ -61,11 +69,12 @@ struct WiFiClass{
  }
  bool mode(int value){++mode_writes;driver_initialized=facade_started=true;sdk_mode=value;return true;}
  void setAutoConnect(bool){++autoconnect_writes;}
- template<class T>void onEvent(T){++event_registers;}
+ template<class T>void onEvent(T fn){callback=fn;++event_registers;}
  int status(){return state;}
  void disconnect(){++station_disconnects;state=WL_DISCONNECTED;}
  bool setSleep(int mode){++cache_writes;cached_ps=mode;return true;}
 }WiFi;
+#include <helpers/esp32/WiFiStationStatus.h>
 // These scenarios exercise normal association and AP ownership without a DNS stall.
 void noteObserverWifiLink(bool) {}
 void probeObserverDns(uint32_t, bool) {}
@@ -130,6 +139,7 @@ struct MQTTBridge{
  int slot_work=0;
  bool initializeWiFiInTask();bool waitUnlessStopping(uint32_t delay_ms);
  bool handleWiFiConnection(unsigned long now);
+ bool isNetworkUp() const;
  void mqttTaskLoop(){
 @TASK_START@
   while(true){
@@ -192,6 +202,38 @@ int main(int argc,char** argv){
   race_ap=true;assert(!bridge.initializeWiFiInTask());
   assert(sdk_mode==WIFI_AP_STA&&event_registers==0&&reconnect_writes==0&&station_begins==0);
   race_ap=false;sdk_mode=WIFI_STA;assert(bridge.initializeWiFiInTask());assert(event_registers==1);
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 2
+ }else if(scenario=="auth_expire"){
+  now_ms=50000;
+  bridge._last_wifi_status=WL_CONNECTED;
+  bridge.outage={};
+  assert(bridge.initializeWiFiInTask()&&bridge.isNetworkUp());
+  assert(station_begins==0);
+  // On AUTH_EXPIRE Arduino 2.0.17 clears link bits but retains WL_CONNECTED.
+  WiFi.bits=0;
+  WiFiEventInfo_t info{};
+  info.wifi_sta_disconnected.reason=2;
+  WiFi.callback(ARDUINO_EVENT_WIFI_STA_DISCONNECTED,info);
+  assert(WiFi.status()==WL_CONNECTED&&!bridge.isNetworkUp());
+  assert(!bridge.handleWiFiConnection(++now_ms));
+  assert(bridge.outage.down&&bridge.outage.reason==2&&station_begins==0);
+  now_ms+=10001;
+  assert(!bridge.handleWiFiConnection(now_ms)&&station_begins==0);
+  now_ms+=10001;
+  assert(!bridge.handleWiFiConnection(now_ms)&&station_begins==1);
+  assert(station_disconnects==1);
+  WiFi.state=WL_CONNECTED;
+  WiFi.bits=STA_CONNECTED_BIT;
+  assert(!bridge.isNetworkUp());
+  WiFi.bits|=STA_HAS_IP_BIT;
+  WiFi.callback(ARDUINO_EVENT_WIFI_STA_GOT_IP,{});
+  now_ms+=10001;
+  assert(bridge.handleWiFiConnection(now_ms)&&bridge.isNetworkUp());
+  assert(!bridge.outage.down&&station_begins==1);
+  // A worker restart with the same stale status must start its own join.
+  WiFi.bits=0;
+  assert(bridge.initializeWiFiInTask()&&station_begins==2);
+#endif
  }else if(scenario=="changed_credentials"){
   // A different saved tuple must replace an old, still-connected station.
   bridge._wifi_credentials_changed=true;

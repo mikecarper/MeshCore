@@ -19,13 +19,18 @@ size_t strlcpy(char* out, const char* value, size_t capacity) {
 struct IP {
   std::string toString() const { return "192.168.0.2"; }
 };
+#define ESP_ARDUINO_VERSION_MAJOR 2
+constexpr int STA_CONNECTED_BIT = 16, STA_HAS_IP_BIT = 32;
 struct {
   int state = WL_DISCONNECTED;
+  int flags = STA_CONNECTED_BIT | STA_HAS_IP_BIT;
+  int getStatusBits() const { return flags; }
   int status() const { return state; }
   std::string SSID() const { return "iot"; }
   IP localIP() const { return {}; }
   int RSSI() const { return -48; }
 } WiFi;
+#include <helpers/esp32/WiFiStationStatus.h>
 namespace mesh {
 namespace wireless {
 enum { WiFi = 1 };
@@ -133,6 +138,9 @@ int main() {
   WiFi.state = WL_CONNECTED;
   assert(mesh.getWiFiStatus(reply));
   assert(strcmp(reply, "> WiFi: connected to 'iot'; IP: 192.168.0.2; signal: -48 dBm") == 0);
+  WiFi.flags = 0;  // AUTH_EXPIRE can leave the old SDK status and IP cached.
+  assert(mesh.getWiFiStatus(reply) && strcmp(reply, "> WiFi: disconnected from 'iot'") == 0);
+  WiFi.flags = STA_CONNECTED_BIT | STA_HAS_IP_BIT;
   WiFi.state = WL_DISCONNECTED;
   assert(mesh.getWiFiStatus(reply) && strcmp(reply, "> WiFi: disconnected from 'iot'") == 0);
   portal._mode = WebConfigServer::MODE_SETUP;

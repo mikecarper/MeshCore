@@ -8,6 +8,7 @@
 #include "WifiTxPowerPolicy.h"
 #include "esp32/WiFiStationPolicy.h"
 #include "esp32/WiFiStationPower.h"
+#include "esp32/WiFiStationStatus.h"
 
 #include <atomic>
 #include <climits>
@@ -326,7 +327,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
     return started;
   }
   const char* statusName() const override {
-    switch (WiFi.status()) {
+    switch (mesh::wifi::stationStatus()) {
       case WL_CONNECTED: return "connected";
       case WL_NO_SSID_AVAIL: return "no_ssid";
       case WL_CONNECT_FAILED: return "connect_failed";
@@ -336,7 +337,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
       default: return "unknown";
     }
   }
-  int statusCode() const override { return (int)WiFi.status(); }
+  int statusCode() const override { return (int)mesh::wifi::stationStatus(); }
 
   bool configValid(const char* wifi_ssid) const override {
     return wifi_ssid && wifi_ssid[0] != '\0';
@@ -468,7 +469,7 @@ class WiFiNetworkLink final : public NetworkLinkBase {
     return transitioned ? NetworkTransition::Down : NetworkTransition::None;
   }
 
-  bool isConnected() const override { return WiFi.status() == WL_CONNECTED; }
+  bool isConnected() const override { return mesh::wifi::stationStatus() == WL_CONNECTED; }
   IPAddress localIP() const override { return WiFi.localIP(); }
   int rssi() const override { return isConnected() ? WiFi.RSSI() : INT_MIN; }
   bool resolveHost(const char* hostname, IPAddress& address) const override {

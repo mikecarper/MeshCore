@@ -398,6 +398,96 @@ int main() {
 '''
 
 
+class ObserverDnsTests(unittest.TestCase):
+    def test_stall_recovery_uses_current_dns_evidence(self):
+        bridge = (ROOT / BRIDGE).read_text()
+        methods = bridge[bridge.index("struct ObserverWifiStall {"):
+                         bridge.index("}  // namespace", bridge.index("struct ObserverWifiStall {"))]
+        source = r'''
+#include <cassert>
+#include <helpers/LinkStallPolicy.h>
+#include <helpers/esp32/WiFiCoordinator.h>
+using portMUX_TYPE = int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p) ((void)0)
+#define portEXIT_CRITICAL(p) ((void)0)
+using ip_addr_t = int;
+using esp_err_t = int;
+using err_t = int;
+constexpr int ERR_INPROGRESS = -5, ESP_OK = 0;
+constexpr uint32_t minute = 60000;
+uint32_t now = 1000;
+uint32_t millis() { return now; }
+const char* kNtpBuiltinFallbacks[] = {"ntp.example"};
+void (*callback)(const char*, const ip_addr_t*, void*);
+void* ticket;
+int dns_result = ERR_INPROGRESS;
+bool dispatch = true;
+int esp_netif_tcpip_exec(int (*fn)(void*), void* arg) { return dispatch ? fn(arg) : -1; }
+int dns_gethostbyname(const char*, ip_addr_t*, decltype(callback) fn, void* arg) {
+  callback = fn;
+  ticket = arg;
+  return dns_result;
+}
+''' + methods + r'''
+int main() {
+  const ip_addr_t answer = 1;
+  auto& stall = observer_wifi_stall;
+  noteObserverWifiLink(true);
+  // A broker hostname can remain broken on an otherwise healthy network.
+  for (unsigned i = 0; i <= 10; ++i, now += minute) {
+    if (i % 3 == 0) noteObserverBrokerDnsFailure();
+    probeObserverDns(now, true);
+    callback("", i ? &answer : nullptr, ticket);
+    assert(!observerWifiRecoveryDue(now));
+  }
+  // Local errors and cache hits are neutral. Keep the recovery backoff.
+  noteObserverWifiRecovery(now);
+  for (unsigned i = 0; i < 10; ++i, now += minute) {
+    noteObserverBrokerDnsFailure();
+    dispatch = i != 1;
+    dns_result = i == 2 ? ESP_OK : i == 3 ? -1 : ERR_INPROGRESS;
+    probeObserverDns(now, false);
+    if (i == 0 || i > 3) callback("", nullptr, ticket);
+    assert(stall.evidence.corroborated && !stall.dns_pending);
+  }
+  assert(observerWifiRecoveryDue(now));
+  probeObserverDns(now, false);
+  assert(!observerWifiRecoveryDue(now));
+  callback("", &answer, ticket);
+  assert(!observerWifiRecoveryDue(now) && !stall.evidence.failures);
+  assert(stall.evidence.backoff_step == 1);
+  // A late result from a previous association cannot mask a real outage.
+  now += minute;
+  noteObserverBrokerDnsFailure();
+  probeObserverDns(now, false);
+  void* stale = ticket;
+  noteObserverWifiLink(false);
+  noteObserverWifiLink(true);
+  for (unsigned i = 0; i <= 10; ++i, now += minute) {
+    noteObserverBrokerDnsFailure();
+    probeObserverDns(now, false);
+    callback("", &answer, stale);
+    assert(stall.dns_pending);
+    callback("", nullptr, ticket);
+  }
+  assert(observerWifiRecoveryDue(now));
+  // Even a lost callback must not block a confirmed outage indefinitely.
+  probeObserverDns(now, false);
+  assert(!observerWifiRecoveryDue(now));
+  assert(observerWifiRecoveryDue(now + minute));
+  noteObserverWifiProof();
+  assert(!observerWifiRecoveryDue(now + minute));
+}
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / "dns"
+            subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Wextra",
+                            "-Werror", "-I", str(ROOT / "src"), "-x", "c++", "-", "-o", str(exe)],
+                           input=source, text=True, check=True, timeout=60)
+            subprocess.run([str(exe)], check=True, timeout=10)
+
+
 class MqttWiFiNetworkPowerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -712,7 +712,7 @@ bool WebConfigServer::formatWiFiStatus(
     char ap_ssid[33] = "";
     char ip[16] = "";
     getSetupInfo(ap_ssid, sizeof(ap_ssid), ip, sizeof(ip));
-    if (WiFi.status() == WL_CONNECTED) {
+    if (mesh::wifi::stationStatus() == WL_CONNECTED) {
       snprintf(reply, reply_len,
                "> WiFi: connected to '%s'; setup hotspot '%s' at http://%s/",
                WiFi.SSID().c_str(), ap_ssid, ip);
@@ -735,7 +735,7 @@ bool WebConfigServer::formatWiFiStatus(
     return true;
   }
 
-  const wl_status_t status = WiFi.status();
+  const wl_status_t status = mesh::wifi::stationStatus();
   if (status == WL_CONNECTED) {
     snprintf(reply, reply_len, "> WiFi: connected to '%s'; IP: %s; signal: %d dBm",
              WiFi.SSID().c_str(),
@@ -897,7 +897,7 @@ static bool setupAccessPointReady(const char* ssid, int channel, const char* pas
       && protocol == mesh::wifi::kAccessPointProtocolMask
       && static_cast<uint32_t>(WiFi.softAPIP()) != 0
       && ap && esp_netif_dhcps_get_status(ap, &dhcp) == ESP_OK && dhcp == ESP_NETIF_DHCP_STARTED
-      && WiFi.status() != WL_CONNECTED;
+      && mesh::wifi::stationStatus() != WL_CONNECTED;
 }
 
 static bool scanSetupNetworks() {
@@ -1188,7 +1188,7 @@ bool WebConfigServer::startAutoMode(char reply[]) {
     return false;
   }
   if (_wifi_ssid[0] == 0) return startSetupMode(reply);
-  if (WiFi.status() == WL_CONNECTED) return startLanMode(reply);
+  if (mesh::wifi::stationStatus() == WL_CONNECTED) return startLanMode(reply);
   if (_mode != MODE_OFF || _stopping) {
     strcpy(reply, "Err: webconfig busy");
     return false;
@@ -1779,7 +1779,7 @@ void WebConfigServer::serviceSetupWiFiHandoff(uint32_t now) {
   if (!_setup_wifi_handoff_pending) return;
 
   IPAddress station_ip = WiFi.localIP();
-  if (WiFi.status() == WL_CONNECTED && static_cast<uint32_t>(station_ip) != 0) {
+  if (mesh::wifi::stationStatus() == WL_CONNECTED && static_cast<uint32_t>(station_ip) != 0) {
     char ip[16];
     snprintf(ip, sizeof(ip), "%s", station_ip.toString().c_str());
     {

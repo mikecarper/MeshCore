@@ -548,8 +548,10 @@ on the next boot and DHCP lease. Companion mDNS names stay unchanged.
 
 On ESP32 MQTT Observer repeaters and room servers, WiFi can reconnect after at
 least three DNS failures spanning ten minutes while it still has an IP address.
-A failed NTP hostname lookup must be among the failures. Active broker sessions
-and pinned OTA routes hold off recovery. When a stall recovery has run,
+A failed NTP hostname lookup must be among the failures. A fresh DNS reply
+clears the failure count even if the MQTT broker hostname still fails.
+Cached replies leave the count unchanged. Active broker sessions and
+pinned OTA routes hold off recovery. When a stall recovery has run,
 `get wifi.status` includes the count since boot.
 
 On ESP32, `get wifi.diag` reports the current connection attempt, application

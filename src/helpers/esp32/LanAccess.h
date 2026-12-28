@@ -1,6 +1,7 @@
 #pragma once
 
 #include <WiFi.h>
+#include "WiFiStationStatus.h"
 #include "../NetworkLink.h"
 
 // Only use these for IP services. AP provisioning, scans, power settings and
@@ -14,7 +15,7 @@ inline bool wired() {
 #endif
 }
 inline bool available() {
-  return wired() || WiFi.status() == WL_CONNECTED;
+  return wired() || mesh::wifi::stationStatus() == WL_CONNECTED;
 }
 inline IPAddress address() {
 #if defined(NETWORK_PREFER_ETHERNET)
@@ -28,7 +29,7 @@ inline uint32_t listenerAddress() {
 #if defined(NETWORK_PREFER_ETHERNET)
   if (wired()) return static_cast<uint32_t>(activeNetworkLink().localIP());
 #endif
-  return (WiFi.getMode() & WIFI_STA) && WiFi.status() == WL_CONNECTED
+  return (WiFi.getMode() & WIFI_STA) && mesh::wifi::stationStatus() == WL_CONNECTED
       ? static_cast<uint32_t>(WiFi.localIP()) : 0;
 }
 } }

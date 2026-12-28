@@ -27,6 +27,7 @@ class MQTTAccessPointOwnershipTest(unittest.TestCase):
             "void MQTTBridge::beginWiFiStation(",
             "bool MQTTBridge::initializeWiFiInTask(",
             "bool MQTTBridge::handleWiFiConnection(",
+            "bool MQTTBridge::isNetworkUp() const",
         ))
         wait = method(source, "bool MQTTBridge::waitUnlessStopping(")
         task = method(source, "void MQTTBridge::mqttTaskLoop(")
@@ -83,6 +84,9 @@ class MQTTAccessPointOwnershipTest(unittest.TestCase):
 
     def test_changed_credentials_replace_connected_station_after_ownership_release(self):
         self.run_fixture("changed_credentials")
+
+    def test_auth_expire_with_cached_connected_status_recovers_on_arduino_2(self):
+        self.run_fixture("auth_expire", None, "-DESP_ARDUINO_VERSION_MAJOR=2")
 
     def test_sdk_read_and_station_enable_failures_defer_and_retry(self):
         self.run_fixture("failures")

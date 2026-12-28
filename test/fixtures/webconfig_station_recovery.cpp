@@ -64,6 +64,8 @@ struct FakeWiFi {
   void softAPdisconnect(bool) { ++ap_disconnects; if (!fail_ap_stop) current_mode &= ~WIFI_AP; }
   IP localIP() const { return {}; }
 } WiFi;
+using wl_status_t = int;
+#include <helpers/esp32/WiFiStationStatus.h>
 using IPAddress = IP;
 static bool cable_ready = false;
 inline bool wiredLanReady() { return cable_ready; }

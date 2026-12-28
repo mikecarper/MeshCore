@@ -74,6 +74,7 @@ struct {
   bool isConnected() const { return state == WL_CONNECTED; }
   void disconnect() { state = WL_DISCONNECTED; }
 } WiFi;
+#include <helpers/esp32/WiFiStationStatus.h>
 #if defined(NETWORK_PREFER_ETHERNET)
 static bool wired = false;
 bool wiredLanReady() { return wired; }

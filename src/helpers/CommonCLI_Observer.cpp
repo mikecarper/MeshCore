@@ -30,6 +30,7 @@
 #include "esp32/TlsClockValidity.h"
 #include "esp32/WiFiRadioPolicy.h"
 #include "esp32/WiFiStationPower.h"
+#include "esp32/WiFiStationStatus.h"
 #endif
 #if defined(ESP32_PLATFORM) && defined(ENABLE_OTA) && \
     (defined(WIFI_OTA_SEEDER) || defined(WIFI_SSID) || defined(ENABLE_WIFI_INTERFACE))
@@ -502,7 +503,7 @@ bool CommonCLI::handleObserverSetCmd(uint32_t sender_timestamp, const char* conf
       _mqtt_prefs.wifi_power_save = ps_value;
       saveObserverPrefs();
 #ifdef ESP_PLATFORM
-      if (WiFi.status() == WL_CONNECTED) {
+      if (mesh::wifi::stationStatus() == WL_CONNECTED) {
         wifi_ps_type_t ps_mode = (ps_value == 1) ? WIFI_PS_NONE :
                                 (ps_value == 2) ? WIFI_PS_MAX_MODEM : WIFI_PS_MIN_MODEM;
         (void)WiFi.setSleep(ps_mode);
@@ -1222,7 +1223,11 @@ bool CommonCLI::handleObserverGetCmd(uint32_t sender_timestamp, const char* conf
   } else if (strcmp(config, "link.dns") == 0) {
     activeNetworkLink().formatDns(reply, 160);
   } else if (memcmp(config, "wifi.status", 11) == 0) {
-    wl_status_t status = WiFi.status();
+#ifdef ESP_PLATFORM
+    const wl_status_t status = mesh::wifi::stationStatus();
+#else
+    const wl_status_t status = WiFi.status();
+#endif
     const char* status_str;
     switch (status) {
       case WL_CONNECTED: status_str = "connected"; break;

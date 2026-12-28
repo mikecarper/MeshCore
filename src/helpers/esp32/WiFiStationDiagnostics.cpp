@@ -3,6 +3,7 @@
 #if defined(ESP_PLATFORM)
 #include <Arduino.h>
 #include <WiFi.h>
+#include "WiFiStationStatus.h"
 
 namespace mesh {
 namespace wifi {
@@ -78,13 +79,13 @@ bool formatStationDiagnostics(char* reply, size_t capacity) {
   // Local leave events can also be queued after a fresh attempt, so they do
   // not replace failure history. The current driver status is authoritative
   // when displaying readiness, including an AP-originated reason-8 drop.
-  if (WiFi.status() == WL_CONNECTED) snapshot.phase = ConnectionPhase::Online;
+  if (stationStatus() == WL_CONNECTED) snapshot.phase = ConnectionPhase::Online;
   else if (snapshot.phase == ConnectionPhase::Online) snapshot.phase = ConnectionPhase::Disconnected;
   return formatConnectionDiagnostics(reply, capacity, snapshot, millis());
 }
 
 void appendStationDiagnosticsHint(char* reply, size_t capacity, const char* ssid) {
-  if (WiFi.status() == WL_CONNECTED || !ssid || !ssid[0]) return;
+  if (stationStatus() == WL_CONNECTED || !ssid || !ssid[0]) return;
   const auto snapshot = stationDiagnosticsSnapshot();
   // A saved-credential edit must not label the new network with an old failure.
   if (strcmp(snapshot.ssid, ssid) != 0) return;

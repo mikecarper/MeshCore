@@ -29,7 +29,8 @@ WIFI = r'''
 #include <Arduino.h>
 #include <string>
 #include <vector>
-enum wl_status_t {WL_IDLE_STATUS,WL_CONNECTED,WL_NO_SSID_AVAIL,WL_CONNECT_FAILED};
+enum wl_status_t {WL_IDLE_STATUS,WL_CONNECTED,WL_NO_SSID_AVAIL,WL_CONNECT_FAILED,WL_DISCONNECTED};
+constexpr int STA_CONNECTED_BIT=1<<4, STA_HAS_IP_BIT=1<<5;
 enum {ARDUINO_EVENT_WIFI_STA_CONNECTED=1,ARDUINO_EVENT_WIFI_STA_GOT_IP,
  ARDUINO_EVENT_WIFI_STA_DISCONNECTED,ARDUINO_EVENT_WIFI_STA_LOST_IP,ARDUINO_EVENT_WIFI_STA_STOP,
  ARDUINO_EVENT_WIFI_STA_START};
@@ -49,6 +50,8 @@ struct FakeWiFi {
  bool autoreconnect=true,emit_connected_on_begin=false;
  int scan_state=-2,join_channel=0,selected_bssid=0;
  wl_status_t current_status=WL_IDLE_STATUS;
+ int bits=STA_CONNECTED_BIT|STA_HAS_IP_BIT;
+ int getStatusBits(){assert(lock_depth==0);return bits;}
  std::vector<Network> networks;
  wifi_event_id_t onEvent(Callback value){assert(lock_depth==0);++listeners;callback=value;return listeners;}
  void setAutoReconnect(bool value){assert(lock_depth==0);autoreconnect=value;}
@@ -112,7 +115,7 @@ class WiFiStationDiagnosticsIntegrationTests(unittest.TestCase):
         (cls.folder / "helpers/esp32").mkdir(parents=True)
         for name, content in {
             "Arduino.h": ARDUINO,
-            "esp_arduino_version.h": "#pragma once\n",
+            "esp_arduino_version.h": "#pragma once\n#define ESP_ARDUINO_VERSION_MAJOR 2\n",
             "WiFi.h": WIFI,
             "helpers/esp32/WiFiStationPower.h": (
                 "#pragma once\nnamespace mesh { namespace wifi {\n"
@@ -153,6 +156,9 @@ class WiFiStationDiagnosticsIntegrationTests(unittest.TestCase):
 
     def test_remote_disassociation_cannot_leave_a_stale_connected_report(self):
         self.run_scenario("remote-disconnect")
+
+    def test_auth_expire_overrides_arduino_2_stale_status_until_ip_returns(self):
+        self.run_scenario("auth-expire")
 
     def test_original_auth_failure_survives_local_disconnect_and_ap_recovery(self):
         self.run_scenario("recovery")

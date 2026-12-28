@@ -125,6 +125,24 @@ int main(int argc, char** argv) {
     assert(snapshot().phase == ConnectionPhase::Online);
     WiFi.current_status = WL_CONNECTED;
     assert(report().find("> WiFi: connected;") == 0);
+  } else if (scenario == "auth-expire") {
+    start();
+    deliver(ARDUINO_EVENT_WIFI_STA_CONNECTED);
+    deliver(ARDUINO_EVENT_WIFI_STA_GOT_IP);
+    deliver(ARDUINO_EVENT_WIFI_STA_DISCONNECTED, "iot", 2);
+    WiFi.current_status = WL_CONNECTED;  // Arduino 2.0.17 stale status on reason 2.
+    WiFi.bits = 0;
+    assert(report().find("> WiFi: disconnected;") == 0);
+    assert(report().find("driver 2 ") != std::string::npos);
+    char hint[100] = "";
+    appendStationDiagnosticsHint(hint, sizeof(hint), "iot");
+    assert(strstr(hint, "last drop: 2 "));
+    WiFi.bits = STA_CONNECTED_BIT;
+    deliver(ARDUINO_EVENT_WIFI_STA_CONNECTED);
+    assert(report().find("associated, awaiting IP") != std::string::npos);
+    WiFi.bits |= STA_HAS_IP_BIT;
+    deliver(ARDUINO_EVENT_WIFI_STA_GOT_IP);
+    assert(report().find("> WiFi: connected;") == 0);
   } else if (scenario == "recovery") {
     start();
     fake_now = 4000;

@@ -41,6 +41,7 @@
 #include <helpers/esp32/SntpOperationCoordinator.h>
 #include <helpers/esp32/WiFiStationPolicy.h>
 #include <helpers/esp32/WiFiStationPower.h>
+#include <helpers/esp32/WiFiStationStatus.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
@@ -223,6 +224,8 @@ struct ObserverWifiStall {
 };
 
 ObserverWifiStall observer_wifi_stall;
+constexpr uint32_t kObserverDnsIntervalMs = 60000UL;
+enum class ObserverDnsResult { NoEvidence, Resolved, Failed };
 
 void noteObserverWifiLink(bool has_ip) {
   auto& stall = observer_wifi_stall;
@@ -251,13 +254,19 @@ void noteObserverBrokerDnsFailure() {
   portEXIT_CRITICAL(&stall.mux);
 }
 
-void finishObserverDnsProbe(void* context, bool failed) {
+void finishObserverDnsProbe(void* context, ObserverDnsResult result) {
   auto& stall = observer_wifi_stall;
   const auto ticket = reinterpret_cast<uintptr_t>(context);
   portENTER_CRITICAL(&stall.mux);
   if (stall.dns_pending && ticket == stall.dns_ticket) {
     stall.dns_pending = false;
-    if (failed) LinkStallPolicy::noteFailure(stall.evidence, millis(), true);
+    if (result == ObserverDnsResult::Failed) {
+      LinkStallPolicy::noteFailure(stall.evidence, millis(), true);
+    } else if (result == ObserverDnsResult::Resolved) {
+      // A fresh DNS reply breaks the outage window even if the broker name
+      // remains invalid. Keep backoff until MQTT or NTP itself succeeds.
+      LinkStallPolicy::noteLinkUp(stall.evidence);
+    }
   }
   portEXIT_CRITICAL(&stall.mux);
 }
@@ -267,10 +276,12 @@ esp_err_t startObserverDnsProbe(void* context) {
   const err_t result = dns_gethostbyname(
       kNtpBuiltinFallbacks[0], &address,
       [](const char*, const ip_addr_t* resolved, void* ticket) {
-        finishObserverDnsProbe(ticket, resolved == nullptr);
+        finishObserverDnsProbe(ticket, resolved ? ObserverDnsResult::Resolved
+                                                : ObserverDnsResult::Failed);
       },
       context);
-  if (result != ERR_INPROGRESS) finishObserverDnsProbe(context, false);
+  // Cache hits and local dispatch errors tell us nothing about the link.
+  if (result != ERR_INPROGRESS) finishObserverDnsProbe(context, ObserverDnsResult::NoEvidence);
   return ESP_OK;
 }
 
@@ -281,7 +292,7 @@ void probeObserverDns(uint32_t now, bool ntp_timed_out) {
   portENTER_CRITICAL(&stall.mux);
   const bool due = stall.has_ip && !stall.dns_pending &&
       (ntp_timed_out || stall.evidence.failures != 0) &&
-      (stall.last_probe_ms == 0 || now - stall.last_probe_ms >= 60000UL);
+      (stall.last_probe_ms == 0 || now - stall.last_probe_ms >= kObserverDnsIntervalMs);
   uint32_t ticket = 0;
   if (due) {
     stall.last_probe_ms = now ? now : 1;
@@ -292,7 +303,7 @@ void probeObserverDns(uint32_t now, bool ntp_timed_out) {
   if (!due) return;
   void* context = reinterpret_cast<void*>(static_cast<uintptr_t>(ticket));
   if (esp_netif_tcpip_exec(startObserverDnsProbe, context) != ESP_OK) {
-    finishObserverDnsProbe(context, false);
+    finishObserverDnsProbe(context, ObserverDnsResult::NoEvidence);
   }
 }
 
@@ -303,7 +314,11 @@ bool observerWifiRecoveryDue(uint32_t now) {
       mesh::wifi::coordinator().hasAnyAccessPointLease();
   auto& stall = observer_wifi_stall;
   portENTER_CRITICAL(&stall.mux);
-  const bool due = LinkStallPolicy::recoveryDue(
+  // Give a probe started on this worker pass time to disprove a stall.
+  // Retire a lost callback after one interval without counting a failure.
+  if (stall.dns_pending && int32_t(now - stall.last_probe_ms) >= int32_t(kObserverDnsIntervalMs))
+    stall.dns_pending = false;
+  const bool due = !stall.dns_pending && LinkStallPolicy::recoveryDue(
       stall.evidence, now, stall.has_ip, station_in_use);
   portEXIT_CRITICAL(&stall.mux);
   return due;
@@ -1776,7 +1791,7 @@ bool MQTTBridge::initializeWiFiInTask() {
   // the MQTT task's first DNS lookup (getaddrinfo fails until WiFi/DNS recovers).
   // When already connected, the deferred slot setup still fires in mqttTaskLoop()
   // because _ntp_synced persists across end() (only _slots_setup_done is reset).
-  if (WiFi.status() != WL_CONNECTED || (_manage_wifi && _wifi_credentials_changed)) {
+  if (mesh::wifi::stationStatus() != WL_CONNECTED || (_manage_wifi && _wifi_credentials_changed)) {
     if (_manage_wifi) {
       beginWiFiStation();
     }
@@ -1784,7 +1799,7 @@ bool MQTTBridge::initializeWiFiInTask() {
              && !_ntp_sync_pending) {
     _ntp_sync_pending = true;  // already connected but never synced - kick NTP now
   }
-  if (_manage_wifi && WiFi.status() == WL_CONNECTED) noteObserverWifiLink(true);
+  if (_manage_wifi && mesh::wifi::stationStatus() == WL_CONNECTED) noteObserverWifiLink(true);
 
   // NOTE: Slot setup is deferred until after NTP sync in mqttTaskLoop().
   // JWT-auth slots need valid timestamps for token creation, and connecting
@@ -3559,14 +3574,16 @@ bool MQTTBridge::handleWiFiConnection(unsigned long now) {
     _wifi_reconnect_backoff_attempt = 0;
   }
   if (!allow_station) _start_fallback = _manage_wifi && _wifi_configured;
-  else if (WiFi.isConnected()) _start_fallback = false;
+  else if (mesh::wifi::stationStatus() == WL_CONNECTED) _start_fallback = false;
   else if (_start_fallback && mqttStationWiFiMutationAllowed()) {
     _start_fallback = !initializeWiFiInTask();
   }
   wl_status_t current_wifi_status = wired ? WL_CONNECTED :
-      allow_station ? WiFi.status() : WL_DISCONNECTED;
+      allow_station ? mesh::wifi::stationStatus() : WL_DISCONNECTED;
   if (switched && _last_wifi_status == WL_CONNECTED) current_wifi_status = WL_DISCONNECTED;
   if (allow_station && !switched) {
+#elif defined(ESP_PLATFORM)
+  wl_status_t current_wifi_status = mesh::wifi::stationStatus();
 #else
   wl_status_t current_wifi_status = WiFi.status();
 #endif
@@ -5536,7 +5553,11 @@ bool MQTTBridge::isNetworkUp() const {
 #if defined(NETWORK_PREFER_ETHERNET)
   if (wiredLanReady()) return true;
 #endif
+#ifdef ESP_PLATFORM
+  return mesh::wifi::stationStatus() == WL_CONNECTED;
+#else
   return WiFi.isConnected();
+#endif
 }
 
 uint8_t MQTTBridge::candidateSlotCount() const {
