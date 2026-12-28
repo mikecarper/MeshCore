@@ -726,6 +726,7 @@ class Dispatcher {
   uint32_t n_recv_flood, n_recv_direct;
   uint32_t last_meshcore_recv_millis;
   unsigned long tx_budget_ms;
+  float tx_budget_carry;
   unsigned long last_budget_update;
   unsigned long duty_cycle_window_ms;
 #if MESH_ENABLE_FOREIGN_RADIO
@@ -831,6 +832,7 @@ protected:
     radio_available = true;
     dispatcher_started = false;
     tx_budget_ms = 0;
+    tx_budget_carry = 0;
     last_budget_update = 0;
     duty_cycle_window_ms = 3600000;
 #ifdef RADIO_LIVENESS_SOFT_ONLY

@@ -1585,7 +1585,7 @@ DispatcherAction Mesh::onRecvPacket(Packet* pkt) {
 
         if (type == PAYLOAD_TYPE_ACK && pkt->payload_len >= 5) {    // a multipart ACK
           Packet tmp;
-          tmp.header = pkt->header;
+          tmp.header = (pkt->header & ~(PH_TYPE_MASK << PH_TYPE_SHIFT)) | (PAYLOAD_TYPE_ACK << PH_TYPE_SHIFT); // hash as the logical ACK
           tmp.path_len = Packet::copyPath(tmp.path, pkt->path, pkt->path_len);
           tmp.payload_len = pkt->payload_len - 1;
           memcpy(tmp.payload, &pkt->payload[1], tmp.payload_len);
@@ -1697,7 +1697,7 @@ DispatcherAction Mesh::routeRecvPacket(Packet* packet) {
 
   uint8_t n = packet->getPathHashCount();
   if (packet->isRouteFlood() && !packet->isMarkedDoNotRetransmit()
-    && (n + 1)*packet->getPathHashSize() <= MAX_PATH_SIZE) {
+    && n < 63 && (n + 1)*packet->getPathHashSize() <= MAX_PATH_SIZE) {
     auto* limiter = packet->getPayloadType() == PAYLOAD_TYPE_ADVERT ? getFloodAdvertLimiter() : nullptr;
     uint8_t hash[MAX_HASH_SIZE];
     const uint32_t now = _ms->getMillis();
@@ -1737,7 +1737,7 @@ DispatcherAction Mesh::forwardMultipartDirect(Packet* pkt, uint32_t delay_millis
   if (type == PAYLOAD_TYPE_ACK && pkt->payload_len >= 5) {    // a multipart ACK
     if (!_tables->wasSeen(pkt)) {   // don't retransmit this multipart transmission!
       Packet tmp;
-      tmp.header = pkt->header;
+      tmp.header = (pkt->header & ~(PH_TYPE_MASK << PH_TYPE_SHIFT)) | (PAYLOAD_TYPE_ACK << PH_TYPE_SHIFT);
       tmp.tx_radio = pkt->tx_radio;
       tmp.path_len = Packet::copyPath(tmp.path, pkt->path, pkt->path_len);
       tmp.payload_len = pkt->payload_len - 1;

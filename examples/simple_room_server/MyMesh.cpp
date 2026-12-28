@@ -1,4 +1,5 @@
 #include "MyMesh.h"
+#include <helpers/ArduinoHelpers.h>
 #if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
 #include <helpers/esp32/ScanWorker.h>
 #endif
@@ -4787,7 +4788,7 @@ void MyMesh::loop() {
 
   // update uptime
   uint32_t now = millis();
-  uptime_millis += now - last_millis;
+  uptime_millis += uptimeDeltaMillis(now, last_millis);
   last_millis = now;
 
 #ifdef WITH_MQTT_BRIDGE

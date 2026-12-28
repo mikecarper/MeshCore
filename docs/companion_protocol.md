@@ -23,6 +23,8 @@ session rather than as independent per-transport sessions.
 
 The examples focus on BLE, but the packet formats are transport-independent.
 
+All nodes share one slow radio channel. Before writing an app, bot or bridge that sends packets, read [Sending packets on a MeshCore mesh](./agents/sending_packets.md).
+
 ## Official Libraries
 
 Please see the following repos for existing MeshCore Companion Protocol libraries.

@@ -396,6 +396,12 @@ public :
                     _last_nmea_ms = millis();
                     _nmea_seen = true;
 
+                    // Enable GGA, GSA and RMC on a CASIC AT6558R.
+                    if (strcmp(nmea.getMessageID(), "TXT") == 0 &&
+                        strstr(nmea.getSentence(), "IC=AT6558R") != nullptr) {
+                        gpsSendSentence("$PCAS03,1,0,1,0,1,0,0,0,0");
+                    }
+
                     // Refresh fix age only when a newly parsed GGA/RMC sentence
                     // carries a valid fix. Other valid NMEA sentences must not
                     // make an old position look fresh.

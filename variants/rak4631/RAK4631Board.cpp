@@ -2,6 +2,10 @@
 #include <Wire.h>
 #include "nrf_gpio.h"
 
+#ifdef BLE_PIN_CODE
+#include <bluefruit.h>
+#endif
+
 #include "RAK4631Board.h"
 #include "target.h"
 #include "../../src/helpers/nrf52/TerminalPeripheralShutdown.h"
@@ -48,7 +52,12 @@ void RAK4631Board::shutdownPeripherals() {
   // in that case do not remove power under a still-running SPI owner.
   const bool ethernet_stopped = mesh::nrf52::terminalEthernetShutdown();
   const bool storage_power_safe = sensors.canRemoveSharedStoragePowerForDeepSleep();
+#ifdef BLE_PIN_CODE
+  Bluefruit.autoConnLed(false);
+#endif
   NRF52Board::shutdownPeripherals();
+  digitalWrite(LED_BLUE, LOW);
+  digitalWrite(LED_GREEN, LOW);
 #if ENV_INCLUDE_GPS && defined(PIN_GPS_TX) && defined(PIN_GPS_RX)
   // Provider stop() does not end UARTE. An unstarted Adafruit Uart::end()
   // can wait forever, so use its real begun-state operator before teardown.

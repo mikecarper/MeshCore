@@ -130,6 +130,11 @@ class SerialBLEInterface : public BaseSerialInterface {
   using Frame = mesh::CompanionTxFrame;
 
   #define FRAME_QUEUE_SIZE  12
+  // The app can pipeline a whole sync (e.g. 40 CMD_GET_CHANNEL) without
+  // waiting for replies; a 12-frame receive queue drops part of it.
+  #ifndef BLE_RECV_QUEUE_SIZE
+    #define BLE_RECV_QUEUE_SIZE  48
+  #endif
   
   uint8_t send_queue_len;
   Frame send_queue[FRAME_QUEUE_SIZE];
@@ -144,7 +149,7 @@ class SerialBLEInterface : public BaseSerialInterface {
     RxQueueGuard() { taskENTER_CRITICAL(); }
     ~RxQueueGuard() { taskEXIT_CRITICAL(); }
   };
-  using RxQueue = mesh_nrf52::BleRxFrameQueue<Frame, FRAME_QUEUE_SIZE,
+  using RxQueue = mesh_nrf52::BleRxFrameQueue<Frame, BLE_RECV_QUEUE_SIZE,
                                              RxQueueGuard>;
   RxQueue recv_queue;
 

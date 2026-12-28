@@ -196,8 +196,7 @@ private:
     for (int i = 0; i < MAX_PACKET_HASHES; i++) {
       if (_history.matches(i, hash)) {
         const uint8_t empty[MAX_HASH_SIZE] = {};
-        _history.put(i, empty);
-        break;
+        _history.put(i, empty);  // Clear both marks when a received contact was shared.
       }
     }
   }

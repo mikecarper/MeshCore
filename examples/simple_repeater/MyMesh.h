@@ -85,6 +85,11 @@
 #define WITH_BRIDGE
 #endif
 
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+#include "helpers/bridges/NRF52RadioBridge.h"
+#define WITH_BRIDGE
+#endif
+
 #ifdef WITH_ESPNOW_BRIDGE
 #include "helpers/bridges/ESPNowBridge.h"
 #define WITH_BRIDGE
@@ -792,6 +797,8 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
 #elif defined(WITH_ESPNOW_BRIDGE) && !defined(WITH_MQTT_BRIDGE)
   ESPNowBridge bridge;
   uint32_t shared_espnow_retry_at = 0;
+#elif defined(WITH_NRF52_WIRELESS_BRIDGE)
+  NRF52RadioBridge bridge;
 #endif
 #ifdef WITH_UDP_BRIDGE
   mesh::bridge::udp::Settings udp_bridge_settings;

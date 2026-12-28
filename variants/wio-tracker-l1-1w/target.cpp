@@ -8,9 +8,9 @@
 WioTrackerL1Board board;
 
 static TunableRadioHal radio_hal(SPI);
-RADIO_CLASS radio = new Module(&radio_hal, P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY);
+RADIO_CLASS radio(new Module(&radio_hal, P_LORA_NSS, P_LORA_DIO_1, P_LORA_RESET, P_LORA_BUSY), board);
 
-WRAPPER_CLASS radio_driver(radio, board);
+WRAPPER_CLASS radio_driver(radio);
 
 VolatileRTCClock fallback_clock;
 AutoDiscoverRTCClock rtc_clock(fallback_clock);

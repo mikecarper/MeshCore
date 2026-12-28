@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'b369fa090e4904c3d2623bea3d1bcdc59d58d597c7b084a32b1f6f68d0b9be2f',
-        '969a4b9cae3772d6eed6e1b370346d09098b49031b116e433b2568e1e1f7469d'),
+        '3c29911a4088e5f9cf9ca589c7f5baa061876d71d66ee9e864b8a8a61bb1ff28',
+        'c85c08c7b5dde28842633155e7e080130dbe96952f3b9d0232b05f9e0a11ac48'),
     'src/helpers/CommonCLI.cpp': (
-        '1c2e7343554f5beb8fb76f341efab9a44857f9dbde3341999d4c3a07fe049647',
-        'ea9a03f7475cd64467a6bbcd063d64a1bddf0dd07d66f22fccb43611972119cc'),
+        '5e61ecd0642aaab9e196cab91b57633da891b4223b3e3e7340c3a98edba69635',
+        '07571f0424bb5b11e0d65ed6b06dd163922e42f0653ab28394d295928f2a469f'),
     'src/helpers/ota/OtaCli.cpp': (
         'b7d062aa3bd35f12bac118e6bd2c62372ff223bdd551b93321089de68df81518',
         '67aafdf14ccacb51f6de85725446cfd657389d8608afd5ca793d5d6e1c25e03c'),

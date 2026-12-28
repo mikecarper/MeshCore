@@ -259,6 +259,16 @@ TEST(SimpleMeshTables, WasSeen_IncrementsDirectDupStat) {
 
 // -- clear --------------------------------------------------------------------
 
+// a shared contact's advert is marked when received and again when sent
+TEST(SimpleMeshTables, Clear_RemovesPacketMarkedTwice) {
+    SimpleMeshTables t;
+    Packet p = makeFloodPacket(0x01);
+    t.markSeen(&p);
+    t.markSeen(&p);
+    t.clear(&p);
+    EXPECT_FALSE(t.wasSeen(&p));
+}
+
 TEST(SimpleMeshTables, Clear_RemovesSeenPacket) {
     SimpleMeshTables t;
     Packet p = makeFloodPacket(0x01);

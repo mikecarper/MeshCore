@@ -55,7 +55,7 @@
 #include <helpers/UserGpio.h>
 #endif
 
-#if defined(WITH_RS232_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE)
+#if defined(WITH_RS232_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE) || defined(WITH_NRF52_WIRELESS_BRIDGE)
 #define WITH_BRIDGE
 #endif
 
@@ -185,7 +185,10 @@ public:
   uint16_t bridge_delay = 0;  // milliseconds (default 500 ms)
   uint8_t bridge_pkt_src = 0; // 0 = logTx, 1 = logRx (default logRx)
   uint32_t bridge_baud = 0;   // 9600, 19200, 38400, 57600, 115200 (default 115200)
-  uint8_t bridge_channel = 0; // 1-13 (ESP-NOW only)
+  uint8_t bridge_channel = 0; // 1-13 for ESP-NOW or 1-3 for nRF52
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+  int8_t bridge_tx_power = 4;
+#endif
   char bridge_secret[16] = {}; // for XOR encryption of bridge packets (ESP-NOW only)
   // Power setting
   uint8_t powersaving_enabled = DEFAULT_POWERSAVING_ENABLED ? 1 : 0; // 0 off, 1 on, 2 max
@@ -419,6 +422,9 @@ private:
       def("baud", _parent->bridge_baud);
       def("uart", _parent->bridge_uart);
       def("ch", _parent->bridge_channel);
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+      def("txpwr", _parent->bridge_tx_power);
+#endif
       def("secret", _parent->bridge_secret, sizeof(_parent->bridge_secret));
       def("format", _parent->bridge_format);
       def("usb_log", _parent->usb_logging_enabled);

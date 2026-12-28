@@ -4,6 +4,7 @@
 #endif
 #include <helpers/CLIReplyText.h>
 #include "MyMesh.h"
+#include <helpers/ArduinoHelpers.h>
 #if MESH_ENABLE_FHSS
 #include <helpers/FrequencyHoppingCLI.h>
 #endif
@@ -925,6 +926,8 @@ uint8_t MyMesh::handleAnonClockReq(const mesh::Identity& sender, uint32_t sender
 #endif
 #elif WITH_ESPNOW_BRIDGE
     if (isEspNowBridgeRunning()) reply_data[8] |= 0x03;  // is bridge, type ESP-NOW
+#elif defined(WITH_NRF52_WIRELESS_BRIDGE)
+    if (bridge.isRunning()) reply_data[8] |= 0x05;
 #endif
     if (isForwardDisabled()) {   // is this repeater currently disabled (manually or by low battery)
       reply_data[8] |= 0x80;  // is disabled
@@ -2989,7 +2992,7 @@ static bool isFastCliRead(const char* command) {
     // Bridge and host settings.
     "bridge.baud", "bridge.channel", "bridge.delay", "bridge.enabled", "bridge.format",
     "bridge.ingress", "bridge.route", "bridge.running", "bridge.source", "bridge.type",
-    "bridge.uart", "espnow.enabled", "espnow.peer", "espnow.running", "host", "kiss",
+    "bridge.uart", "bridge.txpower", "espnow.enabled", "espnow.peer", "espnow.running", "host", "kiss",
     "kiss.transport", "rs232.autosleep", "rs232.enabled", "rs232.heartbeat", "rs232.idle",
     "rs232.running", "rs232.status", "udp.enabled", "udp.port", "usb.debug", "usb.logging",
     "usb.logging.always", "usb.mode",
@@ -4116,6 +4119,8 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
 #elif defined(WITH_ESPNOW_BRIDGE) && !defined(WITH_MQTT_BRIDGE)
       , bridge(&_prefs, _mgr, &rtc)
       , shared_espnow_retry_at(0)
+#elif defined(WITH_NRF52_WIRELESS_BRIDGE)
+      , bridge(&_prefs, _mgr, &rtc)
 #endif
 #ifdef WITH_BLE_BRIDGE
       , ble_bridge(&_prefs, _mgr, &rtc, board)
@@ -4866,7 +4871,7 @@ void MyMesh::onSendComplete(mesh::Packet* packet) {
   if (packet == pending_battery_alert_packet) {
     pending_battery_alert_packet = NULL;
     battery_alert_sent = true;
-    last_battery_alert_sent = uptime_millis + (uint32_t)(millis() - last_millis);
+    last_battery_alert_sent = uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   }
 }
 
@@ -4942,7 +4947,7 @@ void MyMesh::checkBatteryAlert() {
   }
 
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
 
   // Ignore startup voltage sag and give solar/charger hardware time to settle.
   // uptime_millis is 64-bit and includes time spent in the platform's light or
@@ -5481,7 +5486,7 @@ void MyMesh::addScheduledRadioParams(bool temporary, float freq, float bw, uint8
   accepted->start_time = start_time;
   accepted->end_time = temporary ? end_time : 0;
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   accepted->hard_end_uptime_millis = temporary
       ? mesh::TempRadioLeaseDeadline::fromEpochEnd(
             current_uptime_millis, now, end_time)
@@ -5709,7 +5714,7 @@ void MyMesh::serviceFleetScheduleReply() {
   if (fleet_schedule_cancelled_) {
     // The durable candidate was cancelled before it could become live.
   } else if (fleet_schedule_slot_ >= 0) {
-    const uint64_t uptime = uptime_millis + (uint32_t)(millis() - last_millis);
+    const uint64_t uptime = uptime_millis + uptimeDeltaMillis(millis(), last_millis);
     const bool expired = fleet_schedule_setting_.temporary
         && (getRTCClock()->getCurrentTime() >= fleet_schedule_setting_.end_time
             || mesh::TempRadioLeaseDeadline::expired(uptime, fleet_schedule_setting_.hard_end_uptime_millis));
@@ -5741,7 +5746,7 @@ void MyMesh::processScheduledRadioSettings(bool tx_gap) {
   if (!tx_gap) serviceFleetScheduleReply();
 #endif
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   bool hard_temp_end_due = false;
   for (int i = 0; i < MAX_SCHEDULED_RADIO_SETTINGS; i++) {
     const ScheduledRadioSetting& setting = scheduled_radio_settings[i];
@@ -5944,7 +5949,7 @@ bool MyMesh::isMillisTimerDue(unsigned long timestamp) const {
 
 bool MyMesh::hasScheduledRadioWorkDue() const {
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   for (int i = 0; i < MAX_SCHEDULED_RADIO_SETTINGS; i++) {
     const ScheduledRadioSetting& setting = scheduled_radio_settings[i];
     if (setting.active && setting.temporary
@@ -5978,7 +5983,7 @@ uint32_t MyMesh::limitSleepToMillisTimer(unsigned long timestamp, uint32_t sleep
 uint32_t MyMesh::limitSleepToScheduledRadioWork(uint32_t sleep_ms) const {
   sleep_ms = limitSleepToMillisTimer(next_scheduled_radio_check_at, sleep_ms);
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   for (int i = 0; i < MAX_SCHEDULED_RADIO_SETTINGS; i++) {
     const ScheduledRadioSetting& setting = scheduled_radio_settings[i];
     if (!setting.active || !setting.temporary) continue;
@@ -6133,7 +6138,7 @@ void MyMesh::applyTempRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, 
   scheduled_radio_settings[slot].start_time = start_time;
   scheduled_radio_settings[slot].end_time = start_time + ((uint32_t)timeout_mins * 60);
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   scheduled_radio_settings[slot].hard_end_uptime_millis =
       mesh::TempRadioLeaseDeadline::fromEpochEnd(
           current_uptime_millis, getRTCClock()->getCurrentTime(),
@@ -14614,7 +14619,7 @@ bool MyMesh::handleTelemetryHistoryTxTypesCommand(char* command, char* reply,
     telemetry_history_tx_external_chunk = 0;
   }
   if (pending && !telemetry_history_tx_pending)
-    finishTelemetryHistoryTxBatch(uptime_millis + (uint32_t)(millis() - last_millis));
+    finishTelemetryHistoryTxBatch(uptime_millis + uptimeDeltaMillis(millis(), last_millis));
   snprintf(reply, 160, "OK - telemetry.tx.%s=%s", names[index], value);
   return true;
 }
@@ -14726,7 +14731,7 @@ void MyMesh::recordTelemetryHistoryTx(const mesh::Packet* packet) {
       || memcmp(packet->payload + 4, self_id.pub_key,
                 mesh::TelemetryHistory::BINARY_SOURCE_ID_SIZE) != 0) return;
   telemetry_history_last_tx_uptime =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
 }
 
 void MyMesh::formatTelemetryHistoryTxStatus(char* reply,
@@ -14742,7 +14747,7 @@ void MyMesh::formatTelemetryHistoryTxStatus(char* reply,
                   path_reply, sizeof(path_reply));
   char last[16] = "never";
   if (telemetry_history_last_tx_uptime != UINT64_MAX) {
-    const uint64_t now = uptime_millis + (uint32_t)(millis() - last_millis);
+    const uint64_t now = uptime_millis + uptimeDeltaMillis(millis(), last_millis);
     mesh::cli::formatRecentRepeaterAge(last, sizeof(last),
         (uint32_t)((now - telemetry_history_last_tx_uptime) / 1000U));
   }
@@ -14811,7 +14816,7 @@ bool MyMesh::sendExternalVoltageHistorySnapshot(uint8_t channel_index,
 void MyMesh::serviceTelemetryHistoryTx() {
   if (!telemetry_history_tx_prefs_healthy) return;
   const uint64_t current_uptime_millis =
-      uptime_millis + (uint32_t)(millis() - last_millis);
+      uptime_millis + uptimeDeltaMillis(millis(), last_millis);
   if (telemetry_history_tx_pending != 0) {
     telemetry_history_tx_pending &= telemetry_history_tx_types;
     if (telemetry_history_tx_pending == 0) {
@@ -14962,7 +14967,7 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
     serviceRs232BridgePower();
 #endif
     const uint32_t now = millis();
-    uptime_millis += now - last_millis;
+    uptime_millis += uptimeDeltaMillis(now, last_millis);
     last_millis = now;
     return;
   }
@@ -15160,7 +15165,7 @@ void __attribute__((noinline)) MyMesh::servicePostMeshLoop() {
 
   // update uptime
   uint32_t now = millis();
-  uptime_millis += now - last_millis;
+  uptime_millis += uptimeDeltaMillis(now, last_millis);
   last_millis = now;
 #if !defined(PORTABLE_MQTT_OBSERVER) && MESH_ENABLE_CLOCK_SYNC
   checkGpsClockSyncOverride();

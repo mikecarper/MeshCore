@@ -9277,7 +9277,8 @@ set bridge.channel <channel>
 
 **Parameters:**
 
-- `channel`: Channel number from 1 through 13 in either format. This matches
+- nRF52 wireless uses channel 1 (2482 MHz, default), 2 (2450 MHz) or 3 (2424 MHz).
+- ESP-NOW uses channel 1 through 13 in either format. This matches
   the primary-ESP-NOW policy and the default regulatory range used by the
   supported ESP32 targets.
 
@@ -9353,6 +9354,20 @@ set bridge.secret <secret>
 **Default:** Varies by board
 
 This setting is used only by `bridge.format wrapped`; raw mode ignores it.
+
+---
+
+#### View or change the transmit power of the bridge (nRF52 only)
+**Usage:**
+- `get bridge.txpower`
+- `set bridge.txpower <dbm>`
+
+**Parameters:**
+- `dbm`: Transmit power in dBm (-20 to 8 on nRF52840). Values between the radio's supported steps (8, 7, 6, 5, 4, 3, 2, 0, -4, -8, -12, -16, -20) are rounded down, and the reply shows the power actually used.
+
+**Default:** `4`
+
+**Note:** The nRF52 bridge (`bridge.type` = `nrf52-wireless`) uses its own 2.4GHz protocol (1Mbit GFSK) that mimics ESP-NOW. nRF52 and ESP-NOW bridges can't talk to each other, because the nRF52 radio can't transmit or receive Wi-Fi frames. The nRF52 bridge needs a 2.4GHz (BLE) antenna attached and can't run while BLE is active. Starting OTA stops the bridge.
 
 ---
 

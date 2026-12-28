@@ -15,6 +15,9 @@
 #include "CarrierTools.h"
 #include "PacketFileLoggingConfig.h"
 #include "CommonCLI.h"
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+#include "bridges/NRF52RadioBridge.h"
+#endif
 #include "ReadOnlyPasswordPrefs.h"
 #include "BatteryVoltagePrefs.h"
 #include "UsbDataLock.h"
@@ -4563,9 +4566,17 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
       if (udp_paused) _callbacks->setUDPBridgeNetworkState(false);
       _wifi_ota_resume_udp = _wifi_ota_resume_udp || udp_paused;
 #endif
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+      // The SoftDevice needs exclusive access to RADIO during BLE OTA.
+      const bool resume_nrf_bridge = _prefs->bridge_enabled;
+      _callbacks->setBridgeState(false);
+#endif
       reply[0] = 0;
       if (!_board->startOTAUpdate(_prefs->node_name, reply, force_ap)) {
         if (!reply[0]) strcpy(reply, "Error");
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+        if (resume_nrf_bridge) _callbacks->setBridgeState(true);
+#endif
 #if defined(WITH_UDP_BRIDGE)
         if (udp_paused && !ota_was_running) {
           _callbacks->setUDPBridgeNetworkState(true);
@@ -6794,13 +6805,17 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       }
     }
 #endif
-#ifdef WITH_ESPNOW_BRIDGE
+#if defined(WITH_ESPNOW_BRIDGE) || defined(WITH_NRF52_WIRELESS_BRIDGE)
   } else if (memcmp(config, "bridge.channel ", 15) == 0) {
     uint8_t channel = 0;
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+    if (parseUint8Strict(config + 15, 1, NRF52RadioBridge::NUM_CHANNELS, channel)) {
+#else
     const uint8_t max_channel =
         mesh::bridge::espNowMaxChannel(_prefs->bridge_format);
     if (mesh::bridge::parseEspNowBridgeChannel(
             &config[15], _prefs->bridge_format, channel)) {
+#endif
       _prefs->bridge_channel = channel;
       const bool applied =
 #if defined(WITH_MQTT_BRIDGE) || defined(WITH_RS232_BRIDGE)
@@ -6812,9 +6827,13 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       strcpy(reply, applied ? "OK"
                             : "Error: setting saved; bridge failed to restart");
     } else {
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+      mesh::cli::formatError(reply, 160, "channel must be 1-3");
+#else
       sprintf(reply, MESH_CLI_REPLY_TEXT("Error: channel must be an integer between 1-%u for %s format", "Error: integer channel 1-%u for %s"),
               (unsigned)max_channel,
               mesh::bridge::espNowFormatName(_prefs->bridge_format));
+#endif
     }
   } else if (memcmp(config, "bridge.secret ", 14) == 0) {
     const char* secret = &config[14];
@@ -6832,6 +6851,23 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       strcpy(reply, applied ? "OK"
                             : "Error: setting saved; bridge failed to restart");
     }
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+  } else if (memcmp(config, "bridge.txpower ", 15) == 0) {
+    char* end;
+    const long dbm = strtol(config + 15, &end, 10);
+    if (end == config + 15 || *end || dbm < NRF52RadioBridge::MIN_TX_POWER ||
+        dbm > NRF52RadioBridge::MAX_TX_POWER) {
+      mesh::cli::formatError(reply, 160, "tx power must be -20 to 8 dBm");
+    } else {
+      _prefs->bridge_tx_power = (int8_t)dbm;
+      savePrefs();
+      if (_prefs->bridge_enabled && !_callbacks->restartBridge()) {
+        mesh::cli::formatError(reply, 160, "setting saved; bridge failed to restart");
+      } else {
+        sprintf(reply, "OK - %d dBm", NRF52RadioBridge::supportedTxPower(_prefs->bridge_tx_power));
+      }
+    }
+#else
   } else if (memcmp(config, "bridge.format ", 14) == 0) {
     uint8_t format = mesh::bridge::ESPNOW_FORMAT_WRAPPED;
     if (!mesh::bridge::parseEspNowFormat(&config[14], format)) {
@@ -6856,6 +6892,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
             : "OK - wrapped bridge frames");
       }
     }
+#endif
 #endif
   } else if (memcmp(config, "adc.multiplier ", 15) == 0) {
     float multiplier = 0.0f;
@@ -7673,6 +7710,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
             "rs232"
 #elif WITH_ESPNOW_BRIDGE
             "espnow"
+#elif defined(WITH_NRF52_WIRELESS_BRIDGE)
+            "nrf52-wireless"
 #elif WITH_MQTT_BRIDGE
             "mqtt"
 #elif defined(WITH_BLE_BRIDGE)
@@ -7745,14 +7784,19 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
   } else if (configKeyEquals(config, "bridge.uart")) {
     sprintf(reply, "> %d", (uint32_t)_prefs->bridge_uart);
 #endif
-#ifdef WITH_ESPNOW_BRIDGE
+#if defined(WITH_ESPNOW_BRIDGE) || defined(WITH_NRF52_WIRELESS_BRIDGE)
   } else if (configKeyEquals(config, "bridge.channel")) {
     sprintf(reply, "> %d", (uint32_t)_prefs->bridge_channel);
   } else if (configKeyEquals(config, "bridge.secret")) {
     sprintf(reply, "> %s", _prefs->bridge_secret);
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+  } else if (configKeyEquals(config, "bridge.txpower")) {
+    sprintf(reply, "> %d", NRF52RadioBridge::supportedTxPower(_prefs->bridge_tx_power));
+#else
   } else if (configKeyEquals(config, "bridge.format")) {
     sprintf(reply, "> %s",
             mesh::bridge::espNowFormatName(_prefs->bridge_format));
+#endif
 #endif
   } else if (configKeyEquals(config, "bootloader.ver")) {
   #ifdef NRF52_PLATFORM

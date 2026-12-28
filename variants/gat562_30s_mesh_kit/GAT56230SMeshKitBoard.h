@@ -48,6 +48,7 @@ public:
 
   void shutdownPeripherals() override {
     NRF52Board::shutdownPeripherals();
+    digitalWrite(SX126X_POWER_EN, LOW);
 
     uint32_t button_pin = PIN_BUTTON1;
     nrf_gpio_cfg_input(button_pin, NRF_GPIO_PIN_PULLUP);
