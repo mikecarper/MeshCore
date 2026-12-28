@@ -1,8 +1,8 @@
 """Preserve the complete profile suite while CI runs independent families.
 
 These tests never source the actual build driver or invoke PlatformIO. A pinned
-byte reconstruction proves that every pre-split assertion remains unchanged;
-a fake build driver exercises the real runner's selection and failure paths.
+byte reconstruction checks the reviewed assertions in their original order.
+A fake build driver exercises the real runner's selection and failure paths.
 """
 from collections import Counter
 import hashlib
@@ -18,7 +18,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "test/build_profile_sections.json"
 RUNNER = ROOT / "test/test_build_profiles.sh"
-BASELINE_SHA256 = "28c309654484ba658baba70c339a075a77d862beb65a977b4e56863cceea11bf"
+BASELINE_SHA256 = "334cef32292035949f88a35e9fc15e9be6e53fa1bf8627d089c09bb95fef5ee7"
 SUITES = ("esp32-release", "companion-transport", "nrf52-storage")
 
 

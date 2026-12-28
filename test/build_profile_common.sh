@@ -1,5 +1,5 @@
 # Assertion sections for shared. Called by test_build_profiles.sh.
-# Original section bodies stay byte-for-byte intact; see build_profile_sections.json.
+# Section bodies are pinned to the reviewed baseline; see build_profile_sections.json.
 
 BUILD_PROFILE_TEST_SECTIONS=(
   'esp32-release|debug_and_release_utilities'

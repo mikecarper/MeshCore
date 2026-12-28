@@ -1,5 +1,5 @@
 # Assertion sections for companion-transport. Called by test_build_profiles.sh.
-# Original section bodies stay byte-for-byte intact; see build_profile_sections.json.
+# Section bodies are pinned to the reviewed baseline; see build_profile_sections.json.
 
 build_profile_wio_full_display_base() {
 # build-profile-body: wio_full_display_base
