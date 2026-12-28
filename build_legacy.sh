@@ -5427,14 +5427,21 @@ apply_radio_overrides() {
   target=${target,,}
   local frequency=$RADIO_FREQ_OVERRIDE
   local low_band=0
-  # The 400M33S PA and SX1268 cannot use the ordinary 900 MHz preset. Keep
-  # an explicitly selected valid low-band frequency; otherwise start at 433.
+  # Fixed low-band radios cannot use the ordinary 900 MHz preset. Preserve
+  # valid overrides and use each module's normal startup band otherwise.
   case "$target" in
     *_400m33s_*)
       low_band=1
       if [ -n "$frequency" ] && ! python3 -c 'import sys; sys.exit(0 if 410 <= float(sys.argv[1]) <= 493 else 1)' "$frequency"; then
         frequency=433
         echo "${1}: using 433 MHz for the fitted E22-400M33S (900 MHz preset is incompatible)."
+      fi
+      ;;
+    *_sx1268_*)
+      low_band=1
+      if [ -n "$frequency" ] && ! python3 -c 'import sys; sys.exit(0 if 410 <= float(sys.argv[1]) <= 810 else 1)' "$frequency"; then
+        frequency=434
+        echo "${1}: using 434 MHz for the SX1268 (preset outside 410-810 MHz)."
       fi
       ;;
   esac

@@ -2,6 +2,7 @@
 import configparser
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,9 +94,34 @@ class UniversalSX126xBuildTests(unittest.TestCase):
                     with self.subTest(target=target):
                         flags = self.defines(target)
                         self.assertEqual(flags["RADIO_CLASS"], "CustomSX" + chip[2:])
+                        self.assertEqual(float(flags["LORA_FREQ"]), 434.0 if chip == "sx1268" else 869.618)
                         self.assertNotIn("MESH_RADIO_AUTO_FAMILY", flags)
                         self.assertIn("+<../variants/" + old_folder + ">",
                                       self.option("env:" + target, "build_src_filter"))
+
+    def test_fixed_sx1268_rejects_high_band_presets_only(self):
+        program = r'''
+set -eu
+source build.sh
+set_usa_cascadia_radio_fallback
+PLATFORMIO_BUILD_FLAGS=""
+RADIO_FREQ_OVERRIDE=$2
+apply_radio_overrides "$1" >/dev/null
+echo "$PLATFORMIO_BUILD_FLAGS"
+'''
+        for prefix, _, _, _ in GROUPS:
+            for requested, expected in (("410", "410"), ("470.5", "470.5"), ("810", "810"),
+                                        ("869.618", "434"), ("910.525", "434")):
+                target = prefix + "_sx1268_repeater"
+                flags = subprocess.check_output(["bash", "-c", program, "test", target, requested],
+                                                cwd=ROOT, text=True)
+                self.assertIn("-DLORA_FREQ=" + expected + " ", flags)
+                self.assertNotIn("MESHCORE_USA_RADIO_PRESET", flags)
+            for suffix in ("_sx1262_repeater", "_repeater"):
+                flags = subprocess.check_output(["bash", "-c", program, "test", prefix + suffix, "910.525"],
+                                                cwd=ROOT, text=True)
+                self.assertIn("-DLORA_FREQ=910.525 ", flags)
+                self.assertIn("MESHCORE_USA_RADIO_PRESET=1", flags)
 
     def test_reset_and_rf_control_follow_actual_board_wiring(self):
         for prefix in ("Generic_E22", "Meshadventurer"):
