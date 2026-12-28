@@ -244,6 +244,18 @@ static void faults() {
 }
 
 static void packet() {
+  // A missed interrupt cannot hide a completed packet behind an RTC error.
+  for(size_t command:{13,14,15}) {
+    Wrapper w;w.module.inject_standby=2;w.module.inject_irq=2;
+    w.module.fail_at=command;begin(w);naturalWake(w);
+    assert(w._rxps_pulse.phase==RxpsPulse::Phase::Packet && w._rxps_pulse.failed);
+    assert(w.module.irq==2 && !w.module.host_irq && w.module.calls.size()==command+1);
+    // Once the ordinary reader drains the FIFO, retry cleanup before rearm.
+    w.module.irq=0;w._rxps_pulse.recovering(now_us);
+    w.serviceAGCPulse();
+    assert(w._rxps_pulse.rtc==1 && w._rxps_pulse.verified==1 && w._rxps_pulse.fail==1);
+    assert(!w._rxps_pulse.pending && !w._rxps_pulse.ok);
+  }
   for(bool host:{false,true}) {
     Wrapper w;w.module.irq=host?0:2;w.module.host_irq=host;const auto before=w.module.registers;begin(w);
     assert(!w._rxps_pulse.pending && w._rxps_pulse.defer==1 && w.module.calls.size()==1);

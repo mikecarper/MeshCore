@@ -796,6 +796,19 @@ int main(){
 int main(){
  constexpr uint32_t done=2,preamble=4,header=16,timeout=512;
  uint8_t bytes[16]={};
+ {
+   CustomSX1262Wrapper w;assert(w.registerInterruptAction());
+   w.chip.module.irq=48;
+   w._rxps_pulse.admitted(w.micros());
+   assert(w.chip.standby()==0);
+   w._rxps_pulse.noteError(-77,RxpsPulse::Step::RtcStop);
+   w._rxps_pulse.packetOwned();
+   w.chip.irq=done;w.chip.rx_status=1;
+   assert(w.recvRaw(bytes,sizeof(bytes))==4);
+   assert(w._rxps_pulse.phase==RxpsPulse::Phase::Recovery && w._rxps_pulse.error==-77);
+   assert(w.recvRaw(bytes,sizeof(bytes))==0);
+   assert(w.chip.stopped && w.chip.arms==0 && w.chip.reads==1 && w.n_recv==1);
+ }
  struct Case {uint32_t flags;unsigned empty;bool edge=true;};
  for(auto [flags,empty,edge]:{Case{preamble,2},Case{preamble|timeout,2},Case{header|timeout,2},
                          Case{done|header,0},Case{done|header,2},Case{done|header,0,false},

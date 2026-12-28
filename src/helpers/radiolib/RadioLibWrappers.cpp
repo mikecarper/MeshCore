@@ -4218,6 +4218,14 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
     // earlier idle start failed. A pending IRQ probe above still owns its FIFO.
     _rx_retry_pending = false;
     state = STATE_IDLE;   // need another startReceive()
+#if MESH_WARM_RX_REFRESH
+    if (agc_handoff && _rxps_pulse.failed && len > 0) {
+      // Standby preserved this packet despite failed duty-clock cleanup.
+      // Deliver it once, then let the pulse owner retry cleanup before RX.
+      _rxps_pulse.recovering(static_cast<uint32_t>(micros()));
+      return len;
+    }
+#endif
   }
 
   if (len > 0 && _rx_ps_enabled && !_rx_ps_continuous_fallback

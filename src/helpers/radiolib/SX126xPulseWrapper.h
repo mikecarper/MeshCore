@@ -230,12 +230,14 @@ protected:
     if(!rtc.ok()) {
       const auto step=rtc.step==mesh::rxpspulse::Step::StopRtc?RxpsPulse::Step::RtcStop:
           rtc.step==mesh::rxpspulse::Step::ReadRtcEvent?RxpsPulse::Step::RtcRead:RxpsPulse::Step::RtcEvent;
-      pulseFailure(rtc.error,step);return;
-    }
-    ++_rxps_pulse.rtc;
+      pulseFailure(rtc.error,step);
+    } else ++_rxps_pulse.rtc;
+    // A completed FIFO is still readable if RTC cleanup failed. Retain the
+    // checked IRQ even when the matching DIO edge never reached the host.
     if(irq&RADIOLIB_SX126X_IRQ_RX_DONE || hasPendingRadioInterrupt()) {
       _rxps_pulse.packetOwned();state=1;return;
     }
+    if(!rtc.ok()) return;
     if(pulseActivity(irq) && !_rxps_pulse.cancel) { ++_rxps_pulse.aborts;_rxps_pulse.cancelRequest(); }
     _rxps_pulse.rearming();
     const int16_t rc=pulseContinuous();

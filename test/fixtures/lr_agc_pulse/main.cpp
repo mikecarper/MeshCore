@@ -174,8 +174,8 @@ int main(){
   cycle(r,c);for(int i=0;i<4;++i)r.serviceAGCPulse();
   assert(p.phase==RxpsPulse::Phase::Packet&&c.irq&&!c.resumes&&!r._profile_repair_required);
   assert(p.failed_step==RxpsPulse::Step::RtcStop&&p.error==-91&&!p.rtc);
-  c.irq=0;p.receiveEntry(0,micros());
-  assert(p.fail==1&&!p.ok&&!p.pending&&p.takeCompletion()==RxpsPulse::Result::Failed);}
+  c.irq=0;c.clock_error=0;p.recovering(micros());r.serviceAGCPulse();
+  assert(p.rtc==1&&p.fail==1&&!p.ok&&!p.pending&&p.takeCompletion()==RxpsPulse::Result::Failed);}
  {Chip c;c.clock_error=-91;Radio r(c,board);r._rxps_pulse.request(micros());r.startAGCPulse();for(int i=0;i<4;++i)r.serviceAGCPulse();assert(r._rxps_pulse.fail==1&&!r._rxps_pulse.ok&&!r._rxps_pulse.pending);}
  {Chip c;c.clock_error=-91;Radio r(c,board);r._rxps_pulse.request(micros());r.startAGCPulse();for(int i=0;i<3;++i)r.serviceAGCPulse();
   c.irq=MC_LR_AGC_2021?1UL<<18:8;unsigned before=c.spi;r.serviceAGCPulse();
