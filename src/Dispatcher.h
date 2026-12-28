@@ -764,7 +764,7 @@ class Dispatcher {
   void releaseDroppedOutbound();
   bool startOutboundTransmit();
   bool scheduleOutboundRadioRetry();
-  enum class ChannelAdmission : uint8_t { Ready, Wait, DropRetry };
+  enum class ChannelAdmission : uint8_t { Ready, Wait, WaitPassive, DropRetry };
   ChannelAdmission checkTransmitChannel(Packet* packet, uint32_t& retry_delay);
   void failOutboundTransmit();
   bool restoreOutboundTxOverrides();

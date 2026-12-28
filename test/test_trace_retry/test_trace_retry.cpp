@@ -400,6 +400,44 @@ TEST_F(RetryCodingRateTest, OrdinaryChannelCheckCanAdmitAnExpiredPassiveRetry) {
   EXPECT_EQ(2u, radio.transmitted_crs.size());
 }
 
+TEST_F(RetryCodingRateTest, PassiveRetryYieldsToFreshAckAndKeepsItsOriginalDeadline) {
+  const uint8_t path[] = {0x12, 0x34};
+  auto* ack = node.createAck(0x12345678);
+  ASSERT_NE(nullptr, ack);
+  ASSERT_TRUE(node.sendDirect(ack, path, 2));
+  transmitNext();
+  ASSERT_EQ(1, manager.getOutboundTotal());
+  auto* retry = manager.getOutboundByIdx(0);
+
+  // Only the retry's extra RSSI check is busy. The initial transmission
+  // of an unrelated ACK must still get its own ordinary channel check.
+  radio.passive_busy = true;
+  clock.now += 10000;
+  const auto busy_at = clock.now;
+  node.loop();
+  ASSERT_FALSE(radio.sending);
+  auto* fresh = node.createAck(0x90abcdef);
+  ASSERT_NE(nullptr, fresh);
+  ASSERT_TRUE(node.sendDirect(fresh, path, 0));
+  ++clock.now;
+  node.loop();
+  ASSERT_TRUE(radio.sending);
+  ASSERT_EQ(1, manager.getOutboundTotal());
+  EXPECT_EQ(retry, manager.getOutboundByIdx(0));
+  radio.complete = true;
+  ++clock.now;
+  node.loop();
+
+  clock.now = busy_at + 3000;
+  node.loop();
+  EXPECT_FALSE(radio.sending);
+  clock.now = busy_at + 4001;
+  node.loop();
+  EXPECT_TRUE(radio.sending);
+  EXPECT_EQ(3u, radio.transmitted_crs.size());
+  EXPECT_EQ(0, manager.getOutboundTotal());
+}
+
 TEST_F(RetryCodingRateTest, FirstAckGetsItsOwnBusyWaitAfterAnEchoCancelsTheHead) {
   const uint8_t path[] = {0x12, 0x34};
   auto* ack = node.createAck(0x12345678);

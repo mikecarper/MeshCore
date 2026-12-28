@@ -1316,7 +1316,7 @@ void Dispatcher::loop() {
 #if MESH_ENABLE_FHSS
         if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
 #endif
-        if (channel == ChannelAdmission::Wait) {
+        if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
           outbound_radio_retry_at = futureMillis(retry_delay);
           return;
         }
@@ -1932,7 +1932,7 @@ Dispatcher::ChannelAdmission Dispatcher::checkTransmitChannel(Packet* packet, ui
         || (!optional_retry && _radio->hasProtectedReceive())) {
       retry_delay = scaleCADDelayForQueue(
           getCADFailRetryDelay(), ready_count, MIN_CAD_FAIL_RETRY_DELAY_MS);
-      return ChannelAdmission::Wait;
+      return optional_retry ? ChannelAdmission::WaitPassive : ChannelAdmission::Wait;
     }
     waiting = false;
     // End the passive echo window with one ordinary channel check. Only a
@@ -2179,12 +2179,16 @@ void Dispatcher::checkSend() {
   // A slow CAD or retune can miss this boundary. Keep the queued packet.
   if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
 #endif
-  if (channel == ChannelAdmission::Wait) {
+  if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
     bridge::yieldEspNowTx(_ms->getMillis());
 #endif
-    if (!isDualRadioActive() || !pending || !_mgr->deferOutbound(pending, futureMillis(retry_delay))) {
-      next_tx_time = futureMillis(retry_delay);
+    // The retry's passive RSSI threshold can veto an otherwise clear channel.
+    // Keep its original busy deadline and let new traffic run its own check.
+    const bool per_packet = channel == ChannelAdmission::WaitPassive || isDualRadioActive();
+    const uint32_t retry_at = futureMillis(retry_delay);
+    if (!per_packet || !pending || !_mgr->deferOutbound(pending, retry_at)) {
+      next_tx_time = retry_at;
     }
     return;
   }

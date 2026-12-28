@@ -1354,6 +1354,87 @@ TEST(Dispatcher, ShortCADCeilingCannotCutOffAnIncomingPacket) {
   EXPECT_TRUE(dispatcher.getErrFlags() & ERR_EVENT_CAD_TIMEOUT);
 }
 
+TEST(Dispatcher, PassiveRetryBacklogYieldsToPathWithoutInterruptingReception) {
+  struct Radio : TestRadio {
+    bool isReceivingPassive(int) override { return true; }
+    bool hasProtectedReceive() override { return receiving; }
+  } radio;
+  struct Dispatcher : TestDispatcher {
+    using TestDispatcher::TestDispatcher;
+    bool usePassiveChannelCheck(const mesh::Packet* packet) const override {
+      return packet->getPayloadType() == PAYLOAD_TYPE_ACK;
+    }
+  };
+  RxReservePacketManager manager(32, 8);
+  TestClock clock;
+  clock.now = 100;
+  Dispatcher dispatcher(radio, clock, manager);
+  dispatcher.begin();
+  // Six older retries outrank a fresh PATH reply.
+  for (int i = 0; i <= 6; ++i) {
+    auto* p = dispatcher.obtainNewPacket();
+    ASSERT_NE(nullptr, p);
+    p->header = ROUTE_TYPE_DIRECT | ((i == 6 ? PAYLOAD_TYPE_PATH : PAYLOAD_TYPE_ACK) << PH_TYPE_SHIFT);
+    ASSERT_TRUE(dispatcher.sendPacket(p, i == 6 ? 1 : 0));
+  }
+  radio.receiving = true;
+  for (int i = 0; i <= 6; ++i) {
+    ++clock.now;
+    dispatcher.loop();
+  }
+  auto* reply = manager.getOutboundByIdx(6);
+  ASSERT_NE(nullptr, reply);
+  EXPECT_TRUE(reply->channel_busy_waiting);
+  EXPECT_EQ(0, radio.send_starts);
+  // Expired passive retries may retire. Even after its own CAD deadline,
+  // the original reply must preserve an actual incoming frame.
+  clock.now = 5000;
+  for (int i = 0; i <= 6; ++i) dispatcher.loop();
+  EXPECT_EQ(0, radio.send_starts);
+  ASSERT_EQ(1, manager.getOutboundTotal());
+  EXPECT_EQ(reply, manager.getOutboundByIdx(0));
+  EXPECT_EQ(0, dispatcher.getErrFlags() & ERR_EVENT_CAD_TIMEOUT);
+  radio.receiving = false;
+  clock.now += 201;
+  dispatcher.loop();
+  EXPECT_EQ(1, radio.send_starts);
+  EXPECT_EQ(0, manager.getOutboundTotal());
+}
+
+TEST(Dispatcher, PassiveRetryFallsBackToGlobalWaitWithoutManagerDeferral) {
+  struct Manager : RxReservePacketManager {
+    using RxReservePacketManager::RxReservePacketManager;
+    bool deferOutbound(mesh::Packet*, uint32_t) override { return false; }
+  } manager(8, 1);
+  struct Dispatcher : TestDispatcher {
+    using TestDispatcher::TestDispatcher;
+    bool usePassiveChannelCheck(const mesh::Packet*) const override { return true; }
+  };
+  TestRadio radio;
+  TestClock clock;
+  clock.now = 100;
+  Dispatcher dispatcher(radio, clock, manager);
+  dispatcher.begin();
+  auto* p = dispatcher.obtainNewPacket();
+  ASSERT_NE(nullptr, p);
+  p->header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_PATH << PH_TYPE_SHIFT);
+  ASSERT_TRUE(dispatcher.sendPacket(p, 1));
+  radio.receiving = true;
+  ++clock.now;
+  dispatcher.loop();
+  uint32_t delay;
+  ASSERT_TRUE(dispatcher.nextQueueWakeDelay(delay));
+  EXPECT_EQ(200u, delay);
+  EXPECT_EQ(p, manager.peekNextOutbound(clock.now));
+  radio.receiving = false;
+  ++clock.now;
+  dispatcher.loop();
+  EXPECT_EQ(0, radio.send_starts);
+  clock.now += delay;
+  dispatcher.loop();
+  EXPECT_EQ(1, radio.send_starts);
+}
+
 TEST(Dispatcher, CancelledBusyQueueDoesNotAgeLaterChannelWait) {
   RxReservePacketManager manager(8, 1);
   TestClock clock;
