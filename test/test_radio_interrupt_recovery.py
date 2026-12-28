@@ -176,6 +176,14 @@ struct Board {
 };
 struct RadioLibWrapper {
  mesh::RadioProfiles _profiles;
+#if MESH_ENABLE_FHSS
+ uint32_t _hop_rx_done_ms=0;
+ uint32_t getEstAirtimeFor(int){return 75;}
+ float _cur_freq=0,_cur_bw=0;
+ uint16_t _physical_preamble=0;
+ bool _profile_rxps_suspended=false,_params_valid=false;
+ uint8_t _active_profile=0,_cur_sf=0,_cur_cr=0;
+#endif
  uint8_t state=STATE_RX, _interrupt_slot=0xff, _irq_probe_failures=0;
  bool rx_had_crc=true;
  bool _loop_event_pending=false, _cw_active=false, _profile_repair_required=false, _profile_refresh_required=false;
@@ -677,6 +685,40 @@ int main(){
 
     def test_esp32_asserted_module_dio_recovers_lost_wake_isr_once(self):
         compile_run(self.source()+self.esp32_recovery_checks(), ["-DESP32_PLATFORM=1"])
+
+    def test_fhss_times_recovered_rx_from_first_observation_not_previous_irq(self):
+        compile_run(self.source()+r'''
+int main(){
+ using Hop=mesh::FrequencyHopping;
+ enum Source{Edge,Dio,Agc,Startup};
+ for(auto source:{Edge,Dio,Agc,Startup}) for(uint32_t age:{150u,900u})
+ for(bool retry:{false,true}) for(uint32_t start:{1000u,UINT32_MAX-89u}){
+   uint8_t bytes[16]={};
+   CustomSX1262Wrapper w;
+   assert(w.registerInterruptAction());
+   auto& hop=w._profiles.hopping;
+   hop.start({},Hop::Mode::Auto,start);w._cur_freq=hop.targetMHz();
+   const uint32_t done=start+Hop::TxMid+75;
+   // Retire a prior IRQ, leaving either a plausible but wrong slot phase
+   // or a timestamp too old to synchronize with. Also cover millis wrap.
+   now_ms=done-age;w.chip.callback();assert(w.claimRadioInterrupt());
+   now_ms=done;
+   if(source==Edge){w.chip.callback();now_ms+=10;}
+   if(source==Dio)gpio_levels[w.chip.module.irq]=true;
+   if(source==Agc){w._rxps_pulse.pending=true;w._rxps_pulse.packetOwned();}
+   if(source==Startup)w._loop_event_pending=true;
+   if(retry){
+     w.chip.rx_status=-1;
+     assert(!w.recvRaw(bytes,sizeof bytes)&&w._loop_event_pending);
+     now_ms+=80;
+   }
+   w.chip.rx_status=1;assert(w.recvRaw(bytes,sizeof bytes)==4);
+   assert(hop.acceptSample(now_ms));
+   hop.tick(start+Hop::SlotMs-1);assert(hop.slot()==0);
+   hop.tick(start+Hop::SlotMs);assert(hop.slot()==1);
+ }
+}
+''', ["-DESP32_PLATFORM=1", "-DMESH_ENABLE_FHSS=1", "-DMESH_WARM_RX_REFRESH=1"])
 
     def test_removed_physical_pending_or_claim_fallback_loses_real_receive(self):
         source=self.source()

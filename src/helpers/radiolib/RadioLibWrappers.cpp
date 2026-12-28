@@ -272,7 +272,14 @@ bool RadioLibWrapper::claimRadioInterrupt() {
   const bool interrupt = _interrupt_slot < RADIO_INTERRUPT_SLOT_COUNT && radio_interrupt_events[_interrupt_slot].claim();
   // Always claim the software event too, even when the physical pin is high.
   // recvRaw still verifies RX_DONE before reading FIFO, including a late ISR.
-  return startup || interrupt || hasAssertedRadioInterrupt();
+  const bool claimed = startup || interrupt || hasAssertedRadioInterrupt();
+#if MESH_ENABLE_FHSS
+  // Only a newly claimed edge owns the ISR timestamp. After a missed wake
+  // edge use the first observation, keeping it across transient SPI failures.
+  if (interrupt) _hop_rx_done_ms = hop_irq_ms[_interrupt_slot];
+  else if (claimed && !_irq_probe_failures) _hop_rx_done_ms = millis();
+#endif
+  return claimed;
 }
 
 #if MESH_WARM_RX_REFRESH && defined(SENSECAP_INDICATOR_LORA)
@@ -4101,11 +4108,13 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
 #else
   constexpr bool agc_handoff = false;
 #endif
-  if (claimRadioInterrupt() || agc_handoff) {
-    last_radio_interrupt_millis = millis();   // ISR fired -> radio hardware is alive
+  const bool claimed = claimRadioInterrupt();
+  if (claimed || agc_handoff) {
+    last_radio_interrupt_millis = millis();
 #if MESH_ENABLE_FHSS
-    const uint32_t rx_done_ms = _interrupt_slot < RADIO_INTERRUPT_SLOT_COUNT
-        ? hop_irq_ms[_interrupt_slot] : last_radio_interrupt_millis;
+    // AGC can see RX_DONE in hardware with neither an ISR nor a DIO level.
+    if (!claimed) _hop_rx_done_ms = last_radio_interrupt_millis;
+    const uint32_t rx_done_ms = _hop_rx_done_ms;
 #endif
     const bool packet_ready = isPacketReady();
     if (packet_ready) {
