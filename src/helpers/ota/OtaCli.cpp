@@ -186,7 +186,12 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   }
   const auto state = c.manager.fetchState();
   const bool idle = state == OtaManager::IDLE || state == OtaManager::FAILED;
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (!strcmp(args, "apps")) {
+    strcpy(reply, "policy=signed");
+    return;
+  }
+#elif MOTA_PREAPP_PAGES == 37
   // All paired profiles expose the approved applications. Local compression
   // has no Bluetooth stack files to authorize.
   if (!strcmp(args, "apps")
@@ -213,7 +218,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   if (!*args || !strcmp(args, "status")) {
     const uint32_t extra = ota_preapp_capacity(caps);
 #if defined(MESH_GP37_RETAIN_LOW_RAM)
-    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu lowram=%lu restore=local MCRFSD37 MCRFPK05",
+    snprintf(reply, 160, "resident=%s loan=%s preapp=%lu lowram=%lu restore=local MCRFSD37 " MOTA_PACKED_STATUS,
              ota_s140_intact() ? "s140" : extra ? "packed" : "invalid",
              ota_s140_loan ? "on" : "off", (unsigned long)(extra ? MOTA_PACKED_FLASH : 0),
              (unsigned long)(extra ? MOTA_LOW_RAM_BYTES : 0));
@@ -874,7 +879,11 @@ static __attribute__((noinline)) bool handle_status(char* reply, OtaContext& c) 
     const char* bl_state = !bl.present ? "NONE" :
                            (bl.storage_flags & OTA_BL_STORAGE_SD) ? "SD" : "NO-SD";
 #else
+#ifdef MOTA_TRACKER_STAGE
+    const char* bl_state = tracker_stage::supported() ? "QSPI" : bl.present ? "apply" : "NONE";
+#else
     const char* bl_state = bl.present ? "apply" : "NONE";
+#endif
 #endif
     const uint8_t last_rc = ota_bootloader_last_rc();
     const char* rc_name = ota_nrf52_boot_update_result(last_rc) ? "blup" : "blrc";
@@ -1502,6 +1511,9 @@ static __attribute__((noinline)) bool handle_control_command(
     c.manager.set_fetch_store(&c.fetch_store);   // revert to the default flash store (a folder pull switched it)
 #if defined(NRF52_PLATFORM) && defined(OTA_RAK_AUTO_STORE)
     c.manager.set_accept_full(c.fetch_store.usesExternal());
+#elif defined(MOTA_TRACKER_STAGE)
+    // Restore the same application policy used at startup, including after a timeout.
+    c.manager.set_accept_full(tracker_stage::supported());
 #elif defined(NRF52_PLATFORM) && !defined(OTA_SD_STORE) && !defined(OTA_QSPI_STORE)
     c.manager.set_accept_full(false);
 #endif
@@ -1592,7 +1604,11 @@ static __attribute__((noinline)) bool handle_control_command(
 
   // ---- raw-QSPI staging diagnostics (read-only probe; preserves a latched fetch failure) ----
   } else if (is_cmd(a, "qspi|storage", &rest)) {
-#if defined(NRF52_PLATFORM) && defined(OTA_TOWER_AUTO_STORE)
+#ifdef MOTA_TRACKER_STAGE
+    if (tracker_stage::supported())
+      snprintf(reply, 160, "QSPI LittleFS size=%luK stage=application", (unsigned long)(tracker_stage::maxBytes / 1024));
+    else strcpy(reply, "Internal staging. Update OTAFIX for tracker LittleFS");
+#elif defined(NRF52_PLATFORM) && defined(OTA_TOWER_AUTO_STORE)
     snprintf(reply, 160, "OTA storage: %s; capacity=%luK; SD primary, internal application deltas only",
              c.fetch_store.selectionReason(), (unsigned long)(c.fetch_store.capacity() / 1024));
 #elif defined(NRF52_PLATFORM) && defined(OTA_RAK_AUTO_STORE)
@@ -1706,6 +1722,13 @@ static __attribute__((noinline)) bool handle_control_command(
     else
       snprintf(reply + n, 160 - n, " | bootloader: NO SD mota-apply support (install will refuse)");
 #else
+#ifdef MOTA_TRACKER_STAGE
+    if (tracker_stage::supported()) {
+      snprintf(reply + n, 160 - n, " | QSPI store:%luK | bootloader: QSPI apply OK (abi=%u codecs=0x%x)",
+               (unsigned long)(tracker_stage::maxBytes / 1024), bl.apply_abi, bl.codec_mask);
+      return true;
+    }
+#endif
     if (bl.present) {
       const uint32_t stage_ceiling = ota_nrf52_effective_stage_ceiling(bl);
       snprintf(reply + n, 160 - n,

@@ -469,6 +469,10 @@ void NV3001BDisplay::clear() {
 }
 
 void NV3001BDisplay::startFrame(ColorVal bkg) {
+#if MESH_NRF52_DISPLAY_FONT
+  fontCursor(0, 0);
+  fontScale(1);
+#endif
   color = mesh::ui::color_theme::background(bkg);
   fillPhysicalRect(0, 0, NV3001B_SCREEN_WIDTH, NV3001B_SCREEN_HEIGHT);
   color = mesh::ui::color_theme::render(UIColor::primary_txt);
@@ -478,6 +482,7 @@ void NV3001BDisplay::startFrame(ColorVal bkg) {
 }
 
 void NV3001BDisplay::setTextSize(int sz) {
+  fontScale(sz);
   text_size = sz < 1 ? 1 : sz;
 }
 
@@ -486,12 +491,14 @@ void NV3001BDisplay::setColor(ColorVal c) {
 }
 
 void NV3001BDisplay::setCursor(int x, int y) {
+  fontCursor(x, y);
   cursor_x = x;
   cursor_y = y;
 }
 
 void NV3001BDisplay::print(const char* str) {
   if (!str || !is_on) return;
+  if (printDisplayFont(str)) return;
 
   int scale_x = textPixelScaleX(text_size);
   int scale_y = textPixelScaleY(text_size);
@@ -541,6 +548,7 @@ void NV3001BDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
 }
 
 uint16_t NV3001BDisplay::getTextWidth(const char* str) {
+  if (hasDisplayFont()) return fontText(str, false);
   if (!str) return 0;
 
   uint16_t len = 0;

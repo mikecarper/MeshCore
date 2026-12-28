@@ -1,4 +1,5 @@
 #include "OtaStoreFlashNrf52.h"
+#include "OtaTrackerStage.h"
 #include "OtaResident.h"
 
 #if defined(NRF52_PLATFORM) && defined(OTA_FLASH_STORE)
@@ -74,6 +75,10 @@ OtaStoreFlashNrf52::OtaStoreFlashNrf52() {
 }
 
 void OtaStoreFlashNrf52::reset_session() {
+#ifdef MOTA_TRACKER_STAGE
+  tracker_stage::close(this);
+  _tracker = _planned_tracker = false;
+#endif
 #if MOTA_SETTINGS_ENABLED
   ota_settings().release(this);
   _spill_mask = 0;
@@ -146,6 +151,16 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
   const uint64_t total64 = (uint64_t)payload_off + payload_size + 5u;
   if (total64 > UINT32_MAX) return false;
 
+#ifdef MOTA_TRACKER_STAGE
+  _planned_tracker = !is_bootloader && tracker_stage::supported();
+  if (_planned_tracker) {
+    if (total64 > tracker_stage::maxBytes || payload_off > PG ||
+        !mota_nrf52_target_image_fits(mota_nrf52_app_base(), image_size, mota_nrf52_application_ceiling()) ||
+        (is_full && payload_size != image_size)) return false;
+    _planned_total = (uint32_t)total64;
+    return true;
+  }
+#endif
   if (!is_bootloader) {
 #if defined(OTA_HYBRID_RAM_STORE)
     const uint32_t total = (uint32_t)total64;
@@ -158,7 +173,9 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
     if (app_base != MOTA_PREAPP_END || app_end > RESIDENT_APP_END ||
         stage_ceiling != MOTA_NRF52_APP_END || image_size > RESIDENT_APP_LIMIT) return false;
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_STANDARD_PACK)
+    if (!mota_preapp_loader_present() || !ota_resident_pins()) return false;
+#elif MOTA_PREAPP_PAGES == 37
     // A field loader can also boot an ordinary application via S140.
     // Do not lend a single page until this exact running image is paired.
     if (ota_resident_pins()) {
@@ -392,6 +409,13 @@ bool OtaStoreFlashNrf52::invalidate_staged_header(
 
 bool OtaStoreFlashNrf52::discard() {
   clear_hybrid_auth_record();
+#ifdef MOTA_TRACKER_STAGE
+  if (_tracker) {
+    const bool removed = tracker_stage::discard(this);
+    reset_session();
+    return removed;
+  }
+#endif
   const uint32_t app_base = mota_nrf52_app_base();
   const uint32_t stage_ceiling = ota_nrf52_effective_stage_ceiling();
   uint32_t app_end = 0;
@@ -432,6 +456,9 @@ bool OtaStoreFlashNrf52::flush_page(uint32_t page_idx, const uint8_t* buf) {
 }
 
 uint32_t OtaStoreFlashNrf52::capacity() const {
+#ifdef MOTA_TRACKER_STAGE
+  if (tracker_stage::supported()) return tracker_stage::maxBytes;
+#endif
   const uint32_t app_base = mota_nrf52_app_base();
   const uint32_t stage_ceiling = ota_nrf52_effective_stage_ceiling();
   uint32_t app_end;
@@ -522,6 +549,20 @@ uint8_t* OtaStoreFlashNrf52::write_slot(uint32_t pos) {
 }
 
 bool OtaStoreFlashNrf52::begin(uint32_t total_size) {
+#ifdef MOTA_TRACKER_STAGE
+  if (_planned_tracker) {
+    const bool ok = total_size == _planned_total && total_size >= MOTA_NRF52_CONTAINER_MIN_SIZE;
+    clear_hybrid_auth_record();
+    reset_session();
+    if (!ok || !tracker_stage::begin(this)) return fail_io();
+    _tracker = _hybrid = true;
+    _total = _flash_len = total_size;
+    _write_start = mota_nrf52_application_ceiling();
+    memset(_meta_page, 0xff, PG);
+    memset(_trailer, 0xff, sizeof(_trailer));
+    return true;
+  }
+#endif
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
   const bool s140 = _planned_s140;
 #endif
@@ -734,6 +775,20 @@ bool OtaStoreFlashNrf52::write_spill(uint32_t offset, const uint8_t* data, uint3
 
 bool OtaStoreFlashNrf52::write(uint32_t offset, const uint8_t* d, uint32_t len) {
   if ((uint64_t)offset + len > _total || !_io_ok) return false;
+#ifdef MOTA_TRACKER_STAGE
+  if (_tracker) {
+    _hybrid_handoff_ready = _flushed = false;
+    // Avoid a LittleFS copy of the entire payload for each committed leaf.
+    while (len) {
+      const uint32_t n = run(offset, len);
+      if (offset >= _total - 5) memcpy(_trailer + (offset - (_total - 5)), d, n);
+      else if (offset < PG) memcpy(_meta_page + offset, d, n);
+      else if (!tracker_stage::write(this, offset, d, n)) return fail_io();
+      d += n; offset += n; len -= n;
+    }
+    return true;
+  }
+#endif
   for (uint32_t pos = offset, end = offset + len; pos < end; ) {
     uint32_t n = run(pos, end - pos);
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
@@ -774,6 +829,15 @@ bool OtaStoreFlashNrf52::read(uint32_t offset, uint8_t* buf, uint32_t len) const
   if ((uint64_t)offset + len > _total || !_io_ok) return false;
   for (uint32_t pos = offset, end = offset + len; pos < end; ) {
     uint32_t n = run(pos, end - pos);
+#ifdef MOTA_TRACKER_STAGE
+    if (_tracker) {
+      if (!_flushed && pos >= _total - 5) memcpy(buf, _trailer + (pos - (_total - 5)), n);
+      else if (!_flushed && pos < PG) memcpy(buf, _meta_page + pos, n);
+      else if (!tracker_stage::read(this, pos, buf, n)) return false;
+      pos += n; buf += n;
+      continue;
+    }
+#endif
     if (MOTA_SETTINGS_ENABLED && _hybrid && pos >= _flash_len + MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL + preapp_bytes() &&
         pos < _total - sizeof(_trailer) && ota_settings().owner != this) return false;
     memcpy(buf, read_slot(pos), n);
@@ -785,6 +849,14 @@ bool OtaStoreFlashNrf52::read(uint32_t offset, uint8_t* buf, uint32_t len) const
 bool OtaStoreFlashNrf52::finalize() {
   if (_flushed) return _io_ok;
   if (_total == 0 || !_io_ok) return false;
+#ifdef MOTA_TRACKER_STAGE
+  if (_tracker) {
+    if (!tracker_stage::write(this, _total - 5, _trailer, 5)) return fail_io();
+    checkpoint();
+    _flushed = _io_ok;
+    return _flushed;
+  }
+#endif
   OTA_DBG("OTA flash: finalize total=%u\n", (unsigned)_total);
   if (!flush_pay()) return false;                 // the last (highest) payload page, if one is open
   if (!flush_page(0, _meta_page)) return false;   // header + manifest + leaves + first payload bytes
@@ -852,6 +924,17 @@ bool OtaStoreFlashNrf52::approve_for_application(
   if (!finalize() || _total < 8u + MOTA_MFL + 5u) return false;
   const uint32_t offset = 8u + MOTA_OFF_APPROVAL;
   if (offset + sizeof(APPROVAL_YES) > _flash_len) return false;
+#ifdef MOTA_TRACKER_STAGE
+  if (_tracker) {
+    uint32_t head;
+    if (!tracker_stage::write(this, offset, APPROVAL_YES, 4) ||
+        !tracker_stage::head(this, _total, head) ||
+        !mota_hybrid_auth_encode(_hybrid_handoff, _total, head, _total, 0,
+                                 normalized_container_hash, MOTA_TRACKER_STAGE)) return fail_io();
+    _hybrid_handoff_ready = true;
+    return true;
+  }
+#endif
   const uint32_t address = _write_start + offset;
   if (flash_nrf5x_write(address, APPROVAL_YES, sizeof(APPROVAL_YES)) < 0) {
     return fail_io();
@@ -886,6 +969,13 @@ bool OtaStoreFlashNrf52::publish_hybrid_handoff() {
       !mota_hybrid_auth_valid(_hybrid_handoff)) {
     return false;
   }
+#ifdef MOTA_TRACKER_STAGE
+  if (_tracker) {
+    uint32_t head;
+    if (!tracker_stage::head(this, _total, head) || head != mota_hybrid_rd32(_hybrid_handoff + 20)) return false;
+    tracker_stage::close(this);
+  }
+#endif
   return publish_hybrid_auth_record(_hybrid_handoff);
 #else
   return false;
@@ -944,6 +1034,13 @@ bool OtaStoreFlashNrf52::prepare_raw_bootloader(uint32_t payload_offset, uint32_
 // erases don't matter; at LoRa block rates it's roughly once per many minutes.
 void OtaStoreFlashNrf52::checkpoint() {
   if (_total == 0 || _flushed || !_io_ok) return;
+#ifdef MOTA_TRACKER_STAGE
+  if (_tracker) {
+    const uint32_t n = _total - 5 < PG ? _total - 5 : PG;
+    if (!tracker_stage::write(this, 0, _meta_page, n) || !tracker_stage::sync(this)) fail_io();
+    return;
+  }
+#endif
   if (!flush_pay()) return;                 // keep _pay_idx open; it may still receive writes
   flush_page(0, _meta_page);                // header + manifest + leaves accumulated so far
 }
@@ -965,6 +1062,28 @@ bool OtaStoreFlashNrf52::reopenFor(const uint8_t* want_mid, uint32_t expected_ta
   const uint32_t stage_ceiling = ota_nrf52_effective_stage_ceiling();
   uint32_t app_end;
   if (!protected_app_end(app_base, stage_ceiling, app_end)) return false;
+#ifdef MOTA_TRACKER_STAGE
+  if (tracker_stage::reopen(this)) {
+    MotaManifest m;
+    if (tracker_stage::read(this, 0, _meta_page, 8 + MOTA_MFL) &&
+        !memcmp(_meta_page, MOTA_MAGIC, 4) && mota_parse_manifest(_meta_page + 8, MOTA_MFL, m) &&
+        !m.is_bootloader() && (!want_mid || !memcmp(m.merkle_root, want_mid, 4)) &&
+        (!expected_target || m.target_id == expected_target)) {
+      const uint32_t total = rd_u32le(_meta_page + 4);
+      const uint64_t prefix = 8u + MOTA_MFL + 4ull * m.block_count;
+      if (total >= MOTA_NRF52_CONTAINER_MIN_SIZE && total <= tracker_stage::maxBytes &&
+          prefix <= PG && prefix + m.payload_size + 5u == total &&
+          tracker_stage::read(this, 0, _meta_page, total - 5 < PG ? total - 5 : PG)) {
+        memcpy(_trailer, MOTA_TRAILER, 5);
+        _total = _flash_len = total;
+        _tracker = _hybrid = true;
+        _write_start = mota_nrf52_application_ceiling();
+        return true;
+      }
+    }
+    tracker_stage::close(this);
+  }
+#endif
   uint32_t selected_start = 0;
   uint32_t selected_total = 0;
   uint32_t selected_target = 0;

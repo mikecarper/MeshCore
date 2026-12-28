@@ -292,6 +292,8 @@
   }
   // A layout marker alone cannot grant access to the SoftDevice region.
   const gp37Boards = new Map([
+    [0x5A340120, ['RAK_3401', 'RESIDENT_RAK3401']],
+    [0x5A009620, ['Heltec_t096', 'RESIDENT_T096']],
     [0x5A340110, ['RAK_3401', 'RESIDENT_RAK3401']],
     [0x5A009610, ['Heltec_t096', 'RESIDENT_T096']],
     [0x5A056210, ['GAT562_30S_Mesh_Kit', 'RESIDENT_GAT562_30S']],
@@ -314,13 +316,14 @@
   function localPack(dest,reply) {
     const text=bare(reply||'');
     if(!/restore=local|MCRFPK/.test(text))return null;
-    const match=/^resident=(s140|packed) loan=(on|off) preapp=(0|49152)(?: lowram=(0|20480))? restore=local MCRFSD37 MCRFPK0([45])$/.exec(text);
-    const active=match?.[1]==='packed',extended=match?.[5]==='5';
-    if(!match||![0x5A340110,0x5A009610].includes(dest.targetId)||!gp37ResidentId(dest.targetId,dest.hwId)||
+    const match=/^resident=(s140|packed) loan=(on|off) preapp=(0|49152)(?: lowram=(0|20480))? restore=local MCRFSD37 MCRFPK0([456])$/.exec(text);
+    const active=match?.[1]==='packed',extended=match?.[5]!=='4';
+    const ids=match?.[5]==='6'?[0x5A340120,0x5A009620]:[0x5A340110,0x5A009610];
+    if(!match||!ids.includes(dest.targetId)||!gp37ResidentId(dest.targetId,dest.hwId)||
        active!==(match[2]==='on')||+match[3]!== (active?49152:0)||
        (extended?+match[4]!== (active?20480:0):match[4]!==undefined))
       throw Error('Invalid local S140 compression profile or storage state');
-    return {active,extended,marker:extended?'MCRFPK05':'MCRFPK04'};
+    return {active,extended,marker:'MCRFPK0'+match[5]};
   }
   function destination(status, self, ver) {
     const target = /\btarget:([0-9a-f]{8})\b/i.exec(status), hw = /\bhw=([^ |]+)/i.exec(status), body = /\bbase_hash=([0-9a-f]{16})\b/i.exec(self);

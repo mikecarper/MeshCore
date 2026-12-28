@@ -550,6 +550,8 @@ protected:
   virtual void doResetAGC();
 
 protected:
+  mesh::RadioParamApplyResult applyFixedPrimary(const mesh::RadioProfileParams& params,
+      bool temporary, const uint32_t* timings);
   // Keep infrequently accessed estimator/maintenance state after hot RX and
   // radio pointers. Small Thumb targets encode their common field accesses
   // directly instead of widening every access when a capability is enabled.

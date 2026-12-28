@@ -66,7 +66,8 @@ GP37_RETAINED_SPILLS = tuple(n + NRF52_LOW_RAM for n in GP37_RECOVERY_SPILLS)
 GP37_PACKED_SPILLS = (NRF52_PACKED_SPILL, NRF52_PACKED_SPILL + NRF52_LOW_RAM)
 GP37_SPILLS = GP37_RECOVERY_SPILLS + GP37_RETAINED_SPILLS + GP37_PACKED_SPILLS
 GP24_TARGETS = {(0x5A340100, "RAK_3401"), (0x5A009600, "Heltec_t096")}
-GP37_TARGETS = {(0x5A340110, "RAK_3401"), (0x5A009610, "Heltec_t096"),
+GP37_TARGETS = {(0x5A340120, "RAK_3401"), (0x5A009620, "Heltec_t096"),
+                (0x5A340110, "RAK_3401"), (0x5A009610, "Heltec_t096"),
                 (0x5A056210, "GAT562_30S_Mesh_Kit"), (0x5A000210, "Heltec_tower_v2")}
 GP_PROFILES = {
     **{key: (b"MCRFSD24", NRF52_PREAPP_SPILL) for key in GP24_TARGETS},
@@ -1155,7 +1156,8 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
         internal_rak_bootloader = target.boot_hw_id in (
             "NRF_BL_239A0029_3401_DFU", "NRF_BL_239A0029_4631_DFU",
         )
-        expected_storage = (0x0A if internal_rak_bootloader else 0x1E if adaptive_bootloader else
+        internal_tracker = target.boot_hw_id in ("NRF_BL_28860057_X1INT_DFU", "NRF_BL_28860057_T1KE_DFU")
+        expected_storage = (0x0A if internal_rak_bootloader or internal_tracker else 0x1E if adaptive_bootloader else
                             0x09 if target.nrf_sd else 0x0E if target.nrf_qspi else 0x0A)
         if (
             target.boot_storage != expected_storage
@@ -1525,6 +1527,8 @@ def adaptive_rak_qspi_kib(
         return None
     if (target.target_id, target.hw_id) not in {
         (0x05F5FFAE, "RAK4631"), (0xAF0B81DD, "RAK_3401"),
+        (0x04C34A4B, "MeshTracker_X1"), (0xE87DA657, "MeshTracker_X1"),
+        (0x7B071FA0, "t1000e"), (0x612212DD, "t1000e"), (0x8226163D, "t1000e"),
     }:
         return None
     for identity in (base, new):
@@ -1543,12 +1547,13 @@ def adaptive_rak_qspi_kib(
 
 def gp37_image_spills(image: bytes) -> tuple[int, ...]:
     """Both applications must agree on the handoff layout, even for a small delta."""
-    markers = (b"MCRFPK04", b"MCRFPK05", b"MCRFLR20")
+    markers = (b"MCRFPK04", b"MCRFPK05", b"MCRFPK06", b"MCRFLR20")
     active = tuple(marker for marker in markers if marker in image)
     return {
         (): GP37_RECOVERY_SPILLS,
         (b"MCRFPK04",): (GP37_PACKED_SPILLS[0],),
         (b"MCRFPK05",): (GP37_PACKED_SPILLS[1],),
+        (b"MCRFPK06",): (GP37_PACKED_SPILLS[1],),
         (b"MCRFLR20",): GP37_RETAINED_SPILLS,
     }.get(active, ())
 

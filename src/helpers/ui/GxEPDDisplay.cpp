@@ -6,6 +6,7 @@
 
 // Standard Pocket screens use 7-bit FreeSans. Fold accents before measuring.
 void GxEPDDisplay::translateUTF8ToBlocks(char* dest, const char* src, size_t capacity) {
+  if (hasDisplayFont()) return DisplayDriver::translateUTF8ToBlocks(dest, src, capacity);
   mesh::ui::pocket::sanitizeText(dest, capacity, src, src ? strlen(src) : 0, true);
 }
 #endif
@@ -271,6 +272,7 @@ void GxEPDDisplay::setTextSize(int sz) {
   display.getTextBounds("Ag", 0, 0, &x1, &y1, &w, &h);
   _text_ascent = -y1;
   _line_height = h + 4;
+  fontScale(_line_height / 8);
 }
 
 void GxEPDDisplay::setColor(ColorVal c) {
@@ -282,6 +284,7 @@ void GxEPDDisplay::setColor(ColorVal c) {
 }
 
 void GxEPDDisplay::setCursor(int x, int y) {
+  fontCursor(x, y);
 #ifdef MESHCORE_TECHO_LITE_DISPLAY_DETECTION
   if (!_isOn) return;
 #endif
@@ -295,6 +298,7 @@ void GxEPDDisplay::print(const char* str) {
   if (!_isOn) return;
 #endif
   display_crc.update<char>(str, strlen(str));
+  if (printDisplayFont(str)) return;
   display.print(str);
 }
 
@@ -334,6 +338,7 @@ void GxEPDDisplay::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
 }
 
 uint16_t GxEPDDisplay::getTextWidth(const char* str) {
+  if (hasDisplayFont()) return fontText(str, false);
 #ifdef MESHCORE_TECHO_LITE_DISPLAY_DETECTION
   if (!_present) return 0;
 #endif

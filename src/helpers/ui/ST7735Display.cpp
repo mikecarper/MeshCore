@@ -683,12 +683,16 @@ void ST7735Display::startFrame(ColorVal bkg) {
   sprite->fillScreen(mesh::ui::color_theme::background(bkg));
   sprite->setTextColor(curr_color = mesh::ui::color_theme::render(UIColor::primary_txt));
   sprite->setFreeFont();
+#if MESH_NRF52_DISPLAY_FONT
+  fontScale(1);
+#endif
   sprite->setTextSize(1);      // This one affects size of Please wait... message
   sprite->setTextWrap(false);
   //sprite->cp437(true);         // Use full 256 char 'Code Page 437' font
 }
 
 void ST7735Display::setTextSize(int sz) {
+  fontScale(sz);
   if (!spriteReady()) return;
   sprite->setTextSize(sz);
 }
@@ -704,12 +708,14 @@ void ST7735Display::setColor(ColorVal c) {
 }
 
 void ST7735Display::setCursor(int x, int y) {
+  fontCursor(x, y);
   if (!spriteReady()) return;
   sprite->setCursor(x, y);
 }
 
 void ST7735Display::print(const char* str) {
   if (!spriteReady()) return;
+  if (printDisplayFont(str)) return;
   sprite->print(str);
 }
 
@@ -729,6 +735,7 @@ void ST7735Display::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
 }
 
 uint16_t ST7735Display::getTextWidth(const char* str) {
+  if (hasDisplayFont()) return fontText(str, false);
   if (!spriteReady()) return 0;
   return sprite->textWidth(str);
 }

@@ -129,6 +129,8 @@ class OptionalS140Test(unittest.TestCase):
         marker = b"MOTARAMA" + struct.pack("<HHI", 1, 72, 65536) + b"MOTAFS01"
         if pages == 37:
             if recovery:
+                # The default SD03 recovery profile advertises retained low RAM.
+                marker = marker[:16] + b"MOTALR20" + marker[16:]
                 # Only a loader-confirmed SD boot may issue Nordic SVCs.
                 self.assertEqual(app.call("route", 0x66), 0)
                 self.assertEqual(app.call("probe", 1, 2, 3, 4), 0x123)

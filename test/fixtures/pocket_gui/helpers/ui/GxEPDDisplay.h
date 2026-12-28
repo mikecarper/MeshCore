@@ -13,16 +13,16 @@ class Adafruit_GFX {
 public:
   struct Text {
     int x, baseline, width, ascent, descent;
-    bool bold;
     uint16_t foreground, background;
     std::string value;
   };
   std::vector<Text> labels;
+  int markers = 0;
   int w = 250, h = 122;
   int rotation = 3;
   int width() const { return w; }
   int height() const { return h; }
-  void fillScreen(uint16_t) { labels.clear(); }
+  void fillScreen(uint16_t) { labels.clear(); markers = 0; }
   void fillRect(int x, int y, int width, int height, uint16_t) {
     assert(x >= 0 && y >= 0 && width >= 0 && height >= 0);
     assert(x + width <= w && y + height <= h);
@@ -34,7 +34,7 @@ public:
     assert(x0 >= 0 && y0 >= 0 && x1 >= 0 && y1 >= 0);
     assert(x0 < w && x1 < w && y0 < h && y1 < h);
   }
-  void fillCircle(int x, int y, int, uint16_t color) { drawPixel(x, y, color); }
+  void fillCircle(int x, int y, int, uint16_t color) { ++markers; drawPixel(x, y, color); }
   void drawCircle(int x, int y, int, uint16_t color) { drawPixel(x, y, color); }
   bool contains(const char* value) const {
     for (const auto& text : labels) if (text.value == value) return true;

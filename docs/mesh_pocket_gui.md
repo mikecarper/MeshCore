@@ -50,17 +50,32 @@ coastline detail stays coarse at close zooms. It contains no streets, terrain,
 regional downloads or ocean tiles. See the [map data notes](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/README.md)
 for resolution, storage and reproducible generation.
 
-The message board, inbox and individual messages display Czech accents and
-other Latin-1 and Latin Extended-A letters. For example, `Aleš` and
-`Příliš žluťoučký kůň` keep their accents, including when the sender uses separate
-combining marks. The standard FreeSans message view uses ASCII equivalents
-such as `Ales` and `Prilis zlutoucky kun`. This affects only the display.
-Message history and messages delivered to the app keep the original text.
+### Display fonts
 
-The board uses M+ TESTFLIGHT 063 in regular and bold, with 8- and 11-pixel
-capitals and 319 characters per face. Individual messages and the Reader
-share the smaller regular face. Normal builds use the checked-in bitmaps.
-See the [font generator](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/generate_message_fonts.py) for regeneration instructions.
+MeshPocket Full Companion includes 718 characters at each of two sizes.
+The message board, inbox and Reader use M+ Regular. Examples include
+`Příliš žluťoučký kůň`, `Καλημέρα`, `Привіт` and `Tiếng Việt`. The fonts cover
+Latin-1, Latin Extended-A, selected Extended-B letters, Vietnamese, modern Greek, Cyrillic and common
+punctuation. Supported combining accents are joined before measuring text.
+The two capital heights are 8 and 11 pixels. A dot marks unread messages.
+Incoming names end with a colon. Sent names use reversed colors.
+
+The standard FreeSans message view uses ASCII approximations such as `Ales`
+for `Aleš`. History and messages sent to the phone retain the original text.
+
+To change the message fonts, select a compatible application ZIP in the
+[web flasher](https://mikecarper.github.io/meshfirmware/). Open **Advanced
+options & troubleshooting → Display font**, choose a TTF or OTF file and
+preview both sizes. Paste any extra letters into **Extra characters**.
+Choose **Use font for flashing** to select the resulting ZIP. Save a copy
+for future LoRa delta updates. The custom image has a different hash.
+A regular firmware update restores the fonts included in that build.
+
+The browser does the conversion. The board reads the same bitmap format as
+before. There is no additional reserved font space. Other nRF52 display
+builds can load an optional eight-row font through the same web controls.
+See the [font generator](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/generate_message_fonts.py)
+for regeneration instructions.
 
 The UI is adapted from [MeshCore-Mesh-Pocket-MessageBoard](https://github.com/jackywashere/MeshCore-Mesh-Pocket-MessageBoard).
 Include [PocketGui-NOTICE.txt](https://github.com/mikecarper/MeshCore/blob/keymindCascade/tools/meshpocket_map/PocketGui-NOTICE.txt) alongside

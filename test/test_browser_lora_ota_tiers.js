@@ -317,3 +317,16 @@ test('GP37 requires a matching DFU receiver and restores S140 after the app', ()
   assert.deepEqual(plan(o).selected.transfers.map(t => t.kind), ['app','s140']);
   assert.throws(()=>profile({...o,residentReply:o.residentReply.replace(' tiers=3','')}),/matching/);
 });
+
+test('SD06 offers local compression only for its own standard board target',()=>{
+  for (const rak of [true,false]) {
+    const o=sample(244*K,rak);
+    const targetId=rak?0x5A340120:0x5A009620;
+    o.info.targetId=o.dest.targetId=targetId;
+    o.residentFiles={};
+    o.plan.packMarker='MCRFPK06';
+    o.residentReply='resident=s140 loan=off preapp=0 lowram=0 restore=local MCRFSD37 MCRFPK06';
+    assert.equal(plan(o).selected.requiresPack,true);
+    assert.throws(()=>plan({...o,residentReply:o.residentReply.replace('PK06','PK05')}),/compression profile/);
+  }
+});

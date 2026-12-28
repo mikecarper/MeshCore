@@ -11,6 +11,7 @@
 inline void delay(unsigned long) {}
 #define PROGMEM
 #define HSPI 1
+#define FSPI 0
 #define GEOMETRY_RAWMODE 0
 #define PIN_TFT_CS 1
 #define PIN_TFT_DC 2

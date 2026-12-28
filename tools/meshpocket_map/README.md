@@ -59,3 +59,31 @@ selected size. The original glyphs and metrics are used for drawing.
 To regenerate or verify the font data, pass the Adafruit GFX `src/Fonts`
 directory to `pack_display_fonts.py`. The script checks the original headers
 against their pinned digests.
+
+## Message fonts
+
+`generate_message_fonts.py` builds both regular faces and derives accent
+composition, coverage and ASCII equivalents from `RANGES`. Install the
+versions in its module docstring and use FreeType 2.13.2. Run from the
+repository root.
+
+```sh
+python3 tools/meshpocket_map/generate_message_fonts.py mplus-TESTFLIGHT-063 /path/to/bdfconv
+python3 tools/meshpocket_map/generate_message_fonts.py mplus-TESTFLIGHT-063 /path/to/bdfconv --check
+```
+
+To change the built-in repertoire, edit the ranges, verify that both faces
+contain every glyph and regenerate the header. When changing the source
+typeface, check its redistribution terms and update the pinned digests,
+metrics and notices. Run `test/test_pocket_reader.py` with the U8g2 GFX
+adapter installed to exercise the real decoder for every character.
+
+The web flasher uses the 24-byte header before each bitmap. It contains
+`MCPOCKETFONT01`, the capital height, a reserved zero byte, the bitmap
+length and CRC32 as little-endian 32-bit integers. The firmware skips this
+header. Keep both slot lengths, the bundled small bitmap and the decoder
+layout in the flasher in sync if the built-in faces change.
+
+Use `--web-bitmap /path/to/meshfirmware/web/src/mplus8.bin` to regenerate
+the wider 1,026-character subset in the flasher. This separate file uses
+`WEB_RANGES`. It occupies no flash on a radio unless a user loads its glyphs.

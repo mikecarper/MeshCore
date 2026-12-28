@@ -50,6 +50,7 @@
   #include "OtaCacheSdNrf52.h"
 #elif defined(NRF52_PLATFORM) && defined(OTA_FLASH_STORE)
   #include "OtaStoreFlashNrf52.h"
+  #include "OtaTrackerStage.h"
 #elif defined(ESP32_PLATFORM) && defined(OTA_FLASH_STORE)
   #include "OtaStoreFlashEsp32.h"
 #endif
@@ -1069,7 +1070,11 @@ struct OtaContext {
     manager.set_accept_full(true);
     manager.set_apply_codec(CODEC_DETOOLS_INPLACE);
 #elif defined(NRF52_PLATFORM)
+#ifdef MOTA_TRACKER_STAGE
+    manager.set_accept_full(tracker_stage::supported());
+#else
     manager.set_accept_full(false);                       // single-slot bootloader applies deltas only
+#endif
     manager.set_apply_codec(CODEC_DETOOLS_INPLACE);
 #elif defined(ESP32_PLATFORM)
     manager.set_accept_full(true);

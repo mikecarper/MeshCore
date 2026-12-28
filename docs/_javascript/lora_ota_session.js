@@ -556,7 +556,11 @@
       const resident = paired && await this.remote('ota resident');
       let pinned = false;
       const pack=paired?.name==='GP37' && checks.localPack(dest,resident);
-      if (paired?.name === 'GP37' && (pack || / MCRFSD37 tiers=3(?: dfu=1(?: MCRFLR20)?)?$/.test(resident))) {
+      if ([0x5A340120,0x5A009620].includes(dest.targetId)) {
+        if (pack?.marker !== 'MCRFPK06' || !this.info.signed || this.info.isFull ||
+            this.info.codecId !== 2 || !this.signerVerified)
+          throw Error('SD06 requires a verified signed in-place delta and matching loader');
+      } else if (paired?.name === 'GP37' && (pack || / MCRFSD37 tiers=3(?: dfu=1(?: MCRFLR20)?)?$/.test(resident))) {
         const pins = /^app=([a-f0-9]{64}) app2=([a-f0-9]{64})$/i.exec(await this.remote('ota resident apps'));
         if(pack&&!pins)throw Error('This local compression firmware cannot report its approved apps. Use the paired CLI procedure.');
         pinned = !!pins && pins.slice(1).some(pin=>!/^0+$/.test(pin) && pin.toLowerCase()===checks.hex(this.info.imageHash));

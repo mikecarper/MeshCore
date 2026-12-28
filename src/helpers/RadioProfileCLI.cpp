@@ -1374,8 +1374,8 @@ __attribute__((optimize("no-inline-functions-called-once")))
 bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, bool remote_origin, const float* primary_frequency) {
 #if MESH_ENABLE_FHSS
   if (radio_ && radio_->profiles()) {
-    if (radio_->profiles()->hoppingActive() && (!strncmp(command, "set radio ", 10)
-        || !strncmp(command, "set tempradio ", 14) || !strcmp(command, "set radio.mode tx"))) {
+    if (radio_->profiles()->hoppingConfigured() && (!strncmp(command, "set radio ", 10)
+        || !strcmp(command, "set radio.mode tx"))) {
       snprintf(reply, capacity, "Err - use set fhss off before changing radio");
       return true;
     }
@@ -1454,7 +1454,7 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
   if (!radio_ || !radio_->profiles()) { cli::formatError(reply, capacity, MESH_CLI_REPLY_TEXT("radio profiles unsupported", "unsupported")); return true; }
   if (command == text && *args && verb == Get && (temporary || base)) verb = Set;
 #if MESH_ENABLE_FHSS
-  if (radio_->profiles()->hoppingActive()) {
+  if (radio_->profiles()->hoppingConfigured()) {
     if (status && verb == Get && !*args) {
       snprintf(reply, capacity, "> off (FHSS active)");
       return true;

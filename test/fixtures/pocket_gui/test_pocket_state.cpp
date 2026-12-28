@@ -249,8 +249,23 @@ static void messageNamesAndText() {
   assert(std::strcmp(text, "a") == 0);
   sanitizeText(text, 3, u8"s\u030c", 3);
   assert(std::strcmp(text, u8"\u0161") == 0);
-  sanitizeText(text, sizeof(text), u8"\u017f\u0180", 4);
-  assert(std::strcmp(text, u8"\u017f*") == 0);
+  sanitizeText(text, sizeof(text), u8"\u017f\u0180\u024f\u0250", 8);
+  assert(std::strcmp(text, u8"\u017f\u0180**") == 0);
+  constexpr char mixed[] = u8"\u0218\u021b \u0391\u03b8\u03ae\u03bd\u03b1 \u041a\u0438\u0457\u0432"
+                           u8" \u04d8\u049a\u04e9 Vi\u1ec7t \u2014 \u20ac";
+  sanitizeText(text, sizeof(text), mixed, sizeof(mixed) - 1);
+  assert(std::strcmp(text, mixed) == 0);
+  constexpr char marks[] = u8"\u03b1\u0301\u03b9\u0308\u0301\u0438\u0306\u0456\u0308o\u031b\u0301";
+  sanitizeText(text, sizeof(text), marks, sizeof(marks) - 1);
+  assert(std::strcmp(text, u8"\u03ac\u0390\u0439\u0457\u1edb") == 0);
+  sanitizeText(text, sizeof(text), u8"\u0378\u0464\u1efa\U0001f642", 11);
+  assert(std::strcmp(text, "****") == 0);
+  sanitizeText(text, 4, u8"a\u1ec7", 4);
+  assert(std::strcmp(text, "a") == 0);
+  sanitizeText(text, 5, u8"a\u1ec7", 4);
+  assert(std::strcmp(text, u8"a\u1ec7") == 0);
+  sanitizeText(text, sizeof(text), "A\xe0\x80\x80\xed\xa0\x80" "B", 8);
+  assert(std::strcmp(text, "A**B") == 0);
   sanitizeText(text, sizeof(text), "caf\xc3\xa9\t\xf0\x9f\x93\xbb\n!", 13);
   assert(std::strcmp(text, "caf\xc3\xa9 * !") == 0);
   sanitizeText(text, sizeof(text), nullptr, 100);

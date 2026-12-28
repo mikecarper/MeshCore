@@ -2034,7 +2034,13 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
     SelfFwInfo base;
     if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||
         parsed.codec_id != CODEC_DETOOLS_INPLACE || !parsed.image_size ||
-        parsed.image_size > RESIDENT_APP_LIMIT || !resident_app_pinned(parsed.image_hash) || !_admit_manifest ||
+        parsed.image_size > RESIDENT_APP_LIMIT ||
+#if defined(MESH_GP37_STANDARD_PACK)
+        !mota_preapp_loader_present() ||
+#else
+        !resident_app_pinned(parsed.image_hash) ||
+#endif
+        !_admit_manifest ||
         !_admit_manifest(_admit_manifest_ctx, parsed) ||
         !ota_self_firmware(base) || !base.valid || base.target_id != RESIDENT_BOARD ||
         memcmp(base.body_hash, parsed.base_hash, 8) || memcmp(base.hw_id, parsed.hw_id, 32) ||

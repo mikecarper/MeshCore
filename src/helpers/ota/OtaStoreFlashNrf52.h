@@ -96,7 +96,17 @@ class OtaStoreFlashNrf52 : public OtaStore {
                                  uint32_t& total_size);
   static bool invalidate_staged_header(void* context, uint32_t address);
 
+#ifdef MOTA_TRACKER_STAGE
+  bool _tracker = false, _planned_tracker = false;
+#endif
 public:
+  bool is_tracker() const {
+#ifdef MOTA_TRACKER_STAGE
+    return _tracker;
+#else
+    return false;
+#endif
+  }
   OtaStoreFlashNrf52();
 #if MOTA_SETTINGS_ENABLED
   ~OtaStoreFlashNrf52() override { reset_session(); }
@@ -138,7 +148,7 @@ public:
   // Contiguous view (flash is memory-mapped). VALID ONLY AFTER finalize() - before that, page 0 and the
   // tail are still in RAM. OtaManager/OtaCli/verify use this only once the transfer is COMPLETE.
   const uint8_t* data() const {
-    return (_flushed && _io_ok && !_hybrid && !_s140)
+    return (_flushed && _io_ok && !_hybrid && !_s140 && !is_tracker())
         ? (const uint8_t*)(uintptr_t)_write_start : nullptr;
   }
   uint32_t write_start() const { return _write_start; }

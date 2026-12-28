@@ -51,12 +51,14 @@ def apps(path, resident):
         require(0x20000000 < sp <= 0x20030000 and not sp % 8 and pc & 1 and
                 BASE + 8 <= pc < BASE + len(body), "invalid vectors")
     else:
-        boards = (*pkg.BOARDS.values(), *pkg.GP37_BOARDS.values())
+        standard = tuple(pkg.replace(b, tag=b.tag + 0x20, pages=37) for b in pkg.BOARDS.values())
+        boards = (*pkg.BOARDS.values(), *pkg.GP37_BOARDS.values(), *standard)
         board = next((b for b in boards if b.tag == ident.target_id), None)
         require(board and pkg.application(path, board) == image, "unrecognized GP24 or GP37 input")
+        require((board in standard) == (b"MCRFPK06" in body), "wrong SD06 application target")
         if resident != "s140":
             require((resident == "packed") == (b"MCRFPK04" in body) and
-                    (resident == "packed-ram") == (b"MCRFPK05" in body),
+                    (resident == "packed-ram") == (b"MCRFPK05" in body or board in standard),
                     "choose the matching local S140 compression profile")
             require((resident in ("zephyr-ram", "loan-ram")) == (b"MCRFLR20" in body),
                     "choose the matching GP37 retained RAM profile")

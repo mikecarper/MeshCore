@@ -1,6 +1,9 @@
 #ifdef ST7789
 
 #include "ST7789Display.h"
+#if MESH_NRF52_DISPLAY_FONT
+#include "DisplayTextLayout.h"
+#endif
 #include "ColorTheme.h"
 
 #if defined(HELTEC_T114) && defined(T114_DISPLAY_AUTODETECT) && T114_DISPLAY_AUTODETECT
@@ -143,6 +146,7 @@ void ST7789Display::startFrame(ColorVal bkg) {
 }
 
 void ST7789Display::setTextSize(int sz) {
+  fontScale(sz == 2 ? 3 : 2);
   if (!canDraw()) return;
   _line_height = sz == 2 ? 26 : 18;
   switch(sz) {
@@ -168,17 +172,26 @@ void ST7789Display::setColor(ColorVal c) {
 }
 
 void ST7789Display::setCursor(int x, int y) {
+  fontCursor(x, y);
   _x = x;
   _y = y;
 }
 
 void ST7789Display::print(const char* str) {
   if (!canDraw()) return;
+  if (printDisplayFont(str)) return;
   display.drawString(_x, _y, str);
 }
 
 void ST7789Display::printWordWrap(const char* str, int max_width) {
   if (!canDraw()) return;
+#if MESH_NRF52_DISPLAY_FONT
+  if (hasDisplayFont()) {
+    mesh::ui::drawTextWrapped(*this, _x, _y, max_width, _line_height,
+                              (height() - _y) / _line_height, str);
+    return;
+  }
+#endif
   display.drawStringMaxWidth(_x, _y, max_width, str);
 }
 
@@ -203,6 +216,7 @@ void ST7789Display::drawXbm(int x, int y, const uint8_t* bits, int w, int h) {
 }
 
 uint16_t ST7789Display::getTextWidth(const char* str) {
+  if (hasDisplayFont()) return fontText(str, false);
   if (!canDraw()) return 0;
   return display.getStringWidth(str);
 }

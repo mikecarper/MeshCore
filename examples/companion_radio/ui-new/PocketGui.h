@@ -54,10 +54,9 @@ class PocketGui {
   }
   void normal() { _font.setForegroundColor(_ink); _font.setBackgroundColor(_paper); }
   void inverse() { _font.setForegroundColor(_paper); _font.setBackgroundColor(_ink); }
-  void font(bool bold = false, bool large = false) {
-    const uint8_t key = (bold ? 1 : 0) | (large ? 2 : 0);
-    hash(&key, 1);
-    _font.setFont(messageFont(bold, large));
+  void font(bool large = false) {
+    hash(&large, sizeof(large));
+    _font.setFont(messageFont(large));
   }
   int textWidth(const char* value) { return _font.getUTF8Width(value); }
   void fitText(char* value, int maximum_width) {
@@ -172,23 +171,26 @@ public:
     hashGeometry(x0, y0, x1, y1);
     _gfx->drawLine(x0, y0, x1, y1, _ink);
   }
-  void label(int x, int y, const char* value, bool bold = false) {
-    font(bold);
+  void label(int x, int y, const char* value) {
+    font();
     if (value != nullptr && x >= 0 && x < _width) {
       sanitizeText(_scratch, sizeof(_scratch), value, strlen(value));
       fitText(_scratch, _width - x);
       text(x, y, _scratch);
     }
-    font();
   }
   void marker(int x, int y, bool self = false) {
     hashGeometry(x, y, self);
     _gfx->fillCircle(x, y, self ? 3 : 2, _ink);
     if (self) _gfx->drawCircle(x, y, 5, _ink);
   }
+  void inboxLabel(int baseline, const char* value, bool unread) {
+    if (unread) marker(5, baseline - 4);
+    label(12, baseline, value);
+  }
   void header(const char* title, const char* centre = nullptr) {
     fill(0, 0, _width, HEADER_HEIGHT);
-    inverse(); font(true);
+    inverse(); font();
     char title_text[48];
     sanitizeText(title_text, sizeof(title_text), title, strlen(title));
     fitText(title_text, _width / 2 - 4);
@@ -267,13 +269,14 @@ public:
     if (_board.scroll != 0) snprintf(centre, sizeof(centre), "%u newer", _board.scroll);
     header(title, _board.scroll != 0 ? centre : nullptr);
     if (count == 0) {
-      font(true); textCentre(_width / 2, 54, "Listening for messages");
-      font(); textCentre(_width / 2, 72, "hold to browse / settings picks channel");
+      font(); textCentre(_width / 2, 54, "Listening for messages");
+      textCentre(_width / 2, 72, "hold to browse / settings picks channel");
       footer(); return;
     }
 
     const bool large = _settings.text_large != 0;
-    font(false, large);
+    font(large);
+    const int incoming_gap = textWidth(":") + 4;
     // U8g2 reports the capital height. Carons and rings reach two rows higher.
     const int ascent = _font.getFontAscent() + 2;
     const int line_height = ascent - _font.getFontDescent() + 1;
@@ -290,13 +293,12 @@ public:
       truncateCharacters(sender, nameCharacters(_settings));
       sanitizeText(body, sizeof(body), message.text, strlen(message.text));
       messageTime(timestamp, sizeof(timestamp), entry->heard_millis);
-      font(true, large);
-      int name_width = sender[0] == 0 ? 0 : textWidth(sender) + (entry->own_sent ? 9 : 5);
       // Long full names must leave room for the timestamp and message text.
-      fitText(sender, _width / 2 - (entry->own_sent ? 9 : 5));
-      name_width = sender[0] == 0 ? 0 : textWidth(sender) + (entry->own_sent ? 9 : 5);
+      const int gap = entry->own_sent ? 9 : incoming_gap;
+      fitText(sender, _width / 2 - gap);
+      const int name_width = sender[0] == 0 ? 0 : textWidth(sender) + gap;
       font(); const int time_width = textWidth(timestamp);
-      font(false, large);
+      font(large);
       Line lines[24];
       int line_count = wrap(body, _width - 10 - name_width - time_width,
                             _width - 4, lines, 24);
@@ -310,17 +312,19 @@ public:
         int x = 2;
         if (i == 0) {
           if (sender[0] != 0) {
-            font(true, large);
             if (entry->own_sent) {
               fill(x, line_top - 1, name_width - 3, line_height + 1);
               inverse(); text(x + 3, baseline, sender); normal();
-            } else text(x, baseline, sender);
+            } else {
+              text(x, baseline, sender);
+              text(x + name_width - gap + 1, baseline, ":");
+            }
             x += name_width;
           }
           font(); textRight(_width - 2, baseline, timestamp);
+          font(large);
           shown = true;
         }
-        font(false, large);
         if (lines[i].length != 0) {
           textPart(x, baseline, body + lines[i].start, lines[i].length);
           shown = true;
@@ -342,7 +346,6 @@ public:
       const int y = bodyTop() + row * 11;
       if (row == selected && editing) { fill(1, y - 1, _width - 2, 11); inverse(); }
       else normal();
-      font(row == selected && editing);
       text(4, y + 8, names[row]);
       char value[40];
       switch (row) {
@@ -378,8 +381,8 @@ public:
     footer(hint);
   }
   void mapEmpty(const char* message) {
-    font(true); textCentre(_width / 2, 54, message);
-    font(); textCentre(_width / 2, 72, "Set location in the companion app");
+    font(); textCentre(_width / 2, 54, message);
+    textCentre(_width / 2, 72, "Set location in the companion app");
   }
 };
 
