@@ -16,6 +16,8 @@ The SX1262 uses the ST workaround by default. In the
 the receiver with an external low-noise amplifier decoded more weak packets
 through strong nearby interference with ST's setting. The difference was
 small on the tested receiver without an amplifier. Site performance can vary.
+The [Mercerwood checks](test-results/sx1262_agc_modes_2026-12-28.md) cover
+mode selection and packet forwarding on a GAT562.
 
 Use `get agc.patch` and `set agc.patch st|legacy|off|default` on the
 SX1262 CLI. The selection is saved separately from the refresh timers.

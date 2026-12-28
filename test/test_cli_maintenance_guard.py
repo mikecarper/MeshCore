@@ -94,6 +94,8 @@ int main() {
  assert(!strncmp(reply,"ab|Error:",9));
  assert(!mesh::cli::maintenanceReadAllowed("get agc.status.fake"));
  assert(!mesh::cli::maintenanceReadAllowed("get agc.scan.fake"));
+ assert(mesh::cli::maintenanceReadAllowed("get agc.patch"));
+ assert(!mesh::cli::maintenanceReadAllowed("set agc.patch off"));
  Driver driver; mesh::MillisecondClock clock;
  Stats::formatRadioStats(reply,&radio,driver,2000,3000); assert(strstr(reply,"\"last_snr\":2.25"));
  Stats::formatRadioDiag(reply,&radio,driver,clock,8,false); assert(strstr(reply,"recv=7, sent=3, errors=2, err_flags=8"));

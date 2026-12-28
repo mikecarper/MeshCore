@@ -262,6 +262,16 @@ int main() {
   beginSettings(&fs);
   assert(p.admitted==1600);
   // AGC is independent of TCXO presence, timing changes, and the RX queue.
+#if MESH_RADIO_AUTO_FAMILY
+  for (auto family : {mesh::LoRaRadioFamily::None, mesh::LoRaRadioFamily::SX1268,
+                      mesh::LoRaRadioFamily::SX127x, mesh::LoRaRadioFamily::LR1121}) {
+    mesh::autoLoRaRxPowerSavingFamily() = family;
+    assert(command("set agc.patch off") && strstr(reply,"ERR"));
+    assert(command("get agc.patch") && strstr(reply,"ERR"));
+    assert(savedAgcPatch()==agcDefault);
+  }
+  mesh::autoLoRaRxPowerSavingFamily() = mesh::LoRaRadioFamily::SX126x;
+#endif
   assert(!command("get agc") && !command("set agc.patchx 1"));
   assert(command("get agc.patch") && strstr(reply,"active=st saved=default default=st"));
   const unsigned previous=queued, writes=fs.writes;
@@ -328,11 +338,13 @@ class TcxoTests(unittest.TestCase):
             cpp = root / "test.cpp"
             cpp.write_text("#include <initializer_list>\n" + DRIVER.replace("@METHODS@", methods))
             exe = root / "test"
-            subprocess.run([os.environ.get("CXX", "g++"), "-std=c++11", "-Wall", "-Wextra",
-                            "-Werror", "-DNRF52_PLATFORM=1", "-DMC_SX1262_NORMAL_TCXO_US=6000",
-                            "-DRADIO_CLASS=CustomSX1262", "-I" + str(root), "-I" + str(ROOT / "src"),
-                            str(cpp), "-o", str(exe)], check=True, timeout=45)
-            subprocess.run([str(exe)], check=True, timeout=10)
+            for radio in ("-DRADIO_CLASS=CustomSX1262", "-DMESH_RADIO_AUTO_FAMILY=1"):
+                with self.subTest(radio=radio):
+                    subprocess.run([os.environ.get("CXX", "g++"), "-std=c++11", "-Wall", "-Wextra",
+                                    "-Werror", "-DNRF52_PLATFORM=1", "-DMC_SX1262_NORMAL_TCXO_US=6000",
+                                    radio, "-I" + str(root), "-I" + str(ROOT / "src"),
+                                    str(cpp), "-o", str(exe)], check=True, timeout=45)
+                    subprocess.run([str(exe)], check=True, timeout=10)
 
 
 if __name__ == "__main__":
