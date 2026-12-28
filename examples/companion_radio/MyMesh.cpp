@@ -11076,8 +11076,27 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
     return false;
   }
 
+  // Persist timings for the saved profile. Apply and roll back against the
+  // actual TempRadio lease, which can differ from a pending replacement.
+  uint32_t live_rx = rx_us, live_sleep = sleep_us;
+#if COMPANION_FEATURE_TEMP_RADIO
+  const auto* profiles = _radio ? _radio->profiles() : nullptr;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+  if (_radio && _radio->isOtaGfskActive()) profiles = nullptr;
+#endif
+  const auto liveTimings = [profiles](uint8_t on, uint8_t lvl, uint8_t pre,
+                                     uint32_t& rx, uint32_t& sleep) {
+    return !on || !lvl || !profiles || !profiles->primary_temporary
+        || recalcRxPowerSavingFromLevel(lvl, profiles->primary.sf, profiles->primary.bw,
+                                        pre, &rx, &sleep);
+  };
+  if (!liveTimings(enabled, level, preamble, live_rx, live_sleep)) {
+    mesh::cli::formatError(reply, 160, "RXPS timing");
+    return false;
+  }
+#endif
   const auto result = _radio_available && !_primary_radio_blocked
-      ? radio_driver.trySetRxPowerSaving(enabled != 0, rx_us, sleep_us)
+      ? radio_driver.trySetRxPowerSaving(enabled != 0, live_rx, live_sleep)
       : mesh::RadioParamApplyResult::BUSY;
   if (result == mesh::RadioParamApplyResult::FAILED) {
     queueSavedRadioApply();
@@ -11100,9 +11119,16 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
     _prefs.rx_ps_sleep_us = previous_sleep;
     _prefs.rx_ps_level = previous_level;
     _prefs.rx_ps_preamble = previous_preamble;
-    if (result == mesh::RadioParamApplyResult::APPLIED
-        && !radio_driver.setRxPowerSaving(previous_enabled != 0, previous_rx, previous_sleep))
-      queueSavedRadioApply();
+    live_rx = previous_rx;
+    live_sleep = previous_sleep;
+    if (result == mesh::RadioParamApplyResult::APPLIED) {
+      bool valid = true;
+#if COMPANION_FEATURE_TEMP_RADIO
+      valid = liveTimings(previous_enabled, previous_level, previous_preamble, live_rx, live_sleep);
+#endif
+      if (!valid || !radio_driver.setRxPowerSaving(previous_enabled != 0, live_rx, live_sleep))
+        queueSavedRadioApply();
+    }
     mesh::cli::formatError(reply, 160, "RXPS not saved");
     return false;
   }
@@ -11114,8 +11140,8 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
   }
 #endif
   snprintf(reply, 160, "OK - %s,%lu,%lu",
-           enabled ? "on" : "off", (unsigned long)rx_us,
-           (unsigned long)sleep_us);
+           enabled ? "on" : "off", (unsigned long)live_rx,
+           (unsigned long)live_sleep);
   return true;
 }
 

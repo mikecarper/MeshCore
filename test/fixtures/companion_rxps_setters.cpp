@@ -61,6 +61,8 @@ struct MyMesh {
   struct MockRadio {
     bool pending = false;
     bool isAGCMaintenancePending() const { return pending; }
+    struct Profiles { Prefs primary; bool primary_temporary = false; } data;
+    Profiles* profiles() { return &data; }
   } mock_radio;
   MockRadio* _radio = &mock_radio;
   Prefs _prefs, durable;
@@ -110,6 +112,26 @@ static bool error(const std::string& reply) {
   return reply.find("Error") != std::string::npos || reply.find("ERROR") != std::string::npos;
 }
 int main() {
+#if COMPANION_FEATURE_TEMP_RADIO && !MESH_LR2021_CAD_RXPS
+  {
+    MyMesh node;
+    node._prefs.bw = 62.5f;
+    node.mock_radio.data.primary_temporary = true;
+    node.mock_radio.data.primary.bw = 125.0f;
+    assert(node.run("set radio.rxps level 8 preamble 16") == "OK - on,20485,7991");
+    assert(radio_driver.rx == 20485 && radio_driver.sleep == 7991);
+    assert(node.durable.rx_ps_rx_us == 39657 && node.durable.rx_ps_sleep_us == 15975);
+    node.serial.current = &node.serial.requester;
+    node.storage_accepts = false;
+    assert(error(node.run("set radio.rxps 10000 20000")));
+    assert(radio_driver.rx == 20485 && radio_driver.sleep == 7991);
+    assert(same(node._prefs, node.durable));
+    node.serial.current = &node.serial.requester;
+    node.storage_accepts = true;
+    assert(node.run("set radio.rxps 10000 20000") == "OK - on,10000,20000");
+    assert(radio_driver.rx == 10000 && radio_driver.sleep == 20000);
+  }
+#endif
   {
     MyMesh node;
     node.mock_radio.pending = true;

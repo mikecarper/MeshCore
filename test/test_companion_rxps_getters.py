@@ -349,7 +349,7 @@ int main() {
                     x1_flags = ["-DMESH_TRACKER_X1=1", "-DMESH_X1_RXPS_EXPERIMENT=1"] if x1 else []
                     built = subprocess.run([
                         compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", *sanitizers, *x1_flags,
-                        "-DCOMPANION_FEATURE_TEMP_RADIO=0", "-I", str(ROOT / "src"),
+                        f"-DCOMPANION_FEATURE_TEMP_RADIO={int(not x1)}", "-I", str(ROOT / "src"),
                         "-I", str(ROOT / "test/fixtures"),
                         "-isystem", str(ROOT / "test/mocks"), str(cpp),
                         str(ROOT / "src/helpers/radiolib/RXPowerSaving.cpp"), "-o", str(binary),
