@@ -57,14 +57,15 @@ struct SX126x {
   int16_t readRegister(int address, uint8_t* data, int length) {
     if (address == 0x029F) {
       calls += "readretention,"; memcpy(data, retention, length);
-    } else { calls += "readpatch,"; *data = patch; }
+    } else { assert(address == 0x08A3); calls += "readpatch,"; *data = patch; }
     return errors ? -7 : 0;
   }
   int16_t writeRegister(int address, uint8_t* data, int length) {
     if (address == 0x029F) {
       calls += "writeretention,"; memcpy(retention, data, length);
     } else {
-      calls += *data == 0x25 ? "writepatch," : "BADPATCH,"; patch = *data;
+      assert(address == 0x08A3);
+      calls += *data == 0x00 ? "writepatch," : "BADPATCH,"; patch = *data;
     }
     return errors ? -8 : 0;
   }
