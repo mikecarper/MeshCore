@@ -53,9 +53,11 @@ using TaskHandle_t = void*;
 using gpio_num_t = int;
 constexpr unsigned configMAX_PRIORITIES = 25, pdTRUE = 1, pdPASS = 1, portMAX_DELAY = UINT32_MAX;
 static bool dio = false, button = false, spin_button_test = false, save_ok = true;
+static bool complete_on_spin = true;
 static uint32_t button_at = UINT32_MAX;
 static std::optional<bool> saved_sleep, saved_enabled;
-static uint32_t now = 0, deadline = 0;
+static uint64_t now = 0;
+static uint32_t deadline = 0;
 static unsigned sleep_calls = 0, peer_notifies = 0;
 static uint32_t micros() { return now; }
 static uint32_t millis() { return now / 1000; }
@@ -75,7 +77,7 @@ static struct {
   uint32_t getCycleCount() {
     now += 50;
     if (spin_button_test) button = now >= button_at;
-    else dio = true;
+    else if (complete_on_spin) dio = true;
     return now * 80;
   }
 } ESP;
@@ -172,6 +174,34 @@ int main() {
       assert(!rxDone());
     }
   }
+  irq_pin = station_g3::activePins().irq;
+  // An RX longer than the 700 ms hold is still in progress at the next
+  // probe. Its eventual completion may fall between two 8 ms probes.
+  complete_on_spin = false;
+  assert(servicePacket(Wake::Timer) && timeouts == 1 && deferredPacket);
+  complete_on_spin = true;
+  assert(!service(radio, Block::None) && deferredPacket && !dio);
+  now += 1000;
+  dio = true;
+  assert(!service(radio, Block::None) && dio);
+  // The dispatcher took the IRQ. The next probe already sees a new
+  // preamble, with no intervening idle probe.
+  dio = false;
+  now += 9000;
+  assert(service(radio, Block::None) && dio && timeouts == 1);
+
+  // Suspend polling for more than half the millis() range, then check
+  // ordinary pacing on both sides of a 32-bit wrap.
+  now += 25ULL * 86400 * 1000000;
+  assert(servicePacket(Wake::Packet) && dio);
+  now = (uint64_t(UINT32_MAX) - 3) * 1000;
+  dio = false;
+  assert(service(radio, Block::None) && dio);
+  dio = false;
+  now += 7000;
+  assert(!service(radio, Block::None));
+  now += 1000;
+  assert(service(radio, Block::None) && dio);
 #else
   assert(!saved_sleep.has_value());
   assert(begin());

@@ -65,7 +65,8 @@ inline bool loaded = false;
 enum class Block { None, Starting, Off, Unavailable, Rxps, Wireless, Morse, Ota, RadioTest, Radio2 };
 inline Block currentBlock = Block::Starting;
 inline bool deferredPacket = false;
-inline uint32_t nextPollAt = 0;
+inline uint32_t lastPollAt = 0;
+inline uint32_t pollDelayMs = 0;
 inline uint32_t holds = 0;
 inline uint32_t timeouts = 0;
 inline uint32_t lastHoldUs = 0;
@@ -218,10 +219,19 @@ inline const char* blockName(Block block) {
   return "unknown";
 }
 
-inline bool shouldProbe(uint32_t intervalMs = PollIntervalMs) {
+template <typename Radio>
+inline bool shouldProbe(Radio& radio, uint32_t intervalMs = PollIntervalMs) {
+  // Retire a deferred hold even when RX completion lands between polls.
+  // Leave the pending event alone for the dispatcher to drain.
+  if (deferredPacket && radio.hasPendingRadioInterrupt()) {
+    deferredPacket = false;
+    return false;
+  }
+  // The first probe, or a long suspension, can occur after 2^31 ms.
   const uint32_t now = millis();
-  if (static_cast<int32_t>(now - nextPollAt) < 0) return false;
-  nextPollAt = now + intervalMs;
+  if (now - lastPollAt < pollDelayMs) return false;
+  lastPollAt = now;
+  pollDelayMs = intervalMs;
   return true;
 }
 
@@ -288,7 +298,7 @@ inline bool holdUntilRxDone(uint32_t maxHoldUs, SleepUntil sleepUntil) {
 template <typename Radio>
 inline bool service(Radio& radio, Block block, SleepUntil sleepUntil = nullptr) {
   if constexpr (Supported) {
-    if (!updateArmedState(radio, block) || !shouldProbe()) return false;
+    if (!updateArmedState(radio, block) || !shouldProbe(radio)) return false;
     if (!radio.isInRecvMode()) {
       noPacket();
       return false;
@@ -316,7 +326,7 @@ inline bool serviceRadio2(Radio& radio, Block block, SleepUntil sleepUntil = nul
   // Keep one SPI clock for the scan pair, including visits to the other profile.
   if (block == Block::None && !radio.radio2SupportsRxQuiet()) block = Block::Radio2;
   if (!updateArmedState(radio, block)
-      || !shouldProbe(pollIntervalMs) || radio.hasPendingRadioInterrupt()) return false;
+      || !shouldProbe(radio, pollIntervalMs) || radio.hasPendingRadioInterrupt()) return false;
   // At SF7/250 kHz the weak-signal loss can start before the header is valid.
   if (!radio.radio2PreambleDetected()) {
     noPacket();
@@ -326,7 +336,10 @@ inline bool serviceRadio2(Radio& radio, Block block, SleepUntil sleepUntil = nul
   if (!holdUntilRxDone(maxHoldUs, sleepUntil)) return false;
   // A false preamble can keep the pin low. Let the scanner and foreground
   // run before accepting another quiet window after a timeout.
-  if (deferredPacket) nextPollAt = millis() + timeoutBackoffMs;
+  if (deferredPacket) {
+    lastPollAt = millis();
+    pollDelayMs = timeoutBackoffMs;
+  }
   return true;
 }
 #endif
