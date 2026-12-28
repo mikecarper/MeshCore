@@ -80,6 +80,13 @@ inline esp_err_t setStationTxPower(int8_t requested) {
 inline int8_t boardStationTxPower() {
 #if defined(WIFI_TX_POWER_DBM)
   return configuredTxPowerUnits();
+#elif defined(STATION_G2)
+  // Restore the Station G2's 1.18 automatic limits. Its OLED used to
+  // select the generic +2 dBm screen policy even on mains-powered sites.
+  // Use the lower of the two requests while the driver is starting.
+  wifi_ps_type_t mode;
+  return esp_wifi_get_ps(&mode) == ESP_OK && mode == WIFI_PS_NONE
+      ? WIFI_POWER_19_5dBm : WIFI_POWER_11dBm;
 #else
   return radio24::screenPresent() ? kWifiTxPowerMin : kWifiTxPowerMax;
 #endif

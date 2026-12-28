@@ -385,7 +385,9 @@ set wifi.cli <on|off>
 ```
 
 `wifi.tx` sets a shared WiFi and ESP-NOW limit. `auto` uses the maximum on
-headless ESP32 boards and +2 dBm on ESP32 boards with a screen. The driver
+headless ESP32 boards and +2 dBm on most ESP32 boards with a screen.
+Station G2 requests 11 dBm with `wifi.powersave min` or `max` and
+19.5 dBm with `wifi.powersave none`. The driver
 may round the request to a supported level. `wifi.ota.tx auto` uses maximum
 power during WiFi OTA and restores normal power afterward. `normal` inherits
 `wifi.tx`. See [WiFi power behavior](WiFi.md#wifi-power-behavior).

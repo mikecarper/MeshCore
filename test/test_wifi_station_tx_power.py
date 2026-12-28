@@ -12,7 +12,8 @@ WIFI = r'''
 #include <stdint.h>
 using wifi_ps_type_t = int;
 using wifi_power_t = int;
-constexpr int WIFI_PS_NONE = 0, WIFI_PS_MIN_MODEM = 1, WIFI_POWER_11dBm = 44, WIFI_POWER_19_5dBm = 78;
+constexpr int WIFI_PS_NONE = 0, WIFI_PS_MIN_MODEM = 1, WIFI_PS_MAX_MODEM = 2;
+constexpr int WIFI_POWER_11dBm = 44, WIFI_POWER_19_5dBm = 78;
 '''
 ESP_WIFI = r'''
 #pragma once
@@ -74,14 +75,31 @@ int main() {
   const int normal =
 #if defined(WIFI_TX_POWER_DBM)
       WIFI_TX_POWER_DBM * 4;
+#elif defined(STATION_G2)
+      78;
 #elif defined(DISPLAY_CLASS) && MESH_24GHZ_HAS_SCREEN
       8;
 #else
       84;
 #endif
+  const int sleeping =
+#if defined(STATION_G2) && !defined(WIFI_TX_POWER_DBM)
+      44;
+#else
+      normal;
+#endif
   assert(applyStationTxPower() == ESP_OK && power == normal);
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == sleeping);
+  assert(applyStationPowerSave(WIFI_PS_MAX_MODEM) == ESP_OK && power == sleeping);
+  setWiFiOtaPower(OtaServerPower, true);
+  assert(applyStationTxPower() == ESP_OK && power == 84);
+  setWiFiOtaPower(OtaServerPower, false);
+  assert(power == sleeping);
   assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == normal);
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == normal);
+  get_ps_result = -1;
+  assert(applyStationTxPower() == ESP_OK && power == sleeping);
+  get_ps_result = 0;
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == sleeping);
 
   assert(saveStationTxPower(60));
   assert(readStationTxPower(value) && value == 60);
@@ -115,7 +133,7 @@ int main() {
   assert(applyStationPowerSave(WIFI_PS_NONE) == ESP_OK && power == 60);
   assert(saveStationTxPower(kWifiTxPowerAuto));
   setPrimaryEspNowAutomaticTxPower(-1);
-  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == normal);
+  assert(applyStationPowerSave(WIFI_PS_MIN_MODEM) == ESP_OK && power == sleeping);
   assert(!saveStationTxPower(7) && !saveStationTxPower(85));
   assert(saveStationTxPower(8) && saveStationTxPower(84));
   nvs_write = false; assert(!saveStationTxPower(44)); nvs_write = true;
@@ -142,6 +160,8 @@ class WiFiStationTxPowerTest(unittest.TestCase):
                 (path / name).write_text(text)
             executable = path / 'test'
             for flags in ([], ['-DWIFI_TX_POWER_DBM=13'], ['-DMESH_PRIMARY_ESPNOW=1'],
+                          ['-DSTATION_G2', '-DDISPLAY_CLASS=SH1106Display'],
+                          ['-DSTATION_G2', '-DDISPLAY_CLASS=SH1106Display', '-DWIFI_TX_POWER_DBM=13'],
                           ['-DDISPLAY_CLASS=HeltecV4Display'],
                           ['-DDISPLAY_CLASS=NullDisplayDriver']):
                 subprocess.run([compiler, '-std=c++11', '-Wall', '-Wextra', '-Werror',

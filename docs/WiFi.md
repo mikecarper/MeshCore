@@ -843,7 +843,11 @@ button enables WiFi when needed. On WiFi-only Companion builds, use the
 local serial recovery console at 115200 baud to run `set wifi on`.
 
 On ESP32, the automatic TX limit is the SDK maximum on headless boards and
-+2 dBm on screen-equipped boards. This limit covers station WiFi, setup APs,
++2 dBm on most screen-equipped boards. The Station G2 uses its 1.18 WiFi
+limits again. It requests 11 dBm with modem sleep (`min` or `max`) and
+19.5 dBm with `none`. The driver may round the request down. Use
+`get wifi.tx` to check the active limit. A manual setting survives the update.
+This limit covers station WiFi, setup APs,
 and ESP-NOW because they use the same radio. LoRa transmit power uses `set tx`.
 Primary ESP-NOW images can also use their existing `set tx` to request a
 lower ceiling in automatic mode. A saved `wifi.tx` overrides that ceiling.
