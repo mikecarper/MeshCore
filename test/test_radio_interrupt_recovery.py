@@ -795,9 +795,10 @@ int main(){
 int main(){
  constexpr uint32_t done=2,preamble=4,header=16,timeout=512;
  uint8_t bytes[16]={};
- struct Case {uint32_t flags;unsigned empty;};
- for(auto [flags,empty]:{Case{preamble,2},Case{preamble|timeout,2},Case{header|timeout,2},
-                         Case{done|header,0},Case{done|header,2}}){
+ struct Case {uint32_t flags;unsigned empty;bool edge=true;};
+ for(auto [flags,empty,edge]:{Case{preamble,2},Case{preamble|timeout,2},Case{header|timeout,2},
+                         Case{done|header,0},Case{done|header,2},Case{done|header,0,false},
+                         Case{preamble|timeout,2,false}}){
    CustomSX1262Wrapper w;assert(w.registerInterruptAction());
    w.chip.module.irq=48;
    // The SX126x pulse has already entered standby when it hands a
@@ -805,8 +806,10 @@ int main(){
    w._rxps_pulse.admitted(w.micros());
    assert(w.chip.standby()==0);
    w._rxps_pulse.packetOwned();
-   w.chip.irq=flags;w.chip.rx_status=0;w.chip.callback();
-   gpio_levels[48]=(flags&(done|timeout))!=0;
+   // A checked hardware RX_DONE handoff can outlive the GPIO indication.
+   w.chip.irq=flags;w.chip.rx_status=0;
+   if(edge)w.chip.callback();
+   gpio_levels[48]=edge&&(flags&(done|timeout))!=0;
    const bool ready=flags&done;
    for(unsigned i=0;i<empty;++i){
      assert(w.recvRaw(bytes,sizeof(bytes))==0);

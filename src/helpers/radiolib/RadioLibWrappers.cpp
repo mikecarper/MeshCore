@@ -4035,7 +4035,14 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
   #if defined(USE_LR2021)
   bool receiver_stopped = false;
   #endif
-  if (claimRadioInterrupt()) {
+#if MESH_WARM_RX_REFRESH
+  // Maintenance can see RX_DONE in the hardware status without an ISR
+  // event. Its standby handoff still requires the ordinary FIFO probe.
+  const bool agc_handoff = _rxps_pulse.phase == RxpsPulse::Phase::Packet;
+#else
+  constexpr bool agc_handoff = false;
+#endif
+  if (claimRadioInterrupt() || agc_handoff) {
     last_radio_interrupt_millis = millis();   // ISR fired -> radio hardware is alive
 #if MESH_ENABLE_FHSS
     const uint32_t rx_done_ms = _interrupt_slot < RADIO_INTERRUPT_SLOT_COUNT
@@ -4122,11 +4129,9 @@ int RadioLibWrapper::recvRaw(uint8_t* bytes, int sz) {
     // permits a new preamble/header, while an asserted DIO also signals
     // terminal RXPS errors and timeouts that still require rearming.
     if (!packet_ready && state == STATE_RX
-#if MESH_WARM_RX_REFRESH
         // The AGC pulse already put the chip in standby before handing
         // off its IRQ. Any remaining preamble/header belongs to that window.
-        && _rxps_pulse.phase != RxpsPulse::Phase::Packet
-#endif
+        && !agc_handoff
 #if defined(MESH_RADIO_AUTO_FAMILY) && MESH_RADIO_AUTO_FAMILY
         // Select this workaround by chip family, independently of whether
         // its wrapper offers duty-cycle RX (SX1268 currently does not).
