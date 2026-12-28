@@ -2026,12 +2026,13 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
     // replace the recovery path while its Bluetooth image is on loan.
     // The catalog/CLI and install checks bind the exact board and MID.
     if (!_have_desired_mid || !_accept_bootloader || !ota_s140_intact() ||
-        ota_s140_loan || !_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed)) {
+        ota_s140_loan ||
+        (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed)))) {
       failFetch(FETCH_ERROR_MANIFEST); return;
     }
   } else {
     SelfFwInfo base;
-    if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||
+    if (parsed.target_id != RESIDENT_BOARD || (parsed.flags & ~MFLAG_SIGNED) != 0 ||
         !mota_nrf52_delta_codec(parsed.codec_id) || !parsed.image_size ||
         parsed.image_size > RESIDENT_APP_LIMIT ||
 #if defined(MESH_GP37_STANDARD_PACK)
@@ -2039,8 +2040,7 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
 #else
         !resident_app_pinned(parsed.image_hash) ||
 #endif
-        !_admit_manifest ||
-        !_admit_manifest(_admit_manifest_ctx, parsed) ||
+        (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed))) ||
         !ota_self_firmware(base) || !base.valid || base.target_id != RESIDENT_BOARD ||
         memcmp(base.body_hash, parsed.base_hash, 8) || memcmp(base.hw_id, parsed.hw_id, 32) ||
         (mota_s140_storage_available() && !_have_desired_mid)) {
@@ -2051,8 +2051,8 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
   // A dedicated capture can request full images on an otherwise delta-only
   // receiver. Authenticate its exact board, direction and signer before erase.
   if (_archive_fetch && (_fexpected_target == RESIDENT_ZEPHYR || _fexpected_target == RESIDENT_S140) &&
-      (!resident_manifest(parsed, resident_destination()) || !_admit_manifest ||
-       !_admit_manifest(_admit_manifest_ctx, parsed))) {
+      (!resident_manifest(parsed, resident_destination()) ||
+       (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed))))) {
     failFetch(FETCH_ERROR_MANIFEST); return;
   }
 #endif

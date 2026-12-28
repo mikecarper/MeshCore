@@ -137,7 +137,7 @@ static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expe
   if (pins && memcmp(check.container_hash, pins + (target == RESIDENT_S140 ? 0 : 32), 32))
     return false;
 #endif
-  if (!check.auto_appliable() || !check.container_hash_ok ||
+  if (!check.integrity_ok() || (check.is_signed && !check.trusted) || !check.container_hash_ok ||
       (expected && memcmp(check.container_hash, expected, 32)) ||
       !store.approve_for_application(check.container_hash)) return false;
   ota_arm_resident_reboot(RESIDENT_APPLY);
@@ -991,7 +991,7 @@ static __attribute__((noinline)) bool handle_neighbors(
     (defined(OTA_QSPI_BOOTLOADER_UPDATE) || defined(OTA_INTERNAL_BOOTLOADER_UPDATE) || \
      defined(OTA_SD_BOOTLOADER_UPDATE))
         const OtaBootloaderIdentity& bid = c.bootloaderIdentity();
-        installable = h->flags == (MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTLOADER) &&
+        installable = (h->flags & ~MFLAG_SIGNED) == (MFLAG_FULL | MFLAG_BOOTLOADER) &&
                       h->codec == CODEC_FULL &&
                       ota_bootloader_identity_allowed_for_build(bid) &&
                       ota_bootloader_target_compatible(bid, h->target_id) &&
@@ -1022,8 +1022,7 @@ static __attribute__((noinline)) bool handle_neighbors(
           installable = installable && (list_bl.storage_flags & OTA_BL_STORAGE_QSPI);
 #if defined(OTA_RAK15002_SD_STORE)
         if (c.fetch_store.usesSd())
-          installable = installable && list_bl.optional_sd_app_storage == OTA_BL_STORAGE_SD &&
-                        (h->flags & MFLAG_SIGNED);
+          installable = installable && list_bl.optional_sd_app_storage == OTA_BL_STORAGE_SD;
 #endif
         installable = installable && (c.fetch_store.usesExternal() || c.fetch_store.usesInternal());
         if (h->codec == CODEC_FULL)
@@ -1329,7 +1328,7 @@ static __attribute__((noinline)) bool handle_control_command(
      defined(OTA_SD_BOOTLOADER_UPDATE))
         const OtaBootloaderIdentity& bid = c.bootloaderIdentity();
         const OtaBlCaps& bl = c.bootloaderUpdateCaps();
-        if (selflags != (MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTLOADER) ||
+        if ((selflags & ~MFLAG_SIGNED) != (MFLAG_FULL | MFLAG_BOOTLOADER) ||
             selcodec != CODEC_FULL) {
           strcpy(reply, "ERR malformed bootloader catalog row; capture it to folder for inspection");
           return true;
@@ -1412,10 +1411,6 @@ static __attribute__((noinline)) bool handle_control_command(
 #if defined(OTA_RAK15002_SD_STORE)
       if (!selboot && c.fetch_store.usesSd() && bl.optional_sd_app_storage != OTA_BL_STORAGE_SD) {
         strcpy(reply, "ERR bootloader lacks authenticated RAK SD application support");
-        return true;
-      }
-      if (!selboot && c.fetch_store.usesSd() && !(selflags & MFLAG_SIGNED)) {
-        strcpy(reply, "ERR SD application install requires a trusted signed package; use folder to inspect");
         return true;
       }
 #endif

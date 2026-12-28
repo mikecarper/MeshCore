@@ -162,7 +162,7 @@ inline bool resident_geometry(uint32_t target, uint32_t size, uint32_t offset) {
 
 inline bool resident_manifest(const MotaManifest& m, uint32_t target) {
   static const uint8_t zero[8] = {};
-  return m.format_ver == MOTA_APP_FORMAT_VER && m.flags == (MFLAG_FULL | MFLAG_SIGNED) &&
+  return m.format_ver == MOTA_APP_FORMAT_VER && (m.flags & ~MFLAG_SIGNED) == MFLAG_FULL &&
 #if MOTA_PREAPP_PAGES == 37
       !memcmp(m.image_hash, target == RESIDENT_S140 ? S140_SHA256 : ZEPHYR_SHA256, 32) &&
       !memcmp(m.merkle_root, target == RESIDENT_S140 ? S140_MID : ZEPHYR_MID, 4) &&

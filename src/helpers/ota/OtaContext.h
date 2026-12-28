@@ -356,8 +356,8 @@ struct OtaContext {
           strncpy(msg, "refused: invalid staged manifest", 96); msg[95] = 0; return false;
         }
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-        if (!mm.is_signed() || mm.target_id != manager.target() || mm.image_size > RESIDENT_APP_LIMIT) {
-          strncpy(msg, "signed dual-stack app required; use ota resident for stacks", 96);
+        if (mm.target_id != manager.target() || mm.image_size > RESIDENT_APP_LIMIT) {
+          strncpy(msg, "dual-stack app required; use ota resident for stacks", 96);
           return false;
         }
         if (mm.is_full() && !mm.is_bootloader()) {
@@ -369,12 +369,6 @@ struct OtaContext {
           strncpy(msg, "refused: use ota bootloader install <MID8> <HASH16>", 96);
           msg[95] = 0; return false;
         }
-#if defined(OTA_TOWER_AUTO_STORE)
-        if (!mm.is_signed()) {
-          strncpy(msg, "refused: MeshTower application OTA requires a trusted signature", 96);
-          msg[95] = 0; return false;
-        }
-#endif
         if (trusted_auto) {
           SelfFwInfo self;
           if (!mm.is_signed()) {

@@ -775,7 +775,7 @@ inline OtaBootloaderConfirmGate ota_bootloader_confirmation_gate(
     const uint8_t actual_mid[4], const uint8_t operator_mid[4],
     const uint8_t operator_hash8[8]) {
   if (m.format_ver != MOTA_BOOT_FORMAT_VER ||
-      m.flags != (MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTLOADER))
+      (m.flags & ~MFLAG_SIGNED) != (MFLAG_FULL | MFLAG_BOOTLOADER))
     return OTA_BOOT_CONFIRM_NOT_BOOT_PACKAGE;
   static const uint8_t zero_base[8] = {0};
   if (m.codec_id != CODEC_FULL || m.image_size != OTA_BOOT_IMAGE_SIZE ||

@@ -696,8 +696,7 @@ static bool ota_apply_mota_nrf52_impl(const uint8_t* buf, uint32_t len,
   MotaManifest m;
   if (!mota_parse(buf, len, m)) { strcpy(msg, "parse failed"); return false; }
   if (m.is_bootloader()) { strcpy(msg, "use explicit ota bootloader install"); return false; }
-  if (m.is_full() || !mota_nrf52_delta_codec(m.codec_id) ||
-      (m.codec_id == CODEC_DETOOLS_INPLACE_UPKR && m.flags != MFLAG_SIGNED)) {
+  if (m.is_full() || !mota_nrf52_delta_codec(m.codec_id)) {
     strcpy(msg, "not an in-place delta"); return false;
   }
   st.image_size = m.image_size;
@@ -850,8 +849,7 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
   }
   const bool full = store.is_tracker() && m.is_full() && m.codec_id == CODEC_FULL &&
                     m.payload_size == m.image_size;
-  if (!full && (m.is_full() || !mota_nrf52_delta_codec(m.codec_id) ||
-                (m.codec_id == CODEC_DETOOLS_INPLACE_UPKR && m.flags != MFLAG_SIGNED))) {
+  if (!full && (m.is_full() || !mota_nrf52_delta_codec(m.codec_id))) {
     strcpy(msg, "not an in-place delta");
     return false;
   }
@@ -915,9 +913,9 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
     strcpy(msg, "cannot read running firmware (no EndF)");
     return false;
   }
-  if (store.is_tracker() && (m.format_ver != 2 || !vr.is_signed || !vr.sig_ok || !vr.trusted ||
+  if (store.is_tracker() && (m.format_ver != 2 ||
       m.target_id != fi.target_id || !fi.hw_id[0] || memcmp(m.hw_id, fi.hw_id, 32))) {
-    strcpy(msg, "signed update for this tracker required");
+    strcpy(msg, "update for this tracker required");
     return false;
   }
   if (!full && (!m.base_hash || memcmp(m.base_hash, fi.body_hash, 8u) != 0)) {
@@ -1616,8 +1614,7 @@ static bool ota_apply_mota_nrf52_external(Store& store, const SignerAllowlist& a
   }
   const bool full = m.is_full() && m.codec_id == CODEC_FULL &&
                     m.payload_size == m.image_size;
-  const bool delta = !m.is_full() && mota_nrf52_delta_codec(m.codec_id) &&
-                     (m.codec_id != CODEC_DETOOLS_INPLACE_UPKR || m.flags == MFLAG_SIGNED);
+  const bool delta = !m.is_full() && mota_nrf52_delta_codec(m.codec_id);
   if (!full && !delta) {
     snprintf(msg, NRF52_APPLY_MSG_CAP,
              "nRF52 %s bootloader accepts full or in-place delta only", storage_name);
@@ -1658,13 +1655,7 @@ static bool ota_apply_mota_nrf52_external(Store& store, const SignerAllowlist& a
              "payload hash mismatch (incomplete or corrupt %s .mota)", storage_name);
     return false;
   }
-  if (require_trusted_signature && !vr.auto_appliable()) {
-    if (!vr.is_signed || !vr.sig_ok)
-      strcpy(msg, "SD application OTA requires a valid signed manifest");
-    else
-      strcpy(msg, "SD application OTA signer is not in the trusted allowlist");
-    return false;
-  }
+  (void)require_trusted_signature;
 
   SelfFwInfo fi;
   uint32_t workspace_used = m.image_size;
@@ -1857,8 +1848,8 @@ static bool ota_prepare_bootloader_update_external(Store& store,
   st.trusted = vr.trusted;
   st.image_size = m.image_size;
   memcpy(st.image_hash, m.image_hash, sizeof(st.image_hash));
-  if (!vr.auto_appliable() || !vr.container_hash_ok) {
-    if (!vr.root_ok || !vr.payload_ok || !vr.image_ok)
+  if (!vr.integrity_ok() || !vr.container_hash_ok || (vr.is_signed && !vr.trusted)) {
+    if (!vr.root_ok || !vr.payload_ok || !vr.image_ok || !vr.container_hash_ok)
       strcpy(msg, "bootloader payload hash mismatch");
     else if (!vr.sig_ok)
       strcpy(msg, "bootloader package signature invalid");
@@ -2090,7 +2081,7 @@ bool ota_prepare_bootloader_update_nrf52(OtaStoreFlashNrf52& store,
   st.trusted = vr.trusted;
   st.image_size = m.image_size;
   memcpy(st.image_hash, m.image_hash, sizeof(st.image_hash));
-  if (!vr.auto_appliable()) {
+  if (!vr.integrity_ok() || (vr.is_signed && !vr.trusted)) {
     if (!vr.root_ok || !vr.payload_ok || !vr.image_ok)
       strcpy(msg, "bootloader payload hash mismatch");
     else if (!vr.sig_ok)

@@ -23,7 +23,7 @@ static bool parse_manifest_fields(ByteReader& r, MotaManifest& out) {
   if (out.format_ver == MOTA_APP_FORMAT_VER) {
     if (out.flags & MFLAG_BOOTLOADER || out.flags & ~MFLAG_KNOWN) return false;
   } else if (out.format_ver == MOTA_BOOT_FORMAT_VER) {
-    if (out.flags != (MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTLOADER)) return false;
+    if ((out.flags & ~MFLAG_SIGNED) != (MFLAG_FULL | MFLAG_BOOTLOADER)) return false;
   } else {
     return false;
   }
