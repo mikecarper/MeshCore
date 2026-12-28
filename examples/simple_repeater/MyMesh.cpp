@@ -4300,13 +4300,6 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.rx_ps_preamble = DEFAULT_RXPS_PREAMBLE;
   _prefs.rx_ps_rx_us = RX_POWERSAVING_DEFAULT_RX_US;
   _prefs.rx_ps_sleep_us = RX_POWERSAVING_DEFAULT_SLEEP_US;
-#ifdef WRAPPER_CLASS
-  if (WRAPPER_CLASS::SupportsRxPowerSaving) {
-    recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                                 _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
-                                 &_prefs.rx_ps_sleep_us);
-  }
-#endif
 
   // bridge defaults
 #if defined(WITH_RS232_BRIDGE) && defined(RS232_BRIDGE_MERGED) \
@@ -4402,6 +4395,15 @@ bool MyMesh::prepareStartupStorage() {
 }
 
 void MyMesh::begin(FILESYSTEM *fs, bool durable) {
+  // RXPS timing uses floating point. On ESP32 the global constructor
+  // can run before the FPU is available. Set defaults before loading prefs.
+#ifdef WRAPPER_CLASS
+  if (WRAPPER_CLASS::SupportsRxPowerSaving) {
+    recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
+                                 _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
+                                 &_prefs.rx_ps_sleep_us);
+  }
+#endif
 #if MESH_REPEATER_PSRAM_TABLES
   if (!prepareStartupStorage()) abort();
 #endif

@@ -2954,9 +2954,6 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.rx_ps_preamble = DEFAULT_RXPS_PREAMBLE;
   _prefs.rx_ps_rx_us = RX_POWERSAVING_DEFAULT_RX_US;
   _prefs.rx_ps_sleep_us = RX_POWERSAVING_DEFAULT_SLEEP_US;
-  recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
-                               &_prefs.rx_ps_sleep_us);
 #ifdef ROOM_PASSWORD
   StrHelper::strncpy(_prefs.guest_password, ROOM_PASSWORD, sizeof(_prefs.guest_password));
 #endif
@@ -3061,6 +3058,11 @@ bool MyMesh::flashFromManifest(char* reply) {
 #endif
 
 void MyMesh::begin(FILESYSTEM *fs) {
+  // RXPS timing uses floating point. On ESP32 the global constructor
+  // can run before the FPU is available. Set defaults before loading prefs.
+  recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
+                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
+                               &_prefs.rx_ps_sleep_us);
 #if ROOM_REPLAY_CACHE_RTC_SLOW_STORAGE
   recent_room_posts.clear();
 #endif

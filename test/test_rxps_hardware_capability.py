@@ -102,14 +102,29 @@ int main(){
 
 
 class RxpsHardwareCapabilityTests(unittest.TestCase):
-    def probe_repeater_constructor(self, standard, capability, remove_guard=False):
-        source = (ROOT / 'examples/simple_repeater/MyMesh.cpp').read_text()
-        start = source.index('  _prefs.rx_powersaving_enabled = DEFAULT_RXPS_ENABLED ? 1 : 0;')
-        end = source.index('\n  // bridge defaults', start)
-        initialization = source[start:end]
+    def probe_boot(self, role, standard, capability, remove_guard=False):
+        name = 'SensorMesh' if role == 'simple_sensor' else 'MyMesh'
+        source = (ROOT / 'examples' / role / (name + '.cpp')).read_text()
+        constructor = body(source, f'{name}::{name}(')
+        begin = body(source, f'void {name}::begin(')
+        # Global constructors can run before the ESP32 FPU is available.
+        # Only extract the boot calculation, never a later saved-prefs refresh.
+        calculate = 'recalcRxPowerSavingFromLevel('
+        self.assertNotIn(calculate, constructor)
+        before_load = begin[:begin.index('loadPrefs(')]
+        self.assertEqual(before_load.count(calculate), 1)
+        start = constructor.index('_prefs.rx_powersaving_enabled =')
+        end = constructor.index(';', constructor.index('_prefs.rx_ps_sleep_us =', start))
+        initialization = constructor[start:end + 1]
+        call = before_load.index(calculate)
+        if role == 'simple_repeater':
+            start = before_load.rindex('#ifdef WRAPPER_CLASS', 0, call)
+            end = before_load.index('#endif', call) + len('#endif')
+            timing = before_load[start:end]
+        else:
+            timing = before_load[call:before_load.index(';', call) + 1]
         if remove_guard:
-            initialization = initialization.replace('#ifdef WRAPPER_CLASS\n', '', 1)
-            initialization = initialization.replace('#endif\n', '', 1)
+            timing = timing.replace('#ifdef WRAPPER_CLASS\n', '', 1).replace('#endif', '', 1)
         if capability is None:
             radio = '#include <helpers/esp32/ESPNOWRadio.h>\n'
             self.assertIn('extern ESPNOWRadio radio_driver;',
@@ -132,20 +147,26 @@ struct Prefs {
  uint32_t rx_ps_rx_us, rx_ps_sleep_us;
  float bw;
 };
-struct Repeater {
+struct Role {
  Prefs _prefs = {};
- Repeater() {
+ Role() {
   _prefs.sf = 7;
   _prefs.bw = 62.5f;
 @INITIALIZATION@
  }
+ void begin() {
+@TIMING@
+ }
 };
 #define CHECK(value) do { if (!(value)) return 1; } while (0)
 int main() {
- Repeater repeater;
- const Prefs& prefs = repeater._prefs;
+ Role role;
+ const Prefs& prefs = role._prefs;
  CHECK(prefs.rx_powersaving_enabled == 1 && prefs.rx_ps_level == 5);
  CHECK(prefs.rx_ps_preamble == 16 && prefs.sf == 7 && prefs.bw == 62.5f);
+ CHECK(prefs.rx_ps_rx_us == RX_POWERSAVING_DEFAULT_RX_US);
+ CHECK(prefs.rx_ps_sleep_us == RX_POWERSAVING_DEFAULT_SLEEP_US);
+ role.begin();
 @CHECK_TIMINGS@
 }
 '''
@@ -157,8 +178,9 @@ int main() {
         else:
             timing_check = (' CHECK(prefs.rx_ps_rx_us == RX_POWERSAVING_DEFAULT_RX_US);\n'
                             ' CHECK(prefs.rx_ps_sleep_us == RX_POWERSAVING_DEFAULT_SLEEP_US);')
-        code = code.replace('@INITIALIZATION@', initialization).replace('@CHECK_TIMINGS@', timing_check)
-        with tempfile.TemporaryDirectory(prefix='repeater-rxps-constructor-') as folder:
+        code = (code.replace('@INITIALIZATION@', initialization).replace('@TIMING@', timing)
+                .replace('@CHECK_TIMINGS@', timing_check))
+        with tempfile.TemporaryDirectory(prefix='rxps-boot-') as folder:
             work = Path(folder)
             (work / 'RadioLib.h').write_text(RADIO_STUB)
             cpp, binary = work / 'test.cpp', work / 'test'
@@ -167,6 +189,7 @@ int main() {
                 '-pedantic-errors', '-Os', '-DNDEBUG', '-ffunction-sections', '-fdata-sections',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie',
                 '-DDEFAULT_RXPS_ENABLED=1', '-DDEFAULT_RXPS_LEVEL=5', '-DDEFAULT_RXPS_PREAMBLE=16',
+                '-DRXPS_FIXED_ENABLED=1', '-DRXPS_FIXED_LEVEL=5', '-DRXPS_FIXED_PREAMBLE=16',
                 '-DLORA_SF=7', '-DLORA_BW=125', '-I' + str(work),
                 '-isystem', str(ROOT / 'src'), '-isystem', str(ROOT / 'test/mocks'),
                 str(cpp), '-Wl,--gc-sections', '-o', str(binary)],
@@ -179,14 +202,19 @@ int main() {
             result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_repeater_constructor_keeps_wrapperless_and_lora_capabilities(self):
+    def test_repeater_begin_keeps_wrapperless_and_lora_capabilities(self):
         for standard in ('c++11', 'c++17'):
             for capability in (None, False, True):
                 with self.subTest(standard=standard, capability=capability):
-                    self.probe_repeater_constructor(standard, capability)
+                    self.probe_boot('simple_repeater', standard, capability)
 
-    def test_missing_constructor_guard_reproduces_espnow_compile_failure(self):
-        self.probe_repeater_constructor('c++11', None, remove_guard=True)
+    def test_companion_sensor_and_room_defer_rxps_math_until_begin(self):
+        for role in ('companion_radio', 'simple_sensor', 'simple_room_server'):
+            with self.subTest(role=role):
+                self.probe_boot(role, 'c++17', True)
+
+    def test_missing_begin_guard_reproduces_espnow_compile_failure(self):
+        self.probe_boot('simple_repeater', 'c++11', None, remove_guard=True)
 
     def probe(self, standard, mutate=False):
         common = (ROOT / 'src/helpers/CommonCLI.cpp').read_text()

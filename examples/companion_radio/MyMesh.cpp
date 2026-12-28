@@ -3635,9 +3635,6 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 #else
   _prefs.usb_logging_enabled = 1;
 #endif
-  recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
-                               &_prefs.rx_ps_sleep_us);
 
 #if defined(WITH_MQTT_BRIDGE) && defined(ESP32_PLATFORM) && defined(WIFI_SSID)
   memset(&_mqtt_prefs, 0, sizeof(_mqtt_prefs));
@@ -3654,6 +3651,11 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
 
 void MyMesh::begin(bool has_display, bool radio_available,
                    mesh::ui::StartupScreen* startup_screen) {
+  // RXPS timing uses floating point. On ESP32 the global constructor
+  // can run before the FPU is available. Set defaults before loading prefs.
+  recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
+                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
+                               &_prefs.rx_ps_sleep_us);
   _radio_available = radio_available;
   setRadioAvailable(radio_available);
 
