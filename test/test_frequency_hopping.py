@@ -1299,6 +1299,10 @@ struct Parser : Dispatcher {
 struct Link : Radio {
   std::vector<uint8_t> rx,tx;
   uint32_t now=0;
+  bool receiving=true;
+  unsigned recoveries=0;
+  bool isInRecvMode() const override { return receiving; }
+  bool recoverRadio(bool) override { ++recoveries; return true; }
   bool busy=false;
   bool isTransmitChannelBusy() override { return busy; }
   int recvRaw(uint8_t* buf,int size) override {
@@ -1424,6 +1428,30 @@ int main() {
       if (i==1) continue;
       assert(source.r.tx.size()==16 && source.r.tx[0]==0x2e && !source.r.tx[1]);
       assert(source.r.tx[5]==2 && source.r.tx[14]==233 && !source.r.tx[15]);
+    }
+  }
+  {
+    // A lost radio start just before lock expiry must not pin the failed
+    // TX while the follower waits indefinitely for a new pair of samples.
+    using Hop=mesh::FrequencyHopping;
+    for (auto mode : {Hop::Mode::Auto, Hop::Mode::Follow}) {
+      Station station(Hop::Clock::None,0,60);
+      auto& h=station.hop;
+      h.start({},mode,100); h.beginSync(100,0);
+      h.capture(h.frequencyHz(1)/1e6f,215,100); assert(h.acceptSample(215));
+      h.capture(h.frequencyHz(2)/1e6f,615,100); assert(h.acceptSample(615));
+      auto* packet=station.d.obtainNewPacket();
+      packet->header=ROUTE_TYPE_DIRECT; packet->payload_len=1; packet->payload[0]=42;
+      assert(station.d.sendPacket(packet,1));
+      station.r.outcomes={Radio::Unknown};
+      const uint32_t tx=615+h.lockHoldMs()-105;
+      station.loop(tx);
+      assert(station.r.calls==1 && !station.d.failed && station.m.getFreeCount()==4);
+      station.r.receiving=false;
+      station.loop(tx+201);
+      assert(!strcmp(h.status(),"search") && station.d.failed==1 && station.m.getFreeCount()==5);
+      station.loop(tx+8202);
+      assert(station.r.recoveries==1 && station.r.calls==1);
     }
   }
   {

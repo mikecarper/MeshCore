@@ -1257,9 +1257,10 @@ void Dispatcher::loop() {
 #if MESH_ENABLE_FHSS
       if (auto* profiles = _radio->profiles()) {
         if (profiles->hopping.needsStart()) profiles->hopping.requestStart(_ms->getMillis(), getCADFailRetryDelay());
-        // A retained radio retry owns the transmitter. If the schedule
-        // expired, release that failed attempt so a new request can start.
-        if (profiles->hopping.acquiring()) { failOutboundTransmit(); return; }
+        // A retained retry blocks both RX watchdogs while it owns the
+        // transmitter. Release it on lost lock, including a passive follower
+        // that can only reacquire by receiving another pair of samples.
+        if (profiles->hopping.awaitingLock()) { failOutboundTransmit(); return; }
         if (!profiles->hopping.canStart(_ms->getMillis(), getCADEnabled())) return;
       }
 #endif

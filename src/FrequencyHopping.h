@@ -278,6 +278,7 @@ class FrequencyHopping {
 
   bool needsStart() const { return !sync_.enabled && mode == Mode::Auto && !tracking_ && !requested_; }
   bool acquiring() const { return sync_.enabled && mode == Mode::Auto && !tracking_; }
+  bool awaitingLock() const { return active() && !locked_; }
   bool usingDataPhase() const { return tracking_ && sync_.data_phase; }
   void requestStart(uint32_t now, uint32_t jitter) {
     if (!needsStart()) return;
