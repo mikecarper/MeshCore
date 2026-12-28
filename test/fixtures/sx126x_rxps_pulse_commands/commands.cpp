@@ -28,9 +28,13 @@ struct FakeModule {
   int16_t failure = RADIOLIB_ERR_SPI_CMD_TIMEOUT;
 
   FakeModule() {
-    registers[0x029F] = 0x01;
+    // Legacy workaround selected. A pulse must leave both AGC registers alone.
+    registers[0x029F] = 0x02;
     registers[0x02A0] = 0x08;
     registers[0x02A1] = 0xAC;
+    registers[0x02A2] = 0x08;
+    registers[0x02A3] = 0xB5;
+    registers[0x08A3] = 0x21;
     registers[0x08AC] = 0x96;
     registers[0x08B5] = 0xA5;
     registers[0x0902] = 0x7F;
@@ -285,7 +289,7 @@ static void sequence() {
   call(module.calls[5], false, {0x0D, 0x09, 0x02}, {0}, 1);
   call(module.calls[6], true, {0x1D, 0x09, 0x44}, {}, 1);
   call(module.calls[7], false, {0x0D, 0x09, 0x44}, {0xA7}, 1);
-  for (uint16_t address : {0x029F, 0x02A0, 0x02A1, 0x08AC, 0x08B5}) {
+  for (uint16_t address : {0x029F, 0x02A0, 0x02A1, 0x02A2, 0x02A3, 0x08A3, 0x08AC, 0x08B5}) {
     assert(module.registers.at(address) == before.at(address));
   }
   for (const auto& item : module.calls) {

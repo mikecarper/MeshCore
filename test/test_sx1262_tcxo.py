@@ -16,19 +16,27 @@ SETTINGS = r'''
 #include <string.h>
 struct FILESYSTEM {
   uint8_t data[4] = {};
+  uint8_t patch[4] = {};
+  unsigned writes = 0;
   bool fail = false;
+  uint8_t* record(const char* name) {
+    if (!strcmp(name,"/agc_patch_v1")) return patch;
+    assert(!strcmp(name,"/rx_tcxo_v1"));
+    return data;
+  }
 };
 namespace mesh {
 struct AtomicFileWriter { enum class Outcome { Committed, NotCommitted }; };
 namespace storage {
-bool readFixedSettingsFile(FILESYSTEM* fs, const char*, uint8_t* data, size_t n) {
+bool readFixedSettingsFile(FILESYSTEM* fs, const char* name, uint8_t* data, size_t n) {
   if (!fs || n!=4) return false;
-  memcpy(data,fs->data,n);
+  memcpy(data,fs->record(name),n);
   return true;
 }
-AtomicFileWriter::Outcome writeCheckedSettingsFile(FILESYSTEM* fs, const char*, const uint8_t* data, size_t n) {
+AtomicFileWriter::Outcome writeCheckedSettingsFile(FILESYSTEM* fs, const char* name, const uint8_t* data, size_t n) {
   if (fs->fail || n!=4) return AtomicFileWriter::Outcome::NotCommitted;
-  memcpy(fs->data,data,n);
+  memcpy(fs->record(name),data,n);
+  ++fs->writes;
   return AtomicFileWriter::Outcome::Committed;
 }
 }}
@@ -253,6 +261,40 @@ int main() {
   fs.data[1]^=1;
   beginSettings(&fs);
   assert(p.admitted==1600);
+  // AGC is independent of TCXO presence, timing changes, and the RX queue.
+  assert(!command("get agc") && !command("set agc.patchx 1"));
+  assert(command("get agc.patch") && strstr(reply,"active=st saved=default default=st"));
+  const unsigned previous=queued, writes=fs.writes;
+  for (auto bad : {"set agc.patch","set agc.patch 3","set agc.patch -1",
+                   "set agc.patch 1x","set agc.patch off extra","set agc.patch 01"})
+    assert(command(bad) && strstr(reply,"ERR"));
+  assert(fs.writes==writes);
+  fs.fail=true;
+  assert(command("set agc.patch legacy") && strstr(reply,"ERR"));
+  fs.fail=false;
+  assert(command("get agc.patch") && strstr(reply,"active=st saved=default"));
+  assert(command("set agc.patch 1") && strstr(reply,"reboot required"));
+  assert(command("set agc.patch legacy") && fs.writes==writes+1);
+  assert(sx126xAgcPatchMode()==2 && p.admitted==1600);
+  beginSettings(&fs);
+  assert(sx126xAgcPatchMode()==1 && p.admitted==1600);
+  assert(command("set agc.patch off") && strstr(reply,"active=legacy saved=off"));
+  beginSettings(&fs);
+  assert(sx126xAgcPatchMode()==0);
+  p.initialize(false);
+  assert(command("set agc.patch 0") && !strstr(reply,"reboot"));
+  assert(command("set agc.patch on") && strstr(reply,"saved=st"));
+  assert(command("set agc.patch 2") && command("set agc.patch st"));
+  beginSettings(&fs);
+  assert(sx126xAgcPatchMode()==2);
+  assert(command("set agc.patch legacy"));
+  assert(command("set agc.patch default") && !strstr(reply,"reboot"));
+  beginSettings(&fs);
+  assert(sx126xAgcPatchMode()==2 && savedAgcPatch()==agcDefault);
+  assert(command("set agc.patch off"));
+  fs.patch[0]^=1;
+  beginSettings(&fs);
+  assert(sx126xAgcPatchMode()==2 && savedAgcPatch()==agcDefault && queued==previous);
   d.tcxoVoltage=0;
   d.last_delay=0;
   assert(d.applyMeshCoreTcxoDelay()==0 && !p.present && d.last_delay==0);

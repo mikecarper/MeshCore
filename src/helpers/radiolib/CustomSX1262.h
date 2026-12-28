@@ -919,8 +919,7 @@ class CustomSX1262 : public SX1262 {
       setRfSwitchPins(SX126X_RXEN, SX126X_TXEN);
   #endif 
 
-  // The protection bit is not retained by warm sleep / RX duty cycling unless
-  // its address is explicitly included in the chip's retention list.
+      // Retain the selected workaround and gain through warm sleep and RXPS.
       if (applyAgcLockupFix() != RADIOLIB_ERR_NONE) return false;
 
       MESH_DEBUG_PRINTLN("SX1262 status=0x%02X device_errors=0x%04X", getStatus(), getDeviceErrors());

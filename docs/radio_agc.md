@@ -9,6 +9,27 @@ reception. The old method also runs radio calibration. Both keep the existing
 `agc` command name for compatibility. Neither is a crystal frequency-trim
 adjustment or an MCU reboot.
 
+## SX1262 lockup workaround
+
+The SX1262 uses the ST workaround by default. In the
+[off-channel tests in issue 4172](https://github.com/meshcore-dev/MeshCore/issues/4172#issuecomment-8121077397),
+the receiver with an external low-noise amplifier decoded more weak packets
+through strong nearby interference with ST's setting. The difference was
+small on the tested receiver without an amplifier. Site performance can vary.
+
+Use `get agc.patch` and `set agc.patch st|legacy|off|default` on the
+SX1262 CLI. The selection is saved separately from the refresh timers.
+Changing modes requires a reboot so the chip starts with its original
+register values and a fresh list of registers to retain through sleep.
+Disabling the workaround leaves RX gain retention enabled. Use this mode
+for comparisons, since lockups may return.
+
+The build option `SX126X_REGISTER_PATCH` uses the
+[upstream mode numbers](https://github.com/meshcore-dev/MeshCore/pull/4187).
+Mode 2 masks register 0x08A3 with 0x01, preserving only bit 0. Mode 1
+sets bit 0 of 0x08B5. Mode 0 leaves both registers alone. A saved explicit
+mode overrides this build option until `set agc.patch default`.
+
 ## What changes on Heltec V4 / SX126x
 
 | | Old full receiver reset | New receive refresh |

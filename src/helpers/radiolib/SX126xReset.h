@@ -81,7 +81,7 @@ inline void sx126xResetAGC(SX126x* radio, bool rx_boost_gain
   if (protect_sx1262) {
     uint8_t r_data = 0;
     int16_t patch_status = RADIOLIB_ERR_NONE;
-    MESH_AGC_COMMAND(ReadPatch, (patch_status = radio->readRegister(0x8B5, &r_data, 1)));
+    MESH_AGC_COMMAND(ReadPatch, (patch_status = sx126xReadAgcPatch(radio, r_data)));
     if (patch_status == RADIOLIB_ERR_NONE) {
       MESH_AGC_COMMAND(WritePatch, sx126xWriteRetainedAgcPatch(radio, r_data, true));
     }

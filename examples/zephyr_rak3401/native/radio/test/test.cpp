@@ -60,13 +60,15 @@ int main() {
   assert(!radio.configure(910.525f, 62.5f, 7, 5, 2));  // missing SX1262
   checkOffline();
   std::memcpy(regs + 0x320, "SX1261 V2D 2D02", 16);
+  regs[0x8A3] = 0x21;
+  regs[0x8B5] = 0x04;
   assert(radio.configure(910.525f, 62.5f, 7, 5, 2));
   assert(base.isInRecvMode() && pins[csd] && rxCount == 1 && !txCount);
 #ifdef CONFIG_BOARD_MESH_T096
   assert(pins[30] && !pins[41] && radio.isLoRaFemLnaEnabled());
   assert(radio.setLoRaFemLnaEnabled(false) && pins[41]);
 #endif
-  assert(regs[0x8B5] & 1);
+  assert(regs[0x8A3] == 1 && regs[0x8B5] == 0x04);
   assert(base.profilePreamble(0) == 32 && radio.txPower() == 2);
   // RadioLib 7.8.1 optimizes PA duty and HP settings for each requested
   // drive. Its SetTxParams byte alone is not the selected power in dBm.
@@ -75,7 +77,9 @@ int main() {
   assert(radio.setTxPower(22) && radio.txPower() == 22);
   assert(paDuty == 4 && paHp == 7 && paValue == 22);
   assert(radio.setTxPower(0) && radio.txPower() == 0);
+  regs[0x8A3] = 0x20;
   assert(radio.setRxBoostedGainMode(false) && !radio.getRxBoostedGainMode());
+  assert(regs[0x8A3] == 0 && regs[0x8B5] == 0x04);
   assert(base.getEstAirtimeFor(40) > base.getEstAirtimeFor(1));
   assert(base.supportsRxPowerSaving());
   assert(radio.trySetRxPowerSaving(true, 100, 100) == RadioParamApplyResult::FAILED);
@@ -149,6 +153,7 @@ int main() {
   assert(base.isSendComplete() && base.isSendComplete());
   base.onSendFinished();
   assert(base.isInRecvMode() && radio.getPacketsSent() == 1);
+  assert(regs[0x8A3] == 0 && regs[0x8B5] == 0x04);
 #ifdef CONFIG_BOARD_MESH_T096
   assert(!pins[41]);
 #elif defined(CONFIG_BOARD_MESH_TOWER_V2)

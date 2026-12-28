@@ -22,20 +22,41 @@ struct Wrapper : WrapperBase {
 @RESET_METHOD@
 };
 
-int main(int argc, char** argv) {
-  assert(argc == 2); const std::string scenario = argv[1];
+static void checkPatch(const Custom& radio, uint8_t mode) {
+  assert(radio.contains(0x08A3) == (mode == 2));
+  assert(radio.contains(0x08B5) == (mode == 1));
+  assert(radio.regs[0x08A3] == (mode == 2 ? 0 : 0x20));
+  assert(radio.regs[0x08B5] == (mode == 1 ? 5 : 4));
+}
+
+static void exercise(const std::string& scenario, uint8_t mode) {
+  // Each selection starts with a newly initialized radio, as on reboot.
+  sx126xAgcPatchMode() = mode;
   Custom radio;
-  if (scenario == "sleep") {
-    radio.regs[0x08B5] = 0xA4;
+  const uint16_t patch = mode == 2 ? 0x08A3 : 0x08B5;
+  const unsigned entries = mode ? 3 : 2; // unrelated register, gain, optional patch
+  if (scenario == "boot") {
+    for (uint8_t original : {0x20, 0x21, 0xFE, 0xFF}) {
+      Custom fresh;
+      fresh.regs[0x08A3] = fresh.regs[0x08B5] = original;
+      assert(fresh.applyAgcLockupFix() == 0);
+      assert(fresh.regs[0x08A3] == (mode == 2 ? (original & 1) : original));
+      assert(fresh.regs[0x08B5] == (mode == 1 ? (original | 1) : original));
+      assert(fresh.contains(0x08AC) && fresh.regs[0x029F] == entries - 1);
+      fresh.sleep(true);
+      assert(fresh.regs[0x08A3] == (mode == 2 ? (original & 1) : 0x20));
+      assert(fresh.regs[0x08B5] == (mode == 1 ? (original | 1) : 4));
+    }
+  } else if (scenario == "sleep") {
     radio.regs[0x0736] = 0xAA; radio.retain(0x0736);
     assert(sx126xApplyRetainedAgcPatch(&radio) == 0);
-    assert(radio.regs[0x08B5] == 0xA5);
-    assert(radio.contains(0x0736) && radio.contains(0x08AC) && radio.contains(0x08B5));
+    assert(radio.contains(0x0736) && radio.contains(0x08AC));
     for (unsigned i = 0; i < 100; ++i) {
       radio.sleep(true);
-      assert(radio.regs[0x08B5] == 0xA5 && radio.regs[0x08AC] == 0x96);
+      checkPatch(radio, mode);
+      assert(radio.regs[0x08AC] == 0x96);
       assert(radio.regs[0x0736] == 0xAA);
-      assert(sx126xApplyRetainedAgcPatch(&radio) == 0 && radio.regs[0x029F] == 3);
+      assert(sx126xApplyRetainedAgcPatch(&radio) == 0 && radio.regs[0x029F] == entries);
     }
   } else if (scenario == "gain") {
     radio.retain(0x0736); radio.regs[0x0736] = 0xAA;
@@ -43,19 +64,23 @@ int main(int argc, char** argv) {
       const bool gain = i % 2;
       assert(radio.setRxBoostedGainMode(gain) == 0 && !radio.last_gain_persist);
       radio.sleep(true);
-      assert(radio.regs[0x08B5] == 5 && radio.regs[0x08AC] == (gain ? 0x96 : 0x94));
-      assert(radio.regs[0x0736] == 0xAA && radio.regs[0x029F] == 3);
+      checkPatch(radio, mode);
+      assert(radio.regs[0x08AC] == (gain ? 0x96 : 0x94));
+      assert(radio.regs[0x0736] == 0xAA && radio.regs[0x029F] == entries);
     }
   } else if (scenario == "reset") {
     radio.retain(0x0736); radio.regs[0x0736] = 0xAA;
     SX126x* base = &radio; // Same static type as the production reset helper.
     Wrapper wrapper(base);
     for (unsigned i = 0; i < 20; ++i) {
+      // Simulate register loss despite a retained address.
+      radio.regs[0x08A3] = 0x20; radio.regs[0x08B5] = 4;
       wrapper.gain = i % 2;
       wrapper.doResetAGC();
-      assert(!radio.last_gain_persist && radio.regs[0x029F] == 3);
+      assert(!radio.last_gain_persist && radio.regs[0x029F] == entries);
       radio.sleep(true);
-      assert(radio.regs[0x08B5] == 5 && radio.regs[0x0736] == 0xAA);
+      checkPatch(radio, mode);
+      assert(radio.regs[0x0736] == 0xAA);
       assert(radio.regs[0x08AC] == (i % 2 ? 0x96 : 0x94));
     }
   } else if (scenario == "clock") {
@@ -67,13 +92,18 @@ int main(int argc, char** argv) {
     wrapper.doResetAGC();
     assert(radio.rc_entries == 5 && radio.clock_restores == 1);
   } else if (scenario == "capacity") {
-    radio.retain(0x0736); radio.retain(0x08AC); radio.retain(0x08B5); radio.retain(0x0740);
+    radio.retain(0x0736); radio.retain(0x08AC); radio.retain(mode ? patch : 0x0741); radio.retain(0x0740);
     assert(sx126xApplyRetainedAgcPatch(&radio) == 0 && radio.regs[0x029F] == 4);
-    Custom full; full.retain(0x0736); full.retain(0x0740); full.retain(0x0741); full.retain(0x08AC);
+    Custom full; full.retain(0x0736); full.retain(0x0740); full.retain(0x0741); full.retain(mode ? 0x08AC : 0x0742);
     assert(sx126xApplyRetainedAgcPatch(&full) != 0 && full.writes == 0);
     Custom partial; partial.retain(0x0736); partial.retain(0x0740); partial.retain(0x0741);
-    assert(sx126xApplyRetainedAgcPatch(&partial) != 0 && partial.writes == 0);
-    assert(partial.regs[0x029F] == 3);
+    if (mode) {
+      assert(sx126xApplyRetainedAgcPatch(&partial) != 0 && partial.writes == 0);
+      assert(partial.regs[0x029F] == 3);
+    } else {
+      assert(sx126xApplyRetainedAgcPatch(&partial) == 0 && partial.contains(0x08AC));
+      assert(partial.regs[0x029F] == 4);
+    }
     Custom malformed; malformed.regs[0x029F] = 0xFF;
     assert(sx126xApplyRetainedAgcPatch(&malformed) != 0 && malformed.writes == 0);
   } else if (scenario == "failures") {
@@ -83,19 +113,20 @@ int main(int argc, char** argv) {
       assert(sx126xApplyRetainedAgcPatch(&failed) == -77);
       assert(failed.operations == i); // No writes based on failed reads.
     }
-    for (uint16_t address : {0x029F, 0x08B5}) {
+    for (uint16_t address : {uint16_t(0x029F), patch}) {
+      if (!mode && address == patch) continue;
       Custom failed; failed.drop_write = address;
       assert(sx126xApplyRetainedAgcPatch(&failed) != 0);
     }
     Custom gain_failed; gain_failed.fail_at = 1;
     assert(gain_failed.setRxBoostedGainMode(true) == -77 && gain_failed.operations == 1);
-    Custom reset_failed; reset_failed.fail_at = 2; // gain write, then patch read
+    Custom reset_failed; reset_failed.fail_at = 2; // gain write, then patch or list read
     sx126xResetAGC<true>(static_cast<SX126x*>(&reset_failed), true);
     assert(reset_failed.writes == 1 && reset_failed.operations == 2);
   } else if (scenario == "patch_only") {
     assert(sx126xApplyRetainedAgcPatch(&radio, false) == 0);
-    assert(radio.contains(0x08B5) && !radio.contains(0x08AC));
-    radio.sleep(true); assert(radio.regs[0x08B5] == 5);
+    assert(!radio.contains(0x08AC) && radio.regs[0x029F] == (mode ? 1 : 0));
+    radio.sleep(true); checkPatch(radio, mode);
   } else if (scenario == "other_chips") {
     SX126x other;
     other.retain(0x0736); other.regs[0x0736] = 0xAA;
@@ -103,7 +134,7 @@ int main(int argc, char** argv) {
     assert(!other.unguarded_sleeps && other.rc_entries == 2 && other.sleeps == 1);
     assert(other.images == 1 && other.clock_restores == 0);
     assert(other.writes == 0 && other.operations == 0);
-    assert(other.regs[0x08B5] == 4 && other.regs[0x029F] == 1);
+    assert(other.regs[0x08A3] == 0x20 && other.regs[0x08B5] == 4 && other.regs[0x029F] == 1);
   } else if (scenario == "standby_error") {
     SX126x entry, wake;
     entry.fail_standby = 1;
@@ -116,5 +147,11 @@ int main(int argc, char** argv) {
     sx126xResetAGC<true>(&radio, true);
     assert(radio.sleeps == 1 && !radio.images && !radio.writes);
   } else { assert(false); }
+}
+
+int main(int argc, char** argv) {
+  assert(argc == 2); const std::string scenario = argv[1];
+  assert(sx126xAgcPatchMode() == 2);
+  for (uint8_t mode : {2, 1, 0}) exercise(scenario, mode);
   std::cout << "PASS " << scenario << '\n';
 }

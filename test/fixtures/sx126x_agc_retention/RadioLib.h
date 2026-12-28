@@ -24,7 +24,7 @@ struct SX126x {
   unsigned operations = 0, writes = 0, fail_at = 0;
   uint16_t drop_write = 0;
   bool last_gain_persist = true;
-  SX126x() { regs[0x08B5] = 0x04; regs[0x08AC] = 0x96; }
+  SX126x() { regs[0x08A3] = 0x20; regs[0x08B5] = 0x04; regs[0x08AC] = 0x96; }
   int16_t readRegister(uint16_t address, uint8_t* out, size_t length) {
     assert(address + length <= sizeof(regs));
     if (++operations == fail_at) { memset(out, 0xff, length); return -77; }
@@ -70,6 +70,7 @@ struct SX126x {
     ++sleeps;
     if (!rc_entries) ++unguarded_sleeps;
     // Model the bench-observed loss of unretained receiver registers.
+    if (!warm || !contains(0x08A3)) regs[0x08A3] = 0x20;
     if (!warm || !contains(0x08B5)) regs[0x08B5] = 4;
     if (!warm || !contains(0x08AC)) regs[0x08AC] = 0x94;
     if (!warm || !contains(0x0736)) regs[0x0736] = 0;

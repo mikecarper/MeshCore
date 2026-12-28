@@ -32,11 +32,12 @@ class SX126xAGCRetentionTests(unittest.TestCase):
                 .replace("@PATCH_METHOD@", patch).replace("@RESET_METHOD@", reset))
         (folder / "main.cpp").write_text(main)
         cls.binary = folder / "test"
-        result = subprocess.run([
+        cls.compile_command = [
             shutil.which("g++") or "g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
             "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
-            "-I" + str(FIXTURE), "-I" + str(ROOT / "src"), str(folder / "main.cpp"),
-            "-o", str(cls.binary)], capture_output=True, text=True, timeout=60)
+            "-I" + str(FIXTURE), "-I" + str(ROOT / "src")]
+        result = subprocess.run(cls.compile_command + [str(folder / "main.cpp"), "-o", str(cls.binary)],
+                                capture_output=True, text=True, timeout=60)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
 
@@ -48,6 +49,28 @@ class SX126xAGCRetentionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.strip(), "PASS " + scenario)
 
+    def test_default_and_build_override_select_only_the_requested_register(self):
+        source = """
+#include <helpers/radiolib/SX126xAgcRetention.h>
+int main() {
+  SX126x radio;
+  assert(sx126xApplyRetainedAgcPatch(&radio) == 0);
+  assert(radio.regs[0x08A3] == (EXPECTED == 2 ? 0 : 0x20));
+  assert(radio.regs[0x08B5] == (EXPECTED == 1 ? 5 : 4));
+  assert(radio.contains(0x08AC));
+}
+"""
+        binary = Path(self.folder.name) / "boot"
+        for mode in (None, 0, 1, 2):
+            with self.subTest(mode=mode):
+                flags = [] if mode is None else [f"-DSX126X_REGISTER_PATCH={mode}"]
+                command = self.compile_command + flags + [
+                    f"-DEXPECTED={2 if mode is None else mode}", "-x", "c++", "-", "-o", str(binary)]
+                result = subprocess.run(command, input=source, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                subprocess.run([str(binary)], check=True, timeout=10)
+
+    def test_boot_applies_mask_and_preserves_bit_zero(self): self.check("boot")
     def test_sleep_preserves_patch_gain_and_unrelated_entries(self): self.check("sleep")
     def test_real_gain_setter_preserves_retention_when_toggled(self): self.check("gain")
     def test_base_pointer_agc_reset_keeps_both_registers(self): self.check("reset")

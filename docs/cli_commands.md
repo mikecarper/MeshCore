@@ -5492,6 +5492,23 @@ applied or queued. Retry after the refresh; the device never waits in the CLI
 handler, so the normal radio loop can finish the operation. Request IDs are
 preserved on Companion replies.
 
+#### Select the SX1262 AGC workaround
+
+Use `get agc.patch` to see the active, saved and build default modes. The
+SX1262 starts with **st** on a standard build. Each setting selects a single
+workaround and leaves the `agc` and `agc.old` timers unchanged.
+
+| Command | Effect after reboot |
+| --- | --- |
+| `set agc.patch st` | Use ST's 0x08A3 workaround. Also accepts `on` or `2`. |
+| `set agc.patch legacy` | Use the previous 0x08B5 bit 0 workaround. Also accepts `1`. |
+| `set agc.patch off` | Disable both workarounds. Also accepts `0`. |
+| `set agc.patch default` | Follow the firmware default, including after updates. |
+
+If the reply says `reboot required`, run `reboot` when convenient. Check
+`get agc.patch` again after startup. See [AGC settings](radio_agc.md#sx1262-lockup-workaround)
+for the interference tests and build options.
+
 #### View or change the AGC Reset Interval
 
 For a side-by-side explanation of the legacy calibration sequence and the new

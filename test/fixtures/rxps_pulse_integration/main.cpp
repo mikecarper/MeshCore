@@ -53,8 +53,9 @@ public:
   struct Config { BitWidth_t widths[3]={BITS_16,BITS_8,BITS_8}; } spiConfig;
   std::vector<Call> calls;
   std::vector<uint8_t> switches;
-  std::map<uint16_t,uint8_t> registers={{0x029F,1},{0x02A0,8},{0x02A1,0xAC},
-      {0x08AC,0x96},{0x08B5,0xA5},{0x0736,0xA0},{0x0902,0x7F},{0x0944,0xA5}};
+  // The default AGC threshold and RX gain are both retained across a pulse.
+  std::map<uint16_t,uint8_t> registers={{0x029F,2},{0x02A0,8},{0x02A1,0xA3},{0x02A2,8},{0x02A3,0xAC},
+      {0x08A3,1},{0x08AC,0x96},{0x08B5,0xA4},{0x0736,0xA0},{0x0902,0x7F},{0x0944,0xA5}};
   std::vector<uint8_t> fifo={0xDE,0xAD,0xBE,0xEF};
   bool busy=false,host_irq=false;
   struct BusyHal {
@@ -192,7 +193,8 @@ static std::vector<uint8_t> opcodes(const Module& m) {
   std::vector<uint8_t> out;for(const auto& call:m.calls) out.push_back(call.command[0]);return out;
 }
 static void unchanged(const Module& m,const std::map<uint16_t,uint8_t>& before) {
-  for(uint16_t addr:{0x029F,0x02A0,0x02A1,0x08AC,0x08B5}) assert(m.registers.at(addr)==before.at(addr));
+  for(uint16_t addr:{0x029F,0x02A0,0x02A1,0x02A2,0x02A3,0x08A3,0x08AC,0x08B5})
+    assert(m.registers.at(addr)==before.at(addr));
   assert((m.fifo==std::vector<uint8_t>{0xDE,0xAD,0xBE,0xEF}));
 }
 
