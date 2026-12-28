@@ -53,8 +53,8 @@ reply can confirm that lending is enabled or S140 is absent. For example,
 with 180 KiB using the same settings alone. Even explicit GP37 spill options
 must match the live reply. The wizard accepts trusted signed GP37 bundles.
 
-For signed Upkr deltas, install a compatible receiver and OTAFIX 2.4.24
-development bootloader first. Check `ota self` for codec bit 3 (normally
+For signed Upkr deltas, install a MeshCore receiver with Upkr support
+and a compatible OTAFIX bootloader. Check `ota self` for codec bit 3 (normally
 `codecs=0xd`). An older receiver can report its loader's mask even if
 the receiver cannot accept the package. Use an ordinary delta to migrate.
 Internal flash, SD, QSPI and adaptive nRF52 profiles support the format.
@@ -62,9 +62,11 @@ The SD06 option for extra S140 staging still requires `MCRFPK06` on
 RAK3401 (target `5A340120`) or T096 (target `5A009620`).
 
 For a raw firmware ZIP, add `--upkr` alongside `--base` and `--sign-key`.
-Use a motatool build with `in-place-upkr` and the nRF52 Upkr fork on PATH.
-A prebuilt signed codec 3 file needs no extra option. The browser accepts
-prebuilt packages and continues building codec 2 deltas locally. Keep
+Follow the [tool installation guide](../../docs/lora_ota_automation.md)
+for the pinned motatool and nRF52 Upkr encoder. Check that
+`motatool build --help` lists `in-place-upkr`. A prebuilt signed codec 3
+file needs no extra option. The browser accepts prebuilt packages with
+the matching target image and continues building codec 2 deltas locally. Keep
 2 KiB blocks when supported. Fewer blocks reduce requests and proofs
 even when transport DEFLATE sends the packed data verbatim.
 

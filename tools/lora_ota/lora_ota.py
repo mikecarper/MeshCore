@@ -181,10 +181,10 @@ TARGET_TEMP_RECOVERY_FILE = "target-tempradio-cleanup.json"
 RELAY_TEMP_RECOVERY_PREFIX = "relay-tempradio-cleanup-"
 TARGET_TEMP_NORMAL_PROOF_SECONDS = 90
 MIN_MESHCLI_VERSION = (1, 6, 0)
-# Tested format-3 inspect/verify/serve support. Keep automatic repairs pinned;
+# Tested bootloader and Upkr support. Keep automatic repairs pinned;
 # neither a package nor a moving branch may choose code to install on the host.
 MOTATOOL_REPAIR_REPOSITORY = "https://github.com/mikecarper/motatool.git"
-MOTATOOL_REPAIR_REVISION = "51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef"
+MOTATOOL_REPAIR_REVISION = "5212dedd237aae74a76b39d82740c467fbce14c0"
 MOTATOOL_REPAIR_TIMEOUT_SECONDS = 60 * 60
 # The pinned lockfile, not motatool's older package-level rust-version: zeroize
 # needs edition 2024 (1.85), and idna_adapter/ICU 2.2 require Rust 1.86.

@@ -152,7 +152,7 @@ installation.** Noninteractive runs stop and print a copyable manual installatio
 command plus the `--motatool` argument to use afterward.
 
 The motatool repair builds the [mikecarper/motatool](https://github.com/mikecarper/motatool)
-fork at pinned revision `51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef`, with Cargo's
+fork at pinned revision `5212dedd237aae74a76b39d82740c467fbce14c0`, with Cargo's
 `--locked` dependencies, in a separate per-user cache directory. It needs
 matching stable Cargo and rustc **1.86.0 or newer** and a native linker already
 installed; otherwise it points to
@@ -316,6 +316,19 @@ supported [`mikecarper/motatool`](https://github.com/mikecarper/motatool) fork.
 The commands below use the same pinned revision as the runner's repair path.
 Building it requires stable Cargo and rustc **1.86.0 or newer**.
 
+For a signed nRF52 Upkr delta, use `--upkr` with the exact running image
+as `--base` and a trusted `--sign-key`. Both the receiver firmware and
+the installed bootloader must support codec 3. To build these deltas, install
+the [nRF52 Upkr encoder](https://github.com/mikecarper/upkr/tree/89e489c18e47cda1d95c9c3e7394646c61a17cfa)
+on the computer that creates the package.
+
+```sh
+cargo install --git https://github.com/mikecarper/upkr --rev 89e489c18e47cda1d95c9c3e7394646c61a17cfa --locked upkr
+```
+
+For a prebuilt Upkr `.mota`, omit `--upkr`. Serving the package and
+building ordinary deltas both work without the encoder.
+
 For paired GP37 builds the runner reads `ota ram` if the normal delta
 does not fit. It tries the reported settings space first. With matching
 applications it can then use the reported `preapp` and `lowram` bytes.
@@ -343,7 +356,7 @@ python3 -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git \
-  --rev 51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef --locked --bin motatool
+  --rev 5212dedd237aae74a76b39d82740c467fbce14c0 --locked --bin motatool
 
 meshcli -v
 motatool --version
@@ -357,7 +370,7 @@ py -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git `
-  --rev 51eebe4f6eb37e3f36a3f49aed2bfbfaf9747eef --locked --bin motatool
+  --rev 5212dedd237aae74a76b39d82740c467fbce14c0 --locked --bin motatool
 
 meshcli -v
 motatool --version
