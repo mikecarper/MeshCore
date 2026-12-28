@@ -2202,6 +2202,18 @@ class CompatibilityTests(unittest.TestCase):
                         dataclasses.replace(signed, codec_id=ota.MOTA_CODEC_SEQUENTIAL)):
                 self.assertFalse(ota.compatible_mota(bad, radio)[0])
 
+    def test_upkr_requires_advertised_codec_and_signed_sd06_pair(self) -> None:
+        raw = ota.parse_mota(mota_blob(self.new_image, full=False,
+            base_hash=self.base_hash, codec=ota.MOTA_CODEC_IN_PLACE_UPKR))
+        for tid, hw in ota.GP37_TARGETS:
+            radio = dataclasses.replace(target(platform="nrf52", base_hash=self.base_hash,
+                boot_codecs=13), target_id=tid, hw_id=hw, bootloader_abi=3)
+            delta = dataclasses.replace(raw, target_id=tid, hw_id=hw, flags=ota.MOTA_FLAG_SIGNED)
+            self.assertEqual(ota.compatible_mota(delta, radio)[0], (tid, hw) in ota.SD06_TARGETS)
+            for mask in (5, None):
+                self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, bootloader_codecs=mask))[0])
+            self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0])
+
     def test_internal_nrf52_requires_matching_in_place_delta(self) -> None:
         full = ota.parse_mota(mota_blob(self.new_image))
         nrf = target(platform="nrf52", base_hash=self.base_hash, boot_codecs=1 << 2)
@@ -8157,7 +8169,10 @@ class Rak3401KnownUnsafeReleaseTests(unittest.TestCase):
 class PreappSpillTests(unittest.TestCase):
     def test_only_matched_internal_hybrid_images_are_eligible(self):
         def image(hw, tid, *, base=0x26000, flags=0x10, marker=None, size=1024):
-            marker = marker or ota.GP_PROFILES.get((tid, hw), (b"MCRFSD24",))[0]
+            if marker is None:
+                marker = ota.GP_PROFILES.get((tid, hw), (b"MCRFSD24",))[0]
+                if (tid, hw) in ota.SD06_TARGETS:
+                    marker += b"MCRFPK06"
             layout = struct.pack("<8sBBHIII", b"mOTALay1", 1, flags, 24, base, 0xED000, 0xED000)
             return ota.parse_endf(firmware(marker.ljust(size - 80, b"A") + layout, VERSION_OLD, tid, hw))
 
@@ -8254,6 +8269,34 @@ class MotatoolIntegrationTests(unittest.TestCase):
             self.assertEqual(expected, ota.parse_endf(new_image).body_hash)
             return package, run.call_args_list
 
+    def test_build_signed_upkr_for_live_sd06(self):
+        help_text = subprocess.check_output([self.motatool, "build", "--help"], text=True)
+        if not shutil.which("upkr") or "in-place-upkr" not in help_text:
+            self.skipTest("requires nRF52 upkr and matching motatool")
+        tid, hw = 0x5A340120, "RAK_3401"
+        layout = struct.pack("<8sBBHIII", b"mOTALay1", 1, 0x10, 24, 0x26000, 0xED000, 0xED000)
+        body = b"MCRFSD37 MCRFPK06" + b"A" * 2048
+        old = firmware(body + layout, VERSION_OLD, tid, hw)
+        new = firmware(body + b"B" * 4096 + layout, VERSION_NEW, tid, hw)
+        live = dataclasses.replace(target(platform="nrf52", base_hash=ota.parse_endf(old).body_hash,
+            boot_codecs=13), target_id=tid, hw_id=hw, bootloader_abi=3)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            running, archive = root / "running.bin", root / "update.zip"
+            running.write_bytes(old)
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("firmware.bin", new)
+            args = prepare_args(archive, self.motatool, running)
+            args.sign_key = root / "lab.key"
+            args.sign_key.write_bytes(os.urandom(32))
+            args.upkr = True
+            with self.assertRaisesRegex(ota.OtaError, "codec 3"):
+                ota.prepare_package(args, dataclasses.replace(live, bootloader_codecs=5), root / "older")
+            _, package, expected = ota.prepare_package(args, live, root)
+            self.assertEqual(package.codec_id, ota.MOTA_CODEC_IN_PLACE_UPKR)
+            self.assertEqual(package.flags, ota.MOTA_FLAG_SIGNED)
+            self.assertEqual(expected, ota.parse_endf(new).body_hash)
+
     def test_live_preapp_capacity_enables_an_otherwise_oversized_delta(self):
         help_text = subprocess.check_output([self.motatool, "build", "--help"], text=True)
         for (tid, hw), (marker, spill) in ota.GP_PROFILES.items():
@@ -8261,7 +8304,10 @@ class MotatoolIntegrationTests(unittest.TestCase):
                 with self.subTest(tid=tid):
                     if f"preapp={spill}" not in help_text:
                         self.skipTest("motatool predates this staging profile")
-                    self.prepare_preapp_delta(hw, tid, marker, spill)
+                    if (tid, hw) in ota.SD06_TARGETS:
+                        self.prepare_preapp_delta(hw, tid, marker + b"MCRFPK06", 49152, 20480)
+                    else:
+                        self.prepare_preapp_delta(hw, tid, marker, spill)
 
     def test_live_retained_ram_capacity_with_motatool(self):
         help_text = subprocess.check_output([self.motatool, "build", "--help"], text=True)

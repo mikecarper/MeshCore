@@ -370,7 +370,7 @@ bool OtaStoreFlashNrf52::read_staged_header(
     const uint32_t ceiling = ota_nrf52_effective_stage_ceiling();
     if (mota_parse_manifest(header + 8, MOTA_MFL, m) &&
         m.target_id == RESIDENT_BOARD && m.flags == MFLAG_SIGNED &&
-        m.codec_id == CODEC_DETOOLS_INPLACE && m.image_size <= RESIDENT_APP_LIMIT &&
+        mota_internal_delta_codec(m.codec_id) && m.image_size <= RESIDENT_APP_LIMIT &&
         8ull + MOTA_MFL + 4ull * m.block_count + m.payload_size + 5u == total_size &&
         protected_app_end(base, ceiling, end) &&
         mota_nrf52_hybrid_stage_plan(total_size, base, end, ceiling,

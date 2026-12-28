@@ -847,7 +847,8 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
   }
   const bool full = store.is_tracker() && m.is_full() && m.codec_id == CODEC_FULL &&
                     m.payload_size == m.image_size;
-  if (!full && (m.is_full() || m.codec_id != CODEC_DETOOLS_INPLACE)) {
+  if (!full && (m.is_full() || !mota_internal_delta_codec(m.codec_id) ||
+                (m.codec_id == CODEC_DETOOLS_INPLACE_UPKR && m.flags != MFLAG_SIGNED))) {
     strcpy(msg, "not an in-place delta");
     return false;
   }

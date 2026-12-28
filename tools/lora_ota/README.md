@@ -53,6 +53,16 @@ reply can confirm that lending is enabled or S140 is absent. For example,
 with 180 KiB using the same settings alone. Even explicit GP37 spill options
 must match the live reply. The wizard accepts trusted signed GP37 bundles.
 
+The SD06 repeater targets are `5A340120` (RAK3401) and `5A009620` (T096).
+For OTAFIX 2.4.24 development builds, check `ota resident` for `MCRFPK06`
+and `ota self` for codec bit 3 (normally `codecs=0xd`). Update the receiver
+using an ordinary signed delta first. On a raw firmware ZIP build, add
+`--upkr` alongside `--base` and `--sign-key` to request compressed storage.
+Use a motatool build with `in-place-upkr` and the nRF52 Upkr fork on PATH.
+A prebuilt signed codec 3 file needs no extra option. The browser accepts
+these prebuilt packages and continues building codec 2 deltas locally.
+The 2 KiB transport compression settings are independent.
+
 Some deployed adaptive RAK3401, RAK4631 and MeshTower receiver images omit the
 bootloader ABI and codec mask from `ota self`. For application updates,
 `lora_ota.py` can verify these known diagnostic formats with an additional

@@ -57,6 +57,8 @@ MOTA_KNOWN_FLAGS = MOTA_FLAG_FULL | MOTA_FLAG_SIGNED | MOTA_FLAG_BOOTLOADER
 MOTA_CODEC_FULL = 0
 MOTA_CODEC_SEQUENTIAL = 1
 MOTA_CODEC_IN_PLACE = 2
+MOTA_CODEC_IN_PLACE_UPKR = 3
+SD06_TARGETS = {(0x5A340120, "RAK_3401"), (0x5A009620, "Heltec_t096")}
 NRF52_PREAPP_SPILL = 24 * 4096
 NRF52_GP37_PREAPP_SPILL = 37 * 4096
 NRF52_PACKED_SPILL = 12 * 4096
@@ -1137,6 +1139,13 @@ def read_zip_member(archive: zipfile.ZipFile, member: zipfile.ZipInfo) -> bytes:
         raise OtaError(f"cannot read ZIP member {member.filename}: {exc}") from exc
 
 
+def upkr_capable(target: TargetInfo) -> bool:
+    return (target.platform == "nrf52" and not target.nrf_external
+            and (target.target_id, target.hw_id) in SD06_TARGETS
+            and (target.bootloader_abi or 0) >= MOTA_FORMAT_VERSION
+            and bool((target.bootloader_codecs or 0) & (1 << MOTA_CODEC_IN_PLACE_UPKR)))
+
+
 def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
     if info.is_bootloader:
         if target.platform != "nrf52" or target.boot_target_id is None:
@@ -1169,10 +1178,13 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
         return True, ""
     if info.target_id != target.target_id:
         return False, f"target {info.target_id:08X}, need {target.target_id:08X}"
+    upkr = info.codec_id == MOTA_CODEC_IN_PLACE_UPKR
+    if upkr and not upkr_capable(target):
+        return False, "Upkr requires an internal SD06 receiver advertising bootloader codec 3"
     if info.target_id in GP_TARGET_IDS and (
         (info.target_id, info.hw_id) not in GP_PROFILES or info.hw_id != target.hw_id
         or target.platform != "nrf52" or target.nrf_external
-        or info.is_full or info.codec_id != MOTA_CODEC_IN_PLACE
+        or info.is_full or (not upkr and info.codec_id != MOTA_CODEC_IN_PLACE)
         or not (info.flags & MOTA_FLAG_SIGNED) or info.image_size > 696 * 1024
     ):
         return False, "GP24/GP37 requires a matching signed internal in-place delta up to 696 KiB including EndF"
@@ -1195,7 +1207,7 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
         expected_codec = (
             MOTA_CODEC_IN_PLACE if target.platform == "nrf52" else MOTA_CODEC_SEQUENTIAL
         )
-        if info.codec_id != expected_codec:
+        if not upkr and info.codec_id != expected_codec:
             return False, f"codec {info.codec_id}, need {expected_codec} for {target.platform}"
     if target.platform == "nrf52":
         version = target.bootloader_version or "unknown version"
@@ -1574,6 +1586,10 @@ def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> 
                 profile[0] not in identity.image[:-ENDF_SIZE - library.NRF52_LAYOUT_LEN]):
             return False
     if profile[1] == NRF52_GP37_PREAPP_SPILL:
+        sd06 = (target.target_id, target.hw_id) in SD06_TARGETS
+        if any((b"MCRFPK06" in image.image[:-ENDF_SIZE - library.NRF52_LAYOUT_LEN]) != sd06
+               for image in (base, new)):
+            return False
         spills = gp37_image_spills(base.image)
         if not spills or spills != gp37_image_spills(new.image):
             return False
@@ -1611,7 +1627,8 @@ def gp37_spill_required(info: MotaInfo) -> int:
     if (info.target_id, info.hw_id) not in GP37_TARGETS:
         return 0
     header = iter(info.blob[info.payload_offset:info.payload_offset + min(16, info.payload_size)])
-    if (not info.flags & MOTA_FLAG_SIGNED or info.is_full or info.codec_id != MOTA_CODEC_IN_PLACE
+    upkr = info.codec_id == MOTA_CODEC_IN_PLACE_UPKR and (info.target_id, info.hw_id) in SD06_TARGETS
+    if (not info.flags & MOTA_FLAG_SIGNED or info.is_full or (not upkr and info.codec_id != MOTA_CODEC_IN_PLACE)
             or info.payload_offset > 4096 or next(header, None) != 0x12):
         raise OtaError("GP37 requires a signed in-place delta with one metadata page")
 
@@ -1729,6 +1746,9 @@ def prepare_package(
     else:
         raise OtaError("PACKAGE must be a .mota or .zip file")
 
+    upkr = getattr(args, "upkr", False)
+    if upkr and (selected is not None or not upkr_capable(target)):
+        raise OtaError("--upkr requires a raw firmware build for an SD06 receiver advertising codec 3")
     preapp_spill = getattr(args, "preapp_spill", 0)
     profile = GP_PROFILES.get((target.target_id, target.hw_id))
     if preapp_spill and (
@@ -1797,7 +1817,7 @@ def prepare_package(
                 "--base",
                 str(base_image),
                 "--patch-type",
-                "in-place",
+                "in-place-upkr" if upkr else "in-place",
             ])
             # Let motatool size the workspace from both authenticated layout
             # records and validate the application/staging bounds. Images
@@ -8627,6 +8647,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--preapp-spill", type=int, choices=sorted(GP37_SPILLS), default=0,
         help="GP24/GP37 only, use live preapp plus lowram bytes with --settings-spill and --sign-key",
+    )
+    parser.add_argument(
+        "--upkr", action="store_true",
+        help="compress signed SD06 in-place deltas during packaging (requires codec 3 and nRF52 upkr)",
     )
     parser.add_argument(
         "--inplace-memory",

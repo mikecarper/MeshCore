@@ -142,3 +142,14 @@ console.log('Browser OTA safety checks passed');
     assert.throws(()=>check(8192,ordinary+' preapp='+(preapp===151552?98304:151552)),/GP24|GP37/);
   }
 }
+
+// SD06 only. Both the trusted signer and the live loader capability are required.
+for (const [targetId, hwId] of [[0x5A340120,'RAK_3401'], [0x5A009620,'Heltec_t096']]) {
+  const radio = {...d, targetId, hwId, external:false, codecs:13};
+  const delta = {...info, targetId, hwId, flags:2, signed:true, codecId:3, imageSize:712704};
+  assert(checks.validate(delta, radio, true));
+  assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
+  assert.throws(() => checks.validate(delta, radio, false), /trusted/);
+  assert.throws(() => checks.validate({...delta, flags:0, signed:false}, radio, true), /signed/);
+  assert.throws(() => checks.validate({...delta, targetId:targetId-16}, {...radio, targetId:targetId-16}, true));
+}

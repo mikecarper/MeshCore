@@ -303,6 +303,10 @@
     const board = gp37Boards.get(targetId);
     return board && board[0] === hwId ? board[1] : null;
   }
+  function internalDelta(info) {
+    return info.codecId === 2 || (info.codecId === 3 && info.signed === true &&
+      info.flags === 2 && [0x5A340120,0x5A009620].includes(info.targetId));
+  }
   function gpProfile(targetId, hwId) {
     const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;
     const gp37 = gp37Boards.has(targetId);
@@ -450,16 +454,16 @@
     if (info.signed && !verifiedSigner) throw Error('A signed package requires its full trusted signing key');
     if (info.targetId !== dest.targetId || info.hwId !== dest.hwId) throw Error('Package hardware or target does not match');
     if (gpProfile(dest.targetId, dest.hwId) &&
-        (!dest.nrf || dest.external || !info.signed || !verifiedSigner || info.codecId !== 2 || info.isFull || info.imageSize > 696*1024))
+        (!dest.nrf || dest.external || !info.signed || !verifiedSigner || !internalDelta(info) || info.isFull || info.imageSize > 696*1024))
       throw Error('GP24/GP37 requires a signed internal in-place delta up to 696 KiB including EndF');
     if (info.fwVersion < dest.version || (info.fwVersion === dest.version &&
-        !(options.allowSameVersion === true && !info.isFull && info.codecId === 2)))
+        !(options.allowSameVersion === true && !info.isFull && internalDelta(info))))
       throw Error('Package is not newer than the installed firmware');
     if (info.blockSize > dest.maxBlock) throw Error('Package block size exceeds target limit');
     if (!info.isFull && hex(info.baseHash.subarray(0, 8)) !== dest.baseHash) throw Error('Differential package does not match the exact installed firmware');
     if (dest.nrf && !(dest.codecs & (1 << info.codecId))) throw Error('Installed bootloader does not support the package codec');
     if (dest.nrf && info.isFull && !dest.external) throw Error('This nRF52 requires an in-place differential update');
-    if (!info.isFull && info.codecId !== (dest.nrf ? 2 : 1)) throw Error('Differential codec does not match the target');
+    if (!info.isFull && (dest.nrf ? !internalDelta(info) : info.codecId !== 1)) throw Error('Differential codec does not match the target');
     if (dest.sd && !verifiedSigner) throw Error('This SD installer requires a verified trusted signing key');
     return true;
   }
@@ -653,5 +657,5 @@
         plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
-  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, gpProfile, gp37ResidentId, localPack, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
+  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, internalDelta, gpProfile, gp37ResidentId, localPack, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
 });

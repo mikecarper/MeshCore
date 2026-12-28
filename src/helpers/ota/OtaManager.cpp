@@ -2033,7 +2033,7 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
   } else {
     SelfFwInfo base;
     if (parsed.target_id != RESIDENT_BOARD || parsed.flags != MFLAG_SIGNED ||
-        parsed.codec_id != CODEC_DETOOLS_INPLACE || !parsed.image_size ||
+        !mota_internal_delta_codec(parsed.codec_id) || !parsed.image_size ||
         parsed.image_size > RESIDENT_APP_LIMIT ||
 #if defined(MESH_GP37_STANDARD_PACK)
         !mota_preapp_loader_present() ||
