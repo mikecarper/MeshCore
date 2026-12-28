@@ -19,6 +19,7 @@ the board and firmware profile; use `help` for the commands in your build.
 | Repeat Mode | `get repeat`, `set repeat on`, `set repeat off` |
 | Transmit power | `get tx`, `set tx <dBm>` |
 | Radio apply status | `get radio.apply` |
+| Local time and date | `clock` uses the saved timezone offset. The RTC stays in UTC. |
 | Timezone, hours | `get tz.offset`, `set tz.offset <hours>` |
 | Airtime limit | `get dutycycle`, `set dutycycle <percent>` |
 | Receive gain | `get radio.rxgain`, `set radio.rxgain <on/off>` |

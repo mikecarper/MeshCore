@@ -997,6 +997,9 @@ void NRF52Board::sleep(uint32_t secs) {
 
   // On nRF52, we use event-driven sleep instead of timed sleep
   // The 'secs' parameter is ignored - we wake on any interrupt
+#ifdef ENABLE_FEM_RXPS_GATE
+  onBeforeLightSleep();
+#endif
   if (cycle.softdevice_enabled) {
     // A single call is required here. If an interrupt arrived since the last
     // wait, SoftDevice returns immediately so the main loop can service the
@@ -1014,6 +1017,9 @@ void NRF52Board::sleep(uint32_t secs) {
     __WFE();
     if (diagnostics) mesh::powerdiag::sleepEnd(micros());
   }
+#ifdef ENABLE_FEM_RXPS_GATE
+  onAfterLightSleep();
+#endif
 }
 
 void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms,
@@ -1034,11 +1040,19 @@ void NRF52Board::sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms,
   while (millis() - started_at < budget_ms && state.current(cycle.generation)
       && !radio_driver.hasPendingRadioInterrupt() && !isUsbHostConnected()) {
     if (needs_service && needs_service()) return;
+#ifdef ENABLE_FEM_RXPS_GATE
+    onBeforeLightSleep();
+#endif
+    bool ok = true;
     if (cycle.softdevice_enabled) {
-      if (!waitForSoftDeviceEvent(diagnostics)) return;
+      ok = waitForSoftDeviceEvent(diagnostics);
     } else {
       __WFE();
     }
+#ifdef ENABLE_FEM_RXPS_GATE
+    onAfterLightSleep();
+#endif
+    if (!ok) return;
   }
 }
 

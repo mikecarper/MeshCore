@@ -157,7 +157,20 @@ void T096Board::attachDynamicPrefs(KeyValueStore* prefs) {
   _prefs->getByKey("fem_rxgain", radio_fem_rxgain, 7);  // get initial values
 
   setLoRaFemLnaEnabled(strcmp(radio_fem_rxgain, "1") == 0);
+#ifdef ENABLE_FEM_RXPS_GATE
+  fem_rxps_gate.attachPrefs(prefs);
+#endif
 }
+
+#ifdef ENABLE_FEM_RXPS_GATE
+void T096Board::onBeforeLightSleep() {
+  fem_rxps_gate.beforeSleep(loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled());
+}
+
+void T096Board::onAfterLightSleep() {
+  fem_rxps_gate.afterSleep();
+}
+#endif
 
 bool T096Board::handleCommand(const char* command, uint32_t sender_timestamp, char* reply) {
   (void)sender_timestamp;
@@ -165,6 +178,11 @@ bool T096Board::handleCommand(const char* command, uint32_t sender_timestamp, ch
     return false;
   }
 
+#ifdef ENABLE_FEM_RXPS_GATE
+  if (fem_rxps_gate.handleCommand(command, reply, loRaFEMControl.isLnaCanControl(), isLoRaFemLnaEnabled())) {
+    return true;
+  }
+#endif
   if (strcmp(command, "get radio.fem.rxgain") == 0) {
     if (!loRaFEMControl.isLnaCanControl()) {
       strcpy(reply, "Error: unsupported");

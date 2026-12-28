@@ -115,6 +115,10 @@ public:
   static constexpr uint32_t ProfileIdleTickUs = 977;
   static constexpr uint32_t ProfileIdleRtcTicks = 32;
   static bool canIdleRadioProfile();
+#ifdef ENABLE_FEM_RXPS_GATE
+  virtual void onBeforeLightSleep() {}
+  virtual void onAfterLightSleep() {}
+#endif
   virtual void sleep(uint32_t secs) override;
   void sleepThroughIdleTicks(uint32_t started_at, uint32_t budget_ms,
                             bool (*needs_service)() = nullptr);

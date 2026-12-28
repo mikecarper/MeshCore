@@ -366,6 +366,14 @@ static constexpr uint8_t ONE_KEY_INTRO_MARKER[] = {'D', 'M', 'K', '1'};
 static constexpr uint8_t ONE_KEY_REJECT_MARKER[] = {'D', 'M', 'R', '1'};
 #endif
 
+static void formatCompanionClock(char* out, size_t capacity, uint32_t now, float tz) {
+  const DateTime dt((uint32_t)((int64_t)now + (int32_t)(tz * 3600.0f)));
+  char offset[16] = {};
+  if (tz != 0) snprintf(offset, sizeof(offset), "%+.2f", static_cast<double>(tz));
+  snprintf(out, capacity, "%02d:%02d - %d/%d/%d UTC%s",
+           dt.hour(), dt.minute(), dt.day(), dt.month(), dt.year(), offset);
+}
+
 static bool save_filter(const ContactInfo& c);
 
 #ifndef DEFAULT_MULTI_ACKS
@@ -12225,9 +12233,9 @@ void MyMesh::handleTerminalCommand(char* command, bool reader_prompt,
     int count = command[4] == ' ' ? atoi(command + 5) : 0;
     scanRecentContacts(count, this);
   } else if (strcmp(command, "clock") == 0) {
-    DateTime dt(getRTCClock()->getCurrentTime());
-    terminalOutput().printf("%02d:%02d - %d/%d/%d UTC\r\n",
-                  dt.hour(), dt.minute(), dt.day(), dt.month(), dt.year());
+    char local[48];
+    formatCompanionClock(local, sizeof(local), getRTCClock()->getCurrentTime(), _prefs.tz_offset);
+    terminalOutput().println(local);
   } else if (strncmp(command, "time ", 5) == 0) {
     uint32_t timestamp = strtoul(command + 5, NULL, 10);
     uint32_t current = getRTCClock()->getCurrentTime();
@@ -13331,6 +13339,10 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp,
   }
 #endif
 
+  if (strcmp(command, "clock") == 0) {
+    formatCompanionClock(reply, reply_capacity, getRTCClock()->getCurrentTime(), _prefs.tz_offset);
+    return true;
+  }
   if (strcmp(command, "get tz.offset") == 0) {
     sprintf(reply, "> %.9g", static_cast<double>(_prefs.tz_offset));
     return true;

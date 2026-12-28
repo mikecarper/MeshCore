@@ -46,6 +46,10 @@ MomentaryButton user_btn(PIN_USER_BTN, 1000, true, true, true);
 #endif
 
 bool radio_init() {
+  // PowerSaving variant
+#ifdef ENABLE_FEM_RXPS_GATE
+  board.femRxpsGate().setArmedProbe([] { return radio_driver.getRxPowerSavingStatus().armed; });
+#endif
   rtc_clock.begin(Wire);
 
 #if defined(P_LORA_SCLK)
