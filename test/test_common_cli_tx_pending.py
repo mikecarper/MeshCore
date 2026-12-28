@@ -87,6 +87,8 @@ class CommonCLITxPendingTests(unittest.TestCase):
                         completed.index('onSendComplete(outbound);'))
         self.assertLess(dispatcher.index('onSendComplete(outbound);'), dispatcher.rindex('checkSend();'))
         prefix = production_fixture().split('int main() {', 1)[0]
+        prefix += extract_braced((ROOT / "src/helpers/ArduinoHelpers.h").read_text(),
+                                 "inline uint32_t uptimeDeltaMillis(") + "\n"
         fixture = r'''
 #define MAX_HASH_SIZE 8
 #define PAYLOAD_TYPE_REQ 1

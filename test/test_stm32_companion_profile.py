@@ -252,7 +252,9 @@ int main(int argc,char**) { assert(liveLtoProbe(argc)==argc+7); }
                 flags = config[section].get('build_flags', '')
                 if section == 'env:' + target:
                     self.assertRegex(flags, r'-D\s+STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC=1\b')
+                    self.assertRegex(flags, r'-D\s+RADIOLIB_EXCLUDE_DIRECT_RECEIVE=1\b')
                 else:
+                    self.assertNotIn('RADIOLIB_EXCLUDE_DIRECT_RECEIVE', flags)
                     self.assertNotIn('STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC', flags)
             for section in (base, 'env:' + target):
                 self.assertNotRegex(config[section].get('build_flags', ''), r'-D\s+MESH_WARM_RX_REFRESH(?:=1)?(?:\s|$)')

@@ -20,12 +20,19 @@ FIXTURE = ROOT / "test/fixtures/network_dns.cpp"
 
 IP_ADDRESS = r'''
 #pragma once
+#include <cstdint>
+#include <cstdio>
 #include <string>
 class IPAddress {
   std::string text;
  public:
   IPAddress() : text("0.0.0.0") {}
   explicit IPAddress(const char* value) : text(value) {}
+  explicit operator uint32_t() const {
+    unsigned a, b, c, d;
+    if (std::sscanf(text.c_str(), "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return 0;
+    return a | (b << 8) | (c << 16) | (d << 24);
+  }
   std::string toString() const { return text; }
 };
 '''

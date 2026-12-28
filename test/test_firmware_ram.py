@@ -2165,6 +2165,9 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
     def test_compact_held_dm_is_limited_to_selected_full_layouts(self):
         selected = {
             "Heltec_t1_companion_radio_full": "NRF52_PLATFORM",
+            "Heltec_t096_companion_radio_full_femon": "NRF52_PLATFORM",
+            "Heltec_t096_companion_radio_full_femoff": "NRF52_PLATFORM",
+            "RAK_4631_companion_radio_full": "NRF52_PLATFORM",
             "Heltec_Wireless_Paper_companion_radio_full": "ESP32_PLATFORM",
             "Heltec_Wireless_Tracker_companion_radio_full": "ESP32_PLATFORM",
             "LilyGo_TLora_V2_1_1_6_companion_radio_full": "ESP32_PLATFORM",
@@ -2186,6 +2189,14 @@ apply_companion_radio_full_profile "$1" "$1"
 printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
 ''', "test", target, platform], cwd=ROOT, text=True, capture_output=True, check=True)
                 self.assertIn("-DONE_KEY_DM_COMPACT_HELD=1", result.stdout)
+                if target == "RAK_4631_companion_radio_full":
+                    self.assertIn("-DMC_RADIO_RETUNE_PROGRAM_ONLY=1", result.stdout)
+                    self.assertIn("-DOTA_BOUNDED_SOURCE_PROOFS=1", result.stdout)
+                    self.assertIn("-DOFFLINE_QUEUE_SIZE=256", result.stdout)
+                if target.startswith("Heltec_t096_companion_radio_full_"):
+                    self.assertIn("-DMC_RADIO_RETUNE_PROGRAM_ONLY=1", result.stdout)
+                    self.assertIn("-Wl,--defsym=__mesh_nrf52_min_heap_size=73728", result.stdout)
+                    self.assertIn("-DOFFLINE_QUEUE_SIZE=256", result.stdout)
                 if target in ("Heltec_Wireless_Tracker_companion_radio_full",
                               "nibble_screen_connect_companion_radio_full_",
                               "nibble_zero_connect_companion_radio_full_"):

@@ -140,6 +140,8 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
             for profile in ("full", "reduced", ""):
                 with self.subTest(target=target, profile=profile):
                     flags = shlex.split(recipe(target, sensor_profile=profile)["flags"])
+                    if target.startswith("Heltec_t114_"):
+                        self.assertEqual("-DMC_RADIO_RETUNE_PROGRAM_ONLY=1" in flags, profile == "full")
                     expected = [f"-DOTA_FETCH_PIPELINE={limit}"] if limit and profile == "full" else []
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
@@ -173,7 +175,10 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     if raw or target == "RAK_4631_repeater_gps_power":
                         added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
                     if target == "RAK_4631_repeater_gps_power":
-                        added.add("-DMESH_COMPACT_GPS_MATH=1")
+                        added.update(("-DMESH_COMPACT_GPS_MATH=1", "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1",
+                                      "-DMESH_CLI_COMPACT_REPLIES=1", "-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1",
+                                      "-fno-caller-saves", "-fno-tree-dominator-opts", "-fno-reorder-blocks",
+                                      "-fno-tree-loop-im", "-fno-tree-pre", "-fno-tree-slsr", "-fno-code-hoisting"))
                     self.assertEqual(set(shlex.split(embedded["flags"])),
                                      set(shlex.split(previous["flags"])) | added)
                 flags = set(shlex.split(embedded["flags"]))
@@ -183,10 +188,13 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 room = "_room_server_" in target
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
-                self.assertEqual("-fno-tree-pre" in flags, room or target == "RAK_3401_repeater_unified_lora_ota")
+                gps = target == "RAK_4631_repeater_gps_power"
+                self.assertEqual("-fno-tree-pre" in flags, room or raw or gps)
+                self.assertEqual("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1" in flags, gps)
+                self.assertEqual("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1" in flags, gps)
                 self.assertEqual(original["reductions"], embedded["reductions"])
                 self.assertIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
-                self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
+                self.assertEqual("-DMESH_CLI_COMPACT_REPLIES=1" in flags, gps)
                 self.assertEqual(embedded["uf2_args"], "")
                 self.assertEqual(original["uf2_args"], "--portable")
                 self.assertEqual(original["flags"], embedded["flags"])
@@ -327,6 +335,8 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 flags = shlex.split(result["flags"])
                 self.assertEqual(result["full"], "1")
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
+                if target == "Mesh_pocket_companion_radio_full":
+                    self.assertIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
                 if target in ("WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full"):
                     self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
                 if target.startswith(("Heltec_t1_", "Heltec_t096_", "Heltec_t114_")):

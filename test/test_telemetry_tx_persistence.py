@@ -23,7 +23,10 @@ class TelemetryPersistenceTests(unittest.TestCase):
         utils = (ROOT / "src/Utils.cpp").read_text(encoding="ascii")
         state = common[common.index("static constexpr char DATA_ROUTE_FILE[]"):
                        common.index("static uint32_t readRoute32(")]
-        generated = "namespace mesh {\n" + state + "\n"
+        generated = "#define configTICK_RATE_HZ 1024\n"
+        generated += extract_braced((ROOT / "src/helpers/ArduinoHelpers.h").read_text(),
+                                    "inline uint32_t uptimeDeltaMillis(") + "\n"
+        generated += "namespace mesh {\n" + state + "\n"
         generated += extract_braced(mesh, "bool Mesh::isTelemetryHistoryPayload(") + "\n"
         generated += "\n".join(extract_braced(packet, signature) for signature in (
             "bool Packet::isValidPathLen(", "size_t Packet::writePath(",

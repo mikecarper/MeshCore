@@ -4022,6 +4022,10 @@ apply_esp32_full_size_profile() {
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
       if [[ "${env_name,,}" == *observer_mqtt ]]; then
         # Leave space for the aligned full LoRa manifest in both OTA slots.
+        if [[ "${env_name,,}" == lilygo_t3s3_repeater_observer_mqtt ]]; then
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1 -DMESH_CLI_PACK_FORMATS=1"
+          record_build_reduction "CLI replies use concise wording; commands and settings retained"
+        fi
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_BASE=1 -DED25519_COMPACT_SHA512=1 -DOTA_TARGET_NAME_FRONT_CODED=1 -DOTA_TARGET_NAME_FINGERPRINTS=1"
       fi
       ;;
@@ -4040,8 +4044,8 @@ apply_esp32_full_size_profile() {
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -flto -flto-partition=one -DMESH_UNIVERSAL_LTO=1 -ffunction-sections -fdata-sections -mtext-section-literals -mlongcalls"
       append_platformio_extra_script "post:scripts/esp32_universal_radio_lto.py"
       if [[ "${env_name,,}" == ebyte_eora-s3_repeater* ]]; then
-        # Reconstruct every target name and verify its full ID on lookup.
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1"
+        # Pack CLI formats losslessly and retain every target name and ID.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1 -DMESH_CLI_PACK_FORMATS=1"
       fi
       ;;
     heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt)
@@ -4164,7 +4168,7 @@ apply_esp32_full_size_profile() {
       # Merkle proofs from bounded groups instead of caching every leaf.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_BOUNDED_SOURCE_PROOFS=1"
       ;;
-    heltec_v2_room_server|heltec_v2_room_server_observer_mqtt|\
+    tbeam_room_server|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt|\
     lilygo_tlora_v2_1_1_6_room_server|lilygo_tlora_v2_1_1_6_room_server_|\
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt|lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_|\
     tbeam_room_server_observer_mqtt|tbeam_sx1262_room_server_observer_mqtt|tbeam_sx1276_room_server_observer_mqtt)
@@ -4420,6 +4424,10 @@ apply_nrf52_size_profile() {
         ;;
       heltec_t114_repeater_lora_ota_no_external_sensors|\
       rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
+        # T114 needs the same heap headroom as the RAK4631 recipes.
+        if [[ "${env_name,,}" == heltec_t114_repeater_lora_ota_no_external_sensors ]]; then
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMC_RADIO_RETUNE_PROGRAM_ONLY=1"
+        fi
         # Keep the weekly activity table alongside one reassembly buffer.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=1"
         record_build_reduction "LoRa OTA receives one block per flight with Full sensors"
@@ -4636,8 +4644,12 @@ apply_rak_full_size_profile() {
           # below the protected limit with the standard BME680 driver.
           use_rak_raw_bme680
         elif [[ "${1,,}" == rak_4631_repeater_gps_power ]]; then
-          # Retain BSEC and the GPS rail controls in both full images.
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1"
+          # Keep BSEC and GPS rail control. SX1262 Morse uses RSSI samples,
+          # so its packet receiver does not need raw bit capture.
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1"
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1 -DMESH_CLI_COMPACT_REPLIES=1"
+          record_build_reduction "CLI replies use concise wording; commands and settings retained"
+          apply_nrf52_slot_size_flags
         fi
       fi
       if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota || "${1,,}" == rak_4631_room_server_* ]]; then
@@ -5013,6 +5025,8 @@ apply_companion_radio_full_profile() {
       # Keep the complete Full transport set within the RAK4631 app slot
       # after the merged CLI additions by sharing identical reply fragments.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_SHARE_REPLY_COPIES=1 -UMESH_DEBUG"
+      # Keep all 256 frames and 350 contacts within the internal heap budget.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMC_RADIO_RETUNE_PROGRAM_ONLY=1 -DONE_KEY_DM_COMPACT_HELD=1 -DOTA_BOUNDED_SOURCE_PROOFS=1"
       record_build_reduction "RAK4631: verbose mesh debug output omitted, runtime USB packet logging retained"
     elif [[ "${env_name,,}" == rak_3401_companion_radio_full ]]; then
       # Share the RAK4631 Full's compact CLI, Reader and crypto paths. Keep
@@ -5070,7 +5084,9 @@ apply_companion_radio_full_profile() {
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=256 -DOTA_SHARED_COMPANION_QUEUE=1"
     case "$env_name" in
       Heltec_t096_companion_radio_full_*)
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -Wl,--defsym=__mesh_nrf52_min_heap_size=73728"
+        # Preserve the 72 KiB heap and all 15 messages with T1 compact storage.
+        # Keep profile programming in RAM and place the switch controller in flash.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DONE_KEY_DM_COMPACT_HELD=1 -DMC_RADIO_RETUNE_PROGRAM_ONLY=1 -Wl,--defsym=__mesh_nrf52_min_heap_size=73728"
         ;;
       Heltec_t1_companion_radio_full)
         # Retain all contacts and held messages while storing only their
@@ -5094,6 +5110,11 @@ apply_companion_radio_full_profile() {
         apply_nrf52_slot_size_flags
         ;;
     esac
+    if [ "$env_name" = "Mesh_pocket_companion_radio_full" ]; then
+      # Fit the complete Reader, displays and transports in the 696 KiB slot.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1"
+      record_build_reduction "CLI replies use concise wording; commands and settings retained"
+    fi
     if [ "$env_name" = "WioTrackerL1_companion_radio_full" ]; then
       # Keep all three display modes, debug logging and QSPI firmware slots.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_READER_COMPACT_STREAM=1"

@@ -809,7 +809,12 @@ static void checkLastTxAgeAndClockWrap() {
   // Account for the time since the main loop last sampled millis(), across
   // its 32-bit wrap, using the accumulated boot uptime rather than RTC time.
   f.node.uptime_millis = (uint64_t(1) << 32) + 4000;
+#if defined(NRF52_PLATFORM)
+  // The RTC counter wraps after 2^32 ticks, scaled to milliseconds.
+  f.node.last_millis = (uint32_t)((1ULL << 32) * 1000 / configTICK_RATE_HZ - 1000);
+#else
   f.node.last_millis = UINT32_MAX - 999;
+#endif
   test_millis = 500;
   const uint64_t sent = f.node.uptime_millis + 1500;
   f.node.recordTelemetryHistoryTx(&packets[1]);

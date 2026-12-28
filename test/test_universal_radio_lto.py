@@ -190,6 +190,11 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                     "LilyGo_T3S3_repeater_observer_mqtt", "LilyGo_T3S3_room_server_observer_mqtt",
                     "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
                 self.assertEqual("-DOTA_TARGET_NAME_FINGERPRINTS=1" in result.stdout, indexed)
+                pack_formats = full == "1" and target in (
+                    "LilyGo_T3S3_repeater_observer_mqtt", "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
+                self.assertEqual("-DMESH_CLI_PACK_FORMATS=1" in result.stdout, pack_formats)
+                if pack_formats and target.startswith("LilyGo_T3S3_"):
+                    self.assertIn("-DMESH_CLI_COMPACT_REPLIES=1", result.stdout)
                 compact_ota = full == "1" and target in (
                     "LilyGo_Tlora_C6_repeater_", "Xiao_C6_repeater_",
                     "Waveshare_S3_LR1121_repeater", "Waveshare_S3_LR1121_repeater_observer_mqtt",

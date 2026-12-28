@@ -10,6 +10,7 @@
 #define RADIOLIB_ERR_NONE 0
 #define RADIOLIB_ERR_UNSUPPORTED -2
 #define RADIOLIB_ERR_UNKNOWN -3
+#define RADIOLIB_ERR_INVALID_SYNC_WORD -6
 #define RADIOLIB_ERR_PACKET_TOO_LONG -4
 #define RADIOLIB_ERR_PACKET_TOO_SHORT -30
 #define RADIOLIB_ERR_TX_TIMEOUT -5
@@ -75,6 +76,10 @@ struct Driver {
  int16_t writeBuffer(const uint8_t* data,size_t len) {assert(len==2&&data[0]==11&&data[1]==12);return step("fifo");}
  int16_t fixSensitivity() {return step("sensitivity");}
  int16_t setRfFrequency(uint32_t) {return step("freq");}
+ uint8_t sync_word=0;
+ int16_t setSyncWord(uint8_t word,uint8_t=0x44) {sync_word=word;return step("word");}
+ virtual int16_t setSyncWord(uint8_t*,size_t) {return step("fullword");}
+ virtual int16_t setPreambleLength(size_t) {return step("fullpreamble");}
  virtual int16_t beginFSK(const ConfigFSK_t&) {return step("fsk");}
  virtual int16_t beginFSK(float,float,float,float,int8_t,uint16_t,float,bool) {return step("fsk");}
  virtual int16_t beginBPSK(const ConfigBPSK_t&) {return step("bpsk");}
@@ -115,6 +120,7 @@ struct Driver {
    return this->mod->SPIwriteStream(RADIOLIB_SX126X_CMD_SET_TX_CONTINUOUS_WAVE,NULL,0);
  }
 };
+using STM32WLx=Driver;
 struct Concrete : Driver {
 #include <helpers/radiolib/STM32WLCompactLoRa.inc>
 };
@@ -228,7 +234,31 @@ void checkBlocking(bool trimmed,bool faults) {
 int main(int argc,char**argv) {
  assert(argc==2);std::string name=argv[1];
  constexpr bool trimmed=MESH_COMPACT_STM32_RADIO&&!MESH_ENABLE_MORSE_RX;
- if(name=="controls") {
+ if(name=="settings") {
+   uint8_t word=0x12;
+   Concrete d;
+   Driver& base=d;
+   assert(base.setSyncWord(&word,1)==0);
+   assert(base.setPreambleLength(48)==0);
+   if(trimmed && RADIOLIB_EXCLUDE_DIRECT_RECEIVE) {
+     assert(d.sync_word==word && d.preambleLengthLoRa==48);
+     assert(d.packet==std::vector<unsigned>({48,1,255,0,0}));
+     assert(d.setSyncWord(uint8_t(0x34))==0 && d.sync_word==0x34);
+     assert(base.setSyncWord(nullptr,1)==RADIOLIB_ERR_INVALID_SYNC_WORD);
+     assert(base.setSyncWord(&word,0)==RADIOLIB_ERR_INVALID_SYNC_WORD);
+     assert(base.setSyncWord(&word,2)==RADIOLIB_ERR_INVALID_SYNC_WORD);
+     d.modem=0;
+     assert(base.setSyncWord(&word,1)==RADIOLIB_ERR_WRONG_MODEM);
+     assert(base.setPreambleLength(64)==RADIOLIB_ERR_UNKNOWN && d.preambleLengthLoRa==48);
+     Concrete failed;
+     failed.fail_at=1;
+     assert(failed.setPreambleLength(64)==failed.failure);
+     failed.calls.clear();
+     assert(failed.setSyncWord(&word,1)==failed.failure);
+   } else {
+     assert(d.calls==std::vector<std::string>({"fullword","fullpreamble"}));
+   }
+ } else if(name=="controls") {
   Concrete d;ConfigFSK_t f;ConfigBPSK_t b;ConfigLRFHSS_t l;
   for(int16_t rc : {d.beginFSK(f),d.beginFSK(1,2,3,4,5,6,7,false),d.beginBPSK(b),d.beginBPSK(1,2,3,4,false),
       d.beginLRFHSS(l),d.beginLRFHSS(1,2,3,false,4,5,false),d.setBitRate(1),d.setFrequencyDeviation(1),d.setDataShaping(1),d.setEncoding(1)})

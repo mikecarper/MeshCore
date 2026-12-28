@@ -13,6 +13,23 @@
     int16_t setDataShaping(uint8_t) override { return RADIOLIB_ERR_UNSUPPORTED; }
     int16_t setEncoding(uint8_t) override { return RADIOLIB_ERR_UNSUPPORTED; }
 
+#if defined(RADIOLIB_EXCLUDE_DIRECT_RECEIVE) && RADIOLIB_EXCLUDE_DIRECT_RECEIVE
+    // The STM32WL USB Companion supports LoRa packets and CW. Avoid pulling
+    // FSK and LR-FHSS setup into the virtual methods in this LoRa-only build.
+    using STM32WLx::setSyncWord;
+    int16_t setSyncWord(uint8_t* word, size_t len) override {
+      if (getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) return RADIOLIB_ERR_WRONG_MODEM;
+      if (!word || len != 1) return RADIOLIB_ERR_INVALID_SYNC_WORD;
+      return STM32WLx::setSyncWord(*word);
+    }
+
+    int16_t setPreambleLength(size_t length) override {
+      if (getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) return RADIOLIB_ERR_UNKNOWN;
+      preambleLengthLoRa = length;
+      return setPacketParams(preambleLengthLoRa, crcTypeLoRa, implicitLen, headerType, invertIQEnabled);
+    }
+#endif
+
     // This driver supports LoRa packets only. Preserve the pinned SX126x
     // tuple and modem check without linking the FSK/LR-FHSS tuple builders.
     RadioLibTime_t getTimeOnAir(size_t len) override {

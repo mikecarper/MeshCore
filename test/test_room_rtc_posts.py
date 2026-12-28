@@ -152,6 +152,7 @@ int main(int argc,char** argv) {
             start = text.index(name + "() {")
             functions.append(text[start:text.index("\n}\n", start) + 2])
         targets = {
+            "Tbeam_room_server": True,
             "Heltec_v2_room_server": True,
             "Heltec_v2_room_server_observer_mqtt": True,
             "Tbeam_SX1262_room_server_observer_mqtt": True,
@@ -193,10 +194,11 @@ printf "%s" "$PLATFORMIO_BUILD_FLAGS"
                         for name in ("ROOM_POSTS_RTC_SLOW_STORAGE", "OTA_BOUNDED_SOURCE_PROOFS"):
                             self.assertEqual(flags.count("-D" + name + "=1"), int(enabled), result.stdout)
                         if enabled:
-                            self.assertIn("-DFLOOD_ADVERT_IRAM_WORD_STORAGE=1", flags)
+                            self.assertEqual("-DFLOOD_ADVERT_IRAM_WORD_STORAGE=1" in flags,
+                                             target != "Tbeam_room_server")
                             self.assertNotIn("-DFLOOD_PACKET_FILTER_SLOTS=31", flags)
                             self.assertIn("-DMESH_ENABLE_ROOM_FLOOD_RULE_ENGINE=1", flags)
-                            self.assertIn("-DMAX_NEIGHBOURS=" + ("50" if target.startswith("Tbeam_") else "254"), flags)
+                            self.assertIn("-DMAX_NEIGHBOURS=" + ("50" if target.startswith("Tbeam_SX12") else "254"), flags)
                         self.assertNotIn("-DMAX_UNSYNCED_POSTS", result.stdout)
                         self.assertNotIn("-DFLOOD_ADVERT_SOURCE_SLOTS", result.stdout)
 
