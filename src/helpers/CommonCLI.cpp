@@ -454,9 +454,22 @@ mesh::RadioParamApplyResult CommonCLI::applyRxSetting(uint8_t setting) {
     case RxGain:
       return _callbacks->trySetRxBoostedGain(_prefs->rx_boosted_gain != 0);
 #endif
-    case RxPowerSaving:
-      return _callbacks->trySetRxPowerSaving(_prefs->rx_powersaving_enabled != 0,
-          _prefs->rx_ps_rx_us, _prefs->rx_ps_sleep_us);
+    case RxPowerSaving: {
+      uint32_t rx = _prefs->rx_ps_rx_us, sleep = _prefs->rx_ps_sleep_us;
+      // Saved timings describe the normal channel. A setting (including a
+      // queued TCXO retry) can reach the driver during a TempRadio lease.
+      const auto* profiles = radio ? radio->profiles() : nullptr;
+#if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
+      if (radio && radio->isOtaGfskActive()) profiles = nullptr;  // No LoRa timing on GFSK.
+#endif
+      if (_prefs->rx_powersaving_enabled && _prefs->rx_ps_level
+          && profiles && profiles->primary_temporary) {
+        const auto& p = profiles->primary;
+        if (!recalcRxPowerSavingFromLevel(_prefs->rx_ps_level, p.sf, p.bw,
+                                         _prefs->rx_ps_preamble, &rx, &sleep)) return Result::FAILED;
+      }
+      return _callbacks->trySetRxPowerSaving(_prefs->rx_powersaving_enabled != 0, rx, sleep);
+    }
 #if defined(USE_LR2021)
     case RxSideDetectors: {
       uint8_t count = 0;

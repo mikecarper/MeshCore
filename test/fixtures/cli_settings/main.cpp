@@ -97,7 +97,7 @@ struct Callbacks {
 struct Board { unsigned n_cad_busy=0; };
 bool isValidLoRaBandwidth(float bw) { return bw==125 || bw==62.5f; }
 uint32_t millis() { return 1000; }
-void recalcRxPowerSavingFromLevel(uint8_t,uint8_t,float,uint8_t,uint32_t*,uint32_t*) {}
+bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t,float,uint8_t,uint32_t*,uint32_t*) { return true; }
 void appendRxPowerSavingAdjustmentNote(char*,Prefs*,uint8_t,float) {}
 @KEY_EQUALS@
 class CLI {

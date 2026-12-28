@@ -62,7 +62,7 @@ enum class RadioParamApplyResult : uint8_t { APPLIED, BUSY, FAILED };
 struct Radio {
   bool carrier = false, morse = false;
   struct Profiles {
-    bool dual = false;
+    bool dual = false, primary_temporary = false;
     struct { uint8_t sf = 7; float bw = 125; } primary;
     bool enabled() const { return dual; }
   } profile_state;
@@ -179,6 +179,35 @@ void Callbacks::savePrefs(PrefsSaveRouting::Scope scope) {
 static bool ok(const char* reply) { return strncmp(reply, "OK", 2) == 0; }
 int main() {
   char reply[160];
+  {
+    CommonCLI cli;
+    cli.prefs.bw = 62.5f;
+    auto& p = cli.callbacks.radio.profile_state;
+    p.primary_temporary = true;
+    cli.command("radio.rxps level 8", reply);
+    assert(ok(reply));
+    uint32_t rx, sleep;
+    auto check = [&](float bw) {
+      assert(recalcRxPowerSavingFromLevel(8, 7, bw, 0, &rx, &sleep));
+      assert(cli.callbacks.hardware_ps.rx_us == rx && cli.callbacks.hardware_ps.sleep_us == sleep);
+    };
+    check(125);
+    assert(cli.callbacks.persisted.rx_ps_rx_us != rx);
+    // A pending TCXO or RXPS change may outlive one temporary lease.
+    cli._rx_settings_pending |= CommonCLI::RxPowerSaving;
+    p.primary.bw = 250;
+    cli.servicePendingRxSettings();
+    check(250);
+    p.primary_temporary = false;
+    cli._rx_settings_pending |= CommonCLI::RxPowerSaving;
+    cli.servicePendingRxSettings();
+    check(62.5f);
+    assert(cli.callbacks.persisted.rx_ps_rx_us == rx);
+    p.primary_temporary = true;
+    cli.command("radio.rxps 2000 3000", reply);
+    assert(ok(reply) && cli.callbacks.hardware_ps.rx_us == 2000
+        && cli.callbacks.hardware_ps.sleep_us == 3000);
+  }
   {
     CommonCLI cli;
     for (const char* invalid : {"radio.rxgain banana", "radio.rxgain onjunk", "radio.rxgain off "}) {
