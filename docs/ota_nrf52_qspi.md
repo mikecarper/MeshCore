@@ -67,8 +67,17 @@ the file shares the Reader volume and stays below the three raw firmware
 extents. An erased T1000-E initializes with three 1 MiB extents. Unknown
 nonblank media is refused. Keep the update file reserved for the receiver.
 Older loaders use the internal delta path. Bootloader self-updates stay
-internal on both boards. Host tests cover both filesystems. Physical LoRa
-installation and recovery still need verification.
+internal on both boards. After a failed transfer, `ota cancel` clears the
+receive slot and checks the installed tracker's full-image capability
+again. Use `ota ls` to refresh the available updates before retrying.
+
+On the Mercerwood bench, both trackers installed a signed full application
+and a 12 KiB delta over LoRa with OTAFIX 2.4.23. The X1 retained its
+existing files, including two saved firmware images. The T1000-E retained
+a Reader test file and a saved image in the raw slot. After a manifest
+timeout, the T1000-E accepted the same full image without rebooting between
+cancellation and retry. Power interruption and A/B rollback were outside
+these tests.
 
 ## Saved image storage
 

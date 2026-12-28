@@ -1511,6 +1511,9 @@ static __attribute__((noinline)) bool handle_control_command(
     c.manager.set_fetch_store(&c.fetch_store);   // revert to the default flash store (a folder pull switched it)
 #if defined(NRF52_PLATFORM) && defined(OTA_RAK_AUTO_STORE)
     c.manager.set_accept_full(c.fetch_store.usesExternal());
+#elif defined(MOTA_TRACKER_STAGE)
+    // Restore the same application policy used at startup, including after a timeout.
+    c.manager.set_accept_full(tracker_stage::supported());
 #elif defined(NRF52_PLATFORM) && !defined(OTA_SD_STORE) && !defined(OTA_QSPI_STORE)
     c.manager.set_accept_full(false);
 #endif

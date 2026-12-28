@@ -13,6 +13,37 @@ LFS = (Path(os.getenv("PLATFORMIO_CORE_DIR", Path.home() / ".platformio")) /
 
 
 class TrackerStage(unittest.TestCase):
+    def test_cancel_restores_full_image_policy(self):
+        # Exercise the same branch as a cancel after a manifest timeout.
+        cli = (OTA / "OtaCli.cpp").read_text()
+        cancel = cli.index('is_cmd(a, "drop|cancel|stop"')
+        start = cli.index("\n", cli.index("c.manager.set_fetch_store(", cancel))
+        end = cli.index("const bool discarded", start)
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)
+            (work / "cancel.cpp").write_text("""
+#include <cassert>
+namespace tracker_stage {
+  static bool available;
+  bool supported() { return available; }
+}
+struct Manager {
+  bool full;
+  void set_accept_full(bool value) { full = value; }
+};
+int main() {
+  for (int supported = 0; supported <= 1; ++supported) {
+    tracker_stage::available = supported;
+    struct { Manager manager; } c = {{!supported}};
+""" + cli[start:end] + """
+    assert(c.manager.full == tracker_stage::available);
+  }
+}
+""")
+            subprocess.run(["c++", "-std=c++11", "-DNRF52_PLATFORM", "-DMOTA_TRACKER_STAGE",
+                            "cancel.cpp", "-o", "cancel"], cwd=work, check=True)
+            subprocess.run([work / "cancel"], cwd=work, check=True)
+
     def test_tracker_files(self):
         if not (LFS / "lfs.c").exists():
             self.skipTest("requires PlatformIO Adafruit nRF52 core")
