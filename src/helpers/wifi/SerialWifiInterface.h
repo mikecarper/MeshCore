@@ -170,6 +170,7 @@ public:
 
   bool isConnected() const override;
   bool isReadBusy() const override;
+  uint32_t connectionGeneration() const override { return disconnect_count; }
   bool isWriteBusy() const override;
   // A parked backlog is not runnable work and must not keep the MCU awake.
   bool hasPendingIO() const override { return _isEnabled && deviceConnected && send_queue_len > 0; }

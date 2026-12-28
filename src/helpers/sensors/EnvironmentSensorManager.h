@@ -9,7 +9,7 @@
 #if MESH_SENSOR_DESCRIPTOR_INDEX != 0 && MESH_SENSOR_DESCRIPTOR_INDEX != 1
 #error "MESH_SENSOR_DESCRIPTOR_INDEX must be 0 or 1"
 #endif
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
 #include "WisBlockSharedPowerPolicy.h"
 #endif
 
@@ -43,14 +43,14 @@ protected:
   bool     gps_serial_transport = false;
   bool     gps_serial_transport_blocked = false;
   bool     gps_serial_open = false;
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   mesh::gps::WisBlockSharedPowerPolicy _wisblock_power;
   bool _wisblock_discovery_completed = false;
   void applyWisBlockRailPower();
   uint8_t detectWisBlockStorageHolds();
 #endif
   bool finishSensorDiscovery() {
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
 #if ENV_INCLUDE_GPS
     // A repeated probe must not override the loaded manual preference or an
     // established telemetry demand. Initial boot waits for preference load.
@@ -69,7 +69,7 @@ protected:
   #if ENV_INCLUDE_GPS
   #if (defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)) \
     && !defined(RAK_WISBLOCK_GPS) \
-    && !(defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG))
+    && !(defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS))
   bool gps_discovery_pending = false;
   bool gps_discovery_preference_known = false;
   uint32_t gps_discovery_started_at = 0;

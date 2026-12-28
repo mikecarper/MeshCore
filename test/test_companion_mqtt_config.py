@@ -44,7 +44,8 @@ const MQTTPresetDef* findMQTTPreset(const char* name) {
 }
 bool mqttPresetNeedsSlotUsername(const MQTTPresetDef* p) { return p->username; }
 bool mqttPresetNeedsSlotPassword(const MQTTPresetDef* p) { return p->password; }
-void applyMQTTDefaults(MQTTPrefs* p) {
+void applyMQTTDefaults(MQTTPrefs* p, bool companion = false) {
+  (void)companion;
   memset(p, 0, sizeof(*p));
   for (auto& preset : p->mqtt_slot_preset) strcpy(preset, "none");
 }

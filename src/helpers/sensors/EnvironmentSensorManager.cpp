@@ -348,7 +348,7 @@ static Adafruit_VL53L0X VL53L0X;
 static RAK12035_SoilMoisture RAK12035;
 #endif
 
-#if ENV_INCLUDE_GPS && defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if ENV_INCLUDE_GPS && defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
 #define RAK_WISBLOCK_GPS
 #endif
 
@@ -1223,7 +1223,7 @@ bool EnvironmentSensorManager::isPrimaryI2cAddressReserved(uint8_t address) cons
 
 bool EnvironmentSensorManager::begin() {
   _active_sensor_count = 0;
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   _wisblock_power.setDiscoveryActive(true);
   applyWisBlockRailPower();
 #endif
@@ -1368,7 +1368,7 @@ bool EnvironmentSensorManager::querySensors(uint8_t requester_permissions, Cayen
   queryGpsTelemetry(requester_permissions, telemetry);
   #endif
 
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   if (!_wisblock_power.railEnabled()) return true;
 #endif
 
@@ -1411,7 +1411,7 @@ uint8_t EnvironmentSensorManager::getVoltageSensorChannels(
 uint8_t EnvironmentSensorManager::queryVoltageSensors(
     VoltageSensorReading readings[], uint8_t capacity,
     const uint8_t requested_channels[], uint8_t requested_count) {
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   if (!_wisblock_power.railEnabled()) return 0;
 #endif
   uint8_t count = 0;
@@ -1694,7 +1694,7 @@ bool EnvironmentSensorManager::supportsSharedPeripheralMode() const {
 #endif
 }
 
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
 void EnvironmentSensorManager::applyWisBlockRailPower() {
   pinMode(WB_IO2, OUTPUT);
   digitalWrite(WB_IO2, _wisblock_power.railEnabled() ? HIGH : LOW);
@@ -1722,7 +1722,7 @@ uint8_t EnvironmentSensorManager::detectWisBlockStorageHolds() {
 #endif
 
 void EnvironmentSensorManager::configureSharedPeripheralMode(bool shared) {
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   // Called once after boot discovery and validated preference loading. Live
   // setters only save the next-boot choice; they never revoke active owners.
   if (!_wisblock_power.configure(shared ? mesh::gps::WisBlockPeripheralMode::Shared
@@ -1738,7 +1738,7 @@ void EnvironmentSensorManager::configureSharedPeripheralMode(bool shared) {
 }
 
 bool EnvironmentSensorManager::canRemoveSharedStoragePowerForDeepSleep() const {
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   // Only the boot-frozen, read-only ownership result is relevant. Do not
   // re-probe NOR, cancel a stage, reset a store, or assume unknown WIP ended.
   // Radio and Ethernet are separately quiesced by the terminal board hook.
@@ -2170,7 +2170,7 @@ void EnvironmentSensorManager::loop() {
   }
   #endif
   #if ENV_INCLUDE_BME680_BSEC
-#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG)
+#if defined(RAK_BOARD) && !defined(RAK_WISMESH_TAG) && !defined(GAT562_SERIAL_GPS)
   if (!_wisblock_power.railEnabled()) return;
 #endif
   if (bsec_active && bsec_iaq.run()) {

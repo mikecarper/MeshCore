@@ -1,3 +1,7 @@
+<!-- meshcore-hosted-doc-link:start -->
+<p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/test-results/fhss_tempradio_ota_2026-12-27/">View this page on MeshCore Docs</a>.</p>
+<!-- meshcore-hosted-doc-link:end -->
+
 # TempRadio and LoRa OTA on four nRF52840 boards
 
 Mercerwood bench, December 27, 2026 (Pacific time). A GAT562 served

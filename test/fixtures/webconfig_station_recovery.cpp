@@ -189,7 +189,8 @@ public:
   bool beginSavedStation(uint32_t);
   bool prepareStationOwner();
   void tick(uint32_t);
-  void createServer() { ++server_starts; }
+  bool createServer() { ++server_starts; return true; }
+  void requestStop() { _mode = MODE_OFF; }
   void probeBoardCommands() { _board_cmds_probed = true; }
   void serviceTerminal(uint32_t) {}
   void serviceRoom(uint32_t) {}

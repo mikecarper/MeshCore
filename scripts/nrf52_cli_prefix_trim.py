@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        '3c29911a4088e5f9cf9ca589c7f5baa061876d71d66ee9e864b8a8a61bb1ff28',
-        'c85c08c7b5dde28842633155e7e080130dbe96952f3b9d0232b05f9e0a11ac48'),
+        '730021af6cab41ee55f64321d16a53c5e138161905410555532e0a39c8c686be',
+        '766b5161cd82af7fd6c2d9a71a06fc2b0bfec16a3ebb77d8a5e14c5604c0ba95'),
     'src/helpers/CommonCLI.cpp': (
-        '5e61ecd0642aaab9e196cab91b57633da891b4223b3e3e7340c3a98edba69635',
-        '07571f0424bb5b11e0d65ed6b06dd163922e42f0653ab28394d295928f2a469f'),
+        'a1904d43549db2f3d868aaeb12c754bcf78e1974d79f0b1ba7112d4056956a12',
+        '14e9b1fd4bb3771da5e85eabd79abfde6e3012625787611cd63dca08280f4a11'),
     'src/helpers/ota/OtaCli.cpp': (
         'b7d062aa3bd35f12bac118e6bd2c62372ff223bdd551b93321089de68df81518',
         '67aafdf14ccacb51f6de85725446cfd657389d8608afd5ca793d5d6e1c25e03c'),
@@ -152,7 +152,7 @@ FULL_REPEATER_REPLIES = {
 # Both MQTT observers use this handler. Keep the RAK dictionary unchanged.
 TBEAM_FULL_REPLIES = {
     **FULL_REPEATER_REPLIES,
-    'src/helpers/CommonCLI_Observer.cpp': '4c615ce1ad3e5e26b2cff1da7000ae42bbbab29ca319ea47b795d70f96fe8096',
+    'src/helpers/CommonCLI_Observer.cpp': '689923456f9c0c02ded8d1c98339df71b009f7b4e79022603e455ddcb1b3b34c',
 }
 
 

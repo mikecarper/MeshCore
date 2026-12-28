@@ -1,3 +1,7 @@
+<!-- meshcore-hosted-doc-link:start -->
+<p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/agents/sending_packets/">View this page on MeshCore Docs</a>.</p>
+<!-- meshcore-hosted-doc-link:end -->
+
 # Sending packets on a MeshCore mesh
 
 Applies to any software that makes a MeshCore node transmit: firmware, companion apps, bots,

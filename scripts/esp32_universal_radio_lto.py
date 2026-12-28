@@ -22,6 +22,8 @@ def enabled(platform, mcu, board, target, *, full=False):
             (board == "esp32-s3-devkitc-1" and target in (
                 "Heltec_Wireless_Tracker_repeater_observer_mqtt", "Heltec_WSL3_repeater_observer_mqtt"))
             or (board == "heltec_tracker_v2" and target == "heltec_tracker_v2_repeater_observer_mqtt")
+            or (board == "esp32-s3-zero" and target in (
+                "Waveshare_S3_LR1121_companion_radio_web", "Waveshare_S3_LR1121_companion_observer_web"))
             or (board == "esp32-s3-zero" and full
                 and target in ("Waveshare_S3_LR1121_repeater", "Waveshare_S3_LR1121_repeater_observer_mqtt",
                                "Waveshare_S3_LR1121_room_server", "Waveshare_S3_LR1121_room_server_observer_mqtt"))))

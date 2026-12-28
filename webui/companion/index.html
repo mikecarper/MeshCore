@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeshCore Companion</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b63e2'/%3E%3Cpath transform='translate(4 4)' fill='none' stroke='%23fff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 5a10 10 0 0 0 14 14L4 5Zm6 12-3 5h10M11 12l4-4m-1 0a1 1 0 1 1 2 0 1 1 0 1 1-2 0m1-5a5 5 0 0 1 5 5m-5-8a8 8 0 0 1 8 8'/%3E%3C/svg%3E">
+<script>
+try {
+  if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light";
+} catch {}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<form id="login">
+  <div class="bar">
+    <h1 data-icon="dish">MeshCore Companion</h1>
+    <button type="button" class="theme plain"></button>
+  </div>
+  <p>Use your radio&#8217;s web password. Run <code>get web.password</code> on the USB console to see it.</p>
+  <label>Web password<input id="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Log in</button>
+  <p id="loginError" role="alert"></p>
+  <small>Use a trusted network. This connection is unencrypted.</small>
+</form>
+<main hidden>
+  <header>
+    <h1 data-icon="dish"><span id="node"></span></h1>
+    <nav aria-label="Companion" hidden>
+      <button data-view="chats" data-icon="chats">Chats <span class="count" id="unread"></span></button>
+      <button data-view="contacts" data-icon="people">Contacts</button>
+      <button data-view="channels" data-icon="hash">Channels</button>
+      <button data-view="device" data-icon="settings">Settings</button>
+    </nav>
+    <div id="connection">
+      <span id="voltage" data-icon="battery" hidden><span></span></span>
+      <span id="status" role="status"></span>
+      <button id="retry" hidden>Reconnect</button>
+    </div>
+    <button class="theme plain"></button>
+    <button id="logout" data-icon="logout" aria-label="Log out" title="Log out"><span>Log out</span></button>
+  </header>
+  <div id="notice" role="status"></div>
+  <small id="volatile" role="status" hidden>Browser storage unavailable. New messages only stay in this tab.</small>
+  <section id="chats" hidden>
+    <aside>
+      <div class="search" data-icon="search"><input type="search" id="filter" aria-label="Find a chat" placeholder="Find a chat"><button id="clearFilter" class="clear" aria-label="Clear search" title="Clear search" data-icon="close" hidden></button></div>
+      <div id="threads"></div>
+    </aside>
+    <article>
+      <div id="chatBar" class="bar" hidden>
+        <button id="back" class="plain" data-icon="back" aria-label="All chats"></button>
+        <div class="grow"><h2 id="title"></h2><small id="route"></small></div>
+        <div id="chatActions" class="bar"></div>
+      </div>
+      <div id="admin" hidden>
+        <form id="remoteLogin" autocomplete="off">
+          <h3 data-icon="tower">Remote login</h3>
+          <p id="remoteTarget"></p>
+          <label>Admin or guest password<input id="remotePassword" type="password" autocomplete="off"></label>
+          <small>Leave blank to try saved access or an open guest login. Use a trusted network. Web traffic is unencrypted.</small>
+          <button class="primary">Log in</button>
+        </form>
+        <div id="remoteTools" hidden>
+          <div class="bar">
+            <strong id="access" class="grow"></strong>
+            <button id="remoteLogout" title="Forget this login and stop the radio connection">Log out of node</button>
+          </div>
+          <div id="remotePanels" role="group" aria-label="Remote tools">
+            <button data-panel="status">Status</button>
+            <button data-panel="telemetry">Telemetry</button>
+            <button data-panel="neighbors">Neighbors</button>
+            <button data-panel="about">About</button>
+            <button data-panel="acl">ACL</button>
+            <button data-panel="cli">Console</button>
+          </div>
+          <div id="report">
+            <div class="bar">
+              <h3 id="reportName" class="grow"></h3>
+              <button id="refreshRemote" data-icon="refresh">Refresh</button>
+            </div>
+            <small id="reportTime"></small>
+            <div id="reportRows"></div>
+            <button id="moreNeighbors" hidden>Load more</button>
+          </div>
+          <form class="console" id="consoleForm" autocomplete="off" hidden></form>
+        </div>
+        <output id="remoteResult" aria-live="polite"></output>
+      </div>
+      <div id="log" role="log" tabindex="0" aria-label="Messages"></div>
+      <form id="compose" hidden>
+        <input id="body" aria-label="Message" autocomplete="off" required placeholder="Message">
+        <button class="primary" data-icon="send">Send</button>
+      </form>
+    </article>
+  </section>
+  <section id="contacts" class="directory" hidden>
+    <div class="listing">
+      <div class="tools">
+        <div class="bar">
+          <h2 class="grow" data-icon="people">Contacts</h2>
+          <select id="type" aria-label="Filter contacts">
+            <option value="">All types</option><option value="fav">Favorites</option>
+          </select>
+        </div>
+        <div class="search" data-icon="search">
+          <input type="search" id="contactSearch" aria-label="Find a contact by name or key prefix" placeholder="Find by name or key prefix" autocomplete="off">
+          <button id="clearContact" class="clear" data-icon="close" aria-label="Clear contact search" hidden></button>
+        </div>
+        <div class="actions">
+          <button id="newContact" class="primary" data-icon="plus" aria-haspopup="dialog">Add by public key</button>
+          <button id="discover" data-icon="tower" aria-haspopup="dialog" hidden>Discover nearby</button>
+        </div>
+      </div>
+      <small role="status" id="resultCount"></small>
+      <ul id="people" aria-label="Saved contacts"></ul>
+      <h3 id="heardHeading" hidden></h3>
+      <ul id="heard" aria-labelledby="heardHeading"></ul>
+      <div id="noContacts" class="hint" hidden>
+        <p></p><button id="showAll">Show all contacts</button>
+      </div>
+    </div>
+    <div class="record" id="contactInfo"></div>
+  </section>
+  <section id="channels" class="directory" hidden>
+    <div class="listing">
+      <div class="tools">
+        <div class="bar">
+          <h2 class="grow" data-icon="hash">Channels</h2>
+          <button id="newChannel" class="primary" data-icon="plus" aria-haspopup="dialog">Join a channel</button>
+        </div>
+        <small id="capacity" role="status"></small>
+      </div>
+      <ul id="groups" aria-label="Channels"></ul>
+      <button id="restorePublic" data-icon="refresh" aria-haspopup="dialog" hidden>Restore Public channel</button>
+      <h3 id="archivedHeading" hidden>Archived threads</h3>
+      <ul id="archived" aria-labelledby="archivedHeading"></ul>
+    </div>
+    <div class="record" id="channelInfo"></div>
+  </section>
+  <section id="device" hidden>
+    <div id="settingsIndex">
+      <h2 data-icon="settings">Settings</h2>
+      <select id="jump" aria-label="Jump to setting"></select>
+      <div id="sections"></div>
+    </div>
+    <div id="panels">
+      <div class="panel" id="info">
+        <h3>Device Info</h3>
+        <dl id="details"></dl>
+        <label>Public Key<input id="key" readonly class="mono"></label>
+        <div class="actions"><button id="sync" data-icon="clock">Sync time</button><button id="reboot">Reboot</button></div>
+        <output></output>
+      </div>
+      <form class="panel" id="identity">
+        <h3>Public Info</h3>
+        <label>Node name<input id="name" required maxlength="31"></label>
+        <div class="pair">
+          <label>Latitude<input id="lat" required type="number" min="-90" max="90" step="0.000001"></label>
+          <label>Longitude<input id="lon" required type="number" min="-180" max="180" step="0.000001"></label>
+        </div>
+        <label class="check"><input id="policy" type="checkbox">Share position in adverts</label>
+        <button class="primary">Save public info</button>
+        <output></output>
+      </form>
+      <div class="panel" id="advert">
+        <h3>Send Advert</h3>
+        <p id="advertInfo"></p>
+        <small>Zero Hop reaches nearby nodes. Flood lets repeaters forward your advert.</small>
+        <div class="actions"><button id="local">Zero Hop</button><button id="flood">Flood</button></div>
+        <output></output>
+      </div>
+      <form class="panel" id="radio">
+        <h3>Radio Settings</h3>
+        <label>Radio preset<select id="preset">
+          <option value="">Choose a preset&#8230;</option>
+          <option value="current">Restore saved radio parameters</option>
+          <option value="910.525">910.525 MHz &#183; 62.5 kHz &#183; SF7 &#183; 4/5</option>
+          <option value="869.618">869.618 MHz &#183; 62.5 kHz &#183; SF8 &#183; 4/5</option>
+        </select></label>
+        <div class="pair">
+          <label>Frequency (MHz)<input id="freq" required type="number" min="150" max="2500" step="0.001"></label>
+          <label>Bandwidth (kHz)<input id="bw" required type="number" min="7.8" max="500" step="0.001" list="bandwidths"></label>
+          <label>Spreading Factor<input id="sf" required type="number" min="5" max="12"></label>
+          <label>Coding Rate (4/x)<input id="cr" required type="number" min="5" max="8"></label>
+          <label>TX Power (dBm)<input id="power" required type="number" min="-9"></label>
+          <label>Path Hash Mode<select id="pathMode"><option value="0">1 byte</option><option value="1">2 bytes</option><option value="2">3 bytes</option></select></label>
+        </div>
+        <datalist id="bandwidths"><option>7.8</option><option>15.6</option><option>31.25</option><option>62.5</option><option>125</option><option>250</option><option>500</option></datalist>
+        <div id="repeatSettings">
+          <label class="check"><input id="repeat" type="checkbox">Client Repeat</label>
+          <small id="ranges"></small>
+        </div>
+        <button class="primary">Save radio</button>
+        <output></output>
+      </form>
+      <form class="panel" id="tuning">
+        <h3>Tuning</h3>
+        <div class="pair">
+          <label>RX Delay Base<input id="rx" required type="number" min="0" max="20" step="0.001"></label>
+          <label>Airtime Factor<input id="airtime" required type="number" min="0" max="9" step="0.001"></label>
+        </div>
+        <small>RX delay prioritizes stronger signals. Airtime factor sets the pause after each transmission as a multiple of its duration.</small>
+        <button class="primary">Save tuning</button>
+        <output></output>
+      </form>
+      <form class="panel" id="adding">
+        <h3>Contact Settings</h3>
+        <label class="check"><input id="manual" type="checkbox">Add contacts manually</label>
+        <div id="autoConfig">
+          <fieldset id="exceptions">
+            <legend>Auto-add exceptions</legend>
+            <div class="pair"></div>
+          </fieldset>
+          <label>Maximum hops to auto-add<input type="number" id="hops" min="0" max="63" placeholder="No limit"></label>
+          <small id="hopHint">Leave blank for no limit. Set to 0 for direct contacts only.</small>
+          <label class="check"><input type="checkbox" id="auto0">Replace oldest non-favorite when full</label>
+        </div>
+        <button class="primary">Save contact settings</button>
+        <output></output>
+      </form>
+      <form class="panel" id="other">
+        <h3>Telemetry &amp; ACKs</h3>
+        <p>Allow telemetry requests from contacts. Base access is required for all replies. Set individual permissions in Contacts.</p>
+        <label>Base telemetry<select id="base"></select></label>
+        <label>Location telemetry<select id="location"></select></label>
+        <label>Environment telemetry<select id="environment"></select></label>
+        <label class="check"><input type="checkbox" id="multi">Multi-ACKs</label>
+        <button class="primary">Save preferences</button>
+        <output></output>
+      </form>
+      <form class="panel" id="scope" autocomplete="off">
+        <h3>Default Flood Scope</h3>
+        <label>Scope name<input id="scopeName" maxlength="30"></label>
+        <label>Scope key (32 hex characters)<input type="password" id="scopeKey" maxlength="32" autocomplete="new-password"></label>
+        <small>Clear both fields to remove the default for messages and flood adverts.</small>
+        <button class="primary">Save scope</button>
+        <output></output>
+      </form>
+      <form class="panel" id="override" autocomplete="off">
+        <h3>Session Flood Scope</h3>
+        <label>Flood messages<select id="scopeMode"><option value="default">Use radio default</option><option value="custom">Use a different key</option><option value="none">Send unscoped</option></select></label>
+        <label hidden>Session key (32 hex characters)<input type="password" id="sessionKey" maxlength="32" autocomplete="new-password"></label>
+        <small>Applies to messages in this session. Adverts always use the radio default.</small>
+        <button class="primary">Apply scope</button>
+        <output></output>
+      </form>
+      <form class="panel" id="bluetooth" autocomplete="off">
+        <h3>Bluetooth</h3>
+        <label>BLE PIN<input id="pin" type="password" inputmode="numeric" autocomplete="new-password" pattern="0|[1-9][0-9]{5}" maxlength="6" required></label>
+        <label class="check"><input id="showPin" type="checkbox">Show PIN</label>
+        <small>Enter 100000 to 999999, or 0 for the board default. Applies after reboot on radios with Bluetooth.</small>
+        <button class="primary">Save PIN</button>
+        <output></output>
+      </form>
+      <form class="panel" id="custom">
+        <h3>Custom Variables</h3>
+        <div id="variables"></div>
+        <button class="primary">Save variables</button>
+        <output></output>
+      </form>
+      <div class="panel" id="observer" hidden>
+        <h3>Observer</h3>
+        <div class="bar">
+          <div class="grow"><h4>Network</h4><small id="observerNetwork"></small></div>
+          <button id="refreshObserver" data-icon="refresh">Refresh</button>
+        </div>
+        <output></output>
+        <div id="observerInfo" hidden>
+          <div class="bar">
+            <div class="grow"><h4>Publishing</h4><small id="observerSummary"></small></div>
+            <button id="editPublishing" aria-label="Edit publishing">Edit</button>
+          </div>
+          <h4>MQTT brokers</h4>
+          <div id="brokers"></div>
+          <h4>MQTT statistics</h4>
+          <dl id="observerStats"></dl>
+        </div>
+      </div>
+      <div class="panel" id="statistics">
+        <h3>Stats</h3>
+        <dl id="stats"></dl>
+        <dl id="sensors"></dl>
+        <div class="actions"><button id="refresh" data-icon="refresh">Refresh stats</button><button id="readSensors">Read sensors</button></div>
+        <output></output>
+      </div>
+      <div class="panel" id="localConsole" hidden>
+        <h3>Local Console</h3>
+        <form class="console" id="localConsoleForm" autocomplete="off"></form>
+        <small>Commands go directly to this radio. Reload the page to see changes in other settings.</small>
+      </div>
+      <div class="panel" id="browser">
+        <h3>Web Client</h3>
+        <button class="theme"></button>
+        <p>This browser receives and stores queued messages, so other apps won&#8217;t get them. Logging out keeps your history.</p>
+        <p>If you forget the web password, use the radio&#8217;s USB console to retrieve it.</p>
+        <div class="actions"><button id="endSession">Log out</button><button id="clear" class="danger">Clear message history on this browser</button></div>
+        <output></output>
+      </div>
+      <form class="panel" id="danger" autocomplete="off">
+        <h3>Danger Zone</h3>
+        <p>Factory reset erases the radio&#8217;s identity, contacts, channels, network settings and web password. You&#8217;ll need USB access to set it up again.</p>
+        <label>Type RESET to confirm<input required id="confirmReset" pattern="RESET"></label>
+        <button class="danger" disabled>Factory reset</button>
+        <output></output>
+      </form>
+    </div>
+  </section>
+</main>
+<template id="consoleTemplate">
+  <div class="term">
+    <div class="term-hd">
+      <select id="quick" aria-label="Quick action"></select>
+      <button type="button" id="cliHelp">help</button>
+      <button type="button" id="cliCopy">copy</button>
+      <button type="button" id="cliClear">clear</button>
+    </div>
+    <div class="term-buffer">
+      <div id="transcript" role="log" aria-label="Console output" tabindex="0"></div>
+      <div id="suggestions" role="listbox" aria-label="Command suggestions" hidden></div>
+    </div>
+    <div id="cliStatus" role="status"></div>
+    <div class="term-line">
+      <span aria-hidden="true">&gt;</span><span class="command-prefix" id="commandPrefix"></span>
+      <input id="command"
+             autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="go">
+      <button id="cliRun" aria-label="Run command">run</button>
+    </div>
+  </div>
+  <small id="commandHint"></small>
+</template>
+<dialog id="privateReply" aria-labelledby="privateTitle">
+  <div class="bar"><h2 class="grow" id="privateTitle">Private reply</h2><button class="close" autofocus>Close</button></div>
+  <code></code>
+</dialog>
+<dialog id="pathView" aria-labelledby="pathTitle">
+  <div class="bar"><h2 id="pathTitle" class="grow">Message path</h2><button id="closePath" class="close" autofocus>Close</button></div>
+  <div id="pathInfo"></div>
+</dialog>
+<dialog id="observerEditor" aria-labelledby="observerTitle">
+  <form id="observerForm" autocomplete="off">
+    <h2 id="observerTitle"></h2>
+    <small id="brokerDiag"></small>
+    <fieldset id="observerFields"></fieldset>
+    <output tabindex="0"></output>
+    <div class="actions">
+      <button class="primary" id="saveObserver">Save</button>
+      <button type="button" id="cancelObserver" class="close">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<template id="confirmTemplate">
+  <dialog id="confirmation" aria-labelledby="question">
+    <h2 id="question"></h2>
+    <form class="actions" method="dialog">
+      <button autofocus value="cancel">Cancel</button>
+      <button id="approve" class="danger" value="yes"></button>
+    </form>
+  </dialog>
+</template>
+<dialog id="channelEditor" aria-labelledby="slot">
+  <form id="editor" autocomplete="off" novalidate>
+    <h2 id="slot"></h2>
+    <fieldset id="channelFields">
+      <div class="methods" role="group" aria-label="Join method">
+        <button type="button" id="byTag">Join by hashtag</button>
+        <button type="button" id="byKey">Use a shared key</button>
+      </div>
+      <p id="methodHelp"></p>
+      <label for="channelName" id="nameLabel">Name</label>
+      <input id="channelName" aria-describedby="methodHelp byteCount nameError" required autocapitalize="none" spellcheck="false">
+      <small id="byteCount"></small>
+      <small id="nameError" class="error" role="alert"></small>
+      <div id="keyField">
+        <label for="secret">Shared key (32 hex characters)</label>
+        <input id="secret" type="password" aria-describedby="keyHelp keyError" autocomplete="new-password">
+        <small id="keyHelp"></small>
+        <small id="keyError" class="error" role="alert"></small>
+      </div>
+      <p id="collision" role="status"></p>
+      <p id="identityChange" role="status"></p>
+      <output id="channelError" class="error" role="alert"></output>
+      <div class="actions">
+        <button class="primary" id="saveChannel"></button>
+        <button id="replaceChannel" type="button" hidden>Replace</button>
+        <button id="cancel" class="close" type="button">Cancel</button>
+      </div>
+    </fieldset>
+  </form>
+</dialog>
+<dialog id="removeChannel" aria-labelledby="removeTitle">
+  <h2 id="removeTitle"></h2>
+  <p id="removeHint"></p>
+  <label class="check"><input type="checkbox" id="keepThread">Keep history and draft</label>
+  <form method="dialog" class="actions">
+    <button autofocus value="cancel">Cancel</button>
+    <button class="danger" value="remove">Remove channel</button>
+  </form>
+</dialog>
+<dialog id="sharing" aria-labelledby="sharingTitle">
+  <h2 id="sharingTitle"></h2>
+  <p id="shareHelp"></p>
+  <input id="shareValue" class="mono" readonly hidden>
+  <div class="actions"><button id="closeSharing" class="close" autofocus>Cancel</button><button id="copyValue" class="primary">Copy key</button></div>
+</dialog>
+<dialog id="contactEditor" aria-labelledby="contactHeading">
+  <form id="contactForm" autocomplete="off">
+    <h2 id="contactHeading"></h2>
+    <fieldset id="contactFields">
+      <label>Public key (64 hex characters)
+        <textarea id="contactKey" rows="2" class="mono" required autocapitalize="none" spellcheck="false"></textarea>
+      </label>
+      <label>Type<select id="contactType" required></select></label>
+      <div>
+        <div class="bar">
+          <label class="grow" for="contactName">Name</label>
+          <button type="button" id="fetchName" hidden>Fetch name</button>
+        </div>
+        <input id="contactName" required aria-describedby="nameHelp" autocapitalize="words">
+        <small id="nameHelp">Use up to 31 UTF-8 bytes. A later advert from this node will replace the name.</small>
+      </div>
+      <small id="fetchHelp"></small>
+      <output id="ownerInfo" aria-live="polite"></output>
+      <label class="check"><input id="contactFavorite" type="checkbox">Favorite</label>
+      <div>
+        <small id="contactPath"></small>
+        <label class="check"><input id="resetPath" type="checkbox">Reset path to flood</label>
+      </div>
+    </fieldset>
+    <output id="contactError" class="error" role="alert"></output>
+    <div class="actions">
+      <button class="primary" id="saveContact">Save contact</button>
+      <button type="button" id="cancelContact" class="close">Cancel</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="nearby" aria-labelledby="nearbyTitle">
+  <div class="bar">
+    <h2 id="nearbyTitle" class="grow">Discover nearby</h2>
+    <button id="closeNearby" class="close">Close</button>
+  </div>
+  <p>Find devices in direct radio range. Each scan takes 5 seconds.</p>
+  <div class="actions" id="discoverTypes" role="group" aria-label="Discover nearby">
+    <button data-mask="4" data-icon="tower" autofocus>Repeaters</button>
+    <button data-mask="16" data-icon="sensor">Sensors</button>
+    <button data-mask="20">Both</button>
+  </div>
+  <div class="bar"><p class="grow" id="scanStatus" role="status"></p><button id="rescan" data-icon="refresh" hidden>Rescan</button></div>
+  <small id="signalHelp" hidden>Signal-to-noise ratio (SNR) at each radio. Higher values mean a clearer signal.</small>
+  <div id="found"></div>
+</dialog>
+<script src="protocol.js"></script>
+<!-- Keep admin and settings together for compression. App starts after all helpers load. -->
+<script src="console.js"></script>
+<script src="admin.js"></script>
+<script src="settings.js"></script>
+<script src="history.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

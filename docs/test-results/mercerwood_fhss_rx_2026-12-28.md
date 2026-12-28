@@ -1,3 +1,7 @@
+<!-- meshcore-hosted-doc-link:start -->
+<p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/test-results/mercerwood_fhss_rx_2026-12-28/">View this page on MeshCore Docs</a>.</p>
+<!-- meshcore-hosted-doc-link:end -->
+
 # Mercerwood receive and forwarding checks
 
 December 28, 2026 UTC (December 27 Pacific). [Per-probe results](mercerwood_fhss_rx_2026-12-28.csv).

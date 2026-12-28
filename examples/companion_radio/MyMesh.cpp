@@ -61,6 +61,9 @@
 #include <helpers/ui/StartupScreen.h>
 #include "NotificationSettingsFile.h"
 #include "MyMesh.h"
+#ifdef ENABLE_COMPANION_WS
+#include "CompanionWebServer.h"
+#endif
 #include <helpers/ota/OtaRollback.h>
 #if ENV_INCLUDE_GPS == 1
 #include <helpers/GpsCliStatus.h>
@@ -3627,7 +3630,11 @@ MyMesh::MyMesh(mesh::Radio &radio, mesh::RNG &rng, mesh::RTCClock &rtc, SimpleMe
   _prefs.rx_ps_sleep_us = RX_POWERSAVING_DEFAULT_SLEEP_US;
   _prefs.powersaving_enabled = 1;
   _prefs.powersaving_policy_version = 0;
+#ifdef ENABLE_COMPANION_WS
+  _prefs.wifi_enabled = 1;
+#else
   _prefs.wifi_enabled = 0;
+#endif
   memset(_prefs.bluetooth_name, 0, sizeof(_prefs.bluetooth_name));
   _prefs.bluetooth_enabled = 1;
   _prefs.usb_debug_enabled = 0;
@@ -4154,9 +4161,9 @@ void MyMesh::begin(bool has_display, bool radio_available,
 #if defined(WITH_MQTT_BRIDGE) && defined(ESP32_PLATFORM) && defined(WIFI_SSID)
   _mqtt_enabled = CompanionMqttSetupPortal::loadEnabled();
   // Keep settings available to the USB CLI even when this boot selects BLE.
-  applyMQTTDefaults(&_mqtt_prefs);
+  applyMQTTDefaults(&_mqtt_prefs, true);
   if (!CompanionMqttSetupPortal::loadStoredConfig(_mqtt_prefs)) {
-    applyMQTTDefaults(&_mqtt_prefs);
+    applyMQTTDefaults(&_mqtt_prefs, true);
   }
   _mqtt_configured = CompanionMqttSetupPortal::hasConfiguredSlot(_mqtt_prefs);
   // Companion WiFi owns the connection and its mesh-wifi NVS setting is
@@ -7995,6 +8002,11 @@ void MyMesh::handleCmdFrame(size_t len) {
       // Companion frame. It is not part of handleCommand(), so an on-air
       // administrator command can never fill, corrupt, or reset the device.
       if (!handled) handled = handleExtraFsHilCommand(text, reply_buf, sizeof(reply_buf));
+#endif
+#ifdef ENABLE_COMPANION_WS
+      // Only the local Companion frame can change web credentials. Keep this
+      // outside the shared CLI, which also processes remote mesh requests.
+      if (!handled) handled = companion_web.handleCommand(text, reply_buf);
 #endif
       if (!handled) handled = handleCommand(text, 0, reply_buf);
       if (!handled) {
@@ -13426,7 +13438,7 @@ complete_line:
 #if MESH_ENABLE_TX_BEACONS
       suspendBeacons();
 #endif
-      bool success = _store->formatFileSystem();
+      bool success = _store->clearForRebuild();
       if (success) {
         const bool identity_saved = _store->saveMainIdentity(self_id);
         const bool prefs_saved = savePrefs();

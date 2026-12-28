@@ -313,6 +313,9 @@ public:
   }
 #endif
 
+#ifdef ENABLE_COMPANION_WS
+  bool saveSetupWifi(const class CompanionWifiSetup& trial);
+#endif
   const char *getNodeName();
   CompanionNodePrefs *getNodePrefs();
   uint32_t getBLEPin();

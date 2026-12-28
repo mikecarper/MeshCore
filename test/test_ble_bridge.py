@@ -42,7 +42,7 @@ template<class T> bool filePresence(T* fs, const char* path, bool& exists) {
         (work / "helpers/CommonCLI.h").write_text("""
 #include <cstdio>
 uint32_t millis();
-struct NodePrefs { unsigned bridge_delay, bridge_pkt_src; };
+struct NodePrefs { unsigned bridge_delay, bridge_pkt_src; char bridge_secret[16] = {}; };
 """)
         (work / "Arduino.h").write_text("#pragma once\n")
         (work / "RTClib.h").write_text("""

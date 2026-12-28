@@ -37,12 +37,19 @@ public:
     _attempted = true;
     _last_attempt = now;
     if (!MDNS.begin(_hostname)) return;
+#ifdef ENABLE_COMPANION_WS
+    MDNS.addService("http", "tcp", port);
+    MDNS.addServiceTxt("http", "tcp", "node-name", node_name);
+    MDNS.addServiceTxt("http", "tcp", "firmware-version", firmware);
+    (void)protocol_version;
+#else
     MDNS.addService("meshcore", "tcp", port);
     MDNS.addServiceTxt("meshcore", "tcp", "node-name", node_name);
     MDNS.addServiceTxt("meshcore", "tcp", "firmware-version", firmware);
     char protocol[12];
     snprintf(protocol, sizeof(protocol), "%u", protocol_version);
     MDNS.addServiceTxt("meshcore", "tcp", "protocol-version", static_cast<const char*>(protocol));
+#endif
     _running = true;
   }
 };

@@ -14,7 +14,10 @@ public:
   virtual void setUsbRawPacketReceive(bool) {}
   virtual size_t usbRawPacketReceiveCapacity() const { return MAX_FRAME_SIZE; }
   // Changes whenever a transport's connected client is replaced.
-  virtual uint32_t sessionGeneration() const { return 0; }
+  virtual uint32_t connectionGeneration() const { return 0; }
+  virtual uint32_t sessionGeneration() const { return connectionGeneration(); }
+  virtual void releaseSession() {}
+  virtual void onSessionBusy() {}
   // Native browser OTA sessions are more restricted than trusted USB/TCP.
   virtual bool browserOtaRestricted() const { return false; }
   virtual void enable() = 0;

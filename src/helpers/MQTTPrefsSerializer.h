@@ -292,6 +292,7 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     int32_t _packets_enabled, _raw_enabled, _tx_enabled, _rx_enabled, _advert_verify;
     int32_t _breaker_min;
     int32_t _selfheal;
+    int32_t _default_tx;
     char _default_iata[sizeof(MQTTPrefs::mqtt_iata)];
     bool _seen_origin = false, _seen_iata = false, _seen_packets = false;
     bool _seen_raw = false, _seen_tx = false, _seen_rx = false, _seen_advert_verify = false;
@@ -333,6 +334,7 @@ class MQTTPrefsSerializer : public ConfigSerializer {
           _raw_enabled(prefs->mqtt_raw_enabled), _tx_enabled(prefs->mqtt_tx_enabled),
           _rx_enabled(prefs->mqtt_rx_enabled), _advert_verify(prefs->mqtt_advert_verify),
           _breaker_min(prefs->mqtt_breaker_probe_min), _selfheal(prefs->mqtt_selfheal_enabled),
+          _default_tx(defaults->mqtt_tx_enabled <= 2 ? defaults->mqtt_tx_enabled : 2),
           _status(prefs), _neighbors(prefs),
           _owner(prefs), _slot1(prefs, 0, preset_valid),
           _slot2(prefs, 1, preset_valid), _slot3(prefs, 2, preset_valid),
@@ -349,7 +351,7 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     void apply(bool* repaired) {
       if (_packets_enabled < 0 || _packets_enabled > 1) { _packets_enabled = 1; *repaired = true; }
       if (_raw_enabled < 0 || _raw_enabled > 1) { _raw_enabled = 0; *repaired = true; }
-      if (_tx_enabled < 0 || _tx_enabled > 2) { _tx_enabled = 2; *repaired = true; }
+      if (_tx_enabled < 0 || _tx_enabled > 2) { _tx_enabled = _default_tx; *repaired = true; }
       if (_rx_enabled < 0 || _rx_enabled > 1) { _rx_enabled = 1; *repaired = true; }
       if (_advert_verify < 0 || _advert_verify > 1) { _advert_verify = 0; *repaired = true; }
       if (!MQTTConnectionPolicy::breakerProbeMinutesValid(_breaker_min)) {
@@ -487,12 +489,27 @@ class MQTTPrefsSerializer : public ConfigSerializer {
     }
   };
 
+  class WebConfigPrefs : public ConfigSerializer {
+    MQTTPrefs* _prefs;
+    int32_t _autostart;
+    bool _seen_autostart = false;
+  protected:
+    void structure() override { defStrict("autostart", _autostart, _seen_autostart); }
+  public:
+    explicit WebConfigPrefs(MQTTPrefs* prefs)
+        : _prefs(prefs), _autostart(prefs->webconfig_autostart) {}
+    void apply(bool* repaired) {
+      if (_autostart < 0 || _autostart > 1) { _autostart = 0; *repaired = true; }
+      _prefs->webconfig_autostart = static_cast<uint8_t>(_autostart);
+    }
+  };
+
   MQTTPrefs* _prefs;
   int32_t _version = MQTT_PREFS_JSON_FORMAT_VERSION;
   bool _seen_version = false;
   bool _seen_wifi = false, _seen_time = false, _seen_mqtt = false;
   bool _seen_snmp = false, _seen_radio = false, _seen_alert = false;
-  bool _seen_display = false, _seen_poll = false;
+  bool _seen_display = false, _seen_poll = false, _seen_webconfig = false;
   WifiPrefs _wifi;
   TimePrefs _time;
   MqttPrefs _mqtt;
@@ -501,6 +518,7 @@ class MQTTPrefsSerializer : public ConfigSerializer {
   AlertPrefs _alert;
   DisplayPrefs _display;
   MQTTPollPrefsSerializer _poll;
+  WebConfigPrefs _webconfig;
 
 protected:
   void structure() override {
@@ -513,6 +531,7 @@ protected:
     defStrict("alert", _alert, _seen_alert);
     defStrict("display", _display, _seen_display);
     defStrict("poll", _poll, _seen_poll);
+    defStrict("webconfig", _webconfig, _seen_webconfig);
   }
 
 public:
@@ -522,7 +541,7 @@ public:
       : _prefs(prefs), _wifi(prefs, repair_defaults ? repair_defaults : prefs),
         _time(prefs, repair_defaults ? repair_defaults : prefs),
         _mqtt(prefs, repair_defaults ? repair_defaults : prefs, preset_valid), _snmp(prefs),
-        _radio(prefs), _alert(prefs), _display(prefs), _poll(prefs) {}
+        _radio(prefs), _alert(prefs), _display(prefs), _poll(prefs), _webconfig(prefs) {}
 
   bool hasSupportedVersion() const {
     return _seen_version && _version == MQTT_PREFS_JSON_FORMAT_VERSION;
@@ -542,6 +561,7 @@ public:
     _alert.apply(repaired);
     _display.apply(repaired);
     _poll.apply(repaired);
+    _webconfig.apply(repaired);
     return true;
   }
 

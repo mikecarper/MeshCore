@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "ad05ecc87bd016b88f22a37d8511b2229a51a31b3bfc104cddac6224df79481a",
-      "output_sha": "0cc4f10601afa409cd7ce43892f12a6c77b5e71dbdcc8c3091bace8941522e92",
+      "input_sha": "5b31bbc7d1825194689d2f5013cb7f70fb4b6ea4b824119b3069da5b3b1c45af",
+      "output_sha": "7cd832b3161a813d44990c6871e445f008d102a6df113a595ea52b02692a47f7",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -819,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "d70fec5732475b04692f95bc9e821bc031a8811bc541f0f446708fde1ffa7e49",
+        "output_sha": "4d839b847f336826c92900cedf9997503e2fafa1a2a7062e1cfe7c3b7557ad8b",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -1646,8 +1646,8 @@
     "array_count": 596,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "969a4b9cae3772d6eed6e1b370346d09098b49031b116e433b2568e1e1f7469d",
-        "output_sha": "4de87d1afdf33571732228a896176850bb3e3b229afc44c6e2808189e05a490d",
+        "input_sha": "766b5161cd82af7fd6c2d9a71a06fc2b0bfec16a3ebb77d8a5e14c5604c0ba95",
+        "output_sha": "eb2338b7247fd86371aa89c511875afcd3c1339c5b1102fbfdf1bb6d45cf2060",
         "call_count": 306,
         "function_counts": {
           "strcpy": 197,
@@ -1658,14 +1658,14 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "ea9a03f7475cd64467a6bbcd063d64a1bddf0dd07d66f22fccb43611972119cc",
-        "output_sha": "e5bcf7a8600473f3da5b5dff6cee91489963e878b3e739c4083e4e728346983e",
-        "call_count": 307,
+        "input_sha": "14e9b1fd4bb3771da5e85eabd79abfde6e3012625787611cd63dca08280f4a11",
+        "output_sha": "36a412d9a46c36512d55eb89630d6e4081c2874e2cd6caf8f24762a6405c675f",
+        "call_count": 308,
         "function_counts": {
           "strcpy": 126,
           "sprintf": 49,
           "snprintf": 29,
-          "formatError": 103,
+          "formatError": 104,
           "appendReply": 0
         }
       }

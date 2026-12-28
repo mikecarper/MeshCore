@@ -55,6 +55,12 @@ extern "C" __attribute__((used)) const uint8_t g_meshcore_internal_extrafs = 1u;
 extern "C" uint32_t __flash_arduino_end[];
 #endif
 
+#if defined(ESP32)
+  #include <SPIFFS.h>
+  #include "ESP32AdvertCache.h"
+  static ESP32AdvertCache advertCache("/spiffs/bl");
+#endif
+
 #if defined(EXTRAFS) || defined(QSPIFLASH)
   #define MAX_BLOBRECS 100
 #else
@@ -163,6 +169,11 @@ static bool contactPathPresence(FILESYSTEM* fs, const char* path,
 #endif
 
 void DataStore::begin() {
+#if defined(ESP32)
+  if (!advertCache.begin(SPIFFS.totalBytes())) {
+    MESH_DEBUG_PRINTLN("Unable to prune advert cache");
+  }
+#endif
 #if defined(ESP32_PLATFORM)
   _advert_write.clear();
   // Reinitialization must not retain a streaming transaction or an inode
@@ -325,8 +336,8 @@ void DataStore::begin() {
 }
 
 #if defined(ESP32)
-  #include <SPIFFS.h>
   #include <nvs_flash.h>
+  #include "CompanionWebPassword.h"
 #elif defined(RP2040_PLATFORM)
   #include <LittleFS.h>
 #elif defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -929,6 +940,16 @@ bool DataStore::removeFile(FILESYSTEM* fs, const char* filename) {
   if (removed && fs == readerFS()) mesh::books::library.invalidateCatalog();
 #endif
   return removed;
+}
+
+bool DataStore::clearForRebuild() {
+#if defined(ESP32) && defined(ENABLE_COMPANION_WEB_UI)
+  // Leave credentials on flash throughout the rebuild, even across a power loss.
+  // Wi-Fi credentials live in NVS in Cascade. Only factory reset erases them.
+  return CompanionWebPassword::clearOtherFiles(*_fs);
+#else
+  return formatFileSystem();
+#endif
 }
 
 bool DataStore::formatFileSystem() {
@@ -4713,6 +4734,10 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
   invalidateAdvertWrite(key, key_len);
 #endif
 
+#if defined(ESP32)
+  // makeBlobPath uses an eight-byte public key prefix under /bl/.
+  if (!advertCache.reserve(path + 4)) return false;
+#endif
   File f = openWrite(_fs, path);
   if (f) {
     int n = f.write(src_buf, len);
@@ -4879,7 +4904,7 @@ bool DataStore::serviceAdvertWrites(uint32_t now) {
     if (job.cancelling) {
       job.stage = Stage::Idle;
       job.active = AdvertWriteState::CAPACITY;
-    } else job.stage = Stage::OpenWrite;
+    } else job.stage = Stage::Reserve;
   };
   // Exactly one filesystem API operation in each arm. In particular, open,
   // fclose (which may flush stdio), crypto in BaseChatMesh, and contact-file
@@ -4912,6 +4937,13 @@ bool DataStore::serviceAdvertWrites(uint32_t now) {
     case Stage::RemoveTemp:
       if (!_fs->remove(temp)) return fail();
       prepared();
+      break;
+    case Stage::Reserve:
+#if defined(ESP32)
+      // Reserve on the destination, never on the staging or backup name.
+      if (!advertCache.reserve(job.target + 4)) return fail();
+#endif
+      job.stage = Stage::OpenWrite;
       break;
     case Stage::OpenWrite:
       job.file = openWrite(_fs, temp);

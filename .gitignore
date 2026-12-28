@@ -76,3 +76,5 @@ scripts/__pycache__/*
 # Generated during the Pages build from verified public release metadata.
 /docs/_data/firmware_releases.json
 /docs/_data/firmware_releases.json.tmp
+/examples/companion_radio/CompanionWebUiAsset.h
+/examples/companion_radio/CompanionWifiSetupAsset.h

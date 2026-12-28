@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/OtaDisplayStatus.h>
 #include <helpers/ui/ServerPowerStatus.h>
 #include <helpers/MorseLoopPolicy.h>
 #include "target.h"
@@ -151,6 +152,9 @@ static const uint8_t meshcore_logo [] PROGMEM = {
 };
 
 void UITask::begin(NodePrefs* node_prefs, const char* build_date, const char* firmware_version) {
+#if OTA_DISPLAY_FEEDBACK
+  OtaDisplay::attach(_display);
+#endif
   _prevBtnState = HIGH;
   _started_at = millis();
   _startup_complete = false;
@@ -551,6 +555,11 @@ void UITask::toggleDisplay(const char* source) {
 #endif
 
 void UITask::loop() {
+#if OTA_DISPLAY_FEEDBACK
+  const auto overlay = OtaDisplay::service();
+  if (overlay == OtaDisplay::Result::Showing) return;
+  if (overlay == OtaDisplay::Result::Dismissed) _next_refresh = millis();
+#endif
 #if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED
   static uint32_t display_generation = 0;
   if (display_generation != display.generation()) {

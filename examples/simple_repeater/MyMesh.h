@@ -105,6 +105,8 @@
 #include "helpers/bridges/ObserverBridgeControl.h"
 #define WITH_BRIDGE
 #include "helpers/esp32/WebConfigServer.h"   // defines WITH_WEBCONFIG on ESP32
+#include "helpers/WebConfigAutostartPolicy.h"
+#include "helpers/esp32/LanAccess.h"
 #endif
 
 #if defined(ESP_PLATFORM) && defined(ADMIN_PASSWORD) && !defined(WEBCONFIG_DISABLED)
@@ -898,6 +900,12 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
 #endif
 #ifdef WITH_WEBCONFIG
   WebConfigServer* _webconfig = nullptr;
+#ifdef WITH_MQTT_BRIDGE
+  bool _wc_operator_stopped = false;
+  bool _wc_autostart_retry = false;
+  uint32_t _wc_autostart_last_attempt = 0;
+  void maybeAutostartWebConfig();
+#endif
   // A first-boot setup session may pause saved bridge intent for this boot.
   // Its retry loop must not revive ESP-NOW after the AP window ends.
   bool _unconfigured_setup_espnow_suspended = false;

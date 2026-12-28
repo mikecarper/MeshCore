@@ -118,6 +118,12 @@ static uint32_t _atoi(const char* sp) {
 }
 
 // interface manager
+#if defined(ESP32) && defined(ENABLE_COMPANION_WS)
+#include "CompanionWebServer.h"
+#if defined(BLE_PIN_CODE) || defined(ENABLE_USB_INTERFACE)
+#error "Web Companion uses a single authenticated WebSocket and a local USB console"
+#endif
+#endif
 #include <helpers/MultiSerialInterface.h>
 #include <helpers/UsbBluetoothPriority.h>
 #if defined(STM32_PLATFORM) && MESH_STM32_COMPANION_CLI_PACKING \
@@ -4367,6 +4373,11 @@ void setup() {
 // Load WiFi credentials without starting the radio.
 #if defined(ESP32) && defined(WIFI_SSID)
   loadCompanionWiFiCredentials();
+#ifdef ENABLE_COMPANION_WS
+  companion_web.selectWifiSetup();
+  companion_web.begin(FIRMWARE_VERSION);
+  interface_manager.addInterface(InterfaceType::WebSocket, &companion_web.interface());
+#endif
 #endif
 
 #if defined(ESP32_PLATFORM) && COMPANION_FEATURE_MEMORY_DIAGNOSTICS
@@ -4419,14 +4430,21 @@ void setup() {
       }
   });
 
+#ifndef COMPANION_DISABLE_TCP
   companion_wifi_interface_registered =
       interface_manager.addInterface(InterfaceType::WiFi, &wifi_interface);
   if (!companion_wifi_interface_registered) {
     wifi_interface.disable();
     WIFI_DEBUG_PRINTLN("Companion WiFi interface registration failed");
   }
+#endif
 #if !defined(COMPANION_EXCLUSIVE_WIFI_BLE)
   companion_wifi_requested = the_mesh.getNodePrefs()->wifi_enabled != 0;
+#endif
+#ifdef ENABLE_COMPANION_WS
+  if (companion_web.inWifiSetup()) {
+    board.setInhibitSleep(true);
+  } else
 #endif
   if (companion_wifi_requested) {
     startCompanionWiFi();
@@ -4708,6 +4726,9 @@ void setup() {
   disp = &display;
 #endif
   ui_task.begin(disp, &sensors, the_mesh.getNodePrefs());  // still want to pass this in as dependency, as prefs might be moved
+#ifdef ENABLE_COMPANION_WS
+  if (disp && companion_web.inWifiSetup()) companion_web.showWifiSetup(*disp);
+#endif
 #endif
 #if MESH_CUSTOM_PERIPHERALS || !defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
 #if defined(DISPLAY_CLASS) && !CARDPUTER_ADV_UI
@@ -4783,7 +4804,13 @@ static bool usbLoggingRecoverySafe(void*) {
     && !defined(SERIAL_RX) && !defined(ETHERNET_ENABLED)
 static void serviceWiFiRecoveryConsole() {
   if (mesh::usbDataLocked()) return;
+#ifdef ENABLE_COMPANION_WS
+  // Allow the full 64-byte password and its command prefix. Discard an
+  // overlong line through the newline so a suffix cannot run as a command.
+  static char line[96];
+#else
   static char line[64];
+#endif
   static size_t used;
   for (unsigned budget = sizeof(line); budget && Serial.available(); --budget) {
     const int ch = Serial.read();
@@ -4791,11 +4818,21 @@ static void serviceWiFiRecoveryConsole() {
       if (used && used < sizeof(line)) {
         line[used] = 0;
         char reply[160] = {};
-        if (handleCompanionWirelessCommand(line, reply, sizeof(reply), CompanionWirelessSource::Usb)
+        if (
+#ifdef ENABLE_COMPANION_WS
+            companion_web.handleCommand(line, reply) ||
+#endif
+            handleCompanionWirelessCommand(line, reply, sizeof(reply), CompanionWirelessSource::Usb)
             || the_mesh.handleLocalCommand(line, reply)) Serial.println(reply);
       }
       used = 0;
+#ifdef ENABLE_COMPANION_WS
+    } else if (ch < 32 || ch == 127) {
+      used = sizeof(line);
+    } else if (used < sizeof(line)) {
+#else
     } else if (ch >= 32 && ch <= 126 && used < sizeof(line)) {
+#endif
       line[used++] = static_cast<char>(ch);
     }
   }
@@ -4969,11 +5006,28 @@ void loop() {
   // remaining CDC FIFO capacity now; later loops retain any unwritten suffix.
   mesh::serviceUsbTerminalPort();
 #endif
+#ifdef ENABLE_COMPANION_WS
+  companion_web.loop(the_mesh.getNodeName());
+  static uint32_t web_generation = 0;
+  auto& transport = companion_web.interface();
+  const uint32_t generation = transport.sessionGeneration();
+  if (generation != web_generation) {
+    the_mesh.cancelSerialResponseStream(&transport);
+    the_mesh.cancelSerialOperationsForRoute(&transport);
+    interface_manager.forgetReplyRouteForDisconnected(&transport);
+    web_generation = generation;
+  }
+#endif
   interface_manager.loop();
 #if defined(ESP32_PLATFORM) && defined(ENABLE_WIFI_INTERFACE) && defined(ENABLE_ESP_MDNS)
+#ifdef ENABLE_COMPANION_WS
+  companion_mdns.loop(companion_web.linkUp(), the_mesh.getNodeName(), the_mesh.self_id.pub_key,
+                      FIRMWARE_VERSION, FIRMWARE_VER_CODE, COMPANION_HTTP_PORT);
+#else
   companion_mdns.loop(wifi_interface.isEnabled() && WiFi.status() == WL_CONNECTED,
                       the_mesh.getNodeName(), the_mesh.self_id.pub_key,
                       FIRMWARE_VERSION, FIRMWARE_VER_CODE, TCP_PORT);
+#endif
 #endif
 #if COMPANION_FEATURE_BLE_MOTA_SOURCE
   ble_mota_source_control.loop();
@@ -5015,6 +5069,11 @@ void loop() {
   ui_task.loop();
 #endif
 #ifdef DISPLAY_CLASS
+#ifdef ENABLE_COMPANION_WS
+  // Keep the provisioning screen visible while the AP is serving setup.
+  if (!companion_web.inWifiSetup())
+#endif
+  {
   // Keep button/touch and critical UI power checks live. UITask itself skips
   // only background redraws while the radio needs precise Morse timing.
   #ifdef INDICATOR_WIFI_FONT_RECOVERY
@@ -5042,6 +5101,7 @@ void loop() {
   #else
   ui_task.loop();
   #endif
+  }
 #endif
 #if defined(COMPANION_PAIRING_UI_HIL)
   if (!morse_timing) companionPairingUiHilProbe();
@@ -5256,6 +5316,9 @@ void loop() {
       }
     }
   #endif
+#ifdef ENABLE_COMPANION_WS
+  if (companion_web.inWifiSetup()) return;
+#endif
   serviceCompanionWiFiCredentialReload();
   serviceCompanionWiFiState();
 #if defined(NETWORK_PREFER_ETHERNET) && defined(WITH_MQTT_BRIDGE)

@@ -115,32 +115,15 @@ public:
 #endif
   }
 
-  void setParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
-    // Invalidate the previous channel before attempting any part of the new one.
+  bool applyParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
     auto& board = _lora.board();
     board.beginRadioConfig(WioTrackerL1Radio::finiteValue(freq) ? freq : 0);
-    if (sf < 5 || sf > 12 || cr < 5 || cr > 8 || !validBandwidth(bw)) return;
-
-    idle();
-    if (!_lora.standbyOk()) {
-      board.setRadioConfigError("blocked: standby");
-      return;
-    }
-    if (_lora.setFrequency(freq) != RADIOLIB_ERR_NONE) {
-      board.setRadioConfigError("blocked: tune");
-      return;
-    }
-    const uint16_t preamble = preambleLengthForSF(sf);
-    if (_lora.setSpreadingFactor(sf) != RADIOLIB_ERR_NONE ||
-        _lora.setBandwidth(bw) != RADIOLIB_ERR_NONE ||
-        _lora.setCodingRate(cr) != RADIOLIB_ERR_NONE ||
-        _lora.setPreambleLength(preamble) != RADIOLIB_ERR_NONE) return;
-
-    _preamble_sf = sf;
-    PacketMillis pm = calcMaxPacketMillis(sf, bw, cr, preamble);
-    _lora.setPreambleMillis(pm.preambleMillis);
-    _lora.setMaxPayloadMillis(pm.payloadMillis);
+    if (sf < 5 || sf > 12 || cr < 5 || cr > 8 || !validBandwidth(bw)) return false;
+    // Keep the common profile, preamble and RXPS bookkeeping. A failed
+    // partial retune must keep TX inhibited until a complete setup succeeds.
+    if (!CustomSX1262Wrapper::applyParams(freq, bw, sf, cr)) return false;
     board.setRadioConfigError(nullptr);
+    return true;
   }
 
   bool startSendRaw(const uint8_t* bytes, int len) override {

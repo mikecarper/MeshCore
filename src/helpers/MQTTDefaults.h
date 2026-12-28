@@ -65,12 +65,13 @@ static inline void mqttDefaultSlotPreset(char* dest, size_t dest_size, const cha
   dest[dest_size - 1] = '\0';
 }
 
-static inline void applyMQTTDefaults(MQTTPrefs* prefs) {
+static inline void applyMQTTDefaults(MQTTPrefs* prefs, bool companion = false) {
   memset(prefs, 0, sizeof(MQTTPrefs));
   prefs->mqtt_status_enabled = 1;
   prefs->mqtt_packets_enabled = 1;
   prefs->mqtt_raw_enabled = 0;
-  prefs->mqtt_tx_enabled = 2;
+  prefs->mqtt_tx_enabled = companion ? 1 : 2;
+  prefs->webconfig_autostart = 0;
   prefs->mqtt_rx_enabled = 1;
   prefs->mqtt_advert_verify = 0;
   prefs->mqtt_status_interval = 300000;

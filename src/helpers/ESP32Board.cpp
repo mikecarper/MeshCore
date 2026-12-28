@@ -2,6 +2,7 @@
 #include <helpers/ESP32GpioHold.h>
 
 #include "ESP32Board.h"
+#include "ui/OtaDisplayStatus.h"
 #include "WirelessControl.h"
 #include <target.h>
 #include "UsbLogging.h"
@@ -194,6 +195,14 @@ class LightweightOTAServer {
 
     uint8_t buf[1024];
     size_t received_total = 0;
+#if OTA_DISPLAY_FEEDBACK
+    OtaDisplay::begin(OtaDisplay::Source::Upload);
+    struct UploadDisplayGuard {
+      ~UploadDisplayGuard() {
+        OtaDisplay::finish(OtaDisplay::Source::Upload, OtaDisplay::Error::Upload);
+      }
+    } upload_display;
+#endif
     uint32_t deadline = millis() + 15000;
     while (running && received_total < total && client.connected()) {
       int available = client.available();
@@ -219,6 +228,9 @@ class LightweightOTAServer {
         return;
       }
       received_total += static_cast<size_t>(received);
+#if OTA_DISPLAY_FEEDBACK
+      OtaDisplay::progress(OtaDisplay::Source::Upload, received_total, total);
+#endif
     }
 
     if (!running || received_total != total) {
@@ -239,6 +251,9 @@ class LightweightOTAServer {
     }
 
     static const char success[] = "OK - firmware installed; rebooting";
+#if OTA_DISPLAY_FEEDBACK
+    OtaDisplay::finish(OtaDisplay::Source::Upload);
+#endif
     sendResponse(client, 200, "OK", "text/plain", success, sizeof(success) - 1, browser_upload);
     delay(500);
     client.stop();
@@ -1135,6 +1150,9 @@ static bool ota_streamFirmware(Client& client, size_t content_length, char reply
       return false;
     }
     received_total += (size_t)received;
+#if OTA_DISPLAY_FEEDBACK
+    OtaDisplay::progress(OtaDisplay::Source::Manifest, received_total, content_length);
+#endif
     int decile = (int)((received_total * 10U) / content_length);
     if (decile != progress_decile) {
       progress_decile = decile;
@@ -1280,6 +1298,9 @@ bool ESP32Board::otaFromManifest(const char* manifest_base, const char* current_
     return false;
   }
   while (!args.done) {
+#if OTA_DISPLAY_FEEDBACK
+    if (!dry_run) OtaDisplay::pump();
+#endif
     delay(50);  // Arduino delay() yields to other tasks
   }
   return args.result;
@@ -1529,6 +1550,11 @@ bool ESP32Board::otaFromManifestImpl(const char* manifest_base, const char* curr
 
   uclient.stop();
   mesh::usbLoggingPort().println("OTA: write complete, rebooting...");
+#if OTA_DISPLAY_FEEDBACK
+  OtaDisplay::finish(OtaDisplay::Source::Manifest);
+  const uint32_t started = millis();
+  while (!OtaDisplay::restartReady(OtaDisplay::Source::Manifest, started)) delay(20);
+#endif
   delay(250);
   esp_restart();
   return true;  // unreachable

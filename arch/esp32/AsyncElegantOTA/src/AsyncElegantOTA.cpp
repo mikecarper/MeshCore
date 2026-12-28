@@ -2,6 +2,7 @@
 #include <atomic>
 #if defined(ESP32)
 #include <helpers/esp32/ManagementPassword.h>
+#include <helpers/ui/OtaDisplayStatus.h>
 #endif
 static std::atomic<bool> ota_uploads_enabled{false};
 static std::atomic<bool> ota_upload_busy{false};
@@ -96,6 +97,9 @@ void AsyncElegantOtaClass::begin(AsyncWebServer *server, const char* username, c
                 return request->send(400, "text/plain", "Could not end OTA");
             }
             state->committed = true;
+#if OTA_DISPLAY_FEEDBACK
+            OtaDisplay::finish(OtaDisplay::Source::Upload);
+#endif
         }
         const bool complete = state && state->committed && !Update.hasError();
         AsyncWebServerResponse *response = request->beginResponse(complete?200:500, "text/plain", complete?"OK":"FAIL");
@@ -183,6 +187,9 @@ void AsyncElegantOtaClass::begin(AsyncWebServer *server, const char* username, c
                 return request->send(503, "text/plain", "OTA state allocation failed");
             }
             ota_upload_owner = request;
+#if OTA_DISPLAY_FEEDBACK
+            OtaDisplay::begin(OtaDisplay::Source::Upload);
+#endif
             request->onDisconnect([this, request]() {
                 if (ota_upload_owner != request) return;
                 ota_upload_owner = nullptr;
@@ -193,6 +200,9 @@ void AsyncElegantOtaClass::begin(AsyncWebServer *server, const char* username, c
                     restart();
                 } else {
                     Update.abort(); // Release a disconnected, partial upload.
+#if OTA_DISPLAY_FEEDBACK
+                    OtaDisplay::finish(OtaDisplay::Source::Upload, OtaDisplay::Error::Disconnect);
+#endif
                 }
                 ota_upload_busy.store(false);
 #if defined(ESP32)
@@ -208,6 +218,9 @@ void AsyncElegantOtaClass::begin(AsyncWebServer *server, const char* username, c
             if (Update.write(data, len) != len) {
                 return request->send(400, "text/plain", "OTA flash write failed");
             }
+#if OTA_DISPLAY_FEEDBACK
+            OtaDisplay::progress(OtaDisplay::Source::Upload, index + len, 0);
+#endif
         }
             
         if (final) {

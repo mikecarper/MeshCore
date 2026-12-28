@@ -266,6 +266,10 @@ static const char* wcCliUnavailable(const char* cmd, bool streamed = false) {
     return "start ota stops WebConfig. Run it from USB/Bluetooth or LoRa "
            "to receive the upload URL, or use `ota update`.";
   }
+  // The portal is already running; `stop webconfig` is checked per position in handleCli.
+  if (strncmp(cmd, "start webconfig", 15) == 0) {
+    return "this portal is already running.";
+  }
   // `clock sync` sets the clock from the CALLER's timestamp. Web requests carry
   // none (execCommand passes 0), so CommonCLI always rejects it as moving the
   // clock backwards. `time <epoch>` is the one that works over this transport.
@@ -1072,7 +1076,11 @@ bool WebConfigServer::startSetupMode(char reply[], SetupWiFiAccess access) {
   _ap_rekey_generation = _ap_rekey_after = _ap_rekey_deadline = 0;
   _setup_started_at = millis();
   _last_activity = _setup_started_at;
-  if (!promote_lan) createServer();
+  if (!promote_lan && !createServer()) {
+    requestStop();
+    strcpy(reply, "Err: HTTP listener unavailable");
+    return false;
+  }
   // Keep the pre-AP scan results for the picker. Only an explicit browser
   // rescan needs to leave the AP's home channel after clients have joined.
 
@@ -1099,7 +1107,11 @@ bool WebConfigServer::startLanMode(char reply[]) {
   _retry_saved_wifi_in_setup = false;
   _setup_reconnect_in_progress = false;
   _setup_reconnect_deadline = 0;
-  createServer();
+  if (!createServer()) {
+    requestStop();
+    strcpy(reply, "Err: HTTP listener unavailable");
+    return false;
+  }
   _last_activity = millis();
 
   NodeSnapshot node = {};
@@ -1314,7 +1326,7 @@ bool WebConfigServer::prepareStationOwner() {
   return true;
 }
 
-void WebConfigServer::createServer() {
+bool WebConfigServer::createServer() {
   // Delayed saved-network joins reach here without startLanMode(). Publish
   // the committed admin credential before HTTP handlers can accept logins.
   initializeManagementPassword();
@@ -1336,6 +1348,11 @@ void WebConfigServer::createServer() {
   }
   attachRoutes();
   _server->begin();
+  if (_server->state() == LISTEN) return true;
+  // bind/listen failed: AsyncTCP's begin() gives no other signal.
+  detachRoutes();
+  _server->end();
+  return false;
 }
 
 void WebConfigServer::requestStop() {
@@ -1558,7 +1575,10 @@ void WebConfigServer::tick(uint32_t now) {
     if (mesh::lan::available()) {
       _wifi_reconnect_tracker.noteConnected();
       _mode = MODE_LAN;
-      createServer();
+      if (!createServer()) {
+        requestStop();
+        return;
+      }
       _connect_deadline = 0;
       _last_activity = now;
       mesh::usbDebugPort().printf(
@@ -1701,7 +1721,8 @@ void WebConfigServer::tick(uint32_t now) {
   }
 
   // Refresh the stats snapshot only while a client is actually polling.
-  if ((int32_t)(_stats_wanted_until - now) > 0 && (now - _stats_built_at) >= 2000) {
+  if (_stats_wanted_until && (int32_t)(_stats_wanted_until - now) > 0 &&
+      (now - _stats_built_at) >= 2000) {
     WCLock lock(_mux);
     _cb->buildStatsJson(_stats_json, sizeof(_stats_json));
     _stats_built_at = now;
@@ -3654,6 +3675,14 @@ void WebConfigServer::handleCliPost(AsyncWebServerRequest* req) {
   if (count == 0) {
     req->send(400, "application/json", "{\"error\":\"no commands\"}");
     return;
+  }
+  // Stopping the portal ends the batch, so it may only be the last command.
+  for (int i = 0; i + 1 < count; i++) {
+    if (strcmp(_batch[i].cmd, "stop webconfig") == 0) {
+      req->send(400, "application/json",
+                "{\"error\":\"stop webconfig must be the last command\"}");
+      return;
+    }
   }
 
   // The same invariant handleConfigPost enforces, and for the same reason: the

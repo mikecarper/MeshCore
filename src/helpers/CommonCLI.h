@@ -189,6 +189,9 @@ public:
 #ifdef WITH_NRF52_WIRELESS_BRIDGE
   int8_t bridge_tx_power = 4;
 #endif
+#ifdef WITH_MQTT_BRIDGE
+  uint8_t webconfig_autostart = 0;
+#endif
   char bridge_secret[16] = {}; // for XOR encryption of bridge packets (ESP-NOW only)
   // Power setting
   uint8_t powersaving_enabled = DEFAULT_POWERSAVING_ENABLED ? 1 : 0; // 0 off, 1 on, 2 max
@@ -426,6 +429,9 @@ private:
       def("txpwr", _parent->bridge_tx_power);
 #endif
       def("secret", _parent->bridge_secret, sizeof(_parent->bridge_secret));
+#ifdef WITH_MQTT_BRIDGE
+      def("wc_auto", _parent->webconfig_autostart);
+#endif
       def("format", _parent->bridge_format);
       def("usb_log", _parent->usb_logging_enabled);
       def("usb_dbg", _parent->usb_debug_enabled);

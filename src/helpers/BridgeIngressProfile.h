@@ -8,7 +8,7 @@
 // depend on that header having been included first in a translation unit.
 #ifndef MESH_ENABLE_BRIDGE_INGRESS
 #if defined(WITH_BRIDGE) || defined(WITH_BLE_BRIDGE) || defined(WITH_ESPNOW_BRIDGE) || \
-    defined(WITH_RS232_BRIDGE) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE)
+    defined(WITH_RS232_BRIDGE) || defined(WITH_MQTT_BRIDGE) || defined(WITH_UDP_BRIDGE) || defined(WITH_NRF52_WIRELESS_BRIDGE)
 #define MESH_ENABLE_BRIDGE_INGRESS 1
 #else
 #define MESH_ENABLE_BRIDGE_INGRESS 0

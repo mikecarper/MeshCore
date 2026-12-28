@@ -49,7 +49,11 @@ def install(env):
         patched_copy(original, patches / "i2c.c.patch", directory / original.name)
         env.BuildSources(str(output / "objects"), str(directory), src_filter=["+<i2c.c>"])
     elif platform.name == "espressif32":
-        framework = Path(platform.get_package_dir("framework-arduinoespressif32"))
+        # C6 packages can be unresolved during a clean-only invocation.
+        package = platform.get_package_dir("framework-arduinoespressif32")
+        if not package and env.GetOption("clean"):
+            return
+        framework = Path(package)
         if is_esp32_2017(framework):
             env.AddBuildMiddleware(replace_source, "*libraries*Wire*src*Wire.cpp")
             env.AddBuildMiddleware(replace_source, "*cores*esp32*esp32-hal-i2c.c")

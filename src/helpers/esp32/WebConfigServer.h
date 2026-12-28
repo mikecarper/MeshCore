@@ -445,7 +445,7 @@ private:
   uint8_t _board_cmds = 0;
   bool _board_cmds_probed = false;
 
-  void createServer();
+  bool createServer();
   void noteNetworkActivity();
   bool beginSavedStation(uint32_t now);
   void serviceStartRetry(uint32_t now);

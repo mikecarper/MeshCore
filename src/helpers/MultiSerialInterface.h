@@ -1,6 +1,9 @@
 #pragma once
 
 #include "BaseSerialInterface.h"
+#ifdef COMPANION_EXCLUSIVE_SESSION
+  #include "CompanionSessionPolicy.h"
+#endif
 #include "CompanionFrameQueue.h"
 #include "WirelessControl.h"
 
@@ -15,7 +18,8 @@ enum class InterfaceType : uint8_t {
   USB,
   WiFi,
   Ethernet,
-  HardwareSerial
+  HardwareSerial,
+  WebSocket
 };
 
 class MultiSerialInterface : public BaseSerialInterface {
@@ -35,8 +39,24 @@ private:
   BaseSerialInterface* _lastRxInterface = nullptr;
   BaseSerialInterface* _lockedReplyInterface = nullptr;
 
+#ifdef COMPANION_EXCLUSIVE_SESSION
+  using Session = CompanionSessionPolicy<MAX_INTERFACES>;
+  mutable Session _session;
+
+  BaseSerialInterface* owner() const {
+    int slot = _session.owner();
+    if (slot < 0) return nullptr;
+    auto* iface = _interfaces[slot].instance;
+    _session.refresh(iface->isEnabled() && iface->isConnected(), iface->connectionGeneration(), millis());
+    return _session.owner() < 0 ? nullptr : iface;
+  }
+#endif
+
   bool isAvailableReplyTarget(BaseSerialInterface* target) const {
     if (target == nullptr) return false;
+#ifdef COMPANION_EXCLUSIVE_SESSION
+    if (target != owner()) return false;
+#endif
     for (auto iface : _interfaces) {
       if (iface.instance == target) {
         return target->isEnabled() && target->isConnected();
@@ -97,6 +117,15 @@ public:
     return false;
   }
 
+#ifdef COMPANION_EXCLUSIVE_SESSION
+  uint32_t sessionGeneration() const override {
+    owner();
+    return _session.sessionGeneration();
+  }
+
+  void releaseSession() override { _session.release(); }
+#endif
+
   bool removeInterface(BaseSerialInterface* iface) {
     // make sure an interface was provided
     if(iface == nullptr){
@@ -107,6 +136,9 @@ public:
     for(int i = 0; i < MAX_INTERFACES; i++){
       if(_interfaces[i].instance == iface){
         clearReplyRouteFor(iface);
+#ifdef COMPANION_EXCLUSIVE_SESSION
+        _session.remove(i);
+#endif
         _interfaces[i] = {};
         return true;
       }
@@ -181,6 +213,9 @@ public:
 
   // disable all interfaces
   void disable() override {
+#ifdef COMPANION_EXCLUSIVE_SESSION
+    releaseSession();
+#endif
     _enabled = false;
     _nextRxIndex = 0;
     _lastRxInterface = nullptr;
@@ -197,6 +232,9 @@ public:
   }
 
   bool isConnected() const override {
+#ifdef COMPANION_EXCLUSIVE_SESSION
+    return owner() != nullptr;
+#else
     // not connected when disabled
     if(!_enabled){
       return false;
@@ -219,6 +257,7 @@ public:
 
     // nothing connected
     return false;
+#endif
   }
 
   // loop all interfaces
@@ -231,6 +270,10 @@ public:
   }
 
   bool isWriteBusy() const override {
+#ifdef COMPANION_EXCLUSIVE_SESSION
+    auto* iface = owner();
+    return iface && iface->isWriteBusy();
+#else
     // not busy when disabled
     if(!_enabled){
       return false;
@@ -250,6 +293,7 @@ public:
 
     // nothing busy
     return false;
+#endif
   }
 
   bool isReadBusy() const override {
@@ -348,6 +392,11 @@ public:
   }
 
   size_t writeFrame(const uint8_t src[], size_t len) override {
+#ifdef COMPANION_EXCLUSIVE_SESSION
+    if (!_enabled || !src || !len) return 0;
+    auto* iface = owner();
+    return iface ? iface->writeFrame(src, len) : 0;
+#else
     // don't write when disabled or nothing provided
     if(!_enabled || src == nullptr || len == 0){
       return 0;
@@ -377,6 +426,7 @@ public:
 
     // report success if all writes completed successfully
     return allSuccessful ? len : 0; 
+#endif
   }
 
   size_t checkRecvFrame(uint8_t dest[]) override {
@@ -384,6 +434,40 @@ public:
   }
 
   size_t checkRecvFrame(uint8_t dest[], size_t capacity) override {
+#ifdef COMPANION_EXCLUSIVE_SESSION
+    if (!_enabled || !dest || capacity < MAX_FRAME_SIZE) return 0;
+    // Poll the owner first so TCP can detect disconnects before other peers claim.
+    const int first = owner() ? _session.owner() : 0;
+    size_t accepted = 0;
+    uint8_t discard[MAX_FRAME_SIZE];
+    for (int i = 0; i < MAX_INTERFACES; ++i) {
+      const int slot = (first + i) % MAX_INTERFACES;
+      const auto& entry = _interfaces[slot];
+      auto* iface = entry.instance;
+      if (!iface || !iface->isEnabled()) continue;
+
+      const uint32_t before = iface->connectionGeneration();
+      const size_t len = iface->checkRecvFrame(accepted ? discard : dest);
+      if (slot == first) owner();
+      const uint32_t generation = iface->connectionGeneration();
+      if (entry.type != InterfaceType::WiFi && before != generation) continue;
+
+      const bool idleRelease = entry.type == InterfaceType::USB || entry.type == InterfaceType::HardwareSerial;
+      auto decision = _session.receive(slot, iface->isConnected(), generation, idleRelease, millis(),
+                                       len > 0 && len <= MAX_FRAME_SIZE);
+      if (decision == Session::Decision::Accept) {
+        _lastRxInterface = iface;
+        accepted = len;
+      } else if (_session.owner() >= 0 && _session.owner() != slot) {
+        if (decision == Session::Decision::NotifyBusy) iface->onSessionBusy();
+        // Drain a burst without letting a continuous sender monopolize the loop.
+        for (int n = 1; len && n < 8; ++n) {
+          if (!iface->checkRecvFrame(discard)) break;
+        }
+      }
+    }
+    return accepted;
+#else
     // don't read when disabled
     if(!_enabled || dest == nullptr){
       return 0;
@@ -424,6 +508,7 @@ public:
 
     // no frame received
     return 0;
+#endif
   }
 
 };

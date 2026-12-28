@@ -407,7 +407,7 @@ int main() {
         original = (ROOT / relative).read_text(encoding='utf-8')
         patched, records = trim.full_repeater_replies(self.pack, relative, original, esp32=True)
         self.assertNotIn(relative, trim.FULL_REPEATER_REPLIES)
-        self.assertEqual(len(records), 156)
+        self.assertEqual(len(records), 160)  # Includes four webconfig.autostart replies.
         self.assertNotEqual(original, patched)
         with tempfile.TemporaryDirectory() as directory:
             env = PackingEnvironment(test_build=directory, test_mcu='esp32', BOARD='ttgo-t-beam',

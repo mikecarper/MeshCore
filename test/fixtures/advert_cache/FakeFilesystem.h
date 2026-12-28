@@ -11,6 +11,15 @@
 #include <vector>
 #include <sys/stat.h>
 
+// Cache eviction is exercised separately by test_companion_advert_cache.
+// Keep this in-memory filesystem focused on the staged write protocol.
+struct FixtureAdvertCache {
+  bool begin(size_t) { return true; }
+  bool reserve(const char* name) { return name && *name; }
+} advertCache;
+struct FixtureFlash { size_t totalBytes() const { return 1024 * 1024; } } SPIFFS;
+#define MESH_DEBUG_PRINTLN(...) ((void)0)
+
 class FakeFilesystem;
 struct Stream {
   FakeFilesystem* fs;

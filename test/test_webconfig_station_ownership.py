@@ -197,7 +197,11 @@ int main() {
 #include <ArduinoJson.h>
 #include <helpers/WebConfigLoginThrottle.h>
 struct NodeSnapshot { char admin_password[16] = {}; };
+enum { LISTEN = 1 };
 struct AsyncWebServer {
+  bool listening = true, ended = false;
+  int state() const { return listening ? LISTEN : 0; }
+  void end() { ended = true; }
   bool credential_ready_at_begin = false;
   explicit AsyncWebServer(int port) { assert(port == 80); }
   void begin() {
@@ -231,8 +235,8 @@ uint32_t esp_random() { return ++random_word; }
 ''')
         fixture = fixture.replace("  int status() const { return state; }",
                                   "  int status() const { return state; }\n  int softAPIP() const { return 4; }")
-        fixture = fixture.replace("  void createServer() { ++server_starts; }", "  void createServer();")
-        create = extract_braced(source, "void WebConfigServer::createServer(")
+        fixture = fixture.replace("  bool createServer() { ++server_starts; return true; }", "  bool createServer();")
+        create = extract_braced(source, "bool WebConfigServer::createServer(")
         if without_initialization:
             self.assertIn("  initializeManagementPassword();", create)
             create = create.replace("  initializeManagementPassword();\n", "", 1)
@@ -293,6 +297,14 @@ int main() {
   password::Snapshot after; assert(password::snapshot(after));
   assert(after.generation == committed.generation && !strcmp(after.password, committed.password));
   assert(room.snapshots == 0);
+
+  // AsyncTCP reports a bind failure through state(), even when begin returns.
+  waiting._server->listening = false;
+  assert(!waiting.createServer());
+  assert(!waiting.routes_attached && waiting._server->ended);
+  waiting._server->listening = true;
+  assert(waiting.createServer());
+  assert(waiting.routes_attached);
 }
 '''
 

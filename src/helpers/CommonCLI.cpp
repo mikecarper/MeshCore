@@ -1439,6 +1439,10 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
       _com_prefs_needs_upgrade || node_prefs_needs_migration);
   mesh::hilStartupTrace("prefs_mqtt_begin");
   loadMQTTPrefs(fs, &legacy_upgrade);
+  // Use the common tagged bytes for new settings. Keep /mqtt_prefs at
+  // its existing rollback-compatible size, including the fast NVS image.
+  if (_mqtt_prefs.webconfig_autostart == 1) _prefs->webconfig_autostart = 1;
+  _mqtt_prefs.webconfig_autostart = _prefs->webconfig_autostart == 1;
   mesh::hilStartupTrace("prefs_mqtt_ready");
   if (!display_settings_loaded && _mqtt_prefs.display_timeout_secs != DISPLAY_TIMEOUT_DEFAULT_SECS)
     mesh::ui::migrateLegacyDisplayTimeout(_mqtt_prefs.display_timeout_secs);
@@ -1702,7 +1706,17 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     file.read((uint8_t *)&_prefs->bridge_secret, sizeof(_prefs->bridge_secret));                   // 136
     file.read((uint8_t *)&_prefs->powersaving_enabled, sizeof(_prefs->powersaving_enabled));       // 152
     file.read((uint8_t *)&_prefs->reboot_interval, sizeof(_prefs->reboot_interval));               // 153
-    file.read(pad, 2);                                                                             // 154
+    // Tagged values in the former zero padding, keeping GPS at offset 156.
+    uint8_t bridge_options[2] = {};
+    if (file.read(bridge_options, 2) == 2) {
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+      if (bridge_options[0] == 0xB1 && bridge_options[1] <= 28)
+        _prefs->bridge_tx_power = (int8_t)bridge_options[1] - 20;
+#endif
+#ifdef WITH_MQTT_BRIDGE
+      _prefs->webconfig_autostart = bridge_options[0] == 0x57 && bridge_options[1] == 0x43;
+#endif
+    }
     file.read((uint8_t *)&_prefs->gps_enabled, sizeof(_prefs->gps_enabled));                       // 156
     file.read((uint8_t *)&_prefs->gps_interval, sizeof(_prefs->gps_interval));                     // 157
     file.read((uint8_t *)&_prefs->advert_loc_policy, sizeof (_prefs->advert_loc_policy));          // 161
@@ -2405,7 +2419,17 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
   WRITE_COMMON_PREFS_BYTES(prefs->bridge_secret, sizeof(prefs->bridge_secret)); // 136
   WRITE_COMMON_PREFS(&prefs->powersaving_enabled); // 152
   WRITE_COMMON_PREFS(&prefs->reboot_interval);    // 153
-  WRITE_COMMON_PREFS_BYTES(pad, 2);               // 154
+  uint8_t bridge_options[2] = {};
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+    bridge_options[0] = 0xB1;
+    bridge_options[1] = (uint8_t)(prefs->bridge_tx_power + 20);
+#elif defined(WITH_MQTT_BRIDGE)
+    if (prefs->webconfig_autostart == 1) {
+      bridge_options[0] = 0x57;
+      bridge_options[1] = 0x43;
+    }
+#endif
+  WRITE_COMMON_PREFS_BYTES(bridge_options, 2);  // 154
   WRITE_COMMON_PREFS(&prefs->gps_enabled);        // 156
   WRITE_COMMON_PREFS(&prefs->gps_interval);       // 157
   WRITE_COMMON_PREFS(&prefs->advert_loc_policy);  // 161
@@ -2750,7 +2774,17 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     file.write((uint8_t *)&_prefs->bridge_secret, sizeof(_prefs->bridge_secret));                   // 136
     file.write((uint8_t *)&_prefs->powersaving_enabled, sizeof(_prefs->powersaving_enabled));       // 152
     file.write((uint8_t *)&_prefs->reboot_interval, sizeof(_prefs->reboot_interval));               // 153
-    file.write(pad, 2);                                                                             // 154
+    uint8_t bridge_options[2] = {};
+#ifdef WITH_NRF52_WIRELESS_BRIDGE
+    bridge_options[0] = 0xB1;
+    bridge_options[1] = (uint8_t)(_prefs->bridge_tx_power + 20);
+#elif defined(WITH_MQTT_BRIDGE)
+    if (_prefs->webconfig_autostart == 1) {
+      bridge_options[0] = 0x57;
+      bridge_options[1] = 0x43;
+    }
+#endif
+    file.write(bridge_options, 2);  // 154
     file.write((uint8_t *)&_prefs->gps_enabled, sizeof(_prefs->gps_enabled));                       // 156
     file.write((uint8_t *)&_prefs->gps_interval, sizeof(_prefs->gps_interval));                     // 157
     file.write((uint8_t *)&_prefs->advert_loc_policy, sizeof(_prefs->advert_loc_policy));           // 161

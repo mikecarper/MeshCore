@@ -9,7 +9,7 @@
 // Coordinates and normal font pixels are 1:1; explicit heading sizes remain.
 class MockDisplay : public DisplayDriver {
 public:
-  enum Mode { PORTRAIT, LANDSCAPE };
+  enum Mode { PORTRAIT, LANDSCAPE, OLED };
 
   struct Op {
     enum Kind { FILL, RECT, TEXT } kind;
@@ -21,12 +21,12 @@ public:
   };
 
   explicit MockDisplay(Mode mode)
-      : DisplayDriver(mode == PORTRAIT ? 240 : 320, mode == PORTRAIT ? 320 : 240), _mode(mode), _on(true), _color(0), _size(1), _cx(0), _cy(0) {}
+      : DisplayDriver(mode == OLED ? 128 : (mode == PORTRAIT ? 240 : 320), mode == OLED ? 64 : (mode == PORTRAIT ? 320 : 240)), _mode(mode), _on(true), _color(0), _size(1), _cx(0), _cy(0) {}
 
   std::vector<Op> ops;
 
-  int panelWidth() const { return _mode == PORTRAIT ? 240 : 320; }
-  int panelHeight() const { return _mode == PORTRAIT ? 320 : 240; }
+  int panelWidth() const { return _mode == OLED ? 128 : (_mode == PORTRAIT ? 240 : 320); }
+  int panelHeight() const { return _mode == OLED ? 64 : (_mode == PORTRAIT ? 320 : 240); }
 
   void reset() { ops.clear(); }
 
@@ -68,6 +68,7 @@ public:
 
   uint16_t getTextWidth(const char* str) override {
     if (!str) return 0;
+    if (_mode == OLED) return strlen(str) * 6 * _size;
     int n = (int)strlen(str);
     int scale = physicalScale(_size);
     return (uint16_t)(n * 6 * scale);

@@ -1,4 +1,5 @@
 #include "UITask.h"
+#include <helpers/ui/OtaDisplayStatus.h>
 #include <helpers/ui/CompanionInputWake.h>
 #if defined(NRF52_PLATFORM)
 #include <helpers/UsbDataLock.h>
@@ -2610,6 +2611,9 @@ public:
 
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, CompanionNodePrefs* node_prefs) {
   _display = display;
+#if OTA_DISPLAY_FEEDBACK
+  OtaDisplay::attach(_display);
+#endif
   _sensors = sensors;
   if (_display != NULL) {
     _display->setRotationDegrees(node_prefs->display_rotation_degrees);
@@ -3067,6 +3071,11 @@ void UITask::syncAlertPreferences() {
 }
 
 void UITask::loop() {
+#if OTA_DISPLAY_FEEDBACK
+  const auto overlay = OtaDisplay::service();
+  if (overlay == OtaDisplay::Result::Showing) return;
+  if (overlay == OtaDisplay::Result::Dismissed) _next_refresh = millis();
+#endif
   syncAlertPreferences();
 #if defined(HELTEC_V4_DISPLAY_UNIFIED) && HELTEC_V4_DISPLAY_UNIFIED
   static uint32_t display_generation = 0;

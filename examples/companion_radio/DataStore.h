@@ -121,7 +121,7 @@ class DataStore
     } slots[CAPACITY];
     enum class Stage : uint8_t {
       Idle, TargetProbe, BackupProbe, RestoreBackup, RemoveBackup,
-      TempProbe, RemoveTemp, OpenWrite, ConfigureWrite, Write, CloseWrite,
+      TempProbe, RemoveTemp, Reserve, OpenWrite, ConfigureWrite, Write, CloseWrite,
       OpenVerify, ConfigureVerify, VerifySize, Verify, CloseVerify,
       PublishTargetProbe, PublishBackupProbe, PublishRemoveBackup,
       PublishBackup, Publish, PublishCleanup, CancelClose
@@ -224,6 +224,7 @@ public:
   ~DataStore();
   DataStore(FILESYSTEM& fs, FILESYSTEM& fsExtra, mesh::RTCClock& clock);
   void begin();
+  bool clearForRebuild();
   bool formatFileSystem();
   bool repairInternalExtraFS();
 #if defined(NRF52_PLATFORM) && defined(EXTRAFS) && !defined(QSPIFLASH)

@@ -94,6 +94,14 @@ class UniversalRadioLtoTests(unittest.TestCase):
                 with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
                     self.assertFalse(POLICY.install(Environment(**options)))
 
+    def test_waveshare_web_companions_keep_both_slots_without_full_mode(self):
+        for role in ("radio", "observer"):
+            target = "Waveshare_S3_LR1121_companion_" + role + "_web"
+            with self.subTest(target=target):
+                with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": "0"}):
+                    self.assertTrue(POLICY.install(Environment(target=target, board="esp32-s3-zero")))
+                    self.assertFalse(POLICY.install(Environment(target=target, board="esp32-s3-devkitc-1")))
+
     def test_waveshare_lr1121_uses_lto_for_full_infrastructure(self):
         for role in ("repeater", "room_server"):
             for suffix in ("", "_observer_mqtt"):

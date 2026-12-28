@@ -416,7 +416,7 @@ static bool populatePrefs(const char* body, MQTTPrefs& prefs,
   copyString(wifi_ssid, sizeof(wifi_ssid), prefs.wifi_ssid);
   copyString(wifi_password, sizeof(wifi_password), prefs.wifi_password);
 
-  applyMQTTDefaults(&prefs);
+  applyMQTTDefaults(&prefs, true);
   copyString(prefs.wifi_ssid, sizeof(prefs.wifi_ssid), wifi_ssid);
   copyString(prefs.wifi_password, sizeof(prefs.wifi_password), wifi_password);
   for (int i = 0; i < MAX_MQTT_SLOTS; i++) {
@@ -596,7 +596,7 @@ bool CompanionMqttSetupPortal::loadStoredConfig(MQTTPrefs& prefs) {
   const bool shape_ok = CompanionMqttPrefsNvs::accepts(version, length);
   CompanionMqttPrefsNvs::Record record = {};
   MQTTPrefs& loaded = record.prefs;
-  applyMQTTDefaults(&loaded);
+  applyMQTTDefaults(&loaded, true);
   const size_t read = shape_ok ? nvs.getBytes(NVS_PREFS_KEY, &record, length) : 0;
   nvs.end();
   if (!shape_ok || read != length) return false;

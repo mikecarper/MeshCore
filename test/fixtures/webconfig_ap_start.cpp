@@ -278,6 +278,7 @@ struct Control { bool disabled = false; bool blocked(uint8_t) const { return dis
 Control& control() { static Control control; return control; }
 }
 namespace wifi {
+inline int stationStatus() { return WiFi.status(); }
 esp_err_t applyStationTxPower() {
   assert(WiFi.live_mode & (WIFI_STA | WIFI_AP));
   WiFi.tx_power_limit_dbm =
@@ -380,7 +381,7 @@ struct WebConfigServer {
   unsigned servers = 0;
   bool auth_allowed = true;
   ~WebConfigServer() { delete _dns; }
-  void createServer() { ++servers; }
+  bool createServer() { ++servers; return true; }
   void requestNetworkAccess() {}
   static void formatSetupSsid(char* ssid, size_t size, const uint8_t* pub_key, bool open_choice = false);
   void requestStop() { _stopping = true; _mode = MODE_OFF; }

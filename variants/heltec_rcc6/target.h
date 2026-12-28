@@ -16,7 +16,6 @@
 #else
 #include <helpers/ui/NullDisplayDriver.h>
 #endif
-#include <UITask.h>
 #endif
 
 extern HeltecRCC6Board board;
@@ -27,7 +26,6 @@ extern SensorManager sensors;
 #ifdef DISPLAY_CLASS
 extern DISPLAY_CLASS display;
 extern MomentaryButton user_btn;
-extern UITask ui_task;
 #endif
 
 bool radio_init();

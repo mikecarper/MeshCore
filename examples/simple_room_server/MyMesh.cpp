@@ -4007,7 +4007,35 @@ bool MyMesh::setWiFiCLI(const char* value, char* reply) {
   return true;
 }
 
+#ifdef WITH_MQTT_BRIDGE
+void MyMesh::maybeAutostartWebConfig() {
+  const MQTTPrefs* obs = _cli.getObserverPrefs();
+  if (!obs || !obs->webconfig_autostart || !WebConfigAutostartPolicy::boardSupported()
+      || _wc_operator_stopped || _webconfig || _cli.getBoard()->isOTAUpdateRunning()
+      || WebConfigServer::isRebootPending()) return;
+  WebConfigAutostartPolicy::Input in = {};
+  in.enabled = true;
+  in.setup_complete = mqttNetworkSetupComplete(obs);
+  in.link_connected = mesh::lan::available();
+  in.retry_armed = _wc_autostart_retry;
+  in.last_attempt = _wc_autostart_last_attempt;
+  const uint32_t now = millis();
+  if (!WebConfigAutostartPolicy::shouldStart(in, now)) return;
+  _wc_autostart_last_attempt = now;
+  _wc_autostart_retry = true;
+  // Autostart only on an existing link. Never fall back to opening a setup AP.
+  _webconfig = new WebConfigServer(this, _cli.getObserverPrefs(), false,
+      self_id.pub_key, getFirmwareVer(), getBuildDate(), getRole(),
+      _cli.getBoard()->getManufacturerName(), true);
+  char reply[160];
+  if (_webconfig && _webconfig->startLanMode(reply)) _wc_autostart_retry = false;
+}
+#endif
+
 bool MyMesh::stopWebConfig(char* reply) {
+#ifdef WITH_MQTT_BRIDGE
+  _wc_operator_stopped = true;
+#endif
   if (!_webconfig || (!_webconfig->isRunning() && !_webconfig->isStopping()
                       && !_webconfig->isStartPending())) {
     strcpy(reply, "Err: webconfig not running");
@@ -4696,6 +4724,9 @@ void MyMesh::loop() {
       _webconfig = nullptr;
     }
   }
+#ifdef WITH_MQTT_BRIDGE
+  maybeAutostartWebConfig();
+#endif
 #endif
 
 #if defined(WITH_MQTT_BRIDGE) && defined(OTA_MANIFEST_BASE)
