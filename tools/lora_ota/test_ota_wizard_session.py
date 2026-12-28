@@ -232,6 +232,30 @@ class FakeTransport:
             self.finish_install()
 
 
+class UpkrPackageTests(unittest.TestCase):
+    def test_signed_upkr_on_internal_sd_and_qspi(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        from mota_kiss_direct import MotaSource
+        library = ota.bootloader_library()
+        payload = b"opaque signed delta"
+        target, base = application(), application(OLD)
+        manifest = library.build_manifest(
+            target_id=TARGET, fw_version=NEW, image_size=len(target.image), payload=payload,
+            block_size=2048, image_hash=library.mh32(target.image), codec_id=ota.MOTA_CODEC_IN_PLACE_UPKR,
+            is_full=False, base_hash=base.body_hash, hw_id=HW, sign_priv=Ed25519PrivateKey.generate())
+        blob = library.build_container(manifest, payload)
+        package = wizard.Package(blob, target.body_hash, manifest.signer_pubkey.hex())
+        self.assertEqual(MotaSource(blob, b"test").manifest.codec_id, 3)
+        for external, sd in ((False, False), (True, False), (True, True)):
+            dest = wizard.Destination(KEY, TARGET, HW, base.body_hash, OLD, "old", "nrf52",
+                                      external, 2048, 13, sd_storage=sd)
+            wizard.validate_package(package, dest)
+            with self.assertRaises(ota.OtaError):
+                wizard.validate_package(package, replace(dest, codecs=5))
+            with self.assertRaises(ota.OtaError):
+                wizard.validate_package(replace(package, signer=None), dest)
+
+
 class SessionTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

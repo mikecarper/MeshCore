@@ -581,7 +581,9 @@ public:
   // admitted only for an explicit MID pull on a self-update-capable build;
   // accepting one must never turn ordinary application FULL images on for an
   // nRF52 single-slot target.
-  bool fetchCodecOk(uint8_t c, bool bootloader, bool manual) const {
+  bool fetchCodecOk(uint8_t c, uint8_t flags, bool manual) const {
+    if (c == CODEC_DETOOLS_INPLACE_UPKR && flags != MFLAG_SIGNED) return false;
+    const bool bootloader = flags & MFLAG_BOOTLOADER;
     return bootloader ? (_accept_bootloader && manual && c == CODEC_FULL) : codecOk(c);
   }
 

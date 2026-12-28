@@ -696,7 +696,10 @@ static bool ota_apply_mota_nrf52_impl(const uint8_t* buf, uint32_t len,
   MotaManifest m;
   if (!mota_parse(buf, len, m)) { strcpy(msg, "parse failed"); return false; }
   if (m.is_bootloader()) { strcpy(msg, "use explicit ota bootloader install"); return false; }
-  if (m.is_full() || m.codec_id != CODEC_DETOOLS_INPLACE) { strcpy(msg, "not an in-place delta"); return false; }
+  if (m.is_full() || !mota_nrf52_delta_codec(m.codec_id) ||
+      (m.codec_id == CODEC_DETOOLS_INPLACE_UPKR && m.flags != MFLAG_SIGNED)) {
+    strcpy(msg, "not an in-place delta"); return false;
+  }
   st.image_size = m.image_size;
   memcpy(st.image_hash, m.image_hash, 32);
   st.manifest_ok = true;
@@ -847,7 +850,8 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
   }
   const bool full = store.is_tracker() && m.is_full() && m.codec_id == CODEC_FULL &&
                     m.payload_size == m.image_size;
-  if (!full && (m.is_full() || m.codec_id != CODEC_DETOOLS_INPLACE)) {
+  if (!full && (m.is_full() || !mota_nrf52_delta_codec(m.codec_id) ||
+                (m.codec_id == CODEC_DETOOLS_INPLACE_UPKR && m.flags != MFLAG_SIGNED))) {
     strcpy(msg, "not an in-place delta");
     return false;
   }
@@ -1612,7 +1616,8 @@ static bool ota_apply_mota_nrf52_external(Store& store, const SignerAllowlist& a
   }
   const bool full = m.is_full() && m.codec_id == CODEC_FULL &&
                     m.payload_size == m.image_size;
-  const bool delta = !m.is_full() && m.codec_id == CODEC_DETOOLS_INPLACE;
+  const bool delta = !m.is_full() && mota_nrf52_delta_codec(m.codec_id) &&
+                     (m.codec_id != CODEC_DETOOLS_INPLACE_UPKR || m.flags == MFLAG_SIGNED);
   if (!full && !delta) {
     snprintf(msg, NRF52_APPLY_MSG_CAP,
              "nRF52 %s bootloader accepts full or in-place delta only", storage_name);

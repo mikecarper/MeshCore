@@ -207,9 +207,11 @@
   // image and live base hash are verified separately before transmission.
   function gpPlan(info, image) {
     const gp = checks.gpProfile(info.targetId,info.hwId);
-    if (!info.signed || info.codecId !== 2 || !gp)
+    if (!info.signed || !checks.internalDelta(info) || !gp)
       throw Error('GP24/GP37 requires a signed internal in-place delta');
     const layout = checkGpImage(image,gp);
+    if (info.codecId === 3 && layout.packMarker !== 'MCRFPK06')
+      throw Error('Upkr requires a matching SD06 target image');
     const {memorySize, fromSize, toSize} = inPlaceHeader(info.payload);
     if (fromSize > 696*1024 || toSize !== image.length || info.payloadOffset > PAGE)
       throw Error('Invalid '+gp.name+' in-place geometry');

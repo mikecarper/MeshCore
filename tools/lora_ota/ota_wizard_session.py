@@ -109,7 +109,7 @@ def validate_package(package: Package, destination: Destination) -> None:
         boot = destination.bootloader
         if destination.platform != "nrf52" or not boot or boot.apply_abi < 3:
             raise ota.OtaError("This bootloader cannot update itself over LoRa.")
-        if destination.codecs != 0x5:
+        if destination.codecs & 0x5 != 0x5:
             raise ota.OtaError("Bootloader self-update requires FULL|INPLACE codecs 0x5.")
         if (info.target_id != boot.target_id or info.hw_id != boot.hw_id
                 or info.bootloader_storage != boot.storage_flags):
@@ -123,10 +123,15 @@ def validate_package(package: Package, destination: Destination) -> None:
             raise ota.OtaError("The application package needs its expected post-install body hash.")
         if info.target_id != destination.target_id or info.hw_id != destination.hw_id:
             raise ota.OtaError("The firmware package is for a different board or role.")
+        upkr = info.codec_id == ota.MOTA_CODEC_IN_PLACE_UPKR
+        if upkr and (info.flags != ota.MOTA_FLAG_SIGNED or not package.signer or
+                     (info.target_id in ota.GP_TARGET_IDS and
+                      (info.target_id, info.hw_id) not in ota.SD06_TARGETS)):
+            raise ota.OtaError("Upkr requires a matching trusted signed nRF52 delta.")
         if info.target_id in ota.GP_TARGET_IDS and (
             (info.target_id, info.hw_id) not in ota.GP_PROFILES or not package.signer
             or destination.platform != "nrf52" or destination.external_storage
-            or info.is_full or info.codec_id != ota.MOTA_CODEC_IN_PLACE or info.image_size > 696 * 1024
+            or info.is_full or (not upkr and info.codec_id != ota.MOTA_CODEC_IN_PLACE) or info.image_size > 696 * 1024
         ):
             raise ota.OtaError("GP24/GP37 requires a matching trusted signed in-place delta up to 696 KiB.")
         if info.fw_version <= destination.version:
@@ -138,7 +143,7 @@ def validate_package(package: Package, destination: Destination) -> None:
                 raise ota.OtaError("The installed bootloader does not support this package codec.")
             if info.is_full and not destination.external_storage:
                 raise ota.OtaError("Internal-flash nRF52 needs an exact-base in-place delta.")
-            if not info.is_full and info.codec_id != ota.MOTA_CODEC_IN_PLACE:
+            if not info.is_full and not upkr and info.codec_id != ota.MOTA_CODEC_IN_PLACE:
                 raise ota.OtaError("nRF52 needs an in-place differential package.")
         elif not info.is_full and info.codec_id != ota.MOTA_CODEC_SEQUENTIAL:
             raise ota.OtaError("ESP32 needs a sequential differential package.")

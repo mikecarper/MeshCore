@@ -53,6 +53,13 @@ static const uint8_t  MFLAG_KNOWN      = MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTL
 static const uint8_t  CODEC_FULL                 = 0;
 static const uint8_t  CODEC_DETOOLS_SEQUENTIAL   = 1;
 static const uint8_t  CODEC_DETOOLS_INPLACE      = 2;
+static const uint8_t  CODEC_DETOOLS_INPLACE_UPKR = 3;
+
+// Both nRF52 delta codecs keep the detools geometry header readable.
+// Only loaders advertising bit 3 can expand the signed Upkr body.
+static inline bool mota_nrf52_delta_codec(uint8_t codec) {
+  return codec == CODEC_DETOOLS_INPLACE || codec == CODEC_DETOOLS_INPLACE_UPKR;
+}
 
 // ---- firmware version ------------------------------------------------------
 // The comparable uint32 carried in the manifest + EndF identity: MAJOR<<24 | MINOR<<16 | PATCH<<8 | PRE.

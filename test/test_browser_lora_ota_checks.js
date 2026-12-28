@@ -142,3 +142,25 @@ console.log('Browser OTA safety checks passed');
     assert.throws(()=>check(8192,ordinary+' preapp='+(preapp===151552?98304:151552)),/GP24|GP37/);
   }
 }
+
+// SD06 receivers. Both the trusted signer and the live loader capability are required.
+for (const [targetId, hwId] of [[0x5A340120,'RAK_3401'], [0x5A009620,'Heltec_t096']]) {
+  const radio = {...d, targetId, hwId, external:false, codecs:13};
+  const delta = {...info, targetId, hwId, flags:2, signed:true, codecId:3, imageSize:712704};
+  assert(checks.validate(delta, radio, true));
+  assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
+  assert.throws(() => checks.validate(delta, radio, false), /trusted/);
+  assert.throws(() => checks.validate({...delta, flags:0, signed:false}, radio, true), /signed/);
+  assert.throws(() => checks.validate({...delta, targetId:targetId-16}, {...radio, targetId:targetId-16}, true));
+}
+
+// Ordinary internal, SD and QSPI receivers all require a live codec bit.
+for (const [external, sd] of [[false,false], [true,false], [true,true]]) {
+  const radio = {...d, targetId:0x11223344, hwId:'RAK4631', nrf:true, external, sd, codecs:13};
+  const delta = {...info, targetId:radio.targetId, hwId:radio.hwId, flags:2, signed:true, codecId:3};
+  assert(checks.validate(delta, radio, true));
+  assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
+  assert.throws(() => checks.validate(delta, radio, false), /trusted/);
+  assert.throws(() => checks.validate({...delta, flags:0, signed:false}, radio, true));
+  assert.throws(() => checks.validate(delta, {...radio, nrf:false}, true));
+}

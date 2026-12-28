@@ -70,7 +70,7 @@
         !Number.isSafeInteger(layoutCeiling) || layoutCeiling > 0xED000 || layoutCeiling % PAGE ||
         !Number.isSafeInteger(fromSize) || fromSize <= 0 || !Number.isSafeInteger(info.imageSize) ||
         info.imageSize <= 0 || !Number.isSafeInteger(memorySize) || memorySize % PAGE || memorySize < minimum ||
-        info.isFull || info.codecId !== 2 || info.targetId !== dest.targetId || info.hwId !== dest.hwId ||
+        info.isFull || !checks.internalDelta(info) || info.targetId !== dest.targetId || info.hwId !== dest.hwId ||
         info.blockSize > dest.maxBlock)
       throw Error('Invalid internal application delta or workspace');
     if (state.profile && (app !== 0x26000 || layoutCeiling !== 0xED000 || layoutFlags !== 16 ||
