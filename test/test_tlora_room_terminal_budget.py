@@ -21,6 +21,7 @@ BUILD_REDUCTIONS=()
 BUILD_CAPABILITIES=()
 supports_esp32_full_build() { return 0; }
 apply_esp32_full_size_profile "$2"
+apply_esp32_fhss_size_profile "$2"
 printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
 '''
         result = subprocess.run(["bash", "-c", script, "fixture", str(ROOT / "build_legacy.sh"), target],
@@ -33,6 +34,14 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
                       self.profile_flags("Tenstar_C3_sx1262_repeater"))
         self.assertNotIn("MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY",
                          self.profile_flags("Tenstar_C3_sx1268_repeater"))
+
+    def test_tenstar_fixed_radios_share_the_universal_c3_ram_policy(self):
+        for radio in ("", "sx1262_", "sx1268_"):
+            with self.subTest(radio=radio):
+                flags = self.profile_flags("Tenstar_C3_" + radio + "repeater")
+                self.assertIn("-DMESH_FHSS_COOPERATIVE_STORAGE=1", flags)
+                self.assertIn("-DMESH_FLOOD_RULE_ACTIVITY_RTC=1", flags)
+                self.assertNotIn("-DMESH_FHSS_ONLY=1", flags)
 
     def test_canonical_and_observer_rooms_keep_complete_budget(self):
         for target in ("LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_",

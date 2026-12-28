@@ -4245,7 +4245,8 @@ apply_esp32_full_size_profile() {
     heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v2_repeater|heltec_v3_repeater|\
     heltec_wireless_paper_repeater|lilygo_teth_elite_sx1262_repeater|\
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|\
-    tenstar_c3_repeater|xiao_c3_repeater|xiao_s3_repeater|xiao_s3_repeater_observer_mqtt|xiao_s3_wio_repeater)
+    tenstar_c3_repeater|tenstar_c3_sx1262_repeater|tenstar_c3_sx1268_repeater|\
+    xiao_c3_repeater|xiao_s3_repeater|xiao_s3_repeater_observer_mqtt|xiao_s3_wio_repeater)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FLOOD_RULE_ACTIVITY_RTC=1"
       ;;
     lilygo_tlora_v2_1_1_6_room_server_observer_mqtt_)
@@ -4354,7 +4355,8 @@ apply_esp32_fhss_size_profile() {
     heltec_wireless_paper_repeater*|heltec_wireless_tracker_repeater*|heltec_wireless_tracker_room_server*|\
     heltec_tracker_v1_1_repeater*|heltec_tracker_v2_repeater*|heltec_tracker_v2_room_server*|\
     heltec_v2_repeater*|heltec_v2_room_server*|heltec_v3_repeater*|heltec_wsl3_repeater*|\
-    xiao_c3_repeater*|heltec_ct62_repeater*|tenstar_c3_repeater*|sensecapindicator-lora*repeater*|\
+    xiao_c3_repeater*|heltec_ct62_repeater*|sensecapindicator-lora*repeater*|\
+    tenstar_c3_repeater*|tenstar_c3_sx1262_repeater*|tenstar_c3_sx1268_repeater*|\
     geprc_linkflow_900_repeater*|waveshare_s3_lr1121_repeater*)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_FHSS_COOPERATIVE_STORAGE=1"
       record_build_reduction "FHSS uses cooperative storage without a background task"
