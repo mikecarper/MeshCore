@@ -237,6 +237,7 @@ struct MyMesh {
   uint32_t shared_espnow_retry_at = 0, _ota_update_at = 0;
   int _ota_update_channel = 0;
   bool _wc_batch_active = false, _wc_restart_pending = false;
+  bool _wc_operator_stopped = false;
   mesh::LocalIdentity self_id;
   void* _radio = nullptr; void* _ms = nullptr;
   struct { void setBridge(MQTTBridge*) {} } _alerter;
@@ -337,7 +338,9 @@ int main() {
   assert(!node.isMqttBridgeRunning() && !sdk_started);
   // Explicit setup restart, stop webconfig, browser OTA, stop OTA: remain suspended.
   assert(node.startWebConfig(true, reply)); assert(node.isWebConfigActive());
+  assert(!node._wc_operator_stopped);
   assert(node.stopWebConfig(reply));
+  assert(node._wc_operator_stopped);
   node.servicePortal(); node.serviceIdleWiFi();
   BrowserCLI cli(node);
   cli.run("start ota ap", reply); assert(node._cli.board.ota && sdk_started);

@@ -107,14 +107,16 @@ done
 # Full capacity fixes keep the same rule slots on both infrastructure roles.
 for full in 0 1; do
   ESP32_FULL_BUILD=$full
-  for target in Heltec_v3_repeater Tenstar_C3_repeater LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ \
+  for target in Heltec_v3_repeater Heltec_v3_repeater_observer_mqtt Tenstar_C3_repeater \
+                LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ \
                 LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_ Heltec_WSL3_repeater; do
     PIO_ENV_PLATFORM_BY_NAME[$target]=ESP32_PLATFORM
     PIO_ENV_FULL_BUILD_BY_NAME[$target]=1
     PLATFORMIO_BUILD_FLAGS=""
     PLATFORMIO_BUILD_UNFLAGS=""
     apply_esp32_full_size_profile "$target"
-    if [ "$full" = 1 ] && [[ "$target" = Heltec_v3_repeater || "$target" = Tenstar_C3_repeater || "$target" = LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ ]]; then
+    if [ "$full" = 1 ] && [[ "$target" = Heltec_v3_repeater || "$target" = Heltec_v3_repeater_observer_mqtt \
+      || "$target" = Tenstar_C3_repeater || "$target" = LilyGo_TLora_V2_1_1_6_repeater_observer_mqtt_ ]]; then
       [[ " $PLATFORMIO_BUILD_FLAGS " == *" -DMESH_FLOOD_RULE_ACTIVITY_RTC=1 "* ]] \
         || fail "$target should retain its weekly history in RTC RAM"
     else

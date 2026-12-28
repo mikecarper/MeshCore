@@ -4242,7 +4242,8 @@ apply_esp32_full_size_profile() {
   # Full recipes where the table would otherwise consume the internal heap.
   # The linked RAM check validates the bank before removing the heap charge.
   case "${env_name,,}" in
-    heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v2_repeater|heltec_v3_repeater|\
+    heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v2_repeater|\
+    heltec_v3_repeater|heltec_v3_repeater_observer_mqtt|\
     heltec_wireless_paper_repeater|lilygo_teth_elite_sx1262_repeater|\
     lilygo_tlora_v2_1_1_6_repeater_observer_mqtt_|\
     tenstar_c3_repeater|tenstar_c3_sx1262_repeater|tenstar_c3_sx1268_repeater|\
