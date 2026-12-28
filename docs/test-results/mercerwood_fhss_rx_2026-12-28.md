@@ -70,7 +70,7 @@ the expected one-hop frames on all 16 follow-up probes.
 - The GAT562 reported `check=failed-continuous` and RXPS error -707
   during fixed-channel testing. It continued receiving. The original
   1600 us setting, 2400 us and 6000 us all recorded a clock-check failure
-  during the investigation. The cause remains open.
+  during the investigation. See the [GAT562 follow-up](#gat562-oscillator-follow-up).
 - Host tests covered missed interrupt timestamps, lock loss during a
   retained send and repeated CAD overruns. The slow-CAD test used a
   simulated clock. The physical CAD check used the normal SF7 plan.
@@ -86,3 +86,47 @@ were restored. Hardware identities, saved radio and RXPS settings, transmit
 power, repeat mode and hopping configuration matched the pre-test checks.
 This verifies hop timing only. The test did not measure absolute UTC error.
 No bootloaders changed and no traffic generator was left running.
+
+## GAT562 oscillator follow-up
+
+The GAT562 30S latched the SX1262 oscillator flag across native RX duty
+cycles. The firmware treated that single flag as proof that the selected
+delay had failed and kept receiving continuously until a retry or reboot.
+It was possible to receive a valid packet and lose power saving on that
+same packet.
+
+On a diagnostic build, the first controlled start passed. After five
+successive X1 probes at 1600 us, each with RXPS rearmed before sending,
+the GAT562 received 5/5 and fell back to continuous receive 5/5. Two
+consecutive chip error reads on each exit returned only `0x0020`. The
+flag also appeared without a packet, with 6000 us selected and with
+SPI reduced from 8 MHz to 2 MHz. These observations isolate the firmware
+decision that caused the lockout. They do not establish the electrical
+reason for the chip flag.
+
+The full build at `de6cbbfb8` restores the normal clock and requires a
+fresh start test at the selected delay before rearming. A separate
+`wake_flags` counter preserves evidence of the original indication.
+The test used 915 MHz, BW125, SF7, CR 4/5, RXPS level 8 and a TX setting
+of -9 dBm. The X1 stayed on its December 27 application. The test
+checked for an armed receiver before and after each probe.
+
+| Delay in us | X1 direct probes received at GAT562 | GAT562 zero-hop adverts matched at X1 |
+| ---: | ---: | ---: |
+| 1600 | 10/10 | 1/1 |
+| 2400 | 5/5 | 1/1 |
+| 6000 | 5/5 | 1/1 |
+| 1600 restored | 2/2 | 1/1 |
+
+The direct checks used packet counter deltas. The X1 matched the GAT562
+public key on each advert. With repeating enabled for a separate check,
+the X1 saw the expected one-hop return for 2/2 REQ and 2/2 PATH probes.
+At the end of forwarding the GAT562 reported `wake_flags=39`, `faults=0`,
+`check=ok`, `effective=armed`, `err=0` and `fail=0`. The flag count also
+includes exits for settings changes and transmissions. This short bench
+test did not measure current draw or weak-signal sensitivity.
+
+After returning to the saved hopping plan, the GAT562, X1 and T096
+locked and recorded 6/6 expected receptions from three transmissions.
+The GAT562 reported continuous RX with `hold=radio2` and zero faults.
+Continuous receive is expected while hopping.

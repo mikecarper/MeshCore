@@ -3272,12 +3272,18 @@ set radio.rxps <rx_us> <sleep_us>
   stays in continuous receive above 1600 us. Radio2 scanning keeps the
   oscillator warm.
 - `get radio.rxps.tcxo` reports the requested and active delays in microseconds,
-  the fast-start check, faults since boot and whether an update is pending.
-  The radio checks oscillator startup at initialization and on the first duty
-  cycle after a change. It checks latched errors when leaving duty cycling.
-  A failed fast start holds continuous RX at 6000 us, which can use more power.
-  Set the delay again to retry or reboot. Check `get radio.rxps.status` for
-  the actual receive mode. An oscillator check cannot measure RF sensitivity.
+  the fast-start check and whether an update is pending. Both counters reset
+  at boot. The radio checks startup at initialization and before the first
+  duty cycle after a change.
+  - `wake_flags` counts isolated oscillator flags when leaving a checked
+    duty cycle. Some radios, including the GAT562, can report one even
+    after receiving a packet. The radio restores normal timing and checks
+    a fresh oscillator start before the next duty cycle. Rising
+    `wake_flags` with `check=ok` and `faults=0` needs no settings change.
+  - `faults` counts confirmed failures of that start test. A failure holds
+    continuous RX at 6000 us, which can use more power. Set the delay again
+    to retry or reboot. Check `get radio.rxps.status` for the actual receive
+    mode. An oscillator check cannot measure RF sensitivity.
 - These controls require an SX1262 with a DIO3-controlled TCXO. Crystal boards
   skip the oscillator commands. LR1110 defaults to 1600 us and LR1121 retains
   RadioLib's 5000 us setting. `MC_TCXO_DELAY_US` overrides the SX1262 RXPS
