@@ -18,6 +18,8 @@ class TestRadio : public mesh::Radio {
   bool receive_succeeds = true;
   bool recovery_succeeds = false;
   bool carrier = false;
+  bool busy = false;
+  unsigned starts = 0;
   unsigned begins = 0;
   unsigned receive_polls = 0;
   std::vector<bool> recoveries;
@@ -31,7 +33,8 @@ class TestRadio : public mesh::Radio {
   }
   uint32_t getEstAirtimeFor(int) override { return 1; }
   float packetScore(float, int) override { return 0; }
-  bool startSendRaw(const uint8_t*, int) override { return false; }
+  bool isTransmitChannelBusy() override { return busy; }
+  bool startSendRaw(const uint8_t*, int) override { ++starts; return true; }
   bool isSendComplete() override { return false; }
   void onSendFinished() override {}
   bool isInRecvMode() const override { return in_rx; }
@@ -49,6 +52,7 @@ class TestDispatcher : public mesh::Dispatcher {
   TestDispatcher(TestRadio& radio, TestClock& clock, StaticPoolPacketManager& manager)
       : Dispatcher(radio, clock, manager) {}
   mesh::DispatcherAction onRecvPacket(mesh::Packet*) override { return ACTION_RELEASE; }
+  using Dispatcher::getNextQueueWakeDelay;
   using Dispatcher::setRadioAvailable;
 };
 
@@ -60,6 +64,14 @@ struct Fixture {
 
   void beginAt(unsigned long now) { clock.now = now; dispatcher.begin(); }
   void loopAt(unsigned long now) { clock.now = now; dispatcher.loop(); }
+  void queueReply() {
+    auto* reply = dispatcher.obtainNewPacket();
+    assert(reply);
+    reply->header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_PATH << PH_TYPE_SHIFT);
+    reply->payload_len = 4;
+    memset(reply->payload, 0, 4);
+    assert(dispatcher.sendPacket(reply, 1));
+  }
   void expectHealthy() {
     assert(dispatcher.getErrFlags() == 0);
     assert(radio.recoveries.empty());
@@ -198,6 +210,45 @@ static void startupWithCarrier() {
   assert(f.radio.recoveries.size() == 1 && !f.radio.recoveries[0]);
 }
 
+static void longTxIdle(bool suspended) {
+  Fixture f;
+  f.beginAt(0);
+  // No outbound traffic for more than half the 32-bit millis() range.
+  constexpr uint32_t minute = 60000;
+  constexpr uint32_t idleMinutes = 25 * 24 * 60;
+  if (suspended) {
+    f.dispatcher.setRadioAvailable(false);
+    f.loopAt(idleMinutes * minute);  // First observation is already late.
+    f.dispatcher.setRadioAvailable(true);
+  } else {
+    for (uint32_t i = 0; i <= idleMinutes; ++i) f.loopAt(i * minute);
+  }
+  f.queueReply();
+  uint32_t wait;
+  assert(f.dispatcher.getNextQueueWakeDelay(wait) && wait == 0);
+  f.loopAt(f.clock.now + 1);
+  assert(f.radio.starts == 1);
+}
+
+static void txGuardAcrossWrap() {
+  Fixture f;
+  f.beginAt(0);
+  constexpr uint32_t day = 86400000;
+  for (uint32_t i = 0; i <= 49; ++i) f.loopAt(i * day);
+  f.loopAt(UINT32_MAX - 101);
+  f.radio.busy = true;
+  f.queueReply();
+  f.loopAt(UINT32_MAX - 100);  // CAD defers for 200 ms, until millis() == 99.
+  f.radio.busy = false;
+  uint32_t wait;
+  assert(f.dispatcher.getNextQueueWakeDelay(wait) && wait == 200);
+  f.loopAt(98);
+  f.loopAt(99);
+  assert(f.radio.starts == 0);
+  f.loopAt(100);
+  assert(f.radio.starts == 1);
+}
+
 int main(int argc, char** argv) {
   assert(argc == 2);
   if (!strcmp(argv[1], "delayed_setup")) delayedSetup();
@@ -207,6 +258,9 @@ int main(int argc, char** argv) {
   else if (!strcmp(argv[1], "repeated_begin")) repeatedBegin();
   else if (!strcmp(argv[1], "startup_without_radio")) startupWithoutRadio();
   else if (!strcmp(argv[1], "startup_with_carrier")) startupWithCarrier();
+  else if (!strcmp(argv[1], "long_tx_idle")) longTxIdle(false);
+  else if (!strcmp(argv[1], "long_tx_suspended")) longTxIdle(true);
+  else if (!strcmp(argv[1], "tx_guard_across_wrap")) txGuardAcrossWrap();
   else assert(false);
   std::printf("%s passed\n", argv[1]);
 }

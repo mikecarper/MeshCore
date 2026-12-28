@@ -1086,12 +1086,23 @@ void Dispatcher::loop() {
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   expireLabBlockedSends();
 #endif
+  // Rebase an old TX deadline before signed comparisons can mistake it for
+  // a future guard, even with no queued packets or the radio suspended.
+  // A late loop can already be past the signed half-wrap. Neither CAD nor
+  // airtime credit can schedule a guard a quarter-wrap (12 days) ahead:
+  // even the largest valid airtime at 1% duty requires less than 3 days.
+  const uint32_t guard_now = _ms->getMillis();
+  constexpr uint32_t quarter_wrap = 1UL << 30;
+  const uint32_t tx_age = guard_now - uint32_t(next_tx_time);
+  if (tx_age >= quarter_wrap && tx_age < 3 * quarter_wrap) {
+    next_tx_time = guard_now - 1;  // Preserve the strict deadline comparison.
+  }
 #if MESH_ENABLE_TX_BEACONS
   // Keep an expired RF-start guard retired through later millis() wraps.
   // Observe it even while the radio is suspended or an active lease returns
   // early; this retires only the guard, never the frame or radio ownership.
   if (beacon_has_started
-      && uint32_t(_ms->getMillis() - beacon_last_start) >= BEACON_START_GUARD_MS) {
+      && uint32_t(guard_now - beacon_last_start) >= BEACON_START_GUARD_MS) {
     beacon_has_started = false;
   }
 #endif

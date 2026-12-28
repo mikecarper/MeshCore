@@ -36,7 +36,8 @@ class DispatcherStartupWatchdogTest(unittest.TestCase):
             for scenario in ('delayed_setup', 'failed_initial_receive',
                              'later_receive_loss', 'delayed_reactivation',
                              'repeated_begin', 'startup_without_radio',
-                             'startup_with_carrier'):
+                             'startup_with_carrier', 'long_tx_idle',
+                             'long_tx_suspended', 'tx_guard_across_wrap'):
                 with self.subTest(scenario=scenario, soft_only=soft_only):
                     run = subprocess.run([str(exe), scenario], capture_output=True,
                                          text=True, env=env)
