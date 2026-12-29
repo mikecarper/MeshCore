@@ -757,6 +757,7 @@ jobs:
           python3 -B -m unittest discover -s examples/zephyr_rak3401 -p test_capacity_fixture.py -v
           python3 -B -m unittest discover -s examples/zephyr_rak3401 -p test_package_resident.py -v
           python3 -B test/test_gp37_recovery.py -v
+          python3 -B test/test_sd06_receivers.py -v
 
       - name: Verify embedded bootloader variant and guarded activation
         run: |
@@ -938,6 +939,7 @@ jobs:
           python3 -B test/test_upstream_power_policy_merge.py -v
           python3 -B test/test_upstream_20261015_wifi_boot.py -v
           python3 -B test/test_wio_tracker_l2_gps_power.py -v
+          python3 -B test/test_meshpocket_v2_shutdown.py -v
           python3 -B test/test_lr1121_power_merge.py -v
           python3 -B test/test_lr1121_rxps.py -v
           python3 -B test/test_lr2021_power.py -v
