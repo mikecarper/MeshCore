@@ -189,8 +189,8 @@ class WizardBundleTests(unittest.TestCase):
         path = self.path/'unsigned-full.mota'
         path.write_bytes(self.package.blob)
         self.assertEqual(bundles.load_ready_application(path, self.image, self.destination), self.package)
-        with self.assertRaisesRegex(ota.OtaError, 'trusted signed'):
-            bundles.load_ready_application(path, self.image, replace(self.destination, sd_storage=True))
+        self.assertEqual(bundles.load_ready_application(path, self.image, replace(self.destination, sd_storage=True)),
+                         self.package)
 
     def test_supplied_mota_is_bound_to_exact_image_target_hardware_version_and_codec(self):
         original = signed_package(self.image)

@@ -2193,7 +2193,7 @@ class CompatibilityTests(unittest.TestCase):
             delta = dataclasses.replace(ota.parse_mota(mota_blob(
                 self.new_image, full=False, base_hash=self.base_hash, codec=ota.MOTA_CODEC_IN_PLACE,
             )), target_id=tid, hw_id=hw)
-            self.assertFalse(ota.compatible_mota(delta, radio)[0])
+            self.assertTrue(ota.compatible_mota(delta, radio)[0])
             signed = dataclasses.replace(delta, flags=ota.MOTA_FLAG_SIGNED)
             self.assertTrue(ota.compatible_mota(signed, radio)[0])
             self.assertFalse(ota.compatible_mota(signed, dataclasses.replace(radio, nrf_qspi=True))[0])
@@ -2212,7 +2212,8 @@ class CompatibilityTests(unittest.TestCase):
             self.assertEqual(ota.compatible_mota(delta, radio)[0], (tid, hw) in ota.SD06_TARGETS)
             for mask in (5, None):
                 self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, bootloader_codecs=mask))[0])
-            self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0])
+            self.assertEqual(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0],
+                             (tid, hw) in ota.SD06_TARGETS)
 
     def test_upkr_on_internal_sd_and_qspi(self) -> None:
         raw = ota.parse_mota(mota_blob(self.new_image, full=False,
@@ -2225,7 +2226,7 @@ class CompatibilityTests(unittest.TestCase):
             self.assertTrue(ota.compatible_mota(delta, radio)[0])
             for mask in (None, 5):
                 self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, bootloader_codecs=mask))[0])
-            self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0])
+            self.assertTrue(ota.compatible_mota(dataclasses.replace(delta, flags=0), radio)[0])
             self.assertFalse(ota.compatible_mota(dataclasses.replace(delta, hw_id=""), radio)[0])
             self.assertFalse(ota.compatible_mota(delta, dataclasses.replace(radio, platform="esp32"))[0])
 

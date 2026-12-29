@@ -547,7 +547,7 @@ remote area.
 
     ```
     cargo install --git https://github.com/mikecarper/motatool \
-      --rev 5212dedd237aae74a76b39d82740c467fbce14c0 --locked
+      --rev 859476e173f3bf20bc9b3dc9a45c4daafb27d7f6 --locked
     # over USB serial:
     motatool serve --dir ./my_firmware/ --serial /dev/ttyACM0 -v
     # ...or over WiFi: the seeder is on dedicated TCP port 5001:

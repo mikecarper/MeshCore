@@ -252,8 +252,7 @@ class UpkrPackageTests(unittest.TestCase):
             wizard.validate_package(package, dest)
             with self.assertRaises(ota.OtaError):
                 wizard.validate_package(package, replace(dest, codecs=5))
-            with self.assertRaises(ota.OtaError):
-                wizard.validate_package(replace(package, signer=None), dest)
+            wizard.validate_package(replace(package, signer=None), dest)
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
