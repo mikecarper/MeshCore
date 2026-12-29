@@ -4,9 +4,9 @@ The 2.4.25 OTAFIX candidate exposes SD06 on all 23 standard loader
 targets. Use an internal hybrid receiver matching the exact application
 target, hardware name and page count in [sd06.py](../../tools/mota/sd06.py).
 A stock receiver or an external staging receiver cannot request this space.
-The [receiver builder](../../tools/mota/build_sd06_receivers.py) covers 22
-radio profiles. The Nordic PCA10056 DK needs a LoRa module and a matching
-pin definition before it can join that list. Hardware qualification is partial.
+The [receiver builder](../../tools/mota/build_sd06_receivers.py) covers all
+23 profiles. The Nordic DK needs the [external LoRa shield](#nordic-pca10056).
+Hardware qualification is partial.
 
 On GAT562 use a build with the GPS shutdown fix. Closing the GPS UART
 twice after discovery could stall the main loop until the watchdog reset
@@ -93,11 +93,11 @@ root. Omit board names to build all configured receivers in sequence.
 
 ```sh
 python3 tools/mota/build_sd06_receivers.py --output /tmp/sd06 \
-  wiscore_rak3401_auto heltec_t096
+  wiscore_rak3401_auto heltec_t096 pca10056
 ```
 
 The builder creates a separate PlatformIO profile for each internal
-receiver or uses the existing RAK4631 Auto and T-Echo Lite SD06 profiles.
+receiver or uses the dedicated PCA10056, RAK4631 Auto and T-Echo Lite profiles.
 It checks each application ZIP against its hardware ID, fixed target,
 page count, pack and removal markers, flash limit, hybrid layout and RAM
 report. It requires an application-only HEX matching the ZIP byte for byte.
@@ -108,6 +108,31 @@ The T096 and T1 SD06 repeaters use a 16-color indexed frame with RGB565
 output. Both retain 32 clients and 32 forwarding rules. The ordinary
 display profiles and external-storage profiles keep their own defaults.
 The SD04 and SD05 lab profiles below have separate application pins.
+
+### Nordic PCA10056
+
+Use the [PCA10056 SD06 profile](../../variants/pca10056/platformio.ini)
+on an nRF52840 DK fitted with the Semtech SX1262MB2DAS Arduino shield.
+The DK alone has no LoRa radio. This profile uses S140 6.1.1, application
+ID `0x5A100720` and internal hybrid staging. Leave onboard QSPI separate.
+The native nRF USB port is the DFU port. The DK debug probe is a separate
+USB device.
+
+The [shield signals](https://docs.zephyrproject.org/latest/boards/shields/semtech_sx1262mb2das/doc/index.html)
+map to these [DK GPIOs](https://github.com/zephyrproject-rtos/zephyr/blob/main/boards/nordic/nrf52840dk/nrf52840dk_nrf52840.dts).
+
+| Function | Arduino header | Nordic GPIO |
+| --- | --- | --- |
+| Reset | A0 | P0.03 |
+| Busy | D3 | P1.04 |
+| DIO1 | D5 | P1.06 |
+| NSS | D7 | P1.08 |
+| Antenna switch enable | D8 | P1.10 |
+| MOSI / MISO / SCK | D11 / D12 / D13 | P1.13 / P1.14 / P1.15 |
+
+The receiver enables the antenna switch on D8 and uses DIO2 for TX
+selection. It expects a crystal. Verify the radio and wiring before use.
+Only the build and file checks have run for this combination.
 
 ## Capacity with a 696 KiB app
 

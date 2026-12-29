@@ -1,5 +1,6 @@
 """Exercise the SD06 build overlay and the files copied for qualification."""
 
+import configparser
 import hashlib
 import json
 from pathlib import Path
@@ -19,7 +20,8 @@ import sd06
 
 class Receivers(unittest.TestCase):
     def test_overlay(self):
-        self.assertEqual(set(build.RECEIVERS), set(sd06.BOARDS) - {"pca10056"})
+        self.assertCountEqual(build.RECEIVERS, sd06.BOARDS)
+        self.assertEqual(len(build.RECEIVERS), 23)
         for board in build.RECEIVERS:
             target, hw, pages = sd06.BOARDS[board]
             with self.subTest(board=board):
@@ -48,6 +50,29 @@ class Receivers(unittest.TestCase):
                 depth = 4 if board in ("heltec_t096", "heltec_t1") else 8
                 self.assertEqual(ini.count("ST7735_BUFFER_COLOR_DEPTH="), 1)
                 self.assertIn(f"ST7735_BUFFER_COLOR_DEPTH={depth}", ini)
+
+    def test_pca10056_shield_and_application_identity(self):
+        target, hardware, pages = sd06.BOARDS["pca10056"]
+        name, overlay = build.receiver_config("pca10056", {})
+        self.assertEqual(name, hardware + "_repeater_sd06")
+        self.assertFalse(overlay)
+        config = configparser.ConfigParser(interpolation=None)
+        config.read(ROOT / "variants/pca10056/platformio.ini")
+        env = config["env:" + name]
+        self.assertEqual(env["board"], "nrf52840_dk_adafruit")
+        self.assertEqual(env["extends"], "nrf52_lora_ota")
+        self.assertEqual(env["board_build.ldscript"], "boards/nrf52840_s140_v6.ld")
+        self.assertEqual(int(env["board_upload.maximum_size"]), 0xED000 - (pages + 1) * 4096)
+        flags = env["build_flags"].splitlines()
+        self.assertIn("${sd06_receiver.build_flags}", flags)
+        # SX1262MB2DAS A0, D3, D5, D7, D8, D11, D12 and D13 on the Nordic DK.
+        for key, value in {
+                "P_LORA_RESET": 3, "P_LORA_BUSY": 36, "P_LORA_DIO_1": 38,
+                "P_LORA_NSS": 40, "SX126X_POWER_EN": 42, "P_LORA_MOSI": 45,
+                "P_LORA_MISO": 46, "P_LORA_SCLK": 47, "SX126X_DIO2_AS_RF_SWITCH": "true",
+                "SX126X_DIO3_TCXO_VOLTAGE": 0, "MOTA_TARGET_ID": f"0x{target:08X}",
+                "OTA_LOCAL_TARGET_ID": f"0x{target:08X}"}.items():
+            self.assertEqual([f for f in flags if f.startswith(f"-D {key}=")], [f"-D {key}={value}"])
 
     def test_reject_mismatched_outputs(self):
         with tempfile.TemporaryDirectory() as temp:

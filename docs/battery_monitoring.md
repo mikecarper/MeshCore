@@ -212,6 +212,7 @@ Search for the name under `variants/`. Rows cover the build profiles, including 
 | `meshtracker_x1` | Nordic hourly | — | Pin 2 and gate 38. Disable the divider after each reading. |
 | `minewsemi_me25ls01` | Nordic hourly | — | Pin 31. The carrier determines the divider. |
 | `nano_g2_ultra` | Nordic hourly | — | Pin 2, 2× conversion. No configured comparator path. |
+| `pca10056` | No recovery | N/A | The DK has no battery divider assigned. Its SD06 receiver reports zero. |
 | `promicro` | Nordic hourly | — | Driver pin 17. Confirm the carrier and ADC mapping. |
 | `rak_wismesh_tag` | Nordic hourly | — | Pin 5. The dedicated tag build uses the ADC without a saved boot policy. |
 | `t1000-e` | Nordic hourly | — | Pin 2. The reader switches the 3.3 V rail for each reading. |

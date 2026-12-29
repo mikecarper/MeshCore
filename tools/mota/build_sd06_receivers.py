@@ -20,12 +20,12 @@ import sd06
 
 ROOT = Path(__file__).resolve().parents[2]
 DEDICATED = {
+    "pca10056": "PCA10056_repeater_sd06",
     "wiscore_rak4631_auto": "RAK_4631_repeater_sd06",
     "lilygo_techo_lite": "LilyGo_T-Echo-Lite_repeater_sd06",
 }
 REDUCED = {"heltec_t1", "heltec_t096", "heltec_t114", "t1000_e", "wiscore_rak3401_auto", "gat562"}
-# The Nordic DK has no built-in LoRa radio or matching MeshCore variant.
-RECEIVERS = [board for board in sd06.BOARDS if board != "pca10056"]
+RECEIVERS = list(sd06.BOARDS)
 
 
 def base_env(board):
