@@ -1119,7 +1119,7 @@ static void loan_gates() {
   g_app_size = 0x80000u;
 }
 
-static void loan_lifecycle() {
+static void loan_lifecycle(uint8_t delta_flags) {
   auto* const fs = reinterpret_cast<uint8_t*>(0xED000);
   auto* const auth = reinterpret_cast<uint8_t*>(MOTA_HYBRID_AUTH_ADDR);
   for (unsigned size : {first, first + 1, normal, normal + 1, first + payload,
@@ -1134,7 +1134,7 @@ static void loan_lifecycle() {
     CHECK(store.flash_len() == 92 * 1024 && store.write_start() == 0xD6000);
     CHECK(store.preapp_bytes() == pages * 4096);
     auto data = patterned_container(size);
-    data[8 + 1] = MFLAG_SIGNED;
+    data[8 + 1] = delta_flags;
     wr_u32le(data.data() + 8 + 3, RESIDENT_BOARD);
     wr_u32le(data.data() + 8 + 11, g_app_size);
     data[8 + 56] = CODEC_DETOOLS_INPLACE;
@@ -1194,9 +1194,9 @@ static void loan_lifecycle() {
   wr_u32le(staged + 8 + 3, RESIDENT_BOARD - 0x10);  // GP24 application
   CHECK(cold.discard() && g_flash_writes == before);
   wr_u32le(staged + 8 + 3, RESIDENT_BOARD);
-  staged[8 + 1] = 0;  // unsigned
+  staged[8 + 1] = delta_flags | MFLAG_FULL;  // Only deltas use this hybrid layout.
   CHECK(cold.discard() && g_flash_writes == before);
-  staged[8 + 1] = MFLAG_SIGNED;
+  staged[8 + 1] = delta_flags;
   CHECK(cold.discard());
   CHECK(std::memcmp(staged, MOTA_MAGIC, 4));
   CHECK(std::memcmp(staged + 8 + MOTA_OFF_APPROVAL, APPROVAL_YES, 4));
@@ -1521,7 +1521,8 @@ int main(int argc, char** argv) {
   std::puts("PASS: GP37 signed 276 and 328 KiB delta budgets survive through handoff");
   resident::loan_gates();
   std::puts("PASS: GP37 loader, permission and capacity gates");
-  resident::loan_lifecycle();
+  resident::loan_lifecycle(0);
+  resident::loan_lifecycle(mesh::ota::MFLAG_SIGNED);
   std::puts("PASS: GP37 preserves S140 for small deltas and borrows all 37 pages when needed");
   resident::tiered_loader();
   std::puts("PASS: GP37 SD03 pins, Zephyr swap, protected 24-page staging and recovery");

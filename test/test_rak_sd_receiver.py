@@ -129,13 +129,14 @@ int main() {
         start = cli.rfind("#elif defined(OTA_RAK_AUTO_STORE)", 0, error)
         end = cli.index("#elif defined(OTA_QSPI_STORE)", error)
         gate = cli[cli.index("\n", start) + 1:end]
+        self.assertNotIn("selflags", gate)
         run_cpp(r'''
 extern "C" void meshRegulatorCleanReset() __attribute__((weak));
 #include <cassert>
 #include <cstdio>
 #include <cstring>
 #include <cstdint>
-constexpr uint8_t OTA_BL_STORAGE_QSPI = 4, OTA_BL_STORAGE_SD = 1, MFLAG_SIGNED = 2;
+constexpr uint8_t OTA_BL_STORAGE_QSPI = 4, OTA_BL_STORAGE_SD = 1;
 struct Store {
   int mode;
   bool usesExternal() const { return mode == 1 || mode == 2; }
@@ -144,7 +145,7 @@ struct Store {
   bool usesInternal() const { return mode == 0; }
   const char* selectionReason() const { return "not prepared"; }
 };
-bool rejects(bool selboot, int medium, uint8_t flags, uint8_t sd, uint8_t selflags = 2) {
+bool rejects(bool selboot, int medium, uint8_t flags, uint8_t sd) {
   struct { Store fetch_store; } c = {{medium}};
   struct { uint8_t storage_flags, optional_sd_app_storage; } bl = {flags, sd};
   char reply[160];
@@ -154,13 +155,13 @@ bool rejects(bool selboot, int medium, uint8_t flags, uint8_t sd, uint8_t selfla
 int main() {
   assert(!rejects(false, 2, 0x1f, 1));
   assert(rejects(false, 2, 0x1e, 0));
-  assert(rejects(false, 2, 0x1f, 1, 0));
+  assert(rejects(false, 2, 0x1f, 0));
   assert(!rejects(false, 1, 0x1e, 0));
   assert(rejects(false, 1, 0x0a, 0));
   assert(!rejects(false, 0, 0x0a, 0));
   assert(rejects(false, 3, 0x1f, 1));
   for (int medium = 0; medium < 4; ++medium)
-    assert(!rejects(true, medium, 0x0a, 0, 0)); // privileged path is internal, never SD
+    assert(!rejects(true, medium, 0x0a, 0)); // privileged path is internal, never SD
 }
 ''', ("OTA_RAK15002_SD_STORE",))
 

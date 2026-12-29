@@ -465,9 +465,9 @@ int main() {
                     trim.full_repeater_replies(self.pack, relative,
                                             source + '\nsnprintf(reply, 64, "new unreviewed message");')
                 records.extend(calls)
-            self.assertEqual(len(records), 318)
+            self.assertEqual(len(records), 316)
             replies = [r['texts'][0] for r in records]
-            self.assertIn('signed update for this tracker required', replies)
+            self.assertIn('update for this tracker required', replies)
             self.assertIn('tracker file size mismatch', replies)
             header = (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_text(encoding='ascii')
         self.check_ota_wrappers('', records, header, 'MESH_REPEATER_CLI_PACKING')
