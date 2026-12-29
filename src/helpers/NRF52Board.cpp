@@ -9,8 +9,13 @@
 #include "nrf52/SoftDeviceState.h"
 #if MESH_NRF52_OPTIONAL_S140
 #include "nrf52/OptionalS140.h"
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
 #include "ota/OtaResident.h"
+#if defined(GP37_ENCODE_ACTIVE)
+#include "ota/OtaBlInfo.h"
+#include "ota/Multihash.h"
+extern "C" bool mesh_encode_s140(void);
+#endif
 #endif
 #endif
 #include "nrf52/SleepCycleState.h"
@@ -103,7 +108,10 @@ static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
 #if defined(MESH_GP37_BLE_RECOVERY)
   const uint32_t entry = NRF_POWER->GPREGRET;
   mesh::ota::ota_s140_loan = gp37_capture_route(entry);
-  if (entry == GP37_SD_ACTIVE || entry == GP37_LOAN_ACTIVE) NRF_POWER->GPREGRET = 0;
+#if defined(MESH_GP37_STANDARD_PACK)
+  mesh::ota::ota_full_loan = entry == GP37_FULL_ACTIVE;
+#endif
+  if (entry == GP37_SD_ACTIVE || mesh::ota::ota_s140_loan) NRF_POWER->GPREGRET = 0;
 #endif
 #if MESH_NRF52_OPTIONAL_S140
   if (!mesh_nrf52_has_s140()) {
@@ -111,6 +119,19 @@ static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
     SCB->VTOR = reinterpret_cast<uintptr_t>(__flash_arduino_start);
     __DSB();
     __ISB();
+  }
+#endif
+#if defined(GP37_ENCODE_ACTIVE)
+  if (entry == GP37_ENCODE_ACTIVE) {
+    NRF_POWER->GPREGRET = 0;
+    const auto caps = mesh::ota::ota_bootloader_ram_caps();
+    if (caps.removal && caps.resident_pins && mesh::ota::ota_s140_intact() && mesh_encode_s140()) {
+      uint8_t digest[32];
+      mesh::ota::mh32(digest, reinterpret_cast<const uint8_t*>(0xD4000u), 0x19000);
+      if (!memcmp(digest, caps.resident_pins + 32, 32)) NRF_POWER->GPREGRET = GP37_LOAN_REQUEST;
+    }
+    NRF_POWER->RESETREAS = NRF_POWER->RESETREAS;
+    NVIC_SystemReset();
   }
 #endif
   regulator_reset_reason = NRF_POWER->RESETREAS;
@@ -241,7 +262,7 @@ bool NRF52Board::rebootToUf2Bootloader() {
 }
 
 bool NRF52Board::supportsLegacyBleDfuEntry() const {
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   // The loader may start Nordic Legacy DFU only with the verified S140
   // outside a loan, independently of the current app's SVC route.
   if (!mesh::ota::ota_s140_intact() || mesh::ota::ota_s140_loan) return false;
@@ -261,7 +282,7 @@ bool NRF52Board::supportsLegacyBleDfuEntry() const {
 }
 
 bool NRF52Board::rebootToBleBootloader(bool legacy_only) {
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (!legacy_only) return false;
 #elif MESH_NRF52_OPTIONAL_S140
   if (!mesh_nrf52_has_s140()) return false;

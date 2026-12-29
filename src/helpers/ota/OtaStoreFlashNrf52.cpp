@@ -11,7 +11,7 @@
 #endif
 #include "OtaBlInfo.h"
 #include "MotaContainer.h"
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
 #include "Multihash.h"
 #endif
 #include "OtaDebug.h"
@@ -175,7 +175,7 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
         stage_ceiling != MOTA_NRF52_APP_END || image_size > RESIDENT_APP_LIMIT) return false;
 #if defined(MESH_GP37_STANDARD_PACK)
     if (!mota_preapp_loader_present() || !ota_resident_pins()) return false;
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
     // A field loader can also boot an ordinary application via S140.
     // Do not lend a single page until this exact running image is paired.
     if (ota_resident_pins()) {
@@ -222,7 +222,7 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
                                ota_preapp_capacity(ram_caps);
 #if defined(MOTA_PREAPP_PAGES)
         _planned_preapp_pages = mota_nrf52_preapp_pages(ram_len, ota_preapp_capacity(ram_caps));
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
         // Only sacrifice the dormant stack if even a settings-only plan
         // cannot fit. Never change mappings partway through a download.
         if (_planned_preapp_pages && ota_s140_intact() &&
@@ -256,7 +256,7 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
 #endif
   }
 #if defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (!ota_s140_intact() || ota_s140_loan) return false;
 #endif
   if (!is_full || image_size != 40u * 1024u || payload_size != 40u * 1024u ||
@@ -293,12 +293,19 @@ static inline const uint8_t* flash_view(uint32_t address) {
   return (const uint8_t*)(uintptr_t)address;
 }
 
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
 // A reset always rechecks all 37 pages. The low area can contain a partial
 // transfer (including coincidental S140 header words) after power loss.
 bool ota_s140_loan = false;
 static int8_t s140_intact = -1;
+#if defined(MESH_GP37_STANDARD_PACK)
+bool ota_full_loan = false;
+extern "C" bool mota_full_loan(void) {
+  return ota_full_loan && ota_s140_loan && !mesh_nrf52_has_s140() && ota_bootloader_ram_caps().removal;
+}
+#else
 static int8_t zephyr_intact = -1;
+#endif
 
 bool ota_s140_intact() {
   if (s140_intact < 0) {
@@ -314,12 +321,16 @@ const uint8_t* ota_resident_pins() {
 }
 
 bool ota_zephyr_intact() {
+#if defined(MESH_GP37_STANDARD_PACK)
+  return false;
+#else
   if (zephyr_intact < 0) {
     uint8_t digest[32];
     mh32(digest, flash_view(RESIDENT_START), RESIDENT_ZEPHYR_SIZE);
     zephyr_intact = !memcmp(digest, ZEPHYR_SHA256, sizeof(digest));
   }
   return zephyr_intact != 0;
+#endif
 }
 
 extern "C" uint32_t mota_gp37_storage_begin(void) {
@@ -328,6 +339,9 @@ extern "C" uint32_t mota_gp37_storage_begin(void) {
 #endif
 #if defined(MESH_GP37_LOCAL_PACK)
   if (!ota_s140_loan) return MOTA_PREAPP_END;
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (mota_full_loan()) return RESIDENT_START;
+#endif
   static int8_t verified = -1;
   if (verified < 0) {
     const auto* pins = ota_resident_pins();
@@ -632,7 +646,7 @@ bool OtaStoreFlashNrf52::begin(uint32_t total_size) {
     }
 #if defined(MOTA_PREAPP_PAGES)
     uint32_t available = ota_preapp_capacity(caps);
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
     if (!planned_preapp_pages && ota_s140_intact()) {
       if (ram_len > MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL +
                     ota_settings().inspect().bytes()) return false;
@@ -711,7 +725,7 @@ uint32_t OtaStoreFlashNrf52::spill_address(uint32_t offset) const {
     const uint32_t flash = MOTA_PREAPP_END - start;
     return offset < flash ? start + offset : MOTA_LOW_RAM_START + (offset - flash);
 #endif
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
     if (ota_zephyr_intact()) return RESIDENT_TAIL_START + offset;
 #endif
     return MOTA_PREAPP_BEGIN + offset;
@@ -751,7 +765,7 @@ bool OtaStoreFlashNrf52::write_spill(uint32_t offset, const uint8_t* data, uint3
       {
         if (!mota_preapp_span(address, n)) return false;
         const int written = mesh_flash_nrf5x_write_preapp(address, data, n);
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
         // Invalidate the cached identity even if the first physical write
         // fails. The next probe distinguishes a torn page from intact S140.
         if (s140_intact == 1) s140_intact = -1;
@@ -906,7 +920,7 @@ bool OtaStoreFlashNrf52::preapp_layout_matches() const {
   // needed dedicated pages first, even if settings alone would suffice.
   const OtaRamCaps caps = ota_bootloader_ram_caps();
   if (spill_bytes() <= MOTA_NRF52_WORK_SPILL) return !_preapp_pages;
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (!_preapp_pages) return caps.settings_spill && ota_s140_intact();
 #endif
   return caps.settings_spill && (ota_preapp_capacity(caps) != 0) == (_preapp_pages != 0) &&

@@ -58,7 +58,10 @@ MOTA_CODEC_FULL = 0
 MOTA_CODEC_SEQUENTIAL = 1
 MOTA_CODEC_IN_PLACE = 2
 MOTA_CODEC_IN_PLACE_UPKR = 3
-SD06_TARGETS = {(0x5A340120, "RAK_3401"), (0x5A009620, "Heltec_t096")}
+_sd06 = importlib.util.spec_from_file_location("sd06", Path(__file__).resolve().parents[1] / "mota" / "sd06.py")
+sd06_profiles = importlib.util.module_from_spec(_sd06)
+_sd06.loader.exec_module(sd06_profiles)
+SD06_TARGETS = sd06_profiles.TARGETS
 NRF52_PREAPP_SPILL = 24 * 4096
 NRF52_GP37_PREAPP_SPILL = 37 * 4096
 NRF52_PACKED_SPILL = 12 * 4096
@@ -66,10 +69,9 @@ NRF52_LOW_RAM = 5 * 4096
 GP37_RECOVERY_SPILLS = (NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL)
 GP37_RETAINED_SPILLS = tuple(n + NRF52_LOW_RAM for n in GP37_RECOVERY_SPILLS)
 GP37_PACKED_SPILLS = (NRF52_PACKED_SPILL, NRF52_PACKED_SPILL + NRF52_LOW_RAM)
-GP37_SPILLS = GP37_RECOVERY_SPILLS + GP37_RETAINED_SPILLS + GP37_PACKED_SPILLS
+GP37_SPILLS = GP37_RECOVERY_SPILLS + GP37_RETAINED_SPILLS + GP37_PACKED_SPILLS + (43 * 4096,)
 GP24_TARGETS = {(0x5A340100, "RAK_3401"), (0x5A009600, "Heltec_t096")}
-GP37_TARGETS = {(0x5A340120, "RAK_3401"), (0x5A009620, "Heltec_t096"),
-                (0x5A340110, "RAK_3401"), (0x5A009610, "Heltec_t096"),
+GP37_TARGETS = set(SD06_TARGETS) | {(0x5A340110, "RAK_3401"), (0x5A009610, "Heltec_t096"),
                 (0x5A056210, "GAT562_30S_Mesh_Kit"), (0x5A000210, "Heltec_tower_v2")}
 GP_PROFILES = {
     **{key: (b"MCRFSD24", NRF52_PREAPP_SPILL) for key in GP24_TARGETS},
@@ -1186,9 +1188,9 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
         (info.target_id, info.hw_id) not in GP_PROFILES or info.hw_id != target.hw_id
         or target.platform != "nrf52" or target.nrf_external
         or info.is_full or (not upkr and info.codec_id != MOTA_CODEC_IN_PLACE)
-        or info.image_size > 696 * 1024
+        or info.image_size > sd06_profiles.app_limit(SD06_TARGETS.get((info.target_id, info.hw_id), 37))
     ):
-        return False, "GP24/GP37 requires a matching internal in-place delta up to 696 KiB including EndF"
+        return False, "GP24/GP37 needs a matching internal delta within the board's application size limit including EndF"
     if info.hw_id and target.hw_id and info.hw_id != target.hw_id:
         return False, f"hardware {info.hw_id!r}, destination is {target.hw_id!r}"
     if info.block_size > target.max_block_size:
@@ -1578,11 +1580,12 @@ def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> 
             base.body_hash != target.base_hash or profile is None):
         return False
     library = bootloader_library()
-    expected = library.Nrf52Layout(0x26000, 0xED000, 0xED000, library.NRF52_LAYOUT_FLAG_HYBRID_RAM)
+    pages = SD06_TARGETS.get((target.target_id, target.hw_id), 37)
+    expected = library.Nrf52Layout((pages + 1) * 4096, 0xED000, 0xED000, library.NRF52_LAYOUT_FLAG_HYBRID_RAM)
     for identity in (base, new):
         if (identity.target_id, identity.hw_id) != (target.target_id, target.hw_id):
             return False
-        if (len(identity.image) > library.NRF52_GP_APP_LIMIT or
+        if (len(identity.image) > sd06_profiles.app_limit(pages) or
                 library.parse_nrf52_layout(identity.image) != expected or
                 profile[0] not in identity.image[:-ENDF_SIZE - library.NRF52_LAYOUT_LEN]):
             return False
@@ -1594,7 +1597,7 @@ def preapp_spill_eligible(target: TargetInfo, base: EndFInfo, new: EndFInfo) -> 
         spills = gp37_image_spills(base.image)
         if not spills or spills != gp37_image_spills(new.image):
             return False
-        if spills[0] in GP37_PACKED_SPILLS and target.hw_id not in ("RAK_3401", "Heltec_t096"):
+        if not sd06 and spills[0] in GP37_PACKED_SPILLS and target.hw_id not in ("RAK_3401", "Heltec_t096"):
             return False
     return True
 
@@ -1604,7 +1607,7 @@ def live_staging_spill(reply: str, *, allowed_preapp: int | tuple[int, ...] = 0)
     match = re.fullmatch(
         r"(?:>[ \t]*)?OTA[ \t]+RAM:[ \t]+hybrid=1[ \t]+abi=1[ \t]+record=72"
         r"[ \t]+arena=65536[ \t]+spill=([1-9][0-9]{0,4})"
-        rf"(?:[ \t]+preapp=({NRF52_PACKED_SPILL}|{NRF52_PREAPP_SPILL}|{NRF52_GP37_PREAPP_SPILL})"
+        rf"(?:[ \t]+preapp=({NRF52_PACKED_SPILL}|{NRF52_PREAPP_SPILL}|{NRF52_GP37_PREAPP_SPILL}|155648)"
         rf"(?:[ \t]+lowram=({NRF52_LOW_RAM}))?)?",
         reply.strip(), re.IGNORECASE | re.ASCII,
     )
@@ -1651,10 +1654,11 @@ def gp37_spill_required(info: MotaInfo) -> int:
 
     memory, segment, shift, old, new = (size() for _ in range(5))
     minimum = (max(old + 8192, new) + 4095) & ~4095
-    available = 0xED000 - 0x26000 - memory
+    pages = SD06_TARGETS.get((info.target_id, info.hw_id), 37)
+    available = 0xED000 - (pages + 1) * 4096 - memory
     if (segment != 4096 or memory % 4096 or shift < 8192 or shift % 4096
-            or not 0 < old <= min(696 * 1024, memory - shift)
-            or not 0 < new <= min(696 * 1024, memory) or new != info.image_size
+            or not 0 < old <= min(sd06_profiles.app_limit(pages), memory - shift)
+            or not 0 < new <= min(sd06_profiles.app_limit(pages), memory) or new != info.image_size
             or available < 4096):
         raise OtaError("Invalid GP37 in-place geometry")
     required = max(0, len(info.blob) - available - 65536)
@@ -1803,10 +1807,14 @@ def prepare_package(
             if target.target_id in GP_TARGET_IDS:
                 if not profile or not preapp_spill_eligible(target, base, new_identity):
                     raise OtaError("GP24/GP37 requires matching paired "
-                                   "internal hybrid images at 0x26000, up to 696 KiB each including EndF")
+                                   "internal hybrid images matching the S140 application base and size limit including EndF")
                 allowed_preapp = profile[1]
                 if profile[1] == NRF52_GP37_PREAPP_SPILL:
                     allowed_preapp = gp37_image_spills(base.image)
+                    pages = SD06_TARGETS.get((target.target_id, target.hw_id))
+                    if pages and all(img.image[:-ENDF_SIZE - 24].endswith(sd06_profiles.REMOVAL)
+                                     for img in (base, new_identity)):
+                        allowed_preapp += ((pages + 5) * 4096,)
                 if preapp_spill and profile[1] == NRF52_GP37_PREAPP_SPILL and (
                     read_ram is None or live_staging_spill(read_ram(), allowed_preapp=allowed_preapp)
                     != (args.settings_spill, preapp_spill)

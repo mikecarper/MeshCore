@@ -74,6 +74,8 @@ if legacy_flash == "1":
         raise RuntimeError("legacy flash OTA requires a qualified internal nRF52 OTA target")
 
 if requested:
+    if effective_defines().get("MESH_GP37_STANDARD_PACK") == "1":
+        env.AppendUnique(SRC_FILTER=["+<helpers/ota/OtaPreApp.c>"])
     board = env.BoardConfig()
     # Most variants inherit the framework's top-level ``build.ldscript``.
     # A few otherwise ordinary Adafruit nRF52840 boards (notably Keepteen LT1)

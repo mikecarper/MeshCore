@@ -34,22 +34,31 @@ static uint32_t g_app_size = 0x80000u;
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
 // Use separate storage for low addresses protected by the host kernel.
 // Derive offsets independently from the production profile definitions.
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
 static constexpr uint32_t low_start = 0x1000;
+#if defined(MESH_GP37_STANDARD_PACK)
+static constexpr char loader_markers[] = "MOTAFS01" MOTA_PREAPP_MARKER "MOTASD06";
+#else
 static constexpr char loader_markers[] = "MOTAFS01MOTAGP37MOTASD02";
+#endif
 #else
 static constexpr uint32_t low_start = 0xE000;
 static constexpr char loader_markers[] = "MOTAFS01MOTAGP24MOTASD01";
 #endif
-static uint8_t g_tail[0x26000 - low_start];
+static uint8_t g_tail[MOTA_PREAPP_END - low_start];
 static uint8_t* tail_view(uint32_t address) {
-  CHECK(address >= low_start && address < 0x26000);
+  CHECK(address >= low_start && address < MOTA_PREAPP_END);
   return g_tail + (address - low_start);
 }
 #define MOTA_TEST_PREAPP_VIEW(address) tail_view(address)
 
 extern "C" bool mota_preapp_loader_present(void) {
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_STANDARD_PACK)
+  const auto* end = reinterpret_cast<const uint8_t*>(0xFE000u);
+  for (auto* p = reinterpret_cast<const uint8_t*>(0xF4000u); p <= end - 92; p += 4)
+    if (!std::memcmp(p, loader_markers, 24) && mota_gp37_pins(p + 16, end - p - 16)) return true;
+  return false;
+#elif MOTA_PREAPP_PAGES >= 37
   auto* p = reinterpret_cast<uint8_t*>(0xF4000u + 48);
 #if defined(MESH_GP37_RETAIN_LOW_RAM) && !defined(MESH_GP37_LOCAL_PACK)
   if (std::memcmp(p, "MOTALR20", 8)) return false;
@@ -81,7 +90,7 @@ static int write_mapped_flash(uint32_t address, const void* data, uint32_t lengt
   }
   void* dst = reinterpret_cast<void*>(static_cast<uintptr_t>(address));
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-  if (address < 0x26000) dst = tail_view(address);
+  if (address < MOTA_PREAPP_END) dst = tail_view(address);
 #endif
   std::memcpy(dst, data, length);
   return static_cast<int>(length);
@@ -98,10 +107,10 @@ extern "C" int flash_nrf5x_write(uint32_t address, const void* data,
 extern "C" int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data,
                                               uint32_t length) {
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-  CHECK(address >= low_start && uint64_t(address) + length <= 0x26000u);
+  CHECK(address >= low_start && uint64_t(address) + length <= MOTA_PREAPP_END);
   CHECK(mota_preapp_loader_present() && mota_preapp_no_softdevice());
 #else
-  CHECK(address >= 0x16000u && uint64_t(address) + length <= 0x26000u);
+  CHECK(address >= 0x16000u && uint64_t(address) + length <= MOTA_PREAPP_END);
 #endif
   CHECK(mota_preapp_span(address, length));
   return write_mapped_flash(address, data, length);
@@ -185,6 +194,9 @@ static void install_bootloader_capabilities() {
   mota_hybrid_wr32(ram_cap + 12, MOTA_NRF52_HYBRID_RAM_SIZE);
 }
 
+#if defined(MESH_GP37_STANDARD_PACK)
+#include "sd06_return.inc"
+#else
 static std::vector<uint8_t> patterned_container(uint32_t total) {
   using namespace mesh::ota;
   std::vector<uint8_t> bytes(total);
@@ -1534,3 +1546,4 @@ int main(int argc, char** argv) {
 #endif
   return 0;
 }
+#endif

@@ -13,7 +13,7 @@
 
 // Preserve the internal bootloader-update identity and hybrid fallback.
 // Only application receivers with the dedicated retained handoff can opt in.
-#if defined(NRF52_PLATFORM) && defined(OTA_HYBRID_RAM_STORE) && defined(OTA_FLASH_STORE) && !defined(OTA_SEEDER_ONLY)
+#if defined(NRF52_PLATFORM) && defined(OTA_HYBRID_RAM_STORE) && defined(OTA_FLASH_STORE) && !defined(OTA_SEEDER_ONLY) && !defined(MESH_GP37_STANDARD_PACK)
 #if defined(T1000_E)
 #define MOTA_TRACKER_STAGE 0x55u
 #define MOTA_TRACKER_STAGE_MARKER "MCT1OTA1"
@@ -88,10 +88,12 @@ static const uint32_t MOTA_NRF52_MAX_SETTINGS_SPILL =
 #if !MOTA_SETTINGS_ENABLED
 #error "Pre-application storage requires hybrid staging and settings spill"
 #endif
-static_assert(MOTA_PREAPP_END == MOTA_NRF52_APP_BASE_S140_V6 &&
+static_assert(MOTA_PREAPP_END == (MOTA_PREAPP_PAGES == 38 ? MOTA_NRF52_APP_BASE_S140_V7 : MOTA_NRF52_APP_BASE_S140_V6) &&
               MOTA_PREAPP_BYTES == MOTA_PREAPP_PAGES * MOTA_NRF52_FLASH_PAGE,
               "fixed split layout changed");
-#if defined(MESH_GP37_LOCAL_PACK)
+#if defined(MESH_GP37_STANDARD_PACK)
+static constexpr uint32_t MOTA_NRF52_PREAPP_SPILL = MOTA_FULL_SPILL;
+#elif defined(MESH_GP37_LOCAL_PACK)
 static constexpr uint32_t MOTA_NRF52_PREAPP_SPILL = MOTA_PACKED_SPILL;
 #else
 static constexpr uint32_t MOTA_NRF52_PREAPP_SPILL = MOTA_PREAPP_BYTES + MOTA_LOW_RAM_BYTES;
@@ -125,9 +127,11 @@ static const uint32_t MOTA_NRF52_HYBRID_RAM_SIZE  = 0x00010000u;
 inline uint8_t mota_nrf52_preapp_pages(uint32_t ram_len, uint32_t available) {
   const uint32_t start = MOTA_NRF52_HYBRID_RAM_SIZE + MOTA_NRF52_WORK_SPILL;
   if (ram_len <= start) return 0;
-#if defined(MESH_GP37_LOCAL_PACK)
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (available != mota_local_spill()) return 0;
+#elif defined(MESH_GP37_LOCAL_PACK)
   if (available != MOTA_PACKED_SPILL) return 0;
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   if (available != MOTA_NRF52_PREAPP_SPILL &&
       available != MOTA_PREAPP_END - MOTA_GP37_ZEPHYR_BEGIN + MOTA_LOW_RAM_BYTES)
     return 0;

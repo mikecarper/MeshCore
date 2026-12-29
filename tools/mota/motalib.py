@@ -378,15 +378,21 @@ def nrf52_hybrid_stage_capacity(app_base: int, app_end: int, stage_ceiling: int,
             not 0 < image_size <= stage_ceiling - app_base or
             not 0 <= settings_spill <= 8 * page or settings_spill % page):
         return 0
-    if preapp_spill and (preapp_spill not in (NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL,
-                                              NRF52_PACKED_S140_SPILL, NRF52_PACKED_RAM_SPILL,
-                                              NRF52_PREAPP_SPILL + NRF52_LOW_RAM_SPILL,
-                                              NRF52_GP37_PREAPP_SPILL + NRF52_LOW_RAM_SPILL) or
-                         app_base != NRF52_APP_BASE_S140_V6 or
-                         app_end - app_base > NRF52_GP_APP_LIMIT or
-                         image_size > NRF52_GP_APP_LIMIT or
-                         settings_spill < 2 * page):
-        return 0
+    if preapp_spill:
+        if app_base == NRF52_APP_BASE_S140_V6:
+            limit = NRF52_GP_APP_LIMIT
+            allowed = (NRF52_PREAPP_SPILL, NRF52_GP37_PREAPP_SPILL,
+                       NRF52_PACKED_S140_SPILL, NRF52_PACKED_RAM_SPILL,
+                       NRF52_PREAPP_SPILL + NRF52_LOW_RAM_SPILL,
+                       NRF52_GP37_PREAPP_SPILL + NRF52_LOW_RAM_SPILL)
+        elif app_base == NRF52_APP_BASE_S140_V7:
+            limit = 688 * 1024
+            allowed = (NRF52_PACKED_RAM_SPILL, 38 * page + NRF52_LOW_RAM_SPILL)
+        else:
+            return 0
+        if (preapp_spill not in allowed or app_end - app_base > limit or
+                image_size > limit or settings_spill < 2 * page):
+            return 0
     floor = max(app_end + 2 * page, app_base + image_size)
     flash = stage_ceiling - (floor + page - 1) // page * page
     return (flash + NRF52_HYBRID_RAM_SIZE + settings_spill + preapp_spill

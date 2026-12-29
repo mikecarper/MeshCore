@@ -70,3 +70,5 @@ Heltec_t114_repeater
 Heltec_t114_room_server
 Heltec_t114_without_display_repeater
 Heltec_t114_without_display_room_server
+RAK_4631_repeater_sd06
+LilyGo_T-Echo-Lite_repeater_sd06

@@ -2198,7 +2198,7 @@ class CompatibilityTests(unittest.TestCase):
             self.assertTrue(ota.compatible_mota(signed, radio)[0])
             self.assertFalse(ota.compatible_mota(signed, dataclasses.replace(radio, nrf_qspi=True))[0])
             for bad in (dataclasses.replace(signed, image_size=712705),
-                        dataclasses.replace(signed, hw_id="RAK4631"),
+                        dataclasses.replace(signed, hw_id="WRONG_BOARD"),
                         dataclasses.replace(signed, codec_id=ota.MOTA_CODEC_SEQUENTIAL)):
                 self.assertFalse(ota.compatible_mota(bad, radio)[0])
 
@@ -8184,7 +8184,9 @@ class Rak3401KnownUnsafeReleaseTests(unittest.TestCase):
 
 class PreappSpillTests(unittest.TestCase):
     def test_only_matched_internal_hybrid_images_are_eligible(self):
-        def image(hw, tid, *, base=0x26000, flags=0x10, marker=None, size=1024):
+        def image(hw, tid, *, base=None, flags=0x10, marker=None, size=1024):
+            if base is None:
+                base = (ota.SD06_TARGETS.get((tid, hw), 37) + 1) * 4096
             if marker is None:
                 marker = ota.GP_PROFILES.get((tid, hw), (b"MCRFSD24",))[0]
                 if (tid, hw) in ota.SD06_TARGETS:
@@ -8193,11 +8195,13 @@ class PreappSpillTests(unittest.TestCase):
             return ota.parse_endf(firmware(marker.ljust(size - 80, b"A") + layout, VERSION_OLD, tid, hw))
 
         for (tid, hw), (marker, _) in ota.GP_PROFILES.items():
+            pages = ota.SD06_TARGETS.get((tid, hw), 37)
+            limit = (688 if pages == 38 else 696) * 1024
             good = image(hw, tid)
             receiver = dataclasses.replace(target(platform="nrf52", base_hash=good.body_hash),
                                            target_id=tid, hw_id=hw)
             self.assertTrue(ota.preapp_spill_eligible(receiver, good, good))
-            self.assertTrue(ota.preapp_spill_eligible(receiver, good, image(hw, tid, size=712704)))
+            self.assertTrue(ota.preapp_spill_eligible(receiver, good, image(hw, tid, size=limit)))
             for changes in (
                 dict(platform="esp32"), dict(nrf_qspi=True), dict(nrf_sd=True), dict(hw_id=None),
                 dict(base_hash=b"\0" * 8),
@@ -8205,10 +8209,10 @@ class PreappSpillTests(unittest.TestCase):
                 self.assertFalse(ota.preapp_spill_eligible(
                     dataclasses.replace(receiver, **changes), good, good))
             for bad in (
-                image(hw, tid, base=0x27000), image(hw, tid, flags=0), image(hw, tid, flags=0x14),
+                image(hw, tid, base=0x26000 if pages == 38 else 0x27000), image(hw, tid, flags=0), image(hw, tid, flags=0x14),
                 image(hw, tid, flags=0x30), image(hw, tid, marker=b"MCRFSD23"),
                 image(hw, tid, marker=b"MCRFSD37" if marker == b"MCRFSD24" else b"MCRFSD24"),
-                image(hw, tid, size=712705), image(hw, TARGET), image("RAK4631", tid),
+                image(hw, tid, size=limit + 1), image(hw, TARGET), image("WRONG_BOARD", tid),
                 image(hw, 0x5A009600 if hw == "RAK_3401" else 0x5A340100),
                 ota.parse_endf(firmware(b"A" * 128, VERSION_OLD, tid, hw)),
             ):

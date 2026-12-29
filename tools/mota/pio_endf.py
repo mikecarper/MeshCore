@@ -26,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "tools", "mota"))  # noqa: F821
 import motalib as ml
+import sd06
 
 
 def _apply_forced_lora_ota_overlay() -> None:
@@ -387,7 +388,7 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
                      ml.nrf52_stage_ceiling_for_layout(linked_app_end, internal_extrafs))
     # Tracker applications keep the internal bootloader-update ABI. A
     # matching OTAFIX marker selects a LittleFS file for application OTA.
-    tracker_store = (hybrid_ram and not seeder_only and _cppdef("OTA_FLASH_STORE") is not None and
+    tracker_store = (_cppdef("MESH_GP37_STANDARD_PACK") is None and hybrid_ram and not seeder_only and _cppdef("OTA_FLASH_STORE") is not None and
                      (_cppdef("MESH_TRACKER_X1") is not None or _cppdef("T1000_E") is not None))
     layout_flags = ((ml.NRF52_LAYOUT_FLAG_SD if sd_backed else 0) |
                     (ml.NRF52_LAYOUT_FLAG_QSPI if qspi_backed and not auto_store else 0) |
@@ -397,6 +398,17 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
                     (ml.NRF52_LAYOUT_FLAG_AUTO_STORE if auto_store or tracker_store else 0))
     layout = ml.Nrf52Layout(app_start, linked_app_end, stage_ceiling, layout_flags)
     body = ml.ensure_nrf52_layout(endf_free_body, layout)
+    if _cppdef("MESH_GP37_STANDARD_PACK") is not None:
+        identity = _firmware_ident()
+        pages = sd06.TARGETS.get((identity.target_id, identity.hw_id))
+        if (not pages or app_start != (pages + 1) * 4096 or layout_flags != ml.NRF52_LAYOUT_FLAG_HYBRID_RAM
+                or stage_ceiling != 0xED000 or linked_app_end != stage_ceiling):
+            raise RuntimeError("SD06 requires the exact board, S140 version and internal hybrid receiver")
+        code = body[:-ml.NRF52_LAYOUT_LEN]
+        if not code.endswith(sd06.REMOVAL):
+            body = code + sd06.REMOVAL + body[-ml.NRF52_LAYOUT_LEN:]
+        if len(body) + 56 > sd06.app_limit(pages):
+            raise RuntimeError("SD06 receiver overlaps the S140 recovery copy")
     ident = _firmware_ident()
     if mode:
         sys.path.insert(0, os.path.join(env["PROJECT_DIR"], "scripts"))

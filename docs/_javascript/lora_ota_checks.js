@@ -291,9 +291,35 @@
     return +match[1];
   }
   // A layout marker alone cannot grant access to the SoftDevice region.
+  // Mirror tools/mota/sd06.py. A board ID alone cannot establish the
+  // application base, maximum size or live storage state.
+  const sd06Boards = new Map([
+    [0x5A056220, ['GAT562_30S_Mesh_Kit', 37]],
+    [0x5A100120, ['Mesh_pocket', 37]],
+    [0x5A000220, ['Heltec_tower_v2', 37]],
+    [0x5A009620, ['Heltec_t096', 37]],
+    [0x5A000120, ['Heltec_t1', 37]],
+    [0x5A011420, ['Heltec_t114', 37]],
+    [0x5A100220, ['KeepteenLT1', 37]],
+    [0x5A100320, ['LilyGo_T-Echo', 37]],
+    [0x5A100420, ['LilyGo_T-Echo-Lite', 37]],
+    [0x5A100520, ['MeshTracker_X1', 38]],
+    [0x5A100620, ['Minewsemi_me25ls01', 38]],
+    [0x5A100720, ['PCA10056', 37]],
+    [0x5A100820, ['ProMicro', 37]],
+    [0x5A100920, ['SenseCap_Solar', 38]],
+    [0x5A100020, ['t1000e', 38]],
+    [0x5A101120, ['ThinkNode_M1', 37]],
+    [0x5A101320, ['ThinkNode_M3', 37]],
+    [0x5A101620, ['ThinkNode_M6', 37]],
+    [0x5A101720, ['WioTrackerL1', 38]],
+    [0x5A340120, ['RAK_3401', 37]],
+    [0x5A463120, ['RAK4631', 37]],
+    [0x5A101820, ['RAK_WisMesh_Tag', 37]],
+    [0x5A101920, ['Xiao_nrf52', 38]],
+  ]);
   const gp37Boards = new Map([
-    [0x5A340120, ['RAK_3401', 'RESIDENT_RAK3401']],
-    [0x5A009620, ['Heltec_t096', 'RESIDENT_T096']],
+    ...Array.from(sd06Boards, ([id, [hw]]) => [id, [hw, 'RESIDENT_SD06']]),
     [0x5A340110, ['RAK_3401', 'RESIDENT_RAK3401']],
     [0x5A009610, ['Heltec_t096', 'RESIDENT_T096']],
     [0x5A056210, ['GAT562_30S_Mesh_Kit', 'RESIDENT_GAT562_30S']],
@@ -306,7 +332,7 @@
   function internalDelta(info) {
     return info.codecId === 2 || (info.codecId === 3 && info.signed === true &&
       info.flags === 2 && (!gpProfile(info.targetId, info.hwId) ||
-      [0x5A340120,0x5A009620].includes(info.targetId)));
+      sd06Boards.has(info.targetId)));
   }
   function gpProfile(targetId, hwId) {
     const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;
@@ -315,7 +341,9 @@
     if (gp37 ? !gp37ResidentId(targetId, hwId) :
         hwId !== (targetId === 0x5A340100 ? 'RAK_3401' : 'Heltec_t096'))
       throw Error('GP24/GP37 target does not match the hardware');
-    return gp37 ? {name:'GP37',marker:'MCRFSD37',preapp:151552} :
+    const pages = sd06Boards.get(targetId)?.[1];
+    return gp37 ? {name:'GP37',marker:'MCRFSD37',preapp:(pages || 37)*4096,
+                    ...(pages ? {sd06:true,app:(pages+1)*4096,limit:(pages===38?688:696)*1024} : {})} :
                   {name:'GP24',marker:'MCRFSD24',preapp:98304};
   }
   function localPack(dest,reply) {
@@ -323,7 +351,9 @@
     if(!/restore=local|MCRFPK/.test(text))return null;
     const match=/^resident=(s140|packed) loan=(on|off) preapp=(0|49152)(?: lowram=(0|20480))? restore=local MCRFSD37 MCRFPK0([456])$/.exec(text);
     const active=match?.[1]==='packed',extended=match?.[5]!=='4';
-    const ids=match?.[5]==='6'?[0x5A340120,0x5A009620]:[0x5A340110,0x5A009610];
+    if (sd06Boards.has(dest.targetId) && text.startsWith('resident=absent '))
+      throw Error('S140 has been removed. Use the LoRa CLI for updates or signed S140 recovery.');
+    const ids=match?.[5]==='6'?[...sd06Boards.keys()]:[0x5A340110,0x5A009610];
     if(!match||!ids.includes(dest.targetId)||!gp37ResidentId(dest.targetId,dest.hwId)||
        active!==(match[2]==='on')||+match[3]!== (active?49152:0)||
        (extended?+match[4]!== (active?20480:0):match[4]!==undefined))
@@ -454,9 +484,10 @@
     if (info.isBootloader) throw Error('Bootloader updates are not supported by this updater');
     if (info.signed && !verifiedSigner) throw Error('A signed package requires its full trusted signing key');
     if (info.targetId !== dest.targetId || info.hwId !== dest.hwId) throw Error('Package hardware or target does not match');
-    if (gpProfile(dest.targetId, dest.hwId) &&
-        (!dest.nrf || dest.external || !info.signed || !verifiedSigner || !internalDelta(info) || info.isFull || info.imageSize > 696*1024))
-      throw Error('GP24/GP37 requires a signed internal in-place delta up to 696 KiB including EndF');
+    const profile = gpProfile(dest.targetId, dest.hwId);
+    if (profile &&
+        (!dest.nrf || dest.external || !info.signed || !verifiedSigner || !internalDelta(info) || info.isFull || info.imageSize > (profile.limit || 696*1024)))
+      throw Error('GP24/GP37 requires a signed internal in-place delta within the board size limit including EndF');
     if (info.fwVersion < dest.version || (info.fwVersion === dest.version &&
         !(options.allowSameVersion === true && !info.isFull && internalDelta(info))))
       throw Error('Package is not newer than the installed firmware');
@@ -647,9 +678,9 @@
     const minimum = base && Number.isSafeInteger(info.imageSize) && info.imageSize > 0
       ? Math.max(align(Number(base[1])) + 8192, align(info.imageSize)) : null;
     if (gp && !(info.signed === true && info.targetId === dest.targetId && info.hwId === dest.hwId &&
-        plan.app === 0x26000 && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
-        base && Number(base[1]) === plan.fromSize && plan.fromSize <= 696*1024 &&
-        minimum && info.imageSize <= 696*1024))
+        plan.app === (gp.app || 0x26000) && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
+        base && Number(base[1]) === plan.fromSize && plan.fromSize <= (gp.limit || 696*1024) &&
+        minimum && info.imageSize <= (gp.limit || 696*1024)))
       throw Error(gp.name + ' patch does not match the running image geometry');
     const geometry = {minimum, workspace:plan.memorySize, available:ceiling-plan.app-plan.memorySize, gp};
     if (needsHybridRam(plan, info)) confirmHybridRam(hybridRamReply);

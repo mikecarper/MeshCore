@@ -1,6 +1,6 @@
 #include "OtaManager.h"
 #include "OtaResident.h"
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
 #include "OtaSelf.h"
 #endif
 #if defined(OTA_SETTINGS_SPILL) && defined(OTA_HYBRID_RAM_STORE) && defined(NRF52_PLATFORM)
@@ -2014,7 +2014,7 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
     failFetch(FETCH_ERROR_MANIFEST); return;
   }
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   // A GP37 transfer can displace BLE recovery before install. Authenticate
   // even manual pulls before handing the first byte to the flash store.
   if (_archive_fetch) {

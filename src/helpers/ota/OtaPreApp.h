@@ -3,17 +3,25 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-#if defined(MESH_GP37_STANDARD_PACK) && (!defined(MESH_GP37_LOCAL_PACK) || MOTA_PREAPP_PAGES != 37 || \
+#if defined(MESH_GP37_STANDARD_PACK) && (!defined(MESH_GP37_LOCAL_PACK) || MOTA_PREAPP_PAGES < 37 || \
     !defined(MESH_GP37_BLE_RECOVERY) || (defined(MESH_GP37_RETAIN_LOW_RAM) && !MESH_GP37_RETAIN_LOW_RAM))
 #error "SD06 needs the internal GP37 recovery layout with low RAM"
 #endif
 
-#define MOTA_PREAPP_END   0x26000u
+#if MOTA_PREAPP_PAGES == 38 && defined(MESH_GP37_STANDARD_PACK)
+#define MOTA_PREAPP_END 0x27000u
+#define MOTA_PREAPP_MARKER "MOTAGP38"
+#elif MOTA_PREAPP_PAGES > 37
+#error "Only SD06 supports S140 7.3.0"
+#else
+#define MOTA_PREAPP_END 0x26000u
+#define MOTA_PREAPP_MARKER_V6 "MOTAGP37"
+#endif
 
 // Default only paired GP37 recovery apps to the extended layout. Normalize
 // the legacy opt-out for presence checks in both C and C++ staging code.
 #if !defined(MESH_GP37_RETAIN_LOW_RAM)
-#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES == 37 && defined(MESH_GP37_BLE_RECOVERY)
+#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES >= 37 && defined(MESH_GP37_BLE_RECOVERY)
 #define MESH_GP37_RETAIN_LOW_RAM 1
 #endif
 #elif MESH_GP37_RETAIN_LOW_RAM == 0
@@ -23,7 +31,7 @@
 #endif
 
 #if defined(MESH_GP37_RETAIN_LOW_RAM)
-#if !defined(MESH_GP37_BLE_RECOVERY) || MOTA_PREAPP_PAGES != 37
+#if !defined(MESH_GP37_BLE_RECOVERY) || MOTA_PREAPP_PAGES < 37
 #error "Low RAM staging requires the paired GP37 recovery profile"
 #endif
 // Only while the loader has dispatched the app without S140.
@@ -36,16 +44,18 @@
 // Only the dedicated split layout reserves these pages. The MBR and
 // resident image (including any erased padding) always stay below them.
 // Never search firmware for 0xff or infer ownership from a missing SD.
-#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES == 37
+#if defined(MOTA_PREAPP_PAGES) && MOTA_PREAPP_PAGES >= 37
 #if !defined(MESH_NRF52_RESIDENT_UPDATE) || !MESH_NRF52_OPTIONAL_S140
 #error "GP37 requires the dedicated direct-MBR app and paired loader"
 #endif
 #define MOTA_PREAPP_BEGIN 0x01000u
-#define MOTA_PREAPP_MARKER "MOTAGP37"
+#ifndef MOTA_PREAPP_MARKER
+#define MOTA_PREAPP_MARKER MOTA_PREAPP_MARKER_V6
+#endif
 #define MOTA_RESIDENT_MARKER "MOTASD02"
 #define MOTA_GP37_ZEPHYR_BEGIN 0x0E000u
 #if defined(MESH_GP37_LOCAL_PACK)
-#if !defined(MESH_GP37_BLE_RECOVERY) || (!defined(RAK_3401) && !defined(HELTEC_T096))
+#if !defined(MESH_GP37_BLE_RECOVERY) || (!defined(MESH_GP37_STANDARD_PACK) && !defined(RAK_3401) && !defined(HELTEC_T096))
 #error "Local compression requires the optional S140 BLE repeater on RAK3401 or T096"
 #endif
 #define MOTA_PACKED_BEGIN 0x0D000u
@@ -53,6 +63,19 @@
 #if defined(MESH_GP37_STANDARD_PACK)
 #define MOTA_PACKED_MARKER "MOTASD06"
 #define MOTA_PACKED_STATUS "MCRFPK06"
+#define GP37_FULL_ACTIVE  0x62u
+#define GP37_FULL_REQUEST 0x63u
+#if MOTA_TARGET_ID == 0x5A463120 || MOTA_TARGET_ID == 0x5A100420
+#define GP37_ENCODE_ACTIVE 0x61u
+#endif
+#ifdef __cplusplus
+extern "C"
+#endif
+bool mota_full_loan(void);
+#define MOTA_FULL_SPILL (MOTA_PREAPP_BYTES + MOTA_LOW_RAM_BYTES)
+static inline uint32_t mota_local_spill(void) {
+  return mota_full_loan() ? MOTA_PREAPP_END - MOTA_PREAPP_BEGIN + MOTA_LOW_RAM_BYTES : MOTA_PACKED_FLASH + MOTA_LOW_RAM_BYTES;
+}
 #elif defined(MESH_GP37_RETAIN_LOW_RAM)
 #define MOTA_PACKED_STATUS "MCRFPK05"
 #define MOTA_PACKED_MARKER "MOTASD05"
@@ -125,7 +148,7 @@ static inline bool mota_s140_storage_available(void) {
 
 #if defined(MOTA_PREAPP_PAGES)
 static inline bool mota_preapp_no_softdevice(void) {
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   // Storage admission includes the current dispatch mode and verified stack.
   return mota_s140_storage_available();
 #else
@@ -142,7 +165,12 @@ static inline bool mota_preapp_no_softdevice(void) {
 
 static inline bool mota_preapp_span(uint32_t address, uint32_t size) {
 #if defined(MESH_GP37_LOCAL_PACK)
-  if (address >= MOTA_PACKED_BEGIN || size > MOTA_PACKED_BEGIN - address) return false;
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (!mota_full_loan())
+#endif
+  {
+    if (address >= MOTA_PACKED_BEGIN || size > MOTA_PACKED_BEGIN - address) return false;
+  }
 #endif
   return address >= MOTA_PREAPP_BEGIN && address < MOTA_PREAPP_END &&
          size && size <= MOTA_PREAPP_END - address &&

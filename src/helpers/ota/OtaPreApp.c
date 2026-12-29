@@ -28,7 +28,7 @@ bool mota_preapp_loader_present(void) {
     match = p + 16;
   }
   if (!match || match > end - 16) return false;
-#if MOTA_PREAPP_PAGES == 37 && defined(HELTEC_TOWER_V2)
+#if MOTA_PREAPP_PAGES >= 37 && defined(HELTEC_TOWER_V2)
   if (memcmp(match, "MOTASTOR\x01\x00\x10\x00\x02\x00\x00\x00", 16)) return false;
 #endif
   if (!memcmp(match, "MOTASTOR", 8)) match += 16;
@@ -36,7 +36,7 @@ bool mota_preapp_loader_present(void) {
   if (match > end - 8 || memcmp(match, "MOTALR20", 8)) return false;
   match += 8;
 #endif
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (match > end - 24 || memcmp(match, "MOTAFS01" MOTA_PREAPP_MARKER, 16)) return false;
 #if defined(MESH_GP37_STANDARD_PACK)
   // The SD06 check below includes the target and rejects all older records.
@@ -60,7 +60,7 @@ bool mota_preapp_loader_present(void) {
 }
 
 int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len) {
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (address < mota_gp37_storage_begin()) return -1;
 #endif
   if (!data || !mota_preapp_span(address, len) || SCB->VTOR != MOTA_PREAPP_END ||
@@ -99,5 +99,25 @@ int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t l
     if (flash[i] != page[i]) return -1;
   }
   return (int)len;
+}
+#endif
+
+#if defined(GP37_ENCODE_ACTIVE)
+// Keep ota_s140_encoder.h identical to OTAFIX src/ota_s140_encoder.h.
+// These two boards run the same encoder before starting the scheduler.
+// Only the upper recovery area is writable. The loader authenticates it
+// again before it may overwrite a single byte of S140.
+static void feed_inherited_watchdog(void) {
+  if (NRF_WDT->RUNSTATUS) {
+    for (unsigned mask = NRF_WDT->RREN & 255; mask; mask &= mask - 1)
+      NRF_WDT->RR[__builtin_ctz(mask)] = WDT_RR_RR_Reload;
+  }
+}
+#include "OtaS140Encode.inc"
+
+bool mesh_encode_s140(void) {
+  if (SCB->VTOR != MOTA_PREAPP_END || NRF_UICR->NRFFW[0] != 0xF4000u ||
+      NRF_FICR->CODEPAGESIZE != 4096 || !mota_preapp_loader_present()) return false;
+  return encode_s140_upper((const uint8_t*)MOTA_PREAPP_BEGIN, (uint8_t*)0x2003D000u);
 }
 #endif

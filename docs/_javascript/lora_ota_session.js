@@ -556,7 +556,7 @@
       const resident = paired && await this.remote('ota resident');
       let pinned = false;
       const pack=paired?.name==='GP37' && checks.localPack(dest,resident);
-      if ([0x5A340120,0x5A009620].includes(dest.targetId)) {
+      if (paired?.sd06) {
         if (pack?.marker !== 'MCRFPK06' || !this.info.signed || this.info.isFull ||
             !checks.internalDelta(this.info) || !this.signerVerified)
           throw Error('SD06 requires a verified signed in-place delta and matching loader');

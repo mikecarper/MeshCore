@@ -82,7 +82,32 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
                                  "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1", f"-D{board}=1",
                                  f"-DMOTA_TARGET_ID=0x{target:08X}u", resident=(board, target, pages))
 
-    def run_fixture(self, checks, *defines, resident=None):
+    def test_sd06_return(self):
+        import os
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        sys.path.insert(0, str(ROOT / "examples/zephyr_rak3401"))
+        import package_sd06_return as ret
+        stacks = Path(os.environ.get("OTAFIX_ROOT", ROOT.parent / "Adafruit_nRF52_Bootloader_OTAFIX")) / "lib/softdevice"
+        if not stacks.is_dir():
+            self.skipTest("set OTAFIX_ROOT for the pinned Nordic S140 images")
+        key = Ed25519PrivateKey.generate()
+        builds = os.environ.get("OTAFIX_SD06_BUILDS")
+        for board in (ret.BOARDS if builds else ("heltec_t096", "t1000_e")):
+            target, _, pages = ret.BOARDS[board]
+            version = ret.STACKS[pages][0]
+            name = f"s140_nrf52_{version}"
+            archive = ret.package(board, stacks / name / f"{name}_softdevice.hex", key)
+            flags = {"heltec_mesh_tower_v2_sdcard": ["-DHELTEC_TOWER_V2=1"],
+                     "gat562": ["-DGAT562_30S_MESH_KIT=1"]}.get(board, [])
+            with self.subTest(board=board):
+                self.run_fixture(1, *flags, "-DMESH_GP37_STANDARD_PACK=1", "-DMESH_GP37_LOCAL_PACK=1",
+                                 "-DMESH_GP37_BLE_RECOVERY=1", "-DMESH_NRF52_OPTIONAL_S140=1",
+                                 "-DMESH_NRF52_RESIDENT_UPDATE=1", "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1",
+                                 "-DMOTA_TEST_SD_INFO=0x00010000u", f"-DMOTA_PREAPP_PAGES={pages}",
+                                 f"-DMOTA_TARGET_ID={target}u", archive=archive, app=(pages + 1)*4096,
+                                 loader=Path(builds) / board / "bootloader.bin" if builds else None)
+
+    def run_fixture(self, checks, *defines, resident=None, archive=None, app=0x26000, loader=None):
         compiler = shutil.which("g++") or shutil.which("clang++")
         if compiler is None:
             self.skipTest("a host C++17 compiler is required")
@@ -105,7 +130,7 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
                     "-DOTA_FLASH_STORE=1",
                     "-DOTA_HYBRID_RAM_STORE=1",
                     "-DOTA_SETTINGS_SPILL=1",
-                    "-DMOTA_NRF52_TEST_APP_BASE=0x00026000u",
+                    f"-DMOTA_NRF52_TEST_APP_BASE={app}u",
                     "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0x000ED000u",
                     *defines,
                     f"-I{FIXTURE / 'mocks'}",
@@ -124,6 +149,12 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
             )
             self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
             command = [binary]
+            if archive:
+                path = Path(directory) / "return.mota"
+                path.write_bytes(archive)
+                command.append(path)
+            if loader:
+                command.append(loader)
             if resident:
                 board, target, pages = resident
                 sizes = [276, 328] if pages == 37 else [276]

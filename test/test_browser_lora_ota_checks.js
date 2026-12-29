@@ -154,6 +154,22 @@ for (const [targetId, hwId] of [[0x5A340120,'RAK_3401'], [0x5A009620,'Heltec_t09
   assert.throws(() => checks.validate({...delta, targetId:targetId-16}, {...radio, targetId:targetId-16}, true));
 }
 
+// SD06 on a 38-page stack has a different application base and ceiling.
+{
+  const targetId = 0x5A100020, hwId = 't1000e';
+  const profile = checks.gpProfile(targetId, hwId);
+  assert.equal(profile.app, 0x27000);
+  assert.equal(profile.limit, 688 * 1024);
+  const radio = {...d, targetId, hwId, nrf:true, external:false, sd:false, codecs:13};
+  const delta = {...info, targetId, hwId, flags:2, signed:true, codecId:3, imageSize:profile.limit};
+  assert(checks.validate(delta, radio, true));
+  assert.throws(() => checks.validate({...delta, imageSize:profile.limit+1}, radio, true), /size limit/);
+  assert.equal(checks.localPack(radio,
+    'resident=packed loan=on preapp=49152 lowram=20480 restore=local MCRFSD37 MCRFPK06').active, true);
+  assert.throws(() => checks.localPack(radio,
+    'resident=absent loan=on preapp=155648 lowram=20480 restore=9913D410 MCRFSD37 MCRFPK06 MCRFRM01'), /LoRa CLI/);
+}
+
 // Ordinary internal, SD and QSPI receivers all require a live codec bit.
 for (const [external, sd] of [[false,false], [true,false], [true,true]]) {
   const radio = {...d, targetId:0x11223344, hwId:'RAK4631', nrf:true, external, sd, codecs:13};

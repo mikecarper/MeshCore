@@ -132,7 +132,13 @@ static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expe
       store.staged_size() != 8 + MOTA_MFL + 4 * m.block_count + m.payload_size + 5 ||
       store.write_start() != RESIDENT_STAGE) return false;
   const auto check = ota_verify(store, c.allow, manifest);
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_STANDARD_PACK)
+  // SD06 pins the exact Nordic image. Its signed return container is
+  // board-specific and may be signed by any enrolled application signer.
+  const auto* pins = ota_resident_pins();
+  if (target != resident_destination() || !pins || memcmp(pins, S140_SHA256, 32) ||
+      !check.is_signed || !check.trusted || !check.image_ok) return false;
+#elif MOTA_PREAPP_PAGES >= 37
   const auto* pins = ota_resident_pins();
   if (pins && memcmp(check.container_hash, pins + (target == RESIDENT_S140 ? 0 : 32), 32))
     return false;
@@ -140,16 +146,19 @@ static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expe
   if (!check.integrity_ok() || (check.is_signed && !check.trusted) || !check.container_hash_ok ||
       (expected && memcmp(check.container_hash, expected, 32)) ||
       !store.approve_for_application(check.container_hash)) return false;
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (!commit_s140_prefix()) return false;
+#endif
   ota_arm_resident_reboot(RESIDENT_APPLY);
   c.bootloader_apply_pending = false;
   c.apply_pending = true;
   return true;
 }
 
-#if MOTA_PREAPP_PAGES == 37
-// Only the known 6.1.1 image can be restored. The MID is discovery, not trust.
-// Verify the signed image against S140_SHA256 here and the whole signed file
-// against the loader's provisioning pin at reset. One attempt per boot leaves
+#if MOTA_PREAPP_PAGES >= 37
+// The MID selects a candidate. Verify the pinned stack and signer independently.
+// The loader rechecks the installed stack at reset. SD06 requires an
+// explicit restore after full removal. One automatic attempt on SD03 leaves
 // cancellation and manual recovery available when the source is offline.
 enum class S140Recovery : uint8_t { Pending, Fetching, Done };
 static S140Recovery recovery = S140Recovery::Pending;
@@ -191,7 +200,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
     strcpy(reply, "policy=signed");
     return;
   }
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   // All paired profiles expose the approved applications. Local compression
   // has no Bluetooth stack files to authorize.
   if (!strcmp(args, "apps")
@@ -215,6 +224,40 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
 #endif
 #if defined(MESH_GP37_LOCAL_PACK)
   const auto caps = ota_bootloader_ram_caps();
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (!strcmp(args, "remove")) {
+    if (!idle || c.installHandoffPending() || !caps.removal || !c.allow.count() ||
+        !mesh_nrf52_has_s140() || !ota_s140_intact() || !caps.resident_pins ||
+        memcmp(caps.resident_pins, S140_SHA256, 32)) {
+      strcpy(reply, "ERR need idle SD06, intact S140 and a trusted return signer");
+      return;
+    }
+    ota_arm_resident_reboot(GP37_FULL_REQUEST);
+    c.bootloader_apply_pending = false;
+    c.apply_pending = true;
+    strcpy(reply, "OK removing S140, BLE unavailable until signed reinstall");
+    return;
+  }
+  if (mota_full_loan()) {
+    if (!*args || !strcmp(args, "status")) {
+      snprintf(reply, 160, "resident=absent loan=on preapp=%lu lowram=20480 restore=%02X%02X%02X%02X MCRFSD37 MCRFPK06 MCRFRM01",
+               (unsigned long)MOTA_PREAPP_BYTES, S140_MID[0], S140_MID[1], S140_MID[2], S140_MID[3]);
+      return;
+    }
+    if (!strcmp(args, "restore") && idle && !c.installHandoffPending() && c.allow.count()) {
+      c.manager.reset_session();
+      c.fetch_to_folder = false;
+      c.manager.set_fetch_store(&c.fetch_store);
+      auto r = c.manager.pull_archive(S140_MID, RESIDENT_S140);
+      const bool started = r == OtaManager::PULL_STARTED || r == OtaManager::PULL_RESUMED;
+      if (started) recovery = S140Recovery::Fetching;
+      strcpy(reply, started ? "OK fetching signed S140" : "ERR S140 pull refused");
+      return;
+    }
+    strcpy(reply, "ERR use ota resident restore with the signed S140 return file available");
+    return;
+  }
+#endif
   if (!*args || !strcmp(args, "status")) {
     const uint32_t extra = ota_preapp_capacity(caps);
 #if defined(MESH_GP37_RETAIN_LOW_RAM)
@@ -248,7 +291,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   c.apply_pending = true;
   strcpy(reply, "OK rebooting to switch local S140 storage");
 #else
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (!*args || !strcmp(args, "status")) {
     const auto caps = ota_bootloader_ram_caps();
     const uint32_t extra = ota_preapp_capacity(caps);
@@ -312,7 +355,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
       strcpy(reply, "ERR OTA busy; use ota cancel first");
       return;
     }
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
     if (!target || memcmp(expected, target == RESIDENT_S140 ? S140_MID : ZEPHYR_MID, 4)) {
       strcpy(reply, "ERR resident MID or direction mismatch");
       return;
@@ -331,7 +374,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   if (!strcmp(args, "dfu") && ota_resident_pins() && ota_zephyr_intact() && idle) {
 #elif MOTA_PREAPP_PAGES == 24
   if (!strcmp(args, "probe") && target == RESIDENT_S140 && idle) {
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   if (!strcmp(args, "probe") && ota_resident_pins() && ota_zephyr_intact() && idle) {
 #endif
     ota_arm_resident_reboot(RESIDENT_PROBE);
@@ -354,7 +397,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   }
 #if defined(MESH_GP37_BLE_RECOVERY)
   strcpy(reply, "ERR ota resident [dfu | loan on|off | pull MID8 | install SHA256]");
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   strcpy(reply, "ERR ota resident [loan on|off | pull MID8 | install SHA256]");
 #else
   strcpy(reply, "ERR ota resident [pull MID8 | install SHA256 | probe]");
@@ -1862,7 +1905,7 @@ static __attribute__((noinline)) bool handle_control_command(
       strcpy(reply, "ERR MID must be 8 hex and HASH must be 16 hex characters"); return true;
     }
     if (c.apply_pending) { strcpy(reply, "ERR another update is already armed"); return true; }
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
     if (!ota_s140_intact() || ota_s140_loan) {
       strcpy(reply, "ERR restore S140 and disable the loan before updating the bootloader");
       return true;

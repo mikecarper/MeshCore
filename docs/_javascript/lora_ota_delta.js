@@ -186,8 +186,8 @@
   }
   function checkGpImage(image, gp) {
     const layout = nrfLayout(image);
-    if (layout.app !== 0x26000 || layout.flags !== 16 || image.length > 696*1024)
-      throw Error(gp.name + ' requires the internal 0x26000 hybrid layout up to 696 KiB including EndF');
+    if (layout.app !== (gp.app || 0x26000) || layout.flags !== 16 || image.length > (gp.limit || 696*1024))
+      throw Error(gp.name + ' requires the matching internal hybrid layout within its size limit including EndF');
     const body=image.subarray(0,image.length-56-24);
     const has=text=>{
       const marker=new TextEncoder().encode(text);
@@ -213,7 +213,7 @@
     if (info.codecId === 3 && layout.packMarker !== 'MCRFPK06')
       throw Error('Upkr requires a matching SD06 target image');
     const {memorySize, fromSize, toSize} = inPlaceHeader(info.payload);
-    if (fromSize > 696*1024 || toSize !== image.length || info.payloadOffset > PAGE)
+    if (fromSize > (gp.limit || 696*1024) || toSize !== image.length || info.payloadOffset > PAGE)
       throw Error('Invalid '+gp.name+' in-place geometry');
     return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize,
       ...(layout.packMarker?{packMarker:layout.packMarker}:{})};
@@ -229,7 +229,7 @@
       const pack=checkGpImage(base.image,gp).packMarker;
       if(pack!==checkGpImage(target.image,gp).packMarker)
         throw Error('The images use different GP37 storage profiles');
-      const standard=[0x5A340120,0x5A009620].includes(base.targetId);
+      const standard=!!gp.sd06;
       if(standard!==(pack==='MCRFPK06'))throw Error('Wrong SD06 application target');
       if(pack){
         if(!standard&&![0x5A340110,0x5A009610].includes(base.targetId))throw Error('Local compression is not supported on this board');

@@ -13,7 +13,7 @@
 // request a page below that boundary.
 static inline bool mesh_nvmc_address_allowed(uint32_t address) {
   if (address >= MOTA_PREAPP_END) return address < 0xF4000u;
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   return address >= mota_gp37_storage_begin();
 #elif defined(MOTA_PREAPP_PAGES)
   return address >= MOTA_PREAPP_BEGIN && mota_preapp_no_softdevice();

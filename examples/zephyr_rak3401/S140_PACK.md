@@ -1,21 +1,68 @@
 # Local S140 compression on nRF52840 repeaters
 
-This profile pairs a MeshCore repeater and a 40 KiB OTAFIX
-loader. It covers the RAK3401 and Heltec T096 with internal OTA staging
-and Nordic S140 6.1.1 at 0x01000..0x25fff. The MBR stays at 0x00000.
-Use this profile when 48 KiB of extra flash and up to 20 KiB of extra
-retained RAM can avoid sending a replacement
-stack and the return image over LoRa. The signed app delta still travels
-over the air. The radio compresses and restores the stack itself.
+The 2.4.25 OTAFIX candidate exposes SD06 on all 23 standard loader
+targets. Use an internal hybrid receiver matching the exact application
+target, hardware name and page count in [sd06.py](../../tools/mota/sd06.py).
+A stock receiver or an external staging receiver cannot request this space.
+Board-specific builds and hardware still need qualification.
 
 ## Standard OTAFIX loader (SD06)
 
-Use a RAK3401 or T096 loader that includes `MOTASD06` alongside Legacy
-and Secure BLE DFU. Use the board's bootloader-only ZIP to update a loader
-that preserves S140. Check `ota resident` for `MCRFPK06` and
-`ota resident apps` for `policy=signed`. The same loader accepts subsequent
-signed deltas for that app target. The app checks its trusted signer list.
-The 696 KiB maximum includes the layout record and EndF.
+Update the loader with the board's bootloader-only ZIP while the right
+stack is installed. Check `ota resident` for `MCRFPK06`. The nRF52
+compresses S140 on the device on `ota resident pack on`. RAK4631 Auto
+and T-Echo Lite encode in the receiver before normal startup. Other
+boards encode in the loader. Every loader independently checks the copy
+and restores it locally after a cold reset or on `ota resident pack off`.
+This mode adds 48 KiB of flash and 20 KiB of retained RAM. Keep the MBR
+and use S140 6.1.1 with 37 pages or 7.3.0 with 38 pages, as selected
+by the loader. The limits including EndF are 696 and 688 KiB respectively.
+
+## Explicit removal and signed return
+
+Use only on a bench with wired recovery available during qualification.
+Full removal gives 148 KiB (6.1.1) or 152 KiB (7.3.0) of flash plus
+20 KiB of RAM. No Bluetooth or BLE DFU is available until S140 is
+reinstalled. Neither a reboot nor `pack off` brings a removed stack back.
+
+1. Install a loader with `MOTARM01` and an internal SD06 receiver with
+   `MCRFRM01` preceding its layout. Make sure the receiver already trusts
+   the return signer's public key. Keep that key enrolled across updates.
+2. Prepare the board-specific signed return file before removal. For a
+   T096, run this from the MeshCore root with a private seed held outside
+   both repositories. Use a trusted signing machine.
+
+   ```sh
+   python3 examples/zephyr_rak3401/package_sd06_return.py \
+     --board heltec_t096 \
+     --s140 ../Adafruit_nRF52_Bootloader_OTAFIX/lib/softdevice/s140_nrf52_6.1.1/s140_nrf52_6.1.1_softdevice.hex \
+     --key "$SIGNING_SEED" --out heltec_t096-s140.mota
+   ```
+
+3. Check `ota key` on the receiver against the public key prefix printed
+   by the packaging tool. Verify the full public key against your trusted
+   record before enrollment. Confirm a LoRa source can serve the signed file. Keep the private
+   seed off the source. All files for a given stack share one payload MID
+   (`0A058357` or `9913D410`). Offer only the file for the intended board
+   and an enrolled signer under that MID. A file for another board fails
+   validation even with identical Nordic bytes.
+4. On an idle receiver with S140 intact, request `ota resident remove`.
+   Verify `resident=absent`, `MCRFRM01` and the matching live `ota ram`
+   reading. Use only recovery-capable destination firmware while absent.
+   The radio can check for an enrolled key before erasing. It cannot
+   confirm the correct return file will be available later.
+5. With the matching source on the same OTA channel, request
+   `ota resident restore` and keep power connected. The receiver checks the
+   board, signature, trusted public key and pinned image. The loader checks
+   the whole stack after reset. Confirm `resident=s140 loan=off` and BLE.
+   A partial stack cannot enable BLE. If the receiver is lost, use wired
+   recovery with the correct Nordic image.
+
+## Example receiver builds
+
+Use `RAK_4631_repeater_sd06` or `LilyGo_T-Echo-Lite_repeater_sd06` for
+the two receiver-side encoders. For other internal repeater environments,
+select the matching ID and page count. The following are v6 examples.
 
 From the MeshCore root, select the board and build its receiver with the
 usual [build environment](REPEATER_DFU.md). The SD06 builds keep radio

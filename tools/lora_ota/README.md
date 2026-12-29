@@ -58,8 +58,13 @@ and a compatible OTAFIX bootloader. Check `ota self` for codec bit 3 (normally
 `codecs=0xd`). An older receiver can report its loader's mask even if
 the receiver cannot accept the package. Use an ordinary delta to migrate.
 Internal flash, SD, QSPI and adaptive nRF52 profiles support the format.
-The SD06 option for extra S140 staging still requires `MCRFPK06` on
-RAK3401 (target `5A340120`) or T096 (target `5A009620`).
+SD06 needs a matching [internal receiver](../mota/sd06.py) and loader.
+Local compression requires `MCRFPK06` and adds 68 KiB. Full removal
+requires an explicit receiver command, a trusted return signer and
+recovery-capable images on both ends of the delta. The browser supports
+the local compression workflow. Use the CLI while S140 is absent.
+Read the [signed restore procedure](../../examples/zephyr_rak3401/S140_PACK.md#explicit-removal-and-signed-return)
+before removing S140.
 
 For a raw firmware ZIP, add `--upkr` alongside `--base` (`--sign-key` is optional).
 Follow the [tool installation guide](../../docs/lora_ota_automation.md)

@@ -17,6 +17,9 @@ extern "C" uint32_t __flash_arduino_start[];
 static bool gp37_sd_active;
 static bool gp37_capture_route(uint32_t entry) {
   gp37_sd_active = entry == GP37_SD_ACTIVE;
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (entry == GP37_FULL_ACTIVE) return true;
+#endif
   return entry == GP37_LOAN_ACTIVE;
 }
 #endif
@@ -25,7 +28,7 @@ extern "C" __attribute__((used, externally_visible, noipa))
 bool mesh_nrf52_has_s140() {
 #if defined(MESH_GP37_BLE_RECOVERY)
   return gp37_sd_active;
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   // GP37 dispatches directly through the MBR. S140, even if intact, is
   // reserved for bootloader BLE recovery and owns no app services.
   return false;
@@ -49,17 +52,17 @@ uint32_t mesh_nrf52_no_s140(uint32_t arg, uint32_t source, uint32_t count, uint3
     return NRF_ERROR_SOFTDEVICE_NOT_ENABLED;
 
   // Never substitute raw writes on a wrong or partially erased S140.
-  if (SCB->VTOR != 0x26000u) return NRF_ERROR_FORBIDDEN;
-#if MOTA_PREAPP_PAGES != 37
+  if (SCB->VTOR != MOTA_PREAPP_END) return NRF_ERROR_FORBIDDEN;
+#if MOTA_PREAPP_PAGES < 37
   const auto *info = reinterpret_cast<const volatile uint32_t *>(0x3004u);
   if (info[0] == 0x51B1E5DBu || info[1] == 0x26000u || info[1] == 0x27000u)
     return NRF_ERROR_FORBIDDEN;
 #endif
   if (call == SD_FLASH_PAGE_ERASE) {
-    if (arg < 0x26u || arg >= 0xF4u) return NRF_ERROR_INVALID_ADDR;
+    if (arg < MOTA_PREAPP_END / 4096u || arg >= 0xF4u) return NRF_ERROR_INVALID_ADDR;
     return mesh_nvmc_erase(arg * 4096u) ? NRF_SUCCESS : NRF_ERROR_INTERNAL;
   }
-  if (arg < 0x26000u || source < 0x20000000u || source >= 0x20040000u ||
+  if (arg < MOTA_PREAPP_END || source < 0x20000000u || source >= 0x20040000u ||
       count > (0x20040000u - source) / 4u) return NRF_ERROR_INVALID_ADDR;
   return mesh_nvmc_write(arg, reinterpret_cast<const uint32_t *>(source), count)
              ? NRF_SUCCESS : NRF_ERROR_INTERNAL;

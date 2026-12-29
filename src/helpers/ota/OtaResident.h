@@ -8,7 +8,7 @@
 #include "OtaPreApp.h"
 #include <string.h>
 
-#if !MESH_NRF52_OPTIONAL_S140 || (MOTA_PREAPP_PAGES != 24 && MOTA_PREAPP_PAGES != 37) || !defined(OTA_FLASH_STORE) || \
+#if !MESH_NRF52_OPTIONAL_S140 || (MOTA_PREAPP_PAGES != 24 && MOTA_PREAPP_PAGES < 37) || !defined(OTA_FLASH_STORE) || \
     !defined(OTA_HYBRID_RAM_STORE) || defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE) || \
     defined(OTA_SEEDER_ONLY) || defined(OTA_BOOTLOADER_MIGRATION)
 #error "Resident updates require a dedicated internal-flash repeater"
@@ -18,24 +18,25 @@ namespace mesh {
 namespace ota {
 
 #if defined(MESH_GP37_STANDARD_PACK)
-constexpr uint32_t RESIDENT_PROFILE = 0x20u;
+constexpr uint32_t RESIDENT_BOARD = MOTA_TARGET_ID;
+constexpr char RESIDENT_HW[32] = "RESIDENT_SD06";
 #else
-constexpr uint32_t RESIDENT_PROFILE = MOTA_PREAPP_PAGES == 37 ? 0x10u : 0u;
-#endif
+constexpr uint32_t RESIDENT_PROFILE = MOTA_PREAPP_PAGES >= 37 ? 0x10u : 0u;
 #if defined(RAK_3401)
 constexpr uint32_t RESIDENT_BOARD = 0x5A340100u + RESIDENT_PROFILE;
 constexpr char RESIDENT_HW[32] = "RESIDENT_RAK3401";
 #elif defined(HELTEC_T096)
 constexpr uint32_t RESIDENT_BOARD = 0x5A009600u + RESIDENT_PROFILE;
 constexpr char RESIDENT_HW[32] = "RESIDENT_T096";
-#elif MOTA_PREAPP_PAGES == 37 && defined(GAT562_30S_MESH_KIT)
+#elif MOTA_PREAPP_PAGES >= 37 && defined(GAT562_30S_MESH_KIT)
 constexpr uint32_t RESIDENT_BOARD = 0x5A056210u;
 constexpr char RESIDENT_HW[32] = "RESIDENT_GAT562_30S";
-#elif MOTA_PREAPP_PAGES == 37 && defined(HELTEC_TOWER_V2)
+#elif MOTA_PREAPP_PAGES >= 37 && defined(HELTEC_TOWER_V2)
 constexpr uint32_t RESIDENT_BOARD = 0x5A000210u;
 constexpr char RESIDENT_HW[32] = "RESIDENT_TOWER_V2";
 #else
 #error "No qualified resident profile for this board"
+#endif
 #endif
 
 constexpr uint32_t RESIDENT_ZEPHYR = RESIDENT_BOARD + 1;
@@ -49,32 +50,42 @@ constexpr uint32_t RESIDENT_TAIL_BYTES = MOTA_PREAPP_END - RESIDENT_TAIL_START;
 constexpr uint32_t RESIDENT_S140_SIZE = MOTA_PREAPP_END - RESIDENT_START;
 // Reuse the portable app boundary, with no ExtraFS occupying the space
 // above it on these repeaters. Count the layout and EndF in the limit.
-constexpr uint32_t RESIDENT_APP_END = MOTA_NRF52_EXTRAFS_START;
+constexpr uint32_t RESIDENT_APP_END = MOTA_NRF52_EXTRAFS_START - (MOTA_PREAPP_PAGES == 38 ? 4096u : 0u);
 constexpr uint32_t RESIDENT_APP_LIMIT = RESIDENT_APP_END - MOTA_PREAPP_END;
-static_assert(RESIDENT_APP_LIMIT == 696u * 1024u &&
-              MOTA_NRF52_APP_END - RESIDENT_APP_END == 100u * 1024u,
-              "Resident profiles require 100 KiB of upper OTA staging");
+static_assert(RESIDENT_APP_LIMIT == (MOTA_PREAPP_PAGES == 38 ? 688u : 696u) * 1024u &&
+              MOTA_NRF52_APP_END - RESIDENT_APP_END == RESIDENT_S140_SIZE - 12 * 4096u,
+              "Invalid S140 recovery reserve");
 // In the S140 direction the last 24 pages go straight to their final
 // addresses. Keep header, first 13 pages and trailer together above the
 // application. The loader can verify the entire stream after a cold reset.
 constexpr uint32_t RESIDENT_STAGE = 0xDF000u;
 constexpr uint32_t RESIDENT_S140_OFFSET = 8 + MOTA_MFL + 4 * (RESIDENT_S140_SIZE / 1024);
 constexpr uint32_t RESIDENT_TAIL = RESIDENT_S140_OFFSET + RESIDENT_ZEPHYR_SIZE;
-static_assert(RESIDENT_TAIL == 54045 && RESIDENT_STAGE + RESIDENT_TAIL + 5 <= MOTA_NRF52_APP_END,
+static_assert(RESIDENT_TAIL == (MOTA_PREAPP_PAGES == 38 ? 54061 : 54045) && RESIDENT_STAGE + RESIDENT_TAIL + 5 <= MOTA_NRF52_APP_END,
               "Resident ABI must match the loader");
 static_assert(MOTA_TARGET_ID == RESIDENT_BOARD, "Resident app needs a distinct target");
 constexpr uint8_t RESIDENT_APPLY = 0x69;
 constexpr uint8_t RESIDENT_PROBE = 0x68;
 extern "C" bool mesh_nrf52_has_s140();
 
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
+#if MOTA_PREAPP_PAGES == 38
+constexpr uint8_t S140_SHA256[32] = {
+  0x52,0x10,0x2c,0x1f,0x53,0x00,0x69,0x39,0x54,0x31,0xda,0xb6,0x26,0xcf,0x61,0x83,
+  0x10,0xdd,0x54,0xce,0x57,0x9b,0x8b,0xf2,0x5a,0xba,0x19,0x08,0x52,0x6a,0xfd,0x0b
+};
+constexpr uint8_t S140_MID[4] = {0x99,0x13,0xD4,0x10};
+#else
 // Exact Nordic 6.1.1 image after the MBR, including erased padding.
 constexpr uint8_t S140_SHA256[32] = {
   0x2e,0x31,0xca,0x4b,0xcb,0x7d,0x24,0x36,0x8e,0x9c,0xcc,0x1c,0x26,0xb6,0xd0,0xf4,
   0x0b,0x7a,0xea,0x26,0x89,0x61,0xfe,0x88,0x36,0xf9,0x3a,0x70,0xbe,0x57,0x66,0x95
 };
 constexpr uint8_t S140_MID[4] = {0x0A,0x05,0x83,0x57};
-#if defined(MESH_GP37_BLE_RECOVERY)
+#endif
+#if defined(MESH_GP37_STANDARD_PACK)
+extern bool ota_full_loan;
+#elif defined(MESH_GP37_BLE_RECOVERY)
 #include "OtaGp37Recovery.h"
 #else
 // Packed GP24 probe binaries, padded to 13 pages. SD03 authorizes a new
@@ -140,9 +151,11 @@ inline bool resident_restore_needed(uint8_t last_rc) {
 // The loader authenticates the complete current stack before booting.
 // The application independently rules out a torn or wrong-size S140 header.
 inline uint32_t resident_destination() {
-#if defined(MESH_GP37_LOCAL_PACK)
+#if defined(MESH_GP37_STANDARD_PACK)
+  return mota_full_loan() && !ota_s140_intact() ? RESIDENT_S140 : 0;
+#elif defined(MESH_GP37_LOCAL_PACK)
   return 0; // SD04 has no stack transfers.
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   if (!ota_s140_intact()) return RESIDENT_S140;
   return ota_resident_pins() && !ota_s140_loan ? RESIDENT_ZEPHYR : 0;
 #else
@@ -152,8 +165,12 @@ inline uint32_t resident_destination() {
 }
 
 inline bool resident_geometry(uint32_t target, uint32_t size, uint32_t offset) {
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (target != RESIDENT_S140 || !ota_resident_pins()) return false;
+#else
   if (target == RESIDENT_ZEPHYR && !ota_resident_pins()) return false;
+#endif
 #endif
   return ((target == RESIDENT_ZEPHYR && size == RESIDENT_ZEPHYR_SIZE) ||
           (target == RESIDENT_S140 && size == RESIDENT_S140_SIZE)) &&
@@ -163,7 +180,10 @@ inline bool resident_geometry(uint32_t target, uint32_t size, uint32_t offset) {
 inline bool resident_manifest(const MotaManifest& m, uint32_t target) {
   static const uint8_t zero[8] = {};
   return m.format_ver == MOTA_APP_FORMAT_VER && (m.flags & ~MFLAG_SIGNED) == MFLAG_FULL &&
-#if MOTA_PREAPP_PAGES == 37
+#if defined(MESH_GP37_STANDARD_PACK)
+      target == RESIDENT_S140 && m.is_signed() &&
+      !memcmp(m.image_hash, S140_SHA256, 32) && !memcmp(m.merkle_root, S140_MID, 4) &&
+#elif MOTA_PREAPP_PAGES >= 37
       !memcmp(m.image_hash, target == RESIDENT_S140 ? S140_SHA256 : ZEPHYR_SHA256, 32) &&
       !memcmp(m.merkle_root, target == RESIDENT_S140 ? S140_MID : ZEPHYR_MID, 4) &&
 #endif
@@ -173,6 +193,22 @@ inline bool resident_manifest(const MotaManifest& m, uint32_t target) {
       resident_geometry(target, m.payload_size, 8 + MOTA_MFL + 4 * m.block_count) &&
       !memcmp(m.hw_id, RESIDENT_HW, sizeof(RESIDENT_HW)) && !memcmp(m.base_hash, zero, 8);
 }
+
+#if defined(MESH_GP37_STANDARD_PACK)
+// Called only after authenticating the whole signed container.
+inline bool commit_s140_prefix() {
+  if (!mota_full_loan() || resident_destination() != RESIDENT_S140) return false;
+  // The verified tail is already at its final address. Commit the prefix
+  // high to low, vectors last. On a torn copy the loader will dispatch
+  // the same receiver without S140 so the signed return can be retried.
+  for (uint32_t off = RESIDENT_ZEPHYR_SIZE; off; ) {
+    off -= 4096;
+    const void* page = (const void*)(uintptr_t)(RESIDENT_STAGE + RESIDENT_S140_OFFSET + off);
+    if (mesh_flash_nrf5x_write_preapp(RESIDENT_START + off, page, 4096) != 4096) return false;
+  }
+  return true;
+}
+#endif
 
 void ota_arm_resident_reboot(uint8_t request);
 

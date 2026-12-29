@@ -581,6 +581,9 @@ void ota_reboot_to_apply() {                   // public: set the apply magic + 
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
   if (resident_request == RESIDENT_APPLY || resident_request == RESIDENT_PROBE
 #if defined(MESH_GP37_BLE_RECOVERY)
+#if defined(MESH_GP37_STANDARD_PACK)
+      || resident_request == GP37_FULL_REQUEST
+#endif
       || resident_request == GP37_LOAN_REQUEST || resident_request == GP37_RELEASE_REQUEST
 #endif
   ) {

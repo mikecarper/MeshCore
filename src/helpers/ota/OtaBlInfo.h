@@ -50,8 +50,11 @@ struct OtaRamCaps {
 #if defined(MOTA_PREAPP_PAGES)
   bool preapp = false;
 #endif
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   const uint8_t* resident_pins = nullptr;
+#if defined(MESH_GP37_STANDARD_PACK)
+  bool removal = false;
+#endif
 #endif
 };
 
@@ -99,8 +102,12 @@ inline OtaRamCaps ota_ram_caps_scan_aligned(const uint8_t* bytes, size_t len) {
 #if defined(MOTA_PREAPP_PAGES)
   result.preapp = result.settings_spill && len - next >= 16u &&
                   !memcmp(bytes + next + 8u, MOTA_PREAPP_MARKER, 8);
-#if MOTA_PREAPP_PAGES == 37
+#if MOTA_PREAPP_PAGES >= 37
   if (result.preapp) result.resident_pins = mota_gp37_pins(bytes + next + 16u, len - next - 16u);
+#if defined(MESH_GP37_STANDARD_PACK)
+  result.removal = result.resident_pins && len - next >= 100 &&
+                   !memcmp(bytes + next + 92, "MOTARM01", 8);
+#endif
   result.preapp = result.preapp && (result.resident_pins ||
       (len - next >= 24u && !memcmp(bytes + next + 16u, MOTA_RESIDENT_MARKER, 8)));
 #elif defined(MESH_NRF52_RESIDENT_UPDATE)
@@ -128,9 +135,11 @@ inline uint32_t ota_preapp_capacity(const OtaRamCaps& caps) {
       mota_nrf52_app_base() == MOTA_PREAPP_END &&
       ota_nrf52_effective_stage_ceiling() == MOTA_NRF52_STAGE_CEILING_EXPANDED &&
       mota_preapp_no_softdevice()) {
-#if defined(MESH_GP37_LOCAL_PACK)
+#if defined(MESH_GP37_STANDARD_PACK)
+    return caps.resident_pins ? mota_local_spill() : 0;
+#elif defined(MESH_GP37_LOCAL_PACK)
     return caps.resident_pins ? MOTA_PACKED_SPILL : 0;
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
     if (mota_gp37_storage_begin() == MOTA_GP37_ZEPHYR_BEGIN)
       return caps.resident_pins ? MOTA_PREAPP_END - MOTA_GP37_ZEPHYR_BEGIN + MOTA_LOW_RAM_BYTES : 0;
 #if defined(MESH_GP37_RETAIN_LOW_RAM)
@@ -419,14 +428,14 @@ inline OtaBlCaps ota_bootloader_app_caps() {
 #if defined(NRF52_PLATFORM)
   const uint8_t* lo = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_START;
   const uint8_t* hi = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_END;
-#if MOTA_PREAPP_PAGES == 37 && defined(HELTEC_TOWER_V2)
+#if MOTA_PREAPP_PAGES >= 37 && defined(HELTEC_TOWER_V2)
   // Tower's SD loader keeps 0x09 for privileged packages. Internal
   // application staging also requires its separate MOTASTOR 0x02 record.
   OtaBlCaps caps = ota_bl_update_caps_scan_aligned(lo, (size_t)(hi - lo), OTA_BL_PROFILE_SD_BOOT_UPDATE);
   if (caps.optional_app_storage != OTA_BL_STORAGE_STAGE_CEILING) return OtaBlCaps();
   caps.storage_flags |= caps.optional_app_storage;
   return caps;
-#elif MOTA_PREAPP_PAGES == 37 && defined(GAT562_30S_MESH_KIT)
+#elif MOTA_PREAPP_PAGES >= 37 && defined(GAT562_30S_MESH_KIT)
   return ota_bl_update_caps_scan_aligned(lo, (size_t)(hi - lo), OTA_BL_PROFILE_INTERNAL_BOOT_UPDATE);
 #else
   return ota_bl_app_caps_scan(lo, (size_t)(hi - lo));
@@ -441,7 +450,7 @@ inline OtaRamCaps ota_bootloader_ram_caps() {
   const uint8_t* lo = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_START;
   const uint8_t* hi = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_END;
   const auto caps = ota_ram_caps_scan_aligned(lo, (size_t)(hi - lo));
-#if MOTA_PREAPP_PAGES == 37 && (defined(HELTEC_TOWER_V2) || defined(GAT562_30S_MESH_KIT))
+#if MOTA_PREAPP_PAGES >= 37 && (defined(HELTEC_TOWER_V2) || defined(GAT562_30S_MESH_KIT))
   if (!caps.resident_pins || !ota_bootloader_app_caps().present) return OtaRamCaps();
 #endif
   return caps;

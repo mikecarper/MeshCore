@@ -82,10 +82,13 @@ inline bool mota_hybrid_auth_geometry_valid(uint32_t total,
   // borrowed flash first and uses low RAM only after that space is full.
   const unsigned pages = spill_mask >> 8;
   const unsigned fs = spill_mask & 0xffu;
-#if defined(MESH_GP37_LOCAL_PACK)
+#if defined(MESH_GP37_STANDARD_PACK)
+  const uint32_t available = pages && mota_gp37_storage_begin() == MOTA_PREAPP_BEGIN
+                               ? mota_local_spill() : 0;
+#elif defined(MESH_GP37_LOCAL_PACK)
   const uint32_t available = pages && mota_gp37_storage_begin() == MOTA_PREAPP_BEGIN
                                ? MOTA_PACKED_SPILL : 0;
-#elif MOTA_PREAPP_PAGES == 37
+#elif MOTA_PREAPP_PAGES >= 37
   const uint32_t floor = pages ? mota_gp37_storage_begin() : MOTA_PREAPP_END;
   const uint32_t available = floor < MOTA_PREAPP_END ? MOTA_PREAPP_END - floor + MOTA_LOW_RAM_BYTES : 0;
 #else
