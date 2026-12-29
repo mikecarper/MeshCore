@@ -1189,8 +1189,8 @@ def verify(parsed: Parsed, *, expect_pub: Optional[bytes] = None,
     """Return a list of problem strings (empty == fully valid for what could be checked)."""
     problems: List[str] = []
     m, payload = parsed.manifest, parsed.payload
-    if m.codec_id == CODEC_DETOOLS_INPLACE_UPKR and (m.is_full or not m.is_signed):
-        problems.append("Upkr requires a signed application delta")
+    if m.codec_id == CODEC_DETOOLS_INPLACE_UPKR and m.is_full:
+        problems.append("Upkr requires an application delta")
 
     if m.is_bootloader:
         try:

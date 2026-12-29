@@ -1180,15 +1180,15 @@ def compatible_mota(info: MotaInfo, target: TargetInfo) -> tuple[bool, str]:
     if info.target_id != target.target_id:
         return False, f"target {info.target_id:08X}, need {target.target_id:08X}"
     upkr = info.codec_id == MOTA_CODEC_IN_PLACE_UPKR
-    if upkr and (not upkr_capable(target) or info.flags != MOTA_FLAG_SIGNED or info.hw_id != target.hw_id):
-        return False, "Upkr requires a signed delta for a matching nRF52 receiver advertising codec 3"
+    if upkr and (not upkr_capable(target) or (info.flags & ~MOTA_FLAG_SIGNED) != 0 or info.hw_id != target.hw_id):
+        return False, "Upkr requires a delta for a matching nRF52 receiver advertising codec 3"
     if info.target_id in GP_TARGET_IDS and (
         (info.target_id, info.hw_id) not in GP_PROFILES or info.hw_id != target.hw_id
         or target.platform != "nrf52" or target.nrf_external
         or info.is_full or (not upkr and info.codec_id != MOTA_CODEC_IN_PLACE)
-        or not (info.flags & MOTA_FLAG_SIGNED) or info.image_size > 696 * 1024
+        or info.image_size > 696 * 1024
     ):
-        return False, "GP24/GP37 requires a matching signed internal in-place delta up to 696 KiB including EndF"
+        return False, "GP24/GP37 requires a matching internal in-place delta up to 696 KiB including EndF"
     if info.hw_id and target.hw_id and info.hw_id != target.hw_id:
         return False, f"hardware {info.hw_id!r}, destination is {target.hw_id!r}"
     if info.block_size > target.max_block_size:
@@ -1629,9 +1629,9 @@ def gp37_spill_required(info: MotaInfo) -> int:
         return 0
     header = iter(info.blob[info.payload_offset:info.payload_offset + min(16, info.payload_size)])
     upkr = info.codec_id == MOTA_CODEC_IN_PLACE_UPKR and (info.target_id, info.hw_id) in SD06_TARGETS
-    if (not info.flags & MOTA_FLAG_SIGNED or info.is_full or (not upkr and info.codec_id != MOTA_CODEC_IN_PLACE)
+    if (info.is_full or (not upkr and info.codec_id != MOTA_CODEC_IN_PLACE)
             or info.payload_offset > 4096 or next(header, None) != 0x12):
-        raise OtaError("GP37 requires a signed in-place delta with one metadata page")
+        raise OtaError("GP37 requires an in-place delta with one metadata page")
 
     def size() -> int:
         # detools uses six value bits and a sign bit in the first byte.
@@ -1748,8 +1748,8 @@ def prepare_package(
         raise OtaError("PACKAGE must be a .mota or .zip file")
 
     upkr = getattr(args, "upkr", False)
-    if upkr and (selected is not None or not upkr_capable(target) or not args.base or not args.sign_key):
-        raise OtaError("--upkr requires raw firmware, --base, --sign-key and an nRF52 receiver advertising codec 3")
+    if upkr and (selected is not None or not upkr_capable(target) or not args.base):
+        raise OtaError("--upkr requires raw firmware, --base and an nRF52 receiver advertising codec 3")
     preapp_spill = getattr(args, "preapp_spill", 0)
     profile = GP_PROFILES.get((target.target_id, target.hw_id))
     if preapp_spill and (
@@ -8651,7 +8651,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--upkr", action="store_true",
-        help="compress signed nRF52 in-place deltas during packaging (requires codec 3 and nRF52 upkr)",
+        help="compress nRF52 in-place deltas during packaging (requires codec 3 and nRF52 upkr)",
     )
     parser.add_argument(
         "--inplace-memory",

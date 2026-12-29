@@ -124,16 +124,16 @@ def validate_package(package: Package, destination: Destination) -> None:
         if info.target_id != destination.target_id or info.hw_id != destination.hw_id:
             raise ota.OtaError("The firmware package is for a different board or role.")
         upkr = info.codec_id == ota.MOTA_CODEC_IN_PLACE_UPKR
-        if upkr and (info.flags != ota.MOTA_FLAG_SIGNED or not package.signer or
+        if upkr and ((info.flags & ~ota.MOTA_FLAG_SIGNED) != 0 or
                      (info.target_id in ota.GP_TARGET_IDS and
                       (info.target_id, info.hw_id) not in ota.SD06_TARGETS)):
-            raise ota.OtaError("Upkr requires a matching trusted signed nRF52 delta.")
+            raise ota.OtaError("Upkr requires a matching nRF52 delta.")
         if info.target_id in ota.GP_TARGET_IDS and (
-            (info.target_id, info.hw_id) not in ota.GP_PROFILES or not package.signer
+            (info.target_id, info.hw_id) not in ota.GP_PROFILES
             or destination.platform != "nrf52" or destination.external_storage
             or info.is_full or (not upkr and info.codec_id != ota.MOTA_CODEC_IN_PLACE) or info.image_size > 696 * 1024
         ):
-            raise ota.OtaError("GP24/GP37 requires a matching trusted signed in-place delta up to 696 KiB.")
+            raise ota.OtaError("GP24/GP37 requires a matching in-place delta up to 696 KiB.")
         if info.fw_version <= destination.version:
             raise ota.OtaError("Choose firmware newer than the running version.")
         if not info.is_full and info.base_hash != destination.base_hash:
@@ -147,8 +147,6 @@ def validate_package(package: Package, destination: Destination) -> None:
                 raise ota.OtaError("nRF52 needs an in-place differential package.")
         elif not info.is_full and info.codec_id != ota.MOTA_CODEC_SEQUENTIAL:
             raise ota.OtaError("ESP32 needs a sequential differential package.")
-        if destination.sd_storage and not package.signer:
-            raise ota.OtaError("This SD installer requires a trusted signed application package.")
 
 
 class DirectSession:
