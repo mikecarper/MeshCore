@@ -8381,8 +8381,12 @@ class MotatoolIntegrationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ota.OtaError, "live ota ram"):
                         ota.prepare_package(explicit, live, root / f"failed{index}", read)
                 self.assertEqual(ota.gp37_spill_required(package), len(package.blob) - 164 * 1024)
+                self.assertEqual(
+                    ota.gp37_spill_required(dataclasses.replace(package, flags=0)),
+                    len(package.blob) - 164 * 1024,
+                )
                 for changes in (dict(payload_size=1), dict(payload_offset=4097),
-                                dict(image_size=712705), dict(flags=0)):
+                                dict(image_size=712705)):
                     with self.assertRaises(ota.OtaError):
                         ota.gp37_spill_required(dataclasses.replace(package, **changes))
                 source = root / "import.mota"
