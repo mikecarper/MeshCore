@@ -123,7 +123,10 @@ test('rejects altered payload, stored leaves, root, geometry, approval, and unsu
     const tampered = valid.slice(); tampered[pos] ^= 1;
     await assert.rejects(ota.parseMota(tampered), undefined, `tampering at ${pos}`);
   }
-  const badDelta = await deltaFixture(); badDelta[64] = 3;
+  const upkrDelta = await deltaFixture(); upkrDelta[64] = 3;
+  const upkrInfo = await ota.parseMota(upkrDelta);
+  assert.equal(upkrInfo.codecId, 3); assert.equal(upkrInfo.signed, false);
+  const badDelta = await deltaFixture(); badDelta[64] = 4;
   await assert.rejects(ota.parseMota(badDelta), /codec/);
   const changedInput = firmware(); changedInput[0] ^= 1;
   await assert.rejects(ota.buildFullMota(changedInput), /hash/);
