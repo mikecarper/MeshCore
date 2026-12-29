@@ -10,7 +10,9 @@ class WioTrackerL2LocationProvider : public MicroNMEALocationProvider {
   bool _powered = false;
 
   static void releaseUart() {
-    Serial1.end();
+    // The sensor manager closes its UART before calling provider stop().
+    // Direct board shutdown still needs to close a running driver.
+    if (Serial1) Serial1.end();
     // The MCU's TX idle level must not feed an unpowered GNSS through its RX.
     pinMode(PIN_GPS_TX, INPUT);
     pinMode(PIN_GPS_RX, INPUT);

@@ -278,6 +278,23 @@ void diagnostic_debug_test() {
 
 int main(int argc, char** argv) {
   assert(argc == 2);
+#if defined(NRF52_PLATFORM)
+  {
+    Peer peer(A_SESSION);
+    peer.driver.end();
+    const unsigned stops = peer.uart.end_calls;
+    assert(stops == 1 && !peer.driver.isRunning());
+    peer.driver.end();
+    peer.uart.begin(9600);  // A different owner now has the UART.
+    peer.driver.end();
+    assert(peer.uart.end_calls == stops && peer.uart.installed);
+    peer.uart.end();
+    peer.driver.begin();
+    peer.uart.end();  // Board shutdown closed it first.
+    peer.driver.end();
+    assert(!peer.driver.isRunning() && peer.uart.end_calls == stops + 2);
+  }
+#endif
   const std::string name = argv[1];
   if (name == "codec") probe_codec_test();
   else if (name == "isolation") probe_isolation_test();

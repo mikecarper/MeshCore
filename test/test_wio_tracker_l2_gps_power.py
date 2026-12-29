@@ -67,7 +67,7 @@ public:
    assert(rx>=0&&tx>=0);installed=true;++begins;
    pinMode(rx,INPUT);pinMode(tx,OUTPUT);event("uart-begin",baud);
  }
- void end() { installed=false;++ends;incoming.clear();event("uart-end"); }
+ void end() { assert(installed);installed=false;++ends;incoming.clear();event("uart-end"); }
  int available() override { return installed ? int(incoming.size()) : 0; }
  int peek() override { return available() ? incoming.front() : -1; }
  int read() override { if(!available())return -1;int c=incoming.front();incoming.pop_front();return c; }
@@ -180,6 +180,8 @@ class WioTrackerL2GpsPowerTests(unittest.TestCase):
             provider = (VARIANT / "WioTrackerL2LocationProvider.h").read_text()
             if mutation == "never-power-off":
                 provider = provider.replace("_board.setGnssPower(false);", "// negative control")
+            elif mutation == "double-close":
+                provider = provider.replace("if (Serial1) Serial1.end();", "Serial1.end();")
             # Copy the production adaptation unchanged except explicit negative
             # controls; quoted includes still resolve the real board header.
             files["WioTrackerL2LocationProvider.h"] = provider
@@ -219,6 +221,9 @@ class WioTrackerL2GpsPowerTests(unittest.TestCase):
 
     def test_actual_manager_saved_gps_off_and_scheduled_sleep_wake(self):
         self.compile_run("manager")
+
+    def test_manager_detects_double_uart_close(self):
+        self.compile_run("manager", "double-close", fail=True)
 
     def test_gps_tap_parser_and_actual_esp32_shutdown_are_preserved(self):
         self.compile_run("tapshutdown")

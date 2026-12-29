@@ -65,7 +65,14 @@ void RS232Bridge::begin() {
 
 void RS232Bridge::end() {
   BRIDGE_DEBUG_PRINTLN("Stopping...\n");
+#if defined(NRF52_PLATFORM)
+  // Ignore repeated stops and a UART that another owner has already closed.
+  // Adafruit Uart::end() needs a running peripheral and a live TX semaphore.
+  auto& uart = *static_cast<Uart *>(_serial);
+  if (_initialized && uart) uart.end();
+#else
   ((HardwareSerial *)_serial)->end();
+#endif
 
   // Update bridge state
   _initialized = false;

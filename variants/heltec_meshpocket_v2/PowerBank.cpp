@@ -82,7 +82,7 @@ void PowerBank::poll() {
     hlt.poll();
   }
   const uint32_t pulses = io1Pulses;
-  if (pulses != seenPulses) {
+  if (hltStarted && pulses != seenPulses) {
     seenPulses = pulses;
     drainStarted = now;
     draining = true;
@@ -108,8 +108,11 @@ bool PowerBank::takePageEvent() {
 }
 
 void PowerBank::end() {
+  gaugeStarted = false;
   if (hltStarted) {
     detachInterrupt(digitalPinToInterrupt(PIN_9006_IO1));
-    Serial2.end();
+    hltStarted = false;
+    draining = false;
+    if (Serial2) Serial2.end();
   }
 }
