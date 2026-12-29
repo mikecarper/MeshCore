@@ -1801,8 +1801,8 @@ def prepare_package(
                 )
             base = load_base_image(args.base.resolve(), target)
             if target.target_id in GP_TARGET_IDS:
-                if not profile or not args.sign_key or not preapp_spill_eligible(target, base, new_identity):
-                    raise OtaError("GP24/GP37 requires --sign-key and matching paired "
+                if not profile or not preapp_spill_eligible(target, base, new_identity):
+                    raise OtaError("GP24/GP37 requires matching paired "
                                    "internal hybrid images at 0x26000, up to 696 KiB each including EndF")
                 allowed_preapp = profile[1]
                 if profile[1] == NRF52_GP37_PREAPP_SPILL:
@@ -8647,7 +8647,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--preapp-spill", type=int, choices=sorted(GP37_SPILLS), default=0,
-        help="GP24/GP37 only, use live preapp plus lowram bytes with --settings-spill and --sign-key",
+        help="GP24/GP37 only, use live preapp plus lowram bytes with --settings-spill",
     )
     parser.add_argument(
         "--upkr", action="store_true",

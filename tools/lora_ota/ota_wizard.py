@@ -623,19 +623,29 @@ async def prepare_selected_firmware(args, destination, firmware, catalog, *, ses
             "This radio needs an exact-base differential update. On a computer, choose "
             "Prepare an update bundle and select its saved preparation request. "
             "A compatible differential builder must be available; its path can be set under Settings.")
-    async def build(spill=0):
+    async def build(spill=0, preapp=0):
         return await asyncio.to_thread(prepare_application, image, destination, args.cache,
-                                       base=base, builder=builder, full=args.full, settings_spill=spill)
+                                       base=base, builder=builder, full=args.full,
+                                       settings_spill=spill, preapp_spill=preapp)
     try:
         application = await build()
     except HybridCapacityError:
         # Offline preparation requests carry no live allocation authority.
         if session is None:
             raise
-        estimate = ota.live_staging_spill(await session.remote("ota ram", retries=0))
+        allowed_preapp = 0
+        profile = ota.GP_PROFILES.get((destination.target_id, destination.hw_id))
+        if profile:
+            allowed_preapp = profile[1]
+            if profile[1] == ota.NRF52_GP37_PREAPP_SPILL and base is not None:
+                base_id = await asyncio.to_thread(
+                    load_application, base, target_id=destination.target_id, hw_id=destination.hw_id)
+                allowed_preapp = ota.gp37_image_spills(base_id.image)
+        estimate = ota.live_staging_spill(await session.remote("ota ram", retries=0),
+                                          allowed_preapp=allowed_preapp)
         if not estimate:
             raise
-        application = await build(estimate[0])
+        application = await build(estimate[0], estimate[1])
     return image, application
 
 

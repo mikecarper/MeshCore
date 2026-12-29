@@ -124,9 +124,8 @@ class HybridCapacityError(ota.OtaError):
 
 def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Path,
                         *, base: Path | None = None, builder: str | None = None,
-                        full: bool = False, progress=print, settings_spill: int = 0) -> Package:
-    if destination.target_id in ota.GP_TARGET_IDS:
-        raise ota.OtaError("For GP24/GP37, select a signed in-place bundle or use lora_ota.py with --sign-key.")
+                        full: bool = False, progress=print, settings_spill: int = 0,
+                        preapp_spill: int = 0) -> Package:
     internal = destination.platform == "nrf52" and not destination.external_storage
     if settings_spill and (not internal or settings_spill not in range(4096, 32769, 4096)):
         raise ota.OtaError("Invalid live settings spill estimate.")
@@ -147,6 +146,8 @@ def prepare_application(image: ota.EndFInfo, destination: Destination, cache: Pa
                    "--block-size", str(block), "--out", str(output)]
         if settings_spill:
             command += ["--settings-spill", str(settings_spill)]
+        if preapp_spill:
+            command += ["--preapp-spill", str(preapp_spill)]
         progress("Preparing a differential update from the exact running image…")
         # Never accept a previous invocation's output after a failed build.
         output.unlink(missing_ok=True)

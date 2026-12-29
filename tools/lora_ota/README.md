@@ -36,8 +36,8 @@ reported estimate. Offline wizard requests do not reserve or reuse spill.
 Experimental GP24 receivers may report `spill=20480 preapp=98304`. The extra
 24 pages at `[0xE000, 0x26000)` are available only after replacing S140.
 For this reply the explicit options are `--settings-spill 20480 --preapp-spill 98304`.
-Use the actual live values and supply `--sign-key` for every GP24 delta.
-The wizard can install a trusted signed GP24 bundle.
+Use the actual live values; `--sign-key` is optional for GP24 deltas.
+The wizard can install a GP24 bundle.
 
 Both images must carry `MCRFSD24` and match the same GP24 receiver, either
 `RAK_3401` (`0x5A340100`) or `Heltec_t096` (`0x5A009600`). Each must use the
@@ -45,15 +45,15 @@ internal hybrid layout at `0x26000` and fit within 696 KiB including EndF.
 This leaves 100 KiB above the app for staging and the rewrite workspace.
 
 GP37 uses `MCRFSD37` and dedicated targets `RAK_3401` (`0x5A340110`) and
-`Heltec_t096` (`0x5A009610`). The signature, layout and image size rules
+`Heltec_t096` (`0x5A009610`). The layout and image size rules
 are the same. The updater tries ordinary settings spill before using the
 37 pages occupied by S140. It never enables lending. Only a live `ota ram`
 reply can confirm that lending is enabled or S140 is absent. For example,
 `spill=24576 preapp=151552` allows 328 KiB for two 696 KiB images, compared
 with 180 KiB using the same settings alone. Even explicit GP37 spill options
-must match the live reply. The wizard accepts trusted signed GP37 bundles.
+must match the live reply. The wizard accepts GP37 bundles.
 
-For signed Upkr deltas, install a MeshCore receiver with Upkr support
+For Upkr deltas, install a MeshCore receiver with Upkr support
 and a compatible OTAFIX bootloader. Check `ota self` for codec bit 3 (normally
 `codecs=0xd`). An older receiver can report its loader's mask even if
 the receiver cannot accept the package. Use an ordinary delta to migrate.
@@ -61,10 +61,10 @@ Internal flash, SD, QSPI and adaptive nRF52 profiles support the format.
 The SD06 option for extra S140 staging still requires `MCRFPK06` on
 RAK3401 (target `5A340120`) or T096 (target `5A009620`).
 
-For a raw firmware ZIP, add `--upkr` alongside `--base` and `--sign-key`.
+For a raw firmware ZIP, add `--upkr` alongside `--base` (`--sign-key` is optional).
 Follow the [tool installation guide](../../docs/lora_ota_automation.md)
 for the pinned motatool and nRF52 Upkr encoder. Check that
-`motatool build --help` lists `in-place-upkr`. A prebuilt signed codec 3
+`motatool build --help` lists `in-place-upkr`. A prebuilt codec 3
 file needs no extra option. The browser accepts prebuilt packages with
 the matching target image and continues building codec 2 deltas locally. Keep
 2 KiB blocks when supported. Fewer blocks reduce requests and proofs
