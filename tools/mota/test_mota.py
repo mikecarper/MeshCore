@@ -2116,8 +2116,11 @@ def test_bootloader_builder_rejects_wrong_identity_geometry_and_continuity():
                   image_size=len(image), payload=image, block_size=1024,
                   image_hash=ml.mh32(image), codec_id=ml.CODEC_FULL,
                   is_full=True, sign_priv=priv, bootloader=True)
+    unsigned = ml.build_manifest(**(kwargs | {"sign_priv": None}))
+    assert unsigned.flags == (ml.FLAG_FULL | ml.FLAG_BOOTLOADER)
+    parsed_unsigned = ml.parse_container(ml.build_container(unsigned, image))
+    assert ml.verify(parsed_unsigned) == []
     for change in (
-        {"sign_priv": None},
         {"block_size": 512},
         {"block_size": ml.DEFAULT_BLOCK_SIZE},
         {"fw_version": 0},

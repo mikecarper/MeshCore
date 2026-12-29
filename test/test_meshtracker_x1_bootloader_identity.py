@@ -76,8 +76,14 @@ class MeshtrackerX1BootloaderIdentityTest(unittest.TestCase):
         self.assertEqual(ml.verify(parsed, expect_pub=ml.ed25519_public_bytes(
             options["sign_priv"])), [])
 
-    def test_signing_and_outer_identity_remain_required(self):
-        for changes in ({"sign_priv": None}, {"target_id": BOARD_ID},
+    def test_signing_is_optional_and_outer_identity_remains_required(self):
+        options = self.package_options()
+        options["sign_priv"] = None
+        unsigned = ml.build_manifest(**options)
+        parsed = ml.parse_container(ml.build_container(unsigned, options["payload"]))
+        self.assertEqual(parsed.manifest.flags, ml.FLAG_FULL | ml.FLAG_BOOTLOADER)
+        self.assertEqual(ml.verify(parsed), [])
+        for changes in ({"target_id": BOARD_ID},
                         {"target_id": 0xE6F5F03F}, {"hw_id": "NRF_BL_28860057_T1KE_DFU"},
                         {"fw_version": TEST_VERSION + 1}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
