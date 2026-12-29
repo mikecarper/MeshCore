@@ -56,7 +56,7 @@ unknown data never triggers an automatic reformat.
 ## Tracker LoRa updates
 
 X1 Repeater and Room Server and the T1000-E LoRa Repeater, Room Server and
-Sensor builds automatically use external LittleFS v1 for signed application
+Sensor builds automatically use external LittleFS v1 for approved application
 updates when the bootloader advertises `MCX1OTA1` or `MCT1OTA1` for the
 correct board. Check `ota qspi` for `QSPI LittleFS` and `ota self` for
 `QSPI store:1024K`. This is a per-file ceiling. Leave spare space for
@@ -96,10 +96,13 @@ on these currently matched families:
 - Seeed XIAO nRF52840 and XIAO nRF52840 Sense modules, including the
   `Xiao_nrf52`, SolarXiao 30S/33S, and XIAO-module Ikoka handheld, Nano, and
   Stick repeaters
-- original LilyGo T-Echo
+- original LilyGo T-Echo and the T-Echo Lite LoRa OTA profile
 - Elecrow ThinkNode M1 and M6
 - Seeed Wio Tracker L1
 - Seeed SenseCAP Solar Node P1
+- [Nordic PCA10056 with SX1262MB2DAS shield](../examples/zephyr_rak3401/S140_PACK.md#nordic-pca10056)
+  for application OTA on the 8 MiB MX25R6435F. This profile has passed
+  build checks and still needs a hardware test.
 
 ### Existing dedicated RAK layouts
 

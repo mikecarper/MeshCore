@@ -1,11 +1,19 @@
 # Local S140 compression on nRF52840 repeaters
 
-The 2.4.25 OTAFIX candidate exposes SD06 on all 23 standard loader
-targets. Use an internal hybrid receiver matching the exact application
-target, hardware name and page count in [sd06.py](../../tools/mota/sd06.py).
-A stock receiver or an external staging receiver cannot request this space.
-The [receiver builder](../../tools/mota/build_sd06_receivers.py) covers all
-23 profiles. The Nordic DK needs the [external LoRa shield](#nordic-pca10056).
+For LoRa application updates, use [external staging](../../docs/ota_nrf52_qspi.md)
+where available and leave S140 installed. The [receiver builder](../../tools/mota/build_sd06_receivers.py)
+selects the following profiles for the 23 standard OTAFIX 2.4.25 boards.
+
+| Hardware | LoRa application staging |
+| --- | --- |
+| T1000-E and MeshTracker X1 | A file on external QSPI LittleFS. Check for `QSPI LittleFS` in `ota qspi` and `QSPI store:1024K` in `ota self`. |
+| T-Echo, T-Echo Lite, ThinkNode M1 and M6, SenseCAP Solar P1, Wio Tracker L1, XIAO nRF52840 BLE and [PCA10056](#nordic-pca10056) | Dedicated raw QSPI flash. |
+| RAK3401 Auto, RAK4631 Auto and MeshTower V2 SD | Automatic selection of compatible storage at runtime. Check the selected medium before transferring. |
+| Remaining ten boards, including MeshPocket and T096 | Internal SD06 receiver. S140 compression is optional. |
+
+All 23 loaders retain their SD06 recovery identities. Only a paired
+internal hybrid receiver with the exact target, hardware name and page
+count in [sd06.py](../../tools/mota/sd06.py) can request this space.
 Hardware qualification is partial.
 
 On GAT562 use a build with the GPS shutdown fix. Closing the GPS UART
@@ -92,17 +100,22 @@ Use the normal [build environment](REPEATER_DFU.md) from the MeshCore
 root. Omit board names to build all configured receivers in sequence.
 
 ```sh
-python3 tools/mota/build_sd06_receivers.py --output /tmp/sd06 \
-  wiscore_rak3401_auto heltec_t096 pca10056
+python3 tools/mota/build_sd06_receivers.py --output /tmp/receivers \
+  t1000_e wiscore_rak3401_auto heltec_t096 pca10056
 ```
 
-The builder creates a separate PlatformIO profile for each internal
-receiver or uses the dedicated PCA10056, RAK4631 Auto and T-Echo Lite profiles.
-It checks each application ZIP against its hardware ID, fixed target,
-page count, pack and removal markers, flash limit, hybrid layout and RAM
-report. It requires an application-only HEX matching the ZIP byte for byte.
-Each output directory contains the ZIP, HEX, ELF, memory report and
-`sd06.json`. Use these files for bench qualification only.
+For an explicit internal test on a RAK Auto or MeshTower with no
+optional media installed, use a separate output directory, for example
+`python3 tools/mota/build_sd06_receivers.py --no-media --output /tmp/sd06 wiscore_rak3401_auto`.
+Fixed-flash boards reject this option. The unified RAK builds use Bash
+to select the same full-sensor memory settings as the release build.
+
+The builder checks the application identity, S140 version, storage layout,
+size and RAM report. The HEX must match the application ZIP byte for byte.
+It checks for the board-specific file path and loader marker on trackers
+and requires pack and removal markers only on internal SD06 receivers.
+Each board directory contains the ZIP, HEX, ELF, memory report and either
+`receiver.json` or `sd06.json`. Use these files for bench qualification only.
 
 The T096 and T1 SD06 repeaters use a 16-color indexed frame with RGB565
 output. Both retain 32 clients and 32 forwarding rules. The ordinary
@@ -111,10 +124,12 @@ The SD04 and SD05 lab profiles below have separate application pins.
 
 ### Nordic PCA10056
 
-Use the [PCA10056 SD06 profile](../../variants/pca10056/platformio.ini)
+Use [PCA10056_repeater](../../variants/pca10056/platformio.ini)
 on an nRF52840 DK fitted with the Semtech SX1262MB2DAS Arduino shield.
-The DK alone has no LoRa radio. This profile uses S140 6.1.1, application
-ID `0x5A100720` and internal hybrid staging. Leave onboard QSPI separate.
+The DK alone has no LoRa radio. This profile uses S140 6.1.1 and application
+ID `0x35C05372`. It stages application updates on the dedicated 8 MiB
+MX25R6435F at 8 MHz. Reserve this chip for OTA. The earlier internal
+test build used a separate application ID, `0x5A100720`.
 The native nRF USB port is the DFU port. The DK debug probe is a separate
 USB device.
 

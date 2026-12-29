@@ -1,8 +1,9 @@
-"""Exercise the SD06 build overlay and the files copied for qualification."""
+"""Check LoRa receiver selection, the internal SD06 overlay and qualification artifacts."""
 
 import configparser
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -19,27 +20,83 @@ import sd06
 
 
 class Receivers(unittest.TestCase):
-    def test_overlay(self):
+    def test_default_storage(self):
         self.assertCountEqual(build.RECEIVERS, sd06.BOARDS)
         self.assertEqual(len(build.RECEIVERS), 23)
+        external = {
+            "t1000_e": "t1000e_repeater_lora_ota_no_external_sensors",
+            "meshtracker_x1": "MeshTracker_X1_repeater",
+            "pca10056": "PCA10056_repeater",
+            "lilygo_techo": "LilyGo_T-Echo_repeater",
+            "lilygo_techo_lite": "LilyGo_T-Echo-Lite_repeater_lora_ota",
+            "sensecap_solar_p1": "SenseCap_Solar_repeater",
+            "thinknode_m1": "ThinkNode_M1_repeater",
+            "thinknode_m6": "ThinkNode_M6_repeater",
+            "wio_tracker_l1": "WioTrackerL1_repeater",
+            "xiao_nrf52840_ble": "Xiao_nrf52_repeater",
+        }
+        auto = {
+            "wiscore_rak3401_auto": "RAK_3401_repeater_unified_lora_ota",
+            "wiscore_rak4631_auto": "RAK_4631_repeater_unified_lora_ota",
+            "heltec_mesh_tower_v2_sdcard": "Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors",
+        }
         for board in build.RECEIVERS:
+            with self.subTest(board=board):
+                if board in external:
+                    storage = "qspi-littlefs" if board in ("t1000_e", "meshtracker_x1") else "qspi"
+                    self.assertEqual(build.storage_for(board), storage)
+                    self.assertEqual(build.receiver_config(board, {}), (external[board], ""))
+                    with self.assertRaisesRegex(ValueError, "no-media"):
+                        build.receiver_config(board, {}, no_media=True)
+                elif board in auto:
+                    self.assertEqual(build.storage_for(board), "auto")
+                    self.assertEqual(build.receiver_config(board, {}), (auto[board], ""))
+                else:
+                    self.assertEqual(build.storage_for(board), "sd06")
+        with self.assertRaisesRegex(ValueError, "no LoRa receiver"):
+            build.receiver_config("unknown", {})
+
+    def test_release_flags_do_not_force_internal_staging(self):
+        clean = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "")}
+        for board, blocks, rules in (("wiscore_rak3401_auto", 2, 47), ("wiscore_rak4631_auto", 1, 59)):
+            name, _ = build.receiver_config(board, {})
+            env = build.build_environment(clean, board, "auto", name)
+            flags = env["PLATFORMIO_BUILD_FLAGS"].split()
+            self.assertIn(f"-DOTA_FETCH_PIPELINE={blocks}", flags)
+            self.assertIn(f"-DFLOOD_PACKET_FILTER_SLOTS={rules}", flags)
+            self.assertIn("-DMESH_RAK_COMPACT_SENSORS=1", flags)
+            self.assertNotIn("MESHCORE_NRF52_INTERNAL_BOOTLOADER_UPDATE", env)
+        for board in ("pca10056", "t1000_e", "heltec_mesh_tower_v2_sdcard"):
+            name, _ = build.receiver_config(board, {})
+            env = build.build_environment(clean, board, build.storage_for(board), name)
+            self.assertEqual(env, clean)
+        env = build.build_environment(clean, "heltec_t096", "sd06", "Heltec_t096_repeater_sd06")
+        self.assertEqual(env["MESHCORE_NRF52_INTERNAL_BOOTLOADER_UPDATE"], "1")
+
+    def test_overlay(self):
+        for board in build.RECEIVERS:
+            no_media = board in build.ADAPTIVE
+            if build.storage_for(board, no_media) != "sd06":
+                continue
             target, hw, pages = sd06.BOARDS[board]
             with self.subTest(board=board):
-                flags = ["-D RADIO_PIN=7", "-D OTA_QSPI_STORE=1", "-D OTA_QSPI_BOOTLOADER_UPDATE=1",
-                         "-D OTA_LOCAL_TARGET_ID=0x123", "-D OTA_LOCAL_TARGET_NAME=old",
+                flags = ["-D RADIO_PIN=7", "-D OTA_LOCAL_TARGET_ID=0x123", "-D OTA_LOCAL_TARGET_NAME=old",
                          "-D ST7735_BUFFER_COLOR_DEPTH=8"]
                 config = {"env:" + build.base_env(board): {"build_flags": flags},
                           "sd06_receiver": {"build_flags": "-D MOTA_PREAPP_PAGES=37\n-D MESH_GP37_STANDARD_PACK=1"}}
-                name, ini = build.receiver_config(board, config)
+                name, ini = build.receiver_config(board, config, no_media)
                 self.assertTrue(name.endswith("_repeater_sd06"))
-                if board in build.DEDICATED:
+                if board == "wiscore_rak4631_auto":
                     self.assertEqual(ini, "")
                     continue
                 self.assertIn("extends = env:" + build.base_env(board), ini)
                 self.assertIn("-D RADIO_PIN=7", ini)
                 self.assertNotIn("OTA_QSPI_", ini)
                 self.assertNotIn("OTA_LOCAL_TARGET_NAME", ini)
-                self.assertIn("-D OTA_QSPI_STORE=1", flags)
+                for flag in ("-D OTA_QSPI_STORE=1", "-D OTA_SD_STORE=1"):
+                    config["env:" + build.base_env(board)]["build_flags"] = flags + [flag]
+                    with self.assertRaisesRegex(ValueError, "external storage"):
+                        build.receiver_config(board, config, no_media)
                 self.assertIn(f"board_upload.maximum_size = {0xED000 - 4096 * (pages + 1)}", ini)
                 self.assertIn(f"s140_v{6 if pages == 37 else 7}.ld", ini)
                 for macro, value in (("MOTA_TARGET_ID", f"0x{target:08X}"),
@@ -54,25 +111,71 @@ class Receivers(unittest.TestCase):
     def test_pca10056_shield_and_application_identity(self):
         target, hardware, pages = sd06.BOARDS["pca10056"]
         name, overlay = build.receiver_config("pca10056", {})
-        self.assertEqual(name, hardware + "_repeater_sd06")
+        self.assertEqual(name, hardware + "_repeater")
+        self.assertNotEqual(ml.target_id_for_env(name), target)
         self.assertFalse(overlay)
         config = configparser.ConfigParser(interpolation=None)
         config.read(ROOT / "variants/pca10056/platformio.ini")
-        env = config["env:" + name]
+        receiver = config["env:" + name]
+        env = config[receiver["extends"]]
         self.assertEqual(env["board"], "nrf52840_dk_adafruit")
         self.assertEqual(env["extends"], "nrf52_lora_ota")
         self.assertEqual(env["board_build.ldscript"], "boards/nrf52840_s140_v6.ld")
         self.assertEqual(int(env["board_upload.maximum_size"]), 0xED000 - (pages + 1) * 4096)
-        flags = env["build_flags"].splitlines()
-        self.assertIn("${sd06_receiver.build_flags}", flags)
+        self.assertIn("${pca10056_repeater_base.build_flags}", receiver["build_flags"])
+        flags = (env["build_flags"] + receiver["build_flags"]).splitlines()
+        self.assertIn("${nrf52_qspi_ota.build_flags}", flags)
+        self.assertNotIn("${sd06_receiver.build_flags}", flags)
+        self.assertFalse(any("MOTA_TARGET_ID" in flag or "OTA_QSPI_BOOTLOADER_UPDATE" in flag for flag in flags))
         # SX1262MB2DAS A0, D3, D5, D7, D8, D11, D12 and D13 on the Nordic DK.
         for key, value in {
                 "P_LORA_RESET": 3, "P_LORA_BUSY": 36, "P_LORA_DIO_1": 38,
                 "P_LORA_NSS": 40, "SX126X_POWER_EN": 42, "P_LORA_MOSI": 45,
                 "P_LORA_MISO": 46, "P_LORA_SCLK": 47, "SX126X_DIO2_AS_RF_SWITCH": "true",
-                "SX126X_DIO3_TCXO_VOLTAGE": 0, "MOTA_TARGET_ID": f"0x{target:08X}",
-                "OTA_LOCAL_TARGET_ID": f"0x{target:08X}"}.items():
+                "SX126X_DIO3_TCXO_VOLTAGE": 0, "OTA_QSPI_SCK_FREQUENCY": "NRF_QSPI_FREQ_32MDIV4",
+                "OTA_QSPI_EXPECTED_JEDEC_ID": "0xC22817UL", "OTA_QSPI_EXPECTED_SIZE": "8388608UL"}.items():
             self.assertEqual([f for f in flags if f.startswith(f"-D {key}=")], [f"-D {key}={value}"])
+        lab = config["env:" + name + "_sd06"]["build_flags"]
+        self.assertIn(f"-D MOTA_TARGET_ID=0x{target:08X}", lab)
+        self.assertNotIn("nrf52_qspi_ota", lab)
+
+    def test_tracker_files_require_external_storage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            elf = b"linked image"
+            (path / "firmware.elf").write_bytes(elf)
+            (path / "firmware.memory.json").write_text(json.dumps({
+                "passed": True, "elf_sha256": hashlib.sha256(elf).hexdigest(),
+                "available_internal_bytes": 90000, "required_heap_bytes": 87000}))
+            hybrid = ml.NRF52_LAYOUT_FLAG_HYBRID_RAM
+            auto = hybrid | ml.NRF52_LAYOUT_FLAG_AUTO_STORE
+            file = b"/.meshcore-update.mota"
+            for board, marker in (("t1000_e", b"MCT1OTA1"), ("meshtracker_x1", b"MCX1OTA1")):
+                with self.subTest(board=board):
+                    lab, hw, _ = sd06.BOARDS[board]
+                    target = ml.target_id_for_env(build.base_env(board))
+
+                    def write(code, flags=auto, app=target):
+                        layout = ml.Nrf52Layout(0x27000, 0xED000, 0xED000, flags)
+                        body = ml.ensure_nrf52_layout(bytes(512) + code, layout)
+                        image = body + ml.build_endf(body, ml.FwIdent(0x01130000, app, hw))
+                        with zipfile.ZipFile(path / "firmware.zip", "w") as out:
+                            out.writestr("manifest.json", json.dumps({"manifest": {"application": {"bin_file": "fw.bin"}}}))
+                            out.writestr("fw.bin", image)
+                        firmware = IntelHex()
+                        firmware.frombytes(image, offset=0x27000)
+                        firmware.write_hex_file(str(path / "firmware.hex"))
+
+                    write(marker + file)
+                    self.assertEqual(build.verify(board, path)["storage"], "qspi-littlefs")
+                    for code in (marker, file, marker + file + b"MCRFPK06", marker + file + sd06.REMOVAL):
+                        write(code)
+                        with self.assertRaisesRegex(ValueError, "marker"):
+                            build.verify(board, path)
+                    for flags, app in ((hybrid, target), (auto, lab), (ml.NRF52_LAYOUT_FLAG_QSPI, target)):
+                        write(marker + file, flags, app)
+                        with self.assertRaisesRegex(ValueError, "identity"):
+                            build.verify(board, path)
 
     def test_reject_mismatched_outputs(self):
         with tempfile.TemporaryDirectory() as temp:
