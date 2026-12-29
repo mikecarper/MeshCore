@@ -2,6 +2,11 @@
 
 **[Download 1.19.0.2 USA Cascade](https://github.com/mikecarper/MeshCore/releases/tag/v1.19.0.2-halo-keymind-cascade-dev-86ece2b4)** | [Release notes](docs/releases/1.19.0.2.md)
 
+KeyMind Cascade extends [MeshCore](https://github.com/meshcore-dev/MeshCore) with dual radio profiles,
+fleet management and Meshtext for exchanging messages with Meshtastic.
+It builds on [vk496's mOTA work](https://github.com/vk496/MeshCore/tree/mota) with
+[browser-based LoRa updates](docs/ota_easy.md) for supported devices.
+
 Features vary by board and firmware role.
 
 - **Update a Companion from an iPhone or Android phone.** Use Wi-Fi on supported ESP32 builds or Bluetooth DFU on supported nRF52 builds. [Companion updates](https://mikecarper.github.io/MeshCore/full_companion_features/#update-the-companion-itself)
