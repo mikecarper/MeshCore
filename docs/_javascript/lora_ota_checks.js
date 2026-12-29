@@ -330,8 +330,8 @@
     return board && board[0] === hwId ? board[1] : null;
   }
   function internalDelta(info) {
-    return info.codecId === 2 || (info.codecId === 3 && info.signed === true &&
-      info.flags === 2 && (!gpProfile(info.targetId, info.hwId) ||
+    return info.codecId === 2 || (info.codecId === 3 &&
+      (info.flags & ~2) === 0 && (!gpProfile(info.targetId, info.hwId) ||
       sd06Boards.has(info.targetId)));
   }
   function gpProfile(targetId, hwId) {

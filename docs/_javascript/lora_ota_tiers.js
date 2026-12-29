@@ -101,7 +101,7 @@
       file.targetId === app.targetId + (s140 ? 2 : 1) && file.fwVersion === 1 &&
       file.hwId === checks.gp37ResidentId(app.targetId, app.hwId) &&
       file.imageSize === size && file.payloadSize === size && file.blockSize === 1024 &&
-      (!file.signed || same(file.signer, app.signer, 32)) && same(file.baseHash, new Uint8Array(8), 8) &&
+      (!file.signed || !app.signed || same(file.signer, app.signer, 32)) && same(file.baseHash, new Uint8Array(8), 8) &&
       checks.hex(file.merkleRoot || []) === mid && checks.hex(file.imageHash || []) === hash;
   }
 
