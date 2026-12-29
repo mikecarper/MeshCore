@@ -44,6 +44,9 @@ def test_target_id_for_env():
 
 
 def test_internal_bootloader_target_wiring_is_central_and_not_duplicated():
+    import configparser
+    import sd06
+
     root = Path(__file__).resolve().parents[2]
     inventory = [
         line.strip()
@@ -56,7 +59,12 @@ def test_internal_bootloader_target_wiring_is_central_and_not_duplicated():
     # profiles deliberately share the qualified internal-flash layout. Keep
     # every name fixed so an unrelated target cannot silently acquire the
     # retained-RAM / internal-bootloader-update layout.
+    sd06_profiles = {
+        "RAK_4631_repeater_sd06": ("rak4631", "wiscore_rak4631_auto"),
+        "LilyGo_T-Echo-Lite_repeater_sd06": ("lilygo_techo_lite", "lilygo_techo_lite"),
+    }
     expected_inventory = {
+        *sd06_profiles,
         "Heltec_tower_v2_repeater_lora_ota_no_external_sensors",
         "Heltec_t096_repeater_lora_ota_no_external_sensors",
         "Heltec_t096_repeater_bridge_rs232_lora_ota_no_external_sensors",
@@ -146,11 +154,26 @@ def test_internal_bootloader_target_wiring_is_central_and_not_duplicated():
         "RAK_4631_repeater_unified_lora_ota",
     } <= set(inventory)
 
+    # Ordinary profiles use the environment-name hash. Dedicated SD06
+    # receivers disable the name table and use the fixed ID shared with OTAFIX.
     target_header = (root / "src/helpers/ota/OtaTargets.h").read_text(encoding="utf-8")
-    for target in inventory:
-        assert f'"{target}"' in target_header
+    for target in sorted(expected_inventory - sd06_profiles.keys()):
+        assert f'{{ 0x{ml.target_id_for_env(target):08x}, "{target}" }}' in target_header, target
 
     pio = (root / "platformio.ini").read_text(encoding="utf-8")
+    config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
+    config.read_string(pio)
+    shared_flags = config["sd06_receiver"]["build_flags"].splitlines()
+    assert "-D OTA_TARGET_NAME_TABLE=0" in shared_flags
+    for target, (variant, board) in sd06_profiles.items():
+        config.read(root / "variants" / variant / "platformio.ini", encoding="utf-8")
+        flags = config[f"env:{target}"]["build_flags"].splitlines()
+        target_id, _, pages = sd06.BOARDS[board]
+        assert "${sd06_receiver.build_flags}" in flags
+        for macro in ("MOTA_TARGET_ID", "OTA_LOCAL_TARGET_ID"):
+            assert f"-D {macro}=0x{target_id:08X}" in flags, target
+        assert f"-D MOTA_PREAPP_PAGES={pages}" in shared_flags, target
+
     nrf52_base = pio.split("[nrf52_base]", 1)[1].split("\n[", 1)[0]
     assert nrf52_base.count("pre:scripts/nrf52_internal_bootloader_link.py") == 1
 

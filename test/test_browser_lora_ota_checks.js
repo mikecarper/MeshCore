@@ -143,14 +143,17 @@ console.log('Browser OTA safety checks passed');
   }
 }
 
-// SD06 receivers. Signed packages still require a trusted signer; unsigned packages are allowed.
+// The browser accepts unsigned codec 2 metadata. Upkr requires signed flags
+// here and in parseMota, even when the receiver advertises both codecs.
 for (const [targetId, hwId] of [[0x5A340120,'RAK_3401'], [0x5A009620,'Heltec_t096']]) {
   const radio = {...d, targetId, hwId, external:false, codecs:13};
   const delta = {...info, targetId, hwId, flags:2, signed:true, codecId:3, imageSize:712704};
   assert(checks.validate(delta, radio, true));
   assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
   assert.throws(() => checks.validate(delta, radio, false), /trusted/);
-  assert(checks.validate({...delta, flags:0, signed:false}, radio, false));
+  const unsigned = {...delta, flags:0, signed:false};
+  assert.throws(() => checks.validate(unsigned, radio, false), /internal in-place delta/);
+  assert(checks.validate({...unsigned, codecId:2}, radio, false));
   assert.throws(() => checks.validate({...delta, targetId:targetId-16}, {...radio, targetId:targetId-16}, true));
 }
 
@@ -177,6 +180,8 @@ for (const [external, sd] of [[false,false], [true,false], [true,true]]) {
   assert(checks.validate(delta, radio, true));
   assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
   assert.throws(() => checks.validate(delta, radio, false), /trusted/);
-  assert(checks.validate({...delta, flags:0, signed:false}, radio, false));
+  const unsigned = {...delta, flags:0, signed:false};
+  assert.throws(() => checks.validate(unsigned, radio, false), /codec/);
+  assert(checks.validate({...unsigned, codecId:2}, radio, false));
   assert.throws(() => checks.validate(delta, {...radio, nrf:false}, true));
 }

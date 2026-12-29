@@ -85,7 +85,10 @@ test('target compatibility is checked again after each intermediate',async()=>{
   const f=await fixture(), result=await candidates.prepare(f,deps);
   const live={...capability,...f.current};
   await assert.rejects(candidates.checkStep(result,0,{...live,codecs:[]}),/codec/);
-  await assert.rejects(candidates.checkStep(result,0,{...live,sd:true}),/trusted/);
+  const sd={...live,sd:true};
+  const {info}=await candidates.checkStep(result,0,sd);
+  assert.equal(info.signed,false);
+  await assert.rejects(candidates.checkStep(result,0,sd,new Uint8Array(32)),/signer is not the expected key/);
 });
 
 test('hybrid internal package above one flash page is excluded without runtime MOTARAMA proof',async()=>{

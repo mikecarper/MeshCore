@@ -17,9 +17,13 @@ def actual_harness(cli=None):
         cli = (ROOT / 'src/helpers/ota/OtaCli.cpp').read_text(encoding='ascii')
     existing = (ROOT / 'test/fixtures/ota_store_flash_nrf52_hybrid/'
                 'test_ota_store_flash_nrf52_hybrid.cpp').read_text(encoding='ascii')
+    # Only share the mapping constants and complete helpers. The hybrid
+    # fixture selects its own entry point with a separate preprocessor guard.
     mappings = existing[existing.index('static constexpr uintptr_t FLASH_MAP_START'):
-                        existing.index('static std::vector<uint8_t> patterned_container')]
-    mappings += '\n' + extract_braced(existing, 'static void reset_target_memory()')
+                        existing.index('static void map_target_region(')]
+    mappings += '\n'.join(extract_braced(existing, signature) for signature in (
+        'static void map_target_region(', 'static void install_bootloader_capabilities()',
+        'static void reset_target_memory()'))
     apply = (ROOT / 'src/helpers/ota/OtaApply.cpp').read_text(encoding='ascii')
     code = FIXTURE.read_text(encoding='ascii')
     for key, value in {

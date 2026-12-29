@@ -110,8 +110,11 @@ test('require matching live board, layout, stack and loan state', () => {
   assert.throws(() => plan({...o,ramReply:ram+' preapp=151552'}),/ota resident/);
   assert.throws(() => plan({...o,ramReply:ram+' spill=24576'}),/RAM capability/);
   assert.throws(() => plan({...o,dest:{...o.dest,hwId:'Heltec_t096'}}),/hardware/);
-  assert.throws(() => plan({...o,info:{...o.info,signed:false}}),/signed/);
-  assert.throws(() => plan({...o,info:{...o.info,imageSize:696*K+1}}),/workspace|signed/);
+  assert.throws(() => plan({...o,info:{...o.info,signer:signer.subarray(1)}}),/GP24\/GP37/);
+  // An unsigned app cannot establish a signer match for these signed recovery files.
+  const unsigned = {...o.info,flags:0,signed:false,signer:Buffer.alloc(32)};
+  assert.equal(plan({...o,info:unsigned}).selected,null);
+  assert.throws(() => plan({...o,info:{...o.info,imageSize:696*K+1}}),/GP24\/GP37/);
   o.residentReply = '> '+status.replace('loan=off preapp=0','loan=on preapp=151552');
   o.ramReply += ' preapp=151552';
   assert.equal(profile(o).normalRamReply,ram);

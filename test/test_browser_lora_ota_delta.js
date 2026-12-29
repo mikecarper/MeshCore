@@ -125,7 +125,10 @@ test('signed '+marker+' generation uses only live preapp pages and rechecks sign
   const self='self body=160 image='+base.length+' base_hash='+checks.hex(signed.baseHash)+
     ' | maxblk:2048 | bootloader: apply OK (abi=3 codecs=0x5 stage=ED000) | est:500K';
   const dest=checks.destination(status,self,'1.19.0.2');
-  assert.throws(()=>checks.validate(unsigned,dest,false),/signed/);
+  // Codec 2 metadata can match the receiver. The import plan above and an
+  // explicit signer check must still reject the unsigned file.
+  assert.equal(checks.validate(unsigned,dest,false),true);
+  await assert.rejects(mota.parseMota(unsigned.blob,{expectedSigner:signed.signer}),/signer is not the expected key/);
   assert.throws(()=>checks.validate(signed,dest,false),/trusted/);
   assert.equal(checks.validate(signed,dest,true),true);
   checks.validateInternalPlan(plan,signed,status,self,dest,null,options.runtimeHybridRam);
