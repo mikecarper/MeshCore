@@ -349,6 +349,18 @@ int main() {
   assert(delayed_ticks == 100 && radio.wakes == 0);
   assert(mesh::wireless::transport.suspends == 1);
 
+  // The five-second emergency reply hold can expire before the first
+  // healthy mesh loop has run for five seconds. A pending firmware trial
+  // must keep reaching the health check even when the hold has expired.
+  mesh::ota::trial_pending = true;
+  assert(!runtime.service(mesh, radio, board, cli, false));
+  assert(mesh.available && !cli.sleeping && !board.fem_sleeping);
+  assert(!runtime.service(mesh, radio, board, cli, false));
+  assert(radio.wakes == 1 && radio.sleeps == 1 && cli.budget == 2700000);
+  mesh::ota::trial_pending = false;
+  assert(runtime.service(mesh, radio, board, cli, false));
+  assert(!mesh.available && cli.sleeping && radio.sleeps == 2);
+
   reset(); usb_held = true;
   assert(board.emergencySleepMilliseconds(37) && delayed_ticks == 37);
   reset(); usb_held = true; nrf_watchdog.RUNSTATUS = 1; nrf_watchdog.RREN = 0x82;
@@ -360,7 +372,7 @@ int main() {
   assert(!board.emergencySleepMilliseconds(10000) && events.empty());
 }
 '''.replace("@RUNTIME@", runtime)
-        self.run_code(code, ("-DUSE_TINYUSB=1",))
+        self.run_code(code, ("-DUSE_TINYUSB=1", "-DNRF52_PLATFORM=1"))
 
     def test_nrf_without_native_usb_retains_long_sleep_slice(self):
         code = self.platform_code().split("int main() {", 1)[0] + r'''

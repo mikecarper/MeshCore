@@ -6,6 +6,9 @@
 #if MESH_ENABLE_EMERGENCY_POWER
 #include <Arduino.h>
 #include "WirelessControl.h"
+#if defined(NRF52_PLATFORM)
+#include "ota/OtaRollback.h"
+#endif
 #if defined(ESP32_PLATFORM)
 #include "esp32/VoltageMonitor.h"
 #endif
@@ -21,6 +24,11 @@ public:
                bool entry_busy, bool work_required = false) {
     const uint32_t budget = cli.emergencySleepMilliseconds();
     if (!board.supportsEmergencySleep()) return false;
+#if defined(NRF52_PLATFORM)
+    // Sleeping skips the mesh loop that confirms a healthy OTA trial.
+    // Leave the trial watchdog and the battery cutoff in control.
+    if (budget && mesh::ota::ota_nrf52_trial_pending()) work_required = true;
+#endif
     const bool active_operation = work_required || board.isOTAUpdateRunning()
         || board.isRadioTestActive() || radio.isMorseTxActive() || radio.isMorseRxActive();
 #if defined(ESP32_PLATFORM)

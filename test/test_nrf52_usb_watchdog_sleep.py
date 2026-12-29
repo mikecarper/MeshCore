@@ -39,6 +39,7 @@ class Nrf52UsbWatchdogSleepTest(unittest.TestCase):
 #include <FS.h>
 #include <helpers/UsbLoggingWatchdog.cpp>
 #include <helpers/PowerSavingDiagnostics.h>
+#include <helpers/ui/CompanionInputWake.h>
 #include <cassert>
 #include <cstring>
 #include <vector>
@@ -46,6 +47,7 @@ static mesh::UsbLoggingObservation observation{true, false, false, false, 0};
 static bool logging = true, pending = false, client = false, safe = true;
 static std::vector<unsigned> recoveries;
 namespace mesh {
+bool usbDataLocked() { return false; }
 bool isUsbLoggingEnabled() { return logging; }
 bool isUsbLoggingClientActive() { return client; }
 void clearUsbLoggingClientActivity() { client = false; }
@@ -104,6 +106,12 @@ int main() {
   mesh::loadUsbLoggingWatchdog(&fs);
   mode("set usb.watchdog on");
   assert(!service(0)); all_idle();
+  mesh::ui::signalCompanionInputEdge();
+  assert(!companion());
+  mesh::ui::companionInputEdge() = false;
+  mesh::ui::companionInputWake().noteActivity(millis());
+  assert(!companion());
+  assert(!service(mesh::ui::CompanionInputWake::holdMillis)); all_idle();
   // CPU waits can leave long gaps between loop calls. They must not restart
   // or pause the five-minute repair and original one-hour reset deadlines.
   assert(!service(299999)); all_idle(); assert(recoveries.empty());
