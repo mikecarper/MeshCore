@@ -290,8 +290,49 @@ static void offDutyAndShutdown() {
   assert(gpio_modes[PIN_GPS_RX]==OUTPUT && !location.powered);
 }
 
+#ifdef GAT562_SERIAL_GPS
+// Run the board driver and manager together. The nRF52 UART cannot
+// complete a second end() on a receiver that has already been disabled.
+struct NmeaGpsDriver {
+  bool active=false;
+  NmeaGpsDriver(SerialMock&, int, int, int, int) {}
+  bool isActive() const { return active; }
+  virtual void begin() { assert(Serial1.installed); active=true; }
+  virtual void stop() { assert(!Serial1.installed); active=false; }
+};
+@GAT_DRIVER@;
+struct GatLocation : TestLocation {
+  GAT56230SGpsDriver driver;
+  void begin() override { TestLocation::begin(); driver.begin(); }
+  void stop() override { TestLocation::stop(); driver.stop(); }
+};
+static void gatSerial() {
+  for (int bytes : {0, 8}) {
+    fresh(1000);
+    GatLocation location;
+    EnvironmentSensorManager sensors(location);
+    requireImmediateInit(sensors);
+    assert(sensors.setSettingValue("gps", "0"));
+    now_ms+=5000;
+    Serial1.bytes=bytes;
+    sensors.loop();
+    assert(sensors.gps_detected==(bytes!=0));
+    assert(!location.driver.isActive() && Serial1.ends==1);
+    if (bytes) {
+      now_ms+=300;
+      assert(sensors.setSettingValue("gps", "1") && location.driver.isActive());
+      assert(sensors.setSettingValue("gps", "0") && !location.driver.isActive());
+      assert(Serial1.ends==2 && Serial1.begins==2);
+    }
+  }
+}
+#endif
+
 int main(int argc, char** argv) {
   assert(argc==2);
+#ifdef GAT562_SERIAL_GPS
+  if (!strcmp(argv[1], "gat")) { gatSerial(); std::puts("PASS gat"); return 0; }
+#endif
   if (!strcmp(argv[1], "absent")) absent();
   else if (!strcmp(argv[1], "late")) latePreferences();
   else if (!strcmp(argv[1], "latest")) latestPreferenceWins();
@@ -352,11 +393,15 @@ def harness(*, negative=None):
         "unopened_end": ("  if (!gps_serial_open) return;",
                          "  // Negative control: end an unopened UART."),
     }
-    if negative:
+    board = (ROOT / "variants/gat562_30s_mesh_kit/target.cpp").read_text(encoding="utf-8")
+    driver = extract_braced(board, "class GAT56230SGpsDriver")
+    if negative == "gat_double_close":
+        driver = driver.replace("NmeaGpsDriver::stop();", "Serial1.end(); NmeaGpsDriver::stop();")
+    elif negative:
         before, after = mutations[negative]
         assert methods.count(before) == 1, "negative-control anchor changed"
         methods = methods.replace(before, after, 1)
-    return HARNESS.replace("@FIELDS@", fields).replace("@METHODS@", methods)
+    return HARNESS.replace("@FIELDS@", fields).replace("@METHODS@", methods).replace("@GAT_DRIVER@", driver)
 
 
 class CooperativeGpsDiscoveryTests(unittest.TestCase):
@@ -425,6 +470,11 @@ class CooperativeGpsDiscoveryTests(unittest.TestCase):
     def test_loaded_preference_must_be_retained_negative_control(self):
         self.compile_run(("latest",), defines=("PERSISTANT_GPS=1",), negative="preference_loss")
 
+    def test_gat562_closes_the_uart_once_before_power_off(self):
+        for negative in (None, "gat_double_close"):
+            self.compile_run(("gat",), platform="NRF52_PLATFORM", negative=negative,
+                             defines=("RAK_BOARD=1", "GAT562_SERIAL_GPS=1"))
+
     def test_nrf52_basic_gps_uses_production_guarded_state_and_methods(self):
         for defines in (("GPS_BAUD_RATE=38400",), ("PERSISTANT_GPS=1",),
                         ("RAK_BOARD=1", "RAK_WISMESH_TAG=1")):
@@ -451,6 +501,7 @@ class CooperativeGpsDiscoveryTests(unittest.TestCase):
             for defines, expected in ((("NRF52_PLATFORM",), True),
                                       (("NRF52_PLATFORM", "RAK_BOARD"), False),
                                       (("NRF52_PLATFORM", "RAK_BOARD", "RAK_WISMESH_TAG"), True),
+                                      (("NRF52_PLATFORM", "RAK_BOARD", "GAT562_SERIAL_GPS"), True),
                                       (("RP2040_PLATFORM",), False)):
                 with self.subTest(defines=defines):
                     result = subprocess.run([self.compiler, "-E", "-P", "-x", "c++",

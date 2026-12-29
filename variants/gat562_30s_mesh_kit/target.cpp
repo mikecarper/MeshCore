@@ -53,7 +53,8 @@ AutoDiscoverRTCClock rtc_clock(fallback_clock);
 
     void stop() override {
       if (!isActive()) return;
-      Serial1.end();
+      // EnvironmentSensorManager already closed Serial1 and released its pins.
+      // A second nRF52 Uart::end() waits forever on the disabled peripheral.
       NmeaGpsDriver::stop();
       digitalWrite(PIN_GPS_EN, LOW);
       poweredOffAt = millis();
