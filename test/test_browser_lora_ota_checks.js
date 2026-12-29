@@ -138,19 +138,19 @@ console.log('Browser OTA safety checks passed');
     check(capacity);
     assert.throws(()=>check(capacity+1),/space/);
     assert.throws(()=>check(capacity,ordinary),/space/);
-    assert.throws(()=>check(capacity,reply,false),/GP24|GP37/);
+    assert.doesNotThrow(()=>check(capacity,reply,false));
     assert.throws(()=>check(8192,ordinary+' preapp='+(preapp===151552?98304:151552)),/GP24|GP37/);
   }
 }
 
-// SD06 receivers. Both the trusted signer and the live loader capability are required.
+// SD06 receivers. Signed packages still require a trusted signer; unsigned packages are allowed.
 for (const [targetId, hwId] of [[0x5A340120,'RAK_3401'], [0x5A009620,'Heltec_t096']]) {
   const radio = {...d, targetId, hwId, external:false, codecs:13};
   const delta = {...info, targetId, hwId, flags:2, signed:true, codecId:3, imageSize:712704};
   assert(checks.validate(delta, radio, true));
   assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
   assert.throws(() => checks.validate(delta, radio, false), /trusted/);
-  assert.throws(() => checks.validate({...delta, flags:0, signed:false}, radio, true), /signed/);
+  assert(checks.validate({...delta, flags:0, signed:false}, radio, false));
   assert.throws(() => checks.validate({...delta, targetId:targetId-16}, {...radio, targetId:targetId-16}, true));
 }
 
@@ -177,6 +177,6 @@ for (const [external, sd] of [[false,false], [true,false], [true,true]]) {
   assert(checks.validate(delta, radio, true));
   assert.throws(() => checks.validate(delta, {...radio, codecs:5}, true), /codec/);
   assert.throws(() => checks.validate(delta, radio, false), /trusted/);
-  assert.throws(() => checks.validate({...delta, flags:0, signed:false}, radio, true));
+  assert(checks.validate({...delta, flags:0, signed:false}, radio, false));
   assert.throws(() => checks.validate(delta, {...radio, nrf:false}, true));
 }

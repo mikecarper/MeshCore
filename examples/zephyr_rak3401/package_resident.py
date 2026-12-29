@@ -150,16 +150,20 @@ def signing_key(path):
     return Ed25519PrivateKey.from_private_bytes(data)
 
 
-def signed_container(image, target, hw, key):
+def signed_container(image, target, hw, key=None):
     manifest = ml.build_manifest(
         target_id=target, hw_id=hw, fw_version=1, image_size=len(image), payload=image,
         block_size=1024, image_hash=sha256(image).digest(), codec_id=ml.CODEC_FULL,
         is_full=True, sign_priv=key)
     blob = ml.build_container(manifest, image)
     parsed = ml.parse_container(blob)
-    require(parsed.manifest.is_signed and
-            not ml.verify(parsed, expect_pub=ml.ed25519_public_bytes(key)),
-            "generated mOTA failed signature or integrity checks")
+    if key is not None:
+        require(parsed.manifest.is_signed and
+                not ml.verify(parsed, expect_pub=ml.ed25519_public_bytes(key)),
+                "generated mOTA failed signature or integrity checks")
+    else:
+        require(not parsed.manifest.is_signed and not ml.verify(parsed),
+                "generated mOTA failed integrity checks")
     # Match OtaVerify.cpp. Approval is erased on disk, normalized to zero
     # for authorization. The digest includes all leaves and the trailer.
     require(blob[201:205] == ml.APPROVAL_NOT, "unexpected mOTA approval offset")

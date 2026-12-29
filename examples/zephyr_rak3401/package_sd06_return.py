@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a signed, board-specific S140 return archive for an SD06 receiver."""
+"""Build a board-specific S140 return archive for an SD06 receiver (signing optional)."""
 
 import argparse
 from hashlib import sha256
@@ -17,7 +17,7 @@ STACKS = {
 }
 
 
-def package(board, hex_path, key):
+def package(board, hex_path, key=None):
     target, _, pages = BOARDS[board]
     version, digest, mid = STACKS[pages]
     image = IntelHex(str(hex_path)).tobinstr(start=4096, size=pages * 4096)
@@ -32,22 +32,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--board", choices=sorted(BOARDS), required=True)
     parser.add_argument("--s140", type=Path, required=True, help="Nordic S140 HEX including the MBR")
-    parser.add_argument("--key", type=Path, required=True, help="enrolled Ed25519 seed outside the checkout")
+    parser.add_argument("--key", type=Path, help="optional enrolled Ed25519 seed outside the checkout")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     try:
-        key = signing_key(args.key)
+        key = signing_key(args.key) if args.key else None
         blob = package(args.board, args.s140, key)
         with args.out.open("xb") as stream:
             stream.write(blob)
     except (ValueError, OSError, IntelHexError) as exc:
         parser.error(str(exc))
-    target, _, pages = BOARDS[args.board]
+    target, _, pages = BOARDS[board]
     version, _, mid = STACKS[pages]
     print(f"{args.out}  {args.board}  S140 {version}  target={target+2:08X}  MID={mid}")
-    public = ml.ed25519_public_bytes(key).hex().upper()
-    print(f"Signer public key {public}  (ota key prefix {public[:16]})")
-    print("Serve only the return archive for this board and enrolled signer for that MID.")
+    if key is not None:
+        public = ml.ed25519_public_bytes(key).hex().upper()
+        print(f"Signer public key {public}  (ota key prefix {public[:16]})")
+        print("Serve only the return archive for this board and enrolled signer for that MID.")
+    else:
+        print("Unsigned return archive built. Serve only the return archive for this board for that MID.")
 
 
 if __name__ == "__main__":

@@ -133,11 +133,11 @@ static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expe
       store.write_start() != RESIDENT_STAGE) return false;
   const auto check = ota_verify(store, c.allow, manifest);
 #if defined(MESH_GP37_STANDARD_PACK)
-  // SD06 pins the exact Nordic image. Its signed return container is
-  // board-specific and may be signed by any enrolled application signer.
+  // SD06 pins the exact Nordic image. Signing is optional; when signed,
+  // the return container may be signed by any enrolled application signer.
   const auto* pins = ota_resident_pins();
   if (target != resident_destination() || !pins || memcmp(pins, S140_SHA256, 32) ||
-      !check.is_signed || !check.trusted || !check.image_ok) return false;
+      !check.image_ok) return false;
 #elif MOTA_PREAPP_PAGES >= 37
   const auto* pins = ota_resident_pins();
   if (pins && memcmp(check.container_hash, pins + (target == RESIDENT_S140 ? 0 : 32), 32))
@@ -226,16 +226,16 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   const auto caps = ota_bootloader_ram_caps();
 #if defined(MESH_GP37_STANDARD_PACK)
   if (!strcmp(args, "remove")) {
-    if (!idle || c.installHandoffPending() || !caps.removal || !c.allow.count() ||
+    if (!idle || c.installHandoffPending() || !caps.removal ||
         !mesh_nrf52_has_s140() || !ota_s140_intact() || !caps.resident_pins ||
         memcmp(caps.resident_pins, S140_SHA256, 32)) {
-      strcpy(reply, "ERR need idle SD06, intact S140 and a trusted return signer");
+      strcpy(reply, "ERR need idle SD06 and intact S140");
       return;
     }
     ota_arm_resident_reboot(GP37_FULL_REQUEST);
     c.bootloader_apply_pending = false;
     c.apply_pending = true;
-    strcpy(reply, "OK removing S140, BLE unavailable until signed reinstall");
+    strcpy(reply, "OK removing S140, BLE unavailable until reinstall");
     return;
   }
   if (mota_full_loan()) {
@@ -244,17 +244,17 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
                (unsigned long)MOTA_PREAPP_BYTES, S140_MID[0], S140_MID[1], S140_MID[2], S140_MID[3]);
       return;
     }
-    if (!strcmp(args, "restore") && idle && !c.installHandoffPending() && c.allow.count()) {
+    if (!strcmp(args, "restore") && idle && !c.installHandoffPending()) {
       c.manager.reset_session();
       c.fetch_to_folder = false;
       c.manager.set_fetch_store(&c.fetch_store);
       auto r = c.manager.pull_archive(S140_MID, RESIDENT_S140);
       const bool started = r == OtaManager::PULL_STARTED || r == OtaManager::PULL_RESUMED;
       if (started) recovery = S140Recovery::Fetching;
-      strcpy(reply, started ? "OK fetching signed S140" : "ERR S140 pull refused");
+      strcpy(reply, started ? "OK fetching S140" : "ERR S140 pull refused");
       return;
     }
-    strcpy(reply, "ERR use ota resident restore with the signed S140 return file available");
+    strcpy(reply, "ERR use ota resident restore with the S140 return file available");
     return;
   }
 #endif

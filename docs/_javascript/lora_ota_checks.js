@@ -352,7 +352,7 @@
     const match=/^resident=(s140|packed) loan=(on|off) preapp=(0|49152)(?: lowram=(0|20480))? restore=local MCRFSD37 MCRFPK0([456])$/.exec(text);
     const active=match?.[1]==='packed',extended=match?.[5]!=='4';
     if (sd06Boards.has(dest.targetId) && text.startsWith('resident=absent '))
-      throw Error('S140 has been removed. Use the LoRa CLI for updates or signed S140 recovery.');
+      throw Error('S140 has been removed. Use the LoRa CLI for updates or S140 recovery.');
     const ids=match?.[5]==='6'?[...sd06Boards.keys()]:[0x5A340110,0x5A009610];
     if(!match||!ids.includes(dest.targetId)||!gp37ResidentId(dest.targetId,dest.hwId)||
        active!==(match[2]==='on')||+match[3]!== (active?49152:0)||
@@ -486,8 +486,8 @@
     if (info.targetId !== dest.targetId || info.hwId !== dest.hwId) throw Error('Package hardware or target does not match');
     const profile = gpProfile(dest.targetId, dest.hwId);
     if (profile &&
-        (!dest.nrf || dest.external || !info.signed || !verifiedSigner || !internalDelta(info) || info.isFull || info.imageSize > (profile.limit || 696*1024)))
-      throw Error('GP24/GP37 requires a signed internal in-place delta within the board size limit including EndF');
+        (!dest.nrf || dest.external || !internalDelta(info) || info.isFull || info.imageSize > (profile.limit || 696*1024)))
+      throw Error('GP24/GP37 requires an internal in-place delta within the board size limit including EndF');
     if (info.fwVersion < dest.version || (info.fwVersion === dest.version &&
         !(options.allowSameVersion === true && !info.isFull && internalDelta(info))))
       throw Error('Package is not newer than the installed firmware');
@@ -496,7 +496,7 @@
     if (dest.nrf && !(dest.codecs & (1 << info.codecId))) throw Error('Installed bootloader does not support the package codec');
     if (dest.nrf && info.isFull && !dest.external) throw Error('This nRF52 requires an in-place differential update');
     if (!info.isFull && (dest.nrf ? !internalDelta(info) : info.codecId !== 1)) throw Error('Differential codec does not match the target');
-    if (dest.sd && !verifiedSigner) throw Error('This SD installer requires a verified trusted signing key');
+    if (dest.sd && info.signed && !verifiedSigner) throw Error('This SD installer requires a verified trusted signing key');
     return true;
   }
   function confirmSequentialTarget(status, self, bootloaderReply) {
@@ -677,7 +677,7 @@
     const align = n => Math.ceil(n / 4096) * 4096;
     const minimum = base && Number.isSafeInteger(info.imageSize) && info.imageSize > 0
       ? Math.max(align(Number(base[1])) + 8192, align(info.imageSize)) : null;
-    if (gp && !(info.signed === true && info.targetId === dest.targetId && info.hwId === dest.hwId &&
+    if (gp && !(info.targetId === dest.targetId && info.hwId === dest.hwId &&
         plan.app === (gp.app || 0x26000) && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
         base && Number(base[1]) === plan.fromSize && plan.fromSize <= (gp.limit || 696*1024) &&
         minimum && info.imageSize <= (gp.limit || 696*1024)))

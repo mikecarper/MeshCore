@@ -75,8 +75,8 @@
       throw Error('Invalid internal application delta or workspace');
     const gp = checks.gpProfile(dest.targetId, dest.hwId);
     if (state.profile && (app !== (gp?.app || 0x26000) || layoutCeiling !== 0xED000 || layoutFlags !== 16 ||
-        fromSize > (gp?.limit || LIMIT) || info.imageSize > (gp?.limit || LIMIT) || info.signed !== true || info.flags !== 2 ||
-        info.signer?.length !== 32)) throw Error('Expected a signed GP24/GP37 application delta');
+        fromSize > (gp?.limit || LIMIT) || info.imageSize > (gp?.limit || LIMIT) ||
+        (info.signed && info.signer?.length !== 32))) throw Error('Expected a GP24/GP37 application delta');
     const normal = checks.stagingCapacity(layoutFlags, layoutCeiling, state.normalRamReply,
       {minimum, workspace:memorySize, available:layoutCeiling - app - memorySize});
     // Both extra regions require the minimum rewrite workspace and the
