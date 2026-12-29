@@ -1806,16 +1806,18 @@ static bool ota_prepare_bootloader_update_external(Store& store,
   if (!mota_parse_manifest(manifest, sizeof(manifest), m)) {
     strcpy(msg, "not a valid v3 bootloader package"); return false;
   }
-  // Authenticate this exact local manifest copy before any removable-media
-  // reread. The streaming verifier below requires byte identity with it, and
-  // the SD approval token copies its signed image_hash.
-  mesh::Identity authenticated_signer(m.signer_pubkey);
-  if (!authenticated_signer.verify(
-          m.signature, m.manifest_start, (int)m.signed_len)) {
-    strcpy(msg, "bootloader package signature invalid"); return false;
-  }
-  if (!ota_signer_trusted_for_manifest(m, allow)) {
-    strcpy(msg, "bootloader signer is not in the trusted allowlist"); return false;
+  // When signed, authenticate this exact local manifest copy before any
+  // removable-media reread. The streaming verifier below requires byte identity
+  // with it, and the SD approval token copies its image_hash.
+  if (m.is_signed()) {
+    mesh::Identity authenticated_signer(m.signer_pubkey);
+    if (!authenticated_signer.verify(
+            m.signature, m.manifest_start, (int)m.signed_len)) {
+      strcpy(msg, "bootloader package signature invalid"); return false;
+    }
+    if (!ota_signer_trusted_for_manifest(m, allow)) {
+      strcpy(msg, "bootloader signer is not in the trusted allowlist"); return false;
+    }
   }
   switch (ota_bootloader_confirmation_gate(m, installed, actual_mid, operator_mid,
                                             operator_hash8)) {

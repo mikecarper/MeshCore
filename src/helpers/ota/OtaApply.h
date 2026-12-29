@@ -94,7 +94,7 @@ bool ota_rescue_mota_nrf52(const uint8_t* buf, uint32_t len,
                            uint32_t local_target_id, ApplyState& st, char* msg);
 #if defined(NRF52_PLATFORM) && defined(OTA_SD_STORE)
 class OtaStoreSdNrf52;
-// Removable-media application apply always requires a trusted signature and
+// Removable-media application apply verifies a signature when present and requires
 // contiguous staging plus retained authorization. RAK15002 additionally needs
 // the exact supplemental all-in-one loader capability; SD never stages its
 // bootloader packages, which continue through the internal-store overload.

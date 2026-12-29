@@ -1062,8 +1062,6 @@ def build_manifest(*, target_id: int, fw_version: int, image_size: int, payload:
                 image_size != XIAO_BOOT_IMAGE_SIZE or
                 block_size != BOOTLOADER_BLOCK_SIZE or base_hash not in (None, b"\0" * 8)):
             raise ValueError("bootloader package version must equal BLM2 metadata and use a 40 KiB CODEC_FULL image with 1 KiB blocks")
-        if sign_priv is None:
-            raise ValueError("bootloader package must be signed")
         expected_hw = bootloader_hw_id(identity.board_id, identity.device_name)
         if hw_id is not None and hw_id_bytes(hw_id) != expected_hw:
             raise ValueError("bootloader package hw_id must be canonical for its embedded identity")
@@ -1135,8 +1133,8 @@ def parse_container(blob: bytes) -> Parsed:
         if m.flags & FLAG_BOOTLOADER or m.flags & ~FLAG_KNOWN:
             raise ValueError("v2 application manifest has invalid flags")
     elif m.format_ver == BOOT_FORMAT_VER:
-        if m.flags != FLAG_FULL | FLAG_SIGNED | FLAG_BOOTLOADER:
-            raise ValueError("v3 bootloader manifest requires exact FULL|SIGNED|BOOTLOADER flags")
+        if (m.flags & ~FLAG_SIGNED) != (FLAG_FULL | FLAG_BOOTLOADER):
+            raise ValueError("v3 bootloader manifest requires FULL|BOOTLOADER flags (signing is optional)")
     else:
         raise ValueError(f"unsupported format_ver {m.format_ver}")
     m.hash_algo = take(1)[0]

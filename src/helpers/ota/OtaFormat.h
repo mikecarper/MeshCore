@@ -47,7 +47,7 @@ static const uint8_t  MOTA_HW_ID_LEN   = 32;
 
 static const uint8_t  MFLAG_FULL       = 0x01;   // 0 = delta/partial, 1 = full image
 static const uint8_t  MFLAG_SIGNED     = 0x02;
-static const uint8_t  MFLAG_BOOTLOADER = 0x04;   // v3 only; exact flags must be FULL|SIGNED|BOOTLOADER
+static const uint8_t  MFLAG_BOOTLOADER = 0x04;   // v3 only; flags must be FULL|BOOTLOADER (signing is optional)
 static const uint8_t  MFLAG_KNOWN      = MFLAG_FULL | MFLAG_SIGNED | MFLAG_BOOTLOADER;
 
 static const uint8_t  CODEC_FULL                 = 0;
