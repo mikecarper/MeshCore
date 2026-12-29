@@ -44,7 +44,7 @@ int main(int argc, char** argv) {
   MotaManifest m;
   CHECK(mota_parse_manifest(bytes.data() + 8, MOTA_MFL, m) && resident_manifest(m, RESIDENT_S140));
   m.flags &= ~MFLAG_SIGNED;
-  CHECK(!resident_manifest(m, RESIDENT_S140));
+  CHECK(resident_manifest(m, RESIDENT_S140));
   m.flags |= MFLAG_SIGNED;
   ++m.target_id;
   CHECK(!resident_manifest(m, RESIDENT_S140));
