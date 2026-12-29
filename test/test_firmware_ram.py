@@ -616,7 +616,11 @@ int main() {
         }, "other_companion")
         self.assertEqual(default, explicit)
         self.assertEqual(default["components"]["display_pixels_and_driver"], 25602)
-        for depth in (0, 1, 4, 12, 24, 32):
+        indexed = ram.requirements("NRF52_PLATFORM", {
+            **flags, "ST7735_BUFFER_COLOR_DEPTH": 4,
+        }, "sd06_repeater")
+        self.assertEqual(indexed["components"]["display_pixels_and_driver"], 6401 + 1024)
+        for depth in (0, 1, 2, 12, 24, 32):
             with self.subTest(depth=depth), self.assertRaisesRegex(ValueError, "ST7735_BUFFER_COLOR_DEPTH"):
                 ram.requirements("NRF52_PLATFORM", {
                     **flags, "ST7735_BUFFER_COLOR_DEPTH": depth,

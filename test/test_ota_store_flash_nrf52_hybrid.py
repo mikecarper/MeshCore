@@ -96,16 +96,21 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
             target, _, pages = ret.BOARDS[board]
             version = ret.STACKS[pages][0]
             name = f"s140_nrf52_{version}"
-            archive = ret.package(board, stacks / name / f"{name}_softdevice.hex", key)
             flags = {"heltec_mesh_tower_v2_sdcard": ["-DHELTEC_TOWER_V2=1"],
                      "gat562": ["-DGAT562_30S_MESH_KIT=1"]}.get(board, [])
-            with self.subTest(board=board):
-                self.run_fixture(1, *flags, "-DMESH_GP37_STANDARD_PACK=1", "-DMESH_GP37_LOCAL_PACK=1",
-                                 "-DMESH_GP37_BLE_RECOVERY=1", "-DMESH_NRF52_OPTIONAL_S140=1",
-                                 "-DMESH_NRF52_RESIDENT_UPDATE=1", "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1",
-                                 "-DMOTA_TEST_SD_INFO=0x00010000u", f"-DMOTA_PREAPP_PAGES={pages}",
-                                 f"-DMOTA_TARGET_ID={target}u", archive=archive, app=(pages + 1)*4096,
-                                 loader=Path(builds) / board / "bootloader.bin" if builds else None)
+            for signer in (key, None):
+                with self.subTest(board=board, signed=signer is not None):
+                    archive = ret.package(board, stacks / name / f"{name}_softdevice.hex", signer)
+                    parsed = ml.parse_container(archive)
+                    self.assertEqual(parsed.manifest.is_signed, signer is not None)
+                    self.assertEqual(parsed.manifest.target_id, target + 2)
+                    self.assertEqual(parsed.manifest.image_hash.hex(), ret.STACKS[pages][1])
+                    self.run_fixture(1, *flags, "-DMESH_GP37_STANDARD_PACK=1", "-DMESH_GP37_LOCAL_PACK=1",
+                                     "-DMESH_GP37_BLE_RECOVERY=1", "-DMESH_NRF52_OPTIONAL_S140=1",
+                                     "-DMESH_NRF52_RESIDENT_UPDATE=1", "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1",
+                                     "-DMOTA_TEST_SD_INFO=0x00010000u", f"-DMOTA_PREAPP_PAGES={pages}",
+                                     f"-DMOTA_TARGET_ID={target}u", archive=archive, app=(pages + 1)*4096,
+                                     loader=Path(builds) / board / "bootloader.bin" if builds else None)
 
     def run_fixture(self, checks, *defines, resident=None, archive=None, app=0x26000, loader=None):
         compiler = shutil.which("g++") or shutil.which("clang++")

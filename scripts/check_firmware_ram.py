@@ -218,14 +218,14 @@ def requirements(platform, defines, target):
         display_heap = st7789_display_heap(defines)
     elif display == "ST7735Display":
         depth = integer(defines, "ST7735_BUFFER_COLOR_DEPTH", 16)
-        if depth not in (8, 16):
-            raise ValueError("ST7735_BUFFER_COLOR_DEPTH must be 8 or 16")
-        # TFT_eSprite adds one trailing pixel. The opt-in RGB332 path also
-        # source-bounds its complete sprite object plus allocator metadata to
-        # 1 KiB. Its 320-byte wire scanline lives on the unchanged loop stack;
+        if depth not in (4, 8, 16):
+            raise ValueError("ST7735_BUFFER_COLOR_DEPTH must be 4, 8 or 16")
+        # TFT_eSprite adds one trailing pixel. The indexed and RGB332 paths
+        # bound the sprite, palette and allocator metadata to
+        # 1 KiB. The 320-byte wire scanline lives on the unchanged loop stack;
         # the existing transient allowance remains additive.
-        display_heap = (160 * 80 + 1) * (depth // 8)
-        if depth == 8:
+        display_heap = 160 * 80 * depth // 8 + (2 if depth == 16 else 1)
+        if depth < 16:
             display_heap += 1024
     elif display in DISPLAY_HEAP:
         display_heap = DISPLAY_HEAP[display]

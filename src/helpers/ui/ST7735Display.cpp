@@ -15,11 +15,40 @@ extern const char meshcore_capability_display_autodetect_tracker[] =
 #ifndef ST7735_BUFFER_COLOR_DEPTH
   #define ST7735_BUFFER_COLOR_DEPTH 16
 #endif
-static_assert(ST7735_BUFFER_COLOR_DEPTH == 8 || ST7735_BUFFER_COLOR_DEPTH == 16,
-              "ST7735_BUFFER_COLOR_DEPTH must be 8 or 16");
-#if ST7735_BUFFER_COLOR_DEPTH == 8
-// Bind the separate sprite/allocator allowance to the actual dependency. The
-// framebuffer itself is 160*80+1 bytes (including TFT_eSPI's sentinel pixel).
+static_assert(ST7735_BUFFER_COLOR_DEPTH == 4 || ST7735_BUFFER_COLOR_DEPTH == 8 ||
+              ST7735_BUFFER_COLOR_DEPTH == 16, "ST7735_BUFFER_COLOR_DEPTH must be 4, 8 or 16");
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+// The SD06 repeater uses fewer than 16 colors per frame. Retain the exact
+// RGB565 values, including custom themes, until the next full redraw.
+static uint16_t frameColors[16];
+static uint8_t frameColorCount = 1;  // Index zero always clears to black.
+static uint8_t colorIndex(uint16_t color) {
+  for (uint8_t i = 0; i < frameColorCount; ++i) {
+    if (frameColors[i] == color) return i;
+  }
+  if (frameColorCount < 16) {
+    frameColors[frameColorCount] = color;
+    return frameColorCount++;
+  }
+  // An unusually colorful overlay must never recolor earlier pixels.
+  uint8_t nearest = 0;
+  int best = 65536;
+  for (uint8_t i = 0; i < 16; ++i) {
+    int r = (frameColors[i] >> 11) - (color >> 11);
+    int g = ((frameColors[i] >> 5) & 63) - ((color >> 5) & 63);
+    int b = (frameColors[i] & 31) - (color & 31);
+    int distance = 4 * r * r + g * g + 4 * b * b;
+    if (distance < best) {
+      best = distance;
+      nearest = i;
+    }
+  }
+  return nearest;
+}
+// Include TFT_eSPI's own 16-entry palette and three allocation headers.
+static_assert(sizeof(TFT_eSprite) + 32 + 3 * 16 <= 1024,
+              "Increase the ST7735 indexed sprite runtime RAM allowance");
+#elif ST7735_BUFFER_COLOR_DEPTH == 8
 static_assert(sizeof(TFT_eSprite) + 2 * 16 <= 1024,
               "Increase the ST7735 sprite-object runtime RAM allowance");
 #endif
@@ -511,7 +540,11 @@ bool ST7735Display::begin() {
       return false;
     }
     sprite->fillScreen(ST77XX_BLACK);
-    sprite->setTextColor(curr_color = mesh::ui::color_theme::render(ST77XX_WHITE));
+    curr_color = mesh::ui::color_theme::render(ST77XX_WHITE);
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+    curr_color = colorIndex(curr_color);
+#endif
+    sprite->setTextColor(curr_color);
   }
 
   if (!spriteReady()) {
@@ -680,8 +713,13 @@ void ST7735Display::clear() {
 
 void ST7735Display::startFrame(ColorVal bkg) {
   if (!spriteReady()) return;
-  sprite->fillScreen(mesh::ui::color_theme::background(bkg));
-  sprite->setTextColor(curr_color = mesh::ui::color_theme::render(UIColor::primary_txt));
+  uint16_t background = mesh::ui::color_theme::background(bkg);
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+  frameColorCount = 1;
+  background = colorIndex(background);
+#endif
+  sprite->fillScreen(background);
+  setColor(UIColor::primary_txt);
   sprite->setFreeFont();
 #if MESH_NRF52_DISPLAY_FONT
   fontScale(1);
@@ -704,6 +742,9 @@ int ST7735Display::textLineHeight() {
 void ST7735Display::setColor(ColorVal c) {
   if (!spriteReady()) return;
   curr_color = mesh::ui::color_theme::render(c);
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+  curr_color = colorIndex(curr_color);
+#endif
   sprite->setTextColor(curr_color);
 }
 
@@ -746,14 +787,19 @@ void ST7735Display::endFrame() {
   set_CS(LOW);
   _spi->beginTransaction(_spiSettings);
   uint16_t x, y;
-#if ST7735_BUFFER_COLOR_DEPTH == 8
+#if ST7735_BUFFER_COLOR_DEPTH <= 8
   const uint8_t* pixels = static_cast<const uint8_t*>(sprite->getPointer());
   // This bounded stack buffer replaces a second full-size canvas. Explicit
   // wire bytes preserve the panel's high-byte-first order on every MCU.
   uint8_t scanline[160 * 2];
-  for (y = 0; y < 80; y++, pixels += 160) {
+  for (y = 0; y < 80; y++, pixels += 160 * ST7735_BUFFER_COLOR_DEPTH / 8) {
     for (x = 0; x < 160; ++x) {
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+      const uint8_t pair = pixels[x / 2];
+      const uint16_t color = frameColors[(x & 1) ? (pair & 15) : (pair >> 4)];
+#else
       const uint16_t color = lcd.color8to16(pixels[x]);
+#endif
       scanline[2 * x] = static_cast<uint8_t>(color >> 8);
       scanline[2 * x + 1] = static_cast<uint8_t>(color);
     }

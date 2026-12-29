@@ -2,7 +2,7 @@
 """Exercise real ST7735 allocation, RGB332 scanout, and retained wake paths.
 
 The fixture records SPI wire bytes instead of driving a physical panel. It
-compiles the production methods for both framebuffer depths and SPI APIs.
+compiles the production methods for all framebuffer depths and SPI APIs.
 """
 
 from pathlib import Path
@@ -102,7 +102,7 @@ struct TFT_eSprite {
     assert(depth_selected && width == 160 && height == 80);
     ++allocations;
     if (fail_pixels) { fail_pixels = false; return nullptr; }
-    pixels.resize((width * height + 1) * (depth / 8));
+    pixels.resize(width * height * depth / 8 + (depth == 16 ? 2 : 1));
     valid = true;
     return getPointer();
   }
@@ -111,7 +111,7 @@ struct TFT_eSprite {
     assert(valid && color == 0); ++fills;
     std::fill(pixels.begin(), pixels.end(), 0);
   }
-  void setTextColor(uint16_t color) { assert(color == 0xffff); }
+  void setTextColor(uint16_t color) { assert(color == (depth == 4 ? 1 : 0xffff)); }
 };
 @DEPTH_POLICY@
 static TFT_eSprite* sprite;
@@ -155,7 +155,11 @@ static void checkWire() {
   assert(transactions == 1 && finishes == 1 && windows == 80 && cs_calls == 2);
   assert(wire.size() == 160 * 80 * 2);
   for (size_t pixel = 0; pixel < 160 * 80; ++pixel) {
-#if ST7735_BUFFER_COLOR_DEPTH == 8
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+    uint16_t expected = (pixel % 16) * 0x1111;
+    assert(wire[2 * pixel] == expected >> 8);
+    assert(wire[2 * pixel + 1] == (expected & 0xff));
+#elif ST7735_BUFFER_COLOR_DEPTH == 8
     uint16_t expected = expandExpected(static_cast<uint8_t>(pixel));
     assert(wire[2 * pixel] == expected >> 8);
     assert(wire[2 * pixel + 1] == (expected & 0xff));
@@ -184,7 +188,8 @@ int main() {
 
   assert(display.begin());
   assert(objects == 2 && allocations == 2 && fills == 1);
-  assert(sprite->pixels.size() == (160 * 80 + 1) * (ST7735_BUFFER_COLOR_DEPTH / 8));
+  assert(sprite->pixels.size() == (ST7735_BUFFER_COLOR_DEPTH == 4 ? 6401 :
+                                   ST7735_BUFFER_COLOR_DEPTH == 8 ? 12801 : 25602));
   assert(display._isOn && rail.claims == 1 && resets == 1);
   assert(wire.size() == 160 * 80 * 2);
   assert(std::all_of(wire.begin(), wire.end(), [](uint8_t value) { return value == 0; }));
@@ -200,7 +205,14 @@ int main() {
   // Every one of the 256 RGB332 codes appears repeatedly, including row
   // boundaries. The sentinel byte/pixel is not transmitted.
   for (size_t pixel = 0; pixel < 160 * 80; ++pixel) {
-#if ST7735_BUFFER_COLOR_DEPTH == 8
+#if ST7735_BUFFER_COLOR_DEPTH == 4
+    if (!pixel) frameColorCount = 1;
+    uint8_t index = colorIndex((pixel % 16) * 0x1111);
+    assert(index == pixel % 16);
+    if (pixel & 1) sprite->pixels[pixel / 2] |= index;
+    else sprite->pixels[pixel / 2] = index << 4;
+    if (pixel == 15) assert(colorIndex(0xfffe) == 15 && frameColorCount == 16);
+#elif ST7735_BUFFER_COLOR_DEPTH == 8
     sprite->pixels[pixel] = static_cast<uint8_t>(pixel);
 #else
     sprite->pixels[2 * pixel] = static_cast<uint8_t>(pixel >> 5);
@@ -263,7 +275,7 @@ class ST7735FramebufferTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="meshcore-st7735-buffer-") as directory:
             cpp = Path(directory) / "framebuffer.cpp"
             cpp.write_text(self.source(), encoding="utf-8")
-            for depth in (8, 16):
+            for depth in (4, 8, 16):
                 for platform in ("ESP_PLATFORM", "NRF52_PLATFORM"):
                     with self.subTest(depth=depth, platform=platform):
                         binary = Path(directory) / f"framebuffer-{depth}-{platform}.exe"
@@ -286,11 +298,11 @@ class ST7735FramebufferTests(unittest.TestCase):
             cpp = Path(directory) / "invalid.cpp"
             cpp.write_text(self.source(), encoding="utf-8")
             result = subprocess.run([
-                compiler, "-std=c++17", "-DST7735_BUFFER_COLOR_DEPTH=4", "-c",
+                compiler, "-std=c++17", "-DST7735_BUFFER_COLOR_DEPTH=2", "-c",
                 str(cpp), "-o", str(Path(directory) / "invalid.o"),
             ], capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("ST7735_BUFFER_COLOR_DEPTH must be 8 or 16", result.stderr)
+            self.assertIn("ST7735_BUFFER_COLOR_DEPTH must be 4, 8 or 16", result.stderr)
 
 
 if __name__ == "__main__":

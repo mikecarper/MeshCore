@@ -1,5 +1,5 @@
 // Exercise the receiver's physical split, approval and prefix commit with
-// the actual board-specific signed archive produced by package_sd06_return.
+// the actual board-specific archive produced by package_sd06_return.
 int main(int argc, char** argv) {
   using namespace mesh::ota;
   CHECK(argc == 2 || argc == 3);
@@ -43,9 +43,6 @@ int main(int argc, char** argv) {
   std::fclose(f);
   MotaManifest m;
   CHECK(mota_parse_manifest(bytes.data() + 8, MOTA_MFL, m) && resident_manifest(m, RESIDENT_S140));
-  m.flags &= ~MFLAG_SIGNED;
-  CHECK(resident_manifest(m, RESIDENT_S140));
-  m.flags |= MFLAG_SIGNED;
   ++m.target_id;
   CHECK(!resident_manifest(m, RESIDENT_S140));
   OtaStoreFlashNrf52 store;
