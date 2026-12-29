@@ -19,8 +19,8 @@ SOURCES = {
         '8c39190f400bd2f348fc0ea5039a4a48beb228f286eecd4c37ecfbff2e226a30',
         '38cc4eeffe9983674d7c3b42d2e4bb3829eeb4d676bce1dc18486b0956d2392f'),
     'src/helpers/ota/OtaCli.cpp': (
-        'b7d062aa3bd35f12bac118e6bd2c62372ff223bdd551b93321089de68df81518',
-        '67aafdf14ccacb51f6de85725446cfd657389d8608afd5ca793d5d6e1c25e03c'),
+        '00a10cbb3e06ba468d37e77f950aefb57c90be077232f0d7a1d4668457c929be',
+        '8cfc17acd702e7132f12b6c52db413e8386544060b6cb6d6615d7ac785e44db4'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
@@ -43,7 +43,7 @@ CASES = {
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 6),
          ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 13))),
     'src/helpers/ota/OtaCli.cpp': (
-        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 99),)),
+        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 98),)),
 }
 
 # Only pairs whose full and compact forms have the same reviewed prefix are
@@ -130,7 +130,7 @@ def mini_compact_dispatch(source):
 # dictionary in additional modules. Pin destinations, arguments
 # and capacities. Edits outside the selected calls need no manifest update.
 FULL_REPEATER_REPLIES = {
-    'src/helpers/ota/OtaApply.cpp': '05a8a2a10a46b457b2e916d35c67b0a3237e720bad66e29f6d85504b9922c154',
+    'src/helpers/ota/OtaApply.cpp': '3f034b43c9fa81dcc699dc798c9c9bd790bd2bb26a90c438638a4f8d20a1d3a9',
     'src/helpers/CommonCLI_Emergency.cpp': '2e47db48005c86e6957b67c8947c1db04702b887edbd1fd86180795dda35e2ab',
     'src/helpers/BridgeIngressSettings.cpp': '83dda58c557230e12a99a6769d8db08515a0f1845ce288d3038e6a1f0c8dd174',
     'src/helpers/bridges/RS232Bridge.cpp': '48f8ac19fec4051e9ecfc953bc629fa54bc4c088c6fec5daf36586e23b6c3554',

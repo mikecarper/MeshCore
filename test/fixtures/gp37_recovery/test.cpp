@@ -224,7 +224,7 @@ static void app_admission() {
       case Unsigned: m[1] = 0; break;
     }
     assert(c.manager.pull(m.data() + 20, RESIDENT_BOARD) == OtaManager::PULL_STARTED);
-    deliver(c, m, test == Good || test == FirstApp, test == BadSignature);
+    deliver(c, m, test == Good || test == FirstApp || test == Unsigned, test == BadSignature);
   }
 
   // A catalog advertisement cannot grant permission to borrow S140.

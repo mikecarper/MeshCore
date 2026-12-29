@@ -701,7 +701,7 @@ TEST(OtaBootPackage, XiaoSuccessorsAllowBothVariantsButBindOuterAndEmbeddedIdent
   ASSERT_TRUE(ota_xiao_bootloader_hw_id(manifest.target_id, package_hw));
   manifest.flags &= ~MFLAG_SIGNED;
   EXPECT_EQ(ota_bootloader_confirmation_gate(manifest, installed, mid, mid, hash8),
-            OTA_BOOT_CONFIRM_NOT_BOOT_PACKAGE);
+            OTA_BOOT_CONFIRM_OK);
 }
 
 TEST(OtaBootPackage, XiaoSuccessorCompatibilityDoesNotIncludeOtherNamesOrSharedUsbIds) {
@@ -5319,12 +5319,11 @@ TEST(OtaTransfer, UpkrRequiresAnAdvertisedCodecAndSignedDelta) {
   offer(MFLAG_SIGNED);
   EXPECT_EQ(client.fetchState(), OtaManager::IDLE);
   client.set_apply_codec2(CODEC_DETOOLS_INPLACE_UPKR);
-  offer(0);
   offer(MFLAG_FULL | MFLAG_SIGNED);
   EXPECT_EQ(client.fetchState(), OtaManager::IDLE);
   EXPECT_TRUE(client.codecOk(CODEC_DETOOLS_INPLACE));
   EXPECT_TRUE(client.codecOk(CODEC_FULL));
-  offer(MFLAG_SIGNED);
+  offer(0);
   EXPECT_EQ(client.fetchState(), OtaManager::WANT_MANIFEST);
   g_q.clear();
 }

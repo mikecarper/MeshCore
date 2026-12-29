@@ -582,6 +582,7 @@ public:
   // accepting one must never turn ordinary application FULL images on for an
   // nRF52 single-slot target.
   bool fetchCodecOk(uint8_t c, uint8_t flags, bool manual) const {
+    if (c == CODEC_DETOOLS_INPLACE_UPKR && (flags & MFLAG_FULL)) return false;
     const bool bootloader = flags & MFLAG_BOOTLOADER;
     return bootloader ? (_accept_bootloader && manual && c == CODEC_FULL) : codecOk(c);
   }

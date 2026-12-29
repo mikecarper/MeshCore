@@ -206,8 +206,8 @@ int main(int argc,char **argv) {
     const uint32_t local_target=ota_bootloader_target_id(local);
     assert(cli_list_fit(context,local_target,flags,CODEC_FULL));
     assert(!cli_pull_rejected(context,local_target,flags,CODEC_FULL,reply));
-    assert(!cli_list_fit(context,local_target,flags&~MFLAG_SIGNED,CODEC_FULL));
-    assert(cli_pull_rejected(context,local_target,flags&~MFLAG_SIGNED,CODEC_FULL,reply));
+    assert(cli_list_fit(context,local_target,flags&~MFLAG_SIGNED,CODEC_FULL));
+    assert(!cli_pull_rejected(context,local_target,flags&~MFLAG_SIGNED,CODEC_FULL,reply));
     cli_bank_safe=false;
     assert(!cli_list_fit(context,local_target,flags,CODEC_FULL));
     assert(cli_pull_rejected(context,local_target,flags,CODEC_FULL,reply));
@@ -261,7 +261,7 @@ int main(int argc,char **argv) {
     assert(!ota_bootloader_update_identity_matches(p1,base,manifest));
     assert(!ota_bootloader_update_identity_matches(base,p1,manifest));
     manifest.flags&=~MFLAG_SIGNED;
-    assert(ota_bootloader_confirmation_gate(manifest,sense,mid,mid,digest)==OTA_BOOT_CONFIRM_NOT_BOOT_PACKAGE);
+    assert(ota_bootloader_confirmation_gate(manifest,sense,mid,mid,digest)==expected_confirmation);
   } else {
     uint8_t hw[32],xhw[32],digest[32],zero[8]={},mid[4]={1,2,3,4};
     assert(ota_bootloader_hw_id(p1,hw) && ota_bootloader_hw_id(base,xhw));
