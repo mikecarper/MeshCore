@@ -28,6 +28,7 @@ REPO_ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools" / "mota"))
 
 import motalib  # noqa: E402
+from lora_ota import MOTATOOL_REPAIR_REVISION  # noqa: E402
 import rebuild_rak3401_bundle as common  # noqa: E402
 import rak3401_route_search as route_search  # noqa: E402
 
@@ -64,7 +65,7 @@ REQUIRED_SIMULATORS = {
     },
 }
 MOTATOOL_VERSION = "0.1.0"
-MOTATOOL_COMMIT = "abdabec012cb53883a01da53b3e7b604ee0fd070"
+MOTATOOL_COMMIT = MOTATOOL_REPAIR_REVISION
 TRANSPORT_ROUTE_ENCODER_SHA256 = (
     "53e3ca7e82f2f95b62c65d0858a83f5c54bd238a955b3a01fbe41c08bb4962e8"
 )

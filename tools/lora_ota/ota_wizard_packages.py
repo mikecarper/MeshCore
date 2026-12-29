@@ -74,7 +74,7 @@ def install_builder(cache: Path, progress=print) -> str | None:
                    if key not in ("MESHCORE_ADMIN_PASSWORD", "MESHCORE_OTA_PASSWORD")}
     try:
         with log.open("w", encoding="utf-8") as output:
-            result = subprocess.run(["cargo", "install", "--git", "https://github.com/mikecarper/motatool.git",
+            result = subprocess.run(["cargo", "install", "--git", ota.MOTATOOL_REPAIR_REPOSITORY,
                                      "--rev", MOTATOOL_REV, "--locked", "--bin", "motatool",
                                      "--root", str(prefix)], env=environment,
                                     stdout=output, stderr=subprocess.STDOUT, timeout=3600)

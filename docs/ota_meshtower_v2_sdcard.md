@@ -308,12 +308,12 @@ You can populate the archive much faster on a computer than over LoRa. Use only
 complete, verified `.mota` containers. Do not copy firmware `.bin`, `.hex`,
 `.zip`, or `.part` files into the archive.
 
-Install the standalone [`motatool`](https://github.com/vk496/motatool) first if
+Install the standalone [`motatool`](https://github.com/mikecarper/motatool) first if
 it is not already available:
 
 ```bash
-git clone https://github.com/vk496/motatool.git
-cargo install --path ./motatool
+cargo install --git https://github.com/mikecarper/motatool.git \
+  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
 ```
 
 The on-card filename is part of the archive index and has a strict format:

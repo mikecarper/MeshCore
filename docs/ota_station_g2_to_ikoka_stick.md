@@ -84,7 +84,7 @@ and Cargo are **1.86 or newer**, then install the supported motatool revision:
 rustc --version
 cargo --version
 cargo install --git https://github.com/mikecarper/motatool.git \
-  --rev 94da39517f83d600e6afdc32382cf2aa0c4c46c0 --locked --bin motatool
+  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
 meshcli -v
 motatool --version
 mkdir -p ~/ikoka-stick-ota/downloads ~/ikoka-stick-ota/inputs ~/ikoka-stick-ota/serve

@@ -59,7 +59,7 @@ workspace and package metadata affect what actually fits. See the
 
 ## Building a pair
 
-Use the GP24 branches of OTAFIX (`bf23968`) and motatool (`1de89cf`).
+Use the GP24 OTAFIX source (`bf23968`) and the [shared motatool revision from main](../../docs/lora_ota_automation.md).
 
 1. Build the [packed probe](packed/README.md) for the chosen board.
 2. Build the repeater from the MeshCore root. Run PlatformIO for only

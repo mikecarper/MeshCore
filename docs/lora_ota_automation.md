@@ -152,7 +152,7 @@ installation.** Noninteractive runs stop and print a copyable manual installatio
 command plus the `--motatool` argument to use afterward.
 
 The motatool repair builds the [mikecarper/motatool](https://github.com/mikecarper/motatool)
-fork at pinned revision `94da39517f83d600e6afdc32382cf2aa0c4c46c0`, with Cargo's
+default branch (`main`) at revision `52cb756d42dd62627e86f5ec37328915f3ca6f9d`, with Cargo's
 `--locked` dependencies, in a separate per-user cache directory. It needs
 matching stable Cargo and rustc **1.86.0 or newer** and a native linker already
 installed; otherwise it points to
@@ -162,10 +162,9 @@ own manifest: `zeroize 1.9.0` needs edition 2024, and ICU/idna dependencies need
 Rust 1.86. Cargo 1.75 is a version problem, not a root-permission problem; no
 nightly toolchain is necessary.
 
-This pin is for application updates. When building OTAFIX bootloader
-packages, use the release workflow's own motatool revision. The two
-revisions use different RAK3401 Auto and RAK4631 Auto board identities
-when creating bootloader packages.
+MeshCore and OTAFIX 2.4.25 use the same commit from `main` for application
+and bootloader packages. The RAK3401 Auto and RAK4631 Auto bootloader
+profiles retain the deployed `3401_DFU` and `4631_DFU` identities.
 
 Before asking to build or downloading crates, the runner checks both executable
 versions. It keeps a compatible default pair; otherwise it looks for versioned
@@ -361,7 +360,7 @@ python3 -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git \
-  --rev 94da39517f83d600e6afdc32382cf2aa0c4c46c0 --locked --bin motatool
+  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
 
 meshcli -v
 motatool --version
@@ -375,7 +374,7 @@ py -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git `
-  --rev 94da39517f83d600e6afdc32382cf2aa0c4c46c0 --locked --bin motatool
+  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
 
 meshcli -v
 motatool --version
