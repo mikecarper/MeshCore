@@ -525,8 +525,8 @@ ota key rm <public-key-hex>     # stop trusting one
 ```
 
 Only strictly newer updates signed by a trusted key are eligible for auto-install. Manual `ota install`
-permits an unsigned package after all integrity, hardware, base, and bootloader checks pass, except on the
-MeshTower V2 removable-SD path where all application installs must be signed and allowlisted. A signed
+permits an unsigned package after all integrity, hardware, base, and bootloader checks pass (including on
+the MeshTower V2 removable-SD path). A signed
 package whose signer is not in the device allowlist is rejected rather than silently treated as unsigned.
 
 ---

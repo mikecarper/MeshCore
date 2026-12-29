@@ -288,7 +288,7 @@ or unsigned). At 197 bytes the manifest exceeds one packet, so `OTA_MANIFEST` is
 (Section 8.4, 2 fragments) and reassembled by the fetcher.
 
 The two versions are deliberately disjoint. Version 2 accepts application packages only and rejects the
-BOOTLOADER bit. Version 3 accepts only flags exactly `FULL|SIGNED|BOOTLOADER`; a non-bootloader v3 package
+BOOTLOADER bit. Version 3 accepts flags `FULL|BOOTLOADER` with optional `SIGNED`; a non-bootloader v3 package
 is invalid. Consequently, deployed v2-only application parsers reject a bootloader package before they can
 mistake its raw 40 KiB payload for an application image.
 
@@ -312,7 +312,7 @@ cover `approval` or `leaves[]`:
 
 A v3 bootloader package has a deliberately narrow, non-extensible profile:
 
-- flags exactly `FULL|SIGNED|BOOTLOADER`, `CODEC_FULL`, nonzero `fw_version`, zero `base_hash`;
+- flags `FULL|BOOTLOADER` with optional `SIGNED`, `CODEC_FULL`, nonzero `fw_version`, zero `base_hash`;
 - a raw payload and `image_size` of exactly `0xA000` (40 KiB), split into exactly forty 1024-byte blocks;
 - a target derived from the installed CRC-valid embedded manifest identity. Deployed XIAO identities keep
   raw board IDs `0x28860044`/`0x28860045`; generic identities use LE32(SHA-256(canonical padded hw32));
@@ -330,9 +330,9 @@ The incoming embedded identity must exactly match the installed CRC-valid bootlo
 consider every aligned structurally valid candidate so magic bytes in a literal pool cannot shadow the real
 manifest. Duplicate accounting counts each CRC-valid 44-byte base record before interpreting adjacent
 continuity metadata, so a corrupt or half-present `BLM2` extension cannot hide a second identity; after
-exactly one base record is selected, malformed claimed continuity fails closed. A package must be signed by
-a key already in the device's trusted allowlist; unlike ordinary
-application packages, there is no unsigned manual-install exception.
+exactly one base record is selected, malformed claimed continuity fails closed. Signing is optional for
+manual bootloader installs; when signed, the signer must be in the device's trusted allowlist (signed
+auto-install policy still requires a trusted signature).
 The signed outer `fw_version` must equal the embedded boot version. Qualified internal/QSPI targets may
 bootstrap a CRC-valid legacy-v1 installed bootloader once; MeshTower SD instead requires local BLM2
 provisioning because it has no safe legacy media handoff. After bootstrap every remote successor must be strictly newer and match the live
@@ -1268,6 +1268,6 @@ signed and trusted. The one-shot `approval` marker records local consent before 
 
 The fixed byte layout has two intentionally disjoint profiles: `format_ver = 2` for ordinary application
 packages and `format_ver = 3` only for the exact privileged bootloader profile in Section 4.3. A parser must
-reject v2+BOOTLOADER, v3 without exact `FULL|SIGNED|BOOTLOADER`, and every other version. The multihash
+reject v2+BOOTLOADER, v3 unless flags without `SIGNED` equal `FULL|BOOTLOADER`, and every other version. The multihash
 `hash_algo` separately allows swapping the digest family without a format bump. Unknown `codec_id` /
 `ota_msg_type` values are ignored (a node simply will not fetch what it cannot apply).
