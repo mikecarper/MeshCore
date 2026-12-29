@@ -171,9 +171,10 @@ test('existing GP37 Zephyr or absent stack still pays for returning S140', () =>
   assert.equal(plan(o).selected,null);
 });
 
-test('a stack swap needs the matched, signed packages, including the exact original S140', () => {
+test('a stack swap needs the matched packages, including the exact original S140', () => {
   const o = sample(), {s140,zephyr} = o.residentFiles;
-  for (const edit of [{signed:false},{targetId:s140.targetId+1},{hwId:'RESIDENT_T096'},{signer:Buffer.alloc(32)},
+  assert.equal(plan({...o,residentFiles:{zephyr,s140:{...s140,signed:false,flags:1}}}).selected.id,'gp37');
+  for (const edit of [{targetId:s140.targetId+1},{hwId:'RESIDENT_T096'},{signer:Buffer.alloc(32)},
       {imageHash:Buffer.alloc(32)},{merkleRoot:Buffer.alloc(4)},{fwVersion:2},{baseHash:Buffer.alloc(8,1)}])
     assert.equal(plan({...o,residentFiles:{zephyr,s140:{...s140,...edit}}}).selected,null);
   assert.equal(plan({...o,residentFiles:{s140},gfsk:true}).selected,null);

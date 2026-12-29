@@ -97,11 +97,11 @@
   function residentMatches(kind, file, app, recovery = false) {
     const s140 = kind === 's140', size = s140 ? STACK : STACK - GAP;
     const [mid, hash] = s140 ? ['0a058357', S140_SHA] : (recovery ? RECOVERY : ZEPHYR)[app.hwId];
-    return file?.signed === true && file.flags === 3 && file.isFull && file.codecId === 0 &&
+    return !!file && (file.flags & ~2) === 1 && file.isFull && file.codecId === 0 &&
       file.targetId === app.targetId + (s140 ? 2 : 1) && file.fwVersion === 1 &&
       file.hwId === checks.gp37ResidentId(app.targetId, app.hwId) &&
       file.imageSize === size && file.payloadSize === size && file.blockSize === 1024 &&
-      same(file.signer, app.signer, 32) && same(file.baseHash, new Uint8Array(8), 8) &&
+      (!file.signed || same(file.signer, app.signer, 32)) && same(file.baseHash, new Uint8Array(8), 8) &&
       checks.hex(file.merkleRoot || []) === mid && checks.hex(file.imageHash || []) === hash;
   }
 
@@ -141,11 +141,11 @@
       if (!capacityBytes) reason = 'No extra space for this workspace or live RAM layout';
       else if (id === 'gp37' && override === 'auto' && gfsk !== false && state.stack === 's140')
         reason = 'Automatic Bluetooth stack loan disabled with active or unconfirmed GFSK';
-      else if (requiresSwap && !residentMatches('zephyr', residentFiles.zephyr, info, state.recovery)) reason = 'Matching signed Zephyr package required';
+      else if (requiresSwap && !residentMatches('zephyr', residentFiles.zephyr, info, state.recovery)) reason = 'Matching Zephyr package required';
       // An explicit full loan still needs a recovery file, even if this
       // particular delta is small enough to leave S140 untouched.
       else if ((requiresRestore || id === 'gp37') && !residentMatches('s140', residentFiles.s140, info))
-        reason = 'Matching signed S140 return package required';
+        reason = 'Matching S140 return package required';
       const available = !reason, transfers = [];
       if (available) {
         if (requiresSwap) transfers.push(transfer('zephyr', residentFiles.zephyr, options));

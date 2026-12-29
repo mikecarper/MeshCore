@@ -181,7 +181,7 @@ inline bool resident_manifest(const MotaManifest& m, uint32_t target) {
   static const uint8_t zero[8] = {};
   return m.format_ver == MOTA_APP_FORMAT_VER && (m.flags & ~MFLAG_SIGNED) == MFLAG_FULL &&
 #if defined(MESH_GP37_STANDARD_PACK)
-      target == RESIDENT_S140 && m.is_signed() &&
+      target == RESIDENT_S140 &&
       !memcmp(m.image_hash, S140_SHA256, 32) && !memcmp(m.merkle_root, S140_MID, 4) &&
 #elif MOTA_PREAPP_PAGES >= 37
       !memcmp(m.image_hash, target == RESIDENT_S140 ? S140_SHA256 : ZEPHYR_SHA256, 32) &&

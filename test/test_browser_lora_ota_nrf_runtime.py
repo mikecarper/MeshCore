@@ -306,7 +306,7 @@ class BrowserLoraOtaNrfRuntimeTest(unittest.TestCase):
         # A full-loan override bypasses the GFSK preference, but the operator
         # must still provide a matching signed recovery package.
         self.assertFalse(forced['update'] or forced['transfer'])
-        self.assertIn('Matching signed S140 return package required', forced['status'])
+        self.assertIn('Matching S140 return package required', forced['status'])
         self.assertEqual(result['workerCount'], 1)
 
         # Set MESHCORE_SD03_FIXTURE to a paired 696 KiB lab build with a
