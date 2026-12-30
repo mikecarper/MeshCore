@@ -74,7 +74,8 @@ struct Driver:RadioLibWrapper {
 };
 struct Dispatcher {
   uint32_t n_sent_flood=1,n_sent_direct=2,n_recv_flood=3,n_recv_direct=4;
-  uint16_t _err_flags=0x12;
+  uint32_t n_expired=5;
+  uint16_t _err_flags=0x32;
   uint32_t last_meshcore_rx=23456;
   std::vector<int> outbound{42};
 #include "production_dispatcher_reset.inc"
@@ -219,6 +220,7 @@ int main() {
   assert(!h.command(nullptr,reply,sizeof(reply)));
   assert(!h.command("clear stats",nullptr,sizeof(reply)));
   assert(!h.command("clear stats",reply,0));assert(h.clears==0);
+  assert(h.dispatcher.n_expired==5&&h.dispatcher._err_flags==0x32);
   assert(h.driver._rx_ps_arm_failures==23);
   for(unsigned i=0;i<3;++i)
     h.driver._rx_ps_arm_retry.recordFailure(1000);
@@ -230,6 +232,7 @@ int main() {
   assert(h.driver._rx_ps_arm_retry.consecutiveFailures()==0&&h.driver._rx_ps_arm_retry.canAttempt(1000));
   assert(h.driver._rx_ps_enabled&&h.driver._rx_ps_rx_us==123456&&h.driver._rx_ps_sleep_us==765432);
   assert(h.dispatcher.n_sent_flood==0&&h.dispatcher.n_sent_direct==0&&h.dispatcher.n_recv_flood==0&&h.dispatcher.n_recv_direct==0);
+  assert(h.dispatcher.n_expired==0);
   assert(h.dispatcher._err_flags==0&&h.tables._direct_dups==0&&h.tables._flood_dups==0);
   assert(h.driver.n_wd_soft==11&&h.driver.n_wd_hard==13&&h.driver.last_rx==1234);
   assert(h.dispatcher.last_meshcore_rx==23456&&h.dispatcher.outbound==std::vector<int>{42});
