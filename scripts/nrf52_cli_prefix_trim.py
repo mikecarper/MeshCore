@@ -228,7 +228,8 @@ def install(build_env):
     extra_records = []
     # The auto sensor matrix uses the base PIO environment for both passes.
     # Only the Full pass opts into OTA reply packing.
-    if pack_repeater_ota and (beam or env_name in ('RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota')):
+    if pack_repeater_ota and (beam or env_name in (
+            'RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota', 'RAK_4631_repeater_gps_power')):
         reviewed = TBEAM_FULL_REPLIES if beam else FULL_REPEATER_REPLIES
         for relative in reviewed:
             source = (root / relative).read_text(encoding='utf-8')

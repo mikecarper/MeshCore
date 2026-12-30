@@ -443,12 +443,16 @@ int main() {
             # Reduced and the older storage-specific profile keep their own dictionaries.
             for name, options in ((target, flags[:-1]),
                                   ('RAK_4631_repeater', flags[:-1]),
+                                  ('RAK_4631_repeater_gps_power', flags[:-1]),
                                   ('RAK_4631_repeater_lora_ota_no_external_sensors', flags)):
                 _, hooks = install(name, options)
                 self.assertNotIn('*OtaApply.cpp', hooks)
 
             auto, auto_hooks = install('RAK_4631_repeater', flags)
             auto_header = (Path(auto['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_bytes()
+            gps, gps_hooks = install('RAK_4631_repeater_gps_power', flags)
+            self.assertEqual(set(auto_hooks), set(gps_hooks))
+            self.assertEqual(auto_header, (Path(gps['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_bytes())
             env, hooks = install(target, flags)
             self.assertEqual(set(auto_hooks), set(hooks))
             self.assertEqual(auto_header, (Path(env['CPPPATH'][0]) / 'Stm32PackedCliRepliesGenerated.h').read_bytes())
