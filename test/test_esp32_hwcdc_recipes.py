@@ -92,7 +92,7 @@ UNCHANGED_COUNTS = {
     ("heltec_wifi_lora_32_V2", "classic_uart"): 11,
     ("meshnology_w12", "hwcdc"): 12,
     ("m5stack-stamps3", "hwcdc"): 5,
-    ("seeed_xiao_esp32c3", "hwcdc"): 7,
+    ("seeed_xiao_esp32c3", "hwcdc"): 8,
     ("seeed_xiao_esp32s3", "hwcdc"): 28,
     ("seeed_xiao_esp32s3_migrator", "hwcdc"): 1,
     ("seeed_xiao_esp32s3_migrator", "uart"): 4,
@@ -101,7 +101,7 @@ UNCHANGED_COUNTS = {
     # Ten shared SX126x/SX127x T3 S3 roles retain native HWCDC.
     ("t3_s3_v1_x", "hwcdc"): 29,
     ("t_beams3_supreme", "hwcdc"): 9,
-    ("thinknode_m7", "uart"): 12,
+    ("thinknode_m7", "uart"): 13,
     ("thinknode_m9", "uart"): 6,
     ("ttgo-lora32-v1", "classic_uart"): 12,
     # Eight shared SX126x/SX127x T-Beam roles retain classic UART.
@@ -298,7 +298,7 @@ class Esp32HwcdcRecipeTests(unittest.TestCase):
                 self.assertEqual(self.sdk["hwcdc_primary_enabled"](row["env"]),
                                  row["kind"] == "hwcdc")
                 self.assertEqual(self.sdk["native_primary_enabled"](row["env"]), uses_tinyusb)
-        expected = Counter({"hwcdc": 373, "tinyusb": 2, "uart": 132, "classic_uart": 90})
+        expected = Counter({"hwcdc": 374, "tinyusb": 2, "uart": 133, "classic_uart": 90})
         expected.update(kind for _, _, kind in USB_PARTITION_BRIDGES.values())
         self.assertEqual(counts, expected)
 

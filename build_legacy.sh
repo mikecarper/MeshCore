@@ -7230,10 +7230,10 @@ is_redundant_bulk_build_target() {
       || is_qspi_hardware_qualification_target "$1"; then
     return 0
   fi
-  # WebSocket Companions are opt-in builds, like the direct-only bench
-  # fixtures, migration utilities and optional SD source below.
+  # The M7 MQTT/TCP and WebSocket Companions are opt-in builds. Keep
+  # the ordinary Full Companion as the published choice for each board.
   case "${1,,}" in
-    *_companion_radio_web|*_companion_observer_web)
+    *_companion_radio_web|*_companion_observer_web|thinknode_m7_companion_observer_mqtt)
       return 0
       ;;
     profile_switch_*|profile_fixed_*|profile_four_tx_v4_rx|*partition_migrator*|*partition_expander*|*_partition_legacy_seed|\

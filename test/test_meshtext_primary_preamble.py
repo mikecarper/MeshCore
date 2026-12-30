@@ -185,22 +185,28 @@ int main() {
   uint32_t rx=0,sleep=0;
   assert(rxPowerSavingDefaultCaptureCost()==8 && rxPowerSavingDefaultTransitionUs()==1200);
   assert(calcRxPowerSavingLevelAtOrAbove(6,7,62.5,16,1200,&rx,&sleep));
-  assert(rx==41016 && sleep==11872);
+  assert(rx==112000 && sleep==11872);
   Lr1110DutyCycleProbe peer;
   assert(peer.startReceiveDutyCycle(rx,sleep)==0);
   assert(peer.standby_calls==1 && peer.clock_calls==1 && peer.stage_calls==1 && peer.command_calls==1);
-  assert(peer.rx_ticks==1344 && peer.sleep_ticks==349);
-  const double timer_us=(2.0*peer.rx_ticks+peer.sleep_ticks)*1000000.0/32768;
-  assert(std::fabs(timer_us-92681.884765625)<0.001);
+  assert(peer.rx_ticks==3670 && peer.sleep_ticks==349);
   auto sender=pair();measured(sender);
   assert(wire(sender,0)==32 && sender.automaticPreamble(0)==40);
   const double symbol_us=RadioProfiles::symbolUs(sender.primary);
-  // Exclude the model's extra safety symbol: the old wire still exceeds
-  // this peer's post-detection header budget. Detection phase affects loss;
-  // these bounds are not an assertion that every RF packet must be lost.
   const double header=RX_POWERSAVING_SYNC_SYMBOLS+RX_POWERSAVING_HEADER_SYMBOLS;
-  assert(timer_us>=(wire(sender,0)+header)*symbol_us);
-  assert(timer_us<(sender.automaticPreamble(0)+header)*symbol_us);
+  // Even without the sleep interval, the encoded receive windows must
+  // cover a 96-symbol peer through the header plus the safety margin.
+  const double tick_us=1000000.0/32768;
+  assert(2.0*peer.rx_ticks*tick_us>=(96+header+RX_POWERSAVING_TIMER_SLACK_SYMBOLS)*symbol_us);
+
+  // Peers using the previous level-6 timing still need the canonical
+  // 32-symbol wire preamble, even when the local scan recommends 40.
+  Lr1110DutyCycleProbe legacy;
+  assert(legacy.startReceiveDutyCycle(41016,11872)==0);
+  assert(legacy.rx_ticks==1344 && legacy.sleep_ticks==349);
+  const double legacy_us=(2.0*legacy.rx_ticks+legacy.sleep_ticks)*tick_us;
+  assert(legacy_us>=(wire(sender,0)+header)*symbol_us);
+  assert(legacy_us<(sender.automaticPreamble(0)+header)*symbol_us);
 }
 '''.replace("@PRODUCTION@", production),
             extra_flags=("-DUSE_LR1110", "-DMC_TCXO_DELAY_US=200"))

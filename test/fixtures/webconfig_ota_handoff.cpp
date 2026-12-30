@@ -61,6 +61,10 @@ struct WebConfigServer {
   Terminal* _terminal = nullptr;
   char _wifi_ssid[32] = {}, _setup_wifi_handoff_ip[16] = {};
   char _session_token[16] = {}, _stats_json[16] = {};
+  struct Login {
+    bool pending = true;
+    void clear() { pending = false; }
+  } _login;
   char _batch_owner_token[33] = {};
   bool routes = true;
   void detachRoutes() { routes = false; }
@@ -107,6 +111,7 @@ int main() {
       portal.requestStop(); // A duplicate stop cannot revoke the handoff.
       portal.finalizeTeardown(); // Existing requests have finally drained.
       assert(portal._room_mailbox == nullptr);
+      assert(!portal._login.pending);
       assert(!portal._session_token[0] && !portal._batch_owner_token[0]);
       assert(!portal._batch_reauth_required && !portal._batch_reauth_until
           && !portal._session_generation && !portal._session_last_seen);
