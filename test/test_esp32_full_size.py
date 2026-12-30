@@ -100,6 +100,16 @@ int main() {
                             "-include", header, source, "-o", tmp / "log"], check=True)
             subprocess.run([tmp / "log"], check=True)
 
+    def test_direct_c3_observer_uses_compact_dual_ota_build(self):
+        for name, role, expected in (("Xiao_C3_repeater_observer_mqtt", "simple_repeater", True),
+                                     ("Xiao_C3_repeater", "simple_repeater", False),
+                                     ("Xiao_C3_repeater_observer_mqtt", "companion_radio", False)):
+            env = FakeEnvironment(mcu="esp32c3", role=role)
+            env["PIOENV"] = name
+            self.assertEqual(POLICY.install(env, {}), expected)
+            if expected:
+                self.assertIn("-fno-exceptions", env["CXXFLAGS"])
+
     def test_direct_tlora_c6_room_omits_unwind_tables_only_for_this_target(self):
         room = "LilyGo_Tlora_C6_room_server_"
         for target, mcu, role, selected in (

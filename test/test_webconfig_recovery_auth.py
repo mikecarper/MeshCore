@@ -7,6 +7,8 @@ import sys
 import tempfile
 import unittest
 
+from webconfig_login_support import login_flags
+
 from test_replay_reset_integration import extract_braced
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +27,7 @@ class WebConfigRecoveryAuthTest(unittest.TestCase):
             binary = work / "auth"
             sanitizers = (["-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                            "-fno-pie", "-no-pie"] if sys.platform.startswith("linux") else [])
-            compiled = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra",
+            compiled = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", *login_flags(source),
                                        *sanitizers, "-I" + str(json_header.parent),
                                        "-I" + str(ROOT / "src"),
                                        str(generated), "-o", str(binary)],

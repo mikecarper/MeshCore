@@ -8,6 +8,7 @@
 #include <helpers/WebConfigBatch.h>
 #define MESH_MANAGEMENT_PASSWORD_HOST_TEST
 #include <helpers/esp32/ManagementPassword.h>
+#include "webconfig_login_client.h"
 namespace password = mesh::esp32::managementPassword;
 static void resetCredential(const char* value) {
   {
@@ -75,6 +76,8 @@ struct AsyncResponseStream : AsyncWebServerResponse {
   size_t write(const uint8_t* bytes, size_t count) { body.append(reinterpret_cast<const char*>(bytes), count); return count; }
 };
 struct AsyncWebServerRequest {
+  int verb=HTTP_POST;
+  int method() const { return verb; }
   Client socket; bool has_client=true;
   Header header; std::string body, reply; void* _tempObject=nullptr;
   int status=0; AsyncWebServerResponse response{};
@@ -86,7 +89,7 @@ struct AsyncWebServerRequest {
   AsyncResponseStream* beginResponseStream(const char*, size_t = 0) { return new AsyncResponseStream; }
   void send(AsyncResponseStream* value) { status=value->status; response=*value; reply=value->body; delete value; }
   void send(AsyncWebServerResponse* value) { status=value->status; }
-  void password(const char* value) { body=std::string("{\"password\":\"")+value+"\"}"; _tempObject=body.data(); }
+  void password(const char* value) { body=loginBody(value); _tempObject=body.data(); }
 };
 struct WebConfigServer {
   enum { MODE_OFF, MODE_SETUP, MODE_LAN };
@@ -101,6 +104,7 @@ struct WebConfigServer {
   bool _batch_reauth_required=false, _batch_reauth_delivered=false, _batch_started=false;
   BatchKind _batch_kind=BATCH_CONFIG;
   char _batch_owner_token[33]={}, _batch_reqid[24]="0123456789abcdef";
+  WebConfigLogin& _login = test_login;
   WebConfigLoginThrottle::Tracker _login_throttle; Callback callback; Callback* _cb=&callback;
   WebConfigServer() { strcpy(callback.node.admin_password, "existing-secret"); resetCredential("existing-secret"); }
   unsigned network_activity = 0;

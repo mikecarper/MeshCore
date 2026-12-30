@@ -153,7 +153,13 @@ class ContractTests(unittest.TestCase):
             ("Content-Type", "application/json"),
             ("Set-Cookie", "wcs=" + "a" * 32 + "; HttpOnly; SameSite=Lax; Path=/")]))
         client, _ = self.client(connection)
-        client.login("never-print-password")
+        challenge = FakeResponse(body={"nonce": "A" * 32})
+        with mock.patch.object(connection, "getresponse", side_effect=[challenge, connection.response]):
+            client.login("never-print-password")
+        method, path, request = connection.sent
+        self.assertEqual((method, path), ("POST", "/api/login"))
+        self.assertNotIn(b"never-print-password", request["body"])
+        self.assertEqual(set(json.loads(request["body"])), {"proof", "nonce"})
         self.assertEqual(client.cookie, "wcs=" + "a" * 32)
         connection.response = FakeResponse(429, {"error": hil.SHARED_ERROR})
         self.assertEqual(client.login("never-print-password").status, 429)

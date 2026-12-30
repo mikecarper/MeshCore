@@ -196,6 +196,7 @@ int main() {
 #include <map>
 #include <ArduinoJson.h>
 #include <helpers/WebConfigLoginThrottle.h>
+#include "webconfig_login_client.h"
 struct NodeSnapshot { char admin_password[16] = {}; };
 enum { LISTEN = 1 };
 struct AsyncWebServer {
@@ -216,6 +217,8 @@ struct DefaultHeaders {
 static uint32_t random_word = 123;
 uint32_t esp_random() { return ++random_word; }
 ''' + transport
+        fixture = fixture.replace("struct { void expire(uint32_t) {} } _login;",
+                                  "WebConfigLogin& _login = test_login;")
         fixture = fixture.replace("class WebConfigServer {", transport + "\nclass WebConfigServer {")
         fixture = fixture.replace("  struct Callbacks { bool supportsRoomService() const { return false; } };", r'''
   struct Callbacks {
@@ -251,7 +254,7 @@ uint32_t esp_random() { return ++random_word; }
 static int browserLogin(WebConfigServer& portal, const char* password) {
   AsyncWebServerRequest request;
   request.socket.remote = 0x0304A8C0;
-  request.body = std::string("{\"password\":\"") + password + "\"}";
+  request.body = loginBody(password);
   request._tempObject = request.body.data();
   portal.handleLogin(&request);
   if (request.status == 503) assert(request.reply == "{\"error\":\"credentials unavailable\"}");

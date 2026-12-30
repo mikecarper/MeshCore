@@ -7,6 +7,7 @@
 #include <helpers/WebConfigLoginThrottle.h>
 #define MESH_MANAGEMENT_PASSWORD_HOST_TEST
 #include <helpers/esp32/ManagementPassword.h>
+#include "webconfig_login_client.h"
 namespace password = mesh::esp32::managementPassword;
 static uint32_t now_ms=100000, random_word=0x12345678;
 uint32_t millis() { return now_ms; }
@@ -46,6 +47,8 @@ struct AsyncResponseStream : AsyncWebServerResponse {
   size_t write(const uint8_t* bytes, size_t count) { body.append(reinterpret_cast<const char*>(bytes), count); return count; }
 };
 struct AsyncWebServerRequest {
+  int verb=HTTP_POST;
+  int method() const { return verb; }
   Client socket; bool has_client=true;
   std::string body, reply; void* _tempObject=nullptr;
   int status=0; AsyncWebServerResponse response{};
@@ -53,7 +56,7 @@ struct AsyncWebServerRequest {
   bool hasHeader(const char*) const { return false; }
   AsyncWebHeader* getHeader(const char*) { return nullptr; }
   void send(int code, const char* =nullptr, const char* content=nullptr) { status=code; reply=content ? content : ""; }
-  AsyncWebServerResponse* beginResponse(int code, const char*, const char*) { response.status=code; return &response; }
+  AsyncWebServerResponse* beginResponse(int code, const char*, const char* content) { reply=content; response.status=code; return &response; }
   AsyncResponseStream* beginResponseStream(const char*, size_t = 0) { return new AsyncResponseStream; }
   void send(AsyncResponseStream* value) { status=value->status; response=*value; reply=value->body; delete value; }
   void send(AsyncWebServerResponse* value) { status=value->status; }
@@ -65,6 +68,7 @@ struct WebConfigServer {
   bool _initial_setup=false, _setup_provisioning_privilege=false;
   uint32_t _last_activity=0, _session_last_seen=0;
   uint32_t _session_generation=0, _ap_auth_generation=0;
+  WebConfigLogin& _login = test_login;
   WebConfigLoginThrottle::Tracker _login_throttle;
   Callback callback; Callback* _cb=&callback;
   WebConfigServer() {
@@ -82,11 +86,28 @@ static const char* kShared = "{\"error\":\"too many failed logins, retry shortly
 static std::string last_reply;
 static int login(WebConfigServer& portal, uint32_t address, const char* password, bool has_client=true) {
   AsyncWebServerRequest req; req.socket.remote=address; req.has_client=has_client;
-  req.body=std::string("{\"password\":\"")+password+"\"}"; req._tempObject=req.body.data();
+  req.body=loginBody(password); req._tempObject=req.body.data();
   portal.handleLogin(&req); last_reply=req.reply; return req.status;
 }
 int main() {
   const uint32_t attacker=0x0204A8C0, owner=0x0304A8C0;
+  {
+    WebConfigServer portal;
+    AsyncWebServerRequest req;
+    req.verb=HTTP_GET;
+    portal.handleLogin(&req);
+    assert(req.status==200 && req.response.headers.at("Cache-Control")=="no-store");
+    JsonDocument challenge;
+    assert(!deserializeJson(challenge, req.reply));
+    std::string nonce=challenge["nonce"].as<const char*>();
+    assert(nonce.size()==32);
+    req.verb=HTTP_POST;
+    req.body=loginBody("existing-secret",nonce); req._tempObject=req.body.data();
+    portal.handleLogin(&req); assert(req.status==200);
+    portal.handleLogin(&req); assert(req.status==409);
+    req.body="{\"password\":\"existing-secret\"}"; req._tempObject=req.body.data();
+    portal.handleLogin(&req); assert(req.status==400);
+  }
   // Recovery AP on a configured node: failures from one address lock only
   // that address. The owner on another address still gets in.
   {

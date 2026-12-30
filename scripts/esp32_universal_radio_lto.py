@@ -8,7 +8,9 @@ LINK_FLAGS = COMMON_LINK_FLAGS + ("-mtext-section-literals", "-mlongcalls")
 
 def enabled(platform, mcu, board, target, *, full=False):
     return (platform == "espressif32" and (
-        (mcu == "esp32s3" and board == "t3_s3_v1_x"
+        (mcu == "esp32c3" and board == "seeed_xiao_esp32c3"
+         and target == "Xiao_C3_repeater_observer_mqtt")
+        or (mcu == "esp32s3" and board == "t3_s3_v1_x"
          and re.fullmatch(r"LilyGo_T3S3_(?:repeater(?:_bridge_espnow|_observer_mqtt)?|"
                           r"room_server(?:_observer_mqtt)?|kiss_modem|terminal_chat|"
                           r"companion_radio_(?:usb|ble|full)(?:_ps)?)", target) is not None)
@@ -50,7 +52,10 @@ def install(build_env):
     # reaches compilation, but LTO's final code generation needs these too.
     # Xtensa keeps each function's literals nearby for L32R and retains the
     # SDK's cross-file call policy. RISC-V needs neither Xtensa flag.
-    flags = list(COMMON_LINK_FLAGS if mcu == "esp32c6" else LINK_FLAGS)
+    flags = list(COMMON_LINK_FLAGS if mcu in ("esp32c3", "esp32c6") else LINK_FLAGS)
+    if mcu == "esp32c3":
+        # The C3 core archive precedes the SDK startup code that references app_main.
+        flags.extend(("-Wl,-u,app_main", "-fno-inline-functions-called-once", "--param=max-crossjump-edges=1000"))
     if mcu == "esp32":
         # The T-LoRa V2.1 has no PSRAM. The T-Beam workaround would also
         # select the larger PSRAM multilib for both T-LoRa Observer images.

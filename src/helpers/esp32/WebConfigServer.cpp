@@ -1445,6 +1445,7 @@ void WebConfigServer::finalizeTeardown() {
   {
     WCLock lock(_mux);
     clearSessionLocked();
+    _login.clear();
     memset(_batch_owner_token, 0, sizeof(_batch_owner_token));
     _batch_reauth_required = false;
     _batch_reauth_delivered = false;
@@ -1546,6 +1547,11 @@ void WebConfigServer::tick(uint32_t now) {
   }
   serviceStartRetry(now);
   if (_mode == MODE_OFF) return;
+  {
+    WCLock lock(_mux);
+    // A challenge can be issued by the HTTP task after tick() sampled now.
+    _login.expire(millis());
+  }
 
   if (!_board_cmds_probed) probeBoardCommands();
 
@@ -2140,7 +2146,7 @@ void WebConfigServer::registerRoutes() {
   _server->on("/api/presets", HTTP_GET, [](AsyncWebServerRequest* r) {
     dispatchRequest(r, &WebConfigServer::handlePresets);
   });
-  _server->on("/api/login", HTTP_POST, [](AsyncWebServerRequest* r) {
+  _server->on("/api/login", HTTP_GET | HTTP_POST, [](AsyncWebServerRequest* r) {
     dispatchRequest(r, &WebConfigServer::handleLogin);
   },
               NULL, collectBody);
@@ -2630,6 +2636,21 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
     req->send(429, "application/json", "{\"error\":\"too many failed logins, retry shortly\"}");
     return;
   }
+  if (req->method() == HTTP_GET) {
+    // Every issuance has fresh entropy. Keep the two live slots independent
+    // of the cookie and of credentials being staged by the mesh task.
+    uint32_t entropy[8];
+    for (auto& word : entropy) word = esp_random();
+    char json[48];
+    snprintf(json, sizeof(json), "{\"nonce\":\"%s\"}",
+             _login.issue(millis(), reinterpret_cast<const uint8_t*>(entropy), credential.generation));
+    memset(entropy, 0, sizeof(entropy));
+    auto* res = req->beginResponse(200, "application/json", json);
+    if (!res) { req->send(503); return; }
+    res->addHeader("Cache-Control", "no-store");
+    req->send(res);
+    return;
+  }
   const char* body = (const char*)req->_tempObject;
   DynamicJsonDocument doc(256);
   const auto json_error = body ? deserializeJson(doc, body)
@@ -2642,11 +2663,25 @@ void WebConfigServer::handleLogin(AsyncWebServerRequest* req) {
     req->send(400, "application/json", "{\"error\":\"bad request\"}");
     return;
   }
-  const char* pwd = doc["password"] | "";
-  // Parsing can yield to the mesh loop. Verify the current committed mirror
-  // again before publishing a token, not a pre-parse preference snapshot.
-  if (!mesh::esp32::managementPassword::snapshot(credential)
-      || !fixedTimeEquals(pwd, credential.password, sizeof(credential.password))) {
+  if (doc["password"].is<const char*>()) {
+    req->send(400, "application/json", "{\"error\":\"reload the page to log in\"}");
+    return;
+  }
+  // Only the committed mirror can authenticate a request. A save in flight
+  // must neither grant access nor spend the caller's failure budget.
+  if (!mesh::esp32::managementPassword::snapshot(credential)) {
+    req->send(503, "application/json", "{\"error\":\"credentials unavailable\"}");
+    return;
+  }
+  now = millis();
+  const auto result = _login.verify(now, doc["nonce"] | "", doc["proof"] | "",
+                                    credential.password, sizeof(credential.password), false,
+                                    credential.generation);
+  if (result == WebConfigLogin::Stale) {
+    req->send(409, "application/json", "{\"error\":\"login expired, try again\",\"retry\":true}");
+    return;
+  }
+  if (result != WebConfigLogin::Ok) {
     _login_throttle.noteFailure(client, now);
     req->send(401, "application/json", "{\"error\":\"wrong password\"}");
     return;

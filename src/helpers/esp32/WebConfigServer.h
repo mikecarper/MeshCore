@@ -42,6 +42,7 @@
 #include <helpers/WiFiPowerSave.h>
 #include <helpers/WiFiReconnectPolicy.h>
 #include <helpers/WebConfigLoginThrottle.h>
+#include <helpers/WebConfigLogin.h>
 #include <helpers/esp32/WiFiCoordinator.h>
 #include <helpers/ui/DisplayBuildFlags.h>
 #include "WebConfigJsonAllocator.h"
@@ -422,6 +423,7 @@ private:
   uint32_t _session_generation = 0;
   uint32_t _terminal_auth_generation = 0;
   WebConfigLoginThrottle::Tracker _login_throttle;
+  WebConfigLogin _login;
 
   // SoftAP admits four clients. Dismissing one sign-in sheet must leave
   // captive detection available to the others and to the next setup session.

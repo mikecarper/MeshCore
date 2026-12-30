@@ -40,6 +40,7 @@ static mesh::ble::PinBackoffSettings ble_pin_settings;
 #include "MyMesh.h"
 #if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
 #include <helpers/esp32/ObserverHostname.h>
+#include <helpers/NetworkLink.h>
 #endif
 #if defined(ESP32_PLATFORM) && defined(MESH_ESP32_RX_QUIET_WINDOW) \
     && MESH_ESP32_RX_QUIET_WINDOW
@@ -5024,7 +5025,11 @@ void loop() {
   companion_mdns.loop(companion_web.linkUp(), the_mesh.getNodeName(), the_mesh.self_id.pub_key,
                       FIRMWARE_VERSION, FIRMWARE_VER_CODE, COMPANION_HTTP_PORT);
 #else
+#if defined(NETWORK_PREFER_ETHERNET)
+  companion_mdns.loop(wiredLanReady() || (wifi_interface.isEnabled() && WiFi.status() == WL_CONNECTED),
+#else
   companion_mdns.loop(wifi_interface.isEnabled() && WiFi.status() == WL_CONNECTED,
+#endif
                       the_mesh.getNodeName(), the_mesh.self_id.pub_key,
                       FIRMWARE_VERSION, FIRMWARE_VER_CODE, TCP_PORT);
 #endif

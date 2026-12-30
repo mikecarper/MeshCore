@@ -125,9 +125,12 @@ def install(build_env, process_environment=None):
     c6_room = (build_env.get("PIOENV") == "LilyGo_Tlora_C6_room_server_"
                and board.get("build.mcu") == "esp32c6"
                and SOURCE_POLICY.source_selected(source_filter, ROLES[1]))
+    c3_observer = (build_env.get("PIOENV") == "Xiao_C3_repeater_observer_mqtt"
+                   and board.get("build.mcu") == "esp32c3"
+                   and SOURCE_POLICY.source_selected(source_filter, ROLES[0]))
     if not infrastructure_policy(
         build_env.PioPlatform().name, board.get("build.mcu", ""), source_filter,
-        full=c6_room or settings.get("MESHCORE_ESP32_FULL_BUILD") == "1",
+        full=c6_room or c3_observer or settings.get("MESHCORE_ESP32_FULL_BUILD") == "1",
         companion=settings.get("MESHCORE_COMPANION_RADIO_FULL") == "1",
     ):
         return False

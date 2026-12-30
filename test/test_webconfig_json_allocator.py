@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 import unittest
 
+from webconfig_login_support import login_flags
+
 import test_webconfig_lost_reply as config_fixture
 import test_webconfig_login_throttle as login_fixture
 from test_replay_reset_integration import extract_braced
@@ -75,7 +77,7 @@ class WebConfigJsonAllocatorTests(unittest.TestCase):
             cpp.write_text((PRELUDE if psram else '#include <helpers/esp32/WebConfigJsonAllocator.h>\n') + source)
             sanitizers = [] if os.name == 'nt' else [
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie']
-            result = subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra',
+            result = subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', *login_flags(source),
                 *sanitizers,
                 '-I'+str(work), '-I'+str(ROOT/'src'), '-I'+str(json_header.parent),
                 str(cpp), '-o', str(binary)], capture_output=True, text=True, timeout=45)
@@ -295,12 +297,12 @@ int main() {
   using namespace heap_test;
   reset();WebConfigServer portal;
   for(unsigned i=0;i<12;++i) {
-    AsyncWebServerRequest request;request.body="{\"password\":\"existing-secret\"}";
+    AsyncWebServerRequest request;request.body=loginBody("existing-secret");
     request._tempObject=request.body.data();psram=false;dma_free=16384;
     portal.handleLogin(&request);assert(request.status==503&&internal_calls==0);
   }
   psram=true;
-  AsyncWebServerRequest request;request.body="{\"password\":\"existing-secret\"}";
+  AsyncWebServerRequest request;request.body=loginBody("existing-secret");
   request._tempObject=request.body.data();portal.handleLogin(&request);
   assert(request.status==200&&portal._session_token[0]);
 }
@@ -336,14 +338,14 @@ int main() {
     AsyncResponseStream::limit=failure==0?0:failure==1?7:SIZE_MAX;
     AsyncResponseStream::cookie_failure=failure<2?0:failure-1;
     const unsigned freed=AsyncResponseStream::destroyed;
-    AsyncWebServerRequest request;request.body="{\"password\":\"existing-secret\"}";
+    AsyncWebServerRequest request;request.body=loginBody("existing-secret");
     request._tempObject=request.body.data();portal.handleLogin(&request);
     assert(request.status==503&&AsyncResponseStream::destroyed==freed+1);
     assert(!strcmp(portal._session_token,"0123456789abcdef0123456789abcdef"));
     assert(portal._session_last_seen==123&&portal._session_generation==456);
   }
   AsyncResponseStream::limit=SIZE_MAX;AsyncResponseStream::cookie_failure=0;
-  AsyncWebServerRequest retry;retry.body="{\"password\":\"existing-secret\"}";
+  AsyncWebServerRequest retry;retry.body=loginBody("existing-secret");
   retry._tempObject=retry.body.data();portal.handleLogin(&retry);
   assert(retry.status==200&&retry.reply=="{\"ok\":true}");
   assert(strcmp(portal._session_token,"0123456789abcdef0123456789abcdef"));

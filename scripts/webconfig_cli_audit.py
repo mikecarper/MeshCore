@@ -23,6 +23,7 @@ Exits non-zero if anything fails that is not in EXPECTED_FAILURES. Stdlib only.
 """
 
 import glob
+import hmac
 import json
 import os
 import re
@@ -227,7 +228,10 @@ BOARD_SET_PROBES = {
 class Client:
     def __init__(self, base):
         self.base = base
-        r = self._open("/api/login", b'{"password":"password"}')
+        nonce = json.load(self._open("/api/login"))["nonce"]
+        msg = ("WebConfig login v1:" + nonce).encode()
+        proof = hmac.digest(b"password", msg, "sha256").hex().upper()
+        r = self._open("/api/login", json.dumps({"nonce": nonce, "proof": proof}).encode())
         self.cookie = r.headers["Set-Cookie"].split(";")[0]
         # The node caps a sequence at MAX_BATCH and reports it; chunk to match
         # rather than hardcoding a number that drifts when the slot is resized.
@@ -247,6 +251,8 @@ class Client:
 
     def _open(self, path, data=None):
         headers = {"Content-Type": "application/json"}
+        if path == "/api/login":
+            headers["X-WebConfig-Explicit-Login"] = "1"
         if getattr(self, "cookie", None):
             headers["Cookie"] = self.cookie
         return urllib.request.urlopen(urllib.request.Request(

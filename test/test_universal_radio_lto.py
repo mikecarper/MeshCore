@@ -35,6 +35,16 @@ class Environment(dict):
 
 
 class UniversalRadioLtoTests(unittest.TestCase):
+    def test_c3_observer_keeps_sdk_entry_point_and_riscv_flags(self):
+        env = Environment(mcu="esp32c3", board="seeed_xiao_esp32c3",
+                          target="Xiao_C3_repeater_observer_mqtt")
+        self.assertTrue(POLICY.install(env))
+        self.assertIn("-Wl,-u,app_main", env["LINKFLAGS"])
+        self.assertIn("-flto", env["LINKFLAGS"])
+        self.assertNotIn("-mlongcalls", env["LINKFLAGS"])
+        env["PIOENV"] = "Xiao_C3_repeater"
+        self.assertFalse(POLICY.install(env))
+
     def test_exact_t3s3_legacy_observers_use_lto_only_for_full_images(self):
         for radio in ("sx1262", "sx1276"):
             for role in ("repeater", "room_server"):

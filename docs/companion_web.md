@@ -16,6 +16,8 @@ text console for recovery. The Observer versions also support MQTT.
 | Waveshare ESP32-S3 LR1121 | `Waveshare_S3_LR1121_companion_radio_web` | `Waveshare_S3_LR1121_companion_observer_web` |
 | XIAO S3 WIO | `Xiao_S3_WIO_companion_radio_web` | `Xiao_S3_WIO_companion_observer_web` |
 
+For the MeshCore app on a ThinkNode M7, use `ThinkNode_M7_companion_observer_mqtt`. It prefers Ethernet and supports Wi-Fi fallback. Use TCP port 5000 only on a trusted LAN because the app connection has no login.
+
 Build with `pio run -e <environment>`. The M7 web targets use Wi-Fi.
 For wired operation use the separate Ethernet Companion target.
 On the V3, 150 contacts and a 32-message offline queue leave room for the

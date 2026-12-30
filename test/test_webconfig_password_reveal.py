@@ -124,7 +124,7 @@ int main() {
   // JSON must escape arbitrary supported password bytes.
   WebConfigServer escaped; escaped._mode=WebConfigServer::MODE_LAN;
   resetCredential("a\"b\\cdef"); AsyncWebServerRequest escaped_login;
-  escaped_login.body = "{\"password\":\"a\\\"b\\\\cdef\"}";
+  escaped_login.password("a\"b\\cdef");
   escaped_login._tempObject = escaped_login.body.data();
   escaped.handleLogin(&escaped_login); assert(escaped_login.status == 200);
   AsyncWebServerRequest escaped_req; revealHeaders(escaped_req); useCookie(escaped_req, escaped);

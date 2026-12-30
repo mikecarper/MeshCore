@@ -136,6 +136,7 @@ public:
   const bool _standalone_wifi;
   const uint8_t* _pub_key;
   const char *_fw_ver, *_build_date, *_role, *_board_name;
+  struct { void expire(uint32_t) {} } _login;
   void* _mux = nullptr;
   mesh::RoomWebMailbox* _room_mailbox = nullptr;
   bool _cli_enabled = false;

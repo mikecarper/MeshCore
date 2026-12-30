@@ -137,6 +137,10 @@ jobs:
           git clone --depth 1 --single-branch --branch v7.4.3
           https://github.com/bblanchon/ArduinoJson.git
           .pio/libdeps/wifi-diagnostics/ArduinoJson
+      - name: Install pinned Crypto library for portal fixtures
+        run: |
+          python3 -m pip install platformio
+          bash tools/ci/pio_retry.sh pkg install --global --library 'rweather/Crypto@0.4.0' --storage-dir .pio/libdeps/wifi-diagnostics
       - name: Verify WiFi events, recovery history and readable status without hardware
         env:
           PYTHONPATH: test
@@ -850,7 +854,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p .pio/test-results
-          bash tools/ci/pio_retry.sh test -e native -e native_kiss_modem -e native_jwt_helper -e native_ota_channel -vv 2>&1 | tee .pio/test-results/native.log
+          bash tools/ci/pio_retry.sh test -e native -e native_kiss_modem -e native_jwt_helper -e native_ota_channel -e native_webconfig_login -vv 2>&1 | tee .pio/test-results/native.log
 
       - name: Verify incoming network, sensor and observer tool backports
         run: |
@@ -1714,6 +1718,7 @@ jobs:
           python3 -B test/test_webconfig_password_persistence.py -v
           python3 -B test/test_webconfig_password_reveal.py -v
           python3 -B test/test_webconfig_login_throttle.py -v
+          node test/test_webconfig_login/browser.js webui/index.html
           python3 -B test/test_esp32_wifi_scan_fix.py -v
           python3 -B test/test_esp32_wifi_scan_recipes.py -v
 

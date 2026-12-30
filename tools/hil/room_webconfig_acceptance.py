@@ -48,6 +48,7 @@ import hashlib
 import http.client
 from http.cookies import SimpleCookie
 import ipaddress
+import hmac
 import json
 import os
 from pathlib import Path
@@ -187,14 +188,14 @@ class HttpClient:
     def request(self, method, path, payload=None, *, headers=None, use_cookie=True):
         require((method, path) in {
             ("GET", "/api/status"), ("GET", "/api/config"),
-            ("POST", "/api/login"), ("POST", "/api/logout"),
+            ("GET", "/api/login"), ("POST", "/api/login"), ("POST", "/api/logout"),
             ("POST", "/api/room"), ("POST", "/api/room/result")},
             "request_outside_read_and_auth_allowlist")
         if path == "/api/room":
             require(isinstance(payload, dict) and set(payload) == {"op", "password"}
                     and payload["op"] == "status", "room_operation_must_be_status_read")
-        elif path == "/api/login":
-            require(isinstance(payload, dict) and set(payload) == {"password"},
+        elif path == "/api/login" and method == "POST":
+            require(isinstance(payload, dict) and set(payload) == {"nonce", "proof"},
                     "login_payload_invalid")
         else:
             require(payload is None or (path == "/api/logout" and payload == {}),
@@ -234,7 +235,16 @@ class HttpClient:
             connection.close()
 
     def login(self, password):
-        reply = self.request("POST", "/api/login", {"password": password})
+        headers = {"X-WebConfig-Explicit-Login": "1"}
+        challenge = self.request("GET", "/api/login", headers=headers)
+        if challenge.status != 200:
+            return challenge
+        nonce = challenge.body.get("nonce")
+        require(isinstance(nonce, str) and re.fullmatch(r"[0-9A-F]{32}", nonce),
+                "login_challenge_invalid")
+        proof = hmac.digest(password.encode(), ("WebConfig login v1:" + nonce).encode(), "sha256")
+        reply = self.request("POST", "/api/login", {"nonce": nonce, "proof": proof.hex().upper()},
+                             headers=headers)
         if reply.status == 200:
             require(reply.body.get("ok") is True and "error" not in reply.body,
                     "login_success_contract_invalid")

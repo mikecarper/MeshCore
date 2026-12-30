@@ -285,13 +285,21 @@ pio run -e LilyGo_TLora_V2_1_1_6_room_server_observer_mqtt_
 # Elecrow ThinkNode M7
 pio run -e ThinkNode_M7_repeater_observer_mqtt
 pio run -e ThinkNode_M7_room_server_observer_mqtt
+pio run -e ThinkNode_M7_companion_observer_mqtt
+
+# Seeed XIAO ESP32-C3 + Wio-SX1262
+pio run -e Xiao_C3_repeater_observer_mqtt
 ```
 
-**ThinkNode M7 -- WiFi only:** the M7 has an onboard CH390 Ethernet controller,
-and `ThinkNode_M7_companion_radio_ethernet` uses it, but the MQTT bridge link
-management is bound to the WiFi station API, so observer environments uplink
-over WiFi. The bridge still uses WiFi even when the Companion image also includes Ethernet. The board has PSRAM, so
-these builds get neighbors publication (`WITH_MQTT_NEIGHBORS`) automatically.
+**XIAO ESP32-C3** Observer keeps both OTA slots and WebConfig on the 4 MB
+board. It uses the compact upload page and CLI replies, retains 256 recent
+repeaters, and omits the optional external sensor drivers. The 4 MB board
+has no PSRAM. Check available heap before enabling a second TLS broker.
+
+**ThinkNode M7** Observer builds prefer the onboard CH390 Ethernet link and
+can fall back to Wi-Fi. The app Companion accepts TCP connections on port
+5000. Use that port only on a trusted LAN. The separate browser Companion
+uses Wi-Fi. M7 builds have PSRAM for neighbors publication.
 
 **TLora naming:** The env prefix `LilyGo_TLora_V2_1_1_6` is LilyGo's **T-LoRa V2.1-1.6** board (SX1276); PlatformIO selects **`ttgo-lora32-v1`** (TTGO LoRa32 V1.0). **MQTT observer** envs extend a slim base **without** `sensor_base` so they retain dual-app OTA on the 4 MB flash; **all other** `LilyGo_TLora_V2_1_1_6_*` targets still use optional I2C environmental sensors as before. The repeater observer also keeps 256 recent-repeater entries instead of the normal ESP32 default of 2,048. The **`lilygo_tlora_c6`** variant is separate hardware (ESP32-C6).
 
@@ -737,13 +745,22 @@ two bytes). If the hotspot times out on a repeater, tap the user button to
   require the existing admin password, when configured, before settings can be
   changed. Joining the AP does not grant permission to replace that password.
   Only the SoftAP interface serves the setup API, including while saved-network
-  recovery retries the station connection. An 8â€“15 character printable ASCII
+  recovery retries the station connection. An 8–15 character printable ASCII
   admin password also protects the WiFi network with WPA2. Other accepted
   passwords leave the WiFi network open and require the HTTP admin login.
 - **LAN**: requires the configured admin password (same one used for remote CLI
   admin). Images deliberately configured without an admin password retain their
   no-password policy. Sessions use a cookie with a sliding idle expiry (default
   20 minutes).
+
+For WebConfig admin sign-in, reload any older browser tab. First request
+`GET /api/login` to obtain a one-time nonce, then send `nonce` and `proof`
+as JSON to `POST /api/login`. The proof is uppercase hexadecimal HMAC-SHA256
+using the UTF-8 password as the key and `WebConfig login v1:` followed by
+the nonce as the message. Use `X-WebConfig-Explicit-Login: 1` on both
+requests to sign in during setup. Challenges expire after 60 seconds.
+On HTTP 409, fetch a fresh nonce. HTTP still exposes the session cookie and
+other traffic to the network, so use a trusted connection.
 
 When an admin login is required, `/api/login` applies the same limits on LAN and
 the recovery AP. Five failed logins from one address lock that address for 30
@@ -1011,8 +1028,8 @@ transmission, and only the radio2 copy is tagged.
 "self":      { "scopes": "DEN", "default_scope": "*",
                "radio2": { "radio": "910.525000,250.0,7,5", "mode": "rxtx", "temporary": false } },
 "neighbors": [
-  { "pubkey": "0011â€¦", "â€¦": "â€¦", "radio2": { "radio": "911.150000,250.0,7,5", "mode": "rx", "temporary": false } },
-  { "pubkey": "8899â€¦", "â€¦": "â€¦", "radio2": { "mode": "off" } }
+  { "pubkey": "0011…", "…": "…", "radio2": { "radio": "911.150000,250.0,7,5", "mode": "rx", "temporary": false } },
+  { "pubkey": "8899…", "…": "…", "radio2": { "mode": "off" } }
 ]
 ```
 `mode` is `rx`, `rxtx` or `off`; `radio` and `temporary` only when it is not
@@ -1031,14 +1048,14 @@ while this node's radio2 is off.
 repeater or room server that receives a packet on radio2 prints a line of its
 own between the packet's `RAW` and `RX` lines:
 ```
-12:34:56 - 29/10/2026 U RAW: 15A3â€¦
+12:34:56 - 29/10/2026 U RAW: 15A3…
 12:34:56 - 29/10/2026 U RADIO: radio2
-12:34:56 - 29/10/2026 U: RX, len=64 (type=4, route=F, payload_len=48) SNR=9 RSSI=-71 score=1000 time=88 hash=â€¦
+12:34:56 - 29/10/2026 U: RX, len=64 (type=4, route=F, payload_len=48) SNR=9 RSSI=-71 score=1000 time=88 hash=…
 ```
 For a packet it sends, it prints the frame as sent ahead of the `TX` line, in
 the same order, with the marker when the packet goes out on radio2:
 ```
-12:34:57 - 29/10/2026 U RAW: 15A4â€¦
+12:34:57 - 29/10/2026 U RAW: 15A4…
 12:34:57 - 29/10/2026 U RADIO: radio2
 12:34:57 - 29/10/2026 U: TX, len=65 (type=4, route=F, payload_len=48)
 ```

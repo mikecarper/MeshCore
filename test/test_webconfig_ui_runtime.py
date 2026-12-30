@@ -149,7 +149,9 @@ class WebConfigUiRuntimeTest(unittest.TestCase):
     if(path==="/api/status")return response(status,200);
     if(path==="/api/config")return response(config,200);
     if(path==="/api/admin-password/reveal"){reveals++;return response(authorized?{password:"saved-test"}:{error:"auth"},authorized?200:401)}
-    if(path==="/api/login"){loginHeader=(opts.headers||{})["X-WebConfig-Explicit-Login"];authorized=true;return response({ok:true},200)}
+    if(path==="/api/login"){
+      if(opts.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
+      loginHeader=(opts.headers||{})["X-WebConfig-Explicit-Login"];authorized=true;return response({ok:true},200)}
     return response({},200);
   };
   window.addEventListener("load",function(){setTimeout(function(){
@@ -225,7 +227,8 @@ class WebConfigUiRuntimeTest(unittest.TestCase):
     if(path==="/api/status")value=status;
     if(path==="/api/config")reads++;
     if(path==="/api/login"){
-      status.auth=JSON.parse(options.body).password==="example";
+      if(options.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
+      status.auth=JSON.parse(options.body).proof===loginProof("example","45642932870525261935930D25EABF7C");
       value={ok:status.auth};
     }
     if(path==="/api/stats")value={ip:"192.0.2.7",batt_mv:4100,uptime_s:42};
@@ -270,8 +273,9 @@ class WebConfigUiRuntimeTest(unittest.TestCase):
     if(path==="/api/status")value=status;
     else if(path==="/api/config")configReads++;
     else if(path==="/api/login"){
+      if(options.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
       logins++;
-      if(JSON.parse(options.body).password!=="existing-secret")throw new Error("wrong password submitted");
+      if(JSON.parse(options.body).proof!==loginProof("existing-secret","45642932870525261935930D25EABF7C"))throw new Error("wrong password submitted");
       value={ok:true};
     }else if(path.indexOf("/api/scan")===0)value={networks:[]};
     return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve(value)}});
@@ -1240,8 +1244,9 @@ window.addEventListener("load",function(){
           {key:"name",reply:kind==="partial"?(authorized?"Error: rejected name":"Error"):"OK"}]});
     }
     if(path==="/api/login"){
+      if(options.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
       logins++;
-      if(JSON.parse(options.body).password!=="new-admin")wrongLogin=true;
+      if(JSON.parse(options.body).proof!==loginProof("new-admin","45642932870525261935930D25EABF7C"))wrongLogin=true;
       if(kind==="login_retry"&&logins===1)return response({error:"try the current password"},401);
       authorized=true;return response({ok:true});
     }
@@ -1337,7 +1342,8 @@ window.addEventListener("load",function(){
           {ok:true,reply:"OK"},{ok:true,reply:"> ******** (sign in again)"}]});
     }
     if(path==="/api/login"){
-      logins++;wrongLogin=wrongLogin||JSON.parse(options.body).password!=="first-new";
+      if(options.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
+      logins++;wrongLogin=wrongLogin||JSON.parse(options.body).proof!==loginProof("first-new","45642932870525261935930D25EABF7C");
       authorized=true;return response({ok:true});
     }
     return response({},404);
@@ -1395,7 +1401,8 @@ window.addEventListener("load",function(){
         results:submitted.cmds.map(function(){return{ok:true,reply:"OK"}})});
     }
     if(path==="/api/login"){
-      logins++;exactLogin=JSON.parse(options.body).password===expected[0].slice(9);
+      if(options.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
+      logins++;exactLogin=JSON.parse(options.body).proof===loginProof(expected[0].slice(9),"45642932870525261935930D25EABF7C");
       authorized=exactLogin;return response(exactLogin?{ok:true}:{error:"wrong password"},exactLogin?200:401);
     }
     return response({},404);
@@ -1506,7 +1513,8 @@ window.addEventListener("load",function(){
       return response({state:"done",reqid:submitted.reqid,all_ok:true,reauth_required:!authorized,results:[{key:"password",reply:"OK"}]});
     }
     if(path==="/api/login"){
-      logins++;authorized=JSON.parse(options.body).password===password;return response(authorized?{ok:true}:{error:"wrong password"},authorized?200:401);
+      if(options.method==="GET")return Promise.resolve({ok:true,status:200,json:function(){return Promise.resolve({nonce:"45642932870525261935930D25EABF7C"})}});
+      logins++;authorized=JSON.parse(options.body).proof===loginProof(password,"45642932870525261935930D25EABF7C");return response(authorized?{ok:true}:{error:"wrong password"},authorized?200:401);
     }
     if(path==="/api/config")return response(config);
     if(path.indexOf("/api/scan")===0)return response({state:"done",networks:[]});
