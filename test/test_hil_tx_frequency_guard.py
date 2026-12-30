@@ -98,6 +98,10 @@ int main() {
 namespace mesh { enum class RadioParamApplyResult { APPLIED, BUSY, FAILED }; }
 struct RadioLibWrapper {
   mesh::RadioProfiles _profiles;
+  uint32_t _profile_retry_at=0, _profile_generation=1;
+  uint8_t _active_profile=0;
+  bool _profile_repair_required=false, _profile_refresh_required=false;
+  static uint32_t millis() { return 0; }
   unsigned tunes=0;
   bool isChipBusy() const { return false; }
   bool isPacketPendingOrReceiving() const { return false; }

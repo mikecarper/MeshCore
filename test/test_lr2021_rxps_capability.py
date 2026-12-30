@@ -147,6 +147,43 @@ int main() {
                 result = compile_cpp(defines + harness)
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_mixed_preambles_keep_short_sleep_and_cover_the_long_header(self):
+        # Same SF7/BW62.5 settings as the three receivers on the Mercerwood bench.
+        cases = [
+            ('#define MESH_TRACKER_X1 1\n#define MESH_X1_RXPS_EXPERIMENT 1\n'
+             '#define USE_LR2021 1', 8, 15969),
+            ('#define MESHNOLOGY_W12 1\n#define MESH_W12_PRAM_EXPERIMENT 1\n'
+             '#define MESH_W12_RXPS_EXPERIMENT 1\n#define USE_LR2021 1', 6, 11882),
+            ('#define USE_LR1110 1\n#define MC_TCXO_DELAY_US 200', 8, 15982),
+            ('#define USE_LR1121 1', 8, 0),
+            ('#define USE_SX1262 1', 8, 0),
+        ]
+        for defines, level, sleep_us in cases:
+            with self.subTest(defines=defines):
+                result = compile_cpp(defines + f'\n#define LEVEL {level}\n#define SLEEP_US {sleep_us}\n' + r'''
+#include <helpers/radiolib/RXPowerSaving.h>
+#include <cassert>
+#include <initializer_list>
+int main() {
+  uint32_t rx = 0, sleep = 0;
+  assert(rxPowerSavingPreambleForParams(7, 62.5f) == 32);
+  for (unsigned p : {16u, 32u}) {
+    assert(recalcRxPowerSavingFromLevel(LEVEL, 7, 62.5f, p, &rx, &sleep));
+    if (SLEEP_US) {
+      assert(rx == 112000);
+      if (p == 16) assert(sleep == SLEEP_US);
+      // Both LR families truncate their native 32.768 kHz timer fields.
+      const uint32_t ticks = uint64_t(rx) * 32768 / 1000000;
+      assert(2ULL * ticks * 1000000 >= 223744ULL * 32768);
+    } else assert(rx < 112000);
+  }
+  assert(recalcRxPowerSavingFromLevel(8, 7, 125, 16, &rx, &sleep) && rx < 112000);
+  assert(recalcRxPowerSavingFromLevel(8, 8, 62.5f, 16, &rx, &sleep) && rx < 112000);
+  assert(recalcRxPowerSavingFromLevel(9, 7, 62.5f, 16, &rx, &sleep) && rx < 112000);
+}
+''')
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_x1_level_uses_board_transition_allowance(self):
         result = compile_cpp(r'''
 #define MESH_TRACKER_X1 1

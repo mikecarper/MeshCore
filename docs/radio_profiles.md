@@ -1189,6 +1189,20 @@ An RX-only `tempradio2` also blocks locally generated OTA requests under
 for a fetching node that needs to exchange requests and data. OTA responses
 also follow this crossing table; `tx.reply` does not apply to them.
 
+## Retune recovery
+
+The receiver retries a failed tuning operation once on the primary
+profile, Radio2 and their temporary profiles. This also applies during
+the Radio2 timing test. A failed attempt contributes no timing sample.
+If a packet arrives while the previous settings are being restored, the
+receiver processes that packet before resuming the scan.
+
+After two failures the scanner waits one second. It tries to return to
+the primary profile if a Radio2 switch failed and both profiles are
+available. A secondary-only session keeps its channel restriction.
+Queued sends can still use a healthy restored fixed profile during the
+wait. A send requiring another switch must wait for recovery.
+
 ## MCU power saving while scanning
 
 On nRF52, `set powersaving on` also permits interrupt-driven MCU idle during a

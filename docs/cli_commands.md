@@ -3180,6 +3180,12 @@ set radio.rxps <rx_us> <sleep_us>
 
 **Notes:**
 
+- At SF7 and 62.5 kHz, LR1110 and supported LR2021 receivers use at least
+  112 ms of listening time on levels 1–8. This covers a 96-symbol sender
+  while keeping the sleep interval short enough for 32-symbol senders.
+  Expect higher receive power use on this profile. Manual periods, CAD
+  and the transmitted preamble are unchanged. See the
+  [Mercerwood mixed-preamble checks](test-results/mercerwood_rx_2026-12-30.md).
 - LR1121 RXPS is supported on Waveshare ESP32-S3 LR1121 and Muzi Base Duo
   builds, using the same commands. Their existing 5000 us TCXO startup delay
   is preserved, giving a 6000 us sleep/wake transition. Fast SF/BW tuples may

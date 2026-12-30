@@ -29,6 +29,7 @@
 //                  wait short (IoTThinks PR #27)
 //   v4    2026-11  SX1262: stop listening right after a false preamble,
 //                  shorter windows on levels 1-9 (IoTThinks PR #37)
+//   v5    2026-12  LR1110/LR2021: guard mixed 32/96-symbol SF7/BW62.5 traffic
 
 #pragma once
 #include <stdint.h>
@@ -641,6 +642,15 @@ inline bool calcRxPowerSavingLevelAtOrAbove(
         const uint32_t guarded_rx = snapRxPowerSavingUpToTick(ceilRxPowerSavingValue(
             (need - sleep_ticks * RX_POWERSAVING_TICK_US) / 2.0f));
         if (guarded_rx > candidate_rx_us) candidate_rx_us = guarded_rx;
+#if defined(USE_LR1110) || MESH_LR2021_RXPS_AVAILABLE
+        // At SF7/BW62.5 a 96-symbol peer needs 223744 us through the
+        // header including slack. Two 112 ms windows cover that even
+        // after LR timer truncation. Keep the short sender's sleep limit
+        // and the local TX preamble unchanged on mixed networks.
+        constexpr uint32_t mixed_rx_us = 112000;
+        if (sf == 7 && bw == 62.5f && candidate_rx_us < mixed_rx_us)
+          candidate_rx_us = mixed_rx_us;
+#endif
       }
 
       if (isValidRxPowerSavingPeriod(candidate_rx_us)

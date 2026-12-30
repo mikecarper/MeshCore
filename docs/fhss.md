@@ -283,9 +283,11 @@ the sync frequency, so `hz` can show that frequency during a data slot.
 immediate retry. It stays hidden at zero. A busy radio finishing a packet
 does not increment it. If a slow frequency change fails, the radio checks
 the schedule again and retries on the channel due now. A successful retry
-lets hopping continue immediately. If both attempts fail, the one-second
-wait starts when the second attempt finishes. The slot clock keeps running
-during that wait.
+lets hopping continue immediately. If a packet arrives during rollback,
+the receiver handles it before trying the currently scheduled channel.
+Only two failed attempts trigger the one-second wait. The slot clock
+keeps running during that wait. The same retry rule applies to
+[fixed and dual-profile scanning](radio_profiles.md#retune-recovery).
 
 ### ESP32 storage and timing
 

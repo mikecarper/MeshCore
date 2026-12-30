@@ -74,6 +74,7 @@ struct RadioLibWrapper {
   uint16_t _physical_preamble=32;
   float _cur_freq=909.5, _cur_bw=62.5;
   unsigned applies=0, failRxStarts=0, switch_apply_us=1200;
+  bool packetAfterRollback=false;
 #ifdef TEST_PRIMARY_PROFILE_RECOVERY
   unsigned n_wd_hard=0;
   bool failPrimary=false, failDeepInit=false, deepInitSupported=true;
@@ -98,6 +99,7 @@ struct RadioLibWrapper {
   bool supportsRxPowerSaving() { return true; }
   void startRecv() {
     if (failRxStarts) { --failRxStarts; state=STATE_IDLE; return; }
+    if (packetAfterRollback) { packetAfterRollback=false; events.record(); }
     if (_profile_rxps_suspended) assert(chip.standbyXOSC && !_rx_ps_enabled);
     state=STATE_RX; _profile_visit_stamp=profileTimestamp(_profiles.enabled()); _rx_ps_armed=_rx_ps_enabled;
   }
@@ -152,6 +154,26 @@ int main() {
   using Result=mesh::RadioParamApplyResult;
 #if MESH_ENABLE_FHSS
   using HopMode = mesh::FrequencyHopping::Mode;
+  {
+    // A packet completes on the restored channel just before the immediate
+    // retry. Do not lose the FIFO or park there for another 2.5 slots.
+    RadioLibWrapper w;
+    auto& h=w._profiles.hopping;
+    const auto base=millis();
+    h.start({},HopMode::Leader,base);
+    w.serviceProfileScan();
+    const float old=w._cur_freq;
+    elapsed_us=(base+410)*1000ULL;
+    w.packetAfterRollback=true;
+    w.failRxStarts=1;
+    w.serviceProfileScan();
+    assert(w.hasPendingRadioInterrupt() && w._cur_freq==old);
+    assert(h.tuneFailures()==1 && !w._profile_retry_at);
+    w.claimRadioInterrupt();
+    elapsed_us=(base+810)*1000ULL;
+    w.serviceProfileScan();
+    assert(h.slot()==2 && w._cur_freq==h.targetMHz() && w.isInRecvMode());
+  }
   for (auto mode : {HopMode::Auto, HopMode::Follow, HopMode::Leader}) {
     RadioLibWrapper w;
     auto& p=w._profiles;
@@ -557,7 +579,7 @@ int main() {
   }
   {
     RadioLibWrapper w; w.fail=true; w.enable();
-    assert(w._profiles.switch_failures==1 && w._profiles.switch_test_samples[0]==0);
+    assert(w._profiles.switch_failures==2 && w._profiles.switch_test_samples[0]==0);
     w.fail=false; elapsed_us+=1000000; w.serviceProfileScan();
     assert(w._profiles.switchTestReady());
   }
@@ -747,12 +769,90 @@ int main() {
   {
     RadioLibWrapper w;w.enable();w.fail=true;
     elapsed_us+=100000;w.serviceProfileScan();
-    assert(w._profiles.switch_failures==1 && w._active_profile==0);
+    assert(w._profiles.switch_failures==2 && w._active_profile==0);
     assert(w.chip.standbyXOSC && w._profile_standby_held);
     const auto applies=w.applies;
+    assert(w.prepareTransmitProfile(1)==Result::BUSY && w.applies==applies);
+    assert(w.prepareTransmitProfile(0)==Result::APPLIED); // rollback kept primary usable
     for (int i=0;i<10;++i) w.serviceProfileScan();
     assert(w.applies==applies); // failed target is not hammered every loop
     elapsed_us+=1001000;w.fail=false;w.serviceProfileScan();assert(w._active_profile==1);
+  }
+  {
+    // A transient fault during Radio2's timing test must not poison the
+    // measurement or disable the scanner for a second.
+    RadioLibWrapper w;
+    w.enable();
+    w._profiles.resetSwitchTest();
+    w.failRxStarts=1;
+    w.serviceProfileScan();
+    assert(w._profiles.switchTestReady() && w._profiles.switch_failures==1);
+    assert(!w._profile_retry_at && w.isInRecvMode());
+    for (unsigned target : {1u,0u}) {
+      elapsed_us+=100000;
+      w.failRxStarts=1;
+      w.serviceProfileScan();
+      assert(w._active_profile==target && w.isInRecvMode() && !w._profile_retry_at);
+      assert(w._cur_freq==w._profiles.params(target).freq);
+      assert(!w._profiles.primary_return_failures);
+    }
+  }
+  for (bool temporary : {false,true}) {
+    RadioLibWrapper w;
+    w._profiles.primary_temporary=temporary;
+    w._profile_refresh_required=true;
+    w.failRxStarts=1;
+    w.serviceProfileScan();
+    assert(w._profiles.switch_failures==1 && w.isInRecvMode());
+    assert(!w._profile_retry_at && !w._profile_refresh_required);
+  }
+  {
+    // A secondary-only lease must never fall through to the primary.
+    RadioLibWrapper w;
+    w.enable();
+    w._profiles.secondary_temporary=true;
+    w._profiles.setSecondaryOnly("0123456789abcdef");
+    w.failRxStarts=1;
+    w.serviceProfileScan();
+    assert(w._active_profile==1 && !w._profile_retry_at && w.isInRecvMode());
+    assert(w._profiles.secondaryOnly() && w.prepareTransmitProfile(0)==Result::FAILED);
+  }
+  for (bool temporary : {false,true}) {
+    // The old FIFO also wins when moving between fixed profiles. No
+    // immediate retry or queued send may clear a received frame.
+    RadioLibWrapper w;
+    w.enable();
+    w._profiles.secondary_temporary=temporary;
+    w.packetAfterRollback=true;
+    w.failRxStarts=1;
+    elapsed_us+=100000;
+    w.serviceProfileScan();
+    assert(!w._profile_retry_at && w._active_profile==0 && w.hasPendingRadioInterrupt());
+    const auto applies=w.applies;
+    assert(w.prepareTransmitProfile(1)==Result::BUSY);
+    assert(w.applies==applies && w.claimRadioInterrupt());
+    elapsed_us+=100000;
+    w.serviceProfileScan();
+    assert(w._active_profile==1 && w._profiles.switch_failures==1 && w.isInRecvMode());
+  }
+  {
+    // When a pair of startup failures lands exactly 1000 ms before
+    // millis() wraps, the computed deadline must not mean "no backoff".
+    RadioLibWrapper w;
+    w.switch_apply_us=0;
+    w.fail=true;
+    elapsed_us=(0x100000000ULL-1000)*1000;
+    w.enable();
+    assert(w._profile_retry_at==1 && w._profiles.switch_failures==2);
+    w.fail=false;
+    w.switch_apply_us=1200;
+    const auto attempts=w.applies;
+    elapsed_us+=999000;
+    w.serviceProfileScan();
+    assert(w.applies==attempts && w.prepareTransmitProfile(1)==Result::BUSY);
+    elapsed_us+=2000;
+    w.serviceProfileScan();
+    assert(!w._profile_retry_at && w._profiles.switchTestReady());
   }
   {
     RadioLibWrapper w;
