@@ -291,8 +291,9 @@ keeps running during that wait. The same retry rule applies to
 
 ### ESP32 storage and timing
 
-While hopping, ESP32 radios give the radio loop priority over background
-flash writes. Dual-core boards run the storage task on the other core.
+During FHSS and [Radio2 scanning](radio_profiles.md#esp32-storage-while-scanning),
+ESP32 radios give the radio loop priority over background flash writes.
+Dual-core boards run the storage task on the other core.
 Single-core boards such as the ESP32-C3 let the radio loop interrupt the
 storage task. An individual flash operation can still briefly pause both.
 

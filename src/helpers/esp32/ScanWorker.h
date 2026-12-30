@@ -7,6 +7,14 @@
 namespace mesh {
 namespace esp32 {
 
+// Both FHSS and Radio2 need the foreground loop during a flash write.
+// A secondary-only lease keeps Radio2 configured but holds one channel.
+template<typename Radio>
+inline bool needsScanWorker(Radio* radio) {
+  const auto* profiles = radio ? radio->profiles() : nullptr;
+  return profiles && profiles->needsScanService() && !profiles->secondaryOnly();
+}
+
 // Single producer on the Arduino loop. Use a dedicated completion semaphore
 // so polling never consumes a notification belonging to another driver.
 class ScanWorker {
@@ -124,8 +132,7 @@ inline ScanWorker& scanWorker() {
 
 template<typename Radio, typename Work>
 inline bool saveWhileHopping(Radio* radio, Work work) {
-  if (!radio || !radio->profiles() || !radio->profiles()->hoppingActive()
-      || !scanWorker().enable(true)) return work();
+  if (!needsScanWorker(radio) || !scanWorker().enable(true)) return work();
   bool success = false;
   scanWorker().exclusive(radio, [&]() { success = work(); });
   return success;

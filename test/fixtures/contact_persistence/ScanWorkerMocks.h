@@ -1,6 +1,7 @@
 #pragma once
 #include <cassert>
 #include <cstdint>
+#include <RadioProfiles.h>
 
 // Deterministic FreeRTOS seam. Hold a submitted task for N foreground ticks,
 // then run its actual entry point until it blocks on the next notification.
@@ -68,10 +69,9 @@ inline void vSemaphoreDelete(Completion* c) { delete c; }
 
 namespace mesh {
 struct Radio {
-  bool active = false;
+  RadioProfiles plan;
   unsigned polls = 0;
-  Radio* profiles() { return this; }
-  bool hoppingActive() const { return active; }
+  RadioProfiles* profiles() { return &plan; }
   void loop() { assert(!running); ++polls; }
 };
 }

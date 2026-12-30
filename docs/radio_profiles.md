@@ -1203,6 +1203,19 @@ available. A secondary-only session keeps its channel restriction.
 Queued sends can still use a healthy restored fixed profile during the
 wait. A send requiring another switch must wait for recovery.
 
+## ESP32 storage while scanning
+
+While alternating between the primary channel and `radio2` or
+`tempradio2`, ESP32 firmware uses the same
+[background storage task as FHSS](fhss.md#esp32-storage-and-timing).
+This lets the radio loop keep scanning during contact, advert, access
+list and room post saves. Individual flash operations can still pause
+the processor briefly.
+
+Fixed-channel operation and secondary-only sessions use the ordinary
+save path. That path also stays available on low-memory builds, when
+task allocation fails and while OTA owns shared Companion memory.
+
 ## MCU power saving while scanning
 
 On nRF52, `set powersaving on` also permits interrupt-driven MCU idle during a

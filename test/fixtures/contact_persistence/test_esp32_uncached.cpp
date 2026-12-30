@@ -781,32 +781,34 @@ void deferredCleanupThroughActualDataStore() {
 }
 
 #if MESH_ENABLE_FHSS
-void hoppingStorage() {
+void scanningStorage(const mesh::RadioProfiles& plan) {
   SPIFFS = FakeFilesystem();
   Host h = table(350);
   DataStore store(SPIFFS);
   mesh::Radio radio;
   auto& io = store._scan_storage;
+  const unsigned initial_tasks = tasks;
   io.setRadio(&radio);
-  assert(!io.enabled() && tasks == 0);
-  radio.active = true;
+  assert(!io.enabled() && tasks == initial_tasks);
+  radio.plan = plan;
   refuse_task = true;
   io.setRadio(&radio);
-  assert(!io.enabled() && tasks == 0);
+  assert(mesh::esp32::saveWhileHopping(&radio, []() { return !running; }));
+  assert(!io.enabled() && tasks == initial_tasks);
   assert(store.markContactDirty(h.contacts[0]));
   drain(store, h);
   refuse_task = false;
   io.setRadio(&radio);
 #if MESH_FHSS_COOPERATIVE_STORAGE
-  assert(!io.enabled() && tasks == 0);
+  assert(!io.enabled() && tasks == initial_tasks);
   h.contacts[0] = contact(791);
   assert(store.markContactDirty(h.contacts[0]));
   drain(store, h);
   assert(mesh::esp32::saveWhileHopping(&radio, []() { return !running; }));
-  assert(tasks == 0);
+  assert(tasks == initial_tasks);
   return;
 #endif
-  assert(io.enabled() && tasks == 1);
+  assert(io.enabled() && tasks == initial_tasks + 1);
   auto step = [&]() { return store.serviceContactWrites(&h, nullptr); };
   h.contacts[0] = contact(791);
   assert(store.markContactDirty(h.contacts[0]));
@@ -846,9 +848,9 @@ void hoppingStorage() {
   io.stop();
   assert(!io.enabled());
   drain(store, h);
-  assert(tasks == 1);
+  assert(tasks == initial_tasks + 1);
   io.setRadio(&radio);
-  assert(io.enabled() && tasks == 2);
+  assert(io.enabled() && tasks == initial_tasks + 2);
   h.contacts[6] = contact(894);
   assert(store.markContactDirty(h.contacts[6]));
   assert(step() && step());
@@ -883,8 +885,41 @@ void hoppingStorage() {
   assert(io.commit(txn, true) == Progress::Succeeded);
   assert(radio.polls == 3200 && SPIFFS.files.at("/cached") == expected);
   io.cancel();
-  radio.active = false;
+  radio.plan = {};
+  io.setRadio(&radio);
+  assert(!io.enabled());
   assert(mesh::esp32::saveWhileHopping(&radio, []() { return !running; }));
+  mesh::esp32::scanWorker().stop();
+}
+
+void storageModes() {
+  mesh::Radio radio;
+  mesh::esp32::ScanStorage io;
+  const auto fixed = [&](mesh::Radio* target) {
+    io.setRadio(target);
+    assert(!io.enabled());
+    assert(mesh::esp32::saveWhileHopping(target, []() { return !running; }));
+    assert(!tasks && !radio.polls);
+  };
+  fixed(nullptr);
+  fixed(&radio);
+  mesh::RadioProfileConfig secondary;
+  secondary.mode = mesh::RadioProfileMode::RxTx;
+  secondary.params.freq = 915;
+  secondary.params.bw = 125;
+  secondary.params.sf = 7;
+  secondary.params.cr = 5;
+  radio.plan.setSecondary(secondary, true);
+  radio.plan.setSecondaryOnly("0123456789abcdef");
+  assert(radio.plan.secondaryOnly());
+  fixed(&radio);
+  radio.plan.clearSecondaryOnly();
+  scanningStorage(radio.plan);  // TempRadio2
+  secondary.mode = mesh::RadioProfileMode::Rx;
+  radio.plan.setSecondary(secondary, false);
+  scanningStorage(radio.plan);  // saved Radio2
+  radio.plan.hopping.start({}, mesh::FrequencyHopping::Mode::Follow, 100);
+  scanningStorage(radio.plan);  // FHSS suspends the saved second profile
 }
 #endif
 
@@ -892,7 +927,7 @@ int main() {
 #if defined(CONTACT_BUFFER_BENCHMARK)
   bufferedAdmissionBenchmark();
 #elif MESH_ENABLE_FHSS
-  hoppingStorage();
+  storageModes();
 #else
   deferredCleanupThroughActualDataStore();
   boundedFullTableAndFirstSave();

@@ -20,8 +20,7 @@ class ScanStorage : public ScanWorker {
 public:
   ~ScanStorage() { finish(); }
   void setRadio(Radio* radio) {
-    radio_ = enable(radio && radio->profiles() && radio->profiles()->hoppingActive())
-        ? radio : nullptr;
+    radio_ = enable(needsScanWorker(radio)) ? radio : nullptr;
   }
 
   void cancel() {
