@@ -65,6 +65,7 @@ struct RadioLibWrapper {
   NoiseFloorEstimator _floor_estimator, _secondary_floor_estimator;
   struct Profiles {
     mesh::RadioProfileScanHealth scan_health;
+    int16_t noise_floor_interval_s = -1;
     bool scanning = false;
     uint32_t generation[2] = {0, 0};
     bool enabled() const { return scanning; }
@@ -126,6 +127,7 @@ struct RadioLibWrapper {
   bool serviceDeepInitRetry() { return false; }
   void rxPsWatchdogCheck() {}
   void checkReceiveMode(uint32_t) {}
+  void requestNoiseFloorRefresh() { _nf_refresh_requested = true; }
   void noiseFloorCalibCheck(unsigned long) {}
   void endNoiseFloorCalib(unsigned long) {}
   uint32_t profileTimestamp(bool) { return now_ms; }

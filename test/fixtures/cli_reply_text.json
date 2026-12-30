@@ -1978,7 +1978,7 @@
   "noncompact_tokens_sha256": {
     "src/helpers/CommonCLI.cpp": "02e35da5520f1cbfa2c09738c4e511eadb6e804b596a241cc1cbbdad570861b0",
     "examples/simple_repeater/MyMesh.cpp": "6d1fbac065d11a1eadb82c6e13d1dddc3e33b6501b353be5f67aceda2559945b",
-    "src/helpers/RadioProfileCLI.cpp": "62a3721a8455f25d213b79823e5412b08c033b7778b6ac03930331b4fec5a910",
+    "src/helpers/RadioProfileCLI.cpp": "f362275f3eeb894903aa026fbe43451a7d7ed22ce82c6f4797443ff1a30ffb9b",
     "src/helpers/WirelessControl.h": "10d9cc08aaa46d17b286aeee77f265145f8635afc64b659e8ae54177a768bea7",
     "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
