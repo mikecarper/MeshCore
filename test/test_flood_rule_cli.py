@@ -70,8 +70,10 @@ static bool parseFloodRuleChannel(const char* text,uint8_t* secret,uint8_t& key_
   if(FloodFilterPolicy::parseChannelHashMatcher(text,hash)){
     key_len=1;secret[0]=hash;prefix[0]=hash;snprintf(name,capacity,"hash:%02X",hash);return true;
   }
-  if (strcmp(text, "#weather") && strcmp(text, "public") && strcmp(text, "#bot")) return false;
+  if (strcmp(text, "#weather") && strcmp(text, "public") && strcmp(text, "#bot")
+      && strcmp(text, "#hamradio")) return false;
   if (strcmp(text, "#bot") == 0) prefix[0] = 0x12;
+  if (strcmp(text, "#hamradio") == 0) prefix[0] = secret[1] = 0x13;
   key_len=16;secret[0]=0x42;snprintf(name,capacity,"%s",text);return true;
 }
 #define MESH_ENABLE_FLEET_CONTROL 1
@@ -284,6 +286,34 @@ static void allowAndDirect(){
   MyMesh legacy;set(legacy,".1 any drop");
   assert(legacy.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0)==0);
   set(legacy,".1 any rt=d drop");assert(legacy.evaluateFloodPacketFilterMatches(&packet,true,nullptr,0)==1);
+}
+static void channelTextOnly() {
+  MyMesh mesh;
+  set(mesh, " type=grp_txt channel=public priority=255 allow");
+  set(mesh, " type=grp_txt channel=#hamradio priority=255 allow");
+  set(mesh, " type=any priority=254 drop");
+  mesh::Packet packet;
+  packet.payload_len = 19;
+  plain("Alice: hello");
+  auto blocked = [&](uint8_t route, uint8_t type, uint8_t hash) {
+    packet.header = route | (type << PH_TYPE_SHIFT);
+    packet.payload[0] = hash;
+    auto matches = mesh.evaluateFloodPacketFilterMatches(&packet, true, nullptr, 0);
+    return mesh.shouldBlockFloodPacketForward(&packet, matches, nullptr);
+  };
+  for (uint8_t route : {ROUTE_TYPE_FLOOD, ROUTE_TYPE_TRANSPORT_FLOOD}) {
+    packet.transport_codes[0] = route == ROUTE_TYPE_TRANSPORT_FLOOD ? 0x1234 : 0;
+    for (uint8_t hash : {mesh.rows[0].channel_hash, mesh.rows[1].channel_hash}) {
+      for (uint8_t type = 0; type < 16; ++type)
+        assert(blocked(route, type, hash) == (type != PAYLOAD_TYPE_GRP_TXT));
+      authentic = false;
+      assert(blocked(route, PAYLOAD_TYPE_GRP_TXT, hash));
+      authentic = true;
+    }
+    assert(blocked(route, PAYLOAD_TYPE_GRP_TXT, 0x12));
+  }
+  for (uint8_t route : {ROUTE_TYPE_DIRECT, ROUTE_TYPE_TRANSPORT_DIRECT})
+    assert(!blocked(route, PAYLOAD_TYPE_TXT_MSG, 0));
 }
 static void budgetExhaustion(){
   MyMesh mesh;
@@ -631,6 +661,7 @@ int main() {
   parserAndRollback();
   advertSelectors();
   allowAndDirect();
+  channelTextOnly();
   budgetExhaustion();
   caseInsensitiveSenders();
   incomingRegionLists();

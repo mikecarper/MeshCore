@@ -520,6 +520,27 @@ test("flags remote-login reach, future-type, spoofing, and policy-stop risks", (
   assert.ok(tool.ruleWarnings(sender).some((warning) => /spoofable/.test(warning)));
 });
 
+test("channel text preset only exempts Public and #hamradio text from the radio flood drop", () => {
+  const rules = tool.EXAMPLES.channel_text;
+  for (const route of ["unscoped_flood", "scoped_flood"]) {
+    const simulate = (type, channel, via = "radio") => tool.simulatePolicy(rules, packet({
+      route, type, channel, via, scopeStatus: route === "scoped_flood" ? "allowed" : "none",
+    }));
+    for (const channel of ["public", "#hamradio"]) {
+      const result = simulate("grp_txt", channel);
+      assert.strictEqual(result.decision.drop, false);
+      assert.strictEqual(result.trace.at(-1).status, "stopped");
+      assert.strictEqual(simulate("grp_data", channel).decision.drop, true);
+    }
+    for (const channel of ["#local", "hash:11", ""])
+      assert.strictEqual(simulate("grp_txt", channel).decision.drop, true);
+    for (const type of ["txt_msg", "advert", "anon_req", "ota"])
+      assert.strictEqual(simulate(type, "").decision.drop, true);
+    for (const via of ["bridge", "cross"])
+      assert.strictEqual(simulate("grp_data", "public", via).decision.drop, false);
+  }
+});
+
 test("factory has five rules with independent radio and transport decisions", () => {
   const rules = tool.EXAMPLES.factory;
   assert.strictEqual(rules.length, 5);

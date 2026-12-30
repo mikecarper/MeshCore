@@ -207,6 +207,38 @@ the available table. Remote rule changes require room-server administrator
 access. `flood.filter.blacklist*` and `path=blacklist` are repeater-only; use
 the ordered `prefix=` condition on a room server.
 
+## Repeat only text on Public and #hamradio
+
+On a repeater with `flood.rule` support, run `get repeat` and `get fr` first.
+These three rules use free slots and apply to both scoped and unscoped radio
+floods. **The last rule also blocks relayed login and admin floods.** Use a
+local console or keep a direct management route available.
+
+Enter the commands one at a time. Check that both channel rules succeed
+before adding the drop rule.
+
+```text
+set fr type=grp_txt channel=public priority=255 allow
+set fr type=grp_txt channel=#hamradio priority=255 allow
+set fr type=any priority=254 drop
+get fr
+```
+
+The repeater verifies the channel key for each `grp_txt` exception.
+`allow` stops later forwarding rules for that packet. The drop rule catches
+all other floods, including text on other channels, peer messages, group
+data on either channel, adverts and OTA. Direct routes, local delivery,
+bridge and crossover rules stay unchanged. Repeating must be on, and the
+usual region, hop and moderation limits still apply.
+
+Check existing rules at priorities 254 and 255 for conflicting `stop` or
+`allow` actions. The two exceptions skip lower-priority forwarding rules,
+including rate limits. To include another channel, repeat an `allow` line
+with its channel name. To undo the preset, use `del fr.<slot>` for each
+new row, starting with the drop rule.
+
+Try the [channel text preset](filter_tool.md?example=channel_text) in the simulator.
+
 ## Forward floods with their original scope
 
 With repeating enabled, the default `region unknown auto` uses the radio that

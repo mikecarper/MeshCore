@@ -167,7 +167,7 @@ extra_javascript:
   - _javascript/firmware_picker.js?v=20261214-role-profiles
   - _javascript/telemetry_decoder.js?v=20261109-daily-minmax
   - _javascript/management_decoder.js
-  - _javascript/filter_tool.js?v=20261214-sender-drop
+  - _javascript/filter_tool.js?v=20261229-channel-text
   - _javascript/fhss_planner.js
   - _javascript/preset_test.js?v=20260923-2
   - _javascript/esp32_partition_catalog.js?v=20261001-1

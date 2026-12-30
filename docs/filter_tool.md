@@ -48,6 +48,16 @@ firmware command is `set fr any pb=2+ d`. A rate-limit action on this rule uses
 one allowance shared by both widths, rather than a separate limit for each.
 Four-byte paths remain unsupported.
 
+### Repeat only text on Public and #hamradio
+
+Select [Channel text only](#channel-text-preset) and simulate `grp_txt` with
+channel `public` or `#hamradio`. Change the channel to `#local` or the type
+to `grp_data` to see the drop rule take effect. A raw channel hash alone
+cannot match either exception.
+
+Use the [repeater commands](flood_filtering.md#repeat-only-text-on-public-and-hamradio)
+to install the rules. This also blocks relayed login and admin floods.
+
 ### High-traffic mesh example
 
 This preset stops forwarding request and group-data floods at three received
@@ -115,6 +125,7 @@ same six rules.
             <tr><td><code>hashbytes=</code></td><td>Encoded path-hash width: 1, 2, 3, or 2+ (2 and 3 bytes), including zero-hop packets</td></tr>
             <tr><td><code>tempradio=</code></td><td>Temporary-radio state</td></tr>
             <tr><td><code>do drop</code></td><td>Do not retransmit</td></tr>
+            <tr><td><code>do stop=phase</code></td><td>Skip later rules in this phase. In the forwarding phase this models the firmware's <code>allow</code> action.</td></tr>
             <tr><td><code>do scope=</code></td><td>Set the outgoing transport scope</td></tr>
             <tr><td><code>do rate=</code></td><td>Apply a per-minute rate and burst</td></tr>
             <tr><td><code>do timing=</code></td><td>Select fast, normal, or slow scheduling</td></tr>
@@ -154,6 +165,10 @@ same six rules.
       <button type="button" data-example="prefix_rate">
         <span>Rate-limit packets whose path starts with 860C</span>
         <code>when path=prefix:860C do rate=10/min</code>
+      </button>
+      <button type="button" id="channel-text-preset" data-example="channel_text">
+        <span>Channel text only on Public and #hamradio</span>
+        <code>when type=grp_txt channel=public do stop=phase<br>when type=grp_txt channel=#hamradio do stop=phase<br>when type=any do drop</code>
       </button>
       <button type="button" id="high-traffic-preset" data-example="high_traffic">
         <span>High-traffic mesh</span>

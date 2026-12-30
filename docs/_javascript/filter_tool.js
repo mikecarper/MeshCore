@@ -1245,6 +1245,7 @@
       decision.tags.push(rule.tag);
       applied.push(`tag ${rule.tag}`);
     }
+    if (rule.stop !== "none") applied.push(`stop=${rule.stop}`);
     return applied;
   }
 
@@ -1358,6 +1359,15 @@
         rate: 10,
         burst: 10,
       },
+    ]),
+    channel_text: Object.freeze([
+      ...["public", "#hamradio"].map((channel) => ({
+        ...documentedDropRule(`allow-${channel.replace(/^#/, "")}-text`, "grp_txt", "all", 255),
+        channel,
+        verdict: "continue",
+        stop: "phase",
+      })),
+      documentedDropRule("drop-other-floods", "any", "all", 254),
     ]),
     high_traffic: Object.freeze([
       documentedDropRule("limit-req", "req", "3+"),
@@ -2122,7 +2132,8 @@
 
     const requestedExample = new URLSearchParams(global.location.search).get("example");
     if (requestedExample && COMPLETE_EXAMPLES[requestedExample]) assignRules(clone(COMPLETE_EXAMPLES[requestedExample]));
-    resetForm();
+    if (rules.length) writeForm(rules[0], true);
+    else resetForm();
     renderPolicy();
   }
 

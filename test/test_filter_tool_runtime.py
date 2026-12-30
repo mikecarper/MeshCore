@@ -10,7 +10,7 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 @unittest.skipUnless(BROWSER, "Chrome unavailable")
 class FilterEditorTest(unittest.TestCase):
-    def test_edit_sender_rule(self):
+    def test_edit_and_simulate_presets(self):
         page = (DOCS / "filter_tool.md").read_text(encoding="utf-8")
         form = page[page.index('<div class="filter-tool" data-filter-tool>'):page.index("## Readable policy defaults")]
         script = (DOCS / "_javascript/filter_tool.js").read_text(encoding="utf-8")
@@ -26,6 +26,19 @@ window.addEventListener("load", () => {
     if (!ok) throw Error(step + " - " + role("live-explanation").textContent);
   }
   try {
+    const packet = name => document.querySelector('[data-packet="' + name + '"]');
+    check(field("channel").value === "public" && field("stop").value === "phase"
+      && JSON.parse(role("export-json").value).rules.length === 3, "load channel text preset from link");
+    role("clear-policy").click();
+    document.querySelector('[data-example="channel_text"]').click();
+    packet("channel").value = "#hamradio";
+    for (const type of ["grp_txt", "grp_data"]) {
+      packet("type").value = type;
+      packet("type").dispatchEvent(new Event("change"));
+      role("simulate").click();
+      const verdict = role("simulation-result").querySelector("h3").textContent;
+      check(verdict.includes(type === "grp_txt" ? "eligible" : "DROP"), "simulate #hamradio " + type);
+    }
     document.querySelector('[data-example="moderation"]').click();
     const save = role("save-rule");
     change("verdict", "drop");
@@ -80,7 +93,6 @@ window.addEventListener("load", () => {
     check(!save.disabled && role("live-command").textContent.includes("appid=0x01D0"), "decimal app ID");
     save.click();
     role("reset-packet").click();
-    const packet = name => document.querySelector('[data-packet="' + name + '"]');
     packet("channel").value = "meshmapper";
     packet("appid").value = "0x01D0";
     role("simulate").click();
@@ -99,7 +111,8 @@ window.addEventListener("load", () => {
             path.write_text(f'<!doctype html><meta charset="utf-8"><body>{form}'
                             f'<script>{script}</script><script>{checks}</script>', encoding="utf-8")
             result = run_browser([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run",
-                                  "--user-data-dir=" + folder + "/profile", "--dump-dom", path.as_uri()])
+                                  "--user-data-dir=" + folder + "/profile", "--dump-dom",
+                                  path.as_uri() + "?example=channel_text"])
             self.assertEqual(result.returncode, 0, result.stderr[-500:])
             self.assertIn(b"<body>PASS</body>", result.stdout[-500:])
 
