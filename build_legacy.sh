@@ -3991,6 +3991,13 @@ apply_esp32_full_size_profile() {
 
   # On 4 MiB boards, leave space in each slot for the packaged image and
   # sector-aligned mOTA metadata. Preserve authentication and upload APIs.
+  # Avoid branch padding and prefer smaller relaxed Xtensa calls on the
+  # Full repeaters whose images otherwise crowd out the staging metadata.
+  case "${env_name,,}" in
+    lilygo_t3s3_repeater_observer_mqtt|ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -mno-target-align -Wl,--size-opt"
+      ;;
+  esac
   case "${env_name,,}" in
     ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
     ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\
@@ -4341,7 +4348,7 @@ apply_esp32_fhss_size_profile() {
         # Share the Arduino timestamp and omit repeated log source locations.
         # Both radio profiles and the full aligned LoRa OTA manifest still fit.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -include variants/lilygo_tbeam_universal/CompactArduinoLog.h"
-        record_build_reduction "Arduino C++ logs omit source locations and function names"
+        record_build_reduction "Arduino C and C++ logs omit source locations and function names"
         ;;
       ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
       ebyte_eora-s3_room_server|ebyte_eora-s3_room_server_observer_mqtt|\

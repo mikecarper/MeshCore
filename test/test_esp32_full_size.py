@@ -82,23 +82,32 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
 #define ARDUHAL_LOG_FORMAT(letter, format) "original"
 #define log_e(format, ...) snprintf(out, sizeof(out), ARDUHAL_LOG_FORMAT(E, format), ##__VA_ARGS__)
 ''')
-            source = tmp / "log.cpp"
-            source.write_text(r'''
-#include <cassert>
-#include <cstdio>
-#include <cstring>
-extern "C" unsigned long millis() { return 123; }
-int main() {
+            program = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+unsigned long millis(void) { return 123; }
+int main(void) {
     char out[100];
     log_e("empty");
     assert(!strcmp(out, "<E>[   123][E] empty</E>\r\n"));
     log_e("x=%d %s %%", 7, "done");
     assert(!strcmp(out, "<E>[   123][E] x=7 done %</E>\r\n"));
 }
-''')
-            subprocess.run(["g++", "-std=gnu++17", "-Werror", "-Wformat", "-I", tmp,
-                            "-include", header, source, "-o", tmp / "log"], check=True)
-            subprocess.run([tmp / "log"], check=True)
+'''
+            for compiler, std, suffix in (("gcc", "gnu99", "c"), ("g++", "gnu++17", "cpp")):
+                with self.subTest(compiler=compiler):
+                    source = tmp / ("log." + suffix)
+                    source.write_text(program)
+                    flags = ["-DARDUINO_CORE_BUILD"] if suffix == "c" else []
+                    subprocess.run([compiler, "-std=" + std, *flags, "-Werror", "-Wformat", "-I", tmp,
+                                    "-include", header, source, "-o", tmp / "log"], check=True)
+                    subprocess.run([tmp / "log"], check=True)
+            # Third-party C sources such as QRCode define their own bool.
+            # Pulling in the HAL first would introduce stdbool.h macros.
+            subprocess.run(["gcc", "-x", "c", "-fsyntax-only", "-I", tmp, "-include", header, "-"],
+                           input="#ifdef ARDUHAL_LOG_FORMAT\n#error unexpected HAL include\n#endif\n",
+                           text=True, check=True)
 
     def test_direct_c3_observer_uses_compact_dual_ota_build(self):
         for name, role, expected in (("Xiao_C3_repeater_observer_mqtt", "simple_repeater", True),

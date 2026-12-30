@@ -43,16 +43,20 @@ def enabled(platform, mcu, board, target, *, full=False):
 
 def install(build_env):
     mcu = str(build_env.BoardConfig().get("build.mcu", "")).lower()
+    full = os.environ.get("MESHCORE_ESP32_FULL_BUILD") == "1"
+    target = str(build_env.get("PIOENV", ""))
     if not enabled(build_env.PioPlatform().name,
                    mcu,
-                   str(build_env.get("BOARD", "")), str(build_env.get("PIOENV", "")),
-                   full=os.environ.get("MESHCORE_ESP32_FULL_BUILD") == "1"):
+                   str(build_env.get("BOARD", "")), target, full=full):
         return False
     # PlatformIO already supplies plugin-aware gcc-ar/gcc-ranlib. BUILD_FLAGS
     # reaches compilation, but LTO's final code generation needs these too.
     # Xtensa keeps each function's literals nearby for L32R and retains the
     # SDK's cross-file call policy. RISC-V needs neither Xtensa flag.
     flags = list(COMMON_LINK_FLAGS if mcu in ("esp32c3", "esp32c6") else LINK_FLAGS)
+    # EoRa's exact-identity Full repeater uses its Observer compile base.
+    if full and target in ("LilyGo_T3S3_repeater_observer_mqtt", "Ebyte_EoRa-S3_repeater_observer_mqtt"):
+        flags.append("-mno-target-align")
     if mcu == "esp32c3":
         # The C3 core archive precedes the SDK startup code that references app_main.
         flags.extend(("-Wl,-u,app_main", "-fno-inline-functions-called-once", "--param=max-crossjump-edges=1000"))

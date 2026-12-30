@@ -170,6 +170,13 @@ struct WebConfigServer {
   uint32_t _start_retry_at = 0, _start_retry_delay = 5000;
   bool _start_retryable = false;
   void serviceStartRetry(uint32_t) {}
+  struct Login {
+    unsigned expirations = 0;
+    void expire(uint32_t now) {
+      assert(lock_depth == 1 && now == millis());
+      ++expirations;
+    }
+  } _login;
   uint32_t _handler_refs = 0, _stop_warn_at = 0, _last_activity = 0;
   uint32_t _network_activity_until = 0;
   std::mutex mutex;
@@ -280,7 +287,9 @@ static void validation() {
   }
   Callbacks cb; WebConfigServer server(cb); AsyncWebServerRequest allowed;
   identity(allowed); allowed.headers.erase("Origin"); body(allowed, "{}"); submit(server, allowed);
-  assert(allowed.status == 202 && cb.calls == 0); server.tick(ticks); assert(cb.calls == 1);
+  assert(allowed.status == 202 && cb.calls == 0);
+  server.tick(ticks - 1); // A challenge may have arrived since the loop sampled time.
+  assert(server._login.expirations == 1 && cb.calls == 1);
   for (const char* sequence : {"+1", " \t1\t ", "0001"}) {
     Callbacks canonical_cb; WebConfigServer canonical(canonical_cb); AsyncWebServerRequest request;
     identity(request, 10, sequence); request.headers["X-Room-Token"].text[63] = 'A'; body(request, "{}");

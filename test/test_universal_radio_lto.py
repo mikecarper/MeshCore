@@ -203,6 +203,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 pack_formats = full == "1" and target in (
                     "LilyGo_T3S3_repeater_observer_mqtt", "Ebyte_EoRa-S3_Repeater", "Ebyte_EoRa-S3_repeater_observer_mqtt")
                 self.assertEqual("-DMESH_CLI_PACK_FORMATS=1" in result.stdout, pack_formats)
+                self.assertEqual("-mno-target-align" in result.stdout, pack_formats)
+                self.assertEqual("-Wl,--size-opt" in result.stdout, pack_formats)
                 if pack_formats and target.startswith("LilyGo_T3S3_"):
                     self.assertIn("-DMESH_CLI_COMPACT_REPLIES=1", result.stdout)
                 compact_ota = full == "1" and target in (
@@ -216,6 +218,16 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                     "LilyGo_T3S3_sx1276_repeater", "LilyGo_T3S3_sx1276_room_server",
                     "LilyGo_T3S3_repeater_observer_mqtt", "LilyGo_T3S3_room_server_observer_mqtt")
                 self.assertEqual("-DMESH_COMPACT_ELEGANT_OTA=1" in result.stdout, compact_ota)
+
+    def test_s3_branch_alignment_is_scoped_to_full_repeater_compile_bases(self):
+        for prefix, board in (("LilyGo_T3S3", "t3_s3_v1_x"), ("Ebyte_EoRa-S3", "ebyte_eora-s3")):
+            for full in ("0", "1"):
+                for role in ("repeater", "room_server"):
+                    env = Environment(target=f"{prefix}_{role}_observer_mqtt", board=board)
+                    with patch.dict(os.environ, {"MESHCORE_ESP32_FULL_BUILD": full}):
+                        self.assertTrue(POLICY.install(env))
+                    self.assertEqual("-mno-target-align" in env["LINKFLAGS"],
+                                     full == "1" and role == "repeater")
 
     def test_link_flags_preserve_existing_linker_and_archive_configuration(self):
         env = Environment()
