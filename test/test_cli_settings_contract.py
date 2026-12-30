@@ -73,6 +73,7 @@ COMMON_QUERY_EXCEPTIONS = {
     'rs232.running': 'Live UART bridge state; set rs232.enabled controls intent',
     'rs232.status': 'Live heartbeat, negotiated standby and UART owner diagnostics',
     'bridge.type': 'Build-selected bridge transport',
+    'flood.corrupt.stats': 'Suspected corrupted returns discarded since boot or clear stats',
     'hardware': 'Build-selected hardware identity and firmware role',
     'password': 'Written by the password command, not set password',
     'public.key': 'Derived from identity; written through set prv.key',

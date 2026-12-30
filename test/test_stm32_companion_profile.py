@@ -253,8 +253,11 @@ int main(int argc,char**) { assert(liveLtoProbe(argc)==argc+7); }
                 if section == 'env:' + target:
                     self.assertRegex(flags, r'-D\s+STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC=1\b')
                     self.assertRegex(flags, r'-D\s+RADIOLIB_EXCLUDE_DIRECT_RECEIVE=1\b')
+                    self.assertEqual(config[section]['lib_ignore'], 'Wire')
                 else:
-                    self.assertNotIn('RADIOLIB_EXCLUDE_DIRECT_RECEIVE', flags)
+                    if section != 'env:wio-e5-mini_repeater':
+                        self.assertNotIn('RADIOLIB_EXCLUDE_DIRECT_RECEIVE', flags)
+                        self.assertNotIn('Wire', config[section].get('lib_ignore', '').split())
                     self.assertNotIn('STM32WL_COMPANION_COMPACT_UNSUPPORTED_AGC', flags)
             for section in (base, 'env:' + target):
                 self.assertNotRegex(config[section].get('build_flags', ''), r'-D\s+MESH_WARM_RX_REFRESH(?:=1)?(?:\s|$)')

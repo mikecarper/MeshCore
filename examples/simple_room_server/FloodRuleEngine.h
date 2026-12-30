@@ -44,6 +44,9 @@ public:
                    uint32_t now_millis);
   bool hasRetryRules() const;
   bool allowsRetry(uint32_t match_mask, uint32_t* actions) const;
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  bool verifyChannelMAC(const mesh::Packet* packet) const;
+#endif
 
   bool prepareFleetFilter(uint8_t row, uint8_t owner) {
     if (!FloodRuleExtensions::allowFleetRow(_entries, RULE_SLOTS, row, owner)) return false;

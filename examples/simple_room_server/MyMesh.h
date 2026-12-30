@@ -569,6 +569,11 @@ protected:
 
   mesh::DispatcherAction onRecvPacket(mesh::Packet* pkt) override;
 
+#if MESH_ENABLE_FLOOD_RETURN_FILTER && MESH_ENABLE_ROOM_FLOOD_RULE_ENGINE
+  bool verifyFloodReturnChannel(const mesh::Packet* packet) override {
+    return mesh::Mesh::verifyFloodReturnChannel(packet) || flood_rules.verifyChannelMAC(packet);
+  }
+#endif
   bool allowPacketForward(const mesh::Packet* packet) override;
   bool allowPacketTransmit(const mesh::Packet* packet) const override;
 #if defined(ESP32_PLATFORM) && MESH_ENABLE_FLOOD_PROFILE_POLICY

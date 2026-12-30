@@ -2554,3 +2554,4 @@ int main(int argc, char** argv) {
 
 #include "../fixtures/radio_profiles/mesh_tests.h"
 #include "../fixtures/trace_echo_validation.h"
+#include "../fixtures/flood_return_validation.h"

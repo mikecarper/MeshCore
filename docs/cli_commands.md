@@ -5836,6 +5836,40 @@ adverts running, set an explicit value in the 60-240 range.
 
 ---
 
+#### Check suspected corrupted flood returns
+
+```text
+get flood.corrupt.stats
+```
+
+The reply `> blocked=12` means the node discarded 12 suspected returns since
+boot or the last `clear stats`. The counter counts receptions, so several
+copies of the same packet can contribute. Clearing stats keeps the active
+transmission history.
+
+The filter is enabled by default. Radio and Radio2 share 16 entries, each
+valid for 30 seconds after a successful relay transmission. Returns must
+match the transmitting profile and scope. Switching into or out of TempRadio
+or TempRadio2 invalidates the previous profile's history. FHSS frequency
+changes within the same hopping plan preserve it.
+
+For scoped and unscoped floods, the filter compares `REQ`, `RESPONSE`,
+`TXT_MSG`, `PATH`, `ANON_REQ`, `GRP_TXT` and encrypted `GRP_DATA`. If only
+the last one or two payload bytes differ, it suppresses the copy when either
+of these conditions holds.
+
+- The received path extends the complete path this node transmitted, including
+  this node's hop.
+- The prior group packet passed a MAC check with the Public key or a
+  configured channel key and the new copy cannot be verified.
+
+A copy that passes local message verification is kept. A matching channel
+ID alone is insufficient. Independent paths without stronger evidence follow
+normal routing. A lone unverified reception cannot establish corruption.
+Direct routing, adverts, ACKs, OTA and the exact duplicate filter are unchanged.
+
+---
+
 #### Limit the number of hops for a flood message
 
 **Search terms:** hop limit, maximum hops, max hops, flood distance.

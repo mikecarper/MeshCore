@@ -38,6 +38,12 @@ namespace mesh {
 
 namespace ota { class OtaManager; }
 
+// Channel keys occupy the first 16 bytes of the zero-padded MAC secret.
+static constexpr uint8_t FLOOD_PUBLIC_CHANNEL_SECRET[PUB_KEY_SIZE] = {
+  0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a,
+  0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72
+};
+
 #ifndef MAX_DIRECT_RETRY_SLOTS
   #define MAX_DIRECT_RETRY_SLOTS  6
 #endif
@@ -203,6 +209,23 @@ class Mesh : public Dispatcher {
   RTCClock* _rtc;
   RNG* _rng;
   MeshTables* _tables;
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  // One FIFO shared by the two physical profiles. Generation changes retire
+  // only the affected profile. Individual FHSS hops keep the same generation.
+  struct FloodReturnEntry {
+    uint32_t sent_at;
+    uint8_t prefix[6], tail[2], path_hash[6];
+    uint8_t path_len;  // packed width/count, zero for an unused entry
+    uint8_t type : 4;
+    uint8_t profile : 1;
+    uint8_t verified : 1;
+  };
+  static constexpr uint8_t FLOOD_RETURN_SLOTS = 16;
+  static constexpr uint32_t FLOOD_RETURN_MS = 30000;
+  FloodReturnEntry _flood_returns[FLOOD_RETURN_SLOTS] = {};
+  uint32_t _flood_return_generation[2] = {};
+  uint8_t _next_flood_return = 0;
+#endif
   DirectRetryEntry _direct_retries[TOTAL_DIRECT_RETRY_SLOTS];
   FloodRetryEntry _flood_retries[TOTAL_FLOOD_RETRY_SLOTS];
   RecentAdvertEchoEntry _recent_advert_echoes[MAX_RECENT_ADVERT_ECHOS];
@@ -235,6 +258,7 @@ class Mesh : public Dispatcher {
   bool getDirectRetryTarget(const Packet* packet, const uint8_t*& next_hop_hash, uint8_t& next_hop_hash_len,
                             uint8_t& progress_marker, bool& expect_path_growth) const;
   bool canDecodeDirectPayloadForSelf(const Packet* packet);
+  bool hasValidPersonalMAC(const Packet* packet);
   void maybeScheduleDirectRetry(const Packet* packet, uint8_t priority, bool final_hop_retry = false);
   void clearFloodRetrySlot(int idx);
   void retireFloodRetrySlot(int idx, bool delivered = false);
@@ -269,6 +293,12 @@ protected:
   // timer wake and could otherwise strand an already-approved update.
   bool hasPendingOtaApply() const;
   DispatcherAction onRecvPacket(Packet* pkt) override;
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  void onFloodTransmitted(const Packet* packet) override;
+  bool shouldSuppressFloodReturn(const Packet* packet) override;
+  // Called only for a structurally valid, encrypted group packet.
+  virtual bool verifyFloodReturnChannel(const Packet* packet);
+#endif
   void onTracePacketQueuedForSend(Packet* packet) override;
   void onSendComplete(Packet* packet) override;
   void onRadioProfileCopyQueued(Packet* packet, const Packet* original, uint8_t priority) override;

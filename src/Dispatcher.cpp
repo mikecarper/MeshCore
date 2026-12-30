@@ -113,13 +113,11 @@ void Dispatcher::begin() {
     finishForeignRadioFrame(false, foreign_radio_sending);
   }
 #endif
-  n_sent_flood = n_sent_direct = 0;
-  n_recv_flood = n_recv_direct = 0;
+  resetStats();
   last_meshcore_recv_millis = 0;
 #if MESH_ENABLE_RX_DEGRADATION
   _radio->invalidateRxDegradation();
 #endif
-  _err_flags = 0;
   untracked_channel_busy_waiting = Packet::ChannelClear;
   if (outbound) outbound->channel_busy_waiting = Packet::ChannelClear;
   for (int i = 0, count = _mgr->getOutboundTotal(); i < count; ++i) {
@@ -1370,6 +1368,11 @@ void Dispatcher::loop() {
       // the start time of the whole healthy burst.
       radio_nonrx_start = _ms->getMillis();
       restoreOutboundTxOverrides();
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+      // Only physical completion establishes a path. onSendComplete can also
+      // mean that an echo cancelled a queued transmission.
+      if (outbound->forwarded && outbound->isRouteFlood()) onFloodTransmitted(outbound);
+#endif
       logTx(outbound, 2 + outbound->getPathByteLen() + outbound->payload_len);
       onSendComplete(outbound);
       if (auto* p = _radio->profiles()) ++p->tx_packets[outbound->radio_profile];
@@ -1873,6 +1876,15 @@ void Dispatcher::processRecvPacket(Packet* pkt) {
     releasePacket(pkt);
     return;
   }
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  // Inspect the original air scope before role policies can rewrite it. A
+  // rejected variant must not cancel a retry or enter exact duplicate history.
+  if (!pkt->forwarded && pkt->isRouteFlood() && shouldSuppressFloodReturn(pkt)) {
+    ++n_corrupt_flood_returns;
+    releasePacket(pkt);
+    return;
+  }
+#endif
   const uint8_t previous_profile = receive_context_profile;
   const uint32_t previous_generation = receive_context_generation;
   const bool previous_active = receive_context_active;

@@ -84,16 +84,32 @@ class MiniRepeaterProfileTest(unittest.TestCase):
         self.assertNotIn("MAX_CLIENTS", self.flags)
         self.assertNotIn("--no-check", self.repeater.get("extra_scripts", ""))
 
-    def test_sensorless_repeater_needs_only_wire_headers_for_rtclib(self):
+    def test_sensorless_roles_need_only_wire_headers_for_rtclib(self):
         self.assertIn("WIO_E5_MINI_NO_EXTERNAL_SENSORS=1", self.flags)
-        self.assertIn("framework-arduinoststm32/libraries/Wire/src", self.flags)
+        self.assertIn("RADIOLIB_EXCLUDE_DIRECT_RECEIVE=1", self.flags)
         self.assertEqual(self.repeater["lib_ignore"], "Wire")
+        companion = "env:wio-e5-mini_companion_radio_usb"
+        self.assertIn("WIO_E5_MINI_NO_EXTERNAL_SENSORS=1", self.config[companion]["build_flags"])
+        self.assertEqual(self.config[companion]["lib_ignore"], "Wire")
         target = (ROOT / "variants/wio-e5-mini/target.cpp").read_text()
         self.assertIn("VolatileRTCClock rtc_clock;", target)
         self.assertIn("#ifndef WIO_E5_MINI_NO_EXTERNAL_SENSORS\n  Wire.begin();", target)
         for section in self.config.sections():
-            if section != SECTION:
+            if section not in (SECTION, companion):
                 self.assertNotIn("Wire", self.config[section].get("lib_ignore", "").split())
+
+    def test_wire_headers_follow_the_selected_framework(self):
+        hook = "scripts/stm32_wire_headers.py"
+        base = read_config(ROOT / "platformio.ini")["stm32_base"]
+        self.assertIn("pre:" + hook, base["extra_scripts"])
+        for ignored in ([], ["Wire"]):
+            env = FakeEnvironment()
+            env.GetProjectOption = lambda key, default: {"lib_ignore": ignored}.get(key, default)
+            env.PioPlatform = lambda: env
+            env.get_package_dir = lambda package: package + "@4.21200.0"
+            runpy.run_path(str(ROOT / hook), init_globals={"Import": lambda _: None, "env": env})
+            expected = Path("framework-arduinoststm32@4.21200.0/libraries/Wire/src")
+            self.assertEqual([str(expected)] if ignored else [], env.get("CPPPATH", []))
 
     def test_opt_outs_are_scoped_to_the_reviewed_builds(self):
         for macro in OPTIONAL_CUTS:

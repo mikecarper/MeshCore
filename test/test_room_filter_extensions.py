@@ -34,6 +34,7 @@ struct Utils {
     out[size*2]=0;
   }
   // Explicit crypto boundary. Tests supply the authenticated plaintext.
+  static bool verifyMAC(const uint8_t*,const uint8_t*,int) {return test_decrypt_ok;}
   static int MACThenDecrypt(const uint8_t*,uint8_t* out,const uint8_t*,int) {
     if(!test_decrypt_ok)return 0;
     memcpy(out,test_plaintext.data(),test_plaintext.size());return int(test_plaintext.size());
@@ -171,11 +172,24 @@ int main() {
   mesh::test_decrypt_ok=true;
   data.setPathHashSizeAndCount(1,2);
   assert(!blocked(data));
+  // The verification hook can use a key without matching the rule's hops or app ID.
+  assert(rules.verifyChannelMAC(&data));
+  command("set fr.1 off");
+  command("set fr.2 off");
+  command("set fr.3 grp_data c=hash:00 d");
+  assert(!rules.verifyChannelMAC(&data));
+  command("del fr.3");
+  command("set fr.1 on");
+  command("set fr.2 on");
+  ++data.payload[0];
+  assert(!rules.verifyChannelMAC(&data));
+  --data.payload[0];
   data.setPathHashSizeAndCount(1,3);
   assert(rules.evaluate(&data,false,true,nullptr)==1);
   assert(blocked(data));
   command("set fr.1 grp_data c=meshmapper appid=464 rate=1/min by=channel");
   reboot();
+  assert(rules.verifyChannelMAC(&data));  // no rate quota consumed
   assert(!blocked(data,0,true) && blocked(data,1));
   mesh::test_plaintext[0]=0xd1;
   assert(!blocked(data,2));
@@ -414,6 +428,12 @@ int main() {
   p.payload_len = 35;
   assert(mesh::Utils::fromHex(p.payload, p.payload_len,
       "1A9654BA6DF1C5B44D67AB57A6ECC0A7AD9F95D5FCCBF8FB9F4163DBC58EE1DFC87E5E"));
+  assert(rules.verifyChannelMAC(&p));
+  for (int i : {1, 2}) {
+    p.payload[p.payload_len - i] ^= 1;
+    assert(!rules.verifyChannelMAC(&p));
+    p.payload[p.payload_len - i] ^= 1;
+  }
   assert(!blocked(p));
   p.setPathHashSizeAndCount(1,2);
   assert(!blocked(p));

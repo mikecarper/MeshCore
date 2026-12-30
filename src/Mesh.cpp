@@ -64,6 +64,124 @@ static bool hasValidEncryptedPayloadLength(uint16_t payload_len, uint16_t clear_
   return ((payload_len - overhead) % CIPHER_BLOCK_SIZE) == 0;
 }
 
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+static bool eligibleFloodReturn(const Packet* p) {
+  if (!p || !p->isRouteFlood() || p->getPayloadVer() != PAYLOAD_VER_1 ||
+      p->radio_profile > 1 || p->path_len > UINT8_MAX || !Packet::isValidPathLen(p->path_len) ||
+      p->payload_len > sizeof(p->payload)) return false;
+  switch (p->getPayloadType()) {
+    case PAYLOAD_TYPE_REQ:
+    case PAYLOAD_TYPE_RESPONSE:
+    case PAYLOAD_TYPE_TXT_MSG:
+    case PAYLOAD_TYPE_PATH:
+      return hasValidEncryptedPayloadLength(p->payload_len, 2);
+    case PAYLOAD_TYPE_ANON_REQ:
+      return hasValidEncryptedPayloadLength(p->payload_len, 1 + PUB_KEY_SIZE);
+    case PAYLOAD_TYPE_GRP_DATA:
+      if (management::validPage(p->payload, p->payload_len, true)) return false;
+      // fall through
+    case PAYLOAD_TYPE_GRP_TXT:
+      return hasValidEncryptedPayloadLength(p->payload_len, 1);
+    default:
+      return false;
+  }
+}
+
+static void floodReturnPrefix(const Packet* p, uint8_t (&prefix)[6]) {
+  // Include version, route, type, length and original scope. Keep the MAC in
+  // the fingerprint and check the mutable relay path separately.
+  uint8_t metadata[2 + sizeof(p->transport_codes)] = {p->header, uint8_t(p->payload_len)};
+  if (p->hasTransportCodes()) memcpy(metadata + 2, p->transport_codes, sizeof(p->transport_codes));
+  Utils::sha256(prefix, sizeof(prefix), metadata, p->hasTransportCodes() ? sizeof(metadata) : 2,
+                p->payload, p->payload_len - 2);
+}
+
+static bool isFloodGroup(const Packet* p) {
+  return p->getPayloadType() == PAYLOAD_TYPE_GRP_TXT || p->getPayloadType() == PAYLOAD_TYPE_GRP_DATA;
+}
+
+bool Mesh::verifyFloodReturnChannel(const Packet* p) {
+  // 0x11 is the first byte of SHA256 of the 16-byte Public channel key.
+  const uint8_t* data = p->payload + PATH_HASH_SIZE;
+  const int len = p->payload_len - PATH_HASH_SIZE;
+  if (p->payload[0] == 0x11 && Utils::verifyMAC(FLOOD_PUBLIC_CHANNEL_SECRET, data, len)) return true;
+  GroupChannel channels[4];
+  const int count = searchChannelsForPacket(p, p->payload, channels, 4);
+  for (int i = 0; i < count; ++i) {
+    if (Utils::verifyMAC(channels[i].secret, data, len)) return true;
+  }
+  return false;
+}
+
+void Mesh::onFloodTransmitted(const Packet* p) {
+  if (!eligibleFloodReturn(p) || !p->forwarded || !p->getPathHashCount()) return;
+  const uint8_t profile = p->radio_profile;
+  if (_flood_return_generation[profile] != p->radio_generation) {
+    for (auto& row : _flood_returns) {
+      if (row.profile == profile) row.path_len = 0;
+    }
+    _flood_return_generation[profile] = p->radio_generation;
+  }
+  const uint32_t now = _ms->getMillis();
+  uint8_t prefix[6];
+  floodReturnPrefix(p, prefix);
+  const uint8_t* tail = p->payload + p->payload_len - 2;
+  for (const auto& row : _flood_returns) {
+    if (row.path_len && row.profile == profile && now - row.sent_at < FLOOD_RETURN_MS &&
+        !memcmp(row.prefix, prefix, sizeof(prefix)) && !memcmp(row.tail, tail, 2)) {
+      return;  // A retry must not refresh or displace a record.
+    }
+  }
+  auto& row = _flood_returns[_next_flood_return];
+  _next_flood_return = (_next_flood_return + 1) % FLOOD_RETURN_SLOTS;
+  row.sent_at = now;
+  row.type = p->getPayloadType();
+  row.profile = profile;
+  row.path_len = p->path_len;
+  memcpy(row.prefix, prefix, sizeof(prefix));
+  memcpy(row.tail, tail, sizeof(row.tail));
+  Utils::sha256(row.path_hash, sizeof(row.path_hash), p->path, p->getPathByteLen());
+  row.verified = isFloodGroup(p) && verifyFloodReturnChannel(p);
+}
+
+bool Mesh::shouldSuppressFloodReturn(const Packet* p) {
+  if (!eligibleFloodReturn(p) || _flood_return_generation[p->radio_profile] != p->radio_generation)
+    return false;
+  const uint32_t now = _ms->getMillis();
+  bool have_prefix = false;
+  uint8_t prefix[6];
+  // Check all variants. Exact matches take precedence so normal retry/echo
+  // processing stays intact even after forwarding more than one variant.
+  bool suspect = false;
+  for (auto& row : _flood_returns) {
+    if (!row.path_len) continue;
+    if (now - row.sent_at >= FLOOD_RETURN_MS) {
+      row.path_len = 0;
+      continue;
+    }
+    if (row.profile != p->radio_profile || row.type != p->getPayloadType()) continue;
+    if (!have_prefix) {
+      floodReturnPrefix(p, prefix);
+      have_prefix = true;
+    }
+    if (memcmp(row.prefix, prefix, sizeof(prefix))) continue;
+    if (!memcmp(row.tail, p->payload + p->payload_len - 2, sizeof(row.tail))) return false;
+    if (row.verified) suspect = true;
+    if (!suspect && (p->path_len >> 6) == (row.path_len >> 6) &&
+        p->getPathHashCount() > (row.path_len & 63)) {
+      uint8_t digest[sizeof(row.path_hash)];
+      Utils::sha256(digest, sizeof(digest), p->path, (row.path_len & 63) * p->getPathHashSize());
+      suspect = !memcmp(row.path_hash, digest, sizeof(digest));
+    }
+  }
+  if (!suspect) return false;
+  // A damaged copy might arrive first. Protect valid later messages even on
+  // a matching return path, including messages addressed to this node.
+  if (isFloodGroup(p) ? verifyFloodReturnChannel(p) : hasValidPersonalMAC(p)) return false;
+  return true;
+}
+#endif
+
 static bool verifyAdvertSignature(const Packet* packet, const Identity& identity, Radio* radio = nullptr) {
   uint8_t message[AdvertSignature::kMaxMessageLen];
   const uint8_t* signature;
@@ -357,6 +475,10 @@ void Mesh::onDirectOtaRadioSendComplete(const uint8_t* bytes, size_t length,
 #endif
 
 void Mesh::begin(bool cold_boot) {
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  for (auto& row : _flood_returns) row.path_len = 0;
+  _next_flood_return = 0;
+#endif
   _cold_boot_repeat_hold = cold_boot && _ms->getMillis() < REPEAT_STARTUP_MS;
   resetOtaForwardCache();
   if (auto* limiter = getFloodAdvertLimiter()) limiter->reset();
@@ -2223,7 +2345,10 @@ bool Mesh::canDecodeDirectPayloadForSelf(const Packet* packet) {
   if (packet == NULL || !packet->isRouteDirect() || packet->getPathHashCount() == 0 || packet->payload_len < 1) {
     return false;
   }
+  return hasValidPersonalMAC(packet);
+}
 
+bool Mesh::hasValidPersonalMAC(const Packet* packet) {
   switch (packet->getPayloadType()) {
     case PAYLOAD_TYPE_PATH:
     case PAYLOAD_TYPE_REQ:
@@ -2245,8 +2370,7 @@ bool Mesh::canDecodeDirectPayloadForSelf(const Packet* packet) {
         uint8_t secret[PUB_KEY_SIZE];
         getPeerSharedSecret(secret, j);
 
-        uint8_t data[MAX_PACKET_PAYLOAD];
-        if (Utils::MACThenDecrypt(secret, data, &packet->payload[i], packet->payload_len - i) > 0) {
+        if (Utils::verifyMAC(secret, &packet->payload[i], packet->payload_len - i)) {
           return true;
         }
       }
@@ -2270,8 +2394,7 @@ bool Mesh::canDecodeDirectPayloadForSelf(const Packet* packet) {
       uint8_t secret[PUB_KEY_SIZE];
       self_id.calcSharedSecret(secret, sender);
 
-      uint8_t data[MAX_PACKET_PAYLOAD];
-      return Utils::MACThenDecrypt(secret, data, &packet->payload[i], packet->payload_len - i) > 0;
+      return Utils::verifyMAC(secret, &packet->payload[i], packet->payload_len - i);
     }
 
     default:

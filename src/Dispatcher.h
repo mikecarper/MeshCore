@@ -723,6 +723,9 @@ class Dispatcher {
   bool  nonrx_soft_recovery_attempted;
 #endif
   uint32_t n_sent_flood, n_sent_direct;
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  uint32_t n_corrupt_flood_returns = 0;
+#endif
   uint32_t n_recv_flood, n_recv_direct;
   uint32_t last_meshcore_recv_millis;
   unsigned long tx_budget_ms;
@@ -843,6 +846,10 @@ protected:
   }
 
   virtual DispatcherAction onRecvPacket(Packet* pkt) = 0;
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  virtual bool shouldSuppressFloodReturn(const Packet*) { return false; }
+  virtual void onFloodTransmitted(const Packet*) {}
+#endif
 
   virtual void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) { }   // custom hook
 
@@ -1042,6 +1049,9 @@ public:
   unsigned long getReceiveAirTime() const {return rx_air_time; }
   unsigned long getRemainingTxBudget() const { return tx_budget_ms; }
   uint32_t getNumSentFlood() const { return n_sent_flood; }
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  uint32_t getNumCorruptFloodReturns() const { return n_corrupt_flood_returns; }
+#endif
   uint32_t getNumSentDirect() const { return n_sent_direct; }
   uint32_t getNumRecvFlood() const { return n_recv_flood; }
   uint32_t getNumRecvDirect() const { return n_recv_direct; }
@@ -1062,6 +1072,9 @@ public:
   bool isCurrentOutbound(const Packet* packet) const { return outbound == packet; }
   void resetStats() {
     n_sent_flood = n_sent_direct = n_recv_flood = n_recv_direct = 0;
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+    n_corrupt_flood_returns = 0;
+#endif
     _err_flags = 0;
   }
 

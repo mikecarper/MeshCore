@@ -213,11 +213,11 @@ int Utils::encryptThenMAC(const uint8_t* shared_secret, uint8_t* dest, const uin
   return CIPHER_MAC_SIZE + enc_len;
 }
 
-int Utils::MACThenDecrypt(const uint8_t* shared_secret, uint8_t* dest, const uint8_t* src, int src_len) {
-  if (shared_secret == NULL || dest == NULL || src == NULL || src_len <= CIPHER_MAC_SIZE) return 0;
+bool Utils::verifyMAC(const uint8_t* shared_secret, const uint8_t* src, int src_len) {
+  if (shared_secret == NULL || src == NULL || src_len <= CIPHER_MAC_SIZE) return false;
 
   const int enc_len = src_len - CIPHER_MAC_SIZE;
-  if ((enc_len % CIPHER_BLOCK_SIZE) != 0) return 0;  // reject partial AES blocks before hashing/decrypting
+  if ((enc_len % CIPHER_BLOCK_SIZE) != 0) return false;
 
   uint8_t hmac[CIPHER_MAC_SIZE];
 #ifdef USE_CC310_HW_CRYPTO
@@ -226,10 +226,12 @@ int Utils::MACThenDecrypt(const uint8_t* shared_secret, uint8_t* dest, const uin
   {
     hmacSoftware(shared_secret, hmac, src + CIPHER_MAC_SIZE, enc_len);
   }
-  if (memcmp(hmac, src, CIPHER_MAC_SIZE) == 0) {
-    return decrypt(shared_secret, dest, src + CIPHER_MAC_SIZE, enc_len);
-  }
-  return 0; // invalid HMAC
+  return memcmp(hmac, src, CIPHER_MAC_SIZE) == 0;
+}
+
+int Utils::MACThenDecrypt(const uint8_t* shared_secret, uint8_t* dest, const uint8_t* src, int src_len) {
+  if (dest == NULL || !verifyMAC(shared_secret, src, src_len)) return 0;
+  return decrypt(shared_secret, dest, src + CIPHER_MAC_SIZE, src_len - CIPHER_MAC_SIZE);
 }
 
 static const char hex_chars[] = "0123456789ABCDEF";

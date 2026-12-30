@@ -470,12 +470,7 @@ static bool clockSyncEpochIsValid(uint32_t epoch) {
   return epoch >= clockSyncMinimumValidEpoch() && epoch <= clockSyncMaximumValidEpoch();
 }
 
-// Channel encryption uses a 128-bit key, while MACThenDecrypt's shared-secret
-// buffer is PUB_KEY_SIZE bytes. Keep the unused half zero-padded like GroupChannel.
-static const uint8_t FLOOD_PUBLIC_CHANNEL_SECRET[PUB_KEY_SIZE] = {
-  0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a,
-  0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72
-};
+using mesh::FLOOD_PUBLIC_CHANNEL_SECRET;
 
 static uint32_t nextRadioApplyRetryDelay(uint8_t& failure_count) {
   uint8_t shift = failure_count < 5 ? failure_count : 5;
@@ -10054,6 +10049,47 @@ static bool isExactFloodChannelScopeSelector(uint8_t selector) {
   selector = FloodFilterPolicy::channelScopeMatchSelectorValue(selector);
   return selector == CIPHER_KEY_SIZE || selector == PUB_KEY_SIZE;
 }
+
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+bool MyMesh::verifyFloodReturnChannel(const mesh::Packet* packet) {
+  if (mesh::Mesh::verifyFloodReturnChannel(packet)) return true;
+
+  // Inspect the configured keys without running rules, changing scopes or
+  // consuming moderation quotas. A one-byte channel ID only narrows the search.
+  const uint8_t id = packet->payload[0];
+  const uint8_t* previous = nullptr;
+  auto verifies = [&](const uint8_t* secret) {
+    // Several consecutive rules may use the same zero-padded key.
+    if (previous && memcmp(previous, secret, PUB_KEY_SIZE) == 0) return false;
+    previous = secret;
+    return mesh::Utils::verifyMAC(secret, packet->payload + PATH_HASH_SIZE,
+                                  packet->payload_len - PATH_HASH_SIZE);
+  };
+#if MESH_ENABLE_FLOOD_RULE_ENGINE
+  for (unsigned i = 0; i < flood_packet_filter_slots; ++i) {
+    const auto& row = flood_packet_filters[i];
+    if (row.active && !row.extra.disabled && row.channel_hash == id
+        && FloodFilterPolicy::channelRequiresAuthentication(row.channel_key_len)
+        && verifies(row.channel_secret)) return true;
+  }
+#endif
+  for (const auto& row : floodChannelScopes()) {
+    if (row.target_id && row.channel_hash == id && isExactFloodChannelScopeSelector(row.selector)
+        && verifies(row.secret)) return true;
+  }
+  for (const auto& row : floodChannelScopeRequirements()) {
+    if (row.channel_hash == id && FloodFilterPolicy::channelRequiresAuthentication(row.key_len)
+        && verifies(row.secret)) return true;
+  }
+#if MESH_ENABLE_FLOOD_GROUP_MODERATION
+  for (const auto& row : flood_group_moderation) {
+    if (row.active && row.hash_prefix[0] == id && FloodFilterPolicy::channelRequiresAuthentication(row.key_len)
+        && verifies(row.secret)) return true;
+  }
+#endif
+  return false;
+}
+#endif
 
 static bool isLoginFloodPayloadType(uint8_t type) {
   switch (type) {

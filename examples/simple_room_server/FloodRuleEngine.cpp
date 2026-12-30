@@ -948,6 +948,24 @@ uint32_t FloodRuleEngine::evaluate(
   return applyStop(result, actions);
 }
 
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+bool FloodRuleEngine::verifyChannelMAC(const mesh::Packet* packet) const {
+  // The mesh has checked the encrypted group layout. Use configured keys
+  // without applying rule actions, spending quota or decoding the message.
+  const uint8_t* previous = nullptr;
+  for (int i = 0; i < RULE_SLOTS; ++i) {
+    const Entry& entry = _entries[i];
+    if (!entry.active || entry.extra.disabled || entry.channel_hash != packet->payload[0]
+        || !FloodFilterPolicy::channelRequiresAuthentication(entry.channel_key_len)) continue;
+    if (previous && memcmp(previous, entry.channel_secret, PUB_KEY_SIZE) == 0) continue;
+    previous = entry.channel_secret;
+    if (mesh::Utils::verifyMAC(entry.channel_secret, packet->payload + PATH_HASH_SIZE,
+                               packet->payload_len - PATH_HASH_SIZE)) return true;
+  }
+  return false;
+}
+#endif
+
 bool FloodRuleEngine::hasRetryRules() const {
   for (int i = 0; i < RULE_SLOTS; i++) {
     if (_entries[i].active && !_entries[i].extra.disabled && _entries[i].retry_on_match) return true;

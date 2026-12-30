@@ -7618,6 +7618,10 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     char hops[8];
     formatFloodChannelHops(hops, _prefs->flood_channel_data_max_hops);
     sprintf(reply, "> %s %s", _prefs->flood_channel_data_enabled ? "on" : "off", hops);
+#if MESH_ENABLE_FLOOD_RETURN_FILTER
+  } else if (configKeyEquals(config, "flood.corrupt.stats") && _management_mesh) {
+    sprintf(reply, "> blocked=%lu", (unsigned long)_management_mesh->getNumCorruptFloodReturns());
+#endif
   } else if (configKeyEquals(config, "flood.max.advert")) {
     sprintf(reply, "> %d", (uint32_t)_prefs->flood_max_advert);
   } else if (strncmp(config, "flood.max.unscoped.", 19) == 0) {
