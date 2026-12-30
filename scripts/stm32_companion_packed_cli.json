@@ -1658,8 +1658,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "38cc4eeffe9983674d7c3b42d2e4bb3829eeb4d676bce1dc18486b0956d2392f",
-        "output_sha": "1ebd284a922ecd19d5f551de2e1ec90fb75ce821ed20930b4c510fc4332d3e1f",
+        "input_sha": "e0ac04454d9d8b6128b5d32c14a9a2b12f0c7e2879d4799cf162dd43e290b59b",
+        "output_sha": "77bed74ec6a6072374598e894b6999e6e9abde40af1710a11564cb1304f468eb",
         "call_count": 308,
         "function_counts": {
           "strcpy": 126,
