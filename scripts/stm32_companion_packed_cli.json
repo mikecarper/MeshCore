@@ -682,14 +682,14 @@
       }
     },
     "src/helpers/RadioProfileCLI.cpp": {
-      "input_sha": "7234e030b9fd26c9f7bb58067048d975a11270c4a5a5c1e641d274849ace624a",
-      "output_sha": "5f31acc7ee502f60c5027c35abee376ad5f3ae5bddf1d16a9542916e14812eda",
-      "call_count": 108,
+      "input_sha": "34b440fa2866e5b4e0eaadfe78f0f35f2e4cca21e5c8be836bc9a868d3b612fe",
+      "output_sha": "55af3c2dad72d3eae5651749d880778bcf5d4831c0c9bff84d9dbb85a3a01d8e",
+      "call_count": 110,
       "function_counts": {
         "strcpy": 0,
         "sprintf": 0,
-        "snprintf": 38,
-        "formatError": 47,
+        "snprintf": 39,
+        "formatError": 48,
         "appendReply": 23
       }
     },
@@ -830,13 +830,13 @@
         }
       },
       "src/helpers/RadioProfileCLI.cpp": {
-        "output_sha": "a1d61ed51ef5dfc4a6ff57b564dc05382ff7eabb2e021f1ffce419ed419574e6",
-        "call_count": 99,
+        "output_sha": "591f1854ef784953b19782dbb17519cb60cb2573008cc64790236a7666319e65",
+        "call_count": 101,
         "function_counts": {
           "strcpy": 0,
           "sprintf": 0,
-          "snprintf": 38,
-          "formatError": 44,
+          "snprintf": 39,
+          "formatError": 45,
           "appendReply": 17
         }
       },
