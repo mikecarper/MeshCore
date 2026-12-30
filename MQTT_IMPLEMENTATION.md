@@ -224,6 +224,7 @@ in the firmware. The **Extra setup** column below lists the exceptions. Presets 
 | `idahomesh` | `wss://mqtt.idahomesh.org:443/mqtt` | JWT | -- |
 | `ntxmesh` | `wss://ntxmesh.dhovin.me:8883` | JWT | -- |
 | `bsmesh` | `wss://mqtt.bsmesh.de:8885` | JWT | -- |
+| `marwoj` | `mqtts://mqtt.marwoj.net:8883` | JWT | -- |
 | `sacmesh` | `wss://mqtt.sacmesh.org:443/` | JWT | -- |
 | `upstatemesh` | `wss://mqtt.upst8me.sh:443/mqtt` | JWT | -- |
 | `nodakmesh` | `wss://mqtt.nodakmesh.org:443` | JWT | |
@@ -736,7 +737,7 @@ two bytes). If the hotspot times out on a repeater, tap the user button to
   require the existing admin password, when configured, before settings can be
   changed. Joining the AP does not grant permission to replace that password.
   Only the SoftAP interface serves the setup API, including while saved-network
-  recovery retries the station connection. An 8–15 character printable ASCII
+  recovery retries the station connection. An 8â€“15 character printable ASCII
   admin password also protects the WiFi network with WPA2. Other accepted
   passwords leave the WiFi network open and require the HTTP admin login.
 - **LAN**: requires the configured admin password (same one used for remote CLI
@@ -1010,8 +1011,8 @@ transmission, and only the radio2 copy is tagged.
 "self":      { "scopes": "DEN", "default_scope": "*",
                "radio2": { "radio": "910.525000,250.0,7,5", "mode": "rxtx", "temporary": false } },
 "neighbors": [
-  { "pubkey": "0011…", "…": "…", "radio2": { "radio": "911.150000,250.0,7,5", "mode": "rx", "temporary": false } },
-  { "pubkey": "8899…", "…": "…", "radio2": { "mode": "off" } }
+  { "pubkey": "0011â€¦", "â€¦": "â€¦", "radio2": { "radio": "911.150000,250.0,7,5", "mode": "rx", "temporary": false } },
+  { "pubkey": "8899â€¦", "â€¦": "â€¦", "radio2": { "mode": "off" } }
 ]
 ```
 `mode` is `rx`, `rxtx` or `off`; `radio` and `temporary` only when it is not
@@ -1030,14 +1031,14 @@ while this node's radio2 is off.
 repeater or room server that receives a packet on radio2 prints a line of its
 own between the packet's `RAW` and `RX` lines:
 ```
-12:34:56 - 29/10/2026 U RAW: 15A3…
+12:34:56 - 29/10/2026 U RAW: 15A3â€¦
 12:34:56 - 29/10/2026 U RADIO: radio2
-12:34:56 - 29/10/2026 U: RX, len=64 (type=4, route=F, payload_len=48) SNR=9 RSSI=-71 score=1000 time=88 hash=…
+12:34:56 - 29/10/2026 U: RX, len=64 (type=4, route=F, payload_len=48) SNR=9 RSSI=-71 score=1000 time=88 hash=â€¦
 ```
 For a packet it sends, it prints the frame as sent ahead of the `TX` line, in
 the same order, with the marker when the packet goes out on radio2:
 ```
-12:34:57 - 29/10/2026 U RAW: 15A4…
+12:34:57 - 29/10/2026 U RAW: 15A4â€¦
 12:34:57 - 29/10/2026 U RADIO: radio2
 12:34:57 - 29/10/2026 U: TX, len=65 (type=4, route=F, payload_len=48)
 ```
