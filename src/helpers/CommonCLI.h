@@ -622,6 +622,8 @@ public:
   virtual void updateAdvertTimer() = 0;
   virtual void updateFloodAdvertTimer() = 0;
   virtual void onRadio2FloodAdvertChanged(bool /*enabled*/) { }
+  // CLI edits to the node name or position, including gps setloc.
+  virtual void onNodeConfigChanged() { }
   virtual void setLoggingOn(bool enable) = 0;
   virtual void eraseLogFile() = 0;
   virtual void dumpLogFile() = 0;

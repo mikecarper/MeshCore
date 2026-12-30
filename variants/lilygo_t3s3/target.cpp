@@ -2,7 +2,7 @@
 #include "target.h"
 #include <helpers/radiolib/SX126xBufferedRadioHal.h>
 
-ESP32Board board;
+LilyGoT3S3Board board;
 
 static SPIClass spi;
 static SX126xBufferedRadioHal radio_hal(spi);
