@@ -25,7 +25,7 @@ def source():
     checks = []
     for name, fields in FLAGS.items():
         code += extract_braced(header, "struct " + name + " {") + ";\n"
-        limit = 68 if name == "DirectRetryEntry" else 44
+        limit = 64 if name == "DirectRetryEntry" else 44
         code += f'static_assert(sizeof(void*)!=4 || sizeof({name})=={limit}, "ARM retry layout changed");\n'
         code += f"void check{name}() {{\n"
         code += f"for(unsigned mask=0;mask<{1 << len(fields)};++mask) {{\n{name} entry={{}};\n"

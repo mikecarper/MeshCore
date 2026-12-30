@@ -919,6 +919,7 @@ The `errors` field is a bitmask shown as Debug flags in the repeater status.
 | 4 | `ERR_EVENT_STARTRX_TIMEOUT` | The dispatcher timed out waiting to enter receive mode. |
 | 8 | `ERR_EVENT_WATCHDOG_RESET` | An nRF52 watchdog caused the last reboot. Repeater and room status replies include this bit. `stats-core` omits it. |
 | 16 | `ERR_EVENT_RADIO_WATCHDOG` | The dispatcher detected a radio fault during operation. |
+| 32 | `ERR_EVENT_PKT_EXPIRED` | A queued transmission expired before it could go on air. |
 | 256 | `ERR_EVENT_DIAG1` | Role-specific diagnostic on sensor nodes. |
 
 Rebooting or running `clear stats` clears runtime flags. The last boot reason stays available until the next reboot.
@@ -5293,6 +5294,23 @@ set loop.detect <state>
 **Example:** If preference is `loop.detect minimal`, and a 1-byte path size packet is received, the repeater will see if its own ID/hash is already in the path. If it's already encoded 4 times, it will reject the packet.  If the packet uses 2-byte path size, and repeater's own ID/hash is already encoded 2 times, it rejects. If the packet uses 3-byte path size, and the repeater's own ID/hash is already encoded 1 time, it rejects. 
 
 ---
+
+#### Check for expired transmissions
+
+```text
+get tx.expired
+> 12
+```
+
+This counts outbound packets that expired since boot or the last `clear stats`.
+Each queued radio copy counts separately. If radio sends a packet and the
+radio2 copy expires, the counter goes up by one. Duplicate detection still
+recognizes the transmitted copy.
+
+The default limit is 60 seconds past the scheduled send time. MQTT observers
+use 30 seconds to keep receive slots available. Deliberate OTA pacing and
+one attainable duty-cycle refill extend the deadline. Repeated channel
+checks, radio deferrals and waits for FHSS lock do not restart the timer.
 
 #### View or change the retransmit delay factor for flood traffic
 

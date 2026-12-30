@@ -160,6 +160,104 @@ class DualProfileTest : public testing::Test {
   void tick(uint32_t ms = 1) { clock.now += ms; node.loop(); }
 };
 
+TEST_F(DualProfileTest, ExpiredResponsesReleaseBothProfilesBeforeRadioRecovers) {
+  radio.config.setPrimary(radio.config.primary, true);
+  radio.config.setSecondary(radio.config.secondary, true);
+  radio.hold_prepare_busy = true;
+  for (uint8_t profile : {0, 1}) {
+    auto* reply = node.replyOn(profile, radio.config.generation[profile]);
+    ASSERT_TRUE(node.sendPacket(reply, 0));
+  }
+  tick(60000);
+  EXPECT_EQ(2, manager.getOutboundTotal());
+  tick();
+  EXPECT_EQ(2u, node.getNumExpired());
+  EXPECT_EQ(2u, node.send_failures);
+  EXPECT_EQ(40, manager.getFreeCount());
+  radio.hold_prepare_busy = false;
+  tick();
+  EXPECT_TRUE(radio.transmissions.empty());
+}
+
+TEST_F(DualProfileTest, ScheduledReplyRetainsItsFullDelay) {
+  auto* reply = node.replyOn(1, radio.config.generation[1]);
+  ASSERT_TRUE(node.sendPacket(reply, 0, 90000));
+  tick(65000);
+  EXPECT_TRUE(radio.transmissions.empty());
+  tick(25001);
+  ASSERT_EQ(1u, radio.transmissions.size());
+  EXPECT_EQ(1u, radio.transmissions[0]);
+  EXPECT_EQ(0u, node.getNumExpired());
+}
+
+TEST_F(DualProfileTest, ExpiryCallbackCanQueueFreshWorkWithoutLosingOtherDrops) {
+  node.flood_attempts = 0;
+  node.enqueue_on_send_fail = true;
+  ASSERT_NE(nullptr, queue());
+  ASSERT_NE(nullptr, queue());
+  radio.hold_prepare_busy = true;
+  tick(60001);
+  EXPECT_EQ(2u, node.send_failures);
+  EXPECT_EQ(1, manager.getOutboundTotal());
+  radio.hold_prepare_busy = false;
+  tick();
+  EXPECT_TRUE(radio.sending);
+  EXPECT_EQ(2u, node.getNumExpired());
+}
+
+#if MESH_ENABLE_FHSS
+TEST_F(DualProfileTest, UnlockedFollowerExpiresQueuedReplyWithoutStartingTx) {
+  auto& hop = radio.config.hopping;
+  hop.start({}, mesh::FrequencyHopping::Mode::Follow, clock.now);
+  auto* reply = node.replyOn(0, radio.config.generation[0]);
+  ASSERT_TRUE(node.sendPacket(reply, 0));
+  for (int i = 0; i < 610; ++i) {
+    hop.tick(clock.now + 100);
+    tick(100);
+  }
+  EXPECT_FALSE(hop.canStart(clock.now));
+  EXPECT_EQ(1u, node.getNumExpired());
+  EXPECT_EQ(1u, node.send_failures);
+  EXPECT_EQ(0, manager.getOutboundTotal());
+}
+#endif
+
+TEST_F(DualProfileTest, EmptyOnePercentBudgetAllowsOneLongRefill) {
+  struct LimitedMesh : DualProfileTestMesh {
+    using DualProfileTestMesh::DualProfileTestMesh;
+    float getAirtimeBudgetFactor() const override { return 99.0f; }
+  } limited(radio, clock, rng, rtc, manager, tables);
+  radio.config.secondary.mode = mesh::RadioProfileMode::Off;
+  radio.estimated_airtime = 1500;
+  limited.begin();
+  ASSERT_EQ(36000u, limited.getRemainingTxBudget());
+  auto send = [&]() {
+    return limited.sendPacket(limited.replyOn(0, radio.config.generation[0]), 0);
+  };
+  // Exhaust the one-hour bucket. The 750 ms TX threshold needs 75 s
+  // to refill at 1%, longer than the ordinary 60 s queue lifetime.
+  for (unsigned i = 0; i < 24; ++i) {
+    ASSERT_TRUE(send());
+    clock.now += 2;
+    limited.loop();
+    ASSERT_TRUE(radio.sending);
+    radio.complete = true;
+    clock.now += 1520;
+    limited.loop();
+    ASSERT_FALSE(radio.sending);
+  }
+  ASSERT_EQ(0u, limited.getRemainingTxBudget());
+  ASSERT_TRUE(send());
+  const auto start = clock.now;
+  for (unsigned i = 0; i < 800 && !radio.sending; ++i) {
+    clock.now += 100;
+    limited.loop();
+  }
+  ASSERT_TRUE(radio.sending);
+  EXPECT_GT(clock.now - start, 60000u);
+  EXPECT_EQ(0u, limited.getNumExpired());
+}
+
 TEST_F(DualProfileTest, OtaSpeedPacesEachProfileAndYieldsToOrdinaryTraffic) {
   node.flood_attempts = 0;
   node.tempRadioActive = true;

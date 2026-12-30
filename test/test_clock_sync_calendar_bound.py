@@ -77,8 +77,9 @@ class ClockSyncCalendarBoundTests(unittest.TestCase):
         if not compiler:
             self.skipTest("host C++ compiler required")
         source = (ROOT / "examples/simple_repeater/MyMesh.cpp").read_text()
-        helpers = source[source.index("static constexpr bool clockSyncLeapYear("):
-                         source.index("// Channel encryption uses", source.index("static constexpr bool clockSyncLeapYear("))]
+        start = source.index("static constexpr bool clockSyncLeapYear(")
+        end = source.index("static bool clockSyncEpochIsValid(", start)
+        helpers = source[start:source.index("\n}", end) + 2]
         checks = []
         samples = []
         for year in range(2000, 2100):

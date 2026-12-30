@@ -1,4 +1,7 @@
 #include "StaticPoolPacketManager.h"
+#ifndef MAX_PACKET_QUEUE_AGE_MS
+#define MAX_PACKET_QUEUE_AGE_MS 60000UL
+#endif
 #if MESH_EXPAND_ESP32_PACKET_POOL
 #include <esp_heap_caps.h>
 #include <new>
@@ -47,6 +50,8 @@ void PacketQueue::expand(int capacity, uint8_t* storage) {
   auto* schedules = reinterpret_cast<uint32_t*>(table + capacity);
   auto* priorities = reinterpret_cast<uint8_t*>(schedules + capacity);
   memcpy(table, _table, _num * sizeof(*table));
+  if (_dropped) memcpy(table + capacity - _dropped, _table + _size - _dropped,
+                       _dropped * sizeof(*table));
   memcpy(priorities, _pri_table, _num * sizeof(*priorities));
   memcpy(schedules, _schedule_table, _num * sizeof(*schedules));
   if (_owns_tables) {
@@ -150,6 +155,22 @@ mesh::Packet* PacketQueue::removeByIdx(int i) {
   return item;
 }
 
+// Hold expired packets at the other end of the existing pointer array until
+// Dispatcher has notified their owners. No second queue or allocation needed.
+void PacketQueue::dropByIdx(int i) {
+  if (auto* packet = removeByIdx(i)) {
+    ++_dropped;
+    _table[_size - _dropped] = packet;
+  }
+}
+
+mesh::Packet* PacketQueue::takeDropped() {
+  if (!_dropped) return nullptr;
+  auto* packet = _table[_size - _dropped];
+  --_dropped;
+  return packet;
+}
+
 bool PacketQueue::reschedule(mesh::Packet* packet, uint32_t scheduled_for) {
   for (int i = 0; i < _num; ++i) {
     if (_table[i] != packet) continue;
@@ -161,7 +182,7 @@ bool PacketQueue::reschedule(mesh::Packet* packet, uint32_t scheduled_for) {
 }
 
 bool PacketQueue::add(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {
-  if (_num == _size) {
+  if (!available()) {
     return false;
   }
   _table[_num] = packet;
@@ -331,21 +352,57 @@ void StaticPoolPacketManager::free(mesh::Packet* packet) {
 }
 
 bool StaticPoolPacketManager::queueOutbound(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for) {
+  return queueWithTimeout(packet, priority, scheduled_for, MAX_PACKET_QUEUE_AGE_MS);
+}
+
+void StaticPoolPacketManager::noteDeadline(uint32_t deadline) {
+  if (send_queue.count() == 1 || int32_t(deadline - next_expiry) < 0) next_expiry = deadline;
+}
+
+bool StaticPoolPacketManager::queueWithTimeout(mesh::Packet* packet, uint8_t priority,
+                                               uint32_t scheduled_for, uint32_t timeout) {
   if (packet == NULL) return false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   if (packet == reserved_outbound) return false;
   // Keep the removed packet's exact queue slot available for rollback, even
   // when a caller queues a packet that does not belong to our fixed pool.
-  if (reserved_outbound && send_queue.count() >= send_queue.capacity()-1) return false;
+  if (reserved_outbound && send_queue.available() <= 1) return false;
 #endif
   if (!send_queue.add(packet, priority, scheduled_for)) {
     MESH_DEBUG_PRINTLN("queueOutbound: send queue full, dropping packet");
     return false;
   }
+  packet->tx_queue_deadline = scheduled_for + timeout;
+  packet->waited_tx_budget = false;
+  noteDeadline(packet->tx_queue_deadline);
+  return true;
+}
+
+void StaticPoolPacketManager::expireOutbound(uint32_t now) {
+  if (!send_queue.count() || int32_t(now - next_expiry) <= 0) return;
+  bool found = false;
+  for (int i = send_queue.count() - 1; i >= 0; --i) {
+    const uint32_t deadline = send_queue.itemAt(i)->tx_queue_deadline;
+    if (int32_t(now - deadline) > 0) {
+      send_queue.dropByIdx(i);
+    } else if (!found || int32_t(deadline - next_expiry) < 0) {
+      next_expiry = deadline;
+      found = true;
+    }
+  }
+}
+
+bool StaticPoolPacketManager::deferOutboundForPacing(mesh::Packet* packet, uint32_t now,
+                                                     uint32_t scheduled_for) {
+  if (!deferOutbound(packet, scheduled_for)) return false;
+  // Only deliberate quiet time pauses the clock. Ordinary CAD and profile
+  // deferrals leave the original deadline intact.
+  if (int32_t(scheduled_for - now) > 0) packet->tx_queue_deadline += scheduled_for - now;
   return true;
 }
 
 mesh::Packet* StaticPoolPacketManager::getNextOutbound(uint32_t now) {
+  expireOutbound(now);
   //send_queue.sort();   // sort by scheduled_for/priority first
   return send_queue.get(now);
 }
@@ -360,6 +417,7 @@ bool StaticPoolPacketManager::reservationMatches(const mesh::OutboundReservation
 bool StaticPoolPacketManager::reserveNextOutbound(uint32_t now, mesh::OutboundReservation& r) {
   // Refuse to overwrite the caller's outstanding token or another lease.
   if (r.packet || r.owner || reserved_outbound) return false;
+  expireOutbound(now);
   uint8_t priority = 0;
   uint32_t scheduled_for = 0;
   auto* packet = send_queue.get(now, false, nullptr, nullptr, &priority, &scheduled_for);
@@ -374,6 +432,7 @@ bool StaticPoolPacketManager::reserveNextOutbound(uint32_t now, mesh::OutboundRe
 
 bool StaticPoolPacketManager::deferReservedOutbound(mesh::OutboundReservation& r, uint32_t retry_at) {
   if (!reservationMatches(r) || !send_queue.add(r.packet, reserved_priority, retry_at)) return false;
+  noteDeadline(r.packet->tx_queue_deadline);
   reserved_outbound = nullptr;
   r = {};
   return true;
@@ -388,6 +447,7 @@ bool StaticPoolPacketManager::releaseOutboundReservation(mesh::OutboundReservati
 
 #endif
 mesh::Packet* StaticPoolPacketManager::peekNextOutbound(uint32_t now) {
+  expireOutbound(now);
   return send_queue.peek(now);
 }
 

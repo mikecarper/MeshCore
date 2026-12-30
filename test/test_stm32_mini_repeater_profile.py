@@ -321,9 +321,15 @@ namespace mesh { struct Radio {
             self.assertNotIn(name, board)
             self.assertNotIn(name, stm)
             self.assertRegex(base, r'virtual bool ' + name + r'\(\) const \{ return false; \}')
-        for name in ('isMorseTxActive', 'isMorseRxActive'):
+        for name, qualifier, disabled in (
+                ('isMorseTxActive', 'MESH_CARRIER_VIRTUAL',
+                 '!MESH_ENABLE_CARRIER_TOOLS && !MESH_ENABLE_MORSE_RX'),
+                ('isMorseRxActive', 'MESH_MORSE_RX_VIRTUAL', '!MESH_ENABLE_MORSE_RX')):
             self.assertNotIn(name, radio)
-            self.assertRegex(dispatcher, r'virtual bool ' + name + r'\(\) const \{ return false; \}')
+            self.assertIn(f'{qualifier} bool {name}() const {{ return false; }}', dispatcher)
+            self.assertIn(f'#if MESH_COMPACT_STM32_RADIO && {disabled}\n'
+                          f'  #define {qualifier}\n#else\n  #define {qualifier} virtual\n#endif',
+                          dispatcher)
         self.assertRegex(wrapper, r'(?s)#if MESH_ENABLE_CARRIER_TOOLS\s+bool supportsMorseTx.*?isMorseTxActive\(')
         self.assertRegex(wrapper, r'(?s)#if MESH_ENABLE_MORSE_RX\s+bool supportsMorseRx.*?isMorseRxActive\(')
         self.assertRegex(self.flags, r'-D\s+MESH_ENABLE_CARRIER_TOOLS=0\b')

@@ -956,6 +956,14 @@ bool Dispatcher::getNextQueueWakeDelay(uint32_t& delay_millis) const {
   }
 
   uint32_t scheduled_for;
+  if (_mgr->getNextOutboundExpiry(scheduled_for)) {
+    // A duty-cycle guard can outlast other queued packets. The deadline
+    // itself is still valid, so service expiry on the following millisecond.
+    const int32_t remaining = int32_t(scheduled_for - now);
+    const uint32_t delay = remaining < 0 ? 0 : uint32_t(remaining) + 1;
+    if (!found || delay < shortest_delay) shortest_delay = delay;
+    found = true;
+  }
   if (_mgr->getNextOutboundTime(now, scheduled_for)) {
     int32_t signed_queue_delay = (int32_t)(scheduled_for - now);
     uint32_t outbound_delay = signed_queue_delay > 0 ? (uint32_t)signed_queue_delay : 0;
@@ -1067,6 +1075,10 @@ void Dispatcher::checkRxDegradation(uint32_t now, bool maintenance) {
 #endif
 
 void Dispatcher::loop() {
+  // Free overdue work before RX needs a pool slot, including while FHSS is
+  // acquiring lock or another radio owner prevents normal queue selection.
+  _mgr->expireOutbound(_ms->getMillis());
+  releaseDroppedOutbound();
 #if defined(MESH_WARM_RX_REFRESH) && MESH_WARM_RX_REFRESH
   uint32_t primary_cadence_ms=radioDirection::radioReceiveAllowed()
       && (!_radio->isRxPowerSavingEnabled() || _radio->isRxPowerSavingContinuousFallback())
@@ -1595,6 +1607,10 @@ void Dispatcher::loop() {
 void Dispatcher::releaseDroppedOutbound() {
   Packet* dropped;
   while ((dropped = _mgr->getNextDroppedOutbound()) != NULL) {
+    ++n_expired;
+    _err_flags |= ERR_EVENT_PKT_EXPIRED;
+    // A sibling on the other profile may already have gone on air. Preserve
+    // shared duplicate history and retire only this packet's retry ownership.
     onSendFail(dropped);
     releasePacket(dropped);
   }
@@ -2171,6 +2187,13 @@ void Dispatcher::checkSend() {
   const uint32_t required_ms = est_airtime / MIN_TX_BUDGET_AIRTIME_DIV;
   const uint32_t budget_delay = txBudgetDelay(required_ms);
   if (budget_delay) {
+    // Credit one attainable refill per admission. Under contention, repeated
+    // yields to other packets must not postpone expiry indefinitely.
+    const bool attainable = required_ms * (1.0f + getAirtimeBudgetFactor()) <= getDutyCycleWindowMs();
+    if (pending && !pending->waited_tx_budget && attainable) {
+      pending->tx_queue_deadline += budget_delay;
+      pending->waited_tx_budget = true;
+    }
     if (!pending || !isDualRadioActive()) {
       next_tx_time = now + budget_delay;
       return;
@@ -2179,7 +2202,7 @@ void Dispatcher::checkSend() {
     // credit, let the older entry keep its queue priority on its next turn.
     // A frame larger than the entire budget can never claim that priority.
     const uint32_t recheck = budget_delay > 1000 ? 1000 : budget_delay;
-    if ((!pending->yielded_tx_budget || required_ms * (1.0f + getAirtimeBudgetFactor()) > getDutyCycleWindowMs())
+    if ((!pending->yielded_tx_budget || !attainable)
         && _mgr->deferOutbound(pending, now + recheck)) {
       pending->yielded_tx_budget = true;
       return;

@@ -7610,6 +7610,8 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     sprintf(reply, "> %s", StrHelper::ftoa(_prefs->rx_delay_base));
   } else if (configKeyEquals(config, "txdelay")) {
     sprintf(reply, "> %s", StrHelper::ftoa(_prefs->tx_delay_factor));
+  } else if (configKeyEquals(config, "tx.expired") && _management_mesh) {
+    sprintf(reply, "> %lu", (unsigned long)_management_mesh->getNumExpired());
   } else if (strcmp(config, "flood.channel.data.hops") == 0) {
     char hops[8];
     formatFloodChannelHops(hops, _prefs->flood_channel_data_max_hops);

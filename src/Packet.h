@@ -71,14 +71,21 @@ public:
   int8_t _snr;
   uint8_t tx_cr;  // volatile local-only TX coding-rate override; not serialized
   uint8_t flood_retry_policy;  // volatile receive-policy result; not serialized
+  // Group local flags so the queue deadline fits without growing the pool.
+  bool yielded_tx_budget : 1;
+  bool waited_tx_budget : 1;
+  bool received_in_sink_scope : 1;  // captured before any receive-side scope rewrite
+  bool radio_reply : 1;  // authenticated admin CLI reply
+  bool radio_reply_force : 1;
+  uint32_t tx_queue_deadline = 0;  // local millis, set on outbound admission only
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   // Queue metadata for bounded pre-TX deferrals; never serialized.
   uint32_t w12_pre_tx_deadline = 0;
   bool w12_post_tx_retry_used = false;
 #endif
   bool forwarded = false;  // local relay ownership, copied into retries; never serialized
-  bool received_in_sink_scope = false;  // captured before any receive-side scope rewrite
-  bool yielded_tx_budget = false;  // one turn for the other profile per queued send
+  bool radio_bound;  // retries retain one profile and never fan out again
+  bool radio_local;
   // Share the per-packet deadline without carrying ordinary interference
   // time into a fresh series of overlong FHSS scans (or vice versa).
   enum ChannelWait : uint8_t { ChannelClear, ChannelBusy, ChannelSlowCad };
@@ -88,11 +95,7 @@ public:
   uint32_t radio_origin_generation = 0;
   uint8_t radio_profile = 0;
   uint8_t radio_origin = 0;
-  bool radio_bound = false;  // retries retain one profile and never fan out again
-  bool radio_local = true;
   uint8_t tx_radio = RADIO_TX_AUTO;  // local policy, never sent over the air
-  bool radio_reply = false;  // authenticated admin CLI reply; never serialized
-  bool radio_reply_force = false;  // captured reply-only RX-mode override
 #if defined(WITH_UDP_BRIDGE)
   // Volatile origin marker, copied with radio retries but never serialized.
   bool udp_bridge_ingress = false;

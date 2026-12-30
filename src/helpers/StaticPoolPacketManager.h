@@ -17,6 +17,7 @@ class PacketQueue {
   uint8_t* _pri_table;
   uint32_t* _schedule_table;
   int _size, _num;
+  int _dropped = 0;
   uint32_t _next_schedule;
 #if MESH_EXPAND_ESP32_PACKET_POOL
   bool _owns_tables = true;
@@ -46,6 +47,7 @@ public:
   mesh::Packet* peek(uint32_t now) const;
   bool add(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for);
   int count() const { return _num; }
+  int available() const { return _size - _num - _dropped; }
   int capacity() const { return _size; }
   int countBefore(uint32_t now) const;
   bool getNextTime(uint32_t now, uint32_t& scheduled_for) const;
@@ -54,11 +56,17 @@ public:
     return _table[i];
   }
   mesh::Packet* removeByIdx(int i);
+  void dropByIdx(int i);
+  mesh::Packet* takeDropped();
   bool reschedule(mesh::Packet* packet, uint32_t scheduled_for);
 };
 
 class StaticPoolPacketManager : public mesh::PacketManager {
   PacketQueue unused, send_queue, rx_queue;
+  // A removed or postponed entry can leave an early hint. The next sweep
+  // recomputes it, so idle loops never need to walk the whole TX queue.
+  uint32_t next_expiry = 0;
+  void noteDeadline(uint32_t deadline);
   FloodScopePreference flood_scope_preference;
   void* flood_scope_preference_context;
 #if MESH_EXPAND_ESP32_PACKET_POOL
@@ -75,8 +83,9 @@ class StaticPoolPacketManager : public mesh::PacketManager {
   bool reservationMatches(const mesh::OutboundReservation& reservation) const;
 #endif
 
-#if MESH_EXPAND_ESP32_PACKET_POOL
 protected:
+  bool queueWithTimeout(mesh::Packet* packet, uint8_t priority, uint32_t scheduled_for, uint32_t timeout);
+#if MESH_EXPAND_ESP32_PACKET_POOL
   virtual size_t additionalQueueStorageSize(int capacity) const { (void)capacity; return 0; }
   virtual void expandAdditionalQueues(int capacity, uint8_t* storage) {
     (void)capacity; (void)storage;
@@ -107,6 +116,13 @@ public:
   bool releaseOutboundReservation(mesh::OutboundReservation& reservation) override;
 #endif
   mesh::Packet* peekNextOutbound(uint32_t now) override;
+  void expireOutbound(uint32_t now) override;
+  bool getNextOutboundExpiry(uint32_t& deadline) const override {
+    deadline = next_expiry;
+    return send_queue.count() != 0;
+  }
+  mesh::Packet* getNextDroppedOutbound() override { return send_queue.takeDropped(); }
+  bool deferOutboundForPacing(mesh::Packet* packet, uint32_t now, uint32_t scheduled_for) override;
   bool deferOutbound(mesh::Packet* packet, uint32_t scheduled_for) override {
     return send_queue.reschedule(packet, scheduled_for);
   }

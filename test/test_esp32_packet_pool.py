@@ -89,12 +89,18 @@ static void observerGrowthPreservesAgesAndWirelessReserve() {
   RxReservePacketManager pool(32, 8, 48);
   auto* old = allocate(pool);
   assert(pool.queueOutbound(old, 0, 1));
+  auto* expired = allocate(pool);
+  assert(pool.queueOutbound(expired, 0, 0));
+  pool.expireOutbound(30001);  // Keep one deferred callback across expansion.
+  assert(pool.getOutboundTotal() == 1);
   std::vector<mesh::Packet*> held;
   while (pool.getFreeCount() > 9) held.push_back(allocate(pool));
   held.push_back(allocate(pool));
   assert(internal_allocated > 0);
-  const int capacity = pool.getFreeCount() + held.size() + 1;
+  const int capacity = pool.getFreeCount() + held.size() + 2;
   assert(capacity > 32 && capacity < 48 && pool.getRetryPacketReserve() == capacity / 4);
+  assert(pool.getNextDroppedOutbound() == expired);
+  pool.free(expired);
   assert(pool.peekNextOutbound(30002) == nullptr);
   assert(pool.getNextDroppedOutbound() == old);
   pool.free(old);

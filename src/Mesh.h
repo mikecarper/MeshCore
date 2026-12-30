@@ -100,10 +100,13 @@ class Mesh : public Dispatcher {
     unsigned long echo_wait_started_at;
     unsigned long retry_at;
     uint32_t retry_delay;
-    uint32_t message_timestamp;
+    // Text replacements and TRACE replacements are mutually exclusive.
+    union {
+      uint32_t message_timestamp;
+      uint8_t trace_replacement_key[MAX_HASH_SIZE];
+    };
     uint8_t retry_attempts_sent;
     uint8_t retry_key[MAX_HASH_SIZE];
-    uint8_t trace_replacement_key[MAX_HASH_SIZE];
     // Text replacement, TRACE prefix, and ACK path checks use disjoint types.
     // Keep the echo keys after the last packet is freed without growing a slot.
     union {
@@ -116,10 +119,9 @@ class Mesh : public Dispatcher {
     uint8_t payload_type;
     uint8_t priority;
     uint8_t progress_marker;
-#if defined(NRF52_PLATFORM) && MESH_CLIENT_REPEATER_ONLY
-    // Loop-owned flags are never serialized or passed by reference. nRF52
-    // infrastructure keeps their independent state in one RAM byte. Other
-    // roles retain byte fields to avoid increasing their constrained flash.
+#if (defined(NRF52_PLATFORM) && MESH_CLIENT_REPEATER_ONLY) || (defined(ESP32_PLATFORM) && defined(COMPANION_RADIO_FULL))
+    // Loop-owned flags are never serialized or passed by reference. Pack
+    // these on RAM-constrained roles while retaining the same retry counts.
     bool expect_path_growth : 1;
     bool final_hop_retry : 1;
     bool waiting_final_echo : 1;
@@ -148,7 +150,7 @@ class Mesh : public Dispatcher {
     uint8_t message_replacement_key[MAX_HASH_SIZE];
     uint8_t priority;
     uint8_t progress_marker;
-#if defined(NRF52_PLATFORM) && MESH_CLIENT_REPEATER_ONLY
+#if (defined(NRF52_PLATFORM) && MESH_CLIENT_REPEATER_ONLY) || (defined(ESP32_PLATFORM) && defined(COMPANION_RADIO_FULL))
     bool self_advert : 1;
     bool waiting_final_echo : 1;
     bool queued : 1;
@@ -162,8 +164,8 @@ class Mesh : public Dispatcher {
     bool active;
 #endif
   };
-#if defined(NRF52_PLATFORM) && MESH_CLIENT_REPEATER_ONLY
-  static_assert(sizeof(void*) != 4 || sizeof(DirectRetryEntry) <= 68,
+#if (defined(NRF52_PLATFORM) && MESH_CLIENT_REPEATER_ONLY) || (defined(ESP32_PLATFORM) && defined(COMPANION_RADIO_FULL))
+  static_assert(sizeof(void*) != 4 || sizeof(DirectRetryEntry) <= 64,
                 "Direct retry flags must not add per-slot alignment padding");
   static_assert(sizeof(void*) != 4 || sizeof(FloodRetryEntry) <= 44,
                 "Flood retry flags must not add per-slot alignment padding");
@@ -183,9 +185,9 @@ class Mesh : public Dispatcher {
   static const uint8_t OTA_REQUEST_TRACK_SLOTS = 4;
   struct OtaRequestTrackEntry {
     uint8_t key[7];                    // message type + manifest_id + block_idx
+    uint8_t min_path_hops : 7;         // getPathHashCount() is six bits
+    uint8_t valid : 1;
     uint32_t last_request_ms;
-    uint8_t min_path_hops;             // ignore a later downstream echo with a longer path
-    bool valid;
   };
 
   // OTA retries deliberately reuse their payload/hash. Keep a small, timed

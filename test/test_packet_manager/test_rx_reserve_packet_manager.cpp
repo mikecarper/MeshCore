@@ -1840,6 +1840,60 @@ TEST(RxReservePacketManager, PeekMatchesDequeueWithoutRemovingPacket) {
   manager.free(low);
 }
 
+TEST(StaticPoolPacketManager, ExpiryStartsAtScheduledTimeAndSurvivesClockWrap) {
+  for (uint32_t now : {100u, UINT32_MAX - 120000u, UINT32_MAX - 149999u}) {
+    StaticPoolPacketManager pool(3);
+    auto* delayed = pool.allocNew();
+    ASSERT_TRUE(pool.queueOutbound(delayed, 0, now + 90000));
+    EXPECT_EQ(nullptr, pool.peekNextOutbound(now + 60001));
+    EXPECT_EQ(delayed, pool.peekNextOutbound(now + 90000));
+    EXPECT_EQ(delayed, pool.peekNextOutbound(now + 150000));
+    EXPECT_EQ(nullptr, pool.getNextOutbound(now + 150001));
+    EXPECT_EQ(delayed, pool.getNextDroppedOutbound());
+    EXPECT_EQ(nullptr, pool.getNextDroppedOutbound());
+    pool.free(delayed);
+  }
+}
+
+TEST(StaticPoolPacketManager, PriorityTrafficAndBusyDeferralsCannotRefreshAge) {
+  StaticPoolPacketManager pool(3);
+  auto* low = pool.allocNew();
+  ASSERT_TRUE(pool.queueOutbound(low, 6, 100));
+  for (uint32_t now = 100; now <= 60100; now += 1000) {
+    auto* high = pool.allocNew();
+    ASSERT_TRUE(pool.queueOutbound(high, 0, now));
+    ASSERT_EQ(high, pool.getNextOutbound(now));
+    pool.free(high);
+  }
+  ASSERT_TRUE(pool.deferOutbound(low, 80000));
+  pool.expireOutbound(60101);
+  EXPECT_EQ(0, pool.getOutboundTotal());
+  EXPECT_EQ(low, pool.getNextDroppedOutbound());
+  pool.free(low);
+  EXPECT_EQ(3, pool.getFreeCount());
+}
+
+TEST(StaticPoolPacketManager, MultipleExpiredPacketsKeepOwnershipUntilDrained) {
+  StaticPoolPacketManager pool(4);
+  auto* oldest = pool.allocNew();
+  auto* middle = pool.allocNew();
+  auto* newer = pool.allocNew();
+  auto* fresh = pool.allocNew();
+  ASSERT_TRUE(pool.queueOutbound(oldest, 0, 1));
+  ASSERT_TRUE(pool.queueOutbound(middle, 1, 5000));
+  ASSERT_TRUE(pool.queueOutbound(newer, 1, 2));
+  ASSERT_EQ(middle, pool.peekNextOutbound(60003));
+  ASSERT_TRUE(pool.queueOutbound(fresh, 0, 60004));
+  ASSERT_EQ(0, pool.getFreeCount());
+  EXPECT_EQ(fresh, pool.getNextOutbound(60004));
+  EXPECT_EQ(middle, pool.getNextOutbound(60004));
+  EXPECT_EQ(oldest, pool.getNextDroppedOutbound());
+  EXPECT_EQ(newer, pool.getNextDroppedOutbound());
+  EXPECT_EQ(nullptr, pool.getNextDroppedOutbound());
+  for (auto* p : {oldest, middle, newer, fresh}) pool.free(p);
+  EXPECT_EQ(4, pool.getFreeCount());
+}
+
 TEST(RxReservePacketManager, PeekExpiresStalePacketBeforeChannelSelection) {
   RxReservePacketManager manager(8, 4);
   mesh::Packet* stale = manager.allocNew();
@@ -1877,8 +1931,25 @@ TEST(RxReservePacketManager, DispatcherNotifiesBeforeReleasingStaleOutbound) {
 
   EXPECT_EQ(stale, dispatcher.failed_packet);
   EXPECT_EQ(7, dispatcher.free_count_during_failure);
+  EXPECT_EQ(1u, dispatcher.getNumExpired());
+  EXPECT_TRUE(dispatcher.getErrFlags() & ERR_EVENT_PKT_EXPIRED);
+  EXPECT_FALSE(dispatcher.getErrFlags() & ERR_EVENT_RADIO_WATCHDOG);
+  dispatcher.resetStats();
+  EXPECT_EQ(0u, dispatcher.getNumExpired());
+  EXPECT_FALSE(dispatcher.getErrFlags() & ERR_EVENT_PKT_EXPIRED);
   EXPECT_EQ(8, manager.getFreeCount());
   EXPECT_EQ(0, radio.send_starts);
+}
+
+TEST(StaticPoolPacketManager, PacingPausesExpiryWithoutErasingPriorCongestion) {
+  StaticPoolPacketManager manager(4);
+  auto* packet = manager.allocNew();
+  ASSERT_TRUE(manager.queueOutbound(packet, 1, 5));
+  ASSERT_TRUE(manager.deferOutboundForPacing(packet, 59005, 149005));
+  EXPECT_EQ(packet, manager.peekNextOutbound(150005));
+  EXPECT_EQ(nullptr, manager.peekNextOutbound(150006));
+  EXPECT_EQ(packet, manager.getNextDroppedOutbound());
+  manager.free(packet);
 }
 
 TEST(RxReservePacketManager, PacingPausesExpiryWithoutErasingPriorCongestion) {

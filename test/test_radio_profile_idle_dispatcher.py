@@ -59,6 +59,9 @@ struct Scanner : Radio {
 struct Clock { uint32_t now = 1000; uint32_t getMillis() const { return now; } };
 struct Manager {
   bool tx = false, rx = false;
+  bool expiring = false;
+  uint32_t expiry = 0;
+  bool getNextOutboundExpiry(uint32_t& out) const { out = expiry; return expiring; }
   uint32_t tx_at = 0, rx_at = 0;
   bool getNextOutboundTime(uint32_t, uint32_t& out) const { out = tx_at; return tx; }
   bool getNextInboundTime(uint32_t, uint32_t& out) const { out = rx_at; return rx; }
@@ -195,6 +198,11 @@ int main() {
     manager.tx = true; manager.tx_at = now + 5;
     node.next_tx_time = now + 12;
     assert(node.getNextQueueWakeDelay(delay) && delay == 12);
+    manager.expiring = true; manager.expiry = now + 7;
+    assert(node.getNextQueueWakeDelay(delay) && delay == 8);
+    manager.expiry = now - 1;
+    assert(node.getNextQueueWakeDelay(delay) && delay == 0);
+    manager.expiring = false;
     manager.tx_at = now + 50;
     assert(node.getNextQueueWakeDelay(delay) && delay == 37);
     manager.rx = true; manager.rx_at = now + 3;

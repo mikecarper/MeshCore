@@ -8,6 +8,7 @@
 #include <RadioProfiles.h>
 #include <helpers/RadioSwitchTuning.h>
 #include <helpers/MeshtextConfig.h>
+#include <helpers/CarrierTools.h>
 #include <helpers/MorseTx.h>
 #include <helpers/MorseRx.h>
 #include <helpers/AGCResetScheduler.h>
@@ -115,55 +116,70 @@ public:
   MESH_REGULATOR_VIRTUAL power::RegulatorMode activeRegulatorMode() const { return power::RegulatorMode::Default; }
   static constexpr uint32_t CarrierWaveDefaultMillis = 10000;
   static constexpr uint32_t CarrierWaveMaxMillis = 60000;
-  virtual bool supportsCarrierWave() const { return false; }
+  // The fixed STM32WL wrapper only overrides these APIs when enabled.
+  // Keep disabled operations callable without reserving virtual slots.
+#if MESH_COMPACT_STM32_RADIO && !MESH_ENABLE_CARRIER_TOOLS && !MESH_ENABLE_MORSE_RX
+  #define MESH_CARRIER_VIRTUAL
+#else
+  #define MESH_CARRIER_VIRTUAL virtual
+#endif
+  MESH_CARRIER_VIRTUAL bool supportsCarrierWave() const { return false; }
   // duration_ms == 0 stops either carrier; there is one physical transmitter.
-  virtual RadioParamApplyResult setCarrierWave(uint8_t profile, uint32_t duration_ms) {
+  MESH_CARRIER_VIRTUAL RadioParamApplyResult setCarrierWave(uint8_t profile, uint32_t duration_ms) {
     return RadioParamApplyResult::FAILED;
   }
-  virtual bool isCarrierWaveActive() const { return false; }
-  virtual uint8_t carrierWaveProfile() const { return 0; }
-  virtual uint32_t carrierWaveRemainingMillis() const { return 0; }
-  virtual bool supportsMorseTx() const { return false; }
-  virtual MorseTxResult startMorseTx(float frequency_mhz, uint8_t wpm, const char* text) {
+  MESH_CARRIER_VIRTUAL bool isCarrierWaveActive() const { return false; }
+  MESH_CARRIER_VIRTUAL uint8_t carrierWaveProfile() const { return 0; }
+  MESH_CARRIER_VIRTUAL uint32_t carrierWaveRemainingMillis() const { return 0; }
+  MESH_CARRIER_VIRTUAL bool supportsMorseTx() const { return false; }
+  MESH_CARRIER_VIRTUAL MorseTxResult startMorseTx(float frequency_mhz, uint8_t wpm, const char* text) {
     (void)frequency_mhz; (void)wpm; (void)text;
     return MorseTxResult::Unsupported;
   }
-  virtual MorseTxResult stopMorseTx() { return MorseTxResult::Unsupported; }
-  virtual bool isMorseTxActive() const { return false; }
-  virtual float morseTxFrequency() const { return MorseTx::DefaultFrequencyMHz; }
-  virtual uint8_t morseTxWpm() const { return MorseTx::DefaultWpm; }
-  virtual uint32_t morseTxRemainingMillis() const { return 0; }
-  virtual bool supportsMorseRx() const { return false; }
-  virtual MorseRxResult startMorseRx(float frequency_mhz, uint8_t wpm, uint32_t duration_ms) {
+  MESH_CARRIER_VIRTUAL MorseTxResult stopMorseTx() { return MorseTxResult::Unsupported; }
+  MESH_CARRIER_VIRTUAL bool isMorseTxActive() const { return false; }
+  MESH_CARRIER_VIRTUAL float morseTxFrequency() const { return MorseTx::DefaultFrequencyMHz; }
+  MESH_CARRIER_VIRTUAL uint8_t morseTxWpm() const { return MorseTx::DefaultWpm; }
+  MESH_CARRIER_VIRTUAL uint32_t morseTxRemainingMillis() const { return 0; }
+  #undef MESH_CARRIER_VIRTUAL
+
+#if MESH_COMPACT_STM32_RADIO && !MESH_ENABLE_MORSE_RX
+  #define MESH_MORSE_RX_VIRTUAL
+#else
+  #define MESH_MORSE_RX_VIRTUAL virtual
+#endif
+  MESH_MORSE_RX_VIRTUAL bool supportsMorseRx() const { return false; }
+  MESH_MORSE_RX_VIRTUAL MorseRxResult startMorseRx(float frequency_mhz, uint8_t wpm, uint32_t duration_ms) {
     (void)frequency_mhz; (void)wpm; (void)duration_ms;
     return MorseRxResult::Unsupported;
   }
-  virtual MorseRxResult stopMorseRx() { return MorseRxResult::Unsupported; }
-  virtual bool isMorseRxActive() const { return false; }
-  virtual bool morseRxRecovering() const { return false; }
-  virtual bool morseRxLearning() const { return false; }
-  virtual float morseRxFrequency() const { return MorseTx::DefaultFrequencyMHz; }
-  virtual float morseRxBandwidthKHz() const { return 0; }
-  virtual uint32_t morseRxRemainingMillis() const { return 0; }
-  virtual uint32_t morseCaptureGeneration() const { return 0; }
-  virtual bool morseRxDiagnostics(MorseRxDiagnostics& out) const { out = {}; return false; }
-  virtual size_t morseCaptureLength() const { return 0; }
-  virtual bool morseCaptureTruncated() const { return false; }
-  virtual const char* morseCaptureText() const { return ""; }
-  virtual size_t readMorseCapture(size_t offset, char* out, size_t capacity) const {
+  MESH_MORSE_RX_VIRTUAL MorseRxResult stopMorseRx() { return MorseRxResult::Unsupported; }
+  MESH_MORSE_RX_VIRTUAL bool isMorseRxActive() const { return false; }
+  MESH_MORSE_RX_VIRTUAL bool morseRxRecovering() const { return false; }
+  MESH_MORSE_RX_VIRTUAL bool morseRxLearning() const { return false; }
+  MESH_MORSE_RX_VIRTUAL float morseRxFrequency() const { return MorseTx::DefaultFrequencyMHz; }
+  MESH_MORSE_RX_VIRTUAL float morseRxBandwidthKHz() const { return 0; }
+  MESH_MORSE_RX_VIRTUAL uint32_t morseRxRemainingMillis() const { return 0; }
+  MESH_MORSE_RX_VIRTUAL uint32_t morseCaptureGeneration() const { return 0; }
+  MESH_MORSE_RX_VIRTUAL bool morseRxDiagnostics(MorseRxDiagnostics& out) const { out = {}; return false; }
+  MESH_MORSE_RX_VIRTUAL size_t morseCaptureLength() const { return 0; }
+  MESH_MORSE_RX_VIRTUAL bool morseCaptureTruncated() const { return false; }
+  MESH_MORSE_RX_VIRTUAL const char* morseCaptureText() const { return ""; }
+  MESH_MORSE_RX_VIRTUAL size_t readMorseCapture(size_t offset, char* out, size_t capacity) const {
     (void)offset;
     if (out && capacity) out[0] = 0;
     return 0;
   }
-  virtual void clearMorseCapture() { }
+  MESH_MORSE_RX_VIRTUAL void clearMorseCapture() { }
 #if defined(MESH_MORSE_HIL) && MESH_MORSE_HIL
-  virtual size_t morseTraceLength() const { return 0; }
-  virtual uint32_t morseTraceTotal() const { return 0; }
-  virtual bool morseTraceTruncated() const { return false; }
-  virtual bool readMorseTrace(size_t offset, MorseRssiTraceEntry& out) const {
+  MESH_MORSE_RX_VIRTUAL size_t morseTraceLength() const { return 0; }
+  MESH_MORSE_RX_VIRTUAL uint32_t morseTraceTotal() const { return 0; }
+  MESH_MORSE_RX_VIRTUAL bool morseTraceTruncated() const { return false; }
+  MESH_MORSE_RX_VIRTUAL bool readMorseTrace(size_t offset, MorseRssiTraceEntry& out) const {
     (void)offset; (void)out; return false;
   }
 #endif
+  #undef MESH_MORSE_RX_VIRTUAL
   virtual void begin() { }
   virtual RadioProfiles* profiles() { return nullptr; }
   virtual const RadioProfiles* profiles() const { return nullptr; }
@@ -620,6 +636,9 @@ public:
     (void)now;
     return NULL;
   }
+  // Service expiry even when the radio cannot get as far as queue selection.
+  virtual void expireOutbound(uint32_t now) { (void)now; }
+  virtual bool getNextOutboundExpiry(uint32_t& deadline) const { (void)deadline; return false; }
   // Managers that shed queued outbound packets return them here instead of
   // freeing them silently. Dispatcher will run the normal send-failure
   // lifecycle hook before returning each packet to the pool.
@@ -666,6 +685,7 @@ typedef uint32_t  DispatcherAction;
 #define ERR_EVENT_STARTRX_TIMEOUT   (1 << 2)
 #define ERR_EVENT_WATCHDOG_RESET    (1 << 3)  // nRF52 boot reason in status replies
 #define ERR_EVENT_RADIO_WATCHDOG    (1 << 4)  // in-session radio recovery
+#define ERR_EVENT_PKT_EXPIRED       (1 << 5)  // queued TX overdue
 #define ERR_EVENT_DIAG1             (1 << 8)  // role-specific diagnostic
 
 #ifndef RADIO_WATCHDOG_MS
@@ -723,6 +743,7 @@ class Dispatcher {
   bool  nonrx_soft_recovery_attempted;
 #endif
   uint32_t n_sent_flood, n_sent_direct;
+  uint32_t n_expired = 0;
 #if MESH_ENABLE_FLOOD_RETURN_FILTER
   uint32_t n_corrupt_flood_returns = 0;
 #endif
@@ -1049,6 +1070,7 @@ public:
   unsigned long getReceiveAirTime() const {return rx_air_time; }
   unsigned long getRemainingTxBudget() const { return tx_budget_ms; }
   uint32_t getNumSentFlood() const { return n_sent_flood; }
+  uint32_t getNumExpired() const { return n_expired; }
 #if MESH_ENABLE_FLOOD_RETURN_FILTER
   uint32_t getNumCorruptFloodReturns() const { return n_corrupt_flood_returns; }
 #endif
@@ -1071,6 +1093,7 @@ public:
   }
   bool isCurrentOutbound(const Packet* packet) const { return outbound == packet; }
   void resetStats() {
+    n_expired = 0;
     n_sent_flood = n_sent_direct = n_recv_flood = n_recv_direct = 0;
 #if MESH_ENABLE_FLOOD_RETURN_FILTER
     n_corrupt_flood_returns = 0;

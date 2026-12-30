@@ -284,6 +284,38 @@ TEST_F(FloodReturn, CrossForwardWatchesOnlyCompletedEgressProfiles) {
   EXPECT_TRUE(node.shouldSuppressFloodReturn(&second));
 }
 
+TEST_F(FloodReturn, ExpiringOnlyRadio2PreservesRadioHistoryAndTheFirstWatch) {
+  radio.config.cross = mesh::RadioCrossMode::On;
+  radio.hold_prepare_busy = true;
+  auto incoming = sent();
+  incoming.setPathHashCount(1);
+  receive(incoming);
+  ASSERT_EQ(2, manager.getOutboundTotal());
+  // Deliberately postpone the primary TX so its 30 s return watch is
+  // still active when the second copy reaches the 60 s expiry.
+  clock.now += 45000;
+  radio.hold_prepare_busy = false;
+  node.loop();
+  ASSERT_TRUE(radio.sending);
+  ASSERT_EQ(0u, radio.selected);
+  radio.complete = true;
+  ++clock.now;
+  node.loop();
+  ASSERT_EQ(1, manager.getOutboundTotal());
+  auto sibling = *manager.getOutboundByIdx(0);
+  ASSERT_EQ(1u, sibling.radio_profile);
+  clock.now += 16000;
+  node.loop();
+  EXPECT_EQ(1u, node.getNumExpired());
+  EXPECT_EQ(1u, node.send_failures);
+  EXPECT_EQ(1u, radio.transmissions.size());
+  EXPECT_TRUE(tables.wasSeen(&sibling));
+  auto first = echo(sent());
+  auto second = echo(sibling);
+  EXPECT_TRUE(node.shouldSuppressFloodReturn(&first));
+  EXPECT_FALSE(node.shouldSuppressFloodReturn(&second));
+}
+
 TEST_F(FloodReturn, RadioAndRadio2WatchOnlyTheirOwnTemporaryOrNormalGeneration) {
   for (uint8_t profile : {0, 1}) {
     auto p = sent(profile, PAYLOAD_TYPE_TXT_MSG, profile);

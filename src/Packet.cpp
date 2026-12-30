@@ -12,6 +12,8 @@ Packet::Packet() {
   _snr = 0;
   tx_cr = 0;
   flood_retry_policy = FLOOD_RETRY_POLICY_DEFAULT;
+  yielded_tx_budget = waited_tx_budget = false;
+  received_in_sink_scope = false;
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
   w12_pre_tx_deadline = 0; w12_post_tx_retry_used = false;
 #endif
