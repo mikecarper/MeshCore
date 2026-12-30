@@ -8,6 +8,23 @@ const picker = require("../docs/_javascript/firmware_picker.js");
 
 const bootloaderManifest = require("../docs/_data/bootloader_manifest.json");
 const bootloaderCatalog = picker.buildBootloaderCatalog(bootloaderManifest);
+const manifest2425 = require("../docs/_data/bootloader_2_4_25_manifest.json");
+const release2425 = {
+  tag_name: manifest2425.tag, html_url: manifest2425.releaseUrl,
+  assets: manifest2425.profiles.flatMap(profile => Object.values(profile.files).map(file => ({
+    name: file.name, browser_download_url: file.url, digest: "sha256:" + file.sha256, size: file.size
+  })))
+};
+for (const catalog of [picker.buildBootloaderCatalog(manifest2425),
+                       picker.buildBootloaderCatalog(bootloaderManifest, release2425)]) {
+  const rak = picker.bootloaderForHardware(catalog, "RAK_3401", "nrf52");
+  assert(rak.files.bootloaderZip.url.endsWith("/wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.25-bl.zip"));
+  assert(rak.files.zip.url.endsWith("_s140_6.1.1.zip"));
+}
+const missingDfu = structuredClone(manifest2425);
+delete missingDfu.profiles.find(p => p.id === "wiscore_rak3401_auto").files.bootloaderZip;
+assert.strictEqual(picker.bootloaderForHardware(picker.buildBootloaderCatalog(missingDfu), "RAK_3401", "nrf52"), null);
+
 assert.strictEqual(bootloaderCatalog.profiles.length, 23);
 for (const profile of bootloaderCatalog.profiles) {
   for (const hardware of profile.meshcoreHardware) {

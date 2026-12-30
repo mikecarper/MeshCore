@@ -1,0 +1,94 @@
+{
+  "gat562": {
+    "image": "ea32ef7f0a7ac48ba7320957b54fb6a8c1ea639985e6bbd1afbc4dd03f94653d",
+    "package": "cc1556c37716a6b45a883a03835183542f9022edb6a73ad4e9e62b06b2e4f433"
+  },
+  "heltec_mesh_pocket": {
+    "image": "a2596d6ab9e39271c549eeb7dfc3e06cae12afadfbfc2759cba27b4ef28c0cc8",
+    "package": "dae52d9822368c5decd750a7b3820ede8014ae43b70a4f69f0ffc8130793d9b6"
+  },
+  "heltec_mesh_tower_v2_sdcard": {
+    "image": "489ba97b5c7c7071dcfc7bc2bb69177c53a1263fb6823ab1ffe15da4cea56629",
+    "package": "e95327c985b86f3caaf8485a9bc7d9b1799cde859aa2d6e581accb5dd7ce0190"
+  },
+  "heltec_t096": {
+    "image": "a6c13ab728c5bee99adbd195e51534d450590db69d3f962d1cfa051a63061919",
+    "package": "3458fa5a25162585a6c4a419f137e91e3d8ef2248ad6fa6b9e121caccba6f4c2"
+  },
+  "heltec_t1": {
+    "image": "387c11ba06d1d3d2a4f6d42ecfe51c6207b777d531c91bbadaabcda0aadd4b92",
+    "package": "fcfae6251166a6e58805bd39ac91badee3497892cf9307e1289d0a8a52ecd136"
+  },
+  "heltec_t114": {
+    "image": "a06db8d3deaefbca3e5cb40017b159501d2cf5df86b978f91a44c5a2ad3322b9",
+    "package": "077fb40c9e2584b4ac7a023c383d9fdcbf310a2836e23e5bfe26238a4800226a"
+  },
+  "keepteen_lt1": {
+    "image": "329a3ead1ead721dfb3147695c298d6f21fc9ced2a95340fb5f018bf677fbd82",
+    "package": "c03bf808abf11ced6b56b857dba46fadb9dcd2454a601c8b52d0a22845c94c51"
+  },
+  "lilygo_techo": {
+    "image": "7b4e5328408d657ec40398394582be0770285b164b9b460ee5f92af90612a793",
+    "package": "753e5ec7ecc05b4b3a8ce22455599356409ab938fede0280bb724cc767f67125"
+  },
+  "lilygo_techo_lite": {
+    "image": "cfd0a1cac145e3e7aa0a74c7bbf5297b320002513beb064ee3c785d76aa92932",
+    "package": "3a227651cc22b9a2472c3157aea411b409f4cd3e1a4cdf0cb8158369a37a8647"
+  },
+  "meshtracker_x1": {
+    "image": "b83298a4dda7f19708c8401986866b30c69b9a71cc697792eb40a1177001092b",
+    "package": "4356ef3b0be569578cbac0d69483efd20ffe57602b2f3be79a1cab017050d127"
+  },
+  "minewsemi_mx25le01": {
+    "image": "aebd8a3b9038f0b45e5f9e51add6a88c052ee6963b7d01e35577b048977e1010",
+    "package": "cc8451ac6a88619d30bf2f7bb8338030af37e9ed8cfb6033ce8be12f55068b3a"
+  },
+  "pca10056": {
+    "image": "b70232e3f759b7f979d5aa33f0e2a2dbebc8d5ecf1ad3523c407184fb0ef36f6",
+    "package": "25c69941d6cbf4090f4c9184523db1e992cf552407ec4e39c5b22892d85ca37b"
+  },
+  "promicro_nrf52840": {
+    "image": "7bb5d1a9c2183db5cbf1edfb8451f32556be6a9b08cc0137c4bacd175e063c69",
+    "package": "50a8ac798eb63e5396c4eba6cc3fc86c480fd0bad262fed5ccb54c02579b3d7a"
+  },
+  "sensecap_solar_p1": {
+    "image": "9a95d5acfd84ae9e5d1a432bdfc1adc974c2db2f18d29b8088f43fa2c089d5f8",
+    "package": "6913bcc277a3615dc270d2ebd4d480a96d5565af4c4b289c61265e26e4162a53"
+  },
+  "t1000_e": {
+    "image": "7a3eb20830f896ff03e11270652642e4180b91a6cdf373f534e6afb79b6d1ff3",
+    "package": "9788bd3aec38b6b5f26be2af8e9aec483baba6f5d39c55c1938c735427eea861"
+  },
+  "thinknode_m1": {
+    "image": "6f9c149c90cf5c4decd7b86cda55ea688f389057fc6dff012a668141f251a8cd",
+    "package": "69058a88bbe77a82ddceb5e5e36b76a98e8f320a6de9a73f072fc9c6ae77bdc8"
+  },
+  "thinknode_m3": {
+    "image": "75099c43bb4055577aaacfe316a0449db93deaeba6fc8bb3a714a177a75e63a7",
+    "package": "3e2468a9a9ececeb17776215ab038fc3fdb2f207819f4b840f7c249899889693"
+  },
+  "thinknode_m6": {
+    "image": "72ae2292df025c9b77479029883532dbbe53af87d5c06b14e4c2712400008be9",
+    "package": "03debddac5fe99fb65aef9df9cbe82342e328b33e0c156393d27318b5183b112"
+  },
+  "wio_tracker_l1": {
+    "image": "c67dd27aa9324205ee8c9cf57cf784bd97e6e05092606213e71165775cde1be1",
+    "package": "2265ed36d2aef602ceb945ded71f0211486d13a96f8bae7762228fd28fe0d0d3"
+  },
+  "wiscore_rak3401_auto": {
+    "image": "07231e6068d58b6e21436e3b42dfe4ae3432df888f9942337ce12a6f4715d703",
+    "package": "087d8b24be1136e525751bf10ac475dce173342878c46737cef1a25cb4bb7f5b"
+  },
+  "wiscore_rak4631_auto": {
+    "image": "a70715e3ac3544253331326bdb5fbf21c55deca2d9f0302aa1b6e1004064b3ec",
+    "package": "42695b909b8f2670b9da0f058244b634510eb04de3ef3698971423d31c76fd51"
+  },
+  "wismesh_tag": {
+    "image": "032f806667e9e43a5bde3e47ad13da45f636dd7c0de2f3f538db3ce0f50cf5d7",
+    "package": "4b237e4cef44203fe780d1270a22eadc1dc8f69566d332159b551525aa5f0694"
+  },
+  "xiao_nrf52840_ble": {
+    "image": "ae585db69928ff9044d1c0095171c24b0c77afac0e3667b52234b26a16556aee",
+    "package": "e5974b65c2361ae513bd8e20ed4f7ea53590c45ab140d5ae2d01c0f66967e64c"
+  }
+}

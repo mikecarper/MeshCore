@@ -556,9 +556,10 @@ LoRa update still needs an exact target identity,
 compatible partition signature, matching radio settings, and the correct
 update package.
 
-Selecting an nRF52 board shows its direct **Bootloader UF2**, **Bootloader DFU
-ZIP**, and **Bootloader HEX (SWD)** downloads, when an exact published profile
-is available. ESP32 and other chip families do not show this section. The web
+Selecting an nRF52 board shows UF2, DFU ZIP and SWD HEX downloads when an
+exact published profile is available. For OTAFIX 2.4.25, the **Bootloader-only
+DFU ZIP** keeps the matching S140 installed. Back up the application and settings
+before upgrading. Older catalogs may instead offer a combined S140 ZIP. ESP32 and other chip families do not show this section. The web
 picker checks the latest stable OTAFIX release; the downloadable picker
 includes the bootloader release named in its saved catalog. If a board has no
 verified mapping or a file is missing, the picker explains that instead of
@@ -580,7 +581,8 @@ Board mappings and file names, URLs, sizes and SHA-256 hashes come from
 Ordinary application UF2 and DFU files preserve the installed bootloader.
 Separate **bootloader included** Repeater and Room Server choices carry their
 exact-board OTAFIX bootloader inside the application. The 1.19.0.2
-installers carry OTAFIX 2.4.22. Leave the application
+installers carry OTAFIX 2.4.22. The 1.19.0.3 development builds use OTAFIX
+2.4.25. Leave the application
 running for at least 70 seconds after startup; it checks once when radio and OTA
 activity are idle, updates a recognized compatible older bootloader, and skips
 a matching current or newer version. Check `get bootloader.ver` after reboot.

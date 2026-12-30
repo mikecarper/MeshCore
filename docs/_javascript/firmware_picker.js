@@ -121,6 +121,11 @@
     }
     const aliases = new Set();
     const ids = new Set();
+    const kinds = ["uf2", "zip", "hex"];
+    const bootloaderOnly = tag.endsWith("OTAFIX2.4.25") || (release ?
+      (release.assets || []).some(asset => /-bl\.zip$/.test(asset.name)) :
+      manifest.profiles.some(profile => profile.files && profile.files.bootloaderZip));
+    if (bootloaderOnly) kinds.push("bootloaderZip");
     const profiles = manifest.profiles.map(function (profile) {
       if (!/^[a-z0-9_]+$/.test(profile.id) || ids.has(profile.id) ||
           !Array.isArray(profile.meshcoreHardware)) throw new Error("Invalid bootloader profile");
@@ -130,34 +135,32 @@
         aliases.add(hardware);
       });
       const files = {};
-      ["uf2", "zip", "hex"].forEach(function (kind) {
+      const prefix = profile.id + "_bootloader-" + tag;
+      kinds.forEach(function (kind) {
+        function matchesName(name) {
+          if (typeof name !== "string") return false;
+          if (kind === "uf2") return name === "update-" + prefix + "_mbr.uf2";
+          if (kind === "bootloaderZip") return name === prefix + "-bl.zip";
+          return name.startsWith(prefix + "_s140_") &&
+            new RegExp("^[0-9]+\\.[0-9]+\\.[0-9]+\\." + kind + "$")
+              .test(name.slice((prefix + "_s140_").length));
+        }
         let file = profile.files && profile.files[kind];
         if (release) {
-          const prefix = profile.id + "_bootloader-" + tag;
-          const matches = (release.assets || []).filter(function (asset) {
-            return kind === "uf2" ? asset.name === "update-" + prefix + "_mbr.uf2" :
-              asset.name.startsWith(prefix + "_s140_") &&
-              new RegExp("^[0-9]+\\.[0-9]+\\.[0-9]+\\." + kind + "$")
-                .test(asset.name.slice((prefix + "_s140_").length));
-          });
+          const matches = (release.assets || []).filter(asset => matchesName(asset.name));
           if (matches.length !== 1) return;
           const asset = matches[0];
           file = { name: asset.name, url: asset.browser_download_url, size: asset.size,
             sha256: (asset.digest || "").replace(/^sha256:/, "") };
         }
-        if (!file || typeof file.name !== "string" || file.size <= 0 ||
+        if (!file || !matchesName(file.name) || !Number.isSafeInteger(file.size) || file.size <= 0 ||
             !/^[0-9a-f]{64}$/.test(file.sha256) ||
             file.url !== "https://github.com/" + BOOTLOADER_REPO +
               "/releases/download/" + tag + "/" + file.name) return;
-        const prefix = profile.id + "_bootloader-" + tag;
-        if (kind === "uf2" ? file.name !== "update-" + prefix + "_mbr.uf2" :
-            !file.name.startsWith(prefix + "_s140_") ||
-              !new RegExp("^[0-9]+\\.[0-9]+\\.[0-9]+\\." + kind + "$")
-                .test(file.name.slice((prefix + "_s140_").length))) return;
         files[kind] = file;
       });
       return Object.assign({}, profile, { files: files });
-    }).filter(function (profile) { return Object.keys(profile.files).length === 3; });
+    }).filter(function (profile) { return Object.keys(profile.files).length === kinds.length; });
     const unavailableProfiles = (manifest.unavailableProfiles || []).map(function (profile) {
       if (!/^[a-z0-9_]+$/.test(profile.id) || ids.has(profile.id) ||
           !Array.isArray(profile.meshcoreHardware) || !profile.meshcoreHardware.length ||
@@ -3505,7 +3508,9 @@
         content.appendChild(createElement("p", profile.label));
         const actions = createElement("div");
         actions.className = "firmware-picker-actions";
-        [["uf2", "Bootloader UF2"], ["zip", "Bootloader DFU ZIP"],
+        const dfu = profile.files.bootloaderZip ?
+          ["bootloaderZip", "Bootloader-only DFU ZIP"] : ["zip", "Bootloader + S140 DFU ZIP"];
+        [["uf2", "Bootloader UF2"], dfu,
           ["hex", "Bootloader HEX (SWD)"]].forEach(function (item) {
           const link = createElement("a", item[1]);
           if (item[0] === "uf2") link.className = "firmware-picker-primary";
@@ -3513,7 +3518,12 @@
           actions.appendChild(link);
         });
         content.appendChild(actions);
-        content.appendChild(createElement("p", "UF2 updates an existing compatible bootloader. The DFU ZIP includes SoftDevice and bootloader; HEX is for SWD installation or recovery. Ordinary application firmware preserves the installed bootloader. Separate with-bootloader firmware checks its embedded exact-board update after startup. Follow the release's migration instructions if your installed identity needs a recovery bridge."));
+        const guidance = profile.files.bootloaderZip ?
+          "For Nordic DFU, use the bootloader-only ZIP with the matching S140 already installed. Back up first because you may need to reinstall your application. " :
+          "This DFU ZIP includes the SoftDevice and bootloader. ";
+        content.appendChild(createElement("p", guidance +
+          "UF2 updates a compatible bootloader. Use HEX for SWD installation or recovery. " +
+          "Ordinary application firmware preserves the installed bootloader. Separate with-bootloader firmware checks its embedded exact-board update after startup. Follow the release's migration instructions if your installed identity needs a recovery bridge."));
       } else if (bootloaderCatalog) {
         const unavailable = unavailableBootloaderForHardware(bootloaderCatalog, hardware, chip);
         content.appendChild(createElement("p", unavailable ?

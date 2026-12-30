@@ -38,11 +38,22 @@ def uf2(candidate, *, omitted=()):
 
 class StandaloneBootloaderCatalogTest(unittest.TestCase):
     def test_2422_keeps_the_2421_hardware_mapping_with_new_assets(self):
+        self.check_upgrade("2.4.21", "2.4.22", 0x020416FF)
+
+    def test_2425_keeps_the_2422_hardware_mapping_with_bootloader_only_dfu(self):
+        self.assertEqual(package.embedded.INSTALLER_VERSION, "2.4.25")
+        self.check_upgrade("2.4.22", "2.4.25", 0x020419FF)
+        current = package.embedded.load_manifest(version="2.4.25")
+        del current["profiles"][0]["files"]["bootloaderZip"]
+        with self.assertRaisesRegex(ValueError, "normal bootloader profile"):
+            package._validate_catalog(current)
+
+    def check_upgrade(self, old_version, new_version, expected):
         embedded = package.embedded
-        tag, packed, _, _, preview = embedded.catalog_settings(embedded.INSTALLER_VERSION)
-        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX2.4.22", 0x020416FF, False))
-        current = embedded.load_manifest(version="2.4.22")
-        previous = embedded.load_manifest(version="2.4.21")
+        tag, packed, _, _, preview = embedded.catalog_settings(new_version)
+        self.assertEqual((tag, packed, preview), ("v0.11.0-OTAFIX" + new_version, expected, False))
+        current = embedded.load_manifest(version=new_version)
+        previous = embedded.load_manifest(version=old_version)
         old = {p["id"]: p for p in package._validate_catalog(previous)}
         profiles = package._validate_catalog(current)
         self.assertEqual({p["id"] for p in profiles}, set(old))
@@ -52,7 +63,10 @@ class StandaloneBootloaderCatalogTest(unittest.TestCase):
                 self.assertEqual(profile[key], before[key])
             for kind, asset in profile["files"].items():
                 self.assertIn(tag, asset["name"])
-                self.assertNotEqual(asset["sha256"], before["files"][kind]["sha256"])
+                if kind == "bootloaderZip":
+                    self.assertTrue(asset["name"].endswith("-bl.zip"))
+                else:
+                    self.assertNotEqual(asset["sha256"], before["files"][kind]["sha256"])
 
     def test_2418_keeps_2416_board_layouts_and_lists_meshpocket_v2_as_pending(self):
         embedded = package.embedded

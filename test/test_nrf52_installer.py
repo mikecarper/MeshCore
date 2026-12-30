@@ -65,15 +65,17 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(inventory.read_bytes()).hexdigest(),
                          "1ee3633d5d3c29bb3ae5b3838d1b911f930633d5c29748391476a98cde2f79d7")
         seen = set()
-        for profile in installer.pins_for("2.4.22"):
+        for profile in installer.pins_for("2.4.25"):
             with self.subTest(profile=profile):
                 hashes = resources.compact_source_hashes(profile)
-                self.assertEqual(len(set(hashes)), 8)
+                self.assertEqual(len(set(hashes)), 9)
                 self.assertEqual(hashes[:5], resources.compact_source_hashes(profile, "2.4.20"))
-                self.assertEqual(hashes[-2].hex(), installer.pins_for("2.4.20")[profile]["image"])
+                self.assertEqual(hashes[6].hex(), installer.pins_for("2.4.20")[profile]["image"])
                 self.assertEqual(hashes[:7], resources.compact_source_hashes(profile, "2.4.21"))
-                self.assertEqual(hashes[-1].hex(), installer.pins_for("2.4.21")[profile]["image"])
-                self.assertNotIn(installer.pins_for("2.4.22")[profile]["image"], (h.hex() for h in hashes))
+                self.assertEqual(hashes[7].hex(), installer.pins_for("2.4.21")[profile]["image"])
+                self.assertEqual(hashes[:8], resources.compact_source_hashes(profile, "2.4.22"))
+                self.assertEqual(hashes[8].hex(), installer.pins_for("2.4.22")[profile]["image"])
+                self.assertNotIn(installer.pins_for("2.4.25")[profile]["image"], (h.hex() for h in hashes))
                 self.assertTrue(seen.isdisjoint(hashes))
                 seen.update(hashes)
                 self.assertEqual([h.hex() for h in hashes[3:5]],
@@ -86,7 +88,7 @@ class InstallerTest(unittest.TestCase):
             out = Path(tmp)
             metadata = resources.emit_resource(
                 ROOT, "RAK_4631_room_server", out, flags=flags, ordinary=True,
-                src_filter="+<../examples/simple_room_server>", version="2.4.22")
+                src_filter="+<../examples/simple_room_server>", version=installer.INSTALLER_VERSION)
             self.assertEqual(metadata["profile"], "wiscore_rak4631_auto")
             self.assertFalse((out / "installer.mota").exists())
             self.assertIn("migration_package_sha256", (out / "BootloaderMigrationResource.h").read_text())
@@ -95,9 +97,9 @@ class InstallerTest(unittest.TestCase):
                 self.assertIn(", ".join(f"0x{b:02X}" for b in digest), source)
             with self.assertRaisesRegex(ValueError, "OTA receiver"):
                 resources.emit_resource(ROOT, "RAK_4631_room_server", out, flags=flags + " -UENABLE_OTA",
-                                        ordinary=True, version="2.4.22")
+                                        ordinary=True, version=installer.INSTALLER_VERSION)
 
-    @mock.patch.dict(installer.pins_for("2.4.22"), {"test": PIN})
+    @mock.patch.dict(installer.pins_for(installer.INSTALLER_VERSION), {"test": PIN})
     def test_release_checks_both_dfu_and_uf2(self):
         self.assertEqual(len(self.combined) % 256, 0)
         self.assertEqual(installer.verify(self.combined, "test"), self.app)
@@ -120,7 +122,7 @@ class InstallerTest(unittest.TestCase):
                 release.verify_installer_pair(ordinary, {"files": [combined["files"][0],
                                                                   ordinary["files"][1]]}, "test")
 
-    @mock.patch.dict(installer.pins_for("2.4.22"), {"test": PIN})
+    @mock.patch.dict(installer.pins_for(installer.INSTALLER_VERSION), {"test": PIN})
     def test_corruption_and_wrong_board_are_rejected(self):
         with self.assertRaises(ValueError):
             installer.verify(self.app, "test")
@@ -139,19 +141,19 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             installer.verify(body + ml.build_endf(body, other), "test")
 
-    @mock.patch.dict(installer.pins_for("2.4.22"), {"test": PIN})
+    @mock.patch.dict(installer.pins_for(installer.INSTALLER_VERSION), {"test": PIN})
     def test_packaging_preserves_the_application_and_checks_both_compiled_pins(self):
         import package_nrf52_installers as fast
         pins = b"".join(bytes.fromhex(v) for v in PIN.values())
         code = self.code + pins
         app = installer.stamp(code, LAYOUT, IDENT)
-        pair = fast.combine(app, PACKAGE, "test", "2.4.22")
+        pair = fast.combine(app, PACKAGE, "test", installer.INSTALLER_VERSION)
         self.assertEqual(pair, installer.stamp(code, LAYOUT, IDENT, PACKAGE))
         for other in (self.app, pair, installer.stamp(code[:-1], LAYOUT, IDENT)):
             with self.assertRaises(ValueError):
-                fast.combine(other, PACKAGE, "test", "2.4.22")
+                fast.combine(other, PACKAGE, "test", installer.INSTALLER_VERSION)
         with self.assertRaisesRegex(ValueError, "damaged"):
-            fast.combine(app, PACKAGE[:-1] + b"x", "test", "2.4.22")
+            fast.combine(app, PACKAGE[:-1] + b"x", "test", installer.INSTALLER_VERSION)
 
     def test_fast_dfu_rebuild_is_repeatable_and_checks_softdevice_and_crc(self):
         import package_nrf52_installers as fast

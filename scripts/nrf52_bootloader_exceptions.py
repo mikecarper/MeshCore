@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import re
 
-from nrf52_embedded_bootloader import STABLE_X1_CATALOGS
+from nrf52_embedded_bootloader import STABLE_X1_CATALOGS, STABLE_2_4_22, STABLE_2_4_25
 
 
 CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
 CASCADE_11901 = "v1.19.0.1-halo-keymind-cascade-dev"
 CASCADE_11902 = "v1.19.0.2-halo-keymind-cascade-dev"
+CASCADE_11903 = "v1.19.0.3-halo-keymind-cascade-dev"
+
+# Ordinary firmware must contain the same pins used by the release packager.
+INSTALLER_RELEASES = {CASCADE_11902: STABLE_2_4_22, CASCADE_11903: STABLE_2_4_25}
 
 _RAK4631_FULL_STANDALONE = {"RAK_4631_repeater_unified_lora_ota",
                            "RAK_4631_repeater_lora_ota_no_external_sensors"}
@@ -18,6 +22,7 @@ _STANDALONE_FULL_TARGETS = {
     CASCADE_11803: {"RAK_4631_repeater_unified_lora_ota"},
     CASCADE_11901: _RAK4631_FULL_STANDALONE,
     CASCADE_11902: _RAK4631_FULL_STANDALONE,
+    CASCADE_11903: _RAK4631_FULL_STANDALONE,
 }
 
 

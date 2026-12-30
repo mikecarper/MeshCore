@@ -775,7 +775,9 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                                 (release.CASCADE_11901, unified),
                                 (release.CASCADE_11901, standard),
                                 (release.CASCADE_11902, unified),
-                                (release.CASCADE_11902, standard)):
+                                (release.CASCADE_11902, standard),
+                                (release.CASCADE_11903, unified),
+                                (release.CASCADE_11903, standard)):
             with self.subTest(version=version, target=target):
                 ordinary = sensor_pair(target)
                 self.assertEqual(release.embedded_bootloader_targets(ordinary), [target])
@@ -796,11 +798,12 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                 with mock.patch.object(release, "verify_installer_pair") as compare:
                     receipt = release.validate_embedded_bootloader_records(
                         ordinary, embedded[1:], firmware_version=version)
-                    if version == release.CASCADE_11902:
-                        compare.assert_called_once_with(ordinary[1], embedded[1], profile["id"], "2.4.22")
+                    if version in (release.CASCADE_11902, release.CASCADE_11903):
+                        compare.assert_called_once_with(ordinary[1], embedded[1], profile["id"], boot_version)
                     else:
                         compare.assert_not_called()
-                self.assertEqual(receipt["release"], "2.4.22" if version == release.CASCADE_11902 else "2.4.13")
+                expected = {release.CASCADE_11902: "2.4.22", release.CASCADE_11903: "2.4.25"}
+                self.assertEqual(receipt["release"], expected.get(version, "2.4.13"))
                 self.assertNotIn("preview_release", receipt)
                 self.assertEqual(receipt["targets"], [target])
                 self.assertEqual(receipt["firmware_count"], 1)
@@ -1017,7 +1020,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
             with self.subTest(explicit=explicit, separate=separate), tempfile.TemporaryDirectory() as temp:
                 root, source = Path(temp), "deadbeef" + "a" * 32
                 version = ("v1.18.0.2-halo-keymind-cascade-dev" if explicit
-                           else "v1.19.0.2-halo-keymind-cascade-dev")
+                           else "v1.19.0.3-halo-keymind-cascade-dev")
                 args = ["release", "--firmware-version", version] if explicit else ["release"]
                 release_root = root / ".releases"
                 work_root = root / "work" if separate else release_root

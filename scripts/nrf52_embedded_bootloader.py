@@ -42,8 +42,10 @@ STABLE_2_4_21 = "2.4.21"
 STABLE_2_4_21_MANIFEST_SHA256 = "2d36106166b5a879142cbcc77c270acae042f1cc2990b12ee40a5d1996ae9498"
 STABLE_2_4_22 = "2.4.22"
 STABLE_2_4_22_MANIFEST_SHA256 = "7fc1bac0bfe2f15b7eb0d9d599b87f439d83d390899d19d0854570382c1239f5"
-INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22)
-INSTALLER_VERSION = STABLE_2_4_22
+STABLE_2_4_25 = "2.4.25"
+STABLE_2_4_25_MANIFEST_SHA256 = "d6399198d848a149610fc5f50f3495e9996b11ae1f375651037d2e1696df5d79"
+INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25)
+INSTALLER_VERSION = STABLE_2_4_25
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
 STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, *INSTALLER_VERSIONS)
 PREVIEW_VERSION = "2.4.13-preview.1"
@@ -96,6 +98,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_22:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_22, 0x020416FF,
                 STABLE_2_4_22_MANIFEST_SHA256, "bootloader_2_4_22_manifest.json", False)
+    if version == STABLE_2_4_25:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_25, 0x020419FF,
+                STABLE_2_4_25_MANIFEST_SHA256, "bootloader_2_4_25_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -273,11 +278,7 @@ def asset_layout(asset):
     return platforms[match[1]]
 
 
-def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
-    asset = _asset(profile, version)
-    _, boot_version, _, _, _ = catalog_settings(version)
-    if len(data) != asset["size"] or hashlib.sha256(data).hexdigest() != asset["sha256"]:
-        raise ValueError("bootloader ZIP does not match its pinned release asset")
+def _read_dfu_zip(data, *, standalone):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
         names = [entry.filename for entry in entries]
@@ -294,22 +295,42 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
         if set(document) != {"manifest"}:
             raise ValueError("invalid bootloader ZIP manifest root")
         manifest = document["manifest"]
-        if set(manifest) != {"dfu_version", "softdevice_bootloader"} or manifest["dfu_version"] != 0.5:
-            raise ValueError("expected an unsigned Legacy SoftDevice/bootloader package")
-        entry = manifest["softdevice_bootloader"]
-        if set(entry) != {"bin_file", "dat_file", "sd_size", "bl_size", "init_packet_data"}:
-            raise ValueError("invalid combined bootloader manifest entry")
+        kind = "bootloader" if standalone else "softdevice_bootloader"
+        if set(manifest) != {"dfu_version", kind} or manifest["dfu_version"] != 0.5:
+            raise ValueError("unexpected Legacy DFU bootloader package type")
+        entry = manifest[kind]
+        keys = {"bin_file", "dat_file", "init_packet_data"}
+        if not standalone:
+            keys.update(("sd_size", "bl_size"))
+        if set(entry) != keys:
+            raise ValueError("invalid bootloader manifest entry")
         if set(names) != {"manifest.json", entry["bin_file"], entry["dat_file"]}:
             raise ValueError("bootloader ZIP references do not match its members")
         if not entry["bin_file"].endswith(".bin") or not entry["dat_file"].endswith(".dat"):
             raise ValueError("bootloader ZIP has incorrect member extensions")
         firmware = archive.read(entry["bin_file"])
         packet = archive.read(entry["dat_file"])
+    _unsigned_init(packet, entry["init_packet_data"], firmware)
+    return entry, firmware
+
+
+def validate_bootloader_only_zip(data, candidate):
+    """The Nordic -bl.zip must contain just the exact validated 40 KiB loader."""
+    _, image = _read_dfu_zip(data, standalone=True)
+    if len(image) != BOOT_SIZE or image != candidate:
+        raise ValueError("standalone DFU bootloader image mismatch")
+
+
+def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
+    asset = _asset(profile, version)
+    _, boot_version, _, _, _ = catalog_settings(version)
+    if len(data) != asset["size"] or hashlib.sha256(data).hexdigest() != asset["sha256"]:
+        raise ValueError("bootloader ZIP does not match its pinned release asset")
+    entry, firmware = _read_dfu_zip(data, standalone=False)
     sd_size, bl_size = entry["sd_size"], entry["bl_size"]
     if (type(sd_size) is not int or type(bl_size) is not int or sd_size <= 0
             or sd_size % 4 or bl_size != BOOT_SIZE or sd_size + bl_size != len(firmware)):
         raise ValueError("invalid SoftDevice/bootloader payload geometry")
-    _unsigned_init(packet, entry["init_packet_data"], firmware)
     image = firmware[sd_size:]
     sys.path.insert(0, str(Path(project) / "tools/mota"))
     import motalib as ml
@@ -346,7 +367,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
             raise ValueError("internal bootloader lacks its 64 KiB hybrid RAM arena")
     if profile["storage"] == "adaptive" and ml.bootloader_optional_app_storage(image) != 0x14:
         raise ValueError("adaptive candidate lacks its exact optional storage contract")
-    if version in (STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22) and profile["storage"] == "adaptive":
+    if version in (STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25) and profile["storage"] == "adaptive":
         # The firmware looks for the spill marker directly after the RAK storage record.
         if not image.startswith(b"MOTAFS01", image.index(b"MOTASTOR") + 16):
             raise ValueError("adaptive candidate lacks the settings overflow capability")
@@ -401,12 +422,14 @@ def compact_source_hashes(profile, version=INSTALLER_VERSION):
     older = _json(Path(__file__).with_name("otafix_compact_sources.json").read_bytes())
     hashes = [older[v][profile] for v in ("2.4.15", "2.4.16", "2.4.17")]
     hashes += [pins_for(v)[profile]["image"] for v in (STABLE_2_4_18, STABLE_2_4_19)]
-    if version in (STABLE_2_4_21, STABLE_2_4_22):
+    if version in (STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25):
         # Both public 2.4.20 builds omit the label. Only the replacement
         # is an install target, but either exact image can be upgraded.
         hashes += [older["2.4.20-original"][profile], pins_for(STABLE_2_4_20)[profile]["image"]]
-    if version == STABLE_2_4_22:
+    if version in (STABLE_2_4_22, STABLE_2_4_25):
         hashes.append(pins_for(STABLE_2_4_21)[profile]["image"])
+    if version == STABLE_2_4_25:
+        hashes.append(pins_for(STABLE_2_4_22)[profile]["image"])
     if any(not re.fullmatch(r"[0-9a-f]{64}", h) or h == "0" * 64 for h in hashes):
         raise ValueError("invalid compact bootloader source digest")
     return [bytes.fromhex(h) for h in hashes]
@@ -508,7 +531,7 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     # non-standard zero-length array. The count, not the sentinel, authorizes it.
     stock_hashes = [bytes.fromhex(item["image_sha256"]) for item in stock_legacy]
     tables = {"migration_stock_sha256": stock_hashes or [bytes(32)]}
-    if version in (STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22):
+    if version in (STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25):
         header += "#define OTA_BOOTLOADER_COMPACT_SOURCES 1\n"
         tables["migration_compact_sha256"] = compact_source_hashes(profile["id"], version)
     for name, hashes in tables.items():

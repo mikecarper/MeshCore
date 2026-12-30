@@ -34,6 +34,12 @@ def catalog_filenames(version: str) -> tuple[str, str, str]:
     return stem + ".json", stem + ".SHA256SUMS.txt", stem + ".md"
 
 
+def _asset_kinds(manifest):
+    if manifest.get("version") == embedded.STABLE_2_4_25:
+        return (*ASSET_KINDS, "bootloaderZip")
+    return ASSET_KINDS
+
+
 def _asset(profile: dict, kind: str, tag: str) -> dict:
     asset = profile["files"][kind]
     if not isinstance(asset, dict):
@@ -41,6 +47,7 @@ def _asset(profile: dict, kind: str, tag: str) -> dict:
     name, size, digest = asset.get("name"), asset.get("size"), asset.get("sha256")
     prefix = profile["id"] + "_bootloader-" + tag
     expected = (re.escape("update-" + prefix + "_mbr.uf2") if kind == "uf2" else
+                re.escape(prefix + "-bl.zip") if kind == "bootloaderZip" else
                 re.escape(prefix) + r"_s140_(?:6\.1\.1|7\.3\.0)\." + kind)
     if (not isinstance(name, str) or not re.fullmatch(
             expected, name)
@@ -78,7 +85,7 @@ def _validate_catalog(manifest: dict) -> list[dict]:
                 or not isinstance(profile.get("deviceName"), str)
                 or not re.fullmatch(r"[A-Za-z0-9_]{1,15}", profile["deviceName"])
                 or not isinstance(profile.get("files"), dict)
-                or set(profile["files"]) != set(ASSET_KINDS)):
+                or set(profile["files"]) != set(_asset_kinds(manifest))):
             raise ValueError("invalid or duplicate normal bootloader profile")
         aliases = profile.get("meshcoreHardware")
         if (not isinstance(aliases, list) or not aliases
@@ -88,7 +95,7 @@ def _validate_catalog(manifest: dict) -> list[dict]:
             raise ValueError("ambiguous bootloader hardware mapping")
         ids.add(profile["id"])
         hardware.update(aliases)
-        for kind in ASSET_KINDS:
+        for kind in _asset_kinds(manifest):
             asset = _asset(profile, kind, manifest["tag"])
             if asset["name"] in names:
                 raise ValueError("duplicate bootloader asset name")
@@ -191,6 +198,12 @@ def _json_bytes(document: dict) -> bytes:
 
 
 def _readme(manifest: dict) -> bytes:
+    dfu = ("- For Nordic DFU use the matching -bl.zip with the correct S140 already installed.\n"
+           "  Back up first and be prepared to reinstall the application. The _s140_ ZIP\n"
+           "  also contains the SoftDevice and is not a bootloader-only update.\n"
+           if "bootloaderZip" in _asset_kinds(manifest) else
+           "- DFU ZIP contains the SoftDevice and bootloader; reinstall the application\n"
+           "  afterward. This is not an application DFU ZIP.\n")
     return (f"# OTAFIX {manifest['version']} standalone bootloaders\n\n"
             f"Source: https://github.com/{embedded.REPOSITORY}/releases/tag/{manifest['tag']}\n\n"
             "These normal, exact-board bootloaders apply to every application role.\n"
@@ -198,8 +211,7 @@ def _readme(manifest: dict) -> bytes:
             "No recovery, retired, blocked or hardware-pending image is included.\n\n"
             "- UF2 updates an existing compatible bootloader and requires valid hash-bound\n"
             "  application EndF metadata for its staging safety checks.\n"
-            "- DFU ZIP contains the SoftDevice and bootloader; reinstall the application\n"
-            "  afterward. This is not an application DFU ZIP.\n"
+            f"{dfu}"
             "- HEX is for SWD installation or recovery.\n\n"
             "Historical incompatible identities require their documented local migration.\n"
             "A completed copy is not proof of activation: verify the bootloader version.\n"
@@ -242,7 +254,7 @@ def _collect(manifest: dict, profiles: list[dict], project_root: Path,
                   "bootloader_sha256": _digest(candidate), "image_bytes": len(candidate),
                   "board_id": identity.board_id, "app_base": identity.app_base,
                   "softdevice_fwid": identity.softdevice_fwid, "files": {}}
-        for kind in ASSET_KINDS:
+        for kind in _asset_kinds(manifest):
             asset = _asset(profile, kind, tag)
             data = archive if kind == "zip" else read_asset(profile, kind)
             if not _verified(data, asset):
@@ -251,6 +263,8 @@ def _collect(manifest: dict, profiles: list[dict], project_root: Path,
                 _validate_hex(data, candidate)
             elif kind == "uf2":
                 _validate_uf2(data, candidate)
+            elif kind == "bootloaderZip":
+                embedded.validate_bootloader_only_zip(data, candidate)
             if write_asset is not None:
                 write_asset(asset["name"], data)
             entry = {"kind": kind, "profile": profile["id"], "name": asset["name"],
@@ -276,7 +290,7 @@ def validate_bootloader_catalog(directory: Path, *, project_root: Path = ROOT,
     inventory_name, checksums_name, readme_name = catalog_filenames(version)
     expected_names = {MANIFEST_NAME, inventory_name, checksums_name, readme_name}
     expected_names.update(_asset(profile, kind, manifest["tag"])["name"]
-                          for profile in profiles for kind in ASSET_KINDS)
+                          for profile in profiles for kind in _asset_kinds(manifest))
     if (directory.is_symlink() or not directory.is_dir()
             or {path.name for path in directory.iterdir()} != expected_names
             or any(path.is_symlink() or not path.is_file() for path in directory.iterdir())):

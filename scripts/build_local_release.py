@@ -35,12 +35,13 @@ from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       catalog_settings,
                                       load_manifest as load_bootloader_manifest,
                                       select_profile as select_bootloader_profile)
-from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, CASCADE_11902, embedded_sensor_profiles,
+from nrf52_bootloader_exceptions import (CASCADE_11803, CASCADE_11901, CASCADE_11902, CASCADE_11903,
+                                         INSTALLER_RELEASES, embedded_sensor_profiles,
                                          render_bootloader_exceptions)
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_VERSION = CASCADE_11902
+DEFAULT_VERSION = CASCADE_11903
 RADIO = {"frequency_mhz": 910.525, "bandwidth_khz": 62.5,
          "spreading_factor": 7, "coding_rate": 5}
 BOOTLOADER_ENVIRONMENT = ("MESHCORE_NRF52_EMBED_BOOTLOADER",
@@ -253,8 +254,8 @@ def preview_bootloader_catalog() -> dict:
 
 
 def release_bootloader_version(firmware_version: str | None) -> str:
-    if firmware_version == CASCADE_11902:
-        return INSTALLER_VERSION
+    if firmware_version in INSTALLER_RELEASES:
+        return INSTALLER_RELEASES[firmware_version]
     if firmware_version in (CASCADE_11803, CASCADE_11901):
         return STABLE_2_4_13
     return BOOTLOADER_VERSION

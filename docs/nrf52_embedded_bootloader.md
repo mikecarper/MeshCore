@@ -7,6 +7,14 @@
 For a standalone bootloader update, choose your exact board and storage
 layout in the [firmware picker](firmware_picker.md).
 
+The **1.19.0.3 development build** uses
+[OTAFIX 2.4.25](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.25).
+For a standalone Nordic DFU bootloader update, choose the exact board and
+storage profile's `-bl.zip` and keep its matching S140 installed.
+The `_s140_` ZIP also contains the SoftDevice. Back up the application
+and settings before updating. You may need to reinstall the application.
+The embedded upgrade path recognizes the exact normal 2.4.22 images.
+
 The [MeshCore 1.19.0.2 release](releases/1.19.0.2.md) uses OTAFIX 2.4.22
 for supported embedded updates. Ordinary firmware leaves your bootloader
 in place. For the standard and Unified RAK4631 Repeater with Full sensors,
@@ -37,7 +45,7 @@ must support this feature before you can use it for a larger update.
 
 ## Which image to use for the next LoRa update
 
-For paired builds with OTAFIX 2.4.18 through 2.4.22, `ota self`
+For paired builds with OTAFIX 2.4.18 through 2.4.22 and 2.4.25, `ota self`
 reports the same application hash after either installation. Match the
 board, role, storage layout, sensor profile and exact firmware build.
 Full and Reduced still have different hashes.
@@ -140,7 +148,7 @@ Full and Reduced sensor profiles, and separate bootloader-carrying Repeater
 and Room Server variants for hardware in the pinned normal OTAFIX catalog:
 
 ```sh
-bash build.sh release-build --firmware-version v1.19.0.2-halo-keymind-cascade-dev
+bash build.sh release-build --firmware-version v1.19.0.3-halo-keymind-cascade-dev
 ```
 
 The 1.19.0.1 build uses the stable
@@ -161,19 +169,19 @@ From the repository root, replace `TARGET` with the exact OTA-enabled nRF52840
 Repeater or Room Server target:
 
 ```sh
-bash build.sh build-firmware TARGET --with-bootloader 2.4.22 \
-  --firmware-version v1.19.0.2-halo-keymind-cascade-dev
+bash build.sh build-firmware TARGET --with-bootloader 2.4.25 \
+  --firmware-version v1.19.0.3-halo-keymind-cascade-dev
 ```
 
 For direct PlatformIO builds, the equivalent opt-in is:
 
 ```sh
-MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.22 pio run -e TARGET
+MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.25 pio run -e TARGET
 ```
 
 The generator matches the board and storage to the selected catalog and verifies
 the release asset before embedding its 40 KiB bootloader region. Host
-validation covers 23 OTAFIX 2.4.22 profiles across 41 hardware names, including SenseCAP Solar P1.
+validation covers 23 OTAFIX 2.4.25 profiles across 41 hardware names, including SenseCAP Solar P1.
 P1 uses its exact `SCAP_DFU` identity and S140 v7 layout; XIAO's `XIAO_DFU`
 identity remains separate despite the shared USB board ID.
 Unsupported profiles are refused. The usual application,
@@ -181,12 +189,12 @@ capacity and memory checks still apply: the resource adds 40 KiB plus update
 code, so some profiles will not fit. The build does not remove features or
 shrink the filesystem to make room.
 
-Opt-in 2.4.22 outputs include `-with-bootloader-2.4.22` in their names. Ordinary builds
+Opt-in 2.4.25 outputs include `-with-bootloader-2.4.25` in their names. Ordinary builds
 and their output names stay unchanged. The embedded image remains an
 application UF2/DFU package, not a combined SoftDevice/bootloader DFU package.
 
-OTAFIX 2.4.15 through 2.4.21 can omit the normal USB version label.
-The 2.4.22 installer recognizes those releases by the SHA-256 of the
+OTAFIX 2.4.15 through 2.4.22 can omit the normal USB version label.
+The 2.4.25 installer recognizes those releases by the SHA-256 of the
 entire 40 KiB bootloader for the selected board. The hashes come from the
 normal, signed OTAFIX packages, including both 2.4.20 builds. Unknown images without a label and recovery
 images remain excluded.

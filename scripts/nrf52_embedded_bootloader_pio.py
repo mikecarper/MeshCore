@@ -16,19 +16,20 @@ def configure():
     sys.path.insert(0, str(project / "scripts"))
     from nrf52_embedded_bootloader import catalog_settings, emit_resource, is_ota_receiver
     from nrf52_embedded_bootloader import INSTALLER_VERSION, INSTALLER_VERSIONS, load_manifest, select_profile
+    from nrf52_bootloader_exceptions import INSTALLER_RELEASES
+    version = requested or INSTALLER_RELEASES.get(os.environ.get("FIRMWARE_VERSION"), INSTALLER_VERSION)
     if not requested:
         from nrf52_flash_trim import flag_defines
         flags = flag_defines(env.get("BUILD_FLAGS", ()), env.get("CPPDEFINES", ()))
         if (not is_ota_receiver(flags)
                 or str(env.BoardConfig().get("build.mcu", "")).lower() != "nrf52840"):
             return
-        catalog = load_manifest(project, INSTALLER_VERSION)
+        catalog = load_manifest(project, version)
         try:
             select_profile(catalog, env["PIOENV"])
         except ValueError:
             # Unqualified hardware has no paired installer.
             return
-    version = requested or INSTALLER_VERSION
     try:
         catalog_settings(version)
     except ValueError as error:

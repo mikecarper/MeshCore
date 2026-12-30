@@ -54,8 +54,8 @@ def boot_image(*, v7=False, name=None, board_id=None, storage=None,
     return bytes(image)
 
 
-def candidate(image, *, v7=False, packet_bad=False, extras=()):
-    firmware = b"\xa5" * 4096 + image
+def candidate(image, *, v7=False, packet_bad=False, extras=(), standalone=False):
+    firmware = image if standalone else b"\xa5" * 4096 + image
     crc = binascii.crc_hqx(firmware, 0xFFFF)
     init = {"device_type": 0x52, "device_revision": 52840,
             "application_version": 0, "softdevice_req": [0x123 if v7 else 0xB6],
@@ -66,6 +66,10 @@ def candidate(image, *, v7=False, packet_bad=False, extras=()):
     document = {"manifest": {"dfu_version": 0.5, "softdevice_bootloader": {
         "bin_file": "firmware.bin", "dat_file": "firmware.dat", "sd_size": 4096,
         "bl_size": EMBED.BOOT_SIZE, "init_packet_data": init}}}
+    if standalone:
+        entry = document["manifest"].pop("softdevice_bootloader")
+        del entry["sd_size"], entry["bl_size"]
+        document["manifest"]["bootloader"] = entry
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         def member(name, data):
@@ -130,18 +134,30 @@ class EmbeddedBootloaderTest(unittest.TestCase):
         options.update(kwargs)
         return EMBED.emit_resource(self.project, target, self.project / "generated", **options)
 
+    def test_bootloader_only_dfu_must_match_the_combined_image(self):
+        image = boot_image(boot_version=0x020419FF)
+        standalone = candidate(image, standalone=True)
+        EMBED.validate_bootloader_only_zip(standalone, image)
+        with self.assertRaisesRegex(ValueError, "image mismatch"):
+            EMBED.validate_bootloader_only_zip(standalone, boot_image(boot_version=0x020416FF))
+        with self.assertRaisesRegex(ValueError, "package type"):
+            EMBED.validate_bootloader_only_zip(candidate(image), image)
+        with self.assertRaisesRegex(ValueError, "init metadata/firmware CRC"):
+            EMBED.validate_bootloader_only_zip(candidate(image, standalone=True, packet_bad=True), image)
+
     def test_rak_2419_and_2420_require_settings_spill_after_the_storage_marker(self):
         for version, spill in (("2.4.18", False), ("2.4.19", False), ("2.4.19", True),
                                ("2.4.20", False), ("2.4.20", True),
                                ("2.4.21", False), ("2.4.21", True),
-                               ("2.4.22", False), ("2.4.22", True)):
+                               ("2.4.22", False), ("2.4.22", True),
+                               ("2.4.25", False), ("2.4.25", True)):
             with self.subTest(version=version, spill=spill):
                 catalog = EMBED.load_manifest(version=version)
                 item = next(p for p in catalog["profiles"] if p["id"] == "wiscore_rak4631_auto")
                 image = boot_image(boot_version=EMBED.catalog_settings(version)[1], spill=spill)
                 archive = candidate(image)
                 item["files"]["zip"].update(size=len(archive), sha256=hashlib.sha256(archive).hexdigest())
-                if version in ("2.4.19", "2.4.20", "2.4.21", "2.4.22") and not spill:
+                if version in ("2.4.19", "2.4.20", "2.4.21", "2.4.22", "2.4.25") and not spill:
                     with self.assertRaisesRegex(ValueError, "settings overflow"):
                         EMBED.validate_candidate_zip(archive, item, version=version)
                 else:
