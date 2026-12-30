@@ -100,6 +100,7 @@ the corresponding feature:
 | Command | Result |
 |---|---|
 | `stats-core`, `stats-radio`, `stats-radio-diag`, `stats-packets` | Runtime diagnostics |
+| [`get radio.noise.interval`, `set radio.noise.interval <seconds>`](cli_commands.md#radio-noise-interval) | RadioLib noise-floor measurements. Use 2–900 seconds or 0 for automatic timing. Reboot restores automatic timing. |
 | `get public.key` | Read-only node identity public key; Companion returns `> ` followed by 64 uppercase hex characters |
 | `get prv.key` | Node identity private key; Companion requires private key export enabled in the build |
 | `get password` | Infrastructure admin password; ESP32 WiFi Companion reports management-password status without revealing it; other Companions report no admin password |

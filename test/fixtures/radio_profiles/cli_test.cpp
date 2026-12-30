@@ -1294,6 +1294,34 @@ static void regionalMediaMeshPresets() {
 }
 
 int main(int argc, char** argv) {
+  for (bool infrastructure : {false, true}) {
+    Fixture f(infrastructure);
+    f.cmd("set radio.noise.interval 2", false);
+    assert(strstr(f.cmd("get radio.noise.interval"), "unsupported"));
+    f.radio.p.noise_floor_interval_s = 0;
+    assert(!strcmp(f.cmd("get radio.noise.interval"), "> auto"));
+    const auto files = f.fs.files;
+    f.cmd("set radio.noise.interval 2");
+    assert(!strcmp(f.cmd("get radio.noise.interval"), "> 2"));
+    f.cmd("set radio.noise.interval 900");
+    assert(!strcmp(f.cmd("get radio.noise.interval"), "> 900"));
+    g_mock_millis = UINT32_MAX - 4000;
+    f.cmd("set radio.noise.interval 5");
+    assert(f.radio.p.noise_floor_next_ms == g_mock_millis);
+    ++g_mock_millis;
+    f.cmd("set radio.noise.interval 5");
+    for (const char* invalid : {"", "1", "-5", "901", "65538", "4294967296",
+                                "5.0", "2s", "5s", "5 extra", "auto"}) {
+      char command[64];
+      snprintf(command, sizeof(command), "set radio.noise.interval %s", invalid);
+      f.cmd(command, false);
+    }
+    assert(f.radio.p.noise_floor_next_ms == g_mock_millis - 1);
+    assert(!strcmp(f.cmd("get radio.noise.interval"), "> 5"));
+    f.cmd("set radio.noise.interval 0");
+    assert(!strcmp(f.cmd("get radio.noise.interval"), "> auto"));
+    assert(f.fs.files == files);
+  }
 #if MESH_ENABLE_RELAY_DAYLIGHT
   {
     Fixture f(true);

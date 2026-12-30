@@ -84,11 +84,12 @@ separately as `last_rssi`.
   single profile. The CPU can sleep between samples. If RXPS is active,
   the receiver temporarily listens continuously during collection.
 
-With one receive profile and `powersaving on`, a successful reading starts a
-five-minute wait before the next routine collection. This applies to Repeater,
-Room Server, Companion and Sensor even while USB or another service keeps the
-processor awake. The setting is independent of `radio.rxps`. A busy channel can
-delay publication beyond five minutes.
+With automatic timing (`0`), one receive profile and `powersaving on`, a
+successful reading starts a five-minute wait before the next routine
+collection. This applies to Repeater, Room Server, Companion and Sensor even
+while USB or another service keeps the processor awake. The setting is
+independent of `radio.rxps`. A busy channel can delay publication beyond
+five minutes.
 
 With `powersaving off`, the V4 and V4 R8 single-profile collector with RXPS off
 again accepts the dispatcher's two-second refresh requests. Other boards using
@@ -106,6 +107,19 @@ a fresh baseline immediately.
 
 Use packet reception tests to compare sensitivity. A cached RSSI estimate
 also reflects the estimator, the local RF activity, and the receiver gain.
+
+### Testing a fixed interval
+
+Use [`set radio.noise.interval 2`](cli_commands.md#radio-noise-interval) to
+request a measurement every two seconds. You can choose any whole number
+from 2 through 900 seconds. This overrides the routine wait for both single
+and dual profiles. Each collection still needs 64 accepted samples per
+profile. If a collection is in progress, the receiver continues it and
+skips that request. With RXPS enabled, more frequent continuous listening
+can increase power use.
+
+Check the interval with `get radio.noise.interval`. Run
+`set radio.noise.interval 0` or reboot to restore automatic timing.
 
 ### Heltec V4.3 weak reception on 1.18.0.2
 

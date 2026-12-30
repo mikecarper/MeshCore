@@ -2396,7 +2396,14 @@ void RadioLibWrapper::requestPeriodicNoiseFloorRefresh() {
 void RadioLibWrapper::requestNoiseFloorRefresh() {
   // Dispatcher ticks, passive retries and history requests share this gate.
   // A forced RF-path change starts its own baseline in recalibrateNoiseFloor().
-  if (_profiles.enabled()) {
+  if (_profiles.noise_floor_interval_s > 0) {
+    const uint32_t now = millis();
+    if (int32_t(now - _profiles.noise_floor_next_ms) < 0) return;
+    // Time requests from their start. Skip missed periods and preserve any
+    // unfinished block, including a V4 result waiting for publication.
+    _profiles.noise_floor_next_ms = now + uint32_t(_profiles.noise_floor_interval_s) * 1000;
+    if (_nf_refresh_requested) return;
+  } else if (_profiles.enabled()) {
     // A timeout also ends a scan window. A continuously busy profile must
     // not repeatedly slow the scanner. Timestamp zero is valid at rollover.
     if (_nf_refresh_attempted && uint32_t(millis() - _nf_last_calib) < NF_PROFILE_REFRESH_INTERVAL_MS) return;
@@ -3505,6 +3512,8 @@ void RadioLibWrapper::loop() {
   if (serviceCarrierWave()) return;
 #endif
   if (servicePrimaryProfileRecovery()) return;
+  // Odd-second intervals must run independently of the dispatcher's 2 s tick.
+  if (_profiles.noise_floor_interval_s > 0) requestNoiseFloorRefresh();
   if (_profiles.enabled()) {
     const unsigned long now = millis();
     checkReceiveMode(static_cast<uint32_t>(now));
@@ -3952,6 +3961,12 @@ bool RadioLibWrapper::getNoiseFloorWakeDelay(uint32_t now, uint32_t& delay_ms) c
 #if MESH_ENABLE_TX_BEACONS
   if (_beacon_owned) return false;
 #endif
+  if (_profiles.noise_floor_interval_s > 0 && !_nf_refresh_requested && !_nf_calib_active
+      && !_cw_active && state == STATE_RX && !_profiles.enabled()) {
+    const int32_t remaining = int32_t(_profiles.noise_floor_next_ms - now);
+    delay_ms = remaining > 0 ? uint32_t(remaining) : 0;
+    return true;
+  }
 #if MC_AGESSAMAN_NOISE_FLOOR_EXACT
   if (usesAgessamanNoiseFloor()) {
     if (_cw_active || state != STATE_RX

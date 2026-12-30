@@ -264,8 +264,8 @@ or proof of a loss-free radio link.
 
 ## Noise-floor sampling and sleep
 
-Startup still collects a complete baseline promptly: 64 accepted samples,
-at least 50 ms apart, after the radio frontend has settled. Collection keeps
+At startup the guarded estimator collects 64 accepted samples at least
+25 ms apart after the radio frontend has settled. Collection keeps
 the radio in continuous RX when needed, but the CPU may sleep between reads.
 Pending packet interrupts retain their normal receive owner. Rejected readings
 retry at 50 ms intervals, and the existing 30-second collection timeout bounds
@@ -278,7 +278,11 @@ immediate recalibration. Adaptive AGC maintenance with an unchanged RF path
 retains a valid baseline and its existing refresh deadline; it does not cancel
 a pending collection or postpone a failed-sample retry. Legacy fixed-cadence
 AGC resets still request recalibration.
-Dual-profile scanning keeps its existing timing and calibration policy.
+Dual-profile scanning normally collects a new reading every 15 minutes.
+For a power comparison, leave [noise-floor timing](cli_commands.md#radio-noise-interval)
+on `0` (automatic). Short test intervals can keep the receiver awake more often.
+See [noise-floor measurement](radio_agc.md#how-the-noise-floor-is-measured)
+for the separate Heltec V4 and V4 R8 collector.
 
 ESP32 timed sleep uses a millisecond timer capped at the next sample deadline.
 Repeater, Room and Sensor also preserve millisecond queue, retry, RS232 standby,

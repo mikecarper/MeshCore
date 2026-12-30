@@ -126,6 +126,14 @@ class RadioProfiles {
   bool infrastructure_replies = false;
   uint8_t reply_tx = RADIO_TX_AUTO;  // authenticated admin CLI replies only
   bool reply_force = false;
+  // Runtime only, shared by both profiles. Drivers with a sampler opt in at 0 (automatic).
+  int16_t noise_floor_interval_s = -1;
+  uint32_t noise_floor_next_ms = 0;
+  void setNoiseFloorInterval(uint16_t seconds, uint32_t now) {
+    if (noise_floor_interval_s == seconds) return;
+    noise_floor_interval_s = seconds;
+    noise_floor_next_ms = now;  // Start the new cadence on the next receive loop.
+  }
   uint8_t adminReplyTxPolicy(uint8_t origin, bool local) const {
     if (local) return reply_tx;
     // Keep a reply on the primary channel that received the command.

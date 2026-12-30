@@ -75,6 +75,32 @@ int main(int argc, char** argv) {
         assert(w._nf_refresh_requested && !w._noise_floor_valid);
       }
     }
+  } else if (!std::strcmp(scenario, "interval")) {
+    w.setNoiseFloorPowerSaving(true);
+    quietBlock(w); w.loop();
+    w._profiles.setNoiseFloorInterval(5, now_ms);
+    quietBlock(w, -103);
+    assert(w.EXACT_COLLECTOR.pendingPublication());
+    now_ms += 5000;
+    w.triggerNoiseFloorCalibrate(7);
+    w.loop();
+    assert(w._noise_floor == -103 && !w._nf_refresh_requested);
+    uint32_t wait;
+    assert(w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 5000);
+    for (unsigned i = 0; i < 2; ++i) {
+      now_ms += 2000;
+      w.triggerNoiseFloorCalibrate(7);
+      w.loop();
+      assert(!w._nf_refresh_requested);
+    }
+    now_ms += 1000;
+    quietBlock(w, -105); w.loop();
+    assert(w._noise_floor == -105 && !w._nf_refresh_requested);
+    w._profiles.setNoiseFloorInterval(0, now_ms);
+    assert(!w.getNoiseFloorWakeDelay(now_ms, wait));
+    now_ms += 5000;
+    w.triggerNoiseFloorCalibrate(7); w.loop();
+    assert(!w._nf_refresh_requested);
   } else if (!std::strcmp(scenario, "ownership")) {
     w.events.record();
     for (unsigned i = 0; i < 100; ++i) w.loop();

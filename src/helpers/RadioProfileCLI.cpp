@@ -1404,6 +1404,24 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
   memcpy(key, text, n); key[n] = 0;
   const char* args = text + n;
   while (*args == ' ' || *args == '\t') ++args;
+  if (!strcmp(key, "radio.noise.interval")) {
+    auto* profiles = radio_ ? radio_->profiles() : nullptr;
+    uint32_t seconds;
+    if (!profiles || profiles->noise_floor_interval_s < 0) {
+      cli::formatError(reply, capacity, "unsupported");
+    } else if (verb == Get && !*args) {
+      if (profiles->noise_floor_interval_s == 0) snprintf(reply, capacity, "> auto");
+      else snprintf(reply, capacity, "> %d", profiles->noise_floor_interval_s);
+    } else if (verb == Set && cli::parseUnsignedIntegerStrict(args, seconds)
+               && seconds != 1 && seconds <= 900) {
+      profiles->setNoiseFloorInterval(static_cast<uint16_t>(seconds), millis());
+      if (seconds) snprintf(reply, capacity, "OK - %u s until reboot", static_cast<unsigned>(seconds));
+      else snprintf(reply, capacity, "OK - auto");
+    } else {
+      cli::formatError(reply, capacity, "use 0 (auto) or 2-900 seconds");
+    }
+    return true;
+  }
 #if !defined(COMPANION_RADIO_FULL) && !MESH_ROLE_COMPANION
 #if !MESH_ENABLE_FLOOD_PROFILE_POLICY
   if (!strcmp(key, "radio.flood") || !strcmp(key, "radio2.flood")) {

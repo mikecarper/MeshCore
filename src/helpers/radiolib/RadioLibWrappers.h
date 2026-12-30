@@ -603,6 +603,7 @@ protected:
           last_radio_interrupt_millis = 0;
           _cad_enabled = false;
           _cad_scan_timeout_override_ms = 0;
+          _profiles.noise_floor_interval_s = 0;
         }
 
   // Concrete wrappers detach their callbacks before base destruction. A

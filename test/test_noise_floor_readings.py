@@ -94,6 +94,59 @@ int main(int argc, char** argv) {
     w.loop();
     assert(!w._nf_refresh_requested);
     assert(reading(w, 0, -120) == second);
+  } else if (!strcmp(scenario, "interval")) {
+    for (uint16_t seconds : {2, 5, 900})
+    for (bool rxps : {false, true}) for (bool saving : {false, true}) {
+      RadioLibWrapper w;
+      baseline(w);
+      w.setNoiseFloorPowerSaving(saving);
+      w._rx_ps_enabled = w._rx_ps_armed = rxps;
+      w.rssi = -116;
+      const uint32_t interval = seconds * 1000U;
+      now_ms = 0U - interval; // The next deadline will be exactly zero.
+      w._profiles.setNoiseFloorInterval(seconds, now_ms);
+      uint32_t wait = 0;
+      for (unsigned block = 1; block <= 3; ++block) {
+        const uint32_t start = now_ms;
+        assert(w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 0);
+        // Only service the receive loop at the deadline, including odd seconds.
+        for (unsigned ms = 0; ms < 1900; ++ms, ++now_ms) {
+          w.loop();
+          if (w.state == STATE_IDLE) w.startRecv();
+        }
+        assert(!w._nf_refresh_requested && w._rx_ps_armed == rxps);
+        assert(w.reads == block * NoiseFloorEstimator::SAMPLE_COUNT);
+        assert(uint32_t(w._nf_published_at[0] - start) < 2000);
+        assert(w.getNoiseFloorWakeDelay(now_ms, wait) && wait == interval - 1900);
+        now_ms += wait - 1;
+        w.triggerNoiseFloorCalibrate(7);
+        w.requestNoiseFloorMeasurement();
+        w.loop();
+        assert(!w._nf_refresh_requested && w.getNoiseFloorWakeDelay(now_ms, wait) && wait == 1);
+        ++now_ms;
+      }
+      w._profiles.setNoiseFloorInterval(0, now_ms);
+      assert(!w.getNoiseFloorWakeDelay(now_ms, wait));
+      // Automatic mode may already be due after a long interval.
+      w.triggerNoiseFloorCalibrate(7);
+      assert(w._nf_refresh_requested == (seconds == 900));
+    }
+    RadioLibWrapper w;
+    dual(w); baseline(w);
+    w._profiles.setNoiseFloorInterval(2, now_ms);
+    w.loop();
+    assert(w._nf_refresh_requested && w._nf_window_armed);
+    const auto deadline = w._nf_calib_deadline;
+    fill(w._floor_estimator, -120);
+    now_ms += 400;
+    w.triggerNoiseFloorCalibrate(7);
+    assert(w._floor_estimator.complete() && w._nf_calib_deadline == deadline);
+    fill(w._secondary_floor_estimator, -118);
+    w.loop();
+    assert(reading(w, 0, -120) == now_ms && reading(w, 1, -118) == now_ms);
+    w._profiles.setNoiseFloorInterval(0, now_ms);
+    w.triggerNoiseFloorCalibrate(7);
+    assert(!w._nf_refresh_requested);
   } else if (!strcmp(scenario, "dual")) {
     RadioLibWrapper w;
     dual(w); baseline(w);
@@ -330,6 +383,9 @@ class NoiseFloorReadingTests(unittest.TestCase):
 
     def test_single_only_successful_publications_advance_timestamp(self):
         self.run_case("single")
+
+    def test_interval_requests_preserve_power_settings_and_unfinished_scans(self):
+        self.run_case("interval")
 
     def test_dual_publication_timestamps_remain_independent(self):
         self.run_case("dual")

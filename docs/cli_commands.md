@@ -939,9 +939,37 @@ signal-strength meter and will not show an unmodulated carrier; see the
 
 For how the cached noise floor is calculated on each receiver path, see
 [noise-floor measurement](radio_agc.md#how-the-noise-floor-is-measured).
+To change how often the radio measures the noise floor, see
+[noise-floor measurement interval](#radio-noise-interval).
 
 **Local connection only:** USB, direct network CLI, or Companion binary
 command `0x42` where the role supports the command; unavailable over LoRa.
+
+---
+
+<a id="radio-noise-interval"></a>
+### Noise-floor measurement interval
+
+On RadioLib builds, use `0` for automatic timing or a whole number from
+`2` to `900` for a fixed interval in seconds. Omit the `s` suffix.
+These commands start a five-second test and read back the setting.
+
+```text
+set radio.noise.interval 5
+get radio.noise.interval
+```
+
+The reply is `> 5`. The receiver requests the first measurement on the next
+receive loop and another every five seconds. If a measurement is still in
+progress, the receiver skips that request. Check `noise_floor` in
+[`stats-radio`](#stats-radio) over USB or a direct network connection for
+the latest completed measurement.
+
+Run `set radio.noise.interval 0` or reboot to restore automatic timing.
+In this mode, `get radio.noise.interval` returns `> auto`.
+
+Short intervals can increase power use. The setting leaves the saved power
+settings, estimator and 15-minute noise-floor history interval unchanged.
 
 ---
 
@@ -4825,7 +4853,8 @@ While `max` is active, `get powersaving.poll.ms` and ESP32 `get cpu.freq`
 show the settings in use. Run `set powersaving on` before editing either
 setting. Active USB, logging and network services can keep the hardware awake.
 
-With one receive profile, `powersaving on` also spaces routine noise-floor
+With [automatic noise-floor timing](#radio-noise-interval) and one receive
+profile, `powersaving on` also spaces routine noise-floor
 collections five minutes apart after a successful reading, even with USB
 connected. This includes the Heltec V4 and V4 R8. With radio2 enabled, both
 profiles are measured together every 15 minutes with power saving on or off.

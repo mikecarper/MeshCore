@@ -27,7 +27,7 @@ inline bool maintenanceReadAllowed(const char* command) {
     "get radio", "get radio.chip", "get freq", "get tx", "get af", "get dutycycle",
     "get rxdelay", "get txdelay", "get direct.txdelay", "get int.thresh",
     "get path.hash.mode", "get multi.acks", "get powersaving",
-    "get radio.preamble", "get radio.mode", "get radio.fast",
+    "get radio.preamble", "get radio.mode", "get radio.noise.interval", "get radio.fast",
     "get radio.fast.fs", "get radio.fast.warm", "get radio.fast.packet",
     "get radio.fast.buffer", "get radio.rxps", "get radio.rxps.config",
     "get radio.rxps.status", "get rxps.wd", "get agc", "get agc.reset.interval",

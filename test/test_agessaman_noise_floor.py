@@ -198,6 +198,9 @@ int main() {
     def test_power_saving_rest_after_publication_covers_all_routine_requests(self):
         self.run_case("powersaving")
 
+    def test_interval_override_respects_pending_publication(self):
+        self.run_case("interval")
+
     def test_real_wrapper_preserves_irq_and_packet_ownership(self):
         self.run_case("ownership")
 
