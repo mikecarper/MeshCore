@@ -1,4 +1,5 @@
 """Exercise actual production fast-RX methods and invalidation state."""
+import configparser
 from pathlib import Path
 import unittest
 import test_sx1262_batched_modulation as compiler
@@ -9,6 +10,54 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FastProfileSwitchTests(unittest.TestCase):
     compile_run = compiler.BatchedModulationTests.compile_run
+
+    def test_gat562_30s_radio_flags(self):
+        config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
+        config.read(ROOT / "variants/gat562_30s_mesh_kit/platformio.ini")
+        board = "GAT562_30S_Mesh_Kit"
+        # The patched 0x9B retune timed out on this board during radio2 scans.
+        board_flags = config[board]["build_flags"].splitlines()
+        self.assertIn("-D MC_SX1262_PRAM_RETUNE=0", board_flags)
+        self.assertIn("-D MESH_PRIMARY_AUTO_PREAMBLE=32", board_flags)
+        for name in config.sections():
+            if name.startswith("env:"):
+                with self.subTest(env=name):
+                    self.assertEqual(config[name]["extends"], board)
+                    flags = config[name].get("build_flags")
+                    if flags is not None:
+                        self.assertIn("${GAT562_30S_Mesh_Kit.build_flags}", flags.splitlines())
+                        self.assertNotIn("MC_SX1262_PRAM_RETUNE", flags)
+                        self.assertNotIn("MESH_PRIMARY_AUTO_PREAMBLE", flags)
+
+    def test_primary_default_survives_scan_without_overriding_radio2_or_user_settings(self):
+        self.compile_run(r"""
+#define MESH_PRIMARY_AUTO_PREAMBLE 32
+#include <RadioProfiles.h>
+#include <cassert>
+int main() {
+  mesh::RadioProfiles p;
+  p.primary = {910.525f, 62.5f, 0, 7, 5};
+  assert(p.preamble(0, 16) == 32);
+  p.secondary.params = {906.525f, 62.5f, 0, 7, 5};
+  p.secondary.mode = mesh::RadioProfileMode::RxTx;
+  assert(p.preamble(0, 32) == 32);
+  assert(p.preamble(1, 32) == mesh::RadioProfiles::MaxAutomaticPreamble);
+  for (unsigned i = 0; i < mesh::RadioProfiles::SwitchTestSamplesPerDirection; ++i) {
+    p.sampleSwitch(0, 1, 7325);
+    p.sampleSwitch(1, 0, 7325);
+  }
+  assert(p.chirpTiming().preamble[0] == 40);
+  assert(p.preamble(0, 32) == 32);
+  assert(p.preamble(1, 32) == 32);
+  p.secondary.params.preamble = 96;
+  assert(p.preamble(1, 32) == 96 && p.preamble(0, 32) == 32);
+  p.primary.preamble = 48;
+  assert(p.preamble(0, 32) == 48 && p.preamble(1, 32) == 96);
+  p.primary.preamble = 0;
+  p.primary.protocol = mesh::RadioProfileProtocol::Meshtext;
+  assert(p.preamble(0, 32) == 16);
+}
+""")
 
     def test_frequency_patch_compatibility_calibration_and_fallback(self):
         src = (ROOT / "src/helpers/radiolib/CustomSX1262.h").read_text()

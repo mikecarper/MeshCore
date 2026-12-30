@@ -367,6 +367,12 @@ class RadioProfiles {
     // MeshCore's scan recommendations must never silently lengthen it.
     if (p.protocol == RadioProfileProtocol::Meshtext) return 16;
     if (p.preamble) return p.preamble;
+#if defined(MESH_PRIMARY_AUTO_PREAMBLE)
+    // Keep the primary network's wire preamble stable through radio2 startup
+    // and calibration. Timing diagnostics still report the measured need.
+    if (profile == 0 && p.protocol == RadioProfileProtocol::MeshCore)
+      return MESH_PRIMARY_AUTO_PREAMBLE;
+#endif
     if (!enabled()) return single_profile_default;
     // A foreign profile cannot teach MeshCore peers our scan timing. Keep
     // the normal network's canonical TX preamble (including during startup),

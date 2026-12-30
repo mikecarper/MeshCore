@@ -1279,11 +1279,17 @@ the role. Getters include the preamble. Omit it, or use `auto`/`0`, to calculate
 it automatically. Explicit values are used as entered, subject to the radio's
 limits and safe airtime arithmetic.
 
-Automatic dual-profile preambles round **up to a multiple of eight**, with a
+On the GAT562 30S Mesh Kit, `auto` uses 32 symbols for the primary MeshCore
+`radio`, including while radio2 starts and scans. An explicit primary
+preamble takes precedence. `radio2` can use a longer preamble independently.
+`get radio2.timing` still reports the measured recommendation if it exceeds
+32 symbols. Check `get radio2.status` for the effective preambles.
+
+Scan-adjusted preambles round **up to a multiple of eight**, with a
 32-symbol minimum and a 512-symbol maximum. When a second profile activates,
 the radio first self-tests four successful RX-to-RX switches in each direction
 using the actual tuples. It defers the test while receiving, transmitting or
-busy, and never counts a failed switch. The 512-symbol automatic preamble is
+busy, and never counts a failed switch. The 512-symbol scan preamble is
 provisional until the test completes. The largest successful hop, rounded up
 with a **10% guard**, then supplies the per-switch allowance for both the
 automatic preambles and the scan dwell. There is no fixed switch-time floor.
@@ -1524,7 +1530,9 @@ physical radio and both profiles. They are shared by the same CLI roles as
 Integrated STM32WL builds omit these controls because their radio interface
 does not support the tuning features.
 
-SX1262 builds automatically use the radio’s patch RAM (PRAM) for warm receive
+The GAT562 30S Mesh Kit and Heltec V4 use native SX1262 frequency changes
+because the patch RAM (PRAM) retune can stall or time out on these boards.
+Other SX1262 builds automatically use PRAM for warm receive
 profile changes on ROM revision `SX1261 V2D 2D02`. The retune accepts the
 configured frequency and reads it back before resuming reception. Other ROM
 revisions, cold starts, and frequency jumps of 20 MHz or more use RadioLib’s
