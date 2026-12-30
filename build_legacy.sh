@@ -4679,6 +4679,9 @@ apply_rak_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
         # Reuse bounded GPS math to keep the full sensor image inside OTAFIX.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1"
+        # As on the GPS model, SX1262 Morse samples RSSI. Packet RX and
+        # direct-route messages do not use RadioLib's raw bit capture.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1"
         apply_nrf52_slot_size_flags
       fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1"

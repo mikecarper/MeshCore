@@ -1358,12 +1358,23 @@ int main() {
     auto* waiting=quiet.d.obtainNewPacket();
     waiting->header=ROUTE_TYPE_DIRECT; waiting->payload_len=1; waiting->payload[0]=87;
     assert(quiet.d.sendPacket(waiting,1));
-    for (unsigned t : {101U,150U,35000U,60099U,60100U,60149U}) {
+    for (unsigned t : {101U,150U,35000U,60099U,60100U}) {
       quiet.loop(t);
       assert(!quiet.r.calls && quiet.m.getOutboundTotal()==1);
     }
+    // The first control slot opens after the queued packet's 60 s lifetime.
+    quiet.loop(60101);
+    assert(!quiet.r.calls && quiet.m.getOutboundTotal()==0 && quiet.m.getFreeCount()==5);
+    assert(quiet.d.getNumExpired()==1 && quiet.d.failed==1);
+    auto* fresh=quiet.d.obtainNewPacket();
+    assert(fresh);
+    fresh->header=ROUTE_TYPE_DIRECT; fresh->payload_len=1; fresh->payload[0]=88;
+    assert(quiet.d.sendPacket(fresh,1));
+    quiet.loop(60149);
+    assert(!quiet.r.calls && quiet.m.getOutboundTotal()==1);
     quiet.loop(60150);
     assert(quiet.r.calls==1 && quiet.r.tx.size()==10 && quiet.r.tx[0]==0x2e);
+    assert(quiet.m.getOutboundTotal()==1 && quiet.d.getNumExpired()==1 && quiet.d.failed==1);
     // Only FHSS control requests lack usable slot timing. Normal requests,
     // encrypted traffic and ACKs all supply the same radio-level sample.
     for (unsigned type : {PAYLOAD_TYPE_REQ, PAYLOAD_TYPE_ACK, PAYLOAD_TYPE_TXT_MSG,
@@ -1514,13 +1525,17 @@ int main() {
       h.start({},mode,100); h.beginSync(100,0);
       h.capture(h.frequencyHz(1)/1e6f,215,100); assert(h.acceptSample(215));
       h.capture(h.frequencyHz(2)/1e6f,615,100); assert(h.acceptSample(615));
+      // Queue fresh work just before lock loss so this exercises a failed
+      // radio start, independently of the shorter outbound lifetime.
+      const uint32_t tx=615+h.lockHoldMs()-105;
+      station.loop(tx-1);
       auto* packet=station.d.obtainNewPacket();
       packet->header=ROUTE_TYPE_DIRECT; packet->payload_len=1; packet->payload[0]=42;
       assert(station.d.sendPacket(packet,1));
       station.r.outcomes={Radio::Unknown};
-      const uint32_t tx=615+h.lockHoldMs()-105;
       station.loop(tx);
-      assert(station.r.calls==1 && !station.d.failed && station.m.getFreeCount()==4);
+      assert(station.r.calls==1 && !station.d.failed && !station.d.getNumExpired()
+             && station.m.getFreeCount()==4);
       station.r.receiving=false;
       station.loop(tx+201);
       assert(!strcmp(h.status(),"search") && station.d.failed==1 && station.m.getFreeCount()==5);
