@@ -448,8 +448,8 @@ class CustomSX1262 : public SX1262 {
       uint16_t errors = 0;
       int16_t rc = readClockErrors(errors);
       if (rc != RADIOLIB_ERR_NONE) return rc;
-      // The GAT562 can latch XOSC_START_ERR across native sleep even on
-      // successful packet reception at 6000 us. Restore normal timing now.
+      // SX1262 radios can latch XOSC_START_ERR across native sleep even
+      // after successful reception. Restore normal timing on every board.
       // Probe the selected delay at the next arm, outside the RX/TX path.
       if (errors & RADIOLIB_SX126X_XOSC_START_ERR) {
         if (clock.checked) ++clock.wakeFlags;

@@ -57,9 +57,10 @@ public:
   }
 
   // RadioLibWrapper::idle() resets RX state but discards the return value.
-  using SX1262::standby;
+  using CustomSX1262::standby;
   int16_t standby() override {
-    int16_t err = SX1262::standby();
+    // Include RXPS clock restoration in the result checked before PA setup.
+    int16_t err = CustomSX1262::standby();
     _standbyOk = err == RADIOLIB_ERR_NONE;
     return err;
   }

@@ -67,7 +67,7 @@ def replace_source(env, node):
         return node
     flags = definitions(env)
     cold = (key == "modules/SX126x/SX126x.cpp" and "MC_SX1262_NORMAL_TCXO_US" in flags
-            and flags.get("RADIO_CLASS") in ("CustomSX1262", "UniversalLoRaRadio"))
+            and flags.get("RADIO_CLASS") in ("CustomSX1262", "WioTrackerL1Radio", "UniversalLoRaRadio"))
     resident = enabled(env)
     if not cold and not resident:
         return node

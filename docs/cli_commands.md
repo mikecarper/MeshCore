@@ -3311,10 +3311,11 @@ set radio.rxps <rx_us> <sleep_us>
   at boot. The radio checks startup at initialization and before the first
   duty cycle after a change.
   - `wake_flags` counts isolated oscillator flags when leaving a checked
-    duty cycle. Some radios, including the GAT562, can report one even
-    after receiving a packet. The radio restores normal timing and checks
+    duty cycle. An SX1262 can report one even after receiving a packet.
+    The radio restores normal timing and checks
     a fresh oscillator start before the next duty cycle. Rising
     `wake_flags` with `check=ok` and `faults=0` needs no settings change.
+    See the [SX1262 bench results](test-results/sx1262_rxps_2026-12-30.md).
   - `faults` counts confirmed failures of that start test. A failure holds
     continuous RX at 6000 us, which can use more power. Set the delay again
     to retry or reboot. Check `get radio.rxps.status` for the actual receive

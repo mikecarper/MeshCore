@@ -58,7 +58,8 @@ class RadioCommandCodeTests(unittest.TestCase):
             src.write_text(original)
             digest = hashlib.sha256(original.encode()).hexdigest()
             with mock_patch.dict(COMMAND.SOURCES, {key: (digest, [("int f()", 1)])}):
-                for driver in ("CustomSX1262", "UniversalLoRaRadio", "CustomSX1268", "CustomLR1110"):
+                for driver in ("CustomSX1262", "WioTrackerL1Radio", "UniversalLoRaRadio",
+                               "CustomSX1268", "CustomLR1110"):
                     for iram in (False, True):
                         with self.subTest(driver=driver, iram=iram):
                             env = Env("MC_ESP32_RADIO_COMMAND_CODE", root / "build")
@@ -68,7 +69,7 @@ class RadioCommandCodeTests(unittest.TestCase):
                                                        ("MC_SX1262_NORMAL_TCXO_US", 6000)])
                             output = COMMAND.replace_source(env, Node(src)).path.read_text()
                             self.assertEqual("MC_SX1262_NORMAL_TCXO_US" in output,
-                                             driver in ("CustomSX1262", "UniversalLoRaRadio"))
+                                             driver in ("CustomSX1262", "WioTrackerL1Radio", "UniversalLoRaRadio"))
                             self.assertEqual("IRAM_ATTR" in output, iram)
                             self.assertIn("setTCXO(0)", output)
                             self.assertEqual(src.read_text(), original)

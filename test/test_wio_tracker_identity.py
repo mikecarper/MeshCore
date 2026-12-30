@@ -13,7 +13,9 @@ STUB_ARDUINO = r"""
 #pragma once
 #include <cstdint>
 constexpr int AR_INTERNAL = 0, PIN_VBAT_READ = 1;
+constexpr int SX126X_POWER_EN = 2, LOW = 0;
 constexpr float ADC_MULTIPLIER = 2.0f, AREF_VOLTAGE = 3.3f;
+inline void digitalWrite(int, int) {}
 inline void analogReadResolution(int) {}
 inline void analogReference(int) {}
 inline void delay(int) {}
@@ -30,10 +32,8 @@ public:
   virtual bool supportsBatteryCalibration() const { return false; }
   virtual uint16_t getBattMilliVolts() { return 0; }
   virtual const char* getManufacturerName() const = 0;
-  virtual bool setLoRaFemPaGainEnabled(bool) { return false; }
-  virtual bool isLoRaFemPaGainEnabled() const { return false; }
-  virtual bool canControlLoRaFemPaGain() const { return false; }
-  virtual void powerOff() {}
+  virtual bool handleCommand(const char*, uint32_t, char*) { return false; }
+  virtual void shutdownPeripherals() {}
   uint16_t calibrateBatteryMillivolts(float value) { return value; }
 };
 class NRF52BoardDCDC : virtual public NRF52Board {};
@@ -60,7 +60,7 @@ class WioTrackerIdentityTests(unittest.TestCase):
 void WioTrackerL1Board::begin() {{}}
 '''
             if variant.endswith("-1w"):
-                source += "bool WioTrackerL1Board::setLoRaFemPaGainEnabled(bool) { return true; }\n"
+                source += "bool WioTrackerL1Board::handleCommand(const char*, uint32_t, char*) { return false; }\n"
             source += f'''
 int main() {{
   const WioTrackerL1Board board;

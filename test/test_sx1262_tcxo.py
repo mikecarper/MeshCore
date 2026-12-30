@@ -1,4 +1,5 @@
 """Exercise the SX1262 production startup, duty-cycle and CLI paths on a fake bus."""
+import configparser
 from pathlib import Path
 import os
 import subprocess
@@ -77,6 +78,7 @@ struct SX1262 {
   int probes=0, last_delay=0, write_rc=0, armed_delay=0, arm_rc=0;
   int probe_rc=0, arms=0;
   bool bad_start=false, stuck_flag=false;
+  virtual int16_t standby() { return 0; }
   virtual int16_t standby(uint8_t mode) { return standby(mode,true); }
   int16_t standby(uint8_t mode,bool) {
     if (mode) { ++probes; if (bad_start) bus.errors |= 32; return probe_rc; }
@@ -106,11 +108,17 @@ struct Driver : SX1262 {
   struct { void invalidate(){} } _profileSwitch;
   bool _coldStandby=false,_rx_ps_rf_rx_disabled=false,_headerSeen=false;
   unsigned _activityAt=0;
+  int16_t standby() override { return standby(0); }
   int16_t standby(uint8_t mode) override {
     int16_t rc=SX1262::standby(mode);
     return rc ? rc : finishDutyClock();
   }
   @METHODS@
+};
+struct WioTrackerL1Radio : Driver {
+  using CustomSX1262 = Driver;
+  bool _standbyOk = false;
+  @WIO_STANDBY@
 };
 struct Prefs {
   uint32_t rx_ps_rx_us=0,rx_ps_sleep_us=0;
@@ -120,6 +128,18 @@ struct Prefs {
 static void checkClockFailures() {
   using namespace mesh::tcxo;
   auto& p=state();
+  // The 1W PA guard must see failures from the common clock restore.
+  {
+    WioTrackerL1Radio d; p=Policy{};
+    assert(!d.applyMeshCoreTcxoDelay() && !d.startReceiveDutyCycle(39657,15975));
+    d.bus.errors=32;
+    d.write_rc=RADIOLIB_ERR_SPI_CMD_TIMEOUT;
+    assert(d.standby()==d.write_rc && !d._standbyOk && p.restore);
+    d.write_rc=0;
+    assert(!d.standby() && d._standbyOk && !p.restore && d.last_delay==6000);
+    assert(!d.startReceiveDutyCycle(39657,15975) && p.checked && d.probes==3);
+    assert(p.wakeFlags==1 && p.faults==0);
+  }
   // A failed SPI command or failed error read is not an oscillator diagnosis.
   for (int fault : {0,1,2,3}) {
     Driver d; p=Policy{};
@@ -158,7 +178,7 @@ static void checkClockFailures() {
     if (d.standby(0)!=0) assert(p.restore && !d.standby(0));
     assert(!p.blocked && !p.faults && !p.restore && d.last_delay==6000);
   }
-  // A GAT562 can report XOSC after every native wake, even at 6000 us.
+  // An SX1262 can report XOSC after every native wake, even at 6000 us.
   // Require a fresh probe on each rearm and count only confirmed failures.
   for (int us : {1600,2400,6000}) {
     Driver d; p=Policy{};
@@ -325,7 +345,22 @@ int main() {
 
 
 class TcxoTests(unittest.TestCase):
+    def test_explicit_sx1268_never_inherits_sx1262_clock_policy(self):
+        source = """#include "helpers/radiolib/RXPowerSaving.h"
+        #if MESH_SX1262_TCXO
+        #error SX1268 should not select the SX1262 TCXO policy
+        #endif
+        """
+        subprocess.run([os.environ.get("CXX", "g++"), "-std=c++11", "-E", "-x", "c++",
+                        "-DMC_SX1262_NORMAL_TCXO_US=6000", "-DRADIO_CLASS=CustomSX1268",
+                        "-DUSE_SX1262", "-I" + str(ROOT / "src"), "-"],
+                       input=source, text=True, stdout=subprocess.DEVNULL, check=True, timeout=45)
+
     def test_startup_and_duty_cycle(self):
+        config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
+        config.read(ROOT / "platformio.ini")
+        common = config["arduino_base"]["build_flags"].splitlines()
+        self.assertIn("-D MC_SX1262_NORMAL_TCXO_US=6000", common)
         source = (RADIO / "CustomSX1262.h").read_text()
         methods = "\n".join(body(source, "int16_t " + name + "(") for name in (
             "readClockErrors", "testClockStart", "prepareDutyClock", "finishDutyClock",
@@ -336,13 +371,25 @@ class TcxoTests(unittest.TestCase):
             (root / "helpers/CheckedSettingsFile.h").write_text(SETTINGS)
             (root / "helpers/AtomicFileWriter.h").touch()
             cpp = root / "test.cpp"
-            cpp.write_text("#include <initializer_list>\n" + DRIVER.replace("@METHODS@", methods))
+            wio = (ROOT / "variants/wio-tracker-l1-1w/WioTrackerL1Radio.h").read_text()
+            harness = DRIVER.replace("@METHODS@", methods).replace(
+                "@WIO_STANDBY@", body(wio, "int16_t standby() override"))
+            cpp.write_text("#include <initializer_list>\n" + harness)
             exe = root / "test"
-            for radio in ("-DRADIO_CLASS=CustomSX1262", "-DMESH_RADIO_AUTO_FAMILY=1"):
+            # The storage stub uses the nRF52 API. Exercise each way a board
+            # can select the shared SX1262 clock policy independently of it.
+            for radio in (
+                ("-DRADIO_CLASS=CustomSX1262",),
+                ("-DRADIO_CLASS=WioTrackerL1Radio", "-DUSE_SX1262"),
+                ("-DUSE_SX1262",),
+                ("-DRADIO_CLASS=UniversalLoRaRadio", "-DMESH_RADIO_AUTO_FAMILY=1"),
+                ("-DRADIO_CLASS=UniversalLoRaRadio", "-DMESH_RADIO_AUTO_FAMILY=1",
+                 "-DMESH_RADIO_AUTO_LR1121=1"),
+            ):
                 with self.subTest(radio=radio):
                     subprocess.run([os.environ.get("CXX", "g++"), "-std=c++11", "-Wall", "-Wextra",
                                     "-Werror", "-DNRF52_PLATFORM=1", "-DMC_SX1262_NORMAL_TCXO_US=6000",
-                                    radio, "-I" + str(root), "-I" + str(ROOT / "src"),
+                                    *radio, "-I" + str(root), "-I" + str(ROOT / "src"),
                                     str(cpp), "-o", str(exe)], check=True, timeout=45)
                     subprocess.run([str(exe)], check=True, timeout=10)
 

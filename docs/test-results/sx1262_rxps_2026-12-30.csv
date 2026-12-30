@@ -1,0 +1,43 @@
+board,firmware,trial,utc,frequency_MHz,bandwidth_kHz,sf,coding_rate_denominator,level,timing_preamble,rx_us,sleep_us,tcxo_us,explicit_off_on,effective,err,clock_check,faults_since_boot,wake_flags_since_boot
+RAK3401,earlier,A,2026-12-30T21:59:16.374+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,continuous,-707,failed-continuous,2,
+RAK3401,earlier,B,2026-12-30T21:59:24.770+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,continuous,-707,failed-continuous,3,
+RAK3401,corrected,A,2026-12-30T22:07:26.280+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,3
+RAK3401,corrected,B,2026-12-30T22:07:34.675+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,4
+Heltec V4.2,earlier,A,2026-12-30T21:59:38.261+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,continuous,-707,failed-continuous,2,
+Heltec V4.2,earlier,B,2026-12-30T21:59:45.313+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,continuous,-707,failed-continuous,3,
+Heltec V4.2,corrected,A,2026-12-30T22:07:27.077+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,1
+Heltec V4.2,corrected,B,2026-12-30T22:07:35.683+00:00,906.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,2
+LILYGO T-Deck,earlier,A,2026-12-30T22:00:44.005+00:00,910.525,62.5,7,5,6,16,41704,11882,1600,no,continuous,-707,failed-continuous,5,
+LILYGO T-Deck,earlier,B,2026-12-30T22:00:50.024+00:00,910.525,62.5,7,5,6,16,41704,11882,1600,no,continuous,-707,failed-continuous,6,
+LILYGO T-Deck,corrected,A,2026-12-30T22:08:59.503+00:00,910.525,62.5,7,5,6,16,41704,11882,1600,yes,armed,0,ok,0,4
+LILYGO T-Deck,corrected,B,2026-12-30T22:09:17.508+00:00,910.525,62.5,7,5,6,16,41704,11882,1600,yes,armed,0,ok,0,7
+LILYGO T-LoRa Pager,earlier,A,2026-12-30T22:00:31.514+00:00,911.15,62.5,8,5,8,16,78016,31944,1600,yes,continuous,-707,failed-continuous,5,
+LILYGO T-LoRa Pager,earlier,B,2026-12-30T22:00:46.704+00:00,911.15,62.5,8,5,8,16,78016,31944,1600,yes,continuous,-707,failed-continuous,6,
+LILYGO T-LoRa Pager,corrected,A,2026-12-30T22:08:56.329+00:00,911.15,62.5,8,5,8,16,78016,31944,1600,yes,armed,0,ok,0,2
+LILYGO T-LoRa Pager,corrected,B,2026-12-30T22:09:11.182+00:00,911.15,62.5,8,5,8,16,78016,31944,1600,yes,armed,0,ok,0,3
+Heltec MeshTower V2,earlier,A,2026-12-30T22:00:24.754+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,no,continuous,-707,failed-continuous,4,
+Heltec MeshTower V2,earlier,B,2026-12-30T22:00:33.468+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,continuous,-707,failed-continuous,5,
+Heltec MeshTower V2,corrected,A,2026-12-30T22:10:51.770+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,1
+Heltec MeshTower V2,corrected,B,2026-12-30T22:11:00.423+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,3
+RAK WisMesh Tag,earlier,A,2026-12-30T21:59:18.878+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,no,continuous,-707,failed-continuous,1,
+RAK WisMesh Tag,earlier,B,2026-12-30T21:59:24.887+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,no,continuous,-707,failed-continuous,2,
+RAK WisMesh Tag,corrected,A,2026-12-30T22:10:56.768+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,2
+RAK WisMesh Tag,corrected,B,2026-12-30T22:11:05.202+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,4
+Heltec MeshPocket,earlier,A,2026-12-30T22:00:02.680+00:00,908.1498,250,7,5,8,16,10891,3991,1600,no,continuous,-707,failed-continuous,2,
+Heltec MeshPocket,earlier,B,2026-12-30T22:00:11.320+00:00,908.1498,250,7,5,8,16,10891,3991,1600,yes,continuous,-707,failed-continuous,3,
+Heltec MeshPocket,corrected,A,2026-12-30T22:12:51.079+00:00,908.1498,250,7,5,8,16,10891,3991,1600,yes,armed,0,ok,0,2
+Heltec MeshPocket,corrected,B,2026-12-30T22:13:00.051+00:00,908.1498,250,7,5,8,16,10891,3991,1600,yes,armed,0,ok,0,3
+Heltec V3,earlier,A,2026-12-30T21:59:44.382+00:00,909.95,250,5,5,8,16,2813,7147,1600,yes,continuous,-707,failed-continuous,1,
+Heltec V3,earlier,B,2026-12-30T21:59:50.446+00:00,909.95,250,5,5,8,16,2813,7147,1600,no,continuous,-707,failed-continuous,2,
+Heltec V3,corrected,A,2026-12-30T22:12:54.773+00:00,909.95,250,5,5,8,16,2813,7147,1600,yes,armed,0,ok,0,1
+Heltec V3,corrected,B,2026-12-30T22:13:01.779+00:00,909.95,250,5,5,8,16,2813,7147,1600,yes,armed,0,ok,0,3
+SenseCAP Indicator,earlier,A,2026-12-30T22:01:09.612+00:00,908.5,500,5,5,0,0,65625,60000,1600,no,continuous,-707,failed-continuous,1,
+SenseCAP Indicator,earlier,B,2026-12-30T22:01:15.675+00:00,908.5,500,5,5,0,0,65625,60000,1600,no,continuous,-707,failed-continuous,2,
+SenseCAP Indicator,corrected,A,2026-12-30T22:16:57.659+00:00,908.5,500,5,5,0,0,65625,60000,1600,yes,armed,0,ok,0,30
+SenseCAP Indicator,corrected,B,2026-12-30T22:17:04.743+00:00,908.5,500,5,5,0,0,65625,60000,1600,yes,armed,0,ok,0,72
+Heltec T096,earlier,A,2026-12-30T21:59:56.186+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,continuous,-707,failed-continuous,2,
+Heltec T096,earlier,B,2026-12-30T22:00:02.198+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,no,continuous,-707,failed-continuous,3,
+Heltec T096,corrected,A,2026-12-30T22:16:42.865+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,3
+Heltec T096,corrected,B,2026-12-30T22:16:51.345+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,5
+GAT562 30S,corrected,A,2026-12-30T22:17:01.507+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,279
+GAT562 30S,corrected,B,2026-12-30T22:17:09.787+00:00,910.525,62.5,7,5,8,16,39657,15975,1600,yes,armed,0,ok,0,282
