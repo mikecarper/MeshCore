@@ -37,6 +37,24 @@ node awake even after you close the terminal.
 - **Keep forwarding on.** Check that `get repeat` says `on`. Test a remote login before leaving the site.
 - **Turn off what you don’t use.** Try `set display.mode off`, `set leds off` or `set usb.logging off`. Keep your remote connection enabled.
 
+### Check the repeater’s idle time
+
+With power saving set to `on`, a repeater defaults to **64 ms** between
+routine CPU checks. Here’s what the CLI shows with the default interval.
+
+```text
+get powersaving
+> on
+get powersaving.poll.ms
+> 64
+```
+
+The value is an upper limit. A radio interrupt or scheduled task can wake
+the CPU sooner. The screen timeout and LoRa receive schedule are independent.
+
+In `max` mode, the same poll command returns `> 512`. To restore the 64 ms
+limit, run `set powersaving on` followed by `set powersaving.poll.ms 64`.
+
 <a id="preserve-phone-access-and-battery-life"></a>
 <a id="maximum-power-savings-for-a-phone-companion"></a>
 
