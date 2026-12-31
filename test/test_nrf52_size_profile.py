@@ -277,6 +277,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
                 ordinary = recipe(target, sensor_profile="reduced")
+                self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", ordinary["flags"])
                 self.assertNotIn("-DMESH_COMPACT_GPS_MATH=1", ordinary["flags"])
                 self.assertNotIn("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1", ordinary["flags"])
                 combined = recipe(target, embedded="2.4.22", sensor_profile="reduced")

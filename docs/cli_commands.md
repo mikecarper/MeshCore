@@ -2610,6 +2610,7 @@ progress. See [how to read the status](fhss.md#read-the-status).
 | Command | Effect |
 | --- | --- |
 | `set fhss usa` | 50 data hops at 125 kHz, USA sync on 910.525 MHz at 62.5 kHz, network 0. |
+| `set fhss 51:18,122525,0,16@910.525,0,905.6,921.2,250/62.5,8/7,5` | 50 data hops at 250 kHz SF8 and stock USA sync at 62.5 kHz SF7. |
 | `get fhss.network` / `set fhss.network 42` | Read or set the saved 32-bit network ID while retaining the mode. |
 | `get fhss.stats` | Network ID, plan tag, rejected timing, lock history and airtime blocks. |
 | `set fhss 50,902,928,125,7,5` | Default order, uniform 520 kHz spacing, 20-second cycle. |
@@ -2635,8 +2636,10 @@ progress. See [how to read the status](fhss.md#read-the-status).
 Both timers accept 0–3600 seconds or `default` (60 seconds). Each radio
 saves its own timers. Changing them preserves the current lock.
 
-The radio fields are `lowMHz,highMHz,bwKHz,sf,cr[,preamble]`. For separate
-bandwidths use `data/sync` in kHz, for example `125/500`. The optional
+The radio fields are `lowMHz,highMHz,bwKHz,sf,cr[,preamble]`. Bandwidth
+and SF each accept one value for both roles or a `data/sync` pair.
+For example, `125/62.5,6/7,5` selects 125 kHz SF6 data, 62.5 kHz SF7
+sync and CR 4/5 on both. The optional
 preamble goes last. Omit it or use `auto`, `0` or `default` for 32 symbols.
 Check the [FHSS channel planner](fhss_planner.md) for airtime and spacing. After the
 count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.

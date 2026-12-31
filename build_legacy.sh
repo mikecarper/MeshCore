@@ -4614,7 +4614,7 @@ apply_rak_full_size_profile() {
     # Keep the ordinary Reduced image portable with the OTA spill code.
     # The matching installer must use the same application flags. Keep
     # the longer replies and the Reduced sensor and radio settings.
-    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
     apply_nrf52_slot_size_flags
     if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
       NRF52_UF2_CHECK_ARGS=(--portable)

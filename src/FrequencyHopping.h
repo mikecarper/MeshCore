@@ -34,6 +34,7 @@ struct HopPlan {
   // Bit 7 puts sync midway across two bins, still using a single slot.
   uint8_t grid = 0;
   uint8_t more_skips[MaxSkips - 1] = {}; // Sorted raw bin indices, then zeros.
+  uint8_t sync_sf = 0;  // Zero inherits the data SF.
   uint16_t preamble = DefaultPreamble;
 
   uint8_t options() const { return sync_channel | (overlap ? 0x80 : 0); }
@@ -111,17 +112,18 @@ struct HopPlan {
     return overlap && shifted > upper ? upper : shifted;
   }
   float bandwidth(bool sync = false) const { return (sync && sync_bw_hz ? sync_bw_hz : bw_hz) / 1000.0f; }
+  uint8_t spreadingFactor(bool sync) const { return sync && sync_sf ? sync_sf : sf; }
+  uint8_t packedSF() const { return sf | (sync_sf << 4); }
   bool operator==(const HopPlan& other) const {
-    // Compare all fields before the alignment gap as a single byte span.
-    // Exclude the padding before the final 16-bit preamble.
-    constexpr size_t fields = offsetof(HopPlan, more_skips) + sizeof more_skips;
-    static_assert(fields == 8 * sizeof(uint32_t) + 6 + MaxSkips - 1, "Review HopPlan layout");
-    return preamble == other.preamble && !memcmp(this, &other, fields);
+    // The sync SF occupies the former padding byte before the preamble.
+    static_assert(sizeof(HopPlan) == 8 * sizeof(uint32_t) + 7 + MaxSkips - 1 + sizeof preamble,
+                  "HopPlan comparison requires a layout without padding");
+    return !memcmp(this, &other, sizeof *this);
   }
   // Stable across machines. This is a network discriminator, not authentication.
   uint32_t tag() const {
     uint32_t h = 2166136261U;
-    const uint32_t fields[] = {seed, spacing_seed, low_khz, high_khz, bw_hz, count, sf, cr};
+    const uint32_t fields[] = {seed, spacing_seed, low_khz, high_khz, bw_hz, count, packedSF(), cr};
     for (uint32_t value : fields) h = (h ^ value) * 16777619U;
     // Preserve the deployed plan tag and packet size on default plans.
     if (options()) h = (h ^ options()) * 16777619U;
@@ -160,6 +162,16 @@ struct HopPlan {
     out = uint32_t(value);
     return true;
   }
+  // Read one comma-terminated field. A slash in a later field must not
+  // make a single bandwidth look like a pair (e.g. 125,6/7,5).
+  static bool pair(const char*& s, uint32_t& data, uint32_t& sync, bool decimal) {
+    const char* end = strpbrk(s, "/,");
+    sync = 0;
+    if (!end || !number(s, data, decimal, *end) || !data) return false;
+    if (*end == '/' && (!number(s, sync, decimal, ',') || !sync)) return false;
+    if (sync == data) sync = 0;
+    return true;
+  }
   static bool parse(const char* s, HopPlan& out, uint8_t saved_options = 0) {
     // A final 8 can be CR or preamble. The alternative would put the
     // old bandwidth in the integer SF field. No supported BW is 5..12
@@ -170,7 +182,7 @@ struct HopPlan {
     HopPlan p;
     p.sync_channel = saved_options & 0x7f;
     p.overlap = saved_options & 0x80;
-    uint32_t n, spreading, coding;
+    uint32_t n, spreading, sync_spreading, coding;
     // count[:bin...][@network]. The separate sync field may also use @.
     for (uint8_t i = 0; ; ++i) {
       const char* end = strpbrk(s, ":@,");
@@ -188,7 +200,7 @@ struct HopPlan {
       if (*end == '@' && !number(s, p.network, false, ',')) return false;
       break;
     }
-    // The radio tuple is low, high, dataBW[/syncBW], SF, CR[, preamble].
+    // The radio tuple is low, high, dataBW[/syncBW], dataSF[/syncSF], CR[, preamble].
     // Count delimiters so a frequency can never be mistaken for a seed.
     unsigned commas = 0;
     for (const char* q = s; *q; ++q) if (*q == ',') ++commas;
@@ -215,14 +227,12 @@ struct HopPlan {
         else return false;
       }
     }
-    const bool mixed = strchr(s, '/') != nullptr;
     if (!number(s, p.low_khz, true, ',') || !number(s, p.high_khz, true, ',')
-        || !number(s, p.bw_hz, true, mixed ? '/' : ',')
-        || (mixed && (!number(s, p.sync_bw_hz, true, ',') || !p.sync_bw_hz))
-        || !number(s, spreading, false, ',') || spreading < 5 || spreading > 12
+        || !pair(s, p.bw_hz, p.sync_bw_hz, true)
+        || !pair(s, spreading, sync_spreading, false) || spreading < 5 || spreading > 12
+        || (sync_spreading && (sync_spreading < 5 || sync_spreading > 12))
         || !number(s, coding, false, trailing ? ',' : 0) || coding < 4 || coding > 8
-        || p.low_khz < 137000 || p.high_khz > 2500000 || p.high_khz <= p.low_khz
-        || !p.bw_hz)
+        || p.low_khz < 137000 || p.high_khz > 2500000 || p.high_khz <= p.low_khz)
       return false;
     if (trailing && strcmp(s, "default") && strcmp(s, "auto") && strcmp(s, "0")) {
       uint32_t symbols;
@@ -231,13 +241,15 @@ struct HopPlan {
     }
     p.count = uint8_t(n);
     p.sf = uint8_t(spreading);
+    p.sync_sf = uint8_t(sync_spreading);
     p.cr = uint8_t(coding);
-    if (p.sync_bw_hz == p.bw_hz) p.sync_bw_hz = 0;
     if (p.sync_channel >= p.count || !p.validSpacing()) return false;
     out = p;
     return true;
   }
   void format(char* out, size_t capacity, bool include_options = true) const {
+    char syncSF[5] = {};
+    if (sync_sf) snprintf(syncSF, sizeof syncSF, "/%u", unsigned(sync_sf));
 #if MESH_MINI_FHSS_REPEATER
     // This image always stores binary plans. Print all options in one pass.
     char pin[16] = {};
@@ -267,22 +279,22 @@ struct HopPlan {
     }
 #if MESH_MINI_FHSS_REPEATER
     const uint32_t width = sync_bw_hz ? sync_bw_hz : bw_hz;
-    snprintf(out, capacity, "%u%s,%lu,%lu,%u%s,%u,%lu.%03lu,%lu.%03lu,%lu.%03lu/%lu.%03lu,%u,%u,%u",
+    snprintf(out, capacity, "%u%s,%lu,%lu,%u%s,%u,%lu.%03lu,%lu.%03lu,%lu.%03lu/%lu.%03lu,%u%s,%u,%u",
         unsigned(count), suffix, (unsigned long)seed, (unsigned long)spacing_seed,
         unsigned(sync_channel), pin, unsigned(overlap), (unsigned long)(low_khz / 1000),
         (unsigned long)(low_khz % 1000), (unsigned long)(high_khz / 1000),
         (unsigned long)(high_khz % 1000), (unsigned long)(bw_hz / 1000),
         (unsigned long)(bw_hz % 1000), (unsigned long)(width / 1000),
-        (unsigned long)(width % 1000), unsigned(sf), unsigned(cr), unsigned(preamble));
+        (unsigned long)(width % 1000), unsigned(sf), syncSF, unsigned(cr), unsigned(preamble));
 #else
     char sync[14] = {};
     if (include_options && sync_bw_hz)
       snprintf(sync, sizeof sync, "/%lu.%03lu", (unsigned long)(sync_bw_hz / 1000), (unsigned long)(sync_bw_hz % 1000));
-    int used = snprintf(out, capacity, "%u%s,%s%lu.%03lu,%lu.%03lu,%lu.%03lu%s,%u,%u",
+    int used = snprintf(out, capacity, "%u%s,%s%lu.%03lu,%lu.%03lu,%lu.%03lu%s,%u%s,%u",
         unsigned(count), suffix, extra,
         (unsigned long)(low_khz / 1000), (unsigned long)(low_khz % 1000),
         (unsigned long)(high_khz / 1000), (unsigned long)(high_khz % 1000),
-        (unsigned long)(bw_hz / 1000), (unsigned long)(bw_hz % 1000), sync, unsigned(sf), unsigned(cr));
+        (unsigned long)(bw_hz / 1000), (unsigned long)(bw_hz % 1000), sync, unsigned(sf), syncSF, unsigned(cr));
     if (include_options && preamble != DefaultPreamble && used >= 0 && size_t(used) < capacity)
       snprintf(out + used, capacity - used, ",%u", unsigned(preamble));
 #endif
@@ -415,13 +427,15 @@ class FrequencyHopping {
     index_ = pair_ = resume_index_ = sync_slot_;
     boundary_ = visit_ = last_sync_ = last_sample_boundary_ = now;
     hold_ms_ = AcquisitionMs;
-    const uint32_t symbol_us = ((1000000ULL << p.sf) + p.bw_hz - 1) / p.bw_hz;
+    // SF12 fits in 32 bits. Subtract before division to round up safely.
+    const uint32_t symbol_us = ((1000000U << p.sf) - 1) / p.bw_hz + 1;
     listen_until_ = TxClose + TrackMs + (12U * symbol_us + 999) / 1000;
     // Leave one extra millisecond for the resolution of millis().
     dwell_ = ((minimum_listen_us ? minimum_listen_us : 5U * symbol_us) + 999) / 1000 + 1;
     sync_dwell_ = 0;
-    if (p.sync_bw_hz) {
-      const uint32_t sync_us = ((1000000ULL << p.sf) + p.sync_bw_hz - 1) / p.sync_bw_hz;
+    if (p.sync_bw_hz || p.sync_sf) {
+      const uint32_t width = p.sync_bw_hz ? p.sync_bw_hz : p.bw_hz;
+      const uint32_t sync_us = ((1000000U << p.spreadingFactor(true)) - 1) / width + 1;
       sync_dwell_ = (5U * sync_us + 999) / 1000 + 1;
     }
   }

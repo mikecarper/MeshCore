@@ -95,7 +95,7 @@ class RadioProfiles {
     p.freq = frequency;
     p.bw = plan.bandwidth(sync);
     p.preamble = plan.preamble;
-    p.sf = plan.sf;
+    p.sf = plan.spreadingFactor(sync);
     p.cr = plan.cr;
     return p;
   }

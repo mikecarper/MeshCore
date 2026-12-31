@@ -113,7 +113,23 @@ set fhss usa
 set fhss 51,122525,0,16,0,902.275,927.775,125/62.5,7,5
 ```
 
-Both USA chat examples use 62.5 kHz sync. The [US 500 kHz sync test](fhss_us_50.md)
+To keep that USA sync profile with faster data hops, use separate data
+and sync spreading factors. These alternatives use SF6 data at 125 kHz
+or SF8 data at 250 kHz, respectively. The second plan skips MediaMesh
+and centers all 50 data hops between the planner's default meter bands.
+
+```text
+set fhss 51,122525,0,16,0,902.275,927.775,125/62.5,6/7,5
+set fhss 51:18,122525,0,16@910.525,0,905.6,921.2,250/62.5,8/7,5
+```
+
+In `125/62.5,6/7,5`, the first pair gives data and sync bandwidths
+in kHz, the second gives data SF6 and sync SF7, and the final 5 selects
+CR 4/5 for both. Use `5/7` for SF5 data on compatible radios. All
+hopping peers must support the full plan. Stock USA peers can exchange
+ordinary chats during sync visits without joining the hopping network.
+
+The [US 500 kHz sync test](fhss_us_50.md)
 uses 915.125 MHz and cannot exchange chats with fixed USA peers.
 
 The radio listens for group messages during sync visits, including while
@@ -280,7 +296,7 @@ set fhss count,lowMHz,highMHz,bwKHz,sf,cr
 | `count` | 50 | Number of frequencies, including the sync channel. Choose 2–128. |
 | `lowMHz`, `highMHz` | 902, 928 | Lower and upper band edges in MHz. |
 | `bwKHz` | 125 | Bandwidth in kHz. Use `data/sync` to set two widths, such as `125/500`. |
-| `sf` | 7 | Spreading factor, 5–12. |
+| `sf` | 7 | Spreading factor from 5 to 12. Use one value for both or `data/sync`, such as `8/7`. |
 | `cr` | 5 | Coding rate denominator, 4–8. For example, 5 selects 4/5. |
 
 The radio must support the entire plan. Check the limits of the
@@ -289,10 +305,13 @@ A [chip’s tuning range](#frequency-ranges-by-chip) can be much wider.
 The factory plan uses **64** channels over the same 902–928 MHz band
 with the same modulation. Its cycle takes 25.6 seconds.
 
-**Mixed bandwidths.** The radio applies the sync bandwidth during every
-visit to the sync frequency, including the time between data windows.
-SF, CR and preamble are shared. `get fhss.sync` includes `bw=` in kHz
-when sync differs from data. The data bandwidth determines the center
+**Independent bandwidths and spreading factors.** The radio applies
+the sync bandwidth and SF on every sync visit, including between data
+windows. Set either field independently. For example, `125,6/7,5` uses
+125 kHz for both. CR and the configured preamble are shared. Check
+`get fhss` for both pairs. The full `get fhss.sync` response includes
+`bw=` in kHz and `sf=` when those fields differ from data.
+The data bandwidth determines the center
 grid. Sync must fit inside the selected band. With overlap disabled, each
 neighbor must be at least half the sum of the two bandwidths away.
 
@@ -359,8 +378,8 @@ set fhss 51,122525,0,25,0,904.925,925.325,62.5/500,6,5
 The SX1262 supports both. Use SF7 or higher for SX1276 nodes.
 The [SX1276 datasheet, pages 27-30](https://cdn.sparkfun.com/assets/7/7/3/2/2/SX1276_Datasheet.pdf#page=27)
 requires implicit headers at SF6. MeshCore uses explicit headers so the
-radio can receive packets of different lengths. Changing SF affects the
-sync frequency too. Keep SF7 for compatibility with stock USA traffic.
+radio can receive packets of different lengths. A single SF applies to
+both roles. Keep the second SF at 7 for stock USA sync.
 
 A longer preamble gives a scanning receiver more time to hear the start
 of a packet. It also increases airtime. Try both lengths in the
@@ -806,7 +825,11 @@ Update all peers before using it. A custom preamble with a single
 bandwidth uses FHS5. Two different bandwidths use FHS6. Skipping a
 position, pairing sync or pinning its center uses FHS7, including with
 mixed widths. Multiple skipped positions or a nonzero network ID use
-FHS8. Strict mode uses FHS9, which stores the same fields as FHS8 and
+FHS8. A separate sync SF also uses FHS8 or FHS9. The low four bits of
+the SF byte hold the data SF and the high four hold the sync SF, or zero
+for a shared SF. Earlier firmware rejects split values. Reissue the plan
+with a single SF before downgrading.
+Strict mode uses FHS9, which stores the same fields as FHS8 and
 signals the strict policy in the version byte. Earlier records load with
 strict mode off. Use `set fhss.strict off` before downgrading to an older
 reader. Compact STM32WL builds write FHS8 with strict mode off and read FHS1
@@ -856,7 +879,8 @@ Multibyte integers are little-endian.
 | 12–13 | Transmit offset in milliseconds within the sync slot | Reply or pulse |
 
 The tag separates plans that share a sync frequency. It covers both
-seeds, range, bandwidth, count, SF and CR. With a non-default sync
+seeds, range, bandwidth, count, the packed SF byte and CR. Shared SF
+plans keep their previous tags. With a non-default sync
 channel or overlap, the tag calculation includes one extra byte with
 the channel in bits 0-6 and overlap in bit 7. A custom preamble adds
 `0x10000 | preamble`. A separate sync bandwidth then adds

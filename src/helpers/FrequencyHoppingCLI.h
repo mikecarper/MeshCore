@@ -74,7 +74,11 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   if (bytes[3] >= '7') {
     const uint8_t* data = bytes + MixedPlanOffset;
     p.count = data[0];
-    p.sf = data[1];
+    // FHS8/9 pack a distinct sync SF in the unused high nibble. Old
+    // readers see SF > 12 and reject the plan instead of mistuning sync.
+    p.sf = data[1] & 15;
+    p.sync_sf = data[1] >> 4;
+    if (p.sync_sf && (bytes[3] == '7' || p.sync_sf < 5 || p.sync_sf > 12 || p.sync_sf == p.sf)) return false;
     p.cr = data[2];
     p.grid = data[3];
     p.low_khz = storage::readLE32(data + 4);
@@ -94,7 +98,7 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
     const size_t offset = bytes[3] == '6' ? MixedPlanOffset : bytes[3] == '5' ? PreamblePlanOffset
         : bytes[3] == '4' ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
     if (!HopPlan::parseFields(reinterpret_cast<const char*>(bytes + offset), p, bytes[OptionsOffset], false)
-        || p.sync_bw_hz || p.grid || p.sync_khz || p.network) return false;
+        || p.sync_bw_hz || p.sync_sf || p.grid || p.sync_khz || p.network) return false;
   }
   if (bytes[3] >= '6') {
     p.sync_bw_hz = storage::readLE32(bytes + PreamblePlanOffset);
@@ -133,7 +137,7 @@ inline bool save(FILESYSTEM* fs, HopPlan p, Mode mode, uint16_t scan_seconds, ui
   // app slot. The reader accepts all earlier settings versions.
   const bool extended = true;
 #else
-  const bool extended = strict || p.network || p.more_skips[0];
+  const bool extended = strict || p.sync_sf || p.network || p.more_skips[0];
 #endif
   const bool binary = extended || p.grid || p.sync_khz;
   const bool symbols = binary || p.sync_bw_hz || p.preamble != HopPlan::DefaultPreamble;
@@ -153,7 +157,7 @@ inline bool save(FILESYSTEM* fs, HopPlan p, Mode mode, uint16_t scan_seconds, ui
   if (binary) {
     uint8_t* data = bytes + MixedPlanOffset;
     data[0] = p.count;
-    data[1] = p.sf;
+    data[1] = p.packedSF();
     data[2] = p.cr;
     data[3] = p.grid;
     storage::writeLE32(data + 4, p.low_khz);
@@ -273,10 +277,12 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
         hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.plan.centerHz(hop.plan.sync_channel),
         (unsigned long)hop.cycleMs(), unsigned(hop.plan.sync_channel), unsigned(hop.syncSlot()));
 #else
-    char width[18] = {};
+    char width[26] = {};
     if (hop.plan.sync_bw_hz)
       snprintf(width, sizeof width, " bw=%lu.%03lu", (unsigned long)(hop.plan.sync_bw_hz / 1000),
                (unsigned long)(hop.plan.sync_bw_hz % 1000));
+    if (hop.plan.sync_sf)
+      snprintf(width + strlen(width), sizeof width - strlen(width), " sf=%u", unsigned(hop.plan.sync_sf));
     int used = snprintf(reply, size, "> %s hz=%lu cycle=%lums channel=%u slot=%u%s clock=%s last=%s utc=%lu%s",
         hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.plan.centerHz(hop.plan.sync_channel),
         (unsigned long)hop.cycleMs(), unsigned(hop.plan.sync_channel), unsigned(hop.syncSlot()), width, hop.clockName(hop.source()),

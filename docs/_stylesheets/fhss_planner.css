@@ -50,7 +50,21 @@
   font: .73rem/1.6 var(--md-code-font-family, monospace);
   border-color: var(--fh-ink);
 }
-#fhss-planner #fh-fitted { background: var(--fh-tint); }
+#fhss-planner #fh-fitted {
+  display: block;
+  padding: .45rem .55rem;
+  border: 1px solid var(--fh-ink);
+  border-radius: .3rem;
+  background: var(--fh-tint);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#fhss-planner #fh-fitted span { user-select: all; }
+#fhss-planner #fh-fitted[hidden] { display: none; }
+#fhss-planner #fh-explain dl { margin: .35rem 0; font-size: .72rem; }
+#fhss-planner #fh-explain dt { margin-top: .45rem; font-weight: 600; }
+#fhss-planner #fh-explain code { color: var(--fh-ink); font-size: 1em; overflow-wrap: anywhere; }
+#fhss-planner #fh-explain dd { margin: .1rem 0 0; }
 #fhss-planner #fh-network { width: 7rem; }
 #fhss-planner #fh-config .fh-actions { margin-top: .45rem; }
 #fhss-planner #fh-name, #fhss-planner #fh-saved { width: 10rem; max-width: 100%; }
@@ -196,4 +210,12 @@
   #fhss-planner #fh-add.fh-pairs button { grid-column: span 2; }
   #fhss-planner section { padding: .6rem; }
   #fhss-planner svg text { font-size: 18px; }
+}
+
+/* Keep both airtime reference tables visible without sideways scrolling. */
+@media (max-width: 30rem) {
+  #jumbo-packet-airtime ~ .md-typeset__scrollwrap :is(th, td) {
+    min-width: 0;
+    padding: .45rem .2rem;
+  }
 }

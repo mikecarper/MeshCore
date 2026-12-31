@@ -98,7 +98,55 @@ struct TestSX1262 : SX1262 {
   }
 };
 
+static void checkSplitSF(const char* command, uint32_t expectedDataUs) {
+  Bus bus;
+  Module module(&bus,1,2,3,4);
+  TestSX1262 radio(&module);
+  RadioLibWrapper w{&radio, &bus};
+  mesh::HopPlan plan;
+  assert(mesh::HopPlan::parse(command,plan));
+  auto& hop=w._profiles.hopping;
+  now=100;
+  hop.strict=true;
+  hop.start(plan,mesh::FrequencyHopping::Mode::Leader,now);
+  hop.beginSync(now,0);
+  assert(radio.begin(hop.targetMHz(),62.5,7,5,0x12,10,32,0)==RADIOLIB_ERR_NONE);
+  radio.reject=false;
+  uint8_t frame[255]={0x12,0};
+  for (bool sync : {true,false,true}) {
+    hop.tick(now);
+    const auto p=w._profiles.physicalParams(0);
+    assert(hop.targetingSync()==sync);
+    assert(radio.setFrequency(p.freq)==RADIOLIB_ERR_NONE);
+    assert(radio.setBandwidth(p.bw)==RADIOLIB_ERR_NONE);
+    w._cur_freq=p.freq; w._cur_bw=p.bw;
+    hop.sendingSyncGroup(sync);
+    const unsigned length=sync?37:255;
+    // Frequency and bandwidth already match, but the last SF is stale.
+    assert(!w.startSendRaw(frame,length));
+    assert(radio.setSpreadingFactor(p.sf)==RADIOLIB_ERR_NONE);
+    w._cur_sf=p.sf;
+    assert(bus.modulation[0]==(sync?7:plan.sf));
+    if (sync) {
+      assert(hop.targetHz()==910525000 && p.bw==62.5f);
+      assert(radio.getTimeOnAir(10)==131584 && radio.getTimeOnAir(16)==152064);
+    }
+    assert(w.startSendRaw(frame,length) && bus.preamble==32);
+    assert(bus.length==length && !memcmp(bus.fifo,frame,length));
+    assert(radio.getTimeOnAir(length)==(sync?213504:expectedDataUs));
+    hop.sendingSyncGroup(false);
+    now+=w.getEstAirtimeFor(length);
+    bus.done=true; assert(w.isSendComplete()); w.onSendFinished(); bus.done=false;
+    if(bus.starts==1) now=515; // First data opening.
+    if(bus.starts==2) now=1100; // Idle sync visit in the following slot.
+  }
+  assert(hop.dataStarts()==1 && bus.starts==3);
+}
+
 int main() {
+  checkSplitSF("51:18,122525,0,16@910.525,0,905.6,921.2,250/62.5,8/7,5",378112);
+  checkSplitSF("51,122525,0,16,0,902.275,927.775,125/62.5,6/7,5",243840);
+  checkSplitSF("51,122525,0,16,0,902.275,927.775,125/62.5,5/7,5",143680);
   Bus bus;
   Module module(&bus,1,2,3,4);
   TestSX1262 radio(&module);

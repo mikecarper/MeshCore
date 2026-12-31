@@ -477,6 +477,18 @@ int main() {
                 self.assertEqual(set(environment), {"PIOENV", "LINKFLAGS"})
                 self.assertFalse(getattr(environment, "middleware", []))
 
+    def test_fhss_lto_override_is_limited_to_the_mini_repeater(self):
+        for target, define, expected in (
+            (TARGET, ("MESH_FHSS_ONLY", 1), True),
+            (TARGET, "MESH_FHSS_ONLY=1", True),
+            (TARGET, ("MESH_FHSS_ONLY", "0"), False),
+            ("wio-e5-mini_companion_radio_usb", "MESH_FHSS_ONLY=1", False),
+        ):
+            env = FakeEnvironment(PIOENV=target, LINKFLAGS=[], CPPDEFINES=[define])
+            runpy.run_path(str(ROOT / "scripts/stm32_mini_size.py"), init_globals={
+                "env": env, "Import": lambda name: self.assertEqual(name, "env")})
+            self.assertEqual("-fno-ipa-pta" in env["LINKFLAGS"], expected)
+
     def test_shared_reply_copy_policy_changes_only_the_exact_mini_cli_object(self):
         class Node:
             def __init__(self, path): self.path = path

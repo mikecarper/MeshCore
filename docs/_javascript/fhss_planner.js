@@ -54,17 +54,18 @@
     return result;
   }
 
-  function noiseExample(wide = false, dataKHz = 125) {
+  function noiseExample(wide = false, dataKHz = 125, hops = dataKHz === 250 ? 25 : 50) {
     check([62.5, 125, 250].includes(dataKHz), 'Unsupported noise example width.');
+    check(hops === 50 || (hops === 25 && dataKHz === 250), 'Choose a supported hop count.');
     const bands = [meshCore[3], ...powerMeters(911, 300, 12.5, wide), ...repeaters.flat()];
     // A 250 kHz hop must be centered in the 275 kHz opening. Pin USA
     // sync independently, 25 kHz below that grid position.
     const large = dataKHz === 250;
-    const edges = wide ? (large ? '905.6,914' : '905.6,921.5') :
-      (large ? '905.6,913.7' : '905.575,921.175');
+    const edges = wide ? (hops === 25 ? '905.6,914' : '905.6,921.5') :
+      (large ? (hops === 25 ? '905.6,913.7' : '905.6,921.2') : '905.575,921.175');
     const sync = wide ? '14+' : large ? '16@910.525' : '16';
     const width = dataKHz + (wide ? '/500' : dataKHz === 62.5 ? '' : '/62.5');
-    const command = [large ? '26:18' : '51:18', 122525, 0, sync, 0, edges, width, 7, 5].join(',');
+    const command = [hops + 1 + ':18', 122525, 0, sync, 0, edges, width, large ? '8/7' : 7, 5].join(',');
     return {command: 'set fhss ' + command, bands, guardKHz: large ? 12.5 : 25};
   }
   const bandwidths = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125, 250, 500,
@@ -87,12 +88,14 @@
 
   // A final 8 can be either CR or preamble. A supported bandwidth never
   // looks like an integer spreading factor from 5 to 12.
-  const hasPreamble = fields => fields.length > 5 && /^\d+$/.test(fields.at(-3))
-    && +fields.at(-3) >= 5 && +fields.at(-3) <= 12;
+  const hasPreamble = fields => fields.length > 5 && fields.at(-3).split('/').every(
+    v => /^\d+$/.test(v) && +v >= 5 && +v <= 12);
+  const sfField = (sf, syncSf) => +sf === +syncSf ? String(sf) : sf + '/' + syncSf;
 
-  function withSpreadingFactor(input, sf) {
-    const fields = parsePlan(input).command.split(',');
-    fields[fields.length - (hasPreamble(fields) ? 3 : 2)] = sf;
+  function withSpreadingFactor(input, sf, syncSf) {
+    const plan = parsePlan(input);
+    const fields = plan.command.split(',');
+    fields[fields.length - (hasPreamble(fields) ? 3 : 2)] = sfField(sf, syncSf ?? plan.syncSf);
     return parsePlan(fields.join(',')).command;
   }
 
@@ -125,7 +128,11 @@
     check(lowKHz >= 137000 && highKHz <= 2500000 && lowKHz < highKHz, 'Use increasing band edges within 137-2500 MHz.');
     check(widths.every(w => bandwidths.some(k => Math.abs(Math.fround(Math.fround(w / 1000) - Math.fround(k))) < Math.fround(0.01))),
       'Unsupported LoRa bandwidth. Check the bandwidth and the order of the last fields.');
-    const sf = integer(spreading, 5, 12, 'SF'), cr = integer(coding, 4, 8, 'CR');
+    const factors = spreading.split('/');
+    check(factors.length <= 2, 'Use one SF or data/sync SF.');
+    const sf = integer(factors[0], 5, 12, 'Data SF');
+    const syncSf = factors.length === 1 ? sf : integer(factors[1], 5, 12, 'Sync SF');
+    const cr = integer(coding, 4, 8, 'CR');
     check(fields.length <= 4, 'Use at most two seeds, a sync channel and an overlap flag before the band edges.');
     const option = (i, fallback, max, name) => !fields[i] || fields[i] === 'default'
       ? fallback : integer(fields[i], 0, max, name);
@@ -156,11 +163,13 @@
     const width = Math.floor(dense ? (span - 2 * margin) / (count - 1) : span / bins);
     const limit = Math.max(0, Math.floor((width - 1000 - (overlap ? 0 : bwHz)) / 2000));
     check(!spacing || limit, 'No room for randomized spacing. Use spacing seed 0 or widen the band.');
-    const symbolUs = 1e6 * 2 ** sf / Math.min(bwHz, syncBwHz);
-    const blocks = Math.ceil((510 - sf + (sf <= 6 ? 9 : 11)) / (sf - (symbolUs >= 16000 ? 2 : 0)));
-    check((preamble + (sf <= 6 ? 6.25 : 4.25) + 8 + 8 * blocks) * symbolUs * 4 <= 0xffffffff,
-      'This preamble and modulation exceed the firmware airtime limit.');
-    const p = { count, seed, spacing, sync, overlap, lowKHz, highKHz, bwHz, syncBwHz, sf, cr, preamble,
+    for (const [factor, bandwidth] of [[sf, bwHz], [syncSf, syncBwHz]]) {
+      const symbolUs = 1e6 * 2 ** factor / bandwidth;
+      const blocks = Math.ceil((510 - factor + (factor <= 6 ? 9 : 11)) / (factor - (symbolUs >= 16000 ? 2 : 0)));
+      check((preamble + (factor <= 6 ? 6.25 : 4.25) + 8 + 8 * blocks) * symbolUs * 4 <= 0xffffffff,
+        'This preamble and modulation exceed the firmware airtime limit.');
+    }
+    const p = { count, seed, spacing, sync, overlap, lowKHz, highKHz, bwHz, syncBwHz, sf, syncSf, cr, preamble,
       bins, skip, skips, network, paired, syncKHz, span, margin, dense, limit, command: 'set fhss ' + csv };
     if (syncBwHz !== bwHz || syncKHz) {
       const center = centerHz(p, sync), separation = overlap ? 1 : (syncBwHz + bwHz) / 2;
@@ -213,7 +222,7 @@
         'Two channel centers round to the same radio frequency.');
       const bwHz = i === p.sync ? p.syncBwHz : p.bwHz;
       const gap = i ? step - (bwHz + channels[i - 1].bwHz) / 2 : null;
-      channels.push({ channel: i, hz, step, gap, sync: i === p.sync, bwHz });
+      channels.push({ channel: i, hz, step, gap, sync: i === p.sync, bwHz, sf: i === p.sync ? p.syncSf : p.sf });
     }
     const slots = channels.slice();
     for (let i = p.count - 1; i; i--) {
@@ -224,7 +233,8 @@
     const zero = slots.indexOf(channels[0]);
     [slots[0], slots[zero]] = [slots[zero], slots[0]];
     slots.forEach((row, slot) => Object.assign(row, { slot, start: slotMs * slot }));
-    const words = [p.seed, p.spacing, p.lowKHz, p.highKHz, p.bwHz, p.count, p.sf, p.cr];
+    const packedSF = p.sf | (p.syncSf === p.sf ? 0 : p.syncSf << 4);
+    const words = [p.seed, p.spacing, p.lowKHz, p.highKHz, p.bwHz, p.count, packedSF, p.cr];
     if (p.sync || p.overlap) words.push(p.sync | (p.overlap << 7));
     if (p.preamble !== 32) words.push(0x10000 | p.preamble);
     if (p.syncBwHz !== p.bwHz) words.push(0x80000000 | p.syncBwHz);
@@ -235,6 +245,39 @@
     const tag = words.reduce((h, word) => Math.imul(h ^ word, 16777619) >>> 0, 2166136261);
     const steps = channels.slice(1).map(row => row.step);
     return { slots, channels, tag, min: Math.min(...steps), max: Math.max(...steps) };
+  }
+
+  // Explain the fitted command in its actual field order. Keep the literal
+  // text visible even if leading zeroes or default placeholders were used.
+  function explainPlan(p, plan) {
+    const fields = p.command.slice('set fhss '.length).split(',');
+    const count = fields.shift();
+    const preamble = hasPreamble(fields) ? fields.pop() : undefined;
+    const [low, high, bw, sf, cr] = fields.splice(-5);
+    const sync = plan.channels[p.sync];
+    let channels = `${p.count - 1} data hops and one sync channel.`;
+    if (p.skips.length) {
+      const label = p.skips.length === 1 ? 'position' : 'positions';
+      channels += ` Skip grid ${label} ${p.skips.join(', ')} before numbering channels.`;
+    }
+    if (count.includes('@')) channels += ` Network ID ${p.network} separates timing from other networks.`;
+    const rows = [[count, 'Channels', channels]];
+    const options = [
+      ['Order seed', `Seed ${p.seed} sets the order in which the radio visits the channels.`],
+      ['Spacing seed', p.spacing ? `Seed ${p.spacing} shifts centers within their grid positions.` :
+        'Zero keeps the grid evenly spaced.'],
+      ['Sync channel', `Channel ${p.sync} uses ${sync.hz / 1e6} MHz in slot ${sync.slot}. Numbering starts at zero.` +
+        (p.paired ? ' The + centers sync across two grid positions.' : p.syncKHz ? ' The @ pins the frequency.' : '')],
+      ['Overlap', p.overlap ? 'Adjacent signals may overlap.' : 'Keep adjacent signals separate.']
+    ];
+    fields.forEach((value, i) => rows.push([value || '(blank)', ...options[i]]));
+    rows.push([low, 'Lower edge', `The band starts at ${p.lowKHz / 1000} MHz.`],
+      [high, 'Upper edge', `The band ends at ${p.highKHz / 1000} MHz.`],
+      [bw, 'Bandwidth', `Data uses ${p.bwHz / 1000} kHz and sync uses ${p.syncBwHz / 1000} kHz.`],
+      [sf, 'Spreading factor', `Data uses SF${p.sf} and sync uses SF${p.syncSf}.`],
+      [cr, 'Coding rate', `Both use CR 4/${p.cr}.`],
+      [preamble ?? '(omitted)', 'Preamble', `Both start with ${p.preamble} chirps. Strict mode can shorten jumbo data packets.`]);
+    return rows;
   }
 
   function reservation(mhz, khz, name = 'Custom') {
@@ -301,7 +344,7 @@
     function candidate(low, span, spacing, skips = p.skips) {
       const csv = [countField(p.count, skips, p.network), p.seed, spacing, syncField,
         0, low / 1000, (low + span) / 1000,
-        width, p.sf, p.cr];
+        width, sfField(p.sf, p.syncSf), p.cr];
       if (p.preamble !== 32) csv.push(p.preamble);
       const fitted = parsePlan(csv.join(','));
       const plan = schedule(fitted);
@@ -566,10 +609,11 @@
 
   // Explicit header and CRC. Use the packet duration, excluding driver timeouts.
   function airtime(p, bytes, sync = false, preamble = p.preamble) {
-    const symbolMs = 1000 * 2 ** p.sf / (sync ? p.syncBwHz : p.bwHz);
-    const de = symbolMs >= 16 || (p.lowKHz > 1000000 && p.sf > 10) ? 1 : 0;
-    const coded = Math.floor((2 * bytes + (p.sf <= 6 ? 8 : 10) - 2 * de) / (p.sf - 2 * de));
-    return (preamble + (p.sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
+    const sf = sync ? p.syncSf : p.sf;
+    const symbolMs = 1000 * 2 ** sf / (sync ? p.syncBwHz : p.bwHz);
+    const de = symbolMs >= 16 || (p.lowKHz > 1000000 && sf > 10) ? 1 : 0;
+    const coded = Math.floor((2 * bytes + (sf <= 6 ? 8 : 10) - 2 * de) / (sf - 2 * de));
+    return (preamble + (sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
   }
 
   // Always try the configured length first. Only an otherwise oversized
@@ -618,7 +662,9 @@
       max--;
     }
     if (max < 2) max = 0;
-    return { width, minimum, seconds, separation, flags, max, minStep, dataCount: data.length };
+    // US FHSS peak conducted power, before antenna-gain reductions.
+    const powerMW = width > 500000 || data.length < minimum ? null : data.length >= 50 ? 1000 : 250;
+    return { width, minimum, seconds, separation, flags, max, minStep, dataCount: data.length, powerMW };
   }
 
   // The preset order is part of file format 1. Keep a selection bit per
@@ -641,6 +687,7 @@
       (state.strict === undefined || typeof state.strict === 'boolean') &&
       ['lock','skip','meters','omit'].every(k => typeof state[k] === 'boolean') &&
       ['usa','wide'].includes(state.sync) && [62.5,125,250].includes(state.width) &&
+      (state.hops === undefined || state.hops === 50 || (state.width === 250 && state.hops === 25)) &&
       typeof state.presets === 'string' && state.presets.length === presetsUS.length && /^[01]+$/.test(state.presets) &&
       Array.isArray(state.custom) && state.custom.length <= 8192 &&
       Array.isArray(state.missing) && state.missing.length <= 2048 &&
@@ -663,7 +710,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {saveConfig, readConfig, parsePlan, withSpreadingFactor, schedule, airtime, dataPacket, slotCapacity, screen, reservation, parseReservations, northAmerica,
+    module.exports = {saveConfig, readConfig, parsePlan, withSpreadingFactor, explainPlan, schedule, airtime, dataPacket, slotCapacity, screen, reservation, parseReservations, northAmerica,
       noiseExample, powerMeters, meshCore, meshtastic, repeaters, gapHz, nearest, fitReservations, searchReservations};
   }
   if (typeof document === 'undefined') return;
@@ -679,6 +726,7 @@
     const presets = ['50,122525,902,928,125,7,5', defaultPlan, '50,122525,42,7,0,902,928,125,7,5,48',
       '51,122525,0,25,0,904.925,925.325,125/500,7,5', usaPlan];
     const bands = [...repeaters.flat(), ...powerMeters(911, 300, 12.5)];
+    const sfOptions = [5,6,7,8,9,10,11,12].map(sf => `<option value="${sf}">SF${sf}</option>`).join('');
     const choices = (group, compact = false) => group.map(b => {
       const freq = (b.hz / 1e6).toFixed(compact || b.hz % 1000 ? 4 : 3);
       const title = compact ? freq : `${b.name}<small>${freq} MHz / ${b.bwHz / 1000} kHz</small>`;
@@ -687,18 +735,17 @@
     root.innerHTML = `
       <section>
         <div class="fh-head"><label for="fh-command">Starting plan</label>
-          <label>Spreading factor <select id="fh-sf">
-            ${[5,6,7,8,9,10,11,12].map(sf => `<option value="${sf}">SF${sf}</option>`).join('')}
-          </select></label>
+          <label>Data SF <select id="fh-sf">${sfOptions}</select></label>
+          <label>Sync SF <select id="fh-sync-sf">${sfOptions}</select></label>
           <label>Network ID <input id="fh-network" inputmode="numeric" value="0"></label>
         </div>
         <input id="fh-command" spellcheck="false" autocapitalize="none" autocomplete="off" value="set fhss ${usaPlan}">
-        <div id="fh-low-sf" class="fh-warn" hidden>SF5 and SF6 require compatible radios on every hop and on sync. SX127x nodes and stock USA SF7 traffic cannot join this plan.</div>
+        <div id="fh-low-sf" class="fh-warn" hidden>SF5 and SF6 require compatible FHSS radios such as the SX1262. SX127x nodes require SF7 or higher on both data and sync.</div>
         <div class="fh-actions"><button data-example="0">49 data hops + sync (125 kHz)</button><button data-example="1">Default \u00b7 64</button>
           <button data-example="2">Varied spacing \u00b7 48 symbols</button>
           <button data-example="3">US 50 hops + sync (125/500)</button>
           <button data-example="4">USA sync + 50 data hops (125/62.5)</button></div>
-        <div class="fh-note">After the channel count and any options, enter low MHz, high MHz, bandwidth in kHz (data or data/sync), SF, CR and optional preamble.</div>
+        <div class="fh-note">After the channel count and any options, enter low MHz, high MHz, bandwidth in kHz, SF, CR and optional preamble. For bandwidth and SF, enter one value for both or use data/sync. For example, 250/62.5,8/7,5 keeps SF7 on sync.</div>
         <details class="fh-group" id="fh-config">
           <summary>Save, load or share settings</summary>
           <div class="fh-note">Include the starting command, exclusions, meter pattern, gap and search options. Shared links contain these settings.</div>
@@ -724,12 +771,18 @@
               <option value="usa">USA 910.525 MHz / 62.5 kHz</option>
               <option value="wide">910.100 MHz / 500 kHz</option>
             </select></label>
-            <div id="fh-noise-data" role="radiogroup" aria-label="Data bandwidth in kHz">
-              ${[62.5,125,250].map(w => `<label><input type="radio" name="fh-data" value="${w}" ${w === 125 ? 'checked' : ''}> ${w} kHz</label>`).join('')}
+            <div id="fh-noise-data" role="radiogroup" aria-label="Data bandwidth and hop count">
+              ${[[62.5,50],[125,50],[250,50],[250,25]].map(([w,n]) =>
+                `<label><input type="radio" name="fh-data" value="${w}" data-hops="${n}" ${w === 125 ? 'checked' : ''}> ${w} kHz / ${n} hops${n === 25 ? '*' : ''}</label>`).join('')}
             </div>
             <button id="fh-load-noise">Load example</button>
           </div>
           <div class="fh-note" id="fh-noise-note"></div>
+          <div class="fh-note">* US peak conducted power for 25 hops at 250 kHz is limited to <strong>250 mW</strong>.
+            With 50 hops, both 250 kHz and 125 kHz allow up to <strong>1 W</strong>.
+            The 25-hop option requires at least 250 kHz measured 20 dB bandwidth.
+            Antenna gain and equipment authorization may lower these limits.
+            <a href="https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247">47 CFR &sect;15.247</a></div>
         </div>
       </section>
       <section>
@@ -777,7 +830,12 @@
       </section>
       <section id="fh-result">
         <div class="fh-head"><strong>Radio command</strong><button id="fh-copy">Copy command</button></div>
-        <input id="fh-fitted" aria-label="Fitted MeshCore command" readonly>
+        <output id="fh-fitted" aria-label="Fitted MeshCore command" tabindex="0"><span></span></output>
+        <details id="fh-explain" class="fh-group">
+          <summary>Read this command</summary>
+          <div class="fh-note">Read left to right. In a pair separated by /, data comes first and sync comes second.</div>
+          <dl></dl>
+        </details>
         <div id="fh-grid" class="fh-note" hidden></div>
         <div id="fh-summary" class="fh-note" role="status"></div>
         <div id="fh-extended" class="fh-actions" hidden>
@@ -819,8 +877,10 @@
             <div class="fh-actions">
             <button id="fh-csv">Save CSV</button></div></div>
           <div class="fh-note">Spacing and gap use the next lower frequency. A negative gap indicates overlap.</div>
-          <div class="fh-scroll"><table aria-label="Hop plan"><thead><tr><th>Slot</th><th>Start (s)</th><th>Channel</th><th>MHz</th><th>BW (kHz)</th><th>Spacing (kHz)</th><th>Gap (kHz)</th></tr></thead>
+          <div class="fh-scroll"><table aria-label="Hop plan"><thead><tr><th>Slot</th><th>Start (s)</th><th>Channel</th><th>MHz</th><th>BW (kHz)</th><th>SF</th><th>Spacing (kHz)</th><th>Gap (kHz)</th></tr></thead>
           <tbody></tbody></table></div>
+          <div class="fh-note"><a href="#jumbo-packet-airtime">Jumbo packet airtime at 125 kHz, SF7, CR 4/5</a>
+            &middot; <a href="#maximum-packet-sizes-in-strict-mode">Maximum packet sizes in strict mode</a></div>
         </section>
       </div>`;
     const command = $('#fh-command'), fitted = $('#fh-fitted'), slider = $('#fh-slide'), chart = $('#fh-chart');
@@ -831,6 +891,7 @@
     const metric = (name, value) => `<div><small>${name}</small><strong>${value}</strong></div>`;
     let p, plan, search, meterError;
     const dataWidth = () => +$('#fh-noise-data input:checked').value;
+    const dataHops = () => +$('#fh-noise-data input:checked').dataset.hops;
     const storageKey = 'meshcore.fhss.1.';
     const saved = $('#fh-saved'), message = $('#fh-saved-status');
     function savedList(selected) {
@@ -850,7 +911,7 @@
         pattern: ['center','spacing','half'].map(id => $('#fh-meter-' + id).value.trim()),
         meters: $('#fh-meters').checked, omit: $('#fh-omit').checked, guard: $('#fh-guard').value.trim(),
         skip: $('#fh-skip').checked, lock: $('#fh-lock').checked, strict: $('#fh-strict').checked,
-        sync: $('#fh-noise-sync').value, width: dataWidth()
+        sync: $('#fh-noise-sync').value, width: dataWidth(), hops: dataHops()
       });
     }
     function restore(json) {
@@ -863,7 +924,8 @@
       ['center','spacing','half'].forEach((id,i) => { $('#fh-meter-' + id).value = state.pattern[i]; });
       $('#fh-guard').value = state.guard;
       $('#fh-noise-sync').value = state.sync;
-      $('#fh-noise-data input[value="' + state.width + '"]').checked = true;
+      const hops = state.hops ?? (state.width === 250 ? 25 : 50);
+      $(`#fh-noise-data input[value="${state.width}"][data-hops="${hops}"]`).checked = true;
       describeNoise();
       meterError = null;
       $('#fh-entry-error').textContent = '';
@@ -927,13 +989,14 @@
       $('#fh-noise-note').textContent = ($('#fh-noise-sync').value === 'wide' ?
         'Omit only the 910.100 MHz noise center for wide sync. Keep 86 noise bands.' :
         'Keep all 87 noise bands and lock sync to the USA preset.') +
-        (dataWidth() === 250 ? ' 25 data hops with a 12.5 kHz gap per side.' : ' 50 data hops with a 25 kHz gap per side.');
+        ' ' + dataHops() + ' data hops' + (dataWidth() === 250 ?
+          ' with SF8 data, SF7 sync and a 12.5 kHz gap per side.' : ' with SF7 and a 25 kHz gap per side.');
     }
     $('#fh-noise-sync').onchange = $('#fh-noise-data').onchange = describeNoise;
     describeNoise();
     $('#fh-load-noise').onclick = () => {
       const wide = $('#fh-noise-sync').value === 'wide';
-      const example = noiseExample(wide, dataWidth());
+      const example = noiseExample(wide, dataWidth(), dataHops());
       command.value = example.command;
       bands.splice(0, bands.length, ...example.bands);
       $('#fh-meters').checked = true;
@@ -1098,12 +1161,13 @@
           <div class="fh-meter${total > 400 ? ' fh-over' : ''}"><div style="width:${Math.min(100, total / 4)}%"></div></div>
           <div>${bytes} bytes ${preamble ? 'take ' + ms(duration) : 'will not transmit'}. Total ${ms(total)} \u00b7 <b>${total > 400 ? 'over budget' : ms(400 - total) + ' left'}</b></div>
           <div>${slot}</div>
-          <div class="fh-note">Count the whole LoRa packet, including the 5-byte FHSS tag for routed packets up to 250 bytes, 2-byte MeshCore header, path, any 4-byte scope and payload. The payload itself is capped at 184 bytes. At ${khz(p.syncBwHz)} kHz a 10-byte sync request takes ${ms(airtime(p, 10, true))} and a 16-byte reply takes ${ms(airtime(p, 16, true))}.</div>
+          <div class="fh-note">Count the whole LoRa packet, including the 5-byte FHSS tag for routed packets up to 250 bytes, 2-byte MeshCore header, path, any 4-byte scope and payload. The payload itself is capped at 184 bytes. At ${khz(p.syncBwHz)} kHz and SF${p.syncSf} a 10-byte sync request takes ${ms(airtime(p, 10, true))} and a 16-byte reply takes ${ms(airtime(p, 16, true))}.</div>
           <div>${measured === null ? 'Using nominal bandwidth as an estimate. Enter a measured 20 dB width to refine this check.' : 'Using the measured 20 dB width.'}</div>
           <div class="fh-checks">
             ${metric('Data hops only', s.dataCount + ' / ' + s.minimum + ' minimum')}
             ${metric('Min. data spacing', khz(s.minStep) + ' / ' + khz(s.separation) + ' kHz required')}
             ${metric('20 dB width', khz(s.width) + ' / 500 kHz max')}
+            ${s.powerMW ? metric('Peak conducted power before antenna adjustment', s.powerMW === 1000 ? '1 W' : '250 mW') : ''}
           </div>
           ${warning}
           <div class="fh-note">Checks exclude sync from the hop count. Verify sync authorization, actual emissions and traffic distribution separately.</div>`;
@@ -1147,7 +1211,7 @@
         `<tr data-slot="${row.slot}" class="${row.sync ? 'fh-sync' : ''}">
           <td><button aria-label="Inspect slot ${row.slot}">${row.slot}</button></td><td>${time(row.start)}</td>
           <td>${row.channel}${row.sync ? ' \u00b7 Sync' : ''}</td><td>${mhz(row.hz)}</td>
-          <td>${khz(row.bwHz)}</td><td>${khz(row.step)}</td><td class="${row.gap < 0 ? 'fh-negative' : ''}">${khz(row.gap)}</td></tr>`).join('');
+          <td>${khz(row.bwHz)}</td><td>${row.sf}</td><td>${khz(row.step)}</td><td class="${row.gap < 0 ? 'fh-negative' : ''}">${khz(row.gap)}</td></tr>`).join('');
       select(+slider.value);
     }
 
@@ -1155,8 +1219,25 @@
       const startHz = centerHz(input, input.sync);
       p = result;
       plan = schedule(p);
-      fitted.value = p.command;
+      // Break at field boundaries without adding whitespace to copied text.
+      const text = fitted.firstElementChild;
+      text.replaceChildren();
+      p.command.split(',').forEach((field, i) => {
+        if (i) text.append(',', document.createElement('wbr'));
+        text.append(field);
+      });
       fitted.hidden = false;
+      $('#fh-explain').hidden = false;
+      const list = $('#fh-explain dl');
+      list.replaceChildren();
+      for (const [value, label, description] of explainPlan(p, plan)) {
+        const term = document.createElement('dt'), code = document.createElement('code');
+        code.textContent = value;
+        term.append(code, ' ', label);
+        const definition = document.createElement('dd');
+        definition.textContent = description;
+        list.append(term, definition);
+      }
       const grid = $('#fh-grid');
       grid.hidden = !p.skip && !p.paired && !p.syncKHz;
       grid.textContent = 'Requires grid support on every radio. ' +
@@ -1176,7 +1257,9 @@
       $('#fh-stats').innerHTML = metric('Channels', p.count) + metric('Spacing \u00b7 kHz', range)
         + metric('Sync \u00b7 MHz', mhz(sync.hz)) + metric('Preamble', p.preamble + ' symbols');
       $('#fh-cycle').textContent = time(p.count * slotMs) + ' s cycle \u00b7 Sync in slot ' + sync.slot;
-      $('#fh-radio').textContent = `Data ${khz(p.bwHz)} kHz \u00b7 Sync ${khz(p.syncBwHz)} kHz \u00b7 SF${p.sf} \u00b7 CR 4/${p.cr} \u00b7 Order ${p.seed} \u00b7 Spacing seed ${p.spacing} \u00b7 Network ${p.network} / Plan tag ${plan.tag.toString(16).padStart(8, '0').toUpperCase()}`;
+      $('#fh-radio').textContent = `Data ${khz(p.bwHz)} kHz SF${p.sf} \u00b7 Sync ${khz(p.syncBwHz)} kHz SF${p.syncSf} \u00b7 CR 4/${p.cr} \u00b7 Order ${p.seed} \u00b7 Spacing seed ${p.spacing} \u00b7 Network ${p.network} / Plan tag ${plan.tag.toString(16).padStart(8, '0').toUpperCase()}`;
+      if (sync.hz === 910525000 && (p.syncSf !== 7 || p.syncBwHz !== 62500 || p.cr !== 5))
+        $('#fh-radio').textContent += ' Stock USA sync needs 62.5 kHz, SF7 and CR 4/5.';
       slider.max = p.count - 1;
       slider.value = ordered().indexOf(sync);
       graph();
@@ -1189,8 +1272,9 @@
 
     function hidePlan() {
       p = plan = null;
-      fitted.value = '';
+      fitted.firstElementChild.replaceChildren();
       fitted.hidden = true;
+      $('#fh-explain').hidden = true;
       $('#fh-grid').hidden = true;
       showReservations(null);
       $('#fh-output').hidden = true;
@@ -1268,7 +1352,8 @@
         check(!meterError, meterError);
         const input = parsePlan(command.value);
         $('#fh-sf').value = input.sf;
-        $('#fh-low-sf').hidden = input.sf >= 7;
+        $('#fh-sync-sf').value = input.syncSf;
+        $('#fh-low-sf').hidden = input.sf >= 7 && input.syncSf >= 7;
         $('#fh-network').value = input.network;
         if (input.syncKHz) {
           $('#fh-lock').checked = true;
@@ -1288,9 +1373,9 @@
     }
 
     command.oninput = refresh;
-    $('#fh-sf').onchange = () => {
+    $('#fh-sf').onchange = $('#fh-sync-sf').onchange = () => {
       try {
-        command.value = withSpreadingFactor(command.value, $('#fh-sf').value);
+        command.value = withSpreadingFactor(command.value, $('#fh-sf').value, $('#fh-sync-sf').value);
         refresh();
       } catch (error) { searchError(error); }
     };
@@ -1314,7 +1399,10 @@
         await navigator.clipboard.writeText(p.command);
         $('#fh-copy').textContent = 'Copied';
       } catch {
-        fitted.select();
+        const selection = window.getSelection(), range = document.createRange();
+        range.selectNodeContents(fitted.firstElementChild);
+        selection.removeAllRanges();
+        selection.addRange(range);
         $('#fh-copy').textContent = 'Copy selected text';
       }
     };
@@ -1337,8 +1425,8 @@
       if (tr) select(ordered().indexOf(plan.slots[+tr.dataset.slot]));
     };
     $('#fh-csv').onclick = () => {
-      const lines = plan[$('#fh-sort').value].map(r => [r.slot, r.start, r.channel, r.hz, r.step, r.gap, r.sync ? 'sync' : 'data', r.bwHz].join(','));
-      lines.unshift('slot,start_ms,channel,frequency_hz,spacing_hz,gap_hz,role,bandwidth_hz');
+      const lines = plan[$('#fh-sort').value].map(r => [r.slot, r.start, r.channel, r.hz, r.step, r.gap, r.sync ? 'sync' : 'data', r.bwHz, r.sf].join(','));
+      lines.unshift('slot,start_ms,channel,frequency_hz,spacing_hz,gap_hz,role,bandwidth_hz,sf');
       download(lines.join('\r\n') + '\r\n', 'text/csv', 'fhss-' + plan.tag.toString(16) + '.csv');
     };
     function download(content, type, name) {

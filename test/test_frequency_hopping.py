@@ -13,12 +13,13 @@ inline unsigned long millis() { return 100; }
 namespace mesh {
 struct Radio {
   RadioProfiles data;
+  uint8_t min_sf = 5;
   RadioProfiles* profiles() { return &data; }
   bool isCarrierWaveActive() const { return false; }
   bool isMorseTxActive() const { return false; }
   bool isMorseRxActive() const { return false; }
   bool validateProfile(const RadioProfileParams& p) const {
-    return RadioProfiles::valid(p, false) && p.freq <= 960;
+    return RadioProfiles::valid(p, false) && p.freq <= 960 && p.sf >= min_sf;
   }
 };
 }
@@ -50,14 +51,12 @@ int main() {
   auto& r = radio.data;
   auto& h = r.hopping;
   {
-    // Plan comparison must ignore any alignment padding around the preamble.
+    // The formerly unused byte before the preamble now stores the sync SF.
     const HopPlan plan{};
     for (size_t i=0; i<sizeof(plan); ++i) {
       HopPlan changed=plan;
       reinterpret_cast<unsigned char*>(&changed)[i] ^= 1;
-      const bool padding = i >= offsetof(HopPlan,more_skips)+sizeof(plan.more_skips)
-          && (i < offsetof(HopPlan,preamble) || i >= offsetof(HopPlan,preamble)+sizeof(plan.preamble));
-      assert((plan==changed)==padding);
+      assert(!(plan==changed));
     }
   }
   r.primary = {910.525f,62.5f,32,7,6};
@@ -234,6 +233,72 @@ int main() {
     assert(reboot.data.hopping.plan==hop.plan && reboot.data.hopping.plan.preamble==48);
     assert(reboot.data.hopping.scan_seconds==7 && reboot.data.hopping.pulse_seconds==9);
     assert(reboot.data.physicalParams(0).bw==62.5f);
+  }
+  {
+    Radio node, boot;
+    MemoryFS local;
+    local.rename_replaces=true;
+    auto command=[&](const char* cmd){
+      assert(fhss::handle(node,&local,cmd,reply,sizeof reply));
+      return !strncmp(reply,"OK",2);
+    };
+    auto& hop=node.data.hopping;
+    assert(command("set fhss usa"));
+    const auto usa=hop.plan;
+    const auto legacy=local.files.at("/fhss");
+    assert(command("set fhss 51,122525,0,16,0,902.275,927.775,125/62.5,7/7,5"));
+    assert(usa==hop.plan && local.files.at("/fhss")==legacy);
+    assert(command("set fhss 51:18,122525,0,16@910.525,0,905.6,921.2,250/62.5,8/7,5"));
+    const auto split=hop.plan;
+    assert(split.sf==8 && split.sync_sf==7 && split.count==51);
+    auto shared=split; shared.sync_sf=0;
+    assert(shared.tag()!=split.tag() && !(shared==split));
+    command("get fhss");
+    assert(strstr(reply,"250.000/62.500,8/7,5"));
+    HopPlan parsed;
+    char formatted[144]; split.format(formatted,sizeof formatted);
+    assert(HopPlan::parse(formatted,parsed) && parsed==split);
+    command("get fhss.sync");
+    assert(strstr(reply,"hz=910525000") && (MESH_MINI_FHSS_REPEATER || strstr(reply," bw=62.500 sf=7")));
+    const auto record=local.files.at("/fhss");
+    assert(record.size()==64 && record[3]=='8' && uint8_t(record[fhss::MixedPlanOffset+1])==0x78);
+    assert(fhss::load(boot,&local,100) && boot.data.hopping.plan==split && !boot.data.hopping.strict);
+    assert(command("set fhss.strict on") && command("set fhss leader"));
+    assert(fhss::load(boot,&local,100) && boot.data.hopping.plan==split && boot.data.hopping.strict);
+    auto& h=boot.data.hopping;
+    h.beginSync(100,0);
+    for(unsigned i=0;i<=50;++i) {
+      const auto t=100+i*400;
+      h.tick(t+10);
+      auto params=boot.data.physicalParams(0);
+      assert(params.sf==(i?8:7) && params.bw==(i?250:62.5f));
+      h.tick(t+200); params=boot.data.physicalParams(0);
+      assert(params.sf==7 && h.targetHz()==910525000 && params.freq==h.targetMHz() && params.bw==62.5f && params.cr==5);
+      h.tick(t+390);
+      assert(boot.data.physicalParams(0).sf==(i==50?7:8));
+    }
+    const auto saved=local.files.at("/fhss");
+    for(auto* sf: {"8/0","8/4","8/13","/7","8/","8//7","8/7/6","8/7.0","256/7","8/263"}) {
+      assert(!command((std::string("set fhss 51,902,928,125,")+sf+",5").c_str()));
+      assert(hop.plan==split && local.files.at("/fhss")==saved);
+    }
+    node.min_sf=7;
+    assert(!command("set fhss 51,902,928,125,6/7,5"));
+    assert(!command("set fhss 51,902,928,125,7/6,5"));
+    node.min_sf=5;
+    for(const char* sf: {"5/7","6/7","8/12"}) {
+      assert(command((std::string("set fhss 51,902,928,125,")+sf+",5,48").c_str()));
+      assert(!hop.plan.sync_bw_hz && hop.plan.preamble==48);
+      assert(fhss::load(boot,&local,350) && boot.data.hopping.plan==hop.plan);
+      hop.plan.format(formatted,sizeof formatted);
+      assert(strstr(formatted,sf) && HopPlan::parse(formatted,parsed) && parsed==hop.plan);
+    }
+    // With one bandwidth the scanner must still allow the longer sync SF.
+    assert(command("set fhss follow"));
+    assert(fhss::load(boot,&local,500));
+    h.beginSync(500,0);
+    h.tick(580); assert(h.targetingSync());
+    h.tick(666); assert(!h.targetingSync());
   }
   // Model two networks on the same frequencies, plus a different hop
   // order. Deliver batches of busy-channel interference around clock wrap.

@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { saveConfig, readConfig, parsePlan, withSpreadingFactor, schedule, airtime, dataPacket, slotCapacity, screen, reservation, parseReservations,
+const { saveConfig, readConfig, parsePlan, withSpreadingFactor, explainPlan, schedule, airtime, dataPacket, slotCapacity, screen, reservation, parseReservations,
   northAmerica, gapHz, nearest, fitReservations, searchReservations, noiseExample,
   meshtastic, repeaters, powerMeters } = require('../docs/_javascript/fhss_planner');
 
@@ -17,7 +17,8 @@ const fullBand = '51,122525,0,25,0,902,928,125/500,7,5';
 const crowded = Array.from({length: 60}, (_, i) =>
   (902.1 + 0.4 * i + (i >= 30 ? 1.6 : 0)).toFixed(3) + '/' + [6.25,12.5,25,62.5][i % 4]);
 const varied = '910/125,921/125,920/62.5,914/62.5';
-const examples = [false, true].flatMap(wide => [125, 250, 62.5].map(bw => ({wide, bw, ...noiseExample(wide, bw)})));
+const examples = [false, true].flatMap(wide => [[125,50], [250,25], [250,50], [62.5,50]].map(
+  ([bw,hops]) => ({wide, bw, hops, ...noiseExample(wide, bw, hops)})));
 const clustered = [905.4125,905.6625,907.4125,907.825,908.575,914.025,914.325,915.6125,
   919.8,919.9875,920.3,920.9].flatMap(base => Array.from({length: 5}, (_, i) =>
     reservation((base + i * 0.0125).toFixed(4), 12.5)));
@@ -64,6 +65,8 @@ int main(int argc, char** argv) {
     fitReservations(parsePlan('default'), parseReservations(varied), 25000, true)
   ];
   const inputs = [base, base + ',48', base + ',auto', '64,902,928,125,7,5', mixed, us50,
+    '51,902,928,125,6/7,5', '51,902,928,125,12/10,8,48', '51,902,928,125,7/7,5',
+    '51:18@42,122525,0,16,0,905.575,921.175,125/62.5,5/7,5,32',
     ...examples.map(example => example.command.slice('set fhss '.length)),
     '51:18:25@42,122525,0,16,0,905.575,921.475,125/62.5,7,5',
     '51:1:2:3:4:5:6:7:8@4294967295,1,0,14+,0,902,928,125/500,7,5',
@@ -124,6 +127,54 @@ test('SF5 and SF6 in the command and the selector preserve bandwidth, CR and pre
   assert.equal(airtime(six,255),487.68);
   assert.equal(dataPacket(six,255,true).preamble,0);
   assert.equal(screen(six,schedule(six),null,1,0,true).max,217);
+});
+
+test('independent data and sync SF survive parsing, editing, fitting and airtime checks', () => {
+  const usa = parsePlan('usa');
+  for (const sf of [5,6,8,10,12]) {
+    const split = parsePlan(withSpreadingFactor('usa', sf));
+    assert.equal(split.sf,sf);
+    assert.equal(split.syncSf,7);
+    assert.equal(airtime(split,16,true),airtime(usa,16,true));
+    assert.equal(airtime(split,10,true),airtime(usa,10,true));
+    const fitted = fitReservations(split,noiseExample(false).bands,25000,true);
+    assert.ok(fitted.command.includes('125/62.5,'+sf+'/7,5'));
+    const plan = schedule(fitted);
+    assert.equal(plan.channels[fitted.sync].hz,910525000);
+    for(const row of plan.slots) assert.equal(row.sf,row.sync ? 7 : sf);
+    assert.notEqual(plan.tag,schedule(parsePlan(withSpreadingFactor(fitted.command,sf,8))).tag);
+    assert.equal(withSpreadingFactor(split.command,7),usa.command);
+  }
+  for(const tail of ['',',8',',32',',default',',auto']) {
+    const input = '51,902,928,125,12/10,8'+tail;
+    assert.equal(withSpreadingFactor(input,6),'set fhss 51,902,928,125,6/10,8'+tail);
+    assert.equal(withSpreadingFactor(input,8,7),'set fhss 51,902,928,125,8/7,8'+tail);
+  }
+  assert.equal(schedule(parsePlan(base.replace(',7,5',',7/7,5'))).tag,schedule(parsePlan(base)).tag);
+  assert.throws(()=>parsePlan('51,902,928,125/62.5,5/12,5,65528'),/airtime limit/);
+  for (const sf of ['8/0','4/7','8/4','8/13','/7','8/','8//7','8/7/6','8/7.0','256/7','8/263'])
+    assert.throws(()=>parsePlan('51,902,928,125,'+sf+',5'));
+});
+
+test('command explanation follows fitted fields, defaults and optional settings', () => {
+  const input = parsePlan(withSpreadingFactor('usa',6));
+  const p = fitReservations(input,noiseExample(false).bands,25000,true);
+  const fields = explainPlan(p,schedule(p));
+  assert.deepEqual(fields.map(row=>row[0]), [...p.command.slice(9).split(','),'(omitted)']);
+  assert.match(fields[0][2],/50 data hops.*18/);
+  assert.match(fields[3][2],/910.525 MHz.*22/);
+  assert.match(fields[7][2],/125 kHz.*62.5 kHz/);
+  assert.match(fields[8][2],/SF6.*SF7/);
+  assert.match(fields[9][2],/4\/5/);
+  assert.match(fields[10][2],/32 chirps/);
+  const simple = parsePlan('51,902,928,125,7,5,48');
+  assert.deepEqual(explainPlan(simple,schedule(simple)).map(row=>row[0]),simple.command.slice(9).split(','));
+  for (const wide of [true,false]) {
+    const example = parsePlan(noiseExample(wide,250,50).command.replace('51:18','51:18@42'));
+    const rows = explainPlan(example,schedule(example));
+    assert.match(rows[0][2],/Network ID 42/);
+    assert.match(rows[3][2],wide ? /\+ centers/ : /@ pins/);
+  }
 });
 
 test('strict data uses the longest viable jumbo preamble only in a fresh slot', () => {
@@ -292,8 +343,8 @@ test('extended search continues past 4096 seeds and can refit edges with sync lo
   assert.throws(() => impossible.next(), /available spectrum/);
 });
 
-test('all six noise examples keep sync, avoid every exclusion and skip only the MediaMesh bin', () => {
-  for (const {wide, bw, command, bands, guardKHz} of examples) {
+test('all eight noise examples keep sync, avoid every exclusion and skip only the MediaMesh bin', () => {
+  for (const {wide, bw, hops, command, bands, guardKHz} of examples) {
     const p = parsePlan(command), s = schedule(p);
     const noise = bands.filter(b => b.name === 'Power meter');
     assert.equal(noise.length, wide ? 86 : 87);
@@ -309,7 +360,15 @@ test('all six noise examples keep sync, avoid every exclusion and skip only the 
     assert.equal(p.span / p.bins, 300000);
     assert.equal(s.channels[p.sync].hz, wide ? 910100000 : 910525000);
     assert.equal(p.syncBwHz, wide ? 500000 : 62500);
-    assert.equal(s.channels.filter(r => !r.sync).length, bw === 250 ? 25 : 50);
+    assert.equal(s.channels.filter(r => !r.sync).length, hops);
+    assert.equal(p.sf,bw===250 ? 8 : 7);
+    assert.equal(p.syncSf,7);
+    assert.equal(screen(p,s,null,1,0).powerMW,hops===25 ? 250 : 1000);
+    if (bw===250) {
+      assert.equal(screen(p,s,249.99,1,0).powerMW,hops===25 ? null : 1000);
+      assert.equal(dataPacket(p,255,true).duration,378.112);
+      assert.equal(dataPacket(p,255,true).preamble,32);
+    }
     assert.equal(guardKHz, bw === 250 ? 12.5 : 25);
     assert.equal(fitReservations(p, bands, guardKHz * 1000, true), p);
     assert.equal(s.channels.filter(r => r.step === 600000).length, 1);
@@ -383,6 +442,15 @@ test('saved settings keep exact selections, custom widths and removed meter cent
     ...parseReservations(crowded.join(' '), undefined, repeaters.flat())];
   const state = JSON.parse(saveConfig('usa', selected, options));
   const restored = readConfig(state);
+  for(const hops of [25,50]) {
+    const ex=noiseExample(false,250,hops);
+    const saved=JSON.parse(saveConfig(ex.command,ex.bands,{...options,hops,width:250}));
+    assert.equal(saved.hops,hops);
+    assert.equal(saved.command,ex.command);
+    assert.equal(readConfig(saved).length,ex.bands.length);
+  }
+  assert.throws(()=>readConfig({...state,hops:25}));
+  assert.throws(()=>readConfig({...state,width:250,hops:26}));
   assert.equal(JSON.parse(saveConfig('usa', selected, {...options, strict:true})).strict,true);
   assert.throws(() => readConfig({...state,strict:'yes'}));
   const keys = list => list.map(b => [b.name,b.hz,b.bwHz].join('/')).sort();

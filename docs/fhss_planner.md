@@ -11,9 +11,12 @@ Only power meters and 33 cm repeater inputs and outputs are excluded by
 default. The 87 meter centers and 152 repeater centers give 239 reservations.
 Select **Clear all** for an empty list. The starting plan and the fitted
 command can differ. Use **Copy command** for the fitted result.
-The **Spreading factor** selector changes the command for both data and
-sync. SF5 and SF6 work on compatible radios such as the SX1262. Keep
-SF7 if you need to hear stock USA traffic on the sync frequency.
+Open **Read this command** under the result to see each field explained.
+The command wraps on narrow screens and copies as a single line.
+Use **Data SF** and **Sync SF** to change each spreading factor independently.
+For stock USA chats, keep sync at 910.525 MHz, 62.5 kHz, SF7 and CR 4/5.
+The data hops can use SF8 at 250 kHz or, on compatible radios such as
+the SX1262, SF5 or SF6 at 125 kHz.
 
 Choose **US 50 hops + sync (125/500)** for the
 [US test plan and FCC measurement guide](fhss_us_50.md).
@@ -24,7 +27,7 @@ Choose **US 50 hops + sync (125/500)** for the
 
 ## Power meter examples
 
-Choose a sync setting and data bandwidth, then select **Load example**.
+Choose a sync setting, data bandwidth and hop count, then select **Load example**.
 Each example replaces the current reservations and locks one sync slot.
 The defaults model 25 kHz signals centered every 300 kHz above and below
 911 MHz. There are 87 centers in 902-928 MHz, including 911 MHz itself.
@@ -41,11 +44,20 @@ reserve both sides of the 33 cm repeater pairs.
 | ---: | ---: | ---: | ---: | ---: |
 | 50 | 62.5 kHz | 22 | 31 | 81.25 / 37.5 kHz |
 | 50 | 125 kHz | 22 | 31 | 50 / 37.5 kHz |
-| 25 | 250 kHz | 23 | 17 | 12.5 / 12.5 kHz |
+| 50 | 250 kHz | 22 | 31 | 12.5 / 12.5 kHz |
+| 25\* | 250 kHz | 23 | 17 | 12.5 / 12.5 kHz |
+
+\* **US power limits.** The 250 kHz / 25-hop example is limited to
+**250 mW** peak conducted power and requires a measured 20 dB bandwidth
+of at least 250 kHz. With 50 data hops, **both 250 kHz and 125 kHz**
+allow up to **1 W**. Sync does not count toward the 50. Antenna gain
+and equipment authorization can lower the permitted power. See
+[47 CFR 15.247(a)(1), (b)(2) and (c)](https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247).
 
 The clear space between adjacent meter signals is 300 - 25 = 275 kHz.
 Centering a 250 kHz hop leaves 12.5 kHz per side. The 250 kHz examples
-use that exact gap. The others request 25 kHz. These are nominal distances
+use that exact gap with SF8 data and SF7 sync. The others request 25 kHz.
+These are nominal distances
 to reserved signals. All participating radios need the
 [grid options](fhss.md#grid-options) for these examples.
 
@@ -104,7 +116,7 @@ Select **Lock sync** to require that exact frequency. If you want to use
 910.525 MHz for [USA sync chats](fhss.md#companion-chats-on-the-sync-frequency),
 start with the USA chat plan, lock sync and leave 910.525 MHz off the avoid list.
 
-The planner keeps the hop count, slot order, sync channel, bandwidths, SF,
+The planner keeps the hop count, slot order, sync channel, bandwidths, both SFs,
 coding rate and preamble. The quick pass tries evenly spaced plans inside
 the starting band, then up to 4096 spacing seeds on the original band and grids with skips.
 If that misses, the planner keeps searching new combinations of band edges
@@ -186,3 +198,40 @@ with an explicit LoRa header and CRC. Use the measured 20 dB bandwidth for
 the regulatory thresholds. This screens selected requirements of
 [47 CFR Sec. 15.247](https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247).
 It cannot certify a radio or evaluate actual traffic distribution.
+
+## Jumbo packet airtime
+
+At **125 kHz, SF7, CR 4/5**, strict mode keeps the full 32-chirp preamble
+through 239 on-air bytes. Larger packets go alone in a fresh data slot.
+The preamble shortens in steps because LoRa encodes the payload in blocks.
+
+| On-air bytes | Normal airtime | Strict preamble | Strict airtime |
+| ---: | ---: | ---: | ---: |
+| 237-239 | 398.592 ms | 32 chirps | 398.592 ms |
+| 240-243 | 403.712 ms | 28 chirps | 399.616 ms |
+| 244-246 | 408.832 ms | 23 chirps | 399.616 ms |
+| 247-250 | 413.952 ms | 18 chirps | 399.616 ms |
+| 251-253 | 419.072 ms | 13 chirps | 399.616 ms |
+| 254-255 | 424.192 ms | 8 chirps | 399.616 ms |
+
+These estimates count the entire packet, including headers and path bytes.
+The radio restores the configured preamble after transmission.
+
+## Maximum packet sizes in strict mode
+
+At **CR 4/5**, these are the largest on-air packets that fit within 400 ms
+on an unused data frequency. Strict mode can shorten the preamble to
+8 chirps. A 255-byte limit means the full radio packet fits.
+
+| Bandwidth | SF | Maximum on-air bytes |
+| ---: | ---: | ---: |
+| 62.5 kHz | 5 | 255 |
+| 62.5 kHz | 6 | 217 |
+| 62.5 kHz | 7 | 120 |
+| 125 kHz | 7 | 255 |
+| 125 kHz | 8 | 138 |
+| 250 kHz | 7 | 255 |
+| 250 kHz | 8 | 255 |
+
+SF5 and SF6 require compatible radios such as the SX1262. Use SF7 or
+higher for SX1276 nodes.
