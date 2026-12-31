@@ -422,7 +422,7 @@ uint16_t rxPowerSavingPreambleForParams(uint8_t,float){return 32;}
   schedule=schedule.replace('{','''{
    RTC* _rtc=&node.rtc;MyMesh* _callbacks=&node;
    RadioProfileCLI& _radio_profiles=profiles;RadioPrefs* _prefs=&node._prefs;
-   auto appendRxPowerSavingAdjustmentNote=[](char*,RadioPrefs*,uint8_t,float){};
+   auto appendRxPowerSavingAdjustmentNote=[](char*,RadioPrefs*,uint8_t,float,uint16_t){};
 ''',1)
   primary_extra=primary_extra.replace('@PRIMARY_SCHEDULE@',schedule)
   physical,secondary=HARNESS.split('struct Fixture {',1)

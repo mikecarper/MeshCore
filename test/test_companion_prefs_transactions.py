@@ -130,7 +130,7 @@ struct MyMesh {
     void servicePendingTuning() {}
   } _radio_profiles;
   struct {
-    struct {struct {uint8_t sf=7;float bw=250;} primary;} p;
+    struct {struct {uint8_t sf=7;float bw=250;uint16_t preamble=0;} primary;} p;
     auto* profiles() {return &p;}
     bool isCarrierWaveActive() const {return false;}
     bool isMorseTxActive() const {return false;}

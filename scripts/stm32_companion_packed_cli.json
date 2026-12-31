@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "5b31bbc7d1825194689d2f5013cb7f70fb4b6ea4b824119b3069da5b3b1c45af",
-      "output_sha": "7cd832b3161a813d44990c6871e445f008d102a6df113a595ea52b02692a47f7",
+      "input_sha": "d52388ea92bd2b80e68c3a1a43f64ea8337e3d918cf337107fbf71c2bf29c47d",
+      "output_sha": "374c7e9d1ff341f1ba5636e44ac5f4c76a875188a15fbebcfe0dc3984d24678f",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -682,8 +682,8 @@
       }
     },
     "src/helpers/RadioProfileCLI.cpp": {
-      "input_sha": "34b440fa2866e5b4e0eaadfe78f0f35f2e4cca21e5c8be836bc9a868d3b612fe",
-      "output_sha": "55af3c2dad72d3eae5651749d880778bcf5d4831c0c9bff84d9dbb85a3a01d8e",
+      "input_sha": "fecc29b7dc6a1a05b84dd84d0e07c58c6bbb790a82364851e6a5993e0c324ee3",
+      "output_sha": "b0e86a0f057313531babaad730ab6ac3fdb550bbf3e6531f04eff894c9a1d078",
       "call_count": 110,
       "function_counts": {
         "strcpy": 0,
@@ -819,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "4d839b847f336826c92900cedf9997503e2fafa1a2a7062e1cfe7c3b7557ad8b",
+        "output_sha": "954206ae5dd58703eb0d2bd58f3deda45bd11df6a07ad2a8ca3798707bee5367",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -830,7 +830,7 @@
         }
       },
       "src/helpers/RadioProfileCLI.cpp": {
-        "output_sha": "591f1854ef784953b19782dbb17519cb60cb2573008cc64790236a7666319e65",
+        "output_sha": "2cdf6b530fd8eb0f33720bd487b72eee94f73788c8eaaa32e14b44120d5b4235",
         "call_count": 101,
         "function_counts": {
           "strcpy": 0,
@@ -1646,8 +1646,8 @@
     "array_count": 596,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "322de984dc5492567643c9746e7d12643285290f13bd5e7a9be17a48a9d3a1ca",
-        "output_sha": "c6640aca6fb42fd6943c66a25370454966f8002ffcee2e00ac5a949b74070b42",
+        "input_sha": "4f22d0660e58e576396eafae441f945bf1490d56d6d93ee0bd3838262d502acf",
+        "output_sha": "d9cbaf730a5c953ed8aeae62ce54acd4efe4e2002a746cb9207c30d2e537fa9e",
         "call_count": 306,
         "function_counts": {
           "strcpy": 197,
@@ -1658,8 +1658,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "d1c00fa337409b5074de75622611831a39594261ace0364c4b03743aaca14e19",
-        "output_sha": "111e5d477ee0d8c9df874b78ab4c431403d149e3d8e0c80666793e34a4630bdf",
+        "input_sha": "df47bf66fb9ccd507c17632f5b1c4ffeb0dc9b96c274f57e5f2da9b4e5fd671c",
+        "output_sha": "c4d850bf28acd5469314735ee24bfc32fc9d42d4d17d523d5dc0ecd617ab8056",
         "call_count": 308,
         "function_counts": {
           "strcpy": 126,
