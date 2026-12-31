@@ -3,7 +3,7 @@
 #ifdef WITH_NRF52_WIRELESS_BRIDGE
 
 #include <nrf.h>
-#include <nrf_sdm.h>
+#include <helpers/nrf52/SoftDeviceState.h>
 
 // Fixed on-air network address ("MCBR" + 0xE7 prefix); isolation between
 // networks sharing a channel is done by bridge_secret, like ESP-NOW
@@ -171,10 +171,9 @@ void NRF52RadioBridge::begin() {
   BRIDGE_DEBUG_PRINTLN("Initializing...\n");
 
   uint8_t sd_enabled = 0;
-  sd_softdevice_is_enabled(&sd_enabled);
-  if (sd_enabled) {
-    // SoftDevice owns the RADIO peripheral (BLE active), we can't touch it
-    BRIDGE_DEBUG_PRINTLN("SoftDevice enabled, radio not available\n");
+  if (mesh_nrf52::softdeviceIsEnabled(sd_enabled) != NRF_SUCCESS || sd_enabled) {
+    // Only take ownership of RADIO after confirming the SoftDevice is off.
+    BRIDGE_DEBUG_PRINTLN("Cannot confirm SoftDevice is off, radio unavailable\n");
     return;
   }
 

@@ -96,6 +96,21 @@ fully removed stack.
 
 ## Receiver builds
 
+For the standalone internal repeater with defrag, local compression and
+full removal, build all supported internal profiles and their recovery
+archives together. A board name after the command limits the selection.
+
+```sh
+python3 tools/mota/build_sd06_receivers.py --internal --output /tmp/internal-sd06
+```
+
+This includes internal variants of adaptive boards, both trackers and the
+existing T-Echo Lite and PCA10056 internal profiles. Separate radio and
+display variants retain their own application hardware tags. The builder
+checks the recovery marker, command implementations, UF2, ZIP, HEX, flash
+boundary and RAM report. Keep the matching S140 return file with the
+receiver. See the [storage options and installation guide](../../docs/nrf52_embedded_bootloader.md#internal-repeaters-with-all-three-storage-options).
+
 Use the normal [build environment](REPEATER_DFU.md) from the MeshCore
 root. Omit board names to build all configured receivers in sequence.
 

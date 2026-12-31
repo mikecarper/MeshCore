@@ -7,6 +7,7 @@
 
 #if defined(NRF52_PLATFORM)
 #include <InternalFileSystem.h>
+#include "ota/OtaSettingsDefrag.h"
 extern "C" int mesh_lfs_set_usb_lock(lfs_t*, bool);
 #else
 #if defined(ARDUINO_ARCH_ESP32)
@@ -158,6 +159,11 @@ bool usbDataLocked() {
 
 void applyUsbDataLockAtBoot() {
 #if defined(NRF52_PLATFORM)
+#if MOTA_SETTINGS_DEFRAG
+  // Common to repeaters, room servers and sensors, before reading either
+  // superblock or allowing the InternalFS mount/format fallback.
+  while (!ota::recoverSettingsDefrag()) delay(3000);
+#endif
   activeLock = loadBootSetting();
 #elif defined(ESP32)
   if (!usbDataLocked()) return;

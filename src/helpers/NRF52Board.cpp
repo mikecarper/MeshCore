@@ -11,7 +11,10 @@
 #include "nrf52/OptionalS140.h"
 #if MOTA_PREAPP_PAGES >= 37
 #include "ota/OtaResident.h"
-#if defined(GP37_ENCODE_ACTIVE)
+#if defined(MESH_GP37_STANDARD_PACK) && defined(OTA_BOOTLOADER_MIGRATION)
+#include "ota/BootloaderMigration.h"
+#endif
+#if defined(GP37_ENCODE_ACTIVE) && !defined(OTA_BOOTLOADER_MIGRATION)
 #include "ota/OtaBlInfo.h"
 #include "ota/Multihash.h"
 extern "C" bool mesh_encode_s140(void);
@@ -110,6 +113,10 @@ static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
   mesh::ota::ota_s140_loan = gp37_capture_route(entry);
 #if defined(MESH_GP37_STANDARD_PACK)
   mesh::ota::ota_full_loan = entry == GP37_FULL_ACTIVE;
+#if defined(OTA_BOOTLOADER_MIGRATION)
+  if (!gp37_sd_active && !mesh::ota::ota_s140_loan)
+    gp37_sd_active = mesh::ota::bootloader_migration_legacy_s140();
+#endif
 #endif
   if (entry == GP37_SD_ACTIVE || mesh::ota::ota_s140_loan) NRF_POWER->GPREGRET = 0;
 #endif
@@ -121,7 +128,7 @@ static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
     __ISB();
   }
 #endif
-#if defined(GP37_ENCODE_ACTIVE)
+#if defined(GP37_ENCODE_ACTIVE) && !defined(OTA_BOOTLOADER_MIGRATION)
   if (entry == GP37_ENCODE_ACTIVE) {
     NRF_POWER->GPREGRET = 0;
     const auto caps = mesh::ota::ota_bootloader_ram_caps();

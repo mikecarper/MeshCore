@@ -20,6 +20,61 @@ import sd06
 
 
 class Receivers(unittest.TestCase):
+    def test_migration_uses_paired_ids_and_internal_staging(self):
+        inventory = (ROOT / "tools/mota/nrf52_internal_bootloader_targets.txt").read_text().splitlines()
+        for name in ("PCA10056", "RAK_4631", "LilyGo_T-Echo-Lite"):
+            self.assertIn(name + "_repeater_sd06", inventory)
+        for target, hardware, _ in sd06.BOARDS.values():
+            self.assertEqual(ml.target_id_for_env(hardware + "_repeater_sd06"), target)
+        self.assertEqual(ml.target_id_for_env("RAK_4631_repeater_sd06"), 0x5A463120)
+        with self.assertRaises(ValueError):
+            ml.target_id_for_env("unregistered_repeater_sd06")
+        name = "RAK_4631_repeater_lora_ota_no_external_sensors"
+        self.assertEqual(ml.target_id_for_env(name), int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "little"))
+
+    def test_standalone_covers_every_internal_receiver_board(self):
+        inventory = ROOT / "tools/mota/nrf52_internal_bootloader_targets.txt"
+        boards = {ml.hardware_id_for_env(line) for line in inventory.read_text().splitlines()
+                  if line and not line.startswith("#")}
+        covered = set()
+        for board in build.INTERNAL:
+            with self.subTest(board=board):
+                self.assertEqual(build.storage_for(board, internal=True), "sd06")
+                loader = build.loader_for(board)
+                target, hw, pages = sd06.BOARDS[loader]
+                if board in sd06.VARIANTS:
+                    hw = board
+                config = {"env:" + build.base_env(board): {"build_flags": ["-D RADIO_PIN=7"]},
+                          "sd06_receiver": {"build_flags": "-D MESH_GP37_STANDARD_PACK=1"}}
+                name, overlay = build.receiver_config(board, config, internal=True)
+                self.assertEqual(ml.hardware_id_for_env(name), hw)
+                self.assertEqual(ml.target_id_for_env(name), target)
+                self.assertEqual(sd06.receiver_pages(target, hw), pages)
+                self.assertIsNone(sd06.receiver_pages(target+1, hw))
+                if board in sd06.VARIANTS:
+                    self.assertIn(f"""-D MOTA_HW_ID='"{hw}"'""", overlay)
+                    self.assertIn(f"extends = env:{build.base_env(board)}", overlay)
+                covered.add(hw)
+        self.assertEqual(covered, boards | {"Heltec_t114_without_display"})
+        self.assertEqual(build.base_env("Heltec_t114_without_display"), build.base_env("heltec_t114"))
+        with self.assertRaisesRegex(ValueError, "no internal"):
+            build.storage_for("unknown", internal=True)
+        for key in ("MESHCORE_NRF52_INSTALLER_APP", "MESHCORE_NRF52_EMBED_BOOTLOADER"):
+            with self.assertRaisesRegex(ValueError, "without an installer"):
+                build.build_environment({key:"1"}, "heltec_t096", "sd06", "Heltec_t096_repeater_sd06")
+
+    def test_tracker_pro_keeps_ota_in_full_sensor_repeater(self):
+        name = build.base_env("GAT562_Mesh_Tracker_Pro")
+        self.assertEqual(name, "GAT562_Mesh_Tracker_Pro_repeater")
+        config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
+        config.read(ROOT / "variants/gat562_mesh_tracker_pro/platformio.ini")
+        flags = config["env:" + name]["build_flags"]
+        self.assertNotIn("-UENABLE_OTA", flags)
+        self.assertNotIn("DISABLE_LORA_OTA", flags)
+        self.assertNotIn("no_external_sensors", flags)
+        inventory = (ROOT / "tools/mota/nrf52_internal_bootloader_targets.txt").read_text()
+        self.assertIn(name, inventory.splitlines())
+
     def test_default_storage(self):
         self.assertCountEqual(build.RECEIVERS, sd06.BOARDS)
         self.assertEqual(len(build.RECEIVERS), 23)
@@ -203,6 +258,8 @@ class Receivers(unittest.TestCase):
 
             firmware = write()
             self.assertEqual(build.verify(board, path)["ram_free"], 3000)
+            with self.assertRaisesRegex(ValueError, "missing defrag"):
+                build.verify(board, path, internal=True)
             with self.assertRaisesRegex(ValueError, "identity"):
                 build.verify("heltec_t114", path)
             for offset in (0x26000, 0xF4000):

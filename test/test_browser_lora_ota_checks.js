@@ -156,6 +156,18 @@ for (const [targetId, hwId] of [[0x5A340120,'RAK_3401'], [0x5A009620,'Heltec_t09
   assert.throws(() => checks.validate({...delta, targetId:targetId-16}, {...radio, targetId:targetId-16}, true));
 }
 
+// Radio variants can share a recovery loader but must retain their own app tag.
+for (const [hwId,targetId] of [['ProMicro_m33s',0x5A100820],['ProMicro_400m33s',0x5A100820],
+  ['R1Neo',0x5A463120],['GAT562_Mesh_EVB_Pro',0x5A056220],['GAT562_Mesh_Tracker_Pro',0x5A056220],
+  ['Heltec_t114_without_display',0x5A011420]]) {
+  assert.equal(checks.gpProfile(targetId,hwId).sd06,true);
+  assert.throws(()=>checks.gpProfile(0x5A009620,hwId),/hardware/);
+  const radio={...d,targetId,hwId,nrf:true,external:false,sd:false,codecs:13};
+  const delta={...info,targetId,hwId,flags:2,signed:true,codecId:3,imageSize:696*1024};
+  assert(checks.validate(delta,radio,true));
+  assert.throws(()=>checks.validate({...delta,hwId:'RAK4631'},radio,true),/hardware/i);
+}
+
 // SD06 on a 38-page stack has a different application base and ceiling.
 {
   const targetId = 0x5A100020, hwId = 't1000e';

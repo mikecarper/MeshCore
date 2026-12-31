@@ -36,7 +36,7 @@ class Nrf52InternalFlashFixTest(unittest.TestCase):
         patched = module.patched_source(module.OLD_WAIT + module.OLD_FLUSH + module.OLD_VERIFY)
         word_writer = patched.split("bool mesh_flash_nrf5x_program_word", 1)[1]
         self.assertIn("(previous & value) != value", word_writer)
-        self.assertIn("fal_sub_program(addr, &value, sizeof(value))", word_writer)
+        self.assertIn("fal_sub_program(addr, &value, sizeof(value)) &&", word_writer)
         self.assertIn("*word == value", word_writer)
         self.assertNotIn("fal_erase(", word_writer)
 

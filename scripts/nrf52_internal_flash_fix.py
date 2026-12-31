@@ -69,7 +69,8 @@ bool mesh_flash_nrf5x_program_word(uint32_t addr, uint32_t value)
   // Use the same completion event as ordinary filesystem writes, but never
   // erase or buffer this word. A reset must leave the rest of its page intact.
   if (!_sem) _sem = xSemaphoreCreateBinary();
-  return _sem && fal_sub_program(addr, &value, sizeof(value)) == NRF_SUCCESS &&
+  // fal_sub_program returns bool after waiting for the SoftDevice.
+  return _sem && fal_sub_program(addr, &value, sizeof(value)) &&
          *word == value;
 }
 """

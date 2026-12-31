@@ -264,12 +264,22 @@ def unpack_version(v: int) -> str:
 # ---------------------------------------------------------------------------
 
 def target_id_for_env(env_name: str) -> int:
-    """4-byte build-target id = sha2-256:4(env_name), little-endian uint32.
+    """Return the receiver's MOTA_TARGET_ID for the manifest and EndF.
 
-    The PlatformIO env name (e.g. 'RAK_4631_companion_radio_usb') uniquely captures hardware AND
-    role/partition layout. build.sh injects the same value as -D MOTA_TARGET_ID so the device's
-    getOtaTargetId() matches what the packager stamps into the manifest. (Must match build.sh.)
+    SD06 profiles declare this in the board definition. Other profiles
+    use the first four bytes of SHA-256(env_name) as a little-endian uint32.
     """
+    # The SD06 loader records a fixed board-specific ID for the hybrid
+    # receiver. An environment-name hash would silently disable recovery.
+    if env_name.endswith("_repeater_sd06"):
+        import sd06
+        hw = hardware_id_for_env(env_name)
+        if hw in sd06.VARIANTS:
+            return sd06.BOARDS[sd06.VARIANTS[hw]][0]
+        for target, name, _ in sd06.BOARDS.values():
+            if name == hw:
+                return target
+        raise ValueError(f"unregistered SD06 receiver: {env_name}")
     d = hashlib.sha256(env_name.encode()).digest()[:4]
     return int.from_bytes(d, "little")
 
@@ -296,6 +306,8 @@ def hardware_id_for_env(env_name: str) -> str:
         r"[_-](?:partition_expander|repeater|repeatr|room_server|room_svr|sensor|terminal_chat|kiss_modem|"
         r"companion_radio|companion|comp_radio)(?=[_-]|$)", env_name, re.IGNORECASE)
     family = (env_name[:role.start()] if role else env_name).strip("_-") or env_name.strip("_-")
+    if env_name.endswith("_repeater_sd06") and family == "Heltec_t114_without_display":
+        return family
     # Match the explicit MOTA_HW_ID shared by every role in these variant
     # families. The environment spelling is not always the physical-board tag.
     family = {

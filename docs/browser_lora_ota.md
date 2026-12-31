@@ -171,6 +171,11 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
         </select>
       </label>
       <p>Auto counts all firmware transfers, including the return of S140. A paired loader supports either local compression or Zephyr and full borrowing. Compression restores S140 on the radio. Auto avoids full borrowing on GFSK. A manual selection overrides that preference. Bluetooth is unavailable during compression and full borrowing.</p>
+      <p>For a directly connected nRF52 receiver using internal OTA storage and settings spill,
+      Prepare update can preview settings defragmentation.
+      If moving settings would make this package fit or avoid pausing Bluetooth, the summary shows the
+      capacity before and after. The radio moves files only when you start the update. The browser
+      verifies the new space before sending firmware.</p>
       <label>Signed Bluetooth packages for this loader (.mota)
         <input data-role="resident-files" type="file" accept=".mota" multiple>
       </label>
@@ -788,21 +793,21 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=path-packets-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_package.js?v=resident-2"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
 <script src="../_javascript/vendor/detools-js/pack-size.js"></script>
 <script src="../_javascript/vendor/detools-js/crle.js"></script>
-<script src="../_javascript/lora_ota_delta.js?v=rak3401-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
 <script src="../_javascript/lora_ota_wifi_scan.js?v=direct-wifi-1"></script>
-<script src="../_javascript/lora_ota_serial.js?v=resident-1"></script>
+<script src="../_javascript/lora_ota_serial.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
-<script src="../_javascript/lora_ota_companion.js?v=rak3401-1"></script>
+<script src="../_javascript/lora_ota_companion.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
-<script src="../_javascript/lora_ota_session.js?v=path-packets-1"></script>
+<script src="../_javascript/lora_ota_session.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
 <script src="../_javascript/lora_ota_repeat.js"></script>
 <script src="../_javascript/lora_ota_quiet.js?v=workflow-first-1"></script>
@@ -828,6 +833,6 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
 <script src="../_javascript/lora_ota_tiers.js?v=path-packets-1"></script>
-<script src="../_javascript/lora_ota_resident.js?v=path-packets-1"></script>
+<script src="../_javascript/lora_ota_resident.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_rak_legacy.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=rak3401-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=defrag-1"></script>

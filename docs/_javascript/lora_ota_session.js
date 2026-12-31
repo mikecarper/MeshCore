@@ -567,10 +567,15 @@
         if (!pinned) throw Error('This firmware is not one of the two images pinned in the paired loader.');
       }
       checks.validate(this.info, dest, this.signerVerified, {allowSameVersion:this.allowSameVersion||pinned});
-      let hybridRamReply = await checks.readHybridRam(this.inplacePlan, this.info, () => this.remote('ota ram'),
+      const plan = this.inplacePlan?.imported && (dest.external || dest.sd) ? null : this.inplacePlan;
+      let hybridRamReply = await checks.readHybridRam(plan, this.info, () => this.remote('ota ram'),
         ()=>this.remote('ota bootloader status'),()=>this.remote('get bootloader.ver'));
-      if (!paired) checks.validateInternalPlan(this.inplacePlan, this.info, status, self, dest,
-        this.inplacePlan?.storage === 'qspi' ? await this.remote('ota qspi') : null, hybridRamReply);
+      const canPreview = !paired && options.previewStorage && dest.nrf && !dest.external && !dest.sd &&
+        plan?.storage==='internal' && checks.needsHybridRam(plan,this.info) && /\bspill=\d+$/.test(hybridRamReply) &&
+        Number(/\bimage=(\d+)\b/.exec(self)?.[1])===plan.fromSize &&
+        !this.link.relays?.length && !this.link.usesUsbFolderFallback;
+      if (!paired && !canPreview) checks.validateInternalPlan(plan, this.info, status, self, dest,
+        plan?.storage === 'qspi' ? await this.remote('ota qspi') : null, hybridRamReply);
       if (!this.info.isFull && this.info.codecId === 1)
         await checks.ensureSequentialTarget(status, self, () => this.link.remoteCommand(this.key, this.password, 'get bootloader.ver'));
       if (this.info.signed) {
@@ -581,9 +586,9 @@
       const checkSourceOta = !this.link.browserRawSource || this.link.otaSupported === true || this.link.usesUsbFolderFallback === true;
       await this.requireInstallHash(dest);
       await this.inspectRadios();
-      if (paired) {
+      if (paired || canPreview) {
         const ramReply = hybridRamReply || await this.remote('ota ram');
-        const residentReply = resident;
+        const residentReply = resident || null;
         // A projected layout is allowed only in the read-only preparation
         // step. Both startTransfer and install re-read the actual layout.
         const preview = options.previewStorage && await options.previewStorage({dest,ramReply,residentReply});

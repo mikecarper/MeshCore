@@ -53,6 +53,11 @@
   #include "nrf_soc.h"
   #include "nrf_sdm.h"
   #include "../nrf52/SoftDeviceState.h"
+  #if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION)
+    #include "BootloaderMigration.h"
+    #include "Multihash.h"
+    extern "C" bool mesh_encode_s140(void);
+  #endif
   #if defined(OTA_SD_STORE)
     #include "OtaStoreSdNrf52.h"
   #endif
@@ -562,6 +567,40 @@ static bool ota_nrf52_clear_reset_reasons() {
 static bool dual_boot_armed;
 #endif
 
+#if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION)
+// OTAFIX 2.4.25 dispatches the receiver encoder only for MCRFRM01.
+// Our installer uses MCTail18 there. Prepare the same verified upper
+// copy at shutdown. Only the loader can grant a loan and write low flash.
+static void reboot_with_packed_s140() {
+  const auto caps = ota_bootloader_ram_caps();
+  uint8_t enabled = 0;
+  if (!caps.resident_pins || memcmp(caps.resident_pins, S140_SHA256, 32) ||
+      !bootloader_migration_can_pack() ||
+      mesh_nrf52::softdeviceIsEnabled(enabled) != NRF_SUCCESS ||
+      (enabled && sd_softdevice_disable() != NRF_SUCCESS)) {
+    NVIC_SystemReset();
+    return;
+  }
+  // From here to reset the encoder exclusively owns the mOTA arena and
+  // low scratch RAM. Do not resume the scheduler or issue another SVC.
+  __disable_irq();
+  NRF_POWER->GPREGRET = 0;
+  NRF_POWER->GPREGRET2 = 0;
+  SCB->VTOR = MOTA_PREAPP_END;
+  __DSB();
+  __ISB();
+  uint8_t digest[32];
+  const auto *copy = reinterpret_cast<const uint8_t *>(RESIDENT_APP_END);
+  const uint32_t size = MOTA_NRF52_APP_END - RESIDENT_APP_END;
+  mh32(digest, copy, size);
+  if (memcmp(digest, caps.resident_pins + 32, 32) && mesh_encode_s140())
+    mh32(digest, copy, size);
+  NRF_POWER->RESETREAS = NRF_POWER->RESETREAS;
+  if (!memcmp(digest, caps.resident_pins + 32, 32)) NRF_POWER->GPREGRET = GP37_LOAN_REQUEST;
+  NVIC_SystemReset();
+}
+#endif
+
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
 static uint8_t resident_request;
 void ota_arm_resident_reboot(uint8_t request) {
@@ -579,6 +618,12 @@ void ota_reboot_to_apply() {                   // public: set the apply magic + 
   }
 #endif
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
+#if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION)
+  if (resident_request == GP37_LOAN_REQUEST) {
+    reboot_with_packed_s140();
+    return;
+  }
+#endif
   if (resident_request == RESIDENT_APPLY || resident_request == RESIDENT_PROBE
 #if defined(MESH_GP37_BLE_RECOVERY)
 #if defined(MESH_GP37_STANDARD_PACK)

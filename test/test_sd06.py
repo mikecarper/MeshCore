@@ -21,6 +21,21 @@ class SD06(unittest.TestCase):
         checks = (ROOT / "docs/_javascript/lora_ota_checks.js").read_text()
         for target, hw, pages in sd06.BOARDS.values():
             self.assertIn(f"[0x{target:08X}, ['{hw}', {pages}]]", checks)
+        for hw, board in sd06.VARIANTS.items():
+            self.assertIn(f"['{hw}', 0x{sd06.BOARDS[board][0]:08X}]", checks)
+
+    @unittest.skipUnless((LOADER / "lib/softdevice").exists(), "set OTAFIX_ROOT to check the return CLI")
+    def test_return_cli_records_the_requested_board(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "return.mota"
+            version = "s140_nrf52_6.1.1"
+            result = subprocess.check_output([
+                sys.executable, "examples/zephyr_rak3401/package_sd06_return.py",
+                "--board", "wiscore_rak4631_auto", "--s140",
+                LOADER / "lib/softdevice" / version / (version + "_softdevice.hex"),
+                "--out", path], cwd=ROOT, text=True)
+            self.assertIn("target=5A463122  MID=0A058357", result)
+            self.assertEqual(int.from_bytes(path.read_bytes()[11:15], "little"), 0x5A463122)
 
     @unittest.skipUnless((LOADER / "tools/sd06_boards.mk").exists(), "set OTAFIX_ROOT to check loader records")
     def test_board_table_and_return_files(self):

@@ -12,8 +12,8 @@ namespace ota {
 // pages. An erased block can still belong to a file. Use LittleFS's allocator
 // traversal, including metadata pairs and in-flight files, never a 0xff test.
 // Compact the free space logically. The mask is also the mapping read by
-// OTAFIX. Moving or erasing live files would require a second, crash-safe
-// filesystem and would put the settings at risk during a brownout.
+// OTAFIX. This read-only inspection never moves files. Receivers expose a
+// separate, explicit defrag operation while the store is idle.
 struct SettingsPages {
   uint8_t mask = 0;
   uint32_t bytes() const {

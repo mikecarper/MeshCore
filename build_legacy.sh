@@ -4425,6 +4425,17 @@ apply_nrf52_size_profile() {
 
   if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
     case "${env_name,,}" in
+      heltec_t096_repeater_lora_ota_no_external_sensors|heltec_t114_repeater_lora_ota_no_external_sensors)
+        if uses_nrf52_installer_format; then
+          # Use the RAK's compact software fallback and settings codec
+          # to keep the full display and sensor set with internal OTA.
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1 -DED25519_COMPACT_SCALAR=1 -DMESH_STM32_COMPACT_PREFS_CORE=1"
+          apply_nrf52_slot_size_flags
+          apply_nrf52_tight_slot_flags
+        fi
+        ;;
+    esac
+    case "${env_name,,}" in
       rak_3401_repeater_lora_ota_no_external_sensors|rak_3401_repeater_unified_lora_ota)
         # Keep the weekly activity table with a two-block adaptive flight.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=2"
@@ -4594,6 +4605,7 @@ apply_rak_full_size_profile() {
   case "${1,,}:${NRF52_OTA_SENSOR_PROFILE:-}" in
     rak_4631_repeater_lora_ota_no_external_sensors:full|rak_4631_repeater_lora_ota_no_external_sensors:reduced|\
     rak_4631_repeater_unified_lora_ota:full|rak_4631_repeater_unified_lora_ota:reduced|\
+    rak_4631_room_server_lora_ota_no_external_sensors:full|rak_4631_room_server_ethernet_lora_ota_no_external_sensors:full|\
     rak_4631_repeater_gps_power:full)
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_PREFS_CORE=1"
@@ -4603,8 +4615,10 @@ apply_rak_full_size_profile() {
   esac
   if [[ "${1,,}" == rak_3401_repeater_lora_ota_no_external_sensors && "${NRF52_OTA_SENSOR_PROFILE:-}" == full ]] \
       && uses_nrf52_installer_format; then
-    # The internal-only Full profile keeps BSEC and the existing CLI.
-    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DED25519_COMPACT_FIELD=1 -DMESH_NRF52_COMPACT_ASSERT=1 -Wl,--undefined=abort"
+    # Share the settings codec and OTA text dictionary to fit defrag
+    # alongside BSEC and the full CLI.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DED25519_COMPACT_FIELD=1 -DMESH_NRF52_COMPACT_ASSERT=1 -Wl,--undefined=abort -DMESH_STM32_COMPACT_PREFS_CORE=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+    apply_nrf52_tight_slot_flags
     apply_nrf52_slot_size_flags
     return 0
   fi
@@ -6411,9 +6425,9 @@ build_firmware_one_profile() {
   firmware_filename=$(get_firmware_filename \
     "${FIRMWARE_OUTPUT_ENV_NAME:-$env_name}" "$firmware_version_string")
 
-  # OTA target id = sha2-256:4(env_name) as a little-endian uint32 (matches tools/mota target_id_for_env
-  # and the device's MainBoard::getOtaTargetId()). Only OTA-enabled profiles receive this identifier.
-  if is_lora_ota_build "$env_name"; then
+  # SD06 already defines the fixed ID shared by receiver and loader.
+  # Other OTA targets use the environment hash from motalib.target_id_for_env().
+  if is_lora_ota_build "$env_name" && [[ "$env_name" != *_repeater_sd06 ]]; then
     mota_target_id=$(python3 -c "import hashlib,sys;print('0x%08x'%int.from_bytes(hashlib.sha256(sys.argv[1].encode()).digest()[:4],'little'))" "$env_name" 2>/dev/null || echo "")
     if [ -n "$mota_target_id" ]; then
       mota_target_flag=" -DMOTA_TARGET_ID=${mota_target_id}"

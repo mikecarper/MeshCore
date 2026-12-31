@@ -282,6 +282,60 @@ class BrowserLoraOtaNrfRuntimeTest(unittest.TestCase):
                 self.fail('A Chromium-family browser is required')
             self.skipTest('Chromium-family browser unavailable')
 
+    def test_sd06_previews_then_rechecks_defrag_before_any_transfer(self):
+        harness = sd03_harness().replace('RAK_3401', 'RAK4631').replace('5A340110', '5A463120')
+        harness = one_replace(harness, 'restore=0A058357 MCRFSD37 tiers=3',
+                              'lowram=0 restore=local MCRFSD37 MCRFPK06')
+        harness = one_replace(harness, "enc.encode('MCRFSD37')", "enc.encode('MCRFSD37 MCRFPK06')")
+        self.check_defrag(harness)
+
+    def test_internal_hybrid_defrag_without_a_resident_loader(self):
+        harness = sd03_harness().replace('RAK_3401', 'board').replace('5A340110', '12345678')
+        harness = one_replace(harness, "image.set(enc.encode('MCRFSD37'),8);", "")
+        for build in (False, True):
+            with self.subTest(browser_built=build):
+                result = self.check_defrag(harness, build=build)
+                self.assertNotIn('remote ota resident', result['cmds'])
+                if build:
+                    self.assertGreaterEqual(result['preview'].count('remote ota defrag'), 2)
+
+    def check_defrag(self, harness, *, build=False):
+        harness = one_replace(harness, "if(cmd==='ver')return 'v1.18.0.1';",
+                              "if(cmd==='ver')return 'v1.18.0.0';")
+        harness = one_replace(harness, "if(cmd==='ota ram')return ram;", """
+      if(cmd==='ota ram')return ram.replace('24576','16384');
+      if(cmd==='ota defrag')return 'defrag spill=16384 after=28672';
+      if(cmd==='ota defrag apply 28672')return 'OK defrag spill=16384 after=28672';""")
+        # Make a signed delta between 172 and 184 KiB, including headers.
+        harness = one_replace(harness, 'base[0]=42;', """
+      new DataView(base.buffer).setUint32(at+16,0x01120000,true);
+      for(let i=32,x=17;i<175*1024;i++){x=Math.imul(x,1664525)+1013904223;base[i]=x>>>24;}""")
+        if build:
+            harness = one_replace(harness, "load('file',info.blob,'signed.mota');load('image',image,'new.bin');",
+                                  "load('file',image,'new.bin');load('base',base,'installed.bin');")
+            harness = one_replace(harness, "el('signer').value=hex(publicKey);", "")
+        start = harness.index("      const rejected=await prepare(")
+        end = harness.index("    } catch(e){await report(", start)
+        harness = harness[:start] + """
+      const plan=await prepare('auto',other,goal),preview=cmds.slice();
+      if(plan.update){
+        el('update').click();
+        await wait(()=>el('status').textContent.includes('Error:'));
+      }
+      await report({plan,preview,cmds,folder,status:el('status').textContent});
+""" + harness[end:]
+        result = run_harness(harness)
+        self.assertNotIn('error', result, result)
+        self.assertIn('172 to 184 KiB', result['plan']['summary'], result['plan'])
+        self.assertTrue(result['plan']['update'])
+        self.assertFalse(result['plan']['transfer'])
+        self.assertIn('remote ota defrag', result['preview'])
+        self.assertNotIn('remote ota defrag apply 28672', result['preview'])
+        self.assertEqual(result['cmds'].count('remote ota defrag apply 28672'), 1)
+        self.assertIn('did not confirm the reclaimed space', result['status'])
+        self.assertFalse(result['folder'] or any(c.startswith('remote ota pull ') for c in result['cmds']))
+        return result
+
     def test_sd05_estimates_local_restore_without_changing_radio_during_prepare(self):
         harness=one_replace(sd03_harness(),'restore=0A058357 MCRFSD37 tiers=3',
                             'lowram=0 restore=local MCRFSD37 MCRFPK05')

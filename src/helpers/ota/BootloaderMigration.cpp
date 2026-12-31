@@ -11,6 +11,12 @@
 #include "BootloaderTail.h"
 #endif
 #include "OtaSelf.h"
+#if defined(MESH_GP37_STANDARD_PACK)
+#include "OtaResident.h"
+#ifndef OTA_BOOTLOADER_TAIL
+#error "SD06 migration requires a verified disposable installer"
+#endif
+#endif
 #include "../nrf52/SoftDeviceState.h"
 
 #include <Arduino.h>
@@ -44,6 +50,16 @@ const uint8_t *verified_tail(SelfFwInfo &app) {
 }
 
 bool tail_available = false;
+#endif
+#if defined(MESH_GP37_STANDARD_PACK)
+// Check the installed stack itself, even when upgrading an older loader
+// with no SD06 capability record. A loan can include the S140 header.
+bool migration_stack_ready() {
+  if (ota_s140_loan || ota_full_loan || !mesh_nrf52_has_s140()) return false;
+  uint8_t digest[32];
+  mh32(digest, reinterpret_cast<const uint8_t *>(RESIDENT_START), RESIDENT_S140_SIZE);
+  return !memcmp(digest, S140_SHA256, sizeof(digest));
+}
 #endif
 bool pending = false;
 bool automatic_attempted = false;
@@ -216,6 +232,15 @@ void install() {
   }
   static_assert(sizeof(migration_candidate) == migration::BOOT_SIZE, "bootloader resource size");
 #endif
+#if defined(MESH_GP37_STANDARD_PACK)
+  // The request may have waited for outbound messages to drain.
+  if (!migration_stack_ready()) {
+    pending = false;
+    result_is_current = true;
+    last_result = 19;
+    return;
+  }
+#endif
   uint8_t enabled = 0;
   if (mesh_nrf52::softdeviceIsEnabled(enabled) != NRF_SUCCESS ||
       (enabled && sd_softdevice_disable() != NRF_SUCCESS)) {
@@ -333,6 +358,32 @@ void bootloader_migration_begin(FILESYSTEM *fs) {
   automatic_blocked = automatic_attempted;
 }
 
+#if defined(MESH_GP37_STANDARD_PACK)
+bool bootloader_migration_legacy_s140() {
+  // Reviewed pre-SD06 loaders start through S140 without setting GP37_SD_ACTIVE.
+  // A matching S140 alone is insufficient: a newer loader may be using
+  // direct MBR dispatch even while the entire SoftDevice is still in flash.
+  uint8_t digest[32];
+  mh32(digest, reinterpret_cast<const uint8_t *>(migration::BOOT_BASE), migration::BOOT_SIZE);
+  return migration::legacy_digest_allowed(digest, migration_compact_sha256,
+      sizeof(migration_compact_sha256) / sizeof(migration_compact_sha256[0])) && ota_s140_intact();
+}
+
+bool bootloader_migration_can_pack() {
+  // The bootloader must have sealed the permanent prefix before SD06
+  // can reclaim a single byte of an overlapping disposable installer.
+  SelfFwInfo app;
+  if (pending || !migration_stack_ready() || !ota_self_firmware(app) || !app.valid ||
+      app.target_id != RESIDENT_BOARD || app.image_len > RESIDENT_APP_LIMIT) return false;
+  const auto *settings = reinterpret_cast<const volatile uint32_t *>(installer::SETTINGS);
+  const auto *image = reinterpret_cast<const uint8_t *>(MOTA_PREAPP_END);
+  if (!installer::recorded(image, app.image_len, settings))
+    return (settings[0] & 0xffffu) != 1 || settings[2] <= RESIDENT_APP_LIMIT;
+  return installed_up_to_date() &&
+         installer::protected_size(image, app.image_len, settings) <= RESIDENT_APP_LIMIT;
+}
+#endif
+
 bool bootloader_migration_pending() {
   return pending;
 }
@@ -361,6 +412,12 @@ void bootloader_migration_status(char *reply, size_t capacity) {
 }
 
 bool bootloader_migration_request(const char *confirmation, char *reply, size_t capacity) {
+#if defined(MESH_GP37_STANDARD_PACK)
+  if (!migration_stack_ready()) {
+    snprintf(reply, capacity, "ERR restore S140 and disable the loan before updating the bootloader");
+    return false;
+  }
+#endif
 #ifdef OTA_BOOTLOADER_TAIL
   SelfFwInfo app;
   if (!tail_available || !verified_tail(app)) {
@@ -452,6 +509,13 @@ void bootloader_migration_audit(char *reply, size_t capacity) {
 void bootloader_migration_tick(bool outbound_idle, bool ota_idle) {
   if (!pending) {
     if (!bootloader_migration_service_due() || !outbound_idle || !ota_idle) return;
+#if defined(MESH_GP37_STANDARD_PACK)
+    // Never touch the reboot marker or persistent retry lock on loan.
+    if (!migration_stack_ready()) {
+      automatic_attempted = automatic_blocked = true;
+      return;
+    }
+#endif
     // A failed MBR/preflight reset leaves this marker. Do not create a loop
     // that retries and resets every 70 seconds; the CLI can retry explicitly.
     uint32_t marker = 0;

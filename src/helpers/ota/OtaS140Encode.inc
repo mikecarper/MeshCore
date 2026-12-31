@@ -1,4 +1,4 @@
-// Called before the scheduler, with S140 still intact and BLE disabled.
+// Run with the scheduler stopped, S140 intact and BLE disabled.
 #define SDPACK_FEED feed_inherited_watchdog
 #include "ota_s140_encoder.h"
 

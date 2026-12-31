@@ -193,9 +193,10 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                         added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1"))
                     if raw or target == "RAK_4631_repeater_gps_power":
                         added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
-                    if target == "RAK_4631_repeater_gps_power":
+                    if target == "RAK_4631_repeater_gps_power" or "_room_server_" in target:
                         added.update(TIGHT_SLOT_FLAGS)
                         added.add("-DMESH_STM32_COMPACT_PREFS_CORE=1")
+                    if target == "RAK_4631_repeater_gps_power":
                         added.update(("-DMESH_COMPACT_GPS_MATH=1", "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1",
                                       "-DMESH_CLI_COMPACT_REPLIES=1", "-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1",
                                       "-fno-caller-saves", "-fno-tree-dominator-opts", "-fno-reorder-blocks",
@@ -210,7 +211,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
                 gps = target == "RAK_4631_repeater_gps_power"
-                self.assertEqual(flags & TIGHT_SLOT_FLAGS, TIGHT_SLOT_FLAGS if gps else set())
+                self.assertEqual(flags & TIGHT_SLOT_FLAGS, TIGHT_SLOT_FLAGS if gps or room else set())
                 self.assertEqual("-fno-tree-pre" in flags, room or raw or gps)
                 self.assertEqual("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1" in flags, gps)
                 self.assertEqual("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1" in flags, gps)
@@ -447,6 +448,12 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     added = ["-DFLOOD_PACKET_FILTER_SLOTS=%d" % slots]
                     if target.startswith("Heltec_t1_"):
                         added.append("-DST7735_BUFFER_COLOR_DEPTH=8")
+                    if target.startswith("Heltec_t096_") and sensor_profile == "full":
+                        added.extend(("-DED25519_COMPACT_FIELD=1", "-DED25519_COMPACT_SCALAR=1",
+                                      "-DMESH_STM32_COMPACT_PREFS_CORE=1", "-fno-caller-saves",
+                                      "-fno-tree-dominator-opts", "-fno-reorder-blocks", "-fno-tree-loop-im",
+                                      "-fno-tree-pre", "-fno-tree-slsr", "-fno-code-hoisting"))
+                        added.extend(TIGHT_SLOT_FLAGS)
                     if target == "RAK_3401_repeater_unified_lora_ota" and sensor_profile == "full":
                         added.extend(("-DOTA_FETCH_PIPELINE=2", "--param=max-crossjump-edges=1000",
                                       "-fno-inline-functions", "-DMESH_CLI_SHARE_REPLY_COPIES=1",
@@ -480,6 +487,8 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
         self.assertIn("-DFLOOD_PACKET_FILTER_SLOTS=59", shlex.split(full["flags"]))
         self.assertIn("FLOOD_PACKET_FILTER_SLOTS=63", full["unflags"])
         self.assertIn("-DMESH_CLI_SHARE_ERROR_PREFIXES=1", full["flags"])
+        self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", full["flags"])
+        self.assertIn("-DMESH_STM32_COMPACT_PREFS_CORE=1", full["flags"])
         self.assertNotIn("-DMESH_CLI_COMPACT_REPLIES=1", full["flags"])
         self.assertNotIn("-UENV_INCLUDE_BME680_BSEC", full["flags"])
         combined = recipe(target, embedded="2.4.22", sensor_profile="full")

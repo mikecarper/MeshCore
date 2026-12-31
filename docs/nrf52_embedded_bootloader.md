@@ -43,6 +43,101 @@ extra bytes available for an application delta. If it is missing, plan
 the update without extra space. The firmware already running on the radio
 must support this feature before you can use it for a larger update.
 
+On internal nRF52 OTA receivers that support [settings defragmentation](ota_protocol.md#nrf52-settings-defragmentation),
+run `ota defrag` for a read-only capacity preview. If the reply is
+`defrag spill=16384 after=28672`, the expected gain is 12 KiB.
+The [browser updater](browser_lora_ota.md) can use this preview on a direct
+link. Review its summary before starting the update. Back up the identity
+and settings first. Applying the plan rewrites live files.
+
+## SD06 repeater migration to 2.4.25
+
+The SD06 builds for RAK4631, T-Echo Lite and PCA10056 use internal
+hybrid staging. Select the matching SD06 board and sensor profile.
+The ordinary application and its matching installer have the same
+permanent application hash. Only the installer carries the signed
+bootloader package.
+
+1. Use `ota resident` to check the stack. If it says `resident=packed`,
+   run `ota resident pack off` and wait for `resident=s140 loan=off`.
+   A reviewed 2.4.22 loader can report that SD06 is unavailable until
+   after the update.
+2. Install the board's `with-bootloader-2.4.25` application. If the first
+   USB DFU boot shows an intact stack but refuses storage changes,
+   reboot once so the loader can recognize the new application.
+3. Check `ota bootloader embedded`. Allow the normal startup check to
+   run after 70 seconds. A reset after arming the update locks automatic
+   retries for that firmware. Inspect the installed version and use
+   `ota bootloader update` to retry manually if necessary.
+4. Confirm `get bootloader.ver` reports `OTAFIX2.4.25` before using
+   `ota resident pack on`. Check `ota resident` again after the reboot.
+   The confirmed state is `resident=packed loan=on`.
+
+Packing can reuse the disposable installer area after the bootloader has
+verified the permanent application. In that case `ota bootloader embedded`
+reports that the package is gone. The ordinary application hash stays the
+same. Full S140 removal requires a standalone recovery receiver because
+OTAFIX 2.4.25 reads the removal marker and the installer marker at the
+same offset.
+
+Use `ota self` for the estimated whole delta size and `ota ram` for the
+current storage breakdown. The estimate already includes the available
+settings pages. See the [RAK4631 bench results](test-results/sd06_migration_2026-12-31.md)
+for the measured states, capacity calculation and test limits.
+
+## Internal repeaters with all three storage options
+
+The standalone SD06 repeater supports settings defragmentation, reversible
+S140 compression and explicit S140 removal. It runs on the matching
+standard OTAFIX 2.4.25 bootloader. Check the exact board and variant before
+installing. The recovery receiver has a dedicated OTA target. Use wired
+installation when changing from a different target.
+The [tested boards and variants](test-results/sd06_migration_2026-12-31.md#internal-receivers-and-standalone-recovery-builds)
+list the OTAFIX profile, target ID, S140 version and build sizes.
+
+| Installed application | Settings defrag with spill support | S140 compression | Full S140 removal |
+| --- | --- | --- | --- |
+| Ordinary internal hybrid repeater, room server or sensor | Yes | No | No |
+| SD06 repeater with migration support | Yes | Yes, after migration | No |
+| Standalone internal SD06 repeater | Yes | Yes | Yes, with a separate return file |
+
+OTAFIX 2.4.25 reads eight bytes immediately before the OTA layout to
+identify the receiver. The installer uses those bytes for `MCTail18`.
+Full removal requires `MCRFRM01` there so the loader can identify the
+recovery path after S140 is gone. After migration, install the standalone
+SD06 application over USB if you need full removal.
+
+**Back up the identity, settings and any Companion contacts and channels
+first.** The S140 recovery copy can overwrite internal ExtraFS records.
+Keep independent wired recovery available. Verify the matching return file
+is served and accessible before removing S140. Bluetooth and BLE DFU are
+unavailable until the stack has been reinstalled.
+
+From the MeshCore checkout, build all internal repeater profiles in
+sequence, or append specific profile names such as `heltec_t096` or
+`wiscore_rak4631_auto`. The build reads the pinned Nordic S140 images from
+`$OTAFIX_ROOT/lib/softdevice`. The default is the adjacent
+`Adafruit_nRF52_Bootloader_OTAFIX` checkout.
+
+```sh
+python3 tools/mota/build_sd06_receivers.py --internal --output /tmp/internal-sd06
+```
+
+Each board directory includes a firmware UF2, a DFU ZIP, the matching
+`*-s140.mota` return file and an `sd06.json` report with its SHA-256 and
+message ID. Keep the files together. Boards using the same S140 version
+share a message ID, so only serve the intended board's archive for that ID.
+
+1. Start with `ota resident` reporting `resident=s140 loan=off` and
+   `MCRFPK06`. Use `ota defrag` before making changes to S140.
+2. For temporary space, use `ota resident pack on`. The receiver can
+   restore Bluetooth from the compressed copy with `ota resident pack off`.
+3. For full removal, begin with intact S140. Use `ota resident remove`
+   only after verifying the return file. Check for `resident=absent`.
+   With the return archive available on the OTA channel, run
+   `ota resident restore`. Confirm `resident=s140 loan=off` after reboot.
+   Full removal is a manual operation. The browser never starts it.
+
 ## Which image to use for the next LoRa update
 
 For paired builds with OTAFIX 2.4.18 through 2.4.22 and 2.4.25, `ota self`

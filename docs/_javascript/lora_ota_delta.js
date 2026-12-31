@@ -218,6 +218,18 @@
     return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize,
       ...(layout.packMarker?{packMarker:layout.packMarker}:{})};
   }
+  // Read only the hybrid layouts for ordinary imported in-place packages.
+  // Adaptive targets decide between internal and external storage at runtime.
+  function importHybridPlan(info,image) {
+    if(!image || info.isFull || !checks.internalDelta(info))return null;
+    const pos=image.length-80;
+    if(pos<0||String.fromCharCode(...image.subarray(pos,pos+8))!=='mOTALay1'||!(image[pos+9]&16))return null;
+    const layout=nrfLayout(image);
+    const {memorySize,fromSize,toSize}=inPlaceHeader(info.payload);
+    if(toSize!==image.length||info.payloadOffset>PAGE)throw Error('Invalid hybrid in-place geometry');
+    return {storage:'internal',app:layout.app,layoutCeiling:layout.ceiling,layoutFlags:layout.flags,
+      memorySize,fromSize,imported:true};
+  }
   async function buildInPlaceDelta(baseBytes, targetBytes, options={}) {
     const [base,target]=await verifiedPair(baseBytes,targetBytes,options), a=nrfLayout(base.image), b=nrfLayout(target.image);
     if(a.app!==b.app||a.end!==b.end||a.ceiling!==b.ceiling||a.flags!==b.flags) throw new Error('nRF52 flash layouts differ');
@@ -351,5 +363,5 @@
     });
   }
   return {assembleInPlace: (base, target, payload) => assemble(base, target, payload, 2, {}),
-    sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gpPlan, buildInPlaceDelta, buildInWorker};
+    sequential, applySequential, buildSequentialDelta, nrfLayout, inPlace, applyInPlace, gpPlan, importHybridPlan, buildInPlaceDelta, buildInWorker};
 });

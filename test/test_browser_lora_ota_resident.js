@@ -186,3 +186,107 @@ test('local packing confirms the new layout, then checks S140 without sending a 
   assert.equal(log.at(-1),'Local S140 restoration verified.');
   assert.equal(log.includes('serve'),false);
 });
+
+function defragJob(bytes=180*1024,preview='defrag spill=16384 after=28672'){
+  const target={...dest,nrf:true,maxBlock:2048,targetId:0x5a463120,hwId:'RAK4631'};
+  const ram='OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=';
+  const live={dest:target,ramReply:ram+16384,
+    residentReply:'resident=s140 loan=off preapp=0 lowram=0 restore=local MCRFSD37 MCRFPK06'};
+  const log=[];
+  const job={
+    link:{},requireActive(){},inspect:async()=>{},
+    readDownload:async()=>({state:'idle'}),
+    inplacePlan:{storage:'internal',app:0x26000,fromSize:696*1024,memorySize:704*1024,
+      layoutFlags:16,layoutCeiling:0xED000,packMarker:'MCRFPK06'},
+    info:{...target,signed:true,signer:Buffer.alloc(32),imageSize:696*1024,flags:2,codecId:2,
+      payloadSize:bytes-210-4*Math.ceil((bytes-210)/1028),blockSize:1024,blob:Buffer.alloc(bytes)},
+    spill:16384,preview,
+    async remote(cmd){
+      log.push(cmd);
+      if(cmd==='ota ram')return ram+job.spill;
+      if(cmd==='ota resident')return live.residentReply;
+      if(cmd==='ota defrag'){
+        if(job.preview instanceof Error)throw job.preview;
+        return job.preview;
+      }
+      if(cmd==='ota defrag apply 28672'){
+        if(job.drop)throw Error('reply timed out');
+        if(!job.stale)job.spill=28672;
+        return 'OK defrag spill=16384 after=28672';
+      }
+      throw Error('Unexpected command '+cmd);
+    }
+  };
+  const prepare=(override='auto')=>resident.prepare(job,live,{inputs:[],override,render:()=>{}});
+  return {job,live,log,prepare,before:plan=>resident.before(job,plan,()=>{},()=>{})};
+}
+
+test('ordinary internal and adaptive nRF52 receivers verify reclaimed space without stack commands',async()=>{
+  for(const flags of [16,48]){
+    const {job,live,log,prepare,before}=defragJob();
+    live.dest.targetId=job.info.targetId=0x29a0da19;
+    live.residentReply=null;
+    job.inplacePlan.layoutFlags=flags;
+    delete job.inplacePlan.packMarker;
+    const plan=await prepare();
+    assert.equal(plan.choice.id,'normal');
+    assert.equal(plan.defrag.after,28672);
+    await before(plan);
+    assert.deepEqual(log,['ota defrag','ota ram','ota defrag','ota defrag apply 28672','ota ram']);
+  }
+});
+
+test('external storage, routed sessions and legacy folder sessions cannot apply defrag',async()=>{
+  for(const mode of ['external','sd','relays','usesUsbFolderFallback']){
+    const {job,live,log,prepare}=defragJob();
+    if(mode==='relays')job.link.relays=['one'];
+    else if(mode==='usesUsbFolderFallback')job.link.usesUsbFolderFallback=true;
+    else live.dest[mode]=true;
+    await assert.rejects(prepare(),/direct|internal/);
+    assert.deepEqual(log,[]);
+  }
+});
+
+test('SD06 previews a fitting delta without writing, then verifies the physical gain',async()=>{
+  const {log,prepare,before}=defragJob();
+  const plan=await prepare();
+  assert.equal(plan.choice.id,'normal');
+  assert.equal(plan.changes,true);
+  assert.match(plan.summary,/Defragment settings.*172 to 184 KiB/);
+  assert.deepEqual(log,['ota defrag']);
+  await before(plan);
+  assert.equal(log.filter(c=>c==='ota defrag apply 28672').length,1);
+  assert.ok(log.lastIndexOf('ota ram')>log.indexOf('ota defrag apply 28672'));
+  assert.ok(!log.includes('ota resident pack on'));
+});
+test('SD06 skips defrag on exact fit and when it cannot avoid packing',async()=>{
+  const small=defragJob(172*1024);
+  assert.equal((await small.prepare()).defrag,null);
+  assert.deepEqual(small.log,[]);
+  const large=defragJob(185*1024);
+  assert.equal((await large.prepare()).defrag,null);
+  assert.equal((await large.prepare()).choice.id,'packed');
+  const both=await defragJob(245*1024).prepare();
+  assert.equal(both.choice.id,'packed');
+  assert.equal(both.defrag.after,28672);
+  assert.match(both.projected.ramReply,/spill=28672 preapp=49152 lowram=20480$/);
+});
+test('SD06 treats unsupported or inconsistent previews as unavailable',async()=>{
+  for(const preview of [Error('Error: unknown command'), 'defrag spill=20480 after=28672',
+      'defrag spill=16384 after=32769','defrag spill=16384 after=16384','defrag spill=16384 after=20481']){
+    const {prepare}=defragJob(undefined,preview);
+    assert.equal((await prepare()).choice.id,'packed');
+    await assert.rejects(prepare('normal'),/fits|capacity|exceeds/);
+  }
+});
+test('SD06 refuses stale previews, busy targets, unverified space and repeated writes',async()=>{
+  for(const mode of ['changed','busy','stale','drop']){
+    const {job,log,prepare,before}=defragJob();
+    const plan=await prepare();
+    if(mode==='changed')job.preview='defrag spill=16384 after=24576';
+    if(mode==='busy')job.readDownload=async()=>({state:'active'});
+    job[mode]=true;
+    await assert.rejects(before(plan),/changed|idle|confirm|timed out/);
+    assert.equal(log.filter(c=>c.startsWith('ota defrag apply')).length,['stale','drop'].includes(mode)?1:0);
+  }
+});

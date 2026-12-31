@@ -30,10 +30,27 @@ ADAPTIVE = {
     "wiscore_rak4631_auto": "RAK_4631_repeater_unified_lora_ota",
     "heltec_mesh_tower_v2_sdcard": "Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors",
 }
-REDUCED = {"heltec_t1", "heltec_t096", "heltec_t114", "t1000_e", "wiscore_rak3401_auto", "gat562"}
+REDUCED = {"heltec_t1", "heltec_t096", "heltec_t114", "t1000_e", "wiscore_rak3401_auto",
+           "gat562"}
+# Explicit internal variants also exist on the DK and T-Echo Lite. The
+# trackers select their optional external filesystem only outside SD06.
+DEDICATED = {
+    "lilygo_techo_lite": "LilyGo_T-Echo-Lite_repeater_sd06",
+    "pca10056": "PCA10056_repeater_sd06",
+    "wiscore_rak4631_auto": "RAK_4631_repeater_sd06",
+}
+INTERNAL = [b for b in RECEIVERS if b not in RAW_QSPI or b in DEDICATED] + list(sd06.VARIANTS)
 
 
-def storage_for(board, no_media=False):
+def loader_for(board):
+    return sd06.VARIANTS.get(board, board)
+
+
+def storage_for(board, no_media=False, *, internal=False):
+    if internal:
+        if board not in INTERNAL:
+            raise ValueError(f"no internal SD06 receiver for {board}")
+        return "sd06"
     if board not in RECEIVERS:
         raise ValueError(f"no LoRa receiver for {board}")
     if no_media and board not in ADAPTIVE:
@@ -50,13 +67,20 @@ def storage_for(board, no_media=False):
 def base_env(board):
     if board == "lilygo_techo_lite":
         return "LilyGo_T-Echo-Lite_repeater_lora_ota"
-    hw = sd06.BOARDS[board][1]
+    # The displayless PIO environment is a compatibility alias. Both
+    # receivers probe the panel at startup and use the same OTA base.
+    if board == "Heltec_t114_without_display":
+        return base_env("heltec_t114")
+    hw = board if board in sd06.VARIANTS else sd06.BOARDS[board][1]
     suffix = "_lora_ota_no_external_sensors" if board in REDUCED else ""
     return hw + "_repeater" + suffix
 
 
 def build_environment(env, board, storage, name):
     if storage == "sd06":
+        if any(env.get(k) for k in ("MESHCORE_NRF52_EMBED_BOOTLOADER", "MESHCORE_NRF52_INSTALLER_APP",
+                                    "MESHCORE_NRF52_LEGACY_BOOTLOADER", "MESHCORE_NRF52_LEGACY_FLASH_OTA")):
+            raise ValueError("standalone SD06 recovery requires a hybrid build without an installer")
         return dict(env, MESHCORE_NRF52_INTERNAL_BOOTLOADER_UPDATE="1")
     if storage != "auto" or board == "heltec_mesh_tower_v2_sdcard":
         return env
@@ -74,27 +98,34 @@ def build_environment(env, board, storage, name):
     return dict(env, PLATFORMIO_BUILD_FLAGS=flags, PLATFORMIO_BUILD_UNFLAGS=unflags)
 
 
-def receiver_config(board, config, no_media=False):
+def receiver_config(board, config, no_media=False, *, internal=False):
     """Keep variant pins, libraries, source filters and pre/post build checks."""
-    storage = storage_for(board, no_media)
+    storage = storage_for(board, no_media, internal=internal)
     if storage == "auto":
         return ADAPTIVE[board], ""
     base = base_env(board)
     if storage != "sd06":
         return base, ""
-    if board == "wiscore_rak4631_auto":
-        return "RAK_4631_repeater_sd06", ""
-    target, hw, pages = sd06.BOARDS[board]
+    if board in DEDICATED:
+        return DEDICATED[board], ""
+    target, hw, pages = sd06.BOARDS[loader_for(board)]
+    if board in sd06.VARIANTS:
+        hw = board
     env = hw + "_repeater_sd06"
     flags = dict(config["env:" + base])["build_flags"]
     common = dict(config["sd06_receiver"])["build_flags"].strip().splitlines()
     replace = {f.split("=", 1)[0] for f in common}
     replace.update(("-D OTA_LOCAL_TARGET_NAME", "-D OTA_LOCAL_TARGET_ID", "-D MOTA_TARGET_ID"))
+    if board in sd06.VARIANTS:
+        replace.add("-D MOTA_HW_ID")
+        common.append(f"""-D MOTA_HW_ID='"{hw}"'""")
     if board in ("heltec_t096", "heltec_t1"):
         replace.add("-D ST7735_BUFFER_COLOR_DEPTH")
         common.append("-D ST7735_BUFFER_COLOR_DEPTH=4")
     if any(f.startswith(("-D OTA_QSPI_", "-D OTA_SD_STORE")) for f in flags):
         raise ValueError(f"{board} cannot overlay SD06 on an external storage profile")
+    if any(f.startswith(("-UENABLE_OTA", "-D DISABLE_LORA_OTA")) for f in flags):
+        raise ValueError(f"{board} requires an OTA-enabled base receiver")
     flags = [f for f in flags if f.split("=", 1)[0] not in replace]
     flags.extend(f for f in common if not f.startswith("-D MOTA_PREAPP_PAGES="))
     flags.extend([f"-D MOTA_PREAPP_PAGES={pages}", f"-D MOTA_TARGET_ID=0x{target:08X}",
@@ -106,11 +137,14 @@ def receiver_config(board, config, no_media=False):
     return env, "\n".join(section + ["  " + f for f in flags]) + "\n"
 
 
-def verify(board, path, no_media=False):
-    storage = storage_for(board, no_media)
-    target, hw, pages = sd06.BOARDS[board]
+def verify(board, path, no_media=False, *, internal=False):
+    storage = storage_for(board, no_media, internal=internal)
+    target, hw, pages = sd06.BOARDS[loader_for(board)]
+    if board in sd06.VARIANTS:
+        hw = board
     memory = json.loads((path / "firmware.memory.json").read_text())
-    elf_hash = hashlib.sha256((path / "firmware.elf").read_bytes()).hexdigest()
+    elf = (path / "firmware.elf").read_bytes()
+    elf_hash = hashlib.sha256(elf).hexdigest()
     if not memory["passed"] or memory["elf_sha256"] != elf_hash:
         raise ValueError(f"{board} missing matching RAM check")
     with zipfile.ZipFile(path / "firmware.zip") as package:
@@ -127,6 +161,17 @@ def verify(board, path, no_media=False):
         limit = sd06.app_limit(pages)
         if b"MCRFPK06" not in body or not body[:-ml.NRF52_LAYOUT_LEN].endswith(sd06.REMOVAL):
             raise ValueError(f"{board} missing SD06 pack or removal marker")
+        if internal:
+            # Packed CLI replies survive as content-addressed symbols in
+            # the linked ELF. Require the success paths, not just help text.
+            replies = (b"OK fetching S140", b"OK removing S140, BLE unavailable until reinstall",
+                       b"OK rebooting to switch local S140 storage")
+            for reply in replies:
+                symbol = b"literal_" + hashlib.sha256(reply).hexdigest()[:16].encode()
+                if reply not in body and symbol not in elf:
+                    raise ValueError(f"{board} missing defrag or resident support: {reply!r}")
+            if b"MCDEFR01" not in body or b"OK defrag spill=" not in body:
+                raise ValueError(f"{board} missing defrag or boot recovery")
     else:
         name = ADAPTIVE[board] if storage == "auto" else base_env(board)
         target = ml.target_id_for_env(name)
@@ -158,18 +203,36 @@ def verify(board, path, no_media=False):
                 flash_free=limit - len(image))
 
 
+def return_file(board, root):
+    sys.path.insert(0, str(ROOT / "examples/zephyr_rak3401"))
+    from package_sd06_return import STACKS, package
+    loader = loader_for(board)
+    pages = sd06.BOARDS[loader][2]
+    version, _, mid = STACKS[pages]
+    name = f"s140_nrf52_{version}"
+    image = root / name / (name + "_softdevice.hex")
+    return package(loader, image), mid
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("boards", nargs="*", help="OTAFIX board names (default all configured receivers)")
-    parser.add_argument("--no-media", action="store_true",
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--no-media", action="store_true",
                         help="build internal SD06 for named RAK Auto or MeshTower boards with no add-on storage")
+    selection.add_argument("--internal", action="store_true",
+                           help="build all internal SD06 receivers with defrag, compression and removal, including return files")
+    loader_root = Path(os.environ.get("OTAFIX_ROOT", ROOT.parent / "Adafruit_nRF52_Bootloader_OTAFIX"))
+    parser.add_argument("--softdevices", type=Path, default=loader_root / "lib/softdevice",
+                        help="Nordic S140 directories for --internal (default OTAFIX_ROOT/lib/softdevice)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("-j", "--jobs", type=int, default=4)
     args = parser.parse_args()
-    boards = args.boards or RECEIVERS
+    boards = args.boards or (INTERNAL if args.internal else RECEIVERS)
     try:
-        choices = {b: storage_for(b, args.no_media) for b in boards}
-    except ValueError as exc:
+        choices = {b: storage_for(b, args.no_media, internal=args.internal) for b in boards}
+        returns = {b: return_file(b, args.softdevices) for b in boards} if args.internal else {}
+    except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print("LoRa repeater qualification only. Switching from Companion can overwrite "
           "internal ExtraFS contacts and channels. Export and verify backups first.", file=sys.stderr)
@@ -179,7 +242,7 @@ def main():
     config = dict(json.loads(subprocess.check_output(["pio", "project", "config", "--json-output"],
                                                      cwd=ROOT, env=env)))
     for board, storage in choices.items():
-        name, extra = receiver_config(board, config, args.no_media)
+        name, extra = receiver_config(board, config, args.no_media, internal=args.internal)
         print(f"{board}: {storage} ({name})", flush=True)
         output = args.output / board
         output.mkdir(parents=True, exist_ok=True)
@@ -195,8 +258,22 @@ def main():
                 command.extend(["--project-conf", str(ini)])
             subprocess.run(command, check=True, cwd=ROOT, env=build_env)
         build = ROOT / env.get("PLATFORMIO_BUILD_DIR", ".pio/build") / name
-        report = verify(board, build, args.no_media)
+        report = verify(board, build, args.no_media, internal=args.internal)
         report["environment"] = name
+        if args.internal:
+            blob, mid = returns[board]
+            archive = board + "-s140.mota"
+            subprocess.run([sys.executable, str(ROOT / "bin/uf2conv/uf2conv.py"), str(build / "firmware.hex"),
+                            "-c", "-o", str(build / "firmware.uf2"), "-f", "0xADA52840"], check=True)
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from check_nrf52_uf2 import check_application_pair
+            pages = report["pages"]
+            check_application_pair(build / "firmware.uf2", build / "firmware.zip", repeater_target=name,
+                                   app_end=(pages + 1) * 4096 + sd06.app_limit(pages))
+            shutil.copyfile(build / "firmware.uf2", output / "firmware.uf2")
+            (output / archive).write_bytes(blob)
+            report.update(loader=loader_for(board), return_file=archive, return_mid=mid,
+                          return_sha256=hashlib.sha256(blob).hexdigest())
         for ext in ("zip", "elf", "hex", "memory.json"):
             shutil.copyfile(build / ("firmware." + ext), output / ("firmware." + ext))
         (output / ("sd06.json" if internal else "receiver.json")).write_text(json.dumps(report, indent=2) + "\n")

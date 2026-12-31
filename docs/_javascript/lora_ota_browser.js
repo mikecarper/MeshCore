@@ -2162,7 +2162,7 @@
           if (current.targetId !== destination.targetId || current.hwId !== destination.hwId ||
               current.fwVersion !== destination.version || LoraOtaChecks.hex(current.bodyHash) !== destination.baseHash)
             throw Error('The installed firmware image does not exactly match the target.');
-          let deltaOptions = {mode:'sequential'};
+          let deltaOptions = {mode:'sequential'},defragProfile=null;
           if (destination.nrf) {
             const layout = MeshCoreLoraDelta.nrfLayout(current.image);
             if (destination.external) {
@@ -2184,10 +2184,14 @@
                   deltaOptions.runtimeStageCeiling=LoraOtaChecks.internalStage(receiverStatus,self,destination,deltaOptions.runtimeHybridRam);
                   // Build a candidate against the largest potential window.
                   // Its actual admission is checked again by the live session.
-                  if(LoraOtaChecks.gpProfile(destination.targetId,destination.hwId)?.name==='GP37'){
+                  const gp=LoraOtaChecks.gpProfile(destination.targetId,destination.hwId);
+                  if(!destination.sd&&!link.relays?.length&&!link.usesUsbFolderFallback&&!gp)
+                    defragProfile=LoraOtaTiers.profile({dest:destination,ramReply:deltaOptions.runtimeHybridRam});
+                  if(gp?.name==='GP37'||gp?.name==='GP24'){
                     const residentReply=await remote('ota resident');
                     const p=LoraOtaTiers.profile({dest:destination,ramReply:deltaOptions.runtimeHybridRam,residentReply});
                     deltaOptions.allowSameVersion=p.threeTiers||!!p.packMarker;
+                    if(!link.relays?.length&&!link.usesUsbFolderFallback)defragProfile=p;
                     if(p.packMarker && override!=='normal'){
                       deltaOptions.runtimeHybridRam=p.normalRamReply+' preapp=49152'+(p.lowRam?' lowram=20480':'');
                     }else if(p.threeTiers && override!=='normal'){
@@ -2201,7 +2205,8 @@
                   diagnostics.ram={...diagnostics.ram,confirmed:false,reason:error?.message||String(error)};
                 }
               }
-              inplacePlan = {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags};
+              inplacePlan = {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags,
+                fromSize:current.image.length};
             }
           } else await LoraOtaChecks.ensureSequentialTarget(receiverStatus, self, () => remote('get bootloader.ver'));
           checkConnected();
@@ -2209,10 +2214,19 @@
           $('prepare-stop').hidden=false;$('prepare-stop').disabled=false;
           log('Preparing the differential package in this browser...');
           let delta,sizingFailure=null;
-          try{
-            delta = await MeshCoreLoraDelta.buildInWorker(base, input, {...deltaOptions,
+          const buildDelta=()=>MeshCoreLoraDelta.buildInWorker(base, input, {...deltaOptions,
               searchWorkspaces:$('auto-search').checked?($('auto-depth').value==='deep'?'deep':$('auto-objective').value==='steps'?'fit':'data'):undefined,
               progress:state=>{if(state?.phase==='workspace')status('Preparing differential: workspace '+state.index+' of '+state.total+'...');},signal:preparing.signal});
+          try{
+            try{delta=await buildDelta();}
+            catch(error){
+              if(error?.code!=='OTA_DELTA_SPACE'||!defragProfile)throw error;
+              const preview=await LoraOtaResident.previewDefrag(defragProfile,remote);
+              if(!preview)throw error;
+              deltaOptions.runtimeHybridRam=deltaOptions.runtimeHybridRam.replace(defragProfile.normalRamReply,preview.ramReply);
+              log('Checking the differential against the settings defragmentation preview...');
+              delta=await buildDelta();
+            }
           }catch(error){
             if(error?.code!=='OTA_DELTA_SPACE'||!$('auto-search').checked)throw error;
             sizingFailure=error;diagnostics.space=error.space;
@@ -2274,6 +2288,8 @@
       checkConnected();
       if (LoraOtaChecks.gpProfile(info.targetId,info.hwId))
         inplacePlan=MeshCoreLoraDelta.gpPlan(info,expectedImage);
+      else if(!inplacePlan && !info.isFull && LoraOtaChecks.internalDelta(info))
+        inplacePlan=MeshCoreLoraDelta.importHybridPlan(info,expectedImage);
       if(resumeInputs?.kind==='single' && !await MeshCoreMotaPackage.matchesRecovery(info.blob,{sourceKey:link.sourceKey,targetKey,recovery:readJournal()}))
         throw Error('The saved firmware does not match the interrupted update. Nothing was replaced.');
       const Session = link.relays?.length ? LoraOtaRoutedSession.RoutedSession : LoraOtaSession.DirectSession;
@@ -2288,10 +2304,11 @@
       const previewStorage=async live=>{
         if(override==='auto'&&$('auto-search').checked&&LoraOtaChecks.gpProfile(info.targetId,info.hwId)?.name==='GP37')
           $('path-estimate').textContent='Two-stage update unavailable. This loader only approves the paired applications.';
-        storagePlan=await LoraOtaResident.prepare(session,live,{override,inputs,
+        const candidate=await LoraOtaResident.prepare(session,live,{override,inputs,
           render:text=>{$('storage-estimate').textContent=text;}});
+        storagePlan=candidate.state.profile||candidate.defrag ? candidate : null;
         checkConnected();
-        return storagePlan.projected;
+        return candidate.projected;
       };
       let dest;
       try { dest = await session.inspect({allowExisting:true,allowReplacement:!resumeInputs,previewStorage}); }
@@ -2372,7 +2389,8 @@
       if(storagePlan && download==='idle'){
         updatePhase='storage';
         await LoraOtaResident.before(job,storagePlan,setup,report);
-      }else if(storagePlan?.choice.requiresSwap||storagePlan?.choice.requiresLoan||storagePlan?.choice.requiresPack||storagePlan?.choice.requiresUnpack)
+      }else if(storagePlan?.defrag)throw Error('Defragmentation requires an idle receiver. Prepare the update again.');
+      else if(storagePlan?.choice.requiresSwap||storagePlan?.choice.requiresLoan||storagePlan?.choice.requiresPack||storagePlan?.choice.requiresUnpack)
         throw Error('A Bluetooth storage change requires an idle receiver. Check the staged update first.');
       if(download!=='ready') {
         updatePhase='transfer';

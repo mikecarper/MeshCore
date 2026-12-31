@@ -1,5 +1,6 @@
 #include "OtaCli.h"
 #include "OtaResident.h"
+#include "OtaSettingsDefrag.h"
 #include "OtaContext.h"
 #include "OtaSpeedConfig.h"
 #include "FolderMotaStore.h"   // `ota pull <id> folder` destination (set_mid on the connected folder store)
@@ -188,6 +189,17 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
 #if !defined(MESH_GP37_LOCAL_PACK)
   const uint32_t target = resident_destination();
 #endif
+#if defined(OTA_BOOTLOADER_MIGRATION) && defined(MESH_GP37_STANDARD_PACK)
+  if (*args && strcmp(args, "status") && strcmp(args, "apps") && bootloader_migration_pending()) {
+    strcpy(reply, "ERR bootloader migration armed");
+    return;
+  }
+  if ((!*args || !strcmp(args, "status")) && !mota_preapp_loader_present() &&
+      mesh_nrf52_has_s140() && !ota_s140_loan && ota_s140_intact()) {
+    strcpy(reply, "resident=s140 loan=off preapp=0 SD06 unavailable on installed loader");
+    return;
+  }
+#endif
   if (!mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
       ota_nrf52_effective_stage_ceiling() != MOTA_NRF52_STAGE_CEILING_EXPANDED) {
     strcpy(reply, "ERR incompatible resident layout");
@@ -226,6 +238,12 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   const auto caps = ota_bootloader_ram_caps();
 #if defined(MESH_GP37_STANDARD_PACK)
   if (!strcmp(args, "remove")) {
+#if defined(OTA_BOOTLOADER_MIGRATION)
+    // MCTail18 occupies the loader's MCRFRM01 slot. Packing still has a
+    // local restore path, but full removal needs a standalone receiver.
+    strcpy(reply, "ERR full removal requires the standalone SD06 recovery receiver");
+    return;
+#else
     if (!idle || c.installHandoffPending() || !caps.removal ||
         !mesh_nrf52_has_s140() || !ota_s140_intact() || !caps.resident_pins ||
         memcmp(caps.resident_pins, S140_SHA256, 32)) {
@@ -237,6 +255,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
     c.apply_pending = true;
     strcpy(reply, "OK removing S140, BLE unavailable until reinstall");
     return;
+#endif
   }
   if (mota_full_loan()) {
     if (!*args || !strcmp(args, "status")) {
@@ -286,6 +305,12 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
     strcpy(reply, "OK unchanged");
     return;
   }
+#if defined(OTA_BOOTLOADER_MIGRATION)
+  if (pack && !bootloader_migration_can_pack()) {
+    strcpy(reply, "ERR bootloader installer is active or recovery space is protected");
+    return;
+  }
+#endif
   ota_arm_resident_reboot(pack ? GP37_LOAN_REQUEST : GP37_RELEASE_REQUEST);
   c.bootloader_apply_pending = false;
   c.apply_pending = true;
@@ -1142,6 +1167,21 @@ static __attribute__((noinline)) bool handle_control_command(
     const char* a, char* reply, mesh::MainBoard& board, OtaContext& c) {
   const char* rest = a;
 
+#if MOTA_SETTINGS_DEFRAG
+  if (is_cmd(a, "defrag", &rest)) {
+    if (c.manager.fetchState() != OtaManager::IDLE || c.fetch_store.staged_size() ||
+        c.installHandoffPending() || c.manager.pendingServeJobs() || c.manager.pendingManifestJobs()
+#if defined(OTA_BOOTLOADER_MIGRATION)
+        || bootloader_migration_pending()
+#endif
+       ) strcpy(reply, "ERR OTA busy");
+#if defined(OTA_RAK_AUTO_STORE) || defined(OTA_TOWER_AUTO_STORE)
+    else if (!c.fetch_store.usesInternal()) strcpy(reply, "ERR need internal OTA storage");
+#endif
+    else settingsDefrag(rest, reply);
+    return true;
+  }
+#endif
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
   if (is_cmd(a, "resident", &rest)) {
     handle_resident(rest, reply, c);
@@ -1166,7 +1206,15 @@ static __attribute__((noinline)) bool handle_control_command(
       "config. LoRa install is disabled.");
 #elif defined(NRF52_PLATFORM) && defined(OTA_FLASH_STORE) && !defined(OTA_SD_STORE) && \
       !defined(OTA_QSPI_STORE)
-#if defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
+#if MOTA_SETTINGS_DEFRAG
+    strcpy(reply,
+      "OTA: status | stats | ls | get <id> flash | install | bootloader | cancel | "
+      "announce | self | ram | defrag | "
+#if defined(MESH_NRF52_RESIDENT_UPDATE)
+      "resident | "
+#endif
+      "folder | config | key");
+#elif defined(OTA_INTERNAL_BOOTLOADER_UPDATE)
     strcpy(reply,
       "OTA: status | stats | ls | get <id> flash | install | "
       "bootloader | cancel | announce | self | ram | folder | config | key");
@@ -1178,6 +1226,9 @@ static __attribute__((noinline)) bool handle_control_command(
 #elif defined(NRF52_PLATFORM) && defined(OTA_RAK_AUTO_STORE)
     strcpy(reply,
       "OTA: status | stats | ls | get <id> flash | install | bootloader | cancel | announce | self | ram | serve | storage | folder | "
+#if MOTA_SETTINGS_DEFRAG
+      "defrag | "
+#endif
 #if defined(OTA_RAK15002_SD_STORE)
       "cache | "
 #endif

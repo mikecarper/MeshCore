@@ -102,10 +102,18 @@ inline bool command(const uint8_t* data, size_t len, bool remote) {
   if (remote && len == 23 && !memcmp(text, "ota pull ", 9) &&
       hexadecimal(text + 9, 8) && !memcmp(text + 17, " flash", 6)) return true;
   if (remote && len == 80 && !memcmp(text, "ota installhash ", 16) && hexadecimal(text + 16, 64)) return true;
+  if (remote && !strcmp(text, "ota defrag")) return true;
+  if (remote && !strncmp(text, "ota defrag apply ", 17)) {
+    // Only the page-aligned preview result may be requested remotely.
+    const char* after = text + 17;
+    return !strcmp(after, "16384") || !strcmp(after, "20480") ||
+           !strcmp(after, "24576") || !strcmp(after, "28672") || !strcmp(after, "32768");
+  }
   if (remote && !strncmp(text, "ota resident", 12)) {
     const char* args = text + 12;
     return !*args || !strcmp(args, " pins") || !strcmp(args, " apps") ||
         !strcmp(args, " loan on") || !strcmp(args, " loan off") ||
+        !strcmp(args, " pack on") || !strcmp(args, " pack off") ||
         (len == 26 && !memcmp(args, " pull ", 6) && hexadecimal(args + 6, 8)) ||
         (len == 85 && !memcmp(args, " install ", 9) && hexadecimal(args + 9, 64));
   }

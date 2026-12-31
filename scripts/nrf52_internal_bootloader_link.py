@@ -134,6 +134,10 @@ if requested:
             "OTA_HYBRID_RAM_STORE",
             "OTA_SETTINGS_SPILL",
         ])
+        # Keep section GC effective during the final LTO pass. This saves
+        # staging space and keeps the FreeRTOS Thumb literal pools within
+        # reach on large receivers such as the Full RAK3401.
+        env.AppendUnique(LINKFLAGS=["-ffunction-sections", "-fdata-sections"])
         # The framework normally resolves LDSCRIPT_PATH from BoardConfig. Set
         # both so ordering relative to that framework step cannot change it.
         board.update("build.ldscript", str(mota_linker))

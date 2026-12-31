@@ -1090,10 +1090,10 @@ the package header. After the ordinary flash prefix and all 65536 RAM bytes,
 the receiver can temporarily use the last two pages of that workspace.
 OTAFIX copies these into its own RAM before verification and patching.
 
-If more bytes are needed, the receiver automatically compacts free settings
-space into a logical stream, skipping the superblock and every page with
-even one allocated LittleFS block. The pages need not be contiguous. No
-live settings are rewritten, sent off-device or restored on boot. For an
+If more bytes are needed, the receiver automatically combines free settings
+pages into a logical stream, skipping the superblock and every page with
+even one allocated LittleFS block. The pages need not be contiguous. This
+ordinary allocation leaves live settings in place. For an
 equal-size delta, 124 KiB of flash and 64 KiB of RAM give 180 KiB of normal
 package space. Reusing the two work pages raises this to 188 KiB. Another
 five free settings pages bring the estimate to 208 KiB.
@@ -1105,6 +1105,42 @@ blocked until cancel, failure or reset. A completed transfer holding settings
 pages for manual installation expires after 15 minutes. Use `ota cancel`
 to release them earlier. Transfers using just the two work pages do not
 lock settings.
+
+#### nRF52 settings defragmentation
+
+Internal nRF52 OTA repeaters, room servers and sensors can reclaim space
+when the installed firmware and loader support settings spill. Check for
+`spill=` in `ota ram` and confirm the active OTA store is internal. Adaptive
+boards refuse defrag when the selected store is QSPI or SD. Flash-only
+layouts without a retained RAM arena and source-only Companions cannot
+use the extra space. On receivers that can lend Bluetooth storage, restore
+S140 first.
+
+On an idle receiver, `ota defrag` and `ota defrag preview` are read-only.
+The receiver builds a compact LittleFS
+volume in RAM, remounts it and compares the directory tree and file contents
+against the live volume. Only whole 4096-byte pages count toward the gain.
+The current and projected spill values both include the two work pages.
+
+For example, `defrag spill=16384 after=28672` predicts 12288 additional
+bytes. Equal values mean there is no verified gain. The receiver needs one
+free page for recovery and enough space for the new tree without overwriting
+live data pages. A fragmented filesystem may lack this working space.
+
+`ota defrag apply 28672` repeats the preview under the filesystem lock and
+requires that exact projected spill value. An administrator can also use
+`ota defrag apply` without the expected count. Both forms require a positive
+gain. Active transfers, staged data, open files or directories, a pending
+migration or trial, a Bluetooth loan and the USB data lock block this operation.
+
+Applying writes new data to previously free pages and verifies a recovery
+copy of the first page before switching the filesystem. The nRF52 startup
+code checks for an interrupted switch before mounting InternalFS. A failed
+armed recovery blocks normal startup to avoid formatting the volume.
+Keep power stable and back up the identity and settings before use.
+After success, read `ota ram` and `ota self` again. A lost reply requires
+a fresh check before another attempt. Never add the projected gain to an
+estimate that already reflects the new layout.
 
 `ota installhash` takes the full SHA-256 of the `.mota` container, with its
 four approval bytes at offsets 201–204 replaced by zero before hashing. The

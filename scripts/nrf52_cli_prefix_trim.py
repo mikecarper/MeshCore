@@ -19,8 +19,8 @@ SOURCES = {
         '052592c5bd0c885da05fe47a57ed749656c3f8eb4c857e2de95a2875e1cf85a5',
         'd059ec96f66df1c7311507a86898d44671f9c51f76f0fedf46fa413cd71f40d2'),
     'src/helpers/ota/OtaCli.cpp': (
-        '463dcf11aeb591653bdaa07f4de2bec35822cd4ac1f7f41102c67d33b30a928b',
-        '8b29474ed068daca37afea2c0d692a80891513972bd4cfee02df387db8b21f4d'),
+        'f3a332fd8df7e706cb8e41f5aaa619aec8b02bdfe50833bfb87f782479f6b824',
+        '1f53caf2b092c6adecab2b5e18bacbf14bff5ea5ea68bc4a8602f732ddbf2cab'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
@@ -43,7 +43,7 @@ CASES = {
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 6),
          ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 13))),
     'src/helpers/ota/OtaCli.cpp': (
-        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 100),)),
+        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 105),)),
 }
 
 # Only pairs whose full and compact forms have the same reviewed prefix are
@@ -229,9 +229,9 @@ def install(build_env):
     extra_sources = {}
     extra_records = []
     # The auto sensor matrix uses the base PIO environment for both passes.
-    # Only the Full pass opts into OTA reply packing.
+    # Both internal RAK4631 passes can opt into OTA reply packing.
     if pack_repeater_ota and (beam or env_name in (
-            'RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota', 'RAK_4631_repeater_gps_power')):
+            'RAK_3401_repeater', 'RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota', 'RAK_4631_repeater_gps_power')):
         reviewed = TBEAM_FULL_REPLIES if beam else FULL_REPEATER_REPLIES
         for relative in reviewed:
             source = (root / relative).read_text(encoding='utf-8')

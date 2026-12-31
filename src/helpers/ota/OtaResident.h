@@ -10,7 +10,7 @@
 
 #if !MESH_NRF52_OPTIONAL_S140 || (MOTA_PREAPP_PAGES != 24 && MOTA_PREAPP_PAGES < 37) || !defined(OTA_FLASH_STORE) || \
     !defined(OTA_HYBRID_RAM_STORE) || defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE) || \
-    defined(OTA_SEEDER_ONLY) || defined(OTA_BOOTLOADER_MIGRATION)
+    defined(OTA_SEEDER_ONLY) || (defined(OTA_BOOTLOADER_MIGRATION) && !defined(MESH_GP37_STANDARD_PACK))
 #error "Resident updates require a dedicated internal-flash repeater"
 #endif
 

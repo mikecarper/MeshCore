@@ -318,6 +318,16 @@
     [0x5A101820, ['RAK_WisMesh_Tag', 37]],
     [0x5A101920, ['Xiao_nrf52', 38]],
   ]);
+  // These variants share the loader's stack ID. Their application hardware
+  // tags must still match the receiver, including the PA and display profile.
+  const sd06Variants = new Map([
+    ['GAT562_Mesh_EVB_Pro', 0x5A056220],
+    ['GAT562_Mesh_Tracker_Pro', 0x5A056220],
+    ['ProMicro_m33s', 0x5A100820],
+    ['ProMicro_400m33s', 0x5A100820],
+    ['R1Neo', 0x5A463120],
+    ['Heltec_t114_without_display', 0x5A011420],
+  ]);
   const gp37Boards = new Map([
     ...Array.from(sd06Boards, ([id, [hw]]) => [id, [hw, 'RESIDENT_SD06']]),
     [0x5A340110, ['RAK_3401', 'RESIDENT_RAK3401']],
@@ -326,6 +336,7 @@
     [0x5A000210, ['Heltec_tower_v2', 'RESIDENT_TOWER_V2']]
   ]);
   function gp37ResidentId(targetId, hwId) {
+    if(sd06Variants.has(hwId)&&sd06Variants.get(hwId)===targetId)return 'RESIDENT_SD06';
     const board = gp37Boards.get(targetId);
     return board && board[0] === hwId ? board[1] : null;
   }

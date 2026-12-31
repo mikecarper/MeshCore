@@ -42,7 +42,7 @@ def main():
             stream.write(blob)
     except (ValueError, OSError, IntelHexError) as exc:
         parser.error(str(exc))
-    target, _, pages = BOARDS[board]
+    target, _, pages = BOARDS[args.board]
     version, _, mid = STACKS[pages]
     print(f"{args.out}  {args.board}  S140 {version}  target={target+2:08X}  MID={mid}")
     if key is not None:

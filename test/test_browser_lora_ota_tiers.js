@@ -80,6 +80,29 @@ test('live spill includes the two rewrite pages once, using actual patch geometr
   assert.throws(() => plan(o), /workspace/);
 });
 
+test('a stack change keeps the settings gain in the projected RAM reply', async t => {
+  const resident = require('../docs/_javascript/lora_ota_resident.js');
+  // Supply already parsed stack metadata. Still check both install hashes and
+  // the selected board, stack, Merkle root and image hash through prepare().
+  t.mock.method(mota, 'parseResidentMota', async info => info);
+  for (const [override, pages] of [['gp24',24], ['gp37',37]]) {
+    const live = sample((184 + pages * 4) * K);
+    const inputs = Object.entries(live.residentFiles).map(([residentKind,file]) => ({
+      size:file.blob.length, arrayBuffer:async () => ({...file,residentKind})
+    }));
+    const pins = Object.entries(live.residentFiles).map(([name,file]) =>
+      name+'='+createHash('sha256').update(file.blob).digest('hex')).join(' ');
+    const job = {info:live.info, inplacePlan:live.plan, link:{}, async remote(cmd) {
+      if(cmd==='ota resident pins')return pins;
+      assert.equal(cmd,'ota defrag');
+      return 'defrag spill=24576 after=28672';
+    }};
+    const result = await resident.prepare(job,live,{inputs,override,render:()=>{}});
+    assert.equal(result.choice.id,override);
+    assert.equal(result.projected.ramReply,ram.replace('24576','28672')+' preapp='+pages*4096);
+  }
+});
+
 test('stock loaders never offer a resident swap, and older paired loaders show only their actual modes', () => {
   const stock = sample(180*K);
   stock.dest.targetId = stock.info.targetId = 0x2fa509c1;

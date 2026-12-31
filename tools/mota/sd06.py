@@ -27,6 +27,25 @@ BOARDS = {
     "xiao_nrf52840_ble": (0x5A101920, "Xiao_nrf52", 38),
 }
 TARGETS = {(target, name): pages for target, name, pages in BOARDS.values()}
+# Variants share an OTAFIX loader, but their radio wiring, display or power
+# limits differ. Keep the hardware identity in EndF and the running app.
+VARIANTS = {
+    "GAT562_Mesh_EVB_Pro": "gat562",
+    "GAT562_Mesh_Tracker_Pro": "gat562",
+    "ProMicro_m33s": "promicro_nrf52840",
+    "ProMicro_400m33s": "promicro_nrf52840",
+    "R1Neo": "wiscore_rak4631_auto",
+    "Heltec_t114_without_display": "heltec_t114",
+}
+
+
+def receiver_pages(target, hardware):
+    if hardware in VARIANTS:
+        expected, _, pages = BOARDS[VARIANTS[hardware]]
+        return pages if expected == target else None
+    return TARGETS.get((target, hardware))
+
+
 REMOVAL = b"MCRFRM01"
 
 

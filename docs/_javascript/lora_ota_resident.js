@@ -1,4 +1,4 @@
-/* GP37 only. Never expose a simulated layout to the transfer or install path. */
+/* Internal nRF52 OTA. Never expose a simulated layout to the transfer or install path. */
 (function(root,factory){
   const node=typeof module==='object' && module.exports;
   const api=factory(node?require('./lora_ota_checks.js'):root.LoraOtaChecks,
@@ -43,44 +43,78 @@
         throw Error('The signed '+kind+' file does not match the hash in this loader.');
     }
   }
+  // Only the read-only reply may enlarge a projected layout. Older
+  // receivers return an unknown-command reply and keep their usual tiers.
+  async function previewDefrag(state,remote){
+    if(state.loan||state.preapp||(state.profile&&state.stack!=='s140'))return null;
+    const spill=/\bspill=(\d+)$/.exec(state.normalRamReply);
+    if(!spill||+spill[1]<12288||+spill[1]>=32768)return null;
+    let reply;
+    try{reply=clean(await remote('ota defrag'));}
+    catch(error){
+      if(/^(?:err(?:or)?\b|unknown\b|unsupported\b)/i.test(error.message))return null;
+      throw error;
+    }
+    const m=/^defrag spill=([1-9]\d{3,4}) after=([1-9]\d{3,4})$/.exec(reply);
+    if(!m||m[1]!==spill[1]||+m[1]<8192||+m[2]<=+m[1]||+m[2]>32768||+m[2]%4096)return null;
+    return {before:+m[1],after:+m[2],ramReply:state.normalRamReply.replace(/spill=\d+$/,'spill='+m[2])};
+  }
   async function prepare(job,live,{inputs,override,render}){
     const state=tiers.profile(live);
     const residentFiles=state.profile==='GP37'&&!state.packMarker?await files(inputs,live.dest,job.info.signer):{};
     if(state.threeTiers && Object.keys(residentFiles).length)await checkPins(job,residentFiles);
-    const result=tiers.plan({...live,plan:job.inplacePlan,info:job.info,residentFiles,override,
-      gfsk:activeGfsk(job),relays:job.link.relays?.length||0});
-    render(describe(result));
+    const options={...live,plan:job.inplacePlan,info:job.info,residentFiles,override,
+      gfsk:activeGfsk(job),relays:job.link.relays?.length||0};
+    let result=tiers.plan(options),defrag=null,notice='';
+    const shortOnSpace=result.tiers.some(t=>t.available&&!t.fits&&
+      (override==='auto' ? !result.selected||t.id==='normal' : t.id===override));
+    if(shortOnSpace&&!job.link.relays?.length&&!job.link.usesUsbFolderFallback){
+      const preview=await previewDefrag(state,cmd=>job.remote(cmd));
+      if(preview){
+        const packed=tiers.plan({...options,ramReply:preview.ramReply});
+        if(packed.selected && (!result.selected || packed.selected.id==='normal')){
+          const current=result.tiers.find(t=>t.id===packed.selected.id).capacityBytes;
+          notice='Defragment settings before transfer ('+current/1024+' to '+
+            packed.selected.capacityBytes/1024+' KiB). ';
+          defrag=preview;
+          result=packed;
+        }
+      }
+    }
+    render(notice+describe(result));
     const choice=result.selected;
-    if(!choice)throw Error(result.reason+'. Check the capacity and signed Bluetooth files under Update path options.');
+    if(!choice)throw Error(state.profile ? result.reason+'. Check the capacity and signed Bluetooth files under Update path options.' :
+      'The current nRF52 staging space no longer fits this differential');
     if((choice.requiresSwap||choice.requiresLoan||choice.requiresRestore||choice.requiresPack||choice.requiresUnpack) &&
         (job.link.relays?.length||job.link.usesUsbFolderFallback))
       throw Error('Changing Bluetooth storage needs a direct connection with a current Companion.');
     if((choice.requiresLoan||choice.requiresSwap)&&!state.threeTiers)
       throw Error('Automatic stack changes require a paired three-level loader with readable return hashes.');
-    const projected={};
+    const normalRam=defrag?.ramReply||state.normalRamReply;
+    const projected=defrag?{ramReply:normalRam}:{};
     const suffix=state.lowRam?' lowram=20480':'';
     if(choice.requiresPack||choice.requiresUnpack){
       const on=choice.requiresPack;
-      projected.ramReply=state.normalRamReply+(on?' preapp=49152'+suffix:'');
+      projected.ramReply=normalRam+(on?' preapp=49152'+suffix:'');
       projected.residentReply=(on?'resident=packed loan=on preapp=49152':'resident=s140 loan=off preapp=0')+
         (state.lowRam?' lowram='+(on?state.lowRam:0):'')+' restore=local MCRFSD37 '+state.packMarker;
     }else if(choice.requiresSwap){
-      projected.ramReply=state.normalRamReply+' preapp=98304'+suffix;
+      projected.ramReply=normalRam+' preapp=98304'+suffix;
       projected.residentReply='resident=zephyr loan=off preapp=98304 restore=0A058357 MCRFSD37 tiers=3'+(state.recovery?' dfu=1':'')+(state.lowRam?' MCRFLR20':'');
     }else if(choice.requiresLoan){
-      projected.ramReply=state.normalRamReply+' preapp=151552'+suffix;
+      projected.ramReply=normalRam+' preapp=151552'+suffix;
       if(state.lowRam)projected.residentReply='resident=s140 loan=on preapp=151552 restore=0A058357 MCRFSD37 tiers=3 dfu=1 MCRFLR20';
     }
-    else if(choice.requiresLoanOff)projected.ramReply=state.normalRamReply;
-    const changes=choice.requiresRestore||choice.requiresSwap||choice.requiresLoan||choice.requiresLoanOff||
+    else if(choice.requiresLoanOff)projected.ramReply=normalRam;
+    const changes=!!defrag||choice.requiresRestore||choice.requiresSwap||choice.requiresLoan||choice.requiresLoanOff||
       choice.requiresPack||choice.requiresUnpack||choice.id==='packed';
-    return {choice,state,live,override,residentFiles,projected,changes,summary:labels[choice.id]+
+    return {choice,state,live,override,residentFiles,projected,changes,defrag,summary:notice+labels[choice.id]+
       ' ('+choice.capacityBytes/1024+' KiB), about '+choice.rfTransmissions.toLocaleString()+' packets including stack transfers.'+
       (choice.requiresRestore?' Keep this page open through S140 recovery.':
        choice.id==='packed'?' Bluetooth pauses until the loader restores S140 locally.':'')};
   }
   async function current(job,dest){
-    const residentReply=await job.remote('ota resident');
+    const residentReply=checks.gpProfile(dest.targetId,dest.hwId) ? await job.remote('ota resident') : null;
     const ramReply=await job.remote('ota ram');
     return {residentReply,ramReply,dest};
   }
@@ -185,13 +219,30 @@
     // immediately before a layout change, in case the user prepared earlier.
     await job.inspect({previewStorage:async()=>context.projected});
     const now=await current(job,live.dest);
-    const verified=tiers.plan({...now,plan:job.inplacePlan,info:job.info,residentFiles,override,gfsk:activeGfsk(job)});
+    const move=context.defrag;
+    const verified=tiers.plan({...now,ramReply:move?.ramReply||now.ramReply,
+      plan:job.inplacePlan,info:job.info,residentFiles,override,gfsk:activeGfsk(job)});
     if(verified.selected?.id!==choice.id || clean(now.residentReply)!==clean(live.residentReply) ||
         clean(now.ramReply)!==clean(live.ramReply))
       throw Error('Radio or storage conditions changed. Prepare the update again.');
     if(state.threeTiers && Object.keys(residentFiles).length)await checkPins(job,residentFiles);
     if(!context.changes)return;
-    if((await job.readDownload()).state!=='idle')throw Error('Changing the Bluetooth layout needs an idle repeater.');
+    if((await job.readDownload()).state!=='idle')throw Error('Changing OTA storage needs an idle receiver.');
+    if(move){
+      const fresh=await previewDefrag(tiers.profile(now),cmd=>job.remote(cmd));
+      if(fresh?.ramReply!==move.ramReply)throw Error('Settings allocation changed. Prepare the update again.');
+      job.requireActive();
+      report('Defragmenting settings to reclaim '+(move.after-move.before)/1024+' KiB...');
+      // Do not resend a mutating command after a lost reply.
+      const reply=clean(await job.remote('ota defrag apply '+move.after));
+      if(reply!=='OK defrag spill='+move.before+' after='+move.after)
+        throw Error('Settings defragmentation was not confirmed. Prepare the update again.');
+      const actual=await current(job,live.dest);
+      if(clean(actual.ramReply)!==clean(move.ramReply)||clean(actual.residentReply)!==clean(now.residentReply))
+        throw Error('The receiver did not confirm the reclaimed space. Prepare the update again.');
+      report('Reclaimed settings space verified.');
+      if(choice.id==='normal')return;
+    }
     if(choice.requiresLoanOff||choice.requiresLoan||choice.requiresPack||choice.requiresUnpack){
       await changeLoan(job,live,state,choice.requiresLoan||choice.requiresPack,setup,report);
     }
@@ -222,5 +273,5 @@
     await job.inspectRadios();
     await transferStack(job,context.residentFiles.s140,result.baseHash,report);
   }
-  return {prepare,before,after,describe,files,checkPins,transferStack,changeLoan};
+  return {prepare,before,after,describe,files,checkPins,transferStack,changeLoan,previewDefrag};
 });

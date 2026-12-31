@@ -104,7 +104,7 @@ int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t l
 
 #if defined(GP37_ENCODE_ACTIVE)
 // Keep ota_s140_encoder.h identical to OTAFIX src/ota_s140_encoder.h.
-// These two boards run the same encoder before starting the scheduler.
+// These two boards run the same encoder before startup or at shutdown.
 // Only the upper recovery area is writable. The loader authenticates it
 // again before it may overwrite a single byte of S140.
 static void feed_inherited_watchdog(void) {

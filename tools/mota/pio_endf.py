@@ -400,12 +400,15 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     body = ml.ensure_nrf52_layout(endf_free_body, layout)
     if _cppdef("MESH_GP37_STANDARD_PACK") is not None:
         identity = _firmware_ident()
-        pages = sd06.TARGETS.get((identity.target_id, identity.hw_id))
+        pages = sd06.receiver_pages(identity.target_id, identity.hw_id)
         if (not pages or app_start != (pages + 1) * 4096 or layout_flags != ml.NRF52_LAYOUT_FLAG_HYBRID_RAM
                 or stage_ceiling != 0xED000 or linked_app_end != stage_ceiling):
             raise RuntimeError("SD06 requires the exact board, S140 version and internal hybrid receiver")
         code = body[:-ml.NRF52_LAYOUT_LEN]
-        if not code.endswith(sd06.REMOVAL):
+        # The loader reads exactly one marker at EndF - 32. Installers
+        # use MCTail18 there. Only a standalone receiver may advertise
+        # full stack removal with MCRFRM01.
+        if not mode and not code.endswith(sd06.REMOVAL):
             body = code + sd06.REMOVAL + body[-ml.NRF52_LAYOUT_LEN:]
         if len(body) + 56 > sd06.app_limit(pages):
             raise RuntimeError("SD06 receiver overlaps the S140 recovery copy")
@@ -423,7 +426,10 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
                 package = source_file.read()
             installer.check_package(package, env["MESHCORE_INSTALLER_PROFILE"], env["MESHCORE_INSTALLER_VERSION"])
         out = installer.stamp(code, layout, ident, package)
-        body, h8 = ml.parse_endf(ml.permanent_application(out))
+        permanent = ml.permanent_application(out)
+        if _cppdef("MESH_GP37_STANDARD_PACK") is not None and len(permanent) > sd06.app_limit(pages):
+            raise RuntimeError("aligned SD06 receiver overlaps the S140 recovery copy")
+        body, h8 = ml.parse_endf(permanent)
     else:
         out, h8 = ml.ensure_endf(body, ident)
     if seeder_only:

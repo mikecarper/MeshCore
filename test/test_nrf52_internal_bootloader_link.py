@@ -44,6 +44,7 @@ class FakeEnvironment:
         }
         self.board = board
         self.cppdefines = []
+        self.linkflags = []
         self.replacements = {}
 
     def __getitem__(self, key):
@@ -56,6 +57,10 @@ class FakeEnvironment:
         return self.board
 
     def AppendUnique(self, **values):
+        if "LINKFLAGS" in values:
+            self.assert_only_key(values, "LINKFLAGS")
+            self.linkflags.extend(values["LINKFLAGS"])
+            return
         self.assert_only_key(values, "CPPDEFINES")
         for value in values["CPPDEFINES"]:
             if value not in self.cppdefines:
@@ -213,6 +218,7 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
                                   "build.ldscript": "boards/nrf52840_s140_v6.ld"},
                 )
                 self.assertEqual(environment.cppdefines, [])
+                self.assertEqual(environment.linkflags, [])
                 self.assertEqual(environment.board.updates, [])
                 self.assertEqual(environment.replacements, {})
                 self.assertIn("no hybrid RAM or bootloader self-update", output)
@@ -252,6 +258,7 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
                 )
                 self.assertIn("OTA_HYBRID_RAM_STORE", environment.cppdefines)
                 self.assertIn("OTA_SETTINGS_SPILL", environment.cppdefines)
+                self.assertEqual(environment.linkflags, ["-ffunction-sections", "-fdata-sections"])
 
     def test_direct_v6_target_selects_hybrid_linker_and_features(self):
         environment, output = run_selector(
