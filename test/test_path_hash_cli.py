@@ -10,6 +10,31 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PathHashCLITest(unittest.TestCase):
+    def test_companion_default_and_flag_validation(self):
+        compiler = shutil.which('g++') or shutil.which('clang++')
+        self.assertIsNotNone(compiler)
+        for shared, cascade, override, expected in (
+                (None, 0, None, 0), (2, 0, None, 2), (2, 1, None, 1),
+                (2, 1, 0, 0), (3, 0, None, None), (-1, 1, None, None),
+                (0, 0, 3, None), (0, 1, -1, None)):
+            with self.subTest(shared=shared, cascade=cascade, override=override):
+                flags = [f'-DCASCADE_PROFILE={cascade}']
+                if shared is not None:
+                    flags.append(f'-DDEFAULT_PATH_HASH_MODE={shared}')
+                if override is not None:
+                    flags.append(f'-DDEFAULT_COMPANION_PATH_HASH_MODE={override}')
+                source = '#include <helpers/CompanionPathHash.h>\n'
+                if expected is not None:
+                    source += f'static_assert(DEFAULT_COMPANION_PATH_HASH_MODE == {expected});'
+                run = subprocess.run([compiler, '-std=c++17', '-fsyntax-only', '-x', 'c++',
+                                      '-I', str(ROOT/'src'), *flags, '-'], input=source,
+                                     text=True, capture_output=True)
+                if expected is None:
+                    self.assertNotEqual(run.returncode, 0)
+                    self.assertIn('PATH_HASH_MODE must be', run.stderr)
+                else:
+                    self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_production_setter(self):
         compiler = shutil.which('g++') or shutil.which('clang++')
         self.assertIsNotNone(compiler, 'Host C++ compiler required')

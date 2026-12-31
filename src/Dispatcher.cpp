@@ -1358,7 +1358,9 @@ void Dispatcher::loop() {
         noteOtaTransmit(outbound->radio_profile, outbound->radio_generation,
                         t > 0 ? (uint32_t)t : 0, _ms->getMillis());
       }
-      //Serial.print("  airtime="); Serial.println(t);
+      MESH_DEBUG_PRINTLN("%s Dispatcher::loop(): TX complete (len=%d, airtime=%ld ms)",
+                         getLogDateTime(),
+                         2 + outbound->getPathByteLen() + outbound->payload_len, t);
 
       updateTxBudget();
 

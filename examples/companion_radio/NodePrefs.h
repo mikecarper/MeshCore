@@ -1,5 +1,6 @@
 #pragma once
 #include <helpers/AGCDefaults.h>
+#include <helpers/CompanionPathHash.h>
 
 #if defined(ENABLE_WIFI_INTERFACE) && !defined(WIFI_SSID)
 #define WIFI_SSID ""
@@ -70,7 +71,7 @@ public:
   uint8_t rx_boosted_gain = 0;   // SX126x RX boosted gain mode
   uint8_t radio_fem_rxgain = 0;  // external LoRa FEM RX gain
   uint8_t client_repeat = 0;
-  uint8_t path_hash_mode = 0;
+  uint8_t path_hash_mode = DEFAULT_COMPANION_PATH_HASH_MODE;
   uint8_t autoadd_max_hops = 0;
   char default_scope_name[31] = {};
   uint8_t default_scope_key[16] = {};

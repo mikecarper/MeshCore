@@ -42,6 +42,14 @@ See [CLI commands](cli_commands.md) for setting ranges and access restrictions,
 and [radio profiles](radio_profiles.md) for radio2, temporary profiles and
 schedules.
 
+## Advert path hash size
+
+On a new installation, Companions use `DEFAULT_PATH_HASH_MODE` if set, or
+mode `0` (one byte per hop). Cascade Companions default to mode `1` (two
+bytes). `DEFAULT_COMPANION_PATH_HASH_MODE` takes priority in either build.
+Both build flags accept modes `0`, `1` and `2`. Updating firmware preserves
+the saved [path hash setting](cli_commands.md#view-or-change-this-nodes-advert-path-hash-size).
+
 ## Change frequency in Repeat Mode
 
 1. Enable **Repeat Mode** in the app on its starting frequency (918 MHz in the US).
