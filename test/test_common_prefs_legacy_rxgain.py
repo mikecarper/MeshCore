@@ -261,8 +261,12 @@ class CommonPrefsLegacyRxGainTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_sx1262_old_intervals_and_new_overrides(self):
-        exe = self.compile(harness_source(self.source), "sx1262", "-DRADIO_CLASS=CustomSX1262")
-        subprocess.run([str(exe), "agc-upgrade"], check=True, timeout=10)
+        for compact in (0, 1):
+            with self.subTest(compact=compact):
+                exe = self.compile(harness_source(self.source), f"sx1262-{compact}",
+                                   "-DRADIO_CLASS=CustomSX1262",
+                                   f"-DMESH_STM32_COMPACT_PREFS_CORE={compact}")
+                subprocess.run([str(exe), "agc-upgrade"], check=True, timeout=10)
 
     def test_genuine_stock_enabled_survives_new_disabled_default(self):
         self.scenario("stock-on")

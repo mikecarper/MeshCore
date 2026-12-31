@@ -9,7 +9,7 @@ namespace mesh::stm32 {
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Winvalid-offsetof"
 #define RADIO_PREF_FIELD(name) {offsetof(NodePrefs, name), sizeof(((NodePrefs*)nullptr)->name)}
-constexpr CommonPrefField RadioPrefFields[] = {
+constexpr SmallPrefField RadioPrefFields[] = {
     RADIO_PREF_FIELD(rx_powersaving_enabled),
     RADIO_PREF_FIELD(rx_ps_rx_us),
     RADIO_PREF_FIELD(rx_ps_sleep_us),

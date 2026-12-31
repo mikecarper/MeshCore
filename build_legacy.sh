@@ -4588,6 +4588,17 @@ use_rak_raw_bme680() {
 
 apply_rak_full_size_profile() {
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
+  # Share the Mini's table-driven /com_prefs codec across the tight RAK
+  # application and installer pairs. Keep all fields and migration markers.
+  case "${1,,}:${NRF52_OTA_SENSOR_PROFILE:-}" in
+    rak_4631_repeater_lora_ota_no_external_sensors:full|rak_4631_repeater_lora_ota_no_external_sensors:reduced|\
+    rak_4631_repeater_unified_lora_ota:full|rak_4631_repeater_unified_lora_ota:reduced|\
+    rak_4631_repeater_gps_power:full)
+      if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_PREFS_CORE=1"
+      fi
+      ;;
+  esac
   if [[ "${1,,}" == rak_3401_repeater_lora_ota_no_external_sensors && "${NRF52_OTA_SENSOR_PROFILE:-}" == full ]] \
       && uses_nrf52_installer_format; then
     # The internal-only Full profile keeps BSEC and the existing CLI.
@@ -5130,7 +5141,7 @@ apply_companion_radio_full_profile() {
     esac
     if [ "$env_name" = "Mesh_pocket_companion_radio_full" ]; then
       # Fit the complete Reader, displays and transports in the 696 KiB slot.
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_COMPACT_DEBUG_FORMATS=1"
       apply_nrf52_tight_slot_flags
       record_build_reduction "CLI replies use concise wording; commands and settings retained"
     fi

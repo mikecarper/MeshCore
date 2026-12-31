@@ -54,6 +54,9 @@
   #include <stdio.h>
   #include <string.h>
   #include "helpers/NonBlockingWriteStream.h"
+  #if MESH_COMPACT_DEBUG_FORMATS
+    #include "helpers/CompactDebugFormat.h"
+  #endif
 
 namespace mesh {
 
@@ -65,17 +68,31 @@ namespace mesh {
 // the available FIFO or ESP32 software queue. The atomic flag also prevents
 // overlapping debug formatter calls. The historical helper name
 // is retained for callers; ESP32 TinyUSB uses the same bounded formatter.
+#if MESH_COMPACT_DEBUG_FORMATS
+inline size_t nrf52DebugVPrintf(const char* format, va_list args, bool packed) {
+#else
 inline size_t nrf52DebugPrintf(const char* format, ...) {
+#endif
   if (format == nullptr || !isUsbDebugLoggingEnabled()) return 0;
 
   static std::atomic_flag writer_busy = ATOMIC_FLAG_INIT;
   if (writer_busy.test_and_set(std::memory_order_acquire)) return 0;
 
   char output[256];
+#if MESH_COMPACT_DEBUG_FORMATS
+  // The same writer lock protects this workspace and the USB write.
+  static char expanded[debugFormat::capacity];
+  if (packed) {
+    debugFormat::expand(expanded, format);
+    format = expanded;
+  }
+  const int required = vsnprintf(output, sizeof(output), format, args);
+#else
   va_list args;
   va_start(args, format);
   const int required = vsnprintf(output, sizeof(output), format, args);
   va_end(args);
+#endif
 
   size_t length = 0;
   if (required > 0) {
@@ -101,12 +118,33 @@ inline size_t nrf52DebugPrintf(const char* format, ...) {
   return written;
 }
 
+#if MESH_COMPACT_DEBUG_FORMATS
+inline size_t nrf52DebugPrintf(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  const size_t written = nrf52DebugVPrintf(format, args, false);
+  va_end(args);
+  return written;
+}
+
+inline size_t nrf52PackedDebugPrintf(const char* format, ...) {
+  va_list args;
+  va_start(args, format);
+  const size_t written = nrf52DebugVPrintf(format, args, true);
+  va_end(args);
+  return written;
+}
+#endif
+
 }  // namespace mesh
 #endif
 
 #if MESH_DEBUG && ARDUINO
   #include <Arduino.h>
-  #if defined(NRF52_PLATFORM) || MESH_ESP32_USB_CONSOLE_COOPERATIVE
+  #if defined(NRF52_PLATFORM) && MESH_COMPACT_DEBUG_FORMATS
+    #define MESH_DEBUG_PRINT(F, ...) MESH_PACKED_DEBUG(F, ##__VA_ARGS__)
+    #define MESH_DEBUG_PRINTLN(F, ...) MESH_PACKED_DEBUG(F "\n", ##__VA_ARGS__)
+  #elif defined(NRF52_PLATFORM) || MESH_ESP32_USB_CONSOLE_COOPERATIVE
     #define MESH_DEBUG_PRINT(F, ...) do { mesh::nrf52DebugPrintf("DEBUG: " F, ##__VA_ARGS__); } while(0)
     #define MESH_DEBUG_PRINTLN(F, ...) do { mesh::nrf52DebugPrintf("DEBUG: " F "\n", ##__VA_ARGS__); } while(0)
   #else

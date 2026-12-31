@@ -15,7 +15,7 @@ class BridgeDebugFormatterTests(unittest.TestCase):
         self.assertIsNotNone(compiler)
         header = (ROOT / "src/MeshCore.h").read_text(encoding="ascii")
         start = header.index("#if defined(ARDUINO) && \\\n    (defined(NRF52_PLATFORM)")
-        formatter = header[start:header.index("#if MESH_DEBUG && ARDUINO", start)]
+        formatter = header[start:header.index("#if BRIDGE_DEBUG && ARDUINO", start)]
         harness = r'''
 #include <cassert>
 #include <cstdint>
@@ -58,6 +58,22 @@ int main() {
   port.output.clear(); port.capacity = 0;
   assert(nrf52DebugPrintf("blocked\n") == 0 && port.output.empty());
   assert(nrf52DebugPrintf(nullptr) == 0);
+#if MESH_COMPACT_DEBUG_FORMATS
+  port.capacity = 256;
+  MESH_DEBUG_PRINTLN("DataStore: page %d", 12);
+  MESH_DEBUG_PRINTLN("%s Dispatcher::checkRecv(): %02X", "time", 10);
+  MESH_DEBUG_PRINT("RadioLibWrapper: done");
+  MESH_DEBUG_PRINTLN("");
+  assert(port.output == "DEBUG: DataStore: page 12\nDEBUG: time Dispatcher::checkRecv(): 0A\n"
+                        "DEBUG: RadioLibWrapper: doneDEBUG: \n");
+  port.output.clear(); port.capacity = 256;
+  MESH_DEBUG_PRINTLN("unknown prefix %s", large.c_str());
+  assert(port.output.size() == 255 && port.output.substr(251) == "...\n");
+  port.output.clear(); port.capacity = 256;
+  mesh::verbose = false;
+  MESH_DEBUG_PRINTLN("DataStore: quiet");
+  assert(port.output.empty());
+#endif
 }
 '''.replace("@FORMATTER@", formatter)
         with tempfile.TemporaryDirectory(prefix="bridge-debug-formatter-") as temporary:
@@ -69,17 +85,19 @@ int main() {
             source.write_text(harness, encoding="ascii")
             for name, flags in (
                 ("nrf52-rs232", ["-DNRF52_PLATFORM=1", "-DWITH_RS232_BRIDGE=1"]),
+                ("pocket", ["-DNRF52_PLATFORM=1", "-DMESH_COMPACT_DEBUG_FORMATS=1"]),
                 ("esp32-rs232", ["-DMESH_ESP32_USB_CONSOLE_COOPERATIVE=1", "-DWITH_RS232_BRIDGE=1"]),
                 ("esp32-udp", ["-DMESH_ESP32_USB_CONSOLE_COOPERATIVE=1", "-DWITH_UDP_BRIDGE=1"]),
             ):
                 with self.subTest(platform=name):
                     binary = work / name
                     built = subprocess.run([
-                        compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                        compiler, "-std=c++11" if name == "pocket" else "-std=c++17",
+                        "-Wall", "-Wextra", "-Werror",
                         "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                         "-fno-pie", "-no-pie", "-DARDUINO=1",
-                        "-DMESH_DEBUG=0", "-DBRIDGE_DEBUG=0", "-DPOWERSAVING_DEBUG=0",
-                        *flags, "-I" + str(work), str(source), "-o", str(binary),
+                        f"-DMESH_DEBUG={int(name == 'pocket')}", "-DBRIDGE_DEBUG=0", "-DPOWERSAVING_DEBUG=0",
+                        *flags, "-I" + str(work), "-I" + str(ROOT / "src"), str(source), "-o", str(binary),
                     ], capture_output=True, text=True, timeout=30)
                     self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
                     checked = subprocess.run([str(binary)], capture_output=True,

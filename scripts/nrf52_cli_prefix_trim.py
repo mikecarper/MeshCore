@@ -186,7 +186,9 @@ def install(build_env):
     env_name = build_env.get('PIOENV')
     rak4631_full = (env_name == 'RAK_4631_companion_radio_full'
                     and module._enabled(flags.get('RAK_4631')))
-    companion_board = (rak4631_full
+    pocket_full = (module.mesh_pocket_full_size_variant(env_name, flags)
+                   and module._enabled(flags.get('HELTEC_MESH_POCKET')))
+    companion_board = (rak4631_full or pocket_full
                        or module.rak3401_full_size_variant(env_name, flags)
                        or module.x1_full_size_variant(env_name, flags))
     companion = (companion_board and mcu == 'nrf52840'
@@ -215,7 +217,7 @@ def install(build_env):
     if not module._enabled(flags.get('MESH_CLI_SHARE_REPLY_COPIES')) or not (rak or packed_repeater or companion):
         raise ValueError('CLI prefix trim requires a qualified role and shared reply copies')
 
-    pack_rak_ota = (companion and rak4631_full
+    pack_rak_ota = (companion and (rak4631_full or pocket_full)
                     and module._enabled(flags.get('MESH_NRF52_COMPANION_CLI_PACKING')))
     pack_repeater_ota = beam or (
         rak and packed_repeater and module._enabled(flags.get('MESH_RAK_REPEATER_OTA_CLI_PACKING')))

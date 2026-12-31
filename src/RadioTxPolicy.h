@@ -25,7 +25,9 @@ inline const char* radioTxPolicyName(uint8_t policy) {
     case RADIO_TX_SECONDARY: return "radio2";
     case RADIO_TX_BOTH: return "both";
     case RADIO_TX_OFF: return "off";
+#if MESH_ENABLE_FHSS
     case RADIO_TX_FHSS_SYNC: return "sync";
+#endif
     default: return "auto";
   }
 }

@@ -682,8 +682,13 @@ protected:
   }
   // Known wrong-profile traffic must not poison global receive deduplication.
   virtual bool allowGroupPacketOnRadio(Packet* packet) {
+#if MESH_ENABLE_FHSS
     // Only roles with explicit sync-channel subscriptions admit these groups.
     return packet->tx_radio != RADIO_TX_FHSS_SYNC;
+#else
+    (void)packet;
+    return true;
+#endif
   }
 
   /**

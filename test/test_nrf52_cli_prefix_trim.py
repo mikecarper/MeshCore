@@ -108,6 +108,18 @@ class Nrf52CliPrefixTrimTest(unittest.TestCase):
         self.assertEqual(len(companion['hooks']), 4)
         with self.assertRaises(ValueError):
             TRIM.install(Environment(**(companion | {'PIOENV': 'RAK_4631_companion_radio_usb'})))
+        pocket_flags = ['-DHELTEC_MESH_POCKET=1', '-DCOMPANION_RADIO_FULL=1',
+                        '-DOTA_VARIANT=Mesh_pocket_companion_radio_full',
+                        '-DMESH_CLI_SHARE_REPLY_COPIES=1', '-DMESH_CLI_SHARE_ERROR_PREFIXES=1',
+                        '-DMESH_NRF52_COMPANION_CLI_PACKING=1']
+        pocket = dict(SRC_FILTER=companion['SRC_FILTER'], CPPDEFINES=[],
+                      PIOENV='Mesh_pocket_companion_radio_usb')
+        full = Environment(**pocket, BUILD_FLAGS=pocket_flags)
+        TRIM.install(full)
+        self.assertEqual(len(full['hooks']), 4)
+        for missing in range(3):
+            with self.subTest(missing=pocket_flags[missing]), self.assertRaises(ValueError):
+                TRIM.install(Environment(**pocket, BUILD_FLAGS=pocket_flags[:missing] + pocket_flags[missing + 1:]))
         for changed in ({'PIOENV': 'wio-e5-mini_sensor'}, {'PIOENV': 'wio-e5_repeater'},
                         {'test_mcu': 'stm32wl55jc'},
                         {'BUILD_FLAGS': mini_flags[1:]},

@@ -542,9 +542,11 @@ def install(build_env):
     root = Path(build_env.subst('$PROJECT_DIR')).resolve()
     if root != ROOT.resolve():
         raise ValueError('packed CLI sources must come from the qualified project')
+    pocket_ota = (nrf52 and role.mesh_pocket_full_size_variant(target, flags)
+                  and role._enabled(flags.get('MESH_CLI_SHARE_ERROR_PREFIXES')))
     directory = _install_header(build_env,
         'nrf52-packed-cli' if nrf52 else 'stm32-packed-cli',
-        generated_header(nrf52=nrf52, rak4631_ota=rak4631_full))
+        generated_header(nrf52=nrf52, rak4631_ota=rak4631_full or pocket_ota))
 
     def replace(env, node):
         original = Path(node.srcnode().get_abspath()).resolve()

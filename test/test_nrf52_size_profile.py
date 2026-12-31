@@ -158,9 +158,11 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     older = recipe(target, sensor_profile=profile, firmware_version="v1.18.0.1-halo-keymind-cascade-dev")
                     self.assertEqual(older["flags"], current["flags"])
                     self.assertEqual(older["release_args"], current["release_args"])
+                    self.assertIn("-DMESH_STM32_COMPACT_PREFS_CORE=1", current["flags"])
                     inline = recipe(target, sensor_profile=profile, embedded="2.4.13")
                     self.assertNotIn("--ota-repeater", inline["release_args"])
                     self.assertNotIn("-DMESH_NRF52_COMPACT_ASSERT=1", inline["flags"])
+                    self.assertNotIn("-DMESH_STM32_COMPACT_PREFS_CORE=1", inline["flags"])
 
     def test_rak_full_slot_profiles_share_the_assertion_handler(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_unified_lora_ota",
@@ -192,6 +194,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                         added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
                     if target == "RAK_4631_repeater_gps_power":
                         added.update(TIGHT_SLOT_FLAGS)
+                        added.add("-DMESH_STM32_COMPACT_PREFS_CORE=1")
                         added.update(("-DMESH_COMPACT_GPS_MATH=1", "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1",
                                       "-DMESH_CLI_COMPACT_REPLIES=1", "-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1",
                                       "-fno-caller-saves", "-fno-tree-dominator-opts", "-fno-reorder-blocks",
@@ -358,6 +361,10 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
                 if target == "Mesh_pocket_companion_radio_full":
                     self.assertIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
+                    self.assertIn("-DMESH_CLI_SHARE_ERROR_PREFIXES=1", flags)
+                    self.assertIn("-DMESH_COMPACT_DEBUG_FORMATS=1", flags)
+                else:
+                    self.assertNotIn("-DMESH_COMPACT_DEBUG_FORMATS=1", flags)
                 self.assertEqual(set(flags) & TIGHT_SLOT_FLAGS,
                                  TIGHT_SLOT_FLAGS if target == "Mesh_pocket_companion_radio_full" else set())
                 if target in ("WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full"):
