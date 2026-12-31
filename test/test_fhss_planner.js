@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { saveConfig, readConfig, parsePlan, schedule, airtime, slotCapacity, screen, reservation, parseReservations,
+const { saveConfig, readConfig, parsePlan, withSpreadingFactor, schedule, airtime, dataPacket, slotCapacity, screen, reservation, parseReservations,
   northAmerica, gapHz, nearest, fitReservations, searchReservations, noiseExample,
   meshtastic, repeaters, powerMeters } = require('../docs/_javascript/fhss_planner');
 
@@ -105,6 +105,47 @@ test('estimate a burst separately from the per-frequency screen', () => {
   assert.equal(slotCapacity(184.1), 1);
   assert.equal(slotCapacity(airtime(p, 240)), 1);
   assert.equal(screen(p, schedule(p), null, 1, 0).max, 239);
+});
+
+test('SF5 and SF6 in the command and the selector preserve bandwidth, CR and preamble', () => {
+  const narrow = us50.replace('125/500','62.5/500');
+  for (const end of ['', ',8', ',32', ',auto']) {
+    const input = narrow + end;
+    const p = parsePlan(withSpreadingFactor(input,5));
+    assert.equal(p.sf,5);
+    assert.equal(p.cr,5);
+    assert.equal(p.preamble,parsePlan(input).preamble);
+    assert.equal(withSpreadingFactor(p.command,7),'set fhss ' + input);
+  }
+  const five = parsePlan(withSpreadingFactor(narrow,5));
+  const six = parsePlan(withSpreadingFactor(narrow,6));
+  assert.equal(airtime(five,255),287.36);
+  assert.equal(dataPacket(five,255,true).preamble,32);
+  assert.equal(airtime(six,255),487.68);
+  assert.equal(dataPacket(six,255,true).preamble,0);
+  assert.equal(screen(six,schedule(six),null,1,0,true).max,217);
+});
+
+test('strict data uses the longest viable jumbo preamble only in a fresh slot', () => {
+  const p = parsePlan(us50);
+  const plan = schedule(p);
+  assert.equal(dataPacket(p, 255, false).duration, 424.192);
+  for (const [bytes, pre] of [[37,32],[239,32],[240,28],[246,23],[250,18],[255,8]]) {
+    const tx = dataPacket(p, bytes, true);
+    assert.equal(tx.preamble, pre);
+    assert.ok(tx.duration <= 400);
+    if (pre < 32) assert.ok(airtime(p, bytes, false, pre + 1) > 400);
+  }
+  assert.equal(dataPacket(p, 255, true).duration, 399.616);
+  assert.equal(airtime(p, 255, false, 9), 400.64);
+  assert.equal(screen(p, plan, null, 1, 0, true).max, 255);
+  assert.equal(screen(p, plan, null, 1, 0.1, true).max, 239);
+  assert.equal(screen(p, plan, null, 2, 0, true).max, screen(p, plan, null, 2, 0).max);
+  const narrow = parsePlan(us50.replace('125/500', '62.5/500'));
+  assert.equal(dataPacket(narrow, 255, true).preamble, 0);
+  assert.equal(screen(narrow, schedule(narrow), null, 1, 0, true).max, 120);
+  assert.equal(p.preamble, 32);
+  assert.equal(airtime(p, 16, true), 19.008);
 });
 
 test('screen data hops separately and sum airtime within the window', () => {
@@ -342,6 +383,8 @@ test('saved settings keep exact selections, custom widths and removed meter cent
     ...parseReservations(crowded.join(' '), undefined, repeaters.flat())];
   const state = JSON.parse(saveConfig('usa', selected, options));
   const restored = readConfig(state);
+  assert.equal(JSON.parse(saveConfig('usa', selected, {...options, strict:true})).strict,true);
+  assert.throws(() => readConfig({...state,strict:'yes'}));
   const keys = list => list.map(b => [b.name,b.hz,b.bwHz].join('/')).sort();
   assert.deepEqual(keys(restored),keys(selected));
   assert.ok(restored.includes(meshtastic[1]) && restored.includes(repeaters[1][12]));

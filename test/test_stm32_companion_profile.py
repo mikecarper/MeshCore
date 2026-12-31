@@ -61,6 +61,16 @@ class CompactRxDelayTest(unittest.TestCase):
 
 int main() {
   using mesh::stm32::rxDelayLog;
+  using mesh::stm32::rxDelayExp;
+  for (int i = -104000; i <= 89000; ++i) {
+    const float x = i / 1000.f;
+    const float reference = std::exp(x);
+    const float actual = rxDelayExp(x);
+    if (actual == reference) continue;
+    const float scale = std::fmax(reference, std::numeric_limits<float>::min());
+    if (!std::isfinite(actual) || !std::isfinite(reference)
+        || std::abs(actual - reference) > 1e-6f * scale) return 3;
+  }
   for (int power = -149; power <= 4; ++power) {
     const float base = std::ldexp(1.0f, power);
     if (std::abs(rxDelayLog(base) - std::log(base)) > 0.00001f) return 1;
@@ -70,7 +80,7 @@ int main() {
     for (int percent = 0; percent <= 100; ++percent) {
       const float exponent = 0.85f - percent / 100.0f;
       const float reference = std::pow(base, exponent);
-      const float compact = std::exp(rxDelayLog(base) * exponent);
+      const float compact = rxDelayExp(rxDelayLog(base) * exponent);
       const int reference_delay = (reference - 1.0f) * 32000;
       const int compact_delay = (compact - 1.0f) * 32000;
       if (std::abs(reference_delay - compact_delay) > 1) return 2;
@@ -81,10 +91,11 @@ int main() {
 """
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "rx-delay"
-            subprocess.run(["c++", "-std=c++17", "-O2", "-I", str(ROOT / "src"),
-                            "-x", "c++", "-", "-o", str(binary)],
-                           input=fixture, text=True, check=True)
-            subprocess.run([str(binary)], check=True)
+            for fhss in (0, 1):
+                subprocess.run(["c++", "-std=c++17", "-O2", f"-DMESH_FHSS_ONLY={fhss}", "-I", str(ROOT / "src"),
+                                "-x", "c++", "-", "-o", str(binary)],
+                               input=fixture, text=True, check=True)
+                subprocess.run([str(binary)], check=True)
 
 
 class CompactSTM32WLCompanionAgcTest(unittest.TestCase):

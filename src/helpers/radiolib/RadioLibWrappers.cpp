@@ -4383,6 +4383,17 @@ bool RadioLibWrapper::hilPacketTransmitAllowed() const {
 }
 #endif
 
+#if MESH_ENABLE_FHSS
+void RadioLibWrapper::restoreHopPreamble() {
+  if (!_hop_short_preamble) return;
+  _hop_short_preamble = false;
+  // The cached RX tuple always describes the unmodified plan. A failed
+  // restore must force a complete repair before the next RX or TX.
+  if (_radio->setPreambleLength(_physical_preamble) != RADIOLIB_ERR_NONE)
+    _profile_refresh_required = _profile_repair_required = true;
+}
+#endif
+
 bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   if (_profile_repair_required) return false;
 #if MESH_WARM_RX_REFRESH
@@ -4411,6 +4422,41 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
     return false;
   }
   _irq_probe_failures = 0;
+#if MESH_ENABLE_FHSS
+  uint32_t hop_airtime = 0;
+  if (_profiles.hoppingActive()) {
+    const auto p = _profiles.physicalParams(0);
+    auto& hop = _profiles.hopping;
+    hop_airtime = getEstAirtimeFor(len);
+    const bool jumbo = hop.strictData() && hop_airtime > hop.SlotMs;
+    if (!_profile_rxps_suspended || _active_profile || !_params_valid
+        || _profile_refresh_required || _profile_repair_required
+        || _cur_freq != p.freq || _cur_bw != p.bw || _cur_sf != p.sf || _cur_cr != p.cr
+        || _physical_preamble != p.preamble || !hop_airtime
+        || !hop.canStart(millis(), false, false, hop_airtime)
+        || !hop.permitsAirtime(millis(), jumbo ? hop.SlotMs : hop_airtime)) {
+      _board->onAfterTransmit();
+      return false;
+    }
+    if (jumbo) {
+      const uint16_t symbols = hop.dataPreamble(len);
+      if (!symbols || symbols >= p.preamble || _radio->standby() != RADIOLIB_ERR_NONE) {
+        _board->onAfterTransmit();
+        return false;
+      }
+      state = STATE_IDLE;
+      // Setters may change the driver's cached length even on failure.
+      _hop_short_preamble = true;
+      if (_radio->setPreambleLength(symbols) != RADIOLIB_ERR_NONE
+          || !(hop_airtime = getEstAirtimeFor(len)) || hop_airtime > hop.SlotMs
+          || hasPendingRadioInterrupt() || !hop.canStart(millis(), false, false, hop_airtime)) {
+        restoreHopPreamble();
+        _board->onAfterTransmit();
+        return false;
+      }
+    }
+  }
+#endif
 #if MESH_RADIO_TRACE_ENABLED
   if (mesh::radiotrace::trace().pending()) {
     mesh::radiotrace::trace().context(_radio, _active_profile, _profile_generation);
@@ -4418,27 +4464,11 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
         mesh::radiotrace::fingerprint(bytes, len), static_cast<uint16_t>(len), _radio->getTimeOnAir(len));
   }
 #endif
-#if MESH_ENABLE_FHSS
-  uint32_t hop_airtime = 0;
-  if (_profiles.hoppingActive()) {
-    const auto p = _profiles.physicalParams(0);
-    hop_airtime = getEstAirtimeFor(len);
-    if (!_profile_rxps_suspended || _active_profile || !_params_valid
-        || _profile_refresh_required || _profile_repair_required
-        || _cur_freq != p.freq || _cur_bw != p.bw || _cur_sf != p.sf || _cur_cr != p.cr
-        || _physical_preamble != p.preamble || !hop_airtime
-        || !_profiles.hopping.canStart(millis(), false, false, hop_airtime)
-        || !_profiles.hopping.permitsAirtime(millis(), hop_airtime)) {
-      _board->onAfterTransmit();
-      return false;
-    }
-  }
-#endif
   int err = _radio->startTransmit((uint8_t *) bytes, len);
   if (err == RADIOLIB_ERR_NONE) {
 #if MESH_ENABLE_FHSS
     if (_profiles.hoppingActive()) _profiles.hopping.sent(millis(), hop_airtime,
-        len && mesh::FrequencyHopping::dataMarker(bytes[0]));
+        !_hop_short_preamble && len && mesh::FrequencyHopping::dataMarker(bytes[0]));
 #endif
     state = STATE_TX_WAIT;
     _profiles.scan_health.hold(mesh::RadioProfileScanHealth::Transmit);
@@ -4450,6 +4480,9 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
     mesh::radiotrace::trace().transmitFinish(_radio, mesh::radiotrace::nowUs(), false);
 #endif
   idle();   // trigger another startRecv()
+#if MESH_ENABLE_FHSS
+  restoreHopPreamble();
+#endif
   _board->onAfterTransmit();
   if (err == RADIOLIB_ERR_SPI_CMD_TIMEOUT) {
     // A stuck BUSY line cannot be repaired with another SPI command. Radios
@@ -4492,6 +4525,9 @@ void RadioLibWrapper::onSendFinished() {
     mesh::radiotrace::trace().transmitFinish(_radio, mesh::radiotrace::nowUs(), false);
 #endif
   _radio->finishTransmit();
+#if MESH_ENABLE_FHSS
+  restoreHopPreamble();
+#endif
   // Receive has not been rearmed yet: these are completion/probe events for
   // the retired TX. They must not block the Dispatcher's timeout recovery.
   claimRadioInterrupt();

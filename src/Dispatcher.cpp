@@ -15,6 +15,9 @@
 #endif
 
 #include <math.h>
+#if MESH_STM32_COMPACT_RX_DELAY
+#include "helpers/stm32/CompanionRxDelay.h"
+#endif
 #if MESH_ENABLE_RX_DEGRADATION
 #include <stdio.h>
 #endif
@@ -794,7 +797,7 @@ bool Dispatcher::checkForeignRadioSend() {
 
 int Dispatcher::calcRxDelay(float score, uint32_t air_time) const {
 #if MESH_STM32_COMPACT_RX_DELAY
-  const float factor = expf(2.302585093f * (0.85f - score));  // log(10)
+  const float factor = stm32::rxDelayExp(2.302585093f * (0.85f - score));  // log(10)
 #else
   const float factor = powf(10.0f, 0.85f - score);
 #endif
@@ -2263,10 +2266,16 @@ void Dispatcher::checkSend() {
       auto& hop = profiles->hopping;
       if (hop.needsStart()) hop.requestStart(now, getCADFailRetryDelay());
       if (!hop.canStart(now, getCADEnabled(), sync_group)) return;
-      if (pending && !sync_group && (hop.limited() || hop.inBurst())) {
+      if (pending && !sync_group && (hop.limited() || hop.inBurst() || hop.strictData())) {
         const int len = pending->getRawLength();
         const int wire = FrequencyHopping::wireSize(len);
         hop_airtime = validRadioAirtime(_radio->getProfileAirtime(0, wire));
+        // Never shorten a packet to squeeze it into a burst. A jumbo can
+        // request a full allowance on its own next hop. Drop impossible
+        // frames once instead of deferring them at every slot boundary.
+        if (hop.strictData() && !hop.inBurst() && hop_airtime > FrequencyHopping::SlotMs) {
+          hop_airtime = hop.dataPreamble(wire) ? FrequencyHopping::SlotMs : 0;
+        }
         if (!hop_airtime) {
           outbound = _mgr->getNextOutbound(now);
           failOutboundTransmit();

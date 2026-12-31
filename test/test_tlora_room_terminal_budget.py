@@ -35,6 +35,14 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
         self.assertNotIn("MESH_TERMINAL_INITIAL_OUTPUT_CAPACITY",
                          self.profile_flags("Tenstar_C3_sx1268_repeater"))
 
+    def test_heltec_v3_full_repeater_keeps_room_for_fhss(self):
+        for target in ("Heltec_v3_repeater", "Heltec_v3_repeater_observer_mqtt"):
+            with self.subTest(target=target):
+                flags = self.profile_flags(target)
+                self.assertEqual(flags.count("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY="), 1)
+                self.assertIn("-DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024", flags)
+                self.assertIn("-DMESH_FHSS_COOPERATIVE_STORAGE=1", flags)
+
     def test_tenstar_fixed_radios_share_the_universal_c3_ram_policy(self):
         for radio in ("", "sx1262_", "sx1268_"):
             with self.subTest(radio=radio):

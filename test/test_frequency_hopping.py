@@ -49,6 +49,17 @@ int main() {
 #endif
   auto& r = radio.data;
   auto& h = r.hopping;
+  {
+    // Plan comparison must ignore any alignment padding around the preamble.
+    const HopPlan plan{};
+    for (size_t i=0; i<sizeof(plan); ++i) {
+      HopPlan changed=plan;
+      reinterpret_cast<unsigned char*>(&changed)[i] ^= 1;
+      const bool padding = i >= offsetof(HopPlan,more_skips)+sizeof(plan.more_skips)
+          && (i < offsetof(HopPlan,preamble) || i >= offsetof(HopPlan,preamble)+sizeof(plan.preamble));
+      assert((plan==changed)==padding);
+    }
+  }
   r.primary = {910.525f,62.5f,32,7,6};
   r.secondary = {{912.5f,62.5f,32,7,5},RadioProfileMode::RxTx};
   const auto saved = r.secondary;
@@ -73,6 +84,30 @@ int main() {
     };
     assert(command("set fhss usa"));
     auto& active = node.data.hopping;
+    const auto original = local.files.at("/fhss");
+    const auto generation = node.data.generation[0];
+    const auto tag = active.plan.tag();
+    command("get fhss.strict"); assert(!strcmp(reply,"> off"));
+    assert(!command("set fhss.strict yes") && !command("set fhss.strict offx"));
+    local.fail_write = true;
+    assert(!command("set fhss.strict on") && !active.strict);
+    local.fail_write = false;
+    assert(command("set fhss.strict on") && active.strict);
+    assert(node.data.generation[0] == generation && active.plan.tag() == tag);
+    command("get fhss.strict"); assert(!strcmp(reply,"> on"));
+    assert(local.files.at("/fhss")[3]=='9' && fhss::load(boot,&local,0));
+    assert(boot.data.hopping.strict && boot.data.hopping.plan == active.plan);
+    assert(command("set fhss.strict off") && local.files.at("/fhss") == original);
+    assert(fhss::load(boot,&local,0) && !boot.data.hopping.strict);
+    assert(command("set fhss.strict on"));
+    assert(command("set fhss 51,122525,0,25,0,904.925,925.325,62.5/500,5,5"));
+    assert(active.plan.sf==5 && active.strict && active.plan.sync_bw_hz==500000);
+    assert(fhss::load(boot,&local,0) && boot.data.hopping.plan==active.plan);
+    assert(command("set fhss 51,122525,0,25,0,904.925,925.325,62.5/500,6,5,32"));
+    assert(active.plan.sf==6 && active.plan.preamble==32 && active.strict);
+    assert(fhss::load(boot,&local,0) && boot.data.hopping.plan==active.plan);
+    assert(!command("set fhss 50,902,928,62.5,4,5") && active.plan.sf==6);
+    assert(command("set fhss.strict off") && command("set fhss usa"));
     assert(active.syncSlot()==22 && active.targetHz()==910525000 && active.plan.bw_hz==125000);
     assert(active.plan.sync_bw_hz==62500 && active.mode==Mode::Auto);
     const auto usaTag=active.plan.tag();
@@ -131,6 +166,11 @@ int main() {
       assert(data.size()==(i%3==1 ? 25 : 50));
     }
     const auto savedGrid=local.files.at("/fhss");
+    assert(command("set fhss.strict on") && command("set fhss.scan 7"));
+    assert(command("set fhss off") && command("set fhss on"));
+    assert(fhss::load(boot,&local,0) && boot.data.hopping.strict);
+    assert(boot.data.hopping.plan==active.plan && boot.data.hopping.pulse_seconds==9);
+    assert(command("set fhss.strict off") && local.files.at("/fhss") == savedGrid);
     for(auto* bad : {"51:0,902,928,125,7,5","51:51,902,928,125,7,5",
         "51:15,1,0,14+,0,902,928,125,7,5","51:2,1,0,16@927,0,902,928,125,7,5",
         "51,1,0,16@0,0,902,928,125,7,5","128:1,902,928,125,7,5"}) {
@@ -337,6 +377,46 @@ int main() {
         const auto release=done+(width==125000 ? 20000 : 10000);
         assert(!slow.permitsAirtime(done+415,1) && !slow.permitsAirtime(release-1,duration));
         assert(slow.permitsAirtime(release,duration));
+      }
+    }
+  }
+  {
+    FrequencyHopping tx;
+    tx.start({},Mode::Leader,0); tx.beginSync(0,0);
+    tx.strict=true;
+    assert(tx.targetingSync() && tx.dataPreamble(255)==32 && tx.permitsAirtime(10,501));
+    tx.tick(415);
+    assert(tx.dataPreamble(239)==32 && tx.dataPreamble(240)==28);
+    assert(tx.dataPreamble(246)==23 && tx.dataPreamble(250)==18 && tx.dataPreamble(255)==8);
+    assert(!tx.permitsAirtime(415,401) && tx.permitsAirtime(415,400));
+    uint8_t frame[255]={0x12};
+    tx.wrapData(frame,250);
+    assert(frame[0]==tx.ContinuationMarker);
+    FrequencyHopping legacy;
+    legacy.start(tx.plan,Mode::Auto,0); legacy.beginSync(0,0);
+    legacy.capture(tx.targetMHz(),815,425);
+    assert(legacy.unwrapData(frame,255) && frame[0]==0x12 && !legacy.acceptTaggedData(815));
+    assert(!legacy.usingDataPhase());
+    tx.sent(415,100);
+    assert(tx.inBurst() && tx.dataPreamble(255)==32);
+    assert(!tx.canStart(520,false,false,425) && tx.canStart(520,false,false,100));
+    tx.tick(815);
+    for (const unsigned bw : {62500U,125000U,250000U,500000U})
+    for (unsigned sf=5;sf<=12;sf++) for (int cr=5;cr<=8;cr++)
+    for (unsigned pre : {8U,16U,32U,48U}) {
+      tx.plan.bw_hz=bw; tx.plan.sf=sf; tx.plan.cr=cr; tx.plan.preamble=pre;
+      const double sym=1000.0*(1u<<sf)/bw;
+      const int de=sym>=16;
+      for(int n=2;n<=255;++n) {
+        const double blocks=ceil((8.*n-4*sf+(sf<=6?36:44))/(4*(sf-2*de)));
+        auto duration=[&](unsigned v){return (v+(sf<=6?6.25:4.25)+8+blocks*cr)*sym;};
+        unsigned expected=pre;
+        if(duration(pre)>400) {
+          expected=pre>32?32:pre;
+          while(expected>=8 && duration(expected)>400) --expected;
+          if(expected<8) expected=0;
+        }
+        assert(tx.dataPreamble(n)==expected);
       }
     }
   }
@@ -1717,10 +1797,11 @@ int main() {
     // Reorder only when necessary. Two frames ahead of the smaller ones
     // cannot fit. Skip them in a single call and preserve their order
     // and age for the next openings, including across the millis wrap.
-    for (uint32_t start : {100U,UINT32_MAX-750U}) {
+    for (bool strict : {false,true}) for (uint32_t start : {100U,UINT32_MAX-750U}) {
       Station tx(H::Clock::None,0,60,start);
       tx.r.by_size=true;
       tx.r.outcomes.assign(5,Radio::Success);
+      tx.hop.strict=strict;
       tx.hop.start({},H::Mode::Leader,start); tx.hop.beginSync(start,0);
       auto enqueue=[&](uint8_t id, uint8_t priority,int payload,int path) {
         auto* p=tx.d.obtainNewPacket(); assert(p);
@@ -1744,10 +1825,22 @@ int main() {
       assert(big->tx_queue_deadline==deadline && tx.m.getOutboundTotal()==2);
       assert(!tx.m.peekNextOutbound(start+770) && tx.m.peekNextOutbound(start+800)==big);
       tx.loop(start+815);
-      assert(tx.r.calls==4 && tx.r.ids.back()==2 && tx.r.tx[0]==H::DataMarker);
+      assert(tx.r.calls==4 && tx.r.ids.back()==2 && tx.r.tx[0]==(strict ? H::ContinuationMarker : H::DataMarker));
       assert(!tx.hop.inBurst() && tx.m.peekNextOutbound(start+816)==medium);
       tx.loop(start+1230); tx.loop(start+1615); tx.loop(start+1937);
       assert(tx.r.calls==5 && tx.r.ids.back()==3 && !tx.d.failed && tx.d.complete==5);
+    }
+    // A packet which cannot fit at the minimum must leave the queue.
+    {
+      Station tx(H::Clock::None,0,60);
+      mesh::HopPlan slow;
+      slow.sf=12;
+      tx.hop.strict=true;
+      tx.hop.start(slow,H::Mode::Leader,100); tx.hop.beginSync(100,0);
+      tx.r.packet_airtime=1500;
+      queueGroup(tx,false,1);
+      tx.loop(510);
+      assert(!tx.r.calls && !tx.m.getOutboundTotal() && tx.d.failed==1);
     }
     // An oversized frame after a short one waits for the next slot. It
     // then crosses a boundary alone and cannot start a burst of its own.
@@ -2214,7 +2307,9 @@ int main() {
         wrapper = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
         methods = "\n".join(body(wrapper, sig) for sig in (
             "uint32_t RadioLibWrapper::getEstAirtimeFor(",
+            "void RadioLibWrapper::restoreHopPreamble(",
             "bool RadioLibWrapper::startSendRaw(",
+            "void RadioLibWrapper::onSendFinished(",
             "bool RadioLibWrapper::isSendComplete("))
         fixture = (ROOT / "test/fixtures/fhss_sx1262/main.cpp").read_text()
         sources = ["Hal.cpp", "protocols/PhysicalLayer/PhysicalLayer.cpp",

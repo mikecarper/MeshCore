@@ -201,6 +201,7 @@ counts slots where the data airtime check blocked at least one attempt.
 | --- | --- |
 | `set fhss usa` | 50 data hops at 125 kHz with USA sync at 910.525 MHz and 62.5 kHz. |
 | `get fhss.network` or `set fhss.network 42` | Read or set the saved network ID. |
+| `get fhss.strict` or `set fhss.strict on` | Check or enable the local 400 ms data airtime limit. Use `set fhss.strict off` for the default behavior. |
 | `get fhss.stats` | Compare IDs and plan tags, timing rejections, lock history and airtime blocks. |
 | `set fhss auto` or `set fhss on` | For normal use. Reuse the saved plan, listen first and request timing if needed. |
 | `set fhss follow` | Listen passively for two consistent timing samples. A follower can send data once locked. It never sends sync requests, replies or pulses. |
@@ -347,6 +348,20 @@ set fhss count,orderSeed,spacingSeed,syncChannel,overlap,lowMHz,highMHz,bwKHz,sf
 | `overlap` | 0 | Set to 1 to allow centers closer together than one signal bandwidth. This can increase interference. Slot timing stays the same. |
 | `preamble` | 32 | LoRa symbols at the start of each packet. Omit it or use `0`, `auto` or `default` for 32. |
 
+Enter SF as a number from 5 through 12. For example, these plans use
+62.5 kHz data, 500 kHz sync and CR 4/5. Pick one for all radios.
+
+```text
+set fhss 51,122525,0,25,0,904.925,925.325,62.5/500,5,5
+set fhss 51,122525,0,25,0,904.925,925.325,62.5/500,6,5
+```
+
+The SX1262 supports both. Use SF7 or higher for SX1276 nodes.
+The [SX1276 datasheet, pages 27-30](https://cdn.sparkfun.com/assets/7/7/3/2/2/SX1276_Datasheet.pdf#page=27)
+requires implicit headers at SF6. MeshCore uses explicit headers so the
+radio can receive packets of different lengths. Changing SF affects the
+sync frequency too. Keep SF7 for compatibility with stock USA traffic.
+
 A longer preamble gives a scanning receiver more time to hear the start
 of a packet. It also increases airtime. Try both lengths in the
 [channel planner](fhss_planner.md). The radio checks explicit values
@@ -396,7 +411,7 @@ Skipped packets keep their priority, queue order and expiry, and become
 eligible again at the next slot boundary. Equal-priority packets that
 fit keep their original order. Messages can therefore arrive out of order.
 
-**Only the first packet can run long.** A single oversized packet
+**Only the first packet can run long.** With strict mode off, a single oversized packet
 finishes on the starting frequency. It cannot follow a short packet
 in that slot or start a burst. The clock keeps running, so the radio
 skips elapsed slots and rejoins the current one. Time exchanges can
@@ -415,7 +430,7 @@ after the last estimated end. It defers a packet that needs more time
 than remains. Retuning and changing the plan retain this history.
 Rebooting clears it.
 
-The firmware allows a packet over 400 ms on a frequency with no remaining
+With strict mode off, the firmware allows a packet over 400 ms on a frequency with no remaining
 charges. It reserves that frequency for the full estimated transmission
 and one window afterward. **Such a packet exceeds the 400 ms occupancy
 threshold in the [US FHSS check](fhss_us_50.md#3-verify-the-data-hops).**
@@ -423,6 +438,33 @@ threshold in the [US FHSS check](fhss_us_50.md#3-verify-the-data-hops).**
 The guard uses centers rounded to kHz and nominal bandwidth. It does not
 measure RF occupancy or regulate the fixed sync mode. Verify both modes
 and actual emissions separately. See the [US test guide](fhss_us_50.md).
+
+**Strict data airtime.** Use `set fhss.strict on` on each transmitter.
+Check with `get fhss.strict`. This setting persists across restarts and
+plan changes. It leaves the plan tag, fixed sync traffic and timing
+exchanges unchanged. It limits estimated airtime, so a packet starting
+15 ms into a slot can still finish after the next slot begins.
+
+1. First try the configured preamble. Short packets keep it, even when
+   shortening would let another packet fit. The queue can still select
+   a shorter packet to finish a burst.
+2. A frame over 400 ms waits for an empty slot. It also needs an unused
+   airtime allowance on that frequency in 902-928 MHz. The radio tries
+   the longest preamble from 8 to 32 symbols that fits within 400 ms.
+   It never increases the configured length or changes SF. The frame
+   goes alone and the radio restores the configured preamble after TX.
+3. If even 8 symbols take too long, the transmitter drops the packet.
+   Each relay repeats the check with its updated path. Shorter preambles
+   give scanning receivers less time to detect the signal.
+
+For a 255-byte on-air packet at CR 4/5 with a 32-symbol plan preamble,
+the SX1262 driver estimates the following durations.
+
+| Data bandwidth | SF | At 32 symbols | Strict mode |
+| --- | ---: | ---: | --- |
+| 125 kHz | 7 | 424.192 ms | 8 symbols, 399.616 ms |
+| 62.5 kHz | 6 | 487.680 ms | Dropped, 463.104 ms at 8 symbols |
+| 62.5 kHz | 5 | 287.360 ms | 32 symbols, 287.360 ms |
 
 After the first data transmission starts, `get fhss` includes `tx_slot`
 and `tx_starts`. If `tx_starts` increases by one, `tx_slot` identifies
@@ -764,8 +806,11 @@ Update all peers before using it. A custom preamble with a single
 bandwidth uses FHS5. Two different bandwidths use FHS6. Skipping a
 position, pairing sync or pinning its center uses FHS7, including with
 mixed widths. Multiple skipped positions or a nonzero network ID use
-FHS8. Compact STM32WL builds always write FHS8 and can read FHS1 through
-FHS8. To downgrade a compact build, record your plan and timers first
+FHS8. Strict mode uses FHS9, which stores the same fields as FHS8 and
+signals the strict policy in the version byte. Earlier records load with
+strict mode off. Use `set fhss.strict off` before downgrading to an older
+reader. Compact STM32WL builds write FHS8 with strict mode off and read FHS1
+through FHS9. To downgrade a compact build, record your plan and timers first
 and reapply them on the older firmware. On other builds return to network 0 and
 at most one skipped position before downgrading to FHS7.
 Reissue a plan without grid options before downgrading
@@ -782,7 +827,9 @@ save the plan in its previous format.
 
 **Hopped data.** A routed frame of up to 250 bytes on a data hop gets
 a five-byte outer header. Its first byte is `FD` for an opening packet
-or `FC` for a continuation. The little-endian plan tag follows.
+or `FC` for a continuation or a frame using a shortened preamble.
+The little-endian plan tag follows. Receivers ignore `FC` frames for clock
+alignment, so receivers using the configured preamble cannot shift phase.
 The receiver checks the captured frequency and tag before handing the
 original frame to MeshCore. Larger frames stay within the 255-byte radio
 limit by retaining their ordinary format. They go alone and supply no

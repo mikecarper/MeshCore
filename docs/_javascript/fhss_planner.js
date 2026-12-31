@@ -85,6 +85,17 @@
     return Math.round(+text * 1000);
   }
 
+  // A final 8 can be either CR or preamble. A supported bandwidth never
+  // looks like an integer spreading factor from 5 to 12.
+  const hasPreamble = fields => fields.length > 5 && /^\d+$/.test(fields.at(-3))
+    && +fields.at(-3) >= 5 && +fields.at(-3) <= 12;
+
+  function withSpreadingFactor(input, sf) {
+    const fields = parsePlan(input).command.split(',');
+    fields[fields.length - (hasPreamble(fields) ? 3 : 2)] = sf;
+    return parsePlan(fields.join(',')).command;
+  }
+
   function parsePlan(input) {
     let csv = input.trim().replace(/^>\s*/, '').replace(/^set fhss /, '');
     csv = csv.replace(/\s+(off|leader|auto|follow)(\s.*)?$/, '');
@@ -101,10 +112,8 @@
     check(skips.length <= maxSkips && skips.every((n,i) => !i || n > skips[i - 1]),
       'Enter up to eight skipped positions in increasing order.');
     const skip = skips[0] || 0;
-    // A final 8 may be either CR or preamble. A supported bandwidth never
-    // looks like an integer SF from 5 to 12.
     let preamble = 32;
-    if (fields.length > 5 && /^\d+$/.test(fields.at(-3)) && +fields.at(-3) >= 5 && +fields.at(-3) <= 12) {
+    if (hasPreamble(fields)) {
       const last = fields.pop();
       if (!['auto', '0', 'default'].includes(last)) preamble = integer(last, 8, 65528, 'Preamble');
     }
@@ -556,11 +565,23 @@
   }
 
   // Explicit header and CRC. Use the packet duration, excluding driver timeouts.
-  function airtime(p, bytes, sync = false) {
+  function airtime(p, bytes, sync = false, preamble = p.preamble) {
     const symbolMs = 1000 * 2 ** p.sf / (sync ? p.syncBwHz : p.bwHz);
     const de = symbolMs >= 16 || (p.lowKHz > 1000000 && p.sf > 10) ? 1 : 0;
     const coded = Math.floor((2 * bytes + (p.sf <= 6 ? 8 : 10) - 2 * de) / (p.sf - 2 * de));
-    return (p.preamble + (p.sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
+    return (preamble + (p.sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
+  }
+
+  // Always try the configured length first. Only an otherwise oversized
+  // packet in an empty slot can borrow preamble symbols.
+  function dataPacket(p, bytes, strict) {
+    const normal = airtime(p, bytes);
+    if (!strict || normal <= 400) return {normal, duration: normal, preamble: p.preamble};
+    for (let n = Math.min(32, p.preamble - 1); n >= 8; n--) {
+      const duration = airtime(p, bytes, false, n);
+      if (duration <= 400) return {normal, duration, preamble: n};
+    }
+    return {normal, duration: airtime(p, bytes, false, 8), preamble: 0};
   }
 
   // Best case for equal tagged frames. Match the firmware's 10 ms opening,
@@ -571,7 +592,7 @@
   }
 
   // US 902-928 MHz FHSS only, 47 CFR 15.247(a)(1)(i).
-  function screen(p, plan, measured, repeats, used) {
+  function screen(p, plan, measured, repeats, used, strict = false) {
     if (p.lowKHz < 902000 || p.highKHz > 928000) return null;
     const width = measured === null ? p.bwHz : measured * 1000;
     check(Number.isFinite(width) && width > 0, 'Enter a positive measured bandwidth or leave it blank.');
@@ -590,7 +611,12 @@
     if (data.some(row => Math.abs(row.hz - plan.channels[p.sync].hz) < (p.syncBwHz + width) / 2))
       flags.push('The estimated data signal overlaps nominal sync bandwidth.');
     let max = 255;
-    while (max >= 2 && airtime(p, max) * repeats + used > 400) max--;
+    while (max >= 2) {
+      const packet = dataPacket(p, max, strict);
+      if (packet.preamble && (packet.normal <= 400 || (repeats === 1 && !used))
+          && packet.duration * repeats + used <= 400) break;
+      max--;
+    }
     if (max < 2) max = 0;
     return { width, minimum, seconds, separation, flags, max, minStep, dataCount: data.length };
   }
@@ -612,6 +638,7 @@
   function readConfig(state) {
     const bad = 'Invalid planner settings. Choose a version 1 FHSS planner file.';
     check(state && state.v === 1 && typeof state.command === 'string' && state.command.length <= 256 &&
+      (state.strict === undefined || typeof state.strict === 'boolean') &&
       ['lock','skip','meters','omit'].every(k => typeof state[k] === 'boolean') &&
       ['usa','wide'].includes(state.sync) && [62.5,125,250].includes(state.width) &&
       typeof state.presets === 'string' && state.presets.length === presetsUS.length && /^[01]+$/.test(state.presets) &&
@@ -636,7 +663,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {saveConfig, readConfig, parsePlan, schedule, airtime, slotCapacity, screen, reservation, parseReservations, northAmerica,
+    module.exports = {saveConfig, readConfig, parsePlan, withSpreadingFactor, schedule, airtime, dataPacket, slotCapacity, screen, reservation, parseReservations, northAmerica,
       noiseExample, powerMeters, meshCore, meshtastic, repeaters, gapHz, nearest, fitReservations, searchReservations};
   }
   if (typeof document === 'undefined') return;
@@ -660,9 +687,13 @@
     root.innerHTML = `
       <section>
         <div class="fh-head"><label for="fh-command">Starting plan</label>
+          <label>Spreading factor <select id="fh-sf">
+            ${[5,6,7,8,9,10,11,12].map(sf => `<option value="${sf}">SF${sf}</option>`).join('')}
+          </select></label>
           <label>Network ID <input id="fh-network" inputmode="numeric" value="0"></label>
         </div>
         <input id="fh-command" spellcheck="false" autocapitalize="none" autocomplete="off" value="set fhss ${usaPlan}">
+        <div id="fh-low-sf" class="fh-warn" hidden>SF5 and SF6 require compatible radios on every hop and on sync. SX127x nodes and stock USA SF7 traffic cannot join this plan.</div>
         <div class="fh-actions"><button data-example="0">49 data hops + sync (125 kHz)</button><button data-example="1">Default \u00b7 64</button>
           <button data-example="2">Varied spacing \u00b7 48 symbols</button>
           <button data-example="3">US 50 hops + sync (125/500)</button>
@@ -770,6 +801,8 @@
         <section>
           <div class="fh-head"><strong>FCC screening</strong><a href="https://www.ecfr.gov/current/title-47/chapter-I/subchapter-A/part-15/subpart-C/section-15.247">47 CFR &sect;15.247</a></div>
           <div id="fh-us">
+            <label><input type="checkbox" id="fh-strict"> Strict 400 ms data limit</label>
+            <div class="fh-note" id="fh-strict-command"></div>
             <div class="fh-inputs">
               <label>Data 20 dB width (kHz)<input id="fh-width" type="number" min="0" step="any" placeholder="Use nominal"></label>
               <label>TX per frequency<input id="fh-tx" type="number" min="1" value="1"></label>
@@ -816,7 +849,7 @@
       return saveConfig(command.value, bands, {
         pattern: ['center','spacing','half'].map(id => $('#fh-meter-' + id).value.trim()),
         meters: $('#fh-meters').checked, omit: $('#fh-omit').checked, guard: $('#fh-guard').value.trim(),
-        skip: $('#fh-skip').checked, lock: $('#fh-lock').checked,
+        skip: $('#fh-skip').checked, lock: $('#fh-lock').checked, strict: $('#fh-strict').checked,
         sync: $('#fh-noise-sync').value, width: dataWidth()
       });
     }
@@ -826,6 +859,7 @@
       command.value = state.command;
       bands.splice(0, bands.length, ...restored);
       for (const id of ['lock','skip','meters','omit']) $('#fh-' + id).checked = state[id];
+      $('#fh-strict').checked = !!state.strict;
       ['center','spacing','half'].forEach((id,i) => { $('#fh-meter-' + id).value = state.pattern[i]; });
       $('#fh-guard').value = state.guard;
       $('#fh-noise-sync').value = state.sync;
@@ -1036,11 +1070,21 @@
         const measured = width.value === '' ? null : width.valueAsNumber;
         const repeats = $('#fh-tx').valueAsNumber, used = $('#fh-used').valueAsNumber;
         check(!width.validity.badInput, 'Enter the measured bandwidth in kHz.');
-        const s = screen(p, plan, measured, repeats, used);
+        const strict = $('#fh-strict').checked;
+        $('#fh-strict-command').textContent = 'Apply separately on each radio with set fhss.strict ' + (strict ? 'on' : 'off');
+        const s = screen(p, plan, measured, repeats, used, strict);
         const bytes = integer($('#fh-bytes').value, 2, 255, 'On-air packet size');
-        const duration = airtime(p, bytes), total = duration * repeats + used;
-        const capacity = slotCapacity(duration);
-        const slot = duration > 400
+        const {normal, duration, preamble} = dataPacket(p, bytes, strict);
+        const adapted = strict && normal > 400;
+        const total = (preamble ? duration * repeats : 0) + used;
+        const capacity = adapted ? 1 : slotCapacity(duration);
+        const slot = !preamble
+          ? '<div class="fh-warn">Blocked. Even 8 preamble symbols would take ' + ms(duration) + '.</div>'
+          : adapted
+          ? 'Sent alone in a fresh slot with ' + preamble + ' preamble symbols instead of ' + p.preamble +
+            ' (' + ms(normal) + ' at the configured length). Shorter preambles can be harder to detect.' +
+            (repeats > 1 || used ? '<div class="fh-warn">Requires an unused airtime window on this frequency.</div>' : '')
+          : duration > 400
           ? '<div class="fh-warn">The firmware can send this packet alone across slot boundaries. It exceeds the 400 ms FCC screening threshold.</div>'
           : capacity === 1 ? 'One packet of this size can start per data slot.'
           : 'Up to ' + capacity + ' tagged packets of this size can share a data slot. Channel checks and radio delays can reduce this number.';
@@ -1052,7 +1096,7 @@
             <span>400 ms per frequency in ${s.seconds} s</span>
           </div>
           <div class="fh-meter${total > 400 ? ' fh-over' : ''}"><div style="width:${Math.min(100, total / 4)}%"></div></div>
-          <div>${bytes} bytes take ${ms(duration)}. Total ${ms(total)} \u00b7 <b>${total > 400 ? 'over budget' : ms(400 - total) + ' left'}</b></div>
+          <div>${bytes} bytes ${preamble ? 'take ' + ms(duration) : 'will not transmit'}. Total ${ms(total)} \u00b7 <b>${total > 400 ? 'over budget' : ms(400 - total) + ' left'}</b></div>
           <div>${slot}</div>
           <div class="fh-note">Count the whole LoRa packet, including the 5-byte FHSS tag for routed packets up to 250 bytes, 2-byte MeshCore header, path, any 4-byte scope and payload. The payload itself is capped at 184 bytes. At ${khz(p.syncBwHz)} kHz a 10-byte sync request takes ${ms(airtime(p, 10, true))} and a 16-byte reply takes ${ms(airtime(p, 16, true))}.</div>
           <div>${measured === null ? 'Using nominal bandwidth as an estimate. Enter a measured 20 dB width to refine this check.' : 'Using the measured 20 dB width.'}</div>
@@ -1223,6 +1267,8 @@
       try {
         check(!meterError, meterError);
         const input = parsePlan(command.value);
+        $('#fh-sf').value = input.sf;
+        $('#fh-low-sf').hidden = input.sf >= 7;
         $('#fh-network').value = input.network;
         if (input.syncKHz) {
           $('#fh-lock').checked = true;
@@ -1242,6 +1288,12 @@
     }
 
     command.oninput = refresh;
+    $('#fh-sf').onchange = () => {
+      try {
+        command.value = withSpreadingFactor(command.value, $('#fh-sf').value);
+        refresh();
+      } catch (error) { searchError(error); }
+    };
     $('#fh-network').oninput = () => {
       try {
         const id = integer($('#fh-network').value, 0, 0xffffffff, 'Network ID');

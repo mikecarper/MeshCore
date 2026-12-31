@@ -108,6 +108,8 @@ protected:
   uint8_t _irq_probe_failures = 0;
 #if MESH_ENABLE_FHSS
   uint32_t _hop_rx_done_ms = 0;  // Retained across retries of the same RX_DONE probe.
+  bool _hop_short_preamble = false;
+  void restoreHopPreamble();
 #endif
   bool registerInterruptAction();
   void unregisterInterruptAction();

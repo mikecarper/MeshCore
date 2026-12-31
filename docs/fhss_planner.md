@@ -11,6 +11,9 @@ Only power meters and 33 cm repeater inputs and outputs are excluded by
 default. The 87 meter centers and 152 repeater centers give 239 reservations.
 Select **Clear all** for an empty list. The starting plan and the fitted
 command can differ. Use **Copy command** for the fitted result.
+The **Spreading factor** selector changes the command for both data and
+sync. SF5 and SF6 work on compatible radios such as the SX1262. Keep
+SF7 if you need to hear stock USA traffic on the sync frequency.
 
 Choose **US 50 hops + sync (125/500)** for the
 [US test plan and FCC measurement guide](fhss_us_50.md).
@@ -162,8 +165,19 @@ routed packets of up to 250 bytes. Each relay's path bytes also take airtime.
 The slot estimate assumes equal tagged frames, an opening at 10 ms,
 5 ms between transmissions and 16 ms for retuning. At the original
 settings, up to three 37-byte frames fit. Channel checks can reduce that
-number. A packet over 400 ms can go alone and span multiple slots. The
-planner still flags it as over budget for the US check.
+number. By default a packet over 400 ms can go alone and span multiple
+slots. The planner flags it as over budget for the US check.
+
+Select **Strict 400 ms data limit** to preview `set fhss.strict on`.
+Apply that separate command on each transmitter. **Copy command** copies
+only the frequency plan. The checkbox is saved with your planner settings.
+For packets over 400 ms, strict mode tries a fresh slot with an unused
+airtime allowance and the longest preamble from 8 to 32 symbols that
+fits. It never shortens packets to fill the remainder of a burst. If 8
+symbols still take too long, the planner shows that the packet is blocked.
+For example, at 125 kHz, SF7 and CR 4/5, 255 bytes take 399.616 ms with
+8 symbols. The next longer preamble takes 400.640 ms. See
+[strict data airtime](fhss.md#slot-timing-and-transmission) for examples.
 
 The US 902-928 MHz check counts only data hops. A 50-frequency plan with
 one reserved sync frequency has 49 data hops. Check the fixed sync mode

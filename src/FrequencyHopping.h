@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -111,11 +112,11 @@ struct HopPlan {
   }
   float bandwidth(bool sync = false) const { return (sync && sync_bw_hz ? sync_bw_hz : bw_hz) / 1000.0f; }
   bool operator==(const HopPlan& other) const {
-    return network == other.network && !memcmp(more_skips, other.more_skips, sizeof more_skips)
-        && count == other.count && seed == other.seed && spacing_seed == other.spacing_seed && low_khz == other.low_khz
-        && high_khz == other.high_khz && bw_hz == other.bw_hz && sf == other.sf && cr == other.cr
-        && options() == other.options() && grid == other.grid && preamble == other.preamble
-        && sync_bw_hz == other.sync_bw_hz && sync_khz == other.sync_khz;
+    // Compare all fields before the alignment gap as a single byte span.
+    // Exclude the padding before the final 16-bit preamble.
+    constexpr size_t fields = offsetof(HopPlan, more_skips) + sizeof more_skips;
+    static_assert(fields == 8 * sizeof(uint32_t) + 6 + MaxSkips - 1, "Review HopPlan layout");
+    return preamble == other.preamble && !memcmp(this, &other, fields);
   }
   // Stable across machines. This is a network discriminator, not authentication.
   uint32_t tag() const {
@@ -309,6 +310,7 @@ class FrequencyHopping {
   uint16_t pulse_seconds = DefaultPulseSeconds;
   HopPlan plan;
   Mode mode = Mode::Off;
+  bool strict = false;
 
   bool active() const { return mode != Mode::Off; }
   const char* status() const {
@@ -537,6 +539,25 @@ class FrequencyHopping {
     }
   }
   bool inBurst() const { return sent_ && burst_end_; }
+  bool strictData() const {
+    return strict && active() && !(sync_.enabled && targetingSync());
+  }
+  // Keep the full preamble when testing a follow-up. A shorter one is a
+  // last resort for a frame that needs an entire unused 400 ms allowance.
+  // A zero result means that even eight symbols cannot fit.
+  uint16_t dataPreamble(int bytes) const {
+    if (!strictData() || sent_) return plan.preamble;
+    const unsigned sf = plan.sf;
+    const int de = (1000U << sf) >= 16U * plan.bw_hz || (plan.low_khz > 1000000 && sf > 10);
+    const int blocks = (2 * bytes + (sf <= 6 ? 8 : 10) - 2 * de) / (sf - 2 * de);
+    // Quarter symbols in 2/5 second, minus LoRa's fixed 4.25/6.25
+    // symbols and the explicit-header, CRC-enabled payload.
+    const int quarters = (8U * plan.bw_hz) / (5U << sf);
+    const int room = (quarters - (sf <= 6 ? 25 : 17)) / 4 - 8 - blocks * plan.cr;
+    if (room >= plan.preamble) return plan.preamble;
+    if (room < 8) return 0;
+    return room > HopPlan::DefaultPreamble ? HopPlan::DefaultPreamble : room;
+  }
   bool canStart(uint32_t now, bool preparingCad = false, bool syncGroup = false,
                 uint32_t airtime = 0) const {
     if (syncGroup || sync_.sending_group) {
@@ -565,6 +586,7 @@ class FrequencyHopping {
     return center >= 902000000U && center <= 928000000U;
   }
   bool permitsAirtime(uint32_t now, uint32_t ms) {
+    if (strictData() && (!ms || ms > SlotMs)) return false;
     if (!limited()) return true;
     if (ms && ms <= UINT32_MAX / 1000U) {
       const auto key = airKey();
@@ -643,7 +665,10 @@ class FrequencyHopping {
   bool sendingTiming() const { return sync_.sending; }
   void wrapData(uint8_t* raw, int len) const {
     memmove(raw + DataBytes, raw, len);
-    raw[0] = inBurst() ? ContinuationMarker : DataMarker;
+    // A legacy receiver backdates the start using the plan preamble.
+    // Reuse the non-timing marker so a shorter TX cannot shift its clock.
+    raw[0] = inBurst() || dataPreamble(len + DataBytes) != plan.preamble
+        ? ContinuationMarker : DataMarker;
     put32(raw + 1, plan.tag());
   }
   bool unwrapData(uint8_t* raw, int len) {

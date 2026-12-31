@@ -1008,7 +1008,7 @@ int MyMesh::getInterferenceThreshold() const {
 int MyMesh::calcRxDelay(float score, uint32_t air_time) const {
   if (_prefs.rx_delay_base <= 0.0f) return 0;
 #if MESH_STM32_COMPACT_RX_DELAY
-  const float factor = expf(mesh::stm32::rxDelayLog(_prefs.rx_delay_base) * (0.85f - score));
+  const float factor = mesh::stm32::rxDelayExp(mesh::stm32::rxDelayLog(_prefs.rx_delay_base) * (0.85f - score));
 #else
   const float factor = powf(_prefs.rx_delay_base, 0.85f - score);
 #endif

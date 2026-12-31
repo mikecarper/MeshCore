@@ -1619,7 +1619,7 @@ void MyMesh::logTxFail(mesh::Packet *pkt, int len) {
 
 static int repeaterRxDelay(float base, float score, uint32_t air_time) {
 #if MESH_STM32_COMPACT_RX_DELAY
-  const float factor = expf(mesh::stm32::rxDelayLog(base) * (0.85f - score));
+  const float factor = mesh::stm32::rxDelayExp(mesh::stm32::rxDelayLog(base) * (0.85f - score));
 #else
   const float factor = powf(base, 0.85f - score);
 #endif

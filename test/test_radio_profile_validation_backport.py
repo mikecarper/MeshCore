@@ -59,6 +59,12 @@ int main(){
  RadioLibWrapper w;
  mesh::RadioProfileParams p;p.freq=MESH_RADIO_PROFILE_CHIP==1268?433:915;p.bw=125;p.sf=8;p.cr=5;
  assert(w.validateProfile(p));
+ // Variable-length MeshCore packets require an explicit LoRa header.
+ for(int sf=5;sf<=7;sf++){
+   p.sf=sf;
+   assert(w.validateProfile(p)==(sf>=7 || (MESH_RADIO_PROFILE_CHIP!=1276 && MESH_RADIO_PROFILE_CHIP!=1272)));
+ }
+ p.sf=8;
  p.protocol=mesh::RadioProfileProtocol::Meshtext;assert(!w.validateProfile(p));
  w.foreign=true;assert(w.validateProfile(p));
  p.protocol=mesh::RadioProfileProtocol::Ethernet;assert(w.validateProfile(p));

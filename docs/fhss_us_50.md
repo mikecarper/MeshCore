@@ -6,15 +6,18 @@
 
 Use **50 data frequencies at 125 kHz** and **one fixed sync frequency at
 500 kHz** in the US 902-928 MHz band. The plan leaves a gap between every
-pair of nominal signals. All nodes use SF7, CR 4/5 and a 32-symbol preamble.
+pair of nominal signals. All nodes use SF7, CR 4/5 and a default
+32-symbol preamble.
 
 **Before transmitting**, verify that your equipment authorization covers
 the firmware, antenna, power and both operating modes. The radio may send
 timing requests automatically after you apply the plan. Start with the
 offline planner and use a conducted or shielded test setup for verification.
 The firmware checks channel placement and tracks estimated data airtime.
-It can transmit a single packet longer than 400 ms. Exclude those packets
-from this design, including after relays have added path bytes.
+Turn on the strict data airtime limit on each transmitter. This keeps
+ordinary packets at the configured preamble. An oversized packet can use
+a shorter preamble in a fresh slot. The radio drops packets that cannot
+fit even with 8 symbols, including after relays have added path bytes.
 It cannot measure actual occupancy or guarantee equal use by each transmitter. Treat an unverified setup
 as a lab configuration. See [47 CFR 15.201](https://www.law.cornell.edu/cfr/text/47/15.201)
 and [15.21](https://www.law.cornell.edu/cfr/text/47/15.21).
@@ -55,6 +58,8 @@ repeater. Save the current settings first. Apply the following locally
 because a plan change immediately moves the radio off its old network.
 
 ```text
+set fhss.strict on
+get fhss.strict
 set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5
 get fhss
 get fhss.sync
@@ -67,7 +72,9 @@ get fhss.sync
 - `125/500` gives the data and sync bandwidths in kHz, in that order.
   A single `500` sets every channel to 500 kHz.
 
-Check for `125.000/500.000` in `get fhss` and these fields in `get fhss.sync`.
+Check for `> on` in `get fhss.strict`, `125.000/500.000` in `get fhss`
+and these fields in `get fhss.sync`. A 255-byte frame at 8 symbols has
+only 0.384 ms of estimated margin. Verify its actual on-air duration.
 
 ```text
 hz=915125000 cycle=20400ms channel=25 slot=18 bw=500.000

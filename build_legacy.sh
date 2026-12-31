@@ -4055,7 +4055,8 @@ apply_esp32_full_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_TARGET_NAME_FINGERPRINTS=1 -DMESH_CLI_PACK_FORMATS=1"
       fi
       ;;
-    heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt)
+    heltec_v2_repeater|heltec_v2_repeater_observer_mqtt|heltec_v2_room_server|heltec_v2_room_server_observer_mqtt|\
+    heltec_v3_repeater|heltec_v3_repeater_observer_mqtt)
       # Keep the browser terminal and grow scrollback on demand, using less
       # internal memory when the Full image's transports start together.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=1024"
@@ -4064,7 +4065,7 @@ apply_esp32_full_size_profile() {
     tenstar_c3_sx1262_repeater|\
     heltec_wireless_tracker_room_server|heltec_wireless_tracker_room_server_observer_mqtt|\
     heltec_wireless_tracker_repeater|heltec_wireless_tracker_repeater_observer_mqtt|\
-    heltec_tracker_v1_1_repeater_observer_mqtt|heltec_v3_repeater|heltec_v3_repeater_observer_mqtt)
+    heltec_tracker_v1_1_repeater_observer_mqtt)
       # Retain all flood rules and neighbor records. Browser scrollback grows
       # dynamically beyond this initial size when sufficient heap is free.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=2048"
