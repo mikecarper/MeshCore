@@ -134,6 +134,13 @@ int main() {
   assert(reboot.getChannel(0, effective));
   assert(effective.channel.tx_radio == mesh::RADIO_TX_SECONDARY);
   assert(!memcmp(effective.channel.secret, canonical_key, sizeof(canonical_key)));
+#if MESH_ENABLE_FHSS
+  reboot.radio.config.hopping.start({}, mesh::FrequencyHopping::Mode::Auto, 0);
+  assert(reboot.handleTxRoutingCommand("get tx.channel 0", reply, sizeof(reply)));
+  assert(strstr(reply, "sync; active=sync"));
+  assert(reboot.handleTxRoutingCommand("set tx.channel 0 radio", reply, sizeof(reply)));
+  assert(strstr(reply, "prefix controls routing"));
+#endif
   puts("PASS: actual channel SET retry, raw AUTO/app PSK and effective SECONDARY/wire key");
 }
 '''
@@ -142,7 +149,7 @@ int main() {
 
 
 class CompanionTxRawAliasTest(unittest.TestCase):
-    def run_platform(self, platform):
+    def run_platform(self, platform, fhss=False):
         compiler = shutil.which("g++") or shutil.which("clang++")
         self.assertIsNotNone(compiler, "a C++ compiler is required")
         with tempfile.TemporaryDirectory(prefix="channel-samevalue-real-alias-") as directory:
@@ -151,6 +158,7 @@ class CompanionTxRawAliasTest(unittest.TestCase):
             binary = work / "test"
             compiled = subprocess.run([
                 compiler, "-std=c++17", "-O1", "-g", "-Wall", "-Wextra", "-D" + platform + "=1",
+                "-DMESH_ENABLE_FHSS=" + str(int(fhss)),
                 "-DMESH_CONTACT_CACHE=0", "-DMESH_ENABLE_MESHTEXT_CHAT=0", "-DMESH_ENABLE_ETHERNET_TUNNEL=1",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie",
                 "-I", str(work), "-I", str(ROOT / "test/fixtures/radio_profiles/mocks"),
@@ -170,6 +178,9 @@ class CompanionTxRawAliasTest(unittest.TestCase):
 
     def test_esp32_raw_alias_failure_and_retry(self):
         self.run_platform("ESP32_PLATFORM")
+
+    def test_fhss_alias_status_and_route(self):
+        self.run_platform("ESP32_PLATFORM", fhss=True)
 
     def test_rp2040_raw_alias_failure_and_retry(self):
         self.run_platform("RP2040_PLATFORM")

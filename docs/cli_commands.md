@@ -2615,6 +2615,9 @@ progress. See [how to read the status](fhss.md#read-the-status).
 | `set fhss 50,123,902,928,125,7,5,48` | Same hop order with a 48-symbol preamble. |
 | `set fhss 50,123,42,902,928,125,7,5` | Order seed 123 and spacing seed 42. |
 | `set fhss 50,122525,0,7,902,928,125,7,5` | Reserve channel 7 for time requests and replies. |
+| `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5` | [US test plan](fhss_us_50.md) with 50 data hops and separate 500 kHz sync. |
+| `set fhss 51:18,122525,0,16,0,905.575,921.175,125/62.5,7,5` | Skip grid position 18 for MediaMesh and retain 50 data hops plus USA sync. |
+| `set fhss 51:18,122525,0,14+,0,905.6,921.5,125/500,7,5` | Center one 500 kHz sync slot across two positions at 910.100 MHz. |
 | `set fhss 50,122525,0,7,1,902,906,125,7,5` | Permit overlapping frequencies within 902-906 MHz. |
 | `set fhss default` | 64 channels, 902–928 MHz, 125 kHz, SF7, CR5, 25.6-second cycle. |
 | `set fhss on` or `set fhss auto` | Use the last plan and synchronize automatically. |
@@ -2629,19 +2632,24 @@ progress. See [how to read the status](fhss.md#read-the-status).
 Both timers accept 0–3600 seconds or `default` (60 seconds). Each radio
 saves its own timers. Changing them preserves the current lock.
 
-The radio fields are `lowMHz,highMHz,bwKHz,sf,cr[,preamble]`. The optional
+The radio fields are `lowMHz,highMHz,bwKHz,sf,cr[,preamble]`. For separate
+bandwidths use `data/sync` in kHz, for example `125/500`. The optional
 preamble goes last. Omit it or use `auto`, `0` or `default` for 32 symbols.
 Check the [FHSS channel planner](fhss_planner.md) for airtime and spacing. After the
 count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.
 Blank and `default` use `1,0,0,0` respectively. The sync channel is a frequency
 number from 0 to count minus one. Check its shuffled slot with `get fhss.sync`.
+See [grid options](fhss.md#grid-options) for `count:skip`, paired sync
+(`14+`) and a pinned sync center (`16@910.525`).
 An overlap bit of 1 permits closer spacing than the LoRa bandwidth. Use
 the same options on all radios. Repeaters with GPS, USB or fresh MQTT NTP time answer
 first. Companions and other roles can answer after a full unanswered cycle.
 
-Hopping suspends Radio2, RX duty cycling and idle sleep. The 400 ms slots
-allow long packets to finish on their starting frequency. See the
-[FHSS guide](fhss.md) for timing, examples and troubleshooting.
+Hopping suspends the Radio2 scanner, RX duty cycling and idle sleep.
+Companion `r2-` chats use the plan's sync frequency while hopping. Join
+`#r2-public` for built-in Public or `#r2-hash-public` for `#public`.
+See the [USA example](fhss.md#companion-chats-on-the-sync-frequency).
+The 400 ms slots allow long packets to finish on their starting frequency.
 
 ---
 

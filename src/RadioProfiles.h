@@ -90,10 +90,10 @@ class RadioProfiles {
   FrequencyHopping::Mode resume_mode = FrequencyHopping::Mode::Off;
   bool hoppingPaused() const { return resume_mode != FrequencyHopping::Mode::Off; }
   FrequencyHopping::Mode configuredHopMode() const { return hoppingPaused() ? resume_mode : hopping.mode; }
-  static RadioProfileParams hopParams(const HopPlan& plan, float frequency) {
+  static RadioProfileParams hopParams(const HopPlan& plan, float frequency, bool sync = false) {
     RadioProfileParams p;
     p.freq = frequency;
-    p.bw = plan.bandwidth();
+    p.bw = plan.bandwidth(sync);
     p.preamble = plan.preamble;
     p.sf = plan.sf;
     p.cr = plan.cr;
@@ -101,7 +101,7 @@ class RadioProfiles {
   }
   RadioProfileParams physicalParams(uint8_t profile) const {
     if (profile || !hopping.active()) return params(profile);
-    return hopParams(hopping.plan, hopping.targetMHz());
+    return hopParams(hopping.plan, hopping.targetMHz(), hopping.targetingSync());
   }
 #endif
   bool hoppingActive() const {

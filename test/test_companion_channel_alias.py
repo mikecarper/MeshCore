@@ -1,5 +1,6 @@
 """Execute Companion channel aliases with independent SHA-256 test vectors."""
 
+import base64
 import hashlib
 import json
 import os
@@ -13,7 +14,10 @@ import unittest
 from cpp_source import body
 
 ROOT = Path(__file__).resolve().parents[1]
+PUBLIC = base64.b64decode("izOH6cXN6mrJ5e26oRXNcg==")
 HASH_NAMES = (
+    "#r2-public", "#r2-hash-public", "#public", "#r2-Public", "#Public",
+    "#r2-public-test", "#public-test", "#mt-public",
     "#emergency", "#r2-emergency", "#mt-emergency",
     "#custom", "#r2-custom", "#mt-custom",
     "#EMERGENCY", "#Emergency", "emergency", "Emergency", "#emergency-test",
@@ -77,7 +81,7 @@ static void grammar() {
   assertAlias("#MT-emergency", CompanionChannelKind::MeshCore, true, "MT-emergency");
   assertAlias("room-r2-Public", CompanionChannelKind::MeshCore, false, "room-r2-Public");
   for (const auto* name : {"r2-", "#r2-", "mt-", "#mt-",
-                           "r2-#room", "mt-#room", "#r2-#room", "#mt-#room",
+                           "r2-#room", "mt-#room", "#r2-#room", "#mt-#room", "#r2-#public",
                            "r2-r2-room", "r2-mt-room", "mt-r2-room", "mt-mt-room",
                            "#r2-r2-room", "#r2-mt-room", "#mt-r2-room", "#mt-mt-room"}) {
     assert(parseCompanionChannelAlias(name).kind == CompanionChannelKind::Invalid);
@@ -109,6 +113,8 @@ static void grammar() {
 static void canonical() {
   struct Case { const char* display; const char* canonical; };
   const Case cases[] = {{"Public", "Public"}, {"#emergency", "#emergency"},
+                        {"#r2-public", "Public"}, {"#r2-hash-public", "#public"},
+                        {"#r2-Public", "#Public"}, {"#mt-public", "#public"},
                         {"r2-Public", "Public"}, {"#r2-emergency", "#emergency"},
                         {"mt-LongFast", "LongFast"}, {"#mt-emergency", "#emergency"}};
   for (const auto& item : cases) {
@@ -130,6 +136,21 @@ static void canonical() {
 }
 static void keys() {
   uint8_t canonical[32], alias[32], key[32], before[32];
+  hashtagKey("#public", canonical);
+  assert(memcmp(canonical, mesh::FLOOD_PUBLIC_CHANNEL_SECRET, 32));
+  for (const auto* name : {"#r2-public", "#r2-hash-public", "#r2-Public", "#r2-public-test", "#mt-public"}) {
+    hashtagKey(name, key);
+    assert(resolveCompanionChannelKey(name, key, sha256));
+    if (!strcmp(name, "#r2-public")) {
+      assert(!memcmp(key, mesh::FLOOD_PUBLIC_CHANNEL_SECRET, 32));
+    } else {
+      hashtagKey(!strcmp(name, "#r2-Public") ? "#Public" :
+                 !strcmp(name, "#r2-public-test") ? "#public-test" : "#public", canonical);
+      assert(!memcmp(key, canonical, 32));
+    }
+    memcpy(before, key, 32);
+    assert(resolveCompanionChannelKey(name, key, sha256) && !memcmp(before, key, 32));
+  }
   hashtagKey("#emergency", canonical);
   // Fixed published emergency vector also checks the Python-generated oracle.
   const uint8_t emergency[16] = {0xe1,0xad,0x57,0x8d,0x25,0x10,0x8e,0x34,
@@ -155,7 +176,7 @@ static void keys() {
   hashtagKey("#emergency", key); memcpy(before, key, 32);
   resolveCompanionChannelKey("#emergency", key, sha256);
   assert(!memcmp(key, before, 32));
-  for (const auto* name : {"Public", "r2-Public", "mt-LongFast",
+  for (const auto* name : {"Public", "r2-Public", "#r2-public", "#r2-hash-public", "mt-LongFast",
                            "#r2-emergency", "#mt-emergency", "#r2-mt-room"}) {
     for (size_t i = 0; i < 16; ++i) key[i] = static_cast<uint8_t>(i + 1);
     memset(key + 16, 0, 16); memcpy(before, key, 32);
@@ -402,6 +423,52 @@ int main() {
   strcpy(custom.name, "#r2-mt-room");
   assert(!node.setChannel(3, custom));
   assert(!node.getChannel(-1, wire) && !node.setChannel(MAX_GROUP_CHANNELS, custom));
+  // Simulate a reboot with all four app slots already saved.
+  MyMesh chats;
+  chats.radio.config.secondary.mode = mesh::RadioProfileMode::RxTx;
+  ChannelDetails pub{};
+  strcpy(pub.name, "Public");
+  memcpy(pub.channel.secret, mesh::FLOOD_PUBLIC_CHANNEL_SECRET, 32);
+  const ChannelDetails slots[] = {pub, channel("#public"), channel("#r2-public"), channel("#r2-hash-public")};
+  for (int i=0; i<4; ++i) assert(chats.BaseChatMesh::setChannel(i, slots[i]));
+  for (int i=0; i<4; ++i) {
+    assert(chats.getChannel(i,wire) && chats.getChannelForSave(i,raw));
+    assert(!memcmp(raw.channel.secret,slots[i].channel.secret,32));
+    assert(!memcmp(wire.channel.secret,slots[i%2].channel.secret,32));
+    assert(wire.channel.tx_radio==(i<2 ? mesh::RADIO_TX_AUTO : mesh::RADIO_TX_SECONDARY));
+    mesh::Packet rx;
+    rx.radio_origin = i/2;
+    rx.payload_len = 17;
+    rx.payload[0] = wire.channel.hash[0];
+    memcpy(rx.payload+1,wire.channel.secret,16);
+    assert(chats.allowGroupPacketOnRadio(&rx));
+    assert(chats.searchChannelsForPacket(&rx,rx.payload,matches,4)==1);
+    assert(chats.findChannelIdxForPacket(matches[0],&rx)==i);
+  }
+#if MESH_ENABLE_FHSS
+  chats.radio.config.hopping.start({},mesh::FrequencyHopping::Mode::Auto,0);
+  assert(!chats.radio.config.enabled() && chats.isAliasRadio2Defined());
+  for (int i=0; i<4; ++i) {
+    assert(chats.getChannel(i,wire));
+    assert(wire.channel.tx_radio==(i<2 ? mesh::RADIO_TX_AUTO : mesh::RADIO_TX_FHSS_SYNC));
+    mesh::Packet rx;
+    rx.tx_radio = wire.channel.tx_radio;
+    rx.payload_len=17;
+    rx.payload[0]=wire.channel.hash[0];
+    memcpy(rx.payload+1,wire.channel.secret,16);
+    assert(chats.allowGroupPacketOnRadio(&rx));
+    assert(chats.searchChannelsForPacket(&rx,rx.payload,matches,4)==1);
+    assert(chats.findChannelIdxForPacket(matches[0],&rx)==i);
+    if (i>=2) {
+      rx.payload[1]^=1;
+      assert(!chats.allowGroupPacketOnRadio(&rx));
+      rx.payload[1]^=1;
+      assert(chats.setChannel(i,empty));
+      assert(!chats.allowGroupPacketOnRadio(&rx));
+      assert(chats.searchChannelsForPacket(&rx,rx.payload,matches,4)==0);
+    }
+  }
+#endif
   puts("PASS runtime raw/wire keys, receive aliases and radio2 fallback");
 }
 '''
@@ -955,7 +1022,7 @@ def oracle_vectors():
         for name in HASH_NAMES
     )
     keys = [hashlib.sha256(name.encode()).digest()[:16] for name in HASH_NAMES]
-    keys += [bytes(16), bytes(range(1, 17)),
+    keys += [PUBLIC, bytes(16), bytes(range(1, 17)),
              hashlib.sha256(b"#r2-emergency").digest()[:16] + bytes(range(17, 33))]
     key_vectors = ",\n".join(
         "{{" + ",".join(map(str, key)) + "}," + str(len(key)) + ",{" +
@@ -1025,7 +1092,8 @@ class CompanionChannelAliasTest(unittest.TestCase):
         self.assertLess(group_seen, candidates)
         self.assertLess(candidates, delivery)
         header = (ROOT / "src/Mesh.h").read_text(encoding="utf-8")
-        self.assertRegex(header, r"virtual bool allowGroupPacketOnRadio\(Packet\* packet\)\s*\{ return true; \}")
+        self.assertIn("return packet->tx_radio != RADIO_TX_FHSS_SYNC;",
+                      body(header, "virtual bool allowGroupPacketOnRadio("))
 
     def test_production_channel_access_and_receive_resolution(self):
         companion = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text(encoding="utf-8")
@@ -1043,6 +1111,7 @@ class CompanionChannelAliasTest(unittest.TestCase):
         source_text = (shared + RUNTIME_HARNESS).replace("@VECTORS@", vectors).replace(
             "@KEY_VECTORS@", key_vectors).replace("@METHODS@", methods).replace("@SAVE_GETTER@", save_getter)
         self.run_native_program(source_text, "runtime")
+        self.run_native_program(source_text, "runtime", ["-DMESH_ENABLE_FHSS=1"])
 
     def binary_channel_program(self, cases=None):
         companion = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text(encoding="utf-8")

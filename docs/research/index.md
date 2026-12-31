@@ -6,6 +6,10 @@
 
 Engineering investigations, design notes, diagnostic methods, and historical update-chain studies live here. For measured outcomes, see [Test Results](../test-results/index.md); for current installation instructions, use the [documentation homepage](../index.md).
 
+## Radio and routing
+
+- [Keeping USA chats available while moving to FHSS](fhss_usa_transition.md)
+
 ## Memory and storage
 
 - [Classic ESP32 image memory budget](esp32_memory_budget.md)

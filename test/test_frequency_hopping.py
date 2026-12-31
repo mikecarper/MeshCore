@@ -48,6 +48,121 @@ int main() {
   r.secondary = {{912.5f,62.5f,32,7,5},RadioProfileMode::RxTx};
   const auto saved = r.secondary;
   r.cross = RadioCrossMode::On;
+  {
+    Radio usa;
+    MemoryFS local;
+    local.rename_replaces = true;
+    assert(fhss::handle(usa,&local,"set fhss 51,122525,0,16,0,902.275,927.775,62.5,7,5",reply,sizeof reply));
+    assert(!strncmp(reply,"OK",2));
+    assert(usa.data.physicalParams(0).bw==62.5f && usa.data.hopping.targetHz()==910525000);
+    assert(fhss::handle(usa,&local,"get fhss.sync",reply,sizeof reply));
+    assert(strstr(reply,"hz=910525000 cycle=20400ms channel=16 slot=22"));
+  }
+  {
+    Radio node, boot;
+    MemoryFS local;
+    local.rename_replaces = true;
+    auto command = [&](const char* cmd) {
+      assert(fhss::handle(node,&local,cmd,reply,sizeof reply));
+      return !strncmp(reply,"OK",2);
+    };
+    const char* plans[] = {
+      "51:18,122525,0,16,0,905.575,921.175,125/62.5,7,5",
+      "26:18,122525,0,16@910.525,0,905.6,913.7,250/62.5,7,5",
+      "51:18,122525,0,16,0,905.575,921.175,62.5,7,5",
+      "51:18,122525,0,14+,0,905.6,921.5,125/500,7,5",
+      "26:18,122525,0,14+,0,905.6,914,250/500,7,5",
+      "51:18,122525,0,14+,0,905.6,921.5,62.5/500,7,5"
+    };
+    const uint32_t tags[] = {0x4c538427,0x496ef66f,0xae84b4ed,0xc64d1d9f,0xd5581eaa,0x80651e93};
+    assert(command("set fhss.scan 7") && command("set fhss.pulse 9"));
+    for (unsigned i=0;i<6;i++) {
+      assert(command((std::string("set fhss ")+plans[i]).c_str()));
+      auto& hop = node.data.hopping;
+      const auto plan = hop.plan;
+      assert(plan.tag()==tags[i] && plan.skip()==18 && plan.pairedSync()==(i>=3));
+      assert(plan.centerHz(plan.sync_channel)==(i>=3 ? 910100000U : 910525000U));
+      command("get fhss");
+      assert(strstr(reply,":18,122525"));
+      char text[96]; plan.format(text,sizeof text);
+      HopPlan copy;
+      assert(HopPlan::parse(text,copy) && copy==plan);
+      assert(local.files.at("/fhss").size()==64 && local.files.at("/fhss")[3]=='7');
+      assert(fhss::load(boot,&local,500) && boot.data.hopping.plan==plan);
+      assert(boot.data.hopping.scan_seconds==7 && boot.data.hopping.pulse_seconds==9);
+      std::set<uint32_t> data;
+      for (unsigned slot=0;slot<plan.count;slot++) {
+        if(slot==hop.syncSlot()) continue;
+        const uint32_t hz=hop.frequencyHz(slot);
+        assert(hz<911025000 || hz>911275000);
+        data.insert(hz);
+      }
+      assert(data.size()==(i%3==1 ? 25 : 50));
+    }
+    const auto savedGrid=local.files.at("/fhss");
+    for(auto* bad : {"51:0,902,928,125,7,5","51:51,902,928,125,7,5",
+        "51:15,1,0,14+,0,902,928,125,7,5","51:2,1,0,16@927,0,902,928,125,7,5",
+        "51,1,0,16@0,0,902,928,125,7,5","128:1,902,928,125,7,5"}) {
+      assert(!command((std::string("set fhss ")+bad).c_str()));
+      assert(local.files.at("/fhss")==savedGrid);
+    }
+    assert(command("set fhss default") && local.files.at("/fhss")[3]!='7');
+  }
+  {
+    Radio mixed, reboot;
+    MemoryFS local;
+    local.rename_replaces = true;
+    auto command = [&](const char* cmd) {
+      assert(fhss::handle(mixed,&local,cmd,reply,sizeof reply));
+      return !strncmp(reply,"OK",2);
+    };
+    assert(command("set fhss 51,122525,0,25,0,904.8,925.2,125/500,7,5"));
+    auto& hop=mixed.data.hopping;
+    const auto plan=hop.plan;
+    assert(plan.tag()==0xf17f3b64 && !plan.overlap && hop.syncSlot()==18);
+    command("get fhss.sync");
+    assert(strstr(reply,"hz=915000000 cycle=20400ms channel=25 slot=18 bw=500.000"));
+    command("get fhss");
+    assert(strstr(reply,"51,122525,0,25,0,904.800,925.200,125.000/500.000,7,5"));
+    const auto saved=local.files.at("/fhss");
+    assert(saved.size()==64 && saved[3]=='6');
+    assert(fhss::load(reboot,&local,100) && reboot.data.hopping.plan==plan);
+    assert(reboot.data.physicalParams(0).bw==500);
+    for (auto* bad : {"51,1,0,25,0,910,920,125/500,7,5", "51,1,0,0,0,904.8,925.2,125/500,7,5",
+                     "51,902,928,125/0,7,5","51,902,928,125/200,7,5","51,902,928,125/,7,5",
+                     "51,902,928,125/500/500,7,5","51,902,928,125/4294967.295,7,5"}) {
+      assert(!command((std::string("set fhss ")+bad).c_str()));
+      assert(local.files.at("/fhss")==saved && hop.plan==plan);
+    }
+    assert(command("set fhss leader"));
+    hop.beginSync(100,0);
+    std::set<uint32_t> data;
+    for (int i=0;i<51;++i) {
+      uint32_t t=100+i*400;
+      hop.tick(t+10);
+      const auto params=mixed.data.physicalParams(0);
+      assert(params.freq==hop.targetMHz() && params.sf==7 && params.cr==5 && params.preamble==32);
+      if (i==0) assert(params.bw==500 && params.freq==915 && !hop.canStart(t+10));
+      else {
+        assert(params.bw==125 && params.freq!=915 && hop.canStart(t+10));
+        data.insert(hop.targetHz());
+      }
+      hop.tick(t+200); // Idle sync visit, possibly inside a data slot.
+      assert(mixed.data.physicalParams(0).bw==500 && hop.targetHz()==915000000);
+      hop.tick(t+390); // Early switch for the next data window.
+      assert(mixed.data.physicalParams(0).bw==(i==50 ? 500 : 125));
+    }
+    assert(data.size()==50 && *data.begin()==905000000 && *data.rbegin()==925000000);
+    assert(command("set fhss 51,122525,0,25,0,904.8,925.2,125/125,7,5"));
+    assert(!hop.plan.sync_bw_hz && hop.plan.tag()!=plan.tag() && local.files.at("/fhss")[3]=='3');
+    assert(command("set fhss.scan 7") && command("set fhss.pulse 9"));
+    assert(command("set fhss 51,4294967295,37,16,0,902.275,927.775,125/62.5,7,5,48"));
+    assert(command("set fhss off") && command("set fhss follow"));
+    assert(fhss::load(reboot,&local,500));
+    assert(reboot.data.hopping.plan==hop.plan && reboot.data.hopping.plan.preamble==48);
+    assert(reboot.data.hopping.scan_seconds==7 && reboot.data.hopping.pulse_seconds==9);
+    assert(reboot.data.physicalParams(0).bw==62.5f);
+  }
 #if MESH_FHSS_ONLY
   static_assert(!RadioProfiles::SupportsSecondary);
   assert(fhss::load(radio,&fs,100) && !h.active() && !r.needsScanService());
@@ -1333,6 +1448,11 @@ struct Station {
   struct Dispatch : Dispatcher {
     using Dispatcher::Dispatcher;
     bool cad=false, passive=false;
+    std::vector<uint8_t> group_routes;
+    mesh::DispatcherAction onRecvPacket(mesh::Packet* p) override {
+      if (p->getPayloadType()==PAYLOAD_TYPE_GRP_TXT) group_routes.push_back(p->tx_radio);
+      return ACTION_RELEASE;
+    }
     bool getCADEnabled() const override { return cad; }
     bool usePassiveChannelCheck(const mesh::Packet*) const override { return passive; }
   };
@@ -1352,6 +1472,74 @@ struct Station {
   void loop(uint32_t t) { r.now=c.now=t; hop.tick(t); d.loop(); }
 };
 int main() {
+  {
+    using H=mesh::FrequencyHopping;
+    auto queueGroup=[](Station& s, bool sync, uint8_t id) {
+      auto* p=s.d.obtainNewPacket();
+      p->header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_GRP_TXT<<2);
+      p->payload_len=19; memset(p->payload,id,19);
+      if(sync) p->tx_radio=mesh::RADIO_TX_FHSS_SYNC;
+      assert(s.d.sendPacket(p,1));
+    };
+    // The first packet waits for sync. The next packet still gets its data
+    // window. A sync chat never counts as a data start or moves the clock.
+    Station s(H::Clock::None,0,60);
+    s.hop.start({},H::Mode::Leader,100); s.hop.beginSync(100,0);
+    queueGroup(s,true,77); queueGroup(s,false,88);
+    s.loop(510);
+    assert(s.r.calls==1 && s.r.ids.back()==88 && s.hop.dataStarts()==1);
+    s.loop(611); s.loop(712);
+    assert(s.r.calls==2 && s.r.ids.back()==77 && s.hop.dataStarts()==1);
+    assert(s.hop.targetHz()==s.hop.plan.centerHz(0) && !s.hop.canStart(712));
+    // A radio fault must not turn a sync chat retry into a data send or
+    // indefinitely hold a newly requested control exchange.
+    for (bool request : {false,true}) {
+      Station retry(H::Clock::None,0,60);
+      retry.hop.start({},H::Mode::Leader,100); retry.hop.beginSync(100,0);
+      retry.r.outcomes[0]=Radio::Unknown;
+      queueGroup(retry,true,78); retry.loop(120);
+      assert(retry.r.calls==1 && retry.m.getOutboundTotal()==0 && !retry.d.failed);
+      if (request) assert(retry.hop.requestTime(140));
+      retry.loop(510);
+      assert(retry.r.calls==1);
+      retry.loop(620);
+      if (request) assert(retry.d.failed==1 && retry.r.calls==1);
+      else assert(!retry.d.failed && retry.r.calls==2 && retry.r.ids.back()==78);
+      assert(!retry.hop.dataStarts());
+    }
+    // During acquisition an ordinary chat must not block sync traffic.
+    Station scan(H::Clock::None,0,60);
+    queueGroup(scan,false,42); queueGroup(scan,true,43);
+    scan.loop(110);
+    assert(scan.r.calls==1 && scan.r.ids.back()==43 && !scan.hop.dataStarts());
+    assert(!strcmp(scan.hop.status(),"search"));
+    // Stale and non-group work must never fall back to a fixed profile.
+    Station stale(H::Clock::None,0,60);
+    auto* wrong=stale.d.obtainNewPacket();
+    wrong->header=ROUTE_TYPE_DIRECT; wrong->tx_radio=mesh::RADIO_TX_FHSS_SYNC;
+    assert(!stale.d.sendPacket(wrong,1));
+    queueGroup(stale,true,44);
+    stale.hop.start({},H::Mode::Off,109); stale.loop(110);
+    assert(!stale.r.calls && stale.m.getOutboundTotal()==0);
+    // A sync text that arrives just before the quiet deadline leaves the
+    // time pulse due. A queued sync send yields to that pulse.
+    Station rx(H::Clock::None,0,60);
+    mesh::HopPlan plan; plan.count=5;
+    rx.hop.start(plan,H::Mode::Leader,100); rx.hop.beginSync(100,0);
+    rx.hop.pulse_seconds=2;
+    rx.r.rx.assign(21,55);
+    rx.r.rx[0]=ROUTE_TYPE_DIRECT|(PAYLOAD_TYPE_GRP_TXT<<2);
+    rx.r.rx[1]=0; rx.loop(2105);
+    assert(rx.d.group_routes.size()==1 && rx.d.group_routes[0]==mesh::RADIO_TX_FHSS_SYNC);
+    rx.hop.setClock(H::Clock::GPS,1798000000,2110);
+    queueGroup(rx,true,123); rx.loop(2110);
+    assert(rx.r.tx.size()==16 && rx.r.tx[0]==0x2e && rx.m.getOutboundTotal()==1);
+    // A FIFO draining after a retune must keep the physical ingress.
+    const auto sync=plan.centerHz(0)/1e6f;
+    rx.hop.tick(2510); assert(rx.hop.targetMHz()!=sync);
+    rx.hop.capture(sync,2500,100); assert(rx.hop.consumeSyncReception());
+    rx.hop.capture(rx.hop.targetMHz(),2510,100); assert(!rx.hop.consumeSyncReception());
+  }
   {
     using Time=mesh::FrequencyHopping::Clock;
     Station quiet(Time::Local,0,mesh::FrequencyHopping::DefaultScanSeconds);

@@ -10,6 +10,7 @@ frequencies to use and in what order. **Sync** tells it when to switch.
 
 Paste a command into the [FHSS channel planner](fhss_planner.md) to see
 the frequencies, spacing, sync channel and transmission order.
+For US testing, see [50 data hops at 125 kHz with separate 500 kHz sync](fhss_us_50.md).
 
 FHSS is experimental and off by default. Every participating radio,
 including your Companion, needs [firmware with FHSS enabled](#firmware-and-wire-format).
@@ -78,6 +79,47 @@ can change the channel or extend the timer.
 Run `normalradio` to return early. On return or expiry, the radio resumes
 the saved FHSS mode and reacquires timing. To stay on the saved fixed
 frequency after expiry, use `set fhss off` during the temporary session.
+
+## Companion chats on the sync frequency
+
+On a Companion, use the app's hashtag editor to add `#r2-public` for
+built-in Public on the sync frequency, `#r2-hash-public` for the separate
+`#public` hashtag, or `#r2-hamradio` for `#hamradio`. Keep the ordinary
+chats for the hopping network. This does not enable the Radio2 scanner
+or change your saved Radio2 settings. See [channel aliases](radio_profiles.md#companion-channel-name-routing-aliases).
+
+`get tx.channel #r2-public` shows `active=sync` while FHSS is active.
+Keep `tx.media` and `tx.ssh` on `auto` to send those types of group data
+on sync. An explicit override blocks that type on a sync-only channel.
+
+For a bench test with a fixed USA/Canada peer, use this same plan on each
+hopping radio. Leave the fixed peer on its normal preset.
+
+```text
+set fhss 51,122525,0,16,0,902.275,927.775,62.5,7,5
+get fhss.sync
+```
+
+Check for `hz=910525000`, `channel=16` and `slot=22`. All 51 frequencies
+use 62.5 kHz, SF7 and CR 4/5. An alias alone cannot make a different sync
+frequency or bandwidth compatible with USA.
+
+For 125 kHz data hops with the same fixed USA sync settings, use this
+mixed-bandwidth plan on every hopping radio.
+
+```text
+set fhss 51,122525,0,16,0,902.275,927.775,125/62.5,7,5
+```
+
+Both USA chat examples use 62.5 kHz sync. The [US 500 kHz sync test](fhss_us_50.md)
+uses 915.125 MHz and cannot exchange chats with fixed USA peers.
+
+The radio listens for group messages during sync visits, including while
+searching. A single transceiver can miss messages while tuned elsewhere.
+Time exchanges take priority. A sync chat stays on sync across retries and
+does not count as a data hop or a timing sample. During TempRadio these
+chats are unavailable. Fixed-channel group messages do not automatically
+cross to FHSS. Use the data network for direct messages and admin traffic.
 
 ## Read the status
 
@@ -157,7 +199,7 @@ You can change either without losing lock or changing the shared plan.
 Both settings accept whole seconds from 0 to 3600. **Scan** controls how
 long a searching radio listens before asking. **Pulse** lets a synchronized
 radio with GPS, USB or MQTT/NTP time help others after a quiet period.
-Traffic the radio sends or hears restarts the quiet timer. Checking status
+Data-hop traffic and matching sync exchanges restart the quiet timer. Checking status
 over USB has no effect.
 
 ## Timing and troubleshooting
@@ -203,7 +245,7 @@ set fhss count,lowMHz,highMHz,bwKHz,sf,cr
 | --- | ---: | --- |
 | `count` | 50 | Number of frequencies, including the sync channel. Choose 2–128. |
 | `lowMHz`, `highMHz` | 902, 928 | Lower and upper band edges in MHz. |
-| `bwKHz` | 125 | Bandwidth of each LoRa signal in kHz. |
+| `bwKHz` | 125 | Bandwidth in kHz. Use `data/sync` to set two widths, such as `125/500`. |
 | `sf` | 7 | Spreading factor, 5–12. |
 | `cr` | 5 | Coding rate denominator, 4–8. For example, 5 selects 4/5. |
 
@@ -212,6 +254,44 @@ The radio must support the entire plan. Check the limits of the
 A [chip’s tuning range](#frequency-ranges-by-chip) can be much wider.
 The factory plan uses **64** channels over the same 902–928 MHz band
 with the same modulation. Its cycle takes 25.6 seconds.
+
+**Mixed bandwidths.** The radio applies the sync bandwidth during every
+visit to the sync frequency, including the time between data windows.
+SF, CR and preamble are shared. `get fhss.sync` includes `bw=` in kHz
+when sync differs from data. The data bandwidth determines the center
+grid. Sync must fit inside the selected band. With overlap disabled, each
+neighbor must be at least half the sum of the two bandwidths away.
+
+### Grid options
+
+The [power meter examples](fhss_planner.md#power-meter-examples) keep the
+number of active channels separate from the number of grid positions.
+Grid positions, active channels and shuffled slots all start at zero.
+
+- `51:18` gives 51 active channels and skips grid position 18. The radio
+  divides the band into 52 equal positions. The skip must be internal.
+- `14+` in the sync field gives active channel 14 two adjacent positions
+  and centers sync between them. It adds one more grid position and still
+  uses one slot. A skip cannot split the pair.
+- `16@910.525` in the sync field pins channel 16 to 910.525 MHz instead
+  of its grid center. It must stay between its neighbors. Choose either
+  `+` or `@MHz` for a given sync channel.
+
+All positions including the skipped and paired ones must fit in 128 bins
+and the band must allow a full data bandwidth per bin. The skip and pairing
+apply before the spacing seed. An explicit sync center stays fixed.
+These commands use the same USA sync center with different data widths.
+
+```text
+set fhss 51:18,122525,0,16,0,905.575,921.175,125/62.5,7,5
+set fhss 26:18,122525,0,16@910.525,0,905.6,913.7,250/62.5,7,5
+```
+
+For the separate 910.100 MHz sync example, use the paired setting.
+
+```text
+set fhss 51:18,122525,0,14+,0,905.6,921.5,125/500,7,5
+```
 
 ### Optional settings
 
@@ -250,6 +330,7 @@ or access control. The highest sync channel is `count − 1`.
 | Use the Mercerwood test plan | `set fhss 50,122525,902,928,125,7,5` |
 | Use the same order with a 48-symbol preamble | `set fhss 50,122525,902,928,125,7,5,48` |
 | Move sync to channel 7 on that plan | `set fhss 50,122525,0,7,902,928,125,7,5` |
+| [50 data hops and 500 kHz sync](fhss_us_50.md) | `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5` |
 | Allow overlap in a narrower band | `set fhss 50,122525,0,7,1,902,906,125,7,5` |
 
 **Channel and slot numbers can differ.** A channel is a frequency. A slot
@@ -375,10 +456,11 @@ send the usual 14-byte time reply without a request. It needs valid time
 from GPS, a physical USB time command or MQTT/NTP. Passive followers and
 radios using only a local clock never send pulses.
 
-The interval measures **local radio silence**. A data transmission or a
-decoded MeshCore packet on any hop restarts the timer, even if the packet
+The interval measures **local radio silence**. A transmission or a decoded
+MeshCore packet on a data hop restarts the timer, even if the packet
 cannot correct the receiver's timing. Matching requests and replies also
-restart it. USB diagnostics have no effect. Each radio knows only what it
+restart it. Ordinary chats on sync and USB diagnostics have no effect.
+Each radio knows only what it
 sends and hears. A hidden or distant sender may go unheard.
 
 After the interval, the radio waits for the configured sync slot. Senders
@@ -599,8 +681,13 @@ output shows both and includes the spacing seed.
 
 Existing plans keep the 32-symbol preamble, command output and plan tag.
 A different preamble changes the tag and appears last in `get fhss`.
-Update all peers before using it. Only a custom preamble needs FHS5.
-Before downgrading, reissue the plan without the trailing preamble.
+Update all peers before using it. A custom preamble with a single
+bandwidth uses FHS5. Two different bandwidths use FHS6. Skipping a
+position, pairing sync or pinning its center uses FHS7, including with
+mixed widths. Reissue a plan without grid options before downgrading
+to a version without FHS7. Before
+downgrading, reissue the plan with one bandwidth and a preamble
+supported by the older firmware. Turning FHSS off retains the saved plan.
 
 Older plans load with sync channel 0 and overlap off. Update all peers
 before changing either field. Older firmware cannot read a saved plan
@@ -630,8 +717,9 @@ The tag separates plans that share a sync frequency. It covers both
 seeds, range, bandwidth, count, SF and CR. With a non-default sync
 channel or overlap, the tag calculation includes one extra byte with
 the channel in bits 0-6 and overlap in bit 7. A custom preamble adds
-`0x10000 | preamble` as the final input to the tag. Default plans retain
-their original tags. Packet lengths stay the same.
+`0x10000 | preamble`. A separate sync bandwidth then adds
+`0x80000000 | sync_bandwidth_hz`. Single-bandwidth plans retain their
+original tags. Packet lengths stay the same.
 
 For example, `50,122525,902,928,125,7,5` uses the 10-byte request
 `2E 00 F7 48 01 00 72 D4 3C D0` at 902.260 MHz. The 16-byte reply

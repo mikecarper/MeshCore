@@ -14,6 +14,9 @@ enum RadioTxPolicy : uint8_t {
   RADIO_TX_SECONDARY = 2,
   RADIO_TX_BOTH = 3,
   RADIO_TX_OFF = 4,
+  // Runtime-only binding for Companion groups. Never stored or parsed as
+  // a user policy. The hopping scheduler still owns physical profile zero.
+  RADIO_TX_FHSS_SYNC = 5,
 };
 
 inline const char* radioTxPolicyName(uint8_t policy) {
@@ -22,6 +25,7 @@ inline const char* radioTxPolicyName(uint8_t policy) {
     case RADIO_TX_SECONDARY: return "radio2";
     case RADIO_TX_BOTH: return "both";
     case RADIO_TX_OFF: return "off";
+    case RADIO_TX_FHSS_SYNC: return "sync";
     default: return "auto";
   }
 }

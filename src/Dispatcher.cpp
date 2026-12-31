@@ -295,7 +295,16 @@ bool Dispatcher::startOutboundTransmit() {
     return false;
   }
   outbound_start = _ms->getMillis();
-  if (!_radio->startSendRaw(raw, len)) {
+#if MESH_ENABLE_FHSS
+  // The driver repeats the timing check immediately before touching TX.
+  auto* sync_profiles = outbound->tx_radio == RADIO_TX_FHSS_SYNC ? _radio->profiles() : nullptr;
+  if (sync_profiles) sync_profiles->hopping.sendingSyncGroup(true);
+#endif
+  const bool started = _radio->startSendRaw(raw, len);
+#if MESH_ENABLE_FHSS
+  if (sync_profiles) sync_profiles->hopping.sendingSyncGroup(false);
+#endif
+  if (!started) {
 #if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
     lab_last_start_block=_radio->takePreTransmitBlock();
 #endif
@@ -1271,8 +1280,16 @@ void Dispatcher::loop() {
         // A retained retry blocks both RX watchdogs while it owns the
         // transmitter. Release it on lost lock, including a passive follower
         // that can only reacquire by receiving another pair of samples.
-        if (profiles->hopping.awaitingLock()) { failOutboundTransmit(); return; }
-        if (!profiles->hopping.canStart(_ms->getMillis(), getCADEnabled())) return;
+        // A retained group cannot wait behind a control exchange while it
+        // owns the one transmitter that must service that exchange.
+        if (profiles->hopping.awaitingLock() ||
+            (outbound->tx_radio == RADIO_TX_FHSS_SYNC &&
+             (profiles->hopping.exchangePending() || profiles->hopping.controlDue(_ms->getMillis())))) {
+          failOutboundTransmit();
+          return;
+        }
+        if (!profiles->hopping.canStart(_ms->getMillis(), getCADEnabled(),
+                                        outbound->tx_radio == RADIO_TX_FHSS_SYNC)) return;
       }
 #endif
       if (!restoreOutboundTxOverrides()) {
@@ -1330,7 +1347,8 @@ void Dispatcher::loop() {
           failOutboundTransmit();
           return;
         }
-        if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
+        if (_radio->profiles() && !_radio->profiles()->hopping.canStart(_ms->getMillis(), false,
+              outbound->tx_radio == RADIO_TX_FHSS_SYNC)) return;
 #endif
         if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
           outbound_radio_retry_at = futureMillis(retry_delay);
@@ -1835,6 +1853,16 @@ void Dispatcher::checkRecv() {
                   hop.receiveControl(pkt->payload, pkt->payload_len, last_meshcore_recv_millis);
                 releasePacket(pkt);
                 pkt = nullptr;
+              } else if (hop.consumeSyncReception()) {
+                // Keep the origin across delayed delivery and relay retries.
+                // Ordinary fixed-network packets never reset the FHSS timer.
+                if (pkt->getPayloadType() == PAYLOAD_TYPE_GRP_TXT ||
+                    pkt->getPayloadType() == PAYLOAD_TYPE_GRP_DATA) {
+                  pkt->tx_radio = RADIO_TX_FHSS_SYNC;
+                } else {
+                  releasePacket(pkt);
+                  pkt = nullptr;
+                }
               } else hop.acceptSample(last_meshcore_recv_millis);
             }
 #endif
@@ -2154,7 +2182,37 @@ void Dispatcher::checkSend() {
     return;
   }
   int candidates = _mgr->getOutboundTotal();
-  while (pending && pending->getPayloadType() == PAYLOAD_TYPE_OTA) {
+#if MESH_ENABLE_FHSS
+  bool mixed_queue = false;
+#endif
+  while (pending) {
+#if MESH_ENABLE_FHSS
+    // A queued group waiting for sync must not hide a ready data send,
+    // or vice versa. Keep ordinary queue deadlines, including during scan.
+    auto* profiles = _radio->profiles();
+    const bool sync_group = pending->tx_radio == RADIO_TX_FHSS_SYNC;
+    if (profiles && profiles->hoppingActive() && candidates > 1
+        && !profiles->hopping.canStart(now, getCADEnabled(), sync_group)
+        && profiles->hopping.canStart(now, getCADEnabled(), !sync_group)) {
+      if (!mixed_queue) {
+        if (_mgr->getOutboundCount(now) < 2) return;
+        for (int i = 0; i < _mgr->getOutboundTotal(); ++i) {
+          const auto* other = _mgr->getOutboundByIdx(i);
+          if (other && (other->tx_radio == RADIO_TX_FHSS_SYNC) != sync_group) {
+            mixed_queue = true;
+            break;
+          }
+        }
+        if (!mixed_queue) return;
+      }
+      if (!_mgr->deferOutbound(pending, now + 1)) return;
+      --candidates;
+      pending = _mgr->peekNextOutbound(now);
+      if (pending && !isPacketRadioCurrent(pending)) return;
+      continue;
+    }
+#endif
+    if (pending->getPayloadType() != PAYLOAD_TYPE_OTA) break;
     const uint32_t remaining = otaQuietRemaining(pending->radio_profile,
         pending->radio_generation, now);
     if (!remaining) break;
@@ -2174,7 +2232,7 @@ void Dispatcher::checkSend() {
 #if MESH_ENABLE_FHSS
   if (auto* profiles = _radio->profiles()) {
     if (profiles->hopping.needsStart()) profiles->hopping.requestStart(now, getCADFailRetryDelay());
-    if (!profiles->hopping.canStart(now, getCADEnabled())) return;
+    if (!profiles->hopping.canStart(now, getCADEnabled(), pending && pending->tx_radio == RADIO_TX_FHSS_SYNC)) return;
   }
 #endif
   updateTxBudget();
@@ -2258,7 +2316,8 @@ void Dispatcher::checkSend() {
   // A single missed boundary keeps the packet queued. A terminal failure
   // needs no TX window, but must still recheck ownership below.
   if (channel != ChannelAdmission::DropSlowCad && _radio->profiles()
-      && !_radio->profiles()->hopping.canStart(_ms->getMillis())) return;
+      && !_radio->profiles()->hopping.canStart(_ms->getMillis(), false,
+           pending && pending->tx_radio == RADIO_TX_FHSS_SYNC)) return;
 #endif
   if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)
@@ -2510,6 +2569,14 @@ uint8_t Dispatcher::getTransmitProfileMask(const Packet* packet) const {
   const auto* profiles = _radio->profiles();
   if (!profiles) return packet->tx_radio == RADIO_TX_AUTO ? 1 : explicitRadioTxMask(packet->tx_radio, false);
   if (packet->radio_profile > 1) return 0;
+#if MESH_ENABLE_FHSS
+  if (packet->tx_radio == RADIO_TX_FHSS_SYNC) {
+    const bool group = packet->getPayloadType() == PAYLOAD_TYPE_GRP_TXT ||
+                       packet->getPayloadType() == PAYLOAD_TYPE_GRP_DATA;
+    return group && profiles->hoppingActive() && packet->radio_profile == 0
+        && profiles->primary.protocol == RadioProfileProtocol::MeshCore ? 1 : 0;
+  }
+#endif
   const bool reply = packet->radio_reply && !packet->radio_bound && packet->tx_radio == RADIO_TX_AUTO;
   const uint8_t policy = reply
       ? profiles->adminReplyTxPolicy(packet->radio_profile, packet->radio_local) : packet->tx_radio;
@@ -2551,6 +2618,11 @@ bool Dispatcher::isPacketRadioCurrent(const Packet* packet) const {
   if (!packet->radio_bound) return true;
   const uint8_t origin = packet->radio_origin;
   const bool force = packet->radio_reply && packet->radio_reply_force;
+#if MESH_ENABLE_FHSS
+  if (packet->tx_radio == RADIO_TX_FHSS_SYNC)
+    return origin == 0 && target == 0 && getTransmitProfileMask(packet) == 1
+        && packet->radio_generation == p->generation[0] && packet->radio_origin_generation == p->generation[0];
+#endif
   return target < 2 && origin < 2 && p->canTransmit(target, force)
       && packet->radio_generation == p->generation[target]
       && packet->radio_origin_generation == p->generation[origin]

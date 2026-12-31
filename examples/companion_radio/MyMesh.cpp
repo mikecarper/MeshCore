@@ -2131,7 +2131,7 @@ bool MyMesh::allowPacketForward(const mesh::Packet* packet) {
 
 bool MyMesh::isAliasRadio2Defined() const {
   const auto profiles = _radio->profiles();
-  return profiles != nullptr && profiles->enabled();
+  return profiles != nullptr && (profiles->enabled() || profiles->hoppingConfigured());
 }
 
 void MyMesh::serviceChannelIsolation(bool reconcile) {
@@ -2166,6 +2166,10 @@ bool MyMesh::resolveChannelAlias(ChannelDetails& channel) const {
       && (kind == CompanionChannelKind::Radio2 || kind == CompanionChannelKind::Meshtext)) {
     channel.channel.tx_radio = kind == CompanionChannelKind::Radio2
         ? mesh::RADIO_TX_SECONDARY : mesh::RADIO_TX_OFF;
+#if MESH_ENABLE_FHSS
+    if (kind == CompanionChannelKind::Radio2 && _radio->profiles()->hoppingConfigured())
+      channel.channel.tx_radio = mesh::RADIO_TX_FHSS_SYNC;
+#endif
   }
   if (memcmp(original_key, channel.channel.secret, sizeof(original_key)) != 0) {
     // BaseChatMesh already cached the hash for ordinary/private keys. Only a
@@ -2215,7 +2219,8 @@ int MyMesh::searchChannelsForPacket(const mesh::Packet* packet, const uint8_t* h
 #if MESH_ENABLE_MESHTEXT_CHAT
           || isMeshtextChannel(channel)
 #endif
-          || companionChannelReceivePriority(channel.name, packet->radio_origin, radio2_defined) != priority
+          || companionChannelReceivePriority(channel.name, packet->radio_origin, radio2_defined,
+                                             packet->tx_radio == mesh::RADIO_TX_FHSS_SYNC) != priority
           || channel.channel.hash[0] != hash[0]) continue;
       bool duplicate = false;
       for (int j = 0; j < count; ++j) {
@@ -2239,7 +2244,8 @@ int MyMesh::findChannelIdxForPacket(const mesh::GroupChannel& key, const mesh::P
 #if MESH_ENABLE_MESHTEXT_CHAT
           && !isMeshtextChannel(channel)
 #endif
-          && companionChannelReceivePriority(channel.name, packet->radio_origin, radio2_defined) == priority
+          && companionChannelReceivePriority(channel.name, packet->radio_origin, radio2_defined,
+                                             packet->tx_radio == mesh::RADIO_TX_FHSS_SYNC) == priority
           && memcmp(channel.channel.secret, key.secret, sizeof(key.secret)) == 0) return i;
     }
   }
@@ -2247,7 +2253,8 @@ int MyMesh::findChannelIdxForPacket(const mesh::GroupChannel& key, const mesh::P
 }
 
 bool MyMesh::allowGroupPacketOnRadio(mesh::Packet* packet) {
-  if (!isAliasRadio2Defined() || packet->payload_len < 1) return true;
+  const bool on_sync = packet->tx_radio == mesh::RADIO_TX_FHSS_SYNC;
+  if (!isAliasRadio2Defined() || packet->payload_len < 1) return !on_sync;
   if (packet->payload_len > MAX_PACKET_PAYLOAD) return false;
   // Reject only an authenticated key match. The one-byte channel hash alone
   // must not suppress unrelated channels or opaque relaying.
@@ -2267,11 +2274,12 @@ bool MyMesh::allowGroupPacketOnRadio(mesh::Packet* packet) {
     if (getChannel(selected, selected_channel)
         && parseCompanionChannelAlias(selected_channel.name).kind == CompanionChannelKind::Radio2) {
       // Also bind direct-path relaying, which runs before local delivery.
-      packet->tx_radio = mesh::RADIO_TX_SECONDARY;
+      packet->tx_radio = selected_channel.channel.tx_radio;
     }
     return true;
   }
-  return true;
+  // Never relay an unrelated USA flood into the hopping network.
+  return !on_sync;
 }
 
 void MyMesh::onGroupDataRecv(mesh::Packet* packet, uint8_t type,
@@ -2282,7 +2290,7 @@ void MyMesh::onGroupDataRecv(mesh::Packet* packet, uint8_t type,
   if (getChannel(index, channel) && isAliasRadio2Defined()
       && parseCompanionChannelAlias(channel.name).kind == CompanionChannelKind::Radio2) {
     // Forwarding and the emergency hold copy stay on the originating profile.
-    packet->tx_radio = mesh::RADIO_TX_SECONDARY;
+    packet->tx_radio = channel.channel.tx_radio;
   }
   BaseChatMesh::onGroupDataRecv(packet, type, key, data, len);
 }
@@ -4764,6 +4772,9 @@ bool MyMesh::sendClientGroupData(mesh::GroupChannel& channel, uint8_t* path, uin
   const uint8_t policy = mesh::companion::trafficPolicy(mesh::companion::groupTrafficKind(data_type),
       _prefs.tx_media, _prefs.tx_ssh, _radio->profiles());
   if (policy == mesh::RADIO_TX_AUTO) return sendGroupData(channel, path, path_len, data_type, data, data_len);
+  // Explicit traffic policies name physical profiles. None can override a
+  // sync-only group without changing networks or bypassing an OFF policy.
+  if (channel.tx_radio == mesh::RADIO_TX_FHSS_SYNC) return false;
   // Override only this datagram, not the saved channel, PSK, alias or text route.
   mesh::GroupChannel routed = channel;
   routed.tx_radio = policy;
@@ -4875,6 +4886,8 @@ bool MyMesh::handleTxRoutingCommand(const char* command, char* reply, size_t rep
   const uint8_t mask = policy == mesh::RADIO_TX_AUTO ? (profiles ? profiles->transmitMask(0) : 1)
       : mesh::explicitRadioTxMask(policy, profiles && profiles->canTransmit(1));
   const char* active = mask ? mesh::radioTxPolicyName(mask) : "off";
+  if (policy == mesh::RADIO_TX_FHSS_SYNC && profiles && profiles->hoppingActive())
+    active = mesh::radioTxPolicyName(policy);
   char label[80];
   if (parsed.channel) snprintf(label, sizeof(label), "%d \"%s\"", channel_index, channel.name);
   else {

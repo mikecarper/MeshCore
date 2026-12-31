@@ -14,7 +14,7 @@
   --fh-sync: #ffb271;
   --fh-bad: #ff9b94;
 }
-#fhss-planner [hidden] { display: none; }
+#fhss-planner [hidden], #fhss-planner .fh-actions[hidden] { display: none; }
 #fhss-planner section {
   border: 1px solid var(--fh-line);
   border-radius: .55rem;
@@ -31,7 +31,7 @@
 }
 #fhss-planner .fh-actions { justify-content: flex-start; }
 #fhss-planner .fh-head > :first-child:not(button) { font-size: .89rem; font-weight: 650; }
-#fhss-planner input, #fhss-planner button, #fhss-planner select {
+#fhss-planner input, #fhss-planner button, #fhss-planner select, #fhss-planner textarea {
   font: inherit;
   color: inherit;
   padding: .32rem .52rem;
@@ -45,18 +45,85 @@
   margin: .2rem 0;
   accent-color: var(--fh-ink);
 }
-#fhss-planner #fh-command {
+#fhss-planner #fh-command, #fhss-planner #fh-fitted {
   margin: .55rem 0;
   font: .73rem/1.6 var(--md-code-font-family, monospace);
   border-color: var(--fh-ink);
 }
+#fhss-planner #fh-fitted { background: var(--fh-tint); }
+#fhss-planner #fh-summary:empty { display: none; }
+#fhss-planner #fh-extended { margin-top: .5rem; justify-content: space-between; }
+#fhss-planner #fh-progress { margin-top: 0; }
+#fhss-planner .fh-noise { margin-top: .7rem; padding-top: .6rem; border-top: 1px solid var(--fh-line); }
+#fhss-planner .fh-noise .fh-actions { margin-top: .45rem; align-items: end; gap: .5rem; }
+#fhss-planner .fh-noise label { font-size: .68rem; min-width: 0; }
+#fhss-planner .fh-noise select { display: block; margin-top: .2rem; max-width: 100%; }
+#fhss-planner input[type=checkbox], #fhss-planner input[type=radio] {
+  width: auto; vertical-align: middle; cursor: pointer; flex-shrink: 0; appearance: auto;
+}
+#fhss-planner #fh-noise-data { display: flex; flex-wrap: wrap; gap: .3rem; }
+#fhss-planner #fh-noise-data label, #fhss-planner .fh-presets label {
+  display: flex; align-items: center; gap: .32rem; cursor: pointer;
+  padding: .32rem .42rem; border: 1px solid var(--fh-line); border-radius: .3rem;
+  background: var(--fh-bg); font-size: .68rem; line-height: 1.4;
+}
+#fhss-planner #fh-noise-data label:has(:checked), #fhss-planner .fh-presets label:has(:checked) {
+  background: var(--fh-tint); border-color: var(--fh-ink); color: var(--fh-ink);
+}
+#fhss-planner .fh-group {
+  border: 0; border-top: 1px solid var(--fh-line); margin: .55rem 0 0; padding: .5rem 0 0;
+  font-size: .71rem; box-shadow: none; background: transparent;
+}
+#fhss-planner .fh-group summary {
+  font-weight: 600; cursor: pointer; color: var(--fh-ink); padding: 0; margin: 0;
+  list-style: disclosure-closed; background: transparent;
+}
+#fhss-planner .fh-group[open] summary { list-style: disclosure-open; }
+#fhss-planner .fh-group summary::before, #fhss-planner .fh-group summary::after { display: none; }
+#fhss-planner .fh-group .fh-inputs { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: .3rem 0; }
+#fhss-planner .fh-group .fh-ham { grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); gap: .22rem; }
+#fhss-planner .fh-group .fh-ham label { padding: .1rem .2rem; }
+#fhss-planner .fh-presets, #fhss-planner #fh-add {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: .45rem;
+  margin: .65rem 0;
+}
+#fhss-planner #fh-add { grid-template-columns: 1fr 8rem auto; align-items: end; }
+#fhss-planner #fh-add.fh-pairs { grid-template-columns: 1fr auto; }
+#fhss-planner .fh-columns { display: block; margin-top: .4rem; font-size: .7rem; }
+#fhss-planner #fh-add label { min-width: 0; }
+#fhss-planner #fh-add input { display: block; margin-bottom: 0; }
+#fhss-planner #fh-center { display: block; width: 100%; resize: vertical; margin-top: .2rem; }
+#fhss-planner #fh-count { font-size: .72rem; font-weight: 600; }
+#fhss-planner #fh-reservations { max-height: 12rem; overflow-y: auto; }
+#fhss-planner #fh-entry-error { overflow-wrap: anywhere; }
+#fhss-planner .fh-presets small, #fhss-planner #fh-reservations small { display: block; font-weight: 400; }
+#fhss-planner .fh-settings, #fhss-planner #fh-reservations > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35rem .65rem;
+}
+#fhss-planner #fh-reservations > div {
+  border-top: 1px solid var(--fh-line);
+  padding: .45rem 0;
+  font-size: .72rem;
+}
+#fhss-planner .fh-settings, #fhss-planner #fh-add { font-size: .7rem; }
+#fhss-planner .fh-settings { padding-bottom: .5rem; }
+#fhss-planner #fh-guard { width: 4rem; }
+#fhss-planner #fh-lock, #fhss-planner #fh-columns { width: auto; vertical-align: middle; }
+#fhss-planner .fh-excluded { fill: var(--fh-bad); opacity: .55; }
 #fhss-planner button, #fhss-planner select {
   cursor: pointer;
   color: var(--fh-ink);
   font-weight: 600;
   font-size: .68rem;
 }
-#fhss-planner button:hover, #fhss-planner #fh-copy {
+#fhss-planner button:hover, #fhss-planner #fh-copy, #fhss-planner #fh-load-noise {
   background: var(--fh-ink);
   color: var(--fh-bg);
 }
@@ -81,7 +148,7 @@
 }
 #fhss-planner .fh-note { margin-top: .4rem; }
 #fhss-planner .fh-inputs input { color: var(--md-default-fg-color, #132d3c); }
-#fhss-planner #fh-error, #fhss-planner .fh-negative { color: var(--fh-bad); font-weight: bold; }
+#fhss-planner #fh-error, #fhss-planner #fh-entry-error, #fhss-planner .fh-negative { color: var(--fh-bad); font-weight: bold; }
 #fhss-planner #fh-chart svg { display: block; width: 100%; cursor: crosshair; margin: .55rem 0; }
 #fhss-planner svg line { stroke: var(--fh-line); }
 #fhss-planner svg text { fill: currentColor; font-size: 15px; }
@@ -118,6 +185,12 @@
 #fhss-planner tbody tr:hover, #fhss-planner tr.fh-picked { background: var(--fh-tint); }
 @media (max-width: 42rem) {
   #fhss-planner #fh-stats, #fhss-planner .fh-inputs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #fhss-planner .fh-presets { grid-template-columns: 1fr; }
+  #fhss-planner .fh-presets label span { flex: 1; }
+  #fhss-planner .fh-presets small { display: inline; float: right; }
+  #fhss-planner #fh-add { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #fhss-planner #fh-add label:first-child { grid-column: span 2; }
+  #fhss-planner #fh-add.fh-pairs button { grid-column: span 2; }
   #fhss-planner section { padding: .6rem; }
   #fhss-planner svg text { font-size: 18px; }
 }

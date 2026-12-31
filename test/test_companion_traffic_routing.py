@@ -247,6 +247,16 @@ int main() {
  channel.tx_radio=RADIO_TX_SECONDARY;
  channel.secret[0]=0x42;
  const auto original=channel;
+ // A physical media or SSH override cannot put a sync alias on a data hop.
+ GroupChannel sync=channel;
+ sync.tx_radio=RADIO_TX_FHSS_SYNC;
+ const unsigned before=node.group_calls;
+ for (uint8_t policy=RADIO_TX_PRIMARY;policy<=RADIO_TX_OFF;++policy) {
+   node._prefs.tx_media=node._prefs.tx_ssh=policy;
+   assert(!node.sendClientGroupData(sync,path,2,0x5643,media,sizeof(media)));
+   assert(!node.sendClientGroupData(sync,path,2,0x5353,ssh,sizeof(ssh)));
+   assert(node.group_calls==before && sync.tx_radio==RADIO_TX_FHSS_SYNC);
+ }
  for (uint8_t policy=0;policy<=4;++policy) {
    node._prefs.tx_media=policy; node._prefs.tx_ssh=RADIO_TX_BOTH;
    bool result=node.sendClientGroupData(channel,path,2,0x5643,media,sizeof(media));

@@ -4,6 +4,7 @@
 #include <Dispatcher.h>
 #include <helpers/ota/OtaTiming.h>
 #include <helpers/FloodAdvertLimiter.h>
+#include <helpers/PublicChannel.h>
 
 // OTA-over-LoRa transport is understood by every Mesh role even when the OTA manager/installer is not
 // compiled in. Repeaters can therefore relay PAYLOAD_TYPE_OTA opaquely while they are on TempRadio.
@@ -38,11 +39,7 @@ namespace mesh {
 
 namespace ota { class OtaManager; }
 
-// Channel keys occupy the first 16 bytes of the zero-padded MAC secret.
-static constexpr uint8_t FLOOD_PUBLIC_CHANNEL_SECRET[PUB_KEY_SIZE] = {
-  0x8b, 0x33, 0x87, 0xe9, 0xc5, 0xcd, 0xea, 0x6a,
-  0xc9, 0xe5, 0xed, 0xba, 0xa1, 0x15, 0xcd, 0x72
-};
+static_assert(sizeof(FLOOD_PUBLIC_CHANNEL_SECRET) == PUB_KEY_SIZE, "Public channel secret size");
 
 #ifndef MAX_DIRECT_RETRY_SLOTS
   #define MAX_DIRECT_RETRY_SLOTS  6
@@ -684,7 +681,10 @@ protected:
     return searchChannelsByHash(hash, channels, max_matches);
   }
   // Known wrong-profile traffic must not poison global receive deduplication.
-  virtual bool allowGroupPacketOnRadio(Packet* packet) { return true; }
+  virtual bool allowGroupPacketOnRadio(Packet* packet) {
+    // Only roles with explicit sync-channel subscriptions admit these groups.
+    return packet->tx_radio != RADIO_TX_FHSS_SYNC;
+  }
 
   /**
    * \brief  A structurally valid encrypted group packet has been observed.

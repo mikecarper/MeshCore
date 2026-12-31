@@ -135,4 +135,31 @@ int main() {
   h.tick(10010); peer.tick(10010);
   assert(peer.slot()==26 && peer.canStart(10010) && peer.targetMHz()==h.targetMHz());
   puts("SX1262 SF12 BW125 CR5 LDRO 32-symbol preamble, 255 bytes, 9805824 us, 24 boundaries, next TX slot 26");
+  // Check both widths against the actual RadioLib modem and airtime paths.
+  assert(mesh::HopPlan::parse("51,122525,0,25,0,904.8,925.2,125/500,7,5",plan));
+  now=12000; bus.done=false;
+  h.start(plan,mesh::FrequencyHopping::Mode::Leader,now);
+  h.beginSync(now,0);
+  w._cur_freq=h.targetMHz();
+  w._cur_sf=7;
+  assert(radio.begin(w._cur_freq,125,7,5,0x12,10,32,0)==RADIOLIB_ERR_NONE);
+  h.sendingSyncGroup(true);
+  assert(!w.startSendRaw(frame,16)); // Sync center but stale data bandwidth.
+  w._cur_bw=w._profiles.physicalParams(0).bw;
+  assert(radio.setBandwidth(w._cur_bw)==RADIOLIB_ERR_NONE);
+  assert(bus.modulation[1]==RADIOLIB_SX126X_LORA_BW_500_0);
+  assert(radio.getTimeOnAir(16)==19008 && radio.getTimeOnAir(10)==16448);
+  assert(w.startSendRaw(frame,16) && h.dataStarts()==0);
+  h.sendingSyncGroup(false);
+  bus.done=true; now+=20;
+  assert(w.isSendComplete()); bus.done=false;
+  now=12410; h.tick(now);
+  w._cur_freq=h.targetMHz();
+  assert(radio.setFrequency(w._cur_freq)==RADIOLIB_ERR_NONE);
+  assert(!w.startSendRaw(frame,37)); // The 500 kHz setting cannot carry data.
+  w._cur_bw=w._profiles.physicalParams(0).bw;
+  assert(radio.setBandwidth(w._cur_bw)==RADIOLIB_ERR_NONE);
+  assert(bus.modulation[1]==RADIOLIB_SX126X_LORA_BW_125_0);
+  assert(radio.getTimeOnAir(37)==106752 && radio.getTimeOnAir(240)==403712);
+  assert(w.startSendRaw(frame,37) && h.dataStarts()==1);
 }

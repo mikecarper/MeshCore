@@ -76,6 +76,17 @@ int main() {
   assert(!radio.getBeaconAirtime(radio._profiles.primary, 256));
   radio._profiles.secondary.mode = mesh::RadioProfileMode::Off;
   assert(radio.getProfileAirtime(0, 1, 0) == 777);
+  mesh::HopPlan plan;
+  assert(mesh::HopPlan::parse("51,122525,0,25,0,904.8,925.2,125/500,7,5",plan));
+  auto& hop=radio._profiles.hopping;
+  hop.start(plan,mesh::FrequencyHopping::Mode::Leader,0);
+  hop.beginSync(0,0);
+  const bool padded=MESH_RADIO_AUTO_LR1121 && lr;
+  assert(radio.getProfileAirtime(0,16,0)==(padded ? 200 : 20));
+  hop.tick(410);
+  assert(radio.getProfileAirtime(0,37,0)==(padded ? 200 : 107));
+  hop.tick(580);
+  assert(radio.getProfileAirtime(0,37,0)==(padded ? 200 : 27));
  }
 }
 '''.replace("@METHODS@", methods)
@@ -88,7 +99,8 @@ int main() {
                     sanitize = [] if os.name == "nt" else ["-fsanitize=address,undefined", "-fno-pie", "-no-pie"]
                     built = subprocess.run([os.environ.get("CXX", "g++"), "-std=c++11", *sanitize,
                         "-DMESH_RADIO_AUTO_LR1121=" + str(enabled), "-DMESH_RADIO_PROFILE_CHIP=0",
-                        "-DMESH_ENABLE_TX_BEACONS=1", "-I", str(ROOT / "src"), str(cpp), "-o", str(binary)],
+                        "-DMESH_ENABLE_TX_BEACONS=1", "-DMESH_ENABLE_FHSS=1",
+                        "-I", str(ROOT / "src"), str(cpp), "-o", str(binary)],
                         capture_output=True, text=True, timeout=60)
                     self.assertEqual(built.returncode, 0, built.stderr)
                     ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=15)

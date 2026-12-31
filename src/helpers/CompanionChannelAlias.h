@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <helpers/PublicChannel.h>
 #include <helpers/RadioProfilePresets.h>
 
 // Local labels, not part of a hashtag PSK. Keep the original app label/key.
@@ -41,8 +42,13 @@ inline const char* companionChannelRadio2Preset(const char* name) {
 
 inline bool companionChannelCanonicalName(const char* name, char* out, size_t size) {
   if (out == nullptr) return false;
-  const auto alias = parseCompanionChannelAlias(name);
+  auto alias = parseCompanionChannelAlias(name);
   if (alias.kind == CompanionChannelKind::Invalid) return false;
+  // Two app-friendly hashtags distinguish Public from the hashtag #public.
+  if (alias.hashtag && alias.kind == CompanionChannelKind::Radio2) {
+    if (!strcmp(alias.tail, "public")) alias = {alias.kind, false, "Public"};
+    else if (!strcmp(alias.tail, "hash-public")) alias.tail = "public";
+  }
   const size_t offset = alias.hashtag ? 1 : 0;
   const size_t length = strlen(alias.tail);
   if (size <= offset + length) return false;
@@ -64,14 +70,20 @@ bool resolveCompanionChannelKey(const char* name, uint8_t secret[32], Hash hash)
   if (memcmp(secret, app_key, sizeof(app_key)) != 0) return true; // Custom PSK.
   char canonical[32];
   if (!companionChannelCanonicalName(name, canonical, sizeof(canonical))) return false;
-  hash(secret, 16, reinterpret_cast<const uint8_t*>(canonical), strlen(canonical));
+  if (!strcmp(canonical, "Public")) {
+    memcpy(secret, mesh::FLOOD_PUBLIC_CHANNEL_SECRET, sizeof(mesh::FLOOD_PUBLIC_CHANNEL_SECRET));
+  } else {
+    hash(secret, 16, reinterpret_cast<const uint8_t*>(canonical), strlen(canonical));
+  }
   return true;
 }
 
 inline int companionChannelReceivePriority(const char* name, uint8_t origin,
-                                          bool radio2_defined = true) {
+                                          bool radio2_defined = true, bool on_sync = false) {
   const auto alias = parseCompanionChannelAlias(name);
   if (alias.kind == CompanionChannelKind::Invalid) return -1;
+  // Sync reception never falls back to an unprefixed chat with the same key.
+  if (on_sync) return alias.kind == CompanionChannelKind::Radio2 ? 0 : -1;
   if (radio2_defined) {
     if (alias.kind == CompanionChannelKind::Meshtext) return -1;
     if (alias.kind == CompanionChannelKind::Radio2) return origin == 1 ? 0 : -1;

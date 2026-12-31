@@ -1912,7 +1912,9 @@ uint32_t RadioLibWrapper::getProfileAirtime(uint8_t profile, int len, uint8_t cr
 #endif
   // W12 scanner handoff and RXPS call back here with an explicit coding rate.
   // Keep those estimates off SPI and avoid re-entering the virtual estimator.
-  if (!_profiles.enabled() && profile == 0 && cr == 0) return getEstAirtimeFor(len);
+  // Admission can run before the physical switch from sync to data (or
+  // back). Use the scheduled modem parameters for that estimate.
+  if (!_profiles.needsScanService() && profile == 0 && cr == 0) return getEstAirtimeFor(len);
 #if MESH_ENABLE_FHSS
   const auto p = _profiles.physicalParams(profile);
 #else

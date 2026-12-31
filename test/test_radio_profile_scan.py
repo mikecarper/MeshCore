@@ -299,6 +299,7 @@ int main() {
     auto& h=w._profiles.hopping;
     mesh::HopPlan plan;
     plan.count=50; plan.seed=seed; plan.sync_channel=channel;
+    if (seed==123624U) plan.sync_bw_hz=500000;
     unsigned base=millis();
     h.start(plan,mesh::FrequencyHopping::Mode::Follow,base);
     h.beginSync(base,0);
@@ -315,10 +316,12 @@ int main() {
     w.serviceProfileScan();
     const auto sync=w._cur_freq;
     assert(sync==plan.centerHz(channel)/1000000.f);
+    assert(w._cur_bw==plan.bandwidth(true));
     elapsed_us=(edge-16)*1000ULL;
     w.serviceProfileScan();
     const auto next=w._cur_freq;
     assert(next==h.frequencyHz(first)/1000000.f && millis()<edge-6);
+    assert(w._cur_bw==125);
     assert(h.slot()==h.syncSlot() && !h.canStart(millis(),true));
     elapsed_us=(edge+10)*1000ULL;
     w.serviceProfileScan();
@@ -331,9 +334,10 @@ int main() {
     elapsed_us=(edge+h.cycleMs()-16)*1000ULL;
     w.serviceProfileScan();
     assert(w._cur_freq==sync && h.targetMHz()==next);
+    assert(w._cur_bw==plan.bandwidth(true));
     w.packet=false;
     w.serviceProfileScan();
-    assert(w._cur_freq==next);
+    assert(w._cur_freq==next && w._cur_bw==125);
   }
   {
     RadioLibWrapper w;

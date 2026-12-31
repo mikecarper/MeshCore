@@ -87,6 +87,7 @@ nav:
           - Battery recovery by board: battery_monitoring.md
           - radio_profiles.md
           - LoRa frequency hopping (FHSS): fhss.md
+          - US FHSS with 50 data hops and 500 kHz sync: fhss_us_50.md
           - FHSS channel planner: fhss_planner.md
           - radio_presets.md
           - radio_agc.md

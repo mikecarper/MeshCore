@@ -736,8 +736,16 @@ automatic hashtag key:
 ```text
 #emergency       -> hashtag key for #emergency
 #r2-emergency    -> the same key for #emergency
+#r2-public       -> built-in MeshCore Public key
+#r2-hash-public  -> hashtag key for #public
 #mt-emergency    -> the same key for #emergency only in MeshCore fallback mode
 ```
+
+**Public and `#public` are separate chats.** Use the two exact lowercase
+aliases above in the app's hashtag editor. They keep distinct app keys so
+you can keep the original chats as well. Existing automatic `#r2-public`
+slots now reach built-in Public. Add `#r2-hash-public` to reach the hashtag
+chat previously selected by `#r2-public`. Neither name changes RF settings.
 
 Only the app's automatic, name-derived hashtag key is normalized; a supplied
 private key is not replaced. Non-hashtag names such as `r2-Private` also retain
@@ -752,7 +760,9 @@ at startup, including after a firmware update;
 they do not retune saved RF settings. Channel-save failure does not leave a
 partial crossing-policy change.
 
-When radio2 is configured (`rx` or `rxtx`), `r2-` binds the channel to radio2 for
+During [FHSS](fhss.md#companion-chats-on-the-sync-frequency), `r2-` binds
+the group to the plan's sync frequency. A temporary pause suspends these
+chats. Outside FHSS, when radio2 is configured (`rx` or `rxtx`), `r2-` binds the channel to radio2 for
 both send and receive, including emergency retransmissions. It overrides global
 crossing and cannot be changed with `set tx.channel`; rename the channel to
 remove the binding. RX-only radio2 cannot send. If radio2 is off/unconfigured,
