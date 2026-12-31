@@ -612,8 +612,17 @@ bool FleetCommand::withinRadius(int32_t center_latitude_e6, int32_t center_longi
           * longitude_sine * longitude_sine;
   if (haversine < 0) haversine = 0;
   else if (haversine > 1) haversine = 1;
+#if MESH_COMPACT_GPS_MATH
+  // sin²(d / 2R) is increasing up to the antipode. Compare in that
+  // domain so constrained images can omit atan2 and the square roots.
+  const double half_angle = double(radius_meters) / (2 * 6371008.8);
+  if (half_angle >= 1.5707963267948966) return true;
+  const double limit = gpsmath::boundedSine(half_angle);
+  return haversine <= limit * limit;
+#else
   const double distance = 2 * 6371008.8 * atan2(sqrt(haversine), sqrt(1 - haversine));
   return distance <= double(radius_meters);
+#endif
 }
 
 bool FleetCommand::commandAllowed(const char* command) {

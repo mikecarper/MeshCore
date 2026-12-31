@@ -159,6 +159,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     self.assertEqual(older["flags"], current["flags"])
                     self.assertEqual(older["release_args"], current["release_args"])
                     self.assertIn("-DMESH_STM32_COMPACT_PREFS_CORE=1", current["flags"])
+                    self.assertTrue(TIGHT_SLOT_FLAGS <= set(shlex.split(current["flags"])))
                     inline = recipe(target, sensor_profile=profile, embedded="2.4.13")
                     self.assertNotIn("--ota-repeater", inline["release_args"])
                     self.assertNotIn("-DMESH_NRF52_COMPACT_ASSERT=1", inline["flags"])
@@ -363,8 +364,12 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     self.assertIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
                     self.assertIn("-DMESH_CLI_SHARE_ERROR_PREFIXES=1", flags)
                     self.assertIn("-DMESH_COMPACT_DEBUG_FORMATS=1", flags)
+                    self.assertIn("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1", flags)
+                    self.assertIn("-fjump-tables", flags)
+                    self.assertIn("-ftree-switch-conversion", flags)
                 else:
                     self.assertNotIn("-DMESH_COMPACT_DEBUG_FORMATS=1", flags)
+                    self.assertNotIn("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1", flags)
                 self.assertEqual(set(flags) & TIGHT_SLOT_FLAGS,
                                  TIGHT_SLOT_FLAGS if target == "Mesh_pocket_companion_radio_full" else set())
                 if target in ("WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full"):

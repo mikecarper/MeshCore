@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the C3 compact-held-DM policy through the real Companion methods."""
+"""Run compact held DMs through the real Companion methods."""
 
 from pathlib import Path
 import subprocess
@@ -21,6 +21,11 @@ def block(text, signature):
 
 
 class CompactHeldDmTest(unittest.TestCase):
+    def test_heltec_v2_ble_keeps_all_held_slots_with_fhss(self):
+        config = (ROOT / "variants/heltec_v2/platformio.ini").read_text()
+        ble = config.split("[env:Heltec_v2_companion_radio_ble]", 1)[1].split("\n[", 1)[0]
+        self.assertIn("-D ONE_KEY_DM_COMPACT_HELD=1", ble)
+
     def test_independent_capacity_fifo_promotion_metadata_ack_and_retry_dedup(self):
         source = (ROOT / "examples/companion_radio/MyMesh.cpp").read_text()
         header = (ROOT / "examples/companion_radio/MyMesh.h").read_text()

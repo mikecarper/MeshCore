@@ -67,6 +67,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS"
                                                 cwd=ROOT, text=True)
                 self.assertIn("-DEXISTING=1", flags)
                 self.assertEqual("-include variants/lilygo_tbeam_universal/CompactArduinoLog.h" in flags, compact)
+                self.assertEqual("-DMESH_COMPACT_GPS_MATH=1" in flags, compact)
                 if compact:
                     self.assertIn("-DMESH_FHSS_COOPERATIVE_STORAGE=1", flags)
                     self.assertNotIn("MESH_FHSS_ONLY", flags)

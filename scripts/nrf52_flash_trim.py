@@ -370,9 +370,12 @@ def install(build_env):
                                                           definitions.get("MESH_CLI_SHARE_REPLIES")))
     if shared_copies and not build_env.get("MESH_DIRECT_REPLIES_ACTIVE"):
         build_env.AddBuildMiddleware(compile_shared_cli_replies, "*CommonCLI.cpp")
-    if (rak_repeater and build_env["PIOENV"] == "RAK_4631_repeater_gps_power"
-            and _enabled(values.get("RAK_4631"))
-            and _enabled(values.get("MESH_RAK_REPEATER_OTA_CLI_PACKING"))
+    # The tight Full and Reduced images share the reviewed FreeRTOS port
+    # outside LTO to keep its assembly literal loads in range.
+    if (rak_repeater and _enabled(values.get("RAK_4631"))
+            and build_env["PIOENV"] in ("RAK_4631_repeater_gps_power", "RAK_4631_repeater",
+                                       "RAK_4631_repeater_unified_lora_ota")
+            and _enabled(values.get("MESH_STM32_COMPACT_PREFS_CORE"))
             and not any("HIL" in name for name in values)):
         install_ota_pacing_size(build_env, port_only=True)
     if not infrastructure:

@@ -331,9 +331,13 @@ char* other(char* destination, const char* source) { return strcpy(destination, 
 
         gps = "RAK_4631_repeater_gps_power"
         packed = "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+        compact = "-DMESH_STM32_COMPACT_PREFS_CORE=1"
         for target, flags, expected in (
-                (gps, [packed], True), (gps, [], False),
-                (gps, [packed, "-DMESH_HIL=0"], False),
+                (gps, [packed, compact], True), (gps, [], False),
+                (gps, [packed, compact, "-DMESH_HIL=0"], False),
+                ("RAK_4631_repeater", [compact], True),
+                ("RAK_4631_repeater_unified_lora_ota", [compact], True),
+                ("RAK_4631_repeater_ethernet", [compact], False),
                 ("RAK_4631_repeater", [packed], False)):
             with self.subTest(target=target, flags=flags):
                 repeater = BuildEnvironment(BUILD_FLAGS=["-DRAK_4631=1", *flags],

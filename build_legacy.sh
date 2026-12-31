@@ -4345,9 +4345,9 @@ apply_esp32_fhss_size_profile() {
   if [ "$ESP32_FULL_BUILD" = 1 ]; then
     case "$target" in
       tbeam_repeater_observer_mqtt|tbeam_room_server_observer_mqtt)
-        # Share the Arduino timestamp and omit repeated log source locations.
-        # Both radio profiles and the full aligned LoRa OTA manifest still fit.
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -include variants/lilygo_tbeam_universal/CompactArduinoLog.h"
+        # Use the bounded GPS functions for valid coordinates and share
+        # the Arduino timestamp. Reserve space for the aligned OTA manifest.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1 -include variants/lilygo_tbeam_universal/CompactArduinoLog.h"
         record_build_reduction "Arduino C and C++ logs omit source locations and function names"
         ;;
       ebyte_eora-s3_repeater|ebyte_eora-s3_repeater_observer_mqtt|\
@@ -4549,7 +4549,7 @@ apply_nrf52_slot_size_flags() {
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-caller-saves -fno-tree-dominator-opts -fno-reorder-blocks -fno-tree-loop-im -fno-tree-pre -fno-tree-slsr -fno-code-hoisting"
 }
 
-# Only the Full GPS Power and MeshPocket images need this second set.
+# Keep the constrained RAK4631 and MeshPocket applications inside 696 KiB.
 apply_nrf52_tight_slot_flags() {
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-optimize-sibling-calls -fno-tree-ccp -fno-move-loop-invariants -fno-guess-branch-probability"
 }
@@ -4596,6 +4596,7 @@ apply_rak_full_size_profile() {
     rak_4631_repeater_gps_power:full)
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_PREFS_CORE=1"
+        apply_nrf52_tight_slot_flags
       fi
       ;;
   esac
@@ -4675,7 +4676,6 @@ apply_rak_full_size_profile() {
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1 -DMESH_CLI_COMPACT_REPLIES=1"
           record_build_reduction "CLI replies use concise wording; commands and settings retained"
           apply_nrf52_slot_size_flags
-          apply_nrf52_tight_slot_flags
         fi
       fi
       if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota || "${1,,}" == rak_4631_room_server_* ]]; then
@@ -5142,6 +5142,9 @@ apply_companion_radio_full_profile() {
     if [ "$env_name" = "Mesh_pocket_companion_radio_full" ]; then
       # Fit the complete Reader, displays and transports in the 696 KiB slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1 -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_COMPACT_DEBUG_FORMATS=1"
+      # Allow GCC to compact switches. Like RAK4631, this SX1262 samples
+      # RSSI for Morse and does not use the raw bit capture interface.
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fjump-tables -ftree-switch-conversion -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1"
       apply_nrf52_tight_slot_flags
       record_build_reduction "CLI replies use concise wording; commands and settings retained"
     fi
@@ -5279,7 +5282,7 @@ apply_companion_radio_full_profile() {
       # stays in ordinary DRAM and keeps 128 receive frames while active.
       # 36 FAST and 40 SLOW frames leave DRAM for the UI and game inbox.
       append_platformio_build_unflags "-DOFFLINE_QUEUE_SIZE=256"
-      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512"
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOFFLINE_QUEUE_SIZE=254 -DCOMPANION_EXCLUSIVE_WIFI_BLE=1 -DOTA_SHARED_COMPANION_QUEUE=1 -DCOMPANION_RTC_FAST_OFFLINE_FRAMES=36 -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=40 -DMESH_TERMINAL_INITIAL_OUTPUT_CAPACITY=512 -DONE_KEY_DM_COMPACT_HELD=1"
       record_build_reduction \
         "Cardputer Full: USB plus selected WiFi or Bluetooth; 254 offline frames normally, 128 during mOTA"
       record_build_reduction \
@@ -5417,7 +5420,7 @@ apply_companion_radio_full_profile() {
           "companion.capacity limited to 100 contacts, 8 channels, and 16 queued frames by measured internal DRAM"
         if [ "${env_name,,}" = heltec_v2_companion_radio_full ]; then
           # Retain all 16 frames while freeing static DRAM for classic Wi-Fi/BLE.
-          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=8"
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_RTC_SLOW_OFFLINE_FRAMES=12"
         fi
       fi
       ;;

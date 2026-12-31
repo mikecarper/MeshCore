@@ -235,6 +235,18 @@ int main() {
   assert(Fleet::withinRadius(90000000, 0, 1, 90000000, 180000000));
   assert(!Fleet::withinRadius(0, 0, 111195, 0, 1000000));
   assert(Fleet::withinRadius(0, 0, 111196, 0, 1000000));
+  assert(!Fleet::withinRadius(0, 0, 20015114, 0, 180000000));
+  assert(Fleet::withinRadius(0, 0, 20015115, 0, 180000000));
+  assert(Fleet::withinRadius(0, 0, Fleet::MaxRadiusMeters, 0, 180000000));
+  assert(!Fleet::withinRadius(0, 0, Fleet::MaxRadiusMeters + 1, 0, 0));
+  assert(!Fleet::withinRadius(0, 0, Fleet::MaxRadiusMeters, 90000001, 0));
+  // Compare the two builds immediately below and above the exact
+  // equatorial distance, including near-zero and near-antipodal arcs.
+  for (int lon = 10; lon < 180000000; lon += 7919) {
+    const uint32_t meters = uint32_t(lon * 0.000001 * 0.017453292519943295 * 6371008.8);
+    putchar('0' + Fleet::withinRadius(0, 0, meters, 0, lon));
+    putchar('0' + Fleet::withinRadius(0, 0, meters + 1, 0, lon));
+  }
   for (int lat = -90; lat <= 90; ++lat) {
     mesh::TelemetryHistory history;
     for (int i = 0; i < 24; ++i) {

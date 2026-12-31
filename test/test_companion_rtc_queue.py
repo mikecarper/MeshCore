@@ -279,7 +279,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         self.check_fifo(256, 0, 'ESP32S3')
 
     def test_classic_full_retains_all_16_frames_and_clears_rtc(self):
-        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 8), ('LILYGO_TLORA', 14)):
+        for board, slow in (('MESHADVENTURER', 12), ('HELTEC_LORA_V2', 12), ('LILYGO_TLORA', 14)):
             with self.subTest(board=board, slow=slow):
                 self.check_fifo(16, slow, 'ESP32', fast=0, board=board)
 
@@ -330,6 +330,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
         usb = config.split('[env:Meshadventurer_companion_radio_usb]', 1)[1].split('\n[', 1)[0]
         boosted = config.split('[env:Meshadventurer_m33s_companion_radio_ble]', 1)[1].split('\n[', 1)[0]
         self.assertNotIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES', ble)
+        self.assertIn('-D ONE_KEY_DM_COMPACT_HELD=1', ble)
         self.assertIn('-D MESH_NOTIFY_RTC_SETTINGS=1', ble)
         self.assertNotIn('COMPANION_RTC_SLOW_OFFLINE_FRAMES', usb)
         self.assertIn('extends = env:Meshadventurer_companion_radio_ble', boosted)
@@ -409,7 +410,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                 ('Heltec_v3_companion_radio_usb', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_ble', 0, 0, 350, 256),
                 ('Heltec_v3_companion_radio_wifi', 0, 0, 350, 256),
-                ('Heltec_v2_companion_radio_full', 0, 8, 100, 16),
+                ('Heltec_v2_companion_radio_full', 0, 12, 100, 16),
                 ('Heltec_Wireless_Tracker_companion_radio_full', 34, 36, 150, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_full', 32, 32, 350, 256),
                 ('DFRobot_LoRaWAN_ESP32S3_companion_radio_ble', 0, 0, 350, 256),
@@ -452,6 +453,7 @@ class CompanionRtcQueueTests(unittest.TestCase):
                     if target.startswith('DFRobot_'):
                         self.assertEqual(flags.get('COMPANION_EXCLUSIVE_WIFI_BLE'), '1')
                 elif target == 'M5Stack_Cardputer_Adv_companion_radio_full':
+                    self.assertEqual(flags.get('ONE_KEY_DM_COMPACT_HELD'), '1')
                     self.assertEqual(flags.get('OTA_SHARED_COMPANION_QUEUE'), '1')
                     self.assertEqual(flags.get('COMPANION_EXCLUSIVE_WIFI_BLE'), '1')
                 else:
