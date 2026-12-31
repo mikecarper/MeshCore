@@ -161,6 +161,40 @@ int main() {
   assert(radio.setBandwidth(w._cur_bw)==RADIOLIB_ERR_NONE);
   assert(bus.modulation[1]==RADIOLIB_SX126X_LORA_BW_125_0);
   assert(radio.getTimeOnAir(37)==106752 && radio.getTimeOnAir(240)==403712);
-  assert(!w.startSendRaw(frame,240) && h.airtimeBlocks()==1 && !h.dataStarts());
-  assert(w.startSendRaw(frame,37) && h.dataStarts()==1);
+  // Cross a data boundary in the 902-928 MHz band. The modem finishes
+  // on the starting frequency while the logical clock keeps advancing.
+  const auto slot=h.slot();
+  const auto startFreq=w._cur_freq;
+  assert(w.startSendRaw(frame,240) && !h.airtimeBlocks() && h.dataStarts()==1);
+  assert(bus.length==240 && !memcmp(bus.fifo,frame,240));
+  now=12800; h.tick(now);
+  assert(!w.isSendComplete() && w.state==STATE_TX_WAIT && w._cur_freq==startFreq);
+  now=12814; bus.done=true;
+  assert(w.isSendComplete() && h.lastTxSlot()==slot && h.slot()==slot+1);
+  assert(w._cur_freq!=h.targetMHz());
+  bus.done=false;
+  // Return to the schedule without retransmitting the long packet.
+  now=13215; h.tick(now);
+  w._cur_freq=h.targetMHz();
+  assert(radio.setFrequency(w._cur_freq)==RADIOLIB_ERR_NONE);
+  // Three 37-byte tagged packets occupy 321 ms of estimated airtime.
+  // Enforce the gap at the driver and reject an oversized follow-up.
+  for (unsigned i=0;i<3;++i) {
+    const uint32_t start=13215+i*112;
+    now=start;
+    h.tick(now);
+    uint8_t packet[37]={0x12,0};
+    h.wrapData(packet,32);
+    assert(packet[0]==(i ? h.ContinuationMarker : h.DataMarker));
+    if (i) assert(!w.startSendRaw(frame,240));
+    assert(w.startSendRaw(packet,37) && h.lastTxSlot()==slot+2);
+    assert(bus.length==37 && !memcmp(bus.fifo,packet,37));
+    now=start+107; bus.done=true;
+    assert(w.isSendComplete());
+    bus.done=false;
+    h.tick(now);
+    assert(!w.startSendRaw(packet,37));
+  }
+  now+=5; h.tick(now);
+  assert(!w.startSendRaw(frame,37) && h.dataStarts()==4);
 }

@@ -1307,8 +1307,9 @@ void Dispatcher::loop() {
           failOutboundTransmit();
           return;
         }
-        if (!profiles->hopping.canStart(_ms->getMillis(), getCADEnabled(),
-                                        isSyncChat(outbound))) return;
+        // A retained retry gets a fresh opening, never the tail of a burst.
+        if ((!isSyncChat(outbound) && profiles->hopping.inBurst()) ||
+            !profiles->hopping.canStart(_ms->getMillis(), getCADEnabled(), isSyncChat(outbound))) return;
       }
 #endif
       if (!restoreOutboundTxOverrides()) {
@@ -1825,7 +1826,7 @@ void Dispatcher::checkRecv() {
       const int wire_len = len;
 #if MESH_ENABLE_FHSS
       const bool tagged = profile == 0 && profiles && profiles->hoppingActive()
-          && raw[0] == FrequencyHopping::DataMarker;
+          && FrequencyHopping::dataMarker(raw[0]);
       if (tagged) {
         if (!_radio->profiles()->hopping.unwrapData(raw, len)) {
           _radio->onReceiveProcessed();
@@ -2198,32 +2199,31 @@ void Dispatcher::checkSend() {
     return;
   }
   
-  // Discard work bound to an expired/changed profile before it can be retuned
-  // onto a different channel. This also retires its retry ownership normally.
+  // Reschedule in place to preserve priorities, FIFO order, retry state
+  // and expiry. Inspect each entry at most once at this selection time.
   Packet* pending = _mgr->peekNextOutbound(now);
-#if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
-  if (pending && pending->w12_pre_tx_deadline && int32_t(now-pending->w12_pre_tx_deadline)>=0) {
-    outbound=_mgr->getNextOutbound(now);
-    failOutboundTransmit();
-    return;
-  }
-#endif
-  if (pending && !isPacketRadioCurrent(pending)) {
-    outbound = _mgr->getNextOutbound(now);
-    failOutboundTransmit();
-    return;
-  }
   int candidates = _mgr->getOutboundTotal();
 #if MESH_ENABLE_FHSS
   bool mixed_queue = false;
+  uint32_t hop_airtime = 0;
 #endif
-  while (pending) {
+  for (;;) {
+    // Recheck every candidate, including one exposed by a deferral.
+    if (pending && (!isPacketRadioCurrent(pending)
+#if defined(MESH_W12_PRAM_SEQ_TX_LAB) && MESH_W12_PRAM_SEQ_TX_LAB
+        || (pending->w12_pre_tx_deadline && int32_t(now - pending->w12_pre_tx_deadline) >= 0)
+#endif
+        )) {
+      outbound = _mgr->getNextOutbound(now);
+      failOutboundTransmit();
+      return;
+    }
 #if MESH_ENABLE_FHSS
     // A queued group waiting for sync must not hide a ready data send,
     // or vice versa. Keep ordinary queue deadlines, including during scan.
     auto* profiles = _radio->profiles();
     const bool sync_group = isSyncChat(pending);
-    if (SyncChats && profiles && profiles->hoppingActive() && candidates > 1
+    if (SyncChats && pending && profiles && profiles->hoppingActive() && candidates > 1
         && !profiles->hopping.canStart(now, getCADEnabled(), sync_group)
         && profiles->hopping.canStart(now, getCADEnabled(), !sync_group)) {
       if (!mixed_queue) {
@@ -2240,44 +2240,53 @@ void Dispatcher::checkSend() {
       if (!_mgr->deferOutbound(pending, now + 1)) return;
       --candidates;
       pending = _mgr->peekNextOutbound(now);
-      if (pending && !isPacketRadioCurrent(pending)) return;
+      if (!pending) return;
       continue;
     }
 #endif
-    if (pending->getPayloadType() != PAYLOAD_TYPE_OTA) break;
-    const uint32_t remaining = otaQuietRemaining(pending->radio_profile,
-        pending->radio_generation, now);
-    if (!remaining) break;
-    // Preserve priority and retry ownership while allowing another profile
-    // or ordinary traffic through. Recheck live speed changes within 100 ms.
-    if (candidates-- <= 0 || !_mgr->deferOutboundForPacing(pending, now,
-        now + (remaining > 100 ? 100 : remaining))) return;
-    pending = _mgr->peekNextOutbound(now);
-    if (!pending) return;
-    if (!isPacketRadioCurrent(pending)) {
-      outbound = _mgr->getNextOutbound(now);
-      failOutboundTransmit();
-      return;
-    }
-  }
-  if (!millisHasNowPassed(next_tx_time)) return;
-#if MESH_ENABLE_FHSS
-  if (auto* profiles = _radio->profiles()) {
-    if (profiles->hopping.needsStart()) profiles->hopping.requestStart(now, getCADFailRetryDelay());
-    if (!profiles->hopping.canStart(now, getCADEnabled(), isSyncChat(pending))) return;
-    if (pending && profiles->hopping.limited()) {
-      const uint32_t ms = _radio->getProfileAirtime(0, FrequencyHopping::wireSize(pending->getRawLength()));
-      if (!profiles->hopping.permitsAirtime(now, ms)) {
-        // A frame longer than the entire allowance can never fit.
-        if (!ms || ms > FrequencyHopping::SlotMs) {
-          outbound = _mgr->getNextOutbound(now);
-          failOutboundTransmit();
-        } else _mgr->deferOutbound(pending, now + FrequencyHopping::TxClose);
-        return;
+    if (pending && pending->getPayloadType() == PAYLOAD_TYPE_OTA) {
+      const uint32_t remaining = otaQuietRemaining(pending->radio_profile,
+          pending->radio_generation, now);
+      if (remaining) {
+        // Recheck live speed changes within 100 ms. Only OTA quiet time
+        // pauses the packet's queue expiry.
+        if (candidates-- <= 0 || !_mgr->deferOutboundForPacing(pending, now,
+            now + (remaining > 100 ? 100 : remaining))) return;
+        pending = _mgr->peekNextOutbound(now);
+        if (!pending) return;
+        continue;
       }
     }
-  }
+    if (!millisHasNowPassed(next_tx_time)) return;
+#if MESH_ENABLE_FHSS
+    if (profiles) {
+      auto& hop = profiles->hopping;
+      if (hop.needsStart()) hop.requestStart(now, getCADFailRetryDelay());
+      if (!hop.canStart(now, getCADEnabled(), sync_group)) return;
+      if (pending && !sync_group && (hop.limited() || hop.inBurst())) {
+        const int len = pending->getRawLength();
+        const int wire = FrequencyHopping::wireSize(len);
+        hop_airtime = validRadioAirtime(_radio->getProfileAirtime(0, wire));
+        if (!hop_airtime) {
+          outbound = _mgr->getNextOutbound(now);
+          failOutboundTransmit();
+          return;
+        }
+        // A long frame or one without room for a tag needs a fresh slot.
+        // Look past it now, before the short follow-up window closes.
+        if ((hop.inBurst() && wire == len) ||
+            !hop.canStart(now, getCADEnabled(), false, hop_airtime) ||
+            !hop.permitsAirtime(now, hop_airtime)) {
+          if (candidates-- <= 0 || !_mgr->deferOutbound(pending, hop.nextBoundary())) return;
+          pending = _mgr->peekNextOutbound(now);
+          if (!pending) return;
+          continue;
+        }
+      }
+    }
 #endif
+    break;
+  }
   updateTxBudget();
 
   uint32_t est_airtime = validRadioAirtime(pending && _radio->profiles()
@@ -2360,7 +2369,7 @@ void Dispatcher::checkSend() {
   // needs no TX window, but must still recheck ownership below.
   if (channel != ChannelAdmission::DropSlowCad && _radio->profiles()
       && !_radio->profiles()->hopping.canStart(_ms->getMillis(), false,
-           isSyncChat(pending))) return;
+           isSyncChat(pending), hop_airtime)) return;
 #endif
   if (channel == ChannelAdmission::Wait || channel == ChannelAdmission::WaitPassive) {
 #if defined(MESH_ESPNOW_TXSYNC_LAB)

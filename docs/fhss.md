@@ -379,24 +379,46 @@ Slot 0 becomes available for data.
 
 ### Slot timing and transmission
 
-Each slot lasts **400 ms**. Ordinary packets can start 10–19 ms into a
-data slot. A missed window leaves the packet queued. A long packet stays
-on its starting frequency until it finishes. The radio skips elapsed slots
-and rejoins the current one. This also applies to time exchanges.
+Each slot lasts **400 ms**. The first data packet starts 10-19 ms into
+the slot. The same radio can send more tagged packets on that frequency
+if each starts 5-19 ms after the estimated end of the previous packet
+and finishes by 384 ms. The last 16 ms allow for retuning. The receiver
+listens for another preamble after each packet. Channel checks, radio
+turnaround, retries and airtime limits can reduce the number that fit.
+
+For example, at 125 kHz, SF7, CR 4/5 and a 32-symbol preamble, three
+37-byte packets can start at 15, 127 and 239 ms and finish by 346 ms.
+A fourth waits for another hop. Count the entire transmitted frame.
+
+The sender checks ready packets in priority order. If a packet needs
+more time than remains, the sender can skip it and send a shorter one.
+Skipped packets keep their priority, queue order and expiry, and become
+eligible again at the next slot boundary. Equal-priority packets that
+fit keep their original order. Messages can therefore arrive out of order.
+
+**Only the first packet can run long.** A single oversized packet
+finishes on the starting frequency. It cannot follow a short packet
+in that slot or start a burst. The clock keeps running, so the radio
+skips elapsed slots and rejoins the current one. Time exchanges can
+also span boundaries. Fixed sync chats keep their own transmit rules.
 
 For example, a simulated SX1262 transmission of 255 raw bytes at 125 kHz,
 SF12 and CR 4/5 with a 32-symbol preamble took 9.806 seconds and crossed
 24 boundaries. MeshCore headers and paths reduce the application payload.
 This long-frame simulation uses a band outside 902-928 MHz.
 
-**Data airtime in 902-928 MHz.** The radio checks the estimated duration
-of each data transmission, including retries, before starting the modem.
-It allows at most 400 ms per center in a 20-second window for nominal
-data widths below 250 kHz and a 10-second window for wider settings.
-Each start costs its full estimated airtime rounded up to milliseconds
-until one window after the estimated end. A packet over 400 ms cannot
-start. A temporary limit leaves queued work for a later slot. Retuning
-and changing the plan retain the history. Rebooting clears it.
+**Data airtime in 902-928 MHz.** Short packets and retries share 400 ms
+per frequency in a 20-second window for nominal widths below 250 kHz
+or a 10-second window for wider settings. The radio rounds each estimate
+up to milliseconds and keeps the entire burst charged until one window
+after the last estimated end. It defers a packet that needs more time
+than remains. Retuning and changing the plan retain this history.
+Rebooting clears it.
+
+The firmware allows a packet over 400 ms on a frequency with no remaining
+charges. It reserves that frequency for the full estimated transmission
+and one window afterward. **Such a packet exceeds the 400 ms occupancy
+threshold in the [US FHSS check](fhss_us_50.md#3-verify-the-data-hops).**
 
 The guard uses centers rounded to kHz and nominal bandwidth. It does not
 measure RF occupancy or regulate the fixed sync mode. Verify both modes
@@ -505,8 +527,8 @@ send the usual 14-byte time reply without a request. It needs valid time
 from GPS, a physical USB time command or MQTT/NTP. Passive followers and
 radios using only a local clock never send pulses.
 
-The interval measures **local radio silence**. A data transmission or an
-accepted tagged data sample restarts the timer. A leader keeps its own
+The interval measures **local radio silence**. A data transmission, an
+accepted tagged data sample or a matching continuation restarts the timer. A leader keeps its own
 phase when it hears matching data. Matching requests and accepted replies
 also restart the timer. Ordinary chats on sync, untagged receptions and
 other networks' packets have no effect.
@@ -528,7 +550,7 @@ lock expires first, normal acquisition resumes.
 
 ### Timing from ordinary packets
 
-Only hopped data with a matching tag can supply timing. On a data
+Only the first tagged packet of a burst can supply timing. On a data
 channel, the receiver looks up the frequency in the shuffled
 hop sequence. It subtracts the packet airtime and the 15 ms midpoint of
 the transmit window from the local receive completion time. This estimates
@@ -556,7 +578,7 @@ since the previous sample and adds that interval to the timeout, up to
 `get fhss.sync` shows `hold_s=480`. The radio can then stay locked for
 eight minutes of silence. The value stays fixed during silence.
 
-Matching tagged data and valid time replies count. FHSS time requests, duplicates
+Matching opening packets and valid time replies count. Continuations, FHSS time requests, duplicates
 and rejected samples earn no extra time. A confirmed drift correction
 resets the timeout to three minutes. Successfully sending a pulse renews
 the sender's schedule without increasing the timeout. When the timeout
@@ -571,7 +593,7 @@ data-only estimate or a schedule started without trusted time gets
 In `auto` and `follow`, a locked radio normally tracks errors up to 16 ms.
 An idle receiver can tune to the next hop 16 ms before a data slot ends.
 This gives it time to catch a peer whose preamble starts just before
-the local boundary. The transmit window stays at 10-19 ms.
+the local boundary. The opening packet still starts at 10-19 ms.
 
 After 10 seconds without an accepted timing sample it also looks for
 peers up to **200 ms early or late**. An automatic node that started its
@@ -717,7 +739,9 @@ for the `FHSS replaces Radio2` entry before updating a dual-profile node.
 `-fhss-` variant to use FHSS in its place. This works on the RAK 3x72,
 Tiny Relay, Wio-E5 and Wio-E5 Mini USB Companions and the Wio-E5 Mini
 repeater. Use `set fhss off` for fixed-frequency operation. The compact
-build keeps the same filesystem boundary. On the Mini repeater,
+build keeps the same filesystem boundary. The Mini repeater uses shorter
+acknowledgments and errors. Use the matching `get` command to confirm a change.
+On the Mini repeater,
 `get fhss.sync` reports sync state, frequency, cycle length, channel and
 slot. Check the sync bandwidth in `get fhss` and use `get fhss.stats`
 for timing rejections and lock counts.
@@ -757,11 +781,13 @@ firmware that only reads FHS1–FHS3, run `set fhss.pulse default` to
 save the plan in its previous format.
 
 **Hopped data.** A routed frame of up to 250 bytes on a data hop gets
-a five-byte outer header, `FD` followed by the little-endian plan tag.
+a five-byte outer header. Its first byte is `FD` for an opening packet
+or `FC` for a continuation. The little-endian plan tag follows.
 The receiver checks the captured frequency and tag before handing the
 original frame to MeshCore. Larger frames stay within the 255-byte radio
-limit by retaining their ordinary format. They supply no timing. Older
-experimental FHSS firmware cannot decode the new tagged data. Update
+limit by retaining their ordinary format. They go alone and supply no
+timing. A continuation never sets the clock, even if the opening packet
+was missed. Older experimental firmware can miss continuations. Update
 all hopping radios together. Fixed-frequency MeshCore traffic on sync
 never receives this header.
 

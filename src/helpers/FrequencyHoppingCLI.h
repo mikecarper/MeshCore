@@ -209,24 +209,25 @@ inline bool changesRadio(const char* command) {
 inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* reply, size_t size) {
   const Command key = match(command);
   if (key == Command::Unknown) return false;
+  // Reuse short replies on the Mini to keep the 240 KiB app slot.
+  // The corresponding get commands still return the configured values.
+  auto error = [&](const char* detail, const char* compact) {
+    snprintf(reply, size, "Err - %s", MESH_MINI_FHSS_REPEATER ? compact : detail);
+    return true;
+  };
   const bool set_scan = key == Command::SetScan;
   const bool set_pulse = key == Command::SetPulse;
   auto* profiles = radio.profiles();
-  if (!profiles) {
-    snprintf(reply, size, "Err - FHSS unsupported");
-    return true;
-  }
+  if (!profiles) return error("FHSS unsupported", "radio");
   auto& hop = profiles->hopping;
-  if (key == Command::Network) {
-    snprintf(reply, size, "> %lu", (unsigned long)hop.plan.network);
+  if (key == Command::Network || key == Command::Scan || key == Command::Pulse) {
+    const uint32_t value = key == Command::Network ? hop.plan.network :
+        key == Command::Scan ? hop.scan_seconds : hop.pulse_seconds;
+    snprintf(reply, size, "> %lu", (unsigned long)value);
     return true;
   }
   if (key == Command::Stats) {
     hop.formatStats(reply, size, millis());
-    return true;
-  }
-  if (key == Command::Scan || key == Command::Pulse) {
-    snprintf(reply, size, "> %u", unsigned(key == Command::Scan ? hop.scan_seconds : hop.pulse_seconds));
     return true;
   }
   if (set_scan || set_pulse) {
@@ -236,13 +237,15 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     uint32_t seconds = set_scan ? FrequencyHopping::DefaultScanSeconds : FrequencyHopping::DefaultPulseSeconds;
     if (strcmp(value, "default") && (!HopPlan::number(value, seconds, false, 0)
         || seconds > limit)) {
+      if (MESH_MINI_FHSS_REPEATER) return error("timer", "value");
       snprintf(reply, size, "Err - fhss.%s 0-%u or default", name, limit);
     } else if (!save(fs, hop.plan, profiles->configuredHopMode(), set_scan ? seconds : hop.scan_seconds,
                      set_pulse ? seconds : hop.pulse_seconds)) {
-      snprintf(reply, size, "Err - FHSS save unconfirmed");
+      return error("FHSS save unconfirmed", "save");
     } else {
       (set_scan ? hop.scan_seconds : hop.pulse_seconds) = uint16_t(seconds);
-      snprintf(reply, size, "OK - FHSS %s %u s", name, unsigned(seconds));
+      if (MESH_MINI_FHSS_REPEATER) snprintf(reply, size, "OK");
+      else snprintf(reply, size, "OK - FHSS %s %u s", name, unsigned(seconds));
     }
     return true;
   }
@@ -278,9 +281,10 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     return true;
   }
   if (key == Command::Request) {
-    snprintf(reply, size, "%s", !hop.active() ? "Err - FHSS off" :
-        hop.mode == Mode::Follow ? "Err - passive follower" :
-        hop.requestTime(millis()) ? "OK - FHSS request pending" : "OK - already pending");
+    if (!hop.active()) return error("FHSS off", "mode");
+    if (hop.mode == Mode::Follow) return error("passive follower", "mode");
+    const char* pending = MESH_MINI_FHSS_REPEATER ? "OK" : "OK - FHSS request pending";
+    snprintf(reply, size, "%s", hop.requestTime(millis()) ? pending : "OK - already pending");
     return true;
   }
   if (key == Command::Get) {
@@ -312,20 +316,16 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
   if (key == Command::SetNetwork) {
     value = command + 17;
     if (!HopPlan::number(value, p.network, false, 0)) {
-      snprintf(reply, size, "Err - network 0-4294967295");
-      return true;
+      return error("network 0-4294967295", "value");
     }
     mode = profiles->configuredHopMode();
   } else if (!strcmp(value, "off")) mode = Mode::Off;
   else if (!strcmp(value, "leader")) mode = Mode::Leader;
   else if (!strcmp(value, "follow")) mode = Mode::Follow;
   else if (!strcmp(value, "default")) p = HopPlan{};
-  else if (!strcmp(value, "usa")) {
-    HopPlan::parse("51,122525,0,16,0,902.275,927.775,125/62.5,7,5", p);
-  }
-  else if (strcmp(value, "on") && strcmp(value, "auto") && !HopPlan::parse(value, p)) {
-    snprintf(reply, size, "Err - invalid FHSS plan or mode");
-    return true;
+  else if (strcmp(value, "on") && strcmp(value, "auto") &&
+           !HopPlan::parse(!strcmp(value, "usa") ? "51,122525,0,16,0,902.275,927.775,125/62.5,7,5" : value, p)) {
+    return error("invalid FHSS plan or mode", "value");
   }
   if (mode != Mode::Off && (profiles->primary_temporary || profiles->secondary_temporary
       || profiles->primary.protocol != RadioProfileProtocol::MeshCore
@@ -340,19 +340,18 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
       || radio.isOtaGfskActive()
 #endif
       )) {
-    snprintf(reply, size, "Err - requires normal MeshCore radio");
-    return true;
+    return error("requires normal MeshCore radio", "radio");
   }
   if (mode != Mode::Off && !valid(radio, p)) {
-    snprintf(reply, size, "Err - unsupported radio plan");
-    return true;
+    return error("unsupported radio plan", "radio");
   }
   if (!save(fs, p, mode, hop.scan_seconds, hop.pulse_seconds)) {
-    snprintf(reply, size, "Err - FHSS save unconfirmed");
-    return true;
+    return error("FHSS save unconfirmed", "save");
   }
   apply(*profiles, p, mode, millis());
-  snprintf(reply, size, "OK - FHSS %s%s", modeName(mode), RadioProfiles::SupportsSecondary && hop.active() ? ", radio2 suspended" : "");
+  if (MESH_MINI_FHSS_REPEATER) snprintf(reply, size, "OK");
+  else snprintf(reply, size, "OK - FHSS %s%s", modeName(mode),
+      RadioProfiles::SupportsSecondary && hop.active() ? ", radio2 suspended" : "");
   return true;
 }
 } } // namespace mesh::fhss

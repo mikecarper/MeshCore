@@ -4427,7 +4427,8 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
         || _profile_refresh_required || _profile_repair_required
         || _cur_freq != p.freq || _cur_bw != p.bw || _cur_sf != p.sf || _cur_cr != p.cr
         || _physical_preamble != p.preamble || !hop_airtime
-        || !_profiles.hopping.canStart(millis()) || !_profiles.hopping.permitsAirtime(millis(), hop_airtime)) {
+        || !_profiles.hopping.canStart(millis(), false, false, hop_airtime)
+        || !_profiles.hopping.permitsAirtime(millis(), hop_airtime)) {
       _board->onAfterTransmit();
       return false;
     }
@@ -4436,7 +4437,8 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   int err = _radio->startTransmit((uint8_t *) bytes, len);
   if (err == RADIOLIB_ERR_NONE) {
 #if MESH_ENABLE_FHSS
-    if (_profiles.hoppingActive()) _profiles.hopping.sent(millis(), hop_airtime);
+    if (_profiles.hoppingActive()) _profiles.hopping.sent(millis(), hop_airtime,
+        len && mesh::FrequencyHopping::dataMarker(bytes[0]));
 #endif
     state = STATE_TX_WAIT;
     _profiles.scan_health.hold(mesh::RadioProfileScanHealth::Transmit);

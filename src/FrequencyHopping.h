@@ -295,6 +295,9 @@ class FrequencyHopping {
   static constexpr uint8_t RequestBytes = 8, TimeBytes = 14;
   static constexpr uint32_t SlotMs = 400;
   static constexpr uint32_t TxOpen = 10, TxClose = 20, TxMid = (TxOpen + TxClose) / 2;
+  // Allow the peer to rearm RX between packets. Leave the last TrackMs
+  // for the usual early tuning of the next hop.
+  static constexpr uint32_t BurstGapMs = 5;
   static constexpr uint32_t AcquisitionMs = 90000;
   static constexpr uint32_t MinHoldMs = 180000, MaxHoldMs = 900000;
   static constexpr uint32_t RecoveryMs = 10000;
@@ -335,6 +338,7 @@ class FrequencyHopping {
   }
   uint32_t frequencyHz(uint8_t index) const { return plan.centerHz(order_[index]); }
   uint32_t cycleMs() const { return SlotMs * plan.count; }
+  uint32_t nextBoundary() const { return boundary_ + SlotMs; }
   uint32_t targetHz() const { return frequencyHz(watch_ == Scheduled ? index_ : watch_); }
   bool targetingSync() const { return (watch_ == Scheduled ? index_ : watch_) == sync_slot_; }
   float targetMHz() const { return targetHz() / 1000000.0f; }
@@ -401,6 +405,7 @@ class FrequencyHopping {
     recoveries_ = data_starts_ = tune_failures_ = 0;
     locks_ = losses_ = rejected_ = untagged_ = airtime_blocks_ = 0;
     last_tx_slot_ = 0;
+    burst_end_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
     sample_index_ = Scheduled;
@@ -442,6 +447,7 @@ class FrequencyHopping {
       memset(scan_rssi_, 0, sizeof scan_rssi_);
       if (locked_) ++losses_;
       tracking_ = locked_ = originating_ = false;
+      burst_end_ = 0;
       last_sample_valid_ = false;
       hold_ms_ = AcquisitionMs;
       sync_.data_phase = false;
@@ -493,6 +499,7 @@ class FrequencyHopping {
       boundary_ += slots * SlotMs;
       index_ = (index_ + slots) % plan.count;
       sent_ = heard_ = sync_.skip_pulse = false;
+      burst_end_ = 0;
     }
     if (sync_.enabled) {
       if (sync_.pending && !sync_.ask && sync_.source == Clock::None && due(now, sync_.fallback))
@@ -501,6 +508,10 @@ class FrequencyHopping {
       // A pending exchange owns the sync slot through its end. The driver
       // also defers retuning on preamble, pending RX or active TX.
       const uint32_t offset = now - boundary_;
+      // Keep listening through a follow-up's latest start and preamble.
+      // An idle hop still returns to sync after the normal opening window.
+      if (burst_end_ && offset < SlotMs - TrackMs &&
+          offset < burst_end_ + (sent_ ? TxClose : listen_until_)) return;
       if (offset >= listen_until_ && (index_ != sync_slot_ || !sync_.pending)) {
         if (offset >= SlotMs - TrackMs) {
           // A peer up to TrackMs ahead can start before our boundary.
@@ -525,7 +536,9 @@ class FrequencyHopping {
       }
     }
   }
-  bool canStart(uint32_t now, bool preparingCad = false, bool syncGroup = false) const {
+  bool inBurst() const { return sent_ && burst_end_; }
+  bool canStart(uint32_t now, bool preparingCad = false, bool syncGroup = false,
+                uint32_t airtime = 0) const {
     if (syncGroup || sync_.sending_group) {
       // The target also visits sync between data windows. Keep the entire
       // request/reply exchange and any due pulse ahead of local group traffic.
@@ -536,9 +549,12 @@ class FrequencyHopping {
     if (!active()) return true;
     if (sync_.sending) return controlDue(now);
     if (sync_.enabled && (index_ == sync_slot_ || watch_ != Scheduled)) return false;
-    // Slow CAD can start early. Only the final check permits actual TX.
-    return locked_ && !sent_ && !heard_ && (preparingCad || now - boundary_ >= TxOpen)
-        && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < hold_ms_);
+    if (!locked_ || heard_ || (mode != Mode::Leader && now - last_sync_ >= hold_ms_)) return false;
+    const uint32_t offset = now - boundary_;
+    // Only the first packet supplies phase or may span a slot boundary.
+    if (!sent_) return (preparingCad || offset >= TxOpen) && offset < TxClose;
+    return burst_end_ && offset >= burst_end_ + BurstGapMs && offset < burst_end_ + TxClose
+        && offset < SlotMs - TrackMs && airtime <= SlotMs - TrackMs - offset;
   }
   // The fixed rendezvous frequency has separate operating requirements.
   // Charge 902-928 MHz data by physical center, even after a plan change.
@@ -550,15 +566,23 @@ class FrequencyHopping {
   }
   bool permitsAirtime(uint32_t now, uint32_t ms) {
     if (!limited()) return true;
-    if (ms && ms <= SlotMs) {
+    if (ms && ms <= UINT32_MAX / 1000U) {
       const auto key = airKey();
-      uint32_t used = ms;
-      bool space = false;
-      for (const auto& tx : charges_) {
-        if (tx.expired(now)) space = true;
-        else if (tx.khz == key) used += tx.ms;
+      // A long packet can occupy an unused center for multiple slots.
+      // It takes the whole allowance until one window after its estimated
+      // end. Short packets still share the allowance as before.
+      uint32_t used = airtimeCost(ms);
+      // Reuse one entry per slot. Select a free entry during admission
+      // but only charge it if the modem actually starts transmitting.
+      if (!inBurst()) charge_ = ChargeCount;
+      for (unsigned i = 0; i < ChargeCount; ++i) {
+        auto& tx = charges_[i];
+        if (tx.expired(now)) {
+          tx.cost = 0;
+          if (charge_ == ChargeCount) charge_ = i;
+        } else if (tx.khz == key) used += tx.cost;
       }
-      if (space && used <= SlotMs) return true;
+      if (charge_ < ChargeCount && used <= SlotMs) return true;
     }
     if (!airtime_blocks_ || blocked_boundary_ != boundary_) {
       ++airtime_blocks_;
@@ -566,15 +590,16 @@ class FrequencyHopping {
     }
     return false;
   }
-  void sent(uint32_t now, uint32_t ms = 0) {
+  void sent(uint32_t now, uint32_t ms = 0, bool tagged = true) {
     if (sync_.sending || sync_.sending_group) return;
-    if (ms && limited()) {
-      for (auto& tx : charges_) {
-        if (!tx.expired(now)) continue;
-        tx = {now, airKey(), uint16_t(ms), plan.bw_hz < 250000};
-        break;
-      }
+    if (ms && limited() && charge_ < ChargeCount) {
+      auto& tx = charges_[charge_];
+      tx.khz = airKey();
+      tx.cost += airtimeCost(ms);
+      tx.expires = now + ms + (plan.bw_hz < 250000 ? 20000U : 10000U);
     }
+    const uint32_t end = now - boundary_ + ms;
+    burst_end_ = tagged && ms && end < SlotMs - TrackMs ? end : 0;
     noteActivity(now);
     sent_ = true;
     last_tx_slot_ = index_;
@@ -589,6 +614,7 @@ class FrequencyHopping {
   // keep hardware on the previous channel after the target has advanced.
   void capture(float mhz, uint32_t done, uint32_t airtime) {
     sample_valid_ = false;
+    continuation_ = false;
     sample_index_ = Scheduled;
     if (!active()) return;
     for (uint8_t i = 0; i < plan.count; ++i) {
@@ -611,12 +637,13 @@ class FrequencyHopping {
   }
   // Reserved MeshCore version. Only hopped data carries this outer header.
   // Leave full-size frames intact and ineligible for timing.
-  static constexpr uint8_t DataMarker = 0xfd, DataBytes = 5;
+  static constexpr uint8_t DataMarker = 0xfd, ContinuationMarker = 0xfc, DataBytes = 5;
+  static bool dataMarker(uint8_t b) { return b == DataMarker || b == ContinuationMarker; }
   static int wireSize(int len) { return len <= 255 - DataBytes ? len + DataBytes : len; }
   bool sendingTiming() const { return sync_.sending; }
   void wrapData(uint8_t* raw, int len) const {
     memmove(raw + DataBytes, raw, len);
-    raw[0] = DataMarker;
+    raw[0] = inBurst() ? ContinuationMarker : DataMarker;
     put32(raw + 1, plan.tag());
   }
   bool unwrapData(uint8_t* raw, int len) {
@@ -626,6 +653,7 @@ class FrequencyHopping {
       sample_valid_ = false;
       return false;
     }
+    continuation_ = raw[0] == ContinuationMarker;
     memmove(raw, raw + DataBytes, len - DataBytes);
     return true;
   }
@@ -637,14 +665,18 @@ class FrequencyHopping {
   bool acceptTaggedData(uint32_t now) {
     if (sync_.enabled && sample_index_ == sync_slot_) return false;
     if (!sample_valid_) return false;
-    if (mode == Mode::Leader) {
-      sample_valid_ = false;
-      noteActivity(now);
-      return false;
+    const bool timing = !continuation_ && mode != Mode::Leader;
+    if (timing && !acceptSample(now, false)) { ++rejected_; return false; }
+    sample_valid_ = false;
+    // A continuation can extend a receive visit, never establish or
+    // correct phase, even when the receiver missed the first packet.
+    if (tracking_ && sample_index_ == index_ && sample_done_ - boundary_ < SlotMs - TrackMs) {
+      heard_ = true;
+      burst_end_ = sample_done_ - boundary_;
+      watch_ = Scheduled;
     }
-    if (!acceptSample(now, false)) { ++rejected_; return false; }
     noteActivity(now);
-    return true;
+    return timing;
   }
  private:
   bool acceptSample(uint32_t now, bool timestamp) {
@@ -675,6 +707,7 @@ class FrequencyHopping {
       index_ = (sample_index_ + elapsed_slots) % plan.count;
       boundary_ = sample_boundary_ + elapsed_slots * SlotMs;
       watch_ = Scheduled;
+      burst_end_ = 0;
       sent_ = correcting; // Wait for a fresh slot before resuming TX.
     } else {
       // The modem may have stayed on the start frequency for many slots.
@@ -1003,18 +1036,20 @@ class FrequencyHopping {
     index_ = sync_slot_;
     boundary_ = last_sync_ = last_sample_boundary_ = now;
   }
+  static uint16_t airtimeCost(uint32_t ms) { return ms < SlotMs ? ms : SlotMs; }
   // A full ledger fails closed. Do not clear it on start(), pause or retune.
   // 52 entries cover continuous 400 ms slots plus the two window edges.
   struct Charge {
-    uint32_t start;
+    uint32_t expires;
     uint16_t khz;
-    uint16_t ms : 9;
-    uint16_t long_window : 1;
-    bool expired(uint32_t now) const {
-      return !ms || now - start >= ms + (long_window ? 20000U : 10000U);
-    }
+    uint16_t cost;
+    bool expired(uint32_t now) const { return !cost || due(now, expires); }
   };
-  Charge charges_[52] = {};
+  static constexpr uint8_t ChargeCount = 52;
+  Charge charges_[ChargeCount] = {};
+  uint16_t burst_end_ = 0;
+  uint8_t charge_ = ChargeCount;
+  bool continuation_ = false;
   uint16_t airKey() const { return uint16_t((targetHz() - 902000000U + 500U) / 1000U); }
   uint32_t blocked_boundary_ = 0, airtime_blocks_ = 0;
   uint32_t rejected_ = 0, untagged_ = 0, locks_ = 0, losses_ = 0;

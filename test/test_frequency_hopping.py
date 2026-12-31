@@ -243,6 +243,65 @@ int main() {
     }
   }
   {
+    // Only the first frame of a burst can supply phase. Keep the peer
+    // listening on data long enough to hear each follow-up, including
+    // across millis() wrap. Losing the first packet cannot create a lock.
+    using H=FrequencyHopping;
+    const uint32_t base=UINT32_MAX-600;
+    HopPlan plan;
+    H tx, peer, missed, leader;
+    auto begin = [&](H& h, Mode m) {
+      h.start(plan,m,base); h.beginSync(base,0); h.tick(base+415);
+    };
+    begin(tx,Mode::Leader); begin(peer,Mode::Auto);
+    begin(missed,Mode::Follow); begin(leader,Mode::Leader);
+    const auto freq=tx.targetMHz();
+    for (unsigned i=0;i<3;++i) {
+      const auto start=base+415+112*i, done=start+107;
+      tx.tick(start);
+      assert(tx.targetMHz()==freq && tx.canStart(start,false,false,107));
+      uint8_t raw[7]={0x12,0};
+      tx.wrapData(raw,2);
+      assert(raw[0]==(i ? H::ContinuationMarker : H::DataMarker));
+      assert(tx.permitsAirtime(start,107));
+      tx.sent(start,107);
+      assert(!tx.canStart(done+4));
+      for (auto* rx : {&peer,&leader,&missed}) {
+        if (rx==&missed && !i) continue;
+        uint8_t copy[7]; memcpy(copy,raw,sizeof copy);
+        rx->capture(freq,done,107);
+        assert(rx->unwrapData(copy,7) && copy[0]==0x12);
+        assert(rx->acceptTaggedData(done)==(rx==&peer && i==0));
+        if (rx!=&missed && i<2) {
+          rx->tick(done+15);
+          assert(rx->targetMHz()==freq && !rx->canStart(done+15));
+        }
+      }
+      assert(missed.awaitingLock() && !missed.usingDataPhase());
+      assert(peer.locks()==1 && !peer.recoveries() && !peer.rejected());
+    }
+    tx.tick(base+751);
+    assert(tx.canStart(base+751,false,false,33));
+    assert(!tx.canStart(base+751,false,false,34));
+    assert(!tx.canStart(base+751,false,false,401));
+    assert(!tx.canStart(base+766)); // Follow-up window has closed.
+    for (auto* h : {&tx,&peer,&leader}) {
+      h->tick(base+815);
+      assert(h->slot()==2 && h->canStart(base+815,false,false,650));
+    }
+    // Reusing one entry per slot prevents a busy network exhausting
+    // the per-frequency history after only 17 slots of short messages.
+    for (unsigned i=2;i<=51;++i) {
+      for (unsigned j=0;j<3;++j) {
+        const uint32_t t=base+400*i+15+112*j;
+        tx.tick(t);
+        assert(tx.canStart(t,false,false,107) && tx.permitsAirtime(t,107));
+        tx.sent(t,107);
+      }
+    }
+    assert(tx.dataStarts()==153 && !tx.airtimeBlocks());
+  }
+  {
     // Sliding windows charge successful starts only. A plan change or a
     // clock wrap cannot clear a charge on the same physical frequency.
     const uint32_t base=UINT32_MAX-500;
@@ -250,17 +309,35 @@ int main() {
       HopPlan plan; plan.count=10; plan.bw_hz=width;
       FrequencyHopping tx;
       tx.start(plan,Mode::Leader,base); tx.beginSync(base,0); tx.tick(base+415);
-      assert(tx.permitsAirtime(base+415,400) && !tx.permitsAirtime(base+415,401));
+      assert(!tx.permitsAirtime(base+415,0) && !tx.permitsAirtime(base+415,UINT32_MAX));
+      assert(tx.permitsAirtime(base+415,400) && tx.permitsAirtime(base+415,401));
       tx.sent(base+415,250);
       tx.tick(base+815); assert(tx.permitsAirtime(base+815,400));
       ++plan.network;
       tx.start(plan,Mode::Leader,base+4000); tx.beginSync(base+4000,0); tx.tick(base+4415);
       assert(tx.permitsAirtime(base+4415,150) && !tx.permitsAirtime(base+4415,151));
+      assert(!tx.permitsAirtime(base+4415,401));
       tx.sent(base+4415,150);
       const uint32_t expiry=base+415+250+(width==125000 ? 20000 : 10000);
       assert(!tx.permitsAirtime(expiry-1,1) && tx.permitsAirtime(expiry,250));
       assert(!tx.permitsAirtime(expiry,251));
       assert(tx.permitsAirtime(expiry+4000,400));
+
+      // Cross millis() wrap and the old 9-bit duration field. A long
+      // packet occupies only its starting center, for its full duration
+      // plus the original window, even after the plan changes.
+      for (uint32_t duration : {401U, 644U, 9806U, 66000U}) {
+        FrequencyHopping slow;
+        slow.start(plan,Mode::Leader,base); slow.beginSync(base,0); slow.tick(base+415);
+        const uint32_t start=base+415, done=start+duration;
+        assert(slow.canStart(start) && slow.permitsAirtime(start,duration));
+        slow.sent(start,duration);
+        assert(!slow.canStart(start+1));
+        slow.start(plan,Mode::Leader,done); slow.beginSync(done,0); slow.tick(done+415);
+        const auto release=done+(width==125000 ? 20000 : 10000);
+        assert(!slow.permitsAirtime(done+415,1) && !slow.permitsAirtime(release-1,duration));
+        assert(slow.permitsAirtime(release,duration));
+      }
     }
   }
 #if MESH_FHSS_ONLY
@@ -1514,6 +1591,12 @@ struct Parser : Dispatcher {
 struct Link : Radio {
   std::vector<uint8_t> rx,tx;
   uint32_t now=0;
+  bool by_size=false;
+  uint32_t getEstAirtimeFor(int len) override {
+    if (!by_size) return Radio::getEstAirtimeFor(len);
+    // SF7, 125 kHz, CR 4/5 and 32 preamble symbols, rounded up.
+    return (45312u+5120u*((2*len+10)/7)+999)/1000;
+  }
   bool receiving=true;
   unsigned recoveries=0;
   bool isInRecvMode() const override { return receiving; }
@@ -1539,7 +1622,7 @@ struct Link : Radio {
     auto& hop=profiles_data.hopping;
     assert(hop.canStart(now));
     if (!Radio::startSendRaw(raw,len)) return false;
-    hop.sent(now);
+    hop.sent(now,getEstAirtimeFor(len),mesh::FrequencyHopping::dataMarker(raw[0]));
     tx.assign(raw,raw+len);
     return true;
   }
@@ -1556,18 +1639,19 @@ struct Station {
     bool getCADEnabled() const override { return cad; }
     bool usePassiveChannelCheck(const mesh::Packet*) const override { return passive; }
   };
-  Clock c; Link r; StaticPoolPacketManager m{5}; Dispatch d{r,c,m};
+  struct StationClock : Clock { explicit StationClock(uint32_t t) { now=t; } } c;
+  Link r; StaticPoolPacketManager m{5}; Dispatch d{r,c,m};
   mesh::FrequencyHopping& hop=r.profiles_data.hopping;
-  Station(mesh::FrequencyHopping::Clock source,uint32_t jitter,uint16_t scan=0) {
+  Station(mesh::FrequencyHopping::Clock source,uint32_t jitter,uint16_t scan=0,uint32_t start=100) : c(start) {
     r.clock=&c;
     r.expose_profiles=true;
     r.packet_airtime=100;
     r.outcomes={Radio::Success,Radio::Success};
     d.begin();
-    hop.start({},mesh::FrequencyHopping::Mode::Auto,100);
+    hop.start({},mesh::FrequencyHopping::Mode::Auto,start);
     hop.scan_seconds=scan;
-    hop.beginSync(100,jitter);
-    hop.setClock(source,1798000000,100);
+    hop.beginSync(start,jitter);
+    hop.setClock(source,1798000000,start);
   }
   void loop(uint32_t t) { r.now=c.now=t; hop.tick(t); d.loop(); }
 };
@@ -1605,6 +1689,87 @@ int main() {
       assert(rx.hop.awaitingLock() && rx.d.group_routes.size()==1 && rx.hop.rejected()==1);
       rx.r.rx=tx.r.tx; rx.loop(802); rx.loop(1500);
       assert(!rx.hop.awaitingLock() && rx.hop.usingDataPhase() && rx.d.group_routes.size()==2);
+    }
+    // Three short frames share one hop. Account for the five-byte tag,
+    // turnaround and CAD. The fourth must keep its queue entry.
+    {
+      Station tx(H::Clock::None,0,60);
+      tx.hop.start({},H::Mode::Leader,100); tx.hop.beginSync(100,0);
+      tx.r.outcomes.assign(4,Radio::Success);
+      for (int id=1;id<=4;++id) queueGroup(tx,false,id);
+      tx.d.cad=true; tx.r.scan_ms=2;
+      for (unsigned i=0;i<3;++i) {
+        const auto start=510+110*i;
+        tx.loop(start);
+        assert(tx.r.calls==i+1 && tx.r.ids.back()==i+1);
+        assert(tx.r.tx[0]==(i ? H::ContinuationMarker : H::DataMarker));
+        assert(tx.hop.lastTxSlot()==1 && tx.hop.dataStarts()==i+1);
+        tx.loop(start+102);
+        assert(tx.d.complete==i+1 && tx.r.calls==i+1);
+      }
+      tx.loop(840);
+      assert(tx.r.calls==3 && tx.m.getOutboundTotal()==1 && !tx.d.failed);
+      tx.loop(910);
+      assert(tx.r.calls==4 && tx.r.tx[0]==H::DataMarker && tx.hop.lastTxSlot()==2);
+      tx.loop(1012);
+      assert(tx.d.complete==4 && !tx.d.failed && tx.m.getFreeCount()==5);
+    }
+    // Reorder only when necessary. Two frames ahead of the smaller ones
+    // cannot fit. Skip them in a single call and preserve their order
+    // and age for the next openings, including across the millis wrap.
+    for (uint32_t start : {100U,UINT32_MAX-750U}) {
+      Station tx(H::Clock::None,0,60,start);
+      tx.r.by_size=true;
+      tx.r.outcomes.assign(5,Radio::Success);
+      tx.hop.start({},H::Mode::Leader,start); tx.hop.beginSync(start,0);
+      auto enqueue=[&](uint8_t id, uint8_t priority,int payload,int path) {
+        auto* p=tx.d.obtainNewPacket(); assert(p);
+        p->header=ROUTE_TYPE_FLOOD|(PAYLOAD_TYPE_GRP_TXT<<2);
+        p->payload_len=payload; memset(p->payload,id,payload);
+        p->setPathHashSizeAndCount(1,path); memset(p->path,0x31,path);
+        assert(tx.d.sendPacket(p,priority));
+        return p;
+      };
+      enqueue(1,1,19,0); tx.loop(start+415); tx.loop(start+507);
+      assert(tx.r.calls==1 && tx.r.ids.back()==1);
+      auto* big=enqueue(2,0,179,60); // 246 bytes on air, over 400 ms
+      auto* medium=enqueue(3,0,179,0);
+      const auto deadline=big->tx_queue_deadline;
+      enqueue(4,3,19,0); enqueue(5,1,19,0);
+      tx.loop(start+515);
+      assert(tx.r.calls==2 && tx.r.ids.back()==5 && tx.r.tx[0]==H::ContinuationMarker);
+      tx.loop(start+607); tx.loop(start+615);
+      assert(tx.r.calls==3 && tx.r.ids.back()==4 && tx.r.tx[0]==H::ContinuationMarker);
+      tx.loop(start+707);
+      assert(big->tx_queue_deadline==deadline && tx.m.getOutboundTotal()==2);
+      assert(!tx.m.peekNextOutbound(start+770) && tx.m.peekNextOutbound(start+800)==big);
+      tx.loop(start+815);
+      assert(tx.r.calls==4 && tx.r.ids.back()==2 && tx.r.tx[0]==H::DataMarker);
+      assert(!tx.hop.inBurst() && tx.m.peekNextOutbound(start+816)==medium);
+      tx.loop(start+1230); tx.loop(start+1615); tx.loop(start+1937);
+      assert(tx.r.calls==5 && tx.r.ids.back()==3 && !tx.d.failed && tx.d.complete==5);
+    }
+    // An oversized frame after a short one waits for the next slot. It
+    // then crosses a boundary alone and cannot start a burst of its own.
+    {
+      Station tx(H::Clock::None,0,60);
+      tx.hop.start({},H::Mode::Leader,100); tx.hop.beginSync(100,0);
+      tx.r.outcomes.assign(3,Radio::Success);
+      queueGroup(tx,false,1); queueGroup(tx,false,2);
+      tx.loop(510); tx.loop(610);
+      tx.r.packet_airtime=644;
+      tx.loop(618);
+      assert(tx.r.calls==1 && tx.m.getOutboundTotal()==1 && !tx.d.failed);
+      tx.loop(910);
+      assert(tx.r.calls==2 && tx.r.tx[0]==H::DataMarker && !tx.hop.inBurst());
+      queueGroup(tx,false,3);
+      tx.r.sending=false;
+      tx.loop(1310);
+      assert(tx.r.calls==2 && tx.d.complete==1);
+      tx.r.sending=true; tx.loop(1554);
+      assert(tx.d.complete==2 && tx.hop.slot()==3 && tx.r.calls==2);
+      tx.r.packet_airtime=100; tx.loop(1710);
+      assert(tx.r.calls==3 && tx.hop.lastTxSlot()==4 && tx.r.tx[0]==H::DataMarker);
     }
     // The first packet waits for sync. The next packet still gets its data
     // window. A sync chat never counts as a data start or moves the clock.
@@ -1855,12 +2020,12 @@ int main() {
       assert(station.r.recoveries==1 && station.r.calls==1);
     }
   }
-  {
+  for (auto csv : {"50,,860,870,125,12,5","50,,902,928,125,12,5"}) {
     Fixture longFrame;
     longFrame.r.expose_profiles=true;
     auto& clock=longFrame.r.profiles_data.hopping;
     mesh::HopPlan p;
-    assert(mesh::HopPlan::parse("50,,860,870,125,12,5",p));
+    assert(mesh::HopPlan::parse(csv,p));
     clock.start(p,mesh::FrequencyHopping::Mode::Leader,100);
     longFrame.r.outcomes={Radio::Success};
     longFrame.r.packet_airtime=9806; // 254 bytes, SF12/BW125, CR5, 32 symbols
@@ -1881,7 +2046,7 @@ int main() {
     assert(longFrame.d.sendPacket(packet,1));
     longFrame.loop(110);
     assert(longFrame.r.calls==1 && longFrame.r.sending);
-    clock.sent(110);
+    clock.sent(110,longFrame.r.packet_airtime);
     longFrame.r.sending=false; // withhold simulated TxDone
     for (uint32_t t=500;t<9916;t+=400) {
       clock.tick(t);

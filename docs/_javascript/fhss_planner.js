@@ -563,6 +563,13 @@
     return (p.preamble + (p.sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
   }
 
+  // Best case for equal tagged frames. Match the firmware's 10 ms opening,
+  // 5 ms rearm gap and 16 ms retune margin. A lone frame can run long.
+  function slotCapacity(duration) {
+    const gap = 5;
+    return Math.max(1, Math.floor((400 - 10 - 16 + gap) / (Math.ceil(duration) + gap)));
+  }
+
   // US 902-928 MHz FHSS only, 47 CFR 15.247(a)(1)(i).
   function screen(p, plan, measured, repeats, used) {
     if (p.lowKHz < 902000 || p.highKHz > 928000) return null;
@@ -629,7 +636,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = {saveConfig, readConfig, parsePlan, schedule, airtime, screen, reservation, parseReservations, northAmerica,
+    module.exports = {saveConfig, readConfig, parsePlan, schedule, airtime, slotCapacity, screen, reservation, parseReservations, northAmerica,
       noiseExample, powerMeters, meshCore, meshtastic, repeaters, gapHz, nearest, fitReservations, searchReservations};
   }
   if (typeof document === 'undefined') return;
@@ -1032,15 +1039,21 @@
         const s = screen(p, plan, measured, repeats, used);
         const bytes = integer($('#fh-bytes').value, 2, 255, 'On-air packet size');
         const duration = airtime(p, bytes), total = duration * repeats + used;
+        const capacity = slotCapacity(duration);
+        const slot = duration > 400
+          ? '<div class="fh-warn">The firmware can send this packet alone across slot boundaries. It exceeds the 400 ms FCC screening threshold.</div>'
+          : capacity === 1 ? 'One packet of this size can start per data slot.'
+          : 'Up to ' + capacity + ' tagged packets of this size can share a data slot. Channel checks and radio delays can reduce this number.';
         const warning = s.flags.length ? `<div class="fh-warn">${s.flags.join(' ')}</div>`
           : '<div>Data hop count, spacing and width meet the screening thresholds.</div>';
         out.innerHTML = `
           <div class="fh-budget">
-            <strong>${s.max ? 'Up to ' + s.max + ' bytes per packet' : 'No packet fits'}</strong>
+            <strong>${s.max ? 'Up to ' + s.max + ' bytes per packet within budget' : 'No packet fits this budget'}</strong>
             <span>400 ms per frequency in ${s.seconds} s</span>
           </div>
           <div class="fh-meter${total > 400 ? ' fh-over' : ''}"><div style="width:${Math.min(100, total / 4)}%"></div></div>
           <div>${bytes} bytes take ${ms(duration)}. Total ${ms(total)} \u00b7 <b>${total > 400 ? 'over budget' : ms(400 - total) + ' left'}</b></div>
+          <div>${slot}</div>
           <div class="fh-note">Count the whole LoRa packet, including the 5-byte FHSS tag for routed packets up to 250 bytes, 2-byte MeshCore header, path, any 4-byte scope and payload. The payload itself is capped at 184 bytes. At ${khz(p.syncBwHz)} kHz a 10-byte sync request takes ${ms(airtime(p, 10, true))} and a 16-byte reply takes ${ms(airtime(p, 16, true))}.</div>
           <div>${measured === null ? 'Using nominal bandwidth as an estimate. Enter a measured 20 dB width to refine this check.' : 'Using the measured 20 dB width.'}</div>
           <div class="fh-checks">

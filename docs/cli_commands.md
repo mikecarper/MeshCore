@@ -2653,9 +2653,10 @@ Hopping suspends the Radio2 scanner, RX duty cycling and idle sleep.
 Companion `r2-` chats use the plan's sync frequency while hopping. Join
 `#r2-public` for built-in Public or `#r2-hash-public` for `#public`.
 See the [USA example](fhss.md#companion-chats-on-the-sync-frequency).
-Fixed sync groups use standard MeshCore frames. Only matching tagged
-data and time replies supply timing. See the [data airtime guard](fhss.md#slot-timing-and-transmission)
-for the 902-928 MHz limits.
+Fixed sync groups use standard MeshCore frames. Only matching opening
+packets and time replies supply timing. Short packets can share a data
+slot. A single long packet can span slots. See the [slot timing and
+US airtime checks](fhss.md#slot-timing-and-transmission).
 
 ---
 

@@ -155,9 +155,15 @@ a command. A plan alone cannot tell you which frequencies your hardware supports
 
 Try `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5`, then append `,48` for a longer
 preamble. With one transmission per frequency and no other airtime used,
-the estimated limit changes from **239 to 229 bytes**. The limit counts
+the estimated 400 ms screening limit changes from **239 to 229 bytes**. The limit counts
 the entire transmitted packet. Include five bytes for the hopping header on
 routed packets of up to 250 bytes. Each relay's path bytes also take airtime.
+
+The slot estimate assumes equal tagged frames, an opening at 10 ms,
+5 ms between transmissions and 16 ms for retuning. At the original
+settings, up to three 37-byte frames fit. Channel checks can reduce that
+number. A packet over 400 ms can go alone and span multiple slots. The
+planner still flags it as over budget for the US check.
 
 The US 902-928 MHz check counts only data hops. A 50-frequency plan with
 one reserved sync frequency has 49 data hops. Check the fixed sync mode

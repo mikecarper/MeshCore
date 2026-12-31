@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { saveConfig, readConfig, parsePlan, schedule, airtime, screen, reservation, parseReservations,
+const { saveConfig, readConfig, parsePlan, schedule, airtime, slotCapacity, screen, reservation, parseReservations,
   northAmerica, gapHz, nearest, fitReservations, searchReservations, noiseExample,
   meshtastic, repeaters, powerMeters } = require('../docs/_javascript/fhss_planner');
 
@@ -96,6 +96,15 @@ test('CLI paste, legacy field positions and malformed plans', () => {
     '50,4294967296,902,928,125,7,5', '50,902,928,125,7,5<script>']) {
     assert.throws(() => parsePlan(bad), Error, bad);
   }
+});
+
+test('estimate a burst separately from the per-frequency screen', () => {
+  const p = parsePlan(us50);
+  assert.equal(slotCapacity(airtime(p, 37)), 3);
+  assert.equal(slotCapacity(184), 2);
+  assert.equal(slotCapacity(184.1), 1);
+  assert.equal(slotCapacity(airtime(p, 240)), 1);
+  assert.equal(screen(p, schedule(p), null, 1, 0).max, 239);
 });
 
 test('screen data hops separately and sum airtime within the window', () => {
