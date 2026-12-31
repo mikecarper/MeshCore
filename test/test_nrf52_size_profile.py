@@ -12,6 +12,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+TIGHT_SLOT_FLAGS = {"-fno-optimize-sibling-calls", "-fno-tree-ccp",
+                    "-fno-move-loop-invariants", "-fno-guess-branch-probability"}
 CONFIG = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
 CONFIG.read(ROOT / "platformio.ini")
 BASE_FLAGS = shlex.split(CONFIG["nrf52_base"]["build_flags"])
@@ -24,7 +26,7 @@ SEED_FLAGS = " ".join((
 
 
 def recipe(target, *, platform="NRF52_PLATFORM", ota=True, profile="standard", full=False,
-           embedded="", sensor_profile="", seed_flags=SEED_FLAGS):
+           embedded="", sensor_profile="", seed_flags=SEED_FLAGS, firmware_version=""):
     # Use the real eligibility predicates as well as the actual mutating helper.
     # A pio guard makes an accidental expansion into a firmware build fail fast.
     script = r'''
@@ -50,6 +52,7 @@ if is_lora_ota_build "$target"; then lora_ota=1; fi
 if is_lora_ota_only_target "$target"; then ota_only=1; fi
 MESHCORE_NRF52_EMBED_BOOTLOADER=$7
 NRF52_OTA_SENSOR_PROFILE=$8
+firmware_version=$9
 apply_nrf52_size_profile "$target"
 apply_rak_full_size_profile "$target"
 if [ "$6" = 1 ]; then
@@ -69,7 +72,7 @@ printf '%s\0' "${NRF52_UF2_CHECK_ARGS[*]}"
         environment.pop(name, None)
     completed = subprocess.run(
         ["bash", "-c", script, "size-profile-test", target, platform,
-         str(int(ota)), profile, seed_flags, str(int(full)), embedded, sensor_profile],
+         str(int(ota)), profile, seed_flags, str(int(full)), embedded, sensor_profile, firmware_version],
         cwd=ROOT, env=environment,
         capture_output=True, check=True,
     )
@@ -146,6 +149,19 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
 
+    def test_rak_portable_size_flags_do_not_depend_on_the_version_label(self):
+        for target in ("RAK_4631_repeater_lora_ota_no_external_sensors",
+                       "RAK_4631_repeater_unified_lora_ota"):
+            for profile in ("full", "reduced"):
+                with self.subTest(target=target, profile=profile):
+                    current = recipe(target, sensor_profile=profile, firmware_version="v1.19.0.3")
+                    older = recipe(target, sensor_profile=profile, firmware_version="v1.18.0.1-halo-keymind-cascade-dev")
+                    self.assertEqual(older["flags"], current["flags"])
+                    self.assertEqual(older["release_args"], current["release_args"])
+                    inline = recipe(target, sensor_profile=profile, embedded="2.4.13")
+                    self.assertNotIn("--ota-repeater", inline["release_args"])
+                    self.assertNotIn("-DMESH_NRF52_COMPACT_ASSERT=1", inline["flags"])
+
     def test_rak_full_slot_profiles_share_the_assertion_handler(self):
         for target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_unified_lora_ota",
                        "RAK_4631_repeater_lora_ota_no_external_sensors", "RAK_4631_repeater_gps_power",
@@ -175,6 +191,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     if raw or target == "RAK_4631_repeater_gps_power":
                         added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
                     if target == "RAK_4631_repeater_gps_power":
+                        added.update(TIGHT_SLOT_FLAGS)
                         added.update(("-DMESH_COMPACT_GPS_MATH=1", "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1",
                                       "-DMESH_CLI_COMPACT_REPLIES=1", "-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1",
                                       "-fno-caller-saves", "-fno-tree-dominator-opts", "-fno-reorder-blocks",
@@ -189,6 +206,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
                 gps = target == "RAK_4631_repeater_gps_power"
+                self.assertEqual(flags & TIGHT_SLOT_FLAGS, TIGHT_SLOT_FLAGS if gps else set())
                 self.assertEqual("-fno-tree-pre" in flags, room or raw or gps)
                 self.assertEqual("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1" in flags, gps)
                 self.assertEqual("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1" in flags, gps)
@@ -340,6 +358,8 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 self.assertIn("-DOTA_TARGET_NAME_FRONT_CODED=1", flags)
                 if target == "Mesh_pocket_companion_radio_full":
                     self.assertIn("-DMESH_CLI_COMPACT_REPLIES=1", flags)
+                self.assertEqual(set(flags) & TIGHT_SLOT_FLAGS,
+                                 TIGHT_SLOT_FLAGS if target == "Mesh_pocket_companion_radio_full" else set())
                 if target in ("WioTrackerL1_companion_radio_full", "Heltec_t114_companion_radio_full"):
                     self.assertIn("-DOTA_TARGET_NAME_FINGERPRINTS=1", flags)
                 if target.startswith(("Heltec_t1_", "Heltec_t096_", "Heltec_t114_")):

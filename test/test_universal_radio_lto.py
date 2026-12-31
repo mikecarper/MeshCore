@@ -298,6 +298,10 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 for prefix in ("$PROJECT_PACKAGES_DIR/framework-arduinoespressif32", "$BUILD_DIR"):
                     self.assertEqual(f"-fmacro-prefix-map={prefix}/=" in flags, target in selected)
                 self.assertEqual("-D MESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, pack)
+                if target == "env:Tbeam_repeater_observer_mqtt":
+                    for flag in ("-fno-tree-pre", "-fno-tree-dominator-opts",
+                                 "-fno-tree-slsr", "-fno-code-hoisting"):
+                        self.assertIn(flag, flags.split())
                 if target in selected:
                     legacy = target.replace("env:Tbeam_", "env:Tbeam_SX1262_", 1)
                     original = recipes.option(legacy, "extra_scripts").split()

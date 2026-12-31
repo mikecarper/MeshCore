@@ -4549,6 +4549,11 @@ apply_nrf52_slot_size_flags() {
   export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-caller-saves -fno-tree-dominator-opts -fno-reorder-blocks -fno-tree-loop-im -fno-tree-pre -fno-tree-slsr -fno-code-hoisting"
 }
 
+# Only the Full GPS Power and MeshPocket images need this second set.
+apply_nrf52_tight_slot_flags() {
+  export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-optimize-sibling-calls -fno-tree-ccp -fno-move-loop-invariants -fno-guess-branch-probability"
+}
+
 uses_nrf52_installer_format() {
   if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
     case "$MESHCORE_NRF52_EMBED_BOOTLOADER" in
@@ -4592,7 +4597,7 @@ apply_rak_full_size_profile() {
   fi
   if [[ ( "${1,,}" == rak_4631_repeater_unified_lora_ota || "${1,,}" == rak_4631_repeater_lora_ota_no_external_sensors ) \
         && "${NRF52_OTA_SENSOR_PROFILE:-}" == reduced ]] \
-      && uses_nrf52_installer_format; then
+      && { [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; }; then
     # Keep the ordinary Reduced image portable with the OTA spill code.
     # The matching installer must use the same application flags. Keep
     # the longer replies and the Reduced sensor and radio settings.
@@ -4609,7 +4614,9 @@ apply_rak_full_size_profile() {
   case "${1,,}" in
     rak_3401_repeater_unified_lora_ota|rak_4631_repeater_unified_lora_ota|\
     rak_4631_repeater_gps_power|rak_4631_repeater_lora_ota_no_external_sensors)
-      if uses_nrf52_installer_format; then
+      # Standalone applications have the same portable limit even when
+      # their version string predates the detachable installer.
+      if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
         # Pull abort in before LTO can discard the weak signal stubs.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_NRF52_COMPACT_ASSERT=1 -Wl,--undefined=abort"
       fi
@@ -4657,6 +4664,7 @@ apply_rak_full_size_profile() {
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1 -DMESH_CLI_COMPACT_REPLIES=1"
           record_build_reduction "CLI replies use concise wording; commands and settings retained"
           apply_nrf52_slot_size_flags
+          apply_nrf52_tight_slot_flags
         fi
       fi
       if [[ "${1,,}" == rak_3401_repeater_unified_lora_ota || "${1,,}" == rak_4631_room_server_* ]]; then
@@ -5123,6 +5131,7 @@ apply_companion_radio_full_profile() {
     if [ "$env_name" = "Mesh_pocket_companion_radio_full" ]; then
       # Fit the complete Reader, displays and transports in the 696 KiB slot.
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_CLI_COMPACT_REPLIES=1"
+      apply_nrf52_tight_slot_flags
       record_build_reduction "CLI replies use concise wording; commands and settings retained"
     fi
     if [ "$env_name" = "WioTrackerL1_companion_radio_full" ]; then

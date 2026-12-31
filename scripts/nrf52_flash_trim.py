@@ -318,11 +318,16 @@ def companion_shared_replies_policy(platform, mcu, env_name, src_filter,
         "MESH_CLI_SHARE_REPLY_COPIES"))
 
 
-def install_ota_pacing_size(build_env):
+def install_ota_pacing_size(build_env, *, port_only=False):
     hook_path = build_env.subst("$PROJECT_DIR/scripts/nrf52_ota_pacing_size.py")
     hook_spec = importlib.util.spec_from_file_location("mesh_nrf52_ota_pacing_size", hook_path)
     hook = importlib.util.module_from_spec(hook_spec)
     hook_spec.loader.exec_module(hook)
+    if port_only:
+        # GPS Power already has its own size flags. Keep the naked RTOS
+        # handlers near their literal pools using the same pinned SDK check.
+        build_env.AddBuildMiddleware(hook.compile_port_without_lto, hook.PORT_PATTERN)
+        return True
     return hook.install(build_env)
 
 
@@ -365,6 +370,11 @@ def install(build_env):
                                                           definitions.get("MESH_CLI_SHARE_REPLIES")))
     if shared_copies and not build_env.get("MESH_DIRECT_REPLIES_ACTIVE"):
         build_env.AddBuildMiddleware(compile_shared_cli_replies, "*CommonCLI.cpp")
+    if (rak_repeater and build_env["PIOENV"] == "RAK_4631_repeater_gps_power"
+            and _enabled(values.get("RAK_4631"))
+            and _enabled(values.get("MESH_RAK_REPEATER_OTA_CLI_PACKING"))
+            and not any("HIL" in name for name in values)):
+        install_ota_pacing_size(build_env, port_only=True)
     if not infrastructure:
         env_name = build_env["PIOENV"]
         shared_replies = companion_shared_replies_policy(

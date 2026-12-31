@@ -329,6 +329,21 @@ char* other(char* destination, const char* source) { return strcpy(destination, 
         self.assertEqual(active["BUILT_SOURCES"][0][-1], "+<Cc310DomainTrim.c>")
         self.assertEqual(active["MIDDLEWARE"][0][1], "*Adafruit_VL53L0X*/*.cpp")
 
+        gps = "RAK_4631_repeater_gps_power"
+        packed = "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+        for target, flags, expected in (
+                (gps, [packed], True), (gps, [], False),
+                (gps, [packed, "-DMESH_HIL=0"], False),
+                ("RAK_4631_repeater", [packed], False)):
+            with self.subTest(target=target, flags=flags):
+                repeater = BuildEnvironment(BUILD_FLAGS=["-DRAK_4631=1", *flags],
+                    SRC_FILTER=list(base["SRC_FILTER"]), CPPDEFINES=[], PIOENV=target)
+                TRIM.install(repeater)
+                ports = [fn.__name__ for fn, pattern in repeater["MIDDLEWARE"]
+                         if pattern.endswith("*port.c")]
+                self.assertEqual(ports, ["compile_port_without_lto"] if expected else [])
+                self.assertNotIn("-fno-lto", repeater.get("CCFLAGS", []))
+
         companion = BuildEnvironment(BUILD_FLAGS=list(base["BUILD_FLAGS"]),
             SRC_FILTER=["+<../examples/companion_radio/*.cpp>"], CPPDEFINES=[],
             PIOENV="RAK_4631_companion_radio_full")
