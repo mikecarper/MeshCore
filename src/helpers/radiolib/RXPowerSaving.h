@@ -46,10 +46,8 @@
 #define RX_POWERSAVING_MIN_MANUAL_PERIOD_US 1000UL
 #define RX_POWERSAVING_MAX_PERIOD_US      30000000UL
 
-// Every sender must make the same wire-preamble choice for a given SF/BW,
-// regardless of whether that sender enables RXPS locally. Qualify the choice
-// against the worst supported SX1262+TCXO transition so a receiver never bases
-// its sleep window on a longer preamble than another current sender transmits.
+// Automatic wire preambles use the same SF/BW convention across senders.
+// Explicit profile lengths can differ, independently of the RXPS preference.
 #define RX_POWERSAVING_WIRE_TRANSITION_US 6000UL
 
 // A level-derived timing pair equal to this value means the requested LoRa
@@ -592,6 +590,18 @@ inline uint8_t rxPowerSavingPreambleForParams(uint8_t sf, float bw) {
   return 128;
 }
 
+// Match the single-primary policy in RadioProfiles::preamble(). Scanning
+// suspends RXPS, so its extended dwell-based preambles never size sleep.
+inline uint16_t rxPowerSavingWirePreamble(uint8_t sf, float bw, uint16_t radio_preamble) {
+  if (radio_preamble) return radio_preamble;
+#if defined(MESH_PRIMARY_AUTO_PREAMBLE)
+  (void)sf; (void)bw;
+  return MESH_PRIMARY_AUTO_PREAMBLE;
+#else
+  return rxPowerSavingPreambleForParams(sf, bw);
+#endif
+}
+
 // Treat requested_level as the operator's minimum. Faster tuples shorten each
 // LoRa symbol, so progressively more aggressive levels are tried until the
 // sleep window is long enough to cover the radio/TCXO transition. The
@@ -604,7 +614,8 @@ inline bool calcRxPowerSavingLevelAtOrAbove(
     uint32_t transition_us, uint32_t *rx_us, uint32_t *sleep_us,
     uint8_t *effective_level = nullptr,
     uint8_t *effective_preamble = nullptr,
-    float capture_cost_symbols = rxPowerSavingDefaultCaptureCost()) {
+    float capture_cost_symbols = rxPowerSavingDefaultCaptureCost(),
+    uint16_t radio_preamble = 0) {
   if (!rx_us || !sleep_us || requested_level < 1 || requested_level > 10
       || sf < 5 || sf > 12 || !(bw > 0.0f) || bw > 1000000.0f
       || !isRxPowerSavingPreamble(preamble) || !(capture_cost_symbols > 0.0f)
@@ -612,17 +623,18 @@ inline bool calcRxPowerSavingLevelAtOrAbove(
     return false;
   }
 
-  // Never derive a receive window from more symbols than are actually sent.
-  // Keep the configured/conservative assumption when possible, then use the
-  // tuple's real, longer wire preamble only when that is required.
-  const uint8_t transmitted_preamble = rxPowerSavingPreambleForParams(sf, bw);
-  const uint8_t configured_preamble = preamble < transmitted_preamble
-      ? preamble : transmitted_preamble;
-  const bool can_try_transmitted = transmitted_preamble > configured_preamble;
-  const uint8_t pass_count = can_try_transmitted ? 2 : 1;
+  // Sleep must fit the shorter of the explicit and automatic preambles.
+  // Keep the header timer long enough for both. Round nonstandard lengths
+  // down to a supported catch profile (below 16 we use continuous RX).
+  const uint8_t canonical = rxPowerSavingPreambleForParams(sf, bw);
+  const uint16_t wire = rxPowerSavingWirePreamble(sf, bw, radio_preamble);
+  const uint16_t header_preamble = wire > canonical ? wire : canonical;
+  uint8_t limit = canonical;
+  while (limit > wire) limit >>= 1;
+  const uint8_t configured_preamble = preamble < limit ? preamble : limit;
+  const uint8_t pass_count = configured_preamble < limit ? 2 : 1;
   for (uint8_t pass = 0; pass < pass_count; pass++) {
-    const uint8_t candidate_preamble = pass == 0
-        ? configured_preamble : transmitted_preamble;
+    const uint8_t candidate_preamble = pass == 0 ? configured_preamble : limit;
     // Automatic adjustment never opts an operator into experimental levels.
     const uint8_t last_level = requested_level <= RX_POWERSAVING_MAX_LEVEL
         ? RX_POWERSAVING_MAX_LEVEL : requested_level;
@@ -638,9 +650,12 @@ inline bool calcRxPowerSavingLevelAtOrAbove(
         const float symbol_us = (1000.0f * (float)(1UL << sf)) / bw;
         const float sync = sf <= 6 ? RX_POWERSAVING_SYNC_SYMBOLS_LOW_SF
                                   : RX_POWERSAVING_SYNC_SYMBOLS;
-        const float need = (transmitted_preamble + sync
+        const float need = (header_preamble + sync
             + RX_POWERSAVING_HEADER_SYMBOLS + RX_POWERSAVING_TIMER_SLACK_SYMBOLS) * symbol_us;
         const uint32_t sleep_ticks = ((candidate_sleep_us - transition_us) * 8UL) / 125UL;
+        // Check the bound before converting a long profile's timeout to ticks.
+        if (need > 2.0f * RX_POWERSAVING_MAX_PERIOD_US + sleep_ticks * RX_POWERSAVING_TICK_US)
+          continue;
         const uint32_t guarded_rx = snapRxPowerSavingUpToTick(ceilRxPowerSavingValue(
             (need - sleep_ticks * RX_POWERSAVING_TICK_US) / 2.0f));
         if (guarded_rx > candidate_rx_us) candidate_rx_us = guarded_rx;
@@ -689,6 +704,7 @@ inline void ensureRxPowerSavingDefaults(uint32_t *rx_ps_rx_us, uint32_t *rx_ps_s
 // radio SF/BW. No-op (returns false) for manual timings (rx_ps_level == 0).
 // Lets level-based RX powersaving auto-retune when SF/BW change.
 inline bool recalcRxPowerSavingFromLevel(uint8_t level, uint8_t sf, float bw, uint8_t preamble,
+                                         uint16_t radio_preamble,
                                          uint32_t *rx_ps_rx_us, uint32_t *rx_ps_sleep_us,
                                          uint8_t *effective_level = nullptr,
                                          uint8_t *effective_preamble = nullptr,
@@ -713,7 +729,7 @@ inline bool recalcRxPowerSavingFromLevel(uint8_t level, uint8_t sf, float bw, ui
   uint32_t rx_us, sleep_us;
   if (!calcRxPowerSavingLevelAtOrAbove(
           level, sf, bw, preamble, transition_us, &rx_us, &sleep_us,
-          effective_level, effective_preamble, capture_cost_symbols)) {
+          effective_level, effective_preamble, capture_cost_symbols, radio_preamble)) {
     return false;
   }
 
@@ -725,6 +741,17 @@ inline bool recalcRxPowerSavingFromLevel(uint8_t level, uint8_t sf, float bw, ui
   *rx_ps_sleep_us = sleep_us;
 
   return true;
+}
+
+// Callers without a radio profile use the board's automatic wire length.
+inline bool recalcRxPowerSavingFromLevel(uint8_t level, uint8_t sf, float bw, uint8_t preamble,
+                                         uint32_t *rx_us, uint32_t *sleep_us,
+                                         uint8_t *effective_level = nullptr,
+                                         uint8_t *effective_preamble = nullptr,
+                                         uint32_t transition_us = rxPowerSavingDefaultTransitionUs(),
+                                         float capture_cost_symbols = rxPowerSavingDefaultCaptureCost()) {
+  return recalcRxPowerSavingFromLevel(level, sf, bw, preamble, 0, rx_us, sleep_us,
+      effective_level, effective_preamble, transition_us, capture_cost_symbols);
 }
 
 // Runtime RXPS control is separate from the persisted role-specific layout.
@@ -821,7 +848,7 @@ inline uint32_t rxPowerSavingTransition(const RxPowerSavingControl* control) {
 }
 bool normalizeRxPowerSavingConfig(RxPowerSavingConfig* config, uint8_t sf, float bw,
     float capture_cost_symbols = rxPowerSavingDefaultCaptureCost(),
-    uint32_t transition_us = rxPowerSavingDefaultTransitionUs());
+    uint32_t transition_us = rxPowerSavingDefaultTransitionUs(), uint16_t radio_preamble = 0);
 bool applyRxPowerSavingConfig(RxPowerSavingConfig* config, uint8_t sf, float bw,
-    RxPowerSavingControl* control);
+    RxPowerSavingControl* control, uint16_t radio_preamble = 0);
 static constexpr int16_t RX_POWERSAVING_ERR_TIMING = -10001;

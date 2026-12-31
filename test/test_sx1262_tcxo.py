@@ -333,6 +333,11 @@ int main() {
   assert(arm()==0 && !p.restore && d.last_delay==0);
   d.tcxoVoltage=1.8f;
   assert(d.applyMeshCoreTcxoDelay()==0);
+  // Changing the TCXO delay must keep the explicit primary preamble.
+  Prefs fast;
+  fast.sf=5; fast.bw=250;
+  assert(handleCommand("set radio.rxps.tcxo 1600",reply,sizeof(reply),fast,[](){},32));
+  assert(fast.rx_ps_rx_us==4860 && fast.rx_ps_sleep_us==3054);
   prefs.rx_ps_level=0;
   assert(command("set radio.rxps.tcxo 6000") && prefs.rx_ps_rx_us==39266);
   p.admit();

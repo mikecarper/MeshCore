@@ -166,7 +166,7 @@ struct CommonCLI {
 #endif
   Profiles& radioProfiles() { return profiles; }
   static bool calculateRxPowerSavingLevel(uint8_t, uint8_t, float,
-      uint32_t, uint32_t* rx, uint32_t* sleep) { *rx = 2222; *sleep = 3333; return true; }
+      uint32_t, uint32_t* rx, uint32_t* sleep, uint16_t) { *rx = 2222; *sleep = 3333; return true; }
 };
 @RETRY_DELAY@
 struct @CLASS@ {

@@ -2889,11 +2889,25 @@ These values include the actual transmitted preamble, explicit header, and a
 one-symbol timer margin. SF5/SF6 need two more sync symbols than SF7, so their
 receive windows differ even when symbol duration and sleep time match.
 
-The wire preamble remains compatible with the existing Cascade convention:
+The automatic wire preamble follows the Cascade convention of
 32 symbols at SF5-SF8, extended to 64 for SF5/BW250 and SF6/BW500, or 128 for
-SF5/BW500; SF9-SF12 use 16. Local RXPS settings and oscillator delays never
-change the sender's preamble choice. The receiver may use a shorter catch
-assumption, but its header timeout covers the full transmitted preamble.
+SF5/BW500. SF9-SF12 use 16. Local RXPS settings and oscillator delays never
+change the sender's preamble choice. An explicit profile preamble or a board
+default such as 32 on the GAT562 can override the automatic length.
+
+For levels 1–8, the shorter of the profile and automatic preambles limits
+sleep. The longer length sets the minimum header timeout. The receiver rounds
+a nonstandard sleep limit down to a supported timing profile. Below 16 symbols
+or when the wake time cannot fit, it listens continuously. This calculation
+uses the selected local profile and cannot detect a remote sender's settings.
+
+For example, at SF5/BW250 on an SX1262 with a 1600 us RXPS TCXO delay,
+`set radio.rxps level 8 preamble 16` starts with a 16-symbol timing preference.
+It cannot fit the wake delay. With an explicit 32-symbol primary preamble the
+next choice is 32, giving 4860 us RX and 3054 us sleep. With the standard
+automatic 64-symbol profile the same command gives 2813 us RX and 7147 us
+sleep. The saved RXPS preference remains 16 in both cases. See the
+[V3 bench results](test-results/sx1262_rxps_2026-12-30.md#v3-with-a-32-symbol-preamble-at-sf5).
 
 Automatic adjustment stops at guarded level 8. If no guarded timing fits,
 the radio receives continuously until the tuple changes. For example, a board
@@ -3325,12 +3339,13 @@ set radio.rxps <rx_us> <sleep_us>
   RadioLib's 5000 us setting. `MC_TCXO_DELAY_US` overrides the SX1262 RXPS
   default or the LR1110 delay at build time.
 - Fresh Cascade-profile builds start with RXPS on at level `8` and a 16-symbol preamble. Saved operator settings still take precedence after an upgrade.
-- Level-based settings automatically recalculate their timings when the spreading factor or bandwidth changes. Custom `<rx_us> <sleep_us>` timings remain fixed.
+- Level-based settings recalculate when the spreading factor, bandwidth, profile preamble or RXPS TCXO delay changes. Custom `<rx_us> <sleep_us>` timings remain fixed.
 - `get radio.rxps` keeps the legacy on/off, RX, and sleep reply. The new
   `get radio.rxps.config` reply adds the saved level and preamble assumption.
   Radio-change replies and the Full Companion terminal status report any
-  effective level/preamble adjustment. Effective preamble 64 or 128 appears
-  only when the active tuple's physical wire preamble has that length.
+  effective level/preamble adjustment. The saved RXPS preamble is a timing
+  preference. Check `get radio.preamble` for the primary profile setting and
+  `get radio.rxps.status` for the active timings.
 - The selected mode is persisted and applied when the radio is free. Busy
   requests apply automatically without another command and survive reboot.
   The runtime-only RXEN diagnostic also waits for a safe gap but is not saved.

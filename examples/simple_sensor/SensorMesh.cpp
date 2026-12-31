@@ -1193,7 +1193,7 @@ void SensorMesh::servicePendingPrimaryRadioSettings(bool tx_gap) {
       uint32_t preamble = _prefs.rx_ps_preamble ? _prefs.rx_ps_preamble
                                                 : rxPowerSavingPreambleForParams(pending_sf, pending_bw);
       timing_ok = CommonCLI::calculateRxPowerSavingLevel(
-          _prefs.rx_ps_level, pending_sf, pending_bw, preamble, &rx_us, &sleep_us);
+          _prefs.rx_ps_level, pending_sf, pending_bw, preamble, &rx_us, &sleep_us, pending_preamble);
     }
     uint32_t timings[2] = {rx_us, sleep_us};
     const uint32_t* applied_timings = apply_rxps ? timings : NULL;
@@ -1396,7 +1396,7 @@ void SensorMesh::begin(FILESYSTEM* fs) {
   // RXPS timing uses floating point. On ESP32 the global constructor
   // can run before the FPU is available. Set defaults before loading prefs.
   recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
+                               _prefs.rx_ps_preamble, _prefs.primary_radio_preamble, &_prefs.rx_ps_rx_us,
                                &_prefs.rx_ps_sleep_us);
   mesh::Mesh::begin();
   _fs = fs;

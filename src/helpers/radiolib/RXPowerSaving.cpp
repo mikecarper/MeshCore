@@ -9,7 +9,8 @@
 #include <math.h>
 
 bool normalizeRxPowerSavingConfig(RxPowerSavingConfig* config, uint8_t sf, float bw,
-                                  float capture_cost_symbols, uint32_t transition_us) {
+                                  float capture_cost_symbols, uint32_t transition_us,
+                                  uint16_t radio_preamble) {
   if (config == nullptr || sf < 5 || sf > 12 || !isfinite(bw) || bw <= 0
       || bw > 1000000.0f || !(capture_cost_symbols > 0.0f)
       || !isfinite(capture_cost_symbols) || transition_us >= RX_POWERSAVING_MAX_PERIOD_US) return false;
@@ -26,7 +27,7 @@ bool normalizeRxPowerSavingConfig(RxPowerSavingConfig* config, uint8_t sf, float
         proposed.sleep_us < RX_POWERSAVING_MIN_MANUAL_PERIOD_US ||
         !isValidRxPowerSavingPeriod(proposed.rx_us) ||
         !isValidRxPowerSavingPeriod(proposed.sleep_us)) return false;
-  } else if (!recalcRxPowerSavingFromLevel(proposed.level, sf, bw, proposed.preamble,
+  } else if (!recalcRxPowerSavingFromLevel(proposed.level, sf, bw, proposed.preamble, radio_preamble,
                                          &proposed.rx_us, &proposed.sleep_us,
                                          nullptr, nullptr, transition_us, capture_cost_symbols)) {
     return false;
@@ -36,10 +37,10 @@ bool normalizeRxPowerSavingConfig(RxPowerSavingConfig* config, uint8_t sf, float
 }
 
 bool applyRxPowerSavingConfig(RxPowerSavingConfig* config, uint8_t sf, float bw,
-                              RxPowerSavingControl* control) {
+                              RxPowerSavingControl* control, uint16_t radio_preamble) {
   if (config == nullptr) return false;
   const bool valid = !config->enabled || normalizeRxPowerSavingConfig(
-      config, sf, bw, rxPowerSavingCaptureCost(control), rxPowerSavingTransition(control));
+      config, sf, bw, rxPowerSavingCaptureCost(control), rxPowerSavingTransition(control), radio_preamble);
   if (control == nullptr) return !config->enabled;
   control->setRxPowerSavingLevel(config->level);
   const bool accepted = control->setRxPowerSaving(

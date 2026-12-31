@@ -4400,7 +4400,7 @@ void MyMesh::begin(FILESYSTEM *fs, bool durable) {
 #ifdef WRAPPER_CLASS
   if (WRAPPER_CLASS::SupportsRxPowerSaving) {
     recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                                 _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
+                                 _prefs.rx_ps_preamble, _prefs.primary_radio_preamble, &_prefs.rx_ps_rx_us,
                                  &_prefs.rx_ps_sleep_us);
   }
 #endif
@@ -5032,10 +5032,10 @@ bool MyMesh::applyRadioParams(float freq, float bw, uint8_t sf, uint8_t cr, uint
   uint32_t rx_us = _prefs.rx_ps_rx_us;
   uint32_t sleep_us = _prefs.rx_ps_sleep_us;
   if (apply_rxps && _prefs.rx_ps_level != 0) {
-    uint32_t preamble = _prefs.rx_ps_preamble
+    const uint8_t timing_preamble = _prefs.rx_ps_preamble
         ? _prefs.rx_ps_preamble : rxPowerSavingPreambleForParams(sf, bw);
     if (!CommonCLI::calculateRxPowerSavingLevel(
-          _prefs.rx_ps_level, sf, bw, preamble, &rx_us, &sleep_us)) return false;
+          _prefs.rx_ps_level, sf, bw, timing_preamble, &rx_us, &sleep_us, preamble)) return false;
   }
   uint32_t timings[2] = {rx_us, sleep_us};
   const uint32_t* applied_timings = apply_rxps ? timings : NULL;

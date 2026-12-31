@@ -60,6 +60,59 @@ TEST(RxPowerSaving, GuardedProfilesCoverActualWireHeaderAndPromisedCatch) {
   }
 }
 
+TEST(RxPowerSaving, ExplicitWireLimitsFastFallbackWithoutShorteningHeaderTimeout) {
+  uint32_t rx, sleep;
+  uint8_t level, effective;
+  for (uint8_t requested : {0, 16, 32}) {
+    // SF5 / BW250 on the V3. A 16-symbol sleep model cannot fit the TCXO.
+    ASSERT_TRUE(recalcRxPowerSavingFromLevel(8, 5, 250, requested, 32,
+        &rx, &sleep, &level, &effective, 2600, 6.0f));
+    EXPECT_EQ(8, level);
+    EXPECT_EQ(32, effective);
+    EXPECT_EQ(3054U, sleep);
+    EXPECT_EQ(4860U, rx);
+    EXPECT_GE(32 - sleep / 128.0, 8);
+    EXPECT_GE((2 * (rx * 8 / 125) + (sleep - 2600) * 8 / 125) * 15.625,
+              (64 + 6.25 + 8 + 1) * 128);
+  }
+  ASSERT_TRUE(recalcRxPowerSavingFromLevel(8, 5, 250, 16, 0,
+      &rx, &sleep, &level, &effective, 2600, 6.0f));
+  EXPECT_EQ(64, effective);
+  EXPECT_EQ(7147U, sleep);
+  // A slower TCXO cannot meet the 32-symbol budget at any guarded level.
+  ASSERT_TRUE(recalcRxPowerSavingFromLevel(8, 5, 250, 16, 32,
+      &rx, &sleep, &level, &effective, 6000, 6.0f));
+  EXPECT_TRUE(rxPowerSavingUsesContinuousFallback(rx, sleep));
+  EXPECT_EQ(0, effective);
+  EXPECT_EQ(0, level);
+}
+
+TEST(RxPowerSaving, GuardedSleepAndHeaderBoundBothWireLengths) {
+  for (float bw : {62.5f, 125.0f, 250.0f, 500.0f}) {
+    for (uint8_t sf = 5; sf <= 12; ++sf) {
+      const double symbol = 1000.0 * (1U << sf) / bw;
+      const uint16_t canonical = rxPowerSavingPreambleForParams(sf, bw);
+      for (uint16_t wire : {8, 16, 24, 32, 48, 64, 96, 128, 288, 65528}) {
+        for (uint8_t requested : {1, 6, 8}) {
+          uint32_t rx, sleep;
+          uint8_t level, effective;
+          ASSERT_TRUE(recalcRxPowerSavingFromLevel(requested, sf, bw, 32, wire,
+              &rx, &sleep, &level, &effective, 2600, 6.0f));
+          if (rxPowerSavingUsesContinuousFallback(rx, sleep)) {
+            EXPECT_EQ(0, effective);
+            continue;
+          }
+          EXPECT_LE(effective, std::min(wire, canonical));
+          EXPECT_GE(effective - sleep / symbol, rxPowerSavingLevelCatch(level, effective));
+          const double need = (std::max(wire, canonical) + (sf <= 6 ? 6.25 : 4.25)
+                                + 8.0 + 1.0) * symbol;
+          EXPECT_GE((2 * (rx * 8 / 125) + (sleep - 2600) * 8 / 125) * 15.625, need);
+        }
+      }
+    }
+  }
+}
+
 TEST(RxPowerSaving, AutomaticAdjustmentNeverSelectsExperimentalLevels) {
   uint32_t rx, sleep;
   uint8_t level, preamble;

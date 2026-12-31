@@ -157,7 +157,7 @@ struct MyMesh {
     publishedAvailable = available;
   }
   bool recalcRxPowerSavingFromLevel(uint8_t, uint8_t sf, float bw,
-                                  uint16_t, uint32_t* rx, uint32_t* sleep) {
+                                  uint16_t, uint16_t, uint32_t* rx, uint32_t* sleep) {
     ++rxCalculations;
     assert(sf == patched.sf && bw == patched.bandwidthHz / 1000.0f);
     *rx = 700; *sleep = 800;

@@ -893,7 +893,7 @@ private:
                                       size_t reply_size) const;
   bool applyAndSaveRxPowerSaving(const char* value, char* reply);
   void appendRxPowerSavingAdjustmentNote(char* reply, size_t reply_size,
-                                         uint8_t sf, float bw) const;
+                                         uint8_t sf, float bw, uint16_t wire) const;
 #if defined(ESP32) && defined(WIFI_SSID)
   bool applyAndSaveWiFiPowerSaving(const char* value, char* reply,
                                    size_t reply_size);

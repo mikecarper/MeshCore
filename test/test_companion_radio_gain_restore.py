@@ -72,9 +72,9 @@ struct Driver {
   bool setRxPowerSaving(bool,uint32_t,uint32_t){assert(hardware_present);return true;}
   void setCADScanTimeoutMillis(int){}
 } radio_driver;
-bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t,float,uint8_t,uint32_t*,uint32_t*) {return true;}
+bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t,float,uint8_t,uint16_t,uint32_t*,uint32_t*) {return true;}
 struct Radio {
-  struct {struct {uint8_t sf=7;float bw=250;} primary;} p;
+  struct {struct {uint8_t sf=7;float bw=250;uint16_t preamble=0;} primary;} p;
   auto* profiles() {return &p;}
   bool isCarrierWaveActive() const{return false;}
   bool isMorseTxActive() const{return false;}

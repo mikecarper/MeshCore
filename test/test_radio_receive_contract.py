@@ -1313,6 +1313,7 @@ int main() {
 namespace mesh { enum class RadioParamApplyResult : uint8_t { APPLIED, BUSY, FAILED }; }
 struct NodePrefs {
   uint8_t rx_powersaving_enabled = 1, rx_ps_level = 6, rx_ps_preamble = 32, sf = 8;
+  uint16_t primary_radio_preamble = 0;
   uint32_t rx_ps_rx_us = 40000, rx_ps_sleep_us = 32000;
   float bw = 62.5;
 };
@@ -1340,10 +1341,10 @@ struct CommonCLI {
   }
   void restoreRxSetting(uint8_t, mesh::RadioParamApplyResult, uint8_t, uint32_t) {}
   void savePrefs() { ++saves; }
-  bool calculateRxPowerSavingLevel(uint32_t, uint8_t, float, uint32_t, uint32_t*, uint32_t*);
+  bool calculateRxPowerSavingLevel(uint32_t, uint8_t, float, uint32_t, uint32_t*, uint32_t*, uint16_t);
   void set(const char* config, char* reply);
 };
-void appendRxPowerSavingAdjustmentNote(char*, const NodePrefs*, uint8_t, float) {}
+void appendRxPowerSavingAdjustmentNote(char*, const NodePrefs*, uint8_t, float, uint16_t) {}
 @CALCULATOR@
 void CommonCLI::set(const char* config, char* reply) { @SETTER@ }
 int main() {

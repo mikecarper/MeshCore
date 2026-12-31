@@ -1251,7 +1251,7 @@ public:
   mesh::FleetChannel* fleetChannel() { return _fleet_channel; }
 #endif
   static bool calculateRxPowerSavingLevel(uint32_t level, uint8_t sf, float bw, uint32_t preamble,
-                                          uint32_t* rx_us, uint32_t* sleep_us);
+                                          uint32_t* rx_us, uint32_t* sleep_us, uint16_t radio_preamble);
   static bool recalculateRxPowerSavingFromLevel(NodePrefs* prefs);
 
   CommonCLI(mesh::MainBoard& board, mesh::RTCClock& rtc, SensorManager& sensors, RegionMap& region_map, ClientACL& acl, NodePrefs* prefs, CommonCLICallbacks* callbacks)

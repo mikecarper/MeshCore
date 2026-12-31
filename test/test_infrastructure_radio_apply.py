@@ -59,9 +59,9 @@ struct CommonCLI {
   void command(const char*,char*);
   mesh::RadioProfileCLI& radioProfiles(){return _radio_profiles;}
   static void recalculateRxPowerSavingFromLevel(Prefs* p){p->rx_ps_rx_us=300;p->rx_ps_sleep_us=400;}
-  static bool calculateRxPowerSavingLevel(uint8_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*){return true;}
+  static bool calculateRxPowerSavingLevel(uint8_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*, uint16_t){return true;}
 };
-void appendRxPowerSavingAdjustmentNote(char*,Prefs*,uint8_t,float){}
+void appendRxPowerSavingAdjustmentNote(char*,Prefs*,uint8_t,float, uint16_t){}
 uint32_t rxPowerSavingPreambleForParams(uint8_t,float){return 16;}
 uint32_t nextRadioApplyRetryDelay(uint8_t& failures){++failures;return 1000;}
 struct {bool supportsRxPowerSaving(){return false;}} radio_driver;

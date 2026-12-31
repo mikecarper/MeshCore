@@ -469,7 +469,7 @@ mesh::RadioParamApplyResult CommonCLI::applyRxSetting(uint8_t setting) {
           && profiles && profiles->primary_temporary) {
         const auto& p = profiles->primary;
         if (!recalcRxPowerSavingFromLevel(_prefs->rx_ps_level, p.sf, p.bw,
-                                         _prefs->rx_ps_preamble, &rx, &sleep)) return Result::FAILED;
+                                         _prefs->rx_ps_preamble, p.preamble, &rx, &sleep)) return Result::FAILED;
       }
       return _callbacks->trySetRxPowerSaving(_prefs->rx_powersaving_enabled != 0, rx, sleep);
     }
@@ -830,7 +830,7 @@ static const char* retryPresetName(uint8_t preset) {
 }
 
 bool CommonCLI::calculateRxPowerSavingLevel(uint32_t level, uint8_t sf, float bw, uint32_t preamble,
-                                            uint32_t* rx_us, uint32_t* sleep_us) {
+                                            uint32_t* rx_us, uint32_t* sleep_us, uint16_t radio_preamble) {
 #ifdef WRAPPER_CLASS
   if (!WRAPPER_CLASS::SupportsRxPowerSaving) return false;
 #endif
@@ -845,11 +845,12 @@ bool CommonCLI::calculateRxPowerSavingLevel(uint32_t level, uint8_t sf, float bw
   }
   return calcRxPowerSavingLevelAtOrAbove(
       (uint8_t)level, sf, bw, (uint8_t)preamble,
-      rxPowerSavingDefaultTransitionUs(), rx_us, sleep_us);
+      rxPowerSavingDefaultTransitionUs(), rx_us, sleep_us,
+      nullptr, nullptr, rxPowerSavingDefaultCaptureCost(), radio_preamble);
 }
 
 static void appendRxPowerSavingAdjustmentNote(char* reply, const NodePrefs* prefs,
-                                               uint8_t sf, float bw) {
+                                               uint8_t sf, float bw, uint16_t radio_preamble) {
 #ifdef WRAPPER_CLASS
   if (!WRAPPER_CLASS::SupportsRxPowerSaving) return;
 #endif
@@ -863,7 +864,7 @@ static void appendRxPowerSavingAdjustmentNote(char* reply, const NodePrefs* pref
   uint8_t effective_level = 0;
   uint8_t effective_preamble = 0;
   if (!recalcRxPowerSavingFromLevel(
-          prefs->rx_ps_level, sf, bw, prefs->rx_ps_preamble,
+          prefs->rx_ps_level, sf, bw, prefs->rx_ps_preamble, radio_preamble,
           &rx_us, &sleep_us, &effective_level, &effective_preamble)) {
     return;
   }
@@ -900,7 +901,8 @@ bool CommonCLI::recalculateRxPowerSavingFromLevel(NodePrefs* prefs) {
   if (!WRAPPER_CLASS::SupportsRxPowerSaving) return false;
 #endif
   return recalcRxPowerSavingFromLevel(prefs->rx_ps_level, prefs->sf, prefs->bw,
-                                      prefs->rx_ps_preamble, &prefs->rx_ps_rx_us,
+                                      prefs->rx_ps_preamble, prefs->primary_radio_preamble,
+                                      &prefs->rx_ps_rx_us,
                                       &prefs->rx_ps_sleep_us);
 }
 
@@ -4275,7 +4277,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
     if (mesh::tcxo::handleCommand(command, reply, 157, *_prefs, [this]() {
       _rx_settings_pending |= RxPowerSaving;
       _rx_settings_retry_at = 0;
-    })) return;
+    }, _prefs->primary_radio_preamble)) return;
 #endif
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
     if (mesh::ota::handle_boot_slot_setting(command, *_board, reply, 157,
@@ -4801,7 +4803,7 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
 #endif
         _radio_profiles.appendPrimaryChirpWarning(reply, 160, sf, bw, preamble);
         _callbacks->appendTempRadioTimingNote(reply, 160, seconds);
-        appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw);
+        appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw, preamble);
       } else {
         strcpy(reply, "Error, invalid params");
       }
@@ -5189,7 +5191,7 @@ void CommonCLI::handleScheduledRadio(const char* args, bool temporary, char* rep
     _callbacks->addScheduledRadioParams(temporary, freq, bw, sf, cr, start_time, end_time, reply, preamble);
     if (strncmp(reply, "OK", 2) == 0) {
       _radio_profiles.appendPrimaryChirpWarning(reply, 160, sf, bw, preamble);
-      appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw);
+      appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw, preamble);
     }
   }
 }
@@ -6137,7 +6139,8 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
       return;
     }
 
-    if (level_requested && !calculateRxPowerSavingLevel(level, _prefs->sf, _prefs->bw, preamble, &rx_us, &sleep_us)) {
+    if (level_requested && !calculateRxPowerSavingLevel(level, _prefs->sf, _prefs->bw, preamble,
+        &rx_us, &sleep_us, _prefs->primary_radio_preamble)) {
       strcpy(reply, invalid_level);
       return;
     }
@@ -6200,7 +6203,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
               (unsigned long)sleep_us,
               (unsigned long)preamble);
       appendRxPowerSavingAdjustmentNote(
-          reply, _prefs, _prefs->sf, _prefs->bw);
+          reply, _prefs, _prefs->sf, _prefs->bw, _prefs->primary_radio_preamble);
     } else {
       sprintf(reply, "OK - %s,%lu,%lu", enable ? "on" : "off",
               (unsigned long)rx_us, (unsigned long)sleep_us);
@@ -6234,7 +6237,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
         && mesh::cli::parseRadioTupleStrict(legacy, freq, bw, sf, cr)
         && acceptsPrimaryRadioParams(freq, bw, sf, cr, preamble)) {
       if (!applyAndSavePrimaryRadioParams(freq, bw, sf, cr, preamble, reply)) return;
-      appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw);
+      appendRxPowerSavingAdjustmentNote(reply, _prefs, sf, bw, preamble);
       _radio_profiles.appendPrimaryChirpWarning(reply, 160, sf, bw, preamble);
     } else {
       strcpy(reply, MESH_CLI_REPLY_TEXT("Error, invalid radio params", "Error, bad radio params"));

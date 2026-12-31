@@ -61,10 +61,11 @@ struct MyMesh {
   struct MockRadio {
     bool pending = false;
     bool isAGCMaintenancePending() const { return pending; }
-    struct Profiles { Prefs primary; bool primary_temporary = false; } data;
+    struct Profiles { struct : Prefs { uint16_t preamble = 0; } primary; bool primary_temporary = false; } data;
     Profiles* profiles() { return &data; }
   } mock_radio;
   MockRadio* _radio = &mock_radio;
+  struct { uint16_t wire = 0; uint16_t primaryPreamble() const { return wire; } } _radio_profiles;
   Prefs _prefs, durable;
   SerialTransport serial;
   SerialTransport* _serial = &serial;
@@ -113,6 +114,19 @@ static bool error(const std::string& reply) {
 }
 int main() {
 #if COMPANION_FEATURE_TEMP_RADIO && !MESH_LR2021_CAD_RXPS
+  {
+    MyMesh node;
+    node._prefs.sf = 5;
+    node._prefs.bw = 250;
+    node._radio_profiles.wire = 32;
+    node.mock_radio.data.primary_temporary = true;
+    node.mock_radio.data.primary.sf = 5;
+    node.mock_radio.data.primary.bw = 250;
+    node.mock_radio.data.primary.preamble = 64;
+    assert(!error(node.run("set radio.rxps level 8 preamble 16")));
+    assert(radio_driver.sleep == 7147);
+    assert(node.durable.rx_ps_sleep_us == 3054);
+  }
   {
     MyMesh node;
     node._prefs.bw = 62.5f;

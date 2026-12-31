@@ -14,7 +14,8 @@
 class RXPowerSavingCLI {
 public:
   static bool set(const char* value, uint8_t sf, float bw, RxPowerSavingConfig* config,
-                  RxPowerSavingControl* control, char* reply, size_t reply_size);
+                  RxPowerSavingControl* control, char* reply, size_t reply_size,
+                  uint16_t wire_preamble = 0);
   // sf/bw are needed to turn the stored periods back into symbols, which is
   // what the level scale is expressed in.
   static void get(const RxPowerSavingConfig* config, const RxPowerSavingControl* control,

@@ -59,7 +59,7 @@ struct Prefs {
   int8_t tx_power_dbm=3;
   bool rx_boosted_gain=false, rx_powersaving_enabled=false;
 };
-bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t sf,float bw,uint8_t,
+bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t sf,float bw,uint8_t,uint16_t,
                                  uint32_t* rx,uint32_t* sleep) {
   *rx=sf*100; *sleep=uint32_t(bw*100);return true;
 }
@@ -68,7 +68,7 @@ struct Radio {
   bool isCarrierWaveActive() const { return carrier; }
   bool isMorseTxActive() const { return morse_tx; }
   bool isMorseRxActive() const { return morse_rx; }
-  struct {struct {uint8_t sf=7;float bw=250;} primary;} p;
+  struct {struct {uint8_t sf=7;float bw=250;uint16_t preamble=0;} primary;} p;
   auto* profiles() {return &p;}
 } radio;
 struct ContactInfo {

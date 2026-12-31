@@ -123,7 +123,8 @@ inline uint16_t parseDelay(const char* value) {
 }
 
 template<class Prefs, class QueueApply>
-bool handleCommand(const char* command, char* reply, size_t capacity, Prefs& prefs, QueueApply queue) {
+bool handleCommand(const char* command, char* reply, size_t capacity, Prefs& prefs, QueueApply queue,
+                   uint16_t radio_preamble = 0) {
   if (handleAgcPatch(command, reply, capacity)) return true;
   static constexpr char key[] = "set radio.rxps.tcxo";
   const bool get = !strcmp(command, "get radio.rxps.tcxo");
@@ -146,7 +147,7 @@ bool handleCommand(const char* command, char* reply, size_t capacity, Prefs& pre
     if (!us) {
       snprintf(reply, capacity, "ERR - use %u..%u us or default", unsigned(minimumUs), unsigned(normalUs));
     } else if (prefs.rx_ps_level && !recalcRxPowerSavingFromLevel(
-        prefs.rx_ps_level, prefs.sf, prefs.bw, prefs.rx_ps_preamble,
+        prefs.rx_ps_level, prefs.sf, prefs.bw, prefs.rx_ps_preamble, radio_preamble,
         &rx, &sleep, nullptr, nullptr, us + 1000UL)) {
       snprintf(reply, capacity, "ERR - RXPS timing");
     } else if (us != clock.requested && !saveSetting(path, us)) {

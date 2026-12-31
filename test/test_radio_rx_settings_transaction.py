@@ -63,7 +63,7 @@ struct Radio {
   bool carrier = false, morse = false;
   struct Profiles {
     bool dual = false, primary_temporary = false;
-    struct { uint8_t sf = 7; float bw = 125; } primary;
+    struct { uint8_t sf = 7; float bw = 125; uint16_t preamble = 0; } primary;
     bool enabled() const { return dual; }
   } profile_state;
   const Profiles* profiles() const { return &profile_state; }
@@ -77,6 +77,7 @@ struct Prefs {
   uint32_t rx_ps_rx_us = RX_POWERSAVING_DEFAULT_RX_US;
   uint32_t rx_ps_sleep_us = RX_POWERSAVING_DEFAULT_SLEEP_US;
   uint8_t rx_ps_level = 0, rx_ps_preamble = 0, sf = 7, advert_interval = 0;
+  uint16_t primary_radio_preamble = 0;
   float bw = 125;
   uint8_t extra_sf[4] = {};
   void clearDirty() {}
@@ -158,7 +159,7 @@ public:
   bool saveRxSetting(uint8_t, Result, char*);
   void restoreRxSetting(uint8_t, Result, uint8_t, uint32_t);
   bool trySavePrefs(PrefsSaveRouting::Scope scope = PrefsSaveRouting::Scope::Common);
-  bool calculateRxPowerSavingLevel(uint32_t, uint8_t, float, uint32_t, uint32_t*, uint32_t*);
+  bool calculateRxPowerSavingLevel(uint32_t, uint8_t, float, uint32_t, uint32_t*, uint32_t*, uint16_t);
   void command(const char* input, char* reply) {
     char buffer[160] = {};
     strncpy(buffer, input, sizeof(buffer) - 1);
@@ -198,6 +199,13 @@ int main() {
     p.primary.bw = 250;
     cli.servicePendingRxSettings();
     check(250);
+    // A temporary SF5 profile must bound sleep independently of saved SF7.
+    p.primary.sf = 5;
+    p.primary.preamble = 32;
+    cli._rx_settings_pending |= CommonCLI::RxPowerSaving;
+    cli.servicePendingRxSettings();
+    assert(recalcRxPowerSavingFromLevel(8, 5, 250, 0, 32, &rx, &sleep));
+    assert(cli.callbacks.hardware_ps.rx_us == rx && cli.callbacks.hardware_ps.sleep_us == sleep);
     p.primary_temporary = false;
     cli._rx_settings_pending |= CommonCLI::RxPowerSaving;
     cli.servicePendingRxSettings();

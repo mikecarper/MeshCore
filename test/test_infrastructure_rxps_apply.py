@@ -26,12 +26,13 @@ struct CommonCLI {
   bool got_timings=false, last_temporary=false;
   uint32_t rx_us=0, sleep_us=0;
   float applied_freq=910.525f;
-  static bool calculateRxPowerSavingLevel(uint32_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*);
+  static bool calculateRxPowerSavingLevel(uint32_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*, uint16_t);
   CommonCLI& radioProfiles() { return *this; }
   bool primaryRadioApplyReady(bool) { return true; }
   mesh::RadioParamApplyResult applyPrimary(float freq,float bw,uint8_t sf,uint8_t cr,
       bool temporary,uint16_t preamble,const uint32_t* timings) {
-    assert(freq==910.539978f && bw==62.5f && sf==7 && cr==5 && preamble==32);
+    assert(freq==910.539978f && cr==5 && preamble==32);
+    assert((bw==62.5f && sf==7) || (bw==250 && sf==5));
     assert(!timings || radio_driver.supportsRxPowerSaving());
     ++calls;applied_freq=freq;last_temporary=temporary;got_timings=timings;
     if(timings) { rx_us=timings[0];sleep_us=timings[1]; }
@@ -68,7 +69,14 @@ int main() {
   uint32_t expected_rx=0,expected_sleep=0;
   bool supported=radio_driver.supportsRxPowerSaving();
   bool calculated=CommonCLI::calculateRxPowerSavingLevel(2,7,62.5f,
-      rxPowerSavingPreambleForParams(7,62.5f),&expected_rx,&expected_sleep);
+      rxPowerSavingPreambleForParams(7,62.5f),&expected_rx,&expected_sleep,32);
+  if (supported) {
+    Role fast;
+    fast.pending_sf = 5;
+    fast.pending_bw = 250;
+    assert(fast.apply(true));
+    assert(fast._cli.rx_us == 4860 && fast._cli.sleep_us == 3054);
+  }
   assert(calculated==supported); // The actual calculator rejects unsupported hardware.
   for(bool temporary:{false,true}) for(bool enabled:{false,true})
       for(uint8_t level:{0,2,8,11}) for(uint16_t preamble:{0,16,32}) {
@@ -80,7 +88,7 @@ int main() {
     if(supported && enabled && level>0 && level<=10) {
       assert(CommonCLI::calculateRxPowerSavingLevel(level,7,62.5f,
           preamble ? preamble : rxPowerSavingPreambleForParams(7,62.5f),
-          &expected_rx,&expected_sleep));
+          &expected_rx,&expected_sleep,32));
     }
     assert(node.apply(temporary)==expected_ok);
     assert(node._cli.calls==(expected_ok ? 1U : 0U));
@@ -113,7 +121,7 @@ class InfrastructureRxpsApplyTest(unittest.TestCase):
             source = (ROOT / 'examples' / role / filename).read_text()
             if role == 'simple_repeater':
                 production = method(source, f'bool {cls}::applyRadioParams(')
-                apply = 'return applyRadioParams(910.539978f,62.5f,7,5,32,temporary);'
+                apply = 'return applyRadioParams(pending_freq,pending_bw,pending_sf,pending_cr,pending_preamble,temporary);'
                 state = 'if(expected_ok) assert(node._cli.last_temporary==temporary);'
             else:
                 production = method(source, f'void {cls}::servicePendingPrimaryRadioSettings(')

@@ -173,7 +173,7 @@ struct Radio {
 } radio_driver;
 struct AdvertDataParser {static bool isValidName(const char*){return true;}};
 struct StrHelper {static void strncpy(char* out,const char* in,size_t len){::strncpy(out,in,len);}};
-bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t,float,uint8_t,uint32_t*,uint32_t*){return true;}
+bool recalcRxPowerSavingFromLevel(uint8_t,uint8_t,float,uint8_t,uint16_t,uint32_t*,uint32_t*){return true;}
 struct StatsFormatHelper {
   template<class... T> static void formatCoreStats(char* out,T&&...){strcpy(out,"core");}
   template<class... T> static void formatRadioStats(char* out,T&&...){strcpy(out,"radio");}

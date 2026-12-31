@@ -22,9 +22,15 @@ struct UI {
   bool supportsDisplayRotation() { assert(false); return false; }
 };
 struct Profiles {
-  uint16_t primaryPreamble() const { assert(false); return 0; }
+  uint16_t wire = 0;
+  uint16_t primaryPreamble() const { return wire; }
 };
 struct Radio {
+  struct Live {
+    struct { uint8_t sf = 5; float bw = 500; uint16_t preamble = 0; } primary;
+    bool primary_temporary = false;
+  } live;
+  const Live* profiles() const { return &live; }
   bool supported = true;
   bool fallback = false;
   bool maintenance_pending = false;
@@ -87,12 +93,13 @@ static std::string expected(const MyMesh& mesh, bool config) {
   uint32_t rx = prefs.rx_ps_rx_us, sleep = prefs.rx_ps_sleep_us;
   uint8_t level = 0, preamble = 0;
   if (!config && prefs.rx_ps_level != 0) {
+    uint16_t wire = mesh._radio_profiles.wire;
     uint8_t sf = prefs.sf;
     float bw = prefs.bw;
 #if COMPANION_FEATURE_TEMP_RADIO
-    if (mesh.temporary) { sf = mesh._temp_radio_sf; bw = mesh._temp_radio_bw; }
+    if (mesh.temporary) { sf = mesh._temp_radio_sf; bw = mesh._temp_radio_bw; wire = radio_driver.live.primary.preamble; }
 #endif
-    recalcRxPowerSavingFromLevel(prefs.rx_ps_level, sf, bw, prefs.rx_ps_preamble,
+    recalcRxPowerSavingFromLevel(prefs.rx_ps_level, sf, bw, prefs.rx_ps_preamble, wire,
                                 &rx, &sleep, &level, &preamble);
   }
   char result[256];
@@ -100,7 +107,9 @@ static std::string expected(const MyMesh& mesh, bool config) {
            prefs.rx_powersaving_enabled ? "on" : "off", unsigned(prefs.rx_ps_level),
            unsigned(prefs.rx_ps_preamble), static_cast<unsigned long>(rx),
            static_cast<unsigned long>(sleep),
-           !config && radio_driver.fallback ? ",mode=continuous-fallback" : "");
+           !config && radio_driver.fallback
+               ? (rxPowerSavingUsesContinuousFallback(rx, sleep)
+                   ? ",mode=continuous-fast" : ",mode=continuous-fallback") : "");
   std::string out = result;
   if (!config && level && level != prefs.rx_ps_level) out += ",effective-level=" + std::to_string(level);
   if (!config && preamble && preamble != prefs.rx_ps_preamble) out += ",effective-preamble=" + std::to_string(preamble);
@@ -109,6 +118,7 @@ static std::string expected(const MyMesh& mesh, bool config) {
 
 static void check(MyMesh& mesh, bool config, bool all_capacities) {
   const char* command = config ? "get radio.rxps.config" : "get radio.rxps";
+  radio_driver.live.primary_temporary = mesh.temporary;
   const std::string wanted = expected(mesh, config);
   const Prefs saved = mesh._prefs;
   const unsigned before = radio_driver.fallback_queries;
@@ -163,6 +173,14 @@ int main() {
 #endif
   check(mesh, false, true);
   check(mesh, true, true);
+  mesh._prefs.sf = 5;
+  mesh._prefs.bw = 250;
+  mesh._radio_profiles.wire = 32;
+  mesh.temporary = false;
+  check(mesh, false, true);
+  radio_driver.live.primary.preamble = 16;
+  mesh.temporary = true;
+  check(mesh, false, true);
   // These retained-state getters remain available during maintenance. Execute
   // the production guard rather than removing it from the extracted entry.
   radio_driver.maintenance_pending = true;

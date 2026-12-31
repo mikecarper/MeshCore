@@ -696,7 +696,7 @@ struct Callbacks {
     mesh::RepeaterRadioTiming::appendTempWatchdogNote(reply, size, seconds);
   }
 } callbacks;
-void appendRxPowerSavingAdjustmentNote(char*, const void*, uint8_t, float) {}
+void appendRxPowerSavingAdjustmentNote(char*, const void*, uint8_t, float, uint16_t) {}
 void handle(const char* command, char* reply) {
   mesh::RadioProfileCLI _radio_profiles;
   @ACCEPT_PRIMARY@

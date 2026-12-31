@@ -19,7 +19,7 @@ static const char* rxPowerSavingLevelTag(uint8_t level) {
 
 bool RXPowerSavingCLI::set(const char* value, uint8_t sf, float bw,
     RxPowerSavingConfig* config, RxPowerSavingControl* control,
-    char* reply, size_t reply_size) {
+    char* reply, size_t reply_size, uint16_t wire_preamble) {
   if (!config || !reply || !reply_size) return false;
   mesh::cli::RxPowerSavingArguments args = {};
   if (!mesh::cli::parseRxPowerSavingArgumentsStrict(value, args)) {
@@ -56,7 +56,7 @@ bool RXPowerSavingCLI::set(const char* value, uint8_t sf, float bw,
     proposed.preamble = static_cast<uint8_t>(preamble);
   }
   if (proposed.enabled && !normalizeRxPowerSavingConfig(&proposed, sf, bw,
-      rxPowerSavingCaptureCost(control), rxPowerSavingTransition(control))) {
+      rxPowerSavingCaptureCost(control), rxPowerSavingTransition(control), wire_preamble)) {
     snprintf(reply, reply_size, "ERROR: invalid RXPS timing or SF/BW");
     return false;
   }
@@ -97,7 +97,7 @@ void RXPowerSavingCLI::get(const RxPowerSavingConfig& config,
   if (status.supported && status.armed && status.last_error == 0 && isValidRxPowerSavingPeriod(config.sleep_us) &&
       config.level >= 1 && config.level <= RX_POWERSAVING_GUARDED_LEVELS &&
       sf >= 5 && sf <= 12 && bw > 0.0f && bw <= 500.0f) {
-    const uint16_t preamble = wire_preamble ? wire_preamble : rxPowerSavingPreambleForParams(sf, bw);
+    const uint16_t preamble = rxPowerSavingWirePreamble(sf, bw, wire_preamble);
     const float symbol_us = (1000.0f * (float)(1UL << sf)) / bw;
     const float effective = (float)preamble - (float)config.sleep_us / symbol_us;
     // No %f on this platform's printf, and rounding the whole and fractional

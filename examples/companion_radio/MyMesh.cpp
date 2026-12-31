@@ -3669,8 +3669,8 @@ void MyMesh::begin(bool has_display, bool radio_available,
   // RXPS timing uses floating point. On ESP32 the global constructor
   // can run before the FPU is available. Set defaults before loading prefs.
   recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
-                               &_prefs.rx_ps_sleep_us);
+                               _prefs.rx_ps_preamble, 0,
+                               &_prefs.rx_ps_rx_us, &_prefs.rx_ps_sleep_us);
   _radio_available = radio_available;
   setRadioAvailable(radio_available);
 
@@ -4050,8 +4050,8 @@ void MyMesh::begin(bool has_display, bool radio_available,
   }
   ensureRxPowerSavingDefaults(&_prefs.rx_ps_rx_us, &_prefs.rx_ps_sleep_us);
   recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, _prefs.sf, _prefs.bw,
-                               _prefs.rx_ps_preamble, &_prefs.rx_ps_rx_us,
-                               &_prefs.rx_ps_sleep_us);
+                               _prefs.rx_ps_preamble, _radio_profiles.primaryPreamble(),
+                               &_prefs.rx_ps_rx_us, &_prefs.rx_ps_sleep_us);
   if (prefs_ready
       && (power_saving_default_migrated || bluetooth_name_repaired
           || display_rotation_repaired || bluetooth_mac_repaired)) {
@@ -4231,7 +4231,7 @@ void MyMesh::seedBrowserRadioDefaults(bool prefs_ready) {
   uint32_t rx = _prefs.rx_ps_rx_us, sleep = _prefs.rx_ps_sleep_us;
   if (_prefs.rx_powersaving_enabled && _prefs.rx_ps_level
       && !recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, value.sf, bw,
-          _prefs.rx_ps_preamble, &rx, &sleep)) return;
+          _prefs.rx_ps_preamble, value.preamble, &rx, &sleep)) return;
 
   const float old_freq = _prefs.freq, old_bw = _prefs.bw;
   const uint8_t old_sf = _prefs.sf, old_cr = _prefs.cr;
@@ -4320,18 +4320,18 @@ mesh::RadioParamApplyResult MyMesh::tryApplyRadioParams(float freq, float bw, ui
   }
 #endif
 
+  const uint16_t wire = temporary ? preamble : _radio_profiles.primaryPreamble();
   uint32_t rx_us = _prefs.rx_ps_rx_us;
   uint32_t sleep_us = _prefs.rx_ps_sleep_us;
   if (_prefs.rx_powersaving_enabled && _prefs.rx_ps_level != 0
       && !recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, sf, bw,
-                                       _prefs.rx_ps_preamble, &rx_us, &sleep_us)) {
+                                       _prefs.rx_ps_preamble, wire, &rx_us, &sleep_us)) {
     return mesh::RadioParamApplyResult::FAILED;
   }
   uint32_t timings[2] = {rx_us, sleep_us};
   const uint32_t* applied_timings = _prefs.rx_powersaving_enabled
       && radio_driver.supportsRxPowerSaving() ? timings : NULL;
-  return _radio_profiles.applyPrimary(freq, bw, sf, cr, temporary,
-      temporary ? preamble : _radio_profiles.primaryPreamble(), applied_timings);
+  return _radio_profiles.applyPrimary(freq, bw, sf, cr, temporary, wire, applied_timings);
 }
 
 bool MyMesh::applySavedRadioParams() {
@@ -4383,7 +4383,7 @@ MyMesh::RadioSettingResult MyMesh::applyAndSaveRadioParams(
   uint32_t rx_us = _prefs.rx_ps_rx_us, sleep_us = _prefs.rx_ps_sleep_us;
   if (_prefs.rx_ps_level
       && !recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, sf, bw,
-          _prefs.rx_ps_preamble, &rx_us, &sleep_us)
+          _prefs.rx_ps_preamble, preamble, &rx_us, &sleep_us)
       && _prefs.rx_powersaving_enabled) return RadioSettingResult::RadioRejected;
 
   const uint16_t previous_preamble = _radio_profiles.primaryPreamble();
@@ -4531,7 +4531,7 @@ void MyMesh::servicePendingLocalRadioSettings() {
   if (_primary_radio_blocked && _prefs.rx_ps_level && _radio && _radio->profiles()) {
     const auto& active = _radio->profiles()->primary;
     recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, active.sf, active.bw,
-        _prefs.rx_ps_preamble, &rx_us, &sleep_us);
+        _prefs.rx_ps_preamble, active.preamble, &rx_us, &sleep_us);
   }
   const auto result = power == mesh::RadioParamApplyResult::APPLIED
       && radio_driver.supportsRxPowerSaving()
@@ -4585,7 +4585,6 @@ bool MyMesh::scheduleTempRadio(float freq, float bw, uint8_t sf, uint8_t cr,
   _temp_radio_failures = 0;
   snprintf(reply, reply_size, "OK - temp params for %lu mins",
            (unsigned long)timeout_mins);
-  appendRxPowerSavingAdjustmentNote(reply, reply_size, sf, bw);
 #if defined(OTA_SHARED_COMPANION_QUEUE)
   if (drained) {
     size_t const used = strlen(reply);
@@ -5107,7 +5106,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #endif
 #if MESH_SX1262_TCXO
   if (mesh::tcxo::handleCommand(command, reply, reply_size, _prefs,
-      [this]() { queueSavedRadioApply(); })) return true;
+      [this]() { queueSavedRadioApply(); }, _radio_profiles.primaryPreamble())) return true;
 #endif
   if (handleRxPowerSavingGetCommand(command, reply, reply_size)) return true;
   if (strncmp(command, "set radio.rxps", 14) == 0
@@ -6244,6 +6243,7 @@ bool MyMesh::handleLocalControlCommand(const char* command, char* reply,
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)
       if (gfsk) return true;
 #endif
+      appendRxPowerSavingAdjustmentNote(reply, reply_size, sf, bw, preamble);
       _radio_profiles.appendPrimaryChirpWarning(reply, reply_size, sf, bw, preamble);
     }
     return true;
@@ -10963,16 +10963,19 @@ bool MyMesh::handleRxPowerSavingGetCommand(const char* command, char* reply,
   if (!config && _prefs.rx_ps_level != 0) {
     uint8_t sf = _prefs.sf;
     float bw = _prefs.bw;
+    uint16_t wire = _radio_profiles.primaryPreamble();
 #if COMPANION_FEATURE_TEMP_RADIO
-    if (isTempRadioActive()) {
-      sf = _temp_radio_sf;
-      bw = _temp_radio_bw;
+    const auto* profiles = _radio ? _radio->profiles() : nullptr;
+    if (profiles && profiles->primary_temporary) {
+      sf = profiles->primary.sf;
+      bw = profiles->primary.bw;
+      wire = profiles->primary.preamble;
     }
 #endif
     // Calculate into locals only. A diagnostic must not change saved timings,
     // apply radio parameters, or create a pending preference write.
     recalcRxPowerSavingFromLevel(_prefs.rx_ps_level, sf, bw,
-        _prefs.rx_ps_preamble, &rx_us, &sleep_us,
+        _prefs.rx_ps_preamble, wire, &rx_us, &sleep_us,
         &effective_level, &effective_preamble);
   }
   snprintf(reply, reply_size, "> %s,level=%u,preamble=%u,rx=%lu,sleep=%lu%s",
@@ -11082,7 +11085,7 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
     if (level < 1 || level > RX_POWERSAVING_MAX_CONFIG_LEVEL
         || (preamble != 0 && preamble != 16 && preamble != 32)
         || !recalcRxPowerSavingFromLevel(level, _prefs.sf, _prefs.bw, preamble,
-                                         &rx_us, &sleep_us)) {
+                                         _radio_profiles.primaryPreamble(), &rx_us, &sleep_us)) {
       mesh::cli::formatError(reply, 160, "level " RX_POWERSAVING_LEVEL_RANGE "; preamble auto, 16 or 32");
       return false;
     }
@@ -11108,7 +11111,7 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
                                      uint32_t& rx, uint32_t& sleep) {
     return !on || !lvl || !profiles || !profiles->primary_temporary
         || recalcRxPowerSavingFromLevel(lvl, profiles->primary.sf, profiles->primary.bw,
-                                        pre, &rx, &sleep);
+                                        pre, profiles->primary.preamble, &rx, &sleep);
   };
   if (!liveTimings(enabled, level, preamble, live_rx, live_sleep)) {
     mesh::cli::formatError(reply, 160, "RXPS timing");
@@ -11166,7 +11169,7 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
 }
 
 void MyMesh::appendRxPowerSavingAdjustmentNote(char* reply, size_t reply_size,
-                                                uint8_t sf, float bw) const {
+                                                uint8_t sf, float bw, uint16_t wire) const {
   if (!reply || reply_size == 0 || !_prefs.rx_powersaving_enabled
       || _prefs.rx_ps_level < 1 || _prefs.rx_ps_level > 10) {
     return;
@@ -11177,7 +11180,7 @@ void MyMesh::appendRxPowerSavingAdjustmentNote(char* reply, size_t reply_size,
   uint8_t effective_level = 0;
   uint8_t effective_preamble = 0;
   if (!recalcRxPowerSavingFromLevel(
-          _prefs.rx_ps_level, sf, bw, _prefs.rx_ps_preamble,
+          _prefs.rx_ps_level, sf, bw, _prefs.rx_ps_preamble, wire,
           &rx_us, &sleep_us, &effective_level, &effective_preamble)) {
     return;
   }

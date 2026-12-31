@@ -33,9 +33,16 @@ class FastProfileSwitchTests(unittest.TestCase):
         self.compile_run(r"""
 #define MESH_PRIMARY_AUTO_PREAMBLE 32
 #include <RadioProfiles.h>
+#include <helpers/radiolib/RXPowerSaving.h>
 #include <cassert>
 int main() {
   mesh::RadioProfiles p;
+  // The GAT562 forces a 32-symbol primary even when SF/BW defaults to 64.
+  uint32_t rx, sleep;
+  assert(recalcRxPowerSavingFromLevel(8, 5, 250, 16, 0, &rx, &sleep,
+      nullptr, nullptr, 2600, 6.0f) && sleep == 3054);
+  assert(recalcRxPowerSavingFromLevel(8, 5, 250, 16, 64, &rx, &sleep,
+      nullptr, nullptr, 2600, 6.0f) && sleep == 7147);
   p.primary = {910.525f, 62.5f, 0, 7, 5};
   assert(p.preamble(0, 16) == 32);
   p.secondary.params = {906.525f, 62.5f, 0, 7, 5};

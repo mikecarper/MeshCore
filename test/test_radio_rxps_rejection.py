@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = r'''
 struct NodePrefs {
   uint8_t rx_powersaving_enabled = 0, rx_ps_level = 0, rx_ps_preamble = 0, sf = 7;
+  uint16_t primary_radio_preamble = 0;
   uint32_t rx_ps_rx_us = 50000, rx_ps_sleep_us = 50000;
   float bw = 125;
 };
@@ -46,11 +47,11 @@ struct CommonCLI {
   }
   void restoreRxSetting(uint8_t, mesh::RadioParamApplyResult, uint8_t, uint32_t) {}
   void savePrefs() { ++saves; }
-  bool calculateRxPowerSavingLevel(uint32_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*);
+  bool calculateRxPowerSavingLevel(uint32_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*, uint16_t);
   void set(const char*, char*);
 };
 // Rendering a successful adjustment note is outside this rejection boundary.
-void appendRxPowerSavingAdjustmentNote(char*, const NodePrefs*, uint8_t, float) {}
+void appendRxPowerSavingAdjustmentNote(char*, const NodePrefs*, uint8_t, float, uint16_t) {}
 @CALLBACK@
 @CALCULATOR@
 void CommonCLI::set(const char* config, char* reply) { @CLI@ }

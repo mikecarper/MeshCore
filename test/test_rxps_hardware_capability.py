@@ -40,6 +40,7 @@ long random(long,long);
 #define WRAPPER_CLASS RadioLibWrapper
 static_assert(!RadioLibWrapper::SupportsRxPowerSaving, "actual unsupported wrapper capability");
 struct NodePrefs {
+ uint16_t primary_radio_preamble=0;
  uint8_t rx_powersaving_enabled=0,rx_ps_level=5,rx_ps_preamble=16,sf=8;
  uint32_t rx_ps_rx_us=12345,rx_ps_sleep_us=67890;
  float bw=62.5f;
@@ -65,7 +66,7 @@ struct CommonCLI {
    ++saves; return true;
  }
  void restoreRxSetting(uint8_t, mesh::RadioParamApplyResult, uint8_t, uint32_t) {}
- static bool calculateRxPowerSavingLevel(uint32_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*);
+ static bool calculateRxPowerSavingLevel(uint32_t,uint8_t,float,uint32_t,uint32_t*,uint32_t*,uint16_t);
  static bool recalculateRxPowerSavingFromLevel(NodePrefs*);
  void savePrefs(){++saves;}
  void set(const char* config,char* reply){@SETTER@}
@@ -78,12 +79,12 @@ struct CommonCLI {
 int main(){
  NodePrefs prefs; Callbacks callbacks; CommonCLI cli(prefs,callbacks); char reply[160]={};
  uint32_t rx=1,sleep=2;
- CHECK(!cli.calculateRxPowerSavingLevel(8,8,62.5f,16,&rx,&sleep),"unsupported model must not run");
+ CHECK(!cli.calculateRxPowerSavingLevel(8,8,62.5f,16,&rx,&sleep,32),"unsupported model must not run");
  CHECK(rx==1&&sleep==2,"unsupported model must preserve caller data");
  CHECK(!cli.recalculateRxPowerSavingFromLevel(&prefs),"unsupported retune must not run");
  CHECK(prefs.rx_ps_rx_us==12345&&prefs.rx_ps_sleep_us==67890,"manual periods must survive unsupported retune");
  std::strcpy(reply,"OK");prefs.rx_powersaving_enabled=1;
- appendRxPowerSavingAdjustmentNote(reply,&prefs,5,500);
+ appendRxPowerSavingAdjustmentNote(reply,&prefs,5,500,32);
  CHECK(!std::strcmp(reply,"OK"),"unsupported hardware must not advise timing adjustments");
  prefs.rx_powersaving_enabled=0;
  cli.set("radio.rxps max",reply);
@@ -143,6 +144,7 @@ class RxpsHardwareCapabilityTests(unittest.TestCase):
 #include <helpers/radiolib/RXPowerSaving.h>
 #include <cstdio>
 struct Prefs {
+ uint16_t primary_radio_preamble;
  uint8_t rx_powersaving_enabled, rx_ps_level, rx_ps_preamble, sf;
  uint32_t rx_ps_rx_us, rx_ps_sleep_us;
  float bw;
@@ -231,7 +233,7 @@ int main() {
             code = code.replace(marker, body(common, signature))
         # The setter references the following definition, just as production does.
         code = code.replace('struct CommonCLI {',
-            'static void appendRxPowerSavingAdjustmentNote(char*,const NodePrefs*,uint8_t,float);\nstruct CommonCLI {')
+            'static void appendRxPowerSavingAdjustmentNote(char*,const NodePrefs*,uint8_t,float,uint16_t);\nstruct CommonCLI {')
         with tempfile.TemporaryDirectory(prefix='rxps-hardware-capability-') as folder:
             work = Path(folder)
             (work / 'RadioLib.h').write_text(RADIO_STUB)
