@@ -6,11 +6,9 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
-import tempfile
 import unittest
 
-from test_webconfig_ui_runtime import BROWSER, run_browser
+from test_webconfig_ui_runtime import BROWSER, run_browser_page
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ROOT / "src/helpers/esp32/RoomWebHtml.h"
@@ -54,20 +52,7 @@ class RoomWebUiTest(unittest.TestCase):
         prelude = "<script>\n" + COMMON.replace("__BOUNDARY__", json.dumps(fixture)) + scenario + "\n</script>"
         self.assertIn("<script>\n'use strict';", source)
         source = source.replace("<script>\n'use strict';", prelude + "<script>\n'use strict';", 1)
-        # Snap Chromium uses a private /tmp; workspace files are visible to
-        # both the test process and the real browser.
-        cache_root = ROOT / ".pio"
-        cache_root.mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix="meshcore-room-ui-", dir=cache_root, ignore_cleanup_errors=True) as temporary:
-            work = Path(temporary)
-            page = work / "index.html"
-            page.write_text(source, encoding="utf-8")
-            args = [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-                    "--user-data-dir=" + str(work / "profile"), "--virtual-time-budget=" + str(virtual_time),
-                    "--dump-dom", page.as_uri()]
-            if hasattr(os, "geteuid") and os.geteuid() == 0:
-                args.insert(1, "--no-sandbox")
-            checked = run_browser(args)
+        checked = run_browser_page(source, virtual_time=virtual_time)
         self.assertEqual(checked.returncode, 0, checked.stderr.decode("utf-8", "replace"))
         dom = checked.stdout.decode("utf-8", "replace")
         self.assertTrue(dom, checked.stderr.decode("utf-8", "replace"))

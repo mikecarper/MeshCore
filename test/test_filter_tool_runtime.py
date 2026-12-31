@@ -1,9 +1,8 @@
 """Exercise the filter editor's actual input handlers in Chromium."""
 from pathlib import Path
-import tempfile
 import unittest
 
-from test_webconfig_ui_runtime import BROWSER, run_browser
+from test_webconfig_ui_runtime import BROWSER, run_browser_page
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
@@ -106,15 +105,11 @@ window.addEventListener("load", () => {
   }
 });
 """
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            path = Path(folder) / "filter.html"
-            path.write_text(f'<!doctype html><meta charset="utf-8"><body>{form}'
-                            f'<script>{script}</script><script>{checks}</script>', encoding="utf-8")
-            result = run_browser([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run",
-                                  "--user-data-dir=" + folder + "/profile", "--dump-dom",
-                                  path.as_uri() + "?example=channel_text"])
-            self.assertEqual(result.returncode, 0, result.stderr[-500:])
-            self.assertIn(b"<body>PASS</body>", result.stdout[-500:])
+        page = (f'<!doctype html><meta charset="utf-8"><body>{form}'
+                f'<script>{script}</script><script>{checks}</script>')
+        result = run_browser_page(page, query="?example=channel_text")
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertIn(b"<body>PASS</body>", result.stdout[-500:])
 
 
 if __name__ == "__main__":

@@ -66,6 +66,32 @@ def run_browser(args):
     return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
 
 
+def run_browser_page(source, *, virtual_time=None, query=""):
+    """Retry only a Chromium timeout, once, with a new page and profile."""
+    # Snap Chromium has a private /tmp. Both processes can see the workspace.
+    cache_root = ROOT / ".pio"
+    cache_root.mkdir(exist_ok=True)
+    for attempt in range(2):
+        with tempfile.TemporaryDirectory(prefix="meshcore-browser-", dir=cache_root,
+                                         ignore_cleanup_errors=True) as tmp:
+            page = Path(tmp) / "index.html"
+            page.write_text(source, encoding="utf-8")
+            profile = Path(tmp) / "profile"
+            profile.mkdir()
+            args = [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run",
+                    "--no-default-browser-check", "--user-data-dir=" + str(profile)]
+            if virtual_time is not None:
+                args.append("--virtual-time-budget=" + str(virtual_time))
+            args.extend(["--dump-dom", page.as_uri() + query])
+            if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+                args.insert(1, "--no-sandbox")
+            try:
+                return run_browser(args)
+            except subprocess.TimeoutExpired:
+                if attempt:
+                    raise
+
+
 def embedded_page():
     header = HEADER.read_text(encoding="utf-8")
     length = int(re.search(r"WEBCONFIG_HTML_GZ_LEN = (\d+);", header).group(1))
@@ -444,40 +470,7 @@ window.addEventListener("load",function(){
         self.assertIsNotNone(marker)
         page = source.replace(marker, prelude + marker, 1)
 
-        # Snap Chromium has a private /tmp. Keep the page and profile in the
-        # shared workspace so every supported browser can read them.
-        cache_root = ROOT / ".pio"
-        cache_root.mkdir(exist_ok=True)
-        for attempt in range(2):
-            with tempfile.TemporaryDirectory(prefix="meshcore-webconfig-runtime-",
-                                             dir=cache_root,
-                                             ignore_cleanup_errors=True) as tmp:
-                tmp_path = Path(tmp)
-                html = tmp_path / "index.html"
-                profile = tmp_path / "profile"
-                profile.mkdir()
-                html.write_text(page, encoding="utf-8")
-                args = [
-                    BROWSER,
-                    "--headless=new",
-                    "--disable-gpu",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--user-data-dir=" + str(profile),
-                    "--virtual-time-budget=" + str(virtual_time),
-                    "--dump-dom",
-                    html.as_uri(),
-                ]
-                if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
-                    args.insert(1, "--no-sandbox")
-                try:
-                    result = run_browser(args)
-                except subprocess.TimeoutExpired:
-                    if attempt:
-                        self.fail("Headless browser timed out twice")
-                    continue
-            break
-
+        result = run_browser_page(page, virtual_time=virtual_time)
         stderr = result.stderr.decode("utf-8", "replace")
         self.assertEqual(result.returncode, 0, stderr)
         dom = result.stdout.decode("utf-8", "replace")
@@ -502,6 +495,19 @@ window.addEventListener("load",function(){
         self.assertNotEqual(*profiles)
         for profile in profiles:
             self.assertFalse(Path(profile.split("=", 1)[1]).exists())
+
+    def test_browser_timeout_limit_and_page_failures(self):
+        with mock.patch(__name__ + ".run_browser",
+                        side_effect=subprocess.TimeoutExpired("browser", 30)) as launch:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run_browser_page("", query="?example=channel_text")
+            self.assertEqual(launch.call_count, 2)
+            for call in launch.call_args_list:
+                self.assertTrue(call.args[0][-1].endswith("?example=channel_text"))
+        failed = subprocess.CompletedProcess(["browser"], 1, b"", b"failure")
+        with mock.patch(__name__ + ".run_browser", return_value=failed) as launch:
+            self.assertIs(run_browser_page(""), failed)
+            launch.assert_called_once()
 
     def test_companion_console_runs_commands_and_uses_role_suggestions(self):
         status, config = self.setup_values()
