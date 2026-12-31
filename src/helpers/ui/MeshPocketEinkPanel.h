@@ -27,7 +27,17 @@ public:
     _writeCommand(0x20);
     // BUSY can initially read low. Do not overwrite image history or sleep
     // until the panel has had its minimum settling time, then honor BUSY.
-    delay(partial ? 800 : 2500);
+    const uint32_t minimum_ms = partial ? 800 : 2500;
+    if (_busy_callback) {
+      // The SPI transaction has ended. Use the same yielding callback as
+      // GxEPD2's BUSY poll even while the pin may still read low.
+      const uint32_t start = millis();
+      do {
+        _busy_callback(_busy_callback_parameter);
+      } while (uint32_t(millis() - start) < minimum_ms);
+    } else {
+      delay(minimum_ms);
+    }
     _waitWhileBusy(nullptr, partial ? 800 : 2500);
     _initial_refresh = false;
     _power_is_on = false;

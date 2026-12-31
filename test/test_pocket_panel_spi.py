@@ -75,7 +75,7 @@ class PocketPanelSpiTest(unittest.TestCase):
                     "_writeData(partial ? 0xFF : 0xF7);",
                     "_writeData(partial ? 0xFC : 0xF7);"),
                 "missing minimum settling time": (
-                    "delay(partial ? 800 : 2500);", "delay(0);"),
+                    "minimum_ms = partial ? 800 : 2500;", "minimum_ms = 0;"),
                 "sleep before history sync": (
                     "_initial_refresh = false;", "finishRefresh();\n    _initial_refresh = false;"),
             }

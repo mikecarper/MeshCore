@@ -45,8 +45,14 @@ int main(int argc, char** argv) {
     paint(display, "First image");
     display.endFrame();
     assert(panel::updates(Call::Full) == 1 && panel::updates(Call::Partial) == 0);
+    static unsigned polls = 0;
+    display.setBusyHook([] { ++polls; });
     frame(display, "Clock 13:44");
     assert(panel::updates(Call::Partial) == 1);
+    assert(polls == 1);
+    display.setBusyHook(nullptr);
+    frame(display, "Clock 13:45");
+    assert(panel::updates(Call::Partial) == 2 && polls == 1);
     return 0;
   }
   cleanBaseline(display);

@@ -20,6 +20,14 @@ int pins[5] = {HIGH, HIGH, HIGH, HIGH, LOW};
 uint64_t time_ms = 0, refresh_started = 0;
 bool late_busy = false, updating = false;
 unsigned busy_reads = 0;
+unsigned service_calls = 0;
+
+void serviceMesh(const void* context) {
+  assert(context == &service_calls);
+  assert(pins[CS] == HIGH);  // No radio SPI operations inside a panel transaction.
+  if (updating) ++service_calls;
+  delay(1);
+}
 uint8_t update_mode = 0;
 Bitmap current{}, previous{}, expected{}, old_frame{};
 uint64_t history_time = 0;
@@ -182,7 +190,17 @@ int main() {
   // that differential refresh never sees a white or stale history buffer.
   frame(display, 1, false, false);
   frame(display, 2, true, false);
+  assert(service_calls == 0);
+  display.epd2.setBusyCallback(serviceMesh, &service_calls);
   frame(display, 3, true, true);
+  assert(service_calls >= 800);
+  service_calls = 0;
+  time_ms = UINT32_MAX - 1500;  // Full refresh crosses the 32-bit millis wrap.
   frame(display, 4, false, true);
+  assert(service_calls >= 2500);
+  display.epd2.setBusyCallback(nullptr);
+  service_calls = 0;
+  frame(display, 5, true, false);
+  assert(service_calls == 0);
   std::puts("Pocket actual GxEPD2 SPI: full/partial/history/reset/sleep checks passed");
 }

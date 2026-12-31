@@ -134,7 +134,12 @@ public:
   void resetPartialRefreshCounter() { _cycles_before_full_refresh = max_partial_refresh; };
   void turnOn() override;
   void turnOff() override;
-  void setBusyHook(void (*hook)()) override { _busy_hook = hook; }
+  void setBusyHook(void (*hook)()) override {
+    _busy_hook = hook;
+#if UI_POCKET_GUI
+    display.epd2.setBusyCallback(hook ? busyCallback : nullptr, this);
+#endif
+  }
   void clear() override;
   void startFrame(ColorVal bkg = UIColor::window_bkg) override;
   void setTextSize(int sz) override;

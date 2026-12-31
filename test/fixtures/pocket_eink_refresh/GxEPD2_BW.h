@@ -35,7 +35,12 @@ struct GxEPD2_213_B74 {
   static constexpr int WIDTH = 128, WIDTH_VISIBLE = 122, HEIGHT = 250;
   GxEPD2_213_B74(int, int, int, int) {}
   void selectSPI(SPIClass&, SPISettings) {}
-  void setBusyCallback(void (*)(const void*) = nullptr, const void* = nullptr) {}
+  void (*callback)(const void*) = nullptr;
+  const void* context = nullptr;
+  void setBusyCallback(void (*fn)(const void*) = nullptr, const void* arg = nullptr) {
+    callback = fn;
+    context = arg;
+  }
 };
 
 template<class T, int PageHeight> class GxEPD2_BW : public Adafruit_GFX {
@@ -67,6 +72,7 @@ public:
   void drawRect(int, int, int, int, int) {}
   void drawBitmap(int, int, const uint8_t*, int, int, int) {}
   void display(bool partial) {
+    if (epd2.callback) epd2.callback(epd2.context);
     assert(!panel::calls.empty());
     assert(panel::calls.back() == (partial ? panel::Call::PreparePartial : panel::Call::PrepareFull)
            && "reset / configure immediately before uploading the drawn canvas");

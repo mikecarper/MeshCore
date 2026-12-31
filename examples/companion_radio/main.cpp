@@ -5104,7 +5104,15 @@ void loop() {
     ui_task.loop();
   }
   #else
+  #if UI_POCKET_GUI
+  // Only pump the mesh during a top-level panel update. Never re-enter
+  // the Companion command loop or service packets during display startup.
+  display.setBusyHook([] { the_mesh.mesh::Mesh::loop(); });
+  #endif
   ui_task.loop();
+  #if UI_POCKET_GUI
+  display.setBusyHook(nullptr);
+  #endif
   #endif
   }
 #endif
