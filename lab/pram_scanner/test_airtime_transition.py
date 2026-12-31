@@ -31,6 +31,7 @@ struct RadioProfiles {
   bool on=false, hopping=false; Profile profiles[2], hop;
   bool enabled() const { return on; }
   bool hoppingActive() const { return hopping; }
+  bool needsScanService() const { return hoppingActive() || enabled(); }
   const Profile& params(uint8_t i) const { return profiles[i]; }
   const Profile& physicalParams(uint8_t i) const { return !i && hoppingActive() ? hop : params(i); }
   static double symbolUs(const Profile& p) { return p.sf == 7 ? 2048.0 : 4096.0; }
