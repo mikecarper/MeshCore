@@ -2197,10 +2197,11 @@ printf '%s\\n' "$PLATFORMIO_BUILD_FLAGS"
                     self.assertIn("-DMC_RADIO_RETUNE_PROGRAM_ONLY=1", result.stdout)
                     self.assertIn("-DOTA_BOUNDED_SOURCE_PROOFS=1", result.stdout)
                     self.assertIn("-DOFFLINE_QUEUE_SIZE=256", result.stdout)
-                if target.startswith("Heltec_t096_companion_radio_full_"):
+                if target.startswith(("Heltec_t1_companion_radio_full", "Heltec_t096_companion_radio_full_")):
                     self.assertIn("-DMC_RADIO_RETUNE_PROGRAM_ONLY=1", result.stdout)
-                    self.assertIn("-Wl,--defsym=__mesh_nrf52_min_heap_size=73728", result.stdout)
                     self.assertIn("-DOFFLINE_QUEUE_SIZE=256", result.stdout)
+                if target.startswith("Heltec_t096_companion_radio_full_"):
+                    self.assertIn("-Wl,--defsym=__mesh_nrf52_min_heap_size=73728", result.stdout)
                 if target in ("Heltec_Wireless_Tracker_companion_radio_full",
                               "nibble_screen_connect_companion_radio_full_",
                               "nibble_zero_connect_companion_radio_full_"):
