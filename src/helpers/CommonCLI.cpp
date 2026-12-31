@@ -122,6 +122,7 @@
 #if MESH_STM32_COMPACT_PREFS_CORE
 #include "stm32/CommonPrefsCore.h"
 #include "stm32/CommonRetryPrefs.h"
+#include "stm32/CommonRadioPrefs.h"
 #endif
 
 #define STR_HELPER(x) #x
@@ -2012,6 +2013,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     const size_t rxps_tail_size = sizeof(_prefs->rx_powersaving_enabled)
         + sizeof(_prefs->rx_ps_rx_us) + sizeof(_prefs->rx_ps_sleep_us)
         + sizeof(_prefs->rx_ps_level) + sizeof(_prefs->rx_ps_preamble);
+#if MESH_STM32_COMPACT_PREFS_CORE
+    mesh::stm32::readRadioPrefs(file, *_prefs, has_rxps_tail && file.available() >= (int)rxps_tail_size);
+#else
     if (has_rxps_tail && file.available() >= (int)rxps_tail_size) {
       file.read((uint8_t *)&_prefs->rx_powersaving_enabled, sizeof(_prefs->rx_powersaving_enabled));
       file.read((uint8_t *)&_prefs->rx_ps_rx_us, sizeof(_prefs->rx_ps_rx_us));
@@ -2035,6 +2039,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
       file.read((uint8_t *)&_prefs->system_watchdog_enabled,
                 sizeof(_prefs->system_watchdog_enabled));
     }
+#endif
     if (file.available() >= (int)sizeof(_prefs->extra_sf)) {
       file.read((uint8_t *)_prefs->extra_sf, sizeof(_prefs->extra_sf));
       if (file.available() >= (int)sizeof(_prefs->radio_fem_txgain)) {
@@ -2837,6 +2842,9 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     file.write((uint8_t *)&ota_advert_interval, sizeof(ota_advert_interval));
     file.write((uint8_t *)&ota_max_hops, sizeof(ota_max_hops));
 #endif
+#if MESH_STM32_COMPACT_PREFS_CORE
+    mesh::stm32::writeRadioPrefs(file, *_prefs);
+#else
     file.write((uint8_t *)&_prefs->rx_powersaving_enabled, sizeof(_prefs->rx_powersaving_enabled)); // 811
     file.write((uint8_t *)&_prefs->rx_ps_rx_us, sizeof(_prefs->rx_ps_rx_us));                       // 812
     file.write((uint8_t *)&_prefs->rx_ps_sleep_us, sizeof(_prefs->rx_ps_sleep_us));                 // 816
@@ -2860,6 +2868,7 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     file.write((uint8_t *)&_prefs->usb_debug_enabled, sizeof(_prefs->usb_debug_enabled));           // appended
     file.write((uint8_t *)&_prefs->trace_when_repeat_off, sizeof(_prefs->trace_when_repeat_off));   // appended
     file.write((uint8_t *)&_prefs->ota_channel, sizeof(_prefs->ota_channel));                       // appended WiFi OTA channel
+#endif
 #ifdef ESPNOW_BRIDGE_MERGED
     const uint8_t bridge_profile = 0xA1;
 #else

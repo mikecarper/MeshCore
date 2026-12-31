@@ -1976,7 +1976,7 @@
     }
   ],
   "noncompact_tokens_sha256": {
-    "src/helpers/CommonCLI.cpp": "8e6a34673b0639f69991a3e695510eb110de07f326d60efe8a78fd7e0cb45a56",
+    "src/helpers/CommonCLI.cpp": "b5b6c806b1157d2f4cadeb10db72e63a2d802f3e30a61242b589a7f0df2c2672",
     "examples/simple_repeater/MyMesh.cpp": "a2e50e9e7c7c5a8ca54f7cd987a7d46af96eae1a53e9a3295ec0706ebdb61860",
     "src/helpers/RadioProfileCLI.cpp": "90973dc737a6d7ca7961e9261fde5827e9b35221ddccffb69dfba7f09a369c99",
     "src/helpers/WirelessControl.h": "10d9cc08aaa46d17b286aeee77f265145f8635afc64b659e8ae54177a768bea7",

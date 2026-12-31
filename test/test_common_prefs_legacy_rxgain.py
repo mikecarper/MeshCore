@@ -316,6 +316,56 @@ int main() {
         executable = self.compile(code, "retry", "-DMESH_STM32_COMPACT_PREFS_CORE=1")
         subprocess.run([str(executable)], check=True, timeout=10)
 
+    def test_mini_radio_fields_match_wire_bytes_and_truncated_reads(self):
+        def ordinary(method):
+            tail = self.source.split("mesh::stm32::" + method + "(", 1)[1]
+            return tail.split("#else", 1)[1].split("#endif", 1)[0]
+
+        reader, writer = ordinary("readRadioPrefs"), ordinary("writeRadioPrefs")
+        names = set(re.findall(r"_prefs->(\w+)", writer))
+        header = (ROOT / "src/helpers/CommonCLI.h").read_text().split("class NodePrefs :", 1)[1]
+        fields = re.findall(r"^\s*((?:char|uint\d+_t)\s+(\w+)(?:\[\d+\])?)\s*[=;]", header, re.M)
+        code = harness_source(self.source).split("int main(", 1)[0]
+        existing = code.split("struct NodePrefs {", 1)[1].split("struct File", 1)[0]
+        declarations = "\n".join(field + ";" for field, name in fields
+                                 if name in names and not re.search(r"\b" + name + r"\b", existing))
+        code = code.replace("struct NodePrefs {", "struct NodePrefs {\n" + declarations)
+        code += r'''
+#include <helpers/stm32/CommonRadioPrefs.h>
+void ordinaryRead(File& file, NodePrefs* _prefs, bool has_rxps_tail) {
+  const size_t rxps_tail_size = 11;
+  @READ@
+}
+void ordinaryWrite(File& file, NodePrefs* _prefs) {
+  @WRITE@
+}
+int main() {
+  NodePrefs prefs;
+  auto* data = reinterpret_cast<uint8_t*>(&prefs);
+  for (size_t i = 0; i < sizeof(prefs); ++i) data[i] = uint8_t(i + 1);
+  File standard, compact;
+  ordinaryWrite(standard, &prefs);
+  mesh::stm32::writeRadioPrefs(compact, prefs);
+  assert(standard.bytes.size() == 61 && standard.bytes == compact.bytes);
+  for (size_t n = 0; n <= standard.bytes.size(); ++n) {
+    for (bool present : {false, true}) {
+      File a = standard;
+      a.bytes.resize(n);
+      File b = a;
+      NodePrefs expected, actual;
+      std::fill_n(reinterpret_cast<uint8_t*>(&expected), sizeof(expected), 0xA5);
+      std::fill_n(reinterpret_cast<uint8_t*>(&actual), sizeof(actual), 0xA5);
+      ordinaryRead(a, &expected, present);
+      mesh::stm32::readRadioPrefs(b, actual, present && b.available() >= 11);
+      assert(a.cursor == b.cursor && a.reads == b.reads);
+      assert(!memcmp(&expected, &actual, sizeof(actual)));
+    }
+  }
+}
+'''.replace("@READ@", reader).replace("@WRITE@", writer)
+        executable = self.compile(code, "radio")
+        subprocess.run([str(executable)], check=True, timeout=10)
+
     def test_reverting_compact_recovery_breaks_genuine_stock_on(self):
         branch = extract_braced(self.source,
                                "if (file.size() == 290 && legacy_rx_boosted_gain == 1)")
