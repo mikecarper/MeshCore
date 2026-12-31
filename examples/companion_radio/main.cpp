@@ -5103,16 +5103,14 @@ void loop() {
   } else {
     ui_task.loop();
   }
-  #else
-  #if UI_POCKET_GUI
-  // Only pump the mesh during a top-level panel update. Never re-enter
-  // the Companion command loop or service packets during display startup.
+  #elif UI_POCKET_GUI
+  // Service the radio only during top-level panel updates, after startup.
+  // Calling Mesh::loop directly avoids re-entering Companion commands.
   display.setBusyHook([] { the_mesh.mesh::Mesh::loop(); });
-  #endif
   ui_task.loop();
-  #if UI_POCKET_GUI
   display.setBusyHook(nullptr);
-  #endif
+  #else
+  ui_task.loop();
   #endif
   }
 #endif
