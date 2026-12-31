@@ -16,6 +16,7 @@ PREFIX = r'''
 #include <vector>
 #include <algorithm>
 #include <limits>
+#include "helpers/AGCDefaults.h"
 #define DEFAULT_POWERSAVING_ENABLED 0
 #define DEFAULT_ADVERT_LOC_POLICY 0
 #ifndef FLOOD_RETRY_PREFIX_SLOTS
@@ -122,12 +123,12 @@ class CommonRetryTailTests(unittest.TestCase):
             compiler, "-std=c++17", "-O1", "-Wall", "-Wextra", "-Werror",
             "-Wno-misleading-indentation", "-fsanitize=address,undefined",
             "-fno-sanitize-recover=all", "-fno-pie", "-no-pie", *definitions,
-            str(cpp), "-o", str(executable),
+            "-I", str(ROOT / "src"), str(cpp), "-o", str(executable),
         ], capture_output=True, text=True, timeout=60)
         return result, executable
 
     def test_actual_members_match_old_bytes_and_every_short_write_boundary(self):
-        for definitions in ((), ("-DENABLE_OTA=1", "-DRAK_4631=1"), (
+        for definitions in ((), ("-DENABLE_OTA=1", "-DRAK_4631=1", "-DUSE_SX1262"), (
                 "-DFLOOD_RETRY_PREFIX_SLOTS=3", "-DFLOOD_RETRY_PREFIX_LEN=5",
                 "-DFLOOD_RETRY_BRIDGE_BUCKETS=2", "-DFLOOD_RETRY_BUCKET_PREFIXES=7",
                 "-DFLOOD_RETRY_IGNORE_PREFIXES=4")):
