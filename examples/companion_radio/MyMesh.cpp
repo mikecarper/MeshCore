@@ -3834,6 +3834,9 @@ void MyMesh::begin(bool has_display, bool radio_available,
   // Seed the detected band's default before reading any saved preference.
   _prefs.freq = mesh::autoLoRaInitialFrequency(universalLoRaRadioFamily(), _prefs.freq);
 #endif
+#if MESH_RADIO_AUTO_FAMILY || MESH_RADIO_AUTO_LR1121
+  if (mesh::agcDefaults::sx1262()) _prefs.agc_reset_interval = 0;
+#endif
   const bool prefs_ready =
       _store->loadPrefs(_prefs, sensors.node_lat, sensors.node_lon);
 #if COMPANION_FEATURE_CHANNEL_TEXT_DEDUP

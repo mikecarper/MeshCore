@@ -36,6 +36,7 @@ class TestFS : public MemoryFS {
 #include <helpers/HilStartupTrace.h>
 #include <helpers/MQTTPrefsAtomicStore.h>
 #include <helpers/CLICommandUtils.h>
+#include <helpers/AGCDefaults.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
 #include <helpers/BatteryVoltagePrefs.h>

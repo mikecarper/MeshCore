@@ -694,6 +694,9 @@ bool RadioProfileCLI::acceptsPrimary(float freq, float bw, uint8_t sf, uint8_t c
   auto preview = *profiles;
   auto& p = preview.primary;
   p.freq = freq; p.bw = bw; p.sf = sf; p.cr = cr; p.preamble = preamble;
+  // Changing frequency starts a new timing test on activation. As with
+  // radio2, don't reject a new pair using the previous pair's worst hop.
+  if (p.freq != profiles->primary.freq) preview.resetSwitchTest();
   return radio_->validateProfile(p) && preview.automaticPreambleFits();
 }
 

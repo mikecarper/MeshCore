@@ -114,6 +114,25 @@ int main(int argc,char** argv){
 #endif
  assert(store.savePrefs(original,47.1,-122.2));
  const auto disk=store.fs.files["/new_prefs"];
+ if(scenario==12) {
+   // Replay a pre-migration primary setting, save a shorter override and
+   // reboot. Both the compact table and the scalar reader must honor byte 39.
+   assert(mesh::agcDefaults::sx1262() && disk[39]==mesh::agcDefaults::Policy);
+   for(uint8_t ticks : {0,1,4,15,149,150,151,255}){
+     original.agc_reset_interval=ticks;
+     assert(store.savePrefs(original,47.1,-122.2));
+     auto& legacy=store.fs.files["/new_prefs"];
+     legacy[39]=0;
+     CompanionNodePrefs upgraded;double lat=0,lon=0;
+     assert(store.loadPrefs(upgraded,lat,lon));
+     assert(upgraded.agc_reset_interval==(ticks==0 || ticks==4 ? 0 : ticks<150 ? 150 : ticks));
+     assert(store.savePrefs(original,lat,lon));
+     CompanionNodePrefs rebooted;
+     assert(store.loadPrefs(rebooted,lat,lon));
+     assert(rebooted.agc_reset_interval==ticks);
+   }
+   return 0;
+ }
  const size_t historical_size=disk.size()-mesh::companion::traffic::FooterSize
 #if defined(RAK_4631)
      -mesh::peripherals::FooterSize
@@ -452,7 +471,8 @@ inline char* utoa(unsigned int value,char* output,int base){
             (work / 'test.cpp').write_text(HARNESS.replace('@METHODS@', methods))
             for platform in ('ESP32_PLATFORM', 'RP2040_PLATFORM', 'STM32_PLATFORM', 'NRF52_PLATFORM',
                              'ESP32_PLATFORM,TBEAM_1W', 'RP2040_PLATFORM,ENABLE_WIFI_INTERFACE',
-                             'NRF52_PLATFORM,RAK_4631'):
+                             'NRF52_PLATFORM,RAK_4631', 'NRF52_PLATFORM,USE_SX1262',
+                             'ESP32_PLATFORM,USE_SX1262'):
                 with self.subTest(platform=platform):
                     binary = work / 'test'
                     sanitizer_flags = [] if os.name == 'nt' else [
@@ -474,7 +494,7 @@ inline char* utoa(unsigned int value,char* output,int base){
                         str(ROOT / 'src/helpers/TxtDataHelpers.cpp'),
                         '-o', str(binary)], capture_output=True, text=True)
                     self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-                    for scenario in range(12):
+                    for scenario in ([12] if "USE_SX1262" in platform else range(12)):
                         with self.subTest(scenario=scenario):
                             run = subprocess.run([str(binary), str(scenario)], capture_output=True, text=True)
                             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

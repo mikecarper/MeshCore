@@ -21,7 +21,7 @@ def harness(uncached=False):
     base = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
     interface = (ROOT / "src/helpers/radiolib/RadioLibWrappers.h").read_text()
     actual_driver = "\n".join(body(driver, signature) for signature in (
-        "void invalidateMorseModemCache(", "void invalidatePulseReceiveState(", "uint64_t pulsePacketBudgetUs(",
+        "void invalidateReceiveContext(", "void invalidateMorseModemCache(", "void invalidatePulseReceiveState(", "uint64_t pulsePacketBudgetUs(",
         "int16_t stagePulseReceive(", "int16_t verifyPulseReceive(",
         "int16_t enterPulseContinuous("))
     if uncached:

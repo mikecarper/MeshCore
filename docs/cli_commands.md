@@ -5599,10 +5599,14 @@ does not prove an internal AGC reset or improved sensitivity.
 Companion's existing primary text parser retains its 0-255-second input range;
 the short alias uses that same parser and saved setting.
 
-**Default:** `16` seconds for new configurations on every board and role.
-Existing saved values, including `0` (disabled), are retained.
+SX1262 defaults to both timers off. On [upgrade](radio_agc.md#sx1262-install-and-upgrade-behavior),
+the old primary default of 16 seconds and old `auto` policy become off.
+Each custom positive interval becomes the greater of 600 seconds and its
+previous value. Disabled timers stay off. Shorter intervals set after the
+upgrade persist normally. Other chips keep the 16-second primary default
+and retain saved values.
 
-With the default `agc.old auto` and a positive `agc` interval, supported boards
+With `agc.old auto` and a positive `agc` interval, supported boards
 also perform full receiver calibration.
 
 - **Radio2 off** — An independent timer requests calibration every **240 seconds**
@@ -5689,7 +5693,7 @@ An independent full-reset timer remains available through the Repeater, Room
 Server, Sensor and Companion text parsers:
 
 - `get agc.old`: returns `auto` or the saved interval in seconds (`0` means off).
-- `set agc.old auto` restores the default behavior for the current Radio2 mode.
+- `set agc.old auto` selects automatic calibration for the current Radio2 mode.
 - `set agc.old off` / `set agc.old 0`: disable both the independent timer and
   the automatic old half, even past 240 seconds.
 - `set agc.old <seconds>` selects a fixed interval of 1–86400 seconds in either
@@ -5762,7 +5766,7 @@ See [RXPS receive pulse](../lab/rxps_pulse/README.md) for witness and timing lim
 Companion, Repeater, Room Server and Sensor use adaptive primary AGC timing
 with `powersaving off`, `on` or `max`, including when `radio2` is active.
 After every two completed maintenance cycles without a radio recovery, the
-interval doubles up to 60 seconds. The default goes from 16 to 32 to 60 seconds.
+interval doubles up to 60 seconds. For example, 16 seconds becomes 32 and then 60 seconds.
 Starting intervals of 60 seconds or more stay at the configured value.
 
 `get agc` and `get agc.reset.interval` report the saved starting interval.

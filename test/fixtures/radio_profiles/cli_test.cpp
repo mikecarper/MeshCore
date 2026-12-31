@@ -1687,6 +1687,20 @@ int main(int argc, char** argv) {
   }
   {
     Fixture f;
+    // A new primary frequency gets a fresh timing test, just like radio2.
+    // A preview must leave the running pair and its timing data untouched.
+    f.radio.p.primary.preamble=32;
+    f.cmd("set radio2 908.525,62.5,7,5,rx,32");
+    f.advance(2000);
+    f.finishTimingTest(15046);
+    const auto budget=f.radio.p.switchBudgetUs();
+    assert(!f.cli.acceptsPrimary(909.5f,62.5f,7,5,32));
+    assert(f.cli.acceptsPrimary(905.525f,62.5f,7,5,32));
+    assert(!f.cli.acceptsPrimary(905.525f,62.5f,7,5,8));
+    assert(f.radio.p.primary.freq==909.5f && f.radio.p.switchBudgetUs()==budget);
+  }
+  {
+    Fixture f;
     assert(!strcmp(f.cmd("get radio2.timing"),"> off"));
     // A short explicit preamble is not rewritten, and cannot hide a warning.
     assert(strstr(f.cmd("set radio2 910.5,500,7,5,rx,32"),"timing self-test pending"));

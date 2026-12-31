@@ -1,4 +1,5 @@
 #pragma once
+#include <helpers/AGCDefaults.h>
 
 #include "Mesh.h"
 #include <helpers/IdentityStore.h>
@@ -179,7 +180,7 @@ public:
   uint8_t flood_max_advert = 0;
   uint8_t unscoped_limits[17] = {};  // wire types plus the shared text override
   uint8_t interference_threshold = 0;
-  uint8_t agc_reset_interval = 4; // 16 seconds; stored as secs / 4
+  uint8_t agc_reset_interval = mesh::agcDefaults::sx1262() ? 0 : 4;  // seconds / 4
   // Bridge settings
   uint8_t bridge_enabled = 0; // boolean
   uint16_t bridge_delay = 0;  // milliseconds (default 500 ms)

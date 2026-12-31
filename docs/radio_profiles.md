@@ -1400,9 +1400,10 @@ pending` instead: it is sent before activation, so it cannot contain the future
 measurement. Query `get radio2` after activation to see the measured value beside
 the resulting preamble. `off` disables the dual-profile
 warning. `get radio2.status` shows self-test progress and the resulting guarded
-switch budget; its separate `max` field remains a lifetime diagnostic that can
-include failed/rolled-back retunes and is not used for calibration. If the
-recommendation exceeds 512, it additionally reports
+switch budget. Its separate `max` field includes failed switches, rollbacks
+and one-time SX1262 preset loads. The preamble calculation excludes these
+events. A new primary or secondary frequency starts a fresh timing test.
+If the recommendation exceeds 512, it additionally reports
 `WARN need >512`; an automatic preamble stays at 512, which may not be enough
 for reliable reception on that pair. Explicit preambles are not rewritten and
 still use the radio's ordinary validation limits. A timing readout does not
@@ -1530,18 +1531,27 @@ physical radio and both profiles. They are shared by the same CLI roles as
 Integrated STM32WL builds omit these controls because their radio interface
 does not support the tuning features.
 
-The GAT562 30S Mesh Kit and Heltec V4 use native SX1262 frequency changes
-because the patch RAM (PRAM) retune can stall or time out on these boards.
-Other SX1262 builds automatically use PRAM for warm receive
-profile changes on ROM revision `SX1261 V2D 2D02`. The retune accepts the
-configured frequency and reads it back before resuming reception. Other ROM
-revisions, cold starts, and frequency jumps of 20 MHz or more use RadioLib’s
-native command. A failed fast retune also retries the requested frequency
-natively and disables PRAM tuning until the next LoRa initialization.
-Radio sleep and RX duty cycling can clear the patch. When warm scanning
-resumes on a supported radio, MeshCore checks the patch in standby and
-reloads it if the stock revision is present. A failed reload leaves the
-native frequency path available.
+On supported SX1262 boards the first eligible warm radio2 switch loads two
+frequency presets into patch RAM. The driver checks for ROM revision
+`SX1261 V2D 2D02`, writes two 164-byte blocks, compares the entire image
+and verifies activation. After sleep, an AGC pulse or a radio reset, it
+checks the chip at the next eligible switch and restores the presets if needed.
+
+Changing either frequency, including starting or ending a temporary profile,
+refreshes the pair on the next eligible switch. If the old patch is still
+running, the driver uses warm sleep to clear it and checks for the stock ROM
+before writing. Simply swapping the same two frequencies reuses both presets.
+
+After a failed switch, preset command or upload, scanning uses native tuning
+for five seconds before retrying on an eligible switch. A failed retry starts
+another five-second wait. The driver never overwrites a running patch.
+See the [radio2 timing results](test-results/sx1262_retune_2026-12-31.md).
+
+Single-channel operation, FHSS, cold setup, jumps of 20 MHz or more and
+unsupported ROMs use native tuning. The GAT562, Heltec LoRa V4 and Indicator
+retain native tuning. [ST protection and AGC timers](radio_agc.md) are
+separate settings.
+
 `set radio.fast.warm off` disables warm retunes. The T1000-E uses a separate
 LR1110 synthesizer fast path.
 

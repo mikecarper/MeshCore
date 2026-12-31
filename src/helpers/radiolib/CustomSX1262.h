@@ -55,11 +55,11 @@
 #endif
 
 #ifndef MC_SX1262_PRAM_RETUNE
-#if defined(HELTEC_LORA_V4)
-// The patched SetRfFrequency command can leave the V4 radio BUSY for seconds.
+#if defined(HELTEC_LORA_V4) || defined(SENSECAP_INDICATOR_LORA)
+// Keep the V4 native-only policy and the expander-based Indicator path.
 #define MC_SX1262_PRAM_RETUNE 0
 #else
-#define MC_SX1262_PRAM_RETUNE 1
+#define MC_SX1262_PRAM_RETUNE MC_SX1262_FAST_PROFILE_SWITCH
 #endif
 #endif
 #if MC_SX1262_PRAM_RETUNE
@@ -67,6 +67,9 @@
 #endif
 
 class CustomSX1262 : public SX1262 {
+#if MC_SX1262_PRAM_RETUNE
+  sx1262profile::Presets _presets;
+#endif
 #if MESH_RADIO_TRACE_ENABLED
   void traceOperation(mesh::radiotrace::Reason reason) {
     if (mesh::radiotrace::trace().pending())
@@ -78,33 +81,6 @@ class CustomSX1262 : public SX1262 {
 #else
   mesh::power::RadioRegulatorState _regulator{mesh::power::REGULATOR_DCDC | mesh::power::REGULATOR_LDO,
       mesh::power::RegulatorMode::Dcdc};
-#endif
-#if MC_SX1262_PRAM_RETUNE
-  enum class FrequencyPatch { Disabled, Ready, CheckAfterSleep };
-  FrequencyPatch _frequencyPatch = FrequencyPatch::Disabled;
-
-  void markFrequencyPatchSleep() {
-    if (_frequencyPatch == FrequencyPatch::Ready) _frequencyPatch = FrequencyPatch::CheckAfterSleep;
-  }
-
-  void restoreFrequencyPatchForScan() {
-    if (_frequencyPatch != FrequencyPatch::CheckAfterSleep || !standbyXOSC
-        || !_profileSwitch.enabled) return;
-
-    // Stop any duty cycle and wait for the chip before touching patch RAM.
-    // Leave ordinary receive startup in charge of recovering a failed wake.
-    if (SX1262::standby(RADIOLIB_SX126X_STANDBY_RC) != RADIOLIB_ERR_NONE
-        || getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA) return;
-
-    _frequencyPatch = FrequencyPatch::Disabled;
-    auto& mod = *getMod();
-    // An interrupted duty cycle can leave the original image intact. If the
-    // stock revision returned, verify and activate a fresh copy in standby.
-    if (sx1262profile::hasVersion(mod, "SX1261 V2D 2D0K")
-        || (sx1262profile::hasVersion(mod, "SX1261 V2D 2D02") && sx1262profile::install(mod))) {
-      _frequencyPatch = FrequencyPatch::Ready;
-    }
-  }
 #endif
   uint32_t _preambleMillis = 66;
   uint32_t _maxPayloadMillis = 3934;
@@ -143,6 +119,12 @@ class CustomSX1262 : public SX1262 {
     bool configureBootRegulator(mesh::power::RegulatorMode mode) { return _regulator.configureBoot(mode); }
     mesh::power::RegulatorMode activeRegulatorMode() const { return _regulator.activeMode(); }
     void invalidateMorseModemCache() {
+#if MC_SX1262_PRAM_RETUNE
+      _presets.reset();
+#endif
+      invalidateReceiveContext();
+    }
+    void invalidateReceiveContext() {
       _profileSwitch.invalidate();
       _coldStandby = true;
       _tcxoWakePending = false;
@@ -158,58 +140,20 @@ class CustomSX1262 : public SX1262 {
     using SX1262::beginLRFHSS;
     int16_t begin(const ConfigLoRa_t& config) override {
       invalidateMorseModemCache();
-#if MC_SX1262_PRAM_RETUNE
-      _frequencyPatch = FrequencyPatch::Disabled;
-      const int16_t rc = SX1262::begin(config);
-      if (rc != RADIOLIB_ERR_NONE || !sx1262profile::hasVersion(*getMod(), "SX1261 V2D 2D02")) return rc;
-      if (SX1262::standby(RADIOLIB_SX126X_STANDBY_RC) == RADIOLIB_ERR_NONE
-          && sx1262profile::install(*getMod())) {
-        _frequencyPatch = FrequencyPatch::Ready;
-        return RADIOLIB_ERR_NONE;
-      }
-      // A partial installation must leave the modem in a known state. A
-      // fresh native LoRa initialization resets the radio and restores config.
-#endif
       return SX1262::begin(config);
     }
     int16_t beginFSK(const ConfigFSK_t& config) override {
-#if MC_SX1262_PRAM_RETUNE
-      _frequencyPatch = FrequencyPatch::Disabled;
-#endif
       invalidateMorseModemCache();
       return SX1262::beginFSK(config);
     }
     int16_t beginLRFHSS(const ConfigLRFHSS_t& config) override {
-#if MC_SX1262_PRAM_RETUNE
-      _frequencyPatch = FrequencyPatch::Disabled;
-#endif
       invalidateMorseModemCache();
       return SX1262::beginLRFHSS(config);
     }
     int16_t setModem(ModemType_t modem) override {
-#if MC_SX1262_PRAM_RETUNE
-      _frequencyPatch = FrequencyPatch::Disabled;
-#endif
       invalidateMorseModemCache();
       return SX1262::setModem(modem);
     }
-#if MC_SX1262_PRAM_RETUNE
-    using SX1262::setFrequency;
-    int16_t setFrequency(float freq) override {
-      // Native SetRfFrequency owns cold setup and image calibration for
-      // large jumps, including invalid input reporting by RadioLib.
-      if (_frequencyPatch == FrequencyPatch::Ready && _profileSwitch.canResumeFast()
-          && freq >= 150.0f && freq <= 960.0f
-          && fabsf(freq - freqMHz) < RADIOLIB_SX126X_CAL_IMG_FREQ_TRIG_MHZ) {
-        if (sx1262profile::tune(*getMod(), freq)) {
-          freqMHz = freq;
-          return RADIOLIB_ERR_NONE;
-        }
-        _frequencyPatch = FrequencyPatch::Disabled;
-      }
-      return SX1262::setFrequency(freq);
-    }
-#endif
     int16_t setMorseFastRssi() {
       return setSX126xMorseRssiWindow(this);
     }
@@ -267,17 +211,71 @@ class CustomSX1262 : public SX1262 {
       setProfileSwitchFeatures(enabled ? profileSwitchCapabilities() : 0);
     }
     void beginProfileSwitch(bool continuousRx) { _profileSwitch.begin(continuousRx, standbyXOSC); }
-    void endProfileSwitch(bool success) { _profileSwitch.end(success); }
+    void endProfileSwitch(bool success) {
+#if MC_SX1262_PRAM_RETUNE
+      // The next checked SPI command reports a preset comparison error.
+      if (!success) _presets.failed();
+#endif
+      _profileSwitch.end(success);
+    }
+#if MC_SX1262_PRAM_RETUNE
+    int16_t setProfileFrequency(float freq, float a, float b, bool& maintenance) {
+      // Only warm, owned LoRa switches between the two actual frequencies.
+      // Let RadioLib handle cold setup, range errors and image calibration.
+      if (_profileSwitch.canResumeFast() && (freq == a || freq == b)
+          && a >= 150 && a <= 960 && b >= 150 && b <= 960 && a != b
+          && fabsf(a - b) < RADIOLIB_SX126X_CAL_IMG_FREQ_TRIG_MHZ
+          && fabsf(freq - freqMHz) < RADIOLIB_SX126X_CAL_IMG_FREQ_TRIG_MHZ) {
+        if (_presets.needsProbe(a, b)) {
+          maintenance = true;
+          // An idle single channel never pays for PRAM. On the first scan
+          // after boot or recovery, use RC standby and a full native rearm.
+          _profileSwitch.invalidate();
+          _coldStandby = true;
+          const int16_t rc = SX1262::standby(RADIOLIB_SX126X_STANDBY_RC);
+          if (rc) return rc;
+          if (getPacketType() != RADIOLIB_SX126X_PACKET_TYPE_LORA)
+            return RADIOLIB_ERR_WRONG_MODEM;
+          const int16_t result = _presets.restore(*getMod(), a, b, [this]() -> int16_t {
+            const int16_t slept = sleep(true);
+            if (slept != RADIOLIB_ERR_NONE) return slept;
+            // RadioLib's one-tick delay can end at the next scheduler tick.
+            // Guarantee a full millisecond before the wake NSS edge. Limit
+            // the BUSY wait here without changing other radio operations.
+            delayMicroseconds(1000);
+            auto& timeout = getMod()->spiConfig.timeout;
+            const auto saved = timeout;
+            if (timeout > 25) timeout = 25;
+            const int16_t woke = standby(RADIOLIB_SX126X_STANDBY_RC);
+            timeout = saved;
+            if (woke != RADIOLIB_ERR_NONE) return woke;
+            return getPacketType() == RADIOLIB_SX126X_PACKET_TYPE_LORA
+                ? RADIOLIB_ERR_NONE : RADIOLIB_ERR_WRONG_MODEM;
+          });
+          if (result != RADIOLIB_ERR_NONE) return result;
+        } else if (_presets.tune(*getMod(), freq)) {
+          freqMHz = freq;
+          return RADIOLIB_ERR_NONE;
+        }
+      }
+      return SX1262::setFrequency(freq);
+    }
+#endif
     bool profileSwitchFailed() const { return _profileSwitch.failed(); }
 #if MESH_WARM_RX_REFRESH
     // Deliberately use the full acknowledged LoRa RX staging sequence. This
     // path is independent of radio2 cache/FS shortcuts and performs no sleep,
     // calibration, gain, retention, or frequency writes.
-    void invalidatePulseReceiveState() { invalidateMorseModemCache(); }
+    void invalidatePulseReceiveState() {
+#if MC_SX1262_PRAM_RETUNE
+      _presets.sleep();
+#endif
+      invalidateReceiveContext();
+    }
     uint64_t pulsePacketBudgetUs() const { return (uint64_t(_preambleMillis)+_maxPayloadMillis)*1000ULL; }
     int16_t stagePulseReceive(bool continuousRx = false) {
       Module* mod=getMod();
-      invalidateMorseModemCache();
+      invalidatePulseReceiveState();
       const uint16_t flags=getIrqMapped(RADIOLIB_IRQ_RX_DEFAULT_FLAGS | (1UL<<RADIOLIB_IRQ_PREAMBLE_DETECTED));
       // Only the timed pulse needs error/timeout wakes. In continuous RX a
       // bad header must not trigger a host rearm over the next packet.
@@ -534,7 +532,7 @@ class CustomSX1262 : public SX1262 {
     int16_t sleep() override { return sleep(true); }
     int16_t sleep(bool retainConfig) {
 #if MC_SX1262_PRAM_RETUNE
-      markFrequencyPatchSleep();
+      _presets.sleep();
 #endif
 #if MESH_RADIO_TRACE_ENABLED
       traceOperation(mesh::radiotrace::Recovery);
@@ -551,7 +549,7 @@ class CustomSX1262 : public SX1262 {
     }
     int16_t reset(bool verify = true) {
 #if MC_SX1262_PRAM_RETUNE
-      _frequencyPatch = FrequencyPatch::Disabled;
+      _presets.reset();
 #endif
 #if MESH_RADIO_TRACE_ENABLED
       traceOperation(mesh::radiotrace::Recovery);
@@ -930,13 +928,13 @@ class CustomSX1262 : public SX1262 {
     int16_t startReceiveDutyCycle(uint32_t rxPeriod, uint32_t sleepPeriod,
                                   RadioLibIrqFlags_t irqFlags = RADIOLIB_IRQ_RX_DEFAULT_FLAGS,
                                   RadioLibIrqFlags_t irqMask = RADIOLIB_IRQ_RX_DEFAULT_MASK) {
+#if MC_SX1262_PRAM_RETUNE
+      _presets.sleep();
+#endif
 #if MESH_RADIO_TRACE_ENABLED
       const bool tracing = mesh::radiotrace::trace().pending();
       const uint64_t trace_before = tracing ? mesh::radiotrace::nowUs() : 0;
       if (tracing) traceOperation(mesh::radiotrace::Rearm);
-#endif
-#if MC_SX1262_PRAM_RETUNE
-      markFrequencyPatchSleep();
 #endif
       _profileSwitch.invalidate();
       _coldStandby = true;
@@ -1175,9 +1173,6 @@ class CustomSX1262 : public SX1262 {
 #endif
         return rc;
       }
-#if MC_SX1262_PRAM_RETUNE
-      restoreFrequencyPatchForScan();
-#endif
       // Make preamble detection visible to CAD while retaining RadioLib's
       // normal RX-complete and error events.
       const int16_t rc = SX1262::startReceive(

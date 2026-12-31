@@ -16,7 +16,7 @@ class ModemCacheTests(unittest.TestCase):
         source = (ROOT / "src/helpers/radiolib/CustomSX1262.h").read_text()
         state = (ROOT / "src/helpers/radiolib/SX1262ProfileSwitchState.h").read_text().replace("#pragma once", "")
         signatures = ("uint8_t defaultProfileSwitchFeatures(", "uint8_t profileSwitchCapabilities(", "uint8_t getProfileSwitchFeatures(",
-                      "void setProfileSwitchFeatures(", "void invalidateMorseModemCache(", "void setProfileSwitchOptimization(",
+                      "void setProfileSwitchFeatures(", "void invalidateReceiveContext(", "void invalidateMorseModemCache(", "void setProfileSwitchOptimization(",
                       "int16_t begin(const ConfigLoRa_t&", "int16_t beginFSK(const ConfigFSK_t&",
                       "int16_t beginLRFHSS(const ConfigLRFHSS_t&", "int16_t setModem(",
                       "int16_t setLoRaModulationParams(")

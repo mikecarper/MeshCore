@@ -167,9 +167,6 @@ extern "C" caddr_t _sbrk(int increment);
 #ifndef DEFAULT_FLOOD_ADVERT_INTERVAL_HOURS
   #define DEFAULT_FLOOD_ADVERT_INTERVAL_HOURS 47
 #endif
-#ifndef DEFAULT_AGC_RESET_INTERVAL_SECONDS
-  #define DEFAULT_AGC_RESET_INTERVAL_SECONDS 16
-#endif
 #ifndef DEFAULT_RX_DELAY_BASE
   #define DEFAULT_RX_DELAY_BASE 0.0f
 #endif
@@ -4263,7 +4260,9 @@ MyMesh::MyMesh(mesh::MainBoard &board, mesh::Radio &radio, mesh::MillisecondCloc
   _prefs.flood_max_advert = 8;
   _prefs.interference_threshold = 0; // disabled
   _prefs.cad_enabled = DEFAULT_CAD_ENABLED;
+#ifdef DEFAULT_AGC_RESET_INTERVAL_SECONDS
   _prefs.agc_reset_interval = DEFAULT_AGC_RESET_INTERVAL_SECONDS / 4;
+#endif
   _prefs.multi_acks = DEFAULT_MULTI_ACKS;
   _prefs.path_hash_mode = DEFAULT_PATH_HASH_MODE;
   _prefs.loop_detect = DEFAULT_LOOP_DETECT;

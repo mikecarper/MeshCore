@@ -13,6 +13,8 @@ Completed validation reports, experiments, and test guides are collected here. O
 
 ## Radio and RF
 
+- [SX1262 radio2 switching and MeshPocket gain, 2026-12-31](sx1262_retune_2026-12-31.md)
+- [Stock MeshCore vs KeyMind Cascade reception in quiet and loud conditions, 2026-12-31](rx_stock_keymind_2026-12-31.md)
 - [SX1262 RX power saving after wake on 11 boards, 2026-12-30](sx1262_rxps_2026-12-30.md)
 - [Two-way BLE bridge between MeshCore networks, 2026-12-23](ble_bridge_two_way_2026-12-23.md)
 - [Two LoRa receivers feeding one BLE bridge transmitter, 2026-12-23](ble_bridge_mercerwood_2026-12-23.md)

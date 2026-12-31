@@ -50,7 +50,19 @@ int main() {
 #endif
   Radio radio; char reply[160];
   assert(beginAGCSettings(&radio,&fs));
-  assert(radio.setting==AGC_OLD_AUTO && fs.files.empty());
+  assert(radio.setting==(agcDefaults::sx1262() ? 0 : AGC_OLD_AUTO) && fs.files.empty());
+  // Exercise old files on both radio families, then persist short timers
+  // using the current CLI and verify that a reboot never migrates them again.
+  for (uint32_t seconds : {0U, 1U, 16U, 599U, 600U, 720U, 86400U, AGC_OLD_AUTO}) {
+    uint8_t data[12] = {'A', 'G', 'C', '1'};
+    storage::writeLE32(data+4, seconds);
+    storage::writeLE32(data+8, storage::updateCRC32(0xffffffffUL,data,8));
+    fs.files["/agc_prefs"]={data,data+12};
+    assert(beginAGCSettings(&radio,&fs));
+    const auto expected = !agcDefaults::sx1262() ? seconds :
+        seconds == AGC_OLD_AUTO || !seconds ? 0U : seconds < 600 ? 600U : seconds;
+    assert(radio.setting==expected);
+  }
   auto run=[&](const char* command) {
     return handleStoredOldAGCCommand(&radio,command,reply,sizeof(reply));
   };
@@ -132,13 +144,14 @@ class AGCSettingsTests(unittest.TestCase):
                 store=store.replace(f'#include "{header}"',f'#include <helpers/{header}>')
             (work/"store_under_test.cpp").write_text(store)
             (work/"test.cpp").write_text(HARNESS)
-            for platform in ("ESP32_PLATFORM","RP2040_PLATFORM","NRF52_PLATFORM","STM32_PLATFORM"):
+            for platform in ("ESP32_PLATFORM","RP2040_PLATFORM","NRF52_PLATFORM","STM32_PLATFORM","SX1262"):
+                flags = ["-DNRF52_PLATFORM", "-DRADIO_CLASS=CustomSX1262"] if platform == "SX1262" else ["-D"+platform]
                 for enabled in (0,1):
                     with self.subTest(platform=platform,old_agc=enabled):
                         binary=work/(platform+str(enabled))
                         built=subprocess.run([os.environ.get("CXX","g++"),"-std=c++17","-O1","-Wall","-Wextra","-Werror",
                             "-Wno-sign-compare","-Wno-unused-parameter","-fsanitize=address,undefined","-fno-sanitize-recover=all",
-                            "-fno-pie","-no-pie","-DMESH_ENABLE_OLD_AGC="+str(enabled),"-D"+platform,
+                            "-fno-pie","-no-pie","-DMESH_ENABLE_OLD_AGC="+str(enabled),*flags,
                             "-I"+str(work),"-I"+str(ROOT/"src"),str(work/"test.cpp"),"-o",str(binary)],capture_output=True,text=True,timeout=60)
                         self.assertEqual(built.returncode,0,built.stdout+built.stderr)
                         result=subprocess.run([str(binary)],capture_output=True,text=True,timeout=20)

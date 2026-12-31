@@ -1,4 +1,5 @@
 #include "KissModem.h"
+#include <helpers/AGCDefaults.h>
 #include <CayenneLPP.h>
 #if defined(STATION_G3_ESP32)
   #include "StationG3RadioSlot.h"
@@ -68,7 +69,7 @@ KissModem::KissModem(Stream& serial, mesh::LocalIdentity& identity, mesh::RNG& r
   _temporary_radio2_active = false;
   _temporary_radio2_end_ms = 0;
   _signal_report_enabled = true;
-  _agc_reset_interval_sec = KISS_AGC_RESET_DEFAULT_SEC;
+  _agc_reset_interval_sec = mesh::agcDefaults::sx1262() ? 0 : KISS_AGC_RESET_DEFAULT_SEC;
   _fem_op_head = 0;
   _fem_op_count = 0;
   resetOutputQueue();

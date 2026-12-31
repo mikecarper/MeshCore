@@ -1,4 +1,5 @@
 #pragma once
+#include <helpers/AGCDefaults.h>
 
 #if defined(ENABLE_WIFI_INTERFACE) && !defined(WIFI_SSID)
 #define WIFI_SSID ""
@@ -98,7 +99,7 @@ public:
   float tx_delay_factor = 0.5f;
   float direct_tx_delay_factor = 0.2f;
   uint8_t interference_threshold = 0;
-  uint8_t agc_reset_interval = 4;  // 16 seconds; stored as seconds / 4
+  uint8_t agc_reset_interval = mesh::agcDefaults::sx1262() ? 0 : 4;  // seconds / 4
   // Storage-only shadow for the published one-byte integer timezone slot.
   // Fractional precision lives in the checked footer, never in this prefix.
   int8_t tz_offset_legacy = 0;

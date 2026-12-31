@@ -248,6 +248,7 @@ inline char* utoa(unsigned value,char* out,int base){
 #include <vector>
 #include <helpers/esp32/CpuClockPolicy.h>
 #include <helpers/bridges/RS232PowerSettings.h>
+#include <helpers/AGCDefaults.h>
 #include <helpers/UnscopedFloodLimits.h>
 #include <helpers/ReadOnlyPasswordPrefs.h>
 #include <helpers/BatteryVoltagePrefs.h>

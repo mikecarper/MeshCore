@@ -1634,6 +1634,10 @@ bool DataStore::loadPrefsInt(const char *filename,
                       sizeof(loaded_prefs.usb_debug_enabled));
     readOptionalField(&loaded_prefs.lost_reply, sizeof(loaded_prefs.lost_reply));
 #endif
+    // Byte 39 is unused by SX1262 boards. Both preference readers keep it
+    // in pad[3], including after the single-byte padding read at offset 79.
+    if (success) loaded_prefs.agc_reset_interval =
+        mesh::agcDefaults::primary(loaded_prefs.agc_reset_interval, pad[3]);
     // Numeric conversion, never reinterpret the historic signed hour byte as
     // the first byte of a float. A checked fractional footer may override it.
     if (prefs_size >= 226) loaded_prefs.tz_offset = loaded_prefs.tz_offset_legacy;
@@ -1732,7 +1736,7 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
 #if defined(WIO_E5_MINI_HEADLESS_COMPANION_UI)
         uint8_t(_prefs.idle_poll_ms), uint8_t(_prefs.idle_poll_ms >> 8), CompanionNodePrefs::IDLE_POLL_WIRE_MARKER
 #else
-        0, 0, 0
+        0, 0, mesh::agcDefaults::marker()
 #endif
     };
     size_t used = 0;
@@ -1760,6 +1764,7 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
     pad[1] = _prefs.bluetooth_tx;
     if (pad[1]) pad[2] = CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER;
 #endif
+    pad[3] = mesh::agcDefaults::marker();
     bool success = true;
     for (const PrefField& field : PREF_FIELDS) {
       if (!success) break;
@@ -1798,6 +1803,7 @@ bool DataStore::savePrefs(const CompanionNodePrefs& _prefs, double node_lat, dou
     pad[1] = _prefs.bluetooth_tx;
     if (pad[1]) pad[2] = CompanionNodePrefs::BLUETOOTH_TX_WIRE_MARKER;
 #endif
+    pad[3] = mesh::agcDefaults::marker();
 
     bool success = writeField((uint8_t *)&_prefs.airtime_factor, sizeof(float)); // 0
     success = success && writeField((uint8_t *)_prefs.node_name, sizeof(_prefs.node_name)); // 4

@@ -6,7 +6,7 @@
 namespace mesh {
 #if MESH_ENABLE_OLD_AGC
 // A separate record preserves existing application preference layouts.
-// Missing record: auto. Unreadable/corrupt record: old resets disabled.
+// Missing record: off for SX1262, auto elsewhere. Unreadable records disable old resets.
 bool beginAGCSettings(Radio* radio, FILESYSTEM* fs);
 bool setStoredOldAGCInterval(Radio* radio, const char* value, char* reply, size_t capacity);
 #else

@@ -177,16 +177,19 @@ class RadioProfiles {
   uint32_t switch_runtime_started_ms = 0;
   bool switch_runtime_started = false;
   bool switch_runtime_ready = false;
+  // A one-off firmware load still counts toward longest_switch_us, but is
+  // not the time the scanner needs on each leg of a repeating pair.
+  bool switch_maintenance = false;
 
   void resetSwitchTest() {
     scan_health = {};
     switch_test_max_us[0] = switch_test_max_us[1] = 0;
     switch_test_samples[0] = switch_test_samples[1] = 0;
     switch_runtime_started_ms = 0;
-    switch_runtime_started = switch_runtime_ready = false;
+    switch_runtime_started = switch_runtime_ready = switch_maintenance = false;
   }
   void sampleSwitch(uint8_t from, uint8_t to, uint32_t elapsed_us, uint32_t now_ms = 0) {
-    if (!enabled() || from > 1 || to > 1 || from == to || !elapsed_us) return;
+    if (switch_maintenance || !enabled() || from > 1 || to > 1 || from == to || !elapsed_us) return;
     if (switch_test_samples[from] < SwitchTestSamplesPerDirection) ++switch_test_samples[from];
     if (elapsed_us > switch_test_max_us[from]) switch_test_max_us[from] = elapsed_us;
     // Delay only the displayed recommendation. Startup readiness, guarded

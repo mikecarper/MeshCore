@@ -1182,6 +1182,9 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #if MESH_ENABLE_EMERGENCY_POWER
   loadEmergencyPower(fs);
 #endif
+#if MESH_RADIO_AUTO_FAMILY || MESH_RADIO_AUTO_LR1121
+  if (mesh::agcDefaults::sx1262()) _prefs->agc_reset_interval = 0;
+#endif
   if (!mesh::beginAGCSettings(_callbacks->getProfileRadio(), fs)) {
     MESH_DEBUG_PRINTLN("AGC settings unavailable; old reset disabled");
   }
@@ -1653,7 +1656,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
       _com_prefs_needs_upgrade = true;
       return;
     }
-    uint8_t pad[8];
+    uint8_t pad[8] = {};
 
     mesh::hilStartupTrace("prefs_image_core_begin");
 #if MESH_STM32_COMPACT_PREFS_CORE
@@ -1692,6 +1695,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     file.read((uint8_t *)&_prefs->multi_acks, sizeof(_prefs->multi_acks));                         // 115
     file.read((uint8_t *)&_prefs->bw, sizeof(_prefs->bw));                                         // 116
     file.read((uint8_t *)&_prefs->agc_reset_interval, sizeof(_prefs->agc_reset_interval));         // 120
+    _prefs->agc_reset_interval = mesh::agcDefaults::primary(_prefs->agc_reset_interval, pad[3]);
     file.read((uint8_t *)&_prefs->path_hash_mode, sizeof(_prefs->path_hash_mode));                 // 121
     file.read((uint8_t *)&_prefs->loop_detect, sizeof(_prefs->loop_detect));                       // 122
     uint8_t usb_logging_policy = 0;
@@ -2399,7 +2403,9 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
   WRITE_COMMON_PREFS(&prefs->tx_delay_factor);    // 84
   WRITE_COMMON_PREFS_BYTES(prefs->guest_password, sizeof(prefs->guest_password)); // 88
   WRITE_COMMON_PREFS(&prefs->direct_tx_delay_factor); // 104
+  pad[3] = mesh::agcDefaults::marker();  // byte 111 in the existing reserved field
   WRITE_COMMON_PREFS_BYTES(pad, 4);               // 108
+  pad[3] = 0;
   WRITE_COMMON_PREFS(&prefs->sf);                 // 112
   WRITE_COMMON_PREFS(&prefs->cr);                 // 113
   WRITE_COMMON_PREFS(&prefs->allow_read_only);    // 114
@@ -2754,7 +2760,9 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
     file.write((uint8_t *)&_prefs->tx_delay_factor, sizeof(_prefs->tx_delay_factor));  // 84
     file.write((uint8_t *)&_prefs->guest_password[0], sizeof(_prefs->guest_password)); // 88
     file.write((uint8_t *)&_prefs->direct_tx_delay_factor, sizeof(_prefs->direct_tx_delay_factor)); // 104
+    pad[3] = mesh::agcDefaults::marker();  // byte 111 in the existing reserved field
     file.write(pad, 4);                                                                             // 108
+    pad[3] = 0;
     file.write((uint8_t *)&_prefs->sf, sizeof(_prefs->sf));                                         // 112
     file.write((uint8_t *)&_prefs->cr, sizeof(_prefs->cr));                                         // 113
     file.write((uint8_t *)&_prefs->allow_read_only, sizeof(_prefs->allow_read_only));               // 114

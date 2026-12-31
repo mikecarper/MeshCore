@@ -155,6 +155,9 @@ protected:
     return sx126xReceiveMode((SX126x*)_radio);
   }
   void beginProfileRetune(bool continuousRx) override {
+#if MC_SX1262_PRAM_RETUNE
+    _profiles.switch_maintenance = false;
+#endif
     static_cast<CustomSX1262*>(_radio)->beginProfileSwitch(continuousRx);
   }
   void endProfileRetune(bool success) override {
@@ -328,9 +331,20 @@ protected:
   }
 
   MC_RADIO_FAST_CODE_ATTR bool applyParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
-    if (static_cast<CustomSX1262*>(_radio)->profileSwitchFailed()) return false;
+    auto* radio = static_cast<CustomSX1262*>(_radio);
+    if (radio->profileSwitchFailed()) return false;
+    // enabled() excludes FHSS. Secondary-only leases and single-channel
+    // configuration always use the native frequency command.
+#if MC_SX1262_PRAM_RETUNE
+    const bool paired = _profiles.enabled() && !_profiles.secondaryOnly();
+    bool success = (paired
+        ? radio->setProfileFrequency(freq, _profiles.primary.freq, _profiles.secondary.params.freq,
+                                    _profiles.switch_maintenance)
+        : radio->setFrequency(freq)) == RADIOLIB_ERR_NONE;
+#else
+    bool success = radio->setFrequency(freq) == RADIOLIB_ERR_NONE;
+#endif
 #if MESH_HIL_PROFILE_TIMING
-    bool success = ((CustomSX1262 *)_radio)->setFrequency(freq) == RADIOLIB_ERR_NONE;
     mesh::profiletiming::mark(mesh::profiletiming::Frequency, mesh::profiletiming::readClock());
     if (success) {
       success = applyProfileModulation(bw, sf, cr);
@@ -341,8 +355,7 @@ protected:
       mesh::profiletiming::mark(mesh::profiletiming::Preamble, mesh::profiletiming::readClock());
     }
 #else
-    bool success = ((CustomSX1262 *)_radio)->setFrequency(freq) == RADIOLIB_ERR_NONE
-        && applyProfileModulation(bw, sf, cr)
+    success = success && applyProfileModulation(bw, sf, cr)
         && updatePreamble(sf, bw);
 #endif
     if (!success) return false;

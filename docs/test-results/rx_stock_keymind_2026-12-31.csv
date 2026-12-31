@@ -1,0 +1,145 @@
+test,run,receiver,chip,firmware,build,profile,lora_sender,block_offset_kHz,lower_sender,upper_sender,environment,lower_MHz,upper_MHz,received,sent
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,4,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,5,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,5,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,6
+main,abg1,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,3,6
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,11,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,11,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,4,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,11,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,12
+main,abg1,MeshPocket,SX1262,KeyMind,23d752ee,gain on,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,11,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,10,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,12,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,12,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,12,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,11,12
+main,abg1,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,11,12
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,4,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,5,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,4,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,6
+main,abg2,Heltec V3,SX1262,KeyMind,e9048e89-rxwire,"gain on, quiet off",MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,5,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,6,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,6
+main,abg2,Heltec V4.2,SX1262,KeyMind,23d752ee,"gain off, quiet on",MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,12,12
+main,abg2,MeshTracker X1,LR2021,KeyMind,e9048e89,gain on,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,12,12
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,5,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,1,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,1,6
+main,abrev,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,4,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,3,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,3,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,4,6
+main,abrev,Heltec V3,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,4,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,5,6
+main,abrev,Heltec V4.2,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,0,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,1,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,0,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,0,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,0,6
+main,abrev,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,0,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,5,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,5,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,4,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,4,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,6
+main,abrev,MeshTracker X1,LR2021,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,6
+main,abrev,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,4,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,0,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,5,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,2,6
+main,abst,Heltec T096,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,5,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,0,6
+main,abst,MeshPocket,SX1262,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,0,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,loud,906.475,906.575,0,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,T-Deck,WisMesh Tag,quiet,,,6,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,loud,906.475,906.575,0,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,50,WisMesh Tag,T-Deck,quiet,,,6,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,loud,906.400,906.650,6,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,T-Deck,WisMesh Tag,quiet,,,5,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,loud,906.400,906.650,6,6
+main,abst,SenseCAP T1000-E,LR1110,Stock,a292187,stock,MeshTower V2,125,WisMesh Tag,T-Deck,quiet,,,6,6
+stronger,abrevstrong,Heltec T096,SX1262,Stock,a292187,stock,T-Deck,50,MeshTower V2,WisMesh Tag,loud,906.475,906.575,6,6
+stronger,abrevstrong,Heltec T096,SX1262,Stock,a292187,stock,T-Deck,50,MeshTower V2,WisMesh Tag,quiet,,,6,6
+stronger,abrevstrong,Heltec T096,SX1262,Stock,a292187,stock,T-Deck,50,WisMesh Tag,MeshTower V2,loud,906.475,906.575,6,6
+stronger,abrevstrong,Heltec T096,SX1262,Stock,a292187,stock,T-Deck,50,WisMesh Tag,MeshTower V2,quiet,,,6,6
+stronger,abrevstrong,MeshPocket,SX1262,Stock,a292187,stock,T-Deck,50,MeshTower V2,WisMesh Tag,loud,906.475,906.575,6,6
+stronger,abrevstrong,MeshPocket,SX1262,Stock,a292187,stock,T-Deck,50,MeshTower V2,WisMesh Tag,quiet,,,6,6
+stronger,abrevstrong,MeshPocket,SX1262,Stock,a292187,stock,T-Deck,50,WisMesh Tag,MeshTower V2,loud,906.475,906.575,6,6
+stronger,abrevstrong,MeshPocket,SX1262,Stock,a292187,stock,T-Deck,50,WisMesh Tag,MeshTower V2,quiet,,,6,6
+stronger,abrevstrong,SenseCAP T1000-E,LR1110,Stock,a292187,stock,T-Deck,50,MeshTower V2,WisMesh Tag,loud,906.475,906.575,6,6
+stronger,abrevstrong,SenseCAP T1000-E,LR1110,Stock,a292187,stock,T-Deck,50,MeshTower V2,WisMesh Tag,quiet,,,6,6
+stronger,abrevstrong,SenseCAP T1000-E,LR1110,Stock,a292187,stock,T-Deck,50,WisMesh Tag,MeshTower V2,loud,906.475,906.575,6,6
+stronger,abrevstrong,SenseCAP T1000-E,LR1110,Stock,a292187,stock,T-Deck,50,WisMesh Tag,MeshTower V2,quiet,,,6,6
+stronger,abvstrong,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",T-Deck,50,MeshTower V2,WisMesh Tag,loud,906.475,906.575,6,6
+stronger,abvstrong,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",T-Deck,50,MeshTower V2,WisMesh Tag,quiet,,,6,6
+stronger,abvstrong,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",T-Deck,50,WisMesh Tag,MeshTower V2,loud,906.475,906.575,6,6
+stronger,abvstrong,Heltec T096,SX1262,KeyMind,23d752ee,"gain on, amp on",T-Deck,50,WisMesh Tag,MeshTower V2,quiet,,,6,6
+stronger,abvstrong,MeshPocket,SX1262,KeyMind,23d752ee,gain on,T-Deck,50,MeshTower V2,WisMesh Tag,loud,906.475,906.575,6,6
+stronger,abvstrong,MeshPocket,SX1262,KeyMind,23d752ee,gain on,T-Deck,50,MeshTower V2,WisMesh Tag,quiet,,,6,6
+stronger,abvstrong,MeshPocket,SX1262,KeyMind,23d752ee,gain on,T-Deck,50,WisMesh Tag,MeshTower V2,loud,906.475,906.575,6,6
+stronger,abvstrong,MeshPocket,SX1262,KeyMind,23d752ee,gain on,T-Deck,50,WisMesh Tag,MeshTower V2,quiet,,,6,6
+stronger,abvstrong,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,T-Deck,50,MeshTower V2,WisMesh Tag,loud,906.475,906.575,6,6
+stronger,abvstrong,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,T-Deck,50,MeshTower V2,WisMesh Tag,quiet,,,6,6
+stronger,abvstrong,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,T-Deck,50,WisMesh Tag,MeshTower V2,loud,906.475,906.575,6,6
+stronger,abvstrong,SenseCAP T1000-E,LR1110,KeyMind,e9048e89,gain on,T-Deck,50,WisMesh Tag,MeshTower V2,quiet,,,6,6

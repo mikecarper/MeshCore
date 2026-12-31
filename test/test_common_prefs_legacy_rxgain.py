@@ -15,6 +15,7 @@ FIXTURES = ROOT / "test/fixtures/common_prefs_rxgain"
 
 HARNESS = r'''
 #include <algorithm>
+#include <helpers/AGCDefaults.h>
 #include <cassert>
 #include <cstdint>
 #include <cstring>
@@ -84,7 +85,22 @@ void checkLoaded(File image, uint8_t board_default, uint8_t expected) {
 int main(int argc, char** argv) {
   assert(argc == 2);
   const std::string scenario = argv[1];
-  if (scenario == "stock-on") {
+  if (scenario == "agc-upgrade") {
+    for (uint8_t ticks : {0, 1, 4, 5, 149, 150, 175, 255}) {
+      CommonCLI writer = stock(1);
+      writer.prefs.agc_reset_interval = ticks;
+      auto image = writer.modern();
+      assert(image.bytes[111] == mesh::agcDefaults::Policy && image.bytes[120] == ticks);
+      CommonCLI current;
+      current.load(image);
+      assert(current.prefs.agc_reset_interval == ticks);
+      image.bytes[111] = 0;
+      image.cursor = 0;
+      CommonCLI old;
+      old.load(image);
+      assert(old.prefs.agc_reset_interval == (ticks == 0 || ticks == 4 ? 0 : ticks < 150 ? 150 : ticks));
+    }
+  } else if (scenario == "stock-on") {
     auto image = stock(1).stock1141();
     assert(image.size() == 290 && image.bytes[79] == 1);
     checkLoaded(image, 0, 1); // G2's newer default must not discard saved on.
@@ -176,7 +192,7 @@ def harness_source(source):
     load = extract_braced(source, "void CommonCLI::loadPrefsInt(")
     core = load[load.index("    if (file.size() < 290)"):
                 load.index('    mesh::hilStartupTrace("prefs_image_core_ready");')]
-    core = core.replace("uint8_t pad[8];", "[[maybe_unused]] uint8_t pad[8];")
+    core = core.replace("uint8_t pad[8]", "[[maybe_unused]] uint8_t pad[8]")
     gain_read = "file.read((uint8_t *)&_prefs->rx_boosted_gain, sizeof(_prefs->rx_boosted_gain));"
     tail_start = load.index("    size_t extra = file.available();")
     gap_read_end = load.index(gain_read, tail_start) + len(gain_read)
@@ -243,6 +259,10 @@ class CommonPrefsLegacyRxGainTest(unittest.TestCase):
             with self.subTest(reader=executable.name):
                 result = subprocess.run([str(executable), name], capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_sx1262_old_intervals_and_new_overrides(self):
+        exe = self.compile(harness_source(self.source), "sx1262", "-DRADIO_CLASS=CustomSX1262")
+        subprocess.run([str(exe), "agc-upgrade"], check=True, timeout=10)
 
     def test_genuine_stock_enabled_survives_new_disabled_default(self):
         self.scenario("stock-on")

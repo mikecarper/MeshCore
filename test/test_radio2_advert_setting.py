@@ -137,7 +137,7 @@ int main() {
             flags = [] if os.name == 'nt' else [
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-fno-pie', '-no-pie']
             built = subprocess.run([os.environ.get('CXX', 'g++'), '-std=c++17', '-Wall', '-Wextra',
-                                    '-Werror', *flags, str(cpp), '-o', str(binary)],
+                                    '-Werror', *flags, '-I', str(ROOT / 'src'), str(cpp), '-o', str(binary)],
                                    capture_output=True, text=True, timeout=60)
             self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
             ran = subprocess.run([str(binary)], capture_output=True, text=True, timeout=15)

@@ -9,6 +9,32 @@ reception. The old method also runs radio calibration. Both keep the existing
 `agc` command name for compatibility. Neither is a crystal frequency-trim
 adjustment or an MCU reboot.
 
+## SX1262 install and upgrade behavior
+
+New SX1262 installs start with both periodic timers off. ST register protection
+and the [RX degradation watchdog](cli_commands.md#check-for-degraded-reception)
+remain independent. The watchdog needs enough received traffic to learn a
+baseline. It can request an idle AGC reset and escalate to radio recovery.
+
+| Previous setting | Primary timer (`agc`) | Full calibration timer (`agc.old`) |
+| --- | --- | --- |
+| Missing or disabled | Off | Off |
+| Previous default | 16 seconds becomes off | `auto` becomes off |
+| Custom positive interval below 600 seconds | 600 seconds | 600 seconds |
+| 600 seconds or longer | Keep the interval | Keep the interval |
+
+The previous format stored an explicit primary 16 just like the default.
+Set it again after upgrading if you want that interval. The table applies
+independently to each timer. An explicit old interval of 16 seconds counts
+as custom. The migration leaves saved gain and ST register choices alone.
+
+**Shorter settings are still allowed.** For example, `set agc 16` enables
+primary refresh and `set agc.old 4` requests calibration every four seconds.
+New settings keep their normal ranges and survive reboot. Check the two
+intervals with `get agc` and `get agc.old`. The [two-frequency retune
+patch](radio_profiles.md) is installed on eligible SX1262 scans and
+automatically checked again after recovery.
+
 ## SX1262 lockup workaround
 
 The SX1262 uses the ST workaround by default. In the
@@ -140,11 +166,11 @@ the same clock if you need to keep the LNA enabled. See
 
 ## Automatic selection
 
-The default is `agc.old auto`. On supported boards with AGC enabled, the
+Use `set agc.old auto` to opt into automatic calibration on SX1262. Other
+supported radios default to `auto`. With the primary timer enabled, the
 full receiver calibration depends on Radio2.
 
-- **Radio2 off** — By default the primary refresh starts at 16 seconds and backs off to
-  32 and then 60 seconds. A separate timer requests full calibration every
+- **Radio2 off** — A separate timer requests full calibration every
   **four minutes** and waits for the radio to be idle. Even a longer primary
   interval uses this same timer, with no extra calibration after the pulse.
 - **Radio2 on** — Enabling either secondary receive mode cancels the separate
@@ -256,10 +282,10 @@ set agc.old off
 set agc 240
 ```
 
-New configurations start at 16 seconds. Existing saved primary values survive
-upgrades. The primary timer adapts in every device power mode, including
+Other radio families keep the 16-second primary default and existing saved
+intervals. The primary timer adapts in every device power mode, including
 `powersaving off` and dual-profile operation. Every two completed cycles
-double the interval up to 60 seconds, so the default progresses from 16 to
+double the interval up to 60 seconds. A 16-second interval progresses from 16 to
 32 to 60 seconds. A radio recovery restores the starting interval. Changing
 power modes preserves the current backoff.
 
@@ -268,10 +294,10 @@ keep their configured length. Zero disables the primary timer. The independent
 old timer stays fixed. Compact builds can omit old-reset support and return
 `Error: unsupported`.
 
-The old policy is saved separately from existing application preferences. A
-missing record uses `auto`; an unreadable or corrupt record disables old resets
-for that boot. A failed save reports an error and attempts to restore the previous
-runtime setting; it does not claim the setting survived reboot.
+The old policy is saved separately from application preferences. A missing
+record uses the chip default. An unreadable or corrupt record disables old
+resets for that boot. A failed save reports an error and attempts to restore
+the previous runtime setting.
 
 Active duty-cycle `radio.rxps` suspends the primary timer because the radio is
 already sleeping and waking. Continuous-RX fallback still permits maintenance.
