@@ -28,6 +28,7 @@ constexpr size_t PreamblePlanOffset = PulsePlanOffset + 2;
 // remaining 36 bytes fit "128,2499.999,2500.000,1625.000,12,8" and NUL.
 // FHS7 replaces the text area with a binary grid plan. Keep the original
 // record size, timers, seeds, preamble, sync bandwidth and checksum offsets.
+// FHS8 uses 11 reserved bytes for the network and seven additional skips.
 constexpr size_t MixedPlanOffset = PreamblePlanOffset + 4;
 constexpr size_t ScanOffset = RecordSize - 7;
 constexpr size_t OptionsOffset = RecordSize - 5;
@@ -64,11 +65,11 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   uint8_t bytes[RecordSize];
   HopPlan p;
   if (!storage::readFixedSettingsFile(fs, Path, bytes, sizeof bytes)
-      || memcmp(bytes, "FHS", 3) || bytes[3] < '1' || bytes[3] > '7' || bytes[4] > uint8_t(Mode::Leader)
+      || memcmp(bytes, "FHS", 3) || bytes[3] < '1' || bytes[3] > '8' || bytes[4] > uint8_t(Mode::Leader)
       || (bytes[3] < '3' && bytes[OptionsOffset]) || bytes[ScanOffset - 1] != 0
       || storage::readLE32(bytes + RecordSize - 4)
           != storage::updateCRC32(0xffffffffUL, bytes, RecordSize - 4)) return false;
-  if (bytes[3] == '7') {
+  if (bytes[3] >= '7') {
     const uint8_t* data = bytes + MixedPlanOffset;
     p.count = data[0];
     p.sf = data[1];
@@ -80,14 +81,18 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
     p.sync_khz = storage::readLE32(data + 16);
     p.sync_channel = bytes[OptionsOffset] & 0x7f;
     p.overlap = bytes[OptionsOffset] & 0x80;
-    if ((!p.grid && !p.sync_khz) || p.count < 2 || p.count > HopPlan::MaxChannels || p.sync_channel >= p.count
+    if (bytes[3] == '8') {
+      p.network = storage::readLE32(data + 20);
+      memcpy(p.more_skips, data + 24, sizeof p.more_skips);
+    }
+    if ((bytes[3] == '7' && !p.grid && !p.sync_khz) || p.count < 2 || p.count > HopPlan::MaxChannels || p.sync_channel >= p.count
         || p.sf < 5 || p.sf > 12 || p.cr < 4 || p.cr > 8 || !p.bw_hz
         || p.low_khz < 137000 || p.high_khz > 2500000 || p.low_khz >= p.high_khz) return false;
   } else {
     const size_t offset = bytes[3] == '6' ? MixedPlanOffset : bytes[3] == '5' ? PreamblePlanOffset
         : bytes[3] == '4' ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
     if (!HopPlan::parseFields(reinterpret_cast<const char*>(bytes + offset), p, bytes[OptionsOffset], false)
-        || p.sync_bw_hz || p.grid || p.sync_khz) return false;
+        || p.sync_bw_hz || p.grid || p.sync_khz || p.network) return false;
   }
   if (bytes[3] >= '6') {
     p.sync_bw_hz = storage::readLE32(bytes + PreamblePlanOffset);
@@ -120,11 +125,18 @@ inline bool save(FILESYSTEM* fs, HopPlan p, Mode mode, uint16_t scan_seconds, ui
   uint8_t bytes[RecordSize] = {'F', 'H', 'S', '1', uint8_t(mode)};
   // Keep the original record size and CRC. FHS2 stores the extra 32 bits
   // separately so maximum-length decimal plans still fit without truncation.
-  const bool binary = p.grid || p.sync_khz;
+#if defined(STM32_PLATFORM) && MESH_FHSS_ONLY
+  // A single writer keeps the small STM32 images within the original
+  // app slot. The reader accepts all earlier settings versions.
+  const bool extended = true;
+#else
+  const bool extended = p.network || p.more_skips[0];
+#endif
+  const bool binary = extended || p.grid || p.sync_khz;
   const bool symbols = binary || p.sync_bw_hz || p.preamble != HopPlan::DefaultPreamble;
   const bool custom = symbols || pulse_seconds != FrequencyHopping::DefaultPulseSeconds;
   if (custom || p.spacing_seed || p.options()) {
-    bytes[3] = binary ? '7' : p.sync_bw_hz ? '6' : symbols ? '5' : custom ? '4' : p.options() ? '3' : '2';
+    bytes[3] = extended ? '8' : binary ? '7' : p.sync_bw_hz ? '6' : symbols ? '5' : custom ? '4' : p.options() ? '3' : '2';
     bytes[OptionsOffset] = p.options();
     storage::writeLE32(bytes + 5, p.spacing_seed);
   }
@@ -145,6 +157,9 @@ inline bool save(FILESYSTEM* fs, HopPlan p, Mode mode, uint16_t scan_seconds, ui
     storage::writeLE32(data + 8, p.high_khz);
     storage::writeLE32(data + 12, p.bw_hz);
     storage::writeLE32(data + 16, p.sync_khz);
+    static_assert(MixedPlanOffset + 24 + sizeof p.more_skips < ScanOffset, "FHSS record too long");
+    storage::writeLE32(data + 20, p.network);
+    memcpy(data + 24, p.more_skips, sizeof p.more_skips);
   } else {
     const size_t offset = p.sync_bw_hz ? MixedPlanOffset : symbols ? PreamblePlanOffset
         : custom ? PulsePlanOffset : bytes[3] == '1' ? 5 : 9;
@@ -170,29 +185,48 @@ inline const char* modeName(Mode m) {
   return m == Mode::Auto ? "auto" : m == Mode::Follow ? "follow" : m == Mode::Leader ? "leader" : "off";
 }
 
+enum class Command : uint8_t { Unknown, Get, Request, Status, Network, Stats, Scan, Pulse,
+                               SetNetwork, SetScan, SetPulse, Set };
+
+inline Command match(const char* text) {
+  // Exact read commands followed by write prefixes (including their space).
+  static const char names[] = "get fhss\0fhss.sync\0get fhss.sync\0get fhss.network\0"
+      "get fhss.stats\0get fhss.scan\0get fhss.pulse\0set fhss.network \0set fhss.scan \0set fhss.pulse \0set fhss ";
+  if (*text != 'g' && *text != 's' && *text != 'f') return Command::Unknown;
+  const char* name = names;
+  for (uint8_t i = 1; i <= uint8_t(Command::Set); ++i) {
+    const size_t len = strlen(name);
+    if (!strncmp(text, name, len) && (i >= uint8_t(Command::SetNetwork) || !text[len])) return Command(i);
+    name += len + 1;
+  }
+  return Command::Unknown;
+}
+
 inline bool changesRadio(const char* command) {
-  return !strncmp(command, "set fhss.scan ", 14) || !strncmp(command, "set fhss.pulse ", 15)
-      || (!strncmp(command, "set fhss ", 9) && strcmp(command + 9, "off"));
+  return match(command) >= Command::SetNetwork && strcmp(command, "set fhss off");
 }
 
 inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* reply, size_t size) {
-  const bool get = !strcmp(command, "get fhss");
-  const bool sync = !strcmp(command, "fhss.sync");
-  const bool status = !strcmp(command, "get fhss.sync");
-  const bool get_scan = !strcmp(command, "get fhss.scan");
-  const bool set_scan = !strncmp(command, "set fhss.scan ", 14);
-  const bool get_pulse = !strcmp(command, "get fhss.pulse");
-  const bool set_pulse = !strncmp(command, "set fhss.pulse ", 15);
-  if (!get && !sync && !status && !get_scan && !set_scan && !get_pulse && !set_pulse
-      && strncmp(command, "set fhss ", 9)) return false;
+  const Command key = match(command);
+  if (key == Command::Unknown) return false;
+  const bool set_scan = key == Command::SetScan;
+  const bool set_pulse = key == Command::SetPulse;
   auto* profiles = radio.profiles();
   if (!profiles) {
     snprintf(reply, size, "Err - FHSS unsupported");
     return true;
   }
   auto& hop = profiles->hopping;
-  if (get_scan || get_pulse) {
-    snprintf(reply, size, "> %u", unsigned(get_scan ? hop.scan_seconds : hop.pulse_seconds));
+  if (key == Command::Network) {
+    snprintf(reply, size, "> %lu", (unsigned long)hop.plan.network);
+    return true;
+  }
+  if (key == Command::Stats) {
+    hop.formatStats(reply, size, millis());
+    return true;
+  }
+  if (key == Command::Scan || key == Command::Pulse) {
+    snprintf(reply, size, "> %u", unsigned(key == Command::Scan ? hop.scan_seconds : hop.pulse_seconds));
     return true;
   }
   if (set_scan || set_pulse) {
@@ -202,7 +236,7 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     uint32_t seconds = set_scan ? FrequencyHopping::DefaultScanSeconds : FrequencyHopping::DefaultPulseSeconds;
     if (strcmp(value, "default") && (!HopPlan::number(value, seconds, false, 0)
         || seconds > limit)) {
-      snprintf(reply, size, "Err - set fhss.%s 0-%u seconds or default", name, limit);
+      snprintf(reply, size, "Err - fhss.%s 0-%u or default", name, limit);
     } else if (!save(fs, hop.plan, profiles->configuredHopMode(), set_scan ? seconds : hop.scan_seconds,
                      set_pulse ? seconds : hop.pulse_seconds)) {
       snprintf(reply, size, "Err - FHSS save unconfirmed");
@@ -212,7 +246,14 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     }
     return true;
   }
-  if (status) {
+  if (key == Command::Status) {
+#if MESH_MINI_FHSS_REPEATER
+    // Fit the Mini repeater's status in one bounded write. See get fhss
+    // for the bandwidth and get fhss.stats for lock and rejection counters.
+    snprintf(reply, size, "> %s hz=%lu cycle=%lums channel=%u slot=%u",
+        hop.active() ? hop.syncStatus() : "off", (unsigned long)hop.plan.centerHz(hop.plan.sync_channel),
+        (unsigned long)hop.cycleMs(), unsigned(hop.plan.sync_channel), unsigned(hop.syncSlot()));
+#else
     char width[18] = {};
     if (hop.plan.sync_bw_hz)
       snprintf(width, sizeof width, " bw=%lu.%03lu", (unsigned long)(hop.plan.sync_bw_hz / 1000),
@@ -233,17 +274,24 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
         snprintf(reply + used, size - used, " recoveries=%lu adjust_ms=%d",
             (unsigned long)hop.recoveries(), int(hop.lastAdjustmentMs()));
     }
+#endif
     return true;
   }
-  if (sync) {
+  if (key == Command::Request) {
     snprintf(reply, size, "%s", !hop.active() ? "Err - FHSS off" :
         hop.mode == Mode::Follow ? "Err - passive follower" :
-        hop.requestTime(millis()) ? "OK - FHSS time request pending" : "OK - already pending");
+        hop.requestTime(millis()) ? "OK - FHSS request pending" : "OK - already pending");
     return true;
   }
-  if (get) {
-    char plan[96];
+  if (key == Command::Get) {
+    char plan[144];
     hop.plan.format(plan, sizeof plan);
+#if MESH_MINI_FHSS_REPEATER
+    snprintf(reply, size, "> %s %s %s slot=%u hz=%lu tx_starts=%lu tune_fail=%lu", plan,
+        modeName(profiles->configuredHopMode()), profiles->hoppingPaused() ? "paused" : hop.status(),
+        unsigned(hop.slot()), (unsigned long)hop.targetHz(), (unsigned long)hop.dataStarts(),
+        (unsigned long)hop.tuneFailures());
+#else
     if (hop.active()) {
       int used = snprintf(reply, size, "> %s %s %s slot=%u hz=%lu radio2=off", plan, modeName(hop.mode),
           hop.status(), unsigned(hop.slot()), (unsigned long)hop.targetHz());
@@ -255,17 +303,28 @@ inline bool handle(Radio& radio, FILESYSTEM* fs, const char* command, char* repl
     } else if (profiles->hoppingPaused()) {
       snprintf(reply, size, "> %s %s paused tempradio radio2=off", plan, modeName(profiles->resume_mode));
     } else snprintf(reply, size, "> %s off", plan);
+#endif
     return true;
   }
   const char* value = command + 9;
   HopPlan p = hop.plan;
   Mode mode = Mode::Auto;
-  if (!strcmp(value, "off")) mode = Mode::Off;
+  if (key == Command::SetNetwork) {
+    value = command + 17;
+    if (!HopPlan::number(value, p.network, false, 0)) {
+      snprintf(reply, size, "Err - network 0-4294967295");
+      return true;
+    }
+    mode = profiles->configuredHopMode();
+  } else if (!strcmp(value, "off")) mode = Mode::Off;
   else if (!strcmp(value, "leader")) mode = Mode::Leader;
   else if (!strcmp(value, "follow")) mode = Mode::Follow;
   else if (!strcmp(value, "default")) p = HopPlan{};
+  else if (!strcmp(value, "usa")) {
+    HopPlan::parse("51,122525,0,16,0,902.275,927.775,125/62.5,7,5", p);
+  }
   else if (strcmp(value, "on") && strcmp(value, "auto") && !HopPlan::parse(value, p)) {
-    snprintf(reply, size, "Err - set fhss count[:skip],[order,[spacing,[sync[+|@MHz],[overlap,]]]]lowMHz,highMHz,bwKHz[/syncKHz],sf,cr[,preamble] or default|auto|leader|follow|off");
+    snprintf(reply, size, "Err - invalid FHSS plan or mode");
     return true;
   }
   if (mode != Mode::Off && (profiles->primary_temporary || profiles->secondary_temporary

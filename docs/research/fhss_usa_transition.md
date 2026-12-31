@@ -7,7 +7,7 @@
 **Implementation and next steps.** A Companion can use the
 [fixed USA test plan](../fhss.md#companion-chats-on-the-sync-frequency) and
 keep selected chats on the sync frequency. Separate bandwidths are available
-with `125/62.5`. The proposed `set fhss usa` shortcut remains a design option.
+with `125/62.5`. Use `set fhss usa` to select that plan on network 0.
 For a network using 500 kHz sync, see the [US test guide](../fhss_us_50.md).
 
 ## What a user would do
@@ -73,16 +73,13 @@ suspended Radio2 and let aliases fall back to MeshCore routing.
   FHSS is configured, a missing or paused sync profile must never send an
   `r2-` message over a data hop. Expire stale work on mode changes.
 
-## Open design choices
+## Timing on shared frequencies
 
-**Timing on shared data frequencies.** The current plan tag separates sync
-controls. Ordinary packets on overlapping data frequencies can still affect
-timing without identifying the hopping network. One option is to include the
-network ID and sync settings in the plan tag and offer a mode that accepts
-peer timing only from matching replies and pulses. Requests carry no phase.
-In that mode, schedule refreshes independently of ordinary traffic so a busy
-chat cannot suppress them. This would require a clock-capable responder.
-A plan tag distinguishes configurations and provides no authentication.
+The [network ID and plan tag](../fhss.md#sharing-sync-across-hopping-networks)
+identify timing sources on both sync and data frequencies. Matching
+tagged data and time replies can supply timing. Untagged MeshCore group
+traffic on sync remains interoperable with fixed radios and cannot update
+the hop clock. The tag provides no authentication.
 
 ## USA transition plan
 

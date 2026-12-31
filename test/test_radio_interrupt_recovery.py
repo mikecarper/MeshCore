@@ -713,7 +713,7 @@ int main(){
      now_ms+=80;
    }
    w.chip.rx_status=1;assert(w.recvRaw(bytes,sizeof bytes)==4);
-   assert(hop.acceptSample(now_ms));
+   assert(hop.acceptTaggedData(now_ms));
    hop.tick(start+Hop::SlotMs-1);assert(hop.slot()==0);
    hop.tick(start+Hop::SlotMs);assert(hop.slot()==1);
  }

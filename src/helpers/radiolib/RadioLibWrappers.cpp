@@ -4419,14 +4419,15 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   }
 #endif
 #if MESH_ENABLE_FHSS
+  uint32_t hop_airtime = 0;
   if (_profiles.hoppingActive()) {
     const auto p = _profiles.physicalParams(0);
-    const uint32_t airtime = getEstAirtimeFor(len);
+    hop_airtime = getEstAirtimeFor(len);
     if (!_profile_rxps_suspended || _active_profile || !_params_valid
         || _profile_refresh_required || _profile_repair_required
         || _cur_freq != p.freq || _cur_bw != p.bw || _cur_sf != p.sf || _cur_cr != p.cr
-        || _physical_preamble != p.preamble || !airtime
-        || !_profiles.hopping.canStart(millis())) {
+        || _physical_preamble != p.preamble || !hop_airtime
+        || !_profiles.hopping.canStart(millis()) || !_profiles.hopping.permitsAirtime(millis(), hop_airtime)) {
       _board->onAfterTransmit();
       return false;
     }
@@ -4435,7 +4436,7 @@ bool RadioLibWrapper::startSendRaw(const uint8_t* bytes, int len) {
   int err = _radio->startTransmit((uint8_t *) bytes, len);
   if (err == RADIOLIB_ERR_NONE) {
 #if MESH_ENABLE_FHSS
-    if (_profiles.hoppingActive()) _profiles.hopping.sent(millis());
+    if (_profiles.hoppingActive()) _profiles.hopping.sent(millis(), hop_airtime);
 #endif
     state = STATE_TX_WAIT;
     _profiles.scan_health.hold(mesh::RadioProfileScanHealth::Transmit);

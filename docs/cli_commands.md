@@ -2609,6 +2609,9 @@ progress. See [how to read the status](fhss.md#read-the-status).
 
 | Command | Effect |
 | --- | --- |
+| `set fhss usa` | 50 data hops at 125 kHz, USA sync on 910.525 MHz at 62.5 kHz, network 0. |
+| `get fhss.network` / `set fhss.network 42` | Read or set the saved 32-bit network ID while retaining the mode. |
+| `get fhss.stats` | Network ID, plan tag, rejected timing, lock history and airtime blocks. |
 | `set fhss 50,902,928,125,7,5` | Default order, uniform 520 kHz spacing, 20-second cycle. |
 | `set fhss 50,,902,928,125,7,5` | Equivalent original blank-seed syntax. |
 | `set fhss 50,123,902,928,125,7,5` | Custom hop order with uniform spacing. |
@@ -2639,7 +2642,8 @@ Check the [FHSS channel planner](fhss_planner.md) for airtime and spacing. After
 count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.
 Blank and `default` use `1,0,0,0` respectively. The sync channel is a frequency
 number from 0 to count minus one. Check its shuffled slot with `get fhss.sync`.
-See [grid options](fhss.md#grid-options) for `count:skip`, paired sync
+See [grid options](fhss.md#grid-options) for up to eight skipped grid positions
+and a network ID (`51:18:25@42`), paired sync
 (`14+`) and a pinned sync center (`16@910.525`).
 An overlap bit of 1 permits closer spacing than the LoRa bandwidth. Use
 the same options on all radios. Repeaters with GPS, USB or fresh MQTT NTP time answer
@@ -2649,7 +2653,9 @@ Hopping suspends the Radio2 scanner, RX duty cycling and idle sleep.
 Companion `r2-` chats use the plan's sync frequency while hopping. Join
 `#r2-public` for built-in Public or `#r2-hash-public` for `#public`.
 See the [USA example](fhss.md#companion-chats-on-the-sync-frequency).
-The 400 ms slots allow long packets to finish on their starting frequency.
+Fixed sync groups use standard MeshCore frames. Only matching tagged
+data and time replies supply timing. See the [data airtime guard](fhss.md#slot-timing-and-transmission)
+for the 902-928 MHz limits.
 
 ---
 

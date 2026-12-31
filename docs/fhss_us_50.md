@@ -12,15 +12,16 @@ pair of nominal signals. All nodes use SF7, CR 4/5 and a 32-symbol preamble.
 the firmware, antenna, power and both operating modes. The radio may send
 timing requests automatically after you apply the plan. Start with the
 offline planner and use a conducted or shielded test setup for verification.
-The firmware checks channel placement. It does not enforce the FCC occupancy
-limit or guarantee equal use by each transmitter. Treat an unverified setup
+The firmware checks channel placement and limits estimated data airtime.
+It cannot measure actual occupancy or guarantee equal use by each transmitter. Treat an unverified setup
 as a lab configuration. See [47 CFR 15.201](https://www.law.cornell.edu/cfr/text/47/15.201)
 and [15.21](https://www.law.cornell.edu/cfr/text/47/15.21).
 
 ## 1. Check the plan offline
 
 Open the [FHSS channel planner](fhss_planner.md), select **US 50 hops + sync
-(125/500)** and choose **Frequency order**. You can save the calculated
+(125/500)** and keep **Frequency order**. Select **Clear all** to remove
+the default meter and repeater exclusions and reproduce the table below. You can save the calculated
 frequencies, bandwidths and slots as CSV.
 
 | Channel numbers | Center frequencies | Bandwidth | Role |
@@ -70,6 +71,7 @@ Check for `125.000/500.000` in `get fhss` and these fields in `get fhss.sync`.
 hz=915125000 cycle=20400ms channel=25 slot=18 bw=500.000
 ```
 
+The compact Mini repeater shows bandwidth only in `get fhss`.
 The planner should show tag `319D237A`. Channel 25 has the same frequency
 throughout the cycle. Slot 18 is its position in the shuffled order.
 Leave the radios in automatic mode. Check for a peer reaching `locked`
@@ -103,12 +105,13 @@ planner does not establish which channels actually carried traffic.
    every sliding 20-second window. Include partial bursts across the edges,
    relays, retries, acknowledgments and background traffic. Require **at
    most 400 ms**. Repeat across loss of lock, restarts and heavy traffic.
-   The 20.4-second cycle and 400 ms slots do not cap transmission duration.
+   The [firmware guard](fhss.md#slot-timing-and-transmission) uses nominal
+   bandwidth and estimated durations. Its history resets on reboot.
 
 At these settings a 37-byte frame takes about 106.752 ms. Four such frames
 on one frequency in 20 seconds total 427.008 ms and fail. A single 240-byte
 frame takes about 403.712 ms and also fails. Count the complete transmitted
-frame, including all path bytes. Use the planner for estimates and the
+frame, including the five-byte hopping header and all path bytes. Use the planner for estimates and the
 measured transmission intervals for acceptance.
 
 ## 4. Verify sync and the complete installation

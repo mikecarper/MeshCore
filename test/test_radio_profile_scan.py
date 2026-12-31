@@ -225,7 +225,7 @@ int main() {
     for (unsigned i=1;i<=2;++i) {
       const uint32_t end=base+400*i+95;
       h.capture(h.frequencyHz(i)/1000000.f,end,80);
-      assert(h.acceptSample(end));
+      assert(h.acceptTaggedData(end));
     }
     elapsed_us=(base+1000)*1000ULL;
     w.serviceProfileScan();
@@ -307,7 +307,7 @@ int main() {
     for(unsigned i=1;i<=2;++i) {
       const uint32_t end=base+400*i+95;
       h.capture(h.frequencyHz((h.syncSlot()+i)%plan.count)/1000000.f,end,80);
-      assert(h.acceptSample(end));
+      assert(h.acceptTaggedData(end));
     }
     const unsigned edge=base+h.cycleMs()+400;
     ++w._profiles.generation[0];
@@ -388,7 +388,7 @@ int main() {
     w.serviceProfileScan();
     assert(p.hopping.startDue(millis()) && !p.hopping.canStart(millis()+10));
     p.hopping.capture(w._cur_freq, millis(), 80);
-    p.hopping.acceptSample(millis());
+    p.hopping.acceptTaggedData(millis());
     w.packet = false;
     assert(!p.hopping.startDue(millis()) && !strcmp(p.hopping.status(),"locked"));
     // An in-progress packet owns the RF channel over the 200 ms split.
@@ -399,7 +399,7 @@ int main() {
     for (uint32_t slot=1;slot<=2;++slot) {
       uint32_t done=base+slot*400+95;
       p.hopping.capture(p.hopping.frequencyHz(slot)/1000000.f,done,80);
-      assert(p.hopping.acceptSample(done));
+      assert(p.hopping.acceptTaggedData(done));
     }
     // A healthy lock can be 16 ms behind. Give the RF switch time
     // before the earliest peer starts, without retuning again at rollover.
@@ -472,7 +472,7 @@ int main() {
     assert(w._cur_freq==candidate && p.hopping.targetMHz()==zero);
     assert(w.signal_reads==1 && !p.hopping.scanSamples()); // packet owns the radio
     p.hopping.capture(w._cur_freq,millis(),80);
-    assert(p.hopping.acceptSample(millis()) && !p.hopping.scanning());
+    assert(p.hopping.acceptTaggedData(millis()) && !p.hopping.scanning());
     assert(!strcmp(p.hopping.status(),"locked") && !p.hopping.controlDue(millis()));
     w.packet=false;
     p.hopping.start({}, Mode::Off, millis());

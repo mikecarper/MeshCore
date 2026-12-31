@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
-const { parsePlan, schedule, airtime, screen, reservation, parseReservations,
+const { saveConfig, readConfig, parsePlan, schedule, airtime, screen, reservation, parseReservations,
   northAmerica, gapHz, nearest, fitReservations, searchReservations, noiseExample,
   meshtastic, repeaters, powerMeters } = require('../docs/_javascript/fhss_planner');
 
@@ -23,7 +23,7 @@ const clustered = [905.4125,905.6625,907.4125,907.825,908.575,914.025,914.325,91
     reservation((base + i * 0.0125).toFixed(4), 12.5)));
 
 function extendedFit(locked) {
-  const iterator = searchReservations(parsePlan(fullBand), clustered, 25000, locked);
+  const iterator = searchReservations(parsePlan(fullBand), clustered, 25000, locked, false);
   assert.deepEqual(iterator.next(), {done: false, value: 0});
   let previous = 0;
   for (let i = 0; i < 500; i++) {
@@ -65,6 +65,9 @@ int main(int argc, char** argv) {
   ];
   const inputs = [base, base + ',48', base + ',auto', '64,902,928,125,7,5', mixed, us50,
     ...examples.map(example => example.command.slice('set fhss '.length)),
+    '51:18:25@42,122525,0,16,0,905.575,921.475,125/62.5,7,5',
+    '51:1:2:3:4:5:6:7:8@4294967295,1,0,14+,0,902,928,125/500,7,5',
+    '51:18:25@123,122525,0,16@910.525,0,905.575,921.475,125/62.5,7,5',
     '51:3,123,100,16,0,902,928,125,7,5', '26:2,1,0,14+,0,905.6,914,250/500,7,5',
     '26,1,0,16@910.525,0,905.6,913.4,250,7,5',
     ...fitted.map(p => p.command.slice('set fhss '.length)),
@@ -295,8 +298,46 @@ test('configurable power meters, 33 cm repeater pairs and US Meshtastic public d
 
 test('skip and sync options reject bad bins, out-of-order sync and invalid centers', () => {
   const base = noiseExample(true).command;
-  for (const field of ['51:0','51:15','51:52','51:127','51:2:3','127:18'])
+  for (const field of ['51:0','51:15','51:52','51:127','51:3:2','51:2:2','51:1:16','51:1:2:3:4:5:6:7:8:9','127:18'])
     assert.throws(() => parsePlan(base.replace('51:18',field)));
   for (const field of ['14++','14@0','14@910.1000','14@913','14@902','14@911+'])
     assert.throws(() => parsePlan(base.replace('14+',field)));
+});
+
+test('automatic holes preserve USA sync, network and all 50 data slots', () => {
+  const usa = parsePlan('set fhss usa');
+  const input = parsePlan(usa.command.replace('51,','51@42,'));
+  assert.notEqual(schedule(input).tag, schedule(usa).tag);
+  const bands = noiseExample(false).bands;
+  for (const skips of [[18],[18,25]]) {
+    if (skips.length === 2) bands.push(reservation(913.225,20));
+    const result = fitReservations(input, bands, 25000, true);
+    const plan = schedule(result);
+    assert.equal(result.network,42);
+    assert.deepEqual(result.skips,skips);
+    assert.equal(result.count,51);
+    assert.equal(plan.channels[16].hz,910525000);
+    assert.equal(plan.channels[16].slot,22);
+    assert.deepEqual(plan.slots.map(r=>r.channel),schedule(usa).slots.map(r=>r.channel));
+    for (const b of bands) assert.ok(gapHz(nearest(plan,b),b)>=25000);
+  }
+  for (const n of ['-1','4294967296','1.2','3@4',''])
+    assert.throws(() => parsePlan(usa.command.replace('51,','51@'+n+',')));
+});
+
+test('saved settings keep exact selections, custom widths and removed meter centers', () => {
+  const options = {meters:true, pattern:['911','300','12.5'], omit:false, skip:true,
+    guard:'25', lock:true, sync:'usa', width:125};
+  const selected = [...repeaters.flat(), meshtastic[1], meshtastic[3], northAmerica[2],
+    ...powerMeters(911,300,12.5).filter(b => b.hz !== 911000000),
+    ...parseReservations(crowded.join(' '), undefined, repeaters.flat())];
+  const state = JSON.parse(saveConfig('usa', selected, options));
+  const restored = readConfig(state);
+  const keys = list => list.map(b => [b.name,b.hz,b.bwHz].join('/')).sort();
+  assert.deepEqual(keys(restored),keys(selected));
+  assert.ok(restored.includes(meshtastic[1]) && restored.includes(repeaters[1][12]));
+  assert.deepEqual(state.missing,[911000000]);
+  for (const invalid of [{v:2},{custom:[[902000000,-1]]},{missing:[900000000]},
+      {presets:'1'}, {guard:'-1'}, {width:200}, {command:'not a command'}])
+    assert.throws(() => readConfig({...state,...invalid}));
 });

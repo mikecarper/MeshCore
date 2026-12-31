@@ -51,6 +51,9 @@
   border-color: var(--fh-ink);
 }
 #fhss-planner #fh-fitted { background: var(--fh-tint); }
+#fhss-planner #fh-network { width: 7rem; }
+#fhss-planner #fh-config .fh-actions { margin-top: .45rem; }
+#fhss-planner #fh-name, #fhss-planner #fh-saved { width: 10rem; max-width: 100%; }
 #fhss-planner #fh-summary:empty { display: none; }
 #fhss-planner #fh-extended { margin-top: .5rem; justify-content: space-between; }
 #fhss-planner #fh-progress { margin-top: 0; }

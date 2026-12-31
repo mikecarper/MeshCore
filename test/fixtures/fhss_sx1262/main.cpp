@@ -95,7 +95,7 @@ int main() {
   TestSX1262 radio(&module);
   RadioLibWrapper w{&radio, &bus};
   mesh::HopPlan plan;
-  assert(mesh::HopPlan::parse("50,902,928,125,12,5", plan));
+  assert(mesh::HopPlan::parse("50,860,870,125,12,5", plan));
   auto& h = w._profiles.hopping;
   h.start(plan, mesh::FrequencyHopping::Mode::Leader, uint32_t(0)-400);
   h.beginSync(0,0);
@@ -130,7 +130,7 @@ int main() {
   peer.start(plan,mesh::FrequencyHopping::Mode::Auto,0);
   peer.beginSync(0,0);
   peer.capture(initial,now,9806);
-  peer.acceptSample(now);
+  peer.acceptTaggedData(now);
   assert(peer.slot()==25 && peer.targetMHz()==h.targetMHz() && !peer.canStart(now));
   h.tick(10010); peer.tick(10010);
   assert(peer.slot()==26 && peer.canStart(10010) && peer.targetMHz()==h.targetMHz());
@@ -161,5 +161,6 @@ int main() {
   assert(radio.setBandwidth(w._cur_bw)==RADIOLIB_ERR_NONE);
   assert(bus.modulation[1]==RADIOLIB_SX126X_LORA_BW_125_0);
   assert(radio.getTimeOnAir(37)==106752 && radio.getTimeOnAir(240)==403712);
+  assert(!w.startSendRaw(frame,240) && h.airtimeBlocks()==1 && !h.dataStarts());
   assert(w.startSendRaw(frame,37) && h.dataStarts()==1);
 }

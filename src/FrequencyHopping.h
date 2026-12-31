@@ -4,6 +4,14 @@
 #include <stdio.h>
 #include <string.h>
 
+// Only the STM32WL repeater has the single-profile, headless FHSS image.
+// It runs the full sync service from Mesh::loop before the dispatcher.
+#if defined(STM32_PLATFORM) && MESH_FHSS_ONLY && !MESH_ROLE_COMPANION && defined(WIO_E5_MINI_NO_EXTERNAL_SENSORS)
+#define MESH_MINI_FHSS_REPEATER 1
+#else
+#define MESH_MINI_FHSS_REPEATER 0
+#endif
+
 namespace mesh {
 
 // Channel placement and hop order use independent seeds.
@@ -11,6 +19,8 @@ namespace mesh {
 struct HopPlan {
   static constexpr uint8_t MaxChannels = 128;
   static constexpr uint16_t DefaultPreamble = 32;
+  static constexpr uint8_t MaxSkips = 8;
+  uint32_t network = 0;
   uint32_t seed = 1;
   uint32_t spacing_seed = 0;
   uint32_t low_khz = 902000, high_khz = 928000;
@@ -19,21 +29,37 @@ struct HopPlan {
   uint32_t sync_khz = 0;    // Zero uses the calculated sync center.
   uint8_t count = 64, sf = 7, cr = 5, sync_channel = 0;
   bool overlap = false;
-  // Low seven bits omit one interior grid position (zero disables).
+  // Low seven bits omit the first interior grid position (zero disables).
   // Bit 7 puts sync midway across two bins, still using a single slot.
   uint8_t grid = 0;
+  uint8_t more_skips[MaxSkips - 1] = {}; // Sorted raw bin indices, then zeros.
   uint16_t preamble = DefaultPreamble;
 
   uint8_t options() const { return sync_channel | (overlap ? 0x80 : 0); }
   uint8_t skip() const { return grid & 0x7f; }
   bool pairedSync() const { return grid & 0x80; }
-  uint32_t bins() const { return count + (skip() != 0) + pairedSync(); }
+  uint8_t skipped(uint8_t i) const { return i ? more_skips[i - 1] : skip(); }
+  uint32_t bins() const {
+    uint8_t n = 0;
+    while (n < MaxSkips && skipped(n)) ++n;
+    return count + n + pairedSync();
+  }
+  uint32_t binFor(uint8_t channel) const {
+    uint32_t bin = channel + (pairedSync() && channel > sync_channel);
+    for (uint8_t i = 0; i < MaxSkips && skipped(i) && skipped(i) <= bin; ++i) ++bin;
+    return bin;
+  }
   uint32_t spanHz() const { return (high_khz - low_khz) * 1000U; }
   bool needsOverlap() const { return uint64_t(bw_hz) * bins() > spanHz(); }
   bool validSpacing() const {
     if (sync_khz && (sync_khz < low_khz || sync_khz > high_khz || pairedSync())) return false;
-    if (grid && (bins() > MaxChannels || skip() + 1U >= bins() || needsOverlap()
-        || (pairedSync() && skip() == sync_channel + 1U))) return false;
+    if (grid && (bins() > MaxChannels || needsOverlap())) return false;
+    for (uint8_t i = 0; i < MaxSkips; ++i) {
+      const uint8_t pos = skipped(i);
+      if (!pos) continue;
+      if (pos + 1U >= bins() || (i && (!skipped(i - 1) || skipped(i - 1) >= pos))
+          || (pairedSync() && pos == binFor(sync_channel) + 1U)) return false;
+    }
     if (needsOverlap() && (!overlap || spanHz() <= bw_hz
         || spanHz() - bw_hz - (bw_hz & 1U) < count - 1U)) return false;
     if (spacing_seed && !maxOffsetKHz()) return false;
@@ -67,8 +93,7 @@ struct HopPlan {
       center = low_khz * 1000U + margin
           + uint32_t((uint64_t(spanHz() - 2U * margin) * channel + steps / 2U) / steps);
     } else {
-      uint32_t bin = channel + (pairedSync() && channel > sync_channel);
-      if (skip() && bin >= skip()) ++bin;
+      const uint32_t bin = binFor(channel);
       const uint32_t pos = 2U * bin + 1U + (pairedSync() && channel == sync_channel);
       center = low_khz * 1000U + uint32_t((uint64_t(spanHz()) * pos + bins()) / (2U * bins()));
     }
@@ -86,7 +111,8 @@ struct HopPlan {
   }
   float bandwidth(bool sync = false) const { return (sync && sync_bw_hz ? sync_bw_hz : bw_hz) / 1000.0f; }
   bool operator==(const HopPlan& other) const {
-    return count == other.count && seed == other.seed && spacing_seed == other.spacing_seed && low_khz == other.low_khz
+    return network == other.network && !memcmp(more_skips, other.more_skips, sizeof more_skips)
+        && count == other.count && seed == other.seed && spacing_seed == other.spacing_seed && low_khz == other.low_khz
         && high_khz == other.high_khz && bw_hz == other.bw_hz && sf == other.sf && cr == other.cr
         && options() == other.options() && grid == other.grid && preamble == other.preamble
         && sync_bw_hz == other.sync_bw_hz && sync_khz == other.sync_khz;
@@ -101,7 +127,13 @@ struct HopPlan {
     if (preamble != DefaultPreamble) h = (h ^ (0x10000U | preamble)) * 16777619U;
     if (sync_bw_hz) h = (h ^ (0x80000000U | sync_bw_hz)) * 16777619U;
     if (grid) h = (h ^ (0x40000000U | grid)) * 16777619U;
-    return sync_khz ? (h ^ (0x20000000U | sync_khz)) * 16777619U : h;
+    if (sync_khz) h = (h ^ (0x20000000U | sync_khz)) * 16777619U;
+    for (uint8_t pos : more_skips) {
+      if (!pos) break;
+      h = (h ^ (0x10000000U | pos)) * 16777619U;
+    }
+    if (network) h = ((h ^ 0x08000000U) * 16777619U ^ network) * 16777619U;
+    return h;
   }
   static bool number(const char*& s, uint32_t& out, bool decimal, char end) {
     if (*s < '0' || *s > '9') return false;
@@ -138,12 +170,22 @@ struct HopPlan {
     p.sync_channel = saved_options & 0x7f;
     p.overlap = saved_options & 0x80;
     uint32_t n, spreading, coding;
-    const bool skip = strchr(s, ':') != nullptr;
-    if (!number(s, n, false, skip ? ':' : ',') || n < 2 || n > MaxChannels) return false;
-    if (skip) {
-      uint32_t index;
-      if (!number(s, index, false, ',') || !index || index >= MaxChannels) return false;
-      p.grid = uint8_t(index);
+    // count[:bin...][@network]. The separate sync field may also use @.
+    for (uint8_t i = 0; ; ++i) {
+      const char* end = strpbrk(s, ":@,");
+      uint32_t value;
+      if (!end || !number(s, value, false, *end)) return false;
+      if (!i) {
+        if (value < 2 || value > MaxChannels) return false;
+        n = value;
+      } else {
+        if (i > MaxSkips || !value || value >= MaxChannels) return false;
+        if (i == 1) p.grid = uint8_t(value);
+        else p.more_skips[i - 2] = uint8_t(value);
+      }
+      if (*end == ':') continue;
+      if (*end == '@' && !number(s, p.network, false, ',')) return false;
+      break;
     }
     // The radio tuple is low, high, dataBW[/syncBW], SF, CR[, preamble].
     // Count delimiters so a frequency can never be mistaken for a seed.
@@ -195,6 +237,13 @@ struct HopPlan {
     return true;
   }
   void format(char* out, size_t capacity, bool include_options = true) const {
+#if MESH_MINI_FHSS_REPEATER
+    // This image always stores binary plans. Print all options in one pass.
+    char pin[16] = {};
+    if (sync_khz) snprintf(pin, sizeof pin, "@%lu.%03lu", (unsigned long)(sync_khz / 1000),
+        (unsigned long)(sync_khz % 1000));
+    else if (pairedSync()) pin[0] = '+';
+#else
     char extra[44] = {};
     if (include_options && sync_khz)
       snprintf(extra, sizeof extra, "%lu,%lu,%u@%lu.%03lu,%u,", (unsigned long)seed, (unsigned long)spacing_seed,
@@ -206,19 +255,36 @@ struct HopPlan {
       snprintf(extra, sizeof extra, "%lu,%lu,", (unsigned long)seed, (unsigned long)spacing_seed);
     else if (include_options || !sync_bw_hz)
       snprintf(extra, sizeof extra, "%lu,", (unsigned long)seed);
+#endif
     // FHS6 stores both seeds and the sync width outside the text field.
-    char skipped[5] = {};
-    if (include_options && skip()) snprintf(skipped, sizeof skipped, ":%u", unsigned(skip()));
+    char suffix[4 * MaxSkips + 12] = {};
+    if (include_options) {
+      size_t at = 0;
+      for (uint8_t i = 0; i < MaxSkips && skipped(i); ++i)
+        at += snprintf(suffix + at, sizeof suffix - at, ":%u", unsigned(skipped(i)));
+      if (network) snprintf(suffix + at, sizeof suffix - at, "@%lu", (unsigned long)network);
+    }
+#if MESH_MINI_FHSS_REPEATER
+    const uint32_t width = sync_bw_hz ? sync_bw_hz : bw_hz;
+    snprintf(out, capacity, "%u%s,%lu,%lu,%u%s,%u,%lu.%03lu,%lu.%03lu,%lu.%03lu/%lu.%03lu,%u,%u,%u",
+        unsigned(count), suffix, (unsigned long)seed, (unsigned long)spacing_seed,
+        unsigned(sync_channel), pin, unsigned(overlap), (unsigned long)(low_khz / 1000),
+        (unsigned long)(low_khz % 1000), (unsigned long)(high_khz / 1000),
+        (unsigned long)(high_khz % 1000), (unsigned long)(bw_hz / 1000),
+        (unsigned long)(bw_hz % 1000), (unsigned long)(width / 1000),
+        (unsigned long)(width % 1000), unsigned(sf), unsigned(cr), unsigned(preamble));
+#else
     char sync[14] = {};
     if (include_options && sync_bw_hz)
       snprintf(sync, sizeof sync, "/%lu.%03lu", (unsigned long)(sync_bw_hz / 1000), (unsigned long)(sync_bw_hz % 1000));
     int used = snprintf(out, capacity, "%u%s,%s%lu.%03lu,%lu.%03lu,%lu.%03lu%s,%u,%u",
-        unsigned(count), skipped, extra,
+        unsigned(count), suffix, extra,
         (unsigned long)(low_khz / 1000), (unsigned long)(low_khz % 1000),
         (unsigned long)(high_khz / 1000), (unsigned long)(high_khz % 1000),
         (unsigned long)(bw_hz / 1000), (unsigned long)(bw_hz % 1000), sync, unsigned(sf), unsigned(cr));
     if (include_options && preamble != DefaultPreamble && used >= 0 && size_t(used) < capacity)
       snprintf(out + used, capacity - used, ",%u", unsigned(preamble));
+#endif
   }
 };
 
@@ -252,6 +318,16 @@ class FrequencyHopping {
   uint8_t syncSlot() const { return sync_slot_; }
   uint8_t lastTxSlot() const { return last_tx_slot_; }
   uint32_t dataStarts() const { return data_starts_; }
+  uint32_t rejected() const { return rejected_; }
+  uint32_t locks() const { return locks_; }
+  uint32_t losses() const { return losses_; }
+  uint32_t airtimeBlocks() const { return airtime_blocks_; }
+  void formatStats(char* out, size_t size, uint32_t now) const {
+    snprintf(out, size, "> net=%lu tag=%08lX reject=%lu untagged=%lu locks=%lu losses=%lu age_s=%lu air_block=%lu",
+        (unsigned long)plan.network, (unsigned long)plan.tag(), (unsigned long)rejected_,
+        (unsigned long)untagged_, (unsigned long)locks_, (unsigned long)losses_,
+        (unsigned long)(tracking_ ? (now - last_sync_) / 1000 : 0), (unsigned long)airtime_blocks_);
+  }
   uint32_t tuneFailures() const { return tune_failures_; }
   void noteTuneFailure() { ++tune_failures_; }
   uint32_t lockHoldMs() const {
@@ -323,6 +399,7 @@ class FrequencyHopping {
     watch_ = Scheduled;
     candidate_ms_ = last_adjust_ms_ = 0;
     recoveries_ = data_starts_ = tune_failures_ = 0;
+    locks_ = losses_ = rejected_ = untagged_ = airtime_blocks_ = 0;
     last_tx_slot_ = 0;
     tracking_ = locked_ = m == Mode::Leader;
     sent_ = heard_ = sample_valid_ = originating_ = requested_ = false;
@@ -342,7 +419,7 @@ class FrequencyHopping {
     }
   }
 
-  bool needsStart() const { return !sync_.enabled && mode == Mode::Auto && !tracking_ && !requested_; }
+  bool needsStart() const { return !MESH_MINI_FHSS_REPEATER && !sync_.enabled && mode == Mode::Auto && !tracking_ && !requested_; }
   bool acquiring() const { return sync_.enabled && mode == Mode::Auto && !tracking_; }
   bool awaitingLock() const { return active() && !locked_; }
   bool usingDataPhase() const { return tracking_ && sync_.data_phase; }
@@ -352,7 +429,7 @@ class FrequencyHopping {
     start_at_ = now + 50U + jitter % SlotMs;
   }
   bool startDue(uint32_t now) const {
-    return (requested_ && due(now, start_at_)) ||
+    return (!MESH_MINI_FHSS_REPEATER && requested_ && due(now, start_at_)) ||
         (!tracking_ && sync_.pending && !sync_.ask && sync_.source == Clock::None
          && due(now, sync_.fallback + SlotMs));
   }
@@ -363,6 +440,7 @@ class FrequencyHopping {
     if (tracking_ && mode != Mode::Leader && now - last_sync_ >= hold_ms_) {
       hint_slot_ = Scheduled;
       memset(scan_rssi_, 0, sizeof scan_rssi_);
+      if (locked_) ++losses_;
       tracking_ = locked_ = originating_ = false;
       last_sample_valid_ = false;
       hold_ms_ = AcquisitionMs;
@@ -388,7 +466,7 @@ class FrequencyHopping {
         }
         return;
       }
-      if (mayOriginate && startDue(now)) {
+      if (!MESH_MINI_FHSS_REPEATER && mayOriginate && startDue(now)) {
         requested_ = sent_ = heard_ = false;
         tracking_ = locked_ = originating_ = true;
         index_ = resume_index_;
@@ -462,8 +540,41 @@ class FrequencyHopping {
     return locked_ && !sent_ && !heard_ && (preparingCad || now - boundary_ >= TxOpen)
         && now - boundary_ < TxClose && (mode == Mode::Leader || now - last_sync_ < hold_ms_);
   }
-  void sent(uint32_t now) {
+  // The fixed rendezvous frequency has separate operating requirements.
+  // Charge 902-928 MHz data by physical center, even after a plan change.
+  // Keep each full charge until one window past its estimated end.
+  bool limited() const {
+    if (!active() || (sync_.enabled && targetingSync())) return false;
+    const uint32_t center = targetHz();
+    return center >= 902000000U && center <= 928000000U;
+  }
+  bool permitsAirtime(uint32_t now, uint32_t ms) {
+    if (!limited()) return true;
+    if (ms && ms <= SlotMs) {
+      const auto key = airKey();
+      uint32_t used = ms;
+      bool space = false;
+      for (const auto& tx : charges_) {
+        if (tx.expired(now)) space = true;
+        else if (tx.khz == key) used += tx.ms;
+      }
+      if (space && used <= SlotMs) return true;
+    }
+    if (!airtime_blocks_ || blocked_boundary_ != boundary_) {
+      ++airtime_blocks_;
+      blocked_boundary_ = boundary_;
+    }
+    return false;
+  }
+  void sent(uint32_t now, uint32_t ms = 0) {
     if (sync_.sending || sync_.sending_group) return;
+    if (ms && limited()) {
+      for (auto& tx : charges_) {
+        if (!tx.expired(now)) continue;
+        tx = {now, airKey(), uint16_t(ms), plan.bw_hz < 250000};
+        break;
+      }
+    }
     noteActivity(now);
     sent_ = true;
     last_tx_slot_ = index_;
@@ -498,14 +609,48 @@ class FrequencyHopping {
     sample_index_ = Scheduled;
     return true;
   }
-  // Only a CRC-good frame that also parsed as MeshCore is a timing sample.
-  bool acceptSample(uint32_t now, bool timestamp = false) {
-    // Decoded traffic anywhere in the plan breaks silence, including on
-    // a fixed leader or when the timing sample fails the drift checks.
-    if (!timestamp) noteActivity(now);
-    if (!sample_valid_ || mode == Mode::Leader) return false;
+  // Reserved MeshCore version. Only hopped data carries this outer header.
+  // Leave full-size frames intact and ineligible for timing.
+  static constexpr uint8_t DataMarker = 0xfd, DataBytes = 5;
+  static int wireSize(int len) { return len <= 255 - DataBytes ? len + DataBytes : len; }
+  bool sendingTiming() const { return sync_.sending; }
+  void wrapData(uint8_t* raw, int len) const {
+    memmove(raw + DataBytes, raw, len);
+    raw[0] = DataMarker;
+    put32(raw + 1, plan.tag());
+  }
+  bool unwrapData(uint8_t* raw, int len) {
+    if (len < DataBytes + 2 || sample_index_ == Scheduled || sample_index_ == sync_slot_
+        || get32(raw + 1) != plan.tag()) {
+      ++rejected_;
+      sample_valid_ = false;
+      return false;
+    }
+    memmove(raw, raw + DataBytes, len - DataBytes);
+    return true;
+  }
+  void untaggedData() {
+    ++untagged_;
     sample_valid_ = false;
-    if (sync_.enabled && sample_index_ == sync_slot_ && !timestamp) return false;
+  }
+  // Call only after validating the outer tag and parsing the inner frame.
+  bool acceptTaggedData(uint32_t now) {
+    if (sync_.enabled && sample_index_ == sync_slot_) return false;
+    if (!sample_valid_) return false;
+    if (mode == Mode::Leader) {
+      sample_valid_ = false;
+      noteActivity(now);
+      return false;
+    }
+    if (!acceptSample(now, false)) { ++rejected_; return false; }
+    noteActivity(now);
+    return true;
+  }
+ private:
+  bool acceptSample(uint32_t now, bool timestamp) {
+    if (!sample_valid_ || mode == Mode::Leader) return false;
+    const bool was_locked = locked_ && !originating_;
+    sample_valid_ = false;
     // Bound processing latency, not the time spent receiving the packet.
     if (now - sample_done_ >= SlotMs) return false;
     tick(now, false);
@@ -538,6 +683,7 @@ class FrequencyHopping {
       // Never move the current boundary into the future on a late RX.
       if (error <= 0 || uint32_t(error / 4) <= now - boundary_) boundary_ += error / 4;
     }
+    if (locked_ && !was_locked) ++locks_;
     // Extend the silence budget only when another in-phase packet confirms
     // the elapsed time. A new lock or a drift correction starts at the floor.
     if (locked_) {
@@ -553,6 +699,7 @@ class FrequencyHopping {
     return true;
   }
 
+ public:
   // Sync frames are local DIRECT CONTROL broadcasts. UTC is informational.
   // Use the actual TX phase and RX interrupt time for sub-second alignment.
   static bool isSync(const uint8_t* data, size_t len) {
@@ -684,9 +831,9 @@ class FrequencyHopping {
     const bool fresh = sample_valid_ && sample_index_ == sync_slot_ && now - sample_done_ < SlotMs;
     sample_valid_ = false;
     if (!fresh || !sync_.enabled || !isSync(data, len) || len < RequestBytes
-        || get32(data + 4) != plan.tag()) return;
+        || get32(data + 4) != plan.tag()) { ++rejected_; return; }
     if (data[3] == 0) {
-      if (len != RequestBytes) return;
+      if (len != RequestBytes) { ++rejected_; return; }
       noteActivity(now);
       if (mode == Mode::Follow) {
         // A request carries no phase. Listen through the next rendezvous
@@ -704,10 +851,9 @@ class FrequencyHopping {
       else sync_.received = true;
       return;
     }
-    if (len != TimeBytes || data[3] > uint8_t(Clock::Local) || !validEpoch(get32(data + 8))) return;
+    if (len != TimeBytes || data[3] > uint8_t(Clock::Local) || !validEpoch(get32(data + 8))) { ++rejected_; return; }
     const uint16_t offset = uint16_t(data[12]) | (uint16_t(data[13]) << 8);
-    if (offset >= SlotMs) return;
-    noteActivity(now);
+    if (offset >= SlotMs) { ++rejected_; return; }
     sample_boundary_ += TxMid - offset;
     if (mode == Mode::Leader) {
       // A fixed leader can still hear sync replies long after it stops
@@ -715,8 +861,9 @@ class FrequencyHopping {
       sync_.peer_phase_ms = samplePhaseMs();
     } else {
       sample_valid_ = true;
-      if (!acceptSample(now, true)) return;
+      if (!acceptSample(now, true)) { ++rejected_; return; }
     }
+    noteActivity(now);
     sync_.peer = Clock(data[3]);
     sync_.peer_epoch = get32(data + 8);
     // A reply on a different schedule must not silence the fixed leader
@@ -856,6 +1003,21 @@ class FrequencyHopping {
     index_ = sync_slot_;
     boundary_ = last_sync_ = last_sample_boundary_ = now;
   }
+  // A full ledger fails closed. Do not clear it on start(), pause or retune.
+  // 52 entries cover continuous 400 ms slots plus the two window edges.
+  struct Charge {
+    uint32_t start;
+    uint16_t khz;
+    uint16_t ms : 9;
+    uint16_t long_window : 1;
+    bool expired(uint32_t now) const {
+      return !ms || now - start >= ms + (long_window ? 20000U : 10000U);
+    }
+  };
+  Charge charges_[52] = {};
+  uint16_t airKey() const { return uint16_t((targetHz() - 902000000U + 500U) / 1000U); }
+  uint32_t blocked_boundary_ = 0, airtime_blocks_ = 0;
+  uint32_t rejected_ = 0, untagged_ = 0, locks_ = 0, losses_ = 0;
   uint32_t listen_until_ = 0;
   static constexpr uint8_t Scheduled = HopPlan::MaxChannels;
   uint8_t scan_rssi_[HopPlan::MaxChannels] = {};

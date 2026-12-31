@@ -6,6 +6,12 @@
 
 Paste a `set fhss` command or the plan from `get fhss`. Explore a full cycle
 without connecting a radio. Calculations run in your browser.
+The planner starts with 125 kHz data and USA sync locked to 910.525 MHz.
+Only power meters and 33 cm repeater inputs and outputs are excluded by
+default. The 87 meter centers and 152 repeater centers give 239 reservations.
+Select **Clear all** for an empty list. The starting plan and the fitted
+command can differ. Use **Copy command** for the fitted result.
+
 Choose **US 50 hops + sync (125/500)** for the
 [US test plan and FCC measurement guide](fhss_us_50.md).
 
@@ -83,6 +89,13 @@ of center separation from a 62.5 kHz signal with that gap. Red bands on the
 chart show the signals inside the resulting range. Each reservation lists
 its nearest channel and edge clearance.
 
+**Find skipped positions** lets the search omit up to eight internal
+positions on a uniform grid. The extra positions do not reduce the number
+of active hops. For example, select **MediaMesh** with the startup settings
+to skip position 18. Add 913.225 MHz at 20 kHz width to skip positions 18
+and 25. Both results still have 50 data hops and one sync slot. Deselect
+this option to keep the starting plan's skip list.
+
 The search runs automatically. It first tries to keep the sync frequency.
 Select **Lock sync** to require that exact frequency. If you want to use
 910.525 MHz for [USA sync chats](fhss.md#companion-chats-on-the-sync-frequency),
@@ -90,7 +103,7 @@ start with the USA chat plan, lock sync and leave 910.525 MHz off the avoid list
 
 The planner keeps the hop count, slot order, sync channel, bandwidths, SF,
 coding rate and preamble. The quick pass tries evenly spaced plans inside
-the starting band, then up to 4096 spacing seeds on the original band.
+the starting band, then up to 4096 spacing seeds on the original band and grids with skips.
 If that misses, the planner keeps searching new combinations of band edges
 and spacing seeds without a timer. **Stop search** pauses it and **Resume
 search** continues from the same place. Editing the starting plan, gap,
@@ -102,9 +115,22 @@ there is insufficient room even if the channels could be placed freely
 in order. A long search alone cannot establish that a fit is impossible.
 
 Use **Copy command** for every participating radio. The chart, checks and
-CSV use that same command. The avoid list stays in the page and clears on
-reload. The radio receives only the resulting plan. Verify actual occupied
-bandwidth and frequency error separately.
+CSV use that same command. The radio receives only the resulting plan.
+Verify actual occupied bandwidth and frequency error separately.
+
+## Save and share
+
+Open **Save, load or share settings**. Give a configuration a name and
+select **Save in browser**. Saving to the same name updates it. **Load**
+restores it on the same device. Use **Export JSON** and **Import JSON**
+to move a configuration between devices or **Copy link** on the hosted
+planner. Anyone with the link can read the settings and frequency list.
+
+These options preserve the starting command, network ID, preset selections,
+meter pattern and exceptions, custom frequencies and widths, gap, sync
+lock and skip setting. Loading runs the search again. Save the radio
+command separately if you want the exact result without another search.
+A regular page reload opens the defaults unless the URL has a shared plan.
 
 ## Reading the plan
 
@@ -117,6 +143,9 @@ bandwidth and frequency error separately.
   400 ms. The sync frequency carries timing exchanges and optional
   Companion `r2-` chats.
 
+The chart, table and CSV start in **Frequency order**. Switch to **Hop
+order** above the chart to follow the slot sequence.
+
 Choose a row or a point on the chart to inspect a hop. The chart shows the
 configured schedule. A scanning radio can visit other frequencies between hops.
 Check [radio support and configuration](fhss.md#pick-a-plan) before applying
@@ -127,7 +156,8 @@ a command. A plan alone cannot tell you which frequencies your hardware supports
 Try `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5`, then append `,48` for a longer
 preamble. With one transmission per frequency and no other airtime used,
 the estimated limit changes from **239 to 229 bytes**. The limit counts
-the entire transmitted packet. Each relay's path bytes also take airtime.
+the entire transmitted packet. Include five bytes for the hopping header on
+routed packets of up to 250 bytes. Each relay's path bytes also take airtime.
 
 The US 902-928 MHz check counts only data hops. A 50-frequency plan with
 one reserved sync frequency has 49 data hops. Check the fixed sync mode

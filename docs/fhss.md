@@ -49,7 +49,7 @@ get fhss.sync
 ```
 
 Look for **`locked`** in `get fhss`. On a quiet mesh, one radio may show
-`originating` while the other locks onto it. Ordinary traffic can establish
+`originating` while the other locks onto it. Matching tagged data can establish
 timing right away. Otherwise, the default scan lasts 60 seconds. Allow at
 least another 20 seconds for a fallback reply on this plan.
 
@@ -105,9 +105,11 @@ use 62.5 kHz, SF7 and CR 4/5. An alias alone cannot make a different sync
 frequency or bandwidth compatible with USA.
 
 For 125 kHz data hops with the same fixed USA sync settings, use this
-mixed-bandwidth plan on every hopping radio.
+mixed-bandwidth plan on every hopping radio. The shortcut and full command
+below select the same plan on network 0.
 
 ```text
+set fhss usa
 set fhss 51,122525,0,16,0,902.275,927.775,125/62.5,7,5
 ```
 
@@ -120,6 +122,26 @@ Time exchanges take priority. A sync chat stays on sync across retries and
 does not count as a data hop or a timing sample. During TempRadio these
 chats are unavailable. Fixed-channel group messages do not automatically
 cross to FHSS. Use the data network for direct messages and admin traffic.
+
+## Sharing sync across hopping networks
+
+Use `set fhss.network 42` on every hopping radio in one network. Pick
+another ID for other networks using the same plan. The ID is a public
+number from 0 to 4294967295. It distinguishes timing sources and offers
+no authentication, privacy or protection against interference. It does
+not change chat keys, center frequencies or the hop order.
+
+A complete plan command selects network 0 unless you add the ID to the
+count field. For example, `51:18:25@42` selects 51 active slots, skips
+two grid positions and selects network 42. Setting the ID separately
+keeps the current mode. Changing the ID or plan restarts acquisition.
+All FHSS nodes should use matching firmware, network ID and plan tag.
+
+Fixed radios on the same preset need no changes. A USA or MediaMesh group
+packet on sync keeps its standard MeshCore header, path and payload.
+Anyone on the same fixed channel with the corresponding chat key can
+still receive it. A common network ID cannot make two different modem
+settings interoperable.
 
 ## Read the status
 
@@ -160,8 +182,16 @@ a Companion that heard a GPS repeater might show the following.
   timing sample. This limit grows to 15 minutes as peers confirm the
   timing. It stays constant during silence.
 
-**`last=none utc=0` can be normal.** If you see `phase=data`, ordinary
-packets supplied the timing. A radio can lock without a time reply.
+**`last=none utc=0` can be normal.** If you see `phase=data`, tagged
+data packets supplied the timing. A radio can lock without a time reply.
+
+Use `get fhss.stats` to compare `net` and `tag` on two radios. The counters
+cover the current plan and mode. `reject` includes mismatched tags,
+malformed timing controls and rejected timing samples. `untagged` counts
+ordinary packets on data hops that supplied no timing. `locks` counts
+acquired peer locks, `losses` counts expired locks and `age_s` reports
+seconds since the last schedule refresh while tracking. `air_block`
+counts slots where the data airtime check blocked at least one attempt.
 
 ## Commands
 
@@ -169,6 +199,9 @@ packets supplied the timing. A radio can lock without a time reply.
 
 | Command | When to use it |
 | --- | --- |
+| `set fhss usa` | 50 data hops at 125 kHz with USA sync at 910.525 MHz and 62.5 kHz. |
+| `get fhss.network` or `set fhss.network 42` | Read or set the saved network ID. |
+| `get fhss.stats` | Compare IDs and plan tags, timing rejections, lock history and airtime blocks. |
 | `set fhss auto` or `set fhss on` | For normal use. Reuse the saved plan, listen first and request timing if needed. |
 | `set fhss follow` | Listen passively for two consistent timing samples. A follower can send data once locked. It never sends sync requests, replies or pulses. |
 | `set fhss leader` | Start immediately and hold a fixed schedule for a controlled test. Use only one leader. |
@@ -269,7 +302,10 @@ number of active channels separate from the number of grid positions.
 Grid positions, active channels and shuffled slots all start at zero.
 
 - `51:18` gives 51 active channels and skips grid position 18. The radio
-  divides the band into 52 equal positions. The skip must be internal.
+  divides the band into 52 equal positions. Each skip must be internal.
+- `51:18:25` uses 53 positions and omits positions 18 and 25, leaving
+  50 data hops and one sync slot. Specify up to eight positions in
+  increasing order using the original grid numbering.
 - `14+` in the sync field gives active channel 14 two adjacent positions
   and centers sync between them. It adds one more grid position and still
   uses one slot. A skip cannot split the pair.
@@ -327,14 +363,14 @@ or access control. The highest sync channel is `count − 1`.
 | Change only the spacing | `set fhss 50,,42,902,928,125,7,5` |
 | Choose both seeds | `set fhss 50,123,42,902,928,125,7,5` |
 | Keep order 123 and restore equal spacing | `set fhss 50,123,0,902,928,125,7,5` |
-| Use the Mercerwood test plan | `set fhss 50,122525,902,928,125,7,5` |
+| Use 49 data hops plus sync at 125 kHz | `set fhss 50,122525,902,928,125,7,5` |
 | Use the same order with a 48-symbol preamble | `set fhss 50,122525,902,928,125,7,5,48` |
 | Move sync to channel 7 on that plan | `set fhss 50,122525,0,7,902,928,125,7,5` |
 | [50 data hops and 500 kHz sync](fhss_us_50.md) | `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5` |
 | Allow overlap in a narrower band | `set fhss 50,122525,0,7,1,902,906,125,7,5` |
 
 **Channel and slot numbers can differ.** A channel is a frequency. A slot
-is its turn in the sequence. Both start at 0. On the Mercerwood plan,
+is its turn in the sequence. Both start at 0. On the 50-channel plan with order seed 122525,
 channel 7 is 905.900 MHz and comes up in slot 45.
 After moving sync there, `get fhss.sync` shows `channel=7 slot=45`.
 Slot 0 becomes available for data.
@@ -351,7 +387,20 @@ and rejoins the current one. This also applies to time exchanges.
 For example, a simulated SX1262 transmission of 255 raw bytes at 125 kHz,
 SF12 and CR 4/5 with a 32-symbol preamble took 9.806 seconds and crossed
 24 boundaries. MeshCore headers and paths reduce the application payload.
-A 400 ms slot does not limit airtime or establish regulatory compliance.
+This long-frame simulation uses a band outside 902-928 MHz.
+
+**Data airtime in 902-928 MHz.** The radio checks the estimated duration
+of each data transmission, including retries, before starting the modem.
+It allows at most 400 ms per center in a 20-second window for nominal
+data widths below 250 kHz and a 10-second window for wider settings.
+Each start costs its full estimated airtime rounded up to milliseconds
+until one window after the estimated end. A packet over 400 ms cannot
+start. A temporary limit leaves queued work for a later slot. Retuning
+and changing the plan retain the history. Rebooting clears it.
+
+The guard uses centers rounded to kHz and nominal bandwidth. It does not
+measure RF occupancy or regulate the fixed sync mode. Verify both modes
+and actual emissions separately. See the [US test guide](fhss_us_50.md).
 
 After the first data transmission starts, `get fhss` includes `tx_slot`
 and `tx_starts`. If `tx_starts` increases by one, `tx_slot` identifies
@@ -456,10 +505,11 @@ send the usual 14-byte time reply without a request. It needs valid time
 from GPS, a physical USB time command or MQTT/NTP. Passive followers and
 radios using only a local clock never send pulses.
 
-The interval measures **local radio silence**. A transmission or a decoded
-MeshCore packet on a data hop restarts the timer, even if the packet
-cannot correct the receiver's timing. Matching requests and replies also
-restart it. Ordinary chats on sync and USB diagnostics have no effect.
+The interval measures **local radio silence**. A data transmission or an
+accepted tagged data sample restarts the timer. A leader keeps its own
+phase when it hears matching data. Matching requests and accepted replies
+also restart the timer. Ordinary chats on sync, untagged receptions and
+other networks' packets have no effect.
 Each radio knows only what it
 sends and hears. A hidden or distant sender may go unheard.
 
@@ -478,7 +528,8 @@ lock expires first, normal acquisition resumes.
 
 ### Timing from ordinary packets
 
-On a data channel, the receiver looks up the frequency in the shuffled
+Only hopped data with a matching tag can supply timing. On a data
+channel, the receiver looks up the frequency in the shuffled
 hop sequence. It subtracts the packet airtime and the 15 ms midpoint of
 the transmit window from the local receive completion time. This estimates
 the slot boundary even if the packet spans several hops. An ACK, a normal
@@ -505,7 +556,7 @@ since the previous sample and adds that interval to the timeout, up to
 `get fhss.sync` shows `hold_s=480`. The radio can then stay locked for
 eight minutes of silence. The value stays fixed during silence.
 
-Ordinary data and valid time replies count. FHSS time requests, duplicates
+Matching tagged data and valid time replies count. FHSS time requests, duplicates
 and rejected samples earn no extra time. A confirmed drift correction
 resets the timeout to three minutes. Successfully sending a pulse renews
 the sender's schedule without increasing the timeout. When the timeout
@@ -666,7 +717,10 @@ for the `FHSS replaces Radio2` entry before updating a dual-profile node.
 `-fhss-` variant to use FHSS in its place. This works on the RAK 3x72,
 Tiny Relay, Wio-E5 and Wio-E5 Mini USB Companions and the Wio-E5 Mini
 repeater. Use `set fhss off` for fixed-frequency operation. The compact
-build keeps the same filesystem boundary.
+build keeps the same filesystem boundary. On the Mini repeater,
+`get fhss.sync` reports sync state, frequency, cycle length, channel and
+slot. Check the sync bandwidth in `get fhss` and use `get fhss.stats`
+for timing rejections and lock counts.
 
 ```sh
 bash build.sh build-firmware RAK_3x72_companion_radio_usb --fhss-only
@@ -679,12 +733,18 @@ the mode, plan and timers across reboots. With default sync and overlap
 settings, `get fhss` omits those two fields. If either changes, the
 output shows both and includes the spacing seed.
 
-Existing plans keep the 32-symbol preamble, command output and plan tag.
+Existing plans keep the 32-symbol preamble and plan tag. The compact
+Mini repeater displays all the options, including the default preamble.
 A different preamble changes the tag and appears last in `get fhss`.
 Update all peers before using it. A custom preamble with a single
 bandwidth uses FHS5. Two different bandwidths use FHS6. Skipping a
 position, pairing sync or pinning its center uses FHS7, including with
-mixed widths. Reissue a plan without grid options before downgrading
+mixed widths. Multiple skipped positions or a nonzero network ID use
+FHS8. Compact STM32WL builds always write FHS8 and can read FHS1 through
+FHS8. To downgrade a compact build, record your plan and timers first
+and reapply them on the older firmware. On other builds return to network 0 and
+at most one skipped position before downgrading to FHS7.
+Reissue a plan without grid options before downgrading
 to a version without FHS7. Before
 downgrading, reissue the plan with one bandwidth and a preamble
 supported by the older firmware. Turning FHSS off retains the saved plan.
@@ -695,6 +755,15 @@ with those fields set to non-default values. A custom pulse interval,
 including zero, uses the FHS4 settings format. Before downgrading to
 firmware that only reads FHS1–FHS3, run `set fhss.pulse default` to
 save the plan in its previous format.
+
+**Hopped data.** A routed frame of up to 250 bytes on a data hop gets
+a five-byte outer header, `FD` followed by the little-endian plan tag.
+The receiver checks the captured frequency and tag before handing the
+original frame to MeshCore. Larger frames stay within the 255-byte radio
+limit by retaining their ordinary format. They supply no timing. Older
+experimental FHSS firmware cannot decode the new tagged data. Update
+all hopping radios together. Fixed-frequency MeshCore traffic on sync
+never receives this header.
 
 **Sync frames.** Requests and replies stay on the local radio link.
 The receiver uses the transmit offset, receive completion time and
@@ -718,8 +787,9 @@ seeds, range, bandwidth, count, SF and CR. With a non-default sync
 channel or overlap, the tag calculation includes one extra byte with
 the channel in bits 0-6 and overlap in bit 7. A custom preamble adds
 `0x10000 | preamble`. A separate sync bandwidth then adds
-`0x80000000 | sync_bandwidth_hz`. Single-bandwidth plans retain their
-original tags. Packet lengths stay the same.
+`0x80000000 | sync_bandwidth_hz`. Grid flags, pinned sync, extra skipped
+positions and a nonzero network ID also contribute to the tag. Existing
+network 0 plans retain their sync tags and control lengths.
 
 For example, `50,122525,902,928,125,7,5` uses the 10-byte request
 `2E 00 F7 48 01 00 72 D4 3C D0` at 902.260 MHz. The 16-byte reply
