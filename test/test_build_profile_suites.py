@@ -18,7 +18,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "test/build_profile_sections.json"
 RUNNER = ROOT / "test/test_build_profiles.sh"
-BASELINE_SHA256 = "e8d30eb6102e3d254b25ee8cd33614ff4c83fad52d782a81ebdd473da1c5b437"
+BASELINE_SHA256 = "290a2b7dbd57b5d78a4496c319244abf612e6fc919f0d20bd3a30f9ce02d5d9e"
 SUITES = ("esp32-release", "companion-transport", "nrf52-storage")
 
 

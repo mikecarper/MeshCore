@@ -218,6 +218,13 @@ require(xiao_wifi, "build_src_filter", "examples/companion_radio/ui-new")
 require(xiao_wifi, "lib_deps", "Adafruit SSD1306")
 reject(xiao_wifi, "build_src_filter", "helpers/ui/NullDisplayDriver.cpp")
 
+for board in ("heltec_rcc6", "heltec_rcc6_without_display"):
+    for transport in ("ble", "usb", "wifi"):
+        target = f"{board}_companion_radio_{transport}"
+        for field in ("build_flags", "build_src_filter"):
+            require(target, field, "examples/companion_radio/ui-new")
+            reject(target, field, "helpers/ui/companion-new")
+
 m8_usb = "ThinkNode_M8_companion_radio_usb"
 require(m8_usb, "build_flags", "PIN_BUZZER=33")
 reject(m8_usb, "build_flags", "PIN_BUZZER=6")
@@ -276,7 +283,8 @@ for flag in (
     require(wio_l2_full, "build_flags", flag)
 require(wio_l2_full, "build_src_filter", "variants/wio-tracker-l2")
 require(wio_l2_full, "build_src_filter", "examples/companion_radio/ui-new")
-require(wio_l2_full, "lib_deps", "LovyanGFX @ 1.2.30")
+for target in (wio_l2_full, "Wio_Tracker_L2_repeater", "Wio_Tracker_L2_room_server"):
+    require(target, "lib_deps", "lovyan03/LovyanGFX/archive/3527e99d4635bd3ddce7c5c312e98f6e613f93ab.zip")
 require(wio_l2_full, "lib_deps", "arduino-audio-driver/archive/v0.2.1.zip")
 require("heltec_v4_expansionkit_tft_companion_radio_full_femon", "platform", "platformio/espressif32@6.11.0")
 require("heltec_v4_expansionkit_tft_companion_radio_full_femon", "build_flags", "ARDUINO_USB_MODE=1")

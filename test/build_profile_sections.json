@@ -1,8 +1,8 @@
 {
   "schema": 1,
-  "baseline_commit": "a72a7643c98820eb134223ad3491542b5c5420ca",
-  "original_lines": 2391,
-  "original_sha256": "e8d30eb6102e3d254b25ee8cd33614ff4c83fad52d782a81ebdd473da1c5b437",
+  "baseline_commit": "f7eb51ff003f9c0dfc5749a9f94395da2e4e8dde",
+  "original_lines": 2399,
+  "original_sha256": "290a2b7dbd57b5d78a4496c319244abf612e6fc919f0d20bd3a30f9ce02d5d9e",
   "suites": [
     "esp32-release",
     "companion-transport",
@@ -60,16 +60,16 @@
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
       "start_line": 135,
-      "end_line": 557,
-      "sha256": "98697668959eaf0a5a109473b283a6d76038c68d39129b84671e64937052f58a"
+      "end_line": 565,
+      "sha256": "449ce5fe1f1e26b254fa66958149a14f0d3c6fa5c6612d775232e19fe105cf7d"
     },
     {
       "id": "metadata",
       "suite": "shared",
       "file": "test/build_profile_common.sh",
       "kind": "function",
-      "start_line": 558,
-      "end_line": 563,
+      "start_line": 566,
+      "end_line": 571,
       "sha256": "4570ab2e35785a1cd82b782e8f1076d04f7a103f40e162189659a61e93f64d79"
     },
     {
@@ -77,8 +77,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 564,
-      "end_line": 568,
+      "start_line": 572,
+      "end_line": 576,
       "sha256": "b31911d015d5e996fd9ba30fdb70c64d375b612e7ce841b420178f86b77fafe1"
     },
     {
@@ -86,8 +86,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 569,
-      "end_line": 616,
+      "start_line": 577,
+      "end_line": 624,
       "sha256": "29b5743a2d3638bd86806c4d51a1bcf7eea20642102eb88b79f5fc8503ca89b2"
     },
     {
@@ -95,8 +95,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 617,
-      "end_line": 631,
+      "start_line": 625,
+      "end_line": 639,
       "sha256": "b965cb352c476adb4f3d47ecb6661d437c5032720a097893c11d4133be067cd4"
     },
     {
@@ -104,8 +104,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 632,
-      "end_line": 703,
+      "start_line": 640,
+      "end_line": 711,
       "sha256": "b23ec5477950176333029d4be72c04a6bbfc6deb7db0830c54bb9b251ac5f4e9"
     },
     {
@@ -113,8 +113,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 704,
-      "end_line": 733,
+      "start_line": 712,
+      "end_line": 741,
       "sha256": "b19136bb8de9f1a889365b75f9adafd98a6d0b88527be4fde6c612995937457b"
     },
     {
@@ -122,8 +122,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 734,
-      "end_line": 781,
+      "start_line": 742,
+      "end_line": 789,
       "sha256": "e0b5a5dc9c76a99200f4cb900ef5a31b653e302847bc41c257408133aef4f652"
     },
     {
@@ -131,8 +131,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 782,
-      "end_line": 792,
+      "start_line": 790,
+      "end_line": 800,
       "sha256": "eb6cfaff8ff86186c85537d3b8b98bdb25644eaecfada446e4d7bd5e744c5305"
     },
     {
@@ -140,8 +140,8 @@
       "suite": "nrf52-storage",
       "file": "test/build_profile_nrf52_storage.sh",
       "kind": "function",
-      "start_line": 793,
-      "end_line": 1019,
+      "start_line": 801,
+      "end_line": 1027,
       "sha256": "ff9e5940348287fba1778afddfee8d94f968e357944b5aad2d31592111651c3b"
     },
     {
@@ -149,8 +149,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 1020,
-      "end_line": 1042,
+      "start_line": 1028,
+      "end_line": 1050,
       "sha256": "fb8e739f2e3ac06334bbe6dc3ba4badcb678738a9017c863775bd3662761b6e7"
     },
     {
@@ -158,8 +158,8 @@
       "suite": "nrf52-storage",
       "file": "test/build_profile_nrf52_storage.sh",
       "kind": "function",
-      "start_line": 1043,
-      "end_line": 1071,
+      "start_line": 1051,
+      "end_line": 1079,
       "sha256": "49dc2810440743892be2abebb9b374781e6c2e9d2b8ae36172d27956cbcbbd38"
     },
     {
@@ -167,8 +167,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 1072,
-      "end_line": 1116,
+      "start_line": 1080,
+      "end_line": 1124,
       "sha256": "94716cecb11c2733ffcccd510f8bf74932224f3af84fbfa926766813fda4434b"
     },
     {
@@ -176,8 +176,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 1117,
-      "end_line": 1165,
+      "start_line": 1125,
+      "end_line": 1173,
       "sha256": "e7d871592e97b95dbdc47e96aaec00e579931018a453c6ed3427fb415bfffd16"
     },
     {
@@ -185,8 +185,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 1166,
-      "end_line": 1360,
+      "start_line": 1174,
+      "end_line": 1368,
       "sha256": "9ff2840be1f29e19019859772a014be41873cdf9232b561e8add695163255e20"
     },
     {
@@ -194,8 +194,8 @@
       "suite": "nrf52-storage",
       "file": "test/build_profile_nrf52_storage.sh",
       "kind": "function",
-      "start_line": 1361,
-      "end_line": 1377,
+      "start_line": 1369,
+      "end_line": 1385,
       "sha256": "9f8a6604a2402facd3bff8e9cc954df70ec62846a2436f43d98773891c448490"
     },
     {
@@ -203,8 +203,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 1378,
-      "end_line": 1412,
+      "start_line": 1386,
+      "end_line": 1420,
       "sha256": "9ac60294ce0a4ba07749ff74ab6a5ad3e205462e50e17f3c24a3e012ce0716a6"
     },
     {
@@ -212,8 +212,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 1413,
-      "end_line": 1451,
+      "start_line": 1421,
+      "end_line": 1459,
       "sha256": "a6ea4100d4aa1d352c2661b349797fcd2cdeff46b19c7f448a81f4a98d70c236"
     },
     {
@@ -221,8 +221,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 1452,
-      "end_line": 1500,
+      "start_line": 1460,
+      "end_line": 1508,
       "sha256": "581f6f29ca8e718f94c7e98ce29a3b45235a8271f4126ff295e9ac9cda20da01"
     },
     {
@@ -230,8 +230,8 @@
       "suite": "esp32-release",
       "file": "test/build_profile_esp32_release.sh",
       "kind": "function",
-      "start_line": 1501,
-      "end_line": 1679,
+      "start_line": 1509,
+      "end_line": 1687,
       "sha256": "fb8275625bb1cced094c5fc70edcbeed4361952c2f58389e1ebb28d8bc4478a1"
     },
     {
@@ -239,8 +239,8 @@
       "suite": "nrf52-storage",
       "file": "test/build_profile_nrf52_storage.sh",
       "kind": "function",
-      "start_line": 1680,
-      "end_line": 2077,
+      "start_line": 1688,
+      "end_line": 2085,
       "sha256": "483beffd4717d2b96150d2b567855087204cb021b985fff7f014db0014a47105"
     },
     {
@@ -248,8 +248,8 @@
       "suite": "companion-transport",
       "file": "test/build_profile_companion_transport.sh",
       "kind": "function",
-      "start_line": 2078,
-      "end_line": 2390,
+      "start_line": 2086,
+      "end_line": 2398,
       "sha256": "d070e5e4356e5beb955a8c07749779d185edc064a4447b79b872425ead1ca573"
     },
     {
@@ -257,8 +257,8 @@
       "suite": "shared",
       "file": "test/build_profile_common.sh",
       "kind": "function",
-      "start_line": 2391,
-      "end_line": 2391,
+      "start_line": 2399,
+      "end_line": 2399,
       "sha256": "ed7951a535ff6fb64415a7d9b00ba41ac92e289d1e44b53127ec6b9677b320a2"
     }
   ]
