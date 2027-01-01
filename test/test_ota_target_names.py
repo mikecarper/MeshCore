@@ -1,4 +1,5 @@
 """All OTA names survive front coding; original Companion API stays unchanged."""
+import hashlib
 import re
 import os
 import configparser
@@ -136,6 +137,16 @@ class OtaTargetNameTest(unittest.TestCase):
         self.assertEqual(offsets[-1], len(data))
         self.assertEqual(self.compile_and_lookup(flags + ["-DOTA_TEST_MALLOC_FAIL=1"],
                                                 [self.rows[0][0], 0]), ["?", "?"])
+
+    def test_fixed_board_ids_replace_name_hashes_in_the_compact_index(self):
+        names = ["LilyGo_T-Echo-Lite_repeater_sd06", "PCA10056_repeater_sd06", "RAK_4631_repeater_sd06"]
+        rows = gen_targets.target_rows(names)
+        ids = [0x5A100420, 0x5A100720, 0x5A463120]
+        self.assertEqual(rows, list(zip(ids, names)))
+        hashes = [int.from_bytes(hashlib.sha256(name.encode()).digest()[:4], "little") for name in names]
+        flags = ["-DOTA_TARGET_NAME_FRONT_CODED=1", "-DOTA_TARGET_NAME_FINGERPRINTS=1"]
+        self.assertEqual(self.compile_and_lookup(flags, ids + hashes, gen_targets.generate_header(rows)),
+                         names + ["?"] * len(names))
 
     def grouped_roundtrip(self, rows, chunk_size=4096):
         data, offsets, lengths, firsts = gen_targets.grouped_name_chunks(rows, chunk_size)
