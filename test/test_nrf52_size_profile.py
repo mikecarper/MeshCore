@@ -149,6 +149,20 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     self.assertEqual([flag for flag in flags if flag.startswith("-DOTA_FETCH_PIPELINE=")],
                                      expected)
 
+    def test_t114_full_repeater_keeps_the_portable_profile_before_detachable_installers(self):
+        target = "Heltec_t114_repeater_lora_ota_no_external_sensors"
+        current = recipe(target, sensor_profile="full", firmware_version="v1.19.0.3")
+        flags = set(shlex.split(current["flags"]))
+        self.assertTrue(TIGHT_SLOT_FLAGS <= flags)
+        self.assertIn("-DMESH_STM32_COMPACT_PREFS_CORE=1", flags)
+        self.assertIn("--ota-repeater " + target, current["release_args"])
+        for version in ("v1.18.0.1-halo-keymind-cascade-dev", "v1.19.0.1-halo-keymind-cascade"):
+            with self.subTest(version=version):
+                self.assertEqual(recipe(target, sensor_profile="full", firmware_version=version), current)
+        for profile, embedded in (("reduced", ""), ("full", "2.4.13")):
+            other = recipe(target, sensor_profile=profile, embedded=embedded)
+            self.assertNotIn("-DMESH_STM32_COMPACT_PREFS_CORE=1", other["flags"])
+
     def test_rak_portable_size_flags_do_not_depend_on_the_version_label(self):
         for target in ("RAK_4631_repeater_lora_ota_no_external_sensors",
                        "RAK_4631_repeater_unified_lora_ota"):

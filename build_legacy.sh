@@ -4426,7 +4426,10 @@ apply_nrf52_size_profile() {
     case "${env_name,,}" in
       heltec_t096_repeater_lora_ota_no_external_sensors|heltec_t114_repeater_lora_ota_no_external_sensors|\
       heltec_t096_repeater_bridge_nrf52|heltec_t114_repeater_bridge_nrf52)
-        if uses_nrf52_installer_format; then
+        # The standalone T114 Full repeater needs the same 100 KiB S140
+        # reserve even when its version predates detachable installers.
+        if uses_nrf52_installer_format || [[ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" \
+            && "${env_name,,}" == heltec_t114_repeater_lora_ota_no_external_sensors ]]; then
           # Use the RAK's compact software fallback and settings codec
           # to keep the full display and sensor set with internal OTA.
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1 -DED25519_COMPACT_SCALAR=1 -DMESH_STM32_COMPACT_PREFS_CORE=1"
