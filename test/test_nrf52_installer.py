@@ -15,10 +15,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tools" / "lora_ota"))
 import lora_ota as ota
 import build_local_release as release
+from check_firmware_capabilities import nrf52_lora_details
 import check_nrf52_uf2 as uf2
 import nrf52_embedded_bootloader as resources
 import nrf52_installer as installer
 import motalib as ml
+import sd06
 
 LAYOUT = ml.Nrf52Layout(0x26000, 0xed000, 0xed000)
 IDENT = ml.FwIdent(0x01130002, 17, "test")
@@ -59,6 +61,28 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(app[-48:-40], hashlib.sha256(app[:-56]).digest()[:8])
         with self.assertRaisesRegex(ValueError, "record size"):
             installer.stamp(self.code, LAYOUT, IDENT, role=role[:4])
+
+    def test_combined_installer_checks_the_permanent_receiver_and_both_size_limits(self):
+        target = ml.target_id_for_env("Heltec_t096_repeater_lora_ota_no_external_sensors")
+        ident = ml.FwIdent(IDENT.fw_version, target, "Heltec_t096")
+        role, pages = sd06.role_record(0x5A009620, target, ident.hw_id)
+        layout = ml.Nrf52Layout(0x26000, 0xED000, 0xED000, ml.NRF52_LAYOUT_FLAG_HYBRID_RAM)
+        code = b"OTA: status\0invalid in-place patch geometry\0MCRFPK06"
+        body = code.ljust(sd06.app_limit(pages) - 512, b"\xff")
+        ordinary = installer.stamp(body, layout, ident, role=role)
+        combined = installer.stamp(body, layout, ident, PACKAGE, role=role)
+        self.assertLessEqual(len(ordinary), sd06.app_limit(pages))
+        self.assertGreater(len(combined), sd06.app_limit(pages))
+        self.assertEqual(nrf52_lora_details(combined), nrf52_lora_details(ordinary))
+        self.assertEqual(nrf52_lora_details(combined)["s140_recovery"], "MOTARL01")
+        for bad_body, bad_role in ((body + bytes(512), role), (body, bytes(8))):
+            with self.assertRaisesRegex(ValueError, "S140 role record"):
+                nrf52_lora_details(installer.stamp(bad_body, layout, ident, PACKAGE, role=bad_role))
+        with self.assertRaisesRegex(ValueError, "linked flash region"):
+            size = layout.linked_app_end - layout.app_base - ml.INSTALLER_TAIL_LEN
+            nrf52_lora_details(installer.stamp(code.ljust(size), layout, ident, PACKAGE, role=role))
+        with self.assertRaisesRegex(ValueError, "implementation is missing"):
+            nrf52_lora_details(installer.stamp(b"source", layout, ident, code.ljust(len(PACKAGE))))
 
     def test_exact_version_and_profile_are_required(self):
         self.assertEqual(set(installer.BUNDLES), set(resources.INSTALLER_VERSIONS))

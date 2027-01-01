@@ -26,7 +26,8 @@ from package_cardputer_license import (cardputer_evidence,
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mota"))
 from motalib import (ENDF_LEN, INSTALLER_MARKER, NRF52_LAYOUT_LEN,
-                     parse_endf_ident, parse_nrf52_layout, target_id_for_env)
+                     parse_endf_ident, parse_nrf52_layout, permanent_application,
+                     target_id_for_env)
 import sd06
 
 OTAFIX_RELEASE = "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.11"
@@ -48,13 +49,16 @@ DEVELOPMENT_LOADERS = {
 
 def nrf52_lora_details(application):
     """Inspect application bytes, not just an ELF symbol or an OTA CLI stub."""
-    if b"invalid in-place patch geometry" not in application or b"OTA: status" not in application:
-        raise ValueError("nRF52 LoRa OTA receiver/apply implementation is missing")
     layout = parse_nrf52_layout(application)
     if layout is None:
         raise ValueError("nRF52 LoRa OTA requires a valid EndF and storage-layout record")
     if len(application) > layout.linked_app_end - layout.app_base:
         raise ValueError("nRF52 LoRa OTA application exceeds its linked flash region")
+    # The full installer must fit flash. The S140 role record, recovery
+    # limit and receiver capabilities belong to the verified permanent app.
+    application = permanent_application(application)
+    if b"invalid in-place patch geometry" not in application or b"OTA: status" not in application:
+        raise ValueError("nRF52 LoRa OTA receiver/apply implementation is missing")
     ident = parse_endf_ident(application)
     tower = (layout.auto_store and layout.hybrid_ram and ident and
              ident.hw_id == "Heltec_tower_v2" and ident.target_id in {target_id_for_env(name) for name in sd06.TOWER_ROLES})
