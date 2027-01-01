@@ -14,6 +14,33 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kRadians = kPi / 180.0f;
 constexpr float kEarthKm = 6371.0088f;
 
+struct SinCos {
+  float sine, cosine;
+};
+
+// Latitude, wrapped longitude differences and the culling angle are all
+// within [-pi, pi]. Share one reduction for both functions so the Pocket
+// doesn't need libm's large-argument reduction tables in application flash.
+SinCos mapSinCos(float angle) {
+  const float a = fabsf(angle);
+  const int quadrant = int(a * (2.0f / kPi) + 0.5f);
+  // Split pi/2 to retain the small residual near a pole or the date line.
+  constexpr float halfPi = kPi * 0.5f;
+  constexpr float tail = float(1.57079632679489661923 - halfPi);
+  const float x = (a - quadrant * halfPi) - quadrant * tail;
+  const float z = x * x;
+  // On [-pi/4, pi/4] the first omitted Taylor terms are below 2e-9.
+  const float s = x + x * z * (-1.0f / 6 + z * (1.0f / 120 + z *
+                              (-1.0f / 5040 + z * (1.0f / 362880))));
+  const float c = 1.0f + z * (-0.5f + z * (1.0f / 24 + z * (-1.0f / 720 + z *
+                             (1.0f / 40320 - z * (1.0f / 3628800)))));
+  SinCos result = {s, c};
+  if (quadrant == 1) result = {c, -s};
+  if (quadrant == 2) result = {-s, -c};
+  if (angle < 0) result.sine = -result.sine;
+  return result;
+}
+
 struct Projection {
   float latitude, longitude, sine, cosine, pixels_per_km, radius;
   int width, height;
@@ -36,8 +63,9 @@ bool makeProjection(const MapView& view, Projection& p) {
     p.pixels_per_km = fminf((view.width - 1) / 360.0f, (view.height - 1) / 180.0f);
     return true;
   }
-  p.sine = sinf(p.latitude);
-  p.cosine = fabsf(float(view.latitude)) == 90.0f ? 0.0f : cosf(p.latitude);
+  const auto centre = mapSinCos(p.latitude);
+  p.sine = centre.sine;
+  p.cosine = fabsf(float(view.latitude)) == 90.0f ? 0.0f : centre.cosine;
   p.pixels_per_km = (view.height - 1) / float(view.height_km);
   p.radius = hypotf(view.width - 1, view.height - 1) * 0.5f / p.pixels_per_km / kEarthKm;
   return true;
@@ -58,9 +86,11 @@ bool project(const Projection& p, float latitude, float longitude, float& x, flo
   // Decoded longitudes are bounded to +/-540 degrees, so at most two wraps.
   while (delta > kPi) delta -= 2.0f * kPi;
   while (delta < -kPi) delta += 2.0f * kPi;
-  const float sin_lat = sinf(lat);
-  const float cos_lat = fabsf(latitude) == 90.0f ? 0.0f : cosf(lat);
-  const float cos_delta = cosf(delta);
+  const auto point = mapSinCos(lat);
+  const auto offset = mapSinCos(delta);
+  const float sin_lat = point.sine;
+  const float cos_lat = fabsf(latitude) == 90.0f ? 0.0f : point.cosine;
+  const float cos_delta = offset.cosine;
   float cos_distance = p.sine * sin_lat + p.cosine * cos_lat * cos_delta;
   if (cos_distance > 1.0f) cos_distance = 1.0f;
   // At the far hemisphere the azimuthal singularity can join unrelated edges.
@@ -71,7 +101,7 @@ bool project(const Projection& p, float latitude, float longitude, float& x, flo
   const float scale = cos_distance > 0.9999f
       ? kEarthKm * (1.0f + (1.0f - cos_distance) / 3.0f)
       : kEarthKm * acosf(cos_distance) / sqrtf(1.0f - cos_distance * cos_distance);
-  x = (p.width - 1) * 0.5f + scale * cos_lat * sinf(delta) * p.pixels_per_km;
+  x = (p.width - 1) * 0.5f + scale * cos_lat * offset.sine * p.pixels_per_km;
   y = (p.height - 1) * 0.5f - scale * (p.cosine * sin_lat - p.sine * cos_lat * cos_delta) * p.pixels_per_km;
   return isfinite(x) && isfinite(y);
 }
@@ -84,7 +114,7 @@ bool visibleChunk(const Projection& p, const data::Chunk& chunk) {
   const float degrees = p.radius / kRadians + 0.01f;
   if (chunk.north * 0.001f < latitude - degrees || chunk.south * 0.001f > latitude + degrees) return false;
   if (p.radius >= kPi * 0.5f || latitude + degrees >= 90.0f || latitude - degrees <= -90.0f) return true;
-  const float ratio = sinf(p.radius) / p.cosine;
+  const float ratio = mapSinCos(p.radius).sine / p.cosine;
   if (ratio >= 1.0f || ratio <= -1.0f) return true;
   const float half_longitude = fabsf(asinf(ratio)) / kRadians + 0.01f;
   const float center = p.longitude / kRadians;

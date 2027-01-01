@@ -117,7 +117,8 @@ class PocketWorldMapTests(unittest.TestCase):
             decode = sum(size for name, size in decoder.items()
                          if not name.endswith(":tinf_init") and not name.endswith(":tinf_uncompress"))
             draw = sum(size for name, size in renderer.items()
-                       if any(signature in name for signature in ("::drawChunk(", "::project(", "::readDelta(")))
+                       if any(signature in name for signature in ("::drawChunk(", "::project(", "::readDelta(",
+                                                                   "::mapSinCos(")))
             peak = entry + max(decode, draw)
             self.assertLessEqual(peak + 1536, 8192)
             print(f"ARM Pocket map local stack: {peak} bytes + 1536 caller reserve <= 8192")

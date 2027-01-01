@@ -68,9 +68,10 @@ static void testFloatProjectionAccuracyAndWorldOverview() {
   constexpr double radians = 3.14159265358979323846 / 180.0;
   // Independent double-precision azimuthal reference. The device's float/FPU
   // implementation must stay within one pixel at close and continental zooms.
-  for (double latitude : {-90.0, -78.0, -45.0, 0.0, 37.8, 78.0, 89.9, 90.0}) {
+  // Include both sides of the 45-degree reduction boundary at maximum zoom.
+  for (double latitude : {-90.0, -78.0, -45.0, 0.0, 37.8, 44.999, 45.0, 45.001, 78.0, 89.9, 90.0}) {
     for (double longitude : {-180.0, -122.5, 0.0, 180.0}) {
-      for (double height : {5.0, 50.0, 200.0, 1000.0, 5000.0}) {
+      for (double height : {1.0, 5.0, 50.0, 200.0, 1000.0, 5000.0, 19999.0}) {
         const auto v = view(latitude, longitude, height);
         for (int row = -8; row <= 8; ++row) for (int col = -8; col <= 8; ++col) {
           const double lat = latitude + row * height / 111.195 / 16;
