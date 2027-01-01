@@ -76,7 +76,7 @@ def render_bootloader_exceptions(variants: dict | None) -> str:
         if (not isinstance(hardware, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", hardware)
                 or not isinstance(target, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", target)
                 or not isinstance(status, str)
-                or status not in ("source-pending", "source-blocked", "retired", "standalone-only")
+                or status not in ("source-pending", "source-blocked", "retired", "standalone-only", "swd-only")
                 or (status == "standalone-only" and item.get("sensor_profile") != "full")
                 or not isinstance(reason, str) or not reason.strip() or not reason.isascii()
                 or any(char in reason for char in "\r\n") or target in targets):
@@ -100,6 +100,7 @@ def render_bootloader_exceptions(variants: dict | None) -> str:
     ]
     for title, statuses in (
         ("Standalone bootloader", {"standalone-only"}),
+        ("Separate SWD installer", {"swd-only"}),
         ("Pending qualification", {"source-pending", "source-blocked"}),
         ("Retired profile", {"retired"}),
     ):

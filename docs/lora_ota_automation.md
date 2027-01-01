@@ -152,7 +152,7 @@ installation.** Noninteractive runs stop and print a copyable manual installatio
 command plus the `--motatool` argument to use afterward.
 
 The motatool repair builds the [mikecarper/motatool](https://github.com/mikecarper/motatool)
-default branch (`main`) at revision `52cb756d42dd62627e86f5ec37328915f3ca6f9d`, with Cargo's
+default branch (`main`) at revision `6dcbfaddbb1b50ba7d63f9e941f8f1645dd34618`, with Cargo's
 `--locked` dependencies, in a separate per-user cache directory. It needs
 matching stable Cargo and rustc **1.86.0 or newer** and a native linker already
 installed; otherwise it points to
@@ -360,7 +360,7 @@ python3 -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git \
-  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
+  --rev 6dcbfaddbb1b50ba7d63f9e941f8f1645dd34618 --locked --bin motatool
 
 meshcli -v
 motatool --version
@@ -374,7 +374,7 @@ py -m pipx ensurepath
 pipx install meshcore-cli
 
 cargo install --git https://github.com/mikecarper/motatool.git `
-  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
+  --rev 6dcbfaddbb1b50ba7d63f9e941f8f1645dd34618 --locked --bin motatool
 
 meshcli -v
 motatool --version

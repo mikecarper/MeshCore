@@ -8,14 +8,21 @@ For a standalone bootloader update, choose your exact board and storage
 layout in the [firmware picker](firmware_picker.md).
 
 The **1.19.0.3 development build** uses the
-[OTAFIX 2.4.26 rebuild](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/ba6fa91bfd513fa4cc085cc615d60486775214b7/docs/release-2.4.26.md).
+[OTAFIX 2.4.26 rebuild](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/d76d78a44667a7218d432cf903fcea9f079aca14/docs/qualification-2.4.26.md#additional-boards).
 If you installed the earlier 2.4.26, follow the
 [same-version upgrade instructions](ota_nrf52_qspi.md#dual-boot-and-lora-ota).
 For a standalone Nordic DFU bootloader update, choose the exact board and
 storage profile's `-bl.zip` and keep its matching S140 installed.
 The `_s140_` ZIP also contains the SoftDevice. Back up the application
 and settings before updating. You may need to reinstall the application.
-The embedded upgrade path recognizes the exact normal 2.4.22 and 2.4.25 images.
+For boards already supported in 2.4.22 or 2.4.25, the embedded upgrade path
+recognizes those exact normal images. The nine profiles added in 2.4.26
+have no earlier standard images to match. Use the board's local installation
+procedure first. A preview sharing a USB ID does not establish compatibility.
+
+The Wio-WM1110 Dev Kit has a separate SWD archive. Pick one combined HEX
+for the desired role and sensor set. All four choices install the same
+bootloader. ThinkNode M4 and M8 remain pending.
 
 The [MeshCore 1.19.0.2 release](releases/1.19.0.2.md) uses OTAFIX 2.4.22
 for supported embedded updates. Ordinary firmware leaves your bootloader
@@ -115,7 +122,7 @@ The loaders share USB ID `239A:0071`. Match the board name and the
 `MOTARL01` capability before relying on the recovery path. Older Solar
 preview loaders do not implement these operations.
 
-| Board | Development loader | Recovery ID | S140 return target |
+| Board | OTAFIX 2.4.26 loader | Recovery ID | S140 return target |
 | --- | --- | --- | --- |
 | Mesh Solar | `SOLARINT_DFU` | `5A102120` | `5A102122` |
 | MeshPocket V2 | `MESH_PKT_V2_OTA` | `5A102020` | `5A102022` |
@@ -124,14 +131,15 @@ preview loaders do not implement these operations.
 Select the correct RC52 application for the display. The two configurations
 have different OTA application IDs. Back up MeshPocket V2 Companion data
 before changing roles. Its ExtraFS region overlaps the recovery space.
-The development loaders are installed separately from the applications.
+These are standard 2.4.26 profiles. Physical testing is still pending.
 
 ### Wio-WM1110 Dev Kit first install
 
 Use the [Seeed Wio-WM1110 Dev Kit](https://wiki.seeedstudio.com/Get_Started_with_Wio-WM1110_Dev_Kit/)
 SDK carrier. Tracker and XIAO boards have separate firmware. The USB
 connector goes to a serial bridge. Initial provisioning and wired recovery
-use SWD. This development profile still needs a physical board test.
+use SWD. The separate `OTAFIX-2.4.26-Wio-WM1110-SWD.zip` archive contains four
+first-install choices. Physical testing is still pending.
 
 1. Choose one repeater or room server image, Full or Reduced. Each combined
    HEX includes the Nordic MBR, S140 7.3.0, MeshCore at `0x27000`,
@@ -148,7 +156,7 @@ use SWD. This development profile still needs a physical board test.
    exact-base MeshCore deltas for LoRa OTA.
 
 To create the optional all-in-one image from a standard WM1110 receiver
-ZIP and its matching development loader, use Python with `intelhex` installed.
+ZIP and its matching SWD loader, use Python with `intelhex` installed.
 
 ```sh
 python3 tools/mota/package_wm1110_swd.py \
@@ -393,7 +401,7 @@ MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.26 pio run -e TARGET
 
 The generator matches the board and storage to the selected catalog and verifies
 the release asset before embedding its 40 KiB bootloader region. Host
-validation covers 23 OTAFIX 2.4.26 profiles across 41 hardware names, including SenseCAP Solar P1.
+validation covers 32 OTAFIX 2.4.26 profiles across 54 hardware names, including SenseCAP Solar P1.
 P1 uses its exact `SCAP_DFU` identity and S140 v7 layout; XIAO's `XIAO_DFU`
 identity remains separate despite the shared USB board ID.
 Unsupported profiles are refused. The usual application,

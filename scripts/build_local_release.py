@@ -321,7 +321,7 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
             status = profile.get("qualification", {}).get("status")
             reason, profile_id = profile.get("reason"), profile.get("id")
             if (not isinstance(profile_id, str) or not re.fullmatch(r"[a-z0-9_]+", profile_id)
-                    or status not in ("retired", "source-pending", "source-blocked")
+                    or status not in ("retired", "source-pending", "source-blocked", "swd-only")
                     or not isinstance(reason, str) or not reason.strip() or not reason.isascii()):
                 raise ValueError(f"{target}: invalid unavailable bootloader catalog metadata")
             if include_previews and profile_id in PREVIEW_PROFILE_IDENTITIES:

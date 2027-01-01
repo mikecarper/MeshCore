@@ -105,6 +105,10 @@ class InstallerTest(unittest.TestCase):
         for profile in installer.pins_for("2.4.26"):
             with self.subTest(profile=profile):
                 hashes = resources.compact_source_hashes(profile)
+                if profile not in installer.pins_for("2.4.25"):
+                    self.assertEqual(hashes, [])
+                    self.assertIn(profile, resources.STABLE_2_4_26_PROFILE_IDENTITIES)
+                    continue
                 self.assertEqual(len(set(hashes)), 10)
                 self.assertEqual(hashes[:5], resources.compact_source_hashes(profile, "2.4.20"))
                 self.assertEqual(hashes[6].hex(), installer.pins_for("2.4.20")[profile]["image"])

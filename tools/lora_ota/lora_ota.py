@@ -186,7 +186,7 @@ MIN_MESHCLI_VERSION = (1, 6, 0)
 # Tested bootloader and Upkr support. Keep automatic repairs pinned;
 # neither a package nor a moving branch may choose code to install on the host.
 MOTATOOL_REPAIR_REPOSITORY = "https://github.com/mikecarper/motatool.git"
-MOTATOOL_REPAIR_REVISION = "52cb756d42dd62627e86f5ec37328915f3ca6f9d"
+MOTATOOL_REPAIR_REVISION = "6dcbfaddbb1b50ba7d63f9e941f8f1645dd34618"
 MOTATOOL_REPAIR_TIMEOUT_SECONDS = 60 * 60
 # The pinned lockfile, not motatool's older package-level rust-version: zeroize
 # needs edition 2024 (1.85), and idna_adapter/ICU 2.2 require Rust 1.86.

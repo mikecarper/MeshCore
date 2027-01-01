@@ -244,7 +244,7 @@ revision used by the scripted updater:
 
 ```bash
 cargo install --git https://github.com/mikecarper/motatool.git \
-  --rev 52cb756d42dd62627e86f5ec37328915f3ca6f9d --locked --bin motatool
+  --rev 6dcbfaddbb1b50ba7d63f9e941f8f1645dd34618 --locked --bin motatool
 ```
 
 ## ESP32: package a full firmware image

@@ -709,7 +709,7 @@ class ReleaseFullSelectionTest(unittest.TestCase):
 class BootloaderReleaseOrchestrationTest(unittest.TestCase):
     PROFILE = {"id": "test_board", "files": {"zip": {"sha256": "a" * 64}}}
 
-    def test_onboard_flash_roles_keep_applications_without_a_stable_installer(self):
+    def test_onboard_flash_roles_follow_the_matching_release_catalog(self):
         boards = {"muzi_base": "muzi_base", "LilyGo_T-Echo_Card": "lilygo_techo_card",
                   "Nano_G2_Ultra": "nano_g2_ultra", "LilyGo_T_Impulse_Plus": "lilygo_t_impulse_plus",
                   "ThinkNode_M8": "thinknode_m8", "Meshtiny": "meshtiny",
@@ -723,6 +723,18 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
         self.assertEqual(len(ordinary), 32)
         targets, exclusions = release.embedded_bootloader_selection(
             ordinary, firmware_version=release.CASCADE_11903)
+        expected = {f"{board}_{role}" for board in boards if board != "ThinkNode_M8"
+                    for role in ("repeater", "room_server")
+                    if role == "repeater" or board != "LilyGo_T_Impulse_Plus"}
+        self.assertEqual(targets, sorted(expected))
+        self.assertEqual({(row["target"], row["status"]) for row in exclusions},
+                         {("ThinkNode_M8_" + role, "source-pending") for role in ("repeater", "room_server")})
+        catalog = release.load_bootloader_manifest(version="2.4.26")
+        for target in targets:
+            selected, info = release.select_bootloader_profile(catalog, target)
+            self.assertEqual(selected["id"], boards[info["sourceHardware"]])
+        targets, exclusions = release.embedded_bootloader_selection(
+            ordinary, firmware_version=release.CASCADE_11902)
         self.assertEqual(targets, [])
         self.assertEqual(len(exclusions), 13)
         self.assertEqual({row["source_hardware"]: row["profile"] for row in exclusions}, boards)
@@ -734,6 +746,15 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
         next(p for p in partial["profiles"] if p["id"] == "muzi_base")["meshcoreHardware"] = ["muzi_base_uno"]
         with self.assertRaisesRegex(ValueError, "one exact"):
             release.select_bootloader_profile(partial, "muzi_base_repeater")
+
+    def test_2426_internal_heltec_profiles_and_separate_swd_installer(self):
+        added = ("Heltec_mesh_solar", "heltec_meshpocket_v2", "heltec_rc52", "heltec_rc52_without_display")
+        excluded = {"ThinkNode_M4": "source-pending", "ThinkNode_M8": "source-pending", "wio_wm1110": "swd-only"}
+        records = [entry for board in (*added, *excluded)
+                   for entry in sensor_pair(board + "_repeater_lora_ota_no_external_sensors")]
+        targets, exceptions = release.embedded_bootloader_selection(records, firmware_version=release.CASCADE_11903)
+        self.assertEqual(set(targets), {name + "_repeater_lora_ota_no_external_sensors" for name in added})
+        self.assertEqual({row["source_hardware"]: row["status"] for row in exceptions}, excluded)
 
     def catalog(self):
         return mock.patch.multiple(release, load_bootloader_manifest=mock.Mock(return_value={}),

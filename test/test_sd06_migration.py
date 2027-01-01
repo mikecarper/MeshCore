@@ -16,10 +16,17 @@ class MigrationTests(unittest.TestCase):
         migration = (OTA / "BootloaderMigration.cpp").read_text()
         policy = (OTA / "BootloaderMigrationPolicy.h").read_text()
         checks = "\n".join(body(migration, name) for name in (
-            "bool migration_stack_ready()", "bool bootloader_migration_legacy_s140()",
+            "static bool known_compact_source(", "bool migration_stack_ready()", "bool bootloader_migration_legacy_s140()",
             "bool bootloader_migration_can_pack()"))
         source = HARNESS.replace("/*policy*/", body(policy, "inline bool legacy_digest_allowed("))
         source = source.replace("/*checks*/", checks.replace("installer::SETTINGS", "bank"))
+        for first_release in (False, True):
+            with self.subTest(first_release=first_release):
+                self.run_migration_checks(source, first_release)
+
+    def run_migration_checks(self, source, first_release):
+        if first_release:
+            source = "#define OTA_BOOTLOADER_NO_COMPACT_HISTORY 1\n" + source
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "sd06"
             subprocess.run([os.environ.get("CXX", "g++"), "-std=c++17", "-Wall", "-Werror",
@@ -82,7 +89,11 @@ bool ota_s140_intact() {
 int main() {
   mh32(S140_SHA256, RESIDENT_START, RESIDENT_S140_SIZE);
   mh32(migration_compact_sha256[0], migration::BOOT_BASE, migration::BOOT_SIZE);
+#ifdef OTA_BOOTLOADER_NO_COMPACT_HISTORY
+  assert(!bootloader_migration_legacy_s140());
+#else
   assert(bootloader_migration_legacy_s140());
+#endif
   assert(!migration_stack_ready());  // intact bytes, no S140 dispatch
   migration::BOOT_BASE[10] ^= 1;
   assert(!bootloader_migration_legacy_s140());

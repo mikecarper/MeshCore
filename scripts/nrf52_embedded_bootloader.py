@@ -45,7 +45,7 @@ STABLE_2_4_22_MANIFEST_SHA256 = "7fc1bac0bfe2f15b7eb0d9d599b87f439d83d390899d19d
 STABLE_2_4_25 = "2.4.25"
 STABLE_2_4_25_MANIFEST_SHA256 = "d6399198d848a149610fc5f50f3495e9996b11ae1f375651037d2e1696df5d79"
 STABLE_2_4_26 = "2.4.26"
-STABLE_2_4_26_MANIFEST_SHA256 = "74a75f2446f882eeb440cdc14c9e1e29b54aeb13406ee720546dd02e3737451e"
+STABLE_2_4_26_MANIFEST_SHA256 = "ebfc99c2361e33c46e4b4cc90dfc5048431a0aa154a1c1c595834bdeaeb2f40b"
 INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26)
 INSTALLER_VERSION = STABLE_2_4_26
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
@@ -188,6 +188,22 @@ STABLE_2_4_13_PROFILE_IDENTITIES = {
 STABLE_2_4_16_PROFILE_IDENTITIES = {
     key: value for key, value in STABLE_2_4_13_PROFILE_IDENTITIES.items()
     if key != "xiao_nrf52840_ble_sense"
+}
+
+
+# Only 2.4.26 and later have standard release images for these nine boards.
+# Shared USB IDs still require a board-specific device name and storage layout.
+STABLE_2_4_26_PROFILE_IDENTITIES = {
+    **STABLE_2_4_16_PROFILE_IDENTITIES,
+    "gat562_mesh_watch13": (0x239A0029, "GATW13_DFU"),
+    "heltec_mesh_pocket_v2": (0x239A0071, "MESH_PKT_V2_OTA"),
+    "heltec_mesh_solar": (0x239A0071, "SOLARINT_DFU"),
+    "heltec_rc52": (0x239A0071, "RC52_DFU"),
+    "lilygo_techo_card": (0x239A00DA, "LTECARD_DFU"),
+    "lilygo_t_impulse_plus": (0x239A00DA, "LTIMP_DFU"),
+    "meshtiny": (0x239A0029, "MT001_DFU"),
+    "muzi_base": (0x239A0081, "MUZIB_DFU"),
+    "nano_g2_ultra": (0x42518695, "NANOG2_DFU"),
 }
 
 
@@ -372,6 +388,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
                   **dict.fromkeys(STABLE_X1_CATALOGS, STABLE_2_4_13_PROFILE_IDENTITIES),
                   STABLE_2_4_16: STABLE_2_4_16_PROFILE_IDENTITIES,
                   **dict.fromkeys(INSTALLER_VERSIONS, STABLE_2_4_16_PROFILE_IDENTITIES),
+                  STABLE_2_4_26: STABLE_2_4_26_PROFILE_IDENTITIES,
                   PREVIEW_VERSION: PREVIEW_PROFILE_IDENTITIES}[version]
     expected_identity = identities.get(profile.get("id"))
     if expected_identity is None or (identity.board_id, identity.device_name) != expected_identity:
@@ -444,6 +461,11 @@ def is_ota_receiver(definitions):
 def compact_source_hashes(profile, version=INSTALLER_VERSION):
     """Exact normal 40 KiB images whose USB volume omits INFO_UF2.TXT."""
     from nrf52_installer import pins_for
+    if (version == STABLE_2_4_26 and profile in STABLE_2_4_26_PROFILE_IDENTITIES
+            and profile not in STABLE_2_4_16_PROFILE_IDENTITIES):
+        # Never substitute a preview, a different board or a zero digest for
+        # an earlier normal release that did not exist.
+        return []
     older = _json(Path(__file__).with_name("otafix_compact_sources.json").read_bytes())
     hashes = [older[v][profile] for v in ("2.4.15", "2.4.16", "2.4.17")]
     hashes += [pins_for(v)[profile]["image"] for v in (STABLE_2_4_18, STABLE_2_4_19)]
@@ -513,7 +535,9 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
         # The ordinary app has the same installer checks, but no loader bytes
         # and no network dependency. Derive its constants from the reviewed pins.
         from types import SimpleNamespace
-        board_id, name = STABLE_2_4_16_PROFILE_IDENTITIES[profile["id"]]
+        identities = (STABLE_2_4_26_PROFILE_IDENTITIES if version == STABLE_2_4_26
+                      else STABLE_2_4_16_PROFILE_IDENTITIES)
+        board_id, name = identities[profile["id"]]
         fwid, base = asset_layout(_asset(profile, version))
         identity = SimpleNamespace(board_id=board_id, device_name=name, app_base=base,
                                    softdevice_fwid=fwid, boot_version=catalog_settings(version)[1])
@@ -560,7 +584,11 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     tables = {"migration_stock_sha256": stock_hashes or [bytes(32)]}
     if version in (STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26):
         header += "#define OTA_BOOTLOADER_COMPACT_SOURCES 1\n"
-        tables["migration_compact_sha256"] = compact_source_hashes(profile["id"], version)
+        history = compact_source_hashes(profile["id"], version)
+        if history:
+            tables["migration_compact_sha256"] = history
+        else:
+            header += "#define OTA_BOOTLOADER_NO_COMPACT_HISTORY 1\n"
     for name, hashes in tables.items():
         header += f"extern const uint8_t {name}[{len(hashes)}][32];\n"
         source += f"alignas(4) const uint8_t {name}[{len(hashes)}][32] = {{\n"

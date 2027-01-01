@@ -40,10 +40,14 @@ for (const manifest of [manifest2425, manifest2426]) {
   // Pages syncs the published manifest before building. Check an upgrade
   // with the last public board map as well as the new offline catalog.
   assert.throws(() => picker.buildBootloaderCatalog(manifest2425, {...release, draft: true}), /stable/);
-  for (const catalog of [picker.buildBootloaderCatalog(manifest),
-                         picker.buildBootloaderCatalog(manifest2425, release)]) {
-    assert.strictEqual(catalog.profiles.length, 23);
-    for (const expected of manifest.profiles) {
+  const count = manifest === manifest2426 ? 32 : 23;
+  for (const [catalog, expectedCount] of [[picker.buildBootloaderCatalog(manifest), count],
+                                         [picker.buildBootloaderCatalog(manifest, release), count],
+                                         [picker.buildBootloaderCatalog(manifest2425, release), 23]]) {
+    assert.strictEqual(catalog.profiles.length, expectedCount);
+    const known = expectedCount === 23 ? manifest2425 : manifest;
+    for (const profile of known.profiles) {
+      const expected = manifest.profiles.find(p => p.id === profile.id);
       const actual = catalog.profiles.find(profile => profile.id === expected.id);
       assert.deepStrictEqual(actual.files, expected.files, expected.id);
     }
@@ -60,6 +64,20 @@ for (const manifest of [manifest2425, manifest2426]) {
   const missingDfu = structuredClone(manifest);
   delete missingDfu.profiles.find(p => p.id === "wiscore_rak3401_auto").files.bootloaderZip;
   assert.strictEqual(picker.bootloaderForHardware(picker.buildBootloaderCatalog(missingDfu), "RAK_3401", "nrf52"), null);
+}
+
+const catalog2426 = picker.buildBootloaderCatalog(manifest2426);
+for (const profile of manifest2426.profiles) {
+  for (const hardware of profile.meshcoreHardware) {
+    assert.strictEqual(picker.bootloaderForHardware(catalog2426, hardware, "nrf52").id, profile.id);
+    assert.strictEqual(picker.unavailableBootloaderForHardware(catalog2426, hardware, "nrf52"), null);
+  }
+}
+assert.strictEqual(picker.bootloaderForHardware(catalog2426, "muzi_base", "nrf52").id, "muzi_base");
+for (const hardware of ["wio_wm1110", "ThinkNode_M4", "ThinkNode_M8"]) {
+  assert.strictEqual(picker.bootloaderForHardware(catalog2426, hardware, "nrf52"), null);
+  const excluded = picker.unavailableBootloaderForHardware(catalog2426, hardware, "nrf52");
+  assert.strictEqual(excluded.qualification.status, hardware === "wio_wm1110" ? "swd-only" : "source-pending");
 }
 
 assert.strictEqual(bootloaderCatalog.profiles.length, 23);

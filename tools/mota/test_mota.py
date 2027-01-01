@@ -2013,6 +2013,9 @@ def test_bootloader_build_inventory_is_unique_and_disjoint_from_app_targets():
         (0x239A0071, "T1_DFU"): 0xFC556FFC,
         (0x239A0071, "T114_DFU"): 0x0C3F2902,
         (0x239A0071, "MESH_POCKET_OTA"): 0x059277F4,
+        (0x239A0071, "MESH_PKT_V2_OTA"): 0x9AA85D6A,
+        (0x239A0071, "SOLARINT_DFU"): 0xA980F844,
+        (0x239A0071, "RC52_DFU"): 0x98120EB9,
         (0x239A00B3, "KeepteenLT1_OTA"): 0xDB2E7B51,
         (0x239A0029, "MX25_DFU"): 0x026AA982,
         (0x239A00B3, "PROM_DFU"): 0xAF79E8CC,
@@ -2034,7 +2037,13 @@ def test_bootloader_build_inventory_is_unique_and_disjoint_from_app_targets():
         for value in re.findall(r"\{ 0x([0-9a-fA-F]{8}),", target_header)
     }
     audited = ml.audit_bootloader_target_inventory(app_targets)
-    assert len(audited) == len(expected) + 10  # XIAO, Solar, onboard-QSPI and adaptive RAK identities
+    assert len(audited) == len(expected) + 16  # 14 QSPI identities and two adaptive RAKs
+    assert audited[0x2454FB67] == (0x239A0029, "GATW13_DFU")
+    assert audited[0x5DE47D22] == (0x239A00DA, "LTIMP_DFU")
+    assert audited[0xDFDCD20B] == (0x239A00DA, "LTECARD_DFU")
+    assert audited[0x1B8FDAD8] == (0x239A0029, "MT001_DFU")
+    assert audited[0xC04AD037] == (0x239A0081, "MUZIB_DFU")
+    assert audited[0x580525AA] == (0x42518695, "NANOG2_DFU")
     assert audited[0xD677B472] == (0x28860044, "SCAP_DFU")
     assert audited[0xD04AB3AB] == (0x239A0029, "3401_AUTO_DFU")
     assert audited[0xFEEAFD1B] == (0x239A0029, "4631_AUTO_DFU")

@@ -28,9 +28,11 @@ an update is downloaded.
 
 ## Dual boot and LoRa OTA
 
-The [OTAFIX 2.4.26 rebuild](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/ba6fa91bfd513fa4cc085cc615d60486775214b7/docs/whole-bank-switching.md)
-includes A/B switching and LoRa OTA in one bootloader on all 13 profiles
-with external storage. Pair it with a matching Keymind Full Companion.
+The [OTAFIX 2.4.26 rebuild](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/d76d78a44667a7218d432cf903fcea9f079aca14/docs/whole-bank-switching.md)
+includes A/B switching and LoRa OTA in the same bootloader on 19 profiles.
+Setup requires a compatible Keymind Full Companion and at least 1,664 KiB
+of external space plus overhead. MeshTiny MT001 has only 1 MiB and can
+use external LoRa staging but cannot store a pair.
 
 **Already running 2.4.26?** Both builds report `0x02041AFF`. Check the
 board file against the [rebuilt download manifest](_data/bootloader_2_4_26_manifest.json)
@@ -188,9 +190,9 @@ has no usable matching receiver in this development build.
 | Heltec Mesh Node T1, T096 | None specified | Internal | Yes | Yes |
 | Heltec Mesh Node T114, with or without display | Optional footprint | Internal | Yes | Yes |
 | Heltec MeshPocket 5000 / 10000, original | None specified | Internal | Yes | Yes |
-| Heltec MeshPocket V2 | No separate flash shown | Internal, development loader | Yes | Yes |
-| Heltec Mesh Solar | No separate flash confirmed | Internal, development loader | Yes | Yes |
-| Heltec RadioCore RC52, with or without display | No separate flash specified | Internal, development loader | Yes | Yes |
+| Heltec MeshPocket V2 | No separate flash shown | Internal, OTAFIX 2.4.26 | Yes | Yes |
+| Heltec Mesh Solar | No separate flash confirmed | Internal, OTAFIX 2.4.26 | Yes | Yes |
+| Heltec RadioCore RC52, with or without display | No separate flash specified | Internal, OTAFIX 2.4.26 | Yes | Yes |
 | Keepteen LT1 | None specified | Internal | Yes | Yes |
 | MinewSemi ME25LS01 | None specified | Internal | Yes | Yes |
 | Muzi Works R1 Neo | No | Internal | Yes | Yes |
@@ -234,17 +236,17 @@ outstanding. All seven boards use extra flash and leave S140 installed.
 | Muzi Base Uno and Duo | Shared repeater and room server with automatic radio selection | `MUZIB_DFU` | No / No |
 | Nano G2 Ultra | Repeater and room server | `NANOG2_DFU` | No / No |
 | Elecrow ThinkNode M8 | Repeater and room server, wired install | `TNM8_DFU` unavailable | No / No |
-| GAT562 Mesh Watch13 (2 MiB) | Repeater, room server, sensor | `GATW13_DFU` development | No / No |
-| MeshTiny MT001 (1 MiB) | Repeater, room server, sensor | `MT001_DFU` development | No / No |
+| GAT562 Mesh Watch13 (2 MiB) | Repeater, room server, sensor | `GATW13_DFU` | No / No |
+| MeshTiny MT001 (1 MiB) | Repeater, room server, sensor | `MT001_DFU` | No / No |
 
-The first four loaders are in the
-[OTAFIX 2.4.13-preview.1 release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13-preview.1).
-See the [installation notes](nrf52_bootloader_previews.md) before changing
-bootloaders. The M8 firmware can run with a compatible factory bootloader.
+The six available QSPI loaders above are included in the 2.4.26 draft.
+Select the profile by its exact board name. The M8 firmware can run with a compatible factory bootloader.
 The draft M8 loader has a placeholder USB identity and cannot enable OTA.
-Watch13 and MeshTiny require their own development loaders. Their six
+Watch13 and MeshTiny require their own bootloaders. Their six
 QSPI pins differ. The Watch13 Companion can keep files on that chip.
-Back them up before dedicating the flash to OTA staging.
+Back them up before dedicating the flash to OTA staging. MeshTiny MT001
+has room for OTA staging, but its 1 MiB chip cannot hold the two snapshots
+required for A/B switching.
 
 Before using the flash bus for OTA, each application checks the installed
 loader's CRC, board name, application address and QSPI support. The T-Echo

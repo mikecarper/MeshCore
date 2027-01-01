@@ -47,7 +47,7 @@ class StandaloneBootloaderCatalogTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "normal bootloader profile"):
             package._validate_catalog(current)
 
-    def test_2426_keeps_the_2425_hardware_mapping_and_zip_contract(self):
+    def test_2426_extends_the_2425_hardware_mapping_and_preserves_zip_contract(self):
         self.assertEqual(package.embedded.INSTALLER_VERSION, "2.4.26")
         self.check_upgrade("2.4.25", "2.4.26", 0x02041AFF)
         current = package.embedded.load_manifest(version="2.4.26")
@@ -63,8 +63,16 @@ class StandaloneBootloaderCatalogTest(unittest.TestCase):
         previous = embedded.load_manifest(version=old_version)
         old = {p["id"]: p for p in package._validate_catalog(previous)}
         profiles = package._validate_catalog(current)
-        self.assertEqual({p["id"] for p in profiles}, set(old))
+        additions = ({"heltec_mesh_solar", "heltec_mesh_pocket_v2", "heltec_rc52",
+                      "lilygo_techo_card", "lilygo_t_impulse_plus", "gat562_mesh_watch13",
+                      "meshtiny", "muzi_base", "nano_g2_ultra"} if new_version == "2.4.26" else set())
+        self.assertEqual({p["id"] for p in profiles}, set(old) | additions)
         for profile in profiles:
+            if profile["id"] in additions:
+                self.assertFalse(profile["hardwareQualified"])
+                self.assertIn("bootloaderZip", profile["files"])
+                self.assertEqual(profile["deviceName"], embedded.STABLE_2_4_26_PROFILE_IDENTITIES[profile["id"]][1])
+                continue
             before = old[profile["id"]]
             for key in ("deviceName", "storage", "meshcoreHardware"):
                 self.assertEqual(profile[key], before[key])

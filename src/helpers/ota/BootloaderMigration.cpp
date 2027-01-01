@@ -131,6 +131,18 @@ bool qualified_legacy_hash(const uint8_t digest[32]) {
          (migration_has_legacy && memcmp(digest, migration_legacy_sha256, 32) == 0);
 }
 
+#if defined(OTA_BOOTLOADER_COMPACT_SOURCES) || defined(MESH_GP37_STANDARD_PACK)
+static bool known_compact_source(const uint8_t digest[32]) {
+#ifdef OTA_BOOTLOADER_NO_COMPACT_HISTORY
+  (void)digest;
+  return false;
+#else
+  return migration::legacy_digest_allowed(digest, migration_compact_sha256,
+      sizeof(migration_compact_sha256) / sizeof(migration_compact_sha256[0]));
+#endif
+}
+#endif
+
 // Some normal OTAFIX releases omit INFO_UF2.TXT just like some recovery
 // builds. Only an exact, board-specific release digest can fill that gap.
 // The caller still checks the modern manifest, CRC, identity and layout.
@@ -141,8 +153,7 @@ migration::InstalledVariant reviewed_variant(const uint8_t *boot,
 #ifdef OTA_BOOTLOADER_COMPACT_SOURCES
   if (variant == migration::InstalledVariant::Unknown && installed.present && installed.crc_ok &&
       (memcmp(digest, migration_candidate_sha256, 32) == 0 ||
-       migration::legacy_digest_allowed(digest, migration_compact_sha256,
-          sizeof(migration_compact_sha256) / sizeof(migration_compact_sha256[0]))))
+       known_compact_source(digest)))
     return migration::InstalledVariant::Normal;
 #else
   (void)digest;
@@ -365,8 +376,7 @@ bool bootloader_migration_legacy_s140() {
   // direct MBR dispatch even while the entire SoftDevice is still in flash.
   uint8_t digest[32];
   mh32(digest, reinterpret_cast<const uint8_t *>(migration::BOOT_BASE), migration::BOOT_SIZE);
-  return migration::legacy_digest_allowed(digest, migration_compact_sha256,
-      sizeof(migration_compact_sha256) / sizeof(migration_compact_sha256[0])) && ota_s140_intact();
+  return known_compact_source(digest) && ota_s140_intact();
 }
 
 bool bootloader_migration_can_pack() {

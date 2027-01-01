@@ -315,7 +315,9 @@ class FirmwareCapabilityCheckerTest(unittest.TestCase):
     def test_separate_loaders_do_not_point_to_an_unrelated_release(self):
         for hw, flags, name in [
                 ("GAT562_Mesh_Watch13", 4, "GATW13_DFU"), ("Meshtiny", 4, "MT001_DFU"),
-                ("ThinkNode_M4", 16, "TNM4_DFU"),
+                ("ThinkNode_M4", 16, "TNM4_DFU"), ("wio_wm1110", 16, "WM1110_OTA"),
+                ("Nano_G2_Ultra", 4, "NANOG2_DFU"), ("muzi_base", 4, "MUZIB_DFU"),
+                ("LilyGo_T-Echo_Card", 4, "LTECARD_DFU"), ("LilyGo_T_Impulse_Plus", 4, "LTIMP_DFU"),
                 ("Heltec_mesh_solar", 16, "SOLARINT_DFU"), ("heltec_meshpocket_v2", 16, "MESH_PKT_V2_OTA"),
                 ("heltec_rc52", 16, "RC52_DFU"), ("heltec_rc52_without_display", 16, "RC52_DFU")]:
             with self.subTest(hardware=hw):
@@ -326,7 +328,10 @@ class FirmwareCapabilityCheckerTest(unittest.TestCase):
                     artifacts=self.nrf_dfu(flags, hardware=hw))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 details = manifest["ota_update_requirements"]["lora"]
-                self.assertNotIn("bootloader_release", details)
+                if hw in ("ThinkNode_M4", "wio_wm1110"):
+                    self.assertNotIn("bootloader_release", details)
+                else:
+                    self.assertTrue(details["bootloader_release"].endswith("v0.11.0-OTAFIX2.4.26"))
                 self.assertIn(name, details["bootloader"])
                 if hw == "ThinkNode_M4":
                     self.assertTrue(any("Compile-only" in note for note in details["notes"]))

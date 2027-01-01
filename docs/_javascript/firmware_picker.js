@@ -248,20 +248,24 @@
     "ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_full",
   ]);
 
-  const QSPI_LOADER_NAMES = Object.freeze({
+  // Only this subset shipped in the 2.4.13 QSPI preview.
+  const PREVIEW_QSPI_LOADERS = Object.freeze({
     "lilygo_t-echo_card": "LTECARD_DFU",
     "lilygo_t_impulse_plus": "LTIMP_DFU",
     "muzi_base": "MUZIB_DFU",
     "nano_g2_ultra": "NANOG2_DFU",
   });
 
-  // These boards need their own development loaders. The older public
-  // QSPI preview has no download for either board.
-  const DEVELOPMENT_QSPI_LOADERS = Object.freeze({
+  const QSPI_LOADER_NAMES = Object.freeze({
+    ...PREVIEW_QSPI_LOADERS,
+    "muzi_base_uno": "MUZIB_DFU",
+    "muzi_base_duo": "MUZIB_DFU",
+    "muzi_base_uno_superio": "MUZIB_DFU",
+    "muzi_base_duo_superio": "MUZIB_DFU",
     "gat562_mesh_watch13": "GATW13_DFU",
     "meshtiny": "MT001_DFU",
   });
-  const DEVELOPMENT_SD06_LOADERS = Object.freeze({
+  const INTERNAL_LOADER_NAMES = Object.freeze({
     "wio_wm1110": "WM1110_OTA",
     "heltec_mesh_solar": "SOLARINT_DFU",
     "heltec_meshpocket_v2": "MESH_PKT_V2_OTA",
@@ -1199,7 +1203,7 @@
       const target = String(profile.target || "").toLowerCase();
       // Keep supported roles in older releases until their exact QSPI pair
       // is downloadable. A source-only recipe does not replace a download.
-      if (Object.hasOwn(QSPI_LOADER_NAMES, hardware) || Object.hasOwn(DEVELOPMENT_QSPI_LOADERS, hardware) ||
+      if (Object.hasOwn(QSPI_LOADER_NAMES, hardware) ||
           hardware === "thinknode_m8") {
         const alias = /^_(repeater|room_server|sensor)_lora_ota(?:_no_external_sensors)?(?:-(?:full|reduced)(?:-ota)?)?$/
           .exec(target.slice(hardware.length));
@@ -2462,12 +2466,9 @@
         lora && lora.storage === "external_qspi") {
       if (moduleHardware === "thinknode_m8") {
         notes.push("Use USB to install the M8 application. LoRa installation needs a valid TNM8_DFU bootloader, which is currently unavailable.");
-      } else if (Object.hasOwn(DEVELOPMENT_QSPI_LOADERS, moduleHardware)) {
-        notes.push("LoRa updates require the board-specific " + DEVELOPMENT_QSPI_LOADERS[moduleHardware] +
-          " development bootloader. Back up any data on the onboard flash before changing roles.");
       } else if (Object.hasOwn(QSPI_LOADER_NAMES, moduleHardware)) {
         notes.push("LoRa updates use onboard flash and require the " + QSPI_LOADER_NAMES[moduleHardware] +
-          " bootloader. This firmware keeps the installed bootloader. Hardware testing is pending.");
+          " bootloader. Back up onboard flash before changing roles. Hardware testing is pending.");
       }
     }
     if (moduleHardware === "wio_wm1110" && profile.ota === "lora-receiver") {
@@ -2481,9 +2482,9 @@
       notes.push("M4 internal LoRa OTA, S140 compression and removal are for development testing only. The TNM4_DFU loader is compile-only. No verified factory upgrade is available.");
     } else if (info.platform === "NRF52_PLATFORM" && profile.ota === "lora-receiver" &&
         lora && lora.storage === "internal_flash_and_retained_ram" &&
-        Object.hasOwn(DEVELOPMENT_SD06_LOADERS, moduleHardware)) {
-      notes.push("S140 compression and removal require the role-aware " + DEVELOPMENT_SD06_LOADERS[moduleHardware] +
-        " development bootloader and a matching application. Save the board-specific S140 return file before removal.");
+        Object.hasOwn(INTERNAL_LOADER_NAMES, moduleHardware)) {
+      notes.push("S140 compression and removal require the role-aware " + INTERNAL_LOADER_NAMES[moduleHardware] +
+        " bootloader and a matching application. Save the board-specific S140 return file before removal.");
       notes.push("Back up Companion data before switching to this internal OTA layout.");
     } else if (lora?.s140_recovery === "MOTARL01" && info.platform === "NRF52_PLATFORM" &&
                profile.ota === "lora-receiver") {
@@ -3595,11 +3596,18 @@
           "Ordinary application firmware preserves the installed bootloader. Separate with-bootloader firmware checks its embedded exact-board update after startup. Follow the release's migration instructions if your installed identity needs a recovery bridge."));
       } else if (bootloaderCatalog) {
         const unavailable = unavailableBootloaderForHardware(bootloaderCatalog, loaderHardware, chip);
-        content.appendChild(createElement("p", unavailable ?
-          "No verified OTAFIX " + bootloaderCatalog.version + " bootloader is available for this board. Application-only firmware keeps the installed bootloader. " + unavailable.reason :
-          "No verified bootloader download matches this exact hardware in the current catalog. Check the release notes for board support."));
-        if (unavailable && Object.hasOwn(QSPI_LOADER_NAMES, hardware.toLowerCase())) {
-          const preview = createElement("a", "OTAFIX 2.4.13-preview.1 for " + QSPI_LOADER_NAMES[hardware.toLowerCase()] +
+        if (unavailable?.qualification?.status === "swd-only") {
+          content.appendChild(createElement("p", unavailable.reason));
+          const swd = createElement("a", "Find the separate SWD installer in the OTAFIX " + bootloaderCatalog.version + " release");
+          swd.href = bootloaderCatalog.releaseUrl;
+          content.appendChild(swd);
+        } else {
+          content.appendChild(createElement("p", unavailable ?
+            "No verified OTAFIX " + bootloaderCatalog.version + " bootloader is available for this board. Application-only firmware keeps the installed bootloader. " + unavailable.reason :
+            "No verified bootloader download matches this exact hardware in the current catalog. Check the release notes for board support."));
+        }
+        if (unavailable && Object.hasOwn(PREVIEW_QSPI_LOADERS, hardware.toLowerCase())) {
+          const preview = createElement("a", "OTAFIX 2.4.13-preview.1 for " + PREVIEW_QSPI_LOADERS[hardware.toLowerCase()] +
             " (hardware untested)");
           preview.href = "https://github.com/" + BOOTLOADER_REPO + "/releases/tag/v0.11.0-OTAFIX2.4.13-preview.1";
           content.appendChild(preview);

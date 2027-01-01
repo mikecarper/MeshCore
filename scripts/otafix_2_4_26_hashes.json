@@ -3,13 +3,29 @@
     "image": "88881b7be9842192126b5574fbf2701373848cb9d3352209df465c08f56dc9e2",
     "package": "304d9605a5f23eb39ea4719230d800209640c95527dc0b633301061a7b8b7974"
   },
+  "gat562_mesh_watch13": {
+    "image": "dfcca2204d55c496cbae53c2c6033d8b7e7f9277f7ef046916cfb39c8515b0fc",
+    "package": "47a66debf5addcab0bef708c5b18586edf66e11a019e01eceb21295e8986fdd0"
+  },
   "heltec_mesh_pocket": {
     "image": "0ee88194e16ac7f742c5518ba9c222b4f1c4069974e7601e4b6d47a4c467d509",
     "package": "7976e5c8d45283ad7457fe2178d58b4c9220f6ae78b18f93d4fe5306dae47bd2"
   },
+  "heltec_mesh_pocket_v2": {
+    "image": "728e3f56d1fad21b455cc8508d50dc70836a0163b1315c75ee12209fad48a08f",
+    "package": "1f53cbe59b0520075b6e9ff0b4a60fc9fd4e0735397e974ab3940e52d896153b"
+  },
+  "heltec_mesh_solar": {
+    "image": "dfadbcd55200a6d76ebea030614dab2f3776ba641f8f47898b1fe81f31a89284",
+    "package": "f1237d3838bf569d4063bcc90cfe7abdd5209c12295c99e523ea47bc2bfc6433"
+  },
   "heltec_mesh_tower_v2_sdcard": {
     "image": "dbd432924cf5a456c1505dde90c549d8b0f126c276cc7e4f2894f6adb8acf69c",
     "package": "fc08aef82a442c23c8c3128bc591499a5801a5010941d089e556824bca263508"
+  },
+  "heltec_rc52": {
+    "image": "b8777c003038e241e4b7f2360cc394e4db9407c29a74deec43e9e373e6b0feba",
+    "package": "6cd67f20df36348c6fc80221b46f82e6585588c34a419be4d0ce7a599e5016cc"
   },
   "heltec_t096": {
     "image": "0d5a269e65cb3d4ba8762a2e05b4ca34ac82707f11010f3c3e4e835b39e0fa94",
@@ -27,13 +43,25 @@
     "image": "ec719764c33de35e97e8f0f3da3a05e55a39261e3060016766f6f0922f4fa25b",
     "package": "b95b8d11a967d9759cdedbff8cf04fcfd68446c0dd8d3f62a610ae4c08658020"
   },
+  "lilygo_t_impulse_plus": {
+    "image": "37157367445e10f5248e0c9ba9292617ac2e740120e5dbbacf0916f9b66821bc",
+    "package": "376f91a6bd2a78666785eef1af989704c8f6870d788d6536500f3c421d52f5e6"
+  },
   "lilygo_techo": {
     "image": "b3c01973017f182b004e0394fe80d9fd51a441551fffdc94d6be84e44f9d5dbf",
     "package": "3d419a9723ef40274792f7d33e37685d3dbea98f934ddcaca8819bd75dd7d540"
   },
+  "lilygo_techo_card": {
+    "image": "5b8a927b854519642858c23bdc511c6c38bf55119a26767639a29b179d12f946",
+    "package": "05006d55634bbbb5615eb02be68edb16a35d6ca4f9bafe4832d60175b2861bad"
+  },
   "lilygo_techo_lite": {
     "image": "e8a85bb6f969b29ee3913b852eea8b25a65e9c5a73cd1e3e33a45f10a052d55c",
     "package": "f7c00e4dff37c9e9eb119201fa55af6ec6348aca460c7abfa981bb7a9a387590"
+  },
+  "meshtiny": {
+    "image": "885424522b284d7fba90cfed53634565d417b01d24befad4801505d6c4efa3f2",
+    "package": "51acfb4da2a0ba4b32205b18ed4fee90a9fc74bd19ed0a0ce6d59d644be3591a"
   },
   "meshtracker_x1": {
     "image": "f93b0e8b609857b690df67ebcc14ed47b70b9a75c10985e16357c39cd0819047",
@@ -42,6 +70,14 @@
   "minewsemi_mx25le01": {
     "image": "693d942b4d47a0d91f7a680a2af8b566467e6ade550d31e6654c26740e1e0b4b",
     "package": "f0912220286264326c41e8a7c1e18ebc8f0b32f238f48b415567b17735977d6e"
+  },
+  "muzi_base": {
+    "image": "8fdd6b1d677686cfbbb246aae152a2cbd0b16bd9ea802e798b696b4d7f0a8890",
+    "package": "aafa7b6f65e448b2b5a6e211b73e0cc0f7d049581a6ba36ee3e32b6f9b727983"
+  },
+  "nano_g2_ultra": {
+    "image": "431b3fe36da3cab5e8d22693531aaa2fd6b32c9b4ae19caaa3a1c0d2cfaab2c3",
+    "package": "b84934a9cf1c1a85d53d0a93ba633a6fe62ae6814fa83a9e9d1ac539d00706df"
   },
   "pca10056": {
     "image": "f8dce4fe082d147b5276ce13d2fb0ec888eb4b9dde1e26eaf7dcb860d8a3ee0d",

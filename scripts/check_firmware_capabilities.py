@@ -33,9 +33,13 @@ import sd06
 OTAFIX_RELEASE = "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.11"
 
 
-# These receivers need separate board-specific builds. There is no
-# corresponding download in the old OTAFIX release.
-DEVELOPMENT_LOADERS = {
+# These profiles have no matching download in the original catalog.
+BOARD_LOADERS = {
+    "LilyGo_T_Impulse_Plus": ("external_qspi", "LTIMP_DFU"),
+    "LilyGo_T-Echo_Card": ("external_qspi", "LTECARD_DFU"),
+    "Nano_G2_Ultra": ("external_qspi", "NANOG2_DFU"),
+    **{name: ("external_qspi", "MUZIB_DFU") for name in (
+        "muzi_base", "muzi_base_uno", "muzi_base_duo", "muzi_base_uno_superIO", "muzi_base_duo_superIO")},
     "ThinkNode_M4": ("internal_flash_and_retained_ram", "TNM4_DFU"),
     "wio_wm1110": ("internal_flash_and_retained_ram", "WM1110_OTA"),
     "GAT562_Mesh_Watch13": ("external_qspi", "GATW13_DFU"),
@@ -115,16 +119,17 @@ def nrf52_lora_details(application):
                 raise ValueError("Invalid S140 role record or insufficient recovery space")
             details["s140_recovery"] = "MOTARL01"
             notes.append("S140 compression and removal require internal staging and the matching MOTARL01 loader.")
-    profile = DEVELOPMENT_LOADERS.get(ident.hw_id) if ident else None
+    profile = BOARD_LOADERS.get(ident.hw_id) if ident else None
     if profile and storage == profile[0]:
-        details["bootloader"] = f"Board-specific OTAFIX development loader {profile[1]}"
+        details["bootloader"] = f"Board-specific OTAFIX loader {profile[1]}"
         details.pop("bootloader_release")
         if ident.hw_id == "ThinkNode_M4":
             notes.append("Compile-only OTAFIX profile. The M4 factory upgrade path is unverified. No bootloader download is available.")
         elif ident.hw_id == "wio_wm1110":
             notes.append("First installation uses SWD with a combined S140 7.3.0, OTAFIX and application HEX. Hardware testing is pending.")
         else:
-            notes.append("Install the matching loader separately. Hardware testing is pending.")
+            details["bootloader_release"] = OTAFIX_RELEASE.replace("OTAFIX2.4.11", "OTAFIX2.4.26")
+            notes.append("Use the exact OTAFIX 2.4.26 board profile. Physical testing is pending.")
         if layout.hybrid_ram and "s140_recovery" not in details:
             notes.append("S140 compression and removal require MOTARL01 and a matching recovery record.")
     return details
