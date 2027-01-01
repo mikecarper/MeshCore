@@ -165,6 +165,7 @@ struct Chip : LR2021 {
  // The packet-status wire decoder has its own production-method tests. Keep
  // this fixture focused on preserving the IRQ/FIFO while publishing metadata.
  int16_t readPacketFrequencyErrorHz(int32_t& hz){hz=250;return 0;}
+ int16_t setPreambleLength(uint16_t){return RADIOLIB_ERR_NONE;}
  bool isChipBusy(){return false;}
  @LR_METHODS@
 };
@@ -181,6 +182,8 @@ struct RadioLibWrapper {
  uint32_t getEstAirtimeFor(int){return 75;}
  float _cur_freq=0,_cur_bw=0;
  uint16_t _physical_preamble=0;
+ bool _hop_short_preamble=false;
+ void restoreHopPreamble();
  bool _profile_rxps_suspended=false,_params_valid=false;
  uint8_t _active_profile=0,_cur_sf=0,_cur_cr=0;
 #endif
@@ -425,6 +428,8 @@ int main(){
                  ("void", "onSendFinished")]
         methods = "\n".join(method(wrapper, f"{kind} RadioLibWrapper::{name}(")
                             for kind, name in names)
+        methods += ("\n#if MESH_ENABLE_FHSS\n"
+                    + method(wrapper, "void RadioLibWrapper::restoreHopPreamble(") + "\n#endif\n")
         lr_methods = "\n".join(method(custom, signature) for signature in
                                ("size_t getPacketLength(", "int16_t readData(", "bool isReceiving()", "int16_t startReceive()"))
         if sx126x:

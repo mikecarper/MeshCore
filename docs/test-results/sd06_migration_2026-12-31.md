@@ -1,3 +1,7 @@
+<!-- meshcore-hosted-doc-link:start -->
+<p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/test-results/sd06_migration_2026-12-31/">View this page on MeshCore Docs</a>.</p>
+<!-- meshcore-hosted-doc-link:end -->
+
 # RAK4631 SD06 migration and storage test, 2026-12-31
 
 Development builds from MeshCore `6ee13b2d` with local SD06 changes.

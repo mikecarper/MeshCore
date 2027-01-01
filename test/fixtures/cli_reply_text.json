@@ -1977,18 +1977,18 @@
   ],
   "noncompact_tokens_sha256": {
     "src/helpers/CommonCLI.cpp": "b5b6c806b1157d2f4cadeb10db72e63a2d802f3e30a61242b589a7f0df2c2672",
-    "examples/simple_repeater/MyMesh.cpp": "a2e50e9e7c7c5a8ca54f7cd987a7d46af96eae1a53e9a3295ec0706ebdb61860",
+    "examples/simple_repeater/MyMesh.cpp": "e609306754eeb83e5da89b4ee33cc08baa103b39667fe657770a2789e389089d",
     "src/helpers/RadioProfileCLI.cpp": "90973dc737a6d7ca7961e9261fde5827e9b35221ddccffb69dfba7f09a369c99",
     "src/helpers/WirelessControl.h": "10d9cc08aaa46d17b286aeee77f265145f8635afc64b659e8ae54177a768bea7",
     "src/helpers/PowerSavingDiagnostics.h": "4d9a314c4f7d3c27f284483f29a3ababae30336bc437f959f26538286219a052",
     "src/helpers/FloodAdvertCLI.h": "0f378e4d0f6c3b9b79991068a4b4208139484d2144ee1d7c5094d39043463be4",
     "src/helpers/LedSettings.cpp": "df0681234ca1337148ad59caa935857bc692f98bf18603ca6d099c0382028400",
     "src/helpers/StorageLayout.cpp": "7dbfb566ac4e27e181e2ccdc837a70e91908e1e8bd5af9c3a39e015d41fcd74c",
-    "examples/companion_radio/MyMesh.cpp": "3d6ee969ff2c4548473b85194b43678e685cbacf71fe4f0e5e0c411808c68648",
+    "examples/companion_radio/MyMesh.cpp": "855c28209d8485bf5e55e0908f0f151755b61cbb973a64479039dada45471d70",
     "src/helpers/CommonRadioPrefs.cpp": "5bb8577048d9cfa0c00be5be3d9df7c4d42086d7c8016effd25c490ce6b7be21",
     "examples/companion_radio/CompanionRetry.h": "e0ae10c7b2f778346f4645c4e147d87e1fbc7f8b99484752a8eed914bb21380f",
     "examples/companion_radio/Notifications.cpp": "74983770da7bcdf89af1b3e231bcf8058864e486cb99a425a369db859bd0ae43",
-    "src/helpers/ota/OtaCli.cpp": "0eea43a8bf07e41b72741f5193315b348430599250ecc750d64805026a778591",
+    "src/helpers/ota/OtaCli.cpp": "2280212a49e535050bd3e376e0829be435cce7671d498df6d8df6962e316f7a8",
     "src/helpers/MorseCLI.h": "fd6888f30dace1c4dbe929cc44ff1d5fa4a49b6938e26546fb21233ca7e5dbbb",
     "src/helpers/CarrierWaveCLI.h": "2b071fc64a2d3a6b70eb001d77e228a19ef1be3b7bec2916eb133c5ee12d8978"
   }
