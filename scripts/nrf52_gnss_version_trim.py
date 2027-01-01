@@ -40,6 +40,7 @@ UBX_CACHE = "void SFE_UBLOX_GNSS::processUBXpacket(ubxPacket *msg)\n{"
 # requests, validates checksums and handles ACKs before this cache dispatcher.
 RAK_CACHE_TARGETS = frozenset((
     "RAK_4631_companion_radio_full", "RAK_4631_repeater",
+    "RAK_4631_room_server", "RAK_4631_room_server_ethernet",
     "RAK_4631_repeater_lora_ota_no_external_sensors", "RAK_4631_repeater_unified_lora_ota",
 ))
 
@@ -61,6 +62,28 @@ def rak_cache_dispatch(source):
     return (source[:nav] + "  case UBX_CLASS_NAV:\n" +
             source[pvt:odo].replace("else if", "if", 1) + "    break;\n" +
             source[cfg:tim] + "  }" + source[end:])
+
+
+def rak_ubx_only(source):
+    """Match automatic message allocation to the reviewed NAV-PVT/CFG cache."""
+    # Only the UBX I2C driver is affected. UART NMEA uses MicroNMEA.
+    # Keep the original CFG lengths, pointer checks and command/ACK parser.
+    for function, result in (("checkAutomatic", "result"), ("getMaxPayloadSize", "maxSize")):
+        start = source.index("SFE_UBLOX_GNSS::" + function + "(")
+        nav = source.index("  case UBX_CLASS_NAV:", start)
+        pvt = source.index("    case UBX_NAV_PVT:", nav)
+        odo = source.index("    case UBX_NAV_ODO:", pvt)
+        cfg = source.index("  case UBX_CLASS_CFG:", odo)
+        tim = source.index("  case UBX_CLASS_TIM:", cfg)
+        end = source.index("  return (" + result + ");", tim)
+        source = (source[:nav] + "  case UBX_CLASS_NAV:\n    switch (ID) {\n" +
+                  source[pvt:odo] + "    }\n    break;\n" + source[cfg:tim] + "  }\n" + source[end:])
+    # Neither provider registers a SparkFun text callback or NMEA log.
+    for function in ("logThisNMEA", "processThisNMEA"):
+        begin = source.index("bool SFE_UBLOX_GNSS::" + function + "()\n{")
+        end = source.index("\n}", begin)
+        source = source[:source.index("{", begin) + 1] + "\n  return false;" + source[end:]
+    return source
 
 
 def digest(source):
@@ -90,13 +113,16 @@ def replace_gnss_source(build_env, node):
         return node
     try:
         patched = patched_source(source.read_text(encoding="utf-8"), build_env.get("PIOENV"))
+        if (build_env.get("PIOENV") in RAK_CACHE_TARGETS and
+                build_env.get("MESH_RAK_UBX_ONLY")):
+            patched = rak_ubx_only(patched)
         headers = {}
         for name, expected in HEADERS.items():
             header = (source.parent / name).read_text(encoding="utf-8").replace("\r\n", "\n")
             if digest(header) != expected:
                 raise RuntimeError("changed reviewed SparkFun GNSS header: " + name)
             headers[name] = header
-    except (OSError, UnicodeError, RuntimeError) as error:
+    except (OSError, ValueError, RuntimeError) as error:
         print("nRF52 GNSS trim: ordinary source retained (" + str(error) + ")")
         return node
     destination = Path(build_env.subst("$BUILD_DIR")) / "trimmed-nrf52-gnss" / source.name

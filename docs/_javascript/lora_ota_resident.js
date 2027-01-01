@@ -114,7 +114,8 @@
        choice.id==='packed'?' Bluetooth pauses until the loader restores S140 locally.':'')};
   }
   async function current(job,dest){
-    const residentReply=checks.gpProfile(dest.targetId,dest.hwId) ? await job.remote('ota resident') : null;
+    if(job.inplacePlan?.roleBoard)dest.roleBoard=job.inplacePlan.roleBoard;
+    const residentReply=checks.gpProfile(dest.targetId,dest.hwId,dest.roleBoard) ? await job.remote('ota resident') : null;
     const ramReply=await job.remote('ota ram');
     return {residentReply,ramReply,dest};
   }

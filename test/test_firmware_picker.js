@@ -6,24 +6,61 @@ const path = require("path");
 const vm = require("vm");
 const picker = require("../docs/_javascript/firmware_picker.js");
 
+// A stale test artifact must not create a second normal firmware choice.
+for (const board of ["PCA10056", "RAK_4631", "LilyGo_T-Echo-Lite"]) {
+  const version = "v1.19.0.3-halo-keymind-cascade-dev-1234abcd";
+  for (const suffix of ["", "-full-ota", "-reduced-ota", "-with-bootloader-2.4.25-full-ota",
+                        "-with-bootloader-2.4.26-reduced-ota"]) {
+    const file = target => ({ name: target + suffix + "-" + version + ".uf2" });
+    assert.equal(picker.parseFirmwareAsset(file(board + "_repeater_sd06"), version), null);
+    assert(picker.parseFirmwareAsset(file(board + "_repeater"), version));
+  }
+}
+
 const bootloaderManifest = require("../docs/_data/bootloader_manifest.json");
+for (const sensor of ["full", "reduced"]) {
+  const target = "RAK_4631_repeater_unified_lora_ota-" + sensor;
+  const lora = {storage: "adaptive_internal_or_external_qspi"};
+  const profile = {...picker.parseTargetProfile(target), ota: "lora-receiver",
+    controls: {platform: "NRF52_PLATFORM", updateRequirements: {lora}}};
+  assert(!picker.boardNotes(profile).some(note => note.includes("MOTARL01")));
+  lora.s140_recovery = "MOTARL01";
+  assert(picker.boardNotes(profile).some(note => note.includes("MOTARL01") && note.includes("internal staging")));
+}
 const bootloaderCatalog = picker.buildBootloaderCatalog(bootloaderManifest);
 const manifest2425 = require("../docs/_data/bootloader_2_4_25_manifest.json");
-const release2425 = {
-  tag_name: manifest2425.tag, html_url: manifest2425.releaseUrl,
-  assets: manifest2425.profiles.flatMap(profile => Object.values(profile.files).map(file => ({
-    name: file.name, browser_download_url: file.url, digest: "sha256:" + file.sha256, size: file.size
-  })))
-};
-for (const catalog of [picker.buildBootloaderCatalog(manifest2425),
-                       picker.buildBootloaderCatalog(bootloaderManifest, release2425)]) {
-  const rak = picker.bootloaderForHardware(catalog, "RAK_3401", "nrf52");
-  assert(rak.files.bootloaderZip.url.endsWith("/wiscore_rak3401_auto_bootloader-v0.11.0-OTAFIX2.4.25-bl.zip"));
-  assert(rak.files.zip.url.endsWith("_s140_6.1.1.zip"));
+const manifest2426 = require("../docs/_data/bootloader_2_4_26_manifest.json");
+for (const manifest of [manifest2425, manifest2426]) {
+  const release = {
+    tag_name: manifest.tag, html_url: manifest.releaseUrl,
+    assets: manifest.profiles.flatMap(profile => Object.values(profile.files).map(file => ({
+      name: file.name, browser_download_url: file.url, digest: "sha256:" + file.sha256, size: file.size
+    })))
+  };
+  // Pages syncs the published manifest before building. Check an upgrade
+  // with the last public board map as well as the new offline catalog.
+  assert.throws(() => picker.buildBootloaderCatalog(manifest2425, {...release, draft: true}), /stable/);
+  for (const catalog of [picker.buildBootloaderCatalog(manifest),
+                         picker.buildBootloaderCatalog(manifest2425, release)]) {
+    assert.strictEqual(catalog.profiles.length, 23);
+    for (const expected of manifest.profiles) {
+      const actual = catalog.profiles.find(profile => profile.id === expected.id);
+      assert.deepStrictEqual(actual.files, expected.files, expected.id);
+    }
+    const rak = picker.bootloaderForHardware(catalog, "RAK_3401", "nrf52");
+    assert(rak.files.bootloaderZip.url.endsWith("/wiscore_rak3401_auto_bootloader-" + manifest.tag + "-bl.zip"));
+    assert(rak.files.zip.url.endsWith("_s140_6.1.1.zip"));
+  }
+  // The legacy 2.4.12 snapshot predates X1. Never invent its board mapping.
+  if (bootloaderManifest.version === "2.4.12") {
+    const legacy = picker.buildBootloaderCatalog(bootloaderManifest, release);
+    assert.strictEqual(picker.bootloaderForHardware(legacy, "MeshTracker_X1", "nrf52"), null);
+    assert.strictEqual(picker.bootloaderForHardware(legacy, "RAK_3401", "nrf52").id, "wiscore_rak3401_auto");
+  }
+  const missingDfu = structuredClone(manifest);
+  delete missingDfu.profiles.find(p => p.id === "wiscore_rak3401_auto").files.bootloaderZip;
+  assert.strictEqual(picker.bootloaderForHardware(picker.buildBootloaderCatalog(missingDfu), "RAK_3401", "nrf52"), null);
 }
-const missingDfu = structuredClone(manifest2425);
-delete missingDfu.profiles.find(p => p.id === "wiscore_rak3401_auto").files.bootloaderZip;
-assert.strictEqual(picker.bootloaderForHardware(picker.buildBootloaderCatalog(missingDfu), "RAK_3401", "nrf52"), null);
 
 assert.strictEqual(bootloaderCatalog.profiles.length, 23);
 for (const profile of bootloaderCatalog.profiles) {
@@ -41,6 +78,38 @@ assert(picker.unavailableBootloaderForHardware(bootloaderCatalog, "Heltec_tower_
 assert.strictEqual(picker.bootloaderForHardware(bootloaderCatalog, "RAK_3401", "nrf52").storage, "adaptive");
 assert.strictEqual(picker.bootloaderForHardware(bootloaderCatalog, "RAK_4631", "nrf52").id, "wiscore_rak4631_auto");
 assert.strictEqual(picker.bootloaderForHardware(bootloaderCatalog, "ThinkNode_M8", "nrf52"), null);
+assert.strictEqual(picker.unavailableBootloaderForHardware(
+  picker.buildBootloaderCatalog(manifest2425), "muzi_base", "nrf52").id, "muzi_base");
+for (const [hardware, name] of Object.entries({
+  "LilyGo_T-Echo_Card": "LTECARD_DFU", LilyGo_T_Impulse_Plus: "LTIMP_DFU",
+  GAT562_Mesh_Watch13: "GATW13_DFU", Meshtiny: "MT001_DFU",
+  muzi_base: "MUZIB_DFU", Nano_G2_Ultra: "NANOG2_DFU", ThinkNode_M8: "TNM8_DFU",
+})) {
+  const target = hardware + "_repeater-full";
+  const profile = {...picker.parseTargetProfile(target), ota: "lora-receiver",
+    controls: {platform: "NRF52_PLATFORM", updateRequirements: {lora: {storage: "external_qspi"}}}};
+  assert(picker.boardNotes(profile).some(note => note.includes(name)), hardware);
+  assert(!picker.boardNotes({...profile, controls: {}}).some(note => note.includes(name)));
+}
+for (const [hardware, name] of Object.entries({
+  Heltec_mesh_solar: "SOLARINT_DFU", heltec_meshpocket_v2: "MESH_PKT_V2_OTA",
+  heltec_rc52: "RC52_DFU", heltec_rc52_without_display: "RC52_DFU",
+})) {
+  const target = hardware + "_room_server_lora_ota_no_external_sensors-reduced";
+  const profile = {...picker.parseTargetProfile(target), ota: "lora-receiver",
+    controls: {platform: "NRF52_PLATFORM", updateRequirements: {lora: {storage: "internal_flash_and_retained_ram"}}}};
+  assert(picker.boardNotes(profile).some(note => note.includes(name) && note.includes("S140")), hardware);
+  assert(!picker.boardNotes({...profile, controls: {}}).some(note => note.includes(name)));
+}
+{
+  assert.strictEqual(picker.bootloaderForHardware(bootloaderCatalog, "ThinkNode_M4", "nrf52"), null);
+  const lora = {storage: "internal_flash_and_retained_ram", s140_recovery: "MOTARL01"};
+  const m4 = {...picker.parseTargetProfile("ThinkNode_M4_repeater_lora_ota_no_external_sensors-full"),
+    ota: "lora-receiver", controls: {platform: "NRF52_PLATFORM", updateRequirements: {lora}}};
+  assert(picker.boardNotes(m4).some(note => note.includes("TNM4_DFU") && note.includes("compile-only")));
+  delete lora.s140_recovery;
+  assert(!picker.boardNotes(m4).some(note => note.includes("TNM4_DFU")));
+}
 // An RF-module choice changes application identity, while keeping the exact
 // MCU/flash bootloader. Keep the picker and embedded-resource aliases aligned.
 const m33BootloaderHardware = {

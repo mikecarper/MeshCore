@@ -47,6 +47,19 @@ class InstallerTest(unittest.TestCase):
         self.app = installer.stamp(self.code, LAYOUT, IDENT)
         self.combined = installer.stamp(self.code, LAYOUT, IDENT, PACKAGE)
 
+    def test_role_record_stays_inside_the_permanent_application_hash(self):
+        role = struct.pack("<II", 0x5A340120, 17)
+        for length in (1, 127, 255, 256, 257):
+            code = b"A" * length
+            app = installer.stamp(code, LAYOUT, IDENT, role=role)
+            full = installer.stamp(code, LAYOUT, IDENT, PACKAGE, role=role)
+            self.assertEqual(len(full) % 256, 0)
+            self.assertEqual(ml.permanent_application(full), app)
+            self.assertEqual(app[-96:-80], role + ml.INSTALLER_MARKER)
+            self.assertEqual(app[-48:-40], hashlib.sha256(app[:-56]).digest()[:8])
+        with self.assertRaisesRegex(ValueError, "record size"):
+            installer.stamp(self.code, LAYOUT, IDENT, role=role[:4])
+
     def test_exact_version_and_profile_are_required(self):
         self.assertEqual(set(installer.BUNDLES), set(resources.INSTALLER_VERSIONS))
         for version in resources.INSTALLER_VERSIONS:
@@ -65,17 +78,19 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(inventory.read_bytes()).hexdigest(),
                          "1ee3633d5d3c29bb3ae5b3838d1b911f930633d5c29748391476a98cde2f79d7")
         seen = set()
-        for profile in installer.pins_for("2.4.25"):
+        for profile in installer.pins_for("2.4.26"):
             with self.subTest(profile=profile):
                 hashes = resources.compact_source_hashes(profile)
-                self.assertEqual(len(set(hashes)), 9)
+                self.assertEqual(len(set(hashes)), 10)
                 self.assertEqual(hashes[:5], resources.compact_source_hashes(profile, "2.4.20"))
                 self.assertEqual(hashes[6].hex(), installer.pins_for("2.4.20")[profile]["image"])
                 self.assertEqual(hashes[:7], resources.compact_source_hashes(profile, "2.4.21"))
                 self.assertEqual(hashes[7].hex(), installer.pins_for("2.4.21")[profile]["image"])
                 self.assertEqual(hashes[:8], resources.compact_source_hashes(profile, "2.4.22"))
                 self.assertEqual(hashes[8].hex(), installer.pins_for("2.4.22")[profile]["image"])
-                self.assertNotIn(installer.pins_for("2.4.25")[profile]["image"], (h.hex() for h in hashes))
+                self.assertEqual(hashes[:9], resources.compact_source_hashes(profile, "2.4.25"))
+                self.assertEqual(hashes[9].hex(), installer.pins_for("2.4.25")[profile]["image"])
+                self.assertNotIn(installer.pins_for("2.4.26")[profile]["image"], (h.hex() for h in hashes))
                 self.assertTrue(seen.isdisjoint(hashes))
                 seen.update(hashes)
                 self.assertEqual([h.hex() for h in hashes[3:5]],

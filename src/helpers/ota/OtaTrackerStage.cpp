@@ -110,6 +110,9 @@ bool seek(const void* who, uint32_t pos, uint32_t len) {
 } // namespace
 
 bool supported() {
+#ifdef MOTA_SD06_BOARD
+  if (mota_s140_storage_available()) return false;
+#endif
   if (!ota_bootloader_supports_hybrid(ota_bootloader_ram_caps()) || !ota_bootloader_app_caps().present)
     return false;
   for (uint32_t p = MOTA_NRF52_BL_START; p <= MOTA_NRF52_BL_END - 8; p += 4)

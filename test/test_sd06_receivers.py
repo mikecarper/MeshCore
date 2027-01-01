@@ -77,7 +77,7 @@ class Receivers(unittest.TestCase):
 
     def test_default_storage(self):
         self.assertCountEqual(build.RECEIVERS, sd06.BOARDS)
-        self.assertEqual(len(build.RECEIVERS), 23)
+        self.assertEqual(len(build.RECEIVERS), 28)
         external = {
             "t1000_e": "t1000e_repeater_lora_ota_no_external_sensors",
             "meshtracker_x1": "MeshTracker_X1_repeater",
@@ -178,7 +178,13 @@ class Receivers(unittest.TestCase):
         self.assertEqual(env["board_build.ldscript"], "boards/nrf52840_s140_v6.ld")
         self.assertEqual(int(env["board_upload.maximum_size"]), 0xED000 - (pages + 1) * 4096)
         self.assertIn("${pca10056_repeater_base.build_flags}", receiver["build_flags"])
-        flags = (env["build_flags"] + receiver["build_flags"]).splitlines()
+        radio = "${pca10056_radio.build_flags}"
+        self.assertIn(radio, env["build_flags"].splitlines())
+        companion = config["env:PCA10056_companion_radio_full"]["build_flags"]
+        self.assertIn(radio, companion.splitlines())
+        common = config["pca10056_radio"]["build_flags"]
+        flags = (env["build_flags"] + receiver["build_flags"]).replace(radio, common).splitlines()
+        companion_flags = companion.replace(radio, common).splitlines()
         self.assertIn("${nrf52_qspi_ota.build_flags}", flags)
         self.assertNotIn("${sd06_receiver.build_flags}", flags)
         self.assertFalse(any("MOTA_TARGET_ID" in flag or "OTA_QSPI_BOOTLOADER_UPDATE" in flag for flag in flags))
@@ -189,7 +195,8 @@ class Receivers(unittest.TestCase):
                 "P_LORA_MISO": 46, "P_LORA_SCLK": 47, "SX126X_DIO2_AS_RF_SWITCH": "true",
                 "SX126X_DIO3_TCXO_VOLTAGE": 0, "OTA_QSPI_SCK_FREQUENCY": "NRF_QSPI_FREQ_32MDIV4",
                 "OTA_QSPI_EXPECTED_JEDEC_ID": "0xC22817UL", "OTA_QSPI_EXPECTED_SIZE": "8388608UL"}.items():
-            self.assertEqual([f for f in flags if f.startswith(f"-D {key}=")], [f"-D {key}={value}"])
+            for role_flags in (flags, companion_flags):
+                self.assertEqual([f for f in role_flags if f.startswith(f"-D {key}=")], [f"-D {key}={value}"])
         lab = config["env:" + name + "_sd06"]["build_flags"]
         self.assertIn(f"-D MOTA_TARGET_ID=0x{target:08X}", lab)
         self.assertNotIn("nrf52_qspi_ota", lab)
@@ -231,6 +238,39 @@ class Receivers(unittest.TestCase):
                         write(marker + file, flags, app)
                         with self.assertRaisesRegex(ValueError, "identity"):
                             build.verify(board, path)
+
+    def test_tower_requires_role_aware_auto_layout(self):
+        board = "heltec_mesh_tower_v2_sdcard"
+        recovery, hw, _ = sd06.BOARDS[board]
+        target = ml.target_id_for_env(sd06.TOWER_SD)
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            elf = b"linked image"
+            (path / "firmware.elf").write_bytes(elf)
+            (path / "firmware.memory.json").write_text(json.dumps({
+                "passed": True, "elf_sha256": hashlib.sha256(elf).hexdigest(),
+                "available_internal_bytes": 90000, "required_heap_bytes": 87000}))
+
+            def write(board_id=recovery, flags=48):
+                layout = ml.Nrf52Layout(0x26000, 0xED000, 0xED000, flags)
+                record = board_id.to_bytes(4, "little") + target.to_bytes(4, "little")
+                body = ml.ensure_nrf52_layout(bytes(512) + b"MCRFPK06" + record + ml.INSTALLER_MARKER, layout)
+                image = body + ml.build_endf(body, ml.FwIdent(0x01130003, target, hw))
+                with zipfile.ZipFile(path / "firmware.zip", "w") as out:
+                    out.writestr("manifest.json", json.dumps({"manifest": {"application": {"bin_file": "fw.bin"}}}))
+                    out.writestr("fw.bin", image)
+                firmware = IntelHex()
+                firmware.frombytes(image, offset=0x26000)
+                firmware.write_hex_file(str(path / "firmware.hex"))
+
+            write()
+            self.assertEqual(build.verify(board, path)["storage"], "auto")
+            write(0x5A102320)
+            with self.assertRaisesRegex(ValueError, "marker"):
+                build.verify(board, path)
+            write(flags=1)
+            with self.assertRaisesRegex(ValueError, "layout"):
+                build.verify(board, path)
 
     def test_reject_mismatched_outputs(self):
         with tempfile.TemporaryDirectory() as temp:

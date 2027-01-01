@@ -119,6 +119,42 @@ class GnssVersionTrimTests(unittest.TestCase):
                            text=True, check=True)
             subprocess.run([str(exe)], check=True)
 
+    def test_ubx_only_preserves_pvt_and_configuration_buffers(self):
+        text = ""
+        for method, out in (("checkAutomatic", "result"), ("getMaxPayloadSize", "maxSize")):
+            text += f"""int SFE_UBLOX_GNSS::{method}(int cls, int ID)
+{{
+  int {out} = 0;
+  switch (cls) {{
+  case UBX_CLASS_NAV:
+    switch (ID) {{
+    case UBX_NAV_STATUS: unused(); break;
+    case UBX_NAV_PVT: {out} = 92; break;
+    case UBX_NAV_ODO: unused(); break;
+    }}
+    break;
+  case UBX_CLASS_CFG:
+    {out} = 20;
+    break;
+  case UBX_CLASS_TIM:
+    unused(); break;
+  }}
+  return ({out});
+}}
+"""
+        for method in ("logThisNMEA", "processThisNMEA"):
+            text += "bool SFE_UBLOX_GNSS::" + method + "()\n{\n  return unused();\n}\n"
+        reduced = TRIM.rak_ubx_only(text)
+        self.assertNotIn("unused", reduced)
+        self.assertEqual(reduced.count("case UBX_NAV_PVT:"), 2)
+        self.assertEqual(reduced.count("case UBX_CLASS_CFG:"), 2)
+        self.assertEqual(reduced.count("return false;"), 2)
+        for out in ("result", "maxSize"):
+            for size in (0, 92, 20):
+                self.assertIn(f"{out} = {size};", reduced)
+        with self.assertRaises(ValueError):
+            TRIM.rak_ubx_only(text.replace("case UBX_NAV_PVT:", ""))
+
     def test_both_reviewed_revisions_use_the_same_bounded_transform(self):
         for hash_name in ("SOURCE_SHA256", "SOURCE_2_2_28_SHA256"):
             with self.subTest(revision=hash_name), patch.object(TRIM, hash_name, TRIM.digest(SOURCE)):

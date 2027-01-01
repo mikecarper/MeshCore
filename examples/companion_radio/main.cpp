@@ -353,7 +353,7 @@ static bool isNetworkTerminalActive();
         return ResilientInternalExtraFS::primaryConfig();
       }
       extern "C" uint32_t __flash_arduino_end[];
-      ResilientInternalExtraFS ExtraFS(0xD4000, 0x19000, 128);
+      ResilientInternalExtraFS ExtraFS(0xD4000, mesh::storage::INTERNAL_EXTRAFS_SIZE, 128);
       DataStore store(InternalFS, ExtraFS, rtc_clock);
     #else
       DataStore store(InternalFS, rtc_clock);
@@ -4015,7 +4015,11 @@ void setup() {
 #else
           nullptr,
 #endif
+#if defined(MESHCORE_DUAL_SETTINGS) || defined(MESHCORE_WHOLE_BANKS)
+          true  // Never auto-format an unknown volume at the alternate address.
+#else
           mesh::ota::ota_nrf52_trial_pending()
+#endif
       );
   if (!mesh::storage::internalPrimaryFilesystemReady(primary_fs_boot)) {
     mesh::storage::RamFallbackFileSystem* ram_primary_fs =

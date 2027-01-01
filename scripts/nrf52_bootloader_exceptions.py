@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from nrf52_embedded_bootloader import STABLE_X1_CATALOGS, STABLE_2_4_22, STABLE_2_4_25
+from nrf52_embedded_bootloader import STABLE_X1_CATALOGS, STABLE_2_4_22, STABLE_2_4_26
 
 
 CASCADE_11803 = "v1.18.0.3-halo-keymind-cascade-dev"
@@ -13,7 +13,7 @@ CASCADE_11902 = "v1.19.0.2-halo-keymind-cascade-dev"
 CASCADE_11903 = "v1.19.0.3-halo-keymind-cascade-dev"
 
 # Ordinary firmware must contain the same pins used by the release packager.
-INSTALLER_RELEASES = {CASCADE_11902: STABLE_2_4_22, CASCADE_11903: STABLE_2_4_25}
+INSTALLER_RELEASES = {CASCADE_11902: STABLE_2_4_22, CASCADE_11903: STABLE_2_4_26}
 
 _RAK4631_FULL_STANDALONE = {"RAK_4631_repeater_unified_lora_ota",
                            "RAK_4631_repeater_lora_ota_no_external_sensors"}
@@ -35,6 +35,10 @@ def embedded_sensor_profiles(firmware_version: str | None, target: str,
 
 
 DISPLAY_NAMES = {
+    "GAT562_Mesh_Watch13": "GAT562 Mesh Watch13",
+    "Meshtiny": "MeshTiny",
+    "heltec_rc52": "Heltec RadioCore RC52",
+    "heltec_rc52_without_display": "Heltec RadioCore RC52 without display",
     "heltec_meshpocket_v2": "Heltec MeshPocket V2",
     "Heltec_mesh_solar": "Heltec Mesh Solar",
     "Heltec_tower_v2": "Heltec MeshTower V2",
@@ -45,6 +49,7 @@ DISPLAY_NAMES = {
     "RAK_4631": "RAK4631",
     "ThinkNode_M4": "ThinkNode M4",
     "ThinkNode_M8": "ThinkNode M8",
+    "muzi_base": "Muzi Base Uno and Duo",
     "muzi_base_uno": "Muzi Base Uno",
     "muzi_base_duo": "Muzi Base Duo",
     "wio_wm1110": "Wio WM1110 Dev Kit",

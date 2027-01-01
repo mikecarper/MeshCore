@@ -287,11 +287,11 @@ class FirmwareCapabilityCheckerTest(unittest.TestCase):
         self.assertTrue(manifest["verified"])
         self.assertFalse(manifest["ota_update_verified"])
 
-    def nrf_dfu(self, flags=16, *, receiver=True, corrupt=False):
+    def nrf_dfu(self, flags=16, *, receiver=True, corrupt=False, hardware="", target=0, trailer=b""):
         body = b"OTA: status" + (b"invalid in-place patch geometry" if receiver else b"source only")
         layout = mota.Nrf52Layout(0x26000, 0xED000, 0xED000, flags)
-        body = mota.ensure_nrf52_layout(body, layout)
-        image = body + mota.build_endf(body)
+        body = mota.ensure_nrf52_layout(body + trailer, layout)
+        image = body + mota.build_endf(body, mota.FwIdent(hw_id=hardware, target_id=target))
         if corrupt:
             image = b"X" + image[1:]
         archive = io.BytesIO()
@@ -311,6 +311,47 @@ class FirmwareCapabilityCheckerTest(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertFalse(manifest["ota_update_verified"])
             self.assertNotIn("ota.update.lora", manifest["capabilities"])
+
+    def test_separate_loaders_do_not_point_to_an_unrelated_release(self):
+        for hw, flags, name in [
+                ("GAT562_Mesh_Watch13", 4, "GATW13_DFU"), ("Meshtiny", 4, "MT001_DFU"),
+                ("ThinkNode_M4", 16, "TNM4_DFU"),
+                ("Heltec_mesh_solar", 16, "SOLARINT_DFU"), ("heltec_meshpocket_v2", 16, "MESH_PKT_V2_OTA"),
+                ("heltec_rc52", 16, "RC52_DFU"), ("heltec_rc52_without_display", 16, "RC52_DFU")]:
+            with self.subTest(hardware=hw):
+                result, manifest = self.run_checker(
+                    b"dfu invalid in-place patch geometry", "--platform", "NRF52_PLATFORM",
+                    "--require-ota", "--expect", "ota.update.bluetooth=dfu",
+                    "--expect", "ota.update.lora=invalid in-place patch geometry",
+                    artifacts=self.nrf_dfu(flags, hardware=hw))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                details = manifest["ota_update_requirements"]["lora"]
+                self.assertNotIn("bootloader_release", details)
+                self.assertIn(name, details["bootloader"])
+                if hw == "ThinkNode_M4":
+                    self.assertTrue(any("Compile-only" in note for note in details["notes"]))
+                self.assertEqual(any("MOTARL01" in note for note in details["notes"]), flags == 16)
+
+    def test_s140_requires_the_matching_role_record_and_tracker_loader(self):
+        target = mota.target_id_for_env("MeshTracker_X1_room_server_lora_ota_no_external_sensors")
+        for board, marker in ((0x5A100520, b"MCRFRM01"), (0x5A100520, mota.INSTALLER_MARKER),
+                              (0x5A463120, b"MCRFRM01"), (0x5A100520, b"WRONGTAG")):
+            with self.subTest(board=board, marker=marker):
+                trailer = b"MCRFPK06" + struct.pack("<II", board, target) + marker
+                result, manifest = self.run_checker(
+                    b"dfu invalid in-place patch geometry", "--platform", "NRF52_PLATFORM",
+                    "--require-ota", "--expect", "ota.update.bluetooth=dfu",
+                    "--expect", "ota.update.lora=invalid in-place patch geometry",
+                    artifacts=self.nrf_dfu(48, hardware="MeshTracker_X1", target=target, trailer=trailer))
+                if board != 0x5A100520 or marker == b"WRONGTAG":
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertFalse(manifest["ota_update_verified"])
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                details = manifest["ota_update_requirements"]["lora"]
+                self.assertEqual(details["s140_recovery"], "MOTARL01")
+                self.assertIn("LittleFS", details["bootloader"])
+                self.assertNotIn("RAK", str(details))
 
     def test_nrf52_lora_reports_storage_specific_requirements(self):
         for flags, storage, types in [(16, "internal_flash_and_retained_ram", ["in_place_delta"]),

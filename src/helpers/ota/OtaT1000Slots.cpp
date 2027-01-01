@@ -1,6 +1,9 @@
 #if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && defined(MOTA_T1000_MANUAL_SLOTS)
 
 #include "OtaTrackerSlots.h"
+#ifdef MESHCORE_WHOLE_BANKS
+#include "whole_bank.h"
+#endif
 #include "OtaT1000SlotLayout.h"
 #include "OtaBootSlotHash.h"
 #include "OtaDualBoot.h"
@@ -328,5 +331,30 @@ OtaStore& t1000_boot_slot_store() {
   return store;
 }
 
+#ifdef MESHCORE_WHOLE_BANKS
+bool bank_t1000_block(unsigned index, const wb_block& block, uint32_t& sector) {
+  Flash io;
+  Layout layout;
+  if (!io.open() || index >= 2 * WB_BLOCKS) return false;
+  auto state = t1000_slots::inspect(io, index == 1, &layout);
+  if (index == 1 && state == TrackerSlotState::Ready)
+    state = t1000_slots::sealBlank(io, layout, t1000_slots::extent);
+  const uint32_t start = t1000_slots::capacity - 2 * WB_BLOCKS * WB_PAGE;
+  if (state != TrackerSlotState::Owned || layout.start() > start) return false;
+  if (index == 1) {
+    uint8_t buf[256];
+    for (uint32_t p = start; p < t1000_slots::capacity; p += sizeof buf) {
+      if (!io.read(p, buf, sizeof buf)) return false;
+      for (uint8_t b : buf) if (b != 255) return false;
+      if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+    }
+  }
+  sector = (start + index * WB_PAGE) / 512;
+  const auto* bytes = reinterpret_cast<const uint8_t*>(&block);
+  for (unsigned n = 0; n < WB_PAGE; n += 256)
+    if (!io.program(sector * 512 + n, bytes + n, 256)) return false;
+  return io.identified();
+}
+#endif
 } }
 #endif

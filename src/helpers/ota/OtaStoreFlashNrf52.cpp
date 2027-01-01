@@ -171,10 +171,15 @@ bool OtaStoreFlashNrf52::plan_layout(bool is_full, uint32_t image_size,
     if (!protected_app_end(app_base, stage_ceiling, app_end)) return false;
     uint32_t flash_len = 0, ram_len = 0;
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-    if (app_base != MOTA_PREAPP_END || app_end > RESIDENT_APP_END ||
-        stage_ceiling != MOTA_NRF52_APP_END || image_size > RESIDENT_APP_LIMIT) return false;
+    if ((is_full || resident_update_required()) &&
+        (app_base != MOTA_PREAPP_END || app_end > RESIDENT_APP_END ||
+         stage_ceiling != MOTA_NRF52_APP_END || image_size > RESIDENT_APP_LIMIT)) return false;
 #if defined(MESH_GP37_STANDARD_PACK)
+#if defined(MOTA_SD06_BOARD)
+    if ((is_full || ota_s140_loan) && !ota_resident_pins()) return false;
+#else
     if (!mota_preapp_loader_present() || !ota_resident_pins()) return false;
+#endif
 #elif MOTA_PREAPP_PAGES >= 37
     // A field loader can also boot an ordinary application via S140.
     // Do not lend a single page until this exact running image is paired.
@@ -735,6 +740,24 @@ uint32_t OtaStoreFlashNrf52::spill_address(uint32_t offset) const {
   return pages.address(offset - preapp_bytes());
 }
 
+#if defined(MOTA_PREAPP_PAGES)
+int OtaStoreFlashNrf52::write_preapp(uint32_t address, const void* data, uint32_t len) {
+#if defined(MOTA_SD06_BOARD)
+  // Loan and restore pages cannot overlap staged payload pages. Commit
+  // the sliding page before lending it to NVMC. A later out-of-order
+  // payload write must reload the old bytes instead of filling with FF.
+  if (_pay_idx) {
+    if (!flush_pay()) return -1;
+    _pay_idx = 0;
+    _preserve_payload_pages = true;
+  }
+  return mesh_flash_nrf5x_write_preapp(address, data, len, reinterpret_cast<uint32_t*>(_pay_page));
+#else
+  return mesh_flash_nrf5x_write_preapp(address, data, len);
+#endif
+}
+#endif
+
 bool OtaStoreFlashNrf52::write_spill(uint32_t offset, const uint8_t* data, uint32_t len) {
 #if MOTA_SETTINGS_ENABLED
   if (offset >= spill_bytes() || len > spill_bytes() - offset) return false;
@@ -764,7 +787,7 @@ bool OtaStoreFlashNrf52::write_spill(uint32_t offset, const uint8_t* data, uint3
 #endif
       {
         if (!mota_preapp_span(address, n)) return false;
-        const int written = mesh_flash_nrf5x_write_preapp(address, data, n);
+        const int written = write_preapp(address, data, n);
 #if MOTA_PREAPP_PAGES >= 37
         // Invalidate the cached identity even if the first physical write
         // fails. The next probe distinguishes a torn page from intact S140.
@@ -808,7 +831,7 @@ bool OtaStoreFlashNrf52::write(uint32_t offset, const uint8_t* d, uint32_t len) 
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
     if (_s140 && pos >= RESIDENT_TAIL && pos < _total - sizeof(_trailer)) {
       const uint32_t addr = RESIDENT_TAIL_START + pos - RESIDENT_TAIL;
-      if (mesh_flash_nrf5x_write_preapp(addr, d, n) != (int)n) return fail_io();
+      if (write_preapp(addr, d, n) != (int)n) return fail_io();
       pos += n; d += n;
       continue;
     }

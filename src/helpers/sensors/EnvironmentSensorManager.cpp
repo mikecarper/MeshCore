@@ -4,7 +4,7 @@
 #include "EnvironmentI2CConfig.h"
 #include "NmeaSentenceProbe.h"
 #include <helpers/I2cExpander.h>
-#if defined(OTA_RAK_AUTO_STORE) && defined(RAK_BOARD)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK)) && defined(RAK_BOARD)
 #include "../ota/OtaStoreQspiNrf52.h"
 #endif
 
@@ -1702,7 +1702,7 @@ void EnvironmentSensorManager::applyWisBlockRailPower() {
 
 uint8_t EnvironmentSensorManager::detectWisBlockStorageHolds() {
   uint8_t holds = 0;
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   uint32_t rak_id = 0, w25_id = 0;
   const uint8_t selected = mesh::ota::OtaStoreQspiNrf52::autoDetect();
   mesh::ota::OtaStoreQspiNrf52::autoProbeIds(rak_id, w25_id);
@@ -1767,7 +1767,7 @@ bool EnvironmentSensorManager::isGpsPowered() const {
 // or make a new location provider ...
 #ifdef RAK_WISBLOCK_GPS
 void EnvironmentSensorManager::rakGPSInit() {
-#if defined(OTA_RAK_AUTO_STORE) && defined(RAK_BOARD)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK)) && defined(RAK_BOARD)
   // The 2.54 mm header W25Q16 uses the UART1 and PPS pads. Probe before
   // starting GPS discovery so UART1 never drives a NOR data/clock wire.
   if (mesh::ota::OtaStoreQspiNrf52::headerW25Detected()) {

@@ -202,16 +202,30 @@ class XiaoQspiRecoveryTest(unittest.TestCase):
 #define QSPIFLASH 1
 #define MESH_CONTACT_CACHE 0
 #define MESH_DEBUG_PRINTLN(...) do {} while(0)
+#include <cstring>
+#define LFS_ERR_NOENT -2
+struct lfs_info {};
 struct Fs {
+  const char* stored = nullptr;
+  bool stat_error = false;
+  void _lockFS() {}
+  void _unlockFS() {}
+  Fs* _getFS() { return this; }
   unsigned formats = 0;
   bool ok = true;
   unsigned retained = 0x1234;
   bool format() { ++formats; if (!ok) return false; retained = 0; return true; }
 };
+int lfs_stat(Fs* fs, const char* path, lfs_info*) {
+  if (fs->stat_error) return -5;
+  return fs->stored && !strcmp(fs->stored, path) ? 0 : LFS_ERR_NOENT;
+}
+#include <helpers/nrf52/BootStorageGuard.h>
 struct DataStore {
   Fs* _fs;
   Fs* _fsExtra;
   Fs* _configuredFsExtra;
+  bool _primary_storage_unavailable = false, _volatile_primary_fs = false;
   unsigned reset_calls = 0;
   unsigned _contact_recovery = 9;
   bool _contact_load_incomplete = true, _channel_load_incomplete = true;
@@ -231,6 +245,27 @@ int main() {
   assert(store._prefs_load_incomplete);
 
   store._fsExtra = &extra;
+  primary.stored = "/boot_slots";
+  assert(!store.formatFileSystem());
+  primary.stored = "/boot_slot_txn";
+  assert(!store.formatFileSystem());
+  primary.stored = nullptr;
+  extra.stored = "/mc_fw_slots";
+  assert(!store.formatFileSystem());
+  extra.stored = "/.meshcore-update.mota";
+  assert(!store.formatFileSystem());
+  extra.stored = nullptr;
+  primary.stat_error = true;
+  assert(!store.formatFileSystem());
+  primary.stat_error = false;
+  extra.stat_error = true;
+  assert(!store.formatFileSystem());
+  extra.stat_error = false;
+  assert(primary.formats == 0 && extra.formats == 0 && store.reset_calls == 0);
+  assert(mesh::storage::reservedBootPath("//./mc_fw_slots/0"));
+  assert(mesh::storage::reservedBootPath("/boot_slots"));
+  assert(mesh::storage::reservedBootPath(".meshcore-update.mota"));
+  assert(!mesh::storage::reservedBootPath("/other/boot_slots_2"));
   extra.ok = false;
   assert(!store.formatFileSystem());
   assert(primary.formats == 1 && extra.formats == 1 && store.reset_calls == 1);

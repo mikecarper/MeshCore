@@ -95,6 +95,14 @@ class OtaStoreAdaptiveNrf52 : public OtaStore {
 
   void select() const {
     if (_mode != UNSELECTED) return;
+#if defined(MOTA_SD06_BOARD)
+    // Never redirect a stack restore to media inserted after the reboot.
+    if (mota_s140_storage_available()) {
+      activateInternal();
+      _reason = "S140 recovery";
+      return;
+    }
+#endif
 #if defined(OTA_RAK15002_SD_STORE)
     if (!_prepared) return;
 #endif

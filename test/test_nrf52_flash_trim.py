@@ -337,7 +337,9 @@ char* other(char* destination, const char* source) { return strcpy(destination, 
                 (gps, [packed, compact, "-DMESH_HIL=0"], False),
                 ("RAK_4631_repeater", [compact], True),
                 ("RAK_4631_repeater_unified_lora_ota", [compact], True),
-                ("RAK_4631_repeater_ethernet", [compact], False),
+                ("RAK_4631_repeater_ethernet", [compact], True),
+                ("RAK_4631_repeater_bridge_nrf52", [compact], True),
+                ("RAK_4631_repeater_ethernet", [], False),
                 ("RAK_4631_repeater", [packed], False)):
             with self.subTest(target=target, flags=flags):
                 repeater = BuildEnvironment(BUILD_FLAGS=["-DRAK_4631=1", *flags],

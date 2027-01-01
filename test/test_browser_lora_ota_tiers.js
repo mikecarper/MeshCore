@@ -357,3 +357,92 @@ test('SD06 offers local compression only for its own standard board target',()=>
     assert.throws(()=>plan({...o,residentReply:o.residentReply.replace('PK06','PK05')}),/compression profile/);
   }
 });
+
+test('SD06 role needs matching hardware, EndF, recovery board and live status',()=>{
+  const checks=require('../docs/_javascript/lora_ota_checks.js');
+  const o=sample(244*K);
+  o.info.targetId=o.dest.targetId=0x2FA509C1;
+  const board=0x5A340120, image=Buffer.alloc(256), tail=image.subarray(-96);
+  tail.writeUInt32LE(board,0);
+  tail.writeUInt32LE(o.dest.targetId,4);
+  tail.writeUInt32LE(o.dest.targetId,60);
+  assert.equal(checks.gpProfile(o.dest.targetId,o.dest.hwId),null);
+  assert.equal(checks.roleBoard(image,o.dest.targetId,o.dest.hwId),null);
+  for (const marker of ['MCTail18','MCRFRM01']) {
+    tail.write(marker,8);
+    o.dest.roleBoard=checks.roleBoard(image,o.dest.targetId,o.dest.hwId);
+    assert.equal(o.dest.roleBoard,board);
+    assert.equal(checks.roleBoard(image,o.dest.targetId,'RAK4631'),null);
+    for (const pos of [0,4,8,60]) {
+      tail[pos]^=1;
+      assert.equal(checks.roleBoard(image,o.dest.targetId,o.dest.hwId),null);
+      tail[pos]^=1;
+    }
+    o.residentFiles={};
+    o.plan.packMarker='MCRFPK06';
+    o.residentReply='resident=s140 loan=off preapp=0 lowram=0 restore=local MCRFSD37 MCRFPK06';
+    for (const flags of [16,48]) {
+      o.plan.layoutFlags=flags;
+      assert.equal(plan(o).selected.requiresPack,true);
+    }
+    assert.throws(()=>plan({...o,residentReply:'ERR unsupported'}));
+    for (const storage of [{external:true},{sd:true},{external:true,sd:true}])
+      assert.throws(()=>plan({...o,dest:{...o.dest,...storage}}),/internal nRF52/);
+    assert.throws(()=>plan({...o,plan:{...o.plan,layoutFlags:20}}));
+  }
+});
+
+test('S140 6.1.1 role receivers share the S140 version but require distinct recovery boards',()=>{
+  const checks=require('../docs/_javascript/lora_ota_checks.js');
+  for (const [hwId,board,targetId] of [
+    ['heltec_meshpocket_v2',0x5A102020,0x60F39971],
+    ['Heltec_mesh_solar',0x5A102120,0x42CDF225],
+    ['heltec_rc52',0x5A102220,0xF52BFF30],
+    ['heltec_rc52_without_display',0x5A102220,0x30AA8594],
+    ['Heltec_tower_v2',0x5A000220,0x0A9DBBF0],
+    ['ThinkNode_M4',0x5A101420,0x4984B8A7],
+    ['ThinkNode_M4',0x5A101420,0x4443D1FA],
+  ]) {
+    const o=sample(244*K);
+    Object.assign(o.info,{hwId,targetId});
+    Object.assign(o.dest,{hwId,targetId});
+    const image=Buffer.alloc(256), tail=image.subarray(-96);
+    tail.writeUInt32LE(board,0);
+    tail.writeUInt32LE(targetId,4);
+    tail.write('MCTail18',8);
+    tail.writeUInt32LE(targetId,60);
+    o.dest.roleBoard=checks.roleBoard(image,targetId,hwId);
+    assert.equal(o.dest.roleBoard,board);
+    assert.equal(checks.gpProfile(targetId,hwId,board).app,0x26000);
+    o.residentFiles={};
+    o.plan.packMarker='MCRFPK06';
+    o.residentReply='resident=s140 loan=off preapp=0 lowram=0 restore=local MCRFSD37 MCRFPK06';
+    assert.equal(plan(o).selected.requiresPack,true);
+    assert.throws(()=>plan({...o,residentReply:o.residentReply.replace('s140','absent')}),/S140 has been removed/);
+    for(const other of [0x5A101320,0x5A101420,0x5A100120,0x5A102020,0x5A102120,0x5A102220]){
+      if(other===board)continue;
+      tail.writeUInt32LE(other,0);
+      assert.equal(checks.roleBoard(image,targetId,hwId),null);
+      assert.throws(()=>checks.gpProfile(targetId,hwId,other),/Wrong SD06 recovery board/);
+    }
+  }
+});
+
+
+test('Tower uses the live medium, WM1110 uses S140 7.3.0',()=>{
+  const checks=require('../docs/_javascript/lora_ota_checks.js');
+  const status='target:0a9dbbf0 hw=Heltec_tower_v2 bl:';
+  const self='base_hash=0000000000000000 | maxblk:2048 abi=3 codecs=0x5 | store:';
+  for(const media of ['SD','internal']) {
+    const d=checks.destination(status+media,self+media+' | bootloader:apply OK','1.19.0');
+    assert.equal(d.external,media==='SD');
+    assert.equal(d.sd,media==='SD');
+  }
+  assert.throws(()=>checks.destination(status+'internal',self+'SD | bootloader:apply OK','1.19.0'),/Conflicting/);
+  for(const target of [0x4676AB14,0x090E029E]) {
+    const profile=checks.gpProfile(target,'wio_wm1110',0x5A102320);
+    assert.equal(profile.app,0x27000);
+    assert.equal(profile.limit,688*1024);
+    assert.throws(()=>checks.gpProfile(target,'wio_wm1110',0x5A000220),/Wrong SD06/);
+  }
+});

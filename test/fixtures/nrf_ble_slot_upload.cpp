@@ -109,6 +109,17 @@ bool ota_dual_boot_save(char name,const OtaBootSlot& s) {catalog[name-'A']=s;ret
 bool ota_slot_trial_arm(const OtaBootSlot slots[2]) {
   arm=!memcmp(slots,catalog,sizeof catalog);return arm;
 }
+#ifdef MESHCORE_DUAL_SETTINGS
+bool paired = false;
+bool ota_paired_slots() { return paired; }
+bool ota_pair_supported() { return !paired; }
+bool ota_dual_boot_available() { return eligible && owned; }
+bool ota_pair_slots(const OtaBootSlot& candidate) {
+  catalog[0] = candidate;
+  paired = true;
+  return true;
+}
+#endif
 #include "upload.inc"
 } }
 using namespace mesh::ota;
@@ -150,6 +161,52 @@ int main() {
   auto finish = [&]() {
     Bytes f{0x4b,0x23}; f.insert(f.end(),digest,digest+32); return command(f);
   };
+#ifdef MESHCORE_DUAL_SETTINGS
+  // A stock app has no trial marker, EndF or MeshCore-specific signature.
+  // Bind both saved prefixes and the app base before allocating a writer.
+  Bytes other(512, 0x5a);
+  wr_u32le(other.data(), 0x20010000);
+  wr_u32le(other.data()+4, mota_nrf52_app_base()+101);
+  hash(other.data(),other.size(),digest);
+  Bytes request(50);
+  request[0]=0x4b; request[1]=0x21;
+  wr_u32le(request.data()+2,other.size());
+  memcpy(request.data()+6,digest,32);
+  wr_u32le(request.data()+46,mota_nrf52_app_base());
+  assert(!command(request) && !writers); // No saved B.
+  const auto retained=desc(live,0x10000);
+  catalog[1]=retained;
+  memcpy(request.data()+42,retained.sha256,4);
+  for (int field : {2,38,42,46}) {
+    auto wrong=request; wrong[field]^=1;
+    assert(!command(wrong) && !writers && !paired);
+  }
+  assert(command(request)==6 && writers==1);
+  assert(!command({0x4b,0x22,0,0,0,0,0,0,0,0,0,0,0,0}));
+  assert(command({0x4b,0x24})==6 && !writers);
+  for (int attempt=0;attempt<3;++attempt) {
+    assert(command(request)==6 && writers==1);
+    for (size_t pos=0;pos<other.size();pos+=128) {
+      Bytes f{0x4b,0x22,0,0,0,0};
+      wr_u32le(f.data()+2,pos);
+      f.insert(f.end(),other.begin()+pos,other.begin()+pos+128);
+      assert(command(f)==6 && rd_u32le(answer+2)==pos+128);
+    }
+    if (attempt==0) {
+      corrupt=true; assert(!finish()); corrupt=false;
+    } else if (attempt==1) {
+      catalog[1].offset++; assert(!finish()); catalog[1]=retained;
+    } else {
+      assert(finish()==6 && paired && catalog[0].size==other.size());
+      assert(!memcmp(catalog[0].sha256,digest,32));
+      auto trial=request; trial.resize(38);
+      assert(!command(request) && !command(trial));
+    }
+    assert(!writers && !arm && !ctx.apply_pending && !memcmp(&retained,&catalog[1],sizeof retained));
+    if (attempt<2) assert(!paired && !catalog[0].size);
+  }
+  paired=false; catalog[0]={}; catalog[1]={};
+#endif
   begin(good); assert(!finish() && !arm);
   assert(!command({0x4b,0x24},&stranger) && writers);
   assert(command({0x4b,0x24})==6 && !writers && !arm);

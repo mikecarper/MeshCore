@@ -356,13 +356,15 @@ struct OtaContext {
           strncpy(msg, "refused: invalid staged manifest", 96); msg[95] = 0; return false;
         }
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-        if (mm.target_id != manager.target() || mm.image_size > RESIDENT_APP_LIMIT) {
-          strncpy(msg, "dual-stack app required; use ota resident for stacks", 96);
-          return false;
-        }
-        if (mm.is_full() && !mm.is_bootloader()) {
-          strncpy(msg, "full resident images require ota resident install", 96);
-          return false;
+        if (resident_update_required()) {
+          if (mm.target_id != manager.target() || mm.image_size > RESIDENT_APP_LIMIT) {
+            strncpy(msg, "dual-stack app required; use ota resident for stacks", 96);
+            return false;
+          }
+          if (mm.is_full() && !mm.is_bootloader()) {
+            strncpy(msg, "full resident images require ota resident install", 96);
+            return false;
+          }
         }
 #endif
         if (mm.is_bootloader()) {

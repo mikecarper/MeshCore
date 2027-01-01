@@ -57,6 +57,9 @@ class FakeEnvironment:
         return self.board
 
     def AppendUnique(self, **values):
+        if "SRC_FILTER" in values:
+            self.values.setdefault("SRC_FILTER", []).extend(values["SRC_FILTER"])
+            return
         if "LINKFLAGS" in values:
             self.assert_only_key(values, "LINKFLAGS")
             self.linkflags.extend(values["LINKFLAGS"])
@@ -153,6 +156,79 @@ def c_integer(path, name):
 
 
 class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
+    def test_role_storage_inventory(self):
+        import sys
+        with mock.patch.object(sys, "path", [str(ROOT / "tools/mota"), *sys.path]):
+            import motalib
+            import sd06
+        roles = sd06.role_profiles()
+        self.assertEqual(len(roles), 102)
+        for target, (name, hardware, board) in roles.items():
+            with self.subTest(name=name):
+                self.assertEqual(motalib.hardware_id_for_env(name), hardware)
+                self.assertEqual(motalib.target_id_for_env(name), target)
+                recovery, _, pages = sd06.BOARDS[board]
+                record, _ = sd06.role_record(recovery, target, hardware)
+                self.assertEqual(record, recovery.to_bytes(4, "little") + target.to_bytes(4, "little"))
+                with self.assertRaises(ValueError):
+                    sd06.role_record(recovery ^ 1, target, hardware)
+                suffix = "v6" if pages == 37 else "v7"
+                values = {"build.mcu": "nrf52840", "build.ldscript": f"nrf52840_s140_{suffix}.ld"}
+                flags = "-DENABLE_OTA=1 -DOTA_FLASH_STORE=1"
+                if name in sd06.TOWER_ROLES:
+                    values["build.ldscript"] = "nrf52840_s140_v6_sd_ota.ld"
+                    flags += (" -DHELTEC_TOWER_V2_SDCARD=1 -DOTA_TOWER_AUTO_STORE=1"
+                              " -DOTA_SD_STORE=1 -DOTA_SD_BOOTLOADER_UPDATE=1")
+                for adaptive in (False, True) if name.startswith("RAK_") else (False,):
+                    selected, _ = run_selector(pioenv=name, board_values=values,
+                        flags=flags + (" -DOTA_RAK_AUTO_STORE -DOTA_QSPI_STORE" if adaptive else ""))
+                    defs = dict(d for d in selected.cppdefines if isinstance(d, tuple))
+                    if name in sd06.TOWER_ROLES:
+                        self.assertIn("OTA_HYBRID_RAM_STORE", selected.cppdefines)
+                        self.assertNotIn("OTA_INTERNAL_BOOTLOADER_UPDATE", selected.cppdefines)
+                        self.assertTrue(selected.replacements["LDSCRIPT_PATH"].endswith("_v6_mota64.ld"))
+                    self.assertEqual(int(defs["MOTA_SD06_BOARD"], 0), recovery)
+                    self.assertEqual(int(defs["MOTA_TARGET_ID"], 0), target)
+                    self.assertEqual(defs["MOTA_PREAPP_PAGES"], pages)
+                    self.assertIn("+<helpers/ota/OtaPreApp.c>", selected["SRC_FILTER"])
+
+    def test_release_aliases_select_recovery_on_the_actual_build_environment(self):
+        for base, target, recovery, linker in (
+                ("ThinkNode_M4_repeater", 0x4984B8A7, 0x5A101420, "v6"),
+                ("ThinkNode_M4_room_server", 0x4443D1FA, 0x5A101420, "v6"),
+                ("MeshTracker_X1_repeater", 0xDFAF3348, 0x5A100520, "v7"),
+                ("MeshTracker_X1_room_server", 0x0AB6B419, 0x5A100520, "v7"),
+                ("MeshTracker_X1_sensor", 0xC2C59A26, 0x5A100520, "v7"),
+                ("RAK_4631_room_server_ethernet", 0x96FC4C26, 0x5A463120, "v6"),
+                ("Heltec_tower_v2_room_server", 0xD227FDD4, 0x5A000220, "v6_sd_ota")):
+            with self.subTest(base=base):
+                tower = linker.endswith("_sd_ota")
+                values = {"build.mcu": "nrf52840", "build.ldscript": f"nrf52840_s140_{linker}.ld"}
+                flags = "-DENABLE_OTA=1 -DOTA_FLASH_STORE=1"
+                if tower:
+                    flags += (" -DHELTEC_TOWER_V2_SDCARD=1 -DOTA_TOWER_AUTO_STORE=1"
+                              " -DOTA_SD_STORE=1 -DOTA_SD_BOOTLOADER_UPDATE=1")
+                    with self.assertRaisesRegex(RuntimeError, "unexpected MeshTower"):
+                        run_selector(pioenv=base, board_values=values, flags=flags + " -DMOTA_TARGET_ID=0x0A9DBBF0")
+                selected, _ = run_selector(pioenv=base, board_values=values, requested=not tower,
+                                           flags=flags + f" -DMOTA_TARGET_ID={target:#x}")
+                defs = dict(d for d in selected.cppdefines if isinstance(d, tuple))
+                self.assertNotIn("MOTA_TARGET_ID", defs)
+                self.assertEqual(int(defs["MOTA_SD06_BOARD"], 0), recovery)
+                self.assertEqual(defs["MESH_GP37_STANDARD_PACK"], 1)
+                self.assertIn("OTA_SETTINGS_SPILL", selected.cppdefines)
+                self.assertEqual("OTA_INTERNAL_BOOTLOADER_UPDATE" in selected.cppdefines, not tower)
+
+    def test_role_storage_rejects_cross_board_and_excludes_external(self):
+        values = {"build.mcu": "nrf52840", "build.ldscript": "nrf52840_s140_v6.ld"}
+        flags = "-DENABLE_OTA=1 -DOTA_FLASH_STORE=1"
+        with self.assertRaisesRegex(RuntimeError, "build hardware"):
+            run_selector(pioenv=V6_TARGET, board_values=values,
+                         flags=flags + " -DMOTA_TARGET_ID=0xF7E47568")
+        for extra in ("-DOTA_SEEDER_ONLY", "-DOTA_QSPI_STORE", "-DOTA_SD_STORE"):
+            selected, _ = run_selector(pioenv=V6_TARGET, board_values=values, flags=flags + " " + extra)
+            self.assertNotIn("MOTA_SD06_BOARD", dict(d for d in selected.cppdefines if isinstance(d, tuple)))
+
     def test_x1_slot_linker_requires_actual_external_filesystem_and_full_build(self):
         target = "MeshTracker_X1_companion_radio_usb"
         config = dict(pioenv=target, board_id="seeed-mesh-tracker-x1",
@@ -167,7 +243,10 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
                          dict(board_id="wrong-board"), dict(requested=True)]:
             with self.subTest(override=override), self.assertRaisesRegex(RuntimeError, "external QSPI"):
                 run_selector(**{**config, "flags": flags, **override})
-        for override in [dict(flags=flags + " -UMOTA_X1_LFS_SLOTS"), dict(pioenv="MeshTracker_X1_sensor"),
+        # Sensor is now a receiver. It must reject the Companion's ExtraFS linker.
+        with self.assertRaisesRegex(RuntimeError, "non-ExtraFS"):
+            run_selector(**{**config, "flags": flags, "pioenv": "MeshTracker_X1_sensor"})
+        for override in [dict(flags=flags + " -UMOTA_X1_LFS_SLOTS"),
                          dict(pioenv="MeshTracker_X1_companion_radio_ble"), dict(pioenv="t1000e_companion_radio_usb")]:
             with self.subTest(override=override):
                 untouched, _ = run_selector(**{**config, "flags": flags, **override})
@@ -312,13 +391,19 @@ class Nrf52InternalBootloaderSelectorTest(unittest.TestCase):
             "Heltec_t114": ("room_server", "sensor"),
             "Heltec_t114_without_display": ("room_server",),
             "Mesh_pocket": ("room_server",),
+            "heltec_meshpocket_v2": ("room_server",),
+            "Heltec_mesh_solar": ("room_server",),
+            "heltec_rc52": ("room_server",),
+            "heltec_rc52_without_display": ("room_server",),
             "KeepteenLT1": ("room_server",),
+            "wio_wm1110": ("room_server",),
             "Minewsemi_me25ls01": ("room_server",),
             "ProMicro": ("room_server", "sensor"),
             "ProMicro_m33s": ("room_server", "sensor"),
             "ProMicro_400m33s": ("room_server", "sensor"),
             "t1000e": ("room_server", "sensor"),
             "ThinkNode_M3": ("room_server",),
+            "ThinkNode_M4": ("room_server",),
             "RAK_WisMesh_Tag": ("room_server", "sensor"),
             "R1Neo": ("room_server", "sensor"),
             "GAT562_30S_Mesh_Kit": ("room_server",),
@@ -408,7 +493,7 @@ done
         self.assertEqual(result.returncode, 0, result.stderr)
         for alias, base in zip(aliases, bases):
             with self.subTest(alias=alias):
-                version = "v7" if base.startswith(("t1000e_", "Minewsemi_me25ls01_")) else "v6"
+                version = "v7" if base.startswith(("t1000e_", "Minewsemi_me25ls01_", "wio_wm1110_")) else "v6"
                 environment, _ = run_selector(
                     pioenv=base, requested=True,
                     board_values={"build.mcu": "nrf52840",

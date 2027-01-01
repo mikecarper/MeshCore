@@ -14,7 +14,7 @@ compatible Repeater installations; see
 
 `Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors` is the one
 canonical MeshTower V2 repeater target. Its SD OTA target ID `0A9DBBF0`,
-hardware ID `Heltec_tower_v2`, application layout, and artifact names remain
+hardware ID `Heltec_tower_v2`, application base, and artifact names remain
 unchanged. The required Full and Reduced sensor choices use that same target.
 Existing SD users need no configuration change.
 
@@ -61,8 +61,35 @@ Selection is deferred until OTA use so card probing does not delay USB setup.
 The selected backend stays pinned through the transfer, including a paused or
 failed transfer. Removing a card produces a storage failure; it does not move
 the partial download into internal flash. Use `ota cancel` before selecting
-storage again after changing the card. The fallback uses internal flash only;
-it does not reserve or use the 64 KiB `APPHYBRID` retained-RAM arena.
+storage again after changing the card. Reboot with the new card configuration
+if the previous medium is unavailable.
+
+### S140 on the 1.19.0.3 development receiver
+
+Use the matching `TOWER_V2_OTA` development loader with `MOTARL01` and the
+standard Full or Reduced image for your role. The SD repeater keeps target
+`0A9DBBF0` and the room server keeps `D227FDD4`. Both reserve 64 KiB of
+retained RAM for internal staging. Older combined loaders can still select SD but lack
+the ordinary receiver's S140 recovery capability.
+
+| Condition | Selected medium | S140 controls |
+| --- | --- | --- |
+| Usable microSD | SD | Disabled |
+| Missing or unmountable card, compatible loader | Internal | Optional compression and removal |
+| S140 already compressed or removed | Internal, even after inserting a card | Restore first |
+
+Check `ota self` for `store:internal` and `ota resident` for `MCRFPK06`.
+Media detection alone never changes S140. For local compression use
+`ota resident pack on` and restore with `ota resident pack off`.
+Before `ota resident remove`, make the Tower S140 6.1.1 return archive
+(target `5A000222`, MID `0A058357`) available over LoRa and keep wired
+recovery available. Use `ota resident restore` for that exact return.
+BLE is unavailable until S140 is restored. Confirm `resident=s140 loan=off`
+and reboot with the card inserted to resume SD use.
+
+To reserve RAM for recovery, the development build tracks 64 neighbours,
+indexes up to 32 SD archives and has 40 serving entries. The older SD
+build tracked 254 neighbours and indexed up to 254 archives.
 
 The pin assignment follows the
 [Heltec MeshTower V2 partial reference circuit](https://resource.heltec.cn/download/MeshTower-V2/schematic/MeshTower_V2_Partial_Reference_Circuit.pdf):
@@ -99,7 +126,9 @@ the nRF52840 application region below InternalFS (ending at `0xED000`); SD
 storage does not increase the MCU's executable flash.
 
 For this S140 v6 target, the maximum application image including its `EndF`
-trailer is `0xC7000` bytes (815,104 bytes). To package a full self-update:
+trailer is `0xC7000` bytes (815,104 bytes) for SD-only operation. The
+role-aware receiver must fit within 696 KiB (712,704 bytes) to preserve
+the recovery area. To package a full SD self-update:
 
 ```bash
 motatool build --fw ./Heltec_tower_v2_sdcard-new.hex \
@@ -293,8 +322,8 @@ Completed containers are stored as `/mota/<manifest-id>.mota`. An interrupted
 download remains `/mota/<manifest-id>.part` and resumes when that mOTA is seen
 again. Completed files survive reboot, are enumerated on the first archive
 access or TempRadio window, and are advertised and served directly from SD.
-The SD target supports the protocol maximum served set: its own running
-firmware plus up to 254 archived mOTAs.
+The development receiver can serve its own running firmware plus up to
+32 archived mOTAs.
 
 Automatic capture preserves an 8 MiB free-space reserve for manual
 `/meshcore-ota.mota` installation staging. It stops starting new archive files
@@ -339,7 +368,7 @@ copy that container to:
 
 If two containers have the same Merkle root, they have the same protocol ID
 and cannot both be present. Keep only the intended one. The current SD seeder
-can index up to 254 archived files. A served file must use a logical block size
+can index up to 32 archived files. A served file must use a logical block size
 of at most 1024 bytes and contain at most 2048 blocks; check `block_size` and
 `block_count` in `motatool inspect` when importing unusually large images.
 Files outside that serve geometry are not counted or advertised. If a malformed

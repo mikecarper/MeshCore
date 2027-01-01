@@ -31,6 +31,8 @@ inline Wdt wdt;
                          nor.index("#ifdef MOTA_BOOT_SLOTS_SUPPORTED\nuint32_t OtaStoreQspiNrf52::qspiBootMedia")]
             operations = nor[nor.index("bool OtaStoreQspiNrf52::rawSlotAreaAvailable"):
                              nor.index("#endif\n\nbool OtaStoreQspiNrf52::saveRollback")]
+            operations += nor[nor.index("bool OtaStoreQspiNrf52::saveRollback"):
+                              nor.index("bool OtaStoreQspiNrf52::rawErasePage")]
             sd_ops = sd[sd.index("namespace {\n// Each file is one candidate"):
                         sd.index("#endif // MOTA_BOOT_SLOTS_SUPPORTED")]
             (directory / "media.inc").write_text(bounds + operations + sd_ops)

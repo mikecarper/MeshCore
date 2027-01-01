@@ -1916,7 +1916,7 @@
     if(!destination.nrf||destination.external||destination.sd){
       diagnostics.search.result='Not applicable to this target storage';return false;
     }
-    if(LoraOtaChecks.gpProfile(destination.targetId,destination.hwId)){
+    if(LoraOtaChecks.gpProfile(destination.targetId,destination.hwId,destination.roleBoard)){
       // The paired ABI approves at most the installed app and one replacement.
       // A third hash cannot be used, even for a signed intermediate.
       diagnostics.search.result='Intermediate unavailable on this two-image loader';
@@ -2184,11 +2184,19 @@
                   deltaOptions.runtimeStageCeiling=LoraOtaChecks.internalStage(receiverStatus,self,destination,deltaOptions.runtimeHybridRam);
                   // Build a candidate against the largest potential window.
                   // Its actual admission is checked again by the live session.
-                  const gp=LoraOtaChecks.gpProfile(destination.targetId,destination.hwId);
+                  const board=!destination.sd && packageSigner && LoraOtaChecks.roleBoard(base,current.targetId,current.hwId);
+                  let residentReply;
+                  if(board && board===LoraOtaChecks.roleBoard(input,current.targetId,current.hwId)){
+                    residentReply=await remote('ota resident');
+                    if(/ MCRFPK06$/.test(residentReply.trim())){
+                      destination.roleBoard=deltaOptions.roleBoard=board;
+                    }
+                  }
+                  const gp=LoraOtaChecks.gpProfile(destination.targetId,destination.hwId,destination.roleBoard);
                   if(!destination.sd&&!link.relays?.length&&!link.usesUsbFolderFallback&&!gp)
                     defragProfile=LoraOtaTiers.profile({dest:destination,ramReply:deltaOptions.runtimeHybridRam});
                   if(gp?.name==='GP37'||gp?.name==='GP24'){
-                    const residentReply=await remote('ota resident');
+                    residentReply=residentReply||await remote('ota resident');
                     const p=LoraOtaTiers.profile({dest:destination,ramReply:deltaOptions.runtimeHybridRam,residentReply});
                     deltaOptions.allowSameVersion=p.threeTiers||!!p.packMarker;
                     if(!link.relays?.length&&!link.usesUsbFolderFallback)defragProfile=p;
@@ -2206,7 +2214,7 @@
                 }
               }
               inplacePlan = {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags,
-                fromSize:current.image.length};
+                fromSize:current.image.length, roleBoard:deltaOptions.roleBoard};
             }
           } else await LoraOtaChecks.ensureSequentialTarget(receiverStatus, self, () => remote('get bootloader.ver'));
           checkConnected();
@@ -2286,8 +2294,8 @@
           base:null,image:info.isFull?null:new File([expectedImage],'new-firmware.bin'),inplacePlan:info.isFull?null:inplacePlan};
       }
       checkConnected();
-      if (LoraOtaChecks.gpProfile(info.targetId,info.hwId))
-        inplacePlan=MeshCoreLoraDelta.gpPlan(info,expectedImage);
+      if (LoraOtaChecks.gpProfile(info.targetId,info.hwId,inplacePlan?.roleBoard))
+        inplacePlan=MeshCoreLoraDelta.gpPlan(info,expectedImage,inplacePlan?.roleBoard);
       else if(!inplacePlan && !info.isFull && LoraOtaChecks.internalDelta(info))
         inplacePlan=MeshCoreLoraDelta.importHybridPlan(info,expectedImage);
       if(resumeInputs?.kind==='single' && !await MeshCoreMotaPackage.matchesRecovery(info.blob,{sourceKey:link.sourceKey,targetKey,recovery:readJournal()}))
@@ -2299,10 +2307,10 @@
       });
       // Reject a wrong/corrupt image before changing either radio. A completed
       // installation can also be verified without reopening an update channel.
-      if(['packed','gp24','gp37'].includes(override)&&!LoraOtaChecks.gpProfile(info.targetId,info.hwId))
+      if(['packed','gp24','gp37'].includes(override)&&!LoraOtaChecks.gpProfile(info.targetId,info.hwId,inplacePlan?.roleBoard))
         throw Error('The selected extra storage requires a paired lab application and loader.');
       const previewStorage=async live=>{
-        if(override==='auto'&&$('auto-search').checked&&LoraOtaChecks.gpProfile(info.targetId,info.hwId)?.name==='GP37')
+        if(override==='auto'&&$('auto-search').checked&&LoraOtaChecks.gpProfile(info.targetId,info.hwId,inplacePlan?.roleBoard)?.name==='GP37')
           $('path-estimate').textContent='Two-stage update unavailable. This loader only approves the paired applications.';
         const candidate=await LoraOtaResident.prepare(session,live,{override,inputs,
           render:text=>{$('storage-estimate').textContent=text;}});

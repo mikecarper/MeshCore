@@ -28,7 +28,7 @@ RAW_QSPI = {
 ADAPTIVE = {
     "wiscore_rak3401_auto": "RAK_3401_repeater_unified_lora_ota",
     "wiscore_rak4631_auto": "RAK_4631_repeater_unified_lora_ota",
-    "heltec_mesh_tower_v2_sdcard": "Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors",
+    "heltec_mesh_tower_v2_sdcard": sd06.TOWER_SD,
 }
 REDUCED = {"heltec_t1", "heltec_t096", "heltec_t114", "t1000_e", "wiscore_rak3401_auto",
            "gat562"}
@@ -175,15 +175,20 @@ def verify(board, path, no_media=False, *, internal=False):
     else:
         name = ADAPTIVE[board] if storage == "auto" else base_env(board)
         target = ml.target_id_for_env(name)
-        if b"MCRFPK06" in body or body[:-ml.NRF52_LAYOUT_LEN].endswith(sd06.REMOVAL):
+        tail = body[:-ml.NRF52_LAYOUT_LEN]
+        role = sd06.role_profiles().get(target)
+        if role and role[2] == loader_for(board) and (storage == "auto" or b"MCRFPK06" in body):
+            record, _ = sd06.role_record(sd06.BOARDS[role[2]][0], target, hw)
+            if (b"MCRFPK06" not in body or tail[-16:-8] != record or
+                    tail[-8:] not in (sd06.REMOVAL, ml.INSTALLER_MARKER)):
+                raise ValueError(f"{board} invalid SD06 fallback marker")
+        elif b"MCRFPK06" in body or tail.endswith(sd06.REMOVAL):
             raise ValueError(f"{board} external receiver contains SD06 markers")
         if storage == "qspi":
             flags = ml.NRF52_LAYOUT_FLAG_QSPI
             if board != "pca10056":
                 end = ml.NRF52_BOOT_SCRATCH_START
                 flags |= ml.NRF52_LAYOUT_FLAG_BOOTLOADER_SCRATCH
-        elif board == "heltec_mesh_tower_v2_sdcard":
-            flags = ml.NRF52_LAYOUT_FLAG_SD
         else:
             flags = ml.NRF52_LAYOUT_FLAG_AUTO_STORE | ml.NRF52_LAYOUT_FLAG_HYBRID_RAM
             if board in TRACKERS and (TRACKERS[board] not in body or b"/.meshcore-update.mota" not in body):
@@ -191,6 +196,8 @@ def verify(board, path, no_media=False, *, internal=False):
         # Receivers with internal fallback must also fit the portable app
         # window checked by scripts/check_nrf52_uf2.py, including the EndF.
         limit = (end if storage == "qspi" else ml.NRF52_EXTRAFS_START) - start
+        if role:
+            limit = min(limit, sd06.app_limit(pages))
     layout = ml.Nrf52Layout(start, end, ml.NRF52_APP_END, flags)
     if (not identity or (identity.target_id, identity.hw_id) != (target, hw)
             or ml.parse_nrf52_layout(image) != layout or len(image) > limit):

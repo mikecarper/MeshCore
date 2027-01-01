@@ -105,7 +105,15 @@ extern "C" int flash_nrf5x_write(uint32_t address, const void* data,
 
 #if defined(MOTA_PREAPP_PAGES)
 extern "C" int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data,
-                                              uint32_t length) {
+                                              uint32_t length
+#ifdef MOTA_SD06_BOARD
+                                              , uint32_t* scratch
+#endif
+                                              ) {
+#ifdef MOTA_SD06_BOARD
+  CHECK(scratch && !(uintptr_t(scratch) & 3u));
+  std::memset(scratch, 0xa5, 4096);
+#endif
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
   CHECK(address >= low_start && uint64_t(address) + length <= MOTA_PREAPP_END);
   CHECK(mota_preapp_loader_present() && mota_preapp_no_softdevice());

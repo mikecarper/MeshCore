@@ -79,7 +79,9 @@ class MuziUniversalBuildTests(unittest.TestCase):
         for chip in ("uno", "duo"):
             for role in ("repeater", "room_server"):
                 flags = self.flags("muzi_base_" + chip + "_" + role + "_lora_ota")
-                self.assertEqual(flags["OTA_QSPI_HARDWARE_QUALIFICATION_PENDING"], "1")
+                self.assertNotIn("OTA_QSPI_HARDWARE_QUALIFICATION_PENDING", flags)
+                self.assertEqual(flags["OTA_QSPI_STORE"], "1")
+                self.assertEqual(flags["OTA_QSPI_REQUIRED_LOADER"].strip("'"), '"MUZIB_DFU"')
                 self.assertNotIn("MESH_RADIO_AUTO_FAMILY", flags)
 
     def test_real_variant_compiles_both_irq_pins_without_forcing_flash_geometry(self):

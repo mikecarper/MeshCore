@@ -432,10 +432,12 @@ inline OtaBlCaps ota_bootloader_app_caps() {
   // Tower's SD loader keeps 0x09 for privileged packages. Internal
   // application staging also requires its separate MOTASTOR 0x02 record.
   OtaBlCaps caps = ota_bl_update_caps_scan_aligned(lo, (size_t)(hi - lo), OTA_BL_PROFILE_SD_BOOT_UPDATE);
+#if !defined(OTA_TOWER_AUTO_STORE)
   if (caps.optional_app_storage != OTA_BL_STORAGE_STAGE_CEILING) return OtaBlCaps();
+#endif
   caps.storage_flags |= caps.optional_app_storage;
   return caps;
-#elif MOTA_PREAPP_PAGES >= 37 && defined(GAT562_30S_MESH_KIT)
+#elif MOTA_PREAPP_PAGES >= 37 && defined(GAT562_30S_MESH_KIT) && !defined(MOTA_SD06_BOARD)
   return ota_bl_update_caps_scan_aligned(lo, (size_t)(hi - lo), OTA_BL_PROFILE_INTERNAL_BOOT_UPDATE);
 #else
   return ota_bl_app_caps_scan(lo, (size_t)(hi - lo));
@@ -450,7 +452,7 @@ inline OtaRamCaps ota_bootloader_ram_caps() {
   const uint8_t* lo = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_START;
   const uint8_t* hi = (const uint8_t*)(uintptr_t)MOTA_NRF52_BL_END;
   const auto caps = ota_ram_caps_scan_aligned(lo, (size_t)(hi - lo));
-#if MOTA_PREAPP_PAGES >= 37 && (defined(HELTEC_TOWER_V2) || defined(GAT562_30S_MESH_KIT))
+#if MOTA_PREAPP_PAGES >= 37 && !defined(MOTA_SD06_BOARD) && (defined(HELTEC_TOWER_V2) || defined(GAT562_30S_MESH_KIT))
   if (!caps.resident_pins || !ota_bootloader_app_caps().present) return OtaRamCaps();
 #endif
   return caps;

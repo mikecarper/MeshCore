@@ -15,7 +15,7 @@ def configure():
     project = Path(env["PROJECT_DIR"])
     sys.path.insert(0, str(project / "scripts"))
     from nrf52_embedded_bootloader import catalog_settings, emit_resource, is_ota_receiver
-    from nrf52_embedded_bootloader import INSTALLER_VERSION, INSTALLER_VERSIONS, STABLE_2_4_25, load_manifest, select_profile
+    from nrf52_embedded_bootloader import INSTALLER_VERSION, INSTALLER_VERSIONS, STABLE_2_4_25, STABLE_2_4_26, load_manifest, select_profile
     from nrf52_bootloader_exceptions import INSTALLER_RELEASES
     version = requested or INSTALLER_RELEASES.get(os.environ.get("FIRMWARE_VERSION"), INSTALLER_VERSION)
     from nrf52_flash_trim import flag_defines
@@ -37,8 +37,8 @@ def configure():
     board = env.BoardConfig()
     if str(board.get("build.mcu", "")).lower() != "nrf52840":
         raise RuntimeError("embedded OTAFIX bootloader requires an nRF52840")
-    if flags.get("MESH_GP37_STANDARD_PACK") and version != STABLE_2_4_25:
-        raise RuntimeError("SD06 requires the reviewed OTAFIX 2.4.25 installer")
+    if flags.get("MESH_GP37_STANDARD_PACK") and version not in (STABLE_2_4_25, STABLE_2_4_26):
+        raise RuntimeError("SD06 requires the reviewed OTAFIX 2.4.25 or 2.4.26 installer")
     generated = Path(env.subst("$BUILD_DIR")) / "bootloader-migration-resource"
     cache = Path(env.GetProjectConfig().get("platformio", "cache_dir")) / "meshcore-otafix"
     src_filter = env.get("SRC_FILTER")

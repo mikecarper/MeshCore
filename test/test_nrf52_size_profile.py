@@ -173,7 +173,7 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 for embedded in ("", "2.4.19", "2.4.20", "2.4.21", "2.4.22"):
                     with self.subTest(target=target, profile=profile, embedded=embedded):
                         flags = recipe(target, embedded=embedded, sensor_profile=profile)["flags"]
-                        compact = profile == "full" and not target.endswith("_ethernet")
+                        compact = profile == "full"
                         for option in ("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"):
                             self.assertEqual(option in shlex.split(flags), compact)
 
@@ -185,18 +185,24 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
             with self.subTest(target=target):
                 original = recipe(target, sensor_profile="full")
                 embedded = recipe(target, embedded="2.4.22", sensor_profile="full")
-                raw = target == "RAK_3401_repeater_unified_lora_ota"
+                raw = target in ("RAK_3401_repeater_unified_lora_ota", "RAK_4631_repeater_gps_power")
                 for version in ("2.4.14", "2.4.15", "2.4.16"):
                     previous = recipe(target, embedded=version, sensor_profile="full")
                     added = {"-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1"}
                     if raw:
                         added.update(("-UENV_INCLUDE_BME680_BSEC", "-DMESH_RAK_COMPACT_SENSORS=1"))
-                    if raw or target == "RAK_4631_repeater_gps_power":
+                    if target == "RAK_4631_repeater_ethernet":
+                        added.update(("-DMESH_SOFTWARE_SIGNATURE_VERIFY=1", "-DSFE_UBLOX_REDUCED_PROG_MEM=1",
+                                      "-DSFE_UBLOX_DISABLE_AUTO_NMEA=1"))
+                    if raw or target in ("RAK_4631_repeater_gps_power", "RAK_4631_repeater_ethernet"):
                         added.update(("-DMESH_NRF52_COMPACT_ASSERT=1", "-Wl,--undefined=abort"))
-                    if target == "RAK_4631_repeater_gps_power" or "_room_server_" in target:
+                    if target in ("RAK_4631_repeater_gps_power", "RAK_4631_repeater_ethernet") or "_room_server_" in target:
                         added.update(TIGHT_SLOT_FLAGS)
                         added.add("-DMESH_STM32_COMPACT_PREFS_CORE=1")
-                    if target == "RAK_4631_repeater_gps_power":
+                    if "_room_server_" in target:
+                        added.update(("-DMESH_COMPACT_GPS_MATH=1", "-DSFE_UBLOX_REDUCED_PROG_MEM=1",
+                                      "-DSFE_UBLOX_DISABLE_AUTO_NMEA=1"))
+                    if target in ("RAK_4631_repeater_gps_power", "RAK_4631_repeater_ethernet"):
                         added.update(("-DMESH_COMPACT_GPS_MATH=1", "-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1",
                                       "-DMESH_CLI_COMPACT_REPLIES=1", "-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1",
                                       "-fno-caller-saves", "-fno-tree-dominator-opts", "-fno-reorder-blocks",
@@ -210,14 +216,14 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 room = "_room_server_" in target
                 self.assertEqual("-DMESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, not room)
                 self.assertEqual("-DED25519_COMPACT_SCALAR=1" in flags, room)
-                gps = target == "RAK_4631_repeater_gps_power"
-                self.assertEqual(flags & TIGHT_SLOT_FLAGS, TIGHT_SLOT_FLAGS if gps or room else set())
-                self.assertEqual("-fno-tree-pre" in flags, room or raw or gps)
-                self.assertEqual("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1" in flags, gps)
-                self.assertEqual("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1" in flags, gps)
+                compact = target in ("RAK_4631_repeater_gps_power", "RAK_4631_repeater_ethernet")
+                self.assertEqual(flags & TIGHT_SLOT_FLAGS, TIGHT_SLOT_FLAGS if compact or room else set())
+                self.assertEqual("-fno-tree-pre" in flags, room or raw or compact)
+                self.assertEqual("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1" in flags, compact)
+                self.assertEqual("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1" in flags, compact)
                 self.assertEqual(original["reductions"], embedded["reductions"])
                 self.assertIn("-DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1", flags)
-                self.assertEqual("-DMESH_CLI_COMPACT_REPLIES=1" in flags, gps)
+                self.assertEqual("-DMESH_CLI_COMPACT_REPLIES=1" in flags, compact)
                 self.assertEqual(embedded["uf2_args"], "")
                 self.assertEqual(original["uf2_args"], "--portable")
                 self.assertEqual(original["flags"], embedded["flags"])
@@ -279,7 +285,12 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
                 ordinary = recipe(target, sensor_profile="reduced")
                 self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", ordinary["flags"])
-                self.assertNotIn("-DMESH_COMPACT_GPS_MATH=1", ordinary["flags"])
+                self.assertIn("-DMESH_COMPACT_GPS_MATH=1", ordinary["flags"])
+                self.assertIn("-DMESH_SOFTWARE_SIGNATURE_VERIFY=1", app_flags)
+                self.assertNotIn("-DMESH_SOFTWARE_SIGNATURE_VERIFY=1", ordinary["flags"])
+                for flag in ("-DSFE_UBLOX_DISABLE_AUTO_NMEA=1", "-DSFE_UBLOX_REDUCED_PROG_MEM=1"):
+                    self.assertIn(flag, app_flags)
+                    self.assertIn(flag, ordinary["flags"])
                 self.assertNotIn("-DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1", ordinary["flags"])
                 combined = recipe(target, embedded="2.4.22", sensor_profile="reduced")
                 self.assertEqual(ordinary["flags"], combined["flags"])
@@ -480,6 +491,22 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                     optimizers = [flag for flag in BASE_FLAGS + shlex.split(result["flags"])
                                   if re.fullmatch(r"-O(?:[0-3sgz]|fast)", flag)]
                     self.assertEqual(optimizers[-1], "-Oz")
+
+    def test_internal_bridge_and_gps_receiver_limits(self):
+        for target, slots in (("RAK_3401_repeater_bridge_rs232_serial1", 32),
+                              ("RAK_3401_repeater_bridge_nrf52", 59),
+                              ("RAK_4631_repeater_bridge_nrf52", 59),
+                              ("RAK_4631_repeater_gps_power", 32),
+                              ("Heltec_t096_repeater_bridge_nrf52", 32),
+                              ("Heltec_t114_repeater_bridge_nrf52", 47)):
+            for profile in ("full", "reduced"):
+                with self.subTest(target=target, profile=profile):
+                    result = recipe(target, sensor_profile=profile)
+                    flags = shlex.split(result["flags"])
+                    self.assertIn(f"-DFLOOD_PACKET_FILTER_SLOTS={slots}", flags)
+                    self.assertEqual("-DOTA_FETCH_PIPELINE=1" in flags,
+                                     profile == "full" or not target.startswith("Heltec_t096"))
+                    self.assertNotIn("MESH_MIN_RUNTIME_HEAP", result["flags"])
 
     def test_rak3401_internal_full_sensors_fit_with_59_flood_rules(self):
         target = "RAK_3401_repeater_lora_ota_no_external_sensors"

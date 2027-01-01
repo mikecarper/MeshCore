@@ -99,6 +99,10 @@ public:
 };
 class OtaStoreSdNrf52 : public FakeStore {
 public:
+#ifdef MOTA_SD06_BOARD
+#define MOTA_TOWER_SD_SLOT_SCRATCH 1
+  ExternalSlotBuffers* _slot_scratch = nullptr;
+#endif
   OtaStoreSdNrf52() : FakeStore(sd_medium) { ++auth_clears; }
   bool probeMedia() { ++media.probes; return media.present && media.mountable; }
   void clear() override { ++media.clear_calls; total = 0; media.staged = false; }
@@ -149,6 +153,35 @@ static void manifest(Medium& m, uint8_t flags = 0) {
   p[56] = flags & MFLAG_FULL ? CODEC_FULL : CODEC_DETOOLS_INPLACE;
   m.total = boot ? 41330u : 278u;
 }
+#ifdef MOTA_SD06_BOARD
+static void recovery() {
+  defaults();
+  OtaStoreTowerNrf52 store;
+  assert(store.selectStorage() && store.usesExternal() && !store.canStartS140Loan());
+  assert(store.sdStore()._slot_scratch);
+  store.resetSelection();
+  assert(!store.sdStore()._slot_scratch);
+  sd_medium.present = false;
+  assert(store.selectStorage() && store.usesInternal() && store.canStartS140Loan());
+  sd_medium.present = true;
+  assert(!store.canStartS140Loan() && store.usesInternal());
+  store.resetSelection();
+  loan = true;
+  const int probes = sd_medium.probes;
+  assert(store.selectStorage() && store.usesInternal() && probes == sd_medium.probes);
+  assert(!store.plan_layout(true, 1024, 209, 64, false)); // packed
+  removed = true;
+  assert(!store.plan_layout(true, 0xA000, 365, 0xA000, true));
+  assert(store.plan_layout(true, 1024, 209, 64, false));
+  manifest(flash_medium, MFLAG_FULL);
+  assert(!store.reopen());
+  matching_return = true;
+  assert(store.reopen());
+  store.resetSelection();
+  removed = loan = false;
+  assert(store.selectStorage() && store.usesExternal() && store.sdStore()._slot_scratch);
+}
+#endif
 static void startup() {
   OtaStoreTowerNrf52 store;
   assert(sd_medium.constructors == 1 && flash_medium.constructors == 0 && auth_clears == 1);
@@ -300,6 +333,9 @@ int main(int argc, char** argv) {
   else if (!strcmp(argv[1], "resume-internal")) resume(true);
   else if (!strcmp(argv[1], "cancel")) cancellation();
   else if (!strcmp(argv[1], "management")) management();
+#ifdef MOTA_SD06_BOARD
+  else if (!strcmp(argv[1], "recovery")) recovery();
+#endif
   else return 2;
 }
 '''
@@ -373,15 +409,34 @@ static void sha256(uint8_t*, size_t, const uint8_t*, int, const uint8_t*, int);
         cls.temp.cleanup()
 
     @classmethod
-    def compile(cls, header, name):
+    def compile(cls, header, name, *extra):
         (cls.work / "OtaStoreTowerNrf52.h").write_text(header)
         exe = cls.work / name
         subprocess.run([cls.compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
                         "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                        *FLAGS, "-I", str(cls.work), "-I", str(OTA),
+                        *FLAGS, *extra, "-I", str(cls.work), "-I", str(OTA),
                         str(cls.work / "test.cpp"), str(OTA / "MotaContainer.cpp"),
                         "-o", str(exe)], check=True, capture_output=True, text=True)
         return exe
+
+    def test_loan_recovery_stays_internal_after_card_insertion(self):
+        (self.work / "OtaResident.h").write_text("""
+#pragma once
+#include "MotaContainer.h"
+namespace mesh { namespace ota {
+struct ExternalSlotBuffers { unsigned char bytes[16]; };
+static bool loan, removed, matching_return;
+inline bool mota_s140_storage_available() { return loan; }
+inline bool mota_full_loan() { return removed; }
+inline uint32_t resident_destination() { return 11; }
+inline bool resident_manifest(const MotaManifest& m, uint32_t id) {
+  return matching_return && m.target_id == id && m.is_full() && !m.is_bootloader();
+}
+} }
+""")
+        (self.work / "OtaSlotDeflate.h").write_text("")
+        exe = self.compile(self.header, "sd06", "-DMOTA_SD06_BOARD=0x5A000220")
+        subprocess.run([str(exe), "recovery"], check=True)
 
     def test_selection_and_transfer_boundaries(self):
         for scenario in ("startup", "primary", "missing", "unmountable", "legacy",
@@ -421,8 +476,8 @@ static void sha256(uint8_t*, size_t, const uint8_t*, int, const uint8_t*, int);
              "OtaStoreTowerNrf52() { selectStorage(); }", "startup"),
             ("legacy-fallback", "sd_profile && caps.optional_app_storage == OTA_BL_STORAGE_STAGE_CEILING",
              "sd_profile", "legacy"),
-            ("internal-full", "_mode == INTERNAL_MODE && (full || bootloader)",
-             "false", "missing"),
+            ("internal-full", "_mode == INTERNAL_MODE && ((full && !returning) || bootloader)",
+             "_mode == INTERNAL_MODE && (returning || bootloader)", "missing"),
             ("missing-layout", "_mode == INTERNAL_MODE && !_layout_accepted",
              "false", "missing"),
             ("resume-identity", "reopened && resumeMatches(mid, target)",

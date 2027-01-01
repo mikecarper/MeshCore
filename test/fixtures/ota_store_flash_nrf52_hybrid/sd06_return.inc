@@ -24,11 +24,21 @@ int main(int argc, char** argv) {
     std::memcpy(marker, loader_markers, 24);
     std::memcpy(marker + 24, S140_SHA256, 32);
     std::memset(marker + 56, 0xa1, 32);
-    wr_u32le(marker + 88, MOTA_TARGET_ID);
+    wr_u32le(marker + 88, MOTA_SD06_RECOVERY_ID);
   }
   ota_s140_loan = ota_full_loan = true;
   CHECK(!mota_full_loan() && !resident_destination());
   std::memcpy(marker + 92, "MOTARM01", 8);
+#ifdef MOTA_SD06_BOARD
+  // 2.4.25 can start a role via S140 but cannot grant it a loan.
+  std::memset(marker + 100, 0xff, 8);
+  CHECK(!mota_preapp_loader_present() && !mota_full_loan() && !ota_resident_pins());
+  std::memcpy(marker + 100, "MOTARL01", 8);
+  wr_u32le(marker + 88, MOTA_TARGET_ID);
+  CHECK(!mota_preapp_loader_present() && !ota_resident_pins());
+  wr_u32le(marker + 88, MOTA_SD06_BOARD);
+  CHECK(RESIDENT_S140 == MOTA_SD06_BOARD + 2 && RESIDENT_BOARD == MOTA_TARGET_ID);
+#endif
   CHECK(mota_full_loan() && resident_destination() == RESIDENT_S140);
   char reply[160];
   ota_ram_caps_reply(reply, sizeof(reply), ota_bootloader_ram_caps());
@@ -52,8 +62,15 @@ int main(int argc, char** argv) {
   CHECK(store.plan_layout(true, payload, header, payload, false) && store.begin(total));
   CHECK(store.write_start() == 0xDF000 && !store.is_hybrid() && store.set_meta_size(header));
   CHECK(store.write(0, bytes.data(), header) && store.write(total - 5, MOTA_TRAILER, 5));
-  for (unsigned pos = header; pos < header + payload; pos += 1024)
+  for (unsigned pos = header; pos < header + payload; pos += 1024) {
     CHECK(store.write(pos, bytes.data() + pos, 1024));
+#ifdef MOTA_SD06_BOARD
+    // Revisit the partially written payload page after the scratch buffer
+    // has been reused for the first out-of-order SoftDevice tail block.
+    if (pos == header + 4096)
+      CHECK(store.write(RESIDENT_TAIL, bytes.data() + RESIDENT_TAIL, 1024));
+#endif
+  }
   CHECK(store.finalize() && store.read(0, copy.data(), total) && bytes == copy);
   CHECK(!std::memcmp(g_tail + 13 * 4096, &bytes[header + 13 * 4096], payload - 13 * 4096));
   for (unsigned i = 0; i < 13 * 4096; ++i) CHECK(g_tail[i] == 0xff);

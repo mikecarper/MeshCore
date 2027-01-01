@@ -10,7 +10,7 @@
 #endif
 
 #if defined(NRF52_PLATFORM) && defined(ENABLE_OTA) && (!defined(OTA_SEEDER_ONLY) || defined(MOTA_MANUAL_COMPANION_SLOTS)) && \
-    (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE) || defined(MOTA_TRACKER_SLOTS))
+    (defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE) || defined(MOTA_TRACKER_SLOTS) || defined(MOTA_MANUAL_NOR))
 #define MOTA_BOOT_SLOTS_SUPPORTED 1
 #endif
 
@@ -46,6 +46,14 @@ static_assert(sizeof(OtaBootSlot) == 44 && offsetof(OtaBootSlot, sha256) == 12,
 // Internal storage is authoritative. A cleanly absent file yields two empty
 // slots. An I/O or integrity failure refuses writes to potentially owned media.
 bool ota_read_boot_slots(OtaBootSlot slots[2]);
+
+inline bool sd_boot_storage_clear() {
+  OtaBootSlot slots[2];
+  if (!ota_read_boot_slots(slots)) return false;
+  for (const auto& slot : slots)
+    if (slot.size && uint8_t(slot.media) == GPREGRET2_OTA_STAGE_SD) return false;
+  return true;
+}
 
 bool ota_external_slot_deflate_supported();
 

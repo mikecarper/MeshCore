@@ -21,15 +21,19 @@ class BootSlotJournalTests(unittest.TestCase):
         # Map the device's physical page to an ordinary byte array in this host process.
         code = code.replace("reinterpret_cast<const uint32_t*>(page)", "flash_words(page)")
         code = code.replace("reinterpret_cast<const volatile uint32_t*>(page)", "flash_words(page)")
+        code = code.replace("reinterpret_cast<const uint8_t*>(addr)", "loader_bytes(addr)")
+        code = code.replace("reinterpret_cast<const uint8_t*>(first)", "reinterpret_cast<const uint8_t*>(reserved)")
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             (folder / "journal.inc").write_text(code)
             for ceiling, flags in (("0xD4000", []), ("0xED000", []),
-                                   ("0xED000", ["-DMOTA_X1_LFS_SLOTS=1"])):
+                                   ("0xED000", ["-DMOTA_X1_LFS_SLOTS=1"]),
+                                   ("0xD4000", ["-DMESHCORE_DUAL_SETTINGS=1"]),
+                                   ("0xED000", ["-DMESHCORE_DUAL_SETTINGS=1"])):
                 binary = folder / ("journal" + ceiling)
                 subprocess.run([
                     cxx, *flags, "-DCOMPANION_RADIO_FULL=1", "-std=c++17", "-Wall", "-Wextra", "-Werror",
-                    "-DMOTA_NRF52_TEST_APP_BASE=0x26000", "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=" + ceiling,
+                    "-DMOTA_NRF52_TEST_APP_BASE=" + ("0x27000" if flags else "0x26000"), "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=" + ceiling,
                     "-I", str(folder), "-I", str(OTA), "-I", str(ROOT / "src"),
                     str(ROOT / "test/fixtures/nrf_boot_slot_journal.cpp"), "-o", str(binary),
                 ], check=True)

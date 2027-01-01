@@ -4,6 +4,9 @@
 
 #include <Arduino.h>
 #include <SdFat.h>
+#ifdef MESHCORE_WHOLE_BANKS
+#include "whole_bank.h"
+#endif
 #include <SPI.h>
 #include <new>
 #include <stdlib.h>
@@ -185,6 +188,12 @@ void OtaStoreSdNrf52::resetStoreState() {
 
 bool OtaStoreSdNrf52::beginCardOnly() {
   _error[0] = 0;
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  if (!sd_boot_storage_clear()) {
+    fail("SD boot slots reserved or unreadable");
+    return false;
+  }
+#endif
   if (!acquireBus()) return false;
   resetStoreState();
   ota_sd_prepare_chip_select();
@@ -198,8 +207,40 @@ bool OtaStoreSdNrf52::beginCardOnly() {
     resetStoreState(); releaseBusClaim();
     return false;
   }
+  // A different card can contain saved images absent from this radio's
+  // internal catalog. Refuse card-wide erase even with the CLI force flag.
+  if (_sd->volumeBegin() && _sd->exists("/meshcore-boot")) {
+    fail("SD contains saved firmware");
+    _sd->end();
+    releaseBusClaim();
+    return false;
+  }
   return true;
 }
+
+#ifdef MESHCORE_WHOLE_BANKS
+OtaSdFile* OtaStoreSdNrf52::bankOpen(uint32_t& first) {
+  if (!mount()) return nullptr;
+  const uint32_t bytes = 2 * WB_BLOCKS * WB_PAGE;
+  uint32_t end;
+  OtaSdFile* f = new (std::nothrow) OtaSdFile;
+  if (f && f->open("/MCBANKS.BIN", O_RDWR | O_CREAT | O_EXCL) &&
+      f->preAllocate(bytes) && f->contiguousRange(&first, &end) &&
+      first >= 16 && end >= first && end - first >= bytes / 512 - 1) return f;
+  bankClose(f);
+  return nullptr;
+}
+
+bool OtaStoreSdNrf52::bankWrite(OtaSdFile* f, unsigned index, const void* data) {
+  return f && index < 2 * WB_BLOCKS && f->seekSet(WB_PAGE * index) &&
+         f->write(data, WB_PAGE) == WB_PAGE && (index || f->sync());
+}
+
+void OtaStoreSdNrf52::bankClose(OtaSdFile* f) {
+  if (f) f->close();
+  delete f;
+}
+#endif
 
 bool OtaStoreSdNrf52::mount() {
   if (_mounted) return busAccessAllowed();
@@ -223,8 +264,8 @@ bool OtaStoreSdNrf52::formatCard(MainBoard& board) {
 #ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
   if (uploading) { fail("SD firmware upload active"); return false; }
 #endif
-  clear_sd_auth_record();
   if (!beginCardOnly()) return false;
+  clear_sd_auth_record();
 
   board.serviceWatchdog();
   if (!_sd->format()) {
@@ -250,8 +291,8 @@ bool OtaStoreSdNrf52::eraseCard(MainBoard& board) {
 #ifdef MOTA_BOOT_SLOT_UPLOAD_SUPPORTED
   if (uploading) { fail("SD firmware upload active"); return false; }
 #endif
-  clear_sd_auth_record();
   if (!beginCardOnly()) return false;
+  clear_sd_auth_record();
 
   SdCard* card = _sd->card();
   const uint32_t sector_count = card ? card->sectorCount() : 0;
@@ -527,7 +568,7 @@ bool OtaStoreSdNrf52::allocateSlotFile(OtaSdFile& file, const char* path, uint32
 bool OtaStoreSdNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
                                    const OtaBootSlot slots[2], OtaBootSlot& saved) {
   ExternalSlotEncoder encoder;
-#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+#if defined(MOTA_RAK_SD_SLOT_SCRATCH) || defined(MOTA_TOWER_SD_SLOT_SCRATCH)
   if (!_slot_scratch) return false;
 #endif
   if (uploading || !image || !slots ||
@@ -564,7 +605,7 @@ bool OtaStoreSdNrf52::saveBootSlot(const uint8_t* image, uint32_t size,
 }
 
 bool OtaStoreSdNrf52::checkBootSlot(const OtaBootSlot& slot, bool check_hash) {
-#ifdef MOTA_RAK_SD_SLOT_SCRATCH
+#if defined(MOTA_RAK_SD_SLOT_SCRATCH) || defined(MOTA_TOWER_SD_SLOT_SCRATCH)
   if (!_slot_scratch) return false;
 #endif
   if (!slot.size || !slot.offset || uint8_t(slot.media) != GPREGRET2_OTA_STAGE_SD ||

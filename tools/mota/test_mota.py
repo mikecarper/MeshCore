@@ -60,11 +60,37 @@ def test_internal_bootloader_target_wiring_is_central_and_not_duplicated():
     # every name fixed so an unrelated target cannot silently acquire the
     # retained-RAM / internal-bootloader-update layout.
     sd06_profiles = {
+        "PCA10056_repeater_sd06": ("pca10056", "pca10056"),
         "RAK_4631_repeater_sd06": ("rak4631", "wiscore_rak4631_auto"),
         "LilyGo_T-Echo-Lite_repeater_sd06": ("lilygo_techo_lite", "lilygo_techo_lite"),
     }
     expected_inventory = {
         *sd06_profiles,
+        "GAT562_Mesh_Tracker_Pro_repeater",
+        "heltec_meshpocket_v2_repeater_lora_ota_no_external_sensors",
+        "heltec_meshpocket_v2_repeater",
+        "heltec_meshpocket_v2_room_server_lora_ota_no_external_sensors",
+        "heltec_meshpocket_v2_room_server",
+        "Heltec_mesh_solar_repeater_lora_ota_no_external_sensors",
+        "Heltec_mesh_solar_repeater",
+        "Heltec_mesh_solar_room_server_lora_ota_no_external_sensors",
+        "Heltec_mesh_solar_room_server",
+        "heltec_rc52_repeater_lora_ota_no_external_sensors",
+        "ThinkNode_M4_repeater",
+        "ThinkNode_M4_repeater_lora_ota_no_external_sensors",
+        "ThinkNode_M4_room_server",
+        "ThinkNode_M4_room_server_lora_ota_no_external_sensors",
+        "wio_wm1110_repeater",
+        "wio_wm1110_repeater_lora_ota_no_external_sensors",
+        "wio_wm1110_room_server",
+        "wio_wm1110_room_server_lora_ota_no_external_sensors",
+        "heltec_rc52_repeater",
+        "heltec_rc52_room_server_lora_ota_no_external_sensors",
+        "heltec_rc52_room_server",
+        "heltec_rc52_without_display_repeater_lora_ota_no_external_sensors",
+        "heltec_rc52_without_display_repeater",
+        "heltec_rc52_without_display_room_server_lora_ota_no_external_sensors",
+        "heltec_rc52_without_display_room_server",
         "Heltec_tower_v2_repeater_lora_ota_no_external_sensors",
         "Heltec_t096_repeater_lora_ota_no_external_sensors",
         "Heltec_t096_repeater_bridge_rs232_lora_ota_no_external_sensors",
@@ -122,6 +148,18 @@ def test_internal_bootloader_target_wiring_is_central_and_not_duplicated():
         "RAK_WisMesh_Tag_repeater_lora_ota_no_external_sensors",
         "MeshTracker_X1_repeater",
         "MeshTracker_X1_room_server",
+        "MeshTracker_X1_sensor",
+        "MeshTracker_X1_repeater_lora_ota_no_external_sensors",
+        "MeshTracker_X1_room_server_lora_ota_no_external_sensors",
+        "MeshTracker_X1_sensor_lora_ota_no_external_sensors",
+        "Heltec_t096_repeater_bridge_nrf52",
+        "Heltec_t114_repeater_bridge_nrf52",
+        "ProMicro_repeater_bridge_nrf52",
+        "RAK_3401_repeater_bridge_nrf52",
+        "RAK_3401_repeater_bridge_rs232_serial1",
+        "RAK_4631_repeater_bridge_nrf52",
+        "RAK_4631_repeater_ethernet",
+        "RAK_4631_repeater_gps_power",
         "GAT562_30S_Mesh_Kit_repeater",
         "GAT562_30S_Mesh_Kit_room_server",
         "Heltec_t114_repeater",
@@ -1944,12 +1982,18 @@ def test_meshtower_sd_bootloader_profile_builds_the_same_exact_identity():
     assert ml.verify(parsed, expect_pub=ml.ed25519_public_bytes(priv)) == []
 
 
-def test_meshtower_sd_bootloader_build_flag_is_exact_target_only():
+def test_meshtower_sd_bootloader_build_flag_is_receiver_only():
     root = Path(__file__).resolve().parents[2]
     text = (root / "variants/heltec_tower_v2/platformio.ini").read_text(encoding="utf-8")
-    section = text.split(
-        "[env:Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors]", 1)[1]
-    section = section.split("[env:", 1)[0]
+    import configparser
+    config = configparser.ConfigParser(interpolation=None)
+    config.read_string(text)
+    assert {name for name in config if config[name].get("extends") == "Heltec_tower_v2_sdcard"} == {
+        "env:Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors",
+        "env:Heltec_tower_v2_room_server",
+    }
+    section = config["Heltec_tower_v2_sdcard"]["build_flags"]
+    assert text.count("-D OTA_SD_BOOTLOADER_UPDATE=1") == 1
     assert "-D OTA_SD_STORE=1" in section
     assert "-D OTA_SD_BOOTLOADER_UPDATE=1" in section
     store = (root / "src/helpers/ota/OtaStoreSdNrf52.cpp").read_text(encoding="utf-8")

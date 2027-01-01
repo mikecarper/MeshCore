@@ -8,7 +8,7 @@ import sys
 import zipfile
 
 from nrf52_embedded_bootloader import (INSTALLER_VERSION, REPOSITORY,
-                                        STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25)
+                                        STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/mota"))
@@ -21,6 +21,7 @@ BUNDLES = {
     STABLE_2_4_21: (912985, "40bbfaaa08c00e93b0550f119eeabec0abf93f4706203be0d66695b27ff7a74a"),
     STABLE_2_4_22: (913213, "963f1c95163ec1e076af64989339ba3db7a4e52eec7b56c85f94ff156b2e5f7e"),
     STABLE_2_4_25: (905543, "523b65061a74f625eabe5f5ac8cfc578403cb55c226cbeb7fda876206755e407"),
+    STABLE_2_4_26: (901628, "f4ea762a8a94b9f8a94dc963ad8d9a4ea6dc7e9baaf733ca0a5539c293806249"),
 }
 PAD = b"\xff" * 3
 PACKAGE_HEADER = 365
@@ -57,11 +58,13 @@ def check_package(package, profile, version):
         raise ValueError("wrong or damaged signed OTAFIX installer package")
 
 
-def stamp(code, layout, ident, package=None):
-    """Pad *before* MCTail18. DFU and UF2 then record the same complete size."""
+def stamp(code, layout, ident, package=None, *, role=b""):
+    """Pad before the optional role record and MCTail18 for both DFU and UF2."""
+    if role and len(role) != 8:
+        raise ValueError("invalid SD06 recovery record size")
     record = ml.build_nrf52_layout(layout)
-    padding = (-(len(code) + 8 + len(record) + ml.ENDF_LEN + ml.INSTALLER_TAIL_LEN)) % 256
-    body = code + b"\xff" * padding + ml.INSTALLER_MARKER + record
+    padding = (-(len(code) + len(role) + 8 + len(record) + ml.ENDF_LEN + ml.INSTALLER_TAIL_LEN)) % 256
+    body = code + b"\xff" * padding + role + ml.INSTALLER_MARKER + record
     app = body + ml.build_endf(body, ident)
     if package is None:
         return app

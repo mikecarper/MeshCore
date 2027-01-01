@@ -184,6 +184,11 @@ def nrf52_sensor_profile(manifest):
     return next(iter(choices))
 
 
+def is_sd06_test_target(target):
+    """Private internal-staging fixtures, including their installer variants."""
+    return target.lower().endswith("_repeater_sd06")
+
+
 def omit_retired_onboard_qspi_records(records):
     """Omit retired onboard-QSPI alternatives from ordinary releases.
 
@@ -200,15 +205,29 @@ def omit_retired_onboard_qspi_records(records):
         "ikoka_handheld_nrf_e22_30dbm_room_server",
         "lilygo_t-echo_room_server", "sensecap_solar_room_server",
         "thinknode_m1_room_server", "thinknode_m6_room_server", "wiotrackerl1_room_server",
-        "lilygo_t-echo-lite_room_server",
+        "lilygo_t-echo-lite_room_server", "wiotrackerl1-1w_room_server",
     )
     legacy_targets = {}
-    for base in room_bases + ("lilygo_t-echo-lite_repeater",):
+    for base in room_bases + ("lilygo_t-echo-lite_repeater", "wiotrackerl1-1w_repeater"):
         for legacy in (base, base + "_lora_ota_no_external_sensors"):
             legacy_targets[legacy] = base + "_lora_ota"
     for primary in ("lilygo_t-echo_repeater", "sensecap_solar_repeater", "thinknode_m1_repeater",
-                    "thinknode_m6_repeater", "wiotrackerl1_repeater"):
+                    "thinknode_m6_repeater", "wiotrackerl1_repeater", "wiotrackerl1eink_repeater"):
         legacy_targets[primary + "_lora_ota_no_external_sensors"] = primary
+    # Resumed builds can contain old lean identities or explicit _lora_ota
+    # aliases. The unsuffixed images now supply the QSPI pair for each role.
+    for primary in ("lilygo_t_impulse_plus_repeater", "lilygo_t-echo_card_sensor",
+                    "thinknode_m8_repeater", "thinknode_m8_room_server"):
+        legacy_targets[primary + "_lora_ota_no_external_sensors"] = primary
+    for board in ("lilygo_t-echo_card", "nano_g2_ultra"):
+        for role in ("repeater", "room_server"):
+            primary = board + "_" + role
+            for suffix in ("_lora_ota", "_lora_ota_no_external_sensors"):
+                legacy_targets[primary + suffix] = primary
+    for board in ("gat562_mesh_watch13", "meshtiny"):
+        for role in ("repeater", "room_server", "sensor"):
+            primary = board + "_" + role
+            legacy_targets[primary + "_lora_ota_no_external_sensors"] = primary
     bridge_legacy = {"xiao_nrf52_repeater_bridge_rs232",
                      "xiao_nrf52_repeater_bridge_rs232_lora_ota_no_external_sensors"}
     legacy_targets.update({legacy: "xiao_nrf52_repeater" for legacy in bridge_legacy})
@@ -962,7 +981,8 @@ def main():
             raise ValueError("matrix did not use Cascade runtime defaults")
         radio = {key: status["radio_" + key] for key in ("frequency", "bandwidth", "sf", "cr")}
         records = collect_artifacts(args.input, version)
-    records = omit_retired_onboard_qspi_records(records)
+    records = omit_retired_onboard_qspi_records(
+        [r for r in records if not is_sd06_test_target(r["manifest"]["target"])])
     upgrade_notes = nrf52_upgrade_notes(records, stable=args.stable)
     if args.output.exists() and any(args.output.iterdir()):
         raise ValueError("staging directory must be empty; existing releases are never overwritten")

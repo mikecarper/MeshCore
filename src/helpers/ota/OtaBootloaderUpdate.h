@@ -18,8 +18,11 @@
   #endif
   #if defined(OTA_QSPI_STORE) || defined(QSPIFLASH) || \
       defined(OTA_RAK_AUTO_STORE) || defined(OTA_INTERNAL_BOOTLOADER_UPDATE) || \
-      defined(OTA_QSPI_BOOTLOADER_UPDATE) || defined(OTA_HYBRID_RAM_STORE)
-    #error "MeshTower automatic storage retains the full-RAM SD profile and SD-only bootloader staging"
+      defined(OTA_QSPI_BOOTLOADER_UPDATE)
+    #error "MeshTower bootloader staging requires SD"
+  #endif
+  #if defined(OTA_HYBRID_RAM_STORE) && (!defined(MOTA_SD06_BOARD) || MOTA_SD06_BOARD != 0x5A000220 || !defined(MESH_GP37_STANDARD_PACK))
+    #error "MeshTower retained RAM requires the matching SD06 receiver"
   #endif
 #endif
 

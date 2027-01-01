@@ -592,10 +592,11 @@ class ReleaseQualificationTest(unittest.TestCase):
                 'ikoka_nano_nrf_33dbm_room_server', 'ikoka_stick_nrf_22dbm_room_server',
                 'ikoka_handheld_nrf_e22_30dbm_room_server', 'LilyGo_T-Echo_room_server',
                 'SenseCap_Solar_room_server', 'ThinkNode_M1_room_server', 'ThinkNode_M6_room_server',
-                'WioTrackerL1_room_server', 'LilyGo_T-Echo-Lite_room_server', 'LilyGo_T-Echo-Lite_repeater')]
+                'WioTrackerL1_room_server', 'WioTrackerL1-1W_room_server', 'WioTrackerL1-1W_repeater',
+                'LilyGo_T-Echo-Lite_room_server', 'LilyGo_T-Echo-Lite_repeater')]
             cases += [(target + '_lora_ota_no_external_sensors', target) for target in (
                 'LilyGo_T-Echo_repeater', 'SenseCap_Solar_repeater', 'ThinkNode_M1_repeater',
-                'ThinkNode_M6_repeater', 'WioTrackerL1_repeater')]
+                'ThinkNode_M6_repeater', 'WioTrackerL1_repeater', 'WioTrackerL1Eink_repeater')]
             cases.append(('Xiao_nrf52_repeater_bridge_rs232', 'Xiao_nrf52_repeater'))
             for target, primary in cases:
                 for sensor in ('full', 'reduced'):

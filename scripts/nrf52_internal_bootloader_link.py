@@ -11,10 +11,16 @@ Import("env")
 
 import importlib.util
 import os
+import sys
 from pathlib import Path
 
 
 inventory_path = Path(env["PROJECT_DIR"]) / "tools/mota/nrf52_internal_bootloader_targets.txt"
+sys.path.insert(0, str(inventory_path.parent))
+try:
+    import sd06
+finally:
+    sys.path.pop(0)
 try:
     direct_targets = {
         line.strip()
@@ -73,6 +79,75 @@ if legacy_flash == "1":
     if not requested:
         raise RuntimeError("legacy flash OTA requires a qualified internal nRF52 OTA target")
 
+
+def enable_role_storage(suffix, *, tower=False):
+    # Release aliases compile the base PIO environment. Match the logical
+    # target ID supplied by build.sh, never the sensor feature set.
+    flags = effective_defines()
+    if (flags.get("MESH_GP37_STANDARD_PACK") or flags.get("OTA_SEEDER_ONLY")
+            or os.getenv("MESHCORE_NRF52_SOFTDEVICE", "s140").lower() != "s140"
+            or os.getenv("MESHCORE_NRF52_EMBED_BOOTLOADER") not in (None, "", "2.4.25", "2.4.26")
+            or ((flags.get("OTA_SD_STORE") or flags.get("OTA_QSPI_STORE"))
+                and not (flags.get("OTA_RAK_AUTO_STORE") or tower))):
+        return
+    if not flags.get("ENABLE_OTA") or not flags.get("OTA_FLASH_STORE"):
+        return
+    sys.path.insert(0, str(inventory_path.parent))
+    try:
+        from motalib import hardware_id_for_env
+        roles = sd06.role_profiles()
+    finally:
+        sys.path.pop(0)
+    expected = env["PIOENV"]
+    if tower:
+        expected = sd06.TOWER_BUILD_ROLES[expected]
+    target = flags.get("MOTA_TARGET_ID")
+    if target:
+        target = int(target, 0)
+    else:
+        target = next((tid for tid, row in roles.items() if row[0] == expected), None)
+    if target not in roles:
+        if tower:
+            raise RuntimeError("unknown MeshTower SD application identity")
+        return
+    logical, hardware, profile = roles[target]
+    if tower and logical != expected:
+        raise RuntimeError("unexpected MeshTower SD application identity")
+    if hardware_id_for_env(env["PIOENV"]) != hardware:
+        raise RuntimeError("SD06 target does not match the build hardware: " + logical)
+    stack, _, pages = sd06.BOARDS[profile]
+    if suffix != ("v7" if pages == 38 else "v6"):
+        raise RuntimeError("SD06 stack does not match the application linker: " + logical)
+    defs = [("MOTA_SD06_BOARD", "0x%08X" % stack), ("MOTA_PREAPP_PAGES", pages),
+            ("MESH_NRF52_OPTIONAL_S140", 1), ("MESH_NRF52_RESIDENT_UPDATE", 1),
+            ("MESH_GP37_LOCAL_PACK", 1), ("MESH_GP37_STANDARD_PACK", 1),
+            ("MESH_GP37_BLE_RECOVERY", 1)]
+    if not flags.get("MOTA_TARGET_ID"):
+        defs.append(("MOTA_TARGET_ID", "0x%08X" % target))
+    if not flags.get("MOTA_HW_ID"):
+        defs.append(("MOTA_HW_ID", '\\"' + hardware + '\\"'))
+    env.AppendUnique(CPPDEFINES=defs)
+    env.AppendUnique(SRC_FILTER=["+<helpers/ota/OtaPreApp.c>"])
+    print("SD06 role %s: application 0x%08X, recovery 0x%08X" % (logical, target, stack))
+    return True
+
+
+# The combined Tower loader accepts retained RAM for application deltas.
+# Its separate privileged SD path must never grant internal loader updates.
+if not requested and env["PIOENV"] in sd06.TOWER_BUILD_ROLES:
+    flags = effective_defines()
+    board = env.BoardConfig()
+    if (not all(flags.get(key) for key in ("HELTEC_TOWER_V2_SDCARD", "OTA_TOWER_AUTO_STORE",
+                                          "OTA_SD_STORE", "OTA_SD_BOOTLOADER_UPDATE"))
+            or Path(str(board.get("build.ldscript", ""))).name != "nrf52840_s140_v6_sd_ota.ld"):
+        raise RuntimeError("MeshTower requires its combined SD/internal profile")
+    if enable_role_storage("v6", tower=True):
+        linker = Path(env["PROJECT_DIR"]) / "boards/nrf52840_s140_v6_mota64.ld"
+        env.AppendUnique(CPPDEFINES=["OTA_HYBRID_RAM_STORE", "OTA_SETTINGS_SPILL"])
+        board.update("build.ldscript", str(linker))
+        env.Replace(LDSCRIPT_PATH=str(linker))
+
+
 if requested:
     if effective_defines().get("MESH_GP37_STANDARD_PACK") == "1":
         env.AppendUnique(SRC_FILTER=["+<helpers/ota/OtaPreApp.c>"])
@@ -126,6 +201,7 @@ if requested:
         if not mota_linker.is_file():
             raise RuntimeError("missing mOTA hybrid linker: %s" % mota_linker)
 
+        enable_role_storage(suffix)
         # Direct PIO and build.sh aliases must select the same feature/map pair.
         # Only hybrid receivers can borrow work and free InternalFS pages.
         # The running firmware still requires the loader's MOTAFS01 marker.

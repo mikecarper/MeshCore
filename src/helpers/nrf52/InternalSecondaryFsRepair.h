@@ -6,7 +6,11 @@ namespace mesh {
 namespace storage {
 
 static const uint32_t INTERNAL_EXTRAFS_START = 0xD4000UL;
+#ifdef MESHCORE_DUAL_SETTINGS
+static const uint32_t INTERNAL_EXTRAFS_SIZE = 0xE000UL;
+#else
 static const uint32_t INTERNAL_EXTRAFS_SIZE = 0x19000UL;
+#endif
 static const uint32_t INTERNAL_EXTRAFS_BLOCK_SIZE = 128UL;
 
 inline bool isExpectedInternalExtraFsGeometry(uint32_t start, uint32_t size,

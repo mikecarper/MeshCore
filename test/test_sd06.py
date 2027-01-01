@@ -44,7 +44,7 @@ class SD06(unittest.TestCase):
         records = re.findall(r"^SD06_(\w+) := (0x\w+)$", (LOADER / "tools/sd06_boards.mk").read_text(), re.M)
         self.assertEqual({name: int(t, 16) for name, t in records},
                          {name: v[0] for name, v in sd06.BOARDS.items()})
-        self.assertEqual(len(sd06.TARGETS), 23)
+        self.assertEqual(len(sd06.TARGETS), 28)
         key = Ed25519PrivateKey.generate()
         paths = {pages: LOADER / f"lib/softdevice/s140_nrf52_{v}/s140_nrf52_{v}_softdevice.hex"
                  for pages, (v, _, _) in package.STACKS.items()}

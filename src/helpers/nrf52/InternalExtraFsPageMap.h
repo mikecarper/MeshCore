@@ -5,7 +5,11 @@
 namespace mesh {
 namespace storage {
 
+#ifdef MESHCORE_DUAL_SETTINGS
+static const uint32_t INTERNAL_EXTRAFS_PAGE_COUNT = 14;
+#else
 static const uint32_t INTERNAL_EXTRAFS_PAGE_COUNT = 25;
+#endif
 static const uint32_t INTERNAL_EXTRAFS_PAGE_MASK =
     (1UL << INTERNAL_EXTRAFS_PAGE_COUNT) - 1UL;
 

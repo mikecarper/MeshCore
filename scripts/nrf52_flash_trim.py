@@ -374,6 +374,7 @@ def install(build_env):
     # outside LTO to keep its assembly literal loads in range.
     if (rak_repeater and _enabled(values.get("RAK_4631"))
             and build_env["PIOENV"] in ("RAK_4631_repeater_gps_power", "RAK_4631_repeater",
+                                       "RAK_4631_repeater_ethernet", "RAK_4631_repeater_bridge_nrf52",
                                        "RAK_4631_repeater_unified_lora_ota")
             and _enabled(values.get("MESH_STM32_COMPACT_PREFS_CORE"))
             and not any("HIL" in name for name in values)):
@@ -393,12 +394,16 @@ def install(build_env):
         print("nRF52 infrastructure flash trim: compact crypto, unused USB device classes/GPS cache/vendor splash, " + names)
     else:
         print("nRF52 Companion flash trim: small crypto table, unused USB device classes/GPS cache/vendor splash; active fonts and Reader retained")
-    if (not infrastructure or rak_repeater) and _enabled(
+    rak_room = build_env["PIOENV"] in ("RAK_4631_room_server", "RAK_4631_room_server_ethernet")
+    if (not infrastructure or rak_repeater or (rak_room and _enabled(
+            values.get("SFE_UBLOX_DISABLE_AUTO_NMEA")))) and _enabled(
             values.get("MESH_NRF52_GNSS_VERSION_TRIM", "1")):
         hook_path = build_env.subst("$PROJECT_DIR/scripts/nrf52_gnss_version_trim.py")
         hook_spec = importlib.util.spec_from_file_location("mesh_nrf52_gnss_trim", hook_path)
         hook = importlib.util.module_from_spec(hook_spec)
         hook_spec.loader.exec_module(hook)
+        if rak_repeater and _enabled(values.get("SFE_UBLOX_DISABLE_AUTO_NMEA")):
+            build_env["MESH_RAK_UBX_ONLY"] = True
         hook.install(build_env)
     framework = platform.get_package_dir("framework-arduinoadafruitnrf52")
     if "MESH_NRF52_NO_PROGRAM_EXIT" not in values and supported_program_lifetime(framework):

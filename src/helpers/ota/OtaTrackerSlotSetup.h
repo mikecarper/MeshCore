@@ -58,6 +58,10 @@ inline bool handle_tracker_slot_setup(const char* command, char* reply) {
   if (report.state == TrackerSlotState::Owned && x1_owned_slots_need_deflate())
     loader = ota_x1_slot_deflate_supported();
 #endif
+  if (setup && loader && report.state == TrackerSlotState::Owned && !ota_dual_boot_prepare_journal()) {
+    strcpy(reply, "ERR boot journal unavailable");
+    return true;
+  }
   if (!setup && !check && loader && report.state == TrackerSlotState::Owned) return false;
   snprintf(reply, 150, "SLOTSPACE1 state=%s capacity=%lu free=%lu slot=%lu loader=%u",
            tracker_slot_state_name(report.state), (unsigned long)report.capacity,

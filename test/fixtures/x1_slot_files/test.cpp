@@ -1,6 +1,12 @@
 #include "CustomLFS_QSPIFlash.h"
 #include "OtaStoreX1Slots.h"
 #include "OtaStore.h"
+#ifdef MESHCORE_WHOLE_BANKS
+#include "whole_bank.h"
+namespace mesh { namespace ota {
+bool bank_lfs_block(unsigned, const wb_block&, uint32_t&);
+} }
+#endif
 #include "../slot_upload_checks.h"
 #include <algorithm>
 #include <cassert>
@@ -148,6 +154,34 @@ int main() {
   assert(x1_boot_slot_probe(true).state == TrackerSlotState::Unavailable);
   mount(true);
   putFile("/contacts3", contacts); putFile("/channels2", channels);
+#ifdef MESHCORE_WHOLE_BANKS
+  uint32_t sectors[2 * WB_BLOCKS] = {};
+  wb_block block{};
+  for (unsigned n = 1; n <= 2 * WB_BLOCKS; ++n) {
+    unsigned i = n % (2 * WB_BLOCKS);
+    block.cookie.index = i;
+    memset(block.data, uint8_t(i), sizeof block.data);
+    assert(bank_lfs_block(i, block, sectors[i]));
+    assert(!(sectors[i] & 7) && sectors[i] >= 16);
+    assert(!memcmp(nor.data() + sectors[i] * 512, &block, WB_PAGE));
+  }
+  assert(!bank_lfs_block(1, block, sectors[1]));
+  unmount();
+  // Bootloader writes by raw sector, including the complete final page.
+  for (unsigned i = 0; i < 2 * WB_BLOCKS; ++i)
+    memset(nor.data() + sectors[i] * 512, (i + 1) & 255, WB_PAGE);
+  mount(false);
+  for (unsigned i = 0; i < 2 * WB_BLOCKS; ++i) {
+    char path[32];
+    snprintf(path, sizeof path, "/mc_fw_slots/%03u", i);
+    checkFile(path, std::vector<uint8_t>(WB_PAGE, (i + 1) & 255));
+  }
+  checkFile("/contacts3", contacts);
+  checkFile("/channels2", channels);
+  unmount();
+  mount(true);
+  putFile("/contacts3", contacts); putFile("/channels2", channels);
+#endif
 #ifdef MOTA_CUSTOM_LFS_SLOTS
   QSPIFlash.bytes /= 2;
   assert(!x1_boot_slot_store() && !x1_boot_slot_claim(reserved));

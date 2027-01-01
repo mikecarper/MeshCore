@@ -53,7 +53,7 @@
   #include "nrf_soc.h"
   #include "nrf_sdm.h"
   #include "../nrf52/SoftDeviceState.h"
-  #if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION)
+  #if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION) && !defined(MOTA_SD06_BOARD)
     #include "BootloaderMigration.h"
     #include "Multihash.h"
     extern "C" bool mesh_encode_s140(void);
@@ -567,7 +567,7 @@ static bool ota_nrf52_clear_reset_reasons() {
 static bool dual_boot_armed;
 #endif
 
-#if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION)
+#if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION) && !defined(MOTA_SD06_BOARD)
 // OTAFIX 2.4.25 dispatches the receiver encoder only for MCRFRM01.
 // Our installer uses MCTail18 there. Prepare the same verified upper
 // copy at shutdown. Only the loader can grant a loan and write low flash.
@@ -618,7 +618,7 @@ void ota_reboot_to_apply() {                   // public: set the apply magic + 
   }
 #endif
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-#if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION)
+#if defined(GP37_ENCODE_ACTIVE) && defined(OTA_BOOTLOADER_MIGRATION) && !defined(MOTA_SD06_BOARD)
   if (resident_request == GP37_LOAN_REQUEST) {
     reboot_with_packed_s140();
     return;
@@ -1042,7 +1042,7 @@ bool ota_apply_mota_nrf52(OtaStoreFlashNrf52& store,
 }
 #endif
 
-#if defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE) || defined(MOTA_TRACKER_SLOTS)
+#if defined(OTA_SD_STORE) || defined(OTA_QSPI_STORE) || defined(MOTA_TRACKER_SLOTS) || defined(MOTA_MANUAL_NOR)
 static const size_t NRF52_APPLY_MSG_CAP = 96;
 
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
@@ -1190,6 +1190,9 @@ enum class CatalogRead { Ok, Unavailable, DifferentLayout };
 
 #if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
 bool ota_x1_legacy_journal() {
+#ifdef MESHCORE_DUAL_SETTINGS
+  return true;  // 0xEC000 belongs to Meshtastic's node cache.
+#endif
   // Some X1s have unrelated data at 0xEC000. Keep the expanded page for
   // erased, valid or interrupted records (magic is programmed last, 1 to 0).
   // Both images, the bank CRC and the lower page must still pass preflight.
@@ -1201,13 +1204,20 @@ bool ota_x1_legacy_journal() {
 #endif
 
 static uint32_t dual_boot_page() {
+#ifdef MESHCORE_DUAL_SETTINGS
+  return MOTA_ROLLBACK_LEGACY_PAGE;
+#endif
 #if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
   if (ota_x1_legacy_journal()) return MOTA_ROLLBACK_LEGACY_PAGE;
 #endif
   return mota_nrf52_layout_stage_ceiling() - MOTA_NRF52_FLASH_PAGE;
 }
 
-static CatalogRead read_slot_catalog(OtaBootSlot slots[2]) {
+static bool dual_boot_journal_available(uint32_t page);
+static bool write_slot_catalog(const OtaBootSlot slots[2], bool paired = false, uint32_t ceiling = 0);
+
+static CatalogRead read_slot_catalog(OtaBootSlot slots[2], bool* paired = nullptr, bool migrate = false) {
+  if (paired) *paired = false;
   bool present;
   if (!slots || !slot_fs_ready() || !mesh::filePresence(&InternalFS, SLOT_PATH, present))
     return CatalogRead::Unavailable;
@@ -1220,10 +1230,23 @@ static CatalogRead read_slot_catalog(OtaBootSlot slots[2]) {
   File f(InternalFS);
   if (!f.open(SLOT_PATH, FILE_O_READ) || f.size() != sizeof(c) ||
       f.read(reinterpret_cast<uint8_t*>(&c), sizeof(c)) != sizeof(c) ||
-      c.crc != slot_record_crc(c) || !slot_catalog_format(c.slots, expected) || c.magic != expected)
+      c.crc != slot_record_crc(c) || !slot_catalog_format(c.slots, expected))
     return CatalogRead::Unavailable;
-  if (c.base != mota_nrf52_app_base() || c.ceiling != dual_boot_page() + MOTA_NRF52_FLASH_PAGE)
-    return CatalogRead::DifferentLayout;
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (c.magic == 0x3353424Du && c.slots[0].size && c.slots[1].size &&
+      bootloader_has_marker("MC2MTS01")) {
+    if (paired) *paired = true;
+  } else
+#endif
+  if (c.magic != expected) return CatalogRead::Unavailable;
+  if (c.base != mota_nrf52_app_base()) return CatalogRead::DifferentLayout;
+  if (c.ceiling != dual_boot_page() + MOTA_NRF52_FLASH_PAGE) {
+    // Only explicit setup can move an ordinary catalog between journal
+    // addresses. An active pair must always keep the lower page.
+    if (!migrate || c.magic != expected || !mota_nrf52_stage_ceiling_valid(c.ceiling) ||
+        !dual_boot_journal_available(c.ceiling - MOTA_NRF52_FLASH_PAGE))
+      return CatalogRead::DifferentLayout;
+  }
   memcpy(slots, c.slots, sizeof(c.slots));
   return CatalogRead::Ok;
 }
@@ -1263,7 +1286,16 @@ static constexpr char SLOT_INTENT_PATH[] = "/boot_slot_txn";
 
 static bool slot_journal_tail_erased(uint32_t page) {
   const auto* data = reinterpret_cast<const uint32_t*>(page);
-  for (size_t i = sizeof(mota_rollback_record_t) / 4; i < MOTA_NRF52_FLASH_PAGE / 4; ++i)
+  size_t first = sizeof(mota_rollback_record_t) / 4;
+#ifdef MESHCORE_DUAL_SETTINGS
+  const auto r = read_rollback_page(page);
+  if (r.magic == MOTA_SETTINGS_SWAP_MAGIC && r.phase == MOTA_ROLLBACK_DONE &&
+      mota_rollback_valid(&r, mota_nrf52_app_base(), page)) {
+    for (unsigned step = 0; step < MOTA_SETTINGS_SWAP_STEPS; ++step)
+      if (data[first++] != 0) return false;
+  }
+#endif
+  for (size_t i = first; i < MOTA_NRF52_FLASH_PAGE / 4; ++i)
     if (data[i] != UINT32_MAX) return false;
   return true;
 }
@@ -1322,6 +1354,9 @@ bool ota_x1_slot_deflate_supported() {
 }
 #endif
 bool ota_tracker_bootloader_ready() {
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (!bootloader_has_marker("MC2MTS01")) return false;
+#endif
 #if defined(MOTA_CUSTOM_LFS_SLOTS)
   const char* medium = "MC2LFSZ1";
 #elif defined(MOTA_X1_LFS_SLOTS)
@@ -1344,6 +1379,43 @@ static bool dual_boot_catalog_ready(OtaBootSlot slots[2]) {
 bool ota_dual_boot_available() {
   OtaBootSlot slots[2];
   return dual_boot_catalog_ready(slots) && dual_boot_journal_available(dual_boot_page());
+}
+
+// A completed SD06 restore can leave a second, packed S140 over the
+// switch journal. Only reclaim the selected page on explicit slot setup.
+// Compare BOTH complete regions to the installed loader's pinned hashes.
+// A leading magic word, page hash or the presence of a stack is insufficient.
+bool ota_dual_boot_prepare_journal() {
+  if (ota_dual_boot_available()) return true;
+  OtaBootSlot slots[2];
+  if (ota_dual_boot_catalog_incompatible() && bootloader_has_marker("MC2MTS01") &&
+      !running_trial_page() && dual_boot_headroom(true) && dual_boot_journal_available(dual_boot_page()) &&
+      read_slot_catalog(slots, nullptr, true) == CatalogRead::Ok)
+    return write_slot_catalog(slots) && ota_dual_boot_available();
+  const uint32_t base = mota_nrf52_app_base();
+  const bool v7 = base == MOTA_NRF52_APP_BASE_S140_V7;
+  if (!v7 && base != MOTA_NRF52_APP_BASE_S140_V6) return false;
+  const uint32_t upper = MOTA_NRF52_APP_END - (v7 ? 26u : 25u) * MOTA_NRF52_FLASH_PAGE;
+  const uint32_t page = dual_boot_page();
+  if ((page != MOTA_ROLLBACK_LEGACY_PAGE && page != MOTA_ROLLBACK_EXPANDED_PAGE) ||
+      page < upper || !dual_boot_catalog_ready(slots) || !dual_boot_headroom(true) ||
+      !mesh_flash_nrf5x_flush_checked()) return false;
+  const char* marker = v7 ? "MOTAFS01MOTAGP38MOTASD06" : "MOTAFS01MOTAGP37MOTASD06";
+  const uint8_t* pins = nullptr;
+  for (uint32_t addr = MOTA_NRF52_BL_START; addr + 88 <= MOTA_NRF52_BL_END; addr += 4) {
+    const auto* bytes = reinterpret_cast<const uint8_t*>(addr);
+    if (!memcmp(bytes, marker, 24)) {
+      if (pins) return false;
+      pins = bytes + 24;
+    }
+  }
+  if (!pins) return false;
+  uint8_t hash[32];
+  Utils::sha256(hash, sizeof(hash), reinterpret_cast<const uint8_t*>(0x1000u), base - 0x1000u);
+  if (memcmp(hash, pins, 32)) return false;
+  Utils::sha256(hash, sizeof(hash), reinterpret_cast<const uint8_t*>(upper), MOTA_NRF52_APP_END - upper);
+  if (memcmp(hash, pins + 32, 32) || !flash_nrf5x_erase(page)) return false;
+  return ota_dual_boot_available();
 }
 
 uint32_t ota_dual_boot_inplace_limit() {
@@ -1377,13 +1449,14 @@ bool ota_dual_boot_load(char slot, OtaBootSlot& out) {
   return true;
 }
 
-static bool write_slot_catalog(const OtaBootSlot slots[2]) {
+static bool write_slot_catalog(const OtaBootSlot slots[2], bool paired, uint32_t ceiling) {
   BootSlotCatalog c = {};
   if (!slot_catalog_format(slots, c.magic)) return false;
+  if (paired) c.magic = 0x3353424Du;  // MBS3 travels with MeshCore settings.
   c.base = mota_nrf52_app_base();
   // OTAFIX derives the journal address from this ceiling. The reserved
   // external file size stays independent of the selected internal page.
-  c.ceiling = dual_boot_page() + MOTA_NRF52_FLASH_PAGE;
+  c.ceiling = ceiling ? ceiling : dual_boot_page() + MOTA_NRF52_FLASH_PAGE;
   for (unsigned i = 0; i < 2; ++i)
     if (slots[i].size > c.ceiling - MOTA_NRF52_FLASH_PAGE - c.base) return false;
   memcpy(c.slots, slots, sizeof(c.slots));
@@ -1411,6 +1484,83 @@ bool ota_dual_boot_exchange(const OtaBootSlot expected[2]) {
   const OtaBootSlot reversed[] = {slots[1], slots[0]};
   return write_slot_catalog(reversed);
 }
+
+#ifdef MESHCORE_DUAL_SETTINGS
+bool ota_paired_slots() {
+  bool paired;
+  OtaBootSlot slots[2];
+  return read_slot_catalog(slots, &paired) == CatalogRead::Ok && paired;
+}
+
+static bool pair_storage_ready(bool reclaim);
+
+bool ota_pair_supported() {
+  return bootloader_has_marker("MC2MTS01") && !ota_paired_slots() && pair_storage_ready(false);
+}
+
+bool ota_unpair_slots(const uint8_t expected[8]) {
+  // Explicit local removal of A and its private settings. B and the active
+  // MeshCore settings are retained. Never touch an incomplete transaction.
+  OtaBootSlot slots[2];
+  bool paired;
+  if (!ota_dual_boot_available() || !dual_boot_headroom(true) ||
+      read_slot_catalog(slots, &paired) != CatalogRead::Ok || !paired ||
+      memcmp(slots[0].sha256, expected, 4) || memcmp(slots[1].sha256, expected + 4, 4))
+    return false;
+  const uint32_t page = dual_boot_page();
+  for (uint32_t p = 0xe2000; p < 0xed000; p += MOTA_NRF52_FLASH_PAGE)
+    if (!flash_nrf5x_erase(p)) return false;
+  if (!flash_nrf5x_erase(page)) return false;
+  slots[0] = {};
+  return write_slot_catalog(slots, false, mota_nrf52_layout_stage_ceiling());
+}
+
+static bool pair_storage_ready(bool reclaim) {
+  // Reserve scratch, inactive settings and the alpha's warm-node ring.
+  // A live, unrecognised filesystem must never be automatically adopted.
+  const uint32_t first = 0xe2000, end = 0xed000;
+  const auto* start = reinterpret_cast<const uint8_t*>(first);
+  uint32_t i = 0;
+  while (i < end - first && start[i] == 0xff) ++i;
+  if (i == end - first) return true;
+  // A previous ordinary switch can leave a completed upper journal. Retire
+  // only this exact record, after the transfer and re-verification of B.
+  const uint32_t previous = MOTA_ROLLBACK_EXPANDED_PAGE;
+  if (i >= previous - first) {
+    const auto r = read_rollback_page(previous);
+    if (!mota_rollback_valid(&r, mota_nrf52_app_base(), previous) ||
+        !dual_boot_journal_available(previous)) return false;
+    return !reclaim || (flash_nrf5x_erase(previous) && dual_boot_journal_available(previous) &&
+                        read_rollback_page(previous).magic == UINT32_MAX);
+  }
+#if defined(MOTA_X1_LFS_SLOTS) && !defined(MOTA_CUSTOM_LFS_SLOTS)
+  // Exact redundant tail of a previously restored SD06 v7 stack.
+  static const uint8_t duplicate[32] = {0x7b, 0x2a, 0xcf, 0x00, 0x0b, 0x37, 0x06, 0xc7, 0xd0, 0x85, 0xbc, 0x5e, 0xb1, 0x12, 0x3b, 0x06, 0x01, 0xe6, 0xc7, 0x21, 0xb6, 0x72, 0x7d, 0xd5, 0x4b, 0x16, 0x76, 0xb1, 0x2c, 0x01, 0x29, 0x52};
+  uint8_t hash[32];
+  Utils::sha256(hash, sizeof(hash), start, end - first);
+  if (memcmp(hash, duplicate, 32)) return false;
+  Utils::sha256(hash, sizeof(hash), reinterpret_cast<const uint8_t*>(0x1000u), 0x26000u);
+  static const uint8_t stack[32] = {0x52, 0x10, 0x2c, 0x1f, 0x53, 0x00, 0x69, 0x39, 0x54, 0x31, 0xda, 0xb6, 0x26, 0xcf, 0x61, 0x83, 0x10, 0xdd, 0x54, 0xce, 0x57, 0x9b, 0x8b, 0xf2, 0x5a, 0xba, 0x19, 0x08, 0x52, 0x6a, 0xfd, 0x0b};
+  if (memcmp(hash, stack, 32)) return false;
+  if (!reclaim) return true;
+  for (uint32_t p = first; p < end; p += MOTA_NRF52_FLASH_PAGE)
+    if (!flash_nrf5x_erase(p)) return false;
+  for (uint32_t j = 0; j < end - first; ++j)
+    if (start[j] != 0xff) return false;
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool ota_pair_slots(const OtaBootSlot& app) {
+  OtaBootSlot slots[2];
+  if (!ota_pair_supported() || !ota_dual_boot_available() || !ota_read_boot_slots(slots) ||
+      !slots[1].size || !app.size || !app.offset || !pair_storage_ready(true)) return false;
+  slots[0] = app;
+  return write_slot_catalog(slots, true);
+}
+#endif
 
 bool ota_slot_trial_supported() {
   return bootloader_has_marker(MOTA_SLOT_TRIAL_LOADER);
@@ -1468,10 +1618,15 @@ static bool publish_slot_record(mota_rollback_record_t record) {
   // Publish magic last. An interrupted descriptor cannot start a partial switch.
   const uint32_t magic = record.magic;
   record.magic = UINT32_MAX;
+#ifdef MESHCORE_DUAL_SETTINGS
+  uint32_t progress[MOTA_SETTINGS_SWAP_STEPS];
+  memset(progress, 0xff, sizeof(progress));
+  if (flash_nrf5x_write(page + sizeof(record), progress, sizeof(progress)) != sizeof(progress)) return false;
+#endif
   if (flash_nrf5x_write(page, &record, sizeof(record)) != static_cast<int>(sizeof(record)) ||
       !mesh_flash_nrf5x_flush_checked()) return false;
   const auto staged = read_rollback_page(page);
-  if (memcmp(&staged, &record, sizeof(staged)) != 0) return false;
+  if (memcmp(&staged, &record, sizeof(staged)) != 0 || !slot_journal_tail_erased(page)) return false;
   // A timeout can be reported after the word reached flash. Check the
   // complete published record before deciding whether the switch is armed.
   mesh_flash_nrf5x_program_word(page, magic);
@@ -1515,6 +1670,9 @@ bool ota_dual_boot_arm(const OtaBootSlot& target, uint32_t live_size, const uint
   if (current.size != live_size || memcmp(current.sha256, live_hash, 32) != 0) return false;
   mota_rollback_record_t record = {};
   record.magic = MOTA_ROLLBACK_MAGIC;
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (ota_paired_slots()) record.magic = MOTA_SETTINGS_SWAP_MAGIC;
+#endif
   record.media = target.media;
   record.offset = target.offset;
   record.previous_size = target.size;
@@ -1563,6 +1721,10 @@ bool ota_dual_boot_set_next(char slot, uint32_t live_size, const uint8_t live_ha
   // Cancel by publishing a terminal record with magic last. A torn multi-bit
   // phase write on a still-valid ARMED record could otherwise look like COPYING.
   record.phase = MOTA_ROLLBACK_DONE;
+#ifdef MESHCORE_DUAL_SETTINGS
+  record.magic = MOTA_ROLLBACK_MAGIC;  // Cancelled before the first copy.
+  record.crc32 = mota_rollback_crc(&record);
+#endif
   return publish_slot_record(record);
 }
 #endif

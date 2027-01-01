@@ -3,6 +3,9 @@
 #include <initializer_list>
 #include <new>
 #include "DataStore.h"
+#if defined(NRF52_PLATFORM)
+#include <helpers/nrf52/BootStorageGuard.h>
+#endif
 #include <helpers/ota/OtaBootSlot.h>
 #include <helpers/ota/OtaRollback.h>
 #include "BookLibrary.h"
@@ -210,8 +213,9 @@ void DataStore::begin() {
       primary_ready = validateLfsFilesystem(_fs);
     }
     if (!primary_ready) {
-#if defined(MESH_ZEPHYR_NATIVE)
-      // An alternate filesystem driver must never repair the original store.
+#if defined(MESH_ZEPHYR_NATIVE) || defined(MESHCORE_DUAL_SETTINGS) || defined(MESHCORE_WHOLE_BANKS)
+      // The primary filesystem can hold the only catalog of external images.
+      // Never repair it through an alternate driver or on a paired build.
       markPrimaryFSUnavailable();
       return;
 #else
@@ -288,12 +292,20 @@ void DataStore::begin() {
 #if defined(EXTRAFS) && !defined(QSPIFLASH)
   // Validate primary first: automatic secondary recovery must never hide a
   // primary/identity fault. Retry or rebuild before loading any RAM state.
-  if (mesh::ota::ota_nrf52_trial_pending()) {
+  // Keep existing files intact if a bank installer cannot mount a volume.
+  // Whole-bank switching uses the normal 100 KiB ExtraFS geometry.
+#if !defined(MESHCORE_DUAL_SETTINGS) && !defined(MESHCORE_WHOLE_BANKS)
+  if (mesh::ota::ota_nrf52_trial_pending())
+#endif
+  {
     // A failed mount or page-map scan must return to A with its data intact.
     if (_fsExtra == nullptr || !validateLfsFilesystem(_fsExtra)) disableSecondaryFS(true);
-  } else {
+  }
+#if !defined(MESHCORE_DUAL_SETTINGS) && !defined(MESHCORE_WHOLE_BANKS)
+  else {
     recoverInternalExtraFSOnBoot();
   }
+#endif
 #else
   if (_fsExtra != nullptr && !validateLfsFilesystem(_fsExtra)) {
     // Automatic destructive recovery is restricted to reserved internal
@@ -935,6 +947,9 @@ bool DataStore::removeFile(const char* filename) {
 }
 
 bool DataStore::removeFile(FILESYSTEM* fs, const char* filename) {
+#if defined(NRF52_PLATFORM)
+  if (mesh::storage::reservedBootPath(filename)) return false;
+#endif
   const bool removed = fs->remove(filename);
 #if COMPANION_FEATURE_BOOKS
   if (removed && fs == readerFS()) mesh::books::library.invalidateCatalog();
@@ -953,6 +968,12 @@ bool DataStore::clearForRebuild() {
 }
 
 bool DataStore::formatFileSystem() {
+#if defined(NRF52_PLATFORM) && (defined(ENABLE_OTA) || defined(QSPIFLASH))
+  if (_primary_storage_unavailable || _volatile_primary_fs || !mesh::storage::bootStorageEmpty(_fs)) {
+    MESH_DEBUG_PRINTLN("DataStore: preserving saved firmware and slot journal");
+    return false;
+  }
+#endif
 #if COMPANION_FEATURE_BOOKS
   mesh::books::library.abort();
   mesh::books::library.invalidateCatalog();
@@ -962,8 +983,11 @@ bool DataStore::formatFileSystem() {
   // chip may still hold authoritative contacts/channels, and its disabled
   // peripheral cannot safely be formatted through the configured pointer.
   // Refuse before changing primary storage or any in-memory recovery state.
-  if (_configuredFsExtra != nullptr && _fsExtra != _configuredFsExtra) {
-    MESH_DEBUG_PRINTLN("DataStore: erase refused while QSPI storage is unavailable");
+  bool reserved;
+  if ((_configuredFsExtra != nullptr && _fsExtra != _configuredFsExtra) ||
+      (_fsExtra && (!mesh::filePresence(_fsExtra, "/mc_fw_slots", reserved) || reserved ||
+                    !mesh::filePresence(_fsExtra, "/.meshcore-update.mota", reserved) || reserved))) {
+    MESH_DEBUG_PRINTLN("DataStore: preserving reserved or unreadable QSPI storage");
     return false;
   }
 #endif

@@ -46,7 +46,7 @@ void initVariant()
   pinMode(PIN_LED2, OUTPUT);
   ledOff(PIN_LED2);;
 
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   // Keep both chip selects high through startup. RAK15001 and native W25Q16
   // use the WisBlock SPI bus; a header W25Q16 uses TX1/RX1/IO1 instead.
   pinMode(26, OUTPUT);

@@ -1,8 +1,10 @@
 #include "OtaStoreQspiNrf52.h"
 
-#if defined(NRF52_PLATFORM) && defined(OTA_QSPI_STORE)
+#if defined(NRF52_PLATFORM) && (defined(OTA_QSPI_STORE) || defined(MOTA_MANUAL_NOR))
 
 #include "OtaByteIO.h"
+#include "whole_bank.h"
+#include "OtaBlInfo.h"
 #include "OtaFlashLayout_nrf52.h"
 #include <helpers/nrf52/QspiFlashWake.h>
 #include <helpers/nrf52/WatchdogReload.h>
@@ -32,7 +34,7 @@ namespace ota {
 
 namespace {
 
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
 static uint8_t auto_cs_pin = NRF_QSPI_PIN_NOT_CONNECTED;
 static uint32_t auto_jedec_id = 0;
 static uint8_t auto_detection = 0xFF;
@@ -119,7 +121,7 @@ static uint8_t arduino_to_physical(uint32_t arduino_pin) {
 }
 
 static uint8_t qspi_sck_pin() {
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   if (auto_header_w25) return arduino_to_physical(HEADER_SCK_PIN);
 #endif
 #ifdef OTA_QSPI_SCK_PHYSICAL_PIN
@@ -130,7 +132,7 @@ static uint8_t qspi_sck_pin() {
 }
 
 static uint8_t qspi_cs_pin() {
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   return auto_cs_pin;
 #else
 #ifdef OTA_QSPI_CS_PHYSICAL_PIN
@@ -142,7 +144,7 @@ static uint8_t qspi_cs_pin() {
 }
 
 static uint8_t qspi_io0_pin() {
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   if (auto_header_w25) return arduino_to_physical(HEADER_IO0_PIN);
 #endif
 #ifdef OTA_QSPI_IO0_PHYSICAL_PIN
@@ -153,7 +155,7 @@ static uint8_t qspi_io0_pin() {
 }
 
 static uint8_t qspi_io1_pin() {
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   if (auto_header_w25) return arduino_to_physical(HEADER_IO1_PIN);
 #endif
 #ifdef OTA_QSPI_IO1_PHYSICAL_PIN
@@ -242,7 +244,7 @@ static void release_rak3401_radio_bus() {
 }
 #endif
 
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
 static uint8_t gpio_spi_byte(const nrf_qspi_pins_t& pins, uint8_t out) {
   uint8_t in = 0;
   for (uint8_t bit = 0; bit < 8u; ++bit) {
@@ -294,7 +296,7 @@ static uint32_t probe_nor(uint8_t cs) {
 
 } // namespace
 
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
 uint8_t OtaStoreQspiNrf52::autoDetect() {
 #if defined(OTA_RAK15002_SD_STORE)
   // SD and the RAK15001 use the same CS26. Even an unmounted/unsupported
@@ -404,7 +406,9 @@ void OtaStoreQspiNrf52::resetSession() {
   _meta_dirty = false;
   _data_dirty = false;
   _data_page_index = INVALID_PAGE;
+#ifndef MOTA_MANUAL_NOR
   memset(_meta_page, 0xFF, sizeof(_meta_page));
+#endif
   memset(_data_page, 0xFF, sizeof(_data_page));
   memset(_known_pages, 0, sizeof(_known_pages));
   _error[0] = 0;
@@ -471,6 +475,22 @@ bool OtaStoreQspiNrf52::waitMemoryReady(uint32_t timeout_ms) {
 }
 
 bool OtaStoreQspiNrf52::ensureFlash() {
+#if defined(OTA_QSPI_REQUIRED_LOADER)
+  // Different boards can share a USB ID while their power and data pins
+  // differ. Do not touch the bus until the exact QSPI loader is present.
+  static const bool compatible = [] {
+    OtaBootloaderIdentity id;
+    const auto caps = ota_bootloader_app_caps();
+    return caps.present && (caps.storage_flags & OTA_BL_STORAGE_QSPI) &&
+           ota_installed_bootloader_identity(id) && id.crc_ok && id.continuity_present &&
+           id.app_base == mota_nrf52_app_base() &&
+           strcmp(id.device_name, OTA_QSPI_REQUIRED_LOADER) == 0;
+  }();
+  if (!compatible) {
+    fail("matching QSPI bootloader required");
+    return false;
+  }
+#endif
 #if defined(OTA_RAK15002_SD_STORE)
   if (ota_rak15002_sd_card_present() || !rak4631_try_acquire_spi(RakSharedSpiOwner::Nor)) {
     fail("SD card present or WisBlock SPI owned by SD/Ethernet");
@@ -591,7 +611,7 @@ bool OtaStoreQspiNrf52::ensureFlash() {
     return false;
   }
 #endif
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   if (auto_detection == 0xFFu || auto_detection == 0u ||
       auto_detection == 3u || _jedec_id != auto_jedec_id) {
     releaseFlash();
@@ -815,10 +835,22 @@ bool OtaStoreQspiNrf52::rawWrite(uint32_t address, const void *data, uint32_t le
 }
 
 uint32_t OtaStoreQspiNrf52::stagingLimit() {
+  uint32_t end = _flash_size;
+  if (_flash_size >= WB_RAW_RESERVE + 2 * PAGE) {
+    uint8_t marker[8];
+    if (!rawRead(_flash_size - WB_RAW_RESERVE, marker, sizeof marker)) return 0;
+    if (!memcmp(marker, "MC2BANK1", sizeof marker)) {
+      end -= WB_RAW_RESERVE;
+    } else {
+      // A damaged marker must never turn live snapshots into free space.
+      const auto& bank = *reinterpret_cast<const wb_record*>(WB_CONTROL);
+      if (bank.map.magic == WB_PLAN && bank.map.medium != WB_SD) return 0;
+    }
+  }
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
   OtaBootSlot slots[2] = {};
   if (!ota_read_boot_slots(slots) || !rawSlotAreaAvailable()) return 0;
-  uint32_t end = uploadFloor ? uploadFloor - PAGE : _flash_size;
+  if (uploadFloor && uploadFloor - PAGE < end) end = uploadFloor - PAGE;
   for (const OtaBootSlot& slot : slots) {
     if (slot.media == MOTA_SLOT_MEDIA_X1 || slot.media == MOTA_SLOT_MEDIA_X1_DEFLATE) return 0;
     if (!boot_slot_is_nor(slot.media) || !slot.size) continue;
@@ -827,15 +859,13 @@ uint32_t OtaStoreQspiNrf52::stagingLimit() {
     // The preceding erase page carries the reservation for this slot.
     if (slot.offset - PAGE < end) end = slot.offset - PAGE;
   }
-  return end;
-#else
-  return _flash_size;
 #endif
+  return end;
 }
 
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 uint32_t OtaStoreQspiNrf52::qspiBootMedia() const {
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   if (headerW25Detected()) return GPREGRET2_OTA_STAGE_HEADER_W25;
 #if !defined(RAK_3401)
   if (_jedec_id == 0xC84015UL) {
@@ -850,6 +880,11 @@ uint32_t OtaStoreQspiNrf52::qspiBootMedia() const {
 
 uint32_t OtaStoreQspiNrf52::bootSlotFloor() {
   if (!rawSlotAreaAvailable()) return _flash_size;
+  if (_flash_size >= WB_RAW_RESERVE) {
+    uint8_t tag[8];
+    if (!rawRead(_flash_size - WB_RAW_RESERVE, tag, sizeof tag) ||
+        !memcmp(tag, "MC2BANK1", sizeof tag)) return _flash_size;
+  }
   // Leave at least one quarter for ordinary mOTA. Its effective capacity
   // remains the full chip until a descriptor is actually published.
   uint32_t floor = _flash_size / 4u;
@@ -880,6 +915,18 @@ bool OtaStoreQspiNrf52::rawSlotAreaAvailable() {
   uint8_t header[64];
   for (uint32_t address = 0; address < 2 * PAGE; address += PAGE) {
     if (!rawRead(address, header, sizeof header)) return false;
+    // A raw staging area starts erased, with mOTA, or with four zero
+    // bytes after explicit invalidation. Do not claim a foreign volume.
+    if (!address && memcmp(header, MOTA_MAGIC, 4)) {
+      const uint32_t erased = UINT32_MAX, invalidated = 0;
+      if (memcmp(header, &invalidated, 4)) {
+        if (memcmp(header, &erased, 4)) return false;
+        for (uint8_t b : header) if (b != 0xff) return false;
+      }
+      uint8_t signature[2];
+      if (!rawRead(510, signature, 2) ||
+          (signature[0] == 0x55 && signature[1] == 0xaa)) return false;
+    }
     for (unsigned i = 0; i <= sizeof header - 8; ++i) {
       if (!memcmp(header + i, "littlefs", 8)) return false;
     }
@@ -890,6 +937,29 @@ bool OtaStoreQspiNrf52::rawSlotAreaAvailable() {
 // Never infer ownership of a sector from an absent internal catalog.
 // An erased spare extent can be claimed. After that only the exact marked
 // allocation can be reused, including after a reset during an upload.
+#ifdef MESHCORE_WHOLE_BANKS
+bool OtaStoreQspiNrf52::bankReserve(uint32_t& medium) {
+  const uint32_t bytes = 2 * WB_BLOCKS * PAGE;
+  if (!ensureFlash() || _flash_size < bytes + 3 * PAGE || !rawSlotAreaAvailable()) return false;
+  medium = qspiBootMedia();
+  // Never adopt a previous reservation without its internal descriptor.
+  uint8_t buf[256];
+  for (uint32_t p = _flash_size - bytes - PAGE; p < _flash_size; p += sizeof buf) {
+    if (!rawRead(p, buf, sizeof buf)) return false;
+    for (uint8_t b : buf) if (b != 255) return false;
+    if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+  }
+  return rawWrite(_flash_size - bytes - PAGE, "MC2BANK1", 8) &&
+         rawRead(_flash_size - bytes - PAGE, buf, 8) && !memcmp(buf, "MC2BANK1", 8);
+}
+
+bool OtaStoreQspiNrf52::bankBlock(unsigned index, const void* block, uint32_t& sector) {
+  if (index >= 2 * WB_BLOCKS || _flash_size < 2 * WB_BLOCKS * PAGE) return false;
+  const uint32_t start = wb_raw_page(_flash_size, index / WB_BLOCKS, index % WB_BLOCKS);
+  sector = start / 512;
+  return rawWrite(start, block, PAGE);
+}
+#endif
 bool OtaStoreQspiNrf52::claimSlot(uint32_t base, uint32_t bytes) {
   const uint32_t span = (bytes + PAGE - 1u) & ~(PAGE - 1u);
   if (!rawSlotAreaAvailable() || base < PAGE || base % PAGE || base >= _flash_size || !span || span > _flash_size - base) return false;
@@ -1047,6 +1117,38 @@ bool OtaStoreQspiNrf52::saveRollback(const uint8_t* image, uint32_t size, uint32
   const uint32_t reserved = (size + PAGE - 1u) & ~(PAGE - 1u);
   const uint32_t limit = _total && ensureFlash() ? stagingLimit() : 0;
   bool ok = size && reserved >= size && start <= limit && reserved <= limit - start;
+#if defined(MOTA_BOOT_SLOTS_SUPPORTED) && !defined(MOTA_MANUAL_NOR)
+  // The running app is authoritative until the next successful switch.
+  // Borrow only its stale payload blocks, preserving all allocation cookies.
+  // The loader verifies the rollback hash against live flash before install.
+  if (!ok && size && start <= limit && limit + WB_RAW_RESERVE == _flash_size) {
+    const auto& bank = *reinterpret_cast<const wb_record*>(WB_CONTROL);
+    uint8_t tag[8];
+    ok = rawRead(limit, tag, sizeof tag) && !memcmp(tag, "MC2BANK1", 8) &&
+         bank.map.magic == WB_PLAN && bank.map.base == mota_nrf52_app_base() &&
+         bank.slot < 2 && bank.done == 0 && bank.map.medium == qspiBootMedia() &&
+         bank.crc == wb_crc(&bank, offsetof(wb_record, crc)) &&
+         size <= (WB_BLOCKS - 1) * sizeof(wb_block::data);
+    for (unsigned i = 0; ok && i < 2 * WB_BLOCKS; ++i) {
+      const unsigned slot = i / WB_BLOCKS, id = i % WB_BLOCKS;
+      ok = bank.map.sector[slot][id] == wb_raw_page(_flash_size, slot, id) / 512;
+    }
+    for (unsigned i = 1, done = 0; ok && done < size; ++i) {
+      const uint32_t pos = wb_raw_page(_flash_size, bank.slot, i);
+      const wb_cookie expected = wb_tag(&bank.map, bank.slot, i);
+      wb_cookie cookie;
+      const uint32_t n = size - done < sizeof(wb_block::data) ? size - done : sizeof(wb_block::data);
+      ok = rawRead(pos, &cookie, sizeof cookie) && !memcmp(&cookie, &expected, sizeof cookie) &&
+           rawErasePage(pos) && rawWrite(pos, &cookie, sizeof cookie) &&
+           rawWrite(pos + sizeof cookie, image + done, n);
+      if (NRF_WDT->RUNSTATUS) mesh::nrf52_reload_watchdog();
+      done += n;
+    }
+    releaseFlash();
+    if (ok) offset = WB_ROLLBACK_BASE(bank.slot);
+    return ok;
+  }
+#endif
   for (uint32_t done = 0; ok && done < size; done += PAGE) {
     const uint32_t count = size - done < PAGE ? size - done : PAGE;
     ok = rawErasePage(start + done) && rawWrite(start + done, image + done, count);
@@ -1078,6 +1180,21 @@ bool OtaStoreQspiNrf52::rawErasePage(uint32_t address) {
   return true;
 }
 
+#ifdef MOTA_MANUAL_NOR
+// This separate Companion store only manages sealed external slots. There
+// is no local staging buffer or installation authority in this build.
+uint32_t OtaStoreQspiNrf52::capacity() const { return 0; }
+bool OtaStoreQspiNrf52::begin(uint32_t) { return false; }
+bool OtaStoreQspiNrf52::write(uint32_t, const uint8_t*, uint32_t) { return false; }
+bool OtaStoreQspiNrf52::read(uint32_t, uint8_t*, uint32_t) const { return false; }
+bool OtaStoreQspiNrf52::set_meta_size(uint32_t) { return false; }
+bool OtaStoreQspiNrf52::finalize() { return false; }
+bool OtaStoreQspiNrf52::reopen() { return false; }
+bool OtaStoreQspiNrf52::discard() { return false; }
+bool OtaStoreQspiNrf52::plan_layout(bool, uint32_t, uint32_t, uint32_t, bool) { return false; }
+void OtaStoreQspiNrf52::checkpoint() {}
+void OtaStoreQspiNrf52::clear() {}
+#else
 bool OtaStoreQspiNrf52::flushPage(uint32_t page, const uint8_t *data) {
   if (!_io_ok || page >= MAX_PAGES || (uint64_t)(page + 1) * PAGE > _flash_size ||
       !rawErasePage(page * PAGE) || !rawWrite(page * PAGE, data, PAGE)) {
@@ -1343,6 +1460,17 @@ bool OtaStoreQspiNrf52::reopen() {
 
 bool OtaStoreQspiNrf52::discard() {
   bool ok = ensureFlash();
+#ifdef MOTA_BOOT_SLOTS_SUPPORTED
+  // Cancel can run before begin(), including on a newly attached module.
+  // Never invalidate a filesystem or an unclaimed blank chip.
+  uint8_t header[4];
+  ok = ok && rawSlotAreaAvailable() && rawRead(0, header, sizeof header);
+  if (ok && header[0] == 0xff) {
+    resetSession();
+    releaseFlash();
+    return true;
+  }
+#endif
   uint8_t zero[4] = { 0, 0, 0, 0 };
   uint8_t check[sizeof(zero)];
   if (ok) {
@@ -1387,6 +1515,8 @@ bool OtaStoreQspiNrf52::approve_for_bootloader() {
   releaseFlash();
   return true;
 }
+
+#endif // MOTA_MANUAL_NOR
 
 } // namespace ota
 } // namespace mesh

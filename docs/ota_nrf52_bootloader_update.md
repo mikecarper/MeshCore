@@ -141,8 +141,9 @@ the separate administrator confirmation and all board and flash checks.
 | MeshTower V2 microSD | normal `0xED000` limit | contiguous `/meshcore-ota.mota` | dynamic internal `0xE0000..0xEA000` scratch; live image must end by `0xE0000` | source `0x53`, flags `0x09` |
 
 The onboard QSPI receiver builds include the existing XIAO/Ikoka and SenseCAP
-P1 targets, plus the OTA Repeater and Room builds for Wio Tracker L1 and L1 1W,
-T-Echo, T-Echo Lite, ThinkNode M1, and ThinkNode M6. These additions need the exact
+P1 targets, the Wio Tracker L1 E-Ink repeater, and the OTA Repeater and Room
+builds for Wio Tracker L1 and L1 1W, T-Echo, T-Echo Lite, ThinkNode M1, and
+ThinkNode M6. These additions need the exact
 board-matched QSPI OTAFIX bootloader with `0x0E` capability; shared board
 IDs never authorize a different bootloader name. They are build- and
 host-tested but have not yet been qualified by bootloader replacement on
@@ -150,8 +151,8 @@ each board. The unchanged compatibility Room/Repeater targets without QSPI
 OTA, and Companion builds using QSPI as a filesystem, do not gain this path.
 Starting an OTA download on a raw-QSPI receiver replaces flash contents. If
 that chip previously held a Companion filesystem or other data, save it first.
-The L1 1W's existing plain Repeater and Room builds keep their previous storage
-behavior; select the separate `_lora_ota` builds to use QSPI OTA.
+Normal L1 1W builds now select the QSPI `_lora_ota` targets. The older plain
+Repeater and Room names are still available as explicit compatibility builds.
 
 The exact SD target is
 `Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors`. Its normal
@@ -315,11 +316,11 @@ an internal-only installation needs the local migration described in the
 [MeshTower SD guide](ota_meshtower_v2_sdcard.md). Sharing a board/name pair
 does not make incompatible storage layouts interchangeable.
 
-Boards with onboard external flash are not silently redirected to internal
-staging. Mesh Solar, Nano G2 Ultra, T-Impulse Plus, ThinkNode M8, T-Echo
-Card, and Wio WM1110 have board-specific QSPI hardware and need a separately
-matched QSPI path where available. The X1 uses its exact internal profile
-instead of relying on its external flash at boot. Full Companions, other
+See the [board storage table](ota_nrf52_qspi.md#nrf52-application-ota-storage-and-s140)
+for each application path. The Muzi Base, Nano G2 Ultra, T-Impulse Plus and
+T-Echo Card QSPI previews support application updates only. MeshTracker X1
+and T1000-E use external LittleFS for application updates with a matching
+loader. Their bootloader updates retain the internal path. Full Companions, other
 SD/QSPI/ExtraFS roles, source-only roles, and unlisted full-sensor roles are
 excluded from the internal-flash inventory. The explicitly allowlisted RAK4631
 Ethernet Room role is an exception; the exact MeshTower V2 SD role above has

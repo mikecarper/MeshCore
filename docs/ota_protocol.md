@@ -308,6 +308,20 @@ cover `approval` or `leaves[]`:
 - Bound to this image (lives in this `.mota`'s manifest, re-erased when a new `.mota` is staged).
 - A **consent** marker, not a security primitive. Authenticity = `signature` + `image_hash` + `hw_id`.
 
+#### Internal nRF52 role recovery
+
+OTAFIX 2.4.25 treats the SD06 board ID as the application target.
+Role-aware loaders append `MOTARL01` after the existing `MOTARM01`
+capability. The application places two little-endian 32-bit values
+immediately before `MCTail18` or `MCRFRM01`, followed by the 24-byte
+hybrid layout and 56-byte EndF. The values are the SD06 board ID and
+the unchanged application target from EndF. Both are inside the body
+hash. The flags byte must be 16 (internal) or 48 (adaptive with internal
+fallback). Application ID, hardware, stack version, memory limits and
+current storage selection are checked separately. A role update during
+a loan must preserve the application ID and recovery record. The S140
+return file uses the board ID plus two, independent of application role.
+
 ### 4.3 Privileged nRF52 bootloader package profile
 
 A v3 bootloader package has a deliberately narrow, non-extensible profile:

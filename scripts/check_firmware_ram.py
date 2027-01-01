@@ -544,10 +544,13 @@ def requirements(platform, defines, target):
         # bucket on every platform. This allocation is freed before radio TX.
         parts["ota_encoder_workspace"] = (1 << hash_bits) * 2 + 16
         # Synchronous snapshots reuse the clean QSPI page or the adaptive
-        # RAK store's inactive flash union in SD mode (MOTA_RAK_SD_SLOT_SCRATCH).
+        # RAK or Tower store's inactive flash buffers in SD mode.
         # Standalone SD stores and streaming uploads still need a heap buffer.
         shared_sd = ({"OTA_RAK_AUTO_STORE", "OTA_RAK15002_SD_STORE", "OTA_SD_STORE"}.issubset(defines)
                      and "OTA_SEEDER_ONLY" not in defines and "OTA_TOWER_AUTO_STORE" not in defines)
+        shared_sd |= ({"OTA_TOWER_AUTO_STORE", "OTA_HYBRID_RAM_STORE", "OTA_SD_STORE"}.issubset(defines)
+                      and "MOTA_BOOT_SLOT_UPLOAD_SUPPORTED" not in defines
+                      and "OTA_SEEDER_ONLY" not in defines and "COMPANION_RADIO_FULL" not in defines)
         sd_store = any(name in defines for name in ("OTA_SD_STORE", "OTA_RAK15002_SD_STORE", "OTA_TOWER_AUTO_STORE"))
         slot_heap = external_slots and ("COMPANION_RADIO_FULL" in defines or (sd_store and not shared_sd))
         if slot_heap or (tracker_slots and "MOTA_X1_LFS_SLOTS" in defines):
@@ -557,6 +560,12 @@ def requirements(platform, defines, target):
             # Encoding also owns a 2 KiB output block. Readback instead owns
             # a 4 KiB buffer after the hash table and output block are freed.
             parts["ota_slot_buffer"] = max(2048 + 16, 4096 + 16 - parts["ota_encoder_workspace"])
+    if platform == "NRF52_PLATFORM" and "MESHCORE_WHOLE_BANKS" in defines:
+        # The Companion streams the initial guest in literal blocks. Its
+        # BankSetup owns one shared page, the allocation map and hash state.
+        # Runtime compression is done on reset, outside the application.
+        parts.pop("ota_encoder_workspace", None)
+        parts["ota_slot_buffer"] = 7168
     if ("ENABLE_OTA" in defines and platform == "NRF52_PLATFORM"
             and "OTA_SEEDER_ONLY" not in defines and any(name in defines for name in (
                 "OTA_QSPI_STORE", "OTA_SD_STORE", "OTA_RAK_AUTO_STORE", "OTA_TOWER_AUTO_STORE"))):

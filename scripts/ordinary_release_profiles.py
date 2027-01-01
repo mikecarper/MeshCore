@@ -3,7 +3,7 @@
 import re
 
 from consolidated_profiles import omit_redundant_records
-from package_cascade_release import omit_retired_onboard_qspi_records
+from package_cascade_release import is_sd06_test_target, omit_retired_onboard_qspi_records
 from station_g3_profiles import omit_redundant_slot_records
 from t114_profiles import omit_legacy_display_records
 
@@ -30,6 +30,8 @@ def select_ordinary_full_records(records: list[dict]) -> list[dict]:
     # host-modem role and the ordinary release command skips it separately.
     def ordinary_record(record: dict) -> bool:
         manifest = record["manifest"]
+        if is_sd06_test_target(manifest["target"]):
+            return False
         if manifest["target"].lower() == "rak_4631_repeater_rak15002_sd_seeder_only":
             # An exact opt-in, source-only hardware trial is not a qualified
             # self-updating nRF52 release, including when resuming old output.

@@ -48,6 +48,9 @@ public:
 namespace ota {
 static constexpr size_t page_size = 4096;
 static uint32_t words[page_size/4];
+#ifdef MESHCORE_DUAL_SETTINGS
+static uint32_t reserved[11 * page_size/4];
+#endif
 static int write_bytes = page_size;
 static unsigned flash_writes;
 static bool program_magic = true, report_timeout = false, covering_crc_bank = false, dual_boot_armed = false;
@@ -60,6 +63,10 @@ static bool occupied;
 void x1_boot_slot_saved(const OtaBootSlot[2]) {}
 #endif
 static const uint32_t* flash_words(uint32_t p) {
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (p == MOTA_ROLLBACK_EXPANDED_PAGE) return reserved + 10*page_size/4;
+  if (p == MOTA_ROLLBACK_LEGACY_PAGE) return words;
+#endif
 #ifdef MOTA_X1_LFS_SLOTS
   if (occupied) {
     if (p == MOTA_ROLLBACK_EXPANDED_PAGE) return expanded;
@@ -74,6 +81,13 @@ mota_rollback_record_t read_rollback_page(uint32_t p) {
   mota_rollback_record_t r; memcpy(&r, flash_words(p), sizeof r); return r;
 }
 int flash_nrf5x_write(uint32_t p, const void* body, size_t n) {
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (p == MOTA_ROLLBACK_LEGACY_PAGE + sizeof(mota_rollback_record_t)) {
+    assert(n == MOTA_SETTINGS_SWAP_STEPS*4);
+    memcpy(words + sizeof(mota_rollback_record_t)/4, body, n);
+    return int(n);
+  }
+#endif
   flash_words(p); ++flash_writes;
   memset(words, 0xFF, sizeof words);
   size_t count = std::min(n, size_t(write_bytes));
@@ -102,11 +116,82 @@ static bool externalCompression = true;
 bool bootloader_has_marker(const char* tag) { return externalCompression || strcmp(tag, "MC2EXTZ1"); }
 static uint32_t trial;
 uint32_t running_trial_page() { return trial; }
-struct Utils { static void sha256(uint8_t* out, size_t n, const uint8_t*, size_t) {
+static uint8_t loader[MOTA_NRF52_BL_END - MOTA_NRF52_BL_START];
+static const uint8_t* loader_bytes(uint32_t p) {
+  assert(p >= MOTA_NRF52_BL_START && p + 88 <= MOTA_NRF52_BL_END);
+  return loader + p - MOTA_NRF52_BL_START;
+}
+static int journal_erases;
+static bool erase_ok;
+bool flash_nrf5x_erase(uint32_t p) {
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (p >= 0xE2000 && p < 0xED000) {
+    if (!erase_ok) return false;
+    memset(reserved + (p-0xE2000)/4,0xff,page_size);
+    return true;
+  }
+#endif
+  assert(flash_words(p) == words);
+  if (!erase_ok) return false;
+  ++journal_erases;
+  memset(words, 0xff, sizeof words);
+  return true;
+}
+struct Utils { static void sha256(uint8_t* out, size_t n, const uint8_t* data, size_t len) {
+  const uintptr_t a = reinterpret_cast<uintptr_t>(data);
+  const uint32_t base = mota_nrf52_app_base();
+  if (a == 0x1000) {
+    assert(len == base - 0x1000);
+    memset(out, 0x12, n);
+    return;
+  }
+  if (a == 0xd3000 || a == 0xd4000) {
+    assert(len == MOTA_NRF52_APP_END - a && a == (base == 0x27000 ? 0xd3000u : 0xd4000u));
+    memset(out, 0x34, n);
+    return;
+  }
   memcpy(out, self_hash, n);
 } };
 #include "journal.inc"
 }}
+
+static void test_restored_stack() {
+  using namespace mesh::ota;
+  const bool v7 = mota_nrf52_app_base() == 0x27000;
+  words[150] = 0;  // The journal contains data, not an empty page.
+  assert(!ota_dual_boot_prepare_journal());
+  memcpy(loader, v7 ? "MOTAFS01MOTAGP38MOTASD06" : "MOTAFS01MOTAGP37MOTASD06", 24);
+  memset(loader + 24, 0x12, 32);
+  memset(loader + 56, 0x34, 32);
+  erase_ok = true;
+  for (unsigned byte : {15u, 55u, 87u}) {
+    loader[byte] ^= 1;
+    assert(!ota_dual_boot_prepare_journal());
+    loader[byte] ^= 1;
+  }
+  memcpy(loader + 200, loader, 88);
+  assert(!ota_dual_boot_prepare_journal());
+  memset(loader + 200, 0, 88);
+  trial = dual_boot_page();
+  assert(!ota_dual_boot_prepare_journal());
+  trial = 0;
+  covering_crc_bank = true;
+  assert(!ota_dual_boot_prepare_journal());
+  covering_crc_bank = false;
+  erase_ok = false;
+  assert(!ota_dual_boot_prepare_journal());
+  assert(!ota_dual_boot_available() && !journal_erases && words[150] == 0);
+  erase_ok = true;
+  if (dual_boot_page() >= (v7 ? 0xd3000u : 0xd4000u)) {
+    assert(ota_dual_boot_prepare_journal() && journal_erases == 1);
+    assert(ota_dual_boot_prepare_journal() && journal_erases == 1);
+  } else {
+    assert(!ota_dual_boot_prepare_journal() && !journal_erases);
+    words[150] = UINT32_MAX;
+  }
+  memset(loader, 0, sizeof loader);
+  erase_ok = false;
+}
 
 int main() {
   using namespace mesh::ota;
@@ -124,6 +209,7 @@ int main() {
   }
   expanded[0] = 0x17171717;
   assert(dual_boot_page() == MOTA_ROLLBACK_LEGACY_PAGE && ota_dual_boot_available());
+  test_restored_stack();
   words[150] = 0;
   assert(!ota_dual_boot_available());
   words[150] = UINT32_MAX;
@@ -139,6 +225,52 @@ int main() {
   for (unsigned i = 1; i < page_size/4; ++i) assert(expanded[i] == UINT32_MAX);
   return 0;
 #endif
+#ifdef MESHCORE_DUAL_SETTINGS
+  memset(reserved, 0xff, sizeof reserved);
+  assert(dual_boot_page()==MOTA_ROLLBACK_LEGACY_PAGE);
+  assert(ota_dual_boot_save('B', b));
+  // Reject an unknown volume, an incomplete upper journal and an invalid CRC.
+  reserved[1]=0;
+  assert(!ota_pair_supported() && !ota_pair_slots(a) && !reserved[1]);
+  reserved[1]=UINT32_MAX;
+  mota_rollback_record_t prior{};
+  prior.magic=MOTA_ROLLBACK_MAGIC;
+  prior.offset=a.offset; prior.previous_size=a.size; prior.next_size=b.size;
+  prior.crc32=mota_rollback_crc(&prior);
+  prior.phase=MOTA_SLOT_ARMED;
+  auto* upper=reserved+10*page_size/4;
+  memcpy(upper,&prior,sizeof prior);
+  assert(!ota_pair_supported() && !ota_pair_slots(a));
+  prior.phase=MOTA_ROLLBACK_DONE;
+  prior.crc32^=1;
+  memcpy(upper,&prior,sizeof prior);
+  assert(!ota_pair_supported() && !ota_pair_slots(a));
+  prior.crc32^=1;
+  memcpy(upper,&prior,sizeof prior);
+  assert(ota_pair_supported() && *upper==prior.magic);
+  erase_ok=false;
+  assert(!ota_pair_slots(a) && !ota_paired_slots() && *upper==prior.magic);
+  erase_ok=true;
+  assert(ota_pair_slots(a) && *upper==UINT32_MAX && ota_paired_slots());
+  assert(ota_dual_boot_arm(a, b.size, b.sha256) && words[0]==MOTA_SETTINGS_SWAP_MAGIC);
+  assert(!ota_dual_boot_available());
+  words[offsetof(mota_rollback_record_t,phase)/4]=MOTA_ROLLBACK_DONE;
+  for (unsigned step=0;step<MOTA_SETTINGS_SWAP_STEPS;++step) {
+    assert(!ota_dual_boot_available());
+    words[sizeof(mota_rollback_record_t)/4+step]=0;
+  }
+  assert(ota_dual_boot_available());
+  uint8_t prefixes[8]={};
+  reserved[1]=0;
+  assert(!ota_unpair_slots(prefixes) && !reserved[1] && ota_paired_slots());
+  memcpy(prefixes,a.sha256,4);
+  memcpy(prefixes+4,b.sha256,4);
+  assert(ota_unpair_slots(prefixes) && reserved[1]==UINT32_MAX && !ota_paired_slots());
+  assert(ota_dual_boot_prepare_journal());
+  assert(ota_read_boot_slots(read) && !read[0].size && read[1].size==b.size);
+  return 0;
+#endif
+  test_restored_stack();
   assert(ota_read_boot_slots(read) && !read[0].size && ota_dual_boot_available());
   assert(!ota_dual_boot_inplace_limit()); // Normal staging on an erased journal.
   std::fill(std::begin(words), std::end(words), 0x17171717u);

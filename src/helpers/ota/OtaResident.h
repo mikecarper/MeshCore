@@ -1,7 +1,7 @@
 #pragma once
 
-// Lab only. The two stack images use the full-image transfer protocol with
-// their own target and hardware IDs. Neither one is an application image.
+// Stack images use the full-image transfer protocol with their own target
+// and hardware IDs. They must never be installed as application images.
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
 #include "MotaContainer.h"
 #include "OtaFlashLayout_nrf52.h"
@@ -9,9 +9,12 @@
 #include <string.h>
 
 #if !MESH_NRF52_OPTIONAL_S140 || (MOTA_PREAPP_PAGES != 24 && MOTA_PREAPP_PAGES < 37) || !defined(OTA_FLASH_STORE) || \
-    !defined(OTA_HYBRID_RAM_STORE) || defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE) || \
+    !defined(OTA_HYBRID_RAM_STORE) || \
+    ((defined(OTA_QSPI_STORE) || defined(OTA_SD_STORE)) && \
+     !(defined(MOTA_SD06_BOARD) && (defined(OTA_RAK_AUTO_STORE) || \
+       (defined(OTA_TOWER_AUTO_STORE) && MOTA_SD06_BOARD == 0x5A000220)))) || \
     defined(OTA_SEEDER_ONLY) || (defined(OTA_BOOTLOADER_MIGRATION) && !defined(MESH_GP37_STANDARD_PACK))
-#error "Resident updates require a dedicated internal-flash repeater"
+#error "Resident updates require an internal hybrid receiver"
 #endif
 
 namespace mesh {
@@ -40,7 +43,11 @@ constexpr char RESIDENT_HW[32] = "RESIDENT_TOWER_V2";
 #endif
 
 constexpr uint32_t RESIDENT_ZEPHYR = RESIDENT_BOARD + 1;
+#if defined(MOTA_SD06_BOARD)
+constexpr uint32_t RESIDENT_S140 = MOTA_SD06_BOARD + 2;
+#else
 constexpr uint32_t RESIDENT_S140 = RESIDENT_BOARD + 2;
+#endif
 constexpr uint32_t RESIDENT_START = 0x1000;
 // Both profiles restore the same exact S140 image. Keep its first 13
 // pages separate until activation, regardless of the delta staging area.
@@ -148,6 +155,16 @@ inline bool resident_restore_needed(uint8_t last_rc) {
 }
 #endif
 
+// Ordinary roles retain their native application and archive policy while
+// S140 is present. Dedicated recovery images always use the stricter policy.
+inline bool resident_update_required() {
+#ifdef MOTA_SD06_BOARD
+  return ota_s140_loan;
+#else
+  return true;
+#endif
+}
+
 // The loader authenticates the complete current stack before booting.
 // The application independently rules out a torn or wrong-size S140 header.
 inline uint32_t resident_destination() {
@@ -204,7 +221,14 @@ inline bool commit_s140_prefix() {
   for (uint32_t off = RESIDENT_ZEPHYR_SIZE; off; ) {
     off -= 4096;
     const void* page = (const void*)(uintptr_t)(RESIDENT_STAGE + RESIDENT_S140_OFFSET + off);
+#ifdef MOTA_SD06_BOARD
+    // Stack restores are exclusively flash-backed, never hybrid. Borrow
+    // the inactive retained arena for this verified, full-page copy.
+    auto* scratch = reinterpret_cast<uint32_t*>(MOTA_NRF52_HYBRID_RAM_START);
+    if (mesh_flash_nrf5x_write_preapp(RESIDENT_START + off, page, 4096, scratch) != 4096) return false;
+#else
     if (mesh_flash_nrf5x_write_preapp(RESIDENT_START + off, page, 4096) != 4096) return false;
+#endif
   }
   return true;
 }

@@ -12,6 +12,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mota"))
 import motalib as ml
+import sd06
 
 
 SECTOR_BYTES = 512
@@ -21,7 +22,7 @@ SAFE_APP_END = 0xE0000
 # OTAFIX 2.4.15 through 2.4.19 protect possible ExtraFS
 # even before its first mount. An expanded installation may allow more.
 PORTABLE_APP_END = ml.NRF52_EXTRAFS_START
-TOWER_AUTO_TARGET = "heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors"
+TOWER_AUTO_TARGETS = {name.lower() for name in sd06.TOWER_BUILD_ROLES}
 MAGIC_START = (0x0A324655, 0x9E5D5157)
 MAGIC_END = 0x0AB16F30
 FAMILY_FLAG = 0x2000
@@ -74,7 +75,7 @@ def check_repeater_size(application: bytes, *, target: str, tower_auto: bool = F
     layout = ml.parse_nrf52_layout(permanent)
     if layout is None:
         raise ValueError(f"{target}: OTA repeater requires a valid nRF52 layout and EndF")
-    internal_fallback = layout.sd_backed and (tower_auto or target.lower() == TOWER_AUTO_TARGET)
+    internal_fallback = layout.sd_backed and (tower_auto or target.lower() in TOWER_AUTO_TARGETS)
     if layout.external_backed and not internal_fallback:
         return layout
     # Keep the smaller S113 stack's ten additional pages for the delta.

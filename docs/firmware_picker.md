@@ -551,13 +551,20 @@ issue is described in [Espressif's issue tracker](https://github.com/espressif/a
 
 ## LoRa OTA and OTAFIX
 
+Choose the normal **Full** or **Reduced** image for your board and role.
+Both include S140 recovery where internal staging supports it. The picker
+shows the requirement for a [role-aware loader](nrf52_embedded_bootloader.md#standard-roles-and-s140-recovery)
+when the application has a verified recovery record. OTAFIX 2.4.25 cannot
+enable these operations on standard images. The three dedicated SD06
+test images are excluded from the picker.
+
 A LoRa OTA capable build can receive and stage updates for its role. A later
 LoRa update still needs an exact target identity,
 compatible partition signature, matching radio settings, and the correct
 update package.
 
 Selecting an nRF52 board shows UF2, DFU ZIP and SWD HEX downloads when an
-exact published profile is available. For OTAFIX 2.4.25, the **Bootloader-only
+exact published profile is available. For OTAFIX 2.4.25 and 2.4.26, the **Bootloader-only
 DFU ZIP** keeps the matching S140 installed. Back up the application and settings
 before upgrading. Older catalogs may instead offer a combined S140 ZIP. ESP32 and other chip families do not show this section. The web
 picker checks the latest stable OTAFIX release; the downloadable picker
@@ -582,8 +589,10 @@ Ordinary application UF2 and DFU files preserve the installed bootloader.
 Separate **bootloader included** Repeater and Room Server choices carry their
 exact-board OTAFIX bootloader inside the application. The 1.19.0.2
 installers carry OTAFIX 2.4.22. The 1.19.0.3 development builds use OTAFIX
-2.4.25. Leave the application
-running for at least 70 seconds after startup; it checks once when radio and OTA
+2.4.26. If you already installed the earlier 2.4.26 build, use
+[USB DFU to upgrade before setting up dual boot](ota_nrf52_qspi.md#dual-boot-and-lora-ota).
+Leave the application running for at least 70 seconds after startup.
+It checks once when radio and OTA
 activity are idle, updates a recognized compatible older bootloader, and skips
 a matching current or newer version. Check `get bootloader.ver` after reboot.
 Recovery and unrecognized bootloaders require the documented migration route;
@@ -645,14 +654,20 @@ default (`set rs232.enabled on|off`). The separate bridge recommendation is
 hidden only after both ordinary sensor profiles prove the linked driver and
 packaged runtime controls. Existing bridge OTA identities remain unchanged.
 
-Muzi Base Uno/Duo, T-Echo Card and Nano G2 Ultra have explicit
-`*_repeater_lora_ota` and `*_room_server_lora_ota` qualification recipes.
-Their dedicated bootloader ports still require physical qualification and
-publication. These experimental recipes reserve raw QSPI for OTA (no shared
-QSPI filesystem), are excluded from ordinary menus and bulk builds, and carry
-`hardware.qualification.pending` in their capability manifests so release
-packaging refuses them. Their current normal builds and picker choices remain
-available; do not install another board's bootloader to bypass this gate.
+Muzi Base Uno/Duo, T-Echo Card, T-Impulse Plus, Nano G2 Ultra, ThinkNode M8,
+Watch13 and MeshTiny use onboard QSPI in the standard applications. Both sensor
+profiles appear in normal releases. The Muzi Base image detects the radio.
+Existing fixed-radio or explicit OTA aliases remain directly buildable.
+
+Use the [board table](ota_nrf52_qspi.md#standard-applications-with-board-specific-qspi-loaders)
+to match the installed loader. The first four boards have separate OTAFIX
+preview downloads. The ThinkNode M8 requires a wired application install
+until an M8 loader with a valid identity is available. Watch13 and MeshTiny
+each have a development loader for repeater, room server and sensor.
+Mesh Solar, MeshPocket V2 and RC52 require the matching
+[role-aware loader](nrf52_embedded_bootloader.md#heltec-internal-flash-builds)
+for S140 compression and removal. The application keeps
+the installed bootloader. Back up any data on the flash before changing roles.
 
 The legacy `no_external_sensors` filename can appear on both Full and Reduced
 images because some boards retain an older OTA target name. Use the verified

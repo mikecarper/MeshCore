@@ -13,14 +13,14 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        'b2e80739c7446ba0c668307b97eef58fa3e078157c11cfaee3285447168cd512',
-        '82a8bc433544d2907c7deeeb0c3c43fb5c29d9ef7a93c7ee5dda5e2b15564f4a'),
+        '347273a17e036e66906fe3cc88f797f2142b74f8149c3c0666fa7f74c4c0dcf3',
+        'b8d52ff0f2b25c3905157d7ccb1652187d2bb4a18ccf435a5e0519569ce011f7'),
     'src/helpers/CommonCLI.cpp': (
         '052592c5bd0c885da05fe47a57ed749656c3f8eb4c857e2de95a2875e1cf85a5',
         'd059ec96f66df1c7311507a86898d44671f9c51f76f0fedf46fa413cd71f40d2'),
     'src/helpers/ota/OtaCli.cpp': (
-        'f3a332fd8df7e706cb8e41f5aaa619aec8b02bdfe50833bfb87f782479f6b824',
-        '1f53caf2b092c6adecab2b5e18bacbf14bff5ea5ea68bc4a8602f732ddbf2cab'),
+        '3a33d904f1c7ae3df17815a636bdc45dc630208278af4aaecd17c9f3c17b614f',
+        '2ae5dff0092b44a5af4ca11cf24dab99e513cc8918d6ed2d551b5f00a6860d6c'),
     'src/helpers/CLIReplyCopy.cpp': (
         '6225345ea6a331fbff855a384508919b6a1bd870a69acc89dbab33f4418ceb18',
         '78d0b4caa9f90bd2df1b28937040b1f2f0a0f4325ed45eb4d615e69c10dcddc2'),
@@ -43,7 +43,7 @@ CASES = {
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 6),
          ('ERR: ', 'MESH_SHARED_UPPER_ERROR_COLON', 'copyUpperErrorColon', 13))),
     'src/helpers/ota/OtaCli.cpp': (
-        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 105),)),
+        'namespace mesh {', (('ERR ', 'MESH_SHARED_OTA_ERR', 'copyOtaError', 107),)),
 }
 
 # Only pairs whose full and compact forms have the same reviewed prefix are
@@ -231,7 +231,10 @@ def install(build_env):
     # The auto sensor matrix uses the base PIO environment for both passes.
     # Both internal RAK4631 passes can opt into OTA reply packing.
     if pack_repeater_ota and (beam or env_name in (
-            'RAK_3401_repeater', 'RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota', 'RAK_4631_repeater_gps_power')):
+            'RAK_3401_repeater', 'RAK_4631_repeater', 'RAK_4631_repeater_unified_lora_ota',
+            'RAK_4631_repeater_gps_power', 'RAK_4631_repeater_ethernet',
+            'RAK_3401_repeater_bridge_nrf52', 'RAK_3401_repeater_bridge_rs232_serial1',
+            'RAK_4631_repeater_bridge_nrf52')):
         reviewed = TBEAM_FULL_REPLIES if beam else FULL_REPEATER_REPLIES
         for relative in reviewed:
             source = (root / relative).read_text(encoding='utf-8')

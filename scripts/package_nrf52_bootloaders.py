@@ -35,7 +35,7 @@ def catalog_filenames(version: str) -> tuple[str, str, str]:
 
 
 def _asset_kinds(manifest):
-    if manifest.get("version") == embedded.STABLE_2_4_25:
+    if manifest.get("version") in (embedded.STABLE_2_4_25, embedded.STABLE_2_4_26):
         return (*ASSET_KINDS, "bootloaderZip")
     return ASSET_KINDS
 

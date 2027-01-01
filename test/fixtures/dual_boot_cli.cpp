@@ -36,6 +36,8 @@ static char next_slot;
 static constexpr size_t bytes = 256;
 static uint8_t running = 0x12;
 static OtaBootSlot slots[2] = {};
+static unsigned setups;
+bool ota_dual_boot_prepare_journal() { ++setups; return eligible && journal_ok; }
 bool ota_dual_boot_available() { return eligible && !next_slot; }
 bool ota_dual_boot_catalog_incompatible() { return incompatible; }
 bool ota_read_boot_slots(OtaBootSlot out[2]) {
@@ -155,7 +157,14 @@ int main() {
   assert(handle_boot_slot_setting("set boot.slot B", board, reply, sizeof(reply), true, true));
   assert(!strcmp(reply, "ERR OTA busy or staged") && !acquires);
   check("slots", "DUALBOOT1 active=- a=- b=-");
+  assert(!setups);
+#ifndef MOTA_TRACKER_SLOTS
+  check("slots setup", "OK journal ready");
+#endif
   eligible = false;
+#ifndef MOTA_TRACKER_SLOTS
+  check("slots setup", "ERR boot journal unavailable");
+#endif
   check("slots", "DUALBOOT1 unavailable");
   eligible = true;
   journal_ok = false;
@@ -165,6 +174,10 @@ int main() {
   incompatible = false;
   journal_ok = true;
   board.busy = true;
+  check("slots setup", "ERR OTA busy or staged");
+#ifndef MOTA_TRACKER_SLOTS
+  assert(setups == 2);
+#endif
   check("slot save A", "ERR OTA busy or staged");
   board.busy = false;
   c.fetch_store.staged = 8;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contracts for the nRF52 Companion 100 KiB internal ExtraFS path."""
+"""Contracts for the nRF52 Companion standard and paired internal ExtraFS layouts."""
 
 from pathlib import Path
 import re
@@ -589,17 +589,19 @@ int main() {
         )
 
         main = MAIN.read_text(encoding="utf-8")
-        geometry = re.search(
-            r"ResilientInternalExtraFS\s+ExtraFS\s*\(\s*(0x[0-9A-Fa-f]+)\s*,\s*"
-            r"(0x[0-9A-Fa-f]+)\s*,\s*128\s*\)",
-            main,
-        )
-        self.assertIsNotNone(geometry)
-        start = int(geometry.group(1), 16)
-        size = int(geometry.group(2), 16)
-        self.assertEqual(start, 0xD4000)
-        self.assertEqual(size, 100 * 1024)
-        self.assertEqual(start + size, 0xED000)
+        self.assertIn("ResilientInternalExtraFS ExtraFS(0xD4000, mesh::storage::INTERNAL_EXTRAFS_SIZE, 128);", main)
+        headers = ROOT / "src/helpers/nrf52"
+        repair = (headers / "InternalSecondaryFsRepair.h").read_text()
+        pages = (headers / "InternalExtraFsPageMap.h").read_text()
+        self.assertIn("INTERNAL_EXTRAFS_START = 0xD4000UL", repair)
+        for paired, count, end in [(False, 25, 0xED000), (True, 14, 0xE2000)]:
+            with self.subTest(paired=paired):
+                def region(text):
+                    branches = text.split("#ifdef MESHCORE_DUAL_SETTINGS", 1)[1].split("#endif", 1)[0]
+                    return branches.split("#else")[0 if paired else 1]
+                self.assertIn(f"INTERNAL_EXTRAFS_PAGE_COUNT = {count};", region(pages))
+                self.assertIn(f"INTERNAL_EXTRAFS_SIZE = 0x{count * 4096:X}UL;", region(repair))
+                self.assertEqual(0xD4000 + count * 4096, end)
 
     def test_initial_secondary_mount_defers_repair_until_primary_validation(self):
         main = MAIN.read_text(encoding="utf-8")

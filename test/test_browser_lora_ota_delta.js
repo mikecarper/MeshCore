@@ -147,3 +147,30 @@ test('S113 deltas require S113 on both sides of the update', async () => {
     await assert.rejects(delta.buildInPlaceDelta(nrfImage(0x01120001, 16, start), target, options), /layouts differ/);
   }
 });
+
+test('role-bound hybrid deltas keep the application ID through signing and resume',async()=>{
+  const packages=require('../docs/_javascript/lora_ota_package.js');
+  const roleBoard=0x5A463120, targetId=0x29A0DA19;
+  function image(version, board=roleBoard) {
+    const body=Buffer.alloc(16000,0x41);
+    body.write('MCRFSD37 MCRFPK06');
+    body.writeUInt32LE(board,body.length-16);
+    body.writeUInt32LE(targetId,body.length-12);
+    body.write('MCTail18',body.length-8);
+    return nrfImage(version,48,0x26000,'RAK4631',body,targetId);
+  }
+  const base=image(0x01130002), target=image(0x01130003);
+  const options={runtimeStorage:'internal',runtimeStageCeiling:0xED000,willSign:true,roleBoard,
+    runtimeHybridRam:'OTA RAM: hybrid=1 abi=1 record=72 arena=65536 spill=8192 preapp=49152 lowram=20480'};
+  await assert.rejects(delta.buildInPlaceDelta(base,image(0x01130003,0x5A340120),options),/recovery board/);
+  await assert.rejects(delta.buildInPlaceDelta(base,target,{...options,willSign:false}),/signing key/);
+  const result=await delta.buildInPlaceDelta(base,target,options);
+  const subtle=crypto.webcrypto.subtle, key=await subtle.generateKey('Ed25519',false,['sign','verify']);
+  const signed=await packages.signMota(await packages.parseMota(result.blob),{privateKey:key.privateKey,
+    publicKey:new Uint8Array(await subtle.exportKey('raw',key.publicKey))});
+  assert.equal(signed.targetId,targetId);
+  const plan=delta.gpPlan(signed,target,roleBoard);
+  assert.equal(plan.roleBoard,roleBoard);
+  assert.equal(plan.packMarker,'MCRFPK06');
+  assert.deepEqual(Buffer.from(delta.applyInPlace(base,signed.payload)),target);
+});

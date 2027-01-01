@@ -26,7 +26,7 @@ class X1BootFilesTest(unittest.TestCase):
                                 "-o", str(tmp / (source.stem + ".o"))], check=True)
             exe = tmp / "x1-slots"
             build = ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-O1",
-                            "-DMOTA_X1_LFS_SLOTS=1", "-DMOTA_BOOT_SLOTS_SUPPORTED=1",
+                            "-DMOTA_X1_LFS_SLOTS=1", "-DMOTA_BOOT_SLOTS_SUPPORTED=1", "-DMESHCORE_WHOLE_BANKS=1",
                             "-DCOMPANION_RADIO_FULL=1",
                             "-DMOTA_NRF52_TEST_APP_BASE=0x27000", "-DMOTA_NRF52_TEST_LAYOUT_STAGE_CEILING=0xED000",
                             "-I", str(FIXTURES), "-I", str(lfs),

@@ -2,25 +2,25 @@
 
 #include <stdint.h>
 
-#if defined(OTA_QSPI_STORE) && defined(QSPIFLASH)
+#if (defined(OTA_QSPI_STORE) || defined(MOTA_MANUAL_NOR)) && defined(QSPIFLASH)
 #error "OTA_QSPI_STORE raw staging cannot share a QSPI chip with QSPIFLASH"
 #endif
 
 #if defined(OTA_QSPI_SHARED_WISBLOCK_SPI) && defined(ETHERNET_ENABLED) && \
     !defined(RAK4631_COMBINED_ETHERNET) && \
     !(defined(OTA_RAK15002_SD_STORE) && defined(NRF52_PLATFORM) && \
-      defined(RAK_4631) && defined(OTA_RAK_AUTO_STORE))
+      defined(RAK_4631) && (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK)))
 #error "WisBlock SPI OTA staging cannot share the bus/chip-select with Ethernet"
 #endif
 
 #if defined(RAK4631_COMBINED_ETHERNET) && \
-    (!defined(NRF52_PLATFORM) || !defined(RAK_4631) || !defined(OTA_RAK_AUTO_STORE) || \
+    (!defined(NRF52_PLATFORM) || !defined(RAK_4631) || !(defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK)) || \
      !defined(OTA_QSPI_SHARED_WISBLOCK_SPI) || !defined(ETHERNET_ENABLED))
 #error "Combined RAK4631 Ethernet requires its adaptive OTA and shared-SPI ownership contract"
 #endif
 
 #if defined(OTA_QSPI_SHARED_WISBLOCK_SPI) && defined(OTA_SD_STORE) && \
-    !(defined(OTA_RAK15002_SD_STORE) && defined(RAK_4631) && defined(OTA_RAK_AUTO_STORE))
+    !(defined(OTA_RAK15002_SD_STORE) && defined(RAK_4631) && (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK)))
 #error "WisBlock SPI OTA staging cannot share the bus/chip-select with SD staging"
 #endif
 
@@ -114,7 +114,7 @@ inline const char *mota_qspi_stage_name(OtaQspiStage stage) {
 } // namespace ota
 } // namespace mesh
 
-#if defined(NRF52_PLATFORM) && defined(OTA_QSPI_STORE)
+#if defined(NRF52_PLATFORM) && (defined(OTA_QSPI_STORE) || defined(MOTA_MANUAL_NOR))
 
 #include "OtaStore.h"
 #include "OtaBootSlot.h"
@@ -167,7 +167,9 @@ class OtaStoreQspiNrf52 : public OtaStore {
   uint32_t _data_page_index = INVALID_PAGE;
   char _error[80] = { 0 };
 
+#ifndef MOTA_MANUAL_NOR
   alignas(4) uint8_t _meta_page[PAGE];
+#endif
   alignas(4) uint8_t _data_page[PAGE + 2]; // Also holds an idle slot codec workspace.
   alignas(4) uint8_t _bounce[PROGRAM];
   uint8_t _known_pages[KNOWN_PAGE_BYTES ? KNOWN_PAGE_BYTES : 1u];
@@ -196,7 +198,7 @@ public:
   OtaStoreQspiNrf52();
   ~OtaStoreQspiNrf52() override;
 
-#if defined(OTA_RAK_AUTO_STORE)
+#if (defined(OTA_RAK_AUTO_STORE) || defined(MOTA_MANUAL_WISBLOCK))
   // Probe exact supported NOR parts before activating the nRF QSPI block.
   // 0 = absent/unsupported, 1 = RAK15001 C, 2 = W25Q16, 3 = ambiguous.
   static uint8_t autoDetect();
@@ -218,6 +220,11 @@ public:
   uint32_t qspiBootMedia() const;
   uint32_t bootSlotCapacity() override;
   ExternalSlotBuffers* slotScratch();
+#ifdef MESHCORE_WHOLE_BANKS
+  void* bankBuffer() { return _data_page; }
+  bool bankReserve(uint32_t& medium);
+  bool bankBlock(unsigned index, const void* block, uint32_t& sector);
+#endif
   bool rawSlotAreaAvailable();
   bool claimSlot(uint32_t base, uint32_t bytes);
   bool writeSlotBytes(uint32_t base, uint32_t pos, const uint8_t* data, uint32_t len);

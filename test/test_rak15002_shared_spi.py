@@ -199,7 +199,7 @@ int main(){for(uint8_t pin=0;pin<48;++pin)assert(!UserGpioPinPolicy::isFirmwareR
         methods = "\n".join(extract_braced(receiver if name in install else source, name) for name in signatures)
         mock = r'''
 inline unsigned fs_allocations=0,file_allocations=0,io=0;
-inline bool mount_ok=true;
+inline bool mount_ok=true,boot_directory=false;
 inline void allowed(){assert(rak4631_spi_owner()==RakSharedSpiOwner::Sd);++io;}
 struct SdSpiConfig{SdSpiConfig(int,int,int,SPIClass*){}};
 constexpr int DEDICATED_SPI=0;
@@ -208,6 +208,8 @@ constexpr int DEDICATED_SPI=0;
 constexpr uint32_t MOTA_SD_AUTH_SECTOR_SIZE=512;
 struct Card{uint32_t sectorCount(){allowed();return 2048;}bool syncDevice(){allowed();return true;}};
 class SdFs{public: SdFs(){++fs_allocations;} bool begin(SdSpiConfig){allowed();ota_sd_spi_bus().begin();return mount_ok;}
+ bool volumeBegin(){allowed();return mount_ok;}
+ bool exists(const char* p){allowed();assert(!strcmp(p,"/meshcore-boot"));return boot_directory;}
  bool cardBegin(SdSpiConfig c){return begin(c);}void end(){allowed();}Card* card(){allowed();static Card c;return &c;}};
 class FsFile{public:bool opened=false;FsFile(){++file_allocations;}explicit operator bool()const{return opened;}
  void close(){allowed();opened=false;}bool seekSet(uint32_t){allowed();return true;}
@@ -250,6 +252,11 @@ int main(){
  assert(rak4631_try_acquire_spi(RakSharedSpiOwner::Ethernet));
  const unsigned ended=end_count[2];assert(store.releaseBus()&&end_count[2]==ended);
  assert(rak4631_ethernet_owns_spi());rak4631_set_ethernet_spi_owner(false);
+ inserted=true;boot_directory=true;
+ assert(!store.beginCardOnly()&&rak4631_spi_owner()==RakSharedSpiOwner::None);
+ boot_directory=false;
+ assert(store.beginCardOnly()&&rak4631_spi_owner()==RakSharedSpiOwner::Sd);
+ assert(store.releaseBus());
 }
 '''
         code = PRELUDE + '#include <helpers/ota/OtaStore.h>\n' + mock

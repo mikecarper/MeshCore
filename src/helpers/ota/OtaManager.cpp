@@ -2015,36 +2015,38 @@ void OtaManager::handleManifest(const uint8_t* m, uint16_t n) {
   }
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
 #if MOTA_PREAPP_PAGES >= 37
-  // A GP37 transfer can displace BLE recovery before install. Authenticate
-  // even manual pulls before handing the first byte to the flash store.
-  if (_archive_fetch) {
-    if (_fexpected_target != RESIDENT_S140 && _fexpected_target != RESIDENT_ZEPHYR) {
-      failFetch(FETCH_ERROR_MANIFEST); return;
-    }
-  } else if (parsed.is_bootloader()) {
-    // A signed v3 loader uses the ordinary internal boot slot. Never
-    // replace the recovery path while its Bluetooth image is on loan.
-    // The catalog/CLI and install checks bind the exact board and MID.
-    if (!_have_desired_mid || !_accept_bootloader || !ota_s140_intact() ||
-        ota_s140_loan ||
-        (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed)))) {
-      failFetch(FETCH_ERROR_MANIFEST); return;
-    }
-  } else {
-    SelfFwInfo base;
-    if (parsed.target_id != RESIDENT_BOARD || (parsed.flags & ~MFLAG_SIGNED) != 0 ||
-        !mota_nrf52_delta_codec(parsed.codec_id) || !parsed.image_size ||
-        parsed.image_size > RESIDENT_APP_LIMIT ||
+  if (resident_update_required()) {
+    // A GP37 transfer can displace BLE recovery before install. Authenticate
+    // even manual pulls before handing the first byte to the flash store.
+    if (_archive_fetch) {
+      if (_fexpected_target != RESIDENT_S140 && _fexpected_target != RESIDENT_ZEPHYR) {
+        failFetch(FETCH_ERROR_MANIFEST); return;
+      }
+    } else if (parsed.is_bootloader()) {
+      // A signed v3 loader uses the ordinary internal boot slot. Never
+      // replace the recovery path while its Bluetooth image is on loan.
+      // The catalog/CLI and install checks bind the exact board and MID.
+      if (!_have_desired_mid || !_accept_bootloader || !ota_s140_intact() ||
+          ota_s140_loan ||
+          (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed)))) {
+        failFetch(FETCH_ERROR_MANIFEST); return;
+      }
+    } else {
+      SelfFwInfo base;
+      if (parsed.target_id != RESIDENT_BOARD || (parsed.flags & ~MFLAG_SIGNED) != 0 ||
+          !mota_nrf52_delta_codec(parsed.codec_id) || !parsed.image_size ||
+          parsed.image_size > RESIDENT_APP_LIMIT ||
 #if defined(MESH_GP37_STANDARD_PACK)
-        !mota_preapp_loader_present() ||
+          !mota_preapp_loader_present() ||
 #else
-        !resident_app_pinned(parsed.image_hash) ||
+          !resident_app_pinned(parsed.image_hash) ||
 #endif
-        (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed))) ||
-        !ota_self_firmware(base) || !base.valid || base.target_id != RESIDENT_BOARD ||
-        memcmp(base.body_hash, parsed.base_hash, 8) || memcmp(base.hw_id, parsed.hw_id, 32) ||
-        (mota_s140_storage_available() && !_have_desired_mid)) {
-      failFetch(FETCH_ERROR_MANIFEST); return;
+          (parsed.is_signed() && (!_admit_manifest || !_admit_manifest(_admit_manifest_ctx, parsed))) ||
+          !ota_self_firmware(base) || !base.valid || base.target_id != RESIDENT_BOARD ||
+          memcmp(base.body_hash, parsed.base_hash, 8) || memcmp(base.hw_id, parsed.hw_id, 32) ||
+          (mota_s140_storage_available() && !_have_desired_mid)) {
+        failFetch(FETCH_ERROR_MANIFEST); return;
+      }
     }
   }
 #endif

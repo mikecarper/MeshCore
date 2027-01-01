@@ -154,7 +154,7 @@ Options:
                  Cable-only infrastructure platforms are reported and omitted.
   --fhss-only: Build a compact STM32WL image with FHSS in place of Radio2.
   --allow-no-ota: Include cable-only development targets instead.
-  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
+  --with-bootloader <2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25|2.4.26|2.4.13-preview.1>: Build a separate nRF52 Repeater/Room variant
                 carrying the exact-board OTAFIX bootloader for authenticated activation.
   --background: Run the selected build as a persistent detached job. Its log
                 and status live outside OUTPUT_DIR so --clean cannot erase them.
@@ -387,9 +387,7 @@ for section, options in data:
       # preserve their complete sensor set and matching bootloader layout.
       case "${env_name,,}" in
         solarxiao_30s_room_server|solarxiao_33s_room_server) continue ;;
-        # Muzi's shared radio/flash image has no qualified receiver loader.
-        # Keep its normal infrastructure recipes explicit-only; never invent
-        # an internal-staging OTA alias for a QSPI filesystem configuration.
+        # The universal Muzi image already owns its QSPI staging path.
         muzi_base_repeater|muzi_base_room_server) continue ;;
       esac
       ota_env="${env_name%_}_lora_ota_no_external_sensors"
@@ -3287,6 +3285,10 @@ get_nrf52_sensor_ota_pair_target() {
     target=$candidate
   fi
   is_nrf52_sensor_ota_pair_target "$target" || return 1
+  # The room server gained SD staging without changing its application ID.
+  if [[ "$target" == Heltec_tower_v2_room_server ]] && is_supported_build_env "${target}_lora_ota_no_external_sensors"; then
+    target="${target}_lora_ota_no_external_sensors"
+  fi
   # Preserve an explicit/deployed OTA identity and every external-storage
   # contract. Ordinary internal targets keep the historical auto-build ID of
   # their reduced alias, so the same pair addresses already installed nodes.
@@ -3618,9 +3620,6 @@ declare_build_capability_contract() {
       "radio.flood per-profile controls omitted; global repeat retained"
   fi
   pio_env_name=$(get_pio_build_env "$env_name")
-  if is_qspi_hardware_qualification_target "$env_name"; then
-    record_build_capability "hardware.qualification.pending"
-  fi
   if [ "$BUILD_PROFILE_FOR_TARGET" = "full" ] \
       && is_esp32_canonical_full_release_target "$env_name"; then
     pio_env_name=$(get_exact_identity_full_pio_env "$env_name")
@@ -4425,7 +4424,8 @@ apply_nrf52_size_profile() {
 
   if [ "${NRF52_OTA_SENSOR_PROFILE:-}" = full ]; then
     case "${env_name,,}" in
-      heltec_t096_repeater_lora_ota_no_external_sensors|heltec_t114_repeater_lora_ota_no_external_sensors)
+      heltec_t096_repeater_lora_ota_no_external_sensors|heltec_t114_repeater_lora_ota_no_external_sensors|\
+      heltec_t096_repeater_bridge_nrf52|heltec_t114_repeater_bridge_nrf52)
         if uses_nrf52_installer_format; then
           # Use the RAK's compact software fallback and settings codec
           # to keep the full display and sensor set with internal OTA.
@@ -4441,11 +4441,13 @@ apply_nrf52_size_profile() {
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=2"
         record_build_reduction "LoRa OTA receives up to two blocks per flight with Full sensors"
         ;;
-      heltec_t114_repeater_lora_ota_no_external_sensors|\
+      heltec_t096_repeater_bridge_nrf52|heltec_t114_repeater_lora_ota_no_external_sensors|\
       rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
-        # T114 needs the same heap headroom as the RAK4631 recipes.
-        if [[ "${env_name,,}" == heltec_t114_repeater_lora_ota_no_external_sensors ]]; then
+        # These Heltec receivers need the same heap headroom as the RAK4631.
+        if [[ "${env_name,,}" == heltec_t114_repeater_* ]]; then
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMC_RADIO_RETUNE_PROGRAM_ONLY=1"
+        elif [ "${env_name,,}" = heltec_t096_repeater_bridge_nrf52 ]; then
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_NRF52_USB_TERMINAL_BUFFER_SIZE=3328"
         fi
         # Keep the weekly activity table alongside one reassembly buffer.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_FETCH_PIPELINE=1"
@@ -4460,7 +4462,7 @@ apply_nrf52_size_profile() {
   # constrained repeater too; keep Companion and other T1 display choices.
   # All 160x80 pixels and the driver's eight named UI colors are retained.
   case "${env_name,,}" in
-    heltec_t096_repeater_lora_ota_no_external_sensors|\
+    heltec_t096_repeater_lora_ota_no_external_sensors|heltec_t096_repeater_bridge_nrf52|\
     heltec_t1_repeater_lora_ota_no_external_sensors)
       append_platformio_build_unflags "-DFLOOD_PACKET_FILTER_SLOTS=63"
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_PACKET_FILTER_SLOTS=32"
@@ -4470,6 +4472,27 @@ apply_nrf52_size_profile() {
       fi
       record_build_reduction \
         "mesh.flood_rules limited to 32 by qualified internal RAM; complete rule engine, 8 KiB loop stack, 50 neighbors, RGB332 color display, GPS, sensors, and OTA retained"
+      ;;
+    heltec_t114_repeater_bridge_nrf52|rak_3401_repeater_bridge_rs232_serial1|\
+    rak_3401_repeater_bridge_nrf52|rak_4631_repeater_bridge_nrf52|rak_4631_repeater_gps_power)
+      # Leave room for the bridge and the retained OTA arena. The 3401
+      # serial profile also starts BLE workers, with their own stacks.
+      if [ -n "${NRF52_OTA_SENSOR_PROFILE:-}" ]; then
+        local rules=59
+        if [ "${env_name,,}" = heltec_t114_repeater_bridge_nrf52 ]; then
+          rules=47
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMC_RADIO_RETUNE_PROGRAM_ONLY=1 -DMESH_NRF52_USB_TERMINAL_BUFFER_SIZE=3328"
+        elif [ "${env_name,,}" = rak_3401_repeater_bridge_rs232_serial1 ]; then
+          rules=32
+          # Keep the complete 3072-byte USB reply reserve plus diagnostic space.
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_NRF52_USB_TERMINAL_BUFFER_SIZE=3328"
+        elif [ "${env_name,,}" = rak_4631_repeater_gps_power ]; then
+          rules=32
+        fi
+        append_platformio_build_unflags "-DFLOOD_PACKET_FILTER_SLOTS=63"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DFLOOD_PACKET_FILTER_SLOTS=${rules} -DOTA_FETCH_PIPELINE=1"
+        record_build_reduction "mesh.flood_rules limited to ${rules}. LoRa OTA receives one block per flight to retain bridge and sensor support."
+      fi
       ;;
     rak_3401_repeater_unified_lora_ota)
       # Internal staging keeps a reset-retained 64 KiB arena even when the
@@ -4569,7 +4592,7 @@ apply_nrf52_tight_slot_flags() {
 uses_nrf52_installer_format() {
   if [ -n "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
     case "$MESHCORE_NRF52_EMBED_BOOTLOADER" in
-      2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25) return 0 ;;
+      2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25|2.4.26) return 0 ;;
       *) return 1 ;;
     esac
   else
@@ -4600,24 +4623,50 @@ use_rak_raw_bme680() {
 
 apply_rak_full_size_profile() {
   local shared="--param=max-crossjump-edges=1000 -fno-inline-functions -DMESH_CLI_SHARE_REPLY_COPIES=1 -DMESH_CLI_SHARE_MEMORY_OPERATIONS=1"
+  case "${1,,}:${NRF52_OTA_SENSOR_PROFILE:-}" in
+    rak_4631_repeater_lora_ota_no_external_sensors:full|rak_4631_repeater_unified_lora_ota:full|rak_4631_repeater_ethernet:full)
+      # The full receiver carries the encoder and storage drivers.
+      # Share the software verifier already required by the OTA path.
+      if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_SOFTWARE_SIGNATURE_VERIFY=1 -DSFE_UBLOX_REDUCED_PROG_MEM=1 -DSFE_UBLOX_DISABLE_AUTO_NMEA=1"
+        record_build_reduction "Software Ed25519 verification to fit S140 recovery. Other CC310 operations retained"
+      fi
+      ;;
+    rak_4631_repeater_lora_ota_no_external_sensors:reduced|rak_4631_repeater_unified_lora_ota:reduced|\
+    rak_4631_room_server_lora_ota_no_external_sensors:full|rak_4631_room_server_ethernet_lora_ota_no_external_sensors:full)
+      if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
+        # The WisBlock drivers use only NAV-PVT and CFG messages.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DSFE_UBLOX_REDUCED_PROG_MEM=1 -DSFE_UBLOX_DISABLE_AUTO_NMEA=1 -DMESH_COMPACT_GPS_MATH=1"
+      fi
+      ;;
+  esac
   # Share the Mini's table-driven /com_prefs codec across the tight RAK
   # application and installer pairs. Keep all fields and migration markers.
   case "${1,,}:${NRF52_OTA_SENSOR_PROFILE:-}" in
     rak_4631_repeater_lora_ota_no_external_sensors:full|rak_4631_repeater_lora_ota_no_external_sensors:reduced|\
     rak_4631_repeater_unified_lora_ota:full|rak_4631_repeater_unified_lora_ota:reduced|\
     rak_4631_room_server_lora_ota_no_external_sensors:full|rak_4631_room_server_ethernet_lora_ota_no_external_sensors:full|\
-    rak_4631_repeater_gps_power:full)
+    rak_4631_repeater_gps_power:full|rak_4631_repeater_ethernet:full)
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_PREFS_CORE=1"
         apply_nrf52_tight_slot_flags
       fi
       ;;
   esac
-  if [[ "${1,,}" == rak_3401_repeater_lora_ota_no_external_sensors && "${NRF52_OTA_SENSOR_PROFILE:-}" == full ]] \
+  if [[ ( "${1,,}" == rak_3401_repeater_lora_ota_no_external_sensors \
+          || "${1,,}" == rak_3401_repeater_bridge_nrf52 || "${1,,}" == rak_3401_repeater_bridge_rs232_serial1 \
+          || "${1,,}" == rak_4631_repeater_bridge_nrf52 ) && "${NRF52_OTA_SENSOR_PROFILE:-}" == full ]] \
       && uses_nrf52_installer_format; then
+    # Preserve the S140 recovery reserve with the full sensor set.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_SCALAR=1 -DMESH_COMPACT_GPS_MATH=1 -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1"
     # Share the settings codec and OTA text dictionary to fit defrag
     # alongside BSEC and the full CLI.
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DED25519_COMPACT_FIELD=1 -DMESH_NRF52_COMPACT_ASSERT=1 -Wl,--undefined=abort -DMESH_STM32_COMPACT_PREFS_CORE=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+    if [[ "${1,,}" == *_repeater_bridge_nrf52 ]]; then
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_OTA_LOCAL_TARGET_NAME_ONLY=1 -DMESH_CLI_COMPACT_REPLIES=1 -DSFE_UBLOX_REDUCED_PROG_MEM=1 -DSFE_UBLOX_DISABLE_AUTO_NMEA=1"
+      record_build_reduction "ota target-name catalog omitted; local target name and numeric OTA matching retained"
+      record_build_reduction "CLI replies use concise wording; commands and settings retained"
+    fi
     apply_nrf52_tight_slot_flags
     apply_nrf52_slot_size_flags
     return 0
@@ -4640,7 +4689,7 @@ apply_rak_full_size_profile() {
   # Keep the complete newlib diagnostic without its second printf engine.
   case "${1,,}" in
     rak_3401_repeater_unified_lora_ota|rak_4631_repeater_unified_lora_ota|\
-    rak_4631_repeater_gps_power|rak_4631_repeater_lora_ota_no_external_sensors)
+    rak_4631_repeater_gps_power|rak_4631_repeater_ethernet|rak_4631_repeater_lora_ota_no_external_sensors)
       # Standalone applications have the same portable limit even when
       # their version string predates the detachable installer.
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ] || uses_nrf52_installer_format; then
@@ -4666,7 +4715,7 @@ apply_rak_full_size_profile() {
     rak_4631_room_server_ethernet_lora_ota_no_external_sensors)
       # Use the same size flags for both halves of each installer pair.
       case "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" in
-        ""|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25) ;;
+        ""|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25|2.4.26) ;;
         *) return 0 ;;
       esac
       if [[ "${1,,}" == rak_4631_repeater_ethernet && -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]] \
@@ -4684,8 +4733,12 @@ apply_rak_full_size_profile() {
           # This target already omitted the catalog. Keep both variants
           # below the protected limit with the standard BME680 driver.
           use_rak_raw_bme680
-        elif [[ "${1,,}" == rak_4631_repeater_gps_power ]]; then
-          # Keep BSEC and GPS rail control. SX1262 Morse uses RSSI samples,
+        elif [[ "${1,,}" == rak_4631_repeater_gps_power || "${1,,}" == rak_4631_repeater_ethernet ]]; then
+          if [[ "${1,,}" == rak_4631_repeater_gps_power ]]; then
+            # Keep GPS rail control and the protected S140 recovery copy.
+            use_rak_raw_bme680
+          fi
+          # SX1262 Morse uses RSSI samples,
           # so its packet receiver does not need raw bit capture.
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1"
           export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1 -DMESH_CLI_COMPACT_REPLIES=1"
@@ -4710,7 +4763,8 @@ apply_rak_full_size_profile() {
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
         # Select the standard BME680 driver and share float altitude math.
         use_rak_raw_bme680
-        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
+        # Allow compact switch tables with the larger raw-NOR rollback path.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fjump-tables -ftree-switch-conversion -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
         # Reuse bounded GPS math to keep the full sensor image inside OTAFIX.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_COMPACT_GPS_MATH=1"
         # As on the GPS model, SX1262 Morse samples RSSI. Packet RX and
@@ -4913,11 +4967,9 @@ apply_nrf52_lora_ota_build_recipe() {
 
 # Exact-board OTAFIX manifests currently emitted for shared internal,
 # app-preserving bootloader staging. Keep this list narrower than generic nRF52
-# OTA support: external QSPI/SD, ExtraFS Companions, Ethernet, and
-# unqualified/full-sensor roles must not advertise this privileged path. The
-# listed RAK4631 adaptive receiver aliases are the one intentional exception:
-# their STORE overlay is applied after this decision, but still requires the
-# same fixed 64 KiB hybrid-RAM / internal-bootloader-update contract. The same
+# OTA support. External-only storage and ExtraFS companions are excluded.
+# Adaptive receivers still require the fixed 64 KiB hybrid-RAM arena and
+# the exact-board internal bootloader update contract. The same
 # inventory is consumed by the nrf52_base pre-script so direct explicit-env and
 # build.sh release builds cannot silently differ.
 supports_nrf52_internal_bootloader_update() {
@@ -4954,8 +5006,10 @@ apply_lora_ota_override() {
       append_platformio_build_unflags "-UENABLE_OTA -DDISABLE_LORA_OTA=1 -DOTA_FLASH_STORE=1 -DOTA_SD_STORE=1"
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UDISABLE_LORA_OTA -DENABLE_OTA=1 -UOTA_FLASH_STORE -UOTA_SD_STORE -DOTA_QSPI_STORE=1 -DOTA_FOLDER_SERIAL"
     elif [ "${PIO_ENV_SD_OTA_BY_NAME[$env_name]:-0}" = "1" ]; then
-      if [ "$env_name" = Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors ] \
-          && pio_env_option_contains "$env_name" build_flags "OTA_TOWER_AUTO_STORE=1"; then
+      if [[ "$env_name" == Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors \
+            || "$env_name" == Heltec_tower_v2_room_server_lora_ota_no_external_sensors \
+            || "$env_name" == Heltec_tower_v2_room_server ]] \
+          && pio_env_option_contains "$(get_pio_build_env "$env_name")" build_flags "OTA_TOWER_AUTO_STORE=1"; then
         append_platformio_build_unflags "-UENABLE_OTA -DDISABLE_LORA_OTA=1"
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UDISABLE_LORA_OTA -DENABLE_OTA=1 -DOTA_FLASH_STORE=1 -DOTA_SD_STORE=1 -DOTA_TOWER_AUTO_STORE=1 -DOTA_FOLDER_SERIAL"
       else
@@ -5028,13 +5082,18 @@ apply_companion_radio_full_profile() {
   unset MESHCORE_ESP32_FULL_PARTITION_TABLE
   is_companion_radio_full_target "$env_name" || return 0
 
+  # All Full Companions with a matching OTAFIX external store include
+  # the bank installer. Keep the decision local to this target in a batch.
+  local whole_banks=1
+
   # Every full Companion is a LoRa mOTA source, never an update destination.
   # Remove inherited staging/install stores before adding the platform's host
   # folder transport. The RAK4631 Full has an optional RAK15002 archive/cache:
   # retain only that STORE while still removing its internal install store.
   # Full also restores WebConfig when a constrained legacy WiFi sibling
   # disabled it only to fit its smaller application partition.
-  if is_rak4631_rak15002_sd_store_target "$env_name"; then
+  if is_rak4631_rak15002_sd_store_target "$env_name" ||
+      [[ "$env_name" = Heltec_tower_v2_companion_radio_full ]]; then
     append_platformio_build_unflags "-UENABLE_OTA -DOTA_FLASH_STORE=1 -DDISABLE_LORA_OTA=1 -DWEBCONFIG_DISABLED=1"
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UDISABLE_LORA_OTA -DENABLE_OTA=1 -UOTA_FLASH_STORE -DOTA_SD_STORE=1 -UWEBCONFIG_DISABLED -DOTA_SEEDER_ONLY=1 -DMOTA_TARGET_ID=0 -DCOMPANION_RADIO_FULL=1 -DCOMPANION_FEATURE_TEMP_RADIO=1 -DCOMPANION_FEATURE_OTA_CLI=1 -DENABLE_USB_INTERFACE=1 -DBLE_PIN_CODE=123456 -DMESH_DEBUG=1 -DMESH_PACKET_LOGGING=1"
   else
@@ -5042,6 +5101,38 @@ apply_companion_radio_full_profile() {
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UDISABLE_LORA_OTA -DENABLE_OTA=1 -UOTA_FLASH_STORE -UOTA_SD_STORE -UWEBCONFIG_DISABLED -DOTA_SEEDER_ONLY=1 -DMOTA_TARGET_ID=0 -DCOMPANION_RADIO_FULL=1 -DCOMPANION_FEATURE_TEMP_RADIO=1 -DCOMPANION_FEATURE_OTA_CLI=1 -DENABLE_USB_INTERFACE=1 -DBLE_PIN_CODE=123456 -DMESH_DEBUG=1 -DMESH_PACKET_LOGGING=1"
   fi
 
+  case "$env_name" in
+    t1000e_companion_radio_full|MeshTracker_X1_companion_radio_full)
+      ;;
+    Heltec_tower_v2_companion_radio_full)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DHELTEC_TOWER_V2_SDCARD=1 -DMOTA_MANUAL_COMPANION_SLOTS=1 -DOTA_BOUNDED_SOURCE_PROOFS=1 -DOTA_SD_CACHE_MAX=16 -DOTA_MAX_SERVE=24" ;;
+    RAK_3401_companion_radio_full|RAK_4631_companion_radio_full)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1"
+      if [[ "$env_name" = RAK_3401_companion_radio_full || "${MESHCORE_SLOT_NOR:-0}" = 1 ]]; then
+        # AIN1 is the flash chip select. Never sample or drive it as a button.
+        append_platformio_build_unflags "-DPIN_USER_BTN_ANA=31"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UPIN_USER_BTN_ANA -DONE_KEY_DM_COMPACT_HELD=1 -DMC_RADIO_RETUNE_PROGRAM_ONLY=1 -DOTA_BOUNDED_SOURCE_PROOFS=1 -DMESH_NRF52_FIXED_BLE_INTERVAL=1 -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1 -fjump-tables -ftree-switch-conversion"
+        apply_nrf52_slot_size_flags
+        apply_nrf52_tight_slot_flags
+        record_build_reduction "WisBlock NOR uses AIN1 for chip select, analog button disabled"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_NOR=1 -DMOTA_MANUAL_WISBLOCK=1 -DOTA_QSPI_SHARED_WISBLOCK_SPI=1 -DOTA_QSPI_SCK_ARDUINO_PIN=3 -DOTA_QSPI_CS_ARDUINO_PIN=31 -DOTA_QSPI_IO0_ARDUINO_PIN=30 -DOTA_QSPI_IO1_ARDUINO_PIN=29 -DOTA_QSPI_IO2_NOT_CONNECTED=1 -DOTA_QSPI_IO3_NOT_CONNECTED=1 -DOTA_QSPI_SCK_FREQUENCY=NRF_QSPI_FREQ_32MDIV4 -DOTA_QSPI_EXPECTED_SIZE=2097152UL"
+        if [[ "$env_name" = RAK_3401_companion_radio_full ]]; then
+          # Use the existing raw BME680 driver to keep the journal page free.
+          use_rak_raw_bme680
+          export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DOTA_QSPI_RAK3401_RADIO_BUS_HANDOFF=1"
+        fi
+      fi ;;
+    LilyGo_T-Echo-Lite_companion_radio_full|LilyGo_T-Echo-Lite_non_shell_companion_radio_full|ThinkNode_M6_companion_radio_full|SenseCap_Solar_companion_radio_full|PCA10056_companion_radio_full)
+      export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1 -DMOTA_MANUAL_NOR=1 -DOTA_BOUNDED_SOURCE_PROOFS=1" ;;
+    *)
+      if ! is_nrf52_companion_radio_full_target "$env_name" ||
+          ! pio_env_has_effective_define "$pio_env_name" QSPIFLASH; then
+        whole_banks=0
+      fi ;;
+  esac
+  if [[ "$whole_banks" = 1 ]]; then
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESHCORE_WHOLE_BANKS=1"
+  fi
   if [ "$env_name" = t1000e_companion_radio_full ]; then
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMOTA_MANUAL_COMPANION_SLOTS=1"
   fi
@@ -5163,8 +5254,15 @@ apply_companion_radio_full_profile() {
       apply_nrf52_tight_slot_flags
       record_build_reduction "CLI replies use concise wording; commands and settings retained"
     fi
-    if [ "$env_name" = "WioTrackerL1_companion_radio_full" ]; then
-      # Keep all three display modes, debug logging and QSPI firmware slots.
+    if [[ "$env_name" = WioTrackerL1_companion_radio_full ||
+          ( "$whole_banks" = 1 && "$env_name" = WioTrackerL1Eink_companion_radio_full ) ]]; then
+      # Keep the three display modes and QSPI slots. Paired mode needs an
+      # extra free page below the smaller of the two settings layouts.
+      if [[ "$whole_banks" = 1 ]]; then
+        append_platformio_build_unflags "-DMESH_DEBUG=1 -DMESH_DEBUG"
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -UMESH_DEBUG -fjump-tables -ftree-switch-conversion -DRADIOLIB_EXCLUDE_DIRECT_RECEIVE=1"
+        record_build_reduction "Wio Tracker L1 paired mode omits verbose mesh debug output and retains USB packet logging"
+      fi
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DCOMPANION_READER_COMPACT_STREAM=1"
       apply_nrf52_slot_size_flags
     fi
@@ -6032,7 +6130,7 @@ collect_build_artifacts() {
 
 is_pinned_embedded_bootloader_release() {
   case "$1" in
-    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25|2.4.13-preview.1) return 0 ;;
+    2.4.12|2.4.13|2.4.14|2.4.15|2.4.16|2.4.18|2.4.19|2.4.20|2.4.21|2.4.22|2.4.25|2.4.26|2.4.13-preview.1) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -7236,16 +7334,43 @@ get_onboard_qspi_normal_replacement() {
     ikoka_stick_nrf_22dbm_room_server|ikoka_stick_nrf_30dbm_room_server|ikoka_stick_nrf_33dbm_room_server|\
     ikoka_handheld_nrf_e22_30dbm_room_server|lilygo_t-echo_room_server|\
     sensecap_solar_room_server|thinknode_m1_room_server|thinknode_m6_room_server|\
-    wiotrackerl1_room_server|lilygo_t-echo-lite_room_server|lilygo_t-echo-lite_repeater)
+    wiotrackerl1_room_server|wiotrackerl1-1w_repeater|wiotrackerl1-1w_room_server|\
+    lilygo_t-echo-lite_room_server|lilygo_t-echo-lite_repeater)
       printf '%s_lora_ota\n' "$base"
       return 0
       ;;
     lilygo_t-echo_repeater|sensecap_solar_repeater|thinknode_m1_repeater|\
-    thinknode_m6_repeater|wiotrackerl1_repeater)
+    thinknode_m6_repeater|wiotrackerl1_repeater|wiotrackerl1eink_repeater)
       if [ "$base" != "$target" ]; then
         printf '%s\n' "$base"
         return 0
       fi
+      ;;
+    # These unsuffixed roles stage on QSPI and already produce both
+    # sensor profiles. Keep explicit aliases out of the ordinary matrix.
+    gat562_mesh_watch13_repeater|gat562_mesh_watch13_room_server|gat562_mesh_watch13_sensor|\
+    meshtiny_repeater|meshtiny_room_server|meshtiny_sensor|\
+    lilygo_t_impulse_plus_repeater|lilygo_t-echo_card_sensor|\
+    lilygo_t-echo_card_repeater|lilygo_t-echo_card_room_server|\
+    nano_g2_ultra_repeater|nano_g2_ultra_room_server|\
+    thinknode_m8_repeater|thinknode_m8_room_server)
+      if [ "$base" != "$target" ]; then
+        printf '%s\n' "$base"
+        return 0
+      fi
+      ;;
+    lilygo_t-echo_card_repeater_lora_ota|lilygo_t-echo_card_room_server_lora_ota|\
+    nano_g2_ultra_repeater_lora_ota|nano_g2_ultra_room_server_lora_ota)
+      printf '%s\n' "${base%_lora_ota}"
+      return 0
+      ;;
+    muzi_base_uno_repeater*|muzi_base_duo_repeater*|muzi_base_uno_room_server*|muzi_base_duo_room_server*)
+      local role=${base#*_*_*_}
+      case "${role,,}" in
+        repeater|room_server|repeater_lora_ota|room_server_lora_ota)
+          printf 'muzi_base_%s\n' "${role%_lora_ota}"
+          return 0 ;;
+      esac
       ;;
     xiao_nrf52_repeater_bridge_rs232)
       printf '%s\n' Xiao_nrf52_repeater
@@ -7255,27 +7380,12 @@ get_onboard_qspi_normal_replacement() {
   return 1
 }
 
-is_qspi_hardware_qualification_target() {
-  case "${1,,}" in
-    muzi_base_repeater|muzi_base_room_server|\
-    muzi_base_repeater_lora_ota|muzi_base_repeater_lora_ota_no_external_sensors|\
-    muzi_base_room_server_lora_ota|muzi_base_room_server_lora_ota_no_external_sensors|\
-    muzi_base_duo_repeater_lora_ota|muzi_base_duo_room_server_lora_ota|\
-    muzi_base_uno_repeater_lora_ota|muzi_base_uno_room_server_lora_ota|\
-    lilygo_t-echo_card_repeater_lora_ota|lilygo_t-echo_card_room_server_lora_ota|\
-    nano_g2_ultra_repeater_lora_ota|nano_g2_ultra_room_server_lora_ota)
-      return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 is_redundant_bulk_build_target() {
-  # Known onboard-QSPI normal recipes replace old internal/lean choices.
-  # Retain exact legacy OTA identities for explicit compatibility/recovery;
-  # do not remap them to the QSPI identity. Hardware-pending external ports
-  # are explicit qualification builds, never ordinary release choices.
-  if get_onboard_qspi_normal_replacement "$1" >/dev/null \
-      || is_qspi_hardware_qualification_target "$1"; then
+  # Dedicated SD06 receivers are hardware test fixtures. Standard roles
+  # carry their own recovery record and keep their normal OTA identity.
+  [[ "${1,,}" == *_repeater_sd06 ]] && return 0
+  # Keep the old OTA IDs directly buildable for compatibility and recovery.
+  if get_onboard_qspi_normal_replacement "$1" >/dev/null; then
     return 0
   fi
   # The M7 MQTT/TCP and WebSocket Companions are opt-in builds. Keep

@@ -44,8 +44,10 @@ STABLE_2_4_22 = "2.4.22"
 STABLE_2_4_22_MANIFEST_SHA256 = "7fc1bac0bfe2f15b7eb0d9d599b87f439d83d390899d19d0854570382c1239f5"
 STABLE_2_4_25 = "2.4.25"
 STABLE_2_4_25_MANIFEST_SHA256 = "d6399198d848a149610fc5f50f3495e9996b11ae1f375651037d2e1696df5d79"
-INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25)
-INSTALLER_VERSION = STABLE_2_4_25
+STABLE_2_4_26 = "2.4.26"
+STABLE_2_4_26_MANIFEST_SHA256 = "74a75f2446f882eeb440cdc14c9e1e29b54aeb13406ee720546dd02e3737451e"
+INSTALLER_VERSIONS = (STABLE_2_4_18, STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26)
+INSTALLER_VERSION = STABLE_2_4_26
 # Stable catalogs that include MeshTracker X1 without a preview overlay.
 STABLE_X1_CATALOGS = (STABLE_2_4_13, STABLE_2_4_14, STABLE_2_4_15, STABLE_2_4_16, *INSTALLER_VERSIONS)
 PREVIEW_VERSION = "2.4.13-preview.1"
@@ -101,6 +103,9 @@ def catalog_settings(version):
     if version == STABLE_2_4_25:
         return ("v0.11.0-OTAFIX" + STABLE_2_4_25, 0x020419FF,
                 STABLE_2_4_25_MANIFEST_SHA256, "bootloader_2_4_25_manifest.json", False)
+    if version == STABLE_2_4_26:
+        return ("v0.11.0-OTAFIX" + STABLE_2_4_26, 0x02041AFF,
+                STABLE_2_4_26_MANIFEST_SHA256, "bootloader_2_4_26_manifest.json", False)
     if version == PREVIEW_VERSION:
         return PREVIEW_TAG, PREVIEW_BOOT_VERSION, PREVIEW_MANIFEST_SHA256, "bootloader_preview_manifest.json", True
     raise ValueError("unsupported embedded OTAFIX release")
@@ -186,18 +191,38 @@ STABLE_2_4_16_PROFILE_IDENTITIES = {
 }
 
 
+def matches_bootloader_hardware(profile, hardware):
+    """The universal Muzi role needs one loader covering both radios."""
+    models = profile.get("meshcoreHardware", ())
+    if hardware == "muzi_base":
+        return (profile.get("id") == "muzi_base"
+                and {"muzi_base_uno", "muzi_base_duo"}.issubset(models))
+    return hardware in models
+
+
+def receiver_identity(target, parsed):
+    # The room server keeps its deployed application ID. New builds use the
+    # same SD-capable bootloader as the Tower repeater, never the retired loader.
+    if target in ("Heltec_tower_v2_room_server",
+                  "Heltec_tower_v2_room_server_lora_ota_no_external_sensors"):
+        if parsed["role"] != "room" or parsed["sourceHardware"] != "Heltec_tower_v2":
+            raise ValueError("invalid MeshTower room-server identity")
+        return dict(parsed, sourceHardware="Heltec_tower_v2_sdcard", hardware="Heltec_tower_v2_sdcard")
+    return parsed
+
+
 def select_profile(manifest, target):
     from generate_mesh_america_release import target_profiles
-    parsed = target_profiles([target])[target]
+    parsed = receiver_identity(target, target_profiles([target])[target])
     if parsed["role"] not in ("repeater", "room"):
         raise ValueError("embedded bootloader is limited to repeater and room-server roles")
     names = {BOOTLOADER_HARDWARE.get(name, name)
              for name in (parsed["sourceHardware"], parsed["hardware"])}
-    if any(parsed["sourceHardware"] in item["meshcoreHardware"]
+    if any(matches_bootloader_hardware(item, parsed["sourceHardware"])
            for item in manifest.get("unavailableProfiles", ())):
         raise ValueError("this exact hardware has no qualified OTAFIX download")
     matches = [item for item in manifest["profiles"]
-               if names.intersection(item["meshcoreHardware"])]
+               if any(matches_bootloader_hardware(item, name) for name in names)]
     if len(matches) != 1:
         raise ValueError("hardware must map to one exact published bootloader profile")
     return matches[0], parsed
@@ -367,7 +392,7 @@ def validate_candidate_zip(data, profile, project=ROOT, version=VERSION):
             raise ValueError("internal bootloader lacks its 64 KiB hybrid RAM arena")
     if profile["storage"] == "adaptive" and ml.bootloader_optional_app_storage(image) != 0x14:
         raise ValueError("adaptive candidate lacks its exact optional storage contract")
-    if version in (STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25) and profile["storage"] == "adaptive":
+    if version in (STABLE_2_4_19, STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26) and profile["storage"] == "adaptive":
         # The firmware looks for the spill marker directly after the RAK storage record.
         if not image.startswith(b"MOTAFS01", image.index(b"MOTASTOR") + 16):
             raise ValueError("adaptive candidate lacks the settings overflow capability")
@@ -422,14 +447,16 @@ def compact_source_hashes(profile, version=INSTALLER_VERSION):
     older = _json(Path(__file__).with_name("otafix_compact_sources.json").read_bytes())
     hashes = [older[v][profile] for v in ("2.4.15", "2.4.16", "2.4.17")]
     hashes += [pins_for(v)[profile]["image"] for v in (STABLE_2_4_18, STABLE_2_4_19)]
-    if version in (STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25):
+    if version in (STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26):
         # Both public 2.4.20 builds omit the label. Only the replacement
         # is an install target, but either exact image can be upgraded.
         hashes += [older["2.4.20-original"][profile], pins_for(STABLE_2_4_20)[profile]["image"]]
-    if version in (STABLE_2_4_22, STABLE_2_4_25):
+    if version in (STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26):
         hashes.append(pins_for(STABLE_2_4_21)[profile]["image"])
-    if version == STABLE_2_4_25:
+    if version in (STABLE_2_4_25, STABLE_2_4_26):
         hashes.append(pins_for(STABLE_2_4_22)[profile]["image"])
+    if version == STABLE_2_4_26:
+        hashes.append(pins_for(STABLE_2_4_25)[profile]["image"])
     if any(not re.fullmatch(r"[0-9a-f]{64}", h) or h == "0" * 64 for h in hashes):
         raise ValueError("invalid compact bootloader source digest")
     return [bytes.fromhex(h) for h in hashes]
@@ -531,7 +558,7 @@ def emit_resource(project, target, output, *, flags=(), cppdefines=(), src_filte
     # non-standard zero-length array. The count, not the sentinel, authorizes it.
     stock_hashes = [bytes.fromhex(item["image_sha256"]) for item in stock_legacy]
     tables = {"migration_stock_sha256": stock_hashes or [bytes(32)]}
-    if version in (STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25):
+    if version in (STABLE_2_4_20, STABLE_2_4_21, STABLE_2_4_22, STABLE_2_4_25, STABLE_2_4_26):
         header += "#define OTA_BOOTLOADER_COMPACT_SOURCES 1\n"
         tables["migration_compact_sha256"] = compact_source_hashes(profile["id"], version)
     for name, hashes in tables.items():

@@ -1,4 +1,8 @@
 #include "OtaExternalSlot.h"
+#include "whole_bank.h"
+static wb_record live_bank;
+#undef WB_CONTROL
+#define WB_CONTROL (&live_bank)
 #include "OtaStore.h"
 #include "slot_upload_checks.h"
 #include "SdFat.h"
@@ -31,12 +35,15 @@ struct OtaStoreQspiNrf52 {
   uint32_t bootSlotFloor() const { return floor; }
   uint32_t qspiBootMedia() const { return GPREGRET2_OTA_STAGE_QSPI; }
   bool rawErasePage(uint32_t p) { assert(!(p%PAGE)); std::fill_n(&bytes.at(p), PAGE, 0xFF); return true; }
-  bool rawWrite(uint32_t p, const uint8_t* image, uint32_t n) {
+  bool rawWrite(uint32_t p, const void* src, uint32_t n) {
+    const uint8_t* image = static_cast<const uint8_t*>(src);
     if (!writes_left--) return false;
     std::copy_n(image, n, &bytes.at(p)); return true;
   }
-  bool rawRead(uint32_t p, uint8_t* b, uint32_t n) { std::copy_n(&bytes.at(p), n, b); return true; }
+  bool rawRead(uint32_t p, void* b, uint32_t n) { std::copy_n(&bytes.at(p), n, static_cast<uint8_t*>(b)); return true; }
   uint32_t stagingLimit();
+  uint32_t _total = 0;
+  bool saveRollback(const uint8_t*, uint32_t, uint32_t&);
   bool _data_dirty = false;
   uint32_t _data_page_index = 1;
   static constexpr uint32_t INVALID_PAGE = 0xffffffffu;
@@ -71,7 +78,51 @@ struct OtaStoreSdNrf52 {
 #include "media.inc"
 }}
 
+static void test_raw_bank_rollback(unsigned slot) {
+  using namespace mesh::ota;
+  OtaStoreQspiNrf52 nor;
+  nor._total = 100000;
+  const unsigned floor = nor._flash_size - WB_RAW_RESERVE;
+  auto& map = live_bank.map;
+  map.magic = WB_PLAN;
+  map.medium = nor.qspiBootMedia();
+  map.base = mota_nrf52_app_base();
+  live_bank.slot = slot;
+  assert(nor.stagingLimit() == 0);
+  memcpy(nor.bytes.data() + floor, "MC2BANK1", 8);
+  assert(nor.stagingLimit() == 380 * 1024);
+  for (unsigned i = 0; i < 2 * WB_BLOCKS; ++i) {
+    const unsigned id = i % WB_BLOCKS, side = i / WB_BLOCKS;
+    const unsigned p = wb_raw_page(nor._flash_size, side, id);
+    map.sector[side][id] = p / 512;
+    const auto cookie = wb_tag(&map, side, id);
+    memcpy(&nor.bytes[p], &cookie, sizeof cookie);
+  }
+  std::vector<uint8_t> image(672123, 0xAB);
+  const auto before = nor.bytes;
+  uint32_t offset = 0;
+  assert(!nor.saveRollback(image.data(), image.size(), offset));
+  live_bank.crc = wb_crc(&live_bank, offsetof(wb_record, crc));
+  const unsigned first = wb_raw_page(nor._flash_size, slot, 1);
+  nor.bytes[first] ^= 1;
+  assert(!nor.saveRollback(image.data(), image.size(), offset));
+  nor.bytes[first] ^= 1;
+  assert(nor.bytes == before);
+  assert(nor.saveRollback(image.data(), image.size(), offset));
+  assert(offset == WB_ROLLBACK_BASE(slot));
+  const auto peer = wb_raw_page(nor._flash_size, slot ^ 1, 0);
+  assert(!memcmp(&nor.bytes[peer], &before[peer], WB_PAGE * WB_BLOCKS));
+  assert(!memcmp(nor.bytes.data(), before.data(), floor + WB_PAGE));
+  for (unsigned i = 1; i < WB_BLOCKS; ++i) {
+    const unsigned pos = wb_raw_page(nor._flash_size, slot, i);
+    assert(!memcmp(&nor.bytes[pos], &before[pos], sizeof(wb_cookie)));
+  }
+  live_bank = {};
+}
+
 int main(int argc, char** argv) {
+  test_raw_bank_rollback(0);
+  test_raw_bank_rollback(1);
   using namespace mesh::ota;
   OtaStoreQspiNrf52 nor;
   std::vector<uint8_t> image(10003, 0xAB);
@@ -85,6 +136,20 @@ int main(int argc, char** argv) {
     assert(nor.writes_left == 10000);
     memset(&nor.bytes[pos], 0xff, 8);
   }
+  for (const auto pos : {0u, 25u, 63u}) {
+    nor.bytes[pos] = 0x39;
+    assert(!nor.stagingLimit() && !nor.claimSlot(0x100000, 4096));
+    nor.bytes[pos] = 0xff;
+  }
+  nor.bytes[510] = 0x55;
+  nor.bytes[511] = 0xaa;
+  assert(!nor.stagingLimit());
+  nor.bytes[510] = nor.bytes[511] = 0xff;
+  memcpy(nor.bytes.data(), MOTA_MAGIC, 4);
+  assert(nor.stagingLimit() == nor._flash_size);
+  memset(nor.bytes.data(), 0, 4);
+  assert(nor.stagingLimit() == nor._flash_size);
+  memset(nor.bytes.data(), 0xff, 4);
   assert(nor.stagingLimit() == nor._flash_size);
   nor._data_page_index = 1;
   nor._data_dirty = true;
@@ -154,6 +219,10 @@ int main(int argc, char** argv) {
   compression = false;
   memset(journal, 0, sizeof journal);
 
+  assert(sd_boot_storage_clear());
+  journal_ok = false;
+  assert(!sd_boot_storage_clear());
+  journal_ok = true;
   OtaStoreSdNrf52 sd;
   if (argc == 2) {
     std::ifstream firmware(argv[1], std::ios::binary);
@@ -164,6 +233,7 @@ int main(int argc, char** argv) {
   assert(sd.saveBootSlot(image.data(), image.size(), journal, journal[0]));
   image.back()++;
   assert(sd.saveBootSlot(image.data(), image.size(), journal, journal[1]));
+  assert(!sd_boot_storage_clear());
   assert(sd.verifyBootSlot(journal[0]) && sd.verifyBootSlot(journal[1]));
   checkSlotUpload(sd, journal, image);
   {

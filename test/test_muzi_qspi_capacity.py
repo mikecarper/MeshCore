@@ -41,7 +41,7 @@ struct SerialStub {
 } Serial;
 struct nrf_qspi_cinstr_conf_t {int opcode,length;bool io2_level,io3_level,wipwait,wren;};
 static uint8_t observed_id[3];
-static bool read_ok=true,ready_ok=true,format_ok=true,post_format_mount_ok=true;
+static bool change_id=false,read_ok=true,ready_ok=true,format_ok=true,post_format_mount_ok=true;
 static unsigned reads=0,mounts=0,formats=0,data_reads=0,yields=0;
 static uint32_t now_ms=0,read_tick=1,fail_address=0xffffffffU,stored_blocks=0;
 static std::vector<uint8_t> media;
@@ -51,7 +51,7 @@ void delay(unsigned ms){now_ms+=ms;++yields;}
 nrfx_err_t nrfx_qspi_cinstr_xfer(const nrf_qspi_cinstr_conf_t* cfg,void*,uint8_t* result){
  assert(cfg->opcode==0x9f&&cfg->length==4&&cfg->io2_level&&cfg->io3_level);
  assert(!cfg->wipwait&&!cfg->wren);++reads;
- std::memcpy(result,observed_id,3);return read_ok?0:-1;
+ std::memcpy(result,observed_id,3); if(change_id && reads==2)result[0]^=1;return read_ok?0:-1;
 }
 static unsigned g_ADigitalPinMap[48];
 struct QspiConfig {
@@ -122,8 +122,9 @@ static void reset(uint8_t m,uint8_t t,uint8_t c){
 int main(){
  for(unsigned i=0;i<48;++i)g_ADigitalPinMap[i]=i;
 #if defined(TEST_MACRONIX)
- const uint8_t ids[][3]={{0xc2,0x28,0x15},{0xc2,0x28,0x17}};
- const uint32_t sizes[]={2097152,8388608};
+ const uint8_t ids[][3]={{0xc2,0x28,0x15},{0xc2,0x28,0x17},{0xc8,0x40,0x17},
+  {0xef,0x40,0x15},{0x85,0x60,0x15},{0xba,0x60,0x15},{0xba,0x60,0x16}};
+ const uint32_t sizes[]={2097152,8388608,8388608,2097152,2097152,2097152,4194304};
 #else
  const uint8_t ids[][3]={{0xef,0x40,0x15},{0xef,0x40,0x16},{0xef,0x40,0x17},{0xef,0x40,0x18},{0xc8,0x40,0x17}};
  const uint32_t sizes[]={2097152,4194304,8388608,16777216,8388608};
@@ -136,8 +137,10 @@ int main(){
   assert(fs._lfs_config.block_count==sizes[i]/4096&&fs._lfs_config.block_size==4096);
   assert(fs._chip->jedec_id[2]==ids[i][2]&&fs._chip->address_bits==24);
 #if defined(TEST_MACRONIX)
+  if(ids[i][0]==0xc2){
   assert(fs._chip->quad_enable_register==1&&fs._chip->quad_enable_bit==6);
   assert(fs._chip->read_opcode==0xeb&&fs._chip->program_opcode==0x38);
+  }
   assert(fs._qspi_config.prot_if.readoc==NRF_QSPI_READOC_FASTREAD);
   assert(fs._qspi_config.prot_if.writeoc==NRF_QSPI_WRITEOC_PP);
 #else
@@ -157,6 +160,7 @@ int main(){
   // A freshly erased part gets all its physical capacity only after a full scan.
   reset(ids[i][0],ids[i][1],ids[i][2]);media.assign(sizes[i],0xff);CustomLFS_QSPIFlash blank;
   assert(blank.begin(3,26,30,29,28,2)&&mounts==3&&formats==1);
+  assert(reads==2);
   assert(data_reads==sizes[i]/1024&&yields==sizes[i]/4096&&media[0]==0);
   assert(blank._total_size==sizes[i]&&blank._flash_total_size==sizes[i]);
   assert(blank._lfs_config.block_count==sizes[i]/4096);
@@ -179,6 +183,10 @@ int main(){
  }
 #endif
  const auto reset_first=[&](){reset(ids[0][0],ids[0][1],ids[0][2]);};
+ reset(0x11,0x40,0x17);CustomLFS_QSPIFlash unknown;
+ assert(!unknown.begin(3,26,30,29,28,2)&&mounts==0&&formats==0);
+ reset_first();media.assign(2097152,0xff);change_id=true;CustomLFS_QSPIFlash changed;
+ assert(!changed.begin(3,26,30,29,28,2)&&reads==2&&formats==0);change_id=false;
  reset_first();read_ok=false;CustomLFS_QSPIFlash io_error;
  assert(!io_error.begin(3,26,30,29,28,2)&&mounts==0&&formats==0);
  reset_first();ready_ok=false;CustomLFS_QSPIFlash busy;
@@ -272,7 +280,8 @@ class MuziQspiCapacityTests(unittest.TestCase):
             env.build = root / "legacy"
             regular = FIX.replace_qspi_source(env, node)
             self.assertEqual(regular.read_text(), FIX.patched_macronix_source(RAW))
-            self.assertIn(FIX.MUZI_MOUNT_BLOCK, regular.read_text())
+            self.assertNotIn(FIX.MUZI_MOUNT_BLOCK, regular.read_text())
+            self.assertIn(FIX.MACRONIX_RECOVERY_MOUNT, regular.read_text())
             self.assertNotIn(FIX.MUZI_SAFE_MOUNT_BLOCK, regular.read_text())
             for flags in (["MESH_MUZI_QSPI_CAPACITY_GUARD"],
                           [("MUZI_BASE", 1), ("MESH_MUZI_QSPI_CAPACITY_GUARD", 2)]):

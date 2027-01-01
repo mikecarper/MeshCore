@@ -4,6 +4,9 @@
 
 # nRF52 repeater LoRa OTA with external QSPI
 
+See the [board table](#nrf52-application-ota-storage-and-s140) for onboard
+storage, S140 compression and removal, and bootloader availability.
+
 For **MeshCore 1.18.0.1**, use the [firmware picker](firmware_picker.md) to
 select the exact application and its matching
 [OTAFIX 2.4.12 bootloader](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.12).
@@ -23,35 +26,104 @@ nRF52840, free RAM, or pins named QSPI is not enough. Both halves must use the
 exact flash wiring, and `ota self` must confirm the store and bootloader before
 an update is downloaded.
 
-## Switch between two saved firmware builds
+## Dual boot and LoRa OTA
 
-On a board with compatible Keymind Cascade firmware, a slot-capable standard OTAFIX bootloader, and enough dedicated NOR flash or usable SD storage, the flasher shows **Dual boot** above **Firmware details** after connection.
+The [OTAFIX 2.4.26 rebuild](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/ba6fa91bfd513fa4cc085cc615d60486775214b7/docs/whole-bank-switching.md)
+includes A/B switching and LoRa OTA in one bootloader on all 13 profiles
+with external storage. Pair it with a matching Keymind Full Companion.
 
-1. Choose **Save running firmware to A**.
-2. Install the other compatible build using **Update**, reconnect, and choose **Save running firmware to B**.
-3. Choose **Restart into A** or **Restart into B**. Leave the storage in place and the radio powered while it copies and verifies the image. Reconnect to see which slot is running.
+**Already running 2.4.26?** Both builds report `0x02041AFF`. Check the
+board file against the [rebuilt download manifest](_data/bootloader_2_4_26_manifest.json)
+and look for `MC2BANK1` in the bootloader. Back up both apps and their
+settings before replacing an earlier build. Use the matching USB DFU
+procedure because the LoRa and embedded updaters skip the same version.
+Older `MC2SLOT1` catalogs, seven-page settings swaps and Bluetooth slot
+trials require their original software. Provision a fresh pair for this layout.
 
-Both builds must use the same board and flash layout. The two slots share the radio's settings and identity. On removable storage, use the same card for both builds. An erase or filesystem reset can remove the slot catalog.
+Keymind Full Companion provisions slot B over USB. Slot A can be a
+different application. At every switch the loader streams the entire
+outgoing bank to external storage, then verifies both saved images
+before replacing internal flash. It saves from the end of S140 at
+0x26000 or 0x27000 through 0xF3FFF. This includes all 128 KiB of settings
+at 0xD4000..0xF3FFF, including the primary 28 KiB. Internal ExtraFS retains
+its standard 100 KiB layout. Each 4 KiB page is stored compressed when
+smaller, literally otherwise. Erased pages consume no payload space.
 
-From the running app’s [local command line](cli_commands.md#select-the-next-application-slot-nrf52), enter `set boot.slot app0` for A or `set boot.slot app1` for B. Use `get boot.slot` to check the running and next slot, then `reboot` when ready.
+The first boot of A starts with erased space after its UF2. Each later
+switch restores that app's data. Both apps have direct access to external
+storage. Only use a trusted app-only UF2 for the exact board, S140 and
+radio wiring. Guest software that reformats or modifies the reserved
+storage can destroy both banks. Back up settings and identities and
+protect removable media. Snapshots include unencrypted keys.
 
-If the application cannot start, a standard OTAFIX bootloader with DFU slot selection can restore a saved build directly. Select the idle USB DFU port, open **Advanced options & troubleshooting → Start firmware from USB DFU**, and choose A or B. On boards with a supported user button, four quick press-and-release taps within two seconds select B while DFU is idle. Keep power connected until the application starts.
+| Guest | What the simulation checks |
+| --- | --- |
+| Meshtastic 2.8.4.f14ced3 Alpha | Round-trip of the app and its independent internal settings |
+| [MeshCore-Solo 2.6.0-rc1](https://github.com/MarekZegare4/MeshCore-Solo/releases) | Internal settings can overlap Keymind's addresses. Check the guest's external filesystem behavior separately. |
+| [Stock MeshCore 1.19.0](https://github.com/meshcore-dev/MeshCore/blob/companion-v1.19.0/examples/companion_radio/main.cpp#L94-L101) | Byte restoration includes ExtraFS. Some variants use or reformat shared QSPI storage. |
+| A Keymind receiver | Applying a LoRa update, switching away and returning preserves the updated app and settings. |
 
-### Check and reserve storage
+On a MeshTracker X1, stock Meshtastic alpha and a test Full Companion
+completed two round trips with the rebuilt loader. Meshtastic retained
+its owner, radio settings and eight channels. MeshCore retained its
+identity, two contacts and 40 channels. The test Companion used a separate
+directory to protect the previous slots. On a MeshTower V2 with microSD,
+a repeater applied two consecutive LoRa updates from a GAT562 and kept
+the updated firmware and settings after switching back from Companion.
 
-With a supported Full Companion build, open **Dual boot** and choose **Check storage**. This reads the radio. Choose **Reserve two slots** to set up storage, then save the running build. Switching requires the matching standard OTAFIX build with support for the installed storage. The application also exposes these actions as `ota slots check` and `ota slots setup`.
+Both tests used USB DFU with continuous power. Physical power cuts, the
+four-tap button gesture and Solo on hardware remain unverified.
 
-- **T1000-E.** Setup verifies the 8 MiB flash chip and reads it in full before claiming an erased device. Existing data, including a SoftRF disk, or a failed read blocks setup. The new layout sizes each slot from the compressed running image with 12.5% growth allowance, rounded up to a 4 KiB erase boundary within the supported limits. A third extent protects both saved builds during replacement. A build too large for the reserved space is refused. Existing raw slot layouts remain readable.
-- **MeshTracker X1 and supported CustomLFS boards, including XIAO nRF52840 and Sense.** Setup checks free space in the radio’s mounted LittleFS volume and creates files there. Contacts, channels and other existing files stay in place. Saving a compressed image returns unused blocks to the filesystem. Replacing a saved image requires enough temporary space to keep its previous copy until the replacement verifies.
+### Set up a pair
 
-On T1000-E Full Companion, the [Reader](companion_radio_full.md#where-reader-stores-your-books)
-can initialize this layout on its first upload to a blank chip. The first
-8 KiB remain reserved for the firmware header. A separate 4 KiB Reader label
-precedes the book filesystem, which ends before the first of the three
-firmware areas. This gives Reader just under 5 MiB with the original fixed
-slots and more with smaller compressed slots, before filesystem overhead.
-Opening the library alone leaves the chip unchanged. A failed mount or
-unknown data never triggers an automatic reformat.
+1. Install the matching rebuilt bootloader using the board's supported
+   upgrade path. While 2.4.26 is a draft, the online picker still offers
+   the latest public release. Build the matching Full Companion. For the X1 run
+
+   ```sh
+   bash build.sh build-firmware MeshTracker_X1_companion_radio_full --firmware-version v1.19.0.3-dual --profile cascade --radio-preset usa-cascade-fixed --standard
+   ```
+
+2. Install the Full Companion as B. It must leave 0xD3000 free for
+   initial setup. Connect over USB. In the OTAFIX repository, run
+   `python tools/whole_bank.py guest.uf2 --port /dev/ttyACM0` with the
+   correct serial port. Check the guest, installed board ID and base.
+   Repeat with `--stage-for 0x28860057` for an X1, substituting the
+   verified ID for any other board. Setup refuses occupied reservations.
+3. Enter idle USB DFU. In **Start firmware from USB DFU**, select A.
+   The first switch saves the running B image. Return via USB DFU and
+   select B. On boards with a configured DFU button, four taps within
+   two seconds in idle USB DFU also request B. Keep power and storage
+   attached during the copy. Writing a new UF2 can replace the slot map.
+
+Use the following target prefix followed by `_companion_radio_full`.
+
+| Target prefix | Storage for the pair |
+| --- | --- |
+| `MeshTracker_X1`, `t1000e` | Tracker-specific onboard storage |
+| `LilyGo_T-Echo`, `ThinkNode_M1`, `WioTrackerL1`, `Xiao_nrf52` | Onboard CustomLFS with enough room to reserve both images |
+| `LilyGo_T-Echo-Lite`, `ThinkNode_M6`, `SenseCap_Solar`, `PCA10056` | Supported onboard NOR |
+| `Heltec_tower_v2` | MeshTower V2 SD loader with microSD installed |
+| `RAK_4631` | Auto loader with RAK15002 microSD. Add `MESHCORE_SLOT_NOR=1` for RAK15001 C or W25Q16 with no card inserted. |
+| `RAK_3401` | Auto loader with supported W25Q16 wiring |
+
+WisBlock NOR uses AIN1 for chip select. Disconnect the analog button.
+RAK3401 uses the compact BME680 driver with raw gas resistance, temperature,
+humidity, pressure and altitude. Wio Tracker L1 keeps USB packet logging
+and omits verbose mesh debug output. The RAK4631 loader handles both
+media. The NOR installer pin selection is specific to the add-on.
+
+### Updating the running app
+
+A receiving Keymind repeater, room server or sensor can use its supported
+LoRa update path while paired. The Full Companion remains a LoRa source.
+LoRa updates keep the active slot selected. Its new contents are saved
+on the next switch. Complete any trial or recovery and restore S140
+before switching. The combined loader journals the slot map
+and verified app hash before erasing the boot settings page. On reset it
+checks both before restoring the page. If no safe journal space is
+available the loader refuses the update before changing the app.
+Keep power connected. An interrupted patch may still need rollback or DFU.
 
 ## Tracker LoRa updates
 
@@ -81,11 +153,116 @@ these tests.
 
 ## Saved image storage
 
-Both A and B can use fast DEFLATE on compatible bootloaders. Each 2 KiB block is compressed independently. Incompressible blocks stay raw. The radio verifies the original bytes on readback. Each build must still fit in internal flash at its original size to run.
+Two banks reserve 416 blocks of 4096 bytes (1,664 KiB) plus metadata.
+The fixed reservation accommodates incompressible data. Compression
+reduces writes. Each block has a checked 16-byte ownership tag.
 
-- On a mounted 2, 4 or 8 MiB CustomLFS volume, the filesystem allocates files under `/mc_fw_slots`. Setup requires space for two full reservations and metadata. A failed upload can reuse its own scratch file. It cannot replace either saved image before verification.
-- On dedicated raw NOR, firmware checks the proposed extent for erased bytes and writes a 4 KiB ownership page before the image. It refuses unknown data and checks for LittleFS before using raw space. Use the matching storage profile. An erased extent alone cannot identify every possible third-party filesystem.
-- On supported SD cards, the firmware requests contiguous files and records their locations. Keep the same card installed. The bootloader uses the saved map and verifies the image before replacing the app.
+- On LittleFS the installer creates fixed files under `/mc_fw_slots`.
+  Keep the data and allocation unchanged.
+- On SD it reserves `MCBANKS.BIN`. Keep the same card inserted and
+  leave that file in place.
+- On dedicated raw NOR it reserves the end of the chip and one marker
+  page. A 2 MiB part leaves 380 KiB at the start for an OTA container.
+  Use a fitting delta if a full package exceeds the available space.
+  If an independent rollback would exceed the remaining space, the
+  receiver can reuse the stale snapshot payload of the running slot
+  after verifying its map and ownership. The peer remains reserved.
+
+## nRF52 application OTA storage and S140
+
+This table covers the development firmware and the matching bootloader
+for each board. OTAFIX 2.4.25 requires a dedicated
+SD06 application to use S140 storage. Standard internal receivers
+require [OTAFIX 2.4.26 and a compatible application](nrf52_embedded_bootloader.md#standard-roles-and-s140-recovery).
+Full and Reduced have the same storage rules wherever those roles exist.
+
+**Extra flash** means a separate chip on the board, beyond the nRF52840's
+1 MiB program flash. **C** temporarily compresses S140 and **R** removes
+it until a matching return file is installed. Both interrupt Bluetooth.
+External staging keeps S140 installed. A dash means the board or role
+has no usable matching receiver in this development build.
+
+| Board or carrier | Extra flash | Application OTA storage | C | R |
+| --- | --- | --- | --- | --- |
+| GAT562 30S Mesh Kit, EVB Pro, Tracker Pro | No | Internal | Yes | Yes |
+| Heltec Mesh Node T1, T096 | None specified | Internal | Yes | Yes |
+| Heltec Mesh Node T114, with or without display | Optional footprint | Internal | Yes | Yes |
+| Heltec MeshPocket 5000 / 10000, original | None specified | Internal | Yes | Yes |
+| Heltec MeshPocket V2 | No separate flash shown | Internal, development loader | Yes | Yes |
+| Heltec Mesh Solar | No separate flash confirmed | Internal, development loader | Yes | Yes |
+| Heltec RadioCore RC52, with or without display | No separate flash specified | Internal, development loader | Yes | Yes |
+| Keepteen LT1 | None specified | Internal | Yes | Yes |
+| MinewSemi ME25LS01 | None specified | Internal | Yes | Yes |
+| Muzi Works R1 Neo | No | Internal | Yes | Yes |
+| ProMicro nRF52840 including M33S and 400M33S | Varies by module | Internal | Yes | Yes |
+| RAK WisMesh Tag | None specified | Internal | Yes | Yes |
+| Elecrow ThinkNode M3 | No | Internal | Yes | Yes |
+| Elecrow ThinkNode M4 | Yes, 2 MB unused | [Internal, compile-only loader](nrf52_embedded_bootloader.md#thinknode-m4-development-tests) | Simulation | Simulation |
+| RAK3401, RAK4631 | No | Internal on a compatible receiver without optional media | Yes | Yes |
+| RAK3401, RAK4631 with a selected NOR module or supported SD card | Add-on | NOR or SD | No | No |
+| Heltec MeshTower V2 with a usable microSD | Card socket | SD | No | No |
+| Heltec MeshTower V2 without a usable microSD | Card socket | [Automatic internal staging](ota_meshtower_v2_sdcard.md), combined 2.4.26 loader | Yes | Yes |
+| Seeed Wio-WM1110 Dev Kit | No separate flash specified | [Internal, first install via SWD](nrf52_embedded_bootloader.md#wio-wm1110-dev-kit-first-install) | Yes | Yes |
+| Seeed XIAO nRF52840 / Sense and M33S variants | Yes | QSPI | No | No |
+| SolarXiao 30S, 33S, 400M33S | Yes | QSPI | No | No |
+| Ikoka XIAO Handheld, Nano and Stick | Yes | QSPI | No | No |
+| Seeed SenseCAP Solar P1 / P1-Pro | Yes | QSPI | No | No |
+| Seeed Wio Tracker L1, L1 E-Ink, L1 1W | Yes | QSPI | No | No |
+| Seeed SenseCAP T1000-E, MeshTracker X1 with tracker staging | Yes | LittleFS on external flash | No | No |
+| Seeed SenseCAP T1000-E, MeshTracker X1 using internal fallback | Yes | Internal, matching role-aware loader required | Yes | Yes |
+| LilyGo T-Echo, Plus, Lite | Yes | QSPI | No | No |
+| Elecrow ThinkNode M1, M6 | Yes | QSPI | No | No |
+| Nordic nRF52840 DK PCA10056 with radio shield | Yes | QSPI | No | No |
+
+The XIAO and SenseCAP Solar wireless bridge repeaters also use onboard
+QSPI. On adaptive receivers, check `ota self` for the active storage.
+The standard Full and Reduced images use the same recovery rules.
+Companion builds and receivers using external storage leave S140 installed.
+The three dedicated SD06 lab images are excluded from normal downloads.
+
+### Standard applications with board-specific QSPI loaders
+
+The normal release selection includes Full and Reduced applications for the roles
+below. A wired application install keeps the installed bootloader. LoRa
+installation requires the exact QSPI loader. Physical OTA tests are still
+outstanding. All seven boards use extra flash and leave S140 installed.
+
+| Board | Normal applications | Required loader | S140 C / R |
+| --- | --- | --- | --- |
+| LilyGo T-Echo Card | Repeater, room server, sensor | `LTECARD_DFU` | No / No |
+| LilyGo T-Impulse Plus | Repeater | `LTIMP_DFU` | No / No |
+| Muzi Base Uno and Duo | Shared repeater and room server with automatic radio selection | `MUZIB_DFU` | No / No |
+| Nano G2 Ultra | Repeater and room server | `NANOG2_DFU` | No / No |
+| Elecrow ThinkNode M8 | Repeater and room server, wired install | `TNM8_DFU` unavailable | No / No |
+| GAT562 Mesh Watch13 (2 MiB) | Repeater, room server, sensor | `GATW13_DFU` development | No / No |
+| MeshTiny MT001 (1 MiB) | Repeater, room server, sensor | `MT001_DFU` development | No / No |
+
+The first four loaders are in the
+[OTAFIX 2.4.13-preview.1 release](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.13-preview.1).
+See the [installation notes](nrf52_bootloader_previews.md) before changing
+bootloaders. The M8 firmware can run with a compatible factory bootloader.
+The draft M8 loader has a placeholder USB identity and cannot enable OTA.
+Watch13 and MeshTiny require their own development loaders. Their six
+QSPI pins differ. The Watch13 Companion can keep files on that chip.
+Back them up before dedicating the flash to OTA staging.
+
+Before using the flash bus for OTA, each application checks the installed
+loader's CRC, board name, application address and QSPI support. The T-Echo
+Card and T-Impulse Plus share a USB ID but have different flash wiring.
+A mismatched loader leaves the OTA storage unavailable. An application
+with a different OTA target ID needs a wired transition to the new image.
+
+See the [manufacturer references and remaining gaps](test-results/nrf52_ota_hardware.md)
+for the evidence behind these decisions.
+
+### Check the selected storage
+
+Run `ota self` and `ota qspi` before transferring an image. Confirm the
+reported medium, a positive available capacity and a compatible loader.
+Back up any data on dedicated raw flash before changing roles. Raw staging
+reuses flash from the start of the chip. The receiver refuses a detected
+LittleFS volume there. Companion, KISS and seeder-only images keep their
+existing storage arrangements.
 
 ## Supported repeater families
 
@@ -98,7 +275,7 @@ on these currently matched families:
   Stick repeaters
 - original LilyGo T-Echo and the T-Echo Lite LoRa OTA profile
 - Elecrow ThinkNode M1 and M6
-- Seeed Wio Tracker L1
+- Seeed Wio Tracker L1, L1 E-Ink and L1 1W
 - Seeed SenseCAP Solar Node P1
 - [Nordic PCA10056 with SX1262MB2DAS shield](../examples/zephyr_rak3401/S140_PACK.md#nordic-pca10056)
   for application OTA on the 8 MiB MX25R6435F. This profile has passed
@@ -143,7 +320,13 @@ For Ikoka, these cover the Handheld E22-30 and Nano/Stick 22, 30, and 33 dBm
 variants. The legacy `*_room_server` environments retain their internal-flash
 layout and a different OTA target identity; use the matching wired installation
 and bootloader migration procedure before switching to a QSPI Room image.
-Sensor and KISS roles do not gain QSPI staging from these recipes.
+The normal Wio Tracker L1 1W repeater and room server release targets
+use the `_lora_ota` QSPI images. The older unsuffixed 1W targets remain
+available by explicit request for existing installations. The L1 E-Ink
+repeater uses QSPI directly in its standard target.
+
+Sensor and KISS roles require their own storage configuration. The T-Echo
+Card sensor is included in the standard QSPI applications listed above.
 
 ### RAK15001 placement and module conflicts
 
@@ -638,7 +821,7 @@ the same update authority:
 | Image type | RAK15002 role | Local firmware install from that card |
 | --- | --- | --- |
 | Canonical RAK4631 receiver | Adaptive application staging, plus the retained mOTA archive/source | Only a trusted, signed **application** package, after bootloader capability checks |
-| `RAK_4631_companion_radio_full` | Cache and serve peer `.mota` files and save running builds in A/B slots | Switch between saved builds over local USB or paired Bluetooth with a slot-capable bootloader and a fitted RAK15002. LoRa remains source-only. |
+| `RAK_4631_companion_radio_full` | Cache and serve peer `.mota` files and save running builds in A/B slots | Select a provisioned bank from USB DFU with the same RAK15002 inserted. LoRa remains source-only. |
 | `RAK_4631_repeater_rak15002_sd_seeder_only` | Historical strict cache/source-only profile | Never |
 
 The receiver chooses the card only during real OTA/cache work, not at boot or

@@ -126,9 +126,10 @@ int CRYS_ECEDW_Verify(uint8_t*, unsigned, uint8_t*, unsigned, uint8_t*, size_t,
   if (verify_rc != CRYS_OK) sasiAsymCryptoMutex=1;
   return verify_rc;
 }
+bool software_accept=true;
 struct Ed25519 {
   static bool verify(const uint8_t*, const uint8_t*, const uint8_t*, int) {
-    ++software_verifies; return true;
+    ++software_verifies; return software_accept;
   }
 };
 namespace mesh { struct Identity {
@@ -158,7 +159,19 @@ static void operation_round() {
 int main(int argc,char**argv) {
   assert(argc==2);
   const std::string scenario=argv[1];
-  if(scenario=="alternating") {
+  if(scenario=="software-verify") {
+    mesh::Identity identity;
+    std::array<uint8_t,64> sig{}, message{};
+    assert(!identity.verify(nullptr,message.data(),message.size()));
+    assert(!identity.verify(sig.data(),message.data(),-1));
+    assert(identity.verify(sig.data(),message.data(),message.size()));
+    software_accept=false;
+    assert(!identity.verify(sig.data(),message.data(),message.size()));
+    assert(software_verifies==2 && sdk_calls==0);
+    software_accept=true;
+    operation_round();
+    assert(software_verifies==3 && sdk_calls>0 && takes==gives);
+  } else if(scenario=="alternating") {
     static_assert(sizeof(CRYS_ECEDW_TempBuff_t)==560);
     static_assert(sizeof(SaSiAesUserContext_t)==76);
     static_assert(sizeof(CRYS_HASH_Result_t)==64);
@@ -252,13 +265,18 @@ class CC310SharedScratchTests(unittest.TestCase):
         cls.binary = work / "check"
         flags = (["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-pie", "-no-pie"]
                  if sys.platform.startswith("linux") else [])
-        result = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pthread",
-                                 *flags, "-DUSE_CC310_HW_CRYPTO=1", "-I" + str(work),
-                                 "-I" + str(ROOT / "src"), str(source),
-                                 str(ROOT / "src/helpers/NRF52Crypto.cpp"), "-o", str(cls.binary)],
-                                capture_output=True, text=True, timeout=60)
-        if result.returncode:
-            raise AssertionError(result.stdout + result.stderr)
+        cls.software = work / "software"
+        for binary, extra in [(cls.binary, []), (cls.software, ["-DMESH_SOFTWARE_SIGNATURE_VERIFY=1"])]:
+            result = subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pthread",
+                                     *flags, *extra, "-DUSE_CC310_HW_CRYPTO=1", "-I" + str(work),
+                                     "-I" + str(ROOT / "src"), str(source),
+                                     str(ROOT / "src/helpers/NRF52Crypto.cpp"), "-o", str(binary)],
+                                    capture_output=True, text=True, timeout=60)
+            if result.returncode:
+                raise AssertionError(result.stdout + result.stderr)
+
+    def test_rak_software_verification_keeps_other_operations_accelerated(self):
+        subprocess.run([str(self.software), "software-verify"], check=True, timeout=20)
 
     def run_case(self, scenario):
         result = subprocess.run([str(self.binary), scenario], capture_output=True, text=True, timeout=20)

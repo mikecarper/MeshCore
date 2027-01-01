@@ -16,7 +16,9 @@ class SlotUploadTest(unittest.TestCase):
         if not cxx:
             self.skipTest("needs a C++ compiler")
         source = (OTA / "OtaCli.cpp").read_text()
-        code = source[source.index("struct SlotUploadSession {"):source.index("#endif\n\nstatic bool staged_manifest")]
+        start = source.index("struct SlotUploadSession {")
+        handler = source.index("size_t ota_slot_upload_frame(", start)
+        code = source[start:source.index("\n}\n#endif", handler) + 2]
         code = code.replace("reinterpret_cast<const uint8_t*>(uintptr_t(mota_nrf52_app_base()))", "live.data()")
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -28,6 +30,7 @@ class SlotUploadTest(unittest.TestCase):
                             "-DENABLE_OTA", "-DCOMPANION_RADIO_FULL", "-DOTA_QSPI_STORE",
                             "-I", str(folder), "-I", str(OTA), "-I", str(ROOT / "test/mocks"),
                             str(ROOT / "test/fixtures/nrf_ble_slot_upload.cpp"), "-o", str(exe)]
-            for extra in ([], ["-DMOTA_X1_LFS_SLOTS=1"]):
+            for extra in ([], ["-DMOTA_X1_LFS_SLOTS=1"], ["-DMESHCORE_DUAL_SETTINGS=1"],
+                          ["-DMESHCORE_DUAL_SETTINGS=1", "-DMOTA_X1_LFS_SLOTS=1"]):
                 subprocess.run(build + extra, check=True)
                 subprocess.run([str(exe)], check=True)

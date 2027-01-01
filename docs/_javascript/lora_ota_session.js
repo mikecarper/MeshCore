@@ -552,7 +552,13 @@
           return {...dest, download:'installed'};
         }
       }
-      const paired = checks.gpProfile(dest.targetId,dest.hwId);
+      if (this.inplacePlan?.roleBoard) {
+        if (dest.external || dest.sd || !dest.nrf ||
+            checks.roleBoard(this.image,dest.targetId,dest.hwId)!==this.inplacePlan.roleBoard)
+          throw Error('SD06 requires matching internal storage and role');
+        dest.roleBoard=this.inplacePlan.roleBoard;
+      }
+      const paired = checks.gpProfile(dest.targetId,dest.hwId,dest.roleBoard);
       const resident = paired && await this.remote('ota resident');
       let pinned = false;
       const pack=paired?.name==='GP37' && checks.localPack(dest,resident);

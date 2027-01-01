@@ -22,7 +22,7 @@ from package_esp32_partition_migration import (
     BOARDS, check_esp32_stage, hardware_id_for_env, mota_full, pack_version,
     parse_endf_ident, published_full_image, resolve_pio_build_dir, target_id_for_env,
 )
-from package_cascade_release import category, collect_artifacts, nrf52_sensor_profile
+from package_cascade_release import category, collect_artifacts, is_sd06_test_target, nrf52_sensor_profile
 from ordinary_release_profiles import select_ordinary_full_records
 from generate_mesh_america_release import target_profiles
 from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
@@ -31,7 +31,8 @@ from nrf52_embedded_bootloader import (VERSION as BOOTLOADER_VERSION,
                                       INSTALLER_VERSION, INSTALLER_VERSIONS, STABLE_X1_CATALOGS,
                                       PREVIEW_VERSION as BOOTLOADER_PREVIEW_VERSION,
                                       PREVIEW_MANIFEST_SHA256 as BOOTLOADER_PREVIEW_MANIFEST_SHA256,
-                                      PREVIEW_PROFILE_IDENTITIES,
+                                      PREVIEW_PROFILE_IDENTITIES, receiver_identity,
+                                      matches_bootloader_hardware,
                                       catalog_settings,
                                       load_manifest as load_bootloader_manifest,
                                       select_profile as select_bootloader_profile)
@@ -269,7 +270,7 @@ def bootloader_version_for_target(target: str, firmware_version: str | None = No
     hardware = parsed.get("sourceHardware")
     catalog = preview_bootloader_catalog()
     matches = [profile for profile in catalog["profiles"]
-               if hardware in profile.get("meshcoreHardware", [])]
+               if matches_bootloader_hardware(profile, hardware)]
     if len(matches) > 1:
         raise ValueError(f"{target}: ambiguous preview bootloader mapping")
     return BOOTLOADER_PREVIEW_VERSION if matches else stable_version
@@ -280,6 +281,7 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
     """Select supported embedded profiles and record exact release exceptions."""
     targets = sorted({record["manifest"]["target"] for record in records
                       if record["manifest"]["platform"] == "NRF52_PLATFORM"
+                      and not is_sd06_test_target(record["manifest"]["target"])
                       and re.search(r"_(?:repeater|room_server|room_svr)(?:_|$)",
                                     record["manifest"]["target"], re.I)})
     if not targets:
@@ -306,12 +308,13 @@ def embedded_bootloader_selection(records: list[dict], *, include_previews: bool
                 or not isinstance(identity.get("sourceHardware"), str)
                 or not identity["sourceHardware"] or not isinstance(identity.get("hardware"), str)):
             raise ValueError(f"{target}: invalid embedded bootloader hardware/role metadata")
+        identity = receiver_identity(target, identity)
         unavailable = [profile for profile in unavailable_profiles
-                       if identity["sourceHardware"] in profile.get("meshcoreHardware", [])]
+                       if matches_bootloader_hardware(profile, identity["sourceHardware"])]
         if unavailable:
             names = {identity["sourceHardware"], identity["hardware"]}
             available = [profile for profile in catalog.get("profiles", [])
-                         if names.intersection(profile.get("meshcoreHardware", []))]
+                         if any(matches_bootloader_hardware(profile, name) for name in names)]
             if len(unavailable) != 1 or available:
                 raise ValueError(f"{target}: ambiguous available/unavailable bootloader catalog mapping")
             profile = unavailable[0]

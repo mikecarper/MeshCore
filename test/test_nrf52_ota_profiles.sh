@@ -9,6 +9,7 @@ trap 'rm -rf -- "$test_output"' EXIT
 tower_primary=Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors
 tower_legacy=Heltec_tower_v2_repeater_lora_ota_no_external_sensors
 tower_base=Heltec_tower_v2_repeater
+tower_room=Heltec_tower_v2_room_server
 
 # This suite deliberately has no PlatformIO dependency. A mocked one-profile
 # worker exercises the actual single/bulk/matrix dispatch and fail-closed pair
@@ -18,6 +19,7 @@ SUPPORTED_PIO_ENVS=(
   nrf_room_server nrf_room_server_lora_ota_no_external_sensors
   nrf_sensor nrf_sensor_lora_ota_no_external_sensors
   Xiao_nrf52_repeater "$tower_primary" "$tower_base" "$tower_legacy"
+  "$tower_room" "${tower_room}_lora_ota_no_external_sensors"
   RAK_3401_repeater_unified_lora_ota RAK_3401_sensor
   RAK_3401_sensor_lora_ota_no_external_sensors nrf_kiss_modem
   nrf_companion_radio_usb nrf_companion_radio_full nrf_terminal_chat
@@ -58,6 +60,11 @@ done
   || fail "ordinary internal target lost its historical OTA identity"
 [ "$(get_nrf52_sensor_ota_pair_target Xiao_nrf52_repeater)" = Xiao_nrf52_repeater ] \
   || fail "external QSPI target changed its deployed ID"
+for board in RAK_4631 PCA10056 LilyGo_T-Echo-Lite; do
+  is_redundant_bulk_build_target "${board}_repeater_sd06" || fail "$board SD06 fixture entered bulk selection"
+done
+[ "$(get_nrf52_sensor_ota_pair_target "$tower_room")" = "${tower_room}_lora_ota_no_external_sensors" ] \
+  || fail "Tower room server changed its OTA identity"
 [ "$(get_nrf52_sensor_ota_pair_target Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors)" = \
   Heltec_tower_v2_sdcard_repeater_lora_ota_no_external_sensors ] \
   || fail "SD target lost its exact storage identity"

@@ -65,6 +65,11 @@ public:
   bool listFiles(MainBoard& board, uint16_t page, char* reply, size_t cap);
   // Mount-only probe for the MeshTower selector. Never opens/removes staging
   // files or changes their live session state.
+#ifdef MESHCORE_WHOLE_BANKS
+  OtaSdFile* bankOpen(uint32_t& first);
+  static bool bankWrite(OtaSdFile* file, unsigned index, const void* block);
+  static void bankClose(OtaSdFile* file);
+#endif
   bool probeMedia() { return mount() && capacity() != 0u; }
 #if defined(COMPANION_RADIO_FULL) && defined(OTA_SEEDER_ONLY)
   OtaSdFs* readerVolume() { return mount() ? _sd : nullptr; }
@@ -81,6 +86,10 @@ private:
     !defined(MOTA_BOOT_SLOT_UPLOAD_SUPPORTED) && !defined(OTA_SEEDER_ONLY)
 #define MOTA_RAK_SD_SLOT_SCRATCH 1
   friend class OtaStoreAdaptiveNrf52;
+  ExternalSlotBuffers* _slot_scratch = nullptr;
+#elif defined(OTA_TOWER_AUTO_STORE) && defined(OTA_HYBRID_RAM_STORE) && !defined(MOTA_BOOT_SLOT_UPLOAD_SUPPORTED) && !defined(OTA_SEEDER_ONLY)
+#define MOTA_TOWER_SD_SLOT_SCRATCH 1
+  friend class OtaStoreTowerNrf52;
   ExternalSlotBuffers* _slot_scratch = nullptr;
 #else
   static constexpr ExternalSlotBuffers* _slot_scratch = nullptr;

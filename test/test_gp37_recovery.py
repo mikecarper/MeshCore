@@ -14,13 +14,14 @@ OTA = ROOT / "src/helpers/ota"
 def cli_fixture():
     # Keep policy and command handling identical to the actual repeater.
     cli = (OTA / "OtaCli.cpp").read_text()
-    start = cli.index("static bool approve_resident(")
+    start = cli.index("static OtaStoreFlashNrf52* resident_store(")
     # The probe handler has alternative #if paths with a shared closing brace.
     end = cli.index("\n}\n#endif", cli.index("static void handle_resident(", start)) + 2
     cancel = extract_braced(cli, 'if (is_cmd(a, "drop|cancel|stop", &rest))')
     context = (OTA / "OtaContext.h").read_text()
     admit = context.index("manager.set_manifest_admission(")
     return "\n".join([
+        "using OtaStoreFlashNrf52 = Store;",
         "void OtaContext::register_policy() {",
         context[admit:context.index("}, this);", admit) + len("}, this);")],
         "}",

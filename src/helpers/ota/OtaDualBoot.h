@@ -9,6 +9,14 @@ namespace ota {
 // Storage writes complete and verify before save publishes a descriptor.
 // A missing descriptor succeeds with size zero. An unreadable catalog fails.
 bool ota_dual_boot_available();
+#ifdef MESHCORE_DUAL_SETTINGS
+bool ota_paired_slots();
+bool ota_pair_supported();
+bool ota_pair_slots(const OtaBootSlot& app);
+bool ota_unpair_slots(const uint8_t expected[8]);
+#endif
+// Explicit slot setup only. Discovery must be read-only.
+bool ota_dual_boot_prepare_journal();
 uint32_t ota_dual_boot_inplace_limit();
 #ifdef MOTA_TRACKER_SLOTS
 bool ota_tracker_bootloader_ready();

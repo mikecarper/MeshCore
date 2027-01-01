@@ -171,23 +171,45 @@ for selection in "$repeater_release_targets" "$solar_all_targets" \
     fail "internal Lite/bridge identity leaked into ordinary selection"
   fi
 done
-for pending in muzi_base_duo_repeater_lora_ota muzi_base_duo_room_server_lora_ota \
+for board in Heltec_mesh_solar heltec_meshpocket_v2 heltec_rc52 heltec_rc52_without_display; do
+  for role in repeater room_server; do
+    target=${board}_${role}
+    pair=${target}_lora_ota_no_external_sensors
+    [ "$(get_nrf52_sensor_ota_pair_target "$target")" = "$pair" ] \
+      || fail "$target lost its standard internal OTA identity"
+    [ "${PIO_ENV_QSPI_OTA_BY_NAME[$target]:-0}" = 0 ] || fail "$target claims external flash"
+    if [ "$role" = repeater ]; then selection=$repeater_release_targets; else selection=$room_release_targets; fi
+    grep -Fxq "$target" <<<"$selection" || fail "$target missing from release"
+  done
+done
+for canonical in muzi_base_repeater muzi_base_room_server \
+    LilyGo_T-Echo_Card_repeater LilyGo_T-Echo_Card_room_server LilyGo_T-Echo_Card_sensor \
+    Nano_G2_Ultra_repeater Nano_G2_Ultra_room_server LilyGo_T_Impulse_Plus_repeater \
+    GAT562_Mesh_Watch13_repeater GAT562_Mesh_Watch13_room_server GAT562_Mesh_Watch13_sensor \
+    Meshtiny_repeater Meshtiny_room_server Meshtiny_sensor \
+    ThinkNode_M8_repeater ThinkNode_M8_room_server; do
+  [ "$(get_nrf52_sensor_ota_pair_target "$canonical")" = "$canonical" ] \
+    || fail "$canonical missing its own QSPI identity"
+  [ "${PIO_ENV_QSPI_OTA_BY_NAME[$canonical]}" = 1 ] || fail "$canonical lacks QSPI"
+  case "$canonical" in
+    *_repeater) selection=$repeater_release_targets ;;
+    *_room_server) selection=$room_release_targets ;;
+    *_sensor) selection=$solar_all_targets ;;
+  esac
+  grep -Fxq "$canonical" <<<"$selection" || fail "$canonical missing from release"
+  if grep -Fxq "${canonical}_lora_ota_no_external_sensors" <<<"$selection"; then
+    fail "$canonical repeated as a synthetic OTA target"
+  fi
+done
+for alias in muzi_base_duo_repeater_lora_ota muzi_base_duo_room_server_lora_ota \
     muzi_base_uno_repeater_lora_ota muzi_base_uno_room_server_lora_ota \
     LilyGo_T-Echo_Card_repeater_lora_ota LilyGo_T-Echo_Card_room_server_lora_ota \
     Nano_G2_Ultra_repeater_lora_ota Nano_G2_Ultra_room_server_lora_ota; do
-  is_supported_build_env "$pending" || fail "$pending qualification recipe missing"
+  is_supported_build_env "$alias" || fail "$alias compatibility recipe missing"
   for selection in "$room_release_targets" "$repeater_release_targets" "$solar_all_targets" \
       "$solar_logging_targets" "$solar_menu_targets"; do
-    if grep -Fxq "$pending" <<<"$selection"; then fail "$pending escaped qualification quarantine"; fi
+    if grep -Fxq "$alias" <<<"$selection"; then fail "$alias duplicates a normal QSPI image"; fi
   done
-  (
-    BUILD_PROFILE_FOR_TARGET=standard
-    ESP32_FULL_BUILD=0
-    BUILD_CAPABILITIES=() BUILD_EXPECTATIONS=() BUILD_APPLICATION_EXPECTATIONS=() BUILD_REDUCTIONS=()
-    declare_build_capability_contract "$pending" NRF52_PLATFORM
-    [[ " ${BUILD_CAPABILITIES[*]} " == *" hardware.qualification.pending "* ]] \
-      || fail "$pending lacks its package publication prohibition"
-  )
 done
 (
   BUILD_PROFILE_FOR_TARGET=standard

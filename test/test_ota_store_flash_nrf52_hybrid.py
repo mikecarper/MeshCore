@@ -105,12 +105,16 @@ class OtaStoreFlashNrf52HybridTest(unittest.TestCase):
                     self.assertEqual(parsed.manifest.is_signed, signer is not None)
                     self.assertEqual(parsed.manifest.target_id, target + 2)
                     self.assertEqual(parsed.manifest.image_hash.hex(), ret.STACKS[pages][1])
-                    self.run_fixture(1, *flags, "-DMESH_GP37_STANDARD_PACK=1", "-DMESH_GP37_LOCAL_PACK=1",
-                                     "-DMESH_GP37_BLE_RECOVERY=1", "-DMESH_NRF52_OPTIONAL_S140=1",
-                                     "-DMESH_NRF52_RESIDENT_UPDATE=1", "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1",
-                                     "-DMOTA_TEST_SD_INFO=0x00010000u", f"-DMOTA_PREAPP_PAGES={pages}",
-                                     f"-DMOTA_TARGET_ID={target}u", archive=archive, app=(pages + 1)*4096,
-                                     loader=Path(builds) / board / "bootloader.bin" if builds else None)
+                    import sd06
+                    role = next((tid for tid, row in sd06.role_profiles().items() if row[2] == board), None)
+                    for app_id in ([target, role] if role else [target]):
+                        role_flags = [] if app_id == target else [f"-DMOTA_SD06_BOARD={target}u"]
+                        self.run_fixture(1, *flags, *role_flags, "-DMESH_GP37_STANDARD_PACK=1", "-DMESH_GP37_LOCAL_PACK=1",
+                                         "-DMESH_GP37_BLE_RECOVERY=1", "-DMESH_NRF52_OPTIONAL_S140=1",
+                                         "-DMESH_NRF52_RESIDENT_UPDATE=1", "-DOTA_INTERNAL_BOOTLOADER_UPDATE=1",
+                                         "-DMOTA_TEST_SD_INFO=0x00010000u", f"-DMOTA_PREAPP_PAGES={pages}",
+                                         f"-DMOTA_TARGET_ID={app_id}u", archive=archive, app=(pages + 1)*4096,
+                                         loader=Path(builds) / board / "bootloader.bin" if builds else None)
 
     def run_fixture(self, checks, *defines, resident=None, archive=None, app=0x26000, loader=None):
         compiler = shutil.which("g++") or shutil.which("clang++")

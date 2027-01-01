@@ -560,7 +560,8 @@ using DfuCompactor = mesh::storage::DfuExtraFs<DfuFlash>;
 }
 
 bool ResilientInternalExtraFS::recoverDfuScratch() {
-  if (_bad_pages || _pending_pages) return true;
+  // The DFU compactor is defined for the standard 25-page ExtraFS only.
+  if (PAGE_COUNT != 25 || _bad_pages || _pending_pages) return true;
   FlashLock lock;
   if (!mesh_flash_nrf5x_flush_checked() || !DfuCompactor::recover(_page_buffer)) {
     // Prevent normal recovery from formatting a partially switched root.
@@ -625,7 +626,7 @@ bool ResilientInternalExtraFS::prepareDfuScratch(uint32_t live, bool background)
 }
 
 bool ResilientInternalExtraFS::scanAndRetireBadPages() {
-  if (!_map_ready || _flash_addr != 0xD4000UL || _flash_total_size != 0x19000UL
+  if (!_map_ready || _flash_addr != 0xD4000UL || _flash_total_size != PAGE_COUNT * PAGE_SIZE
       || _block_size != 128) return false;
   if (!clearBootScanRequest()) return false;
   end();

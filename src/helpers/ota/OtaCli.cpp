@@ -7,6 +7,13 @@
 #include "OtaVerify.h"
 #include "OtaSelf.h"
 #include "OtaDualBoot.h"
+#ifdef MOTA_MANUAL_NOR
+#include "OtaStoreQspiNrf52.h"
+#include "OtaRakStoragePolicy.h"
+#ifdef OTA_RAK15002_SD_STORE
+#include "OtaSdSpiBusNrf52.h"
+#endif
+#endif
 #ifdef MOTA_TRACKER_SLOTS
 #include "OtaTrackerSlotSetup.h"
 #endif
@@ -16,6 +23,13 @@
 #if defined(MOTA_BOOT_SLOTS_SUPPORTED) && defined(COMPANION_RADIO_FULL)
 #include "OtaSlotCandidate.h"
 #include <helpers/BaseSerialInterface.h>
+#endif
+#ifdef MESHCORE_WHOLE_BANKS
+#include "whole_bank.h"
+#include "flash/flash_nrf5x.h"
+#include <SHA256.h>
+#include <helpers/nrf52/WatchdogReload.h>
+extern "C" bool mesh_flash_nrf5x_flush_checked(void);
 #endif
 #include "OtaByteIO.h"
 #include "OtaTargets.h"   // ota_target_env_name(): human-readable name for a target_id (no string on the wire)
@@ -123,8 +137,21 @@ static bool parse_hex_exact(const char* text, uint8_t* out, size_t bytes) {
 }
 
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
+static OtaStoreFlashNrf52* resident_store(OtaContext& c) {
+#if defined(OTA_RAK_AUTO_STORE) || defined(OTA_TOWER_AUTO_STORE)
+  return c.fetch_store.usesInternal() ? &c.fetch_store.internalStore() : nullptr;
+#else
+#ifdef MOTA_TRACKER_STAGE
+  if (tracker_stage::supported()) return nullptr;
+#endif
+  return &c.fetch_store;
+#endif
+}
+
 static bool approve_resident(OtaContext& c, uint32_t target, const uint8_t* expected) {
-  auto& store = c.fetch_store;
+  auto* internal = resident_store(c);
+  if (!internal) return false;
+  auto& store = *internal;
   uint8_t manifest[MOTA_MFL];
   MotaManifest m;
   if (c.fetch_to_folder || c.manager.fetchState() != OtaManager::COMPLETE || store.is_hybrid() ||
@@ -186,6 +213,18 @@ void ota_s140_recovery_tick(OtaContext& c) {
 #endif
 
 static void handle_resident(const char* args, char* reply, OtaContext& c) {
+#if defined(OTA_TOWER_AUTO_STORE) && defined(MOTA_SD06_BOARD)
+  if (c.fetch_store.usesExternal()) {
+    strcpy(reply, "ERR SD active; S140 operations require internal staging");
+    return;
+  }
+  if (!ota_s140_loan && (!strcmp(args, "pack on") || !strcmp(args, "remove")) &&
+      (c.manager.fetchState() != OtaManager::IDLE || c.installHandoffPending() ||
+       !c.fetch_store.canStartS140Loan())) {
+    strcpy(reply, "ERR need idle internal OTA and no usable SD card");
+    return;
+  }
+#endif
 #if !defined(MESH_GP37_LOCAL_PACK)
   const uint32_t target = resident_destination();
 #endif
@@ -200,7 +239,7 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
     return;
   }
 #endif
-  if (!mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
+  if (!resident_store(c) || !mota_preapp_loader_present() || mota_nrf52_app_base() != MOTA_PREAPP_END ||
       ota_nrf52_effective_stage_ceiling() != MOTA_NRF52_STAGE_CEILING_EXPANDED) {
     strcpy(reply, "ERR incompatible resident layout");
     return;
@@ -238,13 +277,16 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
   const auto caps = ota_bootloader_ram_caps();
 #if defined(MESH_GP37_STANDARD_PACK)
   if (!strcmp(args, "remove")) {
-#if defined(OTA_BOOTLOADER_MIGRATION)
+#if defined(OTA_BOOTLOADER_MIGRATION) && !defined(MOTA_SD06_BOARD)
     // MCTail18 occupies the loader's MCRFRM01 slot. Packing still has a
     // local restore path, but full removal needs a standalone receiver.
     strcpy(reply, "ERR full removal requires the standalone SD06 recovery receiver");
     return;
 #else
     if (!idle || c.installHandoffPending() || !caps.removal ||
+#if defined(OTA_BOOTLOADER_MIGRATION)
+        !bootloader_migration_can_pack() ||
+#endif
         !mesh_nrf52_has_s140() || !ota_s140_intact() || !caps.resident_pins ||
         memcmp(caps.resident_pins, S140_SHA256, 32)) {
       strcpy(reply, "ERR need idle SD06 and intact S140");
@@ -431,6 +473,9 @@ static void handle_resident(const char* args, char* reply, OtaContext& c) {
 }
 #endif
 
+#ifdef MESHCORE_WHOLE_BANKS
+#include "OtaBankSetup.inc"
+#else
 #ifdef MOTA_BOOT_SLOTS_SUPPORTED
 // Commands run on the device's main loop. Preserve a failed full verification
 // across discovery so that a damaged snapshot can be saved again.
@@ -464,9 +509,34 @@ static OtaStore* boot_slot_store(OtaContext& c, bool verified_pending = false) {
 #endif
 #else
   auto caps = c.bootloaderAppCaps();
-#if defined(OTA_QSPI_STORE)
+#ifdef MOTA_MANUAL_NOR
+  // Manual slots only. The Companion keeps its source-only mOTA store.
+  if (!caps.present || !(caps.storage_flags & OTA_BL_STORAGE_QSPI)) return nullptr;
+#ifdef MOTA_MANUAL_WISBLOCK
+#ifdef OTA_RAK15002_SD_STORE
+  if (ota_rak15002_sd_card_present()) return nullptr;
+#endif
+  const auto& identity = c.bootloaderIdentity();
+  const uint8_t chip = OtaStoreQspiNrf52::autoDetect();
+  if (OtaStoreQspiNrf52::headerW25Detected() && !(caps.storage_flags & OTA_BL_STORAGE_HEADER_W25))
+    return nullptr;
+  if (rak_storage_choice(chip, true, identity.present && identity.crc_ok, identity.device_name,
+#ifdef RAK_3401
+                         true,
+#else
+                         false,
+#endif
+                         caps.optional_app_storage == (OTA_BL_STORAGE_QSPI | OTA_BL_STORAGE_HEADER_W25))
+      != RakStorageChoice::Qspi) return nullptr;
+#endif
+  static OtaStoreQspiNrf52 nor;
+  return &nor;
+#elif defined(OTA_QSPI_STORE)
   if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_QSPI)) return &c.fetch_store;
 #elif defined(OTA_SD_STORE)
+#if defined(MESHCORE_DUAL_SETTINGS) && defined(OTA_RAK15002_SD_STORE)
+  if (caps.present && caps.optional_sd_app_storage == OTA_BL_STORAGE_SD) return &c.sdStagingStore();
+#endif
   if (caps.present && (caps.storage_flags & OTA_BL_STORAGE_SD)) return &c.sdStagingStore();
 #endif
 #endif
@@ -507,6 +577,28 @@ static void handle_boot_slots(const char* a, char* reply, OtaContext& c, mesh::M
   }
 #ifdef MOTA_TRACKER_SLOTS
   if (handle_tracker_slot_setup(a, reply)) return;
+#else
+  if (!strcmp(a, "slots setup")) {
+    strcpy(reply, ota_dual_boot_prepare_journal() ? "OK journal ready" : "ERR boot journal unavailable");
+    return;
+  }
+#endif
+#ifdef MESHCORE_DUAL_SETTINGS
+  if (!strcmp(a, "slots pair")) {
+    snprintf(reply, 160, "PAIR1 %s %lX", ota_paired_slots() ? "paired" :
+        ota_pair_supported() ? "ready" : "unsupported", (unsigned long)mota_nrf52_app_base());
+    return;
+  }
+  if (!strncmp(a, "slots unpair ", 13)) {
+    uint8_t hashes[8];
+    strcpy(reply, parse_hex_exact(a + 13, hashes, 8) && ota_unpair_slots(hashes)
+        ? "OK removed A" : "ERR cannot unpair");
+    return;
+  }
+  if (save && ota_paired_slots()) {
+    snprintf(reply, 160, "ERR unpair first");
+    return;
+  }
 #endif
   if (!next_slot && !status && (!arg || (*arg != 'A' && *arg != 'B') ||
       (save ? arg[1] != 0 : (arg[1] != ' ' || !parse_hex_exact(arg + 2, expected, sizeof(expected)))))) {
@@ -659,6 +751,9 @@ struct SlotUploadSession {
   OtaStore* store;
   OtaSlotUpload* writer;
   OtaSlotCandidate candidate;
+#ifdef MESHCORE_DUAL_SETTINGS
+  bool manual_app;
+#endif
   ~SlotUploadSession() { delete writer; }
 };
 static SlotUploadSession* upload;
@@ -704,6 +799,11 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
   reply[1] = action;
   uint32_t ack = 0;
   if (action == 0x20 || action == 0x21) {
+#ifdef MESHCORE_DUAL_SETTINGS
+    // Manual app import binds the UF2 address and both observed slot prefixes.
+    const bool manual_app = action == 0x21 && len == 50;
+    if (!manual_app)
+#endif
     if (len != (action == 0x20 ? 2u : 38u)) return 0;
     error = 1;  // installed bootloader lacks staged trials
     if (!ota_slot_trial_supported()) return 0;
@@ -732,6 +832,9 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
       return 3;
     }
     const uint32_t size = rd_u32le(frame + 2);
+#ifdef MESHCORE_DUAL_SETTINGS
+    if (ota_paired_slots()) return 0;
+#endif
     error = 6;
     if (size < 80 || size > mota_nrf52_layout_stage_ceiling() -
         MOTA_NRF52_FLASH_PAGE - mota_nrf52_app_base()) return 0;
@@ -743,8 +846,25 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
     upload->size = size;
     upload->store = store;
     memcpy(upload->hash, frame + 6, 32);
-    if (!snapshot_active_app(*store, upload->slots, upload->hash) ||
-        !(upload->writer = store->beginBootSlotUpload(size, upload->slots))) {
+    bool prepared;
+#ifdef MESHCORE_DUAL_SETTINGS
+    upload->manual_app = manual_app;
+    if (manual_app) {
+      uint32_t bytes;
+      uint8_t digest[32];
+      const uint32_t base = mota_nrf52_app_base();
+      prepared = rd_u32le(frame + 46) == base && !(size & 3) &&
+          size <= MOTA_ROLLBACK_LEGACY_PAGE - base && ota_pair_supported() && ota_dual_boot_available() &&
+          ota_read_boot_slots(upload->slots) && !memcmp(frame + 38, upload->slots[0].sha256, 4) &&
+          !memcmp(frame + 42, upload->slots[1].sha256, 4) &&
+          ota_dual_boot_live(bytes, digest) && running_boot_slot(upload->slots, bytes, digest) == 1 &&
+          memcmp(digest, upload->hash, 32) && verify_boot_slot(*store, upload->slots, 1);
+    } else
+#endif
+    {
+      prepared = snapshot_active_app(*store, upload->slots, upload->hash);
+    }
+    if (!prepared || !(upload->writer = store->beginBootSlotUpload(size, upload->slots))) {
       stop_slot_upload();
       return 0;
     }
@@ -760,10 +880,17 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
       const uint32_t count = len - 6;
       if (offset != upload->pos || count > upload->size - offset) return 0;
       error = 5;
+#ifdef MESHCORE_DUAL_SETTINGS
+      if (upload->manual_app && !offset && (count < 8 || !boot_slot_vectors(frame + 6, upload->size)))
+        return 0;
+#endif
       if (!upload->writer->append(frame + 6, count)) {
         stop_slot_upload();
         return 0;
       }
+#ifdef MESHCORE_DUAL_SETTINGS
+      if (!upload->manual_app)
+#endif
       upload->candidate.append(offset, upload->size, frame + 6, count);
       upload->pos += count;
       upload->touched = millis();
@@ -772,20 +899,32 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
       if (upload->pos != upload->size || memcmp(frame + 2, upload->hash, 32)) return 0;
       OtaBootSlot slots[2];
       const auto* image = reinterpret_cast<const uint8_t*>(uintptr_t(mota_nrf52_app_base()));
-      const uint8_t* tail = image + upload->slots[0].size - 80;
+      bool manual_app = false;
+#ifdef MESHCORE_DUAL_SETTINGS
+      manual_app = upload->manual_app;
+#endif
+      const uint8_t* tail = manual_app ? nullptr : image + upload->slots[0].size - 80;
       ack = upload->size;
       error = 5;
       OtaBootSlot candidate;
-      const bool sealed = upload->candidate.matches(ack, tail) &&
+      const bool sealed = (manual_app || upload->candidate.matches(ack, tail)) &&
           upload->writer->finish(upload->hash, candidate);
       // The T1000 writer owns its QSPI peripheral until destruction. Release it
       // before reopening the previous image to prove rollback still works.
       delete upload->writer;
       upload->writer = nullptr;
       const bool verified = sealed && ota_read_boot_slots(slots) &&
-          !memcmp(slots, upload->slots, sizeof(slots)) && verify_boot_slot(*upload->store, slots, 0);
+          !memcmp(slots, upload->slots, sizeof(slots)) && verify_boot_slot(*upload->store, slots, manual_app ? 1 : 0);
       stop_slot_upload();
       if (!verified) return 0;
+#ifdef MESHCORE_DUAL_SETTINGS
+      if (manual_app) {
+        if (!ota_pair_slots(candidate)) return 0;
+        rejected_boot_slots = 0;
+        wr_u32le(reply + 2, ack);
+        return 6;  // Manual selection. Stock firmware cannot confirm a MeshCore trial.
+      }
+#endif
       slots[1] = candidate;
       if (!ota_dual_boot_save('B', candidate) || !ota_slot_trial_arm(slots)) return 0;
       rejected_boot_slots = 0;
@@ -799,6 +938,8 @@ size_t ota_slot_upload_frame(mesh::MainBoard& board, BaseSerialInterface* route,
   return 6;
 }
 #endif
+
+#endif // MESHCORE_WHOLE_BANKS
 
 static bool staged_manifest(OtaContext& c, MotaManifest& m) {
   uint8_t hdr[8], manifest[MOTA_MFL];
@@ -1683,7 +1824,7 @@ static __attribute__((noinline)) bool handle_control_command(
       strcpy(reply, "ERR usage: ota ram");
     } else {
 #if defined(NRF52_PLATFORM) && defined(MESH_NRF52_RESIDENT_UPDATE)
-      ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps(), &c.fetch_store);
+      ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps(), resident_store(c));
 #elif defined(NRF52_PLATFORM)
       ota_ram_caps_reply(reply, 160, ota_bootloader_ram_caps());
 #else
@@ -1833,7 +1974,7 @@ static __attribute__((noinline)) bool handle_control_command(
 #endif
         ota_nrf52_effective_stage_ceiling(bl) == MOTA_NRF52_STAGE_CEILING_EXPANDED) {
 #if defined(MESH_NRF52_RESIDENT_UPDATE)
-      const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps(), &c.fetch_store);
+      const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps(), resident_store(c));
 #else
       const uint32_t estimate = ota_delta_estimate(c.fetch_store.capacity(), ota_bootloader_ram_caps());
 #endif

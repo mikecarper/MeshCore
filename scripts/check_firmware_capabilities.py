@@ -25,9 +25,25 @@ from package_cardputer_license import (cardputer_evidence,
     notice_bytes as cardputer_notice_bytes, notice_record as cardputer_notice_record)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "mota"))
-from motalib import parse_endf_ident, parse_nrf52_layout
+from motalib import (ENDF_LEN, INSTALLER_MARKER, NRF52_LAYOUT_LEN,
+                     parse_endf_ident, parse_nrf52_layout, target_id_for_env)
+import sd06
 
 OTAFIX_RELEASE = "https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.11"
+
+
+# These receivers need separate board-specific builds. There is no
+# corresponding download in the old OTAFIX release.
+DEVELOPMENT_LOADERS = {
+    "ThinkNode_M4": ("internal_flash_and_retained_ram", "TNM4_DFU"),
+    "wio_wm1110": ("internal_flash_and_retained_ram", "WM1110_OTA"),
+    "GAT562_Mesh_Watch13": ("external_qspi", "GATW13_DFU"),
+    "Meshtiny": ("external_qspi", "MT001_DFU"),
+    "Heltec_mesh_solar": ("internal_flash_and_retained_ram", "SOLARINT_DFU"),
+    "heltec_meshpocket_v2": ("internal_flash_and_retained_ram", "MESH_PKT_V2_OTA"),
+    "heltec_rc52": ("internal_flash_and_retained_ram", "RC52_DFU"),
+    "heltec_rc52_without_display": ("internal_flash_and_retained_ram", "RC52_DFU"),
+}
 
 
 def nrf52_lora_details(application):
@@ -39,7 +55,12 @@ def nrf52_lora_details(application):
         raise ValueError("nRF52 LoRa OTA requires a valid EndF and storage-layout record")
     if len(application) > layout.linked_app_end - layout.app_base:
         raise ValueError("nRF52 LoRa OTA application exceeds its linked flash region")
-    storage = ("adaptive_internal_or_external_qspi" if layout.auto_store
+    ident = parse_endf_ident(application)
+    tower = (layout.auto_store and layout.hybrid_ram and ident and
+             ident.hw_id == "Heltec_tower_v2" and ident.target_id in {target_id_for_env(name) for name in sd06.TOWER_ROLES})
+    tracker = layout.auto_store and ident and ident.hw_id in ("MeshTracker_X1", "t1000e")
+    storage = ("adaptive_internal_or_external_sd" if tower
+               else "adaptive_internal_or_external_qspi" if layout.auto_store
                else "external_qspi" if layout.qspi_backed else "external_sd" if layout.sd_backed
                else "internal_flash_and_retained_ram" if layout.hybrid_ram else "internal_flash")
     notes = ["Use a destination-specific .mota package matching the board, target, and storage layout.",
@@ -47,7 +68,12 @@ def nrf52_lora_details(application):
              "The package must fit the receiver's staging and apply workspace.",
              "Check the release's exact-board bootloader manifest; hardware-pending boards are not covered by the normal release.",
              "Artifact inspection verifies compiled support; it does not verify the bootloader installed on a physical device."]
-    if layout.auto_store:
+    if tower:
+        notes.append("A usable microSD card takes priority. Internal fallback supports signed application deltas only.")
+        notes.append("S140 compression and removal require internal staging and a role-aware Tower loader. Bootloader updates require SD.")
+    elif tracker:
+        notes.append("Tracker LittleFS staging uses onboard flash. Internal fallback accepts in-place deltas only.")
+    elif layout.auto_store:
         notes.append("One application detects RAK external NOR and chooses QSPI only with the exact matching OTAFIX bootloader; otherwise it uses internal flash where safe.")
         if layout.hybrid_ram:
             notes.append("External QSPI accepts full images and in-place deltas; internal flash accepts in-place deltas only and needs the retained-RAM OTAFIX profile.")
@@ -61,7 +87,7 @@ def nrf52_lora_details(application):
         notes.append("Requires the matching external-storage hardware, wiring, and storage-aware OTAFIX bootloader.")
     else:
         notes.append("Internal storage accepts in-place application deltas, not full application packages.")
-    return {
+    details = {
         "storage": storage,
         "package_types": ["full", "in_place_delta"] if layout.auto_store or layout.external_backed else ["in_place_delta"],
         "bootloader": ("Matching normal RAK3401 or RAK4631 adaptive OTAFIX bootloader, or the exact legacy storage profile"
@@ -69,6 +95,35 @@ def nrf52_lora_details(application):
         "bootloader_release": OTAFIX_RELEASE,
         "notes": notes,
     }
+    if tower:
+        details["bootloader"] = "MeshTower V2 combined SD/internal OTAFIX with MOTARL01 for S140 operations"
+        details.pop("bootloader_release")
+    elif tracker:
+        details["bootloader"] = f"Matching {ident.hw_id} OTAFIX with tracker LittleFS support"
+        details.pop("bootloader_release")
+    if layout.hybrid_ram and ident and b"MCRFPK06" in application:
+        role = sd06.role_profiles().get(ident.target_id)
+        if role:
+            record, pages = sd06.role_record(sd06.BOARDS[role[2]][0], ident.target_id, ident.hw_id)
+            tail = application[:-(ENDF_LEN + NRF52_LAYOUT_LEN)]
+            if (tail[-16:-8] != record or tail[-8:] not in (sd06.REMOVAL, INSTALLER_MARKER)
+                    or len(application) > sd06.app_limit(pages)):
+                raise ValueError("Invalid S140 role record or insufficient recovery space")
+            details["s140_recovery"] = "MOTARL01"
+            notes.append("S140 compression and removal require internal staging and the matching MOTARL01 loader.")
+    profile = DEVELOPMENT_LOADERS.get(ident.hw_id) if ident else None
+    if profile and storage == profile[0]:
+        details["bootloader"] = f"Board-specific OTAFIX development loader {profile[1]}"
+        details.pop("bootloader_release")
+        if ident.hw_id == "ThinkNode_M4":
+            notes.append("Compile-only OTAFIX profile. The M4 factory upgrade path is unverified. No bootloader download is available.")
+        elif ident.hw_id == "wio_wm1110":
+            notes.append("First installation uses SWD with a combined S140 7.3.0, OTAFIX and application HEX. Hardware testing is pending.")
+        else:
+            notes.append("Install the matching loader separately. Hardware testing is pending.")
+        if layout.hybrid_ram and "s140_recovery" not in details:
+            notes.append("S140 compression and removal require MOTARL01 and a matching recovery record.")
+    return details
 
 
 def parse_args() -> argparse.Namespace:

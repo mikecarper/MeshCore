@@ -340,7 +340,7 @@ class AutoRadioConsolidationTests(unittest.TestCase):
                 self.assertIsNone(consolidated.configuration_replacement(target, {}))
 
     @unittest.skipIf(os.name == "nt", "Bash release contracts run on Linux/WSL")
-    def test_muzi_release_setup_excludes_unqualified_infrastructure_and_does_not_invent_ota_aliases(self):
+    def test_muzi_release_setup_includes_qspi_infrastructure_without_duplicate_ota_aliases(self):
         from test_upstream_observer_recipes import Recipes
         recipes = Recipes()
         config = [[name, [["board", recipes.value(name, "board")],
@@ -358,13 +358,13 @@ PIO_CONFIG_JSON=$(cat "$1")
 init_project_context
 for target in muzi_base_repeater muzi_base_room_server; do
   is_known_pio_env "$target"
-  is_qspi_hardware_qualification_target "$target"
-  is_redundant_bulk_build_target "$target"
+  if is_redundant_bulk_build_target "$target"; then exit 1; fi
+  [ "${PIO_ENV_QSPI_OTA_BY_NAME[$target]}" = 1 ]
+  [ "$(get_nrf52_sensor_ota_pair_target "$target")" = "$target" ]
   [ "$(get_pio_build_env "$target")" = "$target" ]
   ! is_known_pio_env "${target}_lora_ota_no_external_sensors"
 done
 is_known_pio_env muzi_base_companion_radio_full
-! is_qspi_hardware_qualification_target muzi_base_companion_radio_full
 ! is_redundant_bulk_build_target muzi_base_companion_radio_full
 '''
             result = subprocess.run(["bash", "-c", program, "muzi-release", str(config_file)],

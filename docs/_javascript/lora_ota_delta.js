@@ -186,8 +186,10 @@
   }
   function checkGpImage(image, gp) {
     const layout = nrfLayout(image);
-    if (layout.app !== (gp.app || 0x26000) || layout.flags !== 16 || image.length > (gp.limit || 696*1024))
+    if (layout.app !== (gp.app || 0x26000) || !checks.gpLayout(layout.flags,gp) || image.length > (gp.limit || 696*1024))
       throw Error(gp.name + ' requires the matching internal hybrid layout within its size limit including EndF');
+    if (gp.roleBoard && checks.roleBoard(image,gp.targetId,gp.hwId)!==gp.roleBoard)
+      throw Error('SD06 application role does not match its recovery board');
     const body=image.subarray(0,image.length-56-24);
     const has=text=>{
       const marker=new TextEncoder().encode(text);
@@ -205,8 +207,8 @@
   }
   // Re-read the signed patch header even on resume or import. The target
   // image and live base hash are verified separately before transmission.
-  function gpPlan(info, image) {
-    const gp = checks.gpProfile(info.targetId,info.hwId);
+  function gpPlan(info, image, roleBoard) {
+    const gp = checks.gpProfile(info.targetId,info.hwId,roleBoard);
     if (!info.signed || !checks.internalDelta(info) || !gp)
       throw Error('GP24/GP37 requires a signed internal in-place delta');
     const layout = checkGpImage(image,gp);
@@ -216,7 +218,7 @@
     if (fromSize > (gp.limit || 696*1024) || toSize !== image.length || info.payloadOffset > PAGE)
       throw Error('Invalid '+gp.name+' in-place geometry');
     return {storage:'internal', app:layout.app, layoutCeiling:layout.ceiling, layoutFlags:layout.flags, memorySize, fromSize,
-      ...(layout.packMarker?{packMarker:layout.packMarker}:{})};
+      ...(roleBoard?{roleBoard}:{}), ...(layout.packMarker?{packMarker:layout.packMarker}:{})};
   }
   // Read only the hybrid layouts for ordinary imported in-place packages.
   // Adaptive targets decide between internal and external storage at runtime.
@@ -234,7 +236,7 @@
     const [base,target]=await verifiedPair(baseBytes,targetBytes,options), a=nrfLayout(base.image), b=nrfLayout(target.image);
     if(a.app!==b.app||a.end!==b.end||a.ceiling!==b.ceiling||a.flags!==b.flags) throw new Error('nRF52 flash layouts differ');
     const qspi=options.runtimeStorage==='qspi';
-    const gp=checks.gpProfile(base.targetId,base.hwId);
+    const gp=checks.gpProfile(base.targetId,base.hwId,options.roleBoard);
     if (gp) {
       if (options.willSign !== true || options.runtimeStorage !== 'internal')
         throw Error('Select a signing key for a '+gp.name+' internal update');
@@ -356,7 +358,7 @@
       };
       const a = Uint8Array.from(base).buffer, b = Uint8Array.from(target).buffer;
       try { worker.postMessage({id, base:a, target:b, blockSize:options.blockSize, mode:options.mode || 'sequential',allowSameVersion:options.allowSameVersion===true,
-        searchWorkspaces:options.searchWorkspaces,memorySize:options.memorySize,willSign:options.willSign===true,
+        roleBoard:options.roleBoard,searchWorkspaces:options.searchWorkspaces,memorySize:options.memorySize,willSign:options.willSign===true,
         runtimeStageCeiling:options.runtimeStageCeiling, runtimeStorage:options.runtimeStorage,
         runtimeQspiApply:options.runtimeQspiApply, runtimeStorageBytes:options.runtimeStorageBytes,runtimeHybridRam:options.runtimeHybridRam}, [a,b]); }
       catch (error) { fail(error); }

@@ -296,6 +296,10 @@
   const sd06Boards = new Map([
     [0x5A056220, ['GAT562_30S_Mesh_Kit', 37]],
     [0x5A100120, ['Mesh_pocket', 37]],
+    [0x5A102020, ['heltec_meshpocket_v2', 37]],
+    [0x5A102120, ['Heltec_mesh_solar', 37]],
+    [0x5A102320, ['wio_wm1110', 38]],
+    [0x5A102220, ['heltec_rc52', 37]],
     [0x5A000220, ['Heltec_tower_v2', 37]],
     [0x5A009620, ['Heltec_t096', 37]],
     [0x5A000120, ['Heltec_t1', 37]],
@@ -311,6 +315,7 @@
     [0x5A100020, ['t1000e', 38]],
     [0x5A101120, ['ThinkNode_M1', 37]],
     [0x5A101320, ['ThinkNode_M3', 37]],
+    [0x5A101420, ['ThinkNode_M4', 37]],
     [0x5A101620, ['ThinkNode_M6', 37]],
     [0x5A101720, ['WioTrackerL1', 38]],
     [0x5A340120, ['RAK_3401', 37]],
@@ -326,6 +331,7 @@
     ['ProMicro_m33s', 0x5A100820],
     ['ProMicro_400m33s', 0x5A100820],
     ['R1Neo', 0x5A463120],
+    ['heltec_rc52_without_display', 0x5A102220],
     ['Heltec_t114_without_display', 0x5A011420],
   ]);
   const gp37Boards = new Map([
@@ -345,7 +351,27 @@
       (info.flags & ~2) === 0 && (!gpProfile(info.targetId, info.hwId) ||
       sd06Boards.has(info.targetId)));
   }
-  function gpProfile(targetId, hwId) {
+  // A role keeps its ordinary target ID. Its hashed body, the EndF target
+  // and the live loader status must agree before using the recovery space.
+  function roleBoard(image, targetId, hwId) {
+    if (!(image instanceof Uint8Array) || image.length < 96) return null;
+    const bytes = image.subarray(-96);
+    const tail = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    const board = tail.getUint32(0,true);
+    if (!sd06Boards.has(board) || gp37ResidentId(board,hwId)!=='RESIDENT_SD06' ||
+        tail.getUint32(4,true)!==targetId || tail.getUint32(60,true)!==targetId ||
+        !['MCTail18','MCRFRM01'].includes(String.fromCharCode(...bytes.subarray(8,16)))) return null;
+    return board;
+  }
+  function gpLayout(flags, gp) {
+    return flags===16 || (flags===48 && !!gp?.roleBoard);
+  }
+  function gpProfile(targetId, hwId, roleBoard) {
+    if (roleBoard) {
+      if (!targetId || gp37Boards.has(targetId) || !sd06Boards.has(roleBoard) ||
+          gp37ResidentId(roleBoard,hwId)!=='RESIDENT_SD06') throw Error('Wrong SD06 recovery board');
+      return {...gpProfile(roleBoard,hwId),roleBoard,targetId,hwId};
+    }
     const gp24 = targetId === 0x5A340100 || targetId === 0x5A009600;
     const gp37 = gp37Boards.has(targetId);
     if (!gp24 && !gp37) return null;
@@ -362,10 +388,11 @@
     if(!/restore=local|MCRFPK/.test(text))return null;
     const match=/^resident=(s140|packed) loan=(on|off) preapp=(0|49152)(?: lowram=(0|20480))? restore=local MCRFSD37 MCRFPK0([456])$/.exec(text);
     const active=match?.[1]==='packed',extended=match?.[5]!=='4';
-    if (sd06Boards.has(dest.targetId) && text.startsWith('resident=absent '))
+    const board=dest.roleBoard||dest.targetId;
+    if (sd06Boards.has(board) && text.startsWith('resident=absent '))
       throw Error('S140 has been removed. Use the LoRa CLI for updates or S140 recovery.');
     const ids=match?.[5]==='6'?[...sd06Boards.keys()]:[0x5A340110,0x5A009610];
-    if(!match||!ids.includes(dest.targetId)||!gp37ResidentId(dest.targetId,dest.hwId)||
+    if(!match||!ids.includes(board)||!gp37ResidentId(board,dest.hwId)||
        active!==(match[2]==='on')||+match[3]!== (active?49152:0)||
        (extended?+match[4]!== (active?20480:0):match[4]!==undefined))
       throw Error('Invalid local S140 compression profile or storage state');
@@ -383,10 +410,12 @@
     if (maxBlock > 2048 || maxBlock < 1 || (maxBlock & (maxBlock - 1))) throw Error('Unsupported target block limit');
     const caps = /abi=(\d+)\s+codecs=0x([0-9a-f]+)/i.exec(combined);
     if (nrf && (!caps || Number(caps[1]) < 3)) throw Error('Target did not confirm its supported bootloader codecs');
+    const towerSd = hw[1] === 'Heltec_tower_v2' && /\bstore:SD \| bootloader:apply OK\b/.test(self);
+    if (towerSd && /\bbl:internal\b/i.test(status)) throw Error('Conflicting MeshTower storage reports');
     const estimate = stagingEstimateKiB(self);
     if (estimate !== null && (!nrf || /(?:QSPI|SD) apply OK|\bbl:(?:QSPI|SD)\b/i.test(combined)))
       throw Error('Internal staging estimate conflicts with target storage');
-    return { targetId: parseInt(target[1], 16), hwId: hw[1], baseHash: body[1].toLowerCase(), version: version(ver), nrf, maxBlock, codecs: nrf ? parseInt(caps[2], 16) : 7, external: /(?:QSPI|SD) apply OK/i.test(combined), sd: /SD apply OK|\bbl:SD\b/i.test(combined), estimatedCapacityKiB:estimate };
+    return { targetId: parseInt(target[1], 16), hwId: hw[1], baseHash: body[1].toLowerCase(), version: version(ver), nrf, maxBlock, codecs: nrf ? parseInt(caps[2], 16) : 7, external: towerSd || /(?:QSPI|SD) apply OK/i.test(combined), sd: towerSd || /SD apply OK|\bbl:SD\b/i.test(combined), estimatedCapacityKiB:estimate };
   }
   // Only an explicit command rejection proves that the receiver is absent.
   // Missing replies, access errors and incomplete metadata remain unknown.
@@ -495,7 +524,7 @@
     if (info.isBootloader) throw Error('Bootloader updates are not supported by this updater');
     if (info.signed && !verifiedSigner) throw Error('A signed package requires its full trusted signing key');
     if (info.targetId !== dest.targetId || info.hwId !== dest.hwId) throw Error('Package hardware or target does not match');
-    const profile = gpProfile(dest.targetId, dest.hwId);
+    const profile = gpProfile(dest.targetId, dest.hwId, dest.roleBoard);
     if (profile &&
         (!dest.nrf || dest.external || !internalDelta(info) || info.isFull || info.imageSize > (profile.limit || 696*1024)))
       throw Error('GP24/GP37 requires an internal in-place delta within the board size limit including EndF');
@@ -630,7 +659,7 @@
     if (!(flags & 16) || reply == null) return available;
     const {spill, preapp, lowRam} = ramEstimate(reply);
     if (ceiling !== 0xED000) throw Error('Hybrid staging requires the expanded nRF52 flash layout');
-    if (preapp && (geometry.gp?.preapp !== preapp || flags !== 16 ||
+    if (preapp && (geometry.gp?.preapp !== preapp || !gpLayout(flags,geometry.gp) ||
         preapp===49152 && (!geometry.gp.packed || !!lowRam!==!!geometry.gp.retained) ||
         lowRam && (geometry.gp.name !== "GP37" || !geometry.gp.retained)))
       throw Error('Pre-application storage requires a matching signed GP24/GP37 profile');
@@ -657,7 +686,7 @@
     return Math.ceil(size/4096)*4096;
   }
   function validateInternalPlan(plan, info, status, self, dest, qspiDiagnostics, hybridRamReply, residentReply) {
-    let gp = gpProfile(dest.targetId, dest.hwId);
+    let gp = gpProfile(dest.targetId, dest.hwId, dest.roleBoard);
     if (gp?.name === 'GP37') {
       const r = bare(residentReply || '');
       const pack=localPack(dest,r);
@@ -689,7 +718,7 @@
     const minimum = base && Number.isSafeInteger(info.imageSize) && info.imageSize > 0
       ? Math.max(align(Number(base[1])) + 8192, align(info.imageSize)) : null;
     if (gp && !(info.targetId === dest.targetId && info.hwId === dest.hwId &&
-        plan.app === (gp.app || 0x26000) && plan.layoutFlags === 16 && plan.layoutCeiling === 0xED000 &&
+        plan.app === (gp.app || 0x26000) && gpLayout(plan.layoutFlags,gp) && plan.layoutCeiling === 0xED000 &&
         base && Number(base[1]) === plan.fromSize && plan.fromSize <= (gp.limit || 696*1024) &&
         minimum && info.imageSize <= (gp.limit || 696*1024)))
       throw Error(gp.name + ' patch does not match the running image geometry');
@@ -700,5 +729,5 @@
         plan.memorySize + stagedFlashBytes(info.blob.length,plan.layoutFlags,ceiling,hybridRamReply,geometry) > ceiling - plan.app)
       throw Error('The current nRF52 staging space no longer fits this differential');
   }
-  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, internalDelta, gpProfile, gp37ResidentId, localPack, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
+  return { route, destination, availability, readReceiver, coldRakStatus, prepareColdRakStorage, validate, assertApplicationAllowed, assertPreparedAllowed, confirmSequentialTarget, isKnownEsp32, ensureSequentialTarget, internalStage, qspiCapacity, needsHybridRam, confirmHybridRam, legacyHybridRam, probeHybridRam, readHybridRam, internalDelta, roleBoard, gpLayout, gpProfile, gp37ResidentId, localPack, stagingCapacity, stagedFlashBytes, validateInternalPlan, version, hex, failureAdvice, explicitMaxBlock, errorDetails, collectFailureIdentity };
 });

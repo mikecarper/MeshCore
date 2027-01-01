@@ -7,10 +7,16 @@
 #endif
 
 #include "OtaBlInfo.h"
+#if defined(MOTA_SD06_BOARD)
+#include "OtaResident.h"
+#endif
 #include "OtaStoreFlashNrf52.h"
 #include "OtaStoreSdNrf52.h"
 #include "MotaContainer.h"
 #include <new>
+#ifdef MOTA_TOWER_SD_SLOT_SCRATCH
+#include "OtaSlotDeflate.h"
+#endif
 
 namespace mesh {
 namespace ota {
@@ -41,6 +47,18 @@ class OtaStoreTowerNrf52 : public OtaStore {
     return _mode == SD_MODE ? static_cast<const OtaStore*>(&_sd) :
            _mode == INTERNAL_MODE ? _internal : nullptr;
   }
+  void releaseStorage() {
+    if (_internal) {
+      _internal->~OtaStoreFlashNrf52();
+      _internal = nullptr;
+    }
+#ifdef MOTA_TOWER_SD_SLOT_SCRATCH
+    if (_sd._slot_scratch) {
+      _sd._slot_scratch->~ExternalSlotBuffers();
+      _sd._slot_scratch = nullptr;
+    }
+#endif
+  }
   bool resumeMatches(const uint8_t* mid, uint32_t target) {
     uint8_t raw[MOTA_MFL];
     MotaManifest manifest;
@@ -56,6 +74,9 @@ class OtaStoreTowerNrf52 : public OtaStore {
       return false;
     }
     if (_mode == INTERNAL_MODE && (manifest.is_full() || manifest.is_bootloader())) {
+#if defined(MOTA_SD06_BOARD)
+      if (mota_full_loan() && resident_manifest(manifest, resident_destination())) return true;
+#endif
       _error = "internal fallback accepts application deltas only";
       return false;
     }
@@ -67,17 +88,31 @@ public:
   OtaStoreTowerNrf52(const OtaStoreTowerNrf52&) = delete;
   OtaStoreTowerNrf52& operator=(const OtaStoreTowerNrf52&) = delete;
   ~OtaStoreTowerNrf52() override {
-    if (_internal) _internal->~OtaStoreFlashNrf52();
+    releaseStorage();
   }
 
   // Call from the deferred OTA preparation path, after normal board startup.
   // Getter/status calls deliberately cannot turn USB startup into an SD probe.
   bool selectStorage() {
     if (_mode != UNSELECTED) return _compatible;
-    const bool sd_ready = _sd.probeMedia();
+    // A return or local unpack must stay on the internal path even if
+    // somebody inserts a card between the loan and the recovery reboot.
+#if defined(MOTA_SD06_BOARD)
+    const bool recovering = mota_s140_storage_available();
+#else
+    const bool recovering = false;
+#endif
+    const bool sd_ready = !recovering && _sd.probeMedia();
     const OtaBlCaps caps = ota_bootloader_app_caps();
     const bool sd_profile = caps.present && (caps.storage_flags & OTA_BL_STORAGE_SD) != 0u;
     if (sd_ready) {
+#ifdef MOTA_TOWER_SD_SLOT_SCRATCH
+      // Synchronous SD slot operations can reuse the inactive internal
+      // page buffers. End this lifetime before constructing a flash store.
+      static_assert(sizeof(ExternalSlotBuffers) <= sizeof(_internal_bytes), "SD scratch size");
+      static_assert(alignof(ExternalSlotBuffers) <= alignof(OtaStoreFlashNrf52), "SD scratch alignment");
+      _sd._slot_scratch = new (_internal_bytes) ExternalSlotBuffers;
+#endif
       _mode = SD_MODE;
       _compatible = sd_profile;
       _reason = sd_profile ? "SD staging" : "SD present; incompatible OTAFIX bootloader";
@@ -85,7 +120,7 @@ public:
       _internal = new (_internal_bytes) OtaStoreFlashNrf52();
       _mode = INTERNAL_MODE;
       _compatible = true;
-      _reason = "SD unavailable; internal delta staging";
+      _reason = recovering ? "S140 recovery" : "SD unavailable; internal delta staging";
     } else {
       _mode = UNAVAILABLE;
       _reason = "SD unavailable; OTAFIX lacks qualified internal fallback";
@@ -95,10 +130,7 @@ public:
   // The caller must finish/cancel the transfer first. Do not discard durable
   // staged bytes here: a following reopen may intentionally resume them.
   void resetSelection() {
-    if (_internal) {
-      _internal->~OtaStoreFlashNrf52();
-      _internal = nullptr;
-    }
+    releaseStorage();
     _mode = UNSELECTED;
     _compatible = false;
     _has_stage = false;
@@ -111,6 +143,13 @@ public:
   bool usesExternal() const { return usesExternalStore(); }
   bool usesInternal() const { return _mode == INTERNAL_MODE; }
   bool compatible() const { return _compatible; }
+#if defined(MOTA_SD06_BOARD)
+  // Recheck a newly inserted card before starting a loan, without
+  // redirecting any pending transfer or interrupting an existing loan.
+  bool canStartS140Loan() {
+    return usesInternal() && !_has_stage && !_sd.probeMedia();
+  }
+#endif
   const char* selectionReason() const { return _reason; }
   OtaStoreSdNrf52& sdStore() { return _sd; }
   OtaStoreSdNrf52& externalStore() { return _sd; }
@@ -189,7 +228,14 @@ public:
     _layout_accepted = false;
     _error = nullptr;
     if (!selectStorage()) return false;
-    if (_mode == INTERNAL_MODE && (full || bootloader)) {
+    // The manager checks the pinned S140 return manifest before this
+    // call. The internal store also checks the exact recovery geometry.
+#if defined(MOTA_SD06_BOARD)
+    const bool returning = full && mota_full_loan();
+#else
+    const bool returning = false;
+#endif
+    if (_mode == INTERNAL_MODE && ((full && !returning) || bootloader)) {
       _error = "internal fallback accepts application deltas only";
       return false;
     }

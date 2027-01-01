@@ -30,7 +30,7 @@
 
   function profile({dest, ramReply, residentReply}) {
     if (!dest?.nrf || dest.external || dest.sd) throw Error('Expected an internal nRF52 receiver');
-    const gp = checks.gpProfile(dest.targetId, dest.hwId);
+    const gp = checks.gpProfile(dest.targetId, dest.hwId, dest.roleBoard);
     const ram = ramReply == null ? null : checks.confirmHybridRam(ramReply);
     const preapp = Number(/\bpreapp=(\d+)\b/i.exec(ram)?.[1] || 0);
     const retained = /[ \t]lowram=20480$/i.test(ram);
@@ -73,8 +73,8 @@
         info.isFull || !checks.internalDelta(info) || info.targetId !== dest.targetId || info.hwId !== dest.hwId ||
         info.blockSize > dest.maxBlock)
       throw Error('Invalid internal application delta or workspace');
-    const gp = checks.gpProfile(dest.targetId, dest.hwId);
-    if (state.profile && (app !== (gp?.app || 0x26000) || layoutCeiling !== 0xED000 || layoutFlags !== 16 ||
+    const gp = checks.gpProfile(dest.targetId, dest.hwId, dest.roleBoard);
+    if (state.profile && (app !== (gp?.app || 0x26000) || layoutCeiling !== 0xED000 || !checks.gpLayout(layoutFlags,gp) ||
         fromSize > (gp?.limit || LIMIT) || info.imageSize > (gp?.limit || LIMIT) ||
         (info.signed && info.signer?.length !== 32))) throw Error('Expected a GP24/GP37 application delta');
     const normal = checks.stagingCapacity(layoutFlags, layoutCeiling, state.normalRamReply,

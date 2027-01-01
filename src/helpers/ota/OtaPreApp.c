@@ -16,7 +16,9 @@
 #include <nrfx_nvmc.h>
 #endif
 
+#ifndef MOTA_SD06_BOARD
 static uint32_t page[4096 / sizeof(uint32_t)];
+#endif
 
 bool mota_preapp_loader_present(void) {
   // Fixed, aligned MOTARAMA ABI 1 followed by the matching storage markers.
@@ -59,12 +61,17 @@ bool mota_preapp_loader_present(void) {
 #endif
 }
 
+#ifdef MOTA_SD06_BOARD
+int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len, uint32_t* page) {
+  if (!page || ((uintptr_t)page & 3)) return -1;
+#else
 int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len) {
+#endif
 #if MOTA_PREAPP_PAGES >= 37
   if (address < mota_gp37_storage_begin()) return -1;
 #endif
   if (!data || !mota_preapp_span(address, len) || SCB->VTOR != MOTA_PREAPP_END ||
-      NRF_FICR->INFO.PART != 0x52840 || NRF_FICR->CODEPAGESIZE != sizeof(page) ||
+      NRF_FICR->INFO.PART != 0x52840 || NRF_FICR->CODEPAGESIZE != 4096 ||
       NRF_UICR->NRFFW[0] != 0xf4000u ||
       !mota_preapp_no_softdevice() || !mota_preapp_loader_present()) return -1;
 

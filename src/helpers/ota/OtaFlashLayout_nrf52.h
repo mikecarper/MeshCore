@@ -13,7 +13,7 @@
 
 // Preserve the internal bootloader-update identity and hybrid fallback.
 // Only application receivers with the dedicated retained handoff can opt in.
-#if defined(NRF52_PLATFORM) && defined(OTA_HYBRID_RAM_STORE) && defined(OTA_FLASH_STORE) && !defined(OTA_SEEDER_ONLY) && !defined(MESH_GP37_STANDARD_PACK)
+#if defined(NRF52_PLATFORM) && defined(OTA_HYBRID_RAM_STORE) && defined(OTA_FLASH_STORE) && !defined(OTA_SEEDER_ONLY) && (!defined(MESH_GP37_STANDARD_PACK) || defined(MOTA_SD06_BOARD))
 #if defined(T1000_E)
 #define MOTA_TRACKER_STAGE 0x55u
 #define MOTA_TRACKER_STAGE_MARKER "MCT1OTA1"

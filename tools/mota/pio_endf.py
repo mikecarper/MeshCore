@@ -330,14 +330,24 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
     # receivers retain AUTO+HYBRID, explicit legacy receivers use AUTO without
     # hybrid RAM, and Full Companion retains ExtraFS.
     # The runtime selects SD only after validating its separate loader ABI.
-    sd_backed = sd_enabled and not optional_rak_sd
+    # An SD-connected Full Companion only archives slots and peer packages.
+    # It keeps its internal ExtraFS and has no SD self-install contract.
+    manual_slots = (seeder_only and _builds_companion_radio() and
+                    _cppdef("MOTA_MANUAL_COMPANION_SLOTS") is not None)
+    sd_backed = sd_enabled and not optional_rak_sd and not manual_slots
+    tower_hybrid = (env["PIOENV"] in sd06.TOWER_BUILD_ROLES and sd_backed and
+                    _cppdef("OTA_TOWER_AUTO_STORE") is not None and
+                    _cppdef("OTA_SD_BOOTLOADER_UPDATE") is not None and
+                    _cppdef("MOTA_SD06_BOARD") is not None)
+    if tower_hybrid and (_cppdef("OTA_INTERNAL_BOOTLOADER_UPDATE") is not None or auto_store):
+        raise RuntimeError("MeshTower bootloader packages require SD staging")
     qspi_bootloader_update = _cppdef("OTA_QSPI_BOOTLOADER_UPDATE") is not None
     hybrid_ram = _cppdef("OTA_HYBRID_RAM_STORE") is not None
     internal_bootloader_update = _cppdef("OTA_INTERNAL_BOOTLOADER_UPDATE") is not None
     sd_bootloader_update = _cppdef("OTA_SD_BOOTLOADER_UPDATE") is not None
     board = env.BoardConfig()
     _validate_nrf52_hybrid_profile(
-        app_start, linked_app_end, hybrid_ram, internal_bootloader_update,
+        app_start, linked_app_end, hybrid_ram, internal_bootloader_update or tower_hybrid,
         env.get("LDSCRIPT_PATH", ""), board.get("build.ldscript", ""),
         env["PROJECT_DIR"])
     if sd_backed and qspi_backed:
@@ -388,28 +398,37 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
                      ml.nrf52_stage_ceiling_for_layout(linked_app_end, internal_extrafs))
     # Tracker applications keep the internal bootloader-update ABI. A
     # matching OTAFIX marker selects a LittleFS file for application OTA.
-    tracker_store = (_cppdef("MESH_GP37_STANDARD_PACK") is None and hybrid_ram and not seeder_only and _cppdef("OTA_FLASH_STORE") is not None and
+    tracker_store = ((_cppdef("MESH_GP37_STANDARD_PACK") is None or _cppdef("MOTA_SD06_BOARD") is not None)
+                     and hybrid_ram and not seeder_only and _cppdef("OTA_FLASH_STORE") is not None and
                      (_cppdef("MESH_TRACKER_X1") is not None or _cppdef("T1000_E") is not None))
-    layout_flags = ((ml.NRF52_LAYOUT_FLAG_SD if sd_backed else 0) |
+    layout_flags = ((ml.NRF52_LAYOUT_FLAG_SD if sd_backed and not tower_hybrid else 0) |
                     (ml.NRF52_LAYOUT_FLAG_QSPI if qspi_backed and not auto_store else 0) |
                     (ml.NRF52_LAYOUT_FLAG_INTERNAL_EXTRAFS if internal_extrafs else 0) |
                     (ml.NRF52_LAYOUT_FLAG_BOOTLOADER_SCRATCH if qspi_bootloader_update else 0) |
                     (ml.NRF52_LAYOUT_FLAG_HYBRID_RAM if hybrid_ram else 0) |
-                    (ml.NRF52_LAYOUT_FLAG_AUTO_STORE if auto_store or tracker_store else 0))
+                    (ml.NRF52_LAYOUT_FLAG_AUTO_STORE if auto_store or tracker_store or tower_hybrid else 0))
     layout = ml.Nrf52Layout(app_start, linked_app_end, stage_ceiling, layout_flags)
     body = ml.ensure_nrf52_layout(endf_free_body, layout)
+    role_record = b""
     if _cppdef("MESH_GP37_STANDARD_PACK") is not None:
         identity = _firmware_ident()
-        pages = sd06.receiver_pages(identity.target_id, identity.hw_id)
-        if (not pages or app_start != (pages + 1) * 4096 or layout_flags != ml.NRF52_LAYOUT_FLAG_HYBRID_RAM
+        board_id = _cppdef("MOTA_SD06_BOARD")
+        if board_id is not None:
+            role_record, pages = sd06.role_record(int(board_id, 0), identity.target_id, identity.hw_id)
+        else:
+            pages = sd06.receiver_pages(identity.target_id, identity.hw_id)
+        allowed_layout = ml.NRF52_LAYOUT_FLAG_HYBRID_RAM
+        if role_record and (auto_store or tracker_store or tower_hybrid):
+            allowed_layout |= ml.NRF52_LAYOUT_FLAG_AUTO_STORE
+        if (not pages or app_start != (pages + 1) * 4096 or layout_flags != allowed_layout
                 or stage_ceiling != 0xED000 or linked_app_end != stage_ceiling):
             raise RuntimeError("SD06 requires the exact board, S140 version and internal hybrid receiver")
         code = body[:-ml.NRF52_LAYOUT_LEN]
         # The loader reads exactly one marker at EndF - 32. Installers
         # use MCTail18 there. Only a standalone receiver may advertise
         # full stack removal with MCRFRM01.
-        if not mode and not code.endswith(sd06.REMOVAL):
-            body = code + sd06.REMOVAL + body[-ml.NRF52_LAYOUT_LEN:]
+        if not mode and not code.endswith(role_record + sd06.REMOVAL):
+            body = code + role_record + sd06.REMOVAL + body[-ml.NRF52_LAYOUT_LEN:]
         if len(body) + 56 > sd06.app_limit(pages):
             raise RuntimeError("SD06 receiver overlaps the S140 recovery copy")
     ident = _firmware_ident()
@@ -419,13 +438,15 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
         code = body[:-ml.NRF52_LAYOUT_LEN]
         if code.endswith(ml.INSTALLER_MARKER):
             code = code[:-len(ml.INSTALLER_MARKER)]
+            if role_record and code.endswith(role_record):
+                code = code[:-len(role_record)]
         package = None
         if mode == "combined":
             name = env.subst("$BUILD_DIR/bootloader-migration-resource/installer.mota")
             with open(name, "rb") as source_file:
                 package = source_file.read()
             installer.check_package(package, env["MESHCORE_INSTALLER_PROFILE"], env["MESHCORE_INSTALLER_VERSION"])
-        out = installer.stamp(code, layout, ident, package)
+        out = installer.stamp(code, layout, ident, package, role=role_record)
         permanent = ml.permanent_application(out)
         if _cppdef("MESH_GP37_STANDARD_PACK") is not None and len(permanent) > sd06.app_limit(pages):
             raise RuntimeError("aligned SD06 receiver overlaps the S140 recovery copy")
@@ -456,7 +477,10 @@ def _append_endf_hex(source, target, env):        # Intel-HEX path (nRF52: app f
                 limit_name = "raw bootloader staging application"
     if _cppdef("MOTA_MANUAL_COMPANION_SLOTS") is not None:
         # The sealed boot request occupies the top page below the layout's stage ceiling.
-        image_limit = min(image_limit, stage_ceiling - ml.NRF52_FLASH_PAGE - app_start)
+        # Paired apps reserve the lower journal even on external-LittleFS boards.
+        paired = _cppdef("MESHCORE_DUAL_SETTINGS") is not None or _cppdef("MESHCORE_WHOLE_BANKS") is not None
+        ceiling = ml.NRF52_EXTRAFS_START if paired else stage_ceiling
+        image_limit = min(image_limit, ceiling - ml.NRF52_FLASH_PAGE - app_start)
         limit_name = "dual-boot application below its journal"
     if image_limit is not None and len(out) > image_limit:
         raise RuntimeError(f"nRF52 OTA image is {len(out)} bytes; {limit_name} limit is "

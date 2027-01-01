@@ -1,5 +1,9 @@
 #ifdef MOTA_X1_LFS_SLOTS
 #include "OtaStoreX1Slots.h"
+#ifdef MESHCORE_WHOLE_BANKS
+#include "whole_bank.h"
+#include <stdio.h>
+#endif
 #include "OtaStore.h"
 #include "OtaExternalSlot.h"
 #include "OtaDualBoot.h"
@@ -428,5 +432,29 @@ void x1_boot_slot_saved(const OtaBootSlot slots[2]) {
   for (int i = 0; i < 3; ++i)
     if (i != indices[0] && i != indices[1]) lfs_remove(fs, files[i]);
 }
+#ifdef MESHCORE_WHOLE_BANKS
+// Each file is exactly one CTZ data block, so it has no predecessor
+// pointers. Never rewrite, truncate or unlink an existing reservation.
+bool bank_lfs_block(unsigned index, const wb_block& block, uint32_t& sector) {
+  if (!usable()) return false;
+  FsLock lock;
+  auto fs = QSPIFlash._getFS();
+  if (index == 1) {
+    uint32_t used = 0;
+    if (lfs_traverse(fs, countBlock, &used) || used + WB_BLOCKS * 2 + 16 > blocks ||
+        lfs_mkdir(fs, "/mc_fw_slots")) return false;
+  }
+  char path[24];
+  snprintf(path, sizeof path, "/mc_fw_slots/%03u", index);
+  lfs_file_t f{};
+  if (lfs_file_open(fs, &f, path, LFS_O_CREAT | LFS_O_EXCL | LFS_O_RDWR)) return false;
+  uint32_t head;
+  bool ok = lfs_file_write(fs, &f, &block, page) == page && !lfs_file_sync(fs, &f) &&
+            headAt(fs, f, page, head);
+  if (lfs_file_close(fs, &f) || !ok) return false;
+  sector = head * 8;
+  return true;
+}
+#endif
 } }
 #endif

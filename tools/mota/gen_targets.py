@@ -24,6 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import motalib as ml
+import sd06
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "src" / "helpers" / "ota" / "OtaTargets.h"
@@ -59,11 +60,12 @@ def ota_envs(cfg):
 
 def release_aliases():
     """Return qualified build.sh aliases that carry their own OTA target ID."""
-    return sorted({
+    aliases = {
         line.strip()
         for line in INTERNAL_BOOTLOADER_TARGETS.read_text(encoding="utf-8").splitlines()
         if line.strip() and not line.lstrip().startswith("#")
-    })
+    }
+    return sorted(aliases.union(sd06.TOWER_ROLES))
 
 
 def target_rows(envs):

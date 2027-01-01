@@ -50,13 +50,22 @@ def onboard_qspi_retirements() -> list[tuple[str, str]]:
              "ikoka_stick_nrf_30dbm_room_server", "ikoka_stick_nrf_33dbm_room_server",
              "ikoka_handheld_nrf_e22_30dbm_room_server", "LilyGo_T-Echo_room_server",
              "SenseCap_Solar_room_server", "ThinkNode_M1_room_server", "ThinkNode_M6_room_server",
-             "WioTrackerL1_room_server", "LilyGo_T-Echo-Lite_room_server")
+             "WioTrackerL1_room_server", "WioTrackerL1-1W_room_server", "LilyGo_T-Echo-Lite_room_server")
     cases = [(legacy, base + "_lora_ota")
-             for base in rooms + ("LilyGo_T-Echo-Lite_repeater",)
+             for base in rooms + ("LilyGo_T-Echo-Lite_repeater", "WioTrackerL1-1W_repeater")
              for legacy in (base, base + "_lora_ota_no_external_sensors")]
     cases += [(target + "_lora_ota_no_external_sensors", target) for target in (
         "LilyGo_T-Echo_repeater", "SenseCap_Solar_repeater", "ThinkNode_M1_repeater",
-        "ThinkNode_M6_repeater", "WioTrackerL1_repeater")]
+        "ThinkNode_M6_repeater", "WioTrackerL1_repeater", "WioTrackerL1Eink_repeater",
+        "LilyGo_T_Impulse_Plus_repeater", "LilyGo_T-Echo_Card_sensor", "ThinkNode_M8_repeater",
+        "ThinkNode_M8_room_server")]
+    cases += [(target + "_lora_ota_no_external_sensors", target)
+              for board in ("GAT562_Mesh_Watch13", "Meshtiny")
+              for target in (board + "_repeater", board + "_room_server", board + "_sensor")]
+    cases += [(target + suffix, target)
+              for target in ("LilyGo_T-Echo_Card_repeater", "LilyGo_T-Echo_Card_room_server",
+                             "Nano_G2_Ultra_repeater", "Nano_G2_Ultra_room_server")
+              for suffix in ("_lora_ota", "_lora_ota_no_external_sensors")]
     cases += [(target, "Xiao_nrf52_repeater") for target in (
         "Xiao_nrf52_repeater_bridge_rs232",
         "Xiao_nrf52_repeater_bridge_rs232_lora_ota_no_external_sensors")]
@@ -155,6 +164,21 @@ class ReleaseFullSelectionTest(unittest.TestCase):
                     self.assertEqual(select_ordinary_full_records([modem]), [modem])
                     self.assertCountEqual(select_ordinary_full_records([companion, modem]),
                                           [companion, modem])
+
+    def test_dedicated_sd06_is_excluded_from_resumes_and_installers(self):
+        normal = record("RAK_4631_repeater_unified_lora_ota", platform="NRF52_PLATFORM")
+        for board in ("RAK_4631", "PCA10056", "LilyGo_T-Echo-Lite"):
+            fixtures = [record(board + "_repeater_sd06", kind, platform="NRF52_PLATFORM")
+                        for kind in ("full", "reduced")]
+            self.assertEqual(select_ordinary_full_records([*fixtures, normal]), [normal])
+            self.assertEqual(release.embedded_bootloader_selection(fixtures), ([], []))
+
+    def test_tower_room_uses_combined_loader_without_changing_application_id(self):
+        target = "Heltec_tower_v2_room_server_lora_ota_no_external_sensors"
+        records = select_ordinary_full_records(sensor_pair(target, "adaptive_internal_or_external_sd"))
+        self.assertEqual(len(records), 2)
+        self.assertEqual(release.embedded_bootloader_selection(
+            records, firmware_version=release.CASCADE_11903), ([target], []))
 
     def test_optional_sd_source_is_not_published_as_an_ordinary_receiver(self):
         primary = record("RAK_4631_repeater_unified_lora_ota", platform="NRF52_PLATFORM")
@@ -422,8 +446,7 @@ class ReleaseFullSelectionTest(unittest.TestCase):
         for item in current:
             item["manifest"].update(source_commit="qualified-normal-source", target_id=5678)
         unrelated = [record(target, "auto", "NRF52_PLATFORM") for target in (
-            "muzi_base_duo_repeater", "muzi_base_uno_room_server", "Nano_G2_Ultra_room_server",
-            "LilyGo_T-Echo_Card_room_server", "RAK_3401_room_server", "R1Neo_sensor")]
+            "muzi_base_duo_repeater", "muzi_base_uno_room_server", "RAK_3401_room_server", "R1Neo_sensor")]
         for inputs in (legacy + current + unrelated, unrelated + current + legacy,
                        list(reversed(legacy + current + unrelated))):
             before = deepcopy(inputs)
@@ -686,6 +709,32 @@ class ReleaseFullSelectionTest(unittest.TestCase):
 class BootloaderReleaseOrchestrationTest(unittest.TestCase):
     PROFILE = {"id": "test_board", "files": {"zip": {"sha256": "a" * 64}}}
 
+    def test_onboard_flash_roles_keep_applications_without_a_stable_installer(self):
+        boards = {"muzi_base": "muzi_base", "LilyGo_T-Echo_Card": "lilygo_techo_card",
+                  "Nano_G2_Ultra": "nano_g2_ultra", "LilyGo_T_Impulse_Plus": "lilygo_t_impulse_plus",
+                  "ThinkNode_M8": "thinknode_m8", "Meshtiny": "meshtiny",
+                  "GAT562_Mesh_Watch13": "gat562_mesh_watch13"}
+        records = [item for board in boards for role in ("repeater", "room_server")
+                   if role == "repeater" or board != "LilyGo_T_Impulse_Plus"
+                   for item in sensor_pair(board + "_" + role)]
+        for board in ("LilyGo_T-Echo_Card", "Meshtiny", "GAT562_Mesh_Watch13"):
+            records.extend(sensor_pair(board + "_sensor"))
+        ordinary = select_ordinary_full_records(records)
+        self.assertEqual(len(ordinary), 32)
+        targets, exclusions = release.embedded_bootloader_selection(
+            ordinary, firmware_version=release.CASCADE_11903)
+        self.assertEqual(targets, [])
+        self.assertEqual(len(exclusions), 13)
+        self.assertEqual({row["source_hardware"]: row["profile"] for row in exclusions}, boards)
+        preview = release.preview_bootloader_catalog()
+        selected, info = release.select_bootloader_profile(preview, "muzi_base_repeater")
+        self.assertEqual(selected["id"], "muzi_base")
+        self.assertEqual(info["sourceHardware"], "muzi_base")
+        partial = deepcopy(preview)
+        next(p for p in partial["profiles"] if p["id"] == "muzi_base")["meshcoreHardware"] = ["muzi_base_uno"]
+        with self.assertRaisesRegex(ValueError, "one exact"):
+            release.select_bootloader_profile(partial, "muzi_base_repeater")
+
     def catalog(self):
         return mock.patch.multiple(release, load_bootloader_manifest=mock.Mock(return_value={}),
             select_bootloader_profile=mock.Mock(return_value=(self.PROFILE, {})),
@@ -802,7 +851,7 @@ class BootloaderReleaseOrchestrationTest(unittest.TestCase):
                         compare.assert_called_once_with(ordinary[1], embedded[1], profile["id"], boot_version)
                     else:
                         compare.assert_not_called()
-                expected = {release.CASCADE_11902: "2.4.22", release.CASCADE_11903: "2.4.25"}
+                expected = {release.CASCADE_11902: "2.4.22", release.CASCADE_11903: "2.4.26"}
                 self.assertEqual(receipt["release"], expected.get(version, "2.4.13"))
                 self.assertNotIn("preview_release", receipt)
                 self.assertEqual(receipt["targets"], [target])

@@ -488,6 +488,18 @@ after replacing S140. Only their dedicated signed updates can use those
 24 pages. The same example then allows 272 KiB. Use the single-update
 controls with a signing key or a signed delta and its matching new image.
 
+### Standard roles with S140 compression
+
+With a matching role-aware OTAFIX loader, use the exact running and new
+firmware images and a signing key. On an internal receiver the browser
+checks both recovery records and the live `ota resident` and `ota ram`
+replies before offering local compression. The temporary gain is up to
+68 KiB. Bluetooth pauses while the stack is packed. Standard roles on
+OTAFIX 2.4.25 retain ordinary staging and settings defragmentation.
+When the radio stages updates on external storage, leave S140 installed.
+The browser skips S140 compression for these updates.
+Full removal and reinstall use the [manual recovery procedure](nrf52_embedded_bootloader.md).
+
 ### Automatic storage selection for paired repeaters
 
 For Zephyr or full borrowing, open **Update path options** and supply the
@@ -793,12 +805,12 @@ if preparation fails, remove the old image to use a full package instead.
 
 </details>
 
-<script src="../_javascript/lora_ota_checks.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_checks.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_package.js?v=resident-2"></script>
 <script src="../_javascript/lora_ota_zip.js?v=bootloader-1"></script>
 <script src="../_javascript/vendor/detools-js/pack-size.js"></script>
 <script src="../_javascript/vendor/detools-js/crle.js"></script>
-<script src="../_javascript/lora_ota_delta.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_delta.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_port.js"></script>
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
@@ -807,7 +819,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
 <script src="../_javascript/lora_ota_companion.js?v=defrag-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
-<script src="../_javascript/lora_ota_session.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_session.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
 <script src="../_javascript/lora_ota_repeat.js"></script>
 <script src="../_javascript/lora_ota_quiet.js?v=workflow-first-1"></script>
@@ -832,7 +844,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_compression.js?v=1"></script>
 <script src="../_javascript/lora_ota_zopfli_benchmark.js?v=1"></script>
 <script src="../_javascript/lora_ota_bootloader.js?v=2"></script>
-<script src="../_javascript/lora_ota_tiers.js?v=path-packets-1"></script>
-<script src="../_javascript/lora_ota_resident.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_tiers.js?v=sd06-roles-1"></script>
+<script src="../_javascript/lora_ota_resident.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_rak_legacy.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=sd06-roles-1"></script>

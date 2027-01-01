@@ -7,13 +7,15 @@
 For a standalone bootloader update, choose your exact board and storage
 layout in the [firmware picker](firmware_picker.md).
 
-The **1.19.0.3 development build** uses
-[OTAFIX 2.4.25](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/releases/tag/v0.11.0-OTAFIX2.4.25).
+The **1.19.0.3 development build** uses the
+[OTAFIX 2.4.26 rebuild](https://github.com/mikecarper/Adafruit_nRF52_Bootloader_OTAFIX/blob/ba6fa91bfd513fa4cc085cc615d60486775214b7/docs/release-2.4.26.md).
+If you installed the earlier 2.4.26, follow the
+[same-version upgrade instructions](ota_nrf52_qspi.md#dual-boot-and-lora-ota).
 For a standalone Nordic DFU bootloader update, choose the exact board and
 storage profile's `-bl.zip` and keep its matching S140 installed.
 The `_s140_` ZIP also contains the SoftDevice. Back up the application
 and settings before updating. You may need to reinstall the application.
-The embedded upgrade path recognizes the exact normal 2.4.22 images.
+The embedded upgrade path recognizes the exact normal 2.4.22 and 2.4.25 images.
 
 The [MeshCore 1.19.0.2 release](releases/1.19.0.2.md) uses OTAFIX 2.4.22
 for supported embedded updates. Ordinary firmware leaves your bootloader
@@ -50,10 +52,12 @@ The [browser updater](browser_lora_ota.md) can use this preview on a direct
 link. Review its summary before starting the update. Back up the identity
 and settings first. Applying the plan rewrites live files.
 
-## SD06 repeater migration to 2.4.25
+## Lab migration checks for OTAFIX 2.4.25
 
-The SD06 builds for RAK4631, T-Echo Lite and PCA10056 use internal
-hybrid staging. Select the matching SD06 board and sensor profile.
+For normal installations, select your standard Full or Reduced image.
+The three dedicated SD06 repeaters for RAK4631, T-Echo Lite and PCA10056
+are unreleased test fixtures. They are excluded from releases and the
+firmware picker. The following procedure is for reproducing the lab test.
 The ordinary application and its matching installer have the same
 permanent application hash. Only the installer carries the signed
 bootloader package.
@@ -85,27 +89,140 @@ current storage breakdown. The estimate already includes the available
 settings pages. See the [RAK4631 bench results](test-results/sd06_migration_2026-12-31.md)
 for the measured states, capacity calculation and test limits.
 
-## Internal repeaters with all three storage options
+## Standard roles and S140 recovery
 
-The standalone SD06 repeater supports settings defragmentation, reversible
-S140 compression and explicit S140 removal. It runs on the matching
-standard OTAFIX 2.4.25 bootloader. Check the exact board and variant before
-installing. The recovery receiver has a dedicated OTA target. Use wired
-installation when changing from a different target.
+OTAFIX 2.4.26 adds `MOTARL01` to SD06. Repeater, room server
+and sensor images in the [internal OTA inventory](../tools/mota/nrf52_internal_bootloader_targets.txt)
+keep their existing OTA targets. Full and Reduced use the same recovery
+rules. The application must include the matching recovery record and fit
+the board's recovery reserve. Updating only the loader or only the
+application does not enable compression on an ordinary target.
+
+Use the exact board's loader and S140 version. Check `ota self` for internal
+storage and `ota resident` for `MCRFPK06` with intact S140. An adaptive
+receiver using SD, NOR or tracker LittleFS continues using that medium.
+While external storage is active, S140 compression and removal are disabled.
+An outstanding S140 loan keeps its recovery path on internal flash.
+Confirm the permanent application has been sealed and migration is idle
+before packing. The existing 2.4.25 installer cannot grant the new
+capability. Use the 2.4.26 loader for a published board profile.
+
+### Heltec internal flash builds
+
+Mesh Solar, MeshPocket V2 and RC52 have Full and Reduced repeaters and
+room servers. They use S140 6.1.1 and an application base of `0x26000`.
+The loaders share USB ID `239A:0071`. Match the board name and the
+`MOTARL01` capability before relying on the recovery path. Older Solar
+preview loaders do not implement these operations.
+
+| Board | Development loader | Recovery ID | S140 return target |
+| --- | --- | --- | --- |
+| Mesh Solar | `SOLARINT_DFU` | `5A102120` | `5A102122` |
+| MeshPocket V2 | `MESH_PKT_V2_OTA` | `5A102020` | `5A102022` |
+| RC52 with or without display | `RC52_DFU` | `5A102220` | `5A102222` |
+
+Select the correct RC52 application for the display. The two configurations
+have different OTA application IDs. Back up MeshPocket V2 Companion data
+before changing roles. Its ExtraFS region overlaps the recovery space.
+The development loaders are installed separately from the applications.
+
+### Wio-WM1110 Dev Kit first install
+
+Use the [Seeed Wio-WM1110 Dev Kit](https://wiki.seeedstudio.com/Get_Started_with_Wio-WM1110_Dev_Kit/)
+SDK carrier. Tracker and XIAO boards have separate firmware. The USB
+connector goes to a serial bridge. Initial provisioning and wired recovery
+use SWD. This development profile still needs a physical board test.
+
+1. Choose one repeater or room server image, Full or Reduced. Each combined
+   HEX includes the Nordic MBR, S140 7.3.0, MeshCore at `0x27000`,
+   `WM1110_OTA` at `0xF4000`, both UICR boot pointers and sealed app settings.
+2. Save the original flash, UICR and any user data before erasing anything.
+   Use an erased nRF52840 and stable power. Connect an SWD probe with a
+   common ground, target voltage reference, SWDIO and SWCLK.
+3. In J-Link Commander select `NRF52840_XXAA`, SWD, 1000 kHz. Load the
+   single HEX with `loadfile <path-to-hex>`. Verify the programmed ranges.
+   Read `mem32 0x10001014 2` and confirm `000F4000 000FE000`. Power cycle.
+4. Check `ota self`, `ota ram` and `ota resident` from the 115200 baud
+   console or an authenticated admin session. Set new credentials.
+   Keep the application ZIP for later BLE DFU with S140 intact. Use
+   exact-base MeshCore deltas for LoRa OTA.
+
+To create the optional all-in-one image from a standard WM1110 receiver
+ZIP and its matching development loader, use Python with `intelhex` installed.
+
+```sh
+python3 tools/mota/package_wm1110_swd.py \
+  --s140 "$OTAFIX_ROOT/lib/softdevice/s140_nrf52_7.3.0/s140_nrf52_7.3.0_softdevice.hex" \
+  --bootloader "$WM1110_BUILD/bootloader.hex" \
+  --application "$WM1110_DFU_ZIP" --out wm1110-first-install.hex
+```
+
+The combined HEX is for first install. It overwrites boot settings.
+For S140 compression use `ota resident pack on` and `ota resident pack off`.
+For removal, make sure the WM1110 return archive (target `5A102322`,
+MID `9913D410`) is available over LoRa and keep the SWD probe available.
+Use `ota resident remove` and then `ota resident restore` to bring it back.
+BLE is unavailable while S140 is compressed or absent. Verify
+`resident=s140 loan=off` after restoring.
+
+### ThinkNode M4 development tests
+
+The Full and Reduced repeater and room server builds use internal flash
+and 64 KiB of retained RAM. The host tests cover S140 6.1.1 compression,
+removal and return. The applications include settings defragmentation.
+Use `ota defrag preview` to check for a gain on a compatible loader.
+The 2 MB external chip is unused.
+
+The M4 loader is a compile-only test fixture. There is no verified
+upgrade from the factory loader. An application UF2 alone cannot enable
+these features. No M4 bootloader is offered for installation.
+
+### Inventory
+
+The development build selection includes 38 repeater, 27 room server and
+11 sensor targets with internal recovery across 20 loader profiles.
+This includes the two simulation-only M4 targets.
+Each target has Full and Reduced builds. The inventory also covers direct
+build names and aliases, for a total of 102 application IDs. The board's
+S140 return package has a separate ID. MeshTower V2 repeater and room
+server can fall back to internal storage for application updates.
+Bootloader packages on both still require SD.
+
+On boards with external staging, ordinary firmware leaves S140 installed.
+For example, the [Seeed XIAO nRF52840 and Sense](https://wiki.seeedstudio.com/xiao-ble-qspi-flash-usage/)
+have 1 MB inside the MCU and a separate 2 MB QSPI flash chip on the
+board. The XIAO QSPI OTA builds stage updates on that chip and keep S140
+installed. See the [board storage and S140 table](ota_nrf52_qspi.md#nrf52-application-ota-storage-and-s140)
+for individual boards and the [development test results](test-results/sd06_standard_roles.md)
+for build coverage and remaining hardware checks.
+
+The Full RAK4631 standard, Unified and Ethernet repeaters use software Ed25519
+verification to fit the S140 encoder. This may increase verification
+time. AES, HMAC and entropy still use CC310. Reduced retains hardware
+signature verification. The RAK4631 I2C GPS driver uses the NAV-PVT and
+configuration messages it needs. Serial NMEA uses a separate parser.
+
+### Application and bootloader compatibility
+
+The standard application keeps the OTA identity for its role and variant.
+S140 operations require the matching role-aware loader. The following
+table also includes the older lab configurations for comparison.
 The [tested boards and variants](test-results/sd06_migration_2026-12-31.md#internal-receivers-and-standalone-recovery-builds)
 list the OTAFIX profile, target ID, S140 version and build sizes.
 
 | Installed application | Settings defrag with spill support | S140 compression | Full S140 removal |
 | --- | --- | --- | --- |
-| Ordinary internal hybrid repeater, room server or sensor | Yes | No | No |
-| SD06 repeater with migration support | Yes | Yes, after migration | No |
-| Standalone internal SD06 repeater | Yes | Yes | Yes, with a separate return file |
+| Ordinary internal hybrid repeater, room server or sensor on 2.4.25 | Yes | No | No |
+| External storage active, including an adaptive receiver | No OTA capacity gain | No | No |
+| Standard role with matching recovery record and role-aware loader | Yes | Yes | Yes, with a separate return file |
+| Lab SD06 repeater with migration support | Yes | Yes, after migration | No |
+| Lab standalone internal SD06 repeater | Yes | Yes | Yes, with a separate return file |
 
 OTAFIX 2.4.25 reads eight bytes immediately before the OTA layout to
 identify the receiver. The installer uses those bytes for `MCTail18`.
-Full removal requires `MCRFRM01` there so the loader can identify the
-recovery path after S140 is gone. After migration, install the standalone
-SD06 application over USB if you need full removal.
+On 2.4.25, full removal requires `MCRFRM01` there so the loader can identify the
+recovery path after S140 is gone. The role-aware loader checks a separate
+record containing the board recovery ID and the exact application ID.
 
 **Back up the identity, settings and any Companion contacts and channels
 first.** The S140 recovery copy can overwrite internal ExtraFS records.
@@ -140,7 +257,7 @@ share a message ID, so only serve the intended board's archive for that ID.
 
 ## Which image to use for the next LoRa update
 
-For paired builds with OTAFIX 2.4.18 through 2.4.22 and 2.4.25, `ota self`
+For paired builds with OTAFIX 2.4.18 through 2.4.22, 2.4.25 and 2.4.26, `ota self`
 reports the same application hash after either installation. Match the
 board, role, storage layout, sensor profile and exact firmware build.
 Full and Reduced still have different hashes.
@@ -264,19 +381,19 @@ From the repository root, replace `TARGET` with the exact OTA-enabled nRF52840
 Repeater or Room Server target:
 
 ```sh
-bash build.sh build-firmware TARGET --with-bootloader 2.4.25 \
+bash build.sh build-firmware TARGET --with-bootloader 2.4.26 \
   --firmware-version v1.19.0.3-halo-keymind-cascade-dev
 ```
 
 For direct PlatformIO builds, the equivalent opt-in is:
 
 ```sh
-MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.25 pio run -e TARGET
+MESHCORE_NRF52_EMBED_BOOTLOADER=2.4.26 pio run -e TARGET
 ```
 
 The generator matches the board and storage to the selected catalog and verifies
 the release asset before embedding its 40 KiB bootloader region. Host
-validation covers 23 OTAFIX 2.4.25 profiles across 41 hardware names, including SenseCAP Solar P1.
+validation covers 23 OTAFIX 2.4.26 profiles across 41 hardware names, including SenseCAP Solar P1.
 P1 uses its exact `SCAP_DFU` identity and S140 v7 layout; XIAO's `XIAO_DFU`
 identity remains separate despite the shared USB board ID.
 Unsupported profiles are refused. The usual application,
@@ -284,12 +401,12 @@ capacity and memory checks still apply: the resource adds 40 KiB plus update
 code, so some profiles will not fit. The build does not remove features or
 shrink the filesystem to make room.
 
-Opt-in 2.4.25 outputs include `-with-bootloader-2.4.25` in their names. Ordinary builds
+Opt-in 2.4.26 outputs include `-with-bootloader-2.4.26` in their names. Ordinary builds
 and their output names stay unchanged. The embedded image remains an
 application UF2/DFU package, not a combined SoftDevice/bootloader DFU package.
 
 OTAFIX 2.4.15 through 2.4.22 can omit the normal USB version label.
-The 2.4.25 installer recognizes those releases by the SHA-256 of the
+The 2.4.26 installer recognizes those releases by the SHA-256 of the
 entire 40 KiB bootloader for the selected board. The hashes come from the
 normal, signed OTAFIX packages, including both 2.4.20 builds. Unknown images without a label and recovery
 images remain excluded.

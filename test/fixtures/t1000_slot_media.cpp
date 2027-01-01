@@ -36,6 +36,7 @@ static uint32_t fullScans = 0, measured = 0, labelsWritten = 0, failReadAt = UIN
 static std::vector<uint8_t> image(8225, 0x38);
 bool ota_self_firmware(SelfFwInfo& fw) { ++measured; fw.valid = true; fw.image_len = image.size(); return true; }
 bool ota_tracker_bootloader_ready() { return true; }
+bool ota_dual_boot_prepare_journal() { return true; }
 bool ota_t1000_slot_deflate_supported() { return packedLoader; }
 static int pagesBeforeFailure = -1;
 static unsigned erases = 0;

@@ -3,11 +3,11 @@
 The nRF52840 QSPI driver rejects non-word-aligned EasyDMA addresses. uint8_t
 static arrays only guarantee byte alignment; unrelated code/layout changes
 can silently break mounting. Retain all three original pools and their size,
-allocation lifetime, callbacks and filesystem behavior. Never edit libdeps.
+allocation lifetime and callbacks. Preserve shared NOR on a failed mount.
+Never edit libdeps.
 """
 import hashlib
 from pathlib import Path
-from textwrap import indent
 
 SOURCE_SHA256 = 'b36b21e52480d1c4e56a235d0d9e3d72c4f2141a9d6c46e1781d64dc08180540'
 PATCHED_SHA256 = '1d68cf61699e3988c59d9c7e87efb5479caf5391a847bab6c0e502b5593e35dd'
@@ -27,7 +27,7 @@ PATCHED_BUFFERS = '''  // QSPI EasyDMA and the LittleFS word bitmap require word
 # W25Q32JVSS (4 MB), and the Rev01 schematic specifies W25Q128JV (16 MB).
 # Match JEDEC. These Winbond parts share the W25Q16JV status/QE and 24-bit
 # address commands. Keep the reviewed descriptor's conservative timings.
-MUZI_PATCHED_SHA256 = 'bc8fdba840a591df3d546f280eed40d200d4d257c2e3fd10170c2361067e00f3'
+MUZI_PATCHED_SHA256 = 'abd869a3cea6c34cd39a7b7b06255d8839f5ccb8cec7b13173b98893022331ca'
 MUZI_TABLE_ANCHOR = '  // PUYA P25Q16H - Nordic boards\n'
 MUZI_LOOKUP_ANCHOR = '  // Look for known chip\n'
 MUZI_MOUNT_BLOCK = '''    Serial.println("Mount failed, formatting...");
@@ -54,9 +54,11 @@ MUZI_SAFE_MOUNT_BLOCK = '''    // Older images mounted unrecognized parts with a
     // Fresh boards may initialize their full capacity, but only after every
     // byte is proven erased. Any stored byte, failed read, or elapsed budget
     // preserves the media. Aligned chunks meet EasyDMA's RAM contract.
+    const auto* identified = _chip;
     alignas(uint32_t) uint32_t erased[256];
     const uint32_t scan_started = millis();
     for (uint32_t address = 0; address < _total_size; address += sizeof(erased)) {
+      memset(erased, 0, sizeof(erased));
       if (uint32_t(millis() - scan_started) >= 60000UL ||
           !qspiRead(address, erased, sizeof(erased))) {
         Serial.println("Muzi QSPI: erase check failed; preserving stored data");
@@ -70,21 +72,20 @@ MUZI_SAFE_MOUNT_BLOCK = '''    // Older images mounted unrecognized parts with a
       }
       if ((address & 4095UL) == 0) delay(1);
     }
-    if (uint32_t(millis() - scan_started) >= 60000UL) return false;
+    if (uint32_t(millis() - scan_started) >= 60000UL ||
+        !detectChip() || !identified || _chip != identified) return false;
     if (!format() || !Adafruit_LittleFS::begin(&_lfs_config)) {
       Serial.println("Muzi QSPI: blank filesystem initialization failed");
       return false;
     }
     Serial.println("Muzi QSPI: initialized blank filesystem");'''
 
-MACRONIX_PATCHED_SHA256 = '9c516f4a16bac75ddb9eebfadf9e1fa20a2e898621d47a6c962e21a42912ce3d'
+MACRONIX_PATCHED_SHA256 = 'ea59723882ce1b7fd1b10aa44f9a00afa36e77930384d3f9cf511ca783bd8e46'
 MACRONIX_DESCRIPTOR_START = '  // Macronix MX25R1635F - Thinknode M1 / Lilygo T-Echo\n'
 MACRONIX_DESCRIPTOR_END = '// Zetta ZD25WQ16BUIGR - Ultra Low Power 16Mb Flash\n'
-MACRONIX_RECOVERY_MOUNT = '''    if (_chip != nullptr && _chip->jedec_id[0] == 0xC2 && _chip->jedec_id[1] == 0x28) {
-''' + indent(MUZI_SAFE_MOUNT_BLOCK.replace('Muzi QSPI:', 'Macronix QSPI:'), '  ') + '''
-      return true;
-    }
-'''
+# The default transform covers all CustomLFS parts, including Winbond, GD,
+# Zetta and Puya. No JEDEC fallback may mount or erase an unknown chip.
+MACRONIX_RECOVERY_MOUNT = MUZI_SAFE_MOUNT_BLOCK.replace('Muzi QSPI:', 'QSPI:')
 
 
 def patched_macronix_source(source):
@@ -102,7 +103,9 @@ def patched_macronix_source(source):
               .replace('0xC2, 0x28, 0x15', '0xC2, 0x28, 0x17')
               .replace('2097152,                  // 2MB', '8388608,                  // 8 MiB'))
     source = source[:end] + larger + source[end:]
-    source = source.replace(MUZI_MOUNT_BLOCK, MACRONIX_RECOVERY_MOUNT + MUZI_MOUNT_BLOCK)
+    source = source.replace('  return true;  // Continue with defaults',
+                            '  return false;  // Preserve unrecognized QSPI storage')
+    source = source.replace(MUZI_MOUNT_BLOCK, MACRONIX_RECOVERY_MOUNT)
     if digest(source) != MACRONIX_PATCHED_SHA256:
         raise RuntimeError('Macronix QSPI: unexpected transform result')
     return source

@@ -41,9 +41,16 @@ class StandaloneBootloaderCatalogTest(unittest.TestCase):
         self.check_upgrade("2.4.21", "2.4.22", 0x020416FF)
 
     def test_2425_keeps_the_2422_hardware_mapping_with_bootloader_only_dfu(self):
-        self.assertEqual(package.embedded.INSTALLER_VERSION, "2.4.25")
         self.check_upgrade("2.4.22", "2.4.25", 0x020419FF)
         current = package.embedded.load_manifest(version="2.4.25")
+        del current["profiles"][0]["files"]["bootloaderZip"]
+        with self.assertRaisesRegex(ValueError, "normal bootloader profile"):
+            package._validate_catalog(current)
+
+    def test_2426_keeps_the_2425_hardware_mapping_and_zip_contract(self):
+        self.assertEqual(package.embedded.INSTALLER_VERSION, "2.4.26")
+        self.check_upgrade("2.4.25", "2.4.26", 0x02041AFF)
+        current = package.embedded.load_manifest(version="2.4.26")
         del current["profiles"][0]["files"]["bootloaderZip"]
         with self.assertRaisesRegex(ValueError, "normal bootloader profile"):
             package._validate_catalog(current)

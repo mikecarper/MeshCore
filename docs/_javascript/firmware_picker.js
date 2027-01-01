@@ -122,7 +122,7 @@
     const aliases = new Set();
     const ids = new Set();
     const kinds = ["uf2", "zip", "hex"];
-    const bootloaderOnly = tag.endsWith("OTAFIX2.4.25") || (release ?
+    const bootloaderOnly = tag.endsWith("OTAFIX2.4.25") || tag.endsWith("OTAFIX2.4.26") || (release ?
       (release.assets || []).some(asset => /-bl\.zip$/.test(asset.name)) :
       manifest.profiles.some(profile => profile.files && profile.files.bootloaderZip));
     if (bootloaderOnly) kinds.push("bootloaderZip");
@@ -194,11 +194,19 @@
     solarxiao_400M33S: "Xiao_nrf52",
   });
 
+  function bootloaderCoversHardware(profile, hardware) {
+    if (hardware === "muzi_base") {
+      return profile.id === "muzi_base" && profile.meshcoreHardware.includes("muzi_base_uno") &&
+        profile.meshcoreHardware.includes("muzi_base_duo");
+    }
+    return profile.meshcoreHardware.includes(hardware);
+  }
+
   function bootloaderForHardware(catalog, hardware, chipFamily) {
     if (!catalog || chipFamily !== "nrf52" || !hardware) return null;
     const bootHardware = BOOTLOADER_HARDWARE[hardware] || hardware;
     const matches = catalog.profiles.filter(function (profile) {
-      return profile.meshcoreHardware.includes(bootHardware);
+      return bootloaderCoversHardware(profile, bootHardware);
     });
     return matches.length === 1 ? matches[0] : null;
   }
@@ -206,7 +214,7 @@
   function unavailableBootloaderForHardware(catalog, hardware, chipFamily) {
     if (!catalog || chipFamily !== "nrf52" || !hardware) return null;
     return catalog.unavailableProfiles.find(function (profile) {
-      return profile.meshcoreHardware.includes(hardware);
+      return bootloaderCoversHardware(profile, hardware);
     }) || null;
   }
 
@@ -239,6 +247,27 @@
     "heltec_v4_companion_radio_ble_femon",
     "ikoka_handheld_nrf_e22_30dbm_096_rotated_companion_radio_full",
   ]);
+
+  const QSPI_LOADER_NAMES = Object.freeze({
+    "lilygo_t-echo_card": "LTECARD_DFU",
+    "lilygo_t_impulse_plus": "LTIMP_DFU",
+    "muzi_base": "MUZIB_DFU",
+    "nano_g2_ultra": "NANOG2_DFU",
+  });
+
+  // These boards need their own development loaders. The older public
+  // QSPI preview has no download for either board.
+  const DEVELOPMENT_QSPI_LOADERS = Object.freeze({
+    "gat562_mesh_watch13": "GATW13_DFU",
+    "meshtiny": "MT001_DFU",
+  });
+  const DEVELOPMENT_SD06_LOADERS = Object.freeze({
+    "wio_wm1110": "WM1110_OTA",
+    "heltec_mesh_solar": "SOLARINT_DFU",
+    "heltec_meshpocket_v2": "MESH_PKT_V2_OTA",
+    "heltec_rc52": "RC52_DFU",
+    "heltec_rc52_without_display": "RC52_DFU",
+  });
 
   const QSPI_REPEATER_ALIAS_HARDWARE = Object.freeze([
     "lilygo_t-echo", "sensecap_solar", "thinknode_m1", "thinknode_m6", "wiotrackerl1",
@@ -488,7 +517,7 @@
       "i"
     );
     const versionMatch = stem.match(versionPattern);
-    if (!versionMatch) return null;
+    if (!versionMatch || /_repeater_sd06$/i.test(targetPublicationParts(versionMatch[1]).base)) return null;
     const kind = installKindForAsset(extension, merged);
     if (!kind) return null;
 
@@ -1170,6 +1199,12 @@
       const target = String(profile.target || "").toLowerCase();
       // Keep supported roles in older releases until their exact QSPI pair
       // is downloadable. A source-only recipe does not replace a download.
+      if (Object.hasOwn(QSPI_LOADER_NAMES, hardware) || Object.hasOwn(DEVELOPMENT_QSPI_LOADERS, hardware) ||
+          hardware === "thinknode_m8") {
+        const alias = /^_(repeater|room_server|sensor)_lora_ota(?:_no_external_sensors)?(?:-(?:full|reduced)(?:-ota)?)?$/
+          .exec(target.slice(hardware.length));
+        if (alias && target.startsWith(hardware + "_") && qualifiedPair(hardware + "_" + alias[1])) return false;
+      }
       if (QSPI_ROOM_HARDWARE.includes(hardware) &&
           /^_room_server(?:_lora_ota_no_external_sensors)?(?:-(?:full|reduced)(?:-ota)?)?$/
             .test(target.slice(hardware.length)) &&
@@ -2423,6 +2458,37 @@
     }
     const rak = /^RAK_(3401|4631)_repeater_unified_lora_ota(?:-(?:full|reduced)(?:-ota)?)?$/i.exec(target);
     const lora = info.updateRequirements && info.updateRequirements.lora;
+    if (info.platform === "NRF52_PLATFORM" && profile.ota === "lora-receiver" &&
+        lora && lora.storage === "external_qspi") {
+      if (moduleHardware === "thinknode_m8") {
+        notes.push("Use USB to install the M8 application. LoRa installation needs a valid TNM8_DFU bootloader, which is currently unavailable.");
+      } else if (Object.hasOwn(DEVELOPMENT_QSPI_LOADERS, moduleHardware)) {
+        notes.push("LoRa updates require the board-specific " + DEVELOPMENT_QSPI_LOADERS[moduleHardware] +
+          " development bootloader. Back up any data on the onboard flash before changing roles.");
+      } else if (Object.hasOwn(QSPI_LOADER_NAMES, moduleHardware)) {
+        notes.push("LoRa updates use onboard flash and require the " + QSPI_LOADER_NAMES[moduleHardware] +
+          " bootloader. This firmware keeps the installed bootloader. Hardware testing is pending.");
+      }
+    }
+    if (moduleHardware === "wio_wm1110" && profile.ota === "lora-receiver") {
+      notes.push("First install on the Wio-WM1110 Dev Kit uses SWD. Choose one combined HEX for the role and sensor size. The USB connector provides a serial console.");
+    }
+    if (moduleHardware === "heltec_tower_v2" && lora?.storage === "adaptive_internal_or_external_sd") {
+      notes.push("A usable microSD card takes priority. Internal fallback accepts application deltas. Bootloader updates require a card.");
+    }
+    if (moduleHardware === "thinknode_m4" && profile.ota === "lora-receiver" &&
+        lora?.s140_recovery === "MOTARL01") {
+      notes.push("M4 internal LoRa OTA, S140 compression and removal are for development testing only. The TNM4_DFU loader is compile-only. No verified factory upgrade is available.");
+    } else if (info.platform === "NRF52_PLATFORM" && profile.ota === "lora-receiver" &&
+        lora && lora.storage === "internal_flash_and_retained_ram" &&
+        Object.hasOwn(DEVELOPMENT_SD06_LOADERS, moduleHardware)) {
+      notes.push("S140 compression and removal require the role-aware " + DEVELOPMENT_SD06_LOADERS[moduleHardware] +
+        " development bootloader and a matching application. Save the board-specific S140 return file before removal.");
+      notes.push("Back up Companion data before switching to this internal OTA layout.");
+    } else if (lora?.s140_recovery === "MOTARL01" && info.platform === "NRF52_PLATFORM" &&
+               profile.ota === "lora-receiver") {
+      notes.push("S140 compression and removal require internal staging and the matching role-aware OTAFIX 2.4.26 bootloader (MOTARL01). OTAFIX 2.4.25 cannot enable these features on a standard image. Save the board-specific S140 return file before removal.");
+    }
     if (rak && info.platform === "NRF52_PLATFORM" && profile.ota === "lora-receiver" &&
         ["full", "reduced"].includes(profile.sensorProfile) && lora &&
         lora.storage === "adaptive_internal_or_external_qspi") {
@@ -3503,7 +3569,10 @@
       content.replaceChildren();
       title.textContent = "Bootloader for " + humanizeHardware(hardware) +
         (bootloaderCatalog ? " - OTAFIX " + bootloaderCatalog.version : "");
-      const profile = bootloaderForHardware(bootloaderCatalog, hardware, chip);
+      const loaderHardware = hardware === "Heltec_tower_v2" && matches.length &&
+        matches.every(p => p.controls?.updateRequirements?.lora?.storage === "adaptive_internal_or_external_sd")
+        ? "Heltec_tower_v2_sdcard" : hardware;
+      const profile = bootloaderForHardware(bootloaderCatalog, loaderHardware, chip);
       if (profile) {
         content.appendChild(createElement("p", profile.label));
         const actions = createElement("div");
@@ -3525,10 +3594,16 @@
           "UF2 updates a compatible bootloader. Use HEX for SWD installation or recovery. " +
           "Ordinary application firmware preserves the installed bootloader. Separate with-bootloader firmware checks its embedded exact-board update after startup. Follow the release's migration instructions if your installed identity needs a recovery bridge."));
       } else if (bootloaderCatalog) {
-        const unavailable = unavailableBootloaderForHardware(bootloaderCatalog, hardware, chip);
+        const unavailable = unavailableBootloaderForHardware(bootloaderCatalog, loaderHardware, chip);
         content.appendChild(createElement("p", unavailable ?
           "No verified OTAFIX " + bootloaderCatalog.version + " bootloader is available for this board. Application-only firmware keeps the installed bootloader. " + unavailable.reason :
           "No verified bootloader download matches this exact hardware in the current catalog. Check the release notes for board support."));
+        if (unavailable && Object.hasOwn(QSPI_LOADER_NAMES, hardware.toLowerCase())) {
+          const preview = createElement("a", "OTAFIX 2.4.13-preview.1 for " + QSPI_LOADER_NAMES[hardware.toLowerCase()] +
+            " (hardware untested)");
+          preview.href = "https://github.com/" + BOOTLOADER_REPO + "/releases/tag/v0.11.0-OTAFIX2.4.13-preview.1";
+          content.appendChild(preview);
+        }
       }
       if (bootloaderNotice) content.appendChild(createElement("p", bootloaderNotice));
       const notes = createElement("a", "Bootloader release notes and migration instructions");

@@ -76,7 +76,7 @@ class OtaStoreFlashNrf52 : public OtaStore {
   uint32_t _planned_ram_len = 0;
 
   uint8_t  _meta_page[PG];          // pinned flash page 0 (header + manifest + leaves + 1st payload)
-  uint8_t  _pay_page[PG];           // sliding buffer for one payload page (index _pay_idx)
+  alignas(4) uint8_t _pay_page[PG];           // sliding buffer for one payload page (index _pay_idx)
   uint32_t _pay_idx = 0;            // page index currently held in _pay_page (0 = none open; pages >= 1)
   uint8_t  _trailer[5];             // last 5 container bytes (kept in RAM, written at finalize)
 
@@ -89,6 +89,9 @@ class OtaStoreFlashNrf52 : public OtaStore {
   bool fail_io();
   uint32_t spill_address(uint32_t offset) const;
   bool write_spill(uint32_t offset, const uint8_t* data, uint32_t len);
+#if defined(MOTA_PREAPP_PAGES)
+  int write_preapp(uint32_t address, const void* data, uint32_t len);
+#endif
   bool flush_pay();                 // commit _pay_page to flash (erase + program, one page)
   bool flush_page(uint32_t page_idx, const uint8_t* buf);   // write + verify a full page
   void reset_session();             // RAM bookkeeping only; never touches staged flash

@@ -28,7 +28,7 @@ Identity::Identity(const char* pub_hex) {
 bool Identity::verify(const uint8_t* sig, const uint8_t* message, int msg_len) const {
   if (sig == NULL || message == NULL || msg_len < 0) return false;
 
-#ifdef USE_CC310_HW_CRYPTO
+#if defined(USE_CC310_HW_CRYPTO) && !defined(MESH_SOFTWARE_SIGNATURE_VERIFY)
   // nRF52840 CryptoCell CC310 hardware Ed25519 verification. The software
   // implementations need ~3KB of stack (which can overflow the Adafruit core's
   // 4KB loop task stack from the advert receive path); the hardware path

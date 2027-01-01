@@ -1,4 +1,8 @@
 #include "SensorMesh.h"
+#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA)
+#include <Adafruit_LittleFS.h>
+#include <helpers/nrf52/BootStorageGuard.h>
+#endif
 #if defined(ESP32_PLATFORM) && MESH_ENABLE_FHSS
 #include <helpers/esp32/ScanWorker.h>
 #endif
@@ -1506,6 +1510,9 @@ bool SensorMesh::applySavedRadioParams() {
 
 bool SensorMesh::formatFileSystem() {
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
+#if defined(NRF52_PLATFORM) && defined(ENABLE_OTA)
+  if (!mesh::storage::bootStorageEmpty(&InternalFS)) return false;
+#endif
     return InternalFS.format();
 #elif defined(RP2040_PLATFORM)
     return LittleFS.format();

@@ -65,7 +65,12 @@
 #define MOTA_PACKED_STATUS "MCRFPK06"
 #define GP37_FULL_ACTIVE  0x62u
 #define GP37_FULL_REQUEST 0x63u
-#if MOTA_TARGET_ID == 0x5A463120 || MOTA_TARGET_ID == 0x5A100420
+#if !defined(MOTA_SD06_BOARD)
+#define MOTA_SD06_RECOVERY_ID MOTA_TARGET_ID
+#else
+#define MOTA_SD06_RECOVERY_ID MOTA_SD06_BOARD
+#endif
+#if MOTA_SD06_RECOVERY_ID == 0x5A463120 || MOTA_SD06_RECOVERY_ID == 0x5A100420
 #define GP37_ENCODE_ACTIVE 0x61u
 #endif
 #ifdef __cplusplus
@@ -102,7 +107,12 @@ static inline const uint8_t* mota_gp37_pins(const uint8_t* marker, size_t length
   uint32_t target;
   if (length < 76 || memcmp(marker, MOTA_PACKED_MARKER, 8)) return NULL;
   memcpy(&target, marker + 72, sizeof(target));
-  if (target != MOTA_TARGET_ID) return NULL;
+  if (target != MOTA_SD06_RECOVERY_ID) return NULL;
+#if defined(MOTA_SD06_BOARD)
+  // A 2.4.25 loader can run the ordinary role but cannot recover it
+  // without S140. Require the role-aware extension before any loan.
+  if (length < 92 || memcmp(marker + 76, "MOTARM01MOTARL01", 16)) return NULL;
+#endif
 #elif defined(MESH_GP37_LOCAL_PACK)
   if (length < 136 || memcmp(marker, MOTA_PACKED_MARKER, 8)) return NULL;
 #else
@@ -181,7 +191,11 @@ static inline bool mota_preapp_span(uint32_t address, uint32_t size) {
 extern "C" {
 #endif
 bool mota_preapp_loader_present(void);
+#ifdef MOTA_SD06_BOARD
+int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len, uint32_t* page);
+#else
 int mesh_flash_nrf5x_write_preapp(uint32_t address, const void* data, uint32_t len);
+#endif
 #ifdef __cplusplus
 }
 #endif

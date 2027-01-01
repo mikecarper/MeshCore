@@ -14,7 +14,7 @@
 #if defined(MESH_GP37_STANDARD_PACK) && defined(OTA_BOOTLOADER_MIGRATION)
 #include "ota/BootloaderMigration.h"
 #endif
-#if defined(GP37_ENCODE_ACTIVE) && !defined(OTA_BOOTLOADER_MIGRATION)
+#if defined(GP37_ENCODE_ACTIVE) && (!defined(OTA_BOOTLOADER_MIGRATION) || defined(MOTA_SD06_BOARD))
 #include "ota/OtaBlInfo.h"
 #include "ota/Multihash.h"
 extern "C" bool mesh_encode_s140(void);
@@ -113,7 +113,23 @@ static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
   mesh::ota::ota_s140_loan = gp37_capture_route(entry);
 #if defined(MESH_GP37_STANDARD_PACK)
   mesh::ota::ota_full_loan = entry == GP37_FULL_ACTIVE;
-#if defined(OTA_BOOTLOADER_MIGRATION)
+#if defined(MOTA_SD06_BOARD)
+  // A pre-role loader runs ordinary targets through S140 and never
+  // authorizes staging below the application. A direct loan needs both
+  // a matching capability and the explicit loader dispatch code.
+  const bool role_loader = mota_preapp_loader_present();
+  if (!role_loader) {
+    mesh::ota::ota_full_loan = mesh::ota::ota_s140_loan = false;
+  }
+  // The unsealed installer can still take the ordinary S140 start path
+  // on a role-aware loader. Encoding, however, runs directly from the MBR.
+  if (!role_loader || (!gp37_sd_active && !mesh::ota::ota_s140_loan
+#ifdef GP37_ENCODE_ACTIVE
+                       && entry != GP37_ENCODE_ACTIVE
+#endif
+                       ))
+    gp37_sd_active = mesh::ota::ota_s140_intact();
+#elif defined(OTA_BOOTLOADER_MIGRATION)
   if (!gp37_sd_active && !mesh::ota::ota_s140_loan)
     gp37_sd_active = mesh::ota::bootloader_migration_legacy_s140();
 #endif
@@ -128,8 +144,12 @@ static void __attribute__((constructor(101))) nrf52_regulator_reset_capture() {
     __ISB();
   }
 #endif
-#if defined(GP37_ENCODE_ACTIVE) && !defined(OTA_BOOTLOADER_MIGRATION)
-  if (entry == GP37_ENCODE_ACTIVE) {
+#if defined(GP37_ENCODE_ACTIVE) && (!defined(OTA_BOOTLOADER_MIGRATION) || defined(MOTA_SD06_BOARD))
+  if (entry == GP37_ENCODE_ACTIVE
+#ifdef MOTA_SD06_BOARD
+      && role_loader
+#endif
+      ) {
     NRF_POWER->GPREGRET = 0;
     const auto caps = mesh::ota::ota_bootloader_ram_caps();
     if (caps.removal && caps.resident_pins && mesh::ota::ota_s140_intact() && mesh_encode_s140()) {
