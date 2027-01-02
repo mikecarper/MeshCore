@@ -13,11 +13,11 @@ import re
 
 SOURCES = {
     'examples/simple_repeater/MyMesh.cpp': (
-        '347273a17e036e66906fe3cc88f797f2142b74f8149c3c0666fa7f74c4c0dcf3',
-        'b8d52ff0f2b25c3905157d7ccb1652187d2bb4a18ccf435a5e0519569ce011f7'),
+        '321fc940397f4a827d00539220f15b75003e31ee0fbf661c83cede3252e9a1ec',
+        '15b78042f90bd4e48f164cbabac3db6095d6eac0783c07c4423ffe640d49cde8'),
     'src/helpers/CommonCLI.cpp': (
-        '052592c5bd0c885da05fe47a57ed749656c3f8eb4c857e2de95a2875e1cf85a5',
-        'd059ec96f66df1c7311507a86898d44671f9c51f76f0fedf46fa413cd71f40d2'),
+        '5582cec240062709bfa395d3930b5f68c8e0012eb40a2e1478aec2e29ec93c3b',
+        '2d7672c0cbf578395d32360ac6424577d07321e7db69a7662cc53296493ad53d'),
     'src/helpers/ota/OtaCli.cpp': (
         '3a33d904f1c7ae3df17815a636bdc45dc630208278af4aaecd17c9f3c17b614f',
         '2ae5dff0092b44a5af4ca11cf24dab99e513cc8918d6ed2d551b5f00a6860d6c'),
@@ -31,7 +31,7 @@ ENABLED = ('(defined(MESH_CLI_SHARE_ERROR_PREFIXES) && MESH_CLI_SHARE_ERROR_PREF
 CASES = {
     'examples/simple_repeater/MyMesh.cpp': (
         '/* ------------------------------ Config -------------------------------- */',
-        (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 149),
+        (('Err - ', 'MESH_SHARED_ERR', 'copyErrorDash', 152),
          ('OK - ', 'MESH_SHARED_OK', 'copyOkDash', 19),
          ('Error: ', 'MESH_SHARED_ERROR_COLON', 'copyErrorColon', 10),
          ('Error, ', 'MESH_SHARED_ERROR_COMMA', 'copyErrorComma', 3))),

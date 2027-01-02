@@ -670,8 +670,8 @@
   "format_capacity": 97,
   "sources": {
     "examples/companion_radio/MyMesh.cpp": {
-      "input_sha": "7d1173088ee6a75503240fc5ef52a564725c3565edfa5ce38b02a81fc942d1ac",
-      "output_sha": "618785567e1ad6d9603b21cd1913a5ec49552b0a6a1b59d475d881d48ada0585",
+      "input_sha": "45973202557578e800168203886a82b6012dbcd73534663fa6c3117b7618855e",
+      "output_sha": "2b34ac19524d879466a736397d0e0b25c155933a8a7dff88f0e88ea56ef9c807",
       "call_count": 302,
       "function_counts": {
         "strcpy": 14,
@@ -819,7 +819,7 @@
     ],
     "sources": {
       "examples/companion_radio/MyMesh.cpp": {
-        "output_sha": "20e1769fca4df201a66425a20bacf9a82ad988171f92be0f13d620cc6aa3ee35",
+        "output_sha": "990e6720bd541dccadfb6a1c0bc052aef31cd3864b0b40d0798a4080ee6cdab4",
         "call_count": 209,
         "function_counts": {
           "strcpy": 8,
@@ -1198,7 +1198,7 @@
       "> %s ip=%u.%u.%u.%u port=%u peers=%u",
       "> %s reason=%s difference=%lus threshold=%lus via=%s collect=%s mode=%s table=%u next=%lus",
       "> %s%ud id=%s i2c=%u last=%s%s p=%s",
-      "> %s,level=%u,preamble=%u,rx=%lu,sleep=%lu",
+      "> %s,level=%u,preamble=%u,rx=%lu,sleep=%lu%s",
       "> not-set reason=%s collect=%s mesh=%s mode=%s %s=%u/%u table=%u next=%lus",
       "> not-set reason=%s collect=inactive mode=%s %s=%u/%u table=%u",
       "> not-set reason=no-consensus collect=%s mode=%s %s=%u agree=%u/%u table=%u next=%lus",
@@ -1398,7 +1398,7 @@
       "OK - enabled; suppressed by %s until reboot",
       "OK - flood filters cleared",
       "OK - flood.retry.prefixes acts as bucket 7 (other); multi-try bridge routing enabled",
-      "OK - level %lu,%s,%lu,%lu,preamble=%lu",
+      "OK - level %lu%s,%s,%lu,%lu,preamble=%lu",
       "OK - level 11 (CAD); check get radio.rxps.status",
       "OK - neighbor discover started (%u neighbors)",
       "OK - neighbor discover started (0 neighbors, self only)",
@@ -1646,11 +1646,11 @@
     "array_count": 596,
     "sources": {
       "examples/simple_repeater/MyMesh.cpp": {
-        "input_sha": "b8d52ff0f2b25c3905157d7ccb1652187d2bb4a18ccf435a5e0519569ce011f7",
-        "output_sha": "dad1faee4785065354d08f147317245b03de536ab8f8b80f63489895f42d0fc4",
-        "call_count": 306,
+        "input_sha": "15b78042f90bd4e48f164cbabac3db6095d6eac0783c07c4423ffe640d49cde8",
+        "output_sha": "3aab0a3fbad813d55c3b7bec5af18bb287370f039353f7f209e2cba8a593269b",
+        "call_count": 307,
         "function_counts": {
-          "strcpy": 197,
+          "strcpy": 198,
           "sprintf": 12,
           "snprintf": 97,
           "formatError": 0,
@@ -1658,8 +1658,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "d059ec96f66df1c7311507a86898d44671f9c51f76f0fedf46fa413cd71f40d2",
-        "output_sha": "ad475a92c5da3915f50ed2fc2c1baac50908ee6a3037de3b7e2fac83f757d611",
+        "input_sha": "2d7672c0cbf578395d32360ac6424577d07321e7db69a7662cc53296493ad53d",
+        "output_sha": "b36e017ebf7c1c9cd0fb710f87dca151bbc71b0af0bae512dc768be8307690d5",
         "call_count": 308,
         "function_counts": {
           "strcpy": 126,
@@ -1700,6 +1700,7 @@
       "literal_275813dc1efde4df",
       "literal_28191ec36b82f275",
       "literal_290672a394db02af",
+      "literal_29e89917950cc5f0",
       "literal_2acc1e2b23aa427c",
       "literal_2caffa7e46a57ff4",
       "literal_2da218110cf0d617",
@@ -1743,7 +1744,6 @@
       "literal_6a02458f98580695",
       "literal_6cbc94841871abe3",
       "literal_71b28d87f6d84c7d",
-      "literal_743b053dd1f51d8f",
       "literal_74af710f7a4512c6",
       "literal_7bd6347f8157a2c3",
       "literal_7d4372747c1e2b65",
