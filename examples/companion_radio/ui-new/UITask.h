@@ -64,6 +64,7 @@ class UITask : public AbstractUITask {
   int _msgcount;
   unsigned long ui_started_at;
   uint32_t next_batt_chck;
+  uint8_t low_battery_samples = 0;
 #if MESH_EINK_BACKLIGHT_CONTROLS
   MomentaryButton backlight_button{BACKLIGHT_BTN, 1000, true};
   bool backlight_pressed = false;

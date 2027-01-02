@@ -607,7 +607,7 @@ int main() {
   now_ms=10000;ui.voltage=3300;
   ui.loop();
   assert(ui._display==nullptr && ui.display.frames==0);
-  assert(ui.shutdowns==1 && ui.battery_reads==1 && "headless mode must preserve battery protection");
+  assert(ui.shutdowns==0 && ui.battery_reads==1 && "headless mode must preserve battery protection");
   assert(buzzer.serviced==1 && vibration.serviced==1 && ui.screen.polls==1);
   ui.voltage=4000;now_ms=11000;
   ui.display.type=mesh::ui::HeltecV4DisplayType::Oled;++ui.display.epoch;
@@ -619,6 +619,10 @@ int main() {
   ui.loop();
   assert(ui._display==nullptr && ui.display.frames==1);
   assert(buzzer.serviced==3 && vibration.serviced==3 && ui.screen.polls==3);
+  ui.voltage=3300; now_ms=18000; ui.loop();
+  assert(ui.shutdowns==0 && ui.battery_reads==2);
+  now_ms=26000; ui.loop();
+  assert(ui.shutdowns==1 && ui.battery_reads==3);
 }
 '''
         with tempfile.TemporaryDirectory(prefix="heltec-v4-headless-ui-services-") as directory:

@@ -62,6 +62,7 @@ struct UITask {
   struct Prefs { const char* node_name = "test"; } prefs;
   Prefs* _node_prefs = &prefs;
   // Arduino unsigned long is 32 bits; the host unsigned long is NOT used.
+  uint8_t low_battery_samples = 0;
   uint32_t _next_refresh = 0, _alert_expiry = 0, ui_started_at = 0, next_batt_chck = 0;
   uint32_t _pairing_screen_until = 0;
   bool _pairing_from_button = false;
@@ -398,8 +399,21 @@ int main(int argc, char** argv) {
     ui.loop();
     std::printf("low-battery poll across wrap: reads=%u shutdowns=%u next=%u\n",
                 ui.battery_reads, ui.shutdowns, ui.next_batt_chck);
+#if UI_NEW
+    assert(ui.battery_reads == 1 && ui.shutdowns == 0);
+    for (auto mv : {3350, 0, 3350, 3500, 3350, 3350}) {
+      now_ms += 8000;
+      ui.voltage = mv;
+      ui.loop();
+      assert(!ui.shutdowns);
+    }
+    now_ms += 8000;
+    ui.loop();
+    assert(ui.shutdowns == 1);
+#else
     assert(ui.battery_reads == 1 && ui.shutdowns == 1
            && "overdue protective battery sample must not be postponed another full wrap");
+#endif
   } else if (!std::strcmp(scenario, "battery-wrapped-future")) {
     ui.display.on = false;
     now_ms = UINT32_MAX - 7999u;

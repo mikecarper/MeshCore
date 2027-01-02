@@ -3456,8 +3456,9 @@ void UITask::loop() {
 #ifdef HELTEC_V4_TFT_SHUTDOWN_ONLY
         && display.selectedType() == mesh::ui::HeltecV4DisplayType::Tft
 #endif
-    ) {
-      if(!board.isExternalPowered()) {
+        && !board.isExternalPowered()) {
+      if (++low_battery_samples >= 3) {
+        low_battery_samples = 0;
         if (_display != NULL) {
           _display->startFrame();
           _display->setTextSize(2);
@@ -3474,6 +3475,8 @@ void UITask::loop() {
 #endif
         shutdown();
       }
+    } else {
+      low_battery_samples = 0;
     }
     next_batt_chck = millis() + 8000;
   }

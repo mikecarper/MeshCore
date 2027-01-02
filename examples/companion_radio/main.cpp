@@ -38,6 +38,9 @@ static mesh::ble::PinBackoffSettings ble_pin_settings;
 #include <helpers/esp32/ManualWiFiSetupPolicy.h>
 #endif
 #include "MyMesh.h"
+#if defined(ESP32_PLATFORM) && CONFIG_IDF_TARGET_ESP32S3 && defined(BLE_PIN_CODE)
+#include <helpers/esp32/CompanionClock.h>
+#endif
 #if defined(ESP32_PLATFORM) && (defined(WITH_MQTT_BRIDGE) || defined(NETWORK_PREFER_ETHERNET))
 #include <helpers/esp32/ObserverHostname.h>
 #include <helpers/NetworkLink.h>
@@ -3187,6 +3190,15 @@ static bool saveCompanionWiFiPreference(bool enabled) {
     }
 #if defined(ESP32_PLATFORM) || defined(NRF52_PLATFORM)
     mesh::bletx::preference() = prefs->bluetooth_tx;
+#endif
+#if defined(ESP32_PLATFORM) && CONFIG_IDF_TARGET_ESP32S3 && defined(BLE_PIN_CODE)
+    // Choose the wake clock once, before the controller starts. Never change
+    // the clock underneath an existing or restarting BLE session.
+    static bool first_ble_start = true;
+    if (first_ble_start) {
+      first_ble_start = false;
+      if (prefs->powersaving_enabled == mesh::power::maxMode) prepareCompanionClock();
+    }
 #endif
     if (!bluetooth_interface.begin(custom_bluetooth_name ? "" : BLE_NAME_PREFIX,
                                    custom_bluetooth_name

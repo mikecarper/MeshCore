@@ -66,6 +66,7 @@ struct UI {
   StatusBar _statusBar;
   struct Prefs { const char* node_name="test"; } prefs;
   Prefs* _node_prefs=&prefs;
+  uint8_t low_battery_samples=0;
   uint32_t _next_refresh=0,_alert_expiry=0,ui_started_at=0,next_batt_chck=0;
   uint32_t _last_refresh=0;
   uint16_t _cached_batt_mv=4000,voltage=3350;
@@ -278,14 +279,23 @@ int main() {
     UI ui; ui._cached_batt_mv=4000; ui.voltage=3350;
     adc_reads=shutdowns=0;
     ui.cutoff();
-    assert(adc_reads==1 && shutdowns==unsigned(!external));
+    assert(adc_reads==1 && shutdowns==unsigned(!external && @SAMPLES@ == 1));
     assert(ui.next_batt_chck==18000);
     ui.cutoff(); assert(adc_reads==1);
     now_ms=18001; ui.voltage=3500;
-    ui.cutoff(); assert(adc_reads==2 && shutdowns==unsigned(!external));
+    ui.cutoff(); assert(adc_reads==2 && shutdowns==unsigned(!external && @SAMPLES@ == 1));
+    ui.voltage = 3350;
+    if (@SAMPLES@ == 3) {
+      for (unsigned i=1; i<=3; ++i) {
+        now_ms+=8000;
+        ui.cutoff();
+        assert(adc_reads==2+i && shutdowns==unsigned(!external && i==3));
+      }
+    }
   }
 }
 '''
+                code = code.replace("@SAMPLES@", "3" if variant == "ui-new" else "1")
                 compile_run(self, code, headers={"Dispatcher.h": RADIO})
 
 
