@@ -54,7 +54,7 @@ inline bool readOnly(const char* text) {
     "ota key list", "get tempradio", "get radio", "get radio.rxps", "ota installhash",
     "ota qspi", "ota stats", "ota ls", "get radio2", "get tempradio2", "get radio2.cross", "get radio2.only",
     "get radio2.status", "get radioat", "get tempradioat", "get radioat2",
-    "get tempradioat2", "get repeat", "get radio.flood", "get radio2.flood",
+    "get tempradioat2", "get repeat", "get radio.flood", "get radio2.flood", "get fhss.strict",
     "get ota.direct", "get ota.direct.capabilities", "get ota.direct.radio", "ota folder",
     "get ota.gfsk", "get ota.gfsk 433", "get ota.gfsk 864", "get ota.gfsk 915"
   };

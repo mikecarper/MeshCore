@@ -43,6 +43,7 @@ HARNESS = r'''<script>
         else if(text==='ota key list')reply='no trusted signer keys yet';
         else if(text==='ota stats')reply='OTA | fetch idle';
         else if(text==='get tempradio'||text==='get radio')reply='> '+radio;
+        else if(text==='get fhss.strict')reply='> off';
         else if(text==='get radio.rxps')reply='> off,1000,1000';
         else if(text==='ota config')reply='ota config: autofetch=off autoinstall=off hops=0';
         else if(text==='ota installhash')reply='ERR usage: ota installhash <64-hex-container-sha256>';
@@ -59,6 +60,7 @@ HARNESS = r'''<script>
         else if(text==='ver')value='v1.18.0.2-dev-12345678 (Build: 06-Nov-2026)';
         else if(text==='get tempradio')value='TempRadio active: '+radio+' 100s left,preamble=32';
         else if(text==='get radio')value='> '+radio;
+        else if(text==='get fhss.strict')value='> off';
         else if(text==='get radio.rxps')value='Error: RX power saving is unsupported on this radio';
         else if(text==='ota config')value='ota config: speed=1x packet=1x mode=seeder-only autofetch=off autoinstall=off checkpoint=4 advert=0min hops=0';
         else if(text==='ota stats')value='OTA | fetch idle';

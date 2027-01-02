@@ -651,31 +651,27 @@
   async function suggestRadioChannel() {
     if(!radioOverride) {
       const source=link,region=$('radio-region').value;
-      let saved=source?.radio,active=null;
+      let saved=source?.radio,active=null,fhssStrict=false;
+      const lora=loraRegion();
+      const legacy=source?.browserRawSource&&source.otaSupported===false&&!source.usesUsbFolderFallback;
       const readable=typeof source?.localCommand==='function'&&(!source.browserRawSource||source.localCliSupported===true);
       if(readable)try{
         if(!Array.isArray(saved))saved=LoraOtaRadioSetup.primary(await source.localCommand('get radio'));
         active=await LoraOtaRadioSetup.readTemporary(command=>source.localCommand(command),0);
+        if(lora==='auto'&&!legacy&&active.state==='off'&&saved[1]!==500)
+          fhssStrict=await LoraOtaRadioSetup.readFhssStrict(command=>source.localCommand(command));
       }catch(error){if(source.failure)throw error;}
       if(source!==link||region!==$('radio-region').value)return;
       const activeGfsk=active?.tuple&&LoraOtaRadioSetup.gfskProfile(active.tuple);
       if(source)source.otaAutoGfskProfile=active?.state==='active'&&!activeGfsk?null:LoraOtaRadioSetup.recommendGfsk(saved);
       if(activeGfsk)active=null;
-      const lora=loraRegion();
-      let profile=LoraOtaRadioSetup.recommendProfile(saved,{region:lora,active,hardware:radioHardware()});
-      // Preview the automatic staged channel from the effective primary, not
-      // the currently selected OTA secondary. Explicit choices still win.
-      if(lora==='auto'&&active?.state==='off'&&Array.isArray(saved)&&
-         !(source?.browserRawSource&&source.otaSupported===false)){
-        const shifted=Math.round((saved[0]+0.200)*1000)/1000,known=LoraOtaRegionProfiles.recommend(saved);
-        const valid=LoraOtaRegionProfiles.validTuple([shifted,...saved.slice(1)])&&
-          !!known?.bounds&&LoraOtaRegionProfiles.fitsBand({...known,frequency:shifted,bandwidth:saved[1],sf:saved[2],cr:saved[3]});
-        if(valid)profile={id:'offset',label:'Current primary + 200 kHz',frequency:shifted,bandwidth:saved[1],sf:saved[2],cr:saved[3],selection:'offset',matched:false,ambiguous:!!known?.ambiguous};
-      }
+      const suggest=()=>LoraOtaRadioSetup.recommendProfile(saved,{region:lora,active,hardware:radioHardware(),
+        fhssStrict,stagedOffset:active?.state==='off'&&!legacy});
+      let profile=suggest();
       if(!radioOverride&&source&&!source.browserRawSource&&profile?.sf===5&&['region','community'].includes(profile.selection)&&typeof source.firmwareBoardName!=='string'){
         source.firmwareBoardName=String(await source.localCommand('board')).trim().replace(/^>\s*/,'');
         if(source!==link||region!==$('radio-region').value)return;
-        profile=LoraOtaRadioSetup.recommendProfile(saved,{region:lora,active,hardware:radioHardware()});
+        profile=suggest();
       }
       if(!radioOverride&&profile){
         $('radio-frequency').value=profile.frequency.toFixed(3);$('radio-bandwidth').value=String(profile.bandwidth);

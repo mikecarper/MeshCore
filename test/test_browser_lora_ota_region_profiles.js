@@ -35,7 +35,9 @@ const table=[
 for(const [label,tuple,id] of table)test('recognizes the complete known community tuple: '+label,()=>{
   const result=recommend(tuple);
   assert.equal(result.id,id);assert.equal(result.selection,'community');assert.equal(result.matched,true);
-  assert.deepEqual(rf(result),rf(setup.regions.find(profile=>profile.id===id)));
+  const preset=setup.regions.find(profile=>profile.id===id);
+  assert.deepEqual(rf(regions.recommend(tuple)),rf(preset));
+  assert.deepEqual(rf(result),rf({...preset,bandwidth:250}));
 });
 
 test('regional defaults use the requested complete RF tuples',()=>{
@@ -57,17 +59,17 @@ test('a complete nominal occupied bandwidth fits inside every profile band',()=>
   assert.equal(regions.fitsBand({...eu,bandwidth:500}),false);
 });
 
-test('unknown custom tuples remain unchanged instead of guessing a region from their frequency',()=>{
+test('custom tuples keep their center, SF and CR with automatic transfer bandwidth',()=>{
   for(const tuple of [[865,125,9,5],[863,125,9,5],[868.125,125,9,5],[869.618,125,8,8],[870,125,9,5],
     [910.525,62.5,7,8],[915.8,250,9,5],[920.25,125,8,5],[921,62.5,8,5],[433.175,125,8,6]]){
     const result=recommend(tuple);
-    assert.deepEqual(rf(result),tuple);assert.equal(result.id,'custom');assert.equal(result.selection,'saved');assert.equal(result.matched,false);
+    assert.deepEqual(rf(result),[tuple[0],250,...tuple.slice(2)]);assert.equal(result.id,'custom');assert.equal(result.selection,'saved');assert.equal(result.matched,false);
   }
 });
 
-test('New Zealand community tuples remain unchanged until their licence is verified',()=>{
+test('New Zealand community tuples keep the original center without a regional preset',()=>{
   for(const tuple of [[917.375,62.5,7,5],[917.375,250,11,5]]){
-    assert.deepEqual(rf(recommend(tuple)),tuple);assert.equal(recommend(tuple).id,'custom');
+    assert.deepEqual(rf(recommend(tuple)),[917.375,250,...tuple.slice(2)]);assert.equal(recommend(tuple).id,'custom');
   }
   assert.equal(setup.regions.some(profile=>/zealand|\bnz\b/i.test(profile.id+' '+profile.label)),false);
 });
@@ -80,8 +82,19 @@ test('frequency matching permits rounding error up to one kHz, not nearby custom
 test('shared Australia/Brazil and US/Canada tuples keep the ambiguity explicit',()=>{
   const shared=recommend([923.125,62.5,8,8]);
   assert.equal(shared.id,'australia-brazil');assert.equal(shared.ambiguous,true);assert.match(shared.label,/Australia.*Brazil/);
-  assert.deepEqual(rf(shared),[921.5,500,5,7]);
+  assert.deepEqual(rf(shared),[921.5,250,5,7]);
   const north=recommend([910.525,62.5,7,5]);assert.equal(north.ambiguous,true);assert.match(north.label,/US.*Canada/);
+});
+
+test('a new automatic transfer uses BW500 for Mesh500 or strict mode, independent of the preset',()=>{
+  assert.deepEqual(rf(recommend([902.35,500,11,5])),[902.35,500,11,5]);
+  const saved=[910.525,62.5,7,5];
+  assert.deepEqual(rf(recommend(saved,{stagedOffset:true,fhssStrict:true})),[910.725,500,7,5]);
+  assert.deepEqual(rf(recommend(saved,{stagedOffset:true,fhssStrict:false})),[910.725,250,7,5]);
+  assert.deepEqual(rf(recommend(saved,{region:'us-ca'})),[909.95,500,5,7]);
+  assert.deepEqual(rf(recommend(saved,{region:'australia',fhssStrict:true})),[921.5,250,5,7]);
+  const active={state:'active',tuple:[910.7,125,8,5],preamble:64};
+  assert.deepEqual(rf(recommend(saved,{active,fhssStrict:true})),active.tuple);
 });
 
 test('Auto prefers a verified active tuple and preserves its preamble',()=>{
@@ -121,9 +134,9 @@ test('suggestions are pure copies and contain no persistent power or airtime set
 for(const sourceBoard of ['Heltec V2','LILYGO T-LoRa V2.1-1.6','GEPRC LINKFLOW 900M TX','LilyGo T3 S3 SX127x','LilyGo T-Beam SX127x'])
   test('a positively identified SX127x source uses SF7 for generated defaults: '+sourceBoard,()=>{
     const saved=[910.525,62.5,7,5],hardware={sourceBoard},result=recommend(saved,{hardware});
-    assert.deepEqual(rf(result),[909.95,500,7,7]);assert.equal(result.hardwareAdjusted,true);
+    assert.deepEqual(rf(result),[909.95,250,7,7]);assert.equal(result.hardwareAdjusted,true);
     assert.match(result.hardwareReason,/SX127x.*SF7/);
-    assert.deepEqual(rf(regions.recommend(saved,{hardware})),rf(result));
+    assert.deepEqual(rf(regions.recommend(saved,{hardware})),[909.95,500,7,7]);
     assert.deepEqual(rf(recommend(undefined,{region:'eu868',hardware})),[869.525,250,7,7]);
     assert.deepEqual(saved,[910.525,62.5,7,5]);assert.deepEqual(hardware,{sourceBoard});
   });
@@ -140,13 +153,13 @@ test('unknown and ambiguous identities never guess a radio family',()=>{
   for(const sourceBoard of ['Heltec V4','Generic ESP32','LilyGo T-Beam','LilyGo T3 S3 (radio undetected)',
     'LilyGo T-Beam (radio undetected)','LilyGo T3 S3 SX126x','Heltec V2 clone',null,{},1276]){
     const result=recommend([910.525,62.5,7,5],{hardware:{sourceBoard}});
-    assert.deepEqual(rf(result),[909.95,500,5,7]);assert.equal(result.hardwareAdjusted,undefined);
+    assert.deepEqual(rf(result),[909.95,250,5,7]);assert.equal(result.hardwareAdjusted,undefined);
   }
   for(const targetHwId of ['Heltec_v4','LilyGo_T3S3_universal','LilyGo_Tbeam_universal','heltec_v2_custom',null,1276]){
     const result=recommend([910.525,62.5,7,5],{hardware:{targetHwId}});
-    assert.deepEqual(rf(result),[909.95,500,5,7]);assert.equal(result.hardwareAdjusted,undefined);
+    assert.deepEqual(rf(result),[909.95,250,5,7]);assert.equal(result.hardwareAdjusted,undefined);
   }
-  assert.deepEqual(rf(recommend([910.525,62.5,7,5],{hardware:{sourceBoard:'  HELTEC V2  '}})),[909.95,500,7,7]);
+  assert.deepEqual(rf(recommend([910.525,62.5,7,5],{hardware:{sourceBoard:'  HELTEC V2  '}})),[909.95,250,7,7]);
 });
 
 test('hardware adaptation preserves verified temporary and user-saved custom settings',()=>{
@@ -154,7 +167,7 @@ test('hardware adaptation preserves verified temporary and user-saved custom set
   const result=recommend([910.525,62.5,7,5],{active,hardware});
   assert.deepEqual(rf(result),active.tuple);assert.equal(result.selection,'active');assert.equal(result.hardwareAdjusted,undefined);
   const custom=[911.25,125,5,6],saved=recommend(custom,{hardware});
-  assert.deepEqual(rf(saved),custom);assert.equal(saved.selection,'saved');assert.equal(saved.hardwareAdjusted,undefined);
+  assert.deepEqual(rf(saved),[911.25,250,5,6]);assert.equal(saved.selection,'saved');assert.equal(saved.hardwareAdjusted,undefined);
   const explicit=recommend(custom,{region:'eu868',active,hardware});
   assert.deepEqual(rf(explicit),[869.525,250,7,7]);assert.equal(explicit.selection,'region');
   assert.deepEqual(active,{state:'active',tuple:[908.5,250,5,5],preamble:32});

@@ -79,6 +79,7 @@ async function prepareFixture(value, name, replies, {lose = [], error, onWait, c
     if (command === 'get public.key') return targetKey;
     if (command === (name === 'EU' ? 'get ota.gfsk' : `get ota.gfsk ${name}`)) return replies[endpoint];
     if (command === 'get radio') return '869.618,62.5,8,5';
+    if (command === 'get fhss.strict') return 'unknown config';
     if (command === 'get tempradio') return current(endpoint)?.join(',') || 'off';
     if (command === 'ota config') return 'autofetch=off autoinstall=off hops=0';
     if (command === 'ota status') return 'OTA hw=board | no download';
@@ -154,10 +155,10 @@ test('Auto lets an unstable 150 kb/s trial expire before extending a passing 80 
 test('Two unstable rates fall back to LoRa; LoRa-only skips all GFSK probes', async () => {
   const {result, writes} = await prepareFixture(auto, '915', qualified, {lose: [234.3, 187.2]});
   assert.equal(result.gfskFallback, true);
-  assert.deepEqual(result.source, [869.618, 62.5, 8, 5]);
+  assert.deepEqual(result.source, [869.618, 250, 8, 5]);
   assert.deepEqual(writes.filter(([endpoint]) => endpoint === 'target').map(([, command]) => command), [
     'tempradio 915.000,234.3,0,0,1,32', 'tempradio 915.000,187.2,0,0,1,32',
-    'tempradio 869.618,62.5,8,5,2,128', 'tempradio 869.618,62.5,8,5,20,128'
+    'tempradio 869.618,250,8,5,2,128', 'tempradio 869.618,250,8,5,20,128'
   ]);
   const lora = await prepareFixture({...settings, frequency: 869.618, bandwidth: 62.5, sf: 8, cr: 5, preamble: 128}, '915', {});
   assert.deepEqual(lora.result.source, result.source);

@@ -204,7 +204,7 @@ def gfsk_default_harness(*, qualified=True, lora_only=False):
         harness = replace_once(harness, "el('password').value='password';el('connect').click();",
             "el('radio-region').value='lora-only';el('radio-region').dispatchEvent(new Event('change'));"
             "await wait(()=>!el('radio-region').disabled);el('password').value='password';el('connect').click();")
-    return re.sub(r"909\.950,500(?:\.00[0]?)?,5,7", "910.725,62.5,7,5", harness)
+    return re.sub(r"909\.950,500(?:\.00[0]?)?,5,7", "910.725,250,7,5", harness)
 
 
 def borrowed_secondary_harness():
@@ -461,10 +461,40 @@ class BrowserRadioSetupRuntime(unittest.TestCase):
                 result = run_harness(gfsk_default_harness(qualified=lora_only, lora_only=lora_only), timeout=45)
                 self.assertNotIn('error', result, result)
                 self.assertTrue(result['prepared'])
-                self.assertIn('910.725 MHz, BW62.5, SF7, CR4/5', result['checked'])
+                self.assertIn('910.725 MHz, BW250, SF7, CR4/5', result['checked'])
                 self.assertEqual(['local', 'get ota.gfsk 915'] in result['timeline'], not lora_only)
                 self.assertFalse(any(row[0] in ('local', 'remote') and row[1].startswith('tempradio 915.')
                                      for row in result['timeline']))
+
+    def test_strict_mode_on_either_radio_uses_bw500_for_the_trial_and_transfer(self):
+        for end, field in [('local', 'value'), ('remote', 'reply')]:
+            with self.subTest(end=end):
+                harness = gfsk_default_harness(lora_only=True).replace('910.725,250,7,5', '910.725,500,7,5')
+                harness = replace_once(harness, f"if(text==='get fhss.strict'){field}='> off'",
+                                       f"if(text==='get fhss.strict'){field}='> on'")
+                result = run_harness(harness, timeout=45)
+                self.assertNotIn('error', result, result)
+                self.assertEqual(result['defaults']['radio-bandwidth'], '500' if end == 'local' else '250')
+                self.assertIn([end, 'get fhss.strict'], result['timeline'])
+                self.assertIn('910.725 MHz, BW500', result['checked'])
+                writes = [row[1] for row in result['timeline'] if row[0] in ('local', 'remote')
+                          and row[1].startswith('tempradio ')]
+                self.assertEqual(writes, ['tempradio 910.725,500,7,5,2,128'] * 2
+                                 + ['tempradio 910.725,500,7,5,120,128'] * 2)
+
+    def test_mesh500_uses_500_khz_from_preview_through_transfer(self):
+        harness = gfsk_default_harness(lora_only=True).replace('910.725,250,7,5', '902.350,500,11,5')
+        harness = replace_once(harness, "radio='910.525,62.5,7,5'", "radio='902.350,500,11,5'")
+        harness = replace_once(harness,
+            'v.setUint32(48,910525,true);v.setUint32(52,62500,true);out[56]=7;',
+            'v.setUint32(48,902350,true);v.setUint32(52,500000,true);out[56]=11;')
+        result = run_harness(harness, timeout=45)
+        self.assertNotIn('error', result, result)
+        self.assertEqual(result['defaults']['radio-bandwidth'], '500')
+        self.assertIn('902.350 MHz, BW500, SF11', result['checked'])
+        for endpoint in ('local', 'remote'):
+            self.assertIn([endpoint, 'tempradio 902.350,500,11,5,2,128'], result['timeline'])
+            self.assertIn([endpoint, 'tempradio 902.350,500,11,5,120,128'], result['timeline'])
 
     def test_target_is_requested_before_source_radio2_can_make_original_channel_unreachable(self):
         result = run_harness(primary_unreachable_after_source_radio2_harness(), timeout=60)

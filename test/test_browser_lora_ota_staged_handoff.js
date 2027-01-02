@@ -2,8 +2,10 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const setup=require('../docs/_javascript/lora_ota_radio_setup.js');
 const SOURCE='34'.repeat(32),TARGET='12'.repeat(32);
-function fixture({frequency=910.525,bandwidth=62.5,sf=7,primaryActive=false,unsupported=false,repeater=false,lose='',busy=false,fail='',cancelAt=0,mutateSavedAt=0}={}){
+function fixture({frequency=910.525,bandwidth=62.5,sf=7,primaryActive=false,unsupported=false,repeater=false,lose='',busy=false,fail='',cancelAt=0,mutateSavedAt=0,
+  strict={},hopping=false,manual=false,targetBandwidth=bandwidth}={}){
  const events=[],messages=[],normal=[frequency,bandwidth,sf,5],saved={source:normal.slice(),target:normal.slice()},state={source:null,target:null};let active=true,clock=10000;const tempPrimary={source:primaryActive?normal.slice():null,target:primaryActive?normal.slice():null};
+ saved.target[1]=targetBandwidth;
  const link={browserRawSource:!repeater,localCliSupported:true,otaSupported:true,otaMode:'guarded',sourceKey:SOURCE,
    knownRepeater:TARGET,serving:false,guard:false,authenticated:false,otaRadioProfile:0,otaTargetProfile:0,supportsOtaRadio2:!unsupported,
    async probeOtaRadio(){}, async verifyPeer(){this.guard=true;this.authenticated=true;this.ownsPeer=true;events.push(['verify',this.otaRadioProfile]);},
@@ -17,6 +19,8 @@ function fixture({frequency=910.525,bandwidth=62.5,sf=7,primaryActive=false,unsu
  async function read(who,cmd){events.push([who,cmd]);
    if(cmd==='get public.key')return '> '+TARGET;
    if(cmd==='get radio')return '> '+saved[who].join(',');
+   if(cmd==='get fhss.strict')return strict[who]??'Unknown command';
+   if(cmd==='get radio2.status'&&hopping)return '> off (FHSS active)';
    if(cmd==='get tempradio')return tempPrimary[who]?'> '+tempPrimary[who].join(',')+',128':'> off';
    if(cmd==='ota config')return 'ota config: autofetch=off autoinstall=off hops=0';
    if(cmd==='ota status')return 'OTA hw=board | no download';
@@ -38,16 +42,55 @@ function fixture({frequency=910.525,bandwidth=62.5,sf=7,primaryActive=false,unsu
    throw Error(who+': unexpected '+cmd);
  }
  return {link,events,messages,state,normal,run:()=>setup.prepare(link,TARGET,'pw',
-    {frequency,bandwidth,sf,cr:5,minutes:120,preamble:128},
-    {stagedOffset:true,secondaryPreamble:368,progress:m=>messages.push(m),canContinue:()=>active,wait:async ms=>{clock+=ms;},now:()=>clock})};
+    {...setup.recommendProfile(normal,{stagedOffset:true}),minutes:120,preamble:128,...(manual?{bandwidth:125}:{})},
+    {stagedOffset:!manual,secondaryPreamble:368,progress:m=>messages.push(m),canContinue:()=>active,wait:async ms=>{clock+=ms;},now:()=>clock})};
 }
 test('default stages mirror then +200 kHz on both devices, before selecting radio2',async()=>{
- const f=fixture(),result=await f.run();assert.equal(result.stagedOffset,true);assert.deepEqual(result.source,[910.725,62.5,7,5]);
+ const f=fixture(),result=await f.run();assert.equal(result.stagedOffset,true);assert.deepEqual(result.source,[910.725,250,7,5]);
  const writes=f.events.filter(([,c])=>typeof c==='string'&&c.startsWith('set tempradio2 ')).map(([a,c])=>[a,c]);
  assert.deepEqual(writes,[['target','set tempradio2 910.525,62.5,7,5,rxtx,120,368'],['source','set tempradio2 910.525,62.5,7,5,rxtx,120,368'],
- ['target','set tempradio2 910.725,62.5,7,5,rxtx,120,368'],['source','set tempradio2 910.725,62.5,7,5,rxtx,120,368']]);
+ ['target','set tempradio2 910.725,250,7,5,rxtx,120,368'],['source','set tempradio2 910.725,250,7,5,rxtx,120,368']]);
  assert.ok(f.events.findIndex(([e,p])=>e==='select'&&p===1)>f.events.findIndex(([e,c])=>e==='source'&&c===writes[3][1]));
  assert.equal(f.events.some(([,c])=>typeof c==='string'&&/^(?:tempradio |normalradio|set radio2.cross)/.test(c)),false);
+});
+test('BW500 primary and strict mode at either end select BW500 for both primary windows',async()=>{
+ for(const options of [{frequency:902.35,bandwidth:500,sf:11},{targetBandwidth:500},{strict:{source:'> on'},hopping:true},
+   {strict:{source:'> off',target:'on'},hopping:true,repeater:true}]){
+   const f=fixture(options),result=await f.run();
+   assert.equal(result.sourceProfile,0);assert.equal(result.targetProfile,0);
+   assert.equal(result.source[1],500);assert.deepEqual(result.source,result.target);
+   const writes=f.events.filter(([,cmd])=>typeof cmd==='string'&&/^(?:tempradio |set tempradio2 )/.test(cmd));
+   assert.deepEqual(writes.map(([who])=>who),['target','source','target','source']);
+   for(const [,cmd] of writes)assert.match(cmd,/^tempradio [\d.]+,500,/);
+ }
+});
+test('hopping with strict mode off keeps the BW250 default and never sets radio2',async()=>{
+ const f=fixture({strict:{source:'> off',target:'off'},hopping:true}),result=await f.run();
+ assert.deepEqual(result.source,[910.725,250,7,5]);assert.deepEqual(result.target,result.source);
+ assert.equal(result.sourceProfile,0);assert.equal(result.targetProfile,0);
+ assert.equal(f.events.some(([,cmd])=>typeof cmd==='string'&&cmd.startsWith('set tempradio2 ')),false);
+});
+test('a strict BW500 transfer that cannot fit the known band stops before writing',async()=>{
+ const f=fixture({frequency:869.618,strict:{target:'> on'}});
+ await assert.rejects(f.run(),/bandwidth would exceed/);
+ assert.equal(f.events.some(([,cmd])=>typeof cmd==='string'&&/^(?:set |tempradio )/.test(cmd)),false);
+});
+test('strict mode without active hopping widens the final radio2 channel and its overlap check',async()=>{
+ const f=fixture({strict:{target:'> on'}}),result=await f.run();
+ assert.deepEqual(result.source,[910.725,500,7,5]);assert.deepEqual(result.source,result.target);
+ assert.ok(f.messages.some(message=>message.includes('overlaps the normal channel bandwidth')));
+ for(const state of Object.values(f.state))assert.deepEqual(state.tuple,result.source);
+});
+test('manual selection stays unchanged and skips strict mode probing',async()=>{
+ const f=fixture({manual:true,strict:{source:'> on'}}),result=await f.run();
+ assert.equal(result.source[1],125);assert.deepEqual(result.source,result.target);
+ assert.equal(f.events.some(([,cmd])=>cmd==='get fhss.strict'),false);
+});
+test('strict read tolerates unsupported commands and propagates a transport error',async()=>{
+ for(const value of ['> off','Unknown command','unknown config','Error: unsupported','on later'])
+   assert.equal(await setup.readFhssStrict(async()=>value),false);
+ assert.equal(await setup.readFhssStrict(async()=>{throw Object.assign(Error('unsupported'),{companionErrorCode:1});}),false);
+ await assert.rejects(setup.readFhssStrict(async()=>{throw Error('USB disconnected');}),/USB disconnected/);
 });
 test('200 kHz offset warns when normal and update bandwidths overlap',async()=>{
  const f=fixture({frequency:920.250,bandwidth:250,sf:11});const result=await f.run();assert.equal(result.stagedOffset,true);
@@ -74,7 +117,7 @@ test('changed saved primary stops handoff before a dependent source retune',asyn
 
 test('direct Repeater source also stages and selects radio2 through its owned peer session',async()=>{
  const f=fixture({repeater:true}),result=await f.run();assert.equal(result.stagedOffset,true);
- assert.deepEqual(result.source,[910.725,62.5,7,5]);
+ assert.deepEqual(result.source,[910.725,250,7,5]);
  const commands=f.events.filter(([,c])=>typeof c==='string'&&c.startsWith('set tempradio2 '));
  assert.deepEqual(commands.map(([endpoint])=>endpoint),['target','source','target','source']);
  assert.ok(f.events.some(([event,profile])=>event==='select'&&profile===1));

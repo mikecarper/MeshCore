@@ -64,15 +64,36 @@
     return {target: targetProfile ? secondaryCommand : primaryCommand,
       source: sourceProfile ? secondaryCommand : primaryCommand, manual: primaryCommand};
   }
-  function recommend(savedTuple) {
+  // Older firmware may not implement this read, or its browser gateway may
+  // reject the command. A transport failure is not an unsupported command.
+  async function readFhssStrict(read) {
+    try {
+      return /^on$/i.test(bare(await read('get fhss.strict')));
+    } catch (error) {
+      if (error?.companionErrorCode === 1) return false;
+      throw error;
+    }
+  }
+  function automaticBandwidth(primaryBandwidth, fhssStrict) {
+    return primaryBandwidth === 500 || fhssStrict === true ? 500 : 250;
+  }
+  function recommend(savedTuple, fhssStrict = false) {
     if (!Array.isArray(savedTuple) || savedTuple.length !== 4 || savedTuple.some(n => typeof n !== 'number' || !Number.isFinite(n)) ||
         savedTuple[0] < 902 || savedTuple[0] > 928 || !bandwidths.includes(savedTuple[1]) ||
         !Number.isInteger(savedTuple[2]) || savedTuple[2] < 5 || savedTuple[2] > 12 ||
         !Number.isInteger(savedTuple[3]) || savedTuple[3] < 4 || savedTuple[3] > 8) return null;
-    // A North American example for BW250, separated from the saved channel's
+    // A North American example, separated from the saved channel's
     // occupied bandwidth. This does not establish regional permission or RF quiet.
-    const separation = (savedTuple[1] + 250) / 2000 + 0.025;
+    const separation = (savedTuple[1] + automaticBandwidth(savedTuple[1], fhssStrict)) / 2000 + 0.025;
     return [909.95, 908.5, 907.5, 911.5].find(f => Math.abs(f - savedTuple[0]) > separation) ?? null;
+  }
+  function offsetProfile(savedTuple, bandwidth, known) {
+    if (!known?.bounds) return null;
+    const frequency = Math.round((savedTuple[0] + 0.200) * 1000) / 1000;
+    const shifted = {frequency, bandwidth, sf:savedTuple[2], cr:savedTuple[3]};
+    if (!profiles.fitsBand({...known, ...shifted})) return null;
+    return {...shifted, id:'offset', label:'Current primary + 200 kHz',
+      selection:'offset', matched:false, ambiguous:known.ambiguous};
   }
   function recommendProfile(savedTuple, options = {}) {
     try {
@@ -89,7 +110,13 @@
         return {id:'active',label:'Current temporary channel',frequency:tuple[0],bandwidth:tuple[1],sf:tuple[2],cr:tuple[3],
           preamble:active.preamble,selection:'active',matched:false,ambiguous:false};
       }
-      return profiles?.recommend(savedTuple, {hardware:options.hardware}) || null;
+      const known = profiles?.recommend(savedTuple, {hardware:options.hardware});
+      if (!known) return null;
+      const bandwidth = automaticBandwidth(savedTuple[1], options.fhssStrict);
+      const offset = options.stagedOffset && offsetProfile(savedTuple, bandwidth, known);
+      if (offset) return offset;
+      if (known.selection === 'saved' && bandwidth !== known.bandwidth) known.label = 'Saved primary frequency';
+      return {...known, bandwidth};
     } catch (_) { return null; }
   }
   function primary(reply) {
@@ -257,10 +284,10 @@
       const sourceTemp = await readTemporary(command => link.localCommand(command), 0);
       active();
       const lora = fallbackRadio || {frequency, bandwidth, sf, cr, minutes: v.minutes, preamble: fallbackPreamble};
-      const stagedOffset = (fallbackRadio ? options.stagedOffset : v.minutes === 120) &&
-        sourceTemp.state === 'off' && !options.resumeDownload;
+      const autoBandwidth = (!fallbackRadio || options.stagedOffset) && sourceTemp.state === 'off' && !options.resumeDownload;
+      const stagedOffset = autoBandwidth && (!!fallbackRadio || v.minutes === 120);
       const result = await prepareOnce(link, key, password, lora,
-        {...options, useActivePrimary: fallbackRadio ? options.useActivePrimary : true, stagedOffset});
+        {...options, useActivePrimary: fallbackRadio ? options.useActivePrimary : true, stagedOffset, autoBandwidth});
       return {...result, gfskFallback: true, changedSettings: [...changedSettings, ...result.changedSettings]};
     } catch (error) {
       error.changedSettings = [...changedSettings, ...(error.changedSettings || []).filter(change => !changedSettings.includes(change))];
@@ -268,7 +295,7 @@
     }
   }
   async function prepareOnce(link, key, password, value, {progress = () => {}, useActivePrimary = false,
-      secondaryPreamble, resumeDownload, stagedOffset = false, canContinue,
+      secondaryPreamble, resumeDownload, stagedOffset = false, autoBandwidth = stagedOffset, canContinue,
       wait = defaultWait, now = Date.now, gfskTrial} = {}) {
     let v = settings(value), expected = [v.frequency, v.bandwidth, v.sf, v.cr];
     const gfsk = gfskProfile(expected);
@@ -293,8 +320,8 @@
     };
     let targetAttempted = false, sourceAttempted = false, targetSwitchWrites = 0, pausedTargetSecondary = null, stagedAttempted = false;
     const changedSettings = [];
-    async function baseline(label, read) {
-      const saved = primary(await read('get radio'));
+    async function baseline(label, read, saved) {
+      if (!saved) saved = primary(await read('get radio'));
       const temporaryPrimary = await readTemporary(read, 0);
       const sourceKind = label === 'source' && (companion ? 'companion' : 'repeater');
       requiredReply(temporaryPrimary.raw, 'get tempradio', sourceKind);
@@ -495,8 +522,23 @@
         v = settings({...v, frequency: expected[0], bandwidth: expected[1], sf: expected[2], cr: expected[3],
           preamble: legacy ? v.preamble : current.preamble});
       }
+      // Pick one transfer width before calculating overlaps or adopting a
+      // lease. The remote end may require BW500 even when the preview did not.
+      const automatic = autoBandwidth && !gfsk && !legacy && !resumeDownload && current?.state !== 'active';
+      let sourceSaved, targetSaved;
+      if (automatic) {
+        sourceSaved = primary(await local('get radio'));
+        targetSaved = primary(await remote('get radio'));
+        const widest = Math.max(sourceSaved[1], targetSaved[1]);
+        const strict = widest !== 500 && (await readFhssStrict(local) || await readFhssStrict(remote));
+        v.bandwidth = automaticBandwidth(widest, strict);
+        expected[1] = v.bandwidth;
+        const known = profiles?.recommend(sourceSaved);
+        need(!known?.bounds || profiles.fitsBand({...known, ...v}),
+          'The automatic LoRa bandwidth would exceed this profile’s band. Choose a suitable update channel manually.');
+      }
       progress('Preparing both radios on ' + formatRadio(expected) + (legacy ? ' (Companion compatibility channel).' : '.'));
-      const source = await baseline('source', local), target = await baseline('target', remote);
+      const source = await baseline('source', local, sourceSaved), target = await baseline('target', remote, targetSaved);
       progress('Target saved primary: ' + formatRadio(target.saved) + '; temporary primary: ' +
         (target.temporaryPrimary.state === 'active' ? formatRadio(target.temporaryPrimary.tuple) + ',preamble=' + target.temporaryPrimary.preamble : target.temporaryPrimary.state) +
         '; temporary radio2: ' + (target.temporarySecondary.state === 'configured' ?
@@ -507,18 +549,23 @@
       // Never borrow an existing secondary or alter either primary lease.
       const effective = state => state.temporaryPrimary.state === 'active' ? state.temporaryPrimary.tuple : state.saved;
       const sourcePrimary=effective(source), targetPrimary=effective(target);
-      const shiftedFrequency=Math.round((sourcePrimary[0]+0.200)*1000)/1000;
       const knownRegion=profiles?.recommend(sourcePrimary);
-      const fitsKnownBand=!!knownRegion?.bounds&&profiles.fitsBand({...knownRegion,frequency:shiftedFrequency,
-        bandwidth:sourcePrimary[1],sf:sourcePrimary[2],cr:sourcePrimary[3]});
-      if(stagedOffset&&!fitsKnownBand)progress(knownRegion?.bounds
+      const offset=offsetProfile(sourcePrimary,v.bandwidth,knownRegion);
+      if(stagedOffset&&!offset)progress(knownRegion?.bounds
         ? 'The +200 kHz update channel falls outside this recognized radio band; using compatible channel setup.'
         : 'The current channel has no recognized band for an automatic offset; using compatible channel setup.');
-      const staged=stagedOffset && fitsKnownBand && shiftedFrequency<=2500 && !legacy && !target.existingDownload && !link.serving &&
+      const canStage = stagedOffset && offset && !legacy && !target.existingDownload && !link.serving &&
         link.supportsOtaRadio2 === true && (link.otaRadioProfile ?? 0) === 0 &&
         source.secondaryFree && target.secondaryFree && source.temporaryPrimary.state==='off' &&
         target.temporaryPrimary.state==='off' && same(sourcePrimary,targetPrimary);
-      if(staged) {
+      // FHSS suspends Radio2 even if its saved profile reads as off. Only a
+      // primary TempRadio window can pause hopping for a fixed-channel update.
+      const hopping = async (state, read) => (canStage || !state.overlapsPrimary) &&
+        (state.secondaryFree || state.secondaryBorrowable) &&
+        /^off \(FHSS active\)$/i.test(bare(await read('get radio2.status')));
+      const primaryOnly = automatic && (await hopping(source,local) || await hopping(target,remote));
+      if(primaryOnly)progress('FHSS is active. Using temporary primary channels on both radios.');
+      if(canStage && !primaryOnly) {
         stagedAttempted=true;
         const sourceKey=link.sourceKey;
         const active=()=>{
@@ -530,8 +577,7 @@
         const stageLocal=command=>checked(()=>local(command));
         const stageRemote=command=>checked(()=>remote(command));
         const originalPrimary={source:source.temporaryPrimary,target:target.temporaryPrimary};
-        const mirror=sourcePrimary.slice(), shifted=mirror.slice();
-        shifted[0]=shiftedFrequency;
+        const mirror=sourcePrimary.slice(), shifted=[offset.frequency,offset.bandwidth,offset.sf,offset.cr];
         const preamble=secondaryPreamble===undefined?v.preamble:secondaryPreamble;
         settings({frequency:shifted[0],bandwidth:shifted[1],sf:shifted[2],cr:shifted[3],minutes:120,preamble});
         if(Math.abs(shifted[0]-mirror[0]) <= (shifted[1]+mirror[1])/2000+0.006)
@@ -611,9 +657,9 @@
       if(stagedOffset&&!legacy&&(source.temporaryPrimary.state==='active'||target.temporaryPrimary.state==='active'))
         throw Error('An existing primary temporary window cannot be replaced for the automatic radio2 handoff. Keep the current channel or wait for that window to expire.');
       if(stagedOffset)progress('The staged radio2 handoff is unavailable for this source or existing radio state; using the compatible channel setup.');
-      const sourceProfile = !gfsk && !legacy && source.temporaryPrimary.state === 'off' && link.supportsOtaRadio2 === true &&
+      const sourceProfile = !gfsk && !primaryOnly && !legacy && source.temporaryPrimary.state === 'off' && link.supportsOtaRadio2 === true &&
         (source.adoptSecondary || source.secondaryFree && !source.overlapsPrimary) ? 1 : 0;
-      const targetProfile = !gfsk && target.temporaryPrimary.state === 'off' &&
+      const targetProfile = !gfsk && !primaryOnly && target.temporaryPrimary.state === 'off' &&
         (target.adoptSecondary || (target.secondaryFree || target.secondaryBorrowable) && !target.overlapsPrimary) ? 1 : 0;
       const adoptSource = sourceProfile ? source.adoptSecondary : source.adoptPrimary;
       const adoptTarget = targetProfile ? target.adoptSecondary : target.adoptPrimary;
@@ -961,7 +1007,7 @@
       result.targetSetupAttempted = targetAttempted; result.sourceSetupAttempted = sourceAttempted; throw result;
     }
   }
-  return {recommend, recommendProfile, recommendGfsk, regions:profiles?.profiles || [], gfskProfiles, gfskSpeeds, gfskProfile,
+  return {recommend, recommendProfile, readFhssStrict, recommendGfsk, regions:profiles?.profiles || [], gfskProfiles, gfskSpeeds, gfskProfile,
     commands, prepare, readTemporary, formatRadio, primary, same, requiredReply,
     settings, temporary, secondary, secondarySignature, crossing, schedule};
 });

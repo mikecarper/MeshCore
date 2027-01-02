@@ -67,18 +67,21 @@ class BrowserChannelChoiceTest(unittest.TestCase):
                            active=[868.850, 125, 9, 6], override=[869.850, 125, 8, 6])
 
     def test_unknown_custom_tuple_does_not_guess_a_country(self):
-        self.check_channel([865, 125, 10, 5], [865, 125, 10, 5])
+        self.check_channel([865, 125, 10, 5], [865, 250, 10, 5])
+
+    def test_mesh500_primary_keeps_500_khz(self):
+        self.check_channel([902.350, 500, 11, 5], [902.350, 500, 11, 5])
 
     def test_us_canada_recognized_primary_previews_200_khz_offset(self):
-        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 62.5, 7, 5], gfsk=915)
+        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 250, 7, 5], gfsk=915)
         self.assertIn('Country cannot be determined', result['regionStatus'])
 
     def test_lora_only_bypasses_detected_gfsk(self):
-        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 62.5, 7, 5], region='lora-only')
+        result = self.check_channel([910.525, 62.5, 7, 5], [910.725, 250, 7, 5], region='lora-only')
         self.assertNotIn('GFSK', result['regionStatus'])
 
     def test_shared_australia_brazil_profile_does_not_guess_the_country(self):
-        result = self.check_channel([923.125, 62.5, 8, 8], [923.325, 62.5, 8, 8])
+        result = self.check_channel([923.125, 62.5, 8, 8], [923.325, 250, 8, 8])
         self.assertIn('Country cannot be determined', result['regionStatus'])
 
     def test_explicit_region_overrides_active_window(self):
@@ -156,7 +159,7 @@ class BrowserChannelChoiceTest(unittest.TestCase):
         self.assertNotIn('error',result,result)
         self.assertEqual(result['frequency'],'908.500',result)
         self.assertIn('manually selected',result['regionStatus'])
-        self.assertIn('tempradio 908.500,62.5,7,5',result['commands'])
+        self.assertIn('tempradio 908.500,250,7,5',result['commands'])
 
     def check_channel(self, saved, expected, *, gfsk=None, **options):
         frequency, bandwidth, sf, cr = expected

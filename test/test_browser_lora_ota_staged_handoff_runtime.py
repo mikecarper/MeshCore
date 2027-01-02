@@ -27,11 +27,12 @@ class BrowserStagedHandoffRuntime(unittest.TestCase):
         self.assertNotIn('error',result,result)
         self.assertTrue(result['prepared']);self.assertEqual(result['profiles'],[1,1])
         self.assertEqual(result['defaults']['radio-frequency'],'910.725')
+        self.assertEqual(result['defaults']['radio-bandwidth'],'250')
         writes=[row[:2] for row in result['timeline'] if row[0] in ('remote','local') and row[1].startswith('set tempradio2 ')]
         self.assertEqual(writes,[['remote','set tempradio2 910.525,62.5,7,5,rxtx,120,368'],
           ['local','set tempradio2 910.525,62.5,7,5,rxtx,120,368'],
-          ['remote','set tempradio2 910.725,62.5,7,5,rxtx,120,368'],
-          ['local','set tempradio2 910.725,62.5,7,5,rxtx,120,368']])
+          ['remote','set tempradio2 910.725,250,7,5,rxtx,120,368'],
+          ['local','set tempradio2 910.725,250,7,5,rxtx,120,368']])
         self.assertFalse(any('set radio2.only on ' in row[1] for row in result['timeline'] if len(row)>1 and isinstance(row[1],str)))
 
     def test_default_handoff_serves_blocks_without_installing(self):

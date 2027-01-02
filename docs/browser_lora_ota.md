@@ -208,7 +208,8 @@ Bluetooth requires a compatible Companion with Bluetooth OTA support. On Android
   <details class="lora-ota-advanced" data-role="radio-setup-panel">
     <summary>Update channel and manual radio setup</summary>
     <p>Prepare update configures both radios and tests the link. The target's normal radio2 may pause during the update; its saved settings return after reboot or temporary-window expiry. Primary-channel fallback starts with a two-minute trial. Saved radio settings stay unchanged.</p>
-    <p>GFSK Auto probes supported speeds before opening the update window. For LoRa, automatic setup uses a 120-minute radio2 window 200 kHz above the current primary channel when both devices support it and their temporary settings are free. Choose a profile or edit the settings to override the automatic choice. <a href="#regional-update-defaults">Regional defaults and limits</a>.</p>
+    <p>GFSK Auto probes supported speeds before opening the update window. For an automatic LoRa transfer, both radios use <strong>500 kHz</strong> if either has a 500 kHz primary or reports <code>fhss.strict</code> on. Otherwise they use <strong>250 kHz</strong>.</p>
+    <p>When available, automatic setup uses a 120-minute radio2 window 200 kHz above the current primary channel. Choose a profile or edit the settings to override the automatic choice. <a href="#regional-update-defaults">Regional defaults and limits</a>.</p>
     <details class="lora-ota-advanced">
       <summary>Update channel options</summary>
       <label>Update profile<select data-role="radio-region"><option value="auto">GFSK Auto (150 → 80 kb/s → LoRa)</option><option value="lora-only">LoRa only (detect region)</option><option value="eu-gfsk">EU / UK GFSK fast (869.525 MHz)</option><option value="gfsk-433">EU / UK GFSK (433.175 MHz)</option><option value="gfsk-864">EU / UK GFSK (864.100 MHz)</option><option value="gfsk-915">US GFSK (915.000 MHz, Part 15.249)</option></select></label>
@@ -588,7 +589,17 @@ Fast profiles use **SF5, CR7**; known SX127x radios use **SF7**. Auto matches th
 spreading factor and coding rate against a checked snapshot of the
 [MeshCore community suggestions](https://api.meshcore.nz/api/v1/config).
 These identify suggested profiles, not a device's country or certification.
-Choose **Region** under **Update channel options** to override the suggestion.
+**LoRa only** and the LoRa fallback from **GFSK Auto** preview the source
+settings. During setup the browser checks both devices and selects 500 kHz
+if either saved primary uses 500 kHz or either device reports `get fhss.strict`
+as `on`. Otherwise it selects 250 kHz. Older firmware that cannot report
+strict mode contributes only its primary bandwidth. When hopping disables
+radio2, the browser uses `tempradio` to pause hopping for the update.
+The initial radio2 check mirrors the original channel before switching to
+the transfer bandwidth. An active update window keeps its verified settings.
+
+Choose a regional profile under **Update channel options** to use the fixed
+frequency and bandwidth below, or enter the settings manually.
 
 | Area | Update MHz / BW kHz | Operating limits and reference |
 | --- | --- | --- |
@@ -601,9 +612,11 @@ Choose **Region** under **Update channel options** to override the suggestion.
 | Thailand | **921.500 / 250** | Fixed-channel duty limits depend on EIRP: 1% below 50 mW, 10% above 50 mW; higher powers can require an operating licence. [NBTC standard](https://standard.nbtc.go.th/getattachment/Standards/มาตรฐานทางเทคนิคของเครื่องโทรคมนาคม/1033-2565.pdf.aspx?lang=th-TH), [authorization rules](https://standard.nbtc.go.th/getattachment/Standards/กฎระเบียบที่เกี่ยวข้อง/หลักเกณฑ์-920-925-MHz.pdf.aspx?lang=th-TH). |
 | Vietnam | **921.500 / 250** | Licence-exempt LPWAN: up to 25 mW ERP, 1% endpoint / 10% qualifying access-station duty cycle. A repeater is not automatically a qualifying gateway. [2025 consolidated rules, Appendix 19](https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2025/6/45035/56681-1-2025761-7621-vbhn-bkhcn.pdf). |
 
-The shared Australia/Brazil community preset selects **921.500 / 500**;
-choosing Australia explicitly selects BW250. New Zealand and unknown custom
-profiles retain their saved settings: the full conditions of the current
+Selecting Australia/Brazil explicitly uses **921.500 / 500**.
+Selecting Australia uses BW250. New Zealand and unknown custom
+profiles keep the saved center frequency, spreading factor and coding rate
+with the automatic transfer bandwidth. Check the chosen bandwidth before
+transmitting. The full conditions of the current
 [New Zealand SRD licence](https://www.rsm.govt.nz/about/publications/gazette-notices/general-user-radio-licence-gurl-notices)
 were not verified for a new fast profile.
 
@@ -815,9 +828,9 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_wifi_port.js?v=direct-wifi-1"></script>
 <script src="../_javascript/lora_ota_ble_port.js?v=bluetooth-1"></script>
 <script src="../_javascript/lora_ota_wifi_scan.js?v=direct-wifi-1"></script>
-<script src="../_javascript/lora_ota_serial.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_serial.js?v=ota-bandwidth-1"></script>
 <script src="../_javascript/lora_ota_companion_source.js?v=zopfli-1"></script>
-<script src="../_javascript/lora_ota_companion.js?v=defrag-1"></script>
+<script src="../_javascript/lora_ota_companion.js?v=ota-bandwidth-1"></script>
 <script src="../_javascript/lora_ota_contacts.js?v=advert-path-1"></script>
 <script src="../_javascript/lora_ota_session.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_route.js"></script>
@@ -833,7 +846,7 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_chain_ui.js?v=settings-space-1"></script>
 <script src="../_javascript/lora_ota_auto_chain.js?v=path-packets-1"></script>
 <script src="../_javascript/lora_ota_region_profiles.js"></script>
-<script src="../_javascript/lora_ota_radio_setup.js?v=gfsk-probe-2"></script>
+<script src="../_javascript/lora_ota_radio_setup.js?v=ota-bandwidth-1"></script>
 <script src="../_javascript/lora_ota_recovery.js?v=usb-retry-1"></script>
 <script src="../_javascript/lora_ota_secondary_only.js?v=1"></script>
 <script src="../_javascript/lora_ota_lease.js?v=radio2-only-1"></script>
@@ -847,4 +860,4 @@ if preparation fails, remove the old image to use a full package instead.
 <script src="../_javascript/lora_ota_tiers.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_resident.js?v=sd06-roles-1"></script>
 <script src="../_javascript/lora_ota_rak_legacy.js?v=1"></script>
-<script src="../_javascript/lora_ota_browser.js?v=sd06-roles-1"></script>
+<script src="../_javascript/lora_ota_browser.js?v=ota-bandwidth-1"></script>
