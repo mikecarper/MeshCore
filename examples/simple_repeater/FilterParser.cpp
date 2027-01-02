@@ -1,5 +1,6 @@
 // PowerSaving variant
 // Packet filter engine - compiled only when built with -D PACKET_FILTER=1
+#include "PacketFilterConfig.h"
 #if PACKET_FILTER
 
 #include "FilterParser.h"
@@ -75,6 +76,8 @@ static bool parseField(const char* tok, FilterField& out) {
     if (strcmp(tok, "rssi")     == 0) { out = FilterField::RSSI;     return true; }
     if (strcmp(tok, "repeater") == 0) { out = FilterField::REPEATER; return true; }
     if (strcmp(tok, "scope")    == 0) { out = FilterField::SCOPE;    return true; }
+    // advtype = advert type; "nodetype" is kept as a legacy alias for existing rules and scripts
+    if (strcmp(tok, "advtype")  == 0 || strcmp(tok, "nodetype") == 0) { out = FilterField::NODETYPE; return true; }
     return false;
 }
 
@@ -95,6 +98,16 @@ static bool parseMode(const char* tok, FilterMode& out) {
 // ---------------------------------------------------------------------------
 // Value parsers per field
 // ---------------------------------------------------------------------------
+
+// Parse a whole token as an integer: hex with 0x prefix, otherwise decimal.
+// strtol base 0 is not used because it reads a leading zero as octal ("010" = 8).
+static bool parseInteger(const char* tok, long& out) {
+    const char* digits = (*tok == '-' || *tok == '+') ? tok + 1 : tok;
+    int base = (digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X')) ? 16 : 10;
+    char* end;
+    out = strtol(tok, &end, base);
+    return end != tok && *end == '\0';
+}
 
 // Parse ROUTE value token → uint8_t ROUTE_TYPE_* equivalent
 static bool parseRouteValue(const char* tok, int16_t& out) {
@@ -121,9 +134,21 @@ static bool parseTypeValue(const char* tok, int16_t& out) {
     if (strcmp(tok, "ctrl")    == 0) { out = 0x0B; return true; }
     if (strcmp(tok, "raw")     == 0) { out = 0x0F; return true; }
     // Also accept raw numeric values (decimal or hex)
-    char* end;
-    long v = strtol(tok, &end, 0);
-    if (*end == '\0' && v >= 0 && v <= 0x0F) { out = (int16_t)v; return true; }
+    long v;
+    if (parseInteger(tok, v) && v >= 0 && v <= 0x0F) { out = (int16_t)v; return true; }
+    return false;
+}
+
+// Parse NODETYPE value token → ADV_TYPE_* equivalent (see helpers/AdvertDataHelpers.h)
+static bool parseNodeTypeValue(const char* tok, int16_t& out) {
+    if (strcmp(tok, "none")     == 0) { out = 0; return true; }  // ADV_TYPE_NONE
+    if (strcmp(tok, "chat")     == 0) { out = 1; return true; }  // ADV_TYPE_CHAT
+    if (strcmp(tok, "repeater") == 0) { out = 2; return true; }  // ADV_TYPE_REPEATER
+    if (strcmp(tok, "room")     == 0) { out = 3; return true; }  // ADV_TYPE_ROOM
+    if (strcmp(tok, "sensor")   == 0) { out = 4; return true; }  // ADV_TYPE_SENSOR
+    // Also accept raw numeric values (low nibble of the flags byte)
+    long v;
+    if (parseInteger(tok, v) && v >= 0 && v <= 0x0F) { out = (int16_t)v; return true; }
     return false;
 }
 
@@ -164,11 +189,12 @@ static bool parseScalarValue(const char* tok, FilterField field, int16_t& out) {
             return parseRouteValue(tok, out);
         case FilterField::TYPE:
             return parseTypeValue(tok, out);
+        case FilterField::NODETYPE:
+            return parseNodeTypeValue(tok, out);
         case FilterField::HOPS:
         case FilterField::PATH_SIZE: {
-            char* end;
-            long v = strtol(tok, &end, 0);
-            if (*end != '\0' || v < 0 || v > 255) return false;
+            long v;
+            if (!parseInteger(tok, v) || v < 0 || v > 255) return false;
             out = (int16_t)v;
             return true;
         }
@@ -180,16 +206,14 @@ static bool parseScalarValue(const char* tok, FilterField field, int16_t& out) {
             // These fields have no scalar value — handled separately.
             return false;
         case FilterField::SNR: {
-            char* end;
-            long v = strtol(tok, &end, 0);
-            if (*end != '\0' || v < -128 || v > 127) return false;
+            long v;
+            if (!parseInteger(tok, v) || v < -128 || v > 127) return false;
             out = (int16_t)(v * 4);  // store as quarter-dB
             return true;
         }
         case FilterField::RSSI: {
-            char* end;
-            long v = strtol(tok, &end, 0);
-            if (*end != '\0' || v < -32768 || v > 32767) return false;
+            long v;
+            if (!parseInteger(tok, v) || v < -32768 || v > 32767) return false;
             out = (int16_t)v;
             return true;
         }
@@ -244,6 +268,13 @@ static FilterParseResult parseAddCommand(Tokenizer& tz) {
         // All other fields require an operator
         if (!nextToken(tz, tok)) { result.error = FilterParseError::MISSING_TOKEN; return result; }
         if (!parseOp(tok, result.rule.op)) { result.error = FilterParseError::UNKNOWN_OP; return result; }
+
+        // Hash lists can only be compared for equality
+        if ((result.rule.field == FilterField::PATH || result.rule.field == FilterField::CHANNEL) &&
+            result.rule.op != FilterOp::EQ && result.rule.op != FilterOp::NEQ) {
+            result.error = FilterParseError::OP_NOT_ALLOWED;
+            return result;
+        }
     }
 
     if (result.rule.field == FilterField::PATH) {
@@ -302,21 +333,16 @@ static FilterParseResult parseAddCommand(Tokenizer& tz) {
                 return result;
             }
 
-            // Accept 0xNN or NN (exactly 1 byte)
+            // Always hex: 0xNN or NN (1 byte); a single digit is accepted too.
+            // No decimal fallback: "11" is 0x11, so "200" must not become 0xC8.
+            const char* hex = (tok[0] == '0' && tok[1] == 'x') ? tok + 2 : tok;
+            char padded[3] = { '0', hex[0], '\0' };
             uint8_t bytes[MAX_PATH_HASH_SIZE];
-            uint8_t len = parseHexBytes(tok, bytes);
-            if (len == 1) {
-                result.rule.channel_hashes[count++] = bytes[0];
-            } else {
-                // Try plain decimal
-                char* end;
-                long v = strtol(tok, &end, 0);
-                if (*end != '\0' || v < 0 || v > 255) {
-                    result.error = FilterParseError::INVALID_HEX;
-                    return result;
-                }
-                result.rule.channel_hashes[count++] = (uint8_t)v;
+            if (parseHexBytes((hex[0] != '\0' && hex[1] == '\0') ? padded : tok, bytes) != 1) {
+                result.error = FilterParseError::INVALID_HEX;
+                return result;
             }
+            result.rule.channel_hashes[count++] = bytes[0];
         }
 
         if (count == 0) {
@@ -354,21 +380,35 @@ static FilterParseResult parseAddCommand(Tokenizer& tz) {
                     result.error = FilterParseError::TOO_MANY_SOURCES;
                     return result;
                 }
+                // 1, 2 or 3 bytes (pubkey prefix); all ids in a rule must be the same size
                 uint8_t bytes[MAX_PATH_HASH_SIZE];
                 uint8_t len = parseHexBytes(tok, bytes);
-                if (len != 1) {
+                if (len == 0 || len > MAX_SOURCE_ID_SIZE) {
                     result.error = FilterParseError::INVALID_HEX;
                     return result;
                 }
-                result.rule.source_hashes[count++] = bytes[0];
+                if (count == 0) {
+                    result.rule.source_id_len = len;
+                } else if (len != result.rule.source_id_len) {
+                    result.error = FilterParseError::HASH_SIZE_MISMATCH;
+                    return result;
+                }
+                result.rule.source_hashes[count] = bytes[0];
+                memcpy(result.rule.source_tail[count], &bytes[1], len - 1);
+                count++;
             }
-            if (count == 0) { result.error = FilterParseError::MISSING_TOKEN; return result; }
+            if (count == result.rule.source_hash_count) { result.error = FilterParseError::MISSING_TOKEN; return result; }
             result.rule.source_hash_count = count;
             continue;
         }
 
         // --- "and scope <name>" ---
         if (strcmp(tok, "scope") == 0) {
+            // Only one scope per rule — a second one would silently replace the first
+            if (result.rule.scope_name[0] != '\0') {
+                result.error = FilterParseError::TOO_MANY_SCOPES;
+                return result;
+            }
             // Region names are case-sensitive — read without case folding
             if (!nextTokenRaw(tz, tok)) { result.error = FilterParseError::MISSING_TOKEN; return result; }
             if (strlen(tok) >= MAX_SCOPE_NAME_LEN) {
@@ -394,6 +434,12 @@ static FilterParseResult parseAddCommand(Tokenizer& tz) {
             return result;
         }
 
+        // Only one scalar AND per rule — a second one would silently replace the first
+        if (result.rule.and_field != FILTER_FIELD_NONE) {
+            result.error = FilterParseError::TOO_MANY_AND;
+            return result;
+        }
+
         FilterOp and_op;
         if (!nextToken(tz, tok)) { result.error = FilterParseError::MISSING_TOKEN; return result; }
         if (!parseOp(tok, and_op)) { result.error = FilterParseError::UNKNOWN_OP; return result; }
@@ -409,6 +455,10 @@ static FilterParseResult parseAddCommand(Tokenizer& tz) {
         result.rule.and_op    = and_op;
         result.rule.and_value = and_value;
     }
+
+    // Anything left is not part of the rule (typically a forgotten "and"). Reject it:
+    // ignoring it would store a much broader rule than the user asked for.
+    if (peekToken(tz, tok)) result.error = FilterParseError::TRAILING_TEXT;
 
     return result;
 }
@@ -444,16 +494,19 @@ static FilterParseResult parseSubCommand(Tokenizer& tz, uint8_t target_profile) 
             nextToken(tz, tok);
             char* end;
             long page = strtol(tok, &end, 10);
-            if (*end != '\0' || page < 0) {
+            if (*end != '\0' || page < 0 || page > 255) {
                 result.error = FilterParseError::INVALID_RULE_ID;
                 return result;
             }
             result.rule_id = (uint8_t)page;
         }
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
         return result;
     }
 
     if (strcmp(tok, "clear") == 0) {
+        // Must not be ignored: "filter clear 2" would clear the active profile, not profile 2
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
         result.error   = FilterParseError::OK;
         result.command = FilterCommand::CLEAR;
         return result;
@@ -473,9 +526,29 @@ static FilterParseResult parseSubCommand(Tokenizer& tz, uint8_t target_profile) 
             result.error = FilterParseError::INVALID_RULE_ID;
             return result;
         }
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
         result.error   = FilterParseError::OK;
         result.command = cmd;
         result.rule_id = (uint8_t)id;
+        return result;
+    }
+
+    // --- "edit <id> <action> <field> ..." — same rule syntax as add ---
+    if (strcmp(tok, "edit") == 0) {
+        if (!nextToken(tz, tok)) {
+            result.error = FilterParseError::MISSING_TOKEN;
+            return result;
+        }
+        char* end;
+        long id = strtol(tok, &end, 10);
+        if (*end != '\0' || id < 0 || id >= MAX_FILTER_RULES) {
+            result.error = FilterParseError::INVALID_RULE_ID;
+            return result;
+        }
+        result = parseAddCommand(tz);
+        result.command        = FilterCommand::EDIT;
+        result.rule_id        = (uint8_t)id;
+        result.target_profile = target_profile;
         return result;
     }
 
@@ -488,6 +561,7 @@ static FilterParseResult parseSubCommand(Tokenizer& tz, uint8_t target_profile) 
             result.error = FilterParseError::UNKNOWN_MODE;
             return result;
         }
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
         result.error   = FilterParseError::OK;
         result.command = FilterCommand::MODE;
         return result;
@@ -530,14 +604,24 @@ FilterParseResult parseFilterCommand(const char* input) {
             result.error = FilterParseError::INVALID_PROFILE;
             return result;
         }
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
         result.error          = FilterParseError::OK;
         result.command        = FilterCommand::SET_PROFILE;
         result.target_profile = (uint8_t)p;
         return result;
     }
 
+    // --- "filter confirm" — keep a pending remote change (global, no profile prefix) ---
+    if (strcmp(tok, "confirm") == 0) {
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
+        result.error   = FilterParseError::OK;
+        result.command = FilterCommand::CONFIRM;
+        return result;
+    }
+
     // --- "filter profile" — show active profile ---
     if (strcmp(tok, "profile") == 0) {
+        if (peekToken(tz, tok)) { result.error = FilterParseError::EXTRA_ARGUMENT; return result; }
         result.error   = FilterParseError::OK;
         result.command = FilterCommand::GET_PROFILE;
         return result;
@@ -560,14 +644,14 @@ const char* filterParseErrorStr(FilterParseError err) {
         case FilterParseError::OK:                return "OK";
         case FilterParseError::UNKNOWN_COMMAND:   return "Err - unknown command";
         case FilterParseError::UNKNOWN_ACTION:    return "Err - unknown action (use: drop, allow)";
-        case FilterParseError::UNKNOWN_FIELD:     return "Err - unknown field (use: route, payload, hops, pathsize, path, channel, snr, rssi)";
+        case FilterParseError::UNKNOWN_FIELD:     return "Err - unknown field (use: route, payload, hops, pathsize, path, channel, snr, rssi, repeater, scope, advtype)";
         case FilterParseError::UNKNOWN_OP:        return "Err - unknown operator (use: eq, neq, gt, lt)";
         case FilterParseError::UNKNOWN_VALUE:     return "Err - unknown or out-of-range value";
         case FilterParseError::MISSING_TOKEN:     return "Err - missing token";
         case FilterParseError::INVALID_RULE_ID:   return "Err - invalid rule id";
         case FilterParseError::INVALID_HEX:       return "Err - invalid hex value";
         case FilterParseError::TOO_MANY_HASHES:   return "Err - too many path hashes (max 4)";
-        case FilterParseError::HASH_SIZE_MISMATCH:return "Err - mixed hash sizes in path rule";
+        case FilterParseError::HASH_SIZE_MISMATCH:return "Err - mixed hash sizes in rule";
         case FilterParseError::UNKNOWN_MODE:      return "Err - unknown mode (use: allow, drop)";
         case FilterParseError::AND_PATH_NOT_ALLOWED:    return "Err - path field not supported as AND condition";
         case FilterParseError::AND_DUPLICATE_FIELD:     return "Err - AND condition cannot use same field as primary";
@@ -576,6 +660,11 @@ const char* filterParseErrorStr(FilterParseError err) {
         case FilterParseError::INVALID_PROFILE:         return "Err - invalid profile (use: 1 or 2)";
         case FilterParseError::TOO_MANY_SOURCES:        return "Err - too many source hashes (max 4)";
         case FilterParseError::SCOPE_NAME_TOO_LONG:     return "Err - scope name too long (max 15 chars)";
+        case FilterParseError::TRAILING_TEXT:           return "Err - unexpected text after rule (missing 'and'?)";
+        case FilterParseError::TOO_MANY_AND:            return "Err - only one 'and <field>' per rule (plus source and scope)";
+        case FilterParseError::TOO_MANY_SCOPES:         return "Err - only one scope per rule";
+        case FilterParseError::EXTRA_ARGUMENT:          return "Err - unexpected text after command";
+        case FilterParseError::OP_NOT_ALLOWED:          return "Err - path and channel only support eq and neq";
         default:                                  return "Err - unknown error";
     }
 }

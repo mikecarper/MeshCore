@@ -1,5 +1,6 @@
 // PowerSaving variant
 // Packet filter engine - compiled only when built with -D PACKET_FILTER=1
+#include "PacketFilterConfig.h"
 #if PACKET_FILTER
 
 #include "ChannelFilter.h"
@@ -37,12 +38,11 @@ static bool applyOp(FilterOp op, int16_t pkt_val, int16_t rule_val) {
 // ChannelFilter — constructor, load, save
 // ---------------------------------------------------------------------------
 
-ChannelFilter::ChannelFilter() : _active(0) {
+ChannelFilter::ChannelFilter() : _active(0), _pending(false), _confirm_deadline(0) {
   // Profiles initialize themselves in their own constructors
 }
 
 void ChannelFilter::load(FILESYSTEM &fs) {
-  // Try JSON file first
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   File f = fs.open(FILTER_RULES_FILE, FILE_O_READ);
 #elif defined(RP2040_PLATFORM)
@@ -50,81 +50,96 @@ void ChannelFilter::load(FILESYSTEM &fs) {
 #else
   File f = fs.open(FILTER_RULES_FILE);
 #endif
-  if (f) {
-    loadSerial(f);
-    f.close();
-    // Clamp _active to valid range in case of corrupt file
-    if (_active >= MAX_FILTER_PROFILES) _active = 0;
-    return;
-  }
-
-  // JSON not found — try legacy binary migration (loads into profile 1)
-  if (_loadBinary(fs)) {
-    save(fs);
-#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
-    fs.remove(FILTER_RULES_FILE_BIN);
-#else
-    if (fs.exists(FILTER_RULES_FILE_BIN)) fs.remove(FILTER_RULES_FILE_BIN);
-#endif
-  }
-}
-
-void ChannelFilter::save(FILESYSTEM &fs) const {
-#if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
-  fs.remove(FILTER_RULES_FILE);
-  File f = fs.open(FILTER_RULES_FILE, FILE_O_WRITE);
-#elif defined(RP2040_PLATFORM)
-  File f = fs.open(FILTER_RULES_FILE, "w");
-#else
-  if (fs.exists(FILTER_RULES_FILE)) fs.remove(FILTER_RULES_FILE);
-  File f = fs.open(FILTER_RULES_FILE, "w");
-#endif
-  if (!f) return;
-
-  // saveSerial() needs non-const — cast is safe: only writes, never modifies state
-  const_cast<ChannelFilter *>(this)->saveSerial(f);
+  if (!f) return;   // no rules saved yet — keep defaults
+  bool valid = loadSerial(f) && _active < MAX_FILTER_PROFILES;
   f.close();
+  // A damaged file must not turn a list length into an out-of-bounds read.
+  for (const auto& profile : _profiles) {
+    for (unsigned i = 0; i < MAX_FILTER_RULES; ++i) {
+      const FilterRule& r = profile.getRules()[i];
+      if (r.path_hash_count > MAX_PATH_HASHES_PER_RULE || r.path_hash_len > MAX_PATH_HASH_SIZE ||
+          r.channel_hash_count > MAX_CHANNEL_HASHES || r.source_hash_count > MAX_SOURCE_HASHES ||
+          r.source_id_len > MAX_SOURCE_ID_SIZE || !memchr(r.scope_name, 0, sizeof(r.scope_name))) valid = false;
+    }
+  }
+  if (!valid) {
+    for (auto& profile : _profiles) profile.reset();
+    _active = 0;
+  }
 }
 
-bool ChannelFilter::_loadBinary(FILESYSTEM &fs) {
+bool ChannelFilter::save(FILESYSTEM &fs) {
+  constexpr const char* temp = "/filter_rules.tmp";
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
-  File f = fs.open(FILTER_RULES_FILE_BIN, FILE_O_READ);
-#elif defined(RP2040_PLATFORM)
-  File f = fs.open(FILTER_RULES_FILE_BIN, "r");
+  fs.remove(temp);
+  File f = fs.open(temp, FILE_O_WRITE);
 #else
-  File f = fs.open(FILTER_RULES_FILE_BIN);
+  File f = fs.open(temp, "w");
 #endif
   if (!f) return false;
-
-  uint8_t magic;
-  if (f.read(&magic, 1) != 1 || magic != FILTER_FILE_MAGIC) {
-    f.close();
-    return false;
-  }
-
-  uint8_t version;
-  if (f.read(&version, 1) != 1 || version < FILTER_FILE_VERSION) {
-    f.close();
-    return false;
-  }
-
-  uint8_t mode_byte;
-  if (f.read(&mode_byte, 1) != 1) {
-    f.close();
-    return false;
-  }
-
-  // Migrate into profile 1 (index 0)
-  FilterProfileSerializer &p = _profiles[0];
-  p.setMode((mode_byte <= (uint8_t)FilterMode::DROP) ? (FilterMode)mode_byte : FilterMode::ALLOW);
-
-  FilterRule *rules = p.getRules();
-  size_t sz = sizeof(FilterRule) * MAX_FILTER_RULES;
-  size_t bytes_read = f.read((uint8_t *)rules, sz);
-  if (bytes_read < sz) memset((uint8_t *)rules + bytes_read, 0, sz - bytes_read);
+  bool ok = saveSerial(f);
+  f.flush();
+  ok = ok && !f.getWriteError();
   f.close();
+  if (ok && fs.rename(temp, FILTER_RULES_FILE)) return true;
+  fs.remove(temp);
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Commit-confirm for remote changes
+//
+// A remote CLI change that can alter how the active profile filters is applied
+// in RAM only — in both allow and drop mode, since drop rules on an allow profile
+// can lock the remote CLI out too. "filter confirm" (which can only arrive if the
+// sender still gets through) saves it. Without confirmation it is rolled back to the saved state
+// after FILTER_CONFIRM_TIMEOUT_MS — and a reboot rolls it back too, because
+// nothing was written to flash. Local (USB serial) changes are saved at once,
+// since the USB console is never filtered.
+// ---------------------------------------------------------------------------
+
+#define FILTER_CONFIRM_REPLY_MAX 128   // total reply length incl. the "Not saved" note
+
+// Delay persistence until the remote operator confirms connectivity.
+void ChannelFilter::_commit(FILESYSTEM &fs, bool is_remote, bool affects_active, char* reply) {
+  if (is_remote && (affects_active || _pending)) {
+    _pending = true;
+    _confirm_deadline = millis() + FILTER_CONFIRM_TIMEOUT_MS;   // restart window on every held change
+    _appendPendingNote(reply);
+    return;
+  }
+  // Local change, or a remote change that cannot alter the active profile (add, or an
+  // edit of the inactive profile) with nothing held — safe to save. A local save also
+  // persists anything held so far, so the pending state ends here.
+  if (!save(fs)) {
+    _rollback(fs);
+    strcpy(reply, "Err - filter save failed");
+  }
+  _pending = false;
+}
+
+uint32_t ChannelFilter::_secondsLeft() const {
+  int32_t ms = (int32_t)(_confirm_deadline - millis());
+  return ms > 0 ? (uint32_t)(ms + 999) / 1000 : 0;
+}
+
+void ChannelFilter::_appendPendingNote(char *reply) const {
+  size_t len = strlen(reply);
+  if (len >= FILTER_CONFIRM_REPLY_MAX) return;
+  snprintf(reply + len, FILTER_CONFIRM_REPLY_MAX - len, "\nNot saved: 'filter confirm' within %us",
+           (unsigned)_secondsLeft());
+}
+
+void ChannelFilter::_rollback(FILESYSTEM &fs) {
+  // Back to defaults first, so a missing file (nothing saved yet) also restores the start state
+  for (uint8_t p = 0; p < MAX_FILTER_PROFILES; p++) _profiles[p].reset();
   _active = 0;
-  return true;
+  load(fs);
+  _pending = false;
+}
+
+void ChannelFilter::loop(FILESYSTEM &fs) {
+  if (_pending && (int32_t)(millis() - _confirm_deadline) >= 0) _rollback(fs);
 }
 
 // ---------------------------------------------------------------------------
@@ -152,32 +167,79 @@ bool ChannelFilter::_evalScalar(FilterField field, FilterOp op, int16_t val, con
     return applyOp(op, (int16_t)pkt->_snr, val);
   case FilterField::RSSI:
     return applyOp(op, rssi, val);
+  case FilterField::NODETYPE: {
+    // Adverts only: pub_key(32) + timestamp(4) + signature(64) + app_data.
+    // app_data[0] is the flags byte; low nibble = ADV_TYPE_*.
+    // Non-advert packets and adverts without app_data never match (also for neq).
+    if (pkt->getPayloadType() != PAYLOAD_TYPE_ADVERT) return false;
+    const uint16_t flags_offset = PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
+    if (pkt->payload_len <= flags_offset) return false;
+    return applyOp(op, (int16_t)(pkt->payload[flags_offset] & 0x0F), val);
+  }
   default:
     return false;
   }
 }
 
-// Evaluate source AND condition — checks payload[1] as src_hash.
+// Evaluate source AND condition.
 // Returns true if source condition passes (or is not set).
+//
+// Where the sender identity lives, and how much of a source id can be compared:
+//   req/resp/txt/path : payload[1] = 1-byte src_hash   -> first byte only
+//   anonreq           : payload[1..32] = sender pubkey -> full id (1-3 bytes)
+//   advert            : payload[0..31] = sender pubkey -> full id, but only for
+//                       2-3 byte ids; 1-byte ids keep the old auto-true behaviour
+//                       so existing "repeater and source 0xNN" rules still let
+//                       every advert through
+//   everything else   : no sender identity              -> auto-true
 static bool evalSource(const FilterRule &rule, const mesh::Packet *pkt) {
   if (rule.source_hash_count == 0) return true; // no source filter
 
-  uint8_t pt = pkt->getPayloadType();
+  const uint8_t id_len = filterSourceIdLen(rule);
+  const uint8_t *id;
+  uint8_t cmp_len;
 
-  // Source check only applicable where payload[1] is src_hash
-  bool applicable = (pt == PAYLOAD_TYPE_REQ || // req
-                     pt == PAYLOAD_TYPE_RESPONSE || // resp
-                     pt == PAYLOAD_TYPE_TXT_MSG || // txt
-                     pt == PAYLOAD_TYPE_ANON_REQ || // anonreq
-                     pt == PAYLOAD_TYPE_PATH);  // path
-  if (!applicable) return true;    // auto-true for advert/ack/ctrl/etc.
+  switch (pkt->getPayloadType()) {
+  case PAYLOAD_TYPE_REQ:
+  case PAYLOAD_TYPE_RESPONSE:
+  case PAYLOAD_TYPE_TXT_MSG:
+  case PAYLOAD_TYPE_PATH:
+    if (pkt->payload_len < 2) return false;
+    id = &pkt->payload[1];
+    cmp_len = 1;
+    break;
+  case PAYLOAD_TYPE_ANON_REQ:
+    if (pkt->payload_len < 1 + id_len) return false;
+    id = &pkt->payload[1];
+    cmp_len = id_len;
+    break;
+  case PAYLOAD_TYPE_ADVERT:
+    if (id_len < 2) return true; // legacy 1-byte semantics
+    if (pkt->payload_len < id_len) return false;
+    id = &pkt->payload[0];
+    cmp_len = id_len;
+    break;
+  default:
+    return true; // ack/ctrl/grptxt/grpdata/...: no sender identity
+  }
 
-  if (pkt->payload_len < 2) return false;
-  uint8_t src = pkt->payload[1];
   for (uint8_t i = 0; i < rule.source_hash_count; i++) {
-    if (rule.source_hashes[i] == src) return true;
+    if (rule.source_hashes[i] != id[0]) continue;
+    if (cmp_len == 1 || memcmp(rule.source_tail[i], &id[1], cmp_len - 1) == 0) return true;
   }
   return false;
+}
+
+// Append " 0xNN[NN[NN]]" for each source id. Returns new pos.
+static int formatSourceIds(const FilterRule &rule, char *out, int pos, int outlen) {
+  const uint8_t id_len = filterSourceIdLen(rule);
+  for (uint8_t i = 0; i < rule.source_hash_count && pos < outlen - (3 + id_len * 2); i++) {
+    pos += snprintf(out + pos, outlen - pos, " 0x%02X", rule.source_hashes[i]);
+    for (uint8_t b = 0; b + 1 < id_len; b++) {
+      pos += snprintf(out + pos, outlen - pos, "%02X", rule.source_tail[i][b]);
+    }
+  }
+  return pos;
 }
 
 // Evaluate scope AND condition — checks packet's region against named region.
@@ -323,6 +385,8 @@ static const char *fieldStr(FilterField f) {
     return "repeater";
   case FilterField::SCOPE:
     return "scope";
+  case FilterField::NODETYPE:
+    return "advtype";
   default:
     return "?";
   }
@@ -391,6 +455,25 @@ static const char *payloadTypeValueStr(int16_t v) {
   }
 }
 
+static const char *nodeTypeValueStr(int16_t v, char *buf, int buflen) {
+  switch (v) {
+  case 0:
+    return "none";
+  case 1:
+    return "chat";
+  case 2:
+    return "repeater";
+  case 3:
+    return "room";
+  case 4:
+    return "sensor";
+  default:
+    // Unnamed (future) node types are shown numerically so they round-trip through the parser
+    snprintf(buf, buflen, "%d", (int)v);
+    return buf;
+  }
+}
+
 void ChannelFilter::formatRuleValue(const FilterRule &rule, char *out, int outlen) {
   if (outlen <= 0) return;
   if (rule.field == FilterField::PATH) {
@@ -406,6 +489,9 @@ void ChannelFilter::formatRuleValue(const FilterRule &rule, char *out, int outle
     snprintf(out, outlen, "%s", routeValueStr(rule.value));
   } else if (rule.field == FilterField::TYPE) {
     snprintf(out, outlen, "%s", payloadTypeValueStr(rule.value));
+  } else if (rule.field == FilterField::NODETYPE) {
+    char num[8];
+    snprintf(out, outlen, "%s", nodeTypeValueStr(rule.value, num, (int)sizeof(num)));
   } else if (rule.field == FilterField::CHANNEL) {
     int pos = 0;
     for (uint8_t i = 0; i < rule.channel_hash_count && pos < outlen - 1; i++) {
@@ -417,9 +503,7 @@ void ChannelFilter::formatRuleValue(const FilterRule &rule, char *out, int outle
     // Show source hashes if present
     if (rule.source_hash_count > 0) {
       int pos = snprintf(out, outlen, "src");
-      for (uint8_t i = 0; i < rule.source_hash_count && pos < outlen - 5; i++) {
-        pos += snprintf(out + pos, outlen - pos, " 0x%02X", rule.source_hashes[i]);
-      }
+      formatSourceIds(rule, out, pos, outlen);
     } else {
       out[0] = '\0';
     }
@@ -445,6 +529,9 @@ static int formatRuleLine(const FilterRule &rule, uint8_t idx, char *buf, int bu
       snprintf(and_val_buf, sizeof(and_val_buf), "%s", routeValueStr(rule.and_value));
     } else if (af == FilterField::TYPE) {
       snprintf(and_val_buf, sizeof(and_val_buf), "%s", payloadTypeValueStr(rule.and_value));
+    } else if (af == FilterField::NODETYPE) {
+      char num[8];
+      snprintf(and_val_buf, sizeof(and_val_buf), "%s", nodeTypeValueStr(rule.and_value, num, (int)sizeof(num)));
     } else if (af == FilterField::CHANNEL) {
       snprintf(and_val_buf, sizeof(and_val_buf), "0x%02X", (uint8_t)rule.and_value);
     } else if (af == FilterField::SNR) {
@@ -456,12 +543,10 @@ static int formatRuleLine(const FilterRule &rule, uint8_t idx, char *buf, int bu
   }
 
   // Build source AND suffix
-  char src_buf[32] = "";
+  char src_buf[56] = ""; // " and source" + 4 x " 0xNNNNNN"
   if (rule.source_hash_count > 0) {
     int pos = snprintf(src_buf, sizeof(src_buf), " and source");
-    for (uint8_t i = 0; i < rule.source_hash_count && pos < (int)sizeof(src_buf) - 5; i++) {
-      pos += snprintf(src_buf + pos, sizeof(src_buf) - pos, " 0x%02X", rule.source_hashes[i]);
-    }
+    formatSourceIds(rule, src_buf, pos, (int)sizeof(src_buf));
   }
 
   // Build scope AND suffix
@@ -590,12 +675,27 @@ void ChannelFilter::_listRules(char *reply, uint8_t page, bool is_remote, uint8_
 // ---------------------------------------------------------------------------
 
 void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs, ClientInfo *sender) {
+  loop(fs);  // A late confirm cannot revive an expired edit.
   if (!args) args = ""; // guard against null input
   bool is_remote = (sender != nullptr);
   FilterParseResult res = parseFilterCommand(args);
 
   if (res.error != FilterParseError::OK) {
     snprintf(reply, 80, "%s", filterParseErrorStr(res.error));
+    return;
+  }
+
+  if (res.command == FilterCommand::CONFIRM) {
+    if (!_pending) {
+      snprintf(reply, 80, "Err - nothing to confirm");
+      return;
+    }
+    if (!save(fs)) {
+      strcpy(reply, "Err - filter save failed, still pending");
+      return;
+    }
+    _pending = false;
+    snprintf(reply, 80, "OK - filter changes saved");
     return;
   }
 
@@ -606,13 +706,14 @@ void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs,
       return;
     }
     _active = res.target_profile - 1;
-    save(fs);
     snprintf(reply, 80, "OK - active profile: %d", res.target_profile);
+    _commit(fs, is_remote, true, reply);
     return;
   }
 
   if (res.command == FilterCommand::GET_PROFILE) {
     snprintf(reply, 80, "active profile: %d", _active + 1);
+    if (_pending) _appendPendingNote(reply);
     return;
   }
 
@@ -623,6 +724,8 @@ void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs,
 
   // All other commands operate on the target profile
   FilterProfileSerializer *prof = _getProfile(res.target_profile);
+  bool on_active = (prof == &_profiles[_active]);
+  bool affects_active = false;   // set by commands that can change how the active profile filters
 
   switch (res.command) {
   case FilterCommand::ADD: {
@@ -631,10 +734,23 @@ void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs,
       snprintf(reply, 80, "Err - rules full (max %d)", MAX_FILTER_RULES);
       return;
     }
-    prof->getRules()[slot] = res.rule;
-    save(fs);
+    prof->getRules()[slot] = res.rule;   // added disabled — cannot change filtering yet
     snprintf(reply, 80, "OK - rule %d added (profile %d)", slot,
              res.target_profile == 0 ? _active + 1 : res.target_profile);
+    break;
+  }
+  case FilterCommand::EDIT: {
+    uint8_t id = res.rule_id;
+    FilterRule &old = prof->getRules()[id];
+    if (!old.in_use) {
+      snprintf(reply, 80, "Err - rule %d not in use", id);
+      return;
+    }
+    bool was_enabled = old.enabled;
+    old = res.rule;
+    old.enabled = was_enabled;               // keep on/off state, so no disable/enable round trip
+    affects_active = on_active && was_enabled;
+    snprintf(reply, 80, "OK - rule %d updated (%s)", id, was_enabled ? "enabled" : "disabled");
     break;
   }
   case FilterCommand::DEL: {
@@ -644,7 +760,7 @@ void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs,
       return;
     }
     memset(&prof->getRules()[id], 0, sizeof(FilterRule));
-    save(fs);
+    affects_active = on_active;
     snprintf(reply, 80, "OK - rule %d deleted", id);
     break;
   }
@@ -655,7 +771,7 @@ void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs,
       return;
     }
     prof->getRules()[id].enabled = false;
-    save(fs);
+    affects_active = on_active;
     snprintf(reply, 80, "OK - rule %d disabled", id);
     break;
   }
@@ -666,26 +782,29 @@ void ChannelFilter::handleCommand(const char *args, char *reply, FILESYSTEM &fs,
       return;
     }
     prof->getRules()[id].enabled = true;
-    save(fs);
+    affects_active = on_active;
     snprintf(reply, 80, "OK - rule %d enabled", id);
     break;
   }
   case FilterCommand::CLEAR:
     prof->reset();
-    save(fs);
+    affects_active = on_active;
     snprintf(reply, 80, "OK - profile %d cleared",
              res.target_profile == 0 ? _active + 1 : res.target_profile);
     break;
   case FilterCommand::MODE:
     prof->setMode(res.mode);
-    save(fs);
+    affects_active = on_active;
     snprintf(reply, 80, "OK - profile %d mode: %s",
              res.target_profile == 0 ? _active + 1 : res.target_profile,
              res.mode == FilterMode::DROP ? "drop" : "allow");
     break;
   default:
-    break;
+    return;
   }
+
+  // Only reached by commands that changed state (errors return early above)
+  _commit(fs, is_remote, affects_active, reply);
 }
 
 #endif // PACKET_FILTER

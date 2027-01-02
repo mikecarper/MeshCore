@@ -6405,7 +6405,7 @@ worked moderation examples, see [Flood Filtering and Moderation](flood_filtering
 - `get fr[.<n>]` (numbered form returns a complete short setter for copying)
 - `set fr[.<n>] <type> [h=<range>] [m=r|b|c|bc] [c=<channel>] [pb=any|1|2|2+|3] <d|s=<scope>|r=<region>|q=<N>|r|s> [...]`
 - `del fr.<n>` or `del fr all`
-- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [appid=<id>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [by=src|dst|pair|channel] [priority=<0-255>] [tx=slow] [suspend=tempradio]`
+- `set flood.rule[.<n>] type=<type> [mode=radio|bridge|cross|bridge,cross] [hops=<range>] [channel=<channel>] [appid=<id>] [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [advtype=<node-type>] [hashbytes=any|1|2|2+|3] [prefix=<path-prefix>] [in=<input-scope>] <drop|scope=<name>|region=<name>|rate=<N>/min|retry|stop> [by=src|dst|pair|channel] [priority=<0-255>] [tx=slow] [suspend=tempradio]`
 - `del flood.rule.<n>`
 - `del flood.rule all`
 - `get flood.filter`
@@ -6496,6 +6496,9 @@ permitted slot range; numbered getters show rows without compact-list truncation
   recent; both require exactly the chain. Commas may replace `>`.
   Each ID must use the packet's complete hash width. Direct paths and TRACE
   SNR bytes never match. `path=blacklist` remains the separate unordered table.
+- `advtype=none|chat|repeater|room|sensor` matches the advertised node
+  type. For example, `set flood.rule type=advert advtype=sensor drop`
+  blocks forwarding sensor adverts. You can also specify a name or key.
 - `name=` and `pubkey=` require `type=advert`. Use
   `set flood.rule type=advert name="^MDJ.$" drop` for MDJ plus one ASCII
   character or `set flood.rule type=advert name="^MDJ.*" drop` for every

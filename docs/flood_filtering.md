@@ -576,7 +576,7 @@ The extended form is:
 set flood.rule[.<slot>] type=<type> [mode=radio|bridge|cross|bridge,cross]
     [hops=<range>] [channel=<channel>] [appid=<id>] [hashbytes=any|1|2|2+|3]
     [prefix=<ID[,ID...]>|path=[^]ID>ID...[$]] [in=<input-scope>]
-    [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>]
+    [name=<advert-name-or-pattern>] [pubkey=<advert-key-or-prefix>] [advtype=<node-type>]
     [sender=<pattern>] [text=<pattern>] [len=<range>] [route=flood|direct|any]
     [battery=<percent-range>] [prob=<1-100>] [enabled=on|off]
     <action> [rate=<N>/min] [by=src|dst|pair|channel]
@@ -782,6 +782,11 @@ Choose **one** rule for the names you want to stop forwarding.
 | MDJ plus exactly one ASCII character | `set flood.rule type=advert name="^MDJ.$" drop` |
 | Any name starting with MDJ, including MDJ and MDJ12 | `set flood.rule type=advert name="^MDJ.*" drop` |
 | Any name from an origin whose public key starts with 8F0E8036 | `set flood.rule type=advert pubkey=8F0E8036 drop` |
+| Sensor adverts from a specific key prefix | `set flood.rule type=advert advtype=sensor pubkey=8F0E8036 drop` |
+
+Use `advtype=none|chat|repeater|room|sensor` with `type=advert` to match
+the node type in the advert. An advert must match every specified field.
+The type is a claim by the sender and provides no authentication.
 
 Plain names match the entire name, including spaces and punctuation. Matching
 is case-sensitive. A leading `^` or `(?i)` selects the [pattern syntax](#content-patterns).

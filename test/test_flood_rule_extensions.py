@@ -351,6 +351,28 @@ static void storage() {
       assert(!readFields(corrupt, loaded));
     }
   }
+  for (const char* input : {"advtype=none", "pubkey=0123 advtype=repeater", "advtype=sensor name=^ABC$"}) {
+    Fields adv = parse(input);
+    assert(adv.advert && adv.advtype_set && hasFields(adv));
+    bytes.clear();
+    assert(writeFields(writer, adv) && bytes[7] == 0x88);
+    ByteReader saved{bytes};
+    assert(readFields(saved, loaded) && sameFields(loaded, adv));
+    StringWriter restored; appendFields(restored, loaded, true);
+    assert(sameFields(loaded, parse(restored.text.c_str())));
+    mesh::Packet pkt;
+    pkt.header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_ADVERT << PH_TYPE_SHIFT);
+    pkt.payload_len = 104;
+    pkt.payload[0] = 1; pkt.payload[1] = 0x23;
+    pkt.payload[100] = ADV_NAME_MASK | adv.app_id;
+    memcpy(pkt.payload + 101, "ABC", 3);
+    assert(matchesContent(loaded, &pkt, nullptr, 0));
+    pkt.payload[100] ^= 1;
+    assert(!matchesContent(loaded, &pkt, nullptr, 0));
+    ByteReader corrupt{bytes};
+    corrupt.bytes[bytes.size()-2] = 5;
+    assert(!readFields(corrupt, loaded));
+  }
   for (const char* input : {"appid=0", "appid=0X01d0", "appid=65535 battery=0-49 by=channel"}) {
     Fields app = parse(input);
     assert(app.app_id_set && hasFields(app) && !sameFields(app, Fields{}));

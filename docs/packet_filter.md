@@ -2,30 +2,13 @@
 <p class="meshcore-hosted-doc-link"><a href="https://mikecarper.github.io/MeshCore/packet_filter/">View this page on MeshCore Docs</a>.</p>
 <!-- meshcore-hosted-doc-link:end -->
 
-<!-- PowerSaving variant -->
-# MeshCore Repeater — Packet Filter Engine
+# Repeater packet filter
 
-The filter engine allows fine-grained control over which packets a repeater forwards. Rules are evaluated in order — the first matching rule wins. If no rule matches, the default policy (`mode`) applies.
+The PowerSaving packet filter is available on expanded ESP32 repeater builds that require PSRAM. Run `filter profile` as an administrator to check your build. The [Filter Builder](packet_filter_builder.html) generates commands for this engine. Custom builds can select `PACKET_FILTER=1` or `PACKET_FILTER=0`.
 
-The engine supports two independent profiles. Only the active profile evaluates packets. Profiles and the active selection survive reboot.
+The first matching rule determines whether to drop a packet from forwarding. An allow decision still goes through the normal Cascade [forwarding rules](flood_filtering.md) and battery controls. A local login or command addressed to the repeater is handled independently. To control access, use the repeater's access settings.
 
-Rules are stored in `/filter_rules.json`. If the format changes between firmware versions, the file is automatically discarded and rules start fresh. A legacy `/filter_rules.bin` file is migrated automatically on first boot and then deleted.
-
----
-
-## Build flag
-
-The filter is compiled in with `-D PACKET_FILTER=1`, which is set in `[arduino_base]` in the main `platformio.ini`.
-
-To leave it out completely (no code, no RAM, no `filter` CLI command), add `-D PACKET_FILTER=0` to the `build_flags` of a board or env. The later `-D` wins. A build where `PACKET_FILTER` is not defined at all also leaves the filter out.
-
----
-
-## Filter Builder
-
-`packet_filter_builder.html` is a single-file web page that builds the rules from menus and outputs the `filter` commands ready to paste. Open it in a browser; no install or server is needed. It enforces the limits listed below, can save/open setups as JSON, calculates channel hashes from a `#name`, and (in Chrome or Edge) can read the current rules from a repeater over USB.
-
----
+Each profile has eight rule slots. The active selection and both profiles share `/filter_rules.json`. Re-enter rules from older binary files. The confirmation timer applies only to the `filter` commands below. Existing `flood.rule` and `flood.filter` commands save as before.
 
 ## Profiles
 
@@ -47,6 +30,7 @@ All commands are prefixed with `filter`. Commands operate on the active profile 
 |---|---|
 | `filter add <action> <field> [<op> <value>] [and ...]` | Add rule to active profile |
 | `filter 1 add ...` / `filter 2 add ...` | Add rule to specific profile |
+| `filter edit <id> <action> <field> ...` | Replace a rule in place — same syntax as `add` |
 | `filter del <id>` | Delete rule by ID |
 | `filter disable <id>` | Temporarily disable a rule |
 | `filter enable <id>` | Re-enable a disabled rule |
@@ -56,9 +40,52 @@ All commands are prefixed with `filter`. Commands operate on the active profile 
 | `filter mode <allow\|drop>` | Set default policy for active profile |
 | `filter 1 mode drop` / `filter 2 mode allow` | Set mode for specific profile |
 | `filter set profile <1\|2>` | Switch active profile |
-| `filter profile` | Show active profile number |
+| `filter profile` | Show active profile number (and any unconfirmed change) |
+| `filter confirm` | Save a remote change to the active profile — see below |
 
 > Rules are added **disabled** by default. Use `filter enable <id>` to activate them.
+
+> A command with extra or misplaced text returns an error and changes nothing. The profile number goes right after `filter`: `filter 2 clear`, not `filter clear 2`.
+
+### Editing a rule
+
+`filter edit <id>` replaces rule `<id>` with a new rule, written exactly as after `filter add`. The rule keeps its ID, its place in the order and its on/off state, so there is no need to delete it, add it again and enable it.
+
+```
+filter list
+0 allow repeater
+1 drop payload eq grptxt
+filter edit 1 drop payload eq grptxt and hops gt 2
+OK - rule 1 updated (enabled)
+```
+
+Tip: copy the rule from `filter list` (leave out the ID and any `*`) and change what you need. `filter 2 edit <id> ...` edits a rule in profile 2. Editing an empty slot gives `Err - rule <id> not in use`.
+
+---
+
+## Confirming remote changes
+
+Remote changes to the active forwarding policy take effect immediately in RAM. Test the intended route before saving.
+
+- If you still get replies, send `filter confirm` within 5 minutes. The change is then saved.
+- Without `filter confirm`, the repeater goes back to the saved rules after 5 minutes.
+- A restart before `filter confirm` also goes back to the saved rules, because nothing was written to flash.
+
+```
+filter enable 0
+OK - rule 0 enabled
+Not saved: 'filter confirm' within 300s
+filter confirm
+OK - filter changes saved
+```
+
+Commands that are held: `set profile`, and `mode`, `enable`, `disable`, `del` and `clear` on the active profile, plus `edit` of an enabled rule on the active profile. While a change is held, every further remote change is held too and restarts the 5-minute window, so one `filter confirm` at the end of a batch is enough.
+
+Saved at once over the remote CLI, when nothing is held: `add` (new rules are added disabled), `edit` of a disabled rule, and changes to the profile that is not active.
+
+Commands on the local USB console are always saved at once and end any hold, because the USB console is never filtered. `filter profile` shows the time left while a change is held.
+
+The time can be changed at build time with `-D FILTER_CONFIRM_TIMEOUT_MS=<ms>` (default `300000`).
 
 ---
 
@@ -77,14 +104,15 @@ All commands are prefixed with `filter`. Commands operate on the active profile 
 |---|---|---|---|
 | `route` | Route type | `eq` `neq` | |
 | `payload` | Payload type | `eq` `neq` `gt` `lt` | |
-| `hops` | Number of hops | `eq` `neq` `gt` `lt` | |
+| `hops` | Number of entries in the path: hops passed for flood and trace packets, hops left for other direct packets | `eq` `neq` `gt` `lt` | |
 | `pathsize` | Path hash size in bytes (1–3) | `eq` `neq` `gt` `lt` | |
-| `path` | Last hop repeater hash | `eq` `neq` | OR-list; primary field only |
+| `path` | Last repeater in the path: for flood packets the one it was heard from, for direct packets the last one before the destination (not meaningful for `trace`) | `eq` `neq` | OR-list; primary field only |
 | `channel` | Channel hash byte | `eq` `neq` | OR-list; GRP_TXT/GRP_DATA only; primary field only |
 | `snr` | SNR in whole dB | `eq` `neq` `gt` `lt` | Prefer over `rssi` for flood packets |
 | `rssi` | RSSI in dBm | `eq` `neq` `gt` `lt` | May be inaccurate for delayed flood packets |
 | `repeater` | Management payload types | *(no op/value)* | Primary field only; see below |
 | `scope` | Named region (transport scope) | *(no op)* | Case-sensitive name |
+| `advtype` | Node type announced in an advert | `eq` `neq` `gt` `lt` | Adverts only; `nodetype` is accepted as an alias; see below |
 
 ---
 
@@ -112,7 +140,7 @@ filter add <action> <field> [<op> <value>] [and <field> <op> <value>] [and sourc
 | AND keyword | Description |
 |---|---|
 | `and <field> <op> <value>` | Scalar field — maximum one per rule |
-| `and source <hash> [...]` | OR-list of 1-byte sender hashes from `payload[1]` |
+| `and source <id> [...]` | OR-list of sender ids, 1–3 bytes each (start of the sender's public key) |
 | `and scope <name>` | Named region — packet must belong to this scope |
 
 **Restrictions:**
@@ -120,8 +148,18 @@ filter add <action> <field> [<op> <value>] [and <field> <op> <value>] [and sourc
 - The scalar AND field must differ from the primary field
 - `source` and `scope` can be combined freely with any primary field and with each other
 
+**`advtype` as AND condition:** `advtype` is a scalar field, so it can be the one scalar AND condition, e.g. `and advtype eq chat`.
+
 **`source` check coverage:**
-Checks `payload[1]` as src_hash for: `req`, `resp`, `txt`, `anonreq`, `path`. Auto-passes for every other payload type, including `advert`, `ack`, `ctrl`, `grptxt` and `grpdata` (no src_hash in payload).
+
+| Payload type | Sender in packet | Bytes compared |
+|---|---|---|
+| `anonreq` | Full public key (`payload[1..32]`) | All bytes of the id (1–3) |
+| `advert` | Full public key (`payload[0..31]`) | All bytes, **only for 2- and 3-byte ids**. With 1-byte ids adverts auto-pass (unchanged behaviour, so `allow repeater and source 0xNN` still lets every advert through) |
+| `req`, `resp`, `txt`, `path` | 1-byte src_hash (`payload[1]`) | First byte only, whatever the id length |
+| everything else (`ack`, `ctrl`, `grptxt`, `grpdata`, …) | None | Auto-pass |
+
+The 1-byte src_hash in `req`/`resp`/`txt`/`path` is fixed by the packet format (`PATH_HASH_SIZE = 1`) and does not follow the mesh's 1/2/3-byte path hash setting. A source condition on those types also hits every other node with the same first public-key byte.
 
 ---
 
@@ -152,6 +190,26 @@ filter add allow payload eq grptxt and scope myregion  ← scope as AND conditio
 ```
 
 Only matches scoped packets (`tflood`/`tdirect`). Direct packets (`direct`/`flood`) have no transport scope and auto-pass the scope AND condition.
+
+---
+
+## `advtype` field
+
+`advtype` (advert type) was called `nodetype` in earlier versions. `nodetype` is still accepted as an alias, but `filter list` shows `advtype`.
+
+Matches the node type a node announces in its advert: the low nibble of the flags byte, the first byte of the advert's app data (`payload[100]`, after the 32-byte public key, 4-byte timestamp and 64-byte signature). Values follow `ADV_TYPE_*` in `helpers/AdvertDataHelpers.h`.
+
+Only `advert` packets can match. Every other payload type, and an advert with no app data, never matches — also with `neq`. So `advtype neq repeater` means "adverts from nodes that are not repeaters", not "everything except repeater adverts".
+
+```
+filter add drop advtype eq chat and hops gt 2   ← drop chat-node adverts from more than 2 hops away
+filter add drop advtype eq sensor               ← drop all sensor adverts
+filter add allow advtype eq repeater            ← let repeater adverts through a lockdown
+```
+
+> Cascade applies these rules to forwarding. An advert dropped here can still appear in the local neighbours list.
+
+> On an `advtype` rule, `and source` needs 2- or 3-byte ids. With a 1-byte id it always passes, so the rule hits that node type from every sender: `filter add drop advtype eq chat and source 0xA1B2C3`.
 
 ---
 
@@ -186,6 +244,18 @@ Only matches scoped packets (`tflood`/`tdirect`). Direct packets (`direct`/`floo
 
 Numeric values are also accepted, e.g. `5` or `0x05`.
 
+### `advtype` values
+
+| Token | Constant | Node |
+|---|---|---|
+| `none` | `ADV_TYPE_NONE` (0) | No type set |
+| `chat` | `ADV_TYPE_CHAT` (1) | Chat node / companion |
+| `repeater` | `ADV_TYPE_REPEATER` (2) | Repeater |
+| `room` | `ADV_TYPE_ROOM` (3) | Room server |
+| `sensor` | `ADV_TYPE_SENSOR` (4) | Sensor |
+
+Numeric values 0–15 are also accepted, for future node types. `filter list` shows types 5–15 as numbers.
+
 ### `path` values
 
 OR-list of hex strings. Hash size is auto-detected from character count:
@@ -206,7 +276,7 @@ filter add drop path eq ABBA CDCD       ← any of two 2-byte hashes
 
 ### `channel` values
 
-OR-list of hex bytes, with or without `0x` prefix. Only applies to `grptxt` and `grpdata`.
+OR-list of hex bytes, with or without `0x` prefix (never decimal). Only applies to `grptxt` and `grpdata`.
 
 ```
 filter add drop channel eq 0xAB
@@ -215,12 +285,16 @@ filter add drop channel eq 0x81 0x11 0x22
 
 ### `source` values
 
-OR-list of 1-byte hex hashes (sender hash from `payload[1]`). Up to 4 entries.
+OR-list of up to 4 sender ids in hex. An id is the first 1, 2 or 3 bytes of the sender's public key. All ids in one rule must have the same size (otherwise `Err - mixed hash sizes in rule`).
 
 ```
 filter add allow repeater and source 0x6D
 filter add allow repeater and source 0xAA 0xBB 0xCC 0xDD
+filter add drop payload eq anonreq and source 0xA1B2C3
+filter add drop payload eq advert and source 0xA1B2C3 0x0F1E2D
 ```
+
+A longer id hits fewer nodes by mistake, but only where the packet carries more than one byte of the sender (see the coverage table above). For `req`, `resp`, `txt` and `path` only the first byte is compared, whatever the id length.
 
 ### `snr` values
 
@@ -284,6 +358,20 @@ filter add drop payload eq txt and source 0xBB
 
 > `source` cannot single out a sender of group messages: `grptxt`/`grpdata` carry no readable sender hash, so the condition passes for all of them.
 
+### Stop forwarding anonymous requests from one source
+```
+filter add drop payload eq anonreq and source 0xA1B2C3
+```
+
+An anonymous request carries the sender’s public key. A three-byte prefix can match more than one sender. This rule still allows requests addressed directly to this repeater.
+
+### Block a node's adverts
+```
+filter add drop payload eq advert and source 0xA1B2C3
+```
+
+Use a 2- or 3-byte id: with a 1-byte id the source condition auto-passes on adverts and the rule would drop every advert.
+
 ### Allow a private channel through a lockdown
 ```
 filter add allow channel eq 0xBB
@@ -299,6 +387,8 @@ filter 2 enable 1
 filter set profile 2
 ```
 
+Over the remote CLI, send `filter confirm` after `filter set profile 2` once you see that you still get replies. The same goes for `filter set profile 1`.
+
 Return to normal:
 ```
 filter set profile 1
@@ -310,6 +400,11 @@ filter 2 add drop payload eq grptxt
 filter 2 mode drop
 filter 2 list
 filter 2 clear
+```
+
+### Stop distant chat-node adverts but keep repeater adverts
+```
+filter add drop advtype eq chat and hops gt 3
 ```
 
 ### Combined AND conditions
@@ -339,13 +434,14 @@ Per rule keys:
 | Key | Field |
 |---|---|
 | `act` | Action (0=drop, 1=allow) |
-| `fld` | Field (0=route 1=payload 2=hops 3=pathsize 4=path 5=channel 6=snr 7=rssi 8=repeater 9=scope) |
+| `fld` | Field (0=route 1=payload 2=hops 3=pathsize 4=path 5=channel 6=snr 7=rssi 8=repeater 9=scope 10=advtype) |
 | `op` | Operator (0=eq 1=neq 2=gt 3=lt) |
 | `val` | Scalar value |
-| `af` / `aop` / `av` | Scalar AND field / operator / value |
+| `af` / `aop` / `av` | Scalar AND field / operator / value (`af` 255 = none) |
 | `ch` / `ch_n` | Channel hashes (4-byte blob) / count |
 | `path` / `pl` / `pn` | Path hashes (12-byte blob) / hash length / count |
-| `src` / `src_n` | Source hashes (4-byte blob) / count |
+| `src` / `src_n` | First byte of each source id (4-byte blob) / count |
+| `srt` / `sl` | Bytes 2–3 of each source id (8-byte blob) / id length (missing or 0 = 1 byte) |
 | `scn` | Scope name (string, max 15 chars, case-sensitive) |
 | `en` / `use` | Enabled / in use (true/false) |
 
@@ -360,7 +456,8 @@ Per rule keys:
 | Maximum scalar AND conditions per rule | 1 |
 | Maximum path hashes per rule | 4 |
 | Maximum channel hashes per rule | 4 |
-| Maximum source hashes per AND condition | 4 |
+| Maximum source ids per AND condition | 4 |
+| Source id size | 1, 2 or 3 bytes — all ids in a rule must be the same size |
 | Path hash size | 1, 2 or 3 bytes — all hashes in a rule must be the same size |
 | Scope name length | Max 15 characters, case-sensitive |
 | `path` / `channel` / `repeater` / `scope` as scalar AND field | Not supported |

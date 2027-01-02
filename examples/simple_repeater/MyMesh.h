@@ -154,6 +154,7 @@
 #endif
 #include <helpers/TxtDataHelpers.h>
 #include <helpers/RegionMap.h>
+#include "ChannelFilter.h"
 #include <helpers/RoutingPolicy.h>
 #include "RateLimiter.h"
 
@@ -479,6 +480,9 @@ class MyMesh : public mesh::Mesh, public CommonCLICallbacks
   uint8_t reply_path_len;
   TransportKeyStore key_store;
   RegionMap region_map, temp_map;
+#if PACKET_FILTER
+  ChannelFilter _filter;
+#endif
   RegionEntry* load_stack[8];
   RegionEntry* recv_pkt_region;
   bool recv_pkt_regionless_scope_set;

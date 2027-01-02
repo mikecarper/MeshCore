@@ -1264,6 +1264,10 @@ bool MyMesh::floodChannelDataHopApplies(const mesh::Packet* packet) const {
 bool MyMesh::allowPacketForward(const mesh::Packet *packet) {
   if (!packet || batt_fwd_suspended) return false;
   if (!_cli.batteryAllowsForward(packet)) return false;
+#if PACKET_FILTER
+  // A PowerSaving allow can never bypass Cascade limits or local access control.
+  if (_filter.evaluate(packet, (int16_t)_radio->getLastRSSI(), &region_map)) return false;
+#endif
   if (_prefs.disable_fwd && !(_prefs.trace_when_repeat_off == 1 && packet
       && packet->isRouteDirect() && packet->getPayloadType() == PAYLOAD_TYPE_TRACE)) return false;
 #if MESH_ENABLE_FLOOD_PROFILE_POLICY
@@ -13841,6 +13845,17 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, ClientInfo* sender, char *
     return;
   }
 
+#if PACKET_FILTER
+  if (!strncmp(command, "filter ", 7)) {
+    if (sender && !sender->isAdmin()) {
+      strcpy(reply, "Err - not permitted");
+      return;
+    }
+    _filter.handleCommand(command + 7, reply, *_fs, sender);
+    return;
+  }
+#endif
+
   if (strncmp(command, "batcontrol", 10) == 0 && (command[10] == 0 || command[10] == ' ')) {
     if (sender && !sender->isAdmin()) {
       strcpy(reply, "Err - not permitted");
@@ -14531,6 +14546,9 @@ void MyMesh::loop() {
 #endif
   // Check radio FIRST to ensure we don't miss incoming packets
   // MQTT processing runs in a separate FreeRTOS task on Core 0, so we don't call bridge.loop() here
+#if PACKET_FILTER
+  _filter.loop(*_fs);
+#endif
   mesh::Mesh::loop();
 #if MESH_WARM_RX_REFRESH
   if (_radio && _radio->isAGCMaintenanceActive()) return;
