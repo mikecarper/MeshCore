@@ -64,6 +64,8 @@ struct Chip {
  int16_t restoreLfClock(){int rc=configLfClock(0);if(!rc)_lfClockRestoreNeeded=false;return rc;}
  int16_t stageMode(int,RadioModeConfig_t*){assert(!busy);++spi;++stages;irq=0;return 0;}
  int16_t startReceive(){assert(!busy);++spi;++resumes;mode=reentry_mode;irq=0;return rx_error;}
+ unsigned scan_resumes=0;
+ int16_t resumeScanReceive(){assert(!busy);++spi;++scan_resumes;return rx_error;}
  int16_t setPreambleLength(size_t){return 0;}
  int16_t getLoRaRxHeaderInfo(uint8_t*,bool* crc){*crc=true;return 0;}
 #include "LRxxxxAGCChip.inc"
@@ -117,14 +119,14 @@ struct Pram:Radio {
  bool _agc_pram_paused=false,_agc_pram_restore_owned=false;
  bool _agc_pram_cold_restore_owned=false,_agc_pram_cold_tried=false;
  bool _agc_pram_arm_issued=false;
- bool _scan_retune=false;
+ bool _scan_retune=false,_scan_tuple_applied=false,_scan_tuple_owned=false;
  bool _lab_resume_pending=false;uint32_t _lab_resume_at=0;
  uint32_t _agc_pram_generations[2]={0,0};
  bool _lab_scan_active=true,_lab_uncertain=false,_lab_pram_loaded=true,fail_resume=false,busy_resume=false;
  struct {bool enabled_=true,blocked=false;bool enabled()const{return enabled_;}void block(mesh::w12pram::AutoPolicy::Reason){blocked=true;}}_lab_auto;
  struct {bool hooked=true;}_lab_status;
  unsigned pauses=0,starts=0,cold_resets=0;
- void invalidateScanTuple(){}
+ void invalidateScanTuple(){_scan_tuple_owned=false;}
  int16_t recordApply(mesh::lr2021::ApplyStatus::Stage,int16_t result){return result;}
  mesh::RadioParamApplyResult pause_result=mesh::RadioParamApplyResult::APPLIED;
  mesh::RadioParamApplyResult labPauseScanner(bool,uint8_t){++pauses;if(pause_result==mesh::RadioParamApplyResult::APPLIED)_lab_scan_active=false;return pause_result;}
@@ -155,6 +157,14 @@ static void cycle(Radio& r,Chip& chip){
 int main(){
  mesh::MainBoard board;
 #if MC_LR_AGC_2021
+ {Chip c;Pram r(c,board);
+  r._scan_retune=r._scan_tuple_applied=r._scan_tuple_owned=true;
+  c.rx_error=-93;
+  assert(r.startReceiveMode()==-93&&c.scan_resumes==1&&!c.standbys&&!c.resumes);
+  c.rx_error=0;r._scan_retune=false;
+  assert(!r.startReceiveMode()&&!r._scan_tuple_owned&&c.standbys==1&&c.resumes==1);
+  r._scan_retune=true;
+  assert(!r.startReceiveMode()&&c.scan_resumes==1&&c.standbys==2&&c.resumes==2);}
  {Chip c;c.clear_error=-91;Radio r(c,board);r._rxps_pulse.request(micros());assert(r.startAGCPulse());
   assert(c.clears==1&&!c.stages&&!c.module.writes&&r._rxps_pulse.failed_step==RxpsPulse::Step::Stage);}
 #endif

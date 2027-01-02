@@ -4769,6 +4769,9 @@ apply_rak_full_size_profile() {
         # the Full image keeps the entire S140 recovery area.
         use_rak_raw_bme680
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_RX_DELAY=1 -DMESH_COMPACT_RX_EXP=1"
+        # Keep Thumb branches in these Full builds to leave space for
+        # the SD06 markers and EndF below the S140 recovery copy.
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fno-if-conversion"
         # Allow compact switch tables with the larger raw-NOR rollback path.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fjump-tables -ftree-switch-conversion -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
         # Reuse bounded GPS math to keep the full sensor image inside OTAFIX.

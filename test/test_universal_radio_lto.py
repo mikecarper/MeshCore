@@ -298,6 +298,8 @@ printf '%s\n%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_EXTRA_SCRIPTS"
                 for prefix in ("$PROJECT_PACKAGES_DIR/framework-arduinoespressif32", "$BUILD_DIR"):
                     self.assertEqual(f"-fmacro-prefix-map={prefix}/=" in flags, target in selected)
                 self.assertEqual("-D MESH_CLI_SHARE_ERROR_PREFIXES=1" in flags, pack)
+                for flag in ("MESH_STM32_COMPACT_RX_DELAY=1", "MESH_COMPACT_RX_EXP=1"):
+                    self.assertEqual(flag in flags.split(), target == "env:Tbeam_repeater_observer_mqtt")
                 if target == "env:Tbeam_repeater_observer_mqtt":
                     for flag in ("-fno-tree-pre", "-fno-tree-dominator-opts",
                                  "-fno-tree-slsr", "-fno-code-hoisting"):
