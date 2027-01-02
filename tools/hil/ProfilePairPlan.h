@@ -1,8 +1,8 @@
 #pragma once
 #include <stdint.h>
 // HIL-only SF7/62.5 + SF8/500 plan. Explicit 32 on both transmitters and RX;
-// no inherited 88-symbol override. Same asymmetric visits as production with
-// a nominal 600 us/hop and bounded loop allowances (not added delays).
+// no inherited 88-symbol override. Preserve the original bench visits with
+// a nominal 600 us/hop independently of production's adaptive scan timing.
 struct PairProfile { unsigned sf; float bw; };
 static constexpr PairProfile pairProfiles[2]={{7,62.5f},{8,500.0f}};
 static constexpr bool pairPlanSupported(unsigned loopUs,unsigned slowExtraUs) {
