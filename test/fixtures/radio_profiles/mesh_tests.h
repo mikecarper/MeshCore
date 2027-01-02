@@ -819,22 +819,29 @@ TEST(RadioProfiles, CrossPolicyAndReceiveOnlyMatrix) {
   }
 }
 
-TEST(RadioProfiles, AutomaticPreamblesUseSelfTestedSwitchingMargin) {
+TEST(RadioProfiles, AutomaticPreamblesStayStableAcrossLocalSwitchCalibration) {
   DualProfileTestRadio radio;
   auto& p = radio.config;
+  // Radio2 covers six primary symbols, two 8192 us retunes and two
+  // eight-symbol acquisition windows, rounded up to eight chirps.
+  const uint16_t expected[] = {128, 72, 48};
+  for (int sf = 7; sf <= 9; ++sf) {
+    p.secondary.params.sf = sf;
+    EXPECT_EQ(expected[sf-7], p.preamble(1, 32));
+    EXPECT_EQ(32, p.preamble(0, 32));
+  }
   for (unsigned i = 0; i < p.SwitchTestSamplesPerDirection; ++i) {
     p.sampleSwitch(0, 1, 545); p.sampleSwitch(1, 0, 545);
   }
   EXPECT_EQ(600, p.switchBudgetUs());
   EXPECT_EQ(0, p.LoopBudgetUs);
-  const uint16_t expected[] = {64, 40, 32};
   for (int sf = 7; sf <= 9; ++sf) {
     p.secondary.params.sf = sf;
     EXPECT_EQ(expected[sf-7], p.preamble(1, 32));
     EXPECT_EQ(32, p.preamble(0, 32));
     EXPECT_EQ(0, p.preamble(1, 32) % 8);
-    EXPECT_EQ(9421, p.listenUs(0));
-    EXPECT_EQ(22147, p.listenUs(1));
+    EXPECT_EQ(8 * 2048U, p.listenUs(0));
+    EXPECT_EQ(8U * (256U << (sf - 7)), p.listenUs(1));
     EXPECT_LE(2 * (p.listenUs(0) + p.listenUs(1) + 2 * p.switchBudgetUs() + p.LoopBudgetUs),
         p.preamble(0, 32) * p.symbolUs(p.primary));
     EXPECT_LE(p.listenUs(1) + 2 * p.switchBudgetUs() + p.LoopBudgetUs
@@ -855,10 +862,14 @@ TEST(RadioProfiles, SlowerProfileDeterminesOrderAndFasterReceiveWindow) {
   EXPECT_EQ(0, p.slowerProfile());
   std::swap(p.primary, p.secondary.params);
   EXPECT_EQ(1, p.slowerProfile());
-  EXPECT_EQ(9421, p.listenUs(1));
-  EXPECT_EQ(22147, p.listenUs(0));
+  EXPECT_EQ(8 * 2048U, p.listenUs(1));
+  EXPECT_EQ(8 * 256U, p.listenUs(0));
   p.secondary.params.preamble = 40;
-  EXPECT_EQ(30339, p.listenUs(0));
+  EXPECT_EQ(8 * 256U, p.listenUs(0)); // spare time does not extend the fast visit
+  p.secondary.params.preamble = 16;
+  EXPECT_TRUE(p.automaticPreambleFits());
+  EXPECT_EQ(8 * 2048U - 2 * 600U - 8 * 256U, p.listenUs(1));
+  EXPECT_EQ(8 * 256U, p.listenUs(0));
   p.secondary.params.preamble = 8;
   EXPECT_FALSE(p.automaticPreambleFits()); // no safe time for the faster channel
 }
