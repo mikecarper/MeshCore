@@ -549,6 +549,9 @@ class RxPowerSavingRuntimeTests(unittest.TestCase):
                 source = production_source()
                 wrapper = (ROOT / f"src/helpers/radiolib/{driver}Wrapper.h").read_text()
                 stop = body(wrapper, "int16_t stopDutyCycleHardware()").replace(" override", "")
+                if driver == "CustomSX1262":
+                    stop += "\n  bool _rxps_timeout_active = false;\n" + body(wrapper, "int16_t clearRxpsTimeout()")
+                    source = source.replace("  } physical{this};", "    int16_t setRxSymbolTimeout(uint8_t) { return 0; }\n  } physical{this};")
                 source = source.replace(body(source, "int16_t stopDutyCycleHardware()"), stop)
                 source = source.replace("  Physical* _radio", f"  using {driver} = Physical;\n  Physical* _radio")
                 source = source.replace("  } physical{this};", """

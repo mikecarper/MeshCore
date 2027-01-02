@@ -113,6 +113,22 @@ static bool error(const std::string& reply) {
   return reply.find("Error") != std::string::npos || reply.find("ERROR") != std::string::npos;
 }
 int main() {
+  {
+    MyMesh node;
+    node._prefs.bw = 62.5f;
+    assert(error(node.run("set radio.rxps level 12")));
+    assert(!node.saves && !radio_driver.calls);
+    node.serial.current = &node.serial.requester;
+#if MESH_LR2021_RXPS_AVAILABLE
+    assert(!error(node.run("set radio.rxps optimized")));
+    assert(radio_driver.rx >= 112000);
+#else
+    assert(node.run("set radio.rxps optimized") == "OK - on,8000,20000");
+    assert(radio_driver.rx == 8000 && radio_driver.sleep == 20000);
+#endif
+    assert(node.durable.rx_ps_level == RX_POWERSAVING_OPTIMIZED);
+    assert(node.durable.rx_ps_preamble == 16 && radio_driver.enabled);
+  }
 #if COMPANION_FEATURE_TEMP_RADIO && !MESH_LR2021_CAD_RXPS
   {
     MyMesh node;

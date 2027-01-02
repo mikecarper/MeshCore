@@ -313,6 +313,20 @@ constexpr uint8_t RX_POWERSAVING_MAX_CONFIG_LEVEL = RX_POWERSAVING_CAD_LEVEL;
 constexpr uint8_t RX_POWERSAVING_MAX_CONFIG_LEVEL = RX_POWERSAVING_RISKY_WORKING_MAX_LEVEL;
 #endif
 
+// Level 11 is already the CAD selector on compatible radios. Keep this
+// named profile outside the numeric CLI range, including on those builds.
+constexpr uint8_t RX_POWERSAVING_OPTIMIZED = 12;
+inline bool rxPowerSavingOptimizedWindow(uint8_t sf, float bw) {
+#if defined(USE_LR1110) || defined(USE_LR1121) || MESH_LR2021_RXPS_AVAILABLE
+  // Retain the LR mixed-preamble and transition guards.
+  (void)sf;
+  (void)bw;
+  return false;
+#else
+  return bw == 62.5f && sf >= 5 && sf <= 8;
+#endif
+}
+
 inline uint32_t rxPowerSavingDefaultTransitionUs() {
 #if MESH_SX1262_TCXO
   // After identification the actual oscillator wins over board hints, also
@@ -707,6 +721,25 @@ inline bool recalcRxPowerSavingFromLevel(uint8_t level, uint8_t sf, float bw, ui
     return true;
   }
 #endif
+  if (level == RX_POWERSAVING_OPTIMIZED) {
+    // IoTThinks PowerSaving #83. Windows are in ms, independent of TX settings.
+    const uint16_t wire = rxPowerSavingWirePreamble(sf, bw, radio_preamble);
+    if (rxPowerSavingOptimizedWindow(sf, bw) && (wire == 16 || wire == 32)
+        && capture_cost_symbols == RX_POWERSAVING_CAPTURE_COST_SYMBOLS) {
+      static constexpr uint8_t windows[][2] = {{2, 5}, {6, 8}, {8, 20}, {16, 40}};
+      const uint32_t rx = windows[sf - 5][0] * 1000UL;
+      const uint32_t sleep = windows[sf - 5][1] * 1000UL;
+      if (sleep > transition_us && sleep - transition_us >= RX_POWERSAVING_MIN_SLEEP_MARGIN_US) {
+        *rx_ps_rx_us = rx;
+        *rx_ps_sleep_us = sleep;
+        if (effective_level) *effective_level = level;
+        if (effective_preamble) *effective_preamble = RX_POWERSAVING_PROFILE_PREAMBLE;
+        return true;
+      }
+    }
+    level = RX_POWERSAVING_BALANCED_LEVEL;
+    preamble = RX_POWERSAVING_PROFILE_PREAMBLE;
+  }
   if (level < 1 || level > 10) {
     return false; // manual: nothing to recompute
   }

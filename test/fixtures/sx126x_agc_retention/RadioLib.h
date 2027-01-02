@@ -5,6 +5,9 @@
 #include <assert.h>
 
 #define RADIOLIB_ERR_NONE 0
+#define RADIOLIB_SX126X_REG_RX_GAIN 0x08AC
+#define RADIOLIB_SX126X_RX_GAIN_BOOSTED 0x96
+#define RADIOLIB_SX126X_RX_GAIN_POWER_SAVING 0x94
 #define RADIOLIB_ERR_UNKNOWN -1
 #define RADIOLIB_ERR_SPI_CMD_FAILED -2
 #define RADIOLIB_SX126X_XOSC_START_ERR 32
@@ -23,6 +26,7 @@ struct SX126x {
   Module storage; Module* mod = &storage; float freqMHz = 909.95f;
   unsigned operations = 0, writes = 0, fail_at = 0;
   uint16_t drop_write = 0;
+  bool rxBoostedGainMode = true;
   bool last_gain_persist = true;
   SX126x() { regs[0x08A3] = 0x20; regs[0x08B5] = 0x04; regs[0x08AC] = 0x96; }
   int16_t readRegister(uint16_t address, uint8_t* out, size_t length) {
@@ -37,6 +41,7 @@ struct SX126x {
     return 0;
   }
   int16_t setRxBoostedGainMode(bool gain, bool persist = true) {
+    rxBoostedGainMode = gain;
     last_gain_persist = persist;
     uint8_t value = gain ? 0x96 : 0x94;
     int16_t status = writeRegister(0x08AC, &value, 1);

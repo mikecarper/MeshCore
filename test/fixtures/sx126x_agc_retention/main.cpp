@@ -118,6 +118,20 @@ static void exercise(const std::string& scenario, uint8_t mode) {
       Custom failed; failed.drop_write = address;
       assert(sx126xApplyRetainedAgcPatch(&failed) != 0);
     }
+    Custom dropped;
+    dropped.drop_write = 0x08AC;
+    assert(dropped.setRxBoostedGainMode(false) != 0);
+    assert(dropped.writes == 2 && dropped.rxBoostedGainMode);
+    for (bool enabled : {false, true}) {
+      Custom gain;
+      assert(gain.setRxBoostedGainMode(enabled) == 0);
+      gain.fail_at = gain.operations + 1;
+      assert(gain.getRxBoostedGainMode() == enabled);
+      gain.regs[0x08AC] = 0xff;
+      assert(gain.getRxBoostedGainMode() == enabled);
+      gain.regs[0x08AC] = enabled ? 0x94 : 0x96;
+      assert(gain.getRxBoostedGainMode() != enabled);
+    }
     Custom gain_failed; gain_failed.fail_at = 1;
     assert(gain_failed.setRxBoostedGainMode(true) == -77 && gain_failed.operations == 1);
     Custom reset_failed; reset_failed.fail_at = 2; // gain write, then patch or list read

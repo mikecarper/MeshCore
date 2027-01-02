@@ -840,6 +840,10 @@ bool CommonCLI::calculateRxPowerSavingLevel(uint32_t level, uint8_t sf, float bw
     return calcCadRxPowerSaving(sf, bw, preamble, rx_us, sleep_us);
   }
 #endif
+  if (level == RX_POWERSAVING_OPTIMIZED) {
+    return recalcRxPowerSavingFromLevel(level, sf, bw, RX_POWERSAVING_PROFILE_PREAMBLE,
+                                        radio_preamble, rx_us, sleep_us);
+  }
   if (level < 1 || level > 10 || preamble > 0xFF
       || !isRxPowerSavingPreamble((uint8_t)preamble)) {
     return false;
@@ -2345,7 +2349,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     _prefs->rx_powersaving_enabled = constrain(_prefs->rx_powersaving_enabled, 0, 1);
     _prefs->rx_watchdog_enabled = constrain(_prefs->rx_watchdog_enabled, 0, 1);
     _prefs->system_watchdog_enabled = constrain(_prefs->system_watchdog_enabled, 0, 1);
-    _prefs->rx_ps_level = constrain(_prefs->rx_ps_level, 0, RX_POWERSAVING_MAX_CONFIG_LEVEL);
+    if (_prefs->rx_ps_level != RX_POWERSAVING_OPTIMIZED) _prefs->rx_ps_level = constrain(_prefs->rx_ps_level, 0, RX_POWERSAVING_MAX_CONFIG_LEVEL);
     if (_prefs->rx_ps_preamble != 16 && _prefs->rx_ps_preamble != 32) {
       _prefs->rx_ps_preamble = 0;   // 0 = auto (derive from SF)
     }
@@ -6096,7 +6100,7 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
 
     mesh::cli::RxPowerSavingArguments parsed = {};
     if (!mesh::cli::parseRxPowerSavingArgumentsStrict(value, parsed)) {
-      strcpy(reply, "ERROR: use off|on|conservative|balanced|max|overdrive|riskyWorkingMax|level <" RX_POWERSAVING_LEVEL_RANGE ">|<rx_us> <sleep_us>");
+      strcpy(reply, "ERROR: use off|on|conservative|balanced|optimized|max|overdrive|riskyWorkingMax|level <" RX_POWERSAVING_LEVEL_RANGE ">|<rx_us> <sleep_us>");
       return;
     }
     using mesh::cli::RxPowerSavingArgumentMode;
@@ -6123,7 +6127,10 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     } else {
       uint32_t requested_level = parsed.level;
       uint32_t requested_preamble = parsed.preamble;
-      if (parsed.mode == RxPowerSavingArgumentMode::Conservative
+      if (parsed.mode == RxPowerSavingArgumentMode::Optimized) {
+        requested_level = RX_POWERSAVING_OPTIMIZED;
+        requested_preamble = RX_POWERSAVING_PROFILE_PREAMBLE;
+      } else if (parsed.mode == RxPowerSavingArgumentMode::Conservative
           || parsed.mode == RxPowerSavingArgumentMode::Balanced) {
         requested_level = parsed.mode == RxPowerSavingArgumentMode::Conservative
             ? RX_POWERSAVING_CONSERVATIVE_LEVEL : RX_POWERSAVING_BALANCED_LEVEL;
@@ -6138,7 +6145,8 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
         requested_preamble = 32;
       }
 #endif
-      if (requested_level < 1 || requested_level > RX_POWERSAVING_MAX_CONFIG_LEVEL
+      if (requested_level < 1 || (requested_level > RX_POWERSAVING_MAX_CONFIG_LEVEL
+          && parsed.mode != RxPowerSavingArgumentMode::Optimized)
           || (requested_preamble != 0 && requested_preamble != 16 && requested_preamble != 32)) {
         strcpy(reply, invalid_level);
         return;
@@ -6213,8 +6221,8 @@ void CommonCLI::handleSetCmd(uint32_t sender_timestamp, char* command, char* rep
     }
 #endif
     if (level_requested) {
-      sprintf(reply, "OK - level %lu,%s,%lu,%lu,preamble=%lu",
-              (unsigned long)level,
+      sprintf(reply, "OK - level %lu%s,%s,%lu,%lu,preamble=%lu",
+              (unsigned long)level, level == RX_POWERSAVING_OPTIMIZED ? "(optimized)" : "",
               enable ? "on" : "off",
               (unsigned long)rx_us,
               (unsigned long)sleep_us,
@@ -7606,12 +7614,13 @@ void CommonCLI::handleGetCmd(uint32_t sender_timestamp, char* command, char* rep
     _prefs->getRadioPrefs()->formatRxPowerSavingStatus(reply, 157);
   } else if (strcmp(config, "radio.rxps.config") == 0) {
     ensureRxPowerSavingDefaults(&_prefs->rx_ps_rx_us, &_prefs->rx_ps_sleep_us);
-    sprintf(reply, "> %s,level=%u,preamble=%u,rx=%lu,sleep=%lu",
+    sprintf(reply, "> %s,level=%u,preamble=%u,rx=%lu,sleep=%lu%s",
             _prefs->rx_powersaving_enabled ? "on" : "off",
             (unsigned)_prefs->rx_ps_level,
             (unsigned)_prefs->rx_ps_preamble,
             (unsigned long)_prefs->rx_ps_rx_us,
-            (unsigned long)_prefs->rx_ps_sleep_us);
+            (unsigned long)_prefs->rx_ps_sleep_us,
+            _prefs->rx_ps_level == RX_POWERSAVING_OPTIMIZED ? ",profile=optimized" : "");
   } else if (configKeyEquals(config, "radio.rxps")) { // RX PowerSaving
     ensureRxPowerSavingDefaults(&_prefs->rx_ps_rx_us, &_prefs->rx_ps_sleep_us);
     sprintf(reply, "> %s,%lu,%lu", _prefs->rx_powersaving_enabled ? "on" : "off",

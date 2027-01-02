@@ -109,9 +109,22 @@ class CustomSX1262 : public SX1262 {
     int16_t setRxBoostedGainMode(bool enabled, bool persist = true) {
       // RadioLib's persist=true replaces the retention list with RX gain
       // alone. Merge both registers instead, including on runtime gain changes.
-      const int16_t status = SX1262::setRxBoostedGainMode(enabled, false);
-      if (status != RADIOLIB_ERR_NONE || !persist) return status;
-      return applyAgcLockupFix();
+      // RadioLib updates its cached gain before writing the chip. Verify the
+      // actual register and retry a silently dropped write once (#82).
+      const bool previous = rxBoostedGainMode;
+      const uint8_t expected = enabled ? RADIOLIB_SX126X_RX_GAIN_BOOSTED : RADIOLIB_SX126X_RX_GAIN_POWER_SAVING;
+      int16_t status = RADIOLIB_ERR_UNKNOWN;
+      for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        status = SX1262::setRxBoostedGainMode(enabled, false);
+        if (status != RADIOLIB_ERR_NONE) break;
+        uint8_t actual = 0;
+        status = readRegister(RADIOLIB_SX126X_REG_RX_GAIN, &actual, 1);
+        if (status != RADIOLIB_ERR_NONE) break;
+        if (actual == expected) return persist ? applyAgcLockupFix() : RADIOLIB_ERR_NONE;
+        status = RADIOLIB_ERR_UNKNOWN;
+      }
+      rxBoostedGainMode = previous;
+      return status;
     }
 
     uint8_t regulatorModes() const { return _regulator.modes(); }
@@ -1354,7 +1367,11 @@ class CustomSX1262 : public SX1262 {
 
     bool getRxBoostedGainMode() {
       uint8_t rxGain = 0;
-      readRegister(RADIOLIB_SX126X_REG_RX_GAIN, &rxGain, 1);
-      return (rxGain == RADIOLIB_SX126X_RX_GAIN_BOOSTED);
+      // Never turn an SPI fault into an instruction to disable boost at AGC reset.
+      if (readRegister(RADIOLIB_SX126X_REG_RX_GAIN, &rxGain, 1) == RADIOLIB_ERR_NONE) {
+        if (rxGain == RADIOLIB_SX126X_RX_GAIN_BOOSTED) return true;
+        if (rxGain == RADIOLIB_SX126X_RX_GAIN_POWER_SAVING) return false;
+      }
+      return rxBoostedGainMode;
     }
 };

@@ -4044,7 +4044,7 @@ void MyMesh::begin(bool has_display, bool radio_available,
           || _prefs.cad_scan_timeout_ms > mesh::CAD_SCAN_MAX_TIMEOUT_MS)) {
     _prefs.cad_scan_timeout_ms = 0;
   }
-  _prefs.rx_ps_level = constrain(_prefs.rx_ps_level, 0, RX_POWERSAVING_MAX_CONFIG_LEVEL);
+  if (_prefs.rx_ps_level != RX_POWERSAVING_OPTIMIZED) _prefs.rx_ps_level = constrain(_prefs.rx_ps_level, 0, RX_POWERSAVING_MAX_CONFIG_LEVEL);
   if (_prefs.rx_ps_preamble != 16 && _prefs.rx_ps_preamble != 32) {
     _prefs.rx_ps_preamble = 0;
   }
@@ -10991,6 +10991,10 @@ bool MyMesh::handleRxPowerSavingGetCommand(const char* command, char* reply,
                ? (rxPowerSavingUsesContinuousFallback(rx_us, sleep_us)
                    ? ",mode=continuous-fast" : ",mode=continuous-fallback") : "");
   size_t used = strlen(reply);
+  if (_prefs.rx_ps_level == RX_POWERSAVING_OPTIMIZED && used < reply_size) {
+    snprintf(reply + used, reply_size - used, ",profile=optimized");
+    used = strlen(reply);
+  }
   if (!config && effective_level != 0 && effective_level != _prefs.rx_ps_level
       && used < reply_size - 1) {
     snprintf(reply + used, reply_size - used, ",effective-level=%u",
@@ -11033,6 +11037,11 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
              == mesh::cli::RxPowerSavingArgumentMode::Conservative) {
     enabled = 1;
     level = RX_POWERSAVING_CONSERVATIVE_LEVEL;
+    preamble = RX_POWERSAVING_PROFILE_PREAMBLE;
+    level_requested = true;
+  } else if (parsed.mode == mesh::cli::RxPowerSavingArgumentMode::Optimized) {
+    enabled = 1;
+    level = RX_POWERSAVING_OPTIMIZED;
     preamble = RX_POWERSAVING_PROFILE_PREAMBLE;
     level_requested = true;
   } else if (parsed.mode == mesh::cli::RxPowerSavingArgumentMode::Balanced) {
@@ -11087,7 +11096,7 @@ bool MyMesh::applyAndSaveRxPowerSaving(const char* value, char* reply) {
   }
 
   if (level_requested) {
-    if (level < 1 || level > RX_POWERSAVING_MAX_CONFIG_LEVEL
+    if (level < 1 || (level > RX_POWERSAVING_MAX_CONFIG_LEVEL && level != RX_POWERSAVING_OPTIMIZED)
         || (preamble != 0 && preamble != 16 && preamble != 32)
         || !recalcRxPowerSavingFromLevel(level, _prefs.sf, _prefs.bw, preamble,
                                          _radio_profiles.primaryPreamble(), &rx_us, &sleep_us)) {

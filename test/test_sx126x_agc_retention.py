@@ -20,7 +20,7 @@ class SX126xAGCRetentionTests(unittest.TestCase):
         folder = Path(cls.folder.name)
         source = (ROOT / "src/helpers/radiolib/CustomSX1262.h").read_text()
         signature = "int16_t setRxBoostedGainMode(bool enabled, bool persist = true)"
-        method = body(source, signature)
+        method = body(source, signature) + "\n" + body(source, "bool getRxBoostedGainMode()")
         patch = body(source, "int16_t applyAgcLockupFix()")
         wrapper = (ROOT / "src/helpers/radiolib/CustomSX1262Wrapper.h").read_text()
         reset = body(wrapper, "void doResetAGC() override")

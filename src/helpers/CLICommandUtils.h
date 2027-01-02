@@ -760,6 +760,7 @@ enum class RxPowerSavingArgumentMode : uint8_t {
   Off = 0,
   Conservative,
   Balanced,
+  Optimized,
   Level,
   Manual,
 };
@@ -802,6 +803,8 @@ inline bool parseRxPowerSavingArgumentsStrict(
       parsed.mode = RxPowerSavingArgumentMode::Conservative;
     } else if (strcmp(fields[0], "balanced") == 0) {
       parsed.mode = RxPowerSavingArgumentMode::Balanced;
+    } else if (strcmp(fields[0], "optimized") == 0) {
+      parsed.mode = RxPowerSavingArgumentMode::Optimized;
     } else if (rxPowerSavingNamedLevel(fields[0]) != 0) {
       parsed.mode = RxPowerSavingArgumentMode::Level;
       parsed.level = rxPowerSavingNamedLevel(fields[0]);

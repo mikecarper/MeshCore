@@ -12,6 +12,7 @@
 #include <string.h>
 
 static const char* rxPowerSavingLevelTag(uint8_t level) {
+  if (level == RX_POWERSAVING_OPTIMIZED) return "(optimized)";
   if (isRxPowerSavingRiskyWorkingMaxLevel(level)) return "(riskyWorkingMax)";
   if (isRxPowerSavingOverdriveLevel(level)) return "(overdrive)";
   return "";
@@ -23,7 +24,7 @@ bool RXPowerSavingCLI::set(const char* value, uint8_t sf, float bw,
   if (!config || !reply || !reply_size) return false;
   mesh::cli::RxPowerSavingArguments args = {};
   if (!mesh::cli::parseRxPowerSavingArgumentsStrict(value, args)) {
-    snprintf(reply, reply_size, "ERROR: use off|on|conservative|balanced|max|overdrive|riskyWorkingMax|level <" RX_POWERSAVING_LEVEL_RANGE ">|<rx_us> <sleep_us>");
+    snprintf(reply, reply_size, "ERROR: use off|on|conservative|balanced|optimized|max|overdrive|riskyWorkingMax|level <" RX_POWERSAVING_LEVEL_RANGE ">|<rx_us> <sleep_us>");
     return false;
   }
   RxPowerSavingConfig proposed = *config;
@@ -39,10 +40,12 @@ bool RXPowerSavingCLI::set(const char* value, uint8_t sf, float bw,
   } else {
     proposed.enabled = 1;
     proposed.level = args.mode == Mode::Conservative ? RX_POWERSAVING_CONSERVATIVE_LEVEL
+        : args.mode == Mode::Optimized ? RX_POWERSAVING_OPTIMIZED
         : args.mode == Mode::Balanced ? RX_POWERSAVING_BALANCED_LEVEL : args.level;
     const uint32_t preamble = args.mode == Mode::Level ? args.preamble : RX_POWERSAVING_PROFILE_PREAMBLE;
     if (args.level > RX_POWERSAVING_MAX_CONFIG_LEVEL ||
-        proposed.level < 1 || proposed.level > RX_POWERSAVING_MAX_CONFIG_LEVEL ||
+        proposed.level < 1 || (proposed.level > RX_POWERSAVING_MAX_CONFIG_LEVEL
+        && proposed.level != RX_POWERSAVING_OPTIMIZED) ||
         (preamble != 0 && (preamble > 128 || !isRxPowerSavingPreamble(preamble)))) {
       snprintf(reply, reply_size, "ERROR: level range is " RX_POWERSAVING_LEVEL_RANGE "; preamble is 16,32,64,128");
       return false;
@@ -136,6 +139,7 @@ void RXPowerSavingCLI::get(const RxPowerSavingConfig& config,
                : status.receiving ? "continuous" : "inactive",
            status.supported ? "yes" : "no", (int)status.last_error,
            (unsigned long)status.arm_failures, (unsigned long)config.level,
+           config.level == RX_POWERSAVING_OPTIMIZED ? "(optimized)" :
            isRxPowerSavingUnguardedLevel(config.level) ? "(!)" : "", margin,
            (unsigned long)config.preamble, (unsigned long)config.rx_us,
            (unsigned long)config.sleep_us);

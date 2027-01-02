@@ -3219,6 +3219,7 @@ set radio.rxps off
 set radio.rxps on
 set radio.rxps conservative
 set radio.rxps balanced
+set radio.rxps optimized
 set radio.rxps max
 set radio.rxps max preamble <16|32>
 set radio.rxps overdrive
@@ -3241,6 +3242,15 @@ set radio.rxps <rx_us> <sleep_us>
 
 **Notes:**
 
+- SX1262 duty cycling automatically adjusts the requested RX window to keep
+  the post-preamble timer open through the header (PowerSaving v3). The
+  driver also limits false-preamble wake time when the header fits the
+  96-symbol timeout (v4). Continuous RX clears the timeout.
+- `set radio.rxps optimized` selects the optional [short receive windows](power_saving.md#optimized-receive-windows).
+  It falls back to balanced timing where the table does not apply. The
+  saved profile survives radio changes. Use the name `optimized` to set it.
+  The stored value `12` is outside the numeric level range. Level 11 keeps
+  its existing CAD behavior on supported boards.
 - At SF7 and 62.5 kHz, LR1110 and supported LR2021 receivers use at least
   112 ms of listening time on levels 1–8. This covers a 96-symbol sender
   while keeping the sleep interval short enough for 32-symbol senders.

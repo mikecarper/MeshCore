@@ -320,7 +320,7 @@ public:
   uint8_t rx_powersaving_enabled = 0; // boolean
   uint32_t rx_ps_rx_us = 0;
   uint32_t rx_ps_sleep_us = 0;
-  uint8_t rx_ps_level = 0;      // 0 = manual/explicit us timings; 1..10 = level-derived (auto-retunes on SF/BW change)
+  uint8_t rx_ps_level = 0;      // 0 manual, 1..10 timed levels, 11 CAD where available, 12 optimized
   uint8_t rx_ps_preamble = 0;   // 0 = auto (derive from SF); else 16 or 32 = explicit override for level calc
   char battery_alert_region[31] = {}; // named scope for low-battery floods; empty = no alert scope
   uint8_t flood_retry_group_max_path = 0; // PAYLOAD_TYPE_GRP_DATA retry path gate; 0xFF = use only the general gate

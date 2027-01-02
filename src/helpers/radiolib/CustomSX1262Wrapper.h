@@ -18,6 +18,7 @@
 #endif
 
 class CustomSX1262Wrapper : public SX126xPulseWrapper<CustomSX1262> {
+  bool _rxps_timeout_active = false;
   bool _profile_standby_held = false;
   bool _saved_standby_xosc = false;
 
@@ -606,10 +607,28 @@ protected:
       return armCadRxPowerSaving();
     }
 #endif
-    *effective_rx_us = _rx_ps_rx_us;
+    auto* radio = static_cast<CustomSX1262*>(_radio);
+    const uint32_t transition = rxPowerSavingTransitionUs();
+    if (_rx_ps_sleep_us < transition + 16) return RADIOLIB_ERR_INVALID_SLEEP_PERIOD;
+    // Use the live modem tuple (also during TempRadio). The unified driver
+    // receives periods, including manual values, so never shorten an RX window.
+    const uint8_t sf = radio->spreadingFactor;
+    const float bw = radio->bandwidthKhz;
+    if (!adjustSX1262RxPowerSavingPeriod(_rx_ps_rx_us, _rx_ps_sleep_us, sf, bw,
+                                        transition, effective_rx_us)) {
+      return RADIOLIB_ERR_INVALID_RX_PERIOD;
+    }
     *effective_sleep_us = _rx_ps_sleep_us;
-    return ((CustomSX1262*)_radio)->startReceiveDutyCycle(
-        _rx_ps_rx_us, _rx_ps_sleep_us, irq_flags, irq_mask);
+    // The symbol timeout was characterized for senders up to P32.
+    const uint8_t symbols = currentPreambleLength() <= 32
+        ? sx1262RxPowerSavingSymbolTimeout(*effective_rx_us, sf, bw) : 0;
+    int16_t status = radio->standby();
+    if (status != RADIOLIB_ERR_NONE) return status;
+    _rxps_timeout_active = true;  // even a partial SPI write needs cleanup
+    status = radio->setRxSymbolTimeout(symbols);
+    if (status != RADIOLIB_ERR_NONE) return status;
+    _rxps_timeout_active = symbols != 0;
+    return radio->startReceiveDutyCycle(*effective_rx_us, *effective_sleep_us, irq_flags, irq_mask);
   }
 
   int16_t stopDutyCycleHardware() override {
@@ -621,7 +640,26 @@ protected:
 #endif
     const int16_t standby_error = _radio->standby();
     const int16_t rtc_error = ((CustomSX1262*)_radio)->stopRTC();
-    return standby_error != RADIOLIB_ERR_NONE ? standby_error : rtc_error;
+    const int16_t timeout_error = clearRxpsTimeout();
+    if (standby_error != RADIOLIB_ERR_NONE) return standby_error;
+    return rtc_error != RADIOLIB_ERR_NONE ? rtc_error : timeout_error;
+  }
+
+  int16_t clearRxpsTimeout() {
+    if (!_rxps_timeout_active) return RADIOLIB_ERR_NONE;
+    const int16_t status = static_cast<CustomSX1262*>(_radio)->setRxSymbolTimeout(0);
+    if (status == RADIOLIB_ERR_NONE) _rxps_timeout_active = false;
+    return status;
+  }
+
+  int16_t startContinuousReceive() override {
+    // A profile change can retire duty RX through standby without calling stop.
+    if (_rxps_timeout_active) {
+      int16_t status = _radio->standby();
+      if (status == RADIOLIB_ERR_NONE) status = clearRxpsTimeout();
+      if (status != RADIOLIB_ERR_NONE) return status;
+    }
+    return _radio->startReceive();
   }
   bool radioDeepInit() override {
     // A board hook takes precedence over direct NRST because it may also need

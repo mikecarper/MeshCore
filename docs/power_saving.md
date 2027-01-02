@@ -85,6 +85,42 @@ try `set radio.rxps 6` or restore continuous listening with `set radio.rxps off`
 and timing. Changes you made separately to the receiver, screen or services
 stay in effect.
 
+### Optimized receive windows
+
+The SX1262 timer correction (RXPS v3) runs automatically when duty cycling
+is active. It also applies to existing levels and manual timings. For
+example, the radio uses 8,016 µs for an 8,000 µs request at SF7 and 62.5 kHz
+to keep the receiver awake through the header. Use `get radio.rxps.config`
+for the saved request and `get radio.rxps.status` for the running mode.
+
+To try the separate [PowerSaving optimized profile](https://github.com/IoTThinks/MeshCore/pull/83)
+on an SX1262, run `set radio.rxps optimized`. The table gives the requested
+windows at 62.5 kHz with a 16- or 32-symbol preamble, before timer adjustment.
+
+| Spreading factor | Listen | Sleep |
+|---|---:|---:|
+| SF5 | 2 ms | 5 ms |
+| SF6 | 6 ms | 8 ms |
+| SF7 | 8 ms | 20 ms |
+| SF8 | 16 ms | 40 ms |
+
+At USA SF7 on a T-Beam 1W with the default 1,600 µs TCXO delay, the
+following idle timings include the SX1262 timer adjustment. The listen share
+is listen time divided by the full cycle. It does not measure battery life or
+the percentage of packets received.
+
+| Profile | Listen | Sleep window including transition | Listen share |
+|---|---:|---:|---:|
+| Balanced | 42.016 ms | 11.882 ms | 78% |
+| Cascade level 8 | 40.016 ms | 15.975 ms | 71% |
+| Optimized | 8.016 ms | 20.000 ms | 29% |
+
+Other settings, LR radios and incompatible wake delays use the balanced
+calculation. Changing back to a supported setting restores the table.
+This profile leaves transmit power and the on-air preamble alone. To compare
+reception, send the same test packets with `set radio.rxps off` and again
+with the chosen profile. Use `set radio.rxps balanced` to return to balanced timing.
+
 ## Estimated battery savings per day
 
 These Heltec V4.2 estimates compare `max` with `on`. The percentages
