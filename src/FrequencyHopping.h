@@ -37,6 +37,16 @@ struct HopPlan {
   uint8_t sync_sf = 0;  // Zero inherits the data SF.
   uint16_t preamble = DefaultPreamble;
 
+  // The static channel also carries ordinary MeshCore frames. Keep its
+  // preamble fixed even when the data hops use a different modem.
+  uint16_t preambleSymbols(bool sync) const { return sync ? DefaultPreamble : preamble; }
+  uint16_t automaticDataPreamble() const {
+    // ceil(8192 us / (8 * symbol_us)). Use integer arithmetic so all
+    // boards derive the same preamble and plan tag.
+    if (sf < 5 || sf > 12 || !bw_hz || bw_hz > UINT32_MAX / 1024U) return DefaultPreamble;
+    const uint32_t groups = (1024U * bw_hz - 1) / (1000000U << sf) + 1;
+    return groups > 4 ? uint16_t(groups * 8) : DefaultPreamble;
+  }
   uint8_t options() const { return sync_channel | (overlap ? 0x80 : 0); }
   uint8_t skip() const { return grid & 0x7f; }
   bool pairedSync() const { return grid & 0x80; }
@@ -234,13 +244,13 @@ struct HopPlan {
         || !number(s, coding, false, trailing ? ',' : 0) || coding < 4 || coding > 8
         || p.low_khz < 137000 || p.high_khz > 2500000 || p.high_khz <= p.low_khz)
       return false;
+    p.sf = uint8_t(spreading);
     if (trailing && strcmp(s, "default") && strcmp(s, "auto") && strcmp(s, "0")) {
       uint32_t symbols;
       if (!number(s, symbols, false, 0) || symbols < 8 || symbols > 65528) return false;
       p.preamble = uint16_t(symbols);
-    }
+    } else p.preamble = p.automaticDataPreamble();
     p.count = uint8_t(n);
-    p.sf = uint8_t(spreading);
     p.sync_sf = uint8_t(sync_spreading);
     p.cr = uint8_t(coding);
     if (p.sync_channel >= p.count || !p.validSpacing()) return false;
@@ -295,7 +305,8 @@ struct HopPlan {
         (unsigned long)(low_khz / 1000), (unsigned long)(low_khz % 1000),
         (unsigned long)(high_khz / 1000), (unsigned long)(high_khz % 1000),
         (unsigned long)(bw_hz / 1000), (unsigned long)(bw_hz % 1000), sync, unsigned(sf), syncSF, unsigned(cr));
-    if (include_options && preamble != DefaultPreamble && used >= 0 && size_t(used) < capacity)
+    if (include_options && (preamble != DefaultPreamble || automaticDataPreamble() != DefaultPreamble)
+        && used >= 0 && size_t(used) < capacity)
       snprintf(out + used, capacity - used, ",%u", unsigned(preamble));
 #endif
   }
@@ -560,6 +571,7 @@ class FrequencyHopping {
   // last resort for a frame that needs an entire unused 400 ms allowance.
   // A zero result means that even eight symbols cannot fit.
   uint16_t dataPreamble(int bytes) const {
+    if (targetingSync()) return HopPlan::DefaultPreamble;
     if (!strictData() || sent_) return plan.preamble;
     const unsigned sf = plan.sf;
     const int de = (1000U << sf) >= 16U * plan.bw_hz || (plan.low_khz > 1000000 && sf > 10);

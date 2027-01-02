@@ -50,7 +50,11 @@ class RadioProfiles {
   static constexpr bool SupportsSecondary = true;
 #endif
   // Normal RX uses a microsecond window, so fractional symbols are supported.
-  static constexpr double MinListenSymbols = 4.6;
+  static constexpr double MinListenSymbols = 6;
+  static constexpr double PreferredListenSymbols = 8;
+  // Common peer allowance per direction. Never size MeshCore Radio2 TX
+  // from this board's own retune time or its choice of host vs PRAM RX.
+  static constexpr uint32_t PeerSwitchUs = 8192;
   static constexpr double SlowListenSymbols = MinListenSymbols;
   static constexpr double MinFastListenSymbols = MinListenSymbols;
 #if defined(MESH_HIL_MESHTEXT_LISTEN_SYMBOLS)
@@ -90,11 +94,18 @@ class RadioProfiles {
   FrequencyHopping::Mode resume_mode = FrequencyHopping::Mode::Off;
   bool hoppingPaused() const { return resume_mode != FrequencyHopping::Mode::Off; }
   FrequencyHopping::Mode configuredHopMode() const { return hoppingPaused() ? resume_mode : hopping.mode; }
+  // FHSS acquisition keeps its own sweep dwell, separate from Radio2.
+  static uint32_t hopListenUs(const HopPlan& plan) {
+    // Data dwell is ceil(4.6 * 2^SF * 1,000,000 / BW_Hz). The plan
+    // already stores integer Hz, so no temporary profile is necessary.
+    if (plan.sf < 5 || plan.sf > 12 || !plan.bw_hz) return 0;
+    return uint32_t(((4600000ULL << plan.sf) - 1) / plan.bw_hz + 1);
+  }
   static RadioProfileParams hopParams(const HopPlan& plan, float frequency, bool sync = false) {
     RadioProfileParams p;
     p.freq = frequency;
     p.bw = plan.bandwidth(sync);
-    p.preamble = plan.preamble;
+    p.preamble = plan.preambleSymbols(sync);
     p.sf = plan.spreadingFactor(sync);
     p.cr = plan.cr;
     return p;
@@ -198,7 +209,10 @@ class RadioProfiles {
       switch_runtime_started = true;
       switch_runtime_started_ms = now_ms;
     }
-    if (switchTestReady()
+    updateRecommendation(now_ms);
+  }
+  void updateRecommendation(uint32_t now_ms) {
+    if (!switch_runtime_ready && switch_runtime_started && switchTestReady()
         && uint32_t(now_ms - switch_runtime_started_ms) >= SwitchRecommendationWindowMs)
       switch_runtime_ready = true;
   }
@@ -293,18 +307,19 @@ class RadioProfiles {
   static double roundPreamble(double symbols) {
     return ceil((symbols < 32 ? 32 : symbols) / 8.0) * 8.0;
   }
-  static uint32_t minimumListenUs(const RadioProfileParams& p, bool slow = false) {
+  static uint32_t listenDurationUs(const RadioProfileParams& p, double symbols) {
     const double symbol = symbolUs(p);
-#if defined(MESH_HIL_MESHTEXT_LISTEN_SYMBOLS)
-    const double baseline = slow ? SlowListenSymbols : MinFastListenSymbols;
-    const double symbols = p.protocol == RadioProfileProtocol::Meshtext
-        && MESH_HIL_MESHTEXT_LISTEN_SYMBOLS > baseline
-        ? MESH_HIL_MESHTEXT_LISTEN_SYMBOLS : baseline;
-#else
-    const double symbols = slow ? SlowListenSymbols : MinFastListenSymbols;
-#endif
-    return isfinite(symbol) && symbol > 0 && symbol <= UINT32_MAX / symbols
+    return isfinite(symbol) && symbol > 0 && symbols > 0 && symbol <= UINT32_MAX / symbols
         ? (uint32_t)ceil(symbols * symbol) : 0;
+  }
+  static uint32_t minimumListenUs(const RadioProfileParams& p, bool slow = false) {
+    const double baseline = p.protocol == RadioProfileProtocol::MeshCore
+        ? (slow ? SlowListenSymbols : MinFastListenSymbols) : 4.6;
+#if defined(MESH_HIL_MESHTEXT_LISTEN_SYMBOLS)
+    if (p.protocol == RadioProfileProtocol::Meshtext && MESH_HIL_MESHTEXT_LISTEN_SYMBOLS > baseline)
+      return listenDurationUs(p, MESH_HIL_MESHTEXT_LISTEN_SYMBOLS);
+#endif
+    return listenDurationUs(p, baseline);
   }
   static double preambleForVisits(const RadioProfileParams& p, bool slow,
       double own_us, double other_us, double overhead_us) {
@@ -313,13 +328,9 @@ class RadioProfiles {
     return slow ? roundPreamble(2.0 * (own_us + other_us + overhead_us) / symbol)
         : roundPreamble((other_us + overhead_us) / symbol + 2 * AcquisitionSymbols);
   }
-  // A two-profile idle-scan timing policy, NOT a fitted zero-loss model.
-  // Use a 4.6-symbol minimum on both profiles. Reserve
-  // two return opportunities on the slow profile, and blind time + 16
-  // acquisition symbols on the fast one. The 4.6-symbol pair bench received
-  // 197/200: a sweep fitting inside 32 is not a guarantee of acquisition.
-  // Explicit visit times let diagnostics account for the actual scheduler,
-  // including a longer fast visit selected by an explicit slow preamble.
+  // These are local recommendations. Include the actual idle visits and
+  // both retunes. A fast receiver reserves two acquisition windows so a
+  // packet starting partway through one visit can be caught on the next.
   static ChirpTiming calculateChirpTiming(const RadioProfileParams& a, const RadioProfileParams& b,
       uint32_t visit_a_us = 0, uint32_t visit_b_us = 0,
       uint32_t switch_us = 0, uint32_t loop_us = LoopBudgetUs) {
@@ -339,32 +350,48 @@ class RadioProfiles {
     t.valid = true;
     return t;
   }
+  bool meshCorePair() const {
+    return primary.protocol == RadioProfileProtocol::MeshCore
+        && secondary.params.protocol == RadioProfileProtocol::MeshCore;
+  }
   double automaticPreamble(uint8_t profile) const {
     if (profile > 1) return 32;
-    // Keep the hot retune path to one profile's calculation; the full
-    // validated diagnostic structure is only needed by CLI/reporting.
     const uint8_t slow = slowerProfile();
+    const uint32_t allowance = profile == 1 && meshCorePair() ? PeerSwitchUs : switchBudgetUs();
     return preambleForVisits(params(profile), profile == slow,
         minimumListenUs(params(profile), profile == slow), minimumListenUs(params(profile ^ 1), (profile ^ 1) == slow),
-        2.0 * switchBudgetUs() + LoopBudgetUs);
+        2.0 * allowance + LoopBudgetUs);
   }
   uint32_t listenUs(uint8_t profile, uint16_t slow_preamble = 0) const {
     const uint8_t slow = slowerProfile();
     const uint32_t minimum = minimumListenUs(params(profile), enabled() && profile == slow);
-    if (!enabled() || profile == slow) return minimum;
+    if (!enabled()) return minimum;
     if (!slow_preamble) slow_preamble = preamble(slow, 32);
-    const double available = double(slow_preamble) / 2.0 * symbolUs(params(slow))
-        - minimumListenUs(params(slow), true) - 2.0 * switchBudgetUs() - LoopBudgetUs;
-    // Rejected previews must not cause an out-of-range floating-to-int cast.
-    // In the positive branch, truncation already rounds down to whole us.
-    return available > UINT32_MAX ? UINT32_MAX
-        : available > minimum ? (uint32_t)available : minimum;
+    const double slow_us = symbolUs(params(slow));
+    const double budget = double(slow_preamble) * slow_us / 2.0
+        - 2.0 * switchBudgetUs() - LoopBudgetUs;
+    if (!meshCorePair()) {
+      if (profile == slow) return minimum;
+      const double available = budget - minimumListenUs(params(slow), true);
+      return available > UINT32_MAX ? UINT32_MAX
+          : available > minimum ? (uint32_t)available : minimum;
+    }
+    // Prefer eight on each. Remove spare slow symbols first, then fast
+    // symbols. If six each cannot fit, report the longer cycle honestly.
+    const double fast_goal = ceil(PreferredListenSymbols * symbolUs(params(slow ^ 1)));
+    const double goal = profile == slow ? ceil(PreferredListenSymbols * slow_us) : fast_goal;
+    const double available = budget - (profile == slow ? fast_goal : minimumListenUs(params(slow), true));
+    const double visit = available < goal ? available : goal;
+    return visit > UINT32_MAX ? UINT32_MAX : visit > minimum ? (uint32_t)visit : minimum;
   }
   ChirpTiming chirpTiming() const {
     if (!enabled()) return {};
     return calculateChirpTiming(primary, secondary.params, listenUs(0), listenUs(1), switchBudgetUs());
   }
   uint16_t preamble(uint8_t profile, uint16_t single_profile_default) const {
+#if MESH_ENABLE_FHSS
+    if (!profile && hoppingActive()) return hopping.plan.preambleSymbols(hopping.targetingSync());
+#endif
     const auto& p = params(profile);
     // The foreign network's wire format has a fixed 16-symbol preamble;
     // MeshCore's scan recommendations must never silently lengthen it.
@@ -377,20 +404,29 @@ class RadioProfiles {
       return MESH_PRIMARY_AUTO_PREAMBLE;
 #endif
     if (!enabled()) return single_profile_default;
-    // A foreign profile cannot teach MeshCore peers our scan timing. Keep
-    // the normal network's canonical TX preamble (including during startup),
-    // since peers' RXPS header windows depend on it. Scanning remains best
-    // effort; chirpTiming() still reports any longer capture recommendation.
-    if (profile == 0 && p.protocol == RadioProfileProtocol::MeshCore
-        && secondary.params.protocol == RadioProfileProtocol::Meshtext)
-      return single_profile_default;
-    // Do not expose an unmeasured short preamble while the startup test runs.
-    if (!switchTestReady()) return MaxAutomaticPreamble;
+    // A local scan must not lengthen primary MeshCore transmissions, even
+    // during calibration. Keep reporting the full scan need in chirpTiming().
+    if (profile == 0 && p.protocol == RadioProfileProtocol::MeshCore) return 32;
+    // Mixed protocols keep the prior measured startup policy.
+    if (!meshCorePair() && !switchTestReady()) return MaxAutomaticPreamble;
     double symbols = automaticPreamble(profile);
     if (symbols < single_profile_default) symbols = single_profile_default;
     symbols = roundPreamble(symbols);
     if (symbols > MaxAutomaticPreamble) symbols = MaxAutomaticPreamble;
     return (uint16_t)symbols;
+  }
+  // Add at least 15 ms after preamble detection on either automatic
+  // MeshCore scan profile. Wire preambles and idle visit times stay separate.
+  // A sequential PRAM slot can use a different SF from its logical profile.
+  static constexpr uint16_t RxPreambleBufferMs = 15;
+  uint16_t rxPreambleExtra(uint8_t profile, uint8_t receive_sf = 0) const {
+    const auto& p = params(profile);
+    if (profile > 1 || !enabled() || p.preamble || p.protocol != RadioProfileProtocol::MeshCore)
+      return 0;
+    const uint8_t sf = receive_sf ? receive_sf : p.sf;
+    if (sf < 5 || sf > 12 || !(p.bw > 0 && p.bw <= 1625)) return 0;
+    // One symbol takes 2^SF / BW(kHz) ms. Round the extra time up in eights.
+    return uint16_t(ceilf(RxPreambleBufferMs * p.bw / (8U << sf))) * 8;
   }
   bool automaticPreambleFits() const {
     for (uint8_t i = 0; i < (enabled() ? 2 : 1); ++i) {

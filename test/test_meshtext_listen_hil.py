@@ -1,6 +1,6 @@
 """Compile actual timing policy with an opt-in Meshtext RF dwell experiment.
 
-No PlatformIO or hardware is used. Default builds retain the measured 4.6-symbol
+No PlatformIO or hardware is used. Meshtext retains its 4.6-symbol
 policy; the HIL override changes only Meshtext, never MeshCore or Ethernet.
 """
 
@@ -64,21 +64,21 @@ class MeshtextListenHilTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return [tuple(map(int, line.split())) for line in result.stdout.splitlines()]
 
-    def test_default_keeps_all_protocols_at_4_6_symbols(self):
+    def test_meshcore_minimum_leaves_meshtext_and_ethernet_at_4_6_symbols(self):
         # SF5/BW500 = 64 us/symbol; ceil(4.6 * 64) = 295 us.
-        self.assertEqual(self.run_case(), [(295, 295), (295, 295), (295, 295), (0,)])
+        self.assertEqual(self.run_case(), [(384, 384), (295, 295), (295, 295), (0,)])
 
     def test_twelve_symbol_hil_changes_only_meshtext_to_768_us(self):
-        self.assertEqual(self.run_case(12), [(295, 295), (768, 768), (295, 295), (0,)])
+        self.assertEqual(self.run_case(12), [(384, 384), (768, 768), (295, 295), (0,)])
 
     def test_smaller_override_cannot_shorten_the_existing_listen_window(self):
-        self.assertEqual(self.run_case(1), [(295, 295), (295, 295), (295, 295), (0,)])
+        self.assertEqual(self.run_case(1), [(384, 384), (295, 295), (295, 295), (0,)])
 
     def test_fractional_override_is_supported_and_does_not_change_other_protocols(self):
-        self.assertEqual(self.run_case(8.5), [(295, 295), (544, 544), (295, 295), (0,)])
+        self.assertEqual(self.run_case(8.5), [(384, 384), (544, 544), (295, 295), (0,)])
 
     def test_upper_bound_is_accepted_for_meshtext_only(self):
-        self.assertEqual(self.run_case(64), [(295, 295), (4096, 4096), (295, 295), (0,)])
+        self.assertEqual(self.run_case(64), [(384, 384), (4096, 4096), (295, 295), (0,)])
 
     def test_zero_negative_and_over_limit_macros_are_compile_time_errors(self):
         for macro in (0, -1, 65):

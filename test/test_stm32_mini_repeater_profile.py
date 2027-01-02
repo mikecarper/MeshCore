@@ -28,7 +28,7 @@ LINK_SIZE_FLAGS = (
     "-fno-tree-slsr",
     "-fno-code-hoisting",
 )
-LINK_ONLY_SIZE_FLAGS = ("-flto-partition=one",)
+LINK_ONLY_SIZE_FLAGS = ("-flto-partition=one", "-fno-ipa-pta")
 OPTIONAL_CUTS = (
     "MESH_ENABLE_CARRIER_TOOLS",
     "MESH_ENABLE_MANAGEMENT_REPORTING",
@@ -457,7 +457,7 @@ int main() {
         tokens = shlex.split(self.flags)
         self.assertIn("MESH_STM32_COMPACT_RX_DELAY=1", tokens)
         self.assertIn("MESH_COMPACT_RX_EXP=1", tokens)
-        for flag in ("-Oz", "-flto", "-fno-move-loop-invariants", *LINK_SIZE_FLAGS):
+        for flag in ("-Oz", "-flto", "-fno-move-loop-invariants", "-fno-if-conversion", *LINK_SIZE_FLAGS):
             self.assertIn(flag, tokens)
         for flag in LINK_ONLY_SIZE_FLAGS:
             self.assertNotIn(flag, tokens)
@@ -479,11 +479,11 @@ int main() {
                 self.assertEqual(set(environment), {"PIOENV", "LINKFLAGS"})
                 self.assertFalse(getattr(environment, "middleware", []))
 
-    def test_fhss_lto_override_is_limited_to_the_mini_repeater(self):
+    def test_lto_override_is_limited_to_both_mini_repeater_variants(self):
         for target, define, expected in (
             (TARGET, ("MESH_FHSS_ONLY", 1), True),
             (TARGET, "MESH_FHSS_ONLY=1", True),
-            (TARGET, ("MESH_FHSS_ONLY", "0"), False),
+            (TARGET, ("MESH_FHSS_ONLY", "0"), True),
             ("wio-e5-mini_companion_radio_usb", "MESH_FHSS_ONLY=1", False),
         ):
             env = FakeEnvironment(PIOENV=target, LINKFLAGS=[], CPPDEFINES=[define])

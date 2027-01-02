@@ -17,11 +17,7 @@ if env["PIOENV"] == "wio-e5-mini_repeater":
         "-fno-tree-slsr",
         "-fno-code-hoisting",
         "-flto-partition=one",
+        # On GCC 14 the Radio2 and FHSS variants both link smaller when
+        # interprocedural pointer analysis is disabled at the LTO stage.
+        "-fno-ipa-pta",
     ])
-    # The FHSS plan parser links smaller without interprocedural pointer
-    # analysis in GCC 14. Keep the ordinary Radio2 image unchanged.
-    if any(item in ("MESH_FHSS_ONLY", "MESH_FHSS_ONLY=1") or
-           (isinstance(item, (tuple, list)) and len(item) == 2 and
-            item[0] == "MESH_FHSS_ONLY" and str(item[1]) == "1")
-           for item in env.get("CPPDEFINES", ())):
-        env.Append(LINKFLAGS=["-fno-ipa-pta"])

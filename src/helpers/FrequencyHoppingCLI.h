@@ -43,7 +43,7 @@ inline bool valid(Radio& radio, const HopPlan& p) {
     if (mhz <= previous) return false; // Includes centers rounded to the same float.
     previous = mhz;
     const auto params = RadioProfiles::hopParams(p, mhz, i == p.sync_channel);
-    if (!radio.validateProfile(params) || !RadioProfiles::safePreamble(params, p.preamble)) return false;
+    if (!radio.validateProfile(params) || !RadioProfiles::safePreamble(params, params.preamble)) return false;
   }
   return true;
 }
@@ -51,7 +51,7 @@ inline bool valid(Radio& radio, const HopPlan& p) {
 inline void apply(RadioProfiles& profiles, const HopPlan& p, Mode mode, uint32_t now) {
   if (profiles.configuredHopMode() == mode && profiles.hopping.plan == p) return;
   profiles.resume_mode = Mode::Off;
-  profiles.hopping.start(p, mode, now, RadioProfiles::minimumListenUs(RadioProfiles::hopParams(p, 0)));
+  profiles.hopping.start(p, mode, now, RadioProfiles::hopListenUs(p));
   // Invalidate queued traffic once at a network change, never on each hop.
   ++profiles.generation[0];
   // Leave secondary generation intact for automatic profile ownership.
@@ -107,6 +107,10 @@ inline bool load(Radio& radio, FILESYSTEM* fs, uint32_t now) {
   if (bytes[3] >= '5') {
     p.preamble = storage::readLE16(bytes + PulsePlanOffset);
     if (p.preamble < 8 || p.preamble > RadioProfiles::MaxPreamble) return false;
+  } else {
+    // FHS1-FHS4 implicitly used 32, including fast modems. Preserve the
+    // original wire length and plan tag when loading an existing network.
+    p.preamble = HopPlan::DefaultPreamble;
   }
   if (bytes[3] != '1') p.spacing_seed = storage::readLE32(bytes + 5);
   uint16_t pulse = FrequencyHopping::DefaultPulseSeconds;

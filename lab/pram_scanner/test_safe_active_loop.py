@@ -30,6 +30,8 @@ struct RadioLibWrapper { unsigned host_loops=0; void loop() { ++host_loops; } };
 struct Fake : RadioLibWrapper {
   struct {
     uint32_t generation[2]={1,2};
+    uint32_t updated=0;
+    void updateRecommendation(uint32_t t) { updated=t; }
     bool secondary_only=false;
     bool primary_recovery_pending=false;
     bool enabled() const { return true; }
@@ -65,7 +67,7 @@ struct Fake : RadioLibWrapper {
   bool isChipBusy() { return false; }
   bool hasPendingRadioInterrupt() { return false; }
   int16_t labScannerCommand(uint8_t,const uint8_t*,size_t,mesh::w12pram::Status& status) {
-    ++polls; status.hooked=1; return 0;
+    ++polls; status.hooked=1; status.cads=polls; return 0;
   }
   @EXCLUSIVE@
   @TRANSITION@
@@ -74,6 +76,9 @@ struct Fake : RadioLibWrapper {
 int main() {
   Fake f;
   f.loop(); assert(f.stops==0 && f._lab_scan_active);
+  assert(!f._profiles.updated);
+  now=120001; f.loop();
+  assert(f._profiles.updated==now && f._lab_scan_active && f.polls==1);
   f._profiles.primary_recovery_pending=true;
   const int polls=f.polls;
   f.loop(); assert(f.polls==polls);

@@ -620,7 +620,7 @@ struct RadioLibWrapper {
  bool _cw_active=false,_profile_refresh_required=true,_profile_repair_required=false;
  uint8_t _active_profile=0;
  uint32_t _profile_generation=0;
- uint16_t _physical_preamble=32;
+ uint16_t _physical_preamble=32,_rx_preamble_extra=0;
  unsigned preamble_reads=0,retunes=0;
  uint16_t expected=240;
  uint16_t profilePreamble(uint8_t){++preamble_reads;assert(actual_mhz==expected);return 32;}
@@ -739,7 +739,7 @@ struct RadioLibWrapper {
  mesh::RadioProfiles _profiles;
  bool _cw_active=false,_profile_refresh_required=true,_profile_repair_required=false;
  uint8_t _active_profile=0;uint32_t _profile_generation=0;
- uint16_t _physical_preamble=32,expected=240;
+ uint16_t _physical_preamble=32,_rx_preamble_extra=0,expected=240;
  uint16_t profilePreamble(uint8_t){assert(actual_mhz==expected);return 32;}
  bool validateProfile(const mesh::RadioProfileParams&)const{return true;}
  @ENTRY@

@@ -117,7 +117,13 @@ Select **Lock sync** to require that exact frequency. If you want to use
 start with the USA chat plan, lock sync and leave 910.525 MHz off the avoid list.
 
 The planner keeps the hop count, slot order, sync channel, bandwidths, both SFs,
-coding rate and preamble. The quick pass tries evenly spaced plans inside
+coding rate and data preamble. Sync always uses 32 chirps. Automatic
+data preambles last at least 8.192 ms with a minimum of 32 chirps,
+rounded up in groups of eight. For example, 250 kHz SF5 uses 64, while
+500 kHz SF5 uses 128. Append `,32` to keep a previous 32-chirp data plan.
+See [data and sync preambles](fhss.md#data-and-sync-preambles).
+
+The quick pass tries evenly spaced plans inside
 the starting band, then up to 4096 spacing seeds on the original band and grids with skips.
 If that misses, the planner keeps searching new combinations of band edges
 and spacing seeds without a timer. **Stop search** pauses it and **Resume

@@ -1140,6 +1140,7 @@ struct Chip {
 struct RadioLibWrapper {
   Chip chip;
   Chip* _radio = &chip;
+  uint16_t _rx_preamble_extra = 0;
   PacketMillis calcMaxPacketMillis(uint8_t, float, uint8_t, uint16_t);
   uint32_t getEstAirtimeFor(int);
 };
@@ -1266,6 +1267,39 @@ int main() {
         RADIOLIB_SX126X_IRQ_HEADER_VALID, RADIOLIB_SX126X_IRQ_HEADER_ERR, false);
     checkReceive<LR1110Receiver>(limits, RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED,
         RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID, RADIOLIB_LR11X0_IRQ_HEADER_ERR, true);
+  }
+  // Only the RX deadline moves. This holds for both measured and fallback airtime.
+  for (uint32_t airtime : {1000000U, uint32_t(-705)}) {
+    radio.chip.airtime_us = airtime;
+    const auto primary_before = radio.calcMaxPacketMillis(7,62.5f,5,32);
+    const auto before = radio.calcMaxPacketMillis(7,250,5,32);
+    const auto media_before = radio.calcMaxPacketMillis(7,250,5,40);
+    const auto fast_before = radio.calcMaxPacketMillis(7,250,5,72);
+    radio._rx_preamble_extra = 8;
+    const auto primary = radio.calcMaxPacketMillis(7,62.5f,5,32);
+    assert(primary_before.preambleMillis == 99 && primary.preambleMillis == 116);
+    assert(primary_before.payloadMillis == primary.payloadMillis);
+    radio._rx_preamble_extra = 32;
+    const auto ordinary = radio.calcMaxPacketMillis(7,250,5,32);
+    const auto media = radio.calcMaxPacketMillis(7,250,5,40);
+    const auto fast = radio.calcMaxPacketMillis(7,250,5,72);
+    assert(before.preambleMillis == 25 && ordinary.preambleMillis == 42);
+    assert(media.preambleMillis == 46 && fast.preambleMillis == 62);
+    assert(before.payloadMillis == ordinary.payloadMillis && media_before.payloadMillis == media.payloadMillis);
+    assert(fast_before.payloadMillis == fast.payloadMillis);
+    // T1000-E receiving an 80-symbol peer at SF7/250. A preamble-only
+    // poll at 43 ms released RX 64 before a header seen at 46 ms on RX 72.
+    LR1110Receiver rx64(ordinary), rx72(media);
+    now_ms = 100;
+    rx64.irq = rx72.irq = RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED;
+    assert(rx64.isReceiving() && rx72.isReceiving());
+    now_ms += 43;
+    assert(!rx64.isReceiving() && !rx64.irq && rx72.isReceiving());
+    now_ms += 3;
+    rx72.irq |= RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID;
+    assert(rx72.isReceiving() && rx72._headerSeen);
+    assert(radio.getEstAirtimeFor(20) == (airtime == 1000000U ? 1000U : 0U));
+    radio._rx_preamble_extra = 0;
   }
   // Failed LR2021 packet-type reads must not turn an incomplete header into
   // a minutes-long hold. Include both W12 channels and a legitimately slow SF.

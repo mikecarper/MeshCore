@@ -123,11 +123,19 @@ protected:
   }
 #endif
   bool applyParams(float freq, float bw, uint8_t sf, uint8_t cr) override {
-    return ((CustomSTM32WLx *)_radio)->setFrequency(freq) == RADIOLIB_ERR_NONE
-        && ((CustomSTM32WLx *)_radio)->setSpreadingFactor(sf) == RADIOLIB_ERR_NONE
-        && ((CustomSTM32WLx *)_radio)->setBandwidth(bw) == RADIOLIB_ERR_NONE
-        && ((CustomSTM32WLx *)_radio)->setCodingRate(cr) == RADIOLIB_ERR_NONE
-        && updatePreamble(sf, bw);
+    auto* radio = static_cast<CustomSTM32WLx*>(_radio);
+    if (radio->setFrequency(freq) != RADIOLIB_ERR_NONE
+        || radio->setSpreadingFactor(sf) != RADIOLIB_ERR_NONE
+        || radio->setBandwidth(bw) != RADIOLIB_ERR_NONE
+        || radio->setCodingRate(cr) != RADIOLIB_ERR_NONE
+        || !updatePreamble(sf, bw)) return false;
+#if !MESH_FHSS_ONLY
+    // Keep the integrated radio's normal 66 ms timeout outside automatic scan profiles.
+    radio->setPreambleMillis(_rx_preamble_extra
+        ? calcMaxPacketMillis(sf, bw, cr, preambleLengthForParams(sf, bw)).preambleMillis
+        : 66);
+#endif
+    return true;
   }
 
 public:

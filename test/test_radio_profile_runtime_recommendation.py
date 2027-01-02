@@ -1,4 +1,4 @@
-"""Delay displayed advice without changing the scanner's measured-max policy."""
+"""Keep displayed timing advice independent of PRAM startup and automatic TX."""
 from pathlib import Path
 import os
 import subprocess
@@ -71,16 +71,25 @@ int main() {
     assert(p.listenUs(0)==dwell_a && p.listenUs(1)==dwell_b);
     p.sampleSwitch(0,1,8428,start+120001u);
     assert(p.switch_test_max_us[0]==8428 && p.switchBudgetUs()==9271);
-    assert(p.preamble(0,32)==168); // late maximum still affects real scheduling
+    assert(p.preamble(0,32)==wire_a && p.preamble(1,32)==wire_b);
+    assert(p.chirpTiming().preamble[0]==176);
     assert(p.switch_test_samples[0]==4 && p.switch_test_samples[1]==4);
     p.sampleSwitch(1,0,UINT32_MAX,start+120002u);
     assert(p.switchBudgetUs()==UINT32_MAX); // existing overflow-safe guard
   }
-  // The old provisional maximum adapts immediately BEFORE two minutes too.
+  // PRAM can complete the diagnostic wait without another host switch.
+  {
+    auto p=pair();train(p,UINT32_MAX-60000);
+    p.updateRecommendation(59998);
+    assert(!p.recommendationReady());
+    p.updateRecommendation(59999);
+    assert(p.recommendationReady() && p.switchBudgetUs()==110);
+  }
+  // Local timing still adapts before the two-minute diagnostic deadline.
   {
     auto p=pair();train(p,0);p.sampleSwitch(0,1,8428,1000);
     assert(!p.recommendationReady() && p.switchBudgetUs()==9271);
-    assert(p.preamble(0,32)==168);
+    assert(p.preamble(0,32)==32 && p.chirpTiming().preamble[0]==176);
     p.sampleSwitch(1,0,8428,120000);
     assert(p.recommendationReady() && p.switchBudgetUs()==9271);
   }

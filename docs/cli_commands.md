@@ -2572,6 +2572,12 @@ temporary profile or replace `auto` with a computed recommendation. Backup
 tools can restore it using the optional fifth `set radio` field. Omitting
 that field retains the existing setter behavior: select `auto`.
 
+With Radio2 enabled, `auto` keeps primary MeshCore TX at **32 chirps**,
+including during startup. Automatic MeshCore Radio2 TX uses the same
+modem-based calculation on all boards. Use
+`get radio2.scan` to see the effective TX and RX lengths. A higher
+primary `need` in `get radio2.timing` does not change primary TX.
+
 **Note:** Companion USB, BLE and WebConfig changes apply automatically when
 the radio is free. A busy radio keeps the saved target across disconnects.
 Infrastructure saves immediately, waits two seconds, then applies when the radio
@@ -2616,7 +2622,7 @@ progress. See [how to read the status](fhss.md#read-the-status).
 | `set fhss 50,902,928,125,7,5` | Default order, uniform 520 kHz spacing, 20-second cycle. |
 | `set fhss 50,,902,928,125,7,5` | Equivalent original blank-seed syntax. |
 | `set fhss 50,123,902,928,125,7,5` | Custom hop order with uniform spacing. |
-| `set fhss 50,123,902,928,125,7,5,48` | Same hop order with a 48-symbol preamble. |
+| `set fhss 50,123,902,928,125,7,5,48` | Same hop order with 48 data chirps and 32 sync chirps. |
 | `set fhss 50,123,42,902,928,125,7,5` | Order seed 123 and spacing seed 42. |
 | `set fhss 50,122525,0,7,902,928,125,7,5` | Reserve channel 7 for time requests and replies. |
 | `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5` | [US test plan](fhss_us_50.md) with 50 data hops and separate 500 kHz sync. |
@@ -2639,8 +2645,11 @@ saves its own timers. Changing them preserves the current lock.
 The radio fields are `lowMHz,highMHz,bwKHz,sf,cr[,preamble]`. Bandwidth
 and SF each accept one value for both roles or a `data/sync` pair.
 For example, `125/62.5,6/7,5` selects 125 kHz SF6 data, 62.5 kHz SF7
-sync and CR 4/5 on both. The optional
-preamble goes last. Omit it or use `auto`, `0` or `default` for 32 symbols.
+sync and CR 4/5 on both. Sync always uses 32 preamble chirps. The optional
+data preamble goes last. Omit it or use `auto`, `0` or `default` for at
+least 32 chirps and 8.192 ms, rounded up in groups of eight. For example,
+`250/62.5,5/7,5` gives 64 data chirps and 32 sync chirps. Append `,32`
+to retain a 32-chirp data plan. See [data and sync preambles](fhss.md#data-and-sync-preambles).
 Check the [FHSS channel planner](fhss_planner.md) for airtime and spacing. After the
 count, the optional fields are `orderSeed,spacingSeed,syncChannel,overlap`.
 Blank and `default` use `1,0,0,0` respectively. The sync channel is a frequency
@@ -2907,7 +2916,7 @@ These values include the actual transmitted preamble, explicit header, and a
 one-symbol timer margin. SF5/SF6 need two more sync symbols than SF7, so their
 receive windows differ even when symbol duration and sleep time match.
 
-The automatic wire preamble follows the Cascade convention of
+In single-profile mode the automatic wire preamble follows the Cascade convention of
 32 symbols at SF5-SF8, extended to 64 for SF5/BW250 and SF6/BW500, or 128 for
 SF5/BW500. SF9-SF12 use 16. Local RXPS settings and oscillator delays never
 change the sender's preamble choice. An explicit profile preamble or a board
@@ -9842,12 +9851,14 @@ battery/MCU readings and charger controls, see [SolarXiao carrier profiles](sola
 
 See [two LoRa profiles](radio_profiles.md) for `radio2`, `tempradio2`, scheduling,
 RX-only mode, cross-transmission policy, and optional radio preambles.
-W12 repeater, room and sensor builds also provide the experimental
-`set pramscan on`, `get pramscan` and `set pramscan off` commands. The scanner
-starts automatically on compatible dual-radio profiles; `off` selects host
-switching until reboot. See
-[W12 on-chip scanner](radio_profiles.md#experimental-w12-on-chip-scanner)
-for hardware limits and reliability considerations.
+Supported W12 and MeshTracker X1 builds provide `set pramscan on`,
+`get pramscan` and `set pramscan off`. The experimental scanner starts
+automatically after four successful host switches in each direction on
+compatible profiles. Timing advice becomes available after two minutes.
+Use `set pramscan off` to select host switching until reboot or until
+you turn PRAM back on. See the
+[LR2021 on-chip scanner](radio_profiles.md#experimental-lr2021-on-chip-scanner)
+for supported builds, timing diagnostics and reception limits.
 
 For a saved MediaMesh second profile, use `set radio2 mediamesh`
 or the narrower `set radio2 mediamesh-range`. Settings are chosen from the
@@ -9855,6 +9866,10 @@ saved primary frequency when selected: USA uses 911.150 MHz, EU868 869.525 MHz,
 the listed AU/NZ/Brazil/Thailand/Vietnam presets 922.500 MHz, and EU433
 434.250 MHz. USA and the other non-EU868 groups use 250/125 kHz, SF7, CR 4/5;
 EU868 uses 125/62.5 kHz, SF5, CR 4/7. Both use `rxtx` and automatic preamble.
+With the standard USA primary, the effective TX/RX values are 32/40 on
+the primary, 72/104 for MediaMesh or 48/64 for Range. `get radio2.scan`
+shows those values. Its listening times describe the host fallback when
+PRAM is active. See [preamble timing](radio_profiles.md#preamble).
 Unknown custom primary frequencies require an explicit radio2 tuple. Existing
 saved profiles do not retune when the primary changes or on upgrade; primary
 `tempradio` does not affect preset selection. Both presets leave the primary

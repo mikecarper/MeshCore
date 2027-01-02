@@ -17,8 +17,10 @@ namespace mesh {
 namespace w12multisf { enum class Admission {Ready}; struct Plan{}; }
 namespace lr2021 { struct ApplyStatus { enum class Stage {Standby,Receive}; }; }
 }
-struct Chip { int starts=0; int standby(){return 0;} int startReceive(){++starts;return 0;} };
+struct Chip { int resumeScanReceive(){assert(false);return -1;} int starts=0; int standby(){return 0;} int startReceive(){++starts;return 0;} };
+using CustomLR2021=Chip;
 struct Fake {
+ bool _scan_tuple_owned=false,_scan_tuple_applied=false;
  bool _scan_retune=false,_multi_sf_enabled=true,_rx_ps_enabled=true,_rx_ps_armed=false,_rx_ps_continuous_fallback=false;
  int ps_calls=0; Chip chip,*_radio=&chip;
  void invalidateScanTuple() {}

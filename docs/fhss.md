@@ -308,7 +308,7 @@ with the same modulation. Its cycle takes 25.6 seconds.
 **Independent bandwidths and spreading factors.** The radio applies
 the sync bandwidth and SF on every sync visit, including between data
 windows. Set either field independently. For example, `125,6/7,5` uses
-125 kHz for both. CR and the configured preamble are shared. Check
+125 kHz for both. CR is shared. Sync always uses 32 preamble chirps. Check
 `get fhss` for both pairs. The full `get fhss.sync` response includes
 `bw=` in kHz and `sf=` when those fields differ from data.
 The data bandwidth determines the center
@@ -365,7 +365,7 @@ set fhss count,orderSeed,spacingSeed,syncChannel,overlap,lowMHz,highMHz,bwKHz,sf
 | `spacingSeed` | 0 | Zero spaces frequencies evenly. Other values shift their centers while keeping the visit order. |
 | `syncChannel` | 0 | Frequency used for requests, replies and pulses. Number frequencies from lowest to highest, starting at 0. |
 | `overlap` | 0 | Set to 1 to allow centers closer together than one signal bandwidth. This can increase interference. Slot timing stays the same. |
-| `preamble` | 32 | LoRa symbols at the start of each packet. Omit it or use `0`, `auto` or `default` for 32. |
+| `preamble` | auto | Data hops only. Omit it or use `0`, `auto` or `default` for automatic selection. |
 
 Enter SF as a number from 5 through 12. For example, these plans use
 62.5 kHz data, 500 kHz sync and CR 4/5. Pick one for all radios.
@@ -380,6 +380,32 @@ The [SX1276 datasheet, pages 27-30](https://cdn.sparkfun.com/assets/7/7/3/2/2/SX
 requires implicit headers at SF6. MeshCore uses explicit headers so the
 radio can receive packets of different lengths. A single SF applies to
 both roles. Keep the second SF at 7 for stock USA sync.
+
+### Data and sync preambles
+
+The fixed sync channel always uses **32 chirps**, including timing packets,
+ordinary MeshCore traffic, and visits between data slots. This also applies
+when the plan names a different sync channel or pins its frequency.
+
+On **data hops**, automatic selection allows at least 8.192 ms and at
+least 32 chirps. The firmware rounds up to the next multiple of eight.
+This gives fast modems more time for acquisition. It cannot guarantee
+reception during a long retune or while receiving on another channel.
+
+| Data modem | Automatic data chirps | Data preamble time | Sync chirps |
+| --- | ---: | ---: | ---: |
+| 125 kHz SF7 | 32 | 32.768 ms | 32 |
+| 250 kHz SF7 | 32 | 16.384 ms | 32 |
+| 250 kHz SF6 | 32 | 8.192 ms | 32 |
+| 250 kHz SF5 | 64 | 8.192 ms | 32 |
+| 500 kHz SF6 | 64 | 8.192 ms | 32 |
+| 500 kHz SF5 | 128 | 8.192 ms | 32 |
+
+For example, `set fhss 51,122525,0,16,0,902.275,927.775,250/62.5,5/7,5`
+selects 64 chirps for data and 32 on the USA sync channel at 910.525 MHz.
+Append `,32` to keep the earlier data length. The usual strict-mode
+exception for one oversized data packet in an empty slot still applies.
+See the [T096 and X1 test results](test-results/fhss_fast_preambles_2027-01-02.md).
 
 A longer preamble gives a scanning receiver more time to hear the start
 of a packet. It also increases airtime. Try both lengths in the
@@ -398,7 +424,7 @@ or access control. The highest sync channel is `count − 1`.
 | Choose both seeds | `set fhss 50,123,42,902,928,125,7,5` |
 | Keep order 123 and restore equal spacing | `set fhss 50,123,0,902,928,125,7,5` |
 | Use 49 data hops plus sync at 125 kHz | `set fhss 50,122525,902,928,125,7,5` |
-| Use the same order with a 48-symbol preamble | `set fhss 50,122525,902,928,125,7,5,48` |
+| Use the same order with a 48-symbol data preamble | `set fhss 50,122525,902,928,125,7,5,48` |
 | Move sync to channel 7 on that plan | `set fhss 50,122525,0,7,902,928,125,7,5` |
 | [50 data hops and 500 kHz sync](fhss_us_50.md) | `set fhss 51,122525,0,25,0,904.925,925.325,125/500,7,5` |
 | Allow overlap in a narrower band | `set fhss 50,122525,0,7,1,902,906,125,7,5` |
@@ -818,7 +844,11 @@ the mode, plan and timers across reboots. With default sync and overlap
 settings, `get fhss` omits those two fields. If either changes, the
 output shows both and includes the spacing seed.
 
-Existing plans keep the 32-symbol preamble and plan tag. The compact
+Existing saved plans keep their data preamble and plan tag on reboot.
+On fast modems, entering the command again without its final value can
+select a new length and change the tag. Use the same command on every peer.
+`get fhss` includes a final `,32` if omitting it would select more chirps.
+The compact
 Mini repeater displays all the options, including the default preamble.
 A different preamble changes the tag and appears last in `get fhss`.
 Update all peers before using it. A custom preamble with a single

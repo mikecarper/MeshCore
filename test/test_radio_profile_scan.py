@@ -72,6 +72,7 @@ struct RadioLibWrapper {
   uint32_t _profile_generation=1, _profile_visit_stamp=0, _profile_retry_at=0;
   uint32_t _profile_scan_generation[2]={};
   uint16_t _physical_preamble=32;
+  uint16_t _rx_preamble_extra=0, applied_rx_extra=0;
   float _cur_freq=909.5, _cur_bw=62.5;
   unsigned applies=0, failRxStarts=0, switch_apply_us=1200;
   bool packetAfterRollback=false;
@@ -105,6 +106,7 @@ struct RadioLibWrapper {
   }
   void stopReceiveDutyCycle() { _rx_ps_armed=false; }
   bool applyParams(float f,float,uint8_t,uint8_t) {
+    applied_rx_extra=_rx_preamble_extra;
     ++applies; elapsed_us+=switch_apply_us;
 #ifdef TEST_PRIMARY_PROFILE_RECOVERY
     if (f==909.5f && failPrimary) return false;
@@ -152,8 +154,92 @@ struct RadioLibWrapper {
 @METHODS@
 int main() {
   using Result=mesh::RadioParamApplyResult;
+  {
+    RadioLibWrapper w;
+    w.enable();
+    auto& p=w._profiles;
+    const uint16_t tx=w.profilePreamble(1);
+    const auto visit=p.listenUs(1);
+    assert(p.rxPreambleExtra(0)==8 && p.rxPreambleExtra(1)==64);
+    assert(p.rxPreambleExtra(2)==0);
+    // The smallest multiple of eight that adds at least 15 ms depends
+    // only on symbol time, even for temporary and regional profiles.
+    auto scan=p;
+    for (const float center : {907.150f, 911.150f, 922.500f, 434.250f, 869.525f}) {
+      for (float bw : {7.8f,31.25f,62.5f,125.f,250.f,500.f,812.5f,1625.f}) {
+        for (uint8_t sf=5; sf<=12; ++sf) {
+          auto& m=scan.secondary.params;
+          m.freq=center; m.sf=sf; m.bw=bw;
+          scan.secondary.mode=mesh::RadioProfileMode::Rx;
+          const unsigned extra=scan.rxPreambleExtra(1);
+          const double us=mesh::RadioProfiles::symbolUs(m);
+          assert(extra>=8 && extra%8==0 && extra*us>=15000 && (extra-8)*us<15000);
+          m.preamble=32;
+          assert(!scan.rxPreambleExtra(1));
+          m.preamble=0;
+        }
+      }
+    }
+    scan.secondary.params.bw=250;
+    scan.secondary.params.sf=7;
+    assert(scan.rxPreambleExtra(1)==32);
+    assert(scan.rxPreambleExtra(1,8)==16); // sequential PRAM slot
+    assert(scan.rxPreambleExtra(1,5)==120);
+    scan.primary.preamble=32;
+    assert(!scan.rxPreambleExtra(0) && scan.rxPreambleExtra(1)==32);
+    scan.primary.preamble=0;
+    scan.primary.protocol=mesh::RadioProfileProtocol::Meshtext;
+    assert(!scan.rxPreambleExtra(0));
+    assert(w.tuneProfile(1)==Result::APPLIED);
+    assert(w._physical_preamble==tx && w.applied_rx_extra==p.rxPreambleExtra(1));
+    assert(w.applied_rx_extra>0 && w.profilePreamble(1)==tx && p.listenUs(1)==visit);
+    w.failRxStarts=1;
+    assert(w.tuneProfile(0)==Result::FAILED);
+    assert(w.applied_rx_extra==p.rxPreambleExtra(1));
+    assert(w.tuneProfile(0)==Result::APPLIED && w.applied_rx_extra==8);
+    auto manual=p.secondary;
+    manual.params.preamble=tx;
+    p.setSecondary(manual,true);
+    assert(w.tuneProfile(1)==Result::APPLIED && !w.applied_rx_extra);
+    manual.params.preamble=0;
+    manual.mode=mesh::RadioProfileMode::Rx;
+    p.setSecondary(manual,true);
+    assert(w.tuneProfile(1)==Result::APPLIED && w.applied_rx_extra>0);
+    assert(w.tuneProfile(0)==Result::APPLIED && w.applied_rx_extra==8);
+    p.setSecondary({},false);
+    assert(!p.rxPreambleExtra(0) && !p.rxPreambleExtra(1));
+    // No stale RX allowance when primary TX remains 32 across scan shutdown.
+    assert(w.tuneProfile(0)==Result::APPLIED && !w.applied_rx_extra);
+    p.setSecondary(manual,false);
+    for (auto protocol : {mesh::RadioProfileProtocol::Meshtext,
+                          mesh::RadioProfileProtocol::Ethernet,mesh::RadioProfileProtocol::Kiss}) {
+      p.secondary.params.protocol=protocol;
+      p.secondary.params.preamble=0;
+      assert(!p.rxPreambleExtra(1));
+    }
+  }
 #if MESH_ENABLE_FHSS
   using HopMode = mesh::FrequencyHopping::Mode;
+  {
+    // Exercise the actual retune path in both directions. The sync
+    // modem stays at 32 even for an automatic 64-chirp data plan.
+    RadioLibWrapper w;
+    auto& h=w._profiles.hopping;
+    mesh::HopPlan plan;
+    assert(mesh::HopPlan::parse("13,122525,0,8,0,902.275,908.775,250/62.5,5/7,5",plan));
+    const auto base=millis();
+    h.start(plan,HopMode::Leader,base);
+    h.beginSync(base,0);
+    w.serviceProfileScan();
+    assert(h.targetingSync() && w._physical_preamble==32 && w._cur_bw==62.5 && w._cur_sf==7);
+    elapsed_us=(base+410)*1000ULL;
+    w.serviceProfileScan();
+    assert(!h.targetingSync() && w._physical_preamble==64 && w._cur_bw==250 && w._cur_sf==5);
+    assert(!w.applied_rx_extra);
+    elapsed_us=(base+h.cycleMs()+10)*1000ULL;
+    w.serviceProfileScan();
+    assert(h.targetingSync() && w._physical_preamble==32 && w._cur_bw==62.5 && w._cur_sf==7);
+  }
   {
     // A packet completes on the restored channel just before the immediate
     // retry. Do not lose the FIFO or park there for another 2.5 slots.
@@ -209,6 +295,15 @@ int main() {
     assert(!p.hoppingPaused() && p.hopping.mode==mode && !p.enabled());
     w.serviceProfileScan();
     assert(w._cur_freq==p.hopping.targetMHz());
+    if (mode==HopMode::Follow) {
+      // Resuming from a temporary profile must also restore FHSS dwell.
+      auto scan=p.hopping;
+      const auto now=millis();
+      scan.beginSync(now,0);
+      scan.tick(now+20,false);
+      scan.tuned(now+20);
+      assert(!scan.scanSampleDue(now+25,0) && scan.scanSampleDue(now+26,0));
+    }
   }
   // A receiver restart can fail once while tuning early for the next slot.
   // The immediate retry already tunes that same hop. A stale one-second
@@ -425,10 +520,9 @@ int main() {
     w.packet = false;
     w.serviceProfileScan();
     assert(w._cur_freq==p.hopping.frequencyHz(31)/1000000.f);
-    // The acquisition sweep uses the same pending-packet guard and
-    // listening minimum as Radio2. A slow switch cannot consume the dwell.
-    const auto min_us = mesh::RadioProfiles::minimumListenUs(
-        mesh::RadioProfiles::hopParams({}, 0));
+    // A slow switch cannot consume the independent FHSS acquisition dwell.
+    const auto min_us = mesh::RadioProfiles::hopListenUs({});
+    assert(min_us==4711);
     p.hopping.start({}, Mode::Follow, millis(), min_us);
     p.hopping.beginSync(millis(),0);
     ++p.generation[0];
@@ -556,7 +650,7 @@ int main() {
     assert(w._profiles.switchTestReady());
     assert(w._profiles.switch_test_samples[0]==4 && w._profiles.switch_test_samples[1]==4);
     assert(w._profiles.switchBudgetUs()==1320); // measured 1200 us plus 10%, no nominal floor
-    assert(w._profiles.preamble(0,32)>=32 && w._profiles.preamble(0,32)<=512);
+    assert(w._profiles.preamble(0,32)==32);
     assert(w._profiles.preamble(1,32)>=32 && w._profiles.preamble(1,32)<=512);
     assert(w._profiles.preamble(0,32)%8==0 && w._profiles.preamble(1,32)%8==0);
   }
@@ -564,14 +658,16 @@ int main() {
     RadioLibWrapper w; w._profiles.primary.bw=w._cur_bw=500; w.switch_apply_us=8428;
     w.enable();
     assert(w._profiles.switchTestReady() && w._profiles.switchBudgetUs()==9271);
-    assert(w._profiles.preamble(0,32)==168 && w._profiles.preamble(1,32)<=512);
-    assert(w._profiles.chirpTiming().preamble[0]==168);
+    assert(w._profiles.preamble(0,32)==32 && w._profiles.preamble(1,32)<=512);
+    assert(w._profiles.chirpTiming().preamble[0]==176);
+    assert(w.tuneProfile(0)==Result::APPLIED);
+    assert(w._physical_preamble==32 && w.applied_rx_extra==64);
   }
   {
     RadioLibWrapper w; w._profiles.primary.bw=w._cur_bw=500; w.switch_apply_us=40000;
     w.enable();
     assert(w._profiles.switchTestReady() && w._profiles.switchBudgetUs()==44000);
-    assert(w._profiles.preamble(0,32)==512 && w._profiles.preamble(1,32)<=512);
+    assert(w._profiles.preamble(0,32)==32 && w._profiles.preamble(1,32)<=512);
     assert(w._profiles.chirpTiming().preamble[0]>512);
   }
   {
@@ -673,6 +769,7 @@ int main() {
           const auto physical_generation=w._profile_generation;
           const auto freq=w._cur_freq, bw=w._cur_bw;
           const auto preamble=w._physical_preamble;
+          const auto extra=w._rx_preamble_extra;
           const auto rxps=w._rx_ps_enabled, saved_rxps=w._profile_saved_rxps;
           const auto rx_us=w._rx_ps_rx_us, sleep_us=w._rx_ps_sleep_us;
           const auto fallback=w._rx_ps_continuous_fallback;
@@ -686,6 +783,7 @@ int main() {
           assert(w._profiles.generation[0]==generation && w._profile_generation==physical_generation);
           assert(w._active_profile==active && w._cur_freq==freq && w._cur_bw==bw);
           assert(w._physical_preamble==preamble);
+          assert(w._rx_preamble_extra==extra && w.applied_rx_extra==extra);
           assert(w._rx_ps_enabled==rxps && w._profile_saved_rxps==saved_rxps);
           assert(w._rx_ps_rx_us==rx_us && w._rx_ps_sleep_us==sleep_us);
           assert(w._rx_ps_continuous_fallback==fallback);
@@ -696,6 +794,7 @@ int main() {
           assert(w._profiles.primary==requested && w._profiles.primary_temporary);
           assert(w._profiles.generation[0]==generation+1);
           assert(w._profile_generation==generation+1 && w._active_profile==0);
+          assert(!w._rx_preamble_extra && !w.applied_rx_extra);
           assert(w.isInRecvMode() && !w._profile_refresh_required);
           assert(w._rx_ps_rx_us==timings[0] && w._rx_ps_sleep_us==timings[1]);
           assert(secondary ? w._profile_saved_rxps : w._rx_ps_enabled);

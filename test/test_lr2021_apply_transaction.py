@@ -38,6 +38,8 @@ struct CustomLR2021 {
   int16_t setOutputPower(int8_t){return next();}
   int16_t setSpreadingFactor(uint8_t){return next();}
   int16_t setBandwidth(float){return next();}
+  int16_t setScanModulation(float,uint8_t,uint8_t){assert(false);return -1;}
+  int16_t resumeScanReceive(){assert(false);return -1;}
   int16_t setCodingRate(uint8_t){return next();}
   int16_t setPreambleLength(uint16_t){return next();}
   void setPreambleMillis(uint32_t v){assert(v==44);++updated;}
@@ -52,7 +54,7 @@ struct Wrapper {
   Board board;Board* _board=&board;
   bool _dbm_valid=true;int8_t _cur_dbm=5;
   bool _scan_tuple_owned=false,_scan_retune=false,_scan_tuple_applied=false;
-  uint8_t _cur_sf=7,_cur_cr=5;
+  float _cur_bw=62.5f; uint8_t _cur_sf=7,_cur_cr=5;
   bool scanTargetMatches(float,float,uint8_t,uint8_t) const{return false;}
   void invalidateScanTuple(){_scan_tuple_owned=false;}
   float hardwareFrequencyMHz(float frequency) const{return frequency;}

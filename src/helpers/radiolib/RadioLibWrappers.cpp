@@ -876,6 +876,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetParams(float freq, float bw, 
   const uint8_t previous_sf = _cur_sf;
   const uint8_t previous_cr = _cur_cr;
   const uint16_t previous_preamble = _physical_preamble;
+  const uint16_t previous_rx_extra = _rx_preamble_extra;
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
   const auto previous_protocol = _physical_protocol;
 #endif
@@ -891,6 +892,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetParams(float freq, float bw, 
   const auto previous_primary = _profiles.primary;
   _profiles.primary = requested;
   _physical_preamble = profilePreamble(0);
+  _rx_preamble_extra = _profiles.rxPreambleExtra(0);
 
   bool success = applyParams(freq, bw, sf, cr);
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
@@ -942,6 +944,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetParams(float freq, float bw, 
     _profile_generation = previous_generation;
     _profile_refresh_required = previous_refresh;
     _physical_preamble = previous_preamble;
+    _rx_preamble_extra = previous_rx_extra;
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
     _physical_protocol = previous_protocol;
 #endif
@@ -1055,11 +1058,12 @@ MC_RADIO_SWITCH_CONTROL(tune_profile) mesh::RadioParamApplyResult RadioLibWrappe
   const auto& p = _profiles.params(profile);
 #endif
   const uint16_t preamble = profilePreamble(profile);
+  const uint16_t rx_extra = _profiles.rxPreambleExtra(profile);
   if (!_profile_refresh_required && !_profile_repair_required && _active_profile == profile && _profile_generation == _profiles.generation[profile]
 #if MESH_ENABLE_FHSS
       && _cur_freq == p.freq && _cur_bw == p.bw && _cur_sf == p.sf && _cur_cr == p.cr
 #endif
-      && _physical_preamble == preamble) return mesh::RadioParamApplyResult::APPLIED;
+      && _physical_preamble == preamble && _rx_preamble_extra == rx_extra) return mesh::RadioParamApplyResult::APPLIED;
   if (!validateProfile(p)) return mesh::RadioParamApplyResult::FAILED;
   const bool dual_profile = _profiles.enabled();
   const uint32_t started = profileTimestamp(dual_profile);
@@ -1112,6 +1116,9 @@ MC_RADIO_SWITCH_CONTROL(tune_profile) mesh::RadioParamApplyResult RadioLibWrappe
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
   const auto old_protocol = _physical_protocol;
 #endif
+  // The published profile still names the old channel until apply succeeds.
+  const uint16_t old_rx_extra = _rx_preamble_extra;
+  _rx_preamble_extra = rx_extra;
   bool applied = programProfile(p, preamble);
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
   // A protocol-only change still requires a sync-word update.
@@ -1165,6 +1172,7 @@ MC_RADIO_SWITCH_CONTROL(tune_profile) mesh::RadioParamApplyResult RadioLibWrappe
     _profile_generation = old_generation;
     _profile_refresh_required = old_refresh;
     _physical_preamble = old_preamble;
+    _rx_preamble_extra = old_rx_extra;
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
     _physical_protocol = old_protocol;
 #endif
@@ -1294,6 +1302,7 @@ void RadioLibWrapper::cacheBeaconRestoreParams() {
   _active_profile = profile;
   _profile_generation = _profiles.generation[profile];
   _physical_preamble = profilePreamble(profile);
+  _rx_preamble_extra = _profiles.rxPreambleExtra(profile);
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
   _physical_protocol = p.protocol;
 #endif
@@ -1336,6 +1345,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::prepareBeaconTransmit(
   _beacon_cad_timeout = cadScanTimeoutMillis(p.sf, p.bw);
   _physical_preamble = p.protocol == mesh::RadioProfileProtocol::Meshtext
       ? 16 : (p.preamble ? p.preamble : 32);
+  _rx_preamble_extra = 0;
   bool applied = _radio->standby() == RADIOLIB_ERR_NONE
       && applyParams(p.freq, p.bw, p.sf, p.cr);
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
@@ -1502,6 +1512,7 @@ bool RadioLibWrapper::servicePrimaryProfileRecovery() {
     _active_profile = 0;
     _profile_generation = _profiles.generation[0];
     _physical_preamble = profilePreamble(0);
+    _rx_preamble_extra = _profiles.rxPreambleExtra(0);
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
     _physical_protocol = primary.protocol;
 #endif
@@ -1649,8 +1660,8 @@ void RadioLibWrapper::serviceProfileScan() {
   }
   if (_profiles.enabled() && !_profiles.secondaryOnly() && !_profiles.switchTestReady()) {
     // A bounded startup self-test uses the real RX-to-RX retune path for the
-    // active pair. Keep the maximum automatic provisional preamble until four good
-    // samples in each direction are available. A packet, TX, or BUSY radio
+    // active pair. Collect four successful hops in each direction.
+    // A packet, TX, or BUSY radio
     // defers the remaining hops without counting an invalid measurement.
     for (uint8_t hops = 0; hops < 2 * mesh::RadioProfiles::SwitchTestSamplesPerDirection;
          ++hops) {
@@ -2159,7 +2170,7 @@ mesh::RadioParamApplyResult RadioLibWrapper::trySetPrimaryParams(const mesh::Rad
   } else if (!temporary && _profiles.hoppingPaused()) {
     // A lease can span many slots. Acquire fresh timing on the saved plan.
     hop.start(hop.plan, _profiles.resume_mode, millis(),
-        mesh::RadioProfiles::minimumListenUs(mesh::RadioProfiles::hopParams(hop.plan, 0)));
+        mesh::RadioProfiles::hopListenUs(hop.plan));
     _profiles.resume_mode = Mode::Off;
   }
   return result;
@@ -4710,9 +4721,9 @@ MC_RADIO_FAST_CODE_ATTR PacketMillis RadioLibWrapper::calcMaxPacketMillis(uint8_
 
   // preamble + syncword + sfd + header
   uint64_t preamble_us = (((uint64_t)(preambleSymbols + 8) * 4 + sfCoeff1_x4) * tsym_us) / 4;
-  // Allow four extra preamble symbols before giving up on header detection.
-  // This is an RX guard only; keep it out of the payload airtime subtraction.
-  const uint64_t preamble_guard_us = preamble_us + 4ULL * tsym_us;
+  // Keep the existing four-symbol margin on top of the scan RX allowance.
+  // Neither belongs in the payload airtime subtraction.
+  const uint64_t preamble_guard_us = preamble_us + (4ULL + _rx_preamble_extra) * tsym_us;
 
   // airtime for max packet at current radio settings
   const uint32_t total_us = _radio->getTimeOnAir(MAX_TRANS_UNIT);

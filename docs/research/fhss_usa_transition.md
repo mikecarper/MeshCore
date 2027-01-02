@@ -88,7 +88,9 @@ is exactly 910.525 MHz. With order seed 122525 and spacing seed 0 it lands
 at slot 22. The cycle is 20.4 seconds. The 50 remaining centers carry
 125 kHz data. Use the USA/Canada settings of 62.5 kHz, SF7 and CR 4/5 on
 sync. Use `set fhss 51,122525,0,16,0,902.275,927.775,125/62.5,7,5` on
-every participating FHSS radio. SF, CR and preamble are shared.
+every participating FHSS radio. This example uses SF7, CR 4/5 and 32
+chirps on both. Faster data modems can use longer preambles while sync
+keeps 32 chirps.
 
 **Use idle visits to sync for chat.** Give timing exchanges priority. The
 radio already returns to sync between [data windows](../fhss.md#slot-timing-and-transmission).

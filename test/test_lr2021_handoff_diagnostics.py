@@ -21,7 +21,7 @@ class LR2021HandoffDiagnosticsTests(unittest.TestCase):
         methods += '#if MESH_WARM_RX_REFRESH\n' + body(source, 'bool labMaintenanceColdLeaseCurrent(') + '\n' + body(source, 'bool labQuiesceMaintenanceColdReset(') + '\n#endif\n'
         methods += '\n'.join(body(source, signature) for signature in (
             'bool labWarmRestore(',
-            'void labScannerHandoffDiag(', 'mesh::RadioParamApplyResult labPauseScanner(', 'bool labScannerStart('))
+            'void labScannerHandoffDiag(', 'mesh::RadioParamApplyResult labPauseScanner(', 'uint32_t labScanRxWord(', 'bool labScannerStart('))
         code = r'''
 #include <cassert>
 #include <cstdint>
@@ -108,6 +108,7 @@ struct Fake{
  bool activity=false,busy=false,software=false,params_ok=true,receive_ok=true;
  std::vector<bool> pending;
  unsigned pending_calls=0,activity_calls=0,param_calls=0;
+ uint16_t _rx_preamble_extra=0;
  uint8_t _physical_preamble=32,_active_profile=1,state=1;
  uint32_t _profile_generation=22;
  uint32_t _lab_pause_last=0,_lab_pause_min=UINT32_MAX,_lab_pause_max=0;
@@ -115,6 +116,7 @@ struct Fake{
   struct Params{float freq=910.525f,bw=62.5f;uint8_t sf=7,cr=5;mesh::RadioProfileProtocol protocol=mesh::RadioProfileProtocol::MeshCore;};
   Params p;uint32_t generation[2]={11,22};bool enabled()const{return true;}
   const Params& params(uint8_t)const{return p;}
+  uint16_t rxPreambleExtra(uint8_t i, uint8_t sf=7) const { return i ? (sf==8 ? 16 : 32) : 8; }
  }_profiles;
  mesh::w12pram::Status reply={};int16_t command_rc=0;
  int16_t start_command_rc=0;bool start_hooked=true;
@@ -156,6 +158,14 @@ struct Fake{
  }
 };
 int main(){using R=mesh::RadioParamApplyResult;
+ {Fake f;
+  assert(f.labScanRxWord(0,0x20123473)==0x28123473);
+  assert(f.labScanRxWord(1,0x48123475)==0x68123475);
+  assert(f.labScanRxWord(1,0x48123485)==0x58123485);
+  assert(f.labScanRxWord(1,0xf0123475)==0xff123475);
+  f._lab_rx_preamble[1]=40;
+  assert(f.labScanRxWord(1,0x28123456)==0x28123456);
+ }
  for(unsigned blocker=0;blocker<3;++blocker){
   Fake f;f.pending={false,false,false,false};
   if(blocker==0)f.pending={false,true};

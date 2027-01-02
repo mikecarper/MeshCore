@@ -90,13 +90,24 @@ class CustomLR2021Wrapper : public LRxxxxPulseWrapper<CustomLR2021> {
   void invalidateScanTuple() { _scan_tuple_owned = false; }
 
   void beginProfileRetune(bool continuous_rx) override {
-    _scan_retune = continuous_rx && _profiles.enabled() && _params_valid
-        && !_profile_refresh_required && !_profile_repair_required;
+    _scan_retune = continuous_rx && _profiles.enabled() && _params_valid && !_profile_repair_required;
     _scan_tuple_applied = false;
-    if (!_scan_retune) invalidateScanTuple();
+    // A refresh must write the entire tuple and take the normal RX entry.
+    // It can still write SF, bandwidth and CR in one modem transaction.
+    if (!_scan_retune || _profile_refresh_required) invalidateScanTuple();
+#if defined(MESH_TRACKER_X1) && LR2021_TX_PREARM_MS == 0
+    if (_scan_tuple_owned && _active_profile < 2) {
+      const auto& next = _profiles.params(_active_profile ^ 1);
+      if (scanTargetMatches(next.freq, next.bw, next.sf, next.cr))
+        static_cast<CustomLR2021*>(_radio)->setNextScanStandby(true);
+    }
+#endif
   }
 
   void endProfileRetune(bool success) override {
+#if defined(MESH_TRACKER_X1) && LR2021_TX_PREARM_MS == 0
+    static_cast<CustomLR2021*>(_radio)->setNextScanStandby(false);
+#endif
     if (!success || !_scan_retune) invalidateScanTuple();
     else if (_scan_tuple_applied) _scan_tuple_owned = true;
     // A BUSY admission has not touched the modem and cannot establish ownership.
@@ -112,6 +123,9 @@ class CustomLR2021Wrapper : public LRxxxxPulseWrapper<CustomLR2021> {
     return false;
 #else
     if (!_scan_retune || _active_profile > 1) return false;
+#if defined(MESH_W12_MULTISF_EXPERIMENT) && MESH_W12_MULTISF_EXPERIMENT
+    if (_multi_sf_enabled) return false;
+#endif
     const auto& current = _profiles.params(_active_profile);
     const auto& target = _profiles.params(_active_profile ^ 1);
     const float current_hardware_freq = static_cast<const CustomLR2021*>(_radio)->getFreqMHz();
@@ -720,13 +734,19 @@ protected:
     // immediately after every live retune so a band crossing cannot retain the
     // previous PA configuration.
     if (recordApply(Stage::Frequency, radio->setFrequency(freq)) != RADIOLIB_ERR_NONE
-        || recordApply(Stage::Power, radio->setOutputPower(effective_power)) != RADIOLIB_ERR_NONE
-        || ((!reuse_tuple || sf != _cur_sf)
-            && recordApply(Stage::SpreadingFactor, radio->setSpreadingFactor(sf)) != RADIOLIB_ERR_NONE)
-        || recordApply(Stage::Bandwidth, radio->setBandwidth(bw)) != RADIOLIB_ERR_NONE
-        || ((!reuse_tuple || cr != _cur_cr)
-            && recordApply(Stage::CodingRate, radio->setCodingRate(cr)) != RADIOLIB_ERR_NONE))
+        || recordApply(Stage::Power, radio->setOutputPower(effective_power)) != RADIOLIB_ERR_NONE)
       return false;
+    if (!scan_target) {
+      if (recordApply(Stage::SpreadingFactor, radio->setSpreadingFactor(sf)) != RADIOLIB_ERR_NONE
+          || recordApply(Stage::Bandwidth, radio->setBandwidth(bw)) != RADIOLIB_ERR_NONE
+          || recordApply(Stage::CodingRate, radio->setCodingRate(cr)) != RADIOLIB_ERR_NONE)
+        return false;
+    } else if (!reuse_tuple || sf != _cur_sf || cr != _cur_cr) {
+      if (recordApply(Stage::Bandwidth, radio->setScanModulation(bw, sf, cr)) != RADIOLIB_ERR_NONE)
+        return false;
+    } else if (bw != _cur_bw && recordApply(Stage::Bandwidth, radio->setBandwidth(bw)) != RADIOLIB_ERR_NONE) {
+      return false;
+    }
     if (recordApply(Stage::Preamble,
         radio->setPreambleLength(preambleLengthForParams(sf, bw))) != RADIOLIB_ERR_NONE)
       return false;
@@ -1187,6 +1207,13 @@ protected:
     if (isOtaGfskActive()) return RadioLibWrapper::startReceiveMode();
 #endif
     if (!_scan_retune) invalidateScanTuple();
+    // Only consecutive successful host RX-to-RX hops own an unchanged
+    // receive path. First entry, repair, rollback and ordinary RX restarts
+    // always perform the complete setup below.
+    if (_scan_retune && _scan_tuple_applied && _scan_tuple_owned) {
+      return recordApply(mesh::lr2021::ApplyStatus::Stage::Receive,
+                         static_cast<CustomLR2021*>(_radio)->resumeScanReceive());
+    }
     // LR2021 must leave CAD/RX before restarting with side detectors, or it
     // can reject startReceive() with RADIOLIB_ERR_SPI_CMD_INVALID (-706).
     const int16_t standby = recordApply(mesh::lr2021::ApplyStatus::Stage::Standby,

@@ -47,7 +47,7 @@ int main() {
   p.secondary.params = {906.525f, 62.5f, 0, 7, 5};
   p.secondary.mode = mesh::RadioProfileMode::RxTx;
   assert(p.preamble(0, 32) == 32);
-  assert(p.preamble(1, 32) == mesh::RadioProfiles::MaxAutomaticPreamble);
+  assert(p.preamble(1, 32) == 32);
   p.switch_maintenance=true;
   p.sampleSwitch(0,1,15046);
   assert(p.switchBudgetUs()==0 && p.switch_test_samples[0]==0);

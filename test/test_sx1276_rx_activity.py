@@ -37,6 +37,7 @@ struct RadioLibWrapper {
   CustomSX1276* _radio = &chip;
   bool preambleOK = true;
   uint16_t preamble = 32;
+  uint16_t _rx_preamble_extra = 0;
   bool updatePreamble(uint8_t, float) { return preambleOK; }
   uint16_t preambleLengthForParams(uint8_t, float) { return preamble; }
   PacketMillis calcMaxPacketMillis(uint8_t, float, uint8_t, uint16_t);

@@ -81,7 +81,8 @@ class ProfileTrafficLoadTests(unittest.TestCase):
     def test_partial_preamble_windows_do_not_add_up_to_a_raw_lock(self):
         scenario = self.control("partial-preamble", profiles=((10, 125, 5), (7, 500, 5)))
         scenario.profile_preambles = (16, 0)
-        scenario.frames = [(20_000, 0, 12, 8)]
+        # Straddle two visits without four continuous preamble chirps on either visit.
+        scenario.frames = [(30_000, 0, 12, 8)]
         receipt = self.native.run(scenario)
         self.check_receipt(receipt)
         self.assertEqual(receipt["fixed_continuous_received"], 1)
@@ -95,7 +96,8 @@ class ProfileTrafficLoadTests(unittest.TestCase):
         for kind, bit in ((1, 32), (2, 64)):
             with self.subTest(kind=kind):
                 scenario = self.control("service-gap", profiles=((10, 125, 5), (7, 500, 5)))
-                scenario.frames = [(50_000, 1, 12, 8)]
+                # The normal eight-chirp SF10 primary visit ends at 65,536 us.
+                scenario.frames = [(66_000, 1, 12, 8)]
                 reference = self.native.run(scenario)
                 self.assertEqual(reference["raw_modeled_locks"], 1)
                 self.assertEqual(reference["scanner_received"], 1)
@@ -107,7 +109,7 @@ class ProfileTrafficLoadTests(unittest.TestCase):
                 self.assertEqual(stalled["scanner_received"], 0)
                 self.assertEqual(stalled["fixed_continuous_received"], 1)
                 self.assertTrue(stalled["frames"][0]["exposure_mask"] & bit)
-                scenario.frames = [(50_000, 1, 12, 512)]
+                scenario.frames = [(66_000, 1, 12, 512)]
                 long_preamble = self.native.run(scenario)
                 self.check_receipt(long_preamble)
                 self.assertEqual(long_preamble["raw_modeled_locks"], 1)

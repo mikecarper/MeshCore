@@ -195,6 +195,7 @@ protected:
 #endif
   uint8_t _active_profile = 0;
   uint16_t _physical_preamble = 0;
+  uint16_t _rx_preamble_extra = 0;  // Guard only, cached with the applied modem settings.
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
   mesh::RadioProfileProtocol _physical_protocol = mesh::RadioProfileProtocol::MeshCore;
   // Wire settings are a transaction with the modulation tuple. Unsupported
@@ -731,9 +732,6 @@ public:
   mesh::RadioParamApplyResult trySetPrimaryParams(const mesh::RadioProfileParams& params,
       bool temporary, const uint32_t* timings = nullptr) override;
   uint16_t profilePreamble(uint8_t profile) const override {
-#if MESH_ENABLE_FHSS
-    if (!profile && _profiles.hoppingActive()) return _profiles.hopping.plan.preamble;
-#endif
     const auto& p = _profiles.params(profile);
     return _profiles.preamble(profile, rxPowerSavingPreambleForParams(p.sf, p.bw));
   }

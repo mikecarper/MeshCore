@@ -1,0 +1,20 @@
+Board,Source,Guarded switch (us),Earlier USA TX,Earlier USA RX,Earlier MediaMesh TX,Earlier MediaMesh RX
+"T1000-E, lower reading",Earlier TX with new RX math,1378,32,40,40,72
+"T1000-E, higher reading",Earlier TX with new RX math,1445,32,40,48,80
+MeshTracker X1,RX-buffer build,7790,32,40,72,104
+W12,RX-buffer build,8267,32,40,72,104
+W12 after TX,RX-buffer build,8380,32,40,72,104
+X1 before speedup,Earlier TX with new RX math,10373,32,40,80,112
+W12 before speedup,Earlier calculation with earlier switch time,11183,32,40,80,112
+T096,Projection from different bench test,404,32,40,40,72
+V3,Projection from different bench test,696,32,40,40,72
+WisMesh Tag,Projection from different bench test,638,32,40,40,72
+XIAO nRF52,Projection from different bench test,673,32,40,40,72
+MeshTower V2 SD,Projection from different bench test,673,32,40,40,72
+RAK4631,Projection from different bench test,1008,32,40,40,72
+XIAO S3 WIO,Projection from different bench test,807,32,40,40,72
+T-Deck,Projection from different bench test,1115,32,40,40,72
+RAK3401,Projection from different bench test,1176,32,40,40,72
+"V4 OLED, lower reading",Projection from different bench test,741,32,40,40,72
+"V4 OLED, higher reading",Projection from different bench test,4011,32,40,56,88
+SenseCAP Indicator,Projection from different bench test,9767,32,40,80,112

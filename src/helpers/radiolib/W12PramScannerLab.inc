@@ -124,6 +124,7 @@ private:
     _active_profile=0;
     _profile_generation=_profiles.generation[0];
     _physical_preamble=profilePreamble(0);
+    _rx_preamble_extra=_profiles.rxPreambleExtra(0);
 #if MESH_ENABLE_MESHTEXT_WIRE || MESH_ENABLE_ETHERNET_WIRE || MESH_ENABLE_HOST_KISS
     _physical_protocol=p.protocol;
 #endif
@@ -186,6 +187,7 @@ private:
     _lab_scan_active=false; r->labSetPramScan(false);
     const auto& p=_profiles.params(target);
     _physical_preamble=profilePreamble(target);
+    _rx_preamble_extra=_profiles.rxPreambleExtra(target);
     invalidateScanTuple();
     if (!applyParams(p.freq,p.bw,p.sf,p.cr)) {
 #if defined(MESH_AGC_TIMING_DIAGNOSTICS) && MESH_AGC_TIMING_DIAGNOSTICS
@@ -593,6 +595,16 @@ public:
     if (!enabled) _lab_exclusive_restore_auto=false;
     return true;
   }
+  // The PRAM program uses the high byte for RX packet setup and the
+  // preamble-to-header timer. Keep the wire estimate in the snapshots for
+  // airtime accounting and TX handoff, including sequential multi-SF scans.
+  uint32_t labScanRxWord(uint8_t profile, uint32_t modem) const {
+    if (_lab_rx_preamble[profile]) return modem;
+    const uint16_t wire = modem >> 24;
+    const uint8_t sf = (modem >> 4) & 0x0f;
+    const uint16_t rx = wire + _profiles.rxPreambleExtra(profile, sf);
+    return (modem & 0x00ffffffUL) | (uint32_t(rx > 255 ? 255 : rx) << 24);
+  }
   bool labScannerStart(bool automatic=false) {
 #if defined(MESH_AGC_TIMING_DIAGNOSTICS) && MESH_AGC_TIMING_DIAGNOSTICS
     // Retain the first failing warm-restart phase before labMarkUncertain can
@@ -648,7 +660,8 @@ public:
       if (!mesh::w12pram::sequentialPlan(_lab_snap,_lab_seq_selected,_lab_seq_first,_lab_seq_last,_lab_seq_plan)) return false;
       for (uint8_t i=0;i<_lab_seq_plan.count;i++) {
         _lab_seq_words[i*2]=_lab_seq_plan.slots[i].packed.frequency;
-        _lab_seq_words[i*2+1]=_lab_seq_plan.slots[i].packed.modem;
+        const auto& slot = _lab_seq_plan.slots[i];
+        _lab_seq_words[i*2+1]=labScanRxWord(slot.logical_profile, slot.packed.modem);
       }
     }
 #endif
@@ -762,7 +775,8 @@ public:
       restart.restart_stage=9;restart.restart_rc=rc;
 #endif
     }
-    uint32_t table[4]={packed[0].frequency,packed[0].modem,packed[1].frequency,packed[1].modem};
+    uint32_t table[4]={packed[0].frequency,labScanRxWord(0, packed[0].modem),
+                       packed[1].frequency,labScanRxWord(1, packed[1].modem)};
     if (rc==RADIOLIB_ERR_NONE) {
 #if defined(MESH_W12_PRAM_SEQUENTIAL_LAB) && MESH_W12_PRAM_SEQUENTIAL_LAB
       if (_lab_seq_requested) rc=r->writeRegMem32(0x807800,_lab_seq_words,_lab_seq_plan.count*2);
@@ -1156,11 +1170,9 @@ public:
       _lab_auto.clearUnsupported();
       return;
     }
-    // The recommendation uses real host retunes for a 120-second window.
-    // Starting PRAM earlier stops those retunes and leaves its status pending
-    // forever. The provisional 512-symbol preamble isn't a final profile and
-    // must not be latched as an unsupported scanner setting either.
-    if (!_profiles.recommendationReady()) { _lab_auto.clearUnsupported(); return; }
+    // Four real host hops each way qualify the fallback path. Once PRAM
+    // owns the radio, only the diagnostic clock needs to keep running.
+    if (!_profiles.switchTestReady()) { _lab_auto.clearUnsupported(); return; }
     if (!labScannerProfilesSupported()) {
       if (_lab_session_ldo && !labScannerStop()) return;
       _lab_resume_pending=false;
@@ -1330,6 +1342,7 @@ public:
     const uint32_t now=millis();
     if ((uint32_t)(now-_lab_last_poll)<1000 || isChipBusy()) return;
     _lab_last_poll=now;
+    _profiles.updateRecommendation(now);
     mesh::w12pram::Status s={}; int16_t rc=labScannerCommand(2,nullptr,0,s);
     if (rc!=RADIOLIB_ERR_NONE || !s.hooked) { labMarkUncertain(); return; }
     _lab_status=s;

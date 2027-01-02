@@ -11,6 +11,79 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class LR2021ScanReuseTests(unittest.TestCase):
+    def test_scan_commands_and_failures(self):
+        compiler = shutil.which("g++")
+        if not compiler:
+            self.skipTest("g++ unavailable")
+        source = (ROOT / "src/helpers/radiolib/CustomLR2021.h").read_text()
+        warm_scan = source[source.index("void setNextScanStandby("):]
+        methods = "\n".join(method(warm_scan, signature).replace(" override", "") for signature in (
+            "void setNextScanStandby(", "int16_t standby() override",
+            "int16_t setScanModulation(", "int16_t resumeScanReceive("))
+        code = r'''
+#include <cassert>
+#include <cstdint>
+#define RADIOLIB_ERR_NONE 0
+#define RADIOLIB_ERR_INVALID_SPREADING_FACTOR -10
+#define RADIOLIB_ERR_INVALID_CODING_RATE -11
+#define RADIOLIB_LR2021_REG_LORA_MODEM_TXRX_CFG0 0xF30A14
+#define RADIOLIB_LR2021_IRQ_ALL 0xffffffffu
+#define RADIOLIB_LR2021_RX_TIMEOUT_INF 0xffffffu
+#define RADIOLIB_RADIO_MODE_RX 3
+#define RADIOLIB_LR2021_STANDBY_XOSC 1
+struct LR2021 {
+  int cold=0, warm=0;
+  int16_t standby(){++cold;return 0;}
+  int16_t standby(uint8_t mode,bool wake){assert(mode==1&&!wake);++warm;return -14;}
+};
+struct Radio : LR2021 {
+  uint8_t spreadingFactor=0, codingRate=0, stagedMode=0;
+  uint32_t rxTimeout=0;
+  bool _warm_scan_standby=false;
+  int calls=0, fail=0;
+  int16_t step(int n){++calls;assert(n==calls);return calls==fail?-705:0;}
+  int16_t writeRegMemMask32(uint32_t addr,uint32_t mask,uint32_t v) {
+    assert(addr==0xf30a14 && mask==(3u<<18) && !v); return step(1);
+  }
+  int16_t setBandwidth(float bw){assert(bw==250.f);return step(2);}
+  int16_t clearRxFifo(){return step(1);}
+  int16_t clearIrqState(uint32_t flags){assert(flags==0xffffffffu);return step(2);}
+  int16_t launchMode(){assert(rxTimeout==0xffffffu && stagedMode==3);return step(3);}
+  @METHODS@
+};
+int main(){
+  Radio r;
+  r.setNextScanStandby(true);
+  assert(r.standby()==-14 && r.warm==1);
+  assert(r.standby()==0 && r.cold==1);
+  r.setNextScanStandby(true);r.setNextScanStandby(false);
+  assert(r.standby()==0 && r.cold==2);
+  assert(r.setScanModulation(250,4,5)==-10 && !r.calls);
+  assert(r.setScanModulation(250,7,9)==-11 && !r.calls);
+  for(int sf=5;sf<=12;++sf)for(int cr=4;cr<=8;++cr){
+    Radio m;assert(!m.setScanModulation(250,sf,cr));
+    assert(m.calls==2 && m.spreadingFactor==sf && m.codingRate==cr-4);
+  }
+  for(int f=0;f<=3;++f){
+    Radio m;m.fail=f;
+    assert(m.resumeScanReceive()==(f?-705:0));
+    assert(m.calls==(f?f:3));
+    if(f<3){
+      Radio n;n.fail=f;
+      assert(n.setScanModulation(250,7,5)==(f?-705:0));
+      assert(n.calls==(f?f:2));
+    }
+  }
+}
+'''.replace("@METHODS@", methods)
+        with tempfile.TemporaryDirectory(prefix="lr2021-scan-commands-") as temp:
+            cpp = Path(temp) / "test.cpp"
+            exe = Path(temp) / "test"
+            cpp.write_text(code)
+            subprocess.run([compiler, "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            str(cpp), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_owned_scan_and_invalidation(self):
         compiler = shutil.which("g++")
         if not compiler:
@@ -46,7 +119,7 @@ class LR2021ScanReuseTests(unittest.TestCase):
 #define MESH_ENABLE_HOST_KISS 0
 namespace mesh { int8_t clampLoRaTxPower(int8_t p,float) { return p; } }
 struct PacketMillis { uint32_t preambleMillis, payloadMillis; };
-enum Command { Frequency, Power, Sf, Bw, Cr, Preamble, Side, Standby, Receive };
+enum Command { Frequency, Power, Sf, Bw, Cr, Preamble, Side, Standby, Receive, Modulation, Resume };
 struct CustomLR2021 {
   std::vector<Command> trace;
   int fail=-1;
@@ -65,10 +138,18 @@ struct CustomLR2021 {
   int16_t setOutputPower(int8_t) { return run(Power); }
   int16_t setSpreadingFactor(uint8_t) { return run(Sf); }
   int16_t setBandwidth(float) { return run(Bw); }
+  uint8_t last_sf=0, last_cr=0;
+  float last_bw=0;
+  int16_t setScanModulation(float bw,uint8_t sf,uint8_t cr) {
+    last_sf=sf;last_cr=cr;last_bw=bw;return run(Modulation);
+  }
+  int16_t resumeScanReceive() { return run(Resume); }
   int16_t setCodingRate(uint8_t) { return run(Cr); }
   int16_t setPreambleLength(uint16_t) { return run(Preamble); }
   void setPreambleMillis(uint32_t) {}
   void setMaxPayloadMillis(uint32_t) {}
+  bool warm=false;
+  void setNextScanStandby(bool enable) { warm=enable; }
   int16_t standby() { return run(Standby); }
   int16_t startReceive() { return run(Receive); }
 };
@@ -108,7 +189,14 @@ struct Wrapper : RadioLibWrapper {
   @RX@
   bool hop(bool continuous=true, bool defer=false) {
     beginProfileRetune(continuous);
-    if (defer) { endProfileRetune(true); return false; }
+    if (defer) {
+#if defined(MESH_TRACKER_X1)
+      assert(chip.warm);
+#endif
+      endProfileRetune(true);
+      assert(!chip.warm);
+      return false;
+    }
     const auto old=_profiles.params(_active_profile);
     const uint8_t old_profile=_active_profile;
     const auto p=_profiles.params(_active_profile^1);
@@ -139,38 +227,49 @@ int main() {
   assert(w.hop()); assert(w.saw(Sf)&&w.saw(Cr));
   w.chip.trace.clear(); assert(w.hop()); assert(w.saw(Sf)&&w.saw(Cr));
 #else
-  assert(w.hop()); assert(w.saw(Sf)&&w.saw(Cr)&&w.saw(Bw)); // first hop establishes ownership
+  assert(w.hop()); assert(w.saw(Modulation)&&w.saw(Receive)&&!w.saw(Resume)); // first hop establishes ownership
   w.chip.trace.clear(); assert(w.hop());
   assert(!w.saw(Sf)&&!w.saw(Cr)&&w.saw(Bw)&&w.saw(Power)&&w.saw(Preamble)&&w.saw(Side));
+  assert(w.saw(Resume)&&!w.saw(Standby)&&!w.saw(Receive));
   // A deferred BUSY hop neither modifies hardware nor discards known ownership.
   w.chip.trace.clear(); assert(!w.hop(true,true)); assert(w.chip.trace.empty());
   assert(w.hop()); assert(!w.saw(Sf)&&!w.saw(Cr));
-  // Change SF alone; BW is still written and CR is reused.
+  // A changed SF or CR commits all three modulation fields together.
   auto& next1=w._active_profile ? w._profiles.primary : w._profiles.secondary.params;
   next1.sf=8;
-  w.chip.trace.clear(); assert(w.hop()); assert(w.saw(Sf)&&!w.saw(Cr)&&w.saw(Bw));
-  // Change CR alone; SF is reused and CR is written.
+  w.chip.trace.clear(); assert(w.hop()); assert(w.saw(Modulation)&&!w.saw(Bw)&&w.saw(Resume));
+  assert(w.chip.last_sf==8&&w.chip.last_cr==5&&w.chip.last_bw==next1.bw);
+  // Change CR alone.
   auto& target=w._active_profile ? w._profiles.primary : w._profiles.secondary.params;
   target.sf=w._cur_sf;target.cr=7;
-  w.chip.trace.clear(); assert(w.hop()); assert(!w.saw(Sf)&&w.saw(Cr)&&w.saw(Bw));
+  w.chip.trace.clear(); assert(w.hop()); assert(w.saw(Modulation)&&!w.saw(Bw)&&w.saw(Resume));
+  assert(w.chip.last_sf==8&&w.chip.last_cr==7&&w.chip.last_bw==target.bw);
+  w._profiles.primary.cr=w._profiles.secondary.params.cr=7;
   // Packet TX, explicit CR, normal RX restart, and failed apply revoke reuse.
   uint8_t byte=0;w.startSendRaw(&byte,1);
-  w.chip.trace.clear(); assert(w.hop()); assert(w.saw(Sf)&&w.saw(Cr));
+  w.chip.trace.clear(); assert(w.hop()); assert(w.saw(Modulation)&&w.saw(Receive));
   assert(w.setCodingRate(5));
-  w.chip.trace.clear();assert(w.hop());assert(w.saw(Sf)&&w.saw(Cr));
+  w.chip.trace.clear();assert(w.hop());assert(w.saw(Modulation)&&w.saw(Receive));
   assert(w.startReceiveMode()==0);
-  w.chip.trace.clear();assert(w.hop());assert(w.saw(Sf)&&w.saw(Cr));
+  w.chip.trace.clear();assert(w.hop());assert(w.saw(Modulation)&&w.saw(Receive));
   w.chip.fail=Bw;w.chip.trace.clear();assert(!w.hop());assert(!w._scan_tuple_owned);
   assert(w.saw(Sf)&&w.saw(Cr)); // rollback did not reuse a partial tuple
-  w.chip.fail=-1;w.chip.trace.clear();assert(w.hop());assert(w.saw(Sf)&&w.saw(Cr));
-  w.chip.fail=Receive;w.chip.trace.clear();assert(!w.hop());assert(!w._scan_tuple_owned);
+  w.chip.fail=-1;w.chip.trace.clear();assert(w.hop());assert(w.saw(Modulation)&&w.saw(Receive));
+  w.chip.fail=Resume;w.chip.trace.clear();assert(!w.hop());assert(!w._scan_tuple_owned);
   assert(w.saw(Sf)&&w.saw(Cr)); // failed RX restart restored the prior tuple fully
-  w.chip.trace.clear();assert(w.hop());assert(w.saw(Sf)&&w.saw(Cr));
+  w.chip.trace.clear();assert(w.hop());assert(w.saw(Modulation)&&w.saw(Receive));
   // A cold/forced refresh and a stale generation never reuse old state.
-  w._profile_refresh_required=true;w.chip.trace.clear();assert(w.hop());assert(w.saw(Sf)&&w.saw(Cr));
-  w._profile_refresh_required=false;w.chip.trace.clear();assert(w.hop());assert(w.saw(Sf)&&w.saw(Cr));
+  w._profile_refresh_required=true;w.chip.trace.clear();assert(w.hop());assert(w.saw(Modulation)&&w.saw(Receive)&&!w.saw(Resume));
+  w._profile_refresh_required=false;w.chip.trace.clear();assert(w.hop());assert(w.saw(Resume));
   ++w._profiles.generation[w._active_profile];w.chip.trace.clear();assert(w.hop());
   assert(w.saw(Sf)&&w.saw(Cr));
+  Wrapper same;
+  same._profiles.secondary.params.bw=same._profiles.primary.bw;
+  assert(same.hop());same.chip.trace.clear();assert(same.hop());
+  assert(same.saw(Frequency)&&same.saw(Resume)&&!same.saw(Bw)&&!same.saw(Modulation));
+  same.chip.fail=Modulation;same.chip.trace.clear();same._profiles.secondary.params.sf=8;
+  assert(!same.hop()&&!same._scan_tuple_owned&&same.saw(Sf)&&same.saw(Cr)&&same.saw(Receive));
+  same.chip.fail=Receive;assert(!same.hop()&&!same._scan_tuple_owned);
   // Recalibration-size or LF/HF-crossing hops stay on the full path.
   Wrapper far;assert(far.hop());assert(far._scan_tuple_owned);
   far._profiles.primary.freq=far._cur_freq-20.f;

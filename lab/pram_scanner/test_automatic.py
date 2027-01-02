@@ -20,7 +20,7 @@ namespace lr2021 { bool safe = false; bool safeMode() { return safe; } }}
 struct Fake {
   mesh::w12pram::AutoPolicy _lab_auto;
   mesh::w12pram::HandoffRetry _lab_handoff_retry;
-  struct {uint32_t generation[2]={1,2}; bool active=true, recommendation=true; bool enabled()const{return active;} bool recommendationReady()const{return recommendation;}} _profiles;
+  struct {uint32_t generation[2]={1,2}; bool active=true, calibrated=true; bool enabled()const{return active;} bool switchTestReady()const{return calibrated;}} _profiles;
   struct {uint32_t generation;} _lab_snap[2]={{1},{2}};
   bool _lab_uncertain=false,_lab_sleeping=false,_lab_resume_pending=false,_lab_session_ldo=false,_lab_pram_loaded=false;
   bool _lab_handoff_retry_eligible=false;
@@ -69,10 +69,10 @@ int main(){using Reason=mesh::w12pram::AutoPolicy::Reason;
   {Fake f; f._lab_uncertain=true; f._lab_handoff_retry_eligible=true; f._lab_uncertain_at=now; now+=1000; f.labServiceUncertain(); now+=60000; f.labServiceHandoffRetry(false,false); assert(f._lab_auto.blocked()); f.labServiceHandoffRetry(true,true); assert(f._lab_auto.blocked()); f.state=3; f.labServiceHandoffRetry(true,false); assert(f._lab_auto.blocked()); f.state=1; f.pending_irq=true; f.labServiceHandoffRetry(true,false); assert(f._lab_auto.blocked()); f.pending_irq=false; f.receiving=true; f.labServiceHandoffRetry(true,false); assert(f._lab_auto.blocked()); f.receiving=false; f.chip_busy=true; f.labServiceHandoffRetry(true,false); assert(f._lab_auto.blocked()); f.chip_busy=false; f.labServiceHandoffRetry(true,false); assert(!f._lab_auto.blocked());}
   {Fake f; mesh::lr2021::safe=true; f.labServiceAutomatic(true,false); assert(f.cold==0); assert(!f.labScannerSetAutomatic(true)); mesh::lr2021::safe=false; f.labServiceAutomatic(true,false); assert(f.cold==1); mesh::lr2021::safe=true; f.labServiceAutomatic(true,false); assert(f.stops==1); mesh::lr2021::safe=false;}
   {Fake f;f._profiles.active=false;f.labServiceAutomatic(true,false);assert(f.cold==0);f._profiles.active=true;f.labServiceAutomatic(true,false);assert(f.cold==1&&f._lab_scan_active);}
-  {Fake f;f._profiles.recommendation=false;f.labServiceAutomatic(true,false);assert(f.cold==0&&f.warm==0);f._profiles.recommendation=true;f.labServiceAutomatic(true,false);assert(f.cold==1);}
-  {Fake f;f._profiles.recommendation=false;f.supported=false;f.labServiceAutomatic(true,false);assert(f.support_checks==0&&f._lab_auto.reason()==Reason::None);f._profiles.recommendation=true;f.supported=true;f.labServiceAutomatic(true,false);assert(f.cold==1);}
-  {Fake f;f._profiles.recommendation=false;f.supported=false;f._lab_auto.observe(1,2);f._lab_auto.block(Reason::Unsupported);f.labServiceAutomatic(true,false);assert(f._lab_auto.reason()==Reason::None&&f.cold==0);f.supported=true;f.labServiceAutomatic(true,false);assert(f.cold==0);f._profiles.recommendation=true;f.labServiceAutomatic(true,false);assert(f.cold==1&&f._profiles.generation[0]==1&&f._profiles.generation[1]==2);}
-  {Fake f;f._lab_resume_pending=true;f._lab_pram_loaded=true;f._lab_resume_at=now;f._profiles.recommendation=false;f.labServiceAutomatic(true,false);assert(f.warm==0&&f._lab_resume_pending);f._profiles.recommendation=true;f.labServiceAutomatic(true,false);assert(f.warm==1);}
+  {Fake f;f._profiles.calibrated=false;f.labServiceAutomatic(true,false);assert(f.cold==0&&f.warm==0);f._profiles.calibrated=true;f.labServiceAutomatic(true,false);assert(f.cold==1);}
+  {Fake f;f._profiles.calibrated=false;f.supported=false;f.labServiceAutomatic(true,false);assert(f.support_checks==0&&f._lab_auto.reason()==Reason::None);f._profiles.calibrated=true;f.supported=true;f.labServiceAutomatic(true,false);assert(f.cold==1);}
+  {Fake f;f._profiles.calibrated=false;f.supported=false;f._lab_auto.observe(1,2);f._lab_auto.block(Reason::Unsupported);f.labServiceAutomatic(true,false);assert(f._lab_auto.reason()==Reason::None&&f.cold==0);f.supported=true;f.labServiceAutomatic(true,false);assert(f.cold==0);f._profiles.calibrated=true;f.labServiceAutomatic(true,false);assert(f.cold==1&&f._profiles.generation[0]==1&&f._profiles.generation[1]==2);}
+  {Fake f;f._lab_resume_pending=true;f._lab_pram_loaded=true;f._lab_resume_at=now;f._profiles.calibrated=false;f.labServiceAutomatic(true,false);assert(f.warm==0&&f._lab_resume_pending);f._profiles.calibrated=true;f.labServiceAutomatic(true,false);assert(f.warm==1);}
   {Fake f;assert(f.labScannerSetAutomatic(false));f.labServiceAutomatic(true,false);assert(f.cold==0&&!f._lab_auto.enabled());assert(f.labScannerSetAutomatic(true));f.labServiceAutomatic(true,false);assert(f.cold==1);}
   // A retained manual scanner resumes after maintenance even with auto off;
   // explicit stop must still cancel that queued lease.

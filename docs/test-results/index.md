@@ -13,6 +13,8 @@ Completed validation reports, experiments, and test guides are collected here. O
 
 ## Radio and RF
 
+- [FHSS fast data preambles on the T096 and X1, 2027-01-02](fhss_fast_preambles_2027-01-02.md)
+- [LR2021 Radio2 switching on the X1 and W12, 2027-01-02](lr2021_radio2_2027-01-02.md)
 - [SX1262 radio2 switching and MeshPocket gain, 2026-12-31](sx1262_retune_2026-12-31.md)
 - [Stock MeshCore vs KeyMind Cascade reception in quiet and loud conditions, 2026-12-31](rx_stock_keymind_2026-12-31.md)
 - [SX1262 RX power saving after wake on 11 boards, 2026-12-30](sx1262_rxps_2026-12-30.md)

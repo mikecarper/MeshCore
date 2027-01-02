@@ -50,7 +50,8 @@ int main(int argc, char** argv) {
     if (!mesh::HopPlan::parse(argv[i], plan)) return i;
     mesh::FrequencyHopping hop;
     hop.start(plan, mesh::FrequencyHopping::Mode::Auto, 0);
-    std::cout << plan.tag() << ' ' << unsigned(hop.syncSlot());
+    std::cout << plan.tag() << ' ' << unsigned(hop.syncSlot()) << ' '
+              << plan.preambleSymbols(false) << ' ' << plan.preambleSymbols(true);
     for (unsigned slot = 0; slot < plan.count; ++slot)
       std::cout << ' ' << hop.frequencyHz(slot);
     std::cout << std::endl;
@@ -65,6 +66,9 @@ int main(int argc, char** argv) {
     fitReservations(parsePlan('default'), parseReservations(varied), 25000, true)
   ];
   const inputs = [base, base + ',48', base + ',auto', '64,902,928,125,7,5', mixed, us50,
+    '51,122525,0,16,0,902.275,927.775,250/62.5,5/7,5',
+    '26,902,928,250/62.5,5/7,5,32', '26,902,928,500,5,5,auto',
+    '26,902,928,500,6,5', '8,902,928,1625,5,5',
     '51,902,928,125,6/7,5', '51,902,928,125,12/10,8,48', '51,902,928,125,7/7,5',
     '51:18@42,122525,0,16,0,905.575,921.175,125/62.5,5/7,5,32',
     ...examples.map(example => example.command.slice('set fhss '.length)),
@@ -82,7 +86,7 @@ int main(int argc, char** argv) {
   const results = execFileSync(exe, inputs, {encoding:'utf8'}).trim().split('\n');
   for (const [i, input] of inputs.entries()) {
     const p = parsePlan(input), s = schedule(p);
-    assert.deepEqual([s.tag, s.channels[p.sync].slot, ...s.slots.map(row => row.hz)],
+    assert.deepEqual([s.tag, s.channels[p.sync].slot, p.preamble, 32, ...s.slots.map(row => row.hz)],
       results[i].split(' ').map(Number), input);
   }
 });
@@ -129,6 +133,25 @@ test('SF5 and SF6 in the command and the selector preserve bandwidth, CR and pre
   assert.equal(screen(six,schedule(six),null,1,0,true).max,217);
 });
 
+test('fast data preambles scale independently of fixed-channel sync airtime', () => {
+  const usa = parsePlan('usa');
+  for (const [bw,sf,expected] of [[250,5,64],[500,5,128],[500,6,64],[250,6,32],[125,5,32],[125,12,32]]) {
+    const cmd = '26,902,928,' + bw + '/62.5,' + sf + '/7,5';
+    for (const suffix of ['', ',0', ',auto', ',default', ',8', ',32', ',96']) {
+      const p = parsePlan(cmd + suffix);
+      const symbols = +suffix.slice(1) || expected;
+      assert.equal(p.preamble,symbols);
+      assert.equal(airtime(p,16,true),airtime(usa,16,true));
+      assert.equal(airtime(p,16,true,8),airtime(usa,16,true));
+      assert.equal(schedule(p).tag,schedule(parsePlan(cmd + ',' + symbols)).tag);
+      assert.match(explainPlan(p,schedule(p)).at(-1)[2], /Sync always uses 32 chirps/);
+    }
+  }
+  const fast = parsePlan('26,902,928,250/62.5,5/7,5');
+  assert.equal(dataPacket(fast,255,true).preamble,64);
+  assert.notEqual(schedule(fast).tag,schedule(parsePlan(fast.command+',32')).tag);
+});
+
 test('independent data and sync SF survive parsing, editing, fitting and airtime checks', () => {
   const usa = parsePlan('usa');
   for (const sf of [5,6,8,10,12]) {
@@ -151,7 +174,8 @@ test('independent data and sync SF survive parsing, editing, fitting and airtime
     assert.equal(withSpreadingFactor(input,8,7),'set fhss 51,902,928,125,8/7,8'+tail);
   }
   assert.equal(schedule(parsePlan(base.replace(',7,5',',7/7,5'))).tag,schedule(parsePlan(base)).tag);
-  assert.throws(()=>parsePlan('51,902,928,125/62.5,5/12,5,65528'),/airtime limit/);
+  assert.equal(parsePlan('51,902,928,125/62.5,5/12,5,65528').preamble,65528);
+  assert.throws(()=>parsePlan('51,902,928,62.5/125,12/5,5,65528'),/airtime limit/);
   for (const sf of ['8/0','4/7','8/4','8/13','/7','8/','8//7','8/7/6','8/7.0','256/7','8/263'])
     assert.throws(()=>parsePlan('51,902,928,125,'+sf+',5'));
 });

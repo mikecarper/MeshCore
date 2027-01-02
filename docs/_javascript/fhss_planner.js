@@ -115,7 +115,7 @@
     check(skips.length <= maxSkips && skips.every((n,i) => !i || n > skips[i - 1]),
       'Enter up to eight skipped positions in increasing order.');
     const skip = skips[0] || 0;
-    let preamble = 32;
+    let preamble;
     if (hasPreamble(fields)) {
       const last = fields.pop();
       if (!['auto', '0', 'default'].includes(last)) preamble = integer(last, 8, 65528, 'Preamble');
@@ -132,6 +132,8 @@
     check(factors.length <= 2, 'Use one SF or data/sync SF.');
     const sf = integer(factors[0], 5, 12, 'Data SF');
     const syncSf = factors.length === 1 ? sf : integer(factors[1], 5, 12, 'Sync SF');
+    // Match HopPlan::automaticDataPreamble. Keep sync fixed for stock traffic.
+    preamble ??= Math.max(32, 8 * Math.ceil(1024 * bwHz / (1000000 * 2 ** sf)));
     const cr = integer(coding, 4, 8, 'CR');
     check(fields.length <= 4, 'Use at most two seeds, a sync channel and an overlap flag before the band edges.');
     const option = (i, fallback, max, name) => !fields[i] || fields[i] === 'default'
@@ -163,10 +165,10 @@
     const width = Math.floor(dense ? (span - 2 * margin) / (count - 1) : span / bins);
     const limit = Math.max(0, Math.floor((width - 1000 - (overlap ? 0 : bwHz)) / 2000));
     check(!spacing || limit, 'No room for randomized spacing. Use spacing seed 0 or widen the band.');
-    for (const [factor, bandwidth] of [[sf, bwHz], [syncSf, syncBwHz]]) {
+    for (const [factor, bandwidth, symbols] of [[sf, bwHz, preamble], [syncSf, syncBwHz, 32]]) {
       const symbolUs = 1e6 * 2 ** factor / bandwidth;
       const blocks = Math.ceil((510 - factor + (factor <= 6 ? 9 : 11)) / (factor - (symbolUs >= 16000 ? 2 : 0)));
-      check((preamble + (factor <= 6 ? 6.25 : 4.25) + 8 + 8 * blocks) * symbolUs * 4 <= 0xffffffff,
+      check((symbols + (factor <= 6 ? 6.25 : 4.25) + 8 + 8 * blocks) * symbolUs * 4 <= 0xffffffff,
         'This preamble and modulation exceed the firmware airtime limit.');
     }
     const p = { count, seed, spacing, sync, overlap, lowKHz, highKHz, bwHz, syncBwHz, sf, syncSf, cr, preamble,
@@ -276,7 +278,7 @@
       [bw, 'Bandwidth', `Data uses ${p.bwHz / 1000} kHz and sync uses ${p.syncBwHz / 1000} kHz.`],
       [sf, 'Spreading factor', `Data uses SF${p.sf} and sync uses SF${p.syncSf}.`],
       [cr, 'Coding rate', `Both use CR 4/${p.cr}.`],
-      [preamble ?? '(omitted)', 'Preamble', `Both start with ${p.preamble} chirps. Strict mode can shorten jumbo data packets.`]);
+      [preamble ?? '(omitted)', 'Preamble', `Data uses ${p.preamble} chirps. Sync always uses 32 chirps. Strict mode can shorten jumbo data packets.`]);
     return rows;
   }
 
@@ -341,11 +343,13 @@
       conflict.name + ' at ' + conflict.hz / 1e6 + ' MHz. Change the sync setting or edit the reservation.');
     const width = p.bwHz / 1000 + (p.bwHz === p.syncBwHz ? '' : '/' + p.syncBwHz / 1000);
     const syncField = p.syncKHz ? p.sync + '@' + p.syncKHz / 1000 : p.paired ? p.sync + '+' : p.sync;
+    const fields = p.command.split(',');
+    const preambleField = hasPreamble(fields) ? fields.at(-1) : undefined;
     function candidate(low, span, spacing, skips = p.skips) {
       const csv = [countField(p.count, skips, p.network), p.seed, spacing, syncField,
         0, low / 1000, (low + span) / 1000,
         width, sfField(p.sf, p.syncSf), p.cr];
-      if (p.preamble !== 32) csv.push(p.preamble);
+      if (preambleField !== undefined) csv.push(preambleField);
       const fitted = parsePlan(csv.join(','));
       const plan = schedule(fitted);
       if (lockSync && plan.channels[p.sync].hz !== sync.hz) return null;
@@ -613,7 +617,7 @@
     const symbolMs = 1000 * 2 ** sf / (sync ? p.syncBwHz : p.bwHz);
     const de = symbolMs >= 16 || (p.lowKHz > 1000000 && sf > 10) ? 1 : 0;
     const coded = Math.floor((2 * bytes + (sf <= 6 ? 8 : 10) - 2 * de) / (sf - 2 * de));
-    return (preamble + (sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
+    return ((sync ? 32 : preamble) + (sf <= 6 ? 6.25 : 4.25) + 8 + coded * p.cr) * symbolMs;
   }
 
   // Always try the configured length first. Only an otherwise oversized
@@ -745,7 +749,7 @@
           <button data-example="2">Varied spacing \u00b7 48 symbols</button>
           <button data-example="3">US 50 hops + sync (125/500)</button>
           <button data-example="4">USA sync + 50 data hops (125/62.5)</button></div>
-        <div class="fh-note">After the channel count and any options, enter low MHz, high MHz, bandwidth in kHz, SF, CR and optional preamble. For bandwidth and SF, enter one value for both or use data/sync. For example, 250/62.5,8/7,5 keeps SF7 on sync.</div>
+        <div class="fh-note">After the channel count and any options, enter low MHz, high MHz, bandwidth in kHz, SF, CR and optional data preamble. Sync always uses 32 chirps. For bandwidth and SF, enter one value for both or use data/sync. For example, 250/62.5,8/7,5 keeps SF7 on sync.</div>
         <details class="fh-group" id="fh-config">
           <summary>Save, load or share settings</summary>
           <div class="fh-note">Include the starting command, exclusions, meter pattern, gap and search options. Shared links contain these settings.</div>
@@ -1255,7 +1259,7 @@
           (p === input ? '' : ' Apply the new command to every radio.');
       }
       $('#fh-stats').innerHTML = metric('Channels', p.count) + metric('Spacing \u00b7 kHz', range)
-        + metric('Sync \u00b7 MHz', mhz(sync.hz)) + metric('Preamble', p.preamble + ' symbols');
+        + metric('Sync \u00b7 MHz', mhz(sync.hz)) + metric('Data / sync chirps', p.preamble + ' / 32');
       $('#fh-cycle').textContent = time(p.count * slotMs) + ' s cycle \u00b7 Sync in slot ' + sync.slot;
       $('#fh-radio').textContent = `Data ${khz(p.bwHz)} kHz SF${p.sf} \u00b7 Sync ${khz(p.syncBwHz)} kHz SF${p.syncSf} \u00b7 CR 4/${p.cr} \u00b7 Order ${p.seed} \u00b7 Spacing seed ${p.spacing} \u00b7 Network ${p.network} / Plan tag ${plan.tag.toString(16).padStart(8, '0').toUpperCase()}`;
       if (sync.hz === 910525000 && (p.syncSf !== 7 || p.syncBwHz !== 62500 || p.cr !== 5))

@@ -28,6 +28,7 @@ static int digitalRead(int) {
 }
 class Driver {
 public:
+  struct { void updateRecommendation(uint32_t) {} } _profiles;
   uint32_t _lab_last_poll=0, _lab_progress_at=0, _lab_prev_cads=0;
   mesh::w12pram::Status _lab_status{}, response{}, repaired{};
   bool _loop_event_pending=false, pending=false;

@@ -26,8 +26,9 @@ room and Companion firmware, automatically try the experimental
 on-chip scanner when `radio2` is configured with compatible profiles. It falls
 back to normal host switching if the profiles are unsupported or the scanner
 fails. Check the active mode and fallback reason, or turn off automatic scanning
-for the current boot. Activation follows the existing two-minute host-switch
-measurement window, so its timing recommendation can finish first:
+for the current boot. Activation requires four successful host switches in each
+direction and an idle radio. The two-minute wait for host timing advice
+continues in the background even if PRAM has taken over.
 
 On these builds, multi-SF reception also defaults to the primary radio at SF5–8,
 including when radio2 is off. Transmission keeps the configured SF. Select
@@ -52,6 +53,8 @@ held and resume when compatible; the preference is not deleted.
 
 ```text
 get pramscan
+get pramscan.diag
+get pramscan.timing
 set pramscan off
 set pramscan on
 get radio.safe
@@ -97,8 +100,29 @@ saving is enabled and the usual USB and wireless sleep conditions permit it;
 the radio remains active while scanning. Current consumption has not been
 measured.
 
-The X1 scanner has not yet been verified on hardware. Its nRF52 CPU does not
-use the W12's radio-owned sleep integration. The X1's experimental single-profile
+To verify on-chip operation, run `get pramscan` twice a few seconds apart.
+Look for `PRAM on`, `hook=1` and an increasing `cad` count while idle.
+`get pramscan.diag` reports received packets per profile. The host switch
+counter normally stops increasing while PRAM scans. `get radio2.timing`
+reports the host's guarded maximum. `get pramscan.timing` measures pauses
+and resumes for handoffs. Neither measures an individual on-chip retune.
+
+For consecutive host RX hops, the W12 and X1 keep the established receive
+path and interrupt mapping when both profiles are compatible. The driver still
+checks for a pending packet before and after standby. It applies changed
+modulation settings together and clears the FIFO and interrupts before
+restarting RX. The X1 keeps its oscillator running for these warm hops.
+After TX, a failed hop or a profile refresh, the driver performs full RX setup.
+
+The PRAM scanner applies the same [RX buffer](#preamble) on both
+automatic MeshCore profiles. It uses each slot's SF for sequential scans.
+The on-chip timer has a one-byte field, so the RX allowance stops at
+255 symbols. TX and airtime use the original wire preamble. See the
+[X1 and W12 hardware tests](test-results/lr2021_radio2_2027-01-02.md)
+for timing and packet counts.
+
+The X1's nRF52 CPU does not use the W12's radio-owned sleep integration.
+The X1's experimental single-profile
 RXPS setting uses native LR2021 duty cycling and is suspended during radio2
 scanning. W12 crystal calibration is configured separately.
 
@@ -228,9 +252,9 @@ unchanged. Companions need no additional forwarding-region permission.
 Both leave the primary profile unchanged and set `radio2.cross off`, even if
 crossing was previously enabled. To opt back in, run an explicit
 `set radio2.cross auto` or `set radio2.cross on` after selecting the preset.
-With a USA 910.525 MHz primary, the center is 625 kHz higher. Automatic preamble remains
-scan-aware; neither preset fixes it at 32 symbols. See [preamble](#preamble) for the
-switching measurement and recommendations.
+With a USA 910.525 MHz primary, the center is 625 kHz higher. With the standard
+USA modem settings, automatic TX uses 32 symbols on the primary, 72 for
+MediaMesh and 48 for MediaMesh Range. See [preamble](#preamble) for details.
 
 On Companions, the default `tx.media auto` sends recognized binary photo/voice
 traffic only on an active `rxtx` MeshCore second profile, including `tempradio2`.
@@ -1027,12 +1051,9 @@ Meshtext after reboot. An unchanged active Meshtext owner does not repeatedly
 write the setting or lock it against later explicit crossing commands. MT frames
 remain isolated from MeshCore regardless of that setting.
 
-With a Meshtext secondary, an automatic primary MeshCore preamble keeps its
-normal SF/BW-derived wire length (32 symbols for the USA SF7/BW62.5 preset),
-so scan recommendations do not silently lengthen normal-network transmissions.
-An explicit primary preamble is still honored. Automatic sizing for two
-MeshCore profiles is unchanged; mixed-network reception remains best-effort
-and time-shared.
+With a Meshtext secondary, automatic primary MeshCore TX uses 32 symbols.
+Meshtext keeps its 16-symbol preamble. An explicit primary preamble still
+takes precedence. Mixed-network reception remains best-effort and time-shared.
 
 `set radio2 off` is an explicit manual veto, including after reboot. Older
 saved off profiles are conservatively treated as manual. Local
@@ -1285,29 +1306,72 @@ saved primary and secondary profiles alone.
 
 Existing primary `radio`, `tempradio`, `radioat` and `tempradioat` commands accept
 the optional trailing preamble where those primary commands are supported by
-the role. Getters include the preamble. Omit it, or use `auto`/`0`, to calculate
-it automatically. Explicit values are used as entered, subject to the radio's
+the role. Getters include the preamble. Omit it, or use `auto`/`0`, for automatic selection. Explicit values are used as entered, subject to the radio's
 limits and safe airtime arithmetic.
 
-On the GAT562 30S Mesh Kit, `auto` uses 32 symbols for the primary MeshCore
-`radio`, including while radio2 starts and scans. An explicit primary
-preamble takes precedence. `radio2` can use a longer preamble independently.
-`get radio2.timing` still reports the measured recommendation if it exceeds
-32 symbols. Check `get radio2.status` for the effective preambles.
+While Radio2 is enabled, **automatic primary MeshCore TX stays at 32
+symbols** from the first switch through normal scanning. An explicit primary
+preamble takes precedence. With Radio2 off, the usual single-profile defaults
+apply. The GAT562 30S Mesh Kit also uses 32 symbols in single-profile mode.
 
-Scan-adjusted preambles round **up to a multiple of eight**, with a
-32-symbol minimum and a 512-symbol maximum. When a second profile activates,
-the radio first self-tests four successful RX-to-RX switches in each direction
-using the actual tuples. It defers the test while receiving, transmitting or
-busy, and never counts a failed switch. The 512-symbol scan preamble is
-provisional until the test completes. The largest successful hop, rounded up
-with a **10% guard**, then supplies the per-switch allowance for both the
-automatic preambles and the scan dwell. There is no fixed switch-time floor.
+`get radio2.timing` can report a primary `need` above 32 when switching is
+slow. This indicates that scanning may miss packets. It does not increase
+primary TX. Check `get radio2.scan` for the effective TX and RX values.
+
+For two MeshCore profiles, **the same modem pair uses the same automatic
+Radio2 TX on every board**. This applies from startup, including temporary
+profiles. The calculation uses a common 8.192 ms allowance per switch at
+the receiving peer. This is a design target, not a measured board speed.
+The result rounds up in groups of eight from 32 through 512 symbols.
+Changing the local scan speed or switching to PRAM leaves TX unchanged.
+
+The host measures four successful RX-to-RX switches in each direction
+using the actual settings. It defers this test while busy or handling
+a packet and ignores failed switches. Its local listening windows and
+timing advice use the longest eligible sample, rounded up with a 10%
+guard. The 8.192 ms peer allowance gets no additional guard.
 The measurement is reset when either profile changes, including when a
 `tempradio2` session starts or ends; it is not saved to flash.
 The rapid startup hops briefly interrupt reception on each channel; a new
 packet beginning during this test may be missed. An already detected packet
 defers the test instead of being interrupted.
+
+When radio2 is active, **each automatic MeshCore profile gets 15 ms of
+extra RX time**, rounded up to a multiple of eight chirps. The receiver
+uses its own automatic TX preamble as the starting point. The same rule
+applies to ordinary profiles, MediaMesh and MediaMesh Range, including
+temporary settings in both `rx` and `rxtx` modes.
+
+A chirp lasts `2^SF / bandwidth_kHz` milliseconds. Divide 15 ms by that
+duration and round up to the next group of eight. Add those symbols to
+the local TX value to get the RX allowance.
+
+| SF7 profile | Chirp time | Extra RX symbols | Example TX -> RX |
+| --- | ---: | ---: | ---: |
+| USA, 62.5 kHz | 2.048 ms | 8 | 32 -> 40 |
+| MediaMesh, 250 kHz | 0.512 ms | 32 | 72 -> 104 |
+| MediaMesh Range, 125 kHz | 1.024 ms | 16 | 48 -> 64 |
+| Custom, 500 kHz | 0.256 ms | 64 | 128 -> 192 |
+
+These examples each add 16.384 ms. At slower symbol rates the eight-chirp
+rounding can add considerably more time. For example, SF10 at 125 kHz
+adds eight chirps, or 65.536 ms.
+
+`get radio2.scan` shows the actual values. With `preamble=32,72`,
+`rx2_preamble=104` and `rx1_preamble=40`, the primary transmits 32
+and allows for 40 on receive. Radio2 transmits 72 and allows for 104.
+The PRAM field limit described [above](#experimental-lr2021-on-chip-scanner)
+still applies.
+
+The extra wait starts after preamble detection and leaves TX airtime and
+idle visits unchanged. The usual sync, header and safety margins still
+apply. A false detection can delay a visit to the other channel. An
+explicit preamble disables the extra allowance on that profile. Single
+profile operation, FHSS and non-MeshCore profiles keep their usual timing.
+
+If peers use very different automatic TX lengths, check both directions.
+The extra wait cannot recover a missed preamble or guarantee that the
+receiver will wait long enough for every sender's header.
 
 Displayed preamble recommendations and warnings wait until the active pair has
 run for at least two minutes, measured from its first successful RX-to-RX hop.
@@ -1315,51 +1379,35 @@ Four successful hops in each direction are still required. A pair change starts
 a fresh wait; an unchanged or rejected request does not. Use a temporary lease
 longer than two minutes if you want its recommendation before it expires.
 
-This is a display-only delay. The bounded startup test, guarded maximum switch
-budget, automatic preambles, ordinary scanning and MCU-idle behavior do not wait
-two minutes. Live switch and scan diagnostics remain available, marked pending
-with `wait=Ns` until advice is ready. Waiting does not discard an early maximum
-or replace it with an average. No extra retunes are forced at the deadline; a
-successful normal hop completes the display wait.
+The host updates its switching allowance immediately. An eligible LR2021
+can begin PRAM scanning after calibration and report host timing advice
+later without interrupting PRAM for another measurement. When PRAM is on,
+`listen_us` and `switch` describe the host fallback. Check `get pramscan`
+for the active scanner and its channel activity counter.
 
-Each idle scan starts with **4.6 symbols on the slower
-profile**, then spends the remaining budgeted time on the faster profile,
-also with a **4.6-symbol floor**. Slower
-means a longer LoRa symbol (`2^SF / bandwidth`), regardless of profile number.
-The slower preamble sets the return deadline. The calculation allows two slow
-visits within that preamble, reserving the self-tested, 10%-guarded switch time
-per hop. There is no extra fixed main-loop allowance. Fast-channel transmit
-preambles include sixteen acquisition symbols.
-For a primary SF7 / 62.5 kHz profile with a 763 us measured maximum switch
-(840 us after the 10% guard, from the BLE-on T1000-E trial):
+### Host listening windows
 
-| Secondary profile | Automatic secondary preamble | Previously tested explicit preamble | Primary preamble |
-| --- | ---: | ---: | ---: |
-| SF9 / 500 kHz | 32 | 32 | 32 |
-| SF8 / 500 kHz | 40 | 64 | 32 |
-| SF7 / 500 kHz | 64 | 80 | 32 |
+The host aims for eight chirps per MeshCore profile, with a minimum of
+six. The slower profile has the longer chirp. Primary wins a tie. The
+scheduler tries to complete two cycles during the slower TX preamble.
+If eight chirps each cannot fit, it reduces the slow visit first, then
+the fast visit. A packet in progress keeps the radio on its channel.
+Noise-floor measurement and other work can also extend a visit.
 
-With preamble 32 on that slower profile, its visit is 9.421 ms and the faster
-visit is 21.667 ms, plus the actual switching time. Increasing the slow preamble
-also increases the time available on the fast channel. If the symbols are equal
-in length, the primary profile goes first. Detected packets hold the current
-channel until reception finishes.
+For USA SF7/62.5 with an effective 8.192 ms local switching allowance,
+a 32-symbol primary preamble lasts 65.536 ms. Each row includes two
+switches. The allowance already includes any local guard.
 
-The SF8 / 500 kHz value is calculated from the same formula as every other
-profile; the older pair-specific 88-symbol floor has been removed. The explicit
-values come from [historical production validation](test-results/radio_profiles_validation.md):
-the final fast-channel attempts each received 50/50 packets at 4.8 slow symbols.
-Automatic values use the measured switch allowance below.
-Those explicit-preamble tests used the older 4.8-symbol policy; they do not
-validate the newer 4.6-symbol slow dwell. The
-[4.6/0.3 ms two-profile bench](test-results/radio_dwell_policy_validation.md#hardware-context) received 197/200
-at SF7/62.5 + SF8/500 with explicit 32-symbol preambles. The newer four-channel
-5.1/6.1/7.7 tests also had misses, so this is a timing policy, not a claim of zero packet loss.
-The automatic fast preamble covers the blind interval during the slow visit,
-both switches and the acquisition margin. These settings do not guarantee
-reception during overlapping packets or long pauses in the firmware loop.
-**Transmitters on each channel also need a long enough preamble.** Changing the
-receiver's setting does not lengthen packets sent by other nodes.
+| Radio2 at SF7 | Primary visit | Radio2 visit | Idle cycle | Two cycles fit |
+| --- | ---: | ---: | ---: | --- |
+| 250 kHz | 6 chirps | 8 chirps | 32.768 ms | Yes |
+| 125 kHz | 6 chirps | 6 chirps | 34.816 ms | No |
+
+The 125 kHz pair needs a switching allowance of at most 7.168 ms per
+direction to meet the two-cycle target. With automatic TX, the host keeps
+the six-chirp minimum and reports the longer cycle through `need`. A missed
+target reduces margin. Reception still depends on arrival time and signal
+quality. FHSS acquisition keeps its independent 4.6-symbol setting.
 
 ### Chirp calculator and warnings
 
@@ -1373,14 +1421,15 @@ turning `radio2` off stops RTC2 and returns to the usual `micros()` clock.
 Previously, the nRF52 `micros()` fallback counted 1,024 Hz RTOS ticks: a real
 sub-millisecond retune could be reported as exactly 977 us, and two ticks as
 1,953 us. Those old numbers are timer artifacts, not measured RF costs.
-For SF7/62.5 on `radio` and SF8/500 on `radio2`, one live BLE-on read returned:
+For the X1 on SF7/62.5 and SF7/250, the host fallback reported the following.
 
 ```text
-> chirps=4.60,42.84; need=32,40; switch=706us; loop=0us; test=4/4,4/4 ready; WARN recommended preamble: radio2=40
+> chirps=6.39,8.00; need=32,72; switch=7790us; loop=0us; test=4/4,4/4 ready; WARN recommended preamble: radio2=72
 ```
 
-Later good hops in another BLE-on trial raised the measured maximum to 763 us
-(840 us with the 10% guard); the recommendation stayed at 40 symbols.
+The warning identifies recommendations above the standard 32 symbols.
+It can appear even when the effective TX already matches or exceeds
+that recommendation. Read `get radio2.scan` for the effective values.
 
 The measured switch duration is wall time, so an interrupt during the hop is
 included. Bluetooth's SoftDevice may still preempt application code; this
@@ -1396,7 +1445,7 @@ initially replies with `timing self-test pending`. Once active and measured,
 `get radio2` warns:
 
 ```text
-> 910.500,500.000,7,5,rx,32; WARN recommended preamble: radio2=64; short override: radio2
+> 910.500,500.000,7,5,rx,32; WARN recommended preamble: radio2=88; short override: radio2
 ```
 
 Successful `set radio ...` replies also include the recommended preamble for
@@ -1414,60 +1463,40 @@ switch budget. Its separate `max` field includes failed switches, rollbacks
 and one-time SX1262 preset loads. The preamble calculation excludes these
 events. A new primary or secondary frequency starts a fresh timing test.
 If the recommendation exceeds 512, it additionally reports
-`WARN need >512`; an automatic preamble stays at 512, which may not be enough
-for reliable reception on that pair. Explicit preambles are not rewritten and
+`WARN need >512`. Automatic MeshCore TX stays at 32 on the primary and
+caps at 512 on Radio2. Explicit preambles are not rewritten and
 still use the radio's ordinary validation limits. A timing readout does not
 change settings or transmit a packet.
 
-The shared `RadioProfiles::calculateChirpTiming()` function accepts both tuples,
-optional visit times in microseconds, a per-switch allowance and loop margin.
-Using microseconds throughout:
+The firmware runs the following calculation in microseconds. For the
+automatic Radio2 wire preamble it uses the **minimum** visits and the
+common peer allowance. For `get radio2.timing` it uses **allocated** host
+visits and the measured allowance. The resulting recommendations can differ.
 
 ```text
 T[i] = 2^SF[i] * 1000 / BW_kHz[i]
 slow = profile with the longer T (radio wins ties)
-L[slow] = max(requested_visit_us[slow], ceil(4.6 * T[slow]))
-L[fast] = max(requested_visit_us[fast], ceil(4.6 * T[fast]))
-O    = 2 * switch_us
-C    = L[radio] + L[radio2] + O
+fast = the other profile
+minimum[i] = ceil(6 * T[i])
+goal[i] = ceil(8 * T[i])
+budget = TX[slow] * T[slow] / 2 - 2 * local_switch_us
+visit[slow] = clamp(floor(budget - goal[fast]), minimum[slow], goal[slow])
+visit[fast] = clamp(floor(budget - minimum[slow]), minimum[fast], goal[fast])
 
-P[slow] = round_up_to_8(max(32, 2 * C / T[slow]))
-P[fast] = round_up_to_8(max(32, (L[slow] + O) / T[fast] + 16))
+For automatic Radio2 TX: L = minimum, S = 8192
+For host recommendations: L = visit, S = local_switch_us
+cycle = L[slow] + L[fast] + 2 * S
+P[slow] = round_up_to_8(max(32, 2 * cycle / T[slow]))
+P[fast] = round_up_to_8(max(32, (L[slow] + 2 * S) / T[fast] + 16))
 ```
 
-Automatic selection uses the minimum visits to choose a preamble, then allocates
-the fast visit from half the slow preamble's duration. Diagnostics feed the
-actual allocated visits back into the same function, including longer visits
-caused by an explicit slow preamble. Too-short slow preambles that cannot fit
-both minimum visits remain rejected by the existing configuration validation.
-
-The automatic scheduler uses these same role-specific minima and computes:
-
-```text
-slow_dwell = ceil(4.6 * T[slow])
-fast_dwell = max(ceil(4.6 * T[fast]),
-                 floor(P_configured[slow] * T[slow] / 2 - slow_dwell - O))
-```
-
-For the tested SF7/62.5 + SF8/500 pair with slow preamble 32, this yields
-9,421 us slow and 21,197 us fast (41.40 fast chirps) with the 1,075 us guarded
-switch allowance above. Swapping `radio` and `radio2` swaps the allocations automatically.
-
-Production scheduling and automatic preambles use the **self-tested maximum
-successful switch plus 10%**, without an additional fixed loop allowance. Subsequent
-successful hops can only raise that allowance until the next profile change.
-The measured recommendation is rounded up to eight symbols and capped at 512
-for automatic settings. The calculator and warnings retain the *uncapped*
-recommendation so a slow board is not shown as safe merely because it hit the
-limit. Older V4 tests peaked at 836 us (827 us in the 4.6/0.3 ms run), and
-Indicator reached 8428 us; these are historical measurements, not default
-budgets for other boards.
-The model preserves two slow-profile return opportunities and the existing
-16-symbol fast-profile acquisition allowance. These are conservative policies,
-not a fitted success curve, and neither packet overlap nor arbitrary application
-stalls can be made safe by a finite preamble recommendation.
-
-See the [implementation and validation notes](test-results/radio_dwell_policy_validation.md).
+For example, USA and MediaMesh use 12,288 us for six USA chirps and 512 us
+per MediaMesh chirp. The automatic TX calculation gives
+`(12288 + 2 * 8192) / 512 + 16 = 72`. Range uses 1,024 us per chirp, so
+44 rounds up to 48. The 16-symbol acquisition allowance in this estimate
+is separate from the six-to-eight-symbol host visit. For extremely slow
+switching the recommended preamble may exceed the automatic cap. No
+finite preamble can guarantee reception under arbitrary stalls or overlap.
 
 ## Schedule the second profile
 
@@ -1626,9 +1655,8 @@ control until it finishes.
 
 Dual mode suspends RX power saving and MCU idle sleep so receive visits can run
 promptly. The saved RX power-saving setting returns when profile 2 is off.
-The scan uses **normal receive**, following the
-[CAD/RX measurements](test-results/cad_scan_validation.md), with the updated 4.6-symbol dwell on the slower
-channel, followed by the remaining fast-channel visit. It does not use CAD for scanning.
+The host scans with **normal receive** and six to eight symbols per
+MeshCore profile. The LR2021 on-chip scanner uses CAD when active.
 The separate CAD check before an initial transmission still follows `cad`.
 
 On supported infrastructure builds, `set radio2.daylight 0,0 below=60`
@@ -1699,7 +1727,7 @@ still missed packets; faster switching is not proof of loss-free acquisition.
 See [production and USB validation](test-results/radio_profile_switch_validation.md#production-integration-and-usb-recovery-v8)
 for current measurements, lifecycle tests and limitations.
 The Indicator result shows why each board now measures its own switch time.
-That measurement adjusts automatic preambles and dwell, but it cannot verify
+That measurement adjusts the host listening windows, but it cannot verify
 RF acquisition or lengthen packets transmitted by other nodes.
 
 Single-channel noise-floor calibration and RSSI interference comparison are
@@ -1713,8 +1741,9 @@ both effective preambles. A long switch time or rising error count indicates
 that the chosen settings need investigation on that board.
 
 `get radio2.scan` shows which profile goes first, the two idle receive-window
-lengths in microseconds, and both effective preambles. It reports `off` in
-single-profile mode.
+lengths in microseconds, both wire preambles and the receive allowances
+in symbols (`rx1_preamble` for primary and `rx2_preamble` for radio2).
+It reports `off` in single-profile mode.
 
 ### Host scan health
 

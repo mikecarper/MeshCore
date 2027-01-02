@@ -69,17 +69,17 @@ class MeshtextPrimaryPreambleTests(unittest.TestCase):
             ran = subprocess.run([str(binary)], text=True, capture_output=True, timeout=20)
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
-    def test_canonical_wire_defaults_before_and_after_scan_measurement(self):
+    def test_primary_tx_during_scans_and_single_profile_defaults(self):
         self.run_native(r'''
 int main() {
   struct Tuple{uint8_t sf;float bw;uint16_t expected;};
   for(const auto& tuple:{Tuple{5,500,128},Tuple{6,500,64},Tuple{7,62.5f,32},Tuple{11,62.5f,16}}) {
     auto p=pair(tuple.sf,tuple.bw);
     assert(!p.switchTestReady());
-    assert(wire(p,0)==tuple.expected); // do not publish provisional128/512 on the normal network
+    assert(wire(p,0)==32); // do not publish provisional128/512 on the normal network
     assert(wire(p,1)==16);
     measured(p);
-    assert(wire(p,0)==tuple.expected && wire(p,1)==16);
+    assert(wire(p,0)==32 && wire(p,1)==16);
     assert(p.automaticPreambleFits());
     for(uint8_t profile:{0,1}) {
       assert(p.listenUs(profile)>=RadioProfiles::minimumListenUs(p.params(profile),profile==p.slowerProfile()));
@@ -87,8 +87,10 @@ int main() {
     }
     // The foreign receiver cannot advertise our scan timing to other peers.
     for(auto cross:{RadioCrossMode::Auto,RadioCrossMode::On,RadioCrossMode::Off}) {
-      p.cross=cross;assert(!p.canCross());assert(wire(p,0)==tuple.expected);
+      p.cross=cross;assert(!p.canCross());assert(wire(p,0)==32);
     }
+    p.secondary.mode=RadioProfileMode::Off;
+    assert(wire(p,0)==tuple.expected);
   }
 }
 ''')
@@ -104,8 +106,8 @@ int main() {
   }
   p.primary.preamble=0;
   p.secondary.params.protocol=RadioProfileProtocol::MeshCore;
-  assert(wire(p,0)==uint16_t(p.automaticPreamble(0)) && wire(p,0)>32);
-  p.resetSwitchTest();assert(wire(p,0)==RadioProfiles::MaxAutomaticPreamble);
+  assert(wire(p,0)==32 && p.automaticPreamble(0)>32);
+  p.resetSwitchTest();assert(wire(p,0)==32);
   p.secondary.mode=RadioProfileMode::Off;assert(wire(p,0)==32);
 }
 ''')

@@ -50,6 +50,69 @@ int main() {
 #endif
   auto& r = radio.data;
   auto& h = r.hopping;
+  // Long and short data preambles never change fixed-channel TX or RX.
+  // Keep the resolved setting and tag stable through readback and reboot.
+  for (const auto* suffix : {"",",0",",auto",",default",",8",",32",",48",",64"}) {
+    Radio node, boot;
+    MemoryFS local;
+    local.rename_replaces = true;
+    const auto cmd=std::string("set fhss 51,122525,0,16,0,902.275,927.775,250/62.5,5/7,5")+suffix;
+    assert(fhss::handle(node,&local,cmd.c_str(),reply,sizeof reply) && !strncmp(reply,"OK",2));
+    const auto& plan=node.data.hopping.plan;
+    const unsigned symbols=atoi(*suffix?suffix+1:"0");
+    const unsigned expected=symbols?symbols:64;
+    assert(plan.preamble==expected);
+    char formatted[144]; plan.format(formatted,sizeof formatted);
+    HopPlan parsed;
+    assert(HopPlan::parse(formatted,parsed) && parsed==plan);
+    assert(fhss::load(boot,&local,100) && boot.data.hopping.plan==plan);
+    RadioProfiles& profiles=boot.data;
+    auto& hop=profiles.hopping;
+    assert(hop.plan.tag()==plan.tag());
+    hop.strict=true;
+    hop.beginSync(100,0);
+    assert(hop.targetingSync() && hop.dataPreamble(255)==32);
+    assert(profiles.physicalParams(0).preamble==32 && profiles.preamble(0,128)==32);
+    hop.tick(120,false);
+    assert(!hop.targetingSync() && hop.dataPreamble(255)==expected);
+    assert(profiles.physicalParams(0).preamble==expected && profiles.preamble(0,16)==expected);
+    hop.tick(140,false);
+    assert(hop.targetingSync() && profiles.preamble(0,128)==32);
+  }
+  // A legacy FHS1 record on a fast modem still means 32, even though
+  // entering the same plan with auto today would choose 64.
+  if (!binaryOnly) {
+    Radio node, reboot;
+    MemoryFS local;
+    local.rename_replaces=true;
+    assert(fhss::handle(node,&local,"set fhss 50,902,928,250,5,5,32",reply,sizeof reply));
+    assert(!strncmp(reply,"OK",2) && local.files.at("/fhss")[3]=='1');
+    assert(fhss::load(reboot,&local,100));
+    assert(reboot.data.hopping.plan==node.data.hopping.plan && reboot.data.hopping.plan.preamble==32);
+  }
+  // Data acquisition keeps its 4.6-symbol sweep even when the sync modem
+  // is different and Radio2 has a longer minimum. Check the live CLI path.
+  for (uint32_t width : {62500U,125000U,250000U,500000U}) {
+    for (unsigned sf=5; sf<=12; ++sf) {
+      RadioProfiles profiles;
+      HopPlan plan;
+      plan.count=25;
+      plan.bw_hz=width;
+      plan.sf=sf;
+      plan.sync_bw_hz=62500;
+      plan.sync_sf=7;
+      const uint32_t expected_us=((4600000ULL << sf)+width-1)/width;
+      assert(RadioProfiles::hopListenUs(plan)==expected_us);
+      fhss::apply(profiles,plan,Mode::Follow,0);
+      auto& scan=profiles.hopping;
+      scan.beginSync(0,0);
+      scan.tick(20,false);
+      assert(!scan.targetingSync());
+      scan.tuned(20);
+      const uint32_t due=20+(expected_us+999)/1000+1;
+      assert(!scan.scanSampleDue(due-1,0) && scan.scanSampleDue(due,0));
+    }
+  }
   {
     // The formerly unused byte before the preamble now stores the sync SF.
     const HopPlan plan{};
@@ -679,12 +742,12 @@ int main() {
     for (const char* cmd : {"get radio","get radio2","set radio 909.5,62.5,7,5,32","set radio2 910.5,500,8,5,rxtx,88"})
       assert(!fhss::handle(radio,&fs,cmd,reply,sizeof reply));
     assert(run("set fhss 50,122525,902,928,125,7,5,48"));
-    assert(h.plan.preamble==48 && r.physicalParams(0).preamble==48);
+    assert(h.plan.preamble==48 && r.physicalParams(0).preamble==32);
     assert(h.plan.tag()!=legacy.tag() && fs.files.at("/fhss")[3]=='5');
     run("get fhss"); assert(strstr(reply,"50,122525,902.000,928.000,125.000,7,5,48 "));
     assert(fhss::load(reboot,&fs,200) && copy.plan==h.plan);
     assert(run("set fhss off") && r.physicalParams(0)==primary && r.physicalParams(1)==saved.params);
-    assert(r.secondary.mode==saved.mode && run("set fhss on") && r.physicalParams(0).preamble==48);
+    assert(r.secondary.mode==saved.mode && run("set fhss on") && r.physicalParams(0).preamble==32);
     for (auto* bad: {"1","7","65529","65536","9.5","-8","48,32",""}) {
       assert(!run((std::string("set fhss 50,122525,902,928,125,7,5,")+bad).c_str()));
       assert(h.plan.preamble==48);
@@ -973,7 +1036,7 @@ int main() {
     // actually visits it. Acquisition must follow the next hop without a request.
     HopPlan bench=p;
     bench.seed=122525;
-    const auto listen=RadioProfiles::minimumListenUs(RadioProfiles::hopParams(bench,0));
+    const auto listen=RadioProfiles::hopListenUs(bench);
     for (uint32_t delay : {0U,3U,6U,9U,12U}) {
       for (unsigned channel=1; channel<bench.count; ++channel) {
         scanner.start(bench,Mode::Auto,at,listen);

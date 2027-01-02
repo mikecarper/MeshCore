@@ -115,6 +115,7 @@ struct Chip : LR2021 {
  uint32_t _profile_retry_at=0,_profile_generation=1,_profile_visit_stamp=0,_profile_scan_generation[2]={};
  uint8_t _active_profile=0,_cur_sf=7,_cur_cr=5;
  uint16_t _physical_preamble=32;
+ uint16_t _rx_preamble_extra=0;
  float _cur_freq=910.525,_cur_bw=62.5;
  uint64_t _esp32_profile_visit_started_us=0,_esp32_profile_idle_stamp_us=0;
  uint32_t _esp32_profile_idle_visit_us=0,_esp32_profile_idle_switch_us=0;

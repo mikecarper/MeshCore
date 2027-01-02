@@ -634,6 +634,24 @@ static void mediaMeshBootIsolation() {
 static void mediaMeshPresets() {
   mediaMeshBootIsolation();
   const float saved_primary_frequency = 910.525f;
+  {
+    // Same modem and switch times as MediaMesh, outside the preset.
+    // Same RX allowance at a given symbol time, independent of the preset.
+    Fixture f;
+    f.cmd("set radio2 907.150,125,7,5,rxtx,auto");
+    f.advance(2000);
+    f.finishTimingTest();
+    assert(strstr(f.cmd("get radio2.scan"), "preamble=32,48; rx2_preamble=64; rx1_preamble=40"));
+    f.cmd("set radio2 907.150,250,7,5,rxtx,auto");
+    f.advance(2000);
+    f.finishTimingTest();
+    assert(strstr(f.cmd("get radio2.scan"), "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+    f.finishTimingTest(9278);
+    assert(strstr(f.cmd("get radio2.scan"), "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+    f.finishTimingTest(15046);
+    assert(strstr(f.cmd("get radio2.scan"), "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+    assert(!f.radio.p.secondary.params.preamble);
+  }
   for (bool infrastructure : {false, true}) {
     for (bool range : {false, true}) {
       Fixture f(infrastructure);
@@ -650,6 +668,20 @@ static void mediaMeshPresets() {
           && config.params.bw == (range ? 125 : 250));
       assert(config.params.sf == 7 && config.params.cr == 5 && !config.params.preamble);
       assert(config.params.protocol == mesh::RadioProfileProtocol::MeshCore);
+      assert(strstr(f.cmd("get radio2.scan"), range ? "preamble=32,48; rx2_preamble=64; rx1_preamble=40" : "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+      f.finishTimingTest();
+      assert(strstr(f.cmd("get radio2.scan"), range
+          ? "preamble=32,48; rx2_preamble=64; rx1_preamble=40" : "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+      if (!range) {
+        // Measured switch times of the T1000-E and X1 on USA + MediaMesh.
+        f.finishTimingTest(1313);
+        assert(strstr(f.cmd("get radio2.scan"), "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+        f.finishTimingTest(9278);
+        assert(strstr(f.cmd("get radio2.scan"), "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+        f.finishTimingTest(15046);
+        assert(strstr(f.cmd("get radio2.scan"), "preamble=32,72; rx2_preamble=104; rx1_preamble=40"));
+        assert(!f.radio.p.secondary.params.preamble);
+      }
       assert(f.radio.p.primary == primary && f.radio.p.cross == mesh::RadioCrossMode::Off);
       assert(!f.fs.files["/radio_profiles"][14] && !f.fs.files["/radio_profiles"][15]);
       Radio reboot; mesh::RadioProfileCLI restored;
@@ -1591,16 +1623,17 @@ int main(int argc, char** argv) {
     assert(!f.radio.p.enabled()); f.advance(2000); assert(f.radio.p.enabled());
     assert(strstr(f.cmd("get radio2.timing"),"self-test pending"));
     f.finishTimingTest();
-    assert(strstr(f.cmd("get radio2"),"rxtx,64 (auto)"));
+    assert(strstr(f.cmd("get radio2"),"rxtx,128 (auto)"));
     assert(strstr(f.reply,"switch=600us"));
-    assert(strstr(f.cmd("set radio2 910.5,500,7,5,rxtx"),"preamble=64;"));
+    assert(strstr(f.cmd("set radio2 910.5,500,7,5,rxtx"),"preamble=128;"));
     assert(strstr(f.reply,"switch=600us"));
-    assert(strstr(f.cmd("get radio2.scan"),"slow=radio; listen_us=9421,22147"));
-    assert(strstr(f.cmd("get radio2.timing"),"chirps=4.60,86.51; need=32,64"));
+    assert(strstr(f.cmd("get radio2.scan"),"slow=radio; listen_us=16384,2048"));
+    assert(strstr(f.reply,"preamble=32,128; rx2_preamble=192; rx1_preamble=40"));
+    assert(strstr(f.cmd("get radio2.timing"),"chirps=8.00,8.00; need=32,88"));
     assert(strstr(f.reply,"switch=600us"));
     assert(strstr(f.reply,"loop=0us"));
     assert(!strstr(f.reply,"estimate"));
-    assert(strstr(f.reply,"WARN recommended preamble: radio2=64"));
+    assert(strstr(f.reply,"WARN recommended preamble: radio2=88"));
     char timing_reply[160]; strcpy(timing_reply, f.reply);
     assert(!strcmp(f.cmd("get radio.timing"),timing_reply));
     f.cmd("set tempradio2 911.5,500,8,5,rx,2,64");
@@ -1608,6 +1641,7 @@ int main(int argc, char** argv) {
     assert(f.radio.p.secondary_temporary && f.radio.p.secondary.params.freq==911.5f);
     assert(!f.radio.p.canCross());
     assert(strstr(f.cmd("get tempradio2"),"0d0h2m"));
+    assert(strstr(f.cmd("get radio2.scan"),"rx2_preamble=64"));
     f.cmd("set radio2.cross on"); assert(f.radio.p.canCross());
     f.cmd("set radio2.cross off"); assert(!f.radio.p.canCross());
     f.cmd("set tempradio2 off"); f.advance(2000);
@@ -1625,8 +1659,8 @@ int main(int argc, char** argv) {
     }
     assert(f.radio.p.switchTestReady() && !f.radio.p.recommendationReady());
     const auto wire_preamble = f.radio.p.preamble(1,32);
-    assert(wire_preamble==64 && f.radio.p.switchBudgetUs()==600);
-    assert(strstr(f.cmd("get radio2"),"rx,64 (auto)"));
+    assert(wire_preamble==128 && f.radio.p.switchBudgetUs()==600);
+    assert(strstr(f.cmd("get radio2"),"rx,128 (auto)"));
     assert(strstr(f.reply,"wait=120s") && !strstr(f.reply,"WARN"));
     assert(strstr(f.cmd("get radio2.timing"),"provisional switch=600us"));
     assert(!strstr(f.reply,"need=") && !strstr(f.reply,"WARN"));
@@ -1639,8 +1673,8 @@ int main(int argc, char** argv) {
     f.radio.p.sampleSwitch(1,0,545,g_mock_millis);
     assert(f.radio.p.recommendationReady());
     assert(f.radio.p.preamble(1,32)==wire_preamble && f.radio.p.switchBudgetUs()==600);
-    assert(strstr(f.cmd("get radio2.timing"),"need=32,64"));
-    assert(strstr(f.reply,"WARN recommended preamble: radio2=64"));
+    assert(strstr(f.cmd("get radio2.timing"),"need=32,88"));
+    assert(strstr(f.reply,"WARN recommended preamble: radio2=88"));
     assert(!strstr(f.reply,"timing self-test pending"));
     // The UI delay never changes ongoing maximum-based timing policy.
     f.radio.p.sampleSwitch(0,1,8428,g_mock_millis);
@@ -1737,7 +1771,7 @@ int main(int argc, char** argv) {
     assert(strstr(f.cmd("set radio2 910.5,62.5,7,5,rx"),"timing self-test pending"));
     f.advance(2000);
     f.finishTimingTest();
-    assert(strstr(f.cmd("get radio2.timing"),"need=64,32"));
+    assert(strstr(f.cmd("get radio2.timing"),"need=88,32"));
     strcpy(f.reply,"OK - reboot to apply");
     f.cli.appendPrimaryChirpWarning(f.reply,sizeof(f.reply),7,500,32);
     assert(strstr(f.reply,"timing self-test pending"));
@@ -1756,8 +1790,8 @@ int main(int argc, char** argv) {
     f.advance(2000);
     f.finishTimingTest();
     assert(f.radio.p.secondary.params.preamble==32);
-    assert(strstr(f.cmd("get radio2.scan"),"slow=radio; listen_us=9421,22147"));
-    assert(strstr(f.cmd("get radio2.timing"),"chirps=4.60,43.26; need=32,40"));
+    assert(strstr(f.cmd("get radio2.scan"),"slow=radio; listen_us=16384,4096"));
+    assert(strstr(f.cmd("get radio2.timing"),"chirps=8.00,8.00; need=32,56"));
     assert(strstr(f.reply,"loop=0us"));
   }
   {
@@ -1767,11 +1801,12 @@ int main(int argc, char** argv) {
     f.advance(2000);
     f.finishTimingTest(8428);
     assert(f.radio.p.switchBudgetUs()==9271);
-    assert(f.radio.p.preamble(0,32)==168);
+    assert(f.radio.p.preamble(0,32)==32);
+    assert(strstr(f.cmd("get radio2.timing"),"need=176,"));
     assert(!strstr(f.cmd("get radio2.timing"),"WARN need >"));
     assert(!strstr(f.cmd("get radio2.status"),"WARN need >"));
     f.finishTimingTest(40000);
-    assert(f.radio.p.preamble(0,32)==512);
+    assert(f.radio.p.preamble(0,32)==32);
     assert(strstr(f.cmd("get radio2.timing"),"WARN need >512: radio"));
     assert(strstr(f.cmd("get radio2.status"),"WARN need >512: radio"));
   }

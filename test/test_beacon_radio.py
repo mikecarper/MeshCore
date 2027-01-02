@@ -79,6 +79,7 @@ struct RadioLibWrapper {
     bool _profile_refresh_required = false, _profile_repair_required = false;
     bool _deep_init_pending = false;
     uint16_t _physical_preamble = 32;
+    uint16_t _rx_preamble_extra = 0;
     mesh::RadioProfileProtocol _physical_protocol = mesh::RadioProfileProtocol::MeshCore;
     float _cur_freq = 906, _cur_bw = 62.5;
     uint8_t _cur_sf = 7, _cur_cr = 5;

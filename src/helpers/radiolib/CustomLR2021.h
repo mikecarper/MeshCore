@@ -1,6 +1,7 @@
 #pragma once
 
 #include <RadioLib.h>
+#include <modules/LR2021/LR2021_registers.h>
 #include "RadioRegulatorState.h"
 #include "MeshCore.h"
 #include "LR2021Band.h"
@@ -295,6 +296,19 @@ class CustomLR2021 : public LR2021 {
       if (status != RADIOLIB_ERR_NONE) return status;
       return LR2021::sleep();
     }
+#elif defined(MESH_TRACKER_X1)
+    // Retain the X1 TCXO only for the admitted standby of a warm scan.
+    // Any subsequent standby (including failure cleanup) uses the normal RC path.
+    using LR2021::standby;
+    void setNextScanStandby(bool warm) { _warm_scan_standby = warm; }
+    int16_t standby() override {
+      if (!_warm_scan_standby) return LR2021::standby();
+      _warm_scan_standby = false;
+      return LR2021::standby(RADIOLIB_LR2021_STANDBY_XOSC, false);
+    }
+  private:
+    bool _warm_scan_standby = false;
+  public:
 #endif
 
     int16_t setProfileProtocol(uint8_t syncWord) {
@@ -632,6 +646,34 @@ class CustomLR2021 : public LR2021 {
     bool isChipBusy() {
       uint32_t busy = this->mod->getGpio();
       return busy != RADIOLIB_NC && this->mod->hal->digitalRead(busy);
+    }
+
+    // RadioLib's three LoRa setters each reprogram the complete modem and
+    // run the DC-DC workaround. Commit a validated scan tuple once through
+    // setBandwidth(), which also selects LDRO and checks the modem type.
+    int16_t setScanModulation(float bw, uint8_t sf, uint8_t cr) {
+      if (sf < 5 || sf > 12) return RADIOLIB_ERR_INVALID_SPREADING_FACTOR;
+      if (cr < 4 || cr > 8) return RADIOLIB_ERR_INVALID_CODING_RATE;
+      // Match setSpreadingFactor(sf, false), including native SF6.
+      int16_t status = writeRegMemMask32(RADIOLIB_LR2021_REG_LORA_MODEM_TXRX_CFG0, 3UL << 18, 0);
+      if (status != RADIOLIB_ERR_NONE) return status;
+      spreadingFactor = sf;
+      codingRate = cr - 4;  // normal LoRa interleaving
+      return setBandwidth(bw);
+    }
+
+    // A preceding full continuous RX established the path, gain and IRQ
+    // mapping. The caller has entered standby, checked for late completions
+    // and written the new LoRa packet parameters. Keep the FIFO/IRQ cleanup
+    // and use the normal band-aware launch, including the activity reset.
+    int16_t resumeScanReceive() {
+      int16_t status = clearRxFifo();
+      if (status != RADIOLIB_ERR_NONE) return status;
+      status = clearIrqState(RADIOLIB_LR2021_IRQ_ALL);
+      if (status != RADIOLIB_ERR_NONE) return status;
+      rxTimeout = RADIOLIB_LR2021_RX_TIMEOUT_INF;
+      stagedMode = RADIOLIB_RADIO_MODE_RX;
+      return launchMode();
     }
 
     int16_t startReceive() override {

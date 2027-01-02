@@ -115,11 +115,14 @@ namespace lr2021 { struct ApplyStatus { enum class Stage { Standby, Receive }; }
 namespace w12multisf { enum class Admission { Ready, Unsupported }; struct Plan {}; }
 }
 struct FakeRadio {
+  int resumeScanReceive(){assert(false);return -1;}
   int standby_error = 0, starts = 0;
   int standby() { return standby_error; }
   int startReceive() { ++starts; return 0; }
 };
 struct Test {
+  using CustomLR2021=FakeRadio;
+  bool _scan_tuple_owned=false,_scan_tuple_applied=false;
   FakeRadio chip, *_radio = &chip;
   bool _multi_sf_enabled = true, tuple_ok = true, supported = true, _scan_retune = false;
   int tuples = 0;

@@ -1611,9 +1611,13 @@ bool RadioProfileCLI::handle(const char* command, char* reply, size_t capacity, 
     else {
       const uint8_t slow = p.slowerProfile();
       const uint16_t preamble = radio_->profilePreamble(slow);
+      const uint16_t primary = radio_->profilePreamble(0);
+      const uint16_t secondary = radio_->profilePreamble(1);
       snprintf(reply, capacity, "> slow=%s; listen_us=%lu,%lu; preamble=%u,%u",
           slow ? "radio2" : "radio", (unsigned long)p.listenUs(0, preamble),
-          (unsigned long)p.listenUs(1, preamble), radio_->profilePreamble(0), radio_->profilePreamble(1));
+          (unsigned long)p.listenUs(1, preamble), primary, secondary);
+      appendReply(reply, capacity, "; rx2_preamble=%u; rx1_preamble=%u",
+          secondary + p.rxPreambleExtra(1), primary + p.rxPreambleExtra(0));
       appendChirpWarning(reply, capacity, p);
     }
     return true;
