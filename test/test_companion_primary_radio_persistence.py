@@ -344,12 +344,11 @@ def production_primary_radio_harness():
     dispatch += extract_braced(handler, 'if (isCompanionRadioPrefsCommand(command))')
     dispatch += '\nreturn false;\n}'
 
-    def boot_checks(source, member):
-        nonfinite = re.search(r'if \(!isfinite\(' + re.escape(member) + r'\)\)[^;]+;', source)
-        clamp = re.search(re.escape(member) + r' = constrain\([^;]+;', source)
-        assert nonfinite is not None
-        assert clamp is not None
-        return nonfinite.group() + '\n' + clamp.group()
+    # Infrastructure now shares one float validator. Compile its definition
+    # and the actual airtime call so the reboot checks exercise both.
+    validator = infra.index('auto restoreFloat = []')
+    airtime = infra.index('restoreFloat(_prefs->airtime_factor,', validator)
+    infra_checks = infra[validator:infra.index(';', airtime) + 1]
 
     support = PREFERENCES_HARNESS[:PREFERENCES_HARNESS.index('int main(')]
     support = support.replace('@METHODS@', esp_recovery_helpers(datastore) + '\n'.join(extract_braced(datastore, sig) for sig in (
@@ -360,10 +359,11 @@ def production_primary_radio_harness():
         '@DISPATCH@': extract_braced(companion, 'void MyMesh::queueSavedRadioApply(') + '\n'
             + extract_braced(companion, 'const char* MyMesh::radioSettingReply(') + '\n'
             + extract_braced(companion, 'MyMesh::RadioSettingResult MyMesh::applyAndSaveRadioParams(') + '\n' + dispatch,
-        '@COMPANION_SANITIZE@': boot_checks(companion, '_prefs.airtime_factor') + '\n'
+        '@COMPANION_SANITIZE@': re.search(r'if \(!isfinite\(_prefs\.airtime_factor\)\)[^;]+;', companion).group() + '\n'
+            + re.search(r'_prefs\.airtime_factor = constrain\([^;]+;', companion).group() + '\n'
             + re.search(r'_prefs\.cr = constrain\([^;]+;',companion).group(),
         '@BINARY_SET_RADIO@': extract_braced(companion, 'if (cmd_frame[0] == CMD_SET_RADIO_PARAMS)'),
-        '@INFRA_SANITIZE@': boot_checks(infra, '_prefs->airtime_factor'),
+        '@INFRA_SANITIZE@': infra_checks,
         '@INFRA_SETTER@': extract_braced(infra, 'if (memcmp(config, "dutycycle ", 10) == 0)'),
         '@INFRA_RADIO@': extract_braced(infra, 'if (configKeyEquals(config, "radio"))').split('{', 1)[1].rsplit('}', 1)[0],
     }
