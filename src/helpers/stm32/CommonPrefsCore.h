@@ -19,6 +19,11 @@ struct CommonPrefField {
 };
 
 constexpr uint16_t CommonPrefPadding = UINT16_MAX;
+#ifdef WITH_MQTT_BRIDGE
+constexpr uint16_t BridgeOptions = UINT16_MAX - 2;
+#else
+constexpr uint16_t BridgeOptions = CommonPrefPadding;
+#endif
 #if defined(MESH_RXPS_FIXED_SX1262) || MESH_RADIO_AUTO_FAMILY || MESH_RADIO_AUTO_LR1121
 constexpr uint16_t AgcPadding = UINT16_MAX - 1;
 #else
@@ -68,7 +73,7 @@ constexpr SmallPrefField CommonPrefsCore[] = {
     COMMON_PREF_FIELD(bridge_secret),
     COMMON_PREF_FIELD(powersaving_enabled),
     COMMON_PREF_FIELD(reboot_interval),
-    {CommonPrefPadding, 2},
+    {BridgeOptions, 2},  // 154-155: MQTT WebConfig autostart marker
     COMMON_PREF_FIELD(gps_enabled),
     COMMON_PREF_FIELD(gps_interval),
     COMMON_PREF_FIELD(advert_loc_policy),
@@ -95,6 +100,13 @@ void readCommonPrefsCore(Reader& file, NodePrefs& prefs) {
   prefs.radio2_flood_advert_disabled = 0xFF;
   prefs.usb_logging_always = 0;
   for (auto field : CommonPrefsCore) {
+#ifdef WITH_MQTT_BRIDGE
+    if (field.offset == BridgeOptions) {
+      if (file.read(padding, 2) == 2)
+        prefs.webconfig_autostart = padding[0] == 0x57 && padding[1] == 0x43;
+      continue;
+    }
+#endif
     auto* data = field.offset >= AgcPadding ? padding : bytes + field.offset;
     if (field.offset == AgcPadding && agcDefaults::sx1262()) data = agc;
     file.read(data, field.size);
@@ -114,6 +126,13 @@ void writeCommonPrefsCore(Writer& file, const NodePrefs& prefs) {
   const uint8_t usb_logging_policy = prefs.usb_logging_always == 1 ? 0xA1 : 0;
   const auto* bytes = reinterpret_cast<const uint8_t*>(&prefs);
   for (auto field : CommonPrefsCore) {
+#ifdef WITH_MQTT_BRIDGE
+    if (field.offset == BridgeOptions) {
+      const uint8_t enabled[] = {0x57, 0x43};
+      file.write(prefs.webconfig_autostart == 1 ? enabled : padding, 2);
+      continue;
+    }
+#endif
     const auto* data = field.offset >= AgcPadding ? padding : bytes + field.offset;
     if (field.offset == AgcPadding && agc[3]) data = agc;
     if (field.offset == UsbLoggingAlwaysOffset) data = &usb_logging_policy;

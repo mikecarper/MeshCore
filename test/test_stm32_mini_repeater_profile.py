@@ -621,6 +621,8 @@ printf '%s\n' "${BUILD_REDUCTIONS[@]}"
         self.assertIn("set -euo pipefail", script)
         self.assertIn("bash build.sh build-firmware " + TARGET, script)
         self.assertIn("--firmware-version v1.18.0.1-halo-keymind-cascade-dev", script)
+        self.assertIn("--firmware-version v1.19.0.3-halo-keymind-cascade-dev --fhss-only", script)
+        self.assertEqual(script.count("python test/check_radio_retune_ram.py .pio/build/" + TARGET + "/firmware.elf"), 2)
         self.assertIn("--radio-preset usa-cascade-fixed --profile cascade", script)
         self.assertIn("--allow-no-ota", script)
         self.assertIn("DISABLE_DEBUG: '0'", script)

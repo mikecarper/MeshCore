@@ -2044,6 +2044,9 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
                 sizeof(_prefs->system_watchdog_enabled));
     }
 #endif
+#if MESH_STM32_COMPACT_PREFS_CORE && defined(STM32_PLATFORM) && !defined(WITH_RS232_BRIDGE) && !defined(ESPNOW_BRIDGE_MERGED)
+    mesh::stm32::readRadioTail(file, *_prefs, mesh::RadioProfiles::MaxPreamble, _com_prefs_needs_upgrade);
+#else
     if (file.available() >= (int)sizeof(_prefs->extra_sf)) {
       file.read((uint8_t *)_prefs->extra_sf, sizeof(_prefs->extra_sf));
       if (file.available() >= (int)sizeof(_prefs->radio_fem_txgain)) {
@@ -2130,26 +2133,37 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
       // Never accept a torn append as a partial detector list.
       _com_prefs_needs_upgrade = true;
     }
+#endif
     }
 
     // Sanitize non-finite values before constrain(), whose comparisons leave
     // NaN unchanged. Safe defaults keep a damaged image from reaching radio
     // initialization or advert coordinate encoding.
-    if (!isfinite(_prefs->airtime_factor)) _prefs->airtime_factor = 1.0f;
-#ifdef DEFAULT_RX_DELAY_BASE
-    if (!isfinite(_prefs->rx_delay_base)) _prefs->rx_delay_base = DEFAULT_RX_DELAY_BASE;
-#else
-    if (!isfinite(_prefs->rx_delay_base)) _prefs->rx_delay_base = 0.0f;
+    // Share one software floating-point check on the STM32WL Mini.
+    auto restoreFloat = [](float& value, float fallback, float low, float high)
+#if MESH_STM32_COMPACT_PREFS_CORE && defined(STM32_PLATFORM)
+        __attribute__((noinline))
 #endif
-    if (!isfinite(_prefs->tx_delay_factor)) _prefs->tx_delay_factor = 0.5f;
-    if (!isfinite(_prefs->direct_tx_delay_factor)) _prefs->direct_tx_delay_factor = 0.3f;
-#ifdef LORA_FREQ
-    if (!isfinite(_prefs->freq)) _prefs->freq = (float)LORA_FREQ;
+    {
+      const float finite = isfinite(value) ? value : fallback;
+      value = constrain(finite, low, high);
+    };
+    // Duty cycles down to 1% persist factor 99 despite the narrower set af range.
+    restoreFloat(_prefs->airtime_factor, 1.0f, 0, 99.0f);
+#ifdef DEFAULT_RX_DELAY_BASE
+    restoreFloat(_prefs->rx_delay_base, DEFAULT_RX_DELAY_BASE, 0, 20.0f);
 #else
-    if (!isfinite(_prefs->freq)) _prefs->freq = 915.0f;
+    restoreFloat(_prefs->rx_delay_base, 0.0f, 0, 20.0f);
+#endif
+    restoreFloat(_prefs->tx_delay_factor, 0.5f, 0, 2.0f);
+    restoreFloat(_prefs->direct_tx_delay_factor, 0.3f, 0, 2.0f);
+#ifdef LORA_FREQ
+    restoreFloat(_prefs->freq, (float)LORA_FREQ, 150.0f, 2500.0f);
+#else
+    restoreFloat(_prefs->freq, 915.0f, 150.0f, 2500.0f);
 #endif
     if (!isfinite(_prefs->bw)) _prefs->bw = defaultLoRaBandwidth();
-    if (!isfinite(_prefs->adc_multiplier)) _prefs->adc_multiplier = 0.0f;
+    restoreFloat(_prefs->adc_multiplier, 0.0f, 0, 10.0f);
     if (!isfinite(_prefs->node_lat) || _prefs->node_lat < -90.0 || _prefs->node_lat > 90.0) {
       _prefs->node_lat = 0.0;
     }
@@ -2158,13 +2172,6 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     }
 
     // sanitise bad pref values
-    _prefs->rx_delay_base = constrain(_prefs->rx_delay_base, 0, 20.0f);
-    _prefs->tx_delay_factor = constrain(_prefs->tx_delay_factor, 0, 2.0f);
-    _prefs->direct_tx_delay_factor = constrain(_prefs->direct_tx_delay_factor, 0, 2.0f);
-    // Duty cycles down to 1% are accepted and persist factor 99, even though
-    // the legacy `set af` command retains its narrower input range.
-    _prefs->airtime_factor = constrain(_prefs->airtime_factor, 0, 99.0f);
-    _prefs->freq = constrain(_prefs->freq, 150.0f, 2500.0f);
     _prefs->bw = isValidLoRaBandwidth(_prefs->bw) ? _prefs->bw : defaultLoRaBandwidth();
     _prefs->sf = constrain(_prefs->sf, 5, 12);
     _prefs->cr = constrain(_prefs->cr, 4, 8);
@@ -2178,7 +2185,6 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     _prefs->tx_power_dbm = mesh::clampLoRaTxPower(
         _prefs->tx_power_dbm, _prefs->freq);
     _prefs->multi_acks = constrain(_prefs->multi_acks, 0, 1);
-    _prefs->adc_multiplier = constrain(_prefs->adc_multiplier, 0.0f, 10.0f);
     _prefs->path_hash_mode = constrain(_prefs->path_hash_mode, 0, 2);   // NOTE: mode 3 reserved for future
     _prefs->loop_detect = constrain(_prefs->loop_detect, 0, 3);          // LOOP_DETECT_OFF..LOOP_DETECT_STRICT
 

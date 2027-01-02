@@ -32,6 +32,13 @@ constexpr SmallPrefField RadioPrefFields[] = {
     RADIO_PREF_FIELD(ota_channel),
 };
 #undef RADIO_PREF_FIELD
+constexpr unsigned DetectorField = 9;
+constexpr unsigned PreambleField = 14;
+constexpr unsigned GpsHoursField = 16;
+static_assert(RadioPrefFields[DetectorField].offset == offsetof(NodePrefs, extra_sf)
+    && RadioPrefFields[PreambleField].offset == offsetof(NodePrefs, primary_radio_preamble)
+    && RadioPrefFields[GpsHoursField].offset == offsetof(NodePrefs, gps_sync_interval_hours),
+    "Radio preference wire order changed");
 #pragma GCC diagnostic pop
 
 template <typename Reader>
@@ -40,14 +47,45 @@ void readRadioPrefs(Reader& file, NodePrefs& prefs, bool has_rxps) {
   // RXPS is a single optional group. Check each subsequent field separately
   // so short legacy files consume exactly the same bytes as the full loader.
   constexpr unsigned region = 5;
-  constexpr unsigned detectors = 9;
-  for (unsigned i = has_rxps ? 0 : region; i < detectors; ++i) {
+  for (unsigned i = has_rxps ? 0 : region; i < DetectorField; ++i) {
     auto field = RadioPrefFields[i];
     if (i >= region && file.available() < field.size) continue;
     file.read(bytes + field.offset, field.size);
     if (i == region) prefs.battery_alert_region[sizeof(prefs.battery_alert_region) - 1] = 0;
   }
   // The caller handles the detector list, preamble checks and bridge markers.
+}
+
+// The Mini has no live bridge to configure. Consume its reserved bridge
+// bytes in wire order, including the saved RS232 intent on complete files.
+template <typename Reader>
+void readRadioTail(Reader& file, NodePrefs& prefs, uint16_t maxPreamble, bool& needsUpgrade) {
+  auto* bytes = reinterpret_cast<uint8_t*>(&prefs);
+  for (unsigned i = DetectorField; i < sizeof(RadioPrefFields) / sizeof(RadioPrefFields[0]); ++i) {
+    const auto field = RadioPrefFields[i];
+    if (file.available() < field.size) {
+      if (i == DetectorField && file.available() > 0) needsUpgrade = true;
+      return;
+    }
+    if (i == PreambleField || i == GpsHoursField) {
+      uint16_t value;
+      const bool complete = file.read(reinterpret_cast<uint8_t*>(&value), sizeof(value)) == sizeof(value);
+      if (i == GpsHoursField) {
+        if (!complete) return;
+        prefs.gps_sync_interval_hours = value;
+      } else if (complete && (!value || (value >= 8 && value <= maxPreamble))) {
+        prefs.primary_radio_preamble = value;
+      }
+    } else {
+      file.read(bytes + field.offset, field.size);
+    }
+  }
+  uint8_t marker, intent = 0;
+  if (file.read(&marker, 1) == 1 && file.available() >= 2) {
+    file.read(&intent, 1);
+    file.read(&marker, 1);
+    prefs.rs232_bridge_enabled = intent;
+  }
 }
 
 template <typename Writer>

@@ -710,6 +710,7 @@ jobs:
       - name: Verify constrained Mini Repeater feature boundaries
         run: |
           python3 -B test/test_stm32_mini_repeater_profile.py -v
+          python3 -B test/test_common_prefs_legacy_rxgain.py -v
           python3 -B test/test_stm32_mini_program_lifetime.py -v
           python3 -B test/test_mini_repeater_logging.py -v
           python3 -B test/test_management_feature_gate.py -v
@@ -730,6 +731,10 @@ jobs:
           set -euo pipefail
           bash build.sh build-firmware wio-e5-mini_repeater \
             --firmware-version v1.18.0.1-halo-keymind-cascade-dev \
+            --radio-preset usa-cascade-fixed --profile cascade --allow-no-ota
+          python test/check_radio_retune_ram.py .pio/build/wio-e5-mini_repeater/firmware.elf
+          bash build.sh build-firmware wio-e5-mini_repeater \
+            --firmware-version v1.19.0.3-halo-keymind-cascade-dev --fhss-only \
             --radio-preset usa-cascade-fixed --profile cascade --allow-no-ota
           python test/check_radio_retune_ram.py .pio/build/wio-e5-mini_repeater/firmware.elf
 

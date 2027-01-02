@@ -268,6 +268,38 @@ class CommonPrefsLegacyRxGainTest(unittest.TestCase):
                                    f"-DMESH_STM32_COMPACT_PREFS_CORE={compact}")
                 subprocess.run([str(exe), "agc-upgrade"], check=True, timeout=10)
 
+    def test_mqtt_autostart_matches_ordinary_image_and_rejects_bad_markers(self):
+        code = harness_source(self.source).split("int main(", 1)[0] + r'''
+#include <cstdio>
+int main() {
+  for (uint8_t enabled : {0, 1, 2}) {
+    CommonCLI writer = stock(1);
+    writer.prefs.webconfig_autostart = enabled;
+    writer.prefs.gps_enabled = 1;
+    File image = writer.modern();
+    assert(image.bytes[154] == (enabled == 1 ? 0x57 : 0));
+    assert(image.bytes[155] == (enabled == 1 ? 0x43 : 0));
+    assert(image.bytes[156] == 1);
+    std::fwrite(image.bytes.data(), 1, image.bytes.size(), stdout);
+    for (int corrupt : {-1, 154, 155}) {
+      File saved = image;
+      if (corrupt >= 0) saved.bytes[corrupt] ^= 1;
+      CommonCLI reader;
+      reader.prefs.webconfig_autostart = 1;
+      reader.load(saved);
+      assert(reader.prefs.webconfig_autostart == (enabled == 1 && corrupt < 0));
+      assert(reader.prefs.gps_enabled == 1);
+    }
+  }
+}
+'''
+        images = []
+        for compact in (0, 1):
+            exe = self.compile(code, f"mqtt-{compact}", "-DWITH_MQTT_BRIDGE=1",
+                               f"-DMESH_STM32_COMPACT_PREFS_CORE={compact}")
+            images.append(subprocess.check_output([str(exe)], timeout=10))
+        self.assertEqual(images[0], images[1])
+
     def test_genuine_stock_enabled_survives_new_disabled_default(self):
         self.scenario("stock-on")
 
@@ -326,7 +358,9 @@ int main() {
             return tail.split("#else", 1)[1].split("#endif", 1)[0]
 
         reader, writer = ordinary("readRadioPrefs"), ordinary("writeRadioPrefs")
-        names = set(re.findall(r"_prefs->(\w+)", writer))
+        tail = self.source.split("mesh::stm32::readRadioTail(", 1)[1].split("#else", 1)[1]
+        tail = tail.split("\n#endif\n    }\n\n    // Sanitize", 1)[0]
+        names = set(re.findall(r"_prefs->(\w+)", writer)) | {"rs232_bridge_enabled"}
         header = (ROOT / "src/helpers/CommonCLI.h").read_text().split("class NodePrefs :", 1)[1]
         fields = re.findall(r"^\s*((?:char|uint\d+_t)\s+(\w+)(?:\[\d+\])?)\s*[=;]", header, re.M)
         code = harness_source(self.source).split("int main(", 1)[0]
@@ -336,6 +370,10 @@ int main() {
         code = code.replace("struct NodePrefs {", "struct NodePrefs {\n" + declarations)
         code += r'''
 #include <helpers/stm32/CommonRadioPrefs.h>
+namespace mesh { struct RadioProfiles { static constexpr uint16_t MaxPreamble = 65528; }; }
+void ordinaryTail(File& file, NodePrefs* _prefs, bool& _com_prefs_needs_upgrade) {
+  @TAIL@
+}
 void ordinaryRead(File& file, NodePrefs* _prefs, bool has_rxps_tail) {
   const size_t rxps_tail_size = 11;
   @READ@
@@ -351,6 +389,7 @@ int main() {
   ordinaryWrite(standard, &prefs);
   mesh::stm32::writeRadioPrefs(compact, prefs);
   assert(standard.bytes.size() == 61 && standard.bytes == compact.bytes);
+  standard.bytes.insert(standard.bytes.end(), {0xA1, 1, 0xB1});
   for (size_t n = 0; n <= standard.bytes.size(); ++n) {
     for (bool present : {false, true}) {
       File a = standard;
@@ -363,12 +402,70 @@ int main() {
       mesh::stm32::readRadioPrefs(b, actual, present && b.available() >= 11);
       assert(a.cursor == b.cursor && a.reads == b.reads);
       assert(!memcmp(&expected, &actual, sizeof(actual)));
+      bool upgrade = false, compactUpgrade = false;
+      ordinaryTail(a, &expected, upgrade);
+      mesh::stm32::readRadioTail(b, actual, mesh::RadioProfiles::MaxPreamble, compactUpgrade);
+      assert(a.cursor == b.cursor && a.reads == b.reads && upgrade == compactUpgrade);
+      assert(!memcmp(&expected, &actual, sizeof(actual)));
     }
   }
+  for (uint16_t preamble : {0, 1, 7, 8, 32, 65528, 65529, 65535}) {
+    prefs.primary_radio_preamble = preamble;
+    File file;
+    mesh::stm32::writeRadioPrefs(file, prefs);
+    NodePrefs actual{};
+    actual.primary_radio_preamble = 16;
+    mesh::stm32::readRadioPrefs(file, actual, true);
+    bool upgrade = false;
+    mesh::stm32::readRadioTail(file, actual, mesh::RadioProfiles::MaxPreamble, upgrade);
+    const bool valid = !preamble || (preamble >= 8 && preamble <= 65528);
+    assert(actual.primary_radio_preamble == (valid ? preamble : 16));
+    assert(!upgrade && actual.gps_sync_interval_hours == prefs.gps_sync_interval_hours);
+  }
 }
-'''.replace("@READ@", reader).replace("@WRITE@", writer)
+'''.replace("@READ@", reader).replace("@WRITE@", writer).replace("@TAIL@", tail)
         executable = self.compile(code, "radio")
         subprocess.run([str(executable)], check=True, timeout=10)
+
+    def test_float_prefs_recover_before_clamping(self):
+        begin = self.source.index("    auto restoreFloat =")
+        end = self.source.index("    if (!isfinite(_prefs->node_lat)", begin)
+        block = self.source[begin:end]
+        code = r'''
+#include <cassert>
+#include <math.h>
+#define constrain(v, low, high) ((v) < (low) ? (low) : ((v) > (high) ? (high) : (v)))
+struct Fields {
+  float airtime_factor, rx_delay_base, tx_delay_factor, direct_tx_delay_factor, freq, adc_multiplier, bw;
+};
+float defaultLoRaBandwidth() { return 62.5f; }
+void restore(Fields* _prefs) {
+@RESTORE@
+}
+int main() {
+  const float values[] = {NAN, INFINITY, -INFINITY, -1, 0, 0.25f, 2, 10, 20, 99, 150, 910.525f, 2500, 3000};
+  for (float value : values) {
+    Fields f{value, value, value, value, value, value, value};
+    restore(&f);
+    assert(f.bw == (isfinite(value) ? value : 62.5f));
+    assert(f.airtime_factor == (isfinite(value) ? constrain(value, 0, 99) : 1));
+    assert(f.tx_delay_factor == (isfinite(value) ? constrain(value, 0, 2) : 0.5f));
+    assert(f.direct_tx_delay_factor == (isfinite(value) ? constrain(value, 0, 2) : 0.3f));
+    assert(f.adc_multiplier == (isfinite(value) ? constrain(value, 0, 10) : 0));
+#ifdef LORA_FREQ
+    assert(f.freq == (isfinite(value) ? constrain(value, 150, 2500) : 910.525f));
+    assert(f.rx_delay_base == (isfinite(value) ? constrain(value, 0, 20) : 2));
+#else
+    assert(f.freq == (isfinite(value) ? constrain(value, 150, 2500) : 915));
+    assert(f.rx_delay_base == (isfinite(value) ? constrain(value, 0, 20) : 0));
+#endif
+  }
+}
+'''.replace("@RESTORE@", block)
+        for name, flags in (("defaults", []), ("mini", ["-DSTM32_PLATFORM", "-DMESH_STM32_COMPACT_PREFS_CORE=1",
+                                                        "-DLORA_FREQ=910.525", "-DDEFAULT_RX_DELAY_BASE=2.0f"])):
+            executable = self.compile(code, name, *flags)
+            subprocess.run([str(executable)], check=True, timeout=10)
 
     def test_reverting_compact_recovery_breaks_genuine_stock_on(self):
         branch = extract_braced(self.source,

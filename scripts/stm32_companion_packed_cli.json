@@ -1697,8 +1697,8 @@
         }
       },
       "src/helpers/CommonCLI.cpp": {
-        "input_sha": "2d7672c0cbf578395d32360ac6424577d07321e7db69a7662cc53296493ad53d",
-        "output_sha": "399299bc4e9a6c4c4001cc071fc055252513cba47810d35a4137cdd295d575b9",
+        "input_sha": "e28fd5c721b1883c2861ebcdcad63ade2413e21b5a9ea1df8462668f6e9c8d8b",
+        "output_sha": "06e18909fc30ee4dddf9bd7497c990517e3f996167394123dc4445bf4a0e9104",
         "call_count": 339,
         "function_counts": {
           "strcpy": 130,
