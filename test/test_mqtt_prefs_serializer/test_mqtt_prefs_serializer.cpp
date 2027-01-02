@@ -113,6 +113,7 @@ TEST(MQTTPrefsSerializer, RoundTripsEveryGroupAndNumericSlotKeys) {
   strcpy(source.mqtt_owner_public_key,
          "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
   strcpy(source.mqtt_email, "owner@example.com");
+  strcpy(source.mqtt_slot_preset[2], "evergreenmesh");
   strcpy(source.mqtt_slot_preset[5], "custom");
   strcpy(source.mqtt_slot_host[5], "broker.example");
   source.mqtt_slot_port[5] = 65535;
@@ -138,13 +139,14 @@ TEST(MQTTPrefsSerializer, RoundTripsEveryGroupAndNumericSlotKeys) {
 
   MQTTPrefs loaded = defaults();
   InputStream input(output.text());
-  MQTTPrefsSerializer reader(&loaded);
+  MQTTPrefsSerializer reader(&loaded, nullptr, validTestPreset);
   ASSERT_TRUE(reader.loadSerial(input)) << output.text();
   bool repaired = true;
   ASSERT_TRUE(reader.apply(&repaired));
   EXPECT_FALSE(repaired);
   EXPECT_STREQ(source.wifi_password, loaded.wifi_password);
   EXPECT_STREQ(source.mqtt_owner_public_key, loaded.mqtt_owner_public_key);
+  EXPECT_STREQ("evergreenmesh", loaded.mqtt_slot_preset[2]);
   EXPECT_STREQ(source.mqtt_slot_host[5], loaded.mqtt_slot_host[5]);
   EXPECT_EQ(65535, loaded.mqtt_slot_port[5]);
   EXPECT_EQ(0x8001, loaded.mqtt_slot_packet_filter[5]);

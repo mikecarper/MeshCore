@@ -191,6 +191,19 @@ TEST(MQTTPresets, NewObserverPresetsUseJwtAndIsrgRootX1) {
   }
 }
 
+TEST(MQTTPresets, EvergreenMeshUsesPlainMqttWithoutCredentials) {
+  const auto* p = findMQTTPreset("evergreenmesh");
+  ASSERT_NE(nullptr, p);
+  EXPECT_STREQ("mqtt://analyzer.evergreenmesh.com:1883", p->server_url);
+  EXPECT_EQ(MQTT_TOPIC_MESHCORE, p->topic_style);
+  EXPECT_EQ(MQTT_AUTH_NONE, p->auth_type);
+  EXPECT_EQ(nullptr, p->ca_cert);
+  EXPECT_EQ(nullptr, p->jwt_audience);
+  EXPECT_FALSE(mqttPresetNeedsSlotCredentials(p));
+  EXPECT_FALSE(p->allow_retain);
+  EXPECT_EQ(0, p->keepalive);
+}
+
 TEST(MQTTPresets, WestMichiganUsesGtsRootR4) {
   const auto* p = findMQTTPreset("westmichmesh");
   ASSERT_NE(nullptr, p);

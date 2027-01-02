@@ -230,6 +230,7 @@ in the firmware. The **Extra setup** column below lists the exceptions. Presets 
 | `nodakmesh` | `wss://mqtt.nodakmesh.org:443` | JWT | |
 | `westmichmesh` | `wss://mqtt.westmichmesh.org:443` | JWT | |
 | `meshsonar` | `wss://mqtt.meshsonar.com:443/mqtt` | JWT | Any configured MQTT region code |
+| `evergreenmesh` | `mqtt://analyzer.evergreenmesh.com:1883` | None | Use `set mqtt3.preset evergreenmesh` for slot 3 |
 | `custom` | your own broker | User/pass, or JWT when `mqttN.audience` is set | `set mqttN.server` (see [custom broker setup](#custom-brokers)) |
 | `none` | (slot disabled) | -- | -- |
 
@@ -239,10 +240,13 @@ in the firmware. The **Extra setup** column below lists the exceptions. Presets 
 
 Fresh installs default to slot 1 `analyzer-us`, slot 2 `analyzer-eu`, and slots 3-6 `none`.
 
-- **With PSRAM:** all 6 slots can be active simultaneously
-- **Without PSRAM:** maximum 2 active TLS/WSS slots (each WSS/TLS connection requires ~40KB internal heap)
-- Slots configured beyond what the device supports show as `(inactive)` in `get mqtt.status`
-- Slot configuration is preserved in preferences -- moving the firmware to a PSRAM device activates the rest
+The bridge saves six slots and can run up to five brokers with PSRAM or two
+without it. Plain MQTT counts toward this limit too. Some builds expose fewer
+slots. Check `get mqtt.status` for inactive slots.
+
+On a two-connection board with both defaults active, select Evergreen Mesh
+in an existing slot (for example, `set mqtt2.preset evergreenmesh`) or disable
+one of the defaults before using slot 3.
 
 **Neighbors publication without PSRAM.** PSRAM boards get `WITH_MQTT_NEIGHBORS`
 automatically. Non-PSRAM boards opt in per variant with
