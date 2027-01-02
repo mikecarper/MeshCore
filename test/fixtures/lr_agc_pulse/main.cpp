@@ -12,6 +12,7 @@
 #define RADIOLIB_ERR_INVALID_SLEEP_PERIOD -10
 #define RADIOLIB_ERR_INVALID_RX_PERIOD -11
 #define RADIOLIB_ERR_SPI_CMD_FAILED -12
+#define RADIOLIB_ERR_SPI_CMD_INVALID -706
 #define RADIOLIB_LR11X0_IRQ_RX_DONE 8
 #define RADIOLIB_LR11X0_IRQ_PREAMBLE_DETECTED 16
 #define RADIOLIB_LR11X0_IRQ_SYNC_WORD_HEADER_VALID 32
@@ -64,6 +65,7 @@ struct Chip {
  int16_t stageMode(int,RadioModeConfig_t*){assert(!busy);++spi;++stages;irq=0;return 0;}
  int16_t startReceive(){assert(!busy);++spi;++resumes;mode=reentry_mode;irq=0;return rx_error;}
  int16_t setPreambleLength(size_t){return 0;}
+ int16_t getLoRaRxHeaderInfo(uint8_t*,bool* crc){*crc=true;return 0;}
 #include "LRxxxxAGCChip.inc"
 };
 using CustomLR2021=Chip;
@@ -81,6 +83,7 @@ struct RadioLibWrapper {
  virtual ~RadioLibWrapper()=default;
  virtual uint32_t agcPulseTimerHz()const{return 64000;}
  virtual uint32_t defaultAGCPulseSleepUs()const{return 0;}
+ virtual bool lastRxHadCRC(){return true;}
  virtual uint32_t rxPowerSavingTransitionUs()const{return 0;}
  virtual bool supportsWarmRxRefresh()const{return false;}
  virtual bool startAGCPulse(){return false;}

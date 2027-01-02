@@ -30,6 +30,16 @@ protected:
   }
 #endif
 public:
+  bool lastRxHadCRC() override {
+    bool crc = false;
+    const int16_t status = static_cast<Driver*>(_radio)->getLoRaRxHeaderInfo(nullptr, &crc);
+    // LR11x0 and LR2021 can return a flag even when the header or packet
+    // status command was rejected (ThinkNode M7, #48). Only in that case,
+    // defer to readData() for payload CRC and header errors on this frame.
+    if (status == RADIOLIB_ERR_SPI_CMD_INVALID) return true;
+    return status == RADIOLIB_ERR_NONE && crc;
+  }
+
   void onSendFinished() override {
     RadioLibWrapper::onSendFinished();
 #if MESH_OTA_GFSK_ENABLED && defined(ENABLE_OTA)

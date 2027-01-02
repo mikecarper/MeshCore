@@ -491,33 +491,31 @@ int main(){
 }
 ''')
 
-    def test_lr1110_rejected_header_query_still_checks_payload(self):
+    def test_rx_header_query_and_payload_checks_across_families(self):
         drivers = ROOT / "src/helpers/radiolib"
-        wrapper = (drivers / "CustomLR1110Wrapper.h").read_text()
-        chip = (drivers / "CustomLR1110.h").read_text()
-        # Feed the production wrapper and LR1110 reader the M7's -706 response.
-        # RadioLib can overwrite the flag even when the command is rejected.
-        source = r'''
+        # RadioLib can overwrite the flag even when the LR command is rejected.
+        # SX126x uses a register, so an invalid command is never a fallback.
+        prefix = r'''
 #include <helpers/radiolib/LR1110RxRecovery.h>
 #define RADIOLIB_ERR_SPI_CMD_INVALID -706
 #define RADIOLIB_ERR_CRC_MISMATCH -7
-''' + self.source(chip_methods=r'''
- using LR1110=LR2021;  // common mock FIFO and read status
+'''
+        probe = r'''
  int16_t header_status=0;
  bool header_crc=false;
  unsigned queries=0;
  int16_t getLoRaRxHeaderInfo(uint8_t*,bool* crc){
    ++queries; *crc=header_crc; return header_status;
  }
- void recoverReceivePath(){}
-''' + method(chip, "int16_t readData("))
-        compile_run(source + r'''
-using CustomLR1110=Chip;
-struct M7 : CustomLR1110Wrapper {
-''' + method(wrapper, "bool lastRxHadCRC()") + r'''
+'''
+        checks = r'''
+struct Receiver : @CHIP@Wrapper {
+ using Driver=Chip;
+ using @CHIP@=Chip;
+ @HEADER_CHECK@
 };
 int main(){
- M7 w; uint8_t packet[8]{};
+ Receiver w; uint8_t packet[8]{};
  assert(w.registerInterruptAction());
  auto receive=[&](int16_t status,bool flag,int payload,bool accept){
    w.chip.header_status=status; w.chip.header_crc=flag;
@@ -528,15 +526,66 @@ int main(){
    assert(w.n_recv==received+accept && w.n_recv_errors==errors+!accept);
    assert(w.chip.reads==received+errors+1 && w.chip.queries==w.chip.reads);
  };
- receive(-706,false,0,true);
- receive(-706,true,0,true);
+ receive(-706,false,0,@LR@);
+ receive(-706,true,0,@LR@);
  receive(-706,false,RADIOLIB_ERR_CRC_MISMATCH,false);
  receive(-706,true,RADIOLIB_ERR_LORA_HEADER_DAMAGED,false);
+ receive(-707,true,0,false);
  receive(RADIOLIB_ERR_SPI_CMD_TIMEOUT,true,0,false);
  receive(0,false,0,false);
+ receive(0,true,RADIOLIB_ERR_CRC_MISMATCH,false);
  receive(0,true,0,true);
 }
-''', ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomLR1110"])
+'''
+        for family in ("LR1110", "LR1121", "LR2021", "SX1262", "SX1268", "LLCC68", "STM32WLx"):
+            chip = "Custom" + family
+            is_lr = family.startswith("LR")
+            header = (drivers / (chip + "Wrapper.h")).read_text()
+            if "bool lastRxHadCRC()" not in header:
+                self.assertIn(f"public LRxxxxPulseWrapper<{chip}>", header)
+                header = (drivers / "LRxxxxPulseWrapper.h").read_text()
+            reader = probe
+            if family == "LR1110":
+                # Preserve the M7's extra shifted-buffer guard above the mock FIFO.
+                reader += "using LR1110=LR2021; void recoverReceivePath(){}\n"
+                reader += method((drivers / "CustomLR1110.h").read_text(), "int16_t readData(")
+            code = prefix + self.source(chip_methods=reader) + checks.replace(
+                "@CHIP@", chip).replace("@LR@", str(is_lr).lower()).replace(
+                "@HEADER_CHECK@", method(header, "bool lastRxHadCRC()"))
+            modes = [["-DRADIO_CLASS=" + chip]]
+            if family == "LR2021":
+                modes[0].append("-DUSE_LR2021")
+            if family in ("LR1121", "SX1262", "SX1268"):
+                auto = ["-DRADIO_CLASS=UniversalLoRaRadio", "-DMESH_RADIO_AUTO_FAMILY=1"]
+                if family != "SX1262":
+                    auto.append(f"-DMESH_RADIO_AUTO_{family}=1")
+                modes.append(auto)
+            platform = [] if family == "STM32WLx" else ["-DESP32_PLATFORM=1"]
+            for mode in modes:
+                with self.subTest(chip=chip, mode=mode):
+                    compile_run(code, platform + mode)
+
+    def test_sx1276_uses_read_data_for_both_crc_checks(self):
+        # RadioLib's SX127x reader checks the header CRC-present bit and the
+        # payload IRQ itself. There is no separate command to fall back from.
+        drivers = ROOT / "src/helpers/radiolib"
+        for name in ("CustomSX1276Wrapper", "DacPaSX1276Wrapper"):
+            self.assertNotIn("lastRxHadCRC", (drivers / (name + ".h")).read_text())
+        code = self.source(chip_methods="") + r'''
+int main(){
+ DacPaSX1276Wrapper w; uint8_t packet[8]{};
+ assert(w.registerInterruptAction());
+ for(int status : {RADIOLIB_ERR_LORA_HEADER_DAMAGED, -7, -706, 0}){
+   w.chip.rx_status=1; w.chip.fifo=4; w.chip.base_status=status;
+   w.chip.callback();
+   assert(w.recvRaw(packet,sizeof(packet))==(status==0?4:0));
+ }
+ assert(w.n_recv==1 && w.n_recv_errors==3 && w.chip.reads==4);
+}
+'''
+        compile_run(code, ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomSX1276"])
+        compile_run(code, ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=UniversalLoRaRadio",
+                           "-DMESH_RADIO_AUTO_FAMILY=1", "-DMESH_RADIO_AUTO_SX127X=1"])
 
     def test_mode_changes_lifecycle_late_callbacks_and_tx_status_retry(self):
         compile_run(self.source() + r'''
