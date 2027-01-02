@@ -221,7 +221,7 @@ public:
  void idle(){state=STATE_IDLE;}
  bool isChipBusy(){return false;}
  bool isReceivingPacket(){return false;}
- bool lastRxHadCRC(){return rx_had_crc;}
+ virtual bool lastRxHadCRC(){return rx_had_crc;}
  bool isPacketPendingOrReceiving(){return hasPendingRadioInterrupt();}
  bool recoverRadio(bool){return !hasPendingRadioInterrupt();}
  void stopReceiveDutyCycle(){_rx_ps_armed=false;chip.standby();}
@@ -411,7 +411,7 @@ int main(){
 }
 ''')
 
-    def source(self, sx126x=False):
+    def source(self, sx126x=False, chip_methods=None):
         wrapper = (ROOT / "src/helpers/radiolib/RadioLibWrappers.cpp").read_text()
         custom = (ROOT / "src/helpers/radiolib/CustomLR2021.h").read_text()
         owners = wrapper.index("static RadioLibWrapper* radio_interrupt_owners")
@@ -432,7 +432,9 @@ int main(){
                     + method(wrapper, "void RadioLibWrapper::restoreHopPreamble(") + "\n#endif\n")
         lr_methods = "\n".join(method(custom, signature) for signature in
                                ("size_t getPacketLength(", "int16_t readData(", "bool isReceiving()", "int16_t startReceive()"))
-        if sx126x:
+        if chip_methods is not None:
+            lr_methods = chip_methods
+        elif sx126x:
             # Keep the selected production activity timers and IRQ decisions.
             # Only SPI/FIFO transport and the destructive RX rearm are mocked.
             family = "CustomSX1262" if sx126x is True else sx126x
@@ -488,6 +490,53 @@ int main(){
  assert(w.chip.reads==2 && w.n_recv==1 && w.n_recv_errors==1);
 }
 ''')
+
+    def test_lr1110_rejected_header_query_still_checks_payload(self):
+        drivers = ROOT / "src/helpers/radiolib"
+        wrapper = (drivers / "CustomLR1110Wrapper.h").read_text()
+        chip = (drivers / "CustomLR1110.h").read_text()
+        # Feed the production wrapper and LR1110 reader the M7's -706 response.
+        # RadioLib can overwrite the flag even when the command is rejected.
+        source = r'''
+#include <helpers/radiolib/LR1110RxRecovery.h>
+#define RADIOLIB_ERR_SPI_CMD_INVALID -706
+#define RADIOLIB_ERR_CRC_MISMATCH -7
+''' + self.source(chip_methods=r'''
+ using LR1110=LR2021;  // common mock FIFO and read status
+ int16_t header_status=0;
+ bool header_crc=false;
+ unsigned queries=0;
+ int16_t getLoRaRxHeaderInfo(uint8_t*,bool* crc){
+   ++queries; *crc=header_crc; return header_status;
+ }
+ void recoverReceivePath(){}
+''' + method(chip, "int16_t readData("))
+        compile_run(source + r'''
+using CustomLR1110=Chip;
+struct M7 : CustomLR1110Wrapper {
+''' + method(wrapper, "bool lastRxHadCRC()") + r'''
+};
+int main(){
+ M7 w; uint8_t packet[8]{};
+ assert(w.registerInterruptAction());
+ auto receive=[&](int16_t status,bool flag,int payload,bool accept){
+   w.chip.header_status=status; w.chip.header_crc=flag;
+   w.chip.rx_status=1; w.chip.fifo=4; w.chip.base_status=payload;
+   const unsigned received=w.n_recv, errors=w.n_recv_errors;
+   w.chip.callback();
+   assert(w.recvRaw(packet,sizeof(packet))==(accept?4:0));
+   assert(w.n_recv==received+accept && w.n_recv_errors==errors+!accept);
+   assert(w.chip.reads==received+errors+1 && w.chip.queries==w.chip.reads);
+ };
+ receive(-706,false,0,true);
+ receive(-706,true,0,true);
+ receive(-706,false,RADIOLIB_ERR_CRC_MISMATCH,false);
+ receive(-706,true,RADIOLIB_ERR_LORA_HEADER_DAMAGED,false);
+ receive(RADIOLIB_ERR_SPI_CMD_TIMEOUT,true,0,false);
+ receive(0,false,0,false);
+ receive(0,true,0,true);
+}
+''', ["-DESP32_PLATFORM=1", "-DRADIO_CLASS=CustomLR1110"])
 
     def test_mode_changes_lifecycle_late_callbacks_and_tx_status_retry(self):
         compile_run(self.source() + r'''

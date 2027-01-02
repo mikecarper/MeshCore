@@ -17,8 +17,12 @@ class CustomLR1110Wrapper : public LRxxxxPulseWrapper<CustomLR1110> {
 public:
   bool lastRxHadCRC() override {
     bool crc = false;
-    return static_cast<CustomLR1110*>(_radio)->getLoRaRxHeaderInfo(nullptr, &crc) == RADIOLIB_ERR_NONE
-        && crc;
+    const int16_t status = static_cast<CustomLR1110*>(_radio)->getLoRaRxHeaderInfo(nullptr, &crc);
+    // Some LR1110s (ThinkNode M7, #48) reject this query on every packet.
+    // Its flag is then undefined. Leave payload CRC and header errors to
+    // readData(), and check the header again on the next packet.
+    if (status == RADIOLIB_ERR_SPI_CMD_INVALID) return true;
+    return status == RADIOLIB_ERR_NONE && crc;
   }
   static constexpr bool SupportsRxPowerSaving = true;
   uint32_t rxPowerSavingTransitionUs() const override {
