@@ -4318,7 +4318,9 @@ Voltage alone does not establish that a battery is physically connected.
 On repeaters, admins can also set an independent voltage cutoff with
 `batcontrol <suspend-mV> <resume-mV>`. Use `batcontrol` to check the voltage
 and state, or `batcontrol off` to clear this cutoff. The cutoff applies to all
-relays, including short paths. See [Battery-controlled forwarding](battery-forwarding.md).
+relays, including short paths. On repeaters with emergency sleep support,
+`batcontrol <hibernate-mV> <suspend-mV> <resume-mV>` adds a lower threshold
+for sleeping. See [Battery-controlled forwarding](battery-forwarding.md).
 
 To enable both default thresholds:
 

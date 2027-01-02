@@ -60,17 +60,18 @@ public:
   }
 
   template <class File>
-  void read(File& file, size_t offset) {
+  size_t read(File& file, size_t offset) {
     *this = VoltageHistoryIntervals{};
     uint8_t record[RecordSize];
     if (file.size() < offset + RecordSize || !file.seek(offset)
         || file.read(record, RecordSize) != RecordSize || memcmp(record, "VHI\1", 4)
         || discovery::checksum(record, RecordSize - 2) !=
-            uint16_t(record[RecordSize - 2] << 8 | record[RecordSize - 1])) return;
+            uint16_t(record[RecordSize - 2] << 8 | record[RecordSize - 1])) return offset;
     for (uint8_t i = 0; i < Capacity; i++) {
       const uint8_t* entry = record + 4 + i * 3U;
       if (entry[0] != 0) set(entry[0], uint16_t(entry[2] << 8 | entry[1]));
     }
+    return offset + RecordSize;
   }
 
 private:

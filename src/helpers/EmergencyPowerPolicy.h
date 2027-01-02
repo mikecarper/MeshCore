@@ -43,6 +43,31 @@ inline bool decode(const uint8_t* in, size_t size, Settings& settings) {
   return true;
 }
 
+// The optional absolute voltage threshold is independent of the percentage
+// schedule. Recheck at maintenance wakes, with a fresh debounce every 30 min.
+struct Hibernate {
+  static constexpr uint32_t DurationMs = 1800000UL;
+  uint32_t started = 0;
+  uint8_t lows = 0;
+
+  bool sample(uint32_t now, uint16_t mv, uint16_t threshold, bool powered) {
+    if (powered || !mv || mv >= threshold || threshold < 1000) {
+      lows = 0;
+    } else if (lows < 3 && ++lows == 3) {
+      started = now;
+      return true;
+    }
+    return false;
+  }
+  uint32_t remaining(uint32_t now) {
+    if (lows < 3) return 0;
+    const uint32_t elapsed = uint32_t(now - started);
+    if (elapsed < DurationMs) return DurationMs - elapsed;
+    lows = 0;
+    return 0;
+  }
+};
+
 struct State {
   // Runtime only: keep aligned timers together without packing accesses.
   uint32_t sampledAt = 0;

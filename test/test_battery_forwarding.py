@@ -90,17 +90,21 @@ class BatteryForwardingTests(unittest.TestCase):
 #include <cstring>
 #include <initializer_list>
 #define MESH_DEBUG_PRINTLN(...) ((void)0)
+#define MESH_ENABLE_EMERGENCY_POWER 1
 struct Board {
+  bool supported = true;
+  bool supportsEmergencySleep() const { return supported; }
   uint16_t mv = 3300;
   uint16_t getBattMilliVolts() const { return mv; }
 } board;
 struct Sender { bool admin; bool isAdmin() const { return admin; } };
 struct MyMesh {
-  struct Prefs { uint16_t batt_fwd_suspend_mv = 0, batt_fwd_resume_mv = 0; bool disable_fwd = false; } _prefs;
+  struct Prefs { uint16_t batt_hibernate_mv = 0, batt_fwd_suspend_mv = 0, batt_fwd_resume_mv = 0; bool disable_fwd = false; } _prefs;
   unsigned next_batt_check = 0, batt_fwd_count = 0;
   struct CLI {
     unsigned saves = 0;
     bool ok = true;
+    void resetBatteryHibernate() {}
     bool saveCommonPrefs() { ++saves; return ok; }
   } _cli;
   bool batt_fwd_suspended = false;
@@ -149,6 +153,25 @@ struct MyMesh {
   node.run("batcontrol off", reply);
   assert(node._cli.saves == 3 && !node.isBattFwdEnabled() && !node.batt_fwd_suspended);
   assert(node._prefs.disable_fwd);
+  for (auto bad : {"999 3400 3500", "3200 3200 3500", "3100 4000 3500", "3200 3400 3500 3600",
+                   "3000 3400 3500xyz", "3000 3400 99999999999999999", "3000 3400+3500"}) {
+    node.handleBatteryCmd(bad, reply);
+    assert(strstr(reply, "Err") && node._cli.saves == 3);
+  }
+  board.supported = false;
+  node.run("batcontrol 3100 3400 3500", reply);
+  assert(strstr(reply, "unsupported") && node._cli.saves == 3);
+  board.supported = true;
+  node.run("batcontrol 3100 3400 3500", reply);
+  assert(node._prefs.batt_hibernate_mv == 3100 && node._cli.saves == 4);
+  node.run("batcontrol", reply);
+  assert(strstr(reply, "hibernate <3100"));
+  node._cli.ok = false;
+  node.run("batcontrol off", reply);
+  assert(node._prefs.batt_hibernate_mv == 3100 && node._prefs.batt_fwd_suspend_mv == 3400);
+  node._cli.ok = true;
+  node.run("batcontrol 3400 3500 ", reply);
+  assert(!node._prefs.batt_hibernate_mv && node._prefs.batt_fwd_suspend_mv == 3400);
 ''', prefix)
 
     def runtime_prefix(self, extra_members=""):

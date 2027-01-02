@@ -162,6 +162,7 @@ public:
   uint8_t disable_fwd = 0;
   uint16_t batt_fwd_suspend_mv = 0;
   uint16_t batt_fwd_resume_mv = 0;
+  uint16_t batt_hibernate_mv = 0;
   uint8_t advert_interval = 0;       // minutes / 2
   uint8_t flood_advert_interval = 0; // hours
   float rx_delay_base = 0;
@@ -497,6 +498,7 @@ private:
       def("loop", _parent->loop_detect);
       def("batt_susp", _parent->batt_fwd_suspend_mv);
       def("batt_res", _parent->batt_fwd_resume_mv);
+      def("batt_hib", _parent->batt_hibernate_mv);
     }
 
   public:
@@ -1021,6 +1023,7 @@ class CommonCLI {
 #if MESH_ENABLE_EMERGENCY_POWER
   FILESYSTEM* _emergency_power_fs = nullptr;
   mesh::emergencypower::State _emergency_power;
+  mesh::emergencypower::Hibernate _hibernate;
   void loadEmergencyPower(FILESYSTEM* fs);
   bool saveEmergencyPower(const mesh::emergencypower::Settings& settings);
   void loopEmergencyPower();
@@ -1288,7 +1291,8 @@ public:
   }
 #if MESH_ENABLE_EMERGENCY_POWER
   uint32_t emergencySleepMilliseconds();
-  bool emergencyActive() const { return _emergency_power.active(); }
+  void resetBatteryHibernate() { _hibernate = {}; }
+  bool emergencyActive() const { return _emergency_power.active() || _hibernate.lows >= 3; }
   void setEmergencyRadioSleeping(bool sleeping) { _emergency_radio_sleeping = sleeping; }
 #else
   uint32_t emergencySleepMilliseconds() { return 0; }

@@ -1238,7 +1238,7 @@ void CommonCLI::loadPrefs(FILESYSTEM* fs) {
 #endif
   _prefs->usb_debug_enabled = 0;
   _prefs->usb_logging_always = 0;
-  _prefs->batt_fwd_suspend_mv = _prefs->batt_fwd_resume_mv = 0;
+  _prefs->batt_hibernate_mv = _prefs->batt_fwd_suspend_mv = _prefs->batt_fwd_resume_mv = 0;
   _prefs->trace_when_repeat_off = 0;
   memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
@@ -1610,7 +1610,7 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
   // from a previous load of a newer image.
   _prefs->usb_debug_enabled = 0;
   _prefs->usb_logging_always = 0;
-  _prefs->batt_fwd_suspend_mv = _prefs->batt_fwd_resume_mv = 0;
+  _prefs->batt_hibernate_mv = _prefs->batt_fwd_suspend_mv = _prefs->batt_fwd_resume_mv = 0;
   _prefs->trace_when_repeat_off = 0;
   memset(_prefs->ro_password, 0, sizeof(_prefs->ro_password));
   memset(_prefs->unscoped_limits, 0, sizeof(_prefs->unscoped_limits));
@@ -2365,8 +2365,10 @@ void CommonCLI::loadPrefsInt(FILESYSTEM* fs, const char* filename) {
     next_record = mesh::BatteryVoltagePrefs::read(file, next_record,
         _prefs->batt_fwd_suspend_mv, _prefs->batt_fwd_resume_mv);
 #if MESH_ENABLE_TELEMETRY_HISTORY
-    _prefs->voltage_history_intervals.read(file, next_record);
+    next_record = _prefs->voltage_history_intervals.read(file, next_record);
 #endif
+    _prefs->batt_hibernate_mv = mesh::BatteryVoltagePrefs::readHibernate(
+        file, next_record, _prefs->batt_fwd_suspend_mv);
     // Read the footer independently of optional legacy UART tails/profile.
 #if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     _prefs->peripherals_shared = mesh::peripherals::readCommonMode(file);
@@ -2576,6 +2578,10 @@ static bool writeCommonPrefsImage(Writer& writer, NodePrefs* prefs) {
     WRITE_COMMON_PREFS_BYTES(voltage_intervals, sizeof(voltage_intervals));
   }
 #endif
+  if (mesh::BatteryVoltagePrefs::encodeHibernate(prefs->batt_hibernate_mv,
+          prefs->batt_fwd_suspend_mv, cutoff)) {
+    WRITE_COMMON_PREFS_BYTES(cutoff, sizeof(cutoff));
+  }
 #if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
   uint8_t peripheral_footer[mesh::peripherals::FooterSize];
   mesh::peripherals::encodeFooter(peripheral_footer, prefs->peripherals_shared);
@@ -2916,6 +2922,10 @@ void CommonCLI::savePrefs(FILESYSTEM* fs, PrefsSaveRouting::Scope scope) {
       file.write(voltage_intervals, sizeof(voltage_intervals));
     }
 #endif
+    if (mesh::BatteryVoltagePrefs::encodeHibernate(_prefs->batt_hibernate_mv,
+            _prefs->batt_fwd_suspend_mv, cutoff)) {
+      file.write(cutoff, sizeof(cutoff));
+    }
 #if defined(RAK_4631) || (defined(RAK_3401) && GPS_RAIL_POWER_CONTROL)
     uint8_t peripheral_footer[mesh::peripherals::FooterSize];
     mesh::peripherals::encodeFooter(peripheral_footer, _prefs->peripherals_shared);

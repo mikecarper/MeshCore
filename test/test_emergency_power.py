@@ -258,7 +258,8 @@ static bool readFixedSettingsFile(FILESYSTEM* fs, const char* path, uint8_t* byt
 struct Board {
   uint16_t mv = 4200;
   unsigned reads = 0;
-  bool emergencySupported = true;
+  bool emergencySupported = true, charging = false;
+  bool isExternalPowered() const { return charging; }
   uint16_t getBattMilliVolts() { ++reads; return mv; }
   bool supportsEmergencySleep() const { return emergencySupported; }
 };
@@ -267,6 +268,7 @@ struct Clock {
   uint32_t getCurrentTime() { return time; }
 };
 struct Prefs {
+  uint16_t batt_hibernate_mv = 0, batt_fwd_suspend_mv = 0, batt_fwd_resume_mv = 0;
   double node_lat = 0, node_lon = 0;
 };
 struct Sensors {
@@ -338,6 +340,41 @@ public:
 };
 ''' + battery_methods + "\n" + implementation
         return prefix
+
+    def test_hibernate_debounce_wake_and_power_recovery(self):
+        self.exercise(r'''
+  Board board; Clock clock; FILESYSTEM fs; Prefs prefs;
+  prefs.batt_hibernate_mv = 3500;
+  prefs.batt_fwd_suspend_mv = 3600;
+  prefs.batt_fwd_resume_mv = 3800;
+  CommonCLI cli(board, clock, prefs);
+  nowMs = UINT32_MAX - 180000u;
+  cli.loadEmergencyPower(&fs);
+  auto tick = [&](uint16_t mv) {
+    nowMs += 30000; board.mv = mv;
+    return cli.emergencySleepMilliseconds();
+  };
+  for (uint16_t mv : {3400, 3400, 0, 3400, 3400, 3500, 3400, 3400}) {
+    assert(!tick(mv) && !cli.emergencyActive());
+  }
+  assert(!tick(3400) && cli.emergencyActive()); // reply hold
+  nowMs += 5000;
+  assert(cli.emergencySleepMilliseconds() == 1795000);
+  char reply[160] = {};
+  assert(cli.handleEmergencyPowerCommand("set power.awake 1", reply));
+  assert(!tick(3400) && tick(3400) == 1735000);
+  board.charging = true;
+  assert(!tick(3400) && !cli.emergencyActive());
+  board.charging = false;
+  assert(!tick(3400) && !tick(3400) && !tick(3400));
+  assert(tick(3400) == 1770000);
+  nowMs += 1770000;
+  assert(!cli.emergencySleepMilliseconds() && !cli.emergencyActive());
+  assert(!tick(3400) && !tick(3400) && !tick(3400) && tick(3400));
+  assert(!tick(3500) && !cli.emergencyActive());
+  prefs.batt_hibernate_mv = 0;
+  for (int i = 0; i < 5; ++i) assert(!tick(3400));
+''', self.runtime_prefix(), flags=("-DESP32_PLATFORM", "-DMESH_ENABLE_EMERGENCY_POWER=1"))
 
     def test_actual_cli_sampling_independent_status_and_runtime_lease(self):
         self.exercise(r'''

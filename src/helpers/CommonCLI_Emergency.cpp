@@ -146,6 +146,7 @@ void CommonCLI::loadEmergencyPower(FILESYSTEM* fs) {
   if (!readEmergencyPower(fs, EMERGENCY_POWER_PATH, loaded))
     readEmergencyPower(fs, "/power_emergency.bak", loaded);
   _emergency_power.begin(loaded, millis());
+  resetBatteryHibernate();
   _emergency_radio_sleeping = false;
   loadPowerSchedule(fs);
 }
@@ -453,6 +454,13 @@ void CommonCLI::loopEmergencyPower() {
   mesh::power::reportBatteryReading(mv, now);
   _emergency_power.sample(now, mv, batteryPercent(mv),
       mesh::batteryforward::validEndpoints(batteryEmptyMv(), batteryFullMv()));
+  const uint16_t threshold = _prefs->batt_hibernate_mv;
+  if (threshold < _prefs->batt_fwd_suspend_mv && _prefs->batt_fwd_suspend_mv < _prefs->batt_fwd_resume_mv
+      && _prefs->batt_fwd_resume_mv <= 30000 && threshold >= 1000 && _board->supportsEmergencySleep()) {
+    if (_hibernate.sample(now, mv, threshold, _board->isExternalPowered())) _emergency_power.holdReplies(now);
+  } else {
+    resetBatteryHibernate();
+  }
 }
 
 uint32_t CommonCLI::emergencySleepMilliseconds() {
@@ -460,8 +468,10 @@ uint32_t CommonCLI::emergencySleepMilliseconds() {
   const uint32_t now = millis(), epoch = _rtc->getCurrentTime();
   const uint32_t emergency = _emergency_power.sleepMilliseconds(now, epoch);
   const uint32_t schedule = powerScheduleSleepMilliseconds(epoch);
+  const uint32_t hibernate = _hibernate.remaining(now);
   if (_emergency_power.holdRemaining(now)) return 0;
-  return emergency > schedule ? emergency : schedule;
+  const uint32_t normal = emergency > schedule ? emergency : schedule;
+  return hibernate > normal ? hibernate : normal;
 }
 
 bool CommonCLI::handleEmergencyPowerCommand(const char* command, char* reply) {

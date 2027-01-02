@@ -14464,16 +14464,29 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
               (unsigned)_prefs.batt_fwd_suspend_mv,
               (unsigned)_prefs.batt_fwd_resume_mv,
               _prefs.disable_fwd ? ", repeat off" : "");
+#if MESH_ENABLE_EMERGENCY_POWER
+      if (_prefs.batt_hibernate_mv)
+        sprintf(reply + strlen(reply), ", hibernate <%u mV", unsigned(_prefs.batt_hibernate_mv));
+#endif
     }
     return;
   }
 
+  long hibernate = 0;
   auto saveLimits = [&](uint16_t suspend, uint16_t resume) {
+    const uint16_t old_hibernate = _prefs.batt_hibernate_mv;
+    _prefs.batt_hibernate_mv = uint16_t(hibernate);
     const uint16_t old_suspend = _prefs.batt_fwd_suspend_mv;
     const uint16_t old_resume = _prefs.batt_fwd_resume_mv;
     _prefs.batt_fwd_suspend_mv = suspend;
     _prefs.batt_fwd_resume_mv = resume;
-    if (_cli.saveCommonPrefs()) return true;
+    if (_cli.saveCommonPrefs()) {
+#if MESH_ENABLE_EMERGENCY_POWER
+      _cli.resetBatteryHibernate();
+#endif
+      return true;
+    }
+    _prefs.batt_hibernate_mv = old_hibernate;
     _prefs.batt_fwd_suspend_mv = old_suspend;
     _prefs.batt_fwd_resume_mv = old_resume;
     strcpy(reply, "Err - save unconfirmed, reboot may differ");
@@ -14488,16 +14501,36 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
     return;
   }
 
-  // 'batcontrol <suspend-mV> <resume-mV>'
+  // 'batcontrol [<hibernate-mV>] <suspend-mV> <resume-mV>'
   char* ep;
   long susp = strtol(args, &ep, 10);
   bool ok = ep != args && *ep == ' ';
   const char* sp = ep;
   long res = ok ? strtol(sp, &ep, 10) : 0;
   ok = ok && ep != sp;
+#if MESH_ENABLE_EMERGENCY_POWER
+  if (ok && *ep == ' ') {
+    while (*ep == ' ') ++ep;
+    if (*ep) {
+      hibernate = susp;
+      susp = res;
+      sp = ep;
+      res = strtol(sp, &ep, 10);
+      ok = ep != sp && hibernate >= BATT_FWD_MIN_MV && hibernate < susp;
+      if (!board.supportsEmergencySleep()) {
+        strcpy(reply, "Err - hibernate unsupported");
+        return;
+      }
+    }
+  }
+#endif
   while (ok && *ep == ' ') ep++;
   if (!ok || *ep != 0) {
+#if MESH_ENABLE_EMERGENCY_POWER
+    strcpy(reply, "Err - batcontrol [off | [hibernate-mV] suspend-mV resume-mV] in increasing order");
+#else
     strcpy(reply, "Err - usage: batcontrol [off | <suspend-mV> <resume-mV>]");
+#endif
     return;
   }
   if (susp < BATT_FWD_MIN_MV || res > BATT_FWD_MAX_MV) {
@@ -14520,6 +14553,7 @@ void MyMesh::handleBatteryCmd(const char* args, char* reply) {
   sprintf(reply, "OK - suspend <%u, resume >=%u mV (now %u mV, fwd:%s)",
           (unsigned)_prefs.batt_fwd_suspend_mv, (unsigned)_prefs.batt_fwd_resume_mv,
           (unsigned)mv, batt_fwd_suspended ? "SUSPENDED" : "on");
+  if (hibernate) sprintf(reply + strlen(reply), ", hibernate <%ld mV", hibernate);
 }
 
 void MyMesh::loop() {

@@ -289,6 +289,20 @@ static void voltageCutoff() {
   cli.prefs.batt_fwd_suspend_mv = cli.prefs.batt_fwd_resume_mv = 0;
   cli.loadPrefsInt(&cli.fs, "/com_prefs");
   assert(cli.prefs.batt_fwd_suspend_mv == 3300 && cli.prefs.batt_fwd_resume_mv == 3500);
+  cli.prefs.batt_hibernate_mv = 3100;
+  assert(cli.saveCommonPrefs());
+  auto extended = cli.fs.files["/com_prefs"];
+  assert(extended.size() == bytes.size() + mesh::BatteryVoltagePrefs::RecordSize);
+  cli.prefs.batt_hibernate_mv = 0;
+  cli.loadPrefsInt(&cli.fs, "/com_prefs");
+  assert(cli.prefs.batt_hibernate_mv == 3100);
+  size_t start = 0;
+  while (start + 4 <= extended.size() && memcmp(extended.data() + start, "BFH\1", 4)) ++start;
+  assert(start + mesh::BatteryVoltagePrefs::RecordSize <= extended.size());
+  extended[start + 4] ^= 1;
+  cli.fs.files["/com_prefs"] = extended;
+  cli.loadPrefsInt(&cli.fs, "/com_prefs");
+  assert(!cli.prefs.batt_hibernate_mv && cli.prefs.batt_fwd_suspend_mv == 3300);
   // The RAK shared-power footer follows optional records.
   size_t offset = 0;
   while (offset + 4 <= bytes.size() && memcmp(bytes.data() + offset, "BFV\1", 4)) ++offset;
