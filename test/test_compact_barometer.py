@@ -26,6 +26,10 @@ struct Telemetry {
 };
 
 int main() {
+  assert(mesh::barometerAltitude(0.0f) == 44330.0f);
+  assert(isnan(mesh::barometerAltitude(-1.0f)));
+  assert(isnan(mesh::barometerAltitude(NAN)));
+  assert(mesh::barometerAltitude(INFINITY) == -INFINITY);
   for (int32_t pa = 30000; pa <= 110000; ++pa) {
     Telemetry bmp085{}, sensor280{};
     mesh::addBarometerSample(bmp085, 7, pa, 1013.25f);
@@ -44,10 +48,13 @@ int main() {
             path = Path(directory) / "barometer.cpp"
             path.write_text(source, encoding="utf-8")
             executable = path.with_suffix(".exe")
-            subprocess.run([compiler, "-std=c++11", "-Wall", "-Werror", "-I",
-                            str(ROOT / "src/helpers/sensors"), str(path), "-o", str(executable)],
-                           check=True)
-            subprocess.run([str(executable)], check=True)
+            for compact, standard in ((0, "c++11"), (1, "gnu++11")):
+                with self.subTest(compact=compact):
+                    subprocess.run([compiler, f"-std={standard}", "-Wall", "-Werror", "-O2",
+                                    f"-DMESH_COMPACT_RX_EXP={compact}", "-I",
+                                    str(ROOT / "src/helpers/sensors"), str(path), "-o", str(executable)],
+                                   check=True)
+                    subprocess.run([str(executable)], check=True)
 
 
 if __name__ == "__main__":

@@ -4680,6 +4680,7 @@ apply_rak_full_size_profile() {
     # Keep the ordinary Reduced image portable with the OTA spill code.
     # The matching installer must use the same application flags. Keep
     # the longer replies and the Reduced sensor and radio settings.
+    export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_RX_DELAY=1 -DMESH_COMPACT_RX_EXP=1"
     export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
     apply_nrf52_slot_size_flags
     if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
@@ -4764,8 +4765,10 @@ apply_rak_full_size_profile() {
     rak_4631_repeater_lora_ota_no_external_sensors|rak_4631_repeater_unified_lora_ota)
       export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} ${shared} -DMESH_CLI_SHARE_ERROR_PREFIXES=1"
       if [ -z "${MESHCORE_NRF52_EMBED_BOOTLOADER:-}" ]; then
-        # Select the standard BME680 driver and share float altitude math.
+        # Share the compact RX delay math with all four barometers so
+        # the Full image keeps the entire S140 recovery area.
         use_rak_raw_bme680
+        export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -DMESH_STM32_COMPACT_RX_DELAY=1 -DMESH_COMPACT_RX_EXP=1"
         # Allow compact switch tables with the larger raw-NOR rollback path.
         export PLATFORMIO_BUILD_FLAGS="${PLATFORMIO_BUILD_FLAGS} -fjump-tables -ftree-switch-conversion -DED25519_COMPACT_FIELD=1 -DMESH_RAK_REPEATER_OTA_CLI_PACKING=1"
         # Reuse bounded GPS math to keep the full sensor image inside OTAFIX.

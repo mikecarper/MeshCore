@@ -10,7 +10,7 @@ namespace stm32 {
 // The RX delay base is finite and positive here. Reduce its binary mantissa
 // to [sqrt(1/2), sqrt(2)] so a short log series stays within float precision.
 // Keep even subnormal bases supported by normalizing them before extracting
-// the exponent. The FHSS build also uses the compact exponential below.
+// the exponent. FHSS and tight fixed-channel builds share the exponential.
 inline float rxDelayLog(float base) {
   int exponent = 0;
   if (base < 0x1p-126f) {
@@ -34,7 +34,7 @@ inline float rxDelayLog(float base) {
   return static_cast<float>(exponent) * 0.693147181f + logarithm;
 }
 
-#if MESH_FHSS_ONLY
+#if MESH_FHSS_ONLY || MESH_COMPACT_RX_EXP
 // Split x = k*ln(2) + r with |r| < ln(2). The ten-term expansion
 // on that interval has less error than one float ulp before rounding.
 // Two exact powers of two also cover the subnormal and overflow edges.

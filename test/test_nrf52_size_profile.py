@@ -298,6 +298,10 @@ printf '%s\n' "$PLATFORMIO_BUILD_FLAGS" "$PLATFORMIO_BUILD_UNFLAGS"
                 reduced = recipe(target, embedded="2.4.12", sensor_profile="reduced")
                 self.assertFalse((full_flags | compact_flags) & set(shlex.split(reduced["flags"])))
                 ordinary = recipe(target, sensor_profile="reduced")
+                for flag in ("-DMESH_STM32_COMPACT_RX_DELAY=1", "-DMESH_COMPACT_RX_EXP=1"):
+                    self.assertIn(flag, app_flags)
+                    self.assertIn(flag, ordinary["flags"])
+                    self.assertNotIn(flag, flags)
                 self.assertIn("-DMESH_RAK_REPEATER_OTA_CLI_PACKING=1", ordinary["flags"])
                 self.assertIn("-DMESH_COMPACT_GPS_MATH=1", ordinary["flags"])
                 self.assertIn("-DMESH_SOFTWARE_SIGNATURE_VERIFY=1", app_flags)

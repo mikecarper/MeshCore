@@ -702,9 +702,13 @@ static void query_bme680(uint8_t ch, uint8_t, CayenneLPP& lpp) {
   if (BME680.performReading()) {
     lpp.addTemperature(ch, BME680.temperature);
     lpp.addRelativeHumidity(ch, BME680.humidity);
+#if MESH_RAK_COMPACT_SENSORS
+    mesh::addBarometerSample(lpp, ch, float(BME680.pressure), TELEM_BME680_SEALEVELPRESSURE_HPA);
+#else
     const float pressure_hpa = BME680.pressure / 100.0f;
     lpp.addBarometricPressure(ch, pressure_hpa);
     lpp.addAltitude(ch, 44330.0f * (1.0f - powf(pressure_hpa / (float)TELEM_BME680_SEALEVELPRESSURE_HPA, 0.1903f)));
+#endif
     lpp.addGenericSensor(ch, BME680.gas_resistance);
   }
 }

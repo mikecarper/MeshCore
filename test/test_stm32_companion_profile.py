@@ -91,8 +91,9 @@ int main() {
 """
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "rx-delay"
-            for fhss in (0, 1):
-                subprocess.run(["c++", "-std=c++17", "-O2", f"-DMESH_FHSS_ONLY={fhss}", "-I", str(ROOT / "src"),
+            for fhss, compact in ((0, 0), (1, 0), (0, 1)):
+                subprocess.run(["c++", "-std=c++17", "-O2", f"-DMESH_FHSS_ONLY={fhss}",
+                                f"-DMESH_COMPACT_RX_EXP={compact}", "-I", str(ROOT / "src"),
                                 "-x", "c++", "-", "-o", str(binary)],
                                input=fixture, text=True, check=True)
                 subprocess.run([str(binary)], check=True)
